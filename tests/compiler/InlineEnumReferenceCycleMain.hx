@@ -5,12 +5,14 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
+import compiler.ir.model.IrSymbol;
 import compiler.ir.passes.enums.IrInlineEnumCaseAccess;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.verify.IrVerifier;
 
 /** Reference cycles have finite inline size; their payloads remain traced through a carrier's only root. */
-@:access(compiler.ir.model.IrBuilder)
 class InlineEnumReferenceCycleMain {
 	static final scalarScratch = new compiler.ir.model.IrPassScratch();
 
@@ -71,10 +73,13 @@ function main():Int return 42;
 				type = shape.cases[constructor].parameters[0];
 			program.staticFields.push({name: root, type: Obj(shape.valueObject.name)});
 			var payload = prepare.call(factories[index], [prepare.constInt(42)], type);
-			prepare.emit(GlobalSet(root, access.construct(prepare, constructor, [payload])));
+			prepare.rowsIn(prepare.currentBlock()).store(IrOpcode.GlobalSet,
+				[access.construct(prepare, constructor, [payload])], IrSymbol.of(root).id,
+				IrPosition.generated("test"));
 			churn.call(factories[index], [churn.constInt(-1)], type);
-			var saved = probe.temporary(Obj(shape.valueObject.name));
-			probe.emit(GlobalGet(saved, root));
+			var saved = probe.freshValue("v", Obj(shape.valueObject.name));
+			probe.rowsIn(probe.currentBlock()).plain(IrOpcode.GlobalGet, saved, IrSymbol.of(root).id,
+				IrPosition.generated("test"));
 			// Copy a case through its actual inline storage, rather than testing only the reference intrinsic.
 			var copied = access.construct(probe, constructor, [access.field(probe, saved, constructor, 0)]);
 			var restored = access.field(probe, copied, constructor, 0);

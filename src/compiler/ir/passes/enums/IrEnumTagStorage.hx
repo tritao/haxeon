@@ -8,7 +8,6 @@ import compiler.ir.model.IrOperands;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 
 /** Nominal I32 storage is available only when the entire enum has no payload. */
-@:access(compiler.ir.model.IrBuilder)
 @:nullSafety(Strict)
 class IrEnumTagStorage {
 	/** What the names of the tag adapters start with (`adapterNames`). */
@@ -131,9 +130,7 @@ class IrEnumTagStorage {
 			var matched = box.createBlock(), next = box.createBlock();
 			box.branch(box.equal(tag, box.constInt(index + 1)), matched, next);
 			box.select(matched);
-			var boxed = box.temporary(Enum(name));
-			box.emit(MakeEnum(boxed, name, index, []));
-			box.returnValue(box.toDyn(boxed));
+			box.returnValue(box.toDyn(box.makeEnum(name, index, [])));
 			box.select(next);
 		}
 		box.throwValue(box.toDyn(box.constString("Invalid enum tag")));
@@ -150,9 +147,7 @@ class IrEnumTagStorage {
 		unbox.select(rejected);
 		unbox.throwValue(unbox.toDyn(unbox.constString('Invalid cast to $name')));
 		unbox.select(accepted);
-		var checked = unbox.safeCast(input, Enum(name)),
-			index = unbox.temporary(I32);
-		unbox.emit(EnumIndex(index, checked));
+		var checked = unbox.safeCast(input, Enum(name)), index = unbox.enumIndex(checked);
 		unbox.returnValue(unbox.call(IrScalarWordBits.UNPACK, [unbox.add(index, unbox.constInt(1))], storage));
 		return [
 			box.finish(boxName, Dyn, EnumTagAdapter(storage, true)),

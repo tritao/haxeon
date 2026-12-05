@@ -618,42 +618,30 @@ class IrBodyBuilder {
 	public function instructionAt(instruction:IrInstruction, where:IrPosition):Void {
 		switch instruction {
 			case Phi(output, inputs):
-				var start = ints.length;
-				for (input in inputs) {
-					operand(input.value);
-					ints.push(input.block);
-				}
-				row(IrOpcode.Phi, value(output), start, where);
+				phi(output, inputs, where);
 			case ConstVoid(output):
-				row(IrOpcode.ConstVoid, value(output), 0, where);
+				plain(IrOpcode.ConstVoid, output, 0, where);
 			case ConstInt(output, number):
-				row(IrOpcode.ConstInt, value(output), number, where);
+				plain(IrOpcode.ConstInt, output, number, where);
 			case ConstFloat(output, number):
-				floats.push(number);
-				row(IrOpcode.ConstFloat, value(output), floats.length - 1, where);
+				constFloat(output, number, where);
 			case ConstString(output, text):
-				strings.push(text);
-				row(IrOpcode.ConstString, value(output), strings.length - 1, where);
+				constString(output, text, where);
 			case StaticDataAddress(output, bytes):
-				var start = int(bytes.length);
-				for (byte in bytes)
-					ints.push(byte);
-				row(IrOpcode.StaticDataAddress, value(output), start, where);
+				staticDataAddress(output, bytes, where);
 			case PointerOffset(output, pointer, offset):
-				operands2(pointer, offset);
-				row(IrOpcode.PointerOffset, value(output), 0, where);
+				binary(IrOpcode.PointerOffset, output, pointer, offset, where);
 			case MemoryLoad(output, pointer, size, signed):
 				operand(pointer);
 				row(IrOpcode.MemoryLoad, value(output), size << 1 | (signed ? 1 : 0), where);
 			case MemoryStore(pointer, stored, size):
-				operands2(pointer, stored);
-				row(IrOpcode.MemoryStore, -1, size, where);
+				store(IrOpcode.MemoryStore, [pointer, stored], size, where);
 			case ConstBool(output, state):
-				row(IrOpcode.ConstBool, value(output), state ? 1 : 0, where);
+				plain(IrOpcode.ConstBool, output, state ? 1 : 0, where);
 			case ConstNull(output):
-				row(IrOpcode.ConstNull, value(output), 0, where);
+				plain(IrOpcode.ConstNull, output, 0, where);
 			case TypeValue(output, type):
-				row(IrOpcode.TypeValue, value(output), IrTypeIds.id(type), where);
+				plain(IrOpcode.TypeValue, output, IrTypeIds.id(type), where);
 			case ToDyn(output, input):
 				unary(IrOpcode.ToDyn, output, input, where);
 			case IntToFloat(output, input):
@@ -671,23 +659,17 @@ class IrBodyBuilder {
 			case SafeCast(output, input):
 				unary(IrOpcode.SafeCast, output, input, where);
 			case BeginTry(catchBlock, afterBlock, preserve):
-				var start = int(catchBlock);
-				ints.push(afterBlock);
-				ints.push(preserve ? 1 : 0);
-				row(IrOpcode.BeginTry, -1, start, where);
+				beginTry(catchBlock, afterBlock, preserve, where);
 			case EndTry(catchBlock, preserve):
-				var start = int(catchBlock);
-				ints.push(preserve ? 1 : 0);
-				row(IrOpcode.EndTry, -1, start, where);
+				endTry(catchBlock, preserve, where);
 			case Catch(output):
-				row(IrOpcode.Catch, value(output), 0, where);
+				plain(IrOpcode.Catch, output, 0, where);
 			case GlobalGet(output, name):
-				row(IrOpcode.GlobalGet, value(output), symbol(name), where);
+				plain(IrOpcode.GlobalGet, output, symbol(name), where);
 			case TypeDescriptor(output, declaration):
-				row(IrOpcode.TypeDescriptor, value(output), symbol(declaration), where);
+				plain(IrOpcode.TypeDescriptor, output, symbol(declaration), where);
 			case GlobalSet(name, stored):
-				operand(stored);
-				row(IrOpcode.GlobalSet, -1, symbol(name), where);
+				store(IrOpcode.GlobalSet, [stored], symbol(name), where);
 			case Add(output, left, right):
 				binary(IrOpcode.Add, output, left, right, where);
 			case Sub(output, left, right):
@@ -727,20 +709,15 @@ class IrBodyBuilder {
 			case UnsignedToFloat(output, input):
 				unary(IrOpcode.UnsignedToFloat, output, input, where);
 			case Call(output, target, arguments):
-				operandList(arguments);
-				row(IrOpcode.Call, value(output), target.id, where);
+				call(IrOpcode.Call, output, null, arguments, target.id, where);
 			case CNativeCall(output, name, arguments):
-				operandList(arguments);
-				row(IrOpcode.CNativeCall, value(output), symbol(name), where);
+				call(IrOpcode.CNativeCall, output, null, arguments, symbol(name), where);
 			case StaticClosure(output, target):
-				row(IrOpcode.StaticClosure, value(output), target.id, where);
+				plain(IrOpcode.StaticClosure, output, target.id, where);
 			case InstanceClosure(output, target, receiver):
-				operand(receiver);
-				row(IrOpcode.InstanceClosure, value(output), target.id, where);
+				unaryAux(IrOpcode.InstanceClosure, output, receiver, target.id, where);
 			case CallClosure(output, closure, arguments):
-				operand(closure);
-				operandList(arguments);
-				row(IrOpcode.CallClosure, value(output), 0, where);
+				call(IrOpcode.CallClosure, output, closure, arguments, 0, where);
 			case ToVirtual(output, input):
 				unary(IrOpcode.ToVirtual, output, input, where);
 			case Upcast(output, input):
@@ -748,25 +725,19 @@ class IrBodyBuilder {
 			case ClassId(output, input):
 				unary(IrOpcode.ClassId, output, input, where);
 			case MethodCall(output, object, name, arguments, terminal):
-				operand(object);
-				operandList(arguments);
-				row(IrOpcode.MethodCall, value(output), symbol(name) << 1 | (terminal ? 1 : 0), where);
+				methodCall(output, object, name, arguments, terminal, where);
 			case NewObject(output, name):
-				row(IrOpcode.NewObject, value(output), symbol(name), where);
+				plain(IrOpcode.NewObject, output, symbol(name), where);
 			case ValueInit(output):
-				row(IrOpcode.ValueInit, value(output), 0, where);
+				plain(IrOpcode.ValueInit, output, 0, where);
 			case FieldGet(output, object, name):
-				operand(object);
-				row(IrOpcode.FieldGet, value(output), symbol(name), where);
+				unaryAux(IrOpcode.FieldGet, output, object, symbol(name), where);
 			case FieldSet(object, name, stored):
-				operands2(object, stored);
-				row(IrOpcode.FieldSet, -1, symbol(name), where);
+				store(IrOpcode.FieldSet, [object, stored], symbol(name), where);
 			case ArrayGet(output, array, index):
 				binary(IrOpcode.ArrayGet, output, array, index, where);
 			case ArraySet(array, index, stored):
-				operands2(array, index);
-				operand(stored);
-				row(IrOpcode.ArraySet, -1, 0, where);
+				store(IrOpcode.ArraySet, [array, index, stored], 0, where);
 			case ArraySize(output, array):
 				unary(IrOpcode.ArraySize, output, array, where);
 			case IteratorNew(output, array):
@@ -776,33 +747,13 @@ class IrBodyBuilder {
 			case IteratorNext(output, iterator):
 				unary(IrOpcode.IteratorNext, output, iterator, where);
 			case MakeEnum(output, name, constructor, arguments):
-				operandList(arguments);
-				var start = int(symbol(name));
-				ints.push(constructor);
-				row(IrOpcode.MakeEnum, value(output), start, where);
+				makeEnum(output, name, constructor, arguments, where);
 			case EnumIndex(output, input):
 				unary(IrOpcode.EnumIndex, output, input, where);
 			case EnumField(output, input, constructor, field):
-				operand(input);
-				var start = int(constructor);
-				ints.push(field);
-				row(IrOpcode.EnumField, value(output), start, where);
+				enumField(output, input, constructor, field, where);
 			case Intrinsic(output, operation, arguments):
-				operandList(arguments);
-				switch operation {
-					case EnumDynamicBox(type):
-						row(IrOpcode.EnumDynamicBox, value(output), IrTypeIds.id(type), where);
-					case EnumDynamicView(type):
-						row(IrOpcode.EnumDynamicView, value(output), IrTypeIds.id(type), where);
-					case EnumTagBox(type):
-						row(IrOpcode.EnumTagBox, value(output), IrTypeIds.id(type), where);
-					case EnumTagUnbox(type):
-						row(IrOpcode.EnumTagUnbox, value(output), IrTypeIds.id(type), where);
-					case InlineEnumBox(type):
-						row(IrOpcode.InlineEnumBox, value(output), IrTypeIds.id(type), where);
-					case InlineEnumUnbox(type):
-						row(IrOpcode.InlineEnumUnbox, value(output), IrTypeIds.id(type), where);
-				}
+				intrinsic(output, operation, arguments, where);
 		}
 	}
 
@@ -815,38 +766,151 @@ class IrBodyBuilder {
 			case Unreachable:
 				row(IrOpcode.Unreachable, -1, 0, where);
 			case Return(input):
-				operand(input);
-				row(IrOpcode.Return, -1, 0, where);
+				store(IrOpcode.Return, [input], 0, where);
 			case Throw(input):
-				operand(input);
-				row(IrOpcode.Throw, -1, 0, where);
+				store(IrOpcode.Throw, [input], 0, where);
 			case Rethrow(input):
-				operand(input);
-				row(IrOpcode.Rethrow, -1, 0, where);
+				store(IrOpcode.Rethrow, [input], 0, where);
 			case Jump(target):
-				row(IrOpcode.Jump, -1, target, where);
+				jump(target, where);
 			case Branch(condition, whenTrue, whenFalse):
-				operand(condition);
-				var start = int(whenTrue);
-				ints.push(whenFalse);
-				row(IrOpcode.Branch, -1, start, where);
+				branch(condition, whenTrue, whenFalse, where);
 			case Switch(input, targets, otherwise):
-				operand(input);
-				var start = int(otherwise);
-				ints.push(targets.length);
-				for (target in targets)
-					ints.push(target);
-				row(IrOpcode.Switch, -1, start, where);
+				switchOn(input, targets, otherwise, where);
 		}
 	}
 
-	function unary(opcode:IrOpcode, output:IrValue, input:IrValue, where:IrPosition):Void {
+	// The rows of each shape, written to the selected block from `where`: the one place that knows each row's operands and
+	// auxiliary field.
+
+	/** A row of `opcode` with no operands, defining `output`, with auxiliary field `aux`. */
+	public function plain(opcode:IrOpcode, output:IrValue, aux:Int, where:IrPosition):Void
+		row(opcode, value(output), aux, where);
+
+	public function unary(opcode:IrOpcode, output:IrValue, input:IrValue, where:IrPosition):Void {
 		operand(input);
 		row(opcode, value(output), 0, where);
 	}
 
-	function binary(opcode:IrOpcode, output:IrValue, left:IrValue, right:IrValue, where:IrPosition):Void {
+	/** A row of `opcode` reading `input`, defining `output`, with auxiliary field `aux` (a symbol, for a field read). */
+	public function unaryAux(opcode:IrOpcode, output:IrValue, input:IrValue, aux:Int, where:IrPosition):Void {
+		operand(input);
+		row(opcode, value(output), aux, where);
+	}
+
+	public function binary(opcode:IrOpcode, output:IrValue, left:IrValue, right:IrValue, where:IrPosition):Void {
 		operands2(left, right);
 		row(opcode, value(output), 0, where);
+	}
+
+	/** A row of `opcode` reading `inputs` and defining nothing: a store or a terminator that reads a value. */
+	public function store(opcode:IrOpcode, inputs:Array<IrValue>, aux:Int, where:IrPosition):Void {
+		operandList(inputs);
+		row(opcode, -1, aux, where);
+	}
+
+	/** A call of `opcode`, of `callee` when it has one (a closure call), then `arguments`; `aux` names the target. */
+	public function call(opcode:IrOpcode, output:IrValue, callee:Null<IrValue>, arguments:Array<IrValue>, aux:Int,
+			where:IrPosition):Void {
+		if (callee != null)
+			operand(callee);
+		operandList(arguments);
+		row(opcode, value(output), aux, where);
+	}
+
+	public function methodCall(output:IrValue, object:IrValue, name:String, arguments:Array<IrValue>, terminal:Bool,
+			where:IrPosition):Void {
+		operand(object);
+		operandList(arguments);
+		row(IrOpcode.MethodCall, value(output), symbol(name) << 1 | (terminal ? 1 : 0), where);
+	}
+
+	public function phi(output:IrValue, inputs:Array<IrPhiInput>, where:IrPosition):Void {
+		var start = ints.length;
+		for (input in inputs) {
+			operand(input.value);
+			ints.push(input.block);
+		}
+		row(IrOpcode.Phi, value(output), start, where);
+	}
+
+	public function constFloat(output:IrValue, number:Float, where:IrPosition):Void {
+		floats.push(number);
+		row(IrOpcode.ConstFloat, value(output), floats.length - 1, where);
+	}
+
+	public function constString(output:IrValue, text:String, where:IrPosition):Void {
+		strings.push(text);
+		row(IrOpcode.ConstString, value(output), strings.length - 1, where);
+	}
+
+	public function staticDataAddress(output:IrValue, bytes:Array<Int>, where:IrPosition):Void {
+		var start = int(bytes.length);
+		for (byte in bytes)
+			ints.push(byte);
+		row(IrOpcode.StaticDataAddress, value(output), start, where);
+	}
+
+	public function beginTry(catchBlock:Int, afterBlock:Int, preserve:Bool, where:IrPosition):Void {
+		var start = int(catchBlock);
+		ints.push(afterBlock);
+		ints.push(preserve ? 1 : 0);
+		row(IrOpcode.BeginTry, -1, start, where);
+	}
+
+	public function endTry(catchBlock:Int, preserve:Bool, where:IrPosition):Void {
+		var start = int(catchBlock);
+		ints.push(preserve ? 1 : 0);
+		row(IrOpcode.EndTry, -1, start, where);
+	}
+
+	public function makeEnum(output:IrValue, name:String, constructor:Int, arguments:Array<IrValue>,
+			where:IrPosition):Void {
+		operandList(arguments);
+		var start = int(symbol(name));
+		ints.push(constructor);
+		row(IrOpcode.MakeEnum, value(output), start, where);
+	}
+
+	public function enumField(output:IrValue, input:IrValue, constructor:Int, field:Int, where:IrPosition):Void {
+		operand(input);
+		var start = int(constructor);
+		ints.push(field);
+		row(IrOpcode.EnumField, value(output), start, where);
+	}
+
+	public function intrinsic(output:IrValue, operation:IrIntrinsic, arguments:Array<IrValue>, where:IrPosition):Void {
+		operandList(arguments);
+		var opcode = switch operation {
+			case EnumDynamicBox(_): IrOpcode.EnumDynamicBox;
+			case EnumDynamicView(_): IrOpcode.EnumDynamicView;
+			case EnumTagBox(_): IrOpcode.EnumTagBox;
+			case EnumTagUnbox(_): IrOpcode.EnumTagUnbox;
+			case InlineEnumBox(_): IrOpcode.InlineEnumBox;
+			case InlineEnumUnbox(_): IrOpcode.InlineEnumUnbox;
+		}, type = switch operation {
+			case EnumDynamicBox(type), EnumDynamicView(type), EnumTagBox(type), EnumTagUnbox(type), InlineEnumBox(type),
+				InlineEnumUnbox(type): type;
+		};
+		row(opcode, value(output), IrTypeIds.id(type), where);
+	}
+
+	public function jump(target:Int, where:IrPosition):Void
+		row(IrOpcode.Jump, -1, target, where);
+
+	public function branch(condition:IrValue, whenTrue:Int, whenFalse:Int, where:IrPosition):Void {
+		operand(condition);
+		var start = int(whenTrue);
+		ints.push(whenFalse);
+		row(IrOpcode.Branch, -1, start, where);
+	}
+
+	public function switchOn(input:IrValue, targets:Array<Int>, otherwise:Int, where:IrPosition):Void {
+		operand(input);
+		var start = int(otherwise);
+		ints.push(targets.length);
+		for (target in targets)
+			ints.push(target);
+		row(IrOpcode.Switch, -1, start, where);
 	}
 }

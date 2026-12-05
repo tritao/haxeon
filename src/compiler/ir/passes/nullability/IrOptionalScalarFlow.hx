@@ -560,7 +560,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		var missing = b.createBlock(), present = b.createBlock();
 		b.branch(b.equal(receiver, b.constNull(receiver.type)), missing, present);
 		b.select(missing);
-		b.terminate(Throw(b.toDyn(b.constString("Null access"))));
+		b.throwValue(b.toDyn(b.constString("Null access")));
 		b.select(present);
 		b.returnValue(b.constVoid());
 		return b.finish(name, Void, Provider(TypeKey.of(Obj(typeName)), ProviderOperation.ReceiverCheck));

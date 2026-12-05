@@ -395,7 +395,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		builder.select(yes);
 		builder.returnValue(payload);
 		builder.select(no);
-		builder.terminate(Throw(builder.toDyn(builder.constString("Null access"))));
+		builder.throwValue(builder.toDyn(builder.constString("Null access")));
 		return builder.finish(name, type,
 			Provider(TypeKey.of(type), ProviderOperations.detailed(ProviderOperation.NullableScalarHelper, "require")));
 	}

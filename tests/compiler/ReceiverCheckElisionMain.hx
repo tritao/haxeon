@@ -2,6 +2,7 @@ import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrPosition;
 import compiler.ir.model.SourceProvenance;
 import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.names.IrReceiverCheck;
@@ -151,7 +152,7 @@ class ReceiverCheckElisionMain {
 		receiver = b.argument("receiver", Obj("Box"));
 		var next = b.createBlock();
 		check(b, receiver);
-		b.append(new Located(EndTry(0, false), SourceProvenance.generated("test")), compiler.ir.model.IrBlockId.of(0));
+		b.rowsIn(compiler.ir.model.IrBlockId.of(0)).endTry(0, false, IrPosition.of(SourceProvenance.generated("test")));
 		b.jump(next);
 		b.select(next);
 		check(b, receiver);

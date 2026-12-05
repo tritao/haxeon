@@ -11,7 +11,6 @@ import compiler.ir.model.TypeKey;
 import compiler.ir.verify.IrVerifier;
 
 /** Materialize the nominal boxed enum only at a genuine Dynamic/reflection/native boundary. */
-@:access(compiler.ir.model.IrBuilder)
 @:nullSafety(Strict)
 class IrInlineEnumEscapes {
 	public static function boxName(name:String):String return IrInlineEnumCaseAccess.HELPER_PREFIX + "box:" + name;
@@ -68,9 +67,7 @@ class IrInlineEnumEscapes {
 					for (field in 0...declaration.cases[constructor].params.length)
 						boxArguments.push(converted(box, access.field(box, value, constructor, field),
 							declaration.cases[constructor].params[field], false));
-					var boxed = box.temporary(Enum(name));
-					box.emit(MakeEnum(boxed, name, constructor, boxArguments));
-					box.returnValue(box.toDyn(boxed));
+					box.returnValue(box.toDyn(box.makeEnum(name, constructor, boxArguments)));
 					box.select(boxNext);
 				}
 				box.throwValue(box.toDyn(box.constString("Invalid inline enum tag")));
@@ -86,8 +83,7 @@ class IrInlineEnumEscapes {
 				unbox.select(absent);
 				unbox.returnValue(access.nullValue(unbox));
 				unbox.select(populated);
-				var checked = unbox.safeCast(input, Enum(name)), index = unbox.temporary(I32);
-				unbox.emit(EnumIndex(index, checked));
+				var checked = unbox.safeCast(input, Enum(name)), index = unbox.enumIndex(checked);
 				for (constructor in 0...declaration.cases.length) {
 					var unboxCase = unbox.createBlock(), unboxNext = unbox.createBlock();
 					unbox.branch(unbox.equal(index, unbox.constInt(constructor)), unboxCase, unboxNext);
@@ -95,8 +91,7 @@ class IrInlineEnumEscapes {
 					var unboxArguments:Array<IrValue> = [];
 					for (field in 0...declaration.cases[constructor].params.length) {
 						var logical = declaration.cases[constructor].params[field],
-							parameter = unbox.temporary(logical);
-						unbox.emit(EnumField(parameter, checked, constructor, field));
+							parameter = unbox.enumField(checked, constructor, field, logical);
 						unboxArguments.push(converted(unbox, parameter, logical, true));
 					}
 					unbox.returnValue(access.construct(unbox, constructor, unboxArguments));

@@ -6,6 +6,8 @@ import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
 import compiler.ir.passes.arrays.IrValueArrayAccess;
 import compiler.ir.passes.arrays.IrValueArrayLayout;
 import compiler.ir.passes.arrays.IrValueArraySlotHelpers;
@@ -731,8 +733,8 @@ class InlineValueLayoutMain {
 		var lengths:Array<compiler.ir.model.Ir.IrValue> = [];
 		for (index in 0...arrays.length) {
 			var length = allocationBuilder.freshValue("$length", I32);
-			allocationBuilder.append(new compiler.ir.model.SourceProvenance.Located(ArraySize(length, arrays[index]),
-				compiler.ir.model.SourceProvenance.generated("wasm-value-array-allocation-test")));
+			allocationBuilder.rowsIn(allocationBuilder.currentBlock()).unary(IrOpcode.ArraySize, length, arrays[index],
+				IrPosition.of(compiler.ir.model.SourceProvenance.generated("wasm-value-array-allocation-test")));
 			lengths.push(length);
 		}
 		var identityCheck = allocationBuilder.createBlock(),
@@ -959,8 +961,8 @@ class InlineValueLayoutMain {
 		var forwardedOwner = forwardBuilder.call(IrValueLaneReference.UNPACK, [forwardedCarrier],
 			Obj("AllocationOwner"));
 		var forwardLength = forwardBuilder.freshValue("$forward-length", I32);
-		forwardBuilder.append(new compiler.ir.model.SourceProvenance.Located(ArraySize(forwardLength, originalArray),
-			compiler.ir.model.SourceProvenance.generated("wasm-value-array-forward-test")));
+		forwardBuilder.rowsIn(forwardBuilder.currentBlock()).unary(IrOpcode.ArraySize, forwardLength, originalArray,
+			IrPosition.of(compiler.ir.model.SourceProvenance.generated("wasm-value-array-forward-test")));
 		var forwardCheck = forwardBuilder.createBlock(),
 			forwardOwnerCheck = forwardBuilder.createBlock(),
 			forwardSuccess = forwardBuilder.createBlock(),

@@ -2,6 +2,8 @@ import compiler.backend.wasm.WasmBackend;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
 import compiler.ir.verify.IrVerifier;
 class WasmGcSinglePhiMain {
 	static function main():Void {
@@ -115,8 +117,7 @@ class GcPhiThrowProbe {
 				throwBlock = b.createBlock(),
 				diamond = b.createBlock();
 			var where = compiler.ir.model.SourceProvenance.generated("phi-exception");
-			b.append(new compiler.ir.model.SourceProvenance.Located(BeginTry(handler.id, after.id, false),
-				where));
+			b.rowsIn(b.currentBlock()).beginTry(handler.id, after.id, false, IrPosition.of(where));
 			b.jump(split);
 			b.select(split);
 			b.branch(extra, throwBlock, diamond);
@@ -132,11 +133,10 @@ class GcPhiThrowProbe {
 			b.jump(join);
 			b.select(join);
 			var value = b.phi(I32, [{block: yes.id, value: y}, {block: no.id, value: n}]);
-			b.append(new compiler.ir.model.SourceProvenance.Located(EndTry(handler.id, false), where), join);
+			b.rowsIn(join).endTry(handler.id, false, IrPosition.of(where));
 			b.jump(after);
 			b.select(handler);
-			b.append(new compiler.ir.model.SourceProvenance.Located(Catch(b.freshValue("caught", Dyn)),
-				where), handler);
+			b.rowsIn(handler).plain(IrOpcode.Catch, b.freshValue("caught", Dyn), 0, IrPosition.of(where));
 			b.returnValue(b.constInt(99));
 			b.select(after);
 			b.returnValue(value);

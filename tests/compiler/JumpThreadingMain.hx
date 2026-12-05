@@ -2,6 +2,7 @@ import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrPosition;
 import compiler.ir.model.SourceProvenance;
 import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.passes.cleanup.IrJumpThreading;
@@ -158,7 +159,7 @@ class JumpThreadingMain {
 		first = b.constInt(42);
 		bridge = b.createBlock();
 		exit = b.createBlock();
-		b.append(new Located(EndTry(0, false), SourceProvenance.generated("test")), compiler.ir.model.IrBlockId.of(0));
+		b.rowsIn(compiler.ir.model.IrBlockId.of(0)).endTry(0, false, IrPosition.of(SourceProvenance.generated("test")));
 		b.jump(bridge);
 		b.select(bridge);
 		b.jump(exit);

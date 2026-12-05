@@ -4,6 +4,8 @@ import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.SourceProvenance;
 import compiler.ir.model.SourceProvenance.Located;
@@ -19,19 +21,29 @@ class AuditVerifierMain {
 				value = builder.argument("value", element),
 				out = new IrValue(1000, "out", element),
 				provenance = SourceProvenance.generated("lane-verifier-test");
-			var instruction:IrInstruction = switch operation {
-				case "get": ArrayGet(out, array, index);
-				case "set": ArraySet(array, index, value);
-				case "iterator": IteratorNew(new IrValue(1001, "iterator", Iterator(element)), array);
-				case "push": Call(new IrValue(1002, "length", I32), IrSymbol.of("__array_push_ref"), [array, value]);
-				case "alias": Call(new IrValue(1002, "length", I32), IrSymbol.of("$aliased-push"), [array, value]);
-				case "concat-second": Call(new IrValue(1003, "array", Array(Dyn)), IrSymbol.of("__array_concat_ref"), [
-					builder.argument("dynamic", Array(Dyn)),
-					array
-				]);
-				default: throw 'Unknown test operation $operation';
-			};
-			builder.append(new Located(instruction, provenance));
+			var where = IrPosition.of(provenance);
+			switch operation {
+				case "get":
+					builder.rowsIn(builder.currentBlock()).binary(IrOpcode.ArrayGet, out, array, index, where);
+				case "set":
+					builder.rowsIn(builder.currentBlock()).store(IrOpcode.ArraySet, [array, index, value], 0, where);
+				case "iterator":
+					builder.rowsIn(builder.currentBlock())
+						.unary(IrOpcode.IteratorNew, new IrValue(1001, "iterator", Iterator(element)), array, where);
+				case "push":
+					builder.rowsIn(builder.currentBlock()).call(IrOpcode.Call, new IrValue(1002, "length", I32), null,
+						[array, value], IrSymbol.of("__array_push_ref").id, where);
+				case "alias":
+					builder.rowsIn(builder.currentBlock()).call(IrOpcode.Call, new IrValue(1002, "length", I32), null,
+						[array, value], IrSymbol.of("$aliased-push").id, where);
+				case "concat-second":
+					var dynamicArray = builder.argument("dynamic", Array(Dyn));
+					builder.rowsIn(builder.currentBlock()).call(IrOpcode.Call, new IrValue(1003, "array", Array(Dyn)),
+						null,
+						[dynamicArray, array], IrSymbol.of("__array_concat_ref").id, where);
+				default:
+					throw 'Unknown test operation $operation';
+			}
 			builder.returnValue(builder.constInt(0));
 			var program = new IrProgram("main");
 			program.natives.push({
@@ -249,8 +261,8 @@ class AuditVerifierMain {
 		var reused = new IrBuilder(),
 			argument = reused.argument("input", I32),
 			other = new IrValue(40, "other", I32);
-		reused.append(new Located(Add(other, argument, argument),
-			SourceProvenance.generated("stale-binding-test")));
+		reused.rowsIn(reused.currentBlock()).binary(IrOpcode.Add, other, argument, argument,
+			IrPosition.of(SourceProvenance.generated("stale-binding-test")));
 		reused.returnValue(other);
 		var stale = new IrProgram("main");
 		// A body has one value table, so the conflict is only expressible as objects.
@@ -342,7 +354,7 @@ class AuditVerifierMain {
 		var forged = new IrBuilder(), integer = forged.constInt(42);
 		forged.returnValue(integer);
 		var forgedMain = forged.finish("main", Bool, Ordinary), forgedBlocks = forgedMain.blocks;
-		forgedBlocks[0].terminator = new Located(Return(new IrValue(integer.id, "forged", Bool)),
+		forgedBlocks[0].terminator = new Located(IrTerminator.Return(new IrValue(integer.id, "forged", Bool)),
 			SourceProvenance.generated("forged-value-test"));
 		var forgedProgram = new IrProgram("main");
 		forgedProgram.functions.push(new compiler.ir.model.IrFunction("main", [], Bool, forgedBlocks, Ordinary));

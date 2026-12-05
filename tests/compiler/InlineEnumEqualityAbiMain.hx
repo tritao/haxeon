@@ -3,6 +3,9 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
+import compiler.ir.model.IrSymbol;
 import compiler.ir.passes.enums.IrInlineEnumCaseAccess;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
@@ -10,16 +13,17 @@ import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.typing.EnumEqualityGenerator;
 
 /** Generated equality participates in the ordinary value ABI, including genuine escape round trips. */
-@:access(compiler.ir.model.IrBuilder)
 class InlineEnumEqualityAbiMain {
 	static final scalarScratch = new compiler.ir.model.IrPassScratch();
 
 	static function get(builder:IrBuilder, name:String, type:IrType):IrValue {
-		var value = builder.temporary(type);
-		builder.emit(GlobalGet(value, name));
+		var value = builder.freshValue("v", type);
+		builder.rowsIn(builder.currentBlock()).plain(IrOpcode.GlobalGet, value, IrSymbol.of(name).id,
+			IrPosition.generated("test"));
 		return value;
 	}
-	static function set(builder:IrBuilder, name:String, value:IrValue):Void builder.emit(GlobalSet(name, value));
+	static function set(builder:IrBuilder, name:String, value:IrValue):Void builder.rowsIn(builder.currentBlock())
+		.store(IrOpcode.GlobalSet, [value], IrSymbol.of(name).id, IrPosition.generated("test"));
 
 	static function main():Void {
 		for (target in ([HashLink, Wasm32, WasmGc]:Array<IrValueLaneTarget>))

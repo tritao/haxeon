@@ -216,7 +216,7 @@ class IrValueArraySlotHelpers {
 					no = builder.createBlock();
 				builder.branch(present, yes, no);
 				builder.select(no);
-				builder.terminate(Throw(builder.toDyn(builder.constString("Null access"))));
+				builder.throwValue(builder.toDyn(builder.constString("Null access")));
 				builder.select(yes);
 			}
 			builder.returnValue(builder.constVoid());
@@ -258,7 +258,7 @@ class IrValueArraySlotHelpers {
 			builder.select(yes);
 			builder.returnValue(payload);
 			builder.select(no);
-			builder.terminate(Throw(builder.toDyn(builder.constString("Null access"))));
+			builder.throwValue(builder.toDyn(builder.constString("Null access")));
 			result.push(builder.finish(request.name, type, ValueArraySlot(namespace, element, RequireScalar(type))));
 		}
 		return result;

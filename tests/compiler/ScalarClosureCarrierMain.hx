@@ -2,14 +2,16 @@ import compiler.CompileOptions;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
+import compiler.ir.model.IrSymbol;
 import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.passes.values.IrValueLaneReference;
-@:access(compiler.ir.model.IrBuilder)
 class ScalarClosureCarrierMain {
 	static function global(b:IrBuilder, name:String, type:IrType):IrValue {
-		var v = b.temporary(type);
-		b.emit(GlobalGet(v, name));
+		var v = b.freshValue("v", type);
+		b.rowsIn(b.currentBlock()).plain(IrOpcode.GlobalGet, v, IrSymbol.of(name).id, IrPosition.generated("test"));
 		return v;
 	}
 	static function runTargets():Void for (target in ([HashLink, Wasm32, WasmGc]:Array<IrValueLaneTarget>))
@@ -126,8 +128,10 @@ class ScalarClosureCarrierMain {
 		p.functions = [call.finish(name, I32, Ordinary)];
 		var prepare = new IrBuilder(), value = prepare.newObject(owner.name);
 		prepare.fieldSet(value, "number", prepare.constInt(40));
-		prepare.emit(GlobalSet("owner", value));
-		prepare.emit(GlobalSet("callback", prepare.staticClosure(name, signature)));
+		prepare.rowsIn(prepare.currentBlock()).store(IrOpcode.GlobalSet, [value], IrSymbol.of("owner").id,
+			IrPosition.generated("test"));
+		prepare.rowsIn(prepare.currentBlock()).store(IrOpcode.GlobalSet, [prepare.staticClosure(name, signature)],
+			IrSymbol.of("callback").id, IrPosition.generated("test"));
 		prepare.returnValue(prepare.constVoid());
 		p.functions.push(prepare.finish("prepare", Void, Ordinary, null, false, Expose));
 		var b = new IrBuilder(),

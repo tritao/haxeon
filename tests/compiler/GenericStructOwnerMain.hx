@@ -2,6 +2,8 @@ import compiler.CompileOptions;
 import compiler.Frontend;
 import compiler.backend.Backend.BackendTarget;
 import compiler.ir.model.Ir;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
 import sys.io.File;
 
 /** Generic class fields and methods use the concrete value representation, including inherited owners. */
@@ -188,18 +190,16 @@ class GenericStructOwnerMain {
 				handler = invalid.createBlock(),
 				after = invalid.createBlock(),
 				provenance = compiler.ir.model.SourceProvenance.generated("type-handle-test");
-			invalid.append(new compiler.ir.model.SourceProvenance.Located(BeginTry(handler.id, after.id, false),
-				provenance));
+			invalid.rowsIn(invalid.currentBlock()).beginTry(handler.id, after.id, false, IrPosition.of(provenance));
 			invalid.jump(tryBody);
 			invalid.select(tryBody);
 			var recovered = invalid.safeCast(wrong, TypeRef),
 				nullMatches = isNull ? invalid.equal(invalid.toDyn(recovered), wrong) : null;
-			invalid.append(new compiler.ir.model.SourceProvenance.Located(EndTry(handler.id, false),
-				provenance), tryBody);
+			invalid.rowsIn(tryBody).endTry(handler.id, false, IrPosition.of(provenance));
 			invalid.jump(after);
 			invalid.select(handler);
-			invalid.append(new compiler.ir.model.SourceProvenance
-				.Located(Catch(invalid.freshValue("$caught", Dyn)), provenance), handler);
+			invalid.rowsIn(handler).plain(IrOpcode.Catch, invalid.freshValue("$caught", Dyn), 0,
+				IrPosition.of(provenance));
 			invalid.returnValue(invalid.constInt(isNull ? 1 : 42));
 			invalid.select(after);
 			if (isNull) {

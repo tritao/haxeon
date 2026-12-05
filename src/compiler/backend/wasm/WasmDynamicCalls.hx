@@ -1,7 +1,6 @@
 package compiler.backend.wasm;
 
 import compiler.core.InternalError;
-import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBodyCursor;
@@ -9,9 +8,8 @@ import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrSymbol;
+import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrValueId;
-import compiler.ir.model.SourceProvenance.Located;
-import compiler.ir.model.SourceProvenance;
 
 /**
  * Normalize calls before either Wasm representation is chosen, without modifying cached frontend IR.
@@ -239,8 +237,7 @@ class WasmDynamicCalls {
 				case Dyn: true;
 				default: false;
 			}) ? values[i] : toDynamic(values[i]);
-			b.append(new Located(IrInstruction.ArraySet(array, index, value),
-				SourceProvenance.generated("wasm-varargs")));
+			b.arraySet(array, index, value);
 		}
 		var called = b.call(VARARGS_CALL, [original, array], Dyn);
 		b.returnValue((switch (result) {
@@ -270,13 +267,13 @@ class WasmDynamicCalls {
 		var missing = b.createBlock(), present = b.createBlock();
 		b.branch(b.equal(closure, b.constNull(closure.type)), missing, present);
 		b.select(missing);
-		b.terminate(Throw(b.toDyn(b.constString("Null access"))));
+		b.throwValue(b.toDyn(b.constString("Null access")));
 		b.select(present);
 		if (dynamicCall) {
 			var callable = b.createBlock(), invalid = b.createBlock();
 			b.branch(b.call(isFunction, [closure], Bool), callable, invalid);
 			b.select(invalid);
-			b.terminate(Throw(b.toDyn(b.constString("Cannot call a non-function value"))));
+			b.throwValue(b.toDyn(b.constString("Cannot call a non-function value")));
 			b.select(callable);
 		}
 		b.returnValue(b.callClosure(dynamicCall ? b.safeCast(closure, type) : closure, args, result));

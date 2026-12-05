@@ -3,25 +3,26 @@ import compiler.backend.Backend.BackendTarget;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
 import compiler.ir.passes.enums.IrEnumTagLowering;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.verify.IrVerifier;
 
 /** The tag retains nominal identity while its physical carrier is exactly I32. */
-@:access(compiler.ir.model.IrBuilder)
 class EnumTagStorageMain {
 	static function declaration():IrEnum
 		return {name: "Mode", cases: [{name: "Off", params: []}, {name: "On", params: []}]};
 
 	static function program():IrProgram {
 		var b = new IrBuilder(),
-			first = b.temporary(EnumTag("Mode")),
-			second = b.temporary(EnumTag("Mode"));
-		b.emit(MakeEnum(first, "Mode", 0, []));
-		b.emit(MakeEnum(second, "Mode", 1, []));
-		var index = b.temporary(I32);
-		b.emit(EnumIndex(index, second));
+			first = b.freshValue("v", EnumTag("Mode")),
+			second = b.freshValue("v", EnumTag("Mode"));
+		b.rowsIn(b.currentBlock()).makeEnum(first, "Mode", 0, [], IrPosition.generated("test"));
+		b.rowsIn(b.currentBlock()).makeEnum(second, "Mode", 1, [], IrPosition.generated("test"));
+		var index = b.freshValue("v", I32);
+		b.rowsIn(b.currentBlock()).unary(IrOpcode.EnumIndex, index, second, IrPosition.generated("test"));
 		var checks = [
 			b.equal(index, b.constInt(1)),
 			b.equal(first, first),
@@ -64,16 +65,19 @@ class EnumTagStorageMain {
 		var p = program(),
 			b = new IrBuilder(),
 			array = b.call("__array_alloc_ref", [b.constInt(2)], Array(EnumTag("Mode"))),
-			value = b.temporary(EnumTag("Mode"));
+			value = b.freshValue("v", EnumTag("Mode"));
 		// The bridge must request its own adapters even when no earlier escape did.
 		p.functions = [p.functions[0]];
-		b.emit(MakeEnum(value, "Mode", 1, []));
-		b.emit(ArraySet(array, b.constInt(0), value));
-		b.emit(ArraySet(array, b.constInt(1), b.constNull(EnumTag("Mode"))));
-		var loaded = b.temporary(EnumTag("Mode")),
-			nil = b.temporary(EnumTag("Mode"));
-		b.emit(ArrayGet(loaded, array, b.constInt(0)));
-		b.emit(ArrayGet(nil, array, b.constInt(1)));
+		b.rowsIn(b.currentBlock()).makeEnum(value, "Mode", 1, [], IrPosition.generated("test"));
+		b.rowsIn(b.currentBlock()).store(IrOpcode.ArraySet, [array, b.constInt(0), value], 0,
+			IrPosition.generated("test"));
+		b.rowsIn(b.currentBlock()).store(IrOpcode.ArraySet, [array, b.constInt(1), b.constNull(EnumTag("Mode"))], 0,
+			IrPosition.generated("test"));
+		var loaded = b.freshValue("v", EnumTag("Mode")),
+			nil = b.freshValue("v", EnumTag("Mode"));
+		b.rowsIn(b.currentBlock()).binary(IrOpcode.ArrayGet, loaded, array, b.constInt(0),
+			IrPosition.generated("test"));
+		b.rowsIn(b.currentBlock()).binary(IrOpcode.ArrayGet, nil, array, b.constInt(1), IrPosition.generated("test"));
 		var owner = b.newObject("Holder");
 		b.fieldSet(owner, "mode", value);
 		b.fieldSet(owner, "number", b.constInt(42));
@@ -136,7 +140,7 @@ class EnumTagStorageMain {
 	static function nativeProgram():IrProgram {
 		var p = new IrProgram("main"),
 			b = new IrBuilder(),
-			value = b.temporary(Enum("Mode"));
+			value = b.freshValue("v", Enum("Mode"));
 		p.enums = [declaration()];
 		p.natives = [
 			{
@@ -147,10 +151,10 @@ class EnumTagStorageMain {
 				result: Enum("Mode")
 			}
 		];
-		b.emit(MakeEnum(value, "Mode", 1, []));
+		b.rowsIn(b.currentBlock()).makeEnum(value, "Mode", 1, [], IrPosition.generated("test"));
 		var returned = b.call("nativeRoundtrip", [value], Enum("Mode")),
-			index = b.temporary(I32);
-		b.emit(EnumIndex(index, returned));
+			index = b.freshValue("v", I32);
+		b.rowsIn(b.currentBlock()).unary(IrOpcode.EnumIndex, index, returned, IrPosition.generated("test"));
 		b.returnValue(b.add(index, b.constInt(41)));
 		p.functions = [b.finish("main", I32, Ordinary)];
 		compiler.ir.passes.enums.IrEnumTagLowering.run(p);
@@ -210,12 +214,13 @@ class EnumTagStorageMain {
 		IrVerifier.verify(expanded);
 		var logical = new IrProgram("logical"),
 			body = new IrBuilder(),
-			nominal = body.temporary(Enum("Mode"));
+			nominal = body.freshValue("v", Enum("Mode"));
 		logical.enums = [declaration()];
-		body.emit(MakeEnum(nominal, "Mode", 1, []));
+		body.rowsIn(body.currentBlock()).makeEnum(nominal, "Mode", 1, [], IrPosition.generated("test"));
 		var roundtrip = body.safeCast(body.toDyn(nominal), Enum("Mode")),
-			logicalIndex = body.temporary(I32);
-		body.emit(EnumIndex(logicalIndex, roundtrip));
+			logicalIndex = body.freshValue("v", I32);
+		body.rowsIn(body.currentBlock()).unary(IrOpcode.EnumIndex, logicalIndex, roundtrip,
+			IrPosition.generated("test"));
 		body.returnValue(body.add(logicalIndex, body.constInt(41)));
 		logical.functions = [body.finish("logical", I32, Ordinary)];
 		compiler.ir.passes.enums.IrEnumTagLowering.run(logical);
@@ -276,11 +281,18 @@ class EnumTagStorageMain {
 				index = access.constInt(0);
 			switch operation {
 				case 0:
-					access.emit(ArrayGet(access.temporary(EnumTag("Mode")), array, index));
+					access.rowsIn(access.currentBlock()).binary(IrOpcode.ArrayGet,
+						access.freshValue("v", EnumTag("Mode")),
+						array, index, IrPosition.generated("test"));
 				case 1:
-					access.emit(ArraySet(array, index, access.constNull(EnumTag("Mode"))));
+					access.rowsIn(access.currentBlock()).store(IrOpcode.ArraySet, [
+						array,
+						index,
+						access.constNull(EnumTag("Mode"))
+					], 0, IrPosition.generated("test"));
 				case 2:
-					access.emit(IteratorNew(access.temporary(Iterator(EnumTag("Mode"))), array));
+					access.rowsIn(access.currentBlock()).unary(IrOpcode.IteratorNew,
+						access.freshValue("v", Iterator(EnumTag("Mode"))), array, IrPosition.generated("test"));
 			}
 			access.returnValue(access.constInt(42));
 			malformed.functions.push(access.finish("badLaneAccess", I32, Ordinary));

@@ -4,6 +4,8 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
 import compiler.ir.model.SourceProvenance;
 import compiler.ir.model.SourceProvenance.Located;
 
@@ -30,26 +32,24 @@ class LoopForestMain {
 			j = b.freshValue("j", I32),
 			iNext = b.freshValue("iNext", I32),
 			jNext = b.freshValue("jNext", I32);
-		b.append(new Located(IrInstruction.Phi(i, [
+		b.rowsIn(b.currentBlock()).phi(i, [
 			{block: entry.id, value: zero},
 			{block: latch.id, value: iNext}
-		]),
-			SourceProvenance.generated("test")));
+		], IrPosition.of(SourceProvenance.generated("test")));
 		b.branch(b.less(i, n), inner, exit);
 		b.select(inner);
-		b.append(new Located(IrInstruction.Phi(j, [
+		b.rowsIn(b.currentBlock()).phi(j, [
 			{block: outer.id, value: n},
 			{block: innerBody.id, value: jNext}
-		]),
-			SourceProvenance.generated("test")));
+		], IrPosition.of(SourceProvenance.generated("test")));
 		b.branch(b.less(zero, j), innerBody, latch);
 		b.select(innerBody);
-		b.append(new Located(IrInstruction.Sub(jNext, j, b.constInt(2)),
-			SourceProvenance.generated("test")));
+		b.rowsIn(b.currentBlock()).binary(IrOpcode.Sub, jNext, j, b.constInt(2),
+			IrPosition.of(SourceProvenance.generated("test")));
 		b.jump(inner);
 		b.select(latch);
-		b.append(new Located(IrInstruction.Add(iNext, i, b.constInt(1)),
-			SourceProvenance.generated("test")));
+		b.rowsIn(b.currentBlock()).binary(IrOpcode.Add, iNext, i, b.constInt(1),
+			IrPosition.of(SourceProvenance.generated("test")));
 		b.jump(outer);
 		b.select(exit);
 		b.returnValue(i);

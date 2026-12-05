@@ -4,6 +4,8 @@ import compiler.backend.wasm.WasmBackend;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
 import compiler.ir.model.SourceProvenance;
 import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.tools.IrInterpreter;
@@ -25,11 +27,13 @@ class IteratorTypeDescriptorMain {
 			intValue = b.constInt(17),
 			stringValue = b.constString("kept"),
 			provenance = SourceProvenance.generated("iterator-type-test");
-		b.append(new Located(ArraySet(ints, b.constInt(0), intValue), provenance));
-		b.append(new Located(ArraySet(strings, b.constInt(0), stringValue), provenance));
-		b.append(new Located(IteratorNew(intIterator, ints), provenance));
-		b.append(new Located(IteratorNew(stringIterator, strings), provenance));
-		b.append(new Located(IteratorNew(nestedIterator, nested), provenance));
+		b.rowsIn(b.currentBlock()).store(IrOpcode.ArraySet, [ints, b.constInt(0), intValue], 0,
+			IrPosition.of(provenance));
+		b.rowsIn(b.currentBlock()).store(IrOpcode.ArraySet, [strings, b.constInt(0), stringValue], 0,
+			IrPosition.of(provenance));
+		b.rowsIn(b.currentBlock()).unary(IrOpcode.IteratorNew, intIterator, ints, IrPosition.of(provenance));
+		b.rowsIn(b.currentBlock()).unary(IrOpcode.IteratorNew, stringIterator, strings, IrPosition.of(provenance));
+		b.rowsIn(b.currentBlock()).unary(IrOpcode.IteratorNew, nestedIterator, nested, IrPosition.of(provenance));
 		var dynamicInt = b.toDyn(intIterator),
 			dynamicString = b.toDyn(stringIterator),
 			dynamicNested = b.toDyn(nestedIterator),
@@ -63,8 +67,8 @@ class IteratorTypeDescriptorMain {
 		b.branch(nestedMismatch, fail, readValues);
 		b.select(readValues);
 		var nextInt = b.freshValue("nextInt", I32), nextString = b.freshValue("nextString", Bytes);
-		b.append(new Located(IteratorNext(nextInt, intIterator), provenance));
-		b.append(new Located(IteratorNext(nextString, stringIterator), provenance));
+		b.rowsIn(b.currentBlock()).unary(IrOpcode.IteratorNext, nextInt, intIterator, IrPosition.of(provenance));
+		b.rowsIn(b.currentBlock()).unary(IrOpcode.IteratorNext, nextString, stringIterator, IrPosition.of(provenance));
 		b.branch(b.equal(nextInt, intValue), checkStringValue, fail);
 		b.select(checkStringValue);
 		b.branch(b.equal(nextString, stringValue), pass, fail);
@@ -134,8 +138,8 @@ class IteratorTypeDescriptorMain {
 			badArray = write.call("__array_alloc_bytes", [write.constInt(1)], Array(Bytes)),
 			good = write.freshValue("good", Iterator(I32)),
 			bad = write.freshValue("bad", Iterator(Bytes));
-		write.append(new Located(IteratorNew(good, goodArray), provenance));
-		write.append(new Located(IteratorNew(bad, badArray), provenance));
+		write.rowsIn(write.currentBlock()).unary(IrOpcode.IteratorNew, good, goodArray, IrPosition.of(provenance));
+		write.rowsIn(write.currentBlock()).unary(IrOpcode.IteratorNew, bad, badArray, IrPosition.of(provenance));
 		write.call("$generic-erased:Holder:set:value", [receiver, write.toDyn(good)], Void);
 		var wrong = write.toDyn(bad),
 			body = write.createBlock(),
@@ -143,14 +147,14 @@ class IteratorTypeDescriptorMain {
 			after = write.createBlock(),
 			unchanged = write.createBlock(),
 			changed = write.createBlock();
-		write.append(new Located(BeginTry(caught.id, after.id, false), provenance));
+		write.rowsIn(write.currentBlock()).beginTry(caught.id, after.id, false, IrPosition.of(provenance));
 		write.jump(body);
 		write.select(body);
 		write.call("$generic-erased:Holder:set:value", [receiver, wrong], Void);
-		write.append(new Located(EndTry(caught.id, false), provenance), body);
+		write.rowsIn(body).endTry(caught.id, false, IrPosition.of(provenance));
 		write.jump(after);
 		write.select(caught);
-		write.append(new Located(Catch(write.freshValue("caught", Dyn)), provenance), caught);
+		write.rowsIn(caught).plain(IrOpcode.Catch, write.freshValue("caught", Dyn), 0, IrPosition.of(provenance));
 		write.branch(write.equal(write.fieldGet(holder, "value", Iterator(I32)), good), unchanged, changed);
 		write.select(unchanged);
 		write.returnValue(write.constInt(42));

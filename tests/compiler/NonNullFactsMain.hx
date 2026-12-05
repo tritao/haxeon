@@ -3,6 +3,7 @@ import compiler.ir.analysis.IrNonNullFields;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.SourceProvenance;
 import compiler.ir.model.SourceProvenance.Located;
@@ -109,7 +110,7 @@ class NonNullFactsMain {
 		receiver = b.argument("receiver", Obj("Box"));
 		var next = b.createBlock();
 		check(b, receiver);
-		b.append(new Located(EndTry(0, false), SourceProvenance.generated("test")));
+		b.rowsIn(b.currentBlock()).endTry(0, false, IrPosition.of(SourceProvenance.generated("test")));
 		b.jump(next);
 		b.select(next);
 		var handler = check(b, receiver);
@@ -119,7 +120,7 @@ class NonNullFactsMain {
 
 		b = new IrBuilder();
 		var allocatedValue = b.newObject("Box"), later = b.createBlock();
-		b.append(new Located(EndTry(0, false), SourceProvenance.generated("test")));
+		b.rowsIn(b.currentBlock()).endTry(0, false, IrPosition.of(SourceProvenance.generated("test")));
 		b.jump(later);
 		b.select(later);
 		var freshInHandler = check(b, allocatedValue);

@@ -5,6 +5,9 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
+import compiler.ir.model.IrSymbol;
 import compiler.ir.model.SourceProvenance;
 import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.passes.arrays.IrValueArrayBridge;
@@ -258,8 +261,9 @@ class ValueArrayAccessMain {
 			optionalSnapshotCallback = optionalSnapshot.argument("callback", optionalSnapshotCallbackType),
 			optionalSnapshotIndex = optionalSnapshot.constInt(0),
 			optionalSnapshotRaw = optionalSnapshot.freshValue("$optional-snapshot", optionalPairType);
-		optionalSnapshot.append(new Located(ArrayGet(optionalSnapshotRaw, optionalSnapshotArray, optionalSnapshotIndex),
-			SourceProvenance.generated("optional-array-snapshot")));
+		optionalSnapshot.rowsIn(optionalSnapshot.currentBlock()).binary(IrOpcode.ArrayGet, optionalSnapshotRaw,
+			optionalSnapshotArray, optionalSnapshotIndex,
+			IrPosition.of(SourceProvenance.generated("optional-array-snapshot")));
 		optionalSnapshot.callClosure(optionalSnapshotCallback, [optionalSnapshotArray], Void);
 		var optionalSnapshotParts =
 			optionalSnapshot.call(compiler.ir.passes.nullability.IrOptionalValueFlow.unboxName("LanePair"),
@@ -468,8 +472,8 @@ class ValueArrayAccessMain {
 			[retypedArray, index], I32);
 		builder.call("__array_push_any", [dynamicArray, dynamicPair], I32);
 		var retypedSize = builder.freshValue("$retyped-size", I32);
-		builder.append(new Located(ArraySize(retypedSize, retypedArray),
-			SourceProvenance.generated("array-factory-test")));
+		builder.rowsIn(builder.currentBlock()).unary(IrOpcode.ArraySize, retypedSize, retypedArray,
+			IrPosition.of(SourceProvenance.generated("array-factory-test")));
 		var beforeTypedElements = builder.call("std.gc_total_allocated", [], F64),
 			typedElementValue:IrValue = null,
 			typedElementLabel:IrValue = null;
@@ -477,11 +481,11 @@ class ValueArrayAccessMain {
 			var pair = builder.valueInit("LanePair");
 			builder.fieldSet(pair, "value", builder.constInt(753));
 			builder.fieldSet(pair, "label", otherOwner);
-			builder.append(new Located(ArraySet(bridgeArray, index, pair),
-				SourceProvenance.generated("array-element-test")));
+			builder.rowsIn(builder.currentBlock()).store(IrOpcode.ArraySet, [bridgeArray, index, pair], 0,
+				IrPosition.of(SourceProvenance.generated("array-element-test")));
 			var loaded = builder.freshValue("$typed-element", pairType);
-			builder.append(new Located(ArrayGet(loaded, bridgeArray, index),
-				SourceProvenance.generated("array-element-test")));
+			builder.rowsIn(builder.currentBlock()).binary(IrOpcode.ArrayGet, loaded, bridgeArray, index,
+				IrPosition.of(SourceProvenance.generated("array-element-test")));
 			typedElementValue = builder.fieldGet(loaded, "value", I32);
 			typedElementLabel = builder.fieldGet(loaded, "label", Obj("LaneOwner"));
 		}
@@ -507,8 +511,8 @@ class ValueArrayAccessMain {
 		], Obj("LaneOwner"));
 		var beforeTypedInsert = builder.call("std.gc_total_allocated", [], F64),
 			selectedPair = builder.freshValue("$insert-source", pairType);
-		builder.append(new Located(ArrayGet(selectedPair, pushArray, builder.constInt(1)),
-			SourceProvenance.generated("array-insert-test")));
+		builder.rowsIn(builder.currentBlock()).binary(IrOpcode.ArrayGet, selectedPair, pushArray, builder.constInt(1),
+			IrPosition.of(SourceProvenance.generated("array-insert-test")));
 		builder.call("__array_insert_ref", [pushArray, builder.constInt(5), selectedPair], Void);
 		var frontPair = builder.valueInit("LanePair");
 		builder.fieldSet(frontPair, "value", builder.constInt(31));
@@ -567,7 +571,7 @@ class ValueArrayAccessMain {
 			throwingReceiver = throwingMethod.argument("this", element);
 		var previous = throwingMethod.fieldGet(throwingReceiver, "signed", I32);
 		throwingMethod.fieldSet(throwingReceiver, "signed", throwingMethod.add(previous, throwingMethod.constInt(3)));
-		throwingMethod.terminate(Throw(throwingMethod.toDyn(throwingMethod.constString("changed"))));
+		throwingMethod.throwValue(throwingMethod.toDyn(throwingMethod.constString("changed")));
 		var rewrittenThrow = methodRewriter.specialize(Ordinary, "array_place_throw",
 			throwingMethod.finish("LaneElement.changeThenThrow", Void, Ordinary), []);
 		var nestedMethod = new IrBuilder(),
@@ -854,9 +858,8 @@ class ValueArrayAccessMain {
 			callerReceiver = caller.argument("this", element),
 			callerDelta = caller.argument("delta", I32),
 			callerChild = caller.fieldGet(callerReceiver, "inner", Obj("LaneInner"));
-		caller.append(new Located(MethodCall(caller.freshValue("$nested-call", Void), callerChild, "adjust",
-			[callerDelta], false),
-			SourceProvenance.generated("array-place-test")));
+		caller.rowsIn(caller.currentBlock()).methodCall(caller.freshValue("$nested-call", Void), callerChild, "adjust",
+			[callerDelta], false, IrPosition.of(SourceProvenance.generated("array-place-test")));
 		caller.returnValue(caller.constVoid());
 		var callerFunction = caller.finish("LaneElement.nestedCall", Void, Ordinary);
 		var callerName = methodRewriter.method(element, callerFunction.name, []);
@@ -866,13 +869,13 @@ class ValueArrayAccessMain {
 			placeDelta = placeCaller.argument("delta", I32),
 			placeRoot = placeCaller.freshValue("$element-place", element),
 			placeProvenance = SourceProvenance.generated("array-place-caller-test");
-		placeCaller.append(new Located(ArrayGet(placeRoot, placeArray, placeIndex),
-			placeProvenance));
+		placeCaller.rowsIn(placeCaller.currentBlock()).binary(IrOpcode.ArrayGet, placeRoot, placeArray, placeIndex,
+			IrPosition.of(placeProvenance));
 		var placeChild = placeCaller.fieldGet(placeRoot, "inner", Obj("LaneInner"));
-		placeCaller.append(new Located(MethodCall(placeCaller.freshValue("$place-adjust", Void), placeChild, "adjust",
-			[placeDelta], false), placeProvenance));
-		placeCaller.append(new Located(ArraySet(placeArray, placeIndex, placeRoot),
-			placeProvenance));
+		placeCaller.rowsIn(placeCaller.currentBlock()).methodCall(placeCaller.freshValue("$place-adjust", Void),
+			placeChild, "adjust", [placeDelta], false, IrPosition.of(placeProvenance));
+		placeCaller.rowsIn(placeCaller.currentBlock()).store(IrOpcode.ArraySet, [placeArray, placeIndex, placeRoot], 0,
+			IrPosition.of(placeProvenance));
 		placeCaller.returnValue(placeCaller.fieldGet(placeChild, "value", I32));
 		var rewrittenPlaceCaller =
 			compiler.ir.passes.arrays.IrValueArrayPlaceRewrite.rewrite(placeCaller.finish("array_place_caller", I32,
@@ -883,17 +886,15 @@ class ValueArrayAccessMain {
 			growthIndex = growthCaller.argument("index", I32),
 			growthCallback = growthCaller.argument("callback", callbackType),
 			growthRoot = growthCaller.freshValue("$growth-place", element);
-		growthCaller.append(new Located(ArrayGet(growthRoot, growthArray, growthIndex),
-			placeProvenance));
-		growthCaller.append(new Located(MethodCall(growthCaller.freshValue("$growth-method", Void), growthRoot,
-			"LaneElement.nestedAround",
-			[
+		growthCaller.rowsIn(growthCaller.currentBlock()).binary(IrOpcode.ArrayGet, growthRoot, growthArray, growthIndex,
+			IrPosition.of(placeProvenance));
+		growthCaller.rowsIn(growthCaller.currentBlock()).methodCall(growthCaller.freshValue("$growth-method", Void),
+			growthRoot, "LaneElement.nestedAround", [
 				growthCallback,
 				growthArray
-			], false),
-			placeProvenance));
-		growthCaller.append(new Located(ArraySet(growthArray, growthIndex, growthRoot),
-			placeProvenance));
+			], false, IrPosition.of(placeProvenance));
+		growthCaller.rowsIn(growthCaller.currentBlock()).store(IrOpcode.ArraySet,
+			[growthArray, growthIndex, growthRoot], 0, IrPosition.of(placeProvenance));
 		growthCaller.returnValue(growthCaller.constVoid());
 		var rewrittenGrowthCaller = compiler.ir.passes.arrays.IrValueArrayPlaceRewrite
 			.rewrite(growthCaller.finish("array_place_growth_caller", Void, Ordinary), element,
@@ -904,11 +905,11 @@ class ValueArrayAccessMain {
 			valueIndex = valueCaller.argument("index", I32),
 			valuePair = valueCaller.argument("value", pairType),
 			valueRoot = valueCaller.freshValue("$value-place", element);
-		valueCaller.append(new Located(ArrayGet(valueRoot, valueArray, valueIndex),
-			placeProvenance));
+		valueCaller.rowsIn(valueCaller.currentBlock()).binary(IrOpcode.ArrayGet, valueRoot, valueArray, valueIndex,
+			IrPosition.of(placeProvenance));
 		valueCaller.fieldSet(valueRoot, "pair", valuePair);
-		valueCaller.append(new Located(ArraySet(valueArray, valueIndex, valueRoot),
-			placeProvenance));
+		valueCaller.rowsIn(valueCaller.currentBlock()).store(IrOpcode.ArraySet, [valueArray, valueIndex, valueRoot], 0,
+			IrPosition.of(placeProvenance));
 		valueCaller.returnValue(valueCaller.constVoid());
 		var rewrittenValueCaller = compiler.ir.passes.arrays.IrValueArrayPlaceRewrite
 			.rewrite(valueCaller.finish("array_place_value_caller", Void, Ordinary), element, IrObjectTable.of(objects),
@@ -917,8 +918,8 @@ class ValueArrayAccessMain {
 			escapingArray = escapingPlace.argument("array", arrayType),
 			escapingIndex = escapingPlace.argument("index", I32),
 			escapingRoot = escapingPlace.freshValue("$escaping-place", element);
-		escapingPlace.append(new Located(ArrayGet(escapingRoot, escapingArray, escapingIndex),
-			placeProvenance));
+		escapingPlace.rowsIn(escapingPlace.currentBlock()).binary(IrOpcode.ArrayGet, escapingRoot, escapingArray,
+			escapingIndex, IrPosition.of(placeProvenance));
 		escapingPlace.returnValue(escapingRoot);
 		var rejectedEscape = false;
 		try {
@@ -1821,8 +1822,8 @@ class ValueArrayAccessMain {
 				values = badRead.call(pairFactory.allocateName(), [badRead.constInt(1)], pairArrayType);
 			var invalid = badRead.constInt(outOfBounds ? 1 : 0),
 				ignored = badRead.freshValue("$invalid-element", pairType);
-			badRead.append(new Located(ArrayGet(ignored, values, invalid),
-				SourceProvenance.generated("array-element-test")));
+			badRead.rowsIn(badRead.currentBlock()).binary(IrOpcode.ArrayGet, ignored, values, invalid,
+				IrPosition.of(SourceProvenance.generated("array-element-test")));
 			badRead.call("std.sys_exit", [badRead.constInt(0)], Void);
 			badRead.returnValue(badRead.constVoid());
 			program.functions.push(badRead.finish(outOfBounds ? "element_out_of_bounds" : "element_uninitialized", Void,
@@ -1843,15 +1844,16 @@ class ValueArrayAccessMain {
 			fail = exception.createBlock();
 		var start = exception.currentBlock(),
 			provenance = SourceProvenance.generated("array-place-test");
-		exception.append(new Located(BeginTry(handler.id, after.id, false), provenance), start);
+		exception.rowsIn(start).beginTry(handler.id, after.id, false, IrPosition.of(provenance));
 		exception.jump(body);
 		exception.select(body);
 		exception.call(rewrittenThrow.name, [exceptionArray, exceptionIndex], Void);
-		exception.append(new Located(EndTry(handler.id, false), provenance), body);
+		exception.rowsIn(body).endTry(handler.id, false, IrPosition.of(provenance));
 		var notCaught = exception.constBool(false);
 		exception.jump(after);
 		exception.select(handler);
-		exception.append(new Located(Catch(exception.freshValue("$caught", Dyn)), provenance), handler);
+		exception.rowsIn(handler).plain(IrOpcode.Catch, exception.freshValue("$caught", Dyn), 0,
+			IrPosition.of(provenance));
 		var caught = exception.constBool(true);
 		exception.jump(after);
 		exception.select(after);
@@ -1883,8 +1885,8 @@ class ValueArrayAccessMain {
 			scalarAfter = scalarException.createBlock(),
 			scalarPass = scalarException.createBlock(),
 			scalarFail = scalarException.createBlock();
-		scalarException.append(new Located(BeginTry(scalarHandler.id, scalarAfter.id, false),
-			provenance));
+		scalarException.rowsIn(scalarException.currentBlock()).beginTry(scalarHandler.id, scalarAfter.id, false,
+			IrPosition.of(provenance));
 		scalarException.jump(scalarBodyBlock);
 		scalarException.select(scalarBodyBlock);
 		scalarException.call(rewrittenScalarSnapshot.name, [
@@ -1893,12 +1895,12 @@ class ValueArrayAccessMain {
 			scalarExceptionCallback,
 			scalarExceptionArray
 		], I32);
-		scalarException.append(new Located(EndTry(scalarHandler.id, false), provenance), scalarBodyBlock);
+		scalarException.rowsIn(scalarBodyBlock).endTry(scalarHandler.id, false, IrPosition.of(provenance));
 		var scalarNotCaught = scalarException.constBool(false);
 		scalarException.jump(scalarAfter);
 		scalarException.select(scalarHandler);
-		scalarException.append(new Located(Catch(scalarException.freshValue("$caught-scalar", Dyn)),
-			provenance), scalarHandler);
+		scalarException.rowsIn(scalarHandler).plain(IrOpcode.Catch, scalarException.freshValue("$caught-scalar", Dyn),
+			0, IrPosition.of(provenance));
 		var scalarCaught = scalarException.constBool(true);
 		scalarException.jump(scalarAfter);
 		scalarException.select(scalarAfter);

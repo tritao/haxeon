@@ -2,11 +2,12 @@ import compiler.ir.analysis.IrEnumEscapeReach;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.passes.arrays.IrArrayFactory;
 
 /** Both enum storage decisions consume the same reference, container and capture reach. */
-@:access(compiler.ir.model.IrBuilder)
 class EnumEscapeReachMain {
 	static function object(name:String, fields:Array<IrObjectField>, ?base:String, ?interfaces:Array<String>):IrObject
 		return {
@@ -32,9 +33,10 @@ class EnumEscapeReachMain {
 		];
 		var builder = new IrBuilder(),
 			receiver = builder.argument("receiver", Obj("Capture")),
-			closure = builder.temporary(Function([], Void)),
+			closure = builder.freshValue("v", Function([], Void)),
 			map = builder.argument("map", Abstract("probe-map"));
-		builder.emit(InstanceClosure(closure, IrSymbol.of("capture"), receiver));
+		builder.rowsIn(builder.currentBlock()).unaryAux(IrOpcode.InstanceClosure, closure, receiver,
+			IrSymbol.of("capture").id, IrPosition.generated("test"));
 		builder.call("__map_string_ref_set", [map, builder.constString("key"), builder.constNull(EnumTag("Tag"))],
 			Void);
 		builder.returnValue(builder.constVoid());
@@ -136,8 +138,8 @@ class EnumEscapeReachMain {
 		var array = builder.call(IrArrayFactory.NAME, [builder.constInt(3)], Array(EnumTag("Tag")));
 		// No erased allocation, descriptor or adjacent instruction protocol exists to match.
 		builder.constString("unrelated instruction");
-		var size = builder.temporary(I32);
-		builder.emit(ArraySize(size, array));
+		var size = builder.freshValue("v", I32);
+		builder.rowsIn(builder.currentBlock()).unary(IrOpcode.ArraySize, size, array, IrPosition.generated("test"));
 		builder.returnValue(size);
 		program.functions = [builder.finish("main", I32, Ordinary)];
 		compiler.ir.verify.IrVerifier.verify(program);

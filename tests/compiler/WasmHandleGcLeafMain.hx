@@ -2,6 +2,9 @@ import compiler.backend.wasm.WasmBackend;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
+import compiler.ir.model.IrSymbol;
 import compiler.ir.model.SourceProvenance;
 import compiler.ir.model.SourceProvenance.Located;
 import sys.io.File;
@@ -38,7 +41,8 @@ class WasmHandleGcLeafMain {
 		var main = new IrBuilder();
 		main.returnValue(main.constInt(42));
 		var make = new IrBuilder(), victim = make.newObject("Victim");
-		make.append(new Located(GlobalSet("victim", victim), provenance));
+		make.rowsIn(make.currentBlock()).store(IrOpcode.GlobalSet, [victim], IrSymbol.of("victim").id,
+			IrPosition.of(provenance));
 		make.returnValue(victim);
 		program.functions = [
 			main.finish("main", I32, Ordinary),
@@ -46,14 +50,17 @@ class WasmHandleGcLeafMain {
 		];
 		for (entry in [{name: "holdType", type: TypeRef}, {name: "holdCallback", type: Abstract("native_callback")}]) {
 			var hold = new IrBuilder(), handle = hold.argument("handle", entry.type), boxed = hold.toDyn(handle);
-			hold.append(new Located(GlobalSet("handle", boxed), provenance));
+			hold.rowsIn(hold.currentBlock()).store(IrOpcode.GlobalSet, [boxed], IrSymbol.of("handle").id,
+				IrPosition.of(provenance));
 			var none = hold.constNull(Obj("Victim"));
-			hold.append(new Located(GlobalSet("victim", none), provenance));
+			hold.rowsIn(hold.currentBlock()).store(IrOpcode.GlobalSet, [none], IrSymbol.of("victim").id,
+				IrPosition.of(provenance));
 			hold.returnValue(hold.constVoid());
 			program.functions.push(hold.finish(entry.name, Void, Ordinary));
 		}
 		var collect = new IrBuilder(), garbage = collect.newObject("Garbage");
-		collect.append(new Located(GlobalSet("garbage", garbage), provenance));
+		collect.rowsIn(collect.currentBlock()).store(IrOpcode.GlobalSet, [garbage], IrSymbol.of("garbage").id,
+			IrPosition.of(provenance));
 		collect.returnValue(collect.constVoid());
 		program.functions.push(collect.finish("collect", Void, Ordinary));
 		var wasm = new WasmBackend().compile(program, {

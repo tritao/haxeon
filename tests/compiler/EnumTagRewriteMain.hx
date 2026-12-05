@@ -2,12 +2,12 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOperands;
+import compiler.ir.model.IrPosition;
 import compiler.ir.passes.enums.IrEnumTagLowering;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.verify.IrVerifier;
 
 /** Tag storage rewrites only the values and escapes that change representation. */
-@:access(compiler.ir.model.IrBuilder)
 @:access(compiler.ir.passes.enums.IrInlineEnumEligibility)
 class EnumTagRewriteMain {
 	static function plain(name:String, index:Int):IrFunction {
@@ -106,7 +106,7 @@ class EnumTagRewriteMain {
 		});
 		if (seen != 2) throw "Value visitor skipped the phi output or its edge use";
 		var bad = new IrBuilder();
-		bad.emit(instruction);
+		bad.rowsIn(bad.currentBlock()).phi(output, [{block: 0, value: edge}], IrPosition.generated("test"));
 		bad.returnValue(bad.constInt(42));
 		var malformed = new IrProgram("main");
 		malformed.functions = [bad.finish("main", I32, Ordinary)];

@@ -365,16 +365,16 @@ class WasmLinearClosureAdapters {
 			otherwise = builder.createBlock();
 		builder.select(otherwise);
 		builder.returnValue(builder.constInt(-1));
-		var targets = [for (_ in 0...signatureCount + 1) otherwise.id];
+		var targets = [for (_ in 0...signatureCount + 1) otherwise];
 		for (arity in arities) {
 			var block = builder.createBlock();
 			builder.select(block);
 			builder.returnValue(builder.constInt(arity));
 			for (type in byArity.get(arity))
-				targets[signatureId(type)] = block.id;
+				targets[signatureId(type)] = block;
 		}
 		builder.select(start);
-		builder.terminate(Switch(signature, targets, otherwise.id));
+		builder.switchOn(signature, targets, otherwise);
 		return builder.finish(ARITY_FUNCTION, I32, GeneratedHelper, null, false, Reachable);
 	}
 
@@ -389,15 +389,15 @@ class WasmLinearClosureAdapters {
 		builder.select(otherwise);
 		// Unreachable for planned closures: a cast adapts only signatures the arity query lists for this arity.
 		builder.throwValue(builder.toDyn(builder.constString('Cannot call a closure of unplanned signature with $arity arguments')));
-		var targets = [for (_ in 0...signatureCount + 1) otherwise.id];
+		var targets = [for (_ in 0...signatureCount + 1) otherwise];
 		for (type in sources) {
 			var block = builder.createBlock();
 			builder.select(block);
 			builder.returnValue(builder.call(invokerName(signatureId(type)), [closure].concat(boxed), Dyn));
-			targets[signatureId(type)] = block.id;
+			targets[signatureId(type)] = block;
 		}
 		builder.select(start);
-		builder.terminate(Switch(signature, targets, otherwise.id));
+		builder.switchOn(signature, targets, otherwise);
 		return builder.finish(dispatcherName(arity), Dyn, GeneratedHelper, null, false, Reachable);
 	}
 

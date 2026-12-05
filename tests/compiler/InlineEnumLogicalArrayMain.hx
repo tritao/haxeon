@@ -2,10 +2,12 @@ import compiler.CompileOptions;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
+import compiler.ir.model.IrSymbol;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.passes.values.IrValueLaneReference;
 /** Logical enum array descriptors with private lanes; source enum activation remains separate. */
-@:access(compiler.ir.model.IrBuilder)
 class InlineEnumLogicalArrayMain {
 	static final scalarScratch = new compiler.ir.model.IrPassScratch();
 
@@ -15,8 +17,8 @@ class InlineEnumLogicalArrayMain {
 	}
 	static final uniqueStem = "InlineEnumLogicalArrayMain-" + Std.random(0x7fffffff) + "-";
 	static function global(b:IrBuilder, name:String, type:IrType):IrValue {
-		var value = b.temporary(type);
-		b.emit(GlobalGet(value, name));
+		var value = b.freshValue("v", type);
+		b.rowsIn(b.currentBlock()).plain(IrOpcode.GlobalGet, value, IrSymbol.of(name).id, IrPosition.generated("test"));
 		return value;
 	}
 	static function main():Void {
@@ -59,7 +61,8 @@ class InlineEnumLogicalArrayMain {
 			prepare.call(IrValueLaneReference.PACK, [reference], IrValueLaneReference.type())
 		], Void);
 		prepare.call("__value_array_mark", [array, prepare.constInt(0)], Void);
-		prepare.emit(GlobalSet("array", array));
+		prepare.rowsIn(prepare.currentBlock()).store(IrOpcode.GlobalSet, [array], IrSymbol.of("array").id,
+			IrPosition.generated("test"));
 		prepare.returnValue(prepare.constVoid());
 		var b = new IrBuilder(),
 			array = global(b, "array", arrayType),
@@ -76,15 +79,15 @@ class InlineEnumLogicalArrayMain {
 		var restored = b.call(IrValueLaneReference.UNPACK, [loaded], Obj("Owner")),
 			yes = b.createBlock(),
 			no = b.createBlock();
-		var copy = b.temporary(Obj(packet.name));
-		b.emit(ArrayGet(copy, array, index));
+		var copy = b.freshValue("v", Obj(packet.name));
+		b.rowsIn(b.currentBlock()).binary(IrOpcode.ArrayGet, copy, array, index, IrPosition.generated("test"));
 		b.fieldSet(copy, "scalar0", b.constInt(99));
 		var original = b.call(helpers.getter(helpers.slot(["scalar0"])), [array, index], I32), copyOK = b.createBlock();
 		b.branch(b.equal(original, b.constInt(37)), copyOK, no);
 		b.select(copyOK);
-		b.emit(ArraySet(array, index, copy));
+		b.rowsIn(b.currentBlock()).store(IrOpcode.ArraySet, [array, index, copy], 0, IrPosition.generated("test"));
 		b.fieldSet(copy, "scalar0", b.constInt(37));
-		b.emit(ArraySet(array, index, copy));
+		b.rowsIn(b.currentBlock()).store(IrOpcode.ArraySet, [array, index, copy], 0, IrPosition.generated("test"));
 		b.branch(b.equal(b.fieldGet(restored, "code", I32), b.constInt(42)), yes, no);
 		b.select(yes);
 		b.returnValue(b.constInt(42));
@@ -106,8 +109,9 @@ class InlineEnumLogicalArrayMain {
 		];
 		var boxedRead = new IrBuilder(),
 			boxedArray = boxedRead.argument("array", Array(Enum("BoxedElement"))),
-			boxedValue = boxedRead.temporary(Enum("BoxedElement"));
-		boxedRead.emit(ArrayGet(boxedValue, boxedArray, boxedRead.constInt(0)));
+			boxedValue = boxedRead.freshValue("v", Enum("BoxedElement"));
+		boxedRead.rowsIn(boxedRead.currentBlock()).binary(IrOpcode.ArrayGet, boxedValue, boxedArray,
+			boxedRead.constInt(0), IrPosition.generated("test"));
 		boxedRead.returnValue(boxedValue);
 		p.functions.push(boxedRead.finish("boxedRead", Enum("BoxedElement"), Ordinary, null, false,
 			compiler.ir.model.IrFunction.IrRetention.Expose));
@@ -120,7 +124,11 @@ class InlineEnumLogicalArrayMain {
 				mutationOwner
 			]),
 			mutationArray = mutation.call("__array_alloc_ref", [mutation.constInt(1)], arrayType);
-		mutation.emit(ArraySet(mutationArray, mutation.constInt(0), mutationValue));
+		mutation.rowsIn(mutation.currentBlock()).store(IrOpcode.ArraySet, [
+			mutationArray,
+			mutation.constInt(0),
+			mutationValue
+		], 0, IrPosition.generated("test"));
 		mutation.call("__array_push_ref", [mutationArray, mutationValue], I32);
 		mutation.call("__array_unshift_ref", [mutationArray, mutationValue], I32);
 		mutation.call("__array_insert_ref", [mutationArray, mutation.constInt(1), mutationValue], Void);
@@ -135,8 +143,9 @@ class InlineEnumLogicalArrayMain {
 		mutation.branch(mutation.equal(mutation.fieldGet(shifted, "scalar0", I32), mutation.constInt(37)), mutationDone,
 			mutationBad);
 		mutation.select(mutationDone);
-		var mutationLength = mutation.temporary(I32);
-		mutation.emit(ArraySize(mutationLength, mutationArray));
+		var mutationLength = mutation.freshValue("v", I32);
+		mutation.rowsIn(mutation.currentBlock()).unary(IrOpcode.ArraySize, mutationLength, mutationArray,
+			IrPosition.generated("test"));
 		mutation.returnValue(mutation.add(mutationLength, mutation.constInt(40)));
 		mutation.select(mutationBad);
 		mutation.returnValue(mutation.constInt(1));
@@ -224,13 +233,15 @@ class InlineEnumLogicalArrayMain {
 				build.constInt(37),
 				ownerValue
 			]);
-		build.emit(ArraySet(outputArray, position, value));
+		build.rowsIn(build.currentBlock()).store(IrOpcode.ArraySet, [outputArray, position, value], 0,
+			IrPosition.generated("test"));
 		var nextPosition = build.add(position, build.constInt(1));
 		indices.push({block: build.currentBlock().id, value: nextPosition});
 		build.jump(fill);
 		build.select(filled);
-		var iterator = build.temporary(Iterator(type));
-		build.emit(IteratorNew(iterator, outputArray));
+		var iterator = build.freshValue("v", Iterator(type));
+		build.rowsIn(build.currentBlock()).unary(IrOpcode.IteratorNew, iterator, outputArray,
+			IrPosition.generated("test"));
 		var readStart = build.currentBlock(),
 			read = build.createBlock(),
 			readBody = build.createBlock(),
@@ -247,8 +258,9 @@ class InlineEnumLogicalArrayMain {
 			sum = build.phi(I32, sums);
 		build.branch(build.less(readIndex, count), readBody, doneRead);
 		build.select(readBody);
-		var entryValue = build.temporary(Obj(packet.name));
-		build.emit(IteratorNext(entryValue, iterator));
+		var entryValue = build.freshValue("v", Obj(packet.name));
+		build.rowsIn(build.currentBlock()).unary(IrOpcode.IteratorNext, entryValue, iterator,
+			IrPosition.generated("test"));
 		var nextSum = build.add(sum, build.fieldGet(entryValue, "scalar0", I32)),
 			nextRead = build.add(readIndex, build.constInt(1));
 		reads.push({block: build.currentBlock().id, value: nextRead});
@@ -305,9 +317,11 @@ class InlineEnumLogicalArrayMain {
 		for (iteratorRead in [false, true]) {
 			var invalid = new IrBuilder(),
 				container = invalid.argument("container", iteratorRead ? Iterator(type) : arrayType),
-				out = invalid.temporary(type);
-			if (iteratorRead) invalid.emit(IteratorNext(out, container));
-			else invalid.emit(ArrayGet(out, container, invalid.constInt(0)));
+				out = invalid.freshValue("v", type);
+			if (iteratorRead) invalid.rowsIn(invalid.currentBlock()).unary(IrOpcode.IteratorNext, out, container,
+				IrPosition.generated("test"));
+			else invalid.rowsIn(invalid.currentBlock()).binary(IrOpcode.ArrayGet, out, container, invalid.constInt(0),
+				IrPosition.generated("test"));
 			invalid.returnValue(out);
 			var rejected = false;
 			try compiler.ir.passes.arrays.IrValueArrayElementRewrite.rewrite(invalid.finish("invalid", type, Ordinary),

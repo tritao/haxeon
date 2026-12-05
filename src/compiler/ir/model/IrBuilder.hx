@@ -5,8 +5,6 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction.IrDebugBinding;
 import compiler.ir.model.IrFunction.IrFunctionKind;
 import compiler.ir.model.IrFunction.IrRetention;
-import compiler.ir.model.SourceProvenance;
-import compiler.ir.model.SourceProvenance.Located;
 
 /**
  * Imperative helper for constructing a single well-formed SSA function, whose rows it writes into the function's body as they
@@ -71,290 +69,236 @@ class IrBuilder implements IrInstructionBuilder {
 	}
 
 	/**
-	 * Appends `located` to `block`, or to the selected block: for a row the builder has no method for. It goes with the object
-	 * instructions (IR_CORE_COLUMNS step 6).
+	 * The body's row writers, with block `block` selected: for a row the builder has no method for, or one a test makes on
+	 * purpose (an output made beforehand, another position). The builder's own rows still go to its selected block.
 	 */
-	public function append(located:Located<IrInstruction>, ?block:IrBlockId):Void {
-		if (block != null)
-			rows.selectBlock(block.id);
-		rows.instruction(located);
-		rows.selectBlock(current.id);
+	public function rowsIn(block:IrBlockId):IrBodyBuilder {
+		rows.selectBlock(block.id);
+		return rows;
 	}
 
 	/** Makes `out`, a value from `freshValue`, the length of `array`, in a row the compiler generated for `reason`. */
 	public function setArraySize(out:IrValue, array:IrValue, reason:String):Void {
-		if (isTerminated())
-			throw new InternalError("Cannot emit after terminator");
-		rows.instructionAt(ArraySize(out, array), IrPosition.generated(reason));
+		writable().unary(IrOpcode.ArraySize, out, array, IrPosition.generated(reason));
 	}
 
-	public function constInt(value:Int, type:IrType = I32):IrValue {
-		var out = temporary(type);
-		emit(ConstInt(out, value));
-		return out;
-	}
+	public function constInt(value:Int, type:IrType = I32):IrValue
+		return plain(IrOpcode.ConstInt, type, value);
 
-	public function intToInt64(value:IrValue):IrValue {
-		var out = temporary(I64);
-		emit(IntToInt64(out, value));
-		return out;
-	}
+	public function intToInt64(value:IrValue):IrValue
+		return unary(IrOpcode.IntToInt64, I64, value);
 
-	public function int64ToInt(value:IrValue):IrValue {
-		var out = temporary(I32);
-		emit(Int64ToInt(out, value));
-		return out;
-	}
+	public function int64ToInt(value:IrValue):IrValue
+		return unary(IrOpcode.Int64ToInt, I32, value);
 
-	public function int64ToFloat(value:IrValue):IrValue {
-		var out = temporary(F64);
-		emit(Int64ToFloat(out, value));
-		return out;
-	}
+	public function int64ToFloat(value:IrValue):IrValue
+		return unary(IrOpcode.Int64ToFloat, F64, value);
 
 	public function constFloat(value:Float, type:IrType = F64):IrValue {
 		var out = temporary(type);
-		emit(ConstFloat(out, value));
+		writable().constFloat(out, value, position());
 		return out;
 	}
 
 	public function constString(value:String):IrValue {
 		var out = temporary(Bytes);
-		emit(ConstString(out, value));
+		writable().constString(out, value, position());
 		return out;
 	}
 
 	/** A phi of `inputs`, which the caller may still add to (a loop's back edge) until `finish`. */
 	public function phi(type:IrType, inputs:Array<IrPhiInput>):IrValue {
 		var out = temporary(type);
-		if (isTerminated())
-			throw new InternalError("Cannot emit after terminator");
-		phiRows.push(rows.phiRow(out, position()));
+		phiRows.push(writable().phiRow(out, position()));
 		phiInputs.push(inputs);
 		return out;
 	}
 
-	public function add(a:IrValue, b:IrValue):IrValue {
-		var out = temporary(a.type);
-		emit(Add(out, a, b));
-		return out;
-	}
+	public function add(a:IrValue, b:IrValue):IrValue
+		return binary(IrOpcode.Add, a.type, a, b);
 
-	public function sub(a:IrValue, b:IrValue):IrValue {
-		var out = temporary(a.type);
-		emit(Sub(out, a, b));
-		return out;
-	}
+	public function sub(a:IrValue, b:IrValue):IrValue
+		return binary(IrOpcode.Sub, a.type, a, b);
 
-	public function mul(a:IrValue, b:IrValue):IrValue {
-		var out = temporary(a.type);
-		emit(Mul(out, a, b));
-		return out;
-	}
+	public function mul(a:IrValue, b:IrValue):IrValue
+		return binary(IrOpcode.Mul, a.type, a, b);
 
-	public function div(a:IrValue, b:IrValue):IrValue {
-		var out = temporary(a.type);
-		emit(Div(out, a, b));
-		return out;
-	}
+	public function div(a:IrValue, b:IrValue):IrValue
+		return binary(IrOpcode.Div, a.type, a, b);
 
-	public function mod(a:IrValue, b:IrValue):IrValue {
-		var out = temporary(a.type);
-		emit(Mod(out, a, b));
-		return out;
-	}
+	public function mod(a:IrValue, b:IrValue):IrValue
+		return binary(IrOpcode.Mod, a.type, a, b);
 
 	public function bitAnd(a:IrValue, b:IrValue):IrValue
-		return bitwise(a, b, 0);
+		return binary(IrOpcode.BitAnd, a.type, a, b);
 
 	public function bitXor(a:IrValue, b:IrValue):IrValue
-		return bitwise(a, b, 1);
+		return binary(IrOpcode.BitXor, a.type, a, b);
 
 	public function bitOr(a:IrValue, b:IrValue):IrValue
-		return bitwise(a, b, 2);
+		return binary(IrOpcode.BitOr, a.type, a, b);
 
 	public function shiftLeft(a:IrValue, b:IrValue):IrValue
-		return shift(a, b, 0);
+		return binary(IrOpcode.ShiftLeft, a.type, a, b);
 
 	public function shiftRight(a:IrValue, b:IrValue):IrValue
-		return shift(a, b, 1);
+		return binary(IrOpcode.ShiftRight, a.type, a, b);
 
 	public function unsignedShiftRight(a:IrValue, b:IrValue):IrValue
-		return shift(a, b, 2);
-
-	function bitwise(a:IrValue, b:IrValue, operation:Int):IrValue {
-		var out = temporary(a.type);
-		emit(switch operation {
-			case 0: BitAnd(out, a, b);
-			case 1: BitXor(out, a, b);
-			default: BitOr(out, a, b);
-		});
-		return out;
-	}
-
-	function shift(a:IrValue, b:IrValue, operation:Int):IrValue {
-		var out = temporary(a.type);
-		emit(switch operation {
-			case 0: ShiftLeft(out, a, b);
-			case 1: ShiftRight(out, a, b);
-			default: UnsignedShiftRight(out, a, b);
-		});
-		return out;
-	}
+		return binary(IrOpcode.UnsignedShiftRight, a.type, a, b);
 
 	public function less(a:IrValue, b:IrValue):IrValue
-		return compare(a, b, 0);
+		return binary(IrOpcode.Less, Bool, a, b);
 
 	public function lessEqual(a:IrValue, b:IrValue):IrValue
-		return compare(a, b, 1);
+		return binary(IrOpcode.LessEqual, Bool, a, b);
 
 	public function equal(a:IrValue, b:IrValue):IrValue
-		return compare(a, b, 2);
-
-	function compare(a:IrValue, b:IrValue, op:Int):IrValue {
-		var out = temporary(Bool);
-		emit(switch op {
-			case 0: Less(out, a, b);
-			case 1: LessEqual(out, a, b);
-			default: Equal(out, a, b);
-		});
-		return out;
-	}
+		return binary(IrOpcode.Equal, Bool, a, b);
 
 	public function call(name:String, args:Array<IrValue>, result:IrType):IrValue {
 		var out = temporary(result);
-		emit(Call(out, IrSymbol.of(name), args));
+		writable().call(IrOpcode.Call, out, null, args, IrSymbol.of(name).id, position());
 		return out;
 	}
 
 	public function intrinsic(operation:IrIntrinsic, args:Array<IrValue>, result:IrType):IrValue {
 		var out = temporary(result);
-		emit(Intrinsic(out, operation, args));
+		writable().intrinsic(out, operation, args, position());
 		return out;
 	}
 
-	public function methodCall(receiver:IrValue, name:String, args:Array<IrValue>, result:IrType):IrValue {
+	/** A call of method `name` on `receiver`; a `terminal` one dispatches to no override. */
+	public function methodCall(receiver:IrValue, name:String, args:Array<IrValue>, result:IrType,
+			terminal = false):IrValue {
 		var out = temporary(result);
-		emit(MethodCall(out, receiver, name, args, false));
+		writable().methodCall(out, receiver, name, args, terminal, position());
 		return out;
 	}
 
 	public function cNativeCall(name:String, args:Array<IrValue>, result:IrType):IrValue {
 		var out = temporary(result);
-		emit(CNativeCall(out, name, args));
+		writable().call(IrOpcode.CNativeCall, out, null, args, IrSymbol.of(name).id, position());
 		return out;
 	}
 
-	public function staticClosure(name:String, type:IrType):IrValue {
-		var out = temporary(type);
-		emit(StaticClosure(out, IrSymbol.of(name)));
-		return out;
-	}
+	public function staticClosure(name:String, type:IrType):IrValue
+		return plain(IrOpcode.StaticClosure, type, IrSymbol.of(name).id);
 
 	public function callClosure(closure:IrValue, args:Array<IrValue>, result:IrType):IrValue {
 		var out = temporary(result);
-		emit(CallClosure(out, closure, args));
+		writable().call(IrOpcode.CallClosure, out, closure, args, 0, position());
 		return out;
 	}
 
 	public function instanceClosure(name:String, receiver:IrValue, type:IrType):IrValue {
 		var out = temporary(type);
-		emit(InstanceClosure(out, IrSymbol.of(name), receiver));
+		writable().unaryAux(IrOpcode.InstanceClosure, out, receiver, IrSymbol.of(name).id, position());
 		return out;
 	}
 
-	public function toVirtual(value:IrValue, type:IrType):IrValue {
-		var out = temporary(type);
-		emit(ToVirtual(out, value));
-		return out;
-	}
+	public function toVirtual(value:IrValue, type:IrType):IrValue
+		return unary(IrOpcode.ToVirtual, type, value);
 
 	/** The dense class id of the object's class (`ClassId`), an I32. */
-	public function classId(object:IrValue):IrValue {
-		var out = temporary(I32);
-		emit(ClassId(out, object));
-		return out;
-	}
+	public function classId(object:IrValue):IrValue
+		return unary(IrOpcode.ClassId, I32, object);
 
 	/** A class id typed as `type`, which the verifier must refuse unless it is an I32 (for tests). */
-	public function classIdAs(object:IrValue, type:IrType):IrValue {
-		var out = temporary(type);
-		emit(ClassId(out, object));
-		return out;
-	}
+	public function classIdAs(object:IrValue, type:IrType):IrValue
+		return unary(IrOpcode.ClassId, type, object);
 
-	public function constVoid():IrValue {
-		var out = temporary(Void);
-		emit(ConstVoid(out));
-		return out;
-	}
+	public function constVoid():IrValue
+		return plain(IrOpcode.ConstVoid, Void, 0);
 
-	public function constBool(value:Bool):IrValue {
-		var out = temporary(Bool);
-		emit(ConstBool(out, value));
-		return out;
-	}
+	public function constBool(value:Bool):IrValue
+		return plain(IrOpcode.ConstBool, Bool, value ? 1 : 0);
 
-	public function constNull(type:IrType):IrValue {
-		var out = temporary(type);
-		emit(ConstNull(out));
-		return out;
-	}
+	public function constNull(type:IrType):IrValue
+		return plain(IrOpcode.ConstNull, type, 0);
 
-	public function typeValue(type:IrType):IrValue {
-		var out = temporary(TypeRef);
-		emit(TypeValue(out, type));
-		return out;
-	}
+	public function typeValue(type:IrType):IrValue
+		return plain(IrOpcode.TypeValue, TypeRef, IrTypeIds.id(type));
 
-	public function safeCast(value:IrValue, type:IrType):IrValue {
-		var out = temporary(type);
-		emit(SafeCast(out, value));
-		return out;
-	}
+	public function safeCast(value:IrValue, type:IrType):IrValue
+		return unary(IrOpcode.SafeCast, type, value);
 
-	public function toDyn(value:IrValue, ?target:IrType):IrValue {
-		var out = temporary(target == null ? Dyn : target);
-		emit(ToDyn(out, value));
-		return out;
-	}
+	public function toDyn(value:IrValue, ?target:IrType):IrValue
+		return unary(IrOpcode.ToDyn, target == null ? Dyn : target, value);
 
-	public function valueInit(typeName:String):IrValue {
-		var out = temporary(Obj(typeName));
-		emit(ValueInit(out));
-		return out;
-	}
+	public function valueInit(typeName:String):IrValue
+		return plain(IrOpcode.ValueInit, Obj(typeName), 0);
 
-	public function newObject(typeName:String):IrValue {
-		var out = temporary(Obj(typeName));
-		emit(NewObject(out, typeName));
-		return out;
-	}
+	public function newObject(typeName:String):IrValue
+		return plain(IrOpcode.NewObject, Obj(typeName), IrSymbol.of(typeName).id);
 
 	public function fieldGet(object:IrValue, fieldName:String, type:IrType):IrValue {
 		var out = temporary(type);
-		emit(FieldGet(out, object, fieldName));
+		writable().unaryAux(IrOpcode.FieldGet, out, object, IrSymbol.of(fieldName).id, position());
 		return out;
 	}
 
-	public function arrayGet(array:IrValue, index:IrValue, element:IrType):IrValue {
-		var out = temporary(element);
-		emit(ArrayGet(out, array, index));
-		return out;
-	}
+	public function arrayGet(array:IrValue, index:IrValue, element:IrType):IrValue
+		return binary(IrOpcode.ArrayGet, element, array, index);
+
+	public function arraySize(array:IrValue):IrValue
+		return unary(IrOpcode.ArraySize, I32, array);
+
+	public function arraySet(array:IrValue, index:IrValue, value:IrValue):Void
+		writable().store(IrOpcode.ArraySet, [array, index, value], 0, position());
+
+	/** An iterator over `array`, of `type` (an `Iterator` of its element). */
+	public function iteratorNew(array:IrValue, type:IrType):IrValue
+		return unary(IrOpcode.IteratorNew, type, array);
+
+	public function iteratorHasNext(iterator:IrValue):IrValue
+		return unary(IrOpcode.IteratorHasNext, Bool, iterator);
+
+	public function iteratorNext(iterator:IrValue, element:IrType):IrValue
+		return unary(IrOpcode.IteratorNext, element, iterator);
 
 	public function fieldSet(object:IrValue, fieldName:String, value:IrValue):Void
-		emit(FieldSet(object, fieldName, value));
+		writable().store(IrOpcode.FieldSet, [object, value], IrSymbol.of(fieldName).id, position());
+
+	public function globalGet(name:String, type:IrType):IrValue
+		return plain(IrOpcode.GlobalGet, type, IrSymbol.of(name).id);
 
 	public function globalSet(name:String, value:IrValue):Void
-		emit(GlobalSet(name, value));
+		writable().store(IrOpcode.GlobalSet, [value], IrSymbol.of(name).id, position());
 
 	/** The runtime descriptor of `declaration` (`TypeDescriptor`). */
-	public function typeDescriptor(declaration:String):IrValue {
-		var out = temporary(Obj(compiler.core.StdlibNames.TYPE_DESCRIPTOR));
-		emit(TypeDescriptor(out, declaration));
+	public function typeDescriptor(declaration:String):IrValue
+		return plain(IrOpcode.TypeDescriptor, Obj(compiler.core.StdlibNames.TYPE_DESCRIPTOR),
+			IrSymbol.of(declaration).id);
+
+	/** Case `constructor` of enum `name`, of `arguments`. */
+	public function makeEnum(name:String, constructor:Int, arguments:Array<IrValue>):IrValue {
+		var out = temporary(Enum(name));
+		writable().makeEnum(out, name, constructor, arguments, position());
 		return out;
 	}
+
+	/** The case index of `value`, an enum. */
+	public function enumIndex(value:IrValue):IrValue
+		return unary(IrOpcode.EnumIndex, I32, value);
+
+	/** Argument `field` of `value`, which must be case `constructor`, of `type`. */
+	public function enumField(value:IrValue, constructor:Int, field:Int, type:IrType):IrValue {
+		var out = temporary(type);
+		writable().enumField(out, value, constructor, field, position());
+		return out;
+	}
+
+	/** Enters a try region whose handler is `handler`, continuing at `after`; `preserve` keeps the caught stack. */
+	public function beginTry(handler:IrBlockId, after:IrBlockId, preserve = false):Void
+		writable().beginTry(handler.id, after.id, preserve, position());
+
+	public function endTry(handler:IrBlockId, preserve = false):Void
+		writable().endTry(handler.id, preserve, position());
+
+	/** The caught value, the first row of a handler. */
+	public function caught(type:IrType = Dyn):IrValue
+		return plain(IrOpcode.Catch, type, 0);
 
 	public function createBlock():IrBlockId {
 		var block = IrBlockId.of(blockCount++);
@@ -367,46 +311,79 @@ class IrBuilder implements IrInstructionBuilder {
 		rows.selectBlock(block.id);
 	}
 
-	public function terminate(value:IrTerminator):Void {
-		if (isTerminated())
-			throw new InternalError('IR block ${current.id} already has a terminator');
-		rows.terminatorAt(value, position());
+	/** How many rows the selected block has so far, its terminator left out. */
+	public function instructionCount():Int {
+		rows.selectBlock(current.id);
+		return rows.selectedInstructionCount();
 	}
 
-	/** How many rows the selected block has so far, its terminator left out. */
-	public function instructionCount():Int
-		return rows.selectedInstructionCount();
-
-	public function isTerminated():Bool
+	public function isTerminated():Bool {
+		rows.selectBlock(current.id);
 		return rows.selectedTerminated();
+	}
 
 	public function currentBlock():IrBlockId
 		return current;
 
 	public function returnValue(value:IrValue):Void
-		terminate(Return(value));
+		terminating().store(IrOpcode.Return, [value], 0, position());
 
 	public function throwValue(value:IrValue):Void
-		terminate(Throw(value));
+		terminating().store(IrOpcode.Throw, [value], 0, position());
+
+	/** Throws `value` again, keeping the stack it was caught with. */
+	public function rethrow(value:IrValue):Void
+		terminating().store(IrOpcode.Rethrow, [value], 0, position());
 
 	/** Ends the block where control cannot arrive by construction; it is not an exception, so no Haxe code can catch it. */
 	public function unreachable():Void
-		terminate(Unreachable);
+		terminating().row(IrOpcode.Unreachable, -1, 0, position());
 
 	public function jump(target:IrBlockId):Void
-		terminate(Jump(target.id));
+		terminating().jump(target.id, position());
 
 	public function branch(condition:IrValue, yes:IrBlockId, no:IrBlockId):Void
-		terminate(Branch(condition, yes.id, no.id));
+		terminating().branch(condition, yes.id, no.id, position());
+
+	/** Goes to `targets[value]`, or to `otherwise` for a value outside them. */
+	public function switchOn(value:IrValue, targets:Array<IrBlockId>, otherwise:IrBlockId):Void
+		terminating().switchOn(value, [for (target in targets) target.id], otherwise.id, position());
 
 	/** A value of the function being built, which a later row defines (`setArraySize`). */
 	public function freshValue(name:String, type:IrType):IrValue
 		return new IrValue(nextValue++, name, type);
 
-	function emit(instruction:IrInstruction):Void {
-		if (isTerminated())
+	function plain(opcode:IrOpcode, type:IrType, aux:Int):IrValue {
+		var out = temporary(type);
+		writable().plain(opcode, out, aux, position());
+		return out;
+	}
+
+	function unary(opcode:IrOpcode, type:IrType, input:IrValue):IrValue {
+		var out = temporary(type);
+		writable().unary(opcode, out, input, position());
+		return out;
+	}
+
+	function binary(opcode:IrOpcode, type:IrType, left:IrValue, right:IrValue):IrValue {
+		var out = temporary(type);
+		writable().binary(opcode, out, left, right, position());
+		return out;
+	}
+
+	/** The rows, the builder's block selected, which must not be terminated yet. */
+	function writable():IrBodyBuilder {
+		rows.selectBlock(current.id);
+		if (rows.selectedTerminated())
 			throw new InternalError("Cannot emit after terminator");
-		rows.instructionAt(instruction, position());
+		return rows;
+	}
+
+	function terminating():IrBodyBuilder {
+		rows.selectBlock(current.id);
+		if (rows.selectedTerminated())
+			throw new InternalError('IR block ${current.id} already has a terminator');
+		return rows;
 	}
 
 	function temporary(type:IrType):IrValue

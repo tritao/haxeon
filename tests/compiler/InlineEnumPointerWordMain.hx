@@ -7,7 +7,6 @@ import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneSlot;
 
 /** Physical pointer/type-ID words are never managed-reference casts or Dynamic boxes. */
-@:access(compiler.ir.model.IrBuilder)
 class InlineEnumPointerWordMain {
 	static final scalarScratch = new compiler.ir.model.IrPassScratch();
 

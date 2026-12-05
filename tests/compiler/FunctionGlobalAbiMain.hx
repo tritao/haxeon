@@ -3,9 +3,11 @@ import compiler.hl.HlType;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
+import compiler.ir.model.IrSymbol;
 
 /** Closure data globals must never use the VM's raw function-pointer slot initialization. */
-@:access(compiler.ir.model.IrBuilder)
 class FunctionGlobalAbiMain {
 	static function isInt(type:HlTypeDef):Bool return switch type {
 		case Simple(kind): kind == HlType.I32;
@@ -15,8 +17,9 @@ class FunctionGlobalAbiMain {
 		var p = new IrProgram("main"), readType:IrType = Function([], I32), applyType:IrType = Function([I32], I32);
 		p.staticFields = [{name: "read", type: readType}, {name: "apply", type: applyType},
 			{name: "number", type: I32}];
-		var b = new IrBuilder(), read = b.temporary(readType);
-		b.emit(GlobalGet(read, "read"));
+		var b = new IrBuilder(), read = b.freshValue("v", readType);
+		b.rowsIn(b.currentBlock()).plain(IrOpcode.GlobalGet, read, IrSymbol.of("read").id,
+			IrPosition.generated("test"));
 		b.returnValue(b.callClosure(read, [], I32));
 		p.functions = [b.finish("main", I32, Ordinary)];
 		compiler.ir.verify.IrVerifier.verify(p);

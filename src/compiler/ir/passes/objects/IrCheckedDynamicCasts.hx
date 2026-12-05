@@ -221,7 +221,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 			builder.select(accepted);
 			builder.returnValue(builder.safeCast(input, type));
 			builder.select(rejected);
-			builder.terminate(Throw(builder.toDyn(builder.constString('Invalid cast to $label'))));
+			builder.throwValue(builder.toDyn(builder.constString('Invalid cast to $label')));
 			return builder.finish(name, type, Provider(TypeKey.of(type), ProviderOperation.CheckedCast));
 		}
 		generated.push(IrFunctionStages.derived(stage, name, this, IrFunctionStages.FROM_NAME, stageMemos, builder,

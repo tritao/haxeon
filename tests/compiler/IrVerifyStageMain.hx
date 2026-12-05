@@ -3,6 +3,9 @@ import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
+import compiler.ir.model.IrTypeIds;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.verify.IrVerifyStage;
@@ -16,7 +19,6 @@ import compiler.query.QueryDatabase;
  * equal function, which is checked itself. A function whose code holds an enum tag is checked against that enum's entry: a build
  * that holds it reads none of its code, and one where the enum takes a payload checks it again and rejects it.
  */
-@:access(compiler.ir.model.IrBuilder)
 class IrVerifyStageMain {
 	static final database = new QueryDatabase();
 
@@ -41,7 +43,8 @@ class IrVerifyStageMain {
 	static function tagged():IrFunction {
 		var builder = new IrBuilder();
 		builder.argument("mode", EnumTag("Mode"));
-		builder.emit(TypeValue(builder.temporary(TypeRef), EnumTag("Mode")));
+		builder.rowsIn(builder.currentBlock()).plain(IrOpcode.TypeValue, builder.freshValue("v", TypeRef),
+			IrTypeIds.id(EnumTag("Mode")), IrPosition.generated("test"));
 		builder.returnValue(builder.constInt(0));
 		return builder.finish("t", I32, Ordinary);
 	}

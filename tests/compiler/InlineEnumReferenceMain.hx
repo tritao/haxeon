@@ -1,12 +1,14 @@
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
+import compiler.ir.model.IrSymbol;
 import compiler.ir.passes.enums.IrInlineEnumCaseAccess.IrInlineEnumReferenceAccess;
 import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.ir.tools.IrInterpreter;
 import compiler.ir.verify.IrVerifier;
 
-@:access(compiler.ir.model.IrBuilder)
 class InlineEnumReferenceMain {
 	static function tempRoot():String {
 		var root = Sys.getEnv("TMPDIR");
@@ -207,11 +209,13 @@ class InlineEnumReferenceMain {
 				payload = prepare.valueInit("RootPayload");
 			prepare.fieldSet(source, "code", prepare.constInt(42));
 			IrInlineEnumReferenceAccess.write(prepare, payload, 0, source);
-			prepare.emit(GlobalSet("root", payload));
+			prepare.rowsIn(prepare.currentBlock()).store(IrOpcode.GlobalSet, [payload], IrSymbol.of("root").id,
+				IrPosition.generated("test"));
 			prepare.returnValue(prepare.constVoid());
 			var check = new IrBuilder(),
-				saved = check.temporary(Obj("RootPayload"));
-			check.emit(GlobalGet(saved, "root"));
+				saved = check.freshValue("v", Obj("RootPayload"));
+			check.rowsIn(check.currentBlock()).plain(IrOpcode.GlobalGet, saved, IrSymbol.of("root").id,
+				IrPosition.generated("test"));
 			var restored = IrInlineEnumReferenceAccess.read(check, saved, 0, Obj("RootSource"));
 			check.returnValue(check.fieldGet(restored, "code", I32));
 			p.functions = [

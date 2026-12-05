@@ -2,10 +2,12 @@ import compiler.CompileOptions;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
+import compiler.ir.model.IrSymbol;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.passes.values.IrValueLaneReference;
 /** Internal packet storage only: public source enum array descriptors are not activated. */
-@:access(compiler.ir.model.IrBuilder)
 class InlineEnumCarrierArrayMain {
 	static function tempRoot():String {
 		var root = Sys.getEnv("TMPDIR");
@@ -13,8 +15,8 @@ class InlineEnumCarrierArrayMain {
 	}
 	static final uniqueStem = "InlineEnumCarrierArrayMain-" + Std.random(0x7fffffff) + "-";
 	static function global(b:IrBuilder, name:String, type:IrType):IrValue {
-		var value = b.temporary(type);
-		b.emit(GlobalGet(value, name));
+		var value = b.freshValue("v", type);
+		b.rowsIn(b.currentBlock()).plain(IrOpcode.GlobalGet, value, IrSymbol.of(name).id, IrPosition.generated("test"));
 		return value;
 	}
 	static function main():Void {
@@ -49,8 +51,10 @@ class InlineEnumCarrierArrayMain {
 			prepare.constInt(shape.scalarWordBits),
 			prepare.constBool(factory.layout.hasValidity)
 		], arrayType);
-		prepare.emit(GlobalSet("array", array));
-		prepare.emit(GlobalSet("owner", reference));
+		prepare.rowsIn(prepare.currentBlock()).store(IrOpcode.GlobalSet, [array], IrSymbol.of("array").id,
+			IrPosition.generated("test"));
+		prepare.rowsIn(prepare.currentBlock()).store(IrOpcode.GlobalSet, [reference], IrSymbol.of("owner").id,
+			IrPosition.generated("test"));
 		prepare.returnValue(prepare.constVoid());
 		var b = new IrBuilder(),
 			array = global(b, "array", arrayType),

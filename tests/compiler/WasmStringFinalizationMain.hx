@@ -8,9 +8,9 @@ import compiler.backend.wasm.WasmTypes;
 import compiler.backend.wasm.linear.WasmLinearContext;
 import compiler.backend.wasm.linear.WasmLinearRuntime;
 import compiler.ir.model.Ir;
+import compiler.ir.model.IrPosition;
 
 /** Finalization fills existing slots: appending an orphan duplicated the whole stringifier. */
-@:access(compiler.ir.model.IrBuilder)
 @:access(compiler.backend.wasm.gc.WasmGcModuleBuilder)
 class WasmStringFinalizationMain {
 	static function main():Void {
@@ -339,12 +339,12 @@ class WasmStringFinalizationMain {
 		function make(name:String, enumName:String):compiler.ir.model.IrFunction {
 			var b = new compiler.ir.model.IrBuilder(),
 				value = b.constInt(7),
-				result = b.temporary(Enum(enumName));
-			b.emit(MakeEnum(result, enumName, 0, [value]));
+				result = b.freshValue("v", Enum(enumName));
+			b.rowsIn(b.currentBlock()).makeEnum(result, enumName, 0, [value], IrPosition.generated("test"));
 			if (enumName == "Live") {
 				b.toDyn(result);
-				var typedOnly = b.temporary(Enum("TypedOnly"));
-				b.emit(MakeEnum(typedOnly, "TypedOnly", 0, [value]));
+				var typedOnly = b.freshValue("v", Enum("TypedOnly"));
+				b.rowsIn(b.currentBlock()).makeEnum(typedOnly, "TypedOnly", 0, [value], IrPosition.generated("test"));
 			}
 			b.returnValue(b.constInt(42));
 			return b.finish(name, I32, Ordinary);
@@ -381,8 +381,8 @@ class WasmStringFinalizationMain {
 		];
 		var b = new compiler.ir.model.IrBuilder(),
 			tag = b.constNull(EnumTag("TagOnly")),
-			payload = b.temporary(Enum("Payload"));
-		b.emit(MakeEnum(payload, "Payload", 0, [tag]));
+			payload = b.freshValue("v", Enum("Payload"));
+		b.rowsIn(b.currentBlock()).makeEnum(payload, "Payload", 0, [tag], IrPosition.generated("test"));
 		b.call("__std_string", [b.toDyn(payload)], Bytes);
 		b.returnValue(b.constInt(42));
 		program.functions = [b.finish("main", I32, Ordinary)];

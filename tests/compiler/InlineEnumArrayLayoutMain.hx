@@ -3,13 +3,14 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
 import compiler.ir.passes.arrays.IrValueArrayLayout;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.verify.IrVerifier;
 import compiler.types.DeclarationIndex.DeclarationId;
 
-@:access(compiler.ir.model.IrBuilder)
 class InlineEnumArrayLayoutMain {
 	static function main():Void {
 		for (target in [HashLink, Wasm32, WasmGc]) {
@@ -108,9 +109,14 @@ class InlineEnumArrayLayoutMain {
 					index = bad.constInt(0),
 					value = bad.constNull(element);
 				switch operation {
-					case 0: bad.emit(ArrayGet(bad.temporary(element), array, index));
-					case 1: bad.emit(ArraySet(array, index, value));
-					case 2: bad.emit(IteratorNew(bad.temporary(Iterator(element)), array));
+					case 0: bad.rowsIn(bad.currentBlock()).binary(IrOpcode.ArrayGet, bad.freshValue("v", element),
+						array,
+						index, IrPosition.generated("test"));
+					case 1: bad.rowsIn(bad.currentBlock()).store(IrOpcode.ArraySet, [array, index, value], 0,
+						IrPosition.generated("test"));
+					case 2: bad.rowsIn(bad.currentBlock()).unary(IrOpcode.IteratorNew,
+						bad.freshValue("v", Iterator(element)),
+						array, IrPosition.generated("test"));
 					case 3:
 						bad.call("ordinary", [array, index], element);
 						program.natives = [{
