@@ -10,7 +10,6 @@ import compiler.ir.analysis.IrReachability;
 import haxe.io.Bytes as HaxeBytes;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
-import compiler.ir.model.Ir.IrInstruction;
 import compiler.ir.model.Ir.IrObjectField;
 import compiler.ir.model.IrFunction;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;

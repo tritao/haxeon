@@ -3069,49 +3069,27 @@ class FrontendCompilation {
 		for (argument in fn.arguments)
 			visitType(argument.type);
 		visitType(fn.result);
-		// A function kept as its body alone is read from the body: its value types, type values and globals, not decoded.
-		var body = fn.body;
-		if (body != null) {
-			for (block in 0...body.blockCount()) {
-				var row = body.firstRow(block);
-				while (row >= 0) {
-					var output = body.output(row);
-					if (output.exists())
-						visitType(body.valueType(output));
-					for (index in 0...body.operandCount(row))
-						visitType(body.valueType(body.operand(row, index)));
-					switch body.opcode(row) {
-						case compiler.ir.model.IrOpcode.TypeValue:
-							visitType(IrTypeIds.type(body.aux(row)));
-						case compiler.ir.model.IrOpcode.GlobalGet, compiler.ir.model.IrOpcode.GlobalSet:
-							var field = body.symbol(row).name, separator = field.lastIndexOf(".");
-							if (separator > 0)
-								add(field.substr(0, separator));
-						default:
-					}
-					row = body.nextRow(row);
-				}
-			}
-			return names;
-		}
-		for (block in fn.blocks)
-			for (located in block.instructions) {
-				var instruction = located.value,
-					output = compiler.ir.model.IrOperands.output(instruction);
-				if (output != null)
-					visitType(output.type);
-				for (input in compiler.ir.model.IrOperands.inputs(instruction))
-					visitType(input.type);
-				switch instruction {
-					case TypeValue(_, type):
-						visitType(type);
-					case GlobalGet(_, field), GlobalSet(field, _):
-						var separator = field.lastIndexOf(".");
+		var body = fn.encodedBody();
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var output = body.output(row);
+				if (output.exists())
+					visitType(body.valueType(output));
+				for (index in 0...body.operandCount(row))
+					visitType(body.valueType(body.operand(row, index)));
+				switch body.opcode(row) {
+					case compiler.ir.model.IrOpcode.TypeValue:
+						visitType(IrTypeIds.type(body.aux(row)));
+					case compiler.ir.model.IrOpcode.GlobalGet, compiler.ir.model.IrOpcode.GlobalSet:
+						var field = body.symbol(row).name, separator = field.lastIndexOf(".");
 						if (separator > 0)
 							add(field.substr(0, separator));
 					default:
 				}
+				row = body.nextRow(row);
 			}
+		}
 		return names;
 	}
 
@@ -3124,13 +3102,12 @@ class FrontendCompilation {
 		var read:Map<String, Bool> = [];
 		for (fn in functions)
 			if (StringTools.startsWith(fn.name, compiler.types.typing.KeyPathTyping.LITERAL_PREFIX))
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case GlobalGet(_, field):
-								read.set(field, true);
-							default:
-						}
+				{
+				var body = fn.encodedBody();
+				for (row in body.rows())
+					if (body.opcode(row) == compiler.ir.model.IrOpcode.GlobalGet)
+						read.set(body.symbol(row).name, true);
+			}
 		var kept:Array<compiler.types.TypedAst.TypedClass> = [];
 		for (entry in typed.classes) {
 			if (entry.name.indexOf(compiler.types.typing.KeyPathRuntime.CACHE_SEPARATOR) < 0) {
@@ -3200,44 +3177,35 @@ class FrontendCompilation {
 				// An analysis retypes a function without lowering it again: until it is, the body kept is the old one, which is not the program.
 				if (state.pendingIrFunctions.exists(cached))
 					continue;
-				for (block in body.blocks)
-					for (instruction in block.instructions)
-						switch instruction.value {
-							case Call(_, callee, _) if (!held.exists(callee.name)):
-								for (prefix in helperPrefixes)
-									if (StringTools.startsWith(callee.name, prefix))
-										throw new InternalError('generated helper "$callee" is called by "$cached" but the program holds no such function');
-							default:
-						}
+				var rows = body.encodedBody();
+				for (row in rows.rows()) {
+					if (rows.opcode(row) != compiler.ir.model.IrOpcode.Call)
+						continue;
+					var callee = rows.symbol(row).name;
+					if (held.exists(callee))
+						continue;
+					for (prefix in helperPrefixes)
+						if (StringTools.startsWith(callee, prefix))
+							throw new InternalError('generated helper "$callee" is called by "$cached" but the program holds no such function');
+				}
 			}
 		}
 	}
 
 	/** The functions `fn` calls, each once, in the order it first calls them. */
 	public static function callsIn(fn:IrFunction):Array<String> {
-		var found:Array<String> = [], body = fn.body;
-		// A function kept as its body alone is read from the body, not decoded.
-		if (body != null) {
-			for (block in 0...body.blockCount()) {
-				var row = body.firstRow(block);
-				while (row >= 0) {
-					if (body.opcode(row) == compiler.ir.model.IrOpcode.Call) {
-						var callee = body.symbol(row).name;
-						if (found.indexOf(callee) < 0)
-							found.push(callee);
-					}
-					row = body.nextRow(row);
+		var found:Array<String> = [], body = fn.encodedBody();
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (body.opcode(row) == compiler.ir.model.IrOpcode.Call) {
+					var callee = body.symbol(row).name;
+					if (found.indexOf(callee) < 0)
+						found.push(callee);
 				}
+				row = body.nextRow(row);
 			}
-			return found;
 		}
-		for (block in fn.blocks)
-			for (instruction in block.instructions)
-				switch instruction.value {
-					case Call(_, callee, _) if (found.indexOf(callee.name) < 0):
-						found.push(callee.name);
-					default:
-				}
 		return found;
 	}
 

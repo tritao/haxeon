@@ -11,7 +11,6 @@ import compiler.ir.passes.cleanup.IrLoadStoreForwarding;
 import compiler.ir.analysis.IrMethodResolution;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrOperands;
 import compiler.ir.tools.IrOpportunityCensus;
 import compiler.ir.model.IrPassScratch;
 import compiler.ir.names.IrReceiverCheck;
@@ -30,8 +29,6 @@ import compiler.core.InternalError;
 import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
-import compiler.ir.model.SourceProvenance;
-import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.pipeline.IrFunctionPass.IrFactSource;
 import compiler.ir.reuse.IrStageFacts;
 import compiler.ir.reuse.IrStageMemos;
@@ -1345,154 +1342,6 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			default: false;
 		};
 
-	static function resolve(value:IrValue, substitutions:Map<Int, IrValue>):IrValue {
-		var current = value, steps = 0;
-		while (steps < 4096) {
-			var next = substitutions.get(current.id);
-			if (next == null)
-				break;
-			current = next;
-			steps++;
-		}
-		return current;
-	}
-
-	/**
-	 * Rewrites every use of a spliced call's output to the value the callee returned, in place. Only the instructions and
-	 * terminators that use a substituted value are replaced; the bindings come back as given when none names one.
-	 */
-	public static function substitute(blocks:Array<IrBlock>, substitutions:Map<Int, IrValue>,
-			bindings:Array<IrDebugBinding>):Array<IrDebugBinding> {
-		var use = function(value:IrValue):IrValue return resolve(value, substitutions);
-		var substituted = function(value:IrValue):Bool return substitutions.exists(value.id);
-		var sameBlock = function(id:Int):Int return id;
-		for (block in blocks) {
-			for (position in 0...block.instructions.length) {
-				var located = block.instructions[position];
-				if (IrOperands.anyValue(located.value, substituted))
-					block.instructions[position] = new Located(remap(located.value, use, sameBlock),
-						located.provenance);
-			}
-			var terminator = block.terminator;
-			if (terminator != null) {
-				var rewritten:Null<IrTerminator> = switch terminator.value {
-					case Unreachable, Jump(_): null;
-					case Return(value): substituted(value) ? Return(use(value)) : null;
-					case Throw(value): substituted(value) ? Throw(use(value)) : null;
-					case Rethrow(value): substituted(value) ? Rethrow(use(value)) : null;
-					case Branch(condition, whenTrue, whenFalse): substituted(condition) ? Branch(use(condition),
-						whenTrue,
-						whenFalse) : null;
-					case Switch(switchValue, switchTargets, switchOtherwise): substituted(switchValue)
-						? Switch(use(switchValue),
-						switchTargets.copy(), switchOtherwise) : null;
-				};
-				if (rewritten != null)
-					block.terminator = new Located(rewritten, terminator.provenance);
-			}
-		}
-		var renamed = false;
-		for (binding in bindings)
-			if (substituted(binding.value)) {
-				renamed = true;
-				break;
-			}
-		if (!renamed)
-			return bindings;
-		return [for (binding in bindings)
-			substituted(binding.value) ? {
-				identity: binding.identity,
-				name: binding.name,
-				value: use(binding.value),
-				anchor: binding.anchor,
-				scopeStart: binding.scopeStart,
-				scopeEnd: binding.scopeEnd
-			} : binding];
-	}
-
-	/** The instruction with every value (inputs and outputs alike) passed through `use` and every block id through `block`. */
-	public static function remap(instruction:IrInstruction, use:IrValue->IrValue, block:Int->Int):IrInstruction {
-		return switch instruction {
-			case Phi(out, inputs): Phi(use(out), [for (input in inputs) {
-				block: block(input.block), value: use(input.value)
-			}]);
-			case ConstVoid(out): ConstVoid(use(out));
-			case ConstInt(out, value): ConstInt(use(out), value);
-			case ConstFloat(out, value): ConstFloat(use(out), value);
-			case ConstString(out, value): ConstString(use(out), value);
-			case StaticDataAddress(out, bytes): StaticDataAddress(use(out), bytes);
-			case PointerOffset(out, pointer, offset): PointerOffset(use(out), use(pointer), use(offset));
-			case MemoryLoad(out, pointer, size, signed): MemoryLoad(use(out), use(pointer), size, signed);
-			case MemoryStore(pointer, value, size): MemoryStore(use(pointer), use(value), size);
-			case ConstBool(out, value): ConstBool(use(out), value);
-			case ConstNull(out): ConstNull(use(out));
-			case TypeValue(out, type): TypeValue(use(out), type);
-			case ToDyn(out, value): ToDyn(use(out), use(value));
-			case IntToFloat(out, value): IntToFloat(use(out), use(value));
-			case IntToInt64(out, value): IntToInt64(use(out), use(value));
-			case Int64ToInt(out, value): Int64ToInt(use(out), use(value));
-			case Int64ToFloat(out, value): Int64ToFloat(use(out), use(value));
-			case FloatToInt(out, value): FloatToInt(use(out), use(value));
-			case FloatToFloat(out, value): FloatToFloat(use(out), use(value));
-			case SafeCast(out, value): SafeCast(use(out), use(value));
-			// Callees with handlers are never cloned (see fits); these arise when a caller is rewritten in place.
-			case BeginTry(catchBlock, afterBlock, preserveExceptionStack): BeginTry(block(catchBlock),
-				block(afterBlock), preserveExceptionStack);
-			case EndTry(catchBlock, preserveExceptionStack): EndTry(block(catchBlock), preserveExceptionStack);
-			case Catch(out): Catch(use(out));
-			case GlobalGet(out, name): GlobalGet(use(out), name);
-			case TypeDescriptor(out, declaration): TypeDescriptor(use(out), declaration);
-			case GlobalSet(name, value): GlobalSet(name, use(value));
-			case Add(out, a, b): Add(use(out), use(a), use(b));
-			case Sub(out, a, b): Sub(use(out), use(a), use(b));
-			case Mul(out, a, b): Mul(use(out), use(a), use(b));
-			case Div(out, a, b): Div(use(out), use(a), use(b));
-			case Mod(out, a, b): Mod(use(out), use(a), use(b));
-			case BitAnd(out, a, b): BitAnd(use(out), use(a), use(b));
-			case BitXor(out, a, b): BitXor(use(out), use(a), use(b));
-			case BitOr(out, a, b): BitOr(use(out), use(a), use(b));
-			case ShiftLeft(out, a, b): ShiftLeft(use(out), use(a), use(b));
-			case ShiftRight(out, a, b): ShiftRight(use(out), use(a), use(b));
-			case UnsignedShiftRight(out, a, b): UnsignedShiftRight(use(out), use(a), use(b));
-			case Less(out, a, b): Less(use(out), use(a), use(b));
-			case LessEqual(out, a, b): LessEqual(use(out), use(a), use(b));
-			case Equal(out, a, b): Equal(use(out), use(a), use(b));
-			case UnsignedLess(out, a, b): UnsignedLess(use(out), use(a), use(b));
-			case UnsignedLessEqual(out, a, b): UnsignedLessEqual(use(out), use(a), use(b));
-			case UnsignedDiv(out, a, b): UnsignedDiv(use(out), use(a), use(b));
-			case UnsignedMod(out, a, b): UnsignedMod(use(out), use(a), use(b));
-			case UnsignedToFloat(out, value): UnsignedToFloat(use(out), use(value));
-			case Call(out, name, arguments): Call(use(out), name, [for (argument in arguments) use(argument)]);
-			case Intrinsic(out, operation, arguments): Intrinsic(use(out), operation,
-				[for (argument in arguments) use(argument)]);
-			case CNativeCall(out, name, arguments): CNativeCall(use(out), name,
-				[for (argument in arguments) use(argument)]);
-			case StaticClosure(out, name): StaticClosure(use(out), name);
-			case InstanceClosure(out, name, receiver): InstanceClosure(use(out), name, use(receiver));
-			case CallClosure(out, closure, arguments): CallClosure(use(out), use(closure),
-				[for (argument in arguments) use(argument)]);
-			case ToVirtual(out, value): ToVirtual(use(out), use(value));
-			case Upcast(out, value): Upcast(use(out), use(value));
-			case ClassId(out, value): ClassId(use(out), use(value));
-			case MethodCall(out, object, name, arguments,
-				terminalReceiver): MethodCall(use(out), use(object), name, [for (argument in arguments) use(argument)],
-				terminalReceiver);
-			case NewObject(out, typeName): NewObject(use(out), typeName);
-			case ValueInit(out): ValueInit(use(out));
-			case FieldGet(out, object, name): FieldGet(use(out), use(object), name);
-			case FieldSet(object, name, value): FieldSet(use(object), name, use(value));
-			case ArrayGet(out, array, index): ArrayGet(use(out), use(array), use(index));
-			case ArraySet(array, index, value): ArraySet(use(array), use(index), use(value));
-			case ArraySize(out, array): ArraySize(use(out), use(array));
-			case IteratorNew(out, array): IteratorNew(use(out), use(array));
-			case IteratorHasNext(out, iterator): IteratorHasNext(use(out), use(iterator));
-			case IteratorNext(out, iterator): IteratorNext(use(out), use(iterator));
-			case MakeEnum(out, typeName, constructor, arguments): MakeEnum(use(out), typeName, constructor,
-				[for (argument in arguments) use(argument)]);
-			case EnumIndex(out, value): EnumIndex(use(out), use(value));
-			case EnumField(out, value, constructor, field): EnumField(use(out), use(value), constructor, field);
-		};
-	}
 }
 
 /**

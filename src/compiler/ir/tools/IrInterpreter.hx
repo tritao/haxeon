@@ -1,16 +1,15 @@
 package compiler.ir.tools;
 
 import compiler.ir.analysis.IrExactTypeFacts;
-import compiler.ir.model.Ir.IrBlock;
-import compiler.ir.model.Ir.IrInstruction;
 import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrTerminator;
 import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.IrArrayNatives;
+import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFieldStorage;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.model.IrValueId;
 import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.names.IrReferenceIdentity;
 import compiler.ir.passes.arrays.IrArrayFactory;
@@ -60,12 +59,12 @@ class IrInterpreter {
 	function execute(fn:IrFunction, arguments:Array<Dynamic>):Dynamic {
 		if (arguments.length != fn.arguments.length)
 			throw 'IR interpreter call to ${fn.name} expected ${fn.arguments.length} arguments, got ${arguments.length}';
-		var blocks:Map<Int, IrBlock> = [], values:Map<Int, Dynamic> = [];
-		for (block in fn.blocks)
-			blocks.set(block.id, block);
-		for (index in 0...fn.arguments.length)
-			values.set(fn.arguments[index].id, arguments[index]);
-		var current = fn.blocks[0].id,
+		var body = fn.encodedBody(), blocks:Map<Int, Int> = [], values:Map<Int, Dynamic> = [];
+		for (block in 0...body.blockCount())
+			blocks.set(body.blockId(block), block);
+		for (index in 0...body.argumentCount())
+			values.set(body.argument(index), arguments[index]);
+		var current = body.blockId(0),
 			predecessor:Null<Int> = null,
 			activeCatch:Null<Int> = null,
 			thrown:Dynamic = null;
@@ -76,53 +75,58 @@ class IrInterpreter {
 			if (block == null)
 				throw 'IR interpreter reached unknown block $current in ${fn.name}';
 			try {
-				for (located in block.instructions)
-					switch located.value {
-						case Phi(output, inputs):
+				var terminator = body.terminatorRow(block), row = body.firstRow(block);
+				while (row >= 0 && row != terminator) {
+					var output = body.output(row);
+					switch body.opcode(row) {
+						case IrOpcode.Phi:
 							if (predecessor == null)
-								throw 'IR interpreter reached phi ${output.id} without a predecessor';
+								throw 'IR interpreter reached phi $output without a predecessor';
 							var found = false;
-							for (input in inputs)
-								if (input.block == predecessor) {
-									values.set(output.id, value(values, input.value));
+							for (input in 0...body.operandCount(row))
+								if (body.auxInt(row, input) == predecessor) {
+									values.set(output, value(values, body.operand(row, input)));
 									found = true;
 									break;
 								}
 							if (!found)
 								throw 'IR interpreter has no phi input from block $predecessor';
-						case BeginTry(catchBlock, _, _):
-							activeCatch = catchBlock;
-						case EndTry(_, _):
+						case IrOpcode.BeginTry:
+							activeCatch = body.auxInt(row, 0);
+						case IrOpcode.EndTry:
 							activeCatch = null;
-						case Catch(output):
-							values.set(output.id, thrown);
+						case IrOpcode.Catch:
+							values.set(output, thrown);
 							thrown = null;
 						default:
-							var output = outputOf(located.value),
-								result = executeInstruction(located.value, values);
-							if (output != null)
-								values.set(output.id, result);
+							var result = executeRow(body, row, values);
+							if (output.exists())
+								values.set(output, result);
 					}
-				if (block.terminator == null)
+					row = body.nextRow(row);
+				}
+				if (terminator < 0)
 					throw 'IR interpreter reached unterminated block $current';
-				switch block.terminator.value {
-					case Unreachable:
+				switch body.opcode(terminator) {
+					case IrOpcode.Unreachable:
 						// A trap, not a Haxe exception: nothing in the interpreted program may catch it.
 						throw new IrInterpreterTrap("reached an Unreachable terminator in block " + current);
-					case Return(result):
-						return value(values, result);
-					case Throw(result), Rethrow(result):
-						throw value(values, result);
-					case Jump(target):
+					case IrOpcode.Return:
+						return value(values, body.operand(terminator, 0));
+					case IrOpcode.Throw, IrOpcode.Rethrow:
+						throw value(values, body.operand(terminator, 0));
+					case IrOpcode.Jump:
 						predecessor = current;
-						current = target;
-					case Branch(condition, yes, no):
+						current = body.aux(terminator);
+					case IrOpcode.Branch:
 						predecessor = current;
-						current = value(values, condition) ? yes : no;
-					case Switch(selector, targets, otherwise):
+						current = value(values, body.operand(terminator, 0)) ? body.auxInt(terminator,
+							0) : body.auxInt(terminator, 1);
+					default:
 						predecessor = current;
-						var index:Int = value(values, selector);
-						current = index >= 0 && index < targets.length ? targets[index] : otherwise;
+						var index:Int = value(values, body.operand(terminator, 0)), count = body.auxInt(terminator, 1);
+						current = index >= 0
+							&& index < count ? body.auxInt(terminator, 2 + index) : body.auxInt(terminator, 0);
 				}
 			} catch (failure:Dynamic) {
 				// A trap is no exception of the interpreted program: its own try blocks do not see it.
@@ -136,286 +140,291 @@ class IrInterpreter {
 		}
 	}
 
-	function executeInstruction(instruction:IrInstruction, values:Map<Int, Dynamic>):Dynamic {
-		return switch instruction {
-			case ConstVoid(_): null;
-			case ConstInt(output, value): output.type == I64 ? haxe.Int64.ofInt(value) : (value:Dynamic);
-			case ConstFloat(_, value): value;
-			case ConstString(_, value): value;
-			case StaticDataAddress(_, _): throw "IR interpreter cannot execute target static data addresses";
-			case PointerOffset(_, _, _), MemoryLoad(_, _, _, _), MemoryStore(_, _, _):
+	function executeRow(body:IrBody, row:Int, values:Map<Int, Dynamic>):Dynamic {
+		var opcode = body.opcode(row),
+			output = body.output(row),
+			outType = output.exists() ? body.valueType(output) : Void;
+		inline function input(index:Int):Dynamic
+			return value(values, body.operand(row, index));
+		inline function inputType(index:Int):IrType
+			return body.valueType(body.operand(row, index));
+		inline function inputs(from:Int):Array<Dynamic>
+			return [for (index in from...body.operandCount(row)) input(index)];
+		return switch opcode {
+			case IrOpcode.ConstVoid: null;
+			case IrOpcode.ConstInt: outType == I64 ? haxe.Int64.ofInt(body.aux(row)) : (body.aux(row):Dynamic);
+			case IrOpcode.ConstFloat: body.float(row);
+			case IrOpcode.ConstString: body.string(row);
+			case IrOpcode.StaticDataAddress: throw "IR interpreter cannot execute target static data addresses";
+			case IrOpcode.PointerOffset, IrOpcode.MemoryLoad, IrOpcode.MemoryStore:
 				throw "IR interpreter cannot execute unmanaged native memory operations";
-			case ConstBool(_, value): value;
-			case ConstNull(output): switch output.type {
+			case IrOpcode.ConstBool: body.aux(row) != 0;
+			case IrOpcode.ConstNull: switch outType {
 					case EnumTag(_): 0;
 					default: null;
 				};
-			case TypeValue(_, type): new InterpTypeRef(type);
-			case ToDyn(_, input): value(values, input);
-			case IntToInt64(_, input): haxe.Int64.ofInt(value(values, input));
-			case Int64ToInt(_, input): haxe.Int64.toInt(value(values, input));
-			case Int64ToFloat(_, input):
+			case IrOpcode.TypeValue: new InterpTypeRef(body.typeOperand(row));
+			case IrOpcode.ToDyn: input(0);
+			case IrOpcode.IntToInt64: haxe.Int64.ofInt(input(0));
+			case IrOpcode.Int64ToInt: haxe.Int64.toInt(input(0));
+			case IrOpcode.Int64ToFloat:
 				// The high word times 2^32 is exact, so adding the unsigned low word rounds once, as the targets' conversion does.
-				var wide:haxe.Int64 = value(values, input);
+				var wide:haxe.Int64 = input(0);
 				wide.high * 4294967296.0 + (wide.low < 0 ? wide.low + 4294967296.0 : wide.low);
-			case SafeCast(output, input):
-				var actual:Dynamic = value(values, input);
-				switch output.type {
+			case IrOpcode.SafeCast:
+				var actual:Dynamic = input(0);
+				switch outType {
 					case Function(_, _) if (actual != null):
-						actual = closureView(actual, output.type);
+						actual = closureView(actual, outType);
 					case Array(element) if (actual != null):
 						checkArrayCast(actual, element);
 					case Obj(target) if (actual != null && !objectIsOfType(actual, target)):
 						throw 'Cannot cast to "$target"';
 					case TypeRef if (actual != null && !(actual is InterpTypeRef)):
 						throw "Cannot cast to a type handle";
-					case I32 if (input.type == Dyn && actual != null):
+					case I32 if (inputType(0) == Dyn && actual != null):
 						if (!numericValue(actual))
 							throw "Cannot cast to Int";
 						actual = Std.int(actual);
 					default:
 				}
 				actual;
-			case Add(output, left, right), Sub(output, left, right), Mul(output, left, right), Div(output, left, right),
-				Mod(output, left, right),
-				BitAnd(output, left, right), BitXor(output, left, right),
-				BitOr(output, left, right) if (output.type == I64):
-				var a:haxe.Int64 = cast value(values, left),
-					b:haxe.Int64 = cast value(values, right);
-				switch instruction {
-					case Add(_, _, _): a + b;
-					case Sub(_, _, _): a - b;
-					case Mul(_, _, _): a * b;
-					case Div(_, _, _): a / b;
-					case Mod(_, _, _): a % b;
-					case BitAnd(_, _, _): a & b;
-					case BitXor(_, _, _): a ^ b;
-					case BitOr(_, _, _): a | b;
-					default: throw "Invalid Int64 binary operation";
+			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor,
+				IrOpcode.BitOr if (outType == I64):
+				var a:haxe.Int64 = cast input(0), b:haxe.Int64 = cast input(1);
+				switch opcode {
+					case IrOpcode.Add: a + b;
+					case IrOpcode.Sub: a - b;
+					case IrOpcode.Mul: a * b;
+					case IrOpcode.Div: a / b;
+					case IrOpcode.Mod: a % b;
+					case IrOpcode.BitAnd: a & b;
+					case IrOpcode.BitXor: a ^ b;
+					default: a | b;
 				}
-			case ShiftLeft(output, left, right), ShiftRight(output, left, right),
-				UnsignedShiftRight(output, left, right) if (output.type == I64):
-				var a:haxe.Int64 = cast value(values, left),
-					shift:Int = value(values, right);
-				switch instruction {
-					case ShiftLeft(_, _, _): a << shift;
-					case ShiftRight(_, _, _): a >> shift;
-					case UnsignedShiftRight(_, _, _): a >>> shift;
-					default: throw "Invalid Int64 shift operation";
+			case IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight if (outType == I64):
+				var a:haxe.Int64 = cast input(0), shift:Int = input(1);
+				switch opcode {
+					case IrOpcode.ShiftLeft: a << shift;
+					case IrOpcode.ShiftRight: a >> shift;
+					default: a >>> shift;
 				}
-			case Less(_, left, right) if (left.type == I64): haxe.Int64.compare(cast value(values, left),
-				cast value(values, right)) < 0;
-			case LessEqual(_, left, right) if (left.type == I64): haxe.Int64.compare(cast value(values, left),
-				cast value(values, right)) <= 0;
-			case Equal(_, left, right) if (left.type == I64 && right.type == I64):
-				haxe.Int64.compare(cast value(values, left), cast value(values, right)) == 0;
-			case UnsignedLess(_, left, right), UnsignedLessEqual(_, left, right):
-				var order = haxe.Int64.ucompare(unsignedWide(value(values, left), left.type),
-					unsignedWide(value(values, right), right.type));
-				instruction.match(UnsignedLess(_, _, _)) ? order < 0 : order <= 0;
-			case UnsignedDiv(output, left, right), UnsignedMod(output, left, right):
-				var division = unsignedDivision(unsignedWide(value(values, left), left.type),
-					unsignedWide(value(values, right), right.type)),
-					result = instruction.match(UnsignedDiv(_, _, _)) ? division.quotient : division.remainder;
-				output.type == I32 ? haxe.Int64.toInt(result) : result;
-			case UnsignedToFloat(_, input):
-				var wide = unsignedWide(value(values, input), input.type);
+			case IrOpcode.Less if (inputType(0) == I64): haxe.Int64.compare(cast input(0), cast input(1)) < 0;
+			case IrOpcode.LessEqual if (inputType(0) == I64): haxe.Int64.compare(cast input(0), cast input(1)) <= 0;
+			case IrOpcode.Equal if (inputType(0) == I64 && inputType(1) == I64):
+				haxe.Int64.compare(cast input(0), cast input(1)) == 0;
+			case IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual:
+				var order = haxe.Int64.ucompare(unsignedWide(input(0), inputType(0)),
+					unsignedWide(input(1), inputType(1)));
+				opcode == IrOpcode.UnsignedLess ? order < 0 : order <= 0;
+			case IrOpcode.UnsignedDiv, IrOpcode.UnsignedMod:
+				var division = unsignedDivision(unsignedWide(input(0), inputType(0)),
+					unsignedWide(input(1), inputType(1))),
+					result = opcode == IrOpcode.UnsignedDiv ? division.quotient : division.remainder;
+				outType == I32 ? haxe.Int64.toInt(result) : result;
+			case IrOpcode.UnsignedToFloat:
+				var wide = unsignedWide(input(0), inputType(0));
 				(wide.high < 0 ? wide.high + 4294967296.0 : wide.high) * 4294967296.0
 					+ (wide.low < 0 ? wide.low + 4294967296.0 : wide.low);
-			case Add(output, left, right), Sub(output, left, right), Mul(output, left, right) if (output.type == I32):
-				var a:Int = value(values, left), b:Int = value(values, right);
-				switch instruction {
-					case Add(_, _, _): a + b;
-					case Sub(_, _, _): a - b;
-					case Mul(_, _, _): a * b;
-					default: throw "Invalid Int32 arithmetic operation";
+			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul if (outType == I32):
+				var a:Int = input(0), b:Int = input(1);
+				switch opcode {
+					case IrOpcode.Add: a + b;
+					case IrOpcode.Sub: a - b;
+					default: a * b;
 				}
-
-			case Add(_, left, right): value(values, left) + value(values, right);
-			case Sub(_, left, right): value(values, left) - value(values, right);
-			case Mul(_, left, right): value(values, left) * value(values, right);
-			case Div(_, left, right): value(values, left) / value(values, right);
-			case Mod(_, left, right): Std.int(value(values, left)) % Std.int(value(values, right));
-			case BitAnd(_, left, right): Std.int(value(values, left)) & Std.int(value(values, right));
-			case BitXor(_, left, right): Std.int(value(values, left)) ^ Std.int(value(values, right));
-			case BitOr(_, left, right): Std.int(value(values, left)) | Std.int(value(values, right));
-			case ShiftLeft(_, left, right): Std.int(value(values, left)) << Std.int(value(values, right));
-			case ShiftRight(_, left, right): Std.int(value(values, left)) >> Std.int(value(values, right));
-			case UnsignedShiftRight(_, left, right): Std.int(value(values, left)) >>> Std.int(value(values, right));
-			case Less(_, left, right): value(values, left) < value(values, right);
-			case LessEqual(_, left, right): value(values, left) <= value(values, right);
-			case Equal(_, left, right):
-				switch [left.type, right.type] {
+			case IrOpcode.Add: input(0) + input(1);
+			case IrOpcode.Sub: input(0) - input(1);
+			case IrOpcode.Mul: input(0) * input(1);
+			case IrOpcode.Div: input(0) / input(1);
+			case IrOpcode.Mod: Std.int(input(0)) % Std.int(input(1));
+			case IrOpcode.BitAnd: Std.int(input(0)) & Std.int(input(1));
+			case IrOpcode.BitXor: Std.int(input(0)) ^ Std.int(input(1));
+			case IrOpcode.BitOr: Std.int(input(0)) | Std.int(input(1));
+			case IrOpcode.ShiftLeft: Std.int(input(0)) << Std.int(input(1));
+			case IrOpcode.ShiftRight: Std.int(input(0)) >> Std.int(input(1));
+			case IrOpcode.UnsignedShiftRight: Std.int(input(0)) >>> Std.int(input(1));
+			case IrOpcode.Less: input(0) < input(1);
+			case IrOpcode.LessEqual: input(0) <= input(1);
+			case IrOpcode.Equal:
+				switch [inputType(0), inputType(1)] {
 					case [F32 | F64, F32 | F64]:
-						var leftFloat:Float = value(values, left),
-							rightFloat:Float = value(values, right);
+						var leftFloat:Float = input(0), rightFloat:Float = input(1);
 						leftFloat == rightFloat;
-					default: value(values, left) == value(values, right);
+					default: input(0) == input(1);
 				}
-			case IntToFloat(_, input): value(values, input);
-			case FloatToInt(_, input): Std.int(value(values, input));
-			case FloatToFloat(output, input):
-				var floatValue:Float = value(values, input);
-				output.type == F32 ? haxe.io.FPHelper.i32ToFloat(haxe.io.FPHelper.floatToI32(floatValue)) : floatValue;
-			case GlobalGet(_, name): globals.get(name);
-			case TypeDescriptor(_,
-				declaration): globals.get(compiler.ir.passes.objects.IrTypeDescriptors.global(declaration));
-			case GlobalSet(name, input):
-				globals.set(name, value(values, input));
+			case IrOpcode.IntToFloat: input(0);
+			case IrOpcode.FloatToInt: Std.int(input(0));
+			case IrOpcode.FloatToFloat:
+				var floatValue:Float = input(0);
+				outType == F32 ? haxe.io.FPHelper.i32ToFloat(haxe.io.FPHelper.floatToI32(floatValue)) : floatValue;
+			case IrOpcode.GlobalGet: globals.get(body.symbol(row).name);
+			case IrOpcode.TypeDescriptor: globals.get(compiler.ir.passes.objects.IrTypeDescriptors
+				.global(body.symbol(row).name));
+			case IrOpcode.GlobalSet:
+				globals.set(body.symbol(row).name, input(0));
 				null;
-			case NewObject(_, typeName): newObject(typeName);
-			case ValueInit(out): newObject(compiler.ir.model.IrTypeTools.valueObjectName(out.type));
-			case FieldGet(_, object, fieldName): objectField(value(values, object), fieldName);
-			case FieldSet(object, fieldName, input):
-				setObjectField(value(values, object), fieldName, value(values, input));
+			case IrOpcode.NewObject: newObject(body.symbol(row).name);
+			case IrOpcode.ValueInit: newObject(compiler.ir.model.IrTypeTools.valueObjectName(outType));
+			case IrOpcode.FieldGet: objectField(input(0), body.symbol(row).name);
+			case IrOpcode.FieldSet:
+				setObjectField(input(0), body.symbol(row).name, input(1));
 				null;
-			case ArrayGet(_, array, index): arrayGet(value(values, array), Std.int(value(values, index)));
-			case ArraySet(array, index, input):
-				var element = switch array.type {
+			case IrOpcode.ArrayGet: arrayGet(input(0), Std.int(input(1)));
+			case IrOpcode.ArraySet:
+				var element = switch inputType(0) {
 					case Array(element): element;
 					default: Dyn;
 				};
-				arraySet(value(values, array), Std.int(value(values, index)), stored(element, value(values, input)),
-					defaultValue(element));
+				arraySet(input(0), Std.int(input(1)), stored(element, input(2)), defaultValue(element));
 				null;
-			case ArraySize(_, array): interpArray(value(values, array)).values.length;
-			case IteratorNew(_, array): new InterpIterator(interpArray(value(values, array)));
-			case IteratorHasNext(_, iterator):
-				var cursor = interpIterator(value(values, iterator));
+			case IrOpcode.ArraySize: interpArray(input(0)).values.length;
+			case IrOpcode.IteratorNew: new InterpIterator(interpArray(input(0)));
+			case IrOpcode.IteratorHasNext:
+				var cursor = interpIterator(input(0));
 				cursor.position < cursor.values.values.length;
-			case IteratorNext(_, iterator):
-				var cursor = interpIterator(value(values, iterator));
+			case IrOpcode.IteratorNext:
+				var cursor = interpIterator(input(0));
 				if (cursor.position >= cursor.values.values.length)
 					throw "Iterator has no next value";
 				cursor.values.values[cursor.position++];
-			case Call(_, name, _) if (name.name == IrHlFrameStorage.RESULT_AREA):
-				new Map<Int, Dynamic>();
-			case Call(_, name, arguments) if (name.name == IrHlFrameStorage.AREA_STORE):
-				var area:Map<Int, Dynamic> = cast value(values, arguments[0]);
-				area.set(value(values, arguments[1]), value(values, arguments[2]));
-				null;
-			case Call(_, name, arguments) if (name.name == IrHlFrameStorage.AREA_LOAD):
-				var area:Map<Int, Dynamic> = cast value(values, arguments[0]);
-				area.get(value(values, arguments[1]));
-			case Call(_, name, arguments) if (name.name == IrReferenceIdentity.NAME):
-				value(values, arguments[0]) == value(values, arguments[1]);
-			case Call(_, name, arguments) if (name.name == IrReceiverCheck.NAME):
-				switch arguments[0].type {
-					case EnumTag(_):
-						var tag:Int = value(values, arguments[0]);
-						if (tag == 0) throw "Null access";
-					default:
-						if (value(values, arguments[0]) == null) throw "Null access";
-				}
-				null;
-			case Call(output, name, arguments)
-				if (IrScalarWordBits.matches(name.name)
-				&& arguments.length == 1
-				&& IrScalarWordBits.valid(name.name, arguments[0].type, output.type)):
-				switch [arguments[0].type, output.type] {
-					case [EnumTag(_), I32] | [I32, EnumTag(_)]: value(values, arguments[0]);
-					default: throw "IR interpreter cannot execute native scalar word transport";
-				};
-			case Call(_, name,
-				arguments) if (name.name == IrValueLaneReference.PACK || name.name == IrValueLaneReference.UNPACK):
-				value(values, arguments[0]);
-			case Call(output, callTarget, arguments) if (callTarget.name == IrArrayFactory.NAME):
-				var element = switch output.type {
-					case Array(element): element;
-					default: throw "Invalid array factory result";
-				}, length = Std.int(value(values, arguments[0]));
-				new InterpArray([for (_ in 0...length) defaultValue(element)], length + 8, element);
-			case Intrinsic(_, EnumDynamicBox(_), [input]) | Intrinsic(_, EnumDynamicView(_), [input]):
-				value(values, input);
-			case Intrinsic(_, EnumTagBox(EnumTag(name)), [input]):
-				var tag:Int = value(values, input),
-					declaration = Lambda.find(program.enums, entry -> entry.name == name);
+			case IrOpcode.Call:
+				executeCall(body, row, body.symbol(row).name, outType, values);
+			case IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView if (body.operandCount(row) == 1):
+				input(0);
+			case IrOpcode.EnumTagBox if (body.operandCount(row) == 1 && body.typeOperand(row).match(EnumTag(_))):
+				var name = switch body.typeOperand(row) {
+					case EnumTag(name): name;
+					default: "";
+				}, tag:Int = input(0), declaration = Lambda.find(program.enums, entry -> entry.name == name);
 				if (tag == 0) null;
 				else if (declaration == null || tag < 0 || tag > declaration.cases.length) throw "Invalid enum tag";
-				else
-					new InterpEnum(name, tag
-						- 1, []);
-			case Intrinsic(_, EnumTagUnbox(EnumTag(name)), [input]):
-				var actual = value(values, input);
+				else new InterpEnum(name, tag - 1, []);
+			case IrOpcode.EnumTagUnbox if (body.operandCount(row) == 1 && body.typeOperand(row).match(EnumTag(_))):
+				var name = switch body.typeOperand(row) {
+					case EnumTag(name): name;
+					default: "";
+				}, actual = input(0);
 				if (actual == null) 0;
 				else if (!(actual is InterpEnum)
 					|| cast(actual, InterpEnum).type != name) throw 'Invalid cast to $name';
 				else cast(actual, InterpEnum).constructor + 1;
-			case Call(output, name, arguments):
-				var args = [for (argument in arguments) value(values, argument)];
-				if (functions.exists(name.name)) execute(functions.get(name.name), args);
-				else {
-					var result = executeNative(name.name, args);
-					if (StringTools.startsWith(name.name, "__array_alloc_")
-						&& name.name != "__array_alloc_typed_ref"
-						&& (result is InterpArray))
-						switch output.type {
-							case Array(element):
-								var array:InterpArray = cast result;
-								array.elementType = element;
-								for (index in 0...array.values.length)
-									array.values[index] = defaultValue(element);
-							default:
-						}
-					if (arguments.length > 0
-						&& (StringTools.startsWith(name.name, "__array_copy_")
-						|| StringTools.startsWith(name.name, "__array_slice_")
-						|| StringTools.startsWith(name.name, "__array_concat_")))
-						switch arguments[0].type {
-							case Array(element): copyArrayRangeValues(interpArray(result), element);
-							default:
-						}
-					result;
-				}
-			case CNativeCall(_, name, _):
-				throw 'IR interpreter cannot execute ordinary C native "$name" without a host binding';
-			case StaticClosure(out, name): new InterpClosure(functions.get(name.name), null, out.type, null,
-				functions.exists(name.name) ? null : name.name);
-			case InstanceClosure(out, name, receiver): new InterpClosure(functions.get(name.name),
-				value(values, receiver),
-				out.type);
-			case CallClosure(_, closure, arguments):
-				var callable:InterpClosure = cast value(values, closure),
-					args = [for (argument in arguments) value(values, argument)];
-				invokeClosure(callable, args);
-			case MethodCall(_, object, methodName, arguments, _):
-				var receiver = value(values, object),
-					functionName = methodFunction(interpObject(receiver).type, methodName),
+			case IrOpcode.CNativeCall:
+				throw 'IR interpreter cannot execute ordinary C native "${body.symbol(row).name}" without a host binding';
+			case IrOpcode.StaticClosure:
+				var name = body.symbol(row).name;
+				new InterpClosure(functions.get(name), null, outType, null, functions.exists(name) ? null : name);
+			case IrOpcode.InstanceClosure: new InterpClosure(functions.get(body.symbol(row).name), input(0), outType);
+			case IrOpcode.CallClosure:
+				var callable:InterpClosure = cast input(0);
+				invokeClosure(callable, inputs(1));
+			case IrOpcode.MethodCall:
+				var receiver = input(0),
+					functionName = methodFunction(interpObject(receiver).type, body.symbol(row).name),
 					target = functions.get(functionName),
 					args = [receiver];
 				if (target == null)
 					throw 'IR interpreter has no method "$functionName"';
-				for (index in 0...arguments.length) {
-					var argument = arguments[index],
-						item = value(values, argument);
+				for (index in 1...body.operandCount(row)) {
+					var item = input(index);
 					// The interpreter has no non-null native pointer values; a Dynamic value cannot
 					// satisfy a pointer parameter merely because its host representation is an Int.
-					if (item != null && Type.enumEq(argument.type, Dyn)
-						&& Type.enumEq(target.arguments[index + 1].type, RawPtr))
+					if (item != null && Type.enumEq(inputType(index), Dyn)
+						&& Type.enumEq(target.arguments[index].type, RawPtr))
 						throw "Invalid cast to hl.Bytes";
 					args.push(item);
 				}
 				execute(target, args);
-			case ToVirtual(_, input), Upcast(_, input): value(values, input);
-			case ClassId(_, input): classIdOf(value(values, input));
-			case MakeEnum(output, typeName, constructor, arguments):
-				switch output.type {
-					case EnumTag(_): constructor + 1;
-					default: new InterpEnum(typeName, constructor,
-						[for (argument in arguments) value(values, argument)]);
+			case IrOpcode.ToVirtual, IrOpcode.Upcast: input(0);
+			case IrOpcode.ClassId: classIdOf(input(0));
+			case IrOpcode.MakeEnum:
+				switch outType {
+					case EnumTag(_): body.auxInt(row, 1) + 1;
+					default: new InterpEnum(body.symbol(row).name, body.auxInt(row, 1), inputs(0));
 				};
-			case EnumIndex(_, input):
-				switch input.type {
+			case IrOpcode.EnumIndex:
+				switch inputType(0) {
 					case EnumTag(_):
-						var tag:Int = value(values, input);
+						var tag:Int = input(0);
 						if (tag == 0)
 							throw "Null access";
 						tag - 1;
-					default: cast(value(values, input), InterpEnum).constructor;
+					default: cast(input(0), InterpEnum).constructor;
 				};
-			case EnumField(_, input, _, field): cast(value(values, input), InterpEnum).fields[field];
-			default: throw 'IR interpreter does not yet execute ${Std.string(instruction)}';
+			case IrOpcode.EnumField: cast(input(0), InterpEnum).fields[body.auxInt(row, 1)];
+			default: throw 'IR interpreter does not yet execute ${opcode.name()}';
 		};
+	}
+
+	/** A call row of `name`: the operations the passes name as calls, a function of the program, or a native. */
+	function executeCall(body:IrBody, row:Int, name:String, outType:IrType, values:Map<Int, Dynamic>):Dynamic {
+		var count = body.operandCount(row);
+		inline function input(index:Int):Dynamic
+			return value(values, body.operand(row, index));
+		inline function inputType(index:Int):IrType
+			return body.valueType(body.operand(row, index));
+		if (name == IrHlFrameStorage.RESULT_AREA)
+			return new Map<Int, Dynamic>();
+		if (name == IrHlFrameStorage.AREA_STORE) {
+			var area:Map<Int, Dynamic> = cast input(0);
+			area.set(input(1), input(2));
+			return null;
+		}
+		if (name == IrHlFrameStorage.AREA_LOAD) {
+			var area:Map<Int, Dynamic> = cast input(0);
+			return area.get(input(1));
+		}
+		if (name == IrReferenceIdentity.NAME)
+			return input(0) == input(1);
+		if (name == IrReceiverCheck.NAME) {
+			switch inputType(0) {
+				case EnumTag(_):
+					var tag:Int = input(0);
+					if (tag == 0)
+						throw "Null access";
+				default:
+					if (input(0) == null)
+						throw "Null access";
+			}
+			return null;
+		}
+		if (IrScalarWordBits.matches(name) && count == 1 && IrScalarWordBits.valid(name, inputType(0), outType))
+			return switch [inputType(0), outType] {
+				case [EnumTag(_), I32] | [I32, EnumTag(_)]: input(0);
+				default: throw "IR interpreter cannot execute native scalar word transport";
+			};
+		if (name == IrValueLaneReference.PACK || name == IrValueLaneReference.UNPACK)
+			return input(0);
+		if (name == IrArrayFactory.NAME) {
+			var element = switch outType {
+				case Array(element): element;
+				default: throw "Invalid array factory result";
+			}, length = Std.int(input(0));
+			return new InterpArray([for (_ in 0...length) defaultValue(element)], length + 8, element);
+		}
+		var args = [for (index in 0...count) input(index)];
+		if (functions.exists(name))
+			return execute(functions.get(name), args);
+		var result = executeNative(name, args);
+		if (StringTools.startsWith(name, "__array_alloc_") && name != "__array_alloc_typed_ref"
+			&& (result is InterpArray))
+			switch outType {
+				case Array(element):
+					var array:InterpArray = cast result;
+					array.elementType = element;
+					for (index in 0...array.values.length)
+						array.values[index] = defaultValue(element);
+				default:
+			}
+		if (count > 0
+			&& (StringTools.startsWith(name, "__array_copy_")
+			|| StringTools.startsWith(name, "__array_slice_")
+			|| StringTools.startsWith(name, "__array_concat_")))
+			switch inputType(0) {
+				case Array(element): copyArrayRangeValues(interpArray(result), element);
+				default:
+			}
+		return result;
 	}
 
 	/** Logical String-map model; native targets choose their own hash tables and value carriers. */
@@ -1017,40 +1026,11 @@ class IrInterpreter {
 			default: null;
 		};
 
-	static function value(values:Map<Int, Dynamic>, value:IrValue):Dynamic {
-		if (!values.exists(value.id))
-			throw 'IR interpreter read of undefined value ${value.id}';
-		return values.get(value.id);
+	static function value(values:Map<Int, Dynamic>, value:IrValueId):Dynamic {
+		if (!values.exists(value))
+			throw 'IR interpreter read of undefined value $value';
+		return values.get(value);
 	}
-
-	static function outputOf(instruction:IrInstruction):Null<IrValue>
-		return switch instruction {
-			case Phi(output, _), ConstVoid(output), ConstInt(output, _), ConstFloat(output, _), ConstString(output, _),
-				StaticDataAddress(output, _),
-				PointerOffset(output, _, _), MemoryLoad(output, _, _, _), ConstBool(output, _), ConstNull(output),
-				TypeValue(output, _), ToDyn(output, _),
-				IntToFloat(output, _), IntToInt64(output, _), Int64ToInt(output, _), Int64ToFloat(output, _),
-				FloatToInt(output, _), FloatToFloat(output, _),
-				SafeCast(output, _), Catch(output),
-				GlobalGet(output, _), TypeDescriptor(output, _), Add(output, _, _), Sub(output, _, _),
-				Mul(output, _, _), Div(output, _, _),
-				Mod(output, _, _), BitAnd(output, _, _),
-				BitXor(output, _, _), BitOr(output, _, _), ShiftLeft(output, _, _), ShiftRight(output, _, _),
-				UnsignedShiftRight(output, _, _),
-				Less(output, _, _), LessEqual(output, _, _), Equal(output, _, _), Call(output, _, _),
-				UnsignedLess(output, _, _), UnsignedLessEqual(output, _, _), UnsignedDiv(output, _, _),
-				UnsignedMod(output, _, _), UnsignedToFloat(output, _),
-				Intrinsic(output, _, _), CNativeCall(output, _, _),
-				StaticClosure(output, _), InstanceClosure(output, _, _), CallClosure(output, _, _),
-				ToVirtual(output, _), Upcast(output, _),
-				ClassId(output, _), MethodCall(output, _, _, _, _), NewObject(output, _), ValueInit(output),
-				FieldGet(output, _, _),
-				ArrayGet(output, _, _), ArraySize(output, _), IteratorNew(output, _), IteratorHasNext(output, _),
-				IteratorNext(output, _),
-				MakeEnum(output, _, _, _), EnumIndex(output, _), EnumField(output, _, _, _): output;
-			case BeginTry(_, _, _), EndTry(_, _), GlobalSet(_, _), FieldSet(_, _, _), ArraySet(_, _, _),
-				MemoryStore(_, _, _): null;
-		};
 }
 
 private class InterpObject {

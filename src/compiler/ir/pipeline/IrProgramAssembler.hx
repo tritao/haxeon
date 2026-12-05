@@ -27,7 +27,6 @@ import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypedAst.TypedCaptureSource;
 import compiler.types.TypedAst.TypedNativeLayout;
 import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrInstruction;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.Ir.IrCNative;

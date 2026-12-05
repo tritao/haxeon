@@ -781,18 +781,4 @@ class IrValueArrayPlaceMethods {
 			case Nullable(inner) if (isNullableScalar(type)): inner;
 			default: throw new InternalError('Not a nullable scalar: $type');
 		};
-
-	static function zero(value:IrValue):IrInstruction
-		return switch value.type {
-			case I32, I64: ConstInt(value, 0);
-			case F32, F64: ConstFloat(value, 0);
-			case Bool: ConstBool(value, false);
-			default: throw new InternalError('Invalid optional scalar payload ${value.type}');
-		};
-
-	static function defaultValue(value:IrValue):IrInstruction
-		return switch value.type {
-			case I32, I64, F32, F64, Bool: zero(value);
-			default: ConstNull(value);
-		};
 }

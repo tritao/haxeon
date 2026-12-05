@@ -7,7 +7,6 @@ import compiler.core.InternalError;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
-import compiler.ir.model.Ir.IrInstruction;
 import compiler.ir.model.Ir.IrObjectField;
 import compiler.ir.model.IrFunction;
 import compiler.backend.wasm.WasmScalarAbi;
