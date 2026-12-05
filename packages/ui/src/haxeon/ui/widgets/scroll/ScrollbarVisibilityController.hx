@@ -8,7 +8,8 @@ import std.reactive.Signal;
 
 /**
  * Mount-owned scrollbar visibility, independent of scroll geometry and paint. Its changes, at animation ticks and on
- * input, bump `changes`, which the scrollbar's own scope reads: a fade frame runs that scope again alone.
+ * input, bump `changes`, which the scrollbar's style bindings read: a fade frame restyles the track and thumb alone.
+ * Whether it shows at all is `shown`, which the scrollbar's body reads for hit testing.
  */
 internal class ScrollbarVisibilityController implements DelayedAnimation implements Disposable {
 	static inline var FadeInSeconds:Float = 0.3;
@@ -32,6 +33,9 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	 * that build is laid out, since bumping it there would invalidate that build.
 	 */
 	public final changes:Signal<Int> = new Signal(0);
+
+	/** Whether it shows at all (its opacity is above zero), signalled with `changes`: the thumb takes the pointer only then. */
+	public final shown:Signal<Bool> = new Signal(false);
 	var source:Null<ScrollController>;
 
 	public function new() {}
@@ -68,7 +72,7 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 
 	function notifyChanged():Void {
 		if (!ReactiveRuntime.isTracking()) {
-			changes.value = changes.value + 1;
+			signal();
 			return;
 		}
 		// Inside the scroll view's own build the scrollbar is built next, from this state. Inside any other scope's build,
@@ -80,8 +84,14 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 		notifyQueued = true;
 		queue(() -> {
 			notifyQueued = false;
-			changes.value = changes.value + 1;
+			signal();
 		});
+	}
+
+	function signal():Void {
+		changes.value = changes.value + 1;
+		var visible = opacity > 0.0;
+		if (shown.value != visible) shown.value = visible;
 	}
 
 	public function bindSource(value:ScrollController):Void {

@@ -10,7 +10,7 @@ import haxeon.ui.style.ComputedStyle;
 import std.reactive.ReactiveDependencySet;
 
 import haxeon.ui.core.Key;
-import haxeon.ui.core.LiveTextBinding;
+import haxeon.ui.core.LiveTextBinding.LiveTextNode;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.WidgetId;
 /** A structural computation whose identity is its actual body root. */

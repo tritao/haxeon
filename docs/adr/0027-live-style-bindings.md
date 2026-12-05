@@ -4,7 +4,7 @@ Date: 2026-12-05
 
 ## Status
 
-Proposed. It extends decision 2 of [ADR 0002](0002-reactive-ui-model.md) (re-running scopes for structure, explicit
+Accepted and implemented (`BuildContext.bindStyle`, with the scrollbar its first user). It extends decision 2 of [ADR 0002](0002-reactive-ui-model.md) (re-running scopes for structure, explicit
 bindings for live values) from text to style, under [ADR 0011](0011-frames-cost-what-changed.md)'s rule that a frame
 costs what changed.
 
@@ -68,12 +68,18 @@ Other widgets do the same with hover, press, focus and animated values; the scro
 - A test: a binding's change edits one node and runs no body; a body run after it rebinds without stacking edits; a
   disposed binding never writes.
 
-## Open question
+## Hit testing stays with the body
 
-The scrollbar's thumb stops taking the pointer while it is faded out (`thumb.hitTestSelf = opacity > 0`), so a pointer
-over an invisible scrollbar reaches the content. That is hit testing, which decision 2 leaves to the body. Either the
-body keeps running when the scrollbar becomes visible or hidden (two runs per fade, not one per step), or hit testing
-joins what a binding may change.
+The scrollbar's thumb stops taking the pointer while it is faded out, so a pointer over an invisible scrollbar reaches the
+content. That is hit testing, which decision 2 leaves to the body: the body reads `ScrollbarVisibilityController.shown`
+(whether its opacity is above zero) and runs again when the scrollbar shows or hides, twice per fade instead of once per
+step. Bindings stay limited to style.
+
+## Result
+
+Explorer soak, 600-frame window: the scrollbar's runs fell from 544 to about 70, and the nodes they built from 1,923 to
+474. The walk's fades follow real frame time, so totals over the whole explorer vary between runs by about half a node
+per frame; the scrollbar's own counts are the measure.
 
 ## Consequences
 

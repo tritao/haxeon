@@ -3,60 +3,42 @@ package haxeon.ui.core;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.style.ComputedStyle;
-import std.reactive.ReactiveDependencySet;
-import std.reactive.ReactiveRuntime;
 
-/** Internal dependency owner for BoundText; mounted getters run after structural updates. */
-internal class LiveTextBinding extends ReactiveDependencySet implements Disposable {
-	final context:BuildContext;
+/** Internal dependency owner for BoundText: the text of one live text node. */
+internal class LiveTextBinding extends NodeBinding {
 	var read:Void->String;
 	var node:Null<LiveTextNode>;
 	var attached = false;
-	var disposed = false;
-	var pending = false;
+	var computed:String = "";
 
 	public var value(default, null):String = "";
 
 	public function new(@:escaping read:Void->String, context:BuildContext) {
-		super();
+		super(context);
 		this.read = read;
-		this.context = context;
-		try evaluate() catch (error:Dynamic) {
+		try evaluate(false) catch (error:Dynamic) {
 			disposed = true;
 			clearDependencies();
 			throw error;
 		}
-		context.registerTextBinding(this);
+		context.registerBinding(this);
 	}
 
-	function readTracked():String {
-		var frame = ReactiveRuntime.enterTracking(this);
-		try {
-			var result = read();
-			ReactiveRuntime.leaveTracking(frame);
-			return result;
-		} catch (error:Dynamic) {
-			ReactiveRuntime.leaveTracking(frame);
-			throw error;
+	function compute():Void {
+		var next = read();
+		computed = next == null ? "" : next;
+	}
+
+	function apply(edit:Bool):Void {
+		if (value == computed) return;
+		value = computed;
+		if (node != null) {
+			node.setText(computed);
+			if (edit) context.touch(node);
 		}
 	}
 
-	function evaluate():Void {
-		beginDependencies();
-		try {
-			var next = readTracked();
-			finishDependencies();
-			if (next == null) next = "";
-			if (value != next) {
-				value = next;
-				if (node != null) node.setText(next);
-			}
-			pending = false;
-		} catch (error:Dynamic) {
-			failDependencies();
-			throw error;
-		}
-	}
+	function boundNode():Null<RenderNode> return node;
 
 	public function rebind(@:escaping next:Void->String):Void {
 		if (!attached) {
@@ -66,10 +48,10 @@ internal class LiveTextBinding extends ReactiveDependencySet implements Disposab
 		var previousNode = node, previousRead = read;
 		node = null;
 		read = next;
-		try evaluate() catch (error:Dynamic) {
+		try evaluate(false) catch (error:Dynamic) {
 			node = previousNode;
 			read = previousRead;
-			try evaluate() catch (_:Dynamic) {}
+			try evaluate(false) catch (_:Dynamic) {}
 			throw error;
 		}
 	}
@@ -79,38 +61,9 @@ internal class LiveTextBinding extends ReactiveDependencySet implements Disposab
 		attached = true;
 	}
 
-	public function flush(root:RenderNode):Void {
-		if (disposed || node == null || !context.attachedToRoot(node, root)) return;
-		try {
-			if (dirty) {
-				evaluate();
-				if (node != null) context.touch(node);
-			}
-			pending = false;
-		} catch (error:Dynamic) {
-			markFailed();
-			throw error;
-		}
-	}
-
-	override public function onMaybeStale():Void {
-		if (!disposed) {
-			pending = true;
-			context.requestBindingFrame();
-		}
-	}
-
-	public function retryAfterFailedFrame():Void {
-		// The parent can throw before this phase runs. Keep later source writes able to wake the host.
-		if (pending && !disposed) markFailed();
-	}
-
-	public function dispose():Void {
-		if (disposed) return;
-		disposed = true;
+	override public function dispose():Void {
 		node = null;
-		clearDependencies();
-		context.unregisterTextBinding(this);
+		super.dispose();
 	}
 }
 

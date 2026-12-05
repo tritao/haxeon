@@ -120,7 +120,7 @@ import std.test.Expect;
 		context.retainRenderScopeState(mounted);
 		store.endFrame();
 		value.value = 1;
-		context.flushTextBindings(root);
+		context.flushBindings(root);
 		var valid = value.hasFieldReaders(0) && root.layout.text == "1";
 		context.dispose();
 		return valid;

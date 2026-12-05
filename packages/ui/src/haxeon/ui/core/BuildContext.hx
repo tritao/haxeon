@@ -18,7 +18,10 @@ import std.reactive.Derived;
 import std.reactive.ReactiveRuntime;
 import haxeon.ui.core.Command;
 import haxeon.ui.core.Key;
-import haxeon.ui.core.LiveTextBinding;
+import haxeon.ui.core.LiveTextBinding.LiveTextNode;
+import haxeon.ui.core.NodeBinding;
+import haxeon.ui.core.NodeBinding.BoundStyle;
+import haxeon.ui.core.NodeBinding.StyleBinding;
 import haxeon.ui.core.RenderScope;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.WidgetId;
@@ -126,7 +129,7 @@ class BuildContext implements Disposable {
 	var submittedInstances:Null<Map<Int, RenderNode>>;
 
 	final renderScopes:Array<RenderScope> = [];
-	var textBindings:Null<Array<LiveTextBinding>>;
+	var bindings:Null<Array<NodeBinding>>;
 	var buildingRenderScope:Bool = false;
 	var activeRenderScope:Null<RenderScope>;
 	var pendingScopeRootId:Null<WidgetId>;
@@ -566,25 +569,32 @@ class BuildContext implements Disposable {
 		if (patched != null) patched(root);
 	}
 
-	@:allow(haxeon.ui.core.RenderScope) @:allow(haxeon.ui.core.LiveTextBinding) function attachedToRoot(node:RenderNode,
+	@:allow(haxeon.ui.core.RenderScope) @:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core
+		.LiveTextBinding) @:allow(haxeon.ui.core.StyleBinding) function attachedToRoot(node:RenderNode,
 			submittedRoot:Null<RenderNode>):Bool {
 		if (node == null || submittedRoot == null) return false;
 		while (node.parent != null) node = node.parent;
 		return node == currentRoot(submittedRoot);
 	}
 
-	@:allow(haxeon.ui.core.LiveTextBinding) function registerTextBinding(binding:LiveTextBinding):Void {
-		if (textBindings == null) textBindings = [];
-		textBindings.push(binding);
+	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core
+		.StyleBinding) function registerBinding(binding:NodeBinding):Void {
+		var list = bindings;
+		if (list == null) bindings = list = [];
+		list.push(binding);
 	}
 
-	@:allow(haxeon.ui.core.LiveTextBinding) function unregisterTextBinding(binding:LiveTextBinding):Void {
-		if (textBindings != null) textBindings.remove(binding);
+	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core
+		.StyleBinding) function unregisterBinding(binding:NodeBinding):Void {
+		if (bindings != null) bindings.remove(binding);
 	}
 
-	/** Hidden retained bindings keep dirty dependencies until their nodes are mounted again. */
-	public function flushTextBindings(root:RenderNode):Void {
-		var bindings = textBindings;
+	/**
+	 * Brings the text and style bindings of the nodes under `root` up to date; hidden retained bindings keep dirty
+	 * dependencies until their nodes are mounted again.
+	 */
+	public function flushBindings(root:RenderNode):Void {
+		var bindings = this.bindings;
 		if (bindings == null) return;
 		var index = 0, failed = false;
 		var firstError:Dynamic = null;
@@ -599,8 +609,8 @@ class BuildContext implements Disposable {
 		if (failed) throw firstError;
 	}
 
-	@:allow(haxeon.ui.core.UiContext) function retryTextBindings():Void {
-		if (textBindings != null) for (binding in textBindings) binding.retryAfterFailedFrame();
+	@:allow(haxeon.ui.core.UiContext) function retryBindings():Void {
+		if (bindings != null) for (binding in bindings) binding.retryAfterFailedFrame();
 	}
 
 	/** Keeps the nodes of `node`'s subtree as priors for the frame comparison, except `root` itself when `skipRoot`. */
@@ -655,7 +665,8 @@ class BuildContext implements Disposable {
 	 * root takes its caller's new modifier, so the next frame compares the change. Views never change submitted nodes:
 	 * they build them again, a scope at a time. Repeated calls before that frame keep the first state.
 	 */
-	function recordPrior(node:RenderNode):Void {
+	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core
+		.StyleBinding) function recordPrior(node:RenderNode):Void {
 		if (inGeometryCallbacks)
 			throw "A geometry callback changed a render node; change it while building, or in afterBuild";
 		if (retainedEdits.indexOf(node) >= 0) return;
@@ -709,7 +720,8 @@ class BuildContext implements Disposable {
 
 	var touchEpoch:Int = 0;
 
-	@:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core.RenderNode) function touch(node:RenderNode):Void {
+	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core
+		.StyleBinding) @:allow(haxeon.ui.core.RenderNode) function touch(node:RenderNode):Void {
 		if (node.touchedEpoch == touchEpoch) return;
 		node.touchedEpoch = touchEpoch;
 		frameTouched.push(node);
@@ -1292,6 +1304,20 @@ class BuildContext implements Disposable {
 		if (!stateStore.contains(id)) throw 'Widget state has not been initialized for ${stateStore.describe(id)}';
 		stateStore.touch(id);
 		return stateStore.handle(id);
+	}
+
+	/**
+	 * Binds the style of `node`, which the body building now made, to `write` (ADR 0027): `write` gets the style the body
+	 * gave it, writes the fields that follow live state (`style.value.background = ...`), and what it reads is its own. A
+	 * change runs it alone, after the frame's structure settles, editing only `node`; the body is not run again. Each run
+	 * starts again from the body's style. Structure, handlers, semantics and hit testing stay with the body.
+	 */
+	public function bindStyle(node:RenderNode, @:escaping write:BoundStyle->Void):Void {
+		if (node == null || write == null) throw "A style binding needs a node and a function";
+		var state:State<StyleBinding> = resourceState(id("style-binding:" + node.id.value),
+			() -> new StyleBinding(this),
+			binding -> binding.dispose());
+		state.value.bind(node, write);
 	}
 
 	/** Lazily creates resource-backed state and releases it when its widget unmounts. */

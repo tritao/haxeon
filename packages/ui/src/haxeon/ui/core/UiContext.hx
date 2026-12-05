@@ -504,7 +504,7 @@ class UiContext implements Disposable {
 		} catch (error:Dynamic) {
 			if (buildFeedbackPass == 0)
 				stopRecordingFeedbackWrites();
-			buildContext.retryTextBindings();
+			buildContext.retryBindings();
 			throw error;
 		}
 	}
@@ -653,7 +653,7 @@ class UiContext implements Disposable {
 		if (next == null
 			|| (!patchOnly && next.parent != null)) throw "A view must produce one unparented render tree root";
 		next = settleStructure(next);
-		buildContext.flushTextBindings(next);
+		buildContext.flushBindings(next);
 		if (inspectionEnabled) appendInspectionOverlay(next, frame);
 		diagnosticStage = 5;
 		var treeBuiltAllocatedAt = AllocationProbe.now();

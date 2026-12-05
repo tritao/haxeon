@@ -26,7 +26,7 @@ import std.reactive.Signal;
 	context.retainStateIds(ids);
 	store.endFrame();
 	value.value = 1;
-	context.flushTextBindings(root);
+	context.flushBindings(root);
 	var textMatches = false;
 	root.walk(node -> {
 		if (node.layout.text == "1") textMatches = true;

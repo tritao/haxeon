@@ -367,39 +367,37 @@ class ScrollView implements View {
 		var jump = (value:Float) -> vertical ? controller.jumpTo(controller.offsetX,
 			value) : controller.jumpTo(value,
 			controller.offsetY);
+		var color = context.theme.tokens.textSecondary;
+		// The fade, hover, drag and focus restyle the track and thumb in place (ADR 0027); the body runs again only when the
+		// scrollbar shows or hides, which hit testing follows.
+		context.bindStyle(track, style -> {
+			visibility.changes.value;
+			var active = visibility.hovered || visibility.dragging || visibility.focused;
+			style.value.background = Color.rgba(color.red, color.green, color.blue,
+				color.alpha * visibility.opacity * (active ? 0.06 : 0.0));
+		});
+		context.bindStyle(visual, style -> {
+			visibility.changes.value;
+			var active = visibility.hovered || visibility.dragging || visibility.focused;
+			if (vertical) {
+				style.value.width = LayoutAxis.fixed(active ? 10.0 : 8.0);
+				style.value.height = LayoutAxis.grow();
+				style.value.positionX = active ? 1.0 : 2.0;
+			} else {
+				style.value.height = LayoutAxis.fixed(active ? 10.0 : 8.0);
+				style.value.width = LayoutAxis.grow();
+				style.value.positionY = active ? 1.0 : 2.0;
+			}
+			style.value.background = Color.rgba(color.red, color.green, color.blue,
+				color.alpha * visibility.opacity * (visibility.dragging ? 0.85 : active ? 0.65 : 0.4));
+		});
+		thumb.hitTestSelf = visibility.shown.value;
 		var travel = () -> {
 			var trackGeometry = track.resolved, thumbGeometry = thumb.resolved;
 			if (trackGeometry == null || thumbGeometry == null) return 0.0;
 			return (vertical ? trackGeometry.height - thumbGeometry.height : trackGeometry.width
 				- thumbGeometry.width).max(0.0);
 		};
-		{
-			var opacity = visibility.opacity;
-			var active = visibility.hovered || visibility.dragging || visibility.focused;
-			var color = context.theme.tokens.textSecondary;
-			var nextTrackStyle = track.layout.style;
-			nextTrackStyle.background = Color.rgba(color.red,
-				color.green,
-				color.blue,
-				color.alpha * opacity * (active ? 0.06 : 0.0));
-			var nextVisualStyle = visual.layout.style;
-			if (vertical) {
-				nextVisualStyle.width = LayoutAxis.fixed(active ? 10.0 : 8.0);
-				nextVisualStyle.height = LayoutAxis.grow();
-				nextVisualStyle.positionX = active ? 1.0 : 2.0;
-			} else {
-				nextVisualStyle.height = LayoutAxis.fixed(active ? 10.0 : 8.0);
-				nextVisualStyle.width = LayoutAxis.grow();
-				nextVisualStyle.positionY = active ? 1.0 : 2.0;
-			}
-			nextVisualStyle.background = Color.rgba(color.red,
-				color.green,
-				color.blue,
-				color.alpha * opacity * (visibility.dragging ? 0.85 : active ? 0.65 : 0.4));
-			track.layout.style = nextTrackStyle;
-			visual.layout.style = nextVisualStyle;
-			thumb.hitTestSelf = opacity > 0;
-		}
 		track.onTargetBubble(UiEventKind.HoverEnter, event -> {
 			if (event.target.equals(track.id)) visibility.setHovered(true);
 		});
@@ -475,8 +473,9 @@ class ScrollView implements View {
 }
 
 /**
- * A scroll view's scrollbar, a value component in a scope of its own that reads the visibility's changes: a fade or hover
- * runs it again alone, and a scroll view built again with the same controller, visibility and axis keeps it. Hosted outside
+ * A scroll view's scrollbar, a value component in a scope of its own: its fade and hover restyle it through style
+ * bindings, it runs again only when it shows or hides, and a scroll view built again with the same controller, visibility
+ * and axis keeps it. Hosted outside
  * the viewport, it forwards its keys (through the newest description's handler) and its wheel to the scroll view.
  */
 internal struct Scrollbar implements ValueView {
@@ -500,7 +499,6 @@ internal struct Scrollbar implements ValueView {
 
 	public function body(context:BuildContext):ViewRoot {
 		var controller = this.controller.value, visibility = this.visibility.value;
-		visibility.changes.value;
 		var track = ScrollView.buildScrollbar(context, owner, controller, visibility, vertical);
 		if (forwardKey != null) {
 			var latest:Void->Scrollbar = context.latestDescription();
