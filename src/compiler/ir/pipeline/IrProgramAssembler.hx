@@ -88,6 +88,13 @@ class IrProgramAssembler {
 		var descriptors = compiler.ir.passes.objects.IrTypeDescriptors.described(functions,
 			name -> compiler.types.TypeDescriptorContents.of(declarations, name), null,
 			classOf == null ? null : classOf.declarations);
+		// Its arms are the descriptors the program has: made after them, it reads only those.
+		var isInstance = compiler.ir.passes.objects.IrTypeDescriptors.isInstance(natives, descriptors,
+			name -> compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations, name), generator.typeTest);
+		if (isInstance != null) {
+			natives = isInstance.natives;
+			functions = functions.concat([isInstance.fn]);
+		}
 		return assemble(generator, functions, natives, objects, interfacesFrom(generator, typed),
 			enumsFrom(generator, typed),
 			staticFieldsFrom(generator, typed, descriptors),

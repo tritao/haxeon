@@ -2335,6 +2335,13 @@ class FrontendCompilation {
 			descriptors = compiler.ir.passes.objects.IrTypeDescriptors.described(build.cached,
 				name -> compiler.types.TypeDescriptorContents.of(declarations, name),
 				fn -> staticReferencesOf(state, fn), classOf == null ? null : classOf.declarations);
+		// A held type's test has an arm per descriptor the program has: made after them, it reads only those.
+		var isInstance = compiler.ir.passes.objects.IrTypeDescriptors.isInstance(build.irNatives, descriptors,
+			name -> compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations, name), generator.typeTest);
+		if (isInstance != null) {
+			build.irNatives = isInstance.natives;
+			build.cached.push(generation.put(queries, isInstance.fn.symbol.id, isInstance.fn));
+		}
 		build.staticFields = IrProgramAssembler.staticFieldsFrom(generator, typedNew, descriptors);
 		var initializers = IrProgramAssembler.staticInitializersFrom(generator, typedNew, build.initializationClasses,
 			build.cached, descriptors, generationWarnings, fn -> staticReferencesOf(state, fn),

@@ -37,6 +37,14 @@ Phase 2's slices 1 to 3 have landed: a class, interface, enum or `String` named 
   type, a C type. A sized scalar is not one yet: it will be when its box exists (ADR 0024, decision 5 as amended, step
   6), and until then the error names the type a `Dynamic` holds it as. A number test does not narrow a `Dynamic`: it
   passes every number that widens to it without loss, which narrowing would convert.
+- **A test against a held type** (`Std.isOfType(value, type)`, `isExactType`, `downcast`, with `type` a `Class<T>` or
+  `Enum<T>` value) calls `runtime.TypeTest`, which `Std` brings as a companion module. Its native (`__type_is_instance`)
+  is made per program after the descriptors are known, with an arm for each declaration the program has as a value,
+  since only those can be held: a binary search on the descriptor's `hash` (of the declaration's name, so warm equals
+  cold), a reference compare to confirm, then the test IR generation emits for `value is T` (`IrGenerator.typeTest`).
+  So a held test answers what the static test answers, value classes, generics and enums included, and adds no
+  descriptor. A type named where it is written (`Std.isOfType(value, Child)`) is the static test, narrowing included.
+  `tests/programs/type-test-held.hx` runs every static test there also through a held type.
 - The two natives are in two modules, so a program that only asks for enums makes no class search and no descriptor of
   every class, and a program that asks for neither has none of it.
 
@@ -264,7 +272,8 @@ Left for phase 3:
    or provided as an unsafe escape that leaves non-null fields null.
 
 Phase 2 also makes `Std.isOfType`, `Std.downcast` and `Std.isExactType` ordinary functions over type values, so the
-typer no longer names them (ADR 0007).
+typer no longer names them (ADR 0007). As built, they are declared externs with one builder (ADR 0020's form): the type
+argument is an ordinary value, and only the core types, which are not values yet, are still read by name.
 
 ## Review by haxeon-e4 (IR and HashLink owner, 2026-11-19)
 

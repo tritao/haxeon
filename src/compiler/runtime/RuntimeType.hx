@@ -56,6 +56,8 @@ class RuntimeType {
 	public static function companionModules(module:String):Array<String>
 		return switch module {
 			case StdlibNames.OBSERVABLE: [StdlibNames.OBSERVABLE_SOURCE, StdlibNames.REACTIVE_RUNTIME];
+			// `Std.isOfType(value, type)` with `type` held in a variable tests through it.
+			case StdlibNames.STD: [StdlibNames.TYPE_TEST];
 			case "KeyValueIterable": [StdlibNames.ARRAY_METHODS, StdlibNames.MAP_METHODS];
 			case "Map": [StdlibNames.OBJECT_MAP];
 			default: PlatformAbi.implementationModules(module);
@@ -76,7 +78,7 @@ class RuntimeType {
 		for (entry in BuiltinMethods.MODULES)
 			if (entry.module == module)
 				return true;
-		for (owner in [StdlibNames.OBSERVABLE, StdlibNames.BYTES, "KeyValueIterable", "Map"])
+		for (owner in [StdlibNames.OBSERVABLE, StdlibNames.BYTES, StdlibNames.STD, "KeyValueIterable", "Map"])
 			if (companionModules(owner).indexOf(module) >= 0)
 				return true;
 		return false;

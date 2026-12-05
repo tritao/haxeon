@@ -180,6 +180,9 @@ class StdlibNames {
 
 	/** The runtime value of a class, interface or enum declaration, which `Class<T>` and `Enum<T>` hold. */
 	public static inline final TYPE_DESCRIPTOR = "runtime.TypeDescriptor";
+	public static inline final TYPE_TEST = "runtime.TypeTest";
+	public static inline final TYPE_TEST_IS_INSTANCE = "runtime.TypeTest.isInstance";
+	public static inline final TYPE_TEST_IS_EXACT_INSTANCE = "runtime.TypeTest.isExactInstance";
 	public static inline final DYNAMIC_ACCESS_FIELD = "runtime.DynamicAccess.field";
 	public static inline final DYNAMIC_ACCESS_SET_FIELD = "runtime.DynamicAccess.setField";
 	public static inline final DYNAMIC_ACCESS_HAS_FIELD = "runtime.DynamicAccess.hasField";

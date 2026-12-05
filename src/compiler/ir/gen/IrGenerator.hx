@@ -2701,25 +2701,8 @@ class IrGenerator {
 			case TCall("__reference_equal", [left, right]):
 				var operands = lowerOperands([left, right], builder, localTypes);
 				builder.call(IrReferenceIdentity.NAME, operands, Bool);
-			case TTypeTest(value, target, kind):
-				var intrinsic = switch kind {
-					case Instance: "__std_is_of_type";
-					case Exact: "__std_is_exact_type";
-					case ExactObject: IrExactTypeFacts.TEST;
-				};
-				var input = lowerExpression(value, builder, localTypes),
-					origin = switch target {
-						case TInstance(NominalKind.Class, name,
-							_) if (facts.genericClasses.exists(name.name)): name.name;
-						default: null;
-					};
-				if (origin == null) {
-					var tested = switch target {
-						case TInstance(NominalKind.Enum, name, _): Enum(name.name);
-						default: lowerType(target);
-					};
-					builder.call(intrinsic, [input, builder.typeValue(tested)], Bool);
-				} else builder.call(IrGenericOwnerErasure.typeTestName(origin, kind == Exact), [input], Bool);
+			case TTypeTest(value, target, kind): typeTest(builder, lowerExpression(value, builder, localTypes), target,
+				kind);
 			case TCall(name, args) if (compiler.semantic.GeneratedNames.isSpecialization(name)
 				&& args.length > 0
 				&& optionalFieldPlace(args[0]) != null):
@@ -4722,6 +4705,30 @@ class IrGenerator {
 			case TInstance(NominalKind.Interface, _, _): true;
 			default: false;
 		};
+
+	/**
+	 * Whether `input`, a `Dynamic`, is of the runtime type `target` as `kind` tests: what `TTypeTest` lowers to, and each arm of
+	 * the test against a type held as a value (`IrTypeDescriptors.isInstance`), so the two agree.
+	 */
+	public function typeTest(builder:compiler.ir.model.IrInstructionBuilder, input:IrValue, target:CompilerType,
+			kind:TypeTestKind):IrValue {
+		var intrinsic = switch kind {
+			case Instance: "__std_is_of_type";
+			case Exact: "__std_is_exact_type";
+			case ExactObject: IrExactTypeFacts.TEST;
+		};
+		var origin = switch target {
+			case TInstance(NominalKind.Class, name, _) if (facts.genericClasses.exists(name.name)): name.name;
+			default: null;
+		};
+		if (origin != null)
+			return builder.call(IrGenericOwnerErasure.typeTestName(origin, kind == Exact), [input], Bool);
+		var tested = switch target {
+			case TInstance(NominalKind.Enum, name, _): Enum(name.name);
+			default: lowerType(target);
+		};
+		return builder.call(intrinsic, [input, builder.typeValue(tested)], Bool);
+	}
 
 	public function lowerType(type:CompilerType):IrType
 		return switch type {
