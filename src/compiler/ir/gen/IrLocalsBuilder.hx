@@ -1,5 +1,7 @@
 package compiler.ir.gen;
 
+import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrInstructionBuilder;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
@@ -182,8 +184,10 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	public function isTerminated():Bool
 		return rows.selectedTerminated();
 
-	public function jump(target:IrBlockId):Void
-		terminate(Jump(target.id));
+	public function jump(target:IrBlockId):Void {
+		terminating().jump(target.id, here());
+		variables.addEdge(current.id, target.id);
+	}
 
 	/** Attach a forward edge after both branch bodies have been lowered. */
 	public function jumpFrom(source:IrBlockId, target:IrBlockId):Void {
@@ -192,39 +196,45 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		// Anchored where the source block's last row is, or here when it has none.
 		var last = rows.lastRow(source.id);
 		rows.selectBlock(source.id);
-		rows.terminatorAt(Jump(target.id),
-			(last < 0 ? IrPosition.of(provenance) : rows.rowPosition(last)).asGenerated("structured-join"));
+		rows.jump(target.id, (last < 0 ? here() : rows.rowPosition(last)).asGenerated("structured-join"));
 		rows.selectBlock(current.id);
 		variables.addEdge(source.id, target.id);
 	}
 
-	public function branch(condition:IrValue, yes:IrBlockId, no:IrBlockId):Void
-		terminate(Branch(condition, yes.id, no.id));
+	public function branch(condition:IrValue, yes:IrBlockId, no:IrBlockId):Void {
+		terminating().branch(condition, yes.id, no.id, here());
+		variables.addEdge(current.id, yes.id);
+		variables.addEdge(current.id, no.id);
+	}
 
 	/** A dense multiway branch on the Int `value`: to `targets[value]`, or to `otherwise` for any other value. */
-	public function switchOn(value:IrValue, targets:Array<IrBlockId>, otherwise:IrBlockId):Void
-		terminate(Switch(value, [for (target in targets) target.id], otherwise.id));
+	public function switchOn(value:IrValue, targets:Array<IrBlockId>, otherwise:IrBlockId):Void {
+		terminating().switchOn(value, [for (target in targets) target.id], otherwise.id, here());
+		for (target in targets)
+			variables.addEdge(current.id, target.id);
+		variables.addEdge(current.id, otherwise.id);
+	}
 
 	public function returnValue(value:IrValue):Void
-		terminate(Return(value));
+		terminating().store(IrOpcode.Return, [value], 0, here());
 
 	public function returnVoid():Void {
 		var out = temporary(Void);
-		emit(ConstVoid(out));
-		terminate(Return(out));
+		writable().plain(IrOpcode.ConstVoid, out, 0, here());
+		terminating().store(IrOpcode.Return, [out], 0, here());
 	}
 
 	public function constVoid():IrValue {
 		var out = temporary(Void);
-		emit(ConstVoid(out));
+		writable().plain(IrOpcode.ConstVoid, out, 0, here());
 		return out;
 	}
 
 	public function throwValue(value:IrValue):Void
-		terminate(Throw(value));
+		terminating().store(IrOpcode.Throw, [value], 0, here());
 
 	public function rethrowValue(value:IrValue):Void
-		terminate(Rethrow(value));
+		terminating().store(IrOpcode.Rethrow, [value], 0, here());
 
 	/** Seal a block that is unreachable from the function entry. */
 	public function markUnreachable():Void {
@@ -235,7 +245,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	}
 
 	public function beginTry(catchBlock:IrBlockId, afterBlock:IrBlockId, preserveExceptionStack:Bool = false):Void {
-		emit(BeginTry(catchBlock.id, afterBlock.id, preserveExceptionStack));
+		writable().beginTry(catchBlock.id, afterBlock.id, preserveExceptionStack, here());
 		// The handler sees the locals as they are here: the protected body starts a block of its own.
 		variables.addEdge(current.id, catchBlock.id);
 		activeTraps.push({id: catchBlock.id, preserveExceptionStack: preserveExceptionStack});
@@ -250,7 +260,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		var trap = activeTraps.pop();
 		if (trap == null)
 			throw new InternalError("No active try block");
-		emit(EndTry(trap.id, trap.preserveExceptionStack));
+		writable().endTry(trap.id, trap.preserveExceptionStack, here());
 	}
 
 	/** Forget a trap after all paths in the current block have terminated. */
@@ -280,13 +290,13 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		while (index > depth) {
 			index--;
 			var trap = activeTraps[index];
-			emit(EndTry(trap.id, trap.preserveExceptionStack));
+			writable().endTry(trap.id, trap.preserveExceptionStack, here());
 		}
 	}
 
 	public function catchValue():IrValue {
 		var out = temporary(Dyn);
-		emit(Catch(out));
+		writable().plain(IrOpcode.Catch, out, 0, here());
 		return out;
 	}
 
@@ -295,55 +305,55 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		if (type.match(Void))
 			return constVoid();
 		var out = temporary(type);
-		emit(SafeCast(out, value));
+		writable().unary(IrOpcode.SafeCast, out, value, here());
 		return out;
 	}
 
 	public function intToFloat(value:IrValue):IrValue {
 		var out = temporary(F64);
-		emit(IntToFloat(out, value));
+		writable().unary(IrOpcode.IntToFloat, out, value, here());
 		return out;
 	}
 
 	public function intToInt64(value:IrValue):IrValue {
 		var out = temporary(I64);
-		emit(IntToInt64(out, value));
+		writable().unary(IrOpcode.IntToInt64, out, value, here());
 		return out;
 	}
 
 	public function int64ToInt(value:IrValue):IrValue {
 		var out = temporary(I32);
-		emit(Int64ToInt(out, value));
+		writable().unary(IrOpcode.Int64ToInt, out, value, here());
 		return out;
 	}
 
 	public function unsignedToFloat(value:IrValue):IrValue {
 		var out = temporary(F64);
-		emit(UnsignedToFloat(out, value));
+		writable().unary(IrOpcode.UnsignedToFloat, out, value, here());
 		return out;
 	}
 
 	public function int64ToFloat(value:IrValue):IrValue {
 		var out = temporary(F64);
-		emit(Int64ToFloat(out, value));
+		writable().unary(IrOpcode.Int64ToFloat, out, value, here());
 		return out;
 	}
 
 	public function floatToInt(value:IrValue):IrValue {
 		var out = temporary(I32);
-		emit(FloatToInt(out, value));
+		writable().unary(IrOpcode.FloatToInt, out, value, here());
 		return out;
 	}
 
 	public function floatToFloat(value:IrValue, type:IrType):IrValue {
 		var out = temporary(type);
-		emit(FloatToFloat(out, value));
+		writable().unary(IrOpcode.FloatToFloat, out, value, here());
 		return out;
 	}
 
 	public function typeValue(type:IrType):IrValue {
 		var out = temporary(TypeRef);
-		emit(TypeValue(out, type));
+		writable().plain(IrOpcode.TypeValue, out, IrTypeIds.id(type), here());
 		return out;
 	}
 
@@ -427,68 +437,68 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 
 	public function globalGet(name:String, type:IrType):IrValue {
 		var out = temporary(type);
-		emit(GlobalGet(out, name));
+		writable().plain(IrOpcode.GlobalGet, out, IrSymbol.of(name).id, here());
 		return out;
 	}
 
 	/** The runtime descriptor of `declaration` (`TypeDescriptor`). */
 	public function typeDescriptor(declaration:String):IrValue {
 		var out = temporary(Obj(compiler.core.StdlibNames.TYPE_DESCRIPTOR));
-		emit(TypeDescriptor(out, declaration));
+		writable().plain(IrOpcode.TypeDescriptor, out, IrSymbol.of(declaration).id, here());
 		return out;
 	}
 
 	public function globalSet(name:String, value:IrValue):Void
-		emit(GlobalSet(name, value));
+		writable().store(IrOpcode.GlobalSet, [value], IrSymbol.of(name).id, here());
 
 	public function constInt(value:Int, type:IrType = I32):IrValue {
 		var out = temporary(type);
-		emit(ConstInt(out, value));
+		writable().plain(IrOpcode.ConstInt, out, value, here());
 		return out;
 	}
 
 	public function constFloat(value:Float, type:IrType = F64):IrValue {
 		var out = temporary(type);
-		emit(ConstFloat(out, value));
+		writable().constFloat(out, value, here());
 		return out;
 	}
 
 	public function constString(value:String):IrValue {
 		var out = temporary(Bytes);
-		emit(ConstString(out, value));
+		writable().constString(out, value, here());
 		return out;
 	}
 
 	public function staticDataAddress(bytes:Array<Int>):IrValue {
 		var out = temporary(I32);
-		emit(StaticDataAddress(out, bytes));
+		writable().staticDataAddress(out, bytes, here());
 		return out;
 	}
 
 	public function pointerOffset(pointer:IrValue, byteOffset:IrValue):IrValue {
 		var out = temporary(RawPtr);
-		emit(PointerOffset(out, pointer, byteOffset));
+		writable().binary(IrOpcode.PointerOffset, out, pointer, byteOffset, here());
 		return out;
 	}
 
 	public function memoryLoad(pointer:IrValue, type:IrType, size:Int, signed:Bool):IrValue {
 		var out = temporary(type);
-		emit(MemoryLoad(out, pointer, size, signed));
+		writable().unaryAux(IrOpcode.MemoryLoad, out, pointer, (size) << 1 | ((signed) ? 1 : 0), here());
 		return out;
 	}
 
 	public function memoryStore(pointer:IrValue, value:IrValue, size:Int):Void
-		emit(MemoryStore(pointer, value, size));
+		writable().store(IrOpcode.MemoryStore, [pointer, value], size, here());
 
 	public function constBool(value:Bool):IrValue {
 		var out = temporary(Bool);
-		emit(ConstBool(out, value));
+		writable().plain(IrOpcode.ConstBool, out, value ? 1 : 0, here());
 		return out;
 	}
 
 	public function constNull(type:IrType):IrValue {
 		var out = temporary(type);
-		emit(ConstNull(out));
+		writable().plain(IrOpcode.ConstNull, out, 0, here());
 		return out;
 	}
 
@@ -503,7 +513,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		if (value.type.match(Void))
 			return constNull(target == null ? Dyn : target);
 		var out = temporary(target == null ? Dyn : target);
-		emit(ToDyn(out, value));
+		writable().unary(IrOpcode.ToDyn, out, value, here());
 		return out;
 	}
 
@@ -563,7 +573,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 
 	public function call(name:String, args:Array<IrValue>, result:IrType):IrValue {
 		var out = temporary(result);
-		emit(Call(out, IrSymbol.of(name), withoutUnits(args)));
+		writable().call(IrOpcode.Call, out, null, withoutUnits(args), IrSymbol.of(name).id, here());
 		return out;
 	}
 
@@ -577,62 +587,62 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 
 	public function cNativeCall(name:String, args:Array<IrValue>, result:IrType):IrValue {
 		var out = temporary(result);
-		emit(CNativeCall(out, name, args));
+		writable().call(IrOpcode.CNativeCall, out, null, args, IrSymbol.of(name).id, here());
 		return out;
 	}
 
 	public function intrinsic(operation:IrIntrinsic, args:Array<IrValue>, result:IrType):IrValue {
 		var out = temporary(result);
-		emit(Intrinsic(out, operation, args));
+		writable().intrinsic(out, operation, args, here());
 		return out;
 	}
 
 	public function staticClosure(name:String, type:IrType):IrValue {
 		var out = temporary(type);
-		emit(StaticClosure(out, IrSymbol.of(name)));
+		writable().plain(IrOpcode.StaticClosure, out, IrSymbol.of(name).id, here());
 		return out;
 	}
 
 	public function callClosure(closure:IrValue, args:Array<IrValue>, result:IrType):IrValue {
 		var out = temporary(result);
-		emit(CallClosure(out, closure, withoutUnits(args)));
+		writable().call(IrOpcode.CallClosure, out, closure, withoutUnits(args), 0, here());
 		return out;
 	}
 
 	public function toVirtual(value:IrValue, type:IrType):IrValue {
 		var out = temporary(type);
-		emit(ToVirtual(out, value));
+		writable().unary(IrOpcode.ToVirtual, out, value, here());
 		return out;
 	}
 
 	public function upcast(value:IrValue, type:IrType):IrValue {
 		var out = temporary(type);
-		emit(Upcast(out, value));
+		writable().unary(IrOpcode.Upcast, out, value, here());
 		return out;
 	}
 
 	public function methodCall(object:IrValue, methodName:String, args:Array<IrValue>, result:IrType,
 			terminalReceiver:Bool = false):IrValue {
 		var out = temporary(result);
-		emit(MethodCall(out, object, methodName, withoutUnits(args), terminalReceiver));
+		writable().methodCall(out, object, methodName, withoutUnits(args), terminalReceiver, here());
 		return out;
 	}
 
 	public function instanceClosure(name:String, receiver:IrValue, type:IrType):IrValue {
 		var out = temporary(type);
-		emit(InstanceClosure(out, IrSymbol.of(name), receiver));
+		writable().unaryAux(IrOpcode.InstanceClosure, out, receiver, IrSymbol.of(name).id, here());
 		return out;
 	}
 
 	public function valueInit(typeName:String):IrValue {
 		var out = temporary(Obj(typeName));
-		emit(ValueInit(out));
+		writable().plain(IrOpcode.ValueInit, out, 0, here());
 		return out;
 	}
 
 	public function newObject(typeName:String):IrValue {
 		var out = temporary(Obj(typeName));
-		emit(NewObject(out, typeName));
+		writable().plain(IrOpcode.NewObject, out, IrSymbol.of(typeName).id, here());
 		return out;
 	}
 
@@ -641,14 +651,14 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		if (scalar != null)
 			return IrNullableScalarFlow.readSplit(this, object, fieldName, scalar);
 		var out = temporary(type);
-		emit(FieldGet(out, object, fieldName));
+		writable().unaryAux(IrOpcode.FieldGet, out, object, IrSymbol.of(fieldName).id, here());
 		return out;
 	}
 
 	public function fieldSet(object:IrValue, fieldName:String, value:IrValue):Void {
 		var scalar = splitScalar(object, fieldName, value.type);
 		if (scalar == null)
-			emit(FieldSet(object, fieldName, value));
+			writable().store(IrOpcode.FieldSet, [object, value], IrSymbol.of(fieldName).id, here());
 		else
 			IrNullableScalarFlow.writeSplit(this, object, fieldName, scalar, value);
 	}
@@ -669,16 +679,16 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 
 	public function arrayGet(array:IrValue, index:IrValue, type:IrType):IrValue {
 		var out = temporary(type);
-		emit(ArrayGet(out, array, index));
+		writable().binary(IrOpcode.ArrayGet, out, array, index, here());
 		return out;
 	}
 
 	public function arraySet(array:IrValue, index:IrValue, value:IrValue):Void
-		emit(ArraySet(array, index, value));
+		writable().store(IrOpcode.ArraySet, [array, index, value], 0, here());
 
 	public function arraySize(array:IrValue):IrValue {
 		var out = temporary(I32);
-		emit(ArraySize(out, array));
+		writable().unary(IrOpcode.ArraySize, out, array, here());
 		return out;
 	}
 
@@ -688,62 +698,62 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 			default: throw new InternalError("Iterator creation requires an Array value");
 		};
 		var out = temporary(Iterator(element));
-		emit(IteratorNew(out, array));
+		writable().unary(IrOpcode.IteratorNew, out, array, here());
 		return out;
 	}
 
 	public function iteratorHasNext(iterator:IrValue):IrValue {
 		var out = temporary(Bool);
-		emit(IteratorHasNext(out, iterator));
+		writable().unary(IrOpcode.IteratorHasNext, out, iterator, here());
 		return out;
 	}
 
 	public function iteratorNext(iterator:IrValue, elementType:IrType):IrValue {
 		var out = temporary(elementType);
-		emit(IteratorNext(out, iterator));
+		writable().unary(IrOpcode.IteratorNext, out, iterator, here());
 		return out;
 	}
 
 	public function makeEnum(typeName:String, constructor:Int, arguments:Array<IrValue>):IrValue {
 		var out = temporary(Enum(typeName));
-		emit(MakeEnum(out, typeName, constructor, arguments));
+		writable().makeEnum(out, typeName, constructor, arguments, here());
 		return out;
 	}
 
 	public function enumIndex(value:IrValue):IrValue {
 		var out = temporary(I32);
-		emit(EnumIndex(out, value));
+		writable().unary(IrOpcode.EnumIndex, out, value, here());
 		return out;
 	}
 
 	public function enumField(value:IrValue, constructor:Int, field:Int, type:IrType):IrValue {
 		var out = temporary(type);
-		emit(EnumField(out, value, constructor, field));
+		writable().enumField(out, value, constructor, field, here());
 		return out;
 	}
 
 	function binary(a:IrValue, b:IrValue, kind:Int, ?type:IrType):IrValue {
 		var out = temporary(type == null ? a.type : type);
-		emit(switch kind {
-			case 0: Add(out, a, b);
-			case 1: Sub(out, a, b);
-			case 2: Mul(out, a, b);
-			case 3: Div(out, a, b);
-			case 7: Mod(out, a, b);
-			case 8: BitAnd(out, a, b);
-			case 9: BitXor(out, a, b);
-			case 10: BitOr(out, a, b);
-			case 11: ShiftLeft(out, a, b);
-			case 12: ShiftRight(out, a, b);
-			case 13: UnsignedShiftRight(out, a, b);
-			case 14: UnsignedLess(out, a, b);
-			case 15: UnsignedLessEqual(out, a, b);
-			case 16: UnsignedDiv(out, a, b);
-			case 17: UnsignedMod(out, a, b);
-			case 4: Less(out, a, b);
-			case 5: LessEqual(out, a, b);
-			default: Equal(out, a, b);
-		});
+		writable().binary(switch kind {
+			case 0: IrOpcode.Add;
+			case 1: IrOpcode.Sub;
+			case 2: IrOpcode.Mul;
+			case 3: IrOpcode.Div;
+			case 7: IrOpcode.Mod;
+			case 8: IrOpcode.BitAnd;
+			case 9: IrOpcode.BitXor;
+			case 10: IrOpcode.BitOr;
+			case 11: IrOpcode.ShiftLeft;
+			case 12: IrOpcode.ShiftRight;
+			case 13: IrOpcode.UnsignedShiftRight;
+			case 14: IrOpcode.UnsignedLess;
+			case 15: IrOpcode.UnsignedLessEqual;
+			case 16: IrOpcode.UnsignedDiv;
+			case 17: IrOpcode.UnsignedMod;
+			case 4: IrOpcode.Less;
+			case 5: IrOpcode.LessEqual;
+			default: IrOpcode.Equal;
+		}, out, a, b, here());
 		return out;
 	}
 
@@ -752,27 +762,21 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		return new IrValue(id, scratch.valueName(id), type);
 	}
 
-	function emit(value:IrInstruction):Void {
+	/** Where the rows being made come from. */
+	inline function here():IrPosition
+		return IrPosition.of(provenance);
+
+	/** The rows, for one more row of the current block, which must not be terminated yet. */
+	function writable():IrBodyBuilder {
 		if (isTerminated())
 			throw new InternalError("Cannot emit after IR terminator");
-		rows.instructionAt(value, IrPosition.of(provenance));
+		return rows;
 	}
 
-	function terminate(value:IrTerminator):Void {
+	/** The rows, for the current block's terminator. */
+	function terminating():IrBodyBuilder {
 		if (isTerminated())
 			throw new InternalError('IR block ${current.id} already has a terminator');
-		rows.terminatorAt(value, IrPosition.of(provenance));
-		switch value {
-			case Jump(target):
-				variables.addEdge(current.id, target);
-			case Branch(_, yes, no):
-				variables.addEdge(current.id, yes);
-				variables.addEdge(current.id, no);
-			case Switch(_, targets, otherwise):
-				for (target in targets)
-					variables.addEdge(current.id, target);
-				variables.addEdge(current.id, otherwise);
-			case Return(_), Throw(_), Rethrow(_), Unreachable:
-		}
+		return rows;
 	}
 }
