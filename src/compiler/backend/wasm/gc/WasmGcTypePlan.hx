@@ -2,15 +2,16 @@ package compiler.backend.wasm.gc;
 
 import compiler.backend.wasm.WasmValueLayout;
 import compiler.core.InternalError;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.model.IrTypeIds;
 
 import compiler.ir.model.Ir.IrEnum;
 import compiler.ir.model.Ir.IrObject;
 import compiler.ir.model.Ir.IrObjectField;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrOperands;
 import compiler.ir.model.IrFunction;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmCompositeType;
@@ -548,37 +549,25 @@ class WasmGcTypePlan {
 			collectFunction(fn);
 	}
 
+	/** Collects the types `fn` mentions, in the order the type plan numbers them: signature, bindings, then rows. */
 	function collectFunction(fn:IrFunction):Void {
-		var arguments = [for (argument in fn.arguments) argument.type];
-		addFunctionSignature(arguments, fn.result);
-		for (argument in fn.arguments)
-			collectType(argument.type);
-		collectType(fn.result);
-		for (binding in fn.debugBindings)
-			collectType(binding.value.type);
-		for (block in fn.blocks) {
-			for (located in block.instructions) {
-				var instruction = located.value,
-					output = IrOperands.output(instruction);
-				if (output != null)
-					collectType(output.type);
-				for (input in IrOperands.inputs(instruction))
-					collectType(input.type);
-				switch instruction {
-					case TypeValue(_, type):
-						collectType(type);
-					default:
-				}
-			}
-			var terminator = block.terminator;
-			if (terminator != null)
-				switch terminator.value {
-					case Return(value), Throw(value), Rethrow(value):
-						collectType(value.type);
-					case Branch(condition, _, _), Switch(condition, _, _):
-						collectType(condition.type);
-					case Jump(_), Unreachable:
-				}
+		var body = fn.encodedBody(),
+			result = IrTypeIds.type(body.result),
+			arguments = [for (index in 0...body.argumentCount()) body.valueType(body.argument(index))];
+		addFunctionSignature(arguments, result);
+		for (argument in arguments)
+			collectType(argument);
+		collectType(result);
+		for (binding in 0...body.bindingCount())
+			collectType(body.valueType(body.bindingValue(binding)));
+		for (row in body.rows()) {
+			var output = body.output(row);
+			if (output.exists())
+				collectType(body.valueType(output));
+			for (index in 0...body.operandCount(row))
+				collectType(body.valueType(body.operand(row, index)));
+			if (body.opcode(row) == IrOpcode.TypeValue)
+				collectType(body.typeOperand(row));
 		}
 	}
 
@@ -668,14 +657,12 @@ class WasmGcTypePlan {
 	}
 
 	function usesStaticData():Bool {
-		for (fn in program.functions)
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case StaticDataAddress(_, _):
-							return true;
-						default:
-					}
+		for (fn in program.functions) {
+			var body = fn.encodedBody();
+			for (row in body.rows())
+				if (body.opcode(row) == IrOpcode.StaticDataAddress)
+					return true;
+		}
 		return false;
 	}
 

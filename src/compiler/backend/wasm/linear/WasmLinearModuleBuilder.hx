@@ -28,6 +28,7 @@ import compiler.backend.wasm.linear.WasmLinearContext;
 import compiler.backend.wasm.linear.WasmLinearContext.WasmLinearContextState;
 import compiler.backend.wasm.linear.WasmLinearGc;
 import compiler.backend.wasm.linear.WasmLinearRuntime;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrEnum;
 import compiler.ir.verify.IrVerifier;
@@ -280,23 +281,21 @@ class WasmLinearModuleBuilder {
 			for (root in roots)
 				rootSet.set(root, true);
 			for (fn in program.functions)
-				if (reachable.exists(fn.name))
-					for (block in fn.blocks)
-						for (located in block.instructions)
-							switch located.value {
-								case SafeCast(output, _):
-									switch output.type {
-										case Function(_, _):
-											var name = closureAdapters.castName(output.type);
-											if (plannedFunctions.exists(name) && !rootSet.exists(name)) {
-												roots.push(name);
-												rootSet.set(name, true);
-												changed = true;
-											}
-										default:
-									}
-								default:
+				if (reachable.exists(fn.name)) {
+					var body = fn.encodedBody();
+					for (row in body.rows())
+						if (body.opcode(row) == IrOpcode.SafeCast) {
+							var type = body.valueType(body.output(row));
+							if (type.match(Function(_, _))) {
+								var name = closureAdapters.castName(type);
+								if (plannedFunctions.exists(name) && !rootSet.exists(name)) {
+									roots.push(name);
+									rootSet.set(name, true);
+									changed = true;
+								}
 							}
+						}
+				}
 			if (changed)
 				reachable = IrReachability.withGeneratedRuntimeRoots(program, preferredEntry, roots);
 		}
@@ -309,20 +308,20 @@ class WasmLinearModuleBuilder {
 		layout = new WasmLayout(program, logicalProgram, module.runtimeTypeIds);
 		strings = [];
 		var nextData = memoryBase + WasmLayout.STRING_DATA_OFFSET;
-		for (fn in program.functions)
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case ConstString(_, value):
-							if (!strings.exists(value)) {
-								var bytes = WasmModuleSupport.stringBytes(value, module.runtimeTypeIds);
-								var offset = nextData;
-								module.data.push({offset: offset, bytes: bytes, censusCategory: "strings"});
-								strings.set(value, offset);
-								nextData = WasmModuleSupport.align(offset + bytes.length, 8);
-							}
-						default:
+		for (fn in program.functions) {
+			var body = fn.encodedBody();
+			for (row in body.rows())
+				if (body.opcode(row) == IrOpcode.ConstString) {
+					var value = body.string(row);
+					if (!strings.exists(value)) {
+						var bytes = WasmModuleSupport.stringBytes(value, module.runtimeTypeIds);
+						var offset = nextData;
+						module.data.push({offset: offset, bytes: bytes, censusCategory: "strings"});
+						strings.set(value, offset);
+						nextData = WasmModuleSupport.align(offset + bytes.length, 8);
 					}
+				}
+		}
 		for (value in ["null", "true", "false",
 			"Object"].concat(WasmLinearRuntime.dynamicStringConstants(program, enumStringDescriptors))
 			.concat(WasmLinearDynamicArrays.runtimeStrings(program)))
@@ -341,28 +340,31 @@ class WasmLinearModuleBuilder {
 		staticClosureDescriptors = [];
 		staticClosureRecords = [];
 		for (fn in program.functions)
-			if (reachable.exists(fn.name))
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case StaticClosure(output, name):
-								var key = WasmLinearClosureAdapters.staticDescriptorKey(name.name, output.type);
-								if (!staticClosureDescriptors.exists(key)) {
-									var offset = WasmModuleSupport.align(nextData, 8),
-										bytes = haxe.io.Bytes.alloc(WasmLayout.STATIC_CLOSURE_SIZE);
-									bytes.setInt32(WasmLayout.STATIC_CLOSURE_SIGNATURE_OFFSET,
-										closureAdapters.signatureId(output.type));
-									module.data.push({
-										offset: offset,
-										bytes: bytes,
-										censusCategory: "closure descriptors"
-									});
-									staticClosureDescriptors.set(key, offset);
-									staticClosureRecords.set(key, {name: name.name, bytes: bytes});
-									nextData = offset + WasmLayout.STATIC_CLOSURE_SIZE;
-								}
-							default:
-						}
+			if (reachable.exists(fn.name)) {
+				var body = fn.encodedBody();
+				for (row in body.rows())
+					switch body.opcode(row) {
+						case IrOpcode.StaticClosure:
+							var name = body.symbol(row).name,
+								type = body.valueType(body.output(row)),
+								key = WasmLinearClosureAdapters.staticDescriptorKey(name, type);
+							if (!staticClosureDescriptors.exists(key)) {
+								var offset = WasmModuleSupport.align(nextData, 8),
+									bytes = haxe.io.Bytes.alloc(WasmLayout.STATIC_CLOSURE_SIZE);
+								bytes.setInt32(WasmLayout.STATIC_CLOSURE_SIGNATURE_OFFSET,
+									closureAdapters.signatureId(type));
+								module.data.push({
+									offset: offset,
+									bytes: bytes,
+									censusCategory: "closure descriptors"
+								});
+								staticClosureDescriptors.set(key, offset);
+								staticClosureRecords.set(key, {name: name, bytes: bytes});
+								nextData = offset + WasmLayout.STATIC_CLOSURE_SIZE;
+							}
+						default:
+					}
+			}
 		reflectionBytes = null;
 		reflectionTable = 0;
 		reflectionCount = 0;

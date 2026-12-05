@@ -1235,20 +1235,19 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, Abstract("native_pointer"),
 			plan.nativePointerTypeIndex);
 		var iteratorTypes:Map<String, Bool> = [];
-		for (fn in plan.program.functions)
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case TypeValue(_, type):
-							switch type {
-								case Iterator(element) if (!iteratorTypes.exists(IrTypeIdentity.text(type))):
-									iteratorTypes.set(IrTypeIdentity.text(type), true);
-									appendTypeTest(body, valueLocal, typeLocal, outputLocal, type,
-										plan.iteratorType(element));
-								default:
-							}
+		for (fn in plan.program.functions) {
+			var ir = fn.encodedBody();
+			for (row in ir.rows())
+				if (ir.opcode(row) == IrOpcode.TypeValue) {
+					var type = ir.typeOperand(row);
+					switch type {
+						case Iterator(element) if (!iteratorTypes.exists(IrTypeIdentity.text(type))):
+							iteratorTypes.set(IrTypeIdentity.text(type), true);
+							appendTypeTest(body, valueLocal, typeLocal, outputLocal, type, plan.iteratorType(element));
 						default:
 					}
+				}
+		}
 		// An exact test rejects every subclass, so each class needs its descendants.
 		var children:Map<String, Array<String>> = [];
 		if (exact)
@@ -1304,34 +1303,34 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	function closureTypeTest(valueLocal:Int, typeLocal:Int, outputLocal:Int):Array<WasmInstruction> {
 		var body:Array<WasmInstruction> = [I32Const(0), LocalSet(outputLocal)],
 			seen:Map<String, Bool> = [];
-		for (fn in plan.program.functions)
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case TypeValue(_, type):
-							switch type {
-								case Function(_, _) if (!seen.exists(IrTypeIdentity.text(type))):
-									seen.set(IrTypeIdentity.text(type), true);
-									body = body.concat([
-										LocalGet(typeLocal),
-										I32Const(plan.runtimeTypeIds.id(type)),
-										I32Eq,
-										LocalGet(valueLocal),
-										RefTest({nullable: false, heap: Type(plan.closureTypeIndex)}),
-										I32And,
-										If(null),
-										LocalGet(valueLocal),
-										RefCast({nullable: false, heap: Type(plan.closureTypeIndex)}),
-										StructGet(plan.closureTypeIndex, WasmGcTypePlan.CLOSURE_SIGNATURE_FIELD),
-										I32Const(plan.closureSignatureId(type)),
-										I32Eq,
-										LocalSet(outputLocal),
-										End
-									]);
-								default:
-							}
+		for (fn in plan.program.functions) {
+			var ir = fn.encodedBody();
+			for (row in ir.rows())
+				if (ir.opcode(row) == IrOpcode.TypeValue) {
+					var type = ir.typeOperand(row);
+					switch type {
+						case Function(_, _) if (!seen.exists(IrTypeIdentity.text(type))):
+							seen.set(IrTypeIdentity.text(type), true);
+							body = body.concat([
+								LocalGet(typeLocal),
+								I32Const(plan.runtimeTypeIds.id(type)),
+								I32Eq,
+								LocalGet(valueLocal),
+								RefTest({nullable: false, heap: Type(plan.closureTypeIndex)}),
+								I32And,
+								If(null),
+								LocalGet(valueLocal),
+								RefCast({nullable: false, heap: Type(plan.closureTypeIndex)}),
+								StructGet(plan.closureTypeIndex, WasmGcTypePlan.CLOSURE_SIGNATURE_FIELD),
+								I32Const(plan.closureSignatureId(type)),
+								I32Eq,
+								LocalSet(outputLocal),
+								End
+							]);
 						default:
 					}
+				}
+		}
 		return body;
 	}
 

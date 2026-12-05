@@ -1,6 +1,7 @@
 package compiler.backend.wasm.linear;
 
 import compiler.core.InternalError;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrArrayNatives;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.Ir.IrProgram;
@@ -143,27 +144,21 @@ class WasmLinearDynamicArrays {
 	static function viewedElementTypes(program:IrProgram):Array<IrType> {
 		var result:Array<IrType> = [], seen:Map<String, Bool> = [];
 		for (fn in program.functions) {
-			var typeValues:Map<Int, IrType> = [];
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case TypeValue(output, type):
-							typeValues.set(output.id, type);
-						default:
+			var body = fn.encodedBody(), typeValues:Map<Int, IrType> = [];
+			for (row in body.rows())
+				if (body.opcode(row) == IrOpcode.TypeValue)
+					typeValues.set(body.output(row), body.typeOperand(row));
+			for (row in body.rows())
+				if (body.opcode(row) == IrOpcode.Call && body.operandCount(row) == 2) {
+					var target = body.symbol(row).name;
+					if (target != "__array_check_cast" && target != "__array_alloc_typed_ref")
+						continue;
+					var type = typeValues.get(body.operand(row, 1));
+					if (type != null && !seen.exists(IrTypeIdentity.text(type))) {
+						seen.set(IrTypeIdentity.text(type), true);
+						result.push(type);
 					}
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case Call(_, callTarget,
-							arguments) if ((callTarget.name == "__array_check_cast"
-							|| callTarget.name == "__array_alloc_typed_ref") && arguments.length == 2):
-							var type = typeValues.get(arguments[1].id);
-							if (type != null && !seen.exists(IrTypeIdentity.text(type))) {
-								seen.set(IrTypeIdentity.text(type), true);
-								result.push(type);
-							}
-						default:
-					}
+				}
 		}
 		return result;
 	}
