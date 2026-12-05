@@ -1,7 +1,5 @@
 package compiler.types.typing;
 
-import compiler.core.Diagnostic;
-import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceSpan;
 import compiler.core.StdlibNames;
@@ -50,14 +48,6 @@ class TypeValues {
 	public static function classType(instance:CompilerType):CompilerType
 		return TAbstract(DeclarationId.of(StdlibNames.CLASS), [instance],
 			TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR), []));
-
-	/**
-	 * Fails for the abstract `name` written where a value goes: only a class, an interface or an enum has a runtime
-	 * descriptor; an abstract's name stands for its statics, which a class stores for it, and is only their receiver.
-	 */
-	public static function rejectAbstract(name:String, span:SourceSpan):Void
-		throw new CompileError(new Diagnostic(DiagnosticCode.RUNTIME_SUPPORT,
-			'"$name" is an abstract, which is not a value', span));
 
 	/**
 	 * The owner of `receiver`'s members: the class it names when it is a class named as a receiver (its statics'), else the

@@ -2106,16 +2106,25 @@ class TestMain {
 		Sys.println("PASS: Std.isOfType requires a compile-time type operand");
 		// An abstract has no runtime type to test against, named itself or through a typedef, as Haxe reports it.
 		expectCompileError('enum abstract Role(Int) { var Button = 1; } function main():Int { var value:Dynamic = 1; '
-			+ 'return Std.isOfType(value, Role) ? 1 : 0; }', "Cannot use abstract as value");
+			+ 'return Std.isOfType(value, Role) ? 1 : 0; }', '"Role" is an abstract, which has no runtime type');
 		expectCompileError('enum abstract Role(Int) { var Button = 1; } typedef RoleAlias = Role; function main():Int { '
 			+ 'var value:Dynamic = 1; return Std.isOfType(value, RoleAlias) ? 1 : 0; }',
-			"Cannot use abstract as value");
+			'"Role" is an abstract, which has no runtime type');
 		Sys.println("PASS: Std.isOfType rejects an abstract, and one a typedef names, as Haxe does");
 		// A class named as a value is its descriptor (tests/programs/class-values.hx); an abstract has none, wherever the value
 		// goes.
 		for (use in ['trace(Role);', 'var type:Dynamic = Role;', 'var all:Array<Dynamic> = [Role];'])
 			expectCompileError('enum abstract Role(Int) { var Button = 1; } function main():Int { $use return 0; }',
-				'"Role" is an abstract, which is not a value', true);
+				'"Role" is an abstract, which has no runtime type', true);
+		// A sized scalar is no runtime type until its box exists (ADR 0024, step 6): a value held as Dynamic has its compute
+		// type, so no type test names one, and it is no value.
+		expectCompileError('function main():Int { var value:Dynamic = 1.5; return (value is Float32) ? 1 : 0; }',
+			'"Float32" is not a runtime type yet: a Dynamic holds one as Float, so test "is Float"');
+		expectCompileError('function main():Int { var type = UInt32; return 0; }',
+			'"UInt32" is not a runtime type yet: a Dynamic holds one as Int64, so test "is Int64"');
+		expectCompileError('typedef Point = {x:Int}; function main():Int { var value:Dynamic = 1; '
+			+ 'return (value is Point) ? 1 : 0; }', '"Point" is a structure type, which has no runtime type');
+		Sys.println("PASS: a sized scalar is not a runtime type yet, and a structure type has none, with the reason");
 		// An enum's members follow a class's rules (docs/design/ENUM_MEMBERS.md).
 		expectCompileError('enum Kind { A; B; public function A():Int return 1; } function main():Int return 0;',
 			'Enum "Kind" declares both a case and a method named "A"');

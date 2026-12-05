@@ -2593,7 +2593,7 @@ class Parser {
 		// `is` is a word only here, after a value and before a type, so it stays usable as a name.
 		if (check(TokenKind.Identifier) && textOf(current()) == "is" && isNameToken(peekKind(1))) {
 			advance();
-			var type = NamedType(parseQualifiedName());
+			var name = parseQualifiedName(), type = NamedType(widthAlias(name) ?? name);
 			return IsType(expression, type, expressionSpan(expression).merge(spanOf(previous())));
 		}
 		// The `<` of `<<=` (and the `>` of `>>=`, `>>>=`) starts a compound assignment, not a comparison.
@@ -4004,13 +4004,20 @@ class Parser {
 			consume(TokenKind.Greater);
 			return AppliedType(name, arguments);
 		}
-		// The names of `Int` and `Float` at their width (ADR 0024): the same types, not abstracts over them.
-		return switch name {
-			case "Int32": IntType;
-			case "Float64": FloatType;
+		return switch widthAlias(name) {
+			case "Int": IntType;
+			case "Float": FloatType;
 			default: NamedType(name);
 		};
 	}
+
+	/** `Int` for `Int32` and `Float` for `Float64`, the names of those types at their width (ADR 0024); null for any other. */
+	static function widthAlias(name:String):Null<String>
+		return switch name {
+			case "Int32": "Int";
+			case "Float64": "Float";
+			default: null;
+		};
 
 	function failType(message:String):AstType {
 		fail(current(), message);

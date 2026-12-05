@@ -31,6 +31,12 @@ Phase 2's slices 1 to 3 have landed: a class, interface, enum or `String` named 
 - `getEnum` reads the same way through `runtime.EnumOf.enumOf` and `__type_enum_of`, whose function tests the value
   against each enum in turn, the `EnumDescriptorOf` chain of section 2: the enum Dynamic dispatch lowers each test.
   `typeof` tests the value's kind first, then its enum, then its class, and is `TObject` for anything else.
+- **Runtime types** (`RuntimeTypes`): a type test names, and a value is, one of a class, an interface, an enum, `Int`
+  (`Int32`), `Float` (`Float64`), `Bool`, `String`, `Array`, `Int64` or `Bytes`; a typedef names what it stands for.
+  Every other name is rejected with its reason, in one diagnostic (E1016): an abstract, a structure type, a function
+  type, a C type. A sized scalar is not one yet: it will be when its box exists (ADR 0024, decision 5 as amended, step
+  6), and until then the error names the type a `Dynamic` holds it as. A number test does not narrow a `Dynamic`: it
+  passes every number that widens to it without loss, which narrowing would convert.
 - The two natives are in two modules, so a program that only asks for enums makes no class search and no descriptor of
   every class, and a program that asks for neither has none of it.
 

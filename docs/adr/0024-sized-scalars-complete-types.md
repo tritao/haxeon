@@ -4,7 +4,7 @@ Date: 2026-12-04
 
 ## Status
 
-Proposed. Step 1 (`Float64` and `Int32` are `Float` and `Int`) is implemented: the parser reads either name, unqualified
+Proposed; decision 5 amended (a value keeps its width; it held the compute type before), step 6 added for it. Step 1 (`Float64` and `Int32` are `Float` and `Int`) is implemented: the parser reads either name, unqualified
 in a type, as the type it names, so nothing after it sees a second name. Step 2 is implemented: both Wasm backends
 keep a `Float32` in an f32 local and in 4 bytes of linear memory, and widen it only to box it or to pass it where a
 `Float` is expected. Step 3 is implemented (arithmetic, comparison, bitwise operators, `++`, compound assignment,
@@ -66,19 +66,31 @@ the design.
    agree by construction. The narrow integers compute in `I32` (`UInt32` in `I32` too, read unsigned), and an operation
    on one wraps its result to the width where the IR makes it, as a store into narrow storage narrows it now; no target
    needs registers narrower than 32 bits.
-5. **`Dynamic` holds the compute type.** A sized scalar boxed to `Dynamic` is a `Float` (`Float32`) or an `Int` or
-   `Int64` (the integers; a `UInt32` is the `Int64` that holds its value, a `UInt64` the `Int64` of its bits): `is Float`
-   is true for a boxed `Float32`, on every target, as it already is. A cast from
-   `Dynamic` to a sized scalar converts as decision 2's explicit narrowing does. The width is a property of where a
-   value is kept, not of the value, so no target needs a box kind per width.
+5. **A value keeps its width.** A sized scalar boxed to `Dynamic` is a box of its own type, as an `Int` or a `Float` is,
+   on every target: a boxed `Float32` is a `Float32`, a boxed `UInt32` a `UInt32`. So each sized scalar is a runtime type
+   (docs/design/TYPE_VALUES.md), and the width survives every path through `Dynamic`: reflection, generics through
+   `Dynamic`, printing (a `Float32` prints the same typed or boxed), arrays read through `Dynamic`.
+   - **A type test is lossless widening.** `value is T` holds when the value's own type converts to `T` implicitly
+     (decision 2), as `is Float` holds for an `Int` now: a boxed `Int16` is an `Int16`, an `Int` and a `Float`; a boxed
+     `UInt32` is a `UInt32` and an `Int64`, not an `Int`; a boxed `Float32` a `Float32` and a `Float`. A test against a
+     width answers only for a value of it: an `Int` 5 is not an `Int16`. `Std.downcast` and narrowing follow the test.
+   - **A cast from `Dynamic`** to a number type converts as decision 2 does: implicitly where the box widens to the
+     target, as an explicit narrowing otherwise.
+   - **Dynamic operations** (arithmetic, comparison, equality, hashing a map key, text) take each box at its type: an
+     operation on two boxes has the type decision 2 gives its operands, and equality and hashing compare numbers by
+     value, whatever box holds them, so a boxed `Int16` 5 and an `Int` 5 are one key.
+   - **Haxe's `Type.typeof`** answers `TInt` for a boxed integer that an `Int` holds, `TFloat` for a boxed `Float32`, and
+     `TClass` of the integer type for a `UInt32`, `UInt64` or `Int64`, as it does for an `Int64` now.
 6. **`Float64` is `Float`, and `Int32` is `Int`:** the same types under a second name, not abstracts or wrappers, so
-   they mix with no conversion and none of decisions 1 to 5 applies to them separately. Code writes `Float` and `Int`,
+   they mix with no conversion and none of decisions 1 to 5 applies to them separately. The number types are one family,
+   `Int8` to `Int64`, the unsigned ones and `Float32` and `Float64`, in which `Int` and `Float` are the names programs
+   write, and diagnostics and reflection print, for `Int32` and `Float64`. Code writes `Float` and `Int`,
    and `Float64` or `Int32` where the width is the point (a vertex layout, a wire format). `haxe.Int32` moves to the
    compatibility package of [ADR 0007](0007-standard-library-layout.md) as a name of `Int`. There is no `Double`.
 7. **Arrays.** An array of a sized scalar stores elements of its width: each width is a runtime array kind, as `Int`,
    `Float` and `Bool` are, with the same operations (`push`, `insert`, `splice` and the rest). HashLink allocates the
    array with the width's element type, Wasm GC uses a packed or `f32` array, and wasm32 a byte stride per kind. A read
-   gives the compute type of decision 4, and a read through `Dynamic` boxes it as decision 5 does. The value-array
+   gives the compute type of decision 4, and a read through `Dynamic` boxes it at its width (decision 5). The value-array
    lanes were considered and rejected: they lay out structs, and pad every element that is not a C record to a word.
 
 ## Order
@@ -89,6 +101,8 @@ the design.
 3. Typing: arithmetic, comparison, conversions and literals (decisions 1, 2 and 5).
 4. Functions and class fields (decision 3).
 5. Generics and arrays (decisions 3 and 7).
+6. A box per width and the dynamic operations on it (decision 5, as amended); then the sized scalars join the runtime
+   types of `TYPE_VALUES.md`, and a type test can name one.
 
 Each step lands alone, with program cases run on HashLink, HL/C, wasm32 and Wasm GC.
 
@@ -107,7 +121,10 @@ Each step lands alone, with program cases run on HashLink, HL/C, wasm32 and Wasm
   did. It is also not where `STRUCTS.md` is going.
 - **A `Float32` that computes as a `Float`.** Simpler, but wrong for code that depends on `Float32` rounding, and a value
   would not survive a round trip through its own type.
-- **A box kind per width in `Dynamic`.** `is Float32` on a `Dynamic` would answer, but every target would need new box
-  types and every dynamic operation new cases, for a question about storage that a value does not carry.
+- **`Dynamic` holds the compute type** (decision 5 as first taken). A boxed `Float32` was a `Float` and a `UInt32` the
+  `Int64` that holds it, so no target needed a box per width. But a complete number type then had no runtime identity:
+  `is Float32` had no answer, a `Float32` printed differently once boxed, a `UInt32` read through reflection past 2^31
+  came back negative, and the runtime-type rule of `TYPE_VALUES.md` needed an exception for every sized scalar. HashLink
+  already has type kinds for several widths, so the cost is mostly the Wasm boxes and the dynamic operations, paid once.
 - **`Double` as a name of `Float`.** It names no width, only one relative to C's `float`, and would be a third name for
   one type. A C `double` is a `Float64`.

@@ -2039,7 +2039,7 @@ class BodyTyper implements BodyTyping {
 			} else if (session.enumAbstractName(name) != null) {
 				var abstractName = session.enumAbstractName(name);
 				if (!receiver)
-					TypeValues.rejectAbstract(abstractName, span);
+					RuntimeTypes.rejectAbstract(abstractName, span);
 				TypeValues.classReference(abstractName, span);
 			} else if (session.classDecls.exists(name) || PlatformAbi.isType(name))
 				TypeValues.classReference(name, span);
@@ -2052,7 +2052,7 @@ class BodyTyper implements BodyTyping {
 			else if (session.classDecls.exists(TypeStatics.storageName(name))) {
 				// An abstract's statics, read through it (`Counter.count`), are its storage class's.
 				if (!receiver)
-					TypeValues.rejectAbstract(name, span);
+					RuntimeTypes.rejectAbstract(name, span);
 				var storage = TypeStatics.storageName(name);
 				TypeValues.classReference(storage, span);
 			} else {
@@ -2105,16 +2105,15 @@ class BodyTyper implements BodyTyping {
 					if (payloadCase != null)
 						return enumConstructorFunction(payloadCase.enumName, payloadCase.enumName, payloadCase.index,
 							expectedType, span, scope);
-					var thisType = scope.receiverType();
-					if (thisType == null)
+					var thisType = scope.receiverType(),
+						field = thisType == null ? null : findFieldType(thisType, name);
+					if (field == null) {
+						// A sized scalar names a type with no runtime type (ADR 0024), not a missing variable.
+						if (compiler.ffi.NativeLayout.scalarTag(name) != null)
+							throw RuntimeTypes.scalarError(name, span);
 						throw new CompileError(Diagnostic.unresolved(DiagnosticCode.NAME_OR_MEMBER,
-							UnresolvedNameKind.WantedVariable, name,
-							span));
-					var field = findFieldType(thisType, name);
-					if (field == null)
-						throw new CompileError(Diagnostic.unresolved(DiagnosticCode.NAME_OR_MEMBER,
-							UnresolvedNameKind.WantedVariable, name,
-							span));
+							UnresolvedNameKind.WantedVariable, name, span));
+					}
 					typedMemberWithFlow(implicitReceiver(span, scope), name, span, scope);
 				} else {
 					var parts = splitPath(name),

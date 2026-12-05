@@ -826,3 +826,4 @@ float32-arrays	42
 sized-integer-arrays	42
 empty-object-literal-open	42
 string-array-survives-collection	42
+type-test-names	42
