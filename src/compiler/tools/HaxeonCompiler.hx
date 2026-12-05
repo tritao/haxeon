@@ -50,9 +50,14 @@ class HaxeonCompiler {
 		} catch (error:haxe.Exception) {
 			// The stack is the one the error was thrown with: stages that catch to restore state throw it on, from elsewhere.
 			Sys.stdout().flush();
-			Sys.stderr().writeString("haxeon compiler: internal error: " + error.message
-				+ haxe.CallStack.toString(error.stack)
-				+ "\n");
+			var report = "haxeon compiler: internal error: " + error.message + haxe.CallStack.toString(error.stack);
+			// A wrapping error keeps the one it wraps, whose stack is where the failure is.
+			var cause = error.previous;
+			while (cause != null) {
+				report += "\nCaused by: " + cause.message + haxe.CallStack.toString(cause.stack);
+				cause = cause.previous;
+			}
+			Sys.stderr().writeString(report + "\n");
 			return 3;
 		}
 		return 0;

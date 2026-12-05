@@ -145,6 +145,18 @@ static hl_type realtime_u16_type = { .kind = HUI16 };
 static hl_type realtime_u32_type = { .kind = HI32 };
 static hl_type realtime_u64_type = { .kind = HI64 };
 
+/* The element type a sized integer's array is checked against when a Dynamic value is cast to it: the type its arrays are
+   allocated with, which no bytecode type names. */
+#define REALTIME_ELEMENT_TYPE(kind) \
+	HL_PRIM hl_type *HL_NAME(__array_element_type_##kind)() { return &realtime_##kind##_type; } \
+	DEFINE_PRIM(_TYPE,__array_element_type_##kind,_NO_ARG);
+REALTIME_ELEMENT_TYPE(i8)
+REALTIME_ELEMENT_TYPE(u8)
+REALTIME_ELEMENT_TYPE(i16)
+REALTIME_ELEMENT_TYPE(u16)
+REALTIME_ELEMENT_TYPE(u32)
+REALTIME_ELEMENT_TYPE(u64)
+
 /* HashLink's own formatting reads a sized integer's element through its array's header type, so text prints the value
    a Dynamic read gives, with its sign. */
 static hl_array_access realtime_sized_array_accessors = { realtime_any_read };

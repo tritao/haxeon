@@ -92,6 +92,9 @@ class HlLower {
 	/** The body of the function being lowered (`lowerFunction`), null before the first; its methods read it through `requireBody`. */
 	var body:Null<IrBody> = null;
 
+	/** The row `lowerFunction` is lowering, which a lowering error names. */
+	var loweringRow = -1;
+
 	/** `allocateTemporary`, made once: the scalar locals of each function take their registers through it. */
 	final allocateRegister:IrType->Int;
 
@@ -499,6 +502,10 @@ class HlLower {
 			case IrOpcode.PointerOffset:
 				ensureNative(runtimeNatives, "__hl_bytes_offset", [IrType.RawPtr, IrType.I32], IrType.RawPtr, "std",
 					"bytes_offset");
+			case IrOpcode.TypeValue:
+				var sizedNative = HlLoweringDecisions.sizedElementTypeNative(body.typeOperand(row));
+				if (sizedNative != null)
+					ensureNative(runtimeNatives, sizedNative, [], IrType.TypeRef);
 			case IrOpcode.IteratorNew:
 				ensureNative(runtimeNatives, "__iterator_new", [IrType.Dyn], IrType.Abstract("realtime_iterator"));
 			case IrOpcode.IteratorHasNext:
@@ -722,9 +729,11 @@ class HlLower {
 					} else
 						code.functions.push(lowered);
 				} catch (error:InternalError) {
-					throw new InternalError('HashLink lowering failed for ${fn.name}: ${error.message}', error.span);
+					throw new InternalError('HashLink lowering failed for ${fn.name}${failingRow()}: ${error.message}',
+						error.span,
+						error);
 				} catch (missing:HlMissingEntity) {
-					throw new InternalError('HashLink lowering failed for ${fn.name}: ${missing.message}');
+					throw new InternalError('HashLink lowering failed for ${fn.name}${failingRow()}: ${missing.message}');
 				}
 			}
 		}
@@ -1118,6 +1127,16 @@ class HlLower {
 		instructions.push(HlInstruction.UnsafeCast(destination, type));
 	}
 
+	/** The row a lowering error was raised in, with its opcode and output type, as text to put after the function's name. */
+	function failingRow():String {
+		var current = body, row = loweringRow;
+		loweringRow = -1;
+		if (current == null || row < 0)
+			return "";
+		var output = current.output(row);
+		return ' at row $row (${current.opcode(row).name()}${output.exists() ? " -> " + current.valueType(output) : ""})';
+	}
+
 	static function arrayStorageElement(array:IrType):IrType
 		return switch array {
 			case Array(element): element;
@@ -1237,6 +1256,7 @@ class HlLower {
 
 	function lowerFunction(source:IrBody):HlFunction {
 		this.body = source;
+		loweringRow = -1;
 		var body = source;
 		nextLabel = 0;
 		for (block in 0...body.blockCount())
@@ -1417,6 +1437,7 @@ class HlLower {
 				var output = body.output(row), receiver = HlLoweringDecisions.receiverOf(body, row);
 				if (receiver.exists() && scalarOptionals.get(receiver) == null && !nonNull.has(row))
 					instructions.push(HlInstruction.NullCheck(requireRegister(receiver, registers)));
+				loweringRow = row;
 				lowerRow(row, opcode, output, id, fusedCondition, registers, registerTypes, instructions, uses,
 					nonNull, exactTypes, firstBinding, arrayRecasts, catchValues);
 				if (fusedCondition >= 0 && (output:Int) == fusedCondition && fusedPending != null) {
@@ -1693,8 +1714,13 @@ class HlLower {
 				else
 					instructions.push(HlInstruction.LoadNull(defineRegister(output, registers, registerTypes)));
 			case IrOpcode.TypeValue:
-				instructions.push(HlInstruction.LoadType(defineRegister(output, registers, registerTypes),
-					internType(body.typeOperand(row))));
+				var type = body.typeOperand(row), sizedNative = HlLoweringDecisions.sizedElementTypeNative(type);
+				if (sizedNative != null)
+					runtimeTypePointer(defineRegister(output, registers, registerTypes), sizedNative, instructions,
+						registerTypes);
+				else
+					instructions.push(HlInstruction.LoadType(defineRegister(output, registers, registerTypes),
+						internType(type)));
 			case IrOpcode.ToDyn:
 				if (!scratch.unboxedArrays.has(output) || firstBinding[output] >= 0) {
 					var boxedValue = body.operand(row, 0),

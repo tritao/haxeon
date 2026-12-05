@@ -237,6 +237,16 @@ class HlLoweringDecisions {
 		return false;
 	}
 
+	/**
+	 * The runtime function that gives the element type a sized integer's arrays are allocated with (`arrays.c`), or null for
+	 * any other type: a bytecode type cannot name it, as HashLink has no signed 8- or 16-bit or unsigned 32- or 64-bit type.
+	 */
+	public static function sizedElementTypeNative(type:IrType):Null<String>
+		return switch type {
+			case I8, U8, I16, U16, U32, U64: "__array_element_type_" + IrArrayNatives.kindOf(type);
+			default: null;
+		};
+
 	/** The runtime's type of a value array header, which a forwarding header does not have (`value_arrays.c`). */
 	public static inline final VALUE_ARRAY_HEADER_TYPE = "__value_array_header_type";
 

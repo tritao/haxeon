@@ -462,7 +462,12 @@ class HlcFunctionLower {
 				var global = module.stringConstant(body.string(row));
 				assign(row, '*${globalAddress(global)}', module.code.globals[global]);
 			case IrOpcode.TypeValue:
-				assign(row, typeAddress(module.typeIndex(body.typeOperand(row))), module.typeRef);
+				var type = body.typeOperand(row), sizedNative = HlLoweringDecisions.sizedElementTypeNative(type);
+				if (sizedNative != null)
+					assign(row, '(hl_type*)${module.functionPointer(module.requireSlot(sizedNative))}()',
+						module.typeRef);
+				else
+					assign(row, typeAddress(module.typeIndex(type)), module.typeRef);
 			case IrOpcode.ToDyn:
 				var value = body.operand(row, 0), from = typeOf(value);
 				if (HlLoweringDecisions.isArrayRecast(body, row, uses))
