@@ -3,6 +3,8 @@ package std.build;
 import haxe.Json;
 import haxe.crypto.Sha256;
 import haxe.io.Bytes;
+import std.fs.FileObservation;
+import std.fs.FileObservation.FileObserver;
 import sys.FileSystem;
 import sys.io.File;
 import sys.thread.Mutex;
@@ -10,10 +12,11 @@ import sys.thread.Mutex;
 /**
  * The files a program reads while it runs, for caches whose entries are only valid while those files are unchanged.
  *
- * `sys.io.File`, `sys.FileSystem` and `std.fs` call into this module, so every read and query a program makes through the standard
- * library is noted, with no call site to forget: a file's bytes (or text), that a path exists or is a directory, a directory's
+ * `sys.io.File`, `sys.FileSystem` and `std.fs` tell `std.fs.FileObservation` what they read, which hands it to this module once
+ * a program uses it, so every read and query a program makes through the standard library is noted, with no call site to forget: a file's bytes (or text), that a path exists or is a directory, a directory's
  * listing, and that a path was missing (creating it later changes the answer). Nothing is noted unless the program was
- * started with `--record-inputs=FILE`, so a build tool or the compiler pays one boolean test. Files the program writes are its output, not its input, and are left out, as are the
+ * started with `--record-inputs=FILE`, so a build tool or the compiler pays one boolean test, and only a program that uses this
+ * module takes in what recording needs. Files the program writes are its output, not its input, and are left out, as are the
  * kernel's own cache directory (`ignorePrefix`) and `/proc`, `/sys` and `/dev`. Native code that opens a file itself is not seen;
  * CadKit's STEP import reads the file in Haxe first, which is.
  *
@@ -21,7 +24,7 @@ import sys.thread.Mutex;
  */
 class InputFiles {
 	/** The argument that turns recording on, from the first instruction of the program: `--record-inputs=FILE`. */
-	public static inline final FLAG = "--record-inputs=";
+	public static inline final FLAG = FileObservation.FLAG;
 
 	// No initializers: reads happen during other classes' static initialization, which may run before this class's.
 	static var resolved:Bool;
@@ -43,17 +46,20 @@ class InputFiles {
 		#else
 		if (!resolved) {
 			resolved = true;
-			for (argument in Sys.args())
-				if (StringTools.startsWith(argument, FLAG)) {
-					target = argument.substr(FLAG.length);
-					on = true;
-					entries = [];
-					noted = [];
-					written = [];
-					ignored = ["/proc/", "/sys/", "/dev/"];
-					ignoredExact = [];
-					lock = new Mutex();
-				}
+			if (FileObservation.isRecording()) {
+				for (argument in Sys.args())
+					if (StringTools.startsWith(argument, FLAG))
+						target = argument.substr(FLAG.length);
+				on = true;
+				entries = [];
+				noted = [];
+				written = [];
+				ignored = ["/proc/", "/sys/", "/dev/"];
+				ignoredExact = [];
+				lock = new Mutex();
+				// What the program noted before it first used this module is noted now, in order.
+				FileObservation.install(new InputRecorder());
+			}
 		}
 		return on;
 		#end
@@ -73,7 +79,7 @@ class InputFiles {
 		var exact = ignoredExact;
 		if (ignored == null || exact == null)
 			return;
-		var full = absolute(prefix);
+		var full = FileObservation.absolute(prefix);
 		acquire();
 		ignored.push(full + "/");
 		var parts = full.split("/");
@@ -88,44 +94,44 @@ class InputFiles {
 	/** One file that is not an input: the document a runner hands the program, already part of the cache's key. */
 	public static function ignoreFile(path:String):Void {
 		if (isRecording() && ignored != null) {
-			var full = absolute(path);
+			var full = FileObservation.absolute(path);
 			acquire();
 			ignored.push(full);
 			release();
 		}
 	}
 
-	internal static function bytesRead(path:String, bytes:Bytes):Void
+	static function bytesRead(path:String, bytes:Bytes):Void
 		note(path, "bytes", digest(bytes));
 
-	internal static function textRead(path:String, text:String):Void
+	static function textRead(path:String, text:String):Void
 		note(path, "text", digest(Bytes.ofString(text)));
 
 	/** A read that failed: the file is missing (or unreadable) now, and appearing later must invalidate. */
-	internal static function readFailed(path:String):Void {
+	static function readFailed(path:String):Void {
 		note(path, "bytes", "missing");
 		note(path, "text", "missing");
 	}
 
-	internal static function existsQuery(path:String, result:Bool):Void
+	static function existsQuery(path:String, result:Bool):Void
 		note(path, "exists", result ? "1" : "0");
 
-	internal static function directoryQuery(path:String, result:Bool):Void
+	static function directoryQuery(path:String, result:Bool):Void
 		note(path, "directory", result ? "1" : "0");
 
-	internal static function listingRead(path:String, names:Array<String>):Void {
+	static function listingRead(path:String, names:Array<String>):Void {
 		var sorted = names.copy();
 		sorted.sort((a, b) -> a < b ? -1 : a > b ? 1 : 0);
 		note(path, "listing", digest(Bytes.ofString(sorted.join("\n"))));
 	}
 
-	internal static function listingFailed(path:String):Void
+	static function listingFailed(path:String):Void
 		note(path, "listing", "missing");
 
 	/** The program wrote `path`: whatever it reads there afterwards, or before, is its own output. */
-	internal static function wrote(path:String):Void {
+	static function wrote(path:String):Void {
 		if (isRecording() && written != null) {
-			var full = absolute(path);
+			var full = path;
 			acquire();
 			written.set(full, true);
 			release();
@@ -188,10 +194,10 @@ class InputFiles {
 		}
 	}
 
-	static function note(path:String, kind:String, answer:String):Void {
+	/** Notes the answer of `kind` about `full`, an absolute path (`FileObservation.absolute`). */
+	static function note(full:String, kind:String, answer:String):Void {
 		if (!isRecording() || ignored == null || noted == null || entries == null)
 			return;
-		var full = absolute(path);
 		acquire();
 		var skip = ignoredAbsolute(full);
 		var key = kind + "\n" + full;
@@ -202,18 +208,7 @@ class InputFiles {
 		release();
 	}
 
-	/** Whether recording leaves `path` out (the kernel's cache, `/proc`, `/sys`, `/dev`, or a file ignored on purpose). */
-	internal static function ignores(path:String):Bool {
-		if (!isRecording() || ignored == null)
-			return true;
-		var full = absolute(path);
-		acquire();
-		var skip = ignoredAbsolute(full);
-		release();
-		return skip;
-	}
-
-	/** `ignores` for an absolute path, with the lock held. */
+	/** Whether recording leaves `full` out, with the lock held. */
 	static function ignoredAbsolute(full:String):Bool {
 		if (ignoredExact != null && ignoredExact.exists(full))
 			return true;
@@ -237,32 +232,40 @@ class InputFiles {
 			mutex.release();
 	}
 
-	static function absolute(path:String):String {
-		if (StringTools.startsWith(path, "/"))
-			return normalize(path);
-		return normalize(Sys.getCwd() + "/" + path);
-	}
-
-	/** Removes `.`, `..` and repeated separators so that one file has one name. */
-	static function normalize(path:String):String {
-		var parts:Array<String> = [];
-		for (part in path.split("/")) {
-			if (part == "" || part == ".")
-				continue;
-			if (part == "..") {
-				if (parts.length > 0)
-					parts.pop();
-				continue;
-			}
-			parts.push(part);
-		}
-		return "/" + parts.join("/");
-	}
-
 	static function digest(bytes:Bytes):String {
 		var raw = Sha256.make(bytes), hex = new StringBuf();
 		for (index in 0...raw.length)
 			hex.add(StringTools.hex(raw.get(index), 2).toLowerCase());
 		return hex.toString();
 	}
+}
+
+/** Takes what `std.fs.FileObservation` notes, once a program uses `InputFiles`. */
+@:access(std.build.InputFiles)
+private class InputRecorder implements FileObserver {
+	public function new() {}
+
+	public function bytesRead(path:String, bytes:Bytes):Void
+		InputFiles.bytesRead(path, bytes);
+
+	public function textRead(path:String, text:String):Void
+		InputFiles.textRead(path, text);
+
+	public function readFailed(path:String):Void
+		InputFiles.readFailed(path);
+
+	public function existsQuery(path:String, result:Bool):Void
+		InputFiles.existsQuery(path, result);
+
+	public function directoryQuery(path:String, result:Bool):Void
+		InputFiles.directoryQuery(path, result);
+
+	public function listingRead(path:String, names:Array<String>):Void
+		InputFiles.listingRead(path, names);
+
+	public function listingFailed(path:String):Void
+		InputFiles.listingFailed(path);
+
+	public function wrote(path:String):Void
+		InputFiles.wrote(path);
 }

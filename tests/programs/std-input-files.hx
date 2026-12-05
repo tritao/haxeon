@@ -22,6 +22,9 @@ function self(mode:String):Command {
 
 /** The recording run: reads, queries and writes through sys and std.fs, then saves the list. */
 function record():Int {
+	// A query before the program first uses InputFiles: noted all the same, and handed to it once it does.
+	if (sys.FileSystem.exists(dir + "/early.txt"))
+		return 56;
 	if (!InputFiles.isRecording())
 		return 50;
 	var base:Path = dir;
@@ -71,6 +74,9 @@ function check(base:Path):Int {
 	var missing = Files.canonical(base).unwrap().join("missing.txt").toString();
 	if (!Lambda.exists(list, entry -> entry[0] == missing && entry[1] == "exists" && entry[2] == "0"))
 		return 12;
+	var early = Files.canonical(base).unwrap().join("early.txt").toString();
+	if (!Lambda.exists(list, entry -> entry[0] == early && entry[1] == "exists" && entry[2] == "0"))
+		return 13;
 	for (entry in list)
 		if (entry[0].indexOf("written.txt") >= 0)
 			return 5;

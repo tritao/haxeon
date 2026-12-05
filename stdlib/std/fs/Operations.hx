@@ -1,6 +1,5 @@
 package std.fs;
 
-import std.build.InputFiles;
 import std.bytes.Bytes;
 import std.fs.EntryKind;
 import std.fs.FileNatives;
@@ -15,27 +14,29 @@ import std.fs.FileNatives.WriteMode;
 
 internal function read(root:Null<RootHandle>, path:Path):Result<Bytes, FileError> {
 	var bytes = FileNatives.read(root, path.toString());
-	if (root == null && InputFiles.isRecording())
-		if (bytes == null) InputFiles.readFailed(path.toString()) else InputFiles.bytesRead(path.toString(), bytes);
+	if (root == null && FileObservation.isRecording())
+		if (bytes == null) FileObservation.readFailed(path.toString()) else FileObservation.bytesRead(path.toString(),
+			bytes);
 	return bytes == null ? Err(FileNatives.lastError()) : Ok(bytes);
 }
 
 internal function readText(root:Null<RootHandle>, path:Path):Result<String, FileError> {
 	var text = FileNatives.readText(root, path.toString());
-	if (root == null && InputFiles.isRecording())
-		if (text == null) InputFiles.readFailed(path.toString()) else InputFiles.textRead(path.toString(), text);
+	if (root == null && FileObservation.isRecording())
+		if (text == null) FileObservation.readFailed(path.toString()) else FileObservation.textRead(path.toString(),
+			text);
 	return text == null ? Err(FileNatives.lastError()) : Ok(text);
 }
 
 internal function write(root:Null<RootHandle>, path:Path, content:Bytes, mode:WriteMode):Result<Void, FileError> {
 	if (root == null)
-		InputFiles.wrote(path.toString());
+		FileObservation.wrote(path.toString());
 	return done(FileNatives.write(root, path.toString(), content, mode));
 }
 
 internal function writeAtomic(root:Null<RootHandle>, path:Path, content:Bytes):Result<Void, FileError> {
 	if (root == null)
-		InputFiles.wrote(path.toString());
+		FileObservation.wrote(path.toString());
 	return done(FileNatives.writeAtomic(root, path.toString(), content, true));
 }
 
@@ -46,9 +47,9 @@ internal function metadata(root:Null<RootHandle>, path:Path, follow:Bool):Result
 
 internal function list(root:Null<RootHandle>, path:Path):Result<Array<Entry>, FileError> {
 	var entries = FileNatives.list(root, path.toString());
-	if (root == null && InputFiles.isRecording())
-		if (entries == null) InputFiles.listingFailed(path.toString())
-		else InputFiles.listingRead(path.toString(), [for (entry in entries) entry.name]);
+	if (root == null && FileObservation.isRecording())
+		if (entries == null) FileObservation.listingFailed(path.toString())
+		else FileObservation.listingRead(path.toString(), [for (entry in entries) entry.name]);
 	return entries == null ? Err(FileNatives.lastError()) : Ok(entries);
 }
 

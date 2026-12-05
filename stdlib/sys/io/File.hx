@@ -22,11 +22,11 @@
 
 package sys.io;
 
-import std.build.InputFiles;
 import haxe.io.Bytes;
 import std.fs.FileHandle;
 import std.fs.FileNatives;
 import std.fs.FileNatives.WriteMode;
+import std.fs.FileObservation;
 import std.fs.OpenMode;
 
 /**
@@ -42,12 +42,10 @@ class File {
 	public static function getContent(path:String):String {
 		var text = FileNatives.readText(null, path);
 		if (text == null) {
-			if (InputFiles.isRecording())
-				InputFiles.readFailed(path);
+			FileObservation.readFailed(path);
 			throw failed("read", path);
 		}
-		if (InputFiles.isRecording())
-			InputFiles.textRead(path, text);
+		FileObservation.textRead(path, text);
 		return text;
 	}
 
@@ -55,12 +53,10 @@ class File {
 	public static function getBytes(path:String):Bytes {
 		var bytes = FileNatives.read(null, path);
 		if (bytes == null) {
-			if (InputFiles.isRecording())
-				InputFiles.readFailed(path);
+			FileObservation.readFailed(path);
 			throw failed("read", path);
 		}
-		if (InputFiles.isRecording())
-			InputFiles.bytesRead(path, bytes);
+		FileObservation.bytesRead(path, bytes);
 		return bytes;
 	}
 
@@ -70,14 +66,14 @@ class File {
 
 	/** Adds `content`, in UTF-8, at the end of the file `path`, creating it when missing. */
 	public static function appendContent(path:String, content:String):Void {
-		InputFiles.wrote(path);
+		FileObservation.wrote(path);
 		if (!FileNatives.write(null, path, Bytes.ofString(content == null ? "" : content), WriteMode.Append))
 			throw failed("append to", path);
 	}
 
 	/** Writes `bytes` as the file `path`, replacing what it held. */
 	public static function saveBytes(path:String, bytes:Bytes):Void {
-		InputFiles.wrote(path);
+		FileObservation.wrote(path);
 		if (!FileNatives.write(null, path, bytes, Replace))
 			throw failed("write", path);
 	}

@@ -22,8 +22,8 @@
 
 package sys;
 
-import std.build.InputFiles;
 import std.fs.FileNatives;
+import std.fs.FileObservation;
 
 /**
  * Files and directories by path, as Haxe's API has them: whether they exist, what a directory holds, their status, and
@@ -34,16 +34,14 @@ class FileSystem {
 	/** Whether a file or directory exists at `path`. While `std.build.InputFiles` records, the answer is noted. */
 	public static function exists(path:String):Bool {
 		var result = FileNatives.kind(null, path, true) >= 0;
-		if (InputFiles.isRecording())
-			InputFiles.existsQuery(path, result);
+		FileObservation.existsQuery(path, result);
 		return result;
 	}
 
 	/** Whether `path` is a directory. While `std.build.InputFiles` records, the answer is noted. */
 	public static function isDirectory(path:String):Bool {
 		var result = FileNatives.kind(null, path, true) == 1;
-		if (InputFiles.isRecording())
-			InputFiles.directoryQuery(path, result);
+		FileObservation.directoryQuery(path, result);
 		return result;
 	}
 
@@ -65,12 +63,10 @@ class FileSystem {
 	public static function readDirectory(path:String):Array<String> {
 		var names = FileNatives.names(null, path);
 		if (names == null) {
-			if (InputFiles.isRecording())
-				InputFiles.listingFailed(path);
+			FileObservation.listingFailed(path);
 			throw failed("read directory", path);
 		}
-		if (InputFiles.isRecording())
-			InputFiles.listingRead(path, names);
+		FileObservation.listingRead(path, names);
 		return names;
 	}
 
