@@ -1,6 +1,8 @@
 package compiler.backend.wasm.gc;
 
 import compiler.core.InternalError;
+import compiler.ir.model.IrArrayNatives;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.analysis.IrReachability;
 import haxe.io.Bytes as HaxeBytes;
@@ -996,6 +998,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				];
 			case Void:
 				throw new InternalError("Wasm GC cannot compare void values");
+			case I8, U8, I16, U16, U32, U64:
+				throw new InternalError("An integer storage type is only an array element");
 		};
 	}
 
@@ -4080,7 +4084,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			var element = requireArrayElement(arguments[0].type),
 				suffix = arrayNativeSuffix(element);
 			if (name != "__array_unshift_" + suffix
-				|| WasmGcTypePlan.typeKey(arguments[1].type) != WasmGcTypePlan.typeKey(element))
+				|| WasmGcTypePlan.typeKey(arguments[1].type) != WasmGcTypePlan.typeKey(IrTypeTools.valueType(element)))
 				throw new InternalError('Wasm GC array unshift "$name" does not match its $element array');
 			return arrayUnshift(element, argumentLocals[0], argumentLocals[1], outputLocal);
 		}
@@ -4096,7 +4100,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			var element = requireArrayElement(arguments[0].type),
 				suffix = arrayNativeSuffix(element);
 			if (name != "__array_insert_" + suffix
-				|| WasmGcTypePlan.typeKey(arguments[2].type) != WasmGcTypePlan.typeKey(element))
+				|| WasmGcTypePlan.typeKey(arguments[2].type) != WasmGcTypePlan.typeKey(IrTypeTools.valueType(element)))
 				throw new InternalError('Wasm GC array insert "$name" does not match its $element array');
 			return arrayInsert(element, argumentLocals[0], argumentLocals[1], argumentLocals[2]);
 		}
@@ -4181,7 +4185,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			var element = requireArrayElement(arguments[0].type),
 				suffix = arrayNativeSuffix(element);
 			if (name != "__array_remove_" + suffix
-				|| WasmGcTypePlan.typeKey(arguments[1].type) != WasmGcTypePlan.typeKey(element))
+				|| WasmGcTypePlan.typeKey(arguments[1].type) != WasmGcTypePlan.typeKey(IrTypeTools.valueType(element)))
 				throw new InternalError('Wasm GC array remove "$name" does not match its $element array');
 			return arrayRemove(element, argumentLocals[0], argumentLocals[1], outputLocal);
 		}
@@ -4194,7 +4198,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			var element = requireArrayElement(arguments[0].type),
 				suffix = arrayNativeSuffix(element);
 			if (name != "__array_index_of_" + suffix
-				|| WasmGcTypePlan.typeKey(arguments[1].type) != WasmGcTypePlan.typeKey(element))
+				|| WasmGcTypePlan.typeKey(arguments[1].type) != WasmGcTypePlan.typeKey(IrTypeTools.valueType(element)))
 				throw new InternalError('Wasm GC array indexOf "$name" does not match its $element array');
 			return arrayIndexOf(element, argumentLocals[0], argumentLocals[1], outputLocal);
 		}
@@ -4252,7 +4256,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 					heap: Type(storageType)
 				}),
 				LocalGet(index),
-				ArrayGet(storageType),
+				plan.arrayElementGet(element),
 				LocalSet(value)
 			];
 		body = body.concat(arrayValueEqual(element, value, valueLocal, equal));
@@ -4483,7 +4487,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			LocalSet(newLength),
 			LocalGet(storage),
 			LocalGet(newLength),
-			ArrayGet(storageType),
+			plan.arrayElementGet(element),
 			LocalSet(destination),
 			LocalGet(storage),
 			LocalGet(newLength)
@@ -4534,11 +4538,11 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				If(null),
 				LocalGet(storage),
 				LocalGet(left),
-				ArrayGet(storageType),
+				plan.arrayElementGet(element),
 				LocalSet(leftValue),
 				LocalGet(storage),
 				LocalGet(right),
-				ArrayGet(storageType),
+				plan.arrayElementGet(element),
 				LocalSet(rightValue),
 				LocalGet(storage),
 				LocalGet(left),
@@ -4905,7 +4909,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			LocalSet(storage),
 			LocalGet(storage),
 			I32Const(0),
-			ArrayGet(storageType),
+			plan.arrayElementGet(element),
 			LocalSet(destination),
 			LocalGet(length),
 			I32Const(1),
@@ -5143,7 +5147,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
 			RefCast({nullable: false, heap: Type(storageType)}),
 			LocalGet(indexLocal),
-			ArrayGet(storageType),
+			plan.arrayElementGet(element),
 			LocalSet(destination)
 		]);
 		return body;
@@ -5355,7 +5359,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			}),
 			LocalGet(iteratorLocal),
 			StructGet(iteratorType, WasmGcTypePlan.iteratorPositionFieldIndex()),
-			ArrayGet(storageType)
+			plan.arrayElementGet(element)
 		]);
 		body = body.concat([
 			LocalSet(destination),
@@ -7140,15 +7144,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 
 	public static function arrayNativeSuffix(type:IrType):String
 		return switch type {
-			case I32: "i32";
-			case I64: "i64";
-			case Bool: "bool";
+			// Wasm GC holds a raw pointer or a native callback in an i32.
 			case RawPtr, Abstract("native_callback"): "i32";
-			case F32: "f32";
-			case F64: "f64";
-			case Bytes: "bytes";
-			case ManagedBytes: "ref";
-			default: "ref";
+			default: IrArrayNatives.kindOf(type);
 		};
 
 	static function requireObjectName(type:IrType):String

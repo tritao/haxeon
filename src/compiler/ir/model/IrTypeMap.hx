@@ -123,6 +123,12 @@ class IrTypeMap<V> {
 			case ManagedBytes: 9;
 			case Dyn: 10;
 			case TypeRef: 11;
+			case I8: 21;
+			case U8: 22;
+			case I16: 23;
+			case U16: 24;
+			case U32: 25;
+			case U64: 26;
 			case Nullable(element): mix(12) ^ hash(element, rememberNames);
 			case Array(element): mix(13) ^ hash(element, rememberNames);
 			case Iterator(element): mix(14) ^ hash(element, rememberNames);

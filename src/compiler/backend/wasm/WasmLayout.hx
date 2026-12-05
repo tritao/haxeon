@@ -355,9 +355,12 @@ class WasmLayout {
 			default: 4;
 		};
 
+	/** Bytes between elements of an array that keeps `type`: a sized integer at its own width. */
 	public static function arrayStride(type:IrType):Int
 		return switch type {
-			case F64 | I64: 8;
+			case F64 | I64 | U64: 8;
+			case I8 | U8: 1;
+			case I16 | U16: 2;
 			default: 4;
 		};
 

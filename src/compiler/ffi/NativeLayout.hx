@@ -76,9 +76,9 @@ class NativeLayout {
 
 	/**
 	 * Whether a type still needs native-memory-only handling to be represented as an ordinary runtime value. The sized
-	 * scalars that compute (ADR 0024: Float32, Int8, UInt8, Int16, UInt16) and UInt32 are runtime values in arguments,
-	 * results, locals, fields, function types and, apart from UInt32, `Null<T>`. Arrays hold only UInt32 so far; the
-	 * other scalars in arrays, maps and iterators, the C types, UInt64 and native records stay native-memory-only.
+	 * scalars (ADR 0024: Float32, Int8, UInt8, Int16, UInt16, UInt32 and UInt64) are runtime values in arguments, results,
+	 * locals, fields, function types and `Null<T>`, and an array keeps each at its own width; in a map they, the C types
+	 * and native records stay native-memory-only.
 	 */
 	public static function containsUnsupportedRuntimeValueType(type:CompilerType):Bool
 		return containsUnsupportedRuntimeValueWithin(type, null);
@@ -95,10 +95,6 @@ class NativeLayout {
 		return switch type {
 			case TNativeScalar(tag) if (isComputingScalar(tag)): false;
 			case TNullable(TNativeScalar(tag)) if (isComputingScalar(tag)): false;
-			// An Array<UInt32> stores its elements as Ints and an Array<Float32> has its own runtime kind; the other sized
-			// scalars have none yet (ADR 0024 step 5).
-			case TArray(TNativeScalar("u32" | "f32")): false;
-			case TArray(TNativeScalar(tag)) if (isComputingScalar(tag)): true;
 			case TNullable(TArray(element)): containsUnsupportedRuntimeValueWithin(TArray(element), explored);
 			case TNativeScalar(_) | TInstance(NominalKind.NativeValue, _, _): true;
 			case TAbstract(_, _, representation), TArray(representation):

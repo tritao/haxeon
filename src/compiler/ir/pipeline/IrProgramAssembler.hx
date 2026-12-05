@@ -2,6 +2,7 @@ package compiler.ir.pipeline;
 
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.ir.passes.arrays.IrArrayFactory;
+import compiler.ir.model.IrArrayNatives;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
@@ -1240,55 +1241,16 @@ class IrProgramAssembler {
 			needsArrayCastRuntime:Bool, needsAnyArrayRuntime:Bool):Void {
 		var existing:Map<String, Bool> = [for (native in program.natives) native.name => true],
 			before = program.natives.length;
-		program.natives.push({
-			name: "__array_alloc_i32",
-			library: "haxeon_runtime",
-			symbol: "__array_alloc_i32",
-			arguments: [I32],
-			result: Array(I32)
-		});
-		program.natives.push({
-			name: "__array_alloc_i64",
-			library: "haxeon_runtime",
-			symbol: "__array_alloc_i64",
-			arguments: [I32],
-			result: Array(I64)
-		});
-		program.natives.push({
-			name: "__array_alloc_f64",
-			library: "haxeon_runtime",
-			symbol: "__array_alloc_f64",
-			arguments: [I32],
-			result: Array(F64)
-		});
-		program.natives.push({
-			name: "__array_alloc_f32",
-			library: "haxeon_runtime",
-			symbol: "__array_alloc_f32",
-			arguments: [I32],
-			result: Array(F32)
-		});
-		program.natives.push({
-			name: "__array_alloc_bytes",
-			library: "haxeon_runtime",
-			symbol: "__array_alloc_bytes",
-			arguments: [I32],
-			result: Array(Bytes)
-		});
-		program.natives.push({
-			name: "__array_alloc_bool",
-			library: "haxeon_runtime",
-			symbol: "__array_alloc_bool",
-			arguments: [I32],
-			result: Array(Bool)
-		});
-		program.natives.push({
-			name: "__array_alloc_ref",
-			library: "haxeon_runtime",
-			symbol: "__array_alloc_ref",
-			arguments: [I32],
-			result: Array(Dyn)
-		});
+		for (kind in IrArrayNatives.KINDS) {
+			var name = "__array_alloc_" + kind.name;
+			program.natives.push({
+				name: name,
+				library: "haxeon_runtime",
+				symbol: name,
+				arguments: [I32],
+				result: Array(kind.type)
+			});
+		}
 		if (needsTypedRefArrayRuntime)
 			program.natives.push({
 				name: "__array_alloc_typed_ref",
@@ -1305,15 +1267,7 @@ class IrProgramAssembler {
 				arguments: [Array(Dyn), TypeRef],
 				result: Array(Dyn)
 			});
-		var arrayKinds:Array<{name:String, type:IrType}> = [
-			{name: "i32", type: I32},
-			{name: "i64", type: I64},
-			{name: "f64", type: F64},
-			{name: "f32", type: F32},
-			{name: "bytes", type: Bytes},
-			{name: "bool", type: Bool},
-			{name: "ref", type: Dyn}
-		];
+		var arrayKinds = IrArrayNatives.KINDS.copy();
 		// Array<Dynamic> views may alias any storage; emitted for targets with exact array storage.
 		if (needsAnyArrayRuntime) {
 			arrayKinds.push({name: "any", type: Dyn});
@@ -1340,7 +1294,8 @@ class IrProgramAssembler {
 			});
 		}
 		for (entry in arrayKinds) {
-			var arrayType:IrType = Array(entry.type);
+			// A value passes in its compute type; a sized integer element is stored at its own width.
+			var arrayType:IrType = Array(entry.type), value = IrTypeTools.valueType(entry.type);
 			program.natives.push({
 				name: '__array_copy_${entry.name}',
 				library: "haxeon_runtime",
@@ -1382,28 +1337,28 @@ class IrProgramAssembler {
 					name: '__array_index_of_${entry.name}',
 					library: "haxeon_runtime",
 					symbol: '__array_index_of_${entry.name}',
-					arguments: [arrayType, entry.type],
+					arguments: [arrayType, value],
 					result: I32
 				});
 			program.natives.push({
 				name: '__array_push_${entry.name}',
 				library: "haxeon_runtime",
 				symbol: '__array_push_${entry.name}',
-				arguments: [arrayType, entry.type],
+				arguments: [arrayType, value],
 				result: I32
 			});
 			program.natives.push({
 				name: '__array_unshift_${entry.name}',
 				library: "haxeon_runtime",
 				symbol: '__array_unshift_${entry.name}',
-				arguments: [arrayType, entry.type],
+				arguments: [arrayType, value],
 				result: I32
 			});
 			program.natives.push({
 				name: '__array_insert_${entry.name}',
 				library: "haxeon_runtime",
 				symbol: '__array_insert_${entry.name}',
-				arguments: [arrayType, I32, entry.type],
+				arguments: [arrayType, I32, value],
 				result: Void
 			});
 			program.natives.push({
@@ -1411,14 +1366,14 @@ class IrProgramAssembler {
 				library: "haxeon_runtime",
 				symbol: '__array_pop_${entry.name}',
 				arguments: [arrayType],
-				result: entry.type
+				result: value
 			});
 			program.natives.push({
 				name: '__array_shift_${entry.name}',
 				library: "haxeon_runtime",
 				symbol: '__array_shift_${entry.name}',
 				arguments: [arrayType],
-				result: entry.type
+				result: value
 			});
 			program.natives.push({
 				name: '__array_resize_${entry.name}',
@@ -1432,7 +1387,7 @@ class IrProgramAssembler {
 					name: '__array_remove_${entry.name}',
 					library: "haxeon_runtime",
 					symbol: '__array_remove_${entry.name}',
-					arguments: [arrayType, entry.type],
+					arguments: [arrayType, value],
 					result: Bool
 				});
 			program.natives.push({

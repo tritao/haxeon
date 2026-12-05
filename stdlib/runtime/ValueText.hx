@@ -38,6 +38,20 @@ function ofUnsigned(value:haxe.Int64):String {
 function ofNullableUnsigned(value:Null<haxe.Int64>):String
 	return value == null ? "null" : ofUnsigned(value);
 
+/** An Array<UInt64> as an array prints, each element in decimal as `ofUnsigned` prints it. */
+function ofUnsignedArray(values:Array<UInt64>):String {
+	var output = new std.text.StringBuilder();
+	output.append("[");
+	for (index in 0...values.length) {
+		if (index > 0)
+			output.append(",");
+		var bits:haxe.Int64 = cast values[index];
+		output.append(ofUnsigned(bits));
+	}
+	output.append("]");
+	return output.toString();
+}
+
 /**
  * Entries as a map prints them, `[key => value, ...]`, from its keys and its values in the same order. Both are read before
  * any is converted, since an entry's `toString` can change the map.

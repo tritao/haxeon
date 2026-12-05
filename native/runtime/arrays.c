@@ -135,35 +135,109 @@ HL_PRIM varray *HL_NAME(__array_alloc_f32)( int length ) {
 }
 DEFINE_PRIM(_ARR,__array_alloc_f32,_I32);
 
+/* A sized integer's array keeps elements at its width (ADR 0024 decision 7). HashLink has no signed 8- or 16-bit type
+   and no unsigned 32- or 64-bit one: those kinds are allocated with runtime types of their own, of the kind of their
+   width, so a read through Dynamic extends an element as its type says. */
+static hl_type realtime_i8_type = { .kind = HUI8 };
+static hl_type realtime_u8_type = { .kind = HUI8 };
+static hl_type realtime_i16_type = { .kind = HUI16 };
+static hl_type realtime_u16_type = { .kind = HUI16 };
+static hl_type realtime_u32_type = { .kind = HI32 };
+static hl_type realtime_u64_type = { .kind = HI64 };
+
+/* HashLink's own formatting reads a sized integer's element through its array's header type, so text prints the value
+   a Dynamic read gives, with its sign. */
+static hl_array_access realtime_sized_array_accessors = { realtime_any_read };
+static hl_type realtime_sized_array_type = { .kind = HARRAY, .array_access = &realtime_sized_array_accessors };
+
+static bool realtime_is_sized_integer(hl_type *elementType) {
+	return elementType == &realtime_i8_type || elementType == &realtime_u8_type || elementType == &realtime_i16_type
+		|| elementType == &realtime_u16_type || elementType == &realtime_u32_type || elementType == &realtime_u64_type;
+}
+
+/* Element `index` of a sized integer's array, extended as its type says (a UInt32 zero-extended, a UInt64 its bits),
+   or false for any other array. */
+bool realtime_sized_element(varray *array, int index, int64 *value) {
+	void *slot = hl_aptr(array, vbyte) + (size_t)index * (size_t)hl_type_size(array->at);
+	if (array->at == &realtime_i8_type) *value = *(int8_t *)slot;
+	else if (array->at == &realtime_u8_type) *value = *(uint8_t *)slot;
+	else if (array->at == &realtime_i16_type) *value = *(int16_t *)slot;
+	else if (array->at == &realtime_u16_type) *value = *(uint16_t *)slot;
+	else if (array->at == &realtime_u32_type) *value = *(uint32_t *)slot;
+	else if (array->at == &realtime_u64_type) *value = *(int64 *)slot;
+	else return false;
+	return true;
+}
+
+/* Every array this runtime makes: a sized integer's array gets the header type that reads it. */
+static varray *realtime_alloc_array(hl_type *elementType, int length) {
+	varray *array = hl_alloc_array(elementType, length);
+	if (realtime_is_sized_integer(elementType))
+		array->t = &realtime_sized_array_type;
+	return array;
+}
+
+HL_PRIM varray *HL_NAME(__array_alloc_i8)( int length ) {
+	return realtime_alloc_array(&realtime_i8_type, length);
+}
+DEFINE_PRIM(_ARR,__array_alloc_i8,_I32);
+
+HL_PRIM varray *HL_NAME(__array_alloc_u8)( int length ) {
+	return realtime_alloc_array(&realtime_u8_type, length);
+}
+DEFINE_PRIM(_ARR,__array_alloc_u8,_I32);
+
+HL_PRIM varray *HL_NAME(__array_alloc_i16)( int length ) {
+	return realtime_alloc_array(&realtime_i16_type, length);
+}
+DEFINE_PRIM(_ARR,__array_alloc_i16,_I32);
+
+HL_PRIM varray *HL_NAME(__array_alloc_u16)( int length ) {
+	return realtime_alloc_array(&realtime_u16_type, length);
+}
+DEFINE_PRIM(_ARR,__array_alloc_u16,_I32);
+
+HL_PRIM varray *HL_NAME(__array_alloc_u32)( int length ) {
+	return realtime_alloc_array(&realtime_u32_type, length);
+}
+DEFINE_PRIM(_ARR,__array_alloc_u32,_I32);
+
+HL_PRIM varray *HL_NAME(__array_alloc_u64)( int length ) {
+	return realtime_alloc_array(&realtime_u64_type, length);
+}
+DEFINE_PRIM(_ARR,__array_alloc_u64,_I32);
+
 HL_PRIM varray *HL_NAME(__array_alloc_bytes)( int length ) {
-	return hl_alloc_array(hl_string_type, length);
+	return realtime_alloc_array(hl_string_type, length);
 }
 DEFINE_PRIM(_ARR,__array_alloc_bytes,_I32);
 
 HL_PRIM varray *HL_NAME(__array_alloc_bool)( int length ) {
-	return hl_alloc_array(&hlt_bool, length);
+	return realtime_alloc_array(&hlt_bool, length);
 }
 DEFINE_PRIM(_ARR,__array_alloc_bool,_I32);
 
 HL_PRIM varray *HL_NAME(__array_alloc_ref)( int length ) {
-	return hl_alloc_array(&hlt_dyn, length);
+	return realtime_alloc_array(&hlt_dyn, length);
 }
 DEFINE_PRIM(_ARR,__array_alloc_ref,_I32);
 
 HL_PRIM varray *HL_NAME(__array_alloc_typed_ref)( int length, hl_type *elementType ) {
 	if (elementType == NULL || !hl_is_ptr(elementType))
 		hl_error("Invalid reference array element type");
-	return hl_alloc_array(elementType, length);
+	return realtime_alloc_array(elementType, length);
 }
 DEFINE_PRIM(_ARR,__array_alloc_typed_ref,_I32 _TYPE);
 
 /* Haxe spelling for array diagnostics; composite types keep HashLink's description. */
 static const uchar *realtime_array_type_name(hl_type *type) {
 	switch (type->kind) {
-	case HI32: return USTR("Int");
-	case HI64: return USTR("Int64");
+	case HI32: return type == &realtime_u32_type ? USTR("UInt32") : USTR("Int");
+	case HI64: return type == &realtime_u64_type ? USTR("UInt64") : USTR("Int64");
 	case HF64: return USTR("Float");
 	case HF32: return USTR("Float32");
+	case HUI8: return type == &realtime_i8_type ? USTR("Int8") : USTR("UInt8");
+	case HUI16: return type == &realtime_i16_type ? USTR("Int16") : USTR("UInt16");
 	case HBOOL: return USTR("Bool");
 	case HBYTES: return USTR("hl.Bytes");
 	case HDYN: return USTR("Dynamic");
@@ -217,7 +291,7 @@ static void realtime_array_retype(varray *array, hl_type *elementType) {
 	for (int i = 0; i < array->size; i++)
 		if (!realtime_array_accepts(elementType, values[i]))
 			realtime_array_retype_mismatch(array, elementType, i, values[i]);
-	varray *storage = hl_alloc_array(elementType, array->capacity > 0 ? array->capacity : 1);
+	varray *storage = realtime_alloc_array(elementType, array->capacity > 0 ? array->capacity : 1);
 	int stride = hl_type_size(elementType);
 	for (int i = 0; i < array->size; i++) {
 		vdynamic *value = values[i];
@@ -230,6 +304,8 @@ static void realtime_array_retype(varray *array, hl_type *elementType) {
 	hl_gc_store_ref(&array->data,storage->data,&hlt_bytes);
 	array->capacity = storage->capacity;
 	array->at = elementType;
+	if (realtime_is_sized_integer(elementType))
+		array->t = &realtime_sized_array_type;
 }
 
 /* String has one fixed runtime layout, but independently loaded modules have distinct
@@ -255,7 +331,7 @@ HL_PRIM varray *HL_NAME(__array_check_cast)( varray *array, hl_type *elementType
 DEFINE_PRIM(_ARR,__array_check_cast,_ARR _TYPE);
 
 static varray *realtime_array_copy(varray *array) {
-	varray *copy = hl_alloc_array(array->at, array->size);
+	varray *copy = realtime_alloc_array(array->at, array->size);
 	if (array->size > 0)
 		hl_gc_copy_values(hl_aptr(copy, vbyte), hl_aptr(array, vbyte), (size_t)array->size * hl_type_size(array->at),array->at);
 	return copy;
@@ -265,7 +341,7 @@ static varray *realtime_array_copy(varray *array) {
 static varray *realtime_array_concat(varray *left, varray *right) {
 	if (!realtime_array_same_storage(left->at, right->at))
 		hl_error("Array.concat element type mismatch");
-	varray *result = hl_alloc_array(left->at, left->size + right->size);
+	varray *result = realtime_alloc_array(left->at, left->size + right->size);
 	int stride = hl_type_size(left->at);
 	if (left->size > 0)
 		hl_gc_copy_values(hl_aptr(result, vbyte), hl_aptr(left, vbyte), (size_t)left->size * stride,left->at);
@@ -290,7 +366,7 @@ static void realtime_array_slice_bounds(varray *array, int *start, int *end) {
 
 static varray *realtime_array_slice(varray *array, int start, int end) {
 	realtime_array_slice_bounds(array, &start, &end);
-	varray *result = hl_alloc_array(array->at, end - start);
+	varray *result = realtime_alloc_array(array->at, end - start);
 	int stride = hl_type_size(array->at);
 	if (end > start)
 		hl_gc_copy_values(hl_aptr(result, vbyte), hl_aptr(array, vbyte) + start * stride, (size_t)(end - start) * stride,array->at);
@@ -299,7 +375,7 @@ static varray *realtime_array_slice(varray *array, int start, int end) {
 
 static varray *realtime_array_splice(varray *array, int position, int length) {
 	if (length < 0 || position > array->size)
-		return hl_alloc_array(array->at, 0);
+		return realtime_alloc_array(array->at, 0);
 	if (position < 0) {
 		position += array->size;
 		if (position < 0) position = 0;
@@ -307,7 +383,7 @@ static varray *realtime_array_splice(varray *array, int position, int length) {
 	if (length > array->size - position)
 		length = array->size - position;
 	if (length < 0) length = 0;
-	varray *removed = hl_alloc_array(array->at, length);
+	varray *removed = realtime_alloc_array(array->at, length);
 	int stride = hl_type_size(array->at);
 	vbyte *values = hl_aptr(array, vbyte);
 	if (length > 0) {
@@ -328,7 +404,7 @@ static bool realtime_string_equal(vstring *left, vstring *right) {
 }
 
 varray *realtime_typed_values(varray *dynamicValues, hl_type *valueType) {
-	varray *result = hl_alloc_array(valueType, dynamicValues->size);
+	varray *result = realtime_alloc_array(valueType, dynamicValues->size);
 	vdynamic **source = hl_aptr(dynamicValues, vdynamic *);
 	int stride = hl_type_size(valueType);
 	for (int i = 0; i < dynamicValues->size; i++) {
@@ -348,32 +424,44 @@ DEFINE_ARRAY_COPY(i32)
 DEFINE_ARRAY_COPY(i64)
 DEFINE_ARRAY_COPY(f64)
 DEFINE_ARRAY_COPY(f32)
+DEFINE_ARRAY_COPY(i8)
+DEFINE_ARRAY_COPY(u8)
+DEFINE_ARRAY_COPY(i16)
+DEFINE_ARRAY_COPY(u16)
+DEFINE_ARRAY_COPY(u32)
+DEFINE_ARRAY_COPY(u64)
 DEFINE_ARRAY_COPY(bytes)
 DEFINE_ARRAY_COPY(bool)
 DEFINE_ARRAY_COPY(ref)
 
 #undef DEFINE_ARRAY_COPY
 
-#define DEFINE_ARRAY_INDEX_OF(SUFFIX, VALUE_TYPE, EQUALS) \
+#define DEFINE_SIZED_INDEX_OF(SUFFIX, VALUE_TYPE, STORAGE_TYPE, EQUALS) \
 HL_PRIM int HL_NAME(__array_index_of_##SUFFIX)( varray *array, VALUE_TYPE value ) { \
-	VALUE_TYPE *values = hl_aptr(array, VALUE_TYPE); \
+	STORAGE_TYPE *values = hl_aptr(array, STORAGE_TYPE); \
 	for (int i = 0; i < array->size; i++) if (EQUALS) return i; \
 	return -1; \
 }
 
-DEFINE_ARRAY_INDEX_OF(i32, int, values[i] == value)
-DEFINE_ARRAY_INDEX_OF(i64, int64_t, values[i] == value)
-DEFINE_ARRAY_INDEX_OF(f64, double, values[i] == value)
-DEFINE_ARRAY_INDEX_OF(f32, float, values[i] == value)
-DEFINE_ARRAY_INDEX_OF(bool, bool, values[i] == value)
-DEFINE_ARRAY_INDEX_OF(bytes, vstring *, realtime_string_equal(values[i], value))
-DEFINE_ARRAY_INDEX_OF(ref, void *, values[i] == value)
+DEFINE_SIZED_INDEX_OF(i32, int, int, values[i] == value)
+DEFINE_SIZED_INDEX_OF(i64, int64_t, int64_t, values[i] == value)
+DEFINE_SIZED_INDEX_OF(f64, double, double, values[i] == value)
+DEFINE_SIZED_INDEX_OF(f32, float, float, values[i] == value)
+DEFINE_SIZED_INDEX_OF(bool, bool, bool, values[i] == value)
+DEFINE_SIZED_INDEX_OF(bytes, vstring *, vstring *, realtime_string_equal(values[i], value))
+DEFINE_SIZED_INDEX_OF(ref, void *, void *, values[i] == value)
+DEFINE_SIZED_INDEX_OF(i8, int, int8_t, values[i] == value)
+DEFINE_SIZED_INDEX_OF(u8, int, uint8_t, values[i] == value)
+DEFINE_SIZED_INDEX_OF(i16, int, int16_t, values[i] == value)
+DEFINE_SIZED_INDEX_OF(u16, int, uint16_t, values[i] == value)
+DEFINE_SIZED_INDEX_OF(u32, int, int, values[i] == value)
+DEFINE_SIZED_INDEX_OF(u64, int64_t, int64_t, values[i] == value)
 
-#undef DEFINE_ARRAY_INDEX_OF
+#undef DEFINE_SIZED_INDEX_OF
 
-#define DEFINE_ARRAY_REMOVE(SUFFIX, VALUE_TYPE, EQUALS) \
+#define DEFINE_SIZED_REMOVE(SUFFIX, VALUE_TYPE, STORAGE_TYPE, EQUALS) \
 HL_PRIM bool HL_NAME(__array_remove_##SUFFIX)( varray *array, VALUE_TYPE value ) { \
-	VALUE_TYPE *values = hl_aptr(array, VALUE_TYPE); \
+	STORAGE_TYPE *values = hl_aptr(array, STORAGE_TYPE); \
 	for (int index = 0; index < array->size; index++) { \
 		if (!(EQUALS)) continue; \
 		int stride = hl_type_size(array->at); \
@@ -387,15 +475,21 @@ HL_PRIM bool HL_NAME(__array_remove_##SUFFIX)( varray *array, VALUE_TYPE value )
 	return false; \
 }
 
-DEFINE_ARRAY_REMOVE(i32, int, values[index] == value)
-DEFINE_ARRAY_REMOVE(i64, int64_t, values[index] == value)
-DEFINE_ARRAY_REMOVE(f64, double, values[index] == value)
-DEFINE_ARRAY_REMOVE(f32, float, values[index] == value)
-DEFINE_ARRAY_REMOVE(bool, bool, values[index] == value)
-DEFINE_ARRAY_REMOVE(bytes, vstring *, realtime_string_equal(values[index], value))
-DEFINE_ARRAY_REMOVE(ref, vdynamic *, values[index] == value)
+DEFINE_SIZED_REMOVE(i32, int, int, values[index] == value)
+DEFINE_SIZED_REMOVE(i64, int64_t, int64_t, values[index] == value)
+DEFINE_SIZED_REMOVE(f64, double, double, values[index] == value)
+DEFINE_SIZED_REMOVE(f32, float, float, values[index] == value)
+DEFINE_SIZED_REMOVE(bool, bool, bool, values[index] == value)
+DEFINE_SIZED_REMOVE(bytes, vstring *, vstring *, realtime_string_equal(values[index], value))
+DEFINE_SIZED_REMOVE(ref, vdynamic *, vdynamic *, values[index] == value)
+DEFINE_SIZED_REMOVE(i8, int, int8_t, values[index] == value)
+DEFINE_SIZED_REMOVE(u8, int, uint8_t, values[index] == value)
+DEFINE_SIZED_REMOVE(i16, int, int16_t, values[index] == value)
+DEFINE_SIZED_REMOVE(u16, int, uint16_t, values[index] == value)
+DEFINE_SIZED_REMOVE(u32, int, int, values[index] == value)
+DEFINE_SIZED_REMOVE(u64, int64_t, int64_t, values[index] == value)
 
-#undef DEFINE_ARRAY_REMOVE
+#undef DEFINE_SIZED_REMOVE
 
 static void realtime_array_reverse(varray *array) {
 	int stride = hl_type_size(array->at);
@@ -411,18 +505,25 @@ DEFINE_ARRAY_REVERSE(i32)
 DEFINE_ARRAY_REVERSE(i64)
 DEFINE_ARRAY_REVERSE(f64)
 DEFINE_ARRAY_REVERSE(f32)
+DEFINE_ARRAY_REVERSE(i8)
+DEFINE_ARRAY_REVERSE(u8)
+DEFINE_ARRAY_REVERSE(i16)
+DEFINE_ARRAY_REVERSE(u16)
+DEFINE_ARRAY_REVERSE(u32)
+DEFINE_ARRAY_REVERSE(u64)
 DEFINE_ARRAY_REVERSE(bytes)
 DEFINE_ARRAY_REVERSE(bool)
 DEFINE_ARRAY_REVERSE(ref)
 
 #undef DEFINE_ARRAY_REVERSE
 
-#define DEFINE_ARRAY_MUTATION(SUFFIX, VALUE_TYPE, RESULT) \
+#define DEFINE_SIZED_MUTATION(SUFFIX, VALUE_TYPE, STORAGE_TYPE, RESULT) \
 HL_PRIM int HL_NAME(__array_push_##SUFFIX)( varray *array, VALUE_TYPE value ) { \
 	if (array->size >= array->capacity) \
 		hl_array_reserve(array, array->size + 1); \
 	array->size++; \
-	hl_gc_copy_values(hl_aptr(array, vbyte) + (array->size - 1) * sizeof(VALUE_TYPE), &value, sizeof(value), array->at); \
+	STORAGE_TYPE stored = (STORAGE_TYPE)value; \
+	hl_gc_copy_values(hl_aptr(array, vbyte) + (array->size - 1) * sizeof(STORAGE_TYPE), &stored, sizeof(stored), array->at); \
 	return array->size; \
 } \
 HL_PRIM int HL_NAME(__array_unshift_##SUFFIX)( varray *array, VALUE_TYPE value ) { \
@@ -431,7 +532,8 @@ HL_PRIM int HL_NAME(__array_unshift_##SUFFIX)( varray *array, VALUE_TYPE value )
 	int stride = hl_type_size(array->at); \
 	hl_gc_move_values(hl_aptr(array, vbyte) + stride, hl_aptr(array, vbyte), (size_t)array->size * stride,array->at); \
 	array->size++; \
-	hl_gc_copy_values(hl_aptr(array, vbyte), &value, sizeof(value), array->at); \
+	STORAGE_TYPE stored = (STORAGE_TYPE)value; \
+	hl_gc_copy_values(hl_aptr(array, vbyte), &stored, sizeof(stored), array->at); \
 	return array->size; \
 } \
 HL_PRIM void HL_NAME(__array_insert_##SUFFIX)( varray *array, int position, VALUE_TYPE value ) { \
@@ -444,12 +546,13 @@ HL_PRIM void HL_NAME(__array_insert_##SUFFIX)( varray *array, int position, VALU
 	vbyte *values = hl_aptr(array, vbyte); \
 	hl_gc_move_values(values + (position + 1) * stride, values + position * stride, (size_t)(array->size - position) * stride,array->at); \
 	array->size++; \
-	hl_gc_copy_values(values + position * sizeof(VALUE_TYPE), &value, sizeof(value), array->at); \
+	STORAGE_TYPE stored = (STORAGE_TYPE)value; \
+	hl_gc_copy_values(values + position * sizeof(STORAGE_TYPE), &stored, sizeof(stored), array->at); \
 } \
 HL_PRIM VALUE_TYPE HL_NAME(__array_pop_##SUFFIX)( varray *array ) { \
 	if (array->size <= 0) \
 		hl_error("Array.pop on an empty array"); \
-	VALUE_TYPE value = ((VALUE_TYPE *)hl_aptr(array, vbyte))[array->size - 1]; \
+	VALUE_TYPE value = (VALUE_TYPE)((STORAGE_TYPE *)hl_aptr(array, vbyte))[array->size - 1]; \
 	array->size--; \
 	hl_gc_clear_values(hl_aptr(array, vbyte) + array->size * hl_type_size(array->at), hl_type_size(array->at),array->at); \
 	return RESULT(array, value); \
@@ -457,7 +560,7 @@ HL_PRIM VALUE_TYPE HL_NAME(__array_pop_##SUFFIX)( varray *array ) { \
 HL_PRIM VALUE_TYPE HL_NAME(__array_shift_##SUFFIX)( varray *array ) { \
 	if (array->size <= 0) \
 		hl_error("Array.shift on an empty array"); \
-	VALUE_TYPE value = ((VALUE_TYPE *)hl_aptr(array, vbyte))[0]; \
+	VALUE_TYPE value = (VALUE_TYPE)((STORAGE_TYPE *)hl_aptr(array, vbyte))[0]; \
 	int stride = hl_type_size(array->at); \
 	array->size--; \
 	hl_gc_move_values(hl_aptr(array, vbyte), hl_aptr(array, vbyte) + stride, (size_t)array->size * stride,array->at); \
@@ -482,15 +585,21 @@ HL_PRIM void HL_NAME(__array_resize_##SUFFIX)( varray *array, int length ) { \
    the element type, as reads through Array<Dynamic> do. Objects are returned unchanged. */
 #define REALTIME_ARRAY_DYNAMIC(array, value) ((value) == NULL ? NULL : hl_make_dyn(&(value), (array)->at))
 
-DEFINE_ARRAY_MUTATION(i32, int, REALTIME_ARRAY_VALUE)
-DEFINE_ARRAY_MUTATION(i64, int64_t, REALTIME_ARRAY_VALUE)
-DEFINE_ARRAY_MUTATION(f64, double, REALTIME_ARRAY_VALUE)
-DEFINE_ARRAY_MUTATION(f32, float, REALTIME_ARRAY_VALUE)
-DEFINE_ARRAY_MUTATION(bytes, vstring *, REALTIME_ARRAY_VALUE)
-DEFINE_ARRAY_MUTATION(bool, bool, REALTIME_ARRAY_VALUE)
-DEFINE_ARRAY_MUTATION(ref, vdynamic *, REALTIME_ARRAY_DYNAMIC)
+DEFINE_SIZED_MUTATION(i32, int, int, REALTIME_ARRAY_VALUE)
+DEFINE_SIZED_MUTATION(i64, int64_t, int64_t, REALTIME_ARRAY_VALUE)
+DEFINE_SIZED_MUTATION(f64, double, double, REALTIME_ARRAY_VALUE)
+DEFINE_SIZED_MUTATION(f32, float, float, REALTIME_ARRAY_VALUE)
+DEFINE_SIZED_MUTATION(i8, int, int8_t, REALTIME_ARRAY_VALUE)
+DEFINE_SIZED_MUTATION(u8, int, uint8_t, REALTIME_ARRAY_VALUE)
+DEFINE_SIZED_MUTATION(i16, int, int16_t, REALTIME_ARRAY_VALUE)
+DEFINE_SIZED_MUTATION(u16, int, uint16_t, REALTIME_ARRAY_VALUE)
+DEFINE_SIZED_MUTATION(u32, int, int, REALTIME_ARRAY_VALUE)
+DEFINE_SIZED_MUTATION(u64, int64_t, int64_t, REALTIME_ARRAY_VALUE)
+DEFINE_SIZED_MUTATION(bytes, vstring *, vstring *, REALTIME_ARRAY_VALUE)
+DEFINE_SIZED_MUTATION(bool, bool, bool, REALTIME_ARRAY_VALUE)
+DEFINE_SIZED_MUTATION(ref, vdynamic *, vdynamic *, REALTIME_ARRAY_DYNAMIC)
 
-#undef DEFINE_ARRAY_MUTATION
+#undef DEFINE_SIZED_MUTATION
 #undef REALTIME_ARRAY_VALUE
 #undef REALTIME_ARRAY_DYNAMIC
 
@@ -521,6 +630,15 @@ vdynamic *realtime_any_read(varray *array, int index) {
 		double wide = *(float *)realtime_any_slot(array, index);
 		return hl_make_dyn(&wide, &hlt_f64);
 	}
+	/* A sized integer boxes as the Int, or the Int64, that holds its value. */
+	int64 value;
+	if (realtime_sized_element(array, index, &value)) {
+		if (array->at == &realtime_u32_type || array->at == &realtime_u64_type)
+			return hl_make_dyn(&value, &hlt_i64);
+		int narrow = (int)value;
+		return hl_make_dyn(&narrow, &hlt_i32);
+	}
+	return hl_make_dyn(realtime_any_slot(array, index), array->at);
 	return hl_make_dyn(realtime_any_slot(array, index), array->at);
 }
 
@@ -665,7 +783,7 @@ HL_PRIM varray *HL_NAME(__array_concat_any)( varray *left, varray *right ) {
 		return HL_NAME(__value_array_concat)(left, right);
 	if (!left_value && !right_value && realtime_array_same_storage(left->at, right->at))
 		return realtime_array_concat(left, right);
-	varray *result = hl_alloc_array(&hlt_dyn, left->size + right->size);
+	varray *result = realtime_alloc_array(&hlt_dyn, left->size + right->size);
 	vdynamic **values = hl_aptr(result, vdynamic *);
 	for (int i = 0; i < left->size; i++) hl_gc_store_ref(&values[i],realtime_any_read(left, i),&hlt_dyn);
 	for (int i = 0; i < right->size; i++) hl_gc_store_ref(&values[left->size + i],realtime_any_read(right, i),&hlt_dyn);
@@ -856,3 +974,82 @@ DEFINE_PRIM(_VOID,__array_resize_f32,_ARR _I32);
 DEFINE_PRIM(_VOID,__array_resize_bytes,_ARR _I32);
 DEFINE_PRIM(_VOID,__array_resize_bool,_ARR _I32);
 DEFINE_PRIM(_VOID,__array_resize_ref,_ARR _I32);
+
+DEFINE_PRIM(_ARR,__array_copy_i8,_ARR);
+DEFINE_PRIM(_ARR,__array_concat_i8,_ARR _ARR);
+DEFINE_PRIM(_ARR,__array_slice_i8,_ARR _I32 _I32);
+DEFINE_PRIM(_ARR,__array_splice_i8,_ARR _I32 _I32);
+DEFINE_PRIM(_I32,__array_index_of_i8,_ARR _I32);
+DEFINE_PRIM(_BOOL,__array_remove_i8,_ARR _I32);
+DEFINE_PRIM(_VOID,__array_reverse_i8,_ARR);
+DEFINE_PRIM(_I32,__array_push_i8,_ARR _I32);
+DEFINE_PRIM(_I32,__array_unshift_i8,_ARR _I32);
+DEFINE_PRIM(_VOID,__array_insert_i8,_ARR _I32 _I32);
+DEFINE_PRIM(_I32,__array_pop_i8,_ARR);
+DEFINE_PRIM(_I32,__array_shift_i8,_ARR);
+DEFINE_PRIM(_VOID,__array_resize_i8,_ARR _I32);
+DEFINE_PRIM(_ARR,__array_copy_u8,_ARR);
+DEFINE_PRIM(_ARR,__array_concat_u8,_ARR _ARR);
+DEFINE_PRIM(_ARR,__array_slice_u8,_ARR _I32 _I32);
+DEFINE_PRIM(_ARR,__array_splice_u8,_ARR _I32 _I32);
+DEFINE_PRIM(_I32,__array_index_of_u8,_ARR _I32);
+DEFINE_PRIM(_BOOL,__array_remove_u8,_ARR _I32);
+DEFINE_PRIM(_VOID,__array_reverse_u8,_ARR);
+DEFINE_PRIM(_I32,__array_push_u8,_ARR _I32);
+DEFINE_PRIM(_I32,__array_unshift_u8,_ARR _I32);
+DEFINE_PRIM(_VOID,__array_insert_u8,_ARR _I32 _I32);
+DEFINE_PRIM(_I32,__array_pop_u8,_ARR);
+DEFINE_PRIM(_I32,__array_shift_u8,_ARR);
+DEFINE_PRIM(_VOID,__array_resize_u8,_ARR _I32);
+DEFINE_PRIM(_ARR,__array_copy_i16,_ARR);
+DEFINE_PRIM(_ARR,__array_concat_i16,_ARR _ARR);
+DEFINE_PRIM(_ARR,__array_slice_i16,_ARR _I32 _I32);
+DEFINE_PRIM(_ARR,__array_splice_i16,_ARR _I32 _I32);
+DEFINE_PRIM(_I32,__array_index_of_i16,_ARR _I32);
+DEFINE_PRIM(_BOOL,__array_remove_i16,_ARR _I32);
+DEFINE_PRIM(_VOID,__array_reverse_i16,_ARR);
+DEFINE_PRIM(_I32,__array_push_i16,_ARR _I32);
+DEFINE_PRIM(_I32,__array_unshift_i16,_ARR _I32);
+DEFINE_PRIM(_VOID,__array_insert_i16,_ARR _I32 _I32);
+DEFINE_PRIM(_I32,__array_pop_i16,_ARR);
+DEFINE_PRIM(_I32,__array_shift_i16,_ARR);
+DEFINE_PRIM(_VOID,__array_resize_i16,_ARR _I32);
+DEFINE_PRIM(_ARR,__array_copy_u16,_ARR);
+DEFINE_PRIM(_ARR,__array_concat_u16,_ARR _ARR);
+DEFINE_PRIM(_ARR,__array_slice_u16,_ARR _I32 _I32);
+DEFINE_PRIM(_ARR,__array_splice_u16,_ARR _I32 _I32);
+DEFINE_PRIM(_I32,__array_index_of_u16,_ARR _I32);
+DEFINE_PRIM(_BOOL,__array_remove_u16,_ARR _I32);
+DEFINE_PRIM(_VOID,__array_reverse_u16,_ARR);
+DEFINE_PRIM(_I32,__array_push_u16,_ARR _I32);
+DEFINE_PRIM(_I32,__array_unshift_u16,_ARR _I32);
+DEFINE_PRIM(_VOID,__array_insert_u16,_ARR _I32 _I32);
+DEFINE_PRIM(_I32,__array_pop_u16,_ARR);
+DEFINE_PRIM(_I32,__array_shift_u16,_ARR);
+DEFINE_PRIM(_VOID,__array_resize_u16,_ARR _I32);
+DEFINE_PRIM(_ARR,__array_copy_u32,_ARR);
+DEFINE_PRIM(_ARR,__array_concat_u32,_ARR _ARR);
+DEFINE_PRIM(_ARR,__array_slice_u32,_ARR _I32 _I32);
+DEFINE_PRIM(_ARR,__array_splice_u32,_ARR _I32 _I32);
+DEFINE_PRIM(_I32,__array_index_of_u32,_ARR _I32);
+DEFINE_PRIM(_BOOL,__array_remove_u32,_ARR _I32);
+DEFINE_PRIM(_VOID,__array_reverse_u32,_ARR);
+DEFINE_PRIM(_I32,__array_push_u32,_ARR _I32);
+DEFINE_PRIM(_I32,__array_unshift_u32,_ARR _I32);
+DEFINE_PRIM(_VOID,__array_insert_u32,_ARR _I32 _I32);
+DEFINE_PRIM(_I32,__array_pop_u32,_ARR);
+DEFINE_PRIM(_I32,__array_shift_u32,_ARR);
+DEFINE_PRIM(_VOID,__array_resize_u32,_ARR _I32);
+DEFINE_PRIM(_ARR,__array_copy_u64,_ARR);
+DEFINE_PRIM(_ARR,__array_concat_u64,_ARR _ARR);
+DEFINE_PRIM(_ARR,__array_slice_u64,_ARR _I32 _I32);
+DEFINE_PRIM(_ARR,__array_splice_u64,_ARR _I32 _I32);
+DEFINE_PRIM(_I32,__array_index_of_u64,_ARR _I64);
+DEFINE_PRIM(_BOOL,__array_remove_u64,_ARR _I64);
+DEFINE_PRIM(_VOID,__array_reverse_u64,_ARR);
+DEFINE_PRIM(_I32,__array_push_u64,_ARR _I64);
+DEFINE_PRIM(_I32,__array_unshift_u64,_ARR _I64);
+DEFINE_PRIM(_VOID,__array_insert_u64,_ARR _I32 _I64);
+DEFINE_PRIM(_I64,__array_pop_u64,_ARR);
+DEFINE_PRIM(_I64,__array_shift_u64,_ARR);
+DEFINE_PRIM(_VOID,__array_resize_u64,_ARR _I32);

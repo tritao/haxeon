@@ -132,6 +132,8 @@ class StringConversion {
 				name: StdlibNames.VALUE_TEXT_OF_NULLABLE_UNSIGNED,
 				bits: TNullable(TInt64)
 			};
+			// Through Dynamic an element is the Int64 of its bits (ADR 0024 decision 5); a known Array<UInt64> prints unsigned.
+			case TArray(TNativeScalar("u64")): {name: StdlibNames.VALUE_TEXT_OF_UNSIGNED_ARRAY, bits: value.type};
 			default: null;
 		};
 		if (unsignedText != null) {

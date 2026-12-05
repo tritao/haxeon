@@ -1021,7 +1021,7 @@ class IrGenerator {
 						default:
 					}
 					var arrayType:IrType = switch iterable.type {
-						case TMap(key, _): Array(lowerType(key));
+						case TMap(key, _): Array(lowerArrayElement(key));
 						default: lowerType(iterable.type);
 					};
 					var elementType = switch iterable.type {
@@ -1522,7 +1522,7 @@ class IrGenerator {
 			valueType:CompilerType):IrValue {
 		var specialized = isSpecializedMap(keyType, valueType),
 			nativeKeyArrayType:IrType = Array(I32),
-			sourceKeyArrayType:IrType = Array(lowerType(keyType));
+			sourceKeyArrayType:IrType = Array(lowerArrayElement(keyType));
 		if (mapEnumName(keyType) == null || isPayloadEnumKey(keyType))
 			return specialized ? lowerSpecializedMapCall(builder, map, "keys", [], keyType, valueType,
 				sourceKeyArrayType) : builder.call(RuntimeType.mapNative(keyType, valueType, "keys"), [map],
@@ -3246,7 +3246,7 @@ class IrGenerator {
 				var element = switch expression.type {
 					case TArray(element): element;
 					default: throw new InternalError("Array literal requires an array type");
-				}, arrayType:IrType = Array(lowerType(element)), array = lowerArrayAllocation(builder, element,
+				}, arrayType:IrType = Array(lowerArrayElement(element)), array = lowerArrayAllocation(builder, element,
 					builder.constInt(values.length)),
 					arrayName = builder.internalName('array-literal');
 				localTypes.set(arrayName, arrayType);
@@ -3290,12 +3290,12 @@ class IrGenerator {
 					case TRange: TInt;
 					default: throw new InternalError("Array comprehension requires an array or iterator iterable");
 				} : mapTypes.key,
-					inputType:IrType = iterator ? lowerType(iterable.type) : Array(lowerType(keyType)),
+					inputType:IrType = iterator ? lowerType(iterable.type) : Array(lowerArrayElement(keyType)),
 					resultElement = switch expression.type {
 					case TArray(element): element;
 					default: throw new InternalError("Array comprehension requires an array result");
 				},
-					resultType:IrType = Array(lowerType(resultElement));
+					resultType:IrType = Array(lowerArrayElement(resultElement));
 				localTypes.set(inputName, inputType);
 				localTypes.set(resultName, resultType);
 				localTypes.set(indexName, I32);
@@ -3441,7 +3441,7 @@ class IrGenerator {
 					case TRange: TInt;
 					default: throw new InternalError("Map comprehension requires an array or iterator iterable");
 				} : sourceMapTypes.key,
-					inputType:IrType = iterator ? lowerType(iterable.type) : Array(lowerType(itemType)),
+					inputType:IrType = iterator ? lowerType(iterable.type) : Array(lowerArrayElement(itemType)),
 					resultTypes:MapTypes = switch expression.type {
 					case TMap(mapKey, mapValue): {key: mapKey, value: mapValue};
 					default: throw new InternalError("Map comprehension requires a map result");
@@ -3815,7 +3815,7 @@ class IrGenerator {
 		var elementType = lowerType(element),
 			comparatorType = lowerType(comparator.type),
 			suffix = Std.string(span.start);
-		var arrayType:IrType = Array(elementType);
+		var arrayType:IrType = Array(lowerArrayElement(element));
 		var comparatorArguments = switch comparatorType {
 			case Function(arguments, _): arguments;
 			default: throw new InternalError("Array.sort comparator must be a function");
@@ -4782,14 +4782,26 @@ class IrGenerator {
 					default: TypeRelations.isReference(element)
 						? lowerType(element) : nullablePrimitive(lowerType(element));
 				}
-			case TArray(element): Array(lowerType(element));
-			case TIterator(element): Iterator(lowerType(element));
+			case TArray(element): Array(lowerArrayElement(element));
+			case TIterator(element): Iterator(lowerArrayElement(element));
 			case TFunction(arguments, result, _): Function([
 				for (argument in arguments)
 					if (!argument.match(TVoid)) lowerType(argument)
 			],
 				lowerType(result));
 			case TAnonymous(name, _): Obj(name);
+		};
+
+	/** The IR type an array keeps `element` as: a sized integer keeps its width and signedness (ADR 0024 decision 7). */
+	function lowerArrayElement(element:CompilerType):IrType
+		return switch TypeRelations.abstractRepresentation(element) {
+			case TNativeScalar("i8"): I8;
+			case TNativeScalar("u8"): U8;
+			case TNativeScalar("i16"): I16;
+			case TNativeScalar("u16"): U16;
+			case TNativeScalar("u32"): U32;
+			case TNativeScalar("u64"): U64;
+			default: lowerType(element);
 		};
 
 	/** An erased generic owner can reference any of its concrete specialized layouts. */
@@ -5124,7 +5136,7 @@ class IrGenerator {
 
 	function lowerArrayAllocation(builder:IrLocalsBuilder, element:CompilerType, length:IrValue):IrValue {
 		var elementType = lowerType(element),
-			arrayType:IrType = Array(elementType);
+			arrayType:IrType = Array(lowerArrayElement(element));
 		if (profile.nativeArrayChecks && RuntimeType.requireArrayName(element) == "ref"
 			&& !IrTypeTools.isDynamic(elementType))
 			return builder.call(IrArrayFactory.NAME, [length], arrayType);

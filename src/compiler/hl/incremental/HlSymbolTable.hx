@@ -643,6 +643,8 @@ class HlSymbolTable {
 					case F32: HlType.F32;
 					case F64: HlType.F64;
 					case Bytes: throw new InternalError('String type must be interned as an object');
+					case I8, U8, I16, U16, U32,
+						U64: throw new InternalError('An integer storage type is only an array element');
 					case RawPtr: HlType.Bytes;
 					case ManagedBytes: throw new InternalError('Managed byte type must be handled by the outer type switch');
 					case Dyn: HlType.Dyn;
@@ -1231,6 +1233,12 @@ class HlSymbolTable {
 			case Bool: "bool";
 			case F32: "f32";
 			case F64: "f64";
+			case I8: "i8";
+			case U8: "u8";
+			case I16: "i16";
+			case U16: "u16";
+			case U32: "u32";
+			case U64: "u64";
 			case Bytes: "bytes";
 			case RawPtr: "raw-pointer";
 			case ManagedBytes: "abstract:realtime_bytes";

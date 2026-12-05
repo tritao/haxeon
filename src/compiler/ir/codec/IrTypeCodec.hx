@@ -8,7 +8,7 @@ import haxe.io.BytesOutput;
 /** Deterministic, strictly validated persistence for IR types. */
 @:nullSafety(Strict)
 class IrTypeCodec {
-	static inline final VERSION = 7;
+	static inline final VERSION = 8;
 	static inline final MAX_DEPTH = 64;
 	static inline final MAX_ARGUMENTS = 0x10000;
 	static inline final MAX_STRING_BYTES = 0x100000;
@@ -95,6 +95,18 @@ class IrTypeCodec {
 				output.writeByte(16);
 			case F32:
 				output.writeByte(17);
+			case I8:
+				output.writeByte(20);
+			case U8:
+				output.writeByte(21);
+			case I16:
+				output.writeByte(22);
+			case U16:
+				output.writeByte(23);
+			case U32:
+				output.writeByte(24);
+			case U64:
+				output.writeByte(25);
 			case Nullable(element):
 				output.writeByte(18);
 				writeType(output, element, depth + 1, erase);
@@ -129,6 +141,12 @@ class IrTypeCodec {
 			case 13: I64;
 			case 16: RawPtr;
 			case 17: F32;
+			case 20: I8;
+			case 21: U8;
+			case 22: I16;
+			case 23: U16;
+			case 24: U32;
+			case 25: U64;
 			case 18: Nullable(readType(input, totalLength, depth + 1));
 			default: throw new InternalError("Unknown IR type tag");
 		};

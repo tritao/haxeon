@@ -17,6 +17,7 @@ import compiler.backend.wasm.WasmTypes.WasmCompositeType;
 import compiler.backend.wasm.WasmTypes.WasmFieldType;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmHeapType;
+import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmRefType;
 import compiler.backend.wasm.WasmTypes.WasmStorageType;
 import compiler.backend.wasm.WasmTypes.WasmSubtype;
@@ -391,8 +392,27 @@ class WasmGcTypePlan {
 			case Abstract(name) if (mapTypes.exists(name)): Ref(nullableType(mapType(name)));
 			// Abstracts and virtual interfaces retain Haxe's existing dispatch metadata and begin as opaque anyrefs.
 			case Dyn, Nullable(_), Abstract(_), Virtual(_): Ref({nullable: true, heap: Any});
+			// An integer storage type's value is held in its compute type; only array storage keeps its width.
+			case I8, U8, I16, U16, U32: I32;
+			case U64: I64;
 		};
 	}
+
+	/** Reads an element of an array that keeps `element`: a packed one sign- or zero-extended as its type says. */
+	public function arrayElementGet(element:IrType):WasmInstruction
+		return switch element {
+			case I8, I16: ArrayGetSigned(arrayStorageType(element));
+			case U8, U16: ArrayGetUnsigned(arrayStorageType(element));
+			default: ArrayGet(arrayStorageType(element));
+		};
+
+	/** How an array's storage keeps `element`: an 8- or 16-bit integer packed, read back signed or unsigned. */
+	public function arrayElementStorage(element:IrType):WasmStorageType
+		return switch element {
+			case I8, U8: I8;
+			case I16, U16: I16;
+			default: Value(valueType(compiler.ir.model.IrTypeTools.valueType(element)));
+		};
 
 	public function boxedPrimitiveType(type:IrType):Int {
 		var key = switch type {
@@ -417,6 +437,12 @@ class WasmGcTypePlan {
 			case Bool: "b";
 			case F32: "f";
 			case F64: "d";
+			case I8: "c";
+			case U8: "C";
+			case I16: "s";
+			case U16: "S";
+			case U32: "u";
+			case U64: "U";
 			case RawPtr: "p";
 			case Bytes: "B";
 			case ManagedBytes: "M";
@@ -812,8 +838,8 @@ class WasmGcTypePlan {
 
 	function defineGenericTypes():Void {
 		for (element in arrayElements) {
-			var plan = arrayPlan(element), wasmElement = valueType(element);
-			setType(plan.storageTypeIndex, true, [], Array({type: Value(wasmElement), mutable: true}));
+			var plan = arrayPlan(element);
+			setType(plan.storageTypeIndex, true, [], Array({type: arrayElementStorage(element), mutable: true}));
 		}
 		if (arrayElements.length != 0) {
 			var wrapper = arrayPlan(arrayElements[0]).wrapperTypeIndex,

@@ -587,7 +587,12 @@ class HlcFunctionLower {
 				if (!inRange(array, index))
 					line('if( (unsigned)${v(index)} >= (unsigned)${v(array)}->size ) hl_array_out_of_bounds(${v(array)},${v(index)});');
 				arrayBounds.prove(array, index);
-				assign(row, 'hl_aptr(${v(array)},${types.cType(typeOf(output))})[${v(index)}]', typeOf(output));
+				var storage = integerStorageCType(body.valueType(array));
+				if (storage == null)
+					assign(row, 'hl_aptr(${v(array)},${types.cType(typeOf(output))})[${v(index)}]', typeOf(output));
+				else
+					assign(row, '(${types.cType(typeOf(output))})hl_aptr(${v(array)},$storage)[${v(index)}]',
+						typeOf(output));
 				if (rawArray(array))
 					arrayBounds.validate(array, index);
 			case IrOpcode.ArraySet:
@@ -600,7 +605,11 @@ class HlcFunctionLower {
 				arrayBounds.prove(array, index);
 				if (rawArray(array))
 					arrayBounds.validate(array, index);
-				store('hl_aptr(${v(array)},${types.cType(typeOf(value))})[${v(index)}]', v(value), typeOf(value));
+				var storage = integerStorageCType(body.valueType(array));
+				if (storage == null)
+					store('hl_aptr(${v(array)},${types.cType(typeOf(value))})[${v(index)}]', v(value), typeOf(value));
+				else
+					line('hl_aptr(${v(array)},$storage)[${v(index)}] = ($storage)${v(value)};');
 			case IrOpcode.ArraySize:
 				var array = body.operand(row, 0);
 				requireArray(array);
@@ -801,6 +810,18 @@ class HlcFunctionLower {
 		line('${v(output)} = $expression;');
 	}
 
+	/** The C type an array of a sized integer keeps its element as, or null for any other array. */
+	static function integerStorageCType(array:IrType):Null<String>
+		return switch array {
+			case Array(I8): "int8_t";
+			case Array(U8): "uint8_t";
+			case Array(I16): "int16_t";
+			case Array(U16): "uint16_t";
+			case Array(U32): "uint32_t";
+			case Array(U64): "uint64_t";
+			default: null;
+		};
+
 	/** The unsigned C type an `I32` or `I64` is read as by the unsigned operations. */
 	function unsignedCType(type:Int):String
 		return types.kind(type) == HlType.I64 ? "uint64" : "unsigned";
@@ -996,7 +1017,12 @@ class HlcFunctionLower {
 		var element = module.slotArgument(native, 1), cType = types.cType(element);
 		// The array was checked before the row (`HlLoweringDecisions.receiverOf`).
 		line('{ varray *a$id = (varray*)$receiver; if( a$id->size < a$id->capacity ) { int n$id = a$id->size;');
-		store('hl_aptr(a$id,$cType)[n$id]', operandAs(row, 1, element), element);
+		// A sized integer's array keeps the element at its own width, as `ArraySet` writes it.
+		var storage = integerStorageCType(body.valueType(body.operand(row, 0)));
+		if (storage == null)
+			store('hl_aptr(a$id,$cType)[n$id]', operandAs(row, 1, element), element);
+		else
+			line('hl_aptr(a$id,$storage)[n$id] = ($storage)${operandAs(row, 1, element)};');
 		line('a$id->size = n$id + 1; ${out}n$id + 1; } else ${out}$slow; }');
 	}
 

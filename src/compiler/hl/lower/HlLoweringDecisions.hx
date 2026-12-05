@@ -6,6 +6,7 @@ import compiler.ir.model.Ir.IrCNativeArgumentMode;
 import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.Ir.IrScalarStorage;
 import compiler.ir.model.Ir.IrType;
+import compiler.ir.model.IrArrayNatives;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrValueId;
@@ -182,14 +183,23 @@ class HlLoweringDecisions {
 				ResultArea;
 			case compiler.ir.passes.scalars.IrHlFrameStorage.AREA_STORE: AreaStore;
 			case compiler.ir.passes.scalars.IrHlFrameStorage.AREA_LOAD: AreaLoad;
-			case "__array_push_i32", "__array_push_i64", "__array_push_f64", "__array_push_f32", "__array_push_bool",
-				"__array_push_bytes",
-				"__array_push_ref": ArrayPush;
 			case "__bytes_get": BytesGet;
 			case "__bytes_try_set": BytesSet;
 			case VALUE_ARRAY_VALIDATE: ValueArrayValidate;
-			default: StringTools.startsWith(name, VALUE_ARRAY_READ) ? ValueArrayRead : Plain;
+			default:
+				if (StringTools.startsWith(name, VALUE_ARRAY_READ))
+					ValueArrayRead;
+				else if (isTypedPush(name))
+					ArrayPush;
+				else
+					Plain;
 		};
+
+	/** Whether `name` is a typed array's push, which every kind has (`IrArrayNatives`). */
+	public static function isTypedPush(name:String):Bool {
+		var parts = IrArrayNatives.parse(name);
+		return parts != null && parts.operation == "push";
+	}
 
 	/** The runtime's value array natives: the check of an element, and its scalar reads, `VALUE_ARRAY_READ` and a width. */
 	public static inline final VALUE_ARRAY_VALIDATE = "__value_array_validate";

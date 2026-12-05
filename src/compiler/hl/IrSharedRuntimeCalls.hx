@@ -1,5 +1,6 @@
 package compiler.hl;
 
+import compiler.hl.lower.HlLoweringDecisions;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.IrBodyBuilder;
@@ -22,17 +23,8 @@ import compiler.ir.model.IrTypeIds;
  */
 class IrSharedRuntimeCalls {
 	/** The runtime functions the HashLink lowering writes a fast path for. */
-	static final shared:Map<String, Bool> = [
-		"__array_push_i32" => true,
-		"__array_push_i64" => true,
-		"__array_push_f64" => true,
-		"__array_push_f32" => true,
-		"__array_push_bool" => true,
-		"__array_push_bytes" => true,
-		"__array_push_ref" => true,
-		"__bytes_get" => true,
-		"__bytes_try_set" => true
-	];
+	static function shared(name:String):Bool
+		return name == "__bytes_get" || name == "__bytes_try_set" || HlLoweringDecisions.isTypedPush(name);
 
 	public static inline final SUFFIX = "$shared:";
 
@@ -42,7 +34,7 @@ class IrSharedRuntimeCalls {
 			|| StringTools.fastCodeAt(name, 1) != "_".code)
 			return false;
 		var at = name.indexOf(SUFFIX);
-		return at > 0 && shared.exists(name.substr(0, at));
+		return at > 0 && shared(name.substr(0, at));
 	}
 
 	/**
@@ -123,7 +115,7 @@ class IrSharedRuntimeCalls {
 			for (block in 0...body.blockCount()) {
 				var row = body.firstRow(block);
 				while (row >= 0) {
-					if (body.opcode(row) == IrOpcode.Call && shared.exists(body.symbol(row).name)) {
+					if (body.opcode(row) == IrOpcode.Call && shared(body.symbol(row).name)) {
 						var call:SharedCall = {
 							name: body.symbol(row).name,
 							signature: IrTypeIds.id(IrType.Function([

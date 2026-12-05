@@ -14,8 +14,10 @@ one its bits. Text prints the unsigned value, and a boxed `UInt32`, or `Null<UIn
 Step 4 is implemented for every sized scalar: arguments, results, class fields and statics, interface methods, function
 types, captured variables and `Null<T>`; a boxed one compares by value with any other number on HashLink too. One gap
 is left: a `UInt32` field read through HashLink's runtime reflection (`Reflect.field`) is boxed as the field is stored,
-a 32-bit Int, so one past 2^31 reads negative. Step 5 is implemented for `Array<Float32>`; `Array<UInt32>` stores
-`Int` elements, and the other sized scalars have no array kind yet.
+a 32-bit Int, so one past 2^31 reads negative. Step 5 is implemented for arrays: every sized scalar is an array kind
+of its own width on every target (decision 7), and an element reads back with its sign. An `Array<UInt64>` whose type is
+known prints its elements unsigned; read through `Dynamic`, each is the `Int64` of its bits (decision 5), and prints as
+one. A map of a sized scalar is still rejected.
 
 ## Context
 

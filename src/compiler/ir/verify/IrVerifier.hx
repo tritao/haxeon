@@ -1530,7 +1530,7 @@ class IrVerifier {
 				expect(index, I32);
 				switch array.type {
 					case Array(element):
-						if (!sameType(out.type, element))
+						if (!sameType(out.type, IrTypeTools.valueType(element)))
 							throw new InternalError('IR array read has the wrong element type');
 					default: throw new InternalError('IR array read requires an Array value');
 				}
@@ -1541,7 +1541,7 @@ class IrVerifier {
 				expect(index, I32);
 				switch array.type {
 					case Array(element):
-						if (!sameType(value.type, element))
+						if (!sameType(value.type, IrTypeTools.valueType(element)))
 							throw new InternalError('IR array write has the wrong element type');
 					default: throw new InternalError('IR array write requires an Array value');
 				}
@@ -1568,7 +1568,7 @@ class IrVerifier {
 			case IteratorNext(out, iterator):
 				require(values, iterator);
 				switch iterator.type {
-					case Iterator(element): expect(out, element);
+					case Iterator(element): expect(out, IrTypeTools.valueType(element));
 					default: throw new InternalError('IR next requires an Iterator value');
 				}
 				if ((switch (out.type) {

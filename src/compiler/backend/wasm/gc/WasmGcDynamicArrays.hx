@@ -5,6 +5,7 @@ import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
+import compiler.ir.model.IrTypeTools;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmModule.WasmModule;
@@ -585,10 +586,21 @@ class WasmGcDynamicArrays {
 		}
 	}
 
-	/** Box a stored element as a dynamic value (`realtime_any_read`). */
+	/**
+	 * Box a stored element as a dynamic value (`realtime_any_read`): a sized integer as the value that holds it, a `UInt32`
+	 * as the Int64 of its value (ADR 0024 decision 5).
+	 */
 	function box(element:IrType, elementLocal:Int):Int {
 		var result = allocateLocal(plan.valueType(Dyn));
-		push(handled(representation.toDynamic(value(element), result, elementLocal)));
+		switch element {
+			case U32:
+				var wide = allocateLocal(plan.valueType(I64));
+				push([LocalGet(elementLocal), I64ExtendI32U, LocalSet(wide)]);
+				push(handled(representation.toDynamic(value(I64), result, wide)));
+			default:
+				push(handled(representation.toDynamic(value(IrTypeTools.valueType(element)), result,
+					elementLocal)));
+		}
 		return result;
 	}
 
@@ -597,7 +609,7 @@ class WasmGcDynamicArrays {
 		var stored = allocateLocal(plan.valueType(element));
 		push(loadStorage(array, element).concat([
 			LocalGet(index),
-			ArrayGet(plan.arrayStorageType(element)),
+			plan.arrayElementGet(element),
 			LocalSet(stored)
 		]));
 		return box(element, stored);
@@ -871,7 +883,8 @@ class WasmGcDynamicArrays {
 		var current = elementType(array);
 		dispatch(current, element -> {
 			var encoded = encode(element, valueLocal, current),
-				arguments = [value(Array(element))].concat([for (_ in extra) value(I32)]).concat([value(element)]);
+				arguments = [value(Array(element))].concat([for (_ in extra) value(I32)])
+					.concat([value(IrTypeTools.valueType(element))]);
 			lower(concrete(operation, element), value(result >= 0 ? I32 : Void), arguments, result,
 				[array].concat(extra).concat([encoded]));
 		});
@@ -922,7 +935,8 @@ class WasmGcDynamicArrays {
 		var current = elementType(array);
 		dispatch(current, element -> {
 			var taken = allocateLocal(plan.valueType(element));
-			lower(concrete(operation, element), value(element), [value(Array(element))], taken, [array]);
+			lower(concrete(operation, element), value(IrTypeTools.valueType(element)), [value(Array(element))], taken,
+				[array]);
 			push([LocalGet(box(element, taken)), LocalSet(result)]);
 		});
 	}

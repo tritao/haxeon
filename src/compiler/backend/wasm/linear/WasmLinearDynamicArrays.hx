@@ -1,10 +1,12 @@
 package compiler.backend.wasm.linear;
 
 import compiler.core.InternalError;
+import compiler.ir.model.IrArrayNatives;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
 import compiler.backend.wasm.WasmLayout;
+import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmModule.WasmModule;
@@ -68,6 +70,8 @@ class WasmLinearDynamicArrays {
 	final module:WasmModule;
 	final program:IrProgram;
 	final elementTypes:Array<IrType>;
+	/** The unboxed storage types this program's arrays can have, in `forStorage` order. */
+	final unboxed:Array<IrType>;
 	final throws:Bool;
 	final helpers:Map<String, Int> = [];
 
@@ -76,6 +80,7 @@ class WasmLinearDynamicArrays {
 		module = context.module;
 		program = context.program;
 		elementTypes = viewedElementTypes(program);
+		unboxed = unboxedStorage(program);
 		throws = WasmModuleSupport.hasExceptions(program);
 	}
 
@@ -91,7 +96,7 @@ class WasmLinearDynamicArrays {
 		if (!uses(program))
 			return [];
 		var result = MESSAGES.copy();
-		for (type in viewedElementTypes(program))
+		for (type in viewedElementTypes(program).concat(unboxedStorage(program)))
 			result.push(staticTypeName(type));
 		for (object in program.objects)
 			result.push(object.name);
@@ -108,6 +113,31 @@ class WasmLinearDynamicArrays {
 			context.dynamicArrays = new WasmLinearDynamicArrays(context);
 		return context.dynamicArrays.emit(name);
 	}
+
+	/**
+	 * Int, Float and Int64 storage, which every program can have, then each other unboxed storage type the program
+	 * allocates an array of: a dynamic view dispatches only on kinds that can exist.
+	 */
+	static function unboxedStorage(program:IrProgram):Array<IrType> {
+		var used:Map<String, Bool> = [];
+		for (native in program.natives) {
+			var parts = IrArrayNatives.parse(native.name);
+			if (parts != null)
+				used.set(IrTypeIdentity.text(parts.element), true);
+		}
+		return ([I32, F64, I64, F32, I8, U8, I16, U16, U32, U64]:Array<IrType>).filter(type -> switch type {
+			case I32, F64, I64: true;
+			default: used.exists(IrTypeIdentity.text(type));
+		});
+	}
+
+	/** The value a dynamic value encodes as for storage `stored`: Float32 narrows the Float it gets. */
+	static function encodedKind(stored:IrType):WasmValueType
+		return switch stored {
+			case F64, F32: F64;
+			case I64, U64: I64;
+			default: I32;
+		};
 
 	/** Element types that `__array_check_cast` and typed reference allocation receive as type values. */
 	static function viewedElementTypes(program:IrProgram):Array<IrType> {
@@ -147,6 +177,13 @@ class WasmLinearDynamicArrays {
 			case I32: "Int";
 			case I64: "Int64";
 			case F64: "Float";
+			case F32: "Float32";
+			case I8: "Int8";
+			case U8: "UInt8";
+			case I16: "Int16";
+			case U16: "UInt16";
+			case U32: "UInt32";
+			case U64: "UInt64";
 			case Bool: "Bool";
 			case Bytes: "String";
 			case Dyn: "Dynamic";
@@ -214,22 +251,27 @@ class WasmLinearDynamicArrays {
 		}
 	}
 
-	/** Dispatch on the storage element type: i32-slot primitives, f64, i64, then references. */
-	function byStorage(builder:WasmFunctionBuilder, elementType:WasmLocalRef, i32:WasmFunctionBuilder->Void,
-			f64:WasmFunctionBuilder->Void, f32:WasmFunctionBuilder->Void,
-			i64:WasmFunctionBuilder->Void, reference:WasmFunctionBuilder->Void, ?result:WasmValueType):Void {
-		isOneOf(builder, elementType, [I32, Bool]);
-		builder.ifElse(i32, builder -> {
-			isOneOf(builder, elementType, [F64]);
-			builder.ifElse(f64, builder -> {
-				isOneOf(builder, elementType, [F32]);
-				builder.ifElse(f32, builder -> {
-					isOneOf(builder, elementType, [I64]);
-					builder.ifElse(i64, reference, result);
-				}, result);
-			}, result);
-		}, result);
+	/**
+	 * Dispatch on the storage element type: `body` runs with each unboxed storage type the program has (Bool with Int's),
+	 * and last with Dyn for reference storage.
+	 */
+	function forStorage(builder:WasmFunctionBuilder, elementType:WasmLocalRef,
+			body:(WasmFunctionBuilder, IrType) -> Void, ?result:WasmValueType):Void {
+		function from(builder:WasmFunctionBuilder, index:Int):Void {
+			if (index == unboxed.length) {
+				body(builder, Dyn);
+				return;
+			}
+			var stored = unboxed[index];
+			isOneOf(builder, elementType, stored.match(I32) ? [I32, Bool] : [stored]);
+			builder.ifElse(builder -> body(builder, stored), builder -> from(builder, index + 1), result);
+		}
+		from(builder, 0);
 	}
+
+	/** The unboxed storage types whose elements take `width` bytes. */
+	function ofWidth(width:Int):Array<IrType>
+		return unboxed.filter(stored -> WasmLayout.arrayStride(stored) == width);
 
 	/** Address of element `index` given its stride local. */
 	static function slotAddress(builder:WasmFunctionBuilder, array:WasmLocalRef, index:WasmLocalRef,
@@ -366,7 +408,7 @@ class WasmLinearDynamicArrays {
 			return module.addFunction(builder.finish());
 		});
 
-	/** Storage stride: eight bytes for Float and Int64 storage, four otherwise. */
+	/** Storage stride: each unboxed storage type's width, four bytes for references. */
 	function stride():Int
 		return helper("__haxeon_array_stride", name -> {
 			var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [I32]}),
@@ -374,8 +416,17 @@ class WasmLinearDynamicArrays {
 				elementType = builder.local("elementType", I32);
 			loadElementType(builder, array);
 			builder.localSet(elementType);
-			isOneOf(builder, elementType, [F64, I64]);
-			builder.ifElse(builder -> builder.i32Const(8), builder -> builder.i32Const(4), I32);
+			for (width in [8, 2, 1]) {
+				var types = ofWidth(width);
+				if (types.length == 0)
+					continue;
+				isOneOf(builder, elementType, types);
+				builder.if_(builder -> {
+					builder.i32Const(width);
+					builder.return_();
+				});
+			}
+			builder.i32Const(4);
 			builder.return_();
 			return module.addFunction(builder.finish());
 		});
@@ -417,52 +468,61 @@ class WasmLinearDynamicArrays {
 					End
 				]);
 			}
-			// A Float32 element boxes as the Float that holds it, as a Float32 value does.
-			function allocateBox(builder:WasmFunctionBuilder, size:Int, stride:Int, ?boxType:IrType):Void {
-				builder.i32Const(size);
+			loadElementType(builder, array);
+			builder.localSet(elementType);
+			forStorage(builder, elementType, (builder, stored) -> {
+				if (stored.match(Dyn)) {
+					builder.localGet(array);
+					builder.emit(I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET));
+					builder.localGet(index);
+					builder.i32Const(4);
+					builder.emit(I32Mul);
+					builder.i32Add();
+					builder.emit(I32Load(0));
+					builder.localSet(boxed);
+					return;
+				}
+				// An element boxes as the value that holds it (ADR 0024 decision 5): a Float32 as a Float, a sized
+				// integer as an Int, a UInt32 as the Int64 of its value and a UInt64 as the Int64 of its bits.
+				var box:Null<IrType> = switch stored {
+					case I32: null;
+					case F32: F64;
+					case I8, U8, I16, U16: I32;
+					case U32, U64: I64;
+					default: stored;
+				};
+				var payload = encodedKind(box == null ? stored : box);
+				builder.i32Const(switch payload {
+					case F64: WasmLayout.DYN_F64_SIZE;
+					case I64: WasmLayout.DYN_I64_SIZE;
+					default: WasmLayout.DYN_I32_SIZE;
+				});
 				builder.call(builder.functionRef(allocator));
 				builder.localTee(boxed);
-				if (boxType == null)
+				// Int storage boxes as its own type, Int or Bool.
+				if (box == null)
 					builder.localGet(elementType);
 				else
-					builder.i32Const(module.runtimeTypeId(boxType));
+					builder.i32Const(module.runtimeTypeId(box));
 				builder.emit(I32Store(0));
 				builder.localGet(boxed);
 				builder.localGet(array);
 				builder.emit(I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET));
 				builder.localGet(index);
-				builder.i32Const(stride);
+				builder.i32Const(WasmLayout.arrayStride(stored));
 				builder.emit(I32Mul);
 				builder.i32Add();
-			}
-			loadElementType(builder, array);
-			builder.localSet(elementType);
-			byStorage(builder, elementType, builder -> {
-				allocateBox(builder, WasmLayout.DYN_I32_SIZE, 4);
-				builder.emit(I32Load(0));
-				builder.emit(I32Store(WasmLayout.DYN_PAYLOAD_OFFSET));
-			}, builder -> {
-				allocateBox(builder, WasmLayout.DYN_F64_SIZE, 8);
-				builder.emit(F64Load(0));
-				builder.emit(F64Store(WasmLayout.DYN_PAYLOAD_OFFSET));
-			}, builder -> {
-				allocateBox(builder, WasmLayout.DYN_F64_SIZE, 4, F64);
-				builder.emit(F32Load(0));
-				builder.emit(F64PromoteF32);
-				builder.emit(F64Store(WasmLayout.DYN_PAYLOAD_OFFSET));
-			}, builder -> {
-				allocateBox(builder, WasmLayout.DYN_I64_SIZE, 8);
-				builder.emit(I64Load(0));
-				builder.emit(I64Store(WasmLayout.DYN_PAYLOAD_OFFSET));
-			}, builder -> {
-				builder.localGet(array);
-				builder.emit(I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET));
-				builder.localGet(index);
-				builder.i32Const(4);
-				builder.emit(I32Mul);
-				builder.i32Add();
-				builder.emit(I32Load(0));
-				builder.localSet(boxed);
+				builder.emit(WasmLinearArrays.arrayLoad(stored, 0));
+				switch stored {
+					case F32: builder.emit(F64PromoteF32);
+					case U32: builder.emit(I64ExtendI32U);
+					default:
+				}
+				builder.emit(switch payload {
+					case F64: F64Store(WasmLayout.DYN_PAYLOAD_OFFSET);
+					case I64: I64Store(WasmLayout.DYN_PAYLOAD_OFFSET);
+					default: I32Store(WasmLayout.DYN_PAYLOAD_OFFSET);
+				});
 			});
 			builder.localGet(boxed);
 			builder.return_();
@@ -502,11 +562,11 @@ class WasmLinearDynamicArrays {
 				builder.emit(I32Load(0));
 			}, I32);
 			builder.localSet(valueType);
-			when([I32, I64], builder -> {
+			when(unboxed.filter(stored -> !stored.match(F64 | F32)), builder -> {
 				isOneOf(builder, valueType, [I32, I64]);
 				builder.return_();
 			});
-			when([F64, F32], builder -> {
+			when(unboxed.filter(stored -> stored.match(F64 | F32)), builder -> {
 				isOneOf(builder, valueType, [I32, I64, F64]);
 				builder.return_();
 			});
@@ -659,7 +719,7 @@ class WasmLinearDynamicArrays {
 		});
 	}
 
-	/** Push the encoded value for the storage kind selected by `byStorage`. */
+	/** Push the encoded value for the storage kind selected by `forStorage`. */
 	function pushEncoded(builder:WasmFunctionBuilder, kind:WasmValueType, reference:Bool, array:WasmLocalRef,
 			value:WasmLocalRef):Void {
 		builder.localGet(array);
@@ -671,47 +731,49 @@ class WasmLinearDynamicArrays {
 	function dispatchEncoded(builder:WasmFunctionBuilder, operation:String, array:WasmLocalRef,
 			before:Array<WasmLocalRef>, value:WasmLocalRef,
 			elementType:WasmLocalRef, ?result:WasmValueType):Void {
-		function call(kind:WasmValueType, reference:Bool, suffix:String):WasmFunctionBuilder->Void
-			return builder -> {
-				var encoded = builder.local('encoded_$suffix', kind);
-				pushEncoded(builder, kind, reference, array, value);
-				builder.localSet(encoded);
-				builder.localGet(array);
-				for (local in before)
-					builder.localGet(local);
-				builder.localGet(encoded);
-				builder.call(builder.functionRef(concrete('__array_${operation}_$suffix')));
-			};
-		byStorage(builder, elementType, call(I32, false, "i32"), call(F64, false, "f64"), builder -> {
-			// Float32 storage takes the Float a dynamic value encodes as, narrowed.
-			var encoded = builder.local("encoded_f32", F32);
-			pushEncoded(builder, F64, false, array, value);
-			builder.emit(F32DemoteF64);
+		forStorage(builder, elementType, (builder, stored) -> {
+			var kind = encodedKind(stored),
+				encoded = builder.local('encoded_${IrArrayNatives.kindOf(stored)}',
+					WasmLinearArrays.elementValue(stored));
+			pushEncoded(builder, kind, stored.match(Dyn), array, value);
+			if (stored.match(F32))
+				builder.emit(F32DemoteF64);
 			builder.localSet(encoded);
 			builder.localGet(array);
 			for (local in before)
 				builder.localGet(local);
 			builder.localGet(encoded);
-			builder.call(builder.functionRef(concrete('__array_${operation}_f32')));
-		}, call(I64, false, "i64"), call(I32, true, "ref"), result);
+			builder.call(builder.functionRef(concrete('__array_${operation}_${IrArrayNatives.kindOf(stored)}')));
+		}, result);
 	}
 
 	/** Call the stride-compatible concrete operation; element bytes are copied without interpretation. */
 	function dispatchStride(builder:WasmFunctionBuilder, operation:String, array:WasmLocalRef,
 			pushArguments:WasmFunctionBuilder->Void,
 			?result:WasmValueType):Void {
-		var strideOf = stride();
+		var strideOf = stride(),
+			width = builder.local("width", I32),
+			widths = [for (candidate in [8, 2, 1]) if (ofWidth(candidate).length > 0) candidate];
 		builder.localGet(array);
 		builder.call(builder.functionRef(strideOf));
-		builder.i32Const(8);
-		builder.emit(I32Eq);
-		builder.ifElse(builder -> {
-			pushArguments(builder);
-			builder.call(builder.functionRef(concrete('__array_${operation}_f64')));
-		}, builder -> {
-			pushArguments(builder);
-			builder.call(builder.functionRef(concrete('__array_${operation}_i32')));
-		}, result);
+		builder.localSet(width);
+		// Each width's operation copies elements of that size; four bytes covers Int, Bool and references.
+		function from(builder:WasmFunctionBuilder, index:Int):Void {
+			var kind = index == widths.length ? "i32" : IrArrayNatives.kindOf(ofWidth(widths[index])[0]);
+			if (index == widths.length) {
+				pushArguments(builder);
+				builder.call(builder.functionRef(concrete('__array_${operation}_$kind')));
+				return;
+			}
+			builder.localGet(width);
+			builder.i32Const(widths[index]);
+			builder.emit(I32Eq);
+			builder.ifElse(builder -> {
+				pushArguments(builder);
+				builder.call(builder.functionRef(concrete('__array_${operation}_$kind')));
+			}, builder -> from(builder, index + 1), result);
+		}
+		from(builder, 0);
 	}
 
 	// Natives.
@@ -848,10 +910,10 @@ class WasmLinearDynamicArrays {
 					raise(builder);
 				});
 			});
-			isOneOf(builder, target, [I32, Bool, F64, F32, I64]);
+			isOneOf(builder, target, [Bool].concat(unboxed));
 			builder.if_(builder -> {
-				isOneOf(builder, target, [F64, I64]);
-				builder.ifElse(builder -> builder.i32Const(8), builder -> builder.i32Const(4), I32);
+				forStorage(builder, target,
+					(builder, stored) -> builder.i32Const(stored.match(Dyn) ? 4 : WasmLayout.arrayStride(stored)), I32);
 				builder.localSet(targetStride);
 				builder.localGet(array);
 				builder.emit(I32Load(WasmLayout.ARRAY_CAPACITY_OFFSET));
@@ -913,34 +975,25 @@ class WasmLinearDynamicArrays {
 								builder -> payload(builder, I32, [F64ConvertI32S]), F64);
 						}, F64);
 					}
-					isOneOf(builder, target, [F64]);
-					builder.ifElse(builder -> {
+					forStorage(builder, target, (builder, stored) -> {
+						if (stored.match(Dyn))
+							return;
 						builder.localGet(slot);
-						wide(builder);
-						builder.emit(F64Store(0));
-					}, builder -> {
-						isOneOf(builder, target, [F32]);
-						builder.ifElse(builder -> {
-							builder.localGet(slot);
-							wide(builder);
-							builder.emit(F32DemoteF64);
-							builder.emit(F32Store(0));
-						}, builder -> {
-							isOneOf(builder, target, [I64]);
-							builder.ifElse(builder -> {
-								builder.localGet(slot);
+						switch encodedKind(stored) {
+							case F64:
+								wide(builder);
+							case I64:
 								isOneOf(builder, valueType, [I64]);
 								builder.ifElse(builder -> payload(builder, I64, []),
 									builder -> payload(builder, I32, [I64ExtendI32S]), I64);
-								builder.emit(I64Store(0));
-							}, builder -> {
-								builder.localGet(slot);
+							default:
 								isOneOf(builder, valueType, [I64]);
 								builder.ifElse(builder -> payload(builder, I64, [I32WrapI64]),
 									builder -> payload(builder, I32, []), I32);
-								builder.emit(I32Store(0));
-							});
-						});
+						}
+						if (stored.match(F32))
+							builder.emit(F32DemoteF64);
+						builder.emit(WasmLinearArrays.arrayStore(stored, 0));
 					});
 				});
 				builder.localGet(array);
@@ -1030,14 +1083,16 @@ class WasmLinearDynamicArrays {
 		}
 		loadElementType(builder, array);
 		builder.localSet(elementType);
-		function encodeInto(kind:WasmValueType, reference:Bool, target:WasmLocalRef):WasmFunctionBuilder->Void
-			return builder -> {
-				pushEncoded(builder, kind, reference, array, value);
-				builder.localSet(target);
+		function encodedLocal(stored:IrType):WasmLocalRef
+			return switch encodedKind(stored) {
+				case F64: encodedF64;
+				case I64: encodedI64;
+				default: encodedI32;
 			};
-		byStorage(builder, elementType, encodeInto(I32, false, encodedI32), encodeInto(F64, false, encodedF64),
-			encodeInto(F64, false, encodedF64), encodeInto(I64, false, encodedI64),
-			encodeInto(I32, true, encodedI32));
+		forStorage(builder, elementType, (builder, stored) -> {
+			pushEncoded(builder, encodedKind(stored), stored.match(Dyn), array, value);
+			builder.localSet(encodedLocal(stored));
+		});
 		builder.localGet(index);
 		builder.i32Const(0);
 		builder.emit(I32LtS);
@@ -1063,19 +1118,13 @@ class WasmLinearDynamicArrays {
 		builder.localSet(strideLocal);
 		slotAddress(builder, array, index, strideLocal);
 		builder.localSet(slot);
-		function store(local:WasmLocalRef, instruction:WasmInstruction):WasmFunctionBuilder->Void
-			return builder -> {
-				builder.localGet(slot);
-				builder.localGet(local);
-				builder.emit(instruction);
-			};
-		byStorage(builder, elementType, store(encodedI32, I32Store(0)), store(encodedF64, F64Store(0)), builder -> {
+		forStorage(builder, elementType, (builder, stored) -> {
 			builder.localGet(slot);
-			builder.localGet(encodedF64);
-			builder.emit(F32DemoteF64);
-			builder.emit(F32Store(0));
-		}, store(encodedI64, I64Store(0)),
-			store(encodedI32, I32Store(0)));
+			builder.localGet(encodedLocal(stored));
+			if (stored.match(F32))
+				builder.emit(F32DemoteF64);
+			builder.emit(WasmLinearArrays.arrayStore(stored, 0));
+		});
 		return module.addFunction(builder.finish());
 	}
 

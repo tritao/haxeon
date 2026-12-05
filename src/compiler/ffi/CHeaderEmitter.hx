@@ -102,6 +102,12 @@ class CHeaderEmitter {
 			case Bool: "Bool";
 			case F32: "Float32";
 			case F64: "Float";
+			case I8: "Int8";
+			case U8: "UInt8";
+			case I16: "Int16";
+			case U16: "UInt16";
+			case U32: "UInt32";
+			case U64: "UInt64";
 			case Bytes: "Bytes";
 			case RawPtr: "RawPtr";
 			case ManagedBytes: "std.bytes.Bytes";

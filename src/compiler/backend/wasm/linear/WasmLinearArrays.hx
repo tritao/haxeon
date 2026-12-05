@@ -1,5 +1,6 @@
 package compiler.backend.wasm.linear;
 
+import compiler.ir.model.IrArrayNatives;
 import compiler.ir.model.Ir.IrType;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
@@ -10,39 +11,56 @@ import compiler.backend.wasm.WasmFunctionBuilder.WasmFunctionBuilder;
 import compiler.backend.wasm.WasmFunctionBuilder.WasmLocalRef;
 
 class WasmLinearArrays {
-	static function arrayLoad(elementType:WasmValueType, offset:Int):WasmInstruction
-		return switch elementType {
+	/** The Wasm value an element of storage type `element` is held in. */
+	public static function elementValue(element:IrType):WasmValueType
+		return switch element {
+			case F64: F64;
+			case F32: F32;
+			case I64 | U64: I64;
+			default: I32;
+		};
+
+	/** Reads an element of storage type `element`, extended to its value as its type says. */
+	public static function arrayLoad(element:IrType, offset:Int):WasmInstruction
+		return switch element {
+			case I8: I32Load8S(offset);
+			case U8: I32Load8U(offset);
+			case I16: I32Load16S(offset);
+			case U16: I32Load16U(offset);
 			case F64: F64Load(offset);
 			case F32: F32Load(offset);
-			case I64: I64Load(offset);
+			case I64 | U64: I64Load(offset);
 			default: I32Load(offset);
 		};
 
-	static function arrayStore(elementType:WasmValueType, offset:Int):WasmInstruction
-		return switch elementType {
+	public static function arrayStore(element:IrType, offset:Int):WasmInstruction
+		return switch element {
+			case I8 | U8: I32Store8(offset);
+			case I16 | U16: I32Store16(offset);
 			case F64: F64Store(offset);
 			case F32: F32Store(offset);
-			case I64: I64Store(offset);
+			case I64 | U64: I64Store(offset);
 			default: I32Store(offset);
 		};
 
-	static function arrayEqual(elementType:WasmValueType):WasmInstruction
-		return switch elementType {
+	static function arrayEqual(element:IrType):WasmInstruction
+		return switch elementValue(element) {
 			case F64: F64Eq;
 			case F32: F32Eq;
 			case I64: I64Eq;
 			default: I32Eq;
 		};
 
-	static function arrayZero(elementType:WasmValueType):WasmInstruction
-		return switch elementType {
+	public static function arrayZero(element:IrType):WasmInstruction
+		return switch elementValue(element) {
 			case F64: F64Const(0.0);
 			case F32: F32Const(0.0);
 			case I64: I64Const(0);
 			default: I32Const(0);
 		};
 
-	public static function addArrayCopy(module:WasmModule, name:String, stride:Int, allocator:Int):Int {
+	public static function addArrayCopy(module:WasmModule, name:String, element:IrType, allocator:Int):Int {
+		var stride = WasmLayout.arrayStride(element);
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [I32]}),
 			source = builder.parameter("source", 0),
 			sourceLength = builder.local("sourceLength", I32),
@@ -155,9 +173,10 @@ class WasmLinearArrays {
 		return module.addFunction(builder.finish());
 	}
 
-	public static function addArrayIndexOf(module:WasmModule, name:String, stride:Int, elementType:WasmValueType,
+	public static function addArrayIndexOf(module:WasmModule, name:String, element:IrType,
 			stringEqual:Null<Int>):Int {
-		var compare = stringEqual == null ? arrayEqual(elementType) : null;
+		var stride = WasmLayout.arrayStride(element), elementType = elementValue(element);
+		var compare = stringEqual == null ? arrayEqual(element) : null;
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, elementType], results: [I32]}),
 			array = builder.parameter("array", 0),
 			searched = builder.parameter("searched", 1),
@@ -180,7 +199,7 @@ class WasmLinearArrays {
 					builder.i32Const(stride);
 					builder.emit(I32Mul);
 					builder.i32Add();
-					builder.emit(arrayLoad(elementType, 0));
+					builder.emit(arrayLoad(element, 0));
 					builder.localGet(searched);
 					builder.emit(stringEqual == null ? compare : Call(stringEqual));
 					builder.if_(builder -> {
@@ -201,7 +220,8 @@ class WasmLinearArrays {
 		return module.addFunction(builder.finish());
 	}
 
-	public static function addArraySlice(module:WasmModule, name:String, stride:Int, allocator:Int):Int {
+	public static function addArraySlice(module:WasmModule, name:String, element:IrType, allocator:Int):Int {
+		var stride = WasmLayout.arrayStride(element);
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32, I32], results: [I32]}),
 			source = builder.parameter("source", 0),
 			startIndex = builder.parameter("startIndex", 1),
@@ -326,7 +346,8 @@ class WasmLinearArrays {
 		return module.addFunction(builder.finish());
 	}
 
-	public static function addArrayConcat(module:WasmModule, name:String, stride:Int, allocator:Int):Int {
+	public static function addArrayConcat(module:WasmModule, name:String, element:IrType, allocator:Int):Int {
+		var stride = WasmLayout.arrayStride(element);
 		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32, I32], results: [I32]},
 			[for (_ in 0...4) {
 				type: I32
@@ -401,8 +422,9 @@ class WasmLinearArrays {
 			]));
 	}
 
-	public static function addArrayPush(module:WasmModule, name:String, stride:Int, elementType:WasmValueType,
+	public static function addArrayPush(module:WasmModule, name:String, element:IrType,
 			allocator:Int):Int {
+		var stride = WasmLayout.arrayStride(element), elementType = elementValue(element);
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, elementType], results: [I32]}),
 			array = builder.parameter("array", 0),
 			value = builder.parameter("value", 1),
@@ -464,7 +486,7 @@ class WasmLinearArrays {
 		builder.emit(I32Mul);
 		builder.i32Add();
 		builder.localGet(value);
-		builder.emit(arrayStore(elementType, 0));
+		builder.emit(arrayStore(element, 0));
 		builder.localGet(array);
 		builder.localGet(length);
 		builder.i32Const(1);
@@ -476,7 +498,8 @@ class WasmLinearArrays {
 		return module.addFunction(builder.finish());
 	}
 
-	public static function addArrayPop(module:WasmModule, name:String, stride:Int, elementType:WasmValueType):Int {
+	public static function addArrayPop(module:WasmModule, name:String, element:IrType):Int {
+		var stride = WasmLayout.arrayStride(element), elementType = elementValue(element);
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [elementType]}),
 			array = builder.parameter("array", 0),
 			length = builder.local("length", I32),
@@ -499,7 +522,7 @@ class WasmLinearArrays {
 			builder.i32Const(stride);
 			builder.emit(I32Mul);
 			builder.i32Add();
-			builder.emit(arrayLoad(elementType, 0));
+			builder.emit(arrayLoad(element, 0));
 			builder.localSet(value);
 			builder.localGet(array);
 			builder.localGet(index);
@@ -510,8 +533,9 @@ class WasmLinearArrays {
 		return module.addFunction(builder.finish());
 	}
 
-	public static function addArrayUnshift(module:WasmModule, name:String, stride:Int, elementType:WasmValueType,
+	public static function addArrayUnshift(module:WasmModule, name:String, element:IrType,
 			allocator:Int):Int {
+		var stride = WasmLayout.arrayStride(element), elementType = elementValue(element);
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, elementType], results: [I32]}),
 			array = builder.parameter("array", 0),
 			value = builder.parameter("value", 1),
@@ -592,8 +616,8 @@ class WasmLinearArrays {
 					builder.i32Const(stride);
 					builder.emit(I32Mul);
 					builder.i32Add();
-					builder.emit(arrayLoad(elementType, 0));
-					builder.emit(arrayStore(elementType, 0));
+					builder.emit(arrayLoad(element, 0));
+					builder.emit(arrayStore(element, 0));
 					builder.emit(Br(1));
 				}, builder -> builder.emit(Br(2)));
 			});
@@ -601,7 +625,7 @@ class WasmLinearArrays {
 		builder.localGet(array);
 		builder.emit(I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET));
 		builder.localGet(value);
-		builder.emit(arrayStore(elementType, 0));
+		builder.emit(arrayStore(element, 0));
 		builder.localGet(array);
 		builder.localGet(length);
 		builder.i32Const(1);
@@ -613,8 +637,9 @@ class WasmLinearArrays {
 		return module.addFunction(builder.finish());
 	}
 
-	public static function addArrayInsert(module:WasmModule, name:String, stride:Int, elementType:WasmValueType,
+	public static function addArrayInsert(module:WasmModule, name:String, element:IrType,
 			allocator:Int):Int {
+		var stride = WasmLayout.arrayStride(element), elementType = elementValue(element);
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32, elementType], results: []}),
 			array = builder.parameter("array", 0),
 			requestedIndex = builder.parameter("requestedIndex", 1),
@@ -722,8 +747,8 @@ class WasmLinearArrays {
 					builder.i32Const(stride);
 					builder.emit(I32Mul);
 					builder.i32Add();
-					builder.emit(arrayLoad(elementType, 0));
-					builder.emit(arrayStore(elementType, 0));
+					builder.emit(arrayLoad(element, 0));
+					builder.emit(arrayStore(element, 0));
 					builder.emit(Br(1));
 				}, builder -> builder.emit(Br(2)));
 			});
@@ -735,7 +760,7 @@ class WasmLinearArrays {
 		builder.emit(I32Mul);
 		builder.i32Add();
 		builder.localGet(value);
-		builder.emit(arrayStore(elementType, 0));
+		builder.emit(arrayStore(element, 0));
 		builder.localGet(array);
 		builder.localGet(length);
 		builder.i32Const(1);
@@ -744,7 +769,8 @@ class WasmLinearArrays {
 		return module.addFunction(builder.finish());
 	}
 
-	public static function addArrayShift(module:WasmModule, name:String, stride:Int, elementType:WasmValueType):Int {
+	public static function addArrayShift(module:WasmModule, name:String, element:IrType):Int {
+		var stride = WasmLayout.arrayStride(element), elementType = elementValue(element);
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [elementType]}),
 			array = builder.parameter("array", 0),
 			length = builder.local("length", I32),
@@ -759,7 +785,7 @@ class WasmLinearArrays {
 		builder.ifElse(builder -> {
 			builder.localGet(array);
 			builder.emit(I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET));
-			builder.emit(arrayLoad(elementType, 0));
+			builder.emit(arrayLoad(element, 0));
 			builder.localSet(value);
 			builder.i32Const(1);
 			builder.localSet(index);
@@ -783,8 +809,8 @@ class WasmLinearArrays {
 						builder.i32Const(stride);
 						builder.emit(I32Mul);
 						builder.i32Add();
-						builder.emit(arrayLoad(elementType, 0));
-						builder.emit(arrayStore(elementType, 0));
+						builder.emit(arrayLoad(element, 0));
+						builder.emit(arrayStore(element, 0));
 						builder.localGet(index);
 						builder.i32Const(1);
 						builder.i32Add();
@@ -804,8 +830,9 @@ class WasmLinearArrays {
 		return module.addFunction(builder.finish());
 	}
 
-	public static function addArrayResize(module:WasmModule, name:String, stride:Int, elementType:WasmValueType,
+	public static function addArrayResize(module:WasmModule, name:String, element:IrType,
 			allocator:Int):Int {
+		var stride = WasmLayout.arrayStride(element);
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32], results: []}),
 			array = builder.parameter("array", 0),
 			newLength = builder.parameter("newLength", 1),
@@ -894,8 +921,8 @@ class WasmLinearArrays {
 						builder.i32Const(stride);
 						builder.emit(I32Mul);
 						builder.i32Add();
-						builder.emit(arrayZero(elementType));
-						builder.emit(arrayStore(elementType, 0));
+						builder.emit(arrayZero(element));
+						builder.emit(arrayStore(element, 0));
 						builder.localGet(cursor);
 						builder.i32Const(1);
 						builder.i32Add();
@@ -911,9 +938,10 @@ class WasmLinearArrays {
 		return module.addFunction(builder.finish());
 	}
 
-	public static function addArrayRemove(module:WasmModule, name:String, stride:Int, elementType:WasmValueType,
+	public static function addArrayRemove(module:WasmModule, name:String, element:IrType,
 			stringEqual:Null<Int>):Int {
-		var compare = stringEqual == null ? arrayEqual(elementType) : null,
+		var stride = WasmLayout.arrayStride(element), elementType = elementValue(element);
+		var compare = stringEqual == null ? arrayEqual(element) : null,
 			builder = new WasmFunctionBuilder(name, {parameters: [I32, elementType], results: [I32]}),
 			array = builder.parameter("array", 0),
 			searched = builder.parameter("searched", 1),
@@ -939,7 +967,7 @@ class WasmLinearArrays {
 					builder.i32Const(stride);
 					builder.emit(I32Mul);
 					builder.i32Add();
-					builder.emit(arrayLoad(elementType, 0));
+					builder.emit(arrayLoad(element, 0));
 					builder.localGet(searched);
 					builder.emit(stringEqual == null ? compare : Call(stringEqual));
 					builder.if_(builder -> {
@@ -983,8 +1011,8 @@ class WasmLinearArrays {
 						builder.i32Const(stride);
 						builder.emit(I32Mul);
 						builder.i32Add();
-						builder.emit(arrayLoad(elementType, 0));
-						builder.emit(arrayStore(elementType, 0));
+						builder.emit(arrayLoad(element, 0));
+						builder.emit(arrayStore(element, 0));
 						builder.localGet(index);
 						builder.i32Const(1);
 						builder.i32Add();
@@ -1009,7 +1037,8 @@ class WasmLinearArrays {
 		return module.addFunction(builder.finish());
 	}
 
-	public static function addArrayReverse(module:WasmModule, name:String, stride:Int, elementType:WasmValueType):Int {
+	public static function addArrayReverse(module:WasmModule, name:String, element:IrType):Int {
+		var stride = WasmLayout.arrayStride(element), elementType = elementValue(element);
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: []}),
 			array = builder.parameter("array", 0),
 			length = builder.local("length", I32),
@@ -1037,7 +1066,7 @@ class WasmLinearArrays {
 					builder.i32Const(stride);
 					builder.emit(I32Mul);
 					builder.i32Add();
-					builder.emit(arrayLoad(elementType, 0));
+					builder.emit(arrayLoad(element, 0));
 					builder.localSet(temporary);
 					builder.localGet(array);
 					builder.emit(I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET));
@@ -1051,8 +1080,8 @@ class WasmLinearArrays {
 					builder.i32Const(stride);
 					builder.emit(I32Mul);
 					builder.i32Add();
-					builder.emit(arrayLoad(elementType, 0));
-					builder.emit(arrayStore(elementType, 0));
+					builder.emit(arrayLoad(element, 0));
+					builder.emit(arrayStore(element, 0));
 					builder.localGet(array);
 					builder.emit(I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET));
 					builder.localGet(right);
@@ -1060,7 +1089,7 @@ class WasmLinearArrays {
 					builder.emit(I32Mul);
 					builder.i32Add();
 					builder.localGet(temporary);
-					builder.emit(arrayStore(elementType, 0));
+					builder.emit(arrayStore(element, 0));
 					builder.localGet(left);
 					builder.i32Const(1);
 					builder.i32Add();
@@ -1076,7 +1105,8 @@ class WasmLinearArrays {
 		return module.addFunction(builder.finish());
 	}
 
-	public static function addArraySplice(module:WasmModule, name:String, stride:Int, allocator:Int):Int {
+	public static function addArraySplice(module:WasmModule, name:String, element:IrType, allocator:Int):Int {
+		var stride = WasmLayout.arrayStride(element);
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32, I32], results: [I32]}),
 			array = builder.parameter("array", 0),
 			requestedStart = builder.parameter("requestedStart", 1),
@@ -1214,7 +1244,8 @@ class WasmLinearArrays {
 		return module.addFunction(builder.finish());
 	}
 
-	public static function addArrayAllocator(module:WasmModule, name:String, stride:Int, allocator:Int):Int {
+	public static function addArrayAllocator(module:WasmModule, name:String, element:IrType, allocator:Int):Int {
+		var stride = WasmLayout.arrayStride(element);
 		var type:WasmFunctionType = {parameters: [I32], results: [I32]};
 		var body:Array<WasmInstruction> = [
 			I32Const(WasmLayout.ARRAY_HEADER_SIZE),
@@ -1224,7 +1255,7 @@ class WasmLinearArrays {
 			I32Const(module.runtimeTypeId(Array(Dyn))),
 			I32Store(0),
 			LocalGet(1),
-			I32Const(module.runtimeTypeId(allocatedElementType(name))),
+			I32Const(module.runtimeTypeId(storageElementType(element))),
 			I32Store(WasmLayout.ARRAY_ELEMENT_TYPE_OFFSET),
 			LocalGet(1),
 			LocalGet(0),
@@ -1241,11 +1272,8 @@ class WasmLinearArrays {
 			Call(allocator),
 			LocalSet(3)
 		];
-		if (name == "__array_alloc_i32"
-			|| name == "__array_alloc_i64"
-			|| name == "__array_alloc_bool"
-			|| name == "__array_alloc_f64"
-			|| name == "__array_alloc_f32")
+		// Primitive storage holds no references: the collector need not scan it.
+		if (!storageElementType(element).match(Dyn))
 			body = body.concat([
 				LocalGet(3),
 				I32Const(WasmLayout.GC_BLOCK_HEADER_SIZE),
@@ -1275,22 +1303,10 @@ class WasmLinearArrays {
 			body));
 	}
 
-	/** Storage element type recorded by each allocator; reference arrays start as dynamic storage. */
-	public static function allocatedElementType(name:String):IrType
-		return switch name {
-			case "__array_alloc_i32": I32;
-			case "__array_alloc_i64": I64;
-			case "__array_alloc_f64": F64;
-			case "__array_alloc_f32": F32;
-			case "__array_alloc_bool": Bool;
-			case "__array_alloc_bytes": Bytes;
-			default: Dyn;
-		};
-
 	/** Element type recorded for storage holding `type` values; references start as dynamic storage. */
 	public static function storageElementType(type:IrType):IrType
 		return switch type {
-			case I32, I64, F64, F32, Bool, Bytes: type;
+			case I32, I64, F64, F32, Bool, Bytes, I8, U8, I16, U16, U32, U64: type;
 			default: Dyn;
 		};
 
@@ -1301,11 +1317,36 @@ class WasmLinearArrays {
 		builder.emit(I32Store(WasmLayout.ARRAY_ELEMENT_TYPE_OFFSET));
 	}
 
-	public static function arrayStrideForNative(name:String):Null<Int>
-		return switch name {
-			case "__array_alloc_f64", "__array_alloc_i64": 8;
-			case "__array_alloc_i32", "__array_alloc_f32", "__array_alloc_bool", "__array_alloc_ref",
-				"__array_alloc_bytes": 4;
+	/**
+	 * The runtime function `__array_<operation>_<kind>` for a typed array kind, defined from its storage type, or null for
+	 * any other name. `stringEqual` gives String equality, which a search of String elements compares with.
+	 */
+	public static function define(module:WasmModule, name:String, symbol:String, allocator:Int,
+			stringEqual:() -> Int):Null<Int> {
+		var parts = IrArrayNatives.parse(symbol);
+		if (parts == null)
+			return null;
+		var element = parts.element,
+			search = (switch element {
+				case Bytes: true;
+				default: false;
+			}) ? stringEqual() : null;
+		return switch parts.operation {
+			case "alloc": addArrayAllocator(module, name, element, allocator);
+			case "copy": addArrayCopy(module, name, element, allocator);
+			case "slice": addArraySlice(module, name, element, allocator);
+			case "concat": addArrayConcat(module, name, element, allocator);
+			case "splice": addArraySplice(module, name, element, allocator);
+			case "index_of": addArrayIndexOf(module, name, element, search);
+			case "remove": addArrayRemove(module, name, element, search);
+			case "push": addArrayPush(module, name, element, allocator);
+			case "unshift": addArrayUnshift(module, name, element, allocator);
+			case "insert": addArrayInsert(module, name, element, allocator);
+			case "resize": addArrayResize(module, name, element, allocator);
+			case "pop": addArrayPop(module, name, element);
+			case "shift": addArrayShift(module, name, element);
+			case "reverse": addArrayReverse(module, name, element);
 			default: null;
 		};
+	}
 }

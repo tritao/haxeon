@@ -97,10 +97,10 @@ class RuntimeType {
 		return switch element {
 			case TAbstract(_, _, representation): arrayName(representation);
 			case TInt: "i32";
-			case TNativeScalar("u32"): "i32";
 			case TInt64: "i64";
 			case TFloat: "f64";
-			case TNativeScalar("f32"): "f32";
+			// A sized scalar's array is a kind of its width (ADR 0024 decision 7).
+			case TNativeScalar(tag = "f32" | "i8" | "u8" | "i16" | "u16" | "u32" | "u64"): tag;
 			case TBool: "bool";
 			case TString: "bytes";
 			// IrGenerator lowers a nullable reference to the reference itself, so Array<Null<String>> holds strings.

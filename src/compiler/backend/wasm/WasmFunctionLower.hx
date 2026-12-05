@@ -26,6 +26,7 @@ import compiler.backend.wasm.WasmRepresentation.WasmLoweringResult;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
+import compiler.backend.wasm.linear.WasmLinearArrays;
 
 /** One open Wasm structured-control instruction, innermost last. */
 private enum StructureFrame {
@@ -1688,7 +1689,7 @@ class WasmFunctionLower {
 						I32Const(stride),
 						I32Mul,
 						I32Add,
-						load(element, 0),
+						WasmLinearArrays.arrayLoad(element, 0),
 						LocalSet(requiredLocal(values, output.id)),
 					]);
 					arrayBody.push(Else);
@@ -1726,54 +1727,104 @@ class WasmFunctionLower {
 						I32Mul,
 						I32Add,
 						LocalGet(requiredLocal(values, value.id)),
-						store(element, 0),
+						WasmLinearArrays.arrayStore(element, 0),
 						Else
 					]);
-					arrayBody = arrayBody.concat([LocalGet(requiredLocal(values, array.id)),
-						I32Load(WasmLayout.ARRAY_LENGTH_OFFSET), LocalSet(context.arrayTemps.len),
+					arrayBody = arrayBody.concat([
+						LocalGet(requiredLocal(values, array.id)),
+						I32Load(WasmLayout.ARRAY_LENGTH_OFFSET),
+						LocalSet(context.arrayTemps.len),
 						LocalGet(requiredLocal(values,
-						index.id)), I32Const(1), I32Add,
-						LocalSet(context.arrayTemps.required), LocalGet(context.arrayTemps.required),
+							index.id)),
+						I32Const(1),
+						I32Add,
+						LocalSet(context.arrayTemps.required),
+						LocalGet(context.arrayTemps.required),
 						LocalGet(requiredLocal(values,
-						array.id)), I32Load(WasmLayout.ARRAY_CAPACITY_OFFSET), I32LeS, If(null), Else,
+							array.id)),
+						I32Load(WasmLayout.ARRAY_CAPACITY_OFFSET),
+						I32LeS,
+						If(null),
+						Else,
 						LocalGet(requiredLocal(values,
-						array.id)), I32Load(WasmLayout.ARRAY_CAPACITY_OFFSET), I32Const(2), I32Mul,
+							array.id)),
+						I32Load(WasmLayout.ARRAY_CAPACITY_OFFSET),
+						I32Const(2),
+						I32Mul,
 						LocalSet(context.arrayTemps.capacity),
-						LocalGet(context.arrayTemps.capacity), LocalGet(context.arrayTemps.required),
-						I32LtS, If(null), LocalGet(context.arrayTemps.required), LocalSet(context.arrayTemps.capacity),
-						End, LocalGet(context.arrayTemps.capacity), I32Const(stride), I32Mul, Call(allocator),
-						LocalSet(context.arrayTemps.data), LocalGet(context.arrayTemps.data),
+						LocalGet(context.arrayTemps.capacity),
+						LocalGet(context.arrayTemps.required),
+						I32LtS,
+						If(null),
+						LocalGet(context.arrayTemps.required),
+						LocalSet(context.arrayTemps.capacity),
+						End,
+						LocalGet(context.arrayTemps.capacity),
+						I32Const(stride),
+						I32Mul,
+						Call(allocator),
+						LocalSet(context.arrayTemps.data),
+						LocalGet(context.arrayTemps.data),
 						LocalGet(requiredLocal(values,
-						array.id)), I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET),
-						LocalGet(context.arrayTemps.len), I32Const(stride), I32Mul, MemoryCopy,
-						LocalGet(requiredLocal(values,
-						array.id)),
-						LocalGet(context.arrayTemps.data), I32Store(WasmLayout.ARRAY_DATA_POINTER_OFFSET),
-						LocalGet(requiredLocal(values,
-						array.id)), LocalGet(context.arrayTemps.capacity),
-						I32Store(WasmLayout.ARRAY_CAPACITY_OFFSET), End, Block(null), Loop(null),
+							array.id)),
+						I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET),
 						LocalGet(context.arrayTemps.len),
-						LocalGet(context.arrayTemps.required), I32LtS, If(null), LocalGet(requiredLocal(values,
-						array.id)), I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET),
-						LocalGet(context.arrayTemps.len), I32Const(stride), I32Mul, I32Add, (switch (element) {
-							case F64:
-								true;
-							default:
-								false;
-						}) ? F64Const(0.0) : I32Const(0), (switch (element) {
-						case F64:
-							true;
-						default:
-							false;
-					}) ? F64Store(0) : I32Store(0), LocalGet(context.arrayTemps.len), I32Const(1),
-						I32Add, LocalSet(context.arrayTemps.len), Br(1), Else, Br(2), End, End, End,
+						I32Const(stride),
+						I32Mul,
+						MemoryCopy,
 						LocalGet(requiredLocal(values,
-						array.id)), I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET), LocalGet(requiredLocal(values,
-						index.id)), I32Const(stride), I32Mul, I32Add, LocalGet(requiredLocal(values,
-						value.id)), store(element,
-						0), LocalGet(requiredLocal(values,
-						array.id)), LocalGet(context.arrayTemps.required), I32Store(WasmLayout.ARRAY_LENGTH_OFFSET),
-						End, End]);
+							array.id)),
+						LocalGet(context.arrayTemps.data),
+						I32Store(WasmLayout.ARRAY_DATA_POINTER_OFFSET),
+						LocalGet(requiredLocal(values,
+							array.id)),
+						LocalGet(context.arrayTemps.capacity),
+						I32Store(WasmLayout.ARRAY_CAPACITY_OFFSET),
+						End,
+						Block(null),
+						Loop(null),
+						LocalGet(context.arrayTemps.len),
+						LocalGet(context.arrayTemps.required),
+						I32LtS,
+						If(null),
+						LocalGet(requiredLocal(values,
+							array.id)),
+						I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET),
+						LocalGet(context.arrayTemps.len),
+						I32Const(stride),
+						I32Mul,
+						I32Add,
+						WasmLinearArrays.arrayZero(element),
+						WasmLinearArrays.arrayStore(element, 0),
+						LocalGet(context.arrayTemps.len),
+						I32Const(1),
+						I32Add,
+						LocalSet(context.arrayTemps.len),
+						Br(1),
+						Else,
+						Br(2),
+						End,
+						End,
+						End,
+						LocalGet(requiredLocal(values,
+							array.id)),
+						I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET),
+						LocalGet(requiredLocal(values,
+							index.id)),
+						I32Const(stride),
+						I32Mul,
+						I32Add,
+						LocalGet(requiredLocal(values,
+							value.id)),
+						WasmLinearArrays.arrayStore(element,
+							0),
+						LocalGet(requiredLocal(values,
+							array.id)),
+						LocalGet(context.arrayTemps.required),
+						I32Store(WasmLayout.ARRAY_LENGTH_OFFSET),
+						End,
+						End
+					]);
 					emit(body, arrayBody);
 				}
 			case ArraySize(output, array):
@@ -1852,8 +1903,13 @@ class WasmFunctionLower {
 				if (emitIfHandled(body, represented)) {} else {
 					var arrayOffset = WasmLayout.ITERATOR_ARRAY_OFFSET,
 						positionOffset = WasmLayout.ITERATOR_POSITION_OFFSET,
-						stride = WasmLayout.arrayStride(output.type),
-						outputLocal = requiredLocal(values,
+						// An iterator walks its array's storage, which a sized integer keeps at its own width.
+						element = switch iterator.type {
+							case Iterator(stored): stored;
+							default: output.type;
+						},
+							stride = WasmLayout.arrayStride(element),
+							outputLocal = requiredLocal(values,
 							output.id);
 					var iteratorBody:Array<WasmInstruction> = [LocalGet(iteratorLocal), I32Eqz, If(null)];
 					iteratorBody = iteratorBody.concat(trapOrThrow(1));
@@ -1899,7 +1955,7 @@ class WasmFunctionLower {
 						I32Const(stride),
 						I32Mul,
 						I32Add,
-						load(output.type, 0)
+						WasmLinearArrays.arrayLoad(element, 0)
 					]);
 					iteratorBody = iteratorBody.concat([
 						LocalSet(outputLocal),

@@ -42,6 +42,12 @@ abstract TypeKey(String) {
 			case ManagedBytes: "managedbytes";
 			case Dyn: "dyn";
 			case TypeRef: "typeref";
+			case I8: "i8";
+			case U8: "u8";
+			case I16: "i16";
+			case U16: "u16";
+			case U32: "u32";
+			case U64: "u64";
 			case Nullable(element): "nullable(" + text(element) + ")";
 			case Array(element): "array(" + text(element) + ")";
 			case Iterator(element): "iterator(" + text(element) + ")";

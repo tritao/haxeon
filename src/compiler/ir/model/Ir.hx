@@ -12,6 +12,18 @@ enum IrType {
 	F64;
 	Bytes;
 
+	/**
+	 * Integers kept at a width other than their compute type's, or read unsigned: storage types, only an array's element
+	 * (ADR 0024 decision 7), and so an iterator's over it. A value read from one is held in its compute type, `I64` for `U64` and `I32` for the others,
+	 * sign- or zero-extended as the type says; a value stored into one is already in its range.
+	 */
+	I8;
+	U8;
+	I16;
+	U16;
+	U32;
+	U64;
+
 	/** Unmanaged address carried in one target pointer register. */
 	RawPtr;
 

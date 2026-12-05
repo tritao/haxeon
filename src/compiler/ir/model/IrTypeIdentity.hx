@@ -26,13 +26,17 @@ class IrTypeIdentity {
 	/** Whether two types have the same identity (the same `text`), compared without building either text. */
 	public static function same(a:IrType, b:IrType):Bool
 		return switch [a, b] {
-			case [Void, Void], [I32, I32], [I64, I64], [Bool, Bool], [F32, F32], [F64, F64], [Bytes, Bytes], [
-				RawPtr,
-				RawPtr
-			], [
-				ManagedBytes,
-				ManagedBytes
+			case [Void, Void], [I32, I32], [I64, I64], [Bool, Bool], [F32, F32], [F64, F64], [Bytes, Bytes], [I8, I8], [
+				U8,
+				U8
 			],
+				[I16, I16], [U16, U16], [U32, U32], [U64, U64], [
+					RawPtr,
+					RawPtr
+				], [
+					ManagedBytes,
+					ManagedBytes
+				],
 				[
 					Dyn,
 					Dyn
@@ -97,6 +101,18 @@ class IrTypeIdentity {
 				out.add("Dyn");
 			case TypeRef:
 				out.add("TypeRef");
+			case I8:
+				out.add("I8");
+			case U8:
+				out.add("U8");
+			case I16:
+				out.add("I16");
+			case U16:
+				out.add("U16");
+			case U32:
+				out.add("U32");
+			case U64:
+				out.add("U64");
 			case Nullable(element):
 				wrapped(out, "Nullable(", element);
 			case Array(element):

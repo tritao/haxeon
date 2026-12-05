@@ -26,6 +26,40 @@ class IrTypeTools {
 			default: null;
 		};
 
+	/**
+	 * The type a value of `type` is held in: a storage type's compute type (`I64` for `U64`, `I32` for the other integer
+	 * storage types), any other type itself.
+	 */
+	public static function valueType(type:IrType):IrType
+		return switch type {
+			case I8, U8, I16, U16, U32: I32;
+			case U64: I64;
+			default: type;
+		};
+
+	/** Whether `type` is an integer storage type, which only an array's element is. */
+	public static function isIntegerStorage(type:IrType):Bool
+		return switch type {
+			case I8, U8, I16, U16, U32, U64: true;
+			default: false;
+		};
+
+	/** The bytes an integer storage type keeps, and whether a read sign-extends it. */
+	public static function storageBytes(type:IrType):Int
+		return switch type {
+			case I8, U8: 1;
+			case I16, U16: 2;
+			case U32: 4;
+			case U64: 8;
+			default: throw new InternalError('$type is not an integer storage type');
+		};
+
+	public static function storageSigned(type:IrType):Bool
+		return switch type {
+			case I8, I16: true;
+			default: false;
+		};
+
 	/** The type with every `Nullable` replaced by `Dyn`, which is what backends without a nullable representation use. */
 	public static function erase(type:IrType):IrType
 		return switch type {

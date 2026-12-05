@@ -7,6 +7,7 @@ import compiler.hl.lower.HlLoweringDecisions.HlCallKind;
 import compiler.hl.lower.HlLoweringDecisions.InlineValueSlot;
 import compiler.hl.lower.HlLoweringDecisions.CValueCode;
 import compiler.hl.lower.HlLoweringDecisions.DirectCNative;
+import compiler.ir.model.IrArrayNatives;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
@@ -1117,6 +1118,20 @@ class HlLower {
 		instructions.push(HlInstruction.UnsafeCast(destination, type));
 	}
 
+	static function arrayStorageElement(array:IrType):IrType
+		return switch array {
+			case Array(element): element;
+			default: throw new InternalError('Expected an array, got $array');
+		};
+
+	/** The HashLink register type an 8- or 16-bit array element is read and written through, or null for any other array. */
+	function narrowArrayStorage(array:IrType):Null<Int>
+		return switch array {
+			case Array(I8 | U8): internNativeStorage(I32, {size: 1, signed: false});
+			case Array(I16 | U16): internNativeStorage(I32, {size: 2, signed: false});
+			default: null;
+		};
+
 	static function rawArrayShift(array:IrType):Null<Int>
 		return switch array {
 			case Array(I32): 2;
@@ -1914,16 +1929,42 @@ class HlLower {
 					instructions.push(HlInstruction.FieldSet(receiver, field, source));
 				}
 			case IrOpcode.ArrayGet:
-				var array = body.operand(row, 0), index = body.operand(row, 1);
-				instructions.push(HlInstruction.ArrayGet(defineRegister(output, registers, registerTypes),
-					requireRegister(array, registers), requireRegister(index, registers)));
+				var array = body.operand(row, 0),
+					index = body.operand(row, 1),
+					destination = defineRegister(output, registers, registerTypes),
+					narrow = narrowArrayStorage(body.valueType(array));
+				if (narrow == null)
+					instructions.push(HlInstruction.ArrayGet(destination, requireRegister(array, registers),
+						requireRegister(index, registers)));
+				else {
+					// HashLink reads an element at the register's width: read it narrow, then extend it as its type says.
+					var stored = temporaryRegisterType(narrow, registerTypes),
+						element = arrayStorageElement(body.valueType(array));
+					instructions.push(HlInstruction.ArrayGet(stored, requireRegister(array, registers),
+						requireRegister(index, registers)));
+					instructions.push(HlInstruction.ToInt(destination, stored));
+					if (compiler.ir.model.IrTypeTools.storageSigned(element)) {
+						var shift = temporaryRegister(IrType.I32, registerTypes);
+						instructions.push(HlInstruction.LoadInt(shift,
+							internInt(32 - compiler.ir.model.IrTypeTools.storageBytes(element) * 8)));
+						instructions.push(HlInstruction.ShiftLeft(destination, destination, shift));
+						instructions.push(HlInstruction.ShiftRight(destination, destination, shift));
+					}
+				}
 				if (rawArrayShift(body.valueType(array)) != null) {
 					arrayBounds.prove(array, index);
 					arrayBounds.validate(array, index);
 				}
 			case IrOpcode.ArraySet:
 				var array = body.operand(row, 0), index = body.operand(row, 1), value = body.operand(row, 2);
-				if (rawArrayShift(body.valueType(array)) != null)
+				var narrow = narrowArrayStorage(body.valueType(array));
+				if (narrow != null) {
+					// A value is in its element's range already; the write keeps its low bytes.
+					var stored = temporaryRegisterType(narrow, registerTypes);
+					instructions.push(HlInstruction.ToInt(stored, requireRegister(value, registers)));
+					instructions.push(HlInstruction.ArraySet(requireRegister(array, registers),
+						requireRegister(index, registers), stored));
+				} else if (rawArrayShift(body.valueType(array)) != null)
 					lowerRawArrayWrite(array, index, requireRegister(value, registers), instructions, registers,
 						registerTypes);
 				else
@@ -3024,13 +3065,25 @@ class HlLower {
 			instructions.push(HlInstruction.LoadInt(one, internInt(1)));
 			instructions.push(HlInstruction.Add(destination, size, one));
 			instructions.push(HlInstruction.FieldSet(header, 1, destination));
-			// OSetref performs the managed store/write barrier without OSetArray's native bounds helper.
 			var data = temporaryRegister(IrType.RawPtr, registerTypes);
-			var slot = temporaryRegisterType(internReference(body.valueType(body.operand(row, 1))), registerTypes);
 			instructions.push(HlInstruction.RefData(data, args[0]));
-			instructions.push(HlInstruction.UnsafeCast(slot, data));
-			instructions.push(HlInstruction.RefOffset(slot, slot, size));
-			instructions.push(HlInstruction.Setref(slot, args[1]));
+			var parts = IrArrayNatives.parse(name);
+			switch parts == null ? null : parts.element {
+				// An 8- or 16-bit element is written at its byte offset; it holds no reference to record.
+				case I8 | U8:
+					instructions.push(HlInstruction.SetI8(data, size, args[1]));
+				case I16 | U16:
+					var offset = temporaryRegister(IrType.I32, registerTypes);
+					instructions.push(HlInstruction.Add(offset, size, size));
+					instructions.push(HlInstruction.SetI16(data, offset, args[1]));
+				default:
+					// OSetref performs the managed store/write barrier without OSetArray's native bounds helper.
+					var slot = temporaryRegisterType(internReference(body.valueType(body.operand(row, 1))),
+						registerTypes);
+					instructions.push(HlInstruction.UnsafeCast(slot, data));
+					instructions.push(HlInstruction.RefOffset(slot, slot, size));
+					instructions.push(HlInstruction.Setref(slot, args[1]));
+			}
 		} else {
 			var data = temporaryRegister(IrType.RawPtr, registerTypes);
 			instructions.push(HlInstruction.FieldGet(size, header, 1));

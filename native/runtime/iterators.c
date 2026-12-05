@@ -81,6 +81,11 @@ HL_PRIM int HL_NAME(__iterator_next_i32)(realtime_iterator *iterator) {
 	hl_type *type = iterator->values->at;
 	if (type->kind == HI32)
 		return hl_aptr(iterator->values, int)[iterator->position++];
+	int64 sized;
+	if (realtime_sized_element(iterator->values, iterator->position, &sized)) {
+		iterator->position++;
+		return (int)sized;
+	}
 	void *source = hl_aptr(iterator->values, vbyte) + (size_t)iterator->position++ * (size_t)hl_type_size(type);
 	return hl_dyn_casti(source, type, &hlt_i32);
 }

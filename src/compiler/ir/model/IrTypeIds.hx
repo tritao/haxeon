@@ -12,7 +12,7 @@ import sys.thread.Mutex;
 @:nullSafety(Strict)
 class IrTypeIds {
 	/** The types without parts have the first ids, in `simpleId`'s order, so most lookups take neither the lock nor a hash. */
-	static inline final SIMPLE_COUNT = 11;
+	static inline final SIMPLE_COUNT = 17;
 
 	@:processWide("interned types: a type always denotes the same id, and the table only grows")
 	static final ids = simpleIds();
@@ -69,11 +69,17 @@ class IrTypeIds {
 			case ManagedBytes: 8;
 			case Dyn: 9;
 			case TypeRef: 10;
+			case I8: 11;
+			case U8: 12;
+			case I16: 13;
+			case U16: 14;
+			case U32: 15;
+			case U64: 16;
 			default: -1;
 		};
 
 	static function simpleTypes():Array<IrType>
-		return [Void, I32, I64, Bool, F32, F64, Bytes, RawPtr, ManagedBytes, Dyn, TypeRef];
+		return [Void, I32, I64, Bool, F32, F64, Bytes, RawPtr, ManagedBytes, Dyn, TypeRef, I8, U8, I16, U16, U32, U64];
 
 	static function simpleIds():IrTypeMap<Int> {
 		var map = new IrTypeMap<Int>(), types = simpleTypes();

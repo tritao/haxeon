@@ -7,6 +7,7 @@ import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrTerminator;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
+import compiler.ir.model.IrArrayNatives;
 import compiler.ir.model.IrFieldStorage;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrTypeIdentity;
@@ -270,11 +271,12 @@ class IrInterpreter {
 				null;
 			case ArrayGet(_, array, index): arrayGet(value(values, array), Std.int(value(values, index)));
 			case ArraySet(array, index, input):
-				var initial = switch array.type {
-					case Array(element): defaultValue(element);
-					default: null;
+				var element = switch array.type {
+					case Array(element): element;
+					default: Dyn;
 				};
-				arraySet(value(values, array), Std.int(value(values, index)), value(values, input), initial);
+				arraySet(value(values, array), Std.int(value(values, index)), stored(element, value(values, input)),
+					defaultValue(element));
 				null;
 			case ArraySize(_, array): interpArray(value(values, array)).values.length;
 			case IteratorNew(_, array): new InterpIterator(interpArray(value(values, array)));
@@ -483,6 +485,9 @@ class IrInterpreter {
 				&& closure.nativeName == expected.nativeName ? closure.receiver : null;
 		}
 		var name = runtimeSymbols.get(declared) ?? declared;
+		var typed = IrArrayNatives.parse(name);
+		if (typed != null)
+			return typedArrayNative(typed.operation, typed.element, arguments);
 		if (StringTools.startsWith(name, "__map_string_"))
 			return executeStringMap(name, arguments);
 
@@ -541,48 +546,10 @@ class IrInterpreter {
 					cast(arguments[1], InterpTypeRef).type);
 			case "__array_check_cast":
 				checkArrayCast(arguments[0], cast(arguments[1], InterpTypeRef).type);
-			case "__array_alloc_i32", "__array_alloc_i64", "__array_alloc_bool", "__array_alloc_f64",
-				"__array_alloc_f32",
-				"__array_alloc_bytes", "__array_alloc_ref":
-				new InterpArray([for (_ in 0...Std.int(arguments[0])) null], Std.int(arguments[0]) + 8);
-			case "__array_index_of_i32", "__array_index_of_bool", "__array_index_of_f64", "__array_index_of_f32",
-				"__array_index_of_bytes",
-				"__array_index_of_ref":
-				interpArray(arguments[0]).values.indexOf(arguments[1]);
 			case "__array_join_bytes":
 				interpArray(arguments[0]).values.join(Std.string(arguments[1]));
-			case "__array_copy_i32", "__array_copy_i64", "__array_copy_bool", "__array_copy_f64", "__array_copy_f32",
-				"__array_copy_bytes",
-				"__array_copy_ref", "__array_copy_any":
-				var source = interpArray(arguments[0]);
-				new InterpArray(source.values.copy(), source.capacity, source.elementType);
-			case "__array_slice_i32", "__array_slice_i64", "__array_slice_bool", "__array_slice_f64",
-				"__array_slice_f32",
-				"__array_slice_bytes", "__array_slice_ref",
-				"__array_slice_any":
-				var source = interpArray(arguments[0]),
-					sliced = source.values.slice(Std.int(arguments[1]), Std.int(arguments[2]));
-				new InterpArray(sliced, sliced.length + 8, source.elementType);
-			case "__array_concat_i32", "__array_concat_i64", "__array_concat_bool", "__array_concat_f64",
-				"__array_concat_f32",
-				"__array_concat_bytes", "__array_concat_ref",
-				"__array_concat_any":
-				var left = interpArray(arguments[0]),
-					right = interpArray(arguments[1]);
-				new InterpArray(left.values.concat(right.values), left.values.length + right.values.length + 8,
-					left.elementType);
-			case "__array_push_i32", "__array_push_i64", "__array_push_bool", "__array_push_f64", "__array_push_f32",
-				"__array_push_bytes",
-				"__array_push_ref":
-				var pushed = interpArray(arguments[0]);
-				pushed.values.push(arguments[1]);
-				pushed.capacity = pushed.values.length + 8;
-				pushed.values.length;
-			case "__array_pop_i32", "__array_pop_i64", "__array_pop_bool", "__array_pop_f64", "__array_pop_f32",
-				"__array_pop_bytes",
-				"__array_pop_ref":
-				var popped = interpArray(arguments[0]);
-				popped.values.length == 0 ? null : popped.values.pop();
+			case "__array_copy_any", "__array_slice_any", "__array_concat_any":
+				typedArrayNative(name.substring("__array_".length, name.lastIndexOf("_")), Dyn, arguments);
 			case "__string_length":
 				if (arguments[0] == null)
 					throw "Null access .length";
@@ -949,6 +916,46 @@ class IrInterpreter {
 		value.fields.set(name, input);
 	}
 
+	/** The typed array function `operation` of an array that keeps `element` (`IrArrayNatives`). */
+	function typedArrayNative(operation:String, element:IrType, arguments:Array<Dynamic>):Dynamic
+		return switch operation {
+			case "alloc":
+				new InterpArray([for (_ in 0...Std.int(arguments[0])) null], Std.int(arguments[0]) + 8);
+			case "index_of":
+				interpArray(arguments[0]).values.indexOf(arguments[1]);
+			case "copy":
+				var source = interpArray(arguments[0]);
+				new InterpArray(source.values.copy(), source.capacity, source.elementType);
+			case "slice":
+				var source = interpArray(arguments[0]),
+					sliced = source.values.slice(Std.int(arguments[1]), Std.int(arguments[2]));
+				new InterpArray(sliced, sliced.length + 8, source.elementType);
+			case "concat":
+				var left = interpArray(arguments[0]),
+					right = interpArray(arguments[1]);
+				new InterpArray(left.values.concat(right.values), left.values.length + right.values.length + 8,
+					left.elementType);
+			case "push":
+				var pushed = interpArray(arguments[0]);
+				pushed.values.push(stored(element, arguments[1]));
+				pushed.capacity = pushed.values.length + 8;
+				pushed.values.length;
+			case "pop":
+				var popped = interpArray(arguments[0]);
+				popped.values.length == 0 ? null : popped.values.pop();
+			default: throw 'IR interpreter cannot execute array operation "$operation"';
+		};
+
+	/** `value` as an array that keeps `element` holds it: an 8- or 16-bit integer wraps to its width and sign. */
+	static function stored(element:IrType, value:Dynamic):Dynamic
+		return switch element {
+			case I8: (Std.int(value) << 24) >> 24;
+			case U8: Std.int(value) & 0xFF;
+			case I16: (Std.int(value) << 16) >> 16;
+			case U16: Std.int(value) & 0xFFFF;
+			default: value;
+		};
+
 	function arrayGet(array:Dynamic, index:Int):Dynamic {
 		var value = interpArray(array);
 		if (index < 0 || index >= value.values.length)
@@ -1004,8 +1011,8 @@ class IrInterpreter {
 
 	static function defaultValue(type:compiler.ir.model.Ir.IrType):Dynamic
 		return switch type {
-			case I32, EnumTag(_): 0;
-			case I64: haxe.Int64.ofInt(0);
+			case I32, EnumTag(_), I8, U8, I16, U16, U32: 0;
+			case I64, U64: haxe.Int64.ofInt(0);
 			case Bool: false;
 			case F32, F64: 0.0;
 			default: null;

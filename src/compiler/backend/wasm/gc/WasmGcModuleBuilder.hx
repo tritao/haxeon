@@ -7,6 +7,7 @@ import compiler.backend.wasm.WasmValueLayout;
 import compiler.backend.wasm.WasmFlattenValueFields;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.MemoryContract.MemoryContractCodec;
+import compiler.ir.model.IrArrayNatives;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
@@ -888,47 +889,11 @@ class WasmGcModuleBuilder {
 			return true;
 		if (WasmGcValueArrays.supports(name) || compiler.backend.wasm.WasmFunctionLower.isInt64Native(name))
 			return true;
-		if (WasmModuleSupport.mapNativeParts(name) != null || WasmGcDynamicArrays.isOperation(name))
+		if (WasmModuleSupport.mapNativeParts(name) != null || IrArrayNatives.parse(name) != null
+			|| WasmGcDynamicArrays.isOperation(name))
 			return true;
 		return switch name {
-			case "__array_alloc_i32", "__array_alloc_i64", "__array_alloc_bool", "__array_alloc_f64",
-				"__array_alloc_f32",
-				"__array_alloc_bytes", "__array_alloc_ref",
-				"__array_push_i32", "__array_push_i64", "__array_copy_i32", "__array_copy_i64", "__array_copy_bool",
-				"__array_copy_f64", "__array_copy_f32", "__array_copy_bytes",
-				"__array_copy_ref", "__array_concat_i32", "__array_concat_i64", "__array_concat_bool",
-				"__array_concat_f64", "__array_concat_f32", "__array_concat_bytes",
-				"__array_concat_ref", "__array_pop_i32", "__array_pop_bool", "__array_pop_f64", "__array_pop_f32",
-				"__array_pop_i64",
-				"__array_pop_bytes", "__array_pop_ref",
-				"__array_reverse_i32", "__array_reverse_i64", "__array_reverse_bool", "__array_reverse_f64",
-				"__array_reverse_f32",
-				"__array_reverse_bytes", "__array_reverse_ref",
-				"__array_push_bool", "__array_push_f64", "__array_push_f32", "__array_push_bytes", "__array_push_ref",
-				"__array_unshift_i32", "__array_unshift_i64",
-				"__array_unshift_bool", "__array_unshift_f64", "__array_unshift_f32", "__array_unshift_bytes",
-				"__array_unshift_ref",
-				"__array_resize_i32", "__array_resize_i64",
-				"__array_resize_bool", "__array_resize_f64", "__array_resize_f32", "__array_insert_i32",
-				"__array_insert_bool",
-				"__array_insert_f64", "__array_insert_f32", "__array_insert_bytes",
-				"__array_insert_ref", "__array_insert_i64", "__array_resize_bytes", "__array_resize_ref",
-				"__array_shift_i32", "__array_shift_i64",
-				"__array_shift_bool", "__array_shift_f64", "__array_shift_f32", "__array_shift_bytes",
-				"__array_shift_ref",
-				"__array_splice_i32", "__array_splice_bool",
-				"__array_splice_f64", "__array_splice_f32", "__array_splice_bytes", "__array_splice_ref",
-				"__array_splice_i64",
-				"__array_remove_i32", "__array_remove_i64",
-				"__array_remove_bool", "__array_remove_f64", "__array_remove_f32", "__array_remove_bytes",
-				"__array_remove_ref",
-				"__array_index_of_i32", "__array_index_of_i64",
-				"__array_index_of_bool", "__array_index_of_f64", "__array_index_of_f32", "__array_index_of_bytes",
-				"__array_index_of_ref",
-				"__array_slice_i32", "__array_slice_i64",
-				"__array_slice_bool", "__array_slice_f64", "__array_slice_f32", "__array_slice_bytes",
-				"__array_slice_ref",
-				"__array_join_bytes", "__math_ceil", "__math_floor",
+			case "__array_join_bytes", "__math_ceil", "__math_floor",
 				"__math_pow", "__math_cos", "__math_sin", "__math_tan", "__math_sqrt", "__math_abs", "__math_min",
 				"__math_max", "__math_atan2",
 				"__math_fmod", "__math_round", "__math_exp", "__math_log",

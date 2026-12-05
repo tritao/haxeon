@@ -68,18 +68,18 @@ class NativeMemoryMain {
 			|| u32RoundTrip.arguments[0].type != I32
 			|| u32RoundTrip.result != I32)
 			throw "UInt32 runtime value parameters and results must use the lossless I32 carrier";
-		var u32ArrayInputIsI32 = u32ArrayRoundTrip != null
+		var u32ArrayInputIsU32 = u32ArrayRoundTrip != null
 			&& u32ArrayRoundTrip.arguments.length == 1
 			&& switch u32ArrayRoundTrip.arguments[0].type {
-				case Array(I32): true;
+				case Array(U32): true;
 				case _: false;
 			};
-		var u32ArrayResultIsI32 = u32ArrayRoundTrip != null && switch u32ArrayRoundTrip.result {
-			case Array(I32): true;
+		var u32ArrayResultIsU32 = u32ArrayRoundTrip != null && switch u32ArrayRoundTrip.result {
+			case Array(U32): true;
 			case _: false;
 		};
-		if (!u32ArrayInputIsI32 || !u32ArrayResultIsI32)
-			throw "Array<UInt32> parameters and results must use the existing i32 array runtime ABI";
+		if (!u32ArrayInputIsU32 || !u32ArrayResultIsU32)
+			throw "Array<UInt32> parameters and results must keep the u32 array kind (ADR 0024 decision 7)";
 		var sawU32Field = false;
 		for (object in u32Result.ir.objects)
 			if (StringTools.endsWith(object.name, "TickValue"))
@@ -119,9 +119,9 @@ class NativeMemoryMain {
 			|| !sawFlatMemoryLoad)
 			throw 'Incremental Flat RawPtr lowering must preserve its cached layout and exact specialization: retyped=${incrementalFlatResult.retyped}';
 
-		expectCompileError('class Bad { public var value:Array<UInt64>; } function main():Int return 0;',
+		expectCompileError('class Bad { public var value:Map<Int, UInt64>; } function main():Int return 0;',
 			"Native layout types can only appear in value structs or native value record fields");
-		expectCompileError('class Bad { public var value:Null<Array<UInt64>>; } function main():Int return 0;',
+		expectCompileError('class Bad { public var value:Null<Array<Map<Int, UInt8>>>; } function main():Int return 0;',
 			"Native layout types can only appear in value structs or native value record fields");
 		expectCompileError('import runtime.memory.RawPtr; function bad(pointer:RawPtr<String>):String return pointer.load(); function main():Int return 0;',
 			"has no fixed native memory layout");
