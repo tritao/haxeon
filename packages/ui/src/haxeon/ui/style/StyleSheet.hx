@@ -1,10 +1,11 @@
 package haxeon.ui.style;
 
 import haxeon.ui.animation.AnimationController;
+import haxeon.ui.style.ComputedStyle.StyleSource;
 import haxeon.ui.style.StyleEnvironment;
 import haxeon.ui.style.StyleProperty.StylePropertyBase;
-
 import haxeon.ui.style.StyleResolver;
+
 /** Ordered collection of typed style rules. */
 class StyleSheet {
 	static var nextIdentity:Int = 0;

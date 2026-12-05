@@ -2,6 +2,7 @@ package haxeon.audio;
 
 import haxeon.platform.BindingError;
 
+import haxeon.audio.DspEnums.DspFilterType;
 import nativekit.ffi.NativeKitAudio;
 import nativekit.ffi.NativeKitAudioTypes;
 

@@ -1,5 +1,6 @@
 package haxeon.ui;
 
+import NativeKitUI.nkui_resource;
 import haxe.io.Bytes;
 
 /** An immutable image resource uploaded to the UI renderer. */

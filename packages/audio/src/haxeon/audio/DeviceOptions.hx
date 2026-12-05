@@ -1,5 +1,6 @@
 package haxeon.audio;
 
+import haxeon.audio.Enums.ResourceLoading;
 import nativekit.ffi.NativeKitAudio;
 import nativekit.ffi.NativeKitAudioTypes;
 

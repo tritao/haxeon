@@ -22,6 +22,7 @@ import haxeon.ui.core.LiveTextBinding;
 import haxeon.ui.core.RenderScope;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.UiFrameMetrics.RenderCost;
 
 /** Frame-local identity scopes backed by a persistent UiContext state store. */
 class BuildContext implements Disposable {

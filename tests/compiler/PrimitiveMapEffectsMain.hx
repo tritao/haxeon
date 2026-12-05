@@ -2,7 +2,8 @@ import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
 
 class PrimitiveMapEffectsMain {
-	static final support = 'class Support { public static var view:View; var flags:Map<String,Bool> = ["x"=>true]; '
+	static final support =
+		'import Main.View; class Support { public static var view:View; var flags:Map<String,Bool> = ["x"=>true]; '
 		+ 'public function new() {} public function has(key:String):Bool return flags.exists(key); }';
 	static final mainSource = 'class Box { public var value:Int = 7; public function new() {} } '
 		+ 'class View { public var provider:Null<Box>; var support:Support = new Support(); '
@@ -115,9 +116,10 @@ class PrimitiveMapEffectsMain {
 		result.update("Support.hx", support);
 		if (GeneratedProgramRunner.exitCode(result.compile("Main")) != 7)
 			throw "restored map helper failed";
-		var fake =
-			'class FakeMap { public function new() {} public function exists(key:String):Bool { Support.view.provider = null; return true; } } '
-			+ StringTools.replace(support, 'Map<String,Bool> = ["x"=>true]', 'FakeMap = new FakeMap()');
+		var fake = StringTools.replace(StringTools.replace(support, 'Map<String,Bool> = ["x"=>true]',
+			'FakeMap = new FakeMap()'),
+			'class Support',
+			'class FakeMap { public function new() {} public function exists(key:String):Bool { Support.view.provider = null; return true; } } class Support');
 		if (!rejected(compiler(fake)))
 			throw "user-defined exists was assumed to be a map read";
 		Sys.println("PASS: primitive map read effects, runtime, user-method rejection and incremental invalidation");

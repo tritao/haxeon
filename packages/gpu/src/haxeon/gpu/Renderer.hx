@@ -22,6 +22,7 @@ import haxeon.gpu.GpuResult;
 import nativekit.ffi.NativeKitGpu;
 import nativekit.ffi.NativeKitGpu.GpuStatus;
 
+import haxeon.gpu.Enums.ImageFormat;
 import haxeon.gpu.Pipeline.PipelineBuilder;
 import haxeon.gpu.Shader.ShaderBuilder;
 

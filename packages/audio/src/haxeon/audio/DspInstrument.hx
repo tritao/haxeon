@@ -2,6 +2,8 @@ package haxeon.audio;
 
 import haxeon.platform.BindingError;
 
+import haxeon.audio.DspEnums.DspOscillatorParameter;
+import haxeon.audio.DspEnums.DspParameter;
 import haxeon.platform.NativeKitStatus;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitAudio;

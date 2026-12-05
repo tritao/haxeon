@@ -1,5 +1,6 @@
 package haxeon.audio;
 
+import haxeon.audio.DspEnums.DspWaveform;
 import nativekit.ffi.NativeKitAudio;
 import nativekit.ffi.NativeKitAudioTypes;
 

@@ -4,6 +4,7 @@ import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RootModifier.AppliedModifier;
 import haxeon.ui.core.View;
 import haxeon.ui.style.ComputedStyle;
 import std.reactive.ReactiveDependencySet;

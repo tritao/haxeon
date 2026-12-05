@@ -35,6 +35,7 @@ import haxeon.platform.PlatformClock;
 import haxeon.ui.core.UiDiagnostics;
 
 #if !wasm
+import haxeon.ui.host.DesktopWindowSetup.EventRecording;
 import std.process.Environment;
 #end
 

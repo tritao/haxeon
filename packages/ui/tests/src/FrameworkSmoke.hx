@@ -1,5 +1,6 @@
 // The smoke opens windows and native surfaces, which a Wasm test run has none of.
 #if !wasm
+import DockVariantRootTests.DockVariantRootMain;
 import haxeon.gpu.SurfaceOptions as GpuSurfaceOptions;
 import haxeon.platform.BindingError;
 import haxeon.platform.BindingErrorKind;

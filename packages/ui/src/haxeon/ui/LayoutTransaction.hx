@@ -1,5 +1,6 @@
 package haxeon.ui;
 
+import NativeKitUI.NativeKitUIConstants;
 import NativeKitUI.NkuiLayoutClipFlags;
 import haxe.io.Bytes;
 import haxeon.ui.LayoutAxis;

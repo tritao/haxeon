@@ -2,6 +2,9 @@ package haxeon.audio;
 
 import haxeon.platform.BindingError;
 
+import haxeon.audio.DspEnums.DspModulationDestination;
+import haxeon.audio.DspEnums.DspModulationPolarity;
+import haxeon.audio.DspEnums.DspModulationSource;
 import nativekit.ffi.NativeKitAudio;
 import nativekit.ffi.NativeKitAudioTypes;
 

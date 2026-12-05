@@ -1,5 +1,7 @@
 package inventory;
 
+import inventory.Item.Category;
+
 using StringTools;
 
 /** Reads `name,category,count,price` lines; blank lines and `#` comments are skipped. */

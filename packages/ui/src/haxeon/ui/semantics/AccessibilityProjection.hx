@@ -7,6 +7,7 @@ import haxeon.ui.Point;
 import haxeon.ui.Rect;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.WidgetId;
+import haxeon.ui.semantics.AccessibilityBridge.AccessibilitySnapshotNode;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.semantics.Semantics.AccessibilityAction;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
