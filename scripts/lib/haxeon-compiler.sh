@@ -1,4 +1,4 @@
-# Sourced by the Wasm test scripts; expects `root_dir` and `haxe_bin`.
+# Sourced by the Wasm test scripts; expects `root_dir`.
 #
 # `haxe --run compiler.tools.HaxeonCompiler` re-interprets the whole compiler for every
 # fixture (about 2.5 s each). The compiler is built to HashLink bytecode instead, once per

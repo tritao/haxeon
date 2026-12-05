@@ -43,10 +43,10 @@ fixture_path=$(bash "$repo_dir/tests/integration/build-cxx-span-fixture.sh")
 test "$fixture_path" = "$library_path"
 grep -q 'std::span<const std::byte>(arg0, arg0__length)' "$repo_dir/out/cxx_span_generated.cpp"
 grep -q 'std::span<const std::uint8_t>(arg0, arg0__length)' "$repo_dir/out/cxx_span_generated.cpp"
-grep -q 'public function byteCount(value:haxe.io.Bytes):Int' "$repo_dir/out/cxx_span_projection/Buffer.hx"
+grep -q 'public function byteCount(value:std.bytes.Bytes):Int' "$repo_dir/out/cxx_span_projection/Buffer.hx"
 grep -q 'haxe.Int64.ofInt(value.length)' "$repo_dir/out/cxx_span_projection/Buffer.hx"
 
-"$repo_dir/.tools/haxe/haxe" -cp "$repo_dir/src" -cp "$repo_dir/lib/portable" -cp "$repo_dir/tests/runtime" --run CxxSpanMain \
+"$repo_dir/scripts/haxeon" dev run --cp tests/runtime CxxSpanMain \
 	"$repo_dir/out/cxx-span-test.hl" "$repo_dir/out/cxx_span_fixture.hxi" "$repo_dir/out/cxx_span_projection/Buffer.hx" \
 	"$repo_dir/out/cxx_span_projection/cxx_spanFunctions.hx"
 (

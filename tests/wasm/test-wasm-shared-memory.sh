@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$root_dir"
 hashlink_dir=$("$root_dir/scripts/hashlink-path.sh")
 source "$root_dir/scripts/lib/env.sh"
 build_dir=$(mktemp -d)
 trap 'rm -rf -- "$build_dir"' EXIT
-"$root_dir/.tools/haxe/haxe" --cwd "$root_dir" common.hxml -cp tests/compiler --run WasmSharedMemoryMain "$build_dir/shared.wasm" "$build_dir/unshared.wasm"
+"$root_dir/scripts/haxeon" dev run --cp tests/compiler WasmSharedMemoryMain "$build_dir/shared.wasm" "$build_dir/unshared.wasm"
 node - "$build_dir" <<'JS'
 const fs=require('fs'),dir=process.argv[2];
 const shared=new WebAssembly.Module(fs.readFileSync(dir+'/shared.wasm'));

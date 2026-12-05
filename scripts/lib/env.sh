@@ -7,6 +7,9 @@
 #   haxeon_timeout SECONDS COMMAND...   # run COMMAND, stopped after SECONDS, like GNU timeout (macOS has none)
 #   haxeon_shared_library NAME          # the file a CMake shared library NAME builds to here: libNAME.so, libNAME.dylib, NAME.dll
 #   haxeon_native_test NAME            # the path of a GC or JIT test helper the native build made (tests/native)
+#   haxeon_source_cli ARGUMENTS...      # run the CLI built from this checkout's sources (HAXEON_TEST_CLI_HL, else `haxeon dev
+#                                       # tool-path tools.HaxeonCli`) on its VM, in the checkout, with the caller's environment:
+#                                       # unlike scripts/haxeon, which names its own SDK, it keeps the caller's HAXEON_SDK
 #
 # haxeon_root is the repository root and haxeon_haxe the pinned Haxe, wherever the sourcing script lives. haxeon_suite_out is where a
 # test writes the files it reads back: HAXEON_SUITE_OUT, the directory of its own the suite runner gives each suite, else out/ (a run by
@@ -103,4 +106,10 @@ haxeon_native_test() {
 		exit 1
 	fi
 	printf '%s\n' "$path"
+}
+
+haxeon_source_cli() {
+	local cli=${HAXEON_TEST_CLI_HL:-}
+	[[ -n $cli ]] || cli=$("$haxeon_root/scripts/haxeon" dev tool-path tools.HaxeonCli) || return 1
+	(cd "$haxeon_root" && "$haxeon_root/scripts/hashlink-launch.sh" hl "$cli" "$@")
 }

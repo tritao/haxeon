@@ -18,7 +18,7 @@ if [[ ! -d "$adapter_dir/node_modules" ]]; then npm --prefix "$adapter_dir" ci -
 		LD_LIBRARY_PATH="$tools_dir/neko-runtime/root/usr/lib/x86_64-linux-gnu" \
 		NEKOPATH="$tools_dir/neko-runtime/root/usr/lib/x86_64-linux-gnu/neko" haxe build.hxml
 )
-"$tools_dir/haxe/haxe" "$repo_dir/tests/hxml/dap-function-probe.hxml" -hl "$repo_dir/out/dap-function-probe.hl"
+"$repo_dir/scripts/haxeon" "$repo_dir/tests/hxml/dap-function-probe.hxml" --hl "$repo_dir/out/dap-function-probe.hl"
 
 python3 - "$dap_home/config/adapters.json" "$adapter_dir" <<'PY'
 import json, sys
@@ -84,7 +84,7 @@ if ! python3 -c 'import json,sys; raise SystemExit(0 if json.load(sys.stdin).get
 fi
 
 "${dap[@]}" close "$session" >/dev/null
-"$tools_dir/haxe/haxe" --cwd "$repo_dir" common.hxml --run Main \
+"$repo_dir/scripts/haxeon" dev run Main \
 	"$repo_dir/tests/dap/DapTopLevelFunctionProbe.hx" "$repo_dir/out/dap-top-level-function.hl" >/dev/null
 top_level_launch=$(python3 - "$repo_dir" <<'PY'
 import json, sys

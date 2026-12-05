@@ -2,4 +2,5 @@
 set -euo pipefail
 
 repo_dir="$(cd "$(dirname "$0")/../.." && pwd)"
-"$repo_dir/.tools/haxe/haxe" --cwd "$repo_dir" common.hxml -cp tests -cp tests/tooling --run DebugMetadataMain
+cd "$repo_dir"
+"$repo_dir/scripts/haxeon" dev run --cp tests --cp tests/tooling DebugMetadataMain

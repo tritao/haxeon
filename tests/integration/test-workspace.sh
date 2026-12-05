@@ -2,16 +2,11 @@
 set -euo pipefail
 
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+source "$repo_dir/scripts/lib/env.sh"
 sdk=${HAXEON_SDK:-$repo_dir/out/sdk}
-haxe=${HAXEON_HAXE:-"$repo_dir/.tools/haxe/haxe"}
 project_dir=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-workspace.XXXXXX")
 source_cache=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-workspace-cache.XXXXXX")
 trap 'rm -rf -- "$project_dir" "$source_cache"' EXIT
-
-if [[ ! -x "$haxe" ]]; then
-	echo "missing Haxe executable: $haxe" >&2
-	exit 1
-fi
 
 mkdir -p "$project_dir/src" "$project_dir/packages/foo/src"
 printf '%s\n' '{"version":1,"package":{"name":"foo"},"sourceRoots":["src"]}' > "$project_dir/packages/foo/haxeon.json"
@@ -20,7 +15,7 @@ printf '%s\n' '{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots
 printf '%s\n' 'package app;' '' 'import foo.Foo;' '' 'function main():Int' '    return Foo.answer();' > "$project_dir/src/Main.hx"
 
 run_cli() {
-	HAXEON_SDK="$sdk" HAXEON_SOURCE_CACHE="$source_cache" HAXEON_COMPILER_SOURCE="$repo_dir/src" "$haxe" --cwd "$repo_dir" -cp "$repo_dir/src" -cp "$repo_dir/lib/portable" --run tools.HaxeonCli "$@"
+	HAXEON_SDK="$sdk" HAXEON_SOURCE_CACHE="$source_cache" HAXEON_COMPILER_SOURCE="$repo_dir/src" haxeon_source_cli "$@"
 }
 
 run_cli install --project "$project_dir/haxeon.json"

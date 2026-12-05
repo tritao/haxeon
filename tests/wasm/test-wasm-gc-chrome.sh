@@ -2,14 +2,12 @@
 set -euo pipefail
 
 root_dir=$(cd "$(dirname "$0")/../.." && pwd)
-haxe_bin="$root_dir/.tools/haxe/haxe"
 chrome_bin=${CHROME_BIN:-google-chrome}
 wasm_path="$root_dir/out/wasm-gc-chrome-smoke.wasm"
 page_path="$root_dir/out/wasm-gc-chrome-smoke.html"
 dom_path="$root_dir/out/wasm-gc-chrome-smoke.dom"
 
 source "$root_dir/scripts/lib/env.sh"
-haxeon_require_haxe
 source "$root_dir/scripts/lib/haxeon-compiler.sh"
 if ! command -v "$chrome_bin" >/dev/null 2>&1; then
 	echo "missing Chrome; set CHROME_BIN or install Google Chrome" >&2

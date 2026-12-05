@@ -2,7 +2,6 @@
 set -euo pipefail
 
 root_dir=$(cd "$(dirname "$0")/../.." && pwd)
-haxe="$root_dir/.tools/haxe/haxe"
 hashlink_dir=$("$root_dir/scripts/hashlink-path.sh")
 hl="$hashlink_dir/hl"
 vectors="$root_dir/tests/fixtures/messagepack-vectors.tsv"
@@ -11,13 +10,13 @@ output="$root_dir/out/messagepack-interop.hl"
 python_vectors="$root_dir/out/messagepack-python-vectors.tsv"
 python_frames="$root_dir/out/messagepack-python-frame-vectors.tsv"
 
-if [[ ! -x "$haxe" || ! -x "$hl" ]]; then
+if [[ ! -x "$hl" ]]; then
 	echo "missing local toolchain; run ./scripts/bootstrap-tools.sh first" >&2
 	exit 1
 fi
 
 mkdir -p "$root_dir/out"
-"$haxe" --cwd "$root_dir" common.hxml --run Main tests/programs/messagepack-interop.hx "$output" >/dev/null
+"$root_dir/scripts/haxeon" dev run Main "$root_dir/tests/programs/messagepack-interop.hx" "$output" >/dev/null
 
 if [[ "$(uname -s)" == "Darwin" ]]; then
 	export DYLD_LIBRARY_PATH="$root_dir/out:$hashlink_dir${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"

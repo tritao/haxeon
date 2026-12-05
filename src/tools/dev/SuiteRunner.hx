@@ -55,7 +55,6 @@ class SuiteRunner {
 	final launchMutex = new Mutex();
 	final started = Sys.time();
 	var failed = false;
-	var launcherActive = false;
 	var haveWasmtime:Null<Bool> = null;
 
 	function new(home:String, options:SuiteRunOptions, directory:String) {
@@ -200,8 +199,6 @@ class SuiteRunner {
 		var wasmtime = wasmtimePath();
 		if (wasmtime != null)
 			Sys.putEnv("WASMTIME", wasmtime);
-		var haxe = Sys.getEnv("HAXEON_HAXE");
-		launcherActive = haxe == null || haxe == "";
 		return true;
 	}
 
@@ -298,8 +295,6 @@ class SuiteRunner {
 		];
 		if (suite.freshNative)
 			lines.push("unset HAXEON_NATIVE_READY");
-		if (suite.cliLauncher && launcherActive)
-			lines.push('export HAXEON_HAXE=${quote(Path.join([home, "scripts", "test-cli-launcher.sh"]))} HAXEON_REAL_HAXE=${quote(new ToolArtifacts(home).haxe())}');
 		lines.push(StringTools.replace(suite.command, "{jobs}", Std.string(options.jobs)));
 		return lines.join("\n");
 	}

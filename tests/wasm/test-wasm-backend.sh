@@ -2,17 +2,16 @@
 set -euo pipefail
 
 root_dir=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$root_dir"
 source "$root_dir/scripts/lib/env.sh"
 out_dir=$haxeon_suite_out # this suite's own directory: every file it writes and reads back goes there
-haxe_bin="$root_dir/.tools/haxe/haxe"
 mkdir -p "$out_dir"
-haxeon_require_haxe
 source "$root_dir/scripts/lib/haxeon-compiler.sh"
 
 # The committed C runtime every wasm32 module links must match native/wasm (docs/design/WASM_LINEAR_RUNTIME.md); the check
 # says it is skipped without a clang that targets wasm32.
 cmake --build "$("$root_dir/scripts/hashlink-path.sh" --build-dir)" --target haxeon-wasm-runtime-check
-"$haxe_bin" --cwd "$root_dir" common.hxml -cp tests -cp tests/compiler --run WasmBackendMain
+"$root_dir/scripts/haxeon" dev run --cp tests --cp tests/compiler WasmBackendMain
 bash "$root_dir/tests/wasm/test-wasm-shared-memory.sh"
 bash "$root_dir/tests/wasm/test-wasm32-gc-reuse.sh"
 bash "$root_dir/tests/wasm/test-wasm32-gc-invariants.sh"

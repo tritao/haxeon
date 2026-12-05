@@ -2,14 +2,10 @@
 set -euo pipefail
 
 root_dir=$(cd "$(dirname "$0")/../.." && pwd)
-haxe_bin="$root_dir/.tools/haxe/haxe"
-if [[ ! -x "$haxe_bin" ]]; then
-	echo "missing local Haxe compiler: $haxe_bin" >&2
-	exit 1
-fi
+cd "$root_dir"
 
-"$haxe_bin" --cwd "$root_dir" common.hxml -cp tests/compiler --run HxiAbiMain
-"$haxe_bin" --cwd "$root_dir" common.hxml -cp tests/compiler --run HxiParserMain
+"$root_dir/scripts/haxeon" dev run --cp tests/compiler HxiAbiMain
+"$root_dir/scripts/haxeon" dev run --cp tests/compiler HxiParserMain
 
 probe="$root_dir/tests/native/hxi_value_records_abi.c"
 clang -std=c11 -Wall -Wextra -Werror -fsyntax-only "$probe"

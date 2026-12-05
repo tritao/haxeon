@@ -2,6 +2,7 @@
 set -euo pipefail
 
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+source "$repo_dir/scripts/lib/env.sh"
 # The physical path: the build records the sources it read by theirs (macOS's temporary directory is behind a symlink).
 project_dir=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/haxeon-embedding.XXXXXX")" && pwd -P)
 trap 'rm -rf -- "$project_dir"' EXIT
@@ -18,10 +19,8 @@ manifest = {
 (project / "haxeon.json").write_text(json.dumps(manifest) + "\n")
 PY
 cp "$repo_dir/tests/fixtures/self-hosting/Main.hx" "$project_dir/src/Main.hx"
-task_haxe=${HAXEON_HAXE:-"$repo_dir/.tools/haxe/haxe"}
 HAXEON_SDK="${HAXEON_SDK:-$repo_dir/out/sdk}" HAXEON_COMPILER_SOURCE="$repo_dir/src" \
-    "$task_haxe" --cwd "$repo_dir" -cp "$repo_dir/src" -cp "$repo_dir/lib/portable" --run tools.HaxeonCli \
-    run --project "$project_dir/haxeon.json" "$@"
+    haxeon_source_cli run --project "$project_dir/haxeon.json" "$@"
 
 # The library must not replace the consumer's entry with its own compiler CLI Main.
 source_manifest="$project_dir/build/host/main.hl.sources.txt"

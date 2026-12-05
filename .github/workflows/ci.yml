@@ -192,8 +192,6 @@ jobs:
       - name: C++ CMake FFI integration
         if: matrix.platform == 'windows'
         shell: bash
-        env:
-          HAXEON_HAXE: ./.tools/haxe/haxe.exe
         run: bash tests/integration/test-cxx-project-ffi-cmake.sh
 
       - name: Browser Wasm GC smoke gate

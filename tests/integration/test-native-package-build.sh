@@ -2,20 +2,15 @@
 set -euo pipefail
 
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+source "$repo_dir/scripts/lib/env.sh"
 sdk=${HAXEON_SDK:-$repo_dir/out/sdk}
-haxe=${HAXEON_HAXE:-"$repo_dir/.tools/haxe/haxe"}
 project_dir=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-native-package.XXXXXX")
 trap 'rm -rf -- "$project_dir"' EXIT
-
-if [[ ! -x "$haxe" ]]; then
-	echo "missing Haxe executable: $haxe" >&2
-	exit 1
-fi
 
 cp -R "$repo_dir/tests/fixtures/build/native-package/." "$project_dir/"
 
 run_cli() {
-	HAXEON_SDK="$sdk" HAXEON_COMPILER_SOURCE="$repo_dir/src" "$haxe" --cwd "$repo_dir" -cp "$repo_dir/src" -cp "$repo_dir/lib/portable" --run tools.HaxeonCli "$@"
+	HAXEON_SDK="$sdk" HAXEON_COMPILER_SOURCE="$repo_dir/src" haxeon_source_cli "$@"
 }
 
 # Applies a sed expression to a file in place, in the form GNU and BSD sed both take.

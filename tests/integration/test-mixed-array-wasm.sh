@@ -9,7 +9,7 @@ source "$root_dir/scripts/lib/env.sh"
 out_dir=$haxeon_suite_out # where the test main writes (tests/SuiteOutput.hx) and this script reads
 mkdir -p "$out_dir"
 export out_dir
-"$root_dir/.tools/haxe/haxe" common.hxml -cp tests -cp tests/compiler --run MixedArrayLiteralMain
+scripts/haxeon dev run --cp tests --cp tests/compiler MixedArrayLiteralMain
 node <<'JS'
 const fs = require('fs');
 const count = Number(fs.readFileSync(`${process.env.out_dir}/mixed-array-count.txt`,'utf8'));

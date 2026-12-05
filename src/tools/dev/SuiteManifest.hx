@@ -20,7 +20,6 @@ typedef Suite = {
 	final unlessEnv:Array<String>;
 
 	final freshNative:Bool;
-	final cliLauncher:Bool;
 
 	/** A bash command, run from the repository root; `{jobs}` is the job count. */
 	final command:String;
@@ -61,8 +60,7 @@ class SuiteManifest {
 				pool:Null<String> = null,
 				requires = [],
 				unlessEnv = [],
-				freshNative = false,
-				cliLauncher = false;
+				freshNative = false;
 			for (option in fields.slice(2)) {
 				var equals = option.indexOf("="),
 					key = equals < 0 ? option : option.substr(0, equals),
@@ -78,8 +76,6 @@ class SuiteManifest {
 						unlessEnv.push(value);
 					case "fresh-native" if (equals < 0):
 						freshNative = true;
-					case "cli-launcher" if (equals < 0):
-						cliLauncher = true;
 					case _:
 						throw new InternalError('$path:$number: unknown or malformed option "$option"');
 				}
@@ -94,7 +90,6 @@ class SuiteManifest {
 				requires: requires,
 				unlessEnv: unlessEnv,
 				freshNative: freshNative,
-				cliLauncher: cliLauncher,
 				command: command,
 				line: number
 			});

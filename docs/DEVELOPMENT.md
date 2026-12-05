@@ -305,7 +305,7 @@ none of those can be, and no alias for any of them:
 - the launchers of the checkout's builds: `haxeon` (`haxeon.cmd`, `haxeon.ps1`), `hl`, `hlprof-live`, with
   `hashlink-launch.sh` and `hashlink-path.sh` under them; `android-env.sh`, sourced to put the Android tools on `PATH`;
 - the test entry points: `test.sh`, `test-driver.sh`, `check-self-hosting.hx`, `perf-guard.py`, `smoke-test-release.hx` (a Haxeon script),
-  `test-cli-launcher.sh` (the suite runner's `cli-launcher` option), `hooks/pre-push`, and `lib/`, which test scripts source;
+  `hooks/pre-push`, and `lib/`, which test scripts source;
 - tools that read what a run wrote: `alloc-sites.py` (the allocation census), `peak-timeline.py`, `check-pftrace.py`,
   `hlprof-report.py`, `hlprof-spans.py`, `report-binary-size.py`; and `compiler-class-paths.sh` for tools outside the tree,
   `generate-float-text-tables.py` for the checked-in power-of-ten tables it generates (Haxe and C); `apply-ir-layout.py`, which moves the modules of

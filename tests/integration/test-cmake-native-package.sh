@@ -2,15 +2,10 @@
 set -euo pipefail
 
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+source "$repo_dir/scripts/lib/env.sh"
 sdk=${HAXEON_SDK:-$repo_dir/out/sdk}
-haxe=${HAXEON_HAXE:-"$repo_dir/.tools/haxe/haxe"}
 project_dir=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-cmake-package.XXXXXX")
 trap 'rm -rf -- "$project_dir"' EXIT
-
-if [[ ! -x "$haxe" ]]; then
-	echo "missing Haxe executable: $haxe" >&2
-	exit 1
-fi
 
 mkdir -p "$project_dir/app/src" "$project_dir/foo/src" "$project_dir/foo/native"
 printf '%s\n' '{"version":1,"package":{"name":"foo"},"sourceRoots":["src"],"native":{"cmake":{"source":"native","target":"foo"}}}' > "$project_dir/foo/haxeon.json"
@@ -23,7 +18,7 @@ printf '%s\n' 'package app;' '' 'function main():Int' '    return 0;' > "$projec
 export HAXEON_NATIVE_CACHE="$project_dir/native-cache"
 
 run_cli() {
-	HAXEON_SDK="$sdk" HAXEON_COMPILER_SOURCE="$repo_dir/src" "$haxe" --cwd "$repo_dir" -cp "$repo_dir/src" -cp "$repo_dir/lib/portable" --run tools.HaxeonCli "$@"
+	HAXEON_SDK="$sdk" HAXEON_COMPILER_SOURCE="$repo_dir/src" haxeon_source_cli "$@"
 }
 
 plan_output=$(run_cli build --verbosity normal --project "$project_dir/app/haxeon.json" --plan)

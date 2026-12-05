@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root_dir=$(cd "$(dirname "$0")/../.." && pwd)
-haxe=${HAXEON_HAXE:-"$root_dir/.tools/haxe/haxe"}
+source "$root_dir/scripts/lib/env.sh"
 project_dir=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-loaded-sources.XXXXXX")
 trap 'rm -rf -- "$project_dir"' EXIT
 mkdir -p "$project_dir/src"
@@ -15,7 +15,7 @@ write_dependency() {
 	printf 'class Dependency { public static function answer():Int return %s; }\n' "$1" > "$project_dir/src/Dependency.hx"
 }
 build_project() {
-	HAXEON_SDK="$root_dir/out/sdk" HAXEON_COMPILER_SOURCE="$root_dir/src" "$haxe" --cwd "$root_dir" -cp "$root_dir/src" --run tools.HaxeonCli build --verbosity normal --project "$project_dir/haxeon.json"
+	HAXEON_SDK="$root_dir/out/sdk" HAXEON_COMPILER_SOURCE="$root_dir/src" haxeon_source_cli build --verbosity normal --project "$project_dir/haxeon.json"
 }
 check_exit() {
 	local status=0

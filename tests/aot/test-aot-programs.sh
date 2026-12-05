@@ -14,7 +14,6 @@
 # it, so the C backend's own code runs as Haxeon compiles it, and a compile skips the VM's start, most of a small program's compile.
 set -uo pipefail
 root_dir=$(cd "$(dirname "$0")/../.." && pwd)
-haxe_bin="$root_dir/.tools/haxe/haxe"
 source "$root_dir/scripts/lib/env.sh"
 source "$root_dir/scripts/lib/haxeon-compiler.sh"
 verbose=0

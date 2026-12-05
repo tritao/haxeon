@@ -2,8 +2,8 @@
 set -euo pipefail
 
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+source "$repo_dir/scripts/lib/env.sh"
 sdk=${HAXEON_SDK:-$repo_dir/out/sdk}
-haxe=${HAXEON_HAXE:-"$repo_dir/.tools/haxe/haxe"}
 project_dir=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-cxx-project-cmake.XXXXXX")
 trap 'rm -rf -- "$project_dir"' EXIT
 
@@ -24,11 +24,6 @@ case "$(uname -s)" in
 		ffi_object_suffix=".o"
 		;;
 esac
-
-if [[ ! -x "$haxe" ]]; then
-	echo "missing Haxe executable: $haxe" >&2
-	exit 1
-fi
 
 mkdir -p "$project_dir/app/src" "$project_dir/foo/src" "$project_dir/foo/ffi" "$project_dir/foo/native"
 cp "$repo_dir/tests/ffi/cxx_thunk_fixture.hpp" "$project_dir/foo/native/cxx_thunk_fixture.hpp"
@@ -139,7 +134,7 @@ function main():Int {
 HX
 
 run_cli() {
-	HAXEON_SDK="$sdk" HAXEON_COMPILER_SOURCE="$repo_dir/src" "$haxe" --cwd "$repo_dir" -cp "$repo_dir/src" -cp "$repo_dir/lib/portable" --run tools.HaxeonCli "$@"
+	HAXEON_SDK="$sdk" HAXEON_COMPILER_SOURCE="$repo_dir/src" haxeon_source_cli "$@"
 }
 
 if ! first_output=$(run_cli build --verbosity normal --project "$project_dir/app/haxeon.json"); then

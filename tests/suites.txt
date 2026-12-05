@@ -20,8 +20,6 @@
 #   requires=TOOL       skip, and say so, without the tool. Known tools: wasmtime (WASMTIME, .tools/wasmtime-47.0.0 or PATH).
 #   unless-env=NAME     skip when the variable is 1.
 #   fresh-native        run without HAXEON_NATIVE_READY, so the suite's own native build really configures and builds.
-#   cli-launcher        route `haxe --run tools.HaxeonCli` through the prebuilt CLI (scripts/test-cli-launcher.sh), unless HAXEON_HAXE
-#                       is already set.
 #
 # Two suites must not share a lane or a pool when one writes files the other reads; say why next to a lane or pool that looks
 # combinable but is not.
@@ -96,7 +94,7 @@ exception-stack                  ci          -- python3 tests/integration/test-e
 hlb-debug-sections               ci          -- bash tests/integration/test-hlb-debug-sections.sh
 hld3                             ci          -- bash tests/integration/test-hld3.sh
 differential-tests               ci          -- tests/differential/run.sh
-driver-temp                      quick       -- .tools/haxe/haxe --cwd . common.hxml -cp tests -cp tests/compiler --run DriverTemporaryDirectoryMain
+driver-temp                      quick       -- scripts/haxeon dev run --cp tests --cp tests/compiler DriverTemporaryDirectoryMain
 api-model                        quick,ci    -- bash tests/integration/test-api-model.sh
 
 # Both Wasm backends: backend-specific checks, then every manifest program against HL's exit codes. The lane starts before the driver
@@ -154,27 +152,27 @@ world-native-nested-int16-store-integration ci -- tests/integration/test-world-n
 
 # These project tests build below their own mktemp project roots and use separate source caches, so they share a pool without racing on
 # the repository's out/ tree. Longest first.
-cmake-native-package             ci          pool=projects cli-launcher -- bash tests/integration/test-cmake-native-package.sh
-native-package-build             wave        pool=projects cli-launcher -- bash tests/integration/test-native-package-build.sh
-cxx-project-ffi-cmake            ci          pool=projects cli-launcher -- bash tests/integration/test-cxx-project-ffi-cmake.sh
-cxx-project-ffi-thunks           ci          pool=projects cli-launcher -- bash tests/integration/test-cxx-project-ffi-thunks.sh
-cxx-project-ffi                  ci          pool=projects cli-launcher -- bash tests/integration/test-cxx-project-ffi.sh
-git-package-lock                 ci          pool=projects cli-launcher -- bash tests/integration/test-git-package-lock.sh
-workspace                        ci          pool=projects cli-launcher -- bash tests/integration/test-workspace.sh
-workspace-shards                 ci          pool=projects cli-launcher -- bash tests/integration/test-workspace-shards.sh
+cmake-native-package             ci          pool=projects -- bash tests/integration/test-cmake-native-package.sh
+native-package-build             wave        pool=projects -- bash tests/integration/test-native-package-build.sh
+cxx-project-ffi-cmake            ci          pool=projects -- bash tests/integration/test-cxx-project-ffi-cmake.sh
+cxx-project-ffi-thunks           ci          pool=projects -- bash tests/integration/test-cxx-project-ffi-thunks.sh
+cxx-project-ffi                  ci          pool=projects -- bash tests/integration/test-cxx-project-ffi.sh
+git-package-lock                 ci          pool=projects -- bash tests/integration/test-git-package-lock.sh
+workspace                        ci          pool=projects -- bash tests/integration/test-workspace.sh
+workspace-shards                 ci          pool=projects -- bash tests/integration/test-workspace-shards.sh
 # Check the compiler fixed point and embedded incremental consumer together.
-self-hosting                     wave,ci     pool=projects cli-launcher -- scripts/haxeon scripts/check-self-hosting.hx
-loaded-source-invalidation       ci          pool=projects cli-launcher -- bash tests/integration/test-loaded-source-invalidation.sh
+self-hosting                     wave,ci     pool=projects -- scripts/haxeon scripts/check-self-hosting.hx
+loaded-source-invalidation       ci          pool=projects -- bash tests/integration/test-loaded-source-invalidation.sh
 
 # The C++ FFI fixtures write distinct out/ files; with the native runtime already built they share no build tree, so they share a pool.
-cxx-hxi-call                     ci          pool=cxx cli-launcher -- bash tests/integration/test-cxx-hxi-call.sh
-cxx-owned                        ci          pool=cxx cli-launcher -- bash tests/integration/test-cxx-owned.sh
-cxx-lifetime                     ci          pool=cxx cli-launcher -- bash tests/integration/test-cxx-lifetime.sh
-cxx-virtual                      ci          pool=cxx cli-launcher -- bash tests/integration/test-cxx-virtual.sh
-cxx-thunks                       ci          pool=cxx cli-launcher -- bash tests/integration/test-cxx-thunks.sh
-cxx-string-view                  ci          pool=cxx cli-launcher -- bash tests/integration/test-cxx-string-view.sh
-cxx-span                         ci          pool=cxx cli-launcher -- bash tests/integration/test-cxx-span.sh
-cxx-msvc-profile                 ci          pool=cxx cli-launcher -- bash tests/integration/test-cxx-msvc-profile.sh
+cxx-hxi-call                     ci          pool=cxx -- bash tests/integration/test-cxx-hxi-call.sh
+cxx-owned                        ci          pool=cxx -- bash tests/integration/test-cxx-owned.sh
+cxx-lifetime                     ci          pool=cxx -- bash tests/integration/test-cxx-lifetime.sh
+cxx-virtual                      ci          pool=cxx -- bash tests/integration/test-cxx-virtual.sh
+cxx-thunks                       ci          pool=cxx -- bash tests/integration/test-cxx-thunks.sh
+cxx-string-view                  ci          pool=cxx -- bash tests/integration/test-cxx-string-view.sh
+cxx-span                         ci          pool=cxx -- bash tests/integration/test-cxx-span.sh
+cxx-msvc-profile                 ci          pool=cxx -- bash tests/integration/test-cxx-msvc-profile.sh
 
 profiler-disconnect-integration  ci          -- tests/integration/test-profiler-disconnect.sh
 profile-capture-integration      ci          -- tests/integration/test-profile-capture.sh

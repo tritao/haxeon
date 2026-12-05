@@ -2,13 +2,12 @@
 set -euo pipefail
 
 root_dir=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$root_dir"
 source "$root_dir/scripts/lib/env.sh"
 out_dir=$haxeon_suite_out # this suite's own directory: every file it writes and reads back goes there
-haxe_bin="$root_dir/.tools/haxe/haxe"
 bundled_wasmtime="$root_dir/.tools/wasmtime-47.0.0/wasmtime"
 wasmtime_bin=${WASMTIME:-$([[ -x $bundled_wasmtime ]] && echo "$bundled_wasmtime" || echo wasmtime)}
 
-haxeon_require_haxe
 source "$root_dir/scripts/lib/haxeon-compiler.sh"
 if ! command -v "$wasmtime_bin" >/dev/null 2>&1; then
 	echo "missing Wasmtime 47.0.0; install it or set WASMTIME to its executable" >&2
@@ -22,7 +21,7 @@ if [[ "$wasmtime_version" != *"47.0.0"* ]]; then
 fi
 
 mkdir -p "$out_dir"
-"$haxe_bin" --cwd "$root_dir" common.hxml -cp tests -cp tests/compiler --run WasmBackendMain
+"$root_dir/scripts/haxeon" dev run --cp tests --cp tests/compiler WasmBackendMain
 haxeon_compile_async \
 	--target=wasm-gc --output="$out_dir/wasm-gc-wasmtime-bytes.wasm" --entry=wasm-gc-bytes \
 	--root=tests/programs tests/programs/wasm-gc-bytes.hx

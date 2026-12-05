@@ -3,13 +3,12 @@
 set -euo pipefail
 
 source "$(cd "$(dirname "$0")/../.." && pwd)/scripts/lib/env.sh"
-haxeon_require_haxe
 haxeon_require_hashlink
 haxeon_export_library_path
 hl="$("$haxeon_root/scripts/hashlink-path.sh")/hl"
 out="$haxeon_suite_out/hlb-debug-sections"
 mkdir -p "$out"
-"$haxeon_haxe" --cwd "$haxeon_root" common.hxml -cp tests -cp tests/tooling --run DebugSectionFixture \
+"$haxeon_root/scripts/haxeon" dev run --cp tests --cp tests/tooling DebugSectionFixture \
 	"$out/valid.hl" "$out/malformed.hl"
 "$hl" "$out/valid.hl"
 if "$hl" "$out/malformed.hl" >"$out/malformed.stdout" 2>"$out/malformed.stderr"; then

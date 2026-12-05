@@ -6,7 +6,6 @@
 # on.
 set -euo pipefail
 root_dir=$(cd "$(dirname "$0")/../.." && pwd)
-haxe_bin="$root_dir/.tools/haxe/haxe"
 source "$root_dir/scripts/lib/env.sh"
 source "$root_dir/scripts/lib/haxeon-compiler.sh"
 "$root_dir/scripts/build-native.sh"

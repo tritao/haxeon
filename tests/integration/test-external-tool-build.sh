@@ -7,9 +7,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-external-tool.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 tools="$root/tests/fixtures/external-tool"
-"$root/.tools/haxe/haxe" --cwd "$root" common.hxml -cp "$tools" -main ExternalToolMain -hl "$work/tool.hl"
-library=$("$root/scripts/hashlink-path.sh")
-LD_LIBRARY_PATH="$library:$root/out${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$library/hl" "$work/tool.hl"
+"$root/scripts/haxeon" dev run --cp "$tools" ExternalToolMain
 
 # scripts/compiler-class-paths.sh gives tools outside the tree the same list: exactly common.hxml's -cp entries, as absolute paths.
 expected=$(sed -n 's/^-cp //p' "$root/common.hxml" | while IFS= read -r entry; do printf '%s\n' "$root/$entry"; done)
