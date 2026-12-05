@@ -485,6 +485,56 @@ async function inlineFunctions(cwd) {
   return "a build for a debugger stops at a function breakpoint on an inline function";
 }
 
+/** A breakpoint on a worker thread stops it: its locals, a step on it, the program's threads, and the run to the end. */
+async function threads(cwd) {
+  const file = "DapThreadProbe.hx";
+  await scenario(cwd, [], async debug => {
+    const line = await lineOf(file, 'Sys.println("worker");');
+    const points = await debug.setBreakpoints(join(cwd, "src", file), [{line}]);
+    assert.ok(points[0].verified, JSON.stringify(points));
+    await debug.request("configurationDone");
+    const {threadId, frame} = await debug.stop({file, line, reason: "breakpoint"});
+    assert.equal((await debug.locals(frame)).value("doubled"), "42");
+    const {threads} = await debug.request("threads");
+    assert.ok(threads.length >= 2, JSON.stringify(threads));
+    // the adapter shows a thread as its name and id
+    assert.match(threads.find(thread => thread.id === threadId)?.name ?? "", /^probe\.worker:/, JSON.stringify(threads));
+    await debug.request("next", {threadId});
+    await debug.stop({file, line: line + 1});
+    await debug.request("continue", {threadId});
+    await debug.terminated();
+    assert.match(debug.output(), /^42$/m);
+  });
+  return "a breakpoint on a worker thread stops it, steps it and lists the program's threads";
+}
+
+/**
+ * Two threads run through one breakpoint: each of the ten hits stops there, none is missed while another thread steps
+ * past the breakpoint, and no thread's trap is taken for another's step.
+ */
+async function threadBreakpoints(cwd) {
+  const file = "DapThreadRaceProbe.hx";
+  await scenario(cwd, [], async debug => {
+    const line = await lineOf(file, "return next;");
+    const points = await debug.setBreakpoints(join(cwd, "src", file), [{line}]);
+    assert.ok(points[0].verified, JSON.stringify(points));
+    await debug.request("configurationDone");
+    const hits = [];
+    while (true) {
+      const message = await debug.take(message => message.event === "stopped" || message.event === "terminated");
+      if (message.event === "terminated") break;
+      const {threadId} = message.body;
+      const {stackFrames} = await debug.request("stackTrace", {threadId});
+      assert.equal(stackFrames[0].line, line, JSON.stringify(stackFrames));
+      hits.push(Number((await debug.locals(stackFrames[0])).value("next")));
+      await debug.request("continue", {threadId});
+    }
+    assert.deepEqual(hits.sort(), [1, 1, 2, 2, 3, 3, 4, 4, 5, 5]);
+    assert.match(debug.output(), /^30$/m);
+  });
+  return "two threads stop at one breakpoint each time they reach it";
+}
+
 /**
  * A program that compiles, loads, patches twice and retires a module of its own: the debugger announces each change of the
  * module, shows its locals, and forgets it once retired. The probe stops at a checkpoint after each step, which the adapter
@@ -560,10 +610,13 @@ const scenarios = {
   functionBreakpoints: ["DapFunctionProbe"],
   topLevelFunctionBreakpoints: ["DapTopLevelFunctionProbe"],
   inlineFunctions: ["DapInlineProbe"],
+  threads: ["DapThreadProbe"],
+  threadBreakpoints: ["DapThreadRaceProbe"],
   hotReload: ["DapHotReloadProbe", [join(root, "src"), join(root, "lib/portable")]]
 };
 const runs = {interaction, scopes, stepping, watchpoints, logpoints, exceptions, functionBreakpoints,
-  topLevelFunctionBreakpoints, inlineFunctions, hotReload};
+  topLevelFunctionBreakpoints, inlineFunctions, threads, threadBreakpoints,
+  hotReload};
 
 /** Runs every scenario, or those named on the command line (`basics` is the debug-project fixture's). */
 async function main() {
