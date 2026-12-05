@@ -2,14 +2,13 @@ package compiler.backend.wasm;
 
 import compiler.core.InternalError;
 import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.analysis.IrReachability;
 import compiler.ir.analysis.IrEnumEscapeReach;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.Ir.IrInstruction;
 import compiler.ir.model.Ir.IrCNative;
-import compiler.ir.model.Ir.IrTerminator;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrFunction.IrRetention;
 import haxe.io.Bytes as HaxeBytes;
@@ -67,13 +66,10 @@ class WasmModuleSupport {
 						boundary(argument.type);
 					boundary(fn.result);
 				}
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case ToDyn(_, value):
-								roots.push(value.type);
-							default:
-						}
+				var body = fn.encodedBody();
+				for (row in body.rows())
+					if (body.opcode(row) == IrOpcode.ToDyn)
+						roots.push(body.valueType(body.operand(row, 0)));
 			}
 		var used = IrReachability.natives(program, reachable);
 		for (native in program.natives)
@@ -108,17 +104,13 @@ class WasmModuleSupport {
 	public static function nullaryEnumKeys(program:IrProgram, reachable:Map<String, Bool>):Array<String> {
 		var used:Map<String, Bool> = [];
 		for (fn in program.functions)
-			if (reachable.exists(fn.name))
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case MakeEnum(output, name, constructor,
-								arguments) if (arguments.length == 0 && (switch output.type {
-									case Enum(_): true;
-									default: false;
-								})): used.set(enumCaseKey(name, constructor), true);
-							case _:
-						}
+			if (reachable.exists(fn.name)) {
+				var body = fn.encodedBody();
+				for (row in body.rows())
+					if (body.opcode(row) == IrOpcode.MakeEnum && body.operandCount(row) == 0
+						&& body.valueType(body.output(row)).match(Enum(_)))
+						used.set(enumCaseKey(body.symbol(row).name, body.auxInt(row, 1)), true);
+			}
 		var result:Array<String> = [for (key in used.keys()) key];
 		result.sort((left, right) -> Reflect.compare(left, right));
 		return result;
@@ -181,18 +173,19 @@ class WasmModuleSupport {
 	public static function reachableCNatives(program:IrProgram, reachable:Map<String, Bool>):Map<String, Bool> {
 		var result:Map<String, Bool> = [];
 		for (fn in program.functions)
-			if (reachable.exists(fn.name))
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case CNativeCall(_, name, _):
-								result.set(name, true);
-							case Call(_, name, _):
-								var host = hostCNative(program, name.name);
-								if (host != null)
-									result.set(host.name, true);
-							default:
-						}
+			if (reachable.exists(fn.name)) {
+				var body = fn.encodedBody();
+				for (row in body.rows())
+					switch body.opcode(row) {
+						case IrOpcode.CNativeCall:
+							result.set(body.symbol(row).name, true);
+						case IrOpcode.Call:
+							var host = hostCNative(program, body.symbol(row).name);
+							if (host != null)
+								result.set(host.name, true);
+						default:
+					}
+			}
 		return result;
 	}
 
@@ -220,23 +213,25 @@ class WasmModuleSupport {
 			} {
 		var addresses:Map<String, Int> = [], segments:Array<WasmDataSegment> = [], next = start;
 		for (fn in program.functions)
-			if (reachable.exists(fn.name))
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case StaticDataAddress(_, bytes):
-								var key = staticDataKey(bytes);
-								if (!addresses.exists(key)) {
-									var offset = align(next, 8),
-										data = HaxeBytes.alloc(bytes.length);
-									for (index in 0...bytes.length)
-										data.set(index, bytes[index]);
-									segments.push({offset: offset, bytes: data, censusCategory: "static data"});
-									addresses.set(key, offset);
-									next = offset + data.length;
-								}
-							default:
-						}
+			if (reachable.exists(fn.name)) {
+				var body = fn.encodedBody();
+				for (row in body.rows())
+					switch body.opcode(row) {
+						case IrOpcode.StaticDataAddress:
+							var bytes = [for (index in 1...body.runLength(row)) body.auxInt(row, index)],
+								key = staticDataKey(bytes);
+							if (!addresses.exists(key)) {
+								var offset = align(next, 8),
+									data = HaxeBytes.alloc(bytes.length);
+								for (index in 0...bytes.length)
+									data.set(index, bytes[index]);
+								segments.push({offset: offset, bytes: data, censusCategory: "static data"});
+								addresses.set(key, offset);
+								next = offset + data.length;
+							}
+						default:
+					}
+			}
 		return {addresses: addresses, segments: segments, end: align(next, 8)};
 	}
 
@@ -276,54 +271,58 @@ class WasmModuleSupport {
 	public static function collectClosureTypes(module:WasmModule, program:IrProgram,
 			?abi:WasmScalarAbi):Map<String, WasmClosureTypes> {
 		var result:Map<String, WasmClosureTypes> = [];
-		for (fn in program.functions)
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case CallClosure(_, closure, _):
-							switch closure.type {
-								case Function(arguments, resultType):
-									var type = closureFunctionType(closure.type, arguments, resultType, abi);
-									// Any closure may be an instance closure: a cast adapts closures as instance closures
-									// (WasmLinearClosureAdapters).
-									var key = compiler.ir.model.IrTypeIdentity.text(closure.type);
-									if (!result.exists(key)) result.set(key, {
-										staticType: module.typeIndex(type),
-										instanceType: module.typeIndex({
-											parameters: [compiler.backend.wasm.WasmTypes.WasmValueType.I32]
-												.concat(type.parameters),
-											results: type.results
-										})
-									});
-								default:
-							}
-						case InstanceClosure(output, name, _):
-							var target = IrProgramIndex.of(program).func(name.name);
-							if (target == null || target.arguments.length == 0)
-								throw new InternalError('Wasm instance closure target "$name" has no receiver');
-							var closureArguments = switch output.type {
-								case Function(arguments, _): arguments;
-								default: throw new InternalError('Wasm instance closure has an invalid function type');
-							};
-							var resultType = switch output.type {
-								case Function(_, result): result;
-								default: Void;
-							};
-							var closureSignature = closureFunctionType(output.type, closureArguments, resultType, abi),
-								staticType = module.typeIndex(closureSignature),
-								instanceType = module.typeIndex({
-									parameters: [requireValueType(target.arguments[0].type)]
-										.concat(closureSignature.parameters),
-									results: closureSignature.results
+		for (fn in program.functions) {
+			var body = fn.encodedBody();
+			for (row in body.rows())
+				switch body.opcode(row) {
+					case IrOpcode.CallClosure:
+						var closureType = body.valueType(body.operand(row, 0));
+						switch closureType {
+							case Function(arguments, resultType):
+								var type = closureFunctionType(closureType, arguments, resultType, abi);
+								// Any closure may be an instance closure: a cast adapts closures as instance closures
+								// (WasmLinearClosureAdapters).
+								var key = compiler.ir.model.IrTypeIdentity.text(closureType);
+								if (!result.exists(key)) result.set(key, {
+									staticType: module.typeIndex(type),
+									instanceType: module.typeIndex({
+										parameters: [compiler.backend.wasm.WasmTypes.WasmValueType.I32]
+											.concat(type.parameters),
+										results: type.results
+									})
 								});
-							var key = compiler.ir.model.IrTypeIdentity.text(output.type),
-								existing = result.get(key);
-							if (existing == null)
-								result.set(key, {staticType: staticType, instanceType: instanceType});
-							else
-								existing.instanceType = instanceType;
-						default:
-					}
+							default:
+						}
+					case IrOpcode.InstanceClosure:
+						var name = body.symbol(row).name,
+							outputType = body.valueType(body.output(row)),
+							target = IrProgramIndex.of(program).func(name);
+						if (target == null || target.arguments.length == 0)
+							throw new InternalError('Wasm instance closure target "$name" has no receiver');
+						var closureArguments = switch outputType {
+							case Function(arguments, _): arguments;
+							default: throw new InternalError('Wasm instance closure has an invalid function type');
+						};
+						var resultType = switch outputType {
+							case Function(_, result): result;
+							default: Void;
+						};
+						var closureSignature = closureFunctionType(outputType, closureArguments, resultType, abi),
+							staticType = module.typeIndex(closureSignature),
+							instanceType = module.typeIndex({
+								parameters: [requireValueType(target.arguments[0].type)]
+									.concat(closureSignature.parameters),
+								results: closureSignature.results
+							});
+						var key = compiler.ir.model.IrTypeIdentity.text(outputType),
+							existing = result.get(key);
+						if (existing == null)
+							result.set(key, {staticType: staticType, instanceType: instanceType});
+						else
+							existing.instanceType = instanceType;
+					default:
+				}
+		}
 		return result;
 	}
 
@@ -399,20 +398,13 @@ class WasmModuleSupport {
 
 	public static function hasExceptions(program:IrProgram):Bool {
 		for (fn in program.functions) {
-			for (block in fn.blocks) {
-				for (located in block.instructions)
-					switch located.value {
-						case BeginTry(_, _, _), EndTry(_, _), Catch(_):
-							return true;
-						default:
-					}
-				if (block.terminator != null)
-					switch block.terminator.value {
-						case Throw(_), Rethrow(_):
-							return true;
-						default:
-					}
-			}
+			var body = fn.encodedBody();
+			for (row in body.rows())
+				switch body.opcode(row) {
+					case IrOpcode.BeginTry | IrOpcode.EndTry | IrOpcode.Catch | IrOpcode.Throw | IrOpcode.Rethrow:
+						return true;
+					default:
+				}
 		}
 		return false;
 	}
