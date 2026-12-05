@@ -361,9 +361,16 @@ class IrBodyBuilder {
 		return result;
 	}
 
-	/** A copy of `source` column for column, for a body no edit touched: the same rows, runs and pools where they were. */
 	/** A copy of `source` with the same layout, column for column, which no edit made: freezing it keeps it as it is. */
-	public static function copy(source:IrBody, ?builder:IrBodyBuilder):IrBody {
+	public static function copy(source:IrBody, ?builder:IrBodyBuilder):IrBody
+		return copyAs(source, source.name, source.kind, source.result, source.inlineHint, source.retention, builder);
+
+	/**
+	 * A copy of `source`, column for column, as the function `name` of `kind` returning the type with id `result`: for a pass that
+	 * makes another function of a body's code and then edits it in place.
+	 */
+	public static function copyAs(source:IrBody, name:String, kind:IrFunctionKind, result:Int, inlineHint:Bool,
+			retention:IrRetention, ?builder:IrBodyBuilder):IrBody {
 		if (builder == null)
 			builder = new IrBodyBuilder();
 		builder.reset();
@@ -398,7 +405,7 @@ class IrBodyBuilder {
 		copyColumn(builder.bindingEnds, source.bindingEnds);
 		copyColumn(builder.bindingValues, source.bindingValues);
 		builder.operandsFrom = builder.operands.length;
-		return builder.finishFrom(source);
+		return builder.finishAs(name, kind, result, inlineHint, retention);
 	}
 
 	static function copyColumn(into:Array<Int>, from:Array<Int>):Void {

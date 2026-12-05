@@ -1,25 +1,26 @@
 package compiler.ir.passes.nullability;
 
+import compiler.ir.model.IrValueId;
+import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrPosition;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.gen.IrGenerator;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.passes.values.IrInlineValueLayout;
-import compiler.ir.passes.inlining.IrInliner;
 import compiler.ir.analysis.IrMethodResolution;
 import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOperands;
 import compiler.ir.model.IrProviders;
 import compiler.ir.model.IrSymbol;
-import compiler.ir.model.SourceProvenance;
 import compiler.ir.model.TypeKey;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
-import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.passes.nullability.IrOptionalValueFlow.IrOptionalHelpers;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -34,7 +35,9 @@ private typedef OptionalAlias = {
 }
 private typedef OptionalClosure = {
 	final name:String;
-	final receiver:Null<IrValue>;
+
+	/** The receiver bound to an instance closure; -1 for a static one. */
+	final receiver:IrValueId;
 }
 
 /**
@@ -397,7 +400,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	}
 
 	/** Whether a call of the closure `binding` passes a candidate's values or an alias. */
-	function closureInvolved(binding:Null<OptionalClosure>, args:Array<IrValue>, alias:Map<Int, OptionalAlias>):Bool
+	function closureInvolved(binding:Null<OptionalClosure>, args:Array<IrValueId>, alias:Map<Int, OptionalAlias>):Bool
 		return binding != null && (isCandidate(binding.name) || hasAlias(args, alias));
 
 	function optional(type:IrType):Null<String>
@@ -458,54 +461,56 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		return made;
 	}
 
-	function closureBindings(fn:IrFunction):Map<Int, OptionalClosure> {
+	function closureBindings(body:IrBody, rows:Array<Int>):Map<Int, OptionalClosure> {
 		var result:Map<Int, OptionalClosure> = [];
-		for (block in fn.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case StaticClosure(out, name):
-						result.set(out.id, {name: name.name, receiver: null});
-					case InstanceClosure(out, name, receiver):
-						result.set(out.id, {name: name.name, receiver: receiver});
-					default:
-				}
+		for (row in rows)
+			switch body.opcode(row) {
+				case IrOpcode.StaticClosure:
+					result.set(body.output(row), {name: body.symbol(row).name, receiver: IrValueId.of(-1)});
+				case IrOpcode.InstanceClosure:
+					result.set(body.output(row), {name: body.symbol(row).name, receiver: body.operand(row, 0)});
+				default:
+			}
 		return result;
 	}
 
-	function exactTypes(fn:IrFunction):Map<Int, String> {
+	function exactTypes(body:IrBody, rows:Array<Int>):Map<Int, String> {
 		var result:Map<Int, String> = [], changed = true;
 		while (changed) {
 			changed = false;
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case NewObject(out, name) if (!result.exists(out.id)):
-							result.set(out.id, name);
+			for (row in rows) {
+				var out = body.output(row);
+				if (!out.exists() || result.exists(out))
+					continue;
+				switch body.opcode(row) {
+					case IrOpcode.NewObject:
+						result.set(out, body.symbol(row).name);
+						changed = true;
+					case IrOpcode.ValueInit:
+						result.set(out, compiler.ir.model.IrTypeTools.valueObjectName(body.valueType(out)));
+						changed = true;
+					case IrOpcode.Upcast:
+						var name = result.get(body.operand(row, 0));
+						if (name != null) {
+							result.set(out, name);
 							changed = true;
-						case ValueInit(out) if (!result.exists(out.id)):
-							result.set(out.id, compiler.ir.model.IrTypeTools.valueObjectName(out.type));
+						}
+					case IrOpcode.Phi if (body.operandCount(row) > 0):
+						var name:Null<String> = null, same = true;
+						for (index in 0...body.operandCount(row)) {
+							var type = result.get(body.operand(row, index));
+							if (type == null || (name != null && name != type))
+								same = false;
+							else
+								name = type;
+						}
+						if (same && name != null) {
+							result.set(out, name);
 							changed = true;
-						case Upcast(out, value) if (!result.exists(out.id)):
-							var name = result.get(value.id);
-							if (name != null) {
-								result.set(out.id, name);
-								changed = true;
-							}
-						case Phi(out, inputs) if (!result.exists(out.id) && inputs.length > 0):
-							var name:Null<String> = null, same = true;
-							for (input in inputs) {
-								var type = result.get(input.value.id);
-								if (type == null || (name != null && name != type))
-									same = false;
-								else
-									name = type;
-							}
-							if (same && name != null) {
-								result.set(out.id, name);
-								changed = true;
-							}
-						default:
-					}
+						}
+					default:
+				}
+			}
 		}
 		return result;
 	}
@@ -518,10 +523,10 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	}
 
 	/** Resolve class dispatch only when every possible subclass has the same implementation. */
-	function resolvedMethod(exact:Map<Int, String>, receiver:IrValue, name:String):Null<String> {
-		if (exact.exists(receiver.id))
-			return method(exact.get(receiver.id), name);
-		var typeName = switch receiver.type {
+	function resolvedMethod(exact:Map<Int, String>, receiver:IrValueId, receiverType:IrType, name:String):Null<String> {
+		if (exact.exists(receiver))
+			return method(exact.get(receiver), name);
+		var typeName = switch receiverType {
 			case Obj(value): value;
 			default: return null;
 		};
@@ -532,8 +537,8 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		return resolution.uniqueImplementation(typeName, name);
 	}
 
-	function hasCandidateMethod(exact:Map<Int, String>, receiver:IrValue, name:String):Bool {
-		var target = resolvedMethod(exact, receiver, name);
+	function hasCandidateMethod(exact:Map<Int, String>, receiver:IrValueId, receiverType:IrType, name:String):Bool {
+		var target = resolvedMethod(exact, receiver, receiverType, name);
 		return target != null && isCandidate(target);
 	}
 
@@ -561,101 +566,105 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		return b.finish(name, Void, Provider(TypeKey.of(Obj(typeName)), ProviderOperation.ReceiverCheck));
 	}
 
+	/** The rows of `body`, linked, in block order. */
+	static function rowsOf(body:IrBody):Array<Int> {
+		var rows:Array<Int> = [];
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				rows.push(row);
+				row = body.nextRow(row);
+			}
+		}
+		return rows;
+	}
+
+	/** Whether a value of `type` can be a place: a value class, or an optional one. */
+	function isPlaceType(type:IrType):Bool
+		return switch type {
+			case Obj(name) if (isValueName(name)): true;
+			case Nullable(Obj(_)) if (optional(type) != null): true;
+			default: false;
+		};
+
 	/** Array-backed mutable places retain their identity until the lane-place rewrite. */
-	function arrayPlaceValues(fn:IrFunction):Map<Int, Bool> {
+	function arrayPlaceValues(body:IrBody, rows:Array<Int>):Map<Int, Bool> {
 		var places:Map<Int, Bool> = [], nulls:Map<Int, Bool> = [];
-		for (block in fn.blocks)
-			for (located in block.instructions) {
-				switch located.value {
-					case ConstNull(out):
-						nulls.set(out.id, true);
+		for (row in rows) {
+			var out = body.output(row),
+				generated = body.position(row).generatedReason() == IrGenerator.ArrayValuePlaceReason;
+			switch body.opcode(row) {
+				case IrOpcode.ConstNull:
+					nulls.set(out, true);
+				case IrOpcode.ArrayGet if (generated && optional(body.valueType(out)) != null):
+					places.set(out, true);
+				case IrOpcode.Call if (generated && body.symbol(row).name == "__array_get_any"
+					&& body.operandCount(row) == 2
+					&& switch body.valueType(body.operand(row, 0)) {
+						case Array(element): optional(element) != null;
+						default: false;
+					}): places.set(out, true);
+				default:
+			}
+		}
+		var changed = true;
+		while (changed) {
+			changed = false;
+			for (row in rows)
+				switch body.opcode(row) {
+					case IrOpcode.SafeCast | IrOpcode.ToDyn | IrOpcode.FieldGet:
+						var out = body.output(row);
+						if (places.exists(body.operand(row, 0)) && !places.exists(out)
+							&& isPlaceType(body.valueType(out))) {
+							places.set(out, true);
+							changed = true;
+						}
+					case IrOpcode.Equal:
+						var left = body.operand(row, 0), right = body.operand(row, 1);
+						if (places.exists(left) && nulls.exists(right) && !places.exists(right)) {
+							places.set(right, true);
+							changed = true;
+						}
+						if (places.exists(right) && nulls.exists(left) && !places.exists(left)) {
+							places.set(left, true);
+							changed = true;
+						}
 					default:
 				}
-				switch located.provenance.origin {
-					case CompilerGenerated(reason) if (reason == IrGenerator.ArrayValuePlaceReason):
-						switch located.value {
-							case ArrayGet(out, _, _) if (optional(out.type) != null): places.set(out.id, true);
-							case Call(out, callTarget, args) if (callTarget.name == "__array_get_any"
-								&& args.length == 2 && switch args[0].type {
-									case Array(element): optional(element) != null;
-									default: false;
-								}): places.set(out.id, true);
+		}
+		return places;
+	}
+
+	function aliases(body:IrBody, rows:Array<Int>, places:Map<Int, Bool>):Map<Int, OptionalAlias> {
+		var result:Map<Int, OptionalAlias> = [], changed = true;
+		while (changed) {
+			changed = false;
+			for (row in rows) {
+				var out = body.output(row);
+				switch body.opcode(row) {
+					case IrOpcode.SafeCast if (!places.exists(body.operand(row, 0))):
+						var source = body.operand(row, 0), name = optional(body.valueType(source));
+						if (name != null && IrTypeIdentity.same(body.valueType(out), Obj(name))
+							&& !result.exists(out)) {
+							// Haxe's checker types a literal's field by its value's declared type, not by the test above.
+							result.set(out, {root: source, path: [], typeName: (name: String)});
+							changed = true;
+						}
+					case IrOpcode.FieldGet if (result.exists(body.operand(row, 0))):
+						switch body.valueType(out) {
+							case Obj(name) if (isValueName(name) && !result.exists(out)):
+								var parent:OptionalAlias = cast result.get(body.operand(row, 0));
+								result.set(out, {
+									root: parent.root,
+									path: parent.path.concat([body.symbol(row).name]),
+									typeName: parent.typeName
+								});
+								changed = true;
 							default:
 						}
 					default:
 				}
 			}
-		var changed = true;
-		while (changed) {
-			changed = false;
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case SafeCast(out, value) | ToDyn(out,
-							value) if (places.exists(value.id) && !places.exists(out.id)):
-							switch out.type {
-								case Obj(name) if (isValueName(name)):
-									places.set(out.id, true);
-									changed = true;
-								case Nullable(Obj(_)) if (optional(out.type) != null):
-									places.set(out.id, true);
-									changed = true;
-								default:
-							}
-						case FieldGet(out, owner, _) if (places.exists(owner.id) && !places.exists(out.id)):
-							switch out.type {
-								case Obj(name) if (isValueName(name)):
-									places.set(out.id, true);
-									changed = true;
-								case Nullable(Obj(_)) if (optional(out.type) != null):
-									places.set(out.id, true);
-									changed = true;
-								default:
-							}
-						case Equal(_, left, right):
-							if (places.exists(left.id) && nulls.exists(right.id) && !places.exists(right.id)) {
-								places.set(right.id, true);
-								changed = true;
-							}
-							if (places.exists(right.id) && nulls.exists(left.id) && !places.exists(left.id)) {
-								places.set(left.id, true);
-								changed = true;
-							}
-						default:
-					}
-		}
-		return places;
-	}
-
-	function aliases(fn:IrFunction, places:Map<Int, Bool>):Map<Int, OptionalAlias> {
-		var result:Map<Int, OptionalAlias> = [], changed = true;
-		while (changed) {
-			changed = false;
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case SafeCast(out, source) if (!places.exists(source.id)):
-							var name = optional(source.type);
-							if (name != null && Type.enumEq(out.type, Obj(name)) && !result.exists(out.id)) {
-								// Haxe's checker types a literal's field by its value's declared type, not by the test above.
-								result.set(out.id, {root: source.id, path: [], typeName: (name: String)});
-								changed = true;
-							}
-						case FieldGet(out, owner, field) if (result.exists(owner.id)):
-							switch out.type {
-								case Obj(name) if (isValueName(name)
-									&& !result.exists(out.id)):
-									var parent:OptionalAlias = cast result.get(owner.id);
-									result.set(out.id, {
-										root: parent.root,
-										path: parent.path.concat([field]),
-										typeName: parent.typeName
-									});
-									changed = true;
-								default:
-							}
-						default:
-					}
 		}
 		return result;
 	}
@@ -698,330 +707,319 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		return null;
 	}
 
-	function inlineOptionalField(owner:IrValue, field:String, type:IrType):Bool {
-		var declared = declaredField(owner.type, field);
+	function inlineOptionalField(ownerType:IrType, field:String, type:IrType):Bool {
+		var declared = declaredField(ownerType, field);
 		return declared != null && optional(declared.type) != null && IrTypeIdentity.same(declared.type, type);
 	}
 
-	function hasAlias(arguments:Array<IrValue>, aliases:Map<Int, OptionalAlias>):Bool {
+	static function hasAlias(arguments:Array<IrValueId>, aliases:Map<Int, OptionalAlias>):Bool {
 		for (argument in arguments)
-			if (aliases.exists(argument.id))
+			if (aliases.exists(argument))
 				return true;
 		return false;
 	}
 
+	/** The operands of row `row` from `from` on. */
+	static function operandsFrom(body:IrBody, row:Int, from:Int):Array<IrValueId>
+		return [for (index in from...body.operandCount(row)) body.operand(row, index)];
+
 	/** A receiver that is only read can be reconstructed from optional components without changing place semantics. */
 	function snapshotOnlyReceiver(fn:IrFunction, allowWrites:Bool = false):Bool {
-		if (fn.arguments.length == 0 || fn.arguments[0].name != "this")
+		var body = fn.encodedBody(builder);
+		if (body.argumentCount() == 0 || body.valueName(body.argument(0)) != "this")
 			return false;
-		var roots:Map<Int, Bool> = [fn.arguments[0].id => true], changed = true;
+		var rows = rowsOf(body), roots:Map<Int, Bool> = [(body.argument(0):Int) => true], changed = true;
 		while (changed) {
 			changed = false;
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case FieldGet(out, owner, _) if (roots.exists(owner.id) && !roots.exists(out.id)):
-							switch out.type {
-								case Obj(name) if (isValueName(name)):
-									roots.set(out.id, true);
-									changed = true;
-								default:
-							}
+			for (row in rows)
+				if (body.opcode(row) == IrOpcode.FieldGet && roots.exists(body.operand(row, 0))
+					&& !roots.exists(body.output(row)))
+					switch body.valueType(body.output(row)) {
+						case Obj(name) if (isValueName(name)):
+							roots.set(body.output(row), true);
+							changed = true;
 						default:
 					}
 		}
-		for (block in fn.blocks) {
-			for (located in block.instructions) {
-				switch located.value {
-					case Phi(_, incoming):
-						for (item in incoming)
-							if (roots.exists(item.value.id))
-								return false;
-					default:
-				}
-				for (input in IrOperands.inputs(located.value))
-					if (roots.exists(input.id))
-						switch located.value {
-							case FieldGet(_, owner, _) if (roots.exists(owner.id)):
-							case FieldSet(owner, _,
-								value) if (allowWrites && roots.exists(owner.id) && !roots.exists(value.id)):
-							default:
-								return false;
-						}
-			}
-			if (block.terminator != null)
-				switch block.terminator.value {
-					case Return(value), Throw(value), Rethrow(value), Branch(value, _, _),
-						Switch(value, _, _) if (roots.exists(value.id)):
-						return false;
-					default:
-				}
-		}
+		for (row in rows)
+			for (index in 0...body.operandCount(row))
+				if (roots.exists(body.operand(row, index)))
+					switch body.opcode(row) {
+						case IrOpcode.FieldGet:
+						case IrOpcode.FieldSet if (allowWrites && roots.exists(body.operand(row, 0))
+							&& !roots.exists(body.operand(row, 1))):
+						default:
+							return false;
+					}
 		return true;
 	}
 
-	function aliasMethod(receiver:IrValue, name:String):Null<String>
-		return switch receiver.type {
+	function aliasMethod(receiverType:IrType, name:String):Null<String>
+		return switch receiverType {
 			case Obj(typeName): method(typeName, name);
 			default: null;
 		};
 
-	function canPassAliases(name:String, arguments:Array<IrValue>, aliases:Map<Int, OptionalAlias>,
+	/** Whether `body` may pass `arguments` to the function `name` when some are places (`aliases`): it only reads them. */
+	function canPassAliases(body:IrBody, name:String, arguments:Array<IrValueId>, aliases:Map<Int, OptionalAlias>,
 			terminalReceiver:Bool = false):Bool {
 		if (!hasAlias(arguments, aliases))
 			return true;
 		var called = callee(name);
 		if (StringTools.startsWith(name, "$") && (called == null || !IrProviders.passesAliases(called)))
 			return false;
-		if (called == null || called.arguments.length != arguments.length)
+		if (called == null)
+			return false;
+		var formals = called.encodedBody(builder);
+		if (formals.argumentCount() != arguments.length)
 			return false;
 		for (index in 0...arguments.length)
-			if (aliases.exists(arguments[index].id)) {
-				var formal = called.arguments[index];
-				if ((formal.name == "this" && !snapshotOnlyReceiver(called, terminalReceiver))
-					|| !IrTypeIdentity.same(formal.type, arguments[index].type))
+			if (aliases.exists(arguments[index])) {
+				var formal = formals.argument(index);
+				if ((formals.valueName(formal) == "this" && !snapshotOnlyReceiver(called, terminalReceiver))
+					|| !IrTypeIdentity.same(formals.valueType(formal), body.valueType(arguments[index])))
 					return false;
 			}
 		return true;
 	}
 
 	function eligible(fn:IrFunction):Bool {
-		var places = arrayPlaceValues(fn),
+		var body = fn.encodedBody(builder),
+			rows = rowsOf(body),
+			places = arrayPlaceValues(body, rows),
 			nulls:Map<Int, Bool> = [],
 			values:Map<Int, Bool> = [],
-			alias = aliases(fn, places),
-			bindings = closureBindings(fn),
-			exact = exactTypes(fn);
-		for (arg in fn.arguments)
-			if (optional(arg.type) != null)
-				values.set(arg.id, true);
-		for (block in fn.blocks)
-			for (located in block.instructions) {
-				var out = IrOperands.output(located.value);
-				if (out != null && optional(out.type) != null && !places.exists(out.id))
-					values.set(out.id, true);
-				switch located.value {
-					case ConstNull(out) if (optional(out.type) != null):
-						nulls.set(out.id, true);
-					default:
-				}
-			}
-		for (block in fn.blocks) {
-			for (located in block.instructions) {
-				var op = located.value,
-					out = IrOperands.output(op),
-					involved = out != null && values.exists(out.id);
-				for (input in IrOperands.inputs(op))
-					if (values.exists(input.id) || alias.exists(input.id))
-						involved = true;
-				switch op {
-					case Phi(_, inputs):
-						for (input in inputs)
-							if (values.exists(input.value.id) || alias.exists(input.value.id))
-								involved = true;
-					default:
-				}
-				if (!involved)
+			alias = aliases(body, rows, places),
+			bindings = closureBindings(body, rows),
+			exact = exactTypes(body, rows);
+		for (index in 0...body.argumentCount())
+			if (optional(body.valueType(body.argument(index))) != null)
+				values.set(body.argument(index), true);
+		for (row in rows) {
+			var out = body.output(row);
+			if (out.exists() && optional(body.valueType(out)) != null && !places.exists(out))
+				values.set(out, true);
+			if (body.opcode(row) == IrOpcode.ConstNull && optional(body.valueType(out)) != null)
+				nulls.set(out, true);
+		}
+		inline function operand(row:Int, index:Int):IrValueId
+			return body.operand(row, index);
+		inline function typeOf(value:IrValueId):IrType
+			return body.valueType(value);
+		for (row in rows) {
+			var opcode = body.opcode(row), out = body.output(row);
+			if (opcode.isTerminator()) {
+				if (body.operandCount(row) == 0 || opcode == IrOpcode.Switch)
 					continue;
-				switch op {
-					case ConstNull(out) if (values.exists(out.id)):
-					case Phi(out, inputs) if (values.exists(out.id)):
-						for (input in inputs)
-							if (!values.exists(input.value.id) || !IrTypeIdentity.same(input.value.type, out.type))
-								return false;
-					case Phi(_, inputs):
-						for (input in inputs)
-							if (values.exists(input.value.id) || alias.exists(input.value.id))
-								return false;
-					case FieldGet(out, owner, _) if (values.exists(out.id) && !alias.exists(owner.id)):
-					case FieldGet(_, owner, field) if (alias.exists(owner.id)):
-						if (physicalField(owner.type, field) == null && declaredField(owner.type, field) == null)
-							return false;
-						var declaration = declaredField(owner.type, field);
-						if (declaration != null)
-							switch declaration.type {
-								case Nullable(Obj(_)) if (optional(declaration.type) == null): return false;
-								default:
-							}
-					case FieldSet(owner, field, value) if (alias.exists(owner.id) && !alias.exists(value.id)):
-						var physical = physicalField(owner.type, field),
-							declared = declaredField(owner.type, field);
-						if (physical == null && declared == null)
-							return false;
-						if (physical == null && declared != null)
-							switch declared.type {
-								case Obj(name) if (isValueName(name)): return false;
-								case Nullable(Obj(_)) if (optional(declared.type) == null): return false;
-								default:
-							}
-					case FieldSet(owner, _, value) if (!alias.exists(owner.id) && values.exists(value.id)):
-					case ToDyn(out,
-						source) if (values.exists(out.id) && holds(out.type, source.type)):
-					case SafeCast(out, source) if (alias.exists(out.id) && values.exists(source.id)):
-					case Equal(_, left, right) if ((values.exists(left.id) && nulls.exists(right.id))
-						|| (values.exists(right.id) && nulls.exists(left.id))):
-					case Call(out, name, args)
-						if (IrOptionalValueFlow.isCopyName(name.name)
-						&& values.exists(out.id)
-						&& args.length == 1
-						&& values.exists(args[0].id)):
-					case Call(_, name, args) if (isCandidate(name.name) || hasAlias(args, alias)):
-						if (!canPassAliases(name.name, args, alias))
-							return false;
-					case CallClosure(_, closure, args) if (closureInvolved(bindings.get(closure.id), args, alias)):
-						var binding = bindings.get(closure.id);
-						if (binding != null) {
-							var actual = binding.receiver == null ? args : [binding.receiver].concat(args);
-							if (!canPassAliases(binding.name, actual, alias))
-								return false;
-						}
-					case MethodCall(_, receiver, name, args, terminalReceiver) if (alias.exists(receiver.id)):
-						var target = aliasMethod(receiver, name);
-						if (target == null
-							|| !canPassAliases(target, [receiver].concat(args), alias, terminalReceiver == true))
-							return false;
-					case MethodCall(_, receiver, name, args, _)
-						if (!alias.exists(receiver.id)
-						&& (hasCandidateMethod(exact, receiver, name) || hasAlias(args, alias))):
-						var target = resolvedMethod(exact, receiver, name);
-						if (target == null || !canPassAliases(target, [receiver].concat(args), alias))
-							return false;
-					default:
-						// Unsupported reference-representation operations remain explicit box/unbox boundaries.
-						for (input in IrOperands.inputs(op))
-							if (alias.exists(input.id))
-								return false;
-				}
-			}
-			if (block.terminator != null)
-				switch block.terminator.value {
-					case Return(value) if (values.exists(value.id)):
+				var value = operand(row, 0);
+				switch opcode {
+					case IrOpcode.Return if (values.exists(value)):
 						if (optional(fn.result) == null)
 							return false;
-					case Throw(value), Rethrow(value) if (values.exists(value.id)):
-					case Return(value), Throw(value), Rethrow(value),
-						Branch(value, _, _) if (alias.exists(value.id) || values.exists(value.id)):
+					case IrOpcode.Throw | IrOpcode.Rethrow if (values.exists(value)):
+					case IrOpcode.Return | IrOpcode.Throw | IrOpcode.Rethrow | IrOpcode.Branch
+						if (alias.exists(value) || values.exists(value)):
 						return false;
 					default:
 				}
+				continue;
+			}
+			var involved = out.exists() && values.exists(out);
+			for (index in 0...body.operandCount(row))
+				if (values.exists(operand(row, index)) || alias.exists(operand(row, index)))
+					involved = true;
+			if (!involved)
+				continue;
+			switch opcode {
+				case IrOpcode.ConstNull if (values.exists(out)):
+				case IrOpcode.Phi if (values.exists(out)):
+					for (index in 0...body.operandCount(row))
+						if (!values.exists(operand(row, index))
+							|| !IrTypeIdentity.same(typeOf(operand(row, index)), typeOf(out)))
+							return false;
+				case IrOpcode.Phi:
+					return false;
+				case IrOpcode.FieldGet if (values.exists(out) && !alias.exists(operand(row, 0))):
+				case IrOpcode.FieldGet if (alias.exists(operand(row, 0))):
+					var ownerType = typeOf(operand(row, 0)), field = body.symbol(row).name;
+					if (physicalField(ownerType, field) == null && declaredField(ownerType, field) == null)
+						return false;
+					var declaration = declaredField(ownerType, field);
+					if (declaration != null)
+						switch declaration.type {
+							case Nullable(Obj(_)) if (optional(declaration.type) == null): return false;
+							default:
+						}
+				case IrOpcode.FieldSet if (alias.exists(operand(row, 0)) && !alias.exists(operand(row, 1))):
+					var ownerType = typeOf(operand(row, 0)),
+						field = body.symbol(row).name,
+						physical = physicalField(ownerType, field),
+						declared = declaredField(ownerType, field);
+					if (physical == null && declared == null)
+						return false;
+					if (physical == null && declared != null)
+						switch declared.type {
+							case Obj(name) if (isValueName(name)): return false;
+							case Nullable(Obj(_)) if (optional(declared.type) == null): return false;
+							default:
+						}
+				case IrOpcode.FieldSet if (!alias.exists(operand(row, 0)) && values.exists(operand(row, 1))):
+				case IrOpcode.ToDyn if (values.exists(out) && holds(typeOf(out), typeOf(operand(row, 0)))):
+				case IrOpcode.SafeCast if (alias.exists(out) && values.exists(operand(row, 0))):
+				case IrOpcode.Equal if ((values.exists(operand(row, 0)) && nulls.exists(operand(row, 1)))
+					|| (values.exists(operand(row, 1)) && nulls.exists(operand(row, 0)))):
+				case IrOpcode.Call if (IrOptionalValueFlow.isCopyName(body.symbol(row).name) && values.exists(out)
+					&& body.operandCount(row) == 1 && values.exists(operand(row, 0))):
+				case IrOpcode.Call if (isCandidate(body.symbol(row).name)
+					|| hasAlias(operandsFrom(body, row, 0), alias)):
+					if (!canPassAliases(body, body.symbol(row).name, operandsFrom(body, row, 0), alias))
+						return false;
+				case IrOpcode.CallClosure if (closureInvolved(bindings.get(operand(row, 0)), operandsFrom(body, row, 1),
+					alias)):
+					var binding = bindings.get(operand(row, 0)), args = operandsFrom(body, row, 1);
+					if (binding != null
+						&& !canPassAliases(body, binding.name,
+						binding.receiver.exists() ? [binding.receiver].concat(args) : args,
+						alias))
+						return false;
+				case IrOpcode.MethodCall if (alias.exists(operand(row, 0))):
+					var target = aliasMethod(typeOf(operand(row, 0)), body.symbol(row).name);
+					if (target == null
+						|| !canPassAliases(body, target, operandsFrom(body, row, 0), alias, body.aux(row) & 1 != 0))
+						return false;
+				case IrOpcode.MethodCall if (!alias.exists(operand(row, 0))
+					&& (hasCandidateMethod(exact, operand(row, 0), typeOf(operand(row, 0)), body.symbol(row).name)
+					|| hasAlias(operandsFrom(body, row, 1), alias))):
+					var target = resolvedMethod(exact, operand(row, 0), typeOf(operand(row, 0)), body.symbol(row).name);
+					if (target == null || !canPassAliases(body, target, operandsFrom(body, row, 0), alias))
+						return false;
+				default:
+					// Unsupported reference-representation operations remain explicit box/unbox boundaries.
+					for (index in 0...body.operandCount(row))
+						if (alias.exists(operand(row, index)))
+							return false;
+			}
 		}
 		return true;
 	}
 
-	/** `fn` with its optional values in scalar slots: as the candidate's scalar form when `clone`. */
+	/**
+	 * `fn` with its optional values in scalar slots: as the candidate's scalar form when `clone`. Made by editing a copy of `fn`'s
+	 * body in place (or the body itself, when no cache holds it and it is not cloned): each optional value becomes its slots,
+	 * each read through a place becomes a read of its root's slots, and an optional value that leaves for code that holds it
+	 * boxed is boxed there and unboxed when it comes back.
+	 */
 	function scalarForm(fn:IrFunction, clone:Bool):IrFunction {
-		var next = fn.nextValueId();
-		var places = arrayPlaceValues(fn),
-			types:Map<Int, String> = [],
-			components:Map<Int, Array<IrValue>> = [],
-			nulls:Map<Int, Bool> = [];
-		function component(id:Int):Array<IrValue> {
+		var source = fn.encodedBody(builder),
+			rows = rowsOf(source),
+			places = arrayPlaceValues(source, rows),
+			alias = aliases(source, rows, places),
+			bindings = closureBindings(source, rows),
+			exact = exactTypes(source, rows);
+		var resultName = optional(fn.result),
+			resultType = IrTypeIds.id(resultName == null ? fn.result : Obj(wrapper(resultName).name));
+		var body = clone ? source.thawAs(PREFIX + fn.name, OptionalScalar(fn.name), resultType, source.inlineHint,
+			Reachable,
+			builder) : source.forEditing(builder);
+		if (!clone)
+			body.setResult(resultType);
+		inline function typeOf(value:IrValueId):IrType
+			return body.valueType(value);
+		function define(label:String, type:IrType):IrValueId
+			return body.newValue(label, body.typeId(type));
+		// The copy's rows: a compacted copy numbers them anew (value ids stay).
+		rows = rowsOf(body);
+		var starts = [for (index in 0...body.blockCount()) body.firstRow(index)];
+		var types:Map<Int, String> = [], components:Map<Int, Array<IrValueId>> = [], nulls:Map<Int, Bool> = [];
+		function component(id:IrValueId):Array<IrValueId> {
 			var result = components.get(id);
 			if (result == null)
 				throw new InternalError('Missing optional scalar components for $id');
 			return result;
 		}
-		function typeName(id:Int):String {
+		function typeName(id:IrValueId):String {
 			var name = types.get(id);
 			if (name == null)
 				throw new InternalError('Missing optional scalar type for $id');
 			return name;
 		}
-		function allocate(value:IrValue):Void {
-			var name = optional(value.type);
-			if (name == null || places.exists(value.id) || components.exists(value.id))
+		function allocate(value:IrValueId):Void {
+			var name = optional(typeOf(value));
+			if (name == null || places.exists(value) || components.exists(value))
 				return;
-			types.set(value.id, name);
-			components.set(value.id, [for (slot in slots(name)) new IrValue(next++, "$optional-slot", slot.type)]);
+			types.set(value, name);
+			components.set(value, [for (slot in slots(name)) define("$optional-slot", slot.type)]);
 		}
-		for (arg in fn.arguments)
-			allocate(arg);
-		for (block in fn.blocks)
-			for (located in block.instructions) {
-				var out = IrOperands.output(located.value);
-				if (out != null)
-					allocate(out);
-				switch located.value {
-					case ConstNull(out) if (optional(out.type) != null):
-						nulls.set(out.id, true);
-					default:
-				}
-			}
-		var alias = aliases(fn, places),
-			bindings = closureBindings(fn),
-			exact = exactTypes(fn),
-			substitutions:Map<Int, IrValue> = [],
-			holders:Map<Int, IrValue> = [];
+		for (index in 0...body.argumentCount())
+			allocate(body.argument(index));
+		for (row in rows) {
+			var out = body.output(row);
+			if (out.exists())
+				allocate(out);
+			if (body.opcode(row) == IrOpcode.ConstNull && optional(typeOf(out)) != null)
+				nulls.set(out, true);
+		}
 		// The closure bound to `id`, a value a guard found among the bindings.
-		function bindingOf(id:Int):OptionalClosure {
+		function bindingOf(id:IrValueId):OptionalClosure {
 			var binding = bindings.get(id);
 			if (binding == null)
 				throw new InternalError('Missing optional closure binding for $id');
 			return binding;
 		}
-		for (block in fn.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case FieldSet(owner, _, _) if (alias.exists(owner.id)):
-						var receiver:OptionalAlias = cast alias.get(owner.id),
-							root = receiver.root;
-						if (!holders.exists(root))
-							holders.set(root,
-								new IrValue(next++, "$optional-place", Obj(wrapper(typeName(root)).name)));
-					default:
-				}
-		var origin = SourceProvenance.generated("optional-scalar-flow"),
-			args:Array<IrValue> = [],
-			prefix:Array<Located<IrInstruction>> = [];
-		for (arg in fn.arguments) {
-			var name = optional(arg.type);
-			if (name == null)
-				args.push(arg);
-			else {
-				var aggregate = new IrValue(next++, arg.name, Obj(wrapper(name).name));
-				args.push(aggregate);
-				var parts = component(arg.id);
-				for (i in 0...parts.length)
-					prefix.push(new Located(FieldGet(parts[i], aggregate, "$slot" + i), origin));
-				var holder = holders.get(arg.id);
-				if (holder != null) {
-					prefix.push(new Located(ValueInit(holder), origin));
-					for (i in 0...parts.length)
-						prefix.push(new Located(FieldSet(holder, "$slot" + i, parts[i]), origin));
-				}
+		var holders:Map<Int, IrValueId> = [];
+		for (row in rows)
+			if (body.opcode(row) == IrOpcode.FieldSet && alias.exists(body.operand(row, 0))) {
+				var root = (cast alias.get(body.operand(row, 0)):OptionalAlias).root;
+				if (!holders.exists(root))
+					holders.set(root, define("$optional-place", Obj(wrapper(typeName(IrValueId.of(root))).name)));
 			}
+
+		// Where the next rows go: before row `at` of block `block` (-1: at the block's end), at position `where`.
+		var block = 0, at = -1, where = IrPosition.generated("optional-scalar-flow");
+		function emit(opcode:IrOpcode, output:IrValueId, aux:Int, operands:Array<IrValueId>):Void {
+			body.beginRow();
+			for (operand in operands)
+				body.pushOperand(operand);
+			body.linkBefore(block, at, body.endRow(opcode, output, aux, where));
 		}
-		function add(block:IrBlock, instruction:IrInstruction, from:Located<IrInstruction>):Void
-			block.instructions.push(new Located(instruction, from.provenance));
-		function install(block:IrBlock, id:Int, from:Located<IrInstruction>):Void {
+		inline function none():IrValueId
+			return IrValueId.of(-1);
+		function fieldGet(output:IrValueId, owner:IrValueId, field:String):Void
+			emit(IrOpcode.FieldGet, output, IrSymbol.of(field).id, [owner]);
+		function fieldSet(owner:IrValueId, field:String, value:IrValueId):Void
+			emit(IrOpcode.FieldSet, none(), IrSymbol.of(field).id, [owner, value]);
+		function call(output:IrValueId, name:String, arguments:Array<IrValueId>):Void
+			emit(IrOpcode.Call, output, IrSymbol.of(name).id, arguments);
+		function constBool(output:IrValueId, state:Bool):Void
+			emit(IrOpcode.ConstBool, output, state ? 1 : 0, []);
+		function zero(output:IrValueId):Void
+			switch typeOf(output) {
+				case Bool: emit(IrOpcode.ConstBool, output, 0, []);
+				case I32, I64: emit(IrOpcode.ConstInt, output, 0, []);
+				case F32, F64: emit(IrOpcode.ConstFloat, output, body.addFloat(0.0), []);
+				default: emit(IrOpcode.ConstNull, output, 0, []);
+			}
+		function install(id:IrValueId):Void {
 			var holder = holders.get(id);
 			if (holder == null)
 				return;
 			var parts = component(id);
-			add(block, ValueInit(holder), from);
+			emit(IrOpcode.ValueInit, holder, 0, []);
 			for (i in 0...parts.length)
-				add(block, FieldSet(holder, "$slot" + i, parts[i]), from);
+				fieldSet(holder, "$slot" + i, parts[i]);
 		}
-		function partsAt(block:IrBlock, id:Int, from:Located<IrInstruction>):Array<IrValue> {
+		function partsAt(id:IrValueId):Array<IrValueId> {
 			var holder = holders.get(id);
 			if (holder == null)
 				return component(id);
-			var shape = slots(typeName(id)),
-				parts:Array<IrValue> = [];
+			var shape = slots(typeName(id)), parts:Array<IrValueId> = [];
 			for (i in 0...shape.length) {
-				var value = new IrValue(next++, "$optional-current", shape[i].type);
-				add(block, FieldGet(value, holder, "$slot" + i), from);
+				var value = define("$optional-current", shape[i].type);
+				fieldGet(value, holder, "$slot" + i);
 				parts.push(value);
 			}
 			return parts;
 		}
-		function zero(out:IrValue):IrInstruction
-			return switch out.type {
-				case Bool: ConstBool(out, false);
-				case I32, I64: ConstInt(out, 0);
-				case F32, F64: ConstFloat(out, 0.0);
-				default: ConstNull(out);
-			};
 		function slotIndex(rootName:String, path:Array<String>, presence:Bool):Int {
 			var shape = slots(rootName);
 			for (i in 0...shape.length)
@@ -1029,35 +1027,27 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 					return i;
 			throw new InternalError('Missing optional scalar slot ${path.join(".")}');
 		}
-		function storeSlot(block:IrBlock, holder:IrValue, name:String, index:Int, value:IrValue,
-				from:Located<IrInstruction>):Void {
-			var slot = slots(name)[index],
-				native = slot.scalarStorage,
-				bits = switch value.type {
-					case I32: 32;
-					case I64: 64;
-					default: 0;
-				};
+		function storeSlot(holder:IrValueId, name:String, index:Int, value:IrValueId):Void {
+			var slot = slots(name)[index], native = slot.scalarStorage, type = typeOf(value), bits = switch type {
+				case I32: 32;
+				case I64: 64;
+				default: 0;
+			};
 			if (native != null && bits > 0 && native.size > 0 && native.size * 8 < bits) {
-				var shift = new IrValue(next++, "$optional-shift", I32),
-					shifted = new IrValue(next++, "$optional-truncate", value.type),
-					result = new IrValue(next++, "$optional-extend", value.type);
-				add(block, ConstInt(shift, bits - native.size * 8), from);
-				add(block, ShiftLeft(shifted, value, shift), from);
-				add(block, native.signed ? ShiftRight(result, shifted, shift) : UnsignedShiftRight(result, shifted,
-					shift), from);
+				var shift = define("$optional-shift", I32),
+					shifted = define("$optional-truncate", type),
+					result = define("$optional-extend", type);
+				emit(IrOpcode.ConstInt, shift, bits - native.size * 8, []);
+				emit(IrOpcode.ShiftLeft, shifted, 0, [value, shift]);
+				emit(native.signed ? IrOpcode.ShiftRight : IrOpcode.UnsignedShiftRight, result, 0, [shifted, shift]);
 				value = result;
-			} else if ((switch (value.type) {
-				case F32: true;
-				default: false;
-			})) {
-				var wide = new IrValue(next++, "$optional-f64", F64),
-					rounded = new IrValue(next++, "$optional-f32", F32);
-				add(block, FloatToFloat(wide, value), from);
-				add(block, FloatToFloat(rounded, wide), from);
+			} else if (type.match(F32)) {
+				var wide = define("$optional-f64", F64), rounded = define("$optional-f32", F32);
+				emit(IrOpcode.FloatToFloat, wide, 0, [value]);
+				emit(IrOpcode.FloatToFloat, rounded, 0, [wide]);
 				value = rounded;
 			}
-			add(block, FieldSet(holder, "$slot" + index, value), from);
+			fieldSet(holder, "$slot" + index, value);
 		}
 		function field(type:IrType, name:String):IrObjectField {
 			var owner:Null<String> = switch type {
@@ -1075,446 +1065,386 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			}
 			throw new InternalError('Missing value field $name');
 		}
-		function aliasValue(block:IrBlock, source:IrValue, from:Located<IrInstruction>):IrValue {
-			var a:OptionalAlias = cast alias.get(source.id),
-				root = partsAt(block, a.root, from);
-			function build(name:String, path:Array<String>):IrValue {
-				var result = new IrValue(next++, "$optional-alias-copy", Obj(name)),
-					object = declaration(name);
+		function aliasValue(value:IrValueId):IrValueId {
+			var a:OptionalAlias = cast alias.get(value), root = partsAt(IrValueId.of(a.root));
+			function build(name:String, path:Array<String>):IrValueId {
+				var result = define("$optional-alias-copy", Obj(name)), object = declaration(name);
 				if (object == null)
 					throw new InternalError('Missing optional alias value "$name"');
-				add(block, ValueInit(result), from);
+				emit(IrOpcode.ValueInit, result, 0, []);
 				for (entry in object.fields) {
-					var pathField = path.concat([entry.name]),
-						child = optional(entry.type);
+					var pathField = path.concat([entry.name]), child = optional(entry.type);
 					if (child != null) {
-						for (slot in slots(child)) {
-							var index = slotIndex(a.typeName, pathField.concat(slot.path), slot.isPresence);
-							add(block, FieldSet(result, IrInlineValueLayout.slotName(entry.name, slot), root[index]),
-								from);
-						}
+						for (slot in slots(child))
+							fieldSet(result, IrInlineValueLayout.slotName(entry.name, slot),
+								root[slotIndex(a.typeName, pathField.concat(slot.path), slot.isPresence)]);
 					} else
 						switch entry.type {
 							case Obj(childName) if (isValueName(childName)):
-								add(block, FieldSet(result, entry.name, build(childName, pathField)), from);
+								fieldSet(result, entry.name, build(childName, pathField));
 							default:
-								add(block, FieldSet(result, entry.name, root[slotIndex(a.typeName, pathField, false)]),
-									from);
+								fieldSet(result, entry.name, root[slotIndex(a.typeName, pathField, false)]);
 						}
 				}
 				return result;
 			}
-			return switch source.type {
+			return switch typeOf(value) {
 				case Obj(name): build(name, a.path);
 				default: throw new InternalError("Invalid optional alias value");
 			};
 		}
-		function readValue(block:IrBlock, source:IrValue, name:String, output:Array<IrValue>,
-				from:Located<IrInstruction>):Void {
-			add(block, ConstBool(output[0], true), from);
+		function readValue(value:IrValueId, name:String, output:Array<IrValueId>):Void {
+			constBool(output[0], true);
 			var shape = slots(name);
 			for (index in 1...shape.length) {
-				var slot = shape[index], current = source;
+				var slot = shape[index], current = value;
 				for (partIndex in 0...slot.path.length) {
 					var part = slot.path[partIndex],
-						declaration = field(current.type, part),
+						declared = field(typeOf(current), part),
 						last = partIndex == slot.path.length - 1;
-					if (optional(declaration.type) != null) {
+					if (optional(declared.type) != null) {
 						var sub:IrInlineValueSlot = {
 							path: slot.path.slice(partIndex + 1),
 							type: slot.type,
 							isPresence: slot.isPresence,
 							nativeLayout: slot.nativeLayout
 						};
-						add(block, FieldGet(output[index], current, IrInlineValueLayout.slotName(part, sub)), from);
+						fieldGet(output[index], current, IrInlineValueLayout.slotName(part, sub));
 						break;
 					}
 					if (last)
-						add(block, FieldGet(output[index], current, part), from);
+						fieldGet(output[index], current, part);
 					else {
-						var child = new IrValue(next++, "$optional-child", declaration.type);
-						add(block, FieldGet(child, current, part), from);
+						var child = define("$optional-child", declared.type);
+						fieldGet(child, current, part);
 						current = child;
 					}
 				}
 			}
 		}
-		function aggregate(block:IrBlock, name:String, parts:Array<IrValue>, from:Located<IrInstruction>):IrValue {
-			var target = new IrValue(next++, "$optional-components", Obj(wrapper(name).name));
-			add(block, ValueInit(target), from);
+		function aggregate(name:String, parts:Array<IrValueId>):IrValueId {
+			var target = define("$optional-components", Obj(wrapper(name).name));
+			emit(IrOpcode.ValueInit, target, 0, []);
 			for (i in 0...parts.length)
-				add(block, FieldSet(target, "$slot" + i, parts[i]), from);
+				fieldSet(target, "$slot" + i, parts[i]);
 			return target;
 		}
-		function box(block:IrBlock, value:IrValue, from:Located<IrInstruction>):IrValue {
-			var name = typeName(value.id),
-				packed = aggregate(block, name, partsAt(block, value.id, from), from),
-				result = new IrValue(next++, "$optional-boxed", value.type);
-			add(block, Call(result, IrSymbol.of(IrOptionalValueFlow.boxName(name)), [packed]), from);
+		function box(value:IrValueId):IrValueId {
+			var name = typeName(value),
+				packed = aggregate(name, partsAt(value)),
+				result = define("$optional-boxed", typeOf(value));
+			call(result, IrOptionalValueFlow.boxName(name), [packed]);
 			return result;
 		}
-		function unbox(block:IrBlock, value:IrValue, output:IrValue, from:Located<IrInstruction>):Void {
-			var name = typeName(output.id),
-				packed = new IrValue(next++, "$optional-unboxed", Obj(wrapper(name).name));
-			add(block, Call(packed, IrSymbol.of(IrOptionalValueFlow.unboxName(name)), [value]), from);
-			var parts = component(output.id);
+		function unbox(value:IrValueId, output:IrValueId):Void {
+			var name = typeName(output), packed = define("$optional-unboxed", Obj(wrapper(name).name));
+			call(packed, IrOptionalValueFlow.unboxName(name), [value]);
+			var parts = component(output);
 			for (i in 0...parts.length)
-				add(block, FieldGet(parts[i], packed, "$slot" + i), from);
+				fieldGet(parts[i], packed, "$slot" + i);
 		}
-		function emitCall(block:IrBlock, out:IrValue, name:String, arguments:Array<IrValue>,
-				from:Located<IrInstruction>):Void {
-			var expanded:Array<IrValue> = [];
-			for (arg in arguments)
-				expanded.push(components.exists(arg.id) ? aggregate(block, typeName(arg.id),
-					partsAt(block, arg.id, from), from) : arg);
-			if (components.exists(out.id)) {
-				var valueName = typeName(out.id),
-					result = new IrValue(next++, "$optional-result", Obj(wrapper(valueName).name));
-				add(block, Call(result, IrSymbol.of(PREFIX + name), expanded), from);
-				var parts = component(out.id);
+		function emitCall(output:IrValueId, name:String, arguments:Array<IrValueId>):Void {
+			var expanded = [
+				for (argument in arguments)
+					components.exists(argument) ? aggregate(typeName(argument), partsAt(argument)) : argument
+			];
+			if (components.exists(output)) {
+				var result = define("$optional-result", Obj(wrapper(typeName(output)).name));
+				call(result, PREFIX + name, expanded);
+				var parts = component(output);
 				for (i in 0...parts.length)
-					add(block, FieldGet(parts[i], result, "$slot" + i), from);
+					fieldGet(parts[i], result, "$slot" + i);
 			} else
-				add(block, Call(out, IrSymbol.of(PREFIX + name), expanded), from);
+				call(output, PREFIX + name, expanded);
 		}
-		var blocks:Array<IrBlock> = [],
-			pendingReads:Map<Int, Array<Located<IrInstruction>>> = [],
-			copies:Map<Int, IrBlock> = [];
-		for (block in fn.blocks) {
-			var target = new IrBlock(block.id);
-			blocks.push(target);
-			copies.set(block.id, target);
+		// The arguments of a boundary call: places copied out, optional values boxed.
+		function boundaryArguments(arguments:Array<IrValueId>):Array<IrValueId>
+			return [
+				for (argument in arguments)
+					alias.exists(argument) ? aliasValue(argument) : components.exists(argument)
+					? box(argument) : argument
+			];
+		// A call of code that holds optional values boxed: its result unboxed into `output`'s slots when it has them.
+		function boundaryCall(opcode:IrOpcode, output:IrValueId, aux:Int, operands:Array<IrValueId>):Void {
+			if (components.exists(output)) {
+				var boxed = define("$optional-boundary-result", typeOf(output));
+				emit(opcode, boxed, aux, operands);
+				unbox(boxed, output);
+			} else
+				emit(opcode, output, aux, operands);
 		}
-		for (blockIndex in 0...fn.blocks.length) {
-			var block = fn.blocks[blockIndex],
-				target:IrBlock = cast copies.get(block.id),
-				phiInstall:Array<{id:Int, from:Located<IrInstruction>}> = [],
-				installed = false;
-			if (blockIndex == 0)
-				for (instruction in prefix)
-					target.instructions.push(instruction);
-			for (located in block.instructions) {
-				var op = located.value;
-				switch op {
-					case Phi(_, _):
-					default:
-						if (!installed) {
-							for (entry in phiInstall)
-								install(target, entry.id, entry.from);
-							installed = true;
-						}
+
+		// The optional arguments become their wrappers, read into their slots (and the place holders) at the entry.
+		var arguments:Array<IrValueId> = [];
+		block = 0;
+		at = body.firstRow(0);
+		for (index in 0...body.argumentCount()) {
+			var argument = body.argument(index), name = optional(typeOf(argument));
+			if (name == null) {
+				arguments.push(argument);
+				continue;
+			}
+			var aggregate = define(body.valueName(argument), Obj(wrapper(name).name)), parts = component(argument);
+			arguments.push(aggregate);
+			for (i in 0...parts.length)
+				fieldGet(parts[i], aggregate, "$slot" + i);
+			install(argument);
+		}
+		body.setArguments(arguments);
+
+		// A phi's input held in a place is read from its holder at the end of the block it comes from.
+		var readParts:Map<String, Array<IrValueId>> = [];
+		for (row in rows)
+			if (body.opcode(row) == IrOpcode.Phi && components.exists(body.output(row)))
+				for (index in 0...body.operandCount(row)) {
+					var input = body.operand(row, index);
+					if (!holders.exists(input))
+						continue;
+					block = body.blockIndex(body.auxInt(row, index));
+					at = body.terminatorRow(block);
+					where = body.position(row);
+					readParts.set(row + ":" + index, partsAt(input));
 				}
-				switch op {
-					case ConstNull(out) if (components.exists(out.id)):
-						for (part in component(out.id))
-							add(target, zero(part), located);
-					case Phi(out, incoming) if (components.exists(out.id)):
-						var parts = component(out.id);
-						var sources:Array<Array<IrValue>> = [];
-						for (input in incoming) {
-							if (!holders.exists(input.value.id))
-								sources.push(component(input.value.id));
-							else {
-								var pending = new IrBlock(input.block),
-									values = partsAt(pending, input.value.id, located),
-									list = pendingReads.get(input.block);
-								if (list == null) {
-									list = [];
-									pendingReads.set(input.block, list);
-								}
-								for (item in pending.instructions)
-									list.push(item);
-								sources.push(values);
-							}
+
+		for (blockIndex in 0...body.blockCount()) {
+			block = blockIndex;
+			// From the block's first row before the entry's and the phis' reads were linked in: those need nothing.
+			var phiInstall:Array<{id:IrValueId, where:IrPosition}> = [], installed = false, row = starts[blockIndex];
+			while (row >= 0) {
+				var following = body.nextRow(row), opcode = body.opcode(row), out = body.output(row);
+				at = row;
+				where = body.position(row);
+				if (opcode != IrOpcode.Phi && !installed) {
+					var here = where;
+					for (entry in phiInstall) {
+						where = entry.where;
+						install(entry.id);
+					}
+					where = here;
+					installed = true;
+				}
+				inline function operand(index:Int):IrValueId
+					return body.operand(row, index);
+				var keep = false;
+				switch opcode {
+					case IrOpcode.Return | IrOpcode.Throw | IrOpcode.Rethrow if (components.exists(operand(0))):
+						var value = operand(0);
+						body.setOperand(row, 0,
+							opcode == IrOpcode.Return ? aggregate(typeName(value), partsAt(value)) : box(value));
+						keep = true;
+					case IrOpcode.ConstNull if (components.exists(out)):
+						for (part in component(out))
+							zero(part);
+					case IrOpcode.Phi if (components.exists(out)):
+						var parts = component(out), sources:Array<Array<IrValueId>> = [];
+						for (index in 0...body.operandCount(row)) {
+							var read = readParts.get(row + ":" + index);
+							sources.push(read != null ? read : component(operand(index)));
 						}
-						for (i in 0...parts.length)
-							add(target, Phi(parts[i], [for (j in 0...incoming.length) {
-								block: incoming[j].block, value: sources[j][i]
-							}]), located);
-						if (holders.exists(out.id))
-							phiInstall.push({id: out.id, from: located});
-					case FieldGet(out, owner, name) if (alias.exists(owner.id)):
-						var a:OptionalAlias = cast alias.get(owner.id),
-							physical = physicalField(owner.type, name),
+						for (i in 0...parts.length) {
+							body.beginRow();
+							var start = -1;
+							for (index in 0...sources.length) {
+								var pooled = body.pushInt(body.auxInt(row, index));
+								if (start < 0)
+									start = pooled;
+								body.pushOperand(sources[index][i]);
+							}
+							body.linkBefore(block, at, body.endRow(IrOpcode.Phi, parts[i], start, where));
+						}
+						if (holders.exists(out))
+							phiInstall.push({id: out, where: where});
+					case IrOpcode.FieldGet if (alias.exists(operand(0))):
+						var owner = operand(0),
+							name = body.symbol(row).name,
+							a:OptionalAlias = cast alias.get(owner),
+							physical = physicalField(typeOf(owner), name),
 							path = a.path.concat([name]),
-							root = partsAt(target, a.root, located);
+							root = partsAt(IrValueId.of(a.root));
 						if (physical != null)
-							substitutions.set(out.id,
+							body.alias(out,
 								root[slotIndex(a.typeName, a.path.concat(physical.path), physical.presence)]);
-						else if (components.exists(out.id)) {
-							var shape = slots(typeName(out.id)),
-								parts = component(out.id);
+						else if (components.exists(out)) {
+							var shape = slots(typeName(out)), parts = component(out);
 							for (i in 0...parts.length)
-								substitutions.set(parts[i].id,
+								body.alias(parts[i],
 									root[slotIndex(a.typeName, path.concat(shape[i].path), shape[i].isPresence)]);
-						} else if (!alias.exists(out.id))
-							substitutions.set(out.id, root[slotIndex(a.typeName, path, false)]);
-					case FieldGet(out, owner,
-						name) if (components.exists(out.id) && inlineOptionalField(owner, name, out.type)):
-						var shape = slots(typeName(out.id)),
-							parts = component(out.id);
+						} else if (!alias.exists(out))
+							body.alias(out, root[slotIndex(a.typeName, path, false)]);
+					case IrOpcode.FieldGet if (components.exists(out) && inlineOptionalField(typeOf(operand(0)),
+						body.symbol(row).name, typeOf(out))):
+						var shape = slots(typeName(out)), parts = component(out);
 						for (i in 0...parts.length)
-							add(target, FieldGet(parts[i], owner, IrInlineValueLayout.slotName(name, shape[i])),
-								located);
-					case FieldSet(owner, name, value) if (alias.exists(owner.id)):
-						var a:OptionalAlias = cast alias.get(owner.id),
-							physical = physicalField(owner.type, name),
+							fieldGet(parts[i], operand(0),
+								IrInlineValueLayout.slotName(body.symbol(row).name, shape[i]));
+					case IrOpcode.FieldSet if (alias.exists(operand(0))):
+						var owner = operand(0),
+							value = operand(1),
+							name = body.symbol(row).name,
+							a:OptionalAlias = cast alias.get(owner),
+							physical = physicalField(typeOf(owner), name),
 							path = a.path.concat([name]),
 							holder = holders.get(a.root);
 						// Every alias that is written to has a holder for its root (made above).
 						if (holder == null)
 							throw new InternalError('Missing optional place holder for ${a.root}');
-						if (components.exists(value.id)) {
-							var shape = slots(typeName(value.id)),
-								parts = partsAt(target, value.id, located);
+						if (components.exists(value)) {
+							var shape = slots(typeName(value)), parts = partsAt(value);
 							for (i in 0...parts.length)
-								storeSlot(target, holder, a.typeName,
-									slotIndex(a.typeName, path.concat(shape[i].path), shape[i].isPresence), parts[i],
-									located);
+								storeSlot(holder, a.typeName,
+									slotIndex(a.typeName, path.concat(shape[i].path), shape[i].isPresence),
+									parts[i]);
 						} else if (physical != null)
-							storeSlot(target, holder, a.typeName,
-								slotIndex(a.typeName, a.path.concat(physical.path), physical.presence), value, located);
+							storeSlot(holder, a.typeName,
+								slotIndex(a.typeName, a.path.concat(physical.path), physical.presence), value);
 						else
-							storeSlot(target, holder, a.typeName, slotIndex(a.typeName, path, false), value, located);
-					case FieldSet(owner, name,
-						value) if (components.exists(value.id) && inlineOptionalField(owner, name, value.type)):
-						var shape = slots(typeName(value.id)),
-							parts = partsAt(target, value.id, located);
+							storeSlot(holder, a.typeName, slotIndex(a.typeName, path, false), value);
+					case IrOpcode.FieldSet if (components.exists(operand(1)) && inlineOptionalField(typeOf(operand(0)),
+						body.symbol(row).name, typeOf(operand(1)))):
+						var shape = slots(typeName(operand(1))), parts = partsAt(operand(1));
 						for (i in 0...parts.length)
-							add(target, FieldSet(owner, IrInlineValueLayout.slotName(name, shape[i]), parts[i]),
-								located);
-					case ToDyn(out, source) if (components.exists(out.id)):
-						var parts = component(out.id),
-							name = typeName(out.id);
-						if (alias.exists(source.id)) {
-							add(target, ConstBool(parts[0], true), located);
+							fieldSet(operand(0), IrInlineValueLayout.slotName(body.symbol(row).name, shape[i]),
+								parts[i]);
+					case IrOpcode.ToDyn if (components.exists(out)):
+						var parts = component(out), name = typeName(out), value = operand(0);
+						if (alias.exists(value)) {
+							constBool(parts[0], true);
 							var shape = slots(name),
-								a:OptionalAlias = cast alias.get(source.id),
-								root = partsAt(target, a.root, located);
+								a:OptionalAlias = cast alias.get(value),
+								root = partsAt(IrValueId.of(a.root));
 							for (i in 1...parts.length)
-								substitutions.set(parts[i].id,
+								body.alias(parts[i],
 									root[slotIndex(a.typeName, a.path.concat(shape[i].path), shape[i].isPresence)]);
 						} else
-							readValue(target, source, name, parts, located);
-					case SafeCast(out, _) if (alias.exists(out.id)):
-					case Equal(out, left, right)
-						if ((components.exists(left.id) || components.exists(right.id))
-						&& (nulls.exists(left.id) || nulls.exists(right.id))):
-						var value = nulls.exists(left.id) ? right : left,
-							no = new IrValue(next++, "$optional-absent", Bool);
-						add(target, ConstBool(no, false), located);
-						add(target, Equal(out, partsAt(target, value.id, located)[0], no), located);
-					case Call(out, name, arguments)
-						if (IrOptionalValueFlow.isCopyName(name.name)
-						&& components.exists(out.id)
-						&& arguments.length == 1
-						&& components.exists(arguments[0].id)):
-						var from = partsAt(target, arguments[0].id, located),
-							to = component(out.id);
+							readValue(value, name, parts);
+					case IrOpcode.SafeCast if (alias.exists(out)):
+					case IrOpcode.Equal if ((components.exists(operand(0)) || components.exists(operand(1)))
+						&& (nulls.exists(operand(0)) || nulls.exists(operand(1)))):
+						var value = nulls.exists(operand(0)) ? operand(1) : operand(0),
+							no = define("$optional-absent", Bool);
+						constBool(no, false);
+						emit(IrOpcode.Equal, out, 0, [partsAt(value)[0], no]);
+					case IrOpcode.Call if (IrOptionalValueFlow.isCopyName(body.symbol(row).name)
+						&& components.exists(out)
+						&& body.operandCount(row) == 1 && components.exists(operand(0))):
+						var from = partsAt(operand(0)), to = component(out);
 						for (i in 0...to.length)
-							substitutions.set(to[i].id, from[i]);
-					case CallClosure(out, closure, arguments) if (bindings.exists(closure.id)
-						&& isCandidate(bindingOf(closure.id).name)):
-						var binding = bindingOf(closure.id),
-							args = binding.receiver == null ? arguments : [binding.receiver].concat(arguments);
-						var actual = [
-							for (argument in args)
-								alias.exists(argument.id) ? aliasValue(target, argument, located) : argument
-						];
-						emitCall(target, out, binding.name, actual, located);
-					case Call(out, name, arguments) if (isCandidate(name.name)):
-						var actual = [
-							for (argument in arguments)
-								alias.exists(argument.id) ? aliasValue(target, argument, located) : argument
-						];
-						emitCall(target, out, name.name, actual, located);
-					case MethodCall(out, receiver, name, arguments, _) if (!alias.exists(receiver.id)
-						&& hasCandidateMethod(exact, receiver, name)):
-						var resolved = resolvedMethod(exact, receiver, name);
+							body.alias(to[i], from[i]);
+					case IrOpcode.CallClosure if (bindings.exists(operand(0))
+						&& isCandidate(bindingOf(operand(0)).name)):
+						var binding = bindingOf(operand(0)), args = operandsFrom(body, row, 1);
+						if (binding.receiver.exists())
+							args.unshift(binding.receiver);
+						emitCall(out, binding.name,
+							[for (argument in args) alias.exists(argument) ? aliasValue(argument) : argument]);
+					case IrOpcode.Call if (isCandidate(body.symbol(row).name)):
+						emitCall(out, body.symbol(row).name,
+							[for (argument in operandsFrom(body, row, 0)) alias.exists(argument)
+							? aliasValue(argument) : argument]);
+					case IrOpcode.MethodCall if (!alias.exists(operand(0))
+						&& hasCandidateMethod(exact, operand(0), typeOf(operand(0)), body.symbol(row).name)):
+						var receiver = operand(0),
+							name = body.symbol(row).name,
+							resolved = resolvedMethod(exact, receiver, typeOf(receiver), name);
 						if (resolved == null)
 							throw new InternalError('The candidate method $name has no implementation');
 						// Method arguments have already been evaluated; preserve the null error at the original call.
-						if (!exact.exists(receiver.id))
-							switch receiver.type {
-								case Obj(typeName): add(target,
-									Call(new IrValue(next++, "$optional-receiver-check", Void),
-									IrSymbol.of(receiverCheck(typeName)),
-									[receiver]), located);
+						if (!exact.exists(receiver))
+							switch typeOf(receiver) {
+								case Obj(typeName): call(define("$optional-receiver-check", Void),
+									receiverCheck(typeName), [receiver]);
 								default:
 							}
-						var actual = [
-							for (argument in [receiver].concat(arguments))
-								alias.exists(argument.id) ? aliasValue(target, argument, located) : argument
-						];
-						emitCall(target, out, resolved, actual, located);
-					case Call(out, name, arguments) if (hasAlias(arguments, alias)):
-						var actual = [
-							for (argument in arguments)
-								alias.exists(argument.id) ? aliasValue(target, argument,
-								located) : components.exists(argument.id) ? box(target, argument, located) : argument
-						];
-						if (components.exists(out.id)) {
-							var output = new IrValue(next++, "$optional-boundary-result", out.type);
-							add(target, Call(output, name, actual), located);
-							unbox(target, output, out, located);
-						} else
-							add(target, Call(out, name, actual), located);
-					case MethodCall(out, receiver, name, arguments, terminalReceiver) if (alias.exists(receiver.id)):
-						var actual = [
-							for (argument in arguments)
-								alias.exists(argument.id) ? aliasValue(target, argument,
-								located) : components.exists(argument.id) ? box(target, argument, located) : argument
-						];
-						add(target, MethodCall(out, aliasValue(target, receiver, located), name, actual,
-							terminalReceiver), located);
-					case CallClosure(out, closure, arguments)
-						if (bindings.exists(closure.id)
-						&& bindingOf(closure.id).receiver == null
-						&& callee(bindingOf(closure.id).name) != null
-						&& !hasAlias(arguments, alias)):
-						var binding = bindingOf(closure.id);
+						emitCall(out, resolved,
+							[for (argument in operandsFrom(body, row, 0)) alias.exists(argument)
+							? aliasValue(argument) : argument]);
+					case IrOpcode.Call if (hasAlias(operandsFrom(body, row, 0), alias)):
+						boundaryCall(IrOpcode.Call, out, body.aux(row), boundaryArguments(operandsFrom(body, row, 0)));
+					case IrOpcode.MethodCall if (alias.exists(operand(0))):
+						var actual = boundaryArguments(operandsFrom(body, row, 1));
+						emit(IrOpcode.MethodCall, out, body.aux(row), [aliasValue(operand(0))].concat(actual));
+					case IrOpcode.CallClosure if (bindings.exists(operand(0))
+						&& !bindingOf(operand(0)).receiver.exists()
+						&& callee(bindingOf(operand(0)).name) != null && !hasAlias(operandsFrom(body, row, 1), alias)):
 						var boxed = [
-							for (argument in arguments)
-								components.exists(argument.id) ? box(target, argument, located) : argument
+							for (argument in operandsFrom(body, row, 1))
+								components.exists(argument) ? box(argument) : argument
 						];
-						if (components.exists(out.id)) {
-							var output = new IrValue(next++, "$optional-boundary-result", out.type);
-							add(target, Call(output, IrSymbol.of(binding.name), boxed), located);
-							unbox(target, output, out, located);
-						} else
-							add(target, Call(out, IrSymbol.of(binding.name), boxed), located);
-					case CallClosure(out, closure,
-						arguments) if (bindings.exists(closure.id) && hasAlias(arguments, alias)):
-						var binding = bindingOf(closure.id),
-							args = binding.receiver == null ? arguments : [binding.receiver].concat(arguments);
-						var actual = [
-							for (argument in args)
-								alias.exists(argument.id) ? aliasValue(target, argument,
-								located) : components.exists(argument.id) ? box(target, argument, located) : argument
-						];
-						if (components.exists(out.id)) {
-							var output = new IrValue(next++, "$optional-boundary-result", out.type);
-							add(target, Call(output, IrSymbol.of(binding.name), actual), located);
-							unbox(target, output, out, located);
-						} else
-							add(target, Call(out, IrSymbol.of(binding.name), actual), located);
-					case MethodCall(out, receiver, name, arguments,
-						terminalReceiver) if (!alias.exists(receiver.id) && hasAlias(arguments, alias)):
-						var actual = [
-							for (argument in arguments)
-								alias.exists(argument.id) ? aliasValue(target, argument,
-								located) : components.exists(argument.id) ? box(target, argument, located) : argument
-						];
-						if (components.exists(out.id)) {
-							var output = new IrValue(next++, "$optional-boundary-result", out.type);
-							add(target, MethodCall(output, receiver, name, actual, terminalReceiver), located);
-							unbox(target, output, out, located);
-						} else
-							add(target, MethodCall(out, receiver, name, actual, terminalReceiver), located);
+						boundaryCall(IrOpcode.Call, out, IrSymbol.of(bindingOf(operand(0)).name).id, boxed);
+					case IrOpcode.CallClosure if (bindings.exists(operand(0))
+						&& hasAlias(operandsFrom(body, row, 1), alias)):
+						var binding = bindingOf(operand(0)), args = operandsFrom(body, row, 1);
+						if (binding.receiver.exists())
+							args.unshift(binding.receiver);
+						boundaryCall(IrOpcode.Call, out, IrSymbol.of(binding.name).id, boundaryArguments(args));
+					case IrOpcode.MethodCall if (!alias.exists(operand(0))
+						&& hasAlias(operandsFrom(body, row, 1), alias)):
+						var actual = boundaryArguments(operandsFrom(body, row, 1));
+						boundaryCall(IrOpcode.MethodCall, out, body.aux(row), [operand(0)].concat(actual));
 					default:
-						var remapped:Map<Int, IrValue> = [],
-							out = IrOperands.output(op),
-							changed = false;
-						for (input in IrOperands.inputs(op))
-							if (components.exists(input.id) && !remapped.exists(input.id)) {
-								remapped.set(input.id, box(target, input, located));
-								changed = true;
+						// Optional values read here are boxed first; an optional result comes back boxed and is unboxed.
+						keep = true;
+						var boxed:Map<Int, IrValueId> = [];
+						for (index in 0...body.operandCount(row)) {
+							var input = operand(index);
+							if (components.exists(input)) {
+								var made = boxed.get(input);
+								if (made == null)
+									boxed.set(input, made = box(input));
+								body.setOperand(row, index, made);
 							}
-						var boxedOutput:Null<IrValue> = null;
-						if (out != null && components.exists(out.id)) {
-							boxedOutput = new IrValue(next++, "$optional-boundary-result", out.type);
-							remapped.set(out.id, boxedOutput);
-							changed = true;
 						}
-						if (!changed)
-							target.instructions.push(located);
-						else {
-							var instruction = IrInliner.remap(op,
-								value -> remapped.get(value.id) ?? value, id -> id);
-							target.instructions.push(new Located(instruction, located.provenance));
-							if (boxedOutput != null && out != null)
-								unbox(target, boxedOutput, out, located);
+						if (out.exists() && components.exists(out)) {
+							keep = false;
+							boundaryCall(opcode, out, body.aux(row), operandsFrom(body, row, 0));
 						}
 				}
-				switch op {
-					case Phi(_, _):
-					default:
-						var out = IrOperands.output(op);
-						if (out != null && components.exists(out.id))
-							install(target, out.id, located);
+				if (!keep)
+					body.removeRow(blockIndex, row);
+				if (opcode != IrOpcode.Phi && out.exists() && components.exists(out)) {
+					at = following;
+					install(out);
+				}
+				row = following;
+			}
+			if (!installed) {
+				at = -1;
+				for (entry in phiInstall) {
+					where = entry.where;
+					install(entry.id);
 				}
 			}
-			if (!installed)
-				for (entry in phiInstall)
-					install(target, entry.id, entry.from);
-			var terminator = block.terminator;
-			target.terminator = terminator;
-			if (terminator != null)
-				switch terminator.value {
-					case Return(value) if (components.exists(value.id)):
-						var here:Located<IrInstruction> = new Located(ConstVoid(new IrValue(next++, "$optional-origin",
-							Void)), terminator.provenance);
-						var result = aggregate(target, typeName(value.id), partsAt(target, value.id, here), here);
-						target.terminator = new Located(Return(result), terminator.provenance);
-					case Throw(value) if (components.exists(value.id)):
-						var here:Located<IrInstruction> = new Located(ConstVoid(new IrValue(next++, "$optional-origin",
-							Void)), terminator.provenance);
-						target.terminator = new Located(Throw(box(target, value, here)), terminator.provenance);
-					case Rethrow(value) if (components.exists(value.id)):
-						var here:Located<IrInstruction> = new Located(ConstVoid(new IrValue(next++, "$optional-origin",
-							Void)), terminator.provenance);
-						target.terminator = new Located(Rethrow(box(target, value, here)), terminator.provenance);
-					default:
-				}
 		}
-		for (id => reads in pendingReads) {
-			var target:IrBlock = cast copies.get(id);
-			for (read in reads)
-				target.instructions.push(read);
+
+		// The bindings of values that became slots or places go; the others read what their values stand for now.
+		var binding = body.bindingCount();
+		while (binding-- > 0) {
+			var value = body.bindingValue(binding);
+			if (components.exists(value) || alias.exists(value))
+				body.removeBinding(binding);
 		}
-		var debug = [
-			for (binding in fn.debugBindings)
-				if (!components.exists(binding.value.id) && !alias.exists(binding.value.id)) binding
-		];
-		debug = IrInliner.substitute(blocks, substitutions, debug);
-		// Remove unobserved static closures after their calls become direct. An
-		// optimized-out debug binding does not keep an allocation alive.
+		body.sweepAliases();
+		// Remove unobserved static closures after their calls become direct. An optimized-out debug binding does not keep an
+		// allocation alive.
 		var used:Map<Int, Bool> = [], removed:Map<Int, Bool> = [];
-		for (block in blocks) {
-			for (located in block.instructions) {
-				for (input in IrOperands.inputs(located.value))
-					used.set(input.id, true);
-				switch located.value {
-					case Phi(_, inputs):
-						for (input in inputs)
-							used.set(input.value.id, true);
-					default:
+		for (row in rowsOf(body))
+			for (index in 0...body.operandCount(row))
+				used.set(body.operand(row, index), true);
+		for (blockIndex in 0...body.blockCount()) {
+			var row = body.firstRow(blockIndex);
+			while (row >= 0) {
+				var following = body.nextRow(row);
+				if (body.opcode(row) == IrOpcode.StaticClosure && !used.exists(body.output(row))) {
+					removed.set(body.output(row), true);
+					body.removeRow(blockIndex, row);
 				}
+				row = following;
 			}
-			if (block.terminator != null)
-				switch block.terminator.value {
-					case Return(v), Throw(v), Rethrow(v), Branch(v, _, _), Switch(v, _, _):
-						used.set(v.id, true);
-					case Jump(_), Unreachable:
-				}
 		}
-		for (block in blocks) {
-			var keep:Array<Located<IrInstruction>> = [];
-			for (located in block.instructions)
-				switch located.value {
-					case StaticClosure(out, _) if (!used.exists(out.id)):
-						removed.set(out.id, true);
-					default:
-						keep.push(located);
-				}
-			block.instructions.resize(0);
-			for (located in keep)
-				block.instructions.push(located);
-		}
-		debug = [for (binding in debug) if (!removed.exists(binding.value.id)) binding];
-		var resultName = optional(fn.result), result = resultName == null ? fn.result : Obj(wrapper(resultName).name);
-		return new IrFunction(clone ? PREFIX + fn.name : fn.name, args, result, blocks,
-			clone ? OptionalScalar(fn.name) : fn.kind, debug, fn.inlineHint,
-			clone ? compiler.ir.model.IrFunction.IrRetention.Reachable : fn.retention);
+		binding = body.bindingCount();
+		while (binding-- > 0)
+			if (removed.exists(body.bindingValue(binding)))
+				body.removeBinding(binding);
+		return IrFunction.ofOwnedBody(body);
 	}
 }

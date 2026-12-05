@@ -427,11 +427,23 @@ class IrBody {
 	public function thaw(?builder:IrBodyBuilder):IrBody {
 		if (edited)
 			return IrBodyBuilder.compact(this, builder);
-		if (!frozen)
-			return IrBodyBuilder.copy(this, builder);
-		var result = new IrBody(null, name, kind, this.result, inlineHint, retention, this);
-		result.sharing = true;
-		return result;
+		return thawAs(name, kind, this.result, inlineHint, retention, builder);
+	}
+
+	/**
+	 * A copy of this body that a pass may edit, as the function `name` of `kind` returning the type with id `result`: for a pass
+	 * that makes another function of this one's code. A frozen body that no edit made shares its columns until the first edit.
+	 */
+	public function thawAs(name:String, kind:IrFunctionKind, result:Int, inlineHint:Bool, retention:IrRetention,
+			?builder:IrBodyBuilder):IrBody {
+		if (frozen && !edited) {
+			var shared = new IrBody(null, name, kind, result, inlineHint, retention, this);
+			shared.sharing = true;
+			return shared;
+		}
+		return IrBodyBuilder.copyAs(edited ? IrBodyBuilder.compact(this, builder) : this, name, kind, result,
+			inlineHint,
+			retention, builder);
 	}
 
 	// Edits, in place. Each requires the body not to be frozen.
@@ -576,6 +588,12 @@ class IrBody {
 	public function setOperand(row:Int, index:Int, value:IrValueId):Void {
 		overwriting();
 		operandPool[operandStarts[row] + index] = value;
+	}
+
+	/** Makes `ids` the function's arguments, in order: for a pass that changes how the function is called. */
+	public function setArguments(ids:Array<IrValueId>):Void {
+		overwriting();
+		argumentIds = [for (id in ids)(id:Int)];
 	}
 
 	/** Gives value `value` the type with id `typeId`: for a pass that changes how a type is represented. */
