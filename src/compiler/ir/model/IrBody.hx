@@ -9,7 +9,7 @@ import compiler.ir.model.SourceProvenance.SourceLocation;
 
 /**
  * A function body as a table (docs/design/IR_CORE_COLUMNS.md): one row per instruction or terminator in parallel `Int` columns
- * (opcode, output value or none, operand range in one operand pool, auxiliary field, provenance id, and the previous and next
+ * (opcode, output value or none, operand range in one operand pool, auxiliary field, position (`IrPosition`), and the previous and next
  * row of its block), blocks as linked lists of rows in layout order, and values as `IrValueId`s with their name, type and defining
  * row in columns indexed by id.
  *
@@ -56,7 +56,7 @@ class IrBody {
 	var opcodes:Array<Int>;
 	var outputs:Array<Int>;
 	var auxes:Array<Int>;
-	var provenances:Array<Int>;
+	var positions:Array<Int>;
 	var operandStarts:Array<Int>;
 	var operandEnds:Array<Int>;
 	var previousRows:Array<Int>;
@@ -65,7 +65,6 @@ class IrBody {
 	var ints:Array<Int>;
 	var floats:Array<Float>;
 	var strings:Array<String>;
-	var provenancePool:Array<SourceProvenance>;
 	var blockIds:Array<Int>;
 	var blockFirstRows:Array<Int>;
 	var blockLastRows:Array<Int>;
@@ -107,7 +106,7 @@ class IrBody {
 			opcodes = shared.opcodes;
 			outputs = shared.outputs;
 			auxes = shared.auxes;
-			provenances = shared.provenances;
+			positions = shared.positions;
 			operandStarts = shared.operandStarts;
 			operandEnds = shared.operandEnds;
 			previousRows = shared.previousRows;
@@ -116,7 +115,6 @@ class IrBody {
 			ints = shared.ints;
 			floats = shared.floats;
 			strings = shared.strings;
-			provenancePool = shared.provenancePool;
 			blockIds = shared.blockIds;
 			blockFirstRows = shared.blockFirstRows;
 			blockLastRows = shared.blockLastRows;
@@ -136,7 +134,7 @@ class IrBody {
 			opcodes = builder.opcodes.copy();
 			outputs = builder.outputs.copy();
 			auxes = builder.auxes.copy();
-			provenances = builder.provenances.copy();
+			positions = builder.positions.copy();
 			operandStarts = builder.operandStarts.copy();
 			operandEnds = builder.operandEnds.copy();
 			previousRows = builder.previousRows.copy();
@@ -145,7 +143,6 @@ class IrBody {
 			ints = builder.ints.copy();
 			floats = builder.floats.copy();
 			strings = builder.strings.copy();
-			provenancePool = builder.provenancePool.copy();
 			blockIds = builder.blockIds.copy();
 			blockFirstRows = builder.blockFirstRows.copy();
 			blockLastRows = builder.blockLastRows.copy();
@@ -204,38 +201,36 @@ class IrBody {
 	public inline function auxInt(row:Int, index:Int):Int
 		return ints[auxes[row] + index];
 
-	public inline function provenance(row:Int):SourceProvenance
-		return provenancePool[provenances[row]];
+	/** Where the row comes from. */
+	public inline function position(row:Int):IrPosition
+		return IrPosition.ofInt(positions[row]);
 
-	/**
-	 * The distinct provenances the rows name, each once, without decoding: a frozen body's pool holds only those (`freeze`); one
-	 * still edited may hold some its edits dropped.
-	 */
-	public function provenanceTable():Array<SourceProvenance>
-		return provenancePool;
+	/** The row's position as an object, made for a reader of objects. */
+	public inline function provenance(row:Int):SourceProvenance
+		return position(row).provenance();
 
 	/** The location of the first instruction that has one, in block order, read from the rows without decoding them. */
 	public function firstLocation():Null<SourceLocation> {
 		for (block in 0...blockIds.length) {
 			var terminator = terminatorRow(block), row = blockFirstRows[block];
 			while (row >= 0 && row != terminator) {
-				var location = provenance(row).location;
-				if (location != null)
-					return location;
+				var position = position(row);
+				if (position.located())
+					return position.location();
 				row = nextRows[row];
 			}
 		}
 		return null;
 	}
 
-	/** Each location an instruction has, in block order, read from the rows without decoding them. */
-	public function eachLocation(visit:SourceLocation->Void):Void
+	/** Each position of an instruction that has a location, in block order, read from the rows without decoding them. */
+	public function eachLocated(visit:IrPosition->Void):Void
 		for (block in 0...blockIds.length) {
 			var terminator = terminatorRow(block), row = blockFirstRows[block];
 			while (row >= 0 && row != terminator) {
-				var location = provenance(row).location;
-				if (location != null)
-					visit(location);
+				var position = position(row);
+				if (position.located())
+					visit(position);
 				row = nextRows[row];
 			}
 		}
@@ -430,7 +425,7 @@ class IrBody {
 		opcodes = opcodes.copy();
 		outputs = outputs.copy();
 		auxes = auxes.copy();
-		provenances = provenances.copy();
+		positions = positions.copy();
 		operandStarts = operandStarts.copy();
 		operandEnds = operandEnds.copy();
 		previousRows = previousRows.copy();
@@ -439,7 +434,6 @@ class IrBody {
 		ints = ints.copy();
 		floats = floats.copy();
 		strings = strings.copy();
-		provenancePool = provenancePool.copy();
 		blockIds = blockIds.copy();
 		blockFirstRows = blockFirstRows.copy();
 		blockLastRows = blockLastRows.copy();
@@ -620,16 +614,12 @@ class IrBody {
 	}
 
 	/** Makes the row begun, unlinked: `linkBefore` or `linkAfter` puts it in a block. */
-	public function endRow(opcode:IrOpcode, output:IrValueId, aux:Int, provenance:SourceProvenance):Int {
-		var row = opcodes.length, last = provenancePool.length - 1;
+	public function endRow(opcode:IrOpcode, output:IrValueId, aux:Int, position:IrPosition):Int {
+		var row = opcodes.length;
 		opcodes.push(opcode);
 		outputs.push(output);
 		auxes.push(aux);
-		if (last < 0 || provenancePool[last] != provenance) {
-			provenancePool.push(provenance);
-			last++;
-		}
-		provenances.push(last);
+		positions.push(position.toInt());
 		operandStarts.push(rowOperandsFrom);
 		operandEnds.push(operandPool.length);
 		previousRows.push(UNLINKED);
@@ -680,7 +670,7 @@ class IrBody {
 			default: aux;
 		};
 		var out = source.outputs[row];
-		return endRow(opcode, IrValueId.of(out >= 0 ? renamed(out, values) : -1), copied, source.provenance(row));
+		return endRow(opcode, IrValueId.of(out >= 0 ? renamed(out, values) : -1), copied, source.position(row));
 	}
 
 	static inline function renamed(id:Int, values:Array<Int>):Int
@@ -798,7 +788,6 @@ class IrBody {
 		into.ints = ints.length;
 		into.floats = floats.length;
 		into.strings = strings.length;
-		into.provenances = provenancePool.length;
 		into.values = valueTypes.length;
 		IrBodyTrial.save(into.previousRows, previousRows);
 		IrBodyTrial.save(into.nextRows, nextRows);
@@ -826,14 +815,13 @@ class IrBody {
 		opcodes.resize(rows);
 		outputs.resize(rows);
 		auxes.resize(rows);
-		provenances.resize(rows);
+		positions.resize(rows);
 		operandStarts.resize(rows);
 		operandEnds.resize(rows);
 		operandPool.resize(saved.operands);
 		ints.resize(saved.ints);
 		floats.resize(saved.floats);
 		strings.resize(saved.strings);
-		provenancePool.resize(saved.provenances);
 		valueTypes.resize(saved.values);
 		valueNames.resize(saved.values);
 		IrBodyTrial.save(previousRows, saved.previousRows);
@@ -934,6 +922,20 @@ class IrBody {
 		return {blocks: decodeBlocks(values), bindings: decodeBindings(values)};
 	}
 
+	// The last position decoded and its object: consecutive rows mostly share their position.
+	var lastDecodedPosition = -1;
+	var lastDecodedProvenance:Null<SourceProvenance> = null;
+
+	function decodedProvenance(row:Int):SourceProvenance {
+		var id = positions[row], last = lastDecodedProvenance;
+		if (last != null && id == lastDecodedPosition)
+			return last;
+		var made = IrPosition.ofInt(id).provenance();
+		lastDecodedPosition = id;
+		lastDecodedProvenance = made;
+		return made;
+	}
+
 	function decodeBlocks(values:Array<Null<IrValue>>):Array<IrBlock> {
 		var blocks:Array<IrBlock> = [];
 		for (block in 0...blockIds.length) {
@@ -941,12 +943,12 @@ class IrBody {
 				terminator = terminatorRow(block),
 				row = blockFirstRows[block];
 			while (row >= 0 && row != terminator) {
-				instructions.push(new Located(decodeInstruction(row, values), provenance(row)));
+				instructions.push(new Located(decodeInstruction(row, values), decodedProvenance(row)));
 				row = nextRows[row];
 			}
 			var decoded = new IrBlock(blockIds[block], instructions);
 			if (terminator >= 0)
-				decoded.terminator = new Located(decodeTerminator(terminator, values), provenance(terminator));
+				decoded.terminator = new Located(decodeTerminator(terminator, values), decodedProvenance(terminator));
 			blocks.push(decoded);
 		}
 		return blocks;
@@ -1117,7 +1119,6 @@ class IrBodyTrial {
 	var ints = 0;
 	var floats = 0;
 	var strings = 0;
-	var provenances = 0;
 	var values = 0;
 	final previousRows:Array<Int> = [];
 	final nextRows:Array<Int> = [];

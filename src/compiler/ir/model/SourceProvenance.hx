@@ -66,9 +66,13 @@ enum SourceOrigin {
 
 /** Source ownership carried by CFG and SSA operations through transformations. */
 @:nullSafety(Strict)
+@:allow(compiler.ir.model.IrPosition)
 class SourceProvenance {
 	public final location:Null<SourceLocation>;
 	public final origin:SourceOrigin;
+
+	/** This provenance's interned position (`IrPosition.of`), or -1 before it is asked for. */
+	var positionId = -1;
 
 	public function new(location:Null<SourceLocation>, origin:SourceOrigin) {
 		if (location == null)

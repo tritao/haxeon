@@ -319,11 +319,11 @@ class HlcFunctionLower {
 	function position(row:Int):Void {
 		if (out == null)
 			return;
-		var location = body.provenance(row).location;
+		var position = body.position(row), located = position.located();
 		// Rows of no source are where `HlLower` puts them: line 1 of `<generated>`.
 		var sources = module.code.sources,
-			line = location == null ? 1 : sources.line(location.anchor) + location.line,
-			path = location == null ? "<generated>" : sources.path(location.anchor);
+			line = located ? sources.line(position.anchor()) + position.line() : 1,
+			path = located ? sources.path(position.anchor()) : "<generated>";
 		if (line <= 0 || line == lastLine && path == lastPath)
 			return;
 		lastLine = line;

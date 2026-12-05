@@ -1,5 +1,6 @@
 package compiler.ir.passes.scalars;
 
+import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrPassScratch.IrValueMarks;
 import compiler.ir.model.IrBody;
 import compiler.ir.cfg.IrBodyGraph;
@@ -480,7 +481,7 @@ class IrBodyNestedScalarReplacement {
 			slots:Array<IrInlineValueSlot>):Bool {
 		var destination = body.operand(row, 0),
 			fieldSymbol = body.aux(row),
-			provenance = body.provenance(row),
+			provenance = body.position(row),
 			target = body.newValue(IrSymbol.at(fieldSymbol).name, body.typeId(Obj(typeName)));
 		linkLoad(body, block, row, target, destination, fieldSymbol, provenance);
 		pending.resize(0);
@@ -516,14 +517,14 @@ class IrBodyNestedScalarReplacement {
 	}
 
 	static function linkLoad(body:IrBody, block:Int, before:Int, output:IrValueId, object:IrValueId, field:Int,
-			provenance:SourceProvenance):Void {
+			provenance:IrPosition):Void {
 		body.beginRow();
 		body.pushOperand(object);
 		body.linkBefore(block, before, body.endRow(IrOpcode.FieldGet, output, field, provenance));
 	}
 
 	static function linkStore(body:IrBody, block:Int, before:Int, object:IrValueId, field:Int, value:IrValueId,
-			provenance:SourceProvenance):Void {
+			provenance:IrPosition):Void {
 		body.beginRow();
 		body.pushOperand(object);
 		body.pushOperand(value);
@@ -638,7 +639,7 @@ class IrBodyNestedScalarReplacement {
 				var next = body.nextRow(row), opcode = body.opcode(row);
 				if ((opcode == IrOpcode.FieldGet || opcode == IrOpcode.FieldSet) && aliased.has(body.operand(row, 0))) {
 					var object = body.operand(row, 0),
-						provenance = body.provenance(row),
+						provenance = body.position(row),
 						field = IrSymbol.at(body.aux(row)).name,
 						path = aliasPath(object).concat([field]);
 					if (opcode == IrOpcode.FieldGet) {
@@ -669,7 +670,7 @@ class IrBodyNestedScalarReplacement {
 	/** Reads every leaf of `value` under `path` before writing any, as source and destination may overlap. */
 	function snapshot(body:IrBody, objects:IrObjectTable, block:Int, row:Int, root:IrValueId,
 			slots:Array<IrInlineValueSlot>, path:Array<String>, value:IrValueId, nested:String,
-			provenance:SourceProvenance):Bool {
+			provenance:IrPosition):Bool {
 		leafNames.resize(0);
 		leafValues.resize(0);
 		for (slot in slots)

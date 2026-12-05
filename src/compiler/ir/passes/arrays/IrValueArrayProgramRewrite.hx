@@ -611,7 +611,7 @@ class IrValueArrayProgramRewrite {
 					var dynamicView = body.newValue("$value-array-dynamic-view", body.typeId(Array(Dyn)));
 					body.beginRow();
 					body.pushOperand(body.operand(row, 0));
-					body.linkBefore(block, row, body.endRow(IrOpcode.SafeCast, dynamicView, 0, body.provenance(row)));
+					body.linkBefore(block, row, body.endRow(IrOpcode.SafeCast, dynamicView, 0, body.position(row)));
 					body.setOperation(row, IrOpcode.Call, IrSymbol.of(retype).id);
 					body.setOperand(row, 0, dynamicView);
 				}

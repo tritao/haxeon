@@ -489,9 +489,9 @@ class HlcModule {
 			for (block in 0...body.blockCount()) {
 				var row = body.firstRow(block);
 				while (row >= 0) {
-					var location = body.provenance(row).location;
-					if (location != null) {
-						var path = sources.path(location.anchor),
+					var position = body.position(row);
+					if (position.located()) {
+						var path = sources.path(position.anchor()),
 							count = (counts.exists(path) ? counts.get(path) : 0) + 1;
 						counts.set(path, count);
 						if (count > bestCount || count == bestCount && path < best) {

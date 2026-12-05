@@ -65,10 +65,7 @@ class IrCopyElision {
 	public static function isValueCopyRow(body:IrBody, row:Int):Bool {
 		if (body.opcode(row) != IrOpcode.ValueInit)
 			return false;
-		return switch body.provenance(row).origin {
-			case CompilerGenerated(reason): reason == "value-copy";
-			default: false;
-		};
+		return body.position(row).generatedReason() == "value-copy";
 	}
 
 	static function canCarryIdentity(type:IrType):Bool

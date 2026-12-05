@@ -53,23 +53,23 @@ class PositionalName {
 			return kept.place;
 		}
 		var counts:Map<String, Int> = [], earliest:Map<String, {line:Int, start:Int}> = [], anchors:Map<Int, Bool> = [];
-		function count(location:compiler.ir.model.SourceProvenance.SourceLocation):Void {
-			var path = sources.path(location.anchor), start = sources.offset(location.anchor) + location.start;
-			anchors.set(location.anchor, true);
+		function count(anchor:Int, offset:Int, line:Int):Void {
+			var path = sources.path(anchor), start = sources.offset(anchor) + offset;
+			anchors.set(anchor, true);
 			counts.set(path, (counts.exists(path) ? counts.get(path) : 0) + 1);
 			var known = earliest.get(path);
 			if (known == null || start < known.start)
-				earliest.set(path, {line: sources.line(location.anchor) + location.line, start: start});
+				earliest.set(path, {line: sources.line(anchor) + line, start: start});
 		}
 		var body = fn.body;
 		if (body != null)
-			body.eachLocation(count);
+			body.eachLocated(position -> count(position.anchor(), position.start(), position.line()));
 		else
 			for (block in fn.blocks)
 				for (instruction in block.instructions) {
 					var location = instruction.provenance.location;
 					if (location != null)
-						count(location);
+						count(location.anchor, location.start, location.line);
 				}
 		var path:Null<String> = null, most = 0;
 		for (candidate => count in counts)

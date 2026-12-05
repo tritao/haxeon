@@ -8,10 +8,10 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
+import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrValueId;
-import compiler.ir.model.SourceProvenance;
 import compiler.ir.passes.scalars.IrScalarReplacement;
 import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
 
@@ -318,7 +318,7 @@ private class IrBodyValuePhis {
 			default: false;
 		};
 
-	function fieldGet(body:IrBody, output:IrValueId, owner:IrValueId, field:String, provenance:SourceProvenance):Int {
+	function fieldGet(body:IrBody, output:IrValueId, owner:IrValueId, field:String, provenance:IrPosition):Int {
 		body.beginRow();
 		body.pushOperand(owner);
 		return body.endRow(IrOpcode.FieldGet, output, IrSymbol.of(field).id, provenance);
@@ -337,7 +337,7 @@ private class IrBodyValuePhis {
 		for (plan in plans) {
 			var out = IrValueId.of(plan.output),
 				row = body.definingRow(out),
-				where = body.provenance(row),
+				where = body.position(row),
 				shape = layouts.slots(body.valueType(out)),
 				target = body.blockIndex(plan.block);
 			var inputs:Array<Array<Int>> = [for (_ in shape)[]];
@@ -440,7 +440,7 @@ private class IrBodyValuePhis {
 		}
 	}
 
-	function fieldSet(body:IrBody, owner:IrValueId, field:String, value:IrValueId, provenance:SourceProvenance):Int {
+	function fieldSet(body:IrBody, owner:IrValueId, field:String, value:IrValueId, provenance:IrPosition):Int {
 		body.beginRow();
 		body.pushOperand(owner);
 		body.pushOperand(value);

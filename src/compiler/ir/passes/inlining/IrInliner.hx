@@ -1305,7 +1305,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 * the value the callee returned (an alias, swept after the last call is inlined).
 	 */
 	function spliceCall(body:IrBody, block:Int, call:Int, callee:IrBody):Void {
-		var where = body.provenance(call), output = body.output(call), rows = madeRows;
+		var where = body.position(call), output = body.output(call), rows = madeRows;
 		rows.resize(0);
 		var values = IrPassScratch.filledInts(calleeValues, callee.valueLimit(), -1);
 		if (needsReceiverCheck(body, call)) {

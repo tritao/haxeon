@@ -22,7 +22,7 @@ class IrStrengthReduction {
 					var divisor = body.definingRow(body.operand(row, 1));
 					if (divisor >= 0 && body.opcode(divisor) == IrOpcode.ConstFloat
 						&& exactNormalReciprocal(body.float(divisor))) {
-						var where = body.provenance(row),
+						var where = body.position(row),
 							reciprocal = body.newValue("strength.reciprocal", f64);
 						body.beginRow();
 						var constant = body.endRow(IrOpcode.ConstFloat, reciprocal,

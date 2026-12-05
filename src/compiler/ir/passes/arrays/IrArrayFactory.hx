@@ -87,7 +87,7 @@ class IrArrayFactory {
 						case EnumTag(_): throw new InternalError("Tag array factory was not consumed by lane selection");
 						default:
 							typed = true;
-							var where = body.provenance(row),
+							var where = body.position(row),
 								descriptor = body.newValue("$array-element", body.typeId(TypeRef)),
 								raw = body.newValue("$array-storage", body.typeId(Array(Dyn))),
 								erased = body.newValue("$array-erased", body.typeId(Dyn));

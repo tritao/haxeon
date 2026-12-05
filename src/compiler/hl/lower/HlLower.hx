@@ -7,6 +7,7 @@ import compiler.hl.lower.HlLoweringDecisions.HlCallKind;
 import compiler.hl.lower.HlLoweringDecisions.InlineValueSlot;
 import compiler.hl.lower.HlLoweringDecisions.CValueCode;
 import compiler.hl.lower.HlLoweringDecisions.DirectCNative;
+import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrArrayNatives;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrBody;
@@ -33,7 +34,6 @@ import compiler.ir.model.Ir.IrType;
 import compiler.ir.verify.IrVerifier;
 import compiler.hl.incremental.HlSymbolRequest;
 import compiler.hl.incremental.HlSymbolRequest.HlRemap;
-import compiler.ir.model.SourceProvenance;
 import compiler.core.AllocationMeter;
 import compiler.core.AllocationMeter.PhaseAllocation;
 import compiler.core.StdlibNames;
@@ -1374,7 +1374,7 @@ class HlLower {
 			if (last == terminator)
 				last = terminator >= 0 ? body.previousRow(terminator) : -1;
 			instructions.push(HlInstruction.Label(id));
-			debugLocations.push(debugLocation(blockProvenance(body, block)));
+			debugLocations.push(debugLocation(blockPosition(body, block)));
 			// Arguments and phis are defined when the block starts: their value array views are resolved here.
 			if (hasViewedArrays) {
 				var viewStart = instructions.length;
@@ -1387,7 +1387,7 @@ class HlLower {
 						defineValueArrayView(body.output(row), instructions, registers, registerTypes);
 					row = body.nextRow(row);
 				}
-				appendDebugLocations(debugLocations, instructions.length - viewStart, blockProvenance(body, block));
+				appendDebugLocations(debugLocations, instructions.length - viewStart, blockPosition(body, block));
 			}
 			// A comparison that ends its block and feeds only that block's branch becomes the branch itself, with
 			// no Bool in between: the loop test then costs one compare-and-jump instead of a compare, two moves and a test.
@@ -1426,7 +1426,7 @@ class HlLower {
 				}
 				if (output.exists())
 					defineValueArrayView(output, instructions, registers, registerTypes);
-				appendDebugLocations(debugLocations, instructions.length - instructionStart, body.provenance(row));
+				appendDebugLocations(debugLocations, instructions.length - instructionStart, body.position(row));
 				if (output.exists() && instructions.length > instructionStart)
 					assignBindings(firstBinding[output], nextBinding, instructionStart);
 				row = body.nextRow(row);
@@ -1515,7 +1515,7 @@ class HlLower {
 				default:
 					throw new InternalError('IR body row $terminator is not a terminator');
 			}
-			appendDebugLocations(debugLocations, instructions.length - terminatorStart, body.provenance(terminator));
+			appendDebugLocations(debugLocations, instructions.length - terminatorStart, body.position(terminator));
 		}
 
 		var scopedAssignments:Array<HlDebugAssignment> = [],
@@ -1564,7 +1564,7 @@ class HlLower {
 				HlInstruction.Label(fallback)
 			];
 			var first = debugLocations.length == 0
-				? debugLocation(SourceProvenance.generated("typed interface method table")) : debugLocations[0];
+				? debugLocation(IrPosition.generated("typed interface method table")) : debugLocations[0];
 			debugLocations = [for (_ in fast) first].concat(debugLocations);
 			instructions = fast.concat(instructions);
 			for (i in 0...scopedAssignments.length) {
@@ -2404,40 +2404,35 @@ class HlLower {
 		}
 	}
 
-	function appendDebugLocations(output:Array<HlDebugLocation>, count:Int, provenance:SourceProvenance):Void
+	function appendDebugLocations(output:Array<HlDebugLocation>, count:Int, position:IrPosition):Void
 		for (_ in 0...count)
-			output.push(debugLocation(provenance));
+			output.push(debugLocation(position));
 
 	static final generatedDebugLocation:HlDebugLocation = HlDebugLocation.inFile("<generated>", 1, 1, 1, 1, -1, -1, 1);
 
-	// The last location made, and what it was made from: consecutive instructions mostly share their source.
-	var lastProvenance:Null<SourceProvenance> = null;
-
-	var lastSource:Null<compiler.ir.model.SourceProvenance.SourceLocation> = null;
-	var lastFlags = -1;
+	// The last location made, and the position it was made from: consecutive instructions mostly share their source.
+	var lastPosition = -1;
 	var lastLocation:Null<HlDebugLocation> = null;
 
-	/** Locations are immutable, so opcodes from one provenance share a single one. */
-	function debugLocation(provenance:SourceProvenance):HlDebugLocation {
+	/**
+	 * Locations are immutable, so opcodes from one position share a single one, as do consecutive positions that differ only in
+	 * why the compiler generated them.
+	 */
+	function debugLocation(position:IrPosition):HlDebugLocation {
 		var last = lastLocation;
-		if (last != null && provenance == lastProvenance)
+		if (last != null && position.toInt() == lastPosition)
 			return last;
-		var location = provenance.location;
-		if (location == null)
+		if (!position.located())
 			return generatedDebugLocation;
-		var flags = switch provenance.origin {
-			case CompilerGenerated(_): 1;
-			case UserSource: 0;
-		};
-		if (last != null && location == lastSource && flags == lastFlags) {
-			lastProvenance = provenance;
+		var flags = position.isGenerated() ? 1 : 0;
+		lastPosition = position.toInt();
+		if (last != null && last.anchor == position.anchor() && last.line == position.line()
+			&& last.column == position.column() && last.endLine == position.endLine()
+			&& last.endColumn == position.endColumn() && last.start == position.start() && last.end == position.end()
+			&& last.flags == flags && last.generatedText == position.generatedText())
 			return last;
-		}
-		var result = new HlDebugLocation(location.anchor, location.line, location.column, location.endLine,
-			location.endColumn, location.start, location.end, flags, location.generatedText);
-		lastProvenance = provenance;
-		lastSource = location;
-		lastFlags = flags;
+		var result = new HlDebugLocation(position.anchor(), position.line(), position.column(), position.endLine(),
+			position.endColumn(), position.start(), position.end(), flags, position.generatedText());
 		lastLocation = result;
 		return result;
 	}
@@ -2475,11 +2470,11 @@ class HlLower {
 		return end >= instructionCount ? -1 : end;
 	}
 
-	static function blockProvenance(body:IrBody, block:Int):SourceProvenance {
+	static function blockPosition(body:IrBody, block:Int):IrPosition {
 		var first = body.firstRow(block);
 		if (first >= 0)
-			return body.provenance(first);
-		return SourceProvenance.generated("empty-hl-block");
+			return body.position(first);
+		return IrPosition.generated("empty-hl-block");
 	}
 
 	/**

@@ -91,7 +91,7 @@ class IrNullableScalarFields {
 					body.beginRow();
 					body.pushOperand(body.operand(row, 1));
 					body.linkBefore(block, row,
-						body.endRow(IrOpcode.Call, normalized, IrSymbol.of(helper).id, body.provenance(row)));
+						body.endRow(IrOpcode.Call, normalized, IrSymbol.of(helper).id, body.position(row)));
 					body.setOperand(row, 1, normalized);
 				}
 				row = body.nextRow(row);

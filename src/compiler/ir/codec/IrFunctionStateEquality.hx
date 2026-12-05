@@ -124,7 +124,7 @@ class IrFunctionStateEquality {
 	/** Whether row `x` of `left` and row `y` of `right` are the same instruction or terminator, from the same place. */
 	static function sameRow(left:IrBody, x:Int, right:IrBody, y:Int):Bool {
 		var opcode = left.opcode(x);
-		if (opcode != right.opcode(y) || !provenance(left.provenance(x), right.provenance(y)))
+		if (opcode != right.opcode(y) || left.position(x) != right.position(y))
 			return false;
 		var a = left.output(x), b = right.output(y);
 		if (a.exists() != b.exists() || a.exists() && !bodyValue(left, a, right, b))

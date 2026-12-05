@@ -5,9 +5,9 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
+import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrValueId;
-import compiler.ir.model.SourceProvenance;
 import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.verify.IrVerifier;
 
@@ -51,7 +51,7 @@ class IrBodyCallExpansion {
 	 * so the body keeps the types it was verified with.
 	 */
 	public function bindArgumentValues(body:IrBody, call:Int, callee:IrBody, values:Array<Int>, rows:Array<Int>,
-			where:SourceProvenance, resolved:Bool):Void {
+			where:IrPosition, resolved:Bool):Void {
 		for (index in 0...callee.argumentCount()) {
 			var formal = callee.argument(index), actual = body.operand(call, index);
 			if (resolved)
@@ -78,7 +78,7 @@ class IrBodyCallExpansion {
 	 */
 	public function expand(body:IrBody, head:Int, call:Int, callee:IrBody, nextBlock:Int, checkReceiver:Bool):Int {
 		var voidType = body.typeId(Void);
-		var where = body.provenance(call), output = body.output(call), headId = body.blockId(head), rows = madeRows;
+		var where = body.position(call), output = body.output(call), headId = body.blockId(head), rows = madeRows;
 		rows.resize(0);
 		var values = IrPassScratch.filledInts(calleeValues, callee.valueLimit(), -1);
 		if (checkReceiver) {
@@ -146,7 +146,7 @@ class IrBodyCallExpansion {
 					returnedValues.push(calleeValue(values, callee.operand(row, 0)));
 					body.beginRow();
 					body.linkBefore(into, -1,
-						body.endRow(IrOpcode.Jump, IrValueId.of(-1), continuation, callee.provenance(row)));
+						body.endRow(IrOpcode.Jump, IrValueId.of(-1), continuation, callee.position(row)));
 				} else
 					body.linkBefore(into, -1, body.copyRow(callee, row, values, blocks));
 				row = callee.nextRow(row);

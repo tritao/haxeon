@@ -5,6 +5,7 @@ import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch.IrValueMarks;
+import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrValueId;
 
 import compiler.core.InternalError;
@@ -28,7 +29,7 @@ class PhiEdges {
 	final edgeIds:Array<Int> = [];
 
 	/** The provenance each edge block's jump takes: its branch's. */
-	final edgeProvenances:Array<SourceProvenance> = [];
+	final edgePositions:Array<IrPosition> = [];
 
 	/** The id the next edge block takes. */
 	var nextId = 0;
@@ -74,12 +75,12 @@ class PhiEdges {
 		edgeFrom.resize(0);
 		edgeTo.resize(0);
 		edgeIds.resize(0);
-		edgeProvenances.resize(0);
+		edgePositions.resize(0);
 		for (block in 0...result.blockCount()) {
 			var terminator = result.terminatorRow(block);
 			if (terminator < 0)
 				continue;
-			var from = result.blockId(block), provenance = result.provenance(terminator);
+			var from = result.blockId(block), provenance = result.position(terminator);
 			switch result.opcode(terminator) {
 				case IrOpcode.Branch:
 					for (index in 0...2) {
@@ -118,13 +119,13 @@ class PhiEdges {
 			result.addBlock(at, edgeIds[index]);
 			result.beginRow();
 			result.linkAfter(at, -1,
-				result.endRow(IrOpcode.Jump, IrValueId.of(-1), edgeTo[index], edgeProvenances[index]));
+				result.endRow(IrOpcode.Jump, IrValueId.of(-1), edgeTo[index], edgePositions[index]));
 		}
 		return result;
 	}
 
 	/** The edge block from `from` to `to`, made when there is none yet. */
-	function edgeBlock(from:Int, to:Int, provenance:SourceProvenance):Int {
+	function edgeBlock(from:Int, to:Int, provenance:IrPosition):Int {
 		var known = edgeOf(from, to);
 		if (known >= 0)
 			return known;
@@ -132,7 +133,7 @@ class PhiEdges {
 		edgeFrom.push(from);
 		edgeTo.push(to);
 		edgeIds.push(id);
-		edgeProvenances.push(provenance);
+		edgePositions.push(provenance);
 		return id;
 	}
 
@@ -145,7 +146,7 @@ class PhiEdges {
 
 	/** Lets go of the provenances of the body last split. */
 	public function release():Void
-		edgeProvenances.resize(0);
+		edgePositions.resize(0);
 
 	public static function split(fn:IrFunction):IrFunction {
 		var phiBlocks:Map<Int, Bool> = [], nextId = 0;

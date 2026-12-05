@@ -457,8 +457,8 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 					if (isValue(argument))
 						for (slot in slots(argument))
 							physical.push(mapType(slot.type));
-					else
-						physical.push(mapType(argument));
+						else
+							physical.push(mapType(argument));
 				if (isValue(result))
 					physical.push(IrHlFrameStorage.AREA);
 				Function(physical, isValue(result) ? Void : mapType(result));
@@ -514,7 +514,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				var following = body.nextRow(row), where = body.provenance(row);
+				var following = body.nextRow(row), where = body.position(row);
 				switch body.opcode(row) {
 					case IrOpcode.Call if (body.operandCount(row) == 2
 						&& body.symbol(row).name == "__closure_is_of_type"):
@@ -577,7 +577,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	 * per field that the callee stores through, the result made again from them after it.
 	 */
 	function expandCall(body:IrBody, block:Int, row:Int):Void {
-		var where = body.provenance(row),
+		var where = body.position(row),
 			out = body.output(row),
 			closure = body.operand(row, 0),
 			outType = body.valueType(out),

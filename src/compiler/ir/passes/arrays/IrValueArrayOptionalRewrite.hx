@@ -266,7 +266,7 @@ class IrValueArrayOptionalRewrite {
 						IrValueArrayRows.call3(body, block, row,
 							body.newValue("$optional-array-write", voidType),
 							components.setName(), body.operand(row, 0), body.operand(row, 1), wrapper,
-							body.provenance(row));
+							body.position(row));
 						body.removeRow(block, row);
 					default:
 				}

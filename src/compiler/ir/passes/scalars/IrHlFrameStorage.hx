@@ -1,6 +1,7 @@
 package compiler.ir.passes.scalars;
 
 import compiler.ir.model.Ir.IrType;
+import compiler.ir.model.IrPosition;
 
 /** The HashLink frame storage a call's results come back through: result areas and native frame bytes. */
 @:nullSafety(Strict)
@@ -42,7 +43,7 @@ class IrHlFrameStorage {
 		body.beginRow();
 		body.linkBefore(0, body.firstRow(0),
 			body.endRow(compiler.ir.model.IrOpcode.ConstInt, output, value,
-			compiler.ir.model.SourceProvenance.generated("result-area")));
+			compiler.ir.model.IrPosition.generated("result-area")));
 		made.set(value, output);
 		return output;
 	}

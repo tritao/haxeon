@@ -17,7 +17,7 @@ class IrBodyBuilder {
 	final opcodes:Array<Int> = [];
 	final outputs:Array<Int> = [];
 	final auxes:Array<Int> = [];
-	final provenances:Array<Int> = [];
+	final positions:Array<Int> = [];
 
 	/** Where each row's operands start and end in `operands`. */
 	final operandStarts:Array<Int> = [];
@@ -36,7 +36,6 @@ class IrBodyBuilder {
 	final ints:Array<Int> = [];
 	final floats:Array<Float> = [];
 	final strings:Array<String> = [];
-	final provenancePool:Array<SourceProvenance> = [];
 
 	final blockIds:Array<Int> = [];
 
@@ -71,7 +70,7 @@ class IrBodyBuilder {
 		opcodes.resize(0);
 		outputs.resize(0);
 		auxes.resize(0);
-		provenances.resize(0);
+		positions.resize(0);
 		operandStarts.resize(0);
 		operandEnds.resize(0);
 		previousRows.resize(0);
@@ -81,7 +80,6 @@ class IrBodyBuilder {
 		ints.resize(0);
 		floats.resize(0);
 		strings.resize(0);
-		provenancePool.resize(0);
 		blockIds.resize(0);
 		blockFirstRows.resize(0);
 		blockLastRows.resize(0);
@@ -153,7 +151,7 @@ class IrBodyBuilder {
 				id = substitution[id];
 			operands.push(id);
 		}
-		this.row(source.opcode(row), source.outputs[row], copyAux(source, row), source.provenance(row));
+		this.row(source.opcode(row), source.outputs[row], copyAux(source, row), source.position(row));
 	}
 
 	/** `source`'s row's auxiliary field, its pool entries copied to this builder's pools. */
@@ -284,7 +282,7 @@ class IrBodyBuilder {
 					builder.operands.push(builder.renumber(source, ids, source.operand(row, index)));
 				var output = source.output(row);
 				builder.row(source.opcode(row), output.exists() ? ids[output] : -1, builder.copyAux(source, row),
-					source.provenance(row));
+					source.position(row));
 				row = source.nextRow(row);
 			}
 		}
@@ -315,7 +313,7 @@ class IrBodyBuilder {
 		copyColumn(builder.opcodes, source.opcodes);
 		copyColumn(builder.outputs, source.outputs);
 		copyColumn(builder.auxes, source.auxes);
-		copyColumn(builder.provenances, source.provenances);
+		copyColumn(builder.positions, source.positions);
 		copyColumn(builder.operandStarts, source.operandStarts);
 		copyColumn(builder.operandEnds, source.operandEnds);
 		copyColumn(builder.previousRows, source.previousRows);
@@ -326,8 +324,6 @@ class IrBodyBuilder {
 			builder.floats.push(value);
 		for (value in source.strings)
 			builder.strings.push(value);
-		for (value in source.provenancePool)
-			builder.provenancePool.push(value);
 		copyColumn(builder.blockIds, source.blockIds);
 		copyColumn(builder.blockFirstRows, source.blockFirstRows);
 		copyColumn(builder.blockLastRows, source.blockLastRows);
@@ -386,7 +382,7 @@ class IrBodyBuilder {
 		operands.push(this.value(value));
 
 	/** Ends a row of the last block begun, whose operands were added before it; `output` is a value id or -1. */
-	public function row(opcode:IrOpcode, output:Int, aux:Int, provenance:SourceProvenance):Void {
+	public function row(opcode:IrOpcode, output:Int, aux:Int, position:IrPosition):Void {
 		var row = opcodes.length, block = blockIds.length - 1, previous = blockLastRows[block];
 		if (output >= 0 && valueRows[output] < 0)
 			valueRows[output] = row;
@@ -400,12 +396,7 @@ class IrBodyBuilder {
 		opcodes.push(opcode);
 		outputs.push(output);
 		auxes.push(aux);
-		var last = provenancePool.length - 1;
-		if (last < 0 || provenancePool[last] != provenance) {
-			provenancePool.push(provenance);
-			last++;
-		}
-		provenances.push(last);
+		positions.push(position.toInt());
 		operandStarts.push(operandsFrom);
 		operandEnds.push(operands.length);
 		operandsFrom = operands.length;
@@ -448,7 +439,7 @@ class IrBodyBuilder {
 	}
 
 	public function instruction(located:Located<IrInstruction>):Void {
-		var where = located.provenance;
+		var where = IrPosition.of(located.provenance);
 		switch located.value {
 			case Phi(output, inputs):
 				var start = ints.length;
@@ -640,7 +631,7 @@ class IrBodyBuilder {
 	}
 
 	public function terminator(located:Located<IrTerminator>):Void {
-		var where = located.provenance;
+		var where = IrPosition.of(located.provenance);
 		switch located.value {
 			case Unreachable:
 				row(IrOpcode.Unreachable, -1, 0, where);
@@ -670,12 +661,12 @@ class IrBodyBuilder {
 		}
 	}
 
-	function unary(opcode:IrOpcode, output:IrValue, input:IrValue, where:SourceProvenance):Void {
+	function unary(opcode:IrOpcode, output:IrValue, input:IrValue, where:IrPosition):Void {
 		operand(input);
 		row(opcode, value(output), 0, where);
 	}
 
-	function binary(opcode:IrOpcode, output:IrValue, left:IrValue, right:IrValue, where:SourceProvenance):Void {
+	function binary(opcode:IrOpcode, output:IrValue, left:IrValue, right:IrValue, where:IrPosition):Void {
 		operands2(left, right);
 		row(opcode, value(output), 0, where);
 	}

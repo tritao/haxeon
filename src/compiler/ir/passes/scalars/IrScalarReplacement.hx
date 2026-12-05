@@ -1,5 +1,6 @@
 package compiler.ir.passes.scalars;
 
+import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrPassScratch.IrValueMarks;
 import compiler.ir.model.IrBody.IrBodyTrial;
 import compiler.ir.model.IrBody;
@@ -1264,7 +1265,7 @@ class IrBodyScalarReplacement {
 		IrPassScratch.filledInts(state, body.blockCount() * fieldCount, -1);
 		zeroBlock = home;
 		zeroAnchor = body.previousRow(allocation);
-		var provenance = body.provenance(allocation);
+		var provenance = body.position(allocation);
 		// Rename along the dominator tree from the allocation's block.
 		work.resize(0);
 		workParents.resize(0);
@@ -1402,7 +1403,7 @@ class IrBodyScalarReplacement {
 	}
 
 	/** The zero default of `field`, made the first time it is needed, after the earlier ones where the allocation was. */
-	function zeroFor(field:Int, declared:IrObjectField, objectName:String, provenance:SourceProvenance):Int {
+	function zeroFor(field:Int, declared:IrObjectField, objectName:String, provenance:IrPosition):Int {
 		var body = requireBody();
 		var known = zeros[field];
 		if (known >= 0)
@@ -1416,7 +1417,7 @@ class IrBodyScalarReplacement {
 	}
 
 	/** `IrScalarReplacement.zeroValue` as a row, unlinked. */
-	static function zeroRow(body:IrBody, output:IrValueId, type:IrType, provenance:SourceProvenance):Int {
+	static function zeroRow(body:IrBody, output:IrValueId, type:IrType, provenance:IrPosition):Int {
 		body.beginRow();
 		return switch type {
 			case F32, F64: body.endRow(IrOpcode.ConstFloat, output, body.addFloat(0.0), provenance);
@@ -1429,7 +1430,7 @@ class IrBodyScalarReplacement {
 	/** `IrScalarReplacement.normalizeStore`, its rows linked before `row`. */
 	function normalizeStore(block:Int, row:Int, value:IrValueId, field:IrObjectField):IrValueId {
 		var body = requireBody();
-		var provenance = body.provenance(row),
+		var provenance = body.position(row),
 			native = IrFieldStorage.scalar(field),
 			width = native == null ? 0 : native.size,
 			type = body.valueType(value),
@@ -1594,7 +1595,7 @@ class IrBodyScalarReplacement {
 			}
 			row = body.nextRow(row);
 		}
-		var provenance = body.provenance(store);
+		var provenance = body.position(store);
 		var slot = body.newValue(IrSymbol.at(storeField).name, body.typeId(Obj(descriptor.name)));
 		body.beginRow();
 		body.pushOperand(storeDestination);

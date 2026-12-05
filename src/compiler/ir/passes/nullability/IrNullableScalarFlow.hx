@@ -1022,7 +1022,7 @@ class IrBodyNullableScalars {
 
 	/** Appends `row` rewritten, or as it is; the next new value's id after it. */
 	function buildRow(body:IrBody, builder:IrBodyBuilder, row:Int, next:Int, boolType:Int):Int {
-		var where = body.provenance(row), out = body.output(row);
+		var where = body.position(row), out = body.output(row);
 		switch body.opcode(row) {
 			case IrOpcode.Call, IrOpcode.MethodCall if (calledSpecialization(body, row) != null):
 				var called = calledSpecialization(body, row);
@@ -1113,7 +1113,7 @@ class IrBodyNullableScalars {
 	 * directly, so the receiver is checked as the method call would have checked it. The next new value's id after it.
 	 */
 	function buildCall(body:IrBody, builder:IrBodyBuilder, row:Int, called:IrFunction, next:Int, boolType:Int):Int {
-		var where = body.provenance(row),
+		var where = body.position(row),
 			out = body.output(row),
 			shape = shapeOf(called),
 			split = IrNullableScalarFlow.splitsResult(shape),
@@ -1214,7 +1214,7 @@ class IrBodyNullableScalars {
 	 * stored into the caller's result area (`ResultArea`), or returned as the result's pair (`ValuePair`). The next new value's id.
 	 */
 	function returnResult(body:IrBody, builder:IrBodyBuilder, row:Int, next:Int):Int {
-		var where = body.provenance(row),
+		var where = body.position(row),
 			returned = body.operand(row, 0),
 			flag = present(returned),
 			value = payload(returned),

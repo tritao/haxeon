@@ -172,7 +172,8 @@ class LoadStoreMain {
 			default:
 				throw "return";
 		}
-		expect(result.blocks[0].instructions[1].provenance == fn.blocks[0].instructions[1].provenance,
+		expect(compiler.ir.model.IrPosition.of(result.blocks[0].instructions[1].provenance)
+			.toInt() == compiler.ir.model.IrPosition.of(fn.blocks[0].instructions[1].provenance).toInt(),
 			"surviving provenance");
 		fieldCase("repeat", (b, o, a) -> {}, 1);
 		fieldCase("alias", (b, o, a) -> b.fieldSet(a, "n", b.constInt(8)), 2);

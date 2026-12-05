@@ -319,7 +319,7 @@ class IrBodyMain {
 	 * sound and the decoded function has the rows where they were linked.
 	 */
 	static function construction(body:IrBody):Void {
-		var where = SourceProvenance.generated("construction-test"), int = body.typeId(I32);
+		var where = compiler.ir.model.IrPosition.generated("construction-test"), int = body.typeId(I32);
 		var made = body.newValue("made", int);
 		body.beginRow();
 		var row = body.endRow(compiler.ir.model.IrOpcode.ConstInt, made, 42, where);
@@ -402,7 +402,7 @@ class IrBodyMain {
 			first = body.nextRow(first);
 		var made = body.newValue("made", body.typeId(I32));
 		body.beginRow();
-		body.linkBefore(0, first, body.endRow(compiler.ir.model.IrOpcode.ConstInt, made, 3, body.provenance(first)));
+		body.linkBefore(0, first, body.endRow(compiler.ir.model.IrOpcode.ConstInt, made, 3, body.position(first)));
 		var renumbered = IrBodyBuilder.renumbered(body), next = 0, ordered = true, named = false;
 		for (index in 0...renumbered.argumentCount())
 			ordered = ordered && (renumbered.argument(index):Int) == next++;

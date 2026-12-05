@@ -967,7 +967,7 @@ class IrBodyTagEscapes {
 		body.beginRow();
 		body.pushOperand(value);
 		var made = body.endRow(IrOpcode.Call, boxed, IrSymbol.of(IrEnumTagLowering.boxAdapter(reads, name)).id,
-			body.provenance(row));
+			body.position(row));
 		body.linkBefore(block, row, made);
 		body.setOperand(row, index, boxed);
 	}

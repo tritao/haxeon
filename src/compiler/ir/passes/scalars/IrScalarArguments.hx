@@ -1,5 +1,6 @@
 package compiler.ir.passes.scalars;
 
+import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrProgramIndex;
@@ -17,7 +18,6 @@ import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.ir.passes.values.IrValuePhiScalarization;
-import compiler.ir.model.SourceProvenance;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
@@ -961,7 +961,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		var builder = scratch.bodyBuilder, next = source.valueLimit();
 		builder.startFrom(source);
 		builder.clearArguments();
-		var origin = SourceProvenance.generated("scalar-argument");
+		var origin = IrPosition.generated("scalar-argument");
 		function define(name:String, type:IrType):IrValueId {
 			var id = IrValueId.of(next++);
 			builder.defineValue(id, name, IrTypeIds.id(type));
@@ -1028,7 +1028,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 					row = source.nextRow(row);
 					continue;
 				}
-				var where = source.provenance(row), value = source.operand(row, 0), leaves:Array<IrValueId> = [];
+				var where = source.position(row), value = source.operand(row, 0), leaves:Array<IrValueId> = [];
 				for (slot in returnSlots) {
 					var current = value, currentType = source.valueType(value);
 					for (part in slot.path) {
@@ -1106,7 +1106,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	function planCall(body:IrBody, block:Int, row:Int,
 			closures:Null<Map<Int, {name:String, receiver:Null<IrValueId>}>>):Null<ScalarCallPlan> {
 		var terminalFresh = false, check = false, name = "", arguments:Array<IrValueId>;
-		var provenance = body.provenance(row);
+		var provenance = body.position(row);
 		switch body.opcode(row) {
 			case IrOpcode.CallClosure if (closures != null && closures.exists(body.operand(row, 0))):
 				var binding = closures.get(body.operand(row, 0));
@@ -1193,7 +1193,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		for (plan in plans) {
 			var block = plan.block,
 				row = plan.row,
-				where = body.provenance(row),
+				where = body.position(row),
 				out = body.output(row),
 				arguments = plan.arguments;
 			inline function emit(opcode:IrOpcode, output:IrValueId, aux:Int):Void
@@ -1300,14 +1300,11 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	public static function originalName(name:String):Null<String>
 		return StringTools.startsWith(name, PREFIX) ? name.substr(PREFIX.length) : null;
 
-	function safeArrayEquality(provenance:SourceProvenance, body:IrBody):Bool {
+	function safeArrayEquality(position:IrPosition, body:IrBody):Bool {
 		var names = byName;
 		if (names != null && IrProviders.isValueEqualityNamed(body.name, body.kind, names))
 			return true;
-		return switch provenance.origin {
-			case CompilerGenerated("value-array-index-equality"): true;
-			default: false;
-		};
+		return position.generatedReason() == "value-array-index-equality";
 	}
 
 	function fieldOf(type:IrType, name:String):IrObjectField {

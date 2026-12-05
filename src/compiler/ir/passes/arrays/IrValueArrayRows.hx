@@ -6,9 +6,9 @@ import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
+import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrValueId;
-import compiler.ir.model.SourceProvenance;
 
 /** Row reads and edits the value-array rewrites share, on IR bodies edited in place. */
 @:nullSafety(Strict)
@@ -29,7 +29,7 @@ class IrValueArrayRows {
 
 	/** Makes the `Call` of `name` begun with `beginRow` and its operands, linked before `before` in block `block` (an index). */
 	public static function linkCall(body:IrBody, block:Int, before:Int, output:IrValueId, name:String,
-			where:SourceProvenance):Int {
+			where:IrPosition):Int {
 		var row = body.endRow(IrOpcode.Call, output, IrSymbol.of(name).id, where);
 		body.linkBefore(block, before, row);
 		return row;
@@ -37,7 +37,7 @@ class IrValueArrayRows {
 
 	/** Links a `Call` of `name` with operands `first` and `second` before `before`. */
 	public static function call2(body:IrBody, block:Int, before:Int, output:IrValueId, name:String, first:IrValueId,
-			second:IrValueId, where:SourceProvenance):Int {
+			second:IrValueId, where:IrPosition):Int {
 		body.beginRow();
 		body.pushOperand(first);
 		body.pushOperand(second);
@@ -46,7 +46,7 @@ class IrValueArrayRows {
 
 	/** Links a `Call` of `name` with operands `first`, `second` and `third` before `before`. */
 	public static function call3(body:IrBody, block:Int, before:Int, output:IrValueId, name:String, first:IrValueId,
-			second:IrValueId, third:IrValueId, where:SourceProvenance):Int {
+			second:IrValueId, third:IrValueId, where:IrPosition):Int {
 		body.beginRow();
 		body.pushOperand(first);
 		body.pushOperand(second);
@@ -63,14 +63,14 @@ class IrValueArrayRows {
 		body.beginRow();
 		for (index in 0...body.operandCount(row))
 			body.pushOperand(body.operand(row, index));
-		var made = linkCall(body, block, row, output, name, body.provenance(row));
+		var made = linkCall(body, block, row, output, name, body.position(row));
 		body.removeRow(block, row);
 		return made;
 	}
 
 	/** Links a `ConstBool` before `before`. */
 	public static function constBool(body:IrBody, block:Int, before:Int, output:IrValueId, state:Bool,
-			where:SourceProvenance):Void {
+			where:IrPosition):Void {
 		body.beginRow();
 		body.linkBefore(block, before, body.endRow(IrOpcode.ConstBool, output, state ? 1 : 0, where));
 	}

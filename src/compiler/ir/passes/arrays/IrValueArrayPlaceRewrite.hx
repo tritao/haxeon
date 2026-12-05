@@ -8,7 +8,6 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrValueId;
-import compiler.ir.model.SourceProvenance.SourceOrigin;
 
 private typedef ArrayPlace = {
 	final array:IrValueId;
@@ -57,10 +56,7 @@ class IrValueArrayPlaceRewrite {
 	}
 
 	static function placeMarked(body:IrBody, row:Int):Bool
-		return switch body.provenance(row).origin {
-			case CompilerGenerated(reason) if (reason == IrGenerator.ArrayValuePlaceReason): true;
-			default: false;
-		};
+		return body.position(row).generatedReason() == IrGenerator.ArrayValuePlaceReason;
 
 	static function rawPlaceRead(body:IrBody, row:Int, arrayType:Int):Bool
 		return body.symbol(row).name == "__array_get_any" && body.operandCount(row) == 2
@@ -176,7 +172,7 @@ class IrValueArrayPlaceRewrite {
 		function checkInstead(block:Int, row:Int, place:ArrayPlace):Void {
 			var check = body.newValue("$array-place-check", voidType);
 			IrValueArrayRows.call2(body, block, row, check, helpers.checker(place.path, true), place.array, place.index,
-				body.provenance(row));
+				body.position(row));
 			body.removeRow(block, row);
 		}
 		for (block in 0...body.blockCount()) {
@@ -184,7 +180,7 @@ class IrValueArrayPlaceRewrite {
 			while (row >= 0) {
 				var following = body.nextRow(row),
 					out = body.output(row),
-					where = body.provenance(row),
+					where = body.position(row),
 					handled = true;
 				switch body.opcode(row) {
 					case IrOpcode.Call if (body.symbol(row).name == "__array_get_any" && raw.exists(out)):

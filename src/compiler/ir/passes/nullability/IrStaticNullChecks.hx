@@ -2,6 +2,7 @@ package compiler.ir.passes.nullability;
 
 import compiler.core.InternalError;
 import compiler.ir.analysis.IrInitializationCalls;
+import compiler.ir.analysis.IrInitializationCalls.IrInitCalls;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
@@ -11,7 +12,6 @@ import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrValueId;
 import compiler.ir.model.TypeKey;
-import compiler.ir.analysis.IrInitializationCalls.IrInitCalls;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
@@ -133,14 +133,14 @@ class IrStaticNullChecks extends IrFunctionPass {
 						actual = edited.newValue("staticReceiver", edited.typeId(Dyn));
 						edited.beginRow();
 						edited.pushOperand(receiver);
-						edited.linkBefore(block, row, edited.endRow(IrOpcode.ToDyn, actual, 0, edited.provenance(row)));
+						edited.linkBefore(block, row, edited.endRow(IrOpcode.ToDyn, actual, 0, edited.position(row)));
 					}
 					var unused = edited.newValue("staticCheck", edited.typeId(Void));
 					edited.beginRow();
 					edited.pushOperand(actual);
 					edited.linkBefore(block, row,
 						edited.endRow(IrOpcode.Call, unused, IrSymbol.of(helperName(name, valueType)).id,
-						edited.provenance(row)));
+						edited.position(row)));
 				}
 				row = nextRow;
 			}

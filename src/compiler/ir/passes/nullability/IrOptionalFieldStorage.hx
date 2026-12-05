@@ -694,7 +694,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 			var made = body.newValue(label, body.typeId(type));
 			body.beginRow();
 			body.pushOperand(input);
-			body.linkBefore(block, row, body.endRow(operation, made, aux, body.provenance(row)));
+			body.linkBefore(block, row, body.endRow(operation, made, aux, body.position(row)));
 			return made;
 		}
 		// `row` replaced by a call of `name` with `operands` and the output `output`.
@@ -702,7 +702,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 			body.beginRow();
 			for (operand in operands)
 				body.pushOperand(operand);
-			body.linkBefore(block, row, body.endRow(IrOpcode.Call, output, IrSymbol.of(name).id, body.provenance(row)));
+			body.linkBefore(block, row, body.endRow(IrOpcode.Call, output, IrSymbol.of(name).id, body.position(row)));
 			body.removeRow(block, row);
 		}
 		for (block in 0...body.blockCount()) {
@@ -727,7 +727,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 							throw new InternalError('Incompatible optional field copy "$name"');
 						var destination = body.operand(row, 0),
 							origin = body.operand(row, 1),
-							where = body.provenance(row);
+							where = body.position(row);
 						if (!Type.enumEq(body.valueType(destination), Obj(target.owner)))
 							destination = linkUnary(block, row, IrOpcode.Upcast, "$optional-copy-target",
 								Obj(target.owner),

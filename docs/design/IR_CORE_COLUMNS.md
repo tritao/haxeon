@@ -95,12 +95,13 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
    rows. *Order from here* (decided 2026-12-05): positions become columns first (4a), so every later step writes and keeps
    the final form; the stages still before the encode point are then ported as redesigns (4b); steps 5 and 6 follow at
    once, so the two forms do not live side by side for long.
-   - **4a. Positions as columns.** A body's provenance pool is integer columns (anchor, start, end, line, column, end
-     line, end column, and the generated reason as an interned id with the generated-text flag), consecutive rows naming
-     one entry as now. Readers take the fields from the body; a `SourceProvenance` is made only where an object reader
-     needs one (decoding, until step 6). Bodies then hold no objects, which is what reading a frozen body in place from the
-     store needs. A row view over a body, a value type where the target has them and inlined away where it does not, may
-     come with it, if it reads better than the index calls without costing an allocation on either build.
+   - **4a. Positions as ids.** *Done.* A row's position is an `IrPosition`, interned for the process like types and symbols
+     (the location's fields and the generated reason as integers), so a body holds one integer per row and no pool:
+     copying a row to another body copies the integer, comparing two rows' positions compares two integers, and HlLower
+     makes one debug location per position without objects. A `SourceProvenance` is made only for a reader of objects
+     (decoding, until step 6), and keeps its id, so encoding it again interns nothing. Positions are relative to their
+     anchors, so an edit interns new ones only where the edited declaration changed. A row view over a body may follow, if
+     it reads better than the index calls without costing an allocation on either build.
    - **4b. The remaining stages are redesigned, not translated.** Those before the encode point are mostly program-level
      passes that exist because lowering runs over the whole program: the dispatch walk and dispatch rewrites, the interface
      boxes, calls and generated dispatchers, the override bridges, the checked casts, generic owner erasure. Each is split
@@ -274,9 +275,7 @@ block ids (phi inputs, try blocks, branch targets) and two int arrays (`StaticDa
   and cleans each function up once every function is inlined, so callers inline the form before cleanup without a copy.
 - **Compaction** rebuilds a body without unlinked rows or garbage runs, its rows in block order. It runs when a body is
   frozen and when the garbage passes half of its rows, never per edit.
-- **Provenance** is an id into a per-body pool of `SourceProvenance` objects, consecutive rows with the same object
-  sharing one entry; inlined rows keep their callee's provenance, its pool entries appended to the caller's. The pool
-  becomes columns (migration, step 4a): the pool is the largest part of a body that is still objects.
+- **Provenance** is a column of interned positions (`IrPosition`, migration step 4a); inlined rows keep their callee's.
 - **Debug bindings** are columns of their own (identity, name, path, scope start and end, value id); only debug output
   reads them. A binding whose value a pass dropped keeps its id, which no new value may take, so one id never names two
   values.

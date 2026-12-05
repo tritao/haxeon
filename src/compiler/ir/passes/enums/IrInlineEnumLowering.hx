@@ -11,12 +11,12 @@ import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrValueId;
-import compiler.ir.model.SourceProvenance;
 import compiler.ir.model.TypeKey;
 import compiler.ir.passes.objects.IrTypedInterfaceDispatch;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
@@ -351,8 +351,7 @@ class IrInlineEnumLowering {
 		}
 		inline function fresh(type:IrType):IrValueId
 			return body.newValue("$enum-value-load", body.typeId(type));
-		function link(block:Int, before:Int, opcode:IrOpcode, output:IrValueId, aux:Int,
-				provenance:SourceProvenance):Int {
+		function link(block:Int, before:Int, opcode:IrOpcode, output:IrValueId, aux:Int, provenance:IrPosition):Int {
 			var row = body.endRow(opcode, output, aux, provenance);
 			body.linkBefore(block, before, row);
 			return row;
@@ -363,9 +362,8 @@ class IrInlineEnumLowering {
 		// A copy of a value packet read from `raw` into `output`, before `before`; each row reading `raw` is listed in `reads`,
 		// followed by `raw`.
 		function copyLoad(block:Int, before:Int, output:IrValueId, raw:IrValueId, enumName:String,
-				provenance:SourceProvenance, ?reads:Array<Int>):Void {
-			var shape = storage(enumName),
-				origin = new SourceProvenance(provenance.location, CompilerGenerated(IrGenerator.ValueCopyReason));
+				provenance:IrPosition, ?reads:Array<Int>):Void {
+			var shape = storage(enumName), origin = provenance.asGenerated(IrGenerator.ValueCopyReason);
 			body.beginRow();
 			link(block, before, IrOpcode.ValueInit, output, 0, origin);
 			for (field in shape.valueObject.fields) {
@@ -394,7 +392,7 @@ class IrInlineEnumLowering {
 				argumentReads = [];
 			var copied = fresh(mapped(body.valueType(argument)));
 			body.alias(argument, copied);
-			copyLoad(0, start, copied, argument, enumName, SourceProvenance.generated(IrGenerator.ValueCopyReason),
+			copyLoad(0, start, copied, argument, enumName, IrPosition.generated(IrGenerator.ValueCopyReason),
 				argumentReads);
 		}
 		var callable = eligibility.callableDescriptors.get(name);
@@ -409,16 +407,15 @@ class IrInlineEnumLowering {
 							var raw = fresh(mapped(body.valueType(out)));
 							body.beginRow();
 							body.pushOperand(body.operand(row, 0));
-							link(block, row, IrOpcode.FieldGet, raw, body.aux(row), body.provenance(row));
-							copyLoad(block, row, out, raw, enumName, body.provenance(row));
+							link(block, row, IrOpcode.FieldGet, raw, body.aux(row), body.position(row));
+							copyLoad(block, row, out, raw, enumName, body.position(row));
 							body.removeRow(block, row);
 						}
 					case IrOpcode.GlobalGet:
 						var enumName = selected(body.valueType(out));
 						if (enumName != null) {
 							var global = body.symbol(row).name,
-								origin = new SourceProvenance(body.provenance(row).location,
-									CompilerGenerated(IrGenerator.ValueCopyReason));
+								origin = body.position(row).asGenerated(IrGenerator.ValueCopyReason);
 							body.beginRow();
 							link(block, row, IrOpcode.ValueInit, out, 0, origin);
 							for (field in storage(enumName).valueObject.fields) {
@@ -447,7 +444,7 @@ class IrInlineEnumLowering {
 						var value = body.operand(row, 0), enumName = selected(body.valueType(value));
 						if (enumName != null) {
 							var global = body.symbol(row).name,
-								provenance = body.provenance(row),
+								provenance = body.position(row),
 								leaves:Array<Int> = [];
 							for (field in storage(enumName).valueObject.fields) {
 								var leaf = fresh(field.type);
@@ -513,7 +510,7 @@ class IrInlineEnumLowering {
 							link(block, row, IrOpcode.Call, out,
 								symbol(helper(IrInlineEnumCaseAccess.HELPER_PREFIX + "is-null:" + enumName, enumName,
 								-1, -3)),
-								body.provenance(row));
+								body.position(row));
 							body.removeRow(block, row);
 						}
 					case IrOpcode.ToDyn, IrOpcode.SafeCast, IrOpcode.Equal:
