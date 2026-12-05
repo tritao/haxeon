@@ -1,23 +1,24 @@
 package compiler.backend.wasm.linear;
 import compiler.ir.model.IrSymbol;
 
-import compiler.core.InternalError;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.passes.scalars.IrScalarArguments;
-import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.Ir.IrValue;
-import compiler.ir.model.Ir.IrBlock;
-import compiler.ir.model.Ir.IrInstruction;
-import compiler.ir.model.IrBuilder;
-import compiler.ir.analysis.IrReachability;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.SourceProvenance.Located;
-import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmDynamicCalls;
+import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
+import compiler.core.InternalError;
+import compiler.ir.analysis.IrReachability;
+import compiler.ir.model.Ir.IrProgram;
+import compiler.ir.model.Ir.IrType;
+import compiler.ir.model.Ir.IrValue;
+import compiler.ir.model.IrBody;
+import compiler.ir.model.IrBodyBuilder;
+import compiler.ir.model.IrBodyCursor;
+import compiler.ir.model.IrBuilder;
+import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.passes.scalars.IrScalarArguments;
 
 /**
  * Casts linear-memory closures by semantic signature. Static closures refer to immutable module
@@ -135,31 +136,31 @@ class WasmLinearClosureAdapters {
 			}
 		}
 		var reachable = IrReachability.withGeneratedRuntimeRoots(program, entry, roots);
-		for (fn in program.functions)
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case InstanceClosure(_, name, _) if (name.name == WasmDynamicCalls.VARARGS_TARGET):
-						case StaticClosure(output, _) | InstanceClosure(output, _, _):
-							noteType(output.type);
-							if (reachable.exists(fn.name) && !scalarClosures.exists(IrTypeIdentity.text(output.type))
-								&& crossesDynamic(output.type))
-								planned.set(closureKey(output.type), output.type);
-						case SafeCast(output, _):
-							switch output.type {
-								case Function(_, _):
-									noteType(output.type);
-									if (reachable.exists(fn.name) && crossesDynamic(output.type))
-										planned.set(closureKey(output.type), output.type);
-								default:
-							}
-						case TypeValue(_, type):
-							switch type {
-								case Function(_, _): noteType(type);
-								default:
-							}
-						default:
-					}
+		for (fn in program.functions) {
+			var body = fn.encodedBody();
+			for (row in body.rows())
+				switch body.opcode(row) {
+					case IrOpcode.InstanceClosure if (body.symbol(row).name == WasmDynamicCalls.VARARGS_TARGET):
+					case IrOpcode.StaticClosure | IrOpcode.InstanceClosure:
+						var type = body.valueType(body.output(row));
+						noteType(type);
+						if (reachable.exists(fn.name) && !scalarClosures.exists(IrTypeIdentity.text(type))
+							&& crossesDynamic(type))
+							planned.set(closureKey(type), type);
+					case IrOpcode.SafeCast:
+						var type = body.valueType(body.output(row));
+						if (type.match(Function(_, _))) {
+							noteType(type);
+							if (reachable.exists(fn.name) && crossesDynamic(type))
+								planned.set(closureKey(type), type);
+						}
+					case IrOpcode.TypeValue:
+						var type = body.typeOperand(row);
+						if (type.match(Function(_, _)))
+							noteType(type);
+					default:
+				}
+		}
 		var orderedSignatures = [for (key in signatureTypes.keys()) key];
 		orderedSignatures.sort(Reflect.compare);
 		for (index in 0...orderedSignatures.length)
@@ -169,22 +170,18 @@ class WasmLinearClosureAdapters {
 		// targets need their own cast, adapter and invoker. Each round builds only the signatures added since the last.
 		var invokers:Map<String, IrFunction> = [], targetAdapters:Map<String, IrFunction> = [];
 		function noteCasts(fn:IrFunction):Bool {
-			var added = false;
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case SafeCast(output, _):
-							switch output.type {
-								case Function(_, _):
-									var key = closureKey(output.type);
-									if (!planned.exists(key) && crossesDynamic(output.type)) {
-										planned.set(key, output.type);
-										added = true;
-									}
-								default:
-							}
-						default:
+			var added = false, body = fn.encodedBody();
+			for (row in body.rows())
+				if (body.opcode(row) == IrOpcode.SafeCast) {
+					var type = body.valueType(body.output(row));
+					if (type.match(Function(_, _))) {
+						var key = closureKey(type);
+						if (!planned.exists(key) && crossesDynamic(type)) {
+							planned.set(key, type);
+							added = true;
+						}
 					}
+				}
 			return added;
 		}
 		var changed = true;
@@ -232,41 +229,45 @@ class WasmLinearClosureAdapters {
 		return adapters;
 	}
 
+	/** Whether `row` of `body` tests a value against a closure type given as a type value. */
+	static function isTypeCheck(body:IrBody, row:Int):Bool
+		return body.opcode(row) == IrOpcode.Call && body.operandCount(row) == 2
+			&& body.symbol(row).name == "__closure_is_of_type";
+
 	/** Checked erased writes compare the semantic closure signature. */
 	public function rewriteSignatureChecks():Void {
-		var helpers:Map<String, IrType> = [], rewritten:Array<IrFunction> = [];
+		var helpers:Map<String, IrType> = [], rewritten:Array<IrFunction> = [], bodyBuilder = new IrBodyBuilder();
 		for (fn in program.functions) {
-			var types:Map<Int, IrType> = [];
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case TypeValue(out, type):
-							types.set(out.id, type);
-						default:
-					}
-			var changed = false, blocks:Array<IrBlock> = [];
-			for (block in fn.blocks) {
-				var target = new IrBlock(block.id);
-				for (located in block.instructions)
-					switch located.value {
-						case Call(out, callTarget,
-							arguments) if (callTarget.name == "__closure_is_of_type" && arguments.length == 2
-							&& types.exists(arguments[1].id)):
-							var type = types.get(arguments[1].id),
-								name = "$wasm:closure-type-check:"
-									+ compiler.core.TextDigest.sha256(IrTypeIdentity.text(type)).substr(0, 32);
-							helpers.set(name, type);
-							target.instructions
-								.push(new Located(IrInstruction.Call(out, IrSymbol.of(name), [arguments[0]]),
-								located.provenance));
-							changed = true;
-						default:
-							target.instructions.push(located);
-					}
-				target.terminator = block.terminator;
-				blocks.push(target);
+			var source = fn.encodedBody(), types:Map<Int, IrType> = [], checks = false;
+			for (row in source.rows())
+				if (source.opcode(row) == IrOpcode.TypeValue)
+					types.set(source.output(row), source.typeOperand(row));
+			for (row in source.rows())
+				if (isTypeCheck(source, row) && types.exists(source.operand(row, 1))) {
+					checks = true;
+					break;
+				}
+			if (!checks) {
+				rewritten.push(fn);
+				continue;
 			}
-			rewritten.push(changed ? fn.withBlocks(blocks) : fn);
+			// A copy keeps value ids but not row numbers, so the rewrite walks the copy.
+			var body = source.thaw(bodyBuilder), cursor = new IrBodyCursor(body);
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					var next = body.nextRow(row),
+						type = isTypeCheck(body, row) ? types.get(body.operand(row, 1)) : null;
+					if (type != null) {
+						var name = "$wasm:closure-type-check:"
+							+ compiler.core.TextDigest.sha256(IrTypeIdentity.text(type)).substr(0, 32);
+						helpers.set(name, type);
+						cursor.replace(block, row, IrOpcode.Call, IrSymbol.of(name).id, [body.operand(row, 0)]);
+					}
+					row = next;
+				}
+			}
+			rewritten.push(IrFunction.ofOwnedBody(body));
 		}
 		var names = [for (name in helpers.keys()) name];
 		names.sort(Reflect.compare);
