@@ -85,9 +85,9 @@ class IrPipeline {
 		IrFunctionStages.stage("typed-interface-calls", typedInterfaceCalls, generatedFromHere).when(hasInterfaces),
 		new IrAssemblyStage("typed-interface-generate", typedInterfaceGenerate).when(hasInterfaces),
 		new IrAssemblyStage("typed-interface-boxes", typedInterfaceBoxes).when(hasInterfaces),
+		new IrAssemblyStage("encode-bodies", encodeBodies).encodes(),
 		IrFunctionStages.stage("checked-dynamic-casts", checkedDynamicCasts).when(hasObjects).checksPrune(),
 		new IrAssemblyStage("exported-functions", exportedFunctions).when(exportsFunctions),
-		new IrAssemblyStage("encode-bodies", encodeBodies).encodes(),
 		new IrAssemblyStage("enum-specializations", enumSpecializations).when(lowersEnums),
 		IrFunctionStages.stage("enum-tag-lowering", enumTagLowering, loweredEnumInput).when(lowersEnums),
 		new IrAssemblyStage("inline-enum-lowering", inlineEnums).when(lowersEnums).checksPrune(),
@@ -411,16 +411,20 @@ class IrPipeline {
 			false, IrCheckedDynamicCasts.STAGE, context.stageMemos,
 			context.passScratch.bodyBuilder);
 
-	/** An exported function is exposed; one already exposed is kept as it is, so it keeps its identity from build to build. */
+	/**
+	 * An exported function is exposed, its body with the retention changed; one already exposed is kept as it is, so it keeps its
+	 * identity from build to build.
+	 */
 	static function exportedFunctions(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
-		var names = context.exportedFunctions;
-		var exported = [for (name in names) name => true];
+		var exported = [for (name in context.exportedFunctions) name => true],
+			builder = context.passScratch.bodyBuilder;
+		function exposed(fn:IrFunction):IrFunction {
+			var body = fn.encodedBody(builder).withRetention(Expose);
+			return body.frozen ? IrFunction.ofBody(body) : IrFunction.ofOwnedBody(body);
+		}
 		assembly.functions = [
 			for (fn in assembly.functions)
-				exported.exists(fn.name) && fn.retention != IrRetention.Expose ? new IrFunction(fn.name,
-				fn.arguments, fn.result, fn.blocks, fn.kind,
-				fn.debugBindings,
-				fn.inlineHint, Expose) : fn
+				exported.exists(fn.name) && fn.retention != IrRetention.Expose ? exposed(fn) : fn
 		];
 		return assembly;
 	}

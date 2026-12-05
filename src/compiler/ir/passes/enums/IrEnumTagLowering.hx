@@ -343,6 +343,7 @@ class IrEnumTagLowering {
 					block.instructions.resize(0);
 					for (located in rewritten)
 						block.instructions.push(located);
+					fn.objectsEdited();
 				}
 			}
 		}

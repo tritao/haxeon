@@ -240,6 +240,20 @@ class IrFunction {
 	}
 
 	/**
+	 * Says that this function's blocks were edited in place, as an object pass that owns its functions does: the body, which no
+	 * longer says what they say, goes, so a reader of bodies encodes the objects again (`encodedBody`).
+	 */
+	public function objectsEdited():Void {
+		if (decodedBlocks == null)
+			throw new InternalError('IR function $name had its blocks edited without reading them');
+		var source = body;
+		// The bindings stay what the body says; only the blocks were edited.
+		if (source != null && decodedBindings == null)
+			decodedBindings = source.decodeRest(arguments).bindings;
+		body = null;
+	}
+
+	/**
 	 * Lets the decoded blocks and bindings go when the function has a body to decode them from again: for a function whose
 	 * objects nothing will read before the compile ends, so only its body stays live.
 	 */

@@ -35,7 +35,7 @@ class IrBody {
 	public final name:String;
 	public final kind:IrFunctionKind;
 	public final inlineHint:Bool;
-	public final retention:IrRetention;
+	public var retention(default, null):IrRetention;
 
 	/** The type id of the function's result. */
 	public var result(default, null):Int;
@@ -170,6 +170,21 @@ class IrBody {
 		result.auxes = auxes.copy();
 		for (index in 0...rows.length)
 			result.auxes[rows[index]] = values[index];
+		result.frozen = true;
+		return result;
+	}
+
+	/**
+	 * This body with `retention`: itself, changed in place, when no cache holds it; else a frozen body that shares every column
+	 * with this one.
+	 */
+	public function withRetention(retention:IrRetention):IrBody {
+		if (!frozen) {
+			editing();
+			this.retention = retention;
+			return this;
+		}
+		var result = new IrBody(null, name, kind, this.result, inlineHint, retention, this);
 		result.frozen = true;
 		return result;
 	}

@@ -130,7 +130,9 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
    methods it specializes to a field path are still cloned from their decoding, as the place methods are, and derived with its
    accessors. The early prune's check reads bodies past the encode point.
    *The reflection helpers' checked casts read bodies* (`IrCheckedDynamicCasts.rewriteBodies`, each helper's casts derived from its
-   version; the earlier checked-dynamic-casts stage and the Wasm module builders keep the object version).
+   version). *The checked-dynamic-casts stage reads bodies* too, and the pass has no object version left: the Wasm module
+   builders encode the few helpers they run it on. *Exported functions are bodies with their retention changed*
+   (`IrBody.withRetention`, sharing every column of a frozen body).
    The reflection helpers (`object-reflection`) are built as functions and encoded where they are made; in a session each is
    derived (`IrDerivedHelpers`), last build's while the prints of the native and layouts it reads are unchanged. *The static
    null checks read bodies*, per function (`IrStaticNullChecks`), as does each function's summary for the walk of what

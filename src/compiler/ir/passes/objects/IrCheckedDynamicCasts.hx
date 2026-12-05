@@ -10,7 +10,6 @@ import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.TypeKey;
-import compiler.ir.passes.IrFunctionRewrite;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
@@ -21,12 +20,11 @@ import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.StdlibNames;
 import compiler.ir.model.Ir;
-import compiler.ir.model.SourceProvenance.Located;
 
 /**
- * Check Dynamic-to-reference casts before target-specific casts, so failure remains catchable. Per function (`IrFunctionPass`):
- * the rewrite reads, for each cast it meets, what the program declares of the object it casts to (`DECLARATION`), and asks
- * for the cast's helper. In a session the helpers are derived from that declaration (`IrFunctionStages.derived`).
+ * Check Dynamic-to-reference casts before target-specific casts, so failure remains catchable. Per function (`IrFunctionPass`),
+ * on IR bodies: the rewrite reads, for each cast it meets, what the program declares of the object it casts to (`DECLARATION`),
+ * and asks for the cast's helper. In a session the helpers are derived from that declaration (`IrFunctionStages.derived`).
  */
 @:nullSafety(Strict)
 class IrCheckedDynamicCasts extends IrFunctionPass {
@@ -91,23 +89,8 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 		return flags * 3 + (declaration == null ? 0 : declaration.isValue ? 2 : 1);
 	}
 
-	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
-		function replacement(located:Located<IrInstruction>):Null<Array<Located<IrInstruction>>>
-			return switch located.value {
-				case SafeCast(out, input) if (isDyn(input.type)):
-					reader.read(DECLARATION, castObject(out.type));
-					if (target(out.type) == null) null;
-					else {
-						reader.request(0, out.type);
-						[
-							new Located(Call(out, IrSymbol.of(PREFIX + IrTypeIdentity.text(out.type)), [input]),
-								located.provenance)
-						];
-					}
-				default: null;
-			};
-		return IrFunctionRewrite.instructions(fn, replacement);
-	}
+	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction
+		return rewriteBody(fn, reader);
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void
 		helperFor(type);
@@ -123,10 +106,9 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 		};
 
 	/**
-	 * `rewrite` on IR bodies (docs/design/IR_CORE_COLUMNS.md, migration), in the stage `stage`: a checked cast
-	 * becomes a call of its helper in place, in the body itself, or a copy when a cache holds it. The helpers are built as
-	 * functions and encoded. With `stageMemos` each function's rewrite is derived from its version and the declarations it read
-	 * (`IrFunctionStages.derived`), and so are the helpers.
+	 * `rewrite` run apart from a stage list, in the stage `stage`: a checked cast becomes a call of its helper in place, in the body
+	 * itself, or a copy when a cache holds it. The helpers are built as functions and encoded. With `stageMemos` each function's
+	 * rewrite is derived from its version and the declarations it read (`IrFunctionStages.derived`), and so are the helpers.
 	 */
 	public static function rewriteBodies(stage:String, functions:Array<IrFunction>, index:IrProgramIndex,
 			checkObjects:Bool, existingFunctions:Null<Array<IrFunction>>, checkValueObjects:Bool,
@@ -179,12 +161,6 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 		}
 		return IrFunction.ofOwnedBody(edited);
 	}
-
-	static function isDyn(type:IrType):Bool
-		return switch type {
-			case Dyn: true;
-			default: false;
-		};
 
 	/** What a checked cast from `Dyn` to `type` tests: the type, its name and whether null passes; null when it is not checked. */
 	function target(type:IrType):Null<{checked:IrType, name:String, allowNull:Bool}>
