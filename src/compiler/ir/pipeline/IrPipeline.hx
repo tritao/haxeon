@@ -87,8 +87,8 @@ class IrPipeline {
 		new IrAssemblyStage("typed-interface-boxes", typedInterfaceBoxes).when(hasInterfaces),
 		IrFunctionStages.stage("checked-dynamic-casts", checkedDynamicCasts).when(hasObjects).checksPrune(),
 		new IrAssemblyStage("exported-functions", exportedFunctions).when(exportsFunctions),
-		new IrAssemblyStage("enum-specializations", enumSpecializations).when(lowersEnums),
 		new IrAssemblyStage("encode-bodies", encodeBodies).encodes(),
+		new IrAssemblyStage("enum-specializations", enumSpecializations).when(lowersEnums),
 		IrFunctionStages.stage("enum-tag-lowering", enumTagLowering, loweredEnumInput).when(lowersEnums),
 		new IrAssemblyStage("inline-enum-lowering", inlineEnums).when(lowersEnums).checksPrune(),
 		IrFunctionStages.stage("optional-scalar-flow", optionalScalarFlow).when(hasObjects).checksPrune(),
@@ -567,9 +567,6 @@ class IrPipeline {
 	 */
 	static function encodeBodies(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
 		encodeAll(assembly.functions, context);
-		var enumInput = assembly.enumInput;
-		if (enumInput != null)
-			enumInput.functions = assembly.functions;
 		return assembly;
 	}
 
