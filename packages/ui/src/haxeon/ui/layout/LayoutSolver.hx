@@ -470,7 +470,7 @@ internal class LayoutSolver {
 			kept.push(box.layerRank);
 			kept.push(box.paintKey);
 			owners.push(box.owner);
-			if (box.owner == box) members.push(box.members.copy());
+			if (box.owner == box) members.push(box.ownStacking().members.copy());
 		});
 		rebuildStacking();
 		refreshHitBounds(root, true);
@@ -487,7 +487,7 @@ internal class LayoutSolver {
 					+ box.hitX + "," + box.hitY + " " + box.hitWidth + "x" + box.hitHeight + " rank " + box.layerRank
 					+ " key " + box.paintKey + (owners[index] != box.owner ? " (another context)" : "");
 			if (box.owner != box) continue;
-			var before = members[context++], after = box.members;
+			var before = members[context++], after = box.ownStacking().members;
 			for (member in 0...before.length.min(after.length)) if (before[member] != after[member])
 				return "context " + box.node.id + " member " + member + " kept node " + before[member].node.id
 				+ ", rebuilt " + after[member].node.id;
@@ -513,13 +513,13 @@ internal class LayoutSolver {
 			if (rank != box.layerRank && ownsNodes) box.node.markOrder();
 			box.layerRank = rank;
 			box.stacked = owner != null;
-			if (owner != null) owner.members.push(box);
+			if (owner != null) owner.ownStacking().members.push(box);
 		});
 		// Paint order within each context (ADR 0010, section 7): its members keep the keys they had where the order allows,
 		// so a member coming or going is published alone.
 		eachInTreeOrder(root, box -> {
 			if (box.owner != box) return;
-			var members = box.members;
+			var members = box.ownStacking().members;
 			paintKeys.resize(0);
 			for (member in members) paintKeys.push(member.paintKey);
 			if (OrderKeys.ordered(paintKeys)) return;
@@ -536,9 +536,6 @@ internal class LayoutSolver {
 	final paintKeys:Array<Int> = [];
 
 	function stackBox(box:LayoutBox, parent:Null<LayoutBox>):Void {
-		box.floatingChildren.resize(0);
-		box.members.resize(0);
-		box.overlayChildren.resize(0);
 		var node = box.node;
 		box.id = node.id;
 		box.hitSelf = node.hitSelf;
@@ -547,6 +544,7 @@ internal class LayoutSolver {
 		box.zIndex = style.zIndex;
 		box.absolute = style.positioning == LayoutPositioning.Absolute;
 		box.overlay = style.overlay;
+		box.startStacking(parent == null || box.absolute);
 		if (parent == null) {
 			box.owner = box.overlayOwner = box;
 			box.floating = false;
@@ -554,8 +552,9 @@ internal class LayoutSolver {
 			box.floating = true;
 			var owner = style.overlay ? parent.overlayOwner : parent.owner;
 			if (owner != null) {
-				if (style.overlay) owner.overlayChildren.push(box);
-				else owner.floatingChildren.push(box);
+				var stacking = owner.ownStacking();
+				if (style.overlay) stacking.overlayChildren.push(box);
+				else stacking.floatingChildren.push(box);
 			}
 			box.owner = box;
 			box.overlayOwner = style.overlay ? box : parent.overlayOwner;
@@ -653,10 +652,12 @@ internal class LayoutSolver {
 				break;
 			}
 			var context = parent.owner;
-			if (context == null) return false;
+			// A context gone since its members were stacked is left to a rebuild.
+			var stacking = context == null ? null : context.stacking;
+			if (context == null || stacking == null) return false;
 			gathered.resize(0);
 			if (!gather(box, parent, context)) return false;
-			var members = context.members;
+			var members = stacking.members;
 			var position = memberIndex(members, before);
 			if (position < 0) return false;
 			for (offset in 0...gathered.length) members.insert(position + 1 + offset, gathered[offset]);
@@ -668,9 +669,7 @@ internal class LayoutSolver {
 	/** Collects `box` and its subtree in tree order into `gathered` as members of `context`; false at a new context. */
 	function gather(box:LayoutBox, parent:LayoutBox, context:LayoutBox):Bool {
 		if (box.absolute || box.stacked) return false;
-		box.floatingChildren.resize(0);
-		box.members.resize(0);
-		box.overlayChildren.resize(0);
+		box.startStacking(false);
 		box.owner = context;
 		box.overlayOwner = parent.overlayOwner;
 		box.floating = parent.floating;
@@ -744,16 +743,17 @@ internal class LayoutSolver {
 		box.stacked = false;
 		if (stackingChanged) return;
 		var context = box.owner;
-		if (context == null || context == box) {
+		var stacking = context == null || context == box ? null : context.stacking;
+		if (stacking == null) {
 			stackingChanged = true;
 			return;
 		}
-		var index = memberIndex(context.members, box);
+		var index = memberIndex(stacking.members, box);
 		if (index < 0) {
 			stackingChanged = true;
 			return;
 		}
-		context.members.splice(index, 1);
+		stacking.members.splice(index, 1);
 	}
 
 	/**
@@ -774,12 +774,13 @@ internal class LayoutSolver {
 	 * the context itself, floating children at or above zero, then overlays; equal z-indexes keep tree order.
 	 */
 	function rankContext(box:LayoutBox):Void {
-		sortByZ(box.floatingChildren);
-		for (child in box.floatingChildren) if (child.zIndex < 0) rankContext(child);
+		var stacking = box.ownStacking();
+		sortByZ(stacking.floatingChildren);
+		for (child in stacking.floatingChildren) if (child.zIndex < 0) rankContext(child);
 		box.ownRank = nextRank++;
-		for (child in box.floatingChildren) if (child.zIndex >= 0) rankContext(child);
-		sortByZ(box.overlayChildren);
-		for (child in box.overlayChildren) rankContext(child);
+		for (child in stacking.floatingChildren) if (child.zIndex >= 0) rankContext(child);
+		sortByZ(stacking.overlayChildren);
+		for (child in stacking.overlayChildren) rankContext(child);
 	}
 
 	/** A stable sort by z-index; the lists are short. */
@@ -1113,8 +1114,10 @@ internal class LayoutSolver {
 		}
 		var anchor = node.anchor;
 		if (anchor != null && (anchor.matchAnchor || anchor.limitToRoom)) dirty = true;
-		// The child list is built again in the spare list; the old one is kept to find the children that left.
-		var previous = box.children, children = box.spareChildren;
+		// The child list is built again in the spare list, made the first time it has children; the old one is kept to find
+		// the children that left. A box with no children before or now keeps its empty list.
+		var previous = box.children, spare = box.spareChildren;
+		var children = previous.length == 0 && node.children.length == 0 ? previous : spare != null ? spare : [];
 		children.resize(0);
 		var signature = node.children.length, below = false, size = 1;
 		// The kept children in its stacking context keep their keys, which must still follow the child order (kept
@@ -1141,7 +1144,7 @@ internal class LayoutSolver {
 			if (isDirty(childBox)) below = true;
 		}
 		box.children = children;
-		box.spareChildren = previous;
+		box.spareChildren = children == previous ? spare : previous;
 		for (old in previous) if (old.attachStamp != solveStamp) leaving.push(old);
 		if (signature != box.childSignature) {
 			box.childSignature = signature;
@@ -2180,17 +2183,33 @@ internal class LayoutSolver {
 	}
 }
 
-/** One node's layout state for a solve. */
+/** A stacking context's lists, held by the box that owns it. */
+internal class StackingContext {
+	/** The boxes it paints, in tree order: its owner and those below it in no other context. */
+	public final members:Array<LayoutBox> = [];
+	/** The contexts nested in it, floating and overlaid, as ranked in paint order. */
+	public final floatingChildren:Array<LayoutBox> = [];
+	public final overlayChildren:Array<LayoutBox> = [];
+
+	public function new() {}
+
+	public function clear():Void {
+		members.resize(0);
+		floatingChildren.resize(0);
+		overlayChildren.resize(0);
+	}
+}
+
 /** A node's layout state: what the solver computed for it, and what it keeps of earlier solves. */
 internal class LayoutBox {
 	public var node:LayoutNode = null;
 	/**
 	 * Its parent's box, and its children's boxes in order as the last solve that visited it found them (with a spare
-	 * list the next visit builds into); and the boxes in its subtree, itself included.
+	 * list the next visit builds into, once it has had children); and the boxes in its subtree, itself included.
 	 */
 	public var parentBox:Null<LayoutBox> = null;
 	public var children:Array<LayoutBox> = [];
-	public var spareChildren:Array<LayoutBox> = [];
+	public var spareChildren:Null<Array<LayoutBox>> = null;
 	public var size:Int = 1;
 	/**
 	 * Whether it is in the tree the last solve laid out; the solve that last attached it under its parent, and the last
@@ -2323,8 +2342,8 @@ internal class LayoutBox {
 	public var layerRank:Int = 0;
 	/** Its order among its stacking context's members, a key only compared (`OrderKeys`). */
 	public var paintKey:Int = OrderKeys.Unordered;
-	/** For a stacking context's owner, the boxes it paints, in tree order: it and those below it in no other context. */
-	public final members:Array<LayoutBox> = [];
+	/** The stacking context it owns, if it owns one: the root and absolute boxes do. */
+	public var stacking(default, null):Null<StackingContext> = null;
 	/**
 	 * What the node passes on to what it paints below it, when last visited: whether it clips, is visible, floats,
 	 * is clipped to its parent, and is an anchor.
@@ -2344,10 +2363,23 @@ internal class LayoutBox {
 	public var zIndex:Int = 0;
 	public var absolute:Bool = false;
 	public var overlay:Bool = false;
-	public final floatingChildren:Array<LayoutBox> = [];
-	public final overlayChildren:Array<LayoutBox> = [];
 
 	public function new() {}
+
+	/** Starts its stacking afresh: an empty context of its own when it `owns` one, else none. */
+	public function startStacking(owns:Bool):Void {
+		var current = stacking;
+		if (!owns) stacking = null;
+		else if (current == null) stacking = new StackingContext();
+		else current.clear();
+	}
+
+	/** The stacking context it owns; only for an owner. */
+	public function ownStacking():StackingContext {
+		var current = stacking;
+		if (current == null) throw "Layout box " + id + " owns no stacking context";
+		return current;
+	}
 
 	public inline function setClip(x:Float, y:Float, width:Float, height:Float):Void {
 		clipX = x;
@@ -2384,7 +2416,6 @@ internal class LayoutBox {
 		}
 	}
 
-	/** The parent's world transform, then this node's scroll offset, then its own transform about its origin. */
 	/** Its own transform, from its style transform about its origin and its scroll offset. */
 	public function composeLocal():Void {
 		var style = node.style;
