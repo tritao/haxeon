@@ -113,6 +113,7 @@ Sys.println(json);`,
       'Declare a service as an interface: the compiler writes the server dispatch, a typed client stub and the codecs. Methods are named on the wire, and numbered once with <code>haxeon lint --fix --pin-wire</code> when a protocol must stay stable. Handshake, cancellation and reconnect are built in; any transport carries it.',
     code: `import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.RpcConnection;
+import std.time.ManualTime;
 
 typedef Query = {name:String};
 typedef Answer = {text:String};
@@ -128,8 +129,9 @@ class Hello implements Greeter {
 }
 
 final pair = MemoryTransport.pair();
-final server = new RpcConnection(pair.server, () -> 0.0);
-final client = new RpcConnection(pair.client, () -> 0.0);
+final time = new ManualTime();
+final server = new RpcConnection(pair.server, time);
+final client = new RpcConnection(pair.client, time);
 server.serve<Greeter>(new Hello());
 
 client.of<Greeter>().greet({name: "Ada"}).onComplete(outcome -> switch outcome {
