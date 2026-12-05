@@ -564,6 +564,14 @@ class IrProgram {
 		return this;
 	}
 
+	/**
+	 * Freezes every function's body as it is, for a program more than one stage reads: a stage that rewrites a function then
+	 * edits a copy (`IrBody.forEditing`), and the others keep reading what was given. Nothing is compacted, so it costs nothing.
+	 */
+	public function freezeBodies():Void
+		for (fn in functions)
+			fn.encodedBody().freeze(false);
+
 	/** A program with its own function and native lists, sharing everything else with this one. */
 	public function copy():IrProgram {
 		var result = new IrProgram(entryPoint);

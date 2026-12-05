@@ -158,6 +158,8 @@ class WasmLinearModuleBuilder {
 				result: Bool
 			});
 		IrVerifier.verify(logical);
+		// The checking flatten, the scalar ABI and the module's layout each read `logical`: none may edit what another reads.
+		logical.freezeBodies();
 		var values = new WasmValueLayout(logical),
 			verified = new WasmFlattenValueFields(logical).rewrite();
 		verified.objects = [for (object in logical.objects)
