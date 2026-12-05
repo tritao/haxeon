@@ -3,6 +3,7 @@ package compiler.semantic;
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.core.QualifiedName;
+import compiler.core.NameMarker;
 import compiler.syntax.Ast;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstExpression;
@@ -261,6 +262,10 @@ class SemanticAssembly {
 			aliases.attach(index().plainSourceAliases);
 			aliases.attach(index().preludeAliases);
 			ModuleCanonicalizer.addDeclaredTypeAliases(aliases, ast, name);
+			// A type a root-package module declares beside its own is seen only where it is declared or imported.
+			for (subtype in index().rootModuleSubtypes)
+				if (!aliases.exists(subtype))
+					aliases.set(subtype, NameMarker.unimported(subtype));
 			// Enum constructors imported through their enum type are expression aliases, so a type of the same name keeps it in
 			// type positions such as `new Tabs()`. In an expression an imported constructor comes before a type of the package or
 			// the program, as in Haxe (`Lambda(3)` with `import pack.Shape` is Shape's constructor, not the class `Lambda`); a

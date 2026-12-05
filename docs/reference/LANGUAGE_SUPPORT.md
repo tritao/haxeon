@@ -81,6 +81,12 @@ The current subset includes:
   `Reference`, `Diffable`, `Observable`, `Flags`, `Disposable`, `Exception`, `ValueException` and `SourceLocation`, declared in `std`
   (`std.Result`). A module's own declarations, its imports, its package's types and the root package's shadow a prelude
   name, so a program may declare its own `Result`.
+- Without an import, a module sees its own declarations and, as in Haxe, each module's own type in its package or a
+  package around it, the nearest first, then in the root package: `ui/widgets/Panel.hx` sees `ui.Shade` declared in
+  `ui/Shade.hx`. A type declared beside a module's own type (`enum Shade` in `ui/Enums.hx`) is named through an import
+  (`import ui.Enums.Shade;`, or `import ui.Enums;` for all of them) or through its module (`Enums.Shade`), in the root
+  package too. What a name means therefore depends only on the module's own text and on which files exist, never on
+  which other modules a build has loaded.
 - A value whose type implements the prelude's marker interface `MustUse` (a `Result`) must be used: an expression statement
   that computes one, or the expression body of a lambda that returns `Void` and computes one, is `E1033`. `_ = value;`
   evaluates a value and drops it on purpose, as a statement or as a lambda's body (`item -> _ = save(item)`); `_` names

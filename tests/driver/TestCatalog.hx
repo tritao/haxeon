@@ -356,6 +356,7 @@ class TestCatalog {
 		"LintModuleNamespaceMain",
 		"LintThrowNonExceptionMain",
 		"LintIntegerTextMain",
+		"LintMissingImportMain",
 		"LanguageServiceMain",
 		"ImplicitConstructorServiceMain",
 		"InheritedDocumentationServiceMain",

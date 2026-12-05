@@ -58,6 +58,91 @@ class MissingImportMain {
 				!= [for (path in fixture.imports) '  help: import $path;'].join("\n"))
 				throw 'Unexpected import suggestions for ${fixture.body}: ${failure.formatAll()}';
 		}
+		// Without an import, a module sees a module's own type in its package or any package around it, the nearest first, as in
+		// Haxe; a type declared beside a module's own is named through an import or its module (`Controls.Widget`). That holds in
+		// the root package too, whose types declared beside a module's own have simple names for paths.
+		for (fixture in [
+			{
+				module: "first.Panel",
+				source: "package first; class Panel { public static function make():Int return Widget.size; }",
+				missing: "first.Controls.Widget"
+			},
+			{
+				module: "first.Panel",
+				source: "package first; class Panel { public static function make():Int return Controls.Widget.size; }",
+				missing: null
+			},
+			{
+				module: "first.Panel",
+				source: "package first; import first.Controls.Widget; class Panel { public static function make():Int return Widget.size; }",
+				missing: null
+			},
+			{
+				module: "first.inner.Panel",
+				source: "package first.inner; class Panel { public static function make():Int return Item.size; }",
+				missing: null
+			},
+			{
+				module: "first.inner.Panel",
+				source: "package first.inner; class Panel { public static function make():Int return Widget.size; }",
+				missing: "first.Controls.Widget"
+			},
+			{
+				module: "second.Panel",
+				source: "package second; class Panel { public static function make():Int return Widget.size; }",
+				missing: "first.Controls.Widget"
+			},
+			{
+				module: "Panel",
+				source: "class Panel { public static function make():Int return Gadget.size; }",
+				missing: "Tools.Gadget"
+			},
+			{
+				module: "first.Panel",
+				source: "package first; class Panel { public static function make():Int return Gadget.size; }",
+				missing: "Tools.Gadget"
+			},
+			{
+				module: "Panel",
+				source: "class Panel { public static function make():Gadget return null; }",
+				missing: "Tools.Gadget"
+			}
+		]) {
+			var compiler = new Compiler("stdlib");
+			compiler.update("first/Controls.hx",
+				"package first; class Controls {} class Widget { public static final size = 1; }");
+			compiler.update("first/Item.hx", "package first; class Item { public static final size = 2; }");
+			compiler.update("Tools.hx", "class Tools {} class Gadget { public static final size = 3; }");
+			compiler.update(fixture.module.split(".").join("/") + ".hx", fixture.source);
+			compiler.update("Main.hx",
+				'import first.Controls; import first.Item; import Tools; import ${fixture.module}; function main():Int return Panel.make();');
+			var failure:Null<CompileError> = null;
+			try compiler.compile("Main") catch (error:CompileError) failure = error;
+			var missing = fixture.missing;
+			if (missing != null) {
+				if (failure == null || failure.formatAll().indexOf('help: import $missing;') < 0)
+					throw 'A type that needs an import was visible from ${fixture.module}, or the import was not suggested: ${failure == null ? null : failure.formatAll()}';
+			} else if (failure != null)
+				throw 'A visible type was not found from ${fixture.module}: ${failure.formatAll()}';
+		}
+		// Whether a name resolves does not depend on what else the build loaded: a type a module of the package declares beside
+		// its own stays unseen across builds, and a module of that name is found once it exists, as a fresh build finds it.
+		var compiler = new Compiler("stdlib");
+		compiler.update("first/Controls.hx",
+			"package first; class Controls {} class Widget { public static final size = 1; }");
+		compiler.update("first/Panel.hx",
+			"package first; class Panel { public static function make():Int return Widget.size; }");
+		compiler.update("Main.hx",
+			"import first.Controls; import first.Panel; function main():Int return Panel.make();");
+		for (_ in 0...2) {
+			var failure:Null<CompileError> = null;
+			try compiler.compile("Main") catch (error:CompileError) failure = error;
+			if (failure == null)
+				throw "A type declared beside another module's own type was visible without an import";
+		}
+		compiler.update("first/Widget.hx", "package first; class Widget { public static final size = 2; }");
+		compiler.update("first/Controls.hx", "package first; class Controls {}");
+		compiler.compile("Main");
 		// The prelude's declarations live in `std` (ADR 0007, section 2): an import of the old root name names a module that
 		// does not exist, which no fallback to the prelude hides.
 		var compiler = new Compiler("stdlib");

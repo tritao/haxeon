@@ -7,12 +7,15 @@ class LintMain {
 	static function main():Void
 		Sys.exit(run(Sys.args()));
 
-	/** `haxeon lint` names its SDK's standard library first: `--stdlib=PATH RULE FILE...`. */
+	/** `haxeon lint` names its SDK's standard library first, then whether to fix: `--stdlib=PATH [--fix] RULE FILE...`. */
 	public static function run(arguments:Array<String>):Int {
 		var stdlib = "stdlib";
 		arguments = arguments.copy();
 		if (arguments.length > 0 && StringTools.startsWith(arguments[0], "--stdlib="))
 			stdlib = arguments.shift().substr("--stdlib=".length);
-		return tools.TypedLint.run(arguments[0], arguments.slice(1), Sys.getCwd(), stdlib);
+		var fix = arguments.length > 0 && arguments[0] == "--fix";
+		if (fix)
+			arguments.shift();
+		return tools.TypedLint.run(arguments[0], arguments.slice(1), Sys.getCwd(), stdlib, fix);
 	}
 }

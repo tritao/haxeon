@@ -46,7 +46,7 @@ class LintFunctionLambdaMain {
 		].concat(kept)));
 		if (LintCommand.run(["--only", "function-lambda", path]) != 1)
 			throw "lint did not report the function lambdas";
-		var typedRules = (rule:String, files:Array<String>) -> TypedLint.run(rule, files, "/");
+		var typedRules = (rule:String, files:Array<String>, fix:Bool) -> TypedLint.run(rule, files, "/", "stdlib", fix);
 		if (LintCommand.run(["--fix", path], null, typedRules) != 0)
 			throw "lint --fix failed";
 		var wanted = source([

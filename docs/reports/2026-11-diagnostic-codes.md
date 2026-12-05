@@ -40,7 +40,7 @@ highest counts determine the examples.
 | E1026 | 4 | [FinalLocalChecker](../../src/compiler/types/analysis/FinalLocalChecker.hx), [FinalFieldRules](../../src/compiler/types/typing/FinalFieldRules.hx) | Final local reassignment, function binding write, final instance field written outside its owning constructor through this, or final static field assignment. |
 | E1027 | 4 | [KeyPathOperations](../../src/compiler/types/typing/KeyPathOperations.hx), [ValuePlaceRules](../../src/compiler/types/typing/ValuePlaceRules.hx) | Mutation of a temporary struct copy, direct mutation of a struct in Observable storage, or mutation through an unknown composed Observable path. |
 | E1028 | 1 | [TypeRepresentation](../../src/compiler/types/typing/TypeRepresentation.hx) | Generic owner exceeded the specialization type complexity limit, typically due to growing type arguments. |
-| E1029 | 1 | [AmbiguousName](../../src/compiler/core/AmbiguousName.hx) → [Diagnostic](../../src/compiler/core/Diagnostic.hx) | An ambiguous imported name and its competing declarations. Any Diagnostic message that carries the marker is rewritten to this code and message. |
+| E1029 | 1 | [NameMarker](../../src/compiler/core/NameMarker.hx) → [Diagnostic](../../src/compiler/core/Diagnostic.hx) | An ambiguous imported name and its competing declarations. Any Diagnostic message that carries the marker is rewritten to this code and message. |
 | E1030 | 1 | [MemberAccess](../../src/compiler/types/typing/MemberAccess.hx) | Private constructor or member access denied. |
 | E2001 | 3 | [ModuleReachability](../../src/compiler/modules/ModuleReachability.hx), [StaticExtensionTable](../../src/compiler/semantic/StaticExtensionTable.hx) | Missing module, type not found, or named module does not define the requested subtype. |
 | E3001 | 5 | [HxiLexer](../../src/compiler/ffi/HxiLexer.hx), [HxiParser](../../src/compiler/ffi/HxiParser.hx), [HxiValidator](../../src/compiler/ffi/HxiValidator.hx) | Unterminated HXI comment/string or unexpected character, malformed HXI tokens or declarations, invalid annotations or dependency references, or validation failures for types, layouts, symbols, signatures, and ownership/contracts. |
@@ -59,7 +59,7 @@ highest counts determine the examples.
   coercion default to E1009.
 - `NullSafety` selects E1005 or W1003 from the configured mode. The pattern
   typer also reuses the identifier from an unknown-variable diagnostic.
-- `AmbiguousName.describe` is checked in the diagnostic constructor. Any
+- `NameMarker.diagnosticFor` is checked in the diagnostic constructor. Any
   matching marker yields E1029 at the original diagnostic location.
 - Parser, conditional compilation, embedded text, and HXI helpers take messages
   from their callers. RPC validation passes its messages to E1024 through a

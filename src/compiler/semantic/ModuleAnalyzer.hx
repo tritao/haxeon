@@ -145,7 +145,7 @@ class ModuleAnalyzer {
 		for (item in pending) {
 			item.paths.sort(Reflect.compare);
 			for (path in item.paths)
-				item.diagnostic.notes.push('import $path;');
+				item.diagnostic.importCandidates.push(path);
 		}
 	}
 
@@ -266,8 +266,11 @@ class ModuleAnalyzer {
 		for (owner in scanned.companionOwners.keys())
 			addCompanionDependencies(owner, dependencies);
 		for (typeName in scanned.optional.keys()) {
-			var module = sourceModuleForDependency(typeName);
-			if (module == null && ast.packageName != null)
+			var bare = typeName.indexOf(".") < 0,
+				module = bare ? enclosingPackageModule(typeName, ast.packageName) : null;
+			if (module == null)
+				module = sourceModuleForDependency(typeName);
+			if (module == null && !bare && ast.packageName != null)
 				module = sourceModuleForDependency(ast.packageName + "." + typeName);
 			if (module == null)
 				module = preludeModule(typeName);
@@ -326,11 +329,11 @@ class ModuleAnalyzer {
 				dependencies.remove(dependency);
 				continue;
 			}
-			if (dependency.indexOf(".") < 0 && packageName != null) {
-				var packageCandidate = packageName + "." + dependency;
-				if (sourceModuleForDependency(packageCandidate) != null) {
+			if (dependency.indexOf(".") < 0) {
+				var packageModule = enclosingPackageModule(dependency, packageName);
+				if (packageModule != null) {
 					dependencies.remove(dependency);
-					dependencies.set(packageCandidate, true);
+					dependencies.set(packageModule, true);
 					continue;
 				}
 			}
@@ -490,7 +493,7 @@ class ModuleAnalyzer {
 	 * The names a module's imports bring in. A bare name goes to the most specific import that gives it: one naming the type
 	 * (or aliasing it, `as`), then a whole module's types, then a package wildcard's. Position does not matter, so sorting
 	 * imports never changes what a name means. Two imports at the same rank that give one name different types make it
-	 * ambiguous: it resolves to a marker that is reported where the name is used (`AmbiguousName`), as Haxe instead lets the
+	 * ambiguous: it resolves to a marker that is reported where the name is used (`NameMarker`), as Haxe instead lets the
 	 * later import silently win.
 	 */
 	public function importAliases(imports:Array<compiler.syntax.Ast.AstImport>):Map<String, String> {
@@ -530,8 +533,8 @@ class ModuleAnalyzer {
 			ranks.set(name, rank);
 		} else if (rank == current) {
 			var existing = aliases.get(name);
-			if (existing != target && !compiler.core.AmbiguousName.isMarker(existing))
-				aliases.set(name, compiler.core.AmbiguousName.importsMarker(name, existing, target));
+			if (existing != target && !compiler.core.NameMarker.isMarker(existing))
+				aliases.set(name, compiler.core.NameMarker.ambiguousImports(name, existing, target));
 		}
 	}
 
@@ -785,15 +788,31 @@ class ModuleAnalyzer {
 			if (relative != null)
 				return relative;
 		}
-		var qualified = typeName.indexOf(".") < 0 && packageName != null ? packageName + "." + typeName : typeName,
-			module = sourceModuleForDependency(qualified);
-		if (module != null)
-			return module;
-		var declared = declarationOwners.get(qualified);
-		if (declared != null) return declared;
-		// A package-local lookup falls back to a root declaration, then to the prelude's (`StdlibNames.PRELUDE`).
-		var root = qualified != typeName ? sourceModuleForDependency(typeName) : null;
-		return root != null ? root : preludeModule(typeName);
+		// A bare name names a module's own type in this package or one around it, then a root module's, then the prelude's
+		// (`StdlibNames.PRELUDE`).
+		if (typeName.indexOf(".") < 0)
+			return enclosingPackageModule(typeName,
+				packageName) ?? sourceModuleForDependency(typeName) ?? preludeModule(typeName);
+		return sourceModuleForDependency(typeName) ?? declarationOwners.get(typeName) ?? preludeModule(typeName);
+	}
+
+	/**
+	 * The module named `name` in package `packageName` or the nearest package around it: the module whose own type a bare name
+	 * names without an import, as in Haxe. A type a module declares beside its own is named through an import or its module's
+	 * name (`Controls.Widget`), so whether a name resolves never depends on which other modules the build has loaded. The root
+	 * package is left to the caller; null when no such module exists.
+	 */
+	function enclosingPackageModule(name:String, packageName:Null<String>):Null<String> {
+		var current = packageName;
+		while (current != null && current.length > 0) {
+			var path = current + "." + name;
+			sourceLoader.load(path, modules);
+			if (modules.exists(path))
+				return path;
+			recordRead(path);
+			current = QualifiedName.parent(current);
+		}
+		return null;
 	}
 
 	/** The prelude's module declaring `name`, a simple name, when the program has it. */

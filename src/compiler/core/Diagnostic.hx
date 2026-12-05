@@ -36,6 +36,12 @@ class Diagnostic {
 	public final notes:Array<String> = [];
 
 	/**
+	 * For a name that does not resolve, the paths of the declarations an import could bring in under it (`pack.Mod.Name`), sorted;
+	 * each is shown as `help: import pack.Mod.Name;`, and an editor or `haxeon lint --fix --only missing-import` adds one.
+	 */
+	public final importCandidates:Array<String> = [];
+
+	/**
 	 * The text the full format last rendered this diagnostic as (`DiagnosticPrinter`), for presentation `renderedIn`: kept with the
 	 * diagnostic, which a module keeps while its text and warnings stay, so a build that reports it again renders nothing.
 	 */
@@ -45,13 +51,13 @@ class Diagnostic {
 
 	public function new(code:DiagnosticCode, message, span, ?severity = Error, ?fixes:Array<DiagnosticFix>,
 			?unresolvedName:UnresolvedName) {
-		// A name an import made ambiguous resolves to a marker that matches nothing, so whichever check rejects it first
-		// reports the ambiguity instead, at its own span; the marker never reaches a message.
-		var ambiguity = AmbiguousName.describe(message);
-		this.code = ambiguity == null ? code : DiagnosticCode.AMBIGUOUS_IMPORT;
-		this.message = ambiguity == null ? message : ambiguity;
+		// A name the module may not use as written resolves to a marker that matches nothing, so whichever check rejects it
+		// first reports what the marker stands for instead, at its own span; the marker never reaches a message.
+		var marked = NameMarker.diagnosticFor(code, message, unresolvedName);
+		this.code = marked.code;
+		this.message = marked.message;
 		this.span = span;
-		this.unresolvedName = ambiguity == null ? unresolvedName : null;
+		this.unresolvedName = marked.unresolved;
 		this.severity = severity;
 		this.fixes = fixes == null ? [] : fixes;
 	}
@@ -67,8 +73,10 @@ class Diagnostic {
 		var location = span.file.lineColumnAt(span.start);
 		return '${span.file.path}:${location.line}:${location.column}: $code: $message';
 	}
+
 	public function formatNotes():String
-		return [for (note in notes) '\n  help: $note'].join("");
+		return [for (note in notes) '\n  help: $note']
+			.concat([for (path in importCandidates) '\n  help: import $path;']).join("");
 }
 
 /**

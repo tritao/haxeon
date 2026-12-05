@@ -1,6 +1,6 @@
 package compiler.semantic;
 
-import compiler.core.AmbiguousName;
+import compiler.core.NameMarker;
 import compiler.core.QualifiedName;
 import compiler.syntax.Ast.AstProgram;
 
@@ -10,7 +10,7 @@ import compiler.syntax.Ast.AstProgram;
  * then type-checks against the wrong one, often with an implicit or unchecked conversion hiding the mix-up.
  *
  * Such a name resolves to a marker that records both candidates. A marker matches no declaration, so a use of the name fails
- * whichever check first rejects it, at the use's own span, and `Diagnostic` turns that diagnostic into E1029 (`AmbiguousName.describe`). A
+ * whichever check first rejects it, at the use's own span, and `Diagnostic` turns that diagnostic into E1029 (`NameMarker.diagnosticFor`). A
  * name the module never uses is never reported. Importing a type by name (`import a.B;`, `import a.B as C;`) is a deliberate choice
  * and still shadows, as do the module's own declarations.
  */
@@ -28,8 +28,8 @@ class ImportShadowing {
 			if (name.indexOf(".") >= 0 || named.exists(name))
 				continue;
 			var own = packageTypes.get(name);
-			if (own != null && own != imported && !AmbiguousName.isMarker(imported))
-				result.set(name, AmbiguousName.marker(name, own, imported));
+			if (own != null && own != imported && !NameMarker.isMarker(imported))
+				result.set(name, NameMarker.ambiguous(name, own, imported));
 		}
 		return result;
 	}

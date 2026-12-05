@@ -69,7 +69,7 @@ boundary, linear-memory and collector contracts, GC target, and test commands.
 ## Compiler packages and layering
 
 `compiler.core` (`src/compiler/core`) is the bottom of the compiler: source files and spans (`Source`), diagnostics
-(`Diagnostic`, `AmbiguousName`), qualified names, provider operations (`Provides`), preallocated arrays, request cancellation
+(`Diagnostic`, `NameMarker`), qualified names, provider operations (`Provides`), preallocated arrays, request cancellation
 (`CancellationToken`, `CancellationError`) and the allocation and IR pass meters. Every other compiler package may import it, and it
 imports nothing else from the compiler.
 

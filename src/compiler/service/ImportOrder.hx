@@ -44,7 +44,7 @@ class ImportOrder {
 	public static function find(source:String, tokens:Array<Token>,
 			resolve:String->Null<ImportTarget>):Array<ImportBlock> {
 		var blocks:Array<ImportBlock> = [], file = new SourceFile("", source);
-		for (run in runs(file, tokens)) {
+		for (run in runs(file, tokens, 2)) {
 			var keys = run.map(line -> line.key);
 			var ordered = keys.copy();
 			ordered.sort(compare);
@@ -78,14 +78,40 @@ class ImportOrder {
 		return edits.apply();
 	}
 
+	/**
+	 * Where `import path;` goes in `source`, as the text to insert at an offset: in order within the file's first run of import
+	 * lines, else on its own after the package declaration, else at the start. `tokens` come from `tokens(path, source)`.
+	 */
+	public static function insertion(source:String, tokens:Array<Token>, path:String):{offset:Int, text:String} {
+		var file = new SourceFile("", source), statement = 'import $path;', imports = runs(file, tokens, 1);
+		if (imports.length > 0) {
+			var run = imports[0];
+			for (line in run)
+				if (compare(path, line.key) < 0)
+					return {offset: line.start, text: statement + "\n"};
+			return {offset: run[run.length - 1].end, text: "\n" + statement};
+		}
+		for (index in 0...tokens.length) {
+			if (tokens[index].kind != TokenKind.Package)
+				continue;
+			var end = index;
+			while (end < tokens.length && tokens[end].kind != TokenKind.Semicolon && tokens[end].kind != TokenKind.Eof)
+				end++;
+			if (end < tokens.length && tokens[end].kind == TokenKind.Semicolon)
+				return {offset: SourceEdits.lineEndAt(file, tokens[end].span.end), text: "\n\n" + statement};
+			break;
+		}
+		return {offset: 0, text: statement + "\n\n"};
+	}
+
 	static function compare(a:String, b:String):Int
 		return a < b ? -1 : a > b ? 1 : 0;
 
-	/** Consecutive whole-line import statements, as runs of at least two. */
-	static function runs(file:SourceFile, tokens:Array<Token>):Array<Array<ImportLine>> {
+	/** Consecutive whole-line import statements, as runs of at least `minimum`. */
+	static function runs(file:SourceFile, tokens:Array<Token>, minimum:Int):Array<Array<ImportLine>> {
 		var result:Array<Array<ImportLine>> = [], current:Array<ImportLine> = [], index = 0;
 		function close() {
-			if (current.length > 1)
+			if (current.length >= minimum)
 				result.push(current);
 			current = [];
 		}

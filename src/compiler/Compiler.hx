@@ -715,6 +715,8 @@ class Compiler {
 					diagnostic.fixes, diagnostic.unresolvedName);
 				for (note in diagnostic.notes)
 					raised.notes.push(note);
+				for (path in diagnostic.importCandidates)
+					raised.importCandidates.push(path);
 				raised;
 		};
 	}

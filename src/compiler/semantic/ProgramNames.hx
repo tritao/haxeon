@@ -590,6 +590,12 @@ class ProgramNameIndex {
 	/** The prelude's declarations the program has, by their simple names: the layer every module sees last (`StdlibNames.PRELUDE`). */
 	public final preludeAliases:Map<String, String> = [];
 
+	/**
+	 * The types root-package modules declare beside their own (`Tools.Gadget`). Their path is their simple name, which a module
+	 * that neither declares nor imports one must not see (`NameMarker.unimported`).
+	 */
+	public final rootModuleSubtypes:Array<String> = [];
+
 	final aliasesByPackage:Map<String, Array<{source:String, declaration:String, visibleAs:String}>>;
 	final visibleByPackage:Map<String, Map<String, String>> = [];
 
@@ -604,6 +610,13 @@ class ProgramNameIndex {
 		for (declarationName in compiler.core.StdlibNames.PRELUDE)
 			if (sourceTypeAliases.get(declarationName) == declarationName)
 				preludeAliases.set(compiler.core.QualifiedName.last(declarationName), declarationName);
+		for (sourceName => declarationName in sourceTypeAliases) {
+			var dot = sourceName.indexOf(".");
+			if (declarationName.indexOf(".") < 0 && dot > 0 && dot == sourceName.lastIndexOf(".")
+				&& sourceName.substr(dot + 1) == declarationName && sourceName.substr(0, dot) != declarationName
+				&& !plainSourceAliases.exists(declarationName))
+				rootModuleSubtypes.push(declarationName);
+		}
 	}
 
 	/**
@@ -626,7 +639,10 @@ class ProgramNameIndex {
 						simpleName = alias.visibleAs.substring(prefixLength, alias.visibleAs.length);
 					if (!result.exists(relativeSourceName))
 						result.set(relativeSourceName, alias.declaration);
-					if (simpleName.indexOf(".") < 0 && !result.exists(simpleName))
+					// Only a module's own type is visible by its simple name; a type declared beside it is named through its
+					// module (`Controls.Widget`) or an import.
+					if (relativeSourceName.indexOf(".") < 0 && simpleName.indexOf(".") < 0
+						&& !result.exists(simpleName))
 						result.set(simpleName, alias.declaration);
 				}
 			var separator = currentPackage.lastIndexOf(".");

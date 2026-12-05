@@ -222,7 +222,8 @@ class HaxeonCli {
 				case "lint":
 					var stdlib = HaxeonSdk.stdlib(haxeonHome());
 					LintCommand.run(arguments, stdlib,
-						(rule, files) -> runCompilerRole("lint", "LintMain", ['--stdlib=$stdlib', rule].concat(files)));
+						(rule, files, fix) -> runCompilerRole("lint", "LintMain",
+						['--stdlib=$stdlib'].concat(fix ? ["--fix"] : []).concat([rule]).concat(files)));
 				case "build": build(arguments, Build);
 				case "check": build(arguments, Check);
 				case "doc": build(arguments, Doc);

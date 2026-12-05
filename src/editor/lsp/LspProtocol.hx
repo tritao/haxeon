@@ -876,7 +876,7 @@ class LspProtocol {
 				title:action.title,
 					kind:"quickfix",
 					diagnostics:[diagnosticJson(action.diagnostic)],
-					isPreferred:true,
+					isPreferred:action.preferred,
 					edit:{documentChanges:[for (uri => edits in changes)
 					{
 						textDocument: {

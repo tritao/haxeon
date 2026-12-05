@@ -52,6 +52,10 @@ typedef TypedFinding = {
  *   is checked, and its typed body not kept).
  * - `unreachable`: each function of the project that its program never runs from its entry (`UnreachableFunctions`). It compiles
  *   the program, so it needs the project's entry; it reports in the files named.
+ * - `missing-import`: each name that does not resolve and that an import would bring in, with the imports that would (a type
+ *   declared beside its module's own type, named from another module). With `--fix` a name that one import brings in gets it, in
+ *   order among the file's imports, and the files are typed again until no import is added: an analysis stops at the first errors
+ *   it meets. A name several imports could bring in is left for the author to choose.
  *
  * The rules read the analysis where the editor does: each file's project is found and configured by `ProjectWorkspace` (the nearest
  * haxeon.toml, haxeon.json or .hxml) and analyzed by `LanguageService.analyze`, with the file's module as the entry. The typer records the locals it
@@ -72,7 +76,8 @@ class TypedLint {
 		"throw-non-exception",
 		"function-lambda",
 		"integer-text",
-		"unreachable"
+		"unreachable",
+		"missing-import"
 	];
 
 	final rule:String;
@@ -86,6 +91,14 @@ class TypedLint {
 	final typed:Map<String, Bool> = [];
 
 	final reportedErrors:Map<String, Bool> = [];
+
+	/** The errors that are not findings, as `cannot type` lines in the order met; printed as met unless `quiet`. */
+	final errorLines:Array<String> = [];
+
+	var quiet = false;
+
+	/** For `missing-import`: each unresolved name of a linted file, by the file's absolute path, with the imports that would bring it in. */
+	final missingImports:Map<String, Array<{span:SourceSpan, candidates:Array<String>}>> = [];
 
 	/** The absolute paths of the files being linted. */
 	final linted:Map<String, Bool> = [];
@@ -106,9 +119,12 @@ class TypedLint {
 	 * and returns 1 when it found anything or a file's program did not type, else 0. The programs are typed with the standard library
 	 * at `stdlib`.
 	 */
-	public static function run(rule:String, paths:Array<String>, base:String, stdlib:String = "stdlib"):Int {
+	public static function run(rule:String, paths:Array<String>, base:String, stdlib:String = "stdlib",
+			fix = false):Int {
 		if (rule == "function-lambda")
 			return fixFunctionLambdas(paths, base, stdlib);
+		if (rule == "missing-import" && fix)
+			return fixMissingImports(paths, base, stdlib);
 		var report = find(rule, paths, base, stdlib);
 		for (line in report.lines)
 			Sys.println(line);
@@ -136,6 +152,9 @@ class TypedLint {
 			for (file in files)
 				if (!lint.analyze(file.absolute))
 					failed = true;
+		// An analysis that failed only on names an import brings in failed on this rule's findings.
+		if (rule == "missing-import")
+			failed = lint.errorLines.length > 0;
 		for (file in files) {
 			var findings = lint.found.get(file.absolute);
 			if (findings == null)
@@ -175,6 +194,57 @@ class TypedLint {
 			File.saveContent(absolute, edited);
 		}
 		return failed ? 1 : 0;
+	}
+
+	/**
+	 * Adds to `paths` the import each name needs that one import brings in, and types the files again until none is added; prints
+	 * what is left, names several imports could bring in and other errors, and returns 1 when anything is left.
+	 */
+	static function fixMissingImports(paths:Array<String>, base:String, stdlib:String):Int {
+		var projects = new ProjectFormat(),
+			absolutes = [for (path in paths) Path.normalize(Path.isAbsolute(path) ? path : Path.join([base, path]))];
+		while (true) {
+			// Each pass starts afresh: the files it reads have changed.
+			var lint = new TypedLint("missing-import", stdlib), added = 0;
+			lint.quiet = true;
+			for (path in absolutes)
+				lint.linted.set(path, true);
+			for (path in absolutes)
+				lint.analyze(path);
+			for (path in absolutes) {
+				var source = File.getContent(path), edited = source, imports:Array<String> = [];
+				for (missing in lint.missingImports.get(path) ?? [])
+					if (missing.candidates.length == 1 && imports.indexOf(missing.candidates[0]) < 0)
+						imports.push(missing.candidates[0]);
+				for (candidate in imports) {
+					var insertion = compiler.service.ImportOrder.insertion(edited,
+						compiler.service.ImportOrder.tokens(path, edited), candidate);
+					edited = edited.substring(0,
+						insertion.offset) + insertion.text + edited.substring(insertion.offset);
+				}
+				if (imports.length == 0)
+					continue;
+				var config = projects.forFile(path);
+				if (Formatter.format(source, config) == source)
+					edited = Formatter.format(edited, config) ?? edited;
+				File.saveContent(path, edited);
+				added += imports.length;
+			}
+			if (added > 0)
+				continue;
+			var left = 0;
+			for (path in paths) {
+				var absolute = Path.normalize(Path.isAbsolute(path) ? path : Path.join([base, path]));
+				for (missing in lint.missingImports.get(absolute) ?? []) {
+					Sys.println('$path:${missing.span.file.lineColumnAt(missing.span.start).line}: '
+						+ 'one of these imports is needed: ${[for (candidate in missing.candidates) 'import $candidate;'].join(" ")}');
+					left++;
+				}
+			}
+			for (line in lint.errorLines)
+				Sys.stderr().writeString(line + "\n");
+			return left > 0 || lint.errorLines.length > 0 ? 1 : 0;
+		}
 	}
 
 	/**
@@ -427,9 +497,19 @@ class TypedLint {
 			list.push(finding);
 		}
 
-	/** A program that does not type is not linted wholly: its errors go to standard error, each once. */
+	/**
+	 * A program that does not type is not linted wholly: its errors go to standard error, each once. For `missing-import` an
+	 * unresolved name of a linted file that an import would bring in is a finding instead.
+	 */
 	function reportErrors(error:CompileError):Void
 		for (diagnostic in error.diagnostics) {
+			if (rule == "missing-import" && diagnostic.importCandidates.length > 0) {
+				var path = workspace.diskPath(diagnostic.span.file.path);
+				if (linted.exists(path)) {
+					recordMissingImport(path, diagnostic);
+					continue;
+				}
+			}
 			var span = diagnostic.span,
 				location = span.file.lineColumnAt(span.start),
 				line =
@@ -437,6 +517,28 @@ class TypedLint {
 			if (reportedErrors.exists(line))
 				continue;
 			reportedErrors.set(line, true);
-			Sys.stderr().writeString('haxeon lint: cannot type: $line\n');
+			errorLines.push('haxeon lint: cannot type: $line');
+			if (!quiet)
+				Sys.stderr().writeString('haxeon lint: cannot type: $line\n');
 		}
+
+	function recordMissingImport(path:String, diagnostic:compiler.core.Diagnostic):Void {
+		var list = missingImports.get(path);
+		if (list == null)
+			missingImports.set(path, list = []);
+		for (known in list)
+			if (known.span.start == diagnostic.span.start)
+				return;
+		list.push({span: diagnostic.span, candidates: diagnostic.importCandidates.copy()});
+		// The dependency graph names an unresolved bare name with the module's package before it (`pack.Name`).
+		var unresolved = diagnostic.unresolvedName,
+			name = unresolved == null ? "the name" : compiler.core.QualifiedName.last(unresolved.name);
+		collect([
+			{
+				span: diagnostic.span,
+				message: '"$name" needs an import: '
+					+ [for (candidate in diagnostic.importCandidates) 'import $candidate;'].join(" or ")
+			}
+		]);
+	}
 }

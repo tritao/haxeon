@@ -63,7 +63,7 @@ class LintIntegerTextMain {
 			throw 'A standard-library file was not read (failed ${std.failed}): ${std.lines.join("\n")}';
 
 		var ran:Null<String> = null;
-		function typedRules(rule:String, files:Array<String>):Int {
+		function typedRules(rule:String, files:Array<String>, fix:Bool):Int {
 			ran = rule;
 			return 1;
 		}

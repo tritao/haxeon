@@ -92,6 +92,9 @@ typedef CodeAction = {
 	final title:String;
 	final diagnostic:Diagnostic;
 	final edits:Array<TextEdit>;
+
+	/** Whether the action is the one fix for its diagnostic, which an editor may apply without asking: not one of several imports. */
+	final preferred:Bool;
 }
 
 typedef WorkspaceSymbol = {
@@ -466,6 +469,7 @@ class LanguageService {
 					id: diagnostic.code + ":" + fix.id,
 					title: fix.title,
 					diagnostic: diagnostic,
+					preferred: true,
 					edits: [for (edit in fix.edits)
 						{
 							path: edit.span.file.path,
@@ -475,6 +479,29 @@ class LanguageService {
 							stale: false
 						}]
 				});
+			if (diagnostic.importCandidates.length == 0)
+				continue;
+			var file = diagnostic.span.file,
+				tokens = try ImportOrder.tokens(file.path, file.text) catch (_:CompileError) null;
+			if (tokens != null)
+				for (candidate in diagnostic.importCandidates) {
+					var insertion = ImportOrder.insertion(file.text, tokens, candidate);
+					result.push({
+						id: diagnostic.code + ":import:" + candidate,
+						title: 'Import $candidate',
+						diagnostic: diagnostic,
+						preferred: diagnostic.importCandidates.length == 1,
+						edits: [
+							{
+								path: file.path,
+								span: new SourceSpan(file, insertion.offset, insertion.offset),
+								replacement: insertion.text,
+								revision: state.revision,
+								stale: false
+							}
+						]
+					});
+				}
 		}
 		return result;
 	}
