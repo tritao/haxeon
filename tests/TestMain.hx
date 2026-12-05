@@ -1512,6 +1512,18 @@ class TestMain {
 			'Struct "Bad" cannot conform to Reference: only a class has identity');
 		expectCompileError('enum E implements Reference { A; } function main():Int return 42;',
 			'Enum "E" cannot conform to Reference: only a class has identity');
+		// Only an enum satisfies T:EnumValue, whatever another type declares.
+		var named = 'function name<T:EnumValue>(value:T):String return Type.enumConstructor(value); ';
+		expectCompileError(named + 'function main():Int return name(3) == "" ? 1 : 42;',
+			'Type argument for "T" does not satisfy constraint "interface:std.EnumValue<>": Int is no enum');
+		expectCompileError(named
+			+ 'class Fake implements EnumValue { public function new() {} } function main():Int return name(new Fake()) == "" ? 1 : 42;',
+			'Type argument for "T" does not satisfy constraint "interface:std.EnumValue<>": Fake is no enum');
+		// A function on an enum value takes an enum, or Dynamic whose enum is found at run time; another type is no enum value.
+		expectCompileError('function main():Int return Type.enumIndex(5);',
+			'Type.enumIndex requires an enum value, got "Int"');
+		expectCompileError('function main():Int return Type.enumEq("a", "b") ? 1 : 42;',
+			'Type.enumEq requires an enum value, got "String"');
 		expectCompileError('enum abstract Access(Int) implements Reference { var Read = 1; } function main():Int return 42;',
 			'Abstract "Access" cannot conform to Reference: only a class has identity');
 		// It is not yet a type a value can have: a class converts to it only as a bound.

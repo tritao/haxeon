@@ -34,11 +34,12 @@ function main():Int {
 
 	// Declared equality: the operands of `==` meet, and the helper is the one of the type they end with.
 	var left = Eq.Empty, right = Eq.Empty;
-	if (!(left == right) || !left.equals(right) || [left, right].indexOf(right) != 0) failures |= 1024;
+	if (!(left == right) || [left, right].indexOf(right) != 0) failures |= 1024;
 	if (!Type.enumEq(left, right)) failures |= 2048;
 	left = Has(3);
 	right = Has(3);
-	if (!(left == right) || Std.string(left) != "Has(3)") failures |= 4096;
+	// `equals` is an ordinary generic function (`haxe.EnumValueTools`), so its call needs the enum's type argument fixed.
+	if (!(left == right) || !left.equals(right) || Std.string(left) != "Has(3)") failures |= 4096;
 	var open = Eq.Empty, other = Eq.Empty;
 	if (!(open == other) || [open].indexOf(other) != 0) failures |= 8192;
 

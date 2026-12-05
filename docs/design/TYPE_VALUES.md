@@ -13,8 +13,15 @@ Phase 2's slices 1 to 3 have landed: a class, interface, enum or `String` named 
 argument reader. The reader is typed from the same code as the static `enumParameters` (`EnumReflection.parameters`), so
 both answer alike; it is asked for with the enum's reflective equality, by the code that puts its values in `Dynamic`, as a
 gate on "some code reads arguments dynamically" would leave warm builds unlike fresh ones. A program whose code never
-reads them has the readers left out at assembly. Left of slice 3: `EnumValue` as a type, and `haxe.EnumTools` as stdlib
-code. Phase 2's decisions are taken (end of the note).
+reads them has the readers left out at assembly. `EnumValue` is a bound, not yet a type a value has: every enum satisfies
+`T:EnumValue` without declaring it, and nothing else does. `haxe.EnumValueTools` is ordinary stdlib code over it (generic
+inline functions calling `runtime.EnumOf`, whose functions the typer reads as it reads `Type`'s), so a specialization at a known enum reads the case where it is; in a body
+typed once, `Type.enum*` on a type parameter's value is a parameter operation (`EnumReflection`) the elaboration pass writes
+out at the representation. Being ordinary generic calls, they need the enum's type arguments when they are typed, as every
+generic call does. `haxe.EnumTools` gives `getName` and `getConstructors` on `Enum<T>`, and a type's name takes the `using`
+extensions of its type value once its statics miss (`Color.getName()`), as in Haxe. Left: `EnumValue` as a value type, and
+`createByName`, `createByIndex` and `createAll` on a held enum, which need the descriptor's constructors. Phase 2's decisions
+are taken (end of the note).
 
 ### As built
 

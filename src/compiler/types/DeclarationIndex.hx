@@ -54,6 +54,7 @@ class DeclarationId {
 
 	/** The library declarations the typer matches on, interned once. */
 	public static final REFERENCE = of(StdlibNames.REFERENCE);
+	public static final ENUM_VALUE = of(StdlibNames.ENUM_VALUE);
 
 	public static final EQUATABLE = of(StdlibNames.EQUATABLE);
 	public static final HASHABLE = of(StdlibNames.HASHABLE);

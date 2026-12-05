@@ -18,6 +18,8 @@ class StdlibNames {
 	public static inline final COMPARABLE = "std.Comparable";
 	/** Objects with identity (ADR 0013): every class conforms without declaring it. */
 	public static inline final REFERENCE = "std.Reference";
+	/** A value of some enum: every enum conforms without declaring it, as a bound only (`haxe.EnumValueTools`). */
+	public static inline final ENUM_VALUE = "std.EnumValue";
 	public static inline final DIFFABLE = "std.Diffable";
 	public static inline final DISPOSABLE = "std.Disposable";
 	/** The interface an observable class implements, whose generated field access calls the reactive runtime. */
@@ -124,6 +126,7 @@ class StdlibNames {
 		CLASS,
 		ENUM,
 		TYPE_VALUE,
+		ENUM_VALUE,
 		MUST_USE,
 		EQUATABLE,
 		HASHABLE,
@@ -161,6 +164,12 @@ class StdlibNames {
 	public static inline final STRING_CODES = "haxe.StringCodes";
 
 	public static inline final STRING_CODES_FROM_CHAR_CODE = "haxe.StringCodes.fromCharCode";
+
+	/** The module of Haxe's enum extensions, which a call of one of their names loads (`ENUM_VALUE_TOOL_NAMES`). */
+	public static inline final ENUM_TOOLS = "haxe.EnumTools";
+
+	/** The extensions every enum value has without a `using` (`haxe.EnumValueTools`). */
+	public static final ENUM_VALUE_TOOL_NAMES:Array<String> = ["getName", "getParameters", "getIndex", "equals"];
 
 	/** The class `haxe.EnumTools.EnumValueTools` is, as the compiler names a module's secondary type. */
 	public static inline final ENUM_VALUE_TOOLS = "haxe.EnumValueTools";
@@ -353,6 +362,7 @@ class StdlibNames {
 		HASHABLE,
 		COMPARABLE,
 		REFERENCE,
+		ENUM_VALUE,
 		DIFFABLE,
 		DISPOSABLE,
 		OBSERVABLE,
@@ -423,6 +433,7 @@ class StdlibNames {
 		OBJECT_MAP,
 		STRING_CODES,
 		STRING_CODES_FROM_CHAR_CODE,
+		ENUM_TOOLS,
 		ENUM_VALUE_TOOLS,
 		HL_BYTES,
 		HL_ABSTRACT,

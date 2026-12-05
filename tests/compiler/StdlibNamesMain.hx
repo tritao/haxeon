@@ -25,19 +25,24 @@ class StdlibNamesMain {
 		var missing = [for (name in names) if (!declared(name)) name];
 		if (missing.length > 0)
 			fail('Names in $TABLE that the standard library does not declare: ${missing.join(", ")}');
+		// The functions on an enum value the typer writes out are declared, and the tools every enum value takes are exactly
+		// `EnumValueTools`' functions.
+		var routed =
+			[for (name in compiler.types.typing.CallResolver.ENUM_VALUE_FUNCTIONS.keys()) if (!declared(name)) name];
+		if (routed.length > 0)
+			fail('CallResolver routes ${routed.join(", ")}, which the standard library does not declare');
+		var tools = publicFunctions(classSource(compiler.core.StdlibNames.ENUM_VALUE_TOOLS)),
+			toolNames = compiler.core.StdlibNames.ENUM_VALUE_TOOL_NAMES.copy();
+		tools.sort(Reflect.compare);
+		toolNames.sort(Reflect.compare);
+		if (tools.join(",") != toolNames.join(","))
+			fail('StdlibNames.ENUM_VALUE_TOOL_NAMES lists ${toolNames.join(", ")}, but EnumValueTools declares ${tools.join(", ")}');
 		// The methods the compiler hands to a built-in type's module are exactly that module's public functions.
 		for (entry in compiler.runtime.BuiltinMethods.MODULES) {
-			var source = typeSource(entry.module),
-				functions = [],
-				publicFunction = ~/public static (inline |extern )?function ([a-zA-Z0-9_]+)/;
+			var source = typeSource(entry.module);
 			if (source == null)
 				fail('BuiltinMethods names ${entry.module}, which the standard library does not declare');
-			var rest:String = source;
-			while (publicFunction.match(rest)) {
-				functions.push(publicFunction.matched(2));
-				rest = publicFunction.matchedRight();
-			}
-			var listed = entry.methods.copy();
+			var functions = publicFunctions(source), listed = entry.methods.copy();
 			functions.sort(Reflect.compare);
 			listed.sort(Reflect.compare);
 			if (functions.join(",") != listed.join(","))
@@ -54,6 +59,27 @@ class StdlibNamesMain {
 			if (externs.join(",") != implemented.join(","))
 				fail('${entry.module} declares the extern functions ${externs.join(", ")}, but the compiler implements ${implemented.join(", ")}');
 		}
+	}
+
+	static function publicFunctions(source:String):Array<String> {
+		var functions = [], publicFunction = ~/public static (inline |extern )?function ([a-zA-Z0-9_]+)/;
+		while (publicFunction.match(source)) {
+			functions.push(publicFunction.matched(2));
+			source = publicFunction.matchedRight();
+		}
+		return functions;
+	}
+
+	/** The text of the class `path` alone, from its declaration to the next declaration of its module. */
+	static function classSource(path:String):String {
+		var source = typeSource(path), name = path.substr(path.lastIndexOf(".") + 1);
+		if (source == null)
+			fail('The standard library does not declare $path');
+		var start = new EReg('\\bclass\\s+$name\\b', "");
+		if (!start.match(source))
+			fail('The standard library does not declare $path');
+		var rest = start.matchedRight(), next = ~/\n(class|interface|enum|abstract|typedef)\s/;
+		return next.match(rest) ? next.matchedLeft() : rest;
 	}
 
 	static function declared(name:String):Bool {

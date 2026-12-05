@@ -73,6 +73,12 @@ enum ParameterOperation {
 	/** `Span.get`, whose read depends on the element's layout. */
 	SpanElement;
 
+	/**
+	 * `Type.enumIndex`, `enumConstructor`, `enumParameters` or `enumEq`, by name, of a value whose enum is the representation's:
+	 * read where it is for an enum, at run time for `Dynamic`.
+	 */
+	EnumReflection(name:String);
+
 	/** `sizeof`, `alignof`, `offsetof` or `typeInfo` of a type: its layout or descriptor. */
 	LayoutQuery(kind:compiler.syntax.Ast.NativeLayoutQueryKind, type:CompilerType, field:Null<String>);
 }

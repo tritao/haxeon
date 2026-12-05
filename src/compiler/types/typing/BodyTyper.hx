@@ -500,6 +500,8 @@ class BodyTyper implements BodyTyping {
 			case ToString: StringConversion.convertValue(session, arguments[0], this);
 			case RawPointer(name): callResolver.rawPointerOperation(name, arguments, span);
 			case SpanElement: callResolver.spanElementOperation(arguments, span);
+			case EnumReflection(name): callResolver.enumValueOperation(name, arguments[0], arguments.slice(1),
+				new Scope(), span);
 			case LayoutQuery(kind, type, field): expressionTyper.layoutQuery(kind, type, field, span);
 		};
 

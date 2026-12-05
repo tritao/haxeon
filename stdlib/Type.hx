@@ -1,8 +1,8 @@
 /**
  * Haxe's `Type` API, for code written for Haxe: each function reads the class's or enum's descriptor (`Class<T>`,
  * `Enum<T>`). The compiler still provides the functions that need more than a descriptor: `createInstance`,
- * `createEmptyInstance`, `createEnum`, `createEnumIndex`, `allEnums` and `enumEq`, and `enumIndex`, `enumConstructor` and
- * `enumParameters` of a value whose enum it knows; `resolveClass` and `resolveEnum` are not supported yet.
+ * `createEmptyInstance`, `createEnum`, `createEnumIndex` and `allEnums`, and `enumIndex`, `enumConstructor`, `enumParameters`
+ * and `enumEq` of a value whose enum it knows; `resolveClass` and `resolveEnum` are not supported yet.
  */
 class Type {
 	/** The class `o` is an object of, `String` for a string; null for null and for a value of no class. */
@@ -25,12 +25,8 @@ class Type {
 		return runtime.EnumOf.enumIndex(e);
 
 	/** The name of the case `e` is, as `enumIndex` finds it. */
-	public static function enumConstructor(e:Dynamic):String {
-		var descriptor = runtime.EnumOf.enumOf(e);
-		if (descriptor == null)
-			throw "Not an enum value";
-		return descriptor.cases()[runtime.EnumOf.enumIndex(e)];
-	}
+	public static function enumConstructor(e:Dynamic):String
+		return runtime.EnumOf.enumConstructor(e);
 
 	/**
 	 * The arguments `e` was made with, as a new array, as `enumIndex` finds its case. Each enum whose values reach `Dynamic`
@@ -38,6 +34,13 @@ class Type {
 	 */
 	public static function enumParameters(e:Dynamic):Array<Dynamic>
 		return runtime.EnumOf.enumParameters(e);
+
+	/**
+	 * Whether `a` and `b` are the same case with equal arguments, compared deeply: through the enum's own equality where it is
+	 * known where the call is written, else through the enum each value holds.
+	 */
+	public static function enumEq(a:Dynamic, b:Dynamic):Bool
+		return runtime.EnumOf.enumEq(a, b);
 
 	/** What kind of value `v` is, with its class or enum when it has one. */
 	public static function typeof(v:Dynamic):ValueType {

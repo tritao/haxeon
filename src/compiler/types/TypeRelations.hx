@@ -541,6 +541,10 @@ class TypeRelations {
 			case TInstance(NominalKind.Interface, nominal, _) if (nominal == DeclarationId.REFERENCE):
 				// Dynamic satisfies a bound unchecked, as for every other bound.
 				return actual.match(TDynamic) || hasIdentity(actual);
+			// Every enum is a value of one, without declaring it; nothing else is, whatever it declares.
+			case TInstance(NominalKind.Interface, nominal, _) if (nominal == DeclarationId.ENUM_VALUE):
+				return actual.match(TDynamic | TInstance(NominalKind.Enum, _,
+					_) | TNullable(TInstance(NominalKind.Enum, _, _)));
 			case _:
 		}
 		var valueCapability = switch expected {
@@ -661,6 +665,8 @@ class TypeRelations {
 		switch expected {
 			case TInstance(NominalKind.Interface, nominal, _) if (nominal == DeclarationId.REFERENCE):
 				return '${compiler.semantic.SemanticSignature.display(actual)} has no identity: only a class, or an interface that extends Reference, does';
+			case TInstance(NominalKind.Interface, nominal, _) if (nominal == DeclarationId.ENUM_VALUE):
+				return '${compiler.semantic.SemanticSignature.display(actual)} is no enum';
 			case _:
 		}
 		if (recursiveCapabilityFailure(actual, expected)) {

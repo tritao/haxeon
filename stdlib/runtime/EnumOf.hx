@@ -2,7 +2,7 @@ package runtime;
 
 /*
  * The enum of a value at run time (`Type.getEnum`, `Type.typeof`), its case (`Type.enumIndex`) and its arguments
- * (`Type.enumParameters`). The compiler makes the natives per program that loads this module, from the program's enums: a
+ * (`Type.enumParameters`). The compiler makes the natives per program that calls them, from the program's enums: a
  * test against each enum in turn (docs/design/TYPE_VALUES.md, `EnumDescriptorOf`), and for the arguments a call of the
  * helper that reads them, which each enum with arguments has once its values reach `Dynamic`.
  */
@@ -28,3 +28,19 @@ internal extern function nativeEnumParameters(value:Dynamic):Null<Array<Dynamic>
 /** The arguments `value` was made with, as a new array; throws for a value of no enum, null included. */
 function enumParameters(value:Dynamic):Array<Dynamic>
 	return nativeEnumParameters(value) ?? [];
+
+/** The name of the case `value` is; throws for a value of no enum, null included. */
+function enumConstructor(value:Dynamic):String {
+	var descriptor = enumOf(value);
+	if (descriptor == null)
+		throw "Not an enum value";
+	return descriptor.cases()[enumIndex(value)];
+}
+
+/**
+ * Whether `a` and `b` are the same case with equal arguments, compared deeply. The typer writes every call of it out, through
+ * the enum's reflective equality where it knows the enum and through the enum each value holds where it does not, so this body
+ * is that call too.
+ */
+function enumEq(a:Dynamic, b:Dynamic):Bool
+	return runtime.EnumOf.enumEq(a, b);

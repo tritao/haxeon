@@ -198,6 +198,7 @@ class DependencyScanner {
 			case PostfixIncrement(target, _, _):
 				scanExpression(target, dependencies, typeParameters);
 			case Member(object, member, _):
+				scanEnumValueTool(member, dependencies);
 				scanOwner(object, member, dependencies, typeParameters);
 			case Variable(name, _):
 				referenced(name, dependencies);
@@ -216,6 +217,9 @@ class DependencyScanner {
 			case Call(name, args, _):
 				for (module in compiler.runtime.BuiltinMethods.modulesGivingLastOf(name))
 					dependencies.optional.set(module, true);
+				var dot = name.lastIndexOf(".");
+				if (dot > 0)
+					scanEnumValueTool(name.substr(dot + 1), dependencies);
 				// The stdlib may implement it in Haxe (`haxe.StringCodes.fromCharCode`).
 				if (name == "String.fromCharCode")
 					dependencies.optional.set(StdlibNames.STRING_CODES, true);
@@ -305,9 +309,16 @@ class DependencyScanner {
 	 * (`BuiltinMethods`): the names are common ones (`find`, `count`), which a program's own types declare too, so a build
 	 * without the standard library does not miss it.
 	 */
-	static function scanLibraryMethod(methodName:String, dependencies:ScannedDependencies):Void
+	static function scanLibraryMethod(methodName:String, dependencies:ScannedDependencies):Void {
 		for (module in compiler.runtime.BuiltinMethods.modulesGiving(methodName))
 			dependencies.optional.set(module, true);
+		scanEnumValueTool(methodName, dependencies);
+	}
+
+	/** A call or read of a name every enum value has as an extension (`haxe.EnumValueTools`) loads them when the build has them. */
+	static function scanEnumValueTool(name:String, dependencies:ScannedDependencies):Void
+		if (StdlibNames.ENUM_VALUE_TOOL_NAMES.indexOf(name) >= 0)
+			dependencies.optional.set(StdlibNames.ENUM_TOOLS, true);
 
 	static function scanQualifiedDependency(name:String, dependencies:ScannedDependencies):Void {
 		addQualifiedOwner(name, dependencies);

@@ -327,10 +327,17 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				session.nullSafety.checkReceiver(declared, name, NullSafety.memberSpan(declared.span, name, span));
 			return call;
 		} catch (missing:MissingMember) {
-			// Only this call's own member is missing (not one called among its arguments), and only a value takes an extension:
-			// `Class.name()` names a static, as Haxe's `using` applies to values.
-			if (missing.span != span || receiver.expression.match(TClassRef(_)))
+			// Only this call's own member is missing (not one called among its arguments).
+			if (missing.span != span)
 				throw missing;
+			switch receiver.expression {
+				case TClassRef(owner):
+					var extension = typeNameExtensionCall(owner, name, arguments, span, scope, expectedType);
+					if (extension == null)
+						throw missing;
+					return extension;
+				default:
+			}
 			if (name == "with") {
 				var copied = typeStructWith(receiver, arguments, span, scope);
 				if (copied != null)
@@ -402,14 +409,6 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		if (extension == null)
 			return null;
 		var fn = extension.fn, key = extension.key;
-		if (fn == null) {
-			var expected = key == "Type.enumEq" ? 1 : 0;
-			if (arguments.length != expected)
-				fail(DiagnosticCode.CALL_FORM,
-					'Function "haxe.EnumTools.EnumValueTools.$name" expects $expected arguments, got ${arguments.length}',
-					span);
-			return typeEnumValueFunction(key, key == "Type.enumEq" ? declared : receiver, arguments, span, scope);
-		}
 		if (extension.owner.kind != ModuleFunctions)
 			MemberAccess.method(session, extension.owner.name, name, span);
 		if (arguments.length + 1 > fn.arguments.length
@@ -452,8 +451,6 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		if (extension == null)
 			return null;
 		var fn = extension.fn;
-		if (fn == null)
-			return boundEnumValueFunction(value, extension.key, name, span, scope);
 		if (extension.owner.kind != ModuleFunctions)
 			MemberAccess.method(session, extension.owner.name, name, span);
 		var key = extension.key;
@@ -546,45 +543,83 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 
 	/**
 	 * The `Type` function `name` (`Type.enumConstructor`, `Type.enumParameters`, `Type.enumIndex`, `Type.enumEq`) on the typed
-	 * enum value `value`, with the call's other arguments: what a call of it and Haxe's `EnumValueTools` extension both type.
+	 * value `value`, with the call's other arguments: written out where its enum is known, else a call of the function `Type`
+	 * declares, which finds the enum at run time.
 	 */
 	function typeEnumValueFunction(name:String, value:TypedExpression, others:Array<AstExpression>, span:SourceSpan,
 			scope:Scope):TypedExpression {
-		var expected = name == "Type.enumEq" ? 1 : 0;
+		var kind = enumValueFunction(name), expected = kind == "enumEq" ? 1 : 0;
 		if (others.length != expected)
 			fail(DiagnosticCode.CALL_FORM,
 				'Function "$name" expects ${expected + 1} arguments, got ${others.length + 1}', span);
-		if (name == "Type.enumEq")
-			return typeEnumEq(value, others[0], scope, span);
+		var typed = [
+			for (other in others)
+				bodyTyper.coerce(bodyTyper.typeExpression(other, scope, value.type), value.type, '$name value',
+				DiagnosticCode.ASSIGNMENT_OR_BINDING)
+		];
+		// On a type parameter's value (`T:EnumValue`), which enum it reads is the representation's: the elaboration pass chooses.
+		if (TypeRepresentation.mentionsTypeParameter(value.type))
+			return new TypedExpression(TParameterOperation(EnumReflection(name), [value].concat(typed)), switch kind {
+				case "enumIndex": TInt;
+				case "enumConstructor": TString;
+				case "enumParameters": TArray(TDynamic);
+				default: TBool;
+			}, span);
+		return enumValueOperation(name, value, typed, scope, span);
+	}
+
+	/** `typeEnumValueFunction` with the call's other arguments typed: where the value's type is known, as elaboration knows it. */
+	public function enumValueOperation(name:String, value:TypedExpression, others:Array<TypedExpression>, scope:Scope,
+			span:SourceSpan):TypedExpression {
+		var kind = enumValueFunction(name);
+		if (kind == "enumEq")
+			return typeEnumEq(value, others[0], span);
 		var type = EnumReflection.enumType(value.type);
-		// An enum known only at run time is read there, by the function `Type` declares.
-		if (type == null && name != "Type.enumEq")
-			return new TypedExpression(TCall(name, [
-				bodyTyper.coerce(value, TDynamic, '$name value', DiagnosticCode.ASSIGNMENT_OR_BINDING)
-			]), switch name {
-				case "Type.enumIndex": TInt;
-				case "Type.enumConstructor": TString;
+		// An enum known only at run time is read there, by the function the call names.
+		if (type == null)
+			return new TypedExpression(TCall(name, [runTimeEnumValue(name, value, span)]), switch kind {
+				case "enumIndex": TInt;
+				case "enumConstructor": TString;
 				default: TArray(TDynamic);
 			}, span);
-		if (type == null)
-			throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION, '$name requires an enum value',
-				span));
 		value = bodyTyper.coerce(value, type, '$name value', DiagnosticCode.ASSIGNMENT_OR_BINDING);
-		return switch name {
-			case "Type.enumConstructor": EnumReflection.constructorName(session, bodyTyper, value, scope, span);
-			case "Type.enumParameters": EnumReflection.parameters(session, bodyTyper, value, scope, span);
-			case "Type.enumIndex": new TypedExpression(TEnumIndex(value), TInt, span);
+		return switch kind {
+			case "enumConstructor": EnumReflection.constructorName(session, bodyTyper, value, scope, span);
+			case "enumParameters": EnumReflection.parameters(session, bodyTyper, value, scope, span);
+			case "enumIndex": new TypedExpression(TEnumIndex(value), TInt, span);
 			default: throw new InternalError('Unknown enum value function "$name"');
 		};
 	}
 
 	/**
+	 * Which of the functions on an enum value `name` calls (`enumIndex`, `enumConstructor`, `enumParameters`, `enumEq`), or null
+	 * for any other name. Haxe's `Type` declares them, and `runtime.EnumOf` too, which is what `haxe.EnumValueTools` calls, so
+	 * the tools load no more than the runtime module (`Type` loads `Reflect` and more). They are not `StdlibNames`: those are
+	 * roots every build types, and these are typed only where a call reaches them.
+	 */
+	static function enumValueFunction(name:String):Null<String>
+		return ENUM_VALUE_FUNCTIONS.get(name);
+
+	/**
+	 * The functions `enumValueFunction` routes, each to its kind. Every one is declared in the standard library
+	 * (`tests/compiler/StdlibNamesMain.hx`): `runtime.EnumOf.enumEq`'s body is a call of itself that only this routing writes out.
+	 */
+	public static final ENUM_VALUE_FUNCTIONS:Map<String, String> = [
+		"Type.enumIndex" => "enumIndex",
+		"runtime.EnumOf.enumIndex" => "enumIndex",
+		"Type.enumConstructor" => "enumConstructor",
+		"runtime.EnumOf.enumConstructor" => "enumConstructor",
+		"Type.enumParameters" => "enumParameters",
+		"runtime.EnumOf.enumParameters" => "enumParameters",
+		"Type.enumEq" => "enumEq",
+		"runtime.EnumOf.enumEq" => "enumEq"
+	];
+
+	/**
 	 * `Type.enumEq(left, right)`: an enum value's constructors and arguments compared deeply, through its reflective equality;
 	 * on `Dynamic` values, through the concrete enum each holds.
 	 */
-	function typeEnumEq(leftValue:TypedExpression, rightExpression:AstExpression, scope:Scope,
-			span:SourceSpan):TypedExpression {
-		var rightValue = bodyTyper.typeExpression(rightExpression, scope, leftValue.type);
+	function typeEnumEq(leftValue:TypedExpression, rightValue:TypedExpression, span:SourceSpan):TypedExpression {
 		if (EnumReflection.enumType(leftValue.type) != null) {
 			var helper = EnumEqualityGenerator.requestReflectiveName(session, leftValue.type,
 				session.currentContext.name, span);
@@ -593,41 +628,21 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				bodyTyper.coerce(rightValue, leftValue.type, "Type.enumEq value", DiagnosticCode.ASSIGNMENT_OR_BINDING)
 			]), TBool, span);
 		}
-		var left = bodyTyper.coerce(leftValue, TDynamic, "Type.enumEq value", DiagnosticCode.ASSIGNMENT_OR_BINDING),
+		var left = runTimeEnumValue("Type.enumEq", leftValue, span),
 			right = bodyTyper.coerce(rightValue, TDynamic, "Type.enumEq value", DiagnosticCode.ASSIGNMENT_OR_BINDING);
 		return new TypedExpression(TCall("$enum-dynamic-reflect", [left, right]), TBool, span);
 	}
 
 	/**
-	 * Haxe's `EnumValueTools.name` read as a value (`var name = color.getName;`): a function of its other arguments with the
-	 * enum value `value` bound, evaluated where it is read, as `boundStaticExtension` makes an extension's.
+	 * `value` as `Dynamic`, for the function `name` on an enum value to find its enum at run time. Only a `Dynamic` value is
+	 * read there: any other type whose enum is unknown is no enum value, and Haxe rejects it where it is written.
 	 */
-	function boundEnumValueFunction(value:TypedExpression, typeFunction:String, name:String, span:SourceSpan,
-			scope:Scope):TypedExpression {
-		var held = new TemporaryLocal("__haxeon_bound" + span.start),
-			inner = new Scope(scope),
-			arguments:Array<AstArgument> = [],
-			argumentTypes:Array<CompilerType> = [],
-			passed:Array<AstExpression> = [TemporaryVariable(held, span)];
-		var heldBinding = inner.define(held.name, value.type, span, true, null, false, null, null, held);
-		bodyTyper.bindCell(heldBinding, value.type);
-		if (typeFunction == "Type.enumEq") {
-			var argument = new TemporaryLocal("__haxeon_argument1");
-			arguments.push({name: argument.name, type: InferredType, span: span, optional: false, local: argument});
-			argumentTypes.push(value.type);
-			passed.push(TemporaryVariable(argument, span));
-		}
-		var result = switch typeFunction {
-			case "Type.enumConstructor": TString;
-			case "Type.enumParameters": TArray(TDynamic);
-			case "Type.enumIndex": TInt;
-			default: TBool;
-		},
-			bound = bodyTyper.typeExpression(Lambda(arguments, [Return(Call(typeFunction, passed, span), span)],
-			LambdaName.declared(DeclaredLambda.Bound, name, span.start), span), inner,
-			TFunction(argumentTypes, result, FunctionTypes.ofArguments(arguments)));
-		return new TypedExpression(TBlockExpression([TVar(heldBinding.id, value, span)], bound), bound.type,
-			span);
+	function runTimeEnumValue(name:String, value:TypedExpression, span:SourceSpan):TypedExpression {
+		if (!value.type.match(TDynamic | TNullable(TDynamic)))
+			throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
+				'$name requires an enum value, got "${compiler.semantic.SemanticSignature.display(value.type)}"',
+				span));
+		return bodyTyper.coerce(value, TDynamic, '$name value', DiagnosticCode.ASSIGNMENT_OR_BINDING);
 	}
 
 	/**
@@ -2193,8 +2208,13 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			result = external.result;
 		} else {
 			var dot = name.lastIndexOf(".");
-			if (dot > 0 && isStaticOwner(name.substr(0, dot)))
+			if (dot > 0 && isStaticOwner(name.substr(0, dot))) {
+				var extension = typeNameExtensionCall(name.substr(0, dot), name.substr(dot + 1), arguments, span, scope,
+					expectedType);
+				if (extension != null)
+					return extension;
 				throw missingStatic(name.substr(0, dot), name.substr(dot + 1), span);
+			}
 			throw new CompileError(Diagnostic.unresolved(DiagnosticCode.DECLARATION_OR_MODIFIER,
 				UnresolvedNameKind.WantedFunction, name, span));
 		}
@@ -2785,6 +2805,26 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			? 'Abstract<$name>' : session.declarations.enums.exists(name)
 			? 'Enum<$name>' : 'Class<$name>';
 
+	/**
+	 * `Owner.name(arguments)` where the type `owner` has no static `name`: an extension of the type as a value (`Class<Owner>`,
+	 * `Enum<Owner>`), as Haxe applies `using haxe.EnumTools` to `Color.getName()`; null when none applies. An abstract's name
+	 * stands only for its statics, so it takes none.
+	 */
+	function typeNameExtensionCall(owner:String, name:String, arguments:Array<AstExpression>, span:SourceSpan,
+			scope:Scope, expectedType:Null<CompilerType>):Null<TypedExpression> {
+		if (session.declarations.abstractDeclaration(owner) != null)
+			return null;
+		var value:Null<TypedExpression> = null;
+		if (session.declarations.enums.exists(owner))
+			value = TypeValues.enumReference(owner, span);
+		else if (session.interfaceDecls.exists(owner))
+			value = TypeValues.interfaceReference(owner, span);
+		else if (session.classDecls.exists(owner))
+			value = TypeValues.classReference(owner, span);
+		return value == null ? null : typeStaticExtensionCall(value, value, name, arguments, span, scope,
+			expectedType);
+	}
+
 	/** The error for a static member `owner` lacks: one `@:only` left out of this build names its targets. */
 	function missingStatic(owner:String, name:String, span:SourceSpan):MissingMember {
 		var leftOut = session.declarations.leftOutDeclaration(owner) ?? session.declarations.leftOutDeclaration(owner,
@@ -3126,19 +3166,12 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		if (TypeReflection.handles(name))
 			return TypeReflection.type(session, name, arguments, span,
 				expression -> bodyTyper.typeExpression(expression, scope, expectedType));
-		if (name == "Type.enumIndex" || name == "Type.enumConstructor" || name == "Type.enumParameters"
-			|| name == "Type.enumEq") {
+		if (enumValueFunction(name) != null) {
 			if (arguments.length == 0)
 				fail(DiagnosticCode.CALL_FORM,
-					'Function "$name" expects ${name == "Type.enumEq" ? 2 : 1} arguments, got 0', span);
+					'Function "$name" expects ${enumValueFunction(name) == "enumEq" ? 2 : 1} arguments, got 0', span);
 			return typeEnumValueFunction(name, typeExpressionValue(arguments[0], scope), arguments.slice(1), span,
 				scope);
-		}
-		if (StringTools.startsWith(name, StdlibNames.ENUM_VALUE_TOOLS + ".")) {
-			var typeFunction =
-				StaticExtensions.enumValueTool(name.substr(StdlibNames.ENUM_VALUE_TOOLS.length + 1));
-			if (typeFunction != null)
-				return typeBuiltinCall(typeFunction, arguments, span, scope, expectedType);
 		}
 		if (name == "$rpc.method")
 			return typeRpcDescriptor(name, arguments, span, scope, expectedType, true);

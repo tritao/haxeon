@@ -841,3 +841,5 @@ sized-scalar-slots	42
 long-frame-names	42
 interface-inherited-generic-method	42
 enum-reflection-dynamic	42
+enum-value-bound	42
+enum-value-tools-unimported	42

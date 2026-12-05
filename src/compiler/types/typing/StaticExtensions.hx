@@ -6,18 +6,17 @@ import compiler.core.StdlibNames;
 import compiler.semantic.StaticExtensionTable.StaticExtensionOwner;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstType;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Monomorphs;
 import compiler.types.Type.CompilerType;
+import compiler.types.Type.NominalKind;
 import compiler.types.TypeRelations;
 
-/**
- * A static function found as an extension of a value: `key` is its canonical name, `owner` what declares it. One of Haxe's
- * `EnumValueTools`, which the typer provides, has no function: its `key` is the `Type` function it is (`enumValueTool`).
- */
+/** A static function found as an extension of a value: `key` is its canonical name, `owner` what declares it. */
 typedef StaticExtension = {
 	final owner:StaticExtensionOwner;
 	final key:String;
-	final fn:Null<AstFunction>;
+	final fn:AstFunction;
 }
 
 /**
@@ -28,27 +27,17 @@ typedef StaticExtension = {
  * here only once none is found), then the `@:using` extensions of the value's type (a class's own, then its base class's and
  * interfaces'), then the `using` extensions of the module whose code makes the call, its last `using` first. Within each owner a
  * function is passed over when it is not static, is marked `@:noUsing`, may not be reached from the calling code, or takes no
- * argument whose type accepts the value, and the next owner is tried.
+ * argument whose type accepts the value (its type parameters' bounds included), and the next owner is tried.
  *
  * A value of an unfixed type takes no extension, as in Haxe (where it could fix the type as a side effect). A `Dynamic` value
  * takes only a function whose first argument is `Dynamic`.
  *
  * Last come Haxe's global extensions: an enum value's `haxe.EnumTools.EnumValueTools` (`getName()`, `getParameters()`,
  * `getIndex()`, `equals(other)`), which apply without a `using`. A module's `using haxe.EnumTools` puts them at its place in
- * the module's list, as in Haxe. The typer provides them (`enumValueTool`); Haxe's `EnumTools` on an enum itself needs the enum
- * as a runtime value and is not modelled yet.
+ * the module's list, as in Haxe. They are ordinary stdlib functions bounded by `EnumValue`, which a call of one of their names
+ * loads (`DependencyScanner`).
  */
 class StaticExtensions {
-	/** The `Type` function Haxe's `EnumValueTools.name` calls, or null for another name. */
-	public static function enumValueTool(name:String):Null<String>
-		return switch name {
-			case "getName": "Type.enumConstructor";
-			case "getParameters": "Type.enumParameters";
-			case "getIndex": "Type.enumIndex";
-			case "equals": "Type.enumEq";
-			default: null;
-		};
-
 	final session:TypingSession;
 	final genericInstantiation:GenericInstantiation;
 
@@ -74,18 +63,28 @@ class StaticExtensions {
 			if (found != null)
 				return found;
 		}
-		return enumValueTools(receiver, name);
+		return isEnumValue(receiver) ? applicable({
+			name: StdlibNames.ENUM_VALUE_TOOLS,
+			kind: ClassStatics
+		}, receiver, name, span, seen) : null;
 	}
 
-	/** Haxe's `EnumValueTools.name` on a value of `receiver`, or null when it is not an enum value or has no such tool. */
-	static function enumValueTools(receiver:CompilerType, name:String):Null<StaticExtension> {
-		var tool = enumValueTool(name);
-		return tool == null || EnumReflection.enumType(receiver) == null ? null : {
-			owner: {name: StdlibNames.ENUM_VALUE_TOOLS, kind: ClassStatics},
-			key: tool,
-			fn: null
+	/** Whether every value of `type` is an enum value, which Haxe's `EnumValueTools` extend: an enum, or a type parameter bound by `EnumValue`. */
+	function isEnumValue(type:CompilerType):Bool
+		return switch type {
+			case TNullable(inner): isEnumValue(inner);
+			case TInstance(NominalKind.Enum, _, _): true;
+			case TTypeParameter(_, _):
+				var bounded = false;
+				for (bound in session.declarations.typeParameterBounds(type))
+					switch bound {
+						case TInstance(NominalKind.Interface, nominal,
+							_) if (nominal == DeclarationId.ENUM_VALUE): bounded = true;
+						default: if (isEnumValue(bound)) bounded = true;
+					}
+				bounded;
+			default: false;
 		};
-	}
 
 	/**
 	 * The types whose `@:using` applies to a value of `type`, in Haxe's order: the type itself, then for a class its base classes
@@ -153,8 +152,6 @@ class StaticExtensions {
 		if (seen.exists(seenKey))
 			return null;
 		seen.set(seenKey, true);
-		if (owner.name == StdlibNames.ENUM_VALUE_TOOLS && owner.kind == ClassStatics)
-			return enumValueTools(receiver, name);
 		var fn = session.signatures.get(key);
 		if (fn == null || fn.arguments.length == 0 || !isStatic(owner, key, fn) || hasMetadata(fn, "noUsing")
 			|| hasMetadata(fn, "impl"))
@@ -187,10 +184,15 @@ class StaticExtensions {
 			expected = session.declarations.types.argumentTypes(fn, [])[0];
 		else {
 			var substitutions:Map<String, CompilerType> = [];
-			try
+			try {
 				genericInstantiation.inferArgumentTypeParameters(fn, 0, fn.arguments[0], receiver, parameters,
-					substitutions, span)
-			catch (_:CompileError)
+					substitutions, span);
+				// A bound on what the value fixes is part of whether it is taken, as Haxe unifies a constrained parameter.
+				if (fn.typeConstraints != null)
+					for (constraint in fn.typeConstraints)
+						if (substitutions.exists(constraint.parameter))
+							genericInstantiation.checkConstraint(constraint, substitutions, span);
+			} catch (_:CompileError)
 				return false;
 			expected = genericInstantiation.expectedArgumentType(fn, 0, fn.arguments[0], substitutions);
 		}
