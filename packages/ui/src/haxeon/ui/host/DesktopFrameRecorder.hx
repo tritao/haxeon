@@ -28,7 +28,7 @@ import std.process.OperatingSystem;
 import sys.io.File;
 
 /** Records desktop UI frame timing and writes capture artifacts. */
-class DesktopFrameRecorder {
+internal class DesktopFrameRecorder {
 
 	final options:DesktopUiHostOptions;
 	public final enabled:Bool;

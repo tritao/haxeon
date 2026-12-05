@@ -16,7 +16,7 @@ import haxeon.ui.style.Density;
 import nativekit.ffi.NativeKitTypes;
 
 /** Shared application, input, frame, and disposal ownership used by host adapters. */
-class UiHostRuntime implements Disposable {
+internal class UiHostRuntime implements Disposable {
 	public final session:UiHostSession;
 	public var logicalWidth(get, never):Float;
 	public var logicalHeight(get, never):Float;
@@ -77,17 +77,18 @@ class UiHostRuntime implements Disposable {
 	public function start(create:UiHostContext->UiApplication, redrawOnInput:Bool = false):Void {
 		if (started || disposed || session.state == UiHostLifecycle.Failed || session.state == UiHostLifecycle.Stopping
 			|| session.state == UiHostLifecycle.Stopped) {
-			fail("application-start", "UI host runtime cannot be started more than once or after termination");
+			fail("application-start",
+				new Exception("UI host runtime cannot be started more than once or after termination"));
 			return;
 		}
 		started = true;
 		callbackDepth++;
 		try {
 			var created = create(context);
-			if (created == null) throw "UI application factory returned null";
+			if (created == null) throw new Exception("UI application factory returned null");
 			if (disposeRequested || session.state != UiHostLifecycle.Starting
 				&& session.state != UiHostLifecycle.LoadingResources) {
-				try created.dispose() catch (error:Dynamic) session.cleanupFailed("application-dispose", error);
+				try created.dispose() catch (error:Exception) session.cleanupFailed("application-dispose", error);
 			} else {
 				application = created;
 				renderer = Renderer.create();
@@ -100,7 +101,7 @@ class UiHostRuntime implements Disposable {
 				binding.setCoordinateScale(context.zoom);
 				session.transition(UiHostLifecycle.Running);
 			}
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			fail("application-start", error);
 		}
 		callbackDepth--;
@@ -207,7 +208,7 @@ class UiHostRuntime implements Disposable {
 			callbackDepth--;
 			if (callbackDepth == 0 && disposeRequested) disposeNow();
 			return true;
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			context.repaintOnly = false;
 			if (callbackDepth > 0) callbackDepth--;
 			if (error is UiException) {
@@ -227,7 +228,7 @@ class UiHostRuntime implements Disposable {
 	public function app():Null<UiApplication> return application;
 	public function frameRenderer():Null<Renderer> return renderer;
 
-	public function fail(stage:String, error:Dynamic):Void {
+	public function fail(stage:String, error:Exception):Void {
 		session.fail(stage, error);
 		dispose();
 	}
@@ -248,25 +249,25 @@ class UiHostRuntime implements Disposable {
 		var ownedBinding = binding;
 		binding = null;
 		if (ownedBinding != null)
-			try ownedBinding.dispose() catch (error:Dynamic) session.cleanupFailed("input-detach", error);
+			try ownedBinding.dispose() catch (error:Exception) session.cleanupFailed("input-detach", error);
 		var ownedApplication = application;
 		application = null;
 		if (ownedApplication != null)
-			try ownedApplication.dispose() catch (error:Dynamic) session.cleanupFailed("application-dispose", error);
+			try ownedApplication.dispose() catch (error:Exception) session.cleanupFailed("application-dispose", error);
 		var ownedRenderer = renderer;
 		renderer = null;
 		if (ownedRenderer != null)
-			try ownedRenderer.dispose() catch (error:Dynamic) session.cleanupFailed("renderer-dispose", error);
+			try ownedRenderer.dispose() catch (error:Exception) session.cleanupFailed("renderer-dispose", error);
 		var ownedSurface = nativeSurface;
 		nativeSurface = null;
 		frame = null;
 		if (ownedSurface != null)
-			try ownedSurface.releaseBorrowed() catch (error:Dynamic) session.cleanupFailed("surface-release", error);
+			try ownedSurface.releaseBorrowed() catch (error:Exception) session.cleanupFailed("surface-release", error);
 	}
 }
 
 /** Platform-neutral surface, viewport, scale, and frame-timing state. */
-class UiHostFrameState {
+internal class UiHostFrameState {
 	public var logicalWidth(default, null):Float;
 	public var logicalHeight(default, null):Float;
 	public var framebufferWidth(default, null):Int;
@@ -320,7 +321,7 @@ class UiHostFrameState {
 }
 
 /** Named states of a hosted application's lifetime; no numeric boundary representation. */
-enum UiHostLifecycle implements Equatable {
+internal enum UiHostLifecycle implements Equatable {
 	Starting;
 	LoadingResources;
 	Running;
@@ -329,24 +330,8 @@ enum UiHostLifecycle implements Equatable {
 	Failed;
 }
 
-/** Structured host error retained after asynchronous startup or frame failure. */
-class UiHostError extends haxe.Exception {
-	public final stage:String;
-	public final cause:Dynamic;
-	public final diagnosticStack:String;
-
-	public function new(stage:String, cause:Dynamic) {
-		super('$cause', (cause is haxe.Exception) ? cast cause : null);
-		this.stage = stage;
-		this.cause = cause;
-		this.diagnosticStack = haxe.CallStack.toString(haxe.CallStack.exceptionStack());
-	}
-
-	override public function toString():String return stage + ": " + message;
-}
-
 /** Nonblocking handle for a hosted application's complete lifetime. */
-class UiHostSession implements Disposable {
+internal class UiHostSession implements Disposable {
 	public var state(default, null):UiHostLifecycle = UiHostLifecycle.Starting;
 	public var error(default, null):Null<UiHostError> = null;
 	public final cleanupErrors:Array<UiHostError> = [];
@@ -377,13 +362,13 @@ class UiHostSession implements Disposable {
 	}
 
 	@:allow(haxeon.ui.host.UiHostRuntime)
-	function fail(stage:String, cause:Dynamic):Void {
+	function fail(stage:String, cause:Exception):Void {
 		if (error == null) error = new UiHostError(stage, cause);
 		if (state != UiHostLifecycle.Stopped) state = UiHostLifecycle.Failed;
 	}
 
 	@:allow(haxeon.ui.host.UiHostRuntime)
-	function cleanupFailed(stage:String, cause:Dynamic):Void
+	function cleanupFailed(stage:String, cause:Exception):Void
 		cleanupErrors.push(new UiHostError(stage, cause));
 
 	public function isActive():Bool return state == UiHostLifecycle.Starting

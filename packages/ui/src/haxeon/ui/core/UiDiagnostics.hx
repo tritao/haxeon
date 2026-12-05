@@ -29,6 +29,7 @@ class UiDiagnostics {
 	**/
 	public var renderCost:Bool = false;
 
+	/** Every diagnostic off. */
 	public function new() {}
 
 	/** The diagnostics the variables named above turn on, as `variable` answers them. */

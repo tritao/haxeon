@@ -11,7 +11,8 @@ class TextMeasure {
 	/** The first line's baseline from the top, when `hasBaseline`. */
 	public var baseline:Float = 0.0;
 
+	/** Whether the text has a line, and so `baseline` is set. */
 	public var hasBaseline:Bool = false;
 
-	public function new() {}
+	internal function new() {}
 }

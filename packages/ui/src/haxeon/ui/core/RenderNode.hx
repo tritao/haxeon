@@ -189,6 +189,7 @@ class RenderNode {
 	/** Shared by every node without classes or tags; never mutated. */
 	static final NoStrings:Array<String> = [];
 
+	/** A node for the widget `id`, drawn as `kind`, with `style` or the default layout style. */
 	public function new(id:WidgetId,
 			kind:LayoutVisualKind = LayoutVisualKind.Box,
 			?style:LayoutStyle) {

@@ -213,8 +213,7 @@ internal class EventRecording {
 			kind: "start",
 			at: now(),
 			width: options.width,
-			height: options.height,
-			metadata: options.recordMetadata
+			height: options.height
 		}) + "\n")) {
 			case Ok(_):
 			case Err(error): throw 'Event recording failed: $error';
@@ -229,7 +228,7 @@ internal class EventRecording {
 	}
 
 	/** Notes the first failure, with where it happened and the application's diagnostic state. */
-	public function failure(stage:String, error:haxe.Exception, application:Null<UiApplication>):Void {
+	public function failure(stage:String, error:Exception, application:Null<UiApplication>):Void {
 		if (failed || stopped) return;
 		failed = true;
 		var appState:Dynamic = null;
@@ -239,7 +238,7 @@ internal class EventRecording {
 			at: now(),
 			stage: stage,
 			message: error.message,
-			stack: haxe.CallStack.toString(error.stack),
+			stack: haxe.CallStack.toString((error.previous ?? error).stack),
 			appState: appState
 		});
 	}

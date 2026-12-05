@@ -12,13 +12,20 @@ interface LayoutPlacer {
 
 /** Where a `LayoutPlacer` puts its node: its box relative to its parent's, and whether it shows. */
 class LayoutPlacement {
+	/** The left edge, from the parent's. */
 	public var x:Float = 0.0;
+
+	/** The top edge, from the parent's. */
 	public var y:Float = 0.0;
+
+	/** The width. */
 	public var width:Float = 0.0;
+
+	/** The height. */
 	public var height:Float = 0.0;
 
 	/** Whether the node and its subtree are drawn and hit; a hidden one keeps its box. */
 	public var shown:Bool = true;
 
-	public function new() {}
+	internal function new() {}
 }

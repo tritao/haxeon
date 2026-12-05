@@ -1,6 +1,6 @@
 package haxeon.ui.host;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxeon.gpu.SurfaceOptions;
 import haxeon.platform.App;
 import haxeon.platform.AppLaunch;
@@ -37,8 +37,15 @@ import haxeon.ui.core.UiDiagnostics;
 import std.process.Environment;
 #end
 
-/** Runs a UI application on the current platform. */
+/** Runs a UI application on the current platform: in a desktop window, or in the browser page on Wasm. */
 class UiHost {
+	/**
+	 * Opens a window with `options`, makes the application with `create` once the window and its fonts are ready, and
+	 * renders it until it quits. On the desktop it returns when the application has quit; in a browser, once the page
+	 * drives it. A desktop host also reads its flags from the command line
+	 * (`DesktopUiHostOptions.withArguments`) and throws for a value one does not take. A failure of the application is a
+	 * `UiHostError`, given to `options.onError` and then thrown.
+	 */
 	public static function run(@:escaping create:UiHostContext->UiApplication, options:UiHostOptions):Void {
 		var runtimeOptions = configure(create, options);
 		Runtime.launch(runtime -> new HostedUiApp(runtime, options, create), runtimeOptions);
@@ -63,7 +70,7 @@ class UiHost {
 }
 
 /** Adapts a UI application to the platform's acquired-frame loop. */
-class HostedUiApp implements App {
+internal class HostedUiApp implements App {
 	final options:UiHostOptions;
 	final create:UiHostContext->UiApplication;
 	final surface:Surface;
@@ -107,7 +114,12 @@ class HostedUiApp implements App {
 		windowOptions.title = options.title;
 		windowOptions.flags = WindowFlags.Resizable;
 		#if !wasm
-		desktop = new DesktopUiHostOptions(options).withArguments(runtime.arguments);
+		desktop = switch new DesktopUiHostOptions(options).withArguments(runtime.arguments) {
+			case Ok(desktop): desktop;
+			case Err(InvalidValue(option, value, expected)):
+				throw new Exception('$option takes $expected, not "$value"');
+			case Err(error): throw new Exception('Invalid host argument: $error');
+		};
 		desktop.validate();
 		windowSetup = new DesktopWindowSetup(desktop);
 		logicalWidth = windowSetup.width();

@@ -11,6 +11,7 @@ struct Handler<F> implements Equatable {
 	/** The callback. */
 	public final call:F;
 
+	/** A handler holding `call`. */
 	public function new(call:F)
 		this.call = call;
 

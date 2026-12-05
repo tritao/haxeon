@@ -308,47 +308,85 @@ struct LayoutStyle implements Diffable implements Equatable {
 
 /** The direction a node lays its flow children out in. */
 enum LayoutDirection implements Hashable {
+	/** A row: each child to the right of the one before. */
 	LeftToRight;
+
+	/** A column: each child below the one before. */
 	TopToBottom;
 }
 
 /** Where children sit across a top-to-bottom flow. */
 enum LayoutAlignmentX implements Hashable {
+	/** At the left edge. */
 	Start;
+
+	/** At the right edge. */
 	End;
+
+	/** Centred. */
 	Center;
 }
 
 /** Where children sit across a left-to-right flow; `Baseline` lines up their first baselines. */
 enum LayoutAlignmentY implements Hashable {
+	/** At the top edge. */
 	Start;
+
+	/** At the bottom edge. */
 	End;
+
+	/** Centred. */
 	Center;
+
+	/** With their first baselines on one line. */
 	Baseline;
 }
 
 /** How a flow shares the room its children leave along it. */
 enum LayoutDistribution implements Hashable {
+	/** The children together at the start, the room after them. */
 	Start;
+
+	/** The children together in the middle, half the room on each side. */
 	Center;
+
+	/** The children together at the end, the room before them. */
 	End;
+
+	/** The room shared between the children, none before the first or after the last. */
 	SpaceBetween;
+
+	/** The room shared around each child, so the ends get half a gap. */
 	SpaceAround;
+
+	/** The room shared into equal gaps, the ends included. */
 	SpaceEvenly;
 }
 
 /** A child's own alignment across its parent's flow, or the parent's (`Inherit`). */
 enum LayoutSelfAlignment implements Hashable {
+	/** As the parent aligns its children. */
 	Inherit;
+
+	/** At the start of the cross axis: the top of a row, the left of a column. */
 	Start;
+
+	/** At the end of the cross axis. */
 	End;
+
+	/** Centred on the cross axis. */
 	Center;
+
+	/** With its first baseline on the row's. */
 	Baseline;
 }
 
 /** Whether a flow breaks onto further lines when its children do not fit. */
 enum LayoutWrapMode implements Hashable {
+	/** One line, whatever does not fit overflows. */
 	NoWrap;
+
+	/** A further line wherever the next child does not fit. */
 	Wrap;
 }
 

@@ -234,7 +234,7 @@ class LayoutMeasureStats {
 	/** How many called a content's measure, or the session's measure callback. */
 	public final callbackCalls:Int;
 
-	public function new(requests:Int, cacheHits:Int, callbackCalls:Int) {
+	internal function new(requests:Int, cacheHits:Int, callbackCalls:Int) {
 		this.requests = requests;
 		this.cacheHits = cacheHits;
 		this.callbackCalls = callbackCalls;

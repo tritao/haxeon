@@ -73,9 +73,18 @@ enum AnchorBounds implements Equatable {
 
 /** The side of its anchor an anchored node goes on; `Overlap` places it at the anchor's origin. */
 enum AnchorSide implements Hashable {
+	/** Over the anchor, from its top-left corner. */
 	Overlap;
+
+	/** Under the anchor, `gap` below its bottom edge. */
 	Below;
+
+	/** Over the anchor's top edge, `gap` above it. */
 	Above;
+
+	/** To the right of the anchor, `gap` past its right edge. */
 	After;
+
+	/** To the left of the anchor, `gap` before its left edge. */
 	Before;
 }

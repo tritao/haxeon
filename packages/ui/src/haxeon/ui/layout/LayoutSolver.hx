@@ -31,7 +31,7 @@ import std.time.Instant;
  * left-to-right one its unwrapped width at most. A node that clips an axis scrolls it, so its children keep their sizes
  * there and its content does not set its minimum.
  */
-class LayoutSolver {
+internal class LayoutSolver {
 	/**
 	 * Whether this solver keeps each node's box on the node (ADR 0011, section 6), as a session's solver does: a box
 	 * lives as long as its node, and a node built again takes the box of the one it replaced. A solver that does not

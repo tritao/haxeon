@@ -3,6 +3,7 @@
   "closureParameters": "borrowed",
   "package": {
     "name": "haxeon-ui",
+    "documentation": "required",
     "friends": [
       "haxeon-ui-showcase",
       "ui-tests"

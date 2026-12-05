@@ -4857,13 +4857,13 @@ class FrameworkSmoke {
 		});
 		if (failedSession.state != UiHostLifecycle.Failed || failedSession.error == null
 			|| factoryCalls != 1) return false;
-		var originalError:haxeon.ui.host.UiHostRuntime.UiHostError = cast failedSession.error;
+		var originalError:haxeon.ui.host.UiHostError = cast failedSession.error;
 		var originalFailure = originalError.message;
 		failedRuntime.start(_ -> {
 			factoryCalls++;
 			return new SmokeHostApplication(false);
 		});
-		var retainedError:haxeon.ui.host.UiHostRuntime.UiHostError = cast failedSession.error;
+		var retainedError:haxeon.ui.host.UiHostError = cast failedSession.error;
 		if (factoryCalls != 1 || retainedError.message != originalFailure
 			|| originalError.stack.length == 0) return false;
 

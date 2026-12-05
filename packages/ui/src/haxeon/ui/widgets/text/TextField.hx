@@ -1223,6 +1223,7 @@ class FieldControl implements View {
 	/** The control. */
 	public final control:View;
 
+	/** `control` as an accessory of a text field. */
 	public function new(control:View)
 		this.control = control;
 

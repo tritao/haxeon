@@ -126,9 +126,10 @@ class ThemeTokens {
 	/** The width a slider takes when its caller sets none. */
 	public var sliderWidth:Float = 220.0;
 
-	/** The width and thickness of a progress bar when its caller sets none; its ends are rounded by half the thickness. */
+	/** The width of a progress bar when its caller sets none. */
 	public var progressWidth:Float = 200.0;
 
+	/** The thickness of a progress bar when its caller sets none; its ends are rounded by half the thickness. */
 	public var progressThickness:Float = 8.0;
 
 	/** The size of a spinner. */

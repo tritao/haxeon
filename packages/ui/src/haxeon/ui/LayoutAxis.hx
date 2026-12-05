@@ -45,8 +45,15 @@ struct LayoutAxis implements Hashable implements Diffable {
 
 /** How one axis of a node is sized: to its content, to the room left, to a fixed size, or to a share of its parent. */
 enum LayoutSizing implements Hashable {
+	/** The content's size (`LayoutAxis.fit`). */
 	Fit;
+
+	/** A share of the room left (`LayoutAxis.grow`). */
 	Grow;
+
+	/** A fixed size (`LayoutAxis.fixed`). */
 	Fixed;
+
+	/** A share of the parent's size (`LayoutAxis.percent`). */
 	Percent;
 }

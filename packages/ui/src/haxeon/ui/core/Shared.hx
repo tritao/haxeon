@@ -11,6 +11,7 @@ struct Shared<T:Reference> implements Equatable {
 	/** The shared object. */
 	public final value:T;
 
+	/** A share of `value`. */
 	public function new(value:T)
 		this.value = value;
 

@@ -922,6 +922,7 @@ class BuildContext implements Disposable {
 	 */
 	public var scopeBodiesKept(default, null):Int = 0;
 
+	/** Since this context was made: the component bodies built again although a body was mounted (see `scopeBodiesKept`). */
 	public var scopeBodiesRebuilt(default, null):Int = 0;
 
 	/** Bodies built again because something they read changed (the scope was pending): no description could keep them. */

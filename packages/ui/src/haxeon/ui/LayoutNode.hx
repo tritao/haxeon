@@ -74,13 +74,26 @@ class LayoutNode {
 	 * meanwhile, which may have moved.
 	 */
 	public var marks(default, null):Int = 0;
-	public var removedChildren(default, null):Null<Array<LayoutNode>> = null;
 
+	/** The children taken out of this node since the marks were last cleared, or null for none. */
+	internal var removedChildren(default, null):Null<Array<LayoutNode>> = null;
+
+	/** A mark: this node's children were added, removed or replaced. */
 	public static inline final ChildrenChanged:Int = 1;
+
+	/** A mark: a node below this one has `ChildrenChanged` or `InputsChanged`. */
 	public static inline final ChangedBelow:Int = 2;
+
+	/** A mark: one of this node's own inputs was set to another value. */
 	public static inline final InputsChanged:Int = 4;
+
+	/** A mark: a solve moved this node or changed its shown text. */
 	public static inline final PlacementChanged:Int = 8;
+
+	/** A mark: a node below this one has `PlacementChanged` or `OrderChanged`. */
 	public static inline final PlacedBelow:Int = 16;
+
+	/** A mark: a solve gave this node another place in paint order without moving it. */
 	public static inline final OrderChanged:Int = 32;
 	/**
 	 * The node of this ID that this one was built to replace, until the publish: a rebuilt subtree's nodes are new

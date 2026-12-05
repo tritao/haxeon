@@ -32,14 +32,14 @@ class BinaryControl implements View implements Observable {
 
 	/** Names the control for assistive technology when its visible label is elsewhere, as in a property row. */
 	public final accessibilityLabel:Null<String>;
+
+	// Activation writes these two on the mounted instance, which a later build reads (`readChecked`); descriptions as
+	// values replace them with the view's own state.
+
 	/** Whether the control is on. Activation flips it and then calls `onChange` with the new value. */
-	// Activation writes it on the mounted instance, which a later build reads (`readChecked`); descriptions as values
-	// replace this with the view's own state.
 	public var checked(default, null):Bool;
 
 	/** Checkbox aggregate state; activation clears it and toggles checked. */
-	// Activation writes it on the mounted instance, which a later build reads (`readChecked`); descriptions as values
-	// replace this with the view's own state.
 	public var indeterminate(default, null):Bool;
 	/** Whether the control reacts to input; true unless set otherwise. */
 	public final enabled:Bool;
