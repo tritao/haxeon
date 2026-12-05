@@ -295,7 +295,7 @@ class IrVerifier {
 	/**
 	 * Checks what the program declares and how its functions fit together, and gives what the check of each function reads of the
 	 * program (`IrVerifyProgram.verify`). With `checkBodies` (`CompileOptions.checkIrBody`), each function verified must also
-	 * round-trip through an `IrBody` (docs/design/IR_CORE_COLUMNS.md).
+	 * have a body whose layout is consistent (`IrBody.layoutDifference`).
 	 */
 	public static function prepare(program:IrProgram, checkBodies:Bool, ?flags:Array<Int>,
 			?names:compiler.ir.pipeline.IrFunctionIndex):IrVerifyProgram {
@@ -1989,9 +1989,9 @@ class IrVerifyProgram {
 				carrierSlots,
 				physicalValues, closureCasts);
 			if (checkBodies) {
-				var difference = IrBody.roundTripDifference(fn);
-				if (difference != null)
-					throw new InternalError('IR body round trip: $difference');
+				var layout = fn.encodedBody().layoutDifference();
+				if (layout != null)
+					throw new InternalError('IR body layout: $layout');
 			}
 		} catch (error:InternalError)
 			throw new InternalError('IR verification failed for ${fn.name}: ${error.message}', error.span);

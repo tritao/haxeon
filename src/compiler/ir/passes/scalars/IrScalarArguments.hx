@@ -197,7 +197,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		var fn = functionNamed(name);
 		if (fn == null)
 			throw new InternalError('Missing scalar ABI candidate "$name"');
-		return fn.encodedBody(scratch.bodyBuilder);
+		return fn.encodedBody();
 	}
 
 	/** The function `name` of the stage's input, or null. */
@@ -272,7 +272,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			var fn = functions[position];
 			if (summaries[position] & SIGNATURE == 0 || !mayBeCandidate(fn))
 				continue;
-			var body = fn.encodedBody(scratch.bodyBuilder);
+			var body = fn.encodedBody();
 			var resultType = IrTypeIds.type(body.result),
 				hasValue = isValue(resultType),
 				eligible = true,
@@ -454,7 +454,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:compiler.ir.reuse.IrFactReader):IrFunction {
-		var body = fn.encodedBody(scratch.bodyBuilder);
+		var body = fn.encodedBody();
 		// The calls a function makes go to a candidate or not by the candidates; a method call's target by the classes
 		// (`METHOD`), and a rewrite's slots by the value layouts (`REWRITE`).
 		reader.read(CANDIDATES, "");
@@ -534,7 +534,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			}
 		}
 		for (fn in rewritten)
-			discover(fn.encodedBody(scratch.bodyBuilder));
+			discover(fn.encodedBody());
 		while (pending.length > 0) {
 			var name = pending.pop();
 			if (name == null)
@@ -552,7 +552,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	/** The functions `fn` takes as closures. */
 	function closureNames(fn:IrFunction):Array<String>
-		return readClosureNames(fn.encodedBody(scratch.bodyBuilder));
+		return readClosureNames(fn.encodedBody());
 
 	static function readClosureNames(body:IrBody):Array<String> {
 		var names:Array<String> = [];
@@ -651,7 +651,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		var known = stageMemos, candidate = functionNamed(name);
 		if (candidate == null)
 			throw new InternalError('Missing scalar ABI candidate "$name"');
-		var source = candidate.encodedBody(scratch.bodyBuilder);
+		var source = candidate.encodedBody();
 		return compiler.ir.pipeline.IrFunctionStages.derived("scalar-arguments", cloneName(name, pinned), this,
 			inputs.get(name) ?? 0, known, scratch.bodyBuilder, reader -> {
 				reader.read(CANDIDATES, "");

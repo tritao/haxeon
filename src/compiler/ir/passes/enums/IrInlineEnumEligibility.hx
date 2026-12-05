@@ -90,7 +90,7 @@ class IrInlineEnumEligibility {
 		var memo:compiler.ir.reuse.IrWalkMemo<IrInlineEnumUses, IrInlineEnumDecision> = stageMemos.step(STEP,
 			IrInlineEnumUses.same),
 			kept = memo.kept(stageMemos.database, program, program.functions, givenOf(program, reflectableObjects), [],
-				fn -> IrInlineEnumUses.read(fn.encodedBody(builder)));
+				fn -> IrInlineEnumUses.read(fn.encodedBody()));
 		if (kept != null) {
 			take(kept);
 			if (stageMemos.checks
@@ -165,7 +165,7 @@ class IrInlineEnumEligibility {
 		// The reach follows the closures and map stores the records name.
 		var uses = [
 			for (fn in program.functions)
-				memo != null ? memo.summary(fn) : IrInlineEnumUses.read(fn.encodedBody(builder))
+				memo != null ? memo.summary(fn) : IrInlineEnumUses.read(fn.encodedBody())
 		];
 		for (record in uses)
 			record.follow(reflectionReach);

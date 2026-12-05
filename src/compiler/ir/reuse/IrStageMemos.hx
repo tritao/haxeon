@@ -251,9 +251,7 @@ class IrStageMemos {
 	 * one may edit its body in place.
 	 */
 	public function keepHelper(fn:IrFunction, ?builder:compiler.ir.model.IrBodyBuilder):Void {
-		fn.encodedBody(builder);
 		fn.freezeBody(builder);
-		fn.releaseDecoded();
 		var kind = helpers;
 		if (kind == null)
 			// A helper made again is kept as made: whether it is the same is the stage's to settle, not the memo's.

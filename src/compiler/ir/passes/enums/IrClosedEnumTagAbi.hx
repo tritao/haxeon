@@ -312,7 +312,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 		if (reader.read(ANY_CLOSED, "") == 0)
 			return fn;
 		this.reader = reader;
-		var result = projectFunction(fn, fn.encodedBody(builder));
+		var result = projectFunction(fn, fn.encodedBody());
 		this.reader = null;
 		return result;
 	}
@@ -469,7 +469,7 @@ class IrTagEscapeRecord {
 
 	/** What `fn` lets escape, read from its body and its kind. */
 	public static function of(fn:IrFunction, builder:IrBodyBuilder):IrTagEscapeRecord {
-		var record = read(fn.encodedBody(builder));
+		var record = read(fn.encodedBody());
 		switch fn.kind {
 			case ClosureAdapter(source, target):
 				record = ofKind(record, [IrTypeIds.id(source), IrTypeIds.id(target)]);

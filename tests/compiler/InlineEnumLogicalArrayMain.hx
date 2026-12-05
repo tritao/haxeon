@@ -308,11 +308,9 @@ class InlineEnumLogicalArrayMain {
 		compiler.ir.pipeline.IrProgramAssembler.ensureArrayRuntime(p, false, false, false);
 		compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewriteAll(p, target == HashLink ? 64 : 32, target);
 		var boxedStillUsesReferences = false;
-		for (fn in p.functions) if (fn.name == "boxedRead") for (block in fn.blocks) for (item in block.instructions)
-			switch item.value {
-			case ArrayGet(_, _, _): boxedStillUsesReferences = true;
-			default:
-		}
+		for (fn in p.functions)
+			if (fn.name == "boxedRead" && IrRows.has(fn, compiler.ir.model.IrOpcode.ArrayGet))
+				boxedStillUsesReferences = true;
 		if (!boxedStillUsesReferences) throw "Recursive enum array was incorrectly converted to lane storage";
 		for (iteratorRead in [false, true]) {
 			var invalid = new IrBuilder(),

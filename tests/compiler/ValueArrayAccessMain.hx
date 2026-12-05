@@ -9,7 +9,6 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.SourceProvenance;
-import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.passes.arrays.IrValueArrayBridge;
 import compiler.ir.passes.arrays.IrValueArrayElements;
 import compiler.ir.passes.arrays.IrValueArrayFactory;
@@ -23,6 +22,11 @@ import compiler.ir.verify.IrVerifier;
 /** Execute compiler-generated lane operations through the production HashLink native ABI. */
 class ValueArrayAccessMain {
 	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+
+	/** Whether a row of `fn` of `opcode` takes an operand of `type` first: an array access on that array type. */
+	static function readsFirst(fn:compiler.ir.model.IrFunction, opcode:compiler.ir.model.IrOpcode, type:IrType):Bool
+		return IrRows.has(fn, opcode,
+			(body, row) -> body.operandCount(row) > 0 && Type.enumEq(body.valueType(body.operand(row, 0)), type));
 
 	static function main():Void {
 		var boxedRangeSource = 'struct BoxedPoint { public var x:Int; public function new(x:Int) this.x=x; } '
@@ -98,14 +102,8 @@ class ValueArrayAccessMain {
 		var hasTypedAllocation = false;
 		for (fn in typedFrontend.functions)
 			if (fn.name == "main")
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case Call(_, callTarget,
-								_) if (callTarget.name == compiler.ir.passes.arrays.IrArrayFactory.NAME):
-								hasTypedAllocation = true;
-							default:
-						}
+				if (IrRows.calls(fn, compiler.ir.passes.arrays.IrArrayFactory.NAME))
+					hasTypedAllocation = true;
 		if (!hasTypedAllocation)
 			throw "Checked frontend did not generate a typed array allocation";
 		var frontendMain = [for (fn in frontend.functions) if (fn.name == "main") fn][0],
@@ -114,14 +112,9 @@ class ValueArrayAccessMain {
 			ordinaryReads = 0;
 		for (_ in frontendRoots.keys())
 			markedRoots++;
-		for (block in frontendMain.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case ArrayGet(out, array,
-						_) if (Type.enumEq(array.type, Array(Obj("PlaceRoot"))) && !frontendRoots.exists(out.id)):
-						ordinaryReads++;
-					default:
-				}
+		ordinaryReads = IrRows.count(frontendMain, compiler.ir.model.IrOpcode.ArrayGet,
+			(body, row) -> Type.enumEq(body.valueType(body.operand(row, 0)), Array(Obj("PlaceRoot")))
+			&& !frontendRoots.exists(body.output(row)));
 		if (markedRoots != 9 || ordinaryReads == 0)
 			throw 'Frontend lost array place or copy distinction: $markedRoots places, $ordinaryReads reads';
 		var frontendObjects = IrObjectTable.of([for (object in frontend.objects) object.name => object]);
@@ -602,13 +595,8 @@ class ValueArrayAccessMain {
 			snapshotMethod.finish("LaneElement.snapshot", I32, Ordinary), []);
 		rewrittenSnapshot = IrScalarReplacement.rewriteBody(rewrittenSnapshot, IrObjectTable.of(objects), scalarScratch,
 			false, true);
-		for (block in rewrittenSnapshot.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case ValueInit(out) if (Type.enumEq(out.type, Obj("LaneInner"))):
-						throw "A copied array value must stay scalar across a callback";
-					default:
-				}
+		if (IrRows.defines(rewrittenSnapshot, compiler.ir.model.IrOpcode.ValueInit, Obj("LaneInner")))
+			throw "A copied array value must stay scalar across a callback";
 		var optionalMethod = new IrBuilder(),
 			optionalReceiver = optionalMethod.argument("this", element);
 		var optionalValue = optionalMethod.fieldGet(optionalReceiver, "maybe", Nullable(Obj("LaneInner")));
@@ -757,13 +745,8 @@ class ValueArrayAccessMain {
 			construct.finish("LaneElement.constructPair", Void, Ordinary), []);
 		rewrittenConstruct = IrScalarReplacement.rewriteBody(rewrittenConstruct, IrObjectTable.of(objects),
 			scalarScratch, false, true);
-		for (block in rewrittenConstruct.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case ValueInit(out) if (Type.enumEq(out.type, Obj("LanePair"))):
-						throw "A constructed array value must stay scalar";
-					default:
-				}
+		if (IrRows.defines(rewrittenConstruct, compiler.ir.model.IrOpcode.ValueInit, Obj("LanePair")))
+			throw "A constructed array value must stay scalar";
 		var copyArgument = new IrBuilder(),
 			argumentReceiver = copyArgument.argument("this", element),
 			pairArgument = copyArgument.argument("pair", Obj("LanePair"));
@@ -786,13 +769,8 @@ class ValueArrayAccessMain {
 		composite.returnValue(composite.constVoid());
 		var rewrittenComposite = methodRewriter.specialize(Ordinary, "array_place_composite_snapshot",
 			composite.finish("LaneElement.compositeSnapshot", Void, Ordinary), []);
-		for (block in rewrittenComposite.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case ValueInit(out) if (Type.enumEq(out.type, Obj("LaneInner"))):
-						throw "A composite snapshot must stay scalar";
-					default:
-				}
+		if (IrRows.defines(rewrittenComposite, compiler.ir.model.IrOpcode.ValueInit, Obj("LaneInner")))
+			throw "A composite snapshot must stay scalar";
 		var defaults = new IrBuilder(),
 			defaultsReceiver = defaults.argument("this", element);
 		var defaultInner = defaults.valueInit("LaneInner");
@@ -826,16 +804,11 @@ class ValueArrayAccessMain {
 		nestedConstruct.returnValue(nestedConstruct.constVoid());
 		var rewrittenNestedConstruct = methodRewriter.specialize(Ordinary, "array_place_nested_construct",
 			nestedConstruct.finish("LaneElement.nestedConstruct", Void, Ordinary), []);
-		for (block in rewrittenNestedConstruct.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case ValueInit(out) if (Type.enumEq(out.type, Obj("LaneInner"))
-						|| Type.enumEq(out.type, Obj("LaneOuter"))):
-						throw "A nested constructed snapshot must stay scalar";
-					case ToDyn(out, _) if (Type.enumEq(out.type, Nullable(Obj("LaneInner")))):
-						throw "An optional nested snapshot must stay scalar";
-					default:
-				}
+		if (IrRows.defines(rewrittenNestedConstruct, compiler.ir.model.IrOpcode.ValueInit, Obj("LaneInner"))
+			|| IrRows.defines(rewrittenNestedConstruct, compiler.ir.model.IrOpcode.ValueInit, Obj("LaneOuter")))
+			throw "A nested constructed snapshot must stay scalar";
+		if (IrRows.defines(rewrittenNestedConstruct, compiler.ir.model.IrOpcode.ToDyn, Nullable(Obj("LaneInner"))))
+			throw "An optional nested snapshot must stay scalar";
 		var nullConstruct = new IrBuilder(),
 			nullConstructReceiver = nullConstruct.argument("this", element);
 		var nullOuter = nullConstruct.valueInit("LaneOuter");
@@ -1950,40 +1923,19 @@ class ValueArrayAccessMain {
 			scalarElementUnshift = false,
 			escapedPairs = 0;
 		for (fn in program.functions)
-			if (fn.name == "main")
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case ValueInit(out) if (Type.enumEq(out.type, Obj("LanePair"))):
-								escapedPairs++;
-							case ValueInit(out) if (Type.enumEq(out.type, Obj(pairWrapperName))):
-								throw "Nullable array mutations must not allocate component wrappers";
-							case Call(_, name,
-								_) if (name.name
-								== compiler.ir.passes.scalars.IrScalarArguments.PREFIX + rewrittenArgument.name):
-								scalarArgumentCall = true;
-							case Call(_, name,
-								_) if (name.name
-								== compiler.ir.passes.scalars.IrScalarArguments.PREFIX + pairElements.getName()):
-								scalarElementGet = true;
-							case Call(_, name,
-								_) if (name.name
-								== compiler.ir.passes.scalars.IrScalarArguments.PREFIX + pairElements.setName()):
-								scalarElementSet = true;
-							case Call(_, name,
-								_) if (name.name
-								== compiler.ir.passes.scalars.IrScalarArguments.PREFIX + pairElements.pushName()):
-								scalarElementPush = true;
-							case Call(_, name,
-								_) if (name.name
-								== compiler.ir.passes.scalars.IrScalarArguments.PREFIX + pairElements.insertName()):
-								scalarElementInsert = true;
-							case Call(_, name,
-								_) if (name.name
-								== compiler.ir.passes.scalars.IrScalarArguments.PREFIX + pairElements.unshiftName()):
-								scalarElementUnshift = true;
-							default:
-						}
+			if (fn.name == "main") {
+				escapedPairs += IrRows.count(fn, compiler.ir.model.IrOpcode.ValueInit,
+					(body, row) -> Type.enumEq(body.valueType(body.output(row)), Obj("LanePair")));
+				if (IrRows.defines(fn, compiler.ir.model.IrOpcode.ValueInit, Obj(pairWrapperName)))
+					throw "Nullable array mutations must not allocate component wrappers";
+				var scalar = compiler.ir.passes.scalars.IrScalarArguments.PREFIX;
+				scalarArgumentCall = IrRows.calls(fn, scalar + rewrittenArgument.name);
+				scalarElementGet = IrRows.calls(fn, scalar + pairElements.getName());
+				scalarElementSet = IrRows.calls(fn, scalar + pairElements.setName());
+				scalarElementPush = IrRows.calls(fn, scalar + pairElements.pushName());
+				scalarElementInsert = IrRows.calls(fn, scalar + pairElements.insertName());
+				scalarElementUnshift = IrRows.calls(fn, scalar + pairElements.unshiftName());
+			}
 		if (escapedPairs != 1)
 			throw "Only the explicit dynamic escape may allocate a pair";
 		if (!scalarArgumentCall)
@@ -2259,14 +2211,8 @@ class ValueArrayAccessMain {
 					var rangeCalls = 0;
 					for (fn in rangeProgram.functions)
 						if (fn.name == "RangeCensus.perform")
-							for (block in fn.blocks)
-								for (located in block.instructions)
-									switch located.value {
-										case Call(_, name,
-											_) if (StringTools.startsWith(name.name, "$value-array:native-")):
-											rangeCalls++;
-										default:
-									}
+							rangeCalls += IrRows.count(fn, compiler.ir.model.IrOpcode.Call,
+								(body, row) -> StringTools.startsWith(body.symbol(row).name, "$value-array:native-"));
 					if (rangeCalls != 3)
 						throw 'Expected three direct lane range operations for $target, got $rangeCalls';
 					compiler.ir.passes.values.IrValueConstructors.rewrite(rangeProgram);
@@ -2545,19 +2491,16 @@ class ValueArrayAccessMain {
 				];
 				compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(hlCensus);
 				for (fn in hlCensus.functions)
-					if (fn.name == "main")
-						for (block in fn.blocks)
-							for (located in block.instructions)
-								switch located.value {
-									case ValueInit(out)
-										if (Type.enumEq(out.type, Obj("NestedCensus"))
-										|| Type.enumEq(out.type, Obj("$optional-components:NestedCensus"))):
-										throw "HashLink array census retains a value box";
-									case ToDyn(out,
-										value) if (Type.enumEq(out.type, Nullable(I32)) && value.type == I32):
-										throw "HashLink array census retains a nullable scalar box";
-									default:
-								}
+					if (fn.name == "main") {
+						if (IrRows.defines(fn, compiler.ir.model.IrOpcode.ValueInit, Obj("NestedCensus"))
+							|| IrRows.defines(fn, compiler.ir.model.IrOpcode.ValueInit,
+							Obj("$optional-components:NestedCensus")))
+							throw "HashLink array census retains a value box";
+						if (IrRows.has(fn, compiler.ir.model.IrOpcode.ToDyn,
+							(body, row) -> Type.enumEq(body.valueType(body.output(row)), Nullable(I32))
+							&& body.valueType(body.operand(row, 0)) == I32))
+							throw "HashLink array census retains a nullable scalar box";
+					}
 				IrVerifier.verify(hlCensus);
 				var hlResult = run(hlCensus, path);
 				if (hlResult.status != 42)
@@ -2677,18 +2620,14 @@ class ValueArrayAccessMain {
 						IrScalarReplacement.rewriteBody(fn, frontendTable, scalarScratch, false, true)
 				];
 				for (fn in frontendProgram.functions)
-					if (fn.name == "main" || fn.name == "missingValue")
-						for (block in fn.blocks)
-							for (located in block.instructions)
-								switch located.value {
-									case ValueInit(out) if (Type.enumEq(out.type, Obj("PlaceRoot"))
-										|| Type.enumEq(out.type, Obj("PlaceLeaf"))):
-										throw "Frontend array operations must not allocate a struct box";
-									case ArrayGet(_, array, _),
-										ArraySet(array, _, _) if (Type.enumEq(array.type, Array(Obj("PlaceRoot")))):
-										throw "Frontend array operations must use the inline lanes";
-									default:
-								}
+					if (fn.name == "main" || fn.name == "missingValue") {
+						if (IrRows.defines(fn, compiler.ir.model.IrOpcode.ValueInit, Obj("PlaceRoot"))
+							|| IrRows.defines(fn, compiler.ir.model.IrOpcode.ValueInit, Obj("PlaceLeaf")))
+							throw "Frontend array operations must not allocate a struct box";
+						if (readsFirst(fn, compiler.ir.model.IrOpcode.ArrayGet, Array(Obj("PlaceRoot")))
+							|| readsFirst(fn, compiler.ir.model.IrOpcode.ArraySet, Array(Obj("PlaceRoot"))))
+							throw "Frontend array operations must use the inline lanes";
+					}
 				IrVerifier.verify(frontendProgram);
 				var frontendResult = run(frontendProgram, path);
 				if (frontendResult.status != 15)
@@ -2707,15 +2646,10 @@ class ValueArrayAccessMain {
 						IrScalarReplacement.rewriteBody(fn, nullableTable, scalarScratch, false, true)
 				];
 				for (fn in nullableProgram.functions)
-					if (fn.name == "main")
-						for (block in fn.blocks)
-							for (located in block.instructions)
-								switch located.value {
-									case ValueInit(out) if (Type.enumEq(out.type, Obj("OptionalParent"))
-										|| Type.enumEq(out.type, Obj("OptionalChild"))):
-										throw "Nullable nested array values must stay scalar";
-									default:
-								}
+					if (fn.name == "main"
+						&& (IrRows.defines(fn, compiler.ir.model.IrOpcode.ValueInit, Obj("OptionalParent"))
+						|| IrRows.defines(fn, compiler.ir.model.IrOpcode.ValueInit, Obj("OptionalChild"))))
+						throw "Nullable nested array values must stay scalar";
 				IrVerifier.verify(nullableProgram);
 				var nullableResult = run(nullableProgram, path);
 				if (nullableResult.status != 42)
@@ -2745,29 +2679,25 @@ class ValueArrayAccessMain {
 						IrScalarReplacement.rewriteBody(fn, nullableElementTable, scalarScratch, false, true)
 				];
 				for (fn in nullableElementProgram.functions)
-					if (fn.name == "main")
-						for (block in fn.blocks)
-							for (located in block.instructions)
-								switch located.value {
-									case ValueInit(out)
-										if (Type.enumEq(out.type, Obj("OptionalElement"))
-										|| Type.enumEq(out.type, Obj("$optional-components:OptionalElement"))):
-										throw "Nullable array elements must stay scalar";
-									case Call(_, name, _)
-										if (name.name
-										== compiler.ir.passes.nullability.IrOptionalValueFlow.boxName("OptionalElement")
-										|| name.name == compiler.ir.passes.nullability.IrOptionalValueFlow
-										.unboxName("OptionalElement")):
-										throw "Nullable array elements must not cross a boxed boundary";
-									case Call(_, target, args)
-										if (dynamicArrayAccess.indexOf(target.name) >= 0 && args.length > 0
-										&& Type.enumEq(args[0].type, Array(nullableElementType))):
-										throw "Typed nullable arrays must not use dynamic access";
-									case ArrayGet(_, array, _),
-										ArraySet(array, _, _) if (Type.enumEq(array.type, Array(nullableElementType))):
-										throw "Nullable array elements must use component lanes";
-									default:
-								}
+					if (fn.name == "main") {
+						if (IrRows.defines(fn, compiler.ir.model.IrOpcode.ValueInit, Obj("OptionalElement"))
+							|| IrRows.defines(fn, compiler.ir.model.IrOpcode.ValueInit,
+							Obj("$optional-components:OptionalElement")))
+							throw "Nullable array elements must stay scalar";
+						if (IrRows.calls(fn,
+							compiler.ir.passes.nullability.IrOptionalValueFlow.boxName("OptionalElement"))
+							|| IrRows.calls(fn,
+							compiler.ir.passes.nullability.IrOptionalValueFlow.unboxName("OptionalElement")))
+							throw "Nullable array elements must not cross a boxed boundary";
+						if (IrRows.has(fn, compiler.ir.model.IrOpcode.Call,
+							(body, row) -> dynamicArrayAccess.indexOf(body.symbol(row).name) >= 0
+							&& body.operandCount(row) > 0
+							&& Type.enumEq(body.valueType(body.operand(row, 0)), Array(nullableElementType))))
+							throw "Typed nullable arrays must not use dynamic access";
+						if (readsFirst(fn, compiler.ir.model.IrOpcode.ArrayGet, Array(nullableElementType))
+							|| readsFirst(fn, compiler.ir.model.IrOpcode.ArraySet, Array(nullableElementType)))
+							throw "Nullable array elements must use component lanes";
+					}
 				IrVerifier.verify(nullableElementProgram);
 				var nullableElementResult = run(nullableElementProgram, path);
 				if (nullableElementResult.status != 42)

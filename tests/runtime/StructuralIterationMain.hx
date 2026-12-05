@@ -33,13 +33,13 @@ class StructuralIterationMain {
 			for (fn in result.ir.functions)
 				if (fn.name.indexOf("concreteLoop") >= 0 || fn.name.indexOf("arrayHelper") >= 0) {
 					checked++;
-					for (block in fn.blocks)
-						for (instruction in block.instructions)
-							switch instruction.value {
-								case NewObject(_, _), IteratorNew(_, _), InstanceClosure(_, _, _):
-									throw 'Concrete iteration allocated in ${fn.name}';
-								default:
-							}
+					for (row in fn.body.rows())
+						switch fn.body.opcode(row) {
+							case compiler.ir.model.IrOpcode.NewObject, compiler.ir.model.IrOpcode.IteratorNew,
+								compiler.ir.model.IrOpcode.InstanceClosure:
+								throw 'Concrete iteration allocated in ${fn.name}';
+							default:
+						}
 				}
 			if (checked < 2)
 				throw "Allocation regression checks did not inspect both concrete loops: "

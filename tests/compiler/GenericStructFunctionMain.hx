@@ -12,12 +12,11 @@ class GenericStructFunctionMain {
 		var program = Frontend.compile(source);
 		var point = false, other = false, reference = false, constrained = false;
 		for (fn in program.functions) {
-			for (block in fn.blocks) for (instruction in block.instructions) switch instruction.value {
-				case ToDyn(_, value) if (Type.enumEq(value.type, Obj("ManagedPoint"))
-					|| Type.enumEq(value.type, Obj("ManagedOther"))):
-					throw "a generic struct call crossed an erased Dynamic ABI";
-				default:
-			}
+			if (IrRows.has(fn, compiler.ir.model.IrOpcode.ToDyn, (body, row) -> {
+				var type = body.valueType(body.operand(row, 0));
+				Type.enumEq(type, Obj("ManagedPoint")) || Type.enumEq(type, Obj("ManagedOther"));
+			}))
+				throw "a generic struct call crossed an erased Dynamic ABI";
 			if (StringTools.startsWith(fn.name, "$generic:" + Frontend.functionName("identity") + "[layout]")) {
 				if (fn.arguments.length != 1 || !Type.enumEq(fn.arguments[0].type, fn.result))
 					throw "generic value identity lost its concrete ABI";

@@ -94,17 +94,3 @@ class SourceProvenance {
 	public static function generated(reason:String, ?anchor:SourceSpan):SourceProvenance
 		return new SourceProvenance(anchor == null ? null : SourceLocation.fromSpan(anchor), CompilerGenerated(reason));
 }
-
-/** Keeps transformation provenance structurally attached to an operation. */
-@:nullSafety(Strict)
-class Located<T> {
-	public final value:T;
-	public final provenance:SourceProvenance;
-
-	public function new(value:T, provenance:SourceProvenance) {
-		if (provenance == null)
-			throw new InternalError("Located operation requires provenance");
-		this.value = value;
-		this.provenance = provenance;
-	}
-}

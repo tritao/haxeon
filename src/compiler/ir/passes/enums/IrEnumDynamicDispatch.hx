@@ -150,7 +150,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	}
 
 	override public function summarize(fn:IrFunction):Int {
-		var flags = 0, body = fn.encodedBody(builder);
+		var flags = 0, body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -206,7 +206,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			if (flags & CALLS_REFLECT != 0)
 				needsReflect = true;
 			if (flags & BOXES != 0) {
-				var body = fn.encodedBody(builder);
+				var body = fn.encodedBody();
 				for (block in 0...body.blockCount()) {
 					var row = body.firstRow(block);
 					while (row >= 0) {
@@ -347,7 +347,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (summary & REWRITES == 0 || reader.read(UNREACHED, fn.name) == 1)
 			return fn;
-		var source = fn.encodedBody(builder), found = false;
+		var source = fn.encodedBody(), found = false;
 		for (block in 0...source.blockCount()) {
 			var row = source.firstRow(block);
 			while (row >= 0) {

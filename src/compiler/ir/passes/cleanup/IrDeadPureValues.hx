@@ -1,6 +1,5 @@
 package compiler.ir.passes.cleanup;
 
-import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;

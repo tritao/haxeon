@@ -415,7 +415,7 @@ class IrInitCalls {
 
 	/** What `fn` gives, read from its body: what it calls with `calls`, else what it stores. */
 	public static function read(fn:IrFunction, builder:Null<IrBodyBuilder>, calls:Bool):IrInitCalls {
-		var body = fn.encodedBody(builder);
+		var body = fn.encodedBody();
 		var made = new IrInitCalls(body.argumentCount(), switch fn.result {
 			case Function(_, _), Dyn: true;
 			case _: false;

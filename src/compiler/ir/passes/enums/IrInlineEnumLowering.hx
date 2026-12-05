@@ -233,7 +233,7 @@ class IrInlineEnumLowering {
 		result.functions = result.functions.concat(escapes);
 		// The word access natives the functions call: the lowered functions' as their rewrite asked for them, the rest read here.
 		for (fn in made.concat(escapes))
-			lowered.scanNatives(fn.encodedBody(builder), null);
+			lowered.scanNatives(fn.encodedBody(), null);
 		var existing = [for (native in result.natives) native.name => true];
 		for (native in IrInlineEnumWordAccess.natives())
 			if (lowered.called.exists(native.name) && !existing.exists(native.name))
@@ -714,7 +714,7 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
-		var body = fn.encodedBody(builder);
+		var body = fn.encodedBody();
 		readEnums(body.result, reader);
 		for (value in 0...body.valueLimit())
 			readEnums(body.valueTypeId(IrValueId.of(value)), reader);
@@ -733,7 +733,7 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 			reader.read(LAYOUT, "");
 			reader.read(CALLABLE, fn.name);
 		}
-		scanNatives(result.encodedBody(builder), reader);
+		scanNatives(result.encodedBody(), reader);
 		return result;
 	}
 

@@ -1,6 +1,7 @@
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.passes.inlining.IrInliner;
 import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
 import compiler.ir.verify.IrVerifier;
@@ -47,20 +48,18 @@ class InlinerResolvedEnumCallMain {
 				IrVerifier.verify(program);
 				IrInliner.run(program, cache, profile);
 				IrVerifier.verify(program);
-				var providerCalls = 0, adapterCalls = 0;
-				for (block in program.functions[0].blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case Call(_, callTarget, _) if (callTarget.name == "adapter"):
-								adapterCalls++;
-							case Call(_, callTarget, arguments) if (callTarget.name == "resolved_provider"):
-								providerCalls++;
-								if (arguments.length != 1
-									|| arguments[0].id != callerInput.id
-									|| !IrVerifier.sameType(arguments[0].type, inputType))
-									throw "Inlining changed the resolved enum provider operand";
-							default:
-						}
+				var caller = program.functions[0],
+					body = caller.body,
+					adapterCalls = IrRows.count(caller, IrOpcode.Call,
+						(body, row) -> body.symbol(row).name == "adapter"),
+					providers = [for (row in IrRows.of(caller, IrOpcode.Call)) if (body.symbol(row).name
+						== "resolved_provider") row],
+					providerCalls = providers.length;
+				for (row in providers)
+					if (body.operandCount(row) != 1
+						|| body.operand(row, 0) != callerInput.id
+						|| !IrVerifier.sameType(body.valueType(body.operand(row, 0)), inputType))
+						throw "Inlining changed the resolved enum provider operand";
 				if (adapterCalls != 0 || providerCalls != 1)
 					throw 'Expected the inlined adapter to preserve one provider call, got $adapterCalls adapters and $providerCalls providers';
 			}

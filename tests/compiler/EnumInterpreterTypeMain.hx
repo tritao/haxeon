@@ -1,7 +1,7 @@
 import compiler.Frontend;
-import compiler.ir.model.Ir.IrInstruction;
+import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrSymbol;
-import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.tools.IrInterpreter;
 
 class EnumInterpreterTypeMain {
@@ -12,15 +12,17 @@ class EnumInterpreterTypeMain {
 		var program = Frontend.compile(source);
 		if (new IrInterpreter(program).run("main") != 42)
 			throw "The IR interpreter did not recognize the concrete enum type";
-		var changed = false;
-		for (fn in program.functions) for (block in fn.blocks) for (index in 0...block.instructions.length) {
-			var instruction = block.instructions[index];
-			switch instruction.value {
-				case Call(out, callTarget, args) if (callTarget.name == "__std_is_of_type"):
-					block.instructions[index] = new Located(Call(out, IrSymbol.of("__std_is_exact_type"), args),
-						instruction.provenance);
-					changed = true;
-				default:
+		var changed = false, ofType = IrSymbol.of("__std_is_of_type").id, exact = IrSymbol.of("__std_is_exact_type").id;
+		for (index in 0...program.functions.length) {
+			var body = program.functions[index].body.thaw(), edited = false;
+			for (row in body.rows())
+				if (body.opcode(row) == IrOpcode.Call && body.aux(row) == ofType) {
+					body.setAux(row, exact);
+					edited = true;
+				}
+			if (edited) {
+				program.functions[index] = IrFunction.ofBody(body.freeze(true));
+				changed = true;
 			}
 		}
 		if (!changed || new IrInterpreter(program).run("main") != 42)

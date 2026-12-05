@@ -98,18 +98,6 @@ class IrStageHooks {
 		if (compiler.core.PeakProbe.on())
 			compiler.core.PeakProbe.mark("pass-" + name);
 	}
-
-	/**
-	 * After a stage that ran: in a compile that keeps no session, a function that has a body keeps only its body, the objects
-	 * the stage made it from or decoded to read it included. A session keeps them while a memo before the encode point reads them.
-	 */
-	public static function release(functions:Array<IrFunction>, context:IrPipelineContext):Void {
-		if (context.options.keepSession)
-			return;
-		for (fn in functions)
-			if (fn.body != null)
-				fn.releaseDecoded();
-	}
 }
 
 /** A stage of the program under assembly. */
@@ -193,7 +181,6 @@ class IrStageList {
 					IrStageHooks.census(stage.name, input, program.functions, meter);
 				} else
 					program = stage.run(program, context);
-				IrStageHooks.release(program.functions, context);
 				IrStageHooks.mark(stage.name);
 			}
 		}
@@ -241,7 +228,6 @@ class IrAssemblyStageList {
 						IrStageHooks.census(stage.name, input, assembly.functions, meter);
 					} else
 						assembly = stage.runSettled(assembly, context);
-					IrStageHooks.release(assembly.functions, context);
 					IrStageHooks.mark(stage.name);
 				}
 				if (stage.encodePoint && memos != null)

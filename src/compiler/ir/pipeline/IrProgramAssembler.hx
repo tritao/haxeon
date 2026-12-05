@@ -928,7 +928,7 @@ class IrProgramAssembler {
 				// The function stops being the one the assembly holds, whose array may be a cache's.
 				if (allFunctions == assembly.functions)
 					allFunctions = allFunctions.copy();
-				allFunctions[index] = cNativeCalls(fn.encodedBody(builder), cNativeNames, builder);
+				allFunctions[index] = cNativeCalls(fn.encodedBody(), cNativeNames, builder);
 			}
 		}
 		// A live layout's natives come before every function slot, so its runtime surface is what the declared program needs: a
@@ -1465,13 +1465,13 @@ class IrRuntimeNeeds {
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):IrRuntimeNeeds {
 		var version = stageMemos == null ? 0 : fn.version;
 		if (stageMemos == null || version == 0)
-			return read(fn.encodedBody(builder), cNativeNames, runtimeSymbols, key);
+			return read(fn.encodedBody(), cNativeNames, runtimeSymbols, key);
 		var memo = stageMemos.contribution(IrProgramAssembler.RUNTIME_NEEDS), known = memo.get(version);
 		if (known == null || known.key != key) {
-			known = read(fn.encodedBody(builder), cNativeNames, runtimeSymbols, key);
+			known = read(fn.encodedBody(), cNativeNames, runtimeSymbols, key);
 			memo.keep(version, known);
 		} else if (stageMemos.checks) {
-			var now = read(fn.encodedBody(builder), cNativeNames, runtimeSymbols, key);
+			var now = read(fn.encodedBody(), cNativeNames, runtimeSymbols, key);
 			if (now.flags != known.flags || now.fastPaths.join(",") != known.fastPaths.join(",")
 				|| now.maps.join(",") != known.maps.join(","))
 				throw new InternalError('--check-reuse: the runtime needs reused for ${fn.name} differ from its body');

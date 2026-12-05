@@ -31,17 +31,14 @@ import compiler.hl.HlCode.HlTypeDef;
 import compiler.hl.lower.HlLower;
 import compiler.ir.analysis.IrReachability;
 import compiler.ir.codec.CanonicalIrCodec;
-import compiler.ir.model.Ir.IrBlock;
-import compiler.ir.model.Ir.IrInstruction;
 import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrTerminator;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.SourceProvenance;
-import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.tools.IrInterpreter;
 import sys.io.File;
 
@@ -115,16 +112,13 @@ class WasmBackendMain {
 				var locals = new compiler.backend.wasm.WasmScalarLocals(fn.encodedBody(), optionalPlan.values.isValue,
 					optionalPlan.physicalFields, optionalPlan.valueType,
 					_ -> 0);
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case ValueInit(out)
-								if (StringTools.startsWith(compiler.ir.model.IrTypeTools.valueObjectName(out.type),
-								compiler.ir.passes.nullability.IrOptionalScalarFlow.WRAPPER)):
-								if (locals.get(out) == null)
-									throw "optional value place still allocates in the Wasm GC scalar clone";
-							default:
-						}
+				for (row in IrRows.of(fn, IrOpcode.ValueInit)) {
+					var out = fn.body.value(fn.body.output(row));
+					if (StringTools.startsWith(compiler.ir.model.IrTypeTools.valueObjectName(out.type),
+						compiler.ir.passes.nullability.IrOptionalScalarFlow.WRAPPER)
+						&& locals.get(out) == null)
+						throw "optional value place still allocates in the Wasm GC scalar clone";
+				}
 			}
 		if (!optionalCloneFound)
 			throw "missing Wasm GC scalar optional call";
@@ -151,17 +145,14 @@ class WasmBackendMain {
 				var locals = new compiler.backend.wasm.WasmScalarLocals(fn.encodedBody(), equalityPlan.values.isValue,
 					equalityPlan.physicalFields, equalityPlan.valueType,
 					_ -> 0);
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case ValueInit(out)
-								if (compiler.ir.model.IrTypeTools.valueObjectName(out.type) == "V"
-								|| StringTools.startsWith(compiler.ir.model.IrTypeTools.valueObjectName(out.type),
-								compiler.ir.passes.nullability.IrOptionalScalarFlow.WRAPPER)):
-								if (locals.get(out) == null)
-									throw "nullable value equality still allocates on Wasm GC";
-							default:
-						}
+				for (row in IrRows.of(fn, IrOpcode.ValueInit)) {
+					var out = fn.body.value(fn.body.output(row)),
+						name = compiler.ir.model.IrTypeTools.valueObjectName(out.type);
+					if ((name == "V"
+						|| StringTools.startsWith(name, compiler.ir.passes.nullability.IrOptionalScalarFlow.WRAPPER))
+						&& locals.get(out) == null)
+						throw "nullable value equality still allocates on Wasm GC";
+				}
 			}
 		if (!equalityClone)
 			throw "missing scalar nullable value equality";
@@ -212,13 +203,8 @@ class WasmBackendMain {
 				foundCopyWork = true;
 				var lowered = compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn, copyObjects, scalarScratch,
 					true);
-				for (block in lowered.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case ValueInit(_):
-								throw "Reading and copying an inline value must not allocate a temporary";
-							default:
-						}
+				if (IrRows.has(lowered, IrOpcode.ValueInit))
+					throw "Reading and copying an inline value must not allocate a temporary";
 			}
 		if (!foundCopyWork)
 			throw "The inline value-copy fixture has no work function";
@@ -234,26 +220,17 @@ class WasmBackendMain {
 		var deepFunction = deep.finish("deep-value-flow", I32, Ordinary),
 			deepResult = compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(deepFunction, copyObjects,
 				scalarScratch, true);
-		for (block in deepResult.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case NewObject(_, _), ValueInit(_), FieldGet(_, _, _), FieldSet(_, _, _):
-						throw "Deep value flow must be scalar-replaced";
-					default:
-				}
+		for (opcode in [IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.FieldGet, IrOpcode.FieldSet])
+			if (IrRows.has(deepResult, opcode))
+				throw "Deep value flow must be scalar-replaced";
 		var fieldReads = 0, holderChecks = 0;
 		for (fn in flatCopies.functions)
 			if (fn.name == Frontend.functionName("read"))
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case FieldGet(_, _,
-								name) if (name == compiler.ir.names.IrReceiverCheck.CHECK_FIELD):
-								holderChecks++;
-							case FieldGet(_, _, _):
-								fieldReads++;
-							default:
-						}
+				for (row in IrRows.of(fn, IrOpcode.FieldGet))
+					if (fn.body.symbol(row).name == compiler.ir.names.IrReceiverCheck.CHECK_FIELD)
+						holderChecks++;
+					else
+						fieldReads++;
 		if (fieldReads != 1 || holderChecks != 1)
 			throw "A nested scalar field read needs one field access and one holder check";
 		var scalarPatchProgram = Frontend.compile("struct V { public var x:Int; } "
@@ -394,25 +371,24 @@ class WasmBackendMain {
 				boxingFunction = fn;
 		if (boxingFunction == null)
 			throw "Primitive boxing fixture is missing its entry function";
-		var markerValue:Null<Int> = null;
-		for (block in boxingFunction.blocks)
-			for (instruction in block.instructions)
-				switch instruction.value {
-					case NewObject(output, "Marker"):
-						markerValue = output.id;
-					default:
-				}
+		var markerValue:Null<Int> = null, boxingBody = boxingFunction.body;
+		for (row in IrRows.of(boxingFunction, IrOpcode.NewObject))
+			if (boxingBody.symbol(row).name == "Marker")
+				markerValue = boxingBody.output(row);
 		var rootsBoxingSafepoint = false;
 		for (point in WasmGcRoots.analyze(boxingFunction))
-			for (block in boxingFunction.blocks)
-				if (block.id == point.block && point.instruction < block.instructions.length)
-					switch block.instructions[point.instruction].value {
-						case ToDyn(_, value) if (value.type == I32
+			for (block in 0...boxingBody.blockCount())
+				if (boxingBody.blockId(block) == point.block) {
+					var rows = IrRows.instructions(boxingFunction, block);
+					if (point.instruction < rows.length) {
+						var row = rows[point.instruction];
+						if (boxingBody.opcode(row) == IrOpcode.ToDyn
+							&& boxingBody.valueType(boxingBody.operand(row, 0)) == I32
 							&& markerValue != null
-							&& point.liveReferences.indexOf(markerValue) >= 0):
+							&& point.liveReferences.indexOf(markerValue) >= 0)
 							rootsBoxingSafepoint = true;
-						default:
 					}
+				}
 		if (!rootsBoxingSafepoint)
 			throw "Primitive ToDyn allocation must be a safepoint that retains live managed references";
 		var callbackRoots = new IrBuilder(),

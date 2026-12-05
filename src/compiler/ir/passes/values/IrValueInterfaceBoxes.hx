@@ -204,7 +204,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
-		var source = fn.encodedBody(derived.builder);
+		var source = fn.encodedBody();
 		if (!changesAny(source, reader))
 			return fn;
 		var body = source.forEditing(derived.builder);

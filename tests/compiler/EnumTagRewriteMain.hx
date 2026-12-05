@@ -1,7 +1,6 @@
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOperands;
 import compiler.ir.model.IrPosition;
 import compiler.ir.passes.enums.IrEnumTagLowering;
 import compiler.ir.passes.enums.IrEnumTagStorage;
@@ -16,17 +15,11 @@ class EnumTagRewriteMain {
 		return b.finish(name, I32, Ordinary);
 	}
 
-	/** Whether two instructions are the same operation on the same value ids. */
-	static function sameInstruction(left:IrInstruction, right:IrInstruction):Bool {
-		if (Type.enumIndex(left) != Type.enumIndex(right))
-			return false;
-		var leftOutput = IrOperands.output(left), rightOutput = IrOperands.output(right);
-		if ((leftOutput == null) != (rightOutput == null) || leftOutput != null && rightOutput != null
-			&& leftOutput.id != rightOutput.id)
-			return false;
-		var leftInputs = IrOperands.inputs(left), rightInputs = IrOperands.inputs(right);
-		return leftInputs.length == rightInputs.length
-			&& [for (index in 0...leftInputs.length) leftInputs[index].id == rightInputs[index].id].indexOf(false) < 0;
+	/** The operation of the first row of `fn` and the value ids it defines and reads, to compare across an edit. */
+	static function firstShape(fn:IrFunction):String {
+		var body = fn.body, row = body.firstRow(0);
+		return body.opcode(row).name() + " " + body.output(row) + " "
+			+ [for (index in 0...body.operandCount(row)) body.operand(row, index)].join(",");
 	}
 
 	static function main():Void {
@@ -38,7 +31,7 @@ class EnumTagRewriteMain {
 			b.add(number, b.constInt(1));
 			b.returnValue(mode);
 			var mixed = b.finish("mixed", Enum("Mode"), Ordinary),
-				scalar = mixed.blocks[0].instructions[0];
+				scalar = firstShape(mixed);
 			p.functions.push(mixed);
 			var descriptor = new IrBuilder();
 			descriptor.returnValue(descriptor.typeValue(Function([Enum("Mode")], Array(Enum("Mode")))));
@@ -57,25 +50,24 @@ class EnumTagRewriteMain {
 			var changed = p.functions[size];
 			if (changed == mixed || changed.arguments[1].id != number.id
 				|| !IrVerifier.sameType(changed.arguments[1].type, I32)
-				|| !sameInstruction(changed.blocks[0].instructions[0].value, scalar.value)
+				|| firstShape(changed) != scalar
 				|| !IrVerifier.sameType(changed.arguments[0].type, EnumTag("Mode")))
 				throw "Tag lowering changed unaffected values or failed to rewrite the changed argument";
-			switch p.functions[size + 1].blocks[0].instructions[0].value {
-				case TypeValue(_, type):
-					if (!IrVerifier.sameType(type, Function([EnumTag("Mode")],
-						Array(EnumTag("Mode"))))) throw "A descriptor-only tag use was skipped";
-				default:
-					throw "Missing descriptor";
-			}
+			var described = p.functions[size + 1].body, descriptorRow = described.firstRow(0);
+			if (described.opcode(descriptorRow) != compiler.ir.model.IrOpcode.TypeValue)
+				throw "Missing descriptor";
+			if (!IrVerifier.sameType(described.typeOperand(descriptorRow),
+				Function([EnumTag("Mode")], Array(EnumTag("Mode")))))
+				throw "A descriptor-only tag use was skipped";
 			IrEnumTagLowering.escapes(p);
 			IrVerifier.verify(p);
 			var escaped = p.functions[size + 2],
 				count = p.functions.length,
-				before = escaped.blocks[0].instructions.copy();
+				before = escaped.body;
 			IrEnumTagLowering.escapes(p);
 			if (p.functions.length != count) throw "Repeated escape lowering duplicated helpers";
-			for (i in 0...before.length) if (escaped.blocks[0].instructions[i]
-				!= before[i]) throw "An already-lowered escape was rebuilt";
+			if (p.functions[size + 2] != escaped || escaped.body != before)
+				throw "An already-lowered escape was rebuilt";
 			if (new compiler.ir.tools.IrInterpreter(p).run() != 42)
 				throw "Selective rewriting changed unrelated execution";
 		}
@@ -99,12 +91,6 @@ class EnumTagRewriteMain {
 			throw "A tags-only program needs no payload eligibility scan";
 
 		var edge = new IrValue(10, "edge", EnumTag("Missing")), output = new IrValue(11, "phi", I32);
-		var instruction = Phi(output, [{block: 0, value: edge}]), seen = 0;
-		IrOperands.anyValue(instruction, value -> {
-			seen++;
-			return false;
-		});
-		if (seen != 2) throw "Value visitor skipped the phi output or its edge use";
 		var bad = new IrBuilder();
 		bad.rowsIn(bad.currentBlock()).phi(output, [{block: 0, value: edge}], IrPosition.generated("test"));
 		bad.returnValue(bad.constInt(42));

@@ -13,8 +13,8 @@ import compiler.ffi.HxiValidator;
 import compiler.ffi.HxiWriter;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.model.Ir.IrCNativeArgumentMode;
-import compiler.ir.model.Ir.IrInstruction;
 import compiler.ir.model.Ir.IrType;
+import compiler.ir.model.IrOpcode;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 import haxe.Int64;
@@ -1137,16 +1137,12 @@ class HxiParserMain {
 		var constantResult = constantCompiler.compile("Main"),
 			folded = false,
 			runtimeRead = false;
-		for (fn in constantResult.ir.functions)
-			for (block in fn.blocks)
-				for (instruction in block.instructions)
-					switch instruction.value {
-						case IrInstruction.ConstInt(_, value) if (value == 20):
-							folded = true;
-						case IrInstruction.GlobalGet(_, _):
-							runtimeRead = true;
-						default:
-					}
+		for (fn in constantResult.ir.functions) {
+			if (IrRows.has(fn, IrOpcode.ConstInt, (body, row) -> body.aux(row) == 20))
+				folded = true;
+			if (IrRows.has(fn, IrOpcode.GlobalGet))
+				runtimeRead = true;
+		}
 		var inlineStorage = false;
 		for (field in constantResult.ir.staticFields)
 			if (field.name.indexOf("LayoutConstants.") >= 0 || field.name.indexOf("FixtureConstants.") >= 0)

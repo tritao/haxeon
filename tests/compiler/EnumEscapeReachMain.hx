@@ -120,14 +120,10 @@ class EnumEscapeReachMain {
 		builder.returnValue(builder.constVoid());
 		program.functions = [builder.finish("main", Void, Ordinary)];
 		compiler.ir.passes.enums.IrEnumTagLowering.escapes(program);
-		var adapted = false;
-		for (block in program.functions[0].blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case Call(_, callTarget, arguments) if (callTarget.name == "__array_user_extension"):
-						adapted = compiler.ir.verify.IrVerifier.sameType(arguments[1].type, Dyn);
-					default:
-				}
+		var adapted = false, body = program.functions[0].body;
+		for (row in IrRows.of(program.functions[0], IrOpcode.Call))
+			if (body.symbol(row).name == "__array_user_extension")
+				adapted = compiler.ir.verify.IrVerifier.sameType(body.valueType(body.operand(row, 1)), Dyn);
 		if (!adapted)
 			throw "An unknown array-prefixed native bypassed tag escape adaptation";
 	}
@@ -148,19 +144,20 @@ class EnumEscapeReachMain {
 		program = compiler.ir.passes.enums.IrClosedEnumTagAbi.run(program);
 		IrArrayFactory.lower(program);
 		var found = false;
-		for (fn in program.functions)
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case Call(out, callTarget, arguments) if (callTarget.name == "__array_alloc_i32"):
-							found = arguments.length == 1
-								&& compiler.ir.verify.IrVerifier.sameType(out.type, Array(I32));
-						case Call(_, callTarget, _) if (callTarget.name == IrArrayFactory.NAME):
-							throw "Logical factory survived allocation emission";
-						case TypeValue(_, _), ToDyn(_, _), SafeCast(_, _):
-							throw "Closed tag allocation acquired a descriptor or erase/cast";
-						default:
-					}
+		for (fn in program.functions) {
+			var body = fn.body;
+			for (row in body.rows())
+				switch body.opcode(row) {
+					case IrOpcode.Call if (body.symbol(row).name == "__array_alloc_i32"):
+						found = body.operandCount(row) == 1
+							&& compiler.ir.verify.IrVerifier.sameType(body.valueType(body.output(row)), Array(I32));
+					case IrOpcode.Call if (body.symbol(row).name == IrArrayFactory.NAME):
+						throw "Logical factory survived allocation emission";
+					case IrOpcode.TypeValue, IrOpcode.ToDyn, IrOpcode.SafeCast:
+						throw "Closed tag allocation acquired a descriptor or erase/cast";
+					default:
+				}
+		}
 		if (!found)
 			throw "Closed tag factory did not emit the I32 allocator";
 	}

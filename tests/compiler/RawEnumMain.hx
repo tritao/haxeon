@@ -90,14 +90,8 @@ class RawEnumMain {
 			throw "Raw interpreter result";
 		var raw32 = Lambda.find(p.functions, f -> f.name == "$raw-enum:Code32:fromRaw");
 		if (raw32 != null) {
-			var branches = 0;
-			for (block in raw32.blocks)
-				switch Needed.present(block.terminator, "block.terminator").value {
-					case Branch(_, _, _):
-						branches++;
-					default:
-				}
-			Sys.println('CODE fromRaw32 $target inline=$inlining blocks=${raw32.blocks.length} conditional-branches=$branches');
+			var branches = IrRows.count(raw32, compiler.ir.model.IrOpcode.Branch);
+			Sys.println('CODE fromRaw32 $target inline=$inlining blocks=${raw32.body.blockCount()} conditional-branches=$branches');
 		}
 		var holder = Lambda.find(p.objects, o -> o.name == "Holder");
 		if (holder == null || holder.fields.length != 1

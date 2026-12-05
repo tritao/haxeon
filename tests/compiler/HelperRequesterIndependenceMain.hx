@@ -43,13 +43,14 @@ class HelperRequesterIndependenceMain {
 			if (StringTools.startsWith(fn.name, "$value$equality:")
 				|| StringTools.startsWith(fn.name, "$enum-equals:")) {
 				var paths:Array<String> = [];
-				for (block in fn.blocks)
-					for (located in block.instructions) {
-						var location = located.provenance.location;
-						var path = location == null ? null : compiler.core.SourceAnchor.at(location.anchor).path;
-						if (path != null && paths.indexOf(path) < 0)
-							paths.push(path);
-					}
+				for (row in fn.body.rows()) {
+					if (fn.body.opcode(row).isTerminator())
+						continue;
+					var location = fn.body.provenance(row).location;
+					var path = location == null ? null : compiler.core.SourceAnchor.at(location.anchor).path;
+					if (path != null && paths.indexOf(path) < 0)
+						paths.push(path);
+				}
 				found.set(fn.name, paths.join("|") + " " + compiler.ir.codec.IrBodyCodec.codeFingerprint(fn));
 			}
 		return found;

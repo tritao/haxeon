@@ -108,7 +108,7 @@ class IrSharedRuntimeCalls {
 				continue;
 			}
 			// Frozen: a rewritten function shares its columns (`IrBody.withAuxes`).
-			fn.encodedBody(builder);
+			fn.encodedBody();
 			var body = fn.freezeBody(builder), calls:Array<SharedCall> = [];
 			rows.resize(0);
 			targets.resize(0);

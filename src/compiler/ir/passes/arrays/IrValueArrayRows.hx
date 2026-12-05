@@ -2,7 +2,6 @@ package compiler.ir.passes.arrays;
 
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
@@ -96,11 +95,9 @@ class IrValueArrayRows {
 	}
 
 	/**
-	 * A function's body for a rewrite that changes it on a copy (`IrBodyBuilder.encode` or a thawed copy of the body it has), so
-	 * the function stays as it was: for a pass run on its own (a test).
+	 * A function's body for a rewrite that changes it on a copy (a thawed copy of its body), so the function stays as it was: for
+	 * a pass run on its own (a test).
 	 */
-	public static function standaloneBody(fn:IrFunction):IrBody {
-		var body = fn.body;
-		return body != null ? body.thaw() : IrBodyBuilder.encode(fn);
-	}
+	public static function standaloneBody(fn:IrFunction):IrBody
+		return fn.body.thaw();
 }

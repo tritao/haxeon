@@ -47,7 +47,7 @@ class IrValueObjectRows extends IrFunctionPass {
 		};
 
 	override public function summarize(fn:IrFunction):Int {
-		var body = fn.encodedBody(builder);
+		var body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -72,7 +72,7 @@ class IrValueObjectRows extends IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (summary != OBJECT_ROWS)
 			return fn;
-		var body = fn.encodedBody(builder), found = false;
+		var body = fn.encodedBody(), found = false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0 && !found) {

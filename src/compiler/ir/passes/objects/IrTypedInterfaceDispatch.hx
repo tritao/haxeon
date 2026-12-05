@@ -459,7 +459,7 @@ class IrTypedInterfaceCalls extends IrFunctionPass {
 			};
 		function isContract(name:String):Bool
 			return reader.read(CONTRACT, name) == 1;
-		var source = fn.encodedBody(builder);
+		var source = fn.encodedBody();
 		if (!IrTypedInterfaceDispatch.rewriteBodyValueCalls(source, isValue, isContract, false))
 			return fn;
 		var body = source.forEditing(builder);

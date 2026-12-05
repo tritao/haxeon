@@ -63,7 +63,7 @@ private class ValueArrayFunctionIndex {
 
 	/** `fn`'s body: the one it is, or its encoding, kept. */
 	public inline function bodyOf(fn:IrFunction):IrBody
-		return fn.encodedBody(builder);
+		return fn.encodedBody();
 
 	function key(type:IrType):Null<String>
 		return switch type {
@@ -316,7 +316,7 @@ class IrValueArrayProgramRewrite {
 	static function encodeAll(program:IrProgram, builder:IrBodyBuilder):Void {
 		for (fn in program.functions)
 			if (fn.body == null)
-				fn.encodedBody(builder);
+				fn.encodedBody();
 	}
 
 	static function nextSlotNamespace(program:IrProgram):Int {

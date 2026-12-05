@@ -51,14 +51,8 @@ class ScalarClosureSelectionMain {
 				throw 'Unrelated closure bodies allocated $bytes bytes; expected less than 12 MiB';
 			if (retained != count)
 				throw "Unrelated closure bodies lost their identity";
-			var redirected = false;
-			for (block in p.functions[2].blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case StaticClosure(_, name) if (name.name == "$scalar-arguments:callee"):
-							redirected = true;
-						default:
-					}
+			var redirected = IrRows.has(p.functions[2], compiler.ir.model.IrOpcode.StaticClosure,
+				(body, row) -> body.symbol(row).name == "$scalar-arguments:callee");
 			if (!redirected)
 				throw "Scalar closure was not redirected";
 			for (i in 3...original.length)

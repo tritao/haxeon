@@ -151,7 +151,7 @@ class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:compiler.ir.reuse.IrFactReader):IrFunction {
-		var body = fn.encodedBody(builder), lowered = fn;
+		var body = fn.encodedBody(), lowered = fn;
 		if (IrArrayFactory.requests(body, name)) {
 			var edited = body.forEditing(builder);
 			if (IrArrayFactory.emit(edited, name))

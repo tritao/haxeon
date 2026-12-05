@@ -39,13 +39,8 @@ class InlinerCycleMain {
 		var result = [];
 		for (fn in program.functions)
 			if (fn.name == name)
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case Call(_, callee, _):
-								result.push(callee.name);
-							default:
-						}
+				for (row in IrRows.of(fn, compiler.ir.model.IrOpcode.Call))
+					result.push(fn.body.symbol(row).name);
 		return result;
 	}
 

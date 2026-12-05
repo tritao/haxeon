@@ -50,7 +50,7 @@ class IrScalarReplacement {
 	 */
 	public static function rewriteBody(fn:IrFunction, objects:IrObjectTable, scratch:IrPassScratch, forcePhis = false,
 			constructFields = false):IrFunction {
-		var builder = scratch.bodyBuilder, body = fn.encodedBody(builder);
+		var builder = scratch.bodyBuilder, body = fn.encodedBody();
 		if (!hasCandidates(body, objects))
 			return fn;
 		var edited = body.forEditing(builder), before = edited.edits;

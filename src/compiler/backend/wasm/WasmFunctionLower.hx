@@ -11,7 +11,6 @@ import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.Ir.IrCNative;
-import compiler.ir.model.Ir.IrTerminator;
 import compiler.ir.model.IrFunction;
 import compiler.ir.cfg.IrSwitch;
 import compiler.backend.wasm.WasmModuleSupport.WasmClosureTypes;

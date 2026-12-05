@@ -52,7 +52,7 @@ class IrOptionalValueFlow {
 			?builder:IrBodyBuilder):Array<IrFunction> {
 		var helpers = new IrOptionalHelpers();
 		for (fn in functions)
-			helpers.scan(fn.encodedBody(builder), null);
+			helpers.scan(fn.encodedBody(), null);
 		return helpers.append(functions, objects);
 	}
 

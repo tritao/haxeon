@@ -4,7 +4,6 @@ import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.SourceProvenance;
-import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.model.SourceProvenance.SourceLocation;
 
 /**
@@ -24,7 +23,7 @@ import compiler.ir.model.SourceProvenance.SourceLocation;
  * `FieldSet`; `MethodCall` as symbol << 1 | terminal receiver); or the start of a run in the int pool: `Phi` one predecessor block
  * per operand, `StaticDataAddress` [count, bytes], `BeginTry` [catch, after, preserve], `EndTry` [catch, preserve], `MakeEnum`
  * [type symbol, constructor], `EnumField` [constructor, field], `Branch` [when true, when false], `Switch` [otherwise, count,
- * targets]. Operands are the instruction's values in the order `IrInstruction` declares them, the output left out.
+ * targets]. Operands are the row's input values, in a fixed order per opcode, the output left out.
  */
 @:allow(compiler.ir.model.IrBodyBuilder)
 @:nullSafety(Strict)
@@ -987,217 +986,9 @@ class IrBody {
 		return null;
 	}
 
-	/** The `IrFunction` this body is the table of, equal to the encoded one (`IrFunctionStateEquality.same`). */
-	public function toFunction():IrFunction {
-		var values:Array<Null<IrValue>> = [];
-		values.resize(valueTypes.length);
-		var arguments = [for (id in argumentIds) valueOf(id, values)];
-		return new IrFunction(name, arguments, IrTypeIds.type(result), decodeBlocks(values), kind,
-			decodeBindings(values),
-			inlineHint, retention);
-	}
-
-	/** The arguments of the function this body is (`IrFunction.ofBody`), which `decodeRest` decodes the rest with. */
+	/** The arguments of the function this body is (`IrFunction.ofBody`), as values. */
 	public function decodeArguments():Array<IrValue>
 		return [for (id in argumentIds) new IrValue(id, valueNames[id], IrTypeIds.type(valueTypes[id]))];
-
-	/** The blocks and bindings of the function this body is, given its arguments as `decodeArguments` made them. */
-	public function decodeRest(arguments:Array<IrValue>):{blocks:Array<IrBlock>, bindings:Array<IrDebugBinding>} {
-		var values:Array<Null<IrValue>> = [];
-		values.resize(valueTypes.length);
-		for (argument in arguments)
-			values[argument.id] = argument;
-		return {blocks: decodeBlocks(values), bindings: decodeBindings(values)};
-	}
-
-	// The last position decoded and its object: consecutive rows mostly share their position.
-	var lastDecodedPosition = -1;
-	var lastDecodedProvenance:Null<SourceProvenance> = null;
-
-	function decodedProvenance(row:Int):SourceProvenance {
-		var id = positions[row], last = lastDecodedProvenance;
-		if (last != null && id == lastDecodedPosition)
-			return last;
-		var made = IrPosition.ofInt(id).provenance();
-		lastDecodedPosition = id;
-		lastDecodedProvenance = made;
-		return made;
-	}
-
-	function decodeBlocks(values:Array<Null<IrValue>>):Array<IrBlock> {
-		var blocks:Array<IrBlock> = [];
-		for (block in 0...blockIds.length) {
-			var instructions:Array<Located<IrInstruction>> = [],
-				terminator = terminatorRow(block),
-				row = blockFirstRows[block];
-			while (row >= 0 && row != terminator) {
-				instructions.push(new Located(decodeInstruction(row, values), decodedProvenance(row)));
-				row = nextRows[row];
-			}
-			var decoded = new IrBlock(blockIds[block], instructions);
-			if (terminator >= 0)
-				decoded.terminator = new Located(decodeTerminator(terminator, values), decodedProvenance(terminator));
-			blocks.push(decoded);
-		}
-		return blocks;
-	}
-
-	function decodeBindings(values:Array<Null<IrValue>>):Array<IrDebugBinding>
-		return [for (index in 0...bindingIdentities.length)
-			{
-				identity: bindingIdentities[index],
-				name: bindingNames[index],
-				value: valueOf(bindingValues[index], values),
-				anchor: bindingAnchors[index],
-				scopeStart: bindingStarts[index],
-				scopeEnd: bindingEnds[index]
-			}];
-
-	/**
-	 * Where `fn` and the function its body decodes to first differ, or null when they are equal: every function the compiler makes
-	 * must have a body (`IrVerifier.prepare` with `CompileOptions.checkIrBody`).
-	 */
-	public static function roundTripDifference(fn:IrFunction):Null<String> {
-		var body:IrBody;
-		try {
-			body = IrBodyBuilder.encode(fn);
-		} catch (error:compiler.core.InternalError) {
-			return 'encoding: ${error.message}';
-		}
-		var layout = body.layoutDifference();
-		if (layout != null)
-			return 'layout: $layout';
-		return compiler.ir.codec.IrFunctionStateEquality.difference(fn, body.toFunction());
-	}
-
-	function valueOf(id:Int, values:Array<Null<IrValue>>):IrValue {
-		var value = values[id];
-		if (value == null) {
-			value = new IrValue(id, valueNames[id], IrTypeIds.type(valueTypes[id]));
-			values[id] = value;
-		}
-		return value;
-	}
-
-	function decodedOperands(row:Int, from:Int, values:Array<Null<IrValue>>):Array<IrValue>
-		return [for (index in operandStarts[row] + from...operandEnds[row]) valueOf(operandPool[index], values)];
-
-	function decodeInstruction(row:Int, values:Array<Null<IrValue>>):IrInstruction {
-		var aux = auxes[row];
-		// Every row of an instruction with an output has one (`endRow`); the others do not read it.
-		inline function out():IrValue {
-			if (outputs[row] < 0)
-				throw new InternalError('IR body row $row has no output');
-			return valueOf(outputs[row], values);
-		}
-		inline function at(index:Int):IrValue
-			return valueOf(operand(row, index), values);
-		return switch opcode(row) {
-			case IrOpcode.Phi: Phi(out(), [for (index in 0...operandCount(row))
-				{
-					block: ints[aux + index], value: at(index)
-				}]);
-			case IrOpcode.ConstVoid: ConstVoid(out());
-			case IrOpcode.ConstInt: ConstInt(out(), aux);
-			case IrOpcode.ConstFloat: ConstFloat(out(), floats[aux]);
-			case IrOpcode.ConstString: ConstString(out(), strings[aux]);
-			case IrOpcode.StaticDataAddress: StaticDataAddress(out(),
-				[for (index in 0...ints[aux]) ints[aux + 1 + index]]);
-			case IrOpcode.PointerOffset: PointerOffset(out(), at(0), at(1));
-			case IrOpcode.MemoryLoad: MemoryLoad(out(), at(0), aux >> 1, aux & 1 == 1);
-			case IrOpcode.MemoryStore: MemoryStore(at(0), at(1), aux);
-			case IrOpcode.ConstBool: ConstBool(out(), aux == 1);
-			case IrOpcode.ConstNull: ConstNull(out());
-			case IrOpcode.TypeValue: TypeValue(out(), IrTypeIds.type(aux));
-			case IrOpcode.ToDyn: ToDyn(out(), at(0));
-			case IrOpcode.IntToFloat: IntToFloat(out(), at(0));
-			case IrOpcode.IntToInt64: IntToInt64(out(), at(0));
-			case IrOpcode.Int64ToInt: Int64ToInt(out(), at(0));
-			case IrOpcode.Int64ToFloat: Int64ToFloat(out(), at(0));
-			case IrOpcode.FloatToInt: FloatToInt(out(), at(0));
-			case IrOpcode.FloatToFloat: FloatToFloat(out(), at(0));
-			case IrOpcode.SafeCast: SafeCast(out(), at(0));
-			case IrOpcode.BeginTry: BeginTry(ints[aux], ints[aux + 1], ints[aux + 2] == 1);
-			case IrOpcode.EndTry: EndTry(ints[aux], ints[aux + 1] == 1);
-			case IrOpcode.Catch: Catch(out());
-			case IrOpcode.GlobalGet: GlobalGet(out(), IrSymbol.at(aux).name);
-			case IrOpcode.TypeDescriptor: TypeDescriptor(out(), IrSymbol.at(aux).name);
-			case IrOpcode.GlobalSet: GlobalSet(IrSymbol.at(aux).name, at(0));
-			case IrOpcode.Add: Add(out(), at(0), at(1));
-			case IrOpcode.Sub: Sub(out(), at(0), at(1));
-			case IrOpcode.Mul: Mul(out(), at(0), at(1));
-			case IrOpcode.Div: Div(out(), at(0), at(1));
-			case IrOpcode.Mod: Mod(out(), at(0), at(1));
-			case IrOpcode.BitAnd: BitAnd(out(), at(0), at(1));
-			case IrOpcode.BitXor: BitXor(out(), at(0), at(1));
-			case IrOpcode.BitOr: BitOr(out(), at(0), at(1));
-			case IrOpcode.ShiftLeft: ShiftLeft(out(), at(0), at(1));
-			case IrOpcode.ShiftRight: ShiftRight(out(), at(0), at(1));
-			case IrOpcode.UnsignedShiftRight: UnsignedShiftRight(out(), at(0), at(1));
-			case IrOpcode.Less: Less(out(), at(0), at(1));
-			case IrOpcode.LessEqual: LessEqual(out(), at(0), at(1));
-			case IrOpcode.Equal: Equal(out(), at(0), at(1));
-			case IrOpcode.UnsignedLess: UnsignedLess(out(), at(0), at(1));
-			case IrOpcode.UnsignedLessEqual: UnsignedLessEqual(out(), at(0), at(1));
-			case IrOpcode.UnsignedDiv: UnsignedDiv(out(), at(0), at(1));
-			case IrOpcode.UnsignedMod: UnsignedMod(out(), at(0), at(1));
-			case IrOpcode.UnsignedToFloat: UnsignedToFloat(out(), at(0));
-			case IrOpcode.Call: Call(out(), IrSymbol.at(aux), decodedOperands(row, 0, values));
-			case IrOpcode.CNativeCall: CNativeCall(out(), IrSymbol.at(aux).name, decodedOperands(row, 0, values));
-			case IrOpcode.StaticClosure: StaticClosure(out(), IrSymbol.at(aux));
-			case IrOpcode.InstanceClosure: InstanceClosure(out(), IrSymbol.at(aux), at(0));
-			case IrOpcode.CallClosure: CallClosure(out(), at(0), decodedOperands(row, 1, values));
-			case IrOpcode.ToVirtual: ToVirtual(out(), at(0));
-			case IrOpcode.Upcast: Upcast(out(), at(0));
-			case IrOpcode.ClassId: ClassId(out(), at(0));
-			case IrOpcode.MethodCall: MethodCall(out(), at(0), IrSymbol.at(aux >> 1).name,
-				decodedOperands(row, 1, values),
-				aux & 1 == 1);
-			case IrOpcode.NewObject: NewObject(out(), IrSymbol.at(aux).name);
-			case IrOpcode.ValueInit: ValueInit(out());
-			case IrOpcode.FieldGet: FieldGet(out(), at(0), IrSymbol.at(aux).name);
-			case IrOpcode.FieldSet: FieldSet(at(0), IrSymbol.at(aux).name, at(1));
-			case IrOpcode.ArrayGet: ArrayGet(out(), at(0), at(1));
-			case IrOpcode.ArraySet: ArraySet(at(0), at(1), at(2));
-			case IrOpcode.ArraySize: ArraySize(out(), at(0));
-			case IrOpcode.IteratorNew: IteratorNew(out(), at(0));
-			case IrOpcode.IteratorHasNext: IteratorHasNext(out(), at(0));
-			case IrOpcode.IteratorNext: IteratorNext(out(), at(0));
-			case IrOpcode.MakeEnum: MakeEnum(out(), IrSymbol.at(ints[aux]).name, ints[aux + 1],
-				decodedOperands(row, 0, values));
-			case IrOpcode.EnumIndex: EnumIndex(out(), at(0));
-			case IrOpcode.EnumField: EnumField(out(), at(0), ints[aux], ints[aux + 1]);
-			case IrOpcode.EnumDynamicBox: Intrinsic(out(), EnumDynamicBox(IrTypeIds.type(aux)),
-				decodedOperands(row, 0, values));
-			case IrOpcode.EnumDynamicView: Intrinsic(out(), EnumDynamicView(IrTypeIds.type(aux)),
-				decodedOperands(row, 0, values));
-			case IrOpcode.EnumTagBox: Intrinsic(out(), EnumTagBox(IrTypeIds.type(aux)),
-				decodedOperands(row, 0, values));
-			case IrOpcode.EnumTagUnbox: Intrinsic(out(), EnumTagUnbox(IrTypeIds.type(aux)),
-				decodedOperands(row, 0, values));
-			case IrOpcode.InlineEnumBox: Intrinsic(out(), InlineEnumBox(IrTypeIds.type(aux)),
-				decodedOperands(row, 0, values));
-			case IrOpcode.InlineEnumUnbox: Intrinsic(out(), InlineEnumUnbox(IrTypeIds.type(aux)),
-				decodedOperands(row, 0, values));
-			default: throw new InternalError('IR body row $row is not an instruction');
-		};
-	}
-
-	function decodeTerminator(row:Int, values:Array<Null<IrValue>>):IrTerminator {
-		var aux = auxes[row];
-		return switch opcode(row) {
-			case IrOpcode.Unreachable: Unreachable;
-			case IrOpcode.Return: Return(valueOf(operand(row, 0), values));
-			case IrOpcode.Throw: Throw(valueOf(operand(row, 0), values));
-			case IrOpcode.Rethrow: Rethrow(valueOf(operand(row, 0), values));
-			case IrOpcode.Jump: Jump(aux);
-			case IrOpcode.Branch: Branch(valueOf(operand(row, 0), values), ints[aux], ints[aux + 1]);
-			case IrOpcode.Switch: Switch(valueOf(operand(row, 0), values),
-				[for (index in 0...ints[aux + 1]) ints[aux + 2 + index]],
-				ints[aux]);
-			default: throw new InternalError('IR body row $row is not a terminator');
-		};
-	}
 }
 
 /** The rows of a body in layout order, block by block, each block's terminator last (`IrBody.rows`). */

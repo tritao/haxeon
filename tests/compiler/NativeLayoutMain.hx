@@ -481,13 +481,8 @@ class NativeLayoutMain {
 	static function hasIntConstant(program:compiler.ir.model.Ir.IrProgram, name:String, value:Int):Bool {
 		for (fn in program.functions)
 			if (fn.name == name)
-				for (block in fn.blocks)
-					for (instruction in block.instructions)
-						switch instruction.value {
-							case compiler.ir.model.Ir.IrInstruction.ConstInt(_, constant) if (constant == value):
-								return true;
-							case _:
-						}
+				if (IrRows.has(fn, compiler.ir.model.IrOpcode.ConstInt, (body, row) -> body.aux(row) == value))
+					return true;
 		return false;
 	}
 

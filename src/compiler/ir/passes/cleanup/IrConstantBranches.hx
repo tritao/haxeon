@@ -39,7 +39,7 @@ class IrConstantBranches extends IrFunctionPass {
 	override public function summarize(fn:IrFunction):Int {
 		if (fn.result != Bool)
 			return NOT_CONSTANT;
-		var body = fn.encodedBody(scratch.bodyBuilder);
+		var body = fn.encodedBody();
 		if (body.blockCount() != 1)
 			return NOT_CONSTANT;
 		var first = body.firstRow(0), last = body.lastRow(0);
@@ -63,7 +63,7 @@ class IrConstantBranches extends IrFunctionPass {
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
-		var source = fn.encodedBody(scratch.bodyBuilder), found = false;
+		var source = fn.encodedBody(), found = false;
 		for (block in 0...source.blockCount())
 			if (folded(source, block, reader) >= 0)
 				found = true;

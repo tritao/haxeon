@@ -583,6 +583,6 @@ fixture of every declaration kind against expected JSON.
 - **Do not build a key or a list to look something up or to iterate once.** A prefix test with `a + "."` per element, a `[x, y]` literal returned
   from a helper that callers only loop over, and a `"len:owner:field"` map key each allocate per call; the census found them at 6.9%, 4.4% and 1.7% of a
   cold build's bytes. Group once and look up by the parts (`IrInlineEnumEligibility`, `IrOptionalFieldStorage`), or give the helper `count`/`at`
-  (`IrOperands`). A callback is no substitute: a closure that captures allocates at each call.
+  (`IrBody.operandCount`/`operand`). A callback is no substitute: a closure that captures allocates at each call.
 - **A new map keyed by a string that a pass fills and a hot loop reads is a candidate for the two rules above**; check a profile share before
   and after (`hlprof-live`, folded stacks), not the wall time of a loaded machine.

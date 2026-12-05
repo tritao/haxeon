@@ -1,5 +1,6 @@
 import compiler.Frontend;
 import compiler.ir.model.Ir.IrType;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.pipeline.IrProgramAssembler;
 
@@ -60,20 +61,19 @@ class NullableStructIrMain {
 			wrote = false;
 		if (copy == null)
 			throw "missing optional field copy";
-		for (block in copy.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case FieldGet(_, _, _):
-						if (wrote)
-							throw "optional copy read a source slot after writing the destination";
-						reads++;
-					case FieldSet(_, _, _):
-						wrote = true;
-						writes++;
-					case NewObject(_, _) | ValueInit(_) | ToDyn(_, _) | Call(_, _, _):
-						throw "optional field copy allocated or called an accessor";
-					default:
-				}
+		for (row in copy.body.rows())
+			switch copy.body.opcode(row) {
+				case IrOpcode.FieldGet:
+					if (wrote)
+						throw "optional copy read a source slot after writing the destination";
+					reads++;
+				case IrOpcode.FieldSet:
+					wrote = true;
+					writes++;
+				case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.ToDyn, IrOpcode.Call:
+					throw "optional field copy allocated or called an accessor";
+				default:
+			}
 		if (reads != 4 || writes != reads)
 			throw 'optional field copy did not snapshot all nested slots: $reads reads, $writes writes';
 		Sys.println("PASS: shared IR retains nullable struct payload types");

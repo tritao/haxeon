@@ -2,7 +2,8 @@
 
 Status: accepted (`COMPILER_DATA_LAYOUT.md` step 7). The user chose a full migration to bodies edited in place, with a
 checkpoint once the inliner stage runs on bodies, where steps 4 to 6 of the migration are decided on measurements.
-Migration step 1 (`IrBody` beside the IR, round trip under `--check-ir-body`) is done. Depends on the ADR 0006 decision
+Migration steps 1 to 6 are done: bodies are the only IR form, and `--check-ir-body` checks the layout of every verified
+body. Depends on the ADR 0006 decision
 about how flat records are declared; see "Both builds".
 
 ## Problem
@@ -200,7 +201,9 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
    single backend, and the object escape rewrite (`IrEnumTagLowering.escapes`, which Wasm's module builders still call)
    goes with it. Besides the Wasm lowerings, the value-array rewrites (`IrValueArrayElementRewrite`,
    `IrValueArrayOptionalRewrite`, `IrValueArrayPlaceRewrite`) and optional scalar flow still rewrite a decoding into new
-   functions, and passes that build helpers as objects (`.blocks`) move to `IrBuilder`'s rows first.
+   functions, and passes that build helpers as objects (`.blocks`) move to `IrBuilder`'s rows first. *Done:* every
+   producer writes rows, the verifier, interpreter and opportunity census read them, and functions compare on their rows
+   (`IrFunctionStateEquality`); the object graph (`IrGraph`) and the object round trip went with the object IR.
 
    *6a. A text form of the IR, for tests* (`IrText`). Without the object IR a pass's test has nothing to write its input in
    or compare its result with: the object twin a body pass was checked against (`IrFunctionStateEquality`) goes with it.

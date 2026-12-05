@@ -272,7 +272,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		while (changed) {
 			changed = false;
 			for (fn in [for (fn in chosen) fn]) {
-				var shape = analysis.analyzeShape(fn.encodedBody(builder));
+				var shape = analysis.analyzeShape(fn.encodedBody());
 				if (shape != shapes.get(fn.name)) {
 					changed = true;
 					if (shape == 0) {
@@ -402,7 +402,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 
 	/** `fn` with its nullable scalars split, or its specialization (`clone`); `fn` itself when nothing changes. */
 	static function rewritten(flow:IrBodyNullableScalars, fn:IrFunction, builder:IrBodyBuilder, clone:Bool):IrFunction {
-		var body = fn.encodedBody(builder);
+		var body = fn.encodedBody();
 		flow.analyze(body, clone);
 		if (!clone && !flow.splits())
 			return fn;

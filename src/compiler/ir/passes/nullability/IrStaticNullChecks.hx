@@ -73,7 +73,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 			builder), functions);
 
 	override public function summarize(fn:IrFunction):Int {
-		var body = fn.encodedBody(builder),
+		var body = fn.encodedBody(),
 			flags = IrInitCalls.stores(fn, builder, stageMemos).relevant ? STORES : 0;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
@@ -108,7 +108,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (summary & READS_STATIC == 0 || reader.read(REACHED, fn.name) == 0)
 			return fn;
-		var body = fn.encodedBody(builder);
+		var body = fn.encodedBody();
 		var origins = staticOrigins(body);
 		var edited:Null<IrBody> = null;
 		for (block in 0...body.blockCount()) {
@@ -165,7 +165,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 				result.push(IrFunctionStages.derived(STAGE, helperName, this, IrFunctionStages.FROM_NAME, stageMemos,
 					builder, _ -> {
 						var made = check(helperName, helper.name, helper.valueType);
-						made.encodedBody(builder);
+						made.encodedBody();
 						made;
 					}));
 		}

@@ -114,7 +114,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 
 	/** `fn`'s body, encoded when it has none; in a compile that keeps no session its objects go. */
 	function bodyOf(fn:IrFunction):IrBody {
-		var body = fn.encodedBody(scratch.bodyBuilder);
+		var body = fn.encodedBody();
 		return body;
 	}
 
@@ -1121,13 +1121,13 @@ class IrClosureUses {
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):IrClosureUses {
 		var version = stageMemos == null ? 0 : fn.version;
 		if (stageMemos == null || version == 0)
-			return read(fn.encodedBody(scratch.bodyBuilder), useCounts);
+			return read(fn.encodedBody(), useCounts);
 		var memo = stageMemos.contribution(IrScalarClosures.USES), known = memo.get(version);
 		if (known == null) {
-			known = read(fn.encodedBody(scratch.bodyBuilder), useCounts);
+			known = read(fn.encodedBody(), useCounts);
 			memo.keep(version, known);
 		} else if (stageMemos.checks) {
-			var now = read(fn.encodedBody(scratch.bodyBuilder), useCounts);
+			var now = read(fn.encodedBody(), useCounts);
 			if (now.events.join(",") != known.events.join(",") || now.names.join(",") != known.names.join(","))
 				throw new InternalError('--check-reuse: the closure uses reused for ${fn.name} differ from its body');
 		}

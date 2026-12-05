@@ -77,7 +77,7 @@ class IrBodyCodec {
 
 	/** The bytes of `fn`'s body, everything it holds. */
 	public static function encode(fn:IrFunction):Bytes
-		return new IrBodyCodec(false).write(bodyOf(fn));
+		return new IrBodyCodec(false).write(fn.encodedBody());
 
 	/** The function these bytes (from `encode`) are, its body frozen. */
 	public static function decode(bytes:Bytes):IrFunction
@@ -94,13 +94,8 @@ class IrBodyCodec {
 	 * lambdas are renamed with it (see `LambdaAlignment`).
 	 */
 	public static function codeFingerprint(fn:IrFunction):String
-		return haxe.crypto.Base64.encode(build.execution.ContentDigest.make(new IrBodyCodec(true).write(bodyOf(fn))));
-
-	/** `fn`'s body, or its objects encoded for this read alone: a function made of objects keeps no body a reader made. */
-	static function bodyOf(fn:IrFunction):IrBody {
-		var known = fn.body;
-		return known != null ? known : IrBodyBuilder.encode(fn);
-	}
+		return haxe.crypto.Base64
+			.encode(build.execution.ContentDigest.make(new IrBodyCodec(true).write(fn.encodedBody())));
 
 	final fingerprint:Bool;
 	final sections:Array<Array<Int>> = [for (_ in 0...SECTIONS)[]];

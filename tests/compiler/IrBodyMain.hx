@@ -1,16 +1,22 @@
+import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
+import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrValueId;
 import compiler.ir.model.SourceProvenance;
-import compiler.ir.model.SourceProvenance.Located;
+
+/** A row written into a body's selected block at a position. */
+typedef RowWriter = (rows:IrBodyBuilder, at:IrPosition) -> Void;
 
 /**
- * Every instruction and terminator kind round-trips through an `IrBody`, and the body's accessors read what was encoded. The
- * passes over bodies give what their object versions give.
+ * A row of every opcode is written to an `IrBody`, whose layout is sound, whose accessors read what was written and which
+ * survives the codec. Edits keep the layout sound, and the passes over bodies edit soundly.
  */
 class IrBodyMain {
 	static var nextId = 0;
@@ -18,11 +24,14 @@ class IrBodyMain {
 	static function value(name:String, type:IrType):IrValue
 		return new IrValue(nextId++, name, type);
 
+	static inline function symbol(name:String):Int
+		return IrSymbol.of(name).id;
+
 	static function main():Void {
 		var file = new compiler.core.Source.SourceFile("test.hx", "first\nsecond");
-		var user = SourceProvenance.user(file.span(0, 5)),
-			other = SourceProvenance.user(file.span(6, 12)),
-			generated = SourceProvenance.generated("test");
+		var user = IrPosition.of(SourceProvenance.user(file.span(0, 5))),
+			other = IrPosition.of(SourceProvenance.user(file.span(6, 12))),
+			generated = IrPosition.generated("test");
 		var a = value("a", I32),
 			b = value("b", I32),
 			f = value("f", F64),
@@ -33,150 +42,148 @@ class IrBodyMain {
 			arr = value("arr", Array(I32)),
 			e = value("e", Enum("Shape")),
 			closure = value("closure", Function([I32], I32));
-		var instructions:Array<IrInstruction> = [
-			ConstVoid(value("void", Void)),
-			ConstInt(value("int", I32), -7),
-			ConstFloat(value("float", F64), 1.5),
-			ConstFloat(value("negativeZero", F64), -0.0),
-			ConstFloat(value("nan", F64), Math.NaN),
-			ConstString(value("string", Bytes), "text"),
-			StaticDataAddress(value("data", RawPtr), [0, 255, 7]),
-			StaticDataAddress(value("empty", RawPtr), []),
-			PointerOffset(value("offset", RawPtr), p, a),
-			MemoryLoad(value("load", I32), p, 4, true),
-			MemoryLoad(value("unsigned", I32), p, 2, false),
-			MemoryStore(p, a, 8),
-			ConstBool(value("yes", Bool), true),
-			ConstBool(value("no", Bool), false),
-			ConstNull(value("null", Dyn)),
-			TypeValue(value("type", TypeRef), Nullable(Array(Obj("Point")))),
-			ToDyn(value("toDyn", Dyn), a),
-			IntToFloat(value("toFloat", F64), a),
-			IntToInt64(long, a),
-			Int64ToInt(value("lowWord", I32), long),
-			Int64ToFloat(value("longToFloat", F64), long),
-			FloatToInt(value("toInt", I32), f),
-			FloatToFloat(value("toSingle", F32), f),
-			SafeCast(value("cast", Obj("Point")), d),
-			BeginTry(2, 3, true),
-			EndTry(2, false),
-			Catch(value("caught", Dyn)),
-			GlobalGet(value("global", I32), "Main.counter"),
-			TypeDescriptor(value("descriptor", Obj("runtime.TypeDescriptor")), "Main"),
-			GlobalSet("Main.counter", a),
-			Add(value("add", I32), a, b),
-			Sub(value("sub", I32), a, b),
-			Mul(value("mul", I32), a, b),
-			Div(value("div", F64), f, f),
-			Mod(value("mod", I32), a, b),
-			BitAnd(value("and", I32), a, b),
-			BitXor(value("xor", I32), a, b),
-			BitOr(value("or", I32), a, b),
-			ShiftLeft(value("shl", I32), a, b),
-			ShiftRight(value("shr", I32), a, b),
-			UnsignedShiftRight(value("ushr", I32), a, b),
-			Less(value("less", Bool), a, b),
-			LessEqual(value("lessEqual", Bool), a, b),
-			Equal(value("equal", Bool), a, b),
-			UnsignedLess(value("unsignedLess", Bool), a, b),
-			UnsignedLessEqual(value("unsignedLessEqual", Bool), a, b),
-			UnsignedDiv(value("unsignedDiv", I32), a, b),
-			UnsignedMod(value("unsignedMod", I32), a, b),
-			UnsignedToFloat(value("unsignedToFloat", F64), long),
-			Call(value("call", I32), IrSymbol.of("Main.f"), [a, b]),
-			Call(value("noArguments", Void), IrSymbol.of("Main.g"), []),
-			CNativeCall(value("native", I32), "c_add", [a, b]),
-			StaticClosure(value("static", Function([I32], I32)), IrSymbol.of("Main.f")),
-			InstanceClosure(value("bound", Function([], I32)), IrSymbol.of("Point.get"), o),
-			CallClosure(value("called", I32), closure, [a]),
-			ToVirtual(value("virtual", Virtual("V")), o),
-			Upcast(value("upcast", Obj("Base")), o),
-			ClassId(value("classId", I32), o),
-			MethodCall(value("method", I32), o, "get", [a], false),
-			MethodCall(value("terminal", I32), o, "take", [], true),
-			NewObject(value("object", Obj("Point")), "Point"),
-			ValueInit(value("init", Obj("Point"))),
-			FieldGet(value("field", I32), o, "x"),
-			FieldSet(o, "x", a),
-			ArrayGet(value("element", I32), arr, a),
-			ArraySet(arr, a, b),
-			ArraySize(value("size", I32), arr),
-			IteratorNew(value("iterator", Iterator(I32)), arr),
-			IteratorHasNext(value("hasNext", Bool), value("it", Iterator(I32))),
-			IteratorNext(value("next", I32), value("it2", Iterator(I32))),
-			MakeEnum(value("circle", Enum("Shape")), "Shape", 1, [f]),
-			MakeEnum(value("none", Enum("Shape")), "Shape", 0, []),
-			EnumIndex(value("index", I32), e),
-			EnumField(value("radius", F64), e, 1, 0),
-			Intrinsic(value("box", Dyn), EnumDynamicBox(Enum("Shape")), [e]),
-			Intrinsic(value("view", Enum("Shape")), EnumDynamicView(Enum("Shape")), [d]),
-			Intrinsic(value("tagBox", Dyn), EnumTagBox(EnumTag("Color")), [a]),
-			Intrinsic(value("tagUnbox", EnumTag("Color")), EnumTagUnbox(EnumTag("Color")), [d]),
-			Intrinsic(value("inlineBox", Enum("Shape")), InlineEnumBox(Enum("Shape")), [o]),
-			Intrinsic(value("inlineUnbox", Obj("ShapeValue")), InlineEnumUnbox(Enum("Shape")), [e])
+		var instructions:Array<RowWriter> = [
+			(rows, at) -> rows.plain(IrOpcode.ConstVoid, value("void", Void), 0, at),
+			(rows, at) -> rows.plain(IrOpcode.ConstInt, value("int", I32), -7, at),
+			(rows, at) -> rows.constFloat(value("float", F64), 1.5, at),
+			(rows, at) -> rows.constFloat(value("negativeZero", F64), -0.0, at),
+			(rows, at) -> rows.constFloat(value("nan", F64), Math.NaN, at),
+			(rows, at) -> rows.constString(value("string", Bytes), "text", at),
+			(rows, at) -> rows.staticDataAddress(value("data", RawPtr), [0, 255, 7], at),
+			(rows, at) -> rows.staticDataAddress(value("empty", RawPtr), [], at),
+			(rows, at) -> rows.binary(IrOpcode.PointerOffset, value("offset", RawPtr), p, a, at),
+			(rows, at) -> rows.unaryAux(IrOpcode.MemoryLoad, value("load", I32), p, 4 << 1 | 1, at),
+			(rows, at) -> rows.unaryAux(IrOpcode.MemoryLoad, value("unsigned", I32), p, 2 << 1, at),
+			(rows, at) -> rows.store(IrOpcode.MemoryStore, [p, a], 8, at),
+			(rows, at) -> rows.plain(IrOpcode.ConstBool, value("yes", Bool), 1, at),
+			(rows, at) -> rows.plain(IrOpcode.ConstBool, value("no", Bool), 0, at),
+			(rows, at) -> rows.plain(IrOpcode.ConstNull, value("null", Dyn), 0, at),
+			(rows, at) -> rows.plain(IrOpcode.TypeValue, value("type", TypeRef),
+				IrTypeIds.id(Nullable(Array(Obj("Point")))), at),
+			(rows, at) -> rows.unary(IrOpcode.ToDyn, value("toDyn", Dyn), a, at),
+			(rows, at) -> rows.unary(IrOpcode.IntToFloat, value("toFloat", F64), a, at),
+			(rows, at) -> rows.unary(IrOpcode.IntToInt64, long, a, at),
+			(rows, at) -> rows.unary(IrOpcode.Int64ToInt, value("lowWord", I32), long, at),
+			(rows, at) -> rows.unary(IrOpcode.Int64ToFloat, value("longToFloat", F64), long, at),
+			(rows, at) -> rows.unary(IrOpcode.FloatToInt, value("toInt", I32), f, at),
+			(rows, at) -> rows.unary(IrOpcode.FloatToFloat, value("toSingle", F32), f, at),
+			(rows, at) -> rows.unary(IrOpcode.SafeCast, value("cast", Obj("Point")), d, at),
+			(rows, at) -> rows.beginTry(2, 3, true, at),
+			(rows, at) -> rows.endTry(2, false, at),
+			(rows, at) -> rows.plain(IrOpcode.Catch, value("caught", Dyn), 0, at),
+			(rows, at) -> rows.plain(IrOpcode.GlobalGet, value("global", I32), symbol("Main.counter"), at),
+			(rows, at) -> rows.plain(IrOpcode.TypeDescriptor, value("descriptor", Obj("runtime.TypeDescriptor")),
+				symbol("Main"), at),
+			(rows, at) -> rows.store(IrOpcode.GlobalSet, [a], symbol("Main.counter"), at),
+			(rows, at) -> rows.binary(IrOpcode.Add, value("add", I32), a, b, at),
+			(rows, at) -> rows.binary(IrOpcode.Sub, value("sub", I32), a, b, at),
+			(rows, at) -> rows.binary(IrOpcode.Mul, value("mul", I32), a, b, at),
+			(rows, at) -> rows.binary(IrOpcode.Div, value("div", F64), f, f, at),
+			(rows, at) -> rows.binary(IrOpcode.Mod, value("mod", I32), a, b, at),
+			(rows, at) -> rows.binary(IrOpcode.BitAnd, value("and", I32), a, b, at),
+			(rows, at) -> rows.binary(IrOpcode.BitXor, value("xor", I32), a, b, at),
+			(rows, at) -> rows.binary(IrOpcode.BitOr, value("or", I32), a, b, at),
+			(rows, at) -> rows.binary(IrOpcode.ShiftLeft, value("shl", I32), a, b, at),
+			(rows, at) -> rows.binary(IrOpcode.ShiftRight, value("shr", I32), a, b, at),
+			(rows, at) -> rows.binary(IrOpcode.UnsignedShiftRight, value("ushr", I32), a, b, at),
+			(rows, at) -> rows.binary(IrOpcode.Less, value("less", Bool), a, b, at),
+			(rows, at) -> rows.binary(IrOpcode.LessEqual, value("lessEqual", Bool), a, b, at),
+			(rows, at) -> rows.binary(IrOpcode.Equal, value("equal", Bool), a, b, at),
+			(rows, at) -> rows.binary(IrOpcode.UnsignedLess, value("unsignedLess", Bool), a, b, at),
+			(rows, at) -> rows.binary(IrOpcode.UnsignedLessEqual, value("unsignedLessEqual", Bool), a, b, at),
+			(rows, at) -> rows.binary(IrOpcode.UnsignedDiv, value("unsignedDiv", I32), a, b, at),
+			(rows, at) -> rows.binary(IrOpcode.UnsignedMod, value("unsignedMod", I32), a, b, at),
+			(rows, at) -> rows.unary(IrOpcode.UnsignedToFloat, value("unsignedToFloat", F64), long, at),
+			(rows, at) -> rows.call(IrOpcode.Call, value("call", I32), null, [a, b], symbol("Main.f"), at),
+			(rows, at) -> rows.call(IrOpcode.Call, value("noArguments", Void), null, [], symbol("Main.g"), at),
+			(rows, at) -> rows.call(IrOpcode.CNativeCall, value("native", I32), null, [a, b], symbol("c_add"), at),
+			(rows, at) -> rows.plain(IrOpcode.StaticClosure, value("static", Function([I32], I32)), symbol("Main.f"),
+				at),
+			(rows, at) -> rows.unaryAux(IrOpcode.InstanceClosure, value("bound", Function([], I32)), o,
+				symbol("Point.get"), at),
+			(rows, at) -> rows.call(IrOpcode.CallClosure, value("called", I32), closure, [a], 0, at),
+			(rows, at) -> rows.unary(IrOpcode.ToVirtual, value("virtual", Virtual("V")), o, at),
+			(rows, at) -> rows.unary(IrOpcode.Upcast, value("upcast", Obj("Base")), o, at),
+			(rows, at) -> rows.unary(IrOpcode.ClassId, value("classId", I32), o, at),
+			(rows, at) -> rows.methodCall(value("method", I32), o, "get", [a], false, at),
+			(rows, at) -> rows.methodCall(value("terminal", I32), o, "take", [], true, at),
+			(rows, at) -> rows.plain(IrOpcode.NewObject, value("object", Obj("Point")), symbol("Point"), at),
+			(rows, at) -> rows.plain(IrOpcode.ValueInit, value("init", Obj("Point")), 0, at),
+			(rows, at) -> rows.unaryAux(IrOpcode.FieldGet, value("field", I32), o, symbol("x"), at),
+			(rows, at) -> rows.store(IrOpcode.FieldSet, [o, a], symbol("x"), at),
+			(rows, at) -> rows.binary(IrOpcode.ArrayGet, value("element", I32), arr, a, at),
+			(rows, at) -> rows.store(IrOpcode.ArraySet, [arr, a, b], 0, at),
+			(rows, at) -> rows.unary(IrOpcode.ArraySize, value("size", I32), arr, at),
+			(rows, at) -> rows.unary(IrOpcode.IteratorNew, value("iterator", Iterator(I32)), arr, at),
+			(rows, at) -> rows.unary(IrOpcode.IteratorHasNext, value("hasNext", Bool), value("it", Iterator(I32)), at),
+			(rows, at) -> rows.unary(IrOpcode.IteratorNext, value("next", I32), value("it2", Iterator(I32)), at),
+			(rows, at) -> rows.makeEnum(value("circle", Enum("Shape")), "Shape", 1, [f], at),
+			(rows, at) -> rows.makeEnum(value("none", Enum("Shape")), "Shape", 0, [], at),
+			(rows, at) -> rows.unary(IrOpcode.EnumIndex, value("index", I32), e, at),
+			(rows, at) -> rows.enumField(value("radius", F64), e, 1, 0, at),
+			(rows, at) -> rows.intrinsic(value("box", Dyn), EnumDynamicBox(Enum("Shape")), [e], at),
+			(rows, at) -> rows.intrinsic(value("view", Enum("Shape")), EnumDynamicView(Enum("Shape")), [d], at),
+			(rows, at) -> rows.intrinsic(value("tagBox", Dyn), EnumTagBox(EnumTag("Color")), [a], at),
+			(rows, at) -> rows.intrinsic(value("tagUnbox", EnumTag("Color")), EnumTagUnbox(EnumTag("Color")), [d], at),
+			(rows, at) -> rows.intrinsic(value("inlineBox", Enum("Shape")), InlineEnumBox(Enum("Shape")), [o], at),
+			(rows, at) -> rows.intrinsic(value("inlineUnbox", Obj("ShapeValue")), InlineEnumUnbox(Enum("Shape")), [e],
+				at)
 		];
-		var phi = value("phi", I32);
-		var entry = new IrBlock(0);
-		entry.instructions.push(new Located(Phi(phi, [{block: 1, value: a}, {block: 2, value: b}]), user));
+		var terminators:Array<RowWriter> = [
+			(rows, at) -> rows.row(IrOpcode.Unreachable, -1, 0, at),
+			(rows, at) -> rows.store(IrOpcode.Return, [a], 0, at),
+			(rows, at) -> rows.store(IrOpcode.Throw, [d], 0, at),
+			(rows, at) -> rows.store(IrOpcode.Rethrow, [d], 0, at),
+			(rows, at) -> rows.jump(0, at),
+			(rows, at) -> rows.switchOn(a, [3, 4, 5], 6, at)
+		];
+		var phi = value("phi", I32), rows = new IrBodyBuilder();
+		for (argument in [a, b, f, o, d, p, arr, e, closure])
+			rows.addArgument(IrValueId.of(rows.value(argument)));
+		rows.beginBlock(0);
+		rows.phi(phi, [{block: 1, value: a}, {block: 2, value: b}], user);
 		for (index in 0...instructions.length)
-			entry.instructions.push(new Located(instructions[index],
-				index % 3 == 0 ? user : index % 3 == 1 ? other : generated));
-		entry.terminator = new Located(Branch(value("condition", Bool), 1, 2), user);
-		var terminators:Array<IrTerminator> = [
-			Unreachable,
-			Return(a),
-			Throw(d),
-			Rethrow(d),
-			Jump(0),
-			Switch(a, [3, 4, 5], 6)
-		];
-		var blocks = [entry];
+			instructions[index](rows, index % 3 == 0 ? user : index % 3 == 1 ? other : generated);
+		rows.branch(value("condition", Bool), 1, 2, user);
 		for (index in 0...terminators.length) {
-			var block = new IrBlock(10 + index);
-			block.terminator = new Located(terminators[index], generated);
-			blocks.push(block);
+			rows.beginBlock(1 + index);
+			terminators[index](rows, generated);
 		}
-		var open = new IrBlock(20);
-		open.instructions.push(new Located(ConstInt(value("pending", I32), 1), user));
-		blocks.push(open);
-		blocks.push(new IrBlock(21));
-		var fn = new IrFunction("Main.probe", [a, b, f, o, d, p, arr, e, closure], I32, blocks,
-			ClosureAdapter(Function([I32], I32), Function([Dyn], Dyn)), [
-				{
-					identity: "local:a",
-					name: "a",
-					value: a,
-					anchor: compiler.core.SourceAnchor.file("test.hx"),
-					scopeStart: 0,
-					scopeEnd: 5
-				},
-				{
-					identity: "local:phi",
-					name: "phi",
-					value: phi,
-					anchor: compiler.core.SourceAnchor.file("test.hx"),
-					scopeStart: 6,
-					scopeEnd: 12
-				}
-			], true, Keep);
+		// A block left open and one with no rows.
+		rows.beginBlock(7);
+		rows.plain(IrOpcode.ConstInt, value("pending", I32), 1, user);
+		rows.beginBlock(8);
+		for (entry in [
+			{identity: "local:a", value: a, start: 0, end: 5},
+			{identity: "local:phi", value: phi, start: 6, end: 12}
+		])
+			rows.binding({
+				identity: entry.identity,
+				name: entry.value.name,
+				value: entry.value,
+				anchor: compiler.core.SourceAnchor.file("test.hx"),
+				scopeStart: entry.start,
+				scopeEnd: entry.end
+			});
+		var fn = IrFunction.ofOwnedBody(rows.finish("Main.probe",
+			ClosureAdapter(Function([I32], I32), Function([Dyn], Dyn)), I32,
+			true, Keep));
 		check(fn);
-		var opcodes:Map<Int, Bool> = [];
-		var body = IrBodyBuilder.encode(fn);
+		var opcodes:Map<Int, Bool> = [], body = fn.body, blockTotal = 9;
 		for (row in 0...body.rowLimit())
 			opcodes.set(body.opcode(row), true);
-		for (opcode in 0...compiler.ir.model.IrOpcode.COUNT)
+		for (opcode in 0...IrOpcode.COUNT)
 			if (!opcodes.exists(opcode))
 				throw 'The test covers no row with opcode $opcode';
-		expect(body.blockCount() == blocks.length, "block count");
-		expect(body.blockId(1) == 10 && body.terminatorRow(blocks.length - 2) == -1
-			&& body.firstRow(blocks.length - 1) == -1
-			&& body.terminatorRow(blocks.length - 1) == -1, "blocks without terminators");
+		expect(body.blockCount() == blockTotal, "block count");
+		expect(body.blockId(1) == 1 && body.terminatorRow(blockTotal - 2) == -1 && body.firstRow(blockTotal - 1) == -1
+			&& body.terminatorRow(blockTotal - 1) == -1, "blocks without terminators");
 		var branch = body.terminatorRow(0);
-		expect(body.opcode(branch) == compiler.ir.model.IrOpcode.Branch && body.successorCount(branch) == 2
+		expect(body.opcode(branch) == IrOpcode.Branch && body.successorCount(branch) == 2
 			&& body.successor(branch, 0) == 1
 			&& body.successor(branch, 1) == 2, "branch successors");
 		var switchRow = body.terminatorRow(6);
-		expect(body.opcode(switchRow) == compiler.ir.model.IrOpcode.Switch && body.successorCount(switchRow) == 4
+		expect(body.opcode(switchRow) == IrOpcode.Switch && body.successorCount(switchRow) == 4
 			&& body.successor(switchRow, 2) == 5 && body.successor(switchRow, 3) == 6, "switch successors");
 		expect(body.definingRow(IrValueId.of(phi.id)) == 0 && body.definingRow(IrValueId.of(a.id)) == -1,
 			"defining rows");
@@ -186,22 +193,23 @@ class IrBodyMain {
 			"phi inputs");
 		var methodRow = -1, row = body.firstRow(0);
 		while (row >= 0 && methodRow < 0) {
-			if (body.opcode(row) == compiler.ir.model.IrOpcode.MethodCall)
+			if (body.opcode(row) == IrOpcode.MethodCall)
 				methodRow = row;
 			row = body.nextRow(row);
 		}
 		expect(body.symbol(methodRow).name == "get" && body.operand(methodRow, 0) == IrValueId.of(o.id), "method call");
 		edits(body);
-		// A function with no blocks, no arguments and a second value table round-trips too.
-		nextId = 0;
-		check(new IrFunction("Main.empty", [], Void, [], Ordinary));
-		// The check catches a value whose id carries two types: one column cannot hold both.
-		var clash = new IrBlock(0);
-		clash.instructions.push(new Located(ConstInt(new IrValue(0, "x", I32), 1), user));
-		clash.terminator = new Located(Return(new IrValue(0, "x", I64)), user);
-		if (IrBody.roundTripDifference(new IrFunction("Main.clash", [], I32, [clash], Ordinary)) == null)
-			throw "A value id with two types must not round-trip";
-		// The pipeline's round trip is its own option, off by default, and implies verification.
+		// A function with no blocks and no arguments survives the codec too.
+		check(IrFunction.ofOwnedBody(new IrBodyBuilder().finish("Main.empty", Ordinary, Void, false, Reachable)));
+		// One value column cannot hold two types: a builder given a value id with a second type refuses it.
+		var clash = new IrBodyBuilder(), refused = false;
+		clash.value(new IrValue(0, "x", I32));
+		try
+			clash.value(new IrValue(0, "x", I64))
+		catch (_:compiler.core.InternalError)
+			refused = true;
+		expect(refused, "a value id with two types is refused");
+		// The pipeline's body check is its own option, off by default, and implies verification.
 		var options = compiler.CompileOptions.fromArguments(["--no-verify-ir", "--check-ir-body"]);
 		expect(!new compiler.CompileOptions().checkIrBody, "the body check is off by default");
 		bodyPasses();
@@ -209,64 +217,107 @@ class IrBodyMain {
 			"the body check as a flag");
 	}
 
-	static function block(id:Int, instructions:Array<IrInstruction>, terminator:Null<IrTerminator>):IrBlock {
-		var where = SourceProvenance.generated("body-pass-test"), result = new IrBlock(id);
-		for (instruction in instructions)
-			result.instructions.push(new Located(instruction, where));
-		if (terminator != null)
-			result.terminator = new Located(terminator, where);
-		return result;
+	// Rows of the functions the passes are tried on.
+
+	static function constInt(out:IrValue, number:Int):RowWriter
+		return (rows, at) -> rows.plain(IrOpcode.ConstInt, out, number, at);
+
+	static function constBool(out:IrValue, flag:Bool):RowWriter
+		return (rows, at) -> rows.plain(IrOpcode.ConstBool, out, flag ? 1 : 0, at);
+
+	static function constFloat(out:IrValue, number:Float):RowWriter
+		return (rows, at) -> rows.constFloat(out, number, at);
+
+	static function binary(opcode:IrOpcode, out:IrValue, left:IrValue, right:IrValue):RowWriter
+		return (rows, at) -> rows.binary(opcode, out, left, right, at);
+
+	static function call(out:IrValue, name:String, arguments:Array<IrValue>):RowWriter
+		return (rows, at) -> rows.call(IrOpcode.Call, out, null, arguments, symbol(name), at);
+
+	static function fieldGet(out:IrValue, object:IrValue, field:String):RowWriter
+		return (rows, at) -> rows.unaryAux(IrOpcode.FieldGet, out, object, symbol(field), at);
+
+	static function fieldSet(object:IrValue, field:String, stored:IrValue):RowWriter
+		return (rows, at) -> rows.store(IrOpcode.FieldSet, [object, stored], symbol(field), at);
+
+	static function valueInit(out:IrValue):RowWriter
+		return (rows, at) -> rows.plain(IrOpcode.ValueInit, out, 0, at);
+
+	static function phi(out:IrValue, inputs:Array<IrPhiInput>):RowWriter
+		return (rows, at) -> rows.phi(out, inputs, at);
+
+	static function returns(result:IrValue):RowWriter
+		return (rows, at) -> rows.store(IrOpcode.Return, [result], 0, at);
+
+	static function jump(target:Int):RowWriter
+		return (rows, at) -> rows.jump(target, at);
+
+	static function branch(condition:IrValue, whenTrue:Int, whenFalse:Int):RowWriter
+		return (rows, at) -> rows.branch(condition, whenTrue, whenFalse, at);
+
+	/** A row written at another position than the others. */
+	static function from(reason:String, @:escaping write:RowWriter):RowWriter
+		return (rows, _) -> write(rows, IrPosition.generated(reason));
+
+	/** The function `name` of `arguments` and `blocks`, each an id and its rows in order, the compiler generated for a test. */
+	static function built(name:String, arguments:Array<IrValue>, result:IrType, blocks:Array<{
+		id:Int,
+		rows:Array<RowWriter>
+	}>):IrFunction {
+		var rows = new IrBodyBuilder(), where = IrPosition.generated("body-pass-test");
+		for (argument in arguments)
+			rows.addArgument(IrValueId.of(rows.value(argument)));
+		for (block in blocks) {
+			rows.beginBlock(block.id);
+			for (write in block.rows)
+				write(rows, where);
+		}
+		return IrFunction.ofOwnedBody(rows.finish(name, Ordinary, result, false, Reachable));
 	}
 
 	/**
-	 * Runs a pass on `fn`'s body, which it must change. The edited body keeps a sound layout, and freezes to a compacted copy that
-	 * decodes to the same function.
+	 * Runs a pass on a copy of `fn`'s body, which it must change. The edited body keeps a sound layout, and freezes to a compacted
+	 * copy with the same rows.
 	 */
 	static function editsSoundly(what:String, fn:IrFunction,
 			bodyPass:(IrBody, compiler.ir.model.IrPassScratch) -> Bool):IrFunction {
-		var scratch = new compiler.ir.model.IrPassScratch(), body = IrBodyBuilder.encode(fn);
+		var scratch = new compiler.ir.model.IrPassScratch(), body = fn.body.thaw();
 		if (!bodyPass(body, scratch))
 			throw 'IrBody: the $what test function must change';
 		var layout = body.layoutDifference();
 		if (layout != null)
 			throw 'IrBody: $what left a broken layout: $layout';
-		var edited = body.toFunction(), frozen = body.freeze(true, scratch.bodyBuilder);
+		var frozen = body.freeze(true, scratch.bodyBuilder);
 		if (frozen == body || !frozen.frozen || frozen.layoutDifference() != null
-			|| IrFunctionStateEquality.difference(edited, frozen.toFunction()) != null)
+			|| !IrFunctionStateEquality.sameBodies(body, frozen))
 			throw 'IrBody: $what: the frozen body must be a compacted copy equal to the edited one';
-		return edited;
-	}
-
-	static function instructionCount(fn:IrFunction):Int {
-		var count = 0;
-		for (block in fn.blocks)
-			count += block.instructions.length;
-		return count;
+		return IrFunction.ofBody(frozen);
 	}
 
 	/** A thaw of a frozen body shares its columns until its first edit, which leaves the frozen body as it was. */
 	static function sharedThaw(fn:IrFunction):Void {
-		var frozen = IrBodyBuilder.encode(fn).freeze(false);
+		var before = IrBodyCodec.encode(fn), frozen = fn.body.freeze(false);
 		var copy = frozen.thaw(), untouched = frozen.thaw();
-		if (copy.edited || IrFunctionStateEquality.difference(fn, untouched.toFunction()) != null)
+		inline function same(body:IrBody):Bool
+			return IrBodyCodec.encode(IrFunction.ofOwnedBody(body)).compare(before) == 0;
+		if (copy.edited || !same(untouched))
 			throw 'IrBody: a thaw must read as the body it was thawed from';
 		copy.removeRow(0, copy.firstRow(0));
-		if (IrFunctionStateEquality.difference(fn, frozen.toFunction()) != null
-			|| IrFunctionStateEquality.difference(fn, untouched.toFunction()) != null)
+		if (!same(frozen) || !same(untouched))
 			throw 'IrBody: an edit of a thaw changed the frozen body or another thaw of it';
-		if (IrFunctionStateEquality.difference(fn, copy.toFunction()) == null)
+		if (same(copy))
 			throw 'IrBody: the edit of a thaw must change it';
 	}
 
 	/**
 	 * Rows made or copied here and linked before, after or into new blocks; a block's tail moved to another. The layout stays
-	 * sound and the decoded function has the rows where they were linked.
+	 * sound and the rows are where they were linked.
 	 */
 	static function construction(body:IrBody):Void {
-		var where = compiler.ir.model.IrPosition.generated("construction-test"), int = body.typeId(I32);
+		var where = IrPosition.generated("construction-test"), int = body.typeId(I32);
 		var made = body.newValue("made", int);
 		body.beginRow();
-		var row = body.endRow(compiler.ir.model.IrOpcode.ConstInt, made, 42, where);
+		var row = body.endRow(IrOpcode.ConstInt, made, 42, where);
 		var first = body.firstRow(0);
 		body.linkBefore(0, body.nextRow(first), row);
 		expect(body.nextRow(first) == row && body.definingRow(made) == row && body.layoutDifference() == null,
@@ -275,7 +326,7 @@ class IrBodyMain {
 		body.beginRow();
 		body.pushOperand(made);
 		body.pushOperand(made);
-		var add = body.endRow(compiler.ir.model.IrOpcode.Add, sum, 0, where);
+		var add = body.endRow(IrOpcode.Add, sum, 0, where);
 		body.linkAfter(0, row, add);
 		var values = [for (_ in 0...body.valueLimit()) -1];
 		var copiedValue = body.newValue("copied", int);
@@ -290,10 +341,14 @@ class IrBodyMain {
 		body.moveTail(0, moved, count);
 		expect(body.nextRow(add) == -1 && body.lastRow(0) == add && body.nextRow(copy) == moved
 			&& body.layoutDifference() == null, "moving a block's tail");
-		var decoded = body.toFunction();
-		expect(decoded.blocks[0].instructions.length == 3 && decoded.blocks[0].terminator == null
-			&& decoded.blocks[count].id == 99
-			&& decoded.blocks[count].terminator != null, "the decoded rows are where they were linked");
+		var kept = 0;
+		row = body.firstRow(0);
+		while (row >= 0) {
+			kept++;
+			row = body.nextRow(row);
+		}
+		expect(kept == 3 && body.terminatorRow(0) == -1 && body.blockId(count) == 99 && body.terminatorRow(count) >= 0,
+			"the rows are where they were linked");
 	}
 
 	/** Edits keep the layout sound and say what changed; a frozen body refuses them; a thawed copy takes them. */
@@ -303,7 +358,8 @@ class IrBodyMain {
 		var removedOutput = body.output(before);
 		body.removeRow(0, before);
 		expect(body.previousRow(last) != before && body.definingRow(removedOutput) == -1
-			&& body.layoutDifference() == null, "removing a row");
+			&& body.layoutDifference() == null,
+			"removing a row");
 		body.addPhiInput(body.firstRow(0), 7, body.argument(0));
 		expect(body.operandCount(body.firstRow(0)) == 3 && body.auxInt(body.firstRow(0), 2) == 7
 			&& body.layoutDifference() == null, "adding a phi input moves its runs");
@@ -318,8 +374,7 @@ class IrBodyMain {
 		expect(dropped.freeze(false) == dropped && dropped.frozen, "a body the compile drops freezes as it is");
 		var frozen = body.freeze(true);
 		expect(frozen != body && frozen.frozen && frozen.layoutDifference() == null
-			&& IrFunctionStateEquality.difference(body.toFunction(), frozen.toFunction()) == null,
-			"freezing a retained body compacts");
+			&& IrFunctionStateEquality.sameBodies(body, frozen), "freezing a retained body compacts");
 		var refused = false;
 		try
 			frozen.setAux(frozen.firstRow(0), 0)
@@ -332,7 +387,8 @@ class IrBodyMain {
 			aux = shared.aux(row),
 			changed = shared.withAuxes([row], [aux + 1]);
 		expect(changed.frozen && changed.aux(row) == aux + 1 && shared.aux(row) == aux
-			&& changed.opcode(row) == shared.opcode(row), "a body that shares columns but for its auxiliary fields");
+			&& changed.opcode(row) == shared.opcode(row),
+			"a body that shares columns but for its auxiliary fields");
 		var unedited = source.thaw();
 		expect(unedited.freeze(true) == unedited, "freezing an unedited body keeps it");
 		renumbering(source.thaw());
@@ -342,11 +398,11 @@ class IrBodyMain {
 	static function renumbering(body:IrBody):Void {
 		// A value made now takes the next id, above every other, though its row goes first.
 		var first = body.firstRow(0);
-		while (body.opcode(first) == compiler.ir.model.IrOpcode.Phi)
+		while (body.opcode(first) == IrOpcode.Phi)
 			first = body.nextRow(first);
 		var made = body.newValue("made", body.typeId(I32));
 		body.beginRow();
-		body.linkBefore(0, first, body.endRow(compiler.ir.model.IrOpcode.ConstInt, made, 3, body.position(first)));
+		body.linkBefore(0, first, body.endRow(IrOpcode.ConstInt, made, 3, body.position(first)));
 		var renumbered = IrBodyBuilder.renumbered(body), next = 0, ordered = true, named = false;
 		for (index in 0...renumbered.argumentCount())
 			ordered = ordered && (renumbered.argument(index):Int) == next++;
@@ -376,86 +432,83 @@ class IrBodyMain {
 			dead = value("dead", I32),
 			deadSum = value("deadSum", I32),
 			kept = value("kept", I32);
-		expect(instructionCount(editsSoundly("dead pure values", new IrFunction("Main.dead", [condition, x], I32, [
-			block(0, [ConstInt(dead, 1), Add(deadSum, dead, x), Add(kept, x, x)], Return(kept))
-		], Ordinary), (body, scratch) -> compiler.ir.passes.cleanup.IrDeadPureValues.runBody(body, scratch))) == 1,
+		expect(editsSoundly("dead pure values", built("Main.dead", [condition, x], I32, [
+			{
+				id: 0,
+				rows: [
+					constInt(dead, 1),
+					binary(IrOpcode.Add, deadSum, dead, x),
+					binary(IrOpcode.Add, kept, x, x),
+					returns(kept)
+				]
+			}
+		]), (body, scratch) -> compiler.ir.passes.cleanup.IrDeadPureValues.runBody(body,
+			scratch)).body.instructionCount() == 1,
 			"dead pure values leave the one used");
-		editsSoundly("jump threading", new IrFunction("Main.bridges", [condition, x], I32, [
-			block(0, [], Branch(condition, 1, 2)),
-			block(1, [], Jump(3)),
-			block(2, [], Jump(4)),
-			block(4, [], Jump(3)),
-			block(3, [], Return(x))
-		], Ordinary), (body, scratch) -> compiler.ir.passes.cleanup.IrJumpThreading.runBody(body, scratch));
+		editsSoundly("jump threading", built("Main.bridges", [condition, x], I32, [
+			{id: 0, rows: [branch(condition, 1, 2)]},
+			{id: 1, rows: [jump(3)]},
+			{id: 2, rows: [jump(4)]},
+			{id: 4, rows: [jump(3)]},
+			{id: 3, rows: [returns(x)]}
+		]), (body, scratch) -> compiler.ir.passes.cleanup.IrJumpThreading.runBody(body, scratch));
 		var yes = value("yes", Bool),
 			no = value("no", Bool),
 			joined = value("joined", Bool),
 			one = value("one", I32),
 			two = value("two", I32);
-		editsSoundly("constant branches", new IrFunction("Main.constants", [condition, x], I32, [
-			block(0, [], Branch(condition, 1, 2)),
-			block(1, [ConstBool(yes, true)], Jump(3)),
-			block(2, [ConstBool(no, false)], Jump(3)),
-			block(3, [Phi(joined, [{block: 1, value: yes}, {block: 2, value: no}])], Branch(joined, 4, 5)),
-			block(4, [ConstInt(one, 1)], Return(one)),
-			block(5, [ConstInt(two, 2)], Return(two))
-		], Ordinary),
-			(body, scratch) -> compiler.ir.passes.cleanup.IrJumpThreading.threadConstantBranchesBody(body, scratch));
+		editsSoundly("constant branches", built("Main.constants", [condition, x], I32, [
+			{id: 0, rows: [branch(condition, 1, 2)]},
+			{id: 1, rows: [constBool(yes, true), jump(3)]},
+			{id: 2, rows: [constBool(no, false), jump(3)]},
+			{id: 3, rows: [phi(joined, [{block: 1, value: yes}, {block: 2, value: no}]), branch(joined, 4, 5)]},
+			{id: 4, rows: [constInt(one, 1), returns(one)]},
+			{id: 5, rows: [constInt(two, 2), returns(two)]}
+		]), (body, scratch) -> compiler.ir.passes.cleanup.IrJumpThreading.threadConstantBranchesBody(body, scratch));
 		var area = value("area", compiler.ir.passes.scalars.IrHlFrameStorage.AREA),
 			size = value("size", I32),
 			offset = value("offset", I32),
 			stored = value("stored", Void),
-			loaded = value("loaded", I32),
-			make = IrSymbol.of(compiler.ir.passes.scalars.IrHlFrameStorage.RESULT_AREA),
-			store = IrSymbol.of(compiler.ir.passes.scalars.IrHlFrameStorage.AREA_STORE),
-			load = IrSymbol.of(compiler.ir.passes.scalars.IrHlFrameStorage.AREA_LOAD);
-		expect(instructionCount(editsSoundly("result area promotion", new IrFunction("Main.area", [
-			condition,
-			x
-		], I32, [
-			block(0, [
-				ConstInt(size, 8),
-				ConstInt(offset, 0),
-				Call(area, make, [size]),
-				Call(stored, store, [area, offset, x]),
-				Call(loaded, load, [area, offset])
-			], Return(loaded))
-		], Ordinary), (body, _) -> compiler.ir.passes.scalars.IrResultAreaPromotion.runBody(body))) == 2,
+			loaded = value("loaded", I32);
+		expect(editsSoundly("result area promotion", built("Main.area", [condition, x], I32, [
+			{
+				id: 0,
+				rows: [
+					constInt(size, 8),
+					constInt(offset, 0),
+					call(area, compiler.ir.passes.scalars.IrHlFrameStorage.RESULT_AREA, [size]),
+					call(stored, compiler.ir.passes.scalars.IrHlFrameStorage.AREA_STORE, [area, offset, x]),
+					call(loaded, compiler.ir.passes.scalars.IrHlFrameStorage.AREA_LOAD, [area, offset]),
+					returns(loaded)
+				]
+			}
+		]), (body, _) -> compiler.ir.passes.scalars.IrResultAreaPromotion.runBody(body)).body.instructionCount() == 2,
 			"a promoted result area leaves only its constants");
 		var receiver = value("receiver", Obj("Point")),
 			firstCheck = value("firstCheck", Void),
-			secondCheck = value("secondCheck", Void),
-			check = IrSymbol.of(compiler.ir.names.IrReceiverCheck.NAME);
-		expect(instructionCount(editsSoundly("receiver check elision", new IrFunction("Main.checks", [
-			condition,
-			x,
-			receiver
-		], I32, [
-			block(0, [Call(firstCheck, check, [receiver])], Jump(1)),
-			block(1, [Call(secondCheck, check, [receiver])], Return(x))
-		], Ordinary), (body, scratch) -> compiler.ir.passes.cleanup.IrReceiverCheckElision.runBody(body, scratch)))
-			== 1,
+			secondCheck = value("secondCheck", Void);
+		expect(editsSoundly("receiver check elision", built("Main.checks", [condition, x, receiver], I32, [
+			{id: 0, rows: [call(firstCheck, compiler.ir.names.IrReceiverCheck.NAME, [receiver]), jump(1)]},
+			{id: 1, rows: [call(secondCheck, compiler.ir.names.IrReceiverCheck.NAME, [receiver]), returns(x)]}
+		]), (body, scratch) -> compiler.ir.passes.cleanup.IrReceiverCheckElision.runBody(body,
+			scratch)).body.instructionCount() == 1,
 			"the second receiver check goes");
 		var point = value("point", Obj("Point")), reloaded = value("reloaded", I32);
-		expect(instructionCount(editsSoundly("load-store forwarding", new IrFunction("Main.fields", [
-			condition,
-			x,
-			point
-		], I32, [
-			block(0, [FieldSet(point, "x", x), FieldGet(reloaded, point, "x")], Return(reloaded))
-		], Ordinary), (body, scratch) -> compiler.ir.passes.cleanup.IrLoadStoreForwarding.runBody(body, null, scratch)))
-			== 1,
+		expect(editsSoundly("load-store forwarding", built("Main.fields", [condition, x, point], I32, [
+			{id: 0, rows: [fieldSet(point, "x", x), fieldGet(reloaded, point, "x"), returns(reloaded)]}
+		]), (body, scratch) -> compiler.ir.passes.cleanup.IrLoadStoreForwarding.runBody(body, null,
+			scratch)).body.instructionCount() == 1,
 			"the reload is forwarded");
 		var real = value("real", F64), two = value("two", F64), half = value("half", F64);
-		editsSoundly("strength reduction", new IrFunction("Main.halve", [real], F64, [
-			block(0, [ConstFloat(two, 2.0), Div(half, real, two)], Return(half))
-		], Ordinary), (body, scratch) -> compiler.ir.passes.cleanup.IrStrengthReduction.runBody(body));
+		editsSoundly("strength reduction", built("Main.halve", [real], F64, [
+			{id: 0, rows: [constFloat(two, 2.0), binary(IrOpcode.Div, half, real, two), returns(half)]}
+		]), (body, scratch) -> compiler.ir.passes.cleanup.IrStrengthReduction.runBody(body));
 		scalarReplacement();
 		copyElision();
 		var shared = value("shared", F64);
-		sharedThaw(new IrFunction("Main.shared", [real], F64, [
-			block(0, [ConstFloat(two, 2.0), Div(shared, real, two)], Return(shared))
-		], Ordinary));
+		sharedThaw(built("Main.shared", [real], F64, [
+			{id: 0, rows: [constFloat(two, 2.0), binary(IrOpcode.Div, shared, real, two), returns(shared)]}
+		]));
 	}
 
 	static function field(name:String, type:IrType, ?nativeSize:Int):IrObjectField
@@ -493,24 +546,23 @@ class IrBodyMain {
 			"Holder" => object("Holder", false, [field("pair", Obj("Pair"))])
 		]);
 		var holder = value("holder", Obj("Holder")), pair = value("pair", Obj("Pair")), x = value("x", I32);
-		var construct = new IrFunction("Main.construct", [holder, x], I32, [
-			block(0, [ValueInit(pair), FieldSet(pair, "x", x), FieldSet(holder, "pair", pair)], Return(x))
-		], Ordinary);
-		var scratch = new compiler.ir.model.IrPassScratch(), expected = IrBodyBuilder.encode(construct);
+		var construct = built("Main.construct", [holder, x], I32, [
+			{id: 0, rows: [valueInit(pair), fieldSet(pair, "x", x), fieldSet(holder, "pair", pair), returns(x)]}
+		]);
+		var scratch = new compiler.ir.model.IrPassScratch(), expected = construct.body.thaw();
 		if (!compiler.ir.passes.scalars.IrScalarReplacement.runBody(expected, objects, scratch, false, true))
 			throw "IrBody: the scalar replacement test function must change";
 		var result = compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(construct, objects, scratch, false,
 			true),
 			body = result.body;
-		if (result == construct || body == null || body.layoutDifference() != null)
+		if (result == construct || body.layoutDifference() != null)
 			throw "IrBody: the scalar replacement stage must give a function that is its body";
 		if (!body.frozen && construct.body != body)
 			throw "IrBody: the scalar replacement stage must edit the body it owns in place";
 		if (compiler.ir.text.IrText.printBody(IrBodyBuilder.renumbered(body))
 			!= compiler.ir.text.IrText.printBody(IrBodyBuilder.renumbered(expected)))
 			throw "IrBody: the scalar replacement stage differs from the pass on a body";
-		var unchanged = new IrFunction("Main.unchanged", [], Void, [block(0, [], Return(value("nothing", Void)))],
-			Ordinary);
+		var unchanged = built("Main.unchanged", [], Void, [{id: 0, rows: [returns(value("nothing", Void))]}]);
 		if (compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(unchanged, objects, scratch, false, true)
 			!= unchanged)
 			throw "IrBody: the scalar replacement stage must give back a function it does not change";
@@ -520,38 +572,44 @@ class IrBodyMain {
 	static function copyElision():Void {
 		nextId = 0;
 		var parameter = value("parameter", Obj("Pair")), field = value("field", I32);
-		var reader = new IrFunction("Main.reader", [parameter], I32, [block(0, [FieldGet(field, parameter, "x")],
-			Return(field))], Ordinary);
+		var reader = built("Main.reader", [parameter], I32, [{
+			id: 0,
+			rows: [fieldGet(field, parameter, "x"), returns(field)]
+		}]);
 		var source = value("source", Obj("Pair")),
 			copy = value("copy", Obj("Pair")),
 			fed = value("fed", I32),
 			result = value("result", I32);
-		var main = block(0, [], Return(result));
-		main.instructions.push(new Located(ValueInit(copy), SourceProvenance.generated("value-copy")));
-		for (instruction in [
-			FieldGet(fed, source, "x"),
-			FieldSet(copy, "x", fed),
-			Call(result, IrSymbol.of("Main.reader"), [copy])
-		])
-			main.instructions.push(new Located(instruction, SourceProvenance.generated("body-pass-test")));
-		var fn = new IrFunction("Main.copies", [source], I32, [main], Ordinary);
-		var readerBody = IrBodyBuilder.encode(reader);
-		var callees = new KnownCallees(["Main.reader" => readerBody]);
-		expect(compiler.ir.passes.cleanup.IrCopyElision.hasCopiesBody(IrBodyBuilder.encode(fn))
-			&& !compiler.ir.passes.cleanup.IrCopyElision.hasCopiesBody(readerBody), "finding value copies");
+		var fn = built("Main.copies", [source], I32, [
+			{
+				id: 0,
+				rows: [
+					from("value-copy", valueInit(copy)),
+					fieldGet(fed, source, "x"),
+					fieldSet(copy, "x", fed),
+					call(result, "Main.reader", [copy]),
+					returns(result)
+				]
+			}
+		]);
+		var callees = new KnownCallees(["Main.reader" => reader.body]);
+		expect(compiler.ir.passes.cleanup.IrCopyElision.hasCopiesBody(fn.body)
+			&& !compiler.ir.passes.cleanup.IrCopyElision.hasCopiesBody(reader.body), "finding value copies");
 		var elided = editsSoundly("copy elision", fn,
 			(body, scratch) -> compiler.ir.passes.cleanup.IrCopyElision.runBody(body, callees, scratch));
-		expect(!compiler.ir.passes.cleanup.IrCopyElision.hasCopiesBody(IrBodyBuilder.encode(elided))
+		expect(!compiler.ir.passes.cleanup.IrCopyElision.hasCopiesBody(elided.body)
 			&& callees.consulted.indexOf("Main.reader") >= 0, "copy elision passes the source and consults the callee");
 	}
 
+	/** `fn`'s body has a sound layout and survives the codec. */
 	static function check(fn:IrFunction):Void {
-		var difference = IrBody.roundTripDifference(fn);
+		var layout = fn.body.layoutDifference();
+		if (layout != null)
+			throw 'The layout of ${fn.name} is broken: $layout';
+		var decoded = IrBodyCodec.decode(IrBodyCodec.encode(fn)),
+			difference = IrFunctionStateEquality.difference(fn, decoded);
 		if (difference != null)
-			throw 'Round trip of ${fn.name} failed: $difference';
-		var decoded = IrBodyBuilder.encode(fn).toFunction();
-		if (!IrFunctionStateEquality.same(decoded, fn))
-			throw 'Round trip of ${fn.name} is not symmetric';
+			throw 'The codec changed ${fn.name}: $difference';
 	}
 
 	static function expect(condition:Bool, what:String):Void

@@ -53,25 +53,23 @@ class InlineRequestModelMain {
 		var factory = new compiler.ir.passes.arrays.IrValueArrayFactory(objects, logical, 64, HashLink, 0,
 			program.enums);
 		var bridgeBoxes = 0, bridgeUnboxes = 0;
-		for (fn in factory.bridge.functions())
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case Intrinsic(out, InlineEnumBox(Enum("Payload")), arguments):
-							if (arguments.length != 1
-								|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type,
-								Obj(shape.valueObject.name))
-								|| !compiler.ir.verify.IrVerifier.sameType(out.type, Dyn))
-								throw "Incorrect value-array box request";
-							bridgeBoxes++;
-						case Intrinsic(out, InlineEnumUnbox(Enum("Payload")), arguments):
-							if (arguments.length != 1
-								|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type, Dyn)
-								|| !compiler.ir.verify.IrVerifier.sameType(out.type, Obj(shape.valueObject.name)))
-								throw "Incorrect value-array unbox request";
-							bridgeUnboxes++;
-						default:
-					}
+		/** Whether `row` takes one operand of type `input` and gives a value of type `output`. */
+		function converts(body:compiler.ir.model.IrBody, row:Int, input:IrType, output:IrType):Bool
+			return body.operandCount(row) == 1
+				&& compiler.ir.verify.IrVerifier.sameType(body.valueType(body.operand(row, 0)), input)
+				&& compiler.ir.verify.IrVerifier.sameType(body.valueType(body.output(row)), output);
+		for (fn in factory.bridge.functions()) {
+			for (row in IrRows.intrinsicRows(fn, InlineEnumBox(Enum("Payload")))) {
+				if (!converts(fn.body, row, Obj(shape.valueObject.name), Dyn))
+					throw "Incorrect value-array box request";
+				bridgeBoxes++;
+			}
+			for (row in IrRows.intrinsicRows(fn, InlineEnumUnbox(Enum("Payload")))) {
+				if (!converts(fn.body, row, Dyn, Obj(shape.valueObject.name)))
+					throw "Incorrect value-array unbox request";
+				bridgeUnboxes++;
+			}
+		}
 		if (bridgeBoxes != 1 || bridgeUnboxes != 1)
 			throw 'Expected one typed request per array bridge, got $bridgeBoxes/$bridgeUnboxes';
 		// Late Wasm varargs adapters must request enum conversions before escape resolution too.
@@ -79,18 +77,10 @@ class InlineRequestModelMain {
 			var signature:IrType = Function([valueType], valueType);
 			var adapter = compiler.backend.wasm.WasmDynamicCalls.varargsAdapter("varargs-test", signature,
 				program.enums);
-			var boxes = 0, unboxes = 0;
-			for (block in adapter.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case Intrinsic(_, InlineEnumBox(Enum("Payload")), _) | Intrinsic(_, EnumTagBox(EnumTag("Tag")),
-							_):
-							boxes++;
-						case Intrinsic(_, InlineEnumUnbox(Enum("Payload")), _) | Intrinsic(_,
-							EnumTagUnbox(EnumTag("Tag")), _):
-							unboxes++;
-						default:
-					}
+			var boxes = IrRows.intrinsicRows(adapter, InlineEnumBox(Enum("Payload"))).length
+				+ IrRows.intrinsicRows(adapter, EnumTagBox(EnumTag("Tag"))).length,
+				unboxes = IrRows.intrinsicRows(adapter, InlineEnumUnbox(Enum("Payload"))).length
+					+ IrRows.intrinsicRows(adapter, EnumTagUnbox(EnumTag("Tag"))).length;
 			if (boxes != 1 || unboxes != 1)
 				throw 'Expected typed varargs requests for $valueType, got $boxes/$unboxes';
 		}
@@ -117,13 +107,8 @@ class InlineRequestModelMain {
 		for (fn in closureProgram.functions)
 			switch fn.kind {
 				case ClosureAdapter(_, _):
-					for (block in fn.blocks)
-						for (located in block.instructions)
-							switch located.value {
-								case Intrinsic(_, InlineEnumBox(Enum("Payload")), _): closureBoxes++;
-								case Intrinsic(_, InlineEnumUnbox(Enum("Payload")), _): closureUnboxes++;
-								default:
-							}
+					closureBoxes += IrRows.intrinsicRows(fn, InlineEnumBox(Enum("Payload"))).length;
+					closureUnboxes += IrRows.intrinsicRows(fn, InlineEnumUnbox(Enum("Payload"))).length;
 				default:
 			}
 		if (closureBoxes == 0 || closureUnboxes == 0)
@@ -145,16 +130,10 @@ class InlineRequestModelMain {
 		compiler.ir.passes.scalars.IrScalarArguments.rewrite(hlProgram);
 		compiler.ir.passes.scalars.IrScalarClosures.rewrite(hlProgram);
 		var hlBoxes = 0, hlUnboxes = 0;
-		for (fn in hlProgram.functions)
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case Intrinsic(_, InlineEnumBox(Enum("Payload")), _):
-							hlBoxes++;
-						case Intrinsic(_, InlineEnumUnbox(Enum("Payload")), _):
-							hlUnboxes++;
-						default:
-					}
+		for (fn in hlProgram.functions) {
+			hlBoxes += IrRows.intrinsicRows(fn, InlineEnumBox(Enum("Payload"))).length;
+			hlUnboxes += IrRows.intrinsicRows(fn, InlineEnumUnbox(Enum("Payload"))).length;
+		}
 		if (hlBoxes == 0 || hlUnboxes == 0)
 			throw 'Missing typed HashLink scalar closure requests: $hlBoxes/$hlUnboxes';
 		var generated = IrInlineEnumEscapes.functions(program.enums, objects, planner);
@@ -181,22 +160,24 @@ class InlineRequestModelMain {
 		];
 		var wasmResult = compiler.backend.wasm.WasmScalarClosureEscapes.rewrite(wasmProgram, [], [], []);
 		var wasmBoxes = 0, wasmUnboxes = 0;
-		for (fn in wasmResult.functions)
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case Call(_, callTarget, _) if (callTarget.name == "opaque_box"):
-							wasmBoxes++;
-						case Call(_, callTarget, _) if (callTarget.name == "opaque_unbox"):
-							wasmUnboxes++;
-						default:
-					}
+		for (fn in wasmResult.functions) {
+			wasmBoxes += IrRows.count(fn, compiler.ir.model.IrOpcode.Call,
+				(body, row) -> body.symbol(row).name == "opaque_box");
+			wasmUnboxes += IrRows.count(fn, compiler.ir.model.IrOpcode.Call,
+				(body, row) -> body.symbol(row).name == "opaque_unbox");
+		}
 		if (wasmBoxes == 0 || wasmUnboxes == 0)
 			throw 'Wasm scalar closure did not resolve its declared providers: $wasmBoxes/$wasmUnboxes';
 		compiler.ir.verify.IrVerifier.verifyInlineEnumsLowered(wasmResult);
+		// The request comes from a user position, which resolution must keep.
+		var provenance = compiler.ir.model.SourceProvenance.user(new compiler.core.Source.SourceFile("fixture.hx",
+			"x").span(0, 1));
 		var box = new IrBuilder(),
-			value = box.argument("value", Obj(shape.valueObject.name));
-		box.returnValue(box.intrinsic(InlineEnumBox(logical), [value], Dyn));
+			value = box.argument("value", Obj(shape.valueObject.name)),
+			boxed = box.freshValue("boxed", Dyn);
+		box.rowsIn(box.currentBlock())
+			.intrinsic(boxed, InlineEnumBox(logical), [value], compiler.ir.model.IrPosition.of(provenance));
+		box.returnValue(boxed);
 		var unbox = new IrBuilder(),
 			dynamicValue = unbox.argument("value", Dyn);
 		unbox.returnValue(unbox.intrinsic(InlineEnumUnbox(logical), [dynamicValue], Obj(shape.valueObject.name)));
@@ -215,14 +196,6 @@ class InlineRequestModelMain {
 			boxProvider,
 			unboxProvider
 		];
-		var originalLocated = program.functions[0].blocks[0].instructions[0];
-		var provenance = compiler.ir.model.SourceProvenance.user(new compiler.core.Source.SourceFile("fixture.hx",
-			"x").span(0,
-			1));
-		program.functions[0].blocks[0].instructions[0] =
-			new compiler.ir.model.SourceProvenance.Located(originalLocated.value,
-			provenance);
-		program.functions[0].objectsEdited();
 		for (fn in [program.functions[0], program.functions[1]]) {
 			var unresolvedRejected = false;
 			try
@@ -239,25 +212,23 @@ class InlineRequestModelMain {
 		var restoredMain = compiler.ir.codec.IrBodyCodec
 			.decode(compiler.ir.codec.IrBodyCodec.encode(program.functions[0]));
 		for (fn in [restored.functions[0], restoredMain])
-			switch fn.blocks[0].instructions[0].value {
-				case Intrinsic(_, InlineEnumBox(Enum("Payload")), arguments) if (arguments.length == 1):
-				default:
-					throw "Typed inline-enum request did not survive IR codec roundtrip";
-			}
+			if (IrRows.intrinsicRows(fn, InlineEnumBox(Enum("Payload"))).indexOf(fn.body.firstRow(0)) < 0
+				|| fn.body.operandCount(fn.body.firstRow(0)) != 1)
+				throw "Typed inline-enum request did not survive IR codec roundtrip";
 		var restoredUnbox = compiler.ir.codec.IrBodyCodec
 			.decode(compiler.ir.codec.IrBodyCodec.encode(program.functions[1]));
 		for (fn in [restored.functions[1], restoredUnbox])
-			switch fn.blocks[0].instructions[0].value {
-				case Intrinsic(_, InlineEnumUnbox(Enum("Payload")), arguments) if (arguments.length == 1):
-				default:
-					throw "Typed inline-enum unbox did not survive IR codec roundtrip";
-			}
+			if (IrRows.intrinsicRows(fn, InlineEnumUnbox(Enum("Payload"))).indexOf(fn.body.firstRow(0)) < 0
+				|| fn.body.operandCount(fn.body.firstRow(0)) != 1)
+				throw "Typed inline-enum unbox did not survive IR codec roundtrip";
 		var restoredProblem = IrProviders.checkTypedOperations(restored.functions);
 		if (restoredProblem != null)
 			throw 'Restored enum requests lost their providers: $restoredProblem';
 		var providerProblem = IrProviders.checkTypedOperations(program.functions);
 		if (providerProblem != null)
 			throw 'Valid enum requests lost their declared providers: $providerProblem';
+		// A frozen body is shared, so resolution must copy it rather than edit it.
+		program.functions[0] = IrFunction.ofBody(program.functions[0].body.freeze(true));
 		var originalMain = program.functions[0],
 			originalProvider = program.functions[2];
 		IrEnumTagLowering.escapes(program);
@@ -265,31 +236,23 @@ class InlineRequestModelMain {
 			|| program.functions[2] != originalProvider
 			|| !program.functions[0].inlineHint
 			|| program.functions[0].retention != Keep
-			|| program.functions[0].debugBindings.length != 1
-			|| program.functions[0].debugBindings[0].identity != "input")
+			|| program.functions[0].body.bindingCount() != 1
+			|| program.functions[0].body.bindingIdentity(0) != "input")
 			throw "Request resolution lost copy identity or metadata";
 		switch program.functions[0].kind {
 			case GeneratedHelper:
 			default:
 				throw "Request resolution lost the function kind";
 		}
-		if (compiler.ir.model.IrPosition.of(program.functions[0].blocks[0].instructions[0].provenance)
-			.toInt() != compiler.ir.model.IrPosition.of(provenance).toInt())
+		var resolved = program.functions[0].body;
+		if (resolved.position(resolved.firstRow(0)).toInt() != compiler.ir.model.IrPosition.of(provenance).toInt())
 			throw "Request resolution lost instruction provenance";
-		switch originalMain.blocks[0].instructions[0].value {
-			case Intrinsic(_, InlineEnumBox(_), _):
-			default:
-				throw "Request resolution mutated the original function";
-		}
+		if (originalMain.body.opcode(originalMain.body.firstRow(0)) != compiler.ir.model.IrOpcode.InlineEnumBox)
+			throw "Request resolution mutated the original function";
 		var calls:Array<String> = [];
 		for (fn in program.functions.slice(0, 2))
-			for (block in fn.blocks)
-				for (instruction in block.instructions)
-					switch instruction.value {
-						case Call(_, name, _):
-							calls.push(name.name);
-						default:
-					}
+			for (row in IrRows.of(fn, compiler.ir.model.IrOpcode.Call))
+				calls.push(fn.body.symbol(row).name);
 		if (calls.join(",") != "opaque_box,opaque_unbox")
 			throw 'Wrong resolved providers: $calls';
 		compiler.ir.verify.IrVerifier.verifyInlineEnumsLowered(program);
@@ -420,11 +383,10 @@ class InlineRequestModelMain {
 			nominalBuilder.finish("main", Dyn, Ordinary)
 		].concat(nominalProviders);
 		IrEnumTagLowering.escapes(nominal);
-		switch nominal.functions[0].blocks[0].instructions[0].value {
-			case Call(_, name, _) if (name.name == expectedName):
-			default:
-				throw "Inline enum request selected a provider for the wrong nominal enum";
-		}
+		var request = nominal.functions[0].body, requestRow = request.firstRow(0);
+		if (request.opcode(requestRow) != compiler.ir.model.IrOpcode.Call
+			|| request.symbol(requestRow).name != expectedName)
+			throw "Inline enum request selected a provider for the wrong nominal enum";
 		Sys.println("PASS: typed enum requests select declared providers even without tag enums or encoded linkage names");
 	}
 }

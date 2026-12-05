@@ -102,13 +102,9 @@ class StaticInitOrderMain {
 			var writes:Array<String> = [];
 			for (fn in result.ir.functions)
 				if (StringTools.startsWith(fn.name, "__init$part"))
-					for (block in fn.blocks)
-						for (instruction in block.instructions)
-							switch instruction.value {
-								case GlobalSet(name, _):
-									writes.push(name);
-								case _:
-							}
+					for (row in fn.body.rows())
+						if (fn.body.opcode(row) == compiler.ir.model.IrOpcode.GlobalSet)
+							writes.push(fn.body.symbol(row).name);
 			if (writes.indexOf("catalog.Catalog.categories") < 0
 				|| writes.indexOf("browser.Browser.categories") < 0
 				|| writes.indexOf("catalog.Catalog.categories") > writes.indexOf("browser.Browser.categories"))

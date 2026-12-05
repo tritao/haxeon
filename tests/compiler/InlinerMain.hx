@@ -3,6 +3,7 @@ import compiler.Frontend;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.passes.inlining.IrInliner;
 import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
 import compiler.ir.passes.scalars.IrScalarArguments;
@@ -469,30 +470,15 @@ class InlinerMain {
 		throw 'Missing function $name';
 	}
 
-	static function allocations(fn:IrFunction):Int {
-		var count = 0;
-		for (block in fn.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case NewObject(_, _) | ValueInit(_):
-						count++;
-					default:
-				}
-		return count;
-	}
+	static function allocations(fn:IrFunction):Int
+		return IrRows.count(fn, IrOpcode.NewObject) + IrRows.count(fn, IrOpcode.ValueInit);
 
 	static function callsIn(fn:IrFunction):Array<String> {
-		var names:Array<String> = [];
-		for (block in fn.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case Call(_, name, _):
-						names.push(name.name);
-					case MethodCall(_, _, name, _, _):
-						names.push(name);
-					default:
-				}
-		return names;
+		var body = fn.body;
+		return [
+			for (row in body.rows())
+				if (body.opcode(row) == IrOpcode.Call || body.opcode(row) == IrOpcode.MethodCall) body.symbol(row).name
+		];
 	}
 
 	static function expect(condition:Bool, message:String):Void {

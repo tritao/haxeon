@@ -1,8 +1,8 @@
 package compiler.ir.model;
 
 /**
- * The operation of an `IrBody` row: one per `IrInstruction` kind, one per `IrIntrinsic` operation, and one per `IrTerminator`
- * kind, which come last so a row is a terminator when its opcode is at least `Unreachable`. What each row's auxiliary field holds
+ * The operation of an `IrBody` row: one per operation, one per `IrIntrinsic` operation, and the terminators,
+ * which come last so a row is a terminator when its opcode is at least `Unreachable`. What each row's auxiliary field holds
  * is listed at `IrBody`.
  */
 enum abstract IrOpcode(Int) from Int to Int {

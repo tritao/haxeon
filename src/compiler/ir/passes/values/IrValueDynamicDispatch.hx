@@ -65,7 +65,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	}
 
 	override public function summarize(fn:IrFunction):Int {
-		var body = fn.encodedBody(builder);
+		var body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -132,7 +132,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (summary != CALLS_EQUAL || reader.read(REGISTERED, "") == 0)
 			return fn;
-		var body = fn.encodedBody(builder).forEditing(builder);
+		var body = fn.encodedBody().forEditing(builder);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {

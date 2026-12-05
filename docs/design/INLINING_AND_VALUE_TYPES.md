@@ -71,7 +71,7 @@ Four stages, each with a measurable checkpoint. Each stage must keep the full dr
 
 ## Where the pass goes
 
-The IR is SSA per function (`IrFunction`: blocks of `Located<IrInstruction>`, `IrValue` ids are function-local).
+The IR is SSA per function (`IrFunction`: an `IrBody` of rows in blocks, value ids are function-local).
 Functions are generated independently and cached per module (`ModuleState.irFunctions`, and by name in the session's query
 database, `SessionState.irGeneration`).
 The only point where every function and the object tables coexist, before both backends, is between
@@ -170,8 +170,8 @@ unchanged. `--no-strength-reduction` disables the pass and is part of the memo a
 
 ## Scalar replacement
 
-Candidate: `NewObject(v, T)` where `T` is a value class. Uses are found with `IrOperands.inputs` plus phi and terminator
-operands. Allowed: `FieldGet`/`FieldSet` with `v` as the object, and constructor or method calls that were inlined
+Candidate: `NewObject(v, T)` where `T` is a value class. Uses are found from the rows' operands (`IrBody.operand`), phis and
+terminators included. Allowed: `FieldGet`/`FieldSet` with `v` as the object, and constructor or method calls that were inlined
 first. Escapes (bail out): `v` stored into a field or array or global, returned, thrown, passed to a call that was not
 inlined, used as an `InstanceClosure` receiver, `ToVirtual`, `ToDyn`, a `MakeEnum` argument, a phi input, or read in a
 `BeginTry` handler (handler values must dominate the `BeginTry` block). Rewrite: one SSA value per field, forwarded

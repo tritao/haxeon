@@ -212,7 +212,7 @@ class IrFunctionStages {
 		var made = make(reader);
 		// What the memo keeps is frozen, so the stages after this one edit copies.
 		if (bodies && made.version != input) {
-			made.encodedBody(builder);
+			made.encodedBody();
 			made.freezeBody(builder);
 		}
 		var kept = same ? kind.end(database, slot, made) : kind.endChanged(database, slot, made);

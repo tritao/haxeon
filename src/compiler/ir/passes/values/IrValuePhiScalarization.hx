@@ -58,7 +58,7 @@ class IrValuePhiScalarization {
 	public static function rewriteBody(fn:IrFunction, objects:Map<String, IrObject>, table:IrObjectTable,
 			layouts:IrInlineValueLayout, alwaysPresent:Null<Map<String, Bool>>,
 			scratch:IrPassScratch):IrFunction {
-		var builder = scratch.bodyBuilder, body = fn.encodedBody(builder);
+		var builder = scratch.bodyBuilder, body = fn.encodedBody();
 		if (!hasValuePhi(body, objects))
 			return fn;
 		var edited = body.forEditing(builder), before = edited.edits;

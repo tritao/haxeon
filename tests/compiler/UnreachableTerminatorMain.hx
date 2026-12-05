@@ -32,8 +32,7 @@ class UnreachableTerminatorMain {
 		for (index in 0...original.functions.length)
 			if (!compiler.ir.codec.IrFunctionStateEquality.same(original.functions[index], decoded.functions[index]))
 				throw 'The IR codec changed ${original.functions[index].name}';
-		var stubBlock = decoded.functions[1].blocks[0];
-		if (stubBlock.terminator == null || !Type.enumEq(stubBlock.terminator.value, Unreachable))
+		if (IrRows.terminator(decoded.functions[1], 0) != compiler.ir.model.IrOpcode.Unreachable)
 			throw "The decoded stub does not end in Unreachable";
 		// HashLink: the process aborts with the runtime's message; the status is not the program's 42 and not a clean exit.
 		var hashLink = program();

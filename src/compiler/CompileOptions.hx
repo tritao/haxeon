@@ -95,8 +95,8 @@ class CompileOptions {
 	public final verifyIr:Bool;
 
 	/**
-	 * Check that every function the verifier checks round-trips through an `IrBody` (docs/design/IR_CORE_COLUMNS.md); implies
-	 * `verifyIr`. Off by default: it allocates a copy of every function.
+	 * Check the layout of every body the verifier checks (`IrBody.layoutDifference`: row links, block ends, defining rows);
+	 * implies `verifyIr`. Off by default: it walks every row again.
 	 */
 	public final checkIrBody:Bool;
 
@@ -354,7 +354,7 @@ class CompileOptions {
 	/** Verifies the IR even where the build mode would not (`verifyIr`). */
 	public static inline final VERIFY_IR = "--verify-ir";
 
-	/** Checks the `IrBody` round trip of every verified function (`checkIrBody`). */
+	/** Checks the `IrBody` layout of every verified function (`checkIrBody`). */
 	public static inline final CHECK_IR_BODY = "--check-ir-body";
 
 	/** Collects at phase ends in a compile that keeps its session too (`phaseCollections`). */

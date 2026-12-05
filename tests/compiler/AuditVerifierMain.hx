@@ -8,7 +8,6 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.SourceProvenance;
-import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.verify.IrVerifier;
 
@@ -256,8 +255,9 @@ class AuditVerifierMain {
 				scopeEnd: 1
 			};
 		var fn = builder.finish("main", I32, Ordinary, [binding(dropped)]);
-		if (fn.nextValueId() != 41)
-			throw 'A new value must be numbered above a bound one, not ${fn.nextValueId()}';
+		var fresh = fn.body.thaw().newValue("fresh", compiler.ir.model.IrTypeIds.id(I32));
+		if ((fresh:Int) != 41)
+			throw 'A new value must be numbered above a bound one, not $fresh';
 		var program = new IrProgram("main");
 		program.functions.push(fn);
 		IrVerifier.verify(program);

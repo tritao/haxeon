@@ -2,33 +2,28 @@ import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.SourceProvenance;
-import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.passes.cleanup.IrReceiverCheckElision;
 import compiler.ir.tools.IrInterpreter;
 import compiler.ir.verify.IrVerifier;
 
 class ReceiverCheckElisionMain {
-	/** The pass on `fn`'s body: `fn` itself when it changes nothing, else the edited body decoded. */
+	/** The pass on a copy of `fn`'s body: `fn` itself when it changes nothing, else the function the edited copy is. */
 	static function elideChecks(fn:IrFunction):IrFunction {
-		var body = compiler.ir.model.IrBodyBuilder.encode(fn);
-		return IrReceiverCheckElision.runBody(body, new compiler.ir.model.IrPassScratch()) ? body.toFunction() : fn;
+		var body = fn.body.thaw();
+		return IrReceiverCheckElision.runBody(body, new compiler.ir.model.IrPassScratch())
+			? IrFunction.ofBody(body.freeze(true)) : fn;
 	}
 
 	static function expect(value:Bool, message:String):Void {
 		if (!value) throw message;
 	}
 	static function check(b:IrBuilder, receiver:IrValue):IrValue return b.call(IrReceiverCheck.NAME, [receiver], Void);
-	static function checks(fn:IrFunction):Int {
-		var n = 0;
-		for (block in fn.blocks) for (located in block.instructions) switch located.value {
-			case Call(_, name, _) if (name.name == IrReceiverCheck.NAME): n++;
-			default:
-		}
-		return n;
-	}
+	static function checks(fn:IrFunction):Int
+		return IrRows.count(fn, IrOpcode.Call, (body, row) -> body.symbol(row).name == IrReceiverCheck.NAME);
 	static function program(fn:IrFunction):IrProgram {
 		var result = new IrProgram(fn.name);
 		result.functions = [fn];

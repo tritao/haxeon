@@ -331,7 +331,7 @@ class IrTagEscapeReader extends IrFunctionPass {
 
 	/** `fn` with its requests and escapes rewritten (`IrBodyTagEscapes`): `fn` itself when it has none, else its edited body. */
 	function rewriteEscapes(fn:IrFunction, builder:IrBodyBuilder):IrFunction {
-		var walk = new IrBodyTagEscapes(this), body = fn.encodedBody(builder);
+		var walk = new IrBodyTagEscapes(this), body = fn.encodedBody();
 		if (!walk.rewrite(body, false))
 			return fn;
 		var edited = body.forEditing(builder);
@@ -1228,7 +1228,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 	 * nothing else reads goes), a native with a wrapper is called through it, a Dynamic unbox to a tag becomes `EnumTagUnbox`.
 	 */
 	function lower(fn:IrFunction):Null<IrBody> {
-		var source = fn.encodedBody(builder);
+		var source = fn.encodedBody();
 		if (!functionChanges(source))
 			return null;
 		var body = source.forEditing(builder);

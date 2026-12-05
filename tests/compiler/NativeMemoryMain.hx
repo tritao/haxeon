@@ -1,8 +1,8 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
 import compiler.ir.codec.IrBodyCodec;
-import compiler.ir.model.Ir.IrInstruction;
 import compiler.ir.model.Ir.IrType;
+import compiler.ir.model.IrOpcode;
 import sys.io.File;
 
 class NativeMemoryMain {
@@ -18,20 +18,17 @@ class NativeMemoryMain {
 		for (fn in result.ir.functions)
 			if (fn.name == "main")
 				mainFunction = fn;
-		for (fn in result.ir.functions)
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case PointerOffset(_, _, _):
-							sawOffset = true;
-						case MemoryLoad(output, _, _, _):
-							sawLoad = true;
-							if (output.type == F32)
-								sawF32Load = true;
-						case MemoryStore(_, _, _):
-							sawStore = true;
-						case _:
-					}
+		var f32 = (body:compiler.ir.model.IrBody, row:Int) -> body.valueType(body.output(row)) == F32;
+		for (fn in result.ir.functions) {
+			if (IrRows.has(fn, IrOpcode.PointerOffset))
+				sawOffset = true;
+			if (IrRows.has(fn, IrOpcode.MemoryLoad))
+				sawLoad = true;
+			if (IrRows.has(fn, IrOpcode.MemoryLoad, f32))
+				sawF32Load = true;
+			if (IrRows.has(fn, IrOpcode.MemoryStore))
+				sawStore = true;
+		}
 		if (!sawOffset || !sawLoad || !sawStore || !sawF32Load)
 			throw "RawPtr operations must lower to explicit pointer and memory IR instructions";
 		if ([
@@ -42,14 +39,7 @@ class NativeMemoryMain {
 		if (mainFunction == null)
 			throw "Native memory fixture did not produce an entry function";
 		var restored = IrBodyCodec.decode(IrBodyCodec.encode(mainFunction)),
-			restoredF32Load = false;
-		for (block in restored.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case MemoryLoad(output, _, _, _) if (output.type == F32):
-						restoredF32Load = true;
-					case _:
-				}
+			restoredF32Load = IrRows.has(restored, IrOpcode.MemoryLoad, f32);
 		if (!restoredF32Load)
 			throw "Native pointer memory instructions and F32 types must survive IR persistence";
 
@@ -107,13 +97,8 @@ class NativeMemoryMain {
 		for (fn in incrementalFlatResult.ir.functions)
 			if (fn.name.indexOf("runtime.memory.NativeSpan.get[layout]") >= 0) {
 				sawFlatGetSpecialization = true;
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case MemoryLoad(_, _, _, _):
-								sawFlatMemoryLoad = true;
-							case _:
-						}
+				if (IrRows.has(fn, IrOpcode.MemoryLoad))
+					sawFlatMemoryLoad = true;
 			}
 		if (!incrementalFlatResult.retyped.contains("app.Reader.copy") || !sawFlatGetSpecialization
 			|| !sawFlatMemoryLoad)

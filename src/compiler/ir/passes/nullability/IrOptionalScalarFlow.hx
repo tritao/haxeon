@@ -152,7 +152,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		for (arg in fn.arguments)
 			if (nullableObject(arg.type) != null)
 				summary |= NULLABLE_OBJECTS;
-		var body = fn.encodedBody(builder);
+		var body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -261,7 +261,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			}
 			// The helpers the function calls: the rewritten one's are read from its body, which the stages after this one read.
 			if (result != fn || summary & CALLS_HELPERS != 0)
-				helpers.scan(result.encodedBody(builder), reader);
+				helpers.scan(result.encodedBody(), reader);
 			result;
 		});
 	}
@@ -283,7 +283,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		return IrFunctionStages.derived(STAGE, name, this, input, stageMemos, builder,
 			reader -> readingWith(reader, () -> {
 				var made = make();
-				helpers.scan(made.encodedBody(builder), reader);
+				helpers.scan(made.encodedBody(), reader);
 				made;
 			}));
 
@@ -414,7 +414,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		for (arg in fn.arguments)
 			if (optional(arg.type) != null)
 				return true;
-		var body = fn.encodedBody(builder);
+		var body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -725,7 +725,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 
 	/** A receiver that is only read can be reconstructed from optional components without changing place semantics. */
 	function snapshotOnlyReceiver(fn:IrFunction, allowWrites:Bool = false):Bool {
-		var body = fn.encodedBody(builder);
+		var body = fn.encodedBody();
 		if (body.argumentCount() == 0 || body.valueName(body.argument(0)) != "this")
 			return false;
 		var rows = rowsOf(body), roots:Map<Int, Bool> = [(body.argument(0):Int) => true], changed = true;
@@ -770,7 +770,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			return false;
 		if (called == null)
 			return false;
-		var formals = called.encodedBody(builder);
+		var formals = called.encodedBody();
 		if (formals.argumentCount() != arguments.length)
 			return false;
 		for (index in 0...arguments.length)
@@ -784,7 +784,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	}
 
 	function eligible(fn:IrFunction):Bool {
-		var body = fn.encodedBody(builder),
+		var body = fn.encodedBody(),
 			rows = rowsOf(body),
 			places = arrayPlaceValues(body, rows),
 			nulls:Map<Int, Bool> = [],
@@ -910,7 +910,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	 * boxed is boxed there and unboxed when it comes back.
 	 */
 	function scalarForm(fn:IrFunction, clone:Bool):IrFunction {
-		var source = fn.encodedBody(builder),
+		var source = fn.encodedBody(),
 			rows = rowsOf(source),
 			places = arrayPlaceValues(source, rows),
 			alias = aliases(source, rows, places),

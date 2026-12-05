@@ -89,36 +89,24 @@ enum IrFunctionKind {
 }
 
 /**
- * Verified SSA function with explicit arguments, blocks, and result type.
- *
- * A function the inliner stage made is its frozen body (`ofBody`, docs/design/IR_CORE_COLUMNS.md): the backends read the body,
- * and the blocks and debug bindings are decoded from it the first time something reads them, once. A function is never changed
- * once made, so a body a reader encodes for it (`encodedBody`) stays its own.
+ * Verified SSA function: its body (`IrBody`, docs/design/IR_CORE_COLUMNS.md), with its name, arguments and result read out.
  *
  * Between the stages that read bodies a function's body is not frozen unless a cache holds the function (`freezeBody`): the
- * stage after the one that made it owns it (`ofOwnedBody`, `encodedBody`) and edits it in place, and a function made from the edited
- * body replaces this one, which is not read again. A stage given a frozen body edits a copy.
+ * stage after the one that made it owns it (`ofOwnedBody`) and edits it in place, and a function made from the edited body
+ * replaces this one, which is not read again. A stage given a frozen body edits a copy.
  */
-@:allow(compiler.ir.model.IrBody)
 @:nullSafety(Strict)
 class IrFunction {
 	public final name:String;
 	public final arguments:Array<IrValue>;
 	public final result:IrType;
-	public var blocks(get, never):Array<IrBlock>;
-	public var debugBindings(get, never):Array<IrDebugBinding>;
 
-	/** The body this function is, when one was made: the one it was made from (`ofBody`), or one `encodedBody` encoded. */
-	public var body(default, null):Null<IrBody> = null;
-
-	/** The blocks and bindings, null until decoded from `body`. */
-	var decodedBlocks:Null<Array<IrBlock>>;
-
-	var decodedBindings:Null<Array<IrDebugBinding>>;
+	/** The body this function is. */
+	public var body(default, null):IrBody;
 
 	/**
 	 * The stage census's marks (`IrPassMeter.census`): `CENSUS_INPUT` while the function is in the input of the stage being
-	 * counted, `CENSUS_READ` once its blocks or body were read since the census cleared it. Diagnostics only: nothing decides on it.
+	 * counted, `CENSUS_READ` once its body was read since the census cleared it. Diagnostics only: nothing decides on it.
 	 */
 	public var census = 0;
 
@@ -158,12 +146,6 @@ class IrFunction {
 	public static inline final CENSUS_INPUT = 1;
 	public static inline final CENSUS_READ = 2;
 
-	@:processWide("a placeholder for blocks not decoded yet, replaced at once and never read or added to")
-	static final NOT_DECODED:Array<IrBlock> = [];
-
-	@:processWide("a placeholder for bindings not decoded yet, replaced at once and never read or added to")
-	static final NO_BINDINGS:Array<IrDebugBinding> = [];
-
 	/** Declared `inline` in source; the inliner allows a larger body for such a function. */
 	public final inlineHint:Bool;
 
@@ -172,48 +154,32 @@ class IrFunction {
 	/** What this function is; required, so a function made without saying what it is does not compile. */
 	public final kind:IrFunctionKind;
 
-	public function new(name, arguments, result, blocks, kind:IrFunctionKind, ?debugBindings, inlineHint = false,
-			retention:IrRetention = Reachable) {
-		this.name = name;
-		this.arguments = arguments;
-		this.result = result;
-		this.decodedBlocks = blocks;
-		this.decodedBindings = debugBindings == null ? [] : debugBindings;
-		this.inlineHint = inlineHint;
-		this.retention = retention;
-		this.kind = kind;
+	function new(body:IrBody) {
+		this.body = body;
+		name = body.name;
+		arguments = body.decodeArguments();
+		result = IrTypeIds.type(body.result);
+		inlineHint = body.inlineHint;
+		retention = body.retention;
+		kind = body.kind;
 		version = ++lastVersion;
 	}
 
-	/** The function `body` is, which must be frozen: its arguments decoded now, its blocks and bindings when first read. */
+	/** The function `body` is, which must be frozen. */
 	public static function ofBody(body:IrBody):IrFunction {
 		if (!body.frozen)
 			throw new InternalError('IR body ${body.name} is not frozen, so it is not a function yet');
-		return ofOwnedBody(body);
+		return new IrFunction(body);
 	}
 
 	/** The function `body` is, which the stage after the one that made it owns and may edit in place (no cache holds it). */
-	public static function ofOwnedBody(body:IrBody):IrFunction {
-		var fn = new IrFunction(body.name, body.decodeArguments(), IrTypeIds.type(body.result), NOT_DECODED, body.kind,
-			NO_BINDINGS, body.inlineHint, body.retention);
-		fn.decodedBlocks = null;
-		fn.decodedBindings = null;
-		fn.body = body;
-		return fn;
-	}
+	public static function ofOwnedBody(body:IrBody):IrFunction
+		return new IrFunction(body);
 
-	/**
-	 * This function's body: the one it is, or else its encoding, kept, so it is made once. An encoding is owned by the stages over
-	 * bodies, which edit it in place, until a cache takes the function (`freezeBody`).
-	 */
-	public function encodedBody(?builder:IrBodyBuilder):IrBody {
+	/** This function's body, marked read for the stage census. */
+	public function encodedBody():IrBody {
 		census |= CENSUS_READ;
-		var known = body;
-		if (known != null)
-			return known;
-		var encoded = IrBodyBuilder.encode(this, builder);
-		body = encoded;
-		return encoded;
+		return body;
 	}
 
 	/**
@@ -222,94 +188,11 @@ class IrFunction {
 	 */
 	public function freezeBody(?builder:IrBodyBuilder):IrBody {
 		var known = body;
-		if (known == null)
-			throw new InternalError('IR function $name has no body to freeze');
 		if (known.frozen)
 			return known;
 		var frozen = known.freeze(true, builder);
 		body = frozen;
 		return frozen;
-	}
-
-	/** Records `encoded`, a frozen body made from this function, as its body, unless it has one. */
-	public function keepBody(encoded:IrBody):Void {
-		if (!encoded.frozen)
-			throw new InternalError('IR body ${encoded.name} is not frozen');
-		if (body == null)
-			body = encoded;
-	}
-
-	/**
-	 * Says that this function's blocks were edited in place, as an object pass that owns its functions does: the body, which no
-	 * longer says what they say, goes, so a reader of bodies encodes the objects again (`encodedBody`).
-	 */
-	public function objectsEdited():Void {
-		if (decodedBlocks == null)
-			throw new InternalError('IR function $name had its blocks edited without reading them');
-		var source = body;
-		// The bindings stay what the body says; only the blocks were edited.
-		if (source != null && decodedBindings == null)
-			decodedBindings = source.decodeRest(arguments).bindings;
-		body = null;
-	}
-
-	/**
-	 * Lets the decoded blocks and bindings go when the function has a body to decode them from again: for a function whose
-	 * objects nothing will read before the compile ends, so only its body stays live.
-	 */
-	public function releaseDecoded():Void {
-		if (body == null)
-			throw new InternalError('IR function $name has no body to decode its blocks from again');
-		decodedBlocks = null;
-		decodedBindings = null;
-	}
-
-	inline function get_blocks():Array<IrBlock> {
-		census |= CENSUS_READ;
-		var known = decodedBlocks;
-		return known != null ? known : decode().blocks;
-	}
-
-	inline function get_debugBindings():Array<IrDebugBinding> {
-		var known = decodedBindings;
-		return known != null ? known : decode().bindings;
-	}
-
-	function decode():{blocks:Array<IrBlock>, bindings:Array<IrDebugBinding>} {
-		var source = body;
-		if (source == null)
-			throw new InternalError('IR function $name has neither blocks nor a body');
-		var decoded = source.decodeRest(arguments);
-		decodedBlocks = decoded.blocks;
-		decodedBindings = decoded.bindings;
-		return decoded;
-	}
-
-	/**
-	 * The first id above every value the function names: its arguments, its instructions' outputs and operands, and its debug
-	 * bindings. A pass
-	 * that adds values numbers them from here; a binding's value may be gone from the code, and its id must not name another value.
-	 */
-	public function nextValueId():Int {
-		var next = 0;
-		for (argument in arguments)
-			if (argument.id >= next)
-				next = argument.id + 1;
-		for (block in blocks)
-			for (located in block.instructions) {
-				var output = IrOperands.output(located.value);
-				if (output != null && output.id >= next)
-					next = output.id + 1;
-				for (index in 0...IrOperands.count(located.value)) {
-					var input = IrOperands.at(located.value, index);
-					if (input.id >= next)
-						next = input.id + 1;
-				}
-			}
-		for (binding in debugBindings)
-			if (binding.value.id >= next)
-				next = binding.value.id + 1;
-		return next;
 	}
 
 	/** The operation this function serves for a type, as a row of the provider table, or `None` when it is not a provider. */
@@ -339,18 +222,5 @@ class IrFunction {
 		return ofBody(source.thawAs(name, kind == null ? this.kind : kind,
 			result == null ? source.result : IrTypeIds.id(result), inlineHint, retention)
 			.freeze(true));
-	}
-
-	/**
-	 * This function with other blocks, keeping everything else it declares, its kind included. `arguments`, `result` and
-	 * `name` replace the function's own when given; `kind` replaces its kind, which a copy under another name must do when the original
-	 * is a provider (two functions never serve one operation for one subject).
-	 */
-	public function withBlocks(blocks:Array<IrBlock>, ?bindings:Array<IrDebugBinding>, ?arguments:Array<IrValue>,
-			?result:IrType, ?name:String,
-			?kind:IrFunctionKind):IrFunction {
-		return new IrFunction(name == null ? this.name : name, arguments == null ? this.arguments : arguments,
-			result == null ? this.result : result, blocks,
-			kind == null ? this.kind : kind, bindings == null ? debugBindings : bindings, inlineHint, retention);
 	}
 }

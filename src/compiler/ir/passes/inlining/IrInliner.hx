@@ -771,12 +771,6 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				instrumentedEntry.result = result;
 		}
 		program.functions = functions;
-		// A compile that keeps no session reads the stage's output as bodies only (a session compares and caches the objects), so
-		// once no callee is looked at any more an unchanged source keeps only its body.
-		if (!inliner.memoizes)
-			for (fn in functions)
-				if (fn.body != null)
-					fn.releaseDecoded();
 		IrOpportunityCensus.report(program, inliner.allowInline);
 		cache.published = published;
 		cache.instrumented = instrumented;
@@ -816,9 +810,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var id = functionId(fn.symbol.id);
 		if (id >= 0 && sourceBodies[id] == inlined && body.edits == before) {
 			var own = fn.body;
-			if (own == null)
-				fn.keepBody(inlined.frozen ? inlined : inlined.freeze(memoizes, passScratch.bodyBuilder));
-			else if (!own.frozen)
+			if (!own.frozen)
 				own.freeze(false);
 			return fn;
 		}
@@ -830,7 +822,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 * (docs/design/IR_CORE_COLUMNS.md, the conversion point is before this stage), else its encoding, which it then keeps.
 	 */
 	function sourceBody(fn:IrFunction):IrBody {
-		var body = fn.encodedBody(passScratch.bodyBuilder);
+		var body = fn.encodedBody();
 		return memoizes ? fn.freezeBody(passScratch.bodyBuilder) : body;
 	}
 

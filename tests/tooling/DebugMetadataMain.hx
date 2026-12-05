@@ -28,16 +28,18 @@ class DebugMetadataMain {
 			+ "function main():Int return probe(40);\n"));
 		var irIndex = findFunctionIndex(program.functions, Frontend.functionName("probe")),
 			ir = program.functions[irIndex];
-		if (ir.debugBindings.length != 3)
-			throw 'Expected one argument and two result bindings, got ${ir.debugBindings.length}';
+		var bindings = ir.body;
+		if (bindings.bindingCount() != 3)
+			throw 'Expected one argument and two result bindings, got ${bindings.bindingCount()}';
 		var resultBindingCount = 0;
-		for (binding in ir.debugBindings) {
-			if (binding.name != "input" && binding.name != "result")
-				throw 'Internal SSA local leaked into debugger metadata: ${binding.name}';
-			if (binding.name == "result")
+		for (binding in 0...bindings.bindingCount()) {
+			var name = bindings.bindingName(binding), valueName = bindings.valueName(bindings.bindingValue(binding));
+			if (name != "input" && name != "result")
+				throw 'Internal SSA local leaked into debugger metadata: $name';
+			if (name == "result")
 				resultBindingCount++;
-			if (StringTools.startsWith(binding.value.name, "$operand"))
-				throw 'Compiler operand temporary became a source binding: ${binding.value.name}';
+			if (StringTools.startsWith(valueName, "$operand"))
+				throw 'Compiler operand temporary became a source binding: $valueName';
 		}
 		if (resultBindingCount != 2)
 			throw 'Expected two result assignments, got $resultBindingCount';
@@ -45,19 +47,17 @@ class DebugMetadataMain {
 
 		var encodedIr = IrBodyCodec.encode(ir),
 			restored = IrBodyCodec.decode(encodedIr);
-		if (restored.debugBindings.length != ir.debugBindings.length)
+		var actual = restored.body;
+		if (actual.bindingCount() != bindings.bindingCount())
 			throw "IR cache round trip lost debug bindings";
-		for (index in 0...ir.debugBindings.length) {
-			var expected = ir.debugBindings[index],
-				actual = restored.debugBindings[index];
-			if (actual.identity != expected.identity
-				|| actual.name != expected.name
-				|| actual.value.id != expected.value.id
-				|| actual.anchor != expected.anchor
-				|| actual.scopeStart != expected.scopeStart
-				|| actual.scopeEnd != expected.scopeEnd)
+		for (index in 0...bindings.bindingCount())
+			if (actual.bindingIdentity(index) != bindings.bindingIdentity(index)
+				|| actual.bindingName(index) != bindings.bindingName(index)
+				|| actual.bindingValue(index) != bindings.bindingValue(index)
+				|| actual.bindingAnchor(index) != bindings.bindingAnchor(index)
+				|| actual.bindingScopeStart(index) != bindings.bindingScopeStart(index)
+				|| actual.bindingScopeEnd(index) != bindings.bindingScopeEnd(index))
 				throw "IR cache round trip changed a debug binding";
-		}
 		if (encodedIr.compare(IrBodyCodec.encode(restored)) != 0)
 			throw "IR debug binding encoding is not deterministic";
 		Sys.println("PASS: IR cache round trip preserves debug bindings deterministically");
@@ -185,9 +185,9 @@ class DebugMetadataMain {
 		var index = findFunctionIndex(program.functions, Frontend.functionName("scoped")),
 			ir = program.functions[index],
 			identities:Map<String, Bool> = [];
-		for (binding in ir.debugBindings)
-			if (binding.name == "value")
-				identities.set(binding.identity, true);
+		for (binding in 0...ir.body.bindingCount())
+			if (ir.body.bindingName(binding) == "value")
+				identities.set(ir.body.bindingIdentity(binding), true);
 		var identityCount = 0;
 		for (_ in identities)
 			identityCount++;

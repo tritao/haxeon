@@ -188,13 +188,8 @@ class IrProgramAssemblerMain {
 
 	static function hasCNativeCall(program:compiler.ir.model.Ir.IrProgram, name:String):Bool {
 		for (fn in program.functions)
-			for (block in fn.blocks)
-				for (instruction in block.instructions)
-					switch instruction.value {
-						case CNativeCall(_, functionName, _) if (functionName == name):
-							return true;
-						case _:
-					}
+			if (IrRows.has(fn, compiler.ir.model.IrOpcode.CNativeCall, (body, row) -> body.symbol(row).name == name))
+				return true;
 		return false;
 	}
 

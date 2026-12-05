@@ -190,7 +190,7 @@ class IrNullableScalarFieldsPass extends compiler.ir.pipeline.IrFunctionPass {
 	}
 
 	override public function summarize(fn:IrFunction):Int {
-		var body = fn.encodedBody(builder);
+		var body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -217,7 +217,7 @@ class IrNullableScalarFieldsPass extends compiler.ir.pipeline.IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:compiler.ir.reuse.IrFactReader):IrFunction {
 		if (summary != STORES)
 			return fn;
-		var body = fn.encodedBody(builder);
+		var body = fn.encodedBody();
 		if (!fields.needsRewrite(body, reader))
 			return fn;
 		var edited = body.forEditing(builder);

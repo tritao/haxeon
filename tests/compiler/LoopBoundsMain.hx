@@ -3,8 +3,8 @@ import compiler.ir.analysis.IrLoopBounds;
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir;
-import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrValueId;
 
 class LoopBoundsMain {
@@ -22,18 +22,15 @@ class LoopBoundsMain {
 		if (found == null)
 			throw "missing function " + name;
 		var before = IrBodyCodec.encode(found),
-			body = IrBodyBuilder.encode(found),
+			body = found.body,
 			proof = new IrLoopBounds(IrLoopBounds.pureNativeCalls(program.natives)).reset(body,
 				new IrBodyGraph().reset(body)),
 			result = 0;
-		for (block in found.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case ArrayGet(_, array, index):
-						if (proof.proven(IrValueId.of(array.id), IrValueId.of(index.id), block.id))
-							result++;
-					default:
-				}
+		for (block in 0...body.blockCount())
+			for (row in IrRows.instructions(found, block))
+				if (body.opcode(row) == IrOpcode.ArrayGet
+					&& proof.proven(body.operand(row, 0), body.operand(row, 1), body.blockId(block)))
+					result++;
 		expect(before.compare(IrBodyCodec.encode(found)) == 0, "analysis mutated " + name);
 		return result;
 	}

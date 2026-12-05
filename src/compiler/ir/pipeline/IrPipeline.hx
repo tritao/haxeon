@@ -415,7 +415,7 @@ class IrPipeline {
 		var exported = [for (name in context.exportedFunctions) name => true],
 			builder = context.passScratch.bodyBuilder;
 		function exposed(fn:IrFunction):IrFunction {
-			var body = fn.encodedBody(builder).withRetention(Expose);
+			var body = fn.encodedBody().withRetention(Expose);
 			return body.frozen ? IrFunction.ofBody(body) : IrFunction.ofOwnedBody(body);
 		}
 		assembly.functions = [
@@ -513,8 +513,7 @@ class IrPipeline {
 			assembly.reflectableObjects, assembly.functions, generator.profile.nativeReflectionDispatch,
 			assembly.reachedNatives, context.options.checkReuse,
 			derivedHelpers(IrObjectReflection.STAGE, context));
-		// A one-shot compile lets every function's objects go, the ones the stage decoded to read included.
-		encodeAll(assembly.functions, context);
+		freezeKept(assembly.functions, context);
 		return assembly;
 	}
 
@@ -522,19 +521,13 @@ class IrPipeline {
 	static function derivedHelpers(stage:String, context:IrPipelineContext):IrDerivedHelpers
 		return new IrDerivedHelpers(stage, context.stageMemos, context.passScratch.bodyBuilder);
 
-	/** Encodes `functions`: in a session they are a cache's (the encode point's or a stage's), so their bodies are frozen. */
-	static function encodeAll(functions:Array<IrFunction>, context:IrPipelineContext):Void {
-		var builder = context.passScratch.bodyBuilder,
-			retained = context.options.keepSession;
-		// A session keeps the frozen body alone: the stages after this point read bodies, the memos before it hand on a function
-		// they reuse without reading it, and the whole-program scans read bodies (`IrStaticReferences`, the
-		// contributions); what a later build reads as objects is decoded again from its body.
-		for (fn in functions) {
-			fn.encodedBody(builder);
-			if (retained)
-				fn.freezeBody(builder);
-			fn.releaseDecoded();
-		}
+	/** Freezes the bodies of `functions` in a session, where they are a cache's (the encode point's or a stage's). */
+	static function freezeKept(functions:Array<IrFunction>, context:IrPipelineContext):Void {
+		if (!context.options.keepSession)
+			return;
+		var builder = context.passScratch.bodyBuilder;
+		for (fn in functions)
+			fn.freezeBody(builder);
 	}
 
 	/**
@@ -568,7 +561,7 @@ class IrPipeline {
 	 * which has its frozen body already, so only what this build made is encoded.
 	 */
 	static function encodeBodies(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
-		encodeAll(assembly.functions, context);
+		freezeKept(assembly.functions, context);
 		return assembly;
 	}
 

@@ -416,7 +416,7 @@ class HlcModule {
 		var functions = [for (fn in program.functions) if (slots.exists(fn.name) && !native[slots.get(fn.name)]) fn];
 		functions.sort((a, b) -> slotOf(a.name) - slotOf(b.name));
 		var defined:Map<Int, Bool> = [];
-		var bodies = [for (fn in functions) fn.encodedBody(builder)];
+		var bodies = [for (fn in functions) fn.encodedBody()];
 		// Everything the functions use is interned first, in slot order, so the names are settled before any C is written and
 		// lowering only reads the tables.
 		for (index in 0...functions.length)

@@ -1225,7 +1225,7 @@ class HlLower {
 
 	/** The body `fn` is lowered from: its own (`IrFunction.encodedBody`), with an edge block on each branch into a block with phis. */
 	function loweringBody(fn:IrFunction):IrBody
-		return scratch.phiEdges.splitBody(fn.encodedBody(scratch.bodyBuilder), scratch.bodyBuilder);
+		return scratch.phiEdges.splitBody(fn.encodedBody(), scratch.bodyBuilder);
 
 	/** The body of the function being lowered, which every method that lowers part of it reads. */
 	inline function requireBody():IrBody {

@@ -7,7 +7,6 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.SourceProvenance;
-import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.passes.nullability.IrStaticNullChecks;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrStageMemos;
@@ -124,14 +123,11 @@ class StaticNullCheckReuseMain {
 			methods: []
 		};
 		var valueChecked = build(sources, [valueObject]);
-		var read = byName(valueChecked).get("readA"), boxed = false, typedHelper = false;
-		for (block in Needed.present(read, "read").blocks) for (located in block.instructions) switch located.value {
-			case ToDyn(_, _): boxed = true;
-			case Call(_, name, args) if (StringTools.startsWith(name.name, "$static$nonnull$value$")
-				&& Type.enumEq(args[0].type, Obj("Box"))):
-				typedHelper = true;
-			default:
-		}
+		var read = Needed.present(byName(valueChecked).get("readA"), "read"),
+			boxed = IrRows.has(read, IrOpcode.ToDyn),
+			typedHelper = IrRows.has(read, IrOpcode.Call,
+				(body, row) -> StringTools.startsWith(body.symbol(row).name, "$static$nonnull$value$")
+				&& Type.enumEq(body.valueType(body.operand(row, 0)), Obj("Box")));
 		expect(!boxed && typedHelper, "value static checks keep their typed reference without a dynamic box");
 		var referenceObject:IrObject = {
 			name: "Box",
@@ -154,12 +150,12 @@ class StaticNullCheckReuseMain {
 		b.returnValue(b.constVoid());
 		var init = b.finish("__init", Void, Ordinary),
 			checked = byName(IrStaticNullChecks.run([init], [referenceObject])).get("__init");
-		var checks:Array<String> = [];
-		for (block in Needed.present(checked, "checked").blocks) for (located in block.instructions)
-			switch located.value {
-			case Call(_, name, _) if (StringTools.startsWith(name.name, "__static$nonnull$")): checks.push(name.name);
-			default:
-		}
+		var checkedBody = Needed.present(checked, "checked").body,
+			checks:Array<String> = [
+				for (row in IrRows.of(checked, IrOpcode.Call))
+					if (StringTools.startsWith(checkedBody.symbol(row).name, "__static$nonnull$"))
+					checkedBody.symbol(row).name
+			];
 		expect(checks.join(",") == "__static$nonnull$S.src,__static$nonnull$S.dst",
 			"optional copies check source before destination");
 		// Names that come and go: a build must not read what names gone from the program left.

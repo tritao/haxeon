@@ -2,7 +2,6 @@ package compiler.ir.analysis;
 
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
@@ -30,7 +29,7 @@ class IrNonNullFacts {
 	 */
 	public function new(fn:IrFunction, checkedDereferences = false, ?objectNamed:String->Null<IrObject>,
 			?fields:String->compiler.core.ReadOnlyMap<String, Bool>) {
-		var body = fn.body != null ? fn.body : IrBodyBuilder.encode(fn),
+		var body = fn.encodedBody(),
 			tables = new IrNonNullScratch(),
 			receiverClass = receiverClass(body),
 			receiver = receiverClass != null && objectNamed != null
@@ -304,8 +303,8 @@ private class NonNullBodyFlow {
 			if (hasRows && graph.isReachable(id))
 				for (word in 0...words)
 					facts[word] = incoming[id * words + word];
-				else
-					clear(facts);
+			else
+				clear(facts);
 			// Fresh SSA definitions stay non-null even when exception edges prevent propagating check facts.
 			if (hasTry)
 				for (value in fresh)
@@ -353,8 +352,8 @@ private class NonNullBodyFlow {
 		if (hasRow(from))
 			for (word in 0...words)
 				facts[word] = outgoing[from * words + word];
-			else
-				clear(facts);
+		else
+			clear(facts);
 		if (fact >= 0)
 			set(facts, fact, true);
 	}

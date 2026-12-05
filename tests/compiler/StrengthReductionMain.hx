@@ -2,14 +2,15 @@ import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.passes.cleanup.IrStrengthReduction;
 import haxe.io.FPHelper;
 
 class StrengthReductionMain {
-	/** The pass on `fn`'s body: `fn` itself when it changes nothing, else the edited body decoded. */
+	/** The pass on a copy of `fn`'s body: `fn` itself when it changes nothing, else the function the edited copy is. */
 	static function reduce(fn:IrFunction):IrFunction {
-		var body = compiler.ir.model.IrBodyBuilder.encode(fn);
-		return IrStrengthReduction.runBody(body) ? body.toFunction() : fn;
+		var body = fn.body.thaw();
+		return IrStrengthReduction.runBody(body) ? IrFunction.ofBody(body.freeze(true)) : fn;
 	}
 
 	static function expect(ok:Bool, message:String):Void {
@@ -27,22 +28,13 @@ class StrengthReductionMain {
 	}
 
 	static function operations(fn:IrFunction):{divides:Int, multiplies:Int, reciprocal:Null<Float>} {
-		var divides = 0, multiplies = 0, reciprocal:Null<Float> = null;
-		for (block in fn.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case Div(_, _, _):
-						divides++;
-					case Mul(_, _, right):
-						multiplies++;
-						for (candidate in block.instructions)
-							switch candidate.value {
-								case ConstFloat(out, value) if (out.id == right.id): reciprocal = value;
-								default:
-							}
-					default:
-				}
-		return {divides: divides, multiplies: multiplies, reciprocal: reciprocal};
+		var body = fn.body, reciprocal:Null<Float> = null, multiplies = IrRows.of(fn, IrOpcode.Mul);
+		for (row in multiplies) {
+			var constant = body.definingRow(body.operand(row, 1));
+			if (constant >= 0 && body.opcode(constant) == IrOpcode.ConstFloat)
+				reciprocal = body.float(constant);
+		}
+		return {divides: IrRows.count(fn, IrOpcode.Div), multiplies: multiplies.length, reciprocal: reciprocal};
 	}
 
 	static function sameBits(a:Float, b:Float):Bool {

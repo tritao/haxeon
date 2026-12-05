@@ -3,12 +3,10 @@ package compiler.ir.model;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
-import compiler.ir.model.SourceProvenance;
-import compiler.ir.model.SourceProvenance.Located;
 
 /**
- * Appends the rows of an `IrBody`, block by block, and makes the body (`finish`): `encode` makes the body of an `IrFunction`
- * through it, and `compact` a copy of a body without what its edits left behind. One builder serves many bodies: `finish` copies
+ * Appends the rows of an `IrBody`, block by block, and makes the body (`finish`): `IrBuilder` writes its functions through it,
+ * and `compact` makes a copy of a body without what its edits left behind. One builder serves many bodies: `finish` copies
  * its columns at their exact size and `reset` empties them without giving their storage back.
  */
 @:allow(compiler.ir.model.IrBody)
@@ -108,27 +106,6 @@ class IrBodyBuilder {
 		bindingValues.resize(0);
 		declaredBy.resize(0);
 		undefinedOperands = false;
-	}
-
-	/** The body of `fn`, every value, row and binding of it, in its order; made with `builder` when given, which is reset first. */
-	public static function encode(fn:IrFunction, ?builder:IrBodyBuilder):IrBody {
-		if (builder == null)
-			builder = new IrBodyBuilder();
-		else
-			builder.reset();
-		for (argument in fn.arguments)
-			builder.argumentIds.push(builder.value(argument));
-		for (block in fn.blocks) {
-			builder.beginBlock(block.id);
-			for (instruction in block.instructions)
-				builder.instruction(instruction);
-			var terminator = block.terminator;
-			if (terminator != null)
-				builder.terminator(terminator);
-		}
-		for (binding in fn.debugBindings)
-			builder.binding(binding);
-		return builder.finish(fn.name, fn.kind, fn.result, fn.inlineHint, fn.retention);
 	}
 
 	/**
@@ -609,175 +586,6 @@ class IrBodyBuilder {
 	function operandList(values:Array<IrValue>):Void {
 		for (value in values)
 			operand(value);
-	}
-
-	public inline function instruction(located:Located<IrInstruction>):Void
-		instructionAt(located.value, IrPosition.of(located.provenance));
-
-	/** Appends `instruction`, from `where`, to the selected block. */
-	public function instructionAt(instruction:IrInstruction, where:IrPosition):Void {
-		switch instruction {
-			case Phi(output, inputs):
-				phi(output, inputs, where);
-			case ConstVoid(output):
-				plain(IrOpcode.ConstVoid, output, 0, where);
-			case ConstInt(output, number):
-				plain(IrOpcode.ConstInt, output, number, where);
-			case ConstFloat(output, number):
-				constFloat(output, number, where);
-			case ConstString(output, text):
-				constString(output, text, where);
-			case StaticDataAddress(output, bytes):
-				staticDataAddress(output, bytes, where);
-			case PointerOffset(output, pointer, offset):
-				binary(IrOpcode.PointerOffset, output, pointer, offset, where);
-			case MemoryLoad(output, pointer, size, signed):
-				operand(pointer);
-				row(IrOpcode.MemoryLoad, value(output), size << 1 | (signed ? 1 : 0), where);
-			case MemoryStore(pointer, stored, size):
-				store(IrOpcode.MemoryStore, [pointer, stored], size, where);
-			case ConstBool(output, state):
-				plain(IrOpcode.ConstBool, output, state ? 1 : 0, where);
-			case ConstNull(output):
-				plain(IrOpcode.ConstNull, output, 0, where);
-			case TypeValue(output, type):
-				plain(IrOpcode.TypeValue, output, IrTypeIds.id(type), where);
-			case ToDyn(output, input):
-				unary(IrOpcode.ToDyn, output, input, where);
-			case IntToFloat(output, input):
-				unary(IrOpcode.IntToFloat, output, input, where);
-			case IntToInt64(output, input):
-				unary(IrOpcode.IntToInt64, output, input, where);
-			case Int64ToInt(output, input):
-				unary(IrOpcode.Int64ToInt, output, input, where);
-			case Int64ToFloat(output, input):
-				unary(IrOpcode.Int64ToFloat, output, input, where);
-			case FloatToInt(output, input):
-				unary(IrOpcode.FloatToInt, output, input, where);
-			case FloatToFloat(output, input):
-				unary(IrOpcode.FloatToFloat, output, input, where);
-			case SafeCast(output, input):
-				unary(IrOpcode.SafeCast, output, input, where);
-			case BeginTry(catchBlock, afterBlock, preserve):
-				beginTry(catchBlock, afterBlock, preserve, where);
-			case EndTry(catchBlock, preserve):
-				endTry(catchBlock, preserve, where);
-			case Catch(output):
-				plain(IrOpcode.Catch, output, 0, where);
-			case GlobalGet(output, name):
-				plain(IrOpcode.GlobalGet, output, symbol(name), where);
-			case TypeDescriptor(output, declaration):
-				plain(IrOpcode.TypeDescriptor, output, symbol(declaration), where);
-			case GlobalSet(name, stored):
-				store(IrOpcode.GlobalSet, [stored], symbol(name), where);
-			case Add(output, left, right):
-				binary(IrOpcode.Add, output, left, right, where);
-			case Sub(output, left, right):
-				binary(IrOpcode.Sub, output, left, right, where);
-			case Mul(output, left, right):
-				binary(IrOpcode.Mul, output, left, right, where);
-			case Div(output, left, right):
-				binary(IrOpcode.Div, output, left, right, where);
-			case Mod(output, left, right):
-				binary(IrOpcode.Mod, output, left, right, where);
-			case BitAnd(output, left, right):
-				binary(IrOpcode.BitAnd, output, left, right, where);
-			case BitXor(output, left, right):
-				binary(IrOpcode.BitXor, output, left, right, where);
-			case BitOr(output, left, right):
-				binary(IrOpcode.BitOr, output, left, right, where);
-			case ShiftLeft(output, left, right):
-				binary(IrOpcode.ShiftLeft, output, left, right, where);
-			case ShiftRight(output, left, right):
-				binary(IrOpcode.ShiftRight, output, left, right, where);
-			case UnsignedShiftRight(output, left, right):
-				binary(IrOpcode.UnsignedShiftRight, output, left, right, where);
-			case Less(output, left, right):
-				binary(IrOpcode.Less, output, left, right, where);
-			case LessEqual(output, left, right):
-				binary(IrOpcode.LessEqual, output, left, right, where);
-			case Equal(output, left, right):
-				binary(IrOpcode.Equal, output, left, right, where);
-			case UnsignedLess(output, left, right):
-				binary(IrOpcode.UnsignedLess, output, left, right, where);
-			case UnsignedLessEqual(output, left, right):
-				binary(IrOpcode.UnsignedLessEqual, output, left, right, where);
-			case UnsignedDiv(output, left, right):
-				binary(IrOpcode.UnsignedDiv, output, left, right, where);
-			case UnsignedMod(output, left, right):
-				binary(IrOpcode.UnsignedMod, output, left, right, where);
-			case UnsignedToFloat(output, input):
-				unary(IrOpcode.UnsignedToFloat, output, input, where);
-			case Call(output, target, arguments):
-				call(IrOpcode.Call, output, null, arguments, target.id, where);
-			case CNativeCall(output, name, arguments):
-				call(IrOpcode.CNativeCall, output, null, arguments, symbol(name), where);
-			case StaticClosure(output, target):
-				plain(IrOpcode.StaticClosure, output, target.id, where);
-			case InstanceClosure(output, target, receiver):
-				unaryAux(IrOpcode.InstanceClosure, output, receiver, target.id, where);
-			case CallClosure(output, closure, arguments):
-				call(IrOpcode.CallClosure, output, closure, arguments, 0, where);
-			case ToVirtual(output, input):
-				unary(IrOpcode.ToVirtual, output, input, where);
-			case Upcast(output, input):
-				unary(IrOpcode.Upcast, output, input, where);
-			case ClassId(output, input):
-				unary(IrOpcode.ClassId, output, input, where);
-			case MethodCall(output, object, name, arguments, terminal):
-				methodCall(output, object, name, arguments, terminal, where);
-			case NewObject(output, name):
-				plain(IrOpcode.NewObject, output, symbol(name), where);
-			case ValueInit(output):
-				plain(IrOpcode.ValueInit, output, 0, where);
-			case FieldGet(output, object, name):
-				unaryAux(IrOpcode.FieldGet, output, object, symbol(name), where);
-			case FieldSet(object, name, stored):
-				store(IrOpcode.FieldSet, [object, stored], symbol(name), where);
-			case ArrayGet(output, array, index):
-				binary(IrOpcode.ArrayGet, output, array, index, where);
-			case ArraySet(array, index, stored):
-				store(IrOpcode.ArraySet, [array, index, stored], 0, where);
-			case ArraySize(output, array):
-				unary(IrOpcode.ArraySize, output, array, where);
-			case IteratorNew(output, array):
-				unary(IrOpcode.IteratorNew, output, array, where);
-			case IteratorHasNext(output, iterator):
-				unary(IrOpcode.IteratorHasNext, output, iterator, where);
-			case IteratorNext(output, iterator):
-				unary(IrOpcode.IteratorNext, output, iterator, where);
-			case MakeEnum(output, name, constructor, arguments):
-				makeEnum(output, name, constructor, arguments, where);
-			case EnumIndex(output, input):
-				unary(IrOpcode.EnumIndex, output, input, where);
-			case EnumField(output, input, constructor, field):
-				enumField(output, input, constructor, field, where);
-			case Intrinsic(output, operation, arguments):
-				intrinsic(output, operation, arguments, where);
-		}
-	}
-
-	public inline function terminator(located:Located<IrTerminator>):Void
-		terminatorAt(located.value, IrPosition.of(located.provenance));
-
-	/** Ends the selected block with `terminator`, from `where`. */
-	public function terminatorAt(terminator:IrTerminator, where:IrPosition):Void {
-		switch terminator {
-			case Unreachable:
-				row(IrOpcode.Unreachable, -1, 0, where);
-			case Return(input):
-				store(IrOpcode.Return, [input], 0, where);
-			case Throw(input):
-				store(IrOpcode.Throw, [input], 0, where);
-			case Rethrow(input):
-				store(IrOpcode.Rethrow, [input], 0, where);
-			case Jump(target):
-				jump(target, where);
-			case Branch(condition, whenTrue, whenFalse):
-				branch(condition, whenTrue, whenFalse, where);
-			case Switch(input, targets, otherwise):
-				switchOn(input, targets, otherwise, where);
-		}
 	}
 
 	// The rows of each shape, written to the selected block from `where`: the one place that knows each row's operands and

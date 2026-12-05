@@ -1,13 +1,11 @@
 import compiler.ir.analysis.IrLoopForest;
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.model.Ir;
-import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.SourceProvenance;
-import compiler.ir.model.SourceProvenance.Located;
 
 /** The loops of a body (`IrLoopForest`): nesting, innermost loops and membership. */
 class LoopForestMain {
@@ -53,7 +51,7 @@ class LoopForestMain {
 		b.jump(outer);
 		b.select(exit);
 		b.returnValue(i);
-		var body = IrBodyBuilder.encode(b.finish("loops", I32, Ordinary)),
+		var body = b.finish("loops", I32, Ordinary).body,
 			forest = new IrLoopForest(body, new IrBodyGraph().reset(body));
 		expect(forest.count() == 2, 'two loops, found ${forest.count()}');
 		var outerLoop = forest.loopOf(outer.id), innerLoop = forest.loopOf(inner.id);

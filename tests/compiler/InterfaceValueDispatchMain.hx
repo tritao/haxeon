@@ -1,6 +1,7 @@
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.passes.objects.IrTypedInterfaceDispatch;
 import compiler.ir.verify.IrVerifier;
 
@@ -73,21 +74,15 @@ class InterfaceValueDispatchMain {
 				plain.finish("Owner.plain", I32, Ordinary), main
 			];
 		// The rewrite owns the functions' bodies and may edit them in place: count the calls before it.
-		var oldMethods = 0, methods = 0, calls = 0, closures = 0;
-		for (block in main.blocks) for (located in block.instructions) switch located.value {
-			case MethodCall(_, _, _, _, _): oldMethods++;
-			default:
-		}
+		var oldMethods = IrRows.count(main, IrOpcode.MethodCall);
 		var rewritten = IrTypedInterfaceDispatch.rewriteValueCalls(original, [value, owner], interfaces);
 		if (rewritten[0] != original[0]
 			|| rewritten[3] == main) throw "Value interface rewrite did not preserve unchanged functions";
-		for (block in rewritten[3].blocks) for (located in block.instructions) switch located.value {
-			case MethodCall(_, _, "plain", _, _): methods++;
-			case Call(_, name, _) if (StringTools.startsWith(name.name, IrTypedInterfaceDispatch.PREFIX)): calls++;
-			case InstanceClosure(_, name,
-				_) if (StringTools.startsWith(name.name, IrTypedInterfaceDispatch.PREFIX)): closures++;
-			default:
-		}
+		var prefixed = (body:compiler.ir.model.IrBody, row:Int) -> StringTools.startsWith(body.symbol(row).name,
+			IrTypedInterfaceDispatch.PREFIX),
+			methods = IrRows.count(rewritten[3], IrOpcode.MethodCall, (body, row) -> body.symbol(row).name == "plain"),
+			calls = IrRows.count(rewritten[3], IrOpcode.Call, prefixed),
+			closures = IrRows.count(rewritten[3], IrOpcode.InstanceClosure, prefixed);
 		if (oldMethods != 3 || methods != 1 || calls != 2
 			|| closures != 2) throw "Wrong direct/bound value-interface normalization";
 		IrTypedInterfaceDispatch.generate(rewritten,
@@ -142,14 +137,11 @@ class InterfaceValueDispatchMain {
 		IrTypedInterfaceDispatch.generate(rewritten, compiler.ir.model.IrProgramIndex.ofTables([value], interfaces),
 			"test");
 		for (fn in rewritten) if (StringTools.startsWith(fn.name, IrTypedInterfaceDispatch.PREFIX))
-			for (block in fn.blocks) for (located in block.instructions)
-			switch located.value {
-			case Call(_, name,
-				_) if (name.name == "Owner.read" || name.name == "Owner.accept"
-				|| IrTypedInterfaceDispatch.isAdapterEntry(name.name))
-				: throw "Regeneration retained a removed implementation";
-			default:
-		}
+			if (IrRows.has(fn, IrOpcode.Call, (body, row) -> {
+				var name = body.symbol(row).name;
+				name == "Owner.read" || name == "Owner.accept" || IrTypedInterfaceDispatch.isAdapterEntry(name);
+			}))
+				throw "Regeneration retained a removed implementation";
 		IrTypedInterfaceDispatch.generate(rewritten,
 			compiler.ir.model.IrProgramIndex.ofTables([value, owner], interfaces), "test");
 		var index = -1;

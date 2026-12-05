@@ -38,11 +38,8 @@ class NullableScalarFlowMain {
 	}
 
 	static function countBoxes(fn:compiler.ir.model.IrFunction):Int {
-		var count = 0;
-		for (block in fn.blocks) for (located in block.instructions) switch located.value {
-			case ToDyn(out, value) if (Type.enumEq(out.type, Nullable(I32)) && value.type == I32): count++;
-			default:
-		}
-		return count;
+		return IrRows.count(fn, compiler.ir.model.IrOpcode.ToDyn,
+			(body, row) -> Type.enumEq(body.valueType(body.output(row)), Nullable(I32))
+			&& body.valueType(body.operand(row, 0)) == I32);
 	}
 }

@@ -52,7 +52,7 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 				&& (expandAll
 				|| StringTools.startsWith(fn.name, IrValueArrayElements.PREFIX + "optional-")
 				|| StringTools.startsWith(fn.name, IrValueArrayElements.PREFIX + "iterator-next:"))) {
-				var body = fn.encodedBody(builder);
+				var body = fn.encodedBody();
 				helpers.set(fn.name, body.frozen ? body : IrBodyBuilder.copy(body, builder));
 			}
 		if (!helpers.keys().hasNext())
@@ -67,7 +67,7 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 		return StringTools.startsWith(name, prefix) && StringTools.endsWith(name, suffix);
 
 	override public function summarize(fn:IrFunction):Int {
-		var body = fn.encodedBody(scratch.bodyBuilder);
+		var body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -93,7 +93,7 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:compiler.ir.reuse.IrFactReader):IrFunction {
 		if (summary != CALLS)
 			return fn;
-		var body = fn.encodedBody(scratch.bodyBuilder);
+		var body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {

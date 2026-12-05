@@ -117,7 +117,7 @@ class IrOverrideBridges extends IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (reader.read(BRIDGED, "") == 0)
 			return fn;
-		var source = fn.encodedBody(builder), found = false;
+		var source = fn.encodedBody(), found = false;
 		for (block in 0...source.blockCount()) {
 			var row = source.firstRow(block);
 			while (row >= 0) {

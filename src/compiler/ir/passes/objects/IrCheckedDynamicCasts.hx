@@ -128,7 +128,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 
 	/** `fn`'s body with its checked casts calling their helpers, which it asks for; `fn` itself when it has none. */
 	function rewriteBody(fn:IrFunction, reader:IrFactReader):IrFunction {
-		var body = fn.encodedBody(builder), dyn = IrTypeIds.id(Dyn), found = false;
+		var body = fn.encodedBody(), dyn = IrTypeIds.id(Dyn), found = false;
 		// Whether `row` is a cast from Dyn that is checked, reading what decides it.
 		function checked(body:IrBody, row:Int):Bool {
 			if (body.opcode(row) != IrOpcode.SafeCast || body.valueTypeId(body.operand(row, 0)) != dyn)

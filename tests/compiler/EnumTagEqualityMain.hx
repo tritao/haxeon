@@ -3,6 +3,7 @@ import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.ir.model.Ir;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.tools.IrInterpreter;
 
 /** The cost of synthesized tag equality is independent of the number of cases and of inlining. */
@@ -30,28 +31,31 @@ class EnumTagEqualityMain {
 		var program = session.compile("Main").ir,
 			scalarComparisons = 0,
 			kinds = [for (fn in program.functions) fn.name => fn.kind];
-		for (fn in program.functions)
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case Call(_, name, arguments) if ((switch kinds.get(name.name) {
-							case EnumEquality(_), Provider(_, _): true;
-							default: false;
-						})):
-							if (arguments.length == 2
-							&& compiler.ir.verify.IrVerifier.sameType(arguments[0].type, EnumTag("Wide")))
-							throw "Typed tag equality retained a helper call";
-						case Equal(_, left, right) if (fn.name == "Compare.same"):
-							if (!compiler.ir.verify.IrVerifier.sameType(left.type, EnumTag("Wide"))
-								|| !compiler.ir.verify.IrVerifier.sameType(right.type, left.type))
-								throw "Tag equality still compares extracted indices";
-							scalarComparisons++;
-						case EnumIndex(_, _) if (fn.name == "Compare.same"):
-							throw "Direct tag equality retained a dead index extraction";
-						case Call(_, _, _) if (fn.name == "Compare.same"):
-							throw "Tag comparison must make no allocating or equality calls";
-						default:
-					}
+		for (fn in program.functions) {
+			var body = fn.body, same = fn.name == "Compare.same";
+			for (row in body.rows())
+				switch body.opcode(row) {
+					case IrOpcode.Call if ((switch kinds.get(body.symbol(row).name) {
+						case EnumEquality(_), Provider(_, _): true;
+						default: false;
+					})):
+						if (body.operandCount(row) == 2
+						&& compiler.ir.verify.IrVerifier.sameType(body.valueType(body.operand(row, 0)),
+						EnumTag("Wide")))
+						throw "Typed tag equality retained a helper call";
+					case IrOpcode.Equal if (same):
+						var left = body.valueType(body.operand(row, 0)), right = body.valueType(body.operand(row, 1));
+						if (!compiler.ir.verify.IrVerifier.sameType(left, EnumTag("Wide"))
+							|| !compiler.ir.verify.IrVerifier.sameType(right, left))
+							throw "Tag equality still compares extracted indices";
+						scalarComparisons++;
+					case IrOpcode.EnumIndex if (same):
+						throw "Direct tag equality retained a dead index extraction";
+					case IrOpcode.Call if (same):
+						throw "Tag comparison must make no allocating or equality calls";
+					default:
+				}
+		}
 		if (scalarComparisons != 1 || new IrInterpreter(program).run("main") != 42)
 			throw "Tag equality changed its scalar shape or nullable/field semantics";
 		var bytes = target == "hl" ? new compiler.hl.HlBackend().compile(program, {

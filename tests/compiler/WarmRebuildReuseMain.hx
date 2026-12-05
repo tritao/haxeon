@@ -408,14 +408,8 @@ class WarmRebuildReuseMain {
 			"class Main { static function main():Int return Moved.above(1) + Moved.below(3) + Moved.traced(2) + User.use(4); }";
 		function calls(result:CompileResult, caller:String, callee:String):Bool {
 			for (fn in result.ir.functions)
-				if (fn.name == caller)
-					for (block in fn.blocks)
-						for (located in block.instructions)
-							switch located.value {
-								case Call(_, target, _) if (target.name == callee):
-									return true;
-								default:
-							}
+				if (fn.name == caller && IrRows.calls(fn, callee))
+					return true;
 			return false;
 		}
 		var edits = [

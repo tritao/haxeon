@@ -1,5 +1,4 @@
 import compiler.backend.wasm.WasmTarget;
-import compiler.ir.model.Ir.IrInstruction;
 import compiler.ir.model.Ir.IrObject;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
@@ -80,15 +79,7 @@ class InlineValueLayoutMain {
 		var nestedFunctions = nestedHelpers.functions();
 		for (fn in nestedFunctions)
 			if (fn.name == parentCheck || fn.name == childCheck) {
-				var count = 0;
-				for (block in fn.blocks)
-					if (block.terminator != null)
-						switch block.terminator.value {
-							case Branch(_, _, _):
-								count++;
-							default:
-						}
-				checkCounts.set(fn.name, count);
+				checkCounts.set(fn.name, IrRows.count(fn, compiler.ir.model.IrOpcode.Branch));
 			}
 		if (checkCounts.get(parentCheck) != 1 || checkCounts.get(childCheck) != 2)
 			throw "a place check must validate each nullable ancestor and only check the selected field when dereferencing it";

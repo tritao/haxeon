@@ -6,7 +6,6 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.SourceProvenance;
-import compiler.ir.model.SourceProvenance.Located;
 import sys.io.File;
 
 /** Numeric handles held in Dynamic must not retain an object whose address equals the handle. */

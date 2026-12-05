@@ -42,11 +42,11 @@ class IrFunctionDigestMain {
 		database.newRevision(true);
 		var functions = database.register(QueryKind.input("function", IrFunctionDigest.feed, IrFunctionDigest.same));
 		var blockCount = database.register(QueryKind.derived("block-count", (db, key) -> db.get(functions,
-			key).blocks.length, (value:Int, digest:Digest) -> digest.int(value),
+			key).body.blockCount(), (value:Int, digest:Digest) -> digest.int(value),
 			(left:Int, right:Int) -> left == right));
 		database.set(functions, 0, base);
 		var revision = database.revision;
-		expect(database.get(blockCount, 0) == base.blocks.length, "a query over a function");
+		expect(database.get(blockCount, 0) == base.body.blockCount(), "a query over a function");
 		database.set(functions, 0, base);
 		expect(database.revision == revision, "setting the same function object starts no revision");
 		database.set(functions, 0, again);
@@ -54,7 +54,7 @@ class IrFunctionDigestMain {
 		database.set(functions, 0, make("f", 43, "g", I32));
 		expect(database.revision == revision + 1, "a changed function starts one");
 		var computations = database.computations;
-		expect(database.get(blockCount, 0) == base.blocks.length && database.computations == computations + 1,
+		expect(database.get(blockCount, 0) == base.body.blockCount() && database.computations == computations + 1,
 			"its reader is recomputed, and checked");
 
 		Sys.println("PASS: IR functions digest by content, agree with their equality, and are query inputs");

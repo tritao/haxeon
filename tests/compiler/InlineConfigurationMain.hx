@@ -1,6 +1,7 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.ir.model.Ir;
+import compiler.ir.model.IrOpcode;
 import project.PackageManifest;
 
 class InlineConfigurationMain {
@@ -13,13 +14,8 @@ class InlineConfigurationMain {
 		var result = compiler.compile("Main", null, false), count = 0;
 		for (fn in result.ir.functions)
 			if (fn.name == "Main.main")
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case Call(_, callTarget, _) if (callTarget.name == "Main.helper"):
-								count++;
-							default:
-						}
+				count += IrRows.count(fn, IrOpcode.Call,
+					(body, row) -> body.symbol(row).name == "Main.helper");
 		return count;
 	}
 

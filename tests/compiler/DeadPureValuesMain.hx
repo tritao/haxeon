@@ -2,15 +2,17 @@ import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.passes.cleanup.IrDeadPureValues;
 import compiler.ir.tools.IrInterpreter;
 import compiler.ir.verify.IrVerifier;
 
 class DeadPureValuesMain {
-	/** The pass on `fn`'s body: `fn` itself when it changes nothing, else the edited body decoded. */
+	/** The pass on a copy of `fn`'s body: `fn` itself when it changes nothing, else the function the edited copy is. */
 	static function removeDeadValues(fn:IrFunction):IrFunction {
-		var body = compiler.ir.model.IrBodyBuilder.encode(fn);
-		return IrDeadPureValues.runBody(body, new compiler.ir.model.IrPassScratch()) ? body.toFunction() : fn;
+		var body = fn.body.thaw();
+		return IrDeadPureValues.runBody(body, new compiler.ir.model.IrPassScratch())
+			? IrFunction.ofBody(body.freeze(true)) : fn;
 	}
 
 	static function expect(condition:Bool, message:String):Void {
@@ -36,9 +38,9 @@ class DeadPureValuesMain {
 		var fn = b.finish("test", I32, Ordinary, [binding]);
 		var before = IrBodyCodec.encode(fn), result = removeDeadValues(fn);
 		expect(before.compare(IrBodyCodec.encode(fn)) == 0, "input was mutated");
-		expect(result.blocks[0].instructions.length == 4,
+		expect(IrRows.instructions(result, 0).length == 4,
 			"dead chain removed, debug value, divisor, division and call retained");
-		expect(result.debugBindings[0].value.id == debug.id, "debug value remains defined");
+		expect(result.body.bindingValue(0) == debug.id, "debug value remains defined");
 		expect(removeDeadValues(result) == result, "unchanged result retains identity");
 
 		b = new IrBuilder();
@@ -70,12 +72,7 @@ class DeadPureValuesMain {
 		b.returnValue(field);
 		fn = b.finish("values", I32, Ordinary);
 		result = removeDeadValues(fn);
-		var initializers = 0, stores = 0;
-		for (instruction in result.blocks[0].instructions) switch instruction.value {
-			case ValueInit(_): initializers++;
-			case FieldSet(_, _, _): stores++;
-			default:
-		}
+		var initializers = IrRows.count(result, IrOpcode.ValueInit), stores = IrRows.count(result, IrOpcode.FieldSet);
 		expect(initializers == 1 && stores == 1, "dead defaults are removed and field writes keep their initializer");
 		Sys.println("PASS: dead pure values preserve effects, debug bindings and live phi inputs");
 	}

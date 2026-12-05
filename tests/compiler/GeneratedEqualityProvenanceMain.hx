@@ -51,16 +51,18 @@ class GeneratedEqualityProvenanceMain {
 						inspected.configure("generated-equality-wasm32", "generated-equality-wasm32",
 							["target=wasm32"]);
 						for (fn in inspected.compile("Main").ir.functions)
-							for (block in fn.blocks)
-								for (located in block.instructions)
-									switch located.provenance.origin {
-										case CompilerGenerated("value-equality"):
-											generatedOps++;
-											if (located.provenance.location == null
-												|| !located.provenance.location.generatedText)
-												throw "Built-in equality cannot borrow a caller snapshot";
-										default:
-									}
+							for (row in fn.body.rows()) {
+								if (fn.body.opcode(row).isTerminator())
+									continue;
+								var provenance = fn.body.provenance(row);
+								switch provenance.origin {
+									case CompilerGenerated("value-equality"):
+										generatedOps++;
+										if (provenance.location == null || !provenance.location.generatedText)
+											throw "Built-in equality cannot borrow a caller snapshot";
+									default:
+								}
+							}
 						if (generatedOps == 0)
 							throw "Nullable primitive equality helpers were not exercised";
 					}

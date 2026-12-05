@@ -74,7 +74,7 @@ class IrValueConstructors extends IrFunctionPass {
 	}
 
 	override public function summarize(fn:IrFunction):Int {
-		var body = fn.encodedBody(scratch.bodyBuilder);
+		var body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -96,7 +96,7 @@ class IrValueConstructors extends IrFunctionPass {
 			versions:Map<String, Int> = [];
 		valueObjects = [for (name => object in objects) if (object.isValue) name => object];
 		for (fn in functions) {
-			var body = fn.encodedBody(builder);
+			var body = fn.encodedBody();
 			if (isAccessor(body)) {
 				accessors.set(body.name, snapshot(body));
 				versions.set(body.name, fn.version);
@@ -109,7 +109,7 @@ class IrValueConstructors extends IrFunctionPass {
 			};
 			if (owner == null || !owner.isValue || fn.name != owner.name + SUFFIX)
 				continue;
-			var body = expandAccessors(fn.encodedBody(builder), true);
+			var body = expandAccessors(fn.encodedBody(), true);
 			if (body.blockCount() == 0 || body.blockCount() > 16)
 				continue;
 			var safe = true, count = 0;
@@ -160,7 +160,7 @@ class IrValueConstructors extends IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (summary != CALLS_CONSTRUCTOR)
 			return fn;
-		var source = fn.encodedBody(scratch.bodyBuilder);
+		var source = fn.encodedBody();
 		for (block in 0...source.blockCount()) {
 			var row = source.firstRow(block);
 			while (row >= 0) {

@@ -189,7 +189,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 	}
 
 	override public function summarize(fn:IrFunction):Int {
-		var body = fn.encodedBody(builder);
+		var body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -301,7 +301,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 	 * the classes it accesses through `reader` and asking for the specialized methods it calls; `fn` itself when it has none.
 	 */
 	function rewritten(fn:IrFunction, reader:IrFactReader):IrFunction {
-		var body = fn.encodedBody(builder), changes = false, specialized:Null<Map<String, Bool>> = null;
+		var body = fn.encodedBody(), changes = false, specialized:Null<Map<String, Bool>> = null;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -413,7 +413,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 		if (found == null || fn.arguments.length == 0)
 			throw new InternalError('Invalid optional method specialization "$name"');
 		var plan:OptionalFieldPlan = found,
-			source = fn.encodedBody(builder),
+			source = fn.encodedBody(),
 			rows = builder ?? new IrBodyBuilder(),
 			next = source.valueLimit();
 		rows.startFrom(source);

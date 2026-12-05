@@ -36,8 +36,8 @@ import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.SourceProvenance;
-import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.tools.IrInterpreter;
 import compiler.modules.ModuleReachability;
 import compiler.semantic.GenericSpecializationRegistry;
@@ -57,9 +57,6 @@ import haxe.io.BytesInput;
 import sys.io.File;
 
 class TestMain {
-	static function located<T>(value:T):Located<T>
-		return new Located(value, SourceProvenance.generated("malformed-test-fixture"));
-
 	static function main():Void {
 		for (modifiers in [
 			"override public",
@@ -302,13 +299,8 @@ class TestMain {
 			wideningLowered = false;
 		for (fn in int64Widening.functions)
 			if (fn.name == Frontend.functionName("widen"))
-				for (block in fn.blocks)
-					for (instruction in block.instructions)
-						switch instruction.value {
-							case compiler.ir.model.Ir.IrInstruction.IntToInt64(_, _):
-								wideningLowered = true;
-							default:
-						}
+				if (IrRows.has(fn, IrOpcode.IntToInt64))
+					wideningLowered = true;
 		if (!wideningLowered)
 			throw "Int-to-Int64 widening was not preserved through IR lowering";
 		Frontend.compile('function main():Int return ~0;');
@@ -860,25 +852,15 @@ class TestMain {
 			Frontend.compile('function main():Int { var value = 0; while (value < 2) { value = value + 1; } return value; }'),
 			hasPhi = false;
 		for (fn in ssa.functions)
-			for (block in fn.blocks)
-				for (instruction in block.instructions)
-					switch instruction.value {
-						case compiler.ir.model.Ir.IrInstruction.Phi(_, _):
-							hasPhi = true;
-						default:
-					}
+			if (IrRows.has(fn, IrOpcode.Phi))
+				hasPhi = true;
 		if (!hasPhi)
 			throw "Mutable loop did not construct an SSA phi";
 		var conditional = Frontend.compile('function main():Int { var value = true ? 40 : 2; return value; }'),
 			conditionalHasPhi = false;
 		for (fn in conditional.functions)
-			for (block in fn.blocks)
-				for (instruction in block.instructions)
-					switch instruction.value {
-						case compiler.ir.model.Ir.IrInstruction.Phi(_, _):
-							conditionalHasPhi = true;
-						default:
-					}
+			if (IrRows.has(fn, IrOpcode.Phi))
+				conditionalHasPhi = true;
 		if (!conditionalHasPhi)
 			throw "Conditional expression did not merge branch values through SSA";
 		Frontend.compile('function main():Int { var sideEffect = 0; var value = if (true) { sideEffect++; 40; } else { 2; }; return value + sideEffect; }');
@@ -901,14 +883,7 @@ class TestMain {
 		var typed = typeSource(new SourceFile("ssa.hx", mutableSource)),
 			built = IrGenerator.forProgram(typed,
 				compiler.ir.pipeline.TargetProfile.portable).generateFunction(sourceFunction(typed, "main")),
-			phis = 0;
-		for (block in built.blocks)
-			for (instruction in block.instructions)
-				switch instruction.value {
-					case compiler.ir.model.Ir.IrInstruction.Phi(_, _):
-						phis++;
-					default:
-				}
+			phis = IrRows.count(built, IrOpcode.Phi);
 		if (phis != 2)
 			throw 'Pruned SSA expected two live loop phis, got $phis';
 		Sys.println("PASS: locals lower directly to pruned SSA with one phi per live loop variable");
@@ -1000,16 +975,12 @@ class TestMain {
 		loopBuilder.jump(header);
 		loopBuilder.select(done);
 		loopBuilder.returnValue(loopBuilder.load("i", I32));
-		var loopBlocks = loopBuilder.finish("loop", I32, Ordinary).blocks, loopPhis = 0;
-		for (block in loopBlocks)
-			for (instruction in block.instructions)
-				switch instruction.value {
-					case compiler.ir.model.Ir.IrInstruction.Phi(_, inputs) if (inputs.length == 2):
-						loopPhis++;
-					case compiler.ir.model.Ir.IrInstruction.Phi(_, _):
-						throw "A loop phi must have one input per predecessor";
-					default:
-				}
+		var loopFunction = loopBuilder.finish("loop", I32, Ordinary), loopPhis = 0;
+		for (row in IrRows.of(loopFunction, IrOpcode.Phi)) {
+			if (loopFunction.body.operandCount(row) != 2)
+				throw "A loop phi must have one input per predecessor";
+			loopPhis++;
+		}
 		if (loopPhis != 1)
 			throw 'An open loop header expected one phi, got $loopPhis';
 		Sys.println("PASS: the locals builder rejects late edges and undefined locals, and closes loops");
@@ -1062,7 +1033,7 @@ class TestMain {
 			var encodedFunction = IrBodyCodec.encode(fn),
 				decodedFunction = IrBodyCodec.decode(encodedFunction);
 			if (decodedFunction.name != fn.name
-				|| decodedFunction.blocks.length != fn.blocks.length
+				|| decodedFunction.body.blockCount() != fn.body.blockCount()
 				|| encodedFunction.compare(IrBodyCodec.encode(decodedFunction)) != 0)
 				throw "IR function state did not round trip deterministically";
 			decodedFunctions.push(decodedFunction);
@@ -1086,13 +1057,19 @@ class TestMain {
 			Frontend.compile("function read(value:Int):Int { try { return value; } catch (error:Dynamic) { throw error; } } function main():Int { return read(42); }"),
 			openBlocks = 0;
 		for (fn in guardedProgram.functions) {
-			var open = [for (block in fn.blocks) if (block.terminator == null) block.id];
+			var open = [
+				for (block in 0...fn.body.blockCount()) if (fn.body.terminatorRow(block) < 0) fn.body.blockId(block)
+			];
 			if (open.length == 0)
 				continue;
 			openBlocks += open.length;
 			var encodedFunction = IrBodyCodec.encode(fn),
 				decodedFunction = IrBodyCodec.decode(encodedFunction);
-			if ([for (block in decodedFunction.blocks) if (block.terminator == null) block.id].join(",")
+			var decodedBody = decodedFunction.body;
+			if ([
+				for (block in 0...decodedBody.blockCount()) if (decodedBody.terminatorRow(block) < 0)
+					decodedBody.blockId(block)
+			].join(",")
 				!= open.join(",")
 				|| encodedFunction.compare(IrBodyCodec.encode(decodedFunction)) != 0)
 				throw "IR function state with an open block did not round trip";
@@ -1105,15 +1082,14 @@ class TestMain {
 			provenanceLines:Map<Int, Bool> = [];
 		for (fn in provenanceProgram.functions)
 			if (fn.name == "main")
-				for (block in fn.blocks) {
-					for (instruction in block.instructions) {
-						var location = instruction.provenance.location;
-						if (location != null && compiler.core.SourceAnchor.at(location.anchor).path == "debug-lines.hx")
-							provenanceLines.set(location.line + 1, true);
-					}
-					var terminator = block.terminator;
-					if (terminator != null && terminator.provenance.location != null)
-						provenanceLines.set(terminator.provenance.location.line, true);
+				for (row in fn.body.rows()) {
+					var location = fn.body.provenance(row).location;
+					if (location == null)
+						continue;
+					if (fn.body.opcode(row).isTerminator())
+						provenanceLines.set(location.line, true);
+					else if (compiler.core.SourceAnchor.at(location.anchor).path == "debug-lines.hx")
+						provenanceLines.set(location.line + 1, true);
 				}
 		if (!provenanceLines.exists(2) || !provenanceLines.exists(3))
 			throw "SSA IR did not retain expression and statement source lines";
@@ -2419,17 +2395,17 @@ class TestMain {
 					fn.name + " (" + fn.arguments.length + "," + fn.result + ")"
 			].join("; ");
 		var dynamicCallFound = false, intCallFound = false;
-		for (block in genericAbiMain.blocks)
-			for (instruction in block.instructions)
-				switch instruction.value {
-					case compiler.ir.model.Ir.IrInstruction.Call(output, name,
-						arguments) if (name.name.indexOf("$generic:Main.identity") == 0):
-						if (output.type == IrType.Dyn && arguments.length == 1 && arguments[0].type == IrType.Dyn)
-							dynamicCallFound = true;
-						if (output.type == IrType.I32 && arguments.length == 1 && arguments[0].type == IrType.I32)
-							intCallFound = true;
-					default:
-				}
+		var genericAbiBody = genericAbiMain.body;
+		for (row in IrRows.of(genericAbiMain, IrOpcode.Call))
+			if (genericAbiBody.symbol(row).name.indexOf("$generic:Main.identity") == 0
+				&& genericAbiBody.operandCount(row) == 1) {
+				var output = genericAbiBody.valueType(genericAbiBody.output(row)),
+					argument = genericAbiBody.valueType(genericAbiBody.operand(row, 0));
+				if (output == IrType.Dyn && argument == IrType.Dyn)
+					dynamicCallFound = true;
+				if (output == IrType.I32 && argument == IrType.I32)
+					intCallFound = true;
+			}
 		if (!dynamicCallFound || !intCallFound)
 			throw "IR call operands did not match their generic specialization ABI types";
 		Sys.println("PASS: generic function typed AST and IR ABI representations");

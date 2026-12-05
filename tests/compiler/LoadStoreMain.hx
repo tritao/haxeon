@@ -8,17 +8,16 @@ import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.SourceProvenance;
-import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.passes.cleanup.IrLoadStoreForwarding;
 import compiler.ir.passes.inlining.IrInliner;
 import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
 
 class LoadStoreMain {
-	/** The pass on `fn`'s body: `fn` itself when it changes nothing, else the edited body decoded. */
+	/** The pass on a copy of `fn`'s body: `fn` itself when it changes nothing, else the function the edited copy is. */
 	static function forward(fn:IrFunction, ?objects:IrObjectTable):IrFunction {
-		var body = compiler.ir.model.IrBodyBuilder.encode(fn);
+		var body = fn.body.thaw();
 		return IrLoadStoreForwarding.runBody(body, objects, new compiler.ir.model.IrPassScratch())
-			? body.toFunction() : fn;
+			? IrFunction.ofBody(body.freeze(true)) : fn;
 	}
 
 	static function expect(ok:Bool, message:String):Void {
@@ -26,17 +25,8 @@ class LoadStoreMain {
 			throw message;
 	}
 
-	static function loads(fn:IrFunction):Int {
-		var n = 0;
-		for (b in fn.blocks)
-			for (loc in b.instructions)
-				switch loc.value {
-					case FieldGet(_, _, _), ArrayGet(_, _, _):
-						n++;
-					default:
-				}
-		return n;
-	}
+	static function loads(fn:IrFunction):Int
+		return IrRows.count(fn, IrOpcode.FieldGet) + IrRows.count(fn, IrOpcode.ArrayGet);
 
 	static function finish(b:IrBuilder, out:IrValue, ?bindings:Array<IrDebugBinding>):IrFunction {
 		b.returnValue(out);
@@ -168,15 +158,13 @@ class LoadStoreMain {
 		]);
 		var result = forward(fn);
 		expect(loads(result) == 0, "store then load");
-		expect(result.debugBindings[0].value.id == stored.id, "debug binding substitution");
-		switch Needed.present(result.blocks[0].terminator, "result.blocks[0].terminator").value {
-			case Return(v):
-				expect(v.id == stored.id, "return substitution");
-			default:
-				throw "return";
-		}
-		expect(compiler.ir.model.IrPosition.of(result.blocks[0].instructions[1].provenance)
-			.toInt() == compiler.ir.model.IrPosition.of(fn.blocks[0].instructions[1].provenance).toInt(),
+		expect(result.body.bindingValue(0) == stored.id, "debug binding substitution");
+		var returned = result.body.terminatorRow(0);
+		expect(returned >= 0 && result.body.opcode(returned) == IrOpcode.Return, "return");
+		expect(result.body.operand(returned, 0) == stored.id, "return substitution");
+		expect(result.body.position(IrRows.instructions(result, 0)[1]).toInt()
+			== fn.body.position(IrRows.instructions(fn, 0)[1])
+			.toInt(),
 			"surviving provenance");
 		fieldCase("repeat", (b, o, a) -> {}, 1);
 		fieldCase("alias", (b, o, a) -> b.fieldSet(a, "n", b.constInt(8)), 2);
@@ -307,12 +295,9 @@ class LoadStoreMain {
 		var later = b.fieldGet(o, "n", I32);
 		result = forward(finish(b, b.add(phi, later)));
 		expect(loads(result) == 0, "a field store dominates the reload across the edge");
-		switch result.blocks[1].instructions[0].value {
-			case Phi(_, inputs):
-				expect(inputs[0].value.id == stored.id, "phi substitution");
-			default:
-				throw "phi";
-		}
+		var phiRow = IrRows.instructions(result, 1)[0];
+		expect(result.body.opcode(phiRow) == IrOpcode.Phi, "phi");
+		expect(result.body.operand(phiRow, 0) == stored.id, "phi substitution");
 		// Disabled inlining still publishes forwarding, and changing its switch invalidates memoized output.
 		var forwarding = new CompileOptions({inlining: false}),
 			notForwarding = new CompileOptions({inlining: false, loadStoreForwarding: false});

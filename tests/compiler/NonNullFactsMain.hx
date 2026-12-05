@@ -6,7 +6,6 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.SourceProvenance;
-import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.names.IrReceiverCheck;
 
 class NonNullFactsMain {

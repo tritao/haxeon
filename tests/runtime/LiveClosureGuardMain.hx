@@ -114,18 +114,14 @@ class LiveClosureGuardMain {
 				var retired = cache.functions.get(name);
 				if (retired == null)
 					throw 'the compiler has no IR for the dropped function $name';
-				var blocks = retired.blocks, terminator = blocks.length == 1 ? blocks[0].terminator : null;
-				if (terminator == null)
+				var body = retired.body,
+					terminator = body.blockCount() == 1 ? body.terminatorRow(0) : -1,
+					first = body.blockCount() == 1 ? body.firstRow(0) : -1;
+				if (terminator < 0)
 					throw 'the compiler still keeps the IR of the dropped function $name';
-				if (blocks[0].instructions.length != 1
-					|| !(switch blocks[0].instructions[0].value {
-						case ConstNull(_): true;
-						case _: false;
-					})
-						|| !(switch terminator.value {
-					case Throw(_): true;
-					case _: false;
-				}))
+				if (first < 0 || body.nextRow(first) != terminator
+					|| body.opcode(first) != compiler.ir.model.IrOpcode.ConstNull
+					|| body.opcode(terminator) != compiler.ir.model.IrOpcode.Throw)
 					throw 'the compiler still keeps the IR of the dropped function $name';
 				dropped++;
 			}
