@@ -11,7 +11,6 @@
 tests/hxml/dap-cli-probe.hxml                        debuggee of test-dap-cli.sh
 tests/hxml/dap-exception-probe.hxml                  debuggee of test-dap-exceptions.sh
 tests/hxml/dap-function-probe.hxml                   debuggee of test-dap-function-breakpoints.sh
-tests/runtime/HxiNativeKitSceneMain.hx               generator that test-hxi-nativekit-scene.sh runs
 tests/runtime/NativeKitCxxMain.hx                    generator that test-nativekit-cxx-profile.sh runs
 
 # Manual tools.
@@ -30,7 +29,6 @@ tests/integration/test-dap-stepping.sh               not run: DAP CLI and adapte
 tests/integration/test-dap-watchpoints.sh            not run: DAP CLI and adapter (see group)
 
 # Not run: needs a NativeKit checkout or build (NATIVEKIT_ROOT, NATIVEKIT_BUILD, or a prepared UI Web CMake build directory).
-tests/integration/test-hxi-nativekit-scene.sh        not run: needs NATIVEKIT_ROOT and NATIVEKIT_BUILD
 tests/integration/test-nativekit-cxx-profile.sh      not run: needs NATIVEKIT_ROOT (skips without it)
 tests/integration/test-ui-web-compiler-dependency.py not run: needs --build-dir of a prepared, self-hosted UI Web build
 
