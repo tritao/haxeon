@@ -6,12 +6,12 @@ import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrOperands;
+import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrValueId;
 import compiler.ir.model.TypeKey;
-import compiler.ir.passes.inlining.IrInliner;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -23,7 +23,6 @@ import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.ir.model.Ir;
-import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
 
 private typedef OptionalFieldPlan = {
@@ -404,17 +403,33 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 		return parts.join("\n");
 	}
 
-	/** Clone a value method with its receiver represented by an owner and field path. */
+	/**
+	 * Clone a value method with its receiver represented by an owner and field path: the method's rows copied into a new body
+	 * whose first argument is the owner, each read, write and call through the receiver's place made a read, write or call
+	 * through the owner's physical fields, and each other use of the place first read whole by its getter.
+	 */
 	function specializeMethod(name:String, request:OptionalMethodRequest, fn:IrFunction):IrFunction {
-		var plan = planFor(request.owner, request.field);
-		if (plan == null || fn.arguments.length == 0)
+		var found = planFor(request.owner, request.field);
+		if (found == null || fn.arguments.length == 0)
 			throw new InternalError('Invalid optional method specialization "$name"');
-		var receiver = fn.arguments[0],
-			next = fn.nextValueId(),
-			owner = new IrValue(next++, "$optional-owner", Obj(request.owner)),
-			aliases:Map<Int, Array<String>> = [receiver.id => request.path];
+		var plan:OptionalFieldPlan = found,
+			source = fn.encodedBody(builder),
+			rows = builder ?? new IrBodyBuilder(),
+			next = source.valueLimit();
+		rows.startFrom(source);
+		rows.clearArguments();
+		function define(label:String, type:IrType):IrValueId {
+			var id = IrValueId.of(next++);
+			rows.defineValue(id, label, IrTypeIds.id(type));
+			return id;
+		}
+		var receiver = source.argument(0), owner = define("$optional-owner", Obj(request.owner));
+		rows.addArgument(owner);
+		for (index in 1...source.argumentCount())
+			rows.addArgument(source.argument(index));
+		var aliases:Map<Int, Array<String>> = [receiver => request.path];
 		// The path of a value a guard found among the aliases.
-		function aliasPath(id:Int):Array<String> {
+		function aliasPath(id:IrValueId):Array<String> {
 			var path = aliases.get(id);
 			if (path == null)
 				throw new InternalError('Missing optional field place alias $id');
@@ -425,137 +440,124 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 		var changed = true;
 		while (changed) {
 			changed = false;
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case FieldGet(out, object,
-							field) if (aliases.exists(object.id) && isComposite(out.type) && !aliases.exists(out.id)):
-							aliases.set(out.id, aliasPath(object.id).concat([field]));
+			for (block in 0...source.blockCount()) {
+				var row = source.firstRow(block);
+				while (row >= 0) {
+					var opcode = source.opcode(row);
+					if (opcode == IrOpcode.FieldGet || opcode == IrOpcode.SafeCast) {
+						var input = source.operand(row, 0), out = source.output(row);
+						if (aliases.exists(input) && isComposite(source.valueType(out)) && !aliases.exists(out)) {
+							aliases.set(out, opcode == IrOpcode.FieldGet
+								? aliasPath(input).concat([source.symbol(row).name]) : aliasPath(input));
 							changed = true;
-						case SafeCast(out,
-							value) if (aliases.exists(value.id) && isComposite(out.type) && !aliases.exists(out.id)):
-							aliases.set(out.id, aliasPath(value.id));
-							changed = true;
-						default:
+						}
 					}
+					row = source.nextRow(row);
+				}
+			}
 		}
-		var blocks:Array<IrBlock> = [];
-		for (blockIndex in 0...fn.blocks.length) {
-			var block = fn.blocks[blockIndex], target = new IrBlock(block.id);
-			if (blockIndex == 0)
-				target.instructions
-					.push(new Located(Call(receiver, IrSymbol.of(getterFor(plan, request.path, receiver.type)),
-					[owner]),
-					compiler.ir.model.SourceProvenance.generated("optional-method-receiver")));
-			for (located in block.instructions) {
-				var instruction = located.value, handled = false;
-				switch instruction {
-					case FieldGet(out, object, field) if (aliases.exists(object.id)):
-						var nested = nestedPhysicalField(object.type, field),
-							path = aliasPath(object.id).concat(nested == null ? [field] : nested.path);
-						instruction = nested == null
-							&& isComposite(out.type) ? Call(out, IrSymbol.of(getterFor(plan, path, out.type)),
-							[owner]) : FieldGet(out, owner, physical(plan, path, nested != null && nested.presence));
-						handled = true;
-					case FieldSet(object, field, value) if (aliases.exists(object.id)):
-						var nested = nestedPhysicalField(object.type, field),
-							path = aliasPath(object.id).concat(nested == null ? [field] : nested.path),
-							actual = materializeAlias(value, aliases, plan, owner, target, located, next);
-						next = actual.next;
-						if (nested == null && isComposite(value.type)) {
-							var unused = new IrValue(next++, "$optional-place-write", Void);
-							instruction = Call(unused, IrSymbol.of(placeSetterName(plan.owner, plan.field, path)), [
+		// The place `value` names read whole before the row being written, or `value` itself when it names none.
+		function materialize(value:IrValueId, where:IrPosition):IrValueId {
+			var path = aliases.get(value);
+			if (path == null)
+				return value;
+			var type = source.valueType(value), result = define("$optional-place-value", type);
+			rows.operandId(owner);
+			rows.row(IrOpcode.Call, result, IrSymbol.of(getterFor(plan, path, type)).id, where);
+			return result;
+		}
+		function call(output:IrValueId, callee:String, operands:Array<IrValueId>, where:IrPosition):Void {
+			for (operand in operands)
+				rows.operandId(operand);
+			rows.row(IrOpcode.Call, output, IrSymbol.of(callee).id, where);
+		}
+		var substitution:Array<Int> = [];
+		for (block in 0...source.blockCount()) {
+			rows.beginBlock(source.blockId(block));
+			if (block == 0)
+				call(receiver, getterFor(plan, request.path, source.valueType(receiver)), [owner],
+					IrPosition.generated("optional-method-receiver"));
+			var row = source.firstRow(block);
+			while (row >= 0) {
+				var where = source.position(row), opcode = source.opcode(row), handled = true;
+				switch opcode {
+					case IrOpcode.FieldGet if (aliases.exists(source.operand(row, 0))):
+						var object = source.operand(row, 0),
+							out = source.output(row),
+							field = source.symbol(row).name,
+							nested = nestedPhysicalField(source.valueType(object), field),
+							path = aliasPath(object).concat(nested == null ? [field] : nested.path);
+						if (nested == null && isComposite(source.valueType(out)))
+							call(out, getterFor(plan, path, source.valueType(out)), [owner], where);
+						else {
+							rows.operandId(owner);
+							rows.row(IrOpcode.FieldGet, out,
+								IrSymbol.of(physical(plan, path, nested != null && nested.presence)).id,
+								where);
+						}
+					case IrOpcode.FieldSet if (aliases.exists(source.operand(row, 0))):
+						var object = source.operand(row, 0),
+							stored = source.operand(row, 1),
+							field = source.symbol(row).name,
+							nested = nestedPhysicalField(source.valueType(object), field),
+							path = aliasPath(object).concat(nested == null ? [field] : nested.path),
+							actual = materialize(stored, where);
+						if (nested == null && isComposite(source.valueType(stored)))
+							call(define("$optional-place-write", Void), placeSetterName(plan.owner, plan.field, path), [
 								owner,
-								actual.value
-							]);
-						} else
-							instruction = FieldSet(owner, physical(plan, path, nested != null && nested.presence),
-								actual.value);
-						handled = true;
-					case MethodCall(out, object, method, arguments, _) if (aliases.exists(object.id)):
-						var resolved = methodName(object.type, method),
-							args:Array<IrValue> = [owner];
-						for (argument in arguments) {
-							var actual = materializeAlias(argument, aliases, plan, owner, target, located, next);
-							next = actual.next;
-							args.push(actual.value);
+								actual
+							],
+								where);
+						else {
+							rows.operandId(owner);
+							rows.operandId(actual);
+							rows.row(IrOpcode.FieldSet, -1,
+								IrSymbol.of(physical(plan, path, nested != null && nested.presence)).id,
+								where);
 						}
-						instruction = Call(out,
-							IrSymbol.of(placeMethodName(plan.owner, plan.field, aliasPath(object.id), resolved)),
-							args);
-						handled = true;
-					case Call(out, called, arguments)
-						if (compiler.semantic.GeneratedNames.isSpecialization(called.name) && arguments.length > 0
-						&& aliases.exists(arguments[0].id)):
-						var args:Array<IrValue> = [owner];
-						for (argument in arguments.slice(1)) {
-							var actual = materializeAlias(argument, aliases, plan, owner, target, located, next);
-							next = actual.next;
-							args.push(actual.value);
-						}
-						instruction = Call(out,
-							IrSymbol.of(placeMethodName(plan.owner, plan.field, aliasPath(arguments[0].id),
-							called.name)), args);
-						handled = true;
+					case IrOpcode.MethodCall if (aliases.exists(source.operand(row, 0))):
+						var object = source.operand(row, 0),
+							resolved = methodName(source.valueType(object), source.symbol(row).name),
+							args = [owner];
+						for (index in 1...source.operandCount(row))
+							args.push(materialize(source.operand(row, index), where));
+						call(source.output(row), placeMethodName(plan.owner, plan.field, aliasPath(object), resolved),
+							args, where);
+					case IrOpcode.Call if (compiler.semantic.GeneratedNames.isSpecialization(source.symbol(row).name)
+						&& source.operandCount(row) > 0 && aliases.exists(source.operand(row, 0))):
+						var args = [owner];
+						for (index in 1...source.operandCount(row))
+							args.push(materialize(source.operand(row, index), where));
+						call(source.output(row),
+							placeMethodName(plan.owner, plan.field, aliasPath(source.operand(row, 0)),
+							source.symbol(row).name), args,
+							where);
 					default:
+						handled = false;
 				}
 				if (!handled) {
-					var substitutions:Map<Int, IrValue> = [];
-					for (input in IrOperands.inputs(instruction))
-						if (aliases.exists(input.id) && !substitutions.exists(input.id)) {
-							var actual = materializeAlias(input, aliases, plan, owner, target, located, next);
-							next = actual.next;
-							substitutions.set(input.id, actual.value);
+					var substituted = false;
+					for (index in 0...source.operandCount(row)) {
+						var input = source.operand(row, index), id:Int = input;
+						if (aliases.exists(id) && (id >= substitution.length || substitution[id] < 0)) {
+							while (substitution.length <= id)
+								substitution.push(-1);
+							substitution[id] = materialize(input, where);
+							substituted = true;
 						}
-					if (substitutions.keys().hasNext())
-						instruction = IrInliner.remap(instruction,
-							value -> substitutions.get(value.id) ?? value, id -> id);
+					}
+					rows.copyRow(source, row, substituted ? substitution : null);
+					if (substituted)
+						for (index in 0...substitution.length)
+							substitution[index] = -1;
 				}
-				target.instructions.push(new Located(instruction, located.provenance));
+				row = source.nextRow(row);
 			}
-			var terminator = block.terminator;
-			if (terminator != null) {
-				var terminalValue = switch terminator.value {
-					case Return(value), Throw(value), Rethrow(value), Branch(value, _, _), Switch(value, _, _): value;
-					default: null;
-				};
-				if (terminalValue != null && aliases.exists(terminalValue.id)) {
-					var anchor = new Located(ConstVoid(new IrValue(-1, "", Void)), terminator.provenance),
-						actual = materializeAlias(terminalValue, aliases, plan, owner, target, anchor, next);
-					next = actual.next;
-					var mapped = switch terminator.value {
-						case Return(_): Return(actual.value);
-						case Throw(_): Throw(actual.value);
-						case Rethrow(_): Rethrow(actual.value);
-						case Branch(_, yes, no): Branch(actual.value, yes, no);
-						case Switch(_, switchTargets, switchOtherwise): Switch(actual.value,
-							switchTargets.copy(), switchOtherwise);
-						default: terminator.value;
-					};
-					terminator = new Located(mapped, terminator.provenance);
-				}
-			}
-			target.terminator = terminator;
-			blocks.push(target);
 		}
-		return new IrFunction(name, [owner].concat(fn.arguments.slice(1)), fn.result, blocks,
-			Provider(TypeKey.of(owner.type), ProviderOperations.detailed(ProviderOperation.OptionalFieldHelper, name)),
-			[], fn.inlineHint);
-	}
-
-	function materializeAlias(value:IrValue, aliases:Map<Int, Array<String>>, plan:OptionalFieldPlan, owner:IrValue,
-			target:IrBlock,
-			located:Located<IrInstruction>, next:Int):{
-				value:IrValue,
-				next:Int
-			} {
-		var path = aliases.get(value.id);
-		if (path == null)
-			return {value: value, next: next};
-		var result = new IrValue(next++, "$optional-place-value", value.type);
-		target.instructions.push(new Located(Call(result, IrSymbol.of(getterFor(plan, path, value.type)), [owner]),
-			located.provenance));
-		return {value: result, next: next};
+		return IrFunction.ofOwnedBody(rows.finishAs(name,
+			Provider(TypeKey.of(Obj(request.owner)),
+			ProviderOperations.detailed(ProviderOperation.OptionalFieldHelper, name)),
+			source.result, fn.inlineHint, Reachable));
 	}
 
 	function getterFor(plan:OptionalFieldPlan, path:Array<String>, requested:IrType):String {

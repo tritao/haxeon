@@ -5,12 +5,16 @@ import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.model.Ir;
+import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOperands;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
-import compiler.ir.model.SourceProvenance.Located;
+import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrValueId;
 import compiler.ir.model.TypeKey;
 import compiler.ir.passes.arrays.IrValueArrayProgramRewrite.IrValueArrayRequests;
 import compiler.ir.pipeline.IrFunctionIndex;
@@ -24,8 +28,8 @@ typedef IrValueArrayMethodRequest = {
 }
 
 private typedef ArrayOptionalScalar = {
-	final present:IrValue;
-	final payload:IrValue;
+	final present:IrValueId;
+	final payload:IrValueId;
 }
 
 /** A generated element read or write of the projection at `path`, of type `type`. */
@@ -36,9 +40,11 @@ private typedef ArrayPlaceAccessor = {
 }
 
 private typedef ArrayFreshField = {
-	final value:IrValue;
+	final value:IrValueId;
 	final fields:Null<Map<String, ArrayFreshField>>;
-	final present:Null<IrValue>;
+
+	/** Whether the field is present, for an optional value; -1 for a field that is not optional. */
+	final present:IrValueId;
 }
 
 /** Rewrite a value method's receiver as an array and index, keeping each field access on the live place. */
@@ -58,6 +64,9 @@ class IrValueArrayPlaceMethods {
 	final requested:Map<String, Bool> = [];
 	final valueWrites:Map<String, ArrayPlaceAccessor> = [];
 	final scalarReads:Map<String, ArrayPlaceAccessor> = [];
+
+	/** Writes the specialized methods. */
+	final builder = new IrBodyBuilder();
 	var finished = false;
 
 	/** Told each method and accessor a rewrite asks for (`IrValueArrayRequests`), while a memoized rewrite runs. */
@@ -165,17 +174,40 @@ class IrValueArrayPlaceMethods {
 	static function byName(a:ArrayPlaceAccessor, b:ArrayPlaceAccessor):Int
 		return Reflect.compare(a.name, b.name);
 
+	/**
+	 * `fn`, a value method, with its receiver made an array and an index: `fn`'s rows copied into a new body, each access through
+	 * the receiver's place made an access of the element's slots, a value built only to be stored into the place kept as its
+	 * fields, and each nullable scalar read from the place kept as its presence and payload.
+	 */
 	public function specialize(kind:compiler.ir.model.IrFunction.IrFunctionKind, name:String, fn:IrFunction,
 			path:Array<String>):IrFunction {
-		if (fn.arguments.length == 0 || !isValue(fn.arguments[0].type))
+		var source = fn.encodedBody();
+		if (source.argumentCount() == 0 || !isValue(source.valueType(source.argument(0))))
 			throw new InternalError('Array place method "$name" has no value receiver');
-		var receiver = fn.arguments[0],
-			next = fn.nextValueId(),
-			array = new IrValue(next++, "$array-place", Array(element)),
-			index = new IrValue(next++, "$array-index", I32),
-			aliases:Map<Int, Array<String>> = [receiver.id => path.copy()],
+		var rows = builder, limit = source.valueLimit(), madeTypes:Array<IrType> = [];
+		rows.startFrom(source);
+		rows.clearArguments();
+		function define(label:String, type:IrType):IrValueId {
+			var id = IrValueId.of(limit + madeTypes.length);
+			madeTypes.push(type);
+			rows.defineValue(id, label, IrTypeIds.id(type));
+			return id;
+		}
+		// The type of a value of the method or of one this specialization made.
+		function typeOf(value:IrValueId):IrType {
+			var id:Int = value;
+			return id >= limit ? madeTypes[id - limit] : source.valueType(value);
+		}
+		var receiver = source.argument(0),
+			array = define("$array-place", Array(element)),
+			index = define("$array-index", I32),
+			aliases:Map<Int, Array<String>> = [(receiver:Int) => path.copy()],
 			nulls:Map<Int, Bool> = [],
 			fresh:Map<Int, Bool> = [];
+		rows.addArgument(array);
+		rows.addArgument(index);
+		for (position in 1...source.argumentCount())
+			rows.addArgument(source.argument(position));
 		// The path of a value a guard found among the aliases.
 		function aliasPath(id:Int):Array<String> {
 			var path = aliases.get(id);
@@ -183,26 +215,36 @@ class IrValueArrayPlaceMethods {
 				throw new InternalError('Missing array place alias $id');
 			return path;
 		}
+		// The rows of each block, in order: a row's position in its block is its index here.
+		var blockRows:Array<Array<Int>> = [for (block in 0...source.blockCount()) {
+			var list:Array<Int> = [], row = source.firstRow(block);
+			while (row >= 0) {
+				list.push(row);
+				row = source.nextRow(row);
+			}
+			list;
+		}];
 		var changed = true;
 		while (changed) {
 			changed = false;
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case ConstNull(out):
-							nulls.set(out.id, true);
-						case ValueInit(out) if (isValue(out.type)):
-							fresh.set(out.id, true);
-						case FieldGet(out, owner,
-							field) if (aliases.exists(owner.id) && isValue(out.type) && !aliases.exists(out.id)):
-							aliases.set(out.id, aliasPath(owner.id).concat([field]));
-							changed = true;
-						case SafeCast(out,
-							value) if (aliases.exists(value.id) && isValue(out.type) && !aliases.exists(out.id)):
-							aliases.set(out.id, aliasPath(value.id));
-							changed = true;
+			for (list in blockRows)
+				for (row in list) {
+					var out = source.output(row);
+					switch source.opcode(row) {
+						case IrOpcode.ConstNull:
+							nulls.set(out, true);
+						case IrOpcode.ValueInit if (isValue(typeOf(out))):
+							fresh.set(out, true);
+						case IrOpcode.FieldGet | IrOpcode.SafeCast:
+							var input = source.operand(row, 0);
+							if (aliases.exists(input) && isValue(typeOf(out)) && !aliases.exists(out)) {
+								aliases.set(out, source.opcode(row) == IrOpcode.FieldGet ? aliasPath(input)
+									.concat([source.symbol(row).name]) : aliasPath(input));
+								changed = true;
+							}
 						default:
 					}
+				}
 		}
 		// A freshly built value used only as a source for this place can remain a set of SSA field snapshots. Restrict
 		// the current analysis to one block so writes and the copy are observed in their original order.
@@ -210,115 +252,85 @@ class IrValueArrayPlaceMethods {
 			virtualFresh:Map<Int, Bool> = [],
 			copiedFresh:Map<Int, Bool> = [],
 			freshLinks:Array<{child:Int, parent:Int}> = [];
-		for (block in fn.blocks)
-			for (position in 0...block.instructions.length)
-				switch block.instructions[position].value {
-					case ValueInit(out) if (isValue(out.type)):
-						freshHomes.set(out.id, {block: block.id, position: position});
-						virtualFresh.set(out.id, true);
-					default:
+		for (block in 0...blockRows.length)
+			for (position in 0...blockRows[block].length) {
+				var row = blockRows[block][position], out = source.output(row);
+				if (source.opcode(row) == IrOpcode.ValueInit && isValue(typeOf(out))) {
+					freshHomes.set(out, {block: block, position: position});
+					virtualFresh.set(out, true);
 				}
+			}
 		// Optional wrappers of fresh values can also remain components when every use stores them in a fresh parent.
 		var optionalHomes:Map<Int, {block:Int, position:Int, child:Int}> = [],
 			optionalCandidates:Map<Int, Bool> = [],
 			optionalUsed:Map<Int, Bool> = [];
-		for (block in fn.blocks)
-			for (position in 0...block.instructions.length)
-				switch block.instructions[position].value {
-					case ToDyn(out,
-						value) if (freshHomes.exists(value.id) && isNullable(out.type) && isValue(out.type)):
-						optionalHomes.set(out.id, {block: block.id, position: position, child: value.id});
-						optionalCandidates.set(out.id, true);
-					default:
-				}
-		for (block in fn.blocks) {
-			for (position in 0...block.instructions.length) {
-				var instruction = block.instructions[position].value;
-				for (input in IrOperands.inputs(instruction)) {
-					var home = optionalHomes.get(input.id);
-					if (home != null) {
-						var allowed = block.id == home.block && position > home.position;
-						if (allowed)
-							allowed = switch instruction {
-								case FieldSet(owner, _, value) if (value.id == input.id && freshHomes.exists(owner.id)):
-									optionalUsed.set(input.id, true);
-									true;
-								default: false;
-							};
-						if (!allowed)
-							optionalCandidates.remove(input.id);
-					}
-				}
-				switch instruction {
-					case Phi(_, inputs):
-						for (input in inputs)
-							if (optionalHomes.exists(input.value.id))
-								optionalCandidates.remove(input.value.id);
-					default:
+		for (block in 0...blockRows.length)
+			for (position in 0...blockRows[block].length) {
+				var row = blockRows[block][position], out = source.output(row);
+				if (source.opcode(row) == IrOpcode.ToDyn && freshHomes.exists(source.operand(row, 0))
+					&& isNullable(typeOf(out)) && isValue(typeOf(out))) {
+					optionalHomes.set(out, {block: block, position: position, child: source.operand(row, 0)});
+					optionalCandidates.set(out, true);
 				}
 			}
-			if (block.terminator != null)
-				switch block.terminator.value {
-					case Return(value), Throw(value), Rethrow(value),
-						Branch(value, _, _) if (optionalHomes.exists(value.id)):
-						optionalCandidates.remove(value.id);
-					default:
+		// Whether row `row` stores `input` as the value of a field (`FieldSet`'s second operand).
+		inline function storesValue(row:Int, input:IrValueId):Bool
+			return source.opcode(row) == IrOpcode.FieldSet && source.operand(row, 1) == input;
+		for (block in 0...blockRows.length)
+			for (position in 0...blockRows[block].length) {
+				var row = blockRows[block][position];
+				for (operand in 0...source.operandCount(row)) {
+					var input = source.operand(row, operand), home = optionalHomes.get(input);
+					if (home == null)
+						continue;
+					var allowed = block == home.block && position > home.position && storesValue(row, input)
+						&& freshHomes.exists(source.operand(row, 0));
+					if (allowed)
+						optionalUsed.set(input, true);
+					else
+						optionalCandidates.remove(input);
 				}
-		}
+			}
 		for (id in [for (id in optionalCandidates.keys()) id])
 			if (!optionalUsed.exists(id))
 				optionalCandidates.remove(id);
-		for (block in fn.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case FieldSet(owner, _, value) if (optionalCandidates.exists(value.id)):
-						var home = optionalHomes.get(value.id);
-						if (home == null)
-							throw new InternalError('Missing optional array value ${value.id}');
-						freshLinks.push({child: home.child, parent: owner.id});
-					default:
+		for (list in blockRows)
+			for (row in list)
+				if (source.opcode(row) == IrOpcode.FieldSet && optionalCandidates.exists(source.operand(row, 1))) {
+					var home = optionalHomes.get(source.operand(row, 1));
+					if (home == null)
+						throw new InternalError('Missing optional array value ${source.operand(row, 1)}');
+					freshLinks.push({child: home.child, parent: source.operand(row, 0)});
 				}
-		for (block in fn.blocks) {
-			for (position in 0...block.instructions.length) {
-				var instruction = block.instructions[position].value;
-				for (input in IrOperands.inputs(instruction)) {
-					var home = freshHomes.get(input.id);
-					if (home != null) {
-						var allowed = block.id == home.block && position > home.position;
-						if (allowed)
-							allowed = switch instruction {
-								case FieldSet(owner, _, value) if (owner.id == input.id && value.id != input.id): true;
-								case FieldSet(owner, _, value) if (value.id == input.id && aliases.exists(owner.id)):
-									copiedFresh.set(input.id, true);
+		for (block in 0...blockRows.length)
+			for (position in 0...blockRows[block].length) {
+				var row = blockRows[block][position];
+				for (operand in 0...source.operandCount(row)) {
+					var input = source.operand(row, operand), home = freshHomes.get(input);
+					if (home == null)
+						continue;
+					var allowed = block == home.block && position > home.position;
+					if (allowed)
+						allowed = switch source.opcode(row) {
+							case IrOpcode.FieldSet:
+								var owner = source.operand(row, 0), value = source.operand(row, 1);
+								if (owner == input && value != input)
 									true;
-								case FieldSet(owner, _, value) if (value.id == input.id && owner.id != input.id
-									&& freshHomes.exists(owner.id)):
-									freshLinks.push({child: input.id, parent: owner.id});
+								else if (value == input && aliases.exists(owner)) {
+									copiedFresh.set(input, true);
 									true;
-								case ToDyn(out,
-									value) if (value.id == input.id && optionalCandidates.exists(out.id)): true;
-								default: false;
-							};
-						if (!allowed)
-							virtualFresh.remove(input.id);
-					}
-				}
-				switch instruction {
-					case Phi(_, inputs):
-						for (input in inputs)
-							if (freshHomes.exists(input.value.id))
-								virtualFresh.remove(input.value.id);
-					default:
+								} else if (value == input && owner != input && freshHomes.exists(owner)) {
+									freshLinks.push({child: input, parent: owner});
+									true;
+								} else
+									false;
+							case IrOpcode.ToDyn: optionalCandidates.exists(source.output(row));
+							default: false;
+						};
+					if (!allowed)
+						virtualFresh.remove(input);
 				}
 			}
-			if (block.terminator != null)
-				switch block.terminator.value {
-					case Return(value), Throw(value), Rethrow(value),
-						Branch(value, _, _) if (freshHomes.exists(value.id)):
-						virtualFresh.remove(value.id);
-					default:
-				}
-		}
 		changed = true;
 		while (changed) {
 			changed = false;
@@ -351,424 +363,350 @@ class IrValueArrayPlaceMethods {
 				throw new InternalError('Missing nullable scalar array place components of $id');
 			return parts;
 		}
-		for (block in fn.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case FieldGet(out, owner, _) if (aliases.exists(owner.id) && isNullableScalar(out.type)):
-						needed.set(out.id, true);
-					case FieldSet(owner, _, value) if (aliases.exists(owner.id) && isNullableScalar(value.type)):
-						needed.set(value.id, true);
-					case FieldSet(owner, _, value) if (virtualFresh.exists(owner.id) && isNullableScalar(value.type)):
-						needed.set(value.id, true);
+		for (list in blockRows)
+			for (row in list)
+				switch source.opcode(row) {
+					case IrOpcode.FieldGet if (aliases.exists(source.operand(row, 0))
+						&& isNullableScalar(typeOf(source.output(row)))):
+						needed.set(source.output(row), true);
+					case IrOpcode.FieldSet if ((aliases.exists(source.operand(row, 0))
+						|| virtualFresh.exists(source.operand(row, 0)))
+						&& isNullableScalar(typeOf(source.operand(row, 1)))):
+						needed.set(source.operand(row, 1), true);
 					default:
 				}
 		changed = true;
 		while (changed) {
 			changed = false;
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case Phi(out, inputs) if (isNullableScalar(out.type)):
-							var related = needed.exists(out.id);
-							for (input in inputs)
-								if (needed.exists(input.value.id))
-									related = true;
-							if (related) {
-								if (!needed.exists(out.id)) {
-									needed.set(out.id, true);
-									changed = true;
-								}
-								for (input in inputs)
-									if (!needed.exists(input.value.id)) {
-										needed.set(input.value.id, true);
-										changed = true;
-									}
-							}
-						default:
+			for (list in blockRows)
+				for (row in list) {
+					var out = source.output(row);
+					if (source.opcode(row) != IrOpcode.Phi || !isNullableScalar(typeOf(out)))
+						continue;
+					var related = needed.exists(out);
+					for (operand in 0...source.operandCount(row))
+						if (needed.exists(source.operand(row, operand)))
+							related = true;
+					if (!related)
+						continue;
+					if (!needed.exists(out)) {
+						needed.set(out, true);
+						changed = true;
 					}
+					for (operand in 0...source.operandCount(row))
+						if (!needed.exists(source.operand(row, operand))) {
+							needed.set(source.operand(row, operand), true);
+							changed = true;
+						}
+				}
 		}
-		for (argument in fn.arguments)
-			if (needed.exists(argument.id))
+		for (position in 0...source.argumentCount())
+			if (needed.exists(source.argument(position)))
 				throw new InternalError('Nullable scalar array place argument requires component specialization');
-		for (block in fn.blocks)
-			for (located in block.instructions) {
-				var output = IrOperands.output(located.value);
-				if (output == null || !needed.exists(output.id))
+		for (list in blockRows)
+			for (row in list) {
+				var output = source.output(row);
+				if (!output.exists() || !needed.exists(output))
 					continue;
-				var payload:IrValue = switch located.value {
-					case ToDyn(_, value) if (Type.enumEq(value.type, scalarInner(output.type))): value;
-					case FieldGet(_, owner, _) if (aliases.exists(owner.id)): new IrValue(next++,
-						"$array-optional-payload", scalarInner(output.type));
-					case ConstNull(_),
-						Phi(_, _): new IrValue(next++, "$array-optional-payload", scalarInner(output.type));
-					default: throw new InternalError('Unsupported nullable scalar array place producer ${Std.string(located.value)}');
+				var inner = scalarInner(typeOf(output));
+				var payload:IrValueId = switch source.opcode(row) {
+					case IrOpcode.ToDyn if (IrTypeIdentity.same(typeOf(source.operand(row, 0)), inner))
+						: source.operand(row, 0);
+					case IrOpcode.FieldGet if (aliases.exists(source.operand(row, 0)))
+						: define("$array-optional-payload", inner);
+					case IrOpcode.ConstNull | IrOpcode.Phi: define("$array-optional-payload", inner);
+					default: throw new InternalError('Unsupported nullable scalar array place producer ${source.opcode(row)}');
 				};
-				optionalScalars.set(output.id, {
-					present: new IrValue(next++, "$array-optional-present", Bool),
-					payload: payload
-				});
+				optionalScalars.set(output, {present: define("$array-optional-present", Bool), payload: payload});
 			}
-		var blocks:Array<IrBlock> = [],
-			freshFields:Map<Int, Map<String, ArrayFreshField>> = [],
+
+		function call(output:IrValueId, callee:String, operands:Array<IrValueId>, where:IrPosition):Void {
+			for (operand in operands)
+				rows.operandId(operand);
+			rows.row(IrOpcode.Call, output, IrSymbol.of(callee).id, where);
+		}
+		function constBool(output:IrValueId, state:Bool, where:IrPosition):Void
+			rows.row(IrOpcode.ConstBool, output, state ? 1 : 0, where);
+		function zero(output:IrValueId, where:IrPosition):Void
+			switch typeOf(output) {
+				case I32, I64: rows.row(IrOpcode.ConstInt, output, 0, where);
+				case F32, F64: rows.row(IrOpcode.ConstFloat, output, rows.float(0), where);
+				case Bool: rows.row(IrOpcode.ConstBool, output, 0, where);
+				default: throw new InternalError('Invalid optional scalar payload ${typeOf(output)}');
+			}
+		function defaultValue(output:IrValueId, where:IrPosition):Void
+			switch typeOf(output) {
+				case I32, I64, F32, F64, Bool: zero(output, where);
+				default: rows.row(IrOpcode.ConstNull, output, 0, where);
+			}
+		function equal(output:IrValueId, left:IrValueId, right:IrValueId, where:IrPosition):Void {
+			rows.operandId(left);
+			rows.operandId(right);
+			rows.row(IrOpcode.Equal, output, 0, where);
+		}
+		// A phi of `parts` of the inputs of phi row `row`.
+		function phi(row:Int, output:IrValueId, part:ArrayOptionalScalar->IrValueId, where:IrPosition):Void {
+			var start = rows.poolStart();
+			for (operand in 0...source.operandCount(row)) {
+				var input = source.operand(row, operand), components = optionalScalars.get(input);
+				if (components == null)
+					throw new InternalError('Missing nullable scalar phi input $input');
+				rows.int(source.auxInt(row, operand));
+				rows.operandId(part(components));
+			}
+			rows.row(IrOpcode.Phi, output, start, where);
+		}
+		// Writes `values` into the slots `slots` of the element.
+		function writeSlots(slots:Array<Int>, values:Array<IrValueId>, where:IrPosition):Void
+			for (position in 0...slots.length)
+				call(define("$array-place-copy-write", Void), helpers.setter(slots[position]), [
+					array,
+					index,
+					values[position]
+				],
+					where);
+
+		var freshFields:Map<Int, Map<String, ArrayFreshField>> = [],
 			optionalFresh:Map<Int, ArrayFreshField> = [];
-		for (blockIndex in 0...fn.blocks.length) {
-			var source = fn.blocks[blockIndex],
-				target = new IrBlock(source.id),
-				needsEntryCheck = blockIndex == 0;
-			for (located in source.instructions) {
-				var instruction = located.value, handled = false, omit = false;
-				if (needsEntryCheck)
-					switch instruction {
-						case Phi(_, _):
-						default:
-							var check = new IrValue(next++, "$array-place-check", Void);
-							target.instructions
-								.push(new Located(Call(check, IrSymbol.of(helpers.checker(path, true)), [array, index]),
-								compiler.ir.model.SourceProvenance.generated("array-place-receiver")));
-							needsEntryCheck = false;
-					}
-				switch instruction {
-					case ValueInit(out) if (virtualFresh.exists(out.id)):
-						freshFields.set(out.id, []);
-						omit = true;
-						handled = true;
-					case ToDyn(out, value) if (optionalCandidates.exists(out.id) && virtualFresh.exists(value.id)):
-						var nested = freshFields.get(value.id),
-							present = new IrValue(next++, "$array-optional-struct-present", Bool);
+		for (block in 0...blockRows.length) {
+			rows.beginBlock(source.blockId(block));
+			var needsEntryCheck = block == 0;
+			for (row in blockRows[block]) {
+				var opcode = source.opcode(row), out = source.output(row), where = source.position(row);
+				if (needsEntryCheck && opcode != IrOpcode.Phi) {
+					call(define("$array-place-check", Void), helpers.checker(path, true), [array, index],
+						IrPosition.generated("array-place-receiver"));
+					needsEntryCheck = false;
+				}
+				inline function operand(position:Int):IrValueId
+					return source.operand(row, position);
+				var handled = true;
+				switch opcode {
+					case IrOpcode.ValueInit if (virtualFresh.exists(out)):
+						freshFields.set(out, []);
+					case IrOpcode.ToDyn if (optionalCandidates.exists(out) && virtualFresh.exists(operand(0))):
+						var nested = freshFields.get(operand(0)),
+							present = define("$array-optional-struct-present", Bool);
 						if (nested == null)
 							throw new InternalError('Missing optional constructed array value');
-						target.instructions.push(new Located(ConstBool(present, true), located.provenance));
-						optionalFresh.set(out.id, {value: out, fields: nested.copy(), present: present});
-						omit = true;
-						handled = true;
-					case FieldSet(owner, field, value) if (virtualFresh.exists(owner.id)):
-						var fields = freshFields.get(owner.id);
+						constBool(present, true, where);
+						optionalFresh.set(out, {value: out, fields: nested.copy(), present: present});
+					case IrOpcode.FieldSet if (virtualFresh.exists(operand(0))):
+						var owner = operand(0),
+							value = operand(1),
+							field = source.symbol(row).name,
+							fields = freshFields.get(owner);
 						if (fields == null)
 							throw new InternalError('Missing constructed array value');
-						var nested = virtualFresh.exists(value.id) ? freshFields.get(value.id) : null;
-						if (virtualFresh.exists(value.id) && nested == null)
+						var nested = virtualFresh.exists(value) ? freshFields.get(value) : null;
+						if (virtualFresh.exists(value) && nested == null)
 							throw new InternalError('Missing nested constructed array value');
-						var optional = optionalFresh.get(value.id);
+						var optional = optionalFresh.get(value);
 						if (optional != null)
 							fields.set(field, optional);
-						else if (isValue(value.type) && isNullable(value.type) && nulls.exists(value.id)) {
-							var absent = new IrValue(next++, "$array-optional-struct-absent", Bool);
-							target.instructions.push(new Located(ConstBool(absent, false), located.provenance));
+						else if (isValue(typeOf(value)) && isNullable(typeOf(value)) && nulls.exists(value)) {
+							var absent = define("$array-optional-struct-absent", Bool);
+							constBool(absent, false, where);
 							fields.set(field, {value: value, fields: [], present: absent});
 						} else
 							fields.set(field, {
 								value: value,
 								fields: nested == null ? null : nested.copy(),
-								present: null
+								present: IrValueId.of(-1)
 							});
-						omit = true;
-						handled = true;
-					case ConstNull(out) if (optionalScalars.exists(out.id)):
-						var value = scalarParts(out.id);
-						target.instructions.push(new Located(ConstBool(value.present, false), located.provenance));
-						target.instructions.push(new Located(zero(value.payload), located.provenance));
-						omit = true;
-						handled = true;
-					case ToDyn(out, _) if (optionalScalars.exists(out.id)):
-						target.instructions.push(new Located(ConstBool(scalarParts(out.id).present, true),
-							located.provenance));
-						omit = true;
-						handled = true;
-					case Phi(out, inputs) if (optionalScalars.exists(out.id)):
-						var value = scalarParts(out.id),
-							presence:Array<IrPhiInput> = [],
-							payload:Array<IrPhiInput> = [];
-						for (input in inputs) {
-							var components = optionalScalars.get(input.value.id);
-							if (components == null)
-								throw new InternalError('Missing nullable scalar phi input ${input.value.id}');
-							presence.push({block: input.block, value: components.present});
-							payload.push({block: input.block, value: components.payload});
-						}
-						target.instructions.push(new Located(Phi(value.present, presence), located.provenance));
-						target.instructions.push(new Located(Phi(value.payload, payload), located.provenance));
-						omit = true;
-						handled = true;
-					case FieldGet(out, owner, field) if (aliases.exists(owner.id)):
-						var fieldPath = aliasPath(owner.id).concat([field]);
-						var check = new IrValue(next++, "$array-place-check", Void);
-						target.instructions
-							.push(new Located(Call(check, IrSymbol.of(helpers.checker(fieldPath, false)), [
-								array,
-								index
-							]), located.provenance));
-						if (isValue(out.type))
-							omit = true;
-						else if (optionalScalars.exists(out.id)) {
-							var snapshot = scalarParts(out.id);
-							target.instructions.push(new Located(Call(snapshot.present,
-								IrSymbol.of(helpers.getter(helpers.slot(fieldPath, true))), [
-									array,
-									index
-								]),
-								located.provenance));
-							target.instructions.push(new Located(Call(snapshot.payload,
-								IrSymbol.of(helpers.getter(helpers.slot(fieldPath, false, true))), [
-									array,
-									index
-								]),
-								located.provenance));
-							omit = true;
-						} else {
-							instruction = Call(out, IrSymbol.of(helpers.getter(helpers.slot(fieldPath))),
-								[array, index]);
-						}
-						handled = true;
-					case FieldSet(owner, field, value) if (aliases.exists(owner.id)):
-						var fieldPath = aliasPath(owner.id).concat([field]),
-							check = new IrValue(next++, "$array-place-check", Void),
-							ignored = new IrValue(next++, "$array-place-write", Void);
-						target.instructions
-							.push(new Located(Call(check, IrSymbol.of(helpers.checker(fieldPath, false)), [
-								array,
-								index
-							]), located.provenance));
-						if (isValue(value.type) && aliases.exists(value.id)) {
-							var sourcePath = aliasPath(value.id),
-								sourceCheck = new IrValue(next++, "$array-place-source-check", Void),
+					case IrOpcode.ConstNull if (optionalScalars.exists(out)):
+						var value = scalarParts(out);
+						constBool(value.present, false, where);
+						zero(value.payload, where);
+					case IrOpcode.ToDyn if (optionalScalars.exists(out)):
+						constBool(scalarParts(out).present, true, where);
+					case IrOpcode.Phi if (optionalScalars.exists(out)):
+						var value = scalarParts(out);
+						phi(row, value.present, parts -> parts.present, where);
+						phi(row, value.payload, parts -> parts.payload, where);
+					case IrOpcode.FieldGet if (aliases.exists(operand(0))):
+						var fieldPath = aliasPath(operand(0)).concat([source.symbol(row).name]);
+						call(define("$array-place-check", Void), helpers.checker(fieldPath, false), [array, index],
+							where);
+						if (isValue(typeOf(out))) {} else if (optionalScalars.exists(out)) {
+							var snapshot = scalarParts(out);
+							call(snapshot.present, helpers.getter(helpers.slot(fieldPath, true)), [array, index],
+								where);
+							call(snapshot.payload, helpers.getter(helpers.slot(fieldPath, false, true)), [array, index],
+								where);
+						} else
+							call(out, helpers.getter(helpers.slot(fieldPath)), [array, index], where);
+					case IrOpcode.FieldSet if (aliases.exists(operand(0))):
+						var value = operand(1), fieldPath = aliasPath(operand(0)).concat([source.symbol(row).name]);
+						call(define("$array-place-check", Void), helpers.checker(fieldPath, false), [array, index],
+							where);
+						var ignored = define("$array-place-write", Void);
+						if (isValue(typeOf(value)) && aliases.exists(value)) {
+							var sourcePath = aliasPath(value),
 								copies = helpers.copySlots(sourcePath, fieldPath),
-								values:Array<IrValue> = [];
-							target.instructions
-								.push(new Located(Call(sourceCheck, IrSymbol.of(helpers.checker(sourcePath, false)), [
-									array,
-									index
-								]), located.provenance));
+								values:Array<IrValueId> = [];
+							call(define("$array-place-source-check", Void), helpers.checker(sourcePath, false), [
+								array,
+								index
+							],
+								where);
 							// Read all leaves first: the source and destination can share the same array element.
 							for (copy in copies) {
-								var leaf = new IrValue(next++, "$array-place-copy", copy.type);
-								target.instructions
-									.push(new Located(Call(leaf, IrSymbol.of(helpers.getter(copy.source)), [
-										array,
-										index
-									]), located.provenance));
+								var leaf = define("$array-place-copy", copy.type);
+								call(leaf, helpers.getter(copy.source), [array, index], where);
 								values.push(leaf);
 							}
-							for (i in 0...copies.length) {
-								var write = new IrValue(next++, "$array-place-copy-write", Void);
-								target.instructions
-									.push(new Located(Call(write, IrSymbol.of(helpers.setter(copies[i].target)), [
-										array,
-										index,
-										values[i]
-									]),
-									located.provenance));
-							}
-							omit = true;
-						} else if (isValue(value.type) && virtualFresh.exists(value.id)) {
-							var fields = freshFields.get(value.id),
+							writeSlots([for (copy in copies) copy.target], values, where);
+						} else if (isValue(typeOf(value)) && virtualFresh.exists(value)) {
+							var fields = freshFields.get(value),
 								slots = helpers.subtree(fieldPath),
-								sourceValues:Array<IrValue> = [];
+								sourceValues:Array<IrValueId> = [];
 							if (fields == null)
 								throw new InternalError('Missing constructed array value');
 							for (entry in slots) {
 								var relative = entry.slot.path.slice(fieldPath.length);
 								if (relative.length == 0)
 									throw new InternalError('Optional constructed array value requires component specialization');
-								var field:Null<ArrayFreshField> = null,
-									currentFields = fields;
+								var field:Null<ArrayFreshField> = null, currentFields = fields;
 								for (part in 0...relative.length) {
 									field = currentFields.get(relative[part]);
 									if (field == null)
 										break;
 									if (part + 1 < relative.length) {
-										if (field.fields == null)
+										var nestedFields = field.fields;
+										if (nestedFields == null)
 											throw new InternalError('Nested constructed array value requires component specialization');
-										currentFields = field.fields;
+										currentFields = nestedFields;
 									}
 								}
 								if (field == null) {
 									// NewObject zero-initializes every field, including optional presence and reference slots.
-									var initial = new IrValue(next++, "$array-place-default", entry.slot.type);
-									target.instructions.push(new Located(defaultValue(initial), located.provenance));
+									var initial = define("$array-place-default", entry.slot.type);
+									defaultValue(initial, where);
 									sourceValues.push(initial);
 									continue;
 								}
-								var fieldValue = field.value;
-								var scalar = optionalScalars.get(fieldValue.id),
-									leaf:Null<IrValue> = entry.slot.isPresence ? (field.present != null ? field.present
-										: scalar == null ? null : scalar.present) : entry.slot.nullablePayload
-										? (scalar == null ? null : scalar.payload) : fieldValue;
-								if (leaf == null)
+								var fieldValue = field.value,
+									scalar = optionalScalars.get(fieldValue),
+									none = IrValueId.of(-1),
+									leaf = entry.slot.isPresence ? (field.present.exists() ? field.present : scalar
+										== null ? none : scalar.present) : entry.slot.nullablePayload
+										? (scalar == null ? none : scalar.payload) : fieldValue;
+								if (!leaf.exists())
 									throw new InternalError('Constructed array field "${relative[0]}" requires component specialization');
-								if (!IrVerifier.sameType(leaf.type, entry.slot.type))
+								if (!IrVerifier.sameType(typeOf(leaf), entry.slot.type))
 									throw new InternalError('Constructed array field "${relative[0]}" requires component specialization');
 								sourceValues.push(leaf);
 							}
-							for (i in 0...slots.length) {
-								var write = new IrValue(next++, "$array-place-copy-write", Void);
-								target.instructions
-									.push(new Located(Call(write, IrSymbol.of(helpers.setter(slots[i].index)), [
-										array,
-										index,
-										sourceValues[i]
-									]),
-									located.provenance));
-							}
-							omit = true;
-						} else if (isValue(value.type) && !isNullable(value.type)) {
-							var sourceValues:Array<IrValue> = [],
-								slots = helpers.subtree(fieldPath);
-							if (slots.length == 0 && !fresh.exists(value.id))
+							writeSlots([for (entry in slots) entry.index], sourceValues, where);
+						} else if (isValue(typeOf(value)) && !isNullable(typeOf(value))) {
+							var sourceValues:Array<IrValueId> = [], slots = helpers.subtree(fieldPath);
+							if (slots.length == 0 && !fresh.exists(value))
 								throw new InternalError('Empty array value source requires a receiver check');
 							for (entry in slots) {
 								if (entry.slot.isPresence || entry.slot.nullablePayload)
 									throw new InternalError('Optional source fields require component specialization');
-								var current = value;
+								var current = value, currentType = typeOf(value);
 								for (part in entry.slot.path.slice(fieldPath.length)) {
-									var type = fieldType(current.type, part),
-										leaf = new IrValue(next++, "$array-place-source", type);
-									target.instructions.push(new Located(FieldGet(leaf, current, part),
-										located.provenance));
+									var type = fieldType(currentType, part), leaf = define("$array-place-source", type);
+									rows.operandId(current);
+									rows.row(IrOpcode.FieldGet, leaf, IrSymbol.of(part).id, where);
 									current = leaf;
+									currentType = type;
 								}
-								if (!IrVerifier.sameType(current.type, entry.slot.type))
+								if (!IrVerifier.sameType(currentType, entry.slot.type))
 									throw new InternalError('Incompatible value source for array place');
 								sourceValues.push(current);
 							}
-							for (i in 0...slots.length) {
-								var write = new IrValue(next++, "$array-place-copy-write", Void);
-								target.instructions
-									.push(new Located(Call(write, IrSymbol.of(helpers.setter(slots[i].index)), [
-										array,
-										index,
-										sourceValues[i]
-									]),
-									located.provenance));
-							}
-							omit = true;
-						} else if (isValue(value.type) || aliases.exists(value.id))
+							writeSlots([for (entry in slots) entry.index], sourceValues, where);
+						} else if (isValue(typeOf(value)) || aliases.exists(value))
 							throw new InternalError('Composite array place write requires value specialization');
-						else if (isNullableScalar(value.type)) {
-							var snapshot = optionalScalars.get(value.id),
-								inner = scalarInner(value.type);
+						else if (isNullableScalar(typeOf(value))) {
+							var snapshot = optionalScalars.get(value);
 							if (snapshot == null)
 								throw new InternalError('Missing nullable scalar array place components');
-							instruction = Call(ignored, IrSymbol.of(helpers.optionalSetter(fieldPath, inner)), [
-								array,
-								index,
-								snapshot.present,
-								snapshot.payload
-							]);
+							call(ignored, helpers.optionalSetter(fieldPath, scalarInner(typeOf(value))),
+								[array, index, snapshot.present, snapshot.payload], where);
 						} else
-							instruction = Call(ignored, IrSymbol.of(helpers.setter(helpers.slot(fieldPath))), [
-								array,
-								index,
-								value
-							]);
-						handled = true;
-					case SafeCast(out, value) if (optionalScalars.exists(value.id)):
-						var snapshot = scalarParts(value.id);
-						instruction = Call(out, IrSymbol.of(helpers.requireScalar(out.type)), [
-							snapshot.present,
-							snapshot.payload
-						]);
-						handled = true;
-					case Equal(out, left, right)
-						if ((optionalScalars.exists(left.id) && nulls.exists(right.id))
-						|| (optionalScalars.exists(right.id) && nulls.exists(left.id))):
-						var snapshot = optionalScalars.get(optionalScalars.exists(left.id) ? left.id : right.id),
-							no = new IrValue(next++, "$array-optional-false", Bool);
-						if (snapshot == null)
-							throw new InternalError("Missing nullable scalar comparison components");
-						target.instructions.push(new Located(ConstBool(no, false), located.provenance));
-						instruction = Equal(out, snapshot.present, no);
-						handled = true;
-					case SafeCast(out, value) if (aliases.exists(value.id) && aliases.exists(out.id)):
-						var check = new IrValue(next++, "$array-place-check", Void);
-						instruction = Call(check, IrSymbol.of(helpers.checker(aliasPath(value.id), true)), [
+							call(ignored, helpers.setter(helpers.slot(fieldPath)), [array, index, value], where);
+					case IrOpcode.SafeCast if (optionalScalars.exists(operand(0))):
+						var snapshot = scalarParts(operand(0));
+						call(out, helpers.requireScalar(typeOf(out)), [snapshot.present, snapshot.payload], where);
+					case IrOpcode.Equal if ((optionalScalars.exists(operand(0)) && nulls.exists(operand(1)))
+						|| (optionalScalars.exists(operand(1)) && nulls.exists(operand(0)))):
+						var snapshot = scalarParts(optionalScalars.exists(operand(0)) ? operand(0) : operand(1)),
+							no = define("$array-optional-false", Bool);
+						constBool(no, false, where);
+						equal(out, snapshot.present, no, where);
+					case IrOpcode.SafeCast if (aliases.exists(operand(0)) && aliases.exists(out)):
+						// The cast's output is the place again: a check stands for the cast, and the rows that read it read the place.
+						call(define("$array-place-check", Void), helpers.checker(aliasPath(operand(0)), true), [
 							array,
 							index
-						]);
-						handled = true;
-					case Equal(out, left, right)
-						if ((aliases.exists(left.id) && nulls.exists(right.id))
-						|| (aliases.exists(right.id) && nulls.exists(left.id))):
-						var alias = aliases.exists(left.id) ? left : right;
-						if (!isNullable(alias.type))
+						], where);
+					case IrOpcode.Equal if ((aliases.exists(operand(0)) && nulls.exists(operand(1)))
+						|| (aliases.exists(operand(1)) && nulls.exists(operand(0)))):
+						var alias = aliases.exists(operand(0)) ? operand(0) : operand(1);
+						if (!isNullable(typeOf(alias)))
 							throw new InternalError('Non-null array place compared with null');
-						var place = aliasPath(alias.id);
-						var present = new IrValue(next++, "$array-place-present", Bool),
-							no = new IrValue(next++, "$array-place-false", Bool);
-						target.instructions
-							.push(new Located(Call(present, IrSymbol.of(helpers.getter(helpers.slot(place, true))),
-							[
-								array,
-								index
-							]), located.provenance));
-						target.instructions.push(new Located(ConstBool(no, false), located.provenance));
-						instruction = Equal(out, present, no);
-						handled = true;
-					case MethodCall(out, owner, method, arguments, _) if (aliases.exists(owner.id)):
-						for (argument in arguments)
-							if (aliases.exists(argument.id) || optionalScalars.exists(argument.id))
+						var present = define("$array-place-present", Bool), no = define("$array-place-false", Bool);
+						call(present, helpers.getter(helpers.slot(aliasPath(alias), true)), [array, index], where);
+						constBool(no, false, where);
+						equal(out, present, no, where);
+					case IrOpcode.MethodCall if (aliases.exists(operand(0))):
+						var args = [array, index];
+						for (position in 1...source.operandCount(row)) {
+							var argument = operand(position);
+							if (aliases.exists(argument) || optionalScalars.exists(argument))
 								throw new InternalError('Array place argument requires value specialization');
-						var nested = request(owner.type, method, aliasPath(owner.id));
-						instruction = Call(out, IrSymbol.of(nested), [array, index].concat(arguments));
-						handled = true;
-					case Call(out, method, arguments)
-						if (compiler.semantic.GeneratedNames.isSpecialization(method.name) && arguments.length > 0
-						&& aliases.exists(arguments[0].id)):
-						for (argument in arguments.slice(1))
-							if (aliases.exists(argument.id) || optionalScalars.exists(argument.id))
+							args.push(argument);
+						}
+						call(out, request(typeOf(operand(0)), source.symbol(row).name, aliasPath(operand(0))), args,
+							where);
+					case IrOpcode.Call if (compiler.semantic.GeneratedNames.isSpecialization(source.symbol(row).name)
+						&& source.operandCount(row) > 0 && aliases.exists(operand(0))):
+						var args = [array, index];
+						for (position in 1...source.operandCount(row)) {
+							var argument = operand(position);
+							if (aliases.exists(argument) || optionalScalars.exists(argument))
 								throw new InternalError('Array place argument requires value specialization');
-						var nested = request(arguments[0].type, method.name, aliasPath(arguments[0].id));
-						instruction = Call(out, IrSymbol.of(nested), [array, index].concat(arguments.slice(1)));
-						handled = true;
+							args.push(argument);
+						}
+						call(out, request(typeOf(operand(0)), source.symbol(row).name, aliasPath(operand(0))), args,
+							where);
 					default:
+						handled = false;
 				}
-				if (!handled) {
-					for (input in IrOperands.inputs(instruction)) {
-						if (aliases.exists(input.id))
-							throw new InternalError('Array place receiver escapes through ${Std.string(instruction)}');
-						if (optionalScalars.exists(input.id))
-							throw new InternalError('Nullable scalar snapshot escapes through ${Std.string(instruction)}');
-						if (virtualFresh.exists(input.id))
-							throw new InternalError('Constructed array value escapes through ${Std.string(instruction)}');
-					}
-					switch instruction {
-						case Phi(_, inputs):
-							for (input in inputs)
-								if (aliases.exists(input.value.id) || optionalScalars.exists(input.value.id))
-									throw new InternalError('Array place value requires component phi specialization');
-						default:
-					}
+				if (handled)
+					continue;
+				for (position in 0...source.operandCount(row)) {
+					var input = operand(position);
+					if (aliases.exists(input))
+						throw new InternalError(opcode.isTerminator()
+							? 'Array place receiver escapes through a terminator'
+							: 'Array place receiver escapes through $opcode');
+					if (optionalScalars.exists(input))
+						throw new InternalError(opcode.isTerminator()
+							? 'Array place receiver escapes through a terminator'
+							: 'Nullable scalar snapshot escapes through $opcode');
+					if (virtualFresh.exists(input))
+						throw new InternalError(opcode.isTerminator()
+							? 'Array place receiver escapes through a terminator'
+							: 'Constructed array value escapes through $opcode');
 				}
-				if (!omit)
-					target.instructions.push(new Located(instruction, located.provenance));
+				rows.copyRow(source, row);
 			}
-			if (needsEntryCheck) {
-				var check = new IrValue(next++, "$array-place-check", Void);
-				target.instructions.push(new Located(Call(check, IrSymbol.of(helpers.checker(path, true)), [
-					array,
-					index
-				]),
-					compiler.ir.model.SourceProvenance.generated("array-place-receiver")));
-			}
-			if (source.terminator != null)
-				switch source.terminator.value {
-					case Return(value), Throw(value), Rethrow(value), Branch(value, _, _)
-						if (aliases.exists(value.id) || optionalScalars.exists(value.id)
-						|| virtualFresh.exists(value.id)):
-						throw new InternalError('Array place receiver escapes through a terminator');
-					default:
-				}
-			target.terminator = source.terminator;
-			blocks.push(target);
+			if (needsEntryCheck)
+				call(define("$array-place-check", Void), helpers.checker(path, true), [array, index],
+					IrPosition.generated("array-place-receiver"));
 		}
-		var debug = [
-			for (binding in fn.debugBindings)
-				if (!aliases.exists(binding.value.id)
-				&& !optionalScalars.exists(binding.value.id)
-				&& !virtualFresh.exists(binding.value.id)
-				&& !optionalFresh.exists(binding.value.id)) binding
-		];
-		return new IrFunction(name, [array, index].concat(fn.arguments.slice(1)), fn.result, blocks, kind, debug,
-			fn.inlineHint, fn.retention);
+		for (position in 0...source.bindingCount()) {
+			var value = source.bindingValue(position);
+			if (!aliases.exists(value) && !optionalScalars.exists(value) && !virtualFresh.exists(value)
+				&& !optionalFresh.exists(value))
+				rows.copyBinding(source, position, value);
+		}
+		return IrFunction.ofOwnedBody(rows.finishAs(name, kind, source.result, source.inlineHint, source.retention));
 	}
 
 	function request(receiverType:IrType, method:String, path:Array<String>):String {
