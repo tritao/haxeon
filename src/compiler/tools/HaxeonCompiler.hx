@@ -11,7 +11,7 @@ class HaxeonCompiler {
 
 	/**
 	 * Compiles once with the compiler's command-line `arguments` (`CompilerArguments`), in a process that then exits with the
-	 * returned status: 0, 1 when the compile fails, 2 for a usage error.
+	 * returned status: 0, 1 when the compile fails, 2 for a usage error, 3 when the compiler itself fails.
 	 */
 	public static function run(arguments:Array<String>):Int {
 		ProcessMemory.oneShotCompile();
@@ -47,6 +47,13 @@ class HaxeonCompiler {
 			// The command line names something the compile cannot use, such as a source root that is not a directory.
 			Sys.stderr().writeString("haxeon compiler: " + error.message + "\n");
 			return 2;
+		} catch (error:haxe.Exception) {
+			// The stack is the one the error was thrown with: stages that catch to restore state throw it on, from elsewhere.
+			Sys.stdout().flush();
+			Sys.stderr().writeString("haxeon compiler: internal error: " + error.message
+				+ haxe.CallStack.toString(error.stack)
+				+ "\n");
+			return 3;
 		}
 		return 0;
 	}

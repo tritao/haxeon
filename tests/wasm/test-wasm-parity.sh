@@ -598,8 +598,8 @@ async function run(name, target) {
   if (!fs.existsSync(file)) {
     const log = path.join(outputDir, "wasm-parity-logs", `${target}-${name}.log`);
     const text = fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "";
-    const reason = text.split("\n").find(line => /Uncaught exception|: E\d{4}:/.test(line)) ?? "";
-    return {failure: `did not compile: ${reason.replace(/^.*(Uncaught exception |E\d{4}: )/, "").slice(0, 120)}`,
+    const reason = text.split("\n").find(line => /internal error: |Uncaught exception|: E\d{4}:/.test(line)) ?? "";
+    return {failure: `did not compile: ${reason.replace(/^.*(internal error: |Uncaught exception |E\d{4}: )/, "").slice(0, 120)}`,
       // Where a native-only program must stop: at a declaration @:only keeps to other targets, or at an #error saying its
       // module is not available on Wasm.
       unavailable: /: E\d{4}: .* is only available on |: E0002: .* is not available on Wasm/.test(reason)};
