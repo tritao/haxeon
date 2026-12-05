@@ -45,6 +45,19 @@ internal class StyleResolver {
 	var localFingerprintCount:Int;
 	var nextLocalFingerprint:Int;
 
+	/**
+	 * The sheets the cached styles were resolved against: the theme's, the application's and the environment, each by
+	 * identity and revision. A build context resolves against one set at a time, and revisions only grow, so a style
+	 * cached for another set is reached again only if that very set comes back; the cache holds the current set's
+	 * styles alone, rather than every theme a run has switched through.
+	 */
+	var cachedThemeIdentity = -2;
+	var cachedThemeRevision = -2;
+	var cachedApplicationIdentity = -2;
+	var cachedApplicationRevision = -2;
+	var cachedEnvironmentIdentity = -2;
+	var cachedEnvironmentRevision = -2;
+
 	/** Number of cacheable resolutions served from the computed-style cache. */
 	public var cacheHits(get, never):Int;
 	/** Number of cacheable resolutions that required a fresh cascade. */
@@ -129,20 +142,18 @@ internal class StyleResolver {
 		var environmentRevision = environment == null ? -1 : environment.revision;
 		var cacheFingerprint = 0;
 		if (cacheable) {
+			keepCacheFor(themeIdentity, themeRevision, applicationIdentity, applicationRevision, environmentIdentity,
+				environmentRevision);
 			parentInheritedKey = parentKey(parent);
 			localStyleKey = localKey(local);
-			cacheFingerprint = cacheHash(target.selectorHash, target.states,
-				parentInheritedKey, themeIdentity, themeRevision, applicationIdentity,
-				applicationRevision, localStyleKey, environmentIdentity, environmentRevision);
+			cacheFingerprint = cacheHash(target.selectorHash, target.states, parentInheritedKey, localStyleKey);
 			cacheFingerprint = colorFingerprint(cacheFingerprint, localTextColor);
 		}
 		if (cacheable) {
 			var bucket = cache.get(cacheFingerprint);
 			if (bucket != null)
 				for (entry in bucket)
-					if (entry.matches(target, target.states, parentInheritedKey,
-						themeIdentity, themeRevision, applicationIdentity, applicationRevision,
-						localStyleKey, environmentIdentity, environmentRevision, localTextColor)) {
+					if (entry.matches(target, target.states, parentInheritedKey, localStyleKey, localTextColor)) {
 						cacheHitCount++;
 						return entry.style.fork();
 					}
@@ -173,9 +184,7 @@ internal class StyleResolver {
 				bucket = [];
 				cache.set(cacheFingerprint, bucket);
 			}
-			bucket.push(new StyleResolverCacheEntry(target, target.states,
-				parentInheritedKey, themeIdentity, themeRevision, applicationIdentity,
-				applicationRevision, localStyleKey, environmentIdentity, environmentRevision,
+			bucket.push(new StyleResolverCacheEntry(target, target.states, parentInheritedKey, localStyleKey,
 				result.fork(), localTextColor));
 			cacheEntryCount++;
 		}
@@ -186,20 +195,28 @@ internal class StyleResolver {
 		return (theme != null && theme.transitions.length > 0)
 			|| (application != null && application.transitions.length > 0);
 
-	function cacheHash(targetHash:Int, states:StyleState, parentKey:String,
-			themeIdentity:Int, themeRevision:Int, applicationIdentity:Int,
-			applicationRevision:Int, localKey:String, environmentIdentity:Int,
-			environmentRevision:Int):Int {
+	/** Starts the cache over when the sheets differ from those its styles were resolved against. */
+	function keepCacheFor(themeIdentity:Int, themeRevision:Int, applicationIdentity:Int, applicationRevision:Int,
+			environmentIdentity:Int, environmentRevision:Int):Void {
+		if (themeIdentity == cachedThemeIdentity && themeRevision == cachedThemeRevision
+			&& applicationIdentity == cachedApplicationIdentity && applicationRevision == cachedApplicationRevision
+			&& environmentIdentity == cachedEnvironmentIdentity && environmentRevision == cachedEnvironmentRevision)
+			return;
+		cache.clear();
+		cacheEntryCount = 0;
+		cachedThemeIdentity = themeIdentity;
+		cachedThemeRevision = themeRevision;
+		cachedApplicationIdentity = applicationIdentity;
+		cachedApplicationRevision = applicationRevision;
+		cachedEnvironmentIdentity = environmentIdentity;
+		cachedEnvironmentRevision = environmentRevision;
+	}
+
+	function cacheHash(targetHash:Int, states:StyleState, parentKey:String, localKey:String):Int {
 		var result = targetHash;
 		result = mix(result, states.rawValue);
 		result = mix(result, Hashing.hash(parentKey));
-		result = mix(result, themeIdentity);
-		result = mix(result, themeRevision);
-		result = mix(result, applicationIdentity);
-		result = mix(result, applicationRevision);
-		result = mix(result, Hashing.hash(localKey));
-		result = mix(result, environmentIdentity);
-		return mix(result, environmentRevision);
+		return mix(result, Hashing.hash(localKey));
 	}
 
 	static function stringKey(value:Null<String>):String
@@ -495,48 +512,29 @@ internal class StyleResolverLocalFingerprint {
 	}
 }
 
-/** Collision-checked structural key for a cached computed style. */
+/** Collision-checked structural key for a cached computed style, among those of the resolver's current sheets. */
 internal class StyleResolverCacheEntry {
 	final target:StyleTarget;
 	final states:StyleState;
 	final parentKey:String;
-	final themeIdentity:Int;
-	final themeRevision:Int;
-	final applicationIdentity:Int;
-	final applicationRevision:Int;
 	final localKey:String;
-	final environmentIdentity:Int;
-	final environmentRevision:Int;
 	public final style:ComputedStyle;
 	final localTextColor:Null<Color>;
 
-	public function new(target:StyleTarget, states:StyleState, parentKey:String,
-			themeIdentity:Int, themeRevision:Int, applicationIdentity:Int,
-			applicationRevision:Int, localKey:String, environmentIdentity:Int,
-			environmentRevision:Int, style:ComputedStyle, localTextColor:Null<Color>) {
+	public function new(target:StyleTarget, states:StyleState, parentKey:String, localKey:String, style:ComputedStyle,
+			localTextColor:Null<Color>) {
 		this.target = target;
 		this.states = states;
 		this.parentKey = parentKey;
-		this.themeIdentity = themeIdentity;
-		this.themeRevision = themeRevision;
-		this.applicationIdentity = applicationIdentity;
-		this.applicationRevision = applicationRevision;
 		this.localKey = localKey;
-		this.environmentIdentity = environmentIdentity;
-		this.environmentRevision = environmentRevision;
 		this.style = style;
 		this.localTextColor = localTextColor;
 	}
 
-	public function matches(target:StyleTarget, states:StyleState, parentKey:String,
-			themeIdentity:Int, themeRevision:Int, applicationIdentity:Int,
-			applicationRevision:Int, localKey:String, environmentIdentity:Int,
-			environmentRevision:Int, localTextColor:Null<Color>):Bool
+	public function matches(target:StyleTarget, states:StyleState, parentKey:String, localKey:String,
+			localTextColor:Null<Color>):Bool
 		return this.target.sameSelector(target) && this.states == states && this.parentKey == parentKey
-			&& this.themeIdentity == themeIdentity && this.themeRevision == themeRevision
-			&& this.applicationIdentity == applicationIdentity && this.applicationRevision == applicationRevision
-			&& this.localKey == localKey && this.environmentIdentity == environmentIdentity
-			&& this.environmentRevision == environmentRevision && this.localTextColor == localTextColor;
+			&& this.localKey == localKey && this.localTextColor == localTextColor;
 }
 
 /** One property transition requested by a stylesheet. */

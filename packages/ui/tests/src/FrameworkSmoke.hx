@@ -3157,6 +3157,20 @@ class FrameworkSmoke {
 		var cachedThird = cacheResolver.resolve(cacheTarget, null, null, cacheSheet);
 		if (cacheResolver.cacheHits != 2 || cachedThird.getColor(StyleProperty.Background).red != 0.3
 			|| cachedThird.getAxis(StyleProperty.Width).value != 0.0) return 231;
+		// The cache holds the styles of the sheets it resolves against now: another sheet starts it over, and coming back
+		// resolves again rather than finding what the first sheet left.
+		var sheetResolver = new StyleResolver();
+		var otherSheet = new StyleSheet("OtherStyles");
+		otherSheet.rule(StyleSelector.widget("button"), [StyleValue.background(Color.rgba(0.6, 0.6, 0.6, 1.0))]);
+		sheetResolver.resolve(cacheTarget, null, null, cacheSheet);
+		var switched = sheetResolver.resolve(cacheTarget, null, null, otherSheet);
+		if (sheetResolver.cachedStyleCount != 1 || sheetResolver.cacheMisses != 2
+			|| switched.getColor(StyleProperty.Background).red != 0.6)
+			throw "Another sheet must start the style cache over";
+		var back = sheetResolver.resolve(cacheTarget, null, null, cacheSheet);
+		if (sheetResolver.cachedStyleCount != 1 || sheetResolver.cacheMisses != 3
+			|| back.getColor(StyleProperty.Background).red != 0.3)
+			throw "Coming back to a sheet must resolve again, holding only its styles";
 		var colorResolver = new StyleResolver();
 		var colorTarget = new StyleTarget("text");
 		var red = Color.rgba(1, 0, 0), blue = Color.rgba(0, 0, 1);
