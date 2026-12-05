@@ -158,7 +158,9 @@ class WasmLinearModuleBuilder {
 				result: Bool
 			});
 		IrVerifier.verify(logical);
-		// The checking flatten, the scalar ABI and the module's layout each read `logical`: none may edit what another reads.
+		// The flatten is checked on its own, before the scalar ABI: what the ABI makes (its result fields) is not IR the verifier
+		// reads, and `abi.validate` checks it instead. That flatten, the ABI and the module's layout each read `logical`, and
+		// none may edit what another reads.
 		logical.freezeBodies();
 		var values = new WasmValueLayout(logical),
 			verified = new WasmFlattenValueFields(logical).rewrite();
