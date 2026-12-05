@@ -120,6 +120,8 @@ class ShowcaseApp implements UiFrameApplication {
 	var soakBefore:Null<testing.ExplorerSoak.SoakMemory>;
 	var soakFailure:Null<String>;
 	var releaseCheckPending = false;
+	/** The frame of the soak's first checkpoint: after the tour, and at least two fifths of the run in. */
+	var soakWarmUpFrame = 0;
 	#end
 
 	public function new(host:DesktopUiHostContext, config:ShowcaseConfig) {
@@ -146,7 +148,9 @@ class ShowcaseApp implements UiFrameApplication {
 		if (config.graphics) openGraphics();
 		#if !wasm
 		switch config.run {
-			case Soak(_, seed, _): soak = new ExplorerSoak(seed);
+			case Soak(frames, seed, _):
+				soak = new ExplorerSoak(seed);
+				soakWarmUpFrame = (frames * 2 / 5).max(ExplorerSoak.tourFrames() + 3).toInt();
 			case _:
 		}
 		#end
@@ -260,19 +264,16 @@ class ShowcaseApp implements UiFrameApplication {
 	}
 
 	#if !wasm
-	function soakWarmUp(frames:Int):Int
-		return (frames * 2 / 5).max(ExplorerSoak.tourFrames() + 3).toInt();
-
 	/** Whether this frame renders the settled state a checkpoint reads: the frames before each. */
 	function soakSettling(frames:Int):Bool {
-		var warmUp = soakWarmUp(frames);
+		var warmUp = soakWarmUpFrame;
 		return (rendered >= warmUp - SOAK_SETTLE_FRAMES + 1 && rendered <= warmUp)
 			|| rendered >= frames - SOAK_SETTLE_FRAMES;
 	}
 
 	/** Reads memory after the frames a checkpoint settles: once after the warm-up, once at the end. */
 	function checkSoak(frames:Int, census:Null<String>):Void {
-		if (rendered != soakWarmUp(frames) && rendered != frames - 1) return;
+		if (rendered != soakWarmUpFrame && rendered != frames - 1) return;
 		var before = soakBefore;
 		if (before != null && census != null) ExplorerSoak.endAllocationCensus(census);
 		var stats = host.rendererStats();
@@ -285,7 +286,7 @@ class ShowcaseApp implements UiFrameApplication {
 		} else {
 			soakFailure = ExplorerSoak.growth(before, reading);
 			println('nativekit_ui_showcase soak ' + ExplorerSoak.allocation(before, reading,
-				rendered - soakWarmUp(frames)));
+				rendered - soakWarmUpFrame));
 		}
 	}
 

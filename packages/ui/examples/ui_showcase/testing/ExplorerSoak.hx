@@ -28,11 +28,20 @@ class ExplorerSoak {
 	/** Frames the tour shows each page for, in each theme. */
 	static inline var TOUR_FRAMES_PER_PAGE = 3;
 
+	/** The pages the walk shows, listed once rather than each frame, so the walk adds no allocations to the measured ones. */
+	final pages:Array<String>;
+
+	/** Frames the opening tour takes; see `tourFrames`. */
+	final tour:Int;
+
 	var seed:Int;
 	var pressed = false;
 
-	public function new(seed:Int)
+	public function new(seed:Int) {
 		this.seed = seed == 0 ? 1 : seed;
+		pages = tourPages();
+		tour = pages.length * TOUR_FRAMES_PER_PAGE * 2;
+	}
 
 	/**
 	 * Frames the opening tour takes: every page in the light theme, then in the dark one. A checkpoint after it reads
@@ -46,8 +55,7 @@ class ExplorerSoak {
 	 * window.
 	 */
 	public function step(explorer:UiExplorer, frame:Int, width:Float, height:Float):Void {
-		if (frame < tourFrames()) {
-			var pages = tourPages();
+		if (frame < tour) {
 			var visit = (frame / TOUR_FRAMES_PER_PAGE).toInt();
 			explorer.setLightTheme(visit < pages.length);
 			explorer.openPage(pages[visit % pages.length]);
@@ -188,7 +196,6 @@ class ExplorerSoak {
 	static inline var ALLOCATION_SAMPLE_BYTES = 16384;
 
 	function openRandomPage(explorer:UiExplorer):Void {
-		var pages = tourPages();
 		explorer.openPage(pages[below(pages.length)]);
 	}
 
