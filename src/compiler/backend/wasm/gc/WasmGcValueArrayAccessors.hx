@@ -1,10 +1,14 @@
 package compiler.backend.wasm.gc;
-import compiler.ir.model.IrSymbol;
 
 import compiler.ir.model.Ir;
+import compiler.ir.model.IrBody;
+import compiler.ir.model.IrBodyBuilder;
+import compiler.ir.model.IrBodyCursor;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.SourceProvenance.Located;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrSymbol;
+import compiler.ir.model.IrValueId;
 import compiler.ir.passes.arrays.IrValueArrayLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 
@@ -27,6 +31,7 @@ class WasmGcValueArrayAccessors {
 	final enums:Array<IrEnum>;
 	final layouts:Map<String, IrValueArrayLayout> = [];
 	final added:Array<IrNative> = [];
+	final builder = new IrBodyBuilder();
 
 	public function new(source:IrProgram) {
 		enums = source.enums;
@@ -53,55 +58,85 @@ class WasmGcValueArrayAccessors {
 		default: false;
 	};
 
-	function hasAccess(fn:IrFunction):Bool {
-		for (block in fn.blocks) for (located in block.instructions) switch located.value {
-			case Call(_, name, _) if (natives.exists(name.name)): return true;
-			default:
-		}
-		return false;
-	}
-
+	/**
+	 * `fn` with each scalar value-array call whose array type and field operands are known calling its specialized native, on a
+	 * copy; `fn` itself when there is none.
+	 */
 	function rewrite(fn:IrFunction):IrFunction {
-		if (!hasAccess(fn)) return fn;
-		var constants:Map<Int, Int> = [];
-		for (block in fn.blocks) for (located in block.instructions) switch located.value {
-			case ConstInt(output, value): constants.set(output.id, value);
-			case ConstBool(output, value): constants.set(output.id, value ? 1 : 0);
-			default:
-		}
-		var blocks:Array<IrBlock> = [], changed = false;
-		for (block in fn.blocks) {
-			var target = new IrBlock(block.id);
-			for (located in block.instructions) {
-				var instruction = located.value;
-				switch instruction {
-					case Call(output, name, arguments):
-						var native = natives.get(name.name);
-						if (native != null) {
-							var specialized = specialize(native, arguments, constants);
-							if (specialized != null) {
-								var operands = arguments.slice(0, 2);
-								if (StringTools.startsWith(native.symbol, "__value_array_write_"))
-									operands.push(arguments[arguments.length - 1]);
-								instruction = Call(output, IrSymbol.of(specialized), operands);
-								changed = true;
-							}
-						}
-					default:
+		var source = fn.encodedBody(), constants:Null<Map<Int, Int>> = null, specializes = false;
+		for (row in source.rows())
+			if (source.opcode(row) == IrOpcode.Call && natives.exists(source.symbol(row).name)) {
+				if (constants == null)
+					constants = constantsOf(source);
+				if (specialized(source, row, constants) != null) {
+					specializes = true;
+					break;
 				}
-				target.instructions.push(new Located(instruction, located.provenance));
 			}
-			target.terminator = block.terminator;
-			blocks.push(target);
+		if (!specializes)
+			return fn;
+		var known:Map<Int, Int> = constants;
+		// A copy keeps value ids but not row numbers, so the rewrite walks the copy.
+		var body = source.thaw(builder), cursor = new IrBodyCursor(body);
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var next = body.nextRow(row);
+				if (body.opcode(row) == IrOpcode.Call)
+					replaceCall(body, block, row, known, cursor);
+				row = next;
+			}
 		}
-		return changed ? fn.withBlocks(blocks) : fn;
+		return IrFunction.ofOwnedBody(body);
 	}
 
-	function specialize(native:IrNative, arguments:Array<IrValue>, constants:Map<Int, Int>):Null<String> {
+	/**
+	 * Replaces the call `row` of `body` with a call of its specialized native, when it has one. The array and the index stay, and
+	 * a write's value: the field operands are in the specialized native's name.
+	 */
+	function replaceCall(body:IrBody, block:Int, row:Int, constants:Map<Int, Int>, cursor:IrBodyCursor):Void {
+		var native = natives.get(body.symbol(row).name);
+		if (native == null)
+			return;
+		var target = specialize(native, body, [for (index in 0...body.operandCount(row)) body.operand(row, index)],
+			constants);
+		if (target == null)
+			return;
+		var operands = [body.operand(row, 0), body.operand(row, 1)];
+		if (StringTools.startsWith(native.symbol, "__value_array_write_"))
+			operands.push(body.operand(row, body.operandCount(row) - 1));
+		cursor.replace(block, row, IrOpcode.Call, IrSymbol.of(target).id, operands);
+	}
+
+	/** The constant each integer or boolean constant value of `body` holds. */
+	static function constantsOf(body:IrBody):Map<Int, Int> {
+		var constants:Map<Int, Int> = [];
+		for (row in body.rows())
+			switch body.opcode(row) {
+				case IrOpcode.ConstInt:
+					constants.set(body.output(row), body.aux(row));
+				case IrOpcode.ConstBool:
+					constants.set(body.output(row), body.aux(row) != 0 ? 1 : 0);
+				default:
+			}
+		return constants;
+	}
+
+	/** The specialized native the call `row` of `body` goes to, or null when it keeps its own. */
+	function specialized(body:IrBody, row:Int, constants:Map<Int, Int>):Null<String> {
+		var native = natives.get(body.symbol(row).name);
+		return native == null ? null : specialize(native, body, [
+			for (index in 0...body.operandCount(row))
+				body.operand(row, index)
+		], constants);
+	}
+
+	function specialize(native:IrNative, body:IrBody, arguments:Array<IrValueId>,
+			constants:Map<Int, Int>):Null<String> {
 		if (arguments.length < 3) return null;
-		var offset = constants.get(arguments[2].id);
+		var offset = constants.get(arguments[2]);
 		if (offset == null) return null;
-		var element = switch arguments[0].type {
+		var element = switch body.valueType(arguments[0]) {
 			case Array(element): element;
 			default: return null;
 		};
@@ -128,13 +163,13 @@ class WasmGcValueArrayAccessors {
 		var width = suffix == "bool" ? 8 : suffix == "f32" || suffix == "callback" ? 32 : 64, signed = false;
 		if (variableWidth) {
 			if (arguments.length < 4) return null;
-			var value = constants.get(arguments[3].id);
+			var value = constants.get(arguments[3]);
 			if (value == null) return null;
 			width = value;
 		}
 		if (!write && integer) {
 			if (arguments.length < 5) return null;
-			var value = constants.get(arguments[4].id);
+			var value = constants.get(arguments[4]);
 			if (value == null) return null;
 			signed = value != 0;
 		}
