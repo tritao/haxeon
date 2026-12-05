@@ -88,8 +88,8 @@ class IrPipeline {
 		IrFunctionStages.stage("checked-dynamic-casts", checkedDynamicCasts).when(hasObjects).checksPrune(),
 		new IrAssemblyStage("exported-functions", exportedFunctions).when(exportsFunctions),
 		new IrAssemblyStage("enum-specializations", enumSpecializations).when(lowersEnums),
-		IrFunctionStages.stage("enum-tag-lowering", enumTagLowering, loweredEnumInput).when(lowersEnums),
 		new IrAssemblyStage("encode-bodies", encodeBodies).encodes(),
+		IrFunctionStages.stage("enum-tag-lowering", enumTagLowering, loweredEnumInput).when(lowersEnums),
 		new IrAssemblyStage("inline-enum-lowering", inlineEnums).when(lowersEnums).checksPrune(),
 		IrFunctionStages.stage("optional-scalar-flow", optionalScalarFlow).when(hasObjects).checksPrune(),
 		IrFunctionStages.stage(IrStaticNullChecks.STAGE, staticNullChecks).checksPrune(),
@@ -453,7 +453,7 @@ class IrPipeline {
 		var enumInput = assembly.enumInput;
 		if (enumInput == null)
 			throw new InternalError("Enum tag lowering needs the enum specializations' input");
-		return new IrEnumTagLoweringPass(enumInput, context.stageMemos);
+		return new IrEnumTagLoweringPass(enumInput, context.stageMemos, context.passScratch.bodyBuilder);
 	}
 
 	/** The enum input is the program the tag lowering finished: its tables and, from here, its functions. */

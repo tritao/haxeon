@@ -4,6 +4,7 @@ import compiler.core.Provides.ProviderOperation;
 import compiler.ir.analysis.IrReachability.IrConstructed;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrOperands;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrProviders;
@@ -735,8 +736,13 @@ class IrWalkSummary {
 		intrinsics.resize(0);
 	}
 
-	/** Adds what `fn`'s instructions give the walk. */
+	/** Adds what `fn`'s instructions give the walk: from its body when it has one, so a function past the encode point is not decoded. */
 	function fill(fn:IrFunction):Void {
+		var body = fn.body;
+		if (body != null) {
+			fillBody(body);
+			return;
+		}
 		var summary = this;
 		for (block in fn.blocks)
 			for (located in block.instructions) {
@@ -778,6 +784,62 @@ class IrWalkSummary {
 					default:
 				}
 			}
+	}
+
+	/** `fill` on a body's rows, in layout order, as the instructions are: the same summary. */
+	function fillBody(body:compiler.ir.model.IrBody):Void {
+		for (block in 0...body.blockCount()) {
+			var terminator = body.terminatorRow(block), row = body.firstRow(block);
+			while (row >= 0 && row != terminator) {
+				var output = body.output(row);
+				if (output.exists())
+					switch body.valueType(output) {
+						case Obj(name):
+							once(outputObjects, name);
+						default:
+					}
+				switch body.opcode(row) {
+					case IrOpcode.NewObject:
+						once(newObjects, body.symbol(row).name);
+					case IrOpcode.Call:
+						once(calls, body.symbol(row).name);
+					case IrOpcode.StaticClosure:
+						once(staticClosures, body.symbol(row).name);
+					case IrOpcode.InstanceClosure:
+						once(instanceClosures, body.symbol(row).name);
+					case IrOpcode.MakeEnum:
+						types.push(IrTypeIds.id(Enum(body.symbol(row).name)));
+					case IrOpcode.ToDyn:
+						types.push(body.valueTypeId(body.operand(row, 0)));
+					case IrOpcode.SafeCast:
+						types.push(body.valueTypeId(output));
+					case IrOpcode.GlobalGet, IrOpcode.GlobalSet:
+						once(globals, body.symbol(row).name);
+					case IrOpcode.MethodCall:
+						switch body.valueType(body.operand(row, 0)) {
+							case Obj(name):
+								site(name, body.symbol(row).name, false);
+							case Virtual(name):
+								site(name, body.symbol(row).name, true);
+							default:
+						}
+					case IrOpcode.EnumDynamicBox:
+						intrinsics.push(EnumDynamicBox(body.typeOperand(row)));
+					case IrOpcode.EnumDynamicView:
+						intrinsics.push(EnumDynamicView(body.typeOperand(row)));
+					case IrOpcode.EnumTagBox:
+						intrinsics.push(EnumTagBox(body.typeOperand(row)));
+					case IrOpcode.EnumTagUnbox:
+						intrinsics.push(EnumTagUnbox(body.typeOperand(row)));
+					case IrOpcode.InlineEnumBox:
+						intrinsics.push(InlineEnumBox(body.typeOperand(row)));
+					case IrOpcode.InlineEnumUnbox:
+						intrinsics.push(InlineEnumUnbox(body.typeOperand(row)));
+					default:
+				}
+				row = body.nextRow(row);
+			}
+		}
 	}
 
 	/** `name` added to `list` unless a short list has it already: a repeat costs the walk nothing but a no-op. */

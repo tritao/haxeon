@@ -126,6 +126,11 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
    operations made calls of their helpers, and the typed interface calls such a function now carries redirected, as the
    typed-interface stage does), and the helpers, typed dispatchers and escape adapters it adds are built as functions and
    encoded. In a session, a function it changed or made the same as last build is last build's (`IrPipeline.stableChanged`).
+   *Enum tag lowering reads bodies*: a function whose types or calls change is its body edited in place (value types and the
+   result mapped, tag equalities, wrapped natives and Dynamic unboxes redirected with `setOperation`, index comparisons made tag
+   comparisons), and its escapes and inline-enum requests are rewritten by the walk the assembly's tag escapes use
+   (`IrBodyTagEscapes`, through `IrTagEscapeReader`); the native wrappers are built as functions, and the walk summaries read
+   bodies (`IrWalkSummary`).
    The encode point is now a stage of its own (`encode-bodies` in `IrPipeline.assembly`),
    which runs on every target whichever stages after it run, and moves up the list as stages are ported.
    A pass that changes how a type is represented edits the value types and the result in place (`setValueType`,

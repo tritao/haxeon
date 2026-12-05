@@ -16,6 +16,19 @@ class EnumTagRewriteMain {
 		return new IrFunction(name, b.arguments, I32, b.blocks, Ordinary);
 	}
 
+	/** Whether two instructions are the same operation on the same value ids. */
+	static function sameInstruction(left:IrInstruction, right:IrInstruction):Bool {
+		if (Type.enumIndex(left) != Type.enumIndex(right))
+			return false;
+		var leftOutput = IrOperands.output(left), rightOutput = IrOperands.output(right);
+		if ((leftOutput == null) != (rightOutput == null) || leftOutput != null && rightOutput != null
+			&& leftOutput.id != rightOutput.id)
+			return false;
+		var leftInputs = IrOperands.inputs(left), rightInputs = IrOperands.inputs(right);
+		return leftInputs.length == rightInputs.length
+			&& [for (index in 0...leftInputs.length) leftInputs[index].id == rightInputs[index].id].indexOf(false) < 0;
+	}
+
 	static function main():Void {
 		for (size in [1000, 4000]) {
 			var p = new IrProgram("plain0"), originals = [for (i in 0...size) plain("plain" + i, i)];
@@ -41,11 +54,13 @@ class EnumTagRewriteMain {
 			IrEnumTagLowering.run(p);
 			for (i in 0...size) if (p.functions[i]
 				!= originals[i]) throw "An unrelated numeric function was copied by tag lowering";
+			// The changed function is its body edited: the unaffected value and instruction stay as they were.
 			var changed = p.functions[size];
-			if (changed == mixed || changed.arguments[1] != number
-				|| changed.blocks[0].instructions[0] != scalar || !IrVerifier.sameType(changed.arguments[0].type,
-				EnumTag("Mode")))
-				throw "Tag lowering copied unaffected values or failed to rewrite the changed argument";
+			if (changed == mixed || changed.arguments[1].id != number.id
+				|| !IrVerifier.sameType(changed.arguments[1].type, I32)
+				|| !sameInstruction(changed.blocks[0].instructions[0].value, scalar.value)
+				|| !IrVerifier.sameType(changed.arguments[0].type, EnumTag("Mode")))
+				throw "Tag lowering changed unaffected values or failed to rewrite the changed argument";
 			switch p.functions[size + 1].blocks[0].instructions[0].value {
 				case TypeValue(_, type):
 					if (!IrVerifier.sameType(type, Function([EnumTag("Mode")],
