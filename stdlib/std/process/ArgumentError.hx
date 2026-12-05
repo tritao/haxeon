@@ -19,4 +19,10 @@ enum ArgumentError {
 
 	/** An argument past every declared positional one. */
 	Extra(argument:String);
+
+	/**
+	 * An option whose value is not one it takes, with what it takes (`a number of seconds, 0 or more`). `parse` takes any
+	 * value; a program that checks one itself answers this.
+	 */
+	InvalidValue(option:String, value:String, expected:String);
 }

@@ -33,5 +33,6 @@ fallback is optional. `--` ends the options, so what follows is positional even 
 positional too. `ParsedArguments.has(name)` and `value(name)` answer by the declared name.
 
 `parse` answers why the arguments do not fit, as an `ArgumentError`: `HelpRequested` (`-h` or `--help`), `Unknown`,
-`MissingValue`, `UnexpectedValue` (a flag given `=value`), `MissingPositional` and `Extra`. `help()` writes the usage
-line, the summary, and each declaration with its description and default.
+`MissingValue`, `UnexpectedValue` (a flag given `=value`), `MissingPositional` and `Extra`. `InvalidValue` is for a
+program that checks an option's value itself, as a number or one of a few words: `parse` takes any value. `help()`
+writes the usage line, the summary, and each declaration with its description and default.
