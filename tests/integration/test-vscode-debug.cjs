@@ -257,6 +257,7 @@ async function scopes(cwd) {
     [await at("inside"), named => {
       assert.ok(named("value").length === 1 && named("value")[0].value === "20");
       assert.equal(named("inside")[0]?.value, "21");
+      assert.equal(named("after").length, 0);
     }],
     [await at("after"), named => {
       assert.ok(named("value").length === 1 && named("value")[0].value === "10");
