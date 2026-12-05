@@ -1,6 +1,7 @@
 package haxeon.ui.style;
 
 import haxe.io.Bytes;
+import haxeon.Hashing;
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
@@ -28,8 +29,8 @@ class ComputedStyle {
 	var values:StyleValues;
 	final codes:Bytes;
 	internal final matchingRules:Array<StyleSource>;
-	/* The resolver's key for what children inherit from this style, made the first time a child resolves under it. */
-	var inheritedKey:Null<String> = null;
+	/* The hash of what children inherit from this style, made the first time a child resolves under it; 0 until then. */
+	var inheritedHashValue:Int = 0;
 
 	/** A style with no property set: every property at its default. */
 	public static function empty():ComputedStyle
@@ -157,14 +158,46 @@ class ComputedStyle {
 		};
 	}
 
-	/** The text the resolver keys `property`'s value by. */
-	internal function valueKey(property:StylePropertyBase):String return values.declaration(property).key();
 
 	/** The resolved layout and paint subset, as a node holds it. */
 	public inline function toNodeStyle():NodeStyle return values.node;
 
-	internal inline function cachedInheritedKey():Null<String> return inheritedKey;
-	internal inline function rememberInheritedKey(key:String):Void inheritedKey = key;
+	/** A hash of the inherited properties' values and sources: equal for styles whose children inherit alike. */
+	internal function inheritedHash():Int {
+		if (inheritedHashValue != 0) return inheritedHashValue;
+		var result = 17;
+		for (property in StyleProperty.all()) {
+			if (!property.inherited) continue;
+			result = Hashing.mix(result, codeAt(codes, property));
+			result = Hashing.mix(result, switch property.kind {
+				case NumberValue: Hashing.hash(values.number(cast property));
+				case ColorValue: Hashing.hash(values.color(cast property));
+				case _: throw 'Inherited property ${property.name} is not a number or a color';
+			});
+		}
+		// 0 marks the hash as not made yet.
+		inheritedHashValue = result == 0 ? 1 : result;
+		return inheritedHashValue;
+	}
+
+	/**
+	 * Whether `other` gives children the same value of the inherited `property`, from the same source. Exactly the same:
+	 * a sign of zero is kept, as a child shows it.
+	 */
+	internal function inheritsAlike(other:ComputedStyle, property:StylePropertyBase):Bool {
+		if (codeAt(codes, property) != codeAt(other.codes, property)) return false;
+		return switch property.kind {
+			case NumberValue: sameExactly(values.number(cast property), other.values.number(cast property));
+			case ColorValue:
+				var left = values.color(cast property), right = other.values.color(cast property);
+				sameExactly(left.red, right.red) && sameExactly(left.green, right.green)
+					&& sameExactly(left.blue, right.blue) && sameExactly(left.alpha, right.alpha);
+			case _: throw 'Inherited property ${property.name} is not a number or a color';
+		};
+	}
+
+	static inline function sameExactly(left:Float, right:Float):Bool
+		return left == right ? left != 0.0 || 1.0 / left == 1.0 / right : left != left && right != right;
 }
 
 /**

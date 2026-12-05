@@ -26,7 +26,8 @@ function describeStyle(style:ComputedStyle):String {
 			continue;
 		}
 		var source = style.source(property);
-		result += property.name + "=" + @:privateAccess style.valueKey(property) + "@"
+		result += property.name + "="
+			+ Std.string(style.entries().filter(entry -> entry.name == property.name)[0].value) + "@"
 			+ (source == null ? "none" : source.toString()) + ";";
 	}
 	return result + style.matchingStyleRules().map(rule -> rule.toString()).join("|");
@@ -120,6 +121,22 @@ function describeStyle(style:ComputedStyle):String {
 	Expect.that(inheritedSource != null && inheritedSource.stylesheet == "ParentSheet", "the inherited source");
 	var again = new StyleResolver().resolve(new StyleTarget("panel"), null, null, sheet);
 	Expect.that(childResolver.resolve(new StyleTarget("label"), again) == child, "an equal parent hits the cache");
+}
+
+/** Parents differing only in a zero's sign are different parents: a child shows the sign it inherits. */
+@:test function inheritedZeroKeepsItsSign():Void {
+	var zero = 0.0, minusZero = zero * -1.0;
+	var resolver = new StyleResolver();
+	var parents = [for (value in [zero, minusZero]) {
+		var builder = new StyleBuilder();
+		builder.setNumber(StyleProperty.LetterSpacing, value, null);
+		builder.build();
+	}];
+	var positive = resolver.resolve(new StyleTarget("label"), parents[0]);
+	var negative = resolver.resolve(new StyleTarget("label"), parents[1]);
+	Expect.that(positive != negative, "a parent with -0 does not hit the style resolved under 0");
+	Expect.that(1.0 / negative.getNumber(StyleProperty.LetterSpacing) == Constants.NEGATIVE_INFINITY,
+		"the child keeps the sign it inherits");
 }
 
 /** What the cache hands out is what a fresh resolution makes, across targets, states, parents and local styles. */

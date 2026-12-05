@@ -51,8 +51,7 @@ function main():Int {
 	];
 	var computed = new StyleBuilder();
 	for (index in 0...declarations.length) {
-		if (!declarations[index].sameAs(same[index]) || declarations[index].sameAs(other[index])
-			|| declarations[index].key() != same[index].key()) return 1;
+		if (!declarations[index].sameAs(same[index]) || declarations[index].sameAs(other[index])) return 1;
 		declarations[index].applyTo(computed, null);
 	}
 	computed.setInteger(StyleProperty.ZIndex, 7, null);

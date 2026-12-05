@@ -1393,8 +1393,6 @@ private class PopupHost implements View {
 			1.0,
 			[haxeon.ui.style.CustomEffect.EffectParameterType.Vec2]),
 			"CustomEffectDefinition equality is wrong");
-		check(haxeon.ui.style.StyleResolver.valueKeysComplete(),
-			"A Color, LayoutAxis, Insets or Transform2D field is missing from the style cache's value keys");
 		semanticsFields();
 	}
 

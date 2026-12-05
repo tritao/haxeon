@@ -4,10 +4,7 @@ import haxeon.Hashing;
 import std.reactive.Signal;
 
 import haxeon.ui.Color;
-import haxeon.ui.Insets;
-import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.Transform2D;
 import haxeon.ui.animation.Animation;
 import haxeon.ui.animation.AnimationController;
 import haxeon.ui.animation.AnimationScheduler;
@@ -37,13 +34,10 @@ internal class StyleResolver {
 	final targets:Map<String, StyleValue>;
 	final activeAnimations:Map<String, StyleTransitionAnimation>;
 	final cache:Map<Int, Array<StyleResolverCacheEntry>>;
-	final localFingerprints:Map<Int, StyleResolverLocalFingerprint>;
 	var cacheEntryCount:Int;
 	var cacheHitCount:Int;
 	var cacheMissCount:Int;
 	var resolutionCount:Int;
-	var localFingerprintCount:Int;
-	var nextLocalFingerprint:Int;
 
 	/**
 	 * The sheets the cached styles were resolved against: the theme's, the application's and the environment, each by
@@ -79,13 +73,10 @@ internal class StyleResolver {
 		targets = new Map();
 		activeAnimations = new Map();
 		cache = new Map();
-		localFingerprints = new Map();
 		cacheEntryCount = 0;
 		cacheHitCount = 0;
 		cacheMissCount = 0;
 		resolutionCount = 0;
-		localFingerprintCount = 0;
-		nextLocalFingerprint = 0;
 	}
 
 	function get_cacheHits():Int
@@ -100,26 +91,10 @@ internal class StyleResolver {
 	function get_cachedStyleCount():Int
 		return cacheEntryCount;
 
-	/** Bounded-run diagnostics for retained styles and transition state. */
-	public function diagnosticCounts():{styles:Int, localStyles:Int, targets:Int, animations:Int} {
-		var targetCount = 0;
-		var animationCount = 0;
-		for (_ in targets.keys()) targetCount++;
-		for (_ in activeAnimations.keys()) animationCount++;
-		return {
-			styles: cacheEntryCount,
-			localStyles: localFingerprintCount,
-			targets: targetCount,
-			animations: animationCount
-		};
-	}
-
 	/** Drops resolved styles while retaining animation state and counters. */
 	public function clearCache():Void {
 		cache.clear();
-		localFingerprints.clear();
 		cacheEntryCount = 0;
-		localFingerprintCount = 0;
 	}
 
 	public function resolve(target:StyleTarget, ?parent:ComputedStyle,
@@ -133,8 +108,6 @@ internal class StyleResolver {
 		// sheet containing transitions conservatively disables caching for the
 		// whole target, while ordinary styles remain pure and cacheable.
 		var cacheable = !hasTransitions(theme, application);
-		var parentInheritedKey:Null<String> = null;
-		var localStyleKey:Null<String> = null;
 		var themeIdentity = theme == null ? -1 : theme.identity;
 		var themeRevision = theme == null ? -1 : theme.revision;
 		var applicationIdentity = application == null ? -1 : application.identity;
@@ -145,16 +118,18 @@ internal class StyleResolver {
 		if (cacheable) {
 			keepCacheFor(themeIdentity, themeRevision, applicationIdentity, applicationRevision, environmentIdentity,
 				environmentRevision);
-			parentInheritedKey = parentKey(parent);
-			localStyleKey = localKey(local);
-			cacheFingerprint = cacheHash(target.selectorHash, target.states, parentInheritedKey, localStyleKey);
+			cacheFingerprint = mix(mix(mix(target.selectorHash, target.states.rawValue),
+				parent == null ? 0 : parent.inheritedHash()), local == null ? 0 : localFingerprint(local));
 			cacheFingerprint = colorFingerprint(cacheFingerprint, localTextColor);
 		}
 		if (cacheable) {
 			var bucket = cache.get(cacheFingerprint);
+			// Matched here rather than by a method of the entry: a local style passed as an argument would be boxed.
 			if (bucket != null)
 				for (entry in bucket)
-					if (entry.matches(target, target.states, parentInheritedKey, localStyleKey, localTextColor)) {
+					if (entry.target.sameSelector(target) && entry.states == target.states
+						&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
+						&& (local == null ? !entry.hasLocal : entry.hasLocal && sameLayoutStyle(local, entry.local))) {
 						cacheHitCount++;
 						return entry.style;
 					}
@@ -186,8 +161,9 @@ internal class StyleResolver {
 				bucket = [];
 				cache.set(cacheFingerprint, bucket);
 			}
-			bucket.push(new StyleResolverCacheEntry(target, target.states, parentInheritedKey, localStyleKey,
-				style, localTextColor));
+			var entry = new StyleResolverCacheEntry(target, target.states, parent, style, localTextColor);
+			if (local != null) entry.keepLocal(local);
+			bucket.push(entry);
 			cacheEntryCount++;
 		}
 		return style;
@@ -214,49 +190,9 @@ internal class StyleResolver {
 		cachedEnvironmentRevision = environmentRevision;
 	}
 
-	function cacheHash(targetHash:Int, states:StyleState, parentKey:String, localKey:String):Int {
-		var result = targetHash;
-		result = mix(result, states.rawValue);
-		result = mix(result, Hashing.hash(parentKey));
-		return mix(result, Hashing.hash(localKey));
-	}
 
-	static function stringKey(value:Null<String>):String
-		return value == null ? "-1:" : value.byteLength() + ":" + value;
 
-	function parentKey(parent:Null<ComputedStyle>):String {
-		if (parent == null)
-			return "none";
-		var cached = parent.cachedInheritedKey();
-		if (cached != null)
-			return cached;
-		var result = "";
-		for (property in StyleProperty.all()) {
-			if (!property.inherited)
-				continue;
-			var present = parent.has(property);
-			result += property.name + "=" + (present ? "present:" + parent.valueKey(property)
-				: "absent:" + StyleValue.defaults()[property.slot].key()) + "@" + sourceKey(parent.source(property))
-				+ ";";
-		}
-		parent.rememberInheritedKey(result);
-		return result;
-	}
 
-	function localKey(local:Null<LayoutStyle>):String {
-		if (local == null) return "none";
-		var fingerprint = localFingerprint(local);
-		var cached = localFingerprints.get(fingerprint);
-		if (cached != null && sameLayoutStyle(local, cached.snapshot)) return cached.key;
-		var key = "local#" + nextLocalFingerprint++;
-		if (localFingerprintCount >= MaxCacheEntries) {
-			localFingerprints.clear();
-			localFingerprintCount = 0;
-		}
-		localFingerprints.set(fingerprint, new StyleResolverLocalFingerprint(local, key));
-		localFingerprintCount++;
-		return key;
-	}
 
 	/** Uses the compiler-generated fieldwise snapshot fingerprint. */
 	static inline function localFingerprint(local:LayoutStyle):Int
@@ -271,30 +207,17 @@ internal class StyleResolver {
 	static inline function sameLayoutStyle(left:LayoutStyle, right:LayoutStyle):Bool
 		return haxeon.Diff.mask(left, right) == 0;
 
-	static function sourceKey(source:Null<StyleSource>):String
-		return source == null ? "none" : stringKey(source.stylesheet) + "|" + stringKey(source.selector) + "|"
-			+ source.rule + "|" + stringKey(source.layer);
-
-
-	/**
-	 * The typed declaration keys spell out fields of Color, LayoutAxis, Insets and Transform2D. Hashes can collide, so
-	 * these text keys cannot be replaced by a hash alone. A new field fails this check until its key is updated.
-	 */
-	public static function valueKeysComplete():Bool {
-		var colorFields = haxeon.Diff.bit(\Color.red) | haxeon.Diff.bit(\Color.green)
-			| haxeon.Diff.bit(\Color.blue) | haxeon.Diff.bit(\Color.alpha);
-		var axisFields = haxeon.Diff.bit(\LayoutAxis.sizing) | haxeon.Diff.bit(\LayoutAxis.value)
-			| haxeon.Diff.bit(\LayoutAxis.min) | haxeon.Diff.bit(\LayoutAxis.max)
-			| haxeon.Diff.bit(\LayoutAxis.growWeight);
-		var insetsFields = haxeon.Diff.bit(\Insets.left) | haxeon.Diff.bit(\Insets.top)
-			| haxeon.Diff.bit(\Insets.right) | haxeon.Diff.bit(\Insets.bottom);
-		var transformFields = haxeon.Diff.bit(\Transform2D.a) | haxeon.Diff.bit(\Transform2D.b)
-			| haxeon.Diff.bit(\Transform2D.c) | haxeon.Diff.bit(\Transform2D.d)
-			| haxeon.Diff.bit(\Transform2D.tx) | haxeon.Diff.bit(\Transform2D.ty);
-		return colorFields == haxeon.Diff.all<Color>() && axisFields == haxeon.Diff.all<LayoutAxis>()
-			&& insetsFields == haxeon.Diff.all<Insets>()
-			&& transformFields == haxeon.Diff.all<Transform2D>();
+	/** Whether children of `left` and of `right` inherit the same values from the same sources. */
+	static function sameInherited(left:Null<ComputedStyle>, right:Null<ComputedStyle>):Bool {
+		if (left == right) return true;
+		if (left == null || right == null || left.inheritedHash() != right.inheritedHash()) return false;
+		for (property in StyleProperty.all())
+			if (property.inherited && !left.inheritsAlike(right, property)) return false;
+		return true;
 	}
+
+
+
 
 
 	function applySheet(result:StyleBuilder, target:StyleTarget, sheet:Null<StyleSheet>,
@@ -504,39 +427,33 @@ internal class StyleResolver {
 
 }
 
-internal class StyleResolverLocalFingerprint {
-	public final snapshot:LayoutStyle;
-	public final key:String;
-
-	public function new(snapshot:LayoutStyle, key:String) {
-		this.snapshot = snapshot;
-		this.key = key;
-	}
-}
-
-/** Collision-checked structural key for a cached computed style, among those of the resolver's current sheets. */
+/**
+ * A cached computed style with what it was resolved from: the target and its states, a parent with the inherited values
+ * it was resolved under, a snapshot of the local style, and the local text color.
+ */
 internal class StyleResolverCacheEntry {
-	final target:StyleTarget;
-	final states:StyleState;
-	final parentKey:String;
-	final localKey:String;
+	public final target:StyleTarget;
+	public final states:StyleState;
+	public final parent:Null<ComputedStyle>;
 	public final style:ComputedStyle;
-	final localTextColor:Null<Color>;
+	public final localTextColor:Null<Color>;
+	public var hasLocal(default, null):Bool = false;
+	/** The local style when resolved, a copy the caller's later changes leave alone; meaningful when `hasLocal`. */
+	public var local(default, null):LayoutStyle = new LayoutStyle();
 
-	public function new(target:StyleTarget, states:StyleState, parentKey:String, localKey:String, style:ComputedStyle,
+	public function new(target:StyleTarget, states:StyleState, parent:Null<ComputedStyle>, style:ComputedStyle,
 			localTextColor:Null<Color>) {
 		this.target = target;
 		this.states = states;
-		this.parentKey = parentKey;
-		this.localKey = localKey;
+		this.parent = parent;
 		this.style = style;
 		this.localTextColor = localTextColor;
 	}
 
-	public function matches(target:StyleTarget, states:StyleState, parentKey:String, localKey:String,
-			localTextColor:Null<Color>):Bool
-		return this.target.sameSelector(target) && this.states == states && this.parentKey == parentKey
-			&& this.localKey == localKey && this.localTextColor == localTextColor;
+	public function keepLocal(local:LayoutStyle):Void {
+		this.local = local;
+		hasLocal = true;
+	}
 }
 
 /** One property transition requested by a stylesheet. */
