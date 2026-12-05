@@ -2,22 +2,22 @@
 	"about": "scripts/perf-guard.py, incremental part: the compile server built in release mode from the checkout, compiling a copy of the frozen input (self-compile-baseline.json's input_revision) through cold, no-op, body-edit, signature-edit and late body-edit builds; and a development-mode session on the compile-speed benchmark's generated program at two sizes (the generated_ metrics). Measured on Linux x86-64; scripts/perf-guard.py --update writes the metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason), in the commit that moves it. Tolerances are fractions of the value (tolerance) or counts (tolerance_abs).",
 	"metrics": {
 		"cold_allocated_bytes": {
-			"value": 3633040112,
+			"value": 3805236048,
 			"tolerance": 0.02,
 			"why": "A cold build in a session that keeps its state: deterministic for a given source tree; the slack absorbs ordinary code growth.",
-			"raise_reason": "frozen inputs moved to 3a22eedd7a2c: E1034 rejects the old compiler sources' unmarked kept closures, and the old UI sources call the incremental collector's controls, which were removed"
+			"raise_reason": "frozen inputs moved to d06ec2a503c2: frozen inputs moved to the commit that imports types declared beside another module's own type, which the Haxe name rule needs"
 		},
 		"first_noop_allocated_bytes": {
-			"value": 89602696,
+			"value": 115895752,
 			"tolerance": 0.02,
 			"why": "The first rebuild after the cold build, with nothing changed: deterministic. It should cost what the next no-op costs; while it does more, a fix shows here as an improvement.",
-			"raise_reason": "Bytes data moved from malloc into the collector's heap (Keep Bytes data in the collector's memory), so the collector counts it: not new data. Census A/B on the self-compile: +11.2 MB of pointer-free blocks and raw headers that replace finalizer blocks, no other type grows, malloc in use -10.6 MB. With malloc's free memory returned after each sweep (fork), peak RSS: self-compile +0.4%, small live server 174 -> 88 MB, UI live server 697 -> 720 MB (+3.3%: the trigger's headroom and the empty-page budget now include the Bytes data, and variable-size pages fragment)"
+			"raise_reason": "frozen inputs moved to d06ec2a503c2: frozen inputs moved to the commit that imports types declared beside another module's own type, which the Haxe name rule needs"
 		},
 		"noop_allocated_bytes": {
-			"value": 39987640,
+			"value": 68617224,
 			"tolerance": 0.02,
 			"why": "A no-op rebuild of a warm session: deterministic; it reads and compares the sources and reuses the module.",
-			"raise_reason": "Bytes data moved from malloc into the collector's heap (Keep Bytes data in the collector's memory), so the collector counts it: not new data. Census A/B on the self-compile: +11.2 MB of pointer-free blocks and raw headers that replace finalizer blocks, no other type grows, malloc in use -10.6 MB. With malloc's free memory returned after each sweep (fork), peak RSS: self-compile +0.4%, small live server 174 -> 88 MB, UI live server 697 -> 720 MB (+3.3%: the trigger's headroom and the empty-page budget now include the Bytes data, and variable-size pages fragment)"
+			"raise_reason": "frozen inputs moved to d06ec2a503c2: frozen inputs moved to the commit that imports types declared beside another module's own type, which the Haxe name rule needs"
 		},
 		"noop_retyped_functions": {
 			"value": 0,
@@ -30,10 +30,10 @@
 			"why": "Deterministic; the slack absorbs synthesized helpers that come and go with ordinary code changes."
 		},
 		"body_edit_allocated_bytes": {
-			"value": 118769000,
+			"value": 154259048,
 			"tolerance": 0.02,
 			"why": "A body-only edit of the entry module: deterministic for a given source tree.",
-			"raise_reason": "Bytes data moved from malloc into the collector's heap (Keep Bytes data in the collector's memory), so the collector counts it: not new data. Census A/B on the self-compile: +11.2 MB of pointer-free blocks and raw headers that replace finalizer blocks, no other type grows, malloc in use -10.6 MB. With malloc's free memory returned after each sweep (fork), peak RSS: self-compile +0.4%, small live server 174 -> 88 MB, UI live server 697 -> 720 MB (+3.3%: the trigger's headroom and the empty-page budget now include the Bytes data, and variable-size pages fragment)"
+			"raise_reason": "frozen inputs moved to d06ec2a503c2: frozen inputs moved to the commit that imports types declared beside another module's own type, which the Haxe name rule needs"
 		},
 		"body_edit_retyped_functions": {
 			"value": 3,
@@ -51,28 +51,28 @@
 			"why": "Deterministic; the slack absorbs synthesized helpers that come and go with ordinary code changes."
 		},
 		"signature_edit_allocated_bytes": {
-			"value": 1049085960,
+			"value": 1121012272,
 			"tolerance": 0.03,
 			"why": "An optional argument added to InternalError's constructor, which most modules call: deterministic; the slack absorbs code growth.",
-			"raise_reason": "frozen inputs moved to 3a22eedd7a2c: E1034 rejects the old compiler sources' unmarked kept closures, and the old UI sources call the incremental collector's controls, which were removed"
+			"raise_reason": "frozen inputs moved to d06ec2a503c2: frozen inputs moved to the commit that imports types declared beside another module's own type, which the Haxe name rule needs"
 		},
 		"signature_edit_retyped_functions": {
-			"value": 1665,
+			"value": 1757,
 			"tolerance": 0.05,
 			"why": "The constructor's callers and what depends on them: deterministic; the slack absorbs new callers.",
-			"raise_reason": "the frozen input moved from b3a22d6bf to 4df7d3229, whose stdlib declares intrinsics as bodyless externs (the old input's stub bodies are E1021): the larger compiler of that revision, measured on it; on the old input the compiler change was within tolerance of every metric"
+			"raise_reason": "frozen inputs moved to d06ec2a503c2: frozen inputs moved to the commit that imports types declared beside another module's own type, which the Haxe name rule needs"
 		},
 		"signature_edit_invalidated_artifacts": {
-			"value": 1273,
+			"value": 1363,
 			"tolerance": 0.05,
 			"why": "Deterministic; the slack absorbs new callers.",
-			"raise_reason": "the frozen input moved from b3a22d6bf to 4df7d3229, whose stdlib declares intrinsics as bodyless externs (the old input's stub bodies are E1021): the larger compiler of that revision, measured on it; on the old input the compiler change was within tolerance of every metric"
+			"raise_reason": "frozen inputs moved to d06ec2a503c2: frozen inputs moved to the commit that imports types declared beside another module's own type, which the Haxe name rule needs"
 		},
 		"late_body_edit_allocated_bytes": {
-			"value": 104374096,
+			"value": 138598808,
 			"tolerance": 0.02,
 			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree.",
-			"raise_reason": "Bytes data moved from malloc into the collector's heap (Keep Bytes data in the collector's memory), so the collector counts it: not new data. Census A/B on the self-compile: +11.2 MB of pointer-free blocks and raw headers that replace finalizer blocks, no other type grows, malloc in use -10.6 MB. With malloc's free memory returned after each sweep (fork), peak RSS: self-compile +0.4%, small live server 174 -> 88 MB, UI live server 697 -> 720 MB (+3.3%: the trigger's headroom and the empty-page budget now include the Bytes data, and variable-size pages fragment)"
+			"raise_reason": "frozen inputs moved to d06ec2a503c2: frozen inputs moved to the commit that imports types declared beside another module's own type, which the Haxe name rule needs"
 		},
 		"late_body_edit_regenerated_functions": {
 			"value": 3,
@@ -91,15 +91,16 @@
 			"why": "Growth of the live data over the last two body edits, after the session has settled: steady to a fraction of a megabyte between runs. Keeping each build's compile result, whose IR mostly shares the session's, adds about eight megabytes a build, so the slack is a few megabytes."
 		},
 		"noop_instructions": {
-			"value": 317062175,
+			"value": 486515030,
 			"tolerance": 0.03,
-			"why": "Main-thread instructions of a no-op rebuild of a warm session, measured as body_edit_instructions is (the median of three): the floor every build in the server pays, reading and comparing the sources and reusing the module."
+			"why": "Main-thread instructions of a no-op rebuild of a warm session, measured as body_edit_instructions is (the median of three): the floor every build in the server pays, reading and comparing the sources and reusing the module.",
+			"raise_reason": "frozen inputs moved to d06ec2a503c2: frozen inputs moved to the commit that imports types declared beside another module's own type, which the Haxe name rule needs"
 		},
 		"body_edit_instructions": {
-			"value": 992944248,
+			"value": 1267377082,
 			"tolerance": 0.03,
 			"why": "Main-thread instructions of the body edit, from perf, in a session of its own without the census and invalidation reports, from a server settled after the build before: what an edit costs before the user can run it. The median of three edits; compared only where perf is installed and allowed.",
-			"raise_reason": "Mostly drift already on main (+2.8% at e4d2f3684); about +0.25% from string constant patterns on nullable Strings comparing text and the exact scalar test for erased generic writes"
+			"raise_reason": "frozen inputs moved to d06ec2a503c2: frozen inputs moved to the commit that imports types declared beside another module's own type, which the Haxe name rule needs"
 		},
 		"body_edit_collections": {
 			"value": 0.0,
@@ -112,10 +113,10 @@
 			"why": "Milliseconds of those collections (the runtime's mark time, gc_mark_micros), the mean of the three: the collector's work, which main-thread instructions leave out as the collector marks on threads of its own. Wall time on a shared machine varies by a third between runs, so the slack catches a collection that costs half again more, not drift."
 		},
 		"signature_edit_instructions": {
-			"value": 20283733356,
+			"value": 22243891686,
 			"tolerance": 0.03,
 			"why": "Main-thread instructions of the signature edit, measured as body_edit_instructions is.",
-			"raise_reason": "the frozen input moved from 6652fbf72 to 37c0831b6 and now takes the checkout's standard library (a pinned one broke on every compiler-stdlib coupling, as std.bytes.BytesBounds did): about 2k more lines of program and the current stdlib, measured on it"
+			"raise_reason": "frozen inputs moved to d06ec2a503c2: frozen inputs moved to the commit that imports types declared beside another module's own type, which the Haxe name rule needs"
 		},
 		"generated_300_body_edit_instructions": {
 			"value": 275834173,
