@@ -1,19 +1,21 @@
 package compiler.backend.wasm;
+import compiler.ir.model.IrBody;
+import compiler.ir.model.IrBodyBuilder;
+import compiler.ir.model.IrBodyCursor;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrSymbol;
+import compiler.ir.model.IrValueId;
 
 import compiler.core.InternalError;
 import compiler.ir.cfg.PhiEdges;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.IrOperands;
-import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.names.IrReceiverCheck;
-import compiler.ir.passes.inlining.IrInliner;
 import compiler.ir.passes.scalars.IrScalarReplacement;
 
 private typedef FlattenedPlace = {
-	final owner:IrValue;
+	final owner:IrValueId;
 	final path:Array<String>;
 	final typeName:String;
 }
@@ -47,33 +49,37 @@ class WasmFlattenValueFields {
 	}
 
 	public function rewrite():IrProgram {
-		var functions:Array<IrFunction> = [];
-		var scalarScratch = new compiler.ir.model.IrPassScratch();
+		var functions:Array<IrFunction> = [],
+			replaced:Map<String, IrFunction> = [],
+			scratch = new compiler.ir.model.IrPassScratch(),
+			builder = new IrBodyBuilder(),
+			edges = new PhiEdges();
 		for (original in program.functions) {
 			var fn = throwsReceiver(original.name) ? original : IrScalarReplacement.rewriteBody(original, objects,
-				scalarScratch, true),
-				rewritten = rewriteFunction(fn, null);
-			functions.push(rewritten);
+				scratch,
+				true);
+			replaced.set(original.name, fn);
+			functions.push(rewriteFunction(fn, fn.encodedBody(), null, edges, builder));
 		}
+		// A place method is the method as scalar replacement left it, its receiver an owner and a path in the owner.
 		var methodIndex = 0;
 		while (methodIndex < methods.length) {
 			var method = methods[methodIndex++],
-				original = originals.get(method.original);
+				original = replaced.get(method.original);
 			if (original == null || original.arguments.length == 0)
 				throw new InternalError('Missing Wasm GC place method "${method.original}"');
-			var next = original.nextValueId(),
-				owner = new IrValue(next, "$wasm-gc-place-owner", Obj(method.owner)),
-				args = [owner].concat(original.arguments.slice(1)),
-				clone = new IrFunction(method.name, args, original.result, original.blocks, GeneratedHelper, [],
-					original.inlineHint),
-				place:FlattenedPlace = {
-					owner: owner,
-					path: method.path,
-					typeName: method.typeName
-				};
-			var rewritten = rewriteFunction(clone, {id: original.arguments[0].id, place: place});
-			functions.push(rewritten);
+			var source = original.encodedBody(),
+				body = source.thawAs(method.name, GeneratedHelper, source.result, original.inlineHint, Reachable,
+					builder),
+				receiver = body.argument(0),
+				owner = body.newValue("$wasm-gc-place-owner", body.typeId(Obj(method.owner)));
+			body.setArguments([owner].concat([for (index in 1...body.argumentCount()) body.argument(index)]));
+			while (body.bindingCount() > 0)
+				body.removeBinding(body.bindingCount() - 1);
+			var place:FlattenedPlace = {owner: owner, path: method.path, typeName: method.typeName};
+			functions.push(rewriteFunction(null, body, {id: receiver, place: place}, edges, builder));
 		}
+		edges.release();
 		var result = new IrProgram(program.entryPoint);
 		result.natives = program.natives;
 		result.cNatives = program.cNatives;
@@ -96,219 +102,216 @@ class WasmFlattenValueFields {
 		return added;
 	}
 
-	function rewriteFunction(fn:IrFunction, seed:Null<{id:Int, place:FlattenedPlace}>):IrFunction {
+	/**
+	 * `source` with its value places flattened, as a function: `fn` itself when it is `fn`'s body and nothing changes. `source` is
+	 * read, never edited, unless it is a clone of this pass's own (`fn` null).
+	 */
+	function rewriteFunction(fn:Null<IrFunction>, source:IrBody, seed:Null<{id:IrValueId, place:FlattenedPlace}>,
+			edges:PhiEdges, builder:IrBodyBuilder):IrFunction {
 		// Materializing a phi input may dereference its holder, so do it only on the selected edge.
-		fn = PhiEdges.split(fn);
+		var split = edges.splitBody(source, builder);
 		var aliases:Map<Int, FlattenedPlace> = [],
 			fresh:Map<Int, Bool> = [],
-			changed = true,
-			next = fn.nextValueId();
+			changed = true;
 		if (seed != null)
 			aliases.set(seed.id, seed.place);
 		while (changed) {
 			changed = false;
-			for (block in fn.blocks)
-				for (located in block.instructions) {
-					switch located.value {
-						case NewObject(out, _) | ValueInit(out):
-							fresh.set(out.id, true);
-						case FieldGet(out, owner, field) if (values.isValue(out.type) && !aliases.exists(out.id)):
-							var name = switch out.type {
-								case Obj(value): value;
-								default: throw new InternalError("Invalid value projection");
-							};
-							var parent = aliases.get(owner.id);
-							aliases.set(out.id, parent == null ? {
-								owner: owner, path: [field], typeName: name
-							} : {
-								owner: parent.owner,
-								path: parent.path.concat([field]),
-								typeName: name
-							});
-							changed = true;
-						default:
-					}
-				}
-		}
-		var blocks:Array<IrBlock> = [],
-			edgeCopies:Map<Int, Array<Located<IrInstruction>>> = [];
-		for (block in fn.blocks) {
-			var replacement = new IrBlock(block.id);
-			for (located in block.instructions) {
-				switch located.value {
-					case Phi(out, inputs):
-						var mapped:Array<IrPhiInput> = [];
-						for (input in inputs) {
-							var edge = new IrBlock(input.block),
-								actual = materialize(input.value, aliases, edge, located, next);
-							next = actual.next;
-							if (edge.instructions.length > 0) {
-								if (!edgeCopies.exists(input.block))
-									edgeCopies.set(input.block, []);
-								for (instruction in edge.instructions)
-									edgeCopies.get(input.block).push(instruction);
-							}
-							mapped.push({block: input.block, value: actual.value});
-						}
-						replacement.instructions.push(new Located(Phi(out, mapped), located.provenance));
-					case FieldGet(out, object, _) if (aliases.exists(out.id)):
-						// Preserve the original null access point even when the field projection itself has no scalar load.
-						if (!fresh.exists(object.id) && !aliases.exists(object.id)) {
-							var check = new IrValue(next++, "$wasm-gc-holder-check", I32);
-							replacement.instructions
-								.push(new Located(FieldGet(check, object, IrReceiverCheck.CHECK_FIELD),
-								located.provenance));
-						}
-					case FieldGet(out, object, field) if (aliases.exists(object.id)):
-						var place = aliases.get(object.id);
-						replacement.instructions.push(new Located(FieldGet(out, place.owner,
-							physical(place.owner.type, place.path.concat([field]))),
-							located.provenance));
-					case FieldSet(object, field, value):
-						var target = aliases.get(object.id),
-							owner = target == null ? object : target.owner,
-							path = target == null ? [field] : target.path.concat([field]),
-							source = aliases.get(value.id),
-							declared = findField(target == null ? object.type : Obj(target.typeName), field);
-						if (declared != null && values.isValue(declared.type)) {
-							if (!fresh.exists(owner.id)) {
-								var check = new IrValue(next++, "$wasm-gc-holder-check", I32);
-								replacement.instructions
-									.push(new Located(FieldGet(check, owner, IrReceiverCheck.CHECK_FIELD),
-									located.provenance));
-							}
-							var snapshot:Array<{field:String, value:IrValue}> = [];
-							for (slot in values.leaves(declared.type)) {
-								var loaded = new IrValue(next++, "$wasm-gc-copy-field", slot.type),
-									sourceOwner = source == null ? value : source.owner,
-									sourcePath = source == null ? slot.path : source.path.concat(slot.path);
-								replacement.instructions.push(new Located(FieldGet(loaded, sourceOwner,
-									physical(sourceOwner.type, sourcePath)),
-									located.provenance));
-								snapshot.push({field: physical(owner.type, path.concat(slot.path)), value: loaded});
-							}
-							for (entry in snapshot)
-								replacement.instructions.push(new Located(FieldSet(owner, entry.field, entry.value),
-									located.provenance));
-						} else {
-							var actual = materialize(value, aliases, replacement, located, next);
-							next = actual.next;
-							replacement.instructions.push(new Located(FieldSet(owner,
-								target == null ? field : physical(owner.type, path), actual.value),
-								located.provenance));
-						}
-					case MethodCall(out, receiver, method, arguments, _) if (aliases.exists(receiver.id)):
-						var place = aliases.get(receiver.id),
-							target = methodName(place.typeName, method);
-						if (target == null)
-							throw new InternalError('Missing Wasm GC method "${place.typeName}.$method"');
-						var args:Array<IrValue> = [place.owner];
-						for (argument in arguments) {
-							var actual = materialize(argument, aliases, replacement, located, next);
-							next = actual.next;
-							args.push(actual.value);
-						}
-						replacement.instructions
-							.push(new Located(Call(out, IrSymbol.of(requestMethod(place, target)), args),
-							located.provenance));
-					case Call(out, name, arguments)
-						if (arguments.length > 0
-						&& aliases.exists(arguments[0].id)
-						&& isPlaceMethod(aliases.get(arguments[0].id).typeName, name.name)):
-						var place:FlattenedPlace = cast aliases.get(arguments[0].id);
-						var args:Array<IrValue> = [place.owner];
-						for (argument in arguments.slice(1)) {
-							var actual = materialize(argument, aliases, replacement, located, next);
-							next = actual.next;
-							args.push(actual.value);
-						}
-						replacement.instructions
-							.push(new Located(Call(out, IrSymbol.of(requestMethod(place, name.name)), args),
-							located.provenance));
-					case InstanceClosure(out, name, receiver) if (aliases.exists(receiver.id)):
-						var place = aliases.get(receiver.id);
-						if (isPlaceMethod(place.typeName, name.name))
-							replacement.instructions
-								.push(new Located(InstanceClosure(out, IrSymbol.of(requestMethod(place, name.name)),
-								place.owner), located.provenance));
-						else {
-							var actual = materialize(receiver, aliases, replacement, located, next);
-							next = actual.next;
-							replacement.instructions.push(new Located(InstanceClosure(out, name, actual.value),
-								located.provenance));
-						}
+			for (row in split.rows()) {
+				var out:Int = split.output(row);
+				switch split.opcode(row) {
+					case IrOpcode.NewObject, IrOpcode.ValueInit:
+						fresh.set(out, true);
+					case IrOpcode.FieldGet if (values.isValue(split.valueType(split.output(row)))
+						&& !aliases.exists(out)):
+						var name = switch split.valueType(split.output(row)) {
+							case Obj(value): value;
+							default: throw new InternalError("Invalid value projection");
+						};
+						var owner = split.operand(row, 0), field = split.symbol(row).name, parent = aliases.get(owner);
+						aliases.set(out, parent == null ? {
+							owner: owner, path: [field], typeName: name
+						} : {
+							owner: parent.owner,
+							path: parent.path.concat([field]),
+							typeName: name
+						});
+						changed = true;
 					default:
-						var substitutions:Map<Int, IrValue> = [];
-						for (input in IrOperands.inputs(located.value))
-							if (aliases.exists(input.id) && !substitutions.exists(input.id)) {
-								var actual = materialize(input, aliases, replacement, located, next);
-								next = actual.next;
-								substitutions.set(input.id, actual.value);
-							}
-						var instruction = substitutions.keys()
-							.hasNext() ? IrInliner.remap(located.value,
-							value -> substitutions.exists(value.id) ? substitutions.get(value.id) : value,
-							id -> id) : located.value;
-						replacement.instructions.push(new Located(instruction, located.provenance));
 				}
 			}
-			var terminator = block.terminator;
-			if (terminator != null) {
-				var input = switch terminator.value {
-					case Return(value), Throw(value), Rethrow(value), Branch(value, _, _), Switch(value, _, _): value;
-					default: null;
-				};
-				if (input != null && aliases.exists(input.id)) {
-					var anchor = new Located(ConstVoid(new IrValue(-1, "", Void)), terminator.provenance),
-						actual = materialize(input, aliases, replacement, anchor, next);
-					next = actual.next;
-					var rewritten = switch terminator.value {
-						case Return(_): Return(actual.value);
-						case Throw(_): Throw(actual.value);
-						case Rethrow(_): Rethrow(actual.value);
-						case Branch(_, yes, no): Branch(actual.value, yes, no);
-						case Switch(_, switchTargets, switchOtherwise): Switch(actual.value,
-							switchTargets.copy(), switchOtherwise);
-						default: terminator.value;
-					};
-					terminator = new Located(rewritten, terminator.provenance);
-				}
-			}
-			replacement.terminator = terminator;
-			blocks.push(replacement);
 		}
-		for (block in blocks)
-			if (edgeCopies.exists(block.id))
-				for (instruction in edgeCopies.get(block.id))
-					block.instructions.push(instruction);
-		var bindings = [for (binding in fn.debugBindings) if (!aliases.exists(binding.value.id)) binding];
-		return fn.withBlocks(blocks, bindings);
+		if (!aliases.keys().hasNext() && !writesValueField(split))
+			return fn != null && split == source ? fn : IrFunction.ofOwnedBody(split);
+		var body = split == source && fn != null ? split.thaw(builder) : split,
+			cursor = new IrBodyCursor(body),
+			limit = body.rowLimit();
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var next = body.nextRow(row);
+				// The rows this pass makes (materializations on an edge) are not rewritten again.
+				if (row < limit)
+					rewriteRow(body, block, row, aliases, fresh, cursor);
+				row = next;
+			}
+		}
+		// A binding of a place names no value any more: its leaves live in the owner.
+		var binding = body.bindingCount();
+		while (binding-- > 0)
+			if (aliases.exists(body.bindingValue(binding)))
+				body.removeBinding(binding);
+		return IrFunction.ofOwnedBody(body);
 	}
 
-	/** Fold a holder check into an immediately following scalar access, without moving it across evaluation. */
-	/** Materialize only at a reference-based boundary, after taking a snapshot of every field. */
-	function materialize(value:IrValue, aliases:Map<Int, FlattenedPlace>, block:IrBlock, origin:Located<IrInstruction>,
-			next:Int):{
-				value:IrValue,
-				next:Int
-			} {
-		var place = aliases.get(value.id);
+	/** Whether `body` writes a whole value into a field, which becomes a write of each of its leaves. */
+	function writesValueField(body:IrBody):Bool {
+		for (row in body.rows())
+			if (body.opcode(row) == IrOpcode.FieldSet) {
+				var declared = findField(body.valueType(body.operand(row, 0)), body.symbol(row).name);
+				if (declared != null && values.isValue(declared.type))
+					return true;
+			}
+		return false;
+	}
+
+	function rewriteRow(body:IrBody, block:Int, row:Int, aliases:Map<Int, FlattenedPlace>, fresh:Map<Int, Bool>,
+			cursor:IrBodyCursor):Void {
+		cursor.at(block, row);
+		var opcode = body.opcode(row), out:Int = body.output(row);
+		switch opcode {
+			case IrOpcode.Phi:
+				// An input that is a place is copied at the end of the block it comes from.
+				for (index in 0...body.operandCount(row)) {
+					var input = body.operand(row, index);
+					if (!aliases.exists(input))
+						continue;
+					var from = body.blockIndex(body.auxInt(row, index));
+					cursor.atPosition(from, body.terminatorRow(from), body.position(row));
+					body.setOperand(row, index, materialize(cursor, input, aliases));
+				}
+			case IrOpcode.FieldGet if (aliases.exists(out)):
+				// Preserve the original null access point even when the field projection itself has no scalar load.
+				var object:Int = body.operand(row, 0);
+				if (!fresh.exists(object) && !aliases.exists(object))
+					cursor.emit(IrOpcode.FieldGet, cursor.value("$wasm-gc-holder-check", I32),
+						IrSymbol.of(IrReceiverCheck.CHECK_FIELD).id, [body.operand(row, 0)]);
+				body.removeRow(block, row);
+			case IrOpcode.FieldGet if (aliases.exists(body.operand(row, 0))):
+				var place = placeOf(aliases, body.operand(row, 0));
+				body.setOperand(row, 0, place.owner);
+				body.setAux(row,
+					IrSymbol.of(physical(body.valueType(place.owner), place.path.concat([body.symbol(row).name]))).id);
+			case IrOpcode.FieldSet:
+				var object = body.operand(row, 0),
+					field = body.symbol(row).name,
+					value = body.operand(row, 1),
+					target = aliases.get(object),
+					owner = target == null ? object : target.owner,
+					path = target == null ? [field] : target.path.concat([field]),
+					source = aliases.get(value),
+					declared = findField(target == null ? body.valueType(object) : Obj(target.typeName), field);
+				if (declared != null && values.isValue(declared.type)) {
+					if (!fresh.exists(owner))
+						cursor.emit(IrOpcode.FieldGet, cursor.value("$wasm-gc-holder-check", I32),
+							IrSymbol.of(IrReceiverCheck.CHECK_FIELD).id, [owner]);
+					var snapshot:Array<{field:String, value:IrValueId}> = [];
+					for (slot in values.leaves(declared.type)) {
+						var loaded = cursor.value("$wasm-gc-copy-field", slot.type),
+							sourceOwner = source == null ? value : source.owner,
+							sourcePath = source == null ? slot.path : source.path.concat(slot.path);
+						cursor.emit(IrOpcode.FieldGet, loaded,
+							IrSymbol.of(physical(body.valueType(sourceOwner), sourcePath)).id, [sourceOwner]);
+						snapshot.push({field: physical(body.valueType(owner), path.concat(slot.path)), value: loaded});
+					}
+					for (entry in snapshot)
+						cursor.emit(IrOpcode.FieldSet, IrValueId.of(-1), IrSymbol.of(entry.field).id, [
+							owner,
+							entry.value
+						]);
+					body.removeRow(block, row);
+				} else {
+					var actual = materialize(cursor, value, aliases);
+					if (target != null) {
+						body.setOperand(row, 0, owner);
+						body.setAux(row, IrSymbol.of(physical(body.valueType(owner), path)).id);
+					}
+					if ((actual:Int) != (value:Int))
+						body.setOperand(row, 1, actual);
+				}
+			case IrOpcode.MethodCall if (aliases.exists(body.operand(row, 0))):
+				var place = placeOf(aliases, body.operand(row, 0)),
+					method = body.symbol(row).name,
+					target = methodName(place.typeName, method);
+				if (target == null)
+					throw new InternalError('Missing Wasm GC method "${place.typeName}.$method"');
+				var arguments:Array<IrValueId> = [place.owner];
+				for (index in 1...body.operandCount(row))
+					arguments.push(materialize(cursor, body.operand(row, index), aliases));
+				cursor.emit(IrOpcode.Call, body.output(row), IrSymbol.of(requestMethod(body, place, target)).id,
+					arguments);
+				body.removeRow(block, row);
+			case IrOpcode.Call
+				if (body.operandCount(row) > 0
+				&& aliases.exists(body.operand(row, 0))
+				&& isPlaceMethod(placeOf(aliases, body.operand(row, 0)).typeName, body.symbol(row).name)):
+				var place = placeOf(aliases, body.operand(row, 0));
+				var arguments:Array<IrValueId> = [place.owner];
+				for (index in 1...body.operandCount(row))
+					arguments.push(materialize(cursor, body.operand(row, index), aliases));
+				cursor.emit(IrOpcode.Call, body.output(row),
+					IrSymbol.of(requestMethod(body, place, body.symbol(row).name)).id, arguments);
+				body.removeRow(block, row);
+			case IrOpcode.InstanceClosure if (aliases.exists(body.operand(row, 0))):
+				var place = placeOf(aliases, body.operand(row, 0)), name = body.symbol(row).name;
+				if (isPlaceMethod(place.typeName, name)) {
+					body.setAux(row, IrSymbol.of(requestMethod(body, place, name)).id);
+					body.setOperand(row, 0, place.owner);
+				} else
+					body.setOperand(row, 0, materialize(cursor, body.operand(row, 0), aliases));
+			default:
+				// Each place an operand names is copied once, before the row, and read from the copy.
+				var substitutions:Map<Int, IrValueId> = [];
+				for (index in 0...body.operandCount(row)) {
+					var input:Int = body.operand(row, index);
+					if (!aliases.exists(input))
+						continue;
+					var actual = substitutions.get(input);
+					if (actual == null) {
+						actual = materialize(cursor, body.operand(row, index), aliases);
+						substitutions.set(input, actual);
+					}
+					body.setOperand(row, index, actual);
+				}
+		}
+	}
+
+	/** The place `value` is, which the row's case knows it is. */
+	static function placeOf(aliases:Map<Int, FlattenedPlace>, value:IrValueId):FlattenedPlace {
+		var place = aliases.get(value);
 		if (place == null)
-			return {value: value, next: next};
-		var copy = new IrValue(next++, "$wasm-gc-place-copy", value.type);
-		block.instructions.push(new Located(ValueInit(copy), origin.provenance));
-		for (slot in values.leaves(value.type)) {
-			var leaf = new IrValue(next++, "$wasm-gc-place-leaf", slot.type);
-			block.instructions.push(new Located(FieldGet(leaf, place.owner,
-				physical(place.owner.type, place.path.concat(slot.path))), origin.provenance));
-			block.instructions.push(new Located(FieldSet(copy, physical(copy.type, slot.path), leaf),
-				origin.provenance));
-		}
-		return {value: copy, next: next};
+			throw new InternalError('Wasm GC value $value is not a place');
+		return place;
 	}
 
-	function requestMethod(place:FlattenedPlace, original:String):String {
-		var owner = valueName(place.owner.type),
+	/** Materialize only at a reference-based boundary, after taking a snapshot of every field. */
+	function materialize(cursor:IrBodyCursor, value:IrValueId, aliases:Map<Int, FlattenedPlace>):IrValueId {
+		var place = aliases.get(value);
+		if (place == null)
+			return value;
+		var body = cursor.body, type = body.valueType(value), copy = cursor.value("$wasm-gc-place-copy", type);
+		cursor.emit(IrOpcode.ValueInit, copy, 0, []);
+		for (slot in values.leaves(type)) {
+			var leaf = cursor.value("$wasm-gc-place-leaf", slot.type);
+			cursor.emit(IrOpcode.FieldGet, leaf,
+				IrSymbol.of(physical(body.valueType(place.owner), place.path.concat(slot.path))).id, [place.owner]);
+			cursor.emit(IrOpcode.FieldSet, IrValueId.of(-1), IrSymbol.of(physical(type, slot.path)).id, [copy, leaf]);
+		}
+		return copy;
+	}
+
+	function requestMethod(body:IrBody, place:FlattenedPlace, original:String):String {
+		var owner = valueName(body.valueType(place.owner)),
 			name = "$wasm-gc-place:" + owner.length + ":" + owner;
 		for (part in place.path)
 			name += ":" + part.length + ":" + part;

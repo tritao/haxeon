@@ -1,6 +1,7 @@
 package compiler.backend.wasm;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
+import compiler.ir.model.IrBodyCursor;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrValueId;
@@ -1103,7 +1104,7 @@ class WasmScalarAbi {
 
 	/** Puts `body`'s calls on the scalar ABI, and its own parameters and results when it has a scalar signature. */
 	function rewriteBody(body:IrBody, isolated:Map<Int, Bool>):Void {
-		var signature = signatures.get(body.name), cursor = new WasmScalarRowCursor(body);
+		var signature = signatures.get(body.name), cursor = new IrBodyCursor(body);
 		if (body.terminatorRow(0) < 0)
 			throw new InternalError('Missing entry terminator in ${body.name}');
 		var receiver = body.argumentCount() > 0 ? body.argument(0) : IrValueId.of(-1);
@@ -1173,7 +1174,7 @@ class WasmScalarAbi {
 	}
 
 	/** `arguments`, each value one declared as a value type read out leaf by leaf. */
-	function expandArguments(cursor:WasmScalarRowCursor, arguments:Array<IrValueId>,
+	function expandArguments(cursor:IrBodyCursor, arguments:Array<IrValueId>,
 			declared:Array<IrType>):Array<IrValueId> {
 		var expanded:Array<IrValueId> = [];
 		for (index in 0...arguments.length) {
@@ -1188,7 +1189,7 @@ class WasmScalarAbi {
 	}
 
 	/** Writes each field of the value `out` from the result fields of `handle`, from field `index` on. */
-	function unpackResult(cursor:WasmScalarRowCursor, handle:IrValueId, out:IrValueId, index:Int, name:String):Int {
+	function unpackResult(cursor:IrBodyCursor, handle:IrValueId, out:IrValueId, index:Int, name:String):Int {
 		cursor.emit(IrOpcode.ValueInit, out, 0, []);
 		for (slot in values.leaves(cursor.body.valueType(out))) {
 			var scalar = cursor.value(name, slot.type);
@@ -1201,7 +1202,7 @@ class WasmScalarAbi {
 	static inline function resultField(index:Int):Int
 		return IrSymbol.of(RESULT_FIELD_PREFIX + index).id;
 
-	function expandVirtualCall(cursor:WasmScalarRowCursor, row:Int):Void {
+	function expandVirtualCall(cursor:IrBodyCursor, row:Int):Void {
 		var body = cursor.body, out = body.output(row), receiver = body.operand(row, 0), method = body.symbol(row).name;
 		var virtual = scalarVirtuals.get(virtualKey(body.valueType(receiver), method));
 		if (virtual == null)
@@ -1218,7 +1219,7 @@ class WasmScalarAbi {
 		unpackResult(cursor, handle, out, 0, "$wasm-gc-virtual-result-field");
 	}
 
-	function expandClosureCall(cursor:WasmScalarRowCursor, row:Int):Void {
+	function expandClosureCall(cursor:IrBodyCursor, row:Int):Void {
 		var body = cursor.body, out = body.output(row), closure = body.operand(row, 0);
 		var declared = switch body.valueType(closure) {
 			case Function(arguments, result): {arguments: arguments, result: result};
@@ -1235,7 +1236,7 @@ class WasmScalarAbi {
 		unpackResult(cursor, handle, out, 0, "$wasm-gc-closure-result-field");
 	}
 
-	function expandCall(cursor:WasmScalarRowCursor, out:IrValueId, name:String, arguments:Array<IrValueId>):Void {
+	function expandCall(cursor:IrBodyCursor, out:IrValueId, name:String, arguments:Array<IrValueId>):Void {
 		var callee = signatures.get(name), body = cursor.body;
 		if (callee == null)
 			throw new InternalError('Missing scalar Wasm GC signature "$name"');
@@ -1283,7 +1284,7 @@ class WasmScalarAbi {
 		return null;
 	}
 
-	function readLeaf(cursor:WasmScalarRowCursor, root:IrValueId, path:Array<String>):IrValueId {
+	function readLeaf(cursor:IrBodyCursor, root:IrValueId, path:Array<String>):IrValueId {
 		var current = root;
 		for (field in path) {
 			var declared = findField(cursor.body.valueType(current), field),
@@ -1294,7 +1295,7 @@ class WasmScalarAbi {
 		return current;
 	}
 
-	function writeLeaf(cursor:WasmScalarRowCursor, root:IrValueId, path:Array<String>, value:IrValueId):Void {
+	function writeLeaf(cursor:IrBodyCursor, root:IrValueId, path:Array<String>, value:IrValueId):Void {
 		var current = root;
 		for (index in 0...path.length) {
 			var field = path[index];
@@ -1325,30 +1326,4 @@ class WasmScalarAbi {
 			default: throw new InternalError('Expected a value object, got $type');
 		};
 
-}
-
-/** Where the scalar ABI puts the rows it makes: in `body`, block `block` (an index), before row `before`, at its position. */
-class WasmScalarRowCursor {
-	public final body:IrBody;
-
-	var block = 0;
-	var before = -1;
-
-	public function new(body:IrBody)
-		this.body = body;
-
-	public function at(block:Int, row:Int):Void {
-		this.block = block;
-		before = row;
-	}
-
-	public function emit(opcode:IrOpcode, output:IrValueId, aux:Int, operands:Array<IrValueId>):Void {
-		body.beginRow();
-		for (operand in operands)
-			body.pushOperand(operand);
-		body.linkBefore(block, before, body.endRow(opcode, output, aux, body.position(before)));
-	}
-
-	public function value(name:String, type:IrType):IrValueId
-		return body.newValue(name, body.typeId(type));
 }
