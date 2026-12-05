@@ -48,8 +48,10 @@ class WasmFlattenValueFields {
 
 	public function rewrite():IrProgram {
 		var functions:Array<IrFunction> = [];
+		var scalarScratch = new compiler.ir.model.IrPassScratch();
 		for (original in program.functions) {
-			var fn = throwsReceiver(original.name) ? original : IrScalarReplacement.rewrite(original, objects, true),
+			var fn = throwsReceiver(original.name) ? original : IrScalarReplacement.rewriteBody(original, objects,
+				scalarScratch, true),
 				rewritten = rewriteFunction(fn, null);
 			functions.push(rewritten);
 		}

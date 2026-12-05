@@ -353,13 +353,15 @@ class WasmGcModuleBuilder {
 						fields:inlineValueFields ? scalarLayout.fields(object.fields) : object.fields,
 						methods:object.methods
 				}]);
+		var scalarScratch = new compiler.ir.model.IrPassScratch();
 		for (fn in program.functions) {
 			if (!reachable.exists(fn.name) || (fn.name == "__entry" && preferredEntry != "__entry"))
 				continue;
 			var functionIndex = WasmModuleSupport.requiredFunctionIndex(functions, fn.name);
 			var signature = scalarAbi.signatures.get(fn.name),
 				body = signature != null
-					&& signature.throwsReceiver ? fn : IrScalarReplacement.rewrite(fn, scalarObjects, true);
+					&& signature.throwsReceiver ? fn : IrScalarReplacement.rewriteBody(fn, scalarObjects, scalarScratch,
+					true);
 			try {
 				module.setFunction(functionIndex,
 					WasmFunctionLower.lower(module, body, gcContext.functions, module.functionType(functionIndex), null,

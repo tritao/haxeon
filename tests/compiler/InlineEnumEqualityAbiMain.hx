@@ -12,6 +12,8 @@ import compiler.types.typing.EnumEqualityGenerator;
 /** Generated equality participates in the ordinary value ABI, including genuine escape round trips. */
 @:access(compiler.ir.model.IrBuilder)
 class InlineEnumEqualityAbiMain {
+	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+
 	static function get(builder:IrBuilder, name:String, type:IrType):IrValue {
 		var value = builder.temporary(type);
 		builder.emit(GlobalGet(value, name));
@@ -181,8 +183,9 @@ class InlineEnumEqualityAbiMain {
 		compiler.ir.verify.IrVerifier.verify(program);
 		compiler.ir.passes.values.IrValuePhiScalarization.rewrite(program);
 		compiler.ir.passes.scalars.IrScalarArguments.rewrite(program, target != HashLink);
-		program.functions = [for (fn in program.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewrite(fn,
-			table, false,
+		program.functions =
+			[for (fn in program.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn,
+			table, scalarScratch, false,
 			target == HashLink)];
 		compiler.ir.passes.inlining.IrInliner.run(program,
 			new compiler.ir.passes.inlining.IrInliner

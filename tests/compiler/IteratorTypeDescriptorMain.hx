@@ -12,6 +12,8 @@ import sys.io.File;
 
 /** The Wasm iterator header retains its semantic element type without another allocation. */
 class IteratorTypeDescriptorMain {
+	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+
 	static function main():Void {
 		var b = new IrBuilder(),
 			ints = b.call("__array_alloc_i32", [b.constInt(1)], Array(I32)),
@@ -240,7 +242,8 @@ class IteratorTypeDescriptorMain {
 			compiler.ir.passes.values.IrValuePhiScalarization.rewrite(program);
 			var objects = compiler.ir.model.IrObjectTable.of([for (object in program.objects) object.name => object]);
 			program.functions =
-				[for (fn in program.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewrite(fn, objects,
+				[for (fn in program.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn, objects,
+				scalarScratch,
 				false, true)];
 			compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(program);
 			compiler.ir.passes.inlining.IrInliner.run(program,

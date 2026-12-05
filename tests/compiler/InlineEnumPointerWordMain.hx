@@ -9,6 +9,8 @@ import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneSlot;
 /** Physical pointer/type-ID words are never managed-reference casts or Dynamic boxes. */
 @:access(compiler.ir.model.IrBuilder)
 class InlineEnumPointerWordMain {
+	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+
 	static function tempRoot():String {
 		var root = Sys.getEnv("TMPDIR");
 		return root == null ? "/tmp" : root;
@@ -117,7 +119,7 @@ class InlineEnumPointerWordMain {
 		var table = compiler.ir.model.IrObjectTable.of([for (o in p.objects) o.name => o]);
 		p.functions = [
 			for (fn in p.functions)
-				compiler.ir.passes.scalars.IrScalarReplacement.rewrite(fn, table, false)
+				compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn, table, scalarScratch, false)
 		];
 		var entry = new IrBuilder(),
 			warm = entry.call("main", [], I32),

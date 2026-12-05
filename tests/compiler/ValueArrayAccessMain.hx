@@ -19,6 +19,8 @@ import compiler.ir.verify.IrVerifier;
 
 /** Execute compiler-generated lane operations through the production HashLink native ABI. */
 class ValueArrayAccessMain {
+	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+
 	static function main():Void {
 		var boxedRangeSource = 'struct BoxedPoint { public var x:Int; public function new(x:Int) this.x=x; } '
 			+ 'function main():Int { var source:Array<BoxedPoint>=[new BoxedPoint(1),new BoxedPoint(2)]; '
@@ -594,7 +596,8 @@ class ValueArrayAccessMain {
 		snapshotMethod.returnValue(snapshotMethod.fieldGet(snapshot, "value", I32));
 		var rewrittenSnapshot = methodRewriter.specialize(Ordinary, "array_place_snapshot",
 			snapshotMethod.finish("LaneElement.snapshot", I32, Ordinary), []);
-		rewrittenSnapshot = IrScalarReplacement.rewrite(rewrittenSnapshot, IrObjectTable.of(objects), false, true);
+		rewrittenSnapshot = IrScalarReplacement.rewriteBody(rewrittenSnapshot, IrObjectTable.of(objects), scalarScratch,
+			false, true);
 		for (block in rewrittenSnapshot.blocks)
 			for (located in block.instructions)
 				switch located.value {
@@ -748,7 +751,8 @@ class ValueArrayAccessMain {
 		construct.returnValue(construct.constVoid());
 		var rewrittenConstruct = methodRewriter.specialize(Ordinary, "array_place_construct",
 			construct.finish("LaneElement.constructPair", Void, Ordinary), []);
-		rewrittenConstruct = IrScalarReplacement.rewrite(rewrittenConstruct, IrObjectTable.of(objects), false, true);
+		rewrittenConstruct = IrScalarReplacement.rewriteBody(rewrittenConstruct, IrObjectTable.of(objects),
+			scalarScratch, false, true);
 		for (block in rewrittenConstruct.blocks)
 			for (located in block.instructions)
 				switch located.value {
@@ -1934,7 +1938,7 @@ class ValueArrayAccessMain {
 		compiler.ir.passes.scalars.IrScalarArguments.rewrite(program);
 		program.functions = [
 			for (fn in program.functions)
-				IrScalarReplacement.rewrite(fn, IrObjectTable.of(objects), false, true)
+				IrScalarReplacement.rewriteBody(fn, IrObjectTable.of(objects), scalarScratch, false, true)
 		];
 		var scalarArgumentCall = false,
 			scalarElementGet = false,
@@ -2004,7 +2008,7 @@ class ValueArrayAccessMain {
 			var linearTable = IrObjectTable.of([for (object in linearFrontend.objects) object.name => object]);
 			linearFrontend.functions = [
 				for (fn in linearFrontend.functions)
-					IrScalarReplacement.rewrite(fn, linearTable, false, true)
+					IrScalarReplacement.rewriteBody(fn, linearTable, scalarScratch, false, true)
 			];
 			var linearBytes = new compiler.backend.wasm.WasmBackend().compile(linearFrontend, {
 				target: Wasm32,
@@ -2052,7 +2056,7 @@ class ValueArrayAccessMain {
 				var table = IrObjectTable.of([for (object in linearNullable.objects) object.name => object]);
 				linearNullable.functions = [
 					for (fn in linearNullable.functions)
-						IrScalarReplacement.rewrite(fn, table, false, true)
+						IrScalarReplacement.rewriteBody(fn, table, scalarScratch, false, true)
 				];
 				var bytes = new compiler.backend.wasm.WasmBackend().compile(linearNullable, {
 					target: Wasm32,
@@ -2084,7 +2088,7 @@ class ValueArrayAccessMain {
 			var wasmTable = IrObjectTable.of([for (object in wasmFrontend.objects) object.name => object]);
 			wasmFrontend.functions = [
 				for (fn in wasmFrontend.functions)
-					IrScalarReplacement.rewrite(fn, wasmTable, false, true)
+					IrScalarReplacement.rewriteBody(fn, wasmTable, scalarScratch, false, true)
 			];
 			var wasmBytes = new compiler.backend.wasm.WasmBackend().compile(wasmFrontend, {
 				target: WasmGc,
@@ -2165,7 +2169,7 @@ class ValueArrayAccessMain {
 				var table = IrObjectTable.of([for (object in linearDynamic.objects) object.name => object]);
 				linearDynamic.functions = [
 					for (fn in linearDynamic.functions)
-						IrScalarReplacement.rewrite(fn, table, false, true)
+						IrScalarReplacement.rewriteBody(fn, table, scalarScratch, false, true)
 				];
 				var bytes = new compiler.backend.wasm.WasmBackend().compile(linearDynamic, {
 					target: Wasm32,
@@ -2215,7 +2219,7 @@ class ValueArrayAccessMain {
 				var table = IrObjectTable.of([for (object in nullableWasm.objects) object.name => object]);
 				nullableWasm.functions = [
 					for (fn in nullableWasm.functions)
-						IrScalarReplacement.rewrite(fn, table, false, true)
+						IrScalarReplacement.rewriteBody(fn, table, scalarScratch, false, true)
 				];
 				var bytes = new compiler.backend.wasm.WasmBackend().compile(nullableWasm, {
 					target: WasmGc,
@@ -2270,7 +2274,7 @@ class ValueArrayAccessMain {
 					var table = IrObjectTable.of([for (object in rangeProgram.objects) object.name => object]);
 					rangeProgram.functions = [
 						for (fn in rangeProgram.functions)
-							IrScalarReplacement.rewrite(fn, table, false, true)
+							IrScalarReplacement.rewriteBody(fn, table, scalarScratch, false, true)
 					];
 					compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(rangeProgram);
 					compiler.ir.passes.inlining.IrInliner.run(rangeProgram, new compiler.ir.passes.inlining.IrInliner
@@ -2319,7 +2323,7 @@ class ValueArrayAccessMain {
 			var linearCensusTable = IrObjectTable.of([for (object in linearCensus.objects) object.name => object]);
 			linearCensus.functions = [
 				for (fn in linearCensus.functions)
-					IrScalarReplacement.rewrite(fn, linearCensusTable, false, true)
+					IrScalarReplacement.rewriteBody(fn, linearCensusTable, scalarScratch, false, true)
 			];
 			var linearCensusBytes = new compiler.backend.wasm.WasmBackend().compile(linearCensus, {
 				target: Wasm32,
@@ -2355,7 +2359,7 @@ class ValueArrayAccessMain {
 			var censusTable = IrObjectTable.of([for (object in census.objects) object.name => object]);
 			census.functions = [
 				for (fn in census.functions)
-					IrScalarReplacement.rewrite(fn, censusTable, false, true)
+					IrScalarReplacement.rewriteBody(fn, censusTable, scalarScratch, false, true)
 			];
 			var censusBytes = new compiler.backend.wasm.WasmBackend().compile(census, {
 				target: WasmGc,
@@ -2398,7 +2402,7 @@ class ValueArrayAccessMain {
 				IrObjectTable.of([for (object in linearOptionalCensus.objects) object.name => object]);
 			linearOptionalCensus.functions = [
 				for (fn in linearOptionalCensus.functions)
-					IrScalarReplacement.rewrite(fn, linearOptionalTable, false, true)
+					IrScalarReplacement.rewriteBody(fn, linearOptionalTable, scalarScratch, false, true)
 			];
 			var linearOptionalBytes = new compiler.backend.wasm.WasmBackend().compile(linearOptionalCensus,
 				{
@@ -2436,7 +2440,7 @@ class ValueArrayAccessMain {
 			var optionalCensusTable = IrObjectTable.of([for (object in optionalCensus.objects) object.name => object]);
 			optionalCensus.functions = [
 				for (fn in optionalCensus.functions)
-					IrScalarReplacement.rewrite(fn, optionalCensusTable, false, true)
+					IrScalarReplacement.rewriteBody(fn, optionalCensusTable, scalarScratch, false, true)
 			];
 			var optionalCensusBytes = new compiler.backend.wasm.WasmBackend().compile(optionalCensus,
 				{
@@ -2490,7 +2494,7 @@ class ValueArrayAccessMain {
 					var table = IrObjectTable.of([for (object in nestedCensus.objects) object.name => object]);
 					nestedCensus.functions = [
 						for (fn in nestedCensus.functions)
-							IrScalarReplacement.rewrite(fn, table, false, true)
+							IrScalarReplacement.rewriteBody(fn, table, scalarScratch, false, true)
 					];
 					compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(nestedCensus);
 					var backendTarget:compiler.backend.Backend.BackendTarget = target == Wasm32 ? Wasm32 : WasmGc;
@@ -2535,7 +2539,7 @@ class ValueArrayAccessMain {
 				var table = IrObjectTable.of([for (object in hlCensus.objects) object.name => object]);
 				hlCensus.functions = [
 					for (fn in hlCensus.functions)
-						IrScalarReplacement.rewrite(fn, table, false, true)
+						IrScalarReplacement.rewriteBody(fn, table, scalarScratch, false, true)
 				];
 				compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(hlCensus);
 				for (fn in hlCensus.functions)
@@ -2568,7 +2572,8 @@ class ValueArrayAccessMain {
 				compiler.ir.passes.scalars.IrScalarArguments.rewrite(census, true);
 				compiler.ir.passes.values.IrValuePhiScalarization.rewrite(census);
 				var table = IrObjectTable.of([for (object in census.objects) object.name => object]);
-				census.functions = [for (fn in census.functions) IrScalarReplacement.rewrite(fn, table, false, true)];
+				census.functions = [for (fn in census.functions) IrScalarReplacement.rewriteBody(fn, table,
+					scalarScratch, false, true)];
 				compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(census);
 				var backendTarget:compiler.backend.Backend.BackendTarget = target == Wasm32 ? Wasm32 : WasmGc;
 				var bytes = new compiler.backend.wasm.WasmBackend().compile(census, {
@@ -2619,7 +2624,8 @@ class ValueArrayAccessMain {
 					compiler.ir.passes.scalars.IrScalarArguments.rewrite(census, true);
 					compiler.ir.passes.values.IrValuePhiScalarization.rewrite(census);
 					var table = IrObjectTable.of([for (object in census.objects) object.name => object]);
-					census.functions = [for (fn in census.functions) IrScalarReplacement.rewrite(fn, table, false,
+					census.functions = [for (fn in census.functions) IrScalarReplacement.rewriteBody(fn, table,
+						scalarScratch, false,
 						true)];
 					compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(census);
 					var backendTarget:compiler.backend.Backend.BackendTarget = target == Wasm32 ? Wasm32 : WasmGc;
@@ -2666,7 +2672,7 @@ class ValueArrayAccessMain {
 				var frontendTable = IrObjectTable.of([for (object in frontendProgram.objects) object.name => object]);
 				frontendProgram.functions = [
 					for (fn in frontendProgram.functions)
-						IrScalarReplacement.rewrite(fn, frontendTable, false, true)
+						IrScalarReplacement.rewriteBody(fn, frontendTable, scalarScratch, false, true)
 				];
 				for (fn in frontendProgram.functions)
 					if (fn.name == "main" || fn.name == "missingValue")
@@ -2696,7 +2702,7 @@ class ValueArrayAccessMain {
 				var nullableTable = IrObjectTable.of([for (object in nullableProgram.objects) object.name => object]);
 				nullableProgram.functions = [
 					for (fn in nullableProgram.functions)
-						IrScalarReplacement.rewrite(fn, nullableTable, false, true)
+						IrScalarReplacement.rewriteBody(fn, nullableTable, scalarScratch, false, true)
 				];
 				for (fn in nullableProgram.functions)
 					if (fn.name == "main")
@@ -2734,7 +2740,7 @@ class ValueArrayAccessMain {
 					IrObjectTable.of([for (object in nullableElementProgram.objects) object.name => object]);
 				nullableElementProgram.functions = [
 					for (fn in nullableElementProgram.functions)
-						IrScalarReplacement.rewrite(fn, nullableElementTable, false, true)
+						IrScalarReplacement.rewriteBody(fn, nullableElementTable, scalarScratch, false, true)
 				];
 				for (fn in nullableElementProgram.functions)
 					if (fn.name == "main")

@@ -12,6 +12,8 @@ import compiler.ir.verify.IrVerifier;
 /** Reference cycles have finite inline size; their payloads remain traced through a carrier's only root. */
 @:access(compiler.ir.model.IrBuilder)
 class InlineEnumReferenceCycleMain {
+	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+
 	static final source =
 		'
 enum Links {
@@ -89,8 +91,9 @@ function main():Int return 42;
 		program.functions.push(churn.finish("churnRoots", Void, Ordinary, null, false, Expose));
 		program.functions.push(probe.finish("probeRoots", I32, Ordinary));
 		var table = IrObjectTable.of([for (object in program.objects) object.name => object]);
-		program.functions = [for (fn in program.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewrite(fn,
-			table, false,
+		program.functions =
+			[for (fn in program.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn,
+			table, scalarScratch, false,
 			target == HashLink)];
 		compiler.ir.passes.inlining.IrInliner.run(program,
 			new compiler.ir.passes.inlining.IrInliner

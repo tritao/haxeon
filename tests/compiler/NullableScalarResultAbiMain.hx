@@ -5,6 +5,8 @@ import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 /** Nullable argument expansion must preserve the scalar ABI used for value results. */
 class NullableScalarResultAbiMain {
+	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+
 	static function main():Void {
 		for (inlineEnabled in [false, true]) for (target in [HashLink, Wasm32, WasmGc])
 			for (managed in [false, true]) check(target, inlineEnabled, managed);
@@ -32,7 +34,8 @@ class NullableScalarResultAbiMain {
 		compiler.ir.passes.values.IrValuePhiScalarization.rewrite(p);
 		compiler.ir.passes.scalars.IrScalarArguments.rewrite(p, target != HashLink);
 		var objects = compiler.ir.model.IrObjectTable.of([for (object in p.objects) object.name => object]);
-		p.functions = [for (fn in p.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewrite(fn, objects,
+		p.functions = [for (fn in p.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn, objects,
+			scalarScratch,
 			false,
 			target == HashLink)];
 		compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(p);

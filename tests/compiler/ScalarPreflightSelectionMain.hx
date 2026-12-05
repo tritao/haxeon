@@ -9,6 +9,8 @@ import compiler.ir.passes.values.IrValuePhiScalarization;
 
 /** A value declaration must not make unrelated scalar CFGs pay for value analyses. */
 class ScalarPreflightSelectionMain {
+	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+
 	static function main():Void {
 		for (count in [0, 250]) {
 			var program = new IrProgram("f0");
@@ -39,7 +41,7 @@ class ScalarPreflightSelectionMain {
 			var table = IrObjectTable.of([for (object in program.objects) object.name => object]);
 			program.functions = [
 				for (fn in program.functions)
-					IrScalarReplacement.rewrite(fn, table, false, true)
+					IrScalarReplacement.rewriteBody(fn, table, scalarScratch, false, true)
 			];
 			IrNullableScalarFlow.rewrite(program);
 			var bytes = AllocationMeter.sample().bytes - before.bytes;

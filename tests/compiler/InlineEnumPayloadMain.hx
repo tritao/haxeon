@@ -8,6 +8,8 @@ import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 
 class InlineEnumPayloadMain {
+	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+
 	static function tempRoot():String {
 		var root = Sys.getEnv("TMPDIR");
 		return root == null ? "/tmp" : root;
@@ -167,7 +169,8 @@ class InlineEnumPayloadMain {
 		var table = IrObjectTable.of([for (o in p.objects) o.name => o]);
 		p.functions = [
 			for (fn in p.functions)
-				compiler.ir.passes.scalars.IrScalarReplacement.rewrite(fn, table, false, target == HashLink)
+				compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn, table, scalarScratch, false,
+				target == HashLink)
 		];
 		compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(p);
 		compiler.ir.passes.inlining.IrInliner.run(p,

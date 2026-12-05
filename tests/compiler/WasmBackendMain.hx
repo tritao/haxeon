@@ -46,6 +46,8 @@ import compiler.ir.tools.IrInterpreter;
 import sys.io.File;
 
 class WasmBackendMain {
+	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+
 	static function main():Void {
 		var deadClosure = Frontend.compile("function deadSource(value:String):String return value; "
 			+ "function dead():Int { var erased:Dynamic = deadSource; var casted:Bool->Bool = cast erased; return 0; } "
@@ -208,7 +210,8 @@ class WasmBackendMain {
 		for (fn in flatCopies.functions)
 			if (fn.name == Frontend.functionName("work")) {
 				foundCopyWork = true;
-				var lowered = compiler.ir.passes.scalars.IrScalarReplacement.rewrite(fn, copyObjects, true);
+				var lowered = compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn, copyObjects, scalarScratch,
+					true);
 				for (block in lowered.blocks)
 					for (located in block.instructions)
 						switch located.value {
@@ -229,7 +232,8 @@ class WasmBackendMain {
 		}
 		deep.returnValue(deep.fieldGet(deepValue, "x", I32));
 		var deepFunction = deep.finish("deep-value-flow", I32, Ordinary),
-			deepResult = compiler.ir.passes.scalars.IrScalarReplacement.rewrite(deepFunction, copyObjects, true);
+			deepResult = compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(deepFunction, copyObjects,
+				scalarScratch, true);
 		for (block in deepResult.blocks)
 			for (located in block.instructions)
 				switch located.value {

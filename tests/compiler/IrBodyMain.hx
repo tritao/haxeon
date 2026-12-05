@@ -244,62 +244,6 @@ class IrBodyMain {
 		return count;
 	}
 
-	/**
-	 * Runs a pass on `fn` and on its body; both must change it, and the same way. The edited body keeps a sound layout, and
-	 * compacts to an equal function.
-	 */
-	static function samePass(what:String, fn:IrFunction, objectPass:IrFunction->IrFunction,
-			bodyPass:(IrBody, compiler.ir.model.IrPassScratch) -> Bool):Void {
-		var scratch = new compiler.ir.model.IrPassScratch(),
-			body = IrBodyBuilder.encode(fn),
-			expected = objectPass(fn);
-		if (expected == fn || !bodyPass(body, scratch))
-			throw 'IrBody: the $what test function must change';
-		var layout = body.layoutDifference();
-		if (layout != null)
-			throw 'IrBody: $what left a broken layout: $layout';
-		var difference = differenceButIds(expected, body);
-		if (difference != null)
-			throw 'IrBody: $what on a body differs from its object version: $difference';
-		var frozen = body.freeze(true, scratch.bodyBuilder);
-		if (frozen == body || !frozen.frozen || frozen.layoutDifference() != null
-			|| differenceButIds(expected, frozen) != null)
-			throw 'IrBody: $what: the frozen body must be a compacted copy equal to the edited one';
-	}
-
-	/**
-	 * A pipeline stage on bodies against its object version: it changes `fn` into a function that is its frozen body, decoding
-	 * to the object result but for how values are numbered; and it gives back a function it leaves as it was as the same object.
-	 */
-	static function sameStage(what:String, fn:IrFunction, expected:IrFunction,
-			stage:(IrFunction, compiler.ir.model.IrPassScratch) -> IrFunction):Void {
-		var scratch = new compiler.ir.model.IrPassScratch();
-		var result = stage(fn, scratch);
-		if (expected == fn || result == fn)
-			throw 'IrBody: the $what test function must change';
-		var body = result.body;
-		if (body == null || body.layoutDifference() != null)
-			throw 'IrBody: $what must give a function that is its body';
-		// A body no cache holds is the stage's own: edited in place, not copied.
-		if (!body.frozen && fn.body != body)
-			throw 'IrBody: $what must edit the body it owns in place';
-		var difference = differenceButIds(expected, body);
-		if (difference != null)
-			throw 'IrBody: $what on a body differs from its object version: $difference';
-		var unchanged = new IrFunction("Main.unchanged", [], Void, [block(0, [], Return(value("nothing", Void)))],
-			Ordinary);
-		if (stage(unchanged, scratch) != unchanged)
-			throw 'IrBody: $what must give back a function it does not change';
-	}
-
-	/**
-	 * Where `expected` and the function `body` is first differ, but for value ids: a pass on bodies numbers the values it adds
-	 * from the body's next id, its object version from the decoding's, so both are compared renumbered (`IrBodyBuilder.renumbered`).
-	 */
-	static function differenceButIds(expected:IrFunction, body:IrBody):Null<String>
-		return IrFunctionStateEquality.difference(IrBodyBuilder.renumbered(IrBodyBuilder.encode(expected)).toFunction(),
-			IrBodyBuilder.renumbered(body).toFunction());
-
 	/** A thaw of a frozen body shares its columns until its first edit, which leaves the frozen body as it was. */
 	static function sharedThaw(fn:IrFunction):Void {
 		var frozen = IrBodyBuilder.encode(fn).freeze(false);
@@ -538,86 +482,38 @@ class IrBodyMain {
 		};
 
 	/**
-	 * Scalar replacement with phis, zero defaults and narrowed stores; phis declined, the ids they took skipped; nested values,
-	 * one declined and rolled back before another goes through; a fresh value copied into a parent's inline slot, expanded and through `placeInSlot`.
+	 * The scalar replacement stage on bodies (what it makes is tested as text, tests/ir/scalar-replacement): it changes a
+	 * function into one that is its body, edited in place when the stage owns it, as `runBody` edits a copy; and it gives back a
+	 * function it leaves as it was as the same object.
 	 */
 	static function scalarReplacement():Void {
 		nextId = 0;
 		var objects = compiler.ir.model.IrObjectTable.of([
-			"Point" => object("Point", true, [field("x", I32, 1), field("y", F32), field("z", I32)]),
-			"Inner" => object("Inner", true, [field("a", I32), field("b", I32)]),
-			"Outer" => object("Outer", true, [field("inner", Obj("Inner")), field("w", I32)]),
 			"Pair" => object("Pair", true, [field("x", I32), field("y", I32)]),
-			"Loose" => object("Loose", true, [field("x", I32), field("o", Nullable(Obj("Pair")))]),
-			"Holder" => object("Holder", false, [field("pair", Obj("Pair")), field("loose", Obj("Loose"))])
+			"Holder" => object("Holder", false, [field("pair", Obj("Pair"))])
 		]);
-		var condition = value("condition", Bool),
-			x = value("x", I32),
-			single = value("single", F32),
-			point = value("point", Obj("Point")),
-			read = value("read", I32),
-			one = value("one", I32),
-			bumped = value("bumped", I32),
-			readY = value("readY", F32),
-			readZ = value("readZ", I32),
-			sum = value("sum", I32);
-		var loop = new IrFunction("Main.loop", [condition, x, single], I32, [
-			block(0, [ValueInit(point), FieldSet(point, "x", x), FieldSet(point, "y", single)], Jump(1)),
-			block(1, [FieldGet(read, point, "x")], Branch(condition, 2, 3)),
-			block(2, [ConstInt(one, 1), Add(bumped, read, one), FieldSet(point, "x", bumped)], Jump(1)),
-			block(3, [FieldGet(readY, point, "y"), FieldGet(readZ, point, "z"), Add(sum, read, readZ)], Return(sum))
-		], Ordinary);
-		samePass("scalar replacement with phis", loop,
-			fn -> compiler.ir.passes.scalars.IrScalarReplacement.rewrite(fn, objects, true),
-			(body, scratch) -> compiler.ir.passes.scalars.IrScalarReplacement.runBody(body, objects, scratch, true));
-		var declinedPair = value("declinedPair", Obj("Pair")),
-			pairRead = value("pairRead", I32),
-			declined = value("declined", Obj("Outer")),
-			declinedInner = value("declinedInner", Obj("Inner")),
-			joined = value("joined", I32),
-			outer = value("outer", Obj("Outer")),
-			inner = value("inner", Obj("Inner")),
-			a = value("a", I32),
-			b = value("b", I32),
-			total = value("total", I32);
-		var nested = new IrFunction("Main.nested", [condition, x], I32, [
-			block(0, [
-				ValueInit(declinedPair),
-				ValueInit(declined),
-				FieldGet(declinedInner, declined, "inner"),
-				ValueInit(outer),
-				FieldGet(inner, outer, "inner"),
-				FieldSet(inner, "a", x),
-				FieldGet(a, inner, "a"),
-				FieldGet(b, inner, "b"),
-				Add(total, a, b)
-			], Branch(condition, 1, 2)),
-			block(1, [FieldSet(declinedInner, "a", x), FieldSet(declinedPair, "x", x)], Jump(2)),
-			block(2, [FieldGet(joined, declinedInner, "a"), FieldGet(pairRead, declinedPair, "x")], Return(total))
-		], Ordinary);
-		samePass("nested scalar replacement", nested,
-			fn -> compiler.ir.passes.scalars.IrScalarReplacement.rewrite(fn, objects),
-			(body, scratch) -> compiler.ir.passes.scalars.IrScalarReplacement.runBody(body, objects, scratch));
-		var holder = value("holder", Obj("Holder")),
-			pair = value("pair", Obj("Pair")),
-			loose = value("loose", Obj("Loose"));
+		var holder = value("holder", Obj("Holder")), pair = value("pair", Obj("Pair")), x = value("x", I32);
 		var construct = new IrFunction("Main.construct", [holder, x], I32, [
-			block(0, [
-				ValueInit(pair),
-				FieldSet(pair, "x", x),
-				FieldSet(holder, "pair", pair),
-				ValueInit(loose),
-				FieldSet(loose, "x", x),
-				FieldSet(holder, "loose", loose)
-			], Return(x))
+			block(0, [ValueInit(pair), FieldSet(pair, "x", x), FieldSet(holder, "pair", pair)], Return(x))
 		], Ordinary);
-		samePass("construction in place", construct,
-			fn -> compiler.ir.passes.scalars.IrScalarReplacement.rewrite(fn, objects, false, true),
-			(body, scratch) -> compiler.ir.passes.scalars.IrScalarReplacement.runBody(body, objects, scratch, false,
-			true));
-		sameStage("scalar replacement stage", construct,
-			compiler.ir.passes.scalars.IrScalarReplacement.rewrite(construct, objects, false, true),
-			(fn, scratch) -> compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn, objects, scratch, true));
+		var scratch = new compiler.ir.model.IrPassScratch(), expected = IrBodyBuilder.encode(construct);
+		if (!compiler.ir.passes.scalars.IrScalarReplacement.runBody(expected, objects, scratch, false, true))
+			throw "IrBody: the scalar replacement test function must change";
+		var result = compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(construct, objects, scratch, false,
+			true),
+			body = result.body;
+		if (result == construct || body == null || body.layoutDifference() != null)
+			throw "IrBody: the scalar replacement stage must give a function that is its body";
+		if (!body.frozen && construct.body != body)
+			throw "IrBody: the scalar replacement stage must edit the body it owns in place";
+		if (compiler.ir.text.IrText.printBody(IrBodyBuilder.renumbered(body))
+			!= compiler.ir.text.IrText.printBody(IrBodyBuilder.renumbered(expected)))
+			throw "IrBody: the scalar replacement stage differs from the pass on a body";
+		var unchanged = new IrFunction("Main.unchanged", [], Void, [block(0, [], Return(value("nothing", Void)))],
+			Ordinary);
+		if (compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(unchanged, objects, scratch, false, true)
+			!= unchanged)
+			throw "IrBody: the scalar replacement stage must give back a function it does not change";
 	}
 
 	/** A value copy passed to a callee that only reads it is replaced by its source, and the callee is consulted. */

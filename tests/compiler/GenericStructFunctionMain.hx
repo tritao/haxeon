@@ -5,6 +5,8 @@ import sys.io.File;
 
 /** Managed values need their own generic ABI while ordinary references continue to share one. */
 class GenericStructFunctionMain {
+	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+
 	static function main():Void {
 		var source = File.getContent("tests/programs/generic-struct-functions.hx");
 		var program = Frontend.compile(source);
@@ -67,7 +69,8 @@ class GenericStructFunctionMain {
 			compiler.ir.passes.values.IrValuePhiScalarization.rewrite(program);
 			var objects = compiler.ir.model.IrObjectTable.of([for (object in program.objects) object.name => object]);
 			program.functions =
-				[for (fn in program.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewrite(fn, objects,
+				[for (fn in program.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn, objects,
+				scalarScratch,
 				false, true)];
 			compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(program);
 			compiler.ir.passes.inlining.IrInliner.run(program,

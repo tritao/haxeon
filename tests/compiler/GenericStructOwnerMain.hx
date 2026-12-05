@@ -6,6 +6,8 @@ import sys.io.File;
 
 /** Generic class fields and methods use the concrete value representation, including inherited owners. */
 class GenericStructOwnerMain {
+	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+
 	static function main():Void {
 		var referenceRuntime = new compiler.Compiler("stdlib");
 		referenceRuntime.update("Main.hx", File.getContent("tests/programs/generic-erased-reference-checks.hx"));
@@ -295,7 +297,8 @@ class GenericStructOwnerMain {
 			compiler.ir.passes.values.IrValuePhiScalarization.rewrite(program);
 			var objects = compiler.ir.model.IrObjectTable.of([for (object in program.objects) object.name => object]);
 			program.functions =
-				[for (fn in program.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewrite(fn, objects,
+				[for (fn in program.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn, objects,
+				scalarScratch,
 				false, true)];
 			compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(program);
 			compiler.ir.passes.inlining.IrInliner.run(program,

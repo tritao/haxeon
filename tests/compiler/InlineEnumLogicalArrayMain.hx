@@ -7,6 +7,8 @@ import compiler.ir.passes.values.IrValueLaneReference;
 /** Logical enum array descriptors with private lanes; source enum activation remains separate. */
 @:access(compiler.ir.model.IrBuilder)
 class InlineEnumLogicalArrayMain {
+	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+
 	static function tempRoot():String {
 		var root = Sys.getEnv("TMPDIR");
 		return root == null ? "/tmp" : root;
@@ -320,7 +322,8 @@ class InlineEnumLogicalArrayMain {
 		compiler.ir.passes.values.IrValuePhiScalarization.rewrite(p);
 		compiler.ir.passes.scalars.IrScalarArguments.rewrite(p, target != HashLink);
 		var scalarObjects = compiler.ir.model.IrObjectTable.of([for (object in p.objects) object.name => object]);
-		p.functions = [for (fn in p.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewrite(fn, scalarObjects,
+		p.functions = [for (fn in p.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn,
+			scalarObjects, scalarScratch,
 			false,
 			target == HashLink)];
 		compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(p);

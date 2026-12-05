@@ -648,7 +648,7 @@ class IrPipeline {
 			hashLink = !context.isWasm(),
 			scratch = context.passScratch;
 		return new IrValueObjectRows(IrOpcode.ValueInit, scalarObjects, scratch.bodyBuilder,
-			fn -> IrScalarReplacement.rewriteBody(fn, scalarObjects, scratch, hashLink),
+			fn -> IrScalarReplacement.rewriteBody(fn, scalarObjects, scratch, false, hashLink),
 			compiler.ir.passes.values.IrInlineValueLayout.declarationsFact(program.objects, context.stageMemos));
 	}
 

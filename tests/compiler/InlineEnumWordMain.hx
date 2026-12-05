@@ -9,6 +9,8 @@ import compiler.ir.tools.IrInterpreter;
 
 /** Execute packed payload access, including fields split between two words, on every runtime. */
 class InlineEnumWordMain {
+	static final scalarScratch = new compiler.ir.model.IrPassScratch();
+
 	static function slot(index:Int, offset:Int, width:Int, signed:Bool):IrValueLaneSlot
 		return {
 			path: [],
@@ -215,7 +217,7 @@ class InlineEnumWordMain {
 		var table = compiler.ir.model.IrObjectTable.of([for (object in program.objects) object.name => object]);
 		program.functions = [
 			for (fn in program.functions)
-				compiler.ir.passes.scalars.IrScalarReplacement.rewrite(fn, table, false)
+				compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn, table, scalarScratch, false)
 		];
 		compiler.ir.passes.inlining.IrInliner.run(program, new compiler.ir.passes.inlining.IrInliner.IrInlineCache(),
 			compiler.ir.pipeline.TargetProfile.wasm,

@@ -194,11 +194,12 @@ class WasmLinearModuleBuilder {
 			}];
 		var physicalObjects =
 			compiler.ir.model.IrObjectTable.of([for (object in flattened.objects) object.name => object]);
+		var scalarScratch = new compiler.ir.model.IrPassScratch();
 		flattened.functions = [for (fn in flattened.functions) {
 			var signature = abi.signatures.get(fn.name);
 			signature != null
-				&& signature.throwsReceiver ? fn : compiler.ir.passes.scalars.IrScalarReplacement.rewrite(fn,
-				physicalObjects, true);
+				&& signature.throwsReceiver ? fn : compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn,
+				physicalObjects, scalarScratch, true);
 		}];
 		abi.validate(flattened);
 		var enumDeclarations = logical.enums;
