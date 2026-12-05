@@ -342,6 +342,23 @@ JIT. Heavier passes run in release builds only, written on IR bodies.
 The Haxe code Haxeon rejects or runs differently is listed in
 [LANGUAGE_SUPPORT.md](docs/reference/LANGUAGE_SUPPORT.md#not-yet-supported).
 
+- **Enum constructors resolved through a generic's expected type.** In
+  `take(new Box(Set(1)))`, where `take` expects `Box<Ins>`, Haxeon carries the
+  expected type through `Box`'s type argument and resolves `Set` as `Ins.Set`;
+  stock Haxe does not, and takes the later import's `Set` (an error when that
+  is an enum abstract's value). Haxeon's rule is the direction
+  `docs/design/FUTURE_LANGUAGE.md` sets (cases resolved by expected type):
+  document it in LANGUAGE_SUPPORT.md as a deliberate difference and pin it
+  with a test program. The compiler's own sources must still qualify such a
+  constructor, since they build with stock Haxe.
+- **Import order still decides a bare value name.** With no expected type,
+  `var x = Set;` is whichever import comes last gives (`Op.Set` or
+  `Ins.Set`), in Haxeon as in Haxe, so sorting imports can change behaviour.
+  Types already have an order-independent rule (the most specific import
+  wins, a tie is `E1029`); extend it to imported enum constructors and enum
+  abstract values: two imports at the same rank giving one bare name, with
+  no expected type to choose, is `E1029` at the use. Rejects code stock Haxe
+  accepts, so it needs a decision; check the frozen perf inputs against it.
 - **`haxe.io.Bytes.ofData` and `fastGet`.** Both take Haxe's `BytesData`,
   which Haxeon has no type for (`getData` returns the raw `hl.Bytes`). On
   HashLink it is an object holding the pointer and the length; here it would
