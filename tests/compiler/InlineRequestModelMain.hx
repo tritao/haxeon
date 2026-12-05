@@ -11,7 +11,6 @@ import compiler.ir.model.TypeKey;
 import compiler.ir.passes.enums.IrEnumTagLowering;
 import compiler.ir.passes.enums.IrInlineEnumEscapes;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
-import compiler.ir.passes.enums.IrInlineEnumRequests;
 
 class InlineRequestModelMain {
 	static function main():Void {
@@ -227,7 +226,6 @@ class InlineRequestModelMain {
 			new compiler.ir.model.SourceProvenance.Located(originalLocated.value,
 			provenance);
 		program.functions[0].objectsEdited();
-		var originalTerminator = program.functions[0].blocks[0].terminator;
 		for (fn in [program.functions[0], program.functions[1]]) {
 			var unresolvedRejected = false;
 			try
@@ -265,9 +263,6 @@ class InlineRequestModelMain {
 			throw 'Valid enum requests lost their declared providers: $providerProblem';
 		var originalMain = program.functions[0],
 			originalProvider = program.functions[2];
-		var unchanged = [boxProvider, unboxProvider];
-		if (IrInlineEnumRequests.resolve(program, unchanged) != unchanged)
-			throw "A no-op request resolution allocated a replacement";
 		IrEnumTagLowering.escapes(program);
 		if (program.functions[0] == originalMain
 			|| program.functions[2] != originalProvider
@@ -281,9 +276,9 @@ class InlineRequestModelMain {
 			default:
 				throw "Request resolution lost the function kind";
 		}
-		if (program.functions[0].blocks[0].instructions[0].provenance != provenance
-			|| program.functions[0].blocks[0].terminator != originalTerminator)
-			throw "Request resolution lost instruction provenance or terminator identity";
+		if (compiler.ir.model.IrPosition.of(program.functions[0].blocks[0].instructions[0].provenance)
+			.toInt() != compiler.ir.model.IrPosition.of(provenance).toInt())
+			throw "Request resolution lost instruction provenance";
 		switch originalMain.blocks[0].instructions[0].value {
 			case Intrinsic(_, InlineEnumBox(_), _):
 			default:

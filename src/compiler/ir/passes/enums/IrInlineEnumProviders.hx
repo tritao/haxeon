@@ -4,74 +4,7 @@ import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrProviders;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.verify.IrVerifier;
-
-/** Resolve typed inline-enum requests through declared providers at an escape boundary. */
-@:nullSafety(Strict)
-class IrInlineEnumRequests {
-	public static function resolve(program:IrProgram, functions:Array<IrFunction>):Array<IrFunction> {
-		var providers = new IrInlineEnumProviders(program),
-			replacements:Null<Map<String, IrFunction>> = null;
-		var result:Null<Array<IrFunction>> = null;
-		for (functionIndex in 0...functions.length) {
-			var fn = functions[functionIndex],
-				blocks:Null<Array<IrBlock>> = null;
-			for (blockIndex in 0...fn.blocks.length) {
-				var block = fn.blocks[blockIndex],
-					instructions:Null<Array<Located<IrInstruction>>> = null;
-				for (index in 0...block.instructions.length) {
-					var located = block.instructions[index],
-						replacement:Null<IrInstruction> = switch located.value {
-							case Intrinsic(output, InlineEnumBox(type), arguments):
-								Call(output, IrSymbol.of(providers.provider(true, type, arguments.length,
-									arguments.length == 1 ? arguments[0].type : null, output.type)), arguments);
-							case Intrinsic(output, InlineEnumUnbox(type), arguments):
-								Call(output, IrSymbol.of(providers.provider(false, type, arguments.length,
-									arguments.length == 1 ? arguments[0].type : null, output.type)), arguments);
-							default:
-								null;
-						};
-					if (replacement != null) {
-						if (instructions == null)
-							instructions = block.instructions.slice(0, index);
-						instructions.push(new Located<IrInstruction>(replacement, located.provenance));
-					} else if (instructions != null)
-						instructions.push(located);
-				}
-				if (instructions != null) {
-					if (blocks == null)
-						blocks = fn.blocks.slice(0, blockIndex);
-					var rewritten = new IrBlock(block.id);
-					for (instruction in instructions)
-						rewritten.instructions.push(instruction);
-					rewritten.terminator = block.terminator;
-					blocks.push(rewritten);
-				} else if (blocks != null)
-					blocks.push(block);
-			}
-			if (blocks == null) {
-				if (result != null)
-					result.push(fn);
-			} else {
-				if (result == null)
-					result = functions.slice(0, functionIndex);
-				var replacement = fn.withBlocks(blocks);
-				if (replacements == null)
-					replacements = [];
-				replacements.set(fn.name, replacement);
-				result.push(replacement);
-			}
-		}
-		if (replacements != null)
-			program.functions = [
-				for (fn in program.functions)
-					replacements.get(fn.name) ?? fn
-			];
-		return result == null ? functions : result;
-	}
-}
 
 /** The provider an inline-enum request resolves to, checked against the enum's declared storage and the provider's signature. */
 @:nullSafety(Strict)

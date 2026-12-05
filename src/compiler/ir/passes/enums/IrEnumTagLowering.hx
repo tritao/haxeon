@@ -20,8 +20,6 @@ import compiler.ir.verify.IrVerifier;
 
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
-import compiler.ir.model.SourceProvenance.Located;
-import compiler.ir.passes.enums.IrInlineEnumRequests.IrInlineEnumProviders;
 
 /** Select nominal scalar storage independently of payload-enum escape eligibility. */
 @:nullSafety(Strict)
@@ -34,21 +32,27 @@ class IrEnumTagLowering {
 	}
 
 	/** Run again after reflection and other helpers are generated: their escapes need the same checked ABI. */
-	public static function escapes(program:IrProgram):Void {
-		finishEscapes(program, program.functions);
-	}
+	public static function escapes(program:IrProgram):Void
+		IrTagEscapesPass.rewriteProgram(program, null);
 
 	/** Resolve only the operations a late producer has just added, without rescanning earlier functions. */
 	public static function resolveGenerated(program:IrProgram, generated:Array<IrFunction>):Void {
-		for (fn in generated)
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case Intrinsic(_, InlineEnumBox(_) | InlineEnumUnbox(_) | EnumTagBox(_) | EnumTagUnbox(_), _):
-							finishEscapes(program, generated);
+		for (fn in generated) {
+			var body = fn.encodedBody();
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					switch body.opcode(row) {
+						case IrOpcode.InlineEnumBox | IrOpcode.InlineEnumUnbox | IrOpcode.EnumTagBox
+							| IrOpcode.EnumTagUnbox:
+							IrTagEscapesPass.rewriteProgram(program, generated);
 							return;
 						default:
 					}
+					row = body.nextRow(row);
+				}
+			}
+		}
 	}
 
 	public static function addAdapters(program:IrProgram, required:Map<String, Bool>, existing:IrFunctionIndex,
@@ -77,38 +81,8 @@ class IrEnumTagLowering {
 		}
 	}
 
-	static function finishEscapes(program:IrProgram, changedFunctions:Array<IrFunction>):Void {
-		changedFunctions = IrInlineEnumRequests.resolve(program, changedFunctions);
-		var required:Map<String, Bool> = [];
-		var existing = new IrFunctionIndex("enum-tag-lowering", program.functions),
-			adapterEnums:Map<String, String> = [];
-		var symbols = IrEnumTagStorage.adapterNames(program);
-		var boxNames:Map<String, String> = [],
-			unboxNames:Map<String, String> = [];
-		for (name => pair in symbols) {
-			boxNames.set(name, pair.box);
-			unboxNames.set(name, pair.unbox);
-		}
-		for (fn in program.functions)
-			switch fn.kind {
-				case EnumTagAdapter(EnumTag(name), _):
-					adapterEnums.set(fn.name, name);
-				default:
-			}
-		if (!symbols.keys().hasNext())
-			return;
-		rewriteEscapes(new IrTagEscapeTables(new IrTagEscapeSignatures(program, existing), adapterEnums, boxNames,
-			unboxNames, required), changedFunctions);
-		addAdapters(program, required, existing, boxNames, unboxNames);
-	}
-
-	/**
-	 * Boxes, in `selectedFunctions`, each tag that escapes where a `Dyn` is expected by its adapter, and turns tag boxes, unboxes
-	 * and casts into adapter calls, in place: the functions are this lowering's own. What it expects where a value leaves, and the
-	 * adapters, are `lookups`'s, which records the adapters it needs.
-	 */
 	/** The box adapter of the tag-stored enum `name`, which every tag that is boxed has. */
-	public static function boxAdapter(reads:IrTagEscapeReads, name:String):String {
+	public static function boxAdapter(reads:IrTagEscapeReader, name:String):String {
 		var box = reads.boxName(name);
 		if (box == null)
 			throw new InternalError('Enum tag "$name" has no box adapter');
@@ -116,261 +90,13 @@ class IrEnumTagLowering {
 	}
 
 	/** The unbox adapter of the tag-stored enum `name`. */
-	public static function unboxAdapter(reads:IrTagEscapeReads, name:String):String {
+	public static function unboxAdapter(reads:IrTagEscapeReader, name:String):String {
 		var unbox = reads.unboxName(name);
 		if (unbox == null)
 			throw new InternalError('Enum tag "$name" has no unbox adapter');
 		return unbox;
 	}
 
-	public static function rewriteEscapes(lookups:IrTagEscapeReads, selectedFunctions:Array<IrFunction>):Void {
-		function isTag(value:IrValue):Bool
-			return switch value.type {
-				case EnumTag(_):
-					true;
-				default:
-					false;
-			};
-		function hasTag(arguments:Array<IrValue>):Bool {
-			for (argument in arguments)
-				if (isTag(argument))
-					return true;
-			return false;
-		}
-		function needsArguments(arguments:Array<IrValue>, expected:Null<Array<IrType>>):Bool {
-			if (expected == null)
-				return false;
-			for (index in 0...arguments.length)
-				if (index < expected.length && isTag(arguments[index]) && (switch expected[index] {
-					case Dyn:
-						true;
-					default:
-						false;
-				}))
-					return true;
-			return false;
-		}
-
-		if (selectedFunctions.length == 0)
-			return;
-		var currentFunction = selectedFunctions[0],
-			currentBlock = new IrBlock(-1),
-			next = -1,
-			position = 0,
-			blockChanged = false,
-			rewritten:Array<Located<IrInstruction>> = [];
-		function markChanged():Void {
-			if (!blockChanged) {
-				rewritten = currentBlock.instructions.slice(0, position);
-				blockChanged = true;
-			}
-		}
-		function adapt(value:IrValue, expected:Null<IrType>):IrValue {
-			return switch value.type {
-				case EnumTag(name) if ((switch expected {
-					case Dyn: true;
-					default: false;
-				})): markChanged();
-				if (next < 0)
-					next = currentFunction.nextValueId();
-				var boxed = new IrValue(next++, "$enum-tag:implicit-box", Dyn);
-				lookups.require(name);
-				rewritten.push(new Located(Call(boxed, IrSymbol.of(boxAdapter(lookups, name)), [value]),
-					currentBlock.instructions[position].provenance));
-				boxed;
-				default: value;
-			};
-		}
-		for (fn in selectedFunctions) {
-			currentFunction = fn;
-			next = -1;
-			for (block in fn.blocks) {
-				currentBlock = block;
-				blockChanged = false;
-				for (index in 0...block.instructions.length) {
-					position = index;
-					var located = block.instructions[index], changed = false;
-					var instruction = switch located.value {
-						case ToDyn(output, value) if (isTag(value)):
-							markChanged();
-							changed = true;
-							var name = switch value.type {
-								case EnumTag(name):
-									name;
-								default:
-									throw new InternalError("Expected tag");
-							};
-							lookups.require(name);
-							Call(output, IrSymbol.of(boxAdapter(lookups, name)), [value]);
-						case SafeCast(output, value) if (isTag(output)):
-							markChanged();
-							changed = true;
-							var name = switch output.type {
-								case EnumTag(name):
-									name;
-								default:
-									throw new InternalError("Expected tag");
-							};
-							lookups.require(name);
-							Call(output, IrSymbol.of(unboxAdapter(lookups, name)), [value]);
-						case Intrinsic(output, EnumTagBox(EnumTag(name)), arguments):
-							if (lookups.boxName(name) == null
-								|| arguments.length != 1
-								|| !IrVerifier.sameType(arguments[0].type, EnumTag(name))
-								|| !IrVerifier.sameType(output.type, Dyn))
-								throw new InternalError("Invalid enum tag box signature");
-							markChanged();
-							changed = true;
-							lookups.require(name);
-							Call(output, IrSymbol.of(boxAdapter(lookups, name)), arguments);
-						case Intrinsic(output, EnumTagUnbox(EnumTag(name)), arguments):
-							if (lookups.unboxName(name) == null
-								|| arguments.length != 1
-								|| !IrVerifier.sameType(arguments[0].type, Dyn)
-								|| !IrVerifier.sameType(output.type, EnumTag(name)))
-								throw new InternalError("Invalid enum tag unbox signature");
-							markChanged();
-							changed = true;
-							lookups.require(name);
-							Call(output, IrSymbol.of(unboxAdapter(lookups, name)), arguments);
-						case Call(output, name, arguments):
-							var tagArgument = hasTag(arguments);
-							if (!tagArgument && !isTag(output)) located.value else {
-								var adapter = lookups.adapterOf(name.name);
-								if (adapter != null) {
-									lookups.require(adapter);
-									located.value;
-								} else if (!tagArgument)
-									located.value
-										else {
-										// Lane primitives consume tags directly in the subsequent array rewrite.
-										var lane = arguments.length > 0 && (switch arguments[0].type {
-											case Array(EnumTag(_)): IrArrayRuntimeNatives.isStorage(name.name);
-											default: false;
-										});
-										var expected = lane ? null : lookups.signature(name.name);
-										if (!needsArguments(arguments, expected))
-											located.value
-												else {
-												changed = true;
-												Call(output, name, [
-													for (index in 0...arguments.length)
-														adapt(arguments[index], expected != null
-														&& index < expected.length ? expected[index] : null)
-												]);
-											}
-									}
-							}
-						case CNativeCall(output, name,
-							arguments) if (hasTag(arguments) && needsArguments(arguments, lookups.signature(name))):
-							var expected = lookups.signature(name);
-							if (expected == null)
-								throw new InternalError('Missing tag escape signature "$name"');
-							changed = true;
-							CNativeCall(output, name, [
-								for (index in 0...arguments.length)
-									adapt(arguments[index], index < expected.length ? expected[index] : null)
-							]);
-						case MethodCall(output, owner, method, arguments, terminalReceiver) if (hasTag(arguments)):
-							var expected = lookups.methodArguments(owner.type, method);
-							if (!needsArguments(arguments, expected)) located.value else {
-								changed = true;
-								MethodCall(output, owner, method, [
-									for (index in 0...arguments.length)
-										adapt(arguments[index],
-										expected != null && index < expected.length ? expected[index] : null)
-								], terminalReceiver);
-							}
-						case CallClosure(output, closure, arguments) if (hasTag(arguments)):
-							var expected = switch closure.type {
-								case Function(arguments, _):
-									arguments;
-								default:
-									[];
-							};
-							if (!needsArguments(arguments, expected)) located.value else {
-								changed = true;
-								CallClosure(output, closure, [
-									for (index in 0...arguments.length)
-										adapt(arguments[index], index < expected.length ? expected[index] : null)
-								]);
-							}
-						case FieldSet(object, field, value) if (isTag(value)):
-							var expected = lookups.fieldType(object.type, field);
-							if ((switch expected {
-								case Dyn:
-									true;
-								default:
-									false;
-							})) {
-								changed = true;
-								FieldSet(object, field, adapt(value, expected));
-							} else located.value;
-						case GlobalSet(name, value) if (isTag(value)):
-							var expected = lookups.global(name);
-							if ((switch expected {
-								case Dyn:
-									true;
-								default:
-									false;
-							})) {
-								changed = true;
-								GlobalSet(name, adapt(value, expected));
-							} else located.value;
-						case ArraySet(array, index, value) if (isTag(value)):
-							var expected = switch array.type {
-								case Array(element):
-									element;
-								default:
-									null;
-							};
-							if ((switch expected {
-								case Dyn:
-									true;
-								default:
-									false;
-							})) {
-								changed = true;
-								ArraySet(array, index, adapt(value, expected));
-							} else located.value;
-						default:
-							located.value;
-					};
-					if (blockChanged)
-						rewritten.push(changed ? new Located(instruction, located.provenance) : located);
-				}
-				if (blockChanged) {
-					block.instructions.resize(0);
-					for (located in rewritten)
-						block.instructions.push(located);
-					fn.objectsEdited();
-				}
-			}
-		}
-	}
-}
-
-/** What the escape rewrite of a function reads (`IrEnumTagLowering.rewriteEscapes`), and the adapters it records as needed. */
-interface IrTagEscapeReads {
-	/** The argument types of the function or native `name`, or null when there is none. */
-	function signature(name:String):Null<Array<IrType>>;
-
-	/** The argument types, receiver left out, of `method` called on a value of `type`, or null. */
-	function methodArguments(type:IrType, method:String):Null<Array<IrType>>;
-
-	/** The declared type of `field` on an object of `type`, or null. */
-	function fieldType(type:IrType, field:String):Null<IrType>;
-
-	function global(name:String):Null<IrType>;
-
-	/** The enum `name` is a tag adapter of, or null. */
-	function adapterOf(name:String):Null<String>;
-
-	function boxName(enumName:String):Null<String>;
-	function unboxName(enumName:String):Null<String>;
-
-	/** The adapters of the tag-stored enum `enumName` are needed. */
-	function require(enumName:String):Void;
 }
 
 /**
@@ -382,7 +108,7 @@ interface IrTagEscapeReads {
  * numbered from `FIRST_OWN`. A class, not an interface, as `IrFunctionPass` is.
  */
 @:nullSafety(Strict)
-class IrTagEscapeReader extends IrFunctionPass implements IrTagEscapeReads {
+class IrTagEscapeReader extends IrFunctionPass {
 	// Facts.
 	static inline final TAGS = 0;
 	static inline final SIGNATURE = 1;
@@ -646,6 +372,20 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 		return result;
 	}
 
+	/**
+	 * Rewrites the requests and escapes of `selected` among the program's functions (all of them when null), outside any stage,
+	 * and adds the adapters they need.
+	 */
+	public static function rewriteProgram(program:IrProgram, selected:Null<Array<IrFunction>>):Void {
+		var builder = new IrBodyBuilder(), pass = new IrTagEscapesPass(program, builder);
+		pass.prepare(program.functions, [], new IrFunctionIndex("enum-tag-lowering", program.functions));
+		var chosen = selected == null ? null : [for (fn in selected) fn.name => true];
+		pass.finish([
+			for (fn in program.functions)
+				chosen == null || chosen.exists(fn.name) ? pass.rewriteEscapes(fn, builder) : fn
+		]);
+	}
+
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
 		program.functions = functions;
 		var names = existing;
@@ -653,49 +393,6 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 			IrEnumTagLowering.addAdapters(program, required, names, boxNames, unboxNames);
 		return program.functions;
 	}
-}
-
-/** `IrTagEscapeReads` from the program's tables, as a lowering without a memo reads them. */
-@:nullSafety(Strict)
-class IrTagEscapeTables implements IrTagEscapeReads {
-	final lookups:IrTagEscapeSignatures;
-	final adapterEnums:Map<String, String>;
-	final boxNames:Map<String, String>;
-	final unboxNames:Map<String, String>;
-	final required:Map<String, Bool>;
-
-	public function new(lookups:IrTagEscapeSignatures, adapterEnums:Map<String, String>, boxNames:Map<String, String>,
-			unboxNames:Map<String, String>, required:Map<String, Bool>) {
-		this.lookups = lookups;
-		this.adapterEnums = adapterEnums;
-		this.boxNames = boxNames;
-		this.unboxNames = unboxNames;
-		this.required = required;
-	}
-
-	public function signature(name:String):Null<Array<IrType>>
-		return lookups.signature(name);
-
-	public function methodArguments(type:IrType, method:String):Null<Array<IrType>>
-		return lookups.methodArguments(type, method);
-
-	public function fieldType(type:IrType, field:String):Null<IrType>
-		return lookups.fieldType(type, field);
-
-	public function global(name:String):Null<IrType>
-		return lookups.global(name);
-
-	public function adapterOf(name:String):Null<String>
-		return adapterEnums.get(name);
-
-	public function boxName(enumName:String):Null<String>
-		return boxNames.get(enumName);
-
-	public function unboxName(enumName:String):Null<String>
-		return unboxNames.get(enumName);
-
-	public function require(enumName:String):Void
-		required.set(enumName, true);
 }
 
 /** The types an escape check expects where a value leaves its function: arguments of calls, fields, globals. Memoized by name. */
