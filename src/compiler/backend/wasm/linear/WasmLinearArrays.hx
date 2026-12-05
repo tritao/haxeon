@@ -1272,8 +1272,8 @@ class WasmLinearArrays {
 			Call(allocator),
 			LocalSet(3)
 		];
-		// Primitive storage holds no references: the collector need not scan it.
-		if (!storageElementType(element).match(Dyn))
+		// Scalar storage holds no references: the collector need not scan it. Strings and every other reference are scanned.
+		if (holdsNoReferences(element))
 			body = body.concat([
 				LocalGet(3),
 				I32Const(WasmLayout.GC_BLOCK_HEADER_SIZE),
@@ -1308,6 +1308,13 @@ class WasmLinearArrays {
 		return switch type {
 			case I32, I64, F64, F32, Bool, Bytes, I8, U8, I16, U16, U32, U64: type;
 			default: Dyn;
+		};
+
+	/** Whether an array that keeps `element` stores only scalars, which the collector does not scan. */
+	static function holdsNoReferences(element:IrType):Bool
+		return switch element {
+			case I32, I64, F64, F32, Bool, I8, U8, I16, U16, U32, U64: true;
+			default: false;
 		};
 
 	static function copyElementType(builder:WasmFunctionBuilder, target:WasmLocalRef, source:WasmLocalRef):Void {
