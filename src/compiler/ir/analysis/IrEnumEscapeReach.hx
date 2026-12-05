@@ -98,39 +98,25 @@ class IrEnumEscapeReach {
 		return result;
 	}
 
-	/** What `fn` gives the reach; a function read past the encode point is its body, one before it its objects. */
+	/** What `fn` gives the reach. */
 	static function storesOf(fn:IrFunction):Array<Array<Int>> {
-		var closures:Array<Int> = [], maps:Array<Int> = [], body = fn.body;
-		if (body != null)
-			for (block in 0...body.blockCount()) {
-				var row = body.firstRow(block);
-				while (row >= 0) {
-					switch body.opcode(row) {
-						case IrOpcode.InstanceClosure:
-							closures.push(body.valueTypeId(body.output(row)));
-							closures.push(body.valueTypeId(body.operand(row, 0)));
-						case IrOpcode.Call if (body.operandCount(row) >= 3 && mapSetter(body.symbol(row).name)):
-							maps.push(body.valueTypeId(body.operand(row, 0)));
-							maps.push(body.valueTypeId(body.operand(row, 1)));
-							maps.push(body.valueTypeId(body.operand(row, body.operandCount(row) - 1)));
-						default:
-					}
-					row = body.nextRow(row);
+		var closures:Array<Int> = [], maps:Array<Int> = [], body = fn.encodedBody();
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				switch body.opcode(row) {
+					case IrOpcode.InstanceClosure:
+						closures.push(body.valueTypeId(body.output(row)));
+						closures.push(body.valueTypeId(body.operand(row, 0)));
+					case IrOpcode.Call if (body.operandCount(row) >= 3 && mapSetter(body.symbol(row).name)):
+						maps.push(body.valueTypeId(body.operand(row, 0)));
+						maps.push(body.valueTypeId(body.operand(row, 1)));
+						maps.push(body.valueTypeId(body.operand(row, body.operandCount(row) - 1)));
+					default:
 				}
+				row = body.nextRow(row);
 			}
-				else
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case InstanceClosure(output, _, receiver):
-								closures.push(IrTypeIds.id(output.type));
-								closures.push(IrTypeIds.id(receiver.type));
-							case Call(_, name, arguments) if (arguments.length >= 3 && mapSetter(name.name)):
-								maps.push(IrTypeIds.id(arguments[0].type));
-								maps.push(IrTypeIds.id(arguments[1].type));
-								maps.push(IrTypeIds.id(arguments[arguments.length - 1].type));
-							default:
-						}
+		}
 		return [closures, maps];
 	}
 

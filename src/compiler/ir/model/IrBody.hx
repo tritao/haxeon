@@ -279,6 +279,18 @@ class IrBody {
 	public inline function typeOperand(row:Int):IrType
 		return IrTypeIds.type(auxes[row]);
 
+	/** The operation of an intrinsic row, or null for another row. */
+	public function intrinsic(row:Int):Null<IrIntrinsic>
+		return switch opcode(row) {
+			case IrOpcode.EnumDynamicBox: EnumDynamicBox(typeOperand(row));
+			case IrOpcode.EnumDynamicView: EnumDynamicView(typeOperand(row));
+			case IrOpcode.EnumTagBox: EnumTagBox(typeOperand(row));
+			case IrOpcode.EnumTagUnbox: EnumTagUnbox(typeOperand(row));
+			case IrOpcode.InlineEnumBox: InlineEnumBox(typeOperand(row));
+			case IrOpcode.InlineEnumUnbox: InlineEnumUnbox(typeOperand(row));
+			default: null;
+		};
+
 	/** How many blocks a terminator row can go to. */
 	public function successorCount(row:Int):Int
 		return switch opcode(row) {

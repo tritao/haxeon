@@ -2,6 +2,7 @@ package compiler.ir.tools;
 
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.names.IrReferenceIdentity;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
@@ -229,78 +230,85 @@ private class Walker {
 					queue.push(target);
 				}
 			};
-			for (block in fn.blocks) {
+			var body = fn.encodedBody();
+			function found(row:Int, kind:String, what:String):Void {
+				var position = body.position(row), located = position.located();
+				findings.push({
+					kind: kind,
+					what: what,
+					inFunction: name,
+					path: located ? sources.path(position.anchor()) : null,
+					line: located ? sources.line(position.anchor()) + position.line() : 0,
+					chain: chainTo(name)
+				});
+			}
+			for (block in 0...body.blockCount()) {
 				// A block that ends in a throw builds an error and leaves; it does not run on the path being measured.
-				if (block.terminator != null)
-					switch block.terminator.value {
-						case Throw(_), Rethrow(_):
-							continue;
-						default:
-					}
-				for (located in block.instructions) {
-					var found = function(kind:String, what:String):Void {
-						var location = located.provenance.location;
-						findings.push({
-							kind: kind,
-							what: what,
-							inFunction: name,
-							path: location == null ? null : sources.path(location.anchor),
-							line: location == null ? 0 : sources.line(location.anchor) + location.line,
-							chain: chainTo(name)
-						});
-					};
-					switch located.value {
-						case NewObject(_, typeName):
-							var object = objects.get(typeName);
-							found(IrAllocationReport.Alloc, object != null
+				var terminator = body.terminatorRow(block);
+				if (terminator >= 0
+					&& (body.opcode(terminator) == IrOpcode.Throw || body.opcode(terminator) == IrOpcode.Rethrow))
+					continue;
+				var row = body.firstRow(block);
+				while (row >= 0 && row != terminator) {
+					switch body.opcode(row) {
+						case IrOpcode.NewObject:
+							var typeName = body.symbol(row).name, object = objects.get(typeName);
+							found(row, IrAllocationReport.Alloc, object != null
 								&& object.isValue ? "value-class temporary " + typeName : "new " + typeName);
-						case MakeEnum(_, typeName, _, arguments):
-							if (arguments.length > 0)
-								found(IrAllocationReport.Alloc, "enum " + typeName + " with payload");
-						case ToDyn(_, value):
-							switch value.type {
+						case IrOpcode.MakeEnum:
+							if (body.operandCount(row) > 0)
+								found(row, IrAllocationReport.Alloc, "enum " + body.symbol(row).name + " with payload");
+						case IrOpcode.ToDyn:
+							var type = body.valueType(body.operand(row, 0));
+							switch type {
 								case I32, I64, F32, F64, Bool:
-									found(IrAllocationReport.Alloc, "boxes " + Std.string(value.type));
+									found(row, IrAllocationReport.Alloc, "boxes " + Std.string(type));
 								default:
 							}
-						case InstanceClosure(_, functionName, _):
-							found(IrAllocationReport.Alloc, "closure " + functionName);
-							reach(functionName.name);
-						case StaticClosure(_, functionName):
-							found(IrAllocationReport.Unknown,
+						case IrOpcode.InstanceClosure:
+							var functionName = body.symbol(row).name;
+							found(row, IrAllocationReport.Alloc, "closure " + functionName);
+							reach(functionName);
+						case IrOpcode.StaticClosure:
+							var functionName = body.symbol(row).name;
+							found(row, IrAllocationReport.Unknown,
 								"static closure " + functionName + " (allocation not checked)");
-							reach(functionName.name);
-						case ToVirtual(_, _):
-							found(IrAllocationReport.Unknown, "virtual wrapper (allocation not checked)");
-						case IteratorNew(_, _):
-							found(IrAllocationReport.Alloc, "iterator");
-						case ArraySet(_, _, _):
-							found(IrAllocationReport.Store, "array store, grows the array if past the end");
-						case CallClosure(_, _, _):
-							found(IrAllocationReport.Dynamic, "closure call, target not resolved");
-						case CNativeCall(_, functionName, _):
-							found(IrAllocationReport.Unknown, "C native " + functionName);
-						case Call(_, functionName, _):
-							if (byName.exists(functionName.name))
-								reach(functionName.name);
+							reach(functionName);
+						case IrOpcode.ToVirtual:
+							found(row, IrAllocationReport.Unknown, "virtual wrapper (allocation not checked)");
+						case IrOpcode.IteratorNew:
+							found(row, IrAllocationReport.Alloc, "iterator");
+						case IrOpcode.ArraySet:
+							found(row, IrAllocationReport.Store, "array store, grows the array if past the end");
+						case IrOpcode.CallClosure:
+							found(row, IrAllocationReport.Dynamic, "closure call, target not resolved");
+						case IrOpcode.CNativeCall:
+							found(row, IrAllocationReport.Unknown, "C native " + body.symbol(row).name);
+						case IrOpcode.Call:
+							var functionName = body.symbol(row).name;
+							if (byName.exists(functionName))
+								reach(functionName);
 							else {
-								var native = IrAllocationReport.classifyNative(functionName.name);
+								var native = IrAllocationReport.classifyNative(functionName);
 								if (native != null)
-									found(native.kind, native.what);
+									found(row, native.kind, native.what);
 							}
-						case MethodCall(_, receiver, methodName, _, _):
-							var targets = implementations(receiver, methodName);
+						case IrOpcode.MethodCall:
+							var methodName = body.symbol(row).name,
+								targets = implementations(body.valueType(body.operand(row, 0)), methodName);
 							if (targets == null)
-								found(IrAllocationReport.Dynamic,
+								found(row, IrAllocationReport.Dynamic,
 									"method call " + methodName + ", target not resolved");
 							else if (targets.length > IrAllocationReport.FanOutLimit)
-								found(IrAllocationReport.Dynamic, "method call " + methodName + ", " + targets.length
+								found(row, IrAllocationReport.Dynamic,
+									"method call " + methodName + ", " + targets.length
 									+ " implementations, not followed");
 							else
 								for (target in targets)
 									reach(target);
 						default:
 					}
+					row = body.nextRow(row);
 				}
 			}
 		}
@@ -311,9 +319,9 @@ private class Walker {
 	}
 
 	/** Every function a method call can reach, or null when the receiver does not name a class or interface in the program. */
-	function implementations(receiver:IrValue, method:String):Null<Array<String>> {
+	function implementations(receiver:IrType, method:String):Null<Array<String>> {
 		var classes:Array<String>;
-		switch receiver.type {
+		switch receiver {
 			case Obj(name):
 				classes = withDescendants([name]);
 			case Virtual(name):

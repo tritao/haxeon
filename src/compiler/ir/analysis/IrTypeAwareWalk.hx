@@ -5,7 +5,6 @@ import compiler.ir.analysis.IrReachability.IrConstructed;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrOperands;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrProviders;
 import compiler.ir.model.IrTypeIdentity;
@@ -744,55 +743,9 @@ class IrWalkSummary {
 		intrinsics.resize(0);
 	}
 
-	/** Adds what `fn`'s instructions give the walk: from its body when it has one, so a function past the encode point is not decoded. */
-	function fill(fn:IrFunction):Void {
-		var body = fn.body;
-		if (body != null) {
-			fillBody(body);
-			return;
-		}
-		var summary = this;
-		for (block in fn.blocks)
-			for (located in block.instructions) {
-				var instruction = located.value, output = IrOperands.output(instruction);
-				if (output != null)
-					switch output.type {
-						case Obj(name):
-							once(summary.outputObjects, name);
-						default:
-					}
-				switch instruction {
-					case NewObject(_, typeName):
-						once(summary.newObjects, typeName);
-					case Call(_, target, _):
-						once(summary.calls, target.name);
-					case StaticClosure(_, target):
-						once(summary.staticClosures, target.name);
-					case InstanceClosure(_, target, _):
-						once(summary.instanceClosures, target.name);
-					case MakeEnum(_, typeName, _, _):
-						summary.types.push(IrTypeIds.id(Enum(typeName)));
-					case ToDyn(_, value):
-						summary.types.push(IrTypeIds.id(value.type));
-					case SafeCast(output, _):
-						summary.types.push(IrTypeIds.id(output.type));
-					case GlobalGet(_, name):
-						once(summary.readGlobals, name);
-					case MethodCall(_, object, method, _, _):
-						switch object.type {
-							case Obj(name):
-								summary.site(name, method, false);
-							case Virtual(name):
-								summary.site(name, method, true);
-							default:
-						}
-					case Intrinsic(_, operation, _):
-						if (IrProviders.typedOperation(operation) != null)
-							summary.intrinsics.push(operation);
-					default:
-				}
-			}
-	}
+	/** Adds what `fn`'s rows give the walk. */
+	function fill(fn:IrFunction):Void
+		fillBody(fn.encodedBody());
 
 	/** `fill` on a body's rows, in layout order, as the instructions are: the same summary. */
 	function fillBody(body:compiler.ir.model.IrBody):Void {

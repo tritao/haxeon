@@ -3,7 +3,6 @@ package compiler.ir.analysis;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrOperands;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrTypeIds;
 
@@ -181,39 +180,23 @@ class IrReachability {
 		visit(fn.name, fn.result);
 		for (argument in fn.arguments)
 			visit(fn.name, argument.type);
-		var body = fn.body;
-		if (body != null) {
-			for (block in 0...body.blockCount()) {
-				var row = body.firstRow(block), terminator = body.terminatorRow(block);
-				while (row >= 0 && row != terminator) {
-					var output = body.output(row);
-					if (output.exists())
-						visit(fn.name, body.valueType(output));
-					switch body.opcode(row) {
-						case IrOpcode.TypeValue, IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView,
-							IrOpcode.EnumTagBox,
-							IrOpcode.EnumTagUnbox, IrOpcode.InlineEnumBox, IrOpcode.InlineEnumUnbox:
-							visit(fn.name, body.typeOperand(row));
-						default:
-					}
-					row = body.nextRow(row);
-				}
-			}
-			return;
-		}
-		for (block in fn.blocks)
-			for (located in block.instructions) {
-				var output = IrOperands.output(located.value);
-				if (output != null)
-					visit(fn.name, output.type);
-				switch located.value {
-					case TypeValue(_, type):
-						visit(fn.name, type);
-					case Intrinsic(_, operation, _):
-						visit(fn.name, intrinsicType(operation));
+		var body = fn.encodedBody();
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block), terminator = body.terminatorRow(block);
+			while (row >= 0 && row != terminator) {
+				var output = body.output(row);
+				if (output.exists())
+					visit(fn.name, body.valueType(output));
+				switch body.opcode(row) {
+					case IrOpcode.TypeValue, IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView,
+						IrOpcode.EnumTagBox,
+						IrOpcode.EnumTagUnbox, IrOpcode.InlineEnumBox, IrOpcode.InlineEnumUnbox:
+						visit(fn.name, body.typeOperand(row));
 					default:
 				}
+				row = body.nextRow(row);
 			}
+		}
 	}
 
 	/** The types the tables of `program` name, its functions aside (see `namedTypes`). */
@@ -249,12 +232,6 @@ class IrReachability {
 		for (field in object.fields)
 			visit("class " + object.name, field.type);
 	}
-
-	static function intrinsicType(operation:IrIntrinsic):IrType
-		return switch operation {
-			case EnumDynamicBox(type), EnumDynamicView(type), EnumTagBox(type), EnumTagUnbox(type), InlineEnumBox(type),
-				InlineEnumUnbox(type): type;
-		};
 
 	/**
 	 * Check mode, after `trimTables`: every class the written program names (`namedTypes`, `objectTypes`) is in its class table. Without it a missing class
@@ -329,18 +306,12 @@ class IrBodyEdges {
 
 	public final classes:Array<String> = [];
 
-	/** The function, when it is in blocks: the walk reads them. */
-	public var blocks(default, null):Null<IrFunction> = null;
-
 	function new() {}
 
 	/** What `fn` gives the walk and the trim. */
 	public static function of(fn:IrFunction):IrBodyEdges {
-		var summary = new IrBodyEdges(), body = fn.body;
-		if (body != null)
-			summary.readEdges(body);
-		else
-			summary.blocks = fn;
+		var summary = new IrBodyEdges();
+		summary.readEdges(fn.encodedBody());
 		summary.readTrim(fn);
 		return summary;
 	}
@@ -421,39 +392,21 @@ class IrBodyEdges {
 				seenClasses.set(name, true);
 				classes.push(name);
 			}
-		var body = fn.body;
-		if (body != null) {
-			for (block in 0...body.blockCount()) {
-				var terminator = body.terminatorRow(block);
-				if (terminator >= 0 && body.opcode(terminator) == IrOpcode.Unreachable)
-					fatal = true;
-				var row = body.firstRow(block);
-				while (row >= 0) {
-					var opcode = body.opcode(row);
-					if (opcode == IrOpcode.GlobalGet || opcode == IrOpcode.GlobalSet)
-						global(body.symbol(row).name);
-					else if (opcode == IrOpcode.TypeDescriptor)
-						global(compiler.ir.passes.objects.IrTypeDescriptors.global(body.symbol(row).name));
-					row = body.nextRow(row);
-				}
+		var body = fn.encodedBody();
+		for (block in 0...body.blockCount()) {
+			var terminator = body.terminatorRow(block);
+			if (terminator >= 0 && body.opcode(terminator) == IrOpcode.Unreachable)
+				fatal = true;
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var opcode = body.opcode(row);
+				if (opcode == IrOpcode.GlobalGet || opcode == IrOpcode.GlobalSet)
+					global(body.symbol(row).name);
+				else if (opcode == IrOpcode.TypeDescriptor)
+					global(compiler.ir.passes.objects.IrTypeDescriptors.global(body.symbol(row).name));
+				row = body.nextRow(row);
 			}
-		} else
-			for (block in fn.blocks) {
-				if (block.terminator != null)
-					switch block.terminator.value {
-						case Unreachable:
-							fatal = true;
-						default:
-					}
-				for (located in block.instructions)
-					switch located.value {
-						case GlobalGet(_, name), GlobalSet(name, _):
-							global(name);
-						case TypeDescriptor(_, declaration):
-							global(compiler.ir.passes.objects.IrTypeDescriptors.global(declaration));
-						default:
-					}
-			}
+		}
 		IrReachability.functionTypes(fn, (_, type) -> IrReachability.namedClasses(type, keep));
 	}
 
@@ -462,7 +415,7 @@ class IrBodyEdges {
 		if (left == right)
 			return true;
 		var count = left.kinds.length;
-		if (left.blocks != right.blocks || count != right.kinds.length || left.fatal != right.fatal
+		if (count != right.kinds.length || left.fatal != right.fatal
 			|| !IrObjectTools.sameNames(left.globals, right.globals)
 			|| !IrObjectTools.sameNames(left.classes, right.classes))
 			return false;
@@ -552,60 +505,15 @@ class IrReachabilityWalk {
 				for (argument in fn.arguments)
 					mention(argument.type, pending);
 			}
-			var body = fn.body, read = edges;
-			if (read != null) {
-				var summary = read(fn);
-				if (summary.blocks == null) {
-					replay(summary, pending);
-					continue;
-				}
-			} else if (body != null) {
-				visitBody(body, pending);
-				continue;
-			}
-			for (block in fn.blocks)
-				for (located in block.instructions) {
-					if (keepLiveClasses) {
-						var output = IrOperands.output(located.value);
-						if (output != null)
-							mention(output.type, pending);
-					}
-					var made = IrConstructed.constructedBy(located.value, nativeResults);
-					if (made != null)
-						construct(made, pending);
-					switch located.value {
-						case Call(_, target, _):
-							used.set(target.name, true);
-							pending.push(target.name);
-						case StaticClosure(_, target):
-							used.set(target.name, true);
-							pending.push(target.name);
-						case InstanceClosure(_, target, _):
-							pending.push(target.name);
-						// Dynamic iterators read through the Array<Dynamic> element reader.
-						case IteratorNext(output, _) if ((switch (output.type) {
-							case Dyn: true;
-							default: false;
-						})): used.set("__array_get_any", true);
-						// With live classes a method call needs no edge: whatever it can reach belongs to a class with an instance, and that class
-						// is mentioned by the function that makes the instance, so it keeps all its methods.
-						case MethodCall(_, object, method, _, _) if (!keepLiveClasses):
-							// Every call of a method on a type reaches the same candidates, so each pair is expanded once; classes constructed
-							// later are matched against the recorded calls in `construct`.
-							switch object.type {
-								case Obj(typeName):
-									dispatch(typeName, false, method, pending);
-								case Virtual(interfaceName):
-									dispatch(interfaceName, true, method, pending);
-								default:
-							}
-						default:
-					}
-				}
+			var read = edges;
+			if (read != null)
+				replay(read(fn), pending);
+			else
+				visitBody(fn.encodedBody(), pending);
 		}
 	}
 
-	/** `visit`'s walk of a reached function that is its body (the inliner's output): what its rows call, make and mention. */
+	/** `visit`'s walk of a reached function: what its rows call, make and mention. */
 	function visitBody(body:IrBody, pending:Array<String>):Void
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block), terminator = body.terminatorRow(block);
@@ -757,21 +665,18 @@ class IrReachabilityWalk {
 		if (name != null)
 			pending.push(name);
 
-	public static function collectCalled(fn:IrFunction, into:Map<String, Bool>):Void
-		for (block in fn.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case Call(_, name, _):
-						into.set(name.name, true);
-					case StaticClosure(_, name):
-						into.set(name.name, true);
-					// Dynamic iterators read through the Array<Dynamic> element reader.
-					case IteratorNext(output, _) if ((switch (output.type) {
-						case Dyn: true;
-						default: false;
-					})): into.set("__array_get_any", true);
-					default:
-				}
+	public static function collectCalled(fn:IrFunction, into:Map<String, Bool>):Void {
+		var body = fn.encodedBody();
+		for (row in body.rows())
+			switch body.opcode(row) {
+				case IrOpcode.Call, IrOpcode.StaticClosure:
+					into.set(body.symbol(row).name, true);
+				// Dynamic iterators read through the Array<Dynamic> element reader.
+				case IrOpcode.IteratorNext if (body.valueType(body.output(row)).match(Dyn)):
+					into.set("__array_get_any", true);
+				default:
+			}
+	}
 }
 
 /**
@@ -819,14 +724,6 @@ class IrConstructed {
 		}
 		return results;
 	}
-
-	/** The class this instruction makes an instance of: a `NewObject`, or a call of a native that returns an object. */
-	public static function constructedBy(instruction:IrInstruction, nativeResults:Map<String, String>):Null<String>
-		return switch instruction {
-			case NewObject(_, typeName): typeName;
-			case Call(_, target, _): nativeResults.get(target.name);
-			default: null;
-		};
 }
 
 /**

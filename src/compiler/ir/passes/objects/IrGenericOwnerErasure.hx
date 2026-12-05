@@ -73,42 +73,28 @@ class IrGenericOwnerErasure {
 				add(ERASED, name, arguments, result);
 			else if (StringTools.startsWith(name, TYPE_TEST_PREFIX))
 				add(TYPE_TEST, name, [], Void);
-		var body = fn.body;
-		if (body != null)
-			for (block in 0...body.blockCount()) {
-				var row = body.firstRow(block);
-				while (row >= 0) {
-					switch body.opcode(row) {
-						case compiler.ir.model.IrOpcode.Call:
-							var name = body.symbol(row).name;
-							if (GeneratedNames.isErasedOperation(name)
-								|| StringTools.startsWith(name, TYPE_TEST_PREFIX))
-								call(name, [for (index in 0...body.operandCount(row)) body.valueType(body.operand(row,
-									index))],
-									body.valueType(body.output(row)));
-						case compiler.ir.model.IrOpcode.InstanceClosure:
-							var name = body.symbol(row).name;
-							if (compiler.ir.gen.IrMethodReferences.isReference(name))
-								add(METHOD_REFERENCE, name, [body.valueType(body.operand(row, 0))],
-									body.valueType(body.output(row)));
-						default:
-					}
-					row = body.nextRow(row);
+		var body = fn.encodedBody();
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				switch body.opcode(row) {
+					case compiler.ir.model.IrOpcode.Call:
+						var name = body.symbol(row).name;
+						if (GeneratedNames.isErasedOperation(name)
+							|| StringTools.startsWith(name, TYPE_TEST_PREFIX))
+							call(name, [for (index in 0...body.operandCount(row)) body.valueType(body.operand(row,
+								index))],
+								body.valueType(body.output(row)));
+					case compiler.ir.model.IrOpcode.InstanceClosure:
+						var name = body.symbol(row).name;
+						if (compiler.ir.gen.IrMethodReferences.isReference(name))
+							add(METHOD_REFERENCE, name, [body.valueType(body.operand(row, 0))],
+								body.valueType(body.output(row)));
+					default:
 				}
+				row = body.nextRow(row);
 			}
-				else
-				for (block in fn.blocks)
-					for (instruction in block.instructions)
-						switch instruction.value {
-							case Call(output, name, arguments):
-								if (GeneratedNames.isErasedOperation(name.name)
-									|| StringTools.startsWith(name.name, TYPE_TEST_PREFIX))
-									call(name.name, [for (argument in arguments) argument.type], output.type);
-							case InstanceClosure(output, name,
-								receiver) if (compiler.ir.gen.IrMethodReferences.isReference(name.name)):
-								add(METHOD_REFERENCE, name.name, [receiver.type], output.type);
-							default:
-						}
+		}
 		return found == null ? NO_REQUESTS : found;
 	}
 

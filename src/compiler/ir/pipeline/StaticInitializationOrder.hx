@@ -237,40 +237,24 @@ class IrStaticReferences {
 	function new() {}
 
 	public static function of(fn:IrFunction):IrStaticReferences {
-		var references = new IrStaticReferences(), body = fn.body;
-		if (body != null) {
-			for (block in 0...body.blockCount()) {
-				var row = body.firstRow(block);
-				while (row >= 0) {
-					switch body.opcode(row) {
-						case IrOpcode.GlobalGet, IrOpcode.GlobalSet:
-							references.add(GLOBAL, body.symbol(row).name);
-						case IrOpcode.NewObject:
-							references.add(CREATED, body.symbol(row).name);
-						case IrOpcode.Call, IrOpcode.StaticClosure:
-							references.add(CALLED, body.symbol(row).name);
-						case IrOpcode.TypeDescriptor:
-							references.add(DESCRIBED, body.symbol(row).name);
-						default:
-					}
-					row = body.nextRow(row);
+		var references = new IrStaticReferences(), body = fn.encodedBody();
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				switch body.opcode(row) {
+					case IrOpcode.GlobalGet, IrOpcode.GlobalSet:
+						references.add(GLOBAL, body.symbol(row).name);
+					case IrOpcode.NewObject:
+						references.add(CREATED, body.symbol(row).name);
+					case IrOpcode.Call, IrOpcode.StaticClosure:
+						references.add(CALLED, body.symbol(row).name);
+					case IrOpcode.TypeDescriptor:
+						references.add(DESCRIBED, body.symbol(row).name);
+					default:
 				}
+				row = body.nextRow(row);
 			}
-			return references;
 		}
-		for (block in fn.blocks)
-			for (instruction in block.instructions)
-				switch instruction.value {
-					case GlobalGet(_, name), GlobalSet(name, _):
-						references.add(GLOBAL, name);
-					case NewObject(_, typeName):
-						references.add(CREATED, typeName);
-					case Call(_, callee, _), StaticClosure(_, callee):
-						references.add(CALLED, callee.name);
-					case TypeDescriptor(_, declaration):
-						references.add(DESCRIBED, declaration);
-					case _:
-				}
 		return references;
 	}
 

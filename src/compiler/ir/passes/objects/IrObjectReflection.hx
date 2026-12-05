@@ -5,6 +5,7 @@ import compiler.core.StdlibNames;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
@@ -210,18 +211,20 @@ class IrObjectReflection {
 			objects:Map<String, IrObject>,
 			observableBits:Map<String, Map<String, Int>>):Void {
 		var names:Map<String, Bool> = [for (fn in generated) fn.name => true], emitted:Map<String, Bool> = [];
-		for (fn in generated)
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case Call(_, target,
-							_) if (!names.exists(target.name) && !StringTools.startsWith(target.name, "__")
-							&& !StringTools.startsWith(target.name, OPTIONAL_PREFIX)):
-							if (HELPER_CALLEES.indexOf(target.name) < 0)
-								throw new InternalError('reflection helper "${fn.name}" calls "$target", which is not one of its declared dependencies (IrObjectReflection.HELPER_CALLEES)');
-							emitted.set(target.name, true);
-						default:
-					}
+		for (fn in generated) {
+			var body = fn.encodedBody();
+			for (row in body.rows()) {
+				if (body.opcode(row) != IrOpcode.Call)
+					continue;
+				var target = body.symbol(row).name;
+				if (names.exists(target) || StringTools.startsWith(target, "__")
+					|| StringTools.startsWith(target, OPTIONAL_PREFIX))
+					continue;
+				if (HELPER_CALLEES.indexOf(target) < 0)
+					throw new InternalError('reflection helper "${fn.name}" calls "$target", which is not one of its declared dependencies (IrObjectReflection.HELPER_CALLEES)');
+				emitted.set(target, true);
+			}
+		}
 		var expected = expectedCallees(used, symbol);
 		for (name in expected.keys())
 			if (!emitted.exists(name))

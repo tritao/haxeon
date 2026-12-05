@@ -6,6 +6,7 @@ import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrFunction.IrRetention;
 import compiler.ir.model.IrObjectTable;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProviders;
 import compiler.ir.model.TypeKey;
 import compiler.ir.passes.enums.IrEnumTagLowering;
@@ -327,6 +328,8 @@ class InlineRequestModelMain {
 		if (missingProblem == null
 			|| missingProblem.indexOf(ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, "unbox")) < 0)
 			throw 'The missing unbox provider was not identified: $missingProblem';
+		// A pass edits a body it owns in place; a frozen one it must copy, so a failure leaves the frozen input as it was.
+		missing.freezeBodies();
 		var rejected = false;
 		try
 			IrEnumTagLowering.escapes(missing)
@@ -339,11 +342,9 @@ class InlineRequestModelMain {
 			throw "Missing inline enum provider was accepted";
 		if (missing.functions[0] != missingMain)
 			throw "A failed request pass published a partial rewrite";
-		switch missingMain.blocks[0].instructions[0].value {
-			case Intrinsic(_, InlineEnumBox(_), _):
-			default:
-				throw "A failed request pass mutated its input";
-		}
+		var missingBody = missingMain.encodedBody();
+		if (missingBody.opcode(missingBody.firstRow(0)) != IrOpcode.InlineEnumBox)
+			throw "A failed request pass mutated its input";
 		var malformed = new IrProgram("main"),
 			malformedBuilder = new IrBuilder(),
 			wrong = malformedBuilder.argument("value", I32);

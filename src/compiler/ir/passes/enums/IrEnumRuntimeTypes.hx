@@ -2,7 +2,6 @@ package compiler.ir.passes.enums;
 
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrOperands;
 import compiler.ir.reuse.IrStageMemos.IrContributionSummary;
 
 import compiler.ir.model.Ir;
@@ -54,10 +53,10 @@ class IrEnumRuntimeTypes {
 		if (uses != null && database != null)
 			for (name in uses.collect(database, program.functions, functionNames, name -> name, checks, "enum uses"))
 				note(name);
-			else
-				for (fn in program.functions)
-					for (name in functionNames(fn))
-						note(name);
+		else
+			for (fn in program.functions)
+				for (name in functionNames(fn))
+					note(name);
 		return [
 			for (entry in program.enums)
 				if (!candidates.exists(entry.name) || required.exists(entry.name)) entry
@@ -87,41 +86,19 @@ class IrEnumRuntimeTypes {
 		for (argument in fn.arguments)
 			visit(argument.type, note);
 		visit(fn.result, note);
-		// The inliner's output is read as its body; a function made after it, as objects.
-		var body = fn.body;
-		if (body != null) {
-			for (block in 0...body.blockCount()) {
-				var row = body.firstRow(block);
-				while (row >= 0) {
-					var output = body.output(row);
-					if (output.exists())
-						visit(body.valueType(output), note);
-					for (operand in 0...body.operandCount(row))
-						visit(body.valueType(body.operand(row, operand)), note);
-					if (body.opcode(row) == IrOpcode.TypeValue)
-						descriptor(body.typeOperand(row), note);
-					row = body.nextRow(row);
-				}
+		var body = fn.encodedBody();
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var output = body.output(row);
+				if (output.exists())
+					visit(body.valueType(output), note);
+				for (operand in 0...body.operandCount(row))
+					visit(body.valueType(body.operand(row, operand)), note);
+				if (body.opcode(row) == IrOpcode.TypeValue)
+					descriptor(body.typeOperand(row), note);
+				row = body.nextRow(row);
 			}
-			return names;
-		}
-		for (block in fn.blocks) {
-			for (located in block.instructions) {
-				IrOperands.anyValue(located.value, value);
-				switch located.value {
-					case TypeValue(_, type):
-						descriptor(type, note);
-					default:
-				}
-			}
-			if (block.terminator != null)
-				switch block.terminator.value {
-					case Return(output), Throw(output), Rethrow(output):
-						visit(output.type, note);
-					case Branch(condition, _, _), Switch(condition, _, _):
-						visit(condition.type, note);
-					case Jump(_), Unreachable:
-				}
 		}
 		return names;
 	}

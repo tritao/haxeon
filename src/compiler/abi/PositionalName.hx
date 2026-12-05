@@ -61,16 +61,7 @@ class PositionalName {
 			if (known == null || start < known.start)
 				earliest.set(path, {line: sources.line(anchor) + line, start: start});
 		}
-		var body = fn.body;
-		if (body != null)
-			body.eachLocated(position -> count(position.anchor(), position.start(), position.line()));
-		else
-			for (block in fn.blocks)
-				for (instruction in block.instructions) {
-					var location = instruction.provenance.location;
-					if (location != null)
-						count(location.anchor, location.start, location.line);
-				}
+		fn.encodedBody().eachLocated(position -> count(position.anchor(), position.start(), position.line()));
 		var path:Null<String> = null, most = 0;
 		for (candidate => count in counts)
 			if (path == null || count > most || count == most && Reflect.compare(candidate, path) < 0) {

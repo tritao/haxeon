@@ -628,19 +628,9 @@ class HlModuleAssembler {
 			published.setEntry(name, lowered.from(vacant));
 	}
 
-	/**
-	 * Where `fn`'s code starts. A cached function is read from its body's rows: decoding its blocks would leave them cached on a
-	 * function no build lowers again.
-	 */
+	/** Where `fn`'s code starts. */
 	static function firstLocation(fn:IrFunction):Null<compiler.ir.model.SourceProvenance.SourceLocation> {
-		var body = fn.body;
-		if (body != null)
-			return body.firstLocation();
-		for (block in fn.blocks)
-			for (instruction in block.instructions)
-				if (instruction.provenance.location != null)
-					return instruction.provenance.location;
-		return null;
+		return fn.encodedBody().firstLocation();
 	}
 
 	/**

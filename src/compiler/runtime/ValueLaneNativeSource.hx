@@ -3,7 +3,8 @@ package compiler.runtime;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOperands;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrValueId;
 import compiler.ir.passes.values.IrValueLaneRuntime;
 
 /**
@@ -44,69 +45,84 @@ class ValueLaneNativeSource {
 
 	static function emitFunction(out:StringBuf, fn:IrFunction):Void {
 		out.add("\n" + signature(fn) + " {\n");
-		var blocks:Map<Int, IrBlock> = [for (block in fn.blocks) block.id => block];
-		for (block in fn.blocks) for (item in block.instructions) {
-			var value = IrOperands.output(item.value);
-			if (value != null && value.type != Void) {
-				out.add("\t" + declaration(value) + ";\n");
-				switch item.value {
-					case Phi(_, _): out.add('\t${type(value.type)} p${value.id};\n');
-					default:
-				}
+		var body = fn.encodedBody();
+		inline function variableOf(value:IrValueId):String
+			return 'v$value';
+		for (row in body.rows()) {
+			var value = body.output(row);
+			if (value.exists() && body.valueType(value) != Void) {
+				var valueType = type(body.valueType(value));
+				out.add('\t$valueType ${variableOf(value)};\n');
+				if (body.opcode(row) == IrOpcode.Phi)
+					out.add('\t$valueType p$value;\n');
 			}
 		}
 		function edge(from:Int, target:Int):String {
-			var reads:Array<String> = [], writes:Array<String> = [], targetBlock = blocks.get(target);
-			if (targetBlock == null)
+			var reads:Array<String> = [], writes:Array<String> = [], targetBlock = body.blockIndex(target);
+			if (targetBlock < 0)
 				throw new InternalError('Missing lane runtime block $target');
-			for (item in targetBlock.instructions) switch item.value {
-				case Phi(value, inputs):
-					var input = null;
-					for (candidate in inputs) if (candidate.block == from) input = candidate.value;
-					if (input == null) throw new InternalError('Missing lane runtime phi edge $from -> $target');
-					reads.push('p${value.id} = ${variable(input)};');
-					writes.push('${variable(value)} = p${value.id};');
-				default:
+			var row = body.firstRow(targetBlock);
+			while (row >= 0) {
+				if (body.opcode(row) == IrOpcode.Phi) {
+					var value = body.output(row), input:Null<IrValueId> = null;
+					for (index in 0...body.operandCount(row))
+						if (body.auxInt(row, index) == from)
+							input = body.operand(row, index);
+					if (input == null)
+						throw new InternalError('Missing lane runtime phi edge $from -> $target');
+					reads.push('p$value = ${variableOf(input)};');
+					writes.push('${variableOf(value)} = p$value;');
+				}
+				row = body.nextRow(row);
 			}
 			return reads.concat(writes).concat(['goto block_$target;']).join(" ");
 		}
-		out.add('\tgoto block_${fn.blocks[0].id};\n');
-		for (block in fn.blocks) {
-			out.add('block_${block.id}:\n');
-			for (item in block.instructions) {
-				var value = IrOperands.output(item.value), expression:Null<String> = switch item.value {
-					case Phi(_, _) | ConstVoid(_): null;
-					case ConstInt(_, number): Std.string(number);
-					case ConstBool(_, boolean): boolean ? "true" : "false";
-					case ConstNull(_): "NULL";
-					case Add(_, a, z): '(int32_t)((uint32_t)${variable(a)} + (uint32_t)${variable(z)})';
-					case Sub(_, a, z): '(int32_t)((uint32_t)${variable(a)} - (uint32_t)${variable(z)})';
-					case Mul(_, a, z): '(int32_t)((uint32_t)${variable(a)} * (uint32_t)${variable(z)})';
-					case Div(_, a, z): '${variable(a)} / ${variable(z)}';
-					case Less(_, a, z): '${variable(a)} < ${variable(z)}';
-					case LessEqual(_, a, z): '${variable(a)} <= ${variable(z)}';
-					case Equal(_, a, z): '${variable(a)} == ${variable(z)}';
-					case Call(_, callee,
-						arguments): name(callee.name) + "(" + [for (arg in arguments) variable(arg)].join(", ") + ")";
-					default: throw new InternalError('Unsupported lane runtime C instruction: ${item.value}');
+		out.add('\tgoto block_${body.blockId(0)};\n');
+		for (block in 0...body.blockCount()) {
+			var id = body.blockId(block), terminator = body.terminatorRow(block), row = body.firstRow(block);
+			out.add('block_$id:\n');
+			while (row >= 0 && row != terminator) {
+				inline function operand(index:Int):String
+					return variableOf(body.operand(row, index));
+				var value = body.output(row), expression:Null<String> = switch body.opcode(row) {
+					case IrOpcode.Phi, IrOpcode.ConstVoid: null;
+					case IrOpcode.ConstInt: Std.string(body.aux(row));
+					case IrOpcode.ConstBool: body.aux(row) != 0 ? "true" : "false";
+					case IrOpcode.ConstNull: "NULL";
+					case IrOpcode.Add: '(int32_t)((uint32_t)${operand(0)} + (uint32_t)${operand(1)})';
+					case IrOpcode.Sub: '(int32_t)((uint32_t)${operand(0)} - (uint32_t)${operand(1)})';
+					case IrOpcode.Mul: '(int32_t)((uint32_t)${operand(0)} * (uint32_t)${operand(1)})';
+					case IrOpcode.Div: '${operand(0)} / ${operand(1)}';
+					case IrOpcode.Less: '${operand(0)} < ${operand(1)}';
+					case IrOpcode.LessEqual: '${operand(0)} <= ${operand(1)}';
+					case IrOpcode.Equal: '${operand(0)} == ${operand(1)}';
+					case IrOpcode.Call:
+						name(body.symbol(row).name) + "("
+							+ [for (index in 0...body.operandCount(row)) operand(index)].join(", ") + ")";
+					default: throw new InternalError('Unsupported lane runtime C instruction: ${body.opcode(row).name()}');
 				};
 				if (expression != null)
-					out.add("\t" + (value == null || value.type == Void ?"":variable(value) + " = ") + expression
-						+ ";\n");
+					out.add("\t" + (!value.exists() || body.valueType(value) == Void ?"":variableOf(value) + " = ")
+						+ expression + ";\n");
+				row = body.nextRow(row);
 			}
-			if (block.terminator == null) throw new InternalError('Unterminated lane runtime block ${block.id}');
-			out.add("\t" + (switch block.terminator.value {
-				case Jump(target): edge(block.id, target);
-				case Branch(condition, yes,
-					no): 'if (${variable(condition)}) { ${edge(block.id, yes)} } else { ${edge(block.id, no)} }';
-				case Switch(value, targets, otherwise):
-					'switch (${variable(value)}) { '
-						+ [for (index in 0...targets.length) 'case $index: { ${edge(block.id, targets[index])} } ']
+			if (terminator < 0)
+				throw new InternalError('Unterminated lane runtime block $id');
+			out.add("\t" + (switch body.opcode(terminator) {
+				case IrOpcode.Jump: edge(id, body.aux(terminator));
+				case IrOpcode.Branch:
+					'if (${variableOf(body.operand(terminator, 0))}) { ${edge(id, body.auxInt(terminator, 0))} } else { ${edge(id, body.auxInt(terminator, 1))} }';
+				case IrOpcode.Switch:
+					'switch (${variableOf(body.operand(terminator, 0))}) { '
+						+ [for (index in 0...body.auxInt(terminator, 1))
+						'case $index: { ${edge(id, body.auxInt(terminator, 2 + index))} } ']
 						.join("")
-						+ 'default: { ${edge(block.id, otherwise)} } }';
-				case Return(value): value.type == Void ?"return;":'return ${variable(value)};';
-				case Throw(value): 'hl_throw(${variable(value)}); abort();';
-				default: throw new InternalError('Unsupported lane runtime C terminator: ${block.terminator.value}');
+						+ 'default: { ${edge(id, body.auxInt(terminator, 0))} } }';
+				case IrOpcode.Return:
+					var value = body.operand(terminator, 0);
+					body.valueType(value) == Void ?"return;":'return ${variableOf(value)};';
+				case IrOpcode.Throw: 'hl_throw(${variableOf(body.operand(terminator, 0))}); abort();';
+				default: throw new InternalError('Unsupported lane runtime C terminator: ${body.opcode(terminator).name()}');
 			}) + "\n");
 		}
 		out.add("}\n");

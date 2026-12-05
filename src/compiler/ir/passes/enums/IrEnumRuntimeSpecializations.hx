@@ -2,7 +2,6 @@ package compiler.ir.passes.enums;
 
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrOperands;
 import compiler.ir.model.IrTypeIds;
 
 import compiler.core.InternalError;
@@ -47,52 +46,34 @@ class IrEnumRuntimeSpecializations {
 	}
 
 	/**
-	 * What `fn` names (`mentionsOf`), in the order it names them. A function past the encode point is read as its body, each type once; one before it, as its objects.
+	 * What `fn` names (`mentionsOf`), in the order it names them. Each type is read once.
 	 * `marks` holds, by type id, the number of the read that last visited the type, and `read` is this read's: a type visited
 	 * under the same number is not visited again. A caller that keeps no contribution gives every read one number, and reads only
 	 * what the union so far lacks; one that keeps each function's gives each its own, sharing the marks instead of making them.
 	 */
 	static function readMentions(fn:IrFunction, marks:Array<Int>, read:Int):haxe.ds.ReadOnlyArray<String> {
-		var names:Array<String> = [], body = fn.body;
-		if (body != null) {
-			inline function visitId(id:Int):Void {
-				if (id >= marks.length)
-					marks.resize(id + 1 + (id >> 1));
-				if (marks[id] != read) {
-					marks[id] = read;
-					mentions(IrTypeIds.type(id), names);
-				}
+		var names:Array<String> = [], body = fn.encodedBody();
+		inline function visitId(id:Int):Void {
+			if (id >= marks.length)
+				marks.resize(id + 1 + (id >> 1));
+			if (marks[id] != read) {
+				marks[id] = read;
+				mentions(IrTypeIds.type(id), names);
 			}
-			for (index in 0...body.argumentCount())
-				visitId(body.valueTypeId(body.argument(index)));
-			visitId(body.result);
-			for (block in 0...body.blockCount()) {
-				var row = body.firstRow(block);
-				while (row >= 0) {
-					var output = body.output(row);
-					if (output.exists())
-						visitId(body.valueTypeId(output));
-					if (body.opcode(row) == IrOpcode.TypeValue)
-						visitId(body.aux(row));
-					row = body.nextRow(row);
-				}
+		}
+		for (index in 0...body.argumentCount())
+			visitId(body.valueTypeId(body.argument(index)));
+		visitId(body.result);
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var output = body.output(row);
+				if (output.exists())
+					visitId(body.valueTypeId(output));
+				if (body.opcode(row) == IrOpcode.TypeValue)
+					visitId(body.aux(row));
+				row = body.nextRow(row);
 			}
-		} else {
-			for (argument in fn.arguments)
-				mentions(argument.type, names);
-			mentions(fn.result, names);
-			for (block in fn.blocks)
-				for (located in block.instructions) {
-					var instruction = located.value, output = IrOperands.output(instruction);
-					if (output != null)
-						mentions(output.type, names);
-					for (inputIndex in 0...IrOperands.count(instruction))
-						mentions(IrOperands.at(instruction, inputIndex).type, names);
-					switch instruction {
-						case TypeValue(_, type): mentions(type, names);
-						default:
-					}
-				}
 		}
 		return names.length == 0 ? NONE : names;
 	}

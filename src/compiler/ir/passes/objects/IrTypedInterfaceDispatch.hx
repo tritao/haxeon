@@ -158,36 +158,25 @@ class IrTypedInterfaceDispatch {
 				case Function(arguments, result): request(name, [receiver].concat(arguments), result);
 				default: throw new InternalError('Invalid typed interface method reference "$name"');
 			}
-		var body = fn.body;
-		if (body != null)
-			for (block in 0...body.blockCount()) {
-				var row = body.firstRow(block);
-				while (row >= 0) {
-					var opcode = body.opcode(row);
-					if (opcode == IrOpcode.Call || opcode == IrOpcode.InstanceClosure) {
-						var name = body.symbol(row).name;
-						if (StringTools.startsWith(name, PREFIX)) {
-							if (opcode == IrOpcode.Call)
-								request(name, [for (index in 0...body.operandCount(row))
-									body.valueType(body.operand(row, index))], body.valueType(body.output(row)));
-							else
-								closureRequest(name, body.valueType(body.output(row)),
-									body.valueType(body.operand(row, 0)));
-						}
+		var body = fn.encodedBody();
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var opcode = body.opcode(row);
+				if (opcode == IrOpcode.Call || opcode == IrOpcode.InstanceClosure) {
+					var name = body.symbol(row).name;
+					if (StringTools.startsWith(name, PREFIX)) {
+						if (opcode == IrOpcode.Call)
+							request(name, [for (index in 0...body.operandCount(row))
+								body.valueType(body.operand(row, index))], body.valueType(body.output(row)));
+						else
+							closureRequest(name, body.valueType(body.output(row)),
+								body.valueType(body.operand(row, 0)));
 					}
-					row = body.nextRow(row);
 				}
+				row = body.nextRow(row);
 			}
-				else
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case Call(output, name, arguments) if (StringTools.startsWith(name.name, PREFIX)):
-								request(name.name, [for (argument in arguments) argument.type], output.type);
-							case InstanceClosure(output, name, receiver) if (StringTools.startsWith(name.name, PREFIX)):
-								closureRequest(name.name, output.type, receiver.type);
-							default:
-						}
+		}
 		return found == null ? NO_REQUESTS : found;
 	}
 

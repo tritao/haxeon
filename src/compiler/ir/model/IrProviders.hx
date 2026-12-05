@@ -94,16 +94,17 @@ class IrProviders {
 					served.set(base(operation) + "\n" + type.toString(), true);
 				case None:
 			}
-		for (fn in functions)
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case Intrinsic(_, operation, _):
-							var typed = typedOperation(operation);
-							if (typed != null && !served.exists(typed.operation + "\n" + typed.subject.toString()))
-								return '"${fn.name}" asks for ${typed.operation} of ${typed.subject.toString()}, which no function provides';
-						default:
-					}
+		for (fn in functions) {
+			var body = fn.encodedBody();
+			for (row in body.rows()) {
+				var operation = body.intrinsic(row);
+				if (operation == null)
+					continue;
+				var typed = typedOperation(operation);
+				if (typed != null && !served.exists(typed.operation + "\n" + typed.subject.toString()))
+					return '"${fn.name}" asks for ${typed.operation} of ${typed.subject.toString()}, which no function provides';
+			}
+		}
 		return null;
 	}
 
