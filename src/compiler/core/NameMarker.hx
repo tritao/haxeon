@@ -22,7 +22,10 @@ class NameMarker {
 	public static function ambiguousImports(name:String, first:String, second:String):String
 		return AMBIGUOUS_IMPORTS + name + SEPARATOR + encode(first) + SEPARATOR + encode(second);
 
-	/** `name`, a type a root-package module declares beside its own, in a module that neither declares nor imports it. */
+	/**
+	 * `name`, a type a root-package module declares beside its own, in a module that neither declares nor imports it; or the
+	 * declaration path of any type declared beside its module's own (`pkg.Widget`), which names no module.
+	 */
 	public static function unimported(name:String):String
 		return UNIMPORTED + name;
 
@@ -72,7 +75,7 @@ class NameMarker {
 		var parts = markerParts(text, start + AMBIGUOUS.length);
 		if (parts == null)
 			return null;
-		return 'Type name "${parts[0]}" is ambiguous: this package declares ${decode(parts[1])}, and an import of a whole module or package also brings in ${decode(parts[2])}; import the one you mean by name';
+		return 'Type name "${parts[0]}" is ambiguous: ${decode(parts[1])} is visible from this package, and an import of a whole module or package also brings in ${decode(parts[2])}; import the one you mean by name';
 	}
 
 	/** The name and the two candidates of the marker whose body starts at `start`, or null when it is malformed. */

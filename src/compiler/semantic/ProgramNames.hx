@@ -617,6 +617,12 @@ class ProgramNameIndex {
 				&& !plainSourceAliases.exists(declarationName))
 				rootModuleSubtypes.push(declarationName);
 		}
+		// A type declared beside its module's own type is named through the module (`pkg.Controls.Widget`); its declaration's
+		// name (`pkg.Widget`) names no module, so written as a path it is unknown wherever it appears.
+		for (sourceName => declarationName in sourceTypeAliases)
+			if (declarationName != sourceName && declarationName.indexOf(".") >= 0
+				&& !sourceTypeAliases.exists(declarationName))
+				dottedSourceAliases.set(declarationName, compiler.core.NameMarker.unimported(declarationName));
 	}
 
 	/**

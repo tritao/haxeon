@@ -15,7 +15,7 @@ class ImportShadowingMain {
 		// Used through the module import: ambiguous, at the use.
 		rejected('package app; import native.Types; class User { public static function value():Int { var kind:Kind = Kind.One; return kind; } }',
 			"User.hx",
-			'Type name "Kind" is ambiguous: this package declares app.Kind');
+			'Type name "Kind" is ambiguous: app.Kind is visible from this package');
 		// Never used: no error, even with the module import.
 		accepted('package app; import native.Types; class User { public static function value():Int return Other.Two; }');
 		// Imported by name: a deliberate choice, which shadows as in Haxe.

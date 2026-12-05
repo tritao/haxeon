@@ -143,6 +143,32 @@ class MissingImportMain {
 		compiler.update("first/Widget.hx", "package first; class Widget { public static final size = 2; }");
 		compiler.update("first/Controls.hx", "package first; class Controls {}");
 		compiler.compile("Main");
+		// An imported enum's constructor keeps its name in an expression though a root module the build loads declares a type of
+		// that name beside its own, which this module does not see.
+		var compiler = new Compiler("stdlib");
+		compiler.update("Tools.hx", "class Tools {} class Circle { public function new() {} }");
+		compiler.update("pack/Shape.hx", "package pack; enum Shape { Circle(r:Int); Square; }");
+		compiler.update("Main.hx", "import pack.Shape;\n\nfunction main():Int {\n\tvar tools = new Tools();\n"
+			+ "\tvar shape:Shape = Circle(3);\n\treturn tools == null ? 0 : switch shape {\n\t\tcase Circle(r): r;\n"
+			+ "\t\tcase Square: 0;\n\t}\n}\n");
+		compiler.compile("Main");
+		// A type declared beside its module's own is named through the module: its declaration path names no module, whether or
+		// not the module is loaded, and a private one is never suggested.
+		var compiler = new Compiler("stdlib");
+		compiler.update("first/Controls.hx",
+			"package first; class Controls {} class Widget {} private interface Face {}");
+		compiler.update("Main.hx",
+			"import first.Controls;\n\nfunction main():Int {\n\tvar widget:first.Widget = null;\n"
+			+ "\treturn widget == null ? 0 : 1;\n}\n");
+		var failure:Null<CompileError> = null;
+		try compiler.compile("Main") catch (error:CompileError) failure = error;
+		if (failure == null || failure.diagnostic.message != 'Unknown type "first.Widget"')
+			throw 'A declaration path through no module resolved: ${failure == null ? null : failure.formatAll()}';
+		compiler.update("Main.hx", "class Main implements Face {}\n\nfunction main():Int\n\treturn 0;\n");
+		var failure:Null<CompileError> = null;
+		try compiler.compile("Main") catch (error:CompileError) failure = error;
+		if (failure == null || failure.formatAll().indexOf("help: import") >= 0)
+			throw 'A private interface was suggested as an import: ${failure == null ? null : failure.formatAll()}';
 		// The prelude's declarations live in `std` (ADR 0007, section 2): an import of the old root name names a module that
 		// does not exist, which no fallback to the prelude hides.
 		var compiler = new Compiler("stdlib");

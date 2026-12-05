@@ -80,10 +80,13 @@ class ImportOrder {
 
 	/**
 	 * Where `import path;` goes in `source`, as the text to insert at an offset: in order within the file's first run of import
-	 * lines, else on its own after the package declaration, else at the start. `tokens` come from `tokens(path, source)`.
+	 * lines outside any `#if` block, else on its own after the package declaration, else at the start. An import inside a
+	 * conditional block would exist only where its condition holds. `tokens` come from `tokens(path, source)`.
 	 */
 	public static function insertion(source:String, tokens:Array<Token>, path:String):{offset:Int, text:String} {
-		var file = new SourceFile("", source), statement = 'import $path;', imports = runs(file, tokens, 1);
+		var file = new SourceFile("", source),
+			statement = 'import $path;',
+			imports = runs(file, tokens, 1).filter(run -> !insideConditional(file, run[0].start));
 		if (imports.length > 0) {
 			var run = imports[0];
 			for (line in run)
@@ -102,6 +105,19 @@ class ImportOrder {
 			break;
 		}
 		return {offset: 0, text: statement + "\n\n"};
+	}
+
+	/** Whether `offset` lies inside a `#if` … `#end` block of `file`, by its directive lines. */
+	static function insideConditional(file:SourceFile, offset:Int):Bool {
+		var depth = 0;
+		for (line in file.slice(0, offset).split("\n")) {
+			var directive = StringTools.trim(line);
+			if (StringTools.startsWith(directive, "#if"))
+				depth++;
+			else if (StringTools.startsWith(directive, "#end") && depth > 0)
+				depth--;
+		}
+		return depth > 0;
 	}
 
 	static function compare(a:String, b:String):Int

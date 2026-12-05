@@ -269,10 +269,11 @@ class SemanticAssembly {
 			// Enum constructors imported through their enum type are expression aliases, so a type of the same name keeps it in
 			// type positions such as `new Tabs()`. In an expression an imported constructor comes before a type of the package or
 			// the program, as in Haxe (`Lambda(3)` with `import pack.Shape` is Shape's constructor, not the class `Lambda`); a
-			// type the module declares or imports by name keeps the name.
+			// type the module declares or imports by name keeps the name; a root module's type it neither declares nor imports
+			// (a marker) does not.
 			for (caseName => target in constructorTargets)
 				if (!ambiguousConstructors.exists(caseName) && !importedTypes.exists(caseName)
-					&& !aliases.setsOwn(caseName))
+					&& (!aliases.setsOwn(caseName) || NameMarker.isMarker(aliases.get(caseName))))
 					ModuleCanonicalizer.addExpressionAlias(aliases, caseName, target);
 			var aliasStart = typeAliases.length,
 				enumStart = enums.length,

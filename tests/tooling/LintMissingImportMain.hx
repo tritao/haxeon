@@ -9,7 +9,8 @@ import tools.TypedLint;
  * beside its module's own type, which a module of the same package sees only through an import or its module's name. `--fix` adds
  * the import a name needs when one import brings it in, in order among the file's imports, and types the file again until none is
  * added, as an analysis stops at the first errors it meets; a name several imports could bring in is left for the author. The editor
- * offers the same imports as code actions, preferred only when there is one.
+ * offers the same imports as code actions, preferred only when there is one. An import goes outside any `#if` block, and one that
+ * is added and still wanted is not added again.
  */
 class LintMissingImportMain {
 	static function main():Void {
@@ -92,6 +93,33 @@ class LintMissingImportMain {
 		if (TypedLint.run("missing-import", [dialPath], "/", "stdlib", true) != 1
 			|| File.getContent(dialPath) != ambiguous)
 			throw "--fix chose between two imports";
+
+		// The import goes outside any conditional block, whose imports exist only under its condition, at a byte offset that
+		// text before it in any script does not shift.
+		var gauge = [
+			'// © héllo — ünïcode ✓',
+			'package app;',
+			'',
+			'#if !lint_never_defined',
+			'import util.Other;',
+			'#else',
+			'import util.Missing;',
+			'#end',
+			'',
+			'class Gauge {',
+			'	public static function make():Int',
+			'		return Widget.size + Other.size;',
+			'}',
+			''
+		].join("\n");
+		write(base, "app/src/app/Gauge.hx", gauge);
+		var gaugePath = Path.join([base, "app/src/app/Gauge.hx"]);
+		if (TypedLint.run("missing-import", [gaugePath], "/", "stdlib", true) != 0)
+			throw "--fix left something unresolved beside a conditional block";
+		var expectedGauge = StringTools.replace(gauge, 'package app;\n',
+			'package app;\n\nimport app.Controls.Widget;\n');
+		if (File.getContent(gaugePath) != expectedGauge)
+			throw 'Unexpected imports beside a conditional block:\n${File.getContent(gaugePath)}';
 
 		// The editor offers each candidate as a code action, preferred only when it is the only one.
 		var service = new compiler.service.LanguageService("stdlib");

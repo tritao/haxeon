@@ -3,6 +3,7 @@ package tools;
 import compiler.Compiler.AnalysisResult;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
+import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import compiler.formatter.Formatter;
 import compiler.formatter.ProjectFormat;
@@ -203,6 +204,8 @@ class TypedLint {
 	static function fixMissingImports(paths:Array<String>, base:String, stdlib:String):Int {
 		var projects = new ProjectFormat(),
 			absolutes = [for (path in paths) Path.normalize(Path.isAbsolute(path) ? path : Path.join([base, path]))];
+		// An import added once and still wanted did not resolve the name, so it is not added again and the passes end.
+		var addedTo:Map<String, Array<String>> = [];
 		while (true) {
 			// Each pass starts afresh: the files it reads have changed.
 			var lint = new TypedLint("missing-import", stdlib), added = 0;
@@ -212,16 +215,22 @@ class TypedLint {
 			for (path in absolutes)
 				lint.analyze(path);
 			for (path in absolutes) {
-				var source = File.getContent(path), edited = source, imports:Array<String> = [];
+				var source = File.getContent(path),
+					edited = source,
+					imports:Array<String> = [],
+					earlier = addedTo.get(path) ?? [];
 				for (missing in lint.missingImports.get(path) ?? [])
-					if (missing.candidates.length == 1 && imports.indexOf(missing.candidates[0]) < 0)
+					if (missing.candidates.length == 1 && imports.indexOf(missing.candidates[0]) < 0
+						&& earlier.indexOf(missing.candidates[0]) < 0)
 						imports.push(missing.candidates[0]);
 				for (candidate in imports) {
 					var insertion = compiler.service.ImportOrder.insertion(edited,
-						compiler.service.ImportOrder.tokens(path, edited), candidate);
-					edited = edited.substring(0,
-						insertion.offset) + insertion.text + edited.substring(insertion.offset);
+						compiler.service.ImportOrder.tokens(path, edited), candidate),
+						edits = new SourceEdits(new SourceFile(path, edited));
+					edits.replace(insertion.offset, insertion.offset, insertion.text);
+					edited = edits.apply();
 				}
+				addedTo.set(path, earlier.concat(imports));
 				if (imports.length == 0)
 					continue;
 				var config = projects.forFile(path);

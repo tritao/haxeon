@@ -105,8 +105,10 @@ class ModuleAnalyzer {
 				var name = item.name;
 				var isClass = Lambda.exists(ast.classes,
 					decl -> decl.name == name && decl.visibility != AstVisibility.Private);
-				var isInterface = Lambda.exists(ast.interfaces, decl -> decl.name == name);
-				var isAbstract = Lambda.exists(ast.abstracts, decl -> decl.name == name);
+				var isInterface = Lambda.exists(ast.interfaces,
+					decl -> decl.name == name && decl.visibility != AstVisibility.Private);
+				var isAbstract = Lambda.exists(ast.abstracts,
+					decl -> decl.name == name && decl.visibility != AstVisibility.Private);
 				var type = switch item.kind {
 					case WantedFunction: false;
 					case WantedClass: isClass || isAbstract;
@@ -115,7 +117,8 @@ class ModuleAnalyzer {
 					case WantedType, WantedVariable, WantedModule: isClass || isInterface || isAbstract
 						|| Lambda.exists(ast.aliases,
 						decl -> decl.name == name && decl.visibility != AstVisibility.Private)
-						|| Lambda.exists(ast.enums, decl -> decl.name == name);
+						|| Lambda.exists(ast.enums,
+						decl -> decl.name == name && decl.visibility != AstVisibility.Private);
 				};
 				if (type || ((item.kind == UnresolvedNameKind.WantedVariable
 					|| item.kind == UnresolvedNameKind.WantedFunction)
@@ -793,7 +796,7 @@ class ModuleAnalyzer {
 		if (typeName.indexOf(".") < 0)
 			return enclosingPackageModule(typeName,
 				packageName) ?? sourceModuleForDependency(typeName) ?? preludeModule(typeName);
-		return sourceModuleForDependency(typeName) ?? declarationOwners.get(typeName) ?? preludeModule(typeName);
+		return sourceModuleForDependency(typeName) ?? preludeModule(typeName);
 	}
 
 	/**
