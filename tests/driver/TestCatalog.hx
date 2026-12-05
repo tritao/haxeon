@@ -99,6 +99,7 @@ class TestCatalog {
 		"InlinerSourceIdentityMain",
 		"IrStateEqualityMain",
 		"IrBodyMain",
+		"IrTextFileMain",
 		"StaticNullCheckReuseMain",
 		"LoadStoreMain",
 		"StrengthReductionMain",

@@ -202,6 +202,28 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
    `IrValueArrayOptionalRewrite`, `IrValueArrayPlaceRewrite`) and optional scalar flow still rewrite a decoding into new
    functions, and passes that build helpers as objects (`.blocks`) move to `IrBuilder`'s rows first.
 
+   *6a. A text form of the IR, for tests* (`IrText`). Without the object IR a pass's test has nothing to write its input in
+   or compare its result with: the object twin a body pass was checked against (`IrFunctionStateEquality`) goes with it.
+   The text form is a format of its own, with a printer and a parser, and printing what was parsed gives the same text (a
+   test of every format change). It covers what a pass reads: functions' bodies and the declarations passes consult, objects
+   first; other declarations (enums, globals, natives) are added when a test needs them. Kinds, inline hints, retention,
+   positions and debug bindings are not written: a test that cares asks the API.
+   - Types have their own syntax, not the enum's runtime printing: `I32`, `Dyn`, `Nullable<T>`, `Array<T>`, `Iterator<T>`,
+     `Obj(Name)`, `Enum(Name)`, `EnumTag(Name)`, `Abstract(Name)`, `Virtual(Name)`, `(T, U) -> R`. A name that is not
+     letters, digits, `_`, `.` and `$` is quoted, as JSON strings are; so are value names and symbols.
+   - A function is `function name(%0 a: T, ...): R {`, its blocks `bN:`, a row `%id name: T = Opcode %a, %b aux`, `}`. The
+     auxiliary field is written as its opcode declares it (`IrOpcode.aux`), so the printer and parser have no per-opcode
+     table: `#n` for a plain integer (left out when 0), a float, a quoted string, `<T>` for a type, `@symbol` (with
+     `terminal` for a method call's flag), `[n, ...]` for a run, `@symbol [n, ...]` for a symbol run. Values keep their ids;
+     a pass's result is renumbered first (`IrBodyBuilder.renumbered`), so it prints the same however the pass numbered
+     what it added.
+   - An object is `object Name value : Base, Interface { field: T; field: T native(size, alignment, offset, signed); ... }`
+     (`value`, the base, the interfaces and a field's layout only when present).
+   - Pass tests are files (`tests/ir/<pass>/*.ir`), run by one main (`IrTextFileMain`): `test <pass> [option ...]`, the
+     declarations, the input functions, then `expect` and the functions the pass must give. `IR_TEXT_BLESS=1` writes what
+     the pass gave as the expectation, for a change meant to alter it; the diff is then reviewed like code. Mains that
+     check behaviour end to end stay as they are; one that builds functions as objects moves to text or `IrBuilder`.
+
 Value types are not a way to keep the object form: an instruction's operands vary in number, so a struct per
 instruction still needs an operand pool, and types and symbols must be ids to be stored or compared, at which point a
 row of structs is these columns laid out by row, and on stock Haxe structs fall back to objects. Columns are kept

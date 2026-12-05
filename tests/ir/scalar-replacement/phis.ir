@@ -1,0 +1,52 @@
+; A value object written before a loop and read and bumped in it becomes its fields, joined by phis at the loop's head; a
+; field never written reads as zero, and a narrow field's store is narrowed.
+test scalar-replacement force-phis
+object Point value {
+  x: I32 native(0, 1, 1, signed)
+  y: F32
+  z: I32
+}
+function Main.loop(%0 condition: Bool, %1 x: I32, %2 single: F32): I32 {
+b0:
+  %3 point: Obj(Point) = ValueInit
+  FieldSet %3, %1 @x
+  FieldSet %3, %2 @y
+  Jump #1
+b1:
+  %4 read: I32 = FieldGet %3 @x
+  Branch %0 [2, 3]
+b2:
+  %5 one: I32 = ConstInt #1
+  %6 bumped: I32 = Add %4, %5
+  FieldSet %3, %6 @x
+  Jump #1
+b3:
+  %7 readY: F32 = FieldGet %3 @y
+  %8 readZ: I32 = FieldGet %3 @z
+  %9 sum: I32 = Add %4, %8
+  Return %9
+}
+expect
+function Main.loop(%0 condition: Bool, %1 x: I32, %2 single: F32): I32 {
+b0:
+  %3 point.z: I32 = ConstInt
+  %4 "$scalar-shift": I32 = ConstInt #24
+  %5 "$scalar-truncate": I32 = ShiftLeft %1, %4
+  %6 "$scalar-extend": I32 = ShiftRight %5, %4
+  %7 "$scalar-f64": F64 = FloatToFloat %2
+  %8 "$scalar-f32": F32 = FloatToFloat %7
+  Jump #1
+b1:
+  %9 point.x: I32 = Phi %6, %14 [0, 2]
+  Branch %0 [2, 3]
+b2:
+  %10 one: I32 = ConstInt #1
+  %11 bumped: I32 = Add %9, %10
+  %12 "$scalar-shift": I32 = ConstInt #24
+  %13 "$scalar-truncate": I32 = ShiftLeft %11, %12
+  %14 "$scalar-extend": I32 = ShiftRight %13, %12
+  Jump #1
+b3:
+  %15 sum: I32 = Add %9, %3
+  Return %15
+}

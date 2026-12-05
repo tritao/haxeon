@@ -1,0 +1,38 @@
+; A fresh value stored whole into a parent's inline slot is built in the slot: `pair` field by field, and `loose`, whose
+; nullable field keeps it from being expanded, placed in the slot.
+test scalar-replacement construct-fields
+object Pair value {
+  x: I32
+  y: I32
+}
+object Loose value {
+  x: I32
+  o: Nullable<Obj(Pair)>
+}
+object Holder {
+  pair: Obj(Pair)
+  loose: Obj(Loose)
+}
+function Main.construct(%20 holder: Obj(Holder), %1 x: I32): I32 {
+b0:
+  %21 pair: Obj(Pair) = ValueInit
+  FieldSet %21, %1 @x
+  FieldSet %20, %21 @pair
+  %22 loose: Obj(Loose) = ValueInit
+  FieldSet %22, %1 @x
+  FieldSet %20, %22 @loose
+  Return %1
+}
+expect
+function Main.construct(%0 holder: Obj(Holder), %1 x: I32): I32 {
+b0:
+  %2 "pair.$inline:6:scalar:1:y:value": I32 = ConstInt
+  %3 pair: Obj(Pair) = FieldGet %0 @pair
+  FieldSet %3, %1 @x
+  FieldSet %3, %2 @y
+  %4 loose: Obj(Loose) = FieldGet %0 @loose
+  FieldSet %4, %1 @x
+  %5 loose.o: Nullable<Obj(Pair)> = ConstNull
+  FieldSet %4, %5 @o
+  Return %1
+}

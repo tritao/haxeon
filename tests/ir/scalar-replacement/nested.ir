@@ -1,0 +1,54 @@
+; Nested values: the inner value of `declined` is written on one path only and needs phis, which are declined and rolled
+; back (with `declinedPair`), while `outer` and its inner value are replaced.
+test scalar-replacement
+object Inner value {
+  a: I32
+  b: I32
+}
+object Outer value {
+  inner: Obj(Inner)
+  w: I32
+}
+object Pair value {
+  x: I32
+  y: I32
+}
+function Main.nested(%0 condition: Bool, %1 x: I32): I32 {
+b0:
+  %10 declinedPair: Obj(Pair) = ValueInit
+  %12 declined: Obj(Outer) = ValueInit
+  %13 declinedInner: Obj(Inner) = FieldGet %12 @inner
+  %15 outer: Obj(Outer) = ValueInit
+  %16 inner: Obj(Inner) = FieldGet %15 @inner
+  FieldSet %16, %1 @a
+  %17 a: I32 = FieldGet %16 @a
+  %18 b: I32 = FieldGet %16 @b
+  %19 total: I32 = Add %17, %18
+  Branch %0 [1, 2]
+b1:
+  FieldSet %13, %1 @a
+  FieldSet %10, %1 @x
+  Jump #2
+b2:
+  %14 joined: I32 = FieldGet %13 @a
+  %11 pairRead: I32 = FieldGet %10 @x
+  Return %19
+}
+expect
+function Main.nested(%0 condition: Bool, %1 x: I32): I32 {
+b0:
+  %2 declinedPair: Obj(Pair) = ValueInit
+  %3 declined: Obj(Outer) = ValueInit
+  %4 declinedInner: Obj(Inner) = FieldGet %3 @inner
+  %5 "outer.$inline:6:scalar:5:inner:1:b:value": I32 = ConstInt
+  %6 total: I32 = Add %1, %5
+  Branch %0 [1, 2]
+b1:
+  FieldSet %4, %1 @a
+  FieldSet %2, %1 @x
+  Jump #2
+b2:
+  %7 joined: I32 = FieldGet %4 @a
+  %8 pairRead: I32 = FieldGet %2 @x
+  Return %6
+}
