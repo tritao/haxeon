@@ -1,12 +1,12 @@
 package compiler.backend.wasm;
 
 import compiler.ir.model.Ir;
+import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrFunction.IrDebugBinding;
-import compiler.ir.model.IrOperands;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.SourceProvenance.Located;
-import compiler.ir.passes.inlining.IrInliner;
+import compiler.ir.model.IrValueId;
 
 /**
  * Rewrites a program so that no type mentions `Nullable`: each becomes `Dyn`, its current boxed representation. The Wasm
@@ -20,7 +20,8 @@ class IrNullableErasure {
 		var result = new IrProgram(program.entryPoint).keepFacts(program);
 		result.natives = [for (native in program.natives) eraseNative(native)];
 		result.cNatives = [for (native in program.cNatives) eraseCNative(native)];
-		result.functions = [for (fn in program.functions) eraseFunction(fn)];
+		var builder = new IrBodyBuilder();
+		result.functions = [for (fn in program.functions) eraseFunction(fn, builder)];
 		// Payload-width semantics have already been lowered before a nullable field becomes an opaque Dynamic slot.
 		result.objects = [for (object in program.objects)
 			{
@@ -108,83 +109,54 @@ class IrNullableErasure {
 		return false;
 	}
 
-	public static function functionMentionsNullable(fn:IrFunction):Bool {
-		if (IrTypeTools.containsNullable(fn.result))
+	static function functionMentionsNullable(fn:IrFunction):Bool {
+		var body = fn.encodedBody();
+		if (IrTypeTools.containsNullable(IrTypeIds.type(body.result)))
 			return true;
-		for (argument in fn.arguments)
-			if (IrTypeTools.containsNullable(argument.type))
+		for (index in 0...body.valueLimit()) {
+			var value = IrValueId.of(index);
+			if (body.hasValue(value) && IrTypeTools.containsNullable(body.valueType(value)))
 				return true;
-		var found = false;
-		for (block in fn.blocks)
-			for (located in block.instructions) {
-				switch located.value {
-					case TypeValue(_, type):
-						if (IrTypeTools.containsNullable(type))
-							found = true;
-					default:
-				}
-				var output = IrOperands.output(located.value);
-				if (output != null && IrTypeTools.containsNullable(output.type))
-					found = true;
-				for (input in IrOperands.inputs(located.value))
-					if (IrTypeTools.containsNullable(input.type))
-						found = true;
-				if (found)
-					return true;
-			}
-		return found;
+		}
+		for (row in body.rows())
+			if (body.opcode(row) == IrOpcode.TypeValue && IrTypeTools.containsNullable(body.typeOperand(row)))
+				return true;
+		return false;
 	}
 
-	public static function eraseFunction(fn:IrFunction):IrFunction {
+	/** `fn` with every type of its body erased (`IrTypeTools.erase`), on a copy; `fn` itself when it has no nullable type. */
+	static function eraseFunction(fn:IrFunction, builder:IrBodyBuilder):IrFunction {
 		if (!functionMentionsNullable(fn))
 			return fn;
-		var values:Map<Int, IrValue> = [];
-		function use(value:IrValue):IrValue {
-			var known = values.get(value.id);
+		var body = fn.encodedBody().thaw(builder), erased:Map<Int, Int> = [];
+		// Type ids are shared by every body, so each type is erased once.
+		function erase(typeId:Int):Int {
+			var known = erased.get(typeId);
 			if (known != null)
 				return known;
-			var replacement = IrTypeTools.containsNullable(value.type) ? new IrValue(value.id, value.name,
-				IrTypeTools.erase(value.type)) : value;
-			values.set(value.id, replacement);
-			return replacement;
+			var type = IrTypeIds.type(typeId),
+				result = IrTypeTools.containsNullable(type) ? IrTypeIds.id(IrTypeTools.erase(type)) : typeId;
+			erased.set(typeId, result);
+			return result;
 		}
-		var arguments = [for (argument in fn.arguments) use(argument)];
-		var blocks:Array<IrBlock> = [];
-		for (block in fn.blocks) {
-			var copy = new IrBlock(block.id);
-			for (located in block.instructions) {
-				var instruction = IrInliner.remap(located.value, use, id -> id);
-				switch instruction {
-					case TypeValue(output, type) if (IrTypeTools.containsNullable(type)):
-						instruction = TypeValue(output, IrTypeTools.erase(type));
-					default:
-				}
-				copy.instructions.push(new Located(instruction, located.provenance));
+		for (index in 0...body.valueLimit()) {
+			var value = IrValueId.of(index);
+			if (body.hasValue(value)) {
+				var typeId = body.valueTypeId(value), replaced = erase(typeId);
+				if (replaced != typeId)
+					body.setValueType(value, replaced);
 			}
-			var terminator = block.terminator;
-			if (terminator != null)
-				copy.terminator = new Located(switch terminator.value {
-					case Unreachable: Unreachable;
-					case Return(value): Return(use(value));
-					case Throw(value): Throw(use(value));
-					case Rethrow(value): Rethrow(use(value));
-					case Jump(target): Jump(target);
-					case Branch(condition, whenTrue, whenFalse): Branch(use(condition), whenTrue, whenFalse);
-					case Switch(switchValue, switchTargets, switchOtherwise): Switch(use(switchValue),
-						switchTargets.copy(), switchOtherwise);
-				}, terminator.provenance);
-			blocks.push(copy);
 		}
-		var bindings:Array<IrDebugBinding> = [for (binding in fn.debugBindings)
-			{
-				identity: binding.identity,
-				name: binding.name,
-				value: use(binding.value),
-				anchor: binding.anchor,
-				scopeStart: binding.scopeStart,
-				scopeEnd: binding.scopeEnd
-			}];
-		return fn.withBlocks(blocks, bindings, arguments, IrTypeTools.erase(fn.result));
+		for (row in body.rows())
+			if (body.opcode(row) == IrOpcode.TypeValue) {
+				var typeId = body.aux(row), replaced = erase(typeId);
+				if (replaced != typeId)
+					body.setAux(row, replaced);
+			}
+		var result = erase(body.result);
+		if (result != body.result)
+			body.setResult(result);
+		return IrFunction.ofOwnedBody(body);
 	}
 
 	static function eraseNative(native:IrNative):IrNative
