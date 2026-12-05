@@ -29,6 +29,14 @@ class SourceManifestPathMain {
 		// A root that is only a prefix of a directory name is not that directory.
 		expect(SourceManifestLoader.projectPath("tests/programs-extra/x.hx", [root]), "tests/programs-extra/x.hx",
 			"sibling with a shared prefix");
+		// Nested roots: a file belongs to the innermost root that holds it, in whichever order the roots are given; a file under
+		// only the outer root keeps its path from there.
+		expect(SourceManifestLoader.projectPath("tests/programs/pkg/Util.hx", [root, "tests/programs/pkg"]), "Util.hx",
+			"inner root listed second");
+		expect(SourceManifestLoader.projectPath("tests/programs/pkg/Util.hx", ["tests/programs/pkg", root]), "Util.hx",
+			"inner root listed first");
+		expect(SourceManifestLoader.projectPath("tests/programs/add.hx", [root, "tests/programs/pkg"]), "add.hx",
+			"file under the outer root only");
 		// A package root puts its files under the package, unless their path already starts with it, and wins over a plain root.
 		var packages:Array<PackageSourceRoot> = [{path: "tests/programs/pkg", packageName: "lib.util"}];
 		expect(SourceManifestLoader.projectPath("tests/programs/pkg/Util.hx", [root], packages), "lib/util/Util.hx",

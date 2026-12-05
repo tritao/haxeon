@@ -88,7 +88,8 @@ class SourceManifestLoader {
 	}
 
 	/**
-	 * The path of a source file as its module sees it: relative to the source root it is under. A file and a root match
+	 * The path of a source file as its module sees it: relative to the source root it is under, the innermost one when roots
+	 * nest (`tests` and `tests/compiler`): a file under the inner root declares its package from there. A file and a root match
 	 * however each is written (relative to the working directory, absolute, with `.` or `..` segments), so a file given
 	 * by absolute path under a relative root still resolves to its module.
 	 */
@@ -135,10 +136,12 @@ class SourceManifestLoader {
 			if (StringTools.startsWith(canonicalFile, root.prefix))
 				return packagedPath(canonicalFile.substring(root.prefix.length, canonicalFile.length),
 					root.packagePrefix);
+		var owner:Null<ResolvedRoot> = null;
 		for (root in roots)
-			if (StringTools.startsWith(canonicalFile, root.prefix))
-				return canonicalFile.substring(root.prefix.length, canonicalFile.length);
-		return normalizePath(path);
+			if (StringTools.startsWith(canonicalFile, root.prefix)
+				&& (owner == null || root.prefix.length > owner.prefix.length))
+				owner = root;
+		return owner == null ? normalizePath(path) : canonicalFile.substring(owner.prefix.length, canonicalFile.length);
 	}
 
 	/** An absolute path with forward slashes and no `.` or `..` segments; a path that does not exist is resolved against the working directory too. */
