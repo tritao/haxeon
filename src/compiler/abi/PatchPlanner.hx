@@ -30,6 +30,9 @@ enum AbiChange {
 	EnumChanged(name:String);
 	GlobalLayoutChanged(name:String);
 
+	/** A global the running module left without its initializer is now initialized: the module ran its initializers once. */
+	GlobalInitialized(name:String);
+
 	/**
 	 * Positionally named functions in this group may stand for different functions than the names did before (see
 	 * `PatchPlanner.renumberedGroups`).
@@ -104,6 +107,9 @@ class PatchPlanner {
 			reasons);
 		compare(previous.enums, next.enums, (name, _, _) -> EnumChanged(name), reasons);
 		compare(previous.globals, next.globals, (name, _, _) -> GlobalLayoutChanged(name), reasons);
+		for (name in previous.uninitialized.keys())
+			if (next.globals.exists(name) && !next.uninitialized.exists(name))
+				reasons.push(GlobalInitialized(name));
 		for (group in renumberedGroups(previous.positional, next.positional, LambdaAlignment.placesOf(previous, next)))
 			reasons.push(GeneratedFunctionsRenumbered(group));
 		if (addsFunctions) {

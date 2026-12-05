@@ -501,6 +501,12 @@ class IrProgram {
 	public var stubbedFunctions:Map<String, Bool> = [];
 
 	/**
+	 * The statics the program does not initialize, though they have an initializer: nothing reached reads them, and the early prune
+	 * removed their stores (`IrEntryPrune.run`). Empty without the prune.
+	 */
+	public var uninitializedGlobals:Map<String, Bool> = [];
+
+	/**
 	 * Lookups the passes share over this program (`IrProgramIndex.of`, and `IrMethodResolution.of` on it), each made again when the
 	 * declaration arrays it was made from change. They are the program's own, so they go with it, and a copy starts without them.
 	 */
@@ -551,6 +557,7 @@ class IrProgram {
 		positionalSources = from.positionalSources;
 		prunedFunctions = from.prunedFunctions;
 		stubbedFunctions = from.stubbedFunctions;
+		uninitializedGlobals = from.uninitializedGlobals;
 		reachedNatives = from.reachedNatives;
 		createdClasses = from.createdClasses;
 		classIds = from.classIds;

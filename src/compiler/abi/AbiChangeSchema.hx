@@ -30,6 +30,7 @@ class AbiChangeSchema {
 			case InterfaceAdded(name): record("interface_added", "interface", name);
 			case EnumChanged(name): record("enum_changed", "enum", name);
 			case GlobalLayoutChanged(name): record("global_layout_changed", "global", name);
+			case GlobalInitialized(name): record("global_initialized", "global", name);
 			case GeneratedFunctionsRenumbered(group): record("generated_functions_renumbered",
 				"generated_function_group", group);
 			case AssemblyLayoutChanged(detail): record("assembly_layout_changed", "module", detail);
@@ -60,6 +61,7 @@ class AbiChangeSchema {
 			case "interface_added": requireKind(record, "interface", InterfaceAdded(record.entityId));
 			case "enum_changed": requireKind(record, "enum", EnumChanged(record.entityId));
 			case "global_layout_changed": requireKind(record, "global", GlobalLayoutChanged(record.entityId));
+			case "global_initialized": requireKind(record, "global", GlobalInitialized(record.entityId));
 			case "generated_functions_renumbered": requireKind(record, "generated_function_group",
 				GeneratedFunctionsRenumbered(record.entityId));
 			case "assembly_layout_changed": requireKind(record, "module", AssemblyLayoutChanged(record.entityId));

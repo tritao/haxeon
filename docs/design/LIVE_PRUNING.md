@@ -108,6 +108,7 @@ The walk is a summary over per-function contributions, the shape QUERY_ENGINE.md
 | A constructor leaving the reach set | `FunctionRemoved(X.new)`: reload | none: the key keeps its slot (below) |
 | A native first called | reload (natives sit before every slot) | appended by `(lib, name)` |
 | A global or a class first used | live modules lay out every global and class (a plain build trims them, `IrReachability.trimTables`) | same: the layout rule |
+| A static first read whose initializer the prune dropped | reload (`GlobalInitialized`) unless the initializer gives the zero the global holds: the module ran its initializers once | same |
 | An interface or enum first reached | laid out from the whole program in both builds | same |
 
 Two rules make the layout independent of the reach set, so a reach change never needs a reload:

@@ -135,6 +135,7 @@ class AbiMatrixMain {
 				interfaces: [],
 				enums: [],
 				globals: [],
+				uninitialized: [],
 				positional: null
 			},
 				abi(null, null, null, null, null,
@@ -352,6 +353,14 @@ class AbiMatrixMain {
 				"class State { public static var value:Int; } function main():Int { return 40; }",
 				"class State { public static var value:Float; } function main():Int { return 40; }",
 				ReloadFor(GlobalLayoutChanged("State.value"))),
+			// The running module never ran the initializer of a static nothing read, so the first read reloads it.
+			sourceFixture("static first read",
+				"class State { public static var value = 2; } function main():Int { return 40; }",
+				"class State { public static var value = 2; } function main():Int { return 40 + State.value; }",
+				ReloadFor(GlobalInitialized("State.value"))),
+			sourceFixture("static no longer read",
+				"class State { public static var value = 2; } function main():Int { return 40 + State.value; }",
+				"class State { public static var value = 2; } function main():Int { return 40; }", BodyPatch),
 			sourceFixture("invalid return", "function main():Int { return 40; }",
 				"function main():Int { return \"bad\"; }", RejectWith("E1003"))
 		];
@@ -411,13 +420,15 @@ class AbiMatrixMain {
 
 	static function abi(?functions:Map<String, String>, ?objects:Map<String, String>, ?interfaces:Map<String, String>,
 			?enums:Map<String, String>,
-			?globals:Map<String, String>, ?positional:Map<String, String>):RuntimeAbiDescriptor
+			?globals:Map<String, String>, ?positional:Map<String, String>,
+			?uninitialized:Map<String, String>):RuntimeAbiDescriptor
 		return {
 			functions: functions == null ? [] : functions,
 			objects: objects == null ? [] : objects,
 			interfaces: interfaces == null ? [] : interfaces,
 			enums: enums == null ? [] : enums,
 			globals: globals == null ? [] : globals,
+			uninitialized: uninitialized == null ? [] : uninitialized,
 			positional: positional == null ? [] : positional
 		};
 

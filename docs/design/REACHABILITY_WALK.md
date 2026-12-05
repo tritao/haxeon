@@ -27,7 +27,8 @@ State, all monotone, so a worklist reaches a fixpoint: `reached` (function names
 Roots, each stated:
 
 1. **The entry** of the build kind: the app's `main`, a test runner's entry, the live host's entry. Each build kind names its own.
-2. **Static initializers**, and the types of the fields they initialize (those types are created).
+2. **Static initializers.** A static's type is created when reached code reads the static; a store creates nothing, since the
+   value stored was made by reached code under its own rules.
 3. **`@:keep` / `@:expose`** functions (`IrFunction.retention`), and the types in their signatures.
 4. **Native callbacks**: the functions native declarations generate calls to (`generatedFunctionDependencies`), the enum and class
    constructors that a callback signature or a reflected native type names (their types are created), and reflection roots by Wasm's rules.
@@ -53,7 +54,7 @@ Edges:
    before the prune, and the diagnostic lists every one it finds.
 
 `created` is deliberately coarse in the first version, and the over-approximation is documented here: a type is created when a reachable
-function constructs it, converts to it (`ToDynamic` or cast target), or has it in a native boundary signature, a static field or an
+function constructs it, converts to it (`ToDynamic` or cast target), or has it in a native boundary signature, a static field it reads or an
 object field of a created class, and when a root marks it. It is a type *mention*, not a construction site. A coarser `created` only keeps
 more, never miscompiles. Refine to construction sites only if the diagnostic numbers say the difference is worth it.
 
@@ -164,6 +165,12 @@ and the erasure's own devirtualization silently did not happen. Erased-owner nam
   (`addChar`, `addSub`, `get_length`, `toString`): the class is mentioned and never created.
 - **Roots.** `main` (or the entry), the static initializers and `__init`, the exported functions, and every `@:keep` / `@:expose` function. The
   callbacks of natives and the toString methods come from the existing walk.
+- **Unread statics.** After the walk, the static initializers lose their stores to statics no reached function reads, when only rows that
+  observe nothing compute the value (constants, `null`, string constants): no run can tell the difference. An initializer left with nothing
+  to do is removed with its call from `__init`, so a static nobody reads leaves the program with the classes only its type names, and with
+  its source file. `IrProgram.uninitializedGlobals` names the statics left without a value other than the zero every global starts with;
+  a live build records them in its runtime ABI, and an edit that starts reading one reloads (`GlobalInitialized`), since a running module
+  ran its initializers once.
 - **Typed demands the walk reads** (what a later pass asks for without a call edge): a struct's equality row (a `__dynamic_equal` site reaches
   the rows of the created types), and the value method behind an optional-field request
   (`IrOptionalFieldStorage.requestedMethod`, read by the walk when it meets the request call). `IrValueDynamicDispatch` no longer falls back

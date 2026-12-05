@@ -78,6 +78,9 @@ class IrPipelineContext {
 	/** The functions the prune gave a declaration stub; empty without it. */
 	public var stubbed:Map<String, Bool> = [];
 
+	/** The statics whose initializer stores the prune removed; empty without it. */
+	public var uninitialized:Map<String, Bool> = [];
+
 	/**
 	 * With `declaredMethods`, the bodies the prune removed or stubbed: a live layout's runtime surface is what they need too, since
 	 * natives come before every function slot and a later edit may reach them (`IrProgramAssembler.finish`).

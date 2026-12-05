@@ -343,10 +343,12 @@ class IrPipeline {
 		// The prune stubs methods in place, so the bodies a live layout's runtime surface reads are taken first.
 		var before = context.declaredMethods ? functions.copy() : null;
 		var pruneInput = pruneInputOf(assembly, context, functions);
-		var pruned = IrEntryPrune.run(pruneInput, context.pruneRoots, pruneDependencies(assembly, functions),
+		var pruned = IrEntryPrune.run(pruneInput, context.pruneRoots,
+			[for (fn in context.staticInitializers ?? []) fn.name], pruneDependencies(assembly, functions),
 			context.stageMemos, context.declaredMethods);
 		context.pruned = pruned.removed;
 		context.stubbed = pruned.stubbed;
+		context.uninitialized = pruned.uninitialized;
 		if (before != null)
 			context.unreachedBodies = [
 				for (fn in before)

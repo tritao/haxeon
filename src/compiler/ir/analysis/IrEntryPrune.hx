@@ -1,8 +1,12 @@
 package compiler.ir.analysis;
 
+import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPassScratch;
+import compiler.ir.model.IrValueId;
+import compiler.ir.passes.cleanup.IrDeadPureValues;
 
 import compiler.core.InternalError;
 import compiler.ir.analysis.IrTypeAwareWalk.IrClassDependencies;
@@ -30,6 +34,9 @@ typedef IrPruneResult = {
 
 	/** The functions the prune gave a declaration stub in place of their body (`declarationStub`). */
 	final stubbed:Map<String, Bool>;
+
+	/** The statics whose initializer stores the prune removed, since nothing reached reads them (`IrEntryPrune.run`). */
+	final uninitialized:Map<String, Bool>;
 }
 
 /**
@@ -84,8 +91,13 @@ class IrEntryPrune {
 	 * Prunes `program` to what `roots` (the entry's function, the static initializers, the exported functions) and `@:keep` reach.
 	 * With `declaredMethods`, for a live layout, every method of every class keeps its table entry: one nothing reaches gets a
 	 * declaration stub, so the method a later edit reaches takes a body in the slot it has (docs/design/LIVE_PRUNING.md).
+	 *
+	 * The static initializers among `initializers` lose their stores to statics nothing reached reads, of values only rows that
+	 * observe nothing compute (`withoutUnreadStores`): no run can tell, and a static nobody stores to or reads leaves the program
+	 * with the classes only its type names. The result names those statics: a running module ran its initializers once, so a
+	 * later edit that reads one of them reloads it (`PatchPlanner`, `GlobalInitialized`).
 	 */
-	public static function run(program:IrProgram, roots:Array<String>,
+	public static function run(program:IrProgram, roots:Array<String>, initializers:Array<String>,
 			?classDependencies:IrClassDependencies,
 			?stageMemos:compiler.ir.reuse.IrStageMemos, declaredMethods:Bool = false):IrPruneResult {
 		var removedMethods:Map<String, Bool> = [];
@@ -120,12 +132,189 @@ class IrEntryPrune {
 				if (!reachable.exists(method.functionName.name))
 					removedMethods.set(object.name + "\u0001" + method.name, true);
 		IrReachability.prune(program, reachable);
+		var uninitialized:Map<String, Bool> = [];
+		if (initializers.length > 0) {
+			var named:Map<String, Bool> = [for (name in initializers) name => true],
+				scratch:Null<IrPassScratch> = null;
+			var emptied:Map<String, Bool> = [];
+			for (index in 0...program.functions.length) {
+				var fn = program.functions[index];
+				if (!named.exists(fn.name))
+					continue;
+				if (scratch == null)
+					scratch = new IrPassScratch();
+				var trimmed = withoutUnreadStores(fn, walked.readGlobals, scratch, uninitialized);
+				if (trimmed != null) {
+					program.functions[index] = trimmed;
+					if (doesNothing(trimmed.encodedBody()))
+						emptied.set(trimmed.name, true);
+				}
+			}
+			// An initializer left with nothing to do is not called, so it leaves the program with its source positions.
+			if (scratch != null && emptied.keys().hasNext()) {
+				for (index in 0...program.functions.length) {
+					var fn = program.functions[index];
+					if (named.exists(fn.name) && !emptied.exists(fn.name)) {
+						var trimmed = withoutCalls(fn, emptied, scratch);
+						if (trimmed != null)
+							program.functions[index] = trimmed;
+					}
+				}
+				program.functions = [for (fn in program.functions) if (!emptied.exists(fn.name)) fn];
+				for (name in emptied.keys()) {
+					reachable.remove(name);
+					removed.set(name, true);
+				}
+			}
+		}
 		return {
 			removed: removed,
 			removedMethods: removedMethods,
 			calledNatives: walked.calledNatives,
-			stubbed: stubbed
+			stubbed: stubbed,
+			uninitialized: uninitialized
 		};
+	}
+
+	/**
+	 * `fn` without its stores to statics `read` does not name whose value only rows that observe nothing compute
+	 * (`IrDeadPureValues.unobservableOpcode`), and without those rows once nothing else uses them; null when it has no such store.
+	 * The statics whose stores it removed join `removed`, but for a store of the zero value every global starts with: without it
+	 * the static holds what its initializer gives.
+	 */
+	static function withoutUnreadStores(fn:IrFunction, read:Map<String, Bool>, scratch:IrPassScratch,
+			removed:Map<String, Bool>):Null<IrFunction> {
+		var body = fn.encodedBody();
+		if (!hasUnreadStore(body, read, scratch))
+			return null;
+		// A copy: the function may be a cache's, and a copy's rows are its own to remove.
+		var edited = body.thaw();
+		for (block in 0...edited.blockCount()) {
+			var row = edited.firstRow(block);
+			while (row >= 0) {
+				var next = edited.nextRow(row);
+				if (unreadStore(edited, row, read, scratch)) {
+					if (!storesZero(edited, row))
+						removed.set(edited.symbol(row).name, true);
+					edited.removeRow(block, row);
+				}
+				row = next;
+			}
+		}
+		IrDeadPureValues.runBody(edited, scratch, true);
+		return IrFunction.ofOwnedBody(edited);
+	}
+
+	/** Whether the store at `row` stores `null`, `0`, `0.0` or `false`, which a global holds before anything stores to it. */
+	static function storesZero(body:IrBody, row:Int):Bool {
+		var definition = body.definingRow(body.operand(row, 0));
+		if (definition < 0)
+			return false;
+		return switch body.opcode(definition) {
+			case IrOpcode.ConstNull: true;
+			case IrOpcode.ConstInt, IrOpcode.ConstBool: body.aux(definition) == 0;
+			case IrOpcode.ConstFloat:
+				var value = body.float(definition);
+				value == 0 && 1 / value > 0;
+			default: false;
+		};
+	}
+
+	static function hasUnreadStore(body:IrBody, read:Map<String, Bool>, scratch:IrPassScratch):Bool {
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (unreadStore(body, row, read, scratch))
+					return true;
+				row = body.nextRow(row);
+			}
+		}
+		return false;
+	}
+
+	static function unreadStore(body:IrBody, row:Int, read:Map<String, Bool>, scratch:IrPassScratch):Bool
+		return body.opcode(row) == IrOpcode.GlobalSet && !read.exists(body.symbol(row).name)
+			&& pure(body, body.operand(row, 0), scratch);
+
+	/** Whether a body of one block returns without doing anything: every row but its return is unobservable (`IrDeadPureValues.unobservableOpcode`). */
+	static function doesNothing(body:IrBody):Bool {
+		if (body.blockCount() != 1)
+			return false;
+		var terminator = body.terminatorRow(0), row = body.firstRow(0);
+		if (terminator < 0 || body.opcode(terminator) != IrOpcode.Return)
+			return false;
+		while (row >= 0) {
+			if (row != terminator && !IrDeadPureValues.unobservableOpcode(body.opcode(row)))
+				return false;
+			row = body.nextRow(row);
+		}
+		return true;
+	}
+
+	/** `fn` without its calls of `targets` whose result nothing uses; null when it has none. */
+	static function withoutCalls(fn:IrFunction, targets:Map<String, Bool>, scratch:IrPassScratch):Null<IrFunction> {
+		var body = fn.encodedBody();
+		if (!callsAny(body, targets))
+			return null;
+		var edited = body.thaw(), used = scratch.marked;
+		used.clear();
+		for (block in 0...edited.blockCount()) {
+			var row = edited.firstRow(block);
+			while (row >= 0) {
+				for (index in 0...edited.operandCount(row))
+					used.add(edited.operand(row, index));
+				row = edited.nextRow(row);
+			}
+		}
+		for (index in 0...edited.bindingCount())
+			used.add(edited.bindingValue(index));
+		for (block in 0...edited.blockCount()) {
+			var row = edited.firstRow(block);
+			while (row >= 0) {
+				var next = edited.nextRow(row), output = edited.output(row);
+				if (edited.opcode(row) == IrOpcode.Call && targets.exists(edited.symbol(row).name)
+					&& !(output.exists() && used.has(output)))
+					edited.removeRow(block, row);
+				row = next;
+			}
+		}
+		return IrFunction.ofOwnedBody(edited);
+	}
+
+	static function callsAny(body:IrBody, targets:Map<String, Bool>):Bool {
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (body.opcode(row) == IrOpcode.Call && targets.exists(body.symbol(row).name))
+					return true;
+				row = body.nextRow(row);
+			}
+		}
+		return false;
+	}
+
+	/** Whether only rows that observe nothing, call or throw compute `value`, arguments aside. */
+	static function pure(body:IrBody, value:IrValueId, scratch:IrPassScratch):Bool {
+		var seen = scratch.marked, pending = scratch.pendingIds;
+		seen.clear();
+		pending.resize(0);
+		seen.add(value);
+		pending.push(value);
+		while (pending.length > 0) {
+			var next = IrValueId.of(pending[pending.length - 1]);
+			pending.resize(pending.length - 1);
+			var row = body.definingRow(next);
+			if (row < 0)
+				continue;
+			if (!IrDeadPureValues.unobservableOpcode(body.opcode(row)))
+				return false;
+			for (index in 0...body.operandCount(row)) {
+				var operand = body.operand(row, index);
+				if (seen.add(operand))
+					pending.push(operand);
+			}
+		}
+		return true;
 	}
 
 	/**

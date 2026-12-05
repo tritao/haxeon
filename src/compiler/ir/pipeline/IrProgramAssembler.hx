@@ -29,7 +29,6 @@ import compiler.types.TypedAst.TypedNativeLayout;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrInstruction;
 import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.Ir.IrCNative;
 import compiler.ir.model.Ir.IrCNativeArgumentMode;
@@ -260,10 +259,11 @@ class IrProgramAssembler {
 		var calls =
 			[for (fn in functions.slice(0, bindingCount).concat(inits).concat(functions.slice(bindingCount))) fn.name];
 		// Made from names alone, it is made every build: a session keeps last build's while it is the same.
-		var bindings = new IrBuilder(), lastCall:Null<IrValue> = null;
+		// Returns no call's value, so a call the prune finds does nothing can go (`IrEntryPrune.run`).
+		var bindings = new IrBuilder();
 		for (name in calls)
-			lastCall = bindings.call(name, [], Void);
-		bindings.returnValue(lastCall);
+			bindings.call(name, [], Void);
+		bindings.returnValue(bindings.constVoid());
 		functions.unshift(new IrFunction("__init", [], Void, bindings.blocks, Ordinary));
 		return functions;
 	}
@@ -862,6 +862,7 @@ class IrProgramAssembler {
 			mapRuntimeNames:Map<String, Bool> = [];
 		program.prunedFunctions = removedByPrune;
 		program.stubbedFunctions = context.stubbed;
+		program.uninitializedGlobals = context.uninitialized;
 		program.reachedNatives = reachedNativesAfterPrune;
 		program.createdClasses = assembly.dispatchWalk == null ? null : assembly.dispatchWalk.createdClasses;
 		program.objects = objects == null ? [] : objects;

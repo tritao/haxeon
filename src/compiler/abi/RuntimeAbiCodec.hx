@@ -9,7 +9,7 @@ import haxe.io.BytesOutput;
 /** Strict deterministic persistence for the compiler's published runtime ABI. */
 class RuntimeAbiCodec {
 	static inline final MAGIC = "ABI";
-	static inline final VERSION = 2;
+	static inline final VERSION = 3;
 	static inline final MAX_ENTRIES = 0x100000;
 	static inline final MAX_STRING_BYTES = 0x1000000;
 
@@ -26,6 +26,7 @@ class RuntimeAbiCodec {
 		output.writeByte(descriptor.positional == null ? 0 : 1);
 		if (descriptor.positional != null)
 			writeMap(output, descriptor.positional);
+		writeMap(output, descriptor.uninitialized);
 		return output.getBytes();
 	}
 
@@ -36,14 +37,16 @@ class RuntimeAbiCodec {
 			if (input.readString(3) != MAGIC)
 				throw new InternalError("Invalid runtime ABI state");
 			var version = input.readByte();
-			if (version != 1 && version != VERSION)
+			if (version < 1 || version > VERSION)
 				throw new InternalError("Unsupported runtime ABI state version");
 			var functions = readMap(input, bytes.length),
 				objects = readMap(input, bytes.length),
 				interfaces = readMap(input, bytes.length),
 				enums = readMap(input, bytes.length),
 				globals = readMap(input, bytes.length), // Version 1 predates positional fingerprints; the planner then treats every group as renumbered.
-				positional = version == 1 || input.readByte() == 0 ? null : readMap(input, bytes.length);
+				positional = version == 1 || input.readByte() == 0 ? null : readMap(input, bytes.length),
+				// Before version 3 every module ran all its initializers.
+				uninitialized:Map<String, String> = version < 3 ? [] : readMap(input, bytes.length);
 			if (input.position != bytes.length)
 				throw new InternalError("Trailing runtime ABI state data");
 			return {
@@ -52,6 +55,7 @@ class RuntimeAbiCodec {
 				interfaces: interfaces,
 				enums: enums,
 				globals: globals,
+				uninitialized: uninitialized,
 				positional: positional
 			};
 		} catch (_:haxe.io.Eof) {

@@ -20,8 +20,14 @@ class IrDeadPureValues {
 			default: false;
 		};
 
-	/** On a body, in place; whether it removed anything. */
-	public static function runBody(body:IrBody, scratch:IrPassScratch):Bool {
+	/** Whether a row with this opcode observes nothing and at most allocates what it computes: an unused one is unobservable too. */
+	public static function unobservableOpcode(opcode:IrOpcode):Bool
+		return opcode == IrOpcode.ConstString || removableOpcode(opcode);
+
+	/** On a body, in place; whether it removed anything. With `allocations`, unused `unobservableOpcode` rows go as well. */
+	public static function runBody(body:IrBody, scratch:IrPassScratch, allocations = false):Bool {
+		inline function removable(opcode:IrOpcode):Bool
+			return allocations ? unobservableOpcode(opcode) : removableOpcode(opcode);
 		var live = scratch.marked, pending = scratch.pendingIds;
 		live.clear();
 		pending.resize(0);
@@ -35,7 +41,7 @@ class IrDeadPureValues {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (!removableOpcode(body.opcode(row)))
+				if (!removable(body.opcode(row)))
 					markOperands(row);
 				row = body.nextRow(row);
 			}
@@ -57,7 +63,7 @@ class IrDeadPureValues {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var next = body.nextRow(row), output = body.output(row);
-				if (output.exists() && !live.has(output) && removableOpcode(body.opcode(row))) {
+				if (output.exists() && !live.has(output) && removable(body.opcode(row))) {
 					body.removeRow(block, row);
 					removed = true;
 				}

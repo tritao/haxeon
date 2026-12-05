@@ -212,6 +212,7 @@ class LambdaAlignment {
 			interfaces: abi.interfaces,
 			enums: abi.enums,
 			globals: abi.globals,
+			uninitialized: abi.uninitialized,
 			positional: positional,
 			places: places,
 			sources: abi.sources

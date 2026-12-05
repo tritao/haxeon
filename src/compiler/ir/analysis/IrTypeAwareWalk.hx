@@ -51,6 +51,9 @@ typedef IrWalkResult = {
 
 	/** Names of the natives (`IrNative` and `IrCNative`) that reached code calls or takes as a closure. */
 	final calledNatives:Map<String, Bool>;
+
+	/** Names of the static fields reached code reads. */
+	final readGlobals:Map<String, Bool>;
 }
 
 /**
@@ -79,8 +82,8 @@ typedef IrClassDependencies = {
  *
  * `created` is deliberately coarse and only over-approximates: a type is created when a reached function constructs it (`NewObject`,
  * `MakeEnum`), converts to or from it dynamically (`ToDyn`, `SafeCast`), has it as the type of a value of a value class, passes it across a
- * called native's signature, stores it in a static field the code touches, or holds it in a field of a created class; and when a root
- * names it. A type that is only mentioned by an argument type is not created. Keeping more never miscompiles.
+ * called native's signature, reads it from a static field, or holds it in a field of a created class; and when a root names it. A store
+ * to a static creates nothing: the value stored was made by reached code, whose own rules created its type. A type that is only mentioned by an argument type is not created. Keeping more never miscompiles.
  */
 @:nullSafety(Strict)
 class IrTypeAwareWalk {
@@ -218,7 +221,8 @@ class IrTypeAwareWalk {
 			missingProviders: result.missingProviders.copy(),
 			providersReached: result.providersReached,
 			declarationOnly: result.declarationOnly.copy(),
-			calledNatives: result.calledNatives.copy()
+			calledNatives: result.calledNatives.copy(),
+			readGlobals: result.readGlobals.copy()
 		};
 
 	/** Whether two walks found the same, for `--check-reuse`. */
@@ -235,6 +239,7 @@ class IrTypeAwareWalk {
 		return same(left.reached, right.reached) && same(left.created, right.created)
 			&& same(left.createdClasses, right.createdClasses) && same(left.demanded, right.demanded)
 			&& same(left.declarationOnly, right.declarationOnly) && same(left.calledNatives, right.calledNatives)
+			&& same(left.readGlobals, right.readGlobals)
 			&& left.providersReached == right.providersReached
 			&& left.missingProviders.join("\n") == right.missingProviders.join("\n");
 	}
@@ -366,6 +371,7 @@ private class IrTypeAwareWalkState {
 	var providersReached:Int = 0;
 	final declarationOnly:Map<String, Bool> = [];
 	final calledNatives:Map<String, Bool> = [];
+	final readGlobals:Map<String, Bool> = [];
 
 	/** The summary a walk outside a session reads each function into, one after the other. */
 	final scratch = IrWalkSummary.scratch();
@@ -442,7 +448,8 @@ private class IrTypeAwareWalkState {
 			missingProviders: missing,
 			providersReached: providersReached,
 			declarationOnly: declarationOnly,
-			calledNatives: calledNatives
+			calledNatives: calledNatives,
+			readGlobals: readGlobals
 		};
 	}
 
@@ -505,7 +512,8 @@ private class IrTypeAwareWalkState {
 			reach(name, false);
 		for (type in summary.types)
 			create(IrTypeIds.type(type));
-		for (name in summary.globals) {
+		for (name in summary.readGlobals) {
+			readGlobals.set(name, true);
 			var type = staticTypes.get(name);
 			if (type != null)
 				create(type);
@@ -690,8 +698,8 @@ class IrWalkSummary {
 	/** The ids of the types made, converted to or from `Dyn`: `MakeEnum`, `ToDyn`, `SafeCast`. */
 	public final types:Array<Int> = [];
 
-	/** The static fields read or written. */
-	public final globals:Array<String> = [];
+	/** The static fields read. */
+	public final readGlobals:Array<String> = [];
 
 	/** The method calls: receiver class or interface, method, whether the receiver is an interface. */
 	public final siteTypes:Array<String> = [];
@@ -729,7 +737,7 @@ class IrWalkSummary {
 		staticClosures.resize(0);
 		instanceClosures.resize(0);
 		types.resize(0);
-		globals.resize(0);
+		readGlobals.resize(0);
 		siteTypes.resize(0);
 		siteMethods.resize(0);
 		siteInterfaces.resize(0);
@@ -768,8 +776,8 @@ class IrWalkSummary {
 						summary.types.push(IrTypeIds.id(value.type));
 					case SafeCast(output, _):
 						summary.types.push(IrTypeIds.id(output.type));
-					case GlobalGet(_, name), GlobalSet(name, _):
-						once(summary.globals, name);
+					case GlobalGet(_, name):
+						once(summary.readGlobals, name);
 					case MethodCall(_, object, method, _, _):
 						switch object.type {
 							case Obj(name):
@@ -813,8 +821,8 @@ class IrWalkSummary {
 						types.push(body.valueTypeId(body.operand(row, 0)));
 					case IrOpcode.SafeCast:
 						types.push(body.valueTypeId(output));
-					case IrOpcode.GlobalGet, IrOpcode.GlobalSet:
-						once(globals, body.symbol(row).name);
+					case IrOpcode.GlobalGet:
+						once(readGlobals, body.symbol(row).name);
 					case IrOpcode.MethodCall:
 						switch body.valueType(body.operand(row, 0)) {
 							case Obj(name):
@@ -866,7 +874,7 @@ class IrWalkSummary {
 			return IrObjectTools.sameNames(a, b);
 		if (!names(left.outputObjects, right.outputObjects) || !names(left.newObjects, right.newObjects)
 			|| !names(left.calls, right.calls) || !names(left.staticClosures, right.staticClosures)
-			|| !names(left.instanceClosures, right.instanceClosures) || !names(left.globals, right.globals)
+			|| !names(left.instanceClosures, right.instanceClosures) || !names(left.readGlobals, right.readGlobals)
 			|| !names(left.siteTypes, right.siteTypes) || !names(left.siteMethods, right.siteMethods)
 			|| left.siteInterfaces.length != right.siteInterfaces.length || !IrTypeIds.sameList(left.types, right.types)
 			|| left.intrinsics.length != right.intrinsics.length)

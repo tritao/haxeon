@@ -14,6 +14,12 @@ typedef RuntimeAbiDescriptor = {
 	final globals:Map<String, String>;
 
 	/**
+	 * The globals with an initializer the module does not run (`IrProgram.uninitializedGlobals`), with their type: a running
+	 * module never runs its initializers again, so a build that initializes one of them reloads it.
+	 */
+	final uninitialized:Map<String, String>;
+
+	/**
 	 * Code fingerprint of every positionally named function (`PositionalName`), which tells whether an edit moved those names onto
 	 * other functions (see `PatchPlanner.renumberedGroups`); null when the descriptor was persisted before builds recorded them.
 	 */
@@ -76,9 +82,13 @@ class RuntimeAbi {
 				declaration, enumText, IrDeclarationEquality.sameEnum));
 		}
 		var enums = table(names, texts, previous == null ? null : previous.enums);
-		var globals:Map<String, String> = [];
-		for (field in program.staticFields)
-			globals.set(field.name, typeKey(field.type));
+		var globals:Map<String, String> = [], uninitialized:Map<String, String> = [];
+		for (field in program.staticFields) {
+			var type = typeKey(field.type);
+			globals.set(field.name, type);
+			if (program.uninitializedGlobals.exists(field.name))
+				uninitialized.set(field.name, type);
+		}
 		var positional:Map<String, String> =
 			[for (name => fingerprint in program.positionalFingerprints) name => fingerprint],
 			places:Map<String, String> = [for (name => place in program.positionalPlaces) name => place];
@@ -88,6 +98,7 @@ class RuntimeAbi {
 			interfaces: interfaces,
 			enums: enums,
 			globals: sameOr(globals, previous == null ? null : previous.globals),
+			uninitialized: sameOr(uninitialized, previous == null ? null : previous.uninitialized),
 			positional: sameOr(positional, previous == null ? null : previous.positional),
 			places: sameOr(places, previous == null ? null : previous.places),
 			sources: sameOr(program.positionalSources, previous == null ? null : previous.sources)
