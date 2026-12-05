@@ -7,6 +7,8 @@ import compiler.backend.wasm.WasmValueLayout;
 import compiler.backend.wasm.WasmFlattenValueFields;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.MemoryContract.MemoryContractCodec;
+import compiler.ir.model.IrBody;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrArrayNatives;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
@@ -14,7 +16,7 @@ import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.Ir.IrCNative;
 import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.IrFunction;
-import compiler.ir.cfg.IrGraph;
+import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.verify.IrVerifier;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.passes.scalars.IrScalarReplacement;
@@ -137,14 +139,15 @@ class WasmGcModuleBuilder {
 			if (usedNatives.exists(native.name) && native.symbol == "structGetUtf8")
 				requiresLinearMemory = true;
 		for (fn in program.functions)
-			if (reachable.exists(fn.name))
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case MemoryLoad(_, _, _, _), MemoryStore(_, _, _):
-								requiresLinearMemory = true;
-							default:
-						}
+			if (reachable.exists(fn.name)) {
+				var body = fn.encodedBody();
+				for (row in body.rows())
+					switch body.opcode(row) {
+						case IrOpcode.MemoryLoad | IrOpcode.MemoryStore:
+							requiresLinearMemory = true;
+						default:
+					}
+			}
 
 		compiler.backend.wasm.WasmValueLaneRuntime.attach(program, reachable, usedNatives);
 
@@ -277,63 +280,43 @@ class WasmGcModuleBuilder {
 		}
 		// The generated query consumes a static-closure marker solely to identify its target. Resolve it after scalar ABI rewriting.
 		for (fn in program.functions) {
-			var markers:Map<Int, String> = [];
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case StaticClosure(output, target):
-							markers.set(output.id, target.name);
-						default:
-					}
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case Call(_, name, arguments) if (StringTools.startsWith(name.name, "$wasm:closure-receiver:")):
-							if (arguments.length != 2 || !markers.exists(arguments[1].id))
-								throw new InternalError('Missing static closure marker for $name');
-							var target = markers.get(arguments[1].id),
-								existing = gcContext.closureProbeQueryTargets.get(name.name);
-							if (existing != null && existing != target)
-								throw new InternalError('Conflicting closure adapter markers for $name');
-							gcContext.closureProbeQueryTargets.set(name.name, target);
-							gcContext.closureProbeTargets.set(target, true);
-						default:
-					}
+			var body = fn.encodedBody(), markers:Map<Int, String> = [];
+			for (row in body.rows())
+				if (body.opcode(row) == IrOpcode.StaticClosure)
+					markers.set(body.output(row), body.symbol(row).name);
+			for (row in body.rows())
+				if (body.opcode(row) == IrOpcode.Call) {
+					var name = body.symbol(row).name;
+					if (!StringTools.startsWith(name, "$wasm:closure-receiver:"))
+						continue;
+					if (body.operandCount(row) != 2 || !markers.exists(body.operand(row, 1)))
+						throw new InternalError('Missing static closure marker for $name');
+					var target = markers.get(body.operand(row, 1)),
+						existing = gcContext.closureProbeQueryTargets.get(name);
+					if (existing != null && existing != target)
+						throw new InternalError('Conflicting closure adapter markers for $name');
+					gcContext.closureProbeQueryTargets.set(name, target);
+					gcContext.closureProbeTargets.set(target, true);
+				}
 		}
 		// A marker may be elided only when its sole use is its matching receiver query.
 		for (fn in program.functions) {
-			var markers:Map<Int, String> = [], uses:Map<Int, Int> = [];
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case StaticClosure(output, target) if (gcContext.closureProbeTargets.exists(target.name)):
-							markers.set(output.id, target.name);
-						default:
-					}
-			for (block in fn.blocks) {
-				for (located in block.instructions)
-					for (input in compiler.ir.model.IrOperands.inputs(located.value))
-						if (markers.exists(input.id)) {
-							switch located.value {
-								case Call(_, name, arguments)
-									if (gcContext.closureProbeQueryTargets.get(name.name) == markers.get(input.id)
-									&& arguments.length == 2
-									&& arguments[1].id == input.id):
-								default:
-									throw new InternalError('Closure adapter marker escapes its receiver query in ${fn.name}');
-							}
-							uses.set(input.id, (uses.exists(input.id) ? uses.get(input.id) : 0) + 1);
-						}
-				if (block.terminator != null)
-					switch block.terminator.value {
-						case Return(value) | Throw(value)
-							| Rethrow(value) if (value != null && markers.exists(value.id)):
-							throw new InternalError('Closure adapter marker escapes its receiver query in ${fn.name}');
-						case Branch(condition, _, _), Switch(condition, _, _) if (markers.exists(condition.id)):
-							throw new InternalError('Closure adapter marker escapes its receiver query in ${fn.name}');
-						default:
-					}
-			}
+			var body = fn.encodedBody(), markers:Map<Int, String> = [], uses:Map<Int, Int> = [];
+			for (row in body.rows())
+				if (body.opcode(row) == IrOpcode.StaticClosure
+					&& gcContext.closureProbeTargets.exists(body.symbol(row).name))
+					markers.set(body.output(row), body.symbol(row).name);
+			for (row in body.rows())
+				for (index in 0...body.operandCount(row)) {
+					var input = body.operand(row, index);
+					if (!markers.exists(input))
+						continue;
+					// Only as the second operand of its own query, so never in a terminator or a phi.
+					if (body.opcode(row) != IrOpcode.Call || body.operandCount(row) != 2 || index != 1
+						|| gcContext.closureProbeQueryTargets.get(body.symbol(row).name) != markers.get(input))
+						throw new InternalError('Closure adapter marker escapes its receiver query in ${fn.name}');
+					uses.set(input, (uses.exists(input) ? uses.get(input) : 0) + 1);
+				}
 			for (id in markers.keys())
 				if (uses.get(id) != 1)
 					throw new InternalError('Closure adapter marker is not used exactly once in ${fn.name}');
@@ -526,59 +509,82 @@ class WasmGcModuleBuilder {
 		var declaredCNatives:Map<String, Bool> = [];
 		for (native in program.cNatives)
 			declaredCNatives.set(native.name, true);
+		var bodyGraph = new IrBodyGraph();
 		for (fn in program.functions) {
 			if (!reachable.exists(fn.name) || (fn.name == "__entry" && preferredEntry != "__entry"))
 				continue;
-			var graph = new IrGraph(fn);
-			for (blockId in graph.order)
-				for (located in graph.block(blockId).instructions)
-					switch located.value {
-						case Phi(_, _), ConstVoid(_), ConstInt(_, _), ConstFloat(_, _), ConstBool(_, _), ConstNull(_),
-							TypeValue(_, _), GlobalGet(_, _), TypeDescriptor(_, _),
-							GlobalSet(_, _), Add(_, _, _), Sub(_, _, _), Mul(_, _, _), Div(_, _, _), Mod(_, _, _),
-							BitAnd(_, _, _), BitXor(_, _, _),
-							BitOr(_, _, _), ShiftLeft(_, _, _), ShiftRight(_, _, _), UnsignedShiftRight(_, _, _),
-							Less(_, _, _), LessEqual(_, _, _),
-							Equal(_, _, _), NewObject(_, _), ValueInit(_), FieldGet(_, _, _), FieldSet(_, _, _),
-							ArrayGet(_, _, _), ArraySet(_, _, _),
-							ArraySize(_, _), IteratorNew(_, _), IteratorHasNext(_, _), IteratorNext(_, _),
-							MakeEnum(_, _, _, _), EnumIndex(_, _),
-							EnumField(_, _, _, _), IntToFloat(_, _), IntToInt64(_, _), Int64ToInt(_, _),
-							Int64ToFloat(_, _), FloatToInt(_, _), UnsignedLess(_, _, _), UnsignedLessEqual(_, _, _),
-							UnsignedDiv(_, _, _), UnsignedMod(_, _, _), UnsignedToFloat(_, _),
-							FloatToFloat(_, _), BeginTry(_, _, _), EndTry(_, _),
-							Catch(_):
-						case ConstString(_, _), StaticDataAddress(_, _), PointerOffset(_, _, _), MemoryLoad(_, _, _, _),
-							MemoryStore(_, _, _):
-						case ToDyn(_, _), SafeCast(_, _), ToVirtual(_, _), Upcast(_, _):
-						case Call(_, name, _)
-							if (name.name == WasmScalarAbi.RETURN_MARKER
-							|| name.name == WasmScalarAbi.RETHROW_MARKER
-							|| name.name == compiler.ir.names.IrReceiverCheck.NAME
-							|| name.name == compiler.ir.names.IrReferenceIdentity.NAME
-							|| compiler.ir.passes.scalars.IrScalarWordBits.matches(name.name)
-							|| name.name == compiler.ir.passes.values.IrValueLaneReference.PACK
-							|| name.name == compiler.ir.passes.values.IrValueLaneReference.UNPACK
-							|| declaredFunctions.exists(name.name)
-							|| isSupportedGcNative(program, name.name)):
-						case CNativeCall(_, name, _) if (declaredCNatives.exists(name)):
-						case StaticClosure(_,
-							name) if (declaredFunctions.exists(name.name) || isSupportedGcNative(program, name.name)):
-						case InstanceClosure(_, name, receiver)
-							if (declaredFunctions.exists(name.name)
-							&& (isObjectReference(receiver.type) || isVirtualReference(receiver.type)
-							|| (switch (receiver.type) {
-								case Dyn: true;
-								default: false;
-							}))):
-						case CallClosure(_, closure, _) if (isFunctionType(closure.type)):
-						case MethodCall(_, receiver, _, _,
-							_) if (isObjectReference(receiver.type) || isVirtualReference(receiver.type)):
-						default:
-							throw new InternalError('Wasm GC lowering does not support instruction ${Std.string(located.value)} in "${fn.name}" yet');
-					}
+			var body = fn.encodedBody(), graph = bodyGraph.reset(body);
+			for (id in graph.order) {
+				var block = body.blockIndex(id), row = body.firstRow(block);
+				while (row >= 0) {
+					if (!body.opcode(row).isTerminator() && !supportedRow(program, body, row, declaredFunctions,
+						declaredCNatives))
+						throw new InternalError('Wasm GC lowering does not support ${body.opcode(row).name()} '
+							+ '${rowTarget(body, row)}in "${fn.name}" yet');
+					row = body.nextRow(row);
+				}
+			}
 		}
 	}
+
+	/** Whether the Wasm GC lowering handles row `row` of `body`. */
+	static function supportedRow(program:IrProgram, body:IrBody, row:Int, declaredFunctions:Map<String, Bool>,
+			declaredCNatives:Map<String, Bool>):Bool
+		return switch body.opcode(row) {
+			case IrOpcode.Phi | IrOpcode.ConstVoid | IrOpcode.ConstInt | IrOpcode.ConstFloat | IrOpcode.ConstBool
+				| IrOpcode.ConstNull | IrOpcode.TypeValue | IrOpcode.GlobalGet | IrOpcode.TypeDescriptor
+				| IrOpcode.GlobalSet
+				| IrOpcode.Add | IrOpcode.Sub | IrOpcode.Mul | IrOpcode.Div | IrOpcode.Mod | IrOpcode.BitAnd
+				| IrOpcode.BitXor
+				| IrOpcode.BitOr | IrOpcode.ShiftLeft | IrOpcode.ShiftRight | IrOpcode.UnsignedShiftRight
+				| IrOpcode.Less
+				| IrOpcode.LessEqual | IrOpcode.Equal | IrOpcode.NewObject | IrOpcode.ValueInit | IrOpcode.FieldGet
+				| IrOpcode.FieldSet | IrOpcode.ArrayGet | IrOpcode.ArraySet | IrOpcode.ArraySize | IrOpcode.IteratorNew
+				| IrOpcode.IteratorHasNext | IrOpcode.IteratorNext | IrOpcode.MakeEnum | IrOpcode.EnumIndex
+				| IrOpcode.EnumField | IrOpcode.IntToFloat | IrOpcode.IntToInt64 | IrOpcode.Int64ToInt
+				| IrOpcode.Int64ToFloat
+				| IrOpcode.FloatToInt | IrOpcode.UnsignedLess | IrOpcode.UnsignedLessEqual | IrOpcode.UnsignedDiv
+				| IrOpcode.UnsignedMod | IrOpcode.UnsignedToFloat | IrOpcode.FloatToFloat | IrOpcode.BeginTry
+				| IrOpcode.EndTry | IrOpcode.Catch | IrOpcode.ConstString | IrOpcode.StaticDataAddress
+				| IrOpcode.PointerOffset | IrOpcode.MemoryLoad | IrOpcode.MemoryStore | IrOpcode.ToDyn
+				| IrOpcode.SafeCast
+				| IrOpcode.ToVirtual | IrOpcode.Upcast:
+				true;
+			case IrOpcode.Call:
+				var name = body.symbol(row).name;
+				name == WasmScalarAbi.RETURN_MARKER || name == WasmScalarAbi.RETHROW_MARKER
+					|| name == compiler.ir.names.IrReceiverCheck.NAME
+					|| name == compiler.ir.names.IrReferenceIdentity.NAME
+					|| compiler.ir.passes.scalars.IrScalarWordBits.matches(name)
+					|| name == compiler.ir.passes.values.IrValueLaneReference.PACK
+					|| name == compiler.ir.passes.values.IrValueLaneReference.UNPACK || declaredFunctions.exists(name)
+					|| isSupportedGcNative(program, name);
+			case IrOpcode.CNativeCall:
+				declaredCNatives.exists(body.symbol(row).name);
+			case IrOpcode.StaticClosure:
+				var name = body.symbol(row).name;
+				declaredFunctions.exists(name) || isSupportedGcNative(program, name);
+			case IrOpcode.InstanceClosure:
+				var receiver = body.valueType(body.operand(row, 0));
+				declaredFunctions.exists(body.symbol(row).name)
+					&& (isObjectReference(receiver) || isVirtualReference(receiver) || receiver.match(Dyn));
+			case IrOpcode.CallClosure:
+				isFunctionType(body.valueType(body.operand(row, 0)));
+			case IrOpcode.MethodCall:
+				var receiver = body.valueType(body.operand(row, 0));
+				isObjectReference(receiver) || isVirtualReference(receiver);
+			default:
+				false;
+		};
+
+	/** The symbol an unsupported row names, followed by a space, for its message. */
+	static function rowTarget(body:IrBody, row:Int):String
+		return switch body.opcode(row) {
+			case IrOpcode.Call | IrOpcode.CNativeCall | IrOpcode.StaticClosure | IrOpcode.InstanceClosure
+				| IrOpcode.MethodCall:
+				'${body.symbol(row).name} ';
+			default: "";
+		};
 
 	static function isObjectReference(type:IrType):Bool
 		return switch type {
@@ -804,14 +810,12 @@ class WasmGcModuleBuilder {
 		// Inline runtime calls also need real functions when their addresses escape.
 		// Keep aliases under their declared names while lowering their ABI symbols.
 		var addressed:Map<String, Bool> = [];
-		for (fn in program.functions)
-			for (block in fn.blocks)
-				for (instruction in block.instructions)
-					switch instruction.value {
-						case StaticClosure(_, name):
-							addressed.set(name.name, true);
-						default:
-					}
+		for (fn in program.functions) {
+			var body = fn.encodedBody();
+			for (row in body.rows())
+				if (body.opcode(row) == IrOpcode.StaticClosure)
+					addressed.set(body.symbol(row).name, true);
+		}
 		for (native in program.natives)
 			if (used.exists(native.name)
 				&& !functions.exists(native.name)
@@ -1044,33 +1048,41 @@ class WasmGcModuleBuilder {
 	static function addGcMapProjectionFunctions(module:WasmModule, functions:Map<String, Int>, plan:WasmGcTypePlan,
 			program:IrProgram,
 			reachable:Map<String, Bool>):Void {
+		var bodyGraph = new IrBodyGraph();
 		for (fn in program.functions) {
 			if (!reachable.exists(fn.name))
 				continue;
-			var graph = new IrGraph(fn);
-			for (blockId in graph.order)
-				for (located in graph.block(blockId).instructions)
-					switch located.value {
-						case Call(output, name, _) if ((switch (output.type) {
-							case Void: false;
-							default: true;
-						})): var parts = WasmModuleSupport.mapNativeParts(name.name);
-						if (parts != null && (parts.operation == "keys" || parts.operation == "values")) {
-							var native:Null<IrNative> = null;
-							for (candidate in program.natives)
-								if (candidate.name == name.name)
-									native = candidate;
-							if (native == null)
-								throw new InternalError('Wasm GC map projection "$name" has no runtime declaration');
-							var projectionName = WasmGcMaps.projectionName(name.name, output.type);
-							if (!functions.exists(projectionName))
-								functions.set(projectionName,
-									WasmGcMaps.addProjectionForCall(module, plan, native, parts.mapName,
-									parts.operation, output.type));
-						}
-						default:
-					}
+			var body = fn.encodedBody(), graph = bodyGraph.reset(body);
+			for (id in graph.order) {
+				var row = body.firstRow(body.blockIndex(id));
+				while (row >= 0) {
+					var output = body.output(row);
+					if (body.opcode(row) == IrOpcode.Call && output.exists() && !body.valueType(output).match(Void))
+						addMapProjection(module, functions, plan, program, body.symbol(row).name,
+							body.valueType(output));
+					row = body.nextRow(row);
+				}
+			}
 		}
+	}
+
+	/** The projection function a call of the map native `name` returning `result` needs, when it is a keys or values call. */
+	static function addMapProjection(module:WasmModule, functions:Map<String, Int>, plan:WasmGcTypePlan,
+			program:IrProgram,
+			name:String, result:IrType):Void {
+		var parts = WasmModuleSupport.mapNativeParts(name);
+		if (parts == null || (parts.operation != "keys" && parts.operation != "values"))
+			return;
+		var native:Null<IrNative> = null;
+		for (candidate in program.natives)
+			if (candidate.name == name)
+				native = candidate;
+		if (native == null)
+			throw new InternalError('Wasm GC map projection "$name" has no runtime declaration');
+		var projectionName = WasmGcMaps.projectionName(name, result);
+		if (!functions.exists(projectionName))
+			functions.set(projectionName,
+				WasmGcMaps.addProjectionForCall(module, plan, native, parts.mapName, parts.operation, result));
 	}
 
 	static function validateGcPointerLength(pointer:IrCNative, length:IrCNative):Void {
@@ -1277,19 +1289,20 @@ class WasmGcModuleBuilder {
 	static function collectGcClosureTypes(module:WasmModule, plan:WasmGcTypePlan,
 			program:IrProgram):Map<String, WasmClosureTypes> {
 		var result:Map<String, WasmClosureTypes> = [];
-		for (fn in program.functions)
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case CallClosure(_, closure, _):
-							// Any closure may be an adapter (WasmGcClosureAdapters), which is an instance closure.
-							recordGcClosureType(module, plan, result, closure.type, true);
-						case StaticClosure(output, _):
-							recordGcClosureType(module, plan, result, output.type, false);
-						case InstanceClosure(output, _, _):
-							recordGcClosureType(module, plan, result, output.type, true);
-						default:
-					}
+		for (fn in program.functions) {
+			var body = fn.encodedBody();
+			for (row in body.rows())
+				switch body.opcode(row) {
+					case IrOpcode.CallClosure:
+						// Any closure may be an adapter (WasmGcClosureAdapters), which is an instance closure.
+						recordGcClosureType(module, plan, result, body.valueType(body.operand(row, 0)), true);
+					case IrOpcode.StaticClosure:
+						recordGcClosureType(module, plan, result, body.valueType(body.output(row)), false);
+					case IrOpcode.InstanceClosure:
+						recordGcClosureType(module, plan, result, body.valueType(body.output(row)), true);
+					default:
+				}
+		}
 		return result;
 	}
 
@@ -1321,14 +1334,12 @@ class WasmGcModuleBuilder {
 			reachable:Map<String, Bool>):Void {
 		var targets:Map<String, Bool> = [];
 		for (fn in program.functions)
-			if (reachable.exists(fn.name))
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case InstanceClosure(_, target, _):
-								targets.set(target.name, true);
-							default:
-						}
+			if (reachable.exists(fn.name)) {
+				var body = fn.encodedBody();
+				for (row in body.rows())
+					if (body.opcode(row) == IrOpcode.InstanceClosure)
+						targets.set(body.symbol(row).name, true);
+			}
 		var names = [for (name in targets.keys()) name];
 		names.sort(Reflect.compare);
 		for (targetName in names) {
@@ -1390,27 +1401,18 @@ class WasmGcModuleBuilder {
 					result.set(native.pointerRelease, true);
 		for (fn in program.functions)
 			if (reachable.exists(fn.name)) {
-				var strings:Map<Int, String> = [];
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case ConstString(output, value):
-								strings.set(output.id, value);
-							case _:
-						}
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case Call(_, name,
-								arguments) if (runtimeNativeSymbol(program, name.name)
-								== "native_pointer_owned_from_slot"):
-								if (arguments.length == 7) {
-									var release = strings.get(arguments[5].id);
-									if (release != null && release != "")
-										result.set(release, true);
-								}
-							case _:
-						}
+				var body = fn.encodedBody(), strings:Map<Int, String> = [];
+				for (row in body.rows())
+					if (body.opcode(row) == IrOpcode.ConstString)
+						strings.set(body.output(row), body.string(row));
+				for (row in body.rows())
+					if (body.opcode(row) == IrOpcode.Call && body.operandCount(row) == 7
+						&& runtimeNativeSymbol(program, body.symbol(row).name) == "native_pointer_owned_from_slot") {
+						// The release symbol is the sixth argument, a constant string.
+						var release = strings.get(body.operand(row, 5));
+						if (release != null && release != "")
+							result.set(release, true);
+					}
 			}
 		return result;
 	}
