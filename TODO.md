@@ -431,6 +431,14 @@ The Haxe code Haxeon rejects or runs differently is listed in
 Planned in this order unless noted. Timings so far were taken on a loaded
 machine; re-measure on a quiet one before acting on a ratio.
 
+- **Intermittent SIGSEGV in the CLI's stderr-forwarding thread.** Once in three
+  runs, `haxeon lint --only missing-import FILE` crashed while the CLI rebuilt
+  the `LintMain` tool: `SIGSEGV` in `std.io.Stdio.stderr` (`Stdio.hx:54`),
+  called from the lambda `tools.dev.ToolArtifacts.runForwardingToStderr`
+  creates (`Sys.hx:281`), run on a `std.thread.Thread`. The retries passed. The
+  likely cause is the forwarding thread's first use of `Stdio.stderr` racing the
+  main thread's initialisation of it. Reproduce by looping a tool rebuild,
+  with the tool's sources touched between runs.
 - **Drop the shared host heap once the web uses wasm-gc.** On the web,
   NativeKit's Emscripten host and Haxeon's `wasm32` guest share one linear
   memory, so the host's `malloc` is replaced by dlmalloc confined to a fixed
