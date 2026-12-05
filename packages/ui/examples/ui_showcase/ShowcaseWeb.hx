@@ -1,67 +1,42 @@
 import haxe.CallStack;
 import haxeon.platform.BindingError;
-import haxeon.platform.SurfaceFrame;
-import haxeon.platform.event.EventSubscription;
 import haxeon.ui.FontCollection;
-import haxeon.ui.FrameInfo;
-import haxeon.ui.LayoutFrame;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.UiContext;
-import haxeon.ui.host.UiApplication;
 import haxeon.ui.host.UiHost;
-import haxeon.ui.host.UiHostContext;
 import haxeon.ui.host.UiHostOptions;
 import haxeon.wasm.HaxeonHost;
 import nativekit.ffi.NativeKitTypes;
 
-private enum ShowcaseBenchmark:Int {
-	None = -1;
-	Full = 0;
-	Static = 1;
-	TextHeavy = 2;
-	Editing = 3;
-}
+/** The showcase in the browser: the page configures it, then `main` runs `ShowcaseApp` in the page's canvas. */
+class ShowcaseWeb {
+	static var configuration:Null<ShowcaseConfig>;
+	static var width = 1200;
+	static var height = 800;
+	static var active:Null<ShowcaseApp>;
 
-private typedef ShowcaseOptions = {
-	final width:Int;
-	final height:Int;
-	final graphics:Bool;
-	final visualCase:Int;
-	final benchmark:ShowcaseBenchmark;
-}
-
-/** The UI Explorer and Graphics Lab share a window, fonts, and frame transaction. */
-class ShowcaseWeb implements UiFrameApplication {
-	static var configuration:Null<ShowcaseOptions>;
-	static var active:Null<ShowcaseWeb>;
-
-	final host:DesktopUiHostContext;
-	final config:ShowcaseOptions;
-	final explorer:UiExplorer;
-	final input:EventSubscription;
-	var graphics:Null<Showcase>;
-	var renderCount = 0;
-	var startedAt:Null<Float>;
-
+	/** Called by the page before `main`: the canvas size, the lab (`mode` 1) or the explorer, a visual case, a benchmark. */
 	public static function configure(width:Int, height:Int, mode:Int, visualCase:Int, benchmark:Int):Void {
 		var chosen = ShowcaseBenchmark.fromRaw(benchmark);
 		if (width <= 0 || height <= 0 || mode < 0 || mode > 1 || visualCase < -1 || visualCase > 34
 			|| chosen == null || active != null)
 			throw BindingError.invalidArgument("ShowcaseWeb.configure", "Invalid showcase configuration");
-		configuration = {
-			width: width, height: height, graphics: mode == 1 || chosen != ShowcaseBenchmark.None,
-			visualCase: visualCase, benchmark: chosen
-		};
+		ShowcaseWeb.width = width;
+		ShowcaseWeb.height = height;
+		configuration = new ShowcaseConfig(mode == 1 || chosen != ShowcaseBenchmark.None, Interactive, visualCase,
+			startOptions(), chosen, "WEBGL2 · WASM", false);
 	}
 
+	/** The start options web_shell.html takes from its URL and the browser, passed as the module's arguments. */
+	static function startOptions():Array<String>
+		return [for (index in 0...HaxeonHost.argument_count()) HaxeonHost.argument(index)];
+
 	public static function main():Void {
-		var config = configuration ?? {
-			width:1200, height:800, graphics:false, visualCase:-1, benchmark:None
-		};
+		var config = configuration ?? new ShowcaseConfig(false, Interactive, -1, startOptions(), None,
+			"WEBGL2 · WASM", false);
 		var options = new UiHostOptions();
 		options.title = "Haxeon UI Explorer";
-		options.width = config.width;
-		options.height = config.height;
+		options.width = width;
+		options.height = height;
 		options.eventQueueCapacity = 64;
 		options.fonts = [
 			new UiFontAsset("IBMPlexSansArabic-Regular", "assets/IBMPlexSansArabic-Regular.ttf", FontFamily.Default),
@@ -71,7 +46,11 @@ class ShowcaseWeb implements UiFrameApplication {
 		];
 		options.onError = reportException;
 		try {
-			UiHost.run(context -> new ShowcaseWeb(cast context, config), options);
+			UiHost.run(context -> {
+				var app = new ShowcaseApp(cast context, config);
+				active = app;
+				return app;
+			}, options);
 		} catch (error:haxe.Exception) {
 			reportException(error);
 			throw error;
@@ -83,91 +62,15 @@ class ShowcaseWeb implements UiFrameApplication {
 			CallStack.toString(error.stack), error.toString());
 	}
 
-	function new(host:DesktopUiHostContext, config:ShowcaseOptions) {
-		this.host = host;
-		this.config = config;
-		explorer = new UiExplorer(host.fonts, "WEBGL2 · WASM", null, null, null, false);
-		var opened = false;
-		defer if (!opened) dispose();
-		// The start options web_shell.html takes from its URL and the browser, passed as the module's arguments; a visual case
-		// then sets its own state.
-		for (index in 0...HaxeonHost.argument_count()) {
-			var argument = HaxeonHost.argument(index);
-			if (!explorer.applyStartOption(argument))
-				throw BindingError.invalidArgument("ShowcaseWeb", 'Unknown or invalid argument $argument');
-		}
-		if (config.visualCase >= 0 && !explorer.setVisualCase(config.visualCase))
-			throw BindingError.invalidArgument("ShowcaseWeb", "UI Explorer rejected the visual case");
-		// The page shows the lab or the explorer, chosen by its URL; it never switches between them.
-		if (config.graphics) openGraphics();
-		input = host.events.listen(event -> {
-			var lab = graphics;
-			switch event {
-				case PointerMove(source, x, y) if (lab != null && matches(source)):
-					lab.updatePointer(x, y);
-					host.requestFrame();
-				case PointerButton(source, _, action, _, x, y) if (lab != null && matches(source)):
-					lab.pointerButton(x, y, action == InputAction.Press);
-					host.requestFrame();
-				case _:
-			}
-		});
-		active = this;
-		opened = true;
-	}
-
-	function matches(source:Handle):Bool
-		return source.rawValue == host.window.rawValue || source.rawValue == host.surface.rawValue;
-
-	function openGraphics():Void {
-		if (graphics != null) return;
-		var text:Null<String> = null;
-		if (config.benchmark == TextHeavy) {
-			var repeated = new StringBuf();
-			for (_ in 0...8)
-				repeated.add("NativeKit — مرحبا — שלום — こんにちは 👋 · ");
-			text = repeated.toString();
-		}
-		var lab = new Showcase(host.fonts, text, false);
-		if (config.benchmark == Static) lab.setBenchmarkAnimation(false);
-		graphics = lab;
-		startedAt = null;
-		renderCount = 0;
-		host.requestFrame();
-	}
-
-	public function context():UiContext return explorer.hostContext();
-
-	public function submit(frame:LayoutFrame):RenderNode
-		return explorer.submitHostFrame(frame);
-
-	public function submitFrame(frame:SurfaceFrame, info:FrameInfo, timeSeconds:Float):Bool {
-		var lab = graphics;
-		if (lab == null) return false;
-		if (config.benchmark == Editing) lab.benchmarkTextEdit(renderCount);
-		if (startedAt == null) startedAt = timeSeconds;
-		var elapsed = (timeSeconds - startedAt).max(0.0);
-		lab.encodeFrame(elapsed, info.logicalWidth, info.logicalHeight, info.framebufferWidth,
-			info.framebufferHeight, info.pixelScale, false);
-		lab.submitFrame(frame, info);
-		renderCount++;
-		host.requestFrame();
-		return true;
-	}
-
-	public function dispose():Void {
-		if (active == this) active = null;
-		defer explorer.dispose();
-		defer if (graphics != null) graphics.dispose();
-		if (input != null) input.dispose();
-	}
-
+	/** The lab's caret offset, for the page's text tests; -1 without the lab. */
 	public static function caretOffset():Int
-		return active == null || active.graphics == null ? -1 : active.graphics.caretOffset();
+		return active == null ? -1 : active.caretOffset();
 
+	/** The lab caret's affinity; -1 without the lab. */
 	public static function caretAffinity():Int
-		return active == null || active.graphics == null ? -1 : active.graphics.caretAffinity();
+		return active == null ? -1 : active.caretAffinity();
 
+	/** The lab caret's direction; -1 without the lab. */
 	public static function caretDirection():Int
-		return active == null || active.graphics == null ? -1 : active.graphics.caretDirection();
+		return active == null ? -1 : active.caretDirection();
 }

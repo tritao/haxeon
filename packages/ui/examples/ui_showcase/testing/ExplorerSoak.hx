@@ -2,6 +2,7 @@ package testing;
 
 import ExplorerCatalog;
 import NativeKitUI;
+import haxeon.ui.Renderer.RendererStats;
 import haxeon.ui.core.UiEvent.UiModifier;
 import haxeon.ui.core.UiKey;
 import std.io.Stdio;
@@ -121,15 +122,13 @@ class ExplorerSoak {
 	 * and it is counted apart. With HAXEON_UI_SOAK_CENSUS set, the runtime's census also prints the live Haxe bytes by
 	 * type, owner and root path to stderr, with these counts.
 	 */
-	public static function measure(explorer:UiExplorer, label:String):SoakMemory {
-		var result = NativeKitUI.nkui_renderer_get_stats(@:privateAccess explorer.renderer.value);
-		var stats = result.out_stats;
+	public static function measure(stats:RendererStats, label:String):SoakMemory {
 		inline function n(value:haxe.Int64):Float return haxe.Int64.toFloat(value);
-		var cached = n(stats.get_cache_resources());
-		var resources = n(stats.get_resource_creations()) - n(stats.get_resource_destructions());
-		var reading = new SoakMemory(n(stats.get_surface_targets_live()), resources - cached, cached,
-			n(Collector.allocatedBytes()), n(Collector.allocations()), n(stats.get_image_bytes()),
-			n(stats.get_render_target_bytes()));
+		var cached = n(stats.cacheResources);
+		var resources = n(stats.resourceCreations) - n(stats.resourceDestructions);
+		var reading = new SoakMemory(n(stats.surfaceTargetsLive), resources - cached, cached,
+			n(Collector.allocatedBytes()), n(Collector.allocations()), n(stats.imageBytes),
+			n(stats.renderTargetBytes));
 		if (Environment.variable("HAXEON_UI_SOAK_CENSUS") != null) {
 			Collector.printLiveCensus(label);
 			_ = Stdio.stderr().writeText('census $label renderer $reading\n');

@@ -1,7 +1,6 @@
 import haxeon.ui.Paint.SolidPaint;
 import haxeon.ui.TextLayout.TextPosition;
 
-import haxeon.platform.Surface;
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
 import haxeon.ui.DisplayList;
@@ -161,7 +160,7 @@ class Showcase implements Disposable {
 
 	/** Uses the host fonts or takes ownership of a dedicated collection. */
 	@:allow(ShowcaseDesktop)
-	@:allow(ShowcaseWeb)
+	@:allow(ShowcaseApp)
 	function new(fonts:FontCollection, ?multilingualText:String, ownsFonts:Bool = true) {
 		this.ownsFonts = ownsFonts;
 		benchmarkBaseText = multilingualText == null ? "NativeKit — مرحبا — שלום — こんにちは 👋" : multilingualText;
@@ -642,16 +641,7 @@ class Showcase implements Disposable {
 			replacedCaret.dispose();
 	}
 
-	public function render(surface:Surface, logicalWidth:Float, logicalHeight:Float,
-			framebufferWidth:Int, framebufferHeight:Int, pixelScale:Float):Void {
-		frameInfo.set(logicalWidth, logicalHeight, framebufferWidth, framebufferHeight,
-			pixelScale);
-		// One frame for both: the canvas and the layout over it are its steps, presented once. Rendering each on its
-		// own presents twice, which a Metal drawable does not allow.
-		submitFrame(surface.acquireFrame(), frameInfo);
-	}
-
-	@:allow(ShowcaseWeb)
+	@:allow(ShowcaseApp)
 	function submitFrame(frame:haxeon.platform.SurfaceFrame, info:FrameInfo):Void {
 		var canvasStep = renderer.frameStep(list, frame, info, false);
 		defer canvasStep.dispose();

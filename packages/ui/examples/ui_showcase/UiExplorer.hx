@@ -87,11 +87,8 @@ class UiExplorer implements Disposable {
 
 	final context:UiContext;
 	final state:ExplorerState;
-	final renderer:Renderer;
 	final fonts:FontCollection;
 	final ownsFonts:Bool;
-	final frame:LayoutFrame;
-	final frameInfo:FrameInfo;
 	final platformLabel:String;
 	final onOpenWindowDemo:Null<Void->Bool>;
 	final onThemeChanged:Null<Bool->Void>;
@@ -104,9 +101,7 @@ class UiExplorer implements Disposable {
 	final demoLoadedImage:Image;
 	final demoPixelLinear:Image;
 	final demoPixelNearest:Image;
-	var nativeSurface:Null<Surface>;
 	var nativeWindow:Null<Window>;
-	var binding:Null<UiSurfaceBinding>;
 	var webView:Null<WebView>;
 	var webViewAttempted:Bool = false;
 	var webViewSupported:Bool = false;
@@ -117,10 +112,6 @@ class UiExplorer implements Disposable {
 	var webViewHeight:Int = -1;
 	var width:Float;
 	var height:Float;
-	var framebufferWidth:Int;
-	var framebufferHeight:Int;
-	var pixelScale:Float;
-	var previousTime:Float = -1.0;
 	var frames:Int = 0;
 	var diagnosticStage:Int = 0;
 
@@ -140,14 +131,8 @@ class UiExplorer implements Disposable {
 		context.buildContext.styleSheet.rule(StyleSelector.key("retained-layer"), [
 			StyleValue.opacity(0.86)
 		]);
-		renderer = Renderer.create();
 		width = INITIAL_WIDTH;
 		height = INITIAL_HEIGHT;
-		framebufferWidth = INITIAL_WIDTH;
-		framebufferHeight = INITIAL_HEIGHT;
-		pixelScale = 1.0;
-		frame = new LayoutFrame(width, height);
-		frameInfo = new FrameInfo(width, height, framebufferWidth, framebufferHeight, pixelScale);
 		listView = ListsPage.createListView(this);
 		tweenController = new AnimationController(context.animations, value -> {
 			state.gestures.tweenValue = value;
@@ -165,23 +150,14 @@ class UiExplorer implements Disposable {
 		DecorationsPage.installStyles(this);
 	}
 
-	/**
-	 * Connects the explorer to the desktop window and surface it draws in, and the pump that feeds them: input,
-	 * clipboard, text editing, accessibility, window chrome and the web view page all go through this connection.
-	 */
 	/** Turns on the UI's checks and cost reports that `diagnostics` asks for. */
 	public function diagnose(diagnostics:UiDiagnostics):Void
 		context.diagnose(diagnostics);
 
-	public function connect(window:Window, surface:Surface, events:EventPump):Void {
-		if (binding != null)
-			throw "The explorer is already connected to a window";
-		nativeSurface = surface;
+	/** Gives the web view page the desktop window it opens its view in, where the platform has web views. */
+	public function attachWindow(window:Window):Void {
 		nativeWindow = window;
 		webViewSupported = supportsCapability(Capabilities.webview());
-		binding = UiSurfaceBinding.attach(context, window, surface, events);
-		if (supportsNativeAccessibility())
-			context.updateAccessibility(surface);
 	}
 
 	/** Opens the separate desktop window used by the custom-chrome showcase page. */
@@ -221,23 +197,9 @@ class UiExplorer implements Disposable {
 	public function currentTheme():Theme
 		return makeTheme(state.lightTheme);
 
-	function supportsNativeAccessibility():Bool
-		return supportsCapability(Capabilities.accessibility());
-
 	function supportsCapability(capability:haxe.Int64):Bool
 		return haxe.Int64.compare(haxe.Int64.and(NativeKit.nk_get_capabilities(), capability),
 			haxe.Int64.ofInt(0)) != 0;
-
-	public function setViewport(width:Float, height:Float, framebufferWidth:Int,
-			framebufferHeight:Int, pixelScale:Float):Void {
-		if (width <= 0.0 || height <= 0.0 || framebufferWidth <= 0 || framebufferHeight <= 0 || pixelScale <= 0.0)
-			return;
-		this.width = width;
-		this.height = height;
-		this.framebufferWidth = framebufferWidth;
-		this.framebufferHeight = framebufferHeight;
-		this.pixelScale = pixelScale;
-	}
 
 	/** Selects a page/overlay sequence for deterministic desktop smoke coverage. */
 	public function setSmokeFrame(frame:Int):Void {
@@ -304,40 +266,7 @@ class UiExplorer implements Disposable {
 		return ExplorerVisualCases.apply(this, caseId);
 	}
 
-	public function render(timeSeconds:Float):Void {
-		var surface = nativeSurface;
-		if (surface == null)
-			throw "Connect the explorer to a window before rendering it";
-		diagnosticStage = 1;
-		frame.setViewport(width, height);
-		frame.deltaSeconds = previousTime < 0.0 ? 1.0 / TARGET_FPS : (timeSeconds - previousTime).clamp(0.0, 0.1);
-		previousTime = timeSeconds;
-		frameInfo.set(width, height, framebufferWidth, framebufferHeight, pixelScale);
-		diagnosticStage = 2;
-		diagnosticStage = 3;
-		try {
-			submitRoot(frame);
-		} catch (error:Dynamic) {
-			diagnosticStage = 10 + context.getDiagnosticStage();
-			throw error;
-		}
-		ExplorerFocusSequence.applyAfterSubmit(this);
-		applySmokeSelectState();
-		syncWebView();
-		// Last, once what follows a submission (focus, the smoke test's select) has moved what the readings show.
-		sampleLiveReadings();
-		diagnosticStage = 5;
-		try {
-			context.render(renderer, surface, frameInfo);
-		} catch (error:Dynamic) {
-			diagnosticStage = 30 + context.getDiagnosticStage();
-			throw error;
-		}
-		frames++;
-		diagnosticStage = 0;
-	}
-
-	/** Shared-host application hooks; rendering remains owned by UiHostRuntime. */
+	/** The context the host renders. */
 	public function hostContext():UiContext return context;
 
 	public function submitHostFrame(hostFrame:LayoutFrame):haxeon.ui.core.RenderNode {
@@ -346,7 +275,7 @@ class UiExplorer implements Disposable {
 		diagnosticStage = 3;
 		var submitted = submitRoot(hostFrame);
 		ExplorerFocusSequence.applyAfterSubmit(this);
-		applySmokeSelectState();
+		submitted = applySmokeSelectState(hostFrame) ?? submitted;
 		syncWebView();
 		// Last, once what follows a submission (focus, the smoke test's select) has moved what the readings show.
 		sampleLiveReadings();
@@ -360,19 +289,13 @@ class UiExplorer implements Disposable {
 			webView.dispose();
 			webView = null;
 		}
-		if (binding != null) {
-			binding.dispose();
-			binding = null;
-		}
 		context.dispose();
-		renderer.dispose();
 		demoNineSliceImage.dispose();
 		demoPixelNearest.dispose();
 		demoPixelLinear.dispose();
 		demoLoadedImage.dispose();
 		demoOverlayImage.dispose();
 		demoImage.dispose();
-		nativeSurface = null;
 		nativeWindow = null;
 		if (ownsFonts) fonts.dispose();
 	}
@@ -549,24 +472,30 @@ class UiExplorer implements Disposable {
 	public function getDiagnosticStage():Int
 		return diagnosticStage;
 
-	function applySmokeSelectState():Void {
+	/**
+	 * Opens or closes the smoke sequence's Select as its state asks, submitting `frame` again when that changed the UI;
+	 * returns the node of that submission, or null when there was none.
+	 */
+	function applySmokeSelectState(frame:LayoutFrame):Null<haxeon.ui.core.RenderNode> {
 		if (!state.smokeSelectManaged)
-			return;
+			return null;
+		var resubmitted:Null<haxeon.ui.core.RenderNode> = null;
 		if (state.smokeOpenSelect) {
 			if (findExpandedCombo() == null) {
 				var combo = findCombo();
 				if (combo == null || !context.focusWidget(combo))
 					throw "UI smoke test could not focus the Select control";
 				context.key(UiEventKind.KeyDown, UiKey.Enter);
-				submitRoot(frame);
+				resubmitted = submitRoot(frame);
 			}
 			if (findExpandedCombo() == null)
 				throw "UI smoke test could not open the Select control";
 		} else if (findExpandedCombo() != null) {
 			context.key(UiEventKind.KeyDown, UiKey.Escape);
-			submitRoot(frame);
+			resubmitted = submitRoot(frame);
 		}
 		state.smokeSelectManaged = false;
+		return resubmitted;
 	}
 
 	function findCombo():Null<WidgetId> {
@@ -648,7 +577,7 @@ class UiExplorer implements Disposable {
 		if (++framesSinceReshownReadings >= RESHOWN_READING_FRAMES) {
 			framesSinceReshownReadings = 0;
 			var work = pages.GraphicsPage.submitWorkText(metrics),
-				cache = pages.GraphicsPage.rasterCacheText(renderer.stats()),
+				cache = pages.GraphicsPage.rasterCacheText(latestRendererStats()),
 				frame = inspector.InspectorPanel.frameMetricsText(metrics);
 			if (live.submitWork != work)
 				live.submitWork = work;
@@ -727,9 +656,14 @@ class UiExplorer implements Disposable {
 	public function latestFrameMetrics():Null<UiFrameMetrics>
 		return context.frameMetrics;
 
-	/** Returns native renderer counters captured through the latest presented frame. */
-	public function latestRendererStats():RendererStats
-		return renderer.stats();
+	/** Where the counters of the renderer that draws the explorer come from: its host. */
+	public var rendererStatsSource:Null<Void->Null<RendererStats>> = null;
+
+	/** The counters of the renderer that draws the explorer, through its latest frame, or null before one. */
+	public function latestRendererStats():Null<RendererStats> {
+		var source = rendererStatsSource;
+		return source == null ? null : source();
+	}
 
 	/** Prints a compact real-workload style/cache sample for profiling smoke runs. */
 	public function printStats():Void {
