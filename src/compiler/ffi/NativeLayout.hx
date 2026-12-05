@@ -76,9 +76,8 @@ class NativeLayout {
 
 	/**
 	 * Whether a type still needs native-memory-only handling to be represented as an ordinary runtime value. The sized
-	 * scalars (ADR 0024: Float32, Int8, UInt8, Int16, UInt16, UInt32 and UInt64) are runtime values in arguments, results,
-	 * locals, fields, function types and `Null<T>`, and an array keeps each at its own width; in a map they, the C types
-	 * and native records stay native-memory-only.
+	 * scalars (ADR 0024: Float32, Int8, UInt8, Int16, UInt16, UInt32 and UInt64) are runtime values wherever a value goes,
+	 * and an array or a map keeps each at its own width; the C types and native records stay native-memory-only.
 	 */
 	public static function containsUnsupportedRuntimeValueType(type:CompilerType):Bool
 		return containsUnsupportedRuntimeValueWithin(type, null);
@@ -94,10 +93,9 @@ class NativeLayout {
 			explored:Null<Array<Array<compiler.types.Type.AnonymousField>>>):Bool
 		return switch type {
 			case TNativeScalar(tag) if (isComputingScalar(tag)): false;
-			case TNullable(TNativeScalar(tag)) if (isComputingScalar(tag)): false;
-			case TNullable(TArray(element)): containsUnsupportedRuntimeValueWithin(TArray(element), explored);
 			case TNativeScalar(_) | TInstance(NominalKind.NativeValue, _, _): true;
-			case TAbstract(_, _, representation), TArray(representation):
+			case TAbstract(_, _, representation), TArray(representation), TNullable(representation),
+				TIterator(representation):
 				containsUnsupportedRuntimeValueWithin(representation, explored);
 			case TFunction(arguments, result, _):
 				var found = containsUnsupportedRuntimeValueWithin(result, explored);
@@ -105,7 +103,9 @@ class NativeLayout {
 					if (containsUnsupportedRuntimeValueWithin(argument, explored))
 						found = true;
 				found;
-			case TNullable(_) | TIterator(_) | TMap(_, _): containsNativeLayoutType(type);
+			case TMap(key, value):
+				containsUnsupportedRuntimeValueWithin(key, explored)
+					|| containsUnsupportedRuntimeValueWithin(value, explored);
 			case TAnonymous(_, fields):
 				var walked = explored == null ? [] : explored, found = false;
 				if (walked.indexOf(fields) < 0) {

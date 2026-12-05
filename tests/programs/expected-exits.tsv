@@ -828,3 +828,5 @@ empty-object-literal-open	42
 string-array-survives-collection	42
 type-test-names	42
 type-test-held	42
+sized-scalar-generics	42
+sized-scalar-maps	42
