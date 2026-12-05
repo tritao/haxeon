@@ -78,8 +78,8 @@ class IrPipeline {
 		IrFunctionStages.stage("enum-dynamic-dispatch", enumDynamicDispatch).when(hasObjects),
 		new IrAssemblyStage("reachability-report", reachabilityReport).when(reportsReachability),
 		IrFunctionStages.stage("value-dynamic-dispatch", valueDynamicDispatch).when(hasObjects),
-		IrFunctionStages.stage("override-bridges", overrideBridges, bridgedObjects).when(hasObjects),
 		new IrAssemblyStage("encode-bodies", encodeBodies).encodes(),
+		IrFunctionStages.stage("override-bridges", overrideBridges, bridgedObjects).when(hasObjects),
 		new IrAssemblyStage("entry-prune", entryPrune).when(pruning).prunes(),
 		IrFunctionStages.stage("value-interface-boxes", valueInterfaceBoxes,
 			addBoxObjects).when(hasInterfaces).checksPrune(),
@@ -326,7 +326,7 @@ class IrPipeline {
 
 	/** Every method slot keeps its topmost declaration's signature; overrides that lower to another get a bridge in the slot. */
 	static function overrideBridges(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
-		return new IrOverrideBridges(IrProgramIndex.ofAssembly(assembly));
+		return new IrOverrideBridges(IrProgramIndex.ofAssembly(assembly), context.passScratch.bodyBuilder);
 
 	static function bridgedObjects(assembly:IrAssembly, pass:IrFunctionPass):Void
 		assembly.objects = cast(pass, IrOverrideBridges).objects;

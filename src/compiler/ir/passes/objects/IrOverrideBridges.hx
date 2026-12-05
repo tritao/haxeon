@@ -1,14 +1,15 @@
 package compiler.ir.passes.objects;
 
+import compiler.ir.model.IrBody;
+import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageFacts;
 import compiler.ir.model.IrFunction;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
-import compiler.ir.passes.IrFunctionRewrite;
-import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.TypeKey;
@@ -16,7 +17,6 @@ import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.ir.model.Ir;
 import compiler.ir.model.Ir.IrObjectTools;
-import compiler.ir.model.SourceProvenance.Located;
 
 /**
  * A class's method table maps each method name to one slot, and every call through the slot passes its arguments and takes
@@ -52,18 +52,12 @@ class IrOverrideBridges extends IrFunctionPass {
 
 	final declarations:IrProgramIndex;
 
-	public function new(declarations:IrProgramIndex) {
-		this.declarations = declarations;
-		objects = declarations.objects();
-	}
+	final builder:Null<IrBodyBuilder>;
 
-	public static function apply(functions:Array<IrFunction>, objects:Array<IrObject>):{
-		functions:Array<IrFunction>,
-		objects:Array<IrObject>
-	} {
-		var pass = new IrOverrideBridges(IrProgramIndex.ofTables(objects)),
-			result = IrFunctionStages.apply("override-bridges", pass, functions);
-		return {functions: result, objects: pass.objects};
+	public function new(declarations:IrProgramIndex, ?builder:IrBodyBuilder) {
+		this.declarations = declarations;
+		this.builder = builder;
+		objects = declarations.objects();
 	}
 
 	function signatureOf(object:Null<IrObject>, method:String):Null<IrFunction> {
@@ -123,7 +117,28 @@ class IrOverrideBridges extends IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (reader.read(BRIDGED, "") == 0)
 			return fn;
-		return IrFunctionRewrite.instructions(fn, adapted);
+		var source = fn.encodedBody(builder), found = false;
+		for (block in 0...source.blockCount()) {
+			var row = source.firstRow(block);
+			while (row >= 0) {
+				if (adapterOf(source, row) != null)
+					found = true;
+				row = source.nextRow(row);
+			}
+		}
+		if (!found)
+			return fn;
+		var body = source.forEditing(builder);
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var adapter = adapterOf(body, row);
+				if (adapter != null)
+					body.setOperation(row, IrOpcode.Call, IrSymbol.of(adapter).id);
+				row = body.nextRow(row);
+			}
+		}
+		return IrFunction.ofOwnedBody(body);
 	}
 
 	function slotSignature(receiver:IrType, method:String):Null<IrFunction>
@@ -132,24 +147,27 @@ class IrOverrideBridges extends IrFunctionPass {
 			default: null;
 		};
 
-	function adapted(located:Located<IrInstruction>):Null<Array<Located<IrInstruction>>>
-		return switch located.value {
-			case MethodCall(output, receiver, method, arguments, _):
-				var slot = slotSignature(receiver.type, method);
-				if (slot == null || callMatches(slot, arguments, output.type)) null;
-				else {
-					var argumentTypes = [for (argument in arguments) argument.type],
-						name = callAdapterName(receiver.type, method, argumentTypes, output.type);
-					if (!adapters.exists(name))
-						adapters.set(name, callAdapter(name, receiver.type, method, argumentTypes, output.type,
-							slot, rewrittenByName));
-					[
-						new Located(Call(output, IrSymbol.of(name), [receiver].concat(arguments)),
-							located.provenance)
-					];
-				}
-			default: null;
-		};
+	/**
+	 * The call adapter a virtual call in `row` goes through, made the first time it is met: one made with other types than its
+	 * slot's; null for any other row.
+	 */
+	function adapterOf(body:IrBody, row:Int):Null<String> {
+		if (body.opcode(row) != IrOpcode.MethodCall)
+			return null;
+		var receiver = body.valueType(body.operand(row, 0)),
+			method = body.symbol(row).name,
+			slot = slotSignature(receiver, method);
+		if (slot == null)
+			return null;
+		var argumentTypes = [for (index in 1...body.operandCount(row)) body.valueType(body.operand(row, index))],
+			output = body.valueType(body.output(row));
+		if (callMatches(slot, argumentTypes, output))
+			return null;
+		var name = callAdapterName(receiver, method, argumentTypes, output);
+		if (!adapters.exists(name))
+			adapters.set(name, callAdapter(name, receiver, method, argumentTypes, output, slot, rewrittenByName));
+		return name;
+	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {}
 
@@ -183,11 +201,11 @@ class IrOverrideBridges extends IrFunctionPass {
 		return true;
 	}
 
-	static function callMatches(slot:IrFunction, arguments:Array<IrValue>, result:IrType):Bool {
+	static function callMatches(slot:IrFunction, arguments:Array<IrType>, result:IrType):Bool {
 		if (arguments.length + 1 != slot.arguments.length)
 			return true; // not a call of this slot's contract; leave it to the verifier
 		for (index in 0...arguments.length)
-			if (!IrTypeIdentity.same(arguments[index].type, slot.arguments[index + 1].type))
+			if (!IrTypeIdentity.same(arguments[index], slot.arguments[index + 1].type))
 				return false;
 		return (switch result {
 			case Void: true;

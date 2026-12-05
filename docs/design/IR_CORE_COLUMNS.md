@@ -140,7 +140,8 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
    signature, each implementing object with the method it calls and that method's signature, and which objects those types
    name are values. *The entry prune reads bodies*: its walk reads each function's summary from its body, and its
    declaration stubs are made from the signature; encoding the functions it then drops costs the small project 0.2% more
-   allocation, until the generator writes bodies (step 5).
+   allocation, until the generator writes bodies (step 5). *Override bridges read bodies*: a virtual call made with other
+   types than its slot's calls its adapter in place.
    The reflection helpers (`object-reflection`) are built as functions and encoded where they are made; in a session each is
    derived (`IrDerivedHelpers`), last build's while the prints of the native and layouts it reads are unchanged. *The static
    null checks read bodies*, per function (`IrStaticNullChecks`), as does each function's summary for the walk of what
