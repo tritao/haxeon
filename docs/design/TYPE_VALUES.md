@@ -7,8 +7,10 @@ Phase 2's slices 1 to 3 have landed: a class, interface, enum or `String` named 
 (`Class<T>`, `Enum<T>`), and `getClassName`, `getEnumName`, `getSuperClass`, `getInstanceFields`, `getClassFields`,
 `getEnumConstructs`, `getClass`, `getEnum` and `typeof` (with `ValueType`) are ordinary code in `stdlib/Type.hx`.
 `createInstance` with an array literal and `createEmptyInstance` are still folded on a class named where they are called
-(`TypeReflection`); `resolveClass` and `resolveEnum` are `E1009` until phase 3. Left of slice 3: `enumConstructor` and
-`enumParameters` on `Dynamic`, and `haxe.EnumTools` as stdlib code. Phase 2's decisions are taken (end of the note).
+(`TypeReflection`); `resolveClass` and `resolveEnum` are `E1009` until phase 3. `enumIndex` and `enumConstructor` on
+`Dynamic` are ordinary code over `runtime.EnumOf.enumIndex`, whose native the compiler makes per program beside
+`__type_enum_of`, an exact test against each enum (specializations first) and then the case index. Left of slice 3:
+`enumParameters` on `Dynamic`, `EnumValue` as a type, and `haxe.EnumTools` as stdlib code. Phase 2's decisions are taken (end of the note).
 
 ### As built
 

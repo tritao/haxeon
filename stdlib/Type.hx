@@ -1,8 +1,8 @@
 /**
  * Haxe's `Type` API, for code written for Haxe: each function reads the class's or enum's descriptor (`Class<T>`,
  * `Enum<T>`). The compiler still provides the functions that need more than a descriptor: `createInstance`,
- * `createEmptyInstance`, `createEnum`, `createEnumIndex`, `allEnums`, `enumIndex`, `enumConstructor`, `enumParameters` and
- * `enumEq`; `resolveClass` and `resolveEnum` are not supported yet.
+ * `createEmptyInstance`, `createEnum`, `createEnumIndex`, `allEnums`, `enumParameters` and `enumEq`, and `enumIndex` and
+ * `enumConstructor` of a value whose enum it knows; `resolveClass` and `resolveEnum` are not supported yet.
  */
 class Type {
 	/** The class `o` is an object of, `String` for a string; null for null and for a value of no class. */
@@ -16,6 +16,21 @@ class Type {
 	/** The enum `o` is a value of; null for null and for a value of no enum. */
 	public static function getEnum(o:Dynamic):Null<Enum<Dynamic>>
 		return cast runtime.EnumOf.enumOf(o);
+
+	/**
+	 * The index of the case `e` is among its enum's cases. A value whose enum is known where it is written is read in place;
+	 * any other is found at run time, and throws when it is no enum value, null included.
+	 */
+	public static function enumIndex(e:Dynamic):Int
+		return runtime.EnumOf.enumIndex(e);
+
+	/** The name of the case `e` is, as `enumIndex` finds it. */
+	public static function enumConstructor(e:Dynamic):String {
+		var descriptor = runtime.EnumOf.enumOf(e);
+		if (descriptor == null)
+			throw "Not an enum value";
+		return descriptor.cases()[runtime.EnumOf.enumIndex(e)];
+	}
 
 	/** What kind of value `v` is, with its class or enum when it has one. */
 	public static function typeof(v:Dynamic):ValueType {

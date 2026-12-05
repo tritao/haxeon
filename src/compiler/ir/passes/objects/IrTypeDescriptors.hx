@@ -40,12 +40,15 @@ class IrTypeDescriptors {
 	/** The native `Type.getEnum` reads a value's enum through (`runtime.EnumOf.enumOf`), made here per program. */
 	public static inline final ENUM_OF = "__type_enum_of";
 
+	/** The native `Type.enumIndex` reads an enum value's case through when its enum is known only at run time (`runtime.EnumOf`). */
+	public static inline final ENUM_INDEX = "__type_enum_index";
+
 	/** The native a test against a held type value runs (`runtime.TypeTest`), made here per program. */
 	public static inline final IS_INSTANCE = "__type_is_instance";
 
 	/** The natives std declares that the compiler makes per program, before any backend sees them. */
 	public static function generatedSymbols():Array<String>
-		return [CLASS_OF, ENUM_OF, IS_INSTANCE];
+		return [CLASS_OF, ENUM_OF, ENUM_INDEX, IS_INSTANCE];
 
 	/**
 	 * The function that implements `IS_INSTANCE` when `natives` declare it, with the natives left; null when no code tests
@@ -107,21 +110,54 @@ class IrTypeDescriptors {
 	 */
 	public static function ofValues(natives:Array<IrNative>, objects:Array<IrObject>, classes:Void->Map<String, String>,
 			enums:Void->Map<String, String>):Null<ClassOf> {
-		var classNative = nativeOf(natives, CLASS_OF), enumNative = nativeOf(natives, ENUM_OF);
-		if (classNative == null && enumNative == null)
+		var classNative = nativeOf(natives, CLASS_OF),
+			enumNative = nativeOf(natives, ENUM_OF),
+			indexNative = nativeOf(natives, ENUM_INDEX);
+		if (classNative == null && enumNative == null && indexNative == null)
 			return null;
 		var functions:Array<IrFunction> = [], declared:Map<String, Bool> = [];
 		if (classNative != null)
 			functions.push(classOf(classNative, objects, classes(), declared));
 		if (enumNative != null)
 			functions.push(enumOf(enumNative, enums(), declared));
+		if (indexNative != null)
+			functions.push(enumIndexOf(indexNative, enums()));
 		var declarations = [for (declaration in declared.keys()) declaration];
 		declarations.sort(Reflect.compare);
 		return {
-			natives: [for (native in natives) if (native != classNative && native != enumNative) native],
+			natives: [
+				for (native in natives) if (native != classNative && native != enumNative
+					&& native != indexNative) native
+			],
 			functions: functions,
 			declarations: declarations
 		};
+	}
+
+	/**
+	 * The function that implements `native` (`ENUM_INDEX`): the case index of the enum value `value`, found by an exact test
+	 * against each enum the program has, then read as `TEnumIndex` reads it. A specialization has a layout of its own, and the
+	 * test against its generic declaration accepts it too, so the specializations are tested first. A value of no enum, null
+	 * included, throws.
+	 */
+	static function enumIndexOf(native:IrNative, enums:Map<String, String>):IrFunction {
+		var builder = new IrBuilder(),
+			value = builder.argument("value", Dyn),
+			names = [for (name in enums.keys()) name];
+		names.sort((left, right) -> {
+			var leftGeneric = enums.get(left) == left, rightGeneric = enums.get(right) == right;
+			return leftGeneric == rightGeneric ? Reflect.compare(left, right) : leftGeneric ? 1 : -1;
+		});
+		for (name in names) {
+			var matched = builder.createBlock(), next = builder.createBlock();
+			builder.branch(builder.call("__std_is_exact_type", [value, builder.typeValue(Enum(name))], Bool), matched,
+				next);
+			builder.select(matched);
+			builder.returnValue(builder.enumIndex(builder.safeCast(value, Enum(name))));
+			builder.select(next);
+		}
+		builder.throwValue(builder.toDyn(builder.constString("Not an enum value")));
+		return builder.finish(native.name, native.result, Ordinary);
 	}
 
 	static function nativeOf(natives:Array<IrNative>, symbol:String):Null<IrNative> {
