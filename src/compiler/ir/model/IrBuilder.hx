@@ -2,25 +2,90 @@ package compiler.ir.model;
 
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
+import compiler.ir.model.IrFunction.IrDebugBinding;
+import compiler.ir.model.IrFunction.IrFunctionKind;
+import compiler.ir.model.IrFunction.IrRetention;
 import compiler.ir.model.SourceProvenance;
 import compiler.ir.model.SourceProvenance.Located;
 
-/** Imperative helper for constructing a single well-formed SSA function. */
+/**
+ * Imperative helper for constructing a single well-formed SSA function, whose rows it writes into the function's body as they
+ * are made (`finish` makes the function, laid out in block order): no instructions are kept as objects.
+ */
 @:nullSafety(Strict)
 class IrBuilder implements IrInstructionBuilder {
-	public final blocks:Array<IrBlock> = [];
 	public final arguments:Array<IrValue> = [];
 
-	var current:IrBlock;
+	final rows = new IrBodyBuilder();
+
+	/** The phi rows made, and their inputs, written at `finish`. */
+	final phiRows:Array<Int> = [];
+
+	final phiInputs:Array<Array<IrPhiInput>> = [];
+
+	/** Where `finish` lays the body out, kept so that the builder's own columns stay as built. */
+	var layout:Null<IrBodyBuilder> = null;
+
+	var current:IrBlockId;
+	var blockCount = 0;
 	var nextValue:Int = 0;
 
-	public function new()
+	/** Where the rows of a builder come from, interned on first use. */
+	static var builderPosition = -1;
+
+	static function position():IrPosition {
+		if (builderPosition < 0)
+			builderPosition = IrPosition.generated("ir-builder").toInt();
+		return IrPosition.ofInt(builderPosition);
+	}
+
+	public function new() {
 		current = createBlock();
+		rows.selectBlock(current.id);
+	}
 
 	public function argument(name:String, type:IrType):IrValue {
 		var value = new IrValue(nextValue++, name, type);
 		arguments.push(value);
+		rows.addArgument(IrValueId.of(rows.value(value)));
 		return value;
+	}
+
+	/**
+	 * The function built so far: its body, with `debugBindings`; the arguments are the ones `argument` made, in order. The
+	 * builder may go on, and each call makes a function of its own.
+	 */
+	public function finish(name:String, result:IrType, kind:IrFunctionKind, ?debugBindings:Array<IrDebugBinding>,
+			inlineHint = false, retention:IrRetention = Reachable):IrFunction {
+		for (index in 0...phiRows.length)
+			rows.setPhiInputs(phiRows[index], phiInputs[index]);
+		if (debugBindings != null)
+			for (binding in debugBindings)
+				rows.binding(binding);
+		// Blocks are filled in any order: the body is laid out in block order, as an encoding of objects is.
+		var built = rows.finish(name, kind, result, inlineHint, retention), into = layout;
+		rows.truncateBindings(0);
+		if (into == null)
+			layout = into = new IrBodyBuilder();
+		return IrFunction.ofOwnedBody(IrBodyBuilder.compact(built, into));
+	}
+
+	/**
+	 * Appends `located` to `block`, or to the selected block: for a row the builder has no method for. It goes with the object
+	 * instructions (IR_CORE_COLUMNS step 6).
+	 */
+	public function append(located:Located<IrInstruction>, ?block:IrBlockId):Void {
+		if (block != null)
+			rows.selectBlock(block.id);
+		rows.instruction(located);
+		rows.selectBlock(current.id);
+	}
+
+	/** Makes `out`, a value from `freshValue`, the length of `array`, in a row the compiler generated for `reason`. */
+	public function setArraySize(out:IrValue, array:IrValue, reason:String):Void {
+		if (isTerminated())
+			throw new InternalError("Cannot emit after terminator");
+		rows.instructionAt(ArraySize(out, array), IrPosition.generated(reason));
 	}
 
 	public function constInt(value:Int, type:IrType = I32):IrValue {
@@ -59,9 +124,13 @@ class IrBuilder implements IrInstructionBuilder {
 		return out;
 	}
 
+	/** A phi of `inputs`, which the caller may still add to (a loop's back edge) until `finish`. */
 	public function phi(type:IrType, inputs:Array<IrPhiInput>):IrValue {
 		var out = temporary(type);
-		emit(Phi(out, inputs));
+		if (isTerminated())
+			throw new InternalError("Cannot emit after terminator");
+		phiRows.push(rows.phiRow(out, position()));
+		phiInputs.push(inputs);
 		return out;
 	}
 
@@ -287,25 +356,31 @@ class IrBuilder implements IrInstructionBuilder {
 		return out;
 	}
 
-	public function createBlock():IrBlock {
-		var block = new IrBlock(blocks.length);
-		blocks.push(block);
+	public function createBlock():IrBlockId {
+		var block = IrBlockId.of(blockCount++);
+		rows.addBlock(block.id);
 		return block;
 	}
 
-	public function select(block:IrBlock):Void
+	public function select(block:IrBlockId):Void {
 		current = block;
-
-	public function terminate(value:IrTerminator):Void {
-		if (current.terminator != null)
-			throw new InternalError('IR block ${current.id} already has a terminator');
-		current.terminator = new Located(value, SourceProvenance.generated("ir-builder"));
+		rows.selectBlock(block.id);
 	}
 
-	public function isTerminated():Bool
-		return current.terminator != null;
+	public function terminate(value:IrTerminator):Void {
+		if (isTerminated())
+			throw new InternalError('IR block ${current.id} already has a terminator');
+		rows.terminatorAt(value, position());
+	}
 
-	public function currentBlock():IrBlock
+	/** How many rows the selected block has so far, its terminator left out. */
+	public function instructionCount():Int
+		return rows.selectedInstructionCount();
+
+	public function isTerminated():Bool
+		return rows.selectedTerminated();
+
+	public function currentBlock():IrBlockId
 		return current;
 
 	public function returnValue(value:IrValue):Void
@@ -318,20 +393,20 @@ class IrBuilder implements IrInstructionBuilder {
 	public function unreachable():Void
 		terminate(Unreachable);
 
-	public function jump(target:IrBlock):Void
+	public function jump(target:IrBlockId):Void
 		terminate(Jump(target.id));
 
-	public function branch(condition:IrValue, yes:IrBlock, no:IrBlock):Void
+	public function branch(condition:IrValue, yes:IrBlockId, no:IrBlockId):Void
 		terminate(Branch(condition, yes.id, no.id));
 
-	/** A value of the function being built, for an instruction its caller adds to a block itself. */
+	/** A value of the function being built, which a later row defines (`setArraySize`). */
 	public function freshValue(name:String, type:IrType):IrValue
 		return new IrValue(nextValue++, name, type);
 
 	function emit(instruction:IrInstruction):Void {
 		if (isTerminated())
 			throw new InternalError("Cannot emit after terminator");
-		current.instructions.push(new Located(instruction, SourceProvenance.generated("ir-builder")));
+		rows.instructionAt(instruction, position());
 	}
 
 	function temporary(type:IrType):IrValue

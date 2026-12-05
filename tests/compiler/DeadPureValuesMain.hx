@@ -33,7 +33,7 @@ class DeadPureValuesMain {
 			scopeStart: 0,
 			scopeEnd: 1
 		};
-		var fn = new IrFunction("test", b.arguments, I32, b.blocks, Ordinary, [binding]);
+		var fn = b.finish("test", I32, Ordinary, [binding]);
 		var before = IrFunctionStateCodec.encode(fn), result = removeDeadValues(fn);
 		expect(before.compare(IrFunctionStateCodec.encode(fn)) == 0, "input was mutated");
 		expect(result.blocks[0].instructions.length == 4,
@@ -56,7 +56,7 @@ class DeadPureValuesMain {
 		b.select(merge);
 		var chosen = b.phi(I32, [{block: left.id, value: a}, {block: right.id, value: c}]);
 		b.returnValue(b.add(chosen, b.constInt(2)));
-		fn = new IrFunction("main", b.arguments, I32, b.blocks, Ordinary);
+		fn = b.finish("main", I32, Ordinary);
 		var program = new IrProgram("main");
 		program.functions = [removeDeadValues(fn)];
 		IrVerifier.verify(program);
@@ -68,7 +68,7 @@ class DeadPureValuesMain {
 		var liveValue = b.valueInit("Point"), field = b.constInt(1);
 		b.fieldSet(liveValue, "x", field);
 		b.returnValue(field);
-		fn = new IrFunction("values", b.arguments, I32, b.blocks, Ordinary);
+		fn = b.finish("values", I32, Ordinary);
 		result = removeDeadValues(fn);
 		var initializers = 0, stores = 0;
 		for (instruction in result.blocks[0].instructions) switch instruction.value {

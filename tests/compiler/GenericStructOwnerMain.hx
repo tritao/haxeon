@@ -178,8 +178,7 @@ class GenericStructOwnerMain {
 			arguments: [Dyn, TypeRef],
 			result: Bool
 		});
-		program.functions.push(new compiler.ir.model.IrFunction("main", builder.arguments, I32, builder.blocks,
-			Ordinary));
+		program.functions.push(builder.finish("main", I32, Ordinary));
 		for (isNull in [false, true]) {
 			var invalid = new compiler.ir.model.IrBuilder(),
 				wrong = isNull ? invalid.constNull(Dyn) : invalid.toDyn(invalid.constInt(12)),
@@ -187,19 +186,18 @@ class GenericStructOwnerMain {
 				handler = invalid.createBlock(),
 				after = invalid.createBlock(),
 				provenance = compiler.ir.model.SourceProvenance.generated("type-handle-test");
-			invalid.currentBlock().instructions
-				.push(new compiler.ir.model.SourceProvenance.Located(BeginTry(handler.id, after.id, false),
+			invalid.append(new compiler.ir.model.SourceProvenance.Located(BeginTry(handler.id, after.id, false),
 				provenance));
 			invalid.jump(tryBody);
 			invalid.select(tryBody);
 			var recovered = invalid.safeCast(wrong, TypeRef),
 				nullMatches = isNull ? invalid.equal(invalid.toDyn(recovered), wrong) : null;
-			tryBody.instructions.push(new compiler.ir.model.SourceProvenance.Located(EndTry(handler.id, false),
-				provenance));
+			invalid.append(new compiler.ir.model.SourceProvenance.Located(EndTry(handler.id, false),
+				provenance), tryBody);
 			invalid.jump(after);
 			invalid.select(handler);
-			handler.instructions.push(new compiler.ir.model.SourceProvenance
-				.Located(Catch(invalid.freshValue("$caught", Dyn)), provenance));
+			invalid.append(new compiler.ir.model.SourceProvenance
+				.Located(Catch(invalid.freshValue("$caught", Dyn)), provenance), handler);
 			invalid.returnValue(invalid.constInt(isNull ? 1 : 42));
 			invalid.select(after);
 			if (isNull) {
@@ -210,8 +208,7 @@ class GenericStructOwnerMain {
 				invalid.select(mismatchedNull);
 				invalid.returnValue(invalid.constInt(1));
 			} else invalid.returnValue(invalid.constInt(1));
-			program.functions.push(new compiler.ir.model.IrFunction(isNull ? "nullHandle" : "invalidHandle", [], I32,
-				invalid.blocks, Ordinary));
+			program.functions.push(invalid.finish(isNull ? "nullHandle" : "invalidHandle", I32, Ordinary));
 		}
 		if (new compiler.ir.tools.IrInterpreter(program).run() != 42) throw "interpreter lost a Dynamic type handle";
 		if (new compiler.ir.tools.IrInterpreter(program).run("invalidHandle") != 42)
@@ -236,7 +233,7 @@ class GenericStructOwnerMain {
 		entry.call("__exit", [entry.constInt(1)], Void);
 		entry.returnValue(entry.constVoid());
 		hlProgram.functions =
-			program.functions.concat([new compiler.ir.model.IrFunction("__entry", [], Void, entry.blocks, Ordinary)]);
+			program.functions.concat([entry.finish("__entry", Void, Ordinary)]);
 		var hashlink = new compiler.hl.HlBackend().compile(hlProgram, {target: HashLink, debugNames: true});
 		var hlDirectory = Sys.getEnv("TMPDIR");
 		if (hlDirectory == null || hlDirectory == "") hlDirectory = Sys.getCwd() + "/out/test-tools";

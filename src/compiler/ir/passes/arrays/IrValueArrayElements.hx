@@ -1,14 +1,12 @@
 package compiler.ir.passes.arrays;
 
+import compiler.core.Provides.ProviderOperation;
+import compiler.core.Provides.ProviderOperations;
+import compiler.ir.codec.IrTypeCodec;
+import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.TypeKey;
-import compiler.core.Provides.ProviderOperation;
-import compiler.core.Provides.ProviderOperations;
-import compiler.ir.model.Ir;
-import compiler.ir.model.SourceProvenance;
-import compiler.ir.model.SourceProvenance.Located;
-import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.passes.arrays.IrValueArrayProgramRewrite.IrValueArrayRequests;
 
 /** Typed element boundaries, lowered to scalar call components when the backend supports them. */
@@ -96,8 +94,7 @@ class IrValueArrayElements {
 			pushArray = push.argument("array", arrayType),
 			pushValue = push.argument("value", storage),
 			length = push.freshValue("$array-length", I32);
-		push.currentBlock().instructions.push(new Located(ArraySize(length, pushArray),
-			SourceProvenance.generated("value-array-push")));
+		push.setArraySize(length, pushArray, "value-array-push");
 		push.call(setName(), [pushArray, length, pushValue], Void);
 		push.returnValue(push.add(length, push.constInt(1)));
 		var insert = new IrBuilder(),
@@ -112,14 +109,12 @@ class IrValueArrayElements {
 			unshiftValue = unshift.argument("value", storage),
 			unshiftLength = unshift.freshValue("$array-length", I32);
 		unshift.call(insertName(), [unshiftArray, unshift.constInt(0), unshiftValue], Void);
-		unshift.currentBlock().instructions.push(new Located(ArraySize(unshiftLength, unshiftArray),
-			SourceProvenance.generated("value-array-unshift")));
+		unshift.setArraySize(unshiftLength, unshiftArray, "value-array-unshift");
 		unshift.returnValue(unshiftLength);
 		var pop = new IrBuilder(),
 			popArray = pop.argument("array", arrayType),
 			popLength = pop.freshValue("$array-length", I32);
-		pop.currentBlock().instructions.push(new Located(ArraySize(popLength, popArray),
-			SourceProvenance.generated("value-array-pop")));
+		pop.setArraySize(popLength, popArray, "value-array-pop");
 		switch storage {
 			case EnumTag(_):
 				var absent = pop.createBlock(), present = pop.createBlock();
@@ -142,8 +137,7 @@ class IrValueArrayElements {
 				var length = shift.freshValue("$array-length", I32),
 					absent = shift.createBlock(),
 					present = shift.createBlock();
-				shift.currentBlock().instructions.push(new Located(ArraySize(length, shiftArray),
-					SourceProvenance.generated("value-array-shift")));
+				shift.setArraySize(length, shiftArray, "value-array-shift");
 				shift.branch(shift.equal(length, shift.constInt(0)), absent, present);
 				shift.select(absent);
 				shift.returnValue(shift.constNull(storage));
@@ -154,19 +148,19 @@ class IrValueArrayElements {
 		shift.call("__value_array_remove_at", [shiftArray, shiftIndex], Void);
 		shift.returnValue(shiftValue);
 		var result = [
-			new IrFunction(getName(), get.arguments, storage, get.blocks, Provider(TypeKey.of(element),
+			get.finish(getName(), storage, Provider(TypeKey.of(element),
 				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, getName()))),
-			new IrFunction(setName(), set.arguments, Void, set.blocks, Provider(TypeKey.of(element),
+			set.finish(setName(), Void, Provider(TypeKey.of(element),
 				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, setName()))),
-			new IrFunction(pushName(), push.arguments, I32, push.blocks, Provider(TypeKey.of(element),
+			push.finish(pushName(), I32, Provider(TypeKey.of(element),
 				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, pushName()))),
-			new IrFunction(insertName(), insert.arguments, Void, insert.blocks, Provider(TypeKey.of(element),
+			insert.finish(insertName(), Void, Provider(TypeKey.of(element),
 				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, insertName()))),
-			new IrFunction(unshiftName(), unshift.arguments, I32, unshift.blocks, Provider(TypeKey.of(element),
+			unshift.finish(unshiftName(), I32, Provider(TypeKey.of(element),
 				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, unshiftName()))),
-			new IrFunction(popName(), pop.arguments, storage, pop.blocks, Provider(TypeKey.of(element),
+			pop.finish(popName(), storage, Provider(TypeKey.of(element),
 				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, popName()))),
-			new IrFunction(shiftName(), shift.arguments, storage, shift.blocks, Provider(TypeKey.of(element),
+			shift.finish(shiftName(), storage, Provider(TypeKey.of(element),
 				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, shiftName())))
 		];
 		if (iteratorUsed) {
@@ -176,8 +170,7 @@ class IrValueArrayElements {
 				iteratorIndex = next.call(iteratorAdvanceName(), [iterator], I32);
 			next.call(helpers.checker([], false), [iteratorArray, iteratorIndex], Void);
 			next.returnValue(bridge.readValue(next, iteratorArray, iteratorIndex, storage, []));
-			result.push(new IrFunction(iteratorNextName(), next.arguments, storage, next.blocks,
-				Provider(TypeKey.of(element),
+			result.push(next.finish(iteratorNextName(), storage, Provider(TypeKey.of(element),
 				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, iteratorNextName()))));
 		}
 		return result;

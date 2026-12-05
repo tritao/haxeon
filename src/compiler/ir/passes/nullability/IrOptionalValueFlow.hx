@@ -86,8 +86,7 @@ class IrOptionalValueFlow {
 					type:IrType = Nullable(Obj(name)),
 					value = builder.argument("value", type);
 				builder.returnValue(copyOptional(builder, value, name, declarations));
-				new IrFunction(copyName(name), builder.arguments, type, builder.blocks,
-					Provider(TypeKey.of(Obj(name)), ProviderOperation.OptionalCopy));
+				builder.finish(copyName(name), type, Provider(TypeKey.of(Obj(name)), ProviderOperation.OptionalCopy));
 			}));
 		var shapes = new IrInlineValueLayout(IrObjectTable.of(declarations));
 		var allBoxes = [for (name in boxes.keys()) name];
@@ -167,8 +166,7 @@ class IrOptionalValueFlow {
 			{block: absentBlock.id, value: nil},
 			{block: presentBlock.id, value: boxed}
 		]));
-		return new IrFunction(boxName(name), builder.arguments, type, builder.blocks,
-			Provider(TypeKey.of(Obj(name)), ProviderOperation.OptionalBox));
+		return builder.finish(boxName(name), type, Provider(TypeKey.of(Obj(name)), ProviderOperation.OptionalBox));
 	}
 
 	static function unboxHelper(name:String, objects:Map<String, IrObject>, shapes:IrInlineValueLayout):IrFunction {
@@ -210,8 +208,7 @@ class IrOptionalValueFlow {
 		builder.jump(done);
 		builder.select(done);
 		builder.returnValue(wrapper);
-		return new IrFunction(unboxName(name), builder.arguments, Obj(IrOptionalScalarFlow.wrapperName(name)),
-			builder.blocks,
+		return builder.finish(unboxName(name), Obj(IrOptionalScalarFlow.wrapperName(name)),
 			Provider(TypeKey.of(Obj(name)), ProviderOperation.OptionalUnbox));
 	}
 

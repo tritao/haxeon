@@ -373,7 +373,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 				}, missing);
 				builder.select(missing);
 				builder.returnValue(physical);
-				new IrFunction(TYPE_ID, builder.arguments, I32, builder.blocks, GeneratedHelper);
+				builder.finish(TYPE_ID, I32, GeneratedHelper);
 			}));
 		}
 		return functions.concat(generated);
@@ -506,8 +506,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 			case Void: true;
 			default: false;
 		}) ? result : IrGenericOwnerErasure.convert(builder, result, contract.result, objectMap));
-		return new IrFunction(wrapper, builder.arguments, contract.result, builder.blocks,
-			Provider(TypeKey.of(Obj(valueName)),
+		return builder.finish(wrapper, contract.result, Provider(TypeKey.of(Obj(valueName)),
 			ProviderOperations.detailed(ProviderOperation.InterfaceBox, method.name)));
 	}
 
@@ -529,7 +528,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 				builder.select(direct);
 			}
 			builder.returnValue(builder.safeCast(input, Obj(valueName)));
-			new IrFunction(name, builder.arguments, Obj(valueName), builder.blocks,
+			builder.finish(name, Obj(valueName),
 				Provider(TypeKey.of(Obj(valueName)), ProviderOperation.InterfaceUnbox));
 		}));
 		return name;
@@ -558,8 +557,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 				builder.select(boxed);
 				builder.returnValue(builder.call(intrinsic, [input, builder.typeValue(Obj(boxName))], Bool));
 			}
-			new IrFunction(name, builder.arguments, Bool, builder.blocks,
-				Provider(TypeKey.of(Obj(valueName)),
+			builder.finish(name, Bool, Provider(TypeKey.of(Obj(valueName)),
 				ProviderOperations.detailed(ProviderOperation.InterfaceTypeTest, exact ? "exact" : "instance")));
 		}));
 		return name;
@@ -613,7 +611,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 				builder.select(next);
 			}
 			builder.returnValue(builder.safeCast(input, Virtual(interfaceName)));
-			new IrFunction(name, builder.arguments, Virtual(interfaceName), builder.blocks,
+			builder.finish(name, Virtual(interfaceName),
 				Provider(TypeKey.of(Virtual(interfaceName)), ProviderOperation.InterfaceCast));
 		}));
 		return name;

@@ -27,14 +27,14 @@ class IrVerifyStageMain {
 		var builder = new IrBuilder();
 		builder.argument("x", argument);
 		builder.returnValue(builder.constVoid());
-		return new IrFunction(name, builder.arguments, Void, builder.blocks, Ordinary);
+		return builder.finish(name, Void, Ordinary);
 	}
 
 	static function caller():IrFunction {
 		var builder = new IrBuilder();
 		builder.call("g", [builder.constInt(1)], Void);
 		builder.returnValue(builder.constInt(0));
-		return new IrFunction("f", builder.arguments, I32, builder.blocks, Ordinary);
+		return builder.finish("f", I32, Ordinary);
 	}
 
 	/** A function whose argument and code hold a tag of the payload-free enum `Mode`. */
@@ -43,7 +43,7 @@ class IrVerifyStageMain {
 		builder.argument("mode", EnumTag("Mode"));
 		builder.emit(TypeValue(builder.temporary(TypeRef), EnumTag("Mode")));
 		builder.returnValue(builder.constInt(0));
-		return new IrFunction("t", builder.arguments, I32, builder.blocks, Ordinary);
+		return builder.finish("t", I32, Ordinary);
 	}
 
 	static function mode(payload:Array<IrType>):IrEnum

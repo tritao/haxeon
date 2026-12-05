@@ -322,8 +322,7 @@ class IrGenericOwnerErasure {
 		arms(plan.exact, IrExactTypeFacts.TEST);
 		arms(plan.checked, "__std_is_of_type");
 		builder.throwValue(builder.toDyn(builder.constString('Invalid receiver for ${plan.owner}.${plan.member}')));
-		return new IrFunction(functionName, builder.arguments, plan.result, builder.blocks,
-			Provider(TypeKey.of(Obj(plan.owner)), detail));
+		return builder.finish(functionName, plan.result, Provider(TypeKey.of(Obj(plan.owner)), detail));
 	}
 
 	/** The fast path `name` of an operation whose owner's own class has the member: that class's arm, else `dispatch`. */
@@ -345,8 +344,7 @@ class IrGenericOwnerErasure {
 		emitArm(fast, plan, name, fastArguments, own, fast.safeCast(fastReceiver, ownType), byName);
 		fast.select(other);
 		fast.returnValue(fast.call(dispatch, [fastReceiver].concat(fastArguments), plan.result));
-		return new IrFunction(name, fast.arguments, plan.result, fast.blocks,
-			Provider(TypeKey.of(Obj(plan.owner)),
+		return fast.finish(name, plan.result, Provider(TypeKey.of(Obj(plan.owner)),
 			ProviderOperations.detailed(ProviderOperation.GenericErased, plan.operation + ":" + plan.member)), null,
 			true);
 	}
@@ -386,8 +384,7 @@ class IrGenericOwnerErasure {
 				builder.returnValue(builder.constBool(false));
 				builder.select(matched);
 				builder.returnValue(builder.constBool(true));
-				new IrFunction(name, builder.arguments, Bool, builder.blocks,
-					Provider(TypeKey.of(Obj(owner)),
+				builder.finish(name, Bool, Provider(TypeKey.of(Obj(owner)),
 					ProviderOperations.detailed(ProviderOperation.GenericTypeTest, exact ? "exact" : "instance")));
 			}));
 		}

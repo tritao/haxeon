@@ -266,8 +266,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 				var rootReader = new IrBuilder(),
 					rootOwner = rootReader.argument("owner", Obj(plan.owner));
 				rootReader.returnValue(readValue(rootReader, plan, rootOwner, Obj(element), []));
-				new IrFunction(rootName, rootReader.arguments, Obj(element), rootReader.blocks,
-					Provider(TypeKey.of(Obj(plan.owner)),
+				rootReader.finish(rootName, Obj(element), Provider(TypeKey.of(Obj(plan.owner)),
 					ProviderOperations.detailed(ProviderOperation.OptionalFieldHelper, rootName)));
 			});
 			appendPlaceSetters(helper, plan, Obj(element), []);
@@ -643,8 +642,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 							var reader = new IrBuilder(),
 								source = reader.argument("owner", Obj(plan.owner));
 							reader.returnValue(readValue(reader, plan, source, field.type, childPath));
-							new IrFunction(getter, reader.arguments, field.type, reader.blocks,
-								Provider(TypeKey.of(Obj(plan.owner)),
+							reader.finish(getter, field.type, Provider(TypeKey.of(Obj(plan.owner)),
 								ProviderOperations.detailed(ProviderOperation.OptionalFieldHelper, getter)));
 						});
 						switch field.type {
@@ -655,8 +653,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 										sourceOwner = unwrapped.argument("owner", Obj(plan.owner));
 									unwrapped.returnValue(readValue(unwrapped, plan, sourceOwner, Obj(child),
 										childPath));
-									new IrFunction(unwrappedGetter, unwrapped.arguments, Obj(child), unwrapped.blocks,
-										Provider(TypeKey.of(Obj(plan.owner)),
+									unwrapped.finish(unwrappedGetter, Obj(child), Provider(TypeKey.of(Obj(plan.owner)),
 										ProviderOperations.detailed(ProviderOperation.OptionalFieldHelper,
 										unwrappedGetter)));
 								});
@@ -669,8 +666,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 								value = builder.argument("value", field.type);
 							writeValue(builder, plan, owner, field.type, childPath, value);
 							builder.returnValue(builder.constVoid());
-							new IrFunction(setter, builder.arguments, Void, builder.blocks,
-								Provider(TypeKey.of(Obj(plan.owner)),
+							builder.finish(setter, Void, Provider(TypeKey.of(Obj(plan.owner)),
 								ProviderOperations.detailed(ProviderOperation.OptionalFieldHelper, setter)));
 						});
 					}
@@ -788,8 +784,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 			builder.returnValue(builder.constVoid());
 		} else
 			builder.returnValue(readValue(builder, plan, owner, plan.type, []));
-		return new IrFunction(accessorName(plan, write), builder.arguments, write ? Void : plan.type, builder.blocks,
-			Provider(TypeKey.of(Obj(plan.owner)),
+		return builder.finish(accessorName(plan, write), write ? Void : plan.type, Provider(TypeKey.of(Obj(plan.owner)),
 			ProviderOperations.detailed(ProviderOperation.OptionalFieldHelper, accessorName(plan, write))));
 	}
 

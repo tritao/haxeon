@@ -24,7 +24,7 @@ class IrReducibilityMain {
 		builder.select(exit);
 		builder.returnValue(builder.constInt(0));
 		var program = new IrProgram("main");
-		program.functions.push(new IrFunction("main", builder.arguments, I32, builder.blocks, Ordinary));
+		program.functions.push(builder.finish("main", I32, Ordinary));
 		return program;
 	}
 

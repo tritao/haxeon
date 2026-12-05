@@ -16,21 +16,19 @@ class InterpreterInt32Main {
 	}
 
 	static function direct():Void {
-		var b = new IrBuilder(),
-			low = b.constInt(-2147483648),
-			high = b.constInt(2147483647);
-		var values = [
-			b.sub(low, b.constInt(1)),
-			b.add(high, b.constInt(1)),
-			b.mul(b.constInt(65536), b.constInt(65536))
-		];
 		var p = new IrProgram("main");
-		for (index in 0...values.length) {
-			var fn = new IrFunction("main", b.arguments, I32, b.blocks, Ordinary);
-			// Each checked value has its definition in this shared acyclic instruction block.
-			b.currentBlock().terminator = null;
+		for (index in 0...3) {
+			// Each case computes all three values in one acyclic block and returns one of them.
+			var b = new IrBuilder(),
+				low = b.constInt(-2147483648),
+				high = b.constInt(2147483647);
+			var values = [
+				b.sub(low, b.constInt(1)),
+				b.add(high, b.constInt(1)),
+				b.mul(b.constInt(65536), b.constInt(65536))
+			];
 			b.returnValue(values[index]);
-			p.functions = [fn];
+			p.functions = [b.finish("main", I32, Ordinary)];
 			var expected = index == 0 ? 2147483647 : index == 1 ? -2147483648 : 0;
 			if (new compiler.ir.tools.IrInterpreter(p).run("main") != expected)
 				throw 'Int32 wrapping case $index';

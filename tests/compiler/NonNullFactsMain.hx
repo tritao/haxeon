@@ -15,7 +15,7 @@ class NonNullFactsMain {
 
 	static function check(b:IrBuilder, receiver:IrValue):{block:Int, index:Int} {
 		b.call(IrReceiverCheck.NAME, [receiver], Void);
-		return {block: b.currentBlock().id, index: b.currentBlock().instructions.length - 1};
+		return {block: b.currentBlock().id, index: b.instructionCount() - 1};
 	}
 
 	static function main():Void {
@@ -25,7 +25,7 @@ class NonNullFactsMain {
 			fresh = b.newObject("Box"),
 			allocated = check(b, fresh);
 		b.returnValue(b.constInt(42));
-		var facts = new IrNonNullFacts(new IrFunction("fresh", b.arguments, I32, b.blocks, Ordinary));
+		var facts = new IrNonNullFacts(b.finish("fresh", I32, Ordinary));
 		expect(!facts.has(unknown.block, unknown.index)
 			&& facts.has(repeated.block, repeated.index)
 			&& facts.has(allocated.block, allocated.index),
@@ -45,7 +45,7 @@ class NonNullFactsMain {
 		b.select(join);
 		var merged = check(b, receiver);
 		b.returnValue(b.constInt(42));
-		facts = new IrNonNullFacts(new IrFunction("branch", b.arguments, I32, b.blocks, Ordinary));
+		facts = new IrNonNullFacts(b.finish("branch", I32, Ordinary));
 		expect(facts.has(nonnull.block, nonnull.index)
 			&& !facts.has(merged.block, merged.index), "only the non-null branch establishes a fact");
 
@@ -67,7 +67,7 @@ class NonNullFactsMain {
 			b.select(exit);
 			var after = check(b, receiver);
 			b.returnValue(b.constInt(42));
-			facts = new IrNonNullFacts(new IrFunction("loop", b.arguments, I32, b.blocks, Ordinary));
+			facts = new IrNonNullFacts(b.finish("loop", I32, Ordinary));
 			expect(facts.has(inside.block, inside.index) == pre && facts.has(after.block, after.index) == pre,
 				"loop facts must hold before the first iteration");
 		}
@@ -90,7 +90,7 @@ class NonNullFactsMain {
 			var value = b.phi(Obj("Box"), [{block: yes.id, value: left}, {block: no.id, value: right}]);
 			var phiCheck = check(b, value);
 			b.returnValue(b.constInt(42));
-			facts = new IrNonNullFacts(new IrFunction("phi", b.arguments, I32, b.blocks, Ordinary));
+			facts = new IrNonNullFacts(b.finish("phi", I32, Ordinary));
 			expect(facts.has(phiCheck.block, phiCheck.index) == bothFresh,
 				"phi requires a non-null value on every incoming edge");
 		}
@@ -100,7 +100,7 @@ class NonNullFactsMain {
 		b.fieldGet(receiver, "value", I32);
 		var afterField = check(b, receiver);
 		b.returnValue(b.constInt(42));
-		var fn = new IrFunction("field", b.arguments, I32, b.blocks, Ordinary);
+		var fn = b.finish("field", I32, Ordinary);
 		expect(!new IrNonNullFacts(fn).has(afterField.block, afterField.index)
 			&& new IrNonNullFacts(fn, true).has(afterField.block, afterField.index),
 			"only targets that check dereferences can use that fact");
@@ -109,22 +109,22 @@ class NonNullFactsMain {
 		receiver = b.argument("receiver", Obj("Box"));
 		var next = b.createBlock();
 		check(b, receiver);
-		b.currentBlock().instructions.push(new Located(EndTry(0, false), SourceProvenance.generated("test")));
+		b.append(new Located(EndTry(0, false), SourceProvenance.generated("test")));
 		b.jump(next);
 		b.select(next);
 		var handler = check(b, receiver);
 		b.returnValue(b.constInt(42));
-		facts = new IrNonNullFacts(new IrFunction("handler", b.arguments, I32, b.blocks, Ordinary));
+		facts = new IrNonNullFacts(b.finish("handler", I32, Ordinary));
 		expect(!facts.has(handler.block, handler.index), "exception regions prevent cross-block propagation");
 
 		b = new IrBuilder();
 		var allocatedValue = b.newObject("Box"), later = b.createBlock();
-		b.currentBlock().instructions.push(new Located(EndTry(0, false), SourceProvenance.generated("test")));
+		b.append(new Located(EndTry(0, false), SourceProvenance.generated("test")));
 		b.jump(later);
 		b.select(later);
 		var freshInHandler = check(b, allocatedValue);
 		b.returnValue(b.constInt(42));
-		facts = new IrNonNullFacts(new IrFunction("freshHandler", b.arguments, I32, b.blocks, Ordinary));
+		facts = new IrNonNullFacts(b.finish("freshHandler", I32, Ordinary));
 		expect(facts.has(freshInHandler.block, freshInHandler.index),
 			"fresh SSA values remain non-null across exception regions");
 
@@ -134,7 +134,7 @@ class NonNullFactsMain {
 			second = b.fieldGet(receiver, "b", I32);
 		b.returnValue(b.add(first, second));
 		var program = new IrProgram("main");
-		program.functions = [new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
+		program.functions = [b.finish("main", I32, Ordinary)];
 		program.objects = [
 			{
 				name: "Box",
@@ -190,7 +190,7 @@ class NonNullFactsMain {
 			var b = new IrBuilder(),
 				unknown = b.argument("unknown", Obj("Box")),
 				current = b.newObject("Box"),
-				last = b.blocks[0],
+				last = b.currentBlock(),
 				freshReads:Array<{block:Int, index:Int}> = [],
 				unknownReads:Array<{block:Int, index:Int}> = [];
 			for (i in 0...128) {
@@ -201,16 +201,16 @@ class NonNullFactsMain {
 					current = b.phi(Obj("Box"), [{block: last.id, value: current}]);
 					last = block;
 				}
-				freshReads.push({block: last.id, index: b.currentBlock().instructions.length});
+				freshReads.push({block: last.id, index: b.instructionCount()});
 				b.fieldGet(current, "value", I32);
-				unknownReads.push({block: last.id, index: b.currentBlock().instructions.length});
+				unknownReads.push({block: last.id, index: b.instructionCount()});
 				b.fieldGet(unknown, "value", I32);
 				// Many scalar definitions must not become hash-map entries in every block's top lattice value.
 				for (j in 0...32)
 					b.constInt(j);
 			}
 			b.returnValue(b.constInt(42));
-			var fn = new IrFunction("wide", b.arguments, I32, b.blocks, Ordinary),
+			var fn = b.finish("wide", I32, Ordinary),
 				before = compiler.core.AllocationMeter.sample();
 			var facts = new IrNonNullFacts(fn, checked),
 				bytes = compiler.core.AllocationMeter.sample().bytes - before.bytes;
@@ -246,7 +246,7 @@ class NonNullFactsMain {
 				other = b.fieldGet(receiver, "other", Obj("Box")),
 				unknown = check(b, other);
 			b.returnValue(b.constInt(42));
-			var fn = new IrFunction(name, b.arguments, I32, b.blocks, Ordinary),
+			var fn = b.finish(name, I32, Ordinary),
 				facts = new IrNonNullFacts(fn, false, objects.get, fields);
 			expect(facts.has(first.block, first.index) == (name != "helper"),
 				'the receiver of $name is known non-null only for a method or a constructor');
@@ -273,12 +273,12 @@ class NonNullFactsMain {
 			var b = new IrBuilder(), receiver = b.argument("this", Obj("Holder"));
 			b.fieldSet(receiver, "label", b.constString("set"));
 			b.returnValue(b.constVoid());
-			made.functions.push(new IrFunction("Holder.new", b.arguments, Void, b.blocks, Ordinary));
+			made.functions.push(b.finish("Holder.new", Void, Ordinary));
 			b = new IrBuilder();
 			var holder = b.newObject("Holder");
 			b.call("Holder.new", [holder], Void);
 			b.returnValue(b.constVoid());
-			made.functions.push(new IrFunction("main", b.arguments, Void, b.blocks, Ordinary));
+			made.functions.push(b.finish("main", Void, Ordinary));
 			if (allocates)
 				made.natives.push({
 					name: "allocObject",

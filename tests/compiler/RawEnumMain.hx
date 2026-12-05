@@ -183,7 +183,7 @@ class RawEnumMain {
 			b.select(bad);
 			b.call("rawExit", [b.constInt(1)], Void);
 			b.returnValue(b.constVoid());
-			p.functions.push(new IrFunction("rawEntry", b.arguments, Void, b.blocks, Ordinary));
+			p.functions.push(b.finish("rawEntry", Void, Ordinary));
 			p.entryPoint = "rawEntry";
 		}
 		var bytes = target == "hl" ? new compiler.hl.HlBackend().compile(p,

@@ -1,14 +1,14 @@
 package compiler.ir.passes.objects;
 
-import compiler.ir.model.Ir.IrBlock;
 import compiler.ir.model.Ir.IrValue;
+import compiler.ir.model.IrBlockId;
 import compiler.ir.model.IrBuilder;
 
 /** Balanced dispatch on stable type hashes. Arms must resolve hash collisions by exact type tests. */
 @:nullSafety(Strict)
 class IrTypeHashDispatch {
 	public static function emit(builder:IrBuilder, hash:IrValue, hashes:Array<Int>, arm:Int->Void,
-			missing:IrBlock):Void {
+			missing:IrBlockId):Void {
 		var ordered = hashes.copy();
 		ordered.sort((a, b) -> a < b ? -1 : a > b ? 1 : 0);
 		// Runtime object queries return zero for non-objects. A real type can hash

@@ -230,8 +230,7 @@ class IrOverrideBridges extends IrFunctionPass {
 			result = builder.call(implementation.name, [receiver].concat(adapted), implementation.result);
 		builder.returnValue(isVoid(root.result) ? builder.constVoid() : IrGenericOwnerErasure.convert(builder, result,
 			root.result, objects));
-		return new IrFunction(name, builder.arguments, root.result, builder.blocks,
-			Provider(TypeKey.of(implementation.arguments[0].type),
+		return builder.finish(name, root.result, Provider(TypeKey.of(implementation.arguments[0].type),
 			ProviderOperations.detailed(ProviderOperation.OverrideBridge, implementation.name)));
 	}
 
@@ -252,8 +251,7 @@ class IrOverrideBridges extends IrFunctionPass {
 			result = builder.methodCall(receiver, method, adapted, slot.result);
 		builder.returnValue(isVoid(resultType) ? builder.constVoid() : IrGenericOwnerErasure.convert(builder, result,
 			resultType, objects));
-		return new IrFunction(name, builder.arguments, resultType, builder.blocks,
-			Provider(TypeKey.of(receiverType),
+		return builder.finish(name, resultType, Provider(TypeKey.of(receiverType),
 			ProviderOperations.detailed(ProviderOperation.OverrideBridge, "call:" + method)));
 	}
 

@@ -66,20 +66,21 @@ class InterfaceValueDispatchMain {
 		b.instanceClosure("Base.read", receiver, Function([], Obj("Value")));
 		b.instanceClosure("Base.accept", receiver, Function([Obj("Value")], Void));
 		b.returnValue(b.methodCall(receiver, "plain", [], I32));
-		var main = new IrFunction("main", b.arguments, I32, b.blocks, Ordinary),
+		var main = b.finish("main", I32, Ordinary),
 			original = [
-				new IrFunction("Owner.read", read.arguments, Obj("Value"), read.blocks, Ordinary),
-				new IrFunction("Owner.accept", accept.arguments, Void, accept.blocks, Ordinary),
-				new IrFunction("Owner.plain", plain.arguments, I32, plain.blocks, Ordinary), main
+				read.finish("Owner.read", Obj("Value"), Ordinary),
+				accept.finish("Owner.accept", Void, Ordinary),
+				plain.finish("Owner.plain", I32, Ordinary), main
 			];
-		var rewritten = IrTypedInterfaceDispatch.rewriteValueCalls(original, [value, owner], interfaces);
-		if (rewritten[0] != original[0]
-			|| rewritten[3] == main) throw "Value interface rewrite did not preserve unchanged functions";
+		// The rewrite owns the functions' bodies and may edit them in place: count the calls before it.
 		var oldMethods = 0, methods = 0, calls = 0, closures = 0;
 		for (block in main.blocks) for (located in block.instructions) switch located.value {
 			case MethodCall(_, _, _, _, _): oldMethods++;
 			default:
 		}
+		var rewritten = IrTypedInterfaceDispatch.rewriteValueCalls(original, [value, owner], interfaces);
+		if (rewritten[0] != original[0]
+			|| rewritten[3] == main) throw "Value interface rewrite did not preserve unchanged functions";
 		for (block in rewritten[3].blocks) for (located in block.instructions) switch located.value {
 			case MethodCall(_, _, "plain", _, _): methods++;
 			case Call(_, name, _) if (StringTools.startsWith(name.name, IrTypedInterfaceDispatch.PREFIX)): calls++;

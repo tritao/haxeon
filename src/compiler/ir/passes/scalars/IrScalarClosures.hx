@@ -457,8 +457,8 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 					if (isValue(argument))
 						for (slot in slots(argument))
 							physical.push(mapType(slot.type));
-						else
-							physical.push(mapType(argument));
+					else
+						physical.push(mapType(argument));
 				if (isValue(result))
 					physical.push(IrHlFrameStorage.AREA);
 				Function(physical, isValue(result) ? Void : mapType(result));
@@ -741,7 +741,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				probe = b.staticClosure(wrapper, probeType),
 				found = b.call(query, [closure, probe], Dyn);
 			b.returnValue(b.equal(b.equal(found, b.constNull(Dyn)), b.constBool(false)));
-			new IrFunction(name, b.arguments, Bool, b.blocks, GeneratedHelper);
+			b.finish(name, Bool, GeneratedHelper);
 		}));
 		return name;
 	}
@@ -777,7 +777,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 					b.select(present);
 					b.returnValue(b.safeCast(b.call(innerErasure.maker, [b.safeCast(source, inner)], erasedType(inner)),
 						outputType));
-					new IrFunction(maker, b.arguments, outputType, b.blocks, GeneratedHelper);
+					b.finish(maker, outputType, GeneratedHelper);
 				}));
 				return result;
 			case Function(_, _):
@@ -830,7 +830,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			make.fieldSet(captured, "closure", source);
 			make.returnValue(make.instanceClosure("$scalar-closure:erased-call:" + suffix, captured,
 				erasedType(type)));
-			new IrFunction(maker, make.arguments, erasedType(type), make.blocks, GeneratedHelper);
+			make.finish(maker, erasedType(type), GeneratedHelper);
 		}));
 		return result;
 	}
@@ -861,7 +861,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				case Dyn: true;
 				default: false;
 			}) ? call : toDynamic(body, call, logical.result, reader));
-			var fn = new IrFunction(wrapper, body.arguments, Dyn, body.blocks, GeneratedHelper);
+			var fn = body.finish(wrapper, Dyn, GeneratedHelper);
 			rewriteFunction(fn, bodyOf(fn), reader);
 		});
 	}
@@ -911,7 +911,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 					b.returnValue(b.constNull(type));
 					b.select(present);
 					b.returnValue(b.safeCast(b.call(innerMaker, [original], inner), type));
-					new IrFunction(maker, b.arguments, type, b.blocks, GeneratedHelper);
+					b.finish(maker, type, GeneratedHelper);
 				}));
 				return maker;
 			case Function(_, _):
@@ -967,7 +967,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				captured = make.newObject(environment);
 			make.fieldSet(captured, "closure", decoded);
 			make.returnValue(make.instanceClosure(wrapper, captured, physical));
-			new IrFunction(maker, make.arguments, physical, make.blocks, GeneratedHelper);
+			make.finish(maker, physical, GeneratedHelper);
 		}));
 		return maker;
 	}
@@ -1052,8 +1052,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			}
 			call.returnValue(call.constVoid());
 		}
-		return new IrFunction(wrapper, call.arguments, resultSlots.length == 0 ? mapType(logical.result) : Void,
-			call.blocks, ScalarArguments);
+		return call.finish(wrapper, resultSlots.length == 0 ? mapType(logical.result) : Void, ScalarArguments);
 	}
 
 	function isValue(type:IrType):Bool

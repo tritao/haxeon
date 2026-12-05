@@ -14,7 +14,7 @@ class InlineEnumScalarWordBoundaryMain {
 		b.returnValue(b.constInt(42));
 		var p = new IrProgram("main");
 		p.objects = [{name: "Owner", isValue: false, base: null, interfaces: [], methods: [], fields: []}];
-		p.functions = [new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
+		p.functions = [b.finish("main", I32, Ordinary)];
 		var error = "";
 		try compiler.ir.verify.IrVerifier.verify(p) catch (e:Dynamic) error = Std.string(e);
 		if (error.indexOf(expected) < 0) throw label + ": " + error;
@@ -40,7 +40,7 @@ class InlineEnumScalarWordBoundaryMain {
 		b.call(IrScalarWordBits.PACK, [b.constNull(Abstract("native_callback"))], I64);
 		b.returnValue(b.constInt(42));
 		var p = new IrProgram("main");
-		p.functions = [new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
+		p.functions = [b.finish("main", I32, Ordinary)];
 		compiler.ir.verify.IrVerifier.verify(p);
 		var error = "";
 		try compiler.hl.lower.HlLower.lower(p) catch (e:Dynamic) error = Std.string(e);

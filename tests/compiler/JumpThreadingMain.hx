@@ -44,7 +44,7 @@ class JumpThreadingMain {
 		b.jump(exit);
 		b.select(exit);
 		b.returnValue(b.phi(I32, [{block: 0, value: first}, {block: bridge.id, value: second}]));
-		var fn = new IrFunction("main", b.arguments, I32, b.blocks, Ordinary);
+		var fn = b.finish("main", I32, Ordinary);
 		expect(threadJumps(fn) == fn, "branch edges are not rewritten");
 		verify(fn, 41, 40);
 
@@ -58,7 +58,7 @@ class JumpThreadingMain {
 		b.jump(exit);
 		b.select(exit);
 		b.returnValue(b.phi(I32, [{block: bridge.id, value: first}]));
-		fn = new IrFunction("main", b.arguments, I32, b.blocks, Ordinary);
+		fn = b.finish("main", I32, Ordinary);
 		var bytes = IrFunctionStateCodec.encode(fn), optimized = threadJumps(fn);
 		expect(optimized.blocks.length == 2, "linear edges thread through the empty block");
 		expect(bytes.compare(IrFunctionStateCodec.encode(fn)) == 0, "input remains unchanged");
@@ -79,7 +79,7 @@ class JumpThreadingMain {
 		b.jump(exit);
 		b.select(exit);
 		b.returnValue(b.phi(I32, [{block: 0, value: first}, {block: bridge.id, value: second}]));
-		fn = new IrFunction("main", b.arguments, I32, b.blocks, Ordinary);
+		fn = b.finish("main", I32, Ordinary);
 		optimized = threadJumps(fn);
 		expect(optimized.blocks.length == 3, "threaded linear predecessor replaces the phi edge");
 		verify(optimized, 41, 40);
@@ -99,7 +99,7 @@ class JumpThreadingMain {
 		b.jump(exit);
 		b.select(exit);
 		b.returnValue(b.phi(I32, [{block: bridge.id, value: first}]));
-		fn = new IrFunction("main", b.arguments, I32, b.blocks, Ordinary);
+		fn = b.finish("main", I32, Ordinary);
 		optimized = threadJumps(fn);
 		verify(optimized, 42, 42);
 		// Both sides of the branch only jump to `bridge`, which has no phis: the branch goes there itself.
@@ -118,7 +118,7 @@ class JumpThreadingMain {
 		b.returnValue(first);
 		b.select(unreachable);
 		b.jump(bridge);
-		fn = new IrFunction("main", b.arguments, I32, b.blocks, Ordinary);
+		fn = b.finish("main", I32, Ordinary);
 		expect(threadJumps(fn) == fn, "an unreachable predecessor cannot be left pointing at a removed block");
 
 		b = new IrBuilder();
@@ -130,7 +130,7 @@ class JumpThreadingMain {
 			b.select(next);
 		}
 		b.returnValue(first);
-		fn = new IrFunction("main", b.arguments, I32, b.blocks, Ordinary);
+		fn = b.finish("main", I32, Ordinary);
 		optimized = threadJumps(fn);
 		expect(optimized.blocks.length == 2, "a whole linear chain is threaded in one analysis");
 		verify(optimized, 42, 42);
@@ -147,7 +147,7 @@ class JumpThreadingMain {
 		b.jump(exit);
 		b.select(exit);
 		b.returnValue(b.phi(I32, [{block: secondBridge.id, value: first}]));
-		fn = new IrFunction("main", b.arguments, I32, b.blocks, Ordinary);
+		fn = b.finish("main", I32, Ordinary);
 		optimized = threadJumps(fn);
 		expect(optimized.blocks.length == 2,
 			"a chain of removed blocks maps its final phi to the original predecessor");
@@ -158,13 +158,13 @@ class JumpThreadingMain {
 		first = b.constInt(42);
 		bridge = b.createBlock();
 		exit = b.createBlock();
-		b.blocks[0].instructions.push(new Located(EndTry(0, false), SourceProvenance.generated("test")));
+		b.append(new Located(EndTry(0, false), SourceProvenance.generated("test")), compiler.ir.model.IrBlockId.of(0));
 		b.jump(bridge);
 		b.select(bridge);
 		b.jump(exit);
 		b.select(exit);
 		b.returnValue(first);
-		fn = new IrFunction("main", b.arguments, I32, b.blocks, Ordinary);
+		fn = b.finish("main", I32, Ordinary);
 		expect(threadJumps(fn) == fn, "handler-bearing functions remain unchanged");
 
 		// Both sides of a branch reach a phi block through chains of empty blocks: bridging them would give the phi two inputs
@@ -189,7 +189,7 @@ class JumpThreadingMain {
 		b.jump(exit);
 		b.select(exit);
 		b.returnValue(b.phi(I32, [{block: leftTail.id, value: first}, {block: rightTail.id, value: second}]));
-		fn = new IrFunction("main", b.arguments, I32, b.blocks, Ordinary);
+		fn = b.finish("main", I32, Ordinary);
 		verify(threadJumps(fn), 40, 41);
 
 		// A branch side that only jumps to a block without phis goes there directly.
@@ -203,7 +203,7 @@ class JumpThreadingMain {
 		b.returnValue(b.constInt(1));
 		b.select(no);
 		b.returnValue(b.constInt(2));
-		fn = new IrFunction("main", b.arguments, I32, b.blocks, Ordinary);
+		fn = b.finish("main", I32, Ordinary);
 		optimized = threadJumps(fn);
 		expect(optimized.blocks.length == fn.blocks.length - 1, "a conditional edge threads past an empty block");
 		verify(optimized, 1, 2);
@@ -227,7 +227,7 @@ class JumpThreadingMain {
 		b.returnValue(b.constInt(1));
 		b.select(no);
 		b.returnValue(b.constInt(2));
-		fn = new IrFunction("main", b.arguments, I32, b.blocks, Ordinary);
+		fn = b.finish("main", I32, Ordinary);
 		optimized = threadConstantBranches(fn);
 		expect(!Lambda.exists(optimized.blocks, block -> block.id == join.id),
 			"a branch on constant phi inputs is threaded");
@@ -252,7 +252,7 @@ class JumpThreadingMain {
 		b.returnValue(b.phi(I32, [{block: join.id, value: five}, {block: other.id, value: seven}]));
 		b.select(never);
 		b.returnValue(b.constInt(9));
-		fn = new IrFunction("main", b.arguments, I32, b.blocks, Ordinary);
+		fn = b.finish("main", I32, Ordinary);
 		optimized = threadConstantBranches(fn);
 		expect(!Lambda.exists(optimized.blocks, block -> block.id == join.id),
 			"a constant is threaded into a block with phis");

@@ -31,7 +31,7 @@ class ValueLaneRuntimeMain {
 				body = new compiler.ir.model.IrBuilder();
 			body.returnValue(body.constInt(42));
 			program.objects = [handle];
-			program.functions = [new IrFunction("main", body.arguments, I32, body.blocks,
+			program.functions = [body.finish("main", I32,
 				Ordinary)].concat(factory.functions()).concat(factory.helpers.functions());
 			program.natives = factory.natives().concat(factory.helpers.natives());
 			compiler.ir.verify.IrVerifier.verify(program);

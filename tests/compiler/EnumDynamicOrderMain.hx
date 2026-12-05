@@ -73,8 +73,7 @@ class EnumDynamicOrderMain {
 		builder.returnValue(builder.constInt(1));
 		builder.select(valid);
 		builder.returnValue(builder.constInt(42));
-		program.functions = [new compiler.ir.model.IrFunction("main", builder.arguments, I32, builder.blocks,
-			Ordinary)];
+		program.functions = [builder.finish("main", I32, Ordinary)];
 		program.natives = [{
 			name: "enumKind",
 			library: "haxeon_runtime",

@@ -276,7 +276,7 @@ class WasmLinearClosureAdapters {
 				value = b.argument("closure", Dyn),
 				signature = b.call(SIGNATURE_FUNCTION, [value], I32);
 			b.returnValue(b.equal(signature, b.constInt(signatureId(type))));
-			rewritten.push(new IrFunction(name, b.arguments, Bool, b.blocks, GeneratedHelper));
+			rewritten.push(b.finish(name, Bool, GeneratedHelper));
 		}
 		program.functions = rewritten;
 	}
@@ -285,8 +285,7 @@ class WasmLinearClosureAdapters {
 		var builder = new IrBuilder();
 		builder.argument("closure", Dyn);
 		builder.returnValue(builder.constInt(0));
-		return new IrFunction(SIGNATURE_FUNCTION, builder.arguments, I32, builder.blocks, GeneratedHelper, null, false,
-			Keep);
+		return builder.finish(SIGNATURE_FUNCTION, I32, GeneratedHelper, null, false, Keep);
 	}
 
 	public function defineSignatureQuery(module:WasmModule, functions:Map<String, Int>):Void {
@@ -354,8 +353,7 @@ class WasmLinearClosureAdapters {
 			closure,
 			targetType))));
 		builder.throwValue(builder.toDyn(builder.constString('Cannot cast to ${Std.string(targetType)}')));
-		return new IrFunction(castName(targetType), builder.arguments, Dyn, builder.blocks, ClosureCast(targetType),
-			null, false, Reachable);
+		return builder.finish(castName(targetType), Dyn, ClosureCast(targetType), null, false, Reachable);
 	}
 
 	/** The arity of each planned source signature, or -1 for any other signature (and for 0, not a closure). */
@@ -376,8 +374,7 @@ class WasmLinearClosureAdapters {
 		}
 		builder.select(start);
 		builder.terminate(Switch(signature, targets, otherwise.id));
-		return new IrFunction(ARITY_FUNCTION, builder.arguments, I32, builder.blocks, GeneratedHelper, null, false,
-			Reachable);
+		return builder.finish(ARITY_FUNCTION, I32, GeneratedHelper, null, false, Reachable);
 	}
 
 	/** Calls a closure with boxed arguments through the invoker of its runtime signature. */
@@ -400,9 +397,7 @@ class WasmLinearClosureAdapters {
 		}
 		builder.select(start);
 		builder.terminate(Switch(signature, targets, otherwise.id));
-		return new IrFunction(dispatcherName(arity), builder.arguments, Dyn, builder.blocks, GeneratedHelper, null,
-			false,
-			Reachable);
+		return builder.finish(dispatcherName(arity), Dyn, GeneratedHelper, null, false, Reachable);
 	}
 
 	/** Unboxes the arguments to the source signature, calls the closure at it and boxes the result (null for Void). */
@@ -422,7 +417,7 @@ class WasmLinearClosureAdapters {
 			sourceResult = result(sourceType),
 			value = builder.callClosure(callee, converted, sourceResult);
 		builder.returnValue(isVoid(sourceResult) ? builder.constNull(Dyn) : convert(builder, value, Dyn));
-		return new IrFunction(invokerName(signatureId(sourceType)), builder.arguments, Dyn, builder.blocks,
+		return builder.finish(invokerName(signatureId(sourceType)), Dyn,
 			ClosureAdapter(sourceType, Function([for (_ in sourceArguments) Dyn], Dyn)), null, false, Reachable);
 	}
 
@@ -455,8 +450,8 @@ class WasmLinearClosureAdapters {
 				// Int and Float unbox null to 0, Bool (below) to false and references to null.
 				builder.returnValue(unbox(builder, value, targetResult));
 		}
-		return new IrFunction(adapterName(signatureId(targetType)), builder.arguments, targetResult, builder.blocks,
-			ClosureVarargs(targetType), null, false, Reachable);
+		return builder.finish(adapterName(signatureId(targetType)), targetResult, ClosureVarargs(targetType), null,
+			false, Reachable);
 	}
 
 	/**

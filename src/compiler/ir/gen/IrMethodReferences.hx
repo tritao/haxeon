@@ -150,8 +150,7 @@ class IrMethodReferences {
 					default: throw new InternalError('Invalid receiver for method reference "$name"');
 				}
 				builder.returnValue(result);
-				new IrFunction(name, builder.arguments, signature.result, builder.blocks,
-					Provider(TypeKey.of(receiverType),
+				builder.finish(name, signature.result, Provider(TypeKey.of(receiverType),
 					ProviderOperations.detailed(ProviderOperation.MethodReference, name)));
 			}));
 		}

@@ -18,7 +18,7 @@ class FunctionGlobalAbiMain {
 		var b = new IrBuilder(), read = b.temporary(readType);
 		b.emit(GlobalGet(read, "read"));
 		b.returnValue(b.callClosure(read, [], I32));
-		p.functions = [new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
+		p.functions = [b.finish("main", I32, Ordinary)];
 		compiler.ir.verify.IrVerifier.verify(p);
 		var code = compiler.hl.lower.HlLower.lower(p, new Map()), readSignature = -1;
 		for (index in 0...2) switch code.types[code.globals[index]] {

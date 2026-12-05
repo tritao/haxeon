@@ -40,14 +40,13 @@ class InstanceClosureMain {
 			fields: [{name: "value", type: IrType.I32}],
 			methods: []
 		});
-		program.functions.push(new IrFunction("Env.invoke", methodBuilder.arguments, IrType.I32, methodBuilder.blocks,
-			Ordinary));
-		program.functions.push(new IrFunction("main", [], IrType.I32, mainBuilder.blocks, Ordinary));
+		program.functions.push(methodBuilder.finish("Env.invoke", IrType.I32, Ordinary));
+		program.functions.push(mainBuilder.finish("main", IrType.I32, Ordinary));
 		var entryBuilder = new IrBuilder(),
 			mainResult = entryBuilder.call("main", [], IrType.I32),
 			exited = entryBuilder.call("__exit", [mainResult], IrType.Void);
 		entryBuilder.returnValue(exited);
-		program.functions.push(new IrFunction("__entry", [], IrType.Void, entryBuilder.blocks, Ordinary));
+		program.functions.push(entryBuilder.finish("__entry", IrType.Void, Ordinary));
 		File.saveBytes(Sys.args()[0], HlWriter.encode(HlLower.lower(program)).flatten());
 	}
 }

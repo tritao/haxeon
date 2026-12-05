@@ -179,7 +179,7 @@ class IrValueArraySlotHelpers {
 				readArray = read.argument("array", Array(element)),
 				readIndex = read.argument("index", I32);
 			read.returnValue(access.read(read, readArray, readIndex, slot));
-			result.push(new IrFunction(getter(index), read.arguments, slot.type, read.blocks, ValueArraySlot(namespace,
+			result.push(read.finish(getter(index), slot.type, ValueArraySlot(namespace,
 				element, Read(index, slot.path.copy(), IrValueLaneReference.isCarrier(slot.type)))));
 			var write = new IrBuilder(),
 				writeArray = write.argument("array", Array(element)),
@@ -201,7 +201,7 @@ class IrValueArraySlotHelpers {
 			} else
 				access.write(write, writeArray, writeIndex, slot, value);
 			write.returnValue(write.constVoid());
-			result.push(new IrFunction(setter(index), write.arguments, Void, write.blocks, ValueArraySlot(namespace,
+			result.push(write.finish(setter(index), Void, ValueArraySlot(namespace,
 				element, Write(index, slot.path.copy(), IrValueLaneReference.isCarrier(slot.type)))));
 		}
 		for (requestIndex in 0...checks.length) {
@@ -220,7 +220,7 @@ class IrValueArraySlotHelpers {
 				builder.select(yes);
 			}
 			builder.returnValue(builder.constVoid());
-			result.push(new IrFunction(request.name, builder.arguments, Void, builder.blocks,
+			result.push(builder.finish(request.name, Void,
 				ValueArraySlot(namespace, element, Check(request.path.copy(), request.includeSelf))));
 		}
 		for (requestIndex in 0...optionalWrites.length) {
@@ -243,7 +243,7 @@ class IrValueArraySlotHelpers {
 			builder.jump(done);
 			builder.select(done);
 			builder.returnValue(builder.constVoid());
-			result.push(new IrFunction(request.name, builder.arguments, Void, builder.blocks,
+			result.push(builder.finish(request.name, Void,
 				ValueArraySlot(namespace, element, OptionalWrite(request.path.copy(), request.type))));
 		}
 		for (requestIndex in 0...scalarChecks.length) {
@@ -259,8 +259,7 @@ class IrValueArraySlotHelpers {
 			builder.returnValue(payload);
 			builder.select(no);
 			builder.terminate(Throw(builder.toDyn(builder.constString("Null access"))));
-			result.push(new IrFunction(request.name, builder.arguments, type, builder.blocks,
-				ValueArraySlot(namespace, element, RequireScalar(type))));
+			result.push(builder.finish(request.name, type, ValueArraySlot(namespace, element, RequireScalar(type))));
 		}
 		return result;
 	}

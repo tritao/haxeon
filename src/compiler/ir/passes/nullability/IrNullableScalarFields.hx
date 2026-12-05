@@ -146,7 +146,7 @@ class IrNullableScalarFields {
 		builder.select(changed);
 		builder.returnValue(builder.toDyn(normalized, type));
 		helpers.set(name,
-			new IrFunction(name, builder.arguments, type, builder.blocks,
+			builder.finish(name, type,
 			Provider(TypeKey.of(type), ProviderOperations.detailed(ProviderOperation.NullableScalarHelper, name))));
 		return name;
 	}

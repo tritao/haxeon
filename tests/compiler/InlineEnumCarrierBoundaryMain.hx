@@ -32,14 +32,14 @@ class InlineEnumCarrierBoundaryMain {
 			var b = new IrBuilder();
 			b.argument("value", IrValueLaneReference.type());
 			b.returnValue(b.constInt(42));
-			p.functions = [new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
+			p.functions = [b.finish("main", I32, Ordinary)];
 		}, "A value lane reference cannot cross an ordinary function boundary");
 		reject("scalar function returning a carrier", p -> {
 			p.entryPoint = IrScalarArguments.PREFIX + "bad";
 			var b = new IrBuilder();
 			b.returnValue(b.constNull(IrValueLaneReference.type()));
 			p.functions = [
-				new IrFunction(p.entryPoint, b.arguments, IrValueLaneReference.type(), b.blocks, Ordinary)
+				b.finish(p.entryPoint, IrValueLaneReference.type(), Ordinary)
 			];
 		}, "A value lane reference cannot be returned");
 		for (name in ["nativeEscape", IrScalarArguments.PREFIX + "fakeNative"])
@@ -56,7 +56,7 @@ class InlineEnumCarrierBoundaryMain {
 				var b = new IrBuilder();
 				b.call(name, [b.constNull(IrValueLaneReference.type())], Void);
 				b.returnValue(b.constInt(42));
-				p.functions = [new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
+				p.functions = [b.finish("main", I32, Ordinary)];
 			}, "A value lane reference cannot escape its operation");
 		reject("wrong private argument signature", p -> {
 			var name = IrScalarArguments.PREFIX + "typed",
@@ -67,8 +67,8 @@ class InlineEnumCarrierBoundaryMain {
 			b.call(name, [b.constNull(IrValueLaneReference.type())], Void);
 			b.returnValue(b.constInt(42));
 			p.functions = [
-				new IrFunction("main", b.arguments, I32, b.blocks, Ordinary),
-				new IrFunction(name, callee.arguments, Void, callee.blocks, Ordinary)
+				b.finish("main", I32, Ordinary),
+				callee.finish(name, Void, Ordinary)
 			];
 		}, "Wrong IR argument type");
 		for (array in [false, true])
@@ -88,7 +88,7 @@ class InlineEnumCarrierBoundaryMain {
 					var b = new IrBuilder(),
 						value = array ? b.argument("array", Array(Obj(name))) : b.valueInit(name);
 					b.returnValue(b.toDyn(value));
-					p.functions = [new IrFunction("main", b.arguments, Dyn, b.blocks, Ordinary)];
+					p.functions = [b.finish("main", Dyn, Ordinary)];
 				}, "requires a logical Dynamic adapter");
 		for (nested in [false, true])
 			reject(nested ? "nested carrier record boxed as Dynamic" : "carrier record boxed as Dynamic", p -> {
@@ -117,7 +117,7 @@ class InlineEnumCarrierBoundaryMain {
 					value = wrapper;
 				}
 				b.returnValue(b.toDyn(value));
-				p.functions = [new IrFunction("main", b.arguments, Dyn, b.blocks, Ordinary)];
+				p.functions = [b.finish("main", Dyn, Ordinary)];
 			}, "requires a logical Dynamic adapter");
 		reject("carrier record recovered from Dynamic without an adapter", p -> {
 			p.objects = [
@@ -133,22 +133,20 @@ class InlineEnumCarrierBoundaryMain {
 			var b = new IrBuilder();
 			b.safeCast(b.constNull(Dyn), Obj("Packet"));
 			b.returnValue(b.constInt(42));
-			p.functions = [new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
+			p.functions = [b.finish("main", I32, Ordinary)];
 		}, "requires a logical cast adapter");
 		reject("negative slot namespace", p -> {
 			var b = new IrBuilder();
 			b.returnValue(b.constInt(42));
 			p.functions = [
-				new IrFunction("main", b.arguments, I32, b.blocks,
-					ValueArraySlot(-1, Obj("Packet"), Read(0, [], false)))
+				b.finish("main", I32, ValueArraySlot(-1, Obj("Packet"), Read(0, [], false)))
 			];
 		}, "Invalid value-array slot namespace");
 		reject("negative slot index", p -> {
 			var b = new IrBuilder();
 			b.returnValue(b.constInt(42));
 			p.functions = [
-				new IrFunction("main", b.arguments, I32, b.blocks,
-					ValueArraySlot(0, Obj("Packet"), Read(-1, [], false)))
+				b.finish("main", I32, ValueArraySlot(0, Obj("Packet"), Read(-1, [], false)))
 			];
 		}, "Invalid value-array slot");
 		for (wrongPath in [false, true])
@@ -178,7 +176,7 @@ class InlineEnumCarrierBoundaryMain {
 				p.entryPoint = name;
 				p.objects = [packet];
 				p.functions = [
-					new IrFunction(name, b.arguments, IrValueLaneReference.type(), b.blocks,
+					b.finish(name, IrValueLaneReference.type(),
 						ValueArraySlot(0, element, Read(slot, wrongPath ? ["value"] : ["owner"], true)))
 				];
 			}, "Invalid lane carrier accessor signature");

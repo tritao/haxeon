@@ -326,8 +326,8 @@ class WasmLinearValueArrayAccessMain {
 			fields: [{name: "value", type: I32}]
 		}];
 		program.functions = [
-			new IrFunction("main", [], I32, main.blocks, Ordinary),
-			new IrFunction("init", init.arguments, Void, init.blocks, Ordinary)
+			main.finish("main", I32, Ordinary),
+			init.finish("init", Void, Ordinary)
 		];
 		program.natives = [
 			{

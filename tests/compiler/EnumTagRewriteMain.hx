@@ -13,7 +13,7 @@ class EnumTagRewriteMain {
 	static function plain(name:String, index:Int):IrFunction {
 		var b = new IrBuilder();
 		b.returnValue(b.add(b.constInt(index), b.constInt(42)));
-		return new IrFunction(name, b.arguments, I32, b.blocks, Ordinary);
+		return b.finish(name, I32, Ordinary);
 	}
 
 	/** Whether two instructions are the same operation on the same value ids. */
@@ -37,18 +37,17 @@ class EnumTagRewriteMain {
 			var b = new IrBuilder(), mode = b.argument("mode", Enum("Mode")), number = b.argument("number", I32);
 			b.add(number, b.constInt(1));
 			b.returnValue(mode);
-			var mixed = new IrFunction("mixed",
-				b.arguments, Enum("Mode"), b.blocks, Ordinary),
-				scalar = b.blocks[0].instructions[0];
+			var mixed = b.finish("mixed", Enum("Mode"), Ordinary),
+				scalar = mixed.blocks[0].instructions[0];
 			p.functions.push(mixed);
 			var descriptor = new IrBuilder();
 			descriptor.returnValue(descriptor.typeValue(Function([Enum("Mode")], Array(Enum("Mode")))));
-			p.functions.push(new IrFunction("descriptor", descriptor.arguments, TypeRef, descriptor.blocks, Ordinary));
+			p.functions.push(descriptor.finish("descriptor", TypeRef, Ordinary));
 			var escape = new IrBuilder(), input = escape.argument("mode", Enum("Mode"));
 			escape.constInt(7);
 			escape.call("accept", [input], Void);
 			escape.returnValue(escape.constInt(42));
-			p.functions.push(new IrFunction("escape", escape.arguments, I32, escape.blocks, Ordinary));
+			p.functions.push(escape.finish("escape", I32, Ordinary));
 			p.natives = [{name: "accept", library: "test", symbol: "accept", arguments: [Dyn], result: Void}];
 
 			IrEnumTagLowering.run(p);
@@ -110,7 +109,7 @@ class EnumTagRewriteMain {
 		bad.emit(instruction);
 		bad.returnValue(bad.constInt(42));
 		var malformed = new IrProgram("main");
-		malformed.functions = [new IrFunction("main", bad.arguments, I32, bad.blocks, Ordinary)];
+		malformed.functions = [bad.finish("main", I32, Ordinary)];
 		var message = "";
 		try
 			IrEnumTagStorage.verifyFunction(malformed.functions[0], name -> false)

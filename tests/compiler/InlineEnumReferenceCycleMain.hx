@@ -85,11 +85,9 @@ function main():Int return 42;
 		probe.returnValue(probe.constInt(42));
 		probe.select(bad);
 		probe.returnValue(probe.constInt(1));
-		program.functions.push(new IrFunction("prepareRoots", prepare.arguments, Void, prepare.blocks, Ordinary, null,
-			false, Expose));
-		program.functions.push(new IrFunction("churnRoots", churn.arguments, Void, churn.blocks, Ordinary, null, false,
-			Expose));
-		program.functions.push(new IrFunction("probeRoots", probe.arguments, I32, probe.blocks, Ordinary));
+		program.functions.push(prepare.finish("prepareRoots", Void, Ordinary, null, false, Expose));
+		program.functions.push(churn.finish("churnRoots", Void, Ordinary, null, false, Expose));
+		program.functions.push(probe.finish("probeRoots", I32, Ordinary));
 		var table = IrObjectTable.of([for (object in program.objects) object.name => object]);
 		program.functions = [for (fn in program.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewrite(fn,
 			table, false,
@@ -130,7 +128,7 @@ function main():Int return 42;
 			}
 			entry.call("exit", [result], Void);
 			entry.returnValue(entry.constVoid());
-			program.functions.push(new IrFunction("entry", entry.arguments, Void, entry.blocks, Ordinary));
+			program.functions.push(entry.finish("entry", Void, Ordinary));
 		}
 		program.entryPoint = target == HashLink ? "entry" : "probeRoots";
 		IrVerifier.verify(program);

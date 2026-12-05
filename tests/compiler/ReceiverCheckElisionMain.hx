@@ -52,7 +52,7 @@ class ReceiverCheckElisionMain {
 		b.select(merge);
 		check(b, receiver);
 		b.returnValue(b.constInt(42));
-		var fn = new IrFunction("main", b.arguments, I32, b.blocks, Ordinary), bytes = IrFunctionStateCodec.encode(fn);
+		var fn = b.finish("main", I32, Ordinary), bytes = IrFunctionStateCodec.encode(fn);
 		var optimized = elideChecks(fn);
 		expect(checks(optimized) == 1, "fresh, repeated and dominating checks are eliminated");
 		expect(bytes.compare(IrFunctionStateCodec.encode(fn)) == 0, "input remains unchanged");
@@ -78,7 +78,7 @@ class ReceiverCheckElisionMain {
 		b.select(merge);
 		check(b, receiver);
 		b.returnValue(b.constInt(42));
-		fn = new IrFunction("main", b.arguments, I32, b.blocks, Ordinary);
+		fn = b.finish("main", I32, Ordinary);
 		optimized = elideChecks(fn);
 		expect(checks(optimized) == 2, "a check on only one predecessor does not dominate the merge");
 		p = program(optimized);
@@ -101,7 +101,7 @@ class ReceiverCheckElisionMain {
 		b.select(exit);
 		check(b, receiver);
 		b.returnValue(b.constInt(42));
-		fn = new IrFunction("main", b.arguments, I32, b.blocks, Ordinary);
+		fn = b.finish("main", I32, Ordinary);
 		optimized = elideChecks(fn);
 		expect(checks(optimized) == 1, "a pre-loop check dominates checks on both loop and exit edges");
 		IrVerifier.verify(program(optimized));
@@ -121,7 +121,7 @@ class ReceiverCheckElisionMain {
 		b.select(exit);
 		check(b, receiver);
 		b.returnValue(b.constInt(42));
-		fn = new IrFunction("main", b.arguments, I32, b.blocks, Ordinary);
+		fn = b.finish("main", I32, Ordinary);
 		optimized = elideChecks(fn);
 		expect(checks(optimized) == 2, "a back-edge check must not justify the first iteration or exit");
 		p = program(optimized);
@@ -143,7 +143,7 @@ class ReceiverCheckElisionMain {
 			scopeStart: 0,
 			scopeEnd: 1
 		};
-		fn = new IrFunction("main", b.arguments, I32, b.blocks, Ordinary, [binding]);
+		fn = b.finish("main", I32, Ordinary, [binding]);
 		optimized = elideChecks(fn);
 		expect(checks(optimized) == 1, "a debug-referenced check remains defined");
 
@@ -151,12 +151,12 @@ class ReceiverCheckElisionMain {
 		receiver = b.argument("receiver", Obj("Box"));
 		var next = b.createBlock();
 		check(b, receiver);
-		b.blocks[0].instructions.push(new Located(EndTry(0, false), SourceProvenance.generated("test")));
+		b.append(new Located(EndTry(0, false), SourceProvenance.generated("test")), compiler.ir.model.IrBlockId.of(0));
 		b.jump(next);
 		b.select(next);
 		check(b, receiver);
 		b.returnValue(b.constInt(42));
-		fn = new IrFunction("main", b.arguments, I32, b.blocks, Ordinary);
+		fn = b.finish("main", I32, Ordinary);
 		expect(checks(elideChecks(fn)) == 2,
 			"handler-bearing functions do not propagate check facts across blocks");
 		Sys.println("PASS: receiver checks preserve null failures across control flow");

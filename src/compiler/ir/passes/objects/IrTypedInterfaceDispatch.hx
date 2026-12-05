@@ -344,8 +344,7 @@ class IrTypedInterfaceDispatch {
 							default: false;
 						}) ? result : IrGenericOwnerErasure.convert(entry, result, signature.result, byName));
 					}
-					new IrFunction(entryName, entry.arguments, signature.result, entry.blocks,
-						Provider(TypeKey.of(Obj(candidate.name)),
+					entry.finish(entryName, signature.result, Provider(TypeKey.of(Obj(candidate.name)),
 						ProviderOperations.detailed(ProviderOperation.TypedInterfaceEntry, entryName)));
 				}));
 			}
@@ -368,8 +367,7 @@ class IrTypedInterfaceDispatch {
 					builder.select(next);
 				}
 				builder.throwValue(builder.toDyn(builder.constString('Invalid receiver for $interfaceName.$method')));
-				new IrFunction(name, builder.arguments, signature.result, builder.blocks,
-					Provider(TypeKey.of(Virtual(interfaceName)),
+				builder.finish(name, signature.result, Provider(TypeKey.of(Virtual(interfaceName)),
 					ProviderOperations.detailed(ProviderOperation.DynamicDispatch, name)));
 			});
 			if (existing == null) functions.push(generated);

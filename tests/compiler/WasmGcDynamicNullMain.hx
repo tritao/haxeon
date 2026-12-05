@@ -20,7 +20,7 @@ class WasmGcDynamicNullMain {
 				var builder = new IrBuilder(), value = builder.argument("value", Dyn), nil = builder.constNull(Dyn);
 				builder.returnValue(nullFirst ? builder.equal(nil, value) : builder.equal(value, nil));
 				var program = new IrProgram("main");
-				program.functions = [new IrFunction("main", builder.arguments, Bool, builder.blocks, Ordinary)];
+				program.functions = [builder.finish("main", Bool, Ordinary)];
 				sys.io.File.saveBytes(path,
 					new WasmBackend().compile(program, {target: WasmGc, debugNames: true}).bytes);
 				var js =

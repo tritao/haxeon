@@ -56,8 +56,7 @@ class IrValueArrayFactory {
 			array = builder.call(allocNative(), [length].concat(args), arrayType);
 		builder.call(setBridgeNative(), [array].concat(closures(builder)), Void);
 		builder.returnValue(array);
-		var allocate = new IrFunction(allocateName(), builder.arguments, arrayType, builder.blocks,
-			Provider(TypeKey.of(element),
+		var allocate = builder.finish(allocateName(), arrayType, Provider(TypeKey.of(element),
 			ProviderOperations.detailed(ProviderOperation.ValueArrayAccess, allocateName())));
 		var retype = new IrBuilder(),
 			input = retype.argument("array", Array(Dyn));
@@ -66,8 +65,7 @@ class IrValueArrayFactory {
 		retype.returnValue(retyped);
 		return [
 			allocate,
-			new IrFunction(retypeName(), retype.arguments, arrayType, retype.blocks,
-				Provider(TypeKey.of(element),
+			retype.finish(retypeName(), arrayType, Provider(TypeKey.of(element),
 				ProviderOperations.detailed(ProviderOperation.ValueArrayAccess, retypeName())))
 		].concat(bridge.functions());
 	}

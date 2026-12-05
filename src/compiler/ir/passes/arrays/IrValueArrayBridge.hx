@@ -144,7 +144,7 @@ class IrValueArrayBridge {
 	}
 
 	function provider(name:String, builder:IrBuilder, result:IrType):IrFunction
-		return new IrFunction(name, builder.arguments, result, builder.blocks,
+		return builder.finish(name, result,
 			Provider(TypeKey.of(element), ProviderOperations.detailed(ProviderOperation.ValueArrayAccess, name)));
 
 	/** Whether a value is exactly the array's element type, or a null the element admits. */

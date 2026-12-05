@@ -60,7 +60,7 @@ class NativeEnumProjectionMain {
 		if (Lambda.exists(program.functions, fn -> fn.name == "__init")) entry.call("__init", [], Void);
 		entry.call("callbackExit", [entry.call("main", [], I32)], Void);
 		entry.returnValue(entry.constVoid());
-		program.functions.push(new IrFunction("callbackEntry", entry.arguments, Void, entry.blocks, Ordinary));
+		program.functions.push(entry.finish("callbackEntry", Void, Ordinary));
 		program.entryPoint = "callbackEntry";
 		var temp = Sys.getEnv("TMPDIR");
 		if (temp == null) temp = "out";
@@ -153,7 +153,7 @@ class NativeEnumProjectionMain {
 			entry.select(bad);
 			entry.call("cacheExit", [entry.constInt(1)], Void);
 			entry.returnValue(entry.constVoid());
-			program.functions.push(new IrFunction("cacheEntry", entry.arguments, Void, entry.blocks, Ordinary));
+			program.functions.push(entry.finish("cacheEntry", Void, Ordinary));
 			program.entryPoint = "cacheEntry";
 		}
 		compiler.ir.verify.IrVerifier.verify(program);

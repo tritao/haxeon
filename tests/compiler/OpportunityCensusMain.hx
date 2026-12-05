@@ -57,7 +57,7 @@ class OpportunityCensusMain {
 		b.jump(exit);
 		b.select(exit);
 		b.returnValue(b.constInt(42));
-		var flow = new IrFunction("flow", b.arguments, I32, b.blocks, Ordinary),
+		var flow = b.finish("flow", I32, Ordinary),
 			flowRow = IrOpportunityCensus.inspect(flow, pure, objects, true);
 		expect(flowRow.counts[9] == 2, "unused call results count even when the call may have side effects");
 		expect(flowRow.counts[13] == 1, "pure unused results exclude side-effecting calls");
@@ -70,7 +70,7 @@ class OpportunityCensusMain {
 		b.safeCast(fresh, Obj("Box"));
 		b.safeCast(fresh, Dyn);
 		b.returnValue(b.constInt(42));
-		var checks = IrOpportunityCensus.inspect(new IrFunction("checks", b.arguments, I32, b.blocks, Ordinary), pure,
+		var checks = IrOpportunityCensus.inspect(b.finish("checks", I32, Ordinary), pure,
 			objects, true);
 		expect(checks.counts[14] == 1, "only a receiver check on a fresh value is counted");
 		expect(checks.counts[15] == 1, "count casts with identical source and destination types");
@@ -82,7 +82,7 @@ class OpportunityCensusMain {
 		b.fieldSet(unknown, "value", b.constInt(3));
 		b.call("small", [], I32);
 		b.returnValue(b.constInt(42));
-		var stores = IrOpportunityCensus.inspect(new IrFunction("stores", b.arguments, I32, b.blocks, Ordinary), pure,
+		var stores = IrOpportunityCensus.inspect(b.finish("stores", I32, Ordinary), pure,
 			objects, true, ["small" => true]);
 		expect(stores.counts[16] == 1, "a field read stops the overwritten-store candidate scan");
 		expect(stores.counts[17] == 1, "count direct calls to small known functions");

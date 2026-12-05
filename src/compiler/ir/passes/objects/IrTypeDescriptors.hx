@@ -95,7 +95,7 @@ class IrTypeDescriptors {
 			builder.select(next);
 		}
 		builder.returnValue(builder.constNull(native.result));
-		return new IrFunction(native.name, builder.arguments, native.result, builder.blocks, Ordinary);
+		return builder.finish(native.name, native.result, Ordinary);
 	}
 
 	/**
@@ -137,7 +137,7 @@ class IrTypeDescriptors {
 		}, missing);
 		builder.select(missing);
 		builder.returnValue(builder.constNull(native.result));
-		return new IrFunction(native.name, builder.arguments, native.result, builder.blocks, Ordinary);
+		return builder.finish(native.name, native.result, Ordinary);
 	}
 
 	/** The static field that holds `declaration`'s descriptor; the dots of its path would read as an owner, so they are colons. */
@@ -197,7 +197,7 @@ class IrTypeDescriptors {
 			if (descriptor.base != null)
 				builder.fieldSet(made.get(descriptor.name), "base", made.get(descriptor.base));
 		builder.returnValue(builder.constVoid());
-		return new IrFunction(INITIALIZER, [], Void, builder.blocks, Ordinary);
+		return builder.finish(INITIALIZER, Void, Ordinary);
 	}
 }
 

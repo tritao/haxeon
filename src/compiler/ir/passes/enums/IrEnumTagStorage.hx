@@ -155,8 +155,8 @@ class IrEnumTagStorage {
 		unbox.emit(EnumIndex(index, checked));
 		unbox.returnValue(unbox.call(IrScalarWordBits.UNPACK, [unbox.add(index, unbox.constInt(1))], storage));
 		return [
-			new IrFunction(boxName, box.arguments, Dyn, box.blocks, EnumTagAdapter(storage, true)),
-			new IrFunction(unboxName, unbox.arguments, storage, unbox.blocks, EnumTagAdapter(storage, false))
+			box.finish(boxName, Dyn, EnumTagAdapter(storage, true)),
+			unbox.finish(unboxName, storage, EnumTagAdapter(storage, false))
 		];
 	}
 

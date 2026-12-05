@@ -31,7 +31,7 @@ class AuditVerifierMain {
 				]);
 				default: throw 'Unknown test operation $operation';
 			};
-			builder.currentBlock().instructions.push(new Located(instruction, provenance));
+			builder.append(new Located(instruction, provenance));
 			builder.returnValue(builder.constInt(0));
 			var program = new IrProgram("main");
 			program.natives.push({
@@ -49,7 +49,7 @@ class AuditVerifierMain {
 				fields: [],
 				methods: []
 			});
-			program.functions.push(new IrFunction("main", builder.arguments, I32, builder.blocks, Ordinary));
+			program.functions.push(builder.finish("main", I32, Ordinary));
 			return program;
 		}
 		for (operation in ["get", "set", "iterator", "push", "alias", "concat-second"]) {
@@ -125,8 +125,8 @@ class AuditVerifierMain {
 		unbox.returnValue(unbox.intrinsic(InlineEnumUnbox(Enum(first.name)), [dynamicValue],
 			Obj(firstShape.valueObject.name)));
 		program.functions = [
-			new IrFunction("main", box.arguments, Dyn, box.blocks, Ordinary),
-			new IrFunction("unbox", unbox.arguments, Obj(firstShape.valueObject.name), unbox.blocks, Ordinary)
+			box.finish("main", Dyn, Ordinary),
+			unbox.finish("unbox", Obj(firstShape.valueObject.name), Ordinary)
 		];
 		IrVerifier.verify(program);
 		var bytes = compiler.ir.codec.CanonicalIrCodec.encode(program);
@@ -139,32 +139,32 @@ class AuditVerifierMain {
 		var badBox = new IrBuilder(),
 			wrongStorage = badBox.argument("storage", Obj(secondShape.valueObject.name));
 		badBox.returnValue(badBox.intrinsic(InlineEnumBox(Enum(first.name)), [wrongStorage], Dyn));
-		program.functions = [new IrFunction("main", badBox.arguments, Dyn, badBox.blocks, Ordinary)];
+		program.functions = [badBox.finish("main", Dyn, Ordinary)];
 		rejected(program, "Invalid IR inline enum box signature");
 		var badUnbox = new IrBuilder(),
 			input = badUnbox.argument("value", Dyn);
 		badUnbox.returnValue(badUnbox.intrinsic(InlineEnumUnbox(Enum(first.name)), [input],
 			Obj(secondShape.valueObject.name)));
 		program.functions = [
-			new IrFunction("main", badUnbox.arguments, Obj(secondShape.valueObject.name), badUnbox.blocks, Ordinary)
+			badUnbox.finish("main", Obj(secondShape.valueObject.name), Ordinary)
 		];
 		rejected(program, "Invalid IR inline enum unbox signature");
 		var badType = new IrBuilder(),
 			badInput = badType.argument("storage", Obj(firstShape.valueObject.name));
 		badType.returnValue(badType.intrinsic(InlineEnumBox(I32), [badInput], Dyn));
-		program.functions = [new IrFunction("main", badType.arguments, Dyn, badType.blocks, Ordinary)];
+		program.functions = [badType.finish("main", Dyn, Ordinary)];
 		rejected(program, "IR inline enum intrinsic requires a nominal enum type");
 		var missingStorage = new IrBuilder(),
 			missingInput = missingStorage.argument("storage", Obj(firstShape.valueObject.name));
 		missingStorage.returnValue(missingStorage.intrinsic(InlineEnumBox(Enum("NoStorage")), [missingInput], Dyn));
 		program.enums.push({name: "NoStorage", cases: [{name: "Value", params: [I32]}]});
 		program.functions = [
-			new IrFunction("main", missingStorage.arguments, Dyn, missingStorage.blocks, Ordinary)
+			missingStorage.finish("main", Dyn, Ordinary)
 		];
 		rejected(program, "IR inline enum intrinsic requires declared inline storage");
 		var wrongArity = new IrBuilder();
 		wrongArity.returnValue(wrongArity.intrinsic(InlineEnumBox(Enum(first.name)), [], Dyn));
-		program.functions = [new IrFunction("main", wrongArity.arguments, Dyn, wrongArity.blocks, Ordinary)];
+		program.functions = [wrongArity.finish("main", Dyn, Ordinary)];
 		rejected(program, "IR enum Dynamic intrinsic requires one argument");
 	}
 
@@ -191,7 +191,7 @@ class AuditVerifierMain {
 		var oldProgram = new IrProgram("main");
 		oldProgram.objects = [value, reference];
 		oldProgram.functions = [
-			new IrFunction("main", oldAllocation.arguments, I32, oldAllocation.blocks, Ordinary)
+			oldAllocation.finish("main", I32, Ordinary)
 		];
 		rejected(oldProgram, 'IR object allocation cannot initialize value "ShapeValue"');
 
@@ -199,7 +199,7 @@ class AuditVerifierMain {
 		invalidValue.valueInit(reference.name);
 		invalidValue.returnValue(invalidValue.constInt(42));
 		oldProgram.functions = [
-			new IrFunction("main", invalidValue.arguments, I32, invalidValue.blocks, Ordinary)
+			invalidValue.finish("main", I32, Ordinary)
 		];
 		rejected(oldProgram, 'Unknown or mismatched IR value "ShapeReference"');
 
@@ -210,15 +210,14 @@ class AuditVerifierMain {
 		legacy.argument("this", Obj(value.name));
 		legacy.returnValue(legacy.constVoid());
 		oldProgram.functions = [
-			new IrFunction("main", valid.arguments, I32, valid.blocks, Ordinary),
-			new IrFunction("ShapeValue.new", legacy.arguments, Void, legacy.blocks, Ordinary)
+			valid.finish("main", I32, Ordinary),
+			legacy.finish("ShapeValue.new", Void, Ordinary)
 		];
 		rejected(oldProgram, 'IR value constructor "ShapeValue.new" must return its value');
 		var receiverConstructor = new IrBuilder(),
 			receiver = receiverConstructor.argument("this", Obj(value.name));
 		receiverConstructor.returnValue(receiver);
-		oldProgram.functions[1] = new IrFunction("ShapeValue.new", receiverConstructor.arguments, Obj(value.name),
-			receiverConstructor.blocks, Ordinary);
+		oldProgram.functions[1] = receiverConstructor.finish("ShapeValue.new", Obj(value.name), Ordinary);
 		rejected(oldProgram, 'IR value constructor "ShapeValue.new" must not take a receiver');
 		oldProgram.functions.pop();
 		IrVerifier.verify(oldProgram);
@@ -241,7 +240,7 @@ class AuditVerifierMain {
 				scopeStart: 0,
 				scopeEnd: 1
 			};
-		var fn = new IrFunction("main", builder.arguments, I32, builder.blocks, Ordinary, [binding(dropped)]);
+		var fn = builder.finish("main", I32, Ordinary, [binding(dropped)]);
 		if (fn.nextValueId() != 41)
 			throw 'A new value must be numbered above a bound one, not ${fn.nextValueId()}';
 		var program = new IrProgram("main");
@@ -250,11 +249,13 @@ class AuditVerifierMain {
 		var reused = new IrBuilder(),
 			argument = reused.argument("input", I32),
 			other = new IrValue(40, "other", I32);
-		reused.currentBlock().instructions.push(new Located(Add(other, argument, argument),
+		reused.append(new Located(Add(other, argument, argument),
 			SourceProvenance.generated("stale-binding-test")));
 		reused.returnValue(other);
 		var stale = new IrProgram("main");
-		stale.functions.push(new IrFunction("main", reused.arguments, I32, reused.blocks, Ordinary,
+		// A body has one value table, so the conflict is only expressible as objects.
+		var made = reused.finish("main", I32, Ordinary);
+		stale.functions.push(new compiler.ir.model.IrFunction("main", made.arguments, I32, made.blocks, Ordinary,
 			[binding(dropped)]));
 		rejected(stale, "Debug binding dropped names value 40");
 	}
@@ -268,8 +269,8 @@ class AuditVerifierMain {
 			invalidInput = intrinsicBuilder.argument("value", I32);
 		intrinsicBuilder.returnValue(intrinsicBuilder.intrinsic(EnumDynamicBox(Enum("Example")), [invalidInput], Dyn));
 		var intrinsicProgram = new IrProgram("main");
-		intrinsicProgram.functions.push(new IrFunction("main", intrinsicBuilder.arguments, Dyn, intrinsicBuilder.blocks,
-			Ordinary));
+		var intrinsicMain = intrinsicBuilder.finish("main", Dyn, Ordinary);
+		intrinsicProgram.functions.push(intrinsicMain);
 		rejected(intrinsicProgram, "Invalid IR enum Dynamic box signature");
 		var dispatchRejected = false;
 		try
@@ -289,15 +290,13 @@ class AuditVerifierMain {
 		var collision = new IrProgram("main");
 		collision.enums = [{name: "Example", cases: [{name: "Only", params: []}]}];
 		collision.functions = compiler.ir.passes.enums.IrEnumDynamicDispatch.rewrite([
-			new IrFunction("main", validBox.arguments, Dyn, validBox.blocks, Ordinary),
-			new IrFunction(compiler.ir.passes.enums.IrEnumDynamicDispatch.boxName(Enum("Example")), reserved.arguments,
-				Void,
-				reserved.blocks, Ordinary)
+			validBox.finish("main", Dyn, Ordinary),
+			reserved.finish(compiler.ir.passes.enums.IrEnumDynamicDispatch.boxName(Enum("Example")), Void, Ordinary)
 		]);
 		IrVerifier.verify(collision);
 		var invalidAdapter = new IrProgram("main");
-		invalidAdapter.functions.push(new IrFunction("main", intrinsicBuilder.arguments, Dyn, intrinsicBuilder.blocks,
-			EnumTagAdapter(EnumTag("Example"), true)));
+		invalidAdapter.functions.push(new compiler.ir.model.IrFunction("main", intrinsicMain.arguments, Dyn,
+			intrinsicMain.blocks, EnumTagAdapter(EnumTag("Example"), true)));
 		rejected(invalidAdapter, "Invalid enum tag adapter signature");
 		var invalidTagBuilder = new IrBuilder(),
 			invalidTagInput = invalidTagBuilder.argument("value", I32);
@@ -305,8 +304,7 @@ class AuditVerifierMain {
 			Dyn));
 		var invalidTag = new IrProgram("main");
 		invalidTag.enums = [{name: "Example", cases: [{name: "Only", params: []}]}];
-		invalidTag.functions.push(new IrFunction("main", invalidTagBuilder.arguments, Dyn, invalidTagBuilder.blocks,
-			Ordinary));
+		invalidTag.functions.push(invalidTagBuilder.finish("main", Dyn, Ordinary));
 		rejected(invalidTag, "Invalid IR enum tag box signature");
 		var tagLoweringRejected = false;
 		try
@@ -323,7 +321,7 @@ class AuditVerifierMain {
 				IrHlFrameStorage.AREA);
 		areaBuilder.returnValue(area);
 		var areaProgram = new IrProgram("main");
-		areaProgram.functions.push(new IrFunction("main", [], area.type, areaBuilder.blocks, Ordinary));
+		areaProgram.functions.push(areaBuilder.finish("main", area.type, Ordinary));
 		rejected(areaProgram, "result area cannot be returned");
 
 		var builder = new IrBuilder(),
@@ -337,13 +335,17 @@ class AuditVerifierMain {
 		builder.select(yes);
 		builder.returnValue(value);
 		var program = new IrProgram("main");
-		program.functions.push(new IrFunction("main", builder.arguments, I32, builder.blocks, Ordinary));
+		program.functions.push(builder.finish("main", I32, Ordinary));
 		rejected(program, "does not dominate");
 
+		// One id with two types is only expressible as objects: a body has one value table.
 		var forged = new IrBuilder(), integer = forged.constInt(42);
-		forged.returnValue(new IrValue(integer.id, "forged", Bool));
+		forged.returnValue(integer);
+		var forgedMain = forged.finish("main", Bool, Ordinary), forgedBlocks = forgedMain.blocks;
+		forgedBlocks[0].terminator = new Located(Return(new IrValue(integer.id, "forged", Bool)),
+			SourceProvenance.generated("forged-value-test"));
 		var forgedProgram = new IrProgram("main");
-		forgedProgram.functions.push(new IrFunction("main", [], Bool, forged.blocks, Ordinary));
+		forgedProgram.functions.push(new compiler.ir.model.IrFunction("main", [], Bool, forgedBlocks, Ordinary));
 		rejected(forgedProgram, "definition type");
 
 		var phiBuilder = new IrBuilder(),
@@ -361,7 +363,7 @@ class AuditVerifierMain {
 		var merged = phiBuilder.phi(I32, [{block: left.id, value: leftValue}, {block: right.id, value: leftValue}]);
 		phiBuilder.returnValue(merged);
 		var phiProgram = new IrProgram("main");
-		phiProgram.functions.push(new IrFunction("main", phiBuilder.arguments, I32, phiBuilder.blocks, Ordinary));
+		phiProgram.functions.push(phiBuilder.finish("main", I32, Ordinary));
 		rejected(phiProgram, "does not dominate");
 
 		var critical = new IrBuilder(),
@@ -376,7 +378,7 @@ class AuditVerifierMain {
 		critical.select(criticalJoin);
 		critical.returnValue(critical.phi(I32, [{block: 0, value: initial}, {block: other.id, value: alternative}]));
 		var criticalProgram = new IrProgram("main"),
-			criticalFunction = new IrFunction("main", critical.arguments, I32, critical.blocks, Ordinary);
+			criticalFunction = critical.finish("main", I32, Ordinary);
 		criticalProgram.functions.push(criticalFunction);
 		var before = compiler.ir.codec.IrFunctionStateCodec.encode(criticalFunction);
 		compiler.hl.lower.HlLower.lower(criticalProgram);
@@ -387,12 +389,12 @@ class AuditVerifierMain {
 		var cached = new IrBuilder(), cachedValue = cached.constInt(1);
 		cached.returnValue(cachedValue);
 		var invalid = new IrBuilder(), invalidValue = invalid.constInt(2);
-		invalid.returnValue(new IrValue(invalidValue.id, "forged", Bool));
+		invalid.returnValue(invalidValue);
 		var selectiveProgram = new IrProgram("cached");
-		selectiveProgram.functions.push(new IrFunction("cached", [], I32, cached.blocks, Ordinary));
-		selectiveProgram.functions.push(new IrFunction("edited", [], Bool, invalid.blocks, Ordinary));
+		selectiveProgram.functions.push(cached.finish("cached", I32, Ordinary));
+		selectiveProgram.functions.push(invalid.finish("edited", Bool, Ordinary));
 		IrVerifier.verifyFunctions(selectiveProgram, ["cached" => true]);
-		rejectedFunctions(selectiveProgram, ["edited" => true], "definition type");
+		rejectedFunctions(selectiveProgram, ["edited" => true], "Wrong return type");
 
 		typeError('function f(value:Dynamic):Int return 42; function main():Int { var g:(Int)->Int = f; return g("wrong"); }');
 		typeError('function main():Int { var a:Array<Int> = [42]; var b:Array<Dynamic> = a; return 42; }');

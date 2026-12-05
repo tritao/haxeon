@@ -38,7 +38,7 @@ class EnumEscapeReachMain {
 		builder.call("__map_string_ref_set", [map, builder.constString("key"), builder.constNull(EnumTag("Tag"))],
 			Void);
 		builder.returnValue(builder.constVoid());
-		program.functions = [new IrFunction("capture", builder.arguments, Void, builder.blocks, Ordinary)];
+		program.functions = [builder.finish("capture", Void, Ordinary)];
 		program.staticFields = [{name: "Branch.staticPayload", type: Enum("StaticPayload")}];
 		var reach = new IrEnumEscapeReach(program);
 		for (root in [Obj("Branch"), Virtual("Contract"), Function([], Void)]) {
@@ -62,7 +62,7 @@ class EnumEscapeReachMain {
 			owner = escaped.argument("owner", Obj("Impl"));
 		escaped.toDyn(owner);
 		escaped.returnValue(escaped.constInt(42));
-		program.functions.push(new IrFunction("escape", escaped.arguments, I32, escaped.blocks, Ordinary));
+		program.functions.push(escaped.finish("escape", I32, Ordinary));
 		var eligibility = new compiler.ir.passes.enums.IrInlineEnumEligibility(program,
 			new compiler.ir.passes.enums.IrInlineEnumLayout(program.enums, program.objects, 64, HashLink));
 		if (eligibility.allowed.exists("Payload"))
@@ -116,7 +116,7 @@ class EnumEscapeReachMain {
 			tag = builder.argument("tag", EnumTag("Tag"));
 		builder.call("__array_user_extension", [array, tag], Void);
 		builder.returnValue(builder.constVoid());
-		program.functions = [new IrFunction("main", builder.arguments, Void, builder.blocks, Ordinary)];
+		program.functions = [builder.finish("main", Void, Ordinary)];
 		compiler.ir.passes.enums.IrEnumTagLowering.escapes(program);
 		var adapted = false;
 		for (block in program.functions[0].blocks)
@@ -139,7 +139,7 @@ class EnumEscapeReachMain {
 		var size = builder.temporary(I32);
 		builder.emit(ArraySize(size, array));
 		builder.returnValue(size);
-		program.functions = [new IrFunction("main", [], I32, builder.blocks, Ordinary)];
+		program.functions = [builder.finish("main", I32, Ordinary)];
 		compiler.ir.verify.IrVerifier.verify(program);
 		if (new compiler.ir.tools.IrInterpreter(program).run("main") != 3)
 			throw "Semantic array factory interpreter result";
@@ -167,7 +167,7 @@ class EnumEscapeReachMain {
 		var invalid = new IrBuilder(), program = new IrProgram("main");
 		invalid.call(IrArrayFactory.NAME, [], Array(I32));
 		invalid.returnValue(invalid.constInt(0));
-		program.functions = [new IrFunction("main", [], I32, invalid.blocks, Ordinary)];
+		program.functions = [invalid.finish("main", I32, Ordinary)];
 		var rejected = false;
 		try
 			compiler.ir.verify.IrVerifier.verify(program)

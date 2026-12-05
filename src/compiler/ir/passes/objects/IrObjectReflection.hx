@@ -482,7 +482,7 @@ class IrObjectReflection {
 				typed) -> builder.returnValue(builder.call(layoutName(native, layout), [typed].concat(arguments),
 				native.result)));
 			builder.returnValue(builder.call(fallback, [object].concat(arguments), native.result));
-			new IrFunction(native.name, builder.arguments, native.result, builder.blocks, Ordinary);
+			builder.finish(native.name, native.result, Ordinary);
 		});
 	}
 
@@ -614,7 +614,7 @@ class IrObjectReflection {
 			forEachLayout(builder, object, layouts,
 				(layout, _) -> builder.returnValue(builder.constInt(layout.fields.length)));
 			builder.returnValue(builder.constInt(0));
-			new IrFunction(native.name, builder.arguments, I32, builder.blocks, Ordinary);
+			builder.finish(native.name, I32, Ordinary);
 		});
 
 	static function deleteField(native:IrNative, layouts:Array<ReflectedLayout>, functions:Array<IrFunction>,
@@ -757,7 +757,7 @@ class IrObjectReflection {
 				for (parameter in parameters)
 					layoutBuilder.argument(parameter.name, parameter.type)
 			]);
-			new IrFunction(name, layoutBuilder.arguments, result, layoutBuilder.blocks, Ordinary);
+			layoutBuilder.finish(name, result, Ordinary);
 		}));
 		return name;
 	}
@@ -791,7 +791,7 @@ class IrObjectReflection {
 				typed) -> builder.returnValue(builder.call(layoutName(native, layout), [typed].concat(arguments),
 				result)));
 			builder.returnValue(fallback(builder));
-			new IrFunction(native.name, builder.arguments, result, builder.blocks, Ordinary);
+			builder.finish(native.name, result, Ordinary);
 		});
 	}
 

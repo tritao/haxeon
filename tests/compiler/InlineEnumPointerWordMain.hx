@@ -112,7 +112,7 @@ class InlineEnumPointerWordMain {
 				}]
 			}
 		];
-		p.functions = [new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
+		p.functions = [b.finish("main", I32, Ordinary)];
 		p.natives = IrInlineEnumWordAccess.natives();
 		var table = compiler.ir.model.IrObjectTable.of([for (o in p.objects) o.name => o]);
 		p.functions = [
@@ -173,7 +173,7 @@ class InlineEnumPointerWordMain {
 		});
 		entry.call("__exit", [warm], Void);
 		entry.returnValue(entry.constVoid());
-		p.functions.push(new IrFunction("entry", entry.arguments, Void, entry.blocks, Ordinary));
+		p.functions.push(entry.finish("entry", Void, Ordinary));
 		p.entryPoint = target == HashLink ? "entry" : "main";
 		compiler.ir.verify.IrVerifier.verify(p);
 		var bytes = target == HashLink ? new compiler.hl.HlBackend().compile(p, {

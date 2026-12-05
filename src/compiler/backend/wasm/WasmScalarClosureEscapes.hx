@@ -107,7 +107,7 @@ class WasmScalarClosureEscapes {
 			resultType = Dyn;
 		}
 		b.returnValue(result);
-		generatedFunctions.push(new IrFunction(name, b.arguments, resultType, b.blocks, GeneratedHelper));
+		generatedFunctions.push(b.finish(name, resultType, GeneratedHelper));
 		mappings.set(fn.name, name);
 		return true;
 	}
@@ -249,7 +249,7 @@ class WasmScalarClosureEscapes {
 			found = b.call(receiverQuery("$wasm:closure-receiver:signature:" + suffix, Dyn, probeType),
 				[closure, probe], Dyn);
 		b.returnValue(b.equal(b.equal(found, b.constNull(Dyn)), b.constBool(false)));
-		generatedFunctions.push(new IrFunction(name, b.arguments, Bool, b.blocks, GeneratedHelper));
+		generatedFunctions.push(b.finish(name, Bool, GeneratedHelper));
 		return name;
 	}
 
@@ -288,7 +288,7 @@ class WasmScalarClosureEscapes {
 				b.returnValue(b.constNull(Dyn));
 				b.select(present);
 				b.returnValue(b.call(innerAdapter, [b.safeCast(closure, inner)], Dyn));
-				generatedFunctions.push(new IrFunction(maker, b.arguments, Dyn, b.blocks, GeneratedHelper));
+				generatedFunctions.push(b.finish(maker, Dyn, GeneratedHelper));
 				restoration(type);
 				return maker;
 			case Function(_, _):
@@ -334,7 +334,7 @@ class WasmScalarClosureEscapes {
 			case Dyn: true;
 			default: false;
 		}) ? value : toDynamic(call, value, signature.result));
-		generatedFunctions.push(new IrFunction(invoke, call.arguments, Dyn, call.blocks, GeneratedHelper));
+		generatedFunctions.push(call.finish(invoke, Dyn, GeneratedHelper));
 		var make = new IrBuilder(),
 			original = make.argument("closure", type),
 			missing = make.createBlock(),
@@ -362,7 +362,7 @@ class WasmScalarClosureEscapes {
 		var captured = make.newObject(environment);
 		make.fieldSet(captured, "closure", original);
 		make.returnValue(make.toDyn(make.instanceClosure(invoke, captured, erasedType)));
-		generatedFunctions.push(new IrFunction(maker, make.arguments, Dyn, make.blocks, GeneratedHelper));
+		generatedFunctions.push(make.finish(maker, Dyn, GeneratedHelper));
 		return maker;
 	}
 
@@ -390,7 +390,7 @@ class WasmScalarClosureEscapes {
 				b.returnValue(b.constNull(type));
 				b.select(present);
 				b.returnValue(b.safeCast(b.call(innerRestoration, [closure], inner), type));
-				generatedFunctions.push(new IrFunction(maker, b.arguments, type, b.blocks, GeneratedHelper));
+				generatedFunctions.push(b.finish(maker, type, GeneratedHelper));
 				return maker;
 			case Function(_, _):
 			default:
@@ -439,8 +439,7 @@ class WasmScalarClosureEscapes {
 				case Dyn: true;
 				default: false;
 			}) ? value : fromDynamic(call, value, signature.result));
-		generatedFunctions.push(new IrFunction(invoke, call.arguments, signature.result, call.blocks,
-			WasmClosureRestore));
+		generatedFunctions.push(call.finish(invoke, signature.result, WasmClosureRestore));
 		var make = new IrBuilder(),
 			original = make.argument("closure", Dyn),
 			missing = make.createBlock(),
@@ -467,7 +466,7 @@ class WasmScalarClosureEscapes {
 			captured = make.newObject(environment);
 		make.fieldSet(captured, "closure", decoded);
 		make.returnValue(make.instanceClosure(invoke, captured, type));
-		generatedFunctions.push(new IrFunction(maker, make.arguments, type, make.blocks, GeneratedHelper));
+		generatedFunctions.push(make.finish(maker, type, GeneratedHelper));
 		return maker;
 	}
 }

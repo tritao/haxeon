@@ -58,7 +58,7 @@ class TextEditIntentInlineMain {
 			entry.select(failure);
 			entry.call("exit", [entry.constInt(1)], Void);
 			entry.returnValue(entry.constVoid());
-			program.functions.push(new IrFunction("entry", entry.arguments, Void, entry.blocks, Ordinary));
+			program.functions.push(entry.finish("entry", Void, Ordinary));
 			program.entryPoint = "entry";
 			sys.io.File.saveBytes(module, new compiler.hl.HlBackend().compile(program, {
 				target: HashLink,

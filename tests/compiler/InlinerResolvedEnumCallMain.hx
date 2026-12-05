@@ -37,11 +37,9 @@ class InlinerResolvedEnumCallMain {
 					callerInput = caller.argument("value", inputType);
 				caller.returnValue(caller.call("adapter", [callerInput], resultType));
 				program.functions = [
-					new IrFunction("main", caller.arguments, resultType, caller.blocks, Ordinary),
-					new IrFunction("adapter", adapter.arguments, resultType, adapter.blocks, GeneratedHelper, null,
-						true),
-					new IrFunction("resolved_provider", provider.arguments, resultType, provider.blocks,
-						EnumTagAdapter(tag, box))
+					caller.finish("main", resultType, Ordinary),
+					adapter.finish("adapter", resultType, GeneratedHelper, null, true),
+					provider.finish("resolved_provider", resultType, EnumTagAdapter(tag, box))
 				];
 				IrVerifier.verify(program);
 				var cache = new IrInlineCache();

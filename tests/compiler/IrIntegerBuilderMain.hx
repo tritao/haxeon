@@ -20,7 +20,7 @@ class IrIntegerBuilderMain {
 		var unsigned = builder.unsignedShiftRight(signed, builder.constInt(1));
 		builder.returnValue(builder.add(unsigned, builder.constInt(28, I64)));
 		var program = new IrProgram("main");
-		program.functions = [new IrFunction("main", builder.arguments, I64, builder.blocks, Ordinary)];
+		program.functions = [builder.finish("main", I64, Ordinary)];
 		IrVerifier.verify(program);
 		var actual:haxe.Int64 = cast new IrInterpreter(program).run();
 		if (actual != haxe.Int64.ofInt(42)) throw "64-bit integer builder operations gave the wrong result";
@@ -97,11 +97,11 @@ class IrIntegerBuilderMain {
 			methods: [],
 			fields: [{name: "word", type: I64}]
 		}];
-		program.functions = [new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
+		program.functions = [b.finish("main", I32, Ordinary)];
 		var entry = new IrBuilder();
 		entry.call("__exit", [entry.call("main", [], I32)], Void);
 		entry.returnValue(entry.constVoid());
-		program.functions.push(new IrFunction("entry", entry.arguments, Void, entry.blocks, Ordinary));
+		program.functions.push(entry.finish("entry", Void, Ordinary));
 		program.natives = [
 			{
 				name: "__array_alloc_i64",

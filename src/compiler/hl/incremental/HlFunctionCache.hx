@@ -197,8 +197,7 @@ class HlFunctionCache {
 		for (argument in fn.arguments)
 			builder.argument(argument.name, argument.type);
 		builder.throwValue(builder.constNull(IrType.Dyn));
-		var vacant = new IrFunction(name, builder.arguments, fn.result, builder.blocks, fn.kind, null, false,
-			fn.retention);
+		var vacant = builder.finish(name, fn.result, fn.kind, null, false, fn.retention);
 		ownFunctions();
 		functions.set(name, vacant);
 		return vacant;

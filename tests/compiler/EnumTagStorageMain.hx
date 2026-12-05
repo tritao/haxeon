@@ -54,7 +54,7 @@ class EnumTagStorageMain {
 				result: Bool
 			}
 		];
-		p.functions = [new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
+		p.functions = [b.finish("main", I32, Ordinary)];
 		if (new compiler.ir.tools.IrInterpreter(p).run() != 42) throw "Interpreter failed typed enum tag roundtrip";
 		IrEnumTagLowering.escapes(p);
 		return p;
@@ -118,7 +118,7 @@ class EnumTagStorageMain {
 		b.returnValue(b.constInt(42));
 		b.select(bad);
 		b.returnValue(b.constInt(1));
-		p.functions[0] = new IrFunction("main", b.arguments, I32, b.blocks, Ordinary);
+		p.functions[0] = b.finish("main", I32, Ordinary);
 		p.natives.push({
 			name: "__array_alloc_ref",
 			library: "haxeon_runtime",
@@ -152,7 +152,7 @@ class EnumTagStorageMain {
 			index = b.temporary(I32);
 		b.emit(EnumIndex(index, returned));
 		b.returnValue(b.add(index, b.constInt(41)));
-		p.functions = [new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
+		p.functions = [b.finish("main", I32, Ordinary)];
 		compiler.ir.passes.enums.IrEnumTagLowering.run(p);
 		compiler.ir.passes.enums.IrEnumTagLowering.escapes(p);
 		// Supply a deterministic boxed-ABI stub so the same wrapper executes on every target.
@@ -160,7 +160,7 @@ class EnumTagStorageMain {
 		var stub = new IrBuilder(),
 			input = stub.argument("input", Enum("Mode"));
 		stub.returnValue(input);
-		p.functions.push(new IrFunction("nativeRoundtrip", stub.arguments, Enum("Mode"), stub.blocks, Ordinary));
+		p.functions.push(stub.finish("nativeRoundtrip", Enum("Mode"), Ordinary));
 		return p;
 	}
 
@@ -168,7 +168,7 @@ class EnumTagStorageMain {
 		var p = program(), b = new IrBuilder();
 		b.argument("bad", type);
 		b.returnValue(b.constInt(42));
-		p.functions.push(new IrFunction("bad", b.arguments, I32, b.blocks, Ordinary));
+		p.functions.push(b.finish("bad", I32, Ordinary));
 		var message = "";
 		try
 			IrVerifier.verify(p)
@@ -217,7 +217,7 @@ class EnumTagStorageMain {
 			logicalIndex = body.temporary(I32);
 		body.emit(EnumIndex(logicalIndex, roundtrip));
 		body.returnValue(body.add(logicalIndex, body.constInt(41)));
-		logical.functions = [new IrFunction("logical", body.arguments, I32, body.blocks, Ordinary)];
+		logical.functions = [body.finish("logical", I32, Ordinary)];
 		compiler.ir.passes.enums.IrEnumTagLowering.run(logical);
 		compiler.ir.passes.enums.IrEnumTagLowering.escapes(logical);
 		IrVerifier.verify(logical);
@@ -232,7 +232,7 @@ class EnumTagStorageMain {
 		var nullCheck = program(), checkBody = new IrBuilder();
 		checkBody.call(compiler.ir.names.IrReceiverCheck.NAME, [checkBody.constNull(EnumTag("Mode"))], Void);
 		checkBody.returnValue(checkBody.constInt(42));
-		nullCheck.functions.push(new IrFunction("nullCheck", checkBody.arguments, I32, checkBody.blocks, Ordinary));
+		nullCheck.functions.push(checkBody.finish("nullCheck", I32, Ordinary));
 		IrVerifier.verify(nullCheck);
 		var nullMessage = "";
 		try
@@ -252,8 +252,7 @@ class EnumTagStorageMain {
 		});
 		referenceBody.call(compiler.ir.names.IrReceiverCheck.NAME, [referenceBody.newObject("Reference")], Void);
 		referenceBody.returnValue(referenceBody.constInt(42));
-		referenceCheck.functions.push(new IrFunction("referenceCheck", referenceBody.arguments, I32,
-			referenceBody.blocks, Ordinary));
+		referenceCheck.functions.push(referenceBody.finish("referenceCheck", I32, Ordinary));
 		IrVerifier.verify(referenceCheck);
 		if (new compiler.ir.tools.IrInterpreter(referenceCheck).run("referenceCheck") != 42)
 			throw "Interpreter reinterpreted a reference receiver as a numeric tag";
@@ -284,7 +283,7 @@ class EnumTagStorageMain {
 					access.emit(IteratorNew(access.temporary(Iterator(EnumTag("Mode"))), array));
 			}
 			access.returnValue(access.constInt(42));
-			malformed.functions.push(new IrFunction("badLaneAccess", access.arguments, I32, access.blocks, Ordinary));
+			malformed.functions.push(access.finish("badLaneAccess", I32, Ordinary));
 			var message = "";
 			try
 				IrVerifier.verifyValueArraysLowered(malformed)
@@ -301,14 +300,13 @@ class EnumTagStorageMain {
 			escaped = new IrBuilder(),
 			tag = escaped.argument("value", EnumTag("Mode"));
 		escaped.returnValue(escaped.toDyn(tag));
-		escape.functions.push(new IrFunction("badEscape", escaped.arguments, Dyn, escaped.blocks, Ordinary));
+		escape.functions.push(escaped.finish("badEscape", Dyn, Ordinary));
 		rejected(escape, "requires a box adapter");
 		var castProgram = program(),
 			caster = new IrBuilder(),
 			input = caster.argument("value", Dyn);
 		caster.returnValue(caster.safeCast(input, EnumTag("Mode")));
-		castProgram.functions.push(new IrFunction("badCast", caster.arguments, EnumTag("Mode"), caster.blocks,
-			Ordinary));
+		castProgram.functions.push(caster.finish("badCast", EnumTag("Mode"), Ordinary));
 		rejected(castProgram, "requires an unbox adapter");
 		for (target in [HashLink, Wasm32, WasmGc])
 			for (inlineEnabled in [false, true])
@@ -352,7 +350,7 @@ class EnumTagStorageMain {
 							var entry = new IrBuilder();
 							entry.call("exit", [entry.call("main", [], I32)], Void);
 							entry.returnValue(entry.constVoid());
-							p.functions.push(new IrFunction("entry", entry.arguments, Void, entry.blocks, Ordinary));
+							p.functions.push(entry.finish("entry", Void, Ordinary));
 							p.entryPoint = "entry";
 							p.natives.push({
 								name: "exit",

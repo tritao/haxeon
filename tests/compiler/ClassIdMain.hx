@@ -57,7 +57,7 @@ class ClassIdMain {
 				methods: []
 			}
 		];
-		program.functions = [new IrFunction("main", builder.arguments, I32, builder.blocks, Ordinary)];
+		program.functions = [builder.finish("main", I32, Ordinary)];
 		program.classIds = ["Widget" => 7];
 		return program;
 	}
@@ -76,7 +76,7 @@ class ClassIdMain {
 		bad.classIdAs(made, Bool);
 		bad.returnValue(bad.constInt(0));
 		var broken = program();
-		broken.functions = [new IrFunction("main", bad.arguments, I32, bad.blocks, Ordinary)];
+		broken.functions = [bad.finish("main", I32, Ordinary)];
 		var refused = false;
 		try
 			compiler.ir.verify.IrVerifier.verify(broken)

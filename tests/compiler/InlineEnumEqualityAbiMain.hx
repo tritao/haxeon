@@ -71,9 +71,8 @@ class InlineEnumEqualityAbiMain {
 				default: access.field(b, value, 1, 1);
 			};
 			b.returnValue(result);
-			program.functions.push(new IrFunction(field == "tag" ? tagName : field == "number" ? numberName : ownerName,
-				b.arguments, result.type, b.blocks,
-				compiler.ir.model.IrFunction.IrFunctionKind
+			program.functions.push(b.finish(field == "tag" ? tagName : field == "number" ? numberName : ownerName,
+				result.type, compiler.ir.model.IrFunction.IrFunctionKind
 				.Provider(compiler.ir.model.TypeKey.of(Obj(Needed.present(shape, "shape").valueObject.name)),
 				compiler.core.Provides.ProviderOperations
 				.detailed(compiler.core.Provides.ProviderOperation.InlineEnumHelper,
@@ -101,8 +100,7 @@ class InlineEnumEqualityAbiMain {
 			b.branch(b.equal(b.call(numberName, [a], I32), b.call(numberName, [z], I32)), owners, different);
 			b.select(owners);
 			b.returnValue(b.equal(b.call(ownerName, [a], Obj(owner.name)), b.call(ownerName, [z], Obj(owner.name))));
-			program.functions.push(new IrFunction(name, b.arguments, Bool, b.blocks,
-				Provider(compiler.ir.model.TypeKey.of(Enum(declaration.name)),
+			program.functions.push(b.finish(name, Bool, Provider(compiler.ir.model.TypeKey.of(Enum(declaration.name)),
 				name == equality
 				? compiler.core.Provides.ProviderOperation.Equals
 				: compiler.core.Provides.ProviderOperation.ReflectEquals)));
@@ -115,8 +113,7 @@ class InlineEnumEqualityAbiMain {
 		set(prepare, "empty", access.construct(prepare, 0, []));
 		set(prepare, "nil", access.nullValue(prepare));
 		prepare.returnValue(prepare.constVoid());
-		program.functions.push(new IrFunction("prepare", prepare.arguments, Void, prepare.blocks, Ordinary, null, false,
-			Expose));
+		program.functions.push(prepare.finish("prepare", Void, Ordinary, null, false, Expose));
 		for (dynamicEscape in [false, true]) {
 			var b = new IrBuilder(),
 				count = b.argument("count", I32),
@@ -172,12 +169,12 @@ class InlineEnumEqualityAbiMain {
 			b.returnValue(total);
 			b.select(failure);
 			b.returnValue(b.constInt(-1));
-			program.functions.push(new IrFunction(dynamicEscape ? "dynamicCensus" : "typedCensus", b.arguments, I32,
-				b.blocks, Ordinary, null, false, Expose));
+			program.functions.push(b.finish(dynamicEscape ? "dynamicCensus" : "typedCensus", I32, Ordinary, null, false,
+				Expose));
 		}
 		var main = new IrBuilder();
 		main.returnValue(main.constInt(42));
-		program.functions.push(new IrFunction("main", main.arguments, I32, main.blocks, Ordinary));
+		program.functions.push(main.finish("main", I32, Ordinary));
 		program.functions =
 			program.functions.concat(compiler.ir.passes.enums.IrInlineEnumEscapes.functions(program.enums, table,
 			planner));
@@ -244,7 +241,7 @@ class InlineEnumEqualityAbiMain {
 			entry.select(failure);
 			entry.call("exit", [entry.constInt(1)], Void);
 			entry.returnValue(entry.constVoid());
-			program.functions.push(new IrFunction("entry", entry.arguments, Void, entry.blocks, Ordinary));
+			program.functions.push(entry.finish("entry", Void, Ordinary));
 			program.entryPoint = "entry";
 		}
 		var backendTarget:compiler.backend.Backend.BackendTarget = target == HashLink ? HashLink : target == Wasm32

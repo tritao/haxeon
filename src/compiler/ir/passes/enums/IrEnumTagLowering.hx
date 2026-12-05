@@ -1408,7 +1408,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 			default: called;
 		};
 		b.returnValue(returned);
-		generated.push(new IrFunction(wrapper, b.arguments, mapped(result), b.blocks, GeneratedHelper));
+		generated.push(b.finish(wrapper, mapped(result), GeneratedHelper));
 		nativeWrappers.set(name, wrapper);
 	}
 

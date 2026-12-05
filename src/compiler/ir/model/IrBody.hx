@@ -985,7 +985,13 @@ class IrBody {
 	 * must have a body (`IrVerifier.prepare` with `CompileOptions.checkIrBody`).
 	 */
 	public static function roundTripDifference(fn:IrFunction):Null<String> {
-		var body = IrBodyBuilder.encode(fn), layout = body.layoutDifference();
+		var body:IrBody;
+		try {
+			body = IrBodyBuilder.encode(fn);
+		} catch (error:compiler.core.InternalError) {
+			return 'encoding: ${error.message}';
+		}
+		var layout = body.layoutDifference();
 		if (layout != null)
 			return 'layout: $layout';
 		return compiler.ir.codec.IrFunctionStateEquality.difference(fn, body.toFunction());

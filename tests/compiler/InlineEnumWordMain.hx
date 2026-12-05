@@ -158,7 +158,7 @@ class InlineEnumWordMain {
 				name: 'scalar$index', type: wordType
 			}]
 		}];
-		program.functions = [new IrFunction("main", builder.arguments, I32, builder.blocks, Ordinary)];
+		program.functions = [builder.finish("main", I32, Ordinary)];
 		var entry = new IrBuilder(),
 			warm = entry.call("main", [], I32),
 			captures:Array<String> = [];
@@ -174,7 +174,7 @@ class InlineEnumWordMain {
 		}
 		entry.call("__exit", [warm], Void);
 		entry.returnValue(entry.constVoid());
-		program.functions.push(new IrFunction("entry", entry.arguments, Void, entry.blocks, Ordinary));
+		program.functions.push(entry.finish("entry", Void, Ordinary));
 		program.natives = IrInlineEnumWordAccess.natives().concat([
 			{
 				name: "start",

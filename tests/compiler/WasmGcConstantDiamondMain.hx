@@ -30,7 +30,7 @@ class WasmGcConstantDiamondMain {
 		var b = new IrBuilder();
 		var condition = b.argument("condition", Bool), bypass = b.argument("bypass", Bool);
 		var yes = b.createBlock(), no = b.createBlock(), join = b.createBlock();
-		var extraBlock = extra ? b.createBlock() : null;
+		var extraBlock = extra ? b.createBlock() : compiler.ir.model.IrBlockId.of(-1);
 		if (extra) {
 			var split = b.createBlock();
 			b.branch(bypass, extraBlock, split);
@@ -53,7 +53,7 @@ class WasmGcConstantDiamondMain {
 		b.select(join);
 		b.returnValue(b.phi(I32, inputs));
 		var p = new IrProgram("main");
-		p.functions = [new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
+		p.functions = [b.finish("main", I32, Ordinary)];
 		IrVerifier.verify(p);
 		sys.io.File.saveBytes(path, new WasmBackend().compile(p, {target: WasmGc, debugNames: true}).bytes);
 		var js =

@@ -173,12 +173,22 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
    `setResult`).
 5. The generator and `IrLocalsBuilder` emit bodies, with types given ids where they are lowered: no conversion is left.
    Done right after 4b.
+   *`IrBuilder` writes rows*: the helpers passes build are written into an `IrBodyBuilder` as they are emitted, block by
+   block (`IrBlockId` is its block handle), phi inputs added after the phi are written at `finish`, and `finish` lays the
+   rows out in block order, so the body equals the encoding of the objects it replaces. A builder may be finished more than
+   once; each finish is a function of its own. Declaring one value id with two types is an internal error at the row that
+   does it: a body has one type per value, and would otherwise keep the first silently.
+   Next, `IrLocalsBuilder` and its SSA (`IrSsaVariables`, the iterator replacement) on the same rows: the SSA's value ids
+   declared on the body, phis linked at block heads, operands rewritten through its replacements, unreachable blocks
+   unlinked and the body compacted.
    The codec writes bodies. That codec is also how the persisted query database stores the IR (ADR 0025, 7): its columns
    are written as they are, and a frozen body is read in place from the store's mapping.
 6. The Wasm lowerings read bodies (until then they decode, off the self-compile's path); `IrInstruction`, `Located`
    instructions, `IrValue`, `IrBlock` and `IrFunctionRewrite` go. Done right after 5: the object form is kept for no
    single backend, and the object escape rewrite (`IrEnumTagLowering.escapes`, which Wasm's module builders still call)
-   goes with it.
+   goes with it. Besides the Wasm lowerings, the value-array rewrites (`IrValueArrayElementRewrite`,
+   `IrValueArrayOptionalRewrite`, `IrValueArrayPlaceRewrite`) and optional scalar flow still rewrite a decoding into new
+   functions, and passes that build helpers as objects (`.blocks`) move to `IrBuilder`'s rows first.
 
 Value types are not a way to keep the object form: an instruction's operands vary in number, so a struct per
 instruction still needs an operand pool, and types and symbols must be ids to be stored or compared, at which point a

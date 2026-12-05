@@ -186,8 +186,7 @@ class IrInlineEnumLowering {
 					value = access.field(b, input, constructor, field);
 			}
 			b.returnValue(value);
-			return new IrFunction(name, b.arguments, value.type, b.blocks,
-				Provider(TypeKey.of(Enum(enumName)),
+			return b.finish(name, value.type, Provider(TypeKey.of(Enum(enumName)),
 				ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, name)));
 		}
 		var pass:Null<IrInlineEnumLoweringPass> = null;

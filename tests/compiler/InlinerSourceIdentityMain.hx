@@ -14,14 +14,14 @@ class InlinerSourceIdentityMain {
 		for (_ in 0...8)
 			value = b.add(value, b.constInt(amount));
 		b.returnValue(value);
-		p.functions.push(new IrFunction("leaf", b.arguments, I32, b.blocks, Ordinary));
+		p.functions.push(b.finish("leaf", I32, Ordinary));
 		for (i in 0...200) {
 			b = new IrBuilder();
 			value = b.argument("value", I32);
 			for (_ in 0...32)
 				value = b.call("leaf", [value], I32);
 			b.returnValue(value);
-			p.functions.push(new IrFunction("caller" + i, b.arguments, I32, b.blocks, Ordinary));
+			p.functions.push(b.finish("caller" + i, I32, Ordinary));
 		}
 		return p;
 	}

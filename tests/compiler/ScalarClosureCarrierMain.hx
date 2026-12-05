@@ -36,8 +36,8 @@ class ScalarClosureCarrierMain {
 		b.returnValue(b.callClosure(fn, [b.constNull(carrier)], I32));
 		var p = new IrProgram("main");
 		p.functions = [
-			new IrFunction(name, callee.arguments, I32, callee.blocks, Ordinary),
-			new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)
+			callee.finish(name, I32, Ordinary),
+			b.finish("main", I32, Ordinary)
 		];
 		compiler.ir.verify.IrVerifier.verify(p);
 		Sys.println("PASS: exact carrier argument through verified scalar closure");
@@ -49,7 +49,7 @@ class ScalarClosureCarrierMain {
 				var b = new IrBuilder();
 				b.staticClosure(name, signature);
 				b.returnValue(b.constInt(42));
-				p.functions = [new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
+				p.functions = [b.finish("main", I32, Ordinary)];
 			}, "A scalar closure must target a verified scalar function");
 		reject("native prefix cannot consume a result area directly", p -> {
 			var type = compiler.ir.passes.scalars.IrHlFrameStorage.AREA;
@@ -59,7 +59,7 @@ class ScalarClosureCarrierMain {
 					[b.constInt(compiler.ir.passes.scalars.IrHlFrameStorage.SLOT_BYTES)], type);
 			b.call(name, [area], Void);
 			b.returnValue(b.constInt(42));
-			p.functions = [new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
+			p.functions = [b.finish("main", I32, Ordinary)];
 		}, "A result area cannot escape its call");
 		reject("carrier callable Dynamic escape", p -> {
 			var c = new IrBuilder();
@@ -69,15 +69,15 @@ class ScalarClosureCarrierMain {
 			b.toDyn(b.staticClosure(name, signature));
 			b.returnValue(b.constInt(42));
 			p.functions = [
-				new IrFunction(name, c.arguments, I32, c.blocks, Ordinary),
-				new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)
+				c.finish(name, I32, Ordinary),
+				b.finish("main", I32, Ordinary)
 			];
 		}, "requires a logical Dynamic adapter");
 		reject("carrier callable unchecked cast", p -> {
 			var b = new IrBuilder();
 			b.safeCast(b.constNull(Dyn), signature);
 			b.returnValue(b.constInt(42));
-			p.functions = [new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
+			p.functions = [b.finish("main", I32, Ordinary)];
 		}, "requires a logical cast adapter");
 		reject("one matching position cannot hide a mismatched repeated argument", p -> {
 			var c = new IrBuilder();
@@ -89,14 +89,14 @@ class ScalarClosureCarrierMain {
 				value = b.constNull(carrier);
 			b.returnValue(b.callClosure(fn, [value, value], I32));
 			p.functions = [
-				new IrFunction(name, c.arguments, I32, c.blocks, Ordinary),
-				new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)
+				c.finish(name, I32, Ordinary),
+				b.finish("main", I32, Ordinary)
 			];
 		}, "Wrong IR closure argument type");
 		reject("ordinary callable cannot consume a carrier", p -> {
 			var b = new IrBuilder(), fn = b.argument("fn", Function([Dyn], I32));
 			b.returnValue(b.callClosure(fn, [b.constNull(carrier)], I32));
-			p.functions = [new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
+			p.functions = [b.finish("main", I32, Ordinary)];
 		}, "A value lane reference cannot escape its operation");
 	}
 	static function main():Void {
@@ -123,14 +123,13 @@ class ScalarClosureCarrierMain {
 			reference = call.argument("reference", carrier),
 			restored = call.call(IrValueLaneReference.UNPACK, [reference], Obj(owner.name));
 		call.returnValue(call.add(tag, call.fieldGet(restored, "number", I32)));
-		p.functions = [new IrFunction(name, call.arguments, I32, call.blocks, Ordinary)];
+		p.functions = [call.finish(name, I32, Ordinary)];
 		var prepare = new IrBuilder(), value = prepare.newObject(owner.name);
 		prepare.fieldSet(value, "number", prepare.constInt(40));
 		prepare.emit(GlobalSet("owner", value));
 		prepare.emit(GlobalSet("callback", prepare.staticClosure(name, signature)));
 		prepare.returnValue(prepare.constVoid());
-		p.functions.push(new IrFunction("prepare", prepare.arguments, Void, prepare.blocks, Ordinary, null, false,
-			Expose));
+		p.functions.push(prepare.finish("prepare", Void, Ordinary, null, false, Expose));
 		var b = new IrBuilder(),
 			count = b.argument("count", I32),
 			initial = b.currentBlock().id,
@@ -159,10 +158,10 @@ class ScalarClosureCarrierMain {
 		b.jump(header);
 		b.select(done);
 		b.returnValue(sum);
-		p.functions.push(new IrFunction("perform", b.arguments, I32, b.blocks, Ordinary, null, false, Expose));
+		p.functions.push(b.finish("perform", I32, Ordinary, null, false, Expose));
 		var main = new IrBuilder();
 		main.returnValue(main.constInt(42));
-		p.functions.push(new IrFunction("main", main.arguments, I32, main.blocks, Ordinary));
+		p.functions.push(main.finish("main", I32, Ordinary));
 		compiler.ir.passes.inlining.IrInliner.run(p, new compiler.ir.passes.inlining.IrInliner.IrInlineCache(),
 			compiler.ir.pipeline.TargetProfile.wasm,
 			new CompileOptions({inlining: inlineEnabled}));
@@ -199,7 +198,7 @@ class ScalarClosureCarrierMain {
 			entry.select(bad);
 			entry.call("exit", [entry.constInt(1)], Void);
 			entry.returnValue(entry.constVoid());
-			p.functions.push(new IrFunction("entry", entry.arguments, Void, entry.blocks, Ordinary));
+			p.functions.push(entry.finish("entry", Void, Ordinary));
 			p.entryPoint = "entry";
 		}
 		var backendTarget:compiler.backend.Backend.BackendTarget = target == HashLink ? HashLink : target == Wasm32

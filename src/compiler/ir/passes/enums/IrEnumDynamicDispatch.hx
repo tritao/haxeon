@@ -293,7 +293,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				if (known == null) {
 					var builder = new IrBuilder(), value = builder.argument("value", helpers.request.type);
 					builder.returnValue(builder.toDyn(value));
-					known = new IrFunction(name, builder.arguments, Dyn, builder.blocks, GeneratedHelper);
+					known = builder.finish(name, Dyn, GeneratedHelper);
 				}
 				made.push(known);
 			}
@@ -302,7 +302,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				if (known == null) {
 					var builder = new IrBuilder(), array = builder.argument("array", Array(Dyn));
 					builder.returnValue(array);
-					known = new IrFunction(name, builder.arguments, Array(Dyn), builder.blocks, GeneratedHelper);
+					known = builder.finish(name, Array(Dyn), GeneratedHelper);
 				}
 				made.push(known);
 			}
@@ -536,7 +536,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		builder.returnValue(builder.safeCast(input, type));
 		builder.select(invalid);
 		builder.throwValue(builder.toDyn(builder.constString("Invalid enum cast")));
-		return new IrFunction(name, builder.arguments, type, builder.blocks, EnumDynamicUnbox(type));
+		return builder.finish(name, type, EnumDynamicUnbox(type));
 	}
 
 	static function typeTest(name:String, type:IrType, exact:Bool, requested:Array<EnumDynamicRequest>):IrFunction {
@@ -565,7 +565,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			input,
 			builder.typeValue(type)
 		], Bool));
-		return new IrFunction(name, builder.arguments, Bool, builder.blocks, GeneratedHelper);
+		return builder.finish(name, Bool, GeneratedHelper);
 	}
 
 	/** Enums have equality but no declared ordering. Never order their boxed addresses. */
@@ -594,6 +594,6 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			builder.select(next);
 		}
 		builder.returnValue(builder.call("__dynamic_equal", [left, right], Bool));
-		return new IrFunction(name, builder.arguments, Bool, builder.blocks, GeneratedHelper);
+		return builder.finish(name, Bool, GeneratedHelper);
 	}
 }

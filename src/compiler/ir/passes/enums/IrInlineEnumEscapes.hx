@@ -74,7 +74,7 @@ class IrInlineEnumEscapes {
 					box.select(boxNext);
 				}
 				box.throwValue(box.toDyn(box.constString("Invalid inline enum tag")));
-				new IrFunction(boxName(name), box.arguments, Dyn, box.blocks, Provider(TypeKey.of(Enum(name)),
+				box.finish(boxName(name), Dyn, Provider(TypeKey.of(Enum(name)),
 					ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, "box")));
 			}));
 			result.push(made(unboxName(name), () -> {
@@ -103,8 +103,7 @@ class IrInlineEnumEscapes {
 					unbox.select(unboxNext);
 				}
 				unbox.throwValue(unbox.toDyn(unbox.constString("Invalid enum case index")));
-				new IrFunction(unboxName(name), unbox.arguments, storage, unbox.blocks,
-					Provider(TypeKey.of(Enum(name)),
+				unbox.finish(unboxName(name), storage, Provider(TypeKey.of(Enum(name)),
 					ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, "unbox")));
 			}));
 		}

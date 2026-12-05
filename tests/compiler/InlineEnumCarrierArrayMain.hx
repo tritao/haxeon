@@ -73,9 +73,8 @@ class InlineEnumCarrierArrayMain {
 		p.objects = [owner, packet];
 		p.staticFields = [{name: "array", type: arrayType}, {name: "owner", type: Obj("Owner")}];
 		p.functions = [
-			new IrFunction("prepare", prepare.arguments, Void, prepare.blocks, Ordinary, null, false,
-				compiler.ir.model.IrFunction.IrRetention.Expose),
-			new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)
+			prepare.finish("prepare", Void, Ordinary, null, false, compiler.ir.model.IrFunction.IrRetention.Expose),
+			b.finish("main", I32, Ordinary)
 		].concat(helpers.functions());
 		p.natives = factory.natives().concat(helpers.natives());
 		compiler.ir.passes.inlining.IrInliner.run(p, new compiler.ir.passes.inlining.IrInliner.IrInlineCache(),
@@ -105,7 +104,7 @@ class InlineEnumCarrierArrayMain {
 		p.natives.push({name: "__exit", library: "std", symbol: "sys_exit", arguments: [I32], result: Void});
 		entry.call("__exit", [result], Void);
 		entry.returnValue(entry.constVoid());
-		p.functions.push(new IrFunction("entry", entry.arguments, Void, entry.blocks, Ordinary));
+		p.functions.push(entry.finish("entry", Void, Ordinary));
 		p.entryPoint = target == HashLink ? "entry" : "main";
 		var targetBackend:compiler.backend.Backend.BackendTarget = target == HashLink ? HashLink : target == Wasm32
 			? Wasm32 : WasmGc;

@@ -16,7 +16,7 @@ class IrFunctionDigestMain {
 		var b = new IrBuilder(), receiver = b.argument("receiver", Obj("Box"));
 		b.call(callee, [receiver], Void);
 		b.returnValue(b.constInt(constant));
-		return new IrFunction(name, b.arguments, result, b.blocks, Ordinary);
+		return b.finish(name, result, Ordinary);
 	}
 
 	static function digestOf(fn:IrFunction):String {

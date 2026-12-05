@@ -347,7 +347,7 @@ class WasmStringFinalizationMain {
 				b.emit(MakeEnum(typedOnly, "TypedOnly", 0, [value]));
 			}
 			b.returnValue(b.constInt(42));
-			return new compiler.ir.model.IrFunction(name, b.arguments, I32, b.blocks, Ordinary);
+			return b.finish(name, I32, Ordinary);
 		}
 		program.functions = [make("main", "Live"), make("unused", "Dead")];
 		var reached:Map<String, Bool> = ["main" => true];
@@ -357,9 +357,7 @@ class WasmStringFinalizationMain {
 		var exposed = new compiler.ir.model.IrBuilder();
 		exposed.argument("hostValue", Dyn);
 		exposed.returnValue(exposed.constInt(42));
-		program.functions.push(new compiler.ir.model.IrFunction("entry", exposed.arguments, I32, exposed.blocks,
-			Ordinary,
-			null, false, Expose));
+		program.functions.push(exposed.finish("entry", I32, Ordinary, null, false, Expose));
 		reached.set("entry", true);
 		if (!compiler.backend.wasm.WasmModuleSupport.stringifiableEnums(program, reached).exists("Dead"))
 			throw "an exposed Dynamic parameter must preserve possible enum inputs";
@@ -387,7 +385,7 @@ class WasmStringFinalizationMain {
 		b.emit(MakeEnum(payload, "Payload", 0, [tag]));
 		b.call("__std_string", [b.toDyn(payload)], Bytes);
 		b.returnValue(b.constInt(42));
-		program.functions = [new compiler.ir.model.IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
+		program.functions = [b.finish("main", I32, Ordinary)];
 		if (Lambda.exists(compiler.ir.passes.enums.IrEnumRuntimeTypes.physical(program).enums,
 			entry -> entry.name == "TagOnly"))
 			throw "the test requires a tag-only enum with no physical descriptor";

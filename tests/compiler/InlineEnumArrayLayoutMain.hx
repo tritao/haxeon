@@ -22,7 +22,7 @@ class InlineEnumArrayLayoutMain {
 			if (shape == null) throw "Expected inline element";
 			var program = new IrProgram("main"), body = new IrBuilder();
 			body.returnValue(body.constInt(42));
-			program.functions = [new IrFunction("main", body.arguments, I32, body.blocks, Ordinary)];
+			program.functions = [body.finish("main", I32, Ordinary)];
 			program.objects = planner.generatedObjects();
 			program.enums = [{
 				name: declaration.name,
@@ -45,7 +45,7 @@ class InlineEnumArrayLayoutMain {
 			var unchanged = CanonicalIrCodec.decode(CanonicalIrCodec.encode(program));
 			var edited = new IrBuilder();
 			edited.returnValue(edited.constInt(43));
-			unchanged.functions = [new IrFunction("main", edited.arguments, I32, edited.blocks, Ordinary)];
+			unchanged.functions = [edited.finish("main", I32, Ordinary)];
 			switch compiler.abi.PatchPlanner.plan(inlineAbi, compiler.abi.RuntimeAbi.describe(unchanged)) {
 				case Patch:
 				default: throw "A body edit with unchanged enum storage must remain patchable";
@@ -94,8 +94,8 @@ class InlineEnumArrayLayoutMain {
 			var closure = invoke.staticClosure("callback", Function([argument.type], I32));
 			invoke.returnValue(invoke.callClosure(closure, [argument], I32));
 			closures.functions = [
-				new IrFunction("main", invoke.arguments, I32, invoke.blocks, Ordinary),
-				new IrFunction("callback", callback.arguments, I32, callback.blocks, Ordinary)
+				invoke.finish("main", I32, Ordinary),
+				callback.finish("callback", I32, Ordinary)
 			];
 			compiler.ir.passes.scalars.IrScalarArguments.rewrite(closures);
 			compiler.ir.passes.scalars.IrScalarClosures.rewrite(closures);
@@ -122,11 +122,11 @@ class InlineEnumArrayLayoutMain {
 						}];
 				}
 				bad.returnValue(bad.constInt(42));
-				program.functions = [new IrFunction("main", bad.arguments, I32, bad.blocks, Ordinary)];
+				program.functions = [bad.finish("main", I32, Ordinary)];
 				rejected(() -> IrVerifier.verifyValueArraysLowered(program),
 					"ordinary array operation on inline value lanes");
 			}
-			program.functions = [new IrFunction("main", body.arguments, I32, body.blocks, Ordinary)];
+			program.functions = [body.finish("main", I32, Ordinary)];
 			program.natives = [];
 			var storage = program.enums[0].inlineStorage;
 			for (bad in ["Missing", "Element", "$inline-enum:Other"]) {

@@ -109,8 +109,8 @@ class InlineRequestModelMain {
 			targetClosure = closureBuilder.safeCast(closureBuilder.toDyn(sourceClosure), targetSignature);
 		closureBuilder.returnValue(targetClosure);
 		closureProgram.functions = [
-			new IrFunction("closure-main", closureBuilder.arguments, targetSignature, closureBuilder.blocks, Ordinary),
-			new IrFunction("closure-source", sourceBuilder.arguments, physical, sourceBuilder.blocks, Ordinary)
+			closureBuilder.finish("closure-main", targetSignature, Ordinary),
+			sourceBuilder.finish("closure-source", physical, Ordinary)
 		];
 		compiler.backend.wasm.linear.WasmLinearClosureAdapters.generate(closureProgram, [], "closure-main", []);
 		var closureBoxes = 0, closureUnboxes = 0;
@@ -139,8 +139,8 @@ class InlineRequestModelMain {
 			hlClosure = hlMain.staticClosure("hl-source", sourceSignature);
 		hlMain.returnValue(hlMain.toDyn(hlClosure));
 		hlProgram.functions = [
-			new IrFunction("hl-main", hlMain.arguments, Dyn, hlMain.blocks, Ordinary),
-			new IrFunction("hl-source", hlSource.arguments, physical, hlSource.blocks, Ordinary)
+			hlMain.finish("hl-main", Dyn, Ordinary),
+			hlSource.finish("hl-source", physical, Ordinary)
 		];
 		compiler.ir.passes.scalars.IrScalarArguments.rewrite(hlProgram);
 		compiler.ir.passes.scalars.IrScalarClosures.rewrite(hlProgram);
@@ -178,8 +178,8 @@ class InlineRequestModelMain {
 			wasmClosure = wasmMain.staticClosure("wasm-source", sourceSignature);
 		wasmMain.returnValue(wasmMain.toDyn(wasmClosure));
 		wasmProgram.functions = [
-			new IrFunction("wasm-main", wasmMain.arguments, Dyn, wasmMain.blocks, Ordinary),
-			new IrFunction("wasm-source", wasmSource.arguments, physical, wasmSource.blocks, Ordinary),
+			wasmMain.finish("wasm-main", Dyn, Ordinary),
+			wasmSource.finish("wasm-source", physical, Ordinary),
 			boxProvider,
 			unboxProvider
 		];
@@ -205,7 +205,7 @@ class InlineRequestModelMain {
 			dynamicValue = unbox.argument("value", Dyn);
 		unbox.returnValue(unbox.intrinsic(InlineEnumUnbox(logical), [dynamicValue], Obj(shape.valueObject.name)));
 		program.functions = [
-			new IrFunction("main", box.arguments, Dyn, box.blocks, GeneratedHelper, [
+			box.finish("main", Dyn, GeneratedHelper, [
 				{
 					identity: "input",
 					name: "value",
@@ -215,7 +215,7 @@ class InlineRequestModelMain {
 					scopeEnd: 1
 				}
 			], true, Keep),
-			new IrFunction("unbox", unbox.arguments, Obj(shape.valueObject.name), unbox.blocks, Ordinary),
+			unbox.finish("unbox", Obj(shape.valueObject.name), Ordinary),
 			boxProvider,
 			unboxProvider
 		];
@@ -226,6 +226,7 @@ class InlineRequestModelMain {
 		program.functions[0].blocks[0].instructions[0] =
 			new compiler.ir.model.SourceProvenance.Located(originalLocated.value,
 			provenance);
+		program.functions[0].objectsEdited();
 		var originalTerminator = program.functions[0].blocks[0].terminator;
 		for (fn in [program.functions[0], program.functions[1]]) {
 			var unresolvedRejected = false;
@@ -323,15 +324,14 @@ class InlineRequestModelMain {
 		missing.objects = program.objects;
 		missing.enums = program.enums;
 		missingBuilder.returnValue(missingBuilder.intrinsic(InlineEnumBox(logical), [missingValue], Dyn));
-		var missingMain = new IrFunction("main", missingBuilder.arguments, Dyn, missingBuilder.blocks, Ordinary);
+		var missingMain = missingBuilder.finish("main", Dyn, Ordinary);
 		var missingUnbox = new IrBuilder(),
 			missingDynamic = missingUnbox.argument("value", Dyn);
 		missingUnbox.returnValue(missingUnbox.intrinsic(InlineEnumUnbox(logical), [missingDynamic],
 			Obj(shape.valueObject.name)));
 		missing.functions = [
 			missingMain,
-			new IrFunction("missingUnbox", missingUnbox.arguments, Obj(shape.valueObject.name), missingUnbox.blocks,
-				Ordinary),
+			missingUnbox.finish("missingUnbox", Obj(shape.valueObject.name), Ordinary),
 			boxProvider
 		];
 		var missingProblem = IrProviders.checkTypedOperations(missing.functions);
@@ -362,7 +362,7 @@ class InlineRequestModelMain {
 		malformed.enums = program.enums;
 		malformedBuilder.returnValue(malformedBuilder.intrinsic(InlineEnumBox(logical), [wrong], Dyn));
 		malformed.functions = [
-			new IrFunction("main", malformedBuilder.arguments, Dyn, malformedBuilder.blocks, Ordinary),
+			malformedBuilder.finish("main", Dyn, Ordinary),
 			boxProvider
 		];
 		rejected = false;
@@ -385,9 +385,8 @@ class InlineRequestModelMain {
 			badArgument = badProvider.argument("value", I32);
 		badProvider.returnValue(badProvider.toDyn(badArgument));
 		badProviderProgram.functions = [
-			new IrFunction("main", badRequest.arguments, Dyn, badRequest.blocks, Ordinary),
-			new IrFunction("provider_with_wrong_signature", badProvider.arguments, Dyn, badProvider.blocks,
-				boxProvider.kind)
+			badRequest.finish("main", Dyn, Ordinary),
+			badProvider.finish("provider_with_wrong_signature", Dyn, boxProvider.kind)
 		];
 		rejected = false;
 		try
@@ -428,7 +427,7 @@ class InlineRequestModelMain {
 			secondValue = nominalBuilder.argument("value", Obj(secondNominal.valueObject.name));
 		nominalBuilder.returnValue(nominalBuilder.intrinsic(InlineEnumBox(Enum("OtherPayload")), [secondValue], Dyn));
 		nominal.functions = [
-			new IrFunction("main", nominalBuilder.arguments, Dyn, nominalBuilder.blocks, Ordinary)
+			nominalBuilder.finish("main", Dyn, Ordinary)
 		].concat(nominalProviders);
 		IrEnumTagLowering.escapes(nominal);
 		switch nominal.functions[0].blocks[0].instructions[0].value {

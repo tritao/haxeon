@@ -45,10 +45,11 @@ class StaticNullCheckReuseMain {
 	static function reader(name:String, global:String, offset:Int):IrFunction {
 		var b = new IrBuilder();
 		var g = new IrValue(100, "g", Obj("Box"));
-		b.blocks[0].instructions.push(new Located(GlobalGet(g, global), SourceProvenance.generated("test")));
+		b.append(new Located(GlobalGet(g, global), SourceProvenance.generated("test")),
+			compiler.ir.model.IrBlockId.of(0));
 		var v = b.fieldGet(g, "v", I32);
 		b.returnValue(b.add(v, b.constInt(offset)));
-		return new IrFunction(name, b.arguments, I32, b.blocks, Ordinary);
+		return b.finish(name, I32, Ordinary);
 	}
 
 	static function caller(name:String, callees:Array<String>):IrFunction {
@@ -56,7 +57,7 @@ class StaticNullCheckReuseMain {
 		for (callee in callees)
 			b.call(callee, [], I32);
 		b.returnValue(b.constVoid());
-		return new IrFunction(name, b.arguments, Void, b.blocks, Ordinary);
+		return b.finish(name, Void, Ordinary);
 	}
 
 	static function program(offset:Int):Array<IrFunction>
@@ -141,12 +142,14 @@ class StaticNullCheckReuseMain {
 		expect(byName(referenceChecked).exists("__static$nonnull$S.a"),
 			"changing a value to a reference rewrites the functions that read one");
 		var b = new IrBuilder(), dst = new IrValue(100, "dst", Obj("Box")), src = new IrValue(101, "src", Obj("Box"));
-		b.blocks[0].instructions.push(new Located(GlobalGet(dst, "S.dst"), SourceProvenance.generated("test")));
-		b.blocks[0].instructions.push(new Located(GlobalGet(src, "S.src"), SourceProvenance.generated("test")));
+		b.append(new Located(GlobalGet(dst, "S.dst"), SourceProvenance.generated("test")),
+			compiler.ir.model.IrBlockId.of(0));
+		b.append(new Located(GlobalGet(src, "S.src"), SourceProvenance.generated("test")),
+			compiler.ir.model.IrBlockId.of(0));
 		b.call(compiler.ir.passes.nullability.IrOptionalFieldStorage.copyName("Box", "v", "Box", "v"), [dst, src],
 			Void);
 		b.returnValue(b.constVoid());
-		var init = new IrFunction("__init", [], Void, b.blocks, Ordinary),
+		var init = b.finish("__init", Void, Ordinary),
 			checked = byName(IrStaticNullChecks.run([init], [referenceObject])).get("__init");
 		var checks:Array<String> = [];
 		for (block in Needed.present(checked, "checked").blocks) for (located in block.instructions)

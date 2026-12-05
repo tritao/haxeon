@@ -125,7 +125,7 @@ class WasmDynamicCalls {
 				capture = b.argument("capture", Obj(CAPTURE)),
 				args = b.argument("arguments", Array(Dyn));
 			b.returnValue(b.callClosure(b.fieldGet(capture, "callback", callbackType()), [args], Dyn));
-			result.functions.push(new IrFunction(VARARGS_TARGET, b.arguments, Dyn, b.blocks, Ordinary));
+			result.functions.push(b.finish(VARARGS_TARGET, Dyn, Ordinary));
 			if (!Lambda.exists(result.natives, n -> n.name == "__array_alloc_ref"))
 				result.natives.push({
 					name: "__array_alloc_ref",
@@ -218,8 +218,7 @@ class WasmDynamicCalls {
 				case Dyn: true;
 				default: false;
 			}) ? values[i] : toDynamic(values[i]);
-			b.currentBlock().instructions.push(new Located(ArraySet(array, index, value),
-				SourceProvenance.generated("wasm-varargs")));
+			b.append(new Located(ArraySet(array, index, value), SourceProvenance.generated("wasm-varargs")));
 		}
 		var called = b.call(VARARGS_CALL, [original, array], Dyn);
 		b.returnValue((switch (result) {
@@ -229,7 +228,7 @@ class WasmDynamicCalls {
 			case Dyn: true;
 			default: false;
 		}) ? called : fromDynamic(called, result));
-		return new IrFunction(name, b.arguments, result, b.blocks, ClosureVarargs(type), null, false, Keep);
+		return b.finish(name, result, ClosureVarargs(type), null, false, Keep);
 	}
 
 	static function callHelper(name:String, type:IrType, dynamicCall:Bool, isFunction:String,
@@ -259,6 +258,6 @@ class WasmDynamicCalls {
 			b.select(callable);
 		}
 		b.returnValue(b.callClosure(dynamicCall ? b.safeCast(closure, type) : closure, args, result));
-		return new IrFunction(name, b.arguments, result, b.blocks, privateAbi ? ScalarArguments : Ordinary);
+		return b.finish(name, result, privateAbi ? ScalarArguments : Ordinary);
 	}
 }

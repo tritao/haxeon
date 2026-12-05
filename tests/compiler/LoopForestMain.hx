@@ -30,30 +30,30 @@ class LoopForestMain {
 			j = b.freshValue("j", I32),
 			iNext = b.freshValue("iNext", I32),
 			jNext = b.freshValue("jNext", I32);
-		outer.instructions.push(new Located(IrInstruction.Phi(i, [
+		b.append(new Located(IrInstruction.Phi(i, [
 			{block: entry.id, value: zero},
 			{block: latch.id, value: iNext}
 		]),
 			SourceProvenance.generated("test")));
 		b.branch(b.less(i, n), inner, exit);
 		b.select(inner);
-		inner.instructions.push(new Located(IrInstruction.Phi(j, [
+		b.append(new Located(IrInstruction.Phi(j, [
 			{block: outer.id, value: n},
 			{block: innerBody.id, value: jNext}
 		]),
 			SourceProvenance.generated("test")));
 		b.branch(b.less(zero, j), innerBody, latch);
 		b.select(innerBody);
-		innerBody.instructions.push(new Located(IrInstruction.Sub(jNext, j, b.constInt(2)),
+		b.append(new Located(IrInstruction.Sub(jNext, j, b.constInt(2)),
 			SourceProvenance.generated("test")));
 		b.jump(inner);
 		b.select(latch);
-		latch.instructions.push(new Located(IrInstruction.Add(iNext, i, b.constInt(1)),
+		b.append(new Located(IrInstruction.Add(iNext, i, b.constInt(1)),
 			SourceProvenance.generated("test")));
 		b.jump(outer);
 		b.select(exit);
 		b.returnValue(i);
-		var body = IrBodyBuilder.encode(new IrFunction("loops", b.arguments, I32, b.blocks, Ordinary)),
+		var body = IrBodyBuilder.encode(b.finish("loops", I32, Ordinary)),
 			forest = new IrLoopForest(body, new IrBodyGraph().reset(body));
 		expect(forest.count() == 2, 'two loops, found ${forest.count()}');
 		var outerLoop = forest.loopOf(outer.id), innerLoop = forest.loopOf(inner.id);

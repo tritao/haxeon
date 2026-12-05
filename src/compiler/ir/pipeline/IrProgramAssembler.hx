@@ -264,7 +264,7 @@ class IrProgramAssembler {
 		for (name in calls)
 			bindings.call(name, [], Void);
 		bindings.returnValue(bindings.constVoid());
-		functions.unshift(new IrFunction("__init", [], Void, bindings.blocks, Ordinary));
+		functions.unshift(bindings.finish("__init", Void, Ordinary));
 		return functions;
 	}
 
@@ -781,8 +781,7 @@ class IrProgramAssembler {
 				var builder = new IrBuilder();
 				builder.argument("this", Obj(object.name));
 				builder.returnValue(builder.constInt(count));
-				allFunctions.push(new IrFunction(object.name + ".$haxeonObservableFieldCount", builder.arguments, I32,
-					builder.blocks, Ordinary));
+				allFunctions.push(builder.finish(object.name + ".$haxeonObservableFieldCount", I32, Ordinary));
 			}
 		if (objects != null) {
 			for (helper in IrNullableScalarFlow.fieldHelpers(objects))
@@ -1219,7 +1218,7 @@ class IrProgramAssembler {
 		}))
 			result = entry.call("__exit", [result], Void);
 		entry.returnValue(result);
-		program.functions.push(new IrFunction("__entry", [], Void, entry.blocks, Ordinary));
+		program.functions.push(entry.finish("__entry", Void, Ordinary));
 		return program;
 	}
 

@@ -23,11 +23,11 @@ class IteratorTypeDescriptorMain {
 			intValue = b.constInt(17),
 			stringValue = b.constString("kept"),
 			provenance = SourceProvenance.generated("iterator-type-test");
-		b.currentBlock().instructions.push(new Located(ArraySet(ints, b.constInt(0), intValue), provenance));
-		b.currentBlock().instructions.push(new Located(ArraySet(strings, b.constInt(0), stringValue), provenance));
-		b.currentBlock().instructions.push(new Located(IteratorNew(intIterator, ints), provenance));
-		b.currentBlock().instructions.push(new Located(IteratorNew(stringIterator, strings), provenance));
-		b.currentBlock().instructions.push(new Located(IteratorNew(nestedIterator, nested), provenance));
+		b.append(new Located(ArraySet(ints, b.constInt(0), intValue), provenance));
+		b.append(new Located(ArraySet(strings, b.constInt(0), stringValue), provenance));
+		b.append(new Located(IteratorNew(intIterator, ints), provenance));
+		b.append(new Located(IteratorNew(stringIterator, strings), provenance));
+		b.append(new Located(IteratorNew(nestedIterator, nested), provenance));
 		var dynamicInt = b.toDyn(intIterator),
 			dynamicString = b.toDyn(stringIterator),
 			dynamicNested = b.toDyn(nestedIterator),
@@ -61,8 +61,8 @@ class IteratorTypeDescriptorMain {
 		b.branch(nestedMismatch, fail, readValues);
 		b.select(readValues);
 		var nextInt = b.freshValue("nextInt", I32), nextString = b.freshValue("nextString", Bytes);
-		b.currentBlock().instructions.push(new Located(IteratorNext(nextInt, intIterator), provenance));
-		b.currentBlock().instructions.push(new Located(IteratorNext(nextString, stringIterator), provenance));
+		b.append(new Located(IteratorNext(nextInt, intIterator), provenance));
+		b.append(new Located(IteratorNext(nextString, stringIterator), provenance));
 		b.branch(b.equal(nextInt, intValue), checkStringValue, fail);
 		b.select(checkStringValue);
 		b.branch(b.equal(nextString, stringValue), pass, fail);
@@ -116,7 +116,7 @@ class IteratorTypeDescriptorMain {
 				result: Bool
 			}
 		];
-		program.functions = [new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
+		program.functions = [b.finish("main", I32, Ordinary)];
 		program.objects.push({
 			name: "Holder",
 			isValue: false,
@@ -132,8 +132,8 @@ class IteratorTypeDescriptorMain {
 			badArray = write.call("__array_alloc_bytes", [write.constInt(1)], Array(Bytes)),
 			good = write.freshValue("good", Iterator(I32)),
 			bad = write.freshValue("bad", Iterator(Bytes));
-		write.currentBlock().instructions.push(new Located(IteratorNew(good, goodArray), provenance));
-		write.currentBlock().instructions.push(new Located(IteratorNew(bad, badArray), provenance));
+		write.append(new Located(IteratorNew(good, goodArray), provenance));
+		write.append(new Located(IteratorNew(bad, badArray), provenance));
 		write.call("$generic-erased:Holder:set:value", [receiver, write.toDyn(good)], Void);
 		var wrong = write.toDyn(bad),
 			body = write.createBlock(),
@@ -141,14 +141,14 @@ class IteratorTypeDescriptorMain {
 			after = write.createBlock(),
 			unchanged = write.createBlock(),
 			changed = write.createBlock();
-		write.currentBlock().instructions.push(new Located(BeginTry(caught.id, after.id, false), provenance));
+		write.append(new Located(BeginTry(caught.id, after.id, false), provenance));
 		write.jump(body);
 		write.select(body);
 		write.call("$generic-erased:Holder:set:value", [receiver, wrong], Void);
-		body.instructions.push(new Located(EndTry(caught.id, false), provenance));
+		write.append(new Located(EndTry(caught.id, false), provenance), body);
 		write.jump(after);
 		write.select(caught);
-		caught.instructions.push(new Located(Catch(write.freshValue("caught", Dyn)), provenance));
+		write.append(new Located(Catch(write.freshValue("caught", Dyn)), provenance), caught);
 		write.branch(write.equal(write.fieldGet(holder, "value", Iterator(I32)), good), unchanged, changed);
 		write.select(unchanged);
 		write.returnValue(write.constInt(42));
@@ -156,7 +156,7 @@ class IteratorTypeDescriptorMain {
 		write.returnValue(write.constInt(2));
 		write.select(after);
 		write.returnValue(write.constInt(1));
-		program.functions.push(new IrFunction("erasedWrite", [], I32, write.blocks, Ordinary));
+		program.functions.push(write.finish("erasedWrite", I32, Ordinary));
 		compiler.ir.passes.objects.IrGenericOwnerErasure.generate(compiler.ir.pipeline.ProgramFacts.empty(),
 			program.functions, compiler.ir.model.IrProgramIndex.of(program));
 		IrVerifier.verify(program);
@@ -223,7 +223,7 @@ class IteratorTypeDescriptorMain {
 			check.returnValue(check.constInt(42));
 			check.select(fail);
 			check.returnValue(check.constInt(1));
-			program.functions.push(new IrFunction("checkLanes", [], I32, check.blocks, Ordinary));
+			program.functions.push(check.finish("checkLanes", I32, Ordinary));
 			if (![for (native in program.natives) native.name].contains("__std_is_of_type"))
 				program.natives.push({
 					name: "__std_is_of_type",

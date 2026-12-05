@@ -83,9 +83,9 @@ class WasmGcSinglePhiMain {
 		main.returnValue(main.call("probe", [c], I32));
 		var p = new IrProgram("main");
 		p.functions = [
-			new IrFunction("main", main.arguments, I32, main.blocks, Ordinary),
-			new IrFunction("callee", callee.arguments, I32, callee.blocks, Ordinary),
-			new IrFunction("probe", b.arguments, I32, b.blocks, ClosureAdapter(source, target))
+			main.finish("main", I32, Ordinary),
+			callee.finish("callee", I32, Ordinary),
+			b.finish("probe", I32, ClosureAdapter(source, target))
 		];
 		IrVerifier.verify(p);
 		var path = dir + "/loop.wasm";
@@ -115,8 +115,7 @@ class GcPhiThrowProbe {
 				throwBlock = b.createBlock(),
 				diamond = b.createBlock();
 			var where = compiler.ir.model.SourceProvenance.generated("phi-exception");
-			b.currentBlock().instructions
-				.push(new compiler.ir.model.SourceProvenance.Located(BeginTry(handler.id, after.id, false),
+			b.append(new compiler.ir.model.SourceProvenance.Located(BeginTry(handler.id, after.id, false),
 				where));
 			b.jump(split);
 			b.select(split);
@@ -133,12 +132,11 @@ class GcPhiThrowProbe {
 			b.jump(join);
 			b.select(join);
 			var value = b.phi(I32, [{block: yes.id, value: y}, {block: no.id, value: n}]);
-			join.instructions.push(new compiler.ir.model.SourceProvenance.Located(EndTry(handler.id, false), where));
+			b.append(new compiler.ir.model.SourceProvenance.Located(EndTry(handler.id, false), where), join);
 			b.jump(after);
 			b.select(handler);
-			handler.instructions
-				.push(new compiler.ir.model.SourceProvenance.Located(Catch(b.freshValue("caught", Dyn)),
-				where));
+			b.append(new compiler.ir.model.SourceProvenance.Located(Catch(b.freshValue("caught", Dyn)),
+				where), handler);
 			b.returnValue(b.constInt(99));
 			b.select(after);
 			b.returnValue(value);
@@ -157,9 +155,9 @@ class GcPhiThrowProbe {
 			callee.returnValue(callee.constInt(7));
 			var p = new IrProgram("main");
 			p.functions = [
-				new IrFunction("main", main.arguments, I32, main.blocks, Ordinary),
-				new IrFunction("callee", callee.arguments, I32, callee.blocks, Ordinary),
-				new IrFunction("probe", b.arguments, I32, b.blocks, ClosureAdapter(source, target))
+				main.finish("main", I32, Ordinary),
+				callee.finish("callee", I32, Ordinary),
+				b.finish("probe", I32, ClosureAdapter(source, target))
 			];
 			IrVerifier.verify(p);
 			var path = dir + "/throw.wasm";

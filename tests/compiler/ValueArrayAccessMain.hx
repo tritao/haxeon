@@ -256,8 +256,7 @@ class ValueArrayAccessMain {
 			optionalSnapshotCallback = optionalSnapshot.argument("callback", optionalSnapshotCallbackType),
 			optionalSnapshotIndex = optionalSnapshot.constInt(0),
 			optionalSnapshotRaw = optionalSnapshot.freshValue("$optional-snapshot", optionalPairType);
-		optionalSnapshot.currentBlock()
-			.instructions.push(new Located(ArrayGet(optionalSnapshotRaw, optionalSnapshotArray, optionalSnapshotIndex),
+		optionalSnapshot.append(new Located(ArrayGet(optionalSnapshotRaw, optionalSnapshotArray, optionalSnapshotIndex),
 			SourceProvenance.generated("optional-array-snapshot")));
 		optionalSnapshot.callClosure(optionalSnapshotCallback, [optionalSnapshotArray], Void);
 		var optionalSnapshotParts =
@@ -265,8 +264,7 @@ class ValueArrayAccessMain {
 			[optionalSnapshotRaw], Obj(pairWrapperName));
 		optionalSnapshot.returnValue(optionalSnapshot.fieldGet(optionalSnapshotParts, "$slot1", I32));
 		var rewrittenOptionalSnapshot = compiler.ir.passes.arrays.IrValueArrayOptionalRewrite
-			.rewrite(new IrFunction("array_optional_snapshot", optionalSnapshot.arguments,
-			I32, optionalSnapshot.blocks, Ordinary), optionalPairType,
+			.rewrite(optionalSnapshot.finish("array_optional_snapshot", I32, Ordinary), optionalPairType,
 			optionalPairComponents);
 		var nestedPairType:IrType = Obj("LaneNestedPair"),
 			nestedPairArrayType:IrType = Array(nestedPairType);
@@ -468,7 +466,7 @@ class ValueArrayAccessMain {
 			[retypedArray, index], I32);
 		builder.call("__array_push_any", [dynamicArray, dynamicPair], I32);
 		var retypedSize = builder.freshValue("$retyped-size", I32);
-		builder.currentBlock().instructions.push(new Located(ArraySize(retypedSize, retypedArray),
+		builder.append(new Located(ArraySize(retypedSize, retypedArray),
 			SourceProvenance.generated("array-factory-test")));
 		var beforeTypedElements = builder.call("std.gc_total_allocated", [], F64),
 			typedElementValue:IrValue = null,
@@ -477,10 +475,10 @@ class ValueArrayAccessMain {
 			var pair = builder.valueInit("LanePair");
 			builder.fieldSet(pair, "value", builder.constInt(753));
 			builder.fieldSet(pair, "label", otherOwner);
-			builder.currentBlock().instructions.push(new Located(ArraySet(bridgeArray, index, pair),
+			builder.append(new Located(ArraySet(bridgeArray, index, pair),
 				SourceProvenance.generated("array-element-test")));
 			var loaded = builder.freshValue("$typed-element", pairType);
-			builder.currentBlock().instructions.push(new Located(ArrayGet(loaded, bridgeArray, index),
+			builder.append(new Located(ArrayGet(loaded, bridgeArray, index),
 				SourceProvenance.generated("array-element-test")));
 			typedElementValue = builder.fieldGet(loaded, "value", I32);
 			typedElementLabel = builder.fieldGet(loaded, "label", Obj("LaneOwner"));
@@ -507,8 +505,7 @@ class ValueArrayAccessMain {
 		], Obj("LaneOwner"));
 		var beforeTypedInsert = builder.call("std.gc_total_allocated", [], F64),
 			selectedPair = builder.freshValue("$insert-source", pairType);
-		builder.currentBlock()
-			.instructions.push(new Located(ArrayGet(selectedPair, pushArray, builder.constInt(1)),
+		builder.append(new Located(ArrayGet(selectedPair, pushArray, builder.constInt(1)),
 			SourceProvenance.generated("array-insert-test")));
 		builder.call("__array_insert_ref", [pushArray, builder.constInt(5), selectedPair], Void);
 		var frontPair = builder.valueInit("LanePair");
@@ -563,15 +560,14 @@ class ValueArrayAccessMain {
 		method.returnValue(method.constVoid());
 		var methodRewriter = new IrValueArrayPlaceMethods(IrObjectTable.of(objects), element, helpers);
 		var rewrittenMethod = methodRewriter.specialize(Ordinary, "array_place_around",
-			new IrFunction("LaneElement.around", method.arguments, Void, method.blocks, Ordinary), []);
+			method.finish("LaneElement.around", Void, Ordinary), []);
 		var throwingMethod = new IrBuilder(),
 			throwingReceiver = throwingMethod.argument("this", element);
 		var previous = throwingMethod.fieldGet(throwingReceiver, "signed", I32);
 		throwingMethod.fieldSet(throwingReceiver, "signed", throwingMethod.add(previous, throwingMethod.constInt(3)));
 		throwingMethod.terminate(Throw(throwingMethod.toDyn(throwingMethod.constString("changed"))));
 		var rewrittenThrow = methodRewriter.specialize(Ordinary, "array_place_throw",
-			new IrFunction("LaneElement.changeThenThrow", throwingMethod.arguments, Void, throwingMethod.blocks,
-			Ordinary), []);
+			throwingMethod.finish("LaneElement.changeThenThrow", Void, Ordinary), []);
 		var nestedMethod = new IrBuilder(),
 			nestedReceiver = nestedMethod.argument("this", element),
 			nestedCallback = nestedMethod.argument("callback", callbackType),
@@ -584,7 +580,7 @@ class ValueArrayAccessMain {
 		nestedMethod.fieldSet(child, "value", nestedMethod.add(nestedLater, nestedMethod.constInt(2)));
 		nestedMethod.returnValue(nestedMethod.constVoid());
 		var rewrittenNested = methodRewriter.specialize(Ordinary, "array_place_nested",
-			new IrFunction("LaneElement.nestedAround", nestedMethod.arguments, Void, nestedMethod.blocks, Ordinary),
+			nestedMethod.finish("LaneElement.nestedAround", Void, Ordinary),
 			[]);
 		var snapshotMethod = new IrBuilder(),
 			snapshotReceiver = snapshotMethod.argument("this", element),
@@ -597,7 +593,7 @@ class ValueArrayAccessMain {
 		snapshotMethod.callClosure(snapshotCallback, [snapshotArray], Void);
 		snapshotMethod.returnValue(snapshotMethod.fieldGet(snapshot, "value", I32));
 		var rewrittenSnapshot = methodRewriter.specialize(Ordinary, "array_place_snapshot",
-			new IrFunction("LaneElement.snapshot", snapshotMethod.arguments, I32, snapshotMethod.blocks, Ordinary), []);
+			snapshotMethod.finish("LaneElement.snapshot", I32, Ordinary), []);
 		rewrittenSnapshot = IrScalarReplacement.rewrite(rewrittenSnapshot, IrObjectTable.of(objects), false, true);
 		for (block in rewrittenSnapshot.blocks)
 			for (located in block.instructions)
@@ -621,7 +617,7 @@ class ValueArrayAccessMain {
 		optionalMethod.fieldSet(unwrapped, "value", optionalMethod.add(optionalInitial, optionalMethod.constInt(2)));
 		optionalMethod.returnValue(optionalMethod.fieldGet(unwrapped, "value", I32));
 		var rewrittenOptional = methodRewriter.specialize(Ordinary, "array_place_optional",
-			new IrFunction("LaneElement.optionalValue", optionalMethod.arguments, I32, optionalMethod.blocks, Ordinary),
+			optionalMethod.finish("LaneElement.optionalValue", I32, Ordinary),
 			[]);
 		var scalarSnapshot = new IrBuilder(),
 			scalarReceiver = scalarSnapshot.argument("this", element),
@@ -631,8 +627,7 @@ class ValueArrayAccessMain {
 		scalarSnapshot.callClosure(scalarCallback, [scalarArray], Void);
 		scalarSnapshot.returnValue(scalarSnapshot.safeCast(savedScalar, I32));
 		var rewrittenScalarSnapshot = methodRewriter.specialize(Ordinary, "array_place_scalar_snapshot",
-			new IrFunction("LaneElement.scalarSnapshot", scalarSnapshot.arguments, I32, scalarSnapshot.blocks,
-			Ordinary), []);
+			scalarSnapshot.finish("LaneElement.scalarSnapshot", I32, Ordinary), []);
 		var scalarWrite = new IrBuilder(),
 			writeReceiver = scalarWrite.argument("this", element);
 		scalarWrite.fieldSet(writeReceiver, "optional", scalarWrite.constNull(Nullable(I32)));
@@ -648,7 +643,7 @@ class ValueArrayAccessMain {
 		var assignedScalar = scalarWrite.fieldGet(writeReceiver, "optional", Nullable(I32));
 		scalarWrite.returnValue(scalarWrite.safeCast(assignedScalar, I32));
 		var rewrittenScalarWrite = methodRewriter.specialize(Ordinary, "array_place_scalar_write",
-			new IrFunction("LaneElement.scalarWrite", scalarWrite.arguments, I32, scalarWrite.blocks, Ordinary), []);
+			scalarWrite.finish("LaneElement.scalarWrite", I32, Ordinary), []);
 		var scalarNull = new IrBuilder(),
 			nullReceiver = scalarNull.argument("this", element),
 			nullCallback = scalarNull.argument("callback", callbackType),
@@ -663,7 +658,7 @@ class ValueArrayAccessMain {
 		scalarNull.select(nullNo);
 		scalarNull.returnValue(scalarNull.constInt(0));
 		var rewrittenScalarNull = methodRewriter.specialize(Ordinary, "array_place_scalar_null",
-			new IrFunction("LaneElement.scalarNull", scalarNull.arguments, I32, scalarNull.blocks, Ordinary), []);
+			scalarNull.finish("LaneElement.scalarNull", I32, Ordinary), []);
 		var phiRead = new IrBuilder(),
 			phiReceiver = phiRead.argument("this", element),
 			choose = phiRead.argument("choose", Bool),
@@ -693,7 +688,7 @@ class ValueArrayAccessMain {
 		phiRead.select(phiPresent);
 		phiRead.returnValue(phiRead.safeCast(selected, I32));
 		var rewrittenPhiRead = methodRewriter.specialize(Ordinary, "array_place_phi_read",
-			new IrFunction("LaneElement.phiRead", phiRead.arguments, I32, phiRead.blocks, Ordinary), []);
+			phiRead.finish("LaneElement.phiRead", I32, Ordinary), []);
 		var phiWrite = new IrBuilder(),
 			phiWriteReceiver = phiWrite.argument("this", element),
 			phiWriteChoose = phiWrite.argument("choose", Bool);
@@ -719,28 +714,28 @@ class ValueArrayAccessMain {
 		phiWrite.select(writtenSome);
 		phiWrite.returnValue(phiWrite.safeCast(written, I32));
 		var rewrittenPhiWrite = methodRewriter.specialize(Ordinary, "array_place_phi_write",
-			new IrFunction("LaneElement.phiWrite", phiWrite.arguments, I32, phiWrite.blocks, Ordinary), []);
+			phiWrite.finish("LaneElement.phiWrite", I32, Ordinary), []);
 		var copyMethod = new IrBuilder(),
 			copyReceiver = copyMethod.argument("this", element);
 		var copySource = copyMethod.fieldGet(copyReceiver, "inner2", Obj("LaneInner"));
 		copyMethod.fieldSet(copyReceiver, "inner", copySource);
 		copyMethod.returnValue(copyMethod.constVoid());
 		var rewrittenCopy = methodRewriter.specialize(Ordinary, "array_place_copy",
-			new IrFunction("LaneElement.copyInner", copyMethod.arguments, Void, copyMethod.blocks, Ordinary), []);
+			copyMethod.finish("LaneElement.copyInner", Void, Ordinary), []);
 		var selfMethod = new IrBuilder(),
 			selfReceiver = selfMethod.argument("this", element);
 		var selfSource = selfMethod.fieldGet(selfReceiver, "inner", Obj("LaneInner"));
 		selfMethod.fieldSet(selfReceiver, "inner", selfSource);
 		selfMethod.returnValue(selfMethod.constVoid());
 		var rewrittenSelf = methodRewriter.specialize(Ordinary, "array_place_self_copy",
-			new IrFunction("LaneElement.copySelf", selfMethod.arguments, Void, selfMethod.blocks, Ordinary), []);
+			selfMethod.finish("LaneElement.copySelf", Void, Ordinary), []);
 		var optionalCopy = new IrBuilder(),
 			optionalCopyReceiver = optionalCopy.argument("this", element);
 		var optionalSource = optionalCopy.fieldGet(optionalCopyReceiver, "maybe2", Nullable(Obj("LaneInner")));
 		optionalCopy.fieldSet(optionalCopyReceiver, "maybe", optionalSource);
 		optionalCopy.returnValue(optionalCopy.constVoid());
 		var rewrittenOptionalCopy = methodRewriter.specialize(Ordinary, "array_place_optional_copy",
-			new IrFunction("LaneElement.copyOptional", optionalCopy.arguments, Void, optionalCopy.blocks, Ordinary),
+			optionalCopy.finish("LaneElement.copyOptional", Void, Ordinary),
 			[]);
 		var construct = new IrBuilder(),
 			constructReceiver = construct.argument("this", element),
@@ -752,7 +747,7 @@ class ValueArrayAccessMain {
 		construct.fieldSet(constructReceiver, "pair", freshPair);
 		construct.returnValue(construct.constVoid());
 		var rewrittenConstruct = methodRewriter.specialize(Ordinary, "array_place_construct",
-			new IrFunction("LaneElement.constructPair", construct.arguments, Void, construct.blocks, Ordinary), []);
+			construct.finish("LaneElement.constructPair", Void, Ordinary), []);
 		rewrittenConstruct = IrScalarReplacement.rewrite(rewrittenConstruct, IrObjectTable.of(objects), false, true);
 		for (block in rewrittenConstruct.blocks)
 			for (located in block.instructions)
@@ -767,7 +762,7 @@ class ValueArrayAccessMain {
 		copyArgument.fieldSet(argumentReceiver, "pair", pairArgument);
 		copyArgument.returnValue(copyArgument.constVoid());
 		var rewrittenArgument = methodRewriter.specialize(Ordinary, "array_place_copy_argument",
-			new IrFunction("LaneElement.copyArgument", copyArgument.arguments, Void, copyArgument.blocks, Ordinary),
+			copyArgument.finish("LaneElement.copyArgument", Void, Ordinary),
 			[]);
 		var composite = new IrBuilder(),
 			compositeReceiver = composite.argument("this", element),
@@ -782,7 +777,7 @@ class ValueArrayAccessMain {
 		composite.fieldSet(compositeReceiver, "inner", compositeSaved);
 		composite.returnValue(composite.constVoid());
 		var rewrittenComposite = methodRewriter.specialize(Ordinary, "array_place_composite_snapshot",
-			new IrFunction("LaneElement.compositeSnapshot", composite.arguments, Void, composite.blocks, Ordinary), []);
+			composite.finish("LaneElement.compositeSnapshot", Void, Ordinary), []);
 		for (block in rewrittenComposite.blocks)
 			for (located in block.instructions)
 				switch located.value {
@@ -796,15 +791,14 @@ class ValueArrayAccessMain {
 		defaults.fieldSet(defaultsReceiver, "inner", defaultInner);
 		defaults.returnValue(defaults.constVoid());
 		var rewrittenDefaults = methodRewriter.specialize(Ordinary, "array_place_defaults",
-			new IrFunction("LaneElement.defaults", defaults.arguments, Void, defaults.blocks, Ordinary), []);
+			defaults.finish("LaneElement.defaults", Void, Ordinary), []);
 		var nestedDefaults = new IrBuilder(),
 			nestedDefaultsReceiver = nestedDefaults.argument("this", element);
 		var defaultOuter = nestedDefaults.valueInit("LaneOuter");
 		nestedDefaults.fieldSet(nestedDefaultsReceiver, "outer", defaultOuter);
 		nestedDefaults.returnValue(nestedDefaults.constVoid());
 		var rewrittenNestedDefaults = methodRewriter.specialize(Ordinary, "array_place_nested_defaults",
-			new IrFunction("LaneElement.nestedDefaults", nestedDefaults.arguments, Void, nestedDefaults.blocks,
-			Ordinary), []);
+			nestedDefaults.finish("LaneElement.nestedDefaults", Void, Ordinary), []);
 		var nestedConstruct = new IrBuilder(),
 			nestedConstructReceiver = nestedConstruct.argument("this", element),
 			nestedConstructLabel = nestedConstruct.argument("label", Obj("LaneOwner"));
@@ -823,8 +817,7 @@ class ValueArrayAccessMain {
 		nestedConstruct.fieldSet(nestedConstructReceiver, "outer", constructedOuter);
 		nestedConstruct.returnValue(nestedConstruct.constVoid());
 		var rewrittenNestedConstruct = methodRewriter.specialize(Ordinary, "array_place_nested_construct",
-			new IrFunction("LaneElement.nestedConstruct", nestedConstruct.arguments, Void, nestedConstruct.blocks,
-			Ordinary), []);
+			nestedConstruct.finish("LaneElement.nestedConstruct", Void, Ordinary), []);
 		for (block in rewrittenNestedConstruct.blocks)
 			for (located in block.instructions)
 				switch located.value {
@@ -842,7 +835,7 @@ class ValueArrayAccessMain {
 		nullConstruct.fieldSet(nullConstructReceiver, "outer", nullOuter);
 		nullConstruct.returnValue(nullConstruct.constVoid());
 		var rewrittenNullConstruct = methodRewriter.specialize(Ordinary, "array_place_null_construct",
-			new IrFunction("LaneElement.nullConstruct", nullConstruct.arguments, Void, nullConstruct.blocks, Ordinary),
+			nullConstruct.finish("LaneElement.nullConstruct", Void, Ordinary),
 			[]);
 		if (methodRewriter.requests.length != 0)
 			throw "Unexpected nested array-place method request";
@@ -852,18 +845,16 @@ class ValueArrayAccessMain {
 		var oldInner = adjustment.fieldGet(adjustmentReceiver, "value", I32);
 		adjustment.fieldSet(adjustmentReceiver, "value", adjustment.add(oldInner, delta));
 		adjustment.returnValue(adjustment.constVoid());
-		var adjustmentFunction = new IrFunction("LaneInner.adjust", adjustment.arguments, Void, adjustment.blocks,
-			Ordinary);
+		var adjustmentFunction = adjustment.finish("LaneInner.adjust", Void, Ordinary);
 		var caller = new IrBuilder(),
 			callerReceiver = caller.argument("this", element),
 			callerDelta = caller.argument("delta", I32),
 			callerChild = caller.fieldGet(callerReceiver, "inner", Obj("LaneInner"));
-		caller.currentBlock()
-			.instructions.push(new Located(MethodCall(caller.freshValue("$nested-call", Void), callerChild, "adjust",
+		caller.append(new Located(MethodCall(caller.freshValue("$nested-call", Void), callerChild, "adjust",
 			[callerDelta], false),
 			SourceProvenance.generated("array-place-test")));
 		caller.returnValue(caller.constVoid());
-		var callerFunction = new IrFunction("LaneElement.nestedCall", caller.arguments, Void, caller.blocks, Ordinary);
+		var callerFunction = caller.finish("LaneElement.nestedCall", Void, Ordinary);
 		var callerName = methodRewriter.method(element, callerFunction.name, []);
 		var placeCaller = new IrBuilder(),
 			placeArray = placeCaller.argument("array", arrayType),
@@ -871,77 +862,70 @@ class ValueArrayAccessMain {
 			placeDelta = placeCaller.argument("delta", I32),
 			placeRoot = placeCaller.freshValue("$element-place", element),
 			placeProvenance = SourceProvenance.generated("array-place-caller-test");
-		placeCaller.currentBlock().instructions.push(new Located(ArrayGet(placeRoot, placeArray, placeIndex),
+		placeCaller.append(new Located(ArrayGet(placeRoot, placeArray, placeIndex),
 			placeProvenance));
 		var placeChild = placeCaller.fieldGet(placeRoot, "inner", Obj("LaneInner"));
-		placeCaller.currentBlock()
-			.instructions
-			.push(new Located(MethodCall(placeCaller.freshValue("$place-adjust", Void), placeChild, "adjust",
+		placeCaller.append(new Located(MethodCall(placeCaller.freshValue("$place-adjust", Void), placeChild, "adjust",
 			[placeDelta], false), placeProvenance));
-		placeCaller.currentBlock().instructions.push(new Located(ArraySet(placeArray, placeIndex, placeRoot),
+		placeCaller.append(new Located(ArraySet(placeArray, placeIndex, placeRoot),
 			placeProvenance));
 		placeCaller.returnValue(placeCaller.fieldGet(placeChild, "value", I32));
 		var rewrittenPlaceCaller =
-			compiler.ir.passes.arrays.IrValueArrayPlaceRewrite.rewrite(new IrFunction("array_place_caller",
-			placeCaller.arguments, I32,
-			placeCaller.blocks, Ordinary), element, IrObjectTable.of(objects), helpers,
+			compiler.ir.passes.arrays.IrValueArrayPlaceRewrite.rewrite(placeCaller.finish("array_place_caller", I32,
+			Ordinary), element, IrObjectTable.of(objects), helpers,
 			methodRewriter, [placeRoot.id => true]);
 		var growthCaller = new IrBuilder(),
 			growthArray = growthCaller.argument("array", arrayType),
 			growthIndex = growthCaller.argument("index", I32),
 			growthCallback = growthCaller.argument("callback", callbackType),
 			growthRoot = growthCaller.freshValue("$growth-place", element);
-		growthCaller.currentBlock().instructions.push(new Located(ArrayGet(growthRoot, growthArray, growthIndex),
+		growthCaller.append(new Located(ArrayGet(growthRoot, growthArray, growthIndex),
 			placeProvenance));
-		growthCaller.currentBlock()
-			.instructions.push(new Located(MethodCall(growthCaller.freshValue("$growth-method", Void), growthRoot,
+		growthCaller.append(new Located(MethodCall(growthCaller.freshValue("$growth-method", Void), growthRoot,
 			"LaneElement.nestedAround",
 			[
 				growthCallback,
 				growthArray
 			], false),
 			placeProvenance));
-		growthCaller.currentBlock().instructions.push(new Located(ArraySet(growthArray, growthIndex, growthRoot),
+		growthCaller.append(new Located(ArraySet(growthArray, growthIndex, growthRoot),
 			placeProvenance));
 		growthCaller.returnValue(growthCaller.constVoid());
 		var rewrittenGrowthCaller = compiler.ir.passes.arrays.IrValueArrayPlaceRewrite
-			.rewrite(new IrFunction("array_place_growth_caller", growthCaller.arguments, Void,
-			growthCaller.blocks, Ordinary), element, IrObjectTable.of(objects),
+			.rewrite(growthCaller.finish("array_place_growth_caller", Void, Ordinary), element,
+			IrObjectTable.of(objects),
 			helpers, methodRewriter, [growthRoot.id => true]);
 		var valueCaller = new IrBuilder(),
 			valueArray = valueCaller.argument("array", arrayType),
 			valueIndex = valueCaller.argument("index", I32),
 			valuePair = valueCaller.argument("value", pairType),
 			valueRoot = valueCaller.freshValue("$value-place", element);
-		valueCaller.currentBlock().instructions.push(new Located(ArrayGet(valueRoot, valueArray, valueIndex),
+		valueCaller.append(new Located(ArrayGet(valueRoot, valueArray, valueIndex),
 			placeProvenance));
 		valueCaller.fieldSet(valueRoot, "pair", valuePair);
-		valueCaller.currentBlock().instructions.push(new Located(ArraySet(valueArray, valueIndex, valueRoot),
+		valueCaller.append(new Located(ArraySet(valueArray, valueIndex, valueRoot),
 			placeProvenance));
 		valueCaller.returnValue(valueCaller.constVoid());
 		var rewrittenValueCaller = compiler.ir.passes.arrays.IrValueArrayPlaceRewrite
-			.rewrite(new IrFunction("array_place_value_caller", valueCaller.arguments, Void,
-			valueCaller.blocks, Ordinary), element, IrObjectTable.of(objects),
+			.rewrite(valueCaller.finish("array_place_value_caller", Void, Ordinary), element, IrObjectTable.of(objects),
 			helpers, methodRewriter, [valueRoot.id => true]);
 		var escapingPlace = new IrBuilder(),
 			escapingArray = escapingPlace.argument("array", arrayType),
 			escapingIndex = escapingPlace.argument("index", I32),
 			escapingRoot = escapingPlace.freshValue("$escaping-place", element);
-		escapingPlace.currentBlock().instructions.push(new Located(ArrayGet(escapingRoot, escapingArray, escapingIndex),
+		escapingPlace.append(new Located(ArrayGet(escapingRoot, escapingArray, escapingIndex),
 			placeProvenance));
 		escapingPlace.returnValue(escapingRoot);
 		var rejectedEscape = false;
 		try {
-			compiler.ir.passes.arrays.IrValueArrayPlaceRewrite.rewrite(new IrFunction("escaping_place",
-				escapingPlace.arguments,
-				element, escapingPlace.blocks, Ordinary),
+			compiler.ir.passes.arrays.IrValueArrayPlaceRewrite.rewrite(escapingPlace.finish("escaping_place", element,
+				Ordinary),
 				element, IrObjectTable.of(objects), helpers, methodRewriter, [escapingRoot.id => true]);
 		} catch (_:Dynamic)
 			rejectedEscape = true;
 		if (!rejectedEscape)
 			throw "An escaping array place must not be silently treated as a live alias";
-		var nestedOriginal = new IrFunction("LaneElement.nestedAround", nestedMethod.arguments, Void,
-			nestedMethod.blocks, Ordinary);
+		var nestedOriginal = nestedMethod.finish("LaneElement.nestedAround", Void, Ordinary);
 		var generatedMethods = methodRewriter.generate([callerFunction, adjustmentFunction, nestedOriginal]);
 		if (generatedMethods.length != 4)
 			throw "Nested array-place method dispatch was not specialized";
@@ -1656,7 +1640,7 @@ class ValueArrayAccessMain {
 		], Void);
 		optionalSnapshotBody.returnValue(optionalSnapshotBody.constVoid());
 		program.functions = [
-			new IrFunction("main", [], Void, builder.blocks, Ordinary),
+			builder.finish("main", Void, Ordinary),
 			rewrittenMethod,
 			rewrittenThrow,
 			rewrittenNested,
@@ -1682,15 +1666,12 @@ class ValueArrayAccessMain {
 			rewrittenValueCaller,
 			rewrittenOptionalSnapshot,
 			adjustmentFunction,
-			new IrFunction("array_place_callback", callbackBody.arguments, Void, callbackBody.blocks, Ordinary),
-			new IrFunction("array_place_nested_callback", nestedBody.arguments, Void, nestedBody.blocks, Ordinary),
-			new IrFunction("array_place_snapshot_callback", snapshotBody.arguments, Void, snapshotBody.blocks,
-				Ordinary),
-			new IrFunction("array_place_scalar_callback", scalarBody.arguments, Void, scalarBody.blocks, Ordinary),
-			new IrFunction("array_place_composite_callback", compositeBody.arguments, Void, compositeBody.blocks,
-				Ordinary),
-			new IrFunction("array_optional_snapshot_callback", optionalSnapshotBody.arguments, Void,
-				optionalSnapshotBody.blocks, Ordinary)
+			callbackBody.finish("array_place_callback", Void, Ordinary),
+			nestedBody.finish("array_place_nested_callback", Void, Ordinary),
+			snapshotBody.finish("array_place_snapshot_callback", Void, Ordinary),
+			scalarBody.finish("array_place_scalar_callback", Void, Ordinary),
+			compositeBody.finish("array_place_composite_callback", Void, Ordinary),
+			optionalSnapshotBody.finish("array_optional_snapshot_callback", Void, Ordinary)
 		].concat(generatedMethods)
 			.concat(helperFunctions)
 			.concat(pairBridgeFunctions)
@@ -1829,20 +1810,19 @@ class ValueArrayAccessMain {
 			missing.call(checkOptional, [missingArray, missingIndex], Void);
 			missing.call("std.sys_exit", [missing.constInt(0)], Void);
 			missing.returnValue(missing.constVoid());
-			program.functions.push(new IrFunction(initialized ? "missing_optional" : "uninitialized", [], Void,
-				missing.blocks, Ordinary));
+			program.functions.push(missing.finish(initialized ? "missing_optional" : "uninitialized", Void, Ordinary));
 		}
 		for (outOfBounds in [false, true]) {
 			var badRead = new IrBuilder(),
 				values = badRead.call(pairFactory.allocateName(), [badRead.constInt(1)], pairArrayType);
 			var invalid = badRead.constInt(outOfBounds ? 1 : 0),
 				ignored = badRead.freshValue("$invalid-element", pairType);
-			badRead.currentBlock().instructions.push(new Located(ArrayGet(ignored, values, invalid),
+			badRead.append(new Located(ArrayGet(ignored, values, invalid),
 				SourceProvenance.generated("array-element-test")));
 			badRead.call("std.sys_exit", [badRead.constInt(0)], Void);
 			badRead.returnValue(badRead.constVoid());
-			program.functions.push(new IrFunction(outOfBounds ? "element_out_of_bounds" : "element_uninitialized", [],
-				Void, badRead.blocks, Ordinary));
+			program.functions.push(badRead.finish(outOfBounds ? "element_out_of_bounds" : "element_uninitialized", Void,
+				Ordinary));
 		}
 		var exception = new IrBuilder(),
 			exceptionIndex = exception.constInt(0);
@@ -1859,15 +1839,15 @@ class ValueArrayAccessMain {
 			fail = exception.createBlock();
 		var start = exception.currentBlock(),
 			provenance = SourceProvenance.generated("array-place-test");
-		start.instructions.push(new Located(BeginTry(handler.id, after.id, false), provenance));
+		exception.append(new Located(BeginTry(handler.id, after.id, false), provenance), start);
 		exception.jump(body);
 		exception.select(body);
 		exception.call(rewrittenThrow.name, [exceptionArray, exceptionIndex], Void);
-		body.instructions.push(new Located(EndTry(handler.id, false), provenance));
+		exception.append(new Located(EndTry(handler.id, false), provenance), body);
 		var notCaught = exception.constBool(false);
 		exception.jump(after);
 		exception.select(handler);
-		handler.instructions.push(new Located(Catch(exception.freshValue("$caught", Dyn)), provenance));
+		exception.append(new Located(Catch(exception.freshValue("$caught", Dyn)), provenance), handler);
 		var caught = exception.constBool(true);
 		exception.jump(after);
 		exception.select(after);
@@ -1883,7 +1863,7 @@ class ValueArrayAccessMain {
 		exception.select(fail);
 		exception.call("std.sys_exit", [exception.constInt(1)], Void);
 		exception.returnValue(exception.constVoid());
-		program.functions.push(new IrFunction("method_exception", [], Void, exception.blocks, Ordinary));
+		program.functions.push(exception.finish("method_exception", Void, Ordinary));
 		var scalarException = new IrBuilder(),
 			scalarExceptionIndex = scalarException.constInt(0);
 		var scalarExceptionArray = scalarException.call("__value_array_alloc", [
@@ -1899,7 +1879,7 @@ class ValueArrayAccessMain {
 			scalarAfter = scalarException.createBlock(),
 			scalarPass = scalarException.createBlock(),
 			scalarFail = scalarException.createBlock();
-		scalarException.currentBlock().instructions.push(new Located(BeginTry(scalarHandler.id, scalarAfter.id, false),
+		scalarException.append(new Located(BeginTry(scalarHandler.id, scalarAfter.id, false),
 			provenance));
 		scalarException.jump(scalarBodyBlock);
 		scalarException.select(scalarBodyBlock);
@@ -1909,12 +1889,12 @@ class ValueArrayAccessMain {
 			scalarExceptionCallback,
 			scalarExceptionArray
 		], I32);
-		scalarBodyBlock.instructions.push(new Located(EndTry(scalarHandler.id, false), provenance));
+		scalarException.append(new Located(EndTry(scalarHandler.id, false), provenance), scalarBodyBlock);
 		var scalarNotCaught = scalarException.constBool(false);
 		scalarException.jump(scalarAfter);
 		scalarException.select(scalarHandler);
-		scalarHandler.instructions.push(new Located(Catch(scalarException.freshValue("$caught-scalar", Dyn)),
-			provenance));
+		scalarException.append(new Located(Catch(scalarException.freshValue("$caught-scalar", Dyn)),
+			provenance), scalarHandler);
 		var scalarCaught = scalarException.constBool(true);
 		scalarException.jump(scalarAfter);
 		scalarException.select(scalarAfter);
@@ -1934,7 +1914,7 @@ class ValueArrayAccessMain {
 		scalarException.select(scalarFail);
 		scalarException.call("std.sys_exit", [scalarException.constInt(1)], Void);
 		scalarException.returnValue(scalarException.constVoid());
-		program.functions.push(new IrFunction("scalar_exception", [], Void, scalarException.blocks, Ordinary));
+		program.functions.push(scalarException.finish("scalar_exception", Void, Ordinary));
 		var optionalStorage = new compiler.ir.passes.nullability.IrOptionalFieldStorage(program.objects);
 		program.functions = optionalStorage.rewrite(program.functions);
 		program.objects = optionalStorage.physicalObjects(program.objects);

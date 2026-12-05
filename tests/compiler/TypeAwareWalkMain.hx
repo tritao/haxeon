@@ -45,7 +45,7 @@ class TypeAwareWalkMain {
 			builder.returnValue(builder.constVoid());
 		else
 			builder.returnValue(builder.constNull(result));
-		return new IrFunction(name, builder.arguments, result, builder.blocks, kind);
+		return builder.finish(name, result, kind);
 	}
 
 	/** A dynamic equality site reaches the equality helper of a created enum and not the one of an enum nothing creates. */
@@ -61,8 +61,8 @@ class TypeAwareWalkMain {
 		main.returnValue(main.constInt(0));
 		var program = new IrProgram("main");
 		program.functions = [
-			new IrFunction("main", main.arguments, I32, main.blocks, Ordinary),
-			new IrFunction("use", use.arguments, Void, use.blocks, Ordinary),
+			main.finish("main", I32, Ordinary),
+			use.finish("use", Void, Ordinary),
 			empty("$eq_Seen", EnumEquality(false), [Enum("Seen"), Enum("Seen")], Bool),
 			empty("$eq_Unseen", EnumEquality(false), [Enum("Unseen"), Enum("Unseen")], Bool),
 			empty("unusedHelper", Ordinary)
@@ -106,7 +106,7 @@ class TypeAwareWalkMain {
 				object("Unrelated", [], ["update"])
 			];
 			program.functions = [
-				new IrFunction("main", builder.arguments, I32, builder.blocks, Ordinary),
+				builder.finish("main", I32, Ordinary),
 				empty("Base.update", Ordinary, [Obj("Base")], I32),
 				empty("Derived.update", Ordinary, [Obj("Derived")], I32),
 				empty("Unrelated.update", Ordinary, [Obj("Unrelated")], I32)
@@ -171,7 +171,7 @@ class TypeAwareWalkMain {
 			// No call, no creation.
 			var idle = new IrBuilder();
 			idle.returnValue(idle.constInt(0));
-			program.functions[0] = new IrFunction("main", idle.arguments, I32, idle.blocks, Ordinary);
+			program.functions[0] = idle.finish("main", I32, Ordinary);
 			expect(!IrTypeAwareWalk.run(program, {functions: ["main"], types: []}).createdClasses.exists("Derived"),
 				kind + ": a native nothing calls creates nothing");
 		}
@@ -190,8 +190,8 @@ class TypeAwareWalkMain {
 		var program = new IrProgram("main");
 		program.objects = [object("Base", [], ["update"])];
 		program.functions = [
-			new IrFunction("main", builder.arguments, I32, builder.blocks, Ordinary),
-			new IrFunction("Base.update", body.arguments, I32, body.blocks, Ordinary),
+			builder.finish("main", I32, Ordinary),
+			body.finish("Base.update", I32, Ordinary),
 			empty("onlyFromBase", Ordinary)
 		];
 		var result = IrTypeAwareWalk.run(program, {functions: ["main"], types: []});
@@ -214,7 +214,7 @@ class TypeAwareWalkMain {
 		program.interfaces = [{name: "Shape", bases: [], methods: [{name: "area", arguments: [], result: I32}]}];
 		program.objects = [object("Used", ["Shape"], ["area"]), object("Idle", ["Shape"], ["area"])];
 		program.functions = [
-			new IrFunction("main", builder.arguments, I32, builder.blocks, Ordinary),
+			builder.finish("main", I32, Ordinary),
 			empty("Used.area", Ordinary, [Obj("Used")], I32),
 			empty("Idle.area", Ordinary, [Obj("Idle")], I32)
 		];
@@ -242,7 +242,7 @@ class TypeAwareWalkMain {
 		var value = builder.argument("tag", EnumTag("Color"));
 		builder.intrinsic(EnumTagBox(EnumTag("Color")), [value], Dyn);
 		builder.returnValue(builder.constVoid());
-		var main = new IrFunction("main", builder.arguments, Void, builder.blocks, Ordinary);
+		var main = builder.finish("main", Void, Ordinary);
 		var program = new IrProgram("main");
 		program.functions = [main];
 		var bare = IrTypeAwareWalk.run(program, {functions: ["main"], types: []}, null, true);
@@ -272,7 +272,7 @@ class TypeAwareWalkMain {
 		builder.intrinsic(InlineEnumBox(Enum("Opt")), [payload], Dyn);
 		builder.returnValue(builder.constVoid());
 		var program = new IrProgram("main");
-		program.functions = [new IrFunction("main", builder.arguments, Void, builder.blocks, Ordinary)];
+		program.functions = [builder.finish("main", Void, Ordinary)];
 		var helper = function(name:String, detail:String):IrFunction {
 			var fn = empty(name, Ordinary, [I32], Dyn);
 			return new IrFunction(name, fn.arguments, Dyn, fn.blocks,

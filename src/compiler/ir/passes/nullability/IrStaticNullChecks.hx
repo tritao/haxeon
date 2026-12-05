@@ -254,8 +254,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 		builder.terminate(Throw(builder.toDyn(builder.constString('Cannot dereference null static "$name"'))));
 		builder.select(present);
 		builder.returnValue(builder.constVoid());
-		return new IrFunction(helperName, builder.arguments, Void, builder.blocks,
-			Provider(TypeKey.of(valueType == null ? Dyn : valueType),
+		return builder.finish(helperName, Void, Provider(TypeKey.of(valueType == null ? Dyn : valueType),
 			ProviderOperations.detailed(ProviderOperation.ReceiverCheck, helperName)));
 	}
 }

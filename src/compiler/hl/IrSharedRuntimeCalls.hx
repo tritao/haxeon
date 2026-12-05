@@ -80,7 +80,7 @@ class IrSharedRuntimeCalls {
 						parameters = [for (index in 0...arguments.length) builder.argument("value" + index,
 							arguments[index])];
 					builder.returnValue(builder.call(name, parameters, result));
-					fn = new IrFunction(key, builder.arguments, result, builder.blocks, GeneratedHelper);
+					fn = builder.finish(key, result, GeneratedHelper);
 				}
 				if (queries != null)
 					fn = queries.sharedHelpers.put(queries.database, symbol, fn);

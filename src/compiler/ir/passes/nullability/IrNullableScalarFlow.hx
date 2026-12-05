@@ -387,8 +387,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			builder.returnValue(builder.constBool(true));
 			builder.select(compare);
 			builder.returnValue(builder.equal(payload, otherPayload));
-			return new IrFunction(name, builder.arguments, Bool, builder.blocks,
-				Provider(TypeKey.of(type),
+			return builder.finish(name, Bool, Provider(TypeKey.of(type),
 				ProviderOperations.detailed(ProviderOperation.NullableScalarHelper, "equal")));
 		}
 		var yes = builder.createBlock(), no = builder.createBlock();
@@ -397,7 +396,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		builder.returnValue(payload);
 		builder.select(no);
 		builder.terminate(Throw(builder.toDyn(builder.constString("Null access"))));
-		return new IrFunction(name, builder.arguments, type, builder.blocks,
+		return builder.finish(name, type,
 			Provider(TypeKey.of(type), ProviderOperations.detailed(ProviderOperation.NullableScalarHelper, "require")));
 	}
 
@@ -570,8 +569,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			builder.returnValue(builder.toDyn(payload, nullable));
 			builder.select(no);
 			builder.returnValue(builder.constNull(nullable));
-			return new IrFunction(name, builder.arguments, nullable, builder.blocks,
-				Provider(TypeKey.of(type),
+			return builder.finish(name, nullable, Provider(TypeKey.of(type),
 				ProviderOperations.detailed(ProviderOperation.NullableScalarHelper, "make")));
 		}
 		var value = builder.argument("value", nullable),
@@ -586,7 +584,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		});
 		builder.select(present);
 		builder.returnValue(builder.safeCast(value, type));
-		return new IrFunction(name, builder.arguments, type, builder.blocks,
+		return builder.finish(name, type,
 			Provider(TypeKey.of(type), ProviderOperations.detailed(ProviderOperation.NullableScalarHelper, "payload")));
 	}
 

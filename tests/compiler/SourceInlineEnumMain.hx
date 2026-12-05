@@ -26,8 +26,7 @@ class SourceInlineEnumMain {
 		invalid.natives = program.natives;
 		invalid.cNatives = program.cNatives;
 		invalid.functions = program.functions.concat([
-			new compiler.ir.model.IrFunction("invalidInlineNull", b.arguments, Obj("$inline-enum:Packet"), b.blocks,
-				Ordinary)
+			b.finish("invalidInlineNull", Obj("$inline-enum:Packet"), Ordinary)
 		]);
 		var error = "";
 		try

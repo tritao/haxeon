@@ -38,24 +38,24 @@ class WasmHandleGcLeafMain {
 		var main = new IrBuilder();
 		main.returnValue(main.constInt(42));
 		var make = new IrBuilder(), victim = make.newObject("Victim");
-		make.currentBlock().instructions.push(new Located(GlobalSet("victim", victim), provenance));
+		make.append(new Located(GlobalSet("victim", victim), provenance));
 		make.returnValue(victim);
 		program.functions = [
-			new IrFunction("main", [], I32, main.blocks, Ordinary),
-			new IrFunction("make", [], Obj("Victim"), make.blocks, Ordinary)
+			main.finish("main", I32, Ordinary),
+			make.finish("make", Obj("Victim"), Ordinary)
 		];
 		for (entry in [{name: "holdType", type: TypeRef}, {name: "holdCallback", type: Abstract("native_callback")}]) {
 			var hold = new IrBuilder(), handle = hold.argument("handle", entry.type), boxed = hold.toDyn(handle);
-			hold.currentBlock().instructions.push(new Located(GlobalSet("handle", boxed), provenance));
+			hold.append(new Located(GlobalSet("handle", boxed), provenance));
 			var none = hold.constNull(Obj("Victim"));
-			hold.currentBlock().instructions.push(new Located(GlobalSet("victim", none), provenance));
+			hold.append(new Located(GlobalSet("victim", none), provenance));
 			hold.returnValue(hold.constVoid());
-			program.functions.push(new IrFunction(entry.name, hold.arguments, Void, hold.blocks, Ordinary));
+			program.functions.push(hold.finish(entry.name, Void, Ordinary));
 		}
 		var collect = new IrBuilder(), garbage = collect.newObject("Garbage");
-		collect.currentBlock().instructions.push(new Located(GlobalSet("garbage", garbage), provenance));
+		collect.append(new Located(GlobalSet("garbage", garbage), provenance));
 		collect.returnValue(collect.constVoid());
-		program.functions.push(new IrFunction("collect", [], Void, collect.blocks, Ordinary));
+		program.functions.push(collect.finish("collect", Void, Ordinary));
 		var wasm = new WasmBackend().compile(program, {
 			target: Wasm32,
 			debugNames: true,

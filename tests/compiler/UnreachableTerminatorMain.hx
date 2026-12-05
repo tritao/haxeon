@@ -18,8 +18,8 @@ class UnreachableTerminatorMain {
 		main.returnValue(result);
 		var program = new IrProgram("main");
 		program.functions = [
-			new IrFunction("main", main.arguments, I32, main.blocks, Ordinary),
-			new IrFunction("stub", stub.arguments, I32, stub.blocks, Ordinary)
+			main.finish("main", I32, Ordinary),
+			stub.finish("stub", I32, Ordinary)
 		];
 		compiler.ir.verify.IrVerifier.verify(program);
 		return program;
@@ -56,7 +56,7 @@ class UnreachableTerminatorMain {
 		var wrapper = new IrBuilder(), value = wrapper.call("main", [], I32);
 		wrapper.call("exit", [value], Void);
 		wrapper.returnValue(wrapper.constVoid());
-		hashLink.functions.push(new IrFunction("run", wrapper.arguments, Void, wrapper.blocks, Ordinary));
+		hashLink.functions.push(wrapper.finish("run", Void, Ordinary));
 		hashLink.entryPoint = "run";
 		var path = "out/unreachable-terminator.hl";
 		sys.io.File.saveBytes(path, compiler.hl.HlWriter.encode(compiler.hl.lower.HlLower.lower(hashLink)).flatten());

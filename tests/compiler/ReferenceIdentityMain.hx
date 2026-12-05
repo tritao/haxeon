@@ -28,7 +28,7 @@ class ReferenceIdentityMain {
 		var b = new IrBuilder(), a = b.argument("a", type), z = b.argument("z", type);
 		b.returnValue(b.call(IrReferenceIdentity.NAME, [a, z], Bool));
 		var p = new IrProgram("main");
-		p.functions = [new IrFunction("main", b.arguments, Bool, b.blocks, Ordinary)];
+		p.functions = [b.finish("main", Bool, Ordinary)];
 		p.objects = [{name: "Value", isValue: true, base: null, interfaces: [], fields: [], methods: []}];
 		try {
 			IrVerifier.verify(p);

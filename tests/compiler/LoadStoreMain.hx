@@ -40,7 +40,7 @@ class LoadStoreMain {
 
 	static function finish(b:IrBuilder, out:IrValue):IrFunction {
 		b.returnValue(out);
-		return new IrFunction("test", b.arguments, out.type, b.blocks, Ordinary);
+		return b.finish("test", out.type, Ordinary);
 	}
 
 	static function fieldCase(name:String, gap:(IrBuilder, IrValue, IrValue) -> Void, expected:Int):Void {
@@ -66,9 +66,9 @@ class LoadStoreMain {
 		var j = same ? (unknown ? i : b.constInt(0)) : (unknown ? b.argument("j", I32) : b.constInt(1));
 		var first = new IrValue(100, "first", I32),
 			last = new IrValue(101, "last", I32);
-		b.blocks[0].instructions.push(located(ArrayGet(first, a, i)));
-		b.blocks[0].instructions.push(located(ArraySet(alias ? other : a, j, b.constInt(8))));
-		b.blocks[0].instructions.push(located(ArrayGet(last, a, i)));
+		b.append(located(ArrayGet(first, a, i)), compiler.ir.model.IrBlockId.of(0));
+		b.append(located(ArraySet(alias ? other : a, j, b.constInt(8))), compiler.ir.model.IrBlockId.of(0));
+		b.append(located(ArrayGet(last, a, i)), compiler.ir.model.IrBlockId.of(0));
 		expect(loads(forward(finish(b, b.add(first, last)))) == expected, name);
 	}
 
@@ -141,7 +141,7 @@ class LoadStoreMain {
 		object = b.argument("object", Obj("Box"));
 		var next = b.createBlock();
 		b.fieldGet(object, "n", I32);
-		b.blocks[0].instructions.push(located(EndTry(0, false)));
+		b.append(located(EndTry(0, false)), compiler.ir.model.IrBlockId.of(0));
 		b.jump(next);
 		b.select(next);
 		expect(loads(forward(finish(b, b.fieldGet(object, "n", I32)))) == 2,
@@ -183,14 +183,17 @@ class LoadStoreMain {
 			(b, o, a) -> b.call(compiler.ir.names.IrReceiverCheck.NAME, [a], Void), 1);
 		fieldCase("native call", (b, o, a) -> b.cNativeCall("mutate", [o], Void), 2);
 		fieldCase("closure", (b, o, a) -> b.callClosure(b.argument("closure", Function([], Void)), [], Void), 2);
-		fieldCase("method", (b, o, a) -> b.blocks[0].instructions
-			.push(located(MethodCall(new IrValue(100, "call", Void), o, "mutate", [], false))), 2);
-		fieldCase("try", (b, o, a) -> b.blocks[0].instructions.push(located(BeginTry(1, 2, false))), 2);
-		fieldCase("end try", (b, o, a) -> b.blocks[0].instructions.push(located(EndTry(1, false))), 2);
+		fieldCase("method",
+			(b, o, a) -> b.append(located(MethodCall(new IrValue(100, "call", Void), o, "mutate", [], false)),
+			compiler.ir.model.IrBlockId.of(0)), 2);
+		fieldCase("try", (b, o, a) -> b.append(located(BeginTry(1, 2, false)), compiler.ir.model.IrBlockId.of(0)), 2);
+		fieldCase("end try", (b, o, a) -> b.append(located(EndTry(1, false)), compiler.ir.model.IrBlockId.of(0)), 2);
 		fieldCase("catch",
-			(b, o, a) -> b.blocks[0].instructions.push(located(Catch(new IrValue(100, "error", Dyn)))), 2);
+			(b, o, a) -> b.append(located(Catch(new IrValue(100, "error", Dyn))), compiler.ir.model.IrBlockId.of(0)),
+			2);
 		fieldCase("raw store", (b, o,
-			a) -> b.blocks[0].instructions.push(located(MemoryStore(b.argument("ptr", RawPtr), b.constInt(8), 4))), 2);
+			a) -> b.append(located(MemoryStore(b.argument("ptr", RawPtr), b.constInt(8), 4)),
+			compiler.ir.model.IrBlockId.of(0)), 2);
 		fieldCase("fresh allocation", (b, o, a) -> b.newObject("Box"), 1);
 		arrayCase("same constant", false, false, true, 1);
 		arrayCase("distinct constants", false, false, false, 1);

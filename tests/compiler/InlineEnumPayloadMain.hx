@@ -134,7 +134,7 @@ class InlineEnumPayloadMain {
 		b.returnValue(b.constInt(1));
 		var p = new IrProgram("main");
 		p.objects = objects;
-		p.functions = [new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
+		p.functions = [b.finish("main", I32, Ordinary)];
 		p.natives = compiler.ir.passes.enums.IrInlineEnumWordAccess.natives();
 		var relay = new IrBuilder(),
 			input = relay.argument("value", Obj(mixed.valueObject.name)),
@@ -142,11 +142,8 @@ class InlineEnumPayloadMain {
 		for (field in mixed.valueObject.fields)
 			relay.fieldSet(output, field.name, relay.fieldGet(input, field.name, field.type));
 		relay.returnValue(output);
-		p.functions.push(new IrFunction(compiler.ir.passes.enums.IrInlineEnumCaseAccess.HELPER_PREFIX + "relay",
-			relay.arguments,
-			Obj(mixed.valueObject.name),
-			relay.blocks,
-			Provider(compiler.ir.model.TypeKey.of(Obj(mixed.valueObject.name)),
+		p.functions.push(relay.finish(compiler.ir.passes.enums.IrInlineEnumCaseAccess.HELPER_PREFIX + "relay",
+			Obj(mixed.valueObject.name), Provider(compiler.ir.model.TypeKey.of(Obj(mixed.valueObject.name)),
 			compiler.core.Provides.ProviderOperations
 			.detailed(compiler.core.Provides.ProviderOperation.InlineEnumHelper,
 			"relay"))));
@@ -155,11 +152,8 @@ class InlineEnumPayloadMain {
 		forward.returnValue(forward.call(compiler.ir.passes.enums.IrInlineEnumCaseAccess.HELPER_PREFIX + "relay",
 			[input],
 			Obj(mixed.valueObject.name)));
-		p.functions.push(new IrFunction(compiler.ir.passes.enums.IrInlineEnumCaseAccess.HELPER_PREFIX + "forward",
-			forward.arguments,
-			Obj(mixed.valueObject.name),
-			forward.blocks,
-			Provider(compiler.ir.model.TypeKey.of(Obj(mixed.valueObject.name)),
+		p.functions.push(forward.finish(compiler.ir.passes.enums.IrInlineEnumCaseAccess.HELPER_PREFIX + "forward",
+			Obj(mixed.valueObject.name), Provider(compiler.ir.model.TypeKey.of(Obj(mixed.valueObject.name)),
 			compiler.core.Provides.ProviderOperations
 			.detailed(compiler.core.Provides.ProviderOperation.InlineEnumHelper,
 			"forward"))));
@@ -228,7 +222,7 @@ class InlineEnumPayloadMain {
 		}
 		entry.call("__exit", [result], Void);
 		entry.returnValue(entry.constVoid());
-		p.functions.push(new IrFunction("entry", entry.arguments, Void, entry.blocks, Ordinary));
+		p.functions.push(entry.finish("entry", Void, Ordinary));
 		p.natives.push({
 			name: "__exit",
 			library: "std",

@@ -99,17 +99,16 @@ class InlineEnumLogicalArrayMain {
 			isRecursive: true
 		});
 		p.functions = [
-			new IrFunction("prepare", prepare.arguments, Void, prepare.blocks, Ordinary, null, false,
-				compiler.ir.model.IrFunction.IrRetention.Expose),
-			new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)
+			prepare.finish("prepare", Void, Ordinary, null, false, compiler.ir.model.IrFunction.IrRetention.Expose),
+			b.finish("main", I32, Ordinary)
 		];
 		var boxedRead = new IrBuilder(),
 			boxedArray = boxedRead.argument("array", Array(Enum("BoxedElement"))),
 			boxedValue = boxedRead.temporary(Enum("BoxedElement"));
 		boxedRead.emit(ArrayGet(boxedValue, boxedArray, boxedRead.constInt(0)));
 		boxedRead.returnValue(boxedValue);
-		p.functions.push(new IrFunction("boxedRead", boxedRead.arguments, Enum("BoxedElement"), boxedRead.blocks,
-			Ordinary, null, false, compiler.ir.model.IrFunction.IrRetention.Expose));
+		p.functions.push(boxedRead.finish("boxedRead", Enum("BoxedElement"), Ordinary, null, false,
+			compiler.ir.model.IrFunction.IrRetention.Expose));
 		var mutation = new IrBuilder(), mutationOwner = mutation.newObject("Owner");
 		mutation.fieldSet(mutationOwner, "code", mutation.constInt(42));
 		var mutationValue = new compiler.ir.passes.enums.IrInlineEnumCaseAccess(planner.shape("Element"),
@@ -139,8 +138,8 @@ class InlineEnumLogicalArrayMain {
 		mutation.returnValue(mutation.add(mutationLength, mutation.constInt(40)));
 		mutation.select(mutationBad);
 		mutation.returnValue(mutation.constInt(1));
-		p.functions.push(new IrFunction("mutationCheck", mutation.arguments, I32, mutation.blocks, Ordinary, null,
-			false, compiler.ir.model.IrFunction.IrRetention.Expose));
+		p.functions.push(mutation.finish("mutationCheck", I32, Ordinary, null, false,
+			compiler.ir.model.IrFunction.IrRetention.Expose));
 		var dynamicCheck = new IrBuilder(),
 			dynamicArray = global(dynamicCheck, "array", arrayType),
 			zero = dynamicCheck.constInt(0);
@@ -197,8 +196,8 @@ class InlineEnumLogicalArrayMain {
 		dynamicCheck.returnValue(dynamicCheck.constInt(42));
 		dynamicCheck.select(bad);
 		dynamicCheck.returnValue(dynamicCheck.constInt(1));
-		p.functions.push(new IrFunction("dynamicCheck", dynamicCheck.arguments, I32, dynamicCheck.blocks, Ordinary,
-			null, false, compiler.ir.model.IrFunction.IrRetention.Expose));
+		p.functions.push(dynamicCheck.finish("dynamicCheck", I32, Ordinary, null, false,
+			compiler.ir.model.IrFunction.IrRetention.Expose));
 		var build = new IrBuilder(),
 			count = build.argument("count", I32),
 			baseArray = global(build, "array", arrayType);
@@ -255,7 +254,7 @@ class InlineEnumLogicalArrayMain {
 		build.jump(read);
 		build.select(doneRead);
 		build.returnValue(sum);
-		p.functions.push(new IrFunction("buildAndIterate", build.arguments, I32, build.blocks, Ordinary, null, false,
+		p.functions.push(build.finish("buildAndIterate", I32, Ordinary, null, false,
 			compiler.ir.model.IrFunction.IrRetention.Expose));
 		var churn = new IrBuilder();
 		for (_ in 0...128) {
@@ -263,7 +262,7 @@ class InlineEnumLogicalArrayMain {
 			churn.fieldSet(garbage, "code", churn.constInt(-1));
 		}
 		churn.returnValue(churn.constVoid());
-		p.functions.push(new IrFunction("churn", churn.arguments, Void, churn.blocks, Ordinary, null, false,
+		p.functions.push(churn.finish("churn", Void, Ordinary, null, false,
 			compiler.ir.model.IrFunction.IrRetention.Expose));
 		p.functions = p.functions.concat(compiler.ir.passes.enums.IrInlineEnumEscapes.functions(declarations, table,
 			planner));
@@ -309,9 +308,8 @@ class InlineEnumLogicalArrayMain {
 			else invalid.emit(ArrayGet(out, container, invalid.constInt(0)));
 			invalid.returnValue(out);
 			var rejected = false;
-			try compiler.ir.passes.arrays.IrValueArrayElementRewrite.rewrite(new IrFunction("invalid",
-				invalid.arguments, type,
-				invalid.blocks, Ordinary), type, elements, [])
+			try compiler.ir.passes.arrays.IrValueArrayElementRewrite.rewrite(invalid.finish("invalid", type, Ordinary),
+				type, elements, [])
 			catch (error:Dynamic) {
 				if (Std.string(error).indexOf("Wrong inline array") < 0) throw error;
 				rejected = true;
@@ -375,7 +373,7 @@ class InlineEnumLogicalArrayMain {
 		p.natives.push({name: "__exit", library: "std", symbol: "sys_exit", arguments: [I32], result: Void});
 		entry.call("__exit", [result], Void);
 		entry.returnValue(entry.constVoid());
-		p.functions.push(new IrFunction("entry", entry.arguments, Void, entry.blocks, Ordinary));
+		p.functions.push(entry.finish("entry", Void, Ordinary));
 		p.entryPoint = target == HashLink ? "entry" : "main";
 		var targetBackend:compiler.backend.Backend.BackendTarget = target == HashLink ? HashLink : target == Wasm32
 			? Wasm32 : WasmGc;

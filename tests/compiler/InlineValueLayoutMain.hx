@@ -121,7 +121,7 @@ class InlineValueLayoutMain {
 			laneMain = new IrBuilder();
 		laneMain.returnValue(laneMain.constInt(42));
 		lanePlanProgram.objects = [objects.get("Mixed")];
-		lanePlanProgram.functions = [new IrFunction("main", laneMain.arguments, I32, laneMain.blocks, Ordinary)];
+		lanePlanProgram.functions = [laneMain.finish("main", I32, Ordinary)];
 		lanePlanProgram.natives = [
 			{
 				name: "$value-array:test-allocate",
@@ -222,7 +222,7 @@ class InlineValueLayoutMain {
 		var accessProgram = new IrProgram("access");
 		accessProgram.objects = [objects.get("Mixed")];
 		accessProgram.functions = [
-			new IrFunction("access", accessBuilder.arguments, I32, accessBuilder.blocks, Ordinary)
+			accessBuilder.finish("access", I32, Ordinary)
 		];
 		accessProgram.natives = access.natives();
 		IrVerifier.verify(accessProgram);
@@ -559,7 +559,7 @@ class InlineValueLayoutMain {
 		builder.returnValue(builder.constInt(0));
 		var program = new IrProgram("main");
 		program.objects = lowering.physicalObjects([for (object in objects) object]);
-		program.functions = lowering.rewrite([new IrFunction("main", [], I32, builder.blocks, Ordinary)]);
+		program.functions = lowering.rewrite([builder.finish("main", I32, Ordinary)]);
 		IrVerifier.verify(program);
 		if (new IrInterpreter(program).run() != 42)
 			throw "nullable inline field did not retain and clear its value";
@@ -589,7 +589,7 @@ class InlineValueLayoutMain {
 				methods: []
 			}
 		];
-		referenceProgram.functions = [new IrFunction("main", [], I32, referenceBuilder.blocks, Ordinary)];
+		referenceProgram.functions = [referenceBuilder.finish("main", I32, Ordinary)];
 		IrVerifier.verify(referenceProgram);
 		if (new IrInterpreter(referenceProgram).run() != 42)
 			throw "lane reference casts must preserve identity";
@@ -617,8 +617,8 @@ class InlineValueLayoutMain {
 		bridgeMain.returnValue(bridgeMain.add(firstResult, secondResult));
 		var bridgeProgram = new IrProgram("main");
 		bridgeProgram.functions = [
-			new IrFunction("main", [], I32, bridgeMain.blocks, Ordinary),
-			new IrFunction(bridgeClosureName, [], I32, bridgeBody.blocks, Ordinary)
+			bridgeMain.finish("main", I32, Ordinary),
+			bridgeBody.finish(bridgeClosureName, I32, Ordinary)
 		];
 		var bridgeBytes = new compiler.backend.wasm.WasmBackend().compile(bridgeProgram, {
 			target: WasmGc,
@@ -731,8 +731,7 @@ class InlineValueLayoutMain {
 		var lengths:Array<compiler.ir.model.Ir.IrValue> = [];
 		for (index in 0...arrays.length) {
 			var length = allocationBuilder.freshValue("$length", I32);
-			allocationBuilder.currentBlock()
-				.instructions.push(new compiler.ir.model.SourceProvenance.Located(ArraySize(length, arrays[index]),
+			allocationBuilder.append(new compiler.ir.model.SourceProvenance.Located(ArraySize(length, arrays[index]),
 				compiler.ir.model.SourceProvenance.generated("wasm-value-array-allocation-test")));
 			lengths.push(length);
 		}
@@ -784,10 +783,10 @@ class InlineValueLayoutMain {
 			}
 		];
 		allocationProgram.functions = [
-			new IrFunction("main", [], I32, allocationBuilder.blocks, Ordinary),
-			new IrFunction(readName, bridgeRead.arguments, Dyn, bridgeRead.blocks, Ordinary),
-			new IrFunction(writeName, bridgeWrite.arguments, Void, bridgeWrite.blocks, Ordinary),
-			new IrFunction(acceptsName, bridgeAccepts.arguments, Bool, bridgeAccepts.blocks, Ordinary)
+			allocationBuilder.finish("main", I32, Ordinary),
+			bridgeRead.finish(readName, Dyn, Ordinary),
+			bridgeWrite.finish(writeName, Void, Ordinary),
+			bridgeAccepts.finish(acceptsName, Bool, Ordinary)
 		];
 		allocationProgram.natives = [
 			{
@@ -960,8 +959,7 @@ class InlineValueLayoutMain {
 		var forwardedOwner = forwardBuilder.call(IrValueLaneReference.UNPACK, [forwardedCarrier],
 			Obj("AllocationOwner"));
 		var forwardLength = forwardBuilder.freshValue("$forward-length", I32);
-		forwardBuilder.currentBlock()
-			.instructions.push(new compiler.ir.model.SourceProvenance.Located(ArraySize(forwardLength, originalArray),
+		forwardBuilder.append(new compiler.ir.model.SourceProvenance.Located(ArraySize(forwardLength, originalArray),
 			compiler.ir.model.SourceProvenance.generated("wasm-value-array-forward-test")));
 		var forwardCheck = forwardBuilder.createBlock(),
 			forwardOwnerCheck = forwardBuilder.createBlock(),
@@ -981,10 +979,10 @@ class InlineValueLayoutMain {
 		var forwardProgram = new IrProgram("main");
 		forwardProgram.objects = allocationProgram.objects;
 		forwardProgram.functions = [
-			new IrFunction("main", [], I32, forwardBuilder.blocks, Ordinary),
-			new IrFunction(readName, bridgeRead.arguments, Dyn, bridgeRead.blocks, Ordinary),
-			new IrFunction(writeName, bridgeWrite.arguments, Void, bridgeWrite.blocks, Ordinary),
-			new IrFunction(acceptsName, bridgeAccepts.arguments, Bool, bridgeAccepts.blocks, Ordinary)
+			forwardBuilder.finish("main", I32, Ordinary),
+			bridgeRead.finish(readName, Dyn, Ordinary),
+			bridgeWrite.finish(writeName, Void, Ordinary),
+			bridgeAccepts.finish(acceptsName, Bool, Ordinary)
 		];
 		forwardProgram.natives = allocationProgram.natives.concat([
 			{
@@ -1054,7 +1052,7 @@ class InlineValueLayoutMain {
 		lazyBuilder.returnValue(lazyBuilder.constInt(0));
 		var lazyProgram = new IrProgram("main");
 		lazyProgram.objects = allocationProgram.objects;
-		lazyProgram.functions = [new IrFunction("main", [], I32, lazyBuilder.blocks, Ordinary)];
+		lazyProgram.functions = [lazyBuilder.finish("main", I32, Ordinary)];
 		lazyProgram.natives = allocationProgram.natives;
 		var lazyBytes = new compiler.backend.wasm.WasmBackend().compile(lazyProgram, {
 			target: WasmGc,
@@ -1509,7 +1507,7 @@ class InlineValueLayoutMain {
 		scalarBuilder.returnValue(scalarBuilder.constInt(0));
 		var scalarProgram = new IrProgram("main");
 		scalarProgram.objects = allocationProgram.objects;
-		scalarProgram.functions = [new IrFunction("main", [], I32, scalarBuilder.blocks, Ordinary)];
+		scalarProgram.functions = [scalarBuilder.finish("main", I32, Ordinary)];
 		scalarProgram.natives = allocationProgram.natives.concat([
 			{
 				name: "__value_array_write_i32",
@@ -1627,7 +1625,7 @@ class InlineValueLayoutMain {
 		var invalidProgram = new IrProgram("main");
 		invalidProgram.objects = scalarProgram.objects;
 		invalidProgram.natives = scalarProgram.natives;
-		invalidProgram.functions = [new IrFunction("main", [], I32, invalidBuilder.blocks, Ordinary)];
+		invalidProgram.functions = [invalidBuilder.finish("main", I32, Ordinary)];
 		var invalidBytes = new compiler.backend.wasm.WasmBackend().compile(invalidProgram, {
 			target: WasmGc,
 			debugNames: true
@@ -1706,7 +1704,7 @@ class InlineValueLayoutMain {
 		invalidBuilder.call(IrValueLaneReference.PACK, [invalidBuilder.constInt(1)], IrValueLaneReference.type());
 		invalidBuilder.returnValue(invalidBuilder.constInt(0));
 		var invalidProgram = new IrProgram("main");
-		invalidProgram.functions = [new IrFunction("main", [], I32, invalidBuilder.blocks, Ordinary)];
+		invalidProgram.functions = [invalidBuilder.finish("main", I32, Ordinary)];
 		var rejected = false;
 		try
 			IrVerifier.verify(invalidProgram)

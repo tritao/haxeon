@@ -39,8 +39,8 @@ class FunctionValueLanesMain {
 			var program = new IrProgram("main");
 			program.objects = [object];
 			program.functions = [
-				new IrFunction("main", builder.arguments, I32, builder.blocks, Ordinary),
-				new IrFunction("increment", inc.arguments, I32, inc.blocks, Ordinary)
+				builder.finish("main", I32, Ordinary),
+				inc.finish("increment", I32, Ordinary)
 			]
 				.concat(factory.functions()).concat(factory.helpers.functions());
 			var natives:Map<String, IrNative> = [];
@@ -52,7 +52,7 @@ class FunctionValueLanesMain {
 				var wrapper = new IrBuilder(), result = wrapper.call("main", [], I32);
 				wrapper.call("exit", [result], Void);
 				wrapper.returnValue(wrapper.constVoid());
-				program.functions.push(new IrFunction("run", wrapper.arguments, Void, wrapper.blocks, Ordinary));
+				program.functions.push(wrapper.finish("run", Void, Ordinary));
 				program.natives.push({name: "exit", library: "std", symbol: "sys_exit", arguments: [I32],
 					result: Void});
 				program.entryPoint = "run";

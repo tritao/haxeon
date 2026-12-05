@@ -329,7 +329,7 @@ class IrEntryPrune {
 		for (argument in fn.arguments)
 			builder.argument(argument.name, argument.type);
 		builder.unreachable();
-		var stub = new IrFunction(fn.name, builder.arguments, fn.result, builder.blocks, fn.kind);
+		var stub = builder.finish(fn.name, fn.result, fn.kind);
 		if (stageMemos != null)
 			stageMemos.keepHelper(stub);
 		return stub;

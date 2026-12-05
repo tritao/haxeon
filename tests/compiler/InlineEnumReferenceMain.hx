@@ -29,7 +29,7 @@ class InlineEnumReferenceMain {
 				fields: [{name: "code", type: I32}]
 			}
 		];
-		p.functions = [new IrFunction("main", b.arguments, result, b.blocks, Ordinary)];
+		p.functions = [b.finish("main", result, Ordinary)];
 		var error = "";
 		try
 			IrVerifier.verify(p)
@@ -80,7 +80,7 @@ class InlineEnumReferenceMain {
 				fields: [{name: "reference0", type: IrValueLaneReference.type()}]
 			}
 		];
-		p.functions = [new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
+		p.functions = [b.finish("main", I32, Ordinary)];
 		var pick = new IrBuilder(),
 			arg = pick.argument("source", Obj("Source")),
 			keep = pick.argument("keep", Bool),
@@ -103,11 +103,11 @@ class InlineEnumReferenceMain {
 			{block: empty.id, value: absent}
 		]);
 		pick.returnValue(pick.call(IrValueLaneReference.UNPACK, [selected], Obj("Source")));
-		p.functions.push(new IrFunction("pick", pick.arguments, Obj("Source"), pick.blocks, Ordinary));
+		p.functions.push(pick.finish("pick", Obj("Source"), Ordinary));
 		var entry = new IrBuilder();
 		entry.call("__exit", [entry.call("main", [], I32)], Void);
 		entry.returnValue(entry.constVoid());
-		p.functions.push(new IrFunction("entry", entry.arguments, Void, entry.blocks, Ordinary));
+		p.functions.push(entry.finish("entry", Void, Ordinary));
 		p.natives = [
 			{
 				name: "__exit",
@@ -215,9 +215,9 @@ class InlineEnumReferenceMain {
 			var restored = IrInlineEnumReferenceAccess.read(check, saved, 0, Obj("RootSource"));
 			check.returnValue(check.fieldGet(restored, "code", I32));
 			p.functions = [
-				new IrFunction("prepareRoot", prepare.arguments, Void, prepare.blocks, Ordinary, null, false,
+				prepare.finish("prepareRoot", Void, Ordinary, null, false,
 					compiler.ir.model.IrFunction.IrRetention.Expose),
-				new IrFunction("checkRoot", check.arguments, I32, check.blocks, Ordinary)
+				check.finish("checkRoot", I32, Ordinary)
 			];
 			if (target == HashLink) {
 				p.natives = [
@@ -247,7 +247,7 @@ class InlineEnumReferenceMain {
 				entry.call("major", [], Void);
 				entry.call("__exit", [entry.call("checkRoot", [], I32)], Void);
 				entry.returnValue(entry.constVoid());
-				p.functions.push(new IrFunction("entry", entry.arguments, Void, entry.blocks, Ordinary));
+				p.functions.push(entry.finish("entry", Void, Ordinary));
 				p.entryPoint = "entry";
 			}
 			IrVerifier.verify(p);

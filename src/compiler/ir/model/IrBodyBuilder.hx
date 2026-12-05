@@ -32,6 +32,9 @@ class IrBodyBuilder {
 	/** Where the operands of the row being built start. */
 	var operandsFrom = 0;
 
+	/** The block (an index) the rows go to. */
+	var selected = -1;
+
 	final operands:Array<Int> = [];
 	final ints:Array<Int> = [];
 	final floats:Array<Float> = [];
@@ -60,6 +63,9 @@ class IrBodyBuilder {
 	final bindingEnds:Array<Int> = [];
 	final bindingValues:Array<Int> = [];
 
+	/** By value id: the object that declared it through `value`, whose type a later object of the id must share. */
+	final declaredBy:Array<Null<IrValue>> = [];
+
 	/** By value id of the body being renumbered, its new id or -1 (`renumbered`). */
 	final renumbering:Array<Int> = [];
 
@@ -76,6 +82,7 @@ class IrBodyBuilder {
 		previousRows.resize(0);
 		nextRows.resize(0);
 		operandsFrom = 0;
+		selected = -1;
 		operands.resize(0);
 		ints.resize(0);
 		floats.resize(0);
@@ -93,6 +100,7 @@ class IrBodyBuilder {
 		bindingStarts.resize(0);
 		bindingEnds.resize(0);
 		bindingValues.resize(0);
+		declaredBy.resize(0);
 	}
 
 	/** The body of `fn`, every value, row and binding of it, in its order; made with `builder` when given, which is reset first. */
@@ -350,10 +358,42 @@ class IrBodyBuilder {
 			into[index] = from[index];
 	}
 
+	/** Adds a block with id `id` after the others and selects it. */
 	public function beginBlock(id:Int):Void {
+		addBlock(id);
+		selected = blockIds.length - 1;
+	}
+
+	/** Adds a block with id `id` after the others, leaving the selection as it is. */
+	public function addBlock(id:Int):Void {
 		blockIds.push(id);
 		blockFirstRows.push(-1);
 		blockLastRows.push(-1);
+	}
+
+	/** Makes the rows that follow go to block `block` (an index). */
+	public inline function selectBlock(block:Int):Void
+		selected = block;
+
+	/** How many rows the selected block has, its terminator left out. */
+	public function selectedInstructionCount():Int {
+		var count = 0, row = blockFirstRows[selected];
+		while (row >= 0) {
+			var opcode:IrOpcode = opcodes[row];
+			if (!opcode.isTerminator())
+				count++;
+			row = nextRows[row];
+		}
+		return count;
+	}
+
+	/** Whether the selected block ends with a terminator. */
+	public function selectedTerminated():Bool {
+		var last = blockLastRows[selected];
+		if (last < 0)
+			return false;
+		var opcode:IrOpcode = opcodes[last];
+		return opcode.isTerminator();
 	}
 
 	/** Declares `value` (its name and type kept the first time its id is seen) and gives its id. */
@@ -371,19 +411,28 @@ class IrBodyBuilder {
 				valueRows[index] = -1;
 			}
 		}
-		if (valueTypes[id] < 0) {
+		if (declaredBy.length <= id)
+			declaredBy.resize(id + 1);
+		var known = declaredBy[id];
+		if (known == value)
+			return id;
+		var typeId = valueTypes[id];
+		if (typeId < 0) {
 			valueTypes[id] = IrTypeIds.id(value.type);
 			valueNames[id] = value.name;
-		}
+		} else if (!IrTypeIdentity.same(known == null ? IrTypeIds.type(typeId) : known.type, value.type))
+			// A body has one type per value: a second one is a bug the body would otherwise hide.
+			throw new InternalError('IR body value $id is ${IrTypeIds.type(typeId)} and ${value.type}');
+		declaredBy[id] = value;
 		return id;
 	}
 
 	public inline function operand(value:IrValue):Void
 		operands.push(this.value(value));
 
-	/** Ends a row of the last block begun, whose operands were added before it; `output` is a value id or -1. */
+	/** Ends a row of the selected block, whose operands were added before it; `output` is a value id or -1. */
 	public function row(opcode:IrOpcode, output:Int, aux:Int, position:IrPosition):Void {
-		var row = opcodes.length, block = blockIds.length - 1, previous = blockLastRows[block];
+		var row = opcodes.length, block = selected, previous = blockLastRows[block];
 		if (output >= 0 && valueRows[output] < 0)
 			valueRows[output] = row;
 		previousRows.push(previous);
@@ -399,6 +448,28 @@ class IrBodyBuilder {
 		positions.push(position.toInt());
 		operandStarts.push(operandsFrom);
 		operandEnds.push(operands.length);
+		operandsFrom = operands.length;
+	}
+
+	/** Ends a phi row of the selected block whose inputs `setPhiInputs` gives later, and gives the row. */
+	public function phiRow(output:IrValue, position:IrPosition):Int {
+		row(IrOpcode.Phi, value(output), ints.length, position);
+		return opcodes.length - 1;
+	}
+
+	/**
+	 * Gives phi `row` (from `phiRow`) its inputs, as new runs at the ends of the pools: a builder writes a phi before the blocks
+	 * its later inputs come from exist.
+	 */
+	public function setPhiInputs(row:Int, inputs:Array<IrPhiInput>):Void {
+		var start = operands.length;
+		auxes[row] = ints.length;
+		for (input in inputs) {
+			operands.push(value(input.value));
+			ints.push(input.block);
+		}
+		operandStarts[row] = start;
+		operandEnds[row] = operands.length;
 		operandsFrom = operands.length;
 	}
 
@@ -421,6 +492,16 @@ class IrBodyBuilder {
 		bindingValues.push(value(binding.value));
 	}
 
+	/** Drops the bindings after the first `count`: a builder that makes another function from the same rows. */
+	public function truncateBindings(count:Int):Void {
+		bindingIdentities.resize(count);
+		bindingNames.resize(count);
+		bindingAnchors.resize(count);
+		bindingStarts.resize(count);
+		bindingEnds.resize(count);
+		bindingValues.resize(count);
+	}
+
 	public function finish(name:String, kind:IrFunctionKind, result:IrType, inlineHint:Bool,
 			retention:IrRetention):IrBody
 		return new IrBody(this, name, kind, IrTypeIds.id(result), inlineHint, retention);
@@ -438,9 +519,12 @@ class IrBodyBuilder {
 			operand(value);
 	}
 
-	public function instruction(located:Located<IrInstruction>):Void {
-		var where = IrPosition.of(located.provenance);
-		switch located.value {
+	public inline function instruction(located:Located<IrInstruction>):Void
+		instructionAt(located.value, IrPosition.of(located.provenance));
+
+	/** Appends `instruction`, from `where`, to the selected block. */
+	public function instructionAt(instruction:IrInstruction, where:IrPosition):Void {
+		switch instruction {
 			case Phi(output, inputs):
 				var start = ints.length;
 				for (input in inputs) {
@@ -630,9 +714,12 @@ class IrBodyBuilder {
 		}
 	}
 
-	public function terminator(located:Located<IrTerminator>):Void {
-		var where = IrPosition.of(located.provenance);
-		switch located.value {
+	public inline function terminator(located:Located<IrTerminator>):Void
+		terminatorAt(located.value, IrPosition.of(located.provenance));
+
+	/** Ends the selected block with `terminator`, from `where`. */
+	public function terminatorAt(terminator:IrTerminator, where:IrPosition):Void {
+		switch terminator {
 			case Unreachable:
 				row(IrOpcode.Unreachable, -1, 0, where);
 			case Return(input):

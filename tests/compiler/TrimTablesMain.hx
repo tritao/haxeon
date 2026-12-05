@@ -48,7 +48,7 @@ class TrimTablesMain {
 			}
 		];
 		program.staticFields = [{name: "Unused.global", type: I32}];
-		program.functions = [new IrFunction("main", builder.arguments, I32, builder.blocks, Ordinary)];
+		program.functions = [builder.finish("main", I32, Ordinary)];
 		var walk = IrReachability.walkWithGeneratedRuntimeRoots(program, "main", null, true);
 		IrReachability.trimTables(program, walk);
 		var names = [for (kept in program.objects) kept.name];

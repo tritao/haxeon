@@ -557,8 +557,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		b.terminate(Throw(b.toDyn(b.constString("Null access"))));
 		b.select(present);
 		b.returnValue(b.constVoid());
-		return new IrFunction(name, b.arguments, Void, b.blocks,
-			Provider(TypeKey.of(Obj(typeName)), ProviderOperation.ReceiverCheck));
+		return b.finish(name, Void, Provider(TypeKey.of(Obj(typeName)), ProviderOperation.ReceiverCheck));
 	}
 
 	/** Array-backed mutable places retain their identity until the lane-place rewrite. */
