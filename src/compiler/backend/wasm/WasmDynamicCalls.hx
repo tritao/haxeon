@@ -1,11 +1,15 @@
 package compiler.backend.wasm;
-import compiler.ir.model.IrSymbol;
 
 import compiler.core.InternalError;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.Ir;
+import compiler.ir.model.IrBodyBuilder;
+import compiler.ir.model.IrBodyCursor;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrSymbol;
+import compiler.ir.model.IrValueId;
 import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.model.SourceProvenance;
 
@@ -43,66 +47,84 @@ class WasmDynamicCalls {
 		for (n in program.natives)
 			if (n.symbol == isFunction)
 				isFunction = n.name;
-		var needsFunctionTest = false;
+		var needsFunctionTest = false, builder = new IrBodyBuilder();
+		/** The helper a closure call of `signature` (Dynamic when `dynamicCall`) goes through, made on first use. */
+		function helper(signature:IrType, dynamicCall:Bool):String {
+			var key = (dynamicCall ? "dynamic:" : "typed:") + IrTypeIdentity.text(signature), found = helpers.get(key);
+			if (found != null)
+				return found.name;
+			var privateAbi = !dynamicCall
+				&& compiler.ir.passes.scalars.IrScalarArguments.isPrivateClosureType(signature),
+				prefix = privateAbi
+					? compiler.ir.passes.scalars.IrScalarArguments.PREFIX + "$wasm:closure-check:"
+					: "__haxeon_invoke_",
+				made = callHelper(prefix + [for (_ in helpers.keys()) 1].length, signature, dynamicCall, isFunction,
+					privateAbi);
+			helpers.set(key, made);
+			return made.name;
+		}
 		for (fn in program.functions) {
-			var nextId = fn.nextValueId();
-			function temp(type:IrType):IrValue
-				return new IrValue(nextId++, "wasm-call", type);
-			var blocks:Array<IrBlock> = [];
-			for (block in fn.blocks) {
-				var copy = new IrBlock(block.id);
-				copy.terminator = block.terminator;
-				for (ins in block.instructions) {
-					function emit(value:IrInstruction):Void
-						copy.instructions.push(new Located(value, ins.provenance));
-					switch ins.value {
-						case SafeCast(out, _) if (switch out.type {
-							case Function(_, _): true;
-							default: false;
-						}): targets.set(compiler.ir.model.IrTypeIdentity.text(out.type), out.type);
-						copy.instructions.push(ins);
-						case Call(out, name, args) if (makers.exists(name.name)):
-							varargs = true;
-							var capture = temp(Obj(CAPTURE)),
-								closure = temp(callbackType());
-							emit(NewObject(capture, CAPTURE));
-							emit(FieldSet(capture, "callback", args[0]));
-							emit(InstanceClosure(closure, IrSymbol.of(VARARGS_TARGET), capture));
-							emit(ToDyn(out, closure));
-						case CallClosure(out, closure, args):
-							var dynamicCall = (switch (closure.type) {
-								case Dyn: true;
-								default: false;
-							});
-							if (dynamicCall)
-								needsFunctionTest = true;
-							var signature:IrType = dynamicCall ? Function([for (a in args) a.type],
-								out.type) : closure.type;
-							if (dynamicCall)
-								targets.set(IrTypeIdentity.text(signature), signature);
-							var key = (dynamicCall ? "dynamic:" : "typed:") + IrTypeIdentity.text(signature);
-							if (!helpers.exists(key)) {
-								var privateAbi = !dynamicCall
-									&& compiler.ir.passes.scalars.IrScalarArguments.isPrivateClosureType(signature),
-									prefix = privateAbi
-										? compiler.ir.passes.scalars.IrScalarArguments.PREFIX + "$wasm:closure-check:"
-										: "__haxeon_invoke_";
-								helpers.set(key, callHelper(prefix + [for (_ in helpers.keys()) 1].length, signature,
-									dynamicCall, isFunction, privateAbi));
-							}
-							var callee = closure;
-							if (dynamicCall) {
-								callee = temp(Dyn);
-								emit(ToDyn(callee, closure));
-							}
-							emit(Call(out, IrSymbol.of(helpers.get(key).name), [callee].concat(args)));
-						default:
-							copy.instructions.push(ins);
-					}
+			var source = fn.encodedBody(), rewrites = false;
+			for (row in source.rows())
+				switch source.opcode(row) {
+					case IrOpcode.SafeCast:
+						var type = source.valueType(source.output(row));
+						if (type.match(Function(_, _)))
+							targets.set(IrTypeIdentity.text(type), type);
+					case IrOpcode.CallClosure:
+						rewrites = true;
+					case IrOpcode.Call if (makers.exists(source.symbol(row).name)):
+						rewrites = true;
+					default:
 				}
-				blocks.push(copy);
+			if (!rewrites) {
+				result.functions.push(fn);
+				continue;
 			}
-			result.functions.push(fn.withBlocks(blocks));
+			// A copy keeps value ids but not row numbers, so the rewrite walks the copy.
+			var body = source.thaw(builder), cursor = new IrBodyCursor(body);
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					var next = body.nextRow(row);
+					switch body.opcode(row) {
+						case IrOpcode.Call if (makers.exists(body.symbol(row).name)):
+							varargs = true;
+							var capture = cursor.value("wasm-call", Obj(CAPTURE)),
+								closure = cursor.value("wasm-call", callbackType());
+							cursor.at(block, row);
+							cursor.emit(IrOpcode.NewObject, capture, IrSymbol.of(CAPTURE).id, []);
+							cursor.emit(IrOpcode.FieldSet, IrValueId.of(-1), IrSymbol.of("callback").id,
+								[capture, body.operand(row, 0)]);
+							cursor.emit(IrOpcode.InstanceClosure, closure, IrSymbol.of(VARARGS_TARGET).id, [capture]);
+							cursor.replace(block, row, IrOpcode.ToDyn, 0, [closure]);
+						case IrOpcode.CallClosure:
+							var closure = body.operand(row, 0),
+								closureType = body.valueType(closure),
+								arguments = [for (index in 1...body.operandCount(row)) body.operand(row, index)],
+								dynamicCall = closureType.match(Dyn);
+							var signature:IrType = dynamicCall ? Function([
+								for (argument in arguments)
+									body.valueType(argument)
+							], body.valueType(body.output(row))) : closureType;
+							if (dynamicCall) {
+								needsFunctionTest = true;
+								targets.set(IrTypeIdentity.text(signature), signature);
+							}
+							var target = helper(signature, dynamicCall), callee = closure;
+							if (dynamicCall) {
+								callee = cursor.value("wasm-call", Dyn);
+								cursor.at(block, row);
+								cursor.emit(IrOpcode.ToDyn, callee, 0, [closure]);
+							}
+							cursor.replace(block, row, IrOpcode.Call, IrSymbol.of(target).id,
+								[callee].concat(arguments));
+						default:
+					}
+					row = next;
+				}
+			}
+			result.functions.push(IrFunction.ofOwnedBody(body));
 		}
 		if (needsFunctionTest && !Lambda.exists(result.natives, n -> n.name == isFunction))
 			result.natives.push({
@@ -160,19 +182,18 @@ class WasmDynamicCalls {
 			return [];
 		var names = [for (fn in functions) fn.name => true],
 			targets:Map<String, IrType> = [];
-		for (fn in functions)
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case SafeCast(out, _):
-							switch out.type {
-								case Function(_, _):
-									var name = varargsAdapterName(out.type);
-									if (!names.exists(name)) targets.set(name, out.type);
-								default:
-							}
-						default:
+		for (fn in functions) {
+			var body = fn.encodedBody();
+			for (row in body.rows())
+				if (body.opcode(row) == IrOpcode.SafeCast) {
+					var type = body.valueType(body.output(row));
+					if (type.match(Function(_, _))) {
+						var name = varargsAdapterName(type);
+						if (!names.exists(name))
+							targets.set(name, type);
 					}
+				}
+		}
 		var ordered = [for (name in targets.keys()) name];
 		ordered.sort(Reflect.compare);
 		return [for (name in ordered) varargsAdapter(name, targets.get(name), enums)];
@@ -218,7 +239,8 @@ class WasmDynamicCalls {
 				case Dyn: true;
 				default: false;
 			}) ? values[i] : toDynamic(values[i]);
-			b.append(new Located(ArraySet(array, index, value), SourceProvenance.generated("wasm-varargs")));
+			b.append(new Located(IrInstruction.ArraySet(array, index, value),
+				SourceProvenance.generated("wasm-varargs")));
 		}
 		var called = b.call(VARARGS_CALL, [original, array], Dyn);
 		b.returnValue((switch (result) {
