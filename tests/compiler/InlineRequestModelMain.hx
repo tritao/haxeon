@@ -160,12 +160,8 @@ class InlineRequestModelMain {
 		if (generated.length != 2)
 			throw "Expected both inline enum providers";
 		var boxProvider = generated[0], unboxProvider = generated[1];
-		boxProvider = new IrFunction("opaque_box", boxProvider.arguments, boxProvider.result, boxProvider.blocks,
-			boxProvider.kind, boxProvider.debugBindings,
-			boxProvider.inlineHint, boxProvider.retention);
-		unboxProvider = new IrFunction("opaque_unbox", unboxProvider.arguments, unboxProvider.result,
-			unboxProvider.blocks, unboxProvider.kind,
-			unboxProvider.debugBindings, unboxProvider.inlineHint, unboxProvider.retention);
+		boxProvider = boxProvider.copyAs("opaque_box");
+		unboxProvider = unboxProvider.copyAs("opaque_unbox");
 		// The Wasm scalar-closure pass resolves its generated requests at its existing boundary.
 		var wasmProgram = new IrProgram("wasm-main");
 		wasmProgram.enums = program.enums;
@@ -299,9 +295,7 @@ class InlineRequestModelMain {
 		var impostor = program.copy(), originalBox = program.functions[2];
 		impostor.functions = [
 			program.functions[0],
-			new IrFunction(IrInlineEnumEscapes.boxName("Payload"), originalBox.arguments, originalBox.result,
-				originalBox.blocks, GeneratedHelper,
-				originalBox.debugBindings, originalBox.inlineHint, originalBox.retention)
+			originalBox.copyAs(IrInlineEnumEscapes.boxName("Payload"), GeneratedHelper)
 		];
 		var rejectedImpostor = false;
 		try

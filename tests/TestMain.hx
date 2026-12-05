@@ -1013,15 +1013,15 @@ class TestMain {
 		if (loopPhis != 1)
 			throw 'An open loop header expected one phi, got $loopPhis';
 		Sys.println("PASS: the locals builder rejects late edges and undefined locals, and closes loops");
-		var mismatchedIterator = new compiler.ir.model.Ir.IrValue(0, "iterator", Iterator(I32)),
-			wrongIteratorElement = new compiler.ir.model.Ir.IrValue(1, "wrongElement", Bytes),
-			mismatchedIteratorBlock = new compiler.ir.model.Ir.IrBlock(0);
-		mismatchedIteratorBlock.instructions
-			.push(located(compiler.ir.model.Ir.IrInstruction.IteratorNext(wrongIteratorElement, mismatchedIterator)));
-		mismatchedIteratorBlock.terminator = located(compiler.ir.model.Ir.IrTerminator.Return(wrongIteratorElement));
+		var mismatched = new IrBuilder(),
+			mismatchedIterator = mismatched.argument("iterator", Iterator(I32)),
+			wrongIteratorElement = mismatched.freshValue("wrongElement", Bytes);
+		mismatched.rowsIn(mismatched.currentBlock())
+			.unary(compiler.ir.model.IrOpcode.IteratorNext, wrongIteratorElement, mismatchedIterator,
+			compiler.ir.model.IrPosition.generated("test"));
+		mismatched.returnValue(wrongIteratorElement);
 		var mismatchedIteratorProgram = new IrProgram("main");
-		mismatchedIteratorProgram.functions.push(new IrFunction("main", [mismatchedIterator], Bytes,
-			[mismatchedIteratorBlock], Ordinary));
+		mismatchedIteratorProgram.functions.push(mismatched.finish("main", Bytes, Ordinary));
 		expectIrError(mismatchedIteratorProgram, "IR verification failed for main: IR value 1 has the wrong type");
 		Sys.println("PASS: IR verifier rejects iterator element type mismatches");
 		var persistedType = Function([

@@ -3,6 +3,7 @@ import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrFunction.IrDebugBinding;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
@@ -37,9 +38,9 @@ class LoadStoreMain {
 		return n;
 	}
 
-	static function finish(b:IrBuilder, out:IrValue):IrFunction {
+	static function finish(b:IrBuilder, out:IrValue, ?bindings:Array<IrDebugBinding>):IrFunction {
 		b.returnValue(out);
-		return b.finish("test", out.type, Ordinary);
+		return b.finish("test", out.type, Ordinary, bindings);
 	}
 
 	static function fieldCase(name:String, gap:(IrBuilder, IrValue, IrValue) -> Void, expected:Int):Void {
@@ -154,16 +155,17 @@ class LoadStoreMain {
 			o = b.argument("o", Obj("Box")),
 			stored = b.constInt(42);
 		b.fieldSet(o, "n", stored);
-		var reload = b.fieldGet(o, "n", I32), fn = finish(b, reload);
-		var binding:IrDebugBinding = {
-			identity: "n",
-			name: "n",
-			value: reload,
-			anchor: compiler.core.SourceAnchor.file("test.hx"),
-			scopeStart: 0,
-			scopeEnd: 10
-		};
-		fn = new IrFunction(fn.name, fn.arguments, fn.result, fn.blocks, Ordinary, [binding]);
+		var reload = b.fieldGet(o, "n", I32);
+		var fn = finish(b, reload, [
+			{
+				identity: "n",
+				name: "n",
+				value: reload,
+				anchor: compiler.core.SourceAnchor.file("test.hx"),
+				scopeStart: 0,
+				scopeEnd: 10
+			}
+		]);
 		var result = forward(fn);
 		expect(loads(result) == 0, "store then load");
 		expect(result.debugBindings[0].value.id == stored.id, "debug binding substitution");

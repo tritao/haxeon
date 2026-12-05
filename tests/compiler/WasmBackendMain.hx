@@ -339,7 +339,7 @@ class WasmBackendMain {
 		var generatedNativeProgram = Frontend.compile("function main():Int return 42;");
 		generatedNativeProgram.functions = [
 			generatedNativeBuilder.finish("main", I32, Ordinary),
-			new IrFunction("runtime.FloatText.format", [], Bytes, [], Ordinary)
+			floatTextFormat()
 		];
 		generatedNativeProgram.natives.push({
 			name: "__std_string",
@@ -353,7 +353,7 @@ class WasmBackendMain {
 		if (!generatedNativeReachable.exists("runtime.FloatText.format"))
 			throw "Wasm reachability must retain runtime helpers called by generated native wrappers";
 		var unusedRuntimeProgram = Frontend.compile("function main():Int return 42;");
-		unusedRuntimeProgram.functions.push(new IrFunction("runtime.FloatText.format", [], Bytes, [], Ordinary));
+		unusedRuntimeProgram.functions.push(floatTextFormat());
 		if (IrReachability.withGeneratedRuntimeRoots(unusedRuntimeProgram, "main").exists("runtime.FloatText.format"))
 			throw "Wasm reachability must not root unused generated runtime helpers";
 		var intrinsicCompiler = new Compiler("stdlib");
@@ -1369,20 +1369,19 @@ class WasmBackendMain {
 		return new WasmBackend().compile(program, {target: Wasm32, debugNames: true}).bytes;
 	}
 
+	/** A stand-in for the runtime helper a generated native wrapper calls. */
+	static function floatTextFormat():IrFunction {
+		var builder = new IrBuilder();
+		builder.returnValue(builder.constString(""));
+		return builder.finish("runtime.FloatText.format", Bytes, Ordinary);
+	}
+
 	static function int64StringProgram():IrProgram {
-		var program = Frontend.compile("function main():Int return 42;", "wasm32"),
-			block = new IrBlock(0),
-			high = new IrValue(0, "high", I32),
-			low = new IrValue(1, "low", I32),
-			wide = new IrValue(2, "wide", I64),
-			boxed = new IrValue(3, "boxed", Dyn),
-			text = new IrValue(4, "text", Bytes),
-			provenance = SourceProvenance.generated("wasm-std-string-test");
-		block.instructions.push(new Located(Call(wide, IrSymbol.of("haxe.Int64.make"), [high, low]), provenance));
-		block.instructions.push(new Located(ToDyn(boxed, wide), provenance));
-		block.instructions.push(new Located(Call(text, IrSymbol.of("__std_string"), [boxed]), provenance));
-		block.terminator = new Located(Return(text), provenance);
-		program.functions.push(new IrFunction("stringifyInt64", [high, low], Bytes, [block], Ordinary));
+		var program = Frontend.compile("function main():Int return 42;", "wasm32"), builder = new IrBuilder();
+		var high = builder.argument("high", I32), low = builder.argument("low", I32);
+		var wide = builder.call("haxe.Int64.make", [high, low], I64);
+		builder.returnValue(builder.call("__std_string", [builder.toDyn(wide)], Bytes));
+		program.functions.push(builder.finish("stringifyInt64", Bytes, Ordinary));
 		return program;
 	}
 

@@ -330,10 +330,15 @@ class IrFunction {
 			default: None;
 		};
 
-	/** This function under the name `name`, sharing its body's columns until either is edited. */
-	public function renamed(name:String):IrFunction {
+	/**
+	 * This function's code as the function `name`, of `kind` and returning `result` when given (else its own), sharing its
+	 * body's columns until either is edited.
+	 */
+	public function copyAs(name:String, ?kind:IrFunctionKind, ?result:IrType):IrFunction {
 		var source = encodedBody();
-		return ofBody(source.thawAs(name, kind, source.result, inlineHint, retention).freeze(true));
+		return ofBody(source.thawAs(name, kind == null ? this.kind : kind,
+			result == null ? source.result : IrTypeIds.id(result), inlineHint, retention)
+			.freeze(true));
 	}
 
 	/**

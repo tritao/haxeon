@@ -3,7 +3,10 @@ import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmScalarAbi;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
+import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrValueId;
 import compiler.ir.verify.IrVerifier;
 
 /** Scalar closure signatures use the same key when planned by either compiler runtime. */
@@ -20,23 +23,11 @@ class WasmScalarClosureKeyMain {
 			var found = false;
 			program.functions = [for (fn in program.functions) {
 				if (fn.name.indexOf("boundary") >= 0) {
-					var arguments = fn.arguments.copy(),
-						argument = arguments[0],
-						nullableArgument = new IrValue(argument.id, argument.name, Nullable(argument.type));
-					arguments[0] = nullableArgument;
 					found = true;
-					// The argument's debug binding names the retyped value, as the verifier requires.
-					fn.withBlocks(fn.blocks, [
-						for (binding in fn.debugBindings)
-							binding.value.id == argument.id ? {
-								identity: binding.identity,
-								name: binding.name,
-								value: nullableArgument,
-								anchor: binding.anchor,
-								scopeStart: binding.scopeStart,
-								scopeEnd: binding.scopeEnd
-							} : binding
-					], arguments);
+					// Retyped in place, the argument's debug binding still names it.
+					var body = fn.encodedBody().thaw(), argument = fn.arguments[0];
+					body.setValueType(IrValueId.of(argument.id), IrTypeIds.id(Nullable(argument.type)));
+					IrFunction.ofOwnedBody(body);
 				} else fn;
 			}];
 			if (!found) throw "Missing exposed boundary";

@@ -274,10 +274,9 @@ class TypeAwareWalkMain {
 		var program = new IrProgram("main");
 		program.functions = [builder.finish("main", Void, Ordinary)];
 		var helper = function(name:String, detail:String):IrFunction {
-			var fn = empty(name, Ordinary, [I32], Dyn);
-			return new IrFunction(name, fn.arguments, Dyn, fn.blocks,
-				Provider(TypeKey.of(Enum("Opt")),
-				compiler.core.Provides.ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, detail)));
+			return empty(name, Provider(TypeKey.of(Enum("Opt")),
+				compiler.core.Provides.ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, detail)), [I32],
+				Dyn);
 		};
 		var missing = IrTypeAwareWalk.run(program, {functions: ["main"], types: []}, null, true);
 		expect(missing.missingProviders.length == 1, "an inline enum box with no helper is reported");

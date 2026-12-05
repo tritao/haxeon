@@ -199,7 +199,7 @@ class EnumTagStorageMain {
 		var occupied = Needed.present(IrEnumTagStorage.adapterNames(expanded).get("Earlier"),
 			"IrEnumTagStorage.adapterNames(expanded).get(\"Earlier\")").box,
 			main = expanded.functions[0];
-		expanded.functions.push(new IrFunction(occupied, main.arguments, main.result, main.blocks, Ordinary));
+		expanded.functions.push(main.copyAs(occupied, Ordinary));
 		var additional = IrEnumTagStorage.request(expanded, "Earlier"),
 			preserved = Needed.present(IrEnumTagStorage.adapterNames(expanded).get("Mode"), "preserved");
 		if (preserved.box != original.box

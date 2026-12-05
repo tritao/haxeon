@@ -127,7 +127,7 @@ class InterfaceValueDispatchMain {
 		var bad = rewritten.copy();
 		for (i in 0...bad.length) if (IrTypedInterfaceDispatch.isAdapterEntry(bad[i].name)) {
 			var entry = bad[i];
-			bad[i] = new IrFunction(entry.name, entry.arguments, Bool, entry.blocks, Ordinary);
+			bad[i] = entry.copyAs(entry.name, Ordinary, Bool);
 			break;
 		}
 		var invalid = new IrProgram("main");
@@ -160,7 +160,7 @@ class InterfaceValueDispatchMain {
 		}
 		if (index < 0) throw "Missing dispatcher definition";
 		var existing = rewritten[index];
-		rewritten[index] = new IrFunction(existing.name, existing.arguments, Bool, existing.blocks, Ordinary);
+		rewritten[index] = existing.copyAs(existing.name, Ordinary, Bool);
 		var rejected = false;
 		try IrTypedInterfaceDispatch.generate(rewritten,
 			compiler.ir.model.IrProgramIndex.ofTables([value, owner], interfaces), "test") catch (error:Dynamic) {

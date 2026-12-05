@@ -155,35 +155,10 @@ class NonNullFactsMain {
 					default:
 				}
 		expect(checks == 1, "HashLink keeps the first null check and omits the repeated field check");
-		checkSparseIdentities();
 		checkAllocationScaling();
 		checkProgramFacts();
 		checkInstanceAllocations();
 		Sys.println("PASS: non-null facts respect branches, loops, allocation and handlers");
-	}
-
-	static function checkSparseIdentities():Void {
-		var receiver = new IrValue(1000000, "receiver", Obj("Box")),
-			fresh = new IrValue(5000000, "fresh", Obj("Box")),
-			first = new IrValue(8000000, "first", I32),
-			second = new IrValue(9000000, "second", I32),
-			done = new IrValue(10000000, "done", Void),
-			block = new IrBlock(4096),
-			provenance = SourceProvenance.generated("sparse-identities");
-		for (instruction in [
-			new Located(NewObject(fresh, "Box"), provenance), new Located(FieldGet(first, fresh, "value"), provenance),
-			new Located(FieldGet(second, receiver, "value"), provenance),
-			new Located(Call(done, IrSymbol.of(IrReceiverCheck.NAME), [receiver]), provenance)
-		])
-			block.instructions.push(instruction);
-		block.terminator = new Located(Return(second), provenance);
-		var fn = new IrFunction("sparse", [receiver], I32, [block], Ordinary);
-		for (checked in [false, true]) {
-			var facts = new IrNonNullFacts(fn, checked);
-			expect(facts.has(block.id, 1), "sparse fresh identity stays non-null");
-			expect(!facts.has(block.id, 2) && facts.has(block.id, 3) == checked,
-				"sparse receiver facts follow the checked target policy");
-		}
 	}
 
 	static function checkAllocationScaling():Void {

@@ -317,8 +317,7 @@ class InlinerMain {
 		expect(IrBodyCodec.codeFingerprint(second) != firstPrint, "different code has a different fingerprint");
 		expect(warmCache.positionalFingerprint(first, "") == firstPrint,
 			"the compile's copy of the cache remembers the fingerprint");
-		var renamed = new IrFunction(first.name, second.arguments, second.result, second.blocks, Ordinary,
-			second.debugBindings);
+		var renamed = second.copyAs(first.name, Ordinary);
 		expect(warmCache.positionalFingerprint(renamed, "native") == IrBodyCodec.codeFingerprint(second),
 			"a new function under the same name gets its own fingerprint");
 		// A virtual call resolves when the receiver's class and all its subclasses share one implementation.
