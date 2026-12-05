@@ -1,6 +1,6 @@
 package haxeon.ui;
 
-import NativeKitUI;
+import nativekit.ffi.NativeKitUI;
 
 /** Per-frame logical and physical surface dimensions. */
 class FrameInfo {

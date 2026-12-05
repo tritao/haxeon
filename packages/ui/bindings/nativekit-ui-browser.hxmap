@@ -1,0 +1,4 @@
+{
+  "interface": "NativeKitUIBrowser",
+  "package": "nativekit.ffi"
+}

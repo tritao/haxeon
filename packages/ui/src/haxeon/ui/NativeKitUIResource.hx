@@ -1,6 +1,6 @@
 package haxeon.ui;
 
-import NativeKitUI;
+import nativekit.ffi.NativeKitUI;
 
 /** Common lifetime implementation for typed UI resources. */
 class NativeKitUIResource implements Disposable {

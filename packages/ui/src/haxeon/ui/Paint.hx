@@ -1,6 +1,6 @@
 package haxeon.ui;
 
-import NativeKitUI;
+import nativekit.ffi.NativeKitUI;
 
 /** Base class for immutable paint resources. */
 class Paint extends NativeKitUIResource {

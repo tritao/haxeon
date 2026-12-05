@@ -1,10 +1,10 @@
 package haxeon.ui;
 
-import NativeKitUI.NativeKitUIConstants;
-import NativeKitUI.NkuiLayoutClipFlags;
 import haxe.io.Bytes;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import nativekit.ffi.NativeKitUI.NativeKitUIConstants;
+import nativekit.ffi.NativeKitUI.NkuiLayoutClipFlags;
 
 /**
  * Encodes a retained Haxe node tree into the native layout payload: the whole tree, or a patch of what changed since

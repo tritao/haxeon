@@ -1,6 +1,6 @@
 package haxeon.ui;
 
-import NativeKitUI;
+import nativekit.ffi.NativeKitUI;
 import haxe.io.Bytes;
 import haxeon.ui.Color;
 import haxeon.ui.Canvas;

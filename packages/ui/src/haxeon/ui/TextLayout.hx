@@ -1,7 +1,7 @@
 package haxeon.ui;
 
-import NativeKitUI;
 import haxeon.ui.TextStyle;
+import nativekit.ffi.NativeKitUI;
 
 /** A shaped text layout resource with a stable handle and mutable UTF-8 content. */
 class TextLayout extends NativeKitUIResource {

@@ -2,11 +2,11 @@ package haxeon.ui;
 
 import haxeon.ui.Paint.SolidPaint;
 
-import NativeKitUI;
 import haxeon.ui.Paint;
 import haxeon.ui.Path;
 import haxeon.ui.style.EffectChain;
 import haxeon.ui.style.Mask;
+import nativekit.ffi.NativeKitUI;
 
 /** Stateful, typed immediate-mode graphics encoder. */
 class Canvas {

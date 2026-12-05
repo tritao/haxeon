@@ -1,7 +1,7 @@
 package haxeon.ui;
 
-import NativeKitUI;
 import haxeon.ui.FontCollection;
+import nativekit.ffi.NativeKitUI;
 
 /** Semantic font and inline-spacing inputs shared by all NativeKit text APIs. */
 struct TextStyle implements Hashable {

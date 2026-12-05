@@ -1,8 +1,8 @@
 package haxeon.ui;
 
-import NativeKitUI;
 import haxeon.ui.Canvas;
 import haxeon.ui.DisplayList;
+import nativekit.ffi.NativeKitUI;
 
 /** Host-owned intrinsic content that can participate in Custom-node layout. */
 interface LayoutContent {

@@ -2,7 +2,7 @@ package haxeon.ui;
 
 import haxeon.ui.Paint.SolidPaint;
 
-import NativeKitUI;
+import nativekit.ffi.NativeKitUI;
 
 /** Immutable normalized RGBA color value. */
 struct Color implements Hashable implements Diffable {

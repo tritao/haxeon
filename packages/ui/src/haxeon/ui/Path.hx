@@ -1,7 +1,7 @@
 package haxeon.ui;
 
-import NativeKitUI;
-import NativeKitUI.UiPathVerb;
+import nativekit.ffi.NativeKitUI;
+import nativekit.ffi.NativeKitUI.UiPathVerb;
 
 /** Immutable reusable path geometry resource. */
 class Path extends NativeKitUIResource {

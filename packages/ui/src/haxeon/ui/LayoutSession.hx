@@ -1,6 +1,5 @@
 package haxeon.ui;
 
-import NativeKitUI;
 import haxe.io.Bytes;
 import haxeon.platform.PlatformClock;
 import haxeon.platform.Surface;
@@ -12,6 +11,7 @@ import haxeon.ui.TextStyle.ParagraphStyle;
 import haxeon.ui.core.UiFrameMetrics;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitUI;
 import std.io.Stdio;
 
 /** Batched bridge from a Haxe-owned render tree to NativeKit layout/rendering. */

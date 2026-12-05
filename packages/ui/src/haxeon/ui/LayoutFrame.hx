@@ -1,6 +1,6 @@
 package haxeon.ui;
 
-import NativeKitUI;
+import nativekit.ffi.NativeKitUI;
 
 /** Per-submission viewport and timing for a LayoutSession. */
 class LayoutFrame {

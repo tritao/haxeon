@@ -22,11 +22,11 @@ import haxeon.ui.Renderer;
 import haxeon.ui.TextLayout;
 import haxeon.ui.TextStyle;
 
-import NativeKitUI;
 import haxe.io.Bytes;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitConstants;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitUI;
 import std.math.Constants;
 
 /**

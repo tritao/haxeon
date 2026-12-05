@@ -1,11 +1,11 @@
 package haxeon.ui;
 
-import NativeKitUI;
 import haxeon.platform.Surface;
 import haxeon.platform.SurfaceFrame;
 import haxeon.platform.SurfaceFrameStep;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitUI;
 
 /** Typed renderer facade for retained UI display lists. */
 class Renderer implements Disposable {

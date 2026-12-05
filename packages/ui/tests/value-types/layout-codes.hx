@@ -2,6 +2,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.LayoutTransaction;
+import nativekit.ffi.NativeKitUI.NativeKitUIConstants;
 
 function main():Int {
 	var kinds = [LayoutVisualKind.Box, LayoutVisualKind.Text, LayoutVisualKind.Image, LayoutVisualKind.Custom];

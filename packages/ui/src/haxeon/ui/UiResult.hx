@@ -1,9 +1,9 @@
 package haxeon.ui;
 
-import NativeKitUI.UiStatus;
 import haxeon.platform.BindingError;
 import haxeon.platform.BindingErrorKind;
 import haxeon.platform.PlatformError;
+import nativekit.ffi.NativeKitUI.UiStatus;
 
 /** Why the UI library could not do what was asked, when that is not the program's mistake. */
 enum UiFailure {

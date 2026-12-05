@@ -1,6 +1,7 @@
 package haxeon.ui.style;
 
 import haxeon.ui.Image;
+import nativekit.ffi.NativeKitUI;
 
 /**
  * Rendering-independent source-alpha mask description. Masks are discrete

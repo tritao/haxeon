@@ -1,8 +1,9 @@
 package haxeon.ui;
 
 /** Collection of fonts used to create text layouts. */
-import NativeKitUI.nkui_resource;
 import haxe.io.Bytes;
+import nativekit.ffi.NativeKitUI;
+import nativekit.ffi.NativeKitUI.nkui_resource;
 
 /** The fonts text is shaped with, loaded from files and grouped by family. */
 class FontCollection extends NativeKitUIResource {

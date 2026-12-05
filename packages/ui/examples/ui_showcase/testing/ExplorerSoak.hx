@@ -1,10 +1,10 @@
 package testing;
 
 import ExplorerCatalog;
-import NativeKitUI;
 import haxeon.ui.Renderer.RendererStats;
 import haxeon.ui.core.UiEvent.UiModifier;
 import haxeon.ui.core.UiKey;
+import nativekit.ffi.NativeKitUI;
 import std.io.Stdio;
 import std.memory.Collector;
 import std.process.Environment;

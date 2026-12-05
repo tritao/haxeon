@@ -37,6 +37,8 @@ import haxeon.ui.core.UiDiagnostics;
 #if !wasm
 import haxeon.ui.host.DesktopWindowSetup.EventRecording;
 import std.process.Environment;
+#else
+import nativekit.ffi.NativeKitUIBrowser;
 #end
 
 /** Runs a UI application on the current platform: in a desktop window, or in the browser page on Wasm. */

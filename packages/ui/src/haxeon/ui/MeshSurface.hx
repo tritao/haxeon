@@ -1,6 +1,6 @@
 package haxeon.ui;
 
-import NativeKitUI;
+import nativekit.ffi.NativeKitUI;
 
 /**
  * A surface that draws a coloured triangle mesh in 3D, with a depth test, through a perspective camera: a small model

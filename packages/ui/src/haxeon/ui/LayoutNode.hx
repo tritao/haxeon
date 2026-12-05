@@ -2,6 +2,7 @@ package haxeon.ui;
 
 
 import haxeon.ui.TextStyle;
+import nativekit.ffi.NativeKitUI;
 /** Render/layout node submitted to NativeUI. Haxe semantics live above it. */
 class LayoutNode {
 	/** The node's ID, unique within its tree: positive. */

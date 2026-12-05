@@ -1,7 +1,8 @@
 package haxeon.ui;
 
-import NativeKitUI.nkui_resource;
 import haxe.io.Bytes;
+import nativekit.ffi.NativeKitUI;
+import nativekit.ffi.NativeKitUI.nkui_resource;
 
 /** An immutable image resource uploaded to the UI renderer. */
 class Image extends NativeKitUIResource {

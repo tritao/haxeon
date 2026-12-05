@@ -40,7 +40,8 @@
       { "path": "bindings/nativekit-ui-browser.hxi", "platforms": ["web"] }
     ],
     "projections": [
-      "bindings/nativekit-ui.hxmap"
+      "bindings/nativekit-ui.hxmap",
+      "bindings/nativekit-ui-browser.hxmap"
     ]
   },
   "publish": {

@@ -1,5 +1,6 @@
 package haxeon.ui.core;
 
+import nativekit.ffi.NativeKitUI;
 import haxeon.ui.style.StyleState;
 import std.reactive.ReactiveRuntime;
 import haxeon.ui.core.UiFrameMetrics;

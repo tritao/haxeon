@@ -2,6 +2,7 @@ import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutTransaction;
 import haxeon.ui.TextStyle;
+import nativekit.ffi.NativeKitUI.NativeKitUIConstants;
 function main():Int {
 	var fonts = [FontFamily.Default, FontFamily.Emoji, FontFamily.Monospace];
 	var fontCodes = [0, 1, 4];

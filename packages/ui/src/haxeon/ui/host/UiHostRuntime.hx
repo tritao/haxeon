@@ -1,6 +1,5 @@
 package haxeon.ui.host;
 
-import NativeKitUI.UiStatus;
 import haxeon.ProfileCounter;
 import haxeon.ProfileRecording;
 import haxeon.ProfileSpan;
@@ -15,6 +14,7 @@ import haxeon.ui.host.UiHostError.UiHostStage;
 import haxeon.ui.host.UiSurfaceBinding;
 import haxeon.ui.style.Density;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitUI.UiStatus;
 
 /**
  * A hosted application's lifetime, input, frames and disposal, apart from the platform's loop (`HostedUiApp`), so it

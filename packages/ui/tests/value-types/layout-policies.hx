@@ -7,6 +7,7 @@ import haxeon.ui.style.EffectChain;
 import haxeon.ui.style.StyleBuilder;
 import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleValue;
+import nativekit.ffi.NativeKitUI.NativeKitUIConstants;
 
 function main():Int {
 	// Discrete properties carry no interpolation function; continuous properties retain it.

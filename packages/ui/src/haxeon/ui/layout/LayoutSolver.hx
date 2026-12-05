@@ -1,6 +1,7 @@
 package haxeon.ui.layout;
 
-import NativeKitUI.NativeKitUIConstants;
+import nativekit.ffi.NativeKitUI;
+import nativekit.ffi.NativeKitUI.NativeKitUIConstants;
 import haxe.io.Bytes;
 import haxeon.platform.PlatformClock;
 import haxeon.ui.IntIndex;

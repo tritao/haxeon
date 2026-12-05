@@ -1,8 +1,8 @@
 package haxeon.ui;
 
-import NativeKitUI;
 import haxeon.platform.PlatformClock;
 import haxeon.ui.core.UiFrameMetrics;
+import nativekit.ffi.NativeKitUI;
 
 /** Typed retained display list. Resources referenced by the list stay alive natively until it is cleared or replaced. */
 class DisplayList implements Disposable {
