@@ -44,7 +44,7 @@ typedef GroupAlignment = {
  * names onto other functions. A patch puts new code under each name, and closures the running program already made call
  * the code under their name: a shifted name would make a stored callback silently run another function's code.
  *
- * So within each group of siblings the lambdas are matched by their code fingerprint (`IrFunctionStateCodec.codeFingerprint`,
+ * So within each group of siblings the lambdas are matched by their code fingerprint (`IrBodyCodec.codeFingerprint`,
  * which leaves out lambda ordinals, so a lambda that only moved keeps its fingerprint), folded with the fingerprints of the
  * lambdas written in it all the way down (`PositionalName.nested`):
  *

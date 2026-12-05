@@ -1,7 +1,7 @@
 package compiler.hl.incremental;
 
 import compiler.core.InternalError;
-import compiler.ir.codec.IrFunctionStateCodec;
+import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
@@ -71,7 +71,7 @@ class HlFunctionCache {
 		}];
 		var functionState:Array<HlCachedFunctionState> = [for (name => fn in functions)
 			{
-				name: name, bytes: IrFunctionStateCodec.encode(fn)
+				name: name, bytes: IrBodyCodec.encode(fn)
 			}];
 		signatureState.sort((a, b) -> Reflect.compare(a.name, b.name));
 		functionState.sort((a, b) -> Reflect.compare(a.name, b.name));
@@ -94,7 +94,7 @@ class HlFunctionCache {
 		for (entry in state.functions) {
 			if (!result.userSlots.exists(entry.name) || result.functions.exists(entry.name))
 				throw new InternalError("Invalid cached function state");
-			var fn = compiler.ir.codec.IrFunctionStateCodec.decode(entry.bytes);
+			var fn = IrBodyCodec.decode(entry.bytes);
 			if (fn.name != entry.name)
 				throw new InternalError("Cached function name mismatch");
 			result.functions.set(entry.name, fn);

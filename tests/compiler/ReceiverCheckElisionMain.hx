@@ -1,4 +1,4 @@
-import compiler.ir.codec.IrFunctionStateCodec;
+import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
@@ -52,10 +52,10 @@ class ReceiverCheckElisionMain {
 		b.select(merge);
 		check(b, receiver);
 		b.returnValue(b.constInt(42));
-		var fn = b.finish("main", I32, Ordinary), bytes = IrFunctionStateCodec.encode(fn);
+		var fn = b.finish("main", I32, Ordinary), bytes = IrBodyCodec.encode(fn);
 		var optimized = elideChecks(fn);
 		expect(checks(optimized) == 1, "fresh, repeated and dominating checks are eliminated");
-		expect(bytes.compare(IrFunctionStateCodec.encode(fn)) == 0, "input remains unchanged");
+		expect(bytes.compare(IrBodyCodec.encode(fn)) == 0, "input remains unchanged");
 		expect(elideChecks(optimized) == optimized, "pass is idempotent");
 		var p = program(optimized);
 		IrVerifier.verify(p);

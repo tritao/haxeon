@@ -1,5 +1,5 @@
 import compiler.Frontend;
-import compiler.ir.codec.IrFunctionStateCodec;
+import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.passes.inlining.IrInliner;
 import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
@@ -60,7 +60,7 @@ function main():Int { var t = new T(); return t.pure(1) + t.dispatch(new Heavy()
 	static function main():Void {
 		var built = Frontend.compileWithSources(source), program = built.program;
 		IrInliner.run(program, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.wasm);
-		var before = [for (fn in program.functions) IrFunctionStateCodec.encode(fn)];
+		var before = [for (fn in program.functions) IrBodyCodec.encode(fn)];
 		var rows = IrAllocationReport.analyze(program, ["T.*"], built.sources);
 
 		// Nothing to report: arithmetic, a scalar-replaced value class, an array loop, a map of references, recursion, an error message built only to throw.
@@ -113,7 +113,7 @@ function main():Int { var t = new T(); return t.pure(1) + t.dispatch(new Heavy()
 			"unclassified natives are reported, not assumed free");
 
 		for (i in 0...program.functions.length)
-			expect(before[i].compare(IrFunctionStateCodec.encode(program.functions[i])) == 0,
+			expect(before[i].compare(IrBodyCodec.encode(program.functions[i])) == 0,
 				"the report does not change IR");
 		Sys.println("PASS: allocation report follows calls, overrides and interfaces without changing IR");
 	}

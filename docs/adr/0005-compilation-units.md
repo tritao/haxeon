@@ -63,7 +63,7 @@ it is today.
    - the natives the unit needs;
    - the runtime modules it uses.
 
-The format is versioned binary, written with the existing codec style (`IrFunctionStateCodec`). It is deterministic, so
+The format is versioned binary, written with the existing codec style (`IrBodyCodec`). It is deterministic, so
 equal inputs give byte-equal artifacts.
 
 ### 3. Cache key and invalidation

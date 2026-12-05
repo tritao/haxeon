@@ -13,7 +13,7 @@ class HlFunctionCacheStateCodec {
 	static inline final MAX_ITEMS = 0x100000;
 
 	/** 2: the loader gives functions their stable ids, so the state keeps none. */
-	static inline final VERSION = 2;
+	static inline final VERSION = 3;
 
 	public static function encode(state:HlFunctionCacheState):Bytes {
 		var out = new BytesOutput();

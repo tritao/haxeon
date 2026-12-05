@@ -1,5 +1,5 @@
 import compiler.core.AllocationMeter;
-import compiler.ir.codec.IrFunctionStateCodec;
+import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
@@ -74,8 +74,8 @@ class InlinerSourceIdentityMain {
 
 	static function same(left:IrProgram, right:IrProgram, message:String):Void {
 		for (i in 0...right.functions.length)
-			if (IrFunctionStateCodec.encode(left.functions[i])
-				.compare(IrFunctionStateCodec.encode(right.functions[i])) != 0)
+			if (IrBodyCodec.encode(left.functions[i])
+				.compare(IrBodyCodec.encode(right.functions[i])) != 0)
 				throw message;
 	}
 }

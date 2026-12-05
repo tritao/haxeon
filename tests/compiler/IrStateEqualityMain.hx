@@ -1,4 +1,4 @@
-import compiler.ir.codec.IrFunctionStateCodec;
+import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
@@ -29,7 +29,7 @@ class IrStateEqualityMain {
 	}
 
 	static function compare(a:IrFunction, b:IrFunction):Void {
-		var encoded = IrFunctionStateCodec.encode(a).compare(IrFunctionStateCodec.encode(b)) == 0;
+		var encoded = IrBodyCodec.encode(a).compare(IrBodyCodec.encode(b)) == 0;
 		var same = IrFunctionStateEquality.same(a, b);
 		if (same != encoded || same != IrFunctionStateEquality.same(b, a))
 			throw "Structural and exact encoded IR state differ";
@@ -50,7 +50,7 @@ class IrStateEqualityMain {
 			body.debugBindings, true, Keep);
 		if (!IrFunctionStateEquality.same(retained, retained.withBlocks(retained.blocks)))
 			throw "Replacing blocks must preserve function metadata";
-		compare(adapter, IrFunctionStateCodec.decode(IrFunctionStateCodec.encode(adapter)));
+		compare(adapter, IrBodyCodec.decode(IrBodyCodec.encode(adapter)));
 		compare(adapter, castFunction);
 		compare(adapter, otherAdapter);
 		compare(body, adapter);
@@ -82,7 +82,7 @@ class IrStateEqualityMain {
 			var functionWithKind = new IrFunction(body.name, body.arguments, body.result, body.blocks, kind,
 				body.debugBindings);
 			if (!IrFunctionStateEquality.same(functionWithKind,
-				IrFunctionStateCodec.decode(IrFunctionStateCodec.encode(functionWithKind))))
+				IrBodyCodec.decode(IrBodyCodec.encode(functionWithKind))))
 				throw 'Function role failed to round-trip: $kind';
 		}
 		for (operation in [
@@ -94,7 +94,7 @@ class IrStateEqualityMain {
 		]) {
 			var slot = new IrFunction(body.name, body.arguments, body.result, body.blocks,
 				ValueArraySlot(3, Obj("Element"), operation));
-			if (!IrFunctionStateEquality.same(slot, IrFunctionStateCodec.decode(IrFunctionStateCodec.encode(slot))))
+			if (!IrFunctionStateEquality.same(slot, IrBodyCodec.decode(IrBodyCodec.encode(slot))))
 				throw 'Value-array slot operation failed to round-trip: $operation';
 		}
 		var slotA = new IrFunction(body.name, body.arguments, body.result, body.blocks,
@@ -106,22 +106,22 @@ class IrStateEqualityMain {
 		compare(slotA, slotB);
 		var renamedSlot = new IrFunction(body.name, body.arguments, body.result, body.blocks,
 			ValueArraySlot(4, Obj("Element"), Read(2, ["a"], true)));
-		if (IrFunctionStateCodec.codeFingerprint(slotA) != IrFunctionStateCodec.codeFingerprint(renamedSlot))
+		if (IrBodyCodec.codeFingerprint(slotA) != IrBodyCodec.codeFingerprint(renamedSlot))
 			throw "Slot linkage IDs must not change code fingerprints";
 		var v = new IrValue(0, "v", I32), w = new IrValue(1, "w", I32);
 		var intrinsic = fn(Intrinsic(v, EnumDynamicBox(Enum("First")), [w]));
-		compare(intrinsic, IrFunctionStateCodec.decode(IrFunctionStateCodec.encode(intrinsic)));
+		compare(intrinsic, IrBodyCodec.decode(IrBodyCodec.encode(intrinsic)));
 		compare(intrinsic, fn(Intrinsic(v, EnumDynamicBox(Enum("Second")), [w])));
 		compare(intrinsic, fn(Intrinsic(v, EnumDynamicView(Enum("First")), [w])));
 		var tagIntrinsic = fn(Intrinsic(v, EnumTagBox(EnumTag("First")), [w]));
-		compare(tagIntrinsic, IrFunctionStateCodec.decode(IrFunctionStateCodec.encode(tagIntrinsic)));
+		compare(tagIntrinsic, IrBodyCodec.decode(IrBodyCodec.encode(tagIntrinsic)));
 		compare(tagIntrinsic, fn(Intrinsic(v, EnumTagUnbox(EnumTag("First")), [w])));
 		var valueInit = fn(ValueInit(new IrValue(9, "value", Obj("First"))));
-		compare(valueInit, IrFunctionStateCodec.decode(IrFunctionStateCodec.encode(valueInit)));
+		compare(valueInit, IrBodyCodec.decode(IrBodyCodec.encode(valueInit)));
 		compare(valueInit, fn(ValueInit(new IrValue(9, "value", Obj("Second")))));
 		compare(valueInit, fn(NewObject(new IrValue(9, "value", Obj("First")), "First")));
 		var inlineIntrinsic = fn(Intrinsic(v, InlineEnumBox(Enum("First")), [w]));
-		compare(inlineIntrinsic, IrFunctionStateCodec.decode(IrFunctionStateCodec.encode(inlineIntrinsic)));
+		compare(inlineIntrinsic, IrBodyCodec.decode(IrBodyCodec.encode(inlineIntrinsic)));
 		compare(inlineIntrinsic, fn(Intrinsic(v, InlineEnumBox(Enum("Second")), [w])));
 		compare(inlineIntrinsic, fn(Intrinsic(v, InlineEnumUnbox(Enum("First")), [w])));
 		var cases:Array<{original:IrInstruction, changed:Array<IrInstruction>}> = [

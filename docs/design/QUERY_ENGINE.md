@@ -80,7 +80,7 @@ normal builds; check mode compares whole values. A kind digests its values one o
   the reads' digests), which cost nothing but counted every recomputed value as changed, so its readers had no cutoff.
 
 IR functions are cut off by equality (`IrFunctionStateEquality.same`, which the stage driver compares, `IrFunctionStages.run`). Measured on the compiler's own sources (2026-11-19): the full encoding of all
-8,538 functions at the scalar replacement stage (`IrFunctionStateCodec.encode`, which `IrFunctionDigest` hashes) is
+8,538 functions at the scalar replacement stage (`IrBodyCodec.encode`, which `IrFunctionDigest` hashes) is
 98.5 MB and takes 3.1 s to make and 0.4 s to hash, while the pass itself takes 30 ms. A content digest per function per
 pass would cost a hundred times the work it saves. `IrFunctionDigest` stays for inputs set once per build where a
 function is new, for check mode, and for tests.

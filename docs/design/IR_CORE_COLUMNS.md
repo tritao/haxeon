@@ -27,7 +27,7 @@ would give directly (a value's definition, its type, its uses).
 3. **Passes edit bodies in place.** A pass changes rows, operands and links of a body it owns; nothing is copied per
    edit. `IrBodyBuilder` makes new bodies: the generator's, inlined copies, and compactions. A pass that only reads keeps
    its tables in `IrPassScratch`.
-4. **The codec writes columns.** `IrFunctionStateCodec` writes and reads the columns as they are, instead of walking
+4. **The codec writes columns.** `IrBodyCodec` writes and reads the columns as they are, instead of walking
    values and instructions.
 
 ## Why in place
@@ -183,9 +183,18 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
    unlinking the rows of unreachable blocks, rewriting operands through its replacements and linking the phis at their
    blocks' heads; the body is then compacted with only the values its rows and bindings name
    (`IrBodyBuilder.compactReferenced`), which is what encoding the objects declared. No builder makes a function as objects any
-   more; the passes that rewrite a decoding (step 6), the codec (next) and Wasm still do.
-   The codec writes bodies. That codec is also how the persisted query database stores the IR (ADR 0025, 7): its columns
-   are written as they are, and a frozen body is read in place from the store's mapping.
+   more; the passes that rewrite a decoding (step 6) and Wasm still do.
+   *The codec writes bodies* (`IrBodyCodec`), and the object codecs are gone. It is also how the persisted query database
+   stores the IR (ADR 0025, 7): a header, a table of sections (offset and length each) and the sections, each a column of
+   fixed-width little-endian integers on an 8-byte boundary, so a reader can take a column where it lies: rows in block
+   order (an edit's unlinked rows are not written, so equal bodies write equal bytes), their opcodes, outputs, operands and
+   auxiliary fields, the pools the auxiliary fields index, positions as nine integers per row, and debug bindings. No
+   process id is written: types, symbols, anchors and texts are indices into the body's identity sections, which reading
+   maps to this process's ids (a store that seeds the process's tables from its identity table makes that the identity).
+   Which auxiliary fields name what is declared once, per opcode (`IrOpcode.aux`), for copying, writing and reading
+   alike. A code fingerprint is the same layout without names, positions, bindings or lambda ordinals, hashed and never
+   read back. Reading builds a new body for now; reading in place waits for bodies that can be backed by bytes
+   (`COMPILER_DATA_LAYOUT.md`), with no change to the format.
 6. The Wasm lowerings read bodies (until then they decode, off the self-compile's path); `IrInstruction`, `Located`
    instructions, `IrValue`, `IrBlock` and `IrFunctionRewrite` go. Done right after 5: the object form is kept for no
    single backend, and the object escape rewrite (`IrEnumTagLowering.escapes`, which Wasm's module builders still call)

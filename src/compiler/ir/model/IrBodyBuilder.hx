@@ -172,24 +172,16 @@ class IrBodyBuilder {
 	/** `source`'s row's auxiliary field, its pool entries copied to this builder's pools. */
 	public function copyAux(source:IrBody, row:Int):Int {
 		var aux = source.auxes[row];
-		return switch source.opcode(row) {
-			case IrOpcode.ConstFloat:
+		return switch source.opcode(row).aux() {
+			case FloatIndex:
 				floats.push(source.floats[aux]);
 				floats.length - 1;
-			case IrOpcode.ConstString:
+			case StringIndex:
 				strings.push(source.strings[aux]);
 				strings.length - 1;
-			case IrOpcode.Phi:
-				copyInts(source, aux, source.operandCount(row));
-			case IrOpcode.StaticDataAddress:
-				copyInts(source, aux, 1 + source.ints[aux]);
-			case IrOpcode.BeginTry:
-				copyInts(source, aux, 3);
-			case IrOpcode.EndTry, IrOpcode.MakeEnum, IrOpcode.EnumField, IrOpcode.Branch:
-				copyInts(source, aux, 2);
-			case IrOpcode.Switch:
-				copyInts(source, aux, 2 + source.ints[aux + 1]);
-			default:
+			case IntRun, SymbolRun:
+				copyInts(source, aux, source.runLength(row));
+			case Plain, TypeId, SymbolId, SymbolFlag:
 				aux;
 		};
 	}
@@ -547,6 +539,23 @@ class IrBodyBuilder {
 		operandStarts[row] = start;
 		operandEnds[row] = operands.length;
 		operandsFrom = operands.length;
+	}
+
+	/** Appends `value` to the string pool and gives its index, for a `ConstString` row's auxiliary field. */
+	public inline function string(value:String):Int {
+		strings.push(value);
+		return strings.length - 1;
+	}
+
+	/** Appends a debug binding of value `value` (an id), its anchor an id (`SourceAnchor`). */
+	public function bindingOf(identity:String, name:String, value:IrValueId, anchor:Int, scopeStart:Int,
+			scopeEnd:Int):Void {
+		bindingIdentities.push(identity);
+		bindingNames.push(name);
+		bindingAnchors.push(anchor);
+		bindingStarts.push(scopeStart);
+		bindingEnds.push(scopeEnd);
+		bindingValues.push(value);
 	}
 
 	/** Where the next entry of the int pool goes: the auxiliary field of a row whose run starts there. */

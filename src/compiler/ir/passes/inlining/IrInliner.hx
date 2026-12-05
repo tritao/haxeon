@@ -139,7 +139,7 @@ class IrInlineCache {
 	var nextPositionalPrints:Map<String, {fn:IrFunction, print:String}> = [];
 	var positionalNatives:Null<String> = null;
 
-	/** `IrFunctionStateCodec.codeFingerprint(fn)`, remembered while `fn` and the program's C natives stay the same. */
+	/** `IrBodyCodec.codeFingerprint(fn)`, remembered while `fn` and the program's C natives stay the same. */
 	public function positionalFingerprint(fn:IrFunction, cNatives:String):String {
 		if (positionalNatives != cNatives) {
 			positionalPrints = [];
@@ -147,7 +147,7 @@ class IrInlineCache {
 		}
 		var known = positionalPrints.get(fn.name);
 		if (known == null || known.fn != fn)
-			known = {fn: fn, print: compiler.ir.codec.IrFunctionStateCodec.codeFingerprint(fn)};
+			known = {fn: fn, print: compiler.ir.codec.IrBodyCodec.codeFingerprint(fn)};
 		nextPositionalPrints.set(fn.name, known);
 		return known.print;
 	}

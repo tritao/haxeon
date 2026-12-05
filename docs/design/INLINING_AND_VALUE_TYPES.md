@@ -112,7 +112,7 @@ So a caller that inlined a callee would keep the old body after the callee is ed
 
 1. Record, per caller, the callees it inlined (transitively) and the revision each callee's IR last changed at. Validate
    on every compile, as recorded reads do for typing (`WARM_REBUILD_REUSE.md`, "Typing: recorded reads").
-2. Compute the patch set by post-inline IR: `changed` is every function whose `IrFunctionStateCodec.encode` bytes differ
+2. Compute the patch set by post-inline IR: `changed` is every function whose `IrBodyCodec.encode` bytes differ
    from the last published entry (the same comparison `Compiler.rehydratedChanges` uses). Callers of an edited callee
    are then re-lowered, re-verified and patched.
 3. Keep the original callee: stable IDs, closures (`StaticClosure`, `InstanceClosure`), virtual dispatch and other

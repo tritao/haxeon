@@ -23,7 +23,7 @@ import haxe.io.BytesOutput;
 /** Stable target-neutral container for the complete verified Haxeon IR. */
 @:nullSafety(Strict)
 class CanonicalIrCodec {
-	public static inline final VERSION:Int = 23;
+	public static inline final VERSION:Int = 24;
 	static inline final MAGIC = "HIR";
 	static inline final MAX_ITEMS = 0x100000;
 
@@ -435,7 +435,7 @@ class CanonicalIrCodec {
 	static function writeFunctions(output:BytesOutput, functions:Array<IrFunction>):Void {
 		writeCount(output, functions.length);
 		for (fn in functions) {
-			var bytes = IrFunctionStateCodec.encode(fn);
+			var bytes = IrBodyCodec.encode(fn);
 			output.writeInt32(bytes.length);
 			output.writeBytes(bytes, 0, bytes.length);
 		}
@@ -447,7 +447,7 @@ class CanonicalIrCodec {
 			var length = input.readInt32();
 			if (length < 0 || length > limit - input.position)
 				throw new InternalError("Invalid canonical IR function length");
-			result.push(IrFunctionStateCodec.decode(input.read(length)));
+			result.push(IrBodyCodec.decode(input.read(length)));
 		}
 		return result;
 	}

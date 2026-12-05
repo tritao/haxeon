@@ -18,7 +18,7 @@ abstract TypeKey(String) {
 	public static function of(type:IrType):TypeKey
 		return new TypeKey(text(type));
 
-	/** Only for reading a persisted function back (`IrFunctionStateCodec`): the text a key wrote. */
+	/** Only for reading a persisted function back (`IrBodyCodec`): the text a key wrote. */
 	public static inline function fromPersisted(text:String):TypeKey
 		return new TypeKey(text);
 

@@ -241,16 +241,16 @@ class InlineRequestModelMain {
 				throw "Unresolved inline enum conversion passed the producer boundary";
 		}
 		var restored = compiler.ir.codec.CanonicalIrCodec.decode(compiler.ir.codec.CanonicalIrCodec.encode(program));
-		var restoredMain = compiler.ir.codec.IrFunctionStateCodec
-			.decode(compiler.ir.codec.IrFunctionStateCodec.encode(program.functions[0]));
+		var restoredMain = compiler.ir.codec.IrBodyCodec
+			.decode(compiler.ir.codec.IrBodyCodec.encode(program.functions[0]));
 		for (fn in [restored.functions[0], restoredMain])
 			switch fn.blocks[0].instructions[0].value {
 				case Intrinsic(_, InlineEnumBox(Enum("Payload")), arguments) if (arguments.length == 1):
 				default:
 					throw "Typed inline-enum request did not survive IR codec roundtrip";
 			}
-		var restoredUnbox = compiler.ir.codec.IrFunctionStateCodec
-			.decode(compiler.ir.codec.IrFunctionStateCodec.encode(program.functions[1]));
+		var restoredUnbox = compiler.ir.codec.IrBodyCodec
+			.decode(compiler.ir.codec.IrBodyCodec.encode(program.functions[1]));
 		for (fn in [restored.functions[1], restoredUnbox])
 			switch fn.blocks[0].instructions[0].value {
 				case Intrinsic(_, InlineEnumUnbox(Enum("Payload")), arguments) if (arguments.length == 1):

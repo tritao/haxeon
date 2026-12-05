@@ -12,7 +12,7 @@ import compiler.ir.model.SourceProvenance;
 import compiler.ir.model.SourceProvenance.SourceOrigin;
 
 /**
- * Conservative, allocation-light equality of all state encoded by IrFunctionStateCodec, locations included: they count from
+ * Conservative, allocation-light equality of all state encoded by IrBodyCodec, locations included: they count from
  * their declarations (`SourceLocation`), so a function only moved in its file is the same. It decodes no body: a function
  * compared with a body is encoded instead.
  */

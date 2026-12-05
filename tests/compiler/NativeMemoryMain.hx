@@ -1,6 +1,6 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
-import compiler.ir.codec.IrFunctionStateCodec;
+import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir.IrInstruction;
 import compiler.ir.model.Ir.IrType;
 import sys.io.File;
@@ -41,7 +41,7 @@ class NativeMemoryMain {
 			throw "Native records must not become HashLink objects";
 		if (mainFunction == null)
 			throw "Native memory fixture did not produce an entry function";
-		var restored = IrFunctionStateCodec.decode(IrFunctionStateCodec.encode(mainFunction)),
+		var restored = IrBodyCodec.decode(IrBodyCodec.encode(mainFunction)),
 			restoredF32Load = false;
 		for (block in restored.blocks)
 			for (located in block.instructions)

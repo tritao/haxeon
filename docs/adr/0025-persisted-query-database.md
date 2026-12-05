@@ -139,12 +139,13 @@ every build, which makes cheaper read recording (table entries carrying their fa
 
 The IR is persisted as `IrBody` columns, the representation the passes already edit (`IR_CORE_COLUMNS.md`), not through
 today's object codec. Writing a body is writing its Int columns; reading one is a view or a copy, with no per-instruction
-decoding. That is `IR_CORE_COLUMNS.md` migration step 5 ("the codec writes bodies"), not a second codec; it needs the
-generator to emit bodies, and step 6 removes the object IR and `IrFunctionStateCodec` with it.
+decoding. That is `IR_CORE_COLUMNS.md` migration step 5 ("the codec writes bodies", `IrBodyCodec`), not a second codec;
+it replaced `IrFunctionStateCodec` once the generator emitted bodies.
 
-A body's provenance is columns too (anchor, start, end, line, column, origin), each row's relative to the row before it,
-not a pool of `SourceProvenance` objects: the pool holds about one object per row, so it is the largest part of a written
-body and most of the cost of reading one (Measurements).
+A body's provenance is columns too (anchor, start, end, line, column, origin), not a pool of `SourceProvenance` objects:
+the pool holds about one object per row, so it is the largest part of a written body and most of the cost of reading one
+(Measurements). The columns are fixed-width, each row's fields as they are rather than relative to the row before, so
+a reader can take them in place; the store's compression takes out what relative fields would have.
 
 Everything else the store writes is binary too: strings and identities as indices into the file's tables, into one reused
 buffer, never a `Bytes` per string. Each persisted type's encoder, decoder and equality come from one declaration rather than

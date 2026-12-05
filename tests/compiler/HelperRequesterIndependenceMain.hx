@@ -50,7 +50,7 @@ class HelperRequesterIndependenceMain {
 						if (path != null && paths.indexOf(path) < 0)
 							paths.push(path);
 					}
-				found.set(fn.name, paths.join("|") + " " + compiler.ir.codec.IrFunctionStateCodec.codeFingerprint(fn));
+				found.set(fn.name, paths.join("|") + " " + compiler.ir.codec.IrBodyCodec.codeFingerprint(fn));
 			}
 		return found;
 	}

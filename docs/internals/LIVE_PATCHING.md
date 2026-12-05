@@ -164,7 +164,7 @@ the lambdas written in it move with it, keeping their types. So each closure the
 program stored keeps running its own function, or the edited version of it, and
 the inserted lambda is an added function in a new slot. The code fingerprint
 leaves lambda ordinals out of the names it mentions
-(`IrFunctionStateCodec.codeFingerprint`), so a lambda that only moved, with its
+(`IrBodyCodec.codeFingerprint`), so a lambda that only moved, with its
 environment and nested lambdas, keeps its fingerprint. Because those names lose
 their ordinals, a lambda's own code does not tell `() -> () -> 1` from
 `() -> () -> 2`; so each lambda's fingerprint is folded with the fingerprints of

@@ -1,5 +1,5 @@
 import compiler.CompileOptions;
-import compiler.ir.codec.IrFunctionStateCodec;
+import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
@@ -51,10 +51,10 @@ class LoadStoreMain {
 		gap(b, o, other);
 		var second = b.fieldGet(o, "n", I32),
 			fn = finish(b, b.add(first, second));
-		var bytes = IrFunctionStateCodec.encode(fn);
+		var bytes = IrBodyCodec.encode(fn);
 		var result = forward(fn);
 		expect(loads(result) == expected, name);
-		expect(bytes.compare(IrFunctionStateCodec.encode(fn)) == 0, "input mutated: " + name);
+		expect(bytes.compare(IrBodyCodec.encode(fn)) == 0, "input mutated: " + name);
 		expect(forward(result) == result, "idempotent identity: " + name);
 	}
 

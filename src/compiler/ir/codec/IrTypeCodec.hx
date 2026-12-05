@@ -41,7 +41,7 @@ class IrTypeCodec {
 	}
 
 	/**
-	 * Writes `type`. With `erase`, names are written without their lambda ordinals (`IrFunctionStateCodec.codeFingerprint`):
+	 * Writes `type`. With `erase`, names are written without their lambda ordinals (`IrBodyCodec.codeFingerprint`):
 	 * a lambda's environment and the lambdas written in it are named after it, so without this a lambda that only moved among
 	 * its siblings would look like different code.
 	 */

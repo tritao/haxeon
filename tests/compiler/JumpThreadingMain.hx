@@ -1,4 +1,4 @@
-import compiler.ir.codec.IrFunctionStateCodec;
+import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
@@ -59,9 +59,9 @@ class JumpThreadingMain {
 		b.select(exit);
 		b.returnValue(b.phi(I32, [{block: bridge.id, value: first}]));
 		fn = b.finish("main", I32, Ordinary);
-		var bytes = IrFunctionStateCodec.encode(fn), optimized = threadJumps(fn);
+		var bytes = IrBodyCodec.encode(fn), optimized = threadJumps(fn);
 		expect(optimized.blocks.length == 2, "linear edges thread through the empty block");
-		expect(bytes.compare(IrFunctionStateCodec.encode(fn)) == 0, "input remains unchanged");
+		expect(bytes.compare(IrBodyCodec.encode(fn)) == 0, "input remains unchanged");
 		expect(threadJumps(optimized) == optimized, "pass is idempotent");
 		verify(optimized, 42, 42);
 

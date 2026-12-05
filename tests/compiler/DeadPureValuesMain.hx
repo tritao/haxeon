@@ -1,4 +1,4 @@
-import compiler.ir.codec.IrFunctionStateCodec;
+import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
@@ -34,8 +34,8 @@ class DeadPureValuesMain {
 			scopeEnd: 1
 		};
 		var fn = b.finish("test", I32, Ordinary, [binding]);
-		var before = IrFunctionStateCodec.encode(fn), result = removeDeadValues(fn);
-		expect(before.compare(IrFunctionStateCodec.encode(fn)) == 0, "input was mutated");
+		var before = IrBodyCodec.encode(fn), result = removeDeadValues(fn);
+		expect(before.compare(IrBodyCodec.encode(fn)) == 0, "input was mutated");
 		expect(result.blocks[0].instructions.length == 4,
 			"dead chain removed, debug value, divisor, division and call retained");
 		expect(result.debugBindings[0].value.id == debug.id, "debug value remains defined");

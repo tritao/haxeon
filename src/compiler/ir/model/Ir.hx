@@ -465,7 +465,7 @@ class IrProgram {
 	public var entryPoint:String;
 
 	/**
-	 * The code fingerprint (`IrFunctionStateCodec.codeFingerprint`) of every positionally named function (`PositionalName`), when
+	 * The code fingerprint (`IrBodyCodec.codeFingerprint`) of every positionally named function (`PositionalName`), when
 	 * the build records them.
 	 */
 	public var positionalFingerprints:Map<String, String> = [];

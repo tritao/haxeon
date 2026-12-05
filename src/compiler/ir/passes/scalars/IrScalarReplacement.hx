@@ -50,22 +50,9 @@ class IrScalarReplacement {
 	/** Run independently of inlining, without mutating the source function held by incremental compilation. */
 	public static function rewrite(fn:IrFunction, objects:IrObjectTable, forcePhis = false,
 			constructFields = false):IrFunction {
-		// Both replacement and in-place construction require a value allocation. Avoid
-		// copying blocks and collecting operands for the other functions in the program.
-		var candidate = false;
-		for (block in fn.blocks) {
-			for (located in block.instructions)
-				switch located.value {
-					case ValueInit(out):
-						var object = objects.get(compiler.ir.model.IrTypeTools.valueObjectName(out.type));
-						if (object != null && object.isValue)
-							candidate = true;
-					default:
-				}
-			if (candidate)
-				break;
-		}
-		if (!candidate)
+		// Both replacement and in-place construction require a value allocation: the other functions in the program are read
+		// as their bodies, never made into blocks.
+		if (!hasCandidates(fn.encodedBody(), objects))
 			return fn;
 		var blocks:Array<IrBlock> = [], next = fn.nextValueId();
 		for (block in fn.blocks) {

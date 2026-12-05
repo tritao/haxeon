@@ -1,6 +1,6 @@
 import compiler.Frontend;
 import compiler.ir.analysis.IrLoopBounds;
-import compiler.ir.codec.IrFunctionStateCodec;
+import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
@@ -29,7 +29,7 @@ class OpportunityCensusMain {
 				fn = candidate;
 		if (fn == null)
 			throw "missing scan";
-		var before = IrFunctionStateCodec.encode(fn),
+		var before = IrBodyCodec.encode(fn),
 			pure = IrLoopBounds.pureNativeCalls(program.natives);
 		var row = IrOpportunityCensus.inspect(fn, pure, objects, true);
 		expect(row.counts[5] == 1 && row.counts[6] == 1, "fresh ordinary object stays local");
@@ -86,7 +86,7 @@ class OpportunityCensusMain {
 			objects, true, ["small" => true]);
 		expect(stores.counts[16] == 1, "a field read stops the overwritten-store candidate scan");
 		expect(stores.counts[17] == 1, "count direct calls to small known functions");
-		expect(before.compare(IrFunctionStateCodec.encode(fn)) == 0, "diagnostics do not mutate IR");
+		expect(before.compare(IrBodyCodec.encode(fn)) == 0, "diagnostics do not mutate IR");
 		expect(IrOpportunityCensus.encodeRow(row) == IrOpportunityCensus.encodeRow(IrOpportunityCensus.inspect(fn, pure,
 			objects, true)), "deterministic report");
 		expect(haxe.Json.parse(IrOpportunityCensus.encodeRow(row)).name == fn.name, "stable row is valid JSON");

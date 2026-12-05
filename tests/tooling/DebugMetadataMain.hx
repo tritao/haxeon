@@ -6,7 +6,7 @@ import compiler.hl.HlBytecodeInput;
 import compiler.hl.HlFunction.HlInstruction;
 import compiler.hl.HlWriter;
 import compiler.hl.lower.HlLower;
-import compiler.ir.codec.IrFunctionStateCodec;
+import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.IrFunction;
 import haxe.io.Bytes;
 import haxe.io.BytesInput;
@@ -43,8 +43,8 @@ class DebugMetadataMain {
 			throw 'Expected two result assignments, got $resultBindingCount';
 		Sys.println("PASS: SSA preserves source local names and filters compiler temporaries");
 
-		var encodedIr = IrFunctionStateCodec.encode(ir),
-			restored = IrFunctionStateCodec.decode(encodedIr);
+		var encodedIr = IrBodyCodec.encode(ir),
+			restored = IrBodyCodec.decode(encodedIr);
 		if (restored.debugBindings.length != ir.debugBindings.length)
 			throw "IR cache round trip lost debug bindings";
 		for (index in 0...ir.debugBindings.length) {
@@ -58,7 +58,7 @@ class DebugMetadataMain {
 				|| actual.scopeEnd != expected.scopeEnd)
 				throw "IR cache round trip changed a debug binding";
 		}
-		if (encodedIr.compare(IrFunctionStateCodec.encode(restored)) != 0)
+		if (encodedIr.compare(IrBodyCodec.encode(restored)) != 0)
 			throw "IR debug binding encoding is not deterministic";
 		Sys.println("PASS: IR cache round trip preserves debug bindings deterministically");
 

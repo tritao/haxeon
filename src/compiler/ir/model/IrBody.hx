@@ -212,6 +212,17 @@ class IrBody {
 	public inline function aux(row:Int):Int
 		return auxes[row];
 
+	/** How many entries the row's run in the int pool has: 0 unless its auxiliary field starts one (`IrOpcode.aux`). */
+	public function runLength(row:Int):Int
+		return switch opcode(row) {
+			case IrOpcode.Phi: operandCount(row);
+			case IrOpcode.StaticDataAddress: 1 + ints[auxes[row]];
+			case IrOpcode.BeginTry: 3;
+			case IrOpcode.Switch: 2 + ints[auxes[row] + 1];
+			case IrOpcode.EndTry, IrOpcode.MakeEnum, IrOpcode.EnumField, IrOpcode.Branch: 2;
+			default: 0;
+		};
+
 	/** Entry `index` of the row's run in the int pool, for the opcodes whose auxiliary field starts one. */
 	public inline function auxInt(row:Int, index:Int):Int
 		return ints[auxes[row] + index];

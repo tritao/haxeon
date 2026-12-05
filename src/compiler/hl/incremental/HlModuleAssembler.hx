@@ -978,7 +978,7 @@ class HlModuleAssembler {
 		return [for (name in regenerated) {
 			var old = resumed.get(name), next = current.get(name);
 			if (old == null || next == null
-				|| old.compare(compiler.ir.codec.IrFunctionStateCodec.encode(next)) != 0) name;
+				|| old.compare(compiler.ir.codec.IrBodyCodec.encode(next)) != 0) name;
 		}];
 	}
 

@@ -89,7 +89,7 @@ class PositionalName {
 		return LambdaName.is(name) ? name.lastIndexOf("#") : name.lastIndexOf(":");
 
 	/**
-	 * `prints` (each function's own code fingerprint, `IrFunctionStateCodec.codeFingerprint`) with every lambda's fingerprint
+	 * `prints` (each function's own code fingerprint, `IrBodyCodec.codeFingerprint`) with every lambda's fingerprint
 	 * folded together with those of the lambdas written in it, in order, all the way down. A lambda's own code names the
 	 * lambdas written in it without their ordinals, so on its own `() -> () -> 1` and `() -> () -> 2` look alike: their
 	 * difference lives in the nested lambdas. Folded, two lambdas have the same fingerprint only when they and everything

@@ -1,9 +1,8 @@
 import compiler.ffi.CHeaderEmitter;
 import compiler.hl.incremental.HlSymbolTable;
 import compiler.ir.codec.CanonicalIrCodec;
-import compiler.ir.codec.IrFunctionStateCodec;
+import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.codec.IrTypeCodec;
-import compiler.ir.codec.IrValueTableCodec;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
@@ -23,16 +22,11 @@ class ManagedBytesMain {
 		legacyType.writeByte(1);
 		expect(IrTypeCodec.decode(legacyType.getBytes()) == I32, "legacy IR type state must remain readable");
 
-		var value = new IrValue(0, "bytes", ManagedBytes),
-			values = IrValueTableCodec.decode(IrValueTableCodec.encode([value]));
-		expect(values.length == 1 && values[0].type == ManagedBytes,
-			"managed byte values must persist in value tables");
-
 		var builder = new IrBuilder(),
 			argument = builder.argument("bytes", ManagedBytes);
 		builder.returnValue(argument);
 		var fn = builder.finish("identity", ManagedBytes, Ordinary),
-			restoredFunction = IrFunctionStateCodec.decode(IrFunctionStateCodec.encode(fn));
+			restoredFunction = IrBodyCodec.decode(IrBodyCodec.encode(fn));
 		expect(restoredFunction.result == ManagedBytes && restoredFunction.arguments[0].type == ManagedBytes,
 			"managed byte signatures must persist in incremental function state");
 

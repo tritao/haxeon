@@ -360,7 +360,7 @@ class Compiler {
 		var baseline:Map<String, Bytes> = [];
 		state.rehydrationBaseline = baseline;
 		for (name => fn in restored.cache.functions)
-			baseline.set(name, compiler.ir.codec.IrFunctionStateCodec.encode(fn));
+			baseline.set(name, compiler.ir.codec.IrBodyCodec.encode(fn));
 	}
 
 	public function acknowledgePublication(revision:Int):Void

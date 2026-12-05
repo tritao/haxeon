@@ -286,6 +286,19 @@ class IrVerifier {
 		verifySelected(program, null);
 	}
 
+	/** Verifies `functions` against the declarations of `context` (its natives, objects, interfaces, enums and statics). */
+	public static function verifyIn(context:IrProgram, functions:Array<IrFunction>):Void {
+		var program = new IrProgram(context.entryPoint);
+		program.natives = context.natives;
+		program.cNatives = context.cNatives;
+		program.objects = context.objects;
+		program.interfaces = context.interfaces;
+		program.enums = context.enums;
+		program.staticFields = context.staticFields;
+		program.functions = functions;
+		verify(program);
+	}
+
 	/** Verify shared program metadata and only the named function bodies. */
 	public static function verifyFunctions(program:IrProgram, names:Map<String, Bool>):Void {
 		verifySelected(program, names);

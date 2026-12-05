@@ -1,4 +1,4 @@
-import compiler.ir.codec.IrFunctionStateCodec;
+import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
@@ -53,12 +53,12 @@ class StrengthReductionMain {
 	static function main():Void {
 		for (divisor in [2.0, 0.5, 1024.0, -4.0, Math.pow(2, -1022), Math.pow(2, 1022)]) {
 			var source = build(divisor),
-				encoded = IrFunctionStateCodec.encode(source),
+				encoded = IrBodyCodec.encode(source),
 				result = reduce(source),
 				ops = operations(result);
 			expect(ops.divides == 0 && ops.multiplies == 1, "power of two must become multiply: " + divisor);
 			expect(ops.reciprocal != null && sameBits(ops.reciprocal, 1.0 / divisor), "reciprocal bits: " + divisor);
-			expect(encoded.compare(IrFunctionStateCodec.encode(source)) == 0, "input mutation: " + divisor);
+			expect(encoded.compare(IrBodyCodec.encode(source)) == 0, "input mutation: " + divisor);
 			expect(reduce(result) == result, "identity after rewrite: " + divisor);
 		}
 		for (divisor in [

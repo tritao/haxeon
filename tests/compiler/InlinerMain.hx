@@ -1,6 +1,6 @@
 import compiler.CompileOptions;
 import compiler.Frontend;
-import compiler.ir.codec.IrFunctionStateCodec;
+import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
 import compiler.ir.passes.inlining.IrInliner;
@@ -295,8 +295,8 @@ class InlinerMain {
 		// It is the function a cold compile of the moved text makes.
 		var coldProgram = Frontend.compile(shiftedSource);
 		IrInliner.run(coldProgram, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.wasm);
-		expect(IrFunctionStateCodec.encode(programFunction(shiftedProgram, named("stay")))
-			.compare(IrFunctionStateCodec.encode(programFunction(coldProgram, named("stay")))) == 0,
+		expect(IrBodyCodec.encode(programFunction(shiftedProgram, named("stay")))
+			.compare(IrBodyCodec.encode(programFunction(coldProgram, named("stay")))) == 0,
 			"a function that only moved is the one a cold compile makes");
 		var columnEdit =
 			editCache.run(Frontend.compile(StringTools.replace(shiftedSource, "function stay", "function  stay")));
@@ -309,23 +309,17 @@ class InlinerMain {
 			first = programFunction(printProgram, named("first")),
 			second = programFunction(printProgram, named("second")),
 			printCache = new IrInlineCache(),
-			firstPrint = IrFunctionStateCodec.codeFingerprint(first);
+			firstPrint = IrBodyCodec.codeFingerprint(first);
 		expect(printCache.positionalFingerprint(first, "") == firstPrint,
 			"a remembered fingerprint is the function's fingerprint");
 		printCache.finishPositionalFingerprints();
-		var warmCache = printCache.copy(), block = first.blocks[0];
-		// Changing the function in place (which compiles never do) shows whether the fingerprint was recomputed.
-		block.instructions.reverse();
-		expect(IrFunctionStateCodec.codeFingerprint(first) != firstPrint,
-			"reordered instructions change the fingerprint");
+		var warmCache = printCache.copy();
+		expect(IrBodyCodec.codeFingerprint(second) != firstPrint, "different code has a different fingerprint");
 		expect(warmCache.positionalFingerprint(first, "") == firstPrint,
 			"the compile's copy of the cache remembers the fingerprint");
-		expect(warmCache.positionalFingerprint(first, "native") != firstPrint,
-			"a different set of C natives takes the fingerprint again");
-		block.instructions.reverse();
 		var renamed = new IrFunction(first.name, second.arguments, second.result, second.blocks, Ordinary,
 			second.debugBindings);
-		expect(warmCache.positionalFingerprint(renamed, "native") == IrFunctionStateCodec.codeFingerprint(second),
+		expect(warmCache.positionalFingerprint(renamed, "native") == IrBodyCodec.codeFingerprint(second),
 			"a new function under the same name gets its own fingerprint");
 		// A virtual call resolves when the receiver's class and all its subclasses share one implementation.
 		var hierarchy =
@@ -448,7 +442,7 @@ class InlinerMain {
 		// The published encodings are reused: the edited callee reaches the inlined caller, and a repeat reports nothing.
 		var editedMain = programFunction(program, "main");
 		expect(editedMain != inlinedMain
-			&& !(IrFunctionStateCodec.encode(editedMain).compare(IrFunctionStateCodec.encode(inlinedMain)) == 0),
+			&& !(IrBodyCodec.encode(editedMain).compare(IrBodyCodec.encode(inlinedMain)) == 0),
 			"the inlined caller carries the edited callee");
 		program.functions = hybrid;
 		expect(cache.run(program).length == 0,

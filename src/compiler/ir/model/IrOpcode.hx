@@ -92,4 +92,51 @@ enum abstract IrOpcode(Int) from Int to Int {
 
 	public inline function isTerminator():Bool
 		return this >= (Unreachable:Int);
+
+	/** What the auxiliary field of a row with this opcode holds (`IrBody`): the one declaration copying and encoding rows read. */
+	public function aux():IrAux {
+		var opcode:IrOpcode = this;
+		return switch opcode {
+			case IrOpcode.ConstFloat: FloatIndex;
+			case IrOpcode.ConstString: StringIndex;
+			case IrOpcode.TypeValue, IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView, IrOpcode.EnumTagBox,
+				IrOpcode.EnumTagUnbox, IrOpcode.InlineEnumBox, IrOpcode.InlineEnumUnbox: TypeId;
+			case IrOpcode.Call, IrOpcode.CNativeCall, IrOpcode.StaticClosure, IrOpcode.InstanceClosure,
+				IrOpcode.GlobalGet,
+				IrOpcode.GlobalSet, IrOpcode.TypeDescriptor, IrOpcode.NewObject, IrOpcode.FieldGet,
+				IrOpcode.FieldSet: SymbolId;
+			case IrOpcode.MethodCall: SymbolFlag;
+			case IrOpcode.MakeEnum: SymbolRun;
+			case IrOpcode.Phi, IrOpcode.StaticDataAddress, IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.EnumField,
+				IrOpcode.Branch, IrOpcode.Switch: IntRun;
+			default: Plain;
+		};
+	}
+}
+
+/** What a row's auxiliary field holds, by opcode (`IrOpcode.aux`); a run's length is `IrBody.runLength`. */
+enum abstract IrAux(Int) {
+	/** A constant (a number, a size, a flag), a block (`Jump`), or nothing. */
+	var Plain;
+
+	/** An index into the float pool. */
+	var FloatIndex;
+
+	/** An index into the string pool. */
+	var StringIndex;
+
+	/** A type id (`IrTypeIds`). */
+	var TypeId;
+
+	/** A symbol id (`IrSymbol`). */
+	var SymbolId;
+
+	/** A symbol id shifted left by one over a flag (`MethodCall`'s terminal receiver). */
+	var SymbolFlag;
+
+	/** The start of a run of plain integers (blocks, counts, bytes, flags) in the int pool. */
+	var IntRun;
+
+	/** The start of a run in the int pool whose first entry is a symbol id (`MakeEnum`). */
+	var SymbolRun;
 }

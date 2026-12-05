@@ -27,11 +27,8 @@ import compiler.hl.persistence.HlFunctionCacheStateCodec;
 import compiler.hl.persistence.HlSymbolStateCodec;
 import compiler.hl.persistence.HlTypeDefStateCodec;
 import compiler.ir.cfg.IrGraph;
-import compiler.ir.codec.IrFunctionStateCodec;
-import compiler.ir.codec.IrInstructionCodec;
-import compiler.ir.codec.IrTerminatorCodec;
+import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.codec.IrTypeCodec;
-import compiler.ir.codec.IrValueTableCodec;
 import compiler.ir.gen.IrGenerator;
 import compiler.ir.gen.IrLocalsBuilder;
 import compiler.ir.gen.IrSsaVariables.IrSsaScratch;
@@ -1058,61 +1055,31 @@ class TestMain {
 		unknownType.set(4, 255);
 		expectStringError(() -> IrTypeCodec.decode(unknownType), "Unknown IR type tag");
 		Sys.println("PASS: IR types persist deterministically and reject malformed state");
-		var persistedValues = [
-			new compiler.ir.model.Ir.IrValue(9, "result", I32),
-			new compiler.ir.model.Ir.IrValue(2, "input", Array(Bytes)),
-			new compiler.ir.model.Ir.IrValue(12, "iterator", Iterator(I32))
-		],
-			persistedValueBytes = IrValueTableCodec.encode(persistedValues),
-			decodedValues = IrValueTableCodec.decode(persistedValueBytes);
-		if ((decodedValues[0].id:Int) != 2
-			|| (decodedValues[1].id:Int) != 9
-			|| (decodedValues[2].id:Int) != 12
-			|| Std.string(decodedValues[0].type) != Std.string(Array(Bytes))
-			|| Std.string(decodedValues[2].type) != Std.string(Iterator(I32))
-			|| persistedValueBytes.compare(IrValueTableCodec.encode(persistedValues)) != 0)
-			throw "IR value table did not round trip canonically";
-		var badReference = IrValueTableCodec.byId(decodedValues);
-		var referenceBytes = new haxe.io.BytesOutput();
-		referenceBytes.bigEndian = false;
-		referenceBytes.writeInt32(99);
-		expectStringError(() -> IrValueTableCodec.readReference(new BytesInput(referenceBytes.getBytes()),
-			badReference), "Unknown IR value reference");
-		Sys.println("PASS: canonical IR value tables preserve identity and reject unknown references");
 		var instructionProgram =
 			Frontend.compile("function add(a:Int, b:Int):Int { var sum = a + b; return sum; } function widen(value:Int):haxe.Int64 return value; function iterate(values:Array<Int>):Int { var sum = 0; for (value in values.iterator()) sum += value; return sum; } function main():Int { return add(20, 22); }");
 		var decodedFunctions = [];
 		for (fn in instructionProgram.functions) {
-			var instructionValues:Map<Int, compiler.ir.model.Ir.IrValue> = [];
-			for (argument in fn.arguments)
-				instructionValues.set(argument.id, argument);
-			for (block in fn.blocks)
-				for (instruction in block.instructions) {
-					var output = compiler.ir.model.IrOperands.output(instruction.value);
-					if (output != null)
-						instructionValues.set(output.id, output);
-					for (input in compiler.ir.model.IrOperands.inputs(instruction.value))
-						instructionValues.set(input.id, input);
-				}
-			for (block in fn.blocks)
-				for (instruction in block.instructions) {
-					var encoded = IrInstructionCodec.encode(instruction.value),
-						decoded = IrInstructionCodec.decode(encoded, instructionValues);
-					if (Std.string(decoded) != Std.string(instruction.value))
-						throw "IR instruction did not round trip";
-				}
-		}
-		Sys.println("PASS: explicit IR instructions round trip through canonical value references");
-		for (fn in instructionProgram.functions) {
-			var encodedFunction = IrFunctionStateCodec.encode(fn),
-				decodedFunction = IrFunctionStateCodec.decode(encodedFunction);
+			var encodedFunction = IrBodyCodec.encode(fn),
+				decodedFunction = IrBodyCodec.decode(encodedFunction);
 			if (decodedFunction.name != fn.name
 				|| decodedFunction.blocks.length != fn.blocks.length
-				|| encodedFunction.compare(IrFunctionStateCodec.encode(decodedFunction)) != 0)
+				|| encodedFunction.compare(IrBodyCodec.encode(decodedFunction)) != 0)
 				throw "IR function state did not round trip deterministically";
 			decodedFunctions.push(decodedFunction);
 		}
-		IrFunctionStateCodec.verify(decodedFunctions, instructionProgram);
+		compiler.ir.verify.IrVerifier.verifyIn(instructionProgram, decodedFunctions);
+		// Malformed bytes are rejected, never read as some other body.
+		var sampleBytes = IrBodyCodec.encode(instructionProgram.functions[0]);
+		expectStringError(() -> IrBodyCodec.decode(sampleBytes.sub(0, sampleBytes.length - 1)), "Truncated IR body");
+		var trailingBody = haxe.io.Bytes.alloc(sampleBytes.length + 1);
+		trailingBody.blit(0, sampleBytes, 0, sampleBytes.length);
+		expectStringError(() -> IrBodyCodec.decode(trailingBody), "Trailing IR body data");
+		var futureBody = sampleBytes.sub(0, sampleBytes.length);
+		futureBody.set(4, 255);
+		expectStringError(() -> IrBodyCodec.decode(futureBody), "Unsupported IR body version");
+		var fingerprintBody = sampleBytes.sub(0, sampleBytes.length);
+		fingerprintBody.set(8, 1);
+		expectStringError(() -> IrBodyCodec.decode(fingerprintBody), "An IR body fingerprint cannot be decoded");
 		// A try whose every path returns or throws leaves its continuation block unreachable and open. It must encode, or the
 		// live compiler's comparison fails and the function counts as changed on every edit.
 		var guardedProgram =
@@ -1123,11 +1090,11 @@ class TestMain {
 			if (open.length == 0)
 				continue;
 			openBlocks += open.length;
-			var encodedFunction = IrFunctionStateCodec.encode(fn),
-				decodedFunction = IrFunctionStateCodec.decode(encodedFunction);
+			var encodedFunction = IrBodyCodec.encode(fn),
+				decodedFunction = IrBodyCodec.decode(encodedFunction);
 			if ([for (block in decodedFunction.blocks) if (block.terminator == null) block.id].join(",")
 				!= open.join(",")
-				|| encodedFunction.compare(IrFunctionStateCodec.encode(decodedFunction)) != 0)
+				|| encodedFunction.compare(IrBodyCodec.encode(decodedFunction)) != 0)
 				throw "IR function state with an open block did not round trip";
 		}
 		if (openBlocks == 0)
@@ -1202,21 +1169,6 @@ class TestMain {
 			|| binarySymbols.internInt(42) != intIndex)
 			throw "HashLink symbol binary state did not round trip deterministically";
 		Sys.println("PASS: HashLink symbol state restores canonical lookup indices");
-		var terminatorOutput = new haxe.io.BytesOutput(),
-			terminatorBlocks:Map<Int, Bool> = [];
-		terminatorOutput.bigEndian = false;
-		terminatorBlocks.set(4, true);
-		terminatorBlocks.set(7, true);
-		IrTerminatorCodec.write(terminatorOutput, Branch(decodedValues[1], 4, 7));
-		var decodedTerminator = IrTerminatorCodec.read(new BytesInput(terminatorOutput.getBytes()),
-			IrValueTableCodec.byId(decodedValues), terminatorBlocks);
-		switch decodedTerminator {
-			case Branch(condition, yes, no):
-				if ((condition.id:Int) != 9 || yes != 4 || no != 7)
-					throw "IR branch terminator did not round trip";
-			default:
-				throw "IR branch terminator decoded as the wrong variant";
-		}
 		var types = new TypeRegistry();
 		var firstType = types.declareClass("demo.Box", null, [{name: "value", type: "Int"}], [{
 			name: "get",

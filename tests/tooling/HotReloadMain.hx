@@ -15,7 +15,7 @@ import compiler.hl.patch.HlSectionPatch;
 import compiler.hl.persistence.HlAssemblerStateCodec;
 import compiler.hl.persistence.HlFunctionCacheStateCodec;
 import compiler.hl.persistence.HlSymbolStateCodec;
-import compiler.ir.codec.IrFunctionStateCodec;
+import compiler.ir.codec.IrBodyCodec;
 import runtime.LoadedModule;
 import runtime.ModuleRetirementStatus.ModuleRetirementFlag;
 import runtime.PatchSet;
@@ -839,8 +839,8 @@ class HotReloadMain {
 				'function add(a:Int, b:Int):Int { return a + b; } function main():Int { return add($iteration, 1); }');
 			var program = compiler.compile("Main").ir, decoded = [];
 			for (fn in program.functions)
-				decoded.push(IrFunctionStateCodec.decode(IrFunctionStateCodec.encode(fn)));
-			IrFunctionStateCodec.verify(decoded, program);
+				decoded.push(IrBodyCodec.decode(IrBodyCodec.encode(fn)));
+			compiler.ir.verify.IrVerifier.verifyIn(program, decoded);
 		}
 		var probe = new Compiler("stdlib");
 		probe.update("Main.hx", "function main():Int { return 42; }");

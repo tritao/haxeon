@@ -1,4 +1,4 @@
-import compiler.ir.codec.IrFunctionStateCodec;
+import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
@@ -69,7 +69,7 @@ class StaticNullCheckReuseMain {
 		];
 
 	static function bytes(fn:IrFunction):String
-		return IrFunctionStateCodec.encode(fn).toHex();
+		return IrBodyCodec.encode(fn).toHex();
 
 	static function sameAsUncached(cached:Array<IrFunction>, input:Array<IrFunction>):Void {
 		var plain = IrStaticNullChecks.run(input, null);
