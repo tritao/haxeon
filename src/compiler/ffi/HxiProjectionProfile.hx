@@ -90,7 +90,7 @@ class HxiProjectionProfile {
 		} catch (error:Dynamic) {
 			throw new InternalError('Invalid Haxe projection profile "$path": ${Std.string(error)}');
 		}
-		if (value == null || !Reflect.isObject(value) || Std.isOfType(value, Array))
+		if (value == null || !Reflect.isObject(value) || (value is Array))
 			throw new InternalError('Invalid Haxe projection profile "$path": expected a JSON object');
 		return value;
 	}
@@ -123,7 +123,7 @@ class HxiProjectionProfile {
 			dependencyTypeModules = stringMap(value, "dependencyTypeModules", path);
 		if (Reflect.hasField(value, "modules")) {
 			var modules = Reflect.field(value, "modules");
-			if (modules == null || !Reflect.isObject(modules) || Std.isOfType(modules, Array))
+			if (modules == null || !Reflect.isObject(modules) || (modules is Array))
 				throw new InternalError('Invalid Haxe projection profile "$path": "modules" must be an object');
 			var configuredFunctions = moduleString(modules, "functions", path),
 				configuredTypes = moduleString(modules, "types", path),
@@ -149,7 +149,7 @@ class HxiProjectionProfile {
 		if (!Reflect.hasField(value, field) || Reflect.field(value, field) == null)
 			return null;
 		var result = Reflect.field(value, field);
-		if (!Std.isOfType(result, String) || result.length == 0)
+		if (!(result is String) || result.length == 0)
 			throw new InternalError('Invalid Haxe projection profile "$path": "modules.$field" must be a non-empty string');
 		return result;
 	}
@@ -158,12 +158,12 @@ class HxiProjectionProfile {
 		if (!Reflect.hasField(value, field))
 			return [];
 		var raw = Reflect.field(value, field);
-		if (raw == null || !Reflect.isObject(raw) || Std.isOfType(raw, Array))
+		if (raw == null || !Reflect.isObject(raw) || (raw is Array))
 			throw new InternalError('Invalid Haxe projection profile "$path": "$field" must be an object');
 		var result:Map<String, HxiResultErrorProjection> = [];
 		for (resultType in Reflect.fields(raw)) {
 			var item = Reflect.field(raw, resultType);
-			if (item == null || !Reflect.isObject(item) || Std.isOfType(item, Array))
+			if (item == null || !Reflect.isObject(item) || (item is Array))
 				throw new InternalError('Invalid Haxe projection profile "$path": "$field.$resultType" must be an object');
 			var policyPath = '$field.$resultType',
 				successValue = requiredPolicyString(item, "successValue", policyPath, path),
@@ -191,7 +191,7 @@ class HxiProjectionProfile {
 		if (!Reflect.hasField(value, field) || Reflect.field(value, field) == null)
 			return null;
 		var result = Reflect.field(value, field);
-		if (!Std.isOfType(result, String))
+		if (!(result is String))
 			throw new InternalError('Invalid Haxe projection profile "$path": "$policyPath.$field" must be a string');
 		return result;
 	}
@@ -228,7 +228,7 @@ class HxiProjectionProfile {
 		var result = Reflect.field(value, field);
 		if (result == null)
 			return null;
-		if (!Std.isOfType(result, String))
+		if (!(result is String))
 			throw new InternalError('Invalid Haxe projection profile "$path": "$field" must be a string');
 		return result;
 	}
@@ -237,11 +237,11 @@ class HxiProjectionProfile {
 		if (!Reflect.hasField(value, field))
 			return [];
 		var raw = Reflect.field(value, field);
-		if (!Std.isOfType(raw, Array))
+		if (!(raw is Array))
 			throw new InternalError('Invalid Haxe projection profile "$path": "$field" must be an array');
 		var items:Array<Dynamic> = cast raw, result:Array<String> = [];
 		for (item in items) {
-			if (!Std.isOfType(item, String))
+			if (!(item is String))
 				throw new InternalError('Invalid Haxe projection profile "$path": "$field" must contain only strings');
 			result.push(item);
 		}
@@ -252,12 +252,12 @@ class HxiProjectionProfile {
 		if (!Reflect.hasField(value, field))
 			return [];
 		var raw = Reflect.field(value, field);
-		if (raw == null || !Reflect.isObject(raw) || Std.isOfType(raw, Array))
+		if (raw == null || !Reflect.isObject(raw) || (raw is Array))
 			throw new InternalError('Invalid Haxe projection profile "$path": "$field" must be an object');
 		var result:Map<String, String> = [];
 		for (key in Reflect.fields(raw)) {
 			var item = Reflect.field(raw, key);
-			if (!Std.isOfType(item, String))
+			if (!(item is String))
 				throw new InternalError('Invalid Haxe projection profile "$path": "$field.$key" must be a string');
 			result.set(key, item);
 		}
@@ -268,7 +268,7 @@ class HxiProjectionProfile {
 		if (!Reflect.hasField(value, field))
 			return [];
 		var raw = Reflect.field(value, field);
-		if (raw == null || !Reflect.isObject(raw) || Std.isOfType(raw, Array))
+		if (raw == null || !Reflect.isObject(raw) || (raw is Array))
 			throw new InternalError('Invalid Haxe projection profile "$path": "$field" must be an object');
 		var result:Map<String, Map<String, String>> = [];
 		for (key in Reflect.fields(raw)) {

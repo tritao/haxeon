@@ -14,11 +14,11 @@ internal extern function jsonArrayLength(value:Dynamic):Int;
 #else
 internal function jsonValueKind(value:Dynamic):Int {
 	if (value == null) return 0;
-	if (Std.isOfType(value, String)) return 1;
-	if (Std.isOfType(value, Bool)) return 2;
-	if (Std.isOfType(value, Int)) return 3;
-	if (Std.isOfType(value, Float)) return 4;
-	if (Std.isOfType(value, Array)) return 5;
+	if (value is String) return 1;
+	if (value is Bool) return 2;
+	if (value is Int) return 3;
+	if (value is Float) return 4;
+	if (value is Array) return 5;
 	return 7;
 }
 

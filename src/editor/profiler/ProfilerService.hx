@@ -436,7 +436,7 @@ class ProfilerService {
 
 	static function requiredInt(options:Dynamic, name:String):Int {
 		var value:Dynamic = Reflect.field(options, name);
-		if (!Std.isOfType(value, Int))
+		if (!(value is Int))
 			throw new InternalError('Profiler option "$name" must be an integer');
 		return cast value;
 	}
@@ -448,7 +448,7 @@ class ProfilerService {
 		if (!Reflect.hasField(options, name))
 			return fallback;
 		var value:Dynamic = Reflect.field(options, name);
-		if (!Std.isOfType(value, Float) && !Std.isOfType(value, Int))
+		if (!(value is Float) && !(value is Int))
 			throw new InternalError('Profiler option "$name" must be numeric');
 		return cast value;
 	}
@@ -457,7 +457,7 @@ class ProfilerService {
 		if (!Reflect.hasField(options, name))
 			return fallback;
 		var value:Dynamic = Reflect.field(options, name);
-		if (!Std.isOfType(value, String))
+		if (!(value is String))
 			throw new InternalError('Profiler option "$name" must be a string');
 		return cast value;
 	}
@@ -466,7 +466,7 @@ class ProfilerService {
 		if (!Reflect.hasField(options, name) || Reflect.field(options, name) == null)
 			return null;
 		var value:Dynamic = Reflect.field(options, name);
-		if (!Std.isOfType(value, String))
+		if (!(value is String))
 			throw new InternalError('Profiler option "$name" must be a string');
 		return cast value;
 	}

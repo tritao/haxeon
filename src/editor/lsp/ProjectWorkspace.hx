@@ -694,25 +694,25 @@ class ProjectWorkspace {
 
 	static function appendStrings(value:Dynamic, field:String, append:String->Void):Void {
 		var found:Dynamic = Reflect.field(value, field);
-		if (Std.isOfType(found, String))
+		if (found is String)
 			append(cast found);
-		else if (Std.isOfType(found, Array))
+		else if (found is Array)
 			for (item in cast(found, Array<Dynamic>))
-				if (Std.isOfType(item, String))
+				if (item is String)
 					append(cast item);
 	}
 
 	static function workspaceRoots(params:Dynamic):Array<String> {
 		var result:Array<String> = [],
 			folders:Dynamic = Reflect.field(params, "workspaceFolders");
-		if (Std.isOfType(folders, Array))
+		if (folders is Array)
 			for (folder in cast(folders, Array<Dynamic>)) {
 				var uri:Dynamic = Reflect.field(folder, "uri");
-				if (Std.isOfType(uri, String))
+				if (uri is String)
 					result.push(uriPath(cast uri));
 			}
 		var root:Dynamic = Reflect.field(params, "rootUri");
-		if (result.length == 0 && Std.isOfType(root, String))
+		if (result.length == 0 && (root is String))
 			result.push(uriPath(cast root));
 		return result;
 	}

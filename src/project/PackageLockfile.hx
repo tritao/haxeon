@@ -109,17 +109,17 @@ class PackageLockfile {
 		} catch (error:Dynamic) {
 			throw new InternalError('Could not parse $path: ${Std.string(error)}');
 		}
-		if (raw == null || !Reflect.isObject(raw) || Std.isOfType(raw, Array))
+		if (raw == null || !Reflect.isObject(raw) || (raw is Array))
 			throw new InternalError('$path must contain a JSON object');
 		var version:Dynamic = Reflect.field(raw, "version");
 		if (version == null || Std.int(version) != VERSION)
 			throw new InternalError('$path has unsupported lockfile version "$version"');
 		var packages:Dynamic = Reflect.field(raw, "packages");
-		if (!Std.isOfType(packages, Array))
+		if (!(packages is Array))
 			throw new InternalError('$path "packages" must be an array');
 		var entries:Array<PackageLockEntry> = [];
 		for (rawPackage in (cast packages:Array<Dynamic>)) {
-			if (rawPackage == null || !Reflect.isObject(rawPackage) || Std.isOfType(rawPackage, Array))
+			if (rawPackage == null || !Reflect.isObject(rawPackage) || (rawPackage is Array))
 				throw new InternalError('$path contains an invalid package entry');
 			var name = requiredString(rawPackage, "name", path),
 				source = PackageSourceCodec.parse(Reflect.field(rawPackage, "source"), name, '$path package "$name"'),
@@ -134,7 +134,7 @@ class PackageLockfile {
 
 	static function requiredString(raw:Dynamic, field:String, path:String):String {
 		var value:Dynamic = Reflect.field(raw, field);
-		if (!Std.isOfType(value, String) || (cast value:String).length == 0)
+		if (!(value is String) || (cast value:String).length == 0)
 			throw new InternalError('$path requires a non-empty "$field" string');
 		return cast value;
 	}
@@ -143,7 +143,7 @@ class PackageLockfile {
 		var value:Dynamic = Reflect.field(raw, field);
 		if (value == null)
 			return null;
-		if (!Std.isOfType(value, String) || (cast value:String).length == 0)
+		if (!(value is String) || (cast value:String).length == 0)
 			throw new InternalError('Lockfile field "$field" must be a non-empty string');
 		return cast value;
 	}
@@ -152,11 +152,11 @@ class PackageLockfile {
 		var value:Dynamic = Reflect.field(raw, field);
 		if (value == null)
 			return [];
-		if (!Std.isOfType(value, Array))
+		if (!(value is Array))
 			throw new InternalError('$path "$field" must be an array of strings');
 		var result:Array<String> = [];
 		for (item in (cast value:Array<Dynamic>)) {
-			if (!Std.isOfType(item, String) || (cast item:String).length == 0)
+			if (!(item is String) || (cast item:String).length == 0)
 				throw new InternalError('$path "$field" must contain only non-empty strings');
 			result.push(cast item);
 		}

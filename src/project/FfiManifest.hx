@@ -169,7 +169,7 @@ class FfiImportManifest {
 	}
 
 	static function isObject(value:Dynamic):Bool
-		return value != null && Reflect.isObject(value) && !Std.isOfType(value, Array);
+		return value != null && Reflect.isObject(value) && !(value is Array);
 
 	static function requiredString(raw:Dynamic, field:String, path:String):String {
 		var value = nullableString(raw, field, path);
@@ -182,7 +182,7 @@ class FfiImportManifest {
 		if (!Reflect.hasField(raw, field) || Reflect.field(raw, field) == null)
 			return null;
 		var value:Dynamic = Reflect.field(raw, field);
-		if (!Std.isOfType(value, String))
+		if (!(value is String))
 			throw new InternalError('$path "$field" must be a string');
 		return cast value;
 	}
@@ -196,11 +196,11 @@ class FfiImportManifest {
 		if (!Reflect.hasField(raw, field) || Reflect.field(raw, field) == null)
 			return [];
 		var value:Dynamic = Reflect.field(raw, field);
-		if (!Std.isOfType(value, Array))
+		if (!(value is Array))
 			throw new InternalError('$path "$field" must be an array of strings');
 		var result:Array<String> = [];
 		for (item in (cast value:Array<Dynamic>)) {
-			if (!Std.isOfType(item, String) || (cast item:String).length == 0)
+			if (!(item is String) || (cast item:String).length == 0)
 				throw new InternalError('$path "$field" must contain non-empty strings');
 			result.push(cast item);
 		}
@@ -216,7 +216,7 @@ class FfiImportManifest {
 			throw new InternalError('$path "$field" must be an object mapping C++ declarations to release functions');
 		for (key in Reflect.fields(value)) {
 			var release:Dynamic = Reflect.field(value, key);
-			if (key.length == 0 || !Std.isOfType(release, String) || (cast release:String).length == 0)
+			if (key.length == 0 || !(release is String) || (cast release:String).length == 0)
 				throw new InternalError('$path "$field" must map non-empty declaration names to non-empty release function names');
 			result.set(key, cast release);
 		}
@@ -227,7 +227,7 @@ class FfiImportManifest {
 		if (!Reflect.hasField(raw, field) || Reflect.field(raw, field) == null)
 			return fallback;
 		var value:Dynamic = Reflect.field(raw, field);
-		if (!Std.isOfType(value, Bool))
+		if (!(value is Bool))
 			throw new InternalError('$path "$field" must be a boolean');
 		return cast value;
 	}

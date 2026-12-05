@@ -69,7 +69,7 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 		} catch (error:Dynamic) {
 			throw new InternalError('Could not parse $haxelibPath: ${Std.string(error)}');
 		}
-		if (!Reflect.isObject(raw) || Std.isOfType(raw, Array))
+		if (!Reflect.isObject(raw) || (raw is Array))
 			throw new InternalError('$haxelibPath must contain a JSON object');
 		for (field in ["extraParams", "compilerParams", "hxml", "macro"])
 			if (hasNonEmptyValue(raw, field))
@@ -82,11 +82,11 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 			dependencies:Dynamic = {},
 			rawDependencies:Dynamic = Reflect.field(raw, "dependencies");
 		if (rawDependencies != null) {
-			if (!Reflect.isObject(rawDependencies) || Std.isOfType(rawDependencies, Array))
+			if (!Reflect.isObject(rawDependencies) || (rawDependencies is Array))
 				throw new InternalError('$haxelibPath "dependencies" must be an object');
 			for (dependencyName in Reflect.fields(rawDependencies)) {
 				var dependencyVersion:Dynamic = Reflect.field(rawDependencies, dependencyName);
-				if (!Std.isOfType(dependencyVersion, String) || (cast dependencyVersion:String).length == 0)
+				if (!(dependencyVersion is String) || (cast dependencyVersion:String).length == 0)
 					throw new InternalError('$haxelibPath dependency "$dependencyName" must have an exact version for reproducible import');
 				Reflect.setField(dependencies, dependencyName, {
 					haxelib: dependencyName,
@@ -118,16 +118,16 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 		var value:Dynamic = Reflect.field(raw, field);
 		if (value == null)
 			return false;
-		if (Std.isOfType(value, String))
+		if (value is String)
 			return (cast value:String).length > 0;
-		if (Std.isOfType(value, Array))
+		if (value is Array)
 			return (cast value:Array<Dynamic>).length > 0;
 		return true;
 	}
 
 	static function requiredString(raw:Dynamic, field:String, path:String):String {
 		var value:Dynamic = Reflect.field(raw, field);
-		if (!Std.isOfType(value, String) || (cast value:String).length == 0)
+		if (!(value is String) || (cast value:String).length == 0)
 			throw new InternalError('$path requires a non-empty "$field" string');
 		return cast value;
 	}

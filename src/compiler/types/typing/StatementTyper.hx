@@ -1042,14 +1042,14 @@ class StatementTyper {
 		try
 			typedThen = bodyTyper.typeStatements(thenBranch, thenScope, result)
 		catch (error:CompileError) {
-			if (Std.isOfType(error, DeclarationTypeTable.DeclarationCycle))
+			if (error is DeclarationTypeTable.DeclarationCycle)
 				throw error;
 			session.rewind(mark);
 			thenFailure = error;
 			typedThen = [];
 		}
 		var typedElse = try bodyTyper.typeStatements(elseBranch, elseScope, result) catch (error:CompileError) {
-			if (thenFailure == null || Std.isOfType(error, DeclarationTypeTable.DeclarationCycle))
+			if (thenFailure == null || (error is DeclarationTypeTable.DeclarationCycle))
 				throw error;
 			throw new CompileError(thenFailure.diagnostic, thenFailure.diagnostics.slice(1).concat(error.diagnostics));
 		};

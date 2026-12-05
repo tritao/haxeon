@@ -199,35 +199,35 @@ class ShaderSchema {
 
 	static function object(data:Dynamic, field:String):Dynamic {
 		var value:Dynamic = Reflect.field(data, field);
-		if (!Reflect.isObject(value) || Std.isOfType(value, Array) || Std.isOfType(value, String))
+		if (!Reflect.isObject(value) || (value is Array) || (value is String))
 			throw invalid(field, "object");
 		return value;
 	}
 
 	static function array(data:Dynamic, field:String):Array<Dynamic> {
 		var value:Dynamic = Reflect.field(data, field);
-		if (!Std.isOfType(value, Array))
+		if (!(value is Array))
 			throw invalid(field, "array");
 		return cast value;
 	}
 
 	static function integer(data:Dynamic, field:String):Int {
 		var value:Dynamic = Reflect.field(data, field);
-		if (!Std.isOfType(value, Int) || value < 0)
+		if (!(value is Int) || value < 0)
 			throw invalid(field, "non-negative integer");
 		return value;
 	}
 
 	static function string(data:Dynamic, field:String):String {
 		var value:Dynamic = Reflect.field(data, field);
-		if (!Std.isOfType(value, String))
+		if (!(value is String))
 			throw invalid(field, "string");
 		return value;
 	}
 
 	static function boolean(data:Dynamic, field:String):Bool {
 		var value:Dynamic = Reflect.field(data, field);
-		if (!Std.isOfType(value, Bool))
+		if (!(value is Bool))
 			throw invalid(field, "boolean");
 		return value;
 	}

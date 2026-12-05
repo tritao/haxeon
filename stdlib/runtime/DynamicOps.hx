@@ -9,7 +9,7 @@ package runtime;
 class DynamicOps {
 	/** `left + right`: the strings joined when either is a string, an `Int` when both are, a `Float` otherwise. */
 	public static function add(left:Dynamic, right:Dynamic):Dynamic {
-		if (Std.isOfType(left, String) || Std.isOfType(right, String))
+		if ((left is String) || (right is String))
 			return Std.string(left) + Std.string(right);
 		if (bothInts(left, right)) {
 			var first:Int = left, second:Int = right;
@@ -98,15 +98,15 @@ class DynamicOps {
 	}
 
 	static function bothInts(left:Dynamic, right:Dynamic):Bool
-		return Std.isOfType(left, Int) && Std.isOfType(right, Int);
+		return (left is Int) && (right is Int);
 
 	/** A boxed Int or Float as a Float. */
 	static function number(value:Dynamic):Float {
-		if (Std.isOfType(value, Int)) {
+		if (value is Int) {
 			var integer:Int = value;
 			return integer;
 		}
-		if (Std.isOfType(value, Float)) {
+		if (value is Float) {
 			var float:Float = value;
 			return float;
 		}
@@ -115,7 +115,7 @@ class DynamicOps {
 
 	/** A boxed Int, or a Float truncated to one, as an Int. */
 	static function integer(value:Dynamic):Int {
-		if (Std.isOfType(value, Int)) {
+		if (value is Int) {
 			var integer:Int = value;
 			return integer;
 		}

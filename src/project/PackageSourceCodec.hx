@@ -18,9 +18,9 @@ class PackageSourceCodec {
 
 	public static function parse(raw:Dynamic, name:String, path:String):PackageSource {
 		// `name = "^1.2"` is `name = { registry = "haxeon", version = "^1.2" }`.
-		if (Std.isOfType(raw, String))
+		if (raw is String)
 			return PackageSource.Registry(DEFAULT_REGISTRY, name, requiredString(raw, "version", path));
-		if (raw == null || !Reflect.isObject(raw) || Std.isOfType(raw, Array))
+		if (raw == null || !Reflect.isObject(raw) || (raw is Array))
 			throw new InternalError('$path must be a version range or an object with a package source');
 		var pathValue:Dynamic = Reflect.field(raw, "path"),
 			workspaceValue:Dynamic = Reflect.field(raw, "workspace"),
@@ -63,7 +63,7 @@ class PackageSourceCodec {
 		return requiredString(Reflect.field(raw, field), field, path);
 
 	static function requiredString(value:Dynamic, field:String, path:String):String {
-		if (!Std.isOfType(value, String) || (cast value:String).length == 0)
+		if (!(value is String) || (cast value:String).length == 0)
 			throw new InternalError('$path requires a non-empty "$field" string');
 		return cast value;
 	}

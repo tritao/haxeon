@@ -261,15 +261,15 @@ class HaxeonCli {
 	 * the CLI's own errors and the runtime's I/O errors. Any other exception (a haxe.exceptions one, say) is a bug.
 	 */
 	static function expectedFailure(error:Dynamic):Bool
-		return !Std.isOfType(error, haxe.Exception) || Std.isOfType(error, UsageError)
-			|| Std.isOfType(error, InternalError)
-			|| Std.isOfType(error, compiler.core.Diagnostic.CompileError)
-			|| Std.isOfType(error, compiler.formatter.TokenPreservation.TokenMismatch);
+		return !(error is haxe.Exception) || (error is UsageError)
+			|| (error is InternalError)
+			|| (error is compiler.core.Diagnostic.CompileError)
+			|| (error is compiler.formatter.TokenPreservation.TokenMismatch);
 
 	/** 2 for a usage error, 1 for a failure, 70 (EX_SOFTWARE) for an error the CLI did not expect. */
 	static function exitStatus(error:Dynamic):Int
-		return Std.isOfType(error, UsageError)
-			|| Std.isOfType(error, compiler.formatter.TokenPreservation.TokenMismatch)
+		return (error is UsageError)
+			|| (error is compiler.formatter.TokenPreservation.TokenMismatch)
 			? 2 : (expectedFailure(error) ? 1 : 70);
 
 	/** The target `--target` names; a name that is none is a usage error that lists the valid ones. */
@@ -400,7 +400,7 @@ class HaxeonCli {
 				dependencies = {};
 				Reflect.setField(raw, "dependencies", dependencies);
 			}
-			if (!Reflect.isObject(dependencies) || Std.isOfType(dependencies, Array))
+			if (!Reflect.isObject(dependencies) || (dependencies is Array))
 				throw new InternalError('$manifestPath "dependencies" must be an object');
 			if (Reflect.hasField(dependencies, name))
 				throw new InternalError('Dependency "$name" is already declared in $manifestPath');

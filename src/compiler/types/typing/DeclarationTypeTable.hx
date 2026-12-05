@@ -452,7 +452,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 				output: begun.unit
 			};
 		} catch (error:CompileError) {
-			if (Std.isOfType(error, DeclarationCycle) && (cast error:DeclarationCycle).target != key)
+			if ((error is DeclarationCycle) && (cast error:DeclarationCycle).target != key)
 				throw error;
 			typingSession.recover(mark, error);
 			return {
@@ -611,7 +611,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 		} catch (error:CompileError) {
 			forcing.pop();
 			functions.set(key, Failed);
-			if (Std.isOfType(error, DeclarationCycle) && (cast error:DeclarationCycle).target != key)
+			if ((error is DeclarationCycle) && (cast error:DeclarationCycle).target != key)
 				throw error;
 			typingSession.recover(mark, error);
 			return;

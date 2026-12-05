@@ -126,7 +126,7 @@ class IrInterpreter {
 				}
 			} catch (failure:Dynamic) {
 				// A trap is no exception of the interpreted program: its own try blocks do not see it.
-				if (activeCatch == null || Std.isOfType(failure, IrInterpreterTrap))
+				if (activeCatch == null || (failure is IrInterpreterTrap))
 					throw failure;
 				thrown = failure;
 				predecessor = current;
@@ -167,7 +167,7 @@ class IrInterpreter {
 						checkArrayCast(actual, element);
 					case Obj(target) if (actual != null && !objectIsOfType(actual, target)):
 						throw 'Cannot cast to "$target"';
-					case TypeRef if (actual != null && !Std.isOfType(actual, InterpTypeRef)):
+					case TypeRef if (actual != null && !(actual is InterpTypeRef)):
 						throw "Cannot cast to a type handle";
 					case I32 if (input.type == Dyn && actual != null):
 						if (!numericValue(actual))
@@ -338,8 +338,8 @@ class IrInterpreter {
 			case Intrinsic(_, EnumTagUnbox(EnumTag(name)), [input]):
 				var actual = value(values, input);
 				if (actual == null) 0;
-				else if (!Std.isOfType(actual,
-					InterpEnum) || cast(actual, InterpEnum).type != name) throw 'Invalid cast to $name';
+				else if (!(actual is InterpEnum)
+					|| cast(actual, InterpEnum).type != name) throw 'Invalid cast to $name';
 				else cast(actual, InterpEnum).constructor + 1;
 			case Call(output, name, arguments):
 				var args = [for (argument in arguments) value(values, argument)];
@@ -348,7 +348,7 @@ class IrInterpreter {
 					var result = executeNative(name.name, args);
 					if (StringTools.startsWith(name.name, "__array_alloc_")
 						&& name.name != "__array_alloc_typed_ref"
-						&& Std.isOfType(result, InterpArray))
+						&& (result is InterpArray))
 						switch output.type {
 							case Array(element):
 								var array:InterpArray = cast result;
@@ -477,7 +477,7 @@ class IrInterpreter {
 		if (StringTools.startsWith(declared, "$scalar-closure:receiver:")
 			|| StringTools.startsWith(declared, "$wasm:closure-receiver:")) {
 			var value = arguments[0], probe = arguments[1];
-			if (!Std.isOfType(value, InterpClosure) || !Std.isOfType(probe, InterpClosure))
+			if (!(value is InterpClosure) || !(probe is InterpClosure))
 				return null;
 			var closure:InterpClosure = cast value,
 				expected:InterpClosure = cast probe;
@@ -492,25 +492,25 @@ class IrInterpreter {
 			return executeStringMap(name, arguments);
 
 		if (enumKindQueries.exists(name))
-			return Std.isOfType(arguments[0], InterpEnum);
+			return (arguments[0] is InterpEnum);
 		return switch name {
 			case "__exit": null;
 			case "__dynamic_object_type_id":
-				Std.isOfType(arguments[0], InterpObject)
+				(arguments[0] is InterpObject)
 					? IrTypeIdentity.id(Obj(cast(arguments[0], InterpObject).type)) : 0;
 			case IrExactTypeFacts.TEST:
 				var reference:InterpTypeRef = cast arguments[1],
 					input:Dynamic = arguments[0];
 				switch reference.type {
-					case Obj(target): Std.isOfType(input, InterpObject) && cast(input, InterpObject).type == target;
+					case Obj(target): (input is InterpObject) && cast(input, InterpObject).type == target;
 					default: false;
 				};
 			case "__std_is_exact_type":
 				var reference:InterpTypeRef = cast arguments[1],
 					input:Dynamic = arguments[0];
 				switch reference.type {
-					case Obj(target): Std.isOfType(input, InterpObject) && cast(input, InterpObject).type == target;
-					case Enum(target): Std.isOfType(input, InterpEnum) && cast(input, InterpEnum).type == target;
+					case Obj(target): (input is InterpObject) && cast(input, InterpObject).type == target;
+					case Enum(target): (input is InterpEnum) && cast(input, InterpEnum).type == target;
 					// A boxed scalar is exactly its kind.
 					case I32: input is Int;
 					case F64: input is Float && !(input is Int);
@@ -523,23 +523,22 @@ class IrInterpreter {
 					input = arguments[0];
 				switch reference.type {
 					case Obj(target): objectIsOfType(input, target);
-					case Enum(target): Std.isOfType(input, InterpEnum) && cast(input, InterpEnum).type == target;
+					case Enum(target): (input is InterpEnum) && cast(input, InterpEnum).type == target;
 					case Virtual(target): objectImplements(input, target);
 					case I32: input is Int;
 					// As in Haxe, an Int is a Float.
 					case F64: input is Float;
 					case Bool: input is Bool;
 					case I64: isInt64(input);
-					case TypeRef: Std.isOfType(input, InterpTypeRef);
-					case Bytes: Std.isOfType(input, String);
+					case TypeRef: (input is InterpTypeRef);
+					case Bytes: (input is String);
 					case ManagedBytes: isBytes(input);
-					case Array(_): Std.isOfType(input, InterpArray);
-					case Iterator(element): Std.isOfType(input, InterpIterator)
+					case Array(_): (input is InterpArray);
+					case Iterator(element): (input is InterpIterator)
 						&& IrVerifier.sameType(cast(input, InterpIterator).values.elementType, element);
 					default: false;
 				};
-			case "__closure_is_of_type": Std.isOfType(arguments[0],
-				InterpClosure)
+			case "__closure_is_of_type": (arguments[0] is InterpClosure)
 				&& IrVerifier.sameType(cast(arguments[0], InterpClosure).type, cast(arguments[1], InterpTypeRef).type);
 			case "__array_alloc_typed_ref":
 				new InterpArray([for (_ in 0...Std.int(arguments[0])) null], Std.int(arguments[0]) + 8,
@@ -598,10 +597,10 @@ class IrInterpreter {
 				}
 			case "__reflect_is_object":
 				arguments[0] != null
-					&& !Std.isOfType(arguments[0], Bool)
-					&& !Std.isOfType(arguments[0], Int)
-					&& !Std.isOfType(arguments[0], Float)
-					&& !Std.isOfType(arguments[0], String)
+					&& !(arguments[0] is Bool)
+					&& !(arguments[0] is Int)
+					&& !(arguments[0] is Float)
+					&& !(arguments[0] is String)
 					&& !Reflect.isFunction(arguments[0]);
 			default: throw 'IR interpreter cannot execute native "$name"';
 		};
@@ -612,7 +611,7 @@ class IrInterpreter {
 			return haxe.Int64.compare(cast left, cast right) == 0;
 		if (left == right)
 			return true;
-		if (Std.isOfType(left, InterpEnum) && Std.isOfType(right, InterpEnum)) {
+		if ((left is InterpEnum) && (right is InterpEnum)) {
 			var leftEnum:InterpEnum = cast left,
 				rightEnum:InterpEnum = cast right;
 			if (leftEnum.type != rightEnum.type
@@ -689,7 +688,7 @@ class IrInterpreter {
 	}
 
 	function objectIsOfType(input:Dynamic, target:String):Bool {
-		if (!Std.isOfType(input, InterpObject))
+		if (!(input is InterpObject))
 			return false;
 		var current = objectDeclaration(cast(input, InterpObject).type);
 		while (current != null) {
@@ -701,7 +700,7 @@ class IrInterpreter {
 	}
 
 	function objectImplements(input:Dynamic, target:String):Bool {
-		if (!Std.isOfType(input, InterpObject))
+		if (!(input is InterpObject))
 			return false;
 		function reaches(name:String, visited:Map<String, Bool>):Bool {
 			if (name == target)
@@ -732,7 +731,7 @@ class IrInterpreter {
 
 	/** Whether `input` is a Bytes object: haxe.io.Bytes is std.bytes.Bytes under Haxeon, a typedef that is not a runtime type. */
 	static function isBytes(input:Dynamic):Bool
-		return #if haxeon input is std.bytes.Bytes #else Std.isOfType(input, haxe.io.Bytes) #end;
+		return #if haxeon input is std.bytes.Bytes #else (input is haxe.io.Bytes) #end;
 
 	/** An `I32` read as unsigned, zero-extended, or an `I64` as it is. */
 	static function unsignedWide(input:Dynamic, type:IrType):haxe.Int64
@@ -755,7 +754,7 @@ class IrInterpreter {
 		return input is Int || input is Float;
 
 	function closureView(input:Dynamic, type:IrType):InterpClosure {
-		if (!Std.isOfType(input, InterpClosure))
+		if (!(input is InterpClosure))
 			throw "Cannot cast to a function";
 		var source:InterpClosure = cast input;
 		if (IrVerifier.sameType(source.type, type))
@@ -824,7 +823,7 @@ class IrInterpreter {
 	function checkArrayCast(input:Dynamic, element:IrType):Dynamic {
 		if (input == null)
 			return null;
-		if (!Std.isOfType(input, InterpArray))
+		if (!(input is InterpArray))
 			throw "Cannot cast to Array";
 		var array:InterpArray = cast input;
 		if (Type.enumEq(element, Dyn) || IrVerifier.sameType(element, array.elementType))
@@ -853,13 +852,13 @@ class IrInterpreter {
 			case F64: (input is Float && !(input is Int));
 			case Bool: input is Bool;
 			case I64: isInt64(input);
-			case Bytes: Std.isOfType(input, String);
+			case Bytes: (input is String);
 			case ManagedBytes: isBytes(input);
 			case Obj(name): objectIsOfType(input, name);
 			case Virtual(name): objectImplements(input, name);
-			case Enum(name): Std.isOfType(input, InterpEnum) && cast(input, InterpEnum).type == name;
-			case Array(_): Std.isOfType(input, InterpArray);
-			case Function(_, _): Std.isOfType(input, InterpClosure)
+			case Enum(name): (input is InterpEnum) && cast(input, InterpEnum).type == name;
+			case Array(_): (input is InterpArray);
+			case Function(_, _): (input is InterpClosure)
 				&& IrVerifier.sameType(cast(input, InterpClosure).type, type);
 			default: false;
 		};

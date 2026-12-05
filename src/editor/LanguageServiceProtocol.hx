@@ -191,19 +191,19 @@ class LanguageServiceProtocol {
 	}
 
 	static function key(value:Dynamic):String
-		return value == null ? "null" : Std.isOfType(value, String) ? "string:" + cast(value,
+		return value == null ? "null" : (value is String) ? "string:" + cast(value,
 			String) : "value:" + Json.stringify(value);
 
 	static function requiredString(request:Dynamic, name:String):String {
 		var value:Dynamic = Reflect.field(request, name);
-		if (value == null || !Std.isOfType(value, String))
+		if (value == null || !(value is String))
 			throw new InternalError('Request field "$name" must be a string');
 		return cast value;
 	}
 
 	static function requiredInt(request:Dynamic, name:String):Int {
 		var value:Dynamic = Reflect.field(request, name);
-		if (value == null || !Std.isOfType(value, Int))
+		if (value == null || !(value is Int))
 			throw new InternalError('Request field "$name" must be an integer');
 		return cast value;
 	}

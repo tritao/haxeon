@@ -60,7 +60,7 @@ class LspDocument {
 					throw new InternalError("LSP document change range is reversed");
 				var rawLength:Dynamic = Reflect.field(change, "rangeLength");
 				if (rawLength != null) {
-					if (!Std.isOfType(rawLength, Int) || rawLength < 0)
+					if (!(rawLength is Int) || rawLength < 0)
 						throw new InternalError('Field "rangeLength" must be a non-negative integer');
 					var replaced = view.snapshot.slice(startOffset, endOffset);
 					if (rawLength != utf16Length(replaced, 0, replaced.length))
@@ -82,14 +82,14 @@ class LspDocument {
 			throw new InternalError('Missing field "$name"');
 		var line:Dynamic = Reflect.field(position, "line"),
 			character:Dynamic = Reflect.field(position, "character");
-		if (!Std.isOfType(line, Int) || !Std.isOfType(character, Int))
+		if (!(line is Int) || !(character is Int))
 			throw new InternalError("LSP positions require integer line and character fields");
 		return {line: cast line, character: cast character};
 	}
 
 	static function stringField(value:Dynamic, name:String):String {
 		var field:Dynamic = Reflect.field(value, name);
-		if (!Std.isOfType(field, String))
+		if (!(field is String))
 			throw new InternalError('Field "$name" must be a string');
 		return cast field;
 	}

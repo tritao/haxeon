@@ -55,15 +55,15 @@ class TomlPrinter {
 	}
 
 	function write(value:Dynamic):Void {
-		if (Std.isOfType(value, String))
+		if (value is String)
 			string(value);
-		else if (Std.isOfType(value, Bool))
+		else if (value is Bool)
 			output.add(value ? "true" : "false");
-		else if (Std.isOfType(value, TomlDateTime))
+		else if (value is TomlDateTime)
 			output.add((value:TomlDateTime).text);
-		else if (Std.isOfType(value, Int) || Std.isOfType(value, Float))
+		else if ((value is Int) || (value is Float))
 			output.add(number(value));
-		else if (Std.isOfType(value, Array)) {
+		else if (value is Array) {
 			var items:Array<Dynamic> = value;
 			output.add("[");
 			for (index in 0...items.length) {
@@ -98,7 +98,7 @@ class TomlPrinter {
 		if (!Math.isFinite(value))
 			return value > 0 ? "inf" : "-inf";
 		if (Math.ffloor(value) == value && Math.abs(value) <= 9007199254740992.0
-			&& (Std.isOfType(value, Int) || Math.abs(value) > 2147483647.0))
+			&& ((value is Int) || Math.abs(value) > 2147483647.0))
 			return (value < 0 ? "-" : "") + integerDigits(Math.abs(value));
 		var text = Std.string(value);
 		return text.indexOf(".") >= 0 || text.indexOf("e") >= 0 || text.indexOf("E") >= 0 ? text : text + ".0";
@@ -173,6 +173,6 @@ class TomlPrinter {
 	}
 
 	static function isTable(value:Dynamic):Bool
-		return value != null && Reflect.isObject(value) && !Std.isOfType(value, String) && !Std.isOfType(value, Array)
-			&& !Std.isOfType(value, TomlDateTime);
+		return value != null && Reflect.isObject(value) && !(value is String) && !(value is Array)
+			&& !(value is TomlDateTime);
 }

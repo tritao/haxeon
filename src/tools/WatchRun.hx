@@ -552,7 +552,7 @@ class WatchRun {
 	static function publication(output:String):Null<{revision:Int, reloadReasons:Array<String>}> {
 		try {
 			var value:Dynamic = Json.parse(File.getContent(output + ".live.patch.json"));
-			if (!Std.isOfType(value.revision, Int))
+			if (!(value.revision is Int))
 				return null;
 			var reasons:Null<Array<Dynamic>> = value.reloadReasons;
 			function describe(reason:Dynamic):String {

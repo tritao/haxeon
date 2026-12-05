@@ -43,7 +43,7 @@ class PackageCompatibility {
 	public static function parse(raw:Dynamic, path:String):PackageCompatibility {
 		if (raw == null)
 			return new PackageCompatibility();
-		if (!Reflect.isObject(raw) || Std.isOfType(raw, Array))
+		if (!Reflect.isObject(raw) || (raw is Array))
 			throw new InternalError('$path "compatibility" must be an object');
 		var haxeon = optionalString(raw, "haxeon", path),
 			targets = stringArray(raw, "targets", path),
@@ -129,7 +129,7 @@ class PackageCompatibility {
 		var value:Dynamic = Reflect.field(raw, field);
 		if (value == null)
 			return null;
-		if (!Std.isOfType(value, String) || (cast value:String).length == 0)
+		if (!(value is String) || (cast value:String).length == 0)
 			throw new InternalError('$path "$field" must be a non-empty string');
 		return cast value;
 	}
@@ -138,11 +138,11 @@ class PackageCompatibility {
 		var value:Dynamic = Reflect.field(raw, field);
 		if (value == null)
 			return [];
-		if (!Std.isOfType(value, Array))
+		if (!(value is Array))
 			throw new InternalError('$path "$field" must be an array of strings');
 		var result:Array<String> = [];
 		for (item in (cast value:Array<Dynamic>)) {
-			if (!Std.isOfType(item, String) || (cast item:String).length == 0)
+			if (!(item is String) || (cast item:String).length == 0)
 				throw new InternalError('$path "$field" must contain only non-empty strings');
 			result.push(cast item);
 		}

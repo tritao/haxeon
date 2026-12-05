@@ -390,8 +390,8 @@ class PackageManifest {
 	}
 
 	static function sameValue(json:Dynamic, toml:Dynamic):Bool {
-		if (Std.isOfType(json, Array)) {
-			if (!Std.isOfType(toml, Array))
+		if (json is Array) {
+			if (!(toml is Array))
 				return false;
 			var left:Array<Dynamic> = json, right:Array<Dynamic> = toml;
 			if (left.length != right.length)
@@ -401,8 +401,8 @@ class PackageManifest {
 					return false;
 			return true;
 		}
-		if (isObject(json) && !Std.isOfType(json, String)) {
-			if (!isObject(toml) || Std.isOfType(toml, String))
+		if (isObject(json) && !(json is String)) {
+			if (!isObject(toml) || (toml is String))
 				return false;
 			var fields = [for (field in Reflect.fields(json)) if (Reflect.field(json, field) != null) field];
 			if (fields.length != Reflect.fields(toml).length)
@@ -459,7 +459,7 @@ class PackageManifest {
 				var dependency:Dynamic = Reflect.field(rawDependencies, name),
 					dependencyPath = '$path dependency "$name"',
 					source = PackageSourceCodec.parse(dependency, name, dependencyPath),
-					platforms = Std.isOfType(dependency, String) ? [] : stringArray(dependency, "platforms",
+					platforms = (dependency is String) ? [] : stringArray(dependency, "platforms",
 						dependencyPath, []);
 				for (platform in platforms)
 					if (!AppManifest.PLATFORMS.contains(platform))
@@ -560,7 +560,7 @@ class PackageManifest {
 			== compiler.WarningRule.ALL ? 1 : Reflect.compare(left, right));
 		for (name in names) {
 			var levelText:Dynamic = Reflect.field(value, name),
-				level = Std.isOfType(levelText, String) ? compiler.WarningRule.WarningLevel.parse(levelText) : null;
+				level = (levelText is String) ? compiler.WarningRule.WarningLevel.parse(levelText) : null;
 			if (compiler.WarningRule.NAMES.indexOf(name) < 0)
 				throw new UsageError('$path "warnings" names no warning "$name"; the names are '
 					+ compiler.WarningRule.NAMES.join(", "));
@@ -577,7 +577,7 @@ class PackageManifest {
 		var value:Dynamic = Reflect.field(raw, "publish");
 		if (value == null)
 			return new PublishManifest(true);
-		if (Std.isOfType(value, Bool)) {
+		if (value is Bool) {
 			if (value)
 				throw new UsageError('$path "publish" is false or a table; leave it out to publish the package');
 			return new PublishManifest(false);
@@ -609,7 +609,7 @@ class PackageManifest {
 			for (name in Reflect.fields(entries)) {
 				var entry:Dynamic = Reflect.field(entries, name),
 					patchPath:Dynamic = isObject(entry) ? Reflect.field(entry, "path") : null;
-				if (!Std.isOfType(patchPath, String) || Reflect.fields(entry).length != 1)
+				if (!(patchPath is String) || Reflect.fields(entry).length != 1)
 					throw new UsageError('$path "patch.$registry.$name" must be { path = "DIRECTORY" }');
 				patched.set(name, patchPath);
 			}
@@ -635,7 +635,7 @@ class PackageManifest {
 			if (AppManifest.PLATFORMS.indexOf(platform) < 0)
 				throw new UsageError('$path "app.platforms" names "$platform"; the platforms are ${AppManifest.PLATFORMS.join(", ")}');
 		var icon:Dynamic = Reflect.field(app, "icon");
-		if (icon != null && !Std.isOfType(icon, String))
+		if (icon != null && !(icon is String))
 			throw new UsageError('$path "app.icon" must be a path');
 		return new AppManifest(optionalString(app, "name", packageName, path), id,
 			optionalString(app, "version", "1.0.0", path),
@@ -690,7 +690,7 @@ class PackageManifest {
 		var value:Dynamic = Reflect.field(raw, "nullSafety");
 		if (value == null)
 			return NullSafetyMode.Off;
-		var mode = Std.isOfType(value, String)
+		var mode = (value is String)
 			&& NULL_SAFETY_VALUES.indexOf(value) >= 0 ? NullSafetyMode.parse(value) : null;
 		if (mode == null)
 			throw new InternalError('$path "nullSafety" must be one of '
@@ -703,7 +703,7 @@ class PackageManifest {
 		var value:Dynamic = Reflect.field(raw, "closureParameters");
 		if (value == null)
 			return ClosureParameters.Escaping;
-		var parsed = Std.isOfType(value, String) ? ClosureParameters.parse(value) : null;
+		var parsed = (value is String) ? ClosureParameters.parse(value) : null;
 		if (parsed == null)
 			throw new InternalError('$path "closureParameters" must be "escaping" or "borrowed"');
 		return parsed;
@@ -729,7 +729,7 @@ class PackageManifest {
 		if (imports != "blocking" && imports != "none")
 			throw new InternalError('$path "instrument.boundary.imports" must be "blocking" or "none"');
 		var minCall:Dynamic = Reflect.field(data, "minCallMicros");
-		if (minCall != null && (!Std.isOfType(minCall, Float) || (minCall:Float) < 0 || (minCall:Float) > 4000000))
+		if (minCall != null && (!(minCall is Float) || (minCall:Float) < 0 || (minCall:Float) > 4000000))
 			throw new InternalError('$path "instrument.minCallMicros" must be a number from 0 to 4000000');
 		return new InstrumentManifest(stringArray(haxe, "include", context, ["*"]),
 			stringArray(haxe, "exclude", context, []),
@@ -742,10 +742,10 @@ class PackageManifest {
 
 	/** Whether `value` is a table: `Reflect.isObject` is true of a string and an array too. */
 	static function isObject(value:Dynamic):Bool
-		return value != null && Reflect.isObject(value) && !Std.isOfType(value, Array) && !Std.isOfType(value, String);
+		return value != null && Reflect.isObject(value) && !(value is Array) && !(value is String);
 
 	static function requiredValueString(value:Dynamic, field:String, path:String):String {
-		if (!Std.isOfType(value, String) || (cast value:String).length == 0)
+		if (!(value is String) || (cast value:String).length == 0)
 			throw new InternalError('$path requires a non-empty "$field" string');
 		return cast value;
 	}
@@ -772,7 +772,7 @@ class PackageManifest {
 		var value:Dynamic = Reflect.field(raw, field);
 		if (value == null)
 			return fallback;
-		if (!Std.isOfType(value, Bool))
+		if (!(value is Bool))
 			throw new InternalError('$path "$field" must be a boolean');
 		return cast value;
 	}
@@ -813,11 +813,11 @@ class PackageManifest {
 		var value:Dynamic = Reflect.field(ffiData, "interfaces");
 		if (value == null)
 			return [];
-		if (!Std.isOfType(value, Array))
+		if (!(value is Array))
 			throw new InternalError('$path "ffi.interfaces" must be an array');
 		var result:Array<FfiInterfaceEntry> = [];
 		for (item in (cast value:Array<Dynamic>)) {
-			if (Std.isOfType(item, String)) {
+			if (item is String) {
 				result.push({path: item, platforms: []});
 				continue;
 			}
@@ -840,7 +840,7 @@ class PackageManifest {
 		var value:Dynamic = Reflect.field(raw, field);
 		if (value == null)
 			return fallback.copy();
-		if (!Std.isOfType(value, Array))
+		if (!(value is Array))
 			throw new InternalError('$path "$field" must be an array of strings');
 		var result:Array<String> = [];
 		for (item in (cast value:Array<Dynamic>))

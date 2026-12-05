@@ -363,7 +363,7 @@ class LspDispatcher {
 		try {
 			var parsed:Dynamic = Json.parse(message),
 				method:Dynamic = Reflect.field(parsed, "method");
-			return Std.isOfType(method, String) ? cast method : null;
+			return (method is String) ? cast method : null;
 		} catch (_:Dynamic) {
 			return null;
 		}

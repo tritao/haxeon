@@ -195,7 +195,7 @@ class CompilerServer {
 					else
 						try {
 							var failed = request;
-							if (Std.isOfType(error, CompileError) && failed != null) {
+							if ((error is CompileError) && failed != null) {
 								var failure:CompileError = cast error;
 								send(client, Diagnostics(new DiagnosticPrinter(failed,
 									session.sourcePlaces).errors(failure.diagnostics)));

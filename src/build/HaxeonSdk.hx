@@ -52,7 +52,7 @@ class HaxeonSdk {
 	/** A top-level string of the SDK's manifest (`version`, `source`, a release's `commit`, ...), or null when it has none. */
 	public static function field(home:String, name:String):Null<String> {
 		var value:Dynamic = Reflect.field(manifest(home), name);
-		return Std.isOfType(value, String) ? value : null;
+		return (value is String) ? value : null;
 	}
 
 	/** The checkout the SDK was built from (the manifest's `source`), or null for a release. */
@@ -116,7 +116,7 @@ class HaxeonSdk {
 	static function root(home:String, name:String):Null<String> {
 		var roots:Dynamic = Reflect.field(manifest(home), "roots"),
 			path:Dynamic = roots == null ? null : Reflect.field(roots, name);
-		if (!Std.isOfType(path, String))
+		if (!(path is String))
 			return null;
 		return Path.normalize(Path.isAbsolute(path) ? path : Path.join([home, path]));
 	}

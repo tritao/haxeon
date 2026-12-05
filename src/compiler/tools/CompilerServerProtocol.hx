@@ -85,13 +85,13 @@ class CompilerServerProtocol {
 	/** The state a rendezvous file holds, or null when it does not describe a server a client can reach. */
 	public static function decodeState(text:String):Null<CompilerServerState> {
 		var value:Dynamic = try Json.parse(text) catch (_:Dynamic) null;
-		if (value == null || !Std.isOfType(value.port, Int) || !Std.isOfType(value.token, String))
+		if (value == null || !(value.port is Int) || !(value.token is String))
 			return null;
 		var port:Int = value.port, token:String = value.token;
 		if (port <= 0 || port > 65535 || token.length != 64)
 			return null;
-		var pid:Null<Int> = Std.isOfType(value.pid, Int) ? value.pid : null,
-			idleSeconds:Float = Std.isOfType(value.idleSeconds, Float) ? value.idleSeconds : 0;
+		var pid:Null<Int> = (value.pid is Int) ? value.pid : null,
+			idleSeconds:Float = (value.idleSeconds is Float) ? value.idleSeconds : 0;
 		return {
 			port: port,
 			token: token,
@@ -133,7 +133,7 @@ class CompilerServerProtocol {
 			throw new InternalError("Invalid compiler request: no arguments");
 		var arguments:Array<String> = [];
 		for (item in items) {
-			if (!Std.isOfType(item, String))
+			if (!(item is String))
 				throw new InternalError("Invalid compiler request: an argument is not a string");
 			arguments.push(item);
 		}

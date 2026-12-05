@@ -110,7 +110,7 @@ class AnalysisTransaction {
 			// A typing that recovered from failed bodies indexed the ones that typed (`FrontendCompilation.indexRecoveredTyping`):
 			// a module the failed candidate parsed keeps that index as its recovered state, which the editor reads until the
 			// next analysis, so it need not guess from syntax.
-			if (Std.isOfType(error, TypingFailure)) {
+			if (error is TypingFailure) {
 				var failure:TypingFailure = cast error;
 				for (name => candidateState in candidate.modules) {
 					var state = compiler.modules.get(name),

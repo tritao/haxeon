@@ -154,7 +154,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			if (types != null)
 				types.endTyping();
 			// A failure after the bodies were typed carries them already; any other comes with the errors recovered before it.
-			if (Std.isOfType(error, TypingFailure))
+			if (error is TypingFailure)
 				throw error;
 			throw session.withRecovered(error);
 		}

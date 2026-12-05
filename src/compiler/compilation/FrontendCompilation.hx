@@ -765,7 +765,7 @@ class FrontendCompilation {
 					if (state.source.path == diagnostic.span.file.path)
 						context.state.writableState(name, build.rollbackModules).diagnostics.push(diagnostic);
 				}
-			if (build.indexSemantics && Std.isOfType(error, TypingFailure)) {
+			if (build.indexSemantics && (error is TypingFailure)) {
 				var failure:TypingFailure = cast error;
 				indexRecoveredTyping(build, failure);
 				for (module in build.reindexedModules.keys())

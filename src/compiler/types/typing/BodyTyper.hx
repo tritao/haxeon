@@ -899,7 +899,7 @@ class BodyTyper implements BodyTyping {
 				typeStatementRange(statements, statementIndex, statementIndex + 1, scope, result, output)
 			catch (error:CompileError) {
 				var statement = statements[statementIndex];
-				var cycle = Std.isOfType(error, DeclarationTypeTable.DeclarationCycle);
+				var cycle = (error is DeclarationTypeTable.DeclarationCycle);
 				if (cycle || !continuesAfterFailure(statement))
 					throw failed == null || cycle ? error : new CompileError(failed[0],
 						failed.slice(1).concat(error.diagnostics));

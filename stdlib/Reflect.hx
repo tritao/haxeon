@@ -39,20 +39,20 @@ function reflectCompare(left:Dynamic, right:Dynamic):Int {
 		return right == null ? 0 : -1;
 	if (right == null)
 		return 1;
-	if (Std.isOfType(left, String) || Std.isOfType(right, String)) {
-		if (!Std.isOfType(left, String) || !Std.isOfType(right, String))
+	if ((left is String) || (right is String)) {
+		if (!(left is String) || !(right is String))
 			return DynamicOrder.INVALID;
 		// Typed as strings, Reflect.compare lowers to the bytewise string comparison intrinsic.
 		var leftText:String = left, rightText:String = right;
 		var order = Reflect.compare(leftText, rightText);
 		return order < 0 ? -1 : order > 0 ? 1 : 0;
 	}
-	if (Std.isOfType(left, Int) && Std.isOfType(right, Int)) {
+	if ((left is Int) && (right is Int)) {
 		var leftValue:Int = left, rightValue:Int = right;
 		return leftValue == rightValue ? 0 : leftValue > rightValue ? 1 : -1;
 	}
-	var leftNumber = Std.isOfType(left, Int) || Std.isOfType(left, Float),
-		rightNumber = Std.isOfType(right, Int) || Std.isOfType(right, Float);
+	var leftNumber = (left is Int) || (left is Float),
+		rightNumber = (right is Int) || (right is Float);
 	if (leftNumber || rightNumber) {
 		if (!leftNumber || !rightNumber)
 			return DynamicOrder.INVALID;
@@ -60,8 +60,8 @@ function reflectCompare(left:Dynamic, right:Dynamic):Int {
 		return leftValue == rightValue ? 0 : leftValue > rightValue ? 1 : leftValue < rightValue
 			? -1 : DynamicOrder.INVALID;
 	}
-	if (Std.isOfType(left, Bool) || Std.isOfType(right, Bool)) {
-		if (!Std.isOfType(left, Bool) || !Std.isOfType(right, Bool))
+	if ((left is Bool) || (right is Bool)) {
+		if (!(left is Bool) || !(right is Bool))
 			return DynamicOrder.INVALID;
 		var leftValue:Bool = left, rightValue:Bool = right;
 		return leftValue == rightValue ? 0 : leftValue ? 1 : -1;
@@ -71,7 +71,7 @@ function reflectCompare(left:Dynamic, right:Dynamic):Int {
 
 /** A boxed Int or Float as a Float; Wasm boxes keep the two kinds apart. */
 function numberValue(value:Dynamic):Float {
-	if (Std.isOfType(value, Int)) {
+	if (value is Int) {
 		var integer:Int = value;
 		return integer;
 	}

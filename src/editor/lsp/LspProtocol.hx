@@ -274,7 +274,7 @@ class LspProtocol {
 		if (settings != null && Reflect.hasField(settings, "haxeon"))
 			selected = Reflect.field(settings, "haxeon");
 		var id:Dynamic = selected == null ? null : Reflect.field(selected, "configuration");
-		if (id != null && !Std.isOfType(id, String))
+		if (id != null && !(id is String))
 			return [
 				notification("window/showMessage", {
 					type: 1,
@@ -372,7 +372,7 @@ class LspProtocol {
 			command = requiredString(params, "command"),
 			rawArguments:Dynamic = Reflect.field(params, "arguments"),
 			arguments:Array<Dynamic> = rawArguments == null ? [] : cast rawArguments;
-		if (!Std.isOfType(arguments, Array))
+		if (!(arguments is Array))
 			throw new InternalError('Field "arguments" must be an array');
 		if (!StringTools.startsWith(command, "haxeon.profiler."))
 			throw new LspRequestError(-32602, 'Unsupported command "$command"');
@@ -389,7 +389,7 @@ class LspProtocol {
 			document = documents.open(uri, version, requiredString(textDocument, "text"));
 		else {
 			var rawChanges:Dynamic = required(params, "contentChanges");
-			if (!Std.isOfType(rawChanges, Array))
+			if (!(rawChanges is Array))
 				throw new LspRequestError(-32602, 'Field "contentChanges" must be an array');
 			document = documents.applyChanges(uri, version, cast rawChanges);
 		}
@@ -606,7 +606,7 @@ class LspProtocol {
 		if (state == null || state.source.text != document.source)
 			throw new LspRequestError(-32801, "Diagnostic snapshot does not match the current document version");
 		var previous:Dynamic = Reflect.field(required(request, "params"), "previousResultId");
-		if (previous != null && !Std.isOfType(previous, String))
+		if (previous != null && !(previous is String))
 			throw new LspRequestError(-32602, 'Field "previousResultId" must be a string');
 		return diagnosticReport(document.uri, document.version, diagnosticContext(document.path), state.diagnostics,
 			cast previous);
@@ -617,7 +617,7 @@ class LspProtocol {
 			rawPrevious:Dynamic = Reflect.field(params, "previousResultIds"),
 			previous:Map<String, String> = [];
 		if (rawPrevious != null) {
-			if (!Std.isOfType(rawPrevious, Array))
+			if (!(rawPrevious is Array))
 				throw new LspRequestError(-32602, 'Field "previousResultIds" must be an array');
 			for (item in cast(rawPrevious, Array<Dynamic>))
 				previous.set(requiredString(item, "uri"), requiredString(item, "value"));
@@ -770,7 +770,7 @@ class LspProtocol {
 			identity = requiredString(data, "identity"),
 			revision = requiredInt(data, "revision"),
 			importPath:Dynamic = Reflect.field(data, "importPath");
-		if (importPath != null && !Std.isOfType(importPath, String))
+		if (importPath != null && !(importPath is String))
 			throw new LspRequestError(-32602, "Invalid completion import path");
 		token.check();
 		var resolved = service.resolveCompletion(compilerPath(document), identity, revision, cast importPath);
@@ -1351,7 +1351,7 @@ class LspProtocol {
 		return requiredString(required(required(request, "params"), "textDocument"), "uri");
 
 	static function workspaceFolderUris(raw:Dynamic):Array<String> {
-		if (!Std.isOfType(raw, Array))
+		if (!(raw is Array))
 			throw new LspRequestError(-32602, "Workspace folder changes must be arrays");
 		return [for (folder in cast(raw, Array<Dynamic>)) requiredString(folder, "uri")];
 	}
@@ -1415,7 +1415,7 @@ class LspProtocol {
 	}
 
 	function serverResponse(id:Dynamic):Array<String> {
-		if (!Std.isOfType(id, String))
+		if (!(id is String))
 			return [];
 		var key:String = cast id, feature = refreshByRequest.get(key);
 		if (feature == null)
@@ -1574,14 +1574,14 @@ class LspProtocol {
 
 	static function requiredString(value:Dynamic, name:String):String {
 		var field = required(value, name);
-		if (!Std.isOfType(field, String))
+		if (!(field is String))
 			throw new InternalError('Field "$name" must be a string');
 		return cast field;
 	}
 
 	static function requiredInt(value:Dynamic, name:String):Int {
 		var field = required(value, name);
-		if (!Std.isOfType(field, Int))
+		if (!(field is Int))
 			throw new InternalError('Field "$name" must be an integer');
 		return cast field;
 	}

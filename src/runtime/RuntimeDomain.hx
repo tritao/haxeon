@@ -93,7 +93,7 @@ class RuntimeDomain {
 		var candidate = new OwnedGeneration(plugin, module),
 			state:Null<Bytes> = null;
 		try {
-			if (Std.isOfType(previous.plugin, ReloadablePlugin))
+			if (previous.plugin is ReloadablePlugin)
 				state = copyState(cast(previous.plugin, ReloadablePlugin).saveState());
 		} catch (error:haxe.Exception) {
 			tryDisposeInactive(candidate);
@@ -110,7 +110,7 @@ class RuntimeDomain {
 		try {
 			plugin.activate();
 			candidate.activation = GenerationActive;
-			if (state != null && Std.isOfType(plugin, ReloadablePlugin))
+			if (state != null && (plugin is ReloadablePlugin))
 				cast(plugin, ReloadablePlugin).restoreState(state);
 		} catch (error:haxe.Exception) {
 			if (!deactivateForRetirement(candidate)) {

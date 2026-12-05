@@ -134,7 +134,7 @@ class HeapInspector {
 		if (artifacts == null)
 			throw new InternalError("Capture manifest has no artifacts");
 		var relative:Dynamic = Reflect.field(artifacts, name);
-		if (!Std.isOfType(relative, String) || relative == "" || Path.isAbsolute(relative)
+		if (!(relative is String) || relative == "" || Path.isAbsolute(relative)
 			|| relative.indexOf("..") >= 0)
 			throw new InternalError('Capture manifest has no valid $name artifact');
 		return Path.join([directory, relative]);

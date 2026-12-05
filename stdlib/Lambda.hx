@@ -26,7 +26,7 @@ class Lambda {
 
 	/** The number of values, or of those `predicate` accepts. */
 	public static function count<T>(values:Iterable<T>, ?predicate:T->Bool):Int {
-		if (predicate == null && Std.isOfType(values, Array))
+		if (predicate == null && (values is Array))
 			return (cast(values, Array<T>)).length;
 		var total = 0;
 		for (value in values)
