@@ -368,9 +368,11 @@ class TextField implements View {
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
 		var identity = new StyleIdentity("text-field", key, key, classes, ["text-field"]);
 		var computed = context.resolveStyled(id, identity, style, authored, null);
-		if (textColor != null) computed.setColor(StyleProperty.TextColor,
-			textColor,
-			new StyleSource("local", "text-field", -1, "local"));
+		if (textColor != null) {
+			var edited = computed.edit();
+			edited.setColor(StyleProperty.TextColor, textColor, new StyleSource("local", "text-field", -1, "local"));
+			computed = edited.build();
+		}
 		var nodeStyle = computed.toNodeStyle();
 		// Accessories sit in a row with the text, centred across it.
 		if (leading != null || trailing != null) {

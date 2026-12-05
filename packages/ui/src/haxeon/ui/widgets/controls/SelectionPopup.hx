@@ -107,19 +107,23 @@ internal class SelectionPopup implements View {
 		dropdownStyle.childGap = 2.0;
 		dropdownStyle.radiusTopLeft = dropdownStyle.radiusTopRight = 5.0;
 		dropdownStyle.radiusBottomLeft = dropdownStyle.radiusBottomRight = 5.0;
-		var dropdown = context.styled(dropdownId, LayoutVisualKind.Custom,
-			new StyleIdentity("selection-popup", "options", "options", null, ["selection-popup"]), dropdownStyle);
-		dropdown.layout.anchor = new LayoutAnchor(target: Node(trigger.value), side: AnchorSide.Below, gap: 4.0,
-			flip: true,
-			margin: edge, matchAnchor: true, limitToRoom: true);
-		var dropdownComputed = dropdown.computedStyle;
-		var popupDecorations = dropdownComputed.getDecorations();
+		var dropdownIdentity = new StyleIdentity("selection-popup", "options", "options", null, ["selection-popup"]);
+		var dropdownComputed = context.resolveStyled(dropdownId, dropdownIdentity, dropdownStyle);
+		var popupDecorations = dropdownComputed.getDecorationsReadOnly();
 		var popupDecorationSource = dropdownComputed.source(StyleProperty.Decorations);
 		if ((popupDecorations == null || popupDecorations.decorations.length == 0)
 			&& popupDecorationSource != null && popupDecorationSource.stylesheet == "framework"
-			&& popupDecorationSource.selector == "default")
-			dropdownComputed.setDecorations(DecorationChain.of([new ShadowDecoration()]),
+			&& popupDecorationSource.selector == "default") {
+			var edited = dropdownComputed.edit();
+			edited.setDecorations(DecorationChain.of([new ShadowDecoration()]),
 				new StyleSource("framework", "selection-popup", -1, "default"));
+			dropdownComputed = edited.build();
+		}
+		var dropdown = context.createResolvedNode(dropdownId, LayoutVisualKind.Custom, dropdownComputed.toNodeStyle());
+		context.applyStyled(dropdown, dropdownIdentity, dropdownComputed);
+		dropdown.layout.anchor = new LayoutAnchor(target: Node(trigger.value), side: AnchorSide.Below, gap: 4.0,
+			flip: true,
+			margin: edge, matchAnchor: true, limitToRoom: true);
 		dropdown.onPaint((canvas, geometry) -> {
 			canvas.fillRectIfPositive(new Rect(0.0, 0.0, geometry.width, geometry.height),
 				context.theme.tokens.surface);

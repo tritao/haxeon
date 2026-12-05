@@ -69,10 +69,11 @@ internal class StyleResolver {
 
 	public function new(?scheduler:AnimationScheduler) {
 		frameworkSource = new StyleSource("framework", "default", -1, "framework");
-		defaultStyle = new ComputedStyle();
+		var defaultBuilder = new StyleBuilder();
 		var defaults = StyleValue.defaults();
 		for (property in StyleProperty.all())
-			defaultStyle.setDeclaration(defaults[property.slot], frameworkSource);
+			defaultBuilder.setDeclaration(defaults[property.slot], frameworkSource);
+		defaultStyle = defaultBuilder.build();
 		this.scheduler = scheduler;
 		animatedValues = new Map();
 		targets = new Map();
@@ -155,7 +156,7 @@ internal class StyleResolver {
 				for (entry in bucket)
 					if (entry.matches(target, target.states, parentInheritedKey, localStyleKey, localTextColor)) {
 						cacheHitCount++;
-						return entry.style.fork();
+						return entry.style;
 					}
 			cacheMissCount++;
 		}
@@ -164,7 +165,7 @@ internal class StyleResolver {
 			cacheEntryCount = 0;
 		}
 
-		var result = new ComputedStyle(defaultStyle);
+		var result = defaultStyle.edit();
 
 		if (parent != null)
 			for (property in StyleProperty.all())
@@ -178,6 +179,7 @@ internal class StyleResolver {
 		applyLocal(result, local);
 		applyTransitions(result, target, theme, application);
 		if (localTextColor != null) result.setColor(StyleProperty.TextColor, localTextColor, LocalTextSource);
+		var style = result.build();
 		if (cacheable) {
 			var bucket = cache.get(cacheFingerprint);
 			if (bucket == null) {
@@ -185,10 +187,10 @@ internal class StyleResolver {
 				cache.set(cacheFingerprint, bucket);
 			}
 			bucket.push(new StyleResolverCacheEntry(target, target.states, parentInheritedKey, localStyleKey,
-				result.fork(), localTextColor));
+				style, localTextColor));
 			cacheEntryCount++;
 		}
-		return result;
+		return style;
 	}
 
 	function hasTransitions(theme:Null<StyleSheet>, application:Null<StyleSheet>):Bool
@@ -295,7 +297,7 @@ internal class StyleResolver {
 	}
 
 
-	function applySheet(result:ComputedStyle, target:StyleTarget, sheet:Null<StyleSheet>,
+	function applySheet(result:StyleBuilder, target:StyleTarget, sheet:Null<StyleSheet>,
 			stateRules:Bool, layer:String, environment:Null<StyleEnvironment>):Void {
 		if (sheet == null || sheet.isEmpty())
 			return;
@@ -322,7 +324,7 @@ internal class StyleResolver {
 	public static var localFieldsHandled(default, null):Int = 0;
 
 	/** Applies the fields the widget's style assigned, over the theme's and stylesheet's rules. */
-	function applyLocal(result:ComputedStyle, local:Null<LayoutStyle>):Void {
+	function applyLocal(result:StyleBuilder, local:Null<LayoutStyle>):Void {
 		if (local == null)
 			return;
 		var source = LocalWidgetSource;
@@ -453,7 +455,7 @@ internal class StyleResolver {
 	}
 
 
-	function applyTransitions(result:ComputedStyle, target:StyleTarget,
+	function applyTransitions(result:StyleBuilder, target:StyleTarget,
 			theme:Null<StyleSheet>, application:Null<StyleSheet>):Void {
 		if (scheduler == null) return;
 		for (property in StyleProperty.all()) {

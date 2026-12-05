@@ -147,6 +147,7 @@ import haxeon.ui.theme.Theme;
 import haxeon.ui.theme.ThemeTokens;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.style.ComputedStyle;
+import haxeon.ui.style.StyleBuilder;
 import haxeon.ui.style.Decoration;
 import haxeon.ui.style.StyleResolver;
 import haxeon.ui.style.StyleProperty;
@@ -1772,16 +1773,17 @@ class FrameworkSmoke {
 		imageList.clear();
 		imageList.dispose();
 		image.dispose();
-		var shadowStyle = new ComputedStyle();
-		shadowStyle.setColor(StyleProperty.ShadowColor, Color.rgba(0.05, 0.08, 0.12, 0.7), null);
-		shadowStyle.setNumber(StyleProperty.ShadowOffsetX, 2.0, null);
-		shadowStyle.setNumber(StyleProperty.ShadowOffsetY, 3.0, null);
-		shadowStyle.setNumber(StyleProperty.ShadowBlur, 9.0, null);
-		shadowStyle.setNumber(StyleProperty.ShadowSpread, 2.0, null);
-		shadowStyle.setNumber(StyleProperty.RadiusTopLeft, 3.0, null);
-		shadowStyle.setNumber(StyleProperty.RadiusTopRight, 5.0, null);
-		shadowStyle.setNumber(StyleProperty.RadiusBottomRight, 7.0, null);
-		shadowStyle.setNumber(StyleProperty.RadiusBottomLeft, 9.0, null);
+		var shadowStyleBuilder = new StyleBuilder();
+		shadowStyleBuilder.setColor(StyleProperty.ShadowColor, Color.rgba(0.05, 0.08, 0.12, 0.7), null);
+		shadowStyleBuilder.setNumber(StyleProperty.ShadowOffsetX, 2.0, null);
+		shadowStyleBuilder.setNumber(StyleProperty.ShadowOffsetY, 3.0, null);
+		shadowStyleBuilder.setNumber(StyleProperty.ShadowBlur, 9.0, null);
+		shadowStyleBuilder.setNumber(StyleProperty.ShadowSpread, 2.0, null);
+		shadowStyleBuilder.setNumber(StyleProperty.RadiusTopLeft, 3.0, null);
+		shadowStyleBuilder.setNumber(StyleProperty.RadiusTopRight, 5.0, null);
+		shadowStyleBuilder.setNumber(StyleProperty.RadiusBottomRight, 7.0, null);
+		shadowStyleBuilder.setNumber(StyleProperty.RadiusBottomLeft, 9.0, null);
+		var shadowStyle = shadowStyleBuilder.build();
 		var shadowGeometry = new ResolvedLayoutItem(501,
 			1,
 			0.0,
@@ -3151,10 +3153,15 @@ class FrameworkSmoke {
 		if (cacheResolver.cacheMisses != 1 || cacheResolver.cacheHits != 1
 			|| cacheResolver.cachedStyleCount != 1
 			|| cachedSecond.getColor(StyleProperty.Background).red != 0.3) return 230;
-		var cachedAxisLayout = cachedSecond.copy().toNodeStyle();
+		if (cachedSecond != cachedFirst) throw "A cache hit must hand out the style the miss resolved";
+		var cachedAxisLayout = cachedSecond.toNodeStyle();
 		if (cachedAxisLayout.width.sizing != LayoutSizing.Grow || cachedAxisLayout.width.min != 100.0
 			|| cachedAxisLayout.width.max != 500.0 || cachedAxisLayout.width.growWeight != 3.0) return 236;
-		cachedFirst.setColor(StyleProperty.Background, Color.rgba(1.0, 0.0, 0.0, 1.0), null);
+		var cachedEdit = cachedFirst.edit();
+		cachedEdit.setColor(StyleProperty.Background, Color.rgba(1.0, 0.0, 0.0, 1.0), null);
+		if (cachedEdit.build().getColor(StyleProperty.Background).red != 1.0
+			|| cachedFirst.getColor(StyleProperty.Background).red != 0.3)
+			throw "An edit of a resolved style must leave the style as it is";
 		var cachedThird = cacheResolver.resolve(cacheTarget, null, null, cacheSheet);
 		if (cacheResolver.cacheHits != 2 || cachedThird.getColor(StyleProperty.Background).red != 0.3
 			|| cachedThird.getAxis(StyleProperty.Width).value != 0.0) return 231;
@@ -3179,7 +3186,7 @@ class FrameworkSmoke {
 		var sameColor = colorResolver.resolve(colorTarget, null, null, null, null, null, Color.rgba(1, 0, 0));
 		var coloredSource = colored.source(StyleProperty.TextColor);
 		if (coloredSource == null) throw "Missing local text provenance";
-		if (!colored.sharesValuesWith(sameColor) || colorResolver.cacheHits != 1 || coloredSource.selector != "text"
+		if (colored != sameColor || colorResolver.cacheHits != 1 || coloredSource.selector != "text"
 			|| coloredSource.layer != "local") throw "Local text color must retain cache sharing and provenance";
 		var blueStyle = colorResolver.resolve(colorTarget, null, null, null, null, null, blue);
 		var noColor = colorResolver.resolve(colorTarget);
@@ -3187,7 +3194,9 @@ class FrameworkSmoke {
 		if (noColorSource == null) throw "Missing framework text provenance";
 		if (blueStyle.getColor(StyleProperty.TextColor).blue != 1 || noColorSource.layer
 			!= "framework") throw "Text color variants and absent overrides must resolve independently";
-		colored.setColor(StyleProperty.TextColor, blue, null);
+		var coloredEdit = colored.edit();
+		coloredEdit.setColor(StyleProperty.TextColor, blue, null);
+		coloredEdit.build();
 		var redAgain = colorResolver.resolve(colorTarget, null, null, null, null, null, red);
 		if (redAgain.getColor(StyleProperty.TextColor).red
 			!= 1) throw "Mutating a returned colored style must preserve the cache";
@@ -3208,10 +3217,12 @@ class FrameworkSmoke {
 		var localAxisThird = localAxisResolver.resolve(localAxisTarget, null, null, null, localAxis);
 		if (localAxisResolver.cacheMisses != 3
 			|| localAxisThird.getAxis(StyleProperty.Width).growWeight != 4.0) return 239;
-		var axisBefore = new ComputedStyle();
-		axisBefore.setAxis(StyleProperty.Width, LayoutAxis.grow(100.0, 500.0, 3.0), null);
-		var axisAfter = new ComputedStyle();
-		axisAfter.setAxis(StyleProperty.Width, LayoutAxis.grow(100.0, 500.0, 4.0), null);
+		var axisBeforeBuilder = new StyleBuilder();
+		axisBeforeBuilder.setAxis(StyleProperty.Width, LayoutAxis.grow(100.0, 500.0, 3.0), null);
+		var axisBefore = axisBeforeBuilder.build();
+		var axisAfterBuilder = new StyleBuilder();
+		axisAfterBuilder.setAxis(StyleProperty.Width, LayoutAxis.grow(100.0, 500.0, 4.0), null);
+		var axisAfter = axisAfterBuilder.build();
 		if (!StyleDiff.compare(axisBefore, axisAfter).changed) return 240;
 		cacheSheet.rule(StyleSelector.widget("button"), [StyleValue.background(Color.rgba(0.6, 0.6, 0.6, 1.0))]);
 		var revised = cacheResolver.resolve(cacheTarget, null, null, cacheSheet);
@@ -3246,18 +3257,18 @@ class FrameworkSmoke {
 			replacementEnvironment);
 		if (environmentResolver.cacheMisses != 3
 			|| replacementEnvironmentStyle.getInsets(StyleProperty.Padding).left != 12.0) return 235;
-		var inherited = new ComputedStyle();
-		inherited.setColor(StyleProperty.TextColor, Color.rgba(0.7, 0.7, 0.7, 1.0), null);
+		var inheritedBuilder = new StyleBuilder();
+		inheritedBuilder.setColor(StyleProperty.TextColor, Color.rgba(0.7, 0.7, 0.7, 1.0), null);
+		var inherited = inheritedBuilder.build();
 		var inheritedChild = new StyleResolver().resolve(new StyleTarget("label"), inherited);
 		if (inheritedChild.getColor(StyleProperty.TextColor).red != 0.7) return 215;
 		var inheritedResolver = new StyleResolver();
 		var inheritedTarget = new StyleTarget("label", "inherited-cache-key");
-		var inheritedFork = inherited.fork();
-		var unchangedFork = inheritedFork.fork();
-		inheritedResolver.resolve(inheritedTarget, inheritedFork);
-		inheritedFork.setColor(StyleProperty.TextColor, Color.rgba(0.2, 0.2, 0.2, 1.0), null);
-		var changedInherited = inheritedResolver.resolve(inheritedTarget, inheritedFork);
-		var unchangedInherited = inheritedResolver.resolve(inheritedTarget, unchangedFork);
+		inheritedResolver.resolve(inheritedTarget, inherited);
+		var inheritedEdit = inherited.edit();
+		inheritedEdit.setColor(StyleProperty.TextColor, Color.rgba(0.2, 0.2, 0.2, 1.0), null);
+		var changedInherited = inheritedResolver.resolve(inheritedTarget, inheritedEdit.build());
+		var unchangedInherited = inheritedResolver.resolve(inheritedTarget, inherited);
 		if (changedInherited.getColor(StyleProperty.TextColor).red != 0.2
 			|| unchangedInherited.getColor(StyleProperty.TextColor).red != 0.7
 			|| inheritedResolver.cacheMisses != 2 || inheritedResolver.cacheHits != 1) return 268;
@@ -3413,10 +3424,12 @@ class FrameworkSmoke {
 		if (!effectComputed.getEffects(StyleProperty.Effects).isEqual(effectChain)
 			|| effectsSource == null || effectsSource.stylesheet != "EffectSheet"
 			|| backdropSource == null || !effectComputed.has(StyleProperty.BackdropEffects)) return 243;
-		var emptyEffects = new ComputedStyle();
-		emptyEffects.setEffects(StyleProperty.Effects, EffectChain.empty(), null);
-		var changedEffects = new ComputedStyle();
-		changedEffects.setEffects(StyleProperty.Effects, effectChain, null);
+		var emptyEffectsBuilder = new StyleBuilder();
+		emptyEffectsBuilder.setEffects(StyleProperty.Effects, EffectChain.empty(), null);
+		var emptyEffects = emptyEffectsBuilder.build();
+		var changedEffectsBuilder = new StyleBuilder();
+		changedEffectsBuilder.setEffects(StyleProperty.Effects, effectChain, null);
+		var changedEffects = changedEffectsBuilder.build();
 		var effectsDiff = StyleDiff.compare(emptyEffects, changedEffects);
 		var effectDescription = "";
 		for (entry in effectComputed.entries()) if (entry.name == "effects") effectDescription = entry.describe();
@@ -3482,13 +3495,15 @@ class FrameworkSmoke {
 		var maskSource = maskComputed.source(StyleProperty.Mask);
 		if (maskComputed.getMask() == null || !maskComputed.getMask().isEqual(roundedMask)
 			|| maskSource == null || maskSource.stylesheet != "MaskSheet") return 252;
-		var emptyMask = new ComputedStyle();
+		var emptyMaskBuilder = new StyleBuilder();
 		var noMask:Mask = null;
 		var noMaskSource:Null<StyleSource> = null;
-		emptyMask.setMask(noMask, noMaskSource);
-		var changedMask = new ComputedStyle();
+		emptyMaskBuilder.setMask(noMask, noMaskSource);
+		var emptyMask = emptyMaskBuilder.build();
+		var changedMaskBuilder = new StyleBuilder();
 		var typedMask:Mask = roundedMask;
-		changedMask.setMask(typedMask, noMaskSource);
+		changedMaskBuilder.setMask(typedMask, noMaskSource);
+		var changedMask = changedMaskBuilder.build();
 		var maskDiff = StyleDiff.compare(emptyMask, changedMask);
 		if (!maskDiff.changed || maskDiff.impact != StyleImpact.Composite) return 253;
 		var maskList = DisplayList.create();
@@ -4344,7 +4359,7 @@ class FrameworkSmoke {
 			new Rect(0.0, 0.0, 32.0, 16.0),
 			Transform2D.identity(),
 			0.0),
-			new ComputedStyle());
+			ComputedStyle.empty());
 		gradientDecorationCanvas.update(gradientDecorationList);
 		if (gradientDecorationList.info().commandCount != 2) return 264;
 		gradientDecorationList.dispose();
@@ -4843,9 +4858,11 @@ class FrameworkSmoke {
 		node.states = StyleState.empty();
 		var normal = node.retainedPaintKey();
 		if (normal == hovered) return false;
-		var before = new ComputedStyle();
-		var decorated = new ComputedStyle();
-		decorated.setDecorations(DecorationChain.of([new BorderDecoration(Color.fromBytes(255, 0, 0), 2)]), null);
+		var before = ComputedStyle.empty();
+		var decoratedBuilder = new StyleBuilder();
+		decoratedBuilder.setDecorations(DecorationChain.of([new BorderDecoration(Color.fromBytes(255, 0, 0), 2)]),
+			null);
+		var decorated = decoratedBuilder.build();
 		node.computedStyle = decorated;
 		node.syncRevisions(node, haxeon.ui.style.ComputedStyle.StyleDiff.compare(before, decorated), false);
 		var styled = node.retainedPaintKey();
@@ -7257,8 +7274,9 @@ private class DecoratedButtonSmoke implements View {
 		node.focusable = true;
 		if (decorated) {
 			var computed = context.resolveStyle(new StyleTarget("box", "caller-decoration"), boxStyle);
-			computed.setDecorations(DecorationChain.of([new BorderDecoration(Color.fromBytes(255, 0, 0), 2)]), null);
-			node.computedStyle = computed;
+			var edited = computed.edit();
+			edited.setDecorations(DecorationChain.of([new BorderDecoration(Color.fromBytes(255, 0, 0), 2)]), null);
+			node.computedStyle = edited.build();
 		}
 		return node;
 	}

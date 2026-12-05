@@ -144,9 +144,12 @@ class Popup implements View {
 			var backdropId = context.id("backdrop");
 			var backdropIdentity = new StyleIdentity("popup-backdrop", "backdrop", "backdrop", null, ["popup"]);
 			var backdropComputed = context.resolveStyled(backdropId, backdropIdentity, backdropStyle);
-			if (!modal || !dimBackdrop) backdropComputed.setColor(StyleProperty.Background,
-				Color.rgba(0.0, 0.0, 0.0, 0.0),
-				new StyleSource("local", "popup-backdrop", -1, "local"));
+			if (!modal || !dimBackdrop) {
+				var edited = backdropComputed.edit();
+				edited.setColor(StyleProperty.Background, Color.rgba(0.0, 0.0, 0.0, 0.0),
+					new StyleSource("local", "popup-backdrop", -1, "local"));
+				backdropComputed = edited.build();
+			}
 			var backdrop = context.createResolvedNode(backdropId, LayoutVisualKind.Box, backdropComputed.toNodeStyle());
 			context.applyStyled(backdrop, backdropIdentity, backdropComputed);
 			if (dismissOnOutside && (hasDismissHandler || onOutsideClick != null)) backdrop.on(UiEventKind.Click,
@@ -167,12 +170,14 @@ class Popup implements View {
 			var panelComputed = context.resolveStyled(panelId, panelIdentity, panelStyle);
 			if (menuSurface) {
 				var source = new StyleSource("local", "popup-content", -1, "local");
-				panelComputed.setColor(StyleProperty.Background, Color.rgba(0.0, 0.0, 0.0, 0.0), source);
-				panelComputed.setInsets(StyleProperty.Padding, panelStyle.padding, source);
-				panelComputed.setNumber(StyleProperty.RadiusTopLeft, 0.0, source);
-				panelComputed.setNumber(StyleProperty.RadiusTopRight, 0.0, source);
-				panelComputed.setNumber(StyleProperty.RadiusBottomRight, 0.0, source);
-				panelComputed.setNumber(StyleProperty.RadiusBottomLeft, 0.0, source);
+				var edited = panelComputed.edit();
+				edited.setColor(StyleProperty.Background, Color.rgba(0.0, 0.0, 0.0, 0.0), source);
+				edited.setInsets(StyleProperty.Padding, panelStyle.padding, source);
+				edited.setNumber(StyleProperty.RadiusTopLeft, 0.0, source);
+				edited.setNumber(StyleProperty.RadiusTopRight, 0.0, source);
+				edited.setNumber(StyleProperty.RadiusBottomRight, 0.0, source);
+				edited.setNumber(StyleProperty.RadiusBottomLeft, 0.0, source);
+				panelComputed = edited.build();
 			}
 			var panel = context.createResolvedNode(panelId, LayoutVisualKind.Box, panelComputed.toNodeStyle());
 			context.applyStyled(panel, panelIdentity, panelComputed);

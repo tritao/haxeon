@@ -565,25 +565,32 @@ private class PopupHost implements View {
 	static function inlineAxisSnapshots():Void {
 		var width = haxeon.ui.style.StyleProperty.Width;
 		var height = haxeon.ui.style.StyleProperty.Height;
-		var original = new haxeon.ui.style.ComputedStyle();
-		original.setAxis(width, LayoutAxis.fixed(7), null);
-		original.setAxis(height, LayoutAxis.grow(), null);
-		var fork = original.fork();
-		original.setAxis(width, LayoutAxis.fixed(9), null);
-		check(fork.getAxis(width).value == 7 && original.getAxis(width).value == 9, "Inline axes leaked across a fork");
-		var constructed = new haxeon.ui.style.ComputedStyle(fork);
-		fork.setAxis(height, LayoutAxis.fixed(11), null);
-		check(constructed.getAxis(height).sizing == haxeon.ui.LayoutAxis.LayoutSizing.Grow,
-			"Constructed style lost its axis snapshot");
-		var copy = constructed.copy();
+		var builder = new haxeon.ui.style.StyleBuilder();
+		builder.setAxis(width, LayoutAxis.fixed(7), null);
+		builder.setAxis(height, LayoutAxis.grow(), null);
+		var built = builder.build();
+		builder.setAxis(width, LayoutAxis.fixed(9), null);
+		var rebuilt = builder.build();
+		check(built.getAxis(width).value == 7 && rebuilt.getAxis(width).value == 9,
+			"A builder changed a style it had built");
+		var constructed = built;
+		var edit = built.edit();
+		edit.setAxis(height, LayoutAxis.fixed(11), null);
+		check(constructed.getAxis(height).sizing == haxeon.ui.LayoutAxis.LayoutSizing.Grow
+			&& edit.build().getAxis(height).value == 11,
+			"An edit changed the style it started from");
+		var copy = constructed.edit().build();
 		check(!haxeon.ui.style.ComputedStyle.StyleDiff.compare(constructed, copy).changed,
 			"Copied inline axes compare differently");
-		var dynamicStyle = new haxeon.ui.style.ComputedStyle();
-		dynamicStyle.setAxis(width, LayoutAxis.fixed(7), null);
-		dynamicStyle.setAxis(height, LayoutAxis.grow(), null);
+		var dynamicBuilder = new haxeon.ui.style.StyleBuilder();
+		dynamicBuilder.setAxis(width, LayoutAxis.fixed(7), null);
+		dynamicBuilder.setAxis(height, LayoutAxis.grow(), null);
+		var dynamicStyle = dynamicBuilder.build();
 		check(!haxeon.ui.style.ComputedStyle.StyleDiff.compare(constructed, dynamicStyle).changed,
 			"Inline and dynamically stored axes compare differently");
-		copy.setAxis(width, LayoutAxis.fixed(3), null);
+		var copyEdit = copy.edit();
+		copyEdit.setAxis(width, LayoutAxis.fixed(3), null);
+		copy = copyEdit.build();
 		check(copy.getAxis(width).value == 3 && constructed.getAxis(width).value == 7
 			&& haxeon.ui.style.ComputedStyle.StyleDiff.compare(constructed,
 			copy).changed,
@@ -591,7 +598,9 @@ private class PopupHost implements View {
 		var entries = constructed.entries();
 		check(entries.length == 2, "Inline axis inspection omitted a property");
 		var description = entries[0].describe();
-		constructed.setAxis(width, LayoutAxis.fixed(13), null);
+		var constructedEdit = constructed.edit();
+		constructedEdit.setAxis(width, LayoutAxis.fixed(13), null);
+		constructed = constructedEdit.build();
 		var inspected:LayoutAxis = cast entries[0].value;
 		var reflected:Null<LayoutAxis> = cast Reflect.field(entries[0], "value");
 		check(inspected.value == 7 && constructed.getAxis(width).value == 13 && entries[0].describe() == description,
@@ -600,7 +609,9 @@ private class PopupHost implements View {
 			"value") && Reflect.fields(entries[0]).indexOf("value") >= 0 && reflected != null && reflected.value == 7,
 			"Reflection lost the inspected axis value");
 		var node = new RenderNode(new WidgetId(723), LayoutVisualKind.Box);
-		constructed.setDecorations(haxeon.ui.style.Decoration.DecorationChain.of([new InspectionDecoration()]), null);
+		constructedEdit.setDecorations(haxeon.ui.style.Decoration.DecorationChain.of([new InspectionDecoration()]),
+			null);
+		constructed = constructedEdit.build();
 		node.computedStyle = constructed;
 		InspectionDecoration.copies = 0;
 		var snapshots = haxeon.ui.core.UiInspector.snapshot(node, null);
@@ -618,8 +629,9 @@ private class PopupHost implements View {
 		try haxeon.ui.core.UiInspector.dump(node, null) catch (_:Dynamic) dumpFailed = true;
 		InspectionDecoration.fail = false;
 		check(snapshotFailed && dumpFailed, "A tree dump swallowed an inspection copy failure");
-		var undisturbed = new haxeon.ui.style.ComputedStyle();
-		undisturbed.setAxis(width, LayoutAxis.fixed(23), null);
+		var undisturbedBuilder = new haxeon.ui.style.StyleBuilder();
+		undisturbedBuilder.setAxis(width, LayoutAxis.fixed(23), null);
+		var undisturbed = undisturbedBuilder.build();
 		node.computedStyle = undisturbed;
 		haxeon.ui.core.UiInspector.dump(node, null);
 		var detailed = haxeon.ui.core.UiInspector.snapshot(node, null);
@@ -635,7 +647,7 @@ private class PopupHost implements View {
 		local.transform = haxeon.ui.Transform2D.translation(5, 6);
 		var resolver = new haxeon.ui.style.StyleResolver();
 		var target = new haxeon.ui.style.StyleTarget("local-snapshot");
-		var computed = resolver.resolve(target, null, null, null, local), fork = computed.fork();
+		var computed = resolver.resolve(target, null, null, null, local), fork = computed.edit().build();
 		resolver.clearCache();
 		// The same target resolved again with other local values, through the cache the first resolution filled.
 		var other = new LayoutStyle();
@@ -649,15 +661,16 @@ private class PopupHost implements View {
 			"A local snapshot changed when its target resolved again with other values");
 		check(recomputed.padding.left == 8 && recomputed.background.red == 0.8 && recomputed.transform.tx == 9,
 			"Resolving the target again kept the earlier local values");
-		var clone = computed.copy();
+		var clone = computed.edit().build();
 		check(!haxeon.ui.style.ComputedStyle.StyleDiff.compare(computed, clone).changed,
 			"Copying lazy local values changed their style");
-		var typedStyle = new haxeon.ui.style.ComputedStyle();
-		typedStyle.setInsets(padding, materialized.padding, null);
-		typedStyle.setColor(background, materialized.background, null);
-		typedStyle.setMatrix(transform, materialized.transform, null);
-		var oldFork = typedStyle.fork();
-		typedStyle.setInsets(padding, new haxeon.ui.Insets(11, 12, 13, 14), null);
+		var typedBuilder = new haxeon.ui.style.StyleBuilder();
+		typedBuilder.setInsets(padding, materialized.padding, null);
+		typedBuilder.setColor(background, materialized.background, null);
+		typedBuilder.setMatrix(transform, materialized.transform, null);
+		var oldFork = typedBuilder.build();
+		typedBuilder.setInsets(padding, new haxeon.ui.Insets(11, 12, 13, 14), null);
+		var typedStyle = typedBuilder.build();
 		var after = typedStyle.toNodeStyle(), oldAfter = oldFork.toNodeStyle();
 		check(after.padding.left == 11 && after.background.red == 0.1 && after.transform.tx == 5
 			&& oldAfter.padding.left == 1 && oldAfter.background.red == 0.1 && oldAfter.transform.tx == 5,

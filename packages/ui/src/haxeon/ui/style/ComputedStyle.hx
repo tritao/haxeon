@@ -13,14 +13,11 @@ import haxeon.ui.style.StyleProperty.StylePropertyBase;
 import haxeon.ui.style.StyleProperty.StyleTransformProperty;
 import haxeon.ui.style.StyleProperty.StyleTypedProperty;
 
-private class InheritedKeyCache {
-	public var key:Null<String> = null;
-	public function new() {}
-}
-
-/** Authoritative Haxe-side result of style resolution. Values remain in their typed declarations. */
+/**
+ * The resolved style of a node: every property's value and where it came from. It never changes once made, so a resolver
+ * hands the same style to every node that resolves alike; a widget that needs other values makes them with `edit`.
+ */
 class ComputedStyle {
-	static inline var MaxSources:Int = 255;
 	var values:Array<StyleValue>;
 	/**
 	 * Where each slot's value came from, as one byte: 0 for none, otherwise 1 + its index in `sources`. A style has a few
@@ -30,94 +27,24 @@ class ComputedStyle {
 	/** The distinct sources `slotSources` names. */
 	var sources:Array<StyleSource>;
 	internal var matchingRules(default, null):Array<StyleSource>;
-	var shared:Bool;
-	var rulesShared:Bool;
-	var inheritedKeyCache:Null<InheritedKeyCache>;
+	/* The resolver's key for what children inherit from this style, made the first time a child resolves under it. */
+	var inheritedKey:Null<String> = null;
 
-	/** With `from`, storage is shared until either style is changed. */
-	public function new(?from:ComputedStyle) {
-		if (from == null) {
-			values = [];
-			slotSources = Bytes.alloc(StylePropertyBase.slotCount());
-			slotSources.fill(0, slotSources.length, 0);
-			sources = [];
-			matchingRules = [];
-		} else {
-			values = from.values;
-			slotSources = from.slotSources;
-			sources = from.sources;
-			matchingRules = from.matchingRules;
-			from.shared = true;
-			from.rulesShared = true;
-		}
-		shared = from != null;
-		rulesShared = from != null;
-		inheritedKeyCache = null;
+	/** A style with no property set: every property at its default. */
+	public static function empty():ComputedStyle
+		return new ComputedStyle([], Bytes.alloc(0), [], []);
+
+	@:allow(haxeon.ui.style.StyleBuilder)
+	function new(values:Array<StyleValue>, slotSources:Bytes, sources:Array<StyleSource>,
+			matchingRules:Array<StyleSource>) {
+		this.values = values;
+		this.slotSources = slotSources;
+		this.sources = sources;
+		this.matchingRules = matchingRules;
 	}
 
-	/** Stores an immutable typed declaration. */
-	internal function setDeclaration(value:StyleValue, source:Null<StyleSource>):Void {
-		if (value == null) throw "Computed styles require a declaration";
-		ensureWritable();
-		var property = value.property;
-		if (property.inherited) inheritedKeyCache = null;
-		var slot = property.slot;
-		if (slot >= values.length) values.resize(slot + 1);
-		if (slot >= slotSources.length) {
-			var grown = Bytes.alloc(StylePropertyBase.slotCount());
-			grown.fill(0, grown.length, 0);
-			grown.blit(0, slotSources, 0, slotSources.length);
-			slotSources = grown;
-		}
-		values[slot] = value;
-		slotSources.set(slot, source == null ? 0 : sourceIndex(source) + 1);
-	}
-
-	/** The index of `source` in `sources`, added if new; when the table is full, it keeps only the sources in use. */
-	function sourceIndex(source:StyleSource):Int {
-		var index = sources.indexOf(source);
-		if (index >= 0) return index;
-		if (sources.length == MaxSources) {
-			var kept:Array<StyleSource> = [];
-			for (slot in 0...slotSources.length) {
-				var held = slotSources.get(slot);
-				if (held == 0) continue;
-				var known = sources[held - 1];
-				var at = kept.indexOf(known);
-				if (at < 0) {
-					at = kept.length;
-					kept.push(known);
-				}
-				slotSources.set(slot, at + 1);
-			}
-			sources = kept;
-			if (sources.length == MaxSources) throw "A computed style holds more distinct sources than it can name";
-		}
-		sources.push(source);
-		return sources.length - 1;
-	}
-
-	internal function setColor(property:StyleColorProperty, value:Color, source:Null<StyleSource>):Void
-		setDeclaration(StyleValue.color(property, value), source);
-	internal function setInsets(property:StyleInsetsProperty, value:Insets, source:Null<StyleSource>):Void
-		setDeclaration(StyleValue.insets(property, value), source);
-	internal function setAxis(property:StyleAxisProperty, value:LayoutAxis, source:Null<StyleSource>):Void
-		setDeclaration(StyleValue.axis(property, value), source);
-	internal function setMatrix(property:StyleTransformProperty, value:Transform2D, source:Null<StyleSource>):Void
-		setDeclaration(StyleValue.matrix(property, value), source);
-	internal function setNumber(property:StyleTypedProperty<Float>, value:Float, source:Null<StyleSource>):Void
-		setDeclaration(StyleValue.number(property, value), source);
-	internal function setInteger(property:StyleTypedProperty<Int>, value:Int, source:Null<StyleSource>):Void
-		setDeclaration(StyleValue.integer(property, value), source);
-	internal function setBoolean(property:StyleTypedProperty<Bool>, value:Bool, source:Null<StyleSource>):Void
-		setDeclaration(StyleValue.boolean(property, value), source);
-	internal function setDecorations(value:DecorationChain, source:Null<StyleSource>):Void
-		setDeclaration(StyleValue.decorations(value), source);
-	internal function setEffects(property:StyleTypedProperty<EffectChain>, value:EffectChain,
-			source:Null<StyleSource>):Void
-		setDeclaration(StyleValue.effectProperty(property, value), source);
-	internal function setMask(value:Mask, source:Null<StyleSource>):Void
-		setDeclaration(StyleValue.mask(value), source);
+	/** A builder holding this style's values, to make another style from them; this style stays as it is. */
+	public function edit():StyleBuilder return new StyleBuilder(this);
 
 	inline function isSet(slot:Int):Bool return slot < values.length && values[slot] != null;
 	inline function valueAt(slot:Int):Null<StyleValue> return slot < values.length ? values[slot] : null;
@@ -224,16 +151,6 @@ class ComputedStyle {
 	function sameValue(property:StylePropertyBase, other:ComputedStyle):Bool
 		return values[property.slot].sameAs(other.values[property.slot]);
 
-	internal function recordMatch(source:StyleSource):Void {
-		if (source != null) {
-			if (rulesShared) {
-				matchingRules = matchingRules.copy();
-				rulesShared = false;
-			}
-			matchingRules.push(source);
-		}
-	}
-
 	/** The rules that matched, in the order they applied. */
 	public function matchingStyleRules():Array<StyleSource> return matchingRules.copy();
 
@@ -298,35 +215,8 @@ class ComputedStyle {
 		return result;
 	}
 
-	/** An equal style, sharing storage until either changes. */
-	public function copy():ComputedStyle {
-		var result = new ComputedStyle();
-		for (property in StyleProperty.all())
-			if (isSet(property.slot)) result.setDeclaration(values[property.slot].copyForRead(),
-				sourceAt(property.slot));
-		for (source in matchingRules) result.recordMatch(source);
-		return result;
-	}
-	internal function fork():ComputedStyle {
-		if (inheritedKeyCache == null) inheritedKeyCache = new InheritedKeyCache();
-		var result = new ComputedStyle(this);
-		result.inheritedKeyCache = inheritedKeyCache;
-		shared = true;
-		rulesShared = true;
-		return result;
-	}
-	internal function cachedInheritedKey():Null<String> return inheritedKeyCache == null ? null : inheritedKeyCache.key;
-	internal function rememberInheritedKey(key:String):Void {
-		if (inheritedKeyCache == null) inheritedKeyCache = new InheritedKeyCache();
-		inheritedKeyCache.key = key;
-	}
-	function ensureWritable():Void {
-		if (!shared) return;
-		values = values.copy();
-		slotSources = slotSources.sub(0, slotSources.length);
-		sources = sources.copy();
-		shared = false;
-	}
+	internal inline function cachedInheritedKey():Null<String> return inheritedKey;
+	internal inline function rememberInheritedKey(key:String):Void inheritedKey = key;
 }
 
 /** Value-level difference between two computed styles, classified by impact. */

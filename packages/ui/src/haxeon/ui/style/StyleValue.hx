@@ -29,7 +29,7 @@ class StyleValue {
 	}
 
 	/** Applies a declaration without exposing its value as Dynamic. */
-	public function applyTo(style:ComputedStyle, source:Null<StyleSource>):Void
+	public function applyTo(style:StyleBuilder, source:Null<StyleSource>):Void
 		style.setDeclaration(this, source);
 
 	/** Materializes the value for inspection or other explicitly dynamic consumers. */

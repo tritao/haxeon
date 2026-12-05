@@ -706,7 +706,7 @@ class RenderNode {
 	/** Fingerprint for local compositor metadata; transforms are native placement. */
 	@:allow(haxeon.ui.core.CustomPaintCache) function retainedCompositeKey():Null<String> {
 		if (!hasCompositePaint()) return null;
-		var style = computedStyle == null ? new ComputedStyle() : computedStyle;
+		var style = computedStyle == null ? ComputedStyle.empty() : computedStyle;
 		var effects = style.getEffectsReadOnly(StyleProperty.Effects);
 		var backdropEffects = style.getEffectsReadOnly(StyleProperty.BackdropEffects);
 		var mask = style.getMaskReadOnly();
@@ -739,7 +739,7 @@ class RenderNode {
 				computed.getNumber(StyleProperty.BorderWidth));
 		}
 		if (decorations != null && decorations.length > 0) {
-			var decorationStyle = style == null ? new ComputedStyle() : style;
+			var decorationStyle = style == null ? ComputedStyle.empty() : style;
 			for (decoration in decorations) decoration.paint(canvas, resolved, decorationStyle);
 		}
 		if (paintHandlers != null) for (handler in paintHandlers) handler(canvas, resolved);
@@ -763,7 +763,7 @@ class RenderNode {
 	/** Emits only the framework-owned layer metadata; it has no draw commands. */
 	@:allow(haxeon.ui.core.CustomPaintCache) function paintComposite(canvas:Canvas):Bool {
 		if (!hasCompositePaint()) return false;
-		var style = computedStyle == null ? new ComputedStyle() : computedStyle;
+		var style = computedStyle == null ? ComputedStyle.empty() : computedStyle;
 		var opacity = style.getNumber(StyleProperty.Opacity);
 		var effects = style.getEffects(StyleProperty.Effects);
 		var hasEffects = effects != null && effects.effects.length > 0;
@@ -786,7 +786,7 @@ class RenderNode {
 			var content:Canvas->Void = (target:Canvas) -> {
 				paintContent(target);
 			};
-			var style = computedStyle == null ? new ComputedStyle() : computedStyle;
+			var style = computedStyle == null ? ComputedStyle.empty() : computedStyle;
 			var effects = style.getEffects(StyleProperty.Effects);
 			var backdropEffects = style.getEffects(StyleProperty.BackdropEffects);
 			var mask = style.getMask();

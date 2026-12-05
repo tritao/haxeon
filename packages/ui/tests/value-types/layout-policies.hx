@@ -1,9 +1,10 @@
+import NativeKitUI.NativeKitUIConstants;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.LayoutTransaction;
-import haxeon.ui.style.ComputedStyle;
 import haxeon.ui.style.EffectChain;
+import haxeon.ui.style.StyleBuilder;
 import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleValue;
 
@@ -47,14 +48,15 @@ function main():Int {
 		StyleValue.wrapMode(LayoutWrapMode.NoWrap),
 		StyleValue.alignSelf(LayoutSelfAlignment.Inherit)
 	];
-	var computed = new ComputedStyle();
+	var computed = new StyleBuilder();
 	for (index in 0...declarations.length) {
 		if (!declarations[index].sameAs(same[index]) || declarations[index].sameAs(other[index])
 			|| declarations[index].key() != same[index].key()) return 1;
 		declarations[index].applyTo(computed, null);
 	}
 	computed.setInteger(StyleProperty.ZIndex, 7, null);
-	var style = computed.toNodeStyle(), copy = computed.copy().toNodeStyle();
+	var built = computed.build();
+	var style = built.toNodeStyle(), copy = built.edit().build().toNodeStyle();
 	if (haxeon.Diff.mask(style, copy) != 0 || style.zIndex != 7
 		|| style.direction != LayoutDirection.LeftToRight || style.childAlignX != LayoutAlignmentX.End
 		|| style.childAlignY != LayoutAlignmentY.Baseline || style.childDistribution != LayoutDistribution.SpaceAround

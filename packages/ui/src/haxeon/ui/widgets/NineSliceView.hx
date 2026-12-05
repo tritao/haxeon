@@ -67,13 +67,16 @@ class NineSliceView implements View {
 			var nodeId = context.rootId("nine-slice");
 			var identity = new StyleIdentity("nine-slice", key, key, null, ["nine-slice"]);
 			var computed = context.resolveStyled(nodeId, identity, style);
-			var resolvedDecorations = computed.getDecorations();
+			var resolvedDecorations = computed.getDecorationsReadOnly();
 			var decorationSource = computed.source(StyleProperty.Decorations);
 			if ((resolvedDecorations == null || resolvedDecorations.decorations.length == 0)
 				&& decorationSource != null && decorationSource.stylesheet == "framework"
-				&& decorationSource.selector == "default")
-				computed.setDecorations(DecorationChain.of([new NineSliceDecoration(image, left, top, right, bottom)]),
+				&& decorationSource.selector == "default") {
+				var edited = computed.edit();
+				edited.setDecorations(DecorationChain.of([new NineSliceDecoration(image, left, top, right, bottom)]),
 					new StyleSource("framework", "nine-slice", -1, "default"));
+				computed = edited.build();
+			}
 			var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 			context.applyStyled(node, identity, computed);
 			if (label != null) node.semantics = new Semantics(AccessibilityRole.Image, label);
