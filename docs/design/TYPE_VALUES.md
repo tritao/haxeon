@@ -34,7 +34,8 @@ are taken (end of the note).
 - Any `Class<T>` (`Enum<T>`) is a `Class<Dynamic>` (`Enum<Dynamic>`): the type argument is the typer's alone, and two class
   values compare whatever their type arguments.
 - `getClass` (slice 3) is ordinary code over `runtime.ClassOf.classOf`, whose native (`__type_class_of`) the compiler
-  makes per program that loads `runtime.ClassOf` (`IrTypeDescriptors.ofValues`), a module only `Type`'s functions name.
+  makes per program that calls it (`IrTypeDescriptors.ofValues`; loading `runtime.ClassOf` alone makes nothing,
+  `withoutUncalled`).
   It reads the object's stable type hash (`__dynamic_object_type_id`), finds it by binary search (`IrTypeHashDispatch`),
   and confirms the class with an exact type test, since hashes may collide (option 2d below).
   - A class of the `runtime` package (a structure on Wasm, a class value) is a representation, never a value's class.

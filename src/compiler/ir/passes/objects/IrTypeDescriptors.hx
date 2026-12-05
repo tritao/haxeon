@@ -194,6 +194,39 @@ class IrTypeDescriptors {
 	}
 
 	/**
+	 * `natives` without the ones made per program (`generatedSymbols`) that no function of `functions` calls. Loading their module
+	 * declares them, but a program that never reaches the functions calling them has nothing to make: making them anyway builds a
+	 * test against every class or enum, and a descriptor of each, on every build. Each is `internal` to its module, so only that
+	 * module's functions are read. `references` gives a function's references, kept by the session where it has them.
+	 */
+	public static function withoutUncalled(natives:Array<IrNative>, functions:Array<IrFunction>,
+			?references:IrFunction->IrStaticReferences):Array<IrNative> {
+		var generated = generatedSymbols(), owners:Array<String> = [], called:Map<String, Bool> = [];
+		for (native in natives)
+			if (generated.indexOf(native.symbol) >= 0) {
+				var owner = native.name.substr(0, native.name.lastIndexOf(".") + 1);
+				if (owners.indexOf(owner) < 0)
+					owners.push(owner);
+			}
+		if (owners.length == 0)
+			return natives;
+		var referencesOf = references ?? IrStaticReferences.of;
+		for (fn in functions)
+			for (owner in owners)
+				if (StringTools.startsWith(fn.name, owner)) {
+					var made = referencesOf(fn);
+					for (index in 0...made.kinds.length)
+						if (made.kinds[index] == IrStaticReferences.CALLED)
+							called.set(made.names[index], true);
+					break;
+				}
+		return [
+			for (native in natives)
+				if (generated.indexOf(native.symbol) < 0 || called.exists(native.name)) native
+		];
+	}
+
+	/**
 	 * `functions` without the readers of enum arguments when `natives` do not declare `ENUM_PARAMETERS`, whose function alone
 	 * calls them: typed for every enum with arguments whose values reach `Dynamic`, they are part of a program that reads
 	 * them, and of no other.

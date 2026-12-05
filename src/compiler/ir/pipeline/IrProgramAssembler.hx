@@ -81,6 +81,7 @@ class IrProgramAssembler {
 					throw new InternalError('Native "${native.name}" is declared more than once');
 			natives.push(native);
 		}
+		natives = compiler.ir.passes.objects.IrTypeDescriptors.withoutUncalled(natives, functions);
 		functions = compiler.ir.passes.objects.IrTypeDescriptors.withoutUnreadParameters(natives, functions);
 		var classOf = compiler.ir.passes.objects.IrTypeDescriptors.ofValues(natives, objects,
 			() -> classDeclarations(typed), () -> enumDeclarations(typed), functions,

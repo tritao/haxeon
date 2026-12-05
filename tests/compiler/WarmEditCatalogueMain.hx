@@ -280,6 +280,31 @@ class WarmEditCatalogueMain {
 				edit: ["Color.hx" => "enum Color { Blue; Red; Green; }"]
 			},
 			{
+				kind: "make the first call of a per-program type native, whose module an unchanged call already loaded",
+				files: [
+					"Color.hx" => "enum Color { Red; Green(level:Int); }",
+					"Main.hx"
+						=> "class Main { static function main():Int return Color.Green(2).equals(Color.Green(2)) ? 3 : 1; }"
+				],
+				edit: ["Main.hx"
+					=> "class Main { static function main():Int { var held:Dynamic = Color.Green(2); return Color.Green(2).equals(Color.Green(2)) ? Type.enumIndex(held) + Type.enumParameters(held).length : 1; } }"],
+				known: [
+					Plain
+						=> "a library body typed for a call the undone edit removed stays in the warm program, where a fresh build leaves it out",
+					Live
+						=> "a library body typed for a call the undone edit removed stays in the warm program, where a fresh build leaves it out"
+				]
+			},
+			{
+				kind: "remove the last call of a library function whose module the program still loads",
+				files: ["Main.hx"
+					=> "class Main { static function main():Int return StringTools.trim(' a ').length; }"],
+				edit: ["Main.hx"
+					=> "class Main { static function main():Int return StringTools.trim(' a ').length + StringTools.ltrim(' b').length; }"],
+				known: [Plain
+					=> "a library body typed for a call the undone edit removed stays in the warm program, where a fresh build leaves it out"]
+			},
+			{
 				kind: "turn a field into a property with a getter, which an unchanged module reads",
 				files: [
 					"Stat.hx" => "class Stat { public var count:Int = 3; public function new() {} }",

@@ -1,8 +1,8 @@
 package runtime;
 
 /*
- * The class of a value at run time (`Type.getClass`, `Type.typeof`). The compiler makes the native per program that loads this
- * module, from the program's classes: a search on the object's stable type hash (docs/design/TYPE_VALUES.md, option 2d).
+ * The class of a value at run time (`Type.getClass`, `Type.typeof`). The compiler makes the native per program that calls it,
+ * from the program's classes: a search on the object's stable type hash (docs/design/TYPE_VALUES.md, option 2d).
  */
 
 @:hlNative("haxeon_runtime", "__type_class_of")
