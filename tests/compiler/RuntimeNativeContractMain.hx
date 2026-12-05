@@ -21,8 +21,9 @@ private typedef Declaration = {
  *
  * - No symbol is both an intrinsic and a std extern: std calls an intrinsic by its name.
  * - Std's own declarations of one symbol (one per module that calls it) agree on its argument types and on `@:pure`.
- * - Every symbol std declares for HashLink is a native of the runtime's C sources (`DEFINE_PRIM`), which the VM loads.
- * - Every symbol std declares for Wasm GC is one its backend lowers, or one replaced before any backend sees it.
+ * - Every symbol std declares for HashLink is a native of the runtime's C sources (`DEFINE_PRIM`), which the VM loads, or one
+ *   the compiler makes per program.
+ * - Every symbol std declares for Wasm GC is one its backend lowers, or one replaced or made before any backend sees it.
  */
 class RuntimeNativeContractMain {
 	static inline final LIBRARY = "haxeon_runtime";
@@ -48,8 +49,11 @@ class RuntimeNativeContractMain {
 		var prims:Map<String, Bool> = [];
 		for (name in tools.RuntimeLibrary.definedIn([for (file in runtimeSources()) File.getContent(file)]))
 			prims.set(name, true);
+		// Made by the compiler per program, from the program's classes and enums (IrTypeDescriptors.ofValues).
+		var generated:Map<String, Bool> =
+			[for (symbol in compiler.ir.passes.objects.IrTypeDescriptors.generatedSymbols()) symbol => true];
 		for (declaration in hashLink)
-			if (!prims.exists(declaration.symbol))
+			if (!generated.exists(declaration.symbol) && !prims.exists(declaration.symbol))
 				fail('${declaration.where} declares ${declaration.symbol}, which native/runtime has no DEFINE_PRIM for');
 
 		// Replaced before the backends: reflection helpers by IrObjectReflection, the data address by the typer
@@ -57,6 +61,8 @@ class RuntimeNativeContractMain {
 		var replaced:Map<String, Bool> =
 			[for (symbol in compiler.ir.passes.objects.IrObjectReflection.helperSymbols()) symbol => true];
 		replaced.set("__runtime_data_address", true);
+		for (symbol in generated.keys())
+			replaced.set(symbol, true);
 		for (declaration in wasm)
 			if (!replaced.exists(declaration.symbol)
 				&& !compiler.backend.wasm.gc.WasmGcModuleBuilder.isSupportedGcRuntimeNative(declaration.symbol))

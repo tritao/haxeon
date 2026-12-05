@@ -60,7 +60,10 @@ interface BodyTyping {
 
 	// Expression forms BodyTyper owns.
 	function typeVariableExpression(name:String, span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>,
-			?bound:compiler.types.analysis.Scope.LocalBinding, rawGeneric:Bool = false):TypedExpression;
+			?bound:compiler.types.analysis.Scope.LocalBinding, rawGeneric:Bool = false,
+			receiver:Bool = false):TypedExpression;
+
+	function typeReceiver(object:AstExpression, scope:Scope):TypedExpression;
 
 	function referenceBinding(referenceName:String, referenceSpan:SourceSpan, name:String,
 			scope:Scope):Null<compiler.types.analysis.Scope.LocalBinding>;

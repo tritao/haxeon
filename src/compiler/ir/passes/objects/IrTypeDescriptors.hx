@@ -33,6 +33,10 @@ class IrTypeDescriptors {
 	/** The native `Type.getEnum` reads a value's enum through (`runtime.EnumOf.enumOf`), made here per program. */
 	public static inline final ENUM_OF = "__type_enum_of";
 
+	/** The natives std declares that the compiler makes per program, before any backend sees them. */
+	public static function generatedSymbols():Array<String>
+		return [CLASS_OF, ENUM_OF];
+
 	/**
 	 * The runtime function that answers an object's stable type hash (`IrTypeIdentity.id`): 0 for null and, on HashLink and Wasm
 	 * GC, for a value of no object; wasm32 answers the hash of any boxed value's header, so only the exact test that confirms a

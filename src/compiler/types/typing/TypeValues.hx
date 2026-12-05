@@ -52,18 +52,12 @@ class TypeValues {
 			TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR), []));
 
 	/**
-	 * Fails when `value` is an abstract or an enum abstract named as a value: only a class has a runtime descriptor; an
-	 * abstract's name stands for its statics, which a class stores for it.
+	 * Fails for the abstract `name` written where a value goes: only a class, an interface or an enum has a runtime
+	 * descriptor; an abstract's name stands for its statics, which a class stores for it, and is only their receiver.
 	 */
-	public static function rejectValue(session:TypingSession, value:TypedExpression):Void
-		switch value.expression {
-			case TClassRef(name) if (session.enumAbstractDecls.exists(name)
-				|| compiler.semantic.TypeStatics.ownerOf(name) != null):
-				var owner = compiler.semantic.TypeStatics.ownerOf(name) ?? name;
-				throw new CompileError(new Diagnostic(DiagnosticCode.RUNTIME_SUPPORT,
-					'"$owner" is an abstract, which is not a value: only a class or an enum is', value.span));
-			default:
-		}
+	public static function rejectAbstract(name:String, span:SourceSpan):Void
+		throw new CompileError(new Diagnostic(DiagnosticCode.RUNTIME_SUPPORT,
+			'"$name" is an abstract, which is not a value', span));
 
 	/**
 	 * The owner of `receiver`'s members: the class it names when it is a class named as a receiver (its statics'), else the

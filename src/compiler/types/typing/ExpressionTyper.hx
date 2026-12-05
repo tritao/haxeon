@@ -2584,7 +2584,7 @@ class ExpressionTyper {
 	function classReference(object:AstExpression, scope:Scope):Null<String> {
 		var mark = session.checkpoint();
 		try
-			return switch bodyTyper.typeExpression(object, scope).expression {
+			return switch bodyTyper.typeReceiver(object, scope).expression {
 				case TClassRef(className): className;
 				default: null;
 			}
@@ -2602,7 +2602,7 @@ class ExpressionTyper {
 	function isAccessorProperty(object:AstExpression, field:String, scope:Scope):Bool {
 		var mark = session.checkpoint();
 		try {
-			var type = BodyTyper.unwrapNullable(bodyTyper.typeExpression(object, scope)).type;
+			var type = BodyTyper.unwrapNullable(bodyTyper.typeReceiver(object, scope)).type;
 			return AbstractProperties.find(session, type, field) != null
 				|| InterfaceProperties.find(session, type, field) != null
 				|| ClassProperties.hasInstanceAccessor(session, type, field);

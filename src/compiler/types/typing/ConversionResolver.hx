@@ -174,9 +174,6 @@ class ConversionResolver {
 
 	function convert(value:TypedExpression, expected:CompilerType, context:String, position:Int,
 			code:DiagnosticCode):TypedExpression {
-		// A class reference reaches a conversion only as a value (`trace(Button)`, `var type:Dynamic = Button`), never as a
-		// static member's receiver.
-		TypeValues.rejectValue(session, value);
 		// Where a value meets the type it must have, an empty type variable on either side takes the other's type.
 		if (session.monomorphs.active()) {
 			Monomorphs.unify(value.type, expected);

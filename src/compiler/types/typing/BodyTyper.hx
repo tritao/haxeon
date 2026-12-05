@@ -1876,9 +1876,23 @@ class BodyTyper implements BodyTyping {
 		return typeVariableExpression(name, span, scope, expectedType, binding);
 	}
 
+	/**
+	 * `object` typed as a member's receiver (`object.member`, `object.method()`): there an abstract's name stands for its
+	 * statics, which it does nowhere else.
+	 */
+	public function typeReceiver(object:AstExpression, scope:Scope):TypedExpression
+		return switch object {
+			case Variable(name, span): typeVariableExpression(name, span, scope, null, null, false, true);
+			default: typeExpression(object, scope);
+		};
+
+	/**
+	 * `name` written as an expression. A class, interface or enum name is its type value (`TypeValues`); an abstract's name is
+	 * only a `receiver` of its statics, as an abstract has no runtime type to be a value of.
+	 */
 	public function typeVariableExpression(name:String, span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>, ?bound:compiler.types.analysis.Scope.LocalBinding,
-			rawGeneric:Bool = false):TypedExpression {
+			rawGeneric:Bool = false, receiver:Bool = false):TypedExpression {
 		var referenceName = name, referenceSpan = span;
 		// Canonical module names are fallbacks: a source-level member takes precedence, including an inherited one.
 		var sourceName = span.isBareReference ? span.referenceName : null,
@@ -2024,6 +2038,8 @@ class BodyTyper implements BodyTyping {
 				new TypedExpression(TFunctionRef(name), TFunction(external.arguments, external.result, []), span);
 			} else if (session.enumAbstractName(name) != null) {
 				var abstractName = session.enumAbstractName(name);
+				if (!receiver)
+					TypeValues.rejectAbstract(abstractName, span);
 				TypeValues.classReference(abstractName, span);
 			} else if (session.classDecls.exists(name) || PlatformAbi.isType(name))
 				TypeValues.classReference(name, span);
@@ -2035,6 +2051,8 @@ class BodyTyper implements BodyTyping {
 				TypeValues.stringReference(span);
 			else if (session.classDecls.exists(TypeStatics.storageName(name))) {
 				// An abstract's statics, read through it (`Counter.count`), are its storage class's.
+				if (!receiver)
+					TypeValues.rejectAbstract(name, span);
 				var storage = TypeStatics.storageName(name);
 				TypeValues.classReference(storage, span);
 			} else {
@@ -2178,7 +2196,7 @@ class BodyTyper implements BodyTyping {
 								referencePrefixSpan(leadingParts(name, parts, classEnd), span));
 						classEnd--;
 					}
-					var object = typeExpression(Variable(objectName, span), scope);
+					var object = typeReceiver(Variable(objectName, span), scope);
 					for (index in 1...parts.length)
 						object = memberOrExtension(object, parts[index],
 							referencePrefixSpan(leadingParts(name, parts, index + 1), span), scope);
@@ -2349,7 +2367,7 @@ class BodyTyper implements BodyTyping {
 	}
 
 	public function typeMember(object:AstExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression {
-		return memberOrExtension(typeExpression(object, scope), name, span, scope);
+		return memberOrExtension(typeReceiver(object, scope), name, span, scope);
 	}
 
 	/**
@@ -2836,7 +2854,7 @@ class BodyTyper implements BodyTyping {
 	public function typeMethodCall(object:AstExpression, name:String, arguments:Array<AstExpression>, span:SourceSpan,
 			scope:Scope,
 			?expectedType:CompilerType):TypedExpression {
-		var declared = typeExpression(object, scope), receiver = methodReceiver(declared);
+		var declared = typeReceiver(object, scope), receiver = methodReceiver(declared);
 		if (callResolver.isEnumMatch(receiver, name, arguments))
 			return callResolver.typeEnumMatch(object, arguments[0], span, scope);
 		// A static extension may take the receiver as written, null included (`CallResolver.typeStaticExtensionCall`).

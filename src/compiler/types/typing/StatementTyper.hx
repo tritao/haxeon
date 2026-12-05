@@ -274,7 +274,6 @@ class StatementTyper {
 			value = bodyTyper.coerce(value, declaredType, 'local "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING,
 				Assignment(span));
 		else {
-			TypeValues.rejectValue(session, value);
 			value = ValueCopy.bind(session, value, value.type);
 		}
 		// Its type's empty variables (`var list = []`, `var x = null`) are this local's: one nothing fills is reported by it.
@@ -680,7 +679,7 @@ class StatementTyper {
 
 		var objectName = name.substring(0, dot),
 			fieldName = name.substring(dot + 1, name.length),
-			declaredObject = bodyTyper.typeExpression(Variable(objectName, span), scope),
+			declaredObject = bodyTyper.typeReceiver(Variable(objectName, span), scope),
 			object = TypeParameterMembers.receiver(session, bodyTyper,
 				bodyTyper.writeReceiver(declaredObject, fieldName, BodyTyper.referencePrefixSpan(name, span), scope),
 				fieldName,
@@ -840,7 +839,7 @@ class StatementTyper {
 	public function typeFieldAssignment(receiverExpression:AstExpression, fieldName:String, expression:AstExpression,
 			span:SourceSpan,
 			scope:Scope, ?assigned:AssignedValue):TypedStatement {
-		var declaredObject = bodyTyper.typeExpression(receiverExpression, scope),
+		var declaredObject = bodyTyper.typeReceiver(receiverExpression, scope),
 			object = TypeParameterMembers.receiver(session, bodyTyper,
 				bodyTyper.writeReceiver(declaredObject, fieldName,
 				NullSafety.memberSpan(declaredObject.span, fieldName,
