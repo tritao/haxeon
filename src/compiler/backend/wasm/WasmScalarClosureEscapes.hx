@@ -1,12 +1,15 @@
 package compiler.backend.wasm;
-import compiler.ir.model.IrSymbol;
 
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
+import compiler.ir.model.IrBody;
+import compiler.ir.model.IrBodyBuilder;
+import compiler.ir.model.IrBodyCursor;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.passes.objects.IrCheckedDynamicCasts;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
 
@@ -23,6 +26,7 @@ class WasmScalarClosureEscapes {
 	final generatedFunctions:Array<IrFunction> = [];
 	final generatedObjects:Array<IrObject> = [];
 	final generatedNatives:Array<IrNative> = [];
+	final builder = new IrBodyBuilder();
 
 	public static function rewrite(program:IrProgram, scalar:Map<String, Bool>, exports:Array<String>,
 			exportAdapters:Map<String, String>):IrProgram {
@@ -30,10 +34,13 @@ class WasmScalarClosureEscapes {
 			result = new IrProgram(program.entryPoint);
 		result.functions = [for (fn in program.functions) {
 			var rewritten = pass.rewriteFunction(fn);
-			if (exports.indexOf(fn.name) >= 0 && pass.exportAdapter(fn,
-				exportAdapters)) rewritten = new IrFunction(rewritten.name, rewritten.arguments, rewritten.result,
-				rewritten.blocks, rewritten.kind,
-				rewritten.debugBindings, rewritten.inlineHint, Reachable);
+			// An exported function with an adapter is reached through it, so it must stay even when nothing calls it.
+			if (exports.indexOf(fn.name) >= 0 && pass.exportAdapter(fn, exportAdapters)) {
+				var body = rewritten.encodedBody();
+				if (body.retention != Reachable)
+					rewritten = IrFunction.ofOwnedBody(body.thawAs(body.name, body.kind, body.result, body.inlineHint,
+						Reachable, pass.builder));
+			}
 			rewritten;
 		}];
 		result.objects = program.objects.copy();
@@ -180,48 +187,52 @@ class WasmScalarClosureEscapes {
 			[value], type);
 	}
 
+	/**
+	 * `fn` with each scalar closure crossing a Dynamic boundary sent through its adapter: a signature test of one, a `ToDyn` of
+	 * one and a `SafeCast` of Dynamic to one become calls. `fn` itself when it has none.
+	 */
 	function rewriteFunction(fn:IrFunction):IrFunction {
-		var blocks:Array<IrBlock> = [], changed = false;
-		var typeValues:Map<Int, IrType> = [];
-		for (block in fn.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case TypeValue(out, type):
-						typeValues.set(out.id, type);
-					default:
-				}
-		for (block in fn.blocks) {
-			var rewritten = new IrBlock(block.id);
-			for (located in block.instructions)
-				switch located.value {
-					case Call(out, callTarget, arguments)
-						if (callTarget.name == "__closure_is_of_type" && arguments.length == 2
-						&& typeValues.exists(arguments[1].id)
-						&& needsAdapter(typeValues.get(arguments[1].id))):
-						rewritten.instructions.push(new Located(Call(out,
-							IrSymbol.of(signatureCheck(typeValues.get(arguments[1].id))), [arguments[0]]),
-							located.provenance));
-						changed = true;
-					case ToDyn(out, input) if (needsAdapter(input.type)):
-						var maker = adapter(input.type);
-						rewritten.instructions.push(new Located(Call(out, IrSymbol.of(maker), [input]),
-							located.provenance));
-						changed = true;
-					case SafeCast(out, input) if ((switch (input.type) {
-						case Dyn: true;
-						default: false;
-					}) && needsAdapter(out.type)): var maker = restoration(out.type);
-					rewritten.instructions.push(new Located(Call(out, IrSymbol.of(maker), [input]),
-						located.provenance));
-					changed = true;
-					default:
-						rewritten.instructions.push(located);
-				}
-			rewritten.terminator = block.terminator;
-			blocks.push(rewritten);
+		var source = fn.encodedBody(), typeValues:Map<Int, IrType> = [];
+		for (row in source.rows())
+			if (source.opcode(row) == IrOpcode.TypeValue)
+				typeValues.set(source.output(row), source.typeOperand(row));
+		var adapts = false;
+		for (row in source.rows())
+			if (adaptedCall(source, row, typeValues) != null) {
+				adapts = true;
+				break;
+			}
+		if (!adapts)
+			return fn;
+		// A copy keeps value ids but not row numbers, so the rewrite walks the copy.
+		var body = source.thaw(builder), cursor = new IrBodyCursor(body);
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var next = body.nextRow(row), target = adaptedCall(body, row, typeValues);
+				// The operand that crosses is the first: the closure tested, or the value converted.
+				if (target != null)
+					cursor.replace(block, row, IrOpcode.Call, IrSymbol.of(target).id, [body.operand(row, 0)]);
+				row = next;
+			}
 		}
-		return changed ? fn.withBlocks(blocks) : fn;
+		return IrFunction.ofOwnedBody(body);
 	}
+
+	/** The helper `row` of `body` becomes a call of, or null when it stays. */
+	function adaptedCall(body:IrBody, row:Int, typeValues:Map<Int, IrType>):Null<String>
+		return switch body.opcode(row) {
+			case IrOpcode.Call if (body.operandCount(row) == 2 && body.symbol(row).name == "__closure_is_of_type"):
+				var tested = typeValues.get(body.operand(row, 1));
+				tested != null && needsAdapter(tested) ? signatureCheck(tested) : null;
+			case IrOpcode.ToDyn:
+				var type = body.valueType(body.operand(row, 0));
+				needsAdapter(type) ? adapter(type) : null;
+			case IrOpcode.SafeCast if (body.valueType(body.operand(row, 0)).match(Dyn)):
+				var type = body.valueType(body.output(row));
+				needsAdapter(type) ? restoration(type) : null;
+			default: null;
+		};
 
 	/** The escape adapter's target identifies its original scalar closure signature. */
 	function signatureCheck(type:IrType):String {

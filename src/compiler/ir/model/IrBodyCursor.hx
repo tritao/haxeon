@@ -35,6 +35,18 @@ class IrBodyCursor {
 		body.linkBefore(block, before, body.endRow(opcode, output, aux, position));
 	}
 
+	/**
+	 * Puts a row of `opcode` with auxiliary field `aux` and `operands` in place of `row` of block `block`: it defines what `row`
+	 * did, at its position. The cursor is left before the row after it.
+	 */
+	public function replace(block:Int, row:Int, opcode:IrOpcode, aux:Int, operands:Array<IrValueId>):Void {
+		var next = body.nextRow(row);
+		at(block, row);
+		emit(opcode, body.output(row), aux, operands);
+		body.removeRow(block, row);
+		before = next;
+	}
+
 	/** A new value of the body, named `name`, of `type`. */
 	public function value(name:String, type:IrType):IrValueId
 		return body.newValue(name, body.typeId(type));
