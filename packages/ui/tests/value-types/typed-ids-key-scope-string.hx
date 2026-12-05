@@ -2,6 +2,6 @@
 import haxeon.ui.core.Key;
 
 function main():Int {
-	new KeyScope().child("raw-string");
+	KeyScope.root().child("raw-string");
 	return 42;
 }

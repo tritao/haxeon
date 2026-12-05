@@ -24,7 +24,7 @@ private class ParityKeep implements WidgetIdKeep {
 	static var keep:ParityKeep;
 
 	public static function prepare():Void {
-		scope = new KeyScope();
+		scope = KeyScope.root();
 		localKeys = [];
 		ids = [];
 		keep = new ParityKeep();
@@ -33,7 +33,7 @@ private class ParityKeep implements WidgetIdKeep {
 			localKeys.push(localKey);
 			var id = new WidgetId(i + 1);
 			ids.push(id);
-			scope.cacheWidgetId(localKey, id);
+			scope.cacheWidgetId(scope.widgetPath(localKey), id);
 		}
 		if (scope.cachedIds() != 256) throw "Every cached ID is counted";
 		// Windows that alternate drop the rows that left, with their paths, and stay the same size.
@@ -41,7 +41,7 @@ private class ParityKeep implements WidgetIdKeep {
 			keep.parity = frame & 1;
 			keep.all = false;
 			for (i in 0...localKeys.length) if (scope.cachedWidgetId(localKeys[i]) == null)
-				scope.cacheWidgetId(localKeys[i], ids[i]);
+				scope.cacheWidgetId(scope.widgetPath(localKeys[i]), ids[i]);
 			scope.pruneIds(keep);
 			if (scope.cachedIds() != 128
 				|| scope.cachedEntries() != 128) throw "A prune keeps one parity and its paths";

@@ -1,5 +1,7 @@
 package haxeon.ui.core;
 
+import haxeon.Hashing;
+
 /** Caller-chosen stable key; the validated string is the complete identity value. */
 abstract Key(String) {
 	/** A key for `value`, which identifies a widget among its siblings. Throws when it is empty. */
@@ -16,54 +18,64 @@ abstract Key(String) {
 }
 
 /**
- * Length-prefixed key path with deterministic UTF-8 hashing. A scope keeps the FNV-1a state of its path, so the ID of a
- * widget in it is that state carried over the widget's local key: the hash of the whole path, made without the path.
- * It also keeps the IDs a build resolved for its local keys (ADR 0011): the one cache of widget IDs, pruned with the
- * scopes.
+ * A scope of widget keys: a node of the tree of key paths a build walks, holding its parent, its key and the FNV-1a
+ * state of its path, never the path itself. The ID of a widget in it is that state carried over the widget's local key:
+ * the hash of the whole path, made without the path. The root owns the tables every scope of its tree is found in, its
+ * child scopes and the widget paths a build resolved IDs for (ADR 0011), so a scope is one object and a cached ID one
+ * `WidgetPath`; scopes the tables drop and a later build makes again are the same path, compared key by key.
  */
 class KeyScope {
-	final path:String;
-	final root:KeyScope;
-	/* FNV-1a over the UTF-8 bytes of `path`. */
-	var hash:Int;
-	var children:Null<Map<String, KeyScope>>;
-	var widgetPaths:Null<Map<String, String>>;
-	/* The IDs resolved for local keys of this scope, each with its path in `widgetPaths`. */
-	var widgetIds:Null<Map<String, WidgetId>>;
-	// Dense lists let pruning visit retained entries without map iterator snapshots.
-	var childScopes:Null<Array<KeyScope>>;
-	var widgetKeys:Null<Array<String>>;
-	var childKey:String = "";
 	/** The scope this one is a child of; null for the root. */
-	var parentScope:Null<KeyScope> = null;
-	var entries:Int;
-	/* On the root: how many IDs the tree's scopes hold. */
-	var ids:Int = 0;
+	public final parent:Null<KeyScope>;
 
-	/** The scope at `path`; a build starts from the root scope, and `child` makes the deeper ones. */
-	public function new(path:String = "", ?root:KeyScope) {
-		this.path = path;
-		this.root = root == null ? this : root;
-		hash = hashText(FnvOffset, path);
-		entries = 0;
+	/** The key naming this scope in its parent; empty for the root. */
+	public final key:String;
+
+	/** How many keys deep it is: 0 for the root. */
+	public final depth:Int;
+
+	/* FNV-1a over the UTF-8 bytes of the path: each ancestor's segment, `byteLength:key|`. */
+	final hash:Int;
+	final table:KeyTable;
+
+	/* The prune that last found a kept widget path below it. */
+	var mark:Int = 0;
+
+	/** A root scope, which a build starts from; `child` makes the deeper ones. */
+	public static function root():KeyScope
+		return new KeyScope(null, "", 0, FnvOffset, new KeyTable());
+
+	function new(parent:Null<KeyScope>, key:String, depth:Int, hash:Int, table:KeyTable) {
+		this.parent = parent;
+		this.key = key;
+		this.depth = depth;
+		this.hash = hash;
+		this.table = table;
 	}
 
-	/** The scope `key` names within this one, made once and reused. */
+	/** The scope `key` names within this one, made once and reused while its tree keeps it. */
 	public function child(key:Key):KeyScope {
 		if (key == null) throw "A key scope requires a key";
-		if (children == null) {
-			children = new Map();
-			childScopes = [];
+		var name = key.rawValue;
+		var found = table.findScope(this, name);
+		if (found != null) return found;
+		var made = new KeyScope(this, name, depth + 1, hashByte(segmentHash(hash, name), "|".code), table);
+		table.addScope(made);
+		return made;
+	}
+
+	/** Whether `other` is the same key path, though perhaps another object of a tree that dropped and remade it. */
+	public function samePath(other:KeyScope):Bool {
+		var left = this, right = other;
+		if (left.depth != right.depth) return false;
+		while (left != right) {
+			if (left.key != right.key) return false;
+			var leftParent = left.parent, rightParent = right.parent;
+			if (leftParent == null || rightParent == null) return leftParent == rightParent;
+			left = leftParent;
+			right = rightParent;
 		}
-		var cached = children.get(key.rawValue);
-		if (cached != null) return cached;
-		var result = new KeyScope(path + key.rawValue.byteLength() + ":" + key.rawValue + "|", root);
-		result.childKey = key.rawValue;
-		result.parentScope = this;
-		children.set(key.rawValue, result);
-		childScopes.push(result);
-		root.entries++;
-		return result;
+		return true;
 	}
 
 	/** The id of the widget `localKey` names in this scope: the same in every build, so its state and focus survive. */
@@ -72,125 +84,50 @@ class KeyScope {
 		return new WidgetId(value == 0 ? 1 : value);
 	}
 
-	/** FNV-1a of this scope's path followed by `localKey`'s segment: the hash of `widgetPath(localKey)`. */
+	/** FNV-1a of this scope's path followed by `localKey`'s segment: the hash of `widgetPath(localKey)`'s text. */
 	internal function localHash(localKey:String):Int {
 		if (localKey == null || localKey.isEmpty()) throw "Local widget keys must not be empty";
-		return hashText(hashByte(hashDecimal(hash, localKey.byteLength()), ":".code), localKey);
+		return segmentHash(hash, localKey);
+	}
+
+	/** The path of the widget `localKey` names in this scope: the one cached with its ID, or a new one. */
+	public function widgetPath(localKey:String):WidgetPath {
+		if (localKey == null || localKey.isEmpty()) throw "Local widget keys must not be empty";
+		return table.findPath(this, localKey) ?? new WidgetPath(this, localKey);
 	}
 
 	/** The ID resolved for `localKey` in this scope while it is cached, or null. */
-	internal inline function cachedWidgetId(localKey:String):Null<WidgetId>
-		return widgetIds == null ? null : widgetIds.get(localKey);
+	internal function cachedWidgetId(localKey:String):Null<WidgetId> {
+		var path = table.findPath(this, localKey);
+		return path == null ? null : path.id;
+	}
 
-	/** Caches `id` as the one resolved for `localKey`, with its path. */
-	internal function cacheWidgetId(localKey:String, id:WidgetId):Void {
-		widgetPath(localKey);
-		if (widgetIds == null) widgetIds = new Map();
-		if (!widgetIds.exists(localKey)) root.ids++;
-		widgetIds.set(localKey, id);
+	/** Caches `id` as the one resolved for `path`, a path of this scope. */
+	internal function cacheWidgetId(path:WidgetPath, id:WidgetId):Void {
+		if (path.scope != this) throw "A widget path is cached in its own scope";
+		if (path.id == null) table.addPath(path);
+		path.id = id;
 	}
 
 	/** How many IDs the tree's scopes hold. */
-	public inline function cachedIds():Int return root.ids;
+	public inline function cachedIds():Int return table.paths;
+
+	/** How many scopes and widget paths the tree holds. */
+	public inline function cachedEntries():Int return table.scopes + table.paths;
 
 	/**
-	 * Drops the IDs `keep` declines, with their paths, and the scopes that leave empty; false when this scope holds
-	 * nothing after. Allocates nothing: it walks the dense key lists.
+	 * Drops the IDs `keep` declines, with their paths, and every scope no kept path is in or below. Allocates nothing: the
+	 * tables are rebuilt in their spare arrays.
 	 */
-	internal function pruneIds(keep:WidgetIdKeep):Bool {
-		var keys = widgetKeys;
-		if (widgetIds != null && keys != null) {
-			var read = 0, write = 0;
-			while (read < keys.length) {
-				var key = keys[read++];
-				var id = widgetIds.get(key);
-				if (id == null || keep.keeps(id.value)) {
-					keys[write++] = key;
-					continue;
-				}
-				widgetIds.remove(key);
-				root.ids--;
-				widgetPaths.remove(key);
-				root.entries--;
-			}
-			keys.resize(write);
-		}
-		var scopes = childScopes;
-		if (children != null && scopes != null) {
-			var read = 0, write = 0;
-			while (read < scopes.length) {
-				var child = scopes[read++];
-				if (child.pruneIds(keep)) {
-					scopes[write++] = child;
-				} else {
-					children.remove(child.childKey);
-					root.entries--;
-				}
-			}
-			scopes.resize(write);
-		}
-		return !empty();
-	}
+	internal inline function pruneIds(keep:WidgetIdKeep):Void table.prune(keep);
 
-	/** Reuses the exact scoped path for hashing and diagnostic identity. */
-	public function widgetPath(localKey:String):String {
-		if (localKey == null || localKey.isEmpty()) throw "Local widget keys must not be empty";
-		if (widgetPaths == null) {
-			widgetPaths = new Map();
-			widgetKeys = [];
-		}
-		var cached = widgetPaths.get(localKey);
-		if (cached != null) return cached;
-		var result = path + localKey.byteLength() + ":" + localKey;
-		widgetPaths.set(localKey, result);
-		widgetKeys.push(localKey);
-		root.entries++;
-		return result;
-	}
+	/* The FNV-1a state `hash` carried over `name`'s segment, `byteLength:name`. */
+	static function segmentHash(hash:Int, name:String):Int
+		return hashText(hashByte(hashDecimal(hash, name.byteLength()), ":".code), name);
 
-	/** Whether it holds no widget path and no child scope. */
-	function empty():Bool
-		return (widgetKeys == null || widgetKeys.length == 0) && (childScopes == null || childScopes.length == 0);
-
-	/** Number of retained child scopes and widget paths in this scope tree. */
-	public inline function cachedEntries():Int return root.entries;
-
-	/** Discard cached paths for unmounted widgets; IDs remain deterministic on remount. */
-	public function prune(keep:String->Bool):Bool {
-		var live = false;
-		var keys = widgetKeys;
-		if (widgetPaths != null && keys != null) {
-			var read = 0, write = 0;
-			while (read < keys.length) {
-				var key = keys[read++];
-				if (keep(widgetPaths.get(key))) {
-					live = true;
-					keys[write++] = key;
-				} else {
-					widgetPaths.remove(key);
-					if (widgetIds != null && widgetIds.remove(key)) root.ids--;
-					root.entries--;
-				}
-			}
-			keys.resize(write);
-		}
-		var scopes = childScopes;
-		if (children != null && scopes != null) {
-			var read = 0, write = 0;
-			while (read < scopes.length) {
-				var child = scopes[read++];
-				if (child.prune(keep)) {
-					live = true;
-					scopes[write++] = child;
-				} else {
-					children.remove(child.childKey);
-					root.entries--;
-				}
-			}
-			scopes.resize(write);
-		}
-		return live;
-	}
+	/* The table slot of the scope or path `name` names under `scope`: from the runtime's string hash, which allocates nothing. */
+	static inline function slotHash(scope:KeyScope, name:String):Int
+		return Hashing.mix(scope.hash, Hashing.hash(name));
 
 	static inline var FnvOffset = -2128831035;
 
@@ -228,7 +165,165 @@ class KeyScope {
 		return hash;
 	}
 
-	internal inline function pathValue():String return path;
+}
+
+/**
+ * The key path of one widget: its scope and its local key. A build caches the ID it resolved with it; the state store
+ * keeps it as that ID's owner, comparing paths when two hash alike.
+ */
+@:allow(haxeon.ui.core.KeyScope)
+class WidgetPath {
+	/** The scope the widget is in. */
+	public final scope:KeyScope;
+
+	/** The widget's key within its scope. */
+	public final localKey:String;
+
+	/** The ID resolved for the path, once a build caches it. */
+	public var id(default, null):Null<WidgetId> = null;
+
+	function new(scope:KeyScope, localKey:String) {
+		this.scope = scope;
+		this.localKey = localKey;
+	}
+
+	/** Whether `other` names the same widget: the same local key in the same key path. */
+	public function samePath(other:WidgetPath):Bool
+		return this == other || (localKey == other.localKey && scope.samePath(other.scope));
+
+	/** The path as text, `byteLength:key|` per scope then `byteLength:localKey`: what its ID hashes, for diagnostics. */
+	public function toString():String {
+		var segments:Array<String> = [];
+		var current:Null<KeyScope> = scope;
+		while (current != null && current.parent != null) {
+			segments.push(current.key.byteLength() + ":" + current.key + "|");
+			current = current.parent;
+		}
+		segments.reverse();
+		return segments.join("") + localKey.byteLength() + ":" + localKey;
+	}
+}
+
+/**
+ * The scopes and cached widget paths of one key tree, in two open-addressed tables of references: what a scope's maps
+ * of children, paths and IDs held, in a constant number of arrays for the whole tree. A prune rebuilds each table into
+ * its spare array, so it allocates nothing.
+ */
+private class KeyTable {
+	static inline var InitialSlots = 64;
+
+	var scopeSlots:Array<Null<KeyScope>>;
+	var spareScopes:Array<Null<KeyScope>>;
+	var pathSlots:Array<Null<WidgetPath>>;
+	var sparePaths:Array<Null<WidgetPath>>;
+	var generation = 0;
+
+	/** How many scopes, the root apart, the tables hold. */
+	public var scopes(default, null) = 0;
+
+	/** How many widget paths, each with its ID, the tables hold. */
+	public var paths(default, null) = 0;
+
+	public function new() {
+		scopeSlots = emptySlots(InitialSlots);
+		spareScopes = emptySlots(InitialSlots);
+		pathSlots = emptySlots(InitialSlots);
+		sparePaths = emptySlots(InitialSlots);
+	}
+
+	static function emptySlots<T>(count:Int):Array<Null<T>>
+		return [for (_ in 0...count) null];
+
+	public function findScope(parent:KeyScope, key:String):Null<KeyScope> {
+		var mask = scopeSlots.length - 1, slot = @:privateAccess KeyScope.slotHash(parent, key) & mask;
+		while (true) {
+			var held = scopeSlots[slot];
+			if (held == null) return null;
+			if (held.parent == parent && held.key == key) return held;
+			slot = (slot + 1) & mask;
+		}
+	}
+
+	public function addScope(scope:KeyScope):Void {
+		if ((scopes + 1) * 2 > scopeSlots.length) {
+			var grown:Array<Null<KeyScope>> = emptySlots(scopeSlots.length * 2);
+			for (held in scopeSlots) if (held != null) placeScope(grown, held);
+			scopeSlots = grown;
+			spareScopes = emptySlots(grown.length);
+		}
+		placeScope(scopeSlots, scope);
+		scopes++;
+	}
+
+	static function placeScope(slots:Array<Null<KeyScope>>, scope:KeyScope):Void {
+		var parent = scope.parent;
+		if (parent == null) throw "The root scope is not held in its table";
+		var mask = slots.length - 1, slot = @:privateAccess KeyScope.slotHash(parent, scope.key) & mask;
+		while (slots[slot] != null) slot = (slot + 1) & mask;
+		slots[slot] = scope;
+	}
+
+	public function findPath(scope:KeyScope, localKey:String):Null<WidgetPath> {
+		var mask = pathSlots.length - 1, slot = @:privateAccess KeyScope.slotHash(scope, localKey) & mask;
+		while (true) {
+			var held = pathSlots[slot];
+			if (held == null) return null;
+			if (held.scope == scope && held.localKey == localKey) return held;
+			slot = (slot + 1) & mask;
+		}
+	}
+
+	public function addPath(path:WidgetPath):Void {
+		if ((paths + 1) * 2 > pathSlots.length) {
+			var grown:Array<Null<WidgetPath>> = emptySlots(pathSlots.length * 2);
+			for (held in pathSlots) if (held != null) placePath(grown, held);
+			pathSlots = grown;
+			sparePaths = emptySlots(grown.length);
+		}
+		placePath(pathSlots, path);
+		paths++;
+	}
+
+	static function placePath(slots:Array<Null<WidgetPath>>, path:WidgetPath):Void {
+		var mask = slots.length - 1, slot = @:privateAccess KeyScope.slotHash(path.scope, path.localKey) & mask;
+		while (slots[slot] != null) slot = (slot + 1) & mask;
+		slots[slot] = path;
+	}
+
+	/** Keeps the paths whose IDs `keep` keeps, and the scopes they are in or below. */
+	public function prune(keep:WidgetIdKeep):Void {
+		generation++;
+		var kept = sparePaths;
+		paths = 0;
+		for (index in 0...pathSlots.length) {
+			var path = pathSlots[index];
+			if (path == null) continue;
+			pathSlots[index] = null;
+			var id = path.id;
+			if (id == null || !keep.keeps(id.value)) continue;
+			placePath(kept, path);
+			paths++;
+			var scope:Null<KeyScope> = path.scope;
+			while (scope != null && @:privateAccess scope.mark != generation) {
+				@:privateAccess scope.mark = generation;
+				scope = scope.parent;
+			}
+		}
+		sparePaths = pathSlots;
+		pathSlots = kept;
+		var keptScopes = spareScopes;
+		scopes = 0;
+		for (index in 0...scopeSlots.length) {
+			var scope = scopeSlots[index];
+			if (scope == null) continue;
+			scopeSlots[index] = null;
+			if (@:privateAccess scope.mark != generation) continue;
+			placeScope(keptScopes, scope);
+			scopes++;
+		}
+		spareScopes = scopeSlots;
+		scopeSlots = keptScopes;
+	}
 }
 
 /** Which widget IDs a prune keeps. */

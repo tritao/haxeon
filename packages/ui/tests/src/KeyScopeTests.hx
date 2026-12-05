@@ -1,33 +1,55 @@
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
+import haxeon.ui.core.Key.KeyScope;
+import haxeon.ui.core.Key.WidgetIdKeep;
+import haxeon.ui.core.WidgetId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.StateStore;
 
+/** Keeps the IDs it was given. */
+private class KeepIds implements WidgetIdKeep {
+	final ids:Array<Int>;
+
+	public function new(ids:Array<WidgetId>)
+		this.ids = [for (id in ids) id.value];
+
+	public function keeps(id:Int):Bool return ids.contains(id);
+}
+
 class KeyScopeTests {
 	static function check(value:Bool, message:String):Void if (!value) throw message;
+
+	/** Caches the ID of `localKey` in `scope`, as a build does, and returns it. */
+	static function cache(scope:KeyScope, localKey:String):WidgetId {
+		var id = scope.widgetId(localKey);
+		@:privateAccess scope.cacheWidgetId(scope.widgetPath(localKey), id);
+		return id;
+	}
 	public static function checkKeyScopes():Void {
-		var root = new KeyScope();
+		var root = KeyScope.root();
 		var a = root.child(new Key("a")), b = root.child(new Key("b"));
 		var deep = a.child(new Key("deep"));
-		var rootPath = root.widgetPath("root"), kept = a.widgetPath("keep"), nested = deep.widgetPath("keep");
-		a.widgetPath("stale");
-		b.widgetPath("stale");
-		var original = a.widgetId("keep").value;
+		var rootId = cache(root, "root"), kept = cache(a, "keep"), nested = cache(deep, "keep");
+		cache(a, "stale");
+		cache(b, "stale");
+		var original = kept.value;
 		check(root.cachedEntries() == 8, "all scopes and widget paths counted");
-		check(root.prune(path -> path == rootPath || path == kept || path == nested),
-			"live descendants retained");
+		root.pruneIds(new KeepIds([rootId, kept, nested]));
 		check(root.cachedEntries() == 5, "only removed scopes and paths discarded");
 		check(root.child(new Key("a")) == a && a.child(new Key("deep")) == deep, "retained scopes keep identity");
 		check(a.widgetId("keep").value == original, "retained widget ID stable");
-		check(!root.prune(_ -> false) && root.cachedEntries() == 0, "empty tree fully pruned");
+		root.pruneIds(new KeepIds([]));
+		check(root.cachedEntries() == 0, "empty tree fully pruned");
 		var remounted = root.child(new Key("a"));
-		check(remounted != a && remounted.widgetId("keep").value == original, "remount recreates deterministic ID");
-		// An ID is the path's hash and caches nothing; the remounted scope keeps the path a build cached in it.
-		var remountedPath = remounted.widgetPath("keep");
+		check(remounted != a && remounted.samePath(a) && remounted.widgetId("keep").value == original,
+			"remount recreates the same path and its deterministic ID");
+		check(!remounted.samePath(b) && !deep.samePath(a) && !a.child(new Key("x")).samePath(b.child(new Key("x"))),
+			"paths differing in any key or in depth differ");
+		var remountedKeep = cache(remounted, "keep");
 		for (_ in 0...20) {
-			for (i in 0...8) root.child(new Key("branch" + i)).widgetPath("item");
-			var branchPath = root.child(new Key("branch3")).widgetPath("item");
-			root.prune(path -> path == remountedPath || path == branchPath);
+			for (i in 0...8) cache(root.child(new Key("branch" + i)), "item");
+			var branchItem = cache(root.child(new Key("branch3")), "item");
+			root.pruneIds(new KeepIds([remountedKeep, branchItem]));
 			check(root.cachedEntries() == 4,
 				"compaction removes neighbouring stale branches without losing live branches");
 		}
@@ -41,9 +63,18 @@ class KeyScopeTests {
 		var unicode = root.child(new Key("ünï")).child(new Key("日本")).child(new Key("😀x"));
 		for (scope in [root, a, unicode])
 			for (localKey in ["k", "item:417", "ä", "名前", "🙂", "a|b:c"])
-				check(scope.widgetId(localKey).value == reference(scope.widgetPath(localKey)),
+				check(scope.widgetId(localKey).value == reference(scope.widgetPath(localKey).toString()),
 					'incremental ID of $localKey equals the whole path\'s hash');
-		root.prune(_ -> false);
+		root.pruneIds(new KeepIds([]));
+		// Two paths hashing alike get different IDs, and a path made again by a tree that dropped its scopes is the same
+		// owner: the store compares paths key by key, not scope objects.
+		var store = new StateStore();
+		var first = KeyScope.root().child(new Key("one")).widgetPath("w");
+		var other = KeyScope.root().child(new Key("two")).widgetPath("w");
+		var firstId = store.resolveWidgetId(1000, first), otherId = store.resolveWidgetId(1000, other);
+		check(firstId.value == 1000 && otherId.value == 1001, "a path hashing like another takes the next free ID");
+		var again = KeyScope.root().child(new Key("one")).widgetPath("w");
+		check(store.resolveWidgetId(1000, again).value == 1000, "the same path, made again, keeps its ID");
 		// The build context walks its key caches only when something could have gone stale.
 		var context = new BuildContext(new StateStore());
 		var mounted = new Map<Int, RenderNode>();
@@ -64,7 +95,7 @@ class KeyScopeTests {
 		context.pruneKeyCaches(mounted);
 		check(context.keyCachePrunes == 2 && context.diagnosticKeyCounts().ids == 0,
 			"caches grown enough are pruned of every unmounted id");
-		// Scopes that hold no widget only cache path strings: a few are left, a crowd of them is pruned.
+		// Scopes that hold no widget are left while few, and pruned once a crowd of them has collected.
 		for (i in 0...10) context.withScope(new Key("few" + i), () -> 0);
 		context.pruneKeyCaches(mounted);
 		check(context.keyCachePrunes == 2 && context.diagnosticKeyCounts().paths == 10,

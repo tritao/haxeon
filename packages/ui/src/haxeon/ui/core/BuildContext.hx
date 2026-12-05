@@ -172,7 +172,7 @@ class BuildContext implements Disposable {
 		prunedIdCount = 0;
 		prunedScopeEntries = 0;
 		keyCachePrunes = 0;
-		rootScope = new KeyScope();
+		rootScope = KeyScope.root();
 		scope = rootScope;
 		textStyleStack = [ResolvedTextStyle.fromTheme(this.theme)];
 	}
@@ -365,7 +365,7 @@ class BuildContext implements Disposable {
 		localObserved.clear();
 		claimed.clear();
 		// The scopes and the IDs they cache are bounded together: each cached ID has its path in its scope.
-		if (rootScope.cachedEntries() >= 8192) rootScope = new KeyScope();
+		if (rootScope.cachedEntries() >= 8192) rootScope = KeyScope.root();
 		scope = rootScope;
 		stateStore.beginFrame();
 		textStyleStack = [ResolvedTextStyle.fromTheme(theme)];
@@ -509,20 +509,21 @@ class BuildContext implements Disposable {
 
 	function claimId(id:WidgetId, localKey:String):Void {
 		if (!buildingRenderScope && !claimed.add(id.value))
-			throw 'Duplicate widget ID ${id.value}; existing=${stateStore.describe(id)} current=${scope.widgetPath(localKey)}';
+			throw 'Duplicate widget ID ${id.value}; existing=${stateStore.describe(id)} current=${scope.widgetPath(localKey).toString()}';
 	}
 
 	/** Logical owner/resource identities need not introduce a render node or claim a retained body's root twice. */
 	function resolveId(localKey:String):WidgetId {
 		// The scope keeps the ID its local key resolved to: a widget built again finds it by that key.
-		var id = scope.cachedWidgetId(localKey);
+		var path = scope.widgetPath(localKey);
+		var id = path.id;
 		if (id != null) {
-			if (!stateStore.knowsPath(id)) stateStore.rememberPath(id, scope.widgetPath(localKey));
+			if (!stateStore.knowsPath(id)) stateStore.rememberPath(id, path);
 			return id;
 		}
-		id = stateStore.resolveWidgetId(scope.localHash(localKey), scope.widgetPath(localKey));
-		scope.cacheWidgetId(localKey, id);
-		return id;
+		var resolved = stateStore.resolveWidgetId(scope.localHash(localKey), path);
+		scope.cacheWidgetId(path, resolved);
+		return resolved;
 	}
 
 	/** Pending run-once binding work asks the host for a frame without rebuilding its owner. */
@@ -737,16 +738,15 @@ class BuildContext implements Disposable {
 	}
 
 	/**
-	 * Drops the cached IDs and key paths of widgets that are no longer mounted, with the state store's diagnostic paths
-	 * of the same widgets, so an ID the store could give another path is never still cached for the old one. The caches
-	 * only hold memory: an ID is the same whenever its key path is built. So a walk waits until they have grown by
-	 * `ID_GROWTH_PRUNE` IDs, or a quarter of what the last walk kept, which bounds what they hold beyond the mounted
-	 * widgets at a constant cost per ID cached; `force` walks now. Scopes that hold no widget are created and dropped
-	 * again by a build, a few every frame, and are left until `SCOPE_GROWTH_PRUNE` of them have collected: they only cache
-	 * path strings.
+	 * Drops the cached IDs and key paths of widgets that are no longer mounted, and the scopes no kept path is in, with
+	 * the state store's paths of the same widgets, so an ID the store could give another path is never still cached for
+	 * the old one. The caches only hold memory: an ID is the same whenever its key path is built. So a walk waits until
+	 * they have grown by `ID_GROWTH_PRUNE` IDs, or a quarter of what the last walk kept, which bounds what they hold
+	 * beyond the mounted widgets at a constant cost per ID cached; `force` walks now. Scopes that hold no widget are
+	 * made by a build, a few every frame, and wait until `SCOPE_GROWTH_PRUNE` of them have collected.
 	 */
 	public function pruneKeyCaches(mounted:Map<Int, RenderNode>, force:Bool = false):Void {
-		// Scopes counted since the last prune of the tree: dropping paths lowers what that is measured from.
+		// Entries counted since the last prune of the tree: dropping paths lowers what that is measured from.
 		var scopeEntries = rootScope.cachedEntries();
 		if (scopeEntries < prunedScopeEntries) prunedScopeEntries = scopeEntries;
 		var ids = rootScope.cachedIds();
@@ -761,18 +761,9 @@ class BuildContext implements Disposable {
 		rootScope.pruneIds(idKeep);
 		idKeep.clear();
 		stateStore.prunePaths(mounted);
-		// Dropping a cached ID took its path out of its scope, and a scope it left empty out of its parent. What is left is
-		// the widgetless scopes builds make, which hold nothing from the start: those are dropped once enough collect.
-		scopeEntries = rootScope.cachedEntries();
-		if (scopeEntries < prunedScopeEntries) prunedScopeEntries = scopeEntries;
-		if (scopeEntries - prunedScopeEntries >= SCOPE_GROWTH_PRUNE) {
-			rootScope.prune(keepPath);
-			prunedScopeEntries = rootScope.cachedEntries();
-		}
+		prunedScopeEntries = rootScope.cachedEntries();
 		prunedIdCount = rootScope.cachedIds();
 	}
-
-	static function keepPath(_:String):Bool return true;
 
 	/** Drops the component bodies, which hold the build closures of the retained tree; the next frame builds afresh. */
 	public function releaseRetained():Void {

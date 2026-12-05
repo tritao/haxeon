@@ -1,5 +1,7 @@
 package haxeon.ui.core;
 
+import haxeon.ui.core.Key.WidgetPath;
+
 import haxeon.ui.core.RenderScope;
 import haxeon.ui.core.WidgetId;
 
@@ -54,7 +56,7 @@ class StateStore implements Disposable {
 	}
 
 	final disposers:Map<Int, Void -> Void>;
-	final paths:Map<Int, String>;
+	final paths:Map<Int, WidgetPath>;
 	/** The IDs in `paths`, oldest first, so a prune can walk them in place instead of snapshotting the map's keys. */
 	final pathIds:Array<Int> = [];
 	final managed:IdSet;
@@ -91,10 +93,14 @@ class StateStore implements Disposable {
 	 * The ID for `path`, whose hash is `hash`: the hash's own unless another path holds it, then the next free one, so
 	 * state belonging to another scoped path is never aliased.
 	 */
-	public function resolveWidgetId(hash:Int, path:String):WidgetId {
+	public function resolveWidgetId(hash:Int, path:WidgetPath):WidgetId {
 		var value = hash & 0x7fffffff;
 		if (value == 0) value = 1;
-		while (paths.exists(value) && paths.get(value) != path) value = value == 0x7fffffff ? 1 : value + 1;
+		while (true) {
+			var holder = paths.get(value);
+			if (holder == null || holder.samePath(path)) break;
+			value = value == 0x7fffffff ? 1 : value + 1;
+		}
 		var id = new WidgetId(value);
 		rememberPath(id, path);
 		return id;
@@ -103,8 +109,8 @@ class StateStore implements Disposable {
 	/** Whether the path `id` was made for is recorded. */
 	public inline function knowsPath(id:WidgetId):Bool return paths.exists(id.value);
 
-	/** Records the scoped key path used to make a widget ID for diagnostics. */
-	public function rememberPath(id:WidgetId, path:String):Void {
+	/** Records the key path `id` was made for: its owner when another path hashes alike, and its name in diagnostics. */
+	public function rememberPath(id:WidgetId, path:WidgetPath):Void {
 		if (id != null && path != null) {
 			var known = paths.get(id.value);
 			if (known != path) {
@@ -374,7 +380,7 @@ class StateStore implements Disposable {
 	public function describe(id:WidgetId):String {
 		if (id == null) return "null";
 		var path = paths.get(id.value);
-		return path == null ? '${id.value}' : id.value + " (" + path + ")";
+		return path == null ? '${id.value}' : id.value + " (" + path.toString() + ")";
 	}
 
 	/** Registers one native-resource cleanup callback for persistent widget state. */

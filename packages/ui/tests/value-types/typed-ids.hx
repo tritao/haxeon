@@ -6,7 +6,7 @@ import haxeon.ui.core.WidgetId;
 
 /** Each typed ID where its fixtures pass a raw value or another ID: keys, event phases, scope and widget IDs. */
 function main():Int {
-	var scope = new KeyScope().child(new Key("typed"));
+	var scope = KeyScope.root().child(new Key("typed"));
 	var event = new UiEvent(UiEventKind.Click, new WidgetId(1));
 	event.phase = UiEventPhase.Capture;
 	var node = new RenderNode(new WidgetId(2));

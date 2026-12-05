@@ -19,7 +19,7 @@ class KeyValueMain {
 		return done;
 	}
 	public static function keyedScopes():Void {
-		var root = new KeyScope();
+		var root = KeyScope.root();
 		if (root.child(new Key("same")) != root.child(new Key("same"))) return Expect.fail("check 1");
 		var left = root.child(new Key("ab")).child(new Key("c")).widgetId("leaf");
 		var right = root.child(new Key("a")).child(new Key("bc")).widgetId("leaf");
