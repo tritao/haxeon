@@ -24,6 +24,7 @@ import compiler.types.TypeRelations;
 import compiler.runtime.RuntimeType;
 import compiler.types.typing.ValueEqualityGenerator;
 import compiler.types.analysis.ControlFlow;
+import compiler.types.TypedAst.TypeTestKind;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.ValueCopyLayout;
 import compiler.types.TypedAst.TypedProgram;
@@ -2711,24 +2712,25 @@ class IrGenerator {
 			case TCall("__reference_equal", [left, right]):
 				var operands = lowerOperands([left, right], builder, localTypes);
 				builder.call(IrReferenceIdentity.NAME, operands, Bool);
-			case TCall(intrinsic, args) if (intrinsic == "__std_is_of_type" || intrinsic == "__std_is_exact_type"
-				|| intrinsic == IrExactTypeFacts.TEST):
-				if (args.length != 2)
-					throw new InternalError("Runtime type test requires value and type operands");
-				var input = lowerExpression(args[0], builder, localTypes),
-					origin = switch args[1].type {
+			case TTypeTest(value, target, kind):
+				var intrinsic = switch kind {
+					case Instance: "__std_is_of_type";
+					case Exact: "__std_is_exact_type";
+					case ExactObject: IrExactTypeFacts.TEST;
+				};
+				var input = lowerExpression(value, builder, localTypes),
+					origin = switch target {
 						case TInstance(NominalKind.Class, name,
 							_) if (facts.genericClasses.exists(name.name)): name.name;
 						default: null;
 					};
 				if (origin == null) {
-					var target = switch args[1].type {
+					var tested = switch target {
 						case TInstance(NominalKind.Enum, name, _): Enum(name.name);
-						default: lowerType(args[1].type);
+						default: lowerType(target);
 					};
-					builder.call(intrinsic, [input, builder.typeValue(target)], Bool);
-				} else builder.call(IrGenericOwnerErasure.typeTestName(origin, intrinsic == "__std_is_exact_type"),
-					[input], Bool);
+					builder.call(intrinsic, [input, builder.typeValue(tested)], Bool);
+				} else builder.call(IrGenericOwnerErasure.typeTestName(origin, kind == Exact), [input], Bool);
 			case TCall(name, args) if (compiler.semantic.GeneratedNames.isSpecialization(name)
 				&& args.length > 0
 				&& optionalFieldPlace(args[0]) != null):

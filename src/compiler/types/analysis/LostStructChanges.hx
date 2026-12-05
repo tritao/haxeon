@@ -436,7 +436,9 @@ class LostStructChanges {
 				TTuple(arguments):
 				expressions(arguments);
 			case TEnumIndex(value), TEnumField(value, _, _), TNullableWrap(value), TCopy(value, _), TIntToFloat(value),
-				TIntToInt64(value), TFloatToInt(value), TToDynamic(value), TMethodRef(value, _, _), TNegate(value),
+				TIntToInt64(value), TFloatToInt(value), TToDynamic(value), TTypeTest(value, _, _),
+				TMethodRef(value, _, _),
+				TNegate(value),
 				TNot(value), TThrowExpression(value), TNoReturn(value), TCast(value), TParameterConversion(value, _),
 				TAbiCast(value), TToInterface(value, _), TNewArray(_, value), TField(value, _),
 				TPostfixField(value, _, _),

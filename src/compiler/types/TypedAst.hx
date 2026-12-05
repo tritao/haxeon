@@ -112,6 +112,9 @@ enum TypedExpressionKind {
 	TIntToInt64(value:TypedExpression);
 	TFloatToInt(value:TypedExpression);
 	TToDynamic(value:TypedExpression);
+
+	/** Whether `value`, held as `Dynamic`, is at run time of the runtime type `target` (`RuntimeTypes`), as `kind` tests. */
+	TTypeTest(value:TypedExpression, target:CompilerType, kind:TypeTestKind);
 	/** A local; IR generation reads it through its cell when the function keeps it in one (`TypedFunction.cells`). */
 	TLocal(name:String);
 
@@ -220,6 +223,19 @@ enum TypedExpressionKind {
 }
 
 /** Resolved field initializer in a typed object literal. */
+/** How a `TTypeTest` matches its target. */
+enum TypeTestKind {
+	/** `value is T`: an instance of the class or a subclass, of a type implementing the interface, a value of the enum, or a
+	 * number that widens to the number type without loss. */
+	Instance;
+
+	/** `Std.isExactType`: of the class itself, not a subclass. */
+	Exact;
+
+	/** An object, never null, of exactly the target's type: a structure's record, whose layout typed reads rely on. */
+	ExactObject;
+}
+
 typedef TypedObjectField = {
 	final name:String;
 	final value:TypedExpression;

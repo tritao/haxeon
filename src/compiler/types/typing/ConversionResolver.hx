@@ -15,6 +15,7 @@ import compiler.types.Type.NominalKind;
 import compiler.types.TypeRelations;
 import compiler.types.IterationProtocol;
 import compiler.types.TypedAst.TypedCapture;
+import compiler.types.TypedAst.TypeTestKind;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.typing.NullSafety.NullSafetyUse;
@@ -492,10 +493,7 @@ class ConversionResolver {
 		switch target {
 			case TAnonymous(name, fields):
 				// Typed field accesses use this record's offsets, so only the exact runtime type can be reused.
-				var matchesLayout = new TypedExpression(TCall("__object_has_exact_type", [
-					source,
-					new TypedExpression(TClassRef(name), target, span)
-				]), TBool, span);
+				var matchesLayout = new TypedExpression(TTypeTest(source, target, ExactObject), TBool, span);
 				statements.push(TIf(matchesLayout, [
 					TReturn(new TypedExpression(TCast(source), target, span), span)
 				], [], span));
@@ -561,10 +559,7 @@ class ConversionResolver {
 	function dynamicFieldMatches(value:TypedExpression, type:CompilerType):Null<TypedExpression> {
 		var span = value.span;
 		function typeTest(target:CompilerType):TypedExpression
-			return new TypedExpression(TCall("__std_is_of_type", [
-				value,
-				new TypedExpression(TClassRef(""), target, span)
-			]), TBool, span);
+			return new TypedExpression(TTypeTest(value, target, Instance), TBool, span);
 		var matches:Null<TypedExpression> = switch type {
 			case TDynamic, TAnonymous(_, _): null;
 			case TNullable(element): dynamicFieldMatches(value, element);

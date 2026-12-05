@@ -187,6 +187,7 @@ class TypedTypeMap {
 			case TIntToInt64(value): TIntToInt64(expression(value));
 			case TFloatToInt(value): TFloatToInt(expression(value));
 			case TToDynamic(value): TToDynamic(expression(value));
+			case TTypeTest(value, target, kind): TTypeTest(expression(value), type(target), kind);
 			case TMethodRef(object, functionName, dynamicImplementation):
 				TMethodRef(expression(object), functionName, dynamicImplementation);
 			case TLambda(name, environment, captures): TLambda(name, environment,

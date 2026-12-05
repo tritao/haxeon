@@ -37,6 +37,7 @@ import compiler.types.analysis.Scope;
 import compiler.types.analysis.ClosureEffects;
 import compiler.types.analysis.FlowAnalysis;
 import compiler.types.analysis.AbstractConstructorNormalizer;
+import compiler.types.TypedAst.TypeTestKind;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypedAst.TypedStatement;
@@ -4257,20 +4258,10 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	 */
 	public function typeTypeTest(valueExpression:AstExpression, targetName:String, exact:Bool, span:SourceSpan,
 			scope:Scope):TypedExpression {
-		var targetType = RuntimeTypes.of(session, targetName, span);
-		// The target names its declaration: a typedef's, the one it stands for.
-		switch targetType {
-			case TInstance(_, declaration, _): targetName = declaration.name;
-			default:
-		}
-		var value = bodyTyper.coerce(typeExpressionValue(valueExpression, scope), TDynamic, "type test value",
-			DiagnosticCode.ASSIGNMENT_OR_BINDING),
-			target = new TypedExpression(TClassRef(targetName), targetType, span);
-		return new TypedExpression(TCall(exact
-			? "__std_is_exact_type" : "__std_is_of_type", [
-				value,
-				target
-			]), TBool, span);
+		var target = RuntimeTypes.of(session, targetName, span),
+			value = bodyTyper.coerce(typeExpressionValue(valueExpression, scope), TDynamic, "type test value",
+				DiagnosticCode.ASSIGNMENT_OR_BINDING);
+		return new TypedExpression(TTypeTest(value, target, exact ? Exact : Instance), TBool, span);
 	}
 }
 

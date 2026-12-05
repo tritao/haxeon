@@ -1101,6 +1101,12 @@ class SemanticIndex {
 				indexExpression(fn, object, resolve, resolveEnumCase);
 			case TClassRef(name):
 				bindNamed(resolve, name, expression.span);
+			case TTypeTest(value, target, _):
+				indexExpression(fn, value, resolve, resolveEnumCase);
+				switch target {
+					case TInstance(_, declaration, _): bindNamed(resolve, declaration.name, expression.span);
+					default:
+				}
 			case TStaticField(owner, name):
 				bindNamed(resolve, owner + "." + name, expression.span);
 			case TPostfixStaticField(owner, name, _):

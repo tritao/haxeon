@@ -68,9 +68,10 @@ class TypedChildren {
 						default:
 					}
 			case TEnumIndex(value), TEnumField(value, _, _), TNullableWrap(value), TCopy(value, _), TIntToFloat(value),
-				TIntToInt64(value), TFloatToInt(value), TToDynamic(value), TMethodRef(value, _), TNegate(value),
-				TNot(value), TThrowExpression(value), TNoReturn(value), TCast(value), TParameterConversion(value, _),
-				TAbiCast(value), TToInterface(value, _), TNewArray(_, value), TField(value, _),
+				TIntToInt64(value), TFloatToInt(value), TToDynamic(value), TTypeTest(value, _, _), TMethodRef(value, _),
+				TNegate(value), TNot(value), TThrowExpression(value), TNoReturn(value), TCast(value),
+				TParameterConversion(value, _), TAbiCast(value), TToInterface(value, _), TNewArray(_, value),
+				TField(value, _),
 				TPostfixField(value, _, _),
 				TArrayLength(value), TStringLength(value), TStringFromCharCode(value), TArrayPop(value),
 				TEnumDynamicBox(value, _), TEnumDynamicView(value, _):

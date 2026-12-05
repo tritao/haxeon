@@ -1,6 +1,7 @@
 package compiler.types.analysis;
 
 import compiler.types.Type.CompilerType;
+import compiler.types.TypedAst.TypeTestKind;
 import compiler.types.TypedAst.TypedExpression;
 
 /** Applies branch-local type facts without owning declaration or body typing. */
@@ -66,8 +67,9 @@ class FlowAnalysis {
 				false;
 			case TCopy(value, _), TEnumIndex(value), TEnumField(value, _, _), TNullableWrap(value), TIntToFloat(value),
 				TIntToInt64(value),
-				TFloatToInt(value), TToDynamic(value), TNegate(value), TNot(value), TCast(value), TAbiCast(value),
-				TParameterConversion(value, _),
+				TFloatToInt(value), TToDynamic(value), TTypeTest(value, _, _), TNegate(value), TNot(value),
+				TCast(value),
+				TAbiCast(value), TParameterConversion(value, _),
 				TToInterface(value, _),
 				TArrayLength(value), TStringLength(value), TStringFromCharCode(value), TNewArray(_, value),
 				TMethodRef(value, _), TField(value, _):
@@ -109,10 +111,10 @@ class FlowAnalysis {
 
 	static function typeTest(condition:TypedExpression):Null<{path:String, type:CompilerType, narrowsWhenTrue:Bool}> {
 		return switch condition.expression {
-			case TCall("__std_is_of_type", [value, target]):
+			case TTypeTest(value, target, Instance):
 				// A runtime test proves the nominal declaration, not generic arguments or array elements.
 				// Narrowing to Dynamic arguments would permit incompatible typed reads and writes.
-				switch target.type {
+				switch target {
 					case TArray(_): null;
 					// A number test passes every number that widens to it without loss (an Int is a Float): narrowing would
 					// convert the value where it is read and box it again at the tested type, so it is no longer what it was.
@@ -120,7 +122,7 @@ class FlowAnalysis {
 					case TInstance(_, _, arguments) if (arguments.length > 0): null;
 					default:
 						var path = accessPath(value);
-						path == null ? null : {path: path, type: target.type, narrowsWhenTrue: true};
+						path == null ? null : {path: path, type: target, narrowsWhenTrue: true};
 				}
 			case TNot(value):
 				var nested = typeTest(value);
