@@ -76,7 +76,6 @@ internal class HostedUiApp implements App {
 	final create:UiHostContext->UiApplication;
 	final surface:Surface;
 	final fonts:FontCollection;
-	final session:UiHostSession;
 	final context:DesktopUiHostContext;
 	final ui:UiHostRuntime;
 	var resize:EventSubscription;
@@ -136,17 +135,16 @@ internal class HostedUiApp implements App {
 		var initialized = false;
 		defer if (!initialized) dispose();
 		fonts.addDefaultFonts();
-		session = new UiHostSession(() -> {});
 		context = new DesktopUiHostContext(fonts, runtime.events, window, surface.nativeHandle(),
-			session.stop, surface.requestFrame);
-		ui = new UiHostRuntime(session, context, window.nativeHandle(), surface.nativeHandle(), options.width,
+			() -> ui.stop(), surface.requestFrame);
+		ui = new UiHostRuntime(context, window.nativeHandle(), surface.nativeHandle(), options.width,
 			options.height);
 
 		#if wasm
 		NativeKitUIBrowser.nkui_browser_pointer_events(context.window.rawValue, 1);
 		var assets = options.fonts;
 		if (assets != null && assets.length > 0) {
-			session.transition(UiHostLifecycle.LoadingResources);
+			ui.transition(UiHostLifecycle.LoadingResources);
 			remaining = assets.length;
 			for (i in 0...assets.length)
 				loadFont(runtime, assets, i);
@@ -200,7 +198,7 @@ internal class HostedUiApp implements App {
 	}
 
 	function startApplication():Void {
-		if (!readyToStart || remaining != 0 || !session.isActive() || session.state == UiHostLifecycle.Running)
+		if (!readyToStart || remaining != 0 || !ui.isActive() || ui.state == UiHostLifecycle.Running)
 			return;
 		ui.start(create, true);
 		#if !wasm
@@ -211,7 +209,7 @@ internal class HostedUiApp implements App {
 	}
 
 	public function frame(tick:FrameTick, acquired:SurfaceFrame):Void {
-		if (session.state != UiHostLifecycle.Running) return;
+		if (ui.state != UiHostLifecycle.Running) return;
 		ui.setScale(tick.width / logicalWidth);
 		ui.resize(logicalWidth, logicalHeight, tick.width, tick.height);
 		ui.setSurfaceReady(true);
@@ -266,7 +264,7 @@ internal class HostedUiApp implements App {
 		if (capturePending) {
 			capturePending = false;
 			if (recorder.enabled) recorder.write(context.window, ui);
-			session.stop();
+			ui.stop();
 			return Math.POSITIVE_INFINITY;
 		}
 		var nextInput:Null<Float> = null;
@@ -308,7 +306,7 @@ internal class HostedUiApp implements App {
 	#end
 
 	public function shouldQuit():Bool {
-		var error = session.error;
+		var error = ui.error;
 		if (error != null) {
 			#if !wasm
 			var trace = recording;
@@ -318,7 +316,7 @@ internal class HostedUiApp implements App {
 			defer if (notify != null) notify(error);
 			throw error;
 		}
-		return !session.isActive();
+		return !ui.isActive();
 	}
 
 	#if wasm
@@ -356,7 +354,7 @@ internal class HostedUiApp implements App {
 		defer if (captureSubscription != null) captureSubscription.dispose();
 		defer if (traceSubscription != null) traceSubscription.dispose();
 		defer if (windowEvents != null) windowEvents.dispose();
-		defer if (recording != null) recording.stop(session != null && session.error != null ? 1 : 0);
+		defer if (recording != null) recording.stop(ui != null && ui.error != null ? 1 : 0);
 		if (recorder != null) {
 			defer recorder.stopCensus();
 			if (recorder.enabled && frameLimit != null && frameLimit.reached) recorder.write(context.window, ui);

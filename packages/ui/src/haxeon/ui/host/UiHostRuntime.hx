@@ -16,9 +16,19 @@ import haxeon.ui.host.UiSurfaceBinding;
 import haxeon.ui.style.Density;
 import nativekit.ffi.NativeKitTypes;
 
-/** Shared application, input, frame, and disposal ownership used by host adapters. */
+/**
+ * A hosted application's lifetime, input, frames and disposal, apart from the platform's loop (`HostedUiApp`), so it
+ * runs without a window in tests.
+ */
 internal class UiHostRuntime implements Disposable {
-	public final session:UiHostSession;
+	/** Where the application is in its lifetime. */
+	public var state(default, null):UiHostLifecycle = UiHostLifecycle.Starting;
+
+	/** The first failure, kept once the application failed. */
+	public var error(default, null):Null<UiHostError> = null;
+
+	/** Failures while releasing what the application held, after a stop or a failure. */
+	public final cleanupErrors:Array<UiHostError> = [];
 	public var logicalWidth(get, never):Float;
 	public var logicalHeight(get, never):Float;
 	public var framebufferWidth(get, never):Int;
@@ -56,9 +66,8 @@ internal class UiHostRuntime implements Disposable {
 	var callbackDepth:Int = 0;
 	var disposeRequested:Bool = false;
 
-	public function new(session:UiHostSession, context:UiHostContext, window:WindowHandle,
-			surface:SurfaceHandle, width:Int, height:Int, ?zoomChanged:Float->Void) {
-		this.session = session;
+	public function new(context:UiHostContext, window:WindowHandle, surface:SurfaceHandle, width:Int, height:Int,
+			?zoomChanged:Float->Void) {
 		this.context = context;
 		this.window = window;
 		this.surface = surface;
@@ -76,8 +85,8 @@ internal class UiHostRuntime implements Disposable {
 	function get_surfaceReady():Bool return frameState.surfaceAvailable;
 
 	public function start(create:UiHostContext->UiApplication, redrawOnInput:Bool = false):Void {
-		if (started || disposed || session.state == UiHostLifecycle.Failed || session.state == UiHostLifecycle.Stopping
-			|| session.state == UiHostLifecycle.Stopped) {
+		if (started || disposed || state == UiHostLifecycle.Failed || state == UiHostLifecycle.Stopping
+			|| state == UiHostLifecycle.Stopped) {
 			fail(UiHostStage.ApplicationStart,
 				new Exception("UI host runtime cannot be started more than once or after termination"));
 			return;
@@ -87,9 +96,9 @@ internal class UiHostRuntime implements Disposable {
 		try {
 			var created = create(context);
 			if (created == null) throw new Exception("UI application factory returned null");
-			if (disposeRequested || session.state != UiHostLifecycle.Starting
-				&& session.state != UiHostLifecycle.LoadingResources) {
-				try created.dispose() catch (error:Exception) session.cleanupFailed(UiHostStage.ApplicationDispose,
+			if (disposeRequested || state != UiHostLifecycle.Starting
+				&& state != UiHostLifecycle.LoadingResources) {
+				try created.dispose() catch (error:Exception) cleanupFailed(UiHostStage.ApplicationDispose,
 					error);
 			} else {
 				application = created;
@@ -101,7 +110,7 @@ internal class UiHostRuntime implements Disposable {
 				binding = UiSurfaceBinding.attachNative(created.context(), window, target, context.events,
 					context.requestFrame, redrawOnInput);
 				binding.setCoordinateScale(context.zoom);
-				session.transition(UiHostLifecycle.Running);
+				transition(UiHostLifecycle.Running);
 			}
 		} catch (error:Exception) {
 			fail(UiHostStage.ApplicationStart, error);
@@ -127,7 +136,7 @@ internal class UiHostRuntime implements Disposable {
 	/** Renders at most once for the adapter's scheduling callback. */
 	public function render(timeSeconds:Float, repaintOnly:Bool = false, ?acquired:SurfaceFrame):Bool {
 		var frame = this.frame;
-		if (disposed || session.state != UiHostLifecycle.Running || !frameState.canRender() || application == null
+		if (disposed || state != UiHostLifecycle.Running || !frameState.canRender() || application == null
 			|| renderer == null || frame == null)
 			return false;
 		var allocatedAt = AllocationProbe.now(), allocationsAt = AllocationProbe.allocations();
@@ -168,7 +177,7 @@ internal class UiHostRuntime implements Disposable {
 				lastApplicationSubmitSeconds = PlatformClock.now() - phaseStarted;
 				lastSubmitAllocatedBytes = AllocationProbe.now() - phaseAllocated;
 				context.repaintOnly = false;
-				if (session.state != UiHostLifecycle.Running || disposeRequested) {
+				if (state != UiHostLifecycle.Running || disposeRequested) {
 					callbackDepth--;
 					if (callbackDepth == 0 && disposeRequested) disposeNow();
 					return false;
@@ -230,14 +239,43 @@ internal class UiHostRuntime implements Disposable {
 	public function app():Null<UiApplication> return application;
 	public function frameRenderer():Null<Renderer> return renderer;
 
-	public function fail(stage:UiHostStage, error:Exception):Void {
-		session.fail(stage, error);
+	/** Notes the failure, keeping only the first, and disposes of the application. */
+	public function fail(stage:UiHostStage, cause:Exception):Void {
+		if (error == null) error = new UiHostError(stage, cause);
+		if (state != UiHostLifecycle.Stopped) state = UiHostLifecycle.Failed;
 		dispose();
 	}
+
+	function cleanupFailed(stage:UiHostStage, cause:Exception):Void
+		cleanupErrors.push(new UiHostError(stage, cause));
+
+	/** Moves to the next state of the lifetime; throws for a move the lifetime does not allow. */
+	public function transition(next:UiHostLifecycle):Void {
+		if (state == next) return;
+		var valid = switch state {
+			case Starting: next == LoadingResources || next == Running || next == Stopping || next == Failed;
+			case LoadingResources: next == Running || next == Stopping || next == Failed;
+			case Running: next == Stopping || next == Failed;
+			case Stopping: next == Stopped || next == Failed;
+			case Stopped, Failed: false;
+		};
+		if (!valid) throw new Exception('A UI host cannot move from $state to $next');
+		state = next;
+	}
+
+	/** Whether the application is starting or running: not stopping, stopped or failed. */
+	public function isActive():Bool
+		return state == UiHostLifecycle.Starting || state == UiHostLifecycle.LoadingResources
+			|| state == UiHostLifecycle.Running;
+
+	/** Asks the application to stop: the host quits once it sees the state; disposal follows. */
+	public function stop():Void
+		if (isActive()) state = UiHostLifecycle.Stopping;
 
 	public function dispose():Void {
 		if (disposed || disposeRequested) return;
 		disposeRequested = true;
+		stop();
 		if (callbackDepth > 0) return;
 		disposeNow();
 	}
@@ -251,23 +289,24 @@ internal class UiHostRuntime implements Disposable {
 		var ownedBinding = binding;
 		binding = null;
 		if (ownedBinding != null)
-			try ownedBinding.dispose() catch (error:Exception) session.cleanupFailed(UiHostStage.InputDetach, error);
+			try ownedBinding.dispose() catch (error:Exception) cleanupFailed(UiHostStage.InputDetach, error);
 		var ownedApplication = application;
 		application = null;
 		if (ownedApplication != null)
-			try ownedApplication.dispose() catch (error:Exception) session.cleanupFailed(UiHostStage.ApplicationDispose,
+			try ownedApplication.dispose() catch (error:Exception) cleanupFailed(UiHostStage.ApplicationDispose,
 				error);
 		var ownedRenderer = renderer;
 		renderer = null;
 		if (ownedRenderer != null)
-			try ownedRenderer.dispose() catch (error:Exception) session.cleanupFailed(UiHostStage.RendererDispose,
+			try ownedRenderer.dispose() catch (error:Exception) cleanupFailed(UiHostStage.RendererDispose,
 				error);
 		var ownedSurface = nativeSurface;
 		nativeSurface = null;
 		frame = null;
 		if (ownedSurface != null)
-			try ownedSurface.releaseBorrowed() catch (error:Exception) session.cleanupFailed(UiHostStage.SurfaceRelease,
+			try ownedSurface.releaseBorrowed() catch (error:Exception) cleanupFailed(UiHostStage.SurfaceRelease,
 				error);
+		if (state != UiHostLifecycle.Failed) state = UiHostLifecycle.Stopped;
 	}
 }
 
@@ -333,68 +372,4 @@ internal enum UiHostLifecycle implements Equatable {
 	Stopping;
 	Stopped;
 	Failed;
-}
-
-/** Nonblocking handle for a hosted application's complete lifetime. */
-internal class UiHostSession implements Disposable {
-	public var state(default, null):UiHostLifecycle = UiHostLifecycle.Starting;
-	public var error(default, null):Null<UiHostError> = null;
-	public final cleanupErrors:Array<UiHostError> = [];
-	final stopCallback:Void->Void;
-	var disposed:Bool = false;
-	var stopNotified:Bool = false;
-
-	public function new(@:escaping stopCallback:Void->Void) this.stopCallback = stopCallback;
-
-	@:allow(haxeon.ui.host.UiHostRuntime)
-	@:allow(haxeon.ui.host.HostedUiApp)
-	function transition(next:UiHostLifecycle):Void {
-		if (state == next) return;
-		var valid = switch (state) {
-			case UiHostLifecycle.Starting:
-				next == UiHostLifecycle.LoadingResources || next == UiHostLifecycle.Running
-					|| next == UiHostLifecycle.Stopping || next == UiHostLifecycle.Failed;
-			case UiHostLifecycle.LoadingResources:
-				next == UiHostLifecycle.Running || next == UiHostLifecycle.Stopping || next == UiHostLifecycle.Failed;
-			case UiHostLifecycle.Running:
-				next == UiHostLifecycle.Stopping || next == UiHostLifecycle.Failed;
-			case UiHostLifecycle.Stopping:
-				next == UiHostLifecycle.Stopped || next == UiHostLifecycle.Failed;
-			case UiHostLifecycle.Stopped, UiHostLifecycle.Failed: false;
-		};
-		if (!valid) throw "Invalid UI host lifecycle transition";
-		state = next;
-	}
-
-	@:allow(haxeon.ui.host.UiHostRuntime)
-	function fail(stage:UiHostStage, cause:Exception):Void {
-		if (error == null) error = new UiHostError(stage, cause);
-		if (state != UiHostLifecycle.Stopped) state = UiHostLifecycle.Failed;
-	}
-
-	@:allow(haxeon.ui.host.UiHostRuntime)
-	function cleanupFailed(stage:UiHostStage, cause:Exception):Void
-		cleanupErrors.push(new UiHostError(stage, cause));
-
-	public function isActive():Bool return state == UiHostLifecycle.Starting
-		|| state == UiHostLifecycle.LoadingResources || state == UiHostLifecycle.Running;
-
-	/** Stops the hosted application. Browser hosts do not claim to close the tab. */
-	public function stop():Void {
-		if (disposed || stopNotified || state == UiHostLifecycle.Stopped || state == UiHostLifecycle.Failed) return;
-		stopNotified = true;
-		state = UiHostLifecycle.Stopping;
-		stopCallback();
-	}
-
-	public function dispose():Void {
-		if (disposed) return;
-		disposed = true;
-		if (state != UiHostLifecycle.Stopped && state != UiHostLifecycle.Failed)
-			state = UiHostLifecycle.Stopping;
-		if (!stopNotified) {
-			stopNotified = true;
-			stopCallback();
-		}
-	}
 }

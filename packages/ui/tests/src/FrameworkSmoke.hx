@@ -799,7 +799,6 @@ class FrameworkSmoke {
 			clickEvent(2.3, 30.0)) != 1) throw "pointer double-click boundaries failed";
 
 		if (!hostFrameLifecycleValid()) return 270;
-		if (!hostSessionLifecycleValid()) return 271;
 		if (!retainedRectanglesFollowThePaint()) return 278;
 		if (!retainedPaintFingerprintFollowsInputs())
 			throw "Retained paint fingerprint missed a content or interaction change";
@@ -4765,16 +4764,6 @@ class FrameworkSmoke {
 		return !state.canRender();
 	}
 
-	static function hostSessionLifecycleValid():Bool {
-		var stops = 0;
-		var session = new UiHostSession(() -> stops++);
-		if (!session.isActive() || session.state != UiHostLifecycle.Starting) return false;
-		session.stop();
-		session.stop();
-		session.dispose();
-		return stops == 1 && !session.isActive() && session.state == UiHostLifecycle.Stopping;
-	}
-
 	/** A retained canvas keeps every rectangle its last paint drew, however many, so an identical repaint of a large
 		paint records identical commands; it disposes only the rectangles a paint stopped drawing. */
 	@:access(haxeon.ui.Canvas) static function retainedRectanglesFollowThePaint():Bool {
@@ -4879,16 +4868,30 @@ class FrameworkSmoke {
 	}
 
 	static function hostRuntimeLifecycleValid(fonts:FontCollection):Bool {
-		var failedSession = new UiHostSession(() -> {});
-		var failedRuntime = testHostRuntime(failedSession, fonts);
+		var lifetime = testHostRuntime(fonts);
+		if (!lifetime.isActive() || lifetime.state != UiHostLifecycle.Starting) return false;
+		lifetime.transition(UiHostLifecycle.LoadingResources);
+		lifetime.transition(UiHostLifecycle.Running);
+		lifetime.transition(UiHostLifecycle.Running);
+		if (!lifetime.isActive() || lifetime.state != UiHostLifecycle.Running) return false;
+		lifetime.stop();
+		lifetime.stop();
+		if (lifetime.isActive() || lifetime.state != UiHostLifecycle.Stopping) return false;
+		lifetime.dispose();
+		if (lifetime.state != UiHostLifecycle.Stopped) return false;
+		var rejected = false;
+		try lifetime.transition(UiHostLifecycle.Running) catch (_:Exception) rejected = true;
+		if (!rejected) return false;
+
+		var failedRuntime = testHostRuntime(fonts);
 		var factoryCalls = 0;
 		failedRuntime.start(_ -> {
 			factoryCalls++;
 			throw "factory failure";
 		});
-		if (failedSession.state != UiHostLifecycle.Failed || failedSession.error == null
+		if (failedRuntime.state != UiHostLifecycle.Failed || failedRuntime.error == null
 			|| factoryCalls != 1) return false;
-		var originalError:haxeon.ui.host.UiHostError = cast failedSession.error;
+		var originalError:haxeon.ui.host.UiHostError = cast failedRuntime.error;
 		if (originalError.stage != UiHostStage.ApplicationStart || originalError.previous == null
 			|| originalError.message != "factory failure") return false;
 		var originalFailure = originalError.message;
@@ -4896,28 +4899,27 @@ class FrameworkSmoke {
 			factoryCalls++;
 			return new SmokeHostApplication(false);
 		});
-		var retainedError:haxeon.ui.host.UiHostError = cast failedSession.error;
+		var retainedError:haxeon.ui.host.UiHostError = cast failedRuntime.error;
 		if (factoryCalls != 1 || retainedError.message != originalFailure
 			|| originalError.stack.length == 0) return false;
 
-		var stoppedRuntime:Null<UiHostRuntime> = null;
-		var stoppedSession = new UiHostSession(() -> {
-			if (stoppedRuntime != null) stoppedRuntime.dispose();
-		});
-		stoppedRuntime = testHostRuntime(stoppedSession, fonts);
+		// An application that stops while it is made is disposed of at once, and its failure to dispose is kept.
+		var stoppedRuntime = testHostRuntime(fonts);
 		var stoppedApp = new SmokeHostApplication(true);
 		stoppedRuntime.start(_ -> {
-			stoppedSession.stop();
+			stoppedRuntime.stop();
 			return stoppedApp;
 		});
-		return stoppedSession.state == UiHostLifecycle.Stopping
-			&& stoppedApp.disposeCalls == 1 && stoppedSession.cleanupErrors.length == 1
-			&& !stoppedRuntime.isCallbackActive();
+		return stoppedRuntime.state == UiHostLifecycle.Stopping && stoppedApp.disposeCalls == 1
+			&& stoppedRuntime.cleanupErrors.length == 1 && !stoppedRuntime.isCallbackActive();
 	}
 
-	static function testHostRuntime(session:UiHostSession, fonts:FontCollection):UiHostRuntime {
-		var context = new UiHostContext(fonts, new EventPump(), () -> session.stop(), () -> {});
-		return new UiHostRuntime(session, context, WindowHandle.invalid(), SurfaceHandle.invalid(), 800, 600);
+	static function testHostRuntime(fonts:FontCollection):UiHostRuntime {
+		var runtime:Null<UiHostRuntime> = null;
+		var context = new UiHostContext(fonts, new EventPump(), () -> if (runtime != null) runtime.stop(), () -> {});
+		var created = new UiHostRuntime(context, WindowHandle.invalid(), SurfaceHandle.invalid(), 800, 600);
+		runtime = created;
+		return created;
 	}
 
 	static function decorationStyleContract():Int {

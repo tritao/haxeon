@@ -1,32 +1,22 @@
-import haxeon.ui.host.UiHostRuntime;
 import haxeon.ui.host.UiHostRuntime.UiHostLifecycle;
 
-@:access(haxeon.ui.host.UiHostSession)
-private class LifecycleProbe {
-	public static function run():Int {
-		var stops = 0;
-		var session = new UiHostSession(() -> stops++);
-		if (session.state != UiHostLifecycle.Starting || !session.isActive()) return 1;
-		session.transition(UiHostLifecycle.LoadingResources);
-		if (session.state != UiHostLifecycle.LoadingResources || !session.isActive()) return 2;
-		session.transition(UiHostLifecycle.Running);
-		session.transition(UiHostLifecycle.Running);
-		if (session.state != UiHostLifecycle.Running || !session.isActive()) return 3;
-		session.stop();
-		session.stop();
-		session.dispose();
-		if (session.state != UiHostLifecycle.Stopping || session.isActive() || stops != 1) return 4;
-		session.transition(UiHostLifecycle.Stopped);
-		if (session.state != UiHostLifecycle.Stopped || session.isActive()) return 5;
-		var rejected = false;
-		try session.transition(UiHostLifecycle.Running) catch (_:Dynamic) rejected = true;
-		if (!rejected) return 6;
-		var failed = new UiHostSession(() -> stops++);
-		failed.transition(UiHostLifecycle.Failed);
-		failed.stop();
-		if (failed.state != UiHostLifecycle.Failed || failed.isActive() || stops != 1) return 7;
-		return 42;
-	}
+// The host's lifecycle is a value: its cases compare with ==, switch and sit in collections, with no number behind them.
+function main():Int {
+	var states = [
+		UiHostLifecycle.Starting, UiHostLifecycle.LoadingResources, UiHostLifecycle.Running, UiHostLifecycle.Stopping,
+		UiHostLifecycle.Stopped, UiHostLifecycle.Failed
+	];
+	for (i in 0...states.length)
+		for (j in 0...states.length)
+			if ((states[i] == states[j]) != (i == j))
+				return 1;
+	var active = [for (state in states) switch state {
+		case Starting | LoadingResources | Running: true;
+		case Stopping | Stopped | Failed: false;
+	}];
+	if (active.join(",") != "true,true,true,false,false,false")
+		return 2;
+	if (states.indexOf(UiHostLifecycle.Stopping) != 3)
+		return 3;
+	return 42;
 }
-
-function main():Int return LifecycleProbe.run();
