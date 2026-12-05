@@ -170,7 +170,7 @@ internal class StyleResolver {
 		if (parent != null)
 			for (property in StyleProperty.all())
 				if (property.inherited && parent.has(property))
-					result.setDeclaration(parent.declaration(property).copyForRead(), parent.source(property));
+					result.inherit(parent, property);
 
 		applySheet(result, target, theme, false, "theme", environment);
 		applySheet(result, target, application, false, "application", environment);
@@ -234,10 +234,10 @@ internal class StyleResolver {
 		for (property in StyleProperty.all()) {
 			if (!property.inherited)
 				continue;
-			var declaration = parent.declaration(property);
-			result += property.name + "=" + (declaration != null ? "present:" : "absent:")
-				+ (declaration != null ? declaration : StyleValue.defaults()[property.slot]).key() + "@"
-				+ sourceKey(parent.source(property)) + ";";
+			var present = parent.has(property);
+			result += property.name + "=" + (present ? "present:" + parent.valueKey(property)
+				: "absent:" + StyleValue.defaults()[property.slot].key()) + "@" + sourceKey(parent.source(property))
+				+ ";";
 		}
 		parent.rememberInheritedKey(result);
 		return result;

@@ -10,146 +10,110 @@ import haxeon.ui.style.StyleProperty.StyleAxisProperty;
 import haxeon.ui.style.StyleProperty.StyleColorProperty;
 import haxeon.ui.style.StyleProperty.StyleInsetsProperty;
 import haxeon.ui.style.StyleProperty.StylePropertyBase;
+import haxeon.ui.style.StyleProperty.StyleSlot;
 import haxeon.ui.style.StyleProperty.StyleTransformProperty;
 import haxeon.ui.style.StyleProperty.StyleTypedProperty;
+import haxeon.ui.style.StyleProperty.StyleValueKind;
 
 /**
  * The resolved style of a node: every property's value and where it came from. It never changes once made, so a resolver
  * hands the same style to every node that resolves alike; a widget that needs other values makes them with `edit`.
+ *
+ * The values are typed fields stored in the style itself (`StyleValues`); where each came from is one 16-bit code per
+ * property in `codes`: 0 when it is unset, 1 when it has no source, and otherwise 2 + the source's global id.
  */
 class ComputedStyle {
-	var values:Array<StyleValue>;
-	/**
-	 * Where each slot's value came from, as one byte: 0 for none, otherwise 1 + its index in `sources`. A style has a few
-	 * distinct sources (the defaults, its matching rules, the local style), so the slots hold no pointers.
-	 */
-	var slotSources:Bytes;
-	/** The distinct sources `slotSources` names. */
-	var sources:Array<StyleSource>;
-	internal var matchingRules(default, null):Array<StyleSource>;
+	/* Assigned only by the constructor; a var because calling a method of a value-type record needs a writable place. */
+	@:allow(haxeon.ui.style.StyleDiff)
+	var values:StyleValues;
+	final codes:Bytes;
+	internal final matchingRules:Array<StyleSource>;
 	/* The resolver's key for what children inherit from this style, made the first time a child resolves under it. */
 	var inheritedKey:Null<String> = null;
 
 	/** A style with no property set: every property at its default. */
 	public static function empty():ComputedStyle
-		return new ComputedStyle([], Bytes.alloc(0), [], []);
+		return new ComputedStyle(new StyleValues(), emptyCodes(), []);
 
 	@:allow(haxeon.ui.style.StyleBuilder)
-	function new(values:Array<StyleValue>, slotSources:Bytes, sources:Array<StyleSource>,
-			matchingRules:Array<StyleSource>) {
+	function new(values:StyleValues, codes:Bytes, matchingRules:Array<StyleSource>) {
 		this.values = values;
-		this.slotSources = slotSources;
-		this.sources = sources;
+		this.codes = codes;
 		this.matchingRules = matchingRules;
 	}
+
+	/** Codes with every property unset. */
+	internal static function emptyCodes():Bytes {
+		var result = Bytes.alloc(StylePropertyBase.slotCount() * 2);
+		result.fill(0, result.length, 0);
+		return result;
+	}
+
+	internal static inline function codeAt(codes:Bytes, property:StylePropertyBase):Int
+		return codes.getUInt16(property.slot * 2);
 
 	/** A builder holding this style's values, to make another style from them; this style stays as it is. */
 	public function edit():StyleBuilder return new StyleBuilder(this);
 
-	inline function isSet(slot:Int):Bool return slot < values.length && values[slot] != null;
-	inline function valueAt(slot:Int):Null<StyleValue> return slot < values.length ? values[slot] : null;
-	inline function sourceAt(slot:Int):Null<StyleSource> {
-		var held = slot < slotSources.length ? slotSources.get(slot) : 0;
-		return held == 0 ? null : sources[held - 1];
-	}
-
 	/** Whether a rule or the widget set `property`; otherwise its default applies. */
-	public function has(property:StylePropertyBase):Bool return property != null && isSet(property.slot);
+	public function has(property:StylePropertyBase):Bool return property != null && codeAt(codes, property) != 0;
 
-	/** Where the value of `property` came from, or null for the default. */
-	public function source(property:StylePropertyBase):Null<StyleSource> return sourceAt(property.slot);
-	/** Internal typed value access, including null-valued reference declarations. */
-	@:allow(haxeon.ui.style.StyleResolver)
-	function declaration(property:StylePropertyBase):Null<StyleValue> return valueAt(property.slot);
+	/** The rule or layer `property`'s value came from, or null. */
+	public function source(property:StylePropertyBase):Null<StyleSource>
+		return StyleSource.ofCode(codeAt(codes, property));
 
-	/** The value of `property`. */
-	public function getColor(property:StyleColorProperty):Color {
-		var value = valueAt(property.slot);
-		return value == null ? property.defaultValue : StyleValue.colorOf(value);
-	}
+	/** `property`'s value as a declaration, for transitions; null when it is unset. */
+	internal function declaration(property:StylePropertyBase):Null<StyleValue>
+		return has(property) ? values.declaration(property) : null;
 
 	/** The value of `property`. */
-	public function getInsets(property:StyleInsetsProperty):Insets {
-		var value = valueAt(property.slot);
-		return value == null ? property.defaultValue : StyleValue.insetsOf(value);
-	}
+	public inline function getColor(property:StyleColorProperty):Color return values.color(property);
 
 	/** The value of `property`. */
-	public function getAxis(property:StyleAxisProperty):LayoutAxis {
-		var value = valueAt(property.slot);
-		return value == null ? property.defaultValue : StyleValue.axisOf(value);
-	}
+	public function getInsets(property:StyleInsetsProperty):Insets return values.node.padding;
 
 	/** The value of `property`. */
-	public function getMatrix(property:StyleTransformProperty):Transform2D {
-		var value = valueAt(property.slot);
-		return value == null ? property.defaultValue : StyleValue.matrixOf(value);
-	}
+	public inline function getAxis(property:StyleAxisProperty):LayoutAxis return values.axis(property);
 
 	/** The value of `property`. */
-	public function getNumber(property:StyleTypedProperty<Float>):Float {
-		var value = valueAt(property.slot);
-		return value == null ? property.defaultValue : StyleValue.numberOf(value);
-	}
+	public function getMatrix(property:StyleTransformProperty):Transform2D return values.node.transform;
 
 	/** The value of `property`. */
-	public function getInteger(property:StyleTypedProperty<Int>):Int {
-		var value = valueAt(property.slot);
-		return value == null ? property.defaultValue : StyleValue.integerOf(value);
-	}
+	public inline function getNumber(property:StyleTypedProperty<Float>):Float return values.number(property);
 
 	/** The value of `property`. */
-	public function getBoolean(property:StyleTypedProperty<Bool>):Bool {
-		var value = valueAt(property.slot);
-		return value == null ? property.defaultValue : StyleValue.booleanOf(value);
-	}
+	public function getInteger(property:StyleTypedProperty<Int>):Int return values.node.zIndex;
+
+	/** The value of `property`. */
+	public inline function getBoolean(property:StyleTypedProperty<Bool>):Bool return values.boolean(property);
 
 	/** The decorations. A copy, which the caller may change. */
 	public function getDecorations():DecorationChain {
-		var value = valueAt(StyleProperty.Decorations.slot);
-		if (value == null) return StyleProperty.Decorations.defaultValue;
-		var result = StyleValue.decorationsOf(value);
+		var result = values.decorations;
 		return result == null ? null : result.copy();
 	}
 
 	/** The decorations. The stored value itself, without a copy: do not change it. */
-	public function getDecorationsReadOnly():DecorationChain {
-		var value = valueAt(StyleProperty.Decorations.slot);
-		return value == null ? StyleProperty.Decorations.defaultValue : StyleValue.decorationsOf(value);
-	}
+	public function getDecorationsReadOnly():DecorationChain return values.decorations;
 
 	/** The effects of `property`. A copy, which the caller may change. */
 	public function getEffects(property:StyleTypedProperty<EffectChain>):EffectChain {
-		var value = valueAt(property.slot);
-		if (value == null) return property.defaultValue;
-		var result = StyleValue.effectsOf(value);
+		var result = values.effectsOf(property);
 		return result == null ? null : result.copy();
 	}
 
 	/** The effects of `property`. The stored value itself, without a copy: do not change it. */
-	public function getEffectsReadOnly(property:StyleTypedProperty<EffectChain>):EffectChain {
-		var value = valueAt(property.slot);
-		return value == null ? property.defaultValue : StyleValue.effectsOf(value);
-	}
+	public function getEffectsReadOnly(property:StyleTypedProperty<EffectChain>):EffectChain
+		return values.effectsOf(property);
 
 	/** The mask. A copy, which the caller may change. */
 	public function getMask():Mask {
-		var value = valueAt(StyleProperty.Mask.slot);
-		if (value == null) return StyleProperty.Mask.defaultValue;
-		var result = StyleValue.maskOf(value);
+		var result = values.mask;
 		return result == null ? null : result.copy();
 	}
 
 	/** The mask. The stored value itself, without a copy: do not change it. */
-	public function getMaskReadOnly():Mask {
-		var value = valueAt(StyleProperty.Mask.slot);
-		return value == null ? StyleProperty.Mask.defaultValue : StyleValue.maskOf(value);
-	}
-
-	internal function sharesValuesWith(other:Null<ComputedStyle>):Bool return other != null && values == other.values;
-	@:allow(haxeon.ui.style.StyleDiff)
-	function sameValue(property:StylePropertyBase, other:ComputedStyle):Bool
-		return values[property.slot].sameAs(other.values[property.slot]);
+	public function getMaskReadOnly():Mask return values.mask;
 
 	/** The rules that matched, in the order they applied. */
 	public function matchingStyleRules():Array<StyleSource> return matchingRules.copy();
@@ -158,65 +122,145 @@ class ComputedStyle {
 	public function entries():Array<StyleInspectionEntry> {
 		var result:Array<StyleInspectionEntry> = [];
 		for (property in StyleProperty.all())
-			if (isSet(property.slot)) result.push(new StyleInspectionEntry(property.name,
-				values[property.slot].inspectForRead(), sourceAt(property.slot)));
+			if (has(property)) result.push(new StyleInspectionEntry(property.name, inspectedValue(property),
+				source(property)));
 		return result;
 	}
 	@:allow(haxeon.ui.core.UiInspector)
 	function copyInspectionValues():Void {
 		for (property in StyleProperty.all())
-			if (property.copiedOnRead && isSet(property.slot)) values[property.slot].inspectForRead();
+			if (property.copiedOnRead && has(property)) inspectedValue(property);
 	}
 
-	/** The resolved layout and paint subset, as a node holds it, without mutating any input style. */
-	public function toNodeStyle():NodeStyle {
-		var result = new NodeStyle();
-		if (isSet(StyleProperty.Width.slot)) result.width = getAxis(StyleProperty.Width);
-		if (isSet(StyleProperty.Height.slot)) result.height = getAxis(StyleProperty.Height);
-		if (isSet(StyleProperty.Direction.slot)) result.direction =
-			StyleValue.directionOf(values[StyleProperty.Direction.slot]);
-		if (isSet(StyleProperty.ChildAlignX.slot)) result.childAlignX =
-			StyleValue.alignmentXOf(values[StyleProperty.ChildAlignX.slot]);
-		if (isSet(StyleProperty.ChildAlignY.slot)) result.childAlignY =
-			StyleValue.alignmentYOf(values[StyleProperty.ChildAlignY.slot]);
-		if (isSet(StyleProperty.ChildDistribution.slot)) result.childDistribution =
-			StyleValue.distributionOf(values[StyleProperty.ChildDistribution.slot]);
-		if (isSet(StyleProperty.Positioning.slot)) result.positioning =
-			StyleValue.positioningOf(values[StyleProperty.Positioning.slot]);
-		if (isSet(StyleProperty.AspectRatio.slot)) result.aspectRatio = getNumber(StyleProperty.AspectRatio);
-		if (isSet(StyleProperty.WrapMode.slot)) result.wrapMode =
-			StyleValue.wrapModeOf(values[StyleProperty.WrapMode.slot]);
-		if (isSet(StyleProperty.RowGap.slot)) result.rowGap = getNumber(StyleProperty.RowGap);
-		if (isSet(StyleProperty.ColumnGap.slot)) result.columnGap = getNumber(StyleProperty.ColumnGap);
-		if (isSet(StyleProperty.AlignSelf.slot)) result.alignSelf =
-			StyleValue.selfAlignmentOf(values[StyleProperty.AlignSelf.slot]);
-		if (isSet(StyleProperty.PositionX.slot)) result.positionX = getNumber(StyleProperty.PositionX);
-		if (isSet(StyleProperty.PositionY.slot)) result.positionY = getNumber(StyleProperty.PositionY);
-		if (isSet(StyleProperty.ZIndex.slot)) result.zIndex = getInteger(StyleProperty.ZIndex);
-		if (isSet(StyleProperty.Overlay.slot)) result.overlay = getBoolean(StyleProperty.Overlay);
-		if (isSet(StyleProperty.ClipToParent.slot)) result.clipToParent = getBoolean(StyleProperty.ClipToParent);
-		if (isSet(StyleProperty.Padding.slot)) result.padding = getInsets(StyleProperty.Padding);
-		if (isSet(StyleProperty.ChildGap.slot)) result.childGap = getNumber(StyleProperty.ChildGap);
-		if (isSet(StyleProperty.Background.slot)) result.background = getColor(StyleProperty.Background);
-		if (isSet(StyleProperty.RadiusTopLeft.slot)) result.radiusTopLeft = getNumber(StyleProperty.RadiusTopLeft);
-		if (isSet(StyleProperty.RadiusTopRight.slot)) result.radiusTopRight = getNumber(StyleProperty.RadiusTopRight);
-		if (isSet(StyleProperty.RadiusBottomRight.slot)) result.radiusBottomRight =
-			getNumber(StyleProperty.RadiusBottomRight);
-		if (isSet(StyleProperty.RadiusBottomLeft.slot)) result.radiusBottomLeft =
-			getNumber(StyleProperty.RadiusBottomLeft);
-		if (isSet(StyleProperty.ClipHorizontal.slot)) result.clipHorizontal = getBoolean(StyleProperty.ClipHorizontal);
-		if (isSet(StyleProperty.ClipVertical.slot)) result.clipVertical = getBoolean(StyleProperty.ClipVertical);
-		if (isSet(StyleProperty.Visible.slot)) result.visible = getBoolean(StyleProperty.Visible);
-		if (isSet(StyleProperty.Transform.slot)) result.transform = getMatrix(StyleProperty.Transform);
-		if (isSet(StyleProperty.TransformOriginX.slot)) result.transformOriginX =
-			getNumber(StyleProperty.TransformOriginX);
-		if (isSet(StyleProperty.TransformOriginY.slot)) result.transformOriginY =
-			getNumber(StyleProperty.TransformOriginY);
-		return result;
+	/* `property`'s value for inspection: chains and the mask as copies, which run their copy hooks. */
+	function inspectedValue(property:StylePropertyBase):Dynamic {
+		return switch property.kind {
+			case DecorationsValue: values.decorations == null ? null : values.decorations.copy();
+			case EffectsValue:
+				var effects = values.effectsOf(property);
+				effects == null ? null : effects.copy();
+			case MaskValue: values.mask == null ? null : values.mask.copy();
+			case NumberValue: values.number(cast property);
+			case IntegerValue: values.node.zIndex;
+			case BooleanValue: values.boolean(cast property);
+			case DirectionValue: values.node.direction;
+			case AlignXValue: values.node.childAlignX;
+			case AlignYValue: values.node.childAlignY;
+			case DistributionValue: values.node.childDistribution;
+			case PositioningValue: values.node.positioning;
+			case WrapModeValue: values.node.wrapMode;
+			case AlignSelfValue: values.node.alignSelf;
+			case ColorValue: values.color(cast property);
+			case InsetsValue: values.node.padding;
+			case AxisValue: values.axis(cast property);
+			case TransformValue: values.node.transform;
+		};
 	}
+
+	/** The text the resolver keys `property`'s value by. */
+	internal function valueKey(property:StylePropertyBase):String return values.declaration(property).key();
+
+	/** The resolved layout and paint subset, as a node holds it. */
+	public inline function toNodeStyle():NodeStyle return values.node;
 
 	internal inline function cachedInheritedKey():Null<String> return inheritedKey;
 	internal inline function rememberInheritedKey(key:String):Void inheritedKey = key;
+}
+
+/**
+ * Every value of a computed style, in typed fields: the node's (`NodeStyle`), the rest (`PaintStyle`), and the chains
+ * and mask. Unset values hold their property's default.
+ */
+internal struct StyleValues {
+	public var node:NodeStyle;
+	public var paint:PaintStyle;
+	public var decorations:Null<DecorationChain>;
+	public var effects:Null<EffectChain>;
+	public var backdropEffects:Null<EffectChain>;
+	public var mask:Null<Mask>;
+
+	/** Every value at its property's default. */
+	public function new() {
+		node = new NodeStyle();
+		paint = new PaintStyle();
+		decorations = StyleProperty.Decorations.defaultValue;
+		effects = StyleProperty.Effects.defaultValue;
+		backdropEffects = StyleProperty.BackdropEffects.defaultValue;
+		mask = StyleProperty.Mask.defaultValue;
+	}
+
+	public function color(property:StyleColorProperty):Color return switch (cast property.slot:StyleSlot) {
+		case Background: node.background;
+		case TextColor: paint.textColor;
+		case BorderColor: paint.borderColor;
+		case ShadowColor: paint.shadowColor;
+		case ProgressTrackColor: paint.progressTrackColor;
+		case ProgressFillColor: paint.progressFillColor;
+		case SliderTrackColor: paint.sliderTrackColor;
+		case SliderFillColor: paint.sliderFillColor;
+		case SliderThumbColor: paint.sliderThumbColor;
+		case _: throw 'Not a color property: ${property.name}';
+	};
+
+	public function number(property:StyleTypedProperty<Float>):Float return switch (cast property.slot:StyleSlot) {
+		case AspectRatio: node.aspectRatio;
+		case RowGap: node.rowGap;
+		case ColumnGap: node.columnGap;
+		case PositionX: node.positionX;
+		case PositionY: node.positionY;
+		case ChildGap: node.childGap;
+		case RadiusTopLeft: node.radiusTopLeft;
+		case RadiusTopRight: node.radiusTopRight;
+		case RadiusBottomRight: node.radiusBottomRight;
+		case RadiusBottomLeft: node.radiusBottomLeft;
+		case TransformOriginX: node.transformOriginX;
+		case TransformOriginY: node.transformOriginY;
+		case FontSize: paint.fontSize;
+		case LetterSpacing: paint.letterSpacing;
+		case BorderWidth: paint.borderWidth;
+		case ShadowOffsetX: paint.shadowOffsetX;
+		case ShadowOffsetY: paint.shadowOffsetY;
+		case ShadowBlur: paint.shadowBlur;
+		case ShadowSpread: paint.shadowSpread;
+		case Opacity: paint.opacity;
+		case _: throw 'Not a number property: ${property.name}';
+	};
+
+	public function boolean(property:StyleTypedProperty<Bool>):Bool return switch (cast property.slot:StyleSlot) {
+		case Overlay: node.overlay;
+		case ClipToParent: node.clipToParent;
+		case ClipHorizontal: node.clipHorizontal;
+		case ClipVertical: node.clipVertical;
+		case Visible: node.visible;
+		case _: throw 'Not a boolean property: ${property.name}';
+	};
+
+	public function axis(property:StyleAxisProperty):LayoutAxis
+		return property == StyleProperty.Height ? node.height : node.width;
+
+	public function effectsOf(property:StylePropertyBase):Null<EffectChain>
+		return property == StyleProperty.BackdropEffects ? backdropEffects : effects;
+
+	/** `property`'s value as a declaration. */
+	public function declaration(property:StylePropertyBase):StyleValue return switch property.kind {
+		case NumberValue: StyleValue.number(cast property, number(cast property));
+		case IntegerValue: StyleValue.integer(cast property, node.zIndex);
+		case BooleanValue: StyleValue.boolean(cast property, boolean(cast property));
+		case DirectionValue: StyleValue.direction(node.direction);
+		case AlignXValue: StyleValue.alignX(node.childAlignX);
+		case AlignYValue: StyleValue.alignY(node.childAlignY);
+		case DistributionValue: StyleValue.distribution(node.childDistribution);
+		case PositioningValue: StyleValue.positioning(node.positioning);
+		case WrapModeValue: StyleValue.wrapMode(node.wrapMode);
+		case AlignSelfValue: StyleValue.alignSelf(node.alignSelf);
+		case ColorValue: StyleValue.color(cast property, color(cast property));
+		case InsetsValue: StyleValue.insets(cast property, node.padding);
+		case AxisValue: StyleValue.axis(cast property, axis(cast property));
+		case TransformValue: StyleValue.matrix(cast property, node.transform);
+		case DecorationsValue: StyleValue.decorations(decorations);
+		case EffectsValue: StyleValue.effectProperty(cast property, effectsOf(property));
+		case MaskValue: StyleValue.mask(mask);
+	};
 }
 
 /** Value-level difference between two computed styles, classified by impact. */
@@ -245,25 +289,181 @@ class StyleDiff {
 		return created;
 	}
 
+	/* Each record's fields with their properties, made on the first comparison. */
+	static var nodeFields:Null<StyleFields> = null;
+	static var paintFields:Null<StyleFields> = null;
+
 	/**
-	 * Compares resolved values only. Provenance changes do not invalidate work
-	 * when the resulting value is unchanged.
+	 * Compares resolved values only. Provenance changes do not invalidate work when the resulting value is unchanged.
+	 * Numbers compare as numbers, except that NaN equals NaN, so a NaN value is not a change every frame; 0 and -0 lay
+	 * out and paint the same, so they are not one either. A style against none differs in every property it sets.
 	 */
 	public static function compare(previous:Null<ComputedStyle>, current:Null<ComputedStyle>):StyleDiff {
-		if (previous == current || previous != null && previous.sharesValuesWith(current))
-			return Unchanged;
-
-		var changed = false;
-		var impact:StyleImpact = StyleImpact.None;
-		for (property in StyleProperty.all()) {
-			var previousHas = previous != null && previous.has(property);
-			var currentHas = current != null && current.has(property);
-			if (previousHas == currentHas && (!previousHas || previous.sameValue(property, current)))
-				continue;
+		if (previous == current) return Unchanged;
+		if (previous == null || current == null) {
+			var style = previous == null ? current : previous;
+			var impact:StyleImpact = StyleImpact.None, set = false;
+			for (property in StyleProperty.all()) if (style.has(property)) {
+				set = true;
+				impact |= property.impact;
+			}
+			return set ? changedWith(impact) : Unchanged;
+		}
+		// The records are read through their styles: copied into locals or arguments, they would be boxed.
+		var impact:StyleImpact = StyleImpact.None, changed = false;
+		var nodeMask = haxeon.Diff.mask(previous.values.node, current.values.node);
+		if (nodeMask != 0) {
+			if (nodeFields == null) nodeFields = nodeTable();
+			var fields = nodeFields;
+			for (index in 0...fields.bits.length) {
+				var property = fields.properties[index];
+				if ((nodeMask & fields.bits[index]) != 0 && differs(property, previous, current)) {
+					changed = true;
+					impact |= property.impact;
+				}
+			}
+		}
+		var paintMask = haxeon.Diff.mask(previous.values.paint, current.values.paint);
+		if (paintMask != 0) {
+			if (paintFields == null) paintFields = paintTable();
+			var fields = paintFields;
+			for (index in 0...fields.bits.length) {
+				var property = fields.properties[index];
+				if ((paintMask & fields.bits[index]) != 0 && differs(property, previous, current)) {
+					changed = true;
+					impact |= property.impact;
+				}
+			}
+		}
+		if (!sameChain(previous.values.decorations, current.values.decorations)) {
 			changed = true;
-			impact |= property.impact;
+			impact |= StyleProperty.Decorations.impact;
+		}
+		if (!sameEffects(previous.values.effects, current.values.effects)) {
+			changed = true;
+			impact |= StyleProperty.Effects.impact;
+		}
+		if (!sameEffects(previous.values.backdropEffects, current.values.backdropEffects)) {
+			changed = true;
+			impact |= StyleProperty.BackdropEffects.impact;
+		}
+		var beforeMask = previous.values.mask, afterMask = current.values.mask;
+		if (beforeMask != afterMask && (beforeMask == null || afterMask == null || !beforeMask.isEqual(afterMask))) {
+			changed = true;
+			impact |= StyleProperty.Mask.impact;
 		}
 		return changed ? changedWith(impact) : Unchanged;
+	}
+
+	static inline function sameChain(left:Null<DecorationChain>, right:Null<DecorationChain>):Bool
+		return left == right || (left != null && right != null && left.isEqual(right));
+
+	static inline function sameEffects(left:Null<EffectChain>, right:Null<EffectChain>):Bool
+		return left == right || (left != null && right != null && left.isEqual(right));
+
+	static inline function sameNumber(left:Float, right:Float):Bool
+		return left == right || (left != left && right != right);
+
+	static function sameColor(left:Color, right:Color):Bool
+		return sameNumber(left.red, right.red) && sameNumber(left.green, right.green)
+			&& sameNumber(left.blue, right.blue) && sameNumber(left.alpha, right.alpha);
+
+	/* Whether a field the generated mask flags differs, NaN being equal to NaN; fields without numbers do. */
+	static function differs(property:StylePropertyBase, before:ComputedStyle, after:ComputedStyle):Bool
+		return switch property.kind {
+			case NumberValue: !sameNumber(before.values.number(cast property), after.values.number(cast property));
+			case ColorValue: !sameColor(before.values.color(cast property), after.values.color(cast property));
+			case InsetsValue:
+				var left = before.values.node.padding, right = after.values.node.padding;
+				!(sameNumber(left.left, right.left) && sameNumber(left.top, right.top)
+					&& sameNumber(left.right, right.right) && sameNumber(left.bottom, right.bottom));
+			case AxisValue:
+				var left = before.values.axis(cast property), right = after.values.axis(cast property);
+				!(left.sizing == right.sizing && sameNumber(left.value, right.value) && sameNumber(left.min, right.min)
+					&& sameNumber(left.max, right.max) && sameNumber(left.growWeight, right.growWeight));
+			case TransformValue:
+				var left = before.values.node.transform, right = after.values.node.transform;
+				!(sameNumber(left.a, right.a) && sameNumber(left.b, right.b) && sameNumber(left.c, right.c)
+					&& sameNumber(left.d, right.d) && sameNumber(left.tx, right.tx) && sameNumber(left.ty, right.ty));
+			case _: true;
+		};
+
+	/* The fields of `NodeStyle`, with their properties, for `compare`; checked to name every field. */
+	static function nodeTable():StyleFields {
+		var result = new StyleFields();
+		result.add(haxeon.Diff.bit(\NodeStyle.width), StyleProperty.Width);
+		result.add(haxeon.Diff.bit(\NodeStyle.height), StyleProperty.Height);
+		result.add(haxeon.Diff.bit(\NodeStyle.aspectRatio), StyleProperty.AspectRatio);
+		result.add(haxeon.Diff.bit(\NodeStyle.direction), StyleProperty.Direction);
+		result.add(haxeon.Diff.bit(\NodeStyle.childAlignX), StyleProperty.ChildAlignX);
+		result.add(haxeon.Diff.bit(\NodeStyle.childAlignY), StyleProperty.ChildAlignY);
+		result.add(haxeon.Diff.bit(\NodeStyle.childDistribution), StyleProperty.ChildDistribution);
+		result.add(haxeon.Diff.bit(\NodeStyle.positioning), StyleProperty.Positioning);
+		result.add(haxeon.Diff.bit(\NodeStyle.wrapMode), StyleProperty.WrapMode);
+		result.add(haxeon.Diff.bit(\NodeStyle.rowGap), StyleProperty.RowGap);
+		result.add(haxeon.Diff.bit(\NodeStyle.columnGap), StyleProperty.ColumnGap);
+		result.add(haxeon.Diff.bit(\NodeStyle.alignSelf), StyleProperty.AlignSelf);
+		result.add(haxeon.Diff.bit(\NodeStyle.positionX), StyleProperty.PositionX);
+		result.add(haxeon.Diff.bit(\NodeStyle.positionY), StyleProperty.PositionY);
+		result.add(haxeon.Diff.bit(\NodeStyle.zIndex), StyleProperty.ZIndex);
+		result.add(haxeon.Diff.bit(\NodeStyle.clipToParent), StyleProperty.ClipToParent);
+		result.add(haxeon.Diff.bit(\NodeStyle.overlay), StyleProperty.Overlay);
+		result.add(haxeon.Diff.bit(\NodeStyle.padding), StyleProperty.Padding);
+		result.add(haxeon.Diff.bit(\NodeStyle.childGap), StyleProperty.ChildGap);
+		result.add(haxeon.Diff.bit(\NodeStyle.background), StyleProperty.Background);
+		result.add(haxeon.Diff.bit(\NodeStyle.radiusTopLeft), StyleProperty.RadiusTopLeft);
+		result.add(haxeon.Diff.bit(\NodeStyle.radiusTopRight), StyleProperty.RadiusTopRight);
+		result.add(haxeon.Diff.bit(\NodeStyle.radiusBottomLeft), StyleProperty.RadiusBottomLeft);
+		result.add(haxeon.Diff.bit(\NodeStyle.radiusBottomRight), StyleProperty.RadiusBottomRight);
+		result.add(haxeon.Diff.bit(\NodeStyle.clipHorizontal), StyleProperty.ClipHorizontal);
+		result.add(haxeon.Diff.bit(\NodeStyle.clipVertical), StyleProperty.ClipVertical);
+		result.add(haxeon.Diff.bit(\NodeStyle.visible), StyleProperty.Visible);
+		result.add(haxeon.Diff.bit(\NodeStyle.transform), StyleProperty.Transform);
+		result.add(haxeon.Diff.bit(\NodeStyle.transformOriginX), StyleProperty.TransformOriginX);
+		result.add(haxeon.Diff.bit(\NodeStyle.transformOriginY), StyleProperty.TransformOriginY);
+		if (result.covered != haxeon.Diff.all<NodeStyle>())
+			throw "Every field of NodeStyle needs its property in StyleDiff";
+		return result;
+	}
+
+	/* The fields of `PaintStyle`, with their properties, for `compare`; checked to name every field. */
+	static function paintTable():StyleFields {
+		var result = new StyleFields();
+		result.add(haxeon.Diff.bit(\PaintStyle.borderColor), StyleProperty.BorderColor);
+		result.add(haxeon.Diff.bit(\PaintStyle.borderWidth), StyleProperty.BorderWidth);
+		result.add(haxeon.Diff.bit(\PaintStyle.shadowColor), StyleProperty.ShadowColor);
+		result.add(haxeon.Diff.bit(\PaintStyle.shadowOffsetX), StyleProperty.ShadowOffsetX);
+		result.add(haxeon.Diff.bit(\PaintStyle.shadowOffsetY), StyleProperty.ShadowOffsetY);
+		result.add(haxeon.Diff.bit(\PaintStyle.shadowBlur), StyleProperty.ShadowBlur);
+		result.add(haxeon.Diff.bit(\PaintStyle.shadowSpread), StyleProperty.ShadowSpread);
+		result.add(haxeon.Diff.bit(\PaintStyle.opacity), StyleProperty.Opacity);
+		result.add(haxeon.Diff.bit(\PaintStyle.progressTrackColor), StyleProperty.ProgressTrackColor);
+		result.add(haxeon.Diff.bit(\PaintStyle.progressFillColor), StyleProperty.ProgressFillColor);
+		result.add(haxeon.Diff.bit(\PaintStyle.sliderTrackColor), StyleProperty.SliderTrackColor);
+		result.add(haxeon.Diff.bit(\PaintStyle.sliderFillColor), StyleProperty.SliderFillColor);
+		result.add(haxeon.Diff.bit(\PaintStyle.sliderThumbColor), StyleProperty.SliderThumbColor);
+		result.add(haxeon.Diff.bit(\PaintStyle.textColor), StyleProperty.TextColor);
+		result.add(haxeon.Diff.bit(\PaintStyle.fontSize), StyleProperty.FontSize);
+		result.add(haxeon.Diff.bit(\PaintStyle.letterSpacing), StyleProperty.LetterSpacing);
+		if (result.covered != haxeon.Diff.all<PaintStyle>())
+			throw "Every field of PaintStyle needs its property in StyleDiff";
+		return result;
+	}
+
+}
+
+/* The fields of a value-type record by their mask bits, each with the property it holds. */
+private class StyleFields {
+	public final bits:Array<Int> = [];
+	public final properties:Array<StylePropertyBase> = [];
+	public var covered(default, null):Int = 0;
+
+	public function new() {}
+
+	public function add(bit:Int, property:StylePropertyBase):Void {
+		bits.push(bit);
+		properties.push(property);
+		covered |= bit;
 	}
 }
 
@@ -307,6 +507,34 @@ class StyleSource {
 	/** A description for inspection. */
 	public function toString():String
 		return stylesheet + " " + selector + " (rule " + rule + ", " + layer + ")";
+
+	/* Every distinct source a style has named, by content: a style stores a source as its index here. */
+	static final known:Array<StyleSource> = [];
+	static final byContent:Map<String, Int> = new Map();
+	/* The index of this source in `known`, once a style names it. */
+	var id:Int = -1;
+
+	/** The code a style stores for `source`: 1 for none, otherwise 2 + its global id. */
+	internal static function codeOf(source:Null<StyleSource>):Int {
+		if (source == null) return 1;
+		if (source.id < 0) {
+			var content = source.stylesheet.length + ":" + source.stylesheet + source.selector.length + ":"
+				+ source.selector + source.rule + ":" + source.layer;
+			var found = byContent.get(content);
+			if (found == null) {
+				if (known.length >= 0xffff - 2) throw "Styles name more distinct sources than a code can hold";
+				found = known.length;
+				known.push(source);
+				byContent.set(content, found);
+			}
+			source.id = found;
+		}
+		return source.id + 2;
+	}
+
+	/** The source a style's code names: null for 0 (unset) and 1 (none). */
+	internal static inline function ofCode(code:Int):Null<StyleSource>
+		return code < 2 ? null : known[code - 2];
 }
 
 /** Inspectable computed property entry kept as a standalone Haxe module. */

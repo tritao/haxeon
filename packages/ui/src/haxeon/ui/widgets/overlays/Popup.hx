@@ -23,6 +23,12 @@ import haxeon.ui.style.ComputedStyle;
 
 /** Parent-sized popup layer with optional modal focus and outside-click dismissal. */
 class Popup implements View {
+	/* A backdrop that does not dim. */
+	static final BackdropSource = new StyleSource("local", "popup-backdrop", -1, "local");
+
+	/* A menu surface's own panel values. */
+	static final MenuSurfaceSource = new StyleSource("local", "popup-content", -1, "local");
+
 	final key:Key;
 	final child:View;
 
@@ -147,7 +153,7 @@ class Popup implements View {
 			if (!modal || !dimBackdrop) {
 				var edited = backdropComputed.edit();
 				edited.setColor(StyleProperty.Background, Color.rgba(0.0, 0.0, 0.0, 0.0),
-					new StyleSource("local", "popup-backdrop", -1, "local"));
+					BackdropSource);
 				backdropComputed = edited.build();
 			}
 			var backdrop = context.createResolvedNode(backdropId, LayoutVisualKind.Box, backdropComputed.toNodeStyle());
@@ -169,7 +175,7 @@ class Popup implements View {
 			var panelIdentity = new StyleIdentity("popup-content", key.rawValue, key.rawValue, null, ["popup"]);
 			var panelComputed = context.resolveStyled(panelId, panelIdentity, panelStyle);
 			if (menuSurface) {
-				var source = new StyleSource("local", "popup-content", -1, "local");
+				var source = MenuSurfaceSource;
 				var edited = panelComputed.edit();
 				edited.setColor(StyleProperty.Background, Color.rgba(0.0, 0.0, 0.0, 0.0), source);
 				edited.setInsets(StyleProperty.Padding, panelStyle.padding, source);

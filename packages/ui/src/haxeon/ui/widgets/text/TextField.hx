@@ -53,6 +53,9 @@ import std.process.OperatingSystem;
  * description; providers it calls while building are inputs, compared by identity.
  */
 class TextField implements View {
+	/* A text color the field was given. */
+	static final LocalTextColorSource = new StyleSource("local", "text-field", -1, "local");
+
 	/** Shared only by internal read-only selection paths. */
 	static final NoAdditionalSelections:Array<TextSelection> = [];
 
@@ -370,7 +373,7 @@ class TextField implements View {
 		var computed = context.resolveStyled(id, identity, style, authored, null);
 		if (textColor != null) {
 			var edited = computed.edit();
-			edited.setColor(StyleProperty.TextColor, textColor, new StyleSource("local", "text-field", -1, "local"));
+			edited.setColor(StyleProperty.TextColor, textColor, LocalTextColorSource);
 			computed = edited.build();
 		}
 		var nodeStyle = computed.toNodeStyle();

@@ -1,0 +1,148 @@
+import haxeon.ui.Color;
+import haxeon.ui.Insets;
+import haxeon.ui.LayoutAxis;
+import haxeon.ui.LayoutStyle;
+import haxeon.ui.Transform2D;
+import haxeon.ui.style.ComputedStyle;
+import haxeon.ui.style.Decoration;
+import haxeon.ui.style.EffectChain;
+import haxeon.ui.style.StyleBuilder;
+import haxeon.ui.style.StyleProperty;
+import haxeon.ui.style.StyleResolver;
+import haxeon.ui.style.StyleSheet;
+import haxeon.ui.style.StyleState;
+import haxeon.ui.style.StyleTarget;
+import haxeon.ui.style.StyleValue;
+import haxeon.ui.style.VisualEffect;
+import std.math.Constants;
+import std.test.Expect;
+
+/** Everything `style` holds, as text: each property's set state, value and source. */
+function describeStyle(style:ComputedStyle):String {
+	var result = "";
+	for (property in StyleProperty.all()) {
+		if (!style.has(property)) {
+			result += property.name + "=unset;";
+			continue;
+		}
+		var source = style.source(property);
+		result += property.name + "=" + @:privateAccess style.valueKey(property) + "@"
+			+ (source == null ? "none" : source.toString()) + ";";
+	}
+	return result + style.matchingStyleRules().map(rule -> rule.toString()).join("|");
+}
+
+/** An edit writes its own storage, whatever the kind of value: the style it started from keeps every value. */
+@:test function editsLeaveTheirStyle():Void {
+	var resolved = new StyleResolver().resolve(new StyleTarget("box"));
+	var before = describeStyle(resolved);
+	var edits:Array<StyleBuilder->Void> = [
+		edit -> edit.setNumber(StyleProperty.Opacity, 0.25, null),
+		edit -> edit.setInteger(StyleProperty.ZIndex, 4, null),
+		edit -> edit.setBoolean(StyleProperty.Visible, false, null),
+		edit -> StyleValue.direction(haxeon.ui.LayoutStyle.LayoutDirection.LeftToRight).applyTo(edit, null),
+		edit -> edit.setColor(StyleProperty.Background, Color.rgba(0.5, 0.25, 0.125, 1.0), null),
+		edit -> edit.setInsets(StyleProperty.Padding, new Insets(1.0, 2.0, 3.0, 4.0), null),
+		edit -> edit.setAxis(StyleProperty.Width, LayoutAxis.grow(10.0, 20.0, 3.0), null),
+		edit -> edit.setMatrix(StyleProperty.Transform, Transform2D.translation(5.0, 6.0), null),
+		edit -> edit.setDecorations(DecorationChain.of([new BorderDecoration(Color.rgba(1.0, 0.0, 0.0), 2.0)]), null),
+		edit -> edit.setEffects(StyleProperty.Effects, EffectChain.of([new BlurEffect(3.0)]), null),
+		edit -> edit.setMask(null, null),
+		edit -> edit.recordMatch(new StyleSource("edits", "box", 0, "local"))
+	];
+	for (index in 0...edits.length) {
+		var edit = resolved.edit();
+		edits[index](edit);
+		var edited = edit.build();
+		Expect.that(describeStyle(resolved) == before, 'edit $index left the style it started from as it was');
+		Expect.that(describeStyle(edited) != before, 'edit $index changed the style it built');
+		// A builder goes on after building, and its next change leaves what it built.
+		var built = describeStyle(edited);
+		edit.setNumber(StyleProperty.Opacity, 0.75, null);
+		Expect.that(describeStyle(edited) == built, 'a builder\'s change after edit $index left its built style');
+	}
+	// The resolver's own defaults are never written through: a fresh resolution still has them.
+	Expect.equal(describeStyle(new StyleResolver().resolve(new StyleTarget("box"))), before);
+}
+
+/** NaN is the same as NaN, so a NaN value is no change; 0 and -0 lay out and paint the same, so neither is a change. */
+@:test function numbersCompareAsValues():Void {
+	var nan = Constants.NaN, zero = 0.0, minusZero = zero * -1.0;
+	var styles = [for (value in [nan, nan, zero, minusZero, 1.0]) {
+		var builder = new StyleBuilder();
+		builder.setNumber(StyleProperty.Opacity, value, null);
+		builder.build();
+	}];
+	Expect.that(!StyleDiff.compare(styles[0], styles[1]).changed, "NaN against NaN");
+	Expect.that(!StyleDiff.compare(styles[2], styles[3]).changed, "0 against -0");
+	Expect.that(StyleDiff.compare(styles[0], styles[2]).changed, "NaN against 0");
+	Expect.that(StyleDiff.compare(styles[3], styles[4]).changed, "-0 against 1");
+	// The value itself keeps its sign.
+	Expect.equal(1.0 / styles[3].getNumber(StyleProperty.Opacity), Constants.NEGATIVE_INFINITY);
+}
+
+/** A style names each value's source whatever the number of distinct sources, past what a byte could count. */
+@:test function manySourcesKeepTheirNames():Void {
+	var builder = new StyleBuilder();
+	var properties = StyleProperty.all();
+	var last:Array<StyleSource> = [for (_ in properties) null];
+	for (round in 0...300) {
+		var index = round % properties.length, property = properties[index];
+		if (property != StyleProperty.Opacity && property != StyleProperty.FontSize) continue;
+		var source = new StyleSource("many", "rule" + round, round, "theme");
+		builder.setNumber(cast property, round, source);
+		last[index] = source;
+	}
+	for (round in 0...300) builder.recordMatch(new StyleSource("many", "rule" + round, round, "theme"));
+	var style = builder.build();
+	for (property in [StyleProperty.Opacity, StyleProperty.FontSize]) {
+		var expected = last[properties.indexOf(property)];
+		var named = style.source(property);
+		Expect.that(named != null && named.selector == expected.selector, "the last source of " + property.name);
+		Expect.that(style.getNumber(property) == expected.rule, "the last value of " + property.name);
+	}
+	Expect.equal(style.matchingStyleRules().length, 300);
+}
+
+/** A child inherits from a parent another resolver resolved: values and sources come across, and cache alike. */
+@:test function parentFromAnotherResolver():Void {
+	var sheet = new StyleSheet("ParentSheet");
+	sheet.rule(StyleSelector.widget("panel"), [
+		StyleValue.textColor(Color.rgba(0.2, 0.4, 0.6, 1.0)),
+		StyleValue.fontSize(20.0)
+	]);
+	var parent = new StyleResolver().resolve(new StyleTarget("panel"), null, null, sheet);
+	var childResolver = new StyleResolver();
+	var child = childResolver.resolve(new StyleTarget("label"), parent);
+	Expect.equal(child.getColor(StyleProperty.TextColor).green, 0.4);
+	Expect.equal(child.getNumber(StyleProperty.FontSize), 20.0);
+	var inheritedSource = child.source(StyleProperty.TextColor);
+	Expect.that(inheritedSource != null && inheritedSource.stylesheet == "ParentSheet", "the inherited source");
+	var again = new StyleResolver().resolve(new StyleTarget("panel"), null, null, sheet);
+	Expect.that(childResolver.resolve(new StyleTarget("label"), again) == child, "an equal parent hits the cache");
+}
+
+/** What the cache hands out is what a fresh resolution makes, across targets, states, parents and local styles. */
+@:test function cacheMatchesFreshResolution():Void {
+	var sheet = new StyleSheet("Differential");
+	sheet.rule(StyleSelector.widget("button"), [StyleValue.background(Color.rgba(0.1, 0.2, 0.3, 1.0))]);
+	sheet.rule(StyleSelector.widget("button").state(StyleState.Hovered), [StyleValue.opacity(0.5)]);
+	sheet.rule(StyleSelector.widget("label"), [StyleValue.textColor(Color.rgba(0.9, 0.8, 0.7, 1.0))]);
+	var local = new LayoutStyle();
+	local.padding = new Insets(3.0, 3.0, 3.0, 3.0);
+	var targets = [
+		new StyleTarget("button"),
+		new StyleTarget("button", "hot", null, null, null, StyleState.Hovered),
+		new StyleTarget("label")
+	];
+	var cached = new StyleResolver();
+	for (_ in 0...3)
+		for (target in targets)
+			for (withLocal in [false, true]) {
+				var parent = cached.resolve(targets[2], null, null, sheet);
+				var hit = cached.resolve(target, parent, null, sheet, withLocal ? local : null);
+				var fresh = new StyleResolver().resolve(target, parent, null, sheet, withLocal ? local : null);
+				Expect.equal(describeStyle(hit), describeStyle(fresh));
+			}
+	Expect.that(cached.cacheHits > 0, "the cached resolver served hits");
+}

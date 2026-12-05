@@ -6,7 +6,6 @@ import haxeon.ui.Transform2D;
 import haxeon.ui.style.ComputedStyle;
 import haxeon.ui.style.StyleBuilder;
 import haxeon.ui.style.StyleProperty;
-import haxeon.ui.style.StyleProperty.StyleColorProperty;
 import haxeon.ui.style.StyleResolver;
 import haxeon.ui.style.StyleTarget;
 import haxeon.ui.style.StyleValue;
@@ -43,11 +42,6 @@ function main():Int {
 	if (!font.sameAs(genericFont) || !genericFont.sameAs(font)) return 5;
 	var inspected:Color = cast declared.inspect();
 	if (inspected.red != 0.1) return 6;
-	var custom = new StyleColorProperty("custom-color", Color.rgba(0, 0, 0), false, StyleImpact.Paint,
-		null, (left, right) -> left.red == right.red);
-	var customFirst = StyleValue.color(custom, Color.rgba(0.1, 0.2, 0.3));
-	var customSecond = StyleValue.color(custom, Color.rgba(0.1, 0.5, 0.6));
-	if (!customFirst.sameAs(customSecond)) return 7;
 	var applying = new StyleBuilder();
 	declared.applyTo(applying, null);
 	StyleValue.width(LayoutAxis.fixed(42)).applyTo(applying, null);

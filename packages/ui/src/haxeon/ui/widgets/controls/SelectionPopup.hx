@@ -38,6 +38,9 @@ internal class SelectionPopupLink {
  * active option, and moving through the list or choosing an option reports to it.
  */
 internal class SelectionPopup implements View {
+	/* The dropdown's own shadow, where no rule gives a decoration. */
+	static final ShadowSource = new StyleSource("framework", "selection-popup", -1, "default");
+
 	final options:Array<SelectOption<Dynamic>>;
 	final visibleIndices:Array<Int>;
 	final selectedValue:Dynamic;
@@ -116,7 +119,7 @@ internal class SelectionPopup implements View {
 			&& popupDecorationSource.selector == "default") {
 			var edited = dropdownComputed.edit();
 			edited.setDecorations(DecorationChain.of([new ShadowDecoration()]),
-				new StyleSource("framework", "selection-popup", -1, "default"));
+				ShadowSource);
 			dropdownComputed = edited.build();
 		}
 		var dropdown = context.createResolvedNode(dropdownId, LayoutVisualKind.Custom, dropdownComputed.toNodeStyle());

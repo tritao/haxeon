@@ -16,6 +16,7 @@ import haxeon.ui.style.StyleProperty.StyleInterpolatedProperty;
 import haxeon.ui.style.StyleProperty.StylePropertyBase;
 import haxeon.ui.style.StyleProperty.StyleTransformProperty;
 import haxeon.ui.style.StyleProperty.StyleTypedProperty;
+import haxeon.ui.style.StyleProperty.StyleValueKind;
 
 /** One typed declaration passed to a StyleRule. */
 class StyleValue {
@@ -30,7 +31,12 @@ class StyleValue {
 
 	/** Applies a declaration without exposing its value as Dynamic. */
 	public function applyTo(style:StyleBuilder, source:Null<StyleSource>):Void
-		style.setDeclaration(this, source);
+		writeTo(style, source);
+
+	/* Writes the value into `style`'s storage, by the setter of its kind. */
+	@:allow(haxeon.ui.style.StyleBuilder)
+	function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		throw "Style declarations require a concrete value kind";
 
 	/** Materializes the value for inspection or other explicitly dynamic consumers. */
 	public function inspect():Dynamic
@@ -47,23 +53,6 @@ class StyleValue {
 	/** Produces a typed interpolated declaration for a property that supports transitions. */
 	public function interpolateTo(other:StyleValue, amount:Float):StyleValue
 		throw "Style property does not support interpolation";
-
-	/** Copies mutable reference values when a computed style is copied. */
-	public function copyForRead():StyleValue {
-		if (property == StyleProperty.Decorations) {
-			var value = decorationsOf(this);
-			return decorations(value == null ? null : value.copy());
-		}
-		if (property == StyleProperty.Effects || property == StyleProperty.BackdropEffects) {
-			var value = effectsOf(this), copy = value == null ? null : value.copy();
-			return property == StyleProperty.Effects ? effects(copy) : backdropEffects(copy);
-		}
-		if (property == StyleProperty.Mask) {
-			var value = maskOf(this);
-			return mask(value == null ? null : value.copy());
-		}
-		return this;
-	}
 
 	/** Copies exposed reference values at the dynamic inspection boundary. */
 	public function inspectForRead():Dynamic {
@@ -399,11 +388,13 @@ private class StyleColorValue extends StyleValue {
 		super(property);
 		this.value = value;
 	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		style.setColor(cast property, value, source);
 	override public function inspect():Dynamic return value;
 	override public function key():String return value.red + "," + value.green + "," + value.blue + "," + value.alpha;
 	override public function sameAs(other:StyleValue):Bool
 		return other != null && property == other.property && (other is StyleColorValue)
-			&& (cast property:StyleColorProperty).sameColor(value, (cast other:StyleColorValue).value);
+			&& haxeon.Equality.equals(value, (cast other:StyleColorValue).value);
 	override public function interpolateTo(other:StyleValue, amount:Float):StyleValue {
 		var typed:StyleColorProperty = cast property;
 		if (!typed.hasInterpolation
@@ -418,11 +409,13 @@ private class StyleInsetsValue extends StyleValue {
 		super(property);
 		this.value = value;
 	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		style.setInsets(cast property, value, source);
 	override public function inspect():Dynamic return value;
 	override public function key():String return value.left + "," + value.top + "," + value.right + "," + value.bottom;
 	override public function sameAs(other:StyleValue):Bool
 		return other != null && property == other.property && (other is StyleInsetsValue)
-			&& (cast property:StyleInsetsProperty).sameInsets(value, (cast other:StyleInsetsValue).value);
+			&& haxeon.Equality.equals(value, (cast other:StyleInsetsValue).value);
 }
 
 private class StyleAxisValue extends StyleValue {
@@ -431,12 +424,14 @@ private class StyleAxisValue extends StyleValue {
 		super(property);
 		this.value = value;
 	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		style.setAxis(cast property, value, source);
 	override public function inspect():Dynamic return value;
 	override public function key():String return value.sizing + "," + value.value + "," + value.min + ","
 		+ value.max + "," + value.growWeight;
 	override public function sameAs(other:StyleValue):Bool
 		return other != null && property == other.property && (other is StyleAxisValue)
-			&& (cast property:StyleAxisProperty).sameAxis(value, (cast other:StyleAxisValue).value);
+			&& haxeon.Equality.equals(value, (cast other:StyleAxisValue).value);
 }
 
 private class StyleTransformValue extends StyleValue {
@@ -445,12 +440,14 @@ private class StyleTransformValue extends StyleValue {
 		super(property);
 		this.value = value;
 	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		style.setMatrix(cast property, value, source);
 	override public function inspect():Dynamic return value;
 	override public function key():String return value.a + "," + value.b + "," + value.c + "," + value.d + ","
 		+ value.tx + "," + value.ty;
 	override public function sameAs(other:StyleValue):Bool
 		return other != null && property == other.property && (other is StyleTransformValue)
-			&& (cast property:StyleTransformProperty).sameTransform(value, (cast other:StyleTransformValue).value);
+			&& haxeon.Equality.equals(value, (cast other:StyleTransformValue).value);
 }
 
 private class StyleFloatValue extends StyleValue {
@@ -459,6 +456,8 @@ private class StyleFloatValue extends StyleValue {
 		super(property);
 		this.value = value;
 	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		style.setNumber(cast property, value, source);
 	override public function inspect():Dynamic return value;
 	override public function key():String return '$value';
 	override public function sameAs(other:StyleValue):Bool
@@ -478,6 +477,8 @@ private class StyleDirectionValue extends StyleValue {
 		super(property);
 		this.value = value;
 	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		style.setDirection(value, source);
 	override public function inspect():Dynamic return value;
 	override public function key():String return '${Type.enumIndex(value)}';
 	override public function sameAs(other:StyleValue):Bool
@@ -491,6 +492,8 @@ private class StyleChildAlignXValue extends StyleValue {
 		super(property);
 		this.value = value;
 	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		style.setChildAlignX(value, source);
 	override public function inspect():Dynamic return value;
 	override public function key():String return '${Type.enumIndex(value)}';
 	override public function sameAs(other:StyleValue):Bool
@@ -504,6 +507,8 @@ private class StyleChildAlignYValue extends StyleValue {
 		super(property);
 		this.value = value;
 	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		style.setChildAlignY(value, source);
 	override public function inspect():Dynamic return value;
 	override public function key():String return '${Type.enumIndex(value)}';
 	override public function sameAs(other:StyleValue):Bool
@@ -517,6 +522,8 @@ private class StyleChildDistributionValue extends StyleValue {
 		super(property);
 		this.value = value;
 	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		style.setChildDistribution(value, source);
 	override public function inspect():Dynamic return value;
 	override public function key():String return '${Type.enumIndex(value)}';
 	override public function sameAs(other:StyleValue):Bool
@@ -530,6 +537,8 @@ private class StylePositioningValue extends StyleValue {
 		super(property);
 		this.value = value;
 	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		style.setPositioning(value, source);
 	override public function inspect():Dynamic return value;
 	override public function key():String return '${Type.enumIndex(value)}';
 	override public function sameAs(other:StyleValue):Bool
@@ -543,6 +552,8 @@ private class StyleWrapModeValue extends StyleValue {
 		super(property);
 		this.value = value;
 	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		style.setWrapMode(value, source);
 	override public function inspect():Dynamic return value;
 	override public function key():String return '${Type.enumIndex(value)}';
 	override public function sameAs(other:StyleValue):Bool
@@ -556,6 +567,8 @@ private class StyleAlignSelfValue extends StyleValue {
 		super(property);
 		this.value = value;
 	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		style.setAlignSelf(value, source);
 	override public function inspect():Dynamic return value;
 	override public function key():String return '${Type.enumIndex(value)}';
 	override public function sameAs(other:StyleValue):Bool
@@ -569,6 +582,8 @@ private class StyleIntegerValue extends StyleValue {
 		super(property);
 		this.value = value;
 	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		style.setInteger(cast property, value, source);
 	override public function inspect():Dynamic return value;
 	override public function key():String return '$value';
 	override public function sameAs(other:StyleValue):Bool
@@ -582,6 +597,8 @@ private class StyleBoolValue extends StyleValue {
 		super(property);
 		this.value = value;
 	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		style.setBoolean(cast property, value, source);
 	override public function inspect():Dynamic return value;
 	override public function key():String return '$value';
 	override public function sameAs(other:StyleValue):Bool
@@ -595,6 +612,12 @@ private class StyleReferenceValue<T> extends StyleValue {
 		super(property);
 		this.value = value;
 	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		switch property.kind {
+			case DecorationsValue: style.setDecorations(cast value, source);
+			case EffectsValue: style.setEffects(cast property, cast value, source);
+			case _: style.setMask(cast value, source);
+		}
 	override public function inspect():Dynamic return value;
 	override public function key():String {
 		if (value == null) return "null";
