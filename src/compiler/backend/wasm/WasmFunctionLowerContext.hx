@@ -7,6 +7,7 @@ import compiler.backend.wasm.WasmRepresentation.WasmRepresentationSet;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.gc.WasmGcRoots.WasmSafepoint;
 import compiler.ir.model.Ir.IrProgram;
+import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
 
 typedef WasmFunctionArrayTemps = {
@@ -38,6 +39,9 @@ typedef WasmFunctionGcRootState = {
 class WasmFunctionLowerContext {
 	public final module:WasmModule;
 	public final irFunction:IrFunction;
+
+	/** `irFunction`'s body, which lowering reads. */
+	public final body:IrBody;
 	public final program:IrProgram;
 	public final representation:WasmRepresentationSet;
 	public final tableSlots:Map<String, Int>;
@@ -64,6 +68,7 @@ class WasmFunctionLowerContext {
 			?hasHaxeExceptions:Bool = false, ?pendingExceptionFlag:Null<Int>, ?pendingExceptionValue:Null<Int>) {
 		this.module = module;
 		this.irFunction = fn;
+		body = fn.encodedBody();
 		this.program = program;
 		this.tableSlots = tableSlots;
 		this.staticDataAddresses = staticDataAddresses;
@@ -74,13 +79,13 @@ class WasmFunctionLowerContext {
 		this.pendingExceptionValue = pendingExceptionValue;
 		this.rootPoints = rootPoints;
 
-		placement = new WasmValuePlacement(fn, moduleRepresentation.values);
+		placement = new WasmValuePlacement(body, moduleRepresentation.values);
 		valueLocals = placement.values;
 		locals = placement.locals;
 		var functionContext:WasmFunctionRepresentationContext = {
 			allocateLocal: (type: WasmValueType) -> placement.allocate(type),
 			exceptionTag: exceptionTag,
-			irFunction: fn
+			body: body
 		};
 		representation = moduleRepresentation.forFunction(functionContext);
 		arrayTemps = {

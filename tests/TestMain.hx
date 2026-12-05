@@ -961,7 +961,7 @@ class TestMain {
 			else
 				postdomBuilder.jump(postdomBlocks[index + 1]);
 		}
-		var postdom = new WasmCfgAnalysis(postdomBuilder.finish("postdom-chain", IrType.I32, Ordinary));
+		var postdom = new WasmCfgAnalysis(postdomBuilder.finish("postdom-chain", IrType.I32, Ordinary).encodedBody());
 		for (index in 0...postdomBlocks.length - 1)
 			if (postdom.postImmediate.get(index) != index + 1)
 				throw 'Post-dominator chain failed across bitset word boundary at block $index';

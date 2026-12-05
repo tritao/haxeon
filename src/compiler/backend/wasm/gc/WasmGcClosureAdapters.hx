@@ -236,7 +236,7 @@ class WasmGcClosureAdapters {
 			locals.push({type: valueType});
 			return nextLocal++;
 		}
-		var lowering = representation.forFunction({allocateLocal: allocateLocal, exceptionTag: null, irFunction: null}),
+		var lowering = representation.forFunction({allocateLocal: allocateLocal, exceptionTag: null, body: null}),
 			body:Array<WasmInstruction>;
 		try {
 			body = adapterBody(lowering, allocateLocal, source, sourceArguments, sourceResult, targetArguments,

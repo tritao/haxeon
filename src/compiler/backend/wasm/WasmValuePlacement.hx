@@ -1,15 +1,13 @@
 package compiler.backend.wasm;
 
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrBody;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmTypes.WasmHeapType;
 import compiler.backend.wasm.WasmRepresentation.WasmValueRepresentation;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOperands;
-import compiler.ir.model.Ir.IrInstruction;
-import compiler.ir.model.Ir.IrTerminator;
 
 private typedef WasmInterval = {
 	final valueId:Int;
@@ -33,77 +31,66 @@ class WasmValuePlacement {
 
 	var nextLocal:Int;
 
-	public function new(fn:IrFunction, representation:WasmValueRepresentation) {
+	public function new(body:IrBody, representation:WasmValueRepresentation) {
 		this.representation = representation;
 		var intervals:Array<WasmInterval> = [], starts:Map<Int, Int> = [], ends:Map<Int, Int> = [], position = 0;
-		for (index in 0...fn.arguments.length)
-			values.set(fn.arguments[index].id, index);
-		nextLocal = fn.arguments.length;
+		for (index in 0...body.argumentCount())
+			values.set(body.argument(index), index);
+		nextLocal = body.argumentCount();
 		// Linear intervals cannot represent values that remain live across CFG
 		// edges or phi operands. Keep blockful functions uncoalesced until a
 		// CFG-aware interference analysis can prove those values do not overlap.
-		if (fn.blocks.length > 1) {
-			for (block in fn.blocks)
-				for (located in block.instructions) {
-					var output = IrOperands.output(located.value);
-					if (output != null && (switch (output.type) {
-						case Void: false;
-						default: true;
-					}) && !values.exists(output.id)) {
-						values.set(output.id, nextLocal++);
-						locals.push({type: representation.valueType(output.type)});
+		if (body.blockCount() > 1) {
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					var output = body.output(row);
+					if (output.exists() && !body.valueType(output).match(Void) && !values.exists(output)) {
+						values.set(output, nextLocal++);
+						locals.push({type: representation.valueType(body.valueType(output))});
 					}
+					row = body.nextRow(row);
 				}
+			}
 			return;
 		}
-		for (argument in fn.arguments) {
-			starts.set(argument.id, 0);
-			ends.set(argument.id, 0);
+		for (index in 0...body.argumentCount()) {
+			starts.set(body.argument(index), 0);
+			ends.set(body.argument(index), 0);
 		}
-		for (block in fn.blocks) {
-			for (located in block.instructions) {
-				for (input in IrOperands.inputs(located.value))
-					if (WasmTarget.isReference(input.type) || (switch (input.type) {
-						case IrType.Void: false;
-						default: true;
-					}))
-						ends.set(input.id, position);
-				switch located.value {
-					case Phi(_, inputs):
-						for (input in inputs)
-							ends.set(input.value.id, position);
-					default:
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				// A phi's inputs end where it is, whatever their type; another row's end there unless they are Void.
+				var phi = body.opcode(row) == IrOpcode.Phi;
+				for (index in 0...body.operandCount(row)) {
+					var input = body.operand(row, index), type = body.valueType(input);
+					if (phi || WasmTarget.isReference(type) || !type.match(Void))
+						ends.set(input, position);
 				}
-				var output = IrOperands.output(located.value);
-				if (output != null && (switch (output.type) {
-					case Void: false;
-					default: true;
-				}) && !starts.exists(output.id)) {
-					starts.set(output.id, position);
-					ends.set(output.id, position);
+				var output = body.output(row);
+				if (output.exists() && !body.valueType(output).match(Void) && !starts.exists(output)) {
+					starts.set(output, position);
+					ends.set(output, position);
 				}
 				position++;
-			}
-			if (block.terminator != null) {
-				for (input in terminatorInputs(block.terminator.value))
-					ends.set(input.id, position);
-				position++;
+				row = body.nextRow(row);
 			}
 		}
-		for (block in fn.blocks)
-			for (located in block.instructions) {
-				var output = IrOperands.output(located.value);
-				if (output != null && (switch (output.type) {
-					case Void: false;
-					default: true;
-				}) && starts.exists(output.id))
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var output = body.output(row);
+				if (output.exists() && !body.valueType(output).match(Void) && starts.exists(output))
 					intervals.push({
-						valueId: output.id,
-						type: representation.valueType(output.type),
-						start: requiredPosition(starts, output.id),
-						end: requiredPosition(ends, output.id)
+						valueId: output,
+						type: representation.valueType(body.valueType(output)),
+						start: requiredPosition(starts, output),
+						end: requiredPosition(ends, output)
 					});
+				row = body.nextRow(row);
 			}
+		}
 		intervals.sort((left, right) -> left.start == right.start
 			? left.valueId - right.valueId : left.start - right.start);
 		var active:Array<WasmLocalInterval> = [];
@@ -138,13 +125,6 @@ class WasmValuePlacement {
 			throw new InternalError('Wasm value $valueId has no placement');
 		return requiredPosition(values, valueId);
 	}
-
-	static function terminatorInputs(terminator:IrTerminator):Array<compiler.ir.model.Ir.IrValue>
-		return switch terminator {
-			case Return(value), Throw(value), Rethrow(value): [value];
-			case Jump(_), Unreachable: [];
-			case Branch(condition, _, _), Switch(condition, _, _): [condition];
-		};
 
 	static function requiredPosition(values:Map<Int, Int>, valueId:Int):Int {
 		if (!values.exists(valueId))

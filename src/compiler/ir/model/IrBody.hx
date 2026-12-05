@@ -374,6 +374,14 @@ class IrBody {
 		return valueNames[value];
 
 	/** The row defining the value, or -1 for an argument or a value no linked row defines. */
+	/** Value `value` as an `IrValue` (its id, name and type), for code that reads values as objects. */
+	public function value(value:IrValueId):IrValue
+		return new IrValue(value, valueNames[value], valueType(value));
+
+	/** The operands of `row` from `from` on, as `IrValue`s (`value`). */
+	public function operandValues(row:Int, from:Int):Array<IrValue>
+		return [for (index in from...operandCount(row)) this.value(operand(row, index))];
+
 	public inline function definingRow(value:IrValueId):Int
 		return valueRows[value];
 
@@ -1055,7 +1063,7 @@ class IrBody {
 		return value;
 	}
 
-	function operandValues(row:Int, from:Int, values:Array<Null<IrValue>>):Array<IrValue>
+	function decodedOperands(row:Int, from:Int, values:Array<Null<IrValue>>):Array<IrValue>
 		return [for (index in operandStarts[row] + from...operandEnds[row]) valueOf(operandPool[index], values)];
 
 	function decodeInstruction(row:Int, values:Array<Null<IrValue>>):IrInstruction {
@@ -1118,16 +1126,16 @@ class IrBody {
 			case IrOpcode.UnsignedDiv: UnsignedDiv(out(), at(0), at(1));
 			case IrOpcode.UnsignedMod: UnsignedMod(out(), at(0), at(1));
 			case IrOpcode.UnsignedToFloat: UnsignedToFloat(out(), at(0));
-			case IrOpcode.Call: Call(out(), IrSymbol.at(aux), operandValues(row, 0, values));
-			case IrOpcode.CNativeCall: CNativeCall(out(), IrSymbol.at(aux).name, operandValues(row, 0, values));
+			case IrOpcode.Call: Call(out(), IrSymbol.at(aux), decodedOperands(row, 0, values));
+			case IrOpcode.CNativeCall: CNativeCall(out(), IrSymbol.at(aux).name, decodedOperands(row, 0, values));
 			case IrOpcode.StaticClosure: StaticClosure(out(), IrSymbol.at(aux));
 			case IrOpcode.InstanceClosure: InstanceClosure(out(), IrSymbol.at(aux), at(0));
-			case IrOpcode.CallClosure: CallClosure(out(), at(0), operandValues(row, 1, values));
+			case IrOpcode.CallClosure: CallClosure(out(), at(0), decodedOperands(row, 1, values));
 			case IrOpcode.ToVirtual: ToVirtual(out(), at(0));
 			case IrOpcode.Upcast: Upcast(out(), at(0));
 			case IrOpcode.ClassId: ClassId(out(), at(0));
 			case IrOpcode.MethodCall: MethodCall(out(), at(0), IrSymbol.at(aux >> 1).name,
-				operandValues(row, 1, values),
+				decodedOperands(row, 1, values),
 				aux & 1 == 1);
 			case IrOpcode.NewObject: NewObject(out(), IrSymbol.at(aux).name);
 			case IrOpcode.ValueInit: ValueInit(out());
@@ -1140,20 +1148,21 @@ class IrBody {
 			case IrOpcode.IteratorHasNext: IteratorHasNext(out(), at(0));
 			case IrOpcode.IteratorNext: IteratorNext(out(), at(0));
 			case IrOpcode.MakeEnum: MakeEnum(out(), IrSymbol.at(ints[aux]).name, ints[aux + 1],
-				operandValues(row, 0, values));
+				decodedOperands(row, 0, values));
 			case IrOpcode.EnumIndex: EnumIndex(out(), at(0));
 			case IrOpcode.EnumField: EnumField(out(), at(0), ints[aux], ints[aux + 1]);
 			case IrOpcode.EnumDynamicBox: Intrinsic(out(), EnumDynamicBox(IrTypeIds.type(aux)),
-				operandValues(row, 0, values));
+				decodedOperands(row, 0, values));
 			case IrOpcode.EnumDynamicView: Intrinsic(out(), EnumDynamicView(IrTypeIds.type(aux)),
-				operandValues(row, 0, values));
-			case IrOpcode.EnumTagBox: Intrinsic(out(), EnumTagBox(IrTypeIds.type(aux)), operandValues(row, 0, values));
+				decodedOperands(row, 0, values));
+			case IrOpcode.EnumTagBox: Intrinsic(out(), EnumTagBox(IrTypeIds.type(aux)),
+				decodedOperands(row, 0, values));
 			case IrOpcode.EnumTagUnbox: Intrinsic(out(), EnumTagUnbox(IrTypeIds.type(aux)),
-				operandValues(row, 0, values));
+				decodedOperands(row, 0, values));
 			case IrOpcode.InlineEnumBox: Intrinsic(out(), InlineEnumBox(IrTypeIds.type(aux)),
-				operandValues(row, 0, values));
+				decodedOperands(row, 0, values));
 			case IrOpcode.InlineEnumUnbox: Intrinsic(out(), InlineEnumUnbox(IrTypeIds.type(aux)),
-				operandValues(row, 0, values));
+				decodedOperands(row, 0, values));
 			default: throw new InternalError('IR body row $row is not an instruction');
 		};
 	}

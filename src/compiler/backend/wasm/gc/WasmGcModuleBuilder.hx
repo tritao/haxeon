@@ -226,7 +226,7 @@ class WasmGcModuleBuilder {
 		var representation:WasmRepresentationSet = new WasmRepresentationSet(gcRepresentation, gcRepresentation,
 			gcRepresentation, gcInterop, gcRepresentation,
 			context -> {
-				var functionContext = new WasmGcFunctionContext(gcContext, context.irFunction, context.exceptionTag,
+				var functionContext = new WasmGcFunctionContext(gcContext, context.body, context.exceptionTag,
 					context.allocateLocal),
 					functionRepresentation = gcRepresentation.forFunctionContext(functionContext),
 					functionInterop = gcInterop.forFunctionContext(functionContext);
@@ -607,7 +607,7 @@ class WasmGcModuleBuilder {
 		};
 		var resultLocal = allocateLocal(I32),
 			body = representation.forFunction({allocateLocal: allocateLocal, exceptionTag: null,
-				irFunction: null}).typeTestBody(name, 0, 1, resultLocal);
+				body: null}).typeTestBody(name, 0, 1, resultLocal);
 		body.push(LocalGet(resultLocal));
 		body.push(Return);
 		functions.set(name,
@@ -642,7 +642,7 @@ class WasmGcModuleBuilder {
 					locals.push({type: type});
 					return next++;
 				};
-				var body = representation.forFunction({allocateLocal: allocate, exceptionTag: null, irFunction: null})
+				var body = representation.forFunction({allocateLocal: allocate, exceptionTag: null, body: null})
 					.enumStringAccessorBody(entry.name, index, fields);
 				var fn = module.addFunction(new WasmFunction('esf${serial++}', plan.wasmFunctionType([Dyn, I32], Dyn),
 					locals, body));
@@ -712,7 +712,7 @@ class WasmGcModuleBuilder {
 				nameBody = representation.forFunction({
 					allocateLocal: allocateName,
 					exceptionTag: null,
-					irFunction: null
+					body: null
 				}).enumStringNameBody(0, nameResult);
 			nameBody.push(LocalGet(nameResult));
 			nameBody.push(Return);
@@ -732,7 +732,7 @@ class WasmGcModuleBuilder {
 				concatBody = representation.forFunction({
 					allocateLocal: allocateConcat,
 					exceptionTag: null,
-					irFunction: null
+					body: null
 				}).enumStringConcatBody(0, 1, concatResult);
 			concatBody.push(LocalGet(concatResult));
 			concatBody.push(Return);
@@ -748,7 +748,7 @@ class WasmGcModuleBuilder {
 		};
 		var resultLocal = allocateLocal(plan.valueType(Bytes)),
 			body = representation.forFunction({allocateLocal: allocateLocal, exceptionTag: null,
-				irFunction: null}).stdStringBody(0, resultLocal);
+				body: null}).stdStringBody(0, resultLocal);
 		body.push(LocalGet(resultLocal));
 		body.push(Return);
 		module.setFunction(WasmModuleSupport.requiredFunctionIndex(functions, "__std_string"),
@@ -835,7 +835,7 @@ class WasmGcModuleBuilder {
 				var functionRepresentation = representation.forFunction({
 					allocateLocal: allocateLocal,
 					exceptionTag: null,
-					irFunction: null
+					body: null
 				});
 				var arguments = [
 					for (index in 0...native.arguments.length)

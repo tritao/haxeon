@@ -1,15 +1,13 @@
 package compiler.backend.wasm.gc;
 
 import compiler.core.InternalError;
-import compiler.ir.cfg.IrGraph;
+import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.codec.IrTypeCodec;
-import compiler.ir.model.Ir.IrBlock;
-import compiler.ir.model.Ir.IrInstruction;
 import compiler.ir.model.Ir.IrProgram;
-import compiler.ir.model.Ir.IrTerminator;
-import compiler.ir.model.Ir.IrValue;
+import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOperands;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrValueId;
 import haxe.io.Bytes;
 import haxe.io.BytesOutput;
 
@@ -26,20 +24,23 @@ class WasmGcRoots {
 	public static inline final SECTION_VERSION:Int = 1;
 
 	public static function analyze(fn:IrFunction, ?program:IrProgram):Array<WasmSafepoint>
-		return analyzeWithFields(fn, allocatingFields(program));
+		return analyzeWithFields(fn.encodedBody(), allocatingFields(program));
 
-	static function analyzeWithFields(fn:IrFunction, fields:Map<String, Bool>):Array<WasmSafepoint> {
-		var graph = new IrGraph(fn),
+	static function analyzeWithFields(body:IrBody, fields:Map<String, Bool>):Array<WasmSafepoint> {
+		var graph = new IrBodyGraph().reset(body),
 			referenceIds:Array<Int> = [],
 			seenReferences:Map<Int, Bool> = [];
-		for (argument in fn.arguments)
-			addReferenceId(referenceIds, seenReferences, argument);
-		for (block in fn.blocks)
-			for (located in block.instructions) {
-				var output = IrOperands.output(located.value);
-				if (output != null)
-					addReferenceId(referenceIds, seenReferences, output);
+		for (index in 0...body.argumentCount())
+			addReferenceId(referenceIds, seenReferences, body, body.argument(index));
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var output = body.output(row);
+				if (output.exists())
+					addReferenceId(referenceIds, seenReferences, body, output);
+				row = body.nextRow(row);
 			}
+		}
 		referenceIds.sort((left, right) -> left - right);
 		var referenceIndices:Map<Int, Int> = [];
 		for (index in 0...referenceIds.length)
@@ -60,19 +61,14 @@ class WasmGcRoots {
 				for (edge in 0...graph.successorCount(id)) {
 					var successor = graph.successor(id, edge);
 					unionBitsInto(out, liveIn.get(successor));
-					addPhiEdgeReferences(out, graph.block(successor), id, referenceIndices);
+					addPhiEdgeReferences(out, body, graph.indexOf(successor), id, referenceIndices);
 				}
-				var current = out.copy(), block = graph.block(id);
-				if (block.terminator != null)
-					addTerminatorReferences(current, block.terminator.value, referenceIndices);
-				for (index in 0...block.instructions.length) {
-					var instruction = block.instructions[block.instructions.length - 1 - index].value,
-						output = IrOperands.output(instruction);
-					if (output != null && WasmTarget.isReference(output.type))
-						clearBit(current, requiredIndex(referenceIndices, output.id));
-					for (input in IrOperands.inputs(instruction))
-						if (WasmTarget.isReference(input.type))
-							setBit(current, requiredIndex(referenceIndices, input.id));
+				var current = out.copy(), block = graph.indexOf(id), row = body.lastRow(block);
+				// Backwards over the block, the terminator first: an output stops being live above its row, and an operand
+				// that is a reference is live there.
+				while (row >= 0) {
+					transfer(current, body, row, referenceIndices);
+					row = body.previousRow(row);
 				}
 				if (!sameBitSet(out, liveOut.get(id)) || !sameBitSet(current, liveIn.get(id))) {
 					liveOut.set(id, out);
@@ -83,28 +79,48 @@ class WasmGcRoots {
 		}
 		var result:Array<WasmSafepoint> = [];
 		for (id in graph.order) {
-			var block = graph.block(id), current = liveOut.get(id).copy();
-			if (block.terminator != null)
-				addTerminatorReferences(current, block.terminator.value, referenceIndices);
-			for (index in 0...block.instructions.length) {
-				var instruction = block.instructions[block.instructions.length - 1 - index].value;
-				var output = IrOperands.output(instruction);
-				if (output != null && WasmTarget.isReference(output.type))
-					clearBit(current, requiredIndex(referenceIndices, output.id));
-				for (input in IrOperands.inputs(instruction))
-					if (WasmTarget.isReference(input.type))
-						setBit(current, requiredIndex(referenceIndices, input.id));
-				if (isSafepoint(instruction, fields))
-					result.push({
-						block: id,
-						instruction: block.instructions.length - 1 - index,
-						liveReferences: liveReferenceIds(current, referenceIds)
-					});
+			var block = graph.indexOf(id),
+				current = liveOut.get(id).copy(),
+				terminator = body.terminatorRow(block),
+				count = 0,
+				row = body.firstRow(block);
+			while (row >= 0 && row != terminator) {
+				count++;
+				row = body.nextRow(row);
+			}
+			if (terminator >= 0)
+				transfer(current, body, terminator, referenceIndices);
+			var index = count;
+			row = terminator >= 0 ? body.previousRow(terminator) : body.lastRow(block);
+			while (row >= 0) {
+				index--;
+				transfer(current, body, row, referenceIndices);
+				if (isSafepoint(body, row, fields))
+					result.push({block: id, instruction: index,
+						liveReferences: liveReferenceIds(current, referenceIds)});
+				row = body.previousRow(row);
 			}
 		}
 		result.sort((left, right) -> left.block == right.block
 			? left.instruction - right.instruction : left.block - right.block);
 		return result;
+	}
+
+	/**
+	 * Row `row` taken back across in `current`: its output (a reference) is not live before it, its reference operands are. A
+	 * phi's inputs are live on their edges only (`addPhiEdgeReferences`).
+	 */
+	static function transfer(current:Array<Int>, body:IrBody, row:Int, indices:Map<Int, Int>):Void {
+		var output = body.output(row);
+		if (output.exists() && WasmTarget.isReference(body.valueType(output)))
+			clearBit(current, requiredIndex(indices, output));
+		if (body.opcode(row) == IrOpcode.Phi)
+			return;
+		for (index in 0...body.operandCount(row)) {
+			var input = body.operand(row, index);
+			if (WasmTarget.isReference(body.valueType(input)))
+				setBit(current, requiredIndex(indices, input));
+		}
 	}
 
 	/** Stable root metadata consumed by a future precise Wasm collector. */
@@ -120,7 +136,7 @@ class WasmGcRoots {
 		output.writeInt32(program.functions.length);
 		for (fn in program.functions) {
 			IrTypeCodec.writeString(output, fn.name);
-			var points = analyzeWithFields(fn, fields);
+			var points = analyzeWithFields(fn.encodedBody(), fields);
 			output.writeInt32(points.length);
 			for (point in points) {
 				output.writeInt32(point.block);
@@ -147,60 +163,46 @@ class WasmGcRoots {
 	}
 
 	// ValueInit is pure in IR, but a surviving non-scalar value can allocate when lowered.
-	static function isSafepoint(instruction:IrInstruction, fields:Map<String, Bool>):Bool
-		return switch instruction {
-			case Call(_, _, _), CNativeCall(_, _, _), CallClosure(_, _, _), MethodCall(_, _, _, _, _), NewObject(_, _),
-				ValueInit(_),
-				InstanceClosure(_, _, _), IteratorNew(_, _), BeginTry(_, _, _): true;
-			case MakeEnum(output, _, _, _): switch output.type {
-					case EnumTag(_): false;
-					default: true;
-				};
-			case FieldGet(_, object, name):
-				switch object.type {
-					case Obj(typeName): fields.exists(typeName + "." + name);
+	static function isSafepoint(body:IrBody, row:Int, fields:Map<String, Bool>):Bool
+		return switch body.opcode(row) {
+			case IrOpcode.Call, IrOpcode.CNativeCall, IrOpcode.CallClosure, IrOpcode.MethodCall, IrOpcode.NewObject,
+				IrOpcode.ValueInit, IrOpcode.InstanceClosure, IrOpcode.IteratorNew, IrOpcode.BeginTry: true;
+			case IrOpcode.MakeEnum: !body.valueType(body.output(row)).match(EnumTag(_));
+			case IrOpcode.FieldGet:
+				switch body.valueType(body.operand(row, 0)) {
+					case Obj(typeName): fields.exists(typeName + "." + body.symbol(row).name);
 					default: false;
 				};
-			case ToDyn(_, value):
-				switch value.type {
+			case IrOpcode.ToDyn:
+				switch body.valueType(body.operand(row, 0)) {
 					case I32, Bool, I64, F64: true;
 					default: false;
 				};
 			// A cast to a function type may allocate an adapter closure (WasmLinearClosureAdapters).
-			case SafeCast(output, _):
-				switch output.type {
-					case Function(_, _): true;
-					default: false;
-				};
+			case IrOpcode.SafeCast: body.valueType(body.output(row)).match(Function(_, _));
 			default: false;
 		};
 
-	static function addReferenceId(ids:Array<Int>, seen:Map<Int, Bool>, value:IrValue):Void {
-		if (WasmTarget.isReference(value.type) && !seen.exists(value.id)) {
-			seen.set(value.id, true);
-			ids.push(value.id);
+	static function addReferenceId(ids:Array<Int>, seen:Map<Int, Bool>, body:IrBody, value:IrValueId):Void {
+		if (WasmTarget.isReference(body.valueType(value)) && !seen.exists(value)) {
+			seen.set(value, true);
+			ids.push(value);
 		}
 	}
 
-	static function addTerminatorReferences(set:Array<Int>, terminator:IrTerminator, indices:Map<Int, Int>):Void {
-		var value:IrValue = switch terminator {
-			case Return(value), Throw(value), Rethrow(value): value;
-			case Jump(_), Unreachable: null;
-			case Branch(condition, _, _), Switch(condition, _, _): condition;
-		};
-		if (value != null && WasmTarget.isReference(value.type))
-			setBit(set, requiredIndex(indices, value.id));
-	}
-
-	static function addPhiEdgeReferences(set:Array<Int>, block:IrBlock, predecessor:Int, indices:Map<Int, Int>):Void {
-		for (located in block.instructions)
-			switch located.value {
-				case IrInstruction.Phi(_, inputs):
-					for (input in inputs)
-						if (input.block == predecessor && WasmTarget.isReference(input.value.type))
-							setBit(set, requiredIndex(indices, input.value.id));
-				default:
-			}
+	/** The references the phis of block `block` (an index) take from `predecessor` (an id). */
+	static function addPhiEdgeReferences(set:Array<Int>, body:IrBody, block:Int, predecessor:Int,
+			indices:Map<Int, Int>):Void {
+		var row = body.firstRow(block);
+		while (row >= 0) {
+			if (body.opcode(row) == IrOpcode.Phi)
+				for (index in 0...body.operandCount(row)) {
+					var input = body.operand(row, index);
+					if (body.auxInt(row, index) == predecessor && WasmTarget.isReference(body.valueType(input)))
+						setBit(set, requiredIndex(indices, input));
+				}
+			row = body.nextRow(row);
+		}
 	}
 
 	static function emptyBitSet(wordCount:Int):Array<Int>

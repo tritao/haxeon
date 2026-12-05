@@ -1,5 +1,7 @@
 package compiler.backend.wasm.gc;
 
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrBody;
 import compiler.core.InternalError;
 import compiler.ir.model.IrArrayNatives;
 import compiler.ir.model.IrTypeTools;
@@ -45,7 +47,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	}
 
 	public function forFunction(context:WasmFunctionRepresentationContext):WasmGcRepresentation {
-		var functionContext = new WasmGcFunctionContext(gc, context.irFunction, context.exceptionTag,
+		var functionContext = new WasmGcFunctionContext(gc, context.body, context.exceptionTag,
 			context.allocateLocal);
 		return forFunctionContext(functionContext);
 	}
@@ -226,7 +228,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	public function scalarReferenceLocals():Map<Int, Array<Int>>
 		return [];
 
-	public function pendingExceptionReturn(fn:IrFunction, locals:Map<Int, Int>, exception:Int,
+	public function pendingExceptionReturn(ir:IrBody, locals:Map<Int, Int>, exception:Int,
 			takeException:Array<WasmInstruction>):Null<Array<WasmInstruction>>
 		return null;
 
@@ -268,23 +270,16 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		return plan.scalarVirtuals.exists(WasmScalarAbi.virtualKey(receiver, method));
 
 	/** Turn an uncaught method exception into receiver state plus the original exception. */
-	public function scalarExceptionWrapper(fn:IrFunction, body:Array<WasmInstruction>, locals:Map<Int, Int>,
+	public function scalarExceptionWrapper(ir:IrBody, body:Array<WasmInstruction>, locals:Map<Int, Int>,
 			tag:Null<Int>, cleanup:Array<WasmInstruction>):Null<Array<WasmInstruction>> {
-		var signature = plan.scalarSignatures.get(fn.name);
+		var signature = plan.scalarSignatures.get(ir.name);
 		if (signature == null || !signature.throwsReceiver)
 			return null;
 		if (tag == null)
-			throw new InternalError('Scalar method "${fn.name}" has no exception tag');
-		var receiver:Null<IrValue> = null;
-		for (block in fn.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case ValueInit(out) if (out.id == signature.receiverId):
-						receiver = out;
-					default:
-				}
+			throw new InternalError('Scalar method "${ir.name}" has no exception tag');
+		var receiver:Null<IrValue> = scalarReceiver(ir, signature.receiverId);
 		if (receiver == null)
-			throw new InternalError('Scalar method "${fn.name}" has no receiver state');
+			throw new InternalError('Scalar method "${ir.name}" has no receiver state');
 		var candidate = functionState().scalarLocals.get(receiver),
 			fields = plan.physicalFields(requireObjectName(receiver.type)),
 			exception = allocateLocal(valueType(Dyn)),
@@ -490,9 +485,10 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	}
 
 	/** Use mutable scalar locals for nonescaping value places even across handler edges. */
-	public function scalarLocal(instruction:IrInstruction, locals:Map<Int, Int>):Null<Array<WasmInstruction>> {
-		return switch instruction {
-			case ValueInit(out):
+	public function scalarLocal(ir:IrBody, row:Int, locals:Map<Int, Int>):Null<Array<WasmInstruction>> {
+		return switch ir.opcode(row) {
+			case IrOpcode.ValueInit:
+				var out = ir.value(ir.output(row));
 				var candidate = functionState().scalarLocals.get(out);
 				if (candidate == null) null;
 				else {
@@ -504,7 +500,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 					}
 					body;
 				}
-			case FieldGet(out, owner, name):
+			case IrOpcode.FieldGet:
+				var out = ir.value(ir.output(row)), owner = ir.value(ir.operand(row, 0)), name = ir.symbol(row).name;
 				var candidate = functionState().scalarLocals.get(owner);
 				if (candidate == null) null;
 				else if (name == compiler.ir.names.IrReceiverCheck.CHECK_FIELD)[];
@@ -512,7 +509,10 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 					LocalGet(scalarFieldLocal(candidate, name)),
 					LocalSet(scalarValueLocal(locals, out.id))
 				];
-			case FieldSet(owner, name, value):
+			case IrOpcode.FieldSet:
+				var owner = ir.value(ir.operand(row, 0)),
+					name = ir.symbol(row).name,
+					value = ir.value(ir.operand(row, 1));
 				var candidate = functionState().scalarLocals.get(owner);
 				if (candidate == null) null;
 				else {
@@ -7154,4 +7154,18 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			case Obj(name): name;
 			default: throw new InternalError('Wasm GC field access requires an object reference, got ${Std.string(type)}');
 		};
+
+	/** The value object `ir` makes with id `id` (a scalar method's receiver state), or null when it makes none. */
+	static function scalarReceiver(ir:IrBody, id:Int):Null<IrValue> {
+		for (block in 0...ir.blockCount()) {
+			var row = ir.firstRow(block);
+			while (row >= 0) {
+				if (ir.opcode(row) == IrOpcode.ValueInit && (ir.output(row):Int) == id)
+					return ir.value(ir.output(row));
+				row = ir.nextRow(row);
+			}
+		}
+		return null;
+	}
+
 }

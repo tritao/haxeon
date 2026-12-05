@@ -1,6 +1,5 @@
 package compiler.backend.wasm;
 
-import compiler.ir.model.IrFunction;
 
 /**
  * The facts needed to emit a reducible CFG as structured Wasm control flow, after Ramsey, "Beyond Relooper" (ICFP
@@ -18,9 +17,9 @@ class WasmStructurer {
 	final mergeNodes:Map<Int, Bool> = [];
 	final mergeChildren:Map<Int, Array<Int>> = [];
 
-	public function new(fn:IrFunction) {
-		functionName = fn.name;
-		analysis = new WasmCfgAnalysis(fn);
+	public function new(analysis:WasmCfgAnalysis) {
+		functionName = analysis.functionName;
+		this.analysis = analysis;
 		if (analysis.reducible)
 			plan();
 	}

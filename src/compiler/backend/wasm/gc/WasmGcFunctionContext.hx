@@ -1,15 +1,15 @@
 package compiler.backend.wasm.gc;
 
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrBody;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
-import compiler.ir.model.Ir.IrInstruction;
 import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrFunction;
 
 /** State whose lifetime is limited to one native Wasm GC function lowering. */
 class WasmGcFunctionContext {
 	public final gc:WasmGcContext;
-	// Generated runtime helpers can have a lowering context without a source IrFunction.
-	public final irFunction:Null<IrFunction>;
+	// Generated runtime helpers can have a lowering context without a source body.
+	public final body:Null<IrBody>;
 	public final exceptionTag:Null<Int>;
 	public final allocateLocal:WasmValueType->Int;
 
@@ -21,24 +21,28 @@ class WasmGcFunctionContext {
 	public final scalarResults:Map<Int, Array<Int>> = [];
 	public final scalarLocals:compiler.backend.wasm.WasmScalarLocals;
 
-	public function new(gc:WasmGcContext, irFunction:Null<IrFunction>, exceptionTag:Null<Int>,
+	public function new(gc:WasmGcContext, body:Null<IrBody>, exceptionTag:Null<Int>,
 			@:escaping allocateLocal:WasmValueType->Int) {
 		this.gc = gc;
-		this.irFunction = irFunction;
+		this.body = body;
 		this.exceptionTag = exceptionTag;
 		this.allocateLocal = allocateLocal;
-		scalarLocals = new compiler.backend.wasm.WasmScalarLocals(gc.plan.inlineValueFields ? irFunction : null,
+		scalarLocals = new compiler.backend.wasm.WasmScalarLocals(gc.plan.inlineValueFields ? body : null,
 			gc.plan.values.isValue, gc.plan.physicalFields, gc.plan.valueType, allocateLocal);
 
-		if (irFunction != null)
-			for (block in irFunction.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case ConstString(output, value):
-							functionStringConstants.set(output.id, value);
-						case TypeValue(output, type):
-							functionTypeConstants.set(output.id, type);
-						case _:
+		if (body != null)
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					switch body.opcode(row) {
+						case IrOpcode.ConstString:
+							functionStringConstants.set(body.output(row), body.string(row));
+						case IrOpcode.TypeValue:
+							functionTypeConstants.set(body.output(row), body.typeOperand(row));
+						default:
 					}
+					row = body.nextRow(row);
+				}
+			}
 	}
 }

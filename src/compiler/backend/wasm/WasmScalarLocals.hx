@@ -1,8 +1,8 @@
 package compiler.backend.wasm;
 
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrBody;
 import compiler.ir.model.Ir;
-import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOperands;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 
 typedef WasmScalarLocal = {
@@ -15,67 +15,65 @@ typedef WasmScalarLocal = {
 class WasmScalarLocals {
 	final candidates:Map<Int, WasmScalarLocal> = [];
 
-	public function new(fn:Null<IrFunction>, isValue:IrType->Bool, physicalFields:String->Array<IrObjectField>,
+	public function new(body:Null<IrBody>, isValue:IrType->Bool, physicalFields:String->Array<IrObjectField>,
 			valueType:IrType->WasmValueType,
 			allocate:WasmValueType->Int) {
-		if (fn == null)
+		if (body == null)
 			return;
 		var roots:Map<Int, String> = [], valid:Map<Int, Bool> = [];
-		for (block in fn.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case ValueInit(out) if (isValue(out.type)):
-						var name = compiler.ir.model.IrTypeTools.valueObjectName(out.type);
-						roots.set(out.id, name);
-						valid.set(out.id, true);
-					default:
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var out = body.output(row);
+				if (body.opcode(row) == IrOpcode.ValueInit && isValue(body.valueType(out))) {
+					roots.set(out, compiler.ir.model.IrTypeTools.valueObjectName(body.valueType(out)));
+					valid.set(out, true);
 				}
-		for (block in fn.blocks) {
-			for (located in block.instructions) {
-				var instruction = located.value;
-				switch instruction {
-					case Phi(_, inputs):
-						for (input in inputs)
-							if (roots.exists(input.value.id))
-								valid.set(input.value.id, false);
-					default:
-				}
-				for (input in IrOperands.inputs(instruction))
-					if (roots.exists(input.id)) {
-						var allowed = switch instruction {
-							case FieldGet(_, owner, name) if (owner.id == input.id): name
-								== compiler.ir.names.IrReceiverCheck.CHECK_FIELD
-								|| hasField(physicalFields(roots.get(input.id)),
-								name);
-							case FieldSet(owner, name, value) if (owner.id == input.id && value.id != input.id):
-								hasField(physicalFields(roots.get(input.id)), name);
-							default: false;
-						};
-						if (!allowed)
-							valid.set(input.id, false);
-					}
+				row = body.nextRow(row);
 			}
-			if (block.terminator != null)
-				switch block.terminator.value {
-					case Return(value), Throw(value), Rethrow(value), Branch(value, _, _),
-						Switch(value, _, _) if (roots.exists(value.id)):
-						valid.set(value.id, false);
-					default:
+		}
+		// A root stays a candidate while it is read only as the object of field reads and writes of its own fields: a phi,
+		// a call, a terminator or any other row reading it ends that.
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var opcode = body.opcode(row);
+				for (index in 0...body.operandCount(row)) {
+					var input:Int = body.operand(row, index);
+					if (!roots.exists(input))
+						continue;
+					var allowed = switch opcode {
+						case IrOpcode.FieldGet:
+							var name = body.symbol(row).name;
+							name == compiler.ir.names.IrReceiverCheck.CHECK_FIELD
+								|| hasField(physicalFields(roots.get(input)), name);
+						case IrOpcode.FieldSet:
+							index == 0 && (body.operand(row, 1):Int) != input
+								&& hasField(physicalFields(roots.get(input)), body.symbol(row).name);
+						default: false;
+					};
+					if (!allowed)
+						valid.set(input, false);
 				}
+				row = body.nextRow(row);
+			}
 		}
 		// Allocate in source order, not map iteration order, for deterministic output.
-		for (block in fn.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case ValueInit(out) if (roots.exists(out.id) && valid.get(out.id) == true):
-						var name = compiler.ir.model.IrTypeTools.valueObjectName(out.type);
-						var fields:Map<String, Int> = [],
-							declarations = physicalFields(name);
-						for (field in declarations)
-							fields.set(field.name, allocate(valueType(field.type)));
-						candidates.set(out.id, {typeName: name, fields: fields, declarations: declarations});
-					default:
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var out:Int = body.output(row);
+				if (body.opcode(row) == IrOpcode.ValueInit && roots.exists(out) && valid.get(out) == true) {
+					var name = compiler.ir.model.IrTypeTools.valueObjectName(body.valueType(body.output(row)));
+					var fields:Map<String, Int> = [],
+						declarations = physicalFields(name);
+					for (field in declarations)
+						fields.set(field.name, allocate(valueType(field.type)));
+					candidates.set(out, {typeName: name, fields: fields, declarations: declarations});
 				}
+				row = body.nextRow(row);
+			}
+		}
 	}
 
 	static function hasField(fields:Array<IrObjectField>, name:String):Bool {

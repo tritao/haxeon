@@ -112,7 +112,7 @@ class WasmBackendMain {
 			if (fn.name.indexOf('$' + 'wasm:scalar-function:') == 0
 				&& fn.name.indexOf('$' + 'optional-scalar:' + Frontend.functionName('change')) >= 0) {
 				optionalCloneFound = true;
-				var locals = new compiler.backend.wasm.WasmScalarLocals(fn, optionalPlan.values.isValue,
+				var locals = new compiler.backend.wasm.WasmScalarLocals(fn.encodedBody(), optionalPlan.values.isValue,
 					optionalPlan.physicalFields, optionalPlan.valueType,
 					_ -> 0);
 				for (block in fn.blocks)
@@ -148,7 +148,7 @@ class WasmBackendMain {
 				&& fn.name.indexOf('$' + 'optional-scalar:') >= 0
 				&& fn.name.indexOf('$' + 'value' + '$' + 'equality:') >= 0) {
 				equalityClone = true;
-				var locals = new compiler.backend.wasm.WasmScalarLocals(fn, equalityPlan.values.isValue,
+				var locals = new compiler.backend.wasm.WasmScalarLocals(fn.encodedBody(), equalityPlan.values.isValue,
 					equalityPlan.physicalFields, equalityPlan.valueType,
 					_ -> 0);
 				for (block in fn.blocks)
@@ -491,7 +491,7 @@ class WasmBackendMain {
 		entryLoopBuilder.select(entryLoopExit);
 		entryLoopBuilder.returnValue(entryLoopBuilder.constInt(0));
 		var entryLoop = entryLoopBuilder.finish("entryLoop", I32, Ordinary),
-			entryLoopStructurer = new WasmStructurer(entryLoop);
+			entryLoopStructurer = new WasmStructurer(new WasmCfgAnalysis(entryLoop.encodedBody()));
 		if (!entryLoopStructurer.analysis.reducible || !entryLoopStructurer.canUseStructured())
 			throw "An entry-rooted single-header loop must remain reducible and structurably emitted";
 		var diamondBuilder = new IrBuilder(),
@@ -507,7 +507,7 @@ class WasmBackendMain {
 		diamondBuilder.jump(diamondMerge);
 		diamondBuilder.select(diamondMerge);
 		diamondBuilder.returnValue(diamondBuilder.constInt(42));
-		var diamondAnalysis = new WasmCfgAnalysis(diamondBuilder.finish("diamond", I32, Ordinary));
+		var diamondAnalysis = new WasmCfgAnalysis(diamondBuilder.finish("diamond", I32, Ordinary).encodedBody());
 		if (diamondAnalysis.postImmediate.get(diamondEntry) != diamondMerge.id
 			|| diamondAnalysis.postImmediate.get(diamondLeft.id) != diamondMerge.id
 			|| diamondAnalysis.postImmediate.get(diamondRight.id) != diamondMerge.id
@@ -523,7 +523,7 @@ class WasmBackendMain {
 		exitsBuilder.returnValue(exitsBuilder.constInt(1));
 		exitsBuilder.select(exitsRight);
 		exitsBuilder.returnValue(exitsBuilder.constInt(2));
-		var exitsAnalysis = new WasmCfgAnalysis(exitsBuilder.finish("multipleExits", I32, Ordinary));
+		var exitsAnalysis = new WasmCfgAnalysis(exitsBuilder.finish("multipleExits", I32, Ordinary).encodedBody());
 		if (exitsAnalysis.postImmediate.get(exitsEntry) != exitsEntry
 			|| exitsAnalysis.mergeFor(exitsLeft.id, exitsRight.id) != null)
 			throw "Post-dominators must not invent a shared merge for distinct function exits";

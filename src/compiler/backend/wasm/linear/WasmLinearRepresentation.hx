@@ -1,5 +1,8 @@
 package compiler.backend.wasm.linear;
 
+import compiler.ir.model.IrSymbol;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrBody;
 import compiler.core.InternalError;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.Ir.IrType;
@@ -40,7 +43,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 	public final closureAdapters:Null<WasmLinearClosureAdapters>;
 
 	public function new(layout:WasmLayout, allocator:Int, runtime:WasmLinearContext, ?scalarAbi:WasmScalarAbi,
-			?fn:IrFunction, ?allocateLocal:WasmValueType->Int, ?staticClosureDescriptors:Map<String, Int>,
+			?ir:IrBody, ?allocateLocal:WasmValueType->Int, ?staticClosureDescriptors:Map<String, Int>,
 			?closureAdapters:WasmLinearClosureAdapters) {
 		this.layout = layout;
 		this.allocator = allocator;
@@ -53,29 +56,39 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 			if (object.isValue && object.nativeLayout == null)
 				valueObjects.set(object.name, true);
 		scalarLocals = scalarAbi == null
-			|| allocateLocal == null ? null : new WasmScalarLocals(fn, scalarAbi.isValue, physicalFields, valueType,
+			|| allocateLocal == null ? null : new WasmScalarLocals(ir, scalarAbi.isValue, physicalFields, valueType,
 			allocateLocal);
-		if (scalarAbi != null && allocateLocal != null && fn != null)
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case Call(out, name, _) if (scalarAbi.signatures.exists(name.name)):
-							var signature = scalarAbi.signatures.get(name.name);
-							if (signature.mutatesReceiver || scalarAbi.isValue(signature.result))
-								reserveScalarResults(out, scalarAbi.resultTypes(signature));
-						case MethodCall(out, receiver, method, _,
-							_) if (scalarAbi.scalarVirtuals.exists(WasmScalarAbi.virtualKey(receiver.type, method))):
-							var virtual = scalarAbi.scalarVirtuals.get(WasmScalarAbi.virtualKey(receiver.type, method));
-							if (virtual == null)
-								throw new InternalError("Missing scalar virtual signature");
-							if (scalarAbi.isValue(virtual.signature.result))
-								reserveScalarResults(out, scalarAbi.valueTypes(virtual.signature.result));
-						case CallClosure(out, closure,
-							_) if (scalarAbi.scalarClosures.exists(IrTypeIdentity.text(closure.type))):
+		if (scalarAbi != null && allocateLocal != null && ir != null)
+			for (block in 0...ir.blockCount()) {
+				var row = ir.firstRow(block);
+				while (row >= 0) {
+					switch ir.opcode(row) {
+						case IrOpcode.Call:
+							var signature = scalarAbi.signatures.get(ir.symbol(row).name);
+							if (signature != null && (signature.mutatesReceiver || scalarAbi.isValue(signature.result)))
+								reserveScalarResults(ir.value(ir.output(row)), scalarAbi.resultTypes(signature));
+						case IrOpcode.MethodCall:
+							var receiver = ir.value(ir.operand(row, 0)),
+								method = IrSymbol.at(ir.aux(row) >> 1).name,
+								key = WasmScalarAbi.virtualKey(receiver.type, method);
+							if (scalarAbi.scalarVirtuals.exists(key)) {
+								var virtual = scalarAbi.scalarVirtuals.get(key);
+								if (virtual == null)
+									throw new InternalError("Missing scalar virtual signature");
+								if (scalarAbi.isValue(virtual.signature.result))
+									reserveScalarResults(ir.value(ir.output(row)),
+										scalarAbi.valueTypes(virtual.signature.result));
+							}
+						case IrOpcode.CallClosure
+							if (scalarAbi.scalarClosures.exists(IrTypeIdentity.text(ir.valueType(ir.operand(row, 0))))):
+							var out = ir.value(ir.output(row));
 							if (scalarAbi.isValue(out.type))
 								reserveScalarResults(out, scalarAbi.valueTypes(out.type));
 						default:
 					}
+					row = ir.nextRow(row);
+				}
+			}
 	}
 
 	function reserveScalarResults(output:IrValue, types:Array<IrType>):Void {
@@ -92,11 +105,12 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		throw new InternalError('Unknown scalar value "$name"');
 	}
 
-	public function scalarLocal(instruction:IrInstruction, locals:Map<Int, Int>):Null<Array<WasmInstruction>> {
+	public function scalarLocal(ir:IrBody, row:Int, locals:Map<Int, Int>):Null<Array<WasmInstruction>> {
 		if (scalarLocals == null)
 			return null;
-		return switch instruction {
-			case ValueInit(out):
+		return switch ir.opcode(row) {
+			case IrOpcode.ValueInit:
+				var out = ir.value(ir.output(row));
 				var candidate = scalarLocals.get(out);
 				if (candidate == null) null;
 				else {
@@ -108,7 +122,8 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 					}
 					body;
 				}
-			case FieldGet(out, owner, name):
+			case IrOpcode.FieldGet:
+				var out = ir.value(ir.output(row)), owner = ir.value(ir.operand(row, 0)), name = ir.symbol(row).name;
 				var candidate = scalarLocals.get(owner);
 				if (candidate == null) null;
 				else if (name == compiler.ir.names.IrReceiverCheck.CHECK_FIELD)[];
@@ -116,7 +131,10 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 					LocalGet(requiredScalarField(candidate.fields, name)),
 					LocalSet(requiredScalarValue(locals, out.id))
 				];
-			case FieldSet(owner, name, value):
+			case IrOpcode.FieldSet:
+				var owner = ir.value(ir.operand(row, 0)),
+					name = ir.symbol(row).name,
+					value = ir.value(ir.operand(row, 1));
 				var candidate = scalarLocals.get(owner);
 				if (candidate == null) null;
 				else {
@@ -369,13 +387,13 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		return false;
 
 	/** A scalar-ABI method that leaves with a pending exception hands back its receiver state; other scalar functions return zeros. */
-	public function pendingExceptionReturn(fn:IrFunction, locals:Map<Int, Int>, exception:Int,
+	public function pendingExceptionReturn(ir:IrBody, locals:Map<Int, Int>, exception:Int,
 			takeException:Array<WasmInstruction>):Null<Array<WasmInstruction>> {
-		var signature = scalarSignature(fn.name);
+		var signature = scalarSignature(ir.name);
 		if (signature == null)
 			return null;
 		if (signature.throwsReceiver)
-			return takeException.concat(scalarExceptionResult(fn, locals, exception));
+			return takeException.concat(scalarExceptionResult(ir, locals, exception));
 		var result:Array<WasmInstruction> = [];
 		for (type in scalarReturnTypes(signature))
 			for (instruction in zeroValue(type))
@@ -418,22 +436,15 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		return abi.resultTypes(signature);
 	}
 
-	public function scalarExceptionResult(fn:IrFunction, locals:Map<Int, Int>, exception:Int):Array<WasmInstruction> {
-		var abi = scalarAbi, signature = scalarSignature(fn.name);
+	public function scalarExceptionResult(ir:IrBody, locals:Map<Int, Int>, exception:Int):Array<WasmInstruction> {
+		var abi = scalarAbi, signature = scalarSignature(ir.name);
 		if (abi == null)
 			throw new InternalError("Missing scalar ABI");
 		if (signature == null || !signature.throwsReceiver || allocateLocal == null)
-			throw new InternalError('Invalid scalar exception return "${fn.name}"');
-		var receiver:Null<IrValue> = null;
-		for (block in fn.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case ValueInit(out) if (out.id == signature.receiverId):
-						receiver = out;
-					default:
-				}
+			throw new InternalError('Invalid scalar exception return "${ir.name}"');
+		var receiver:Null<IrValue> = scalarReceiver(ir, signature.receiverId);
 		if (receiver == null)
-			throw new InternalError('Scalar method "${fn.name}" has no receiver state');
+			throw new InternalError('Scalar method "${ir.name}" has no receiver state');
 		var name = switch receiver.type {
 			case Obj(value): value;
 			default: throw new InternalError("Invalid scalar receiver");
@@ -461,18 +472,18 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 	}
 
 	/** Preserve an inline receiver's writes when its method throws across the scalar ABI. */
-	public function scalarExceptionWrapper(fn:IrFunction, body:Array<WasmInstruction>, locals:Map<Int, Int>,
+	public function scalarExceptionWrapper(ir:IrBody, body:Array<WasmInstruction>, locals:Map<Int, Int>,
 			tag:Null<Int>,
 			cleanup:Array<WasmInstruction>):Null<Array<WasmInstruction>> {
 		if (scalarAbi == null)
 			return null;
-		var signature = scalarAbi.signatures.get(fn.name);
+		var signature = scalarAbi.signatures.get(ir.name);
 		if (signature == null || !signature.throwsReceiver)
 			return null;
 		if (tag == null)
 			return null;
 		if (allocateLocal == null)
-			throw new InternalError('Scalar method "${fn.name}" requires function locals');
+			throw new InternalError('Scalar method "${ir.name}" requires function locals');
 		var exception = allocateLocal(valueType(Dyn)),
 			result:Array<WasmInstruction> = [Try(null)];
 		for (instruction in body)
@@ -481,7 +492,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		result.push(LocalSet(exception));
 		for (instruction in cleanup)
 			result.push(instruction);
-		for (instruction in scalarExceptionResult(fn, locals, exception))
+		for (instruction in scalarExceptionResult(ir, locals, exception))
 			result.push(instruction);
 		result.push(Return);
 		result.push(End);
@@ -1057,4 +1068,18 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 			case _:
 		}
 	}
+
+	/** The value object `ir` makes with id `id` (a scalar method's receiver state), or null when it makes none. */
+	static function scalarReceiver(ir:IrBody, id:Int):Null<IrValue> {
+		for (block in 0...ir.blockCount()) {
+			var row = ir.firstRow(block);
+			while (row >= 0) {
+				if (ir.opcode(row) == IrOpcode.ValueInit && (ir.output(row):Int) == id)
+					return ir.value(ir.output(row));
+				row = ir.nextRow(row);
+			}
+		}
+		return null;
+	}
+
 }

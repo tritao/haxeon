@@ -1,7 +1,7 @@
 package compiler.backend.wasm;
 
+import compiler.ir.model.IrBody;
 import compiler.ir.model.Ir.IrCNative;
-import compiler.ir.model.Ir.IrInstruction;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
@@ -12,7 +12,8 @@ import compiler.backend.wasm.WasmModule.WasmLocal;
 typedef WasmFunctionRepresentationContext = {
 	final allocateLocal:WasmValueType->Int;
 	final exceptionTag:Null<Int>;
-	final irFunction:Null<IrFunction>;
+	/** The body being lowered; null for a helper the backend builds without one. */
+	final body:Null<IrBody>;
 }
 
 enum WasmLoweringKind {
@@ -112,7 +113,7 @@ interface WasmModelRepresentation {
 	public function scalarReferenceLocals():Map<Int, Array<Int>>;
 
 	/** The instruction lowered against scalar locals, or null when it does not touch a scalar value place. */
-	public function scalarLocal(instruction:IrInstruction, locals:Map<Int, Int>):Null<Array<WasmInstruction>>;
+	public function scalarLocal(ir:IrBody, row:Int, locals:Map<Int, Int>):Null<Array<WasmInstruction>>;
 
 	/**
 	 * The index of the model's runtime function `name`, which lowering calls. A model that builds its runtime on
@@ -132,18 +133,18 @@ interface WasmModelRepresentation {
 			arguments:Array<IrValue>, argumentLocals:Array<Int>):Array<WasmInstruction>;
 
 	/**
-	 * `body` wrapped so an exception leaving a scalar-ABI method also hands back its receiver, or null when `fn` needs no
+	 * `body` wrapped so an exception leaving a scalar-ABI method also hands back its receiver, or null when `ir` needs no
 	 * wrapper. `cleanup` restores the collector's root frame on the way out where the model has one.
 	 */
-	public function scalarExceptionWrapper(fn:IrFunction, body:Array<WasmInstruction>, locals:Map<Int, Int>,
+	public function scalarExceptionWrapper(ir:IrBody, body:Array<WasmInstruction>, locals:Map<Int, Int>,
 			tag:Null<Int>,
 			cleanup:Array<WasmInstruction>):Null<Array<WasmInstruction>>;
 
 	/**
-	 * What `fn` returns when it leaves with a pending exception (runtime-neutral exceptions), or null for the zero of its
+	 * What `ir` returns when it leaves with a pending exception (runtime-neutral exceptions), or null for the zero of its
 	 * declared result. `takeException` moves the pending exception into its local and clears it.
 	 */
-	public function pendingExceptionReturn(fn:IrFunction, locals:Map<Int, Int>, exception:Int,
+	public function pendingExceptionReturn(ir:IrBody, locals:Map<Int, Int>, exception:Int,
 			takeException:Array<WasmInstruction>):Null<Array<WasmInstruction>>;
 
 	/** The descriptor of a static closure the call representation did not build, or null when the model has none. */

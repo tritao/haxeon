@@ -123,7 +123,7 @@ class WasmStringFinalizationMain {
 			var representation = new compiler.backend.wasm.gc.WasmGcRepresentation(context).forFunction({
 				allocateLocal: _ -> next++,
 				exceptionTag: null,
-				irFunction: null
+				body: null
 			});
 			return representation.stdStringBody(0, 1).length;
 		}

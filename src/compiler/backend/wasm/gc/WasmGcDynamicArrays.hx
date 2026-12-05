@@ -155,7 +155,7 @@ class WasmGcDynamicArrays {
 		representation = gcRepresentation.forFunction({
 			allocateLocal: newLocal,
 			exceptionTag: throws ? 0 : null,
-			irFunction: null
+			body: null
 		});
 	}
 

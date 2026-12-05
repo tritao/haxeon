@@ -539,7 +539,7 @@ class WasmLinearModuleBuilder {
 		representation = new WasmRepresentationSet(linearRepresentation, linearRepresentation, null,
 			linearRepresentation, linearRepresentation, context -> {
 				var perFunction = new WasmLinearRepresentation(layout, allocator, linear, scalarAbi,
-					context.irFunction, context.allocateLocal, staticClosureDescriptors, closureAdapters);
+					context.body, context.allocateLocal, staticClosureDescriptors, closureAdapters);
 				return new WasmRepresentationSet(perFunction, perFunction, null, perFunction, perFunction, null);
 			});
 		tableSlots = WasmModuleSupport.buildTableSlots(module, functions);

@@ -1,8 +1,8 @@
 package compiler.backend.wasm;
 
 import compiler.core.InternalError;
-import compiler.ir.cfg.IrGraph;
-import compiler.ir.model.IrFunction;
+import compiler.ir.cfg.IrBodyGraph;
+import compiler.ir.model.IrBody;
 
 typedef WasmCfgScc = {
 	final blocks:Array<Int>;
@@ -21,14 +21,14 @@ private typedef WasmSccTraversal = {
 /** CFG facts consumed by structuring and diagnostics; no Wasm representation leaks in. */
 class WasmCfgAnalysis {
 	public final functionName:String;
-	public final graph:IrGraph;
+	public final graph:IrBodyGraph;
 	public final postImmediate:Map<Int, Int> = [];
 	public final sccs:Array<WasmCfgScc>;
 	public final reducible:Bool;
 
-	public function new(fn:IrFunction) {
-		functionName = fn.name;
-		graph = new IrGraph(fn);
+	public function new(body:IrBody) {
+		functionName = body.name;
+		graph = new IrBodyGraph().reset(body);
 		computePostDominators();
 		sccs = computeSccs();
 		reducible = isReducible();
@@ -136,7 +136,7 @@ class WasmCfgAnalysis {
 		return traversal.result;
 	}
 
-	static function visitScc(graph:IrGraph, root:Int, traversal:WasmSccTraversal):Void {
+	static function visitScc(graph:IrBodyGraph, root:Int, traversal:WasmSccTraversal):Void {
 		var pending:Array<{id:Int, next:Int}> = [];
 		beginScc(graph, root, traversal, pending);
 		while (pending.length > 0) {
@@ -166,12 +166,19 @@ class WasmCfgAnalysis {
 				members.push(member);
 			} while (member != id);
 			var cyclic = members.length > 1;
-			if (!cyclic && graph.hasEdge(id, id)) cyclic = true;
+			if (!cyclic && hasEdge(graph, id, id)) cyclic = true;
 			traversal.result.push({blocks: members, cyclic: cyclic});
 		}
 	}
 
-	static function beginScc(graph:IrGraph, id:Int, traversal:WasmSccTraversal,
+	static function hasEdge(graph:IrBodyGraph, from:Int, to:Int):Bool {
+		for (edge in 0...graph.successorCount(from))
+			if (graph.successor(from, edge) == to)
+				return true;
+		return false;
+	}
+
+	static function beginScc(graph:IrBodyGraph, id:Int, traversal:WasmSccTraversal,
 			pending:Array<{id:Int, next:Int}>):Void {
 		traversal.indices.set(id, traversal.nextIndex);
 		traversal.low.set(id, traversal.nextIndex++);

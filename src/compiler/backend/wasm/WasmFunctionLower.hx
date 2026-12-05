@@ -1,14 +1,17 @@
 package compiler.backend.wasm;
 
+import compiler.ir.cfg.IrBodyGraph;
+import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrSymbol;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrBody;
 import compiler.core.InternalError;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
-import compiler.ir.model.Ir.IrInstruction;
 import compiler.ir.model.Ir.IrCNative;
 import compiler.ir.model.Ir.IrTerminator;
-import compiler.ir.model.Ir.IrBlock;
 import compiler.ir.model.IrFunction;
 import compiler.ir.cfg.IrSwitch;
 import compiler.backend.wasm.WasmModuleSupport.WasmClosureTypes;
@@ -104,23 +107,36 @@ private class StructuredEmission {
 
 class WasmFunctionLower {
 	final context:WasmFunctionLowerContext;
-	final nonNull:compiler.ir.analysis.IrNonNullFacts;
+
+	/** The function's body, which lowering reads row by row. */
+	final ir:IrBody;
+
+	/** The rows whose receiver is proven non-null (`IrNonNullFacts.analyzeBody`). */
+	final nonNull:compiler.ir.model.IrPassScratch.IrValueMarks;
 
 	/** The class or record an object type names, for `dereferencedValue`. */
 	final objectNamed:String->Null<compiler.ir.model.Ir.IrObject>;
 	final nullValues:Map<Int, Bool> = [];
-	var diamondGraph:Null<compiler.ir.cfg.IrGraph>;
+	var diamondGraph:Null<IrBodyGraph>;
 
 	function new(context:WasmFunctionLowerContext) {
 		this.context = context;
-		var resolution = compiler.ir.analysis.IrMethodResolution.ofProgram(context.program);
+		ir = context.body;
+		var resolution = compiler.ir.analysis.IrMethodResolution.ofProgram(context.program),
+			receiverClass = compiler.ir.analysis.IrNonNullFacts.receiverClass(ir);
 		objectNamed = resolution.object;
-		this.nonNull = new compiler.ir.analysis.IrNonNullFacts(context.irFunction, false, resolution.object,
+		nonNull = compiler.ir.analysis.IrNonNullFacts.analyzeBody(ir, false, new IrBodyGraph().reset(ir),
+			new compiler.ir.model.IrPassScratch.IrNonNullScratch(),
+			receiverClass != null
+			&& compiler.ir.analysis.IrNonNullFacts.isMethodReceiver(ir, objectNamed(receiverClass)),
 			compiler.ir.analysis.IrNonNullFields.of(context.program).fieldsOf);
-		for (block in context.irFunction.blocks) for (instruction in block.instructions) switch instruction.value {
-			case ConstNull(output):
-				nullValues.set(output.id, true);
-			default:
+		for (block in 0...ir.blockCount()) {
+			var row = ir.firstRow(block);
+			while (row >= 0) {
+				if (ir.opcode(row) == IrOpcode.ConstNull)
+					nullValues.set(ir.output(row), true);
+				row = ir.nextRow(row);
+			}
 		}
 	}
 
@@ -194,7 +210,7 @@ class WasmFunctionLower {
 			methods:Map<String, String>,
 			closureTypes:Map<String, WasmClosureTypes>):WasmFunction {
 		var fn = context.irFunction,
-			analysis = new WasmCfgAnalysis(fn),
+			analysis = new WasmCfgAnalysis(ir),
 			placement = context.placement,
 			valueLocals = context.valueLocals,
 			locals = context.locals;
@@ -248,13 +264,15 @@ class WasmFunctionLower {
 		// pending exception to a caller that owns the active Haxe handler.
 		context.exceptionState = null;
 		var saved:Map<Int, Int> = [];
-		if (context.exceptionTag != null || (context.runtimeNeutral
-			&& context.hasHaxeExceptions)) for (block in fn.blocks) for (located in block.instructions)
-			switch located.value {
-			case BeginTry(catchBlock, _, _):
-				if (!saved.exists(catchBlock)) saved.set(catchBlock, placement.allocate(I32));
-			default:
-		}
+		if (context.exceptionTag != null || (context.runtimeNeutral && context.hasHaxeExceptions))
+			for (block in 0...ir.blockCount()) {
+				var row = ir.firstRow(block);
+				while (row >= 0) {
+					if (ir.opcode(row) == IrOpcode.BeginTry && !saved.exists(ir.auxInt(row, 0)))
+						saved.set(ir.auxInt(row, 0), placement.allocate(I32));
+					row = ir.nextRow(row);
+				}
+			}
 		if ((context.exceptionTag != null
 			&& saved.keys().hasNext()) || (context.runtimeNeutral && context.hasHaxeExceptions)) {
 			var blocks:Map<Int, Int> = [], orderIndex = 0;
@@ -268,10 +286,9 @@ class WasmFunctionLower {
 			};
 		}
 		var predecessor = placement.allocate(I32);
-		var structurer = new WasmStructurer(fn), body:Array<WasmInstruction> = null;
+		var structurer = new WasmStructurer(analysis), body:Array<WasmInstruction> = null;
 		// Any reducible CFG structures, so a failure here is a bug to surface rather than a reason to emit the slow dispatcher.
-		if (context.exceptionState == null && structurer.canUseStructured()) body = lowerStructured(fn,
-			structurer,
+		if (context.exceptionState == null && structurer.canUseStructured()) body = lowerStructured(structurer,
 			functions,
 			valueLocals,
 			predecessor,
@@ -283,8 +300,7 @@ class WasmFunctionLower {
 			closureTypes);
 		if (body == null) {
 			var pc = placement.allocate(I32);
-			body = lowerDispatcher(fn,
-				analysis,
+			body = lowerDispatcher(analysis,
 				functions,
 				valueLocals,
 				pc,
@@ -318,7 +334,7 @@ class WasmFunctionLower {
 		}
 		var cleanup:Array<WasmInstruction> = [];
 		restoreRoots(cleanup);
-		var wrapped = context.representation.model.scalarExceptionWrapper(fn, body, valueLocals, context.exceptionTag,
+		var wrapped = context.representation.model.scalarExceptionWrapper(ir, body, valueLocals, context.exceptionTag,
 			cleanup);
 		if (wrapped != null) body = wrapped;
 		body = WasmOptimizer.optimize(body);
@@ -330,8 +346,7 @@ class WasmFunctionLower {
 		return new WasmFunction(fn.name, type, locals, body);
 	}
 
-	function lowerStructured(fn:IrFunction,
-			structurer:WasmStructurer,
+	function lowerStructured(structurer:WasmStructurer,
 			functions:Map<String, Int>,
 			values:Map<Int, Int>,
 			predecessor:Int,
@@ -354,16 +369,15 @@ class WasmFunctionLower {
 				closureTypes);
 		emit(body, [I32Const(-1), LocalSet(predecessor)]);
 		// `predecessor` only matters on edges into a block with phis, so only those edges set it.
-		for (block in fn.blocks) for (located in block.instructions) switch located.value {
-			case Phi(output, _) if ((switch (output.type) {
-				case Void:
-					false;
-				default:
-					true;
-			})): state.phiBlocks.set(block.id, true);
-			default:
+		for (block in 0...ir.blockCount()) {
+			var row = ir.firstRow(block);
+			while (row >= 0) {
+				if (ir.opcode(row) == IrOpcode.Phi && !ir.valueType(ir.output(row)).match(Void))
+					state.phiBlocks.set(ir.blockId(block), true);
+				row = ir.nextRow(row);
+			}
 		}
-		structuredTree(body, state, fn.blocks[0].id);
+		structuredTree(body, state, ir.blockId(0));
 		body.push(Unreachable);
 		return body;
 	}
@@ -391,7 +405,7 @@ class WasmFunctionLower {
 					pending.push(Close);
 					pending.push(Within(blockId, children, count - 1));
 				} else {
-					var block = state.structurer.analysis.graph.block(blockId);
+					var block = state.structurer.analysis.graph.indexOf(blockId);
 					emitBlockInstructions(body,
 						block,
 						state.values,
@@ -403,11 +417,13 @@ class WasmFunctionLower {
 						state.strings,
 						state.methods,
 						state.closureTypes);
-					if (block.terminator == null) throw new InternalError('Reachable block $blockId has no terminator');
-					switch block.terminator.value {
-						case Unreachable:
+					var row = ir.terminatorRow(block);
+					if (row < 0) throw new InternalError('Reachable block $blockId has no terminator');
+					switch ir.opcode(row) {
+						case IrOpcode.Unreachable:
 							body.push(Unreachable);
-						case Return(value):
+						case IrOpcode.Return:
+							var value = ir.value(ir.operand(row, 0));
 							restoreRoots(body);
 							if ((switch (value.type) {
 								case Void:
@@ -416,11 +432,14 @@ class WasmFunctionLower {
 									true;
 							})) body.push(LocalGet(requiredLocal(state.values, value.id)));
 							body.push(Return);
-						case Throw(value), Rethrow(value):
-							emitThrow(body, requiredLocal(state.values, value.id));
-						case Jump(target):
-							pending.push(Edge(blockId, target));
-						case Switch(value, targets, otherwise):
+						case IrOpcode.Throw, IrOpcode.Rethrow:
+							emitThrow(body, requiredLocal(state.values, ir.operand(row, 0)));
+						case IrOpcode.Jump:
+							pending.push(Edge(blockId, ir.aux(row)));
+						case IrOpcode.Switch:
+							var value = ir.value(ir.operand(row, 0)),
+								otherwise = ir.auxInt(row, 0),
+								targets = [for (index in 2...ir.runLength(row)) ir.auxInt(row, index)];
 							// One `block` per distinct successor, innermost first in the arm order, and one `br_table` inside
 							// the innermost: leaving block k reaches arm k's code, which follows that block's `end`. Every arm
 							// ends in a branch or an exit, so none runs into the next.
@@ -441,7 +460,10 @@ class WasmFunctionLower {
 									pending.push(Close);
 								}
 							}
-						case Branch(condition, yes, no):
+						case IrOpcode.Branch:
+							var condition = ir.value(ir.operand(row, 0)),
+								yes = ir.auxInt(row, 0),
+								no = ir.auxInt(row, 1);
 							if (yes == no) pending.push(Edge(blockId, yes));
 							else {
 								emit(body, [LocalGet(requiredLocal(state.values, condition.id)), If(null)]);
@@ -451,6 +473,8 @@ class WasmFunctionLower {
 								pending.push(Otherwise);
 								pending.push(Edge(blockId, yes));
 							}
+						default:
+							throw new InternalError('Block $blockId ends in a row that is not a terminator');
 					}
 				}
 			case Edge(source, target):
@@ -477,7 +501,7 @@ class WasmFunctionLower {
 	}
 
 	function emitBlockInstructions(body:Array<WasmInstruction>,
-			block:IrBlock,
+			block:Int,
 			values:Map<Int, Int>,
 			functions:Map<String, Int>,
 			predecessor:Int,
@@ -488,141 +512,114 @@ class WasmFunctionLower {
 			methods:Map<String, String>,
 			closureTypes:Map<String, WasmClosureTypes>):Void {
 		emitPhiGroup(body, block, values, predecessor);
-		for (index in 0...block.instructions.length) {
-			var located = block.instructions[index];
+		var terminator = ir.terminatorRow(block), row = ir.firstRow(block), index = 0;
+		while (row >= 0 && row != terminator) {
 			// Safepoint liveness describes the instruction's entry state; snapshot before it can allocate or collect.
-			snapshotRoots(body, block.id, index);
-			switch located.value {
-				case Phi(_, _):
-				default:
-					lowerInstruction(body,
-						located.value,
-						values,
-						functions,
-						layout,
-						allocator,
-						globals,
-						strings,
-						methods,
-						closureTypes,
-						nonNull.has(block.id, index));
-			}
+			snapshotRoots(body, ir.blockId(block), index);
+			if (ir.opcode(row) != IrOpcode.Phi)
+				lowerInstruction(body, row, values, functions, layout, allocator, globals, strings, methods,
+					closureTypes,
+					nonNull.has(row));
+			row = ir.nextRow(row);
+			index++;
 		}
 	}
 
-	/** Reuse the condition for a pure two-arm constant join. */
-	function emitConstantDiamond(body:Array<WasmInstruction>,
-			block:IrBlock,
-			values:Map<Int, Int>,
-			instruction:IrInstruction):Bool {
-		switch instruction {
-			case Phi(output, inputs) if (inputs.length == 2 && (switch output.type {
-				case I32:
-					true;
-				default:
-					false;
-			})): if (diamondGraph == null) diamondGraph = new compiler.ir.cfg.IrGraph(context.irFunction);
-			var graph = diamondGraph;
-			var first = graph.block(inputs[0].block), second = graph.block(inputs[1].block);
-			if (graph.predecessorCount(block.id) != 2 || graph.predecessorCount(first.id) != 1
-				|| graph.predecessorCount(second.id) != 1
-				|| graph.predecessor(first.id, 0) != graph.predecessor(second.id, 0)
-				|| first.instructions.length != 1
-				|| second.instructions.length != 1) return false;
-			// Locals, not fields: the call to graph.block below would end a null check on a field.
-			var firstTerminator = first.terminator, secondTerminator = second.terminator;
-			if (firstTerminator == null || secondTerminator == null) return false;
-			var branchTerminator = graph.block(graph.predecessor(first.id, 0)).terminator;
-			if (branchTerminator == null) return false;
-			// Terminators and instructions are different enums, so they are matched in two switches: one array literal must have one element type.
-			switch [branchTerminator.value, firstTerminator.value, secondTerminator.value] {
-				case [Branch(condition, yes, no), Jump(a), Jump(b)] if (yes != no && a == block.id && b == block.id
-					&& ((yes == first.id && no == second.id) || (yes == second.id && no == first.id))):
-					switch [first.instructions[0].value, second.instructions[0].value] {
-						case [ConstInt(v1, n1),
-							ConstInt(v2, n2)] if (v1.id == inputs[0].value.id && v2.id == inputs[1].value.id):
-							// Blockful WasmValuePlacement does not coalesce, so the dominating
-							// condition keeps its value at the join, including across back edges.
-							var trueValue = yes == first.id ? n1 : n2, falseValue = yes == first.id ? n2 : n1;
-							if (trueValue == 1 && falseValue == 0) emit(body,
-								[
-									LocalGet(requiredLocal(values, condition.id)),
-									I32Eqz,
-									I32Eqz,
-									LocalSet(requiredLocal(values, output.id))
-								]);
-							else if (trueValue == 0 && falseValue == 1) emit(body,
-								[
-									LocalGet(requiredLocal(values, condition.id)),
-									I32Eqz,
-									LocalSet(requiredLocal(values, output.id))
-								]);
-							else emit(body,
-								[
-									LocalGet(requiredLocal(values, condition.id)),
-									If(I32),
-									I32Const(trueValue),
-									Else,
-									I32Const(falseValue),
-									End,
-									LocalSet(requiredLocal(values, output.id))
-								]);
-							return true;
-						default:
-					}
-				default:
-			}
-			default:
+	/** Reuse the condition for a pure two-arm constant join: `phi`, in `block` (an index), joins two constants. */
+	function emitConstantDiamond(body:Array<WasmInstruction>, block:Int, values:Map<Int, Int>, phi:Int):Bool {
+		if (ir.operandCount(phi) != 2 || !ir.valueType(ir.output(phi)).match(I32))
+			return false;
+		var graph = diamondGraph;
+		if (graph == null) {
+			graph = new IrBodyGraph().reset(ir);
+			diamondGraph = graph;
 		}
-		return false;
+		var id = ir.blockId(block), first = ir.auxInt(phi, 0), second = ir.auxInt(phi, 1);
+		if (graph.predecessorCount(id) != 2 || graph.predecessorCount(first) != 1 || graph.predecessorCount(second) != 1
+			|| graph.predecessor(first, 0) != graph.predecessor(second, 0))
+			return false;
+		var firstIndex = graph.indexOf(first),
+			secondIndex = graph.indexOf(second),
+			firstRow = ir.firstRow(firstIndex),
+			secondRow = ir.firstRow(secondIndex),
+			firstEnd = ir.terminatorRow(firstIndex),
+			secondEnd = ir.terminatorRow(secondIndex),
+			branch = ir.terminatorRow(graph.indexOf(graph.predecessor(first, 0)));
+		// Each arm is one constant and a jump to the join, and the branch tells them apart.
+		if (firstEnd < 0 || secondEnd < 0 || branch < 0 || firstRow == firstEnd || secondRow == secondEnd
+			|| ir.nextRow(firstRow) != firstEnd || ir.nextRow(secondRow) != secondEnd
+			|| ir.opcode(branch) != IrOpcode.Branch || ir.opcode(firstEnd) != IrOpcode.Jump
+			|| ir.opcode(secondEnd) != IrOpcode.Jump || ir.aux(firstEnd) != id || ir.aux(secondEnd) != id)
+			return false;
+		var yes = ir.auxInt(branch, 0), no = ir.auxInt(branch, 1);
+		if (yes == no || !((yes == first && no == second) || (yes == second && no == first)))
+			return false;
+		if (ir.opcode(firstRow) != IrOpcode.ConstInt || ir.opcode(secondRow) != IrOpcode.ConstInt
+			|| ir.output(firstRow) != ir.operand(phi, 0) || ir.output(secondRow) != ir.operand(phi, 1))
+			return false;
+		// Blockful WasmValuePlacement does not coalesce, so the dominating condition keeps its value at the join, including
+		// across back edges.
+		var n1 = ir.aux(firstRow), n2 = ir.aux(secondRow), condition = ir.operand(branch, 0), output = ir.output(phi);
+		var trueValue = yes == first ? n1 : n2, falseValue = yes == first ? n2 : n1;
+		if (trueValue == 1 && falseValue == 0) emit(body,
+			[
+				LocalGet(requiredLocal(values, condition)),
+				I32Eqz,
+				I32Eqz,
+				LocalSet(requiredLocal(values, output))
+			]);
+		else if (trueValue == 0 && falseValue == 1) emit(body,
+			[
+				LocalGet(requiredLocal(values, condition)),
+				I32Eqz,
+				LocalSet(requiredLocal(values, output))
+			]);
+		else emit(body,
+			[
+				LocalGet(requiredLocal(values, condition)),
+				If(I32),
+				I32Const(trueValue),
+				Else,
+				I32Const(falseValue),
+				End,
+				LocalSet(requiredLocal(values, output))
+			]);
+		return true;
 	}
 
-	function emitPhiGroup(body:Array<WasmInstruction>, block:IrBlock, values:Map<Int, Int>, predecessor:Int):Void {
-		var single:Null<IrInstruction> = null;
-		var count = 0;
-		for (located in block.instructions) switch located.value {
-			case Phi(output, _) if ((switch output.type {
-				case Void:
-					false;
-				default:
-					true;
-			})): count++;
-			single = located.value;
-			default:
+	function emitPhiGroup(body:Array<WasmInstruction>, block:Int, values:Map<Int, Int>, predecessor:Int):Void {
+		var single = -1, count = 0, row = ir.firstRow(block);
+		while (row >= 0) {
+			if (ir.opcode(row) == IrOpcode.Phi && !ir.valueType(ir.output(row)).match(Void)) {
+				count++;
+				single = row;
+			}
+			row = ir.nextRow(row);
 		}
-		// A single destination cannot overwrite another phi's input. Multiple
-		// phis still require staging, independently of WasmValuePlacement's
-		// current choice to leave blockful functions uncoalesced.
-		if (count == 1 && context.representation.model.assignsSinglePhi() && emitConstantDiamond(body,
-			block,
-			values,
-			single)) return;
-		if (count == 1 && context.representation.model.assignsSinglePhi()) switch single {
-			case Phi(output, inputs):
-				WasmPhiLower.capture(body, inputs, values, predecessor, requiredLocal(values, output.id));
-				return;
-			default:
+		// A single destination cannot overwrite another phi's input. Multiple phis still require staging, independently of
+		// WasmValuePlacement's current choice to leave blockful functions uncoalesced.
+		if (count == 1 && context.representation.model.assignsSinglePhi()) {
+			if (!emitConstantDiamond(body, block, values, single))
+				WasmPhiLower.capture(body, ir, single, values, predecessor, requiredLocal(values, ir.output(single)));
+			return;
 		}
 		var staged:Array<{target:Int, temporary:Int}> = [];
-		for (located in block.instructions) switch located.value {
+		row = ir.firstRow(block);
+		while (row >= 0) {
 			// A Void join (branches whose results are discarded) carries no value; placement gives it no local.
-			case Phi(output, _) if ((switch (output.type) {
-				case Void:
-					true;
-				default:
-					false;
-			})):
-			case Phi(output, inputs):
-				var temporary = context.placement.allocate(context.representation.values.valueType(output.type));
-				WasmPhiLower.capture(body, inputs, values, predecessor, temporary);
-				staged.push({target: requiredLocal(values, output.id), temporary: temporary});
-			default:
+			var output = ir.output(row);
+			if (ir.opcode(row) == IrOpcode.Phi && !ir.valueType(output).match(Void)) {
+				var temporary =
+					context.placement.allocate(context.representation.values.valueType(ir.valueType(output)));
+				WasmPhiLower.capture(body, ir, row, values, predecessor, temporary);
+				staged.push({target: requiredLocal(values, output), temporary: temporary});
+			}
+			row = ir.nextRow(row);
 		}
 		for (entry in staged) emit(body, [LocalGet(entry.temporary), LocalSet(entry.target)]);
 	}
 
-	function lowerDispatcher(fn:IrFunction,
-			analysis:WasmCfgAnalysis,
+	function lowerDispatcher(analysis:WasmCfgAnalysis,
 			functions:Map<String, Int>,
 			values:Map<Int, Int>,
 			pc:Int,
@@ -641,7 +638,7 @@ class WasmFunctionLower {
 			usesWasmExceptions = exceptionState != null && exceptionTag != null;
 		emit(body,
 			[
-				I32Const(requiredBlockIndex(blockIndex, fn.blocks[0].id)),
+				I32Const(requiredBlockIndex(blockIndex, ir.blockId(0))),
 				LocalSet(pc),
 				I32Const(-1),
 				LocalSet(predecessor)
@@ -652,11 +649,10 @@ class WasmFunctionLower {
 		emit(body, [Block(null), Loop(null)]);
 		if (usesWasmExceptions) body.push(Try(null));
 		else if (context.runtimeNeutral && exceptionState != null) emitPendingExceptionDispatch(body,
-			fn,
 			pc,
 			exceptionState);
 		for (index in 0...analysis.graph.order.length) {
-			var block = analysis.graph.block(analysis.graph.order[index]);
+			var block = analysis.graph.indexOf(analysis.graph.order[index]);
 			emit(body, [LocalGet(pc), I32Const(index), I32Eq, If(null)]);
 			lowerBlock(body,
 				block,
@@ -704,14 +700,13 @@ class WasmFunctionLower {
 	}
 
 	function emitPendingExceptionDispatch(body:Array<WasmInstruction>,
-			fn:IrFunction,
 			pc:Int,
 			exceptionState:WasmFunctionExceptionState):Void {
 		body.push(GlobalGet(requiredPendingExceptionFlag()));
 		body.push(If(null));
 		emit(body, [LocalGet(exceptionState.handler), I32Const(-1), I32Eq, If(null)]);
 		restoreRoots(body);
-		var returned = context.representation.model.pendingExceptionReturn(fn, context.valueLocals,
+		var returned = context.representation.model.pendingExceptionReturn(ir, context.valueLocals,
 			exceptionState.exception, [
 				GlobalGet(requiredPendingExceptionValue()),
 				LocalSet(exceptionState.exception),
@@ -720,7 +715,7 @@ class WasmFunctionLower {
 				I32Const(0),
 				GlobalSet(requiredPendingExceptionValue())
 			]);
-		emit(body, returned == null ? context.representation.values.zeroValue(fn.result) : returned);
+		emit(body, returned == null ? context.representation.values.zeroValue(IrTypeIds.type(ir.result)) : returned);
 		body.push(Return);
 		body.push(Else);
 		emit(body,
@@ -759,24 +754,8 @@ class WasmFunctionLower {
 		body.push(End);
 	}
 
-	public static function hasExceptions(fn:IrFunction):Bool {
-		for (block in fn.blocks) {
-			for (located in block.instructions) switch located.value {
-				case BeginTry(_, _, _), EndTry(_, _), Catch(_):
-					return true;
-				default:
-			}
-			if (block.terminator != null) switch block.terminator.value {
-				case Throw(_), Rethrow(_):
-					return true;
-				default:
-			}
-		}
-		return false;
-	}
-
 	function lowerBlock(body:Array<WasmInstruction>,
-			block:IrBlock,
+			block:Int,
 			values:Map<Int, Int>,
 			functions:Map<String, Int>,
 			pc:Int,
@@ -788,79 +767,72 @@ class WasmFunctionLower {
 			strings:Map<String, Int>,
 			methods:Map<String, String>,
 			closureTypes:Map<String, WasmClosureTypes>):Void {
-		var dispatchIndex = requiredBlockIndex(blockIndex, block.id);
+		var id = ir.blockId(block), dispatchIndex = requiredBlockIndex(blockIndex, id);
 		context.exceptionDispatchIndex = dispatchIndex;
 		emitPhiGroup(body, block, values, predecessor);
-		for (index in 0...block.instructions.length) {
-			var located = block.instructions[index];
-			snapshotRoots(body, block.id, index);
-			switch located.value {
-				case Phi(_, _):
-				default:
-					var start = body.length;
-					lowerInstruction(body,
-						located.value,
-						values,
-						functions,
-						layout,
-						allocator,
-						globals,
-						strings,
-						methods,
-						closureTypes,
-						nonNull.has(block.id, index));
-					if (context.runtimeNeutral
-						&& context.exceptionState != null
-						&& containsCall(body.slice(start))) emitPendingCallBranch(body,
-						dispatchIndex);
+		var terminator = ir.terminatorRow(block), row = ir.firstRow(block), index = 0;
+		while (row >= 0 && row != terminator) {
+			snapshotRoots(body, id, index);
+			if (ir.opcode(row) != IrOpcode.Phi) {
+				var start = body.length;
+				lowerInstruction(body, row, values, functions, layout, allocator, globals, strings, methods,
+					closureTypes,
+					nonNull.has(row));
+				if (context.runtimeNeutral && context.exceptionState != null && containsCall(body.slice(start)))
+					emitPendingCallBranch(body, dispatchIndex);
 			}
+			row = ir.nextRow(row);
+			index++;
 		}
-		if (block.terminator == null) throw new InternalError('Missing terminator in Wasm block ${block.id}');
-		switch block.terminator.value {
-			case Unreachable:
+		if (terminator < 0) throw new InternalError('Missing terminator in Wasm block $id');
+		row = terminator;
+		switch ir.opcode(row) {
+			case IrOpcode.Unreachable:
 				body.push(Unreachable);
-			case Return(value):
+			case IrOpcode.Return:
+				var value = ir.value(ir.operand(row, 0));
 				restoreRoots(body);
-				if ((switch (value.type) {
-					case Void:
-						false;
-					default:
-						true;
-				})) body.push(LocalGet(requiredLocal(values, value.id)));
+				if (!value.type.match(Void)) body.push(LocalGet(requiredLocal(values, value.id)));
 				body.push(Return);
-			case Throw(value), Rethrow(value):
+			case IrOpcode.Throw, IrOpcode.Rethrow:
+				var value = ir.operand(row, 0);
 				if (context.runtimeNeutral && context.exceptionState != null) emitNeutralThrow(body,
-					requiredLocal(values, value.id),
+					requiredLocal(values, value),
 					dispatchIndex);
-				else emitThrow(body, requiredLocal(values, value.id));
-			case Jump(target):
-				setPcAndContinue(body, pc, predecessor, block.id, requiredBlockIndex(blockIndex, target));
-			case Branch(condition, yes, no):
-				emit(body, [LocalGet(requiredLocal(values, condition.id)), If(null)]);
-				setPcAndContinue(body, pc, predecessor, block.id, requiredBlockIndex(blockIndex, yes));
+				else emitThrow(body, requiredLocal(values, value));
+			case IrOpcode.Jump:
+				setPcAndContinue(body, pc, predecessor, id, requiredBlockIndex(blockIndex, ir.aux(row)));
+			case IrOpcode.Branch:
+				var condition = ir.operand(row, 0);
+				emit(body, [LocalGet(requiredLocal(values, condition)), If(null)]);
+				setPcAndContinue(body, pc, predecessor, id, requiredBlockIndex(blockIndex, ir.auxInt(row, 0)));
 				body.push(Else);
-				setPcAndContinue(body, pc, predecessor, block.id, requiredBlockIndex(blockIndex, no));
+				setPcAndContinue(body, pc, predecessor, id, requiredBlockIndex(blockIndex, ir.auxInt(row, 1)));
 				body.push(End);
-			case Switch(value, targets, otherwise):
+			case IrOpcode.Switch:
 				// A `br_table` on the value leaves block k of one per distinct successor; arm k, after that block's `end`,
 				// sets the next block and leaves the outer block (the last arm falls out of it).
-				var arms = IrSwitch.successors(targets, otherwise);
+				var targets = [for (index in 2...ir.runLength(row)) ir.auxInt(row, index)],
+					otherwise = ir.auxInt(row, 0),
+					arms = IrSwitch.successors(targets, otherwise);
 				if (arms.length == 1)
-					setPcAndContinue(body, pc, predecessor, block.id, requiredBlockIndex(blockIndex, arms[0]));
+					setPcAndContinue(body, pc, predecessor, id, requiredBlockIndex(blockIndex, arms[0]));
 				else {
 					body.push(Block(null));
 					for (_ in 0...arms.length)
 						body.push(Block(null));
-					body.push(LocalGet(requiredLocal(values, value.id)));
+					body.push(LocalGet(requiredLocal(values, ir.operand(row, 0))));
 					body.push(BrTable([for (target in targets) arms.indexOf(target)], arms.indexOf(otherwise)));
 					for (arm in 0...arms.length) {
 						body.push(End);
-						setPcAndContinue(body, pc, predecessor, block.id, requiredBlockIndex(blockIndex, arms[arm]));
+						setPcAndContinue(body, pc, predecessor, id, requiredBlockIndex(blockIndex, arms[arm]));
 						if (arm + 1 < arms.length)
 							body.push(Br(arms.length - 1 - arm));
 					}
 					body.push(End);
 				}
+			default:
+				throw new InternalError('Wasm block $id ends in a row that is not a terminator');
 		}
 	}
 
@@ -887,28 +859,35 @@ class WasmFunctionLower {
 	 * catchable exception instead of reading address zero (wasm32) or trapping (Wasm GC). A method call and a receiver check
 	 * check their receiver themselves. A value class instance is never null, and a scalar call's result fields are locals.
 	 */
-	function dereferencedValue(instruction:IrInstruction):Null<IrValue> {
-		var value = switch instruction {
-			case FieldGet(_, object, field) if (field != compiler.ir.names.IrReceiverCheck.CHECK_FIELD
-				&& !StringTools.startsWith(field, WasmScalarAbi.RESULT_FIELD_PREFIX)): object;
-			case FieldSet(object, _, _), InstanceClosure(_, _, object), ArrayGet(_, object, _), ArraySet(object, _, _),
-				ArraySize(_, object), IteratorNew(_, object), EnumField(_, object, _, _): object;
-			case EnumIndex(_, value): switch value.type {
-					case EnumTag(_): null;
-					default: value;
-				};
-			case Call(_, name, [value]) if (name.name == compiler.ir.names.IrReceiverCheck.STRING_LENGTH): value;
-			case Call(_, name, arguments) if (arguments.length > 0
-				&& compiler.ir.names.IrReceiverCheck.readsArray(name.name)): arguments[0];
+	function dereferencedValue(row:Int):Null<IrValue> {
+		var value:Null<IrValue> = switch ir.opcode(row) {
+			case IrOpcode.FieldGet if (ir.symbol(row).name != compiler.ir.names.IrReceiverCheck.CHECK_FIELD
+				&& !StringTools.startsWith(ir.symbol(row).name, WasmScalarAbi.RESULT_FIELD_PREFIX)):
+				ir.value(ir.operand(row, 0));
+			case IrOpcode.FieldSet, IrOpcode.InstanceClosure, IrOpcode.ArrayGet, IrOpcode.ArraySet, IrOpcode.ArraySize,
+				IrOpcode.IteratorNew, IrOpcode.EnumField:
+				ir.value(ir.operand(row, 0));
+			case IrOpcode.EnumIndex:
+				ir.valueType(ir.operand(row, 0)).match(EnumTag(_)) ? null : ir.value(ir.operand(row, 0));
+			case IrOpcode.Call if (ir.operandCount(row) == 1
+				&& ir.symbol(row).name == compiler.ir.names.IrReceiverCheck.STRING_LENGTH):
+				ir.value(ir.operand(row, 0));
+			case IrOpcode.Call if (ir.operandCount(row) > 0
+				&& compiler.ir.names.IrReceiverCheck.readsArray(ir.symbol(row).name)):
+				ir.value(ir.operand(row, 0));
 			default: null;
 		};
-		return value == null ? null : switch value.type {
+		return value == null ? null : nullCheckable(value);
+	}
+
+	/** `value`, or null when it cannot be null: a value object is never null. */
+	function nullCheckable(value:IrValue):Null<IrValue>
+		return switch value.type {
 			case Obj(name):
 				var object = objectNamed(name);
 				object != null && object.isValue ? null : value;
 			default: value;
 		};
-	}
 
 	/** Throws when `value` is null (`trapOrThrow`). */
 	function nullAccessCheck(value:IrValue, values:Map<Int, Int>):Array<WasmInstruction>
@@ -973,7 +952,7 @@ class WasmFunctionLower {
 		]);
 
 	function lowerInstruction(body:Array<WasmInstruction>,
-			instruction:IrInstruction,
+			row:Int,
 			values:Map<Int, Int>,
 			functions:Map<String, Int>,
 			layout:WasmLayout,
@@ -983,20 +962,27 @@ class WasmFunctionLower {
 			methods:Map<String, String>,
 			closureTypes:Map<String, WasmClosureTypes>,
 			?knownNonNull:Bool = false):Void {
-		var scalar = context.representation.model.scalarLocal(instruction, values);
+		var scalar = context.representation.model.scalarLocal(ir, row, values);
 		if (scalar != null) {
 			emit(body, scalar);
 			return;
 		}
-		var dereferenced = knownNonNull ? null : dereferencedValue(instruction);
+		var dereferenced = knownNonNull ? null : dereferencedValue(row);
 		if (dereferenced != null)
 			emit(body, nullAccessCheck(dereferenced, values));
 		var exceptionState = context.exceptionState;
-		switch instruction {
-			case Phi(_, _):
-			case ClassId(_, _):
+		switch ir.opcode(row) {
+			case IrOpcode.Phi:
+			case IrOpcode.Unreachable, IrOpcode.Return, IrOpcode.Throw, IrOpcode.Rethrow, IrOpcode.Jump,
+				IrOpcode.Branch,
+				IrOpcode.Switch:
+				throw new InternalError('A terminator is lowered with its block, not as an instruction');
+			case IrOpcode.ClassId:
 				throw new InternalError('internal error: ClassId is lowered by the interface dispatch (docs/design/INTERFACE_VALUES.md), which Wasm does not have yet');
-			case PointerOffset(output, pointer, byteOffset):
+			case IrOpcode.PointerOffset:
+				var output = ir.value(ir.output(row)),
+					pointer = ir.value(ir.operand(row, 0)),
+					byteOffset = ir.value(ir.operand(row, 1));
 				emit(body,
 					[
 						LocalGet(requiredLocal(values, pointer.id)),
@@ -1004,7 +990,11 @@ class WasmFunctionLower {
 						I32Add,
 						LocalSet(requiredLocal(values, output.id))
 					]);
-			case MemoryLoad(output, pointer, size, signed):
+			case IrOpcode.MemoryLoad:
+				var output = ir.value(ir.output(row)),
+					pointer = ir.value(ir.operand(row, 0)),
+					size = ir.aux(row) >> 1,
+					signed = ir.aux(row) & 1 != 0;
 				var load:Array<WasmInstruction> = switch output.type {
 					case F32:
 						[F32Load(0)];
@@ -1027,7 +1017,8 @@ class WasmFunctionLower {
 				emit(body,
 					[LocalGet(requiredLocal(values,
 					pointer.id))].concat(load).concat([LocalSet(requiredLocal(values, output.id))]));
-			case MemoryStore(pointer, value, size):
+			case IrOpcode.MemoryStore:
+				var pointer = ir.value(ir.operand(row, 0)), value = ir.value(ir.operand(row, 1)), size = ir.aux(row);
 				var store:Array<WasmInstruction> = switch value.type {
 					case F32:
 						[F32Store(0)];
@@ -1050,39 +1041,42 @@ class WasmFunctionLower {
 				emit(body,
 					[LocalGet(requiredLocal(values, pointer.id)),
 					LocalGet(requiredLocal(values, value.id))].concat(store));
-			case ConstInt(output, value):
+			case IrOpcode.ConstInt:
+				var output = ir.value(ir.output(row)), value = ir.aux(row);
 				emit(body, [(switch (output.type) {
 					case I64:
 						true;
 					default:
 						false;
 				}) ? I64Const(value) : I32Const(value), LocalSet(requiredLocal(values, output.id))]);
-			case ConstBool(output, value):
+			case IrOpcode.ConstBool:
+				var output = ir.value(ir.output(row)), value = ir.aux(row) != 0;
 				emit(body, [I32Const(value ? 1 : 0), LocalSet(requiredLocal(values, output.id))]);
-			case ConstFloat(output, value):
+			case IrOpcode.ConstFloat:
+				var output = ir.value(ir.output(row)), value = ir.float(row);
 				emit(body, [
 					output.type.match(F32) ? F32Const(value) : F64Const(value),
 					LocalSet(requiredLocal(values, output.id))
 				]);
-			case ConstNull(output) if (switch output.type {
-				case EnumTag(_):
-					true;
-				default:
-					false;
-			}): emit(body, [I32Const(0), LocalSet(requiredLocal(values, output.id))]);
-			case ConstNull(output):
+			case IrOpcode.ConstNull if (ir.valueType(ir.output(row)).match(EnumTag(_))):
+				emit(body, [I32Const(0), LocalSet(requiredLocal(values, ir.output(row)))]);
+			case IrOpcode.ConstNull:
+				var output = ir.value(ir.output(row));
 				emit(body, context.representation.values.nullValue(output.type, requiredLocal(values, output.id)));
-			case ConstVoid(_):
-			case TypeValue(output, type):
+			case IrOpcode.ConstVoid:
+			case IrOpcode.TypeValue:
+				var output = ir.value(ir.output(row)), type = ir.typeOperand(row);
 				emit(body, [I32Const(typeId(type)), LocalSet(requiredLocal(values, output.id))]);
-			case ToDyn(output, value):
+			case IrOpcode.ToDyn:
+				var output = ir.value(ir.output(row)), value = ir.value(ir.operand(row, 0));
 				var represented = context.representation.values.toDynamic(value,
 					requiredLocal(values, output.id),
 					requiredLocal(values, value.id));
 				if (emitIfHandled(body, represented)) {} else emit(body,
 					boxedValue(value.type, requiredLocal(values, value.id), requiredLocal(values, output.id),
 					allocator));
-			case SafeCast(output, value):
+			case IrOpcode.SafeCast:
+				var output = ir.value(ir.output(row)), value = ir.value(ir.operand(row, 0));
 				var represented = context.representation.values.safeCast(output,
 					value,
 					requiredLocal(values, output.id),
@@ -1171,7 +1165,8 @@ class WasmFunctionLower {
 							LocalSet(requiredLocal(values, output.id))
 						]);
 				}
-			case BeginTry(catchBlock, _, _):
+			case IrOpcode.BeginTry:
+				var catchBlock = ir.auxInt(row, 0);
 				if (exceptionState == null)
 					throw new InternalError('Wasm exception lowering has no active exception state');
 				var saved = requiredLocal(exceptionState.saved, catchBlock),
@@ -1184,28 +1179,34 @@ class WasmFunctionLower {
 						I32Const(target),
 						LocalSet(exceptionState.handler)
 					]);
-			case EndTry(catchBlock, _):
+			case IrOpcode.EndTry:
+				var catchBlock = ir.auxInt(row, 0);
 				if (exceptionState == null)
 					throw new InternalError('Wasm exception lowering has no active exception state');
 				var saved = requiredLocal(exceptionState.saved, catchBlock);
 				emit(body, [LocalGet(saved), LocalSet(exceptionState.handler)]);
-			case Catch(output):
+			case IrOpcode.Catch:
+				var output = ir.value(ir.output(row));
 				if (exceptionState == null)
 					throw new InternalError('Wasm exception lowering has no active exception state');
 				emit(body, [LocalGet(exceptionState.exception), LocalSet(requiredLocal(values, output.id))]);
-			case GlobalGet(output, name):
+			case IrOpcode.GlobalGet:
+				var output = ir.value(ir.output(row)), name = ir.symbol(row).name;
 				var global = globals.get(name);
 				if (global == null) throw new InternalError('Wasm global "$name" is not declared');
 				emit(body, [GlobalGet(global), LocalSet(requiredLocal(values, output.id))]);
-			case TypeDescriptor(output, declaration):
+			case IrOpcode.TypeDescriptor:
+				var output = ir.value(ir.output(row)), declaration = ir.symbol(row).name;
 				var name = compiler.ir.passes.objects.IrTypeDescriptors.global(declaration), global = globals.get(name);
 				if (global == null) throw new InternalError('Wasm global "$name" is not declared');
 				emit(body, [GlobalGet(global), LocalSet(requiredLocal(values, output.id))]);
-			case GlobalSet(name, value):
+			case IrOpcode.GlobalSet:
+				var name = ir.symbol(row).name, value = ir.value(ir.operand(row, 0));
 				var global = globals.get(name);
 				if (global == null) throw new InternalError('Wasm global "$name" is not declared');
 				emit(body, [LocalGet(requiredLocal(values, value.id)), GlobalSet(global)]);
-			case StaticClosure(output, name):
+			case IrOpcode.StaticClosure:
+				var output = ir.value(ir.output(row)), name = ir.symbol(row);
 				var functionIndex = functions.get(name.name);
 				if (functionIndex == null) throw new InternalError('Wasm closure target "$name" is not emitted');
 				var tableSlot = context.tableSlots.get(name.name);
@@ -1220,7 +1221,10 @@ class WasmFunctionLower {
 					if (descriptor == null) throw new InternalError('Missing static closure descriptor for $name');
 					emit(body, [I32Const(descriptor | 1), LocalSet(requiredLocal(values, output.id))]);
 				}
-			case CallClosure(output, closure, arguments):
+			case IrOpcode.CallClosure:
+				var output = ir.value(ir.output(row)),
+					closure = ir.value(ir.operand(row, 0)),
+					arguments = ir.operandValues(row, 1);
 				var typeInfo = closureTypes.get(compiler.ir.model.IrTypeIdentity.text(closure.type));
 				if (typeInfo == null)
 					throw new InternalError('Wasm closure type ${Std.string(closure.type)} has no indirect signature');
@@ -1298,7 +1302,8 @@ class WasmFunctionLower {
 					})) body.push(LocalSet(requiredLocal(values, output.id)));
 					body.push(End);
 				}
-			case InstanceClosure(output, name, receiver):
+			case IrOpcode.InstanceClosure:
+				var output = ir.value(ir.output(row)), name = ir.symbol(row), receiver = ir.value(ir.operand(row, 0));
 				var functionIndex = functions.get(name.name);
 				if (functionIndex == null)
 					throw new InternalError('Wasm instance closure target "$name" is not emitted');
@@ -1334,10 +1339,12 @@ class WasmFunctionLower {
 							I32Store(WasmLayout.CLOSURE_RECEIVER_OFFSET)
 						]);
 				}
-			case Upcast(output, value):
+			case IrOpcode.Upcast:
+				var output = ir.value(ir.output(row)), value = ir.value(ir.operand(row, 0));
 				// Object types declare their base class as their supertype.
 				emit(body, [LocalGet(requiredLocal(values, value.id)), LocalSet(requiredLocal(values, output.id))]);
-			case ToVirtual(output, value):
+			case IrOpcode.ToVirtual:
+				var output = ir.value(ir.output(row)), value = ir.value(ir.operand(row, 0));
 				var represented = context.representation.values.toVirtual(value,
 					requiredLocal(values, output.id),
 					requiredLocal(values, value.id));
@@ -1345,7 +1352,11 @@ class WasmFunctionLower {
 					LocalGet(requiredLocal(values, value.id)),
 					LocalSet(requiredLocal(values, output.id))
 				]);
-			case MethodCall(output, object, methodName, arguments, _):
+			case IrOpcode.MethodCall:
+				var output = ir.value(ir.output(row)),
+					object = ir.value(ir.operand(row, 0)),
+					methodName = IrSymbol.at(ir.aux(row) >> 1).name,
+					arguments = ir.operandValues(row, 1);
 				// Dispatch must fail as a Haxe exception before reading the receiver's type or calling its method.
 				if (!knownNonNull) emit(body, nullAccessCheck(object, values));
 				var model = context.representation.model;
@@ -1477,7 +1488,8 @@ class WasmFunctionLower {
 					default:
 						throw new InternalError('Wasm method call requires an object or virtual receiver');
 				}
-			case ConstString(output, value):
+			case IrOpcode.ConstString:
+				var output = ir.value(ir.output(row)), value = ir.string(row);
 				var represented = context.representation.values.constantString(value,
 					requiredLocal(values, output.id), strings);
 				if (emitIfHandled(body, represented)) {} else {
@@ -1486,18 +1498,20 @@ class WasmFunctionLower {
 						throw new InternalError('Wasm string literal was not placed in a data segment');
 					emit(body, [I32Const(pointer), LocalSet(requiredLocal(values, output.id))]);
 				}
-			case StaticDataAddress(output, bytes):
+			case IrOpcode.StaticDataAddress:
+				var output = ir.value(ir.output(row)),
+					bytes = [for (index in 1...ir.runLength(row)) ir.auxInt(row, index)];
 				var address = context.staticDataAddresses.get(WasmModuleSupport.staticDataKey(bytes));
 				if (address == null)
 					throw new InternalError("Wasm static data address was not placed in the data section");
 				emit(body, [I32Const(address), LocalSet(requiredLocal(values, output.id))]);
-			case MakeEnum(output, _, constructor, _) if (switch output.type {
-				case EnumTag(_):
-					true;
-				default:
-					false;
-			}): emit(body, [I32Const(constructor + 1), LocalSet(requiredLocal(values, output.id))]);
-			case MakeEnum(output, typeName, constructor, arguments):
+			case IrOpcode.MakeEnum if (ir.valueType(ir.output(row)).match(EnumTag(_))):
+				emit(body, [I32Const(ir.auxInt(row, 1) + 1), LocalSet(requiredLocal(values, ir.output(row)))]);
+			case IrOpcode.MakeEnum:
+				var output = ir.value(ir.output(row)),
+					typeName = IrSymbol.at(ir.auxInt(row, 0)).name,
+					constructor = ir.auxInt(row, 1),
+					arguments = ir.operandValues(row, 0);
 				var represented = context.representation.aggregates.makeEnum(typeName,
 					constructor,
 					arguments,
@@ -1536,20 +1550,18 @@ class WasmFunctionLower {
 					}
 					if (cache != null) emit(body, [LocalGet(requiredLocal(values, output.id)), GlobalSet(cache), End]);
 				}
-			case EnumIndex(output, value) if (switch value.type {
-				case EnumTag(_):
-					true;
-				default:
-					false;
-			}): emit(body,
-				[LocalGet(requiredLocal(values, value.id)), I32Eqz, If(null)].concat(trapOrThrow(1)).concat([
-					End,
-					LocalGet(requiredLocal(values, value.id)),
-					I32Const(1),
-					I32Sub,
-					LocalSet(requiredLocal(values, output.id))
-				]));
-			case EnumIndex(output, value):
+			case IrOpcode.EnumIndex if (ir.valueType(ir.operand(row, 0)).match(EnumTag(_))):
+				var output = ir.value(ir.output(row)), value = ir.value(ir.operand(row, 0));
+				emit(body,
+					[LocalGet(requiredLocal(values, value.id)), I32Eqz, If(null)].concat(trapOrThrow(1)).concat([
+						End,
+						LocalGet(requiredLocal(values, value.id)),
+						I32Const(1),
+						I32Sub,
+						LocalSet(requiredLocal(values, output.id))
+					]));
+			case IrOpcode.EnumIndex:
+				var output = ir.value(ir.output(row)), value = ir.value(ir.operand(row, 0));
 				var represented = context.representation.aggregates.enumIndex(value,
 					requiredLocal(values, output.id),
 					requiredLocal(values, value.id));
@@ -1559,7 +1571,11 @@ class WasmFunctionLower {
 						I32Load(WasmLayout.HEADER_SIZE),
 						LocalSet(requiredLocal(values, output.id))
 					]);
-			case EnumField(output, value, constructor, field):
+			case IrOpcode.EnumField:
+				var output = ir.value(ir.output(row)),
+					value = ir.value(ir.operand(row, 0)),
+					constructor = ir.auxInt(row, 0),
+					field = ir.auxInt(row, 1);
 				var represented = context.representation.aggregates.enumField(value,
 					constructor,
 					field,
@@ -1582,44 +1598,51 @@ class WasmFunctionLower {
 							LocalSet(requiredLocal(values, output.id))
 						]);
 				}
-			case IntToFloat(output, value):
+			case IrOpcode.IntToFloat:
+				var output = ir.value(ir.output(row)), value = ir.value(ir.operand(row, 0));
 				emit(body, [LocalGet(requiredLocal(values, value.id)), (switch (value.type) {
 					case I64:
 						true;
 					default:
 						false;
 				}) ? F64ConvertI64S : F64ConvertI32S, LocalSet(requiredLocal(values, output.id))]);
-			case IntToInt64(output, value):
+			case IrOpcode.IntToInt64:
+				var output = ir.value(ir.output(row)), value = ir.value(ir.operand(row, 0));
 				emit(body,
 					[
 						LocalGet(requiredLocal(values, value.id)),
 						I64ExtendI32S,
 						LocalSet(requiredLocal(values, output.id))
 					]);
-			case Int64ToInt(output, value):
+			case IrOpcode.Int64ToInt:
+				var output = ir.value(ir.output(row)), value = ir.value(ir.operand(row, 0));
 				emit(body, [
 					LocalGet(requiredLocal(values, value.id)),
 					I32WrapI64,
 					LocalSet(requiredLocal(values, output.id))
 				]);
-			case Int64ToFloat(output, value):
+			case IrOpcode.Int64ToFloat:
+				var output = ir.value(ir.output(row)), value = ir.value(ir.operand(row, 0));
 				emit(body,
 					[
 						LocalGet(requiredLocal(values, value.id)),
 						F64ConvertI64S,
 						LocalSet(requiredLocal(values, output.id))
 					]);
-			case UnsignedToFloat(output, value):
+			case IrOpcode.UnsignedToFloat:
+				var output = ir.value(ir.output(row)), value = ir.value(ir.operand(row, 0));
 				emit(body, [
 					LocalGet(requiredLocal(values, value.id)),
 					value.type.match(I64) ? F64ConvertI64U : F64ConvertI32U,
 					LocalSet(requiredLocal(values, output.id))
 				]);
-			case FloatToInt(output, value):
+			case IrOpcode.FloatToInt:
+				var output = ir.value(ir.output(row)), value = ir.value(ir.operand(row, 0));
 				emit(body,
 					[LocalGet(requiredLocal(values, value.id))].concat(value.type.match(F32) ? [F64PromoteF32] : [])
 					.concat([I32FromF64, LocalSet(requiredLocal(values, output.id))]));
-			case FloatToFloat(output, value):
+			case IrOpcode.FloatToFloat:
+				var output = ir.value(ir.output(row)), value = ir.value(ir.operand(row, 0));
 				var conversion:Array<WasmInstruction> = switch [value.type, output.type] {
 					case [F64, F32]: [F32DemoteF64];
 					case [F32, F64]: [F64PromoteF32];
@@ -1629,15 +1652,17 @@ class WasmFunctionLower {
 					[LocalGet(requiredLocal(values, value.id))].concat(conversion)
 					.concat([LocalSet(requiredLocal(values,
 					output.id))]));
-			case NewObject(output, typeName):
+			case IrOpcode.NewObject:
+				var output = ir.value(ir.output(row)), typeName = ir.symbol(row).name;
 				emit(body, context.representation.aggregates.newObject(typeName, requiredLocal(values, output.id)));
-			case ValueInit(output):
+			case IrOpcode.ValueInit:
+				var output = ir.value(ir.output(row));
 				emit(body,
 					context.representation.aggregates
 					.newObject(compiler.ir.model.IrTypeTools.valueObjectName(output.type),
 					requiredLocal(values, output.id)));
-			case FieldGet(output,
-				object, fieldName) if (fieldName == compiler.ir.names.IrReceiverCheck.CHECK_FIELD):
+			case IrOpcode.FieldGet if (ir.symbol(row).name == compiler.ir.names.IrReceiverCheck.CHECK_FIELD):
+				var output = ir.value(ir.output(row)), object = ir.value(ir.operand(row, 0));
 				var check:Array<WasmInstruction> = [
 					LocalGet(requiredLocal(values, object.id)),
 					context.representation.model.nullTest(object.type),
@@ -1649,19 +1674,28 @@ class WasmFunctionLower {
 					LocalSet(requiredLocal(values, output.id))
 				]);
 				emit(body, check);
-			case FieldGet(output, object, fieldName):
+			case IrOpcode.FieldGet:
+				var output = ir.value(ir.output(row)),
+					object = ir.value(ir.operand(row, 0)),
+					fieldName = ir.symbol(row).name;
 				emit(body,
 					context.representation.aggregates.fieldGet(object,
 					fieldName,
 					requiredLocal(values, output.id),
 					requiredLocal(values, object.id)));
-			case FieldSet(object, fieldName, value):
+			case IrOpcode.FieldSet:
+				var object = ir.value(ir.operand(row, 0)),
+					fieldName = ir.symbol(row).name,
+					value = ir.value(ir.operand(row, 1));
 				emit(body,
 					context.representation.aggregates.fieldSet(object,
 					fieldName,
 					requiredLocal(values, object.id),
 					requiredLocal(values, value.id)));
-			case ArrayGet(output, array, index):
+			case IrOpcode.ArrayGet:
+				var output = ir.value(ir.output(row)),
+					array = ir.value(ir.operand(row, 0)),
+					index = ir.value(ir.operand(row, 1));
 				var represented = context.representation.aggregates.arrayGet(array,
 					index,
 					requiredLocal(values, output.id),
@@ -1697,7 +1731,10 @@ class WasmFunctionLower {
 					arrayBody = arrayBody.concat([End, End]);
 					emit(body, arrayBody);
 				}
-			case ArraySet(array, index, value):
+			case IrOpcode.ArraySet:
+				var array = ir.value(ir.operand(row, 0)),
+					index = ir.value(ir.operand(row, 1)),
+					value = ir.value(ir.operand(row, 2));
 				var represented = context.representation.aggregates.arraySet(array,
 					index,
 					value,
@@ -1827,7 +1864,8 @@ class WasmFunctionLower {
 					]);
 					emit(body, arrayBody);
 				}
-			case ArraySize(output, array):
+			case IrOpcode.ArraySize:
+				var output = ir.value(ir.output(row)), array = ir.value(ir.operand(row, 0));
 				var represented = context.representation.aggregates.arraySize(array,
 					requiredLocal(values, output.id),
 					requiredLocal(values, array.id));
@@ -1837,30 +1875,10 @@ class WasmFunctionLower {
 						I32Load(WasmLayout.ARRAY_LENGTH_OFFSET),
 						LocalSet(requiredLocal(values, output.id))
 					]);
-			case IteratorNew(output, array):
-				var iteratorLocal = requiredLocal(values,
-					output.id),
-					represented = context.representation.aggregates.iteratorNew(array,
-						iteratorLocal,
-						requiredLocal(values, array.id));
-				if (emitIfHandled(body, represented)) {} else emit(body,
-					[
-						I32Const(WasmLayout.ITERATOR_SIZE),
-						Call(allocator),
-						LocalTee(iteratorLocal),
-						I32Const(typeId(Abstract("realtime_iterator"))),
-						I32Store(0),
-						LocalGet(iteratorLocal),
-						I32Const(typeId(output.type)),
-						I32Store(WasmLayout.ITERATOR_TYPE_OFFSET),
-						LocalGet(iteratorLocal),
-						LocalGet(requiredLocal(values, array.id)),
-						I32Store(WasmLayout.ITERATOR_ARRAY_OFFSET),
-						LocalGet(iteratorLocal),
-						I32Const(0),
-						I32Store(WasmLayout.ITERATOR_POSITION_OFFSET)
-					]);
-			case IteratorHasNext(output, iterator):
+			case IrOpcode.IteratorNew:
+				lowerIteratorNew(body, ir.value(ir.output(row)), ir.value(ir.operand(row, 0)), values, allocator);
+			case IrOpcode.IteratorHasNext:
+				var output = ir.value(ir.output(row)), iterator = ir.value(ir.operand(row, 0));
 				var iteratorLocal = requiredLocal(values,
 					iterator.id),
 					represented = context.representation.aggregates.iteratorHasNext(iterator,
@@ -1893,7 +1911,8 @@ class WasmFunctionLower {
 							LocalSet(requiredLocal(values, output.id))
 						]);
 				}
-			case IteratorNext(output, iterator):
+			case IrOpcode.IteratorNext:
+				var output = ir.value(ir.output(row)), iterator = ir.value(ir.operand(row, 0));
 				var iteratorLocal = requiredLocal(values,
 					iterator.id),
 					represented = context.representation.aggregates.iteratorNext(iterator,
@@ -1971,43 +1990,97 @@ class WasmFunctionLower {
 					iteratorBody = iteratorBody.concat([End, End, End]);
 					emit(body, iteratorBody);
 				}
-			case Add(output, left, right):
+			case IrOpcode.Add:
+				var output = ir.value(ir.output(row)),
+					left = ir.value(ir.operand(row, 0)),
+					right = ir.value(ir.operand(row, 1));
 				binary(body, output, left, right, values, arithmeticInstruction(left.type, F64Add, I64Add, I32Add));
-			case Sub(output, left, right):
+			case IrOpcode.Sub:
+				var output = ir.value(ir.output(row)),
+					left = ir.value(ir.operand(row, 0)),
+					right = ir.value(ir.operand(row, 1));
 				binary(body, output, left, right, values, arithmeticInstruction(left.type, F64Sub, I64Sub, I32Sub));
-			case Mul(output, left, right):
+			case IrOpcode.Mul:
+				var output = ir.value(ir.output(row)),
+					left = ir.value(ir.operand(row, 0)),
+					right = ir.value(ir.operand(row, 1));
 				binary(body, output, left, right, values, arithmeticInstruction(left.type, F64Mul, I64Mul, I32Mul));
-			case Div(output, left, right):
+			case IrOpcode.Div:
+				var output = ir.value(ir.output(row)),
+					left = ir.value(ir.operand(row, 0)),
+					right = ir.value(ir.operand(row, 1));
 				binary(body, output, left, right, values, arithmeticInstruction(left.type, F64Div, I64DivS, I32DivS));
-			case Mod(output, left, right):
+			case IrOpcode.Mod:
+				var output = ir.value(ir.output(row)),
+					left = ir.value(ir.operand(row, 0)),
+					right = ir.value(ir.operand(row, 1));
 				binary(body, output, left, right, values, arithmeticInstruction(left.type, I32RemS, I64RemS, I32RemS));
-			case BitAnd(output, left, right):
+			case IrOpcode.BitAnd:
+				var output = ir.value(ir.output(row)),
+					left = ir.value(ir.operand(row, 0)),
+					right = ir.value(ir.operand(row, 1));
 				binary(body, output, left, right, values, arithmeticInstruction(left.type, I32And, I64And, I32And));
-			case BitXor(output, left, right):
+			case IrOpcode.BitXor:
+				var output = ir.value(ir.output(row)),
+					left = ir.value(ir.operand(row, 0)),
+					right = ir.value(ir.operand(row, 1));
 				binary(body, output, left, right, values, arithmeticInstruction(left.type, I32Xor, I64Xor, I32Xor));
-			case BitOr(output, left, right):
+			case IrOpcode.BitOr:
+				var output = ir.value(ir.output(row)),
+					left = ir.value(ir.operand(row, 0)),
+					right = ir.value(ir.operand(row, 1));
 				binary(body, output, left, right, values, arithmeticInstruction(left.type, I32Or, I64Or, I32Or));
-			case ShiftLeft(output, left, right):
+			case IrOpcode.ShiftLeft:
+				var output = ir.value(ir.output(row)),
+					left = ir.value(ir.operand(row, 0)),
+					right = ir.value(ir.operand(row, 1));
 				shift(body, output, left, right, values, arithmeticInstruction(left.type, I32Shl, I64Shl, I32Shl));
-			case ShiftRight(output, left, right):
+			case IrOpcode.ShiftRight:
+				var output = ir.value(ir.output(row)),
+					left = ir.value(ir.operand(row, 0)),
+					right = ir.value(ir.operand(row, 1));
 				shift(body, output, left, right, values, arithmeticInstruction(left.type, I32ShrS, I64ShrS, I32ShrS));
-			case UnsignedShiftRight(output, left, right):
+			case IrOpcode.UnsignedShiftRight:
+				var output = ir.value(ir.output(row)),
+					left = ir.value(ir.operand(row, 0)),
+					right = ir.value(ir.operand(row, 1));
 				shift(body, output, left, right, values, arithmeticInstruction(left.type, I32ShrU, I64ShrU, I32ShrU));
-			case Less(output, left, right):
+			case IrOpcode.Less:
+				var output = ir.value(ir.output(row)),
+					left = ir.value(ir.operand(row, 0)),
+					right = ir.value(ir.operand(row, 1));
 				binary(body, output, left, right, values,
 					comparisonInstruction(left.type, F32Lt, F64Lt, I64LtS, I32LtS));
-			case LessEqual(output, left, right):
+			case IrOpcode.LessEqual:
+				var output = ir.value(ir.output(row)),
+					left = ir.value(ir.operand(row, 0)),
+					right = ir.value(ir.operand(row, 1));
 				binary(body, output, left, right, values,
 					comparisonInstruction(left.type, F32Le, F64Le, I64LeS, I32LeS));
-			case UnsignedLess(output, left, right):
+			case IrOpcode.UnsignedLess:
+				var output = ir.value(ir.output(row)),
+					left = ir.value(ir.operand(row, 0)),
+					right = ir.value(ir.operand(row, 1));
 				binary(body, output, left, right, values, left.type.match(I64) ? I64LtU : I32LtU);
-			case UnsignedLessEqual(output, left, right):
+			case IrOpcode.UnsignedLessEqual:
+				var output = ir.value(ir.output(row)),
+					left = ir.value(ir.operand(row, 0)),
+					right = ir.value(ir.operand(row, 1));
 				binary(body, output, left, right, values, left.type.match(I64) ? I64LeU : I32LeU);
-			case UnsignedDiv(output, left, right):
+			case IrOpcode.UnsignedDiv:
+				var output = ir.value(ir.output(row)),
+					left = ir.value(ir.operand(row, 0)),
+					right = ir.value(ir.operand(row, 1));
 				binary(body, output, left, right, values, left.type.match(I64) ? I64DivU : I32DivU);
-			case UnsignedMod(output, left, right):
+			case IrOpcode.UnsignedMod:
+				var output = ir.value(ir.output(row)),
+					left = ir.value(ir.operand(row, 0)),
+					right = ir.value(ir.operand(row, 1));
 				binary(body, output, left, right, values, left.type.match(I64) ? I64RemU : I32RemU);
-			case Equal(output, left, right):
+			case IrOpcode.Equal:
+				var output = ir.value(ir.output(row)),
+					left = ir.value(ir.operand(row, 0)),
+					right = ir.value(ir.operand(row, 1));
 				var nullEquality = (switch left.type {
 					case Dyn:
 						true;
@@ -2023,9 +2096,11 @@ class WasmFunctionLower {
 					right,
 					requiredLocal(values, left.id),
 					requiredLocal(values, right.id)));
-			case Intrinsic(_, _, _):
+			case IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView, IrOpcode.EnumTagBox, IrOpcode.EnumTagUnbox,
+				IrOpcode.InlineEnumBox, IrOpcode.InlineEnumUnbox:
 				throw new InternalError("Unlowered IR intrinsic reached Wasm");
-			case Call(output, name, arguments):
+			case IrOpcode.Call:
+				var output = ir.value(ir.output(row)), name = ir.symbol(row), arguments = ir.operandValues(row, 0);
 				var model = context.representation.model;
 				if (name.name == "__dynamic_equal"
 					&& arguments.length == 2
@@ -2107,30 +2182,15 @@ class WasmFunctionLower {
 					return;
 				}
 				var host = WasmModuleSupport.hostCNative(context.program, name.name);
-				if (host != null) lowerInstruction(body,
-					CNativeCall(output, host.name, arguments),
-					values,
-					functions,
-					layout,
-					allocator,
-					globals,
-					strings,
-					methods,
-					closureTypes);
+				if (host != null) lowerCNativeCall(body, output, host.name, arguments, values, functions);
 				else {
 					var runtimeName = name.name;
 					for (native in context.program.natives) if (native.name == name.name) runtimeName = native.symbol;
 					if (runtimeName == "__value_iterator_new") {
-						lowerInstruction(body,
-							IteratorNew(output, arguments[0]),
-							values,
-							functions,
-							layout,
-							allocator,
-							globals,
-							strings,
-							methods,
-							closureTypes);
+						var array = nullCheckable(arguments[0]);
+						if (array != null)
+							emit(body, nullAccessCheck(array, values));
+						lowerIteratorNew(body, output, arguments[0], values, allocator);
 						return;
 					}
 					if (runtimeName == "__value_iterator_array" || runtimeName == "__value_iterator_advance") {
@@ -2214,67 +2274,99 @@ class WasmFunctionLower {
 						}
 					}
 				}
-			case CNativeCall(output, name, arguments):
-				var native:Null<IrCNative> = null;
-				for (candidate in context.program.cNatives) if (candidate.name == name) native = candidate;
-				if (native == null)
-					throw new InternalError('Wasm C native call "$name" has no declared import contract');
-				var importIndex = functions.get(name);
-				if (importIndex == null)
-					throw new InternalError('Wasm C native call "$name" has no declared import contract');
-				var pointerLengthImportIndex = -1, pointerReleaseImportIndex = -1;
-				if (((switch (native.result) {
-					case ManagedBytes:
-						true;
-					default:
-						false;
-				}) && native.pointerLength != null)
-					|| (WasmModuleSupport.isGcNativePointerType(native.result) && native.pointerOwnership == "owned")) {
-					var lengthNative:Null<IrCNative> = null;
-					if ((switch (native.result) {
-						case ManagedBytes:
-							true;
-						default:
-							false;
-					}) && native.pointerLength != null) {
-						for (candidate in context.program.cNatives) if (candidate.symbol
-							== native.pointerLength) lengthNative = candidate;
-						if (lengthNative != null) {
-							var importedLength = functions.get(lengthNative.name);
-							if (importedLength != null) pointerLengthImportIndex = importedLength;
-						}
-					}
-					if (native.pointerOwnership == "owned" && native.pointerRelease
-						!= null) for (candidate in context.program.cNatives) if (candidate.symbol
-						== native.pointerRelease) {
-						var importedRelease = functions.get(candidate.name);
-						if (importedRelease != null) pointerReleaseImportIndex = importedRelease;
-					}
+			case IrOpcode.CNativeCall:
+				lowerCNativeCall(body, ir.value(ir.output(row)), ir.symbol(row).name, ir.operandValues(row, 0), values,
+					functions);
+		}
+	}
+
+	function lowerIteratorNew(body:Array<WasmInstruction>, output:IrValue, array:IrValue, values:Map<Int, Int>,
+			allocator:Int):Void {
+		var iteratorLocal = requiredLocal(values,
+			output.id),
+			represented = context.representation.aggregates.iteratorNew(array,
+				iteratorLocal,
+				requiredLocal(values, array.id));
+		if (emitIfHandled(body, represented)) {} else emit(body,
+			[
+				I32Const(WasmLayout.ITERATOR_SIZE),
+				Call(allocator),
+				LocalTee(iteratorLocal),
+				I32Const(typeId(Abstract("realtime_iterator"))),
+				I32Store(0),
+				LocalGet(iteratorLocal),
+				I32Const(typeId(output.type)),
+				I32Store(WasmLayout.ITERATOR_TYPE_OFFSET),
+				LocalGet(iteratorLocal),
+				LocalGet(requiredLocal(values, array.id)),
+				I32Store(WasmLayout.ITERATOR_ARRAY_OFFSET),
+				LocalGet(iteratorLocal),
+				I32Const(0),
+				I32Store(WasmLayout.ITERATOR_POSITION_OFFSET)
+			]);
+	}
+
+	function lowerCNativeCall(body:Array<WasmInstruction>, output:IrValue, name:String, arguments:Array<IrValue>,
+			values:Map<Int, Int>, functions:Map<String, Int>):Void {
+		var native:Null<IrCNative> = null;
+		for (candidate in context.program.cNatives) if (candidate.name == name) native = candidate;
+		if (native == null)
+			throw new InternalError('Wasm C native call "$name" has no declared import contract');
+		var importIndex = functions.get(name);
+		if (importIndex == null)
+			throw new InternalError('Wasm C native call "$name" has no declared import contract');
+		var pointerLengthImportIndex = -1, pointerReleaseImportIndex = -1;
+		if (((switch (native.result) {
+			case ManagedBytes:
+				true;
+			default:
+				false;
+		}) && native.pointerLength != null)
+			|| (WasmModuleSupport.isGcNativePointerType(native.result) && native.pointerOwnership == "owned")) {
+			var lengthNative:Null<IrCNative> = null;
+			if ((switch (native.result) {
+				case ManagedBytes:
+					true;
+				default:
+					false;
+			}) && native.pointerLength != null) {
+				for (candidate in context.program.cNatives) if (candidate.symbol
+					== native.pointerLength) lengthNative = candidate;
+				if (lengthNative != null) {
+					var importedLength = functions.get(lengthNative.name);
+					if (importedLength != null) pointerLengthImportIndex = importedLength;
 				}
-				var outputLocal = (switch (output.type) {
-					case Void:
-						true;
-					default:
-						false;
-				}) ? -1 : requiredLocal(values, output.id), interop = context.representation.interop,
-					represented = interop == null ? UseDefault : interop.lowerCNativeCall(native,
-					arguments,
-					outputLocal,
-					[for (argument in arguments) requiredLocal(values, argument.id)],
-					importIndex,
-					pointerLengthImportIndex,
-					pointerReleaseImportIndex);
-				if (emitIfHandled(body, represented)) {} else {
-					var bytesDataPointer = context.representation.model.runtimeFunction("__haxeon_bytes_data_pointer");
-					for (argument in arguments) nativeArgument(body, argument, values, bytesDataPointer);
-					body.push(Call(importIndex));
-					if ((switch (output.type) {
-						case Void:
-							false;
-						default:
-							true;
-					})) body.push(LocalSet(requiredLocal(values, output.id)));
-				}
+			}
+			if (native.pointerOwnership == "owned" && native.pointerRelease
+				!= null) for (candidate in context.program.cNatives) if (candidate.symbol
+				== native.pointerRelease) {
+				var importedRelease = functions.get(candidate.name);
+				if (importedRelease != null) pointerReleaseImportIndex = importedRelease;
+			}
+		}
+		var outputLocal = (switch (output.type) {
+			case Void:
+				true;
+			default:
+				false;
+		}) ? -1 : requiredLocal(values, output.id), interop = context.representation.interop,
+			represented = interop == null ? UseDefault : interop.lowerCNativeCall(native,
+			arguments,
+			outputLocal,
+			[for (argument in arguments) requiredLocal(values, argument.id)],
+			importIndex,
+			pointerLengthImportIndex,
+			pointerReleaseImportIndex);
+		if (emitIfHandled(body, represented)) {} else {
+			var bytesDataPointer = context.representation.model.runtimeFunction("__haxeon_bytes_data_pointer");
+			for (argument in arguments) nativeArgument(body, argument, values, bytesDataPointer);
+			body.push(Call(importIndex));
+			if ((switch (output.type) {
+				case Void:
+					false;
+				default:
+					true;
+			})) body.push(LocalSet(requiredLocal(values, output.id)));
 		}
 	}
 
@@ -2907,97 +2999,6 @@ class WasmFunctionLower {
 			true;
 		case UseDefault:
 			false;
-	};
-
-	static function outputOf(instruction:IrInstruction):Null<IrValue> return switch instruction {
-		case Phi(output,
-			_), ConstVoid(output), ConstInt(output, _), ConstFloat(output, _), ConstString(output, _),
-			StaticDataAddress(output,
-			_), ConstBool(output,
-			_), PointerOffset(output,
-			_,
-			_), MemoryLoad(output,
-			_,
-			_,
-			_), ConstNull(output), TypeValue(output,
-			_), ToDyn(output,
-			_), IntToFloat(output,
-			_), IntToInt64(output,
-			_), Int64ToInt(output,
-			_), Int64ToFloat(output,
-			_), UnsignedToFloat(output, _), UnsignedLess(output, _, _), UnsignedLessEqual(output, _, _),
-			UnsignedDiv(output, _, _), UnsignedMod(output, _, _), FloatToInt(output,
-			_), FloatToFloat(output,
-			_), SafeCast(output,
-			_), Catch(output), GlobalGet(output,
-			_), TypeDescriptor(output,
-			_), Intrinsic(output,
-			_,
-			_), Add(output,
-			_,
-			_), Sub(output,
-			_,
-			_), Mul(output,
-			_,
-			_), Div(output,
-			_,
-			_), Mod(output,
-			_,
-			_), BitAnd(output,
-			_,
-			_), BitXor(output,
-			_,
-			_), BitOr(output,
-			_,
-			_), ShiftLeft(output,
-			_,
-			_), ShiftRight(output,
-			_,
-			_), UnsignedShiftRight(output,
-			_,
-			_), Less(output,
-			_,
-			_), LessEqual(output,
-			_,
-			_), Equal(output,
-			_,
-			_), Call(output,
-			_,
-			_), CNativeCall(output,
-			_,
-			_), StaticClosure(output,
-			_), InstanceClosure(output,
-			_,
-			_), CallClosure(output,
-			_,
-			_), ToVirtual(output,
-			_), Upcast(output,
-			_), ClassId(output,
-			_), MethodCall(output,
-			_,
-			_,
-			_,
-			_), NewObject(output,
-			_), ValueInit(output), FieldGet(output,
-			_,
-			_), ArrayGet(output,
-			_,
-			_), ArraySize(output,
-			_), IteratorNew(output,
-			_), IteratorHasNext(output,
-			_), IteratorNext(output,
-			_), MakeEnum(output,
-			_,
-			_,
-			_), EnumIndex(output,
-			_), EnumField(output,
-			_,
-			_,
-			_):
-			output;
-		case BeginTry(_, _, _), EndTry(_, _), GlobalSet(_, _), FieldSet(_, _, _), ArraySet(_, _, _),
-			MemoryStore(_, _, _):
-			null;
 	};
 
 	/** Converts a boxed Int, Float, Bool or Int64 at `value` to `target` (I32 or F64); null gives zero. */
