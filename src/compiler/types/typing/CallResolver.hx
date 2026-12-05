@@ -3070,46 +3070,9 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		}
 		if (name == "$rpc.method")
 			return typeRpcDescriptor(name, arguments, span, scope, expectedType, true);
-		if (name == StdlibNames.STD_IS_OF_TYPE || name == StdlibNames.STD_IS_EXACT_TYPE) {
-			if (arguments.length != 2)
-				fail(DiagnosticCode.CALL_FORM, 'Function "Std.isOfType" expects 2 arguments, got ${arguments.length}',
-					span);
-			var targetName = switch arguments[1] {
-				case Variable(value, _): value;
-				default:
-					fail(DiagnosticCode.VALUE_CONVERSION, "Std.isOfType expects a type as its second argument", span);
-					"";
-			};
-			if (bodyTyper.localAt(arguments[1], scope) != null)
-				fail(DiagnosticCode.VALUE_CONVERSION, "Std.isOfType expects a type as its second argument", span);
-			if (name == StdlibNames.STD_IS_EXACT_TYPE && !session.classDecls.exists(targetName))
-				fail(DiagnosticCode.VALUE_CONVERSION, "Std.isExactType expects a class as its second argument", span);
-			return typeTypeTest(arguments[0], targetName, name == StdlibNames.STD_IS_EXACT_TYPE, span, scope);
-		}
-		if (name == StdlibNames.STD_DOWNCAST) {
-			if (arguments.length != 2)
-				fail(DiagnosticCode.CALL_FORM, 'Function "Std.downcast" expects 2 arguments, got ${arguments.length}',
-					span);
-			var targetName = switch arguments[1] {
-				case Variable(value, _): value;
-				default:
-					fail(DiagnosticCode.VALUE_CONVERSION,
-						"Std.downcast expects a class or interface as its second argument", span);
-					"";
-			};
-			if (bodyTyper.localAt(arguments[1], scope) != null
-				|| !(session.classDecls.exists(targetName) || session.interfaceDecls.exists(targetName)))
-				fail(DiagnosticCode.VALUE_CONVERSION,
-					"Std.downcast expects a class or interface as its second argument", span);
-			// `value` is evaluated once: test the held copy, then cast it or yield null.
-			var held = new TemporaryLocal('$' + 'downcast:${span.start}'),
-				test = IsType(TemporaryVariable(held, span), NamedType(targetName), span);
-			return bodyTyper.typeExpression(BlockExpression([TemporaryDeclaration(held, null, arguments[0], span)],
-				Conditional(test, Cast(TemporaryVariable(held, span), NamedType(targetName), span), NullLiteral(span),
-				span),
-				span),
-				scope, expectedType);
-		}
+		if (name == StdlibNames.STD_IS_OF_TYPE || name == StdlibNames.STD_IS_EXACT_TYPE
+			|| name == StdlibNames.STD_DOWNCAST)
+			return typeStdTypeTest(name, arguments, span, scope);
 		if (name == StdlibNames.REFLECT_COMPARE) {
 			if (arguments.length != 2)
 				fail(DiagnosticCode.CALL_FORM,
@@ -4253,16 +4216,80 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	}
 
 	/**
-	 * Whether `value` is, at run time, a value of the type `targetName` (`value is Type`, `Std.isOfType`), or, when `exact`, of
-	 * that class and not a subclass (`Std.isExactType`). Which names have a runtime type is `RuntimeTypes`'.
+	 * Whether `value` is, at run time, a value of the type `targetName` (`value is Type`), or, when `exact`, of that class and
+	 * not a subclass. Which names have a runtime type is `RuntimeTypes`'.
 	 */
 	public function typeTypeTest(valueExpression:AstExpression, targetName:String, exact:Bool, span:SourceSpan,
+			scope:Scope):TypedExpression
+		return typeTestOf(typeTestValue(valueExpression, scope), RuntimeTypes.of(session, targetName, span),
+			exact ? Exact : Instance, span);
+
+	/**
+	 * `Std.isOfType(value, type)`, `Std.isExactType` and `Std.downcast`: `type` is an ordinary value, and a type value whose
+	 * type is known where it is written (`Std.isOfType(x, Child)`) tests as `x is Child` does, narrowing included.
+	 */
+	function typeStdTypeTest(name:String, arguments:Array<AstExpression>, span:SourceSpan,
 			scope:Scope):TypedExpression {
-		var target = RuntimeTypes.of(session, targetName, span),
-			value = bodyTyper.coerce(typeExpressionValue(valueExpression, scope), TDynamic, "type test value",
-				DiagnosticCode.ASSIGNMENT_OR_BINDING);
-		return new TypedExpression(TTypeTest(value, target, exact ? Exact : Instance), TBool, span);
+		var shortName = name.substr(name.lastIndexOf(".") + 1);
+		if (arguments.length != 2)
+			fail(DiagnosticCode.CALL_FORM, 'Function "Std.$shortName" expects 2 arguments, got ${arguments.length}',
+				span);
+		var value = typeTestValue(arguments[0], scope), target = typeTestTarget(arguments[1], scope);
+		switch target {
+			case TInstance(NominalKind.Class, _, _):
+			case TInstance(NominalKind.Interface, _, _) if (name == StdlibNames.STD_DOWNCAST):
+			default:
+				if (name != StdlibNames.STD_IS_OF_TYPE)
+					fail(DiagnosticCode.VALUE_CONVERSION, name == StdlibNames.STD_DOWNCAST
+						? "Std.downcast expects a class or interface as its second argument"
+						: "Std.isExactType expects a class as its second argument", span);
+		}
+		if (name != StdlibNames.STD_DOWNCAST)
+			return typeTestOf(value, target, name == StdlibNames.STD_IS_EXACT_TYPE ? Exact : Instance, span);
+		// `value` is evaluated once: test the held copy, then cast it or yield null.
+		var held = '$' + 'downcast:${span.start}',
+			heldValue = new TypedExpression(TLocal(held), TDynamic, span),
+			result = TNullable(target);
+		return new TypedExpression(TBlockExpression([TVar(held, value, span)],
+			new TypedExpression(TConditional(typeTestOf(heldValue, target, Instance, span),
+			new TypedExpression(TNullableWrap(new TypedExpression(TCast(heldValue), target, span)), result, span),
+			new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), result, span)),
+			result, span)),
+			result, span);
 	}
+
+	/**
+	 * The runtime type the type value `argument` holds, known where it is written. A type held in a variable is tested only
+	 * where it is named until type values carry their test (TYPE_VALUES.md). The core types are not values yet, so a name
+	 * written as one is read as that type; so is `String`, before an imported enum case of the same name (`String(value)`).
+	 */
+	function typeTestTarget(argument:AstExpression, scope:Scope):CompilerType {
+		switch argument {
+			case Variable(name, span):
+				var written = span.referenceName ?? name;
+				if ((written == "String" || RuntimeTypes.isCoreType(session, written))
+					&& bodyTyper.localAt(argument, scope) == null)
+					return RuntimeTypes.of(session, written, span);
+			default:
+		}
+		var typed = typeExpressionValue(argument, scope);
+		switch typed.expression {
+			case TClassRef(declaration): return RuntimeTypes.of(session, declaration, typed.span);
+			default:
+		}
+		if (TypeValues.descriptorKind(typed.type) == null)
+			throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
+				"A type test expects a type as its second argument", typed.span));
+		throw new CompileError(new Diagnostic(DiagnosticCode.RUNTIME_SUPPORT,
+			"A type test names its type where it is written; a type held in a variable is not tested yet", typed.span));
+	}
+
+	function typeTestValue(argument:AstExpression, scope:Scope):TypedExpression
+		return bodyTyper.coerce(typeExpressionValue(argument, scope), TDynamic, "type test value",
+			DiagnosticCode.ASSIGNMENT_OR_BINDING);
+
+	function typeTestOf(value:TypedExpression, target:CompilerType, kind:TypeTestKind, span:SourceSpan):TypedExpression
+		return new TypedExpression(TTypeTest(value, target, kind), TBool, span);
 }
 
 /** A call of a built-in type's method the compiler implements, its arguments typed by the method's declaration. */

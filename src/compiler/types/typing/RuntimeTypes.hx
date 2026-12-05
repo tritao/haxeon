@@ -6,9 +6,11 @@ import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceSpan;
 import compiler.core.StdlibNames;
 import compiler.ffi.NativeLayout;
+import compiler.syntax.Parser;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
+import compiler.types.TypedAst.TypedExpression;
 
 /**
  * Which type names have a runtime type (docs/design/TYPE_VALUES.md): a value held as `Dynamic` can be tested against them
@@ -22,6 +24,7 @@ class RuntimeTypes {
 	 * with no runtime type, and for one that names no type.
 	 */
 	public static function of(session:TypingSession, name:String, span:SourceSpan):CompilerType {
+		name = Parser.widthAlias(name) ?? name;
 		switch name {
 			case "Int": return TInt;
 			case "Float": return TFloat;
@@ -63,6 +66,34 @@ class RuntimeTypes {
 				[for (_ in session.enumDecls.required(declaration).typeParameters) TDynamic]);
 		throw new CompileError(Diagnostic.unresolved(DiagnosticCode.DECLARATION_OR_MODIFIER,
 			compiler.core.UnresolvedNameKind.WantedType, name, span));
+	}
+
+	/**
+	 * The value the typedef `name` is, written where a value goes: the class, interface or enum it stands for, as its own
+	 * name is. A core type is not a value yet (TYPE_VALUES.md); every other type fails as a type test's does.
+	 */
+	public static function aliasValue(session:TypingSession, name:String, span:SourceSpan):TypedExpression
+		return switch of(session, name, span) {
+			case TInstance(NominalKind.Class, declaration, _): TypeValues.classReference(declaration.name, span);
+			case TInstance(NominalKind.Interface, declaration, _): TypeValues.interfaceReference(declaration.name,
+				span);
+			case TInstance(NominalKind.Enum, declaration, _): TypeValues.enumReference(declaration.name, span);
+			case TString: TypeValues.stringReference(span);
+			default: throw new CompileError(new Diagnostic(DiagnosticCode.RUNTIME_SUPPORT,
+				'"$name" stands for a core type, which is not a value yet', span));
+		};
+
+	/** Whether `name` names a core type (`Int`, `Array`), itself or through a typedef: a runtime type that is no value yet. */
+	public static function isCoreType(session:TypingSession, name:String):Bool {
+		if (session.declarations.aliases.exists(name))
+			return switch session.declarations.resolve(NamedType(name), null) {
+				case TInt | TFloat | TBool | TInt64 | TBytes | TArray(_): true;
+				default: false;
+			};
+		return switch Parser.widthAlias(name) ?? name {
+			case "Int" | "Float" | "Bool" | "Array" | StdlibNames.INT64 | StdlibNames.BYTES: true;
+			default: false;
+		};
 	}
 
 	/** Fails for the abstract `name` written where a value goes: its name stands only for its statics. */

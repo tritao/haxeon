@@ -8,7 +8,6 @@ import compiler.syntax.Ast;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstStatement;
-import compiler.core.StdlibNames;
 
 /** Canonicalizes module-relative syntax into compiler-wide declaration names. */
 class ModuleCanonicalizer {
@@ -822,12 +821,8 @@ class ModuleCanonicalizer {
 					imported = local ? null : resolveOptionalExpressionAlias(name, aliases),
 					resolved = imported != null ? storedImport(name, imported, aliases,
 						s) : stored(moduleMemberPath(name, module, entry, locals), aliases);
-				Call(resolved, [
-					for (index in 0...args.length)
-						index == 1
-						&& StdlibNames.isTypeTest(name) ? canonicalTypeArgument(args[index], module, entry, locals,
-						aliases) : canonicalExpression(args[index], module, entry, locals, aliases)
-				], resolved == name ? s : compiler.core.Source.SourceSpan.reference(s.file, s.start, s.end,
+				Call(resolved, [for (argument in args) canonicalExpression(argument, module, entry, locals, aliases)],
+					resolved == name ? s : compiler.core.Source.SourceSpan.reference(s.file, s.start, s.end,
 					s.isBareReference,
 					s.referenceName == null ? name : s.referenceName));
 			case NativeLayoutQuery(kind, type, field, s): NativeLayoutQuery(kind, canonicalType(type, aliases), field,
@@ -972,17 +967,6 @@ class ModuleCanonicalizer {
 			return null;
 		return resolveExpressionAlias(name, aliases);
 	}
-
-	/**
-	 * The second argument of `Std.isOfType` and its siblings names a type. A bare name reaches here as an expression, so
-	 * an imported enum constructor of the same name (`Bool`, `Int`) must not capture it.
-	 */
-	static function canonicalTypeArgument(e:AstExpression, module:String, entry:String, locals:LocalScope,
-			aliases:Null<AliasTable>):AstExpression
-		return switch e {
-			case Variable(name, _) if (aliases != null && aliases.exists(EXPRESSION_ONLY_PREFIX + name)): e;
-			default: canonicalExpression(e, module, entry, locals, aliases);
-		};
 
 	static function expressionPath(expression:AstExpression):Null<String>
 		return switch expression {

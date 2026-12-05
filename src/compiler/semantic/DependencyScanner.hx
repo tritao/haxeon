@@ -202,6 +202,9 @@ class DependencyScanner {
 			case Variable(name, _):
 				referenced(name, dependencies);
 				scanQualifiedDependency(name, dependencies);
+				// A type named as a value (`Std.isOfType(x, Lonely)`, `var c = Lonely`) may be named nowhere else.
+				if (name.indexOf(".") < 0 && isTypeName(name))
+					scanAnnotation(NamedType(name), dependencies, typeParameters);
 			case MethodCall(object, name, args, _):
 				var references = dependencies.references;
 				if (references != null)
@@ -220,12 +223,6 @@ class DependencyScanner {
 				addQualifiedOwner(name, dependencies);
 				for (a in args)
 					scanExpression(a, dependencies, typeParameters);
-				// The type a type test names may be named nowhere else, so its module is loaded for it.
-				if (args.length > 1 && StdlibNames.isTypeTest(name))
-					switch args[1] {
-						case Variable(typeName, _): scanAnnotation(NamedType(typeName), dependencies, typeParameters);
-						default:
-					}
 			case ClosureCall(callee, args, _):
 				scanExpression(callee, dependencies, typeParameters);
 				for (a in args)

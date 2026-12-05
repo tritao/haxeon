@@ -2107,6 +2107,8 @@ class BodyTyper implements BodyTyping {
 							expectedType, span, scope);
 					var thisType = scope.receiverType(),
 						field = thisType == null ? null : findFieldType(thisType, name);
+					if (field == null && session.declarations.aliases.exists(name))
+						return RuntimeTypes.aliasValue(session, name, span);
 					if (field == null) {
 						// A sized scalar names a type with no runtime type (ADR 0024), not a missing variable.
 						if (compiler.ffi.NativeLayout.scalarTag(name) != null)

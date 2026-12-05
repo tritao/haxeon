@@ -4012,7 +4012,7 @@ class Parser {
 	}
 
 	/** `Int` for `Int32` and `Float` for `Float64`, the names of those types at their width (ADR 0024); null for any other. */
-	static function widthAlias(name:String):Null<String>
+	public static function widthAlias(name:String):Null<String>
 		return switch name {
 			case "Int32": "Int";
 			case "Float64": "Float";
