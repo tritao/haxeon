@@ -237,7 +237,10 @@ class AuditVerifierMain {
 		IrVerifier.verify(decoded);
 	}
 
-	/** A dropped value's debug binding keeps its id: new values are numbered above it, and no other value may take it. */
+	/**
+	 * A dropped value's debug binding keeps its id: new values are numbered above it, so no other value takes it (a body has one
+	 * value table, so a binding cannot name another value of the same id).
+	 */
 	static function verifyStaleDebugBindings():Void {
 		var builder = new IrBuilder(),
 			input = builder.argument("input", I32),
@@ -258,18 +261,6 @@ class AuditVerifierMain {
 		var program = new IrProgram("main");
 		program.functions.push(fn);
 		IrVerifier.verify(program);
-		var reused = new IrBuilder(),
-			argument = reused.argument("input", I32),
-			other = new IrValue(40, "other", I32);
-		reused.rowsIn(reused.currentBlock()).binary(IrOpcode.Add, other, argument, argument,
-			IrPosition.of(SourceProvenance.generated("stale-binding-test")));
-		reused.returnValue(other);
-		var stale = new IrProgram("main");
-		// A body has one value table, so the conflict is only expressible as objects.
-		var made = reused.finish("main", I32, Ordinary);
-		stale.functions.push(new compiler.ir.model.IrFunction("main", made.arguments, I32, made.blocks, Ordinary,
-			[binding(dropped)]));
-		rejected(stale, "Debug binding dropped names value 40");
 	}
 
 	static function main():Void {
@@ -307,8 +298,7 @@ class AuditVerifierMain {
 		]);
 		IrVerifier.verify(collision);
 		var invalidAdapter = new IrProgram("main");
-		invalidAdapter.functions.push(new compiler.ir.model.IrFunction("main", intrinsicMain.arguments, Dyn,
-			intrinsicMain.blocks, EnumTagAdapter(EnumTag("Example"), true)));
+		invalidAdapter.functions.push(intrinsicMain.copyAs("main", EnumTagAdapter(EnumTag("Example"), true), Dyn));
 		rejected(invalidAdapter, "Invalid enum tag adapter signature");
 		var invalidTagBuilder = new IrBuilder(),
 			invalidTagInput = invalidTagBuilder.argument("value", I32);
@@ -349,16 +339,6 @@ class AuditVerifierMain {
 		var program = new IrProgram("main");
 		program.functions.push(builder.finish("main", I32, Ordinary));
 		rejected(program, "does not dominate");
-
-		// One id with two types is only expressible as objects: a body has one value table.
-		var forged = new IrBuilder(), integer = forged.constInt(42);
-		forged.returnValue(integer);
-		var forgedMain = forged.finish("main", Bool, Ordinary), forgedBlocks = forgedMain.blocks;
-		forgedBlocks[0].terminator = new Located(IrTerminator.Return(new IrValue(integer.id, "forged", Bool)),
-			SourceProvenance.generated("forged-value-test"));
-		var forgedProgram = new IrProgram("main");
-		forgedProgram.functions.push(new compiler.ir.model.IrFunction("main", [], Bool, forgedBlocks, Ordinary));
-		rejected(forgedProgram, "definition type");
 
 		var phiBuilder = new IrBuilder(),
 			flag = phiBuilder.argument("flag", Bool),

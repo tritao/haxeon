@@ -4,7 +4,7 @@ import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.verify.IrVerifier;
 
-/** `IrVerifier` accepts a loop entered through its header and rejects a cycle with two entries (`IrReducibility`). */
+/** `IrVerifier` accepts a loop entered through its header and rejects a cycle with two entries (`IrVerifier.verifyReducible`). */
 class IrReducibilityMain {
 	/** `entry` branches to `left` or `right`, which jump to each other; with `twoEntries` false, `entry` goes only to `left`. */
 	static function cycle(twoEntries:Bool):IrProgram {

@@ -4,7 +4,7 @@ import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOperands;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 
 /** Nominal I32 storage is available only when the entire enum has no payload. */
@@ -193,32 +193,32 @@ class IrEnumTagStorage {
 
 	/** `verify` for one function: its signature and every type and Dynamic conversion of its code. `isTag` names the enums with tag storage. */
 	public static function verifyFunction(fn:IrFunction, isTag:String->Bool):Void {
-		var check = (type:IrType) -> checkType(type, isTag);
-		var checkValue = (value:IrValue) -> {
-			check(value.type);
-			return false;
-		};
 		for (argument in fn.arguments)
-			check(argument.type);
-		check(fn.result);
-		for (block in fn.blocks) {
-			for (located in block.instructions) {
-				IrOperands.anyValue(located.value, checkValue);
-				switch located.value {
-					case TypeValue(_, type):
-						check(type);
-					case ToDyn(_, value):
-						switch value.type {
-							case EnumTag(_): throw new InternalError("IR enum tag Dynamic escape requires a box adapter");
-							default:
-						};
-					case SafeCast(output, _):
-						switch output.type {
-							case EnumTag(_): throw new InternalError("IR enum tag Dynamic cast requires an unbox adapter");
-							default:
-						};
-					default:
-				}
+			checkType(argument.type, isTag);
+		checkType(fn.result, isTag);
+		var body = fn.encodedBody();
+		for (row in body.rows()) {
+			var opcode = body.opcode(row), output = body.output(row);
+			if (opcode.isTerminator())
+				continue;
+			if (output.exists())
+				checkType(body.valueType(output), isTag);
+			for (index in 0...body.operandCount(row))
+				checkType(body.valueType(body.operand(row, index)), isTag);
+			switch opcode {
+				case IrOpcode.TypeValue:
+					checkType(body.typeOperand(row), isTag);
+				case IrOpcode.ToDyn:
+					switch body.valueType(body.operand(row, 0)) {
+						case EnumTag(_): throw new InternalError("IR enum tag Dynamic escape requires a box adapter");
+						default:
+					}
+				case IrOpcode.SafeCast:
+					switch body.valueType(output) {
+						case EnumTag(_): throw new InternalError("IR enum tag Dynamic cast requires an unbox adapter");
+						default:
+					}
+				default:
 			}
 		}
 	}

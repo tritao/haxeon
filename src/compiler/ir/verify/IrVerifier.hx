@@ -1,12 +1,10 @@
 package compiler.ir.verify;
 
-import compiler.ir.cfg.IrGraph;
-import compiler.ir.cfg.IrReducibility;
+import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrOperands;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
@@ -46,14 +44,15 @@ class IrVerifier {
 
 	/** A producer boundary must not pass typed enum conversions to a backend without resolution. */
 	public static function verifyResolvedEnumOperations(functions:Array<IrFunction>):Void {
-		for (fn in functions)
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case Intrinsic(_, InlineEnumBox(_) | InlineEnumUnbox(_) | EnumTagBox(_) | EnumTagUnbox(_), _):
-							throw new InternalError('IR verification failed for ${fn.name}: unresolved typed enum conversion');
-						default:
-					}
+		for (fn in functions) {
+			var body = fn.encodedBody();
+			for (row in body.rows())
+				switch body.opcode(row) {
+					case IrOpcode.InlineEnumBox, IrOpcode.InlineEnumUnbox, IrOpcode.EnumTagBox, IrOpcode.EnumTagUnbox:
+						throw new InternalError('IR verification failed for ${fn.name}: unresolved typed enum conversion');
+					default:
+				}
+		}
 	}
 
 	/** Physical values must not retain an inline enum's nominal boxed carrier. */
@@ -180,99 +179,78 @@ class IrVerifier {
 					check(argument.type, 'argument ${fn.name}');
 			if (fails(fn.result))
 				check(fn.result, 'result ${fn.name}');
-			var descriptors:Null<Map<Int, IrType>> = null;
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case TypeValue(out, type) if (forbidden(type) != null):
-							if (descriptors == null)
-								descriptors = [];
-							descriptors.set(out.id, type);
-						default:
-					}
+			var body = fn.encodedBody(), descriptors:Null<Map<Int, IrType>> = null;
+			for (row in body.rows())
+				if (body.opcode(row) == IrOpcode.TypeValue && forbidden(body.typeOperand(row)) != null) {
+					if (descriptors == null)
+						descriptors = [];
+					descriptors.set(body.output(row), body.typeOperand(row));
+				}
 			var anyDescriptors = descriptors != null;
-			function descriptorUse(value:IrValue, instruction:Null<IrInstruction>):Void {
-				var type = descriptors.get(value.id);
+			// A descriptor of a forbidden type may only be the second argument of the calls that allocate or test by it; `row` is the
+			// use's row, or -1 for a use that is not an operand (a binding, a phi input, a terminator's).
+			function descriptorUse(value:IrValueId, row:Int):Void {
+				var type = descriptors.get(value);
 				if (type == null)
 					return;
 				var valid = false;
-				if (instruction != null)
-					switch instruction {
-						case Call(out, callee, arguments):
-							var symbol = nativeSymbols.get(callee.name);
-							if (symbol == null)
-								symbol = callee.name;
-							if (arguments.length > 1 && arguments[1].id == value.id) {
-								if (symbol == "__value_array_alloc" || symbol == "__value_array_retype"
-									|| symbol == "__array_alloc_typed_ref")
-									valid = switch out.type {
-										case Array(element): sameType(element, type);
-										default: false;
-									};
-								else if (symbol == "__std_is_exact_type"
-									&& StringTools.startsWith(original, "$value-array:bridge:")) {
-									var bridge = "$value-array:bridge:" + haxe.crypto.Base64
-										.encode(compiler.ir.codec.IrTypeCodec.encode(type)) + ":accepts";
-									valid = original == bridge && fn.arguments.length == 1
-										&& sameType(fn.arguments[0].type, Dyn) && sameType(fn.result, Bool);
-								} else if ((symbol == "__std_is_exact_type" || symbol == "__std_is_of_type")
-									&& logicalEnumDescriptorFunction(original))
-									valid = switch type {
-										case Enum(name): var expected = original == IrEnumDynamicDispatch.EQUAL
-											|| original == IrEnumDynamicDispatch.REFLECT ? 2 : 1,
-											allDynamic = fn.arguments.length == expected;
-											for (argument in fn.arguments) if (!sameType(argument.type,
-												Dyn)) allDynamic = false;
-											selected.exists(name) && allDynamic && sameType(fn.result, Bool);
-										default: false;
-									};
-							}
-						default:
-					}
+				if (row >= 0 && body.opcode(row) == IrOpcode.Call && body.operandCount(row) > 1
+					&& body.operand(row, 1) == value) {
+					var callee = body.symbol(row).name, symbol = nativeSymbols.get(callee);
+					if (symbol == null)
+						symbol = callee;
+					if (symbol == "__value_array_alloc" || symbol == "__value_array_retype"
+						|| symbol == "__array_alloc_typed_ref")
+						valid = switch body.valueType(body.output(row)) {
+							case Array(element): sameType(element, type);
+							default: false;
+						};
+					else if (symbol == "__std_is_exact_type"
+						&& StringTools.startsWith(original, "$value-array:bridge:")) {
+						var bridge = "$value-array:bridge:" + haxe.crypto.Base64
+							.encode(compiler.ir.codec.IrTypeCodec.encode(type)) + ":accepts";
+						valid = original == bridge && fn.arguments.length == 1 && sameType(fn.arguments[0].type, Dyn)
+							&& sameType(fn.result, Bool);
+					} else if ((symbol == "__std_is_exact_type" || symbol == "__std_is_of_type")
+						&& logicalEnumDescriptorFunction(original))
+						valid = switch type {
+							case Enum(name):
+								var expected = original == IrEnumDynamicDispatch.EQUAL
+									|| original == IrEnumDynamicDispatch.REFLECT ? 2 : 1,
+									allDynamic = fn.arguments.length == expected;
+								for (argument in fn.arguments)
+									if (!sameType(argument.type, Dyn))
+										allDynamic = false;
+								selected.exists(name) && allDynamic && sameType(fn.result, Bool);
+							default: false;
+						};
+				}
 				if (!valid)
 					check(type, 'non-array descriptor use ${fn.name}');
 			}
-			for (binding in fn.debugBindings) {
-				if (fails(binding.value.type))
-					check(binding.value.type, 'debug binding ${fn.name}');
+			for (index in 0...body.bindingCount()) {
+				var value = body.bindingValue(index), type = body.valueType(value);
+				if (fails(type))
+					check(type, 'debug binding ${fn.name}');
 				if (anyDescriptors)
-					descriptorUse(binding.value, null);
+					descriptorUse(value, -1);
 			}
-			for (block in fn.blocks) {
-				for (located in block.instructions) {
-					var instruction = located.value,
-						out = IrOperands.output(instruction);
-					if (out != null && fails(out.type))
-						check(out.type, 'instruction output ${fn.name}');
-					for (inputIndex in 0...IrOperands.count(instruction)) {
-						var input = IrOperands.at(instruction, inputIndex);
-						if (fails(input.type))
-							check(input.type, 'instruction operand ${fn.name}');
-						if (anyDescriptors)
-							descriptorUse(input, instruction);
-					}
-					switch instruction {
-						case Phi(_, inputs):
-							for (input in inputs) {
-								if (fails(input.value.type))
-									check(input.value.type, 'phi input ${fn.name}');
-								if (anyDescriptors)
-									descriptorUse(input.value, null);
-							}
-						case MakeEnum(_, name, _, _) if (selected.exists(name)):
-							check(Enum(name), 'boxed constructor ${fn.name}');
-						default:
-					}
+			for (row in body.rows()) {
+				var opcode = body.opcode(row), out = body.output(row);
+				if (out.exists() && fails(body.valueType(out)))
+					check(body.valueType(out), 'instruction output ${fn.name}');
+				var use = opcode == IrOpcode.Phi || opcode.isTerminator() ? -1 : row;
+				for (index in 0...body.operandCount(row)) {
+					var input = body.operand(row, index), type = body.valueType(input);
+					if (fails(type))
+						check(type, (opcode == IrOpcode.Phi ? 'phi input ' : opcode.isTerminator()
+							? 'terminator ' : 'instruction operand ')
+							+ fn.name);
+					if (anyDescriptors)
+						descriptorUse(input, use);
 				}
-				if (block.terminator != null)
-					switch block.terminator.value {
-						case Return(value), Throw(value), Rethrow(value), Branch(value, _, _), Switch(value, _, _):
-							if (fails(value.type))
-								check(value.type, 'terminator ${fn.name}');
-							if (anyDescriptors)
-								descriptorUse(value, null);
-						default:
-					}
+				if (opcode == IrOpcode.MakeEnum && selected.exists(body.symbol(row).name))
+					check(Enum(body.symbol(row).name), 'boxed constructor ${fn.name}');
 			}
 		});
 	}
@@ -611,13 +589,9 @@ class IrVerifier {
 			&& (alignment & (alignment - 1)) == 0;
 
 	@:allow(compiler.ir.verify.IrVerifyProgram)
-	static function verifyFunction(fn:IrFunction, signatures:IrVerifyTable<{
-		arguments:Array<IrType>,
-		result:IrType,
-		kind:IrFunctionKind
-	}>,
-			objects:IrVerifyTable<IrObject>, interfaces:IrVerifyTable<IrInterface>, enums:IrVerifyTable<IrEnum>,
-			globals:IrVerifyTable<IrType>,
+	static function verifyFunction(fn:IrFunction, signatures:IrVerifyTable<IrSignature>,
+			objects:IrVerifyTable<IrObject>,
+			interfaces:IrVerifyTable<IrInterface>, enums:IrVerifyTable<IrEnum>, globals:IrVerifyTable<IrType>,
 			scalarFunctions:IrVerifyTable<Bool>, carrierSlots:IrVerifyTable<Bool>, physicalValues:IrVerifyTable<Bool>,
 			closureCasts:IrVerifyTable<String>):Void {
 		if (IrHlFrameStorage.isArea(fn.result))
@@ -633,136 +607,125 @@ class IrVerifier {
 				&& !StringTools.startsWith(fn.name, IrScalarArguments.PREFIX)
 				&& !(carrierSlots.exists(fn.name) && carrierSlots.get(fn.name) == true))
 				throw new InternalError("A value lane reference cannot cross an ordinary function boundary");
-		var graph = new IrGraph(fn), values = scratchValues;
-		IrReducibility.verify(fn, graph);
+		var body = fn.encodedBody(), graph = scratchGraph.reset(body), values = scratchValues;
+		verifyReducible(fn, graph);
 		values.reset();
 		// Lane references and result areas are rare. A function whose arguments and outputs have none of those types has no operand of
-		// those types either (an operand has the type of its definition, checked below), so the operand scans for them are skipped.
-		var lanes = false, areas = false, made = 0, limit = 0;
+		// those types either (an operand has the type of its definition), so the operand scans for them are skipped.
+		var lanes = false, areas = false;
 		for (argument in fn.arguments) {
 			lanes = lanes || IrValueLaneReference.isCarrier(argument.type);
 			areas = areas || IrHlFrameStorage.isArea(argument.type);
-			made++;
-			if (argument.id >= limit)
-				limit = argument.id + 1;
 		}
-		for (block in fn.blocks)
-			for (located in block.instructions) {
-				var produced = IrOperands.output(located.value);
-				if (produced != null) {
-					lanes = lanes || IrValueLaneReference.isCarrier(produced.type);
-					areas = areas || IrHlFrameStorage.isArea(produced.type);
-					made++;
-					if (produced.id >= limit)
-						limit = produced.id + 1;
-				}
+		for (row in body.rows()) {
+			var produced = body.output(row);
+			if (produced.exists()) {
+				var type = body.valueType(produced);
+				lanes = lanes || IrValueLaneReference.isCarrier(type);
+				areas = areas || IrHlFrameStorage.isArea(type);
 			}
-		for (binding in fn.debugBindings) {
-			made++;
-			if (binding.value.id >= limit)
-				limit = binding.value.id + 1;
 		}
-		// Every table indexed by value id is sized to the highest id, so ids stay near the count of values: a pass numbers new values
-		// from `IrFunction.nextValueId` (or `IrBuilder.freshValue`), and only the values it later drops leave gaps.
-		if (limit > SPARSE_VALUE_SLACK + SPARSE_VALUE_FACTOR * made)
-			throw new InternalError('IR function ${fn.name} numbers a value ${limit - 1} but names only $made values: '
-				+ 'value ids must be dense, numbered from IrFunction.nextValueId');
-		for (argument in fn.arguments)
-			values.define(argument, fn.blocks[0].id, -1);
+		var entry = body.blockId(0);
+		for (index in 0...body.argumentCount())
+			values.define(body.argument(index), entry, -1);
 		for (id in graph.order) {
-			var block = graph.block(id), ordinary = false;
-			for (position in 0...block.instructions.length) {
-				var instruction = block.instructions[position].value;
-				verifyScalarReferenceUse(instruction, scalarFunctions, carrierSlots, physicalValues, fn, signatures,
+			var block = graph.indexOf(id),
+				ordinary = false,
+				position = 0,
+				row = body.firstRow(block),
+				terminator = body.terminatorRow(block);
+			if (terminator < 0)
+				throw new InternalError('Reachable IR block $id has no terminator');
+			while (row >= 0) {
+				var opcode = body.opcode(row);
+				if (opcode.isTerminator() && row != terminator)
+					throw new InternalError('IR block $id has a terminator before its end');
+				verifyScalarReferenceUse(fn, body, row, scalarFunctions, carrierSlots, physicalValues, signatures,
 					closureCasts, lanes, areas);
-				switch instruction {
-					case Phi(_, _):
+				switch opcode {
+					case IrOpcode.Phi:
 						if (ordinary)
 							throw new InternalError("IR phis must precede ordinary instructions");
-					case BeginTry(_, _, _):
+					case IrOpcode.BeginTry:
 						ordinary = true;
-						if (position != block.instructions.length - 1)
+						if (body.nextRow(row) != terminator)
 							throw new InternalError("IR trap entry must end its block");
 					default:
 						ordinary = true;
 				}
-				var output = IrOperands.output(instruction);
-				if (output != null)
+				var output = body.output(row);
+				if (output.exists())
 					values.define(output, id, position);
+				position++;
+				row = body.nextRow(row);
 			}
-		}
-		// A binding whose value was dropped keeps its id, which no new value may take (`IrFunction.nextValueId`): the debugger would
-		// show the binding's local holding that other value.
-		for (binding in fn.debugBindings) {
-			var bound = binding.value;
-			if (values.exists(bound.id)
-				&& (values.nameOf(bound.id) != bound.name || !sameType(values.get(bound.id), bound.type)))
-				throw new InternalError('Debug binding ${binding.name} names value ${bound.id}, which is another value here');
 		}
 		for (id in graph.order) {
-			var block = graph.block(id);
-			for (position in 0...block.instructions.length) {
-				var instruction = block.instructions[position].value;
-				for (valueIndex in 0...IrOperands.count(instruction)) {
-					var value = IrOperands.at(instruction, valueIndex);
-					verifyUse(value, id, position, values, graph);
-				}
-				switch instruction {
-					case Phi(out, inputs):
-						var expected = graph.predecessorCount(id);
-						// A phi needs a predecessor to take each input from.
-						if (expected == 0 || inputs.length != expected)
-							throw new InternalError('Phi ${out.id} does not cover every predecessor');
-						for (position in 0...inputs.length) {
-							var input = inputs[position], repeated = false;
-							for (earlier in 0...position)
-								if (inputs[earlier].block == input.block)
-									repeated = true;
-							if (!graph.hasEdge(input.block, id) || repeated)
-								throw new InternalError('Invalid phi predecessor ${input.block}');
-							verifyUse(input.value, input.block, graph.block(input.block).instructions.length, values,
-								graph);
-							if (!sameType(input.value.type, out.type))
-								throw new InternalError('Wrong phi input type for ${out.id}: ${input.value.type} from block ${input.block}, phi ${out.type}');
-						}
-					default:
-				}
-				verifyInstruction(instruction, values, signatures, objects, interfaces, enums, globals);
+			var block = graph.indexOf(id), position = 0, row = body.firstRow(block);
+			while (row >= 0) {
+				if (body.opcode(row) == IrOpcode.Phi) {
+					var out = body.output(row), count = body.operandCount(row), expected = graph.predecessorCount(id);
+					// A phi needs a predecessor to take each input from.
+					if (expected == 0 || count != expected)
+						throw new InternalError('Phi $out does not cover every predecessor');
+					for (input in 0...count) {
+						var from = body.auxInt(row, input), repeated = false;
+						for (earlier in 0...input)
+							if (body.auxInt(row, earlier) == from)
+								repeated = true;
+						if (!hasEdge(graph, from, id) || repeated)
+							throw new InternalError('Invalid phi predecessor $from');
+						var value = body.operand(row, input);
+						// Used at the end of the block it comes from.
+						verifyUse(value, from, END_OF_BLOCK, values, graph);
+						if (!sameType(body.valueType(value), body.valueType(out)))
+							throw new InternalError('Wrong phi input type for $out: ${body.valueType(value)} from block $from, phi ${body.valueType(out)}');
+					}
+				} else
+					for (index in 0...body.operandCount(row))
+						verifyUse(body.operand(row, index), id, position, values, graph);
+				verifyRow(fn, body, row, signatures, objects, interfaces, enums, globals);
+				position++;
+				row = body.nextRow(row);
 			}
-			var terminator = block.terminator;
-			if (terminator == null)
-				throw new InternalError('Reachable IR block $id has no terminator');
-			switch terminator.value {
-				case Unreachable:
-				// No value and no successor: nothing to check beyond the block ending here.
-				case Return(value):
-					verifyUse(value, id, block.instructions.length, values, graph);
-					if (!sameType(value.type, fn.result))
-						throw new InternalError('Wrong return type in ${fn.name}');
-				case Throw(value), Rethrow(value):
-					verifyUse(value, id, block.instructions.length, values, graph);
-					if ((switch (value.type) {
-						case Dyn: false;
-						default: true;
-					}))
-						throw new InternalError("IR throw value is not Dyn");
-				case Branch(condition, _, _):
-					verifyUse(condition, id, block.instructions.length, values, graph);
-					if ((switch (condition.type) {
-						case Bool: false;
-						default: true;
-					}))
-						throw new InternalError("IR branch condition is not Bool");
-				case Switch(value, targets, _):
-					verifyUse(value, id, block.instructions.length, values, graph);
-					if ((switch (value.type) {
-						case I32: false;
-						default: true;
-					}))
-						throw new InternalError("IR switch value is not I32");
-					if (targets.length == 0)
-						throw new InternalError("IR switch has no targets");
-				case Jump(_):
+		}
+	}
+
+	/** A use position after every row of its block: a phi input is used on the edge out of the block it comes from. */
+	static inline final END_OF_BLOCK = 0x3fffffff;
+
+	static function hasEdge(graph:IrBodyGraph, from:Int, to:Int):Bool {
+		if (!graph.isReachable(from))
+			return false;
+		for (index in 0...graph.successorCount(from))
+			if (graph.successor(from, index) == to)
+				return true;
+		return false;
+	}
+
+	/**
+	 * Rejects irreducible control flow: a cycle that can be entered other than through its header. The SSA construction
+	 * (`IrSsaVariables`, after Braun et al.) is minimal only on reducible graphs and has no minimization for the others, and
+	 * Haxe's structured control flow never makes one, so one here means a lowering went wrong (`DIRECT_SSA.md`).
+	 *
+	 * In reverse postorder, an edge whose target is not later than its source is a retreating edge, one that closes a cycle; the
+	 * graph is reducible exactly when every such edge's target dominates its source, which makes the target the cycle's header.
+	 */
+	static function verifyReducible(fn:IrFunction, graph:IrBodyGraph):Void {
+		var order = graph.order, rank:Array<Int> = [];
+		for (index in 0...order.length) {
+			var id = order[index];
+			if (id >= rank.length)
+				rank.resize(id + 1);
+			rank[id] = index;
+		}
+		for (index in 0...order.length) {
+			var from = order[index];
+			for (edge in 0...graph.successorCount(from)) {
+				var to = graph.successor(from, edge);
+				if (rank[to] <= index && !graph.dominates(to, from))
+					throw new InternalError('IR function ${fn.name} has irreducible control flow: '
+						+ 'the edge from block $from to block $to closes a cycle that block $to does not head');
 			}
 		}
 	}
@@ -790,12 +753,8 @@ class IrVerifier {
 		};
 
 	/** A generated adapter may cast its erased receiver only at its declared semantic signature. */
-	static function isGeneratedClosureAdapterCast(fn:IrFunction, output:IrValue, input:IrValue,
-			signatures:IrVerifyTable<{
-				arguments:Array<IrType>,
-				result:IrType,
-				kind:IrFunctionKind
-			}>, closureCasts:IrVerifyTable<String>):Bool {
+	static function isGeneratedClosureAdapterCast(fn:IrFunction, body:IrBody, output:IrValueId, input:IrValueId,
+			signatures:IrVerifyTable<IrSignature>, closureCasts:IrVerifyTable<String>):Bool {
 		var source:IrType, target:IrType;
 		switch fn.kind {
 			case ClosureAdapter(s, t):
@@ -804,10 +763,10 @@ class IrVerifier {
 			default:
 				return false;
 		}
-		if (!sameType(input.type, Dyn)
+		if (!sameType(body.valueType(input), Dyn)
 			|| fn.arguments.length == 0
 			|| !sameType(fn.arguments[0].type, Dyn)
-			|| !sameType(output.type, source))
+			|| !sameType(body.valueType(output), source))
 			return false;
 		var actualTarget:IrType = Function([for (index in 1...fn.arguments.length) fn.arguments[index].type],
 			fn.result);
@@ -822,22 +781,14 @@ class IrVerifier {
 			|| !sameType(castSignature.arguments[0], Dyn)
 			|| !sameType(castSignature.result, Dyn))
 			return false;
-		for (block in fn.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case CallClosure(_, closure, _) if (closure.id == output.id):
-						return true;
-					default:
-				}
+		for (row in body.rows())
+			if (body.opcode(row) == IrOpcode.CallClosure && body.operand(row, 0) == output)
+				return true;
 		return false;
 	}
 
-	static function isGeneratedClosureAdapterValue(fn:IrFunction, value:IrValue,
-			signatures:IrVerifyTable<{
-				arguments:Array<IrType>,
-				result:IrType,
-				kind:IrFunctionKind
-			}>):Bool {
+	static function isGeneratedClosureAdapterValue(fn:IrFunction, body:IrBody, value:IrValueId,
+			signatures:IrVerifyTable<IrSignature>):Bool {
 		var target:IrType;
 		switch fn.kind {
 			case ClosureCast(t):
@@ -848,7 +799,7 @@ class IrVerifier {
 		if (fn.arguments.length != 1
 			|| !sameType(fn.arguments[0].type, Dyn)
 			|| !sameType(fn.result, Dyn)
-			|| !sameType(target, value.type))
+			|| !sameType(target, body.valueType(value)))
 			return false;
 		var targetArguments = switch target {
 			case Function(arguments, _): arguments;
@@ -857,787 +808,652 @@ class IrVerifier {
 			case Function(_, result): result;
 			default: return false;
 		};
-		for (block in fn.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case InstanceClosure(output, name,
-						receiver) if (output.id == value.id && receiver.id == fn.arguments[0].id):
-						var adapter = signatures.get(name.name);
-						if (adapter == null
-							|| adapter.arguments.length != targetArguments.length + 1
-							|| !sameType(adapter.arguments[0], Dyn)
-							|| !sameType(adapter.result, targetResult))
-							continue;
-						var validKind = switch adapter.kind {
-							case ClosureAdapter(_, t), ClosureVarargs(t): sameType(t, target);
-							default: false;
-						};
-						if (!validKind)
-							continue;
-						var matches = true;
-						for (index in 0...targetArguments.length)
-							if (!sameType(adapter.arguments[index + 1], targetArguments[index]))
-								matches = false;
-						if (matches)
-							return true;
-					default:
-				}
+		var receiver = body.argument(0);
+		for (row in body.rows()) {
+			if (body.opcode(row) != IrOpcode.InstanceClosure || body.output(row) != value
+				|| body.operand(row, 0) != receiver)
+				continue;
+			var adapter = signatures.get(body.symbol(row).name);
+			if (adapter == null
+				|| adapter.arguments.length != targetArguments.length + 1
+				|| !sameType(adapter.arguments[0], Dyn)
+				|| !sameType(adapter.result, targetResult))
+				continue;
+			var validKind = switch adapter.kind {
+				case ClosureAdapter(_, t), ClosureVarargs(t): sameType(t, target);
+				default: false;
+			};
+			if (!validKind)
+				continue;
+			var matches = true;
+			for (index in 0...targetArguments.length)
+				if (!sameType(adapter.arguments[index + 1], targetArguments[index]))
+					matches = false;
+			if (matches)
+				return true;
+		}
 		return false;
 	}
 
-	static function verifyScalarReferenceUse(instruction:IrInstruction, scalarFunctions:IrVerifyTable<Bool>,
-			carrierSlots:IrVerifyTable<Bool>,
-			physicalValues:IrVerifyTable<Bool>, fn:IrFunction, signatures:IrVerifyTable<{
-				arguments:Array<IrType>,
-				result:IrType,
-				kind:IrFunctionKind
-			}>, closureCasts:IrVerifyTable<String>, lanes:Bool, areas:Bool):Void {
-		switch instruction {
-			case ToDyn(output, value)
-				if (sameType(output.type, Dyn)
-				&& !IrValueLaneReference.isCarrier(value.type)
-				&& requiresLogicalValueAdapter(value.type, physicalValues)
-				&& !isGeneratedClosureAdapterValue(fn, value, signatures)):
-				throw new InternalError("Inline value storage requires a logical Dynamic adapter");
-			case SafeCast(output, value)
-				if (sameType(output.type, Dyn)
-				&& !IrValueLaneReference.isCarrier(value.type)
-				&& requiresLogicalValueAdapter(value.type, physicalValues)
-				|| sameType(value.type, Dyn)
-				&& !IrValueLaneReference.isCarrier(output.type)
-				&& requiresLogicalValueAdapter(output.type, physicalValues)
-				&& !isGeneratedClosureAdapterCast(fn, output, value, signatures, closureCasts)):
-				throw new InternalError("Inline value storage requires a logical cast adapter");
-			default:
-		}
+	/** The name a call row calls, or null for another row. */
+	static inline function calleeOf(body:IrBody, row:Int):Null<String>
+		return body.opcode(row) == IrOpcode.Call ? body.symbol(row).name : null;
 
-		switch instruction {
-			case StaticClosure(output, name), InstanceClosure(output, name, _)
-				if (IrScalarArguments.isPrivateClosureType(output.type) && !scalarFunctions.exists(name.name)):
-				throw new InternalError("A scalar closure must target a verified scalar function");
-			case ToDyn(_, value) if (IrScalarArguments.isPrivateClosureType(value.type)):
-				throw new InternalError("A scalar closure cannot cross a Dynamic boundary without an adapter");
-			case SafeCast(output, value) if (IrScalarArguments.isPrivateClosureType(output.type)
-				|| IrScalarArguments.isPrivateClosureType(value.type)):
-				throw new InternalError("A scalar closure cannot cross a cast boundary without an adapter");
+	static function verifyScalarReferenceUse(fn:IrFunction, body:IrBody, row:Int, scalarFunctions:IrVerifyTable<Bool>,
+			carrierSlots:IrVerifyTable<Bool>, physicalValues:IrVerifyTable<Bool>, signatures:IrVerifyTable<IrSignature>,
+			closureCasts:IrVerifyTable<String>, lanes:Bool, areas:Bool):Void {
+		var opcode = body.opcode(row), output = body.output(row);
+		switch opcode {
+			case IrOpcode.ToDyn:
+				var value = body.operand(row, 0), valueType = body.valueType(value);
+				if (sameType(body.valueType(output), Dyn)
+					&& !IrValueLaneReference.isCarrier(valueType)
+					&& requiresLogicalValueAdapter(valueType, physicalValues)
+					&& !isGeneratedClosureAdapterValue(fn, body, value, signatures))
+					throw new InternalError("Inline value storage requires a logical Dynamic adapter");
+				if (IrScalarArguments.isPrivateClosureType(valueType))
+					throw new InternalError("A scalar closure cannot cross a Dynamic boundary without an adapter");
+			case IrOpcode.SafeCast:
+				var value = body.operand(row, 0),
+					valueType = body.valueType(value),
+					outputType = body.valueType(output);
+				if (sameType(outputType, Dyn)
+					&& !IrValueLaneReference.isCarrier(valueType)
+					&& requiresLogicalValueAdapter(valueType, physicalValues)
+					|| sameType(valueType, Dyn)
+					&& !IrValueLaneReference.isCarrier(outputType)
+					&& requiresLogicalValueAdapter(outputType, physicalValues)
+					&& !isGeneratedClosureAdapterCast(fn, body, output, value, signatures, closureCasts))
+					throw new InternalError("Inline value storage requires a logical cast adapter");
+				if (IrScalarArguments.isPrivateClosureType(outputType)
+					|| IrScalarArguments.isPrivateClosureType(valueType))
+					throw new InternalError("A scalar closure cannot cross a cast boundary without an adapter");
+			case IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
+				if (IrScalarArguments.isPrivateClosureType(body.valueType(output))
+					&& !scalarFunctions.exists(body.symbol(row).name))
+					throw new InternalError("A scalar closure must target a verified scalar function");
 			default:
 		}
-		var output = IrOperands.output(instruction);
-		if (output != null && IrValueLaneReference.isCarrier(output.type))
-			switch instruction {
-				case Call(_, name,
-					_) if (name.name == IrValueLaneReference.PACK || name.name == IrValueLaneReference.READ):
-				case ConstNull(_), FieldGet(_, _, _), Phi(_, _):
-				case Call(_, name,
-					_) if (name.name == IrHlFrameStorage.AREA_LOAD
-					|| carrierSlots.exists(name.name) && carrierSlots.get(name.name) == false):
-				default:
-					throw new InternalError("Only a value lane operation can create a lane reference");
-			}
-		if (lanes)
-			for (inputIndex in 0...IrOperands.count(instruction)) {
-				var input = IrOperands.at(instruction, inputIndex);
-				if (IrValueLaneReference.isCarrier(input.type))
-					switch instruction {
-						case FieldSet(_, _, value) if (value.id == input.id):
-						case Phi(_, _):
-						case Call(_, name, _) if (scalarFunctions.exists(name.name) || carrierSlots.exists(name.name)
-							&& carrierSlots.get(name.name) == true):
-						case Call(_, name, args)
-							if (name.name == IrHlFrameStorage.AREA_STORE && args.length == 3 && args[2].id == input.id):
-						case CallClosure(_, closure, args)
-							if (IrScalarArguments.isPrivateClosureType(closure.type)
-							&& scalarClosureArgument(closure.type, args, input)):
-						case Call(_, name, args) if (name.name == IrValueLaneReference.UNPACK && args.length == 1
-							&& args[0].id == input.id):
-						case Call(_, name,
-							args) if (name.name == IrValueLaneReference.WRITE && args.length == 4
-							&& args[3].id == input.id):
-						default:
-							throw new InternalError("A value lane reference cannot escape its operation");
-					}
-			}
-		if (output != null && IrHlFrameStorage.isArea(output.type))
-			switch instruction {
-				case Call(_, name, args) if (name.name == IrHlFrameStorage.RESULT_AREA && args.length == 1):
-				default:
-					throw new InternalError("Only a result area operation can create a result area");
-			}
-		if (areas)
-			for (inputIndex in 0...IrOperands.count(instruction)) {
-				var input = IrOperands.at(instruction, inputIndex);
-				if (IrHlFrameStorage.isArea(input.type))
-					switch instruction {
-						case Call(_, name, args)
-							if ((name.name == IrHlFrameStorage.AREA_LOAD && args.length == 2
-							|| name.name == IrHlFrameStorage.AREA_STORE && args.length == 3)
-							&& args[0].id == input.id):
-						case Call(_, name, _) if (scalarFunctions.exists(name.name)):
-						case CallClosure(_, closure, args) if (scalarClosureArgument(closure.type, args, input)):
-						default:
-							throw new InternalError("A result area cannot escape its call");
-					}
-			}
-		switch instruction {
-			case Phi(_, inputs):
-				for (input in inputs)
-					if (IrHlFrameStorage.isArea(input.value.type))
-						throw new InternalError("A result area cannot be merged");
-			default:
+		var callee = calleeOf(body, row), count = body.operandCount(row);
+		if (output.exists() && IrValueLaneReference.isCarrier(body.valueType(output))) {
+			var made = switch opcode {
+				case IrOpcode.ConstNull, IrOpcode.FieldGet, IrOpcode.Phi: true;
+				case IrOpcode.Call:
+					callee == IrValueLaneReference.PACK || callee == IrValueLaneReference.READ
+						|| callee == IrHlFrameStorage.AREA_LOAD
+						|| carrierSlots.exists(callee) && carrierSlots.get(callee) == false;
+				default: false;
+			};
+			if (!made)
+				throw new InternalError("Only a value lane operation can create a lane reference");
 		}
+		// A terminator's operand leaves the function or picks a successor: the signature checks cover it.
+		var scanned = !opcode.isTerminator();
+		if (lanes && scanned && opcode != IrOpcode.Phi)
+			for (index in 0...count)
+				if (IrValueLaneReference.isCarrier(body.valueType(body.operand(row, index)))) {
+					var allowed = switch opcode {
+						case IrOpcode.FieldSet: index == 1;
+						case IrOpcode.Call:
+							scalarFunctions.exists(callee)
+								|| carrierSlots.exists(callee) && carrierSlots.get(callee) == true
+								|| callee == IrHlFrameStorage.AREA_STORE && count == 3 && index == 2
+								|| callee == IrValueLaneReference.UNPACK && count == 1
+								|| callee == IrValueLaneReference.WRITE && count == 4 && index == 3;
+						case IrOpcode.CallClosure:
+							var closureType = body.valueType(body.operand(row, 0));
+							index > 0 && IrScalarArguments.isPrivateClosureType(closureType)
+								&& scalarClosureArgument(closureType, body, row, index);
+						default: false;
+					};
+					if (!allowed)
+						throw new InternalError("A value lane reference cannot escape its operation");
+				}
+		if (output.exists() && IrHlFrameStorage.isArea(body.valueType(output))
+			&& !(callee == IrHlFrameStorage.RESULT_AREA && count == 1))
+			throw new InternalError("Only a result area operation can create a result area");
+		if (areas && scanned)
+			for (index in 0...count)
+				if (IrHlFrameStorage.isArea(body.valueType(body.operand(row, index)))) {
+					var allowed = switch opcode {
+						case IrOpcode.Phi:
+							throw new InternalError("A result area cannot be merged");
+						case IrOpcode.Call:
+							(callee == IrHlFrameStorage.AREA_LOAD && count == 2 || callee == IrHlFrameStorage.AREA_STORE
+								&& count == 3) && index == 0
+								|| scalarFunctions.exists(callee);
+						case IrOpcode.CallClosure:
+							index > 0 && scalarClosureArgument(body.valueType(body.operand(row, 0)), body, row, index);
+						default: false;
+					};
+					if (!allowed)
+						throw new InternalError("A result area cannot escape its call");
+				}
 	}
 
-	static function scalarClosureArgument(type:IrType, arguments:Array<IrValue>, input:IrValue):Bool
+	/** Whether operand `index` of closure call `row` is an argument the closure's type `type` takes at its type. */
+	static function scalarClosureArgument(type:IrType, body:IrBody, row:Int, index:Int):Bool
 		return switch type {
 			case Function(expected, _):
-				var found = false;
-				for (index in 0...arguments.length)
-					if (arguments[index].id == input.id && index < expected.length
-						&& sameType(expected[index], input.type))
+				var argument = body.operand(row, index), found = false;
+				for (other in 1...body.operandCount(row))
+					if (body.operand(row, other) == argument && other - 1 < expected.length
+						&& sameType(expected[other - 1], body.valueType(argument)))
 						found = true;
 				found;
 			default: false;
 		};
 
-	static function verifyUse(value:IrValue, block:Int, position:Int, values:IrVerifyValues, graph:IrGraph):Void {
-		require(values, value);
-		if (!values.exists(value.id))
-			throw new InternalError('Unknown IR definition ${value.id}');
-		var definitionBlock = values.blockOf(value.id),
-			definitionPosition = values.positionOf(value.id);
+	static function verifyUse(value:IrValueId, block:Int, position:Int, values:IrVerifyValues, graph:IrBodyGraph):Void {
+		if (!values.exists(value))
+			throw new InternalError('Unknown IR definition $value');
+		var definitionBlock = values.blockOf(value),
+			definitionPosition = values.positionOf(value);
 		if (definitionBlock == block ? definitionPosition >= position : !graph.dominates(definitionBlock, block))
-			throw new InternalError('IR value ${value.id} does not dominate its use in block $block');
+			throw new InternalError('IR value $value does not dominate its use in block $block');
 	}
 
-	static function verifyInstruction(instruction:IrInstruction, values:IrVerifyValues,
-			signatures:IrVerifyTable<{arguments:Array<IrType>, result:IrType, kind:IrFunctionKind}>,
-			objects:IrVerifyTable<IrObject>,
-			interfaces:IrVerifyTable<IrInterface>, enums:IrVerifyTable<IrEnum>, globals:IrVerifyTable<IrType>):Void
-		switch instruction {
-			case Phi(_, _):
-			case ConstVoid(out):
-				expect(out, Void);
-			case ConstInt(out, _):
-				switch out.type {
+	static function verifyRow(fn:IrFunction, body:IrBody, row:Int, signatures:IrVerifyTable<IrSignature>,
+			objects:IrVerifyTable<IrObject>, interfaces:IrVerifyTable<IrInterface>, enums:IrVerifyTable<IrEnum>,
+			globals:IrVerifyTable<IrType>):Void {
+		var opcode = body.opcode(row), out = body.output(row), outType = out.exists() ? body.valueType(out) : Void;
+		switch opcode {
+			case IrOpcode.Phi:
+			case IrOpcode.ConstVoid:
+				expect(body, out, Void);
+			case IrOpcode.ConstInt:
+				switch outType {
 					case I32, I64:
-					default: throw new InternalError('IR integer constant ${out.id} must produce I32 or I64');
+					default: throw new InternalError('IR integer constant $out must produce I32 or I64');
 				}
-			case ConstFloat(out, _):
-				if ((switch (out.type) {
-					case F64: false;
-					default: true;
-				}) && (switch (out.type) {
-					case F32: false;
-					default: true;
-				}))
-					throw new InternalError('IR float constant ${out.id} must produce F32 or F64');
-			case ConstString(out, _):
-				expect(out, Bytes);
-			case StaticDataAddress(out, bytes):
-				expect(out, I32);
-				if (bytes.length == 0 || (bytes.length & 3) != 0)
+			case IrOpcode.ConstFloat:
+				switch outType {
+					case F32, F64:
+					default: throw new InternalError('IR float constant $out must produce F32 or F64');
+				}
+			case IrOpcode.ConstString:
+				expect(body, out, Bytes);
+			case IrOpcode.StaticDataAddress:
+				expect(body, out, I32);
+				var length = body.auxInt(row, 0);
+				if (length == 0 || (length & 3) != 0)
 					throw new InternalError("IR static data must contain complete 32-bit words");
-				for (byte in bytes)
+				for (index in 0...length) {
+					var byte = body.auxInt(row, 1 + index);
 					if (byte < 0 || byte > 255)
 						throw new InternalError("IR static data contains a value outside the byte range");
-			case PointerOffset(out, pointer, byteOffset):
-				require(values, pointer);
-				require(values, byteOffset);
-				expect(pointer, RawPtr);
-				expect(byteOffset, I32);
-				expect(out, RawPtr);
-			case MemoryLoad(_, pointer, size, _):
-				require(values, pointer);
-				expect(pointer, RawPtr);
+				}
+			case IrOpcode.PointerOffset:
+				expect(body, body.operand(row, 0), RawPtr);
+				expect(body, body.operand(row, 1), I32);
+				expect(body, out, RawPtr);
+			case IrOpcode.MemoryLoad:
+				expect(body, body.operand(row, 0), RawPtr);
+				var size = body.aux(row) >> 1;
 				if (size != 1 && size != 2 && size != 4 && size != 8)
 					throw new InternalError('Unsupported IR memory load size $size');
-			case MemoryStore(pointer, value, size):
-				require(values, pointer);
-				require(values, value);
-				expect(pointer, RawPtr);
+			case IrOpcode.MemoryStore:
+				expect(body, body.operand(row, 0), RawPtr);
+				var size = body.aux(row);
 				if (size != 1 && size != 2 && size != 4 && size != 8)
 					throw new InternalError('Unsupported IR memory store size $size');
-			case ConstBool(out, _):
-				expect(out, Bool);
-			case ConstNull(out):
-				switch out.type {
+			case IrOpcode.ConstBool:
+				expect(body, out, Bool);
+			case IrOpcode.ConstNull:
+				switch outType {
 					case Obj(name) if (StringTools.startsWith(name, IrInlineEnumLayout.VALUE_PREFIX)):
 						var declaration = enums.get(name.substr(IrInlineEnumLayout.VALUE_PREFIX.length));
 						if (declaration != null && declaration.inlineStorage == name)
 							throw new InternalError("IR inline enum null must use a tag-zero packet");
 					default:
 				}
-				if (!isReference(out.type) && !(switch out.type {
+				if (!isReference(outType) && !(switch outType {
 					case EnumTag(_): true;
 					default: false;
 				}))
 					throw new InternalError('IR null constant must produce a reference value');
-			case TypeValue(out, _):
-				expect(out, TypeRef);
-			case ToDyn(out, value):
-				require(values, value);
+			case IrOpcode.TypeValue:
+				expect(body, out, TypeRef);
+			case IrOpcode.ToDyn:
+				var valueType = body.valueType(body.operand(row, 0)), nullable = nullableOf(outType);
 				// Boxing a primitive may keep it on record as a nullable of its own type.
-				if ((switch (out.type) {
-					case Dyn: false;
-					default: true;
-				}) && !(nullableOf(out.type) != null && sameType(nullableOf(out.type), value.type)))
+				if (!sameType(outType, Dyn) && !(nullable != null && sameType(nullable, valueType)))
 					throw new InternalError('IR dynamic conversion must produce Dyn or the nullable of its input');
-			case IntToFloat(out, value):
-				require(values, value);
-				if ((switch (value.type) {
-					case I32: false;
-					default: true;
-				}) || (switch (out.type) {
-					case F64: false;
-					default: true;
-				}))
+			case IrOpcode.IntToFloat:
+				if (!sameType(body.valueType(body.operand(row, 0)), I32) || !sameType(outType, F64))
 					throw new InternalError("IR Int-to-Float conversion requires I32 input and F64 output");
-			case IntToInt64(out, value):
-				require(values, value);
-				if ((switch (value.type) {
-					case I32: false;
-					default: true;
-				}) || (switch (out.type) {
-					case I64: false;
-					default: true;
-				}))
+			case IrOpcode.IntToInt64:
+				if (!sameType(body.valueType(body.operand(row, 0)), I32) || !sameType(outType, I64))
 					throw new InternalError("IR Int-to-Int64 conversion requires I32 input and I64 output");
-			case Int64ToInt(out, value):
-				require(values, value);
-				if (!sameType(value.type, I64) || !sameType(out.type, I32))
+			case IrOpcode.Int64ToInt:
+				if (!sameType(body.valueType(body.operand(row, 0)), I64) || !sameType(outType, I32))
 					throw new InternalError("IR Int64-to-Int conversion requires I64 input and I32 output");
-			case Int64ToFloat(out, value):
-				require(values, value);
-				if (!sameType(value.type, I64) || !sameType(out.type, F64))
+			case IrOpcode.Int64ToFloat:
+				if (!sameType(body.valueType(body.operand(row, 0)), I64) || !sameType(outType, F64))
 					throw new InternalError("IR Int64-to-Float conversion requires I64 input and F64 output");
-			case FloatToInt(out, value):
-				require(values, value);
-				if ((switch (value.type) {
-					case F64: false;
-					default: true;
-				}) || (switch (out.type) {
-					case I32: false;
-					default: true;
-				}))
+			case IrOpcode.FloatToInt:
+				if (!sameType(body.valueType(body.operand(row, 0)), F64) || !sameType(outType, I32))
 					throw new InternalError("IR Float-to-Int conversion requires F64 input and I32 output");
-			case FloatToFloat(out, value):
-				require(values, value);
-				if (!(((switch (value.type) {
-					case F64: true;
-					default: false;
-				}) && (switch (out.type) {
-					case F32: true;
-					default: false;
-				})) || ((switch (value.type) {
-					case F32: true;
-					default: false;
-				}) && (switch (out.type) {
-					case F64: true;
-					default: false;
-				}))))
+			case IrOpcode.FloatToFloat:
+				var valueType = body.valueType(body.operand(row, 0));
+				if (!(sameType(valueType, F64) && sameType(outType, F32) || sameType(valueType, F32)
+					&& sameType(outType, F64)))
 					throw new InternalError("IR Float-to-Float conversion requires F64/F32 or F32/F64 types");
-			case SafeCast(_, value):
-				require(values, value);
-				if (!IrTypeTools.isDynamic(value.type))
+			case IrOpcode.SafeCast:
+				if (!IrTypeTools.isDynamic(body.valueType(body.operand(row, 0))))
 					throw new InternalError('IR safe cast source must be Dyn or a nullable primitive');
-			case BeginTry(_, _, _):
-			case EndTry(_, _):
-			case Catch(out):
-				if ((switch (out.type) {
-					case Dyn: false;
-					default: true;
-				}))
+			case IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Jump, IrOpcode.Unreachable:
+			case IrOpcode.Catch:
+				if (!sameType(outType, Dyn))
 					throw new InternalError('IR catch value must be Dyn');
-			case GlobalGet(out, name):
+			case IrOpcode.GlobalGet:
+				var name = body.symbol(row).name;
 				if (!globals.exists(name))
 					throw new InternalError('Unknown IR static field "$name"');
 				var type = globals.get(name);
-				if (!sameType(out.type, type))
-					throw new InternalError('Mismatched IR static field "$name" (declared=${Std.string(type)}, actual=${Std.string(out.type)})');
-			case TypeDescriptor(out, declaration):
-				if (!sameType(out.type, Obj(compiler.core.StdlibNames.TYPE_DESCRIPTOR)))
-					throw new InternalError('IR type descriptor of "$declaration" must be Obj(${compiler.core.StdlibNames.TYPE_DESCRIPTOR})');
-			case GlobalSet(name, value):
+				if (!sameType(outType, type))
+					throw new InternalError('Mismatched IR static field "$name" (declared=${Std.string(type)}, actual=${Std.string(outType)})');
+			case IrOpcode.TypeDescriptor:
+				if (!sameType(outType, Obj(compiler.core.StdlibNames.TYPE_DESCRIPTOR)))
+					throw new InternalError('IR type descriptor of "${body.symbol(row).name}" must be Obj(${compiler.core.StdlibNames.TYPE_DESCRIPTOR})');
+			case IrOpcode.GlobalSet:
+				var name = body.symbol(row).name;
 				if (!globals.exists(name))
 					throw new InternalError('Unknown IR static field "$name"');
-				var type = globals.get(name);
-				if (!sameType(value.type, type))
-					throw new InternalError('Mismatched IR static field "$name" (declared=${Std.string(type)}, actual=${Std.string(value.type)})');
-				require(values, value);
-			case Add(out, a, b), Sub(out, a, b), Mul(out, a, b), Div(out, a, b):
-				if (!sameType(out.type, a.type)
-					|| !sameType(a.type, b.type)
-					|| (!sameType(a.type, I32) && !sameType(a.type, I64) && !sameType(a.type, F32)
-					&& !sameType(a.type, F64)))
+				var type = globals.get(name), valueType = body.valueType(body.operand(row, 0));
+				if (!sameType(valueType, type))
+					throw new InternalError('Mismatched IR static field "$name" (declared=${Std.string(type)}, actual=${Std.string(valueType)})');
+			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div:
+				var a = body.valueType(body.operand(row, 0)), b = body.valueType(body.operand(row, 1));
+				if (!sameType(outType, a) || !sameType(a, b)
+					|| (!sameType(a, I32) && !sameType(a, I64) && !sameType(a, F32) && !sameType(a, F64)))
 					throw new InternalError("IR arithmetic requires matching numeric values");
-				require(values, a);
-				require(values, b);
-			case Mod(out, a, b):
-				if (!sameType(out.type, a.type) || !sameType(a.type, b.type) || ((switch (a.type) {
-					case I32: false;
-					default: true;
-				}) && (switch (a.type) {
-					case I64: false;
-					default: true;
-				})))
+			case IrOpcode.Mod:
+				var a = body.valueType(body.operand(row, 0)), b = body.valueType(body.operand(row, 1));
+				if (!sameType(outType, a) || !sameType(a, b) || !isInteger(a))
 					throw new InternalError("IR modulo requires matching integer values");
-				require(values, a);
-				require(values, b);
-			case BitAnd(out, a, b), BitXor(out, a, b), BitOr(out, a, b):
-				if (!sameType(out.type, a.type) || !sameType(a.type, b.type) || ((switch (a.type) {
-					case I32: false;
-					default: true;
-				}) && (switch (a.type) {
-					case I64: false;
-					default: true;
-				})))
+			case IrOpcode.BitAnd, IrOpcode.BitXor, IrOpcode.BitOr:
+				var a = body.valueType(body.operand(row, 0)), b = body.valueType(body.operand(row, 1));
+				if (!sameType(outType, a) || !sameType(a, b) || !isInteger(a))
 					throw new InternalError("IR bitwise operation requires matching integer values");
-				require(values, a);
-				require(values, b);
-			case ShiftLeft(out, a, b), ShiftRight(out, a, b), UnsignedShiftRight(out, a, b):
-				if (!sameType(out.type, a.type) || ((switch (a.type) {
-					case I32: false;
-					default: true;
-				}) && (switch (a.type) {
-					case I64: false;
-					default: true;
-				})) || (switch (b.type) {
-					case I32: false;
-					default: true;
-				}))
+			case IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight:
+				var a = body.valueType(body.operand(row, 0)), b = body.valueType(body.operand(row, 1));
+				if (!sameType(outType, a) || !isInteger(a) || !sameType(b, I32))
 					throw new InternalError("IR shift requires an Int or Int64 value and an Int count");
-				require(values, a);
-				require(values, b);
-			case Less(out, a, b), LessEqual(out, a, b):
-				expect(out, Bool);
-				if (!sameType(a.type, b.type) || ((switch (a.type) {
-					case I32: false;
-					default: true;
-				}) && (switch (a.type) {
-					case I64: false;
-					default: true;
-				}) && (switch (a.type) {
-					case F32: false;
-					default: true;
-				}) && (switch (a.type) {
-					case F64: false;
-					default: true;
-				})))
+			case IrOpcode.Less, IrOpcode.LessEqual:
+				expect(body, out, Bool);
+				var a = body.valueType(body.operand(row, 0)), b = body.valueType(body.operand(row, 1));
+				if (!sameType(a, b) || (!isInteger(a) && !sameType(a, F32) && !sameType(a, F64)))
 					throw new InternalError('IR ordered comparison requires matching numeric values');
-				require(values, a);
-				require(values, b);
-			case UnsignedLess(out, a, b), UnsignedLessEqual(out, a, b):
-				expect(out, Bool);
-				if (!sameType(a.type, b.type) || (!sameType(a.type, I32) && !sameType(a.type, I64)))
+			case IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual:
+				expect(body, out, Bool);
+				var a = body.valueType(body.operand(row, 0)), b = body.valueType(body.operand(row, 1));
+				if (!sameType(a, b) || !isInteger(a))
 					throw new InternalError("IR unsigned comparison requires matching integer values");
-				require(values, a);
-				require(values, b);
-			case UnsignedDiv(out, a, b), UnsignedMod(out, a, b):
-				if (!sameType(out.type, a.type) || !sameType(a.type, b.type)
-					|| (!sameType(a.type, I32) && !sameType(a.type, I64)))
+			case IrOpcode.UnsignedDiv, IrOpcode.UnsignedMod:
+				var a = body.valueType(body.operand(row, 0)), b = body.valueType(body.operand(row, 1));
+				if (!sameType(outType, a) || !sameType(a, b) || !isInteger(a))
 					throw new InternalError("IR unsigned division requires matching integer values");
-				require(values, a);
-				require(values, b);
-			case UnsignedToFloat(out, value):
-				require(values, value);
-				if ((!sameType(value.type, I32) && !sameType(value.type, I64)) || !sameType(out.type, F64))
+			case IrOpcode.UnsignedToFloat:
+				if (!isInteger(body.valueType(body.operand(row, 0))) || !sameType(outType, F64))
 					throw new InternalError("IR unsigned-to-Float conversion requires an integer input and F64 output");
-			case Equal(out, a, b):
-				expect(out, Bool);
-				require(values, a);
-				require(values, b);
-				if (!sameType(a.type, b.type)
-					|| (!sameType(a.type, I32) && !sameType(a.type, I64) && !sameType(a.type, F32)
-					&& !sameType(a.type, F64) && !sameType(a.type, Bool)
-					&& !isReference(a.type) && !(switch a.type {
+			case IrOpcode.Equal:
+				expect(body, out, Bool);
+				var a = body.valueType(body.operand(row, 0)), b = body.valueType(body.operand(row, 1));
+				if (!sameType(a, b)
+					|| (!isInteger(a) && !sameType(a, F32) && !sameType(a, F64) && !sameType(a, Bool) && !isReference(a)
+					&& !(switch a {
 						case EnumTag(_): true;
 						default: false;
 					})))
 						throw new InternalError('IR equality requires matching primitive or reference values');
-			case Intrinsic(out, operation, args):
-				if (args.length != 1)
+			case IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView, IrOpcode.EnumTagBox, IrOpcode.EnumTagUnbox,
+				IrOpcode.InlineEnumBox, IrOpcode.InlineEnumUnbox:
+				if (body.operandCount(row) != 1)
 					throw new InternalError("IR enum Dynamic intrinsic requires one argument");
-				require(values, args[0]);
-				switch operation {
-					case EnumDynamicBox(type):
-						switch type {
-							case Enum(_):
-							default: throw new InternalError("IR enum Dynamic box requires an enum type");
-						}
-						if (!sameType(args[0].type, type)
-							|| !sameType(out.type, Dyn))
-							throw new InternalError("Invalid IR enum Dynamic box signature");
-					case EnumDynamicView(type):
-						switch type {
-							case Enum(_):
-							default: throw new InternalError("IR enum Dynamic view requires an enum type");
-						}
-						if (!sameType(args[0].type, Array(Dyn))
-							|| !sameType(out.type, Array(Dyn)))
-							throw new InternalError("Invalid IR enum Dynamic view signature");
-					case EnumTagBox(type):
-						switch type {
-							case EnumTag(_):
-							default: throw new InternalError("IR enum tag box requires a tag type");
-						}
-						if (!sameType(args[0].type, type)
-							|| !sameType(out.type, Dyn)) throw new InternalError("Invalid IR enum tag box signature");
-					case EnumTagUnbox(type):
-						switch type {
-							case EnumTag(_):
-							default: throw new InternalError("IR enum tag unbox requires a tag type");
-						}
-						if (!sameType(args[0].type, Dyn)
-							|| !sameType(out.type, type))
-							throw new InternalError("Invalid IR enum tag unbox signature");
-					case InlineEnumBox(type):
-						var storage = inlineEnumStorage(type, enums);
-						if (!sameType(args[0].type, storage)
-							|| !sameType(out.type, Dyn))
-							throw new InternalError("Invalid IR inline enum box signature");
-					case InlineEnumUnbox(type):
-						var storage = inlineEnumStorage(type, enums);
-						if (!sameType(args[0].type, Dyn)
-							|| !sameType(out.type, storage))
-							throw new InternalError("Invalid IR inline enum unbox signature");
-				}
-			case Call(_, _, _), CNativeCall(_, _, _):
-				// A call names its target with a symbol and a C native with its name; both are verified by name.
-				var out:IrValue, name:String, args:Array<IrValue>;
-				switch instruction {
-					case Call(callOut, target, callArgs): out = callOut;
-						name = target.name;
-						args = callArgs;
-					case CNativeCall(callOut, nativeName, callArgs): out = callOut;
-						name = nativeName;
-						args = callArgs;
-					default: throw new InternalError("Unreachable");
-				}
-				if (name == IrArrayFactory.NAME) {
-					switch instruction {
-						case CNativeCall(_, _, _): throw new InternalError("Array factory is not a C native");
-						default:
-					}
-					if (args.length != 1 || !sameType(args[0].type, I32) || !(switch out.type {
-						case Array(_): true;
-						default: false;
-					}))
-						throw new InternalError("Invalid typed array factory signature");
-					require(values, args[0]);
-					return;
-				}
-				if (IrScalarWordBits.matches(name)) {
-					switch instruction {
-						case CNativeCall(_, _, _): throw new InternalError("Scalar word transport is not a C native");
-						default:
-					}
-					if (args.length != 1 || !IrScalarWordBits.valid(name, args[0].type, out.type))
-						throw new InternalError("Invalid scalar word transport signature");
-					require(values, args[0]);
-					return;
-				}
-				if (name == IrValueLaneReference.PACK || name == IrValueLaneReference.UNPACK) {
-					switch instruction {
-						case CNativeCall(_, _, _): throw new InternalError("A lane reference cast is not a C native");
-						default:
-					}
-					if (args.length != 1)
-						throw new InternalError('Wrong lane reference cast arity');
-					require(values, args[0]);
-					if (name == IrValueLaneReference.PACK ? !IrValueLaneReference.isCarrier(out.type)
-						|| !IrValueLaneReference.canCarry(args[0].type) : !IrValueLaneReference.isCarrier(args[0].type)
-						|| !IrValueLaneReference.canCarry(out.type))
-						throw new InternalError('Invalid lane reference cast');
-					return;
-				}
-				if (name == IrReferenceIdentity.NAME) {
-					switch instruction {
-						case CNativeCall(_, _, _): throw new InternalError("Reference identity is not a C native");
-						default:
-					}
-					if (args.length != 2 || (switch out.type {
-						case Bool: false;
-						default: true;
-					}))
-						throw new InternalError("Invalid reference identity signature");
-					for (arg in args) {
-						require(values, arg);
-						var valid = switch arg.type {
-							case Obj(name): var object = objects.get(name);
-								object != null && !object.isValue;
-							// Managed references retain identity at erased boundaries; the operation never creates a box.
-							case Bytes, ManagedBytes, Virtual(_), Dyn, Array(_), Iterator(_): true;
-							case Nullable(inner): isIdentityReference(inner, objects);
-							default: false;
-						};
-						if (!valid)
-							throw new InternalError('Reference identity requires class or interface references, got ${Std.string(arg.type)}');
-					}
-					return;
-				}
-				if (name == IrReceiverCheck.NAME) {
-					switch instruction {
-						case CNativeCall(_, _, _): throw new InternalError("A receiver check is not a C native");
-						default:
-					}
-					if (args.length != 1 || (switch (out.type) {
-						case Void: false;
-						default: true;
-					}) || (!isReference(args[0].type) && !(switch args[0].type {
-						case EnumTag(_): true;
-						default: false;
-					})))
-						throw new InternalError("Invalid receiver check");
-					require(values, args[0]);
-					return;
-				}
-				if (name == IrHlFrameStorage.FRAME_BYTES) {
-					if (args.length != 1 || !sameType(args[0].type, I32) || !sameType(out.type, RawPtr))
-						throw new InternalError("Invalid frame bytes intrinsic");
-					require(values, args[0]);
-					return;
-				}
-				if (name == IrHlFrameStorage.RESULT_AREA || name == IrHlFrameStorage.AREA_STORE
-					|| name == IrHlFrameStorage.AREA_LOAD) {
-					switch instruction {
-						case CNativeCall(_, _,
-							_): throw new InternalError("A result area intrinsic is not a C native");
-						default:
-					}
-					for (arg in args)
-						require(values, arg);
-					var expected = name == IrHlFrameStorage.RESULT_AREA ? 1 : name == IrHlFrameStorage.AREA_STORE
-						? 3 : 2;
-					if (args.length != expected)
-						throw new InternalError('Wrong result area intrinsic arity for $name');
-					var valid = sameType(args[name == IrHlFrameStorage.RESULT_AREA ? 0 : 1].type, I32)
-						&& (name == IrHlFrameStorage.RESULT_AREA
-						? IrHlFrameStorage.isArea(out.type) : IrHlFrameStorage.isArea(args[0].type))
-						&& (name != IrHlFrameStorage.AREA_STORE || sameType(out.type, Void))
-						&& (name != IrHlFrameStorage.AREA_LOAD || !sameType(out.type, Void));
-					if (!valid)
-						throw new InternalError('Invalid result area intrinsic type for $name');
-					return;
-				}
-				var signature = signatures.get(name);
-				if (signature == null)
-					throw new InternalError('Unknown IR call "$name"');
-				if (args.length != signature.arguments.length)
-					throw new InternalError('Wrong IR argument count for "$name"');
-				for (i in 0...args.length) {
-					require(values, args[i]);
-					if (!compatible(args[i].type, signature.arguments[i], objects, interfaces))
-						throw new InternalError('Wrong IR argument type for "$name" at argument $i: got ${args[i].type}, expected ${signature.arguments[i]}');
-				}
-				if (!sameType(out.type, signature.result) && !trustedNativeResult(name, out.type, signature.result))
-					throw new InternalError('Wrong IR result type for "$name"');
-			case StaticClosure(out, name):
-				var signature = signatures.get(name.name);
+				verifyIntrinsic(opcode, body.typeOperand(row), body.valueType(body.operand(row, 0)), outType, enums);
+			case IrOpcode.Call, IrOpcode.CNativeCall:
+				verifyCall(body, row, opcode == IrOpcode.CNativeCall, outType, signatures, objects, interfaces);
+			case IrOpcode.StaticClosure:
+				var name = body.symbol(row).name, signature = signatures.get(name);
 				if (signature == null)
 					throw new InternalError('Unknown IR closure target "$name"');
-				if (!sameType(out.type, Function(signature.arguments, signature.result)))
+				if (!sameType(outType, Function(signature.arguments, signature.result)))
 					throw new InternalError('Wrong IR closure type for "$name"');
-			case InstanceClosure(out, name, receiver):
-				var signature = signatures.get(name.name);
-				if (signature == null)
+			case IrOpcode.InstanceClosure:
+				var name = body.symbol(row).name, signature = signatures.get(name);
+				if (signature == null || signature.arguments.length == 0)
 					throw new InternalError('Unknown or receiver-less IR closure target "$name"');
-				if (signature.arguments.length == 0)
-					throw new InternalError('Unknown or receiver-less IR closure target "$name"');
-				require(values, receiver);
-				if (!compatible(receiver.type, signature.arguments[0], objects, interfaces))
+				if (!compatible(body.valueType(body.operand(row, 0)), signature.arguments[0], objects, interfaces))
 					throw new InternalError('Wrong IR instance closure receiver type');
 				var closureType:IrType = Function(signature.arguments.slice(1), signature.result);
-				if (!sameType(out.type, closureType))
+				if (!sameType(outType, closureType))
 					throw new InternalError('Wrong IR instance closure type for "$name"');
-			case CallClosure(out, closure, args) if (sameType(closure.type, Dyn)):
-				// A call through a Dynamic value: the arguments and the result are Dynamic too.
-				require(values, closure);
-				for (argument in args) {
-					require(values, argument);
-					if (!IrTypeTools.compatible(Dyn, argument.type))
-						throw new InternalError('IR dynamic closure call argument must be Dynamic');
+			case IrOpcode.CallClosure:
+				var closure = body.operand(row, 0),
+					closureType = body.valueType(closure),
+					count = body.operandCount(row) - 1;
+				if (sameType(closureType, Dyn)) {
+					// A call through a Dynamic value: the arguments and the result are Dynamic too.
+					for (index in 0...count)
+						if (!IrTypeTools.compatible(Dyn, body.valueType(body.operand(row, 1 + index))))
+							throw new InternalError('IR dynamic closure call argument must be Dynamic');
+					if (!sameType(outType, Dyn))
+						throw new InternalError('IR dynamic closure call must produce a Dynamic value');
+				} else {
+					var functionType = switch closureType {
+						case Function(arguments, result): {arguments: arguments, result: result};
+						default: throw new InternalError('IR closure value $closure is not callable');
+					};
+					if (count != functionType.arguments.length)
+						throw new InternalError('Wrong IR closure argument count');
+					for (index in 0...count)
+						if (!sameType(body.valueType(body.operand(row, 1 + index)), functionType.arguments[index]))
+							throw new InternalError('Wrong IR closure argument type');
+					if (!sameType(outType, functionType.result))
+						throw new InternalError('Wrong IR closure result type');
 				}
-				if (!sameType(out.type, Dyn))
-					throw new InternalError('IR dynamic closure call must produce a Dynamic value');
-			case CallClosure(out, closure, args):
-				require(values, closure);
-				var functionType = switch closure.type {
-					case Function(arguments, result): {arguments: arguments, result: result};
-					default: throw new InternalError('IR closure value ${closure.id} is not callable');
-				};
-				if (args.length != functionType.arguments.length)
-					throw new InternalError('Wrong IR closure argument count');
-				for (i in 0...args.length) {
-					require(values, args[i]);
-					if (!sameType(args[i].type, functionType.arguments[i]))
-						throw new InternalError('Wrong IR closure argument type');
+			case IrOpcode.Upcast:
+				var valueType = body.valueType(body.operand(row, 0));
+				switch outType {
+					case Obj(_) if (compatible(valueType, outType, objects, interfaces)
+						&& !sameType(valueType, outType)):
+					default: throw new InternalError('IR upcast from $valueType to $outType is not to a base class');
 				}
-				if (!sameType(out.type, functionType.result))
-					throw new InternalError('Wrong IR closure result type');
-			case Upcast(out, value):
-				require(values, value);
-				switch out.type {
-					case Obj(_) if (compatible(value.type, out.type, objects, interfaces)
-						&& !sameType(value.type, out.type)):
-					default: throw new InternalError('IR upcast from ${value.type} to ${out.type} is not to a base class');
-				}
-			case ClassId(out, value):
-				require(values, value);
-				if (!sameType(out.type, I32))
-					throw new InternalError('IR class id must be an I32, not ${out.type}');
-				switch value.type {
+			case IrOpcode.ClassId:
+				if (!sameType(outType, I32))
+					throw new InternalError('IR class id must be an I32, not $outType');
+				var valueType = body.valueType(body.operand(row, 0));
+				switch valueType {
 					case Obj(_), Virtual(_):
-					default: throw new InternalError('IR class id of ${value.type} is not of an object or an interface value');
+					default: throw new InternalError('IR class id of $valueType is not of an object or an interface value');
 				}
-			case ToVirtual(out, value):
-				require(values, value);
-				switch out.type {
+			case IrOpcode.ToVirtual:
+				switch outType {
 					case Virtual(_):
 					default: throw new InternalError('IR virtual conversion must produce a virtual value');
 				}
-			case MethodCall(out, object, methodName, args, _):
-				var signature = methodSignature(object.type, methodName, signatures, objects, interfaces);
-				if (signature == null || signature.arguments.length != args.length + 1)
+			case IrOpcode.MethodCall:
+				var methodName = body.symbol(row).name,
+					objectType = body.valueType(body.operand(row, 0)),
+					count = body.operandCount(row) - 1,
+					signature = methodSignature(objectType, methodName, signatures, objects, interfaces);
+				if (signature == null || signature.arguments.length != count + 1)
 					throw new InternalError('Unknown or mismatched IR method "$methodName"');
-				if (!compatible(object.type, signature.arguments[0], objects, interfaces))
-					throw new InternalError('Wrong IR method receiver type for "$methodName": got ${object.type}, expected ${signature.arguments[0]}');
-				for (i in 0...args.length) {
-					require(values, args[i]);
-					if (!compatible(args[i].type, signature.arguments[i + 1], objects, interfaces))
-						throw new InternalError('Wrong IR method argument type for "$methodName" at argument ${i + 1}: got ${args[i].type}, expected ${signature.arguments[i + 1]}');
+				if (!compatible(objectType, signature.arguments[0], objects, interfaces))
+					throw new InternalError('Wrong IR method receiver type for "$methodName": got $objectType, expected ${signature.arguments[0]}');
+				for (index in 0...count) {
+					var argumentType = body.valueType(body.operand(row, 1 + index));
+					if (!compatible(argumentType, signature.arguments[index + 1], objects, interfaces))
+						throw new InternalError('Wrong IR method argument type for "$methodName" at argument ${index + 1}: got $argumentType, expected ${signature.arguments[index + 1]}');
 				}
-				if (!sameType(out.type, signature.result))
-					throw new InternalError('Wrong IR method result type for "$methodName": got ${out.type}, expected ${signature.result}');
-			case NewObject(out, typeName):
-				var object:IrObject = objects.get(typeName);
-				if (object == null || !isObjectType(out.type, typeName))
+				if (!sameType(outType, signature.result))
+					throw new InternalError('Wrong IR method result type for "$methodName": got $outType, expected ${signature.result}');
+			case IrOpcode.NewObject:
+				var typeName = body.symbol(row).name, object:IrObject = objects.get(typeName);
+				if (object == null || !isObjectType(outType, typeName))
 					throw new InternalError('Unknown or mismatched IR object "$typeName"');
 				if (object.isValue)
 					throw new InternalError('IR object allocation cannot initialize value "$typeName"');
-			case ValueInit(out):
-				var typeName = compiler.ir.model.IrTypeTools.valueObjectName(out.type);
-				var object = objects.get(typeName);
-				if (object == null || !object.isValue || !isObjectType(out.type, typeName))
+			case IrOpcode.ValueInit:
+				var typeName = IrTypeTools.valueObjectName(outType), object = objects.get(typeName);
+				if (object == null || !object.isValue || !isObjectType(outType, typeName))
 					throw new InternalError('Unknown or mismatched IR value "$typeName"');
-			case FieldGet(out, object, fieldName):
-				if (fieldName == IrReceiverCheck.CHECK_FIELD) {
-					requireObject(object, values, objects);
-					expect(out, I32);
-				} else {
-					var objectType = requireObject(object, values, objects),
-						field = findField(objectType, fieldName, objects);
-					if (field == null || !sameType(out.type, field.type))
-						throw new InternalError('Unknown or mismatched IR field "${objectType.name}.$fieldName": output=${out.type}, declared=${field == null ? "missing" : Std.string(field.type)}');
+			case IrOpcode.FieldGet:
+				var fieldName = body.symbol(row).name, objectType = requireObject(body, body.operand(row, 0), objects);
+				if (fieldName == IrReceiverCheck.CHECK_FIELD)
+					expect(body, out, I32);
+				else {
+					var field = findField(objectType, fieldName, objects);
+					if (field == null || !sameType(outType, field.type))
+						throw new InternalError('Unknown or mismatched IR field "${objectType.name}.$fieldName": output=$outType, declared=${field == null ? "missing" : Std.string(field.type)}');
 				}
-			case FieldSet(object, fieldName, value):
-				var objectType = requireObject(object, values, objects),
-					field = findField(objectType, fieldName, objects);
+			case IrOpcode.FieldSet:
+				var fieldName = body.symbol(row).name,
+					objectType = requireObject(body, body.operand(row, 0), objects),
+					field = findField(objectType, fieldName, objects),
+					valueType = body.valueType(body.operand(row, 1));
 				if (field == null)
 					throw new InternalError('Unknown IR field "${objectType.name}.$fieldName"');
-				if (!sameType(field.type, value.type))
-					throw new InternalError('Mismatched IR field "${objectType.name}.$fieldName": got ${value.type}, expected ${field.type}');
-				require(values, value);
-			case ArrayGet(out, array, index):
-				require(values, array);
-				require(values, index);
-				expect(index, I32);
-				switch array.type {
+				if (!sameType(field.type, valueType))
+					throw new InternalError('Mismatched IR field "${objectType.name}.$fieldName": got $valueType, expected ${field.type}');
+			case IrOpcode.ArrayGet:
+				expect(body, body.operand(row, 1), I32);
+				switch body.valueType(body.operand(row, 0)) {
 					case Array(element):
-						if (!sameType(out.type, IrTypeTools.valueType(element)))
+						if (!sameType(outType, IrTypeTools.valueType(element)))
 							throw new InternalError('IR array read has the wrong element type');
 					default: throw new InternalError('IR array read requires an Array value');
 				}
-			case ArraySet(array, index, value):
-				require(values, array);
-				require(values, index);
-				require(values, value);
-				expect(index, I32);
-				switch array.type {
+			case IrOpcode.ArraySet:
+				expect(body, body.operand(row, 1), I32);
+				switch body.valueType(body.operand(row, 0)) {
 					case Array(element):
-						if (!sameType(value.type, IrTypeTools.valueType(element)))
+						if (!sameType(body.valueType(body.operand(row, 2)), IrTypeTools.valueType(element)))
 							throw new InternalError('IR array write has the wrong element type');
 					default: throw new InternalError('IR array write requires an Array value');
 				}
-			case ArraySize(out, array):
-				require(values, array);
-				switch array.type {
+			case IrOpcode.ArraySize:
+				switch body.valueType(body.operand(row, 0)) {
 					case Array(_):
 					default: throw new InternalError('IR array size requires an Array value');
 				}
-				expect(out, I32);
-			case IteratorNew(out, array):
-				require(values, array);
-				switch array.type {
-					case Array(element): expect(out, Iterator(element));
+				expect(body, out, I32);
+			case IrOpcode.IteratorNew:
+				switch body.valueType(body.operand(row, 0)) {
+					case Array(element): expect(body, out, Iterator(element));
 					default: throw new InternalError('IR iterator creation requires an Array value');
 				}
-			case IteratorHasNext(out, iterator):
-				require(values, iterator);
-				switch iterator.type {
+			case IrOpcode.IteratorHasNext:
+				switch body.valueType(body.operand(row, 0)) {
 					case Iterator(_):
 					default: throw new InternalError('IR hasNext requires an Iterator value');
 				}
-				expect(out, Bool);
-			case IteratorNext(out, iterator):
-				require(values, iterator);
-				switch iterator.type {
-					case Iterator(element): expect(out, IrTypeTools.valueType(element));
+				expect(body, out, Bool);
+			case IrOpcode.IteratorNext:
+				switch body.valueType(body.operand(row, 0)) {
+					case Iterator(element): expect(body, out, IrTypeTools.valueType(element));
 					default: throw new InternalError('IR next requires an Iterator value');
 				}
-				if ((switch (out.type) {
-					case Void: true;
-					default: false;
-				}))
+				if (sameType(outType, Void))
 					throw new InternalError('IR iterator next cannot produce Void');
-			case MakeEnum(out, typeName, constructor, arguments):
-				if (!isEnumType(out.type, typeName, enums))
+			case IrOpcode.MakeEnum:
+				var typeName = body.symbol(row).name, constructor = body.auxInt(row, 1);
+				if (!isEnumType(outType, typeName, enums))
 					throw new InternalError('Unknown or mismatched IR enum "$typeName"');
 				var enumDecl = enums.get(typeName);
-				if (enumDecl == null)
+				if (enumDecl == null || constructor < 0 || constructor >= enumDecl.cases.length)
 					throw new InternalError('Invalid IR enum constructor "$typeName"');
-				if (constructor < 0 || constructor >= enumDecl.cases.length)
+				var constructorDecl = enumDecl.cases[constructor], count = body.operandCount(row);
+				if (constructorDecl.params.length != count)
 					throw new InternalError('Invalid IR enum constructor "$typeName"');
-				var constructorDecl = enumDecl.cases[constructor];
-				if (constructorDecl.params.length != arguments.length)
-					throw new InternalError('Invalid IR enum constructor "$typeName"');
-				for (i in 0...arguments.length) {
-					require(values, arguments[i]);
-					if (!sameType(arguments[i].type, constructorDecl.params[i]))
+				for (index in 0...count)
+					if (!sameType(body.valueType(body.operand(row, index)), constructorDecl.params[index]))
 						throw new InternalError('Wrong IR enum payload type for "$typeName"');
-				}
-			case EnumIndex(out, value):
-				expect(out, I32);
-				require(values, value);
-				switch value.type {
+			case IrOpcode.EnumIndex:
+				expect(body, out, I32);
+				switch body.valueType(body.operand(row, 0)) {
 					case Enum(_), EnumTag(_):
 					default: throw new InternalError('IR enum index requires an enum value');
 				}
-			case EnumField(out, value, constructor, field):
-				require(values, value);
-				var typeName = switch value.type {
+			case IrOpcode.EnumField:
+				var typeName = switch body.valueType(body.operand(row, 0)) {
 					case Enum(name): name;
 					default: throw new InternalError('IR enum field requires an enum value');
 				};
-				var enumDecl = enums.get(typeName);
-				if (enumDecl == null)
-					throw new InternalError('Invalid IR enum field constructor');
-				if (constructor < 0 || constructor >= enumDecl.cases.length)
+				var enumDecl = enums.get(typeName), constructor = body.auxInt(row, 0), field = body.auxInt(row, 1);
+				if (enumDecl == null || constructor < 0 || constructor >= enumDecl.cases.length)
 					throw new InternalError('Invalid IR enum field constructor');
 				var constructorDecl = enumDecl.cases[constructor];
 				if (field < 0 || field >= constructorDecl.params.length
-					|| !sameType(out.type, constructorDecl.params[field]))
+					|| !sameType(outType, constructorDecl.params[field]))
 					throw new InternalError('Invalid IR enum field');
+			case IrOpcode.Return:
+				if (!sameType(body.valueType(body.operand(row, 0)), fn.result))
+					throw new InternalError('Wrong return type in ${fn.name}');
+			case IrOpcode.Throw, IrOpcode.Rethrow:
+				if (!sameType(body.valueType(body.operand(row, 0)), Dyn))
+					throw new InternalError("IR throw value is not Dyn");
+			case IrOpcode.Branch:
+				if (!sameType(body.valueType(body.operand(row, 0)), Bool))
+					throw new InternalError("IR branch condition is not Bool");
+			case IrOpcode.Switch:
+				if (!sameType(body.valueType(body.operand(row, 0)), I32))
+					throw new InternalError("IR switch value is not I32");
+				if (body.auxInt(row, 1) == 0)
+					throw new InternalError("IR switch has no targets");
+			default:
+				throw new InternalError('Unknown IR opcode ${opcode.name()}');
+		}
+	}
+
+	static inline function isInteger(type:IrType):Bool
+		return sameType(type, I32) || sameType(type, I64);
+
+	static function verifyIntrinsic(opcode:IrOpcode, type:IrType, argument:IrType, out:IrType,
+			enums:IrVerifyTable<IrEnum>):Void
+		switch opcode {
+			case IrOpcode.EnumDynamicBox:
+				switch type {
+					case Enum(_):
+					default: throw new InternalError("IR enum Dynamic box requires an enum type");
+				}
+				if (!sameType(argument, type) || !sameType(out, Dyn))
+					throw new InternalError("Invalid IR enum Dynamic box signature");
+			case IrOpcode.EnumDynamicView:
+				switch type {
+					case Enum(_):
+					default: throw new InternalError("IR enum Dynamic view requires an enum type");
+				}
+				if (!sameType(argument, Array(Dyn)) || !sameType(out, Array(Dyn)))
+					throw new InternalError("Invalid IR enum Dynamic view signature");
+			case IrOpcode.EnumTagBox:
+				switch type {
+					case EnumTag(_):
+					default: throw new InternalError("IR enum tag box requires a tag type");
+				}
+				if (!sameType(argument, type) || !sameType(out, Dyn))
+					throw new InternalError("Invalid IR enum tag box signature");
+			case IrOpcode.EnumTagUnbox:
+				switch type {
+					case EnumTag(_):
+					default: throw new InternalError("IR enum tag unbox requires a tag type");
+				}
+				if (!sameType(argument, Dyn) || !sameType(out, type))
+					throw new InternalError("Invalid IR enum tag unbox signature");
+			case IrOpcode.InlineEnumBox:
+				if (!sameType(argument, inlineEnumStorage(type, enums)) || !sameType(out, Dyn))
+					throw new InternalError("Invalid IR inline enum box signature");
+			default:
+				if (!sameType(argument, Dyn) || !sameType(out, inlineEnumStorage(type, enums)))
+					throw new InternalError("Invalid IR inline enum unbox signature");
 		}
 
-	static function requireObject(value:IrValue, values:IrVerifyValues, objects:IrVerifyTable<IrObject>):IrObject {
-		require(values, value);
-		return switch value.type {
+	/** A call names its target with a symbol and a C native with its name; both are verified by name. */
+	static function verifyCall(body:IrBody, row:Int, native:Bool, out:IrType, signatures:IrVerifyTable<IrSignature>,
+			objects:IrVerifyTable<IrObject>, interfaces:IrVerifyTable<IrInterface>):Void {
+		var name = body.symbol(row).name, count = body.operandCount(row);
+		inline function argumentType(index:Int):IrType
+			return body.valueType(body.operand(row, index));
+		if (name == IrArrayFactory.NAME) {
+			if (native)
+				throw new InternalError("Array factory is not a C native");
+			if (count != 1 || !sameType(argumentType(0), I32) || !(switch out {
+				case Array(_): true;
+				default: false;
+			}))
+				throw new InternalError("Invalid typed array factory signature");
+			return;
+		}
+		if (IrScalarWordBits.matches(name)) {
+			if (native)
+				throw new InternalError("Scalar word transport is not a C native");
+			if (count != 1 || !IrScalarWordBits.valid(name, argumentType(0), out))
+				throw new InternalError("Invalid scalar word transport signature");
+			return;
+		}
+		if (name == IrValueLaneReference.PACK || name == IrValueLaneReference.UNPACK) {
+			if (native)
+				throw new InternalError("A lane reference cast is not a C native");
+			if (count != 1)
+				throw new InternalError('Wrong lane reference cast arity');
+			if (name == IrValueLaneReference.PACK ? !IrValueLaneReference.isCarrier(out)
+				|| !IrValueLaneReference.canCarry(argumentType(0)) : !IrValueLaneReference.isCarrier(argumentType(0))
+				|| !IrValueLaneReference.canCarry(out))
+				throw new InternalError('Invalid lane reference cast');
+			return;
+		}
+		if (name == IrReferenceIdentity.NAME) {
+			if (native)
+				throw new InternalError("Reference identity is not a C native");
+			if (count != 2 || !sameType(out, Bool))
+				throw new InternalError("Invalid reference identity signature");
+			for (index in 0...count) {
+				var type = argumentType(index);
+				var valid = switch type {
+					case Obj(name): var object = objects.get(name);
+						object != null && !object.isValue;
+					// Managed references retain identity at erased boundaries; the operation never creates a box.
+					case Bytes, ManagedBytes, Virtual(_), Dyn, Array(_), Iterator(_): true;
+					case Nullable(inner): isIdentityReference(inner, objects);
+					default: false;
+				};
+				if (!valid)
+					throw new InternalError('Reference identity requires class or interface references, got ${Std.string(type)}');
+			}
+			return;
+		}
+		if (name == IrReceiverCheck.NAME) {
+			if (native)
+				throw new InternalError("A receiver check is not a C native");
+			if (count != 1 || !sameType(out, Void) || (!isReference(argumentType(0)) && !(switch argumentType(0) {
+				case EnumTag(_): true;
+				default: false;
+			})))
+				throw new InternalError("Invalid receiver check");
+			return;
+		}
+		if (name == IrHlFrameStorage.FRAME_BYTES) {
+			if (count != 1 || !sameType(argumentType(0), I32) || !sameType(out, RawPtr))
+				throw new InternalError("Invalid frame bytes intrinsic");
+			return;
+		}
+		if (name == IrHlFrameStorage.RESULT_AREA || name == IrHlFrameStorage.AREA_STORE
+			|| name == IrHlFrameStorage.AREA_LOAD) {
+			if (native)
+				throw new InternalError("A result area intrinsic is not a C native");
+			var expected = name == IrHlFrameStorage.RESULT_AREA ? 1 : name == IrHlFrameStorage.AREA_STORE ? 3 : 2;
+			if (count != expected)
+				throw new InternalError('Wrong result area intrinsic arity for $name');
+			var valid = sameType(argumentType(name == IrHlFrameStorage.RESULT_AREA ? 0 : 1), I32)
+				&& (name == IrHlFrameStorage.RESULT_AREA
+				? IrHlFrameStorage.isArea(out) : IrHlFrameStorage.isArea(argumentType(0)))
+				&& (name != IrHlFrameStorage.AREA_STORE || sameType(out, Void))
+				&& (name != IrHlFrameStorage.AREA_LOAD || !sameType(out, Void));
+			if (!valid)
+				throw new InternalError('Invalid result area intrinsic type for $name');
+			return;
+		}
+		var signature = signatures.get(name);
+		if (signature == null)
+			throw new InternalError('Unknown IR call "$name"');
+		if (count != signature.arguments.length)
+			throw new InternalError('Wrong IR argument count for "$name"');
+		for (index in 0...count)
+			if (!compatible(argumentType(index), signature.arguments[index], objects, interfaces))
+				throw new InternalError('Wrong IR argument type for "$name" at argument $index: got ${argumentType(index)}, expected ${signature.arguments[index]}');
+		if (!sameType(out, signature.result) && !trustedNativeResult(name, out, signature.result))
+			throw new InternalError('Wrong IR result type for "$name"');
+	}
+
+	static function requireObject(body:IrBody, value:IrValueId, objects:IrVerifyTable<IrObject>):IrObject {
+		return switch body.valueType(value) {
 			case Obj(name):
 				var object = objects.get(name);
 				if (object == null)
 					throw new InternalError('Unknown IR object "$name"');
 				object;
-			default: throw new InternalError('IR value ${value.id} is not an object');
+			default: throw new InternalError('IR value $value is not an object');
 		};
 	}
 
@@ -1814,24 +1630,15 @@ class IrVerifier {
 		};
 	}
 
-	/** The one table of value types and definition sites, cleared and reused by every function (`IrVerifyValues`). */
+	/** The one table of definition sites, cleared and reused by every function (`IrVerifyValues`). */
 	static final scratchValues = new IrVerifyValues();
 
-	/** How sparse a function's value ids may be: ids below this many per value named, plus the slack, after passes drop values. */
-	static inline final SPARSE_VALUE_FACTOR = 8;
+	/** The control-flow graph of the function being verified, reset for each. */
+	static final scratchGraph = new IrBodyGraph();
 
-	static inline final SPARSE_VALUE_SLACK = 1024;
-
-	static function require(values:IrVerifyValues, value:IrValue):Void {
-		if (!values.exists(value.id))
-			throw new InternalError('IR value ${value.id} is used before definition');
-		if (!sameType(values.get(value.id), value.type))
-			throw new InternalError('IR value ${value.id} disagrees with its definition type');
-	}
-
-	static function expect(value:IrValue, type:IrType):Void {
-		if (!sameType(value.type, type))
-			throw new InternalError('IR value ${value.id} has the wrong type');
+	static function expect(body:IrBody, value:IrValueId, type:IrType):Void {
+		if (!sameType(body.valueType(value), type))
+			throw new InternalError('IR value $value has the wrong type');
 	}
 
 	/** Whether two types are the same type, by `IrTypeIdentity.same`, the one structural type equality. */
@@ -1942,10 +1749,9 @@ class IrVerifier {
  * reuses: a verification allocates no table and no record per value. `reset` clears only the ids the last function defined.
  */
 class IrVerifyValues {
-	var types:Array<Null<IrType>> = [];
-	var names:Array<String> = [];
 	var blocks:Array<Int> = [];
 	var positions:Array<Int> = [];
+	var known:Array<Bool> = [];
 	var defined:Array<Int> = [];
 	var count = 0;
 
@@ -1953,39 +1759,30 @@ class IrVerifyValues {
 
 	public function reset():Void {
 		for (index in 0...count)
-			types[defined[index]] = null;
+			known[defined[index]] = false;
 		count = 0;
 	}
 
-	public inline function exists(id:Int):Bool
-		return id >= 0 && id < types.length && types[id] != null;
+	public inline function exists(id:IrValueId):Bool
+		return id.exists() && (id:Int) < known.length && known[id];
 
-	public inline function get(id:Int):IrType
-		return types[id];
-
-	public inline function nameOf(id:Int):String
-		return names[id];
-
-	public inline function blockOf(id:Int):Int
+	public inline function blockOf(id:IrValueId):Int
 		return blocks[id];
 
-	public inline function positionOf(id:Int):Int
+	public inline function positionOf(id:IrValueId):Int
 		return positions[id];
 
-	public function define(value:IrValue, block:Int, position:Int):Void {
-		var id = value.id;
-		if (id < 0)
+	public function define(id:IrValueId, block:Int, position:Int):Void {
+		if (!id.exists())
 			throw new InternalError('Invalid IR value id $id');
 		if (exists(id))
 			throw new InternalError('Duplicate IR value $id');
-		while (types.length <= id) {
-			types.push(null);
-			names.push(null);
+		while (known.length <= (id:Int)) {
+			known.push(false);
 			blocks.push(0);
 			positions.push(0);
 		}
-		types[id] = value.type;
-		names[id] = value.name;
+		known[id] = true;
 		blocks[id] = block;
 		positions[id] = position;
 		if (count == defined.length)
@@ -2196,9 +1993,6 @@ class IrVerifyProgram {
 				if (difference != null)
 					throw new InternalError('IR body round trip: $difference');
 			}
-			// The verification read the decoding of a function that is a body: only the body stays.
-			if (fn.body != null)
-				fn.releaseDecoded();
 		} catch (error:InternalError)
 			throw new InternalError('IR verification failed for ${fn.name}: ${error.message}', error.span);
 	}
