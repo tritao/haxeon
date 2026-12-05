@@ -1,10 +1,13 @@
 package compiler.ir.gen;
 
-import compiler.ir.model.IrOperands;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.SourceProvenance;
 import compiler.ir.model.Ir;
-import compiler.ir.model.SourceProvenance.Located;
+import compiler.ir.model.IrBody;
+import compiler.ir.model.IrBodyBuilder;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
+import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrValueId;
 
 /** The two variables that replace an iterator variable: the array it walks and the position in it. */
 typedef IrIteratorSlots = {
@@ -12,12 +15,12 @@ typedef IrIteratorSlots = {
 	final position:Int;
 }
 
-/** A store of an iterator into a local, at `index` among the instructions of `block` when it was made. */
+/** A store of an iterator into a local, in `block` after row `after` (-1: at its start), its last row when it was made. */
 typedef IrIteratorStore = {
 	final variable:Int;
 	final value:IrValue;
 	final block:Int;
-	final index:Int;
+	final after:Int;
 }
 
 /**
@@ -36,7 +39,11 @@ typedef IrIteratorStore = {
  * locals get around by becoming cells, and the position would not.
  */
 class IrIteratorReplacement {
-	final blocks:Array<IrBlock>;
+	final body:IrBody;
+
+	/** The builder that wrote the body's rows, which knows the value object behind each id it declared. */
+	final rows:IrBodyBuilder;
+
 	final variables:IrSsaVariables;
 	final stores:Array<IrIteratorStore>;
 
@@ -45,32 +52,48 @@ class IrIteratorReplacement {
 
 	final entryReadOf:Map<String, IrValue> = [];
 
-	function new(blocks, variables, stores) {
-		this.blocks = blocks;
+	function new(body, rows, variables, stores) {
+		this.body = body;
+		this.rows = rows;
 		this.variables = variables;
 		this.stores = stores;
 	}
 
 	/** The variables replaced, whose stores and phis are gone. */
-	public static function run(blocks:Array<IrBlock>, variables:IrSsaVariables, stores:Array<IrIteratorStore>,
+	public static function run(body:IrBody, rows:IrBodyBuilder, variables:IrSsaVariables, stores:Array<IrIteratorStore>,
 			isArgument:Int->Bool):Array<Int> {
 		if (stores.length == 0)
 			return [];
-		return new IrIteratorReplacement(blocks, variables, stores).replace(isArgument);
+		return new IrIteratorReplacement(body, rows, variables, stores).replace(isArgument);
+	}
+
+	/** The value object the builder declared for `id`. */
+	function valueOf(id:Int):IrValue {
+		var value = rows.declared(id);
+		if (value == null)
+			throw new compiler.core.InternalError('IR value $id was never declared');
+		return value;
 	}
 
 	function replace(isArgument:Int->Bool):Array<Int> {
 		// What each iterator creation reads, and whether a function has a try.
-		var created:Map<Int, {array:IrValue, provenance:SourceProvenance}> = [];
-		for (block in blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case IteratorNew(output, array):
-						created.set(output.id, {array: array, provenance: located.provenance});
-					case BeginTry(_, _, _):
+		var created:Map<Int, {array:IrValue, position:IrPosition}> = [];
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				switch body.opcode(row) {
+					case IrOpcode.IteratorNew:
+						created.set(body.output(row), {
+							array: valueOf(body.operand(row, 0)),
+							position: body.position(row)
+						});
+					case IrOpcode.BeginTry:
 						return [];
 					default:
 				}
+				row = body.nextRow(row);
+			}
+		}
 		// Candidates: locals of a replaceable iterator type whose every store is a creation stored nowhere else.
 		var candidates:Map<Int, IrType> = [], storeCounts:Map<Int, Int> = [];
 		for (store in stores)
@@ -95,8 +118,8 @@ class IrIteratorReplacement {
 		for (phi in variables.pendingPhis())
 			if (candidates.exists(phi.variable) && !variables.isRemoved(phi))
 				owner.set(phi.output.id, phi.variable);
-		inline function reject(value:IrValue):Void {
-			var variable = owner.get(variables.find(value).id);
+		inline function reject(value:Int):Void {
+			var variable = owner.get(variables.findId(value));
 			if (variable != null)
 				rejected.set(variable, true);
 		}
@@ -116,27 +139,23 @@ class IrIteratorReplacement {
 			}
 		}
 		// A candidate's values feed nothing but hasNext and next with the element type.
-		for (block in blocks) {
-			for (located in block.instructions)
-				switch located.value {
-					case IteratorNew(_, _):
-					case IteratorHasNext(_, _):
-					case IteratorNext(output, iterator):
-						var variable = owner.get(variables.find(iterator).id);
-						if (variable != null && !IrTypeIdentity.same(output.type, candidates.get(variable)))
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				switch body.opcode(row) {
+					case IrOpcode.IteratorNew, IrOpcode.IteratorHasNext:
+					case IrOpcode.IteratorNext:
+						var variable = owner.get(variables.findId(body.operand(row, 0)));
+						if (variable != null
+							&& !IrTypeIdentity.same(IrTypeIds.type(body.valueTypeId(body.output(row))),
+							candidates.get(variable)))
 							rejected.set(variable, true);
 					default:
-						var instruction = located.value;
-						for (operand in 0...IrOperands.count(instruction))
-							reject(IrOperands.at(instruction, operand));
+						for (operand in 0...body.operandCount(row))
+							reject(body.operand(row, operand));
 				}
-			var terminator = block.terminator;
-			if (terminator != null)
-				switch terminator.value {
-					case Return(value), Throw(value), Rethrow(value), Branch(value, _, _), Switch(value, _, _):
-						reject(value);
-					case Jump(_), Unreachable:
-				}
+				row = body.nextRow(row);
+			}
 		}
 		var replaced:Array<Int> = [];
 		for (variable => _ in candidates)
@@ -163,8 +182,8 @@ class IrIteratorReplacement {
 				}
 				list.push(store);
 			}
-		for (block in blocks)
-			rewriteBlock(block, storesAt.get(block.id), owner, slots, created);
+		for (block in 0...body.blockCount())
+			rewriteBlock(block, storesAt.get(block), owner, slots, created);
 		// Whether a block defines the variable itself is known now, before resolving reads adds what flows through it.
 		var ownDefinition = [for (read in entryReads) variables.definesIn(read.block, read.variable)];
 		for (index in 0...entryReads.length) {
@@ -177,75 +196,84 @@ class IrIteratorReplacement {
 		return replaced;
 	}
 
-	function rewriteBlock(block:IrBlock, blockStores:Null<Array<IrIteratorStore>>, owner:Map<Int, Int>,
-			slots:Map<Int, IrIteratorSlots>,
-			created:Map<Int, {array:IrValue, provenance:SourceProvenance}>):Void {
-		var instructions = block.instructions,
-			rewritten:Array<Located<IrInstruction>> = [],
-			nextStore = 0,
-			changed = false;
-		inline function storesBefore(index:Int):Void
-			while (blockStores != null && nextStore < blockStores.length && blockStores[nextStore].index <= index) {
+	function rewriteBlock(block:Int, blockStores:Null<Array<IrIteratorStore>>, owner:Map<Int, Int>,
+			slots:Map<Int, IrIteratorSlots>, created:Map<Int, {array:IrValue, position:IrPosition}>):Void {
+		var nextStore = 0;
+		// The stores made after `after`, each a zero position, linked before `before`: after what replaced `after`.
+		inline function storesAfter(after:Int, before:Int):Void
+			while (blockStores != null && nextStore < blockStores.length && blockStores[nextStore].after == after) {
 				var store = blockStores[nextStore++],
 					creation = created.get(store.value.id),
 					slot = slots.get(store.variable),
 					zero = variables.newValue(I32);
 				if (creation == null || slot == null)
 					throw new compiler.core.InternalError("A replaced iterator store has no creation or no slots");
-				variables.write(slot.array, block.id, creation.array);
-				rewritten.push(new Located(ConstInt(zero, 0), creation.provenance));
-				variables.write(slot.position, block.id, zero);
-				changed = true;
+				variables.write(slot.array, block, creation.array);
+				link(block, before, IrOpcode.ConstInt, zero, 0, creation.position);
+				variables.write(slot.position, block, zero);
 			}
-		for (index in 0...instructions.length) {
-			storesBefore(index);
-			var located = instructions[index], provenance = located.provenance;
-			switch located.value {
-				case IteratorNew(output, _) if (owner.exists(output.id) && slots.exists(owner.get(output.id))):
-					changed = true; // the store that follows records the array and a zero position instead
-				case IteratorHasNext(output, iterator):
-					var slot = replacedSlots(iterator, owner, slots);
-					if (slot == null)
-						rewritten.push(located);
-					else {
-						var array = readHere(slot.array, block.id),
-							position = readHere(slot.position, block.id),
+		var row = body.firstRow(block);
+		storesAfter(-1, row);
+		while (row >= 0) {
+			var next = body.nextRow(row), position = body.position(row);
+			switch body.opcode(row) {
+				case IrOpcode.IteratorNew if (owner.exists(body.output(row))
+					&& slots.exists(owner.get(body.output(row)))):
+					// The store that follows records the array and a zero position instead.
+					body.removeRow(block, row);
+				case IrOpcode.IteratorHasNext:
+					var slot = replacedSlots(body.operand(row, 0), owner, slots);
+					if (slot != null) {
+						var array = readHere(slot.array, block),
+							index = readHere(slot.position, block),
 							size = variables.newValue(I32);
-						rewritten.push(new Located(ArraySize(size, array), provenance));
-						rewritten.push(new Located(Less(output, position, size), provenance));
-						changed = true;
+						body.removeRow(block, row);
+						link(block, next, IrOpcode.ArraySize, size, 0, position, [array]);
+						link(block, next, IrOpcode.Less, null, 0, position, [index, size], body.output(row));
 					}
-				case IteratorNext(output, iterator):
-					var slot = replacedSlots(iterator, owner, slots);
-					if (slot == null)
-						rewritten.push(located);
-					else {
-						var array = readHere(slot.array, block.id),
-							position = readHere(slot.position, block.id),
+				case IrOpcode.IteratorNext:
+					var slot = replacedSlots(body.operand(row, 0), owner, slots);
+					if (slot != null) {
+						var array = readHere(slot.array, block),
+							index = readHere(slot.position, block),
 							one = variables.newValue(I32),
 							following = variables.newValue(I32);
-						rewritten.push(new Located(ArrayGet(output, array, position), provenance));
-						rewritten.push(new Located(ConstInt(one, 1), provenance));
-						rewritten.push(new Located(Add(following, position, one), provenance));
-						variables.write(slot.position, block.id, following);
-						changed = true;
+						body.removeRow(block, row);
+						link(block, next, IrOpcode.ArrayGet, null, 0, position, [array, index], body.output(row));
+						link(block, next, IrOpcode.ConstInt, one, 1, position);
+						link(block, next, IrOpcode.Add, following, 0, position, [index, one]);
+						variables.write(slot.position, block, following);
 					}
 				default:
-					rewritten.push(located);
 			}
+			storesAfter(row, next);
+			row = next;
 		}
-		storesBefore(instructions.length);
-		if (!changed)
-			return;
-		instructions.resize(0);
-		for (located in rewritten)
-			instructions.push(located);
+	}
+
+	/**
+	 * Links a new row before `before` (-1: last) in `block`: its output is `output`, declared on the body, or the existing value
+	 * `outputId`; `aux` is the row's auxiliary field (a constant's value).
+	 */
+	function link(block:Int, before:Int, opcode:IrOpcode, output:Null<IrValue>, aux:Int, position:IrPosition,
+			?operands:Array<IrValue>, outputId = -1):Void {
+		if (output != null) {
+			body.declareValue(IrValueId.of(output.id), output.name, IrTypeIds.id(output.type));
+			outputId = output.id;
+		}
+		body.beginRow();
+		if (operands != null)
+			for (operand in operands) {
+				if (operand.id >= 0)
+					body.declareValue(IrValueId.of(operand.id), operand.name, IrTypeIds.id(operand.type));
+				body.pushOperand(IrValueId.of(operand.id));
+			}
+		body.linkBefore(block, before, body.endRow(opcode, IrValueId.of(outputId), aux, position));
 	}
 
 	/** The slots of the replaced variable that holds `iterator`, or null when it is not replaced. */
-	function replacedSlots(iterator:IrValue, owner:Map<Int, Int>,
-			slots:Map<Int, IrIteratorSlots>):Null<IrIteratorSlots> {
-		var variable = owner.get(variables.find(iterator).id);
+	function replacedSlots(iterator:Int, owner:Map<Int, Int>, slots:Map<Int, IrIteratorSlots>):Null<IrIteratorSlots> {
+		var variable = owner.get(variables.findId(iterator));
 		return variable == null ? null : slots.get(variable);
 	}
 

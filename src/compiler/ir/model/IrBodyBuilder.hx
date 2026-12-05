@@ -66,6 +66,12 @@ class IrBodyBuilder {
 	/** By value id: the object that declared it through `value`, whose type a later object of the id must share. */
 	final declaredBy:Array<Null<IrValue>> = [];
 
+	/**
+	 * Whether an operand may be a value no path defines (a negative id, declared nowhere): the generator's builder writes the rows of
+	 * blocks no path reaches, which it drops when it finishes the function, and a read there has no value.
+	 */
+	public var undefinedOperands = false;
+
 	/** By value id of the body being renumbered, its new id or -1 (`renumbered`). */
 	final renumbering:Array<Int> = [];
 
@@ -101,6 +107,7 @@ class IrBodyBuilder {
 		bindingEnds.resize(0);
 		bindingValues.resize(0);
 		declaredBy.resize(0);
+		undefinedOperands = false;
 	}
 
 	/** The body of `fn`, every value, row and binding of it, in its order; made with `builder` when given, which is reset first. */
@@ -262,6 +269,56 @@ class IrBodyBuilder {
 	}
 
 	/**
+	 * `source` compacted, with only the values its arguments, rows and `bindings` name in its value table, as encoding the
+	 * objects declares them: for a body whose edits unlinked rows that defined or read values nothing names any more.
+	 */
+	public static function compactReferenced(source:IrBody, bindings:Array<IrDebugBinding>,
+			?builder:IrBodyBuilder):IrBody {
+		if (builder == null)
+			builder = new IrBodyBuilder();
+		builder.reset();
+		for (index in 0...source.argumentCount())
+			builder.argumentIds.push(builder.declareFrom(source, source.argument(index)));
+		for (block in 0...source.blockCount()) {
+			builder.beginBlock(source.blockId(block));
+			var row = source.firstRow(block);
+			while (row >= 0) {
+				for (index in 0...source.operandCount(row))
+					builder.operands.push(builder.declareFrom(source, source.operand(row, index)));
+				var output = source.output(row);
+				builder.row(source.opcode(row), output.exists() ? builder.declareFrom(source, output) : -1,
+					builder.copyAux(source, row), source.position(row));
+				row = source.nextRow(row);
+			}
+		}
+		for (binding in bindings)
+			builder.binding(binding);
+		return builder.finishFrom(source);
+	}
+
+	/** `source`'s value `id`, declared here with its name and type when it is not yet. */
+	function declareFrom(source:IrBody, value:IrValueId):Int {
+		if (!value.exists())
+			throw new InternalError('IR body ${source.name} reads a value no path defines');
+		var id:Int = value;
+		if (valueTypes.length <= id) {
+			var from = valueTypes.length;
+			valueTypes.resize(id + 1);
+			valueNames.resize(id + 1);
+			valueRows.resize(id + 1);
+			for (index in from...id + 1) {
+				valueTypes[index] = -1;
+				valueRows[index] = -1;
+			}
+		}
+		if (valueTypes[id] < 0) {
+			valueTypes[id] = source.valueTypeId(value);
+			valueNames[id] = source.valueName(value);
+		}
+		return id;
+	}
+
+	/**
 	 * `source` compacted, with its values numbered in the order they first appear: the arguments, then each row's output in
 	 * block and row order, then the values only operands or bindings name. A reader that orders anything by value id then
 	 * depends on the code alone, not on the ids the passes gave the values they made.
@@ -388,19 +445,38 @@ class IrBodyBuilder {
 	}
 
 	/** Whether the selected block ends with a terminator. */
-	public function selectedTerminated():Bool {
-		var last = blockLastRows[selected];
+	public inline function selectedTerminated():Bool
+		return terminated(selected);
+
+	/** Whether block `block` (an index) ends with a terminator. */
+	public function terminated(block:Int):Bool {
+		var last = blockLastRows[block];
 		if (last < 0)
 			return false;
 		var opcode:IrOpcode = opcodes[last];
 		return opcode.isTerminator();
 	}
 
+	/** The last row of block `block` (an index) so far, or -1. */
+	public inline function lastRow(block:Int):Int
+		return blockLastRows[block];
+
+	/** Where row `row` comes from. */
+	public inline function rowPosition(row:Int):IrPosition
+		return IrPosition.ofInt(positions[row]);
+
+	/** The object that declared value `id` through `value`, or null. */
+	public inline function declared(id:Int):Null<IrValue>
+		return id < declaredBy.length ? declaredBy[id] : null;
+
 	/** Declares `value` (its name and type kept the first time its id is seen) and gives its id. */
 	public function value(value:IrValue):Int {
 		var id = value.id;
-		if (id < 0)
+		if (id < 0) {
+			if (undefinedOperands)
+				return id;
 			throw new InternalError('IR body value ${value.name} has a negative id');
+		}
 		if (valueTypes.length <= id) {
 			var from = valueTypes.length;
 			valueTypes.resize(id + 1);

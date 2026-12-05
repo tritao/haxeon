@@ -178,9 +178,12 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
    rows out in block order, so the body equals the encoding of the objects it replaces. A builder may be finished more than
    once; each finish is a function of its own. Declaring one value id with two types is an internal error at the row that
    does it: a body has one type per value, and would otherwise keep the first silently.
-   Next, `IrLocalsBuilder` and its SSA (`IrSsaVariables`, the iterator replacement) on the same rows: the SSA's value ids
-   declared on the body, phis linked at block heads, operands rewritten through its replacements, unreachable blocks
-   unlinked and the body compacted.
+   *The generator writes rows* the same way (`IrLocalsBuilder`, into `IrSsaScratch.rows`): finishing a function makes a
+   body of them and edits it in place, the iterator replacement linking its rows where the iterator calls were and the SSA
+   unlinking the rows of unreachable blocks, rewriting operands through its replacements and linking the phis at their
+   blocks' heads; the body is then compacted with only the values its rows and bindings name
+   (`IrBodyBuilder.compactReferenced`), which is what encoding the objects declared. No builder makes a function as objects any
+   more; the passes that rewrite a decoding (step 6), the codec (next) and Wasm still do.
    The codec writes bodies. That codec is also how the persisted query database stores the IR (ADR 0025, 7): its columns
    are written as they are, and a frozen body is read in place from the store's mapping.
 6. The Wasm lowerings read bodies (until then they decode, off the self-compile's path); `IrInstruction`, `Located`

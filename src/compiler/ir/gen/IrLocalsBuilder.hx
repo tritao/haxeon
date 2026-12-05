@@ -5,12 +5,18 @@ import compiler.ir.model.IrSymbol;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
+import compiler.ir.model.IrBlockId;
+import compiler.ir.model.IrBodyBuilder;
+import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrFunction.IrDebugBinding;
+import compiler.ir.model.IrFunction.IrFunctionKind;
+import compiler.ir.model.IrFunction.IrRetention;
+import compiler.ir.model.IrPosition;
+import compiler.ir.model.IrValueId;
 import compiler.ir.gen.IrSsaVariables;
 import compiler.ir.gen.IrIteratorReplacement.IrIteratorStore;
 import compiler.core.Source.SourceSpan;
 import compiler.ir.model.SourceProvenance;
-import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.model.SourceProvenance.SourceOrigin;
 
 /** Source-level identity and lexical range of a local the debugger shows. */
@@ -32,7 +38,10 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	@:allow(compiler.ir.gen.IrGenerator)
 	final loopContexts:Array<IrLoopContext> = [];
 
-	public final blocks:Array<IrBlock> = [];
+	/** The function's rows, written as they are emitted (`IrSsaScratch.rows`); blocks are numbered in the order they are made. */
+	final rows:IrBodyBuilder;
+
+	var blockCount = 0;
 
 	final debugLocals:Map<String, IrDebugLocal> = [];
 	final variables:IrSsaVariables;
@@ -47,7 +56,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 
 	final argumentVariables:Map<Int, Bool> = [];
 
-	var current:IrBlock;
+	var current:IrBlockId;
 
 
 	var activeTraps:Array<{id:Int, preserveExceptionStack:Bool}> = [];
@@ -69,12 +78,15 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		this.scratch = scratch;
 		this.objects = objects;
 		variables = new IrSsaVariables(scratch, localTypes);
+		rows = scratch.rows;
+		rows.reset();
+		rows.undefinedOperands = true;
 		current = createBlock();
 		select(current);
 	}
 
 	/** A block whose predecessors all exist by the time it is selected. */
-	public function createBlock():IrBlock
+	public function createBlock():IrBlockId
 		return addBlock(true);
 
 	/**
@@ -82,31 +94,33 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	 * body shared by several arms. Any block whose predecessors are not all known when it is selected must be made here
 	 * and passed to `seal` once its last edge is in; a missed one is an internal error when the late edge is added.
 	 */
-	public function createOpenBlock():IrBlock
+	public function createOpenBlock():IrBlockId
 		return addBlock(false);
 
-	function addBlock(sealed:Bool):IrBlock {
-		var block = new IrBlock(blocks.length);
-		blocks.push(block);
-		variables.addBlock(block.id, sealed);
-		return block;
+	function addBlock(sealed:Bool):IrBlockId {
+		var id = blockCount++;
+		rows.addBlock(id);
+		variables.addBlock(id, sealed);
+		return IrBlockId.of(id);
 	}
 
 	/** Every edge into `block`, made by `createOpenBlock`, now exists; no edge into it may be added after this. */
-	public function seal(block:IrBlock):Void
+	public function seal(block:IrBlockId):Void
 		variables.seal(block.id);
 
-	public function select(block:IrBlock):Void {
+	public function select(block:IrBlockId):Void {
 		current = block;
+		rows.selectBlock(block.id);
 		variables.select(block.id);
 	}
 
-	public function currentBlock():IrBlock
+	public function currentBlock():IrBlockId
 		return current;
 
 	/** A function input, defined at entry. Arguments are declared before anything is emitted. */
 	public function argument(name:String, type:IrType):IrValue {
 		var value = new IrValue(variables.nextValue++, name, type), variable = variables.variable(name, type);
+		rows.addArgument(IrValueId.of(rows.value(value)));
 		variables.write(variable, 0, value);
 		argumentVariables.set(variable, true);
 		noteStore(variable, value);
@@ -166,27 +180,29 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		provenance = previous;
 
 	public function isTerminated():Bool
-		return current.terminator != null;
+		return rows.selectedTerminated();
 
-	public function jump(target:IrBlock):Void
+	public function jump(target:IrBlockId):Void
 		terminate(Jump(target.id));
 
 	/** Attach a forward edge after both branch bodies have been lowered. */
-	public function jumpFrom(source:IrBlock, target:IrBlock):Void {
-		if (source.terminator != null)
+	public function jumpFrom(source:IrBlockId, target:IrBlockId):Void {
+		if (rows.terminated(source.id))
 			throw new InternalError('IR block ${source.id} already has a terminator');
-		var anchor = source.instructions.length == 0
-			? provenance.location : source.instructions[source.instructions.length - 1].provenance.location;
-		source.terminator = new Located(Jump(target.id),
-			new SourceProvenance(anchor, SourceOrigin.CompilerGenerated("structured-join")));
+		// Anchored where the source block's last row is, or here when it has none.
+		var last = rows.lastRow(source.id);
+		rows.selectBlock(source.id);
+		rows.terminatorAt(Jump(target.id),
+			(last < 0 ? IrPosition.of(provenance) : rows.rowPosition(last)).asGenerated("structured-join"));
+		rows.selectBlock(current.id);
 		variables.addEdge(source.id, target.id);
 	}
 
-	public function branch(condition:IrValue, yes:IrBlock, no:IrBlock):Void
+	public function branch(condition:IrValue, yes:IrBlockId, no:IrBlockId):Void
 		terminate(Branch(condition, yes.id, no.id));
 
 	/** A dense multiway branch on the Int `value`: to `targets[value]`, or to `otherwise` for any other value. */
-	public function switchOn(value:IrValue, targets:Array<IrBlock>, otherwise:IrBlock):Void
+	public function switchOn(value:IrValue, targets:Array<IrBlockId>, otherwise:IrBlockId):Void
 		terminate(Switch(value, [for (target in targets) target.id], otherwise.id));
 
 	public function returnValue(value:IrValue):Void
@@ -218,7 +234,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		throwValue(toDyn(constString("Reached compiler-generated unreachable block")));
 	}
 
-	public function beginTry(catchBlock:IrBlock, afterBlock:IrBlock, preserveExceptionStack:Bool = false):Void {
+	public function beginTry(catchBlock:IrBlockId, afterBlock:IrBlockId, preserveExceptionStack:Bool = false):Void {
 		emit(BeginTry(catchBlock.id, afterBlock.id, preserveExceptionStack));
 		// The handler sees the locals as they are here: the protected body starts a block of its own.
 		variables.addEdge(current.id, catchBlock.id);
@@ -351,7 +367,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 					variable: variable,
 					value: value,
 					block: current.id,
-					index: current.instructions.length
+					after: rows.lastRow(current.id)
 				});
 			default:
 		}
@@ -376,19 +392,22 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	final shown:Array<Int> = [];
 
 	/**
-	 * Seals what is still open, places the phis and empties the blocks no path reaches. The debug bindings are the stores
-	 * and phis of the locals declared with `debugLocal`.
+	 * The function: what is still open sealed, the phis placed, the rows of blocks no path reaches dropped, and its values the
+	 * ones its rows name. The debug bindings are the stores and phis of the locals declared with `debugLocal`. The arguments are
+	 * the ones `argument` made, in order.
 	 */
-	public function finish():{blocks:Array<IrBlock>, debugBindings:Array<IrDebugBinding>, valueCount:Int} {
+	public function finish(name:String, result:IrType, kind:IrFunctionKind, inlineHint = false,
+			retention:IrRetention = Reachable):IrFunction {
 		variables.sealAll();
-		var replaced = IrIteratorReplacement.run(blocks, variables, iteratorStores,
+		var body = rows.finish(name, kind, result, inlineHint, retention);
+		var replaced = IrIteratorReplacement.run(body, rows, variables, iteratorStores,
 			variable -> argumentVariables.exists(variable));
 		var bindings:Array<IrDebugBinding> = [];
 		for (index in 0...storedVariables.length)
 			if (replaced.indexOf(storedVariables[index]) < 0)
 				bind(bindings, storedVariables[index], variables.find(storedValues[index]));
-		variables.finish(blocks, (variable, value) -> bind(bindings, variable, value));
-		return {blocks: blocks, debugBindings: bindings, valueCount: variables.nextValue};
+		variables.finish(body, (variable, value) -> bind(bindings, variable, value));
+		return IrFunction.ofOwnedBody(IrBodyBuilder.compactReferenced(body, bindings, scratch.layout));
 	}
 
 	function bind(bindings:Array<IrDebugBinding>, variable:Int, value:IrValue):Void {
@@ -736,13 +755,13 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	function emit(value:IrInstruction):Void {
 		if (isTerminated())
 			throw new InternalError("Cannot emit after IR terminator");
-		current.instructions.push(new Located(value, provenance));
+		rows.instructionAt(value, IrPosition.of(provenance));
 	}
 
 	function terminate(value:IrTerminator):Void {
 		if (isTerminated())
 			throw new InternalError('IR block ${current.id} already has a terminator');
-		current.terminator = new Located(value, provenance);
+		rows.terminatorAt(value, IrPosition.of(provenance));
 		switch value {
 			case Jump(target):
 				variables.addEdge(current.id, target);

@@ -1,12 +1,13 @@
 package compiler.ir.gen;
 
-import compiler.ir.passes.inlining.IrInliner;
-import compiler.ir.model.IrOperands;
-import compiler.ir.model.SourceProvenance;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
-import compiler.ir.model.SourceProvenance.Located;
-import compiler.ir.model.SourceProvenance.SourceOrigin;
+import compiler.ir.model.IrBody;
+import compiler.ir.model.IrBodyBuilder;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
+import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrValueId;
 
 /** A phi made while a function is built; placed at the start of its block when the function is finished. */
 class IrPendingPhi {
@@ -420,9 +421,10 @@ class IrSsaVariables {
 
 	/**
 	 * Seals every block, drops what unreachable blocks contributed, places the remaining phis at the start of their blocks
-	 * and rewrites the uses of replaced phis. Unreachable blocks are emptied. Calls `bindPhi` for each phi placed.
+	 * and rewrites the uses of replaced phis, in `body`, whose blocks are this function's in order. The rows of unreachable
+	 * blocks are unlinked. Calls `bindPhi` for each phi placed.
 	 */
-	public function finish(blocks:Array<IrBlock>, bindPhi:(variable:Int, value:IrValue) -> Void):Void {
+	public function finish(body:IrBody, bindPhi:(variable:Int, value:IrValue) -> Void):Void {
 		sealAll();
 		var reachable = reachableBlocks();
 		// Inputs from blocks no path reaches are dropped; a phi left with one value is then trivial.
@@ -454,48 +456,44 @@ class IrSsaVariables {
 			if (!phi.removed && reachable[phi.block] && find(phi.output).id < 0)
 				throw new InternalError('Local "${scratch.variableNames[phi.variable]}" used before definition');
 		var rewrite = exposedReplaced;
-		for (block in blocks)
-			if (!reachable[block.id]) {
-				block.instructions.resize(0);
-				block.terminator = null;
-			} else if (rewrite)
-				rewriteBlock(block);
-		placePhis(blocks, reachable, bindPhi);
-	}
-
-	static function sameBlock(id:Int):Int
-		return id;
-
-	function rewriteBlock(block:IrBlock):Void {
-		var instructions = block.instructions, use = find;
-		for (position in 0...instructions.length) {
-			var located = instructions[position], instruction = located.value, stale = false;
-			for (operand in 0...IrOperands.count(instruction))
-				if (find(IrOperands.at(instruction, operand)) != IrOperands.at(instruction, operand)) {
-					stale = true;
-					break;
+		for (block in 0...body.blockCount())
+			if (!reachable[block]) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					var next = body.nextRow(row);
+					body.removeRow(block, row);
+					row = next;
 				}
-			if (stale)
-				instructions[position] = new Located(IrInliner.remap(instruction, use, sameBlock), located.provenance);
+			} else if (rewrite)
+				rewriteBlock(body, block);
+		placePhis(body, reachable, bindPhi);
+	}
+
+	/** The id `id` stands for after the replacements made so far (`find`). */
+	public function findId(id:Int):Int {
+		var replacements = scratch.replacements;
+		while (id >= 0 && id < replacements.length) {
+			var next = replacements[id];
+			if (next == null)
+				return id;
+			id = next.id;
 		}
-		var terminator = block.terminator;
-		if (terminator != null) {
-			var updated = switch terminator.value {
-				case Return(value) if (find(value) != value): Return(find(value));
-				case Throw(value) if (find(value) != value): Throw(find(value));
-				case Rethrow(value) if (find(value) != value): Rethrow(find(value));
-				case Branch(condition, yes, no) if (find(condition) != condition): Branch(find(condition), yes, no);
-				case Switch(value, targets, otherwise) if (find(value) != value): Switch(find(value), targets,
-					otherwise);
-				default: null;
-			};
-			if (updated != null)
-				block.terminator = new Located(updated, terminator.provenance);
+		return id;
+	}
+
+	function rewriteBlock(body:IrBody, block:Int):Void {
+		var row = body.firstRow(block);
+		while (row >= 0) {
+			for (index in 0...body.operandCount(row)) {
+				var operand = body.operand(row, index), found = findId(operand);
+				if (found != operand)
+					body.setOperand(row, index, IrValueId.of(found));
+			}
+			row = body.nextRow(row);
 		}
 	}
 
-	function placePhis(blocks:Array<IrBlock>, reachable:Array<Bool>,
-			bindPhi:(variable:Int, value:IrValue) -> Void):Void {
+	function placePhis(body:IrBody, reachable:Array<Bool>, bindPhi:(variable:Int, value:IrValue) -> Void):Void {
 		var placed = scratch.placed;
 		placed.resize(0);
 		for (phi in phis)
@@ -507,38 +505,32 @@ class IrSsaVariables {
 		placed.sort((a, b) -> a.block - b.block);
 		var index = 0;
 		while (index < placed.length) {
-			var block = blocks[placed[index].block], end = index;
-			while (end < placed.length && placed[end].block == block.id)
+			var block = placed[index].block, end = index, first = body.firstRow(block);
+			while (end < placed.length && placed[end].block == block)
 				end++;
-			var provenance = phiProvenance(block), heads:Array<Located<IrInstruction>> = [];
+			// Anchored where the block's first row is, its terminator when it has nothing else.
+			var position = first >= 0 ? body.position(first).asGenerated("ssa-phi") : IrPosition.generated("ssa-phi");
 			for (at in index...end) {
-				var phi = placed[at];
-				var inputs:Array<IrPhiInput> = [for (input in phi.inputs) {
+				var phi = placed[at], output = phi.output;
+				body.declareValue(IrValueId.of(output.id), output.name, IrTypeIds.id(output.type));
+				body.beginRow();
+				var aux = -1;
+				for (input in phi.inputs) {
 					var value = find(input.value);
 					if (value.id < 0)
 						throw new InternalError('Local "${scratch.variableNames[phi.variable]}" used before definition');
-					{
-						block:input.block, value:value
-					};
-				}];
-				heads.push(new Located(Phi(phi.output, inputs), provenance));
-				bindPhi(phi.variable, phi.output);
+					body.pushOperand(IrValueId.of(value.id));
+					var at = body.pushInt(input.block);
+					if (aux < 0)
+						aux = at;
+				}
+				body.linkBefore(block, first,
+					body.endRow(IrOpcode.Phi, IrValueId.of(output.id), aux < 0 ? 0 : aux, position));
+				bindPhi(phi.variable, output);
 			}
-			var instructions = block.instructions;
-			for (at in 0...heads.length)
-				instructions.insert(at, heads[at]);
 			index = end;
 		}
 		placed.resize(0);
-	}
-
-	static function phiProvenance(block:IrBlock):SourceProvenance {
-		var anchor:Null<compiler.ir.model.SourceProvenance.SourceLocation> = null;
-		if (block.instructions.length > 0)
-			anchor = block.instructions[0].provenance.location;
-		else if (block.terminator != null)
-			anchor = block.terminator.provenance.location;
-		return new SourceProvenance(anchor, SourceOrigin.CompilerGenerated("ssa-phi"));
 	}
 
 	/** The blocks a path from the entry reaches, over the recorded edges (jumps and handler entries). */
@@ -625,6 +617,11 @@ class IrSsaScratch {
 
 	public final placed:Array<IrPendingPhi> = [];
 	final valueNames:Array<String> = [];
+
+	/** Where the generator's builder writes a function's rows, and where finishing it lays them out. */
+	public final rows = new IrBodyBuilder();
+
+	public final layout = new IrBodyBuilder();
 
 	public function new() {}
 

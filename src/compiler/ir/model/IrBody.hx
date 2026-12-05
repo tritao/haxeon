@@ -579,6 +579,26 @@ class IrBody {
 		result = typeId;
 	}
 
+	/**
+	 * Declares value `id` with `name` and the type with id `typeId`, for a builder that numbers the values itself; ids it skips have
+	 * no type. An id already declared must keep its type.
+	 */
+	public function declareValue(value:IrValueId, name:String, typeId:Int):Void {
+		editing();
+		var id:Int = value;
+		while (valueTypes.length <= id) {
+			valueTypes.push(-1);
+			valueNames.push("");
+			valueRows.push(-1);
+		}
+		var known = valueTypes[id];
+		if (known < 0) {
+			valueTypes[id] = typeId;
+			valueNames[id] = name;
+		} else if (known != typeId && !IrTypeIdentity.same(IrTypeIds.type(known), IrTypeIds.type(typeId)))
+			throw new InternalError('IR body value $id is ${IrTypeIds.type(known)} and ${IrTypeIds.type(typeId)}');
+	}
+
 	/** A new value of this body, with the next id. */
 	public function newValue(name:String, typeId:Int):IrValueId {
 		editing();

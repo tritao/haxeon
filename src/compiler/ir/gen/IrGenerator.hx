@@ -37,21 +37,13 @@ import compiler.types.TypedAst.TypedSwitchStep;
 import compiler.types.TypedAst.TypedSwitchArrayPattern;
 import compiler.types.TypedAst.TypedCaptureSource;
 import compiler.ir.gen.IrSsaVariables.IrSsaScratch;
-import compiler.ir.model.Ir.IrBlock;
+import compiler.ir.model.IrBlockId;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrObject;
 import compiler.ir.model.Ir.IrObjectField;
 import compiler.core.StdlibNames;
-
-/** A function's generated arguments, result type, blocks and debug bindings. */
-private typedef GeneratedBody = {
-	final arguments:Array<IrValue>;
-	final result:IrType;
-	final blocks:Array<IrBlock>;
-	final debugBindings:Array<compiler.ir.model.IrFunction.IrDebugBinding>;
-}
 
 /** Resolved key and value types of a map operation being lowered. */
 private typedef MapTypes = {
@@ -296,7 +288,6 @@ class IrGenerator {
 
 	public function generateFunction(fn:TypedFunction):IrFunction {
 		try {
-			var built = generateBody(fn);
 			var retention:compiler.ir.model.IrFunction.IrRetention = fn.isExposed == true ? Expose : fn.isKept == true
 				? Keep : Reachable;
 			var kind:compiler.ir.model.IrFunction.IrFunctionKind = switch fn.role {
@@ -320,8 +311,7 @@ class IrGenerator {
 							ProviderOperations.detailed(operation, compiler.semantic.SemanticSignature.type(type)));
 					}
 			};
-			return new IrFunction(fn.name, built.arguments, built.result, built.blocks, kind, built.debugBindings,
-				fn.isInline == true, retention);
+			return generateBody(fn, kind, retention);
 		} catch (error:InternalError) {
 			throw new InternalError('IR generation failed for ${fn.name}: ${error.message}', error.span);
 		}
@@ -331,7 +321,8 @@ class IrGenerator {
 	 * Every function is generated with scratch state of its own (`FunctionScratch`): its IR must not depend on how many functions were
 	 * generated before it, or a function generated again would never equal its earlier IR.
 	 */
-	function generateBody(fn:TypedFunction):GeneratedBody {
+	function generateBody(fn:TypedFunction, kind:compiler.ir.model.IrFunction.IrFunctionKind,
+			retention:compiler.ir.model.IrFunction.IrRetention):IrFunction {
 		var outer = scratch;
 		scratch = new FunctionScratch(fn.isConstructor);
 		var owner = fn.physicalOwner == null ? fn.owner : fn.physicalOwner;
@@ -340,7 +331,7 @@ class IrGenerator {
 		scratch.cells = fn.cells;
 		scratch.cellCaptures = fn.cellCaptures;
 		try {
-			var body = generateFunctionBody(fn);
+			var body = generateFunctionBody(fn, kind, retention);
 			scratch = outer;
 			return body;
 		} catch (error:haxe.Exception) {
@@ -349,7 +340,8 @@ class IrGenerator {
 		}
 	}
 
-	function generateFunctionBody(fn:TypedFunction):GeneratedBody {
+	function generateFunctionBody(fn:TypedFunction, kind:compiler.ir.model.IrFunction.IrFunctionKind,
+			retention:compiler.ir.model.IrFunction.IrRetention):IrFunction {
 		var localTypes:Map<String, IrType> = [],
 			builder = new IrLocalsBuilder(ssaScratch, localTypes, inlineValueObjects);
 		for (name => cellClass in fn.cells) {
@@ -403,13 +395,9 @@ class IrGenerator {
 			else
 				throw new InternalError('Function ${fn.name} does not return on every path');
 		}
-		var finished = builder.finish();
-		return {
-			arguments: arguments,
-			result: scratch.valueConstructor == null ? lowerType(fn.result) : Obj(scratch.valueConstructor),
-			blocks: finished.blocks,
-			debugBindings: finished.debugBindings
-		};
+		return builder.finish(fn.name,
+			scratch.valueConstructor == null ? lowerType(fn.result) : Obj(scratch.valueConstructor),
+			kind, fn.isInline == true, retention);
 	}
 
 	function initializeLocal(name:String, value:IrValue, builder:IrLocalsBuilder, localTypes:Map<String, IrType>):Void {
@@ -837,7 +825,7 @@ class IrGenerator {
 								case Caught: caughtLocal;
 								case Unwrapped: unwrappedLocal;
 							},
-								nextDispatch:Null<IrBlock> = null;
+								nextDispatch:Null<IrBlockId> = null;
 						// `catch (e:Dynamic)` and `catch (e:haxe.Exception)` catch every value.
 						var catchesAll = switch catchClause.type {
 							case TDynamic: true;
@@ -1127,12 +1115,12 @@ class IrGenerator {
 					var switchName = builder.internalName('switch'),
 						switchType = lowerType(expression.type),
 						tuple = storeSwitchSubject(switchName, expression, builder, localTypes),
-						exits:Array<IrBlock> = [];
+						exits:Array<IrBlockId> = [];
 					// The arms of every case in order, one per pattern, and the case each belongs to.
 					var arms = [for (switchCase in cases) for (arm in switchCase.arms) arm],
 						caseOf = [for (index in 0...cases.length) for (_ in cases[index].arms) index];
 					// A case's body is lowered once: with several patterns, in a block of its own the other patterns' arms jump to.
-					var bodies:Array<Null<IrBlock>> = [for (_ in cases) null];
+					var bodies:Array<Null<IrBlockId>> = [for (_ in cases) null];
 					function lowerCaseBody(caseIndex:Int):Void {
 						var shared = bodies[caseIndex], switchCase = cases[caseIndex];
 						if (shared != null) {
@@ -2964,8 +2952,8 @@ class IrGenerator {
 				var arms = [for (switchCase in cases) for (arm in switchCase.arms) arm],
 					caseOf = [for (index in 0...cases.length) for (_ in cases[index].arms) index];
 				// A case's result is lowered once: with several patterns, in a block of its own the other patterns' arms jump to.
-				var results:Array<Null<IrBlock>> = [for (_ in cases) null];
-				function lowerCaseResult(caseIndex:Int, afterBlock:IrBlock):Void {
+				var results:Array<Null<IrBlockId>> = [for (_ in cases) null];
+				function lowerCaseResult(caseIndex:Int, afterBlock:IrBlockId):Void {
 					var shared = results[caseIndex], switchCase = cases[caseIndex];
 					if (shared != null) {
 						builder.jump(shared);
@@ -3013,9 +3001,9 @@ class IrGenerator {
 						nullAsFalse = readsNullAsFalse(subject.type, arms, defaultExpression != null),
 						throwsAtFallback = defaultExpression == null
 							&& (tuple || nullReachesFallback(subject.type, nullAsFalse));
-					var bodyBlocks:Array<IrBlock> = [];
-					var matchBlocks:Array<IrBlock> = [];
-					var checkBlocks:Array<IrBlock> = [entryBlock];
+					var bodyBlocks:Array<IrBlockId> = [];
+					var matchBlocks:Array<IrBlockId> = [];
+					var checkBlocks:Array<IrBlockId> = [entryBlock];
 					for (armIndex in 0...arms.length) {
 						var matchBlock = builder.createBlock();
 						matchBlocks.push(matchBlock);
@@ -4064,8 +4052,8 @@ class IrGenerator {
 	}
 
 	function lowerSwitchArrayPattern(pattern:TypedSwitchArrayPattern, subjectName:String, subjectType:IrType,
-			tuple:Bool, caseIndex:Int, checkBlock:IrBlock,
-			matchBlock:IrBlock, nextBlock:IrBlock, builder:IrLocalsBuilder, localTypes:Map<String, IrType>):Void {
+			tuple:Bool, caseIndex:Int, checkBlock:IrBlockId,
+			matchBlock:IrBlockId, nextBlock:IrBlockId, builder:IrLocalsBuilder, localTypes:Map<String, IrType>):Void {
 		builder.select(checkBlock);
 		var firstElement = pattern.elements.length == 0 ? matchBlock : builder.createBlock();
 		// A tuple pattern has the subject's length by typing, so only an array's length is tested.
@@ -4336,12 +4324,12 @@ class IrGenerator {
 	 * failed pattern or guard goes to its fallback arm. A value no arm takes goes to `defaultBlock`.
 	 */
 	function lowerTableSwitch(plan:SwitchTablePlan, arms:Array<TypedSwitchArm>, subjectName:String, subjectType:IrType,
-			defaultBlock:IrBlock, debugBindings:Bool, builder:IrLocalsBuilder, localTypes:Map<String, IrType>,
+			defaultBlock:IrBlockId, debugBindings:Bool, builder:IrLocalsBuilder, localTypes:Map<String, IrType>,
 			lowerArm:Int->Void):Void {
 		var entryBlocks = [for (_ in arms) builder.createBlock()],
 			matchBlocks = [for (index in 0...arms.length) arms[index].predicates.length == 0
 				? entryBlocks[index] : builder.createBlock()];
-		function blockOf(arm:Int):IrBlock
+		function blockOf(arm:Int):IrBlockId
 			return arm >= 0 ? entryBlocks[arm] : defaultBlock;
 		var otherwise = blockOf(plan.catchAll);
 		if (plan.nullable) {
@@ -4395,8 +4383,8 @@ class IrGenerator {
 	}
 
 	function lowerEnumPredicates(subjectName:String, subjectType:IrType, constructorIndex:Int,
-			predicates:Array<TypedSwitchPredicate>, firstBlock:IrBlock,
-			matchBlock:IrBlock, nextBlock:IrBlock, builder:IrLocalsBuilder, localTypes:Map<String, IrType>):Void {
+			predicates:Array<TypedSwitchPredicate>, firstBlock:IrBlockId,
+			matchBlock:IrBlockId, nextBlock:IrBlockId, builder:IrLocalsBuilder, localTypes:Map<String, IrType>):Void {
 		var checkBlock = firstBlock;
 		for (index in 0...predicates.length) {
 			var predicate = predicates[index];
@@ -4613,12 +4601,14 @@ class IrGenerator {
 		builder.jump(joinBlock);
 		builder.select(nonNullBlock);
 		if (leftNull && rightNull) {
-			var other = builder.load(rightName, right.type);
-			builder.branch(builder.equal(other, builder.constNull(other.type)), otherNullBlock, bothNonNullBlock);
-			builder.select(otherNullBlock);
+			var other = builder.load(rightName, right.type),
+				otherNull = otherNullBlock ?? throw new InternalError("No block for a null right side"),
+				bothNonNull = bothNonNullBlock ?? throw new InternalError("No block for two non-null sides");
+			builder.branch(builder.equal(other, builder.constNull(other.type)), otherNull, bothNonNull);
+			builder.select(otherNull);
 			builder.store(resultName, builder.constBool(false));
 			builder.jump(joinBlock);
-			builder.select(bothNonNullBlock);
+			builder.select(bothNonNull);
 			builder.store(resultName,
 				builder.equal(builder.enumIndex(builder.load(leftName, left.type)),
 				builder.enumIndex(builder.load(rightName, right.type))));
@@ -5048,7 +5038,7 @@ class IrGenerator {
 	 * jumps straight to the right target, and a comparison that ends its block becomes the branch itself. Returns
 	 * false when an operand diverged before the branch, so nothing after it is reachable.
 	 */
-	function lowerBranch(condition:TypedExpression, whenTrue:IrBlock, whenFalse:IrBlock, builder:IrLocalsBuilder,
+	function lowerBranch(condition:TypedExpression, whenTrue:IrBlockId, whenFalse:IrBlockId, builder:IrLocalsBuilder,
 			localTypes:Map<String, IrType>):Bool {
 		switch condition.expression {
 			case TNot(value):
@@ -5096,7 +5086,7 @@ class IrGenerator {
 		var shortBlock = builder.createBlock(),
 			joinBlock = builder.createBlock(),
 			valueActive = true,
-			valueExit:IrBlock = builder.currentBlock();
+			valueExit:IrBlockId = builder.currentBlock();
 		for (index in 0...operands.length) {
 			var value = lowerExpression(operands[index], builder, localTypes);
 			valueActive = !builder.isTerminated();
@@ -5161,7 +5151,7 @@ class IrGenerator {
 	 * The loop a comprehension whose body can `break` or `continue` is to them: a round's end is a block of its own,
 	 * `continueBlock`, which `endComprehensionLoop` closes; the comprehension goes on with its step from there.
 	 */
-	function comprehensionLoop(breakFlag:String, afterBlock:IrBlock, builder:IrLocalsBuilder,
+	function comprehensionLoop(breakFlag:String, afterBlock:IrBlockId, builder:IrLocalsBuilder,
 			localTypes:Map<String, IrType>):IrLoopContext {
 		localTypes.set(breakFlag, Bool);
 		builder.store(breakFlag, builder.constBool(false));
@@ -5196,8 +5186,8 @@ class IrGenerator {
 	 * Fills `header`, where a round of `loop` (the loop at `span`) ends: it is lowered after the body, but belongs to the loop
 	 * itself, so a breakpoint on the body's last line does not bind to it.
 	 */
-	function lowerLoopHeader(builder:IrLocalsBuilder, span:compiler.core.Source.SourceSpan, header:IrBlock,
-			check:IrBlock, after:IrBlock,
+	function lowerLoopHeader(builder:IrLocalsBuilder, span:compiler.core.Source.SourceSpan, header:IrBlockId,
+			check:IrBlockId, after:IrBlockId,
 			loop:IrLoopContext):Void {
 		var previous = builder.enterSource(span);
 		builder.select(header);

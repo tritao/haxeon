@@ -941,8 +941,7 @@ class TestMain {
 			deepBuilder.select(next);
 		}
 		deepBuilder.returnValue(deepBuilder.load("value", I32));
-		var deepBody = deepBuilder.finish(),
-			deepSsa = new IrFunction("deep-chain", [], I32, deepBody.blocks, Ordinary);
+		var deepSsa = deepBuilder.finish("deep-chain", I32, Ordinary);
 		var deepGraph = new IrGraph(deepSsa);
 		if (deepSsa.blocks.length != deepBlockCount || deepGraph.order.length != deepBlockCount)
 			throw "Deep CFG traversal lost blocks";
@@ -1004,7 +1003,7 @@ class TestMain {
 		loopBuilder.jump(header);
 		loopBuilder.select(done);
 		loopBuilder.returnValue(loopBuilder.load("i", I32));
-		var loopBlocks = loopBuilder.finish().blocks, loopPhis = 0;
+		var loopBlocks = loopBuilder.finish("loop", I32, Ordinary).blocks, loopPhis = 0;
 		for (block in loopBlocks)
 			for (instruction in block.instructions)
 				switch instruction.value {
@@ -2817,7 +2816,7 @@ class TestMain {
 		try {
 			var builder = new IrLocalsBuilder(new IrSsaScratch());
 			build(builder);
-			builder.finish();
+			builder.finish("invalid", Void, Ordinary);
 			throw 'the locals builder accepted an invalid function; expected "$expected"';
 		} catch (error:InternalError) {
 			if (error.message != expected)
