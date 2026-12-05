@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import socket
 import struct
 import subprocess
@@ -148,7 +147,7 @@ def read_patch_regions(reader: Reader, pointer_size: int) -> ModuleMappings:
 
 
 def read_handshake(reader: Reader) -> tuple[int, list[ModuleMappings]]:
-    reader.expect(b"HLD3", "the handshake of a runtime started with HL_DEBUG_PROTOCOL=3")
+    reader.expect(b"HLD3", "the debugger handshake")
     flags = reader.i32()
     pointer_size = 8 if flags & 1 else 4
     _hl_version = reader.i32()
@@ -201,6 +200,8 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("module", help="HL module path")
     parser.add_argument("--hl", required=True, help="HashLink executable")
+    parser.add_argument("--stdlib", required=True, help="the standard library the probe compiles with")
+    parser.add_argument("--value", required=True, help="the Value.hx the probe derives its revisions from")
     parser.add_argument("--timeout", type=float, default=10.0)
     args = parser.parse_args()
 
@@ -209,11 +210,8 @@ def main() -> int:
     port = probe.getsockname()[1]
     probe.close()
 
-    environment = os.environ.copy()
-    environment["HL_DEBUG_PROTOCOL"] = "3"
     process = subprocess.Popen(
-        [args.hl, "--debug", str(port), "--debug-wait", args.module],
-        env=environment,
+        [args.hl, "--debug", str(port), "--debug-wait", args.module, args.stdlib, args.value],
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,

@@ -218,4 +218,5 @@ enum Opcode {
 	OCatch( i : Index<Global> );
 	OCleanupTrap(dst:Reg, delta:Int);
 	OEndCleanupTrap(last:Bool);
+	OStackArea(dst:Reg, size:Int);
 }

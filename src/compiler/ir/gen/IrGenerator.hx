@@ -970,7 +970,7 @@ class IrGenerator {
 					loops.pop();
 					if (!builder.isTerminated())
 						builder.jump(conditionBlock);
-					lowerLoopHeader(builder, conditionBlock, checkBlock, afterBlock, loop);
+					lowerLoopHeader(builder, span, conditionBlock, checkBlock, afterBlock, loop);
 					builder.select(afterBlock);
 					if (infinite)
 						builder.markUnreachable();
@@ -998,7 +998,7 @@ class IrGenerator {
 					loops.pop();
 					if (!builder.isTerminated())
 						builder.jump(conditionBlock);
-					lowerLoopHeader(builder, conditionBlock, conditionCheck, afterBlock, loop);
+					lowerLoopHeader(builder, span, conditionBlock, conditionCheck, afterBlock, loop);
 					builder.select(conditionCheck);
 					lowerBranch(condition, bodyBlock, afterBlock, builder, localTypes);
 					builder.select(afterBlock);
@@ -1119,7 +1119,7 @@ class IrGenerator {
 					if (!builder.isTerminated()) {
 						builder.jump(conditionBlock);
 					}
-					lowerLoopHeader(builder, conditionBlock, checkBlock, afterBlock, loop);
+					lowerLoopHeader(builder, span, conditionBlock, checkBlock, afterBlock, loop);
 					builder.select(afterBlock);
 				case TSwitch(expression, cases, defaultBranch, hasDefault, span):
 					var switchName = builder.internalName('switch'),
@@ -3420,7 +3420,7 @@ class IrGenerator {
 					builder.select(nextBlock);
 				}
 				if (loop != null)
-					endComprehensionLoop(loop, builder);
+					endComprehensionLoop(loop, expression.span, builder);
 				builder.store(indexName, builder.add(builder.load(indexName, I32), builder.constInt(1)));
 				builder.jump(conditionBlock);
 				builder.select(afterBlock);
@@ -3508,7 +3508,7 @@ class IrGenerator {
 					builder.select(nextBlock);
 				}
 				if (loop != null)
-					endComprehensionLoop(loop, builder);
+					endComprehensionLoop(loop, expression.span, builder);
 				builder.store(indexName, builder.add(builder.load(indexName, I32), builder.constInt(1)));
 				builder.jump(conditionBlock);
 				builder.select(afterBlock);
@@ -5171,13 +5171,17 @@ class IrGenerator {
 		};
 	}
 
-	/** Ends a round of `loop`'s body: on to its end block, which leaves after a `break` and otherwise takes the step. */
-	function endComprehensionLoop(loop:IrLoopContext, builder:IrLocalsBuilder):Void {
+	/**
+	 * Ends a round of `loop`'s body (the comprehension at `span`): on to its end block, which leaves after a `break` and
+	 * otherwise takes the step.
+	 */
+	function endComprehensionLoop(loop:IrLoopContext, span:compiler.core.Source.SourceSpan,
+			builder:IrLocalsBuilder):Void {
 		builder.loopContexts.pop();
 		if (!builder.isTerminated())
 			builder.jump(loop.continueBlock);
 		var step = builder.createBlock();
-		lowerLoopHeader(builder, loop.continueBlock, step, loop.breakBlock, loop);
+		lowerLoopHeader(builder, span, loop.continueBlock, step, loop.breakBlock, loop);
 		builder.select(step);
 	}
 
@@ -5185,13 +5189,20 @@ class IrGenerator {
 	 * Closes a loop's header once its body has been lowered, so a loop that never breaks tests nothing: its
 	 * `break` flag is only read when some `break` stored to it.
 	 */
-	function lowerLoopHeader(builder:IrLocalsBuilder, header:IrBlock, check:IrBlock, after:IrBlock,
+	/**
+	 * Fills `header`, where a round of `loop` (the loop at `span`) ends: it is lowered after the body, but belongs to the loop
+	 * itself, so a breakpoint on the body's last line does not bind to it.
+	 */
+	function lowerLoopHeader(builder:IrLocalsBuilder, span:compiler.core.Source.SourceSpan, header:IrBlock,
+			check:IrBlock, after:IrBlock,
 			loop:IrLoopContext):Void {
+		var previous = builder.enterSource(span);
 		builder.select(header);
 		if (loop.breakUsed)
 			builder.branch(builder.load(loop.breakFlag, Bool), after, check);
 		else
 			builder.jump(check);
+		builder.restoreSource(previous);
 	}
 
 	function arrayElementType(array:IrValue):Null<IrType>

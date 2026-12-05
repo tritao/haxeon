@@ -1,5 +1,5 @@
 const {execFileSync} = require("node:child_process");
-const {copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync} = require("node:fs");
+const {copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync} = require("node:fs");
 const path = require("node:path");
 
 const extension = path.resolve(__dirname, "..");
@@ -33,10 +33,27 @@ const checkout = mkdtempSync(path.join(cache, "adapter-"));
 try {
   for (const folder of ["src", "hld"]) cpSync(path.join(vendor, folder), path.join(checkout, folder), {recursive: true});
   cpSync(path.join(root, "vendor/format/format"), path.join(checkout, "format"), {recursive: true});
+  // The compiler's sources lock what its threads share; the adapter runs them on Node's one thread, where a lock has nothing to do.
+  mkdirSync(path.join(checkout, "sys/thread"), {recursive: true});
+  writeFileSync(path.join(checkout, "sys/thread/Mutex.hx"), [
+    "package sys.thread;",
+    "",
+    "class Mutex {",
+    "\tpublic function new() {}",
+    "",
+    "\tpublic function acquire():Void {}",
+    "",
+    "\tpublic function tryAcquire():Bool",
+    "\t\treturn true;",
+    "",
+    "\tpublic function release():Void {}",
+    "}",
+    ""
+  ].join("\n"));
   const compiler = path.join(root, ".tools/haxe", process.platform === "win32" ? "haxe.exe" : "haxe");
   execFileSync(existsSync(compiler) ? compiler : "haxe", [
     // hld links a module of sections with the compiler's static link (compiler.hl.HlStaticLink), which imports only haxe.
-    "-cp", "src", "-cp", ".", "-cp", path.join(root, "src"),
+    "-cp", "src", "-cp", ".", "-cp", path.join(root, "src"), "-cp", path.join(root, "lib/portable"),
     "-cp", path.join(externs, "src"), "-cp", path.join(node, "src"), "-cp", script,
     path.join(node, "extraParams.hxml"), "-D", "hxnodejs", "-D", "js-es=6", "-D", "project-adapter",
     "-main", "HLAdapter", "-js", path.join(dist, "hashlink.js")

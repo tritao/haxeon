@@ -1,8 +1,9 @@
 # HLD3 patch mapping extension
 
-HLD3 is an opt-in extension of HashLink's HLD2 debugger handshake. Set
-`HL_DEBUG_PROTOCOL=3` in the debuggee to enable it. Without that environment
-variable, the runtime emits the byte-for-byte compatible HLD2 handshake.
+HLD3 extends HashLink's HLD2 debugger handshake, and is the only protocol the
+runtime speaks: the debugger keeps its connection to hear of modules loaded,
+patched and retired, and the runtime waits for each acknowledgement, so a
+debugger that only spoke HLD2 would leave it waiting.
 
 The HLD3 handshake keeps every HLD2 field in its existing order. After each
 module's ordinary function records it appends:
@@ -102,5 +103,5 @@ publication and acknowledgement, mapping refreshes, breakpoint function/opcode
 identity and native addresses, verified code writes, native wait results, trap
 recognition, target exit status, and uncaught adapter errors.
 
-Tracing is disabled by default. `test-dap-hot-reload.sh` enables it for its
-isolated target and prints the trace automatically when the test fails.
+Tracing is disabled by default. `tests/integration/test-vscode-debug.cjs
+hotReload` runs the hot-reload scenario alone, for a trace of just that.

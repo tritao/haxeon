@@ -222,9 +222,10 @@ print (`haxeon script.hx` sets it, so a script's lines appear as they are printe
 before entering the program. The VS Code extension provides F5 launch and a local attach configuration.
 See [Debug in VS Code](../../guides/00-get-started.md#debug-in-vs-code).
 
-For function breakpoints during debugging, set `inline = false` in `haxeon.toml`; inlining is on otherwise. The
-choice applies to the root project's compilation, including dependencies, and participates in action and compiler memo
-fingerprints. It does not disable the other IR passes. Direct compiler calls turn it off with `--no-inline`.
+A build for a debugger compiles without inlining, as `--no-inline` does: every function, `inline` ones included, stays a
+function that takes breakpoints and that stepping enters. It applies to the root project's compilation, including
+dependencies, and does not disable the other IR passes. `inline = false` in `haxeon.toml` turns inlining off for every
+build of the project.
 
 ### Profiling
 

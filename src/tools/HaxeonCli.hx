@@ -907,7 +907,8 @@ class HaxeonCli {
 		function resolveProject():ResolvedProject {
 			var resolved = program != null ? ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
 				program.manifest) : discoverProject(projectConfigPath, requestedTarget);
-			if (options.noInline)
+			// A build a debugger attaches to keeps every function, so each can take a breakpoint and be stepped into.
+			if (options.noInline || options.debugPort != null)
 				resolved = ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
 					resolved.manifest.withInlining(false));
 			if (options.buildDirectory != null)

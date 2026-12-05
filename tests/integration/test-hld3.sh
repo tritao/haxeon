@@ -13,4 +13,5 @@ cd "$out"
 # The timeout only catches a hang. The probe runs the whole compiler three times under -debug and waits on nothing but the
 # debugger's acknowledgements, about 2 s here; the rest is headroom for a slow runner under the suite's parallel load.
 python3 "$haxeon_root/tests/integration/hld3-harness.py" dap-hot-reload-probe.hl \
-	--hl "$("$haxeon_root/scripts/hashlink-path.sh")/hl" --timeout 60
+	--hl "$("$haxeon_root/scripts/hashlink-path.sh")/hl" --stdlib "$haxeon_root/stdlib" \
+	--value "$haxeon_root/tests/dap/Value.hx" --timeout 60

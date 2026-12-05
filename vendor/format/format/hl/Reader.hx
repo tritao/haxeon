@@ -496,6 +496,8 @@ class Reader {
 		1,
 		2,
 		1,
+		// OStackArea
+		2,
 	];
 
 }
