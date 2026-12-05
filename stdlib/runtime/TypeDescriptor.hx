@@ -13,9 +13,6 @@ class TypeDescriptor {
 	/** The descriptor of the class's base class; null for an enum, an interface or a class without one. */
 	public final base:Null<TypeDescriptor>;
 
-	/** A hash of the declaration's name, the same in every build: what a test against a held type searches on. */
-	public final hash:Int;
-
 	final ownInstanceFieldList:String;
 	final classFieldList:String;
 	final caseList:String;
@@ -23,7 +20,6 @@ class TypeDescriptor {
 	function new(name:String) {
 		this.name = name;
 		base = null;
-		hash = 0;
 		ownInstanceFieldList = "";
 		classFieldList = "";
 		caseList = "";

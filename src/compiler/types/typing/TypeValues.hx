@@ -35,14 +35,26 @@ class TypeValues {
 			TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR), [])),
 			span);
 
-	/** `std.Class` or `std.Enum` when `type` is a class or enum value, nullable or not; null otherwise. */
+	/** `name`'s runtime descriptor, named where a value goes, typed `type`. */
+	public static function reference(name:String, type:CompilerType, span:SourceSpan):TypedExpression
+		return new TypedExpression(TClassRef(name), type, span);
+
+	/** `std.Class`, `std.Enum` or `std.TypeValue` when `type` is a type value, nullable or not; null otherwise. */
 	public static function descriptorKind(type:CompilerType):Null<String>
 		return switch type {
 			case TNullable(inner): descriptorKind(inner);
-			case TAbstract(name, [_],
-				_) if (name.name == StdlibNames.CLASS || name.name == StdlibNames.ENUM): name.name;
+			case TAbstract(name, [_], _) if (isTypeValueKind(name.name)): name.name;
 			default: null;
 		};
+
+	/** Whether the declaration `name` is one of the type values: `std.Class`, `std.Enum`, `std.TypeValue`. */
+	public static function isTypeValueKind(name:String):Bool
+		return name == StdlibNames.CLASS || name == StdlibNames.ENUM || name == StdlibNames.TYPE_VALUE;
+
+	/** `TypeValue<type>`: an abstract over the runtime's type descriptor, whatever the type. */
+	public static function typeValueType(type:CompilerType):CompilerType
+		return TAbstract(DeclarationId.of(StdlibNames.TYPE_VALUE), [type],
+			TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR), []));
 
 	/** `Class<instance>`: an abstract over the runtime's type descriptor, whatever the class. */
 	public static function classType(instance:CompilerType):CompilerType

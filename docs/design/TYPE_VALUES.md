@@ -40,9 +40,9 @@ Phase 2's slices 1 to 3 have landed: a class, interface, enum or `String` named 
   `UInt64` and no `Int`, a `UInt64` nothing else, a `Float32` a `Float`. It does not narrow a `Dynamic`, as narrowing would convert the value to the tested type.
 - **A test against a held type** (`Std.isOfType(value, type)`, `isExactType`, `downcast`, with `type` a `Class<T>` or
   `Enum<T>` value) calls `runtime.TypeTest`, which `Std` brings as a companion module. Its native (`__type_is_instance`)
-  is made per program after the descriptors are known, with an arm for each declaration the program has as a value,
-  since only those can be held: a binary search on the descriptor's `hash` (of the declaration's name, so warm equals
-  cold), a reference compare to confirm, then the test IR generation emits for `value is T` (`IrGenerator.typeTest`).
+  is made per program after the descriptors are known: it compares the held descriptor with each type the program has
+  as a value, the only ones a variable can hold, so they are few, and the one it is runs the test IR generation emits
+  for `value is T` (`IrGenerator.typeTest`).
   So a held test answers what the static test answers, value classes, generics and enums included, and adds no
   descriptor. A type named where it is written (`Std.isOfType(value, Child)`) is the static test, narrowing included.
   `tests/programs/type-test-held.hx` runs every static test there also through a held type.
@@ -274,7 +274,10 @@ Left for phase 3:
 
 Phase 2 also makes `Std.isOfType`, `Std.downcast` and `Std.isExactType` ordinary functions over type values, so the
 typer no longer names them (ADR 0007). As built, they are declared externs with one builder (ADR 0020's form): the type
-argument is an ordinary value, and only the core types, which are not values yet, are still read by name.
+argument is an ordinary value. The core types are values too: `Int`, `Float`, `Bool`, `Array`, `Int64` and `Bytes`
+written where a value goes are a `TypeValue<T>` (`std.TypeValue`), the type every type value converts to, and
+`Std.isOfType` takes one. A type value tests with `isInstance` and casts with `downcast`; a `Class<T>` also has
+`isExactInstance`. Those methods are the held test; a type named where it is written is tested with `is`.
 
 ## Review by haxeon-e4 (IR and HashLink owner, 2026-11-19)
 

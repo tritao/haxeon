@@ -29,6 +29,7 @@ class StdlibNames {
 	/** A class and an enum as values (docs/design/TYPE_VALUES.md): abstracts over the runtime's type descriptor. */
 	public static inline final CLASS = "std.Class";
 	public static inline final ENUM = "std.Enum";
+	public static inline final TYPE_VALUE = "std.TypeValue";
 
 	/** The class a regular expression literal constructs. */
 	public static inline final EREG = "EReg";
@@ -122,6 +123,7 @@ class StdlibNames {
 		RESULT,
 		CLASS,
 		ENUM,
+		TYPE_VALUE,
 		MUST_USE,
 		EQUATABLE,
 		HASHABLE,
@@ -359,6 +361,7 @@ class StdlibNames {
 		RESULT,
 		CLASS,
 		ENUM,
+		TYPE_VALUE,
 		EREG,
 		STD,
 		STD_INT,

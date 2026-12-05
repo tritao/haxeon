@@ -47,16 +47,11 @@ class IrTypeDescriptors {
 	public static function generatedSymbols():Array<String>
 		return [CLASS_OF, ENUM_OF, IS_INSTANCE];
 
-	/** The hash a descriptor holds (`runtime.TypeDescriptor.hash`): of the declaration's name, so the same in every build. */
-	static function declarationHash(declaration:String):Int
-		return IrTypeIdentity.id(Obj(declaration));
-
 	/**
 	 * The function that implements `IS_INSTANCE` when `natives` declare it, with the natives left; null when no code tests
-	 * against a held type. It has an arm for each of `descriptors`, the declarations the program has as values, which only
-	 * a held type can be: found by binary search on the descriptor's hash, confirmed as the same descriptor, as hashes may
-	 * collide, then `test` (`IrGenerator.typeTest`) of the declaration's runtime type (`typeOf`), so the answer is the one
-	 * `value is T` gives. An interface or enum is never a value's exact type.
+	 * against a held type. It compares the held descriptor with each of `descriptors`, the types the program has as values,
+	 * which are the only ones a variable can hold, so they are few; the one it is runs `test` (`IrGenerator.typeTest`) of the
+	 * type's runtime type (`typeOf`), so the answer is the one `value is T` gives. Only a class is a value's exact type.
 	 */
 	public static function isInstance(natives:Array<IrNative>, descriptors:Array<TypeDescriptorContents>,
 			typeOf:String->Null<CompilerType>,
@@ -67,50 +62,30 @@ class IrTypeDescriptors {
 		var native = nativeOf(natives, IS_INSTANCE);
 		if (native == null)
 			return null;
-		var byHash:Map<Int, Array<String>> = [];
-		for (descriptor in descriptors)
-			if (typeOf(descriptor.name) != null) {
-				var hash = declarationHash(descriptor.name), group = byHash.get(hash);
-				if (group == null)
-					byHash.set(hash, group = []);
-				group.push(descriptor.name);
-			}
 		var builder = new IrBuilder(),
 			value = builder.argument("value", Dyn),
 			type = builder.argument("type", Obj(StdlibNames.TYPE_DESCRIPTOR)),
-			hash = builder.argument("hash", I32),
-			exact = builder.argument("exact", Bool),
-			missing = builder.createBlock();
-		IrTypeHashDispatch.emit(builder, hash, [for (key in byHash.keys()) key], key -> {
-			var group = byHash.get(key) ?? [];
-			group.sort(Reflect.compare);
-			for (name in group) {
-				var matched = builder.createBlock(), next = builder.createBlock();
-				builder.branch(builder.call(IrReferenceIdentity.NAME, [type, builder.typeDescriptor(name)], Bool),
-					matched, next);
-				builder.select(matched);
-				var target = typeOf(name);
-				switch target {
-					case TInstance(NominalKind.Class, _, _):
-						var exactly = builder.createBlock(), instance = builder.createBlock();
-						builder.branch(exact, exactly, instance);
-						builder.select(exactly);
-						builder.returnValue(test(builder, value, target, Exact));
-						builder.select(instance);
-						builder.returnValue(test(builder, value, target, Instance));
-					default:
-						var exactly = builder.createBlock(), instance = builder.createBlock();
-						builder.branch(exact, exactly, instance);
-						builder.select(exactly);
-						builder.returnValue(builder.constBool(false));
-						builder.select(instance);
-						builder.returnValue(test(builder, value, target, Instance));
-				}
-				builder.select(next);
-			}
-			builder.jump(missing);
-		}, missing);
-		builder.select(missing);
+			exact = builder.argument("exact", Bool);
+		for (descriptor in descriptors) {
+			var target = typeOf(descriptor.name);
+			if (target == null)
+				continue;
+			var matched = builder.createBlock(),
+				next = builder.createBlock(),
+				exactly = builder.createBlock(),
+				instance = builder.createBlock();
+			builder.branch(builder.call(IrReferenceIdentity.NAME, [type, builder.typeDescriptor(descriptor.name)],
+				Bool),
+				matched, next);
+			builder.select(matched);
+			builder.branch(exact, exactly, instance);
+			builder.select(exactly);
+			builder.returnValue(target.match(TInstance(NominalKind.Class, _, _)) ? test(builder, value, target,
+				Exact) : builder.constBool(false));
+			builder.select(instance);
+			builder.returnValue(test(builder, value, target, Instance));
+			builder.select(next);
+		}
 		builder.returnValue(builder.constBool(false));
 		return {
 			natives: [for (other in natives) if (other != native) other],
@@ -222,11 +197,21 @@ class IrTypeDescriptors {
 	}
 
 	/**
-	 * The runtime type a held descriptor of `declaration` tests for, as `RuntimeTypes` reads its name: a class, interface or
-	 * enum at `Dynamic` arguments, or `String`. Null for a declaration no held type can be.
+	 * The runtime type a held descriptor of `declaration` tests for, as `RuntimeTypes` reads its name: a core type, or a class,
+	 * interface or enum at `Dynamic` arguments. Null for a declaration no held type can be.
 	 */
 	public static function runtimeType(declarations:compiler.types.DeclarationIndex,
 			declaration:String):Null<CompilerType> {
+		switch declaration {
+			case "Int": return TInt;
+			case "Float": return TFloat;
+			case "Bool": return TBool;
+			case "Array": return TArray(TDynamic);
+			case "String": return TString;
+			case StdlibNames.INT64: return TInt64;
+			case StdlibNames.BYTES: return TBytes;
+			default:
+		}
 		var id = compiler.types.DeclarationIndex.DeclarationId.of(declaration);
 		if (declarations.classes.exists(declaration))
 			return TInstance(NominalKind.Class, id,
@@ -237,7 +222,7 @@ class IrTypeDescriptors {
 		if (declarations.enums.exists(declaration))
 			return TInstance(NominalKind.Enum, id,
 				[for (_ in declarations.enums.get(declaration).typeParameters) TDynamic]);
-		return declaration == "String" ? TString : null;
+		return null;
 	}
 
 	/** The static field that holds `declaration`'s descriptor; the dots of its path would read as an owner, so they are colons. */
@@ -295,7 +280,6 @@ class IrTypeDescriptors {
 		part(descriptors, (builder, chunk) -> for (descriptor in chunk) {
 			var value = builder.newObject(StdlibNames.TYPE_DESCRIPTOR);
 			builder.fieldSet(value, "name", builder.constString(descriptor.name));
-			builder.fieldSet(value, "hash", builder.constInt(declarationHash(descriptor.name)));
 			builder.fieldSet(value, "ownInstanceFieldList",
 				builder.constString(descriptor.ownInstanceFields.join(SEPARATOR)));
 			builder.fieldSet(value, "classFieldList", builder.constString(descriptor.classFields.join(SEPARATOR)));

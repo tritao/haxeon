@@ -37,6 +37,7 @@ class RuntimeType {
 				StdlibNames.INT64,
 				StdlibNames.CLASS,
 				StdlibNames.ENUM,
+				StdlibNames.TYPE_VALUE,
 				StdlibNames.TYPE_DESCRIPTOR
 			])
 				if (intrinsics || (module != StdlibNames.DYNAMIC_OPS && module != StdlibNames.DYNAMIC_ACCESS

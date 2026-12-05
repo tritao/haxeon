@@ -173,8 +173,13 @@ class TypeRelations {
 			// A class or enum value is its declaration's descriptor whatever its type argument, which only the typer knows: any
 			// one is a `Class<Dynamic>` (`Enum<Dynamic>`), as in Haxe.
 			case [TAbstract(name, [_], _), TAbstract(expectedName, [TDynamic], _)]
-				if (name == expectedName
-				&& (name.name == compiler.core.StdlibNames.CLASS || name.name == compiler.core.StdlibNames.ENUM)):
+				if (name == expectedName && compiler.types.typing.TypeValues.isTypeValueKind(name.name)):
+				return true;
+			// Every type value is a `TypeValue` of its type (or of `Dynamic`): the same descriptor.
+			case [TAbstract(name, [argument], _), TAbstract(expectedName, [expectedArgument], _)]
+				if (expectedName.name == compiler.core.StdlibNames.TYPE_VALUE
+				&& compiler.types.typing.TypeValues.isTypeValueKind(name.name)
+				&& (expectedArgument.match(TDynamic) || equals(argument, expectedArgument))):
 				return true;
 			default:
 		}

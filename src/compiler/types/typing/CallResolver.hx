@@ -4329,7 +4329,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				else
 				switch target.held.type {
 					case TAbstract(kind, [described], _) | TNullable(TAbstract(kind, [described], _)) if (kind.name
-						== StdlibNames.CLASS):
+						== StdlibNames.CLASS || kind.name == StdlibNames.TYPE_VALUE):
 						castType = described;
 						accepted = true;
 					default:
@@ -4358,16 +4358,17 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	/**
 	 * What a type test's second argument tests for: the runtime type it names, when a type value's type is known where it is
 	 * written (`type`), or the class or enum value it holds (`held`), tested at run time against the declarations the program
-	 * has as values (`runtime.TypeTest`). The core types are not values yet, so a name written as one is read as that type;
-	 * so is `String`, before an imported enum case of the same name (`String(value)`).
+	 * has as values (`runtime.TypeTest`). A name written there reads as a type before an imported enum case of the same name
+	 * (`Int(value)`, `String(value)`) does, as an expected type would choose it. A sized number (`Int16`) is a runtime type but
+	 * no value yet, so its name reads as the type unless a local of that name hides it.
 	 */
 	function typeTestTarget(argument:AstExpression, scope:Scope):{type:Null<CompilerType>, held:Null<TypedExpression>} {
 		switch argument {
 			case Variable(name, span):
 				var written = span.referenceName ?? name;
-				if ((written == "String" || RuntimeTypes.isCoreType(session, written)
-					|| compiler.ffi.NativeLayout.scalarTag(written) != null)
+				if ((written != name || compiler.ffi.NativeLayout.scalarTag(written) != null
 					&& bodyTyper.localAt(argument, scope) == null)
+					&& RuntimeTypes.namesType(session, written))
 					return {type: RuntimeTypes.of(session, written, span), held: null};
 			default:
 		}
@@ -4382,7 +4383,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		return {type: null, held: typed};
 	}
 
-	/** Whether `value` is of the class, interface or enum `type`, a value of `Class<T>` or `Enum<T>` that may be null. */
+	/** Whether `value` is of the type `type` holds, a value of `Class<T>`, `Enum<T>` or `TypeValue` that may be null. */
 	function heldTypeTest(value:TypedExpression, type:TypedExpression, exact:Bool, span:SourceSpan):TypedExpression {
 		session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.TYPE_TEST);
 		var descriptor = new TypedExpression(TCast(type),

@@ -3,6 +3,7 @@ package compiler.types.typing;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
+import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.core.StdlibNames;
 import compiler.ffi.NativeLayout;
@@ -71,8 +72,8 @@ class RuntimeTypes {
 	}
 
 	/**
-	 * The value the typedef `name` is, written where a value goes: the class, interface or enum it stands for, as its own
-	 * name is. A core type is not a value yet (TYPE_VALUES.md); every other type fails as a type test's does.
+	 * The value the typedef `name` is, written where a value goes: the runtime type it stands for, as that type's own name is.
+	 * A sized number is not a value yet; every other type fails as a type test's does.
 	 */
 	public static function aliasValue(session:TypingSession, name:String, span:SourceSpan):TypedExpression
 		return switch of(session, name, span) {
@@ -81,22 +82,43 @@ class RuntimeTypes {
 				span);
 			case TInstance(NominalKind.Enum, declaration, _): TypeValues.enumReference(declaration.name, span);
 			case TString: TypeValues.stringReference(span);
-			default: throw new CompileError(new Diagnostic(DiagnosticCode.RUNTIME_SUPPORT,
-				'"$name" stands for a core type, which is not a value yet', span));
+			case TInt: coreValue("Int", span);
+			case TFloat: coreValue("Float", span);
+			case TBool: coreValue("Bool", span);
+			case TArray(_): coreValue("Array", span);
+			case TInt64: coreValue(StdlibNames.INT64, span);
+			case TBytes: coreValue(StdlibNames.BYTES, span);
+			case TNativeScalar(_): throw new CompileError(new Diagnostic(DiagnosticCode.RUNTIME_SUPPORT,
+				'"$name" stands for a number type, which is not a value yet', span));
+			default: throw new InternalError('"$name" names a runtime type that is no value');
 		};
 
-	/** Whether `name` names a core type (`Int`, `Array`), itself or through a typedef: a runtime type that is no value yet. */
-	public static function isCoreType(session:TypingSession, name:String):Bool {
-		if (session.declarations.aliases.exists(name))
-			return switch session.declarations.resolve(NamedType(name), null) {
-				case TInt | TFloat | TBool | TInt64 | TBytes | TArray(_): true;
-				default: false;
-			};
+	/** The core type `name` names as a value (`Int`, `Array`, `Int64`, or `Int32` for `Int`); null for any other name. */
+	public static function coreType(name:String):Null<CompilerType>
 		return switch Parser.widthAlias(name) ?? name {
-			case "Int" | "Float" | "Bool" | "Array" | StdlibNames.INT64 | StdlibNames.BYTES: true;
-			default: false;
+			case "Int": TInt;
+			case "Float": TFloat;
+			case "Bool": TBool;
+			case "Array": TArray(TDynamic);
+			case StdlibNames.INT64: TInt64;
+			case StdlibNames.BYTES: TBytes;
+			default: null;
 		};
+
+	/** The core type `name` (`coreType`) written where a value goes: a `TypeValue` of it, named as `of` reads the name. */
+	public static function coreValue(name:String, span:SourceSpan):TypedExpression {
+		var type = coreType(name);
+		if (type == null)
+			throw new InternalError('"$name" is no core type');
+		return TypeValues.reference(Parser.widthAlias(name) ?? name, TypeValues.typeValueType(type), span);
 	}
+
+	/** Whether `name` names a runtime type (`of` accepts it), without failing for one that does not. */
+	public static function namesType(session:TypingSession, name:String):Bool
+		return try {
+			of(session, name, null);
+			true;
+		} catch (_:CompileError) false;
 
 	/** Fails for the abstract `name` written where a value goes: its name stands only for its statics. */
 	public static function rejectAbstract(name:String, span:SourceSpan):Void
@@ -104,7 +126,7 @@ class RuntimeTypes {
 
 	/**
 	 * The error for the sized scalar `name` written as a test's type or as a value. A sized number is a runtime type, which
-	 * is not a value yet, as a core type is not (ADR 0024, decision 5). A C type's width is the target's, so it is no
+	 * is not a value yet (ADR 0024, decision 5). A C type's width is the target's, so it is no
 	 * runtime type.
 	 */
 	public static function scalarError(name:String, span:SourceSpan):CompileError

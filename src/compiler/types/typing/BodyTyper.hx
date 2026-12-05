@@ -2043,7 +2043,9 @@ class BodyTyper implements BodyTyping {
 				if (!receiver)
 					RuntimeTypes.rejectAbstract(abstractName, span);
 				TypeValues.classReference(abstractName, span);
-			} else if (session.classDecls.exists(name) || PlatformAbi.isType(name))
+			} else if (!receiver && RuntimeTypes.coreType(name) != null)
+				RuntimeTypes.coreValue(name, span);
+			else if (session.classDecls.exists(name) || PlatformAbi.isType(name))
 				TypeValues.classReference(name, span);
 			else if (session.enumDecls.exists(name))
 				TypeValues.enumReference(name, span);
