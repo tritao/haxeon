@@ -26,13 +26,9 @@ import sys.FileSystem;
 import sys.io.File;
 
 class HotReloadMain {
-	/** The standard library's root: the first argument, as the test runs from `out/`, where a relative `stdlib` is not. */
-	static var stdlib = "stdlib";
+	static final stdlib = TestStdlib.root();
 
 	static function main():Void {
-		var arguments = Sys.args();
-		if (arguments.length > 0)
-			stdlib = arguments[0];
 		testPatchContract();
 		testDecodedIrLifetime();
 		testBackendStateLifetime();
@@ -872,7 +868,8 @@ class HotReloadMain {
 			mainId = Runtime.requireFunctionId(loaded, "main"),
 			capacity = Runtime.metadataTypeCapacity(loaded),
 			types = Runtime.metadataTypeCount(loaded);
-		if (capacity - types != 65536)
+		// At least the reserve: a sectioned load sizes the table before it merges the types its sections share.
+		if (capacity - types < 65536)
 			throw "type arena did not expose its fixed append reserve";
 		var revision = initial.revision;
 		for (arity in 1...8) {

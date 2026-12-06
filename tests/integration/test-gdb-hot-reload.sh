@@ -33,7 +33,8 @@ commands
   continue
 end
 GDB
-# The test runs from out/, so it takes the standard library's root as an argument.
+# The programs run from out/, where native libraries load, so each takes the standard library's root as its argument
+# (TestStdlib).
 printf 'run hot-reload-test.hl %s\n' "$repo_dir/stdlib" >> "$gdb_commands"
 
 (
@@ -55,10 +56,8 @@ grep -F 'PASS: selective HLP patches are atomic and retain bounded JIT code' "$g
 cat > "$symbol_commands" <<'GDB'
 set pagination off
 break hl_gdb_jit_register_patch
-run static-field-test.hl
-finish
-info line Main.hx:1
 GDB
+printf 'run static-field-test.hl %s\nfinish\ninfo line Main.hx:1\n' "$repo_dir/stdlib" >> "$symbol_commands"
 
 (
   cd "$repo_dir/out"
@@ -81,7 +80,7 @@ grep -F 'Line 1 of "Main.hx" starts at address ' "$symbol_output" >/dev/null \
   cd "$repo_dir/out"
   LD_LIBRARY_PATH="$hashlink_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
     gdb -q -batch \
-      -ex "run gdb-patch-core-test.hl" \
+      -ex "run gdb-patch-core-test.hl $repo_dir/stdlib" \
       -ex "generate-core-file $core_file" \
       "$hashlink_dir/hl"
 ) >/dev/null 2>&1
