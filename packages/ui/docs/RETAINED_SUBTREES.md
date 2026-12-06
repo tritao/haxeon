@@ -77,7 +77,8 @@ bypassed and compares the trees. `verifyRetentionEvery` or `HAXEON_UI_VERIFY_RET
 and throws on a difference; `app/tools/check-ui-retention.py` runs the editor scenarios that way. While it is on, every node
 is also fingerprinted at the end of a frame, and a node still in the next tree whose fingerprint changed outside a build
 is reported, as is a geometry callback that changed a node layout had placed. A stale cache key, quiet update or edit
-outside a build shows up as a failure instead of old UI. It builds every view again, so a test that counts builds, as
+outside a build shows up as a failure instead of old UI. The full build stays live, so at every frame retained
+state is never more than a frame old; a cadence above one lets it age between checks, and CI soaks both ways. It builds every view again, so a test that counts builds, as
 the framework smoke's laziness checks do, would fail under it by design: the UI tests turn it on through
 `UiContext.diagnose` where they do not count builds (`tests/support/Verified.hx`). `verifyLayout`
 (`HAXEON_UI_VERIFY_LAYOUT=1` for a desktop host) instead compares every retained layout solve with a full one; it builds

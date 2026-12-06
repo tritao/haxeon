@@ -244,6 +244,9 @@ jobs:
             echo "the soak kept render or layout nodes of the released UI" >&2
             exit 1
           fi
+          # A retention check keeps its full build live, so checking every frame tests retained state one frame old.
+          # Checking every seventh lets it age between checks, while component roots are still checked each frame.
+          HAXEON_UI_VERIFY_RETENTION=7 HAXEON_UI_CHECK_COMPONENT_ROOTS=1 showcase --ui-soak=1000
       - name: Run the virtual-list bench
         run: ctest --test-dir out/packages/ui/native-showcase -R '^nativekit_ui_virtual_list_bench$' --output-on-failure
 
