@@ -603,9 +603,18 @@ class CompilerClient {
 			flags:Int):hl.Abstract<"realtime_child_process">
 		return null;
 
+	// The runtime's buffers are `realtime_bytes`, not HashLink's raw bytes: the status is written into one it allocates.
 	@:hlNative("haxeon_runtime", "__child_exit_status")
-	static function starterExitStatus(child:hl.Abstract<"realtime_child_process">, out:hl.Bytes):Bool
+	static function starterExitStatus(child:hl.Abstract<"realtime_child_process">, out:hl.Abstract<"realtime_bytes">):Bool
 		return false;
+
+	@:hlNative("haxeon_runtime", "__bytes_alloc")
+	static function allocateStatus(length:Int):hl.Abstract<"realtime_bytes">
+		return null;
+
+	@:hlNative("haxeon_runtime", "__bytes_get_i32")
+	static function statusWord(bytes:hl.Abstract<"realtime_bytes">, position:Int):Int
+		return 0;
 
 	@:hlNative("haxeon_runtime", "__child_close")
 	static function closeStarter(child:hl.Abstract<"realtime_child_process">):Void {}
@@ -614,10 +623,10 @@ class CompilerClient {
 	static function pollStarter(child:hl.Abstract<"realtime_child_process">):Int {
 		if (child == null)
 			throw new InternalError("Could not start the compiler worker");
-		var out = new hl.Bytes(8);
+		var out = allocateStatus(8);
 		if (!starterExitStatus(child, out))
 			return -1;
-		return out.getI32(0) == 1 ? 128 + out.getI32(4) : out.getI32(4);
+		return statusWord(out, 0) == 1 ? 128 + statusWord(out, 4) : statusWord(out, 4);
 	}
 
 	static function nativeStrings(values:Array<String>):hl.NativeArray<String> {
