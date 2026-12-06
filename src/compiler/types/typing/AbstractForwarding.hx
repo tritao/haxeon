@@ -49,6 +49,26 @@ class AbstractForwarding {
 		};
 	}
 
+	/**
+	 * The method an abstract declares `@:arrayAccess` for indexing a value of `type`: the read `value[index]` with one argument,
+	 * the store `value[index] = stored` with two, as Haxe has them. Null when it declares none. The declaration has at most
+	 * one of each (`DeclarationIndex.validateIndexMethods`).
+	 */
+	public static function accessMethod(session:TypingSession, type:CompilerType, store:Bool):Null<String> {
+		var declaration = switch type {
+			case TAbstract(name, _, _): session.declarations.abstracts.get(name.name);
+			default: null;
+		};
+		if (declaration == null)
+			return null;
+		var arity = store ? 2 : 1;
+		for (method in declaration.methods)
+			if (!method.isStatic && method.arguments.length == arity
+				&& compiler.syntax.AstFunctions.hasMetadata(method, "arrayAccess"))
+				return method.name;
+		return null;
+	}
+
 	static function allowed(declaration:AstAbstract, member:Null<String>):Bool {
 		if (declaration.metadata == null)
 			return false;

@@ -1241,6 +1241,7 @@ class DeclarationIndex {
 				validateAbstractConversion(decl.name, "to", resolve(type, decl.span, substitutions), toKeys, decl.span);
 			for (method in decl.methods)
 				resolveFunction(method, decl.name, substitutions);
+			validateIndexMethods(decl);
 		}
 		for (decl in program.enums) {
 			var substitutions:Map<String, CompilerType> = [];
@@ -1342,6 +1343,35 @@ class DeclarationIndex {
 	 * A concrete class writes every abstract method it inherits, itself or through a class between it and the abstract one:
 	 * walking up from it, an abstract method not yet written below is missing.
 	 */
+	/**
+	 * The methods `decl` declares `@:arrayAccess` index it (`AbstractForwarding.accessMethod`): instance methods, one with the
+	 * index for a read and one with the index and the value for a store, at most one of each.
+	 */
+	function validateIndexMethods(decl:compiler.syntax.Ast.AstAbstract):Void {
+		var read:Null<String> = null, store:Null<String> = null;
+		for (method in decl.methods)
+			if (compiler.syntax.AstFunctions.hasMetadata(method, "arrayAccess")) {
+				var member = decl.name + "." + method.name;
+				if (method.isStatic)
+					fail('@:arrayAccess method "$member" must be an instance method: it indexes `this`', method.span);
+				switch method.arguments.length {
+					case 1:
+						if (read != null)
+							fail('${decl.name} declares two @:arrayAccess methods for a read ($read and ${method.name})',
+								method.span);
+						read = method.name;
+					case 2:
+						if (store != null)
+							fail('${decl.name} declares two @:arrayAccess methods for a store ($store and ${method.name})',
+								method.span);
+						store = method.name;
+					default:
+						fail('@:arrayAccess method "$member" takes the index, and for a store the value: 1 or 2 arguments',
+							method.span);
+				}
+			}
+	}
+
 	function validateAbstractMethods(decl:compiler.syntax.Ast.AstClass):Void {
 		if (decl.isAbstract == true || decl.isExtern == true)
 			return;

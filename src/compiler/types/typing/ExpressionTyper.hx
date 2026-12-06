@@ -1810,9 +1810,12 @@ class ExpressionTyper {
 
 	public function typeIndex(array:AstExpression, offset:AstExpression, span:SourceSpan, scope:Scope):TypedExpression {
 		var declaredArray = bodyTyper.typeExpression(array, scope),
-			typedArray = BodyTyper.unwrapNullable(declaredArray),
-			typedIndex = bodyTyper.typeExpression(offset, scope);
+			typedArray = BodyTyper.unwrapNullable(declaredArray);
 		session.nullSafety.checkArrayAccess(declaredArray, span);
+		var accessed = bodyTyper.abstractIndexCall(typedArray, false, [offset], span, scope);
+		if (accessed != null)
+			return accessed;
+		var typedIndex = bodyTyper.typeExpression(offset, scope);
 		var forwardedArray = AbstractForwarding.arrayStorage(session, typedArray.type, null);
 		if (forwardedArray != null)
 			typedArray = session.representation.boundaryCast(typedArray, forwardedArray);
@@ -2502,6 +2505,9 @@ class ExpressionTyper {
 				TPostfixField(object, name, delta);
 			case TIndex(array, index): TPostfixIndex(array, index, delta);
 			default:
+				// An element an abstract reads and stores through `@:arrayAccess` methods.
+				if (target.match(Index(_, _, _)))
+					return rewrittenPostfixIncrement(target, delta, span, scope);
 				// A property of an abstract or a class is read and written through its accessors.
 				var property = switch target {
 					case Member(object, field, _): {object: object, field: field};

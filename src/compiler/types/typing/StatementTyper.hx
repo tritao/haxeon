@@ -748,10 +748,13 @@ class StatementTyper {
 			span:SourceSpan, scope:Scope, ?assigned:AssignedValue):TypedStatement {
 		var declaredArray = bodyTyper.typeExpression(array, scope),
 			typedArray = BodyTyper.unwrapNullable(declaredArray),
-			typedIndex = bodyTyper.typeExpression(offset, scope),
 			accessSpan = new SourceSpan(span.file, compiler.syntax.Parser.expressionSpan(array).start,
 				compiler.syntax.Parser.expressionSpan(offset).end + 1);
 		session.nullSafety.checkArrayAccess(declaredArray, accessSpan);
+		var setter = bodyTyper.abstractIndexCall(typedArray, true, [offset, expression], span, scope);
+		if (setter != null)
+			return TExpression(setterStore(assigned, setter), span);
+		var typedIndex = bodyTyper.typeExpression(offset, scope);
 		return switch typedArray.type {
 			case TDynamic:
 				// `dynamicValue[i] = v`: stored when the program runs, as Haxe/HL stores into the array the value holds.

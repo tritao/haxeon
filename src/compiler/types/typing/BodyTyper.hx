@@ -3610,6 +3610,26 @@ class BodyTyper implements BodyTyping {
 		return coerce(ConversionResolver.plainValue(index, this), TInt, "array index",
 			DiagnosticCode.INDEX_OR_ITERATION);
 
+	/**
+	 * `receiver[index]` read, or with `store` `receiver[index] = value` stored, through the method its abstract declares
+	 * `@:arrayAccess` (`arguments` are the index and, for a store, the value); null when it declares none.
+	 */
+	public function abstractIndexCall(receiver:TypedExpression, store:Bool, arguments:Array<AstExpression>,
+			span:SourceSpan,
+			scope:Scope):Null<TypedExpression> {
+		var method = AbstractForwarding.accessMethod(session, receiver.type, store);
+		if (method == null && store && AbstractForwarding.accessMethod(session, receiver.type, false) != null)
+			fail(DiagnosticCode.ARRAY_REQUIRED,
+				'"${compiler.semantic.SemanticSignature.display(receiver.type)}" is indexed for reads only: a store needs an @:arrayAccess method taking the index and the value',
+				span);
+		if (method == null)
+			return null;
+		var call = callResolver.typeAbstractMethodCall(receiver, method, arguments, span, scope);
+		if (call == null)
+			throw new InternalError('@:arrayAccess method $method was not resolved');
+		return call;
+	}
+
 	public function arrayElementType(type:CompilerType, span:SourceSpan):CompilerType
 		return switch type {
 			case TArray(element): element;

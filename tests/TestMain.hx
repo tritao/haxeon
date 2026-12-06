@@ -1810,6 +1810,21 @@ class TestMain {
 		expectCompileError('function main():Int { var hash = haxeon.Hashing.hash; return 0; }',
 			'"haxeon.Hashing.hash" is expanded by the compiler at each call and has no function value; call it in a lambda',
 			true);
+		// An abstract's @:arrayAccess methods are checked where they are declared.
+		expectCompileError('abstract Cells(Array<Int>) { public function new() this = []; '
+			+ '@:arrayAccess static function at(cells:Cells, index:Int):Int return 0; } function main():Int return 0;',
+			'@:arrayAccess method "Cells.at" must be an instance method: it indexes `this`');
+		expectCompileError('abstract Cells(Array<Int>) { public function new() this = []; '
+			+ '@:arrayAccess function at():Int return 0; } function main():Int return 0;',
+			'@:arrayAccess method "Cells.at" takes the index, and for a store the value: 1 or 2 arguments');
+		expectCompileError('abstract Cells(Array<Int>) { public function new() this = []; '
+			+ '@:arrayAccess function at(index:Int):Int return this[index]; '
+			+ '@:arrayAccess function cell(index:Int):Int return this[index]; } function main():Int return 0;',
+			'Cells declares two @:arrayAccess methods for a read (at and cell)');
+		expectCompileError('abstract Cells(Array<Int>) { public function new() this = [0]; '
+			+ '@:arrayAccess function at(index:Int):Int return this[index]; } '
+			+ 'function main():Int { var cells = new Cells(); cells[0] = 1; return 0; }',
+			'"Cells" is indexed for reads only: a store needs an @:arrayAccess method taking the index and the value');
 		try {
 			var compiler = new Compiler("stdlib");
 			compiler.update("haxeon/Diff.hx",
