@@ -1077,16 +1077,29 @@ class HlSymbolTable {
 	}
 
 	/**
-	 * The type of a function's result or an enum payload: a sized integer is held in its compute register, and a `UInt32` or
-	 * `UInt64` one is flavored unsigned so a dynamic call, a closure called through `Dynamic` or a payload read by reflection
-	 * boxes the value its bits hold.
+	 * The type of an enum payload: a sized integer is held in its compute register (the runtime stores a payload at its
+	 * register's size), and a `UInt32` or `UInt64` one is flavored unsigned so reflection boxes the value its bits hold.
 	 */
-	function internRegisterType(result:IrType):Int
-		return switch result {
+	function internRegisterType(type:IrType):Int
+		return switch type {
 			case U32: internStorageType("u32", HlTypeDef.Flavored(HlType.I32, HlValueKind.Unsigned));
 			case U64: internStorageType("u64", HlTypeDef.Flavored(HlType.I64, HlValueKind.Unsigned));
-			case I8 | U8 | I16 | U16: internType(IrTypeTools.valueType(result));
-			default: internType(result);
+			case I8 | U8 | I16 | U16: internType(IrTypeTools.valueType(type));
+			default: internType(type);
+		};
+
+	/**
+	 * The type of a function's result: a sized integer is declared at its width, so a dynamic call or a closure called through
+	 * `Dynamic` boxes it at its width (ADR 0024 decision 5). The function returns its compute register, and a call stores the
+	 * result by its destination's type, so a caller holds the whole value.
+	 */
+	function internResultType(result:IrType):Int
+		return switch result {
+			case I8: internStorageType("i8", HlTypeDef.Flavored(HlType.Ui8, HlValueKind.Signed));
+			case U8: internStorageType("ui8", HlTypeDef.Simple(HlType.Ui8));
+			case I16: internStorageType("i16", HlTypeDef.Flavored(HlType.Ui16, HlValueKind.Signed));
+			case U16: internStorageType("ui16", HlTypeDef.Simple(HlType.Ui16));
+			default: internRegisterType(result);
 		};
 
 	function internStorageType(key:String, type:HlTypeDef):Int {
@@ -1243,7 +1256,7 @@ class HlSymbolTable {
 
 	function internFunctionByKey(arguments:Array<IrType>, result:IrType, key:String):Int {
 		var args = [for (a in arguments) internType(a)],
-			ret = internRegisterType(result),
+			ret = internResultType(result),
 			index = types.length;
 		types.push(Function(args, ret));
 		typeIndices.set(key, index);

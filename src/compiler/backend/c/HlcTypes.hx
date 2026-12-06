@@ -3,6 +3,7 @@ package compiler.backend.c;
 import compiler.core.InternalError;
 import compiler.hl.HlCode;
 import compiler.hl.HlType;
+import compiler.hl.HlType.HlValueKind;
 
 /** A field of an object type as C sees it: flattened from the base down, so `index` is HashLink's field index. */
 typedef HlcField = {
@@ -72,6 +73,9 @@ class HlcTypes {
 			case Object(_, _, _, _, _, _), Structure(_, _, _, _, _): structName(index) + "*";
 			case Parameterized(Ref, parameter): cType(parameter) + "*";
 			case Parameterized(Packed, parameter): "struct " + structName(parameter);
+			// A signed byte or short reads as its value: a caller widening a result, or a field read, sign-extends it.
+			case Flavored(HlType.Ui8, HlValueKind.Signed): "signed char";
+			case Flavored(HlType.Ui16, HlValueKind.Signed): "short";
 			default: kindType(kind(index));
 		};
 

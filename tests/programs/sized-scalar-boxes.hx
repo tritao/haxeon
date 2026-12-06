@@ -107,8 +107,33 @@ function main():Int {
 	if (typedObject.x != big || typedSmall.x != -5 || asInt != 250 || asWide != (4000000000:haxe.Int64)
 		|| asNumber != -5.0)
 		return 13;
+	// A result called through Dynamic boxes at its width, as a direct call's value boxes, and keeps its sign.
+	var smallResult:Dynamic = smallValue,
+		byteResult:Dynamic = byteValue,
+		shortResult:Dynamic = shortValue,
+		wordResult:Dynamic = wordValue;
+	var calledSmall:Dynamic = smallResult(),
+		calledByte:Dynamic = byteResult(),
+		calledShort:Dynamic = shortResult(),
+		calledWord:Dynamic = wordResult();
+	if (!widthTestsHold(boxedBig, calledSmall, calledShort, calledByte, calledWord)
+		|| '${[calledSmall, calledByte, calledShort, calledWord]}' != "[-5,250,-300,65000]" || smallValue() != -5
+		|| shortValue() + 1 != -299)
+		return 14;
 	return 42;
 }
+
+function smallValue():Int8
+	return -5;
+
+function byteValue():UInt8
+	return 250;
+
+function shortValue():Int16
+	return -300;
+
+function wordValue():UInt16
+	return 65000;
 
 /** The type tests of each width; the values are parameters, so a test's narrowing stays here. */
 function widthTestsHold(big:Dynamic, small:Dynamic, short:Dynamic, byte:Dynamic, word:Dynamic):Bool {
