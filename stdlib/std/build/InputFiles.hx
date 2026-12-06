@@ -232,12 +232,8 @@ class InputFiles {
 			mutex.release();
 	}
 
-	static function digest(bytes:Bytes):String {
-		var raw = Sha256.make(bytes), hex = new StringBuf();
-		for (index in 0...raw.length)
-			hex.add(StringTools.hex(raw.get(index), 2).toLowerCase());
-		return hex.toString();
-	}
+	static function digest(bytes:Bytes):String
+		return Sha256.make(bytes).toHex();
 }
 
 /** Takes what `std.fs.FileObservation` notes, once a program uses `InputFiles`. */

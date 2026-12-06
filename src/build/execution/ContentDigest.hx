@@ -5,13 +5,8 @@ import haxe.io.Bytes;
 /** SHA-256 adapter for tools compiled with upstream Haxe and Haxeon applications. */
 class ContentDigest {
 	/** Lowercase SHA-256 identity using byte operations supported by both compilers. */
-	public static function makeHex(input:Bytes):String {
-		var digest = make(input);
-		var result = "";
-		for (index in 0...digest.length)
-			result += StringTools.hex(digest.get(index), 2);
-		return result.toLowerCase();
-	}
+	public static function makeHex(input:Bytes):String
+		return make(input).toHex();
 
 	#if (hl && !haxeon)
 	@:hlNative("haxeon_runtime", "__sha256_raw")
