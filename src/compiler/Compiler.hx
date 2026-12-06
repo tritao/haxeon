@@ -327,11 +327,13 @@ class Compiler {
 		}
 		state.inputs.setOptions(options.key());
 		ffi = new FfiRegistry(projectedFfiModule);
+		// In the order a new session registers them (`CompilerSession.prepare`): projections first, so each interface is
+		// projected once, with its profile.
 		if (ffiConfiguration != null) {
-			for (source in ffiConfiguration.interfaceSources())
-				ffi.registerInterface(source.path, source.text);
 			for (source in ffiConfiguration.projectionSources())
 				ffi.registerProjection(source.path, source.text);
+			for (source in ffiConfiguration.interfaceSources())
+				ffi.registerInterface(source.path, source.text);
 		}
 		sourceLoader.addStandardLibraryRoot(stdlib);
 		sourceLoader.addPortableLibraryRoot(stdlib);
