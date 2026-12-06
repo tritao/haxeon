@@ -119,6 +119,14 @@ A rejected server handshake sends Refused and waits for peer close or its origin
 bounded deadline before abrupt transport cleanup, preserving delivery of the
 accepted refusal. Handshake polling processes at most one send and one receive.
 
+A server accepting peers on its own transports runs the handshake itself:
+`RpcHandshake.server(transport, time, options, ?authorize)` answers a client's
+Hello, and `RpcHandshake.client(transport, time, options, offered)` is the
+client side for a transport opened without an `RpcClient`. Poll it until
+`isFinished()`; then `connection` is the established `RpcConnection`, which owns
+the transport, or `failure` says why it did not connect. `capabilities()` names
+the agreed capabilities.
+
 ## Low-level methods and asynchronous responses
 
 For a hand-built protocol, give each low-level method a permanent positive

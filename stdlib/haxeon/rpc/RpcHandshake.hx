@@ -4,12 +4,23 @@ import haxe.io.Bytes;
 import std.time.Instant;
 import std.time.TimeSource;
 
-/** One bounded, nonblocking handshake. Rejection waits for peer close or deadline
- * after sending Refused, so accepted bytes are not discarded by abrupt close. */
-internal class RpcHandshake {
+/**
+ * One bounded, nonblocking handshake over a transport: `client` offers capabilities, `server` answers with the ones
+ * both sides take. An `RpcClient` runs its own; a server, or a client over a transport of its own, starts one and polls
+ * it until `isFinished()`, then takes `connection`, or reads `failure`. Rejection waits for peer close or deadline
+ * after sending Refused, so accepted bytes are not discarded by abrupt close.
+ */
+class RpcHandshake {
+	/** The established connection, once the handshake has succeeded; it then owns the transport. */
 	public var connection(default, null):Null<RpcConnection>;
+
+	/** Why the handshake failed, once it has. */
 	public var failure(default, null):Null<RpcError>;
+
+	/** The peer's application version string, once its Hello or Welcome has arrived. */
 	public var remoteApplication(default, null):Null<String>;
+
+	/** When the handshake times out with `HandshakeTimeout`, `options.timeoutMs` after it started. */
 	public final deadline:Instant;
 
 	final transport:MessageTransport;
@@ -41,6 +52,8 @@ internal class RpcHandshake {
 				options.maxMessageBytes);
 	}
 
+	/** Starts the client side over `transport`, offering `offered`, which must be within `options`' offered
+	 * capabilities. */
 	public static function client(transport:MessageTransport, time:TimeSource, options:RpcPeerOptions,
 			offered:Array<String>):RpcHandshake {
 		for (capability in offered)
@@ -57,12 +70,15 @@ internal class RpcHandshake {
 		return new RpcHandshake(transport, time, options, false, options.offered(), authorize);
 	}
 
+	/** Whether the handshake has ended: with `connection` when it succeeded, `failure` when it did not. */
 	public function isFinished():Bool
 		return done;
 
+	/** The capabilities both sides agreed on. */
 	public function capabilities():Array<String>
 		return negotiated.copy();
 
+	/** Ends the handshake and closes its transport, or the connection when it has one. */
 	public function close():Void {
 		outgoing = null;
 		done = true;
@@ -122,6 +138,8 @@ internal class RpcHandshake {
 		done = true;
 	}
 
+	/** Does at most one send and one receive without blocking; call it until `isFinished()`, also on transport
+	 * readiness. */
 	public function poll():Void {
 		if (done)
 			return;
