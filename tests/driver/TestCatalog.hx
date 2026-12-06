@@ -132,6 +132,7 @@ class TestCatalog {
 		"GenericStructOwnerMain",
 		"WasmHandleGcLeafMain",
 		"IteratorTypeDescriptorMain",
+		"TypeDescriptorInitializerMain",
 		"IrTypeIdentityMain",
 		"InterpreterClosureCastMain",
 		"SpecializedMapIncrementalMain",

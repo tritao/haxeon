@@ -17,14 +17,17 @@ import compiler.types.TypedAst.TypeTestKind;
 
 /**
  * Type descriptors (docs/design/TYPE_VALUES.md): `TypeDescriptor(declaration)` is the declaration's one runtime descriptor, a
- * `Class<T>` or `Enum<T>` value. Until descriptors are provider rows, each is a static field named here, set by one boot
- * function that runs before any other initializer, and each backend lowers the instruction to a read of that field. Which
+ * `Class<T>` or `Enum<T>` value. Until descriptors are provider rows, each is a static field named here, set by boot
+ * functions that run before any other initializer, and each backend lowers the instruction to a read of that field. Which
  * descriptors a program has is read from its functions, with the bases of their classes, whose descriptors a class's names;
  * what each holds is read from its declaration (`TypeDescriptorContents`). So a warm build has the ones a fresh build has.
  */
 class IrTypeDescriptors {
-	/** The boot function that makes the program's descriptors, before any static initializer can read one. */
+	/** The boot functions that make the descriptors, before any static initializer reads one, are named this and a number. */
 	public static inline final INITIALIZER = "__init$type-descriptors";
+
+	/** The most descriptors one boot function makes, or sets the bases of. */
+	static inline final PART = 128;
 
 	static inline final FIELD_PREFIX = "$of:";
 
@@ -275,12 +278,21 @@ class IrTypeDescriptors {
 		];
 
 	/**
-	 * The boot function that makes the descriptors. It sets their fields directly: no program constructs a descriptor, so the
-	 * class's constructor need not exist. A list is one string, split when a program asks for it.
+	 * The boot functions that make the descriptors, in the order they run: each makes up to `PART` descriptors, then each sets
+	 * the bases of up to `PART`, read from the globals, as a base may be made by a later part. They set the fields directly: no
+	 * program constructs a descriptor, so the class's constructor need not exist. A list is one string, split when a program
+	 * asks for it. One function for thousands of descriptors cost HashLink's JIT more than a gigabyte to compile.
 	 */
-	public static function initializer(descriptors:Array<TypeDescriptorContents>):IrFunction {
-		var builder = new IrBuilder(), made:Map<String, IrValue> = [];
-		for (descriptor in descriptors) {
+	public static function initializers(descriptors:Array<TypeDescriptorContents>):Array<IrFunction> {
+		var parts:Array<IrFunction> = [];
+		function part(all:Array<TypeDescriptorContents>, fill:IrBuilder->Array<TypeDescriptorContents>->Void):Void
+			for (index in 0...Std.int((all.length + PART - 1) / PART)) {
+				var builder = new IrBuilder();
+				fill(builder, all.slice(index * PART, (index + 1) * PART));
+				builder.returnValue(builder.constVoid());
+				parts.push(builder.finish(INITIALIZER + parts.length, Void, Ordinary));
+			}
+		part(descriptors, (builder, chunk) -> for (descriptor in chunk) {
 			var value = builder.newObject(StdlibNames.TYPE_DESCRIPTOR);
 			builder.fieldSet(value, "name", builder.constString(descriptor.name));
 			builder.fieldSet(value, "hash", builder.constInt(declarationHash(descriptor.name)));
@@ -289,13 +301,11 @@ class IrTypeDescriptors {
 			builder.fieldSet(value, "classFieldList", builder.constString(descriptor.classFields.join(SEPARATOR)));
 			builder.fieldSet(value, "caseList", builder.constString(descriptor.cases.join(SEPARATOR)));
 			builder.globalSet(global(descriptor.name), value);
-			made.set(descriptor.name, value);
-		}
-		for (descriptor in descriptors)
-			if (descriptor.base != null)
-				builder.fieldSet(made.get(descriptor.name), "base", made.get(descriptor.base));
-		builder.returnValue(builder.constVoid());
-		return builder.finish(INITIALIZER, Void, Ordinary);
+		});
+		part(descriptors.filter(descriptor -> descriptor.base != null), (builder, chunk) -> for (descriptor in chunk)
+			builder.fieldSet(builder.globalGet(global(descriptor.name), Obj(StdlibNames.TYPE_DESCRIPTOR)), "base",
+				builder.globalGet(global(descriptor.base), Obj(StdlibNames.TYPE_DESCRIPTOR))));
+		return parts;
 	}
 }
 

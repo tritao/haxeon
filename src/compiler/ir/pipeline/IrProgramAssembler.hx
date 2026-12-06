@@ -253,7 +253,7 @@ class IrProgramAssembler {
 				}
 		// The type descriptors the program reads come first: a static initializer can read one.
 		if (descriptors.length > 0)
-			functions.unshift(compiler.ir.passes.objects.IrTypeDescriptors.initializer(descriptors));
+			functions = compiler.ir.passes.objects.IrTypeDescriptors.initializers(descriptors).concat(functions);
 		if (statements.length == 0 && inits.length == 0 && functions.length == 0)
 			return [];
 		var bindingCount = functions.length;
