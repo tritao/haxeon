@@ -34,6 +34,8 @@ private typedef EnumDynamicRequest = {
  */
 @:nullSafety(Strict)
 class IrEnumDynamicDispatch extends IrFunctionPass {
+	public static inline final STAGE = "enum-dynamic-dispatch";
+
 	/** Read-only: no type values in a function. */
 
 	/** The escape reach of the reflection decision, a session's step (`IrEnumEscapeReach.collectStores`). */
@@ -66,6 +68,9 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 
 	/** Of a helper's content name: 0 while the helper has it, `IrStageFacts.UNKNOWN` when another function took it. */
 	static inline final RENAMED = 2;
+
+	/** Of a type test or dispatcher, by its name: a print of what it is made of (`testCandidates`, `dispatcherInput`). */
+	static inline final HELPER_INPUT = 0;
 
 	// Helper kinds.
 	static inline final UNBOX = 0;
@@ -477,10 +482,22 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			name: name, test: test
 		}];
 		tests.sort((a, b) -> Reflect.compare(a.name, b.name));
-		for (entry in tests)
-			rewritten.push(typeTest(entry.name, entry.test.type, entry.test.exact, requested));
-		if (needsEqual && requested.length > 0) rewritten.push(dispatcher(EQUAL, requested, equalities));
-		if (needsReflect) rewritten.push(dispatcher(REFLECT, requested, reflectiveEqualities));
+		// The type tests and the dispatchers are made of the requested types: in a session, last build's while those print the same.
+		var inputs:Map<String, String> = [],
+			derived = session == null ? null : new compiler.ir.pipeline.IrDerivedHelpers(STAGE, session, builder);
+		if (derived != null)
+			derived.print = (_, name) -> inputs.get(name) ?? "";
+		for (entry in tests) {
+			var candidates = testCandidates(entry.test.type, requested);
+			rewritten.push(derivedHelper(derived, inputs, entry.name, [for (type in candidates) key(type)].join("\n"),
+				() -> typeTest(entry.name, entry.test.type, entry.test.exact, candidates)));
+		}
+		if (needsEqual && requested.length > 0)
+			rewritten.push(derivedHelper(derived, inputs, EQUAL, dispatcherInput(requested, equalities),
+				() -> dispatcher(EQUAL, requested, equalities)));
+		if (needsReflect)
+			rewritten.push(derivedHelper(derived, inputs, REFLECT, dispatcherInput(requested, reflectiveEqualities),
+				() -> dispatcher(REFLECT, requested, reflectiveEqualities)));
 		if (session != null)
 			for (helper in kept)
 				session.keepHelper(helper, builder);
@@ -542,19 +559,45 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		return builder.finish(name, type, EnumDynamicUnbox(type));
 	}
 
-	static function typeTest(name:String, type:IrType, exact:Bool, requested:Array<EnumDynamicRequest>):IrFunction {
-		var builder = new IrBuilder(), input = builder.argument("value", Dyn), targetName = switch type {
+	/**
+	 * The helper `name` that `make` makes of what `input` prints; with `derived`, a session's, last build's while `input` is the
+	 * same (`IrDerivedHelpers`).
+	 */
+	static function derivedHelper(derived:Null<compiler.ir.pipeline.IrDerivedHelpers>, inputs:Map<String, String>,
+			name:String, input:String, make:() -> IrFunction):IrFunction {
+		if (derived == null)
+			return make();
+		inputs.set(name, input);
+		return derived.make(name, reader -> {
+			reader.read(HELPER_INPUT, name);
+			return make();
+		});
+	}
+
+	/** The requested types a type test of `type` tries first: `type` itself, and each of its family when it declares one. */
+	static function testCandidates(type:IrType, requested:Array<EnumDynamicRequest>):Array<IrType> {
+		var targetName = switch type {
 			case Enum(value): value;
 			default: "";
 		},
 			declaration = EnumRuntimeType.declaration(targetName), family = declaration == targetName;
-		for (request in requested) {
+		return [for (request in requested) {
 			var candidate = request.type, candidateName = switch candidate {
 				case Enum(value): value;
 				default: "";
 			};
-			if (!IrVerifier.sameType(candidate, type)
-				&& !(family && EnumRuntimeType.declaration(candidateName) == declaration)) continue;
+			if (IrVerifier.sameType(candidate, type)
+				|| family && EnumRuntimeType.declaration(candidateName) == declaration) candidate;
+		}];
+	}
+
+	/** What a dispatcher is made of: each requested type, in order, with the equality helper it calls. */
+	static function dispatcherInput(requested:Array<EnumDynamicRequest>, equalities:Map<String, String>):String
+		return [for (request in requested) key(request.type) + "=" + (equalities.get(request.id) ?? "")].join("\n");
+
+	static function typeTest(name:String, type:IrType, exact:Bool, candidates:Array<IrType>):IrFunction {
+		var builder = new IrBuilder(), input = builder.argument("value", Dyn);
+		for (candidate in candidates) {
 			var matched = builder.createBlock(), next = builder.createBlock();
 			builder.branch(builder.call(exact ? "__std_is_exact_type" : "__std_is_of_type", [
 				input,

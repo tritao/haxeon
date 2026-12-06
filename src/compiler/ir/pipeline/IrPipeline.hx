@@ -79,7 +79,7 @@ class IrPipeline {
 		new IrAssemblyStage("generic-owner-erasure", genericOwnerErasure).when(hasObjects),
 		new IrAssemblyStage("dispatch-walk", dispatchWalk).when(walking),
 		new IrAssemblyStage("enum-dynamic-dispatch-input", enumDynamicDispatchInput).when(hasObjects),
-		IrFunctionStages.stage("enum-dynamic-dispatch", enumDynamicDispatch).when(hasObjects),
+		IrFunctionStages.stage(IrEnumDynamicDispatch.STAGE, enumDynamicDispatch).when(hasObjects),
 		new IrAssemblyStage("reachability-report", reachabilityReport).when(reportsReachability),
 		IrFunctionStages.stage("value-dynamic-dispatch", valueDynamicDispatch).when(hasObjects),
 		IrFunctionStages.stage("override-bridges", overrideBridges, bridgedObjects).when(hasObjects),
