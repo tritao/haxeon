@@ -3968,7 +3968,7 @@ class FrameworkSmoke {
 		themedRoot = context.submit(themedButton, themedFrame);
 		var themedSnapshot = context.inspect();
 		if (themedRoot.layout.style.background.red != 0.8
-			|| !themedSnapshot[0].hovered || themedSnapshot[1].hovered) return 82;
+			|| !themedSnapshot[0].hovered || !themedSnapshot[1].hovered) return 82;
 		if (!frameInvalidationValid(context, true, true)) return 239;
 		context.pointerDown(themedX, themedY, 0);
 		themedRoot = context.submit(themedButton, themedFrame);

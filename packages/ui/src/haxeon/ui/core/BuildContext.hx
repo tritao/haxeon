@@ -471,9 +471,7 @@ class BuildContext implements Disposable {
 			?style:LayoutStyle):RenderNode {
 		var owner = rootOwner(id);
 		var node = owner != null ? new ScopeRootNode(id, kind, style, owner) : new RenderNode(id, kind, style);
-		nodesCreated++;
-		if (owner != null) buildingRoot = node;
-		node.builtBy = this;
+		created(node, owner);
 		return node;
 	}
 
@@ -491,10 +489,19 @@ class BuildContext implements Disposable {
 		var node:LiveTextNode = owner == null ? new LiveTextNode(id, style, value) : new ScopeTextRootNode(id, style,
 			value,
 			owner);
+		created(node, owner);
+		return node;
+	}
+
+	/**
+	 * Records a node this build made. Routing keeps a node's routed states (hovered, pressed, focused) current, styled or
+	 * not, so one built anew starts from them, as the one it replaces had them.
+	 */
+	function created(node:RenderNode, owner:Null<RenderScope>):Void {
 		nodesCreated++;
 		if (owner != null) buildingRoot = node;
 		node.builtBy = this;
-		return node;
+		node.states = interactionStates.peek(node.id) & InteractionStateStore.Routed;
 	}
 
 	function rootOwner(id:WidgetId):Null<RenderScope> return activeRenderScope != null

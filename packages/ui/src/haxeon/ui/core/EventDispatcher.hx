@@ -734,21 +734,19 @@ class EventDispatcher {
 		if (node != null && (node.enabled || !enabled)) setState(node, state, enabled);
 	}
 
-	static final RoutedStates:StyleState = StyleState.Hovered | StyleState.Pressed | StyleState.Focused;
-
 	function setState(node:RenderNode, state:StyleState, enabled:Bool):Void {
-		var input = interactionStates.get(node.id) & RoutedStates;
-		var routed = state & RoutedStates;
+		var input = interactionStates.get(node.id) & InteractionStateStore.Routed;
+		var routed = state & InteractionStateStore.Routed;
 		input = enabled ? input.insert(routed) : input.remove(routed);
 		var current = nodesById != null ? nodesById.get(node.id.value) : root == null ? null : root.find(node.id);
 		if (current != null && current != node) {
 			// Old paths can refer to a replaced body. Its authored flags stay local;
 			// input flags belong to the logical identity shared by both physical instances.
-			var oldFlags = node.states.remove(RoutedStates) | input;
+			var oldFlags = node.states.remove(InteractionStateStore.Routed) | input;
 			if (oldFlags != node.states) node.routeStates(oldFlags);
 			node = current;
 		}
-		var next = node.states.remove(RoutedStates) | input;
+		var next = node.states.remove(InteractionStateStore.Routed) | input;
 		if (next != node.states) node.routeStates(next);
 		// A cached body may already carry this flag even though the input store does not.
 		interactionStates.set(node.id, input);

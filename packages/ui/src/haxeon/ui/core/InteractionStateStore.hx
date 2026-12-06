@@ -14,6 +14,9 @@ class InteractionStateStore implements Disposable {
 	public static final Every:StyleState = StyleState.Hovered | StyleState.Pressed | StyleState.Focused
 		| StyleState.Disabled | StyleState.Selected | StyleState.Checked;
 
+	/** The states routing sets: input on the widget, not authored by it. */
+	public static final Routed:StyleState = StyleState.Hovered | StyleState.Pressed | StyleState.Focused;
+
 	final values:Map<Int, InteractionEntry> = new Map();
 	var count:Int = 0;
 	/** How many entries there were after the last prune: reads add entries for widgets with no state. */
