@@ -86,7 +86,14 @@ class WatchRun {
 				if (notified)
 					coalesce(watcher);
 				var coalescedAt = Sys.time();
-				var observed = snapshot(project, null, instrument);
+				// After a notification only the paths it named are compared again (`refresh`); a poll, or a notification that
+				// may have lost changes, compares everything.
+				var observed = notified ? refresh(project, baseline, watcher) : null;
+				if (observed == null) {
+					if (watcher != null)
+						watcher.clearChanges();
+					observed = snapshot(project, null, instrument);
+				}
 				var scannedAt = Sys.time();
 				if (same(baseline, observed)) {
 					// Writes that are not edits (the app's log, build output) also notify; do not scan again for them at once.
@@ -106,9 +113,13 @@ class WatchRun {
 						if (!watcher.wait(0))
 							break;
 						coalesce(watcher);
-					} else
+						observed = refresh(project, baseline, watcher);
+						if (observed == null)
+							observed = snapshot(project, null, instrument);
+					} else {
 						Sys.sleep(0.5);
-					observed = snapshot(project, null, instrument);
+						observed = snapshot(project, null, instrument);
+					}
 					if (same(baseline, observed))
 						break;
 					baseline = observed;
@@ -410,6 +421,74 @@ class WatchRun {
 				for (line in File.getContent(dependencies).split("\n"))
 					if (line != "")
 						record(line, result);
+		}
+		return result;
+	}
+
+	/**
+		`before` (a snapshot) with the paths `watcher` reported since it last took them compared again, or null when the whole
+		project must be scanned: changes were lost, a directory was added, removed or renamed, or a manifest changed, any of
+		which can change which files a snapshot lists. A reported path the snapshot has is recorded again (or dropped when it
+		is gone); a new file is added when a snapshot would list it (a Haxe source under a source root, a shader under a shader
+		root, or a declared FFI, native or CMake input); other paths (the app's logs, editor backups) are not the project's.
+		A poll still compares everything whenever no notification arrives, which bounds what a missed notification costs.
+	**/
+	static function refresh(project:ResolvedProject, before:Map<String, String>,
+			watcher:Null<DirectoryWatcher>):Null<Map<String, String>> {
+		var changed = watcher == null ? null : watcher.takeChanges();
+		if (changed == null)
+			return null;
+		var known:Map<String, String> = [];
+		for (path in before.keys())
+			known.set(normalize(path), path);
+		var sources:Array<String> = [], shaders:Array<String> = [], declared:Map<String, Bool> = [];
+		for (item in project.packages.packages) {
+			for (root in item.sourceRoots)
+				sources.push(normalize(root));
+			for (list in [item.ffiInterfaces, item.ffiProjections, item.nativeSources, item.nativeCMakeInputs])
+				for (path in list)
+					declared.set(normalize(path), true);
+		}
+		for (root in ShaderInputs.roots(project))
+			shaders.push(normalize(root));
+		var result = before.copy();
+		for (path in changed) {
+			var key = normalize(path), name = Path.withoutDirectory(key);
+			if (name == PackageManifest.TOML_NAME.toLowerCase() || name == PackageManifest.JSON_NAME.toLowerCase()
+				|| name == PackageManifest.TOML_NAME || name == PackageManifest.JSON_NAME)
+				return null;
+			var existing = known.get(key), stat = statOrNull(path);
+			if (stat != null && isDirectory(stat))
+				return null;
+			if (existing != null) {
+				if (stat == null)
+					result.remove(existing);
+				else
+					result.set(existing, signature(existing, stat));
+				continue;
+			}
+			if (stat == null) {
+				// A directory that held listed files went away (deleted, or renamed: its new name is reported as added).
+				var prefix = key + "/";
+				for (other in known.keys())
+					if (StringTools.startsWith(other, prefix))
+						return null;
+				continue;
+			}
+			var extension = Path.extension(key), listed = declared.exists(key);
+			if (!listed && extension == "hx")
+				for (root in sources)
+					if (within(root, key))
+						listed = true;
+			if (!listed && extension == "glsl")
+				for (root in shaders)
+					if (within(root, key))
+						listed = true;
+			// A new file a snapshot would list, spelled as its listing spells it (Path.join normalizes to '/').
+			if (listed) {
+				var spelled = Path.normalize(path);
+				result.set(spelled, signature(spelled, stat));
+			}
 		}
 		return result;
 	}
