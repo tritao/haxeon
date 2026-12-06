@@ -110,6 +110,38 @@ the design.
 
 Each step lands alone, with program cases run on HashLink, HL/C, wasm32 and Wasm GC.
 
+### Step 6
+
+A register holds a sized scalar in its compute type (decision 4); what forgets its width is every place the IR names a
+value's type by its register. Storage already keeps it: an array element is `I8` to `U64`, a field records its
+`{size, signed}`, and HashLink declares such a field with a type whose value kind says the bits are signed or unsigned.
+The rule step 6 adds: **a slot names the width, a register the compute type**, and a box is made from the width.
+
+- **Slots.** A function's parameters and result and a structure's fields are slots too: IR generation lowers a sized
+  type there as it lowers an array element (`I8` to `U64`, `F32`), and a call or read converts at the slot as a field
+  read does now. `ToDyn` carries the width of a sized value, set from the typed expression, so boxing never reads the
+  register's type.
+- **HashLink.** A value kind on `i32` (and `i64`) names any sized integer a 32-bit (64-bit) register holds: `Int8`,
+  `UInt8`, `Int16`, `UInt16`, `UInt32`, `UInt64`. Function types and virtual fields use them, so a dynamic call's wrapper
+  and a structure's field box the value from its type; registers stay `i32`, so the JIT, HL/C and the calling convention
+  are unchanged. `ui8`, `ui16` and `f32` storage keep the types they have.
+- **A box per width.** `hl_make_dyn` boxes a sized value with its own type instead of converting it (`ui8`, `ui16` and
+  `f32` already have boxes of their own). wasm32 gives each width a box type id, its payload in the compute type; Wasm GC
+  a box struct per width. The dynamic operations read every box through one function per target (HashLink's
+  `hl_flavored_value`, which the casts already use): equality and hashing compare by value, so a boxed `Int16` 5 and an
+  `Int` 5 are one map key; comparison and arithmetic take decision 2's type; text prints the value.
+- **Typing.** The `UInt32`-to-`Int64` box and the boxing of a `Null<UInt32>` go: each was the compute-type rule of the
+  first decision 5. The sized scalars join `RuntimeTypes`: `is` and `Std.downcast` test by lossless widening, and
+  `Type.typeof` answers as decision 5 says.
+
+In three slices, each on all four targets:
+
+1. **Widths reach the boxes.** Slots and `ToDyn` keep the width, HashLink declares them with value kinds; boxes still
+   hold the compute type. This alone makes a `UInt32` read the same through a dynamic call or a structure's field as
+   through a class field.
+2. **A box per width** and the dynamic operations by value; the typer's compute-type boxing goes.
+3. **Type tests and `typeof`** for the sized scalars, and `TYPE_VALUES.md` loses its exception.
+
 ## Consequences
 
 - The sized scalars stop being a separate kind of type in the typer: they are numbers, with the C types the only
