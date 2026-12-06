@@ -233,6 +233,7 @@ class HlSymbolTable {
 	public static function sameType(left:HlTypeDef, right:HlTypeDef):Bool
 		return switch [left, right] {
 			case [Simple(a), Simple(b)]: a == b;
+			case [Flavored(a, aValue), Flavored(b, bValue)]: a == b && aValue == bValue;
 			case [EnumTag(a, aGlobals), EnumTag(b, bGlobals)]: a == b && sameInts(aGlobals, bGlobals);
 			case [Parameterized(a, aParameter), Parameterized(b, bParameter)]: a == b && aParameter == bParameter;
 			case [Abstract(a), Abstract(b)]: a == b;
