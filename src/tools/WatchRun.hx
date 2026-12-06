@@ -128,7 +128,9 @@ class WatchRun {
 					throw error;
 				}
 				OutputCapture.end();
+				WatchEvents.mark("rebuild-returned");
 				lines.close();
+				WatchEvents.mark("lines-closed");
 				if (updated == null) {
 					Sys.stderr().writeString("haxeon: build failed; keeping the current app open\n");
 					WatchEvents.emit(events, "build-failed", build);

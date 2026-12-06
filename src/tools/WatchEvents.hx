@@ -19,6 +19,7 @@ import sys.io.File;
 	- `patch-applied` (live host): `revision` now running.
 	- `patch-rejected` (live host): `revision` refused, `message` why; the app keeps the revision it ran.
 	- `reload`: `revision`, `message`; the watcher restarting the app, or the live host reloading its module.
+	- `timing` (only under `HAXEON_WATCH_TIMINGS=1`): `message`, the point an edit's rebuild reached (`mark`).
 
 	The file is emptied when the watch starts, and moved to `<file>.1` once it passes `MAX_BYTES`. Each write is one
 	append of whole lines, so the watcher and the live host can both write it. A build's `output-line` events are
@@ -35,6 +36,12 @@ class WatchEvents {
 	public static function current():Null<String> {
 		var path = Sys.getEnv(ENVIRONMENT);
 		return path == null || path.length == 0 ? null : path;
+	}
+
+	/** A `timing` event naming a point an edit's rebuild reached, when HAXEON_WATCH_TIMINGS=1 (for timing a live edit's stages). */
+	public static function mark(label:String):Void {
+		if (Sys.getEnv("HAXEON_WATCH_TIMINGS") == "1")
+			emit(current(), "timing", null, null, null, null, null, label);
 	}
 
 	/** Starts the file empty, for a new watch. */

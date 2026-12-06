@@ -534,10 +534,12 @@ class Executor implements ExecutionBackend {
 				case Compiler(_, _, _, _, invoke):
 					invoke();
 			};
+			tools.WatchEvents.mark("action-invoked");
 			if (status == 0)
 				requireOutputs(action);
 			if (status == 0)
 				fingerprint = producedFingerprint(action, dependencyFingerprints, fingerprint);
+			tools.WatchEvents.mark("action-fingerprinted");
 			if (status == 0 && isCacheable(action)) {
 				// Compilation may discover a different set of source dependencies. Save their completed fingerprint.
 				if (isCompiler(action))
