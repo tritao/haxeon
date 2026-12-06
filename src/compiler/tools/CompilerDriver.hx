@@ -418,7 +418,7 @@ class CompilerDriver {
 	static function phaseReport(result:CompileResult, outputBackendMs:Float):String {
 		var metrics = result.metrics;
 		return "compiler phases (reused: " + metrics.reuse + ", linked functions: " + metrics.linkedFunctions
-			+ ", of which re-indexed: " + metrics.movedFunctions
+			+ ", of which re-indexed: " + metrics.movedFunctions + ", stage rewrites: " + metrics.stageRewrites
 			+ (metrics.sectionsEncoded == null ? "" : ", sections encoded: " + metrics.sectionsEncoded)
 			+ ") (ms): snapshot="
 			+ milliseconds(metrics.transactionSnapshotMs) + " candidate="

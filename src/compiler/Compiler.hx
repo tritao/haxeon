@@ -163,6 +163,9 @@ typedef CompileMetrics = {
 	/** How many of those were given other indices than they were lowered with. */
 	final movedFunctions:Int;
 
+	/** How many functions the per-function IR stages made rather than took from a session's memo (`IrStageMemos.rewrites`). */
+	final stageRewrites:Int;
+
 	/** For a module written as sections: how many of them the build encoded, of how many, and how many came out changed. */
 	@:optional final sectionsEncoded:Null<String>;
 }
@@ -928,7 +931,8 @@ class Compiler {
 						patchBytes: 0,
 						reuse: "result",
 						linkedFunctions: 0,
-						movedFunctions: 0
+						movedFunctions: 0,
+						stageRewrites: 0
 					}};
 		}
 		var result = new CompilationTransaction(this, entryModule, token, null, indexSemantics).run();

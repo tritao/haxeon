@@ -34,6 +34,16 @@ class IrStageMemos {
 	/** The build the stages run for, counted by `startBuild`. */
 	public var build(default, null) = 0;
 
+	/**
+	 * How many functions the stages made this build rather than took from a memo (`IrFunctionStages.run` and `derived`): what a
+	 * warm build redoes of the per-function stages, which an edit should keep to what it changed.
+	 */
+	public var rewrites(default, null) = 0;
+
+	/** Counts a function a stage made this build (`rewrites`). */
+	public inline function rewrote():Void
+		rewrites++;
+
 	final queries:Map<String, IrStageQueries> = [];
 
 	/** The inliner's memo, registered the first time the stage runs (`inliner`). */
@@ -94,6 +104,7 @@ class IrStageMemos {
 	 */
 	public function startBuild(functions:Array<IrFunction>, checks:Bool):Void {
 		build++;
+		rewrites = 0;
 		bodies = false;
 		columnsTaken = false;
 		this.checks = checks;

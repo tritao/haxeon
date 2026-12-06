@@ -460,6 +460,10 @@ class CompileServer:
                  "collection_ms": sum(float(value) for key, value in fields.items() if key.endswith("-gc-ms"))}
         reuse = next((message for message in messages if message.startswith("compiler phases (reused: ")), "")
         build["reuse"] = reuse[len("compiler phases (reused: "):].split(", linked")[0].split(") (ms)")[0]
+        # The functions the per-function IR stages made rather than took from their memos (IrStageMemos.rewrites).
+        rewrites = re.search(r", stage rewrites: (\d+)", reuse)
+        if rewrites:
+            build["stage_rewrites"] = int(rewrites.group(1))
         for row in log.splitlines():
             words = row.split()
             # `invalidation: N artifacts, retyped R`, then `  regenerated G: [...]`
@@ -470,7 +474,8 @@ class CompileServer:
             # `census write-done total mapped M MB resident R MB live L MB ...`
             elif len(words) > 3 and words[0] == "census" and words[2] == "total" and "live" in words:
                 build["live_bytes"] = round(float(words[words.index("live") + 1]) * 1024 * 1024)
-        missing = [name for name in ("retyped_functions", "regenerated_functions", "live_bytes") if name not in build]
+        missing = [name for name in ("retyped_functions", "regenerated_functions", "stage_rewrites", "live_bytes")
+                   if name not in build]
         if missing and self.reports:
             raise SystemExit(f"perf-guard: the {label} build reported no {', '.join(missing)}; server log: {self.log_path}")
         return build
@@ -529,12 +534,14 @@ def measure_incremental(hl, compiler, out, frozen):
     for build in builds:
         print(f"perf-guard: {build['label']:16} wall {build['wall']:6.2f} s (not compared), allocated {build['allocated_bytes']:>11}, "
               f"retyped {build['retyped_functions']:>5}, regenerated {build['regenerated_functions']:>5}, "
+              f"stage rewrites {build['stage_rewrites']:>6}, "
               f"live {build['live_bytes'] / 1048576.0:7.1f} MB, reused: {build['reuse']}")
     named = {build["label"]: build for build in builds}
     metrics = {"cold_allocated_bytes": named["cold"]["allocated_bytes"]}
     for label, prefix in (("first no-op", "first_noop"), ("no-op", "noop"), ("body edit", "body_edit"),
                           ("signature edit", "signature_edit"), (f"late body edit {LATE_BODY_EDITS}", "late_body_edit")):
-        for name in ("allocated_bytes", "retyped_functions", "invalidated_artifacts", "regenerated_functions"):
+        for name in ("allocated_bytes", "retyped_functions", "invalidated_artifacts", "regenerated_functions",
+                     "stage_rewrites"):
             metrics[f"{prefix}_{name}"] = named[label][name]
     metrics["server_live_bytes"] = settled[-1]["live_bytes"]
     metrics["server_live_growth_bytes"] = settled[-1]["live_bytes"] - settled[0]["live_bytes"]

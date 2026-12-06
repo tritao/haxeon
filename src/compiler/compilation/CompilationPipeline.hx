@@ -208,6 +208,9 @@ class CompilationPipeline {
 				reuse: reusedFrom == null ? "none (" + frontend.reuseMiss + ")" : backendReused ? "ir+module" : "ir",
 				linkedFunctions: backend.linkedFunctions,
 				movedFunctions: backend.movedFunctions,
+				// A build that reused the last one's IR ran no stage.
+				stageRewrites: reusedFrom == null
+					&& context.options.keepSession ? context.state.stageMemos.rewrites : 0,
 				sectionsEncoded: backend.sectionsEncoded
 			}
 		};

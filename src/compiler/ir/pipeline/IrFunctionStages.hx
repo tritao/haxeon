@@ -130,6 +130,7 @@ class IrFunctionStages {
 			kind.begin(database, slot);
 			reader.begin(false);
 			var rewritten = pass.transform(fn, summaries[index], reader);
+			memos.rewrote();
 			if (rewritten != fn && bodies && rewritten.body != null)
 				rewritten.freezeBody(builder);
 			// Only what the stage makes again of the same input is compared with what it made before: of another input it is all
@@ -210,6 +211,7 @@ class IrFunctionStages {
 		kind.begin(database, slot);
 		reader.begin(false);
 		var made = make(reader);
+		memos.rewrote();
 		// What the memo keeps is frozen, so the stages after this one edit copies.
 		if (bodies && made.version != input) {
 			made.encodedBody();
