@@ -164,6 +164,16 @@ class MissingImportMain {
 		try compiler.compile("Main") catch (error:CompileError) failure = error;
 		if (failure == null || failure.diagnostic.message != 'Unknown type "first.Widget"')
 			throw 'A declaration path through no module resolved: ${failure == null ? null : failure.formatAll()}';
+		// In the module that declares it, the path names that declaration, as in Haxe: in a type position, a constructor call
+		// and a static call, for a private type too.
+		compiler.update("first/Controls.hx",
+			"package first; class Controls { public static function make():first.Widget return new first.Widget(); "
+			+ "public static function hidden():first.Secret return first.Secret.value(); } "
+			+ "class Widget { public function new() {} } private class Secret { public static function value() "
+			+ "return new Secret(); function new() {} }");
+		compiler.update("Main.hx", "import first.Controls;\n\nfunction main():Int\n\treturn Controls.make() == null "
+			+ "|| Controls.hidden() == null ? 1 : 0;\n");
+		compiler.compile("Main");
 		compiler.update("Main.hx", "class Main implements Face {}\n\nfunction main():Int\n\treturn 0;\n");
 		var failure:Null<CompileError> = null;
 		try compiler.compile("Main") catch (error:CompileError) failure = error;

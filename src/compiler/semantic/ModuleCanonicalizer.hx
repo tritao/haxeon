@@ -190,17 +190,28 @@ class ModuleCanonicalizer {
 			moduleName:String):Void {
 		var packageName = program.packageName;
 		for (alias in program.aliases)
-			aliases.set(alias.name, typePath(moduleName, packageName, alias.name, alias.visibility));
+			addDeclaredTypeAlias(aliases, moduleName, packageName, alias.name, alias.visibility);
 		for (enumDecl in program.enums)
-			aliases.set(enumDecl.name, typePath(moduleName, packageName, enumDecl.name, enumDecl.visibility));
+			addDeclaredTypeAlias(aliases, moduleName, packageName, enumDecl.name, enumDecl.visibility);
 		for (abstractDecl in program.abstracts)
-			aliases.set(abstractDecl.name,
-				typePath(moduleName, packageName, abstractDecl.name, abstractDecl.visibility));
+			addDeclaredTypeAlias(aliases, moduleName, packageName, abstractDecl.name, abstractDecl.visibility);
 		for (interfaceDecl in program.interfaces)
-			aliases.set(interfaceDecl.name,
-				typePath(moduleName, packageName, interfaceDecl.name, interfaceDecl.visibility));
+			addDeclaredTypeAlias(aliases, moduleName, packageName, interfaceDecl.name, interfaceDecl.visibility);
 		for (classDecl in program.classes)
-			aliases.set(classDecl.name, typePath(moduleName, packageName, classDecl.name, classDecl.visibility));
+			addDeclaredTypeAlias(aliases, moduleName, packageName, classDecl.name, classDecl.visibility);
+	}
+
+	/**
+	 * A type the module declares, by its simple name and by its path as source spells it (`pkg.Widget`, `sourceSpelling`). The
+	 * path names no module, so elsewhere it is unknown (`ProgramNameIndex.dottedSourceAliases`); in its own module it names the
+	 * module's own declaration, as in Haxe.
+	 */
+	static function addDeclaredTypeAlias(aliases:AliasTable, moduleName:String, packageName:Null<String>, name:String,
+			visibility:compiler.syntax.Ast.AstVisibility):Void {
+		var path = typePath(moduleName, packageName, name, visibility);
+		aliases.set(name, path);
+		if (packageName != null && packageName.length > 0)
+			aliases.set(qualifiedTypeName(packageName, name), path);
 	}
 
 	public static function canonicalAlias(alias:compiler.syntax.Ast.AstTypeAlias, aliases:AliasTable,

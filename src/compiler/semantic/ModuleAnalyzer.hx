@@ -300,6 +300,10 @@ class ModuleAnalyzer {
 		// A typedef this module declares is local too: `Code.High` through `typedef Code = ...` names no module.
 		for (alias in ast.aliases)
 			removeLocal(alias.name);
+		// So is each of its types by its path (`pkg.Widget`), which here names the module's own declaration, not a module.
+		if (ast.packageName != null && ast.packageName.length > 0)
+			for (typeName in declaredTypeNames(ast))
+				removeLocal(ast.packageName + "." + typeName);
 		for (imported in ast.imports) {
 			var importPath = imported.path;
 			var modulePath = importModulePath(importPath),
@@ -546,6 +550,12 @@ class ModuleAnalyzer {
 		return StringTools.endsWith(path, ".*");
 
 	/** Return the module/package portion of an import path. */
+	/** The simple names of the types `ast` declares. */
+	static function declaredTypeNames(ast:compiler.syntax.Ast.AstProgram):Array<String>
+		return [for (decl in ast.classes) decl.name].concat([for (decl in ast.interfaces) decl.name])
+			.concat([for (decl in ast.enums) decl.name]).concat([for (decl in ast.abstracts) decl.name])
+			.concat([for (decl in ast.aliases) decl.name]);
+
 	public static inline function importModulePath(path:String):String
 		return isWildcardImport(path) ? path.substring(0, path.length - 2) : path;
 
