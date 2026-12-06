@@ -165,6 +165,19 @@ class TestMain {
 			.run("main");
 		if (separatedFloat != 42)
 			throw "Numeric separators did not preserve float literal values";
+		// The interpreter boxes a sized number at its width and reads it as the targets do (ADR 0024 decision 5).
+		var sizedBoxes = new IrInterpreter(Frontend.compile('function main():Int { var huge:UInt64 = 0; huge -= 1; '
+			+ 'var small:Int8 = -5, single:Float32 = 1.5; var boxedHuge:Dynamic = huge, ones:Dynamic = (-1:haxe.Int64), '
+			+ 'boxedSmall:Dynamic = small, boxedSingle:Dynamic = single, minusFive:Dynamic = -5; '
+			+ 'if (!(boxedHuge is UInt64) || (boxedHuge is haxe.Int64) || boxedHuge == ones) return 1; '
+			+ 'if (!(boxedSmall is Int8) || !(boxedSmall is Int) || (boxedSmall is UInt8) || boxedSmall != minusFive) return 2; '
+			+ 'if (!(boxedSingle is Float32) || !(boxedSingle is Float) || (minusFive is Float32)) return 3; '
+			+ 'var back:UInt64 = boxedHuge, number:Float = boxedHuge, backSmall:Int8 = boxedSmall; '
+			+ 'if (back != huge || number != 18446744073709551615.0 || backSmall != small) return 4; '
+			+ 'return Std.string(boxedHuge) == "18446744073709551615" ? 42 : 5; }')).run("main");
+		if (sizedBoxes != 42)
+			throw 'The interpreter did not box a sized number at its width (check $sizedBoxes)';
+		Sys.println("PASS: the interpreter boxes a sized number at its width and reads it as the targets do");
 		var signedMinimumProgram = Frontend.compile('function main():Int return -2147483648;');
 		if (new IrInterpreter(signedMinimumProgram).run("main") != -2147483648)
 			throw "The signed 32-bit minimum integer literal did not preserve its value";

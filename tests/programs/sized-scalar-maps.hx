@@ -36,6 +36,9 @@ function main():Int {
 	other <<= 62;
 	if (!flags.exists(huge) || flags.exists(other) || '${[for (key in flags.keys()) key][0]}' != "9223372036854775808")
 		return 5;
+	// A key past the Int64 range prints unsigned in the map's own text too, which reads its keys through Dynamic.
+	if ('$flags' != "[9223372036854775808 => true]")
+		return 7;
 	var named:Map<String, UInt16> = ["max" => 65535];
 	var max:UInt16 = named["max"] ?? 0;
 	max++;

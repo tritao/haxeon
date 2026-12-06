@@ -1953,9 +1953,9 @@ class HlLower {
 						receiver = requireRegister(object, registers),
 						field = requireObjectField(objectType, object, fieldName),
 						source = requireRegister(value, registers),
-						nativeStorageType = internNativeStorage(body.valueType(value),
-							objectFieldNativeLayout(objectType, fieldName));
-					if (nativeStorageType != null) {
+						nativeLayout = objectFieldNativeLayout(objectType, fieldName),
+						nativeStorageType = internNativeStorage(body.valueType(value), nativeLayout);
+					if (nativeStorageType != null && narrowerThanRegister(body.valueType(value), nativeLayout)) {
 						var storageSource = temporaryRegisterType(nativeStorageType, registerTypes);
 						instructions.push(HlInstruction.ToInt(storageSource, source));
 						source = storageSource;
@@ -2353,16 +2353,12 @@ class HlLower {
 			destination = defineRegister(output, registers, registerTypes),
 			nativeLayout = objectFieldNativeLayout(objectType, fieldName),
 			storageType = internNativeStorage(outputType, nativeLayout);
-		if ((switch (outputType) {
-			case I64: true;
-			default: false;
-		}) && storageType != null) {
+		if (outputType.match(I64) && storageType != null && narrowerThanRegister(outputType, nativeLayout)) {
 			var stored = temporaryRegisterType(storageType, registerTypes);
 			instructions.push(HlInstruction.FieldGet(stored, requireRegister(object, registers),
 				requireObjectField(objectType, object, fieldName)));
 			instructions.push(HlInstruction.ToInt(destination, stored));
-			// An unsigned 32-bit field zero-extends; a 64-bit one is the register's width already.
-			if (nativeLayout != null && !nativeLayout.signed && nativeLayout.size == 4) {
+			if (nativeLayout != null && !nativeLayout.signed) {
 				var shift = temporaryRegister(IrType.I32, registerTypes);
 				instructions.push(HlInstruction.LoadInt(shift, internInt(32)));
 				instructions.push(HlInstruction.ShiftLeft(destination, destination, shift));
@@ -3224,6 +3220,13 @@ class HlLower {
 			record(RuntimeHeader(kind, index));
 		return index;
 	}
+
+	/**
+	 * Whether a field stored as `layout` is narrower than a register of `type`, so a read extends it and a write truncates
+	 * it; a field of the register's width only names its value kind, and its register reads and writes it as it is.
+	 */
+	static function narrowerThanRegister(type:IrType, layout:Null<compiler.ir.model.Ir.IrScalarStorage>):Bool
+		return layout != null && layout.size < (type.match(I64) ? 8 : 4);
 
 	function internNativeStorage(type:IrType, layout:Null<compiler.ir.model.Ir.IrScalarStorage>):Null<Int> {
 		var index = symbols.internNativeFieldStorageType(type, layout);

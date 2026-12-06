@@ -1,14 +1,29 @@
 package compiler.backend.wasm;
 
+import compiler.backend.wasm.WasmTypes.WasmInstruction;
+import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.ir.model.Ir.IrType;
 
 /**
  * The number boxes of the Wasm targets (ADR 0024 decision 5). A sized number boxes at its own width, in the layout of its
  * family's box: a byte or a short in an Int box's (an i32 payload), a UInt32 in an Int64 box's (its value zero-extended),
- * a UInt64 in an Int64 box's (its bits), a Float32 in a Float box's (its value widened). Readers that take a box's value
- * read it by family, and a UInt64's as unsigned where its sign shows (`unsigned`); a type test reads the width.
+ * a UInt64 in an Int64 box's (its bits), a Float32 in a Float box's (its value widened). A type test reads the width; every
+ * other reader of a number takes it from each backend's box reader, which answers a kind and the value as HashLink's
+ * `hl_box_number` does: an integer as an i64, one past the Int64 range (a UInt64's) as its bits, a Float as an f64.
  */
 class WasmNumberBoxes {
+	/** No number: null, or a box of another type. */
+	public static inline final NONE = 0;
+
+	/** An integer, its value in the i64. */
+	public static inline final INTEGER = 1;
+
+	/** A Float, its value in the f64. */
+	public static inline final FLOAT = 2;
+
+	/** A UInt64 past the Int64 range, its bits in the i64. */
+	public static inline final UNSIGNED = 3;
+
 	/** The sized numbers with boxes of their own. */
 	public static final WIDTHS:Array<IrType> = [I8, U8, I16, U16, U32, U64, F32];
 
@@ -33,33 +48,35 @@ class WasmNumberBoxes {
 			default: [core];
 		};
 
-	/**
-	 * Whether every value of the number type `from` is one of `to` (decision 2): an integer type holds each integer type
-	 * whose range it covers, Float each integer an Int holds and Float32, and Float32 only itself. As the HashLink
-	 * runtime's `realtime_number_widens`.
-	 */
-	public static function widens(from:IrType, to:IrType):Bool {
-		var source = range(from), target = range(to);
-		if (target != null)
-			return source != null && (target.signed ? source.bits < target.bits
-				|| (source.signed && source.bits == target.bits) : !source.signed && source.bits <= target.bits);
-		return switch to {
-			case F64: from.match(F64 | F32) || (source != null && widens(from, I32));
-			case F32: from.match(F32);
-			default: false;
-		};
-	}
+	/** The number a box reader read into `kind`, `integer` and `number`, as an f64: an integer past the Int64 range unsigned. */
+	public static function asFloat(kind:Int, integer:Int, number:Int):Array<WasmInstruction>
+		return [
+			LocalGet(kind), I32Const(FLOAT), I32Eq, If(WasmValueType.F64), LocalGet(number), Else, LocalGet(kind),
+			I32Const(UNSIGNED), I32Eq,
+			If(WasmValueType.F64), LocalGet(integer), F64ConvertI64U, Else, LocalGet(integer), F64ConvertI64S, End, End
+		];
 
-	static function range(type:IrType):Null<{bits:Int, signed:Bool}>
-		return switch type {
-			case I8: {bits: 8, signed: true};
-			case U8: {bits: 8, signed: false};
-			case I16: {bits: 16, signed: true};
-			case U16: {bits: 16, signed: false};
-			case I32: {bits: 32, signed: true};
-			case U32: {bits: 32, signed: false};
-			case I64: {bits: 64, signed: true};
-			case U64: {bits: 64, signed: false};
-			default: null;
-		};
+	/**
+	 * Whether two numbers a box reader read are equal: as f64s when either is a Float, otherwise when they are of one kind
+	 * and their i64s are equal, so a UInt64 past the Int64 range equals no Int64.
+	 */
+	public static function equal(leftKind:Int, leftInteger:Int, leftNumber:Int, rightKind:Int, rightInteger:Int,
+			rightNumber:Int):Array<WasmInstruction>
+		return [
+			LocalGet(leftKind),
+			I32Const(FLOAT),
+			I32Eq,
+			LocalGet(rightKind),
+			I32Const(FLOAT),
+			I32Eq,
+			I32Or,
+			If(WasmValueType.I32)
+		]
+			.concat(asFloat(leftKind, leftInteger, leftNumber))
+			.concat(asFloat(rightKind, rightInteger, rightNumber))
+			.concat([
+				F64Eq, Else, LocalGet(leftKind), LocalGet(rightKind), I32Eq, LocalGet(leftInteger),
+				LocalGet(rightInteger), I64Eq,
+				I32And, End
+			]);
 }

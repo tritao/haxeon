@@ -24,8 +24,10 @@ every target. Its third slice is implemented on all four targets: each sized num
 holds when the box's own type widens to `T` without loss (an `Int` is an `Int64` too), and Wasm boxes each width in its
 family's layout (wasm32 a type id per width, Wasm GC a struct subtype of the Int, Int64 or Float box), which the readers
 of a box take as their family's. A `Float32` box is a `Float32` and a `Float`; a `UInt64` box is only a `UInt64`, and
-one past the Int64 range prints, compares, tests equal and converts to a `Float` as unsigned (HashLink's unsigned i64
-kind, Wasm's unsigned readers of a `UInt64` box). A `Null` of any sized integer boxes at its width, or is null, and an
+one past the Int64 range prints, compares, tests equal and converts to a `Float` as unsigned. Every reader of a number
+box goes through one box reader per runtime, which answers an integer, a Float or an unsigned integer past the Int64
+range: HashLink's `hl_box_number` over the unsigned i64 kind, and on each Wasm backend a reader `WasmNumberBoxes`
+describes; the IR interpreter reads its boxes the same way. A `Null` of any sized integer boxes at its width, or is null, and an
 element of a sized array read through `Dynamic` and a class's sized field read through reflection box at theirs.
 `Type.typeof` of a `UInt32` or `UInt64` box is `TObject`, as for an `Int64`. Step 5 is implemented: every sized scalar
 is an array kind of its own width on every target (decision 7), and an element reads back with its sign; a type

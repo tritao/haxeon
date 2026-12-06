@@ -2,6 +2,7 @@ package compiler.ir.verify;
 
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.model.IrBody;
+import compiler.ir.model.IrFieldStorage;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
@@ -353,7 +354,7 @@ class IrVerifier {
 				if (field.scalarStorage != null && !validScalarStorage(field.type, field.scalarStorage))
 					throw new InternalError('Invalid scalar storage for "${object.name}.${field.name}"');
 				else if (field.nullableScalarStorage != null
-					&& !validNullableScalarStorage(field.type, field.nullableScalarStorage))
+					&& !IrFieldStorage.packsNullable(field.type, field.nullableScalarStorage))
 					throw new InternalError('Invalid nullable scalar storage for "${object.name}.${field.name}"');
 		}
 		for (object in program.objects)
@@ -507,13 +508,6 @@ class IrVerifier {
 			default: false;
 		};
 	}
-
-	static function validNullableScalarStorage(type:IrType, storage:IrScalarStorage):Bool
-		return switch type {
-			case Nullable(I32): storage.size == 1 || storage.size == 2;
-			case Nullable(I64): storage.size == 1 || storage.size == 2 || storage.size == 4;
-			default: false;
-		};
 
 	static function verifyCNative(native:IrCNative):Void {
 		if (native.argumentModes == null || native.argumentModes.length != native.arguments.length)

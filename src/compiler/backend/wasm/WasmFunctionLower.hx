@@ -30,6 +30,7 @@ import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.linear.WasmLinearArrays;
+import compiler.backend.wasm.linear.WasmLinearRuntime;
 
 /** One open Wasm structured-control instruction, innermost last. */
 private enum StructureFrame {
@@ -3009,65 +3010,51 @@ class WasmFunctionLower {
 	};
 
 	/**
-	 * The number a box holds, as `target` (I32, I64, F64 or F32): any number box converts, a width's by its family's layout
-	 * (WasmNumberBoxes), and a UInt64's to a Float as unsigned; a null box reads as zero, anything else traps.
+	 * The number a box holds, as `target` (I32, I64, F64 or F32), through the box reader (`WasmNumberBoxes`): an integer
+	 * past the Int64 range converts to a Float as unsigned; a Bool box converts as its Int, a null box reads as zero, and
+	 * anything else traps.
 	 */
 	function dynamicNumber(target:IrType, value:Int, output:Int):Array<WasmInstruction> {
+		var placement = context.placement,
+			kind = placement.allocate(WasmValueType.I32),
+			integer = placement.allocate(WasmValueType.I64),
+			number = placement.allocate(WasmValueType.F64);
 		// A Float32 reads the number as a Float does, rounded to 32 bits.
-		var single = target.match(F32);
-		if (single)
-			target = F64;
-		var sources:Array<IrType> = switch target {
-			case F64: [F64, I32, Bool, U64, I64];
-			case I64: [I64, I32, Bool, F64];
-			default: [I32, F64, Bool, I64];
-		},
-			zero:WasmInstruction = switch target {
-			case F64: single ? F32Const(0) : F64Const(0);
+		var round:Array<WasmInstruction> = target.match(F32) ? [F32DemoteF64] : [];
+		var numeric:Array<WasmInstruction> = switch target {
+			case F32 | F64: WasmNumberBoxes.asFloat(kind, integer, number).concat(round);
+			case I64: [
+				LocalGet(kind), I32Const(WasmNumberBoxes.FLOAT), I32Eq, If(WasmValueType.I64), LocalGet(number),
+				I64FromF64,
+				Else, LocalGet(integer), End
+			];
+			default: [
+				LocalGet(kind), I32Const(WasmNumberBoxes.FLOAT), I32Eq, If(WasmValueType.I32), LocalGet(number),
+				I32FromF64,
+				Else, LocalGet(integer), I32WrapI64, End
+			];
+		};
+		var fromBool:Array<WasmInstruction> = switch target {
+			case F32 | F64: [F64ConvertI32S].concat(round);
+			case I64: [I64ExtendI32S];
+			default: [];
+		};
+		var zero:WasmInstruction = switch target {
+			case F32: F32Const(0);
+			case F64: F64Const(0);
 			case I64: I64Const(0);
 			default: I32Const(0);
-		},
-			instructions:Array<WasmInstruction> = [LocalGet(value), I32Eqz, If(null), zero, LocalSet(output), Else];
-		for (source in sources) {
-			var convert:Array<WasmInstruction> = switch [source, target] {
-				case [F64, F64] | [I32, I32] | [Bool, I32] | [I64, I64]:
-					[];
-				case [I32, F64] | [Bool, F64]:
-					[F64ConvertI32S];
-				case [I64, F64]:
-					[F64ConvertI64S];
-				case [U64, F64]:
-					[F64ConvertI64U];
-				case [F64, I32]:
-					[I32FromF64];
-				case [I64, I32]:
-					[I32WrapI64];
-				case [I32, I64] | [Bool, I64]:
-					[I64ExtendI32S];
-				case [F64, I64]:
-					[I64FromF64];
-				default:
-					throw new InternalError('Unsupported dynamic number conversion from $source to $target');
-			};
-			var ids = [for (member in WasmNumberBoxes.members(source)) typeId(member)];
-			for (index in 0...ids.length) {
-				instructions = instructions.concat([LocalGet(value), I32Load(0), I32Const(ids[index]), I32Eq]);
-				if (index > 0)
-					instructions.push(I32Or);
-			}
-			instructions = instructions.concat([
-				If(null),
+		};
+		return WasmLinearRuntime.readNumberBox(context.module, value, kind, integer, number)
+			.concat([LocalGet(kind), If(null)])
+			.concat(numeric)
+			.concat([
+				LocalSet(output), Else, LocalGet(value), I32Eqz, If(null), zero, LocalSet(output), Else,
 				LocalGet(value),
-				load(IrTypeTools.valueType(source), WasmLayout.DYN_PAYLOAD_OFFSET)
-			]);
-			instructions = instructions.concat(convert);
-			if (single)
-				instructions.push(F32DemoteF64);
-			instructions = instructions.concat([LocalSet(output), Else]);
-		}
-		instructions.push(Unreachable);
-		for (_ in sources) instructions.push(End);
-		instructions.push(End);
-		return instructions;
+				I32Load(0), I32Const(typeId(Bool)), I32Eq, If(null), LocalGet(value),
+				load(Bool, WasmLayout.DYN_PAYLOAD_OFFSET)
+			])
+			.concat(fromBool)
+			.concat([LocalSet(output), Else, Unreachable, End, End, End]);
 	}
 }

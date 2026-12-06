@@ -116,4 +116,34 @@ class IrTypeTools {
 
 	static function changed(original:IrType, replacement:IrType, element:IrType):IrType
 		return IrTypeIdentity.same(erase(element), element) ? original : replacement;
+
+	/**
+	 * Whether every value of the number type `from` is one of `to` (ADR 0024 decision 2): an integer type holds each integer type
+	 * whose range it covers, Float each integer an Int holds and Float32, and Float32 only itself. As the HashLink
+	 * runtime's `realtime_number_widens`; a box's type test passes every type its own widens to (ADR 0024 decision 5).
+	 */
+	public static function widens(from:IrType, to:IrType):Bool {
+		var source = numberRange(from), target = numberRange(to);
+		if (target != null)
+			return source != null && (target.signed ? source.bits < target.bits
+				|| (source.signed && source.bits == target.bits) : !source.signed && source.bits <= target.bits);
+		return switch to {
+			case F64: from.match(F64 | F32) || (source != null && widens(from, I32));
+			case F32: from.match(F32);
+			default: false;
+		};
+	}
+
+	static function numberRange(type:IrType):Null<{bits:Int, signed:Bool}>
+		return switch type {
+			case I8: {bits: 8, signed: true};
+			case U8: {bits: 8, signed: false};
+			case I16: {bits: 16, signed: true};
+			case U16: {bits: 16, signed: false};
+			case I32: {bits: 32, signed: true};
+			case U32: {bits: 32, signed: false};
+			case I64: {bits: 64, signed: true};
+			case U64: {bits: 64, signed: false};
+			default: null;
+		};
 }

@@ -7,8 +7,10 @@ import compiler.ir.model.IrArrayNatives;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFieldStorage;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrInstructionBuilder.IrInstructions;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.names.IrReferenceIdentity;
@@ -164,7 +166,8 @@ class IrInterpreter {
 					default: null;
 				};
 			case IrOpcode.TypeValue: new InterpTypeRef(body.typeOperand(row));
-			case IrOpcode.ToDyn: input(0);
+			// A Float32 boxes at its width, as a sized integer does through its box function.
+			case IrOpcode.ToDyn: inputType(0) == F32 ? new InterpSizedBox(F32, input(0)) : input(0);
 			case IrOpcode.IntToInt64: haxe.Int64.ofInt(input(0));
 			case IrOpcode.Int64ToInt: haxe.Int64.toInt(input(0));
 			case IrOpcode.Int64ToFloat:
@@ -174,6 +177,8 @@ class IrInterpreter {
 			case IrOpcode.SafeCast:
 				var actual:Dynamic = input(0);
 				switch outType {
+					case _ if (actual is InterpSizedBox):
+						actual = cast(actual, InterpSizedBox).unboxAs(outType);
 					case Function(_, _) if (actual != null):
 						actual = closureView(actual, outType);
 					case Array(element) if (actual != null):
@@ -520,11 +525,11 @@ class IrInterpreter {
 				switch reference.type {
 					case Obj(target): (input is InterpObject) && cast(input, InterpObject).type == target;
 					case Enum(target): (input is InterpEnum) && cast(input, InterpEnum).type == target;
-					// A boxed scalar is exactly its kind.
-					case I32: input is Int;
-					case F64: input is Float && !(input is Int);
+					// A boxed number is exactly its own type.
+					case I8 | U8 | I16 | U16 | I32 | U32 | I64 | U64 | F32 | F64:
+						var type = numberType(input);
+						type != null && IrTypeIdentity.same(type, reference.type);
 					case Bool: input is Bool;
-					case I64: isInt64(input);
 					default: false;
 				};
 			case "__std_is_of_type":
@@ -534,12 +539,12 @@ class IrInterpreter {
 					case Obj(target): objectIsOfType(input, target);
 					case Enum(target): (input is InterpEnum) && cast(input, InterpEnum).type == target;
 					case Virtual(target): objectImplements(input, target);
-					case I32: input is Int;
-					// As in Haxe, an Int is a Float.
-					case F64: input is Float;
+					// A boxed number is each type its own widens to (ADR 0024 decision 5): an Int a Float and an Int64.
+					case I8 | U8 | I16 | U16 | I32 | U32 | I64 | U64 | F32 | F64:
+						var type = numberType(input);
+						type != null
+							&& (IrTypeIdentity.same(type, reference.type) || IrTypeTools.widens(type, reference.type));
 					case Bool: input is Bool;
-					// An Int widens to an Int64 (ADR 0024 decision 5).
-					case I64: isInt64(input) || input is Int;
 					case TypeRef: (input is InterpTypeRef);
 					case Bytes: (input is String);
 					case ManagedBytes: isBytes(input);
@@ -607,22 +612,23 @@ class IrInterpreter {
 				}
 			case "__reflect_is_object":
 				arguments[0] != null
+					&& !(arguments[0] is InterpSizedBox)
 					&& !(arguments[0] is Bool)
 					&& !(arguments[0] is Int)
 					&& !(arguments[0] is Float)
 					&& !(arguments[0] is String)
 					&& !Reflect.isFunction(arguments[0]);
-			// Sized boxes hold their value: a byte or short is the Int its register holds, a UInt32 the Int64 of its bits.
-			case "__box_sized_i8" | "__box_sized_u8" | "__box_sized_i16" | "__box_sized_u16"
-				| "__box_sized_u64": arguments[0];
-			case "__box_sized_u32": haxe.Int64.make(0, arguments[0]);
+			case _ if (IrInstructions.sizedBoxWidth(name) != null):
+				new InterpSizedBox(IrInstructions.sizedBoxWidth(name), arguments[0]);
 			default: throw 'IR interpreter cannot execute native "$name"';
 		};
 	}
 
 	function dynamicEqual(left:Dynamic, right:Dynamic):Bool {
-		if (isInt64(left) && isInt64(right))
-			return haxe.Int64.compare(cast left, cast right) == 0;
+		// Numbers are equal by value, whatever their boxes, as the targets' box readers take them.
+		var leftNumber = InterpNumber.read(left), rightNumber = InterpNumber.read(right);
+		if (leftNumber != null && rightNumber != null)
+			return leftNumber.equals(rightNumber);
 		if (left == right)
 			return true;
 		if ((left is InterpEnum) && (right is InterpEnum)) {
@@ -743,7 +749,7 @@ class IrInterpreter {
 	 * Whether `input` is a box of a 64-bit integer, which stock Haxe tests through the abstract's own function. Under Haxeon an
 	 * Int is an Int64 too, as it widens to one, so its box is told apart.
 	 */
-	static function isInt64(input:Dynamic):Bool
+	public static function isInt64(input:Dynamic):Bool
 		return #if haxeon input is haxe.Int64 && !(input is Int) #else haxe.Int64.isInt64(input) #end;
 
 	/** Whether `input` is a Bytes object: haxe.io.Bytes is std.bytes.Bytes under Haxeon, a typedef that is not a runtime type. */
@@ -769,6 +775,17 @@ class IrInterpreter {
 
 	static function numericValue(input:Dynamic):Bool
 		return input is Int || input is Float;
+
+	/** The type of the number box `input`: its width, Int, Int64 or Float; null for anything else. */
+	static function numberType(input:Dynamic):Null<IrType> {
+		if (input is InterpSizedBox)
+			return cast(input, InterpSizedBox).width;
+		if (input is Int)
+			return I32;
+		if (isInt64(input))
+			return I64;
+		return input is Float ? F64 : null;
+	}
 
 	function closureView(input:Dynamic, type:IrType):InterpClosure {
 		if (!(input is InterpClosure))
@@ -865,6 +882,9 @@ class IrInterpreter {
 		return switch type {
 			case Nullable(element): matchesArrayElement(input, element);
 			case Dyn: true;
+			// A sized box fills storage of each type its width widens to.
+			case I32 | I64 | F64 if (input is InterpSizedBox):
+				IrTypeTools.widens(cast(input, InterpSizedBox).width, type);
 			case I32: input is Int;
 			case F64: (input is Float && !(input is Int));
 			case Bool: input is Bool;
@@ -1039,6 +1059,101 @@ class IrInterpreter {
 			throw 'IR interpreter read of undefined value $value';
 		return values.get(value);
 	}
+}
+
+/**
+ * A number boxed at a width of its own (ADR 0024 decision 5), as `IrInstructions.toDynSized` boxes one and `ToDyn` a
+ * Float32: `held` is the value its compute type holds, an Int, the Int64 of a UInt64's bits, or a Float32's Float.
+ */
+private class InterpSizedBox {
+	public final width:IrType;
+	public final held:Dynamic;
+
+	public function new(width:IrType, held:Dynamic) {
+		this.width = width;
+		this.held = held;
+	}
+
+	/** The value as `type`, a cast from Dynamic does: an integer truncated, a Float converted, any other type the box. */
+	/** The number the box holds, as the targets' box readers take it. */
+	public function number():InterpNumber
+		return switch width {
+			case F32: new InterpNumber(InterpNumber.FLOAT, 0, held);
+			case U32: new InterpNumber(InterpNumber.INTEGER, haxe.Int64.make(0, held), 0);
+			case U64:
+				var bits:haxe.Int64 = held;
+				new InterpNumber(bits < 0 ? InterpNumber.UNSIGNED : InterpNumber.INTEGER, bits, 0);
+			default: new InterpNumber(InterpNumber.INTEGER, haxe.Int64.ofInt(held), 0);
+		};
+
+	public function unboxAs(type:IrType):Dynamic {
+		var number = number();
+		return switch type {
+			case I32: number.kind == InterpNumber.FLOAT ? Std.int(number.number) : number.integer.low;
+			case I64: number.kind == InterpNumber.FLOAT ? haxe.Int64.fromFloat(number.number) : number.integer;
+			case F64 | F32: number.asFloat();
+			case Nullable(element): unboxAs(element);
+			default: this;
+		};
+	}
+
+	public function toString():String {
+		var number = number();
+		return switch number.kind {
+			case InterpNumber.FLOAT: Std.string(number.number);
+			case InterpNumber.UNSIGNED:
+				// The tenth by a signed division of the halved bits, then the last digit.
+				var tenth = haxe.Int64.div(haxe.Int64.ushr(number.integer, 1), 5);
+				haxe.Int64.toStr(tenth) + haxe.Int64.toStr(haxe.Int64.sub(number.integer, haxe.Int64.mul(tenth, 10)));
+			default: haxe.Int64.toStr(number.integer);
+		};
+	}
+}
+
+/**
+ * A number as the targets' box readers take it (`WasmNumberBoxes`, HashLink's `hl_box_number`): an integer as an Int64,
+ * a UInt64 past the Int64 range as its bits, a Float as a Float.
+ */
+private class InterpNumber {
+	public static inline final INTEGER = 1;
+	public static inline final FLOAT = 2;
+	public static inline final UNSIGNED = 3;
+
+	public final kind:Int;
+	public final integer:haxe.Int64;
+	public final number:Float;
+
+	public function new(kind:Int, integer:haxe.Int64, number:Float) {
+		this.kind = kind;
+		this.integer = integer;
+		this.number = number;
+	}
+
+	/** The number `input` holds, or null when it holds none. */
+	public static function read(input:Dynamic):Null<InterpNumber> {
+		if (input is InterpSizedBox)
+			return cast(input, InterpSizedBox).number();
+		if (input is Int)
+			return new InterpNumber(INTEGER, haxe.Int64.ofInt(input), 0);
+		if (IrInterpreter.isInt64(input))
+			return new InterpNumber(INTEGER, input, 0);
+		return input is Float ? new InterpNumber(FLOAT, 0, input) : null;
+	}
+
+	/** The value as a Float: one past the Int64 range unsigned. */
+	public function asFloat():Float {
+		if (kind == FLOAT)
+			return number;
+		var high:Float = integer.high, low:Float = integer.low;
+		if (kind == UNSIGNED && high < 0)
+			high += 4294967296.0;
+		return high * 4294967296.0 + (low < 0 ? low + 4294967296.0 : low);
+	}
+
+	/** Equal as the targets' readers compare: as Floats when either is one, else of one kind with equal bits. */
+	public function equals(other:InterpNumber):Bool
+		return kind == FLOAT || other.kind == FLOAT ? asFloat() == other.asFloat() : kind == other.kind
+			&& integer == other.integer;
 }
 
 private class InterpObject {

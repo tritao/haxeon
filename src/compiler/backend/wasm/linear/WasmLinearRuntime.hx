@@ -3,6 +3,7 @@ package compiler.backend.wasm.linear;
 import compiler.core.InternalError;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.analysis.IrReachability;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
@@ -136,8 +137,8 @@ class WasmLinearRuntime {
 			case "__haxeon_bytes_data_pointer": addBytesDataPointer(module);
 			case "__haxeon_cstring_copy": addCStringCopy(module, allocator);
 			case "__haxeon_i32_to_string": addIntToString(module, name, allocator);
-			case "__haxeon_i64_to_string": addInt64ToString(module, name, allocator);
-			case UNSIGNED_64_TO_STRING: addUnsigned64ToString(module, allocator);
+			case "__haxeon_i64_to_string": addInt64ToString(module, name, allocator, false);
+			case UNSIGNED_64_TO_STRING: addInt64ToString(module, name, allocator, true);
 			case "__string_length":
 				var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [I32]});
 				var result = builder.local("length", I32);
@@ -341,7 +342,7 @@ class WasmLinearRuntime {
 						Return
 					]));
 			case "__bytes_alloc": addBytesAlloc(module, name, allocator);
-			case "__int64_to_string": addInt64ToString(module, name, allocator);
+			case "__int64_to_string": addInt64ToString(module, name, allocator, false);
 			case "__int64_parse": addInt64Parse(module, name, failure);
 			case "__string_starts_with": addStringAffix(module, name, false, failure);
 			case "__string_ends_with": addStringAffix(module, name, true, failure);
@@ -2258,45 +2259,42 @@ class WasmLinearRuntime {
 				Return
 			]));
 
+	/** `Std.int` of a Dynamic: a number by the box reader (`WasmNumberBoxes`), a Bool as its Int, null as zero. */
 	static function addDynamicInt(module:WasmModule, name:String):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [I32]}),
 			value = builder.parameter("value", 0),
-			dynamicTypes:Array<IrType> = WasmNumberBoxes.members(I32).concat([Bool]);
+			kind = builder.local("kind", I32),
+			integer = builder.local("integer", I64),
+			number = builder.local("number", F64);
 		builder.localGet(value);
 		builder.i32Eqz();
 		builder.if_(builder -> {
 			builder.i32Const(0);
 			builder.return_();
 		});
-		for (type in dynamicTypes) {
-			builder.localGet(value);
-			builder.emit(I32Load(0));
-			builder.i32Const(module.runtimeTypeId(type));
-			builder.emit(I32Eq);
-			builder.if_(builder -> {
-				builder.localGet(value);
-				builder.emit(I32Load(WasmLayout.DYN_PAYLOAD_OFFSET));
-				builder.return_();
-			});
-		}
-		idIn(builder, builder -> {
-			builder.localGet(value);
-			builder.emit(I32Load(0));
-		}, familyIds(module, F64));
+		for (instruction in readNumberBox(module, value, kind, integer, number))
+			builder.emit(instruction);
+		builder.localGet(kind);
+		builder.i32Const(WasmNumberBoxes.FLOAT);
+		builder.emit(I32Eq);
 		builder.if_(builder -> {
-			builder.localGet(value);
-			builder.emit(F64Load(WasmLayout.DYN_PAYLOAD_OFFSET));
+			builder.localGet(number);
 			builder.emit(I32FromF64);
 			builder.return_();
 		});
-		idIn(builder, builder -> {
-			builder.localGet(value);
-			builder.emit(I32Load(0));
-		}, familyIds(module, I64));
+		builder.localGet(kind);
+		builder.if_(builder -> {
+			builder.localGet(integer);
+			builder.emit(I32WrapI64);
+			builder.return_();
+		});
+		builder.localGet(value);
+		builder.emit(I32Load(0));
+		builder.i32Const(module.runtimeTypeId(Bool));
+		builder.emit(I32Eq);
 		builder.if_(builder -> {
 			builder.localGet(value);
-			builder.emit(I64Load(WasmLayout.DYN_PAYLOAD_OFFSET));
-			builder.emit(I32WrapI64);
+			builder.emit(I32Load(WasmLayout.DYN_PAYLOAD_OFFSET));
 			builder.return_();
 		});
 		builder.emit(Unreachable);
@@ -2329,6 +2327,43 @@ class WasmLinearRuntime {
 		return module.addFunction(builder.finish());
 	}
 
+	/**
+	 * Reads the number the box at `value` holds into the locals `kind`, `integer` (an i64) and `number` (an f64), as
+	 * `WasmNumberBoxes` describes: each width by its family's layout, and a UInt64 past the Int64 range as unsigned.
+	 */
+	public static function readNumberBox(module:WasmModule, value:Int, kind:Int, integer:Int,
+			number:Int):Array<WasmInstruction> {
+		function family(core:IrType):Array<WasmInstruction> {
+			var test:Array<WasmInstruction> = [];
+			for (member in WasmNumberBoxes.members(core)) {
+				test = test.concat([LocalGet(value), I32Load(0), I32Const(module.runtimeTypeId(member)), I32Eq]);
+				if (test.length > 4)
+					test.push(I32Or);
+			}
+			return test.concat([If(null)]);
+		}
+		function found(found:Int):Array<WasmInstruction>
+			return [I32Const(found), LocalSet(kind)];
+		return [I32Const(WasmNumberBoxes.NONE), LocalSet(kind), LocalGet(value), If(null)].concat(family(I32))
+			.concat([LocalGet(value), I32Load(WasmLayout.DYN_PAYLOAD_OFFSET), I64ExtendI32S, LocalSet(integer)])
+			.concat(found(WasmNumberBoxes.INTEGER))
+			.concat([Else])
+			.concat(family(I64))
+			.concat([LocalGet(value), I64Load(WasmLayout.DYN_PAYLOAD_OFFSET), LocalSet(integer)])
+			.concat(found(WasmNumberBoxes.INTEGER))
+			.concat([
+				LocalGet(value), I32Load(0), I32Const(module.runtimeTypeId(U64)), I32Eq, LocalGet(integer), I64Const(0),
+				I64LtS,
+				I32And, If(null)
+			])
+			.concat(found(WasmNumberBoxes.UNSIGNED))
+			.concat([End, Else])
+			.concat(family(F64))
+			.concat([LocalGet(value), F64Load(WasmLayout.DYN_PAYLOAD_OFFSET), LocalSet(number)])
+			.concat(found(WasmNumberBoxes.FLOAT))
+			.concat([End, End, End, End]);
+	}
+
 	/** Pushes whether the box type id that `pushId` pushes is one of `ids`. */
 	static function idIn(builder:WasmFunctionBuilder, pushId:WasmFunctionBuilder->Void, ids:Array<Int>):Void {
 		for (index in 0...ids.length) {
@@ -2339,18 +2374,6 @@ class WasmLinearRuntime {
 				builder.emit(I32Or);
 		}
 	}
-
-	/** Replaces the box type id in `typeId` by its family's when it is a width's (WasmNumberBoxes). */
-	static function toFamily(module:WasmModule, builder:WasmFunctionBuilder, typeId:WasmLocalRef):Void
-		for (width in WasmNumberBoxes.WIDTHS) {
-			builder.localGet(typeId);
-			builder.i32Const(module.runtimeTypeId(width));
-			builder.emit(I32Eq);
-			builder.if_(builder -> {
-				builder.i32Const(module.runtimeTypeId(WasmNumberBoxes.family(width)));
-				builder.localSet(typeId);
-			});
-		}
 
 	/** The type ids of the boxes in the family of the core box `core` (WasmNumberBoxes). */
 	static function familyIds(module:WasmModule, core:IrType):Array<Int>
@@ -2471,7 +2494,7 @@ class WasmLinearRuntime {
 				for (target in WasmNumberBoxes.TYPES) {
 					var sources = [
 						for (source in WasmNumberBoxes.TYPES)
-							if (!IrTypeIdentity.same(source, target) && WasmNumberBoxes.widens(source, target))
+							if (!IrTypeIdentity.same(source, target) && IrTypeTools.widens(source, target))
 							module.runtimeTypeId(source)
 					];
 					if (sources.length == 0)
@@ -3636,15 +3659,36 @@ class WasmLinearRuntime {
 	/** The runtime function that prints a UInt64's bits in decimal. */
 	static inline final UNSIGNED_64_TO_STRING = "__haxeon_u64_to_string";
 
-	/** A UInt64's bits in decimal: their digits by unsigned division, counted first to size the string. */
-	static function addUnsigned64ToString(module:WasmModule, allocator:Int):Int {
-		var builder = new WasmFunctionBuilder(UNSIGNED_64_TO_STRING, {parameters: [I64], results: [I32]}),
+	/**
+	 * An Int64 in decimal, as `%lld` prints it, or for an `unsigned` one its bits as `%llu` does: the sign, then the
+	 * magnitude's digits by unsigned division, counted first to size the string. The magnitude of the minimum Int64 is
+	 * 2^63, which its bits read unsigned hold.
+	 */
+	static function addInt64ToString(module:WasmModule, name:String, allocator:Int, unsigned:Bool):Int {
+		var builder = new WasmFunctionBuilder(name, {parameters: [I64], results: [I32]}),
 			value = builder.parameter("value", 0),
-			digitCount = builder.local("digitCount", I32),
+			isNegative = builder.local("isNegative", I32),
+			magnitude = builder.local("magnitude", I64),
 			number = builder.local("number", I64),
+			digitCount = builder.local("digitCount", I32),
+			length = builder.local("length", I32),
 			result = builder.local("result", I32),
 			index = builder.local("index", I32);
-		builder.localGet(value);
+		if (unsigned)
+			builder.i32Const(0);
+		else {
+			builder.localGet(value);
+			builder.emit(I64Const(0));
+			builder.emit(I64LtS);
+		}
+		builder.localSet(isNegative);
+		builder.localGet(isNegative);
+		builder.ifElse(builder -> {
+			builder.emit(I64Const(0));
+			builder.localGet(value);
+			builder.emit(I64Sub);
+		}, builder -> builder.localGet(value), I64);
+		builder.localTee(magnitude);
 		builder.localSet(number);
 		builder.i32Const(1);
 		builder.localSet(digitCount);
@@ -3666,107 +3710,6 @@ class WasmLinearRuntime {
 			});
 		});
 		builder.localGet(digitCount);
-		builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
-		builder.i32Add();
-		builder.call(builder.functionRef(allocator));
-		builder.localSet(result);
-		builder.localGet(result);
-		builder.i32Const(module.runtimeTypeId(Bytes));
-		builder.emit(I32Store(0));
-		builder.localGet(result);
-		builder.localGet(digitCount);
-		builder.emit(I32Store(WasmLayout.STRING_LENGTH_OFFSET));
-		builder.localGet(result);
-		builder.localGet(digitCount);
-		builder.emit(I32Store(WasmLayout.STRING_UNITS_OFFSET));
-		builder.localGet(value);
-		builder.localSet(number);
-		builder.localGet(digitCount);
-		builder.localSet(index);
-		builder.block(builder -> {
-			builder.loop(builder -> {
-				builder.localGet(index);
-				builder.i32Const(1);
-				builder.i32Sub();
-				builder.localSet(index);
-				builder.localGet(result);
-				builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
-				builder.i32Add();
-				builder.localGet(index);
-				builder.i32Add();
-				builder.localGet(number);
-				builder.emit(I64Const(10));
-				builder.emit(I64RemU);
-				builder.emit(I32WrapI64);
-				builder.i32Const(48);
-				builder.i32Add();
-				builder.emit(I32Store8(0));
-				builder.localGet(number);
-				builder.emit(I64Const(10));
-				builder.emit(I64DivU);
-				builder.localSet(number);
-				builder.localGet(index);
-				builder.emit(BrIf(0));
-			});
-		});
-		builder.localGet(result);
-		builder.return_();
-		return module.addFunction(builder.finish());
-	}
-
-	static function addInt64ToString(module:WasmModule, name:String, allocator:Int):Int {
-		var builder = new WasmFunctionBuilder(name, {parameters: [I64], results: [I32]}),
-			value = builder.parameter("value", 0),
-			isNegative = builder.local("isNegative", I32),
-			digitCount = builder.local("digitCount", I32),
-			number = builder.local("number", I64),
-			result = builder.local("result", I32),
-			length = builder.local("length", I32),
-			index = builder.local("index", I32),
-			character = builder.local("character", I32);
-		builder.localGet(value);
-		builder.emit(I64Const(0));
-		builder.emit(I64LtS);
-		builder.localSet(isNegative);
-		builder.localGet(isNegative);
-		builder.ifElse(builder -> {
-			builder.localGet(value);
-		}, builder -> {
-			builder.emit(I64Const(0));
-			builder.localGet(value);
-			builder.emit(I64Sub);
-		}, I64);
-		builder.localSet(number);
-		builder.i32Const(1);
-		builder.localSet(digitCount);
-		builder.block(builder -> {
-			builder.loop(builder -> {
-				builder.localGet(number);
-				builder.emit(I64Const(-10));
-				builder.emit(I64LeS);
-				builder.i32Eqz();
-				builder.emit(BrIf(1));
-				builder.localGet(number);
-				builder.emit(I64Const(10));
-				builder.emit(I64DivS);
-				builder.localSet(number);
-				builder.localGet(digitCount);
-				builder.i32Const(1);
-				builder.i32Add();
-				builder.localSet(digitCount);
-				builder.emit(Br(0));
-			});
-		});
-		builder.localGet(isNegative);
-		builder.ifElse(builder -> {
-			builder.localGet(value);
-		}, builder -> {
-			builder.emit(I64Const(0));
-			builder.localGet(value);
-			builder.emit(I64Sub);
-		}, I64);
-		builder.localSet(number);
-		builder.localGet(digitCount);
 		builder.localGet(isNegative);
 		builder.i32Add();
 		builder.localTee(length);
@@ -3783,51 +3726,40 @@ class WasmLinearRuntime {
 		builder.localGet(result);
 		builder.localGet(length);
 		builder.emit(I32Store(WasmLayout.STRING_UNITS_OFFSET));
-		builder.localGet(digitCount);
-		builder.i32Const(1);
-		builder.i32Sub();
-		builder.localGet(isNegative);
-		builder.i32Add();
-		builder.localSet(index);
-		builder.block(builder -> {
-			builder.loop(builder -> {
-				builder.i32Const(0);
-				builder.localGet(number);
-				builder.emit(I64Const(10));
-				builder.emit(I64RemS);
-				builder.emit(I32WrapI64);
-				builder.i32Sub();
-				builder.i32Const(48);
-				builder.i32Add();
-				builder.localSet(character);
-				builder.localGet(result);
-				builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
-				builder.i32Add();
-				builder.localGet(index);
-				builder.i32Add();
-				builder.localGet(character);
-				builder.emit(I32Store8(0));
-				builder.localGet(number);
-				builder.emit(I64Const(10));
-				builder.emit(I64DivS);
-				builder.localSet(number);
-				builder.localGet(number);
-				builder.emit(I64Eqz);
-				builder.emit(BrIf(1));
-				builder.localGet(index);
-				builder.i32Const(1);
-				builder.i32Sub();
-				builder.localSet(index);
-				builder.emit(Br(0));
-			});
-		});
 		builder.localGet(isNegative);
 		builder.if_(builder -> {
 			builder.localGet(result);
-			builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
-			builder.i32Add();
 			builder.i32Const(45);
-			builder.emit(I32Store8(0));
+			builder.emit(I32Store8(WasmLayout.STRING_DATA_OFFSET));
+		});
+		// Digits from the last: the index after the last one, then down to the first.
+		builder.localGet(magnitude);
+		builder.localSet(number);
+		builder.localGet(length);
+		builder.localSet(index);
+		builder.block(builder -> {
+			builder.loop(builder -> {
+				builder.localGet(index);
+				builder.i32Const(1);
+				builder.i32Sub();
+				builder.localTee(index);
+				builder.localGet(result);
+				builder.i32Add();
+				builder.localGet(number);
+				builder.emit(I64Const(10));
+				builder.emit(I64RemU);
+				builder.emit(I32WrapI64);
+				builder.i32Const(48);
+				builder.i32Add();
+				builder.emit(I32Store8(WasmLayout.STRING_DATA_OFFSET));
+				builder.localGet(number);
+				builder.emit(I64Const(10));
+				builder.emit(I64DivU);
+				builder.localTee(number);
+				builder.emit(I64Eqz);
+				builder.emit(BrIf(1));
+				builder.emit(Br(0));
+			});
 		});
 		builder.localGet(result);
 		builder.return_();
@@ -3841,53 +3773,56 @@ class WasmLinearRuntime {
 		var nullString = requiredStringOffset(strings, "null"),
 			objectString = requiredStringOffset(strings, "Object"),
 			trueString = requiredStringOffset(strings, "true"),
-			falseString = requiredStringOffset(strings, "false"),
-			dynamicTypes:Array<IrType> = [I64, F64, Bytes, I32];
+			falseString = requiredStringOffset(strings, "false");
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [I32]}),
-			value = builder.parameter("value", 0);
+			value = builder.parameter("value", 0),
+			kind = builder.local("kind", I32),
+			integer = builder.local("integer", I64),
+			number = builder.local("number", F64);
 		builder.localGet(value);
 		builder.i32Eqz();
 		builder.if_(builder -> {
 			builder.i32Const(nullString);
 			builder.return_();
 		});
-		// A UInt64 prints unsigned; any other width's box as its family's (WasmNumberBoxes).
+		// A number prints by the box reader (WasmNumberBoxes): an integer past the Int64 range unsigned.
+		for (instruction in readNumberBox(module, value, kind, integer, number))
+			builder.emit(instruction);
+		builder.localGet(kind);
+		builder.if_(builder -> {
+			builder.localGet(kind);
+			builder.i32Const(WasmNumberBoxes.FLOAT);
+			builder.emit(I32Eq);
+			builder.if_(builder -> {
+				if (floatString == null)
+					builder.emit(Unreachable);
+				else {
+					builder.localGet(number);
+					builder.call(builder.functionRef(floatString));
+					builder.return_();
+				}
+			});
+			builder.localGet(kind);
+			builder.i32Const(WasmNumberBoxes.UNSIGNED);
+			builder.emit(I32Eq);
+			builder.ifElse(builder -> {
+				builder.localGet(integer);
+				builder.call(builder.functionRef(unsigned64String));
+			}, builder -> {
+				builder.localGet(integer);
+				builder.call(builder.functionRef(int64String));
+			}, I32);
+			builder.return_();
+		});
+		// A string is its own text.
 		builder.localGet(value);
 		builder.emit(I32Load(0));
-		builder.i32Const(module.runtimeTypeId(U64));
+		builder.i32Const(module.runtimeTypeId(Bytes));
 		builder.emit(I32Eq);
 		builder.if_(builder -> {
 			builder.localGet(value);
-			builder.emit(I64Load(WasmLayout.DYN_PAYLOAD_OFFSET));
-			builder.call(builder.functionRef(unsigned64String));
 			builder.return_();
 		});
-		for (type in dynamicTypes) {
-			idIn(builder, builder -> {
-				builder.localGet(value);
-				builder.emit(I32Load(0));
-			}, [for (member in WasmNumberBoxes.members(type)) module.runtimeTypeId(member)]);
-			builder.if_(builder -> {
-				builder.localGet(value);
-				switch type {
-					case I64:
-						builder.emit(I64Load(WasmLayout.DYN_PAYLOAD_OFFSET));
-						builder.call(builder.functionRef(int64String));
-					case F64:
-						if (floatString == null)
-							builder.emit(Unreachable);
-						else {
-							builder.emit(F64Load(WasmLayout.DYN_PAYLOAD_OFFSET));
-							builder.call(builder.functionRef(floatString));
-						}
-					case Bytes:
-					default:
-						builder.emit(I32Load(WasmLayout.DYN_PAYLOAD_OFFSET));
-						builder.call(builder.functionRef(integerString));
-				}
-				builder.return_();
-			});
-		}
 		// Enum payload recursion must retain Std.string's array behavior too.
 		var arrayString = functions == null ? null : functions.get(StdlibNames.VALUE_TEXT_OF_ARRAY);
 		if (arrayString != null) {
@@ -4526,7 +4461,13 @@ class WasmLinearRuntime {
 			right = builder.parameter("right", 1),
 			result = builder.local("result", I32),
 			leftType = builder.local("leftType", I32),
-			rightType = builder.local("rightType", I32);
+			rightType = builder.local("rightType", I32),
+			leftKind = builder.local("leftKind", I32),
+			leftInteger = builder.local("leftInteger", I64),
+			leftNumber = builder.local("leftNumber", F64),
+			rightKind = builder.local("rightKind", I32),
+			rightInteger = builder.local("rightInteger", I64),
+			rightNumber = builder.local("rightNumber", F64);
 		// Static closures are tagged addresses of immutable descriptors, not heap objects.
 		builder.localGet(left);
 		builder.i32Const(1);
@@ -4571,15 +4512,15 @@ class WasmLinearRuntime {
 				builder.i32Const(1);
 				builder.localSet(result);
 			}, builder -> {
-				idIn(builder, builder -> {
-					builder.localGet(left);
-					builder.emit(I32Load(0));
-				}, familyIds(module, F64));
+				// A box is itself, unless it holds NaN.
+				for (instruction in readNumberBox(module, left, leftKind, leftInteger, leftNumber))
+					builder.emit(instruction);
+				builder.localGet(leftKind);
+				builder.i32Const(WasmNumberBoxes.FLOAT);
+				builder.emit(I32Eq);
 				builder.ifElse(builder -> {
-					builder.localGet(left);
-					builder.emit(F64Load(WasmLayout.DYN_PAYLOAD_OFFSET));
-					builder.localGet(right);
-					builder.emit(F64Load(WasmLayout.DYN_PAYLOAD_OFFSET));
+					builder.localGet(leftNumber);
+					builder.localGet(leftNumber);
 					builder.emit(F64Eq);
 					builder.localSet(result);
 				}, builder -> {
@@ -4594,21 +4535,34 @@ class WasmLinearRuntime {
 				builder.localGet(right);
 				builder.i32Eqz();
 				builder.ifElse(_ -> {}, builder -> {
+					// Numbers are equal by value, whatever their boxes (WasmNumberBoxes).
+					for (instruction in readNumberBox(module, left, leftKind, leftInteger, leftNumber)
+						.concat(readNumberBox(module, right, rightKind, rightInteger, rightNumber)))
+						builder.emit(instruction);
+					// Both are numbers: neither kind is NONE, which is zero.
+					builder.localGet(leftKind);
+					builder.i32Eqz();
+					builder.localGet(rightKind);
+					builder.i32Eqz();
+					builder.emit(I32Or);
+					builder.i32Eqz();
+					builder.if_(builder -> {
+						for (instruction in WasmNumberBoxes.equal(leftKind, leftInteger, leftNumber, rightKind,
+							rightInteger,
+							rightNumber))
+							builder.emit(instruction);
+						builder.return_();
+					});
 					builder.localGet(left);
 					builder.emit(I32Load(0));
 					builder.localSet(leftType);
 					builder.localGet(right);
 					builder.emit(I32Load(0));
 					builder.localSet(rightType);
-					returnHighUnsignedEqual(module, builder, left, leftType, right, rightType);
-					returnHighUnsignedEqual(module, builder, right, rightType, left, leftType);
-					// Numbers compare by value whatever their width: a box reads as its family's.
-					toFamily(module, builder, leftType);
-					toFamily(module, builder, rightType);
 					builder.localGet(leftType);
 					builder.localGet(rightType);
 					builder.emit(I32Eq);
-					builder.ifElse(builder -> {
+					builder.if_(builder -> {
 						builder.localGet(leftType);
 						builder.i32Const(module.runtimeTypeId(Bytes));
 						builder.emit(I32Eq);
@@ -4618,21 +4572,11 @@ class WasmLinearRuntime {
 							builder.call(builder.functionRef(stringEqual));
 							builder.localSet(result);
 						}, builder -> {
-							builder.localGet(leftType);
-							builder.i32Const(module.runtimeTypeId(I32));
-							builder.emit(I32Eq);
-							builder.localGet(leftType);
-							builder.i32Const(module.runtimeTypeId(RawPtr));
-							builder.emit(I32Eq);
-							builder.emit(I32Or);
-							builder.localGet(leftType);
-							builder.i32Const(module.runtimeTypeId(TypeRef));
-							builder.emit(I32Eq);
-							builder.emit(I32Or);
-							builder.localGet(leftType);
-							builder.i32Const(module.runtimeTypeId(Abstract("native_callback")));
-							builder.emit(I32Eq);
-							builder.emit(I32Or);
+							// The other boxes with an i32 payload are equal when it is.
+							idIn(builder, builder -> builder.localGet(leftType), [
+								for (type in ([RawPtr, TypeRef, Abstract("native_callback"), Bool]:Array<IrType>))
+									module.runtimeTypeId(type)
+							]);
 							builder.ifElse(builder -> {
 								builder.localGet(left);
 								builder.emit(I32Load(WasmLayout.DYN_PAYLOAD_OFFSET));
@@ -4640,50 +4584,9 @@ class WasmLinearRuntime {
 								builder.emit(I32Load(WasmLayout.DYN_PAYLOAD_OFFSET));
 								builder.emit(I32Eq);
 								builder.localSet(result);
-							}, builder -> {
-								builder.localGet(leftType);
-								builder.i32Const(module.runtimeTypeId(Bool));
-								builder.emit(I32Eq);
-								builder.ifElse(builder -> {
-									builder.localGet(left);
-									builder.emit(I32Load(WasmLayout.DYN_PAYLOAD_OFFSET));
-									builder.localGet(right);
-									builder.emit(I32Load(WasmLayout.DYN_PAYLOAD_OFFSET));
-									builder.emit(I32Eq);
-									builder.localSet(result);
-								}, builder -> {
-									builder.localGet(leftType);
-									builder.i32Const(module.runtimeTypeId(F64));
-									builder.emit(I32Eq);
-									builder.ifElse(builder -> {
-										builder.localGet(left);
-										builder.emit(F64Load(WasmLayout.DYN_PAYLOAD_OFFSET));
-										builder.localGet(right);
-										builder.emit(F64Load(WasmLayout.DYN_PAYLOAD_OFFSET));
-										builder.emit(F64Eq);
-										builder.localSet(result);
-									}, builder -> {
-										builder.localGet(leftType);
-										builder.i32Const(module.runtimeTypeId(I64));
-										builder.emit(I32Eq);
-										builder.ifElse(builder -> {
-											builder.localGet(left);
-											builder.emit(I64Load(WasmLayout.DYN_PAYLOAD_OFFSET));
-											builder.localGet(right);
-											builder.emit(I64Load(WasmLayout.DYN_PAYLOAD_OFFSET));
-											builder.emit(I64Eq);
-											builder.localSet(result);
-										}, builder -> {
-											appendNullaryEnumEqual(module, builder, program, left, right, leftType,
-												result);
-										});
-									});
-								});
-							});
+							}, builder -> appendNullaryEnumEqual(module, builder, program, left, right, leftType,
+								result));
 						});
-					}, builder -> {
-						// A boxed Int equals a boxed Float of the same value, as Dynamic comparison does in Haxe.
-						appendMixedNumberEqual(module, builder, left, right, leftType, rightType, result);
 					});
 				});
 			});
@@ -4691,46 +4594,6 @@ class WasmLinearRuntime {
 		builder.localGet(result);
 		builder.return_();
 		return module.addFunction(builder.finish());
-	}
-
-	/**
-	 * Returns whether `high` equals `other` when `high` is a UInt64 box past the Int64 range: only a UInt64 of its bits or a
-	 * Float of its value does (WasmNumberBoxes).
-	 */
-	static function returnHighUnsignedEqual(module:WasmModule, builder:WasmFunctionBuilder, high:WasmLocalRef,
-			highType:WasmLocalRef, other:WasmLocalRef, otherType:WasmLocalRef):Void {
-		builder.localGet(highType);
-		builder.i32Const(module.runtimeTypeId(U64));
-		builder.emit(I32Eq);
-		builder.if_(builder -> {
-			builder.localGet(high);
-			builder.emit(I64Load(WasmLayout.DYN_PAYLOAD_OFFSET));
-			builder.emit(I64Const(0));
-			builder.emit(I64LtS);
-			builder.if_(builder -> {
-				builder.localGet(otherType);
-				builder.i32Const(module.runtimeTypeId(U64));
-				builder.emit(I32Eq);
-				builder.ifElse(builder -> {
-					builder.localGet(high);
-					builder.emit(I64Load(WasmLayout.DYN_PAYLOAD_OFFSET));
-					builder.localGet(other);
-					builder.emit(I64Load(WasmLayout.DYN_PAYLOAD_OFFSET));
-					builder.emit(I64Eq);
-				}, builder -> {
-					idIn(builder, builder -> builder.localGet(otherType), familyIds(module, F64));
-					builder.ifElse(builder -> {
-						builder.localGet(high);
-						builder.emit(I64Load(WasmLayout.DYN_PAYLOAD_OFFSET));
-						builder.emit(F64ConvertI64U);
-						builder.localGet(other);
-						builder.emit(F64Load(WasmLayout.DYN_PAYLOAD_OFFSET));
-						builder.emit(F64Eq);
-					}, builder -> builder.i32Const(0), I32);
-				}, I32);
-				builder.return_();
-			});
-		});
 	}
 
 	/** Two values of the same enum are equal when they are the same constructor and it takes no arguments. */
@@ -4764,35 +4627,6 @@ class WasmLinearRuntime {
 					}
 					builder.localSet(result);
 				});
-			});
-		}
-	}
-
-	/**
-	 * Boxes of two different number types are equal when their values are: two integers (an Int and an Int64) exactly, an
-	 * integer and a Float as doubles, as Dynamic comparison does in Haxe.
-	 */
-	static function appendMixedNumberEqual(module:WasmModule, builder:WasmFunctionBuilder, left:WasmLocalRef,
-			right:WasmLocalRef, leftType:WasmLocalRef,
-			rightType:WasmLocalRef, result:WasmLocalRef):Void {
-		var pairs:Array<Array<IrType>> = [[I32, I64], [I64, I32], [I32, F64], [F64, I32], [I64, F64], [F64, I64]];
-		for (pair in pairs) {
-			var integers = !pair[0].match(F64) && !pair[1].match(F64);
-			builder.localGet(leftType);
-			builder.i32Const(module.runtimeTypeId(pair[0]));
-			builder.emit(I32Eq);
-			builder.localGet(rightType);
-			builder.i32Const(module.runtimeTypeId(pair[1]));
-			builder.emit(I32Eq);
-			builder.emit(I32And);
-			builder.if_(builder -> {
-				for (side in [{box: left, type: pair[0]}, {box: right, type: pair[1]}]) {
-					builder.localGet(side.box);
-					for (instruction in numberPayload(side.type, integers))
-						builder.emit(instruction);
-				}
-				builder.emit(integers ? I64Eq : F64Eq);
-				builder.localSet(result);
 			});
 		}
 	}
