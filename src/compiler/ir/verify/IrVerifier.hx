@@ -1539,10 +1539,10 @@ class IrVerifier {
 		if (root == null)
 			throw new InternalError('IR span read of "$name", whose classes are not all declared');
 		var fields = root.fields;
-		if (fields.length < 2 || fields[0].name != "base" || !sameType(fields[0].type, RawPtr)
-			|| fields[1].name != "length"
-			|| !sameType(fields[1].type, I32))
-			throw new InternalError('IR span read of "$name", which does not begin with base:RawPtr and length:Int as a span does');
+		if (fields.length < 3 || fields[0].name != "base" || !sameType(fields[0].type, RawPtr)
+			|| fields[1].name != "length" || !sameType(fields[1].type, I32) || fields[2].name != "owner"
+			|| !sameType(fields[2].type, RawPtr))
+			throw new InternalError('IR span read of "$name", which does not begin with base:RawPtr, length:Int and owner:RawPtr as a span does');
 	}
 
 	static function findField(object:IrObject, name:String, objects:IrVerifyTable<IrObject>):Null<IrObjectField> {

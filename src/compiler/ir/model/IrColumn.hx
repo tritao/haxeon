@@ -70,10 +70,7 @@ abstract IrColumn(IrColumnStorage) {
 }
 
 #if haxeon
-/**
- * What an `IrColumn` is on Haxeon: a span over its block. `base` is the block's start, which keeps the block alive: the
- * collector finds a block only from its start, never from a pointer into it.
- */
+/** What an `IrColumn` is on Haxeon: a span over a block of its own, which `owner` and `base` both start. */
 @:nullSafety(Strict)
 private class IrColumnStorage extends Span<Int> {
 	public var capacity = 0;
@@ -82,7 +79,7 @@ private class IrColumnStorage extends Span<Int> {
 	static inline final MAX_ENTRIES = 0x1FFFFFFF;
 
 	public function new()
-		super(RawPtr.nullPtr(), 0);
+		super(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
 
 	public inline function set(index:Int, value:Int):Int {
 		if ((cast index:UInt32) >= (cast length:UInt32))
@@ -120,6 +117,7 @@ private class IrColumnStorage extends Span<Int> {
 		if (length > 0)
 			GcBlocks.bytes_blit(grown, 0, base, 0, length * 4);
 		base = grown;
+		owner = grown.castTo();
 		capacity = required;
 	}
 

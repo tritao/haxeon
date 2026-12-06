@@ -236,7 +236,8 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
      JIT makes the same machine code as an array read: a bound check against the span's length and an inline load
      (ADR 0029). An editable column grows by taking a larger block; there is no growable type on the read path.
    - *The collector owns the blocks* (`alloc_bytes`: no finalizer, no free). It finds a block only from its start, never
-     from a pointer into it, so whatever holds a pointer into a block also holds the block's start (a column's `block`).
+     from a pointer into it, so a span holds its block's start as its `owner` (ADR 0029), and a column packed into a
+     body's block keeps the whole block alive.
    - *Text stays beside the block.* String constants, value names and binding names and identities stay per-body pools of
      strings; the block holds the integer columns. Making names `IrSymbol` ids would hash every value the generator makes,
      in every build, to save hashing only when a store is written.

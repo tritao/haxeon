@@ -9,6 +9,10 @@ cold in a compile server, then each commit's sources in turn, rebuilt warm in th
 assembles every reused result again and fails the build on a difference. Each warm build must also write the module and the
 function table a fresh one-shot compile of the same tree writes, byte for byte. A commit whose sources do not build must fail
 both ways. The compile server and its protocol are scripts/perf-guard.py's; the builds use its arguments (release mode).
+
+The compiler of the checkout builds every tree, so no tree older than a change of what the compiler and the standard library
+agree on (a runtime layout such as Span's) is replayed: such a commit carries the trailer `Edit-Replay-Base: <why>` in its
+message, and the replay starts at the newest one, with fewer edits while fewer follow it.
 """
 import importlib.util
 import os
@@ -31,17 +35,37 @@ def git(*arguments, **kwargs):
     return subprocess.run(["git", "-C", ROOT] + list(arguments), check=True, stdout=subprocess.PIPE, **kwargs).stdout
 
 
+REPLAY_BASE = "Edit-Replay-Base"
+
+
 def commits(count):
-    """The last `count` commits that change EDITED, oldest first, and the commit before the oldest; a shallow clone is deepened."""
+    """The last `count` commits that change EDITED, oldest first, and the commit before the oldest; a shallow clone is deepened.
+    None of them is older than the newest commit with the REPLAY_BASE trailer, which can leave fewer."""
     for attempt in range(2):
         found = git("log", "--first-parent", "--format=%H", f"-n{count}", "HEAD", "--", EDITED, text=True).split()
         if len(found) == count and subprocess.run(["git", "-C", ROOT, "rev-parse", "-q", "--verify", found[-1] + "^"],
                                                   stdout=subprocess.DEVNULL).returncode == 0:
+            floor = replay_base(found[-1])
+            if floor is not None:
+                found = git("log", "--first-parent", "--format=%H", f"-n{count}", f"{floor}..HEAD", "--", EDITED,
+                            text=True).split()
+                if not found:
+                    return [], floor
             return list(reversed(found)), git("rev-parse", found[-1] + "^", text=True).strip()
         if attempt == 0 and git("rev-parse", "--is-shallow-repository", text=True).strip() == "true":
             # Not the submodules: the older commits name pins their shallow clones cannot fetch.
             git("fetch", "--quiet", "--no-recurse-submodules", "--deepen=500", "origin")
     raise SystemExit(f"edit-replay: the history has fewer than {count} commits that change {EDITED}")
+
+
+def replay_base(oldest):
+    """The newest commit from `oldest` on, in first-parent history, whose message has the REPLAY_BASE trailer; None without one."""
+    for line in git("log", "--first-parent", f"--format=%H %(trailers:key={REPLAY_BASE},valueonly,separator=;)",
+                    f"{oldest}^..HEAD", text=True).splitlines():
+        revision, _, reason = line.partition(" ")
+        if reason.strip():
+            return revision
+    return None
 
 
 def extract(revision, tree, paths):
