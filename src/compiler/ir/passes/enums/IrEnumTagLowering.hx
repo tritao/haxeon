@@ -29,7 +29,7 @@ class IrEnumTagLowering {
 	/** Lowers the tag-stored enums of `program` (`IrEnumTagLoweringPass`), without a memo. */
 	public static function run(program:IrProgram):IrProgram {
 		var pass = new IrEnumTagLoweringPass(program, null, new IrBodyBuilder());
-		program.functions = IrFunctionStages.apply("enum-tag-lowering", pass, program.functions);
+		program.functions = IrFunctionStages.apply(IrEnumTagLoweringPass.STAGE, pass, program.functions);
 		return program;
 	}
 
@@ -57,8 +57,13 @@ class IrEnumTagLowering {
 		}
 	}
 
+	/**
+	 * Adds the adapters the `required` tags need that `existing` lacks; with `helpers`, a stage's (`IrDerivedHelpers`), each is last
+	 * build's when the enum it adapts has the same cases, so the stages after this one take it as they took it then.
+	 */
 	public static function addAdapters(program:IrProgram, required:Map<String, Bool>, existing:IrFunctionIndex,
-			boxNames:Map<String, String>, unboxNames:Map<String, String>):Void {
+			boxNames:Map<String, String>, unboxNames:Map<String, String>,
+			?helpers:compiler.ir.pipeline.IrDerivedHelpers):Void {
 		var names = [for (name in required.keys()) name];
 		names.sort(Reflect.compare);
 		if (names.length > 0 && !Lambda.exists(program.natives, native -> native.name == "__std_is_exact_type"))
@@ -70,18 +75,42 @@ class IrEnumTagLowering {
 				result: Bool
 			});
 		var declarations = [for (entry in program.enums) entry.name => entry];
+		if (helpers != null)
+			helpers.print = (_, key) -> {
+				var declaration = declarations.get(key);
+				declaration == null ? "" : IrEnumTagStorage.adapterInput(declaration);
+			};
 		for (name in names) {
 			var declaration = declarations.get(name), box = boxNames.get(name), unbox = unboxNames.get(name);
 			if (declaration == null || box == null || unbox == null)
 				throw new InternalError('Enum tag "$name" needs adapters but has no declaration or adapter names');
-			if (!existing.exists(box) || !existing.exists(unbox))
-				for (helper in IrEnumTagStorage.adapters(declaration, box, unbox))
-					if (!existing.exists(helper.name)) {
-						existing.add(helper);
-						program.functions.push(helper);
-					}
+			if (!existing.exists(box))
+				addAdapter(program, existing, adapter(helpers, declaration, box, true));
+			if (!existing.exists(unbox))
+				addAdapter(program, existing, adapter(helpers, declaration, unbox, false));
 		}
 	}
+
+	static function addAdapter(program:IrProgram, existing:IrFunctionIndex, helper:IrFunction):Void {
+		existing.add(helper);
+		program.functions.push(helper);
+	}
+
+	/** The adapter `name` of `declaration`, which boxes when `box`; with `helpers`, last build's when made of the same. */
+	static function adapter(helpers:Null<compiler.ir.pipeline.IrDerivedHelpers>, declaration:IrEnum, name:String,
+			box:Bool):IrFunction {
+		if (helpers == null)
+			return box ? IrEnumTagStorage.boxAdapter(declaration, name) : IrEnumTagStorage.unboxAdapter(declaration,
+				name);
+		return helpers.make(name, reader -> {
+			reader.read(ADAPTED_ENUM, declaration.name);
+			return box ? IrEnumTagStorage.boxAdapter(declaration, name) : IrEnumTagStorage.unboxAdapter(declaration,
+				name);
+		});
+	}
+
+	/** The fact an adapter reads, by the enum's name: what it is made of (`IrEnumTagStorage.adapterInput`). */
+	static inline final ADAPTED_ENUM = 0;
 
 	/** The box adapter of the tag-stored enum `name`, which every tag that is boxed has. */
 	public static function boxAdapter(reads:IrTagEscapeReader, name:String):String {
@@ -380,7 +409,7 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 	 */
 	public static function rewriteProgram(program:IrProgram, selected:Null<Array<IrFunction>>):Void {
 		var builder = new IrBodyBuilder(), pass = new IrTagEscapesPass(program, builder);
-		pass.prepare(program.functions, [], new IrFunctionIndex("enum-tag-lowering", program.functions));
+		pass.prepare(program.functions, [], new IrFunctionIndex(IrEnumTagLoweringPass.STAGE, program.functions));
 		var chosen = selected == null ? null : [for (fn in selected) fn.name => true];
 		pass.finish([
 			for (fn in program.functions)
@@ -810,6 +839,8 @@ class IrBodyTagEscapes {
  */
 @:nullSafety(Strict)
 class IrEnumTagLoweringPass extends IrTagEscapeReader {
+	public static inline final STAGE = "enum-tag-lowering";
+
 	/** The tag equalities something calls, a session's walk (`IrTypeAwareWalk.referenced`). */
 	static inline final CALLED_EQUALITIES = "called-tag-equalities";
 
@@ -1176,7 +1207,8 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 		// are no adapters, and what `addAdapters` adds it indexes.
 		if (tags)
 			IrEnumTagLowering.addAdapters(program, required,
-				input ?? new IrFunctionIndex("enum-tag-lowering", program.functions), boxNames, unboxNames);
+				input ?? new IrFunctionIndex(STAGE, program.functions), boxNames, unboxNames,
+				stageMemos == null ? null : new compiler.ir.pipeline.IrDerivedHelpers(STAGE, stageMemos, builder));
 		return program.functions;
 	}
 

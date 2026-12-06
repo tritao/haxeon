@@ -92,14 +92,10 @@ class IrEnumTagStorage {
 			var declaration = Lambda.find(program.enums, entry -> entry.name == name);
 			if (declaration == null)
 				throw new InternalError('Unknown tag-stored enum "$name"');
-			for (fn in adapters(declaration, box, unbox))
-				switch fn.kind {
-					case EnumTagAdapter(_, true) if (!foundBox):
-						program.functions.push(fn);
-					case EnumTagAdapter(_, false) if (!foundUnbox):
-						program.functions.push(fn);
-					default:
-				}
+			if (!foundBox)
+				program.functions.push(boxAdapter(declaration, box));
+			if (!foundUnbox)
+				program.functions.push(unboxAdapter(declaration, unbox));
 		}
 		if (!Lambda.exists(program.natives, native -> native.name == "__std_is_exact_type"))
 			program.natives.push({
@@ -112,11 +108,16 @@ class IrEnumTagStorage {
 		return {box: box, unbox: unbox};
 	}
 
-	/** Only these adapters materialize the nominal boxed carrier at an escape. */
-	public static function adapters(declaration:IrEnum, boxName:String, unboxName:String):Array<IrFunction> {
-		if (!eligible(declaration))
-			throw new InternalError('Cannot tag-store enum "${declaration.name}" with payloads');
-		var name = declaration.name,
+	/**
+	 * What the adapters of `declaration` are made of besides their names: its case count. Only the adapters materialize the nominal
+	 * boxed carrier at an escape (`boxAdapter`, `unboxAdapter`).
+	 */
+	public static function adapterInput(declaration:IrEnum):String
+		return Std.string(declaration.cases.length);
+
+	/** The adapter `boxName` that boxes a tag of `declaration` as its nominal enum, null for the absent tag. */
+	public static function boxAdapter(declaration:IrEnum, boxName:String):IrFunction {
+		var name = adapted(declaration),
 			storage:IrType = EnumTag(name),
 			box = new IrBuilder(),
 			value = box.argument("value", storage),
@@ -135,7 +136,14 @@ class IrEnumTagStorage {
 			box.select(next);
 		}
 		box.throwValue(box.toDyn(box.constString("Invalid enum tag")));
-		var unbox = new IrBuilder(),
+		return box.finish(boxName, Dyn, EnumTagAdapter(storage, true));
+	}
+
+	/** The adapter `unboxName` that unboxes a Dynamic holding `declaration`'s enum (or null) to its tag. */
+	public static function unboxAdapter(declaration:IrEnum, unboxName:String):IrFunction {
+		var name = adapted(declaration),
+			storage:IrType = EnumTag(name),
+			unbox = new IrBuilder(),
 			input = unbox.argument("value", Dyn),
 			nil = unbox.createBlock(),
 			populated = unbox.createBlock();
@@ -150,10 +158,13 @@ class IrEnumTagStorage {
 		unbox.select(accepted);
 		var checked = unbox.safeCast(input, Enum(name)), index = unbox.enumIndex(checked);
 		unbox.returnValue(unbox.call(IrScalarWordBits.UNPACK, [unbox.add(index, unbox.constInt(1))], storage));
-		return [
-			box.finish(boxName, Dyn, EnumTagAdapter(storage, true)),
-			unbox.finish(unboxName, storage, EnumTagAdapter(storage, false))
-		];
+		return unbox.finish(unboxName, storage, EnumTagAdapter(storage, false));
+	}
+
+	static function adapted(declaration:IrEnum):String {
+		if (!eligible(declaration))
+			throw new InternalError('Cannot tag-store enum "${declaration.name}" with payloads');
+		return declaration.name;
 	}
 
 	/**
