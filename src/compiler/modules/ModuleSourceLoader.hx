@@ -8,15 +8,23 @@ import sys.FileSystem;
 
 /** Lazily materializes source modules from configured filesystem roots. */
 class ModuleSourceLoader {
-	static final caseSensitiveFileSystem:Bool = Sys.systemName() != "Windows" && Sys.systemName() != "Mac";
-
-	/** Each root, and whether its modules are package code (`ModuleState.packageCode`): the standard library's or a dependency's. */
-	final roots:Array<{path:String, packagePrefix:Null<String>, isStandardLibrary:Bool, packageCode:Bool}> = [];
+	/**
+	 * Each root, and whether its modules are package code (`ModuleState.packageCode`): the standard library's or a dependency's.
+	 * `prefixNames` are the names of `packagePrefix`.
+	 */
+	final roots:Array<{
+		path:String,
+		packagePrefix:Null<String>,
+		prefixNames:Array<String>,
+		isStandardLibrary:Bool,
+		packageCode:Bool
+	}> = [];
 	// Names no root holds a module for. Import resolution asks for the same missing names (a declaration path, then each
 	// parent) many times, each a file probe in every root. A copy starts empty, so each compile request probes again.
 	final missing:Map<String, Bool> = [];
-	// Directory listings, read once per loader: the case-exact lookup would otherwise list a directory for every path
-	// segment of every probe. Null marks a path that is not a readable directory. Like `missing`, a copy starts empty.
+	// Directory listings, read once per loader: every probe looks a module's path up in them, a name at a time, which is
+	// case-exact on every filesystem and builds no path for a name that is not there. Null marks a path that is not a readable
+	// directory. Like `missing`, a copy starts empty.
 	final listings:Map<String, Null<DirectoryListing>> = [];
 
 	/** How many directories this loader has listed, for tests. */
@@ -66,6 +74,7 @@ class ModuleSourceLoader {
 		roots.push({
 			path: path,
 			packagePrefix: packagePrefix,
+			prefixNames: packagePrefix == null ? [] : packagePrefix.split("."),
 			isStandardLibrary: isStandardLibrary,
 			packageCode: packageCode
 		});
@@ -82,23 +91,14 @@ class ModuleSourceLoader {
 			return modules.get(name);
 		if (missing.exists(name))
 			return null;
-		var relative = name.split(".").join("/") + ".hx";
+		var segments = name.split(".");
 		var found:Null<{path:String, text:String, standard:Bool, packageCode:Bool}> = null;
 		for (root in roots) {
-			var candidates = [relative];
-			if (root.packagePrefix != null) {
-				var prefix = root.packagePrefix + ".";
-				if (StringTools.startsWith(name, prefix))
-					candidates.push(name.substr(prefix.length).split(".").join("/") + ".hx");
-				else
-					continue;
-			}
 			var path:Null<String> = null;
-			for (candidate in candidates) {
-				path = exactPath(root.path, candidate);
-				if (path != null)
-					break;
-			}
+			if (root.packagePrefix == null)
+				path = modulePath(root.path, segments, 0);
+			else if (inPackage(segments, root.prefixNames))
+				path = modulePath(root.path, segments, 0) ?? modulePath(root.path, segments, root.prefixNames.length);
 			if (path == null)
 				continue;
 			var text = FileVersion.readSource(path);
@@ -184,10 +184,10 @@ class ModuleSourceLoader {
 
 	/** Whether a standard library root holds module `name`, whether or not this build loads it. */
 	public function isStandardModule(name:String):Bool {
-		var relative = name.split(".").join("/") + ".hx";
+		var segments = name.split(".");
 		for (root in roots)
 			if (root.isStandardLibrary && root.packagePrefix == null) {
-				var path = exactPath(root.path, relative);
+				var path = modulePath(root.path, segments, 0);
 				if (path != null && !declaresOther(FileVersion.readSource(path), packageOf(name)))
 					return true;
 			}
@@ -217,8 +217,8 @@ class ModuleSourceLoader {
 			}
 			var directory = root.path;
 			if (relativePackage != null && relativePackage.length > 0) {
-				var relativePath = relativePackage.split(".").join("/");
-				var resolved = exactDirectory(root.path, relativePath);
+				var names = relativePackage.split(".");
+				var resolved = packageDirectory(root.path, names, 0, names.length);
 				if (resolved == null)
 					continue;
 				directory = resolved;
@@ -280,37 +280,41 @@ class ModuleSourceLoader {
 		return result;
 	}
 
-	/** Resolve a module path without allowing case-insensitive filesystem aliases. */
-	function exactPath(root:String, relative:String):Null<String> {
-		if (caseSensitiveFileSystem) {
-			var direct = root + "/" + relative;
-			return FileSystem.exists(direct) ? direct : null;
-		}
-		var current = root;
-		for (segment in relative.split("/")) {
-			var entries = listing(current);
-			if (entries == null || !entries.names.exists(segment))
-				return null;
-			current += "/" + segment;
-		}
-		return current;
+	/**
+	 * The file of the module named by `segments` from `start` on (its package's names, then its own) under `root`, or null. Each
+	 * name is looked up in its directory's listing, so a name that differs only in case is not there on any filesystem.
+	 */
+	function modulePath(root:String, segments:Array<String>, start:Int):Null<String> {
+		var last = segments.length - 1;
+		if (start > last)
+			return null;
+		var directory = packageDirectory(root, segments, start, last);
+		if (directory == null)
+			return null;
+		var file = segments[last] + ".hx", entries = listing(directory);
+		return entries != null && entries.names.exists(file) ? directory + "/" + file : null;
 	}
 
-	function exactDirectory(root:String, relative:String):Null<String> {
-		if (relative.length == 0)
-			return root;
-		if (caseSensitiveFileSystem) {
-			var direct = root + "/" + relative;
-			return FileSystem.exists(direct) && FileSystem.isDirectory(direct) ? direct : null;
-		}
+	/** The directory of the package named by `segments[start...end]` under `root`, or null; `root` itself when that is empty. */
+	function packageDirectory(root:String, segments:Array<String>, start:Int, end:Int):Null<String> {
 		var current = root;
-		for (segment in relative.split("/")) {
+		for (index in start...end) {
 			var entries = listing(current);
-			if (entries == null || !entries.names.exists(segment))
+			if (entries == null || !entries.names.exists(segments[index]))
 				return null;
-			current += "/" + segment;
+			current += "/" + segments[index];
 		}
 		return listing(current) == null ? null : current;
+	}
+
+	/** Whether the module named by `segments` is in the package named by `names`, or in one inside it. */
+	static function inPackage(segments:Array<String>, names:Array<String>):Bool {
+		if (segments.length <= names.length)
+			return false;
+		for (index in 0...names.length)
+			if (segments[index] != names[index])
+				return false;
+		return true;
 	}
 
 	public function copy():ModuleSourceLoader {
@@ -319,6 +323,7 @@ class ModuleSourceLoader {
 			result.roots.push({
 				path: root.path,
 				packagePrefix: root.packagePrefix,
+				prefixNames: root.prefixNames,
 				isStandardLibrary: root.isStandardLibrary,
 				packageCode: root.packageCode
 			});

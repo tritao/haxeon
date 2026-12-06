@@ -141,12 +141,17 @@ class StdlibNames {
 		return PRELUDE.indexOf(name) >= 0 ? QualifiedName.last(name) : name;
 
 	/** The prelude declaration a simple name, as written in a module, names when nothing nearer declares it; each is its own module. */
-	public static function preludeDeclaration(simpleName:String):Null<String> {
-		for (declaration in PRELUDE)
-			if (QualifiedName.last(declaration) == simpleName)
-				return declaration;
-		return null;
+	public static function preludeDeclaration(simpleName:String):Null<String>
+		return PRELUDE_BY_SIMPLE_NAME.get(simpleName);
+
+	static final PRELUDE_BY_SIMPLE_NAME:Map<String, String> = {var bySimpleName: Map<String, String> = [];
+	for (declaration in PRELUDE) {
+		var simpleName = QualifiedName.last(declaration);
+		if (!bySimpleName.exists(simpleName))
+			bySimpleName.set(simpleName, declaration);
 	}
+	bySimpleName;
+	};
 
 	public static inline final OBJECT_MAP = "haxe.ds.ObjectMap";
 
