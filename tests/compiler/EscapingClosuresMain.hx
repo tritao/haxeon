@@ -127,6 +127,37 @@ class EscapingClosuresMain {
 		reject(record + " function swap(record:Record, run:() -> Int):Record return record.with(run: run);", "E1034",
 			"\"run\"");
 		accept(record + " function hold(@:escaping run:() -> Int):Record return new Record(run);");
+		// Marks inside a function-typed argument compare the other way round from those of the argument itself. A callback that
+		// promises not to keep its own argument stands for one that may, so a function taking callbacks that may keep theirs
+		// stands for one taking callbacks that do not: a lambda, an override and an implementation may add the mark there, and
+		// not drop it. A result compares as a value does: an override may return a function that keeps less.
+		var keeps = "(cb:(@:escaping next:() -> Void) -> Void)", borrows = "(cb:(next:() -> Void) -> Void)";
+		accept('var a:${borrows} -> Void = ${keeps} -> {};');
+		reject('var a:${keeps} -> Void = ${borrows} -> {};', "E1003");
+		accept('function take${keeps}:Void {} function give(next:() -> Void):Void next(); function use():Void take(give);');
+		var base = (callback:String,
+			result:String) -> 'class Base { public function new() {} public function visit${callback}:Void {}'
+			+ ' public function make():${result} return null; }';
+		accept(base(borrows, "Null<(next:() -> Void) -> Void>")
+			+ ' class Child extends Base { override public function visit${keeps}:Void {} }');
+		reject(base(keeps, "Null<(next:() -> Void) -> Void>")
+			+ ' class Child extends Base { override public function visit${borrows}:Void {} }', "E1020", "inherited");
+		accept(base(keeps, "Null<(@:escaping next:() -> Void) -> Void>")
+			+ ' class Child extends Base { override public function make():Null<(next:() -> Void) -> Void> return null; }');
+		reject(base(keeps, "Null<(next:() -> Void) -> Void>")
+			+ ' class Child extends Base { override public function make():Null<(@:escaping next:() -> Void) -> Void>'
+			+ ' return null; }', "E1020", "inherited");
+		var runner = (callback:String) -> 'interface Runner { function run${callback}:Void; }';
+		accept(runner(borrows)
+			+ ' class Impl implements Runner { public function new() {} public function run${keeps}:Void {} }');
+		reject(runner(keeps)
+			+ ' class Impl implements Runner { public function new() {} public function run${borrows}:Void {} }',
+			"E1003", "interface");
+		// Inside any other type the marks compare exactly: an array of callbacks is read and written.
+		reject("class Base { public function new() {} public function all(cbs:Array<(@:escaping next:() -> Void) -> Void>):Void {} }"
+			+ " class Child extends Base { override public function all(cbs:Array<(next:() -> Void) -> Void>):Void {} }",
+			"E1020",
+			"inherited");
 		Sys.println("PASS: E1034 names each closure parameter a body keeps, with a fix, and @:escaping is part of the function type");
 	}
 

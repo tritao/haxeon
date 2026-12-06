@@ -1471,8 +1471,9 @@ class DeclarationIndex {
 		for (index in 0...method.arguments.length) {
 			var argument = method.arguments[index],
 				baseArgument = original.arguments[index];
-			if (!TypeRelations.equals(inheritedArgumentType(arguments[index]),
-				inheritedArgumentType(baseArguments[index])))
+			// The inherited argument stands for the override's: a function type there may differ only in its escape marks.
+			if (!TypeRelations.standsInSignature(inheritedArgumentType(baseArguments[index]),
+				inheritedArgumentType(arguments[index])))
 				return false;
 			// Haxe requires the same optional flags (`Not_matching_optional`): the method's dispatch ABI depends on them.
 			if (compiler.syntax.AstPredicates.isOptionalArgument(baseArgument)
@@ -1481,7 +1482,7 @@ class DeclarationIndex {
 		}
 		var result = types.resultType(method, left),
 			expected = types.resultType(original, right);
-		if (TypeRelations.equals(result, expected))
+		if (TypeRelations.standsInSignature(result, expected))
 			return true;
 		if (original.isDynamic == true)
 			return false;

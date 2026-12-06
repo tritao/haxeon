@@ -692,6 +692,40 @@ class TypeRelations {
 		return equalsWithin(left, right, null);
 
 	/**
+	 * Whether `actual` stands for `expected` in a method's signature, as an override's result does for the inherited one's, or
+	 * the inherited method's argument for the override's: the same type, except that a function type in that place may differ in
+	 * its escape marks (ADR 0015) the way a value of it converts. Its arguments compare the other way round, so a callback that
+	 * promises not to keep its own argument stands for one that may. A mark changes no layout or dispatch, unlike every other
+	 * difference, which stays exact; inside any other type (`Array<F>`) marks compare exactly too.
+	 */
+	public static function standsInSignature(actual:CompilerType, expected:CompilerType):Bool {
+		if (equals(actual, expected))
+			return true;
+		return switch [Monomorphs.follow(actual), Monomorphs.follow(expected)] {
+			case [TNullable(actualElement), TNullable(expectedElement)]: standsInSignature(actualElement,
+				expectedElement);
+			case [
+				TFunction(actualArguments, actualResult, actualFlags),
+				TFunction(expectedArguments, expectedResult,
+					expectedFlags)
+			]:
+				var actualKept = FunctionTypes.withoutUnits(actualArguments, actualFlags),
+					expectedKept = FunctionTypes.withoutUnits(expectedArguments, expectedFlags);
+				var actualMarks = FunctionTypes.escapingOnFunctions(actualKept.arguments, actualKept.flags),
+					expectedMarks = FunctionTypes.escapingOnFunctions(expectedKept.arguments, expectedKept.flags);
+				if (actualKept.arguments.length != expectedKept.arguments.length
+					|| !FunctionTypes.accepts(actualMarks, expectedMarks))
+					return false;
+				for (index in 0...actualKept.arguments.length)
+					if (FunctionTypes.isOptional(actualMarks, index) != FunctionTypes.isOptional(expectedMarks, index)
+						|| !standsInSignature(expectedKept.arguments[index], actualKept.arguments[index]))
+						return false;
+				standsInSignature(actualResult, expectedResult);
+			default: false;
+		};
+	}
+
+	/**
 	 * `G<A>` is accepted where `G<Dynamic>` is expected, as in Haxe. Every instantiation of a generic class or interface shares
 	 * one erased layout, so a `Dynamic` type argument stands for any argument; only the expected side may be `Dynamic`, and only
 	 * as a whole argument. The other direction (`G<Dynamic>` where `G<A>` is expected) still needs a cast.

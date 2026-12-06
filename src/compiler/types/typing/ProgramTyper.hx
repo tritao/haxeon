@@ -1345,7 +1345,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					'Enum "${declaration.name}" does not implement "$interfaceName.${method.name}"',
 					declaration.span);
 			if ((implementation.typeParameters != null && implementation.typeParameters.length > 0)
-				|| !sameSignature(implementation, method, enumSubstitutions, interfaceSubstitutions))
+				|| !meetsSignature(implementation, method, enumSubstitutions, interfaceSubstitutions))
 				BodyTyper.fail(DiagnosticCode.TYPE_CONSTRAINT,
 					'Method "${declaration.name}.${method.name}" does not match interface "$interfaceName"',
 					implementation.span);
@@ -2766,7 +2766,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					implementationSubstitutions = session.representation.nominalSubstitutions(projected);
 			}
 			if (implementationMethod == null
-				|| !sameSignature(implementationMethod, method, implementationSubstitutions, interfaceSubstitutions)) {
+				|| !meetsSignature(implementationMethod, method, implementationSubstitutions, interfaceSubstitutions)) {
 				if ((implied || method.isDynamic == true) && implementationMethod != null)
 					BodyTyper.fail(DiagnosticCode.TYPE_CONSTRAINT,
 						'Field ${method.name} has different type than in $interfaceName',
@@ -2790,7 +2790,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				implementation.span);
 	}
 
-	function sameSignature(left:AstFunction, right:AstFunction, ?leftSubstitutions:Map<String, CompilerType>,
+	/**
+	 * Whether `left`, a method that implements `right`, meets its signature: the same types and optional flags, except that a
+	 * function type may differ in its escape marks as far as `TypeRelations.standsInSignature` lets it.
+	 */
+	function meetsSignature(left:AstFunction, right:AstFunction, ?leftSubstitutions:Map<String, CompilerType>,
 			?rightSubstitutions:Map<String, CompilerType>):Bool {
 		if (right.isDynamic == true) {
 			var leftParameters = BodyTyper.functionTypeParameters(left),
@@ -2810,7 +2814,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			}
 		}
 		if (left.arguments.length != right.arguments.length
-			|| !TypeRelations.equals(session.declarations.types.resultType(left, leftSubstitutions),
+			|| !TypeRelations.standsInSignature(session.declarations.types.resultType(left, leftSubstitutions),
 			session.declarations.types.resultType(right, rightSubstitutions)))
 			return false;
 		// Haxe compares the optional flags too (`Not_matching_optional`), and `?x:Int` is `Null<Int>`.
@@ -2819,8 +2823,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		for (i in 0...left.arguments.length)
 			if (AstPredicates.isOptionalArgument(left.arguments[i])
 				!= AstPredicates.isOptionalArgument(right.arguments[i])
-				|| !TypeRelations.equals(DeclarationIndex.comparedArgumentType(leftArguments[i], session.relations),
-				DeclarationIndex.comparedArgumentType(rightArguments[i], session.relations)))
+				|| !TypeRelations.standsInSignature(DeclarationIndex.comparedArgumentType(rightArguments[i],
+				session.relations), DeclarationIndex.comparedArgumentType(leftArguments[i], session.relations)))
 				return false;
 		return true;
 	}

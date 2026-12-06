@@ -256,10 +256,15 @@ standard library. This ADR avoids that cost three ways:
    - An object made in a call and never let out of it cannot hold a borrowed closure: storing one in its field counts as
      keeping it. The interfaces above work around that. Accepting such fields would need the object's own escape to be
      inferred within the body (item 6), and is not planned, frame-allocated closures being given up.
-   - A hole in the check: a nested function type compares its marks exactly rather than by variance. Constructors were
-     the other: an enum case taken as a function value and a struct's memberwise constructor store their arguments, and
-     now mark them escaping, so a borrowed closure passed to either is `E1034`, and a case does not stand for a function
-     type that promises not to keep its argument.
+   - Closed holes in the check:
+     - constructors: an enum case taken as a function value and a struct's memberwise constructor store their arguments,
+       and mark them escaping, so a borrowed closure passed to either is `E1034`, and a case does not stand for a function
+       type that promises not to keep its argument;
+     - marks inside a callback's own arguments: a value converted already compared them by variance, but an override or
+       an interface implementation needed its argument and result types equal. They now compare as a value converts
+       (`TypeRelations.standsInSignature`): one level down the direction flips, so an override may mark its callback's
+       argument `@:escaping` where the inherited method did not, and not the reverse. Inside any other type (`Array<F>`)
+       marks still compare exactly.
    - The API documentation model does not show the mark yet.
 3. **Item 2:** superseded by runtime freeing (COLLECTOR_PLAN O4). The allocator interface, `hl_gc_free_block` and the
    verify mode are in the fork.
