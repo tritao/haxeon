@@ -5060,6 +5060,7 @@ class FrameworkSmoke {
 		while (!ready && Instant.now().isBefore(deadline))
 			if (!runtime.events.poll()) runtime.events.wait(0.01);
 		if (!ready) throw "UI overlay surface was not ready";
+		checkPublishedCaret(surface);
 
 		// A connected context reads the clipboard through its pump, so its text fields paste, and disconnecting ends
 		// those reads. They go through this runtime's pump, which shuts down with it.
@@ -5135,6 +5136,26 @@ class FrameworkSmoke {
 		overlay.dispose();
 		if (context.onAnimationFrameRequested != null) throw "Overlay disposal left a frame request connected";
 		if (!fonts.isDisposed()) throw "Overlay disposal did not release the supplied fonts";
+	}
+
+	/** A control that is not a TextField publishes its caret through the bridge's cache, and only as the bridge's owner. */
+	@:access(haxeon.ui.core.TextInputBridge)
+	static function checkPublishedCaret(surface:Surface):Void {
+		var bridge = new haxeon.ui.core.TextInputBridge();
+		defer bridge.dispose();
+		bridge.attach(surface);
+		var owner = new WidgetId(90601), other = new WidgetId(90602);
+		bridge.activate(owner);
+		bridge.publishCaret(other, new Rect(10, 20, 1, 16));
+		if (bridge.publishedText != null) throw "A control that does not own the text input published its caret";
+		bridge.publishCaret(owner, new Rect(10, 20, 1, 16));
+		// A surface without platform text input publishes nothing.
+		if (bridge.platformChecked && !bridge.platformSupported) return;
+		if (bridge.publishedText != "" || bridge.publishedState[1] != 0 || bridge.publishedState[8] != 10
+			|| bridge.publishedState[9] != 20 || bridge.publishedState[11] != 16)
+			throw "The owner's caret was not published as an empty document";
+		bridge.deactivate(owner);
+		if (bridge.publishedText != null) throw "Deactivating the text input kept the published caret";
 	}
 
 	/**

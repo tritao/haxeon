@@ -8,6 +8,7 @@ import haxeon.ui.Rect;
 import haxeon.ui.TextLayout.TextRangeRect;
 import nativekit.ffi.NativeKitTypes.Result;
 import nativekit.ffi.NativeKitTypes.TextInputFlags;
+import nativekit.ffi.NativeKitTypes.TextInputType;
 
 /** Synchronizes Haxe editor state with NativeKit's custom-surface IME API. */
 class TextInputBridge implements Disposable {
@@ -107,6 +108,20 @@ class TextInputBridge implements Disposable {
 		var result = nextCaretFrameAt;
 		nextCaretFrameAt = -1.0;
 		return result;
+	}
+
+	/**
+		Publishes the caret of a focused text control that is not a `TextField` (a terminal, a canvas): `cursor`, in the
+		UI's layout coordinates like a `TextField`'s caret, is where the platform places the input method's candidate
+		window, and `inputType` is the keyboard it asks for. The input method sees an empty document, so it composes new
+		text rather than editing the control's. Only the control that activated the bridge (`activate(owner)`) publishes;
+		for any other owner this does nothing. An unchanged caret is not published again.
+	**/
+	public function publishCaret(owner:WidgetId, cursor:Rect, inputType:TextInputType = TextInputType.Text):Void {
+		ensureLive();
+		if (!isOwner(owner))
+			return;
+		update(new TextInputWindow("", 0, 0), 0, 0, 0, -1, -1, cast inputType, TextInputFlags.empty(), cursor, [], []);
 	}
 
 	/** Publishes the active document, selection, composition and screen caret. */
