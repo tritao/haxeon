@@ -10,7 +10,9 @@ import haxeon.ui.style.ComputedStyle;
  * this baseline only when one did, which `callerChanges` reports. Stored by value on the native scope.
  */
 @:access(haxeon.ui.core.RenderNode) internal struct ScopeRootBoundary {
-	var style:NodeStyle;
+	/** The style the body gave the root; a style binding of the body gives it again (RenderScope.restyleBody). */
+	public var style:NodeStyle;
+
 	final children:Array<RenderNode>;
 	var semantics:Null<Semantics>;
 	var cursor:Null<CursorShape>;

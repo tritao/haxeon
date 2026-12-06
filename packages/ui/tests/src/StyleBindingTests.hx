@@ -6,7 +6,9 @@ import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.UiContext;
+import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import std.reactive.Signal;
@@ -160,5 +162,116 @@ function shadedScenario(verify:Bool):Void {
 	var shade = new Signal(0.1);
 	ui.submit(new ShadedHost(new SyncedBox(shade)), new LayoutFrame(400.0, 300.0));
 	Expect.equal(shadeOf(SyncedBox.box), 0.9);
+	ui.dispose();
+}
+
+/** A component whose binding styles its own root, which its caller sizes through a modifier. */
+@:access(haxeon.ui.core.ViewRoot) class BoundRoot implements View {
+	public static var root:Null<RenderNode> = null;
+
+	final shade:Signal<Float>;
+
+	public function new(shade:Signal<Float>) this.shade = shade;
+
+	public function scopeKey():Null<String> return "bound-root";
+
+	public function inputsEqual(previous:View):Bool return previous is BoundRoot;
+
+	public function body(context:BuildContext):ViewRoot {
+		var node = context.createNode(context.rootId("bound-root"), LayoutVisualKind.Box);
+		context.bindStyle(node, bound -> bound.value.background = Color.rgba(shade.value, 0.0, 0.0, 1.0));
+		root = node;
+		return node;
+	}
+}
+
+/** Builds `BoundRoot` with a modifier that gives it a fixed width. */
+@:access(haxeon.ui.core.ViewRoot) class BoundRootHost implements View {
+	final shade:Signal<Float>;
+
+	public function new(shade:Signal<Float>) this.shade = shade;
+
+	public function body(context:BuildContext):ViewRoot {
+		var root = context.createNode(context.rootId("bound-root-host"), LayoutVisualKind.Box);
+		var modifier = new RootModifier();
+		modifier.width = LayoutAxis.fixed(123.0);
+		root.add(context.build(new BoundRoot(shade), modifier).node());
+		return root;
+	}
+}
+
+/**
+ * A binding on a component's root restyles it under its caller's modifier: the modifier's width stays, and the change is
+ * the body's own, not a caller's edit of the root.
+ */
+@:test function bindingOnAComponentRootKeepsTheCallersModifier():Void {
+	var fonts = FontCollection.create();
+	fonts.addDefaultFonts();
+	var ui = new UiContext(null, fonts);
+	ui.buildContext.checkComponentRoots = true;
+	var shade = new Signal(0.25);
+	var view = new BoundRootHost(shade);
+	var frame = new LayoutFrame(400.0, 300.0);
+	ui.submit(view, frame);
+	Expect.equal(widthOf(BoundRoot.root), 123.0);
+	shade.value = 0.75;
+	ui.submit(view, frame);
+	Expect.equal(shadeOf(BoundRoot.root), 0.75);
+	Expect.equal(widthOf(BoundRoot.root), 123.0);
+	ui.submit(view, frame);
+	ui.dispose();
+}
+
+/**
+ * A box, shown when `shown` is set, whose binding follows what its pointer-enter handler writes, as the scrollbar's
+ * track does.
+ */
+@:access(haxeon.ui.core.ViewRoot) class HoverShadedHost implements View {
+	public static var box:Null<RenderNode> = null;
+
+	final shown:Signal<Bool>;
+	final hovered:Signal<Bool>;
+
+	public function new(shown:Signal<Bool>, hovered:Signal<Bool>) {
+		this.shown = shown;
+		this.hovered = hovered;
+	}
+
+	public function body(context:BuildContext):ViewRoot {
+		var root = context.createNode(context.rootId("hover-host"), LayoutVisualKind.Box);
+		if (!shown.value) return root;
+		var style = new LayoutStyle();
+		style.height = LayoutAxis.fixed(50.0);
+		var node = context.createNode(context.id("hover-box"), LayoutVisualKind.Box, style);
+		node.on(UiEventKind.HoverEnter, _ -> hovered.value = true);
+		context.bindStyle(node, bound -> bound.value.width = LayoutAxis.fixed(hovered.value ? 60.0 : 50.0));
+		root.add(node);
+		box = node;
+		return root;
+	}
+}
+
+/**
+ * A node a frame puts under a resting pointer gets its hover enter once the frame is laid out; what the handler writes
+ * for a binding to read settles before the frame is painted, so the frame shows it and equals a full build.
+ */
+@:test function bindingReadWrittenOnceLaidOutShowsInTheSameFrame():Void {
+	var fonts = FontCollection.create();
+	fonts.addDefaultFonts();
+	var ui = new UiContext(null, fonts);
+	ui.verifyRetentionEvery = 1;
+	var mismatches:Array<String> = [];
+	ui.onRetentionMismatch = difference -> mismatches.push(difference);
+	var shown = new Signal(false), hovered = new Signal(false);
+	var view = new HoverShadedHost(shown, hovered);
+	var frame = new LayoutFrame(400.0, 300.0);
+	ui.submit(view, frame);
+	ui.pointerMove(10.0, 10.0);
+	shown.value = true;
+	ui.submit(view, frame);
+	Expect.that(hovered.value, "the box under the pointer was entered");
+	Expect.equal(widthOf(HoverShadedHost.box), 60.0);
+	ui.submit(view, frame);
+	Expect.equal(mismatches.join("\n"), "");
 	ui.dispose();
 }

@@ -122,9 +122,13 @@ internal class StyleBinding extends NodeBinding {
 
 	function apply(edit:Bool):Void {
 		var bound = node;
-		if (bound == null || target.value == bound.layout.style) return;
+		if (bound == null) return;
+		// A component's root carries its callers' modifiers over what its body gave it: the binding restyles under them.
+		var owner = bound.scopeOwner();
+		if (target.value == (owner == null ? bound.layout.style : owner.bodyStyle(bound))) return;
 		if (edit) context.recordPrior(bound);
-		bound.layout.style = target.value;
+		if (owner == null) bound.layout.style = target.value;
+		else owner.restyleBody(bound, target.value);
 	}
 
 	function boundNode():Null<RenderNode> return node;

@@ -779,6 +779,7 @@ class UiContext implements Disposable {
 		diagnosticStage = 9;
 		interactionStates.acknowledge();
 		var routedInteractionRevision = interactionStates.revision;
+		var routedBindingRequests = buildContext.bindingRequests;
 		var previousFocus = focus.focusedId;
 		focus.rebuild(next, submitted.nodesById, comparisonFrame.trapNodes);
 		if (verifyRetentionEvery > 0) {
@@ -851,11 +852,13 @@ class UiContext implements Disposable {
 		// Views composed before layout can observe the new focus on the next frame.
 		if (focusChanged && !verifying && onAnimationFrameRequested != null) onAnimationFrameRequested();
 		// Layout can move a different node under a stationary pointer, and a newly mounted focus trap chooses its target here.
-		// Settle those routed states before painting, using the same bounded feedback as viewport-dependent builds.
+		// Settle those routed states before painting, using the same bounded feedback as viewport-dependent builds, and so
+		// what their handlers wrote for a binding or a component to read.
 		// This pass is now committed, including fresh nodes. A focus pass must compare against these instances, not
 		// fingerprints of the previous frame's different nodes with the same IDs.
 		if (verifyRetentionEvery > 0) recordFingerprints(next);
 		if ((interactionStates.revision != routedInteractionRevision && routedInteractionNeedsBuild())
+			|| buildContext.bindingRequests != routedBindingRequests
 			|| (reconcileNewFocus
 			&& focusChanged && (nextFocus != null || (previousFocus != null && nodesById.exists(previousFocus.value)))))
 			{

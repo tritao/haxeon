@@ -538,8 +538,12 @@ class BuildContext implements Disposable {
 
 	var bindingFrameRequested:Bool = false;
 
+	/** Every request for binding or component work, also those a frame already asked the host for. */
+	internal var bindingRequests(default, null):Int = 0;
+
 	/** Asks the host for a frame because bound state changed outside any build, as a `BoundText` does. */
 	public function requestBindingFrame():Void {
+		bindingRequests++;
 		if (bindingFrameRequested) return;
 		bindingFrameRequested = true;
 		bindingRequestRevision++;
