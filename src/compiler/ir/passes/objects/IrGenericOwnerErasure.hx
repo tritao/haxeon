@@ -393,6 +393,8 @@ class IrGenericOwnerErasure {
 
 	public static function convert(builder:IrBuilder, value:IrValue, type:IrType,
 			objects:Map<String, IrObject>):IrValue {
+		// A sized result is returned in its compute type (`IrBuilder.call`).
+		type = IrTypeTools.valueType(type);
 		if (IrTypeIdentity.same(value.type, type)) return value;
 		if ((switch (type) {
 			case Dyn: true;

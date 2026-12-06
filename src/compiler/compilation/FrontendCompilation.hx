@@ -1004,7 +1004,8 @@ class FrontendCompilation {
 				&& sameFieldOrder(entry.object, anonymous))
 				keepAgain(state, key, entry, inputs);
 			else
-				entry = keepObject(state, key, IrProgramAssembler.structureObject(generator, anonymous, prints), null,
+				entry = keepObject(state, key,
+					IrProgramAssembler.structureObject(generator, anonymous, prints, abiTarget), null,
 					inputs);
 			declaredObjects.push(entry.object);
 		}

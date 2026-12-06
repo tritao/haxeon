@@ -3,6 +3,7 @@ package compiler.backend.wasm.gc;
 import compiler.core.InternalError;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.model.IrTypeTools;
 
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
@@ -268,7 +269,7 @@ class WasmGcClosureAdapters {
 		var result = (switch (sourceResult) {
 			case Void: true;
 			default: false;
-		}) ? -1 : allocateLocal(plan.valueType(sourceResult));
+		}) ? -1 : allocateLocal(plan.valueType(IrTypeTools.valueType(sourceResult)));
 		body = body.concat(handled(lowering.callClosure(signature(module, plan, types.get(source)),
 			instanceType(module, plan, types.get(source)),
 			[for (argument in sourceArguments) value(argument)], closure, result, converted)));
@@ -282,7 +283,9 @@ class WasmGcClosureAdapters {
 			}))
 				body = body.concat(lowering.zeroValue(targetResult));
 			else
-				body.push(LocalGet(convert(lowering, allocateLocal, body, sourceResult, targetResult, result)));
+				body.push(LocalGet(convert(lowering, allocateLocal, body, sourceResult,
+					IrTypeTools.valueType(targetResult),
+					result)));
 		}
 		body.push(Return);
 		return body;
@@ -291,6 +294,17 @@ class WasmGcClosureAdapters {
 	/** Converts a value between closure parameter or result types, through Dynamic when their Wasm types differ. */
 	function convert(lowering:WasmGcRepresentation, allocateLocal:WasmValueType->Int, body:Array<WasmInstruction>,
 			from:IrType, to:IrType, local:Int):Int {
+		// A sized integer is held in its compute type; a UInt32 one crosses as the Int64 that holds it (IrInstructions.toDynSized).
+		if (from.match(U32) && !to.match(U32 | I32)) {
+			var widened = allocateLocal(I64);
+			body.push(LocalGet(local));
+			body.push(I64ExtendI32U);
+			body.push(LocalSet(widened));
+			local = widened;
+			from = I64;
+		}
+		from = IrTypeTools.valueType(from);
+		to = IrTypeTools.valueType(to);
 		if ((switch (from) {
 			case I32: true;
 			default: false;

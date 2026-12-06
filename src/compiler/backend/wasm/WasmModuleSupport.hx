@@ -449,6 +449,9 @@ class WasmModuleSupport {
 		return switch type {
 			case I32, Bool, EnumTag(_): I32;
 			case I64: I64;
+			// A sized integer (an array element's or a function result's type) is held in its compute type.
+			case I8, U8, I16, U16, U32: I32;
+			case U64: I64;
 			case F32: F32;
 			case F64: F64;
 			case RawPtr, Bytes, ManagedBytes, Dyn, TypeRef, Array(_), Enum(_), Obj(_), Abstract(_), Virtual(_),

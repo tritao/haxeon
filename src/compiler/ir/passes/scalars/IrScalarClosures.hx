@@ -3,6 +3,7 @@ package compiler.ir.passes.scalars;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrInstructionBuilder.IrInstructions;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
@@ -10,6 +11,7 @@ import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.passes.objects.IrCheckedDynamicCasts;
 import compiler.ir.passes.values.IrInlineValueLayout;
@@ -435,7 +437,10 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			default:
 		}
 		var enumName = inlineEnum(type, reader);
-		return enumName == null ? builder.toDyn(value) : builder.intrinsic(InlineEnumBox(Enum(enumName)), [value], Dyn);
+		return enumName == null ? IrInstructions.toDynSized(builder, value,
+			type) : builder.intrinsic(InlineEnumBox(Enum(enumName)),
+			[value],
+			Dyn);
 	}
 
 	function fromDynamic(builder:IrBuilder, value:IrValue, type:IrType, reader:compiler.ir.reuse.IrFactReader):IrValue {
@@ -445,7 +450,8 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			default:
 		}
 		var enumName = inlineEnum(type, reader);
-		return enumName == null ? builder.safeCast(value, type) : builder.intrinsic(InlineEnumUnbox(Enum(enumName)),
+		return enumName == null ? builder.safeCast(value,
+			IrTypeTools.valueType(type)) : builder.intrinsic(InlineEnumUnbox(Enum(enumName)),
 			[value], type);
 	}
 

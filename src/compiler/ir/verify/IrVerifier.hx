@@ -1150,7 +1150,7 @@ class IrVerifier {
 					for (index in 0...count)
 						if (!sameType(body.valueType(body.operand(row, 1 + index)), functionType.arguments[index]))
 							throw new InternalError('Wrong IR closure argument type');
-					if (!sameType(outType, functionType.result))
+					if (!sameType(outType, IrTypeTools.valueType(functionType.result)))
 						throw new InternalError('Wrong IR closure result type');
 				}
 			case IrOpcode.Upcast:
@@ -1187,7 +1187,7 @@ class IrVerifier {
 					if (!compatible(argumentType, signature.arguments[index + 1], objects, interfaces))
 						throw new InternalError('Wrong IR method argument type for "$methodName" at argument ${index + 1}: got $argumentType, expected ${signature.arguments[index + 1]}');
 				}
-				if (!sameType(outType, signature.result))
+				if (!sameType(outType, IrTypeTools.valueType(signature.result)))
 					throw new InternalError('Wrong IR method result type for "$methodName": got $outType, expected ${signature.result}');
 			case IrOpcode.NewObject:
 				var typeName = body.symbol(row).name, object:IrObject = objects.get(typeName);
@@ -1289,7 +1289,8 @@ class IrVerifier {
 					|| !sameType(outType, constructorDecl.params[field]))
 					throw new InternalError('Invalid IR enum field');
 			case IrOpcode.Return:
-				if (!sameType(body.valueType(body.operand(row, 0)), fn.result))
+				// A sized result takes its compute type's value (IrTypeTools.valueType).
+				if (!sameType(body.valueType(body.operand(row, 0)), IrTypeTools.valueType(fn.result)))
 					throw new InternalError('Wrong return type in ${fn.name}');
 			case IrOpcode.Throw, IrOpcode.Rethrow:
 				if (!sameType(body.valueType(body.operand(row, 0)), Dyn))
@@ -1442,7 +1443,8 @@ class IrVerifier {
 		for (index in 0...count)
 			if (!compatible(argumentType(index), signature.arguments[index], objects, interfaces))
 				throw new InternalError('Wrong IR argument type for "$name" at argument $index: got ${argumentType(index)}, expected ${signature.arguments[index]}');
-		if (!sameType(out, signature.result) && !trustedNativeResult(name, out, signature.result))
+		if (!sameType(out, IrTypeTools.valueType(signature.result))
+			&& !trustedNativeResult(name, out, signature.result))
 			throw new InternalError('Wrong IR result type for "$name"');
 	}
 

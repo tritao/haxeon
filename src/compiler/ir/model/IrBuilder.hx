@@ -156,8 +156,12 @@ class IrBuilder implements IrInstructionBuilder {
 	public function equal(a:IrValue, b:IrValue):IrValue
 		return binary(IrOpcode.Equal, Bool, a, b);
 
+	/**
+	 * A call of `name`, declared to return `result`. A call's value, as a method's and a closure's, is held in the result's
+	 * compute type: a sized result names its width only where it is declared (ADR 0024 step 6).
+	 */
 	public function call(name:String, args:Array<IrValue>, result:IrType):IrValue {
-		var out = temporary(result);
+		var out = temporary(IrTypeTools.valueType(result));
 		writable().call(IrOpcode.Call, out, null, args, IrSymbol.of(name).id, position());
 		return out;
 	}
@@ -171,7 +175,7 @@ class IrBuilder implements IrInstructionBuilder {
 	/** A call of method `name` on `receiver`; a `terminal` one dispatches to no override. */
 	public function methodCall(receiver:IrValue, name:String, args:Array<IrValue>, result:IrType,
 			terminal = false):IrValue {
-		var out = temporary(result);
+		var out = temporary(IrTypeTools.valueType(result));
 		writable().methodCall(out, receiver, name, args, terminal, position());
 		return out;
 	}
@@ -186,7 +190,7 @@ class IrBuilder implements IrInstructionBuilder {
 		return plain(IrOpcode.StaticClosure, type, IrSymbol.of(name).id);
 
 	public function callClosure(closure:IrValue, args:Array<IrValue>, result:IrType):IrValue {
-		var out = temporary(result);
+		var out = temporary(IrTypeTools.valueType(result));
 		writable().call(IrOpcode.CallClosure, out, closure, args, 0, position());
 		return out;
 	}

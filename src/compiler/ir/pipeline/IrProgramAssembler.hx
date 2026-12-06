@@ -444,7 +444,7 @@ class IrProgramAssembler {
 					{
 						name: method.name,
 						arguments: [for (argument in method.arguments) generator.lowerType(argument)],
-						result: generator.lowerType(method.result)
+						result: generator.lowerResult(method.result)
 					}]
 			}];
 	}
@@ -470,7 +470,7 @@ class IrProgramAssembler {
 		for (object in closureObjectsFrom(generator, typed.closurePlan))
 			objects.push(object);
 		for (anonymous in typed.anonymousTypes)
-			objects.push(structureObject(generator, anonymous, printsStructures));
+			objects.push(structureObject(generator, anonymous, printsStructures, abiTarget));
 		return objects;
 	}
 
@@ -605,15 +605,18 @@ class IrProgramAssembler {
 	 * intrinsic) it has the `__string` method `anonymousString` generates.
 	 */
 	public static function structureObject(generator:IrGenerator, anonymous:compiler.types.TypedAst.TypedAnonymous,
-			printsStructures:Bool):IrObject
+			printsStructures:Bool, abiTarget:String):IrObject
 		return {
 			name: anonymous.name,
 			isValue: false,
 			base: null,
 			interfaces: [],
+			// A sized scalar keeps its width, as a class field's does.
 			fields: [for (field in anonymous.fields)
 				{
-					name: field.name, type: generator.lowerType(field.type)
+					name: field.name,
+					type: generator.lowerType(field.type),
+					scalarStorage: narrowScalarStorage(field.type, abiTarget)
 				}],
 			methods: printsStructures
 				? [{

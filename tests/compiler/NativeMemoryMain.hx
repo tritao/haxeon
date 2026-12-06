@@ -56,8 +56,8 @@ class NativeMemoryMain {
 		if (u32RoundTrip == null
 			|| u32RoundTrip.arguments.length != 1
 			|| u32RoundTrip.arguments[0].type != I32
-			|| u32RoundTrip.result != I32)
-			throw "UInt32 runtime value parameters and results must use the lossless I32 carrier";
+			|| u32RoundTrip.result != U32)
+			throw "a UInt32 parameter must use the lossless I32 carrier, and a result declare its width (ADR 0024 step 6)";
 		var u32ArrayInputIsU32 = u32ArrayRoundTrip != null
 			&& u32ArrayRoundTrip.arguments.length == 1
 			&& switch u32ArrayRoundTrip.arguments[0].type {

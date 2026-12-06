@@ -6,6 +6,7 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFieldStorage;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrInstructionBuilder.IrInstructions;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
@@ -670,10 +671,8 @@ class IrObjectReflection {
 	 */
 	static function boxField(builder:IrBuilder, field:IrObjectField, value:IrValue):IrValue {
 		var storage = IrFieldStorage.scalar(field);
-		if (storage == null || storage.size != 4 || storage.signed || !field.type.match(I32))
-			return builder.toDyn(value);
-		return builder.toDyn(builder.bitAnd(builder.intToInt64(value),
-			builder.unsignedShiftRight(builder.constInt(-1, I64), builder.constInt(32))));
+		return storage != null && storage.size == 4
+			&& !storage.signed ? IrInstructions.toDynSized(builder, value, U32) : builder.toDyn(value);
 	}
 
 	/** A store into the declared field `field` of `object`, into its flag and payload when it is stored split. */

@@ -1,5 +1,6 @@
 package compiler.ir.passes.objects;
 
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
@@ -210,7 +211,7 @@ class IrOverrideBridges extends IrFunctionPass {
 		return (switch result {
 			case Void: true;
 			default: false;
-		}) || IrTypeIdentity.same(result, slot.result);
+		}) || IrTypeIdentity.same(result, IrTypeTools.valueType(slot.result));
 	}
 
 	/** The slot entry for `implementation`: `root`'s signature, with `implementation`'s own receiver. */

@@ -9,6 +9,7 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.TypeKey;
 import compiler.ir.passes.nullability.IrOptionalScalarFlow;
 import compiler.ir.passes.scalars.IrScalarArguments;
@@ -252,8 +253,10 @@ class IrTypedInterfaceDispatch {
 				default: false;
 			};
 		}
+		// A sized result is carried in its compute type (`IrBuilder.call`).
 		function carriersCompatible(a:IrType, b:IrType):Bool
-			return IrVerifier.sameType(a, b) || (isManagedReference(a) && isManagedReference(b));
+			return IrVerifier.sameType(IrTypeTools.valueType(a), IrTypeTools.valueType(b))
+				|| (isManagedReference(a) && isManagedReference(b));
 		var sorted = [for (name => signature in requests) {
 			name: name, signature: signature
 		}];

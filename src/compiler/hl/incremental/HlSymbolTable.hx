@@ -4,6 +4,7 @@ import compiler.core.InternalError;
 import compiler.hl.incremental.HlSymbolRequest.HlRuntimeHeader;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrTypeTools;
 import compiler.abi.NameRewrite;
 import compiler.hl.HlCode.HlTypeDef;
 import compiler.hl.HlCode.HlVirtualField;
@@ -1072,6 +1073,17 @@ class HlSymbolTable {
 		};
 	}
 
+	/**
+	 * A function's result type: a sized integer is held in its compute register, and a `UInt32` one is flavored unsigned so a
+	 * dynamic call or a closure called through `Dynamic` boxes the value its bits hold.
+	 */
+	function internResultType(result:IrType):Int
+		return switch result {
+			case U32: internStorageType("u32", HlTypeDef.Flavored(HlType.I32, HlValueKind.Unsigned));
+			case I8 | U8 | I16 | U16 | U64: internType(IrTypeTools.valueType(result));
+			default: internType(result);
+		};
+
 	function internStorageType(key:String, type:HlTypeDef):Int {
 		var typeKey = 'native-storage:$key';
 		if (typeIndices.exists(typeKey))
@@ -1226,7 +1238,7 @@ class HlSymbolTable {
 
 	function internFunctionByKey(arguments:Array<IrType>, result:IrType, key:String):Int {
 		var args = [for (a in arguments) internType(a)],
-			ret = internType(result),
+			ret = internResultType(result),
 			index = types.length;
 		types.push(Function(args, ret));
 		typeIndices.set(key, index);

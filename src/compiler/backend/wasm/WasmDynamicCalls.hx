@@ -9,6 +9,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 
 /**
@@ -246,7 +247,7 @@ class WasmDynamicCalls {
 		}) ? b.constVoid() : (switch (result) {
 			case Dyn: true;
 			default: false;
-		}) ? called : fromDynamic(called, result));
+		}) ? called : fromDynamic(called, IrTypeTools.valueType(result)));
 		return b.finish(name, result, ClosureVarargs(type), null, false, Keep);
 	}
 

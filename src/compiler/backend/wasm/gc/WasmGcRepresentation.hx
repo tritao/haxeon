@@ -2449,6 +2449,15 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	}
 
 	function virtualResult(output:IrValue, sourceType:IrType, destination:Int):Array<WasmInstruction> {
+		// A sized result is returned in its compute type; a UInt32 one boxes as the Int64 that holds it.
+		var widen:Array<WasmInstruction> = [];
+		if (sourceType.match(U32) && output.type.match(Dyn)) {
+			widen = [I64ExtendI32U];
+			sourceType = I64;
+		}
+		sourceType = IrTypeTools.valueType(sourceType);
+		if (widen.length > 0)
+			return widen.concat(virtualResult(output, sourceType, destination));
 		if (WasmGcTypePlan.typeKey(output.type) == WasmGcTypePlan.typeKey(sourceType))
 			return [LocalSet(destination)];
 		var sourceValue = new IrValue(-1, "virtual-result", sourceType),

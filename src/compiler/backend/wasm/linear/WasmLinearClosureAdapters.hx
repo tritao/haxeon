@@ -1,5 +1,7 @@
 package compiler.backend.wasm.linear;
+import compiler.ir.model.IrInstructionBuilder.IrInstructions;
 import compiler.ir.model.IrSymbol;
+import compiler.ir.model.IrTypeTools;
 
 import compiler.backend.wasm.WasmDynamicCalls;
 import compiler.backend.wasm.WasmLayout;
@@ -417,7 +419,8 @@ class WasmLinearClosureAdapters {
 			],
 			sourceResult = result(sourceType),
 			value = builder.callClosure(callee, converted, sourceResult);
-		builder.returnValue(isVoid(sourceResult) ? builder.constNull(Dyn) : convert(builder, value, Dyn));
+		builder.returnValue(isVoid(sourceResult) ? builder.constNull(Dyn) : IrTypeTools.isIntegerStorage(sourceResult)
+			? IrInstructions.toDynSized(builder, value, sourceResult) : convert(builder, value, Dyn));
 		return builder.finish(invokerName(signatureId(sourceType)), Dyn,
 			ClosureAdapter(sourceType, Function([for (_ in sourceArguments) Dyn], Dyn)), null, false, Reachable);
 	}
@@ -432,7 +435,8 @@ class WasmLinearClosureAdapters {
 					builder.argument('argument$index', targetArguments[index])
 			],
 			boxed = [for (value in values) convert(builder, value, Dyn)],
-			targetResult = result(targetType),
+			// A sized result is returned in its compute type (IrTypeTools.valueType).
+			targetResult = IrTypeTools.valueType(result(targetType)),
 			value = builder.call(dispatcherName(targetArguments.length), [original].concat(boxed), Dyn);
 		switch targetResult {
 			case Void:
@@ -451,7 +455,8 @@ class WasmLinearClosureAdapters {
 				// Int and Float unbox null to 0, Bool (below) to false and references to null.
 				builder.returnValue(unbox(builder, value, targetResult));
 		}
-		return builder.finish(adapterName(signatureId(targetType)), targetResult, ClosureVarargs(targetType), null,
+		return builder.finish(adapterName(signatureId(targetType)), result(targetType), ClosureVarargs(targetType),
+			null,
 			false, Reachable);
 	}
 

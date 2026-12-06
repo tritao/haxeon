@@ -532,7 +532,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	public function mod(a, b):IrValue
 		return binary(a, b, 7);
 
-	public function bitAnd(a, b):IrValue
+	public function bitAnd(a:IrValue, b:IrValue):IrValue
 		return binary(a, b, 8);
 
 	public function bitXor(a, b):IrValue
@@ -547,7 +547,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	public function shiftRight(a, b):IrValue
 		return binary(a, b, 12);
 
-	public function unsignedShiftRight(a, b):IrValue
+	public function unsignedShiftRight(a:IrValue, b:IrValue):IrValue
 		return binary(a, b, 13);
 
 	public function less(a, b):IrValue
@@ -571,8 +571,9 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	public function unsignedMod(a, b):IrValue
 		return binary(a, b, 17);
 
+	/** As `IrBuilder.call`: a call's value is held in its result's compute type. */
 	public function call(name:String, args:Array<IrValue>, result:IrType):IrValue {
-		var out = temporary(result);
+		var out = temporary(compiler.ir.model.IrTypeTools.valueType(result));
 		writable().call(IrOpcode.Call, out, null, withoutUnits(args), IrSymbol.of(name).id, here());
 		return out;
 	}
@@ -604,7 +605,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	}
 
 	public function callClosure(closure:IrValue, args:Array<IrValue>, result:IrType):IrValue {
-		var out = temporary(result);
+		var out = temporary(compiler.ir.model.IrTypeTools.valueType(result));
 		writable().call(IrOpcode.CallClosure, out, closure, withoutUnits(args), 0, here());
 		return out;
 	}
@@ -623,7 +624,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 
 	public function methodCall(object:IrValue, methodName:String, args:Array<IrValue>, result:IrType,
 			terminalReceiver:Bool = false):IrValue {
-		var out = temporary(result);
+		var out = temporary(compiler.ir.model.IrTypeTools.valueType(result));
 		writable().methodCall(out, object, methodName, withoutUnits(args), terminalReceiver, here());
 		return out;
 	}

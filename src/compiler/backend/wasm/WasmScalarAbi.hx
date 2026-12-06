@@ -4,6 +4,7 @@ import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBodyCursor;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrSymbol;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 
 import compiler.backend.wasm.WasmModuleSupport;
@@ -1045,8 +1046,8 @@ class WasmScalarAbi {
 			if (values.isValue(signature.result))
 				for (slot in values.leaves(signature.result))
 					result.push(slot.type);
-			else
-				result.push(signature.result);
+			else // Returned in registers: a sized result in its compute type.
+				result.push(IrTypeTools.valueType(signature.result));
 		}
 		if (signature.throwsReceiver) {
 			result.push(Dyn);

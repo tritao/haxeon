@@ -1,5 +1,6 @@
 package compiler.ir.gen;
 
+import compiler.ir.model.IrInstructionBuilder.IrInstructions;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
 import compiler.ir.passes.arrays.IrArrayFactory;
@@ -396,7 +397,7 @@ class IrGenerator {
 				throw new InternalError('Function ${fn.name} does not return on every path');
 		}
 		return builder.finish(fn.name,
-			scratch.valueConstructor == null ? lowerType(fn.result) : Obj(scratch.valueConstructor),
+			scratch.valueConstructor == null ? lowerResult(fn.result) : Obj(scratch.valueConstructor),
 			kind, fn.isInline == true, retention);
 	}
 
@@ -1618,9 +1619,7 @@ class IrGenerator {
 		var present = builder.createBlock(), after = builder.createBlock();
 		builder.branch(builder.equal(value, builder.constNull(value.type)), after, present);
 		builder.select(present);
-		var wide = builder.bitAnd(builder.intToInt64(abiBoundaryCast(builder, value, I32)),
-			builder.unsignedShiftRight(builder.constInt(-1, I64), builder.constInt(32)));
-		builder.store(result, builder.toDyn(wide));
+		builder.store(result, IrInstructions.toDynSized(builder, abiBoundaryCast(builder, value, I32), U32));
 		builder.jump(after);
 		builder.select(after);
 		return builder.load(result, Dyn);
@@ -2425,8 +2424,9 @@ class IrGenerator {
 					case TNullLiteral: builder.constNull(Dyn);
 					default:
 						var lowered = lowerExpression(value, builder, localTypes);
+						// A sized value boxes from its width, not its register's type (ADR 0024 step 6).
 						value.type.match(TNullable(TNativeScalar("u32"))) ? boxNullableUnsigned(lowered, builder,
-							localTypes) : builder.toDyn(lowered);
+							localTypes) : IrInstructions.toDynSized(builder, lowered, lowerArrayElement(value.type));
 				}
 			case TEnumDynamicBox(value, enumType):
 				builder.intrinsic(compiler.ir.model.Ir.IrIntrinsic.EnumDynamicBox(lowerType(enumType)),
@@ -4681,7 +4681,7 @@ class IrGenerator {
 		var contract = find(name, []);
 		if (contract == null || contract.arguments.length != arguments.length)
 			return null;
-		if (!IrVerifier.sameType(lowerType(contract.result), result))
+		if (!IrVerifier.sameType(lowerResult(contract.result), result))
 			return name;
 		for (index in 0...arguments.length)
 			if (!IrVerifier.sameType(lowerType(contract.arguments[index]), arguments[index]))
@@ -4788,9 +4788,17 @@ class IrGenerator {
 				for (argument in arguments)
 					if (!argument.match(TVoid)) lowerType(argument)
 			],
-				lowerType(result));
+				lowerResult(result));
 			case TAnonymous(name, _): Obj(name);
 		};
+
+	/**
+	 * The IR type a function's result is declared with: a sized integer keeps its width, as an array element does, so a box
+	 * made from the result (a dynamic call, a closure called through `Dynamic`) holds the value (ADR 0024 step 6); a call's
+	 * value is held in the compute type (`IrTypeTools.valueType`).
+	 */
+	public function lowerResult(result:CompilerType):IrType
+		return lowerArrayElement(result);
 
 	/** The IR type an array keeps `element` as: a sized integer keeps its width and signedness (ADR 0024 decision 7). */
 	function lowerArrayElement(element:CompilerType):IrType

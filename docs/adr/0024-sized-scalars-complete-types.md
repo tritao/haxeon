@@ -15,8 +15,9 @@ Step 4 is implemented for every sized scalar: arguments, results, class fields a
 types, captured variables and `Null<T>`; a boxed one compares by value with any other number on HashLink too. A class's
 sized field reads and writes as its value through reflection and `Dynamic` on every target: on HashLink its declared type
 is a flavored scalar (a signed `ui8` or `ui16`, an unsigned `i32`), which the runtime boxes, converts and prints as the
-value its bits hold. One gap is left on HashLink: a method's result through a dynamic call and an anonymous structure's
-field box as HashLink stores them, so a `UInt32` past 2^31 reads negative there. Step 5 is implemented: every sized scalar is an array kind of its own width on every
+value its bits hold. Step 6's first slice is implemented: a function's result and a structure's field keep the width, so
+a result through a dynamic call or a closure, and a structure's field, box as the value too; a `Null` sized scalar keeps
+it only once boxes have a width (the second slice). Step 5 is implemented: every sized scalar is an array kind of its own width on every
 target (decision 7), and an element reads back with its sign; a type parameter, a generic class's field and the
 standard library's generic methods hold one at its width; a map's keys and values may be sized scalars; and an array of
 them nests in arrays and maps and comes back from `Dynamic` checked against its own element type. An
