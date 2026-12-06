@@ -371,6 +371,19 @@ class ProgramNames {
 	/** The module declaring each type, by its canonical name: made the first time it is asked (`declarationModule`). */
 	var declarationModules:Null<Map<String, String>> = null;
 
+	/**
+	 * What canonicalizing a module reads besides these maps: made the first time a module is canonicalized against these names,
+	 * and kept with them, so the builds that keep the names (a body edit) do not make it again.
+	 */
+	var nameIndex:Null<ProgramNameIndex> = null;
+
+	public function index():ProgramNameIndex {
+		var made = nameIndex;
+		if (made == null)
+			nameIndex = made = new ProgramNameIndex(this);
+		return made;
+	}
+
 
 	/** What this was made from: the program's modules, in order, and their names. */
 	public final moduleOrder:Array<String>;
@@ -400,6 +413,8 @@ class ProgramNames {
 			otherNameDeclarations = same.otherNameDeclarations;
 			otherNameTargets = same.otherNameTargets;
 			staticExtensions = same.staticExtensions;
+			// The index reads only these tables, so it holds for them as made for `same`.
+			nameIndex = same.nameIndex;
 			return;
 		}
 		sourceTypeAliases = [];
@@ -579,8 +594,8 @@ class ProgramNames {
 }
 
 /**
- * What canonicalizing a module reads of `ProgramNames` besides its maps, indexed for one build: made the first time a build
- * canonicalizes a module again, which a no-op build does not.
+ * What canonicalizing a module reads of `ProgramNames` besides its maps, indexed once for those names (`ProgramNames.index`):
+ * made the first time a module is canonicalized against them, which a no-op build does not do.
  */
 class ProgramNameIndex {
 	/** Type names that every module sees: dotted ones ("pkg.Type") and plain ones ("Type"), attached to each module's table. */
@@ -598,7 +613,7 @@ class ProgramNameIndex {
 	public final rootModuleSubtypes:Array<String> = [];
 
 	final aliasesByPackage:Map<String, Array<{source:String, declaration:String, visibleAs:String}>>;
-	final visibleByPackage:Map<String, Map<String, String>> = [];
+	final ownTypesByPackage:Map<String, Map<String, String>> = [];
 
 	public function new(names:ProgramNames) {
 		var sourceTypeAliases = names.sourceTypeAliases;
@@ -627,35 +642,43 @@ class ProgramNameIndex {
 	}
 
 	/**
-	 * The type names visible from package `packageName` without an import: its own types and its enclosing packages', each by its
-	 * name relative to the package and by its simple name, the nearest package first.
+	 * The type names visible from package `packageName` without an import, as layers to look a name up in, the nearest package
+	 * first: its own types, then each enclosing package's (`ownTypes`), to the root.
 	 */
-	public function visibleTypes(packageName:String):Map<String, String> {
-		var known = visibleByPackage.get(packageName);
-		if (known != null)
-			return known;
-		var result:Map<String, String> = [],
-			visiblePackage:Null<String> = packageName;
+	public function visibleTypes(packageName:String):Array<Map<String, String>> {
+		var layers = [], visiblePackage:Null<String> = packageName;
 		while (visiblePackage != null) {
-			var currentPackage:String = visiblePackage,
-				prefixLength = currentPackage.length == 0 ? 0 : currentPackage.length + 1,
-				group = aliasesByPackage.get(currentPackage);
-			if (group != null)
-				for (alias in group) {
-					var relativeSourceName = alias.source.substring(prefixLength, alias.source.length),
-						simpleName = alias.visibleAs.substring(prefixLength, alias.visibleAs.length);
-					if (!result.exists(relativeSourceName))
-						result.set(relativeSourceName, alias.declaration);
-					// Only a module's own type is visible by its simple name; a type declared beside it is named through its
-					// module (`Controls.Widget`) or an import.
-					if (relativeSourceName.indexOf(".") < 0 && simpleName.indexOf(".") < 0
-						&& !result.exists(simpleName))
-						result.set(simpleName, alias.declaration);
-				}
+			var currentPackage:String = visiblePackage;
+			layers.push(ownTypes(currentPackage));
 			var separator = currentPackage.lastIndexOf(".");
 			visiblePackage = separator < 0 ? null : currentPackage.substring(0, separator);
 		}
-		visibleByPackage.set(packageName, result);
+		return layers;
+	}
+
+	/**
+	 * The types package `packageName` sees as its own, each by its name relative to the package and by its simple name; made once
+	 * per package and shared by every package inside it, so what the index keeps grows with the types, not with the packages.
+	 */
+	function ownTypes(packageName:String):Map<String, String> {
+		var known = ownTypesByPackage.get(packageName);
+		if (known != null)
+			return known;
+		var result:Map<String, String> = [],
+			prefixLength = packageName.length == 0 ? 0 : packageName.length + 1,
+			group = aliasesByPackage.get(packageName);
+		if (group != null)
+			for (alias in group) {
+				var relativeSourceName = alias.source.substring(prefixLength, alias.source.length),
+					simpleName = alias.visibleAs.substring(prefixLength, alias.visibleAs.length);
+				if (!result.exists(relativeSourceName))
+					result.set(relativeSourceName, alias.declaration);
+				// Only a module's own type is visible by its simple name; a type declared beside it is named through its
+				// module (`Controls.Widget`) or an import.
+				if (relativeSourceName.indexOf(".") < 0 && simpleName.indexOf(".") < 0 && !result.exists(simpleName))
+					result.set(simpleName, alias.declaration);
+			}
+		ownTypesByPackage.set(packageName, result);
 		return result;
 	}
 

@@ -146,16 +146,6 @@ class SemanticAssembly {
 				if (!now.exists(name))
 					reachMayDrop = true;
 		}
-		// What canonicalizing a module reads besides the names' maps, indexed the first time a module is canonicalized again.
-		var nameIndex:Null<ProgramNames.ProgramNameIndex> = null;
-		function index():ProgramNames.ProgramNameIndex {
-			var made = nameIndex;
-			if (made == null) {
-				made = new ProgramNames.ProgramNameIndex(programNames);
-				nameIndex = made;
-			}
-			return made;
-		}
 		var aliasesPreparedAt = Sys.time() * 1000.0;
 		for (name in names) {
 			var contributionStartedAt = Sys.time() * 1000.0;
@@ -214,7 +204,7 @@ class SemanticAssembly {
 			// program, such as an unpackaged `Path` shadowing `import nav.Path`.
 			// Unpackaged names wait until the current package's own types are in:
 			// in `package nav`, a plain `Path` is `nav.Path`, as in Haxe.
-			aliases.attach(index().dottedSourceAliases);
+			aliases.attach(programNames.index().dottedSourceAliases);
 			var constructorTargets:Map<String, String> = [],
 				ambiguousConstructors:Map<String, Bool> = [];
 			for (imported in ast.imports) {
@@ -276,17 +266,18 @@ class SemanticAssembly {
 			}
 			var visiblePackage = ast.packageName;
 			if (visiblePackage != null) {
-				var packageTypes = index().visibleTypes(visiblePackage);
+				var packageTypes = programNames.index().visibleTypes(visiblePackage);
 				// A name an import would silently take from this package resolves to a marker the typer reports where it is used.
 				for (name => marker in ImportShadowing.ambiguousNames(ast, importedTypes, packageTypes))
 					aliases.set(name, marker);
-				aliases.attach(packageTypes);
+				for (layer in packageTypes)
+					aliases.attach(layer);
 			}
-			aliases.attach(index().plainSourceAliases);
-			aliases.attach(index().preludeAliases);
+			aliases.attach(programNames.index().plainSourceAliases);
+			aliases.attach(programNames.index().preludeAliases);
 			ModuleCanonicalizer.addDeclaredTypeAliases(aliases, ast, name);
 			// A type a root-package module declares beside its own is seen only where it is declared or imported.
-			for (subtype in index().rootModuleSubtypes)
+			for (subtype in programNames.index().rootModuleSubtypes)
 				if (!aliases.exists(subtype))
 					aliases.set(subtype, NameMarker.unimported(subtype));
 			// Enum constructors imported through their enum type are expression aliases, so a type of the same name keeps it in

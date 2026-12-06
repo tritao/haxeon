@@ -15,9 +15,12 @@ import compiler.syntax.Ast.AstProgram;
  * and still shadows, as do the module's own declarations.
  */
 class ImportShadowing {
-	/** The names `importedTypes` would silently take from `packageTypes`, each mapped to its marker. */
+	/**
+	 * The names `importedTypes` would silently take from the package's types (`packageTypes`, layers looked up nearest first),
+	 * each mapped to its marker.
+	 */
 	public static function ambiguousNames(ast:AstProgram, importedTypes:Map<String, String>,
-			packageTypes:Map<String, String>):Map<String, String> {
+			packageTypes:Array<Map<String, String>>):Map<String, String> {
 		var named:Map<String, Bool> = [], result:Map<String, String> = [];
 		for (entry in ast.imports)
 			if (!ModuleAnalyzer.isWildcardImport(entry.path))
@@ -27,7 +30,12 @@ class ImportShadowing {
 		for (name => imported in importedTypes) {
 			if (name.indexOf(".") >= 0 || named.exists(name))
 				continue;
-			var own = packageTypes.get(name);
+			var own:Null<String> = null;
+			for (layer in packageTypes) {
+				own = layer.get(name);
+				if (own != null)
+					break;
+			}
 			if (own != null && own != imported && !NameMarker.isMarker(imported))
 				result.set(name, NameMarker.ambiguous(name, own, imported));
 		}
