@@ -109,8 +109,16 @@ class CompilerClient {
 				// Only one build starts this worker (`key`); builds of other workers wait for it only while it is published and
 				// launched (`lockSessions`), not while it boots.
 				releaseStart = lockSessions(directory, key);
-				release = lockSessions(directory);
-				connection = connect(statePath);
+				// The live worker a watch already compiles with refuses to retire (CompilerServer), so reaching it needs only its
+				// own start lock: the machine-wide lock is held by any build that publishes and launches a worker, which compiling
+				// a new worker's bytecode makes tens of seconds (a live edit here waited 45 s for another project's).
+				var reached = session != null && session.liveCompiled && session.workerPings.exists(statePath)
+					? connect(statePath) : null;
+				if (reached == null) {
+					release = lockSessions(directory);
+					reached = connect(statePath);
+				}
+				connection = reached;
 				if (connection == null) {
 					var logPath = Path.join([directory, key + ".log"]),
 						// The worker program, to which the state path is the last argument.
@@ -156,7 +164,8 @@ class CompilerClient {
 						if (status != 0)
 							throw new InternalError("Could not start compiler worker");
 					}
-					release();
+					if (release != null)
+						release();
 					release = null;
 					var deadline = Sys.time() + 30;
 					while (connection == null && Sys.time() < deadline) {
@@ -175,7 +184,8 @@ class CompilerClient {
 				socket.setTimeout(600);
 				CompilerServerProtocol.writeRequest(socket.output, connection.token,
 					background ? Background(arguments) : Compile(arguments));
-				release();
+				if (release != null)
+					release();
 				release = null;
 				while (true) {
 					var response = CompilerServerProtocol.readResponse(socket.input);
