@@ -25,8 +25,14 @@ class CompilationContext {
 	/** The module graph this build resolves; it starts empty. */
 	public final graph = new ModuleGraph();
 
-	/** Modules compiled with every entry (Compiler.addRootModule). */
+	/** Modules compiled with every entry (Compiler.addRootModule): every body of one is typed. */
 	public final rootModules:Array<String>;
+
+	/**
+	 * The modules typing can call into although no source names them (`RuntimeType.programModules`): in the graph from the start,
+	 * each body typed when the program reaches it, as a library's is.
+	 */
+	public final runtimeModules:Array<String> = [];
 
 	public final moduleId:Bytes;
 	public final natives:NativeRegistry;
@@ -57,6 +63,12 @@ class CompilationContext {
 	 */
 	public final requireEntry:Bool;
 
+	/**
+	 * Whether what the frontend types is lowered, by this build or by its caller (`Frontend`), so it types what lowering calls
+	 * as well (`DemandedBodies`). An analysis for the editor or a check lowers nothing.
+	 */
+	public final typesForLowering:Bool;
+
 	/** The functions the frontend typed: those an edit invalidated, or every one in a first build. */
 	public var frontendTypedFunctions = 0;
 
@@ -76,9 +88,11 @@ class CompilationContext {
 	final defines:Map<String, String>;
 	final buildSemanticModels:Bool;
 
-	public function new(compiler:Compiler, state:SessionState, ?buildSemanticModels = true, ?requireEntry = false) {
+	public function new(compiler:Compiler, state:SessionState, ?buildSemanticModels = true, ?requireEntry = false,
+			?typesForLowering = true) {
 		this.owner = compiler;
 		this.requireEntry = requireEntry;
+		this.typesForLowering = typesForLowering;
 		this.buildSemanticModels = buildSemanticModels;
 		this.state = state;
 		defines = owner.defines;
@@ -101,7 +115,7 @@ class CompilationContext {
 
 	/** A context with this one's configuration over `state`. */
 	public function over(state:SessionState):CompilationContext
-		return new CompilationContext(owner, state, buildSemanticModels, requireEntry);
+		return new CompilationContext(owner, state, buildSemanticModels, requireEntry, typesForLowering);
 
 	public function parse(module:ModuleState, entry:String, body:Map<String, Bool>, signatures:Map<String, Bool>,
 			structural:Map<String, Bool>):Void {

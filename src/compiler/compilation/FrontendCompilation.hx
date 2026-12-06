@@ -444,7 +444,7 @@ class FrontendCompilation {
 				build:Null<FrontendBuild>
 			} {
 		PeakProbe.mark("frontend-start");
-		seedTypedRuntimeModules(context);
+		seedRuntimeModules(context);
 		var build = new FrontendBuild(context, entryModule, token, rollbackModules, lowerToIr, indexSemantics);
 		startPass(build);
 		checkCancelled(token);
@@ -559,7 +559,8 @@ class FrontendCompilation {
 			context.moduleAnalyzer.prefetchParses([for (name in sortedModuleNames(modules)) modules.get(name)],
 				context.options.parseThreads);
 		// What is reachable depends on the roots as much as on the entry (an analysis can add roots of its own).
-		var reachabilityKey = entryModule + "\n" + context.rootModules.join("\n"),
+		var graphRoots = context.rootModules.concat(context.runtimeModules),
+			reachabilityKey = entryModule + "\n" + graphRoots.join("\n"),
 			names:Array<String> = [],
 			initializationClasses:Array<String> = [],
 			cachedReachability = context.state.cachedReachability(reachabilityKey),
@@ -582,7 +583,7 @@ class FrontendCompilation {
 			names = cachedReachability.names.copy();
 			initializationClasses = cachedReachability.initializationClasses.copy();
 		} else {
-			var reachability = new ModuleReachability(modules, entryModule, context.rootModules);
+			var reachability = new ModuleReachability(modules, entryModule, graphRoots);
 			while (reachability.hasNext(token)) {
 				var reachableState = reachability.next();
 				if (reachableState.ast == null)
@@ -668,7 +669,7 @@ class FrontendCompilation {
 	static function assembleSemantics(build:FrontendBuild):Void {
 		build.semanticAssembly = SemanticAssembly.run(build.context, build.entryModule, build.token,
 			build.rollbackModules,
-			build.names, build.indexSemantics);
+			build.names, build.context.typesForLowering, build.indexSemantics);
 		build.frontendDoneAt = now();
 		build.allocationAfterSemantic = AllocationMeter.sample();
 	}
@@ -2680,13 +2681,14 @@ class FrontendCompilation {
 	 * The modules typing can call although no source names them, and cannot tell it will before bodies are typed, are part of
 	 * every program that can have them (`RuntimeType.programModules`), so the graph is complete before anything is typed. One of
 	 * them, the specialized map owner, also changes how types are represented: no body is ever typed without it. A program without
-	 * a stdlib root has none of them, and can make no call into one.
+	 * a stdlib root has none of them, and can make no call into one. They are not roots of typing: a body of one is typed when
+	 * the program reaches it (`DemandedBodies`, `ProgramTyper.typeReachedBodies`).
 	 */
-	static function seedTypedRuntimeModules(context:CompilationContext):Void
+	static function seedRuntimeModules(context:CompilationContext):Void
 		for (path in compiler.runtime.RuntimeType.programModules(context.isWasmTarget(), context.natives.has)) {
 			var module = context.moduleAnalyzer.loadSourceModuleDependency(path);
-			if (module != null && context.rootModules.indexOf(module) < 0)
-				context.rootModules.push(module);
+			if (module != null && context.runtimeModules.indexOf(module) < 0)
+				context.runtimeModules.push(module);
 		}
 
 	/** Drops functions of module `state` with what they were typed and lowered to, the objects they made, and the records of what they read. */
@@ -3366,7 +3368,7 @@ class FrontendCompilation {
 
 	/**
 	 * Every module typing called into without the source naming it was in the graph before anything was typed (`RuntimeType`
-	 * declares them; `seedTypedRuntimeModules` and `ModuleAnalyzer.addTypeDependencies` add them). A module missing here is a typer
+	 * declares them; `seedRuntimeModules` and `ModuleAnalyzer.addTypeDependencies` add them). A module missing here is a typer
 	 * rule whose module `RuntimeType` does not declare: fail, naming it, and compile nothing typed without it.
 	 */
 	static function checkTypedRuntimeDependencies(context:CompilationContext, dependencies:Array<{

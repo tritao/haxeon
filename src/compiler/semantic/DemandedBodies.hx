@@ -18,7 +18,8 @@ import compiler.syntax.Ast.AstType;
  * - a type a reached body or signature writes is created, and a created type reaches each of its members, its fields'
  *   initializers and its bases, since dispatch and reflection reach a method by name;
  * - a method called on a value reaches the static extensions of that name its module and the created types bring in;
- * - the compiler's own names (`StdlibNames.ALL`), `@:keep` and `@:expose` declarations and every static initializer are roots.
+ * - the functions the compiler names (`StdlibNames.ALL`), when the build lowers, `@:keep` and `@:expose` declarations and every
+ *   static initializer are roots.
  *
  * It over-approximates, never under: a body typed and never called is pruned after lowering, as before.
  *
@@ -135,20 +136,21 @@ class DemandedBodies {
 	 * that the build is asked to type as roots (`rootModules`: a library `haxeon doc` describes), and those the walk reaches
 	 * from them and from the roots. `entryPoint` is a root whatever its module, and so is each function
 	 * the build exports (`exported`: a Wasm module's exports) and each of `changed`, a kept body that
-	 * changed. A settled body is left out; `invalid` and `invalidModules` are the bodies and modules this build found
+	 * changed. A build that `lowers` also roots what lowering calls; one that does not leaves that to the next build that does,
+	 * which finds it not yet typed. A settled body is left out; `invalid` and `invalidModules` are the bodies and modules this build found
 	 * changed, which are not settled.
 	 */
 	public static function of(program:AstProgram, functionList:Array<AstFunction>, derived:Array<AstFunction>,
 			owners:Map<String, String>, modules:Map<String, ModuleState>, names:ProgramNames, entryPoint:Null<String>,
 			exported:Array<String>,
-			rootModules:Array<String>, changed:Array<String>, invalid:Map<String, Bool>,
+			rootModules:Array<String>, lowers:Bool, changed:Array<String>, invalid:Map<String, Bool>,
 			invalidModules:Map<String, Bool>):Map<String, Bool> {
 		var walk = new DemandedBodies(program, functionList, derived, owners, modules, names, invalid, invalidModules);
-		walk.walk(entryPoint, exported, [for (module in rootModules) module => true], changed);
+		walk.walk(entryPoint, exported, [for (module in rootModules) module => true], lowers, changed);
 		return walk.reached;
 	}
 
-	function walk(entryPoint:Null<String>, exported:Array<String>, rootModules:Map<String, Bool>,
+	function walk(entryPoint:Null<String>, exported:Array<String>, rootModules:Map<String, Bool>, lowers:Bool,
 			changed:Array<String>):Void {
 		for (name in changed)
 			reach(name);
@@ -161,16 +163,12 @@ class DemandedBodies {
 			reach(entryPoint);
 		for (name in exported)
 			reach(name);
-		// What lowering calls without the source naming it: a function the compiler names, and every function of a module of
-		// functions it names (`runtime.DynamicOps`). A type it names is reached as any is; what typed code then constructs or
-		// calls of it that this walk did not foresee, the typer types (`ProgramTyper.typeReachedBodies`).
-		for (name in StdlibNames.ALL) {
-			reach(name);
-			var module = modules.get(name);
-			if (module != null)
-				for (fn in module.canonicalProgramFunctions)
-					reach(fn.name);
-		}
+		// What lowering calls without the source naming it: each function the compiler names. A type or a module it names is
+		// reached as any is; what typed code then constructs or calls of it that this walk did not foresee, such as the
+		// `runtime.DynamicOps` operation typing picks for a Dynamic operand, the typer types (`ProgramTyper.typeReachedBodies`).
+		if (lowers)
+			for (name in StdlibNames.ALL)
+				reach(name);
 		for (declaration in program.classes) {
 			if (kept(declaration.metadata))
 				create(declaration.name);

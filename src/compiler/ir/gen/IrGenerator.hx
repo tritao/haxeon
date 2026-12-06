@@ -3194,13 +3194,13 @@ class IrGenerator {
 				} else if (isDynamic) {
 					// Targets without native dynamic objects (Wasm) use the stdlib's runtime.DynamicObject.
 					var objectType:IrType = Obj(StdlibNames.DYNAMIC_OBJECT),
-						object = builder.call('${StdlibNames.DYNAMIC_OBJECT}.create', [], objectType),
+						object = builder.call(StdlibNames.DYNAMIC_OBJECT_CREATE, [], objectType),
 						objectName = builder.internalName('dynamic-object-literal');
 					localTypes.set(objectName, objectType);
 					builder.store(objectName, object);
 					for (field in fields) {
 						var fieldValue = lowerExpression(field.value, builder, localTypes);
-						builder.call('${StdlibNames.DYNAMIC_OBJECT}.initialize', [
+						builder.call(StdlibNames.DYNAMIC_OBJECT_INITIALIZE, [
 							builder.load(objectName, objectType),
 							builder.constString(field.name),
 							boxTyped(field.value.type, fieldValue, builder, localTypes)

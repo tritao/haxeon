@@ -23,9 +23,13 @@ class AnalysisTransaction {
 	/** Build the semantic models an editor reads (`Compiler.analyze`). */
 	final indexSemantics:Bool;
 
+	/** The caller lowers the typed program (`Compiler.analyze`). */
+	final typesForLowering:Bool;
+
 	public function new(compiler:Compiler, entryModule:String, token:Null<CancellationToken>, requireEntry = false,
-			?roots:Array<String>, indexSemantics = true) {
+			?roots:Array<String>, indexSemantics = true, typesForLowering = false) {
 		this.requireEntry = requireEntry;
+		this.typesForLowering = typesForLowering;
 		this.indexSemantics = indexSemantics;
 		this.roots = roots ?? [];
 		this.compiler = compiler;
@@ -52,7 +56,7 @@ class AnalysisTransaction {
 				diagnosticWork.push(dependency);
 		}
 		try {
-			var context = new CompilationContext(compiler, candidate, indexSemantics, requireEntry);
+			var context = new CompilationContext(compiler, candidate, indexSemantics, requireEntry, typesForLowering);
 			for (root in roots)
 				if (context.rootModules.indexOf(root) < 0)
 					context.rootModules.push(root);

@@ -628,11 +628,14 @@ class Compiler {
 	 * Update semantic state without assembling or publishing a runtime artifact. `requireEntry` fails it, as a build fails, when the
 	 * program has no executable entry point. `roots` are typed with the entry for this analysis only, beside `rootModules`.
 	 * `indexSemantics` builds the semantic models an editor reads, as for `compile`; a check that only reports errors needs none.
+	 * `typesForLowering`: the caller lowers the typed program itself (`Frontend`), so what lowering calls is typed as a build
+	 * types it.
 	 */
 	public function analyze(entryModule:String, ?token:CancellationToken, requireEntry = false, ?roots:Array<String>,
-			indexSemantics = true):AnalysisResult {
+			indexSemantics = true, typesForLowering = false):AnalysisResult {
 		refreshEmbeddedInputs();
-		return new AnalysisTransaction(this, entryModule, token, requireEntry, roots ?? [], indexSemantics).run();
+		return new AnalysisTransaction(this, entryModule, token, requireEntry, roots ?? [], indexSemantics,
+			typesForLowering).run();
 	}
 
 	public function dependentModules(module:String):Array<String>

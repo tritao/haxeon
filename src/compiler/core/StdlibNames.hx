@@ -206,6 +206,8 @@ class StdlibNames {
 
 	/** The class implementing `{...}` literals typed as Dynamic where the runtime has no dynamic objects. */
 	public static inline final DYNAMIC_OBJECT = "runtime.DynamicObject";
+	public static inline final DYNAMIC_OBJECT_CREATE = "runtime.DynamicObject.create";
+	public static inline final DYNAMIC_OBJECT_INITIALIZE = "runtime.DynamicObject.initialize";
 
 	public static inline final NATIVE_SPAN = "runtime.memory.NativeSpan";
 	public static inline final RAW_PTR = "runtime.memory.RawPtr";
@@ -444,6 +446,8 @@ class StdlibNames {
 		RUNTIME_DATA_ASCII_STRING,
 		RUNTIME_DATA_SET_ASCII,
 		DYNAMIC_OBJECT,
+		DYNAMIC_OBJECT_CREATE,
+		DYNAMIC_OBJECT_INITIALIZE,
 		NATIVE_SPAN,
 		RAW_PTR,
 		SPAN,

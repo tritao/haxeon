@@ -85,9 +85,10 @@ typedef SemanticAssemblyResult = {
 
 /** Canonicalizes reachable declarations and selects the units to type again: those that read a fact that changed. */
 class SemanticAssembly {
+	/** `lowers`: the build lowers what it types, so what lowering calls is typed with it (`DemandedBodies`). */
 	public static function run(context:CompilationContext, entryModule:String, token:Null<CancellationToken>,
 			rollbackModules:Map<String, ModuleState>,
-			names:Array<String>, refreshUnchangedModules:Bool = true):SemanticAssemblyResult {
+			names:Array<String>, lowers:Bool, refreshUnchangedModules:Bool = true):SemanticAssemblyResult {
 		var startedAt = Sys.time() * 1000.0;
 		var facts = context.state.declarationFacts;
 		facts.beginBuild(context.options.checkReuse);
@@ -694,7 +695,7 @@ class SemanticAssembly {
 			return state != null && state.typedBodies.exists(name);
 		}
 		var demanded = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners, modules,
-			programNames, entryPoint, context.exportedFunctions(), context.rootModules,
+			programNames, entryPoint, context.exportedFunctions(), context.rootModules, lowers,
 			[for (name in invalid.keys()) if (kept(name)) name],
 			invalid, invalidModules),
 			selected:Map<String, Bool> = [];
