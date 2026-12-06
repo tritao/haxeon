@@ -186,14 +186,24 @@ class CompilerClient {
 						case Diagnostics(text):
 							build.BuildOutput.error(text);
 						case Status(code):
+							tools.WatchEvents.mark("client-status");
 							socket.close();
 							connection = null;
-							try {
-								release = lockSessions(directory);
-								retireWorkers(directory, version, key);
-							} catch (_:Dynamic) {}
 							if (release != null)
 								release();
+							release = null;
+							// Retiring other workers takes the machine-wide session lock and up to a second per busy worker: with a
+							// dozen resident it held a live edit's rebuild 20-26 s after its patch was applied, and the watch took
+							// no other save meanwhile. A watch's build returns at once and leaves it for when the watch is idle
+							// (a later build's replaces it), which keeps the pass short (`retireWhenIdle`); a build
+							// without a session retires before it returns.
+							var retiredVersion = version, retiredKey = key;
+							if (session != null)
+								session.whenIdle("retire-compiler-workers",
+									() -> retireWhenIdle(directory, retiredVersion, retiredKey));
+							else
+								retireOthers(directory, version, key);
+							tools.WatchEvents.mark("client-retired");
 							return code;
 					}
 				}
@@ -306,9 +316,9 @@ class CompilerClient {
 	 * One OS lock serializes startup and cleanup; with `key`, the lock of that one worker's start instead. Keep its file so
 	 * callers always lock the same inode.
 	 */
-	static function lockSessions(directory:String, ?key:String):Void->Void {
+	static function lockSessions(directory:String, ?key:String, waitSeconds:Float = 120):Void->Void {
 		#if hl
-		var path = Path.join([directory, key == null ? "sessions.lock" : key + ".lock"]), deadline = Sys.time() + 120,
+		var path = Path.join([directory, key == null ? "sessions.lock" : key + ".lock"]), deadline = Sys.time() + waitSeconds,
 			failingSince = -1.0;
 		while (true) {
 			// Opening fails for a moment while `removeStaleFiles` deletes this lock file (Windows): retried for up to a second.
@@ -691,6 +701,52 @@ class CompilerClient {
 	}
 
 	/**
+	 * A watch's retirement pass, run when the watch is idle and at most once every `IDLE_RETIRE_INTERVAL` seconds. It runs on
+	 * the watch's thread, which notices no save meanwhile (a pass on a thread of its own stalled the watch for its whole
+	 * length, run t2-b3-c, so it is short instead): it waits at most `IDLE_LOCK_SECONDS` for the session lock, which the
+	 * next build also waits for to reach its worker, `IDLE_ANSWER_SECONDS` for each worker's answer, so a busy worker is
+	 * skipped, and stops after `IDLE_RETIRE_SECONDS`. Workers change rarely within a watch; what a pass skips, a later
+	 * pass retires.
+	 */
+	static function retireWhenIdle(directory:String, version:String, key:String):Void {
+		var now = Sys.time();
+		if (now < lastIdleRetire + IDLE_RETIRE_INTERVAL)
+			return;
+		lastIdleRetire = now;
+		retireOthers(directory, version, key, IDLE_LOCK_SECONDS, IDLE_RETIRE_SECONDS, IDLE_ANSWER_SECONDS);
+	}
+
+	static var lastIdleRetire = Math.NEGATIVE_INFINITY;
+
+	static inline final IDLE_RETIRE_SECONDS = 0.3;
+	static inline final IDLE_ANSWER_SECONDS = 0.1;
+
+	/** The least time between a watch's retirement passes (`retireWhenIdle`). */
+	static inline final IDLE_RETIRE_INTERVAL = 30.0;
+
+	/**
+	 * `retireWorkers` under the session lock, waiting up to `lockSeconds` for it; never fails the build. A watch's idle pass
+	 * waits only briefly: another process may hold the lock for as long as a worker takes to start; a pass that could not
+	 * lock is left to a later one. Prints how long it took under
+	 * HAXEON_WATCH_TIMINGS=1.
+	 */
+	static function retireOthers(directory:String, version:String, key:String, lockSeconds:Float = 120,
+			retireSeconds:Float = RETIRE_SECONDS, answerSeconds:Float = 1):Void {
+		var release:Null<Void->Void> = null;
+		try {
+			var asked = Sys.time();
+			release = lockSessions(directory, null, lockSeconds);
+			var locked = Sys.time();
+			retireWorkers(directory, version, key, retireSeconds, answerSeconds);
+			if (Sys.getEnv("HAXEON_WATCH_TIMINGS") == "1")
+				Sys.stderr()
+					.writeString('haxeon: retiring workers: lock ${Math.round((locked - asked) * 1000)} ms, retire ${Math.round((Sys.time() - locked) * 1000)} ms\n');
+		} catch (_:Dynamic) {}
+		if (release != null)
+			release();
+	}
+
+	/**
 	 * Retires workers that can never be reused (another compiler version for this same project), then the
 	 * least recently used workers until at most `HAXEON_COMPILER_WORKERS` stay resident and, where resident
 	 * memory is observable, their total stays within `HAXEON_COMPILER_MEMORY_MB`. The current worker always
@@ -701,8 +757,9 @@ class CompilerClient {
 	 * resident workers that held a build's result for half a minute. The pass stops asking after `RETIRE_SECONDS`, leaving
 	 * the rest to the next build that starts a worker.
 	 */
-	static function retireWorkers(directory:String, version:String, currentKey:String):Void {
-		var deadline = Sys.time() + RETIRE_SECONDS;
+	static function retireWorkers(directory:String, version:String, currentKey:String, retireSeconds:Float = RETIRE_SECONDS,
+			answerSeconds:Float = 1):Void {
+		var deadline = Sys.time() + retireSeconds;
 		var outputSuffix = currentKey.substr(version.length),
 			resident:Array<{statePath:String, modified:Float, memory:Float}> = [],
 			currentMemory = 0.0;
@@ -724,7 +781,7 @@ class CompilerClient {
 				continue;
 			}
 			if (StringTools.endsWith(entry, outputSuffix + ".json") && Sys.time() < deadline
-				&& requestRetirement(statePath))
+				&& requestRetirement(statePath, answerSeconds))
 				continue;
 			try
 				resident.push({
@@ -744,7 +801,7 @@ class CompilerClient {
 		for (worker in resident) {
 			if (count <= limit && total <= budget || Sys.time() >= deadline)
 				break;
-			if (requestRetirement(worker.statePath)) {
+			if (requestRetirement(worker.statePath, answerSeconds)) {
 				count--;
 				total -= worker.memory;
 			}
@@ -865,22 +922,31 @@ class CompilerClient {
 		return true;
 	}
 
+	/** How long a watch's idle retirement pass waits for the session lock (`retireOthers`). */
+	static inline final IDLE_LOCK_SECONDS = 0.2;
+
 	/** How long one build spends asking other workers to retire (`retireWorkers`). */
 	static inline final RETIRE_SECONDS = 2.0;
 
-	static function requestRetirement(statePath:String):Bool {
+	/** Asks the worker to retire: true when it did, or did not answer within `answerSeconds` (busy; it retires when done). */
+	static function requestRetirement(statePath:String, answerSeconds:Float = 1):Bool {
 		var connection = connect(statePath, true);
 		if (connection == null)
 			return false;
-		var retired = false;
+		var retired = false, sent = false, asked = Sys.time();
 		try {
 			CompilerServerProtocol.writeRequest(connection.socket.output, connection.token, Retire);
-			connection.socket.setTimeout(1);
+			sent = true;
+			connection.socket.setTimeout(answerSeconds);
 			retired = switch CompilerServerProtocol.readResponse(connection.socket.input) {
 				case Status(0): true;
 				case _: false;
 			};
-		} catch (_:Dynamic) {}
+		} catch (_:Dynamic) {
+			// No answer in time: the worker is busy, and it reads the request once its build is done and retires then (a live
+			// worker would have refused at once). Counted as retiring, so the pass does not also retire the next worker.
+			retired = sent && Sys.time() - asked >= answerSeconds * 0.9;
+		}
 		connection.socket.close();
 		return retired;
 	}
