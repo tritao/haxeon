@@ -167,8 +167,8 @@ class AccessibilityAudit {
 	}
 }
 
-/** One actionable accessibility audit finding. */
-class AccessibilityIssue {
+/** One actionable accessibility audit finding: a value, so two audits' findings compare by what they say. */
+struct AccessibilityIssue implements Equatable {
 	/** The render node it is about. */
 	public final nodeId:Int;
 

@@ -30,6 +30,7 @@ import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.host.UiSurfaceBinding;
+import haxeon.ui.semantics.AccessibilityAudit.AccessibilityIssue;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.semantics.Semantics.AccessibilityState;
@@ -225,7 +226,8 @@ class UiExplorer implements Disposable {
 		inspection.open = false;
 		inspection.picking = false;
 		inspection.hoveredNodeId = 0;
-		inspectedTree = 0;
+		inspectedSampled = false;
+		issuesSampled = false;
 		var live = state.live;
 		live.inspectedId = 0;
 		live.records = [];
@@ -532,27 +534,60 @@ class UiExplorer implements Disposable {
 
 	var framesSinceReshownReadings = RESHOWN_READING_FRAMES;
 
-	/** What the inspector's snapshot was taken of (inspectedTreeSignature), and the inspector's own state with it. */
-	var inspectedTree = 0;
+	/**
+	 * What the inspector's records were taken of (`inspectedSignature`): equal, the records stay, so the panel showing them
+	 * runs only when what it shows changed.
+	 */
+	final inspectedSignature = new haxeon.ui.core.Key.KeyHash();
+
+	var inspectedA = 0;
+	var inspectedB = 0;
+	var inspectedSampled = false;
+
+	/** Whether the audit was read since the inspector opened: it is read at once then, and with the readings after. */
+	var issuesSampled = false;
+
+	/** The nodes the inspector shows, the chosen one first (`collectInspected`); kept between frames. */
+	final inspectedNodes:Array<haxeon.ui.core.RenderNode> = [];
+
+	/** The chosen node, its ancestors and its first children: what the inspector's records hold, into `inspectedNodes`. */
+	function collectInspected(chosen:haxeon.ui.core.RenderNode):Void {
+		inspectedNodes.resize(0);
+		inspectedNodes.push(chosen);
+		var parent = chosen.parent;
+		while (parent != null && inspectedNodes.length <= MAX_INSPECTED_ANCESTORS) {
+			inspectedNodes.push(parent);
+			parent = parent.parent;
+		}
+		for (index in 0...chosen.children.length.min(MAX_INSPECTED_CHILDREN))
+			inspectedNodes.push(chosen.children[index]);
+	}
 
 	/**
-	 * A signature of what the inspector's snapshot shows: each node's own inputs (RenderNode.fingerprint), its interaction
-	 * states and where it was placed. Taken after every frame while the inspector is open, so it builds no text.
+	 * Adds to `hash` what a snapshot of `node` reads that can change: its own inputs (`RenderNode.fingerprint`), its
+	 * revisions, which follow its computed style, its interaction states, where it was placed, and its semantics.
 	 */
-	function inspectedTreeSignature():Int {
-		var root = context.root;
-		if (root == null)
-			return 0;
-		var hash = 17;
-		root.walk(node -> {
-			hash = hash * 31 + node.fingerprint();
-			hash = hash * 31 + (cast node.states:Int);
-			var placed = node.resolved;
-			if (placed != null)
-				hash = ((hash * 31 + (placed.x * 4).toInt()) * 31 + (placed.y * 4).toInt()) * 31
-					+ (placed.width * 4).toInt() * 7 + (placed.height * 4).toInt();
-		});
-		return hash;
+	static function addInspectedNode(hash:haxeon.ui.core.Key.KeyHash, node:haxeon.ui.core.RenderNode):Void {
+		hash.addInt(node.id.value).addInt(node.fingerprint()).addInt(cast node.states).addInt(node.contentRevision)
+			.addInt(node.geometryRevision).addInt(node.compositeRevision);
+		var placed = node.resolved;
+		if (placed != null)
+			hash.addBool(placed.visible).addFloat(placed.x).addFloat(placed.y).addFloat(placed.width)
+				.addFloat(placed.height);
+		var semantics = node.semantics;
+		if (semantics != null)
+			hash.addInt(cast semantics.role).addInt(cast semantics.states).addInt(cast semantics.actions)
+				.addString(semantics.value);
+	}
+
+	/** Whether two audits found the same issues in the same order. */
+	static function sameIssues(left:Array<AccessibilityIssue>, right:Array<AccessibilityIssue>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
+				return false;
+		return true;
 	}
 
 	/** The focused text editor's latest diagnostics, as it published them (recordTextDiagnostics). */
@@ -574,7 +609,8 @@ class UiExplorer implements Disposable {
 			context.textInput.platformSupported);
 		if (live.textInputStatus != input)
 			live.textInputStatus = input;
-		if (++framesSinceReshownReadings >= RESHOWN_READING_FRAMES) {
+		var reshown = ++framesSinceReshownReadings >= RESHOWN_READING_FRAMES;
+		if (reshown) {
 			framesSinceReshownReadings = 0;
 			var work = pages.GraphicsPage.submitWorkText(metrics),
 				cache = pages.GraphicsPage.rasterCacheText(latestRendererStats()),
@@ -588,37 +624,39 @@ class UiExplorer implements Disposable {
 		}
 		if (!state.inspector.open)
 			return;
+		// The audit reads the whole tree, so it is not keyed to the inspected nodes: it is read with the other readings.
+		if (reshown || !issuesSampled) {
+			issuesSampled = true;
+			var issues = context.auditAccessibility();
+			if (!sameIssues(live.issues, issues))
+				live.issues = issues;
+		}
 		var inspection = state.inspector, target = context.keyboardFocusTarget();
 		var focusTarget = target == null ? 0 : target.value;
-		var tabHash = 0;
-		for (index in 0...inspection.tab.length)
-			tabHash = tabHash * 31 + inspection.tab.charCodeAt(index);
-		var tree = ((inspectedTreeSignature() * 31 + tabHash) * 31 + inspection.hoveredNodeId) * 31
-			+ inspection.selectedNodeId * 7 + focusTarget;
-		if (tree == inspectedTree)
-			return;
-		inspectedTree = tree;
 		var root = context.root, chosen = root == null ? null : chooseInspectedNode(root, focusTarget);
+		var hash = inspectedSignature.reset().addInt(inspection.hoveredNodeId).addInt(inspection.selectedNodeId)
+			.addInt(focusTarget);
+		if (chosen == null)
+			inspectedNodes.resize(0);
+		else {
+			collectInspected(chosen);
+			for (node in inspectedNodes)
+				addInspectedNode(hash, node);
+		}
+		if (inspectedSampled && hash.a == inspectedA && hash.b == inspectedB)
+			return;
+		inspectedSampled = true;
+		inspectedA = hash.a;
+		inspectedB = hash.b;
+		// Style details only for the chosen node, which the panel's style tab shows.
 		var records:Array<haxeon.ui.core.UiInspector.UiNodeSnapshot> = [];
-		if (chosen != null) {
-			// What the panel shows of the tree: the node, its ancestry and its first children; style details for the node.
-			function add(node:haxeon.ui.core.RenderNode):Void {
-				var record = context.inspectNode(node.id, node == chosen);
-				if (record != null)
-					records.push(record);
-			}
-			add(chosen);
-			var parent = chosen.parent;
-			while (parent != null && records.length <= MAX_INSPECTED_ANCESTORS) {
-				add(parent);
-				parent = parent.parent;
-			}
-			for (index in 0...chosen.children.length.min(MAX_INSPECTED_CHILDREN))
-				add(chosen.children[index]);
+		for (node in inspectedNodes) {
+			var record = context.inspectNode(node.id, node == chosen);
+			if (record != null)
+				records.push(record);
 		}
 		live.inspectedId = chosen == null ? 0 : chosen.id.value;
 		live.records = records;
-		live.issues = context.auditAccessibility();
 	}
 
 	static inline final MAX_INSPECTED_ANCESTORS = 32;

@@ -10,7 +10,6 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.UiInspector;
 import haxeon.ui.icons.IconName;
-import haxeon.ui.semantics.AccessibilityAudit;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
@@ -71,8 +70,8 @@ class InspectorPanel {
 	/** The content for the inspected node, as `InspectorContent` builds it. */
 	public static function content(explorer:UiExplorer):Column {
 		var records:Array<UiNodeSnapshot> = explorer.state.live.records;
-		return buildContent(explorer, InspectionOverlay.findSnapshot(records, explorer.state.live.inspectedId), records,
-			explorer.state.live.issues);
+		return buildContent(explorer, InspectionOverlay.findSnapshot(records, explorer.state.live.inspectedId),
+			records);
 	}
 
 	/** The audit's one line, as `InspectorAudit` builds it. */
@@ -114,8 +113,7 @@ class InspectorPanel {
 
 	static function buildContent(explorer:UiExplorer,
 			record:Null<UiNodeSnapshot>,
-			records:Array<UiNodeSnapshot>,
-			issues:Array<AccessibilityIssue>):Column {
+			records:Array<UiNodeSnapshot>):Column {
 		var children:Array<KeyedView> = [];
 		if (record == null) {
 			children.push(explorer.keyed("empty",
@@ -151,8 +149,10 @@ class InspectorPanel {
 					'states: ${WidgetDocsRegistry.semanticStateNames(record.semanticStates)}'));
 				children.push(PropertyRow.build("sem-actions",
 					'actions: ${WidgetDocsRegistry.actionNames(record.actions)}'));
+				// Only this tab reads the audit, so a new audit builds the content again only while it shows.
 				var nodeIssues:Array<String> = [];
-				for (issue in issues) if (issue.nodeId == record.id) nodeIssues.push(issue.code + ": " + issue.message);
+				for (issue in explorer.state.live.issues) if (issue.nodeId == record.id)
+					nodeIssues.push(issue.code + ": " + issue.message);
 				children.push(explorer.keyed("sem-audit-heading", explorer.label("AUDIT FINDINGS")));
 				children.push(explorer.keyed("sem-audit",
 					explorer.text(nodeIssues.length == 0
