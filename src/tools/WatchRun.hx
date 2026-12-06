@@ -82,9 +82,12 @@ class WatchRun {
 					break;
 				}
 				// Scan once the save has finished, not halfway through it and then again.
+				var notifiedAt = Sys.time();
 				if (notified)
 					coalesce(watcher);
+				var coalescedAt = Sys.time();
 				var observed = snapshot(project, null, instrument);
+				var scannedAt = Sys.time();
 				if (same(baseline, observed)) {
 					// Writes that are not edits (the app's log, build output) also notify; do not scan again for them at once.
 					if (notified)
@@ -110,6 +113,8 @@ class WatchRun {
 						break;
 					baseline = observed;
 				}
+				// Under HAXEON_WATCH_TIMINGS=1: how the time from the notification to the build went (ms).
+				WatchEvents.mark('detect coalesce=${Math.round((coalescedAt - notifiedAt) * 1000)} scan=${Math.round((scannedAt - coalescedAt) * 1000)} settle=${Math.round((Sys.time() - scannedAt) * 1000)}');
 				var change = classify(previous, baseline),
 					compilerOnly = change.compilerOnly;
 				Sys.println("haxeon: source changed; rebuilding" + (compilerOnly ? " Haxe code" : " project"));
