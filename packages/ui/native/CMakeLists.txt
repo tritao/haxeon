@@ -723,6 +723,7 @@ if(NK_BUILD_EXAMPLES)
                     "${NKUI_HAXEON_DIR}/packages/gpu/bindings/nativekit-gpu.hxi"
                     "${NKUI_HAXEON_DIR}/packages/gpu/bindings/nativekit-gpu.hxmap"
                     "${NKUI_PACKAGE_DIR}/bindings/nativekit-ui.hxmap"
+                    "${NKUI_PACKAGE_DIR}/bindings/nativekit-ui-browser.hxmap"
                     "${NKUI_HAXEON_DIR}/packages/platform/bindings/nativekit.hxmap"
                     ${NKUI_HAXEON_GUEST_HX_DEPS}
                     ${NKUI_HAXEON_DEPS}

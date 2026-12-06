@@ -1,3 +1,4 @@
+import ShowcaseConfig;
 import haxe.CallStack;
 import haxeon.platform.BindingError;
 import haxeon.ui.FontCollection;

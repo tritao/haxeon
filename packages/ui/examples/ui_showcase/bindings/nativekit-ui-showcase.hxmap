@@ -1,5 +1,8 @@
 {
   "interface": "NativeKitUIShowcase",
+  "dependencyModules": {
+    "NativeKitUI": "nativekit.ffi.NativeKitUI"
+  },
   "enumNames": {
     "nkui_result": "nativekit.ffi.NativeKitUI.UiStatus"
   }

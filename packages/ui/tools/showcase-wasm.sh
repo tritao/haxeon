@@ -122,6 +122,7 @@ compiler_args=(
 	--ffi-interface="$module_dir/bindings/nativekit-ui.hxi"
 	--ffi-interface="$module_dir/bindings/nativekit-ui-browser.hxi"
 	--ffi-projection="$module_dir/bindings/nativekit-ui.hxmap"
+	--ffi-projection="$module_dir/bindings/nativekit-ui-browser.hxmap"
 	--ffi-interface="$module_dir/examples/ui_showcase/bindings/nativekit-ui-showcase.hxi"
 	--ffi-projection="$module_dir/examples/ui_showcase/bindings/nativekit-ui-showcase.hxmap"
 	"$module_dir/examples/ui_showcase/Showcase.hx"
