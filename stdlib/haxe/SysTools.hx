@@ -15,7 +15,7 @@ class SysTools {
 		// Based on cpython's shlex.quote().
 		if (argument == "")
 			return "''";
-		if (!~/[^a-zA-Z0-9_@%+=:,.\/-]/.match(argument))
+		if (unixPlain(argument))
 			return argument;
 		// Single quotes, with single quotes inside put into double quotes: $'b becomes '$'"'"'b'.
 		return "'" + StringTools.replace(argument, "'", "'\"'\"'") + "'";
@@ -27,7 +27,7 @@ class SysTools {
 	 */
 	public static function quoteWinArg(argument:String, escapeMetaCharacters:Bool):String {
 		// Unless there is no space, tab, slash, backslash or double quote and it is not empty. Based on cpython's subprocess.list2cmdline().
-		if (!~/^(\/)?[^ \t\/\\"]+$/.match(argument)) {
+		if (!winPlain(argument)) {
 			var result = new StringBuf();
 			var needquote = argument.indexOf(" ") != -1 || argument.indexOf("\t") != -1 || argument == ""
 				|| argument.indexOf("/") > 0;
@@ -70,5 +70,35 @@ class SysTools {
 			result.addChar(code);
 		}
 		return result.toString();
+	}
+
+	/** Whether every character of `argument` is one a Unix shell reads as itself: a letter, a digit or one of _@%+=:,./- */
+	static function unixPlain(argument:String):Bool {
+		for (i in 0...argument.length)
+			switch StringTools.fastCodeAt(argument, i) {
+				case "_".code, "@".code, "%".code, "+".code, "=".code, ":".code, ",".code, ".".code, "/".code, "-".code:
+				case code if (code >= "a".code && code <= "z".code || code >= "A".code && code <= "Z".code
+					|| code >= "0".code && code <= "9".code):
+				default:
+					return false;
+			}
+		return true;
+	}
+
+	/**
+	 * Whether `argument` needs no quoting on Windows: not empty, and with no space, tab, slash, backslash or double quote,
+	 * but for one slash it may start with.
+	 */
+	static function winPlain(argument:String):Bool {
+		var start = StringTools.startsWith(argument, "/") ? 1 : 0;
+		if (argument.length <= start)
+			return false;
+		for (i in start...argument.length)
+			switch StringTools.fastCodeAt(argument, i) {
+				case " ".code, "\t".code, "/".code, "\\".code, '"'.code:
+					return false;
+				default:
+			}
+		return true;
 	}
 }
