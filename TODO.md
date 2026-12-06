@@ -307,7 +307,8 @@ Design debt and levers left once the peak work lands:
 - **One scripted reorganization commit** at a quiet point: `ir/model` into the
   `ir` root, `compiler.hl` to `compiler.backend.hl`, `compiler.tools` to
   `compiler.driver`, `src/tools` to `src/cli`, `src/runtime` to `src/live`
-  (`scripts/apply-ir-layout.py` does the moves). `IrGenerator.hx` is a better
+  (`scripts/apply-ir-layout.py`, removed after
+  6d86e80de, did the `compiler.ir` moves and can be restored for these). `IrGenerator.hx` is a better
   split candidate than any folder merge.
 - **Does a plain `Compiler` build live by default?** The Compiler API with
   default options builds live (field migrations and all); decide whether that

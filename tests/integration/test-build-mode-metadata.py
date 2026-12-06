@@ -34,7 +34,7 @@ def main():
             assert caches, 'Native CMake probe did not configure'
             assert all('CMAKE_BUILD_TYPE:STRING=Release' in cache.read_text() for cache in caches), mode
             dump = subprocess.check_output([str(ROOT / 'scripts/haxeon'), 'dev', 'hl-stat', str(output), '--sections'], cwd=ROOT, text=True)
-            run = subprocess.run([str(ROOT / 'scripts/hl'), str(output)], cwd=ROOT, env=env, capture_output=True)
+            run = subprocess.run([str(ROOT / 'out/sdk/bin/hl'), str(output)], cwd=ROOT, env=env, capture_output=True)
             assert run.returncode == 42, (mode, run.returncode, run.stderr)
             return output.read_bytes(), dump
         development, development_dump = build(None)

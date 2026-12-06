@@ -2,8 +2,7 @@ import haxe.io.Path;
 
 /**
  * The checkout's HashLink VM, in the bin of Haxeon's SDK, for a test that runs a program it compiled. The test driver and the
- * suite runner export HAXEON_SDK and put the runtime on the library path; scripts/hl, the same VM behind a bash launcher, cannot be
- * started as a process on Windows.
+ * suite runner export HAXEON_SDK and put the runtime on the library path.
  */
 class TestHashLink {
 	public static function vm():String

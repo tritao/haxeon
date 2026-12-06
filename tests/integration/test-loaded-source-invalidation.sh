@@ -2,6 +2,7 @@
 set -euo pipefail
 root_dir=$(cd "$(dirname "$0")/../.." && pwd)
 source "$root_dir/scripts/lib/env.sh"
+haxeon_require_hashlink
 project_dir=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-loaded-sources.XXXXXX")
 trap 'rm -rf -- "$project_dir"' EXIT
 mkdir -p "$project_dir/src"
@@ -19,7 +20,7 @@ build_project() {
 }
 check_exit() {
 	local status=0
-	"$root_dir/scripts/hl" "$project_dir/build/host/main.hl" || status=$?
+	"$haxeon_hl" "$project_dir/build/host/main.hl" || status=$?
 	[[ $status == "$1" ]]
 }
 write_dependency 41

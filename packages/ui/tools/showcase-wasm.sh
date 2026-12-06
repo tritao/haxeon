@@ -95,7 +95,7 @@ fi
 compiler=("$("$haxeon_dir/scripts/hashlink-path.sh")/hl" "$("$haxeon_dir/scripts/haxeon" dev tool-path compiler.tools.HaxeonCompiler)")
 export LD_LIBRARY_PATH="$haxeon_dir/out:$("$haxeon_dir/scripts/hashlink-path.sh")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 if [[ ${NATIVEKIT_HAXEON_SELF_HOSTED:-0} == 1 ]]; then
-	compiler=("$haxeon_dir/scripts/hl")
+	compiler=("$("$haxeon_dir/scripts/hashlink-path.sh")/hl")
 	if [[ -n ${NATIVEKIT_HAXEON_DIAGNOSTICS_PORT:-} ]]; then
 		compiler+=(--diagnostics "$NATIVEKIT_HAXEON_DIAGNOSTICS_PORT" --diagnostics-wait)
 	fi

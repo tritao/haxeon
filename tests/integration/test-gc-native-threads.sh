@@ -5,11 +5,13 @@
 # then reads wrong.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
+source "$root/scripts/lib/env.sh"
+haxeon_require_hashlink
 work=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-gc-native-threads.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 "$root/scripts/haxeon" -cp "$root/tests/fixtures/gc-native-threads" -main Main -hl "$work/main.hl" >"$work/compile.log" 2>&1 || { cat "$work/compile.log" >&2; exit 1; }
 run() {
-	"$root/scripts/hl" "$work/main.hl" >"$work/out" 2>"$work/err"
+	"$haxeon_hl" "$work/main.hl" >"$work/out" 2>"$work/err"
 }
 for stress in 0 997; do
 	for threads in 1 4; do

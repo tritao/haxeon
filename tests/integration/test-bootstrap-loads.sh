@@ -9,18 +9,19 @@ set -euo pipefail
 repo_dir="$(cd "$(dirname "$0")/../.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-launch="$repo_dir/scripts/hashlink-launch.sh"
+source "$repo_dir/scripts/lib/env.sh"
+haxeon_require_hashlink
 
 # compiles_add COMPILER LABEL: COMPILER builds tests/programs/add.hx, which exits with 42.
 compiles_add() {
-	if ! "$launch" hl "$1" --entry=add --root="$repo_dir/tests/programs" --output="$work/add.hl" \
+	if ! "$haxeon_hl" "$1" --entry=add --root="$repo_dir/tests/programs" --output="$work/add.hl" \
 		"$repo_dir/tests/programs/add.hx" > "$work/compile.log" 2>&1; then
 		cat "$work/compile.log" >&2
 		echo "FAIL: $2 does not load or compile on this VM; refresh it with scripts/haxeon dev bootstrap" >&2
 		exit 1
 	fi
 	local status=0
-	"$launch" hl "$work/add.hl" > "$work/run.log" 2>&1 || status=$?
+	"$haxeon_hl" "$work/add.hl" > "$work/run.log" 2>&1 || status=$?
 	if [[ "$status" != 42 ]]; then
 		cat "$work/run.log" >&2
 		echo "FAIL: the program $2 compiled exited with $status, not 42; refresh it with scripts/haxeon dev bootstrap" >&2
@@ -30,7 +31,7 @@ compiles_add() {
 
 compiles_add "$repo_dir/bootstrap/compiler.hl" "bootstrap/compiler.hl"
 (cd "$repo_dir" && find src lib stdlib -name '*.hx' | LC_ALL=C sort) > "$work/sources.txt"
-if ! (cd "$repo_dir" && "$launch" hl bootstrap/compiler.hl --build-mode=release --entry=compiler.tools.HaxeonCompiler \
+if ! (cd "$repo_dir" && "$haxeon_hl" bootstrap/compiler.hl --build-mode=release --entry=compiler.tools.HaxeonCompiler \
 	--root=src --root=stdlib --sources-file="$work/sources.txt" --output="$work/compiler.hl") > "$work/build.log" 2>&1; then
 	tail -n 40 "$work/build.log" >&2
 	echo "FAIL: bootstrap/compiler.hl does not build the compiler from these sources; refresh it with scripts/haxeon dev bootstrap" >&2

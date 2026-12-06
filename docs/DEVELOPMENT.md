@@ -302,15 +302,14 @@ none of those can be, and no alias for any of them:
 - what runs before `haxeon` exists: `bootstrap-tools.sh`/`setup.ps1`, `build-native.sh`/`.ps1`, `bootstrap-compiler.sh`
   (the checked-in compiler, refreshed from itself, with the pinned Haxe only as its fallback seed); the pinned libffi is built by `cmake/libffi.cmake`, which
   `cmake/Bootstrap.cmake` includes;
-- the launchers of the checkout's builds: `haxeon` (`haxeon.cmd`, `haxeon.ps1`), `hl`, `hlprof-live`, with
-  `hashlink-launch.sh` and `hashlink-path.sh` under them; `android-env.sh`, sourced to put the Android tools on `PATH`;
+- the launcher of the checkout's CLI, `haxeon` (`haxeon.cmd`, `haxeon.ps1`), which rebuilds the CLI first; `hashlink-path.sh`;
+  `android-env.sh`, sourced to put the Android tools on `PATH`. The VM and the profiler need no launcher: they are
+  `out/sdk/bin/hl` and `out/sdk/bin/hlprof-live`;
 - the test entry points: `test.sh`, `test-driver.sh`, `check-self-hosting.hx`, `perf-guard.py`, `smoke-test-release.hx` (a Haxeon script),
   `hooks/pre-push`, and `lib/`, which test scripts source;
 - tools that read what a run wrote: `alloc-sites.py` (the allocation census), `peak-timeline.py`, `check-pftrace.py`,
   `hlprof-report.py`, `hlprof-spans.py`, `report-binary-size.py`; and `compiler-class-paths.sh` for tools outside the tree,
-  `generate-float-text-tables.py` for the checked-in power-of-ten tables it generates (Haxe and C); `apply-ir-layout.py`, which moves the modules of
-  `src/compiler/ir` into the packages `ir-layout.txt` names and fixes every reference, for a branch made before the move
-  (`python3 scripts/apply-ir-layout.py .` after rebasing; it is idempotent).
+  `generate-float-text-tables.py` for the checked-in power-of-ten tables it generates (Haxe and C).
 
 New scripts for this tree are Haxe, run by `haxeon` ([CLI scripts](reference/cli/build-run.md#scripthx)): `scripts/check-self-hosting.hx`
 and `tests/integration/test-haxeon-script.hx` are examples. They run the same on every platform, which the Bash scripts

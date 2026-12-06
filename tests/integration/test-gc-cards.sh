@@ -5,11 +5,13 @@
 # family of it, records nothing, so a pass means something.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
+source "$root/scripts/lib/env.sh"
+haxeon_require_hashlink
 work=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-gc-cards.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 "$root/scripts/haxeon" -cp "$root/tests/fixtures/gc-card-stores" -main Main -hl "$work/main.hl" >"$work/compile.log" 2>&1 || { cat "$work/compile.log" >&2; exit 1; }
 run() {
-	"$root/scripts/hl" "$work/main.hl" >"$work/out" 2>"$work/err" || return $?
+	"$haxeon_hl" "$work/main.hl" >"$work/out" 2>"$work/err" || return $?
 	grep -q '^stores checked ' "$work/out" || { cat "$work/out" "$work/err" >&2; return 1; }
 }
 for stress in 0 997 89; do
@@ -42,7 +44,6 @@ for family in all OSetField OSetArray OSetRef std/array std/maps std/obj runtime
 done
 # Compiled ahead of time, the program's stores take the barrier too, as the family `aot`.
 root_dir=$root
-source "$root/scripts/lib/env.sh"
 source "$root/scripts/lib/haxeon-compiler.sh"
 ninja=ninja
 [[ -x $root/.tools/ninja/ninja ]] && ninja=$root/.tools/ninja/ninja

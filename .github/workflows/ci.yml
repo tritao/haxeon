@@ -224,14 +224,11 @@ jobs:
         if: matrix.platform != 'windows'
         run: scripts/test.sh
 
-      - name: Project CLI smoke test
-        if: matrix.platform != 'windows'
-        run: ./tests/integration/test-haxeon-cli.sh
-
+      # The haxeon-cli suite, which scripts/test.sh runs on the other platforms.
       - name: Project CLI smoke test
         if: matrix.platform == 'windows'
         shell: pwsh
-        run: ./tests/integration/test-haxeon-cli.ps1
+        run: ./scripts/haxeon.ps1 tests/integration/test-haxeon-cli.hx
 
       # The project templates suite, which scripts/test.sh runs on the other platforms: the app through its Windows runner. It
       # needs none of the steps above but the setup, so it reports even when one of them fails.

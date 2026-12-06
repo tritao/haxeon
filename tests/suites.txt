@@ -36,7 +36,6 @@ self-build                       quick,ci    -- bash tests/integration/test-self
 package-modules                  quick,ci    -- bash tests/integration/test-package-modules.sh
 uncreated-library-struct         ci          -- bash tests/integration/test-uncreated-library-struct.sh
 checkout-hashlink                ci          fresh-native -- bash tests/integration/test-checkout-hashlink.sh
-hashlink-launchers               ci          fresh-native -- bash tests/integration/test-hashlink-launchers.sh
 gc-root-index                    ci          -- tests/integration/test-gc-root-index.sh
 gc-flush-scan                    ci          -- bash tests/integration/test-gc-flush-scan.sh
 gc-cards                         ci          -- bash tests/integration/test-gc-cards.sh
@@ -60,6 +59,9 @@ hashlink-replace                 ci          -- bash tests/integration/test-hash
 haxeon-script                    ci          -- scripts/haxeon tests/integration/test-haxeon-script.hx
 # haxeon build.hxml and Haxe arguments: built as stock Haxe builds them, --each/--next, a check without target, unsupported options.
 haxe-command-line                ci          -- scripts/haxeon tests/integration/test-haxe-command-line.hx
+# The project CLI as a user meets it: create, doctor, platforms, host and wasm32 builds, run, Android assets without a toolchain.
+# CI runs it on Windows as a step of its own, where scripts/test.sh does not run.
+haxeon-cli                       ci          -- scripts/haxeon tests/integration/test-haxeon-cli.hx
 # haxeon check, test and clean on a project.
 project-verbs                    ci          -- scripts/haxeon tests/integration/test-project-verbs.hx
 # haxeon.toml and haxeon.json: init writes TOML, migrate converts JSON, both in one directory are refused, add keeps comments.

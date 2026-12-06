@@ -1,8 +1,8 @@
-# Shared setup for scripts that run this checkout's tools. Source it; it defines functions and three variables and runs nothing:
+# Shared setup for scripts that run this checkout's tools. Source it; it defines functions and four variables and runs nothing:
 #
 #   source "$root_dir/scripts/lib/env.sh"
 #   haxeon_require_haxe                 # exit 1, saying how to fix it, unless the pinned Haxe is installed
-#   haxeon_require_hashlink             # exit 1 unless the checkout-built HashLink is
+#   haxeon_require_hashlink             # exit 1 unless the checkout-built HashLink ($haxeon_hl) is
 #   haxeon_export_library_path [DIR...] # put out/, the HashLink directory and DIRs on the library path
 #   haxeon_timeout SECONDS COMMAND...   # run COMMAND, stopped after SECONDS, like GNU timeout (macOS has none)
 #   haxeon_shared_library NAME          # the file a CMake shared library NAME builds to here: libNAME.so, libNAME.dylib, NAME.dll
@@ -11,12 +11,13 @@
 #                                       # tool-path tools.HaxeonCli`) on its VM, in the checkout, with the caller's environment:
 #                                       # unlike scripts/haxeon, which names its own SDK, it keeps the caller's HAXEON_SDK
 #
-# haxeon_root is the repository root and haxeon_haxe the pinned Haxe, wherever the sourcing script lives. haxeon_suite_out is where a
-# test writes the files it reads back: HAXEON_SUITE_OUT, the directory of its own the suite runner gives each suite, else out/ (a run by
-# hand). Tests that may run beside another suite write there, never to fixed paths under out/; tests/SuiteOutput.hx is the Haxe side.
+# haxeon_root is the repository root, haxeon_haxe the pinned Haxe and haxeon_hl the checkout's VM, wherever the sourcing script
+# lives. haxeon_suite_out is where a test writes the files it reads back: HAXEON_SUITE_OUT, the directory of its own the suite runner
+# gives each suite, else out/ (a run by hand). Tests that may run beside another suite write there, never to fixed paths under out/; tests/SuiteOutput.hx is the Haxe side.
 
 haxeon_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 haxeon_haxe="$haxeon_root/.tools/haxe/haxe"
+haxeon_hl="$haxeon_root/out/sdk/bin/hl"
 haxeon_suite_out=${HAXEON_SUITE_OUT:-$haxeon_root/out}
 
 haxeon_require_haxe() {
@@ -27,10 +28,8 @@ haxeon_require_haxe() {
 }
 
 haxeon_require_hashlink() {
-	local directory
-	directory=$("$haxeon_root/scripts/hashlink-path.sh") || exit 1
-	if [[ ! -x $directory/hl ]]; then
-		echo "missing checkout-built HashLink: $directory/hl; run scripts/build-native.sh first" >&2
+	if [[ ! -x $haxeon_hl && ! -x $haxeon_hl.exe ]]; then
+		echo "missing checkout-built HashLink: $haxeon_hl; run scripts/build-native.sh first" >&2
 		exit 1
 	fi
 }
@@ -111,5 +110,5 @@ haxeon_native_test() {
 haxeon_source_cli() {
 	local cli=${HAXEON_TEST_CLI_HL:-}
 	[[ -n $cli ]] || cli=$("$haxeon_root/scripts/haxeon" dev tool-path tools.HaxeonCli) || return 1
-	(cd "$haxeon_root" && "$haxeon_root/scripts/hashlink-launch.sh" hl "$cli" "$@")
+	(haxeon_export_library_path && cd "$haxeon_root" && "$haxeon_hl" "$cli" "$@")
 }

@@ -3,6 +3,8 @@
 # JSON, is the same when written twice, and does not depend on an entry.
 set -euo pipefail
 repo_dir=$(cd "$(dirname "$0")/../.." && pwd)
+source "$repo_dir/scripts/lib/env.sh"
+haxeon_require_hashlink
 cd "$repo_dir"
 compiler=${HAXEON_COMPILER_HL:-$(scripts/haxeon dev tool-path compiler.tools.HaxeonCompiler)}
 work=$(mktemp -d)
@@ -10,7 +12,7 @@ trap 'rm -rf "$work"' EXIT
 root=tests/fixtures/api-model
 
 describe() {
-	scripts/hashlink-launch.sh hl "$compiler" --verbosity=quiet --no-output --root="$root" --api-json="$work/$1.json" \
+	"$haxeon_hl" "$compiler" --verbosity=quiet --no-output --root="$root" --api-json="$work/$1.json" \
 		"$root/sample/Main.hx" "$root/sample/internal/Detail.hx" "${@:2}"
 }
 describe entryless

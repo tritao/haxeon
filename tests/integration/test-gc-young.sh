@@ -5,6 +5,8 @@
 # and with one and four mark threads. The program stores new values into old blocks every way the language can.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
+source "$root/scripts/lib/env.sh"
+haxeon_require_hashlink
 work=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-gc-young.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 "$root/scripts/haxeon" -cp "$root/tests/fixtures/gc-card-stores" -main Main -hl "$work/main.hl" >"$work/compile.log" 2>&1 || { cat "$work/compile.log" >&2; exit 1; }
@@ -12,7 +14,7 @@ for stress in 0 997 89; do
 	for threads in 1 4; do
 		status=0
 		HL_GC_YOUNG=1 HL_GC_YOUNG_VERIFY=2 HL_GC_YOUNG_TRIGGER=262144 HL_GC_MIN_TRIGGER=4194304 HL_GC_STRESS=$stress \
-			HL_GC_THREADS=$threads HL_GC_YOUNG_LOG="$work/log" "$root/scripts/hl" "$work/main.hl" >"$work/out" 2>"$work/err" || status=$?
+			HL_GC_THREADS=$threads HL_GC_YOUNG_LOG="$work/log" "$haxeon_hl" "$work/main.hl" >"$work/out" 2>"$work/err" || status=$?
 		if [ "$status" != 0 ] || ! grep -q '^stores checked ' "$work/out"; then
 			echo "FAIL: young collections (stress $stress, $threads mark threads) exit $status" >&2
 			grep '^GC-YOUNG-MISS' "$work/log" >&2 || true
@@ -34,7 +36,7 @@ for variant in Plain Marked; do
 		{ cat "$work/compile.log" >&2; exit 1; }
 	status=0
 	LD_LIBRARY_PATH="$root/out${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" HL_GC_YOUNG=1 HL_GC_YOUNG_TRIGGER=262144 \
-		HL_GC_YOUNG_LOG="$work/log" "$root/scripts/hl" "$work/$variant.hl" >"$work/out" 2>"$work/err" || status=$?
+		HL_GC_YOUNG_LOG="$work/log" "$haxeon_hl" "$work/$variant.hl" >"$work/out" 2>"$work/err" || status=$?
 	if [ "$status" != 0 ] || ! grep -q '^calls checked ' "$work/out"; then
 		echo "FAIL: the program calling a native library ($variant) exit $status" >&2
 		cat "$work/out" "$work/err" >&2
