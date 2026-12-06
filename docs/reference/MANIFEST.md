@@ -152,7 +152,7 @@ and `Loose` cannot lower what `Strict` covers. What the checker reports is in
 
 ### Closure parameters
 
-`closureParameters` says what the package's function-typed parameters may do without a mark (ADR 0015). `"escaping"`, the
+`closureParameters` says what the package's function-typed parameters may do without a mark. `"escaping"`, the
 default, lets a body keep each one past the call, storing it or capturing it in a closure that outlives the call, so a
 program's code needs no `@:escaping`. `"borrowed"` is the language's rule as the standard library and Haxeon's own packages
 use it: a parameter is borrowed for the call unless marked `@:escaping`, a body that keeps one fails with `E1034`, and a

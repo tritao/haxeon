@@ -470,11 +470,11 @@ function markdownPages(directory:String, relative:String):Array<String> {
 
 /**
  * Published pages are read by people with a release, not a checkout: they name the installed `haxeon`, and never the
- * checkout's scripts, tools, sources, tests, vendored code or unpublished documentation.
+ * checkout's scripts, tools, sources, tests, vendored code or unpublished documentation, by path or as an ADR's number.
  */
 function checkCheckoutPaths(shown:String, text:String, failures:Array<String>):Void {
 	var checkout =
-		~/scripts[\/\\]haxeon|scripts\/[a-z0-9-]+\.(sh|py|ps1|cmd)|\bvendor\/|docs\/(design|internals|reports|adr)\/|\btests\/(integration|programs|runtime|tooling|native|fixtures|compiler)\/|\bsrc\/(compiler|tools|build|editor)\/|\.tools\/|\bout\/(sdk|tools)\//;
+		~/\bADR[ -]?[0-9]{4}|scripts[\/\\]haxeon|scripts\/[a-z0-9-]+\.(sh|py|ps1|cmd)|\bvendor\/|docs\/(design|internals|reports|adr)\/|\btests\/(integration|programs|runtime|tooling|native|fixtures|compiler)\/|\bsrc\/(compiler|tools|build|editor)\/|\.tools\/|\bout\/(sdk|tools)\//;
 	var lines = text.split("\n");
 	for (index in 0...lines.length)
 		if (checkout.match(lines[index]))

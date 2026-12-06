@@ -27,7 +27,7 @@ once, when `toString` is called. Haxe's `StringBuf` is the same buffer under Hax
 
 ## Positions in text
 
-A position in a text is a `std.text.TextIndex`, never an `Int` (ADR 0012): it is always
+A position in a text is a `std.text.TextIndex`, never an `Int`: it is always
 between two code points, its number is not offered, and it means something only in the text it came from.
 
 | Call | Answers |
@@ -117,7 +117,7 @@ function main():Int {
 
 Each answers a `Result`. Its `ParseError` says why the text is not a number: `Empty`, `Invalid(at)` for the first
 character that cannot be where it is (a space, a trailing unit as in `"2.5px"`), or `OutOfRange` for a value beyond the
-32-bit range or too large to be finite. `at` is a `TextIndex` into the text read, as every position is (ADR 0012):
+32-bit range or too large to be finite. `at` is a `TextIndex` into the text read, as every position is:
 `text.slice(text.startIndex(), at).codePointCount()` is its column. Haxe's `Std.parseInt` and `Std.parseFloat` stay lenient: they read the number a
 text starts with, after spaces, and answer null or NaN when there is none.
 

@@ -752,8 +752,8 @@ haxeon ffi audit \
 
 ## Checking the direct-call rule
 
-A native call is a direct call when its signature follows one rule
-([ADR 0017](../adr/0017-typed-native-calls.md), decision 2): scalars, pointers
+A native call is a direct call when its signature follows one rule:
+scalars, pointers
 and handles; bytes and UTF-8 as a pointer; an aggregate result through an
 out-pointer; and a callback with a pointer that carries its closure, beside a
 `user_data` pointer of the function's. A record passed or returned by value,

@@ -34,7 +34,7 @@ zero, a value beyond the `Int` range giving the nearest bound and NaN giving 0. 
 ## Int64
 
 `Int64` is a 64-bit integer with the same operators as `Int` (`/` divides whole numbers), wrapping on overflow. An `Int`
-becomes one where an `Int64` is expected, and a literal beyond the 32-bit range is one ([ADR 0019](../adr/0019-int64-primitive.md)):
+becomes one where an `Int64` is expected, and a literal beyond the 32-bit range is one:
 `var big = 5000000000;`. The other way is said: `value.toInt()` keeps the low 32 bits, `value.toFloat()` is exact below
 2^53. `std.text.Numbers.parseInt64` reads one from text, as `parseInt` does an `Int`.
 

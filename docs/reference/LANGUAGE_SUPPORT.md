@@ -7,7 +7,7 @@
 | Syntax and types | Classes, interfaces, enums, abstracts, generics and pattern matching are in the subset below. See [Not yet supported](#not-yet-supported) for differences in typing, structure conversion and array access. |
 | Standard library and `sys` | See the supported operations below and the [standard library gaps](#not-yet-supported). Compile the modules you use for the intended output. |
 | Metadata and macros | Supported metadata includes `@:nullSafety`, `@:allow` and `@:hlNative`. See [Haxe command lines](cli/build-run.md#filehxml) for the supported `nullSafety` option and macro restrictions. |
-| Conditional compilation | Use `#if` with a define passed as `-D` or through the project's [`defines` setting](MANIFEST.md#settings). Check the branch for each target. A declaration that exists on some targets only is marked `@:only(hl, wasm32)`: on other targets it is left out, and a use of it says where it is available ([ADR 0021](../adr/0021-target-only-declarations.md)). |
+| Conditional compilation | Use `#if` with a define passed as `-D` or through the project's [`defines` setting](MANIFEST.md#settings). Check the branch for each target. A declaration that exists on some targets only is marked `@:only(hl, wasm32)`: on other targets it is left out, and a use of it says where it is available. |
 | Platform APIs and externs | Check target-specific imports against the output you build. See [HashLink bindings](#source-declared-hashlink-bindings), [C header import](#c-header-import) and [WebAssembly](WASM_BACKEND.md). |
 
 ## Supported language features
@@ -63,7 +63,7 @@ The current subset includes:
   `Circle` where a function returning its enum is expected or where it is the one case of that name in sight
   (`[1.0, 2.0].map(Circle)`, `result.mapErr(ConfigError.Unreadable)`). A generic enum's case takes its type arguments
   from the expected function type.
-- A function-typed parameter does not outlive the call unless it is marked `@:escaping` (ADR 0015):
+- A function-typed parameter does not outlive the call unless it is marked `@:escaping`:
   `function onChange(@:escaping listener:Int->Void)`. Error `E1034` names each one a body keeps without the mark (stored,
   returned, captured by a closure that may outlive the call, or passed to a parameter that keeps it), with a fix that
   marks it. Calling it, comparing it with null, passing it to
@@ -533,8 +533,7 @@ Where Haxeon differs from Haxe's checker:
   does not have yet.
 - Operator overloading on abstracts (`@:op(A + B)`, `@:op(-A)`, `@:op(A += B)`): an abstract's `@:op` functions are not
   used for its operators, so a vector, unit or matrix type is written with methods (`a.add(b)`). It
-  waits for demand from ported code or the packages' math types; `std` takes spans of time as `Float` seconds meanwhile
-  (ADR 0007 section 12).
+  waits for demand from ported code or the packages' math types; `std` takes spans of time as `Float` seconds meanwhile.
 - `@:structInit` classes: an object literal where such a class is expected (`var style:LayoutStyle = {childGap: 12};`)
   is a type mismatch.
 - A method whose return type would be inferred from `++field` (`function next() return ++i;`): `E1020`. Declare the
