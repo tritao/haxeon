@@ -48,8 +48,8 @@ class InputFiles {
 			resolved = true;
 			if (FileObservation.isRecording()) {
 				for (argument in Sys.args())
-					if (StringTools.startsWith(argument, FLAG))
-						target = argument.substr(FLAG.length);
+					if (argument.startsWith(FLAG))
+						target = argument.removePrefix(FLAG);
 				on = true;
 				entries = [];
 				noted = [];

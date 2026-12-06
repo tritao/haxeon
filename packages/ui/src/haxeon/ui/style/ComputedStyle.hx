@@ -551,7 +551,8 @@ class StyleSource {
 	internal static function codeOf(source:Null<StyleSource>):Int {
 		if (source == null) return 1;
 		if (source.id < 0) {
-			var content = source.stylesheet.length + ":" + source.stylesheet + source.selector.length + ":"
+			// Each text after its byte length, so no two sources share a key.
+			var content = source.stylesheet.byteLength() + ":" + source.stylesheet + source.selector.byteLength() + ":"
 				+ source.selector + source.rule + ":" + source.layer;
 			var found = byContent.get(content);
 			if (found == null) {

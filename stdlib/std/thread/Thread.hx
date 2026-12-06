@@ -39,7 +39,7 @@ class Thread<T> {
 	 * work (`ThreadUrgency`); without it, the system schedules it as it does any thread.
 	 */
 	public static function spawn<T>(name:String, @:escaping run:Void->T, ?urgency:ThreadUrgency):Thread<T> {
-		if (name == null || name.length == 0 || run == null)
+		if (name == null || name.isEmpty() || run == null)
 			throw new Exception("std.thread.Thread.spawn takes a name and a function");
 		var thread = new Thread<T>(name, run, urgency);
 		thread.exited = nativeThreadSpawn(thread.body);

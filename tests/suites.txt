@@ -62,6 +62,8 @@ haxe-command-line                ci          -- scripts/haxeon tests/integration
 # The project CLI as a user meets it: create, doctor, platforms, host and wasm32 builds, run, Android assets without a toolchain.
 # CI runs it on Windows as a step of its own, where scripts/test.sh does not run.
 haxeon-cli                       ci          -- scripts/haxeon tests/integration/test-haxeon-cli.hx
+# haxeon heap allocations: an allocation census ranked by site and type, and a compiler's by phase.
+heap-allocations                 ci          -- scripts/haxeon tests/integration/test-heap-allocations.hx
 # haxeon check, test and clean on a project.
 project-verbs                    ci          -- scripts/haxeon tests/integration/test-project-verbs.hx
 # haxeon.toml and haxeon.json: init writes TOML, migrate converts JSON, both in one directory are refused, add keeps comments.
@@ -73,7 +75,7 @@ haxeon-doc                       ci          -- bash tests/integration/test-haxe
 internal-visibility              ci          -- bash tests/integration/test-internal-visibility.sh
 # ADR 0012: std, the UI and the editor read text through TextIndex, views and searches, not integer positions. Storage reads
 # offsets by design, and StringMethods keeps the Haxe integer methods until step 5.
-integer-text                     ci          -- scripts/haxeon lint --only integer-text $(find stdlib/std packages/ui/src packages/editor/src -name '*.hx' | grep -v 'std/text/Storage.hx\|std/builtin/StringMethods.hx' | sort)
+integer-text                     ci          -- scripts/haxeon tests/integration/test-integer-text.hx
 project-templates                ci          -- scripts/haxeon tests/integration/test-project-templates.hx
 vscode-debug                     ci          -- bash tests/integration/test-vscode-debug.sh
 # The guides (docs/guides/README.md): each code block is in the guide's example project, no guide or reference page links
