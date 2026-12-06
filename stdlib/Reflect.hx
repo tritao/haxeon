@@ -47,12 +47,12 @@ function reflectCompare(left:Dynamic, right:Dynamic):Int {
 		var order = Reflect.compare(leftText, rightText);
 		return order < 0 ? -1 : order > 0 ? 1 : 0;
 	}
-	if ((left is Int) && (right is Int)) {
-		var leftValue:Int = left, rightValue:Int = right;
-		return leftValue == rightValue ? 0 : leftValue > rightValue ? 1 : -1;
+	if (isInteger(left) && isInteger(right)) {
+		var order = haxe.Int64.compare(integerValue(left), integerValue(right));
+		return order == 0 ? 0 : order > 0 ? 1 : -1;
 	}
-	var leftNumber = (left is Int) || (left is Float),
-		rightNumber = (right is Int) || (right is Float);
+	var leftNumber = isInteger(left) || (left is Float),
+		rightNumber = isInteger(right) || (right is Float);
 	if (leftNumber || rightNumber) {
 		if (!leftNumber || !rightNumber)
 			return DynamicOrder.INVALID;
@@ -69,12 +69,23 @@ function reflectCompare(left:Dynamic, right:Dynamic):Int {
 	return left == right ? 0 : 1;
 }
 
-/** A boxed Int or Float as a Float; Wasm boxes keep the two kinds apart. */
-function numberValue(value:Dynamic):Float {
+/** Whether `value` is a boxed Int or Int64, which compare with each other exactly. */
+function isInteger(value:Dynamic):Bool
+	return (value is Int) || (value is haxe.Int64);
+
+/** A boxed Int or Int64 as an Int64. */
+function integerValue(value:Dynamic):haxe.Int64 {
 	if (value is Int) {
 		var integer:Int = value;
 		return integer;
 	}
+	return value;
+}
+
+/** A boxed Int, Int64 or Float as a Float; Wasm boxes keep the kinds apart. */
+function numberValue(value:Dynamic):Float {
+	if (isInteger(value))
+		return haxe.Int64.toFloat(integerValue(value));
 	return value;
 }
 

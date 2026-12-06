@@ -171,6 +171,9 @@ class WasmLinearRuntime {
 					Return
 				]));
 			case "__std_int_dynamic": addDynamicInt(module, name);
+			case "__box_sized_i8" | "__box_sized_u8" | "__box_sized_i16" | "__box_sized_u16":
+				addSizedBox(module, name, allocator, false);
+			case "__box_sized_u32": addSizedBox(module, name, allocator, true);
 			case "__reflect_is_object": addDynamicIsObject(module, name, program);
 			case "__std_string":
 				if (context.enumStringDescriptors != null && context.enumStringDescriptors.hasPayload
@@ -2294,6 +2297,33 @@ class WasmLinearRuntime {
 			builder.return_();
 		});
 		builder.emit(Unreachable);
+		return module.addFunction(builder.finish());
+	}
+
+	/**
+	 * A sized integer held in an Int, as a Dynamic (`IrInstructions.toDynSized`): on wasm32 a box of its compute type, an Int,
+	 * or for a `UInt32` (`unsigned`) the Int64 that holds its value. A box of each width waits for type tests that can name one
+	 * (ADR 0024 step 6, third slice); until then no operation tells the two apart.
+	 */
+	static function addSizedBox(module:WasmModule, name:String, allocator:Int, unsigned:Bool):Int {
+		var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [I32]}),
+			value = builder.parameter("value", 0),
+			box = builder.local("box", I32);
+		builder.i32Const(unsigned ? WasmLayout.DYN_I64_SIZE : WasmLayout.DYN_I32_SIZE);
+		builder.call(builder.functionRef(allocator));
+		builder.localSet(box);
+		builder.localGet(box);
+		builder.i32Const(module.runtimeTypeId(unsigned ? I64 : I32));
+		builder.emit(I32Store(0));
+		builder.localGet(box);
+		builder.localGet(value);
+		if (unsigned) {
+			builder.emit(I64ExtendI32U);
+			builder.emit(I64Store(WasmLayout.DYN_PAYLOAD_OFFSET));
+		} else
+			builder.emit(I32Store(WasmLayout.DYN_PAYLOAD_OFFSET));
+		builder.localGet(box);
+		builder.return_();
 		return module.addFunction(builder.finish());
 	}
 
@@ -4565,36 +4595,45 @@ class WasmLinearRuntime {
 		}
 	}
 
+	/**
+	 * Boxes of two different number types are equal when their values are: two integers (an Int and an Int64) exactly, an
+	 * integer and a Float as doubles, as Dynamic comparison does in Haxe.
+	 */
 	static function appendMixedNumberEqual(module:WasmModule, builder:WasmFunctionBuilder, left:WasmLocalRef,
 			right:WasmLocalRef, leftType:WasmLocalRef,
 			rightType:WasmLocalRef, result:WasmLocalRef):Void {
-		for (intOnLeft in [true, false]) {
+		var pairs:Array<Array<IrType>> = [[I32, I64], [I64, I32], [I32, F64], [F64, I32], [I64, F64], [F64, I64]];
+		for (pair in pairs) {
+			var integers = !pair[0].match(F64) && !pair[1].match(F64);
 			builder.localGet(leftType);
-			builder.i32Const(module.runtimeTypeId(intOnLeft ? I32 : F64));
+			builder.i32Const(module.runtimeTypeId(pair[0]));
 			builder.emit(I32Eq);
 			builder.localGet(rightType);
-			builder.i32Const(module.runtimeTypeId(intOnLeft ? F64 : I32));
+			builder.i32Const(module.runtimeTypeId(pair[1]));
 			builder.emit(I32Eq);
 			builder.emit(I32And);
 			builder.if_(builder -> {
-				builder.localGet(left);
-				if (intOnLeft) {
-					builder.emit(I32Load(WasmLayout.DYN_PAYLOAD_OFFSET));
-					builder.emit(F64ConvertI32S);
-				} else
-					builder.emit(F64Load(WasmLayout.DYN_PAYLOAD_OFFSET));
-				builder.localGet(right);
-				if (intOnLeft)
-					builder.emit(F64Load(WasmLayout.DYN_PAYLOAD_OFFSET));
-				else {
-					builder.emit(I32Load(WasmLayout.DYN_PAYLOAD_OFFSET));
-					builder.emit(F64ConvertI32S);
+				for (side in [{box: left, type: pair[0]}, {box: right, type: pair[1]}]) {
+					builder.localGet(side.box);
+					for (instruction in numberPayload(side.type, integers))
+						builder.emit(instruction);
 				}
-				builder.emit(F64Eq);
+				builder.emit(integers ? I64Eq : F64Eq);
 				builder.localSet(result);
 			});
 		}
 	}
+
+	/** The payload of a number box of `type` (I32, I64 or F64) on the stack's box address, as an i64 or as an f64. */
+	static function numberPayload(type:IrType, asInteger:Bool):Array<WasmInstruction>
+		return switch type {
+			case I32: [I32Load(WasmLayout.DYN_PAYLOAD_OFFSET), asInteger ? I64ExtendI32S : F64ConvertI32S];
+			case I64: asInteger ? [I64Load(WasmLayout.DYN_PAYLOAD_OFFSET)] : [
+				I64Load(WasmLayout.DYN_PAYLOAD_OFFSET),
+				F64ConvertI64S
+			];
+			default: [F64Load(WasmLayout.DYN_PAYLOAD_OFFSET)];
+		};
 
 	static function requiredStringOffset(strings:Map<String, Int>, value:String):Int {
 		var offset = strings.get(value);

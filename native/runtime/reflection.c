@@ -95,6 +95,16 @@ static hl_field_lookup *reflect_split_field(vdynamic *object, const uchar *name,
 
 /* Stores `value`, not null, into the field `field` of `object`, converted to the field's type. */
 static void reflect_store(vdynamic *object, int field, vdynamic *value) {
+	/* A sized integer's box stores the value it holds: a byte or a short as the Int it is, a UInt32 as the Int64 that
+	   holds it, since its Int does not. */
+	int64 sized;
+	if (hl_flavored_value(&value->v, value->t, &sized)) {
+		if (value->t->kind == HI32)
+			hl_dyn_seti64(object, field, sized);
+		else
+			hl_dyn_seti(object, field, &hlt_i32, (int)sized);
+		return;
+	}
 	switch (value->t->kind) {
 	case HUI8:
 	case HUI16:

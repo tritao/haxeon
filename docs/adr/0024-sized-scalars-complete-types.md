@@ -16,8 +16,12 @@ types, captured variables and `Null<T>`; a boxed one compares by value with any 
 sized field reads and writes as its value through reflection and `Dynamic` on every target: on HashLink its declared type
 is a flavored scalar (a signed `ui8` or `ui16`, an unsigned `i32`), which the runtime boxes, converts and prints as the
 value its bits hold. Step 6's first slice is implemented: a function's result and a structure's field keep the width, so
-a result through a dynamic call or a closure, and a structure's field, box as the value too; a `Null` sized scalar keeps
-it only once boxes have a width (the second slice). Step 5 is implemented: every sized scalar is an array kind of its own width on every
+a result through a dynamic call or a closure, and a structure's field, box as the value too. Its second slice is
+implemented on HashLink and HL/C: a box keeps the width (the runtime's flavored per-width types), `Null<UInt32>`
+included, and compares, tests equal and takes part in arithmetic by value; a byte or short box is an `Int` and a
+`Float`, a `UInt32` box an `Int64` only. On Wasm a box holds the compute type (an Int, or the Int64 of a `UInt32`) until
+type tests can name a width (the third slice); an Int64 box compares and tests equal by value with Int and Float boxes
+on every target. `Float32` and `UInt64` boxes, and `Null` of the other narrow types, are still open. Step 5 is implemented: every sized scalar is an array kind of its own width on every
 target (decision 7), and an element reads back with its sign; a type parameter, a generic class's field and the
 standard library's generic methods hold one at its width; a map's keys and values may be sized scalars; and an array of
 them nests in arrays and maps and comes back from `Dynamic` checked against its own element type. An

@@ -2423,10 +2423,7 @@ class IrGenerator {
 			case TToDynamic(value): switch value.expression {
 					case TNullLiteral: builder.constNull(Dyn);
 					default:
-						var lowered = lowerExpression(value, builder, localTypes);
-						// A sized value boxes from its width, not its register's type (ADR 0024 step 6).
-						value.type.match(TNullable(TNativeScalar("u32"))) ? boxNullableUnsigned(lowered, builder,
-							localTypes) : IrInstructions.toDynSized(builder, lowered, lowerArrayElement(value.type));
+						boxTyped(value.type, lowerExpression(value, builder, localTypes), builder, localTypes);
 				}
 			case TEnumDynamicBox(value, enumType):
 				builder.intrinsic(compiler.ir.model.Ir.IrIntrinsic.EnumDynamicBox(lowerType(enumType)),
@@ -2818,6 +2815,9 @@ class IrGenerator {
 				}, expression.type)): wrapNarrow(lowerExpression(new TypedExpression(TCast(value), TInt,
 					expression.span), builder, localTypes),
 					expression.type, builder);
+			// A sized value cast to Dynamic boxes from its width, as an implicit conversion does.
+			case TCast(value) if (lowerType(expression.type).match(Dyn) && boxesByWidth(value.type)):
+				boxTyped(value.type, lowerExpression(value, builder, localTypes), builder, localTypes);
 			case TCast(value), TAbiCast(value):
 				var source = lowerExpression(value, builder, localTypes),
 					target = lowerType(expression.type);
@@ -3176,7 +3176,7 @@ class IrGenerator {
 						builder.call("__reflect_set_field", [
 							builder.load(objectName, IrType.Dyn),
 							builder.constString(field.name),
-							builder.toDyn(fieldValue)
+							boxTyped(field.value.type, fieldValue, builder, localTypes)
 						], Void);
 					}
 					builder.load(objectName, IrType.Dyn);
@@ -3192,7 +3192,7 @@ class IrGenerator {
 						builder.call('${StdlibNames.DYNAMIC_OBJECT}.initialize', [
 							builder.load(objectName, objectType),
 							builder.constString(field.name),
-							builder.toDyn(fieldValue)
+							boxTyped(field.value.type, fieldValue, builder, localTypes)
 						], Void);
 					}
 					builder.toDyn(builder.load(objectName, objectType));
@@ -4642,6 +4642,20 @@ class IrGenerator {
 			default: null;
 		};
 	}
+
+	/**
+	 * `lowered`, the value of an expression of type `type`, as a Dynamic. A sized value boxes from its width, not its
+	 * register's type (ADR 0024 step 6).
+	 */
+	function boxTyped(type:CompilerType, lowered:IrValue, builder:IrLocalsBuilder,
+			localTypes:Map<String, IrType>):IrValue
+		return type.match(TNullable(TNativeScalar("u32"))) ? boxNullableUnsigned(lowered, builder,
+			localTypes) : IrInstructions.toDynSized(builder, lowered, lowerArrayElement(type));
+
+	/** Whether a value of `type` boxes differently from its register's type: a sized scalar, or a `Null<UInt32>`. */
+	function boxesByWidth(type:CompilerType):Bool
+		return type.match(TNullable(TNativeScalar("u32")))
+			|| lowerArrayElement(type).match(I8 | U8 | I16 | U16 | U32 | U64);
 
 	function isUnsigned32(type:CompilerType):Bool
 		return switch type {

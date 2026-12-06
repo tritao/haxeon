@@ -412,6 +412,10 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				arguments: [Dyn, TypeRef],
 				result: Bool
 			});
+		// The adapters box sized results and arguments by width; this stage runs after the assembler declared the
+		// natives the program's own calls need.
+		if (generated.length > 0)
+			IrInstructions.declareSizedBoxes(program.natives);
 		return result;
 	}
 

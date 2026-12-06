@@ -73,6 +73,8 @@ class WasmScalarClosureEscapes {
 				pass.generatedFunctions.push(fn);
 		}
 		result.natives = program.natives.concat(pass.generatedNatives);
+		if (pass.boxesSized)
+			IrInstructions.declareSizedBoxes(result.natives);
 		result.cNatives = program.cNatives;
 		var hasTypeTest = false;
 		for (native in result.natives)
@@ -162,7 +164,12 @@ class WasmScalarClosureEscapes {
 			default: false;
 		};
 
+	/** Whether a generated function boxes a sized result, which needs the sized box functions declared. */
+	var boxesSized = false;
+
 	function toDynamic(builder:IrBuilder, value:IrValue, type:IrType):IrValue {
+		if (IrTypeTools.isIntegerStorage(type))
+			boxesSized = true;
 		switch type {
 			case EnumTag(name):
 				return builder.intrinsic(EnumTagBox(EnumTag(name)), [value], Dyn);

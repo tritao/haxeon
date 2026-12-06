@@ -218,6 +218,8 @@ class WasmLinearClosureAdapters {
 		}
 		var arities = [for (arity in byArity.keys()) arity];
 		arities.sort((left, right) -> left - right);
+		if (adapters.boxesSized)
+			IrInstructions.declareSizedBoxes(program.natives);
 		program.functions.push(adapters.signatureQuery());
 		adapters.rewriteSignatureChecks();
 		program.functions.push(adapters.arityQuery(arities, byArity));
@@ -404,6 +406,9 @@ class WasmLinearClosureAdapters {
 	}
 
 	/** Unboxes the arguments to the source signature, calls the closure at it and boxes the result (null for Void). */
+	/** Whether an invoker boxes a sized result, which needs the sized box functions declared. */
+	var boxesSized = false;
+
 	function invoker(sourceType:IrType):IrFunction {
 		var builder = new IrBuilder(),
 			original = builder.argument("closure", Dyn),
@@ -418,7 +423,10 @@ class WasmLinearClosureAdapters {
 					unbox(builder, boxed[index], sourceArguments[index])
 			],
 			sourceResult = result(sourceType),
+			sized = IrTypeTools.isIntegerStorage(sourceResult),
 			value = builder.callClosure(callee, converted, sourceResult);
+		if (sized)
+			boxesSized = true;
 		builder.returnValue(isVoid(sourceResult) ? builder.constNull(Dyn) : IrTypeTools.isIntegerStorage(sourceResult)
 			? IrInstructions.toDynSized(builder, value, sourceResult) : convert(builder, value, Dyn));
 		return builder.finish(invokerName(signatureId(sourceType)), Dyn,

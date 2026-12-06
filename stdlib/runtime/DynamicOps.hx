@@ -100,11 +100,15 @@ class DynamicOps {
 	static function bothInts(left:Dynamic, right:Dynamic):Bool
 		return (left is Int) && (right is Int);
 
-	/** A boxed Int or Float as a Float. */
+	/** A boxed Int, Int64 or Float as a Float. */
 	static function number(value:Dynamic):Float {
 		if (value is Int) {
 			var integer:Int = value;
 			return integer;
+		}
+		if (value is haxe.Int64) {
+			var wide:haxe.Int64 = value;
+			return haxe.Int64.toFloat(wide);
 		}
 		if (value is Float) {
 			var float:Float = value;
@@ -113,11 +117,15 @@ class DynamicOps {
 		throw "Arithmetic on a Dynamic value that is not a number";
 	}
 
-	/** A boxed Int, or a Float truncated to one, as an Int. */
+	/** A boxed Int, the low 32 bits of a boxed Int64, or a Float truncated to an Int. */
 	static function integer(value:Dynamic):Int {
 		if (value is Int) {
 			var integer:Int = value;
 			return integer;
+		}
+		if (value is haxe.Int64) {
+			var wide:haxe.Int64 = value;
+			return haxe.Int64.toInt(wide);
 		}
 		return Std.int(number(value));
 	}

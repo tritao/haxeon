@@ -904,6 +904,7 @@ class WasmGcModuleBuilder {
 				"__math_max", "__math_atan2",
 				"__math_fmod", "__math_round", "__math_exp", "__math_log",
 				"__math_is_finite", "__math_is_nan",
+				"__box_sized_i8", "__box_sized_u8", "__box_sized_i16", "__box_sized_u16", "__box_sized_u32",
 				"__std_int_f64", "__std_int_dynamic", "__std_string", "__std_is_of_type", "__std_is_exact_type",
 				"__exception_matches",
 				"__closure_is_of_type", "__reflect_is_object", "__dynamic_equal", "__dynamic_object_type_id",

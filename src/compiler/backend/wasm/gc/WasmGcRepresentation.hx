@@ -1,5 +1,6 @@
 package compiler.backend.wasm.gc;
 
+import compiler.ir.model.IrInstructionBuilder.IrInstructions;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrBody;
 import compiler.core.InternalError;
@@ -1063,35 +1064,47 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		return instructions;
 	}
 
-	/** A boxed Int equals a boxed Float of the same value, as Dynamic comparison does in Haxe. */
+	/**
+	 * Boxes of two different number types are equal when their values are: two integers (an Int and an Int64) exactly, an
+	 * integer and a Float as doubles, as Dynamic comparison does in Haxe.
+	 */
 	function mixedNumberEqual(output:Int, leftLocal:Int, rightLocal:Int):Array<WasmInstruction> {
-		var intBox = plan.boxedPrimitiveType(I32),
-			floatBox = plan.boxedPrimitiveType(F64),
+		var pairs:Array<Array<IrType>> = [[I32, I64], [I64, I32], [I32, F64], [F64, I32], [I64, F64], [F64, I64]],
 			instructions:Array<WasmInstruction> = [];
-		for (intOnLeft in [true, false]) {
-			var intLocal = intOnLeft ? leftLocal : rightLocal,
-				floatLocal = intOnLeft ? rightLocal : leftLocal;
+		for (pair in pairs) {
+			var integers = !pair[0].match(F64) && !pair[1].match(F64),
+				leftBox = plan.boxedPrimitiveType(pair[0]),
+				rightBox = plan.boxedPrimitiveType(pair[1]);
 			instructions = instructions.concat([
-				LocalGet(intLocal),
-				RefTest({nullable: false, heap: Type(intBox)}),
-				LocalGet(floatLocal),
-				RefTest({nullable: false, heap: Type(floatBox)}),
+				LocalGet(leftLocal),
+				RefTest({nullable: false, heap: Type(leftBox)}),
+				LocalGet(rightLocal),
+				RefTest({nullable: false, heap: Type(rightBox)}),
 				I32And,
 				If(null),
-				LocalGet(intLocal),
-				RefCast({nullable: false, heap: Type(intBox)}),
-				StructGet(intBox, 0),
-				F64ConvertI32S,
-				LocalGet(floatLocal),
-				RefCast({nullable: false, heap: Type(floatBox)}),
-				StructGet(floatBox, 0),
-				F64Eq,
+				LocalGet(leftLocal),
+				RefCast({nullable: false, heap: Type(leftBox)}),
+				StructGet(leftBox, 0)
+			]).concat(numberAs(pair[0], integers)).concat([
+				LocalGet(rightLocal),
+				RefCast({nullable: false, heap: Type(rightBox)}),
+				StructGet(rightBox, 0)
+			]).concat(numberAs(pair[1], integers)).concat([
+				integers ? I64Eq : F64Eq,
 				LocalSet(output),
 				End
 			]);
 		}
 		return instructions;
 	}
+
+	/** Converts a box payload of `type` (I32, I64 or F64) on the stack to an i64, or to an f64. */
+	static function numberAs(type:IrType, asInteger:Bool):Array<WasmInstruction>
+		return switch type {
+			case I32: [asInteger ? I64ExtendI32S : F64ConvertI32S];
+			case I64: asInteger ? [] : [F64ConvertI64S];
+			default: [];
+		};
 
 	/** Two values of the same enum are equal when they are the same constructor and it takes no arguments. */
 	function nullaryEnumEqual(output:Int, leftLocal:Int, rightLocal:Int):Array<WasmInstruction> {
@@ -2722,6 +2735,18 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			}) || argumentLocals.length != 1)
 				throw new InternalError("Invalid Wasm GC Std.int(Float) signature");
 			return [LocalGet(argumentLocals[0]), I32FromF64, LocalSet(outputLocal)];
+		}
+		// A sized integer held in an Int, as a Dynamic (`IrInstructions.toDynSized`): a box of its compute type, or for a UInt32
+		// the Int64 that holds its value. A box of each width waits for type tests that can name one (ADR 0024 step 6).
+		if (StringTools.startsWith(name, IrInstructions.SIZED_BOX_PREFIX)) {
+			if (arguments.length != 1 || argumentLocals.length != 1 || !arguments[0].type.match(I32))
+				throw new InternalError('Invalid Wasm GC $name signature');
+			if (name != IrInstructions.SIZED_BOX_PREFIX + "u32")
+				return toDynamic(arguments[0], outputLocal, argumentLocals[0]);
+			var wide = allocateLocal(valueType(I64));
+			return [LocalGet(argumentLocals[0]), I64ExtendI32U,
+				LocalSet(wide)].concat(requireHandled(toDynamic(new IrValue(-1,
+				"sized-box", I64), outputLocal, wide)));
 		}
 		if (name == "__std_int_dynamic") {
 			if ((switch (output.type) {

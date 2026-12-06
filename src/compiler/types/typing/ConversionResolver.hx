@@ -297,7 +297,8 @@ class ConversionResolver {
 					code);
 			default:
 		}
-		// A Null<UInt32> boxes as null or the Int64 that holds its value, as a UInt32 does (IR generation makes the box).
+		// A Null<UInt32> boxes as null or a UInt32 box, as a UInt32 does (IR generation makes the box): its Nullable(Int) holds
+		// the bits, which a box of Int would read signed.
 		if (value.type.match(TNullable(TNativeScalar("u32"))) && TypeRelations.equals(expected, TDynamic))
 			return new TypedExpression(TToDynamic(value), expected, value.span);
 		return switch session.relations.conversion(value.type, expected) {
@@ -329,10 +330,6 @@ class ConversionResolver {
 				adaptFunction(value, expected, value.span);
 			case AbstractCast:
 				abstractCast(value, expected, context, position, code);
-			// A boxed UInt32 is the Int64 that holds its value, as Dynamic holds a sized integer's compute type (ADR 0024).
-			case ToDynamic if (value.type.match(TNativeScalar("u32"))):
-				new TypedExpression(TToDynamic(new TypedExpression(TCast(value), TInt64, value.span)), expected,
-					value.span);
 			case ToDynamic:
 				// A dynamic box stores a pointer, not an inline copy. Own a value-class payload before boxing it.
 				var owned = ValueCopy.bind(session, value, value.type), enumType = EnumDynamicBox.enumType(value.type);

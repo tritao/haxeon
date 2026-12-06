@@ -1,5 +1,6 @@
 package compiler.ir.pipeline;
 
+import compiler.ir.model.IrInstructionBuilder.IrInstructions;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.model.IrArrayNatives;
@@ -868,6 +869,7 @@ class IrProgramAssembler {
 			needsExactTypeTestRuntime = false,
 			needsObjectExactTypeTest = false,
 			needsDynamicEquality = false,
+			needsSizedBoxes = false,
 			needsDynamicObjectTypeId = false,
 			mapRuntimeNames:Map<String, Bool> = [];
 		program.prunedFunctions = removedByPrune;
@@ -901,6 +903,8 @@ class IrProgramAssembler {
 				needsClosureTypeTestRuntime = true;
 			if (flags & IrRuntimeNeeds.DYNAMIC_EQUALITY != 0)
 				needsDynamicEquality = true;
+			if (flags & IrRuntimeNeeds.SIZED_BOX != 0)
+				needsSizedBoxes = true;
 			if (flags & IrRuntimeNeeds.DYNAMIC_OBJECT_TYPE_ID != 0)
 				needsDynamicObjectTypeId = true;
 			if (flags & IrRuntimeNeeds.EXACT_TYPE_TEST != 0)
@@ -970,6 +974,9 @@ class IrProgramAssembler {
 				arguments: [Dyn, Dyn],
 				result: Bool
 			});
+		// A sized integer boxes with its width (`IrInstructions.toDynSized`).
+		if (needsSizedBoxes)
+			IrInstructions.declareSizedBoxes(program.natives);
 		if (needsDynamicObjectTypeId && !hasNative(natives, "__dynamic_object_type_id"))
 			program.natives.push({
 				name: "__dynamic_object_type_id",
@@ -1447,6 +1454,7 @@ class IrRuntimeNeeds {
 	public static inline final STRING = 8192;
 	public static inline final UNREACHABLE = 16384;
 	public static inline final C_NATIVES = 32768;
+	public static inline final SIZED_BOX = 65536;
 
 	public var flags(default, null) = 0;
 	public final fastPaths:Array<String> = [];
@@ -1512,6 +1520,8 @@ class IrRuntimeNeeds {
 							flags |= DYNAMIC_OBJECT_TYPE_ID;
 						if (name == "__std_is_exact_type")
 							flags |= EXACT_TYPE_TEST;
+						if (StringTools.startsWith(name, IrInstructions.SIZED_BOX_PREFIX))
+							flags |= SIZED_BOX;
 						if (name == IrExactTypeFacts.TEST)
 							flags |= OBJECT_EXACT_TYPE_TEST;
 						if (name == IrArrayFactory.NAME || StringTools.startsWith(name, "__array_"))
