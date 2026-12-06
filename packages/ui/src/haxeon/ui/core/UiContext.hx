@@ -138,6 +138,17 @@ class UiContext implements Disposable {
 	var accessibilityBridge:Null<AccessibilityBridge>;
 	var accessibilitySurface:Null<Surface>;
 	var decorationWindow:Null<WindowHandle>;
+
+	/**
+	 * The window's decoration regions as last sent, and as this frame places them: six numbers a region (x, y, width,
+	 * height in platform coordinates, kind, cursor), in tree order. They are sent only when they differ.
+	 */
+	final sentDecorations:Array<Float> = [];
+
+	final frameDecorations:Array<Float> = [];
+
+	/** The decorated nodes of this frame, in tree order. */
+	final decorationOrder:Array<RenderNode> = [];
 	var decorationCapabilityChecked:Bool;
 	var decorationAvailable:Bool;
 	var cursorHandler:Null<UiCursorShape->Void>;
@@ -304,6 +315,7 @@ class UiContext implements Disposable {
 		if (window == null || !window.isValid()) throw "UI context requires a live NativeKit window";
 		if (decorationWindow != null) clearWindowDecorations();
 		decorationWindow = window;
+		sentDecorations.resize(0);
 		decorationCapabilityChecked = false;
 		decorationAvailable = false;
 		if (root != null) syncWindowDecorations();
@@ -314,6 +326,7 @@ class UiContext implements Disposable {
 		ensureLive();
 		if (decorationWindow != null) clearWindowDecorations();
 		decorationWindow = null;
+		sentDecorations.resize(0);
 	}
 
 	/**
@@ -1535,13 +1548,15 @@ class UiContext implements Disposable {
 		if (cursorHandler != null) cursorHandler(next);
 	}
 
+	/** Sends the window the regions this frame's decorated nodes cover, when they differ from those it has. */
 	function syncWindowDecorations():Void {
 		if (decorationWindow == null || !supportsWindowDecorations()) return;
-		var regions:Array<NativeWindowDecorationRegion> = [];
 		// The comparison keeps the decorated nodes; regions go in tree order, as the window resolves overlaps by it.
-		var decorated = [for (node in comparisonFrame.decorations) node];
-		decorated.sort(treeOrder);
-		for (node in decorated) {
+		decorationOrder.resize(0);
+		for (node in comparisonFrame.decorations) decorationOrder.push(node);
+		if (decorationOrder.length > 1) decorationOrder.sort(treeOrder);
+		frameDecorations.resize(0);
+		for (node in decorationOrder) {
 			if (!node.isDrawn()) continue;
 			var bounds = (cast node.resolved:ResolvedLayoutItem).clippedViewportBounds();
 			var left = bounds.x.max(0.0);
@@ -1549,19 +1564,40 @@ class UiContext implements Disposable {
 			var right = buildContext.viewportWidth.min(bounds.x + bounds.width);
 			var bottom = buildContext.viewportHeight.min(bounds.y + bounds.height);
 			if (right <= left || bottom <= top) continue;
-			var region = new NativeWindowDecorationRegion();
-			region.set_x(left * platformCoordinateScale);
-			region.set_y(top * platformCoordinateScale);
-			region.set_width((right - left) * platformCoordinateScale);
-			region.set_height((bottom - top) * platformCoordinateScale);
 			var kind:WindowDecorationRegionKind = cast node.windowDecoration;
-			region.set_kind(kind);
-			region.set_cursor_shape(node.windowDecorationCursor == null
-				? NativeCursorShape.Arrow : node.windowDecorationCursor);
+			var cursor = node.windowDecorationCursor == null ? NativeCursorShape.Arrow : node.windowDecorationCursor;
+			frameDecorations.push(left * platformCoordinateScale);
+			frameDecorations.push(top * platformCoordinateScale);
+			frameDecorations.push((right - left) * platformCoordinateScale);
+			frameDecorations.push((bottom - top) * platformCoordinateScale);
+			frameDecorations.push((cast kind:Int));
+			frameDecorations.push((cast cursor:Int));
+		}
+		decorationOrder.resize(0);
+		if (sameDecorations()) return;
+		var regions:Array<NativeWindowDecorationRegion> = [];
+		var index = 0;
+		while (index < frameDecorations.length) {
+			var region = new NativeWindowDecorationRegion();
+			region.set_x(frameDecorations[index]);
+			region.set_y(frameDecorations[index + 1]);
+			region.set_width(frameDecorations[index + 2]);
+			region.set_height(frameDecorations[index + 3]);
+			region.set_kind(cast frameDecorations[index + 4].toInt());
+			region.set_cursor_shape(cast frameDecorations[index + 5].toInt());
 			regions.push(region);
+			index += 6;
 		}
 		var window:WindowHandle = cast decorationWindow;
 		NativeKit.nk_window_set_decoration_regions_checked(window, regions);
+		sentDecorations.resize(0);
+		for (value in frameDecorations) sentDecorations.push(value);
+	}
+
+	function sameDecorations():Bool {
+		if (frameDecorations.length != sentDecorations.length) return false;
+		for (index in 0...frameDecorations.length) if (frameDecorations[index] != sentDecorations[index]) return false;
+		return true;
 	}
 
 	/** Orders two nodes of one tree as a depth-first walk meets them. */

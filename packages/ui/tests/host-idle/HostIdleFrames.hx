@@ -90,7 +90,7 @@ class HostIdleFrames {
 	 * The allocations a frame that changes one binding may make: the cost every changing frame pays, whatever it builds,
 	 * which each cut lowers.
 	 */
-	static inline final CHANGING_BUDGET = 56;
+	static inline final CHANGING_BUDGET = 51;
 
 	/** Frames left out at the start, while the window settles and caches fill. */
 	static inline final WARM_UP = 60;
