@@ -1,5 +1,6 @@
 package compiler.hl;
 
+import compiler.hl.HlType.HlValueKind;
 import haxe.Exception;
 import haxe.io.Bytes;
 import haxe.io.BytesBuffer;
@@ -46,7 +47,10 @@ class HlStaticLink {
 	static inline final HPACKED = 22;
 	static inline final HENUMTAG = 24;
 	static inline final HLAST = 25;
+	static inline final HUI8 = 1;
+	static inline final HUI16 = 2;
 	static inline final HI32 = 3;
+	static inline final HI64 = 4;
 	static inline final HF64 = 6;
 	static inline final HBOOL = 7;
 	static inline final HBYTES = 8;
@@ -668,6 +672,15 @@ class HlStaticLink {
 	function readType(s:Section):{kind:Int, bytes:Bytes} {
 		var out = new Output(), kind = byte();
 		out.byte(kind);
+		// A flavored scalar (`HFLAVORED`): its storage kind, which the section's head names, then its value kind.
+		if (kind == HlValueKind.MARKER) {
+			kind = byte();
+			var value = byte();
+			checkFlavored(kind, value);
+			out.byte(kind);
+			out.byte(value);
+			return {kind: kind, bytes: out.bytes()};
+		}
 		switch kind {
 			case HFUN | HMETHOD:
 				var nargs = byte();
@@ -752,6 +765,10 @@ class HlStaticLink {
 
 	function skipType():Void {
 		var kind = byte();
+		if (kind == HlValueKind.MARKER) {
+			checkFlavored(byte(), byte());
+			return;
+		}
 		switch kind {
 			case HFUN | HMETHOD:
 				for (_ in 0...byte() + 1)
@@ -786,6 +803,15 @@ class HlStaticLink {
 					malformed("invalid type kind");
 		}
 	}
+
+	/**
+	 * A flavored scalar is a ui8 or ui16 holding a signed value, or an i32 or i64 holding an unsigned one, as the VM accepts
+	 * it.
+	 */
+	function checkFlavored(kind:Int, value:Int):Void
+		if (!((kind == HUI8 || kind == HUI16) && value == HlValueKind.Signed || (kind == HI32 || kind == HI64)
+			&& value == HlValueKind.Unsigned))
+			malformed("invalid flavored scalar type");
 
 	// ---- pass 3: code
 

@@ -31,6 +31,19 @@ class Circle implements Shape {
 		return "circle";
 }
 
+/** Fields whose storage holds another kind of value: an Int8 and an Int16 as ui8 and ui16, a UInt32 as i32 (flavored types). */
+class Widths {
+	public final small:Int8;
+	public final medium:Int16;
+	public final wide:UInt32;
+
+	public function new(small:Int8, medium:Int16, wide:UInt32) {
+		this.small = small;
+		this.medium = medium;
+		this.wide = wide;
+	}
+}
+
 class Shapes {
 	static var made = 0;
 
