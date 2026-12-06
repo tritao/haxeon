@@ -176,11 +176,11 @@ class StageCostMain {
 			if (index < leaves)
 				for (step in 0...4)
 					value = builder.add(value, builder.constInt(index + step));
-				else
-					for (call in 0...3)
-						value = builder.add(builder.call("bench.L" + ((index * 7 + call * 13) % leaves) + ".run",
-							[value], IrType.I32),
-							builder.constInt(call));
+			else
+				for (call in 0...3)
+					value = builder.add(builder.call("bench.L" + ((index * 7 + call * 13) % leaves) + ".run",
+						[value], IrType.I32),
+						builder.constInt(call));
 			builder.returnValue(value);
 			functions.push(new IrFunction((index < leaves ? "bench.L" : "bench.F") + index + ".run", builder.arguments,
 				IrType.I32,

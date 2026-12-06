@@ -562,7 +562,8 @@ class HaxeonCli {
 			missingRequired = reportPath("self-hosted compiler", Path.join([source, "bootstrap", "compiler.hl"]), true)
 				|| missingRequired;
 			var haxe = Path.join([source, ".tools", "haxe", "haxe" + suffix]);
-			Sys.println(FileSystem.exists(haxe) ? 'ok: pinned Haxe, for tests and dev tools ($haxe)' : 'optional: pinned Haxe, '
+			Sys.println(FileSystem.exists(haxe)
+				? 'ok: pinned Haxe, for tests and dev tools ($haxe)' : 'optional: pinned Haxe, '
 				+ 'for tests and dev tools; the build does not need it ($haxe; '
 				+ '"cmake -DHAXEON_BOOTSTRAP_STEP=haxe -P cmake/Bootstrap.cmake" installs it)');
 		} else if (AotCompiler.program(home) == null)

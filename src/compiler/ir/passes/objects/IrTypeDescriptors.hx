@@ -304,7 +304,7 @@ class IrTypeDescriptors {
 		});
 		part(descriptors.filter(descriptor -> descriptor.base != null), (builder, chunk) -> for (descriptor in chunk)
 			builder.fieldSet(builder.globalGet(global(descriptor.name), Obj(StdlibNames.TYPE_DESCRIPTOR)), "base",
-				builder.globalGet(global(descriptor.base), Obj(StdlibNames.TYPE_DESCRIPTOR))));
+			builder.globalGet(global(descriptor.base), Obj(StdlibNames.TYPE_DESCRIPTOR))));
 		return parts;
 	}
 }

@@ -83,7 +83,7 @@ private class EmbeddedApp implements UiApplication {
 	try EmbeddedUiHost.attach(_ -> {
 		throw "no application";
 	}, surface.nativeHandle(), runtime.events, fonts, 320, 192)
-	catch (error:UiHostError) failedStage = error.stage;
+		catch (error:UiHostError) failedStage = error.stage;
 	Expect.that(failedStage == UiHostStage.ApplicationStart, "a failing factory is a UiHostError of the start");
 
 	var app:Null<EmbeddedApp> = null;
@@ -166,7 +166,7 @@ private class EmbeddedApp implements UiApplication {
 		failedPump = created.events;
 		throw "no application";
 	}, surface.nativeHandle(), null, fonts, 320, 192)
-	catch (_:UiHostError) {}
+		catch (_:UiHostError) {}
 	Expect.that(failedPump != null && failedPump.isDisposed(), "a failed start shuts down the pump it made");
 
 	var app:Null<EmbeddedApp> = null;

@@ -72,7 +72,8 @@ function describe(arguments:Array<String>):String {
 function windows():Int {
 	var sent = [
 		"plain", "with space", 'say "hi"', "caret^", "a&b", "x|y", "<in>", "(paren)", "%PATH%", "!bang!", "semi;colon",
-		"back\\slash", "C:\\dir\\", "C:\\with space\\", "trail\\\\", 'quote\\"', "", " ", "/flag", "a/b", "\\\\server\\share"
+		"back\\slash", "C:\\dir\\", "C:\\with space\\", "trail\\\\", 'quote\\"', "", " ", "/flag", "a/b",
+		"\\\\server\\share"
 	];
 	var program = Sys.executablePath(), loaded = Sys.programPath();
 	// On HashLink the executable is the VM, which takes the .hl module first.

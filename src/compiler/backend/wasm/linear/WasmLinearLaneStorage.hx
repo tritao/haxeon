@@ -1,13 +1,13 @@
 package compiler.backend.wasm.linear;
 
-import compiler.core.InternalError;
-import compiler.ir.model.Ir;
-import compiler.ir.passes.values.IrValueLaneRuntime;
 import compiler.backend.wasm.WasmFunctionBuilder;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
+import compiler.core.InternalError;
+import compiler.ir.model.Ir;
+import compiler.ir.passes.values.IrValueLaneRuntime;
 
 /** Physical storage primitives used by the portable lane policy on Wasm32. */
 class WasmLinearLaneStorage {

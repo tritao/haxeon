@@ -133,13 +133,13 @@ class NativeCache {
 	 */
 	public static function toolchainProbe(root:String, layout:TargetLayout, environment:BuildEnvironment,
 			entries:Array<String>, ninja:String):{
-		key:String,
-		root:String,
-		source:String,
-		build:String,
-		initialCache:String,
-		marker:String
-	} {
+				key:String,
+				root:String,
+				source:String,
+				build:String,
+				initialCache:String,
+				marker:String
+			} {
 		var identity = [environment.target.toString(), ninja].concat(entries).concat([
 			for (name in [
 				"CC",

@@ -80,7 +80,8 @@ class CompilerDriver {
 			compiler.reportWarnings(result.moduleNames, warnings -> warned(printer.warnings(warnings)));
 			// An output may go to a folder that does not exist yet; writing into it failed with only "Could not open output file".
 			var outputs:Array<Null<String>> = [
-				request.publishedOutput == null ? request.output : request.publishedOutput, request.output, request.irOutput,
+				request.publishedOutput == null ? request.output : request.publishedOutput, request.output,
+				request.irOutput,
 				request.inputsOutput, request.ffiHeader, request.baselineOutput
 			];
 			for (path in outputs)

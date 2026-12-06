@@ -102,7 +102,8 @@ class NativeCMakeProvider {
 			discardCacheOfOtherSource(buildDirectory, source);
 		var toolchainSettings = toolchainArguments(windowsNinja, ccache),
 			entries = initialCacheEntries(context),
-			probe = entries == null ? null : NativeCache.toolchainProbe(context.nativeCache, layout, context.environment,
+			probe = entries == null ? null : NativeCache.toolchainProbe(context.nativeCache, layout,
+				context.environment,
 				entries, ninjaProgram),
 			probeId = probe == null ? null : new ActionId('native-cmake-toolchain:${probe.key}');
 		if (probe == null)
@@ -188,7 +189,10 @@ class NativeCMakeProvider {
 					native.cmake.target,
 					"--config",
 					configuration
-				], ["-DSTEP=build", "-DEXPECT=" + outputs.join(";")]),
+				], [
+					"-DSTEP=build",
+					"-DEXPECT=" + outputs.join(";")
+				]),
 				new ActionFlags().delegated().jobserver(ninja).local().underSharedLock(cached))
 		],
 			artifactActions:Map<String, Array<ActionId>> = [];
@@ -219,7 +223,7 @@ class NativeCMakeProvider {
 					"Ninja",
 					"-DCMAKE_BUILD_TYPE=Release"
 				].concat(Path.isAbsolute(ninjaProgram) ? ["-DCMAKE_MAKE_PROGRAM=" + ninjaProgram] : []),
-					context.environment.projectRoot, new Map()), new ActionFlags().orderOnly().local().underSharedLock()));
+				context.environment.projectRoot, new Map()), new ActionFlags().orderOnly().local().underSharedLock()));
 		// The tree's runtime libraries, with the DLLs the package's targets leave beside them, reach the directory that programs
 		// and scripts load this project's libraries from. Files that are already identical are left alone, so a library a
 		// running program holds is not rewritten.
@@ -232,7 +236,10 @@ class NativeCMakeProvider {
 					"-DTO=" + publishedDirectory,
 					"-P",
 					publishScript
-				], ["-DSTEP=publish", "-DEXPECT=" + published.join(";")]),
+				], [
+					"-DSTEP=publish",
+					"-DEXPECT=" + published.join(";")
+				]),
 				new ActionFlags().delegated().local().underSharedLock()));
 		}
 		for (artifact in artifacts)
@@ -457,7 +464,8 @@ class NativeCMakeProvider {
 		unpublished.sort(Reflect.compare);
 		var home = NativeCache.canonical(context.compilerHome),
 			id = new ActionId('native-prune:${context.environment.target.toString()}'),
-			removes = (stale.length == 0 ? [] : ['the libraries of packages the project no longer builds: ${stale.join(", ")}'])
+			removes = (stale.length == 0
+				? [] : ['the libraries of packages the project no longer builds: ${stale.join(", ")}'])
 				.concat(unpublished.length == 0 ? [] : [
 					'the libraries no longer published to ${unpublished.join(", ")}'
 				]);
@@ -471,7 +479,8 @@ class NativeCMakeProvider {
 		for (index in 0...actions.length) {
 			var action = actions[index];
 			if (writesUnpublished(action))
-				actions[index] = new ExecutionAction(action.id, action.dependencies.concat([id]), action.inputs, action.outputs,
+				actions[index] = new ExecutionAction(action.id, action.dependencies.concat([id]), action.inputs,
+					action.outputs,
 					action.description, action.action, action.fingerprintDependencies, action.alwaysRun,
 					action.jobserverClient, action.directoryOutputs, action.shareable, action.sharedLock);
 		}

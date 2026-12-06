@@ -398,7 +398,7 @@ class Executor implements ExecutionBackend {
 	 * `outsideSlot` (the wave scheduler) the script waits in the slot, as it does when an older copy ignores the variable.
 	 */
 	function runProcess(action:ExecutionAction, command:String, arguments:Array<String>, cwd:String,
-			variables:Map<String, String>, ?outsideSlot:(Void->Int)->Int):Int {
+			variables:Map<String, String>, ?outsideSlot:(Void -> Int) -> Int):Int {
 		var launch = withBuildStart(action, withJobServer(action, variables));
 		if (!action.sharedLock || outsideSlot == null)
 			return ProcessRunner.run(command, arguments, cwd, launch);
@@ -406,7 +406,8 @@ class Executor implements ExecutionBackend {
 			environment.buildRoot,
 			".haxeon",
 			"locks",
-			TextDigest.sha256(action.id.key() + "\n" + startedMs + "\n" + Std.random(0x3fffffff)).substr(0, 16) + ".busy"
+			TextDigest.sha256(action.id.key() + "\n" + startedMs + "\n" + Std.random(0x3fffffff)).substr(0,
+				16) + ".busy"
 		]);
 		Directories.ensure(Path.directory(busy));
 		while (true) {
@@ -520,7 +521,7 @@ class Executor implements ExecutionBackend {
 
 	function executeAction(action:ExecutionAction, dependencyFingerprints:Array<Null<String>>,
 			?preparedFingerprint:String,
-			freshnessChecked:Bool = false, ?outsideSlot:(Void->Int)->Int):ActionResult {
+			freshnessChecked:Bool = false, ?outsideSlot:(Void -> Int) -> Int):ActionResult {
 		var fingerprint = preparedFingerprint == null ? fingerprintFor(action,
 			dependencyFingerprints) : preparedFingerprint;
 		if (!freshnessChecked && isUpToDate(action, fingerprint, dependencyFingerprints))

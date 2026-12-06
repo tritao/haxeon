@@ -25,7 +25,7 @@ class TypeDescriptorInitializerMain {
 			for (row in body.rows()) {
 				for (index in 0...body.operandCount(row)) {
 					var operand = body.operand(row, index), defining = body.definingRow(operand);
-					if (defining >= 0 && body.opcode(defining) == IrOpcode.NewObject && (operand : Int) != latest)
+					if (defining >= 0 && body.opcode(defining) == IrOpcode.NewObject && (operand:Int) != latest)
 						throw '${fn.name}: descriptor value $operand is used after the next descriptor is made';
 				}
 				if (body.opcode(row) == IrOpcode.NewObject) {

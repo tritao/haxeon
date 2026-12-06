@@ -102,7 +102,8 @@ class ActionFingerprint {
 			if (action.directoryOutputs.indexOf(output) >= 0)
 				continue;
 			var directory = Path.directory(output), extension = Path.extension(output);
-			if (extension == "" || directory == "" || !FileSystem.exists(directory) || !FileSystem.isDirectory(directory))
+			if (extension == "" || directory == "" || !FileSystem.exists(directory)
+				|| !FileSystem.isDirectory(directory))
 				continue;
 			var entries = FileSystem.readDirectory(directory);
 			entries.sort(Reflect.compare);

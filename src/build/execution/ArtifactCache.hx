@@ -117,13 +117,14 @@ class ArtifactCache {
 	}
 
 	public static function isShareable(action:ExecutionAction):Bool {
-		if (ProcessRunner.environmentValue("HAXEON_DISABLE_ARTIFACT_CACHE") == "1"
-			|| action.outputs.length == 0
-			|| action.directoryOutputs.length > 0
-			|| action.alwaysRun
-			|| !action.shareable
-			// It works on a shared native tree or toolchain probe, whose outputs are a small part of what it leaves there.
-			|| action.sharedLock)
+		if (
+			ProcessRunner.environmentValue("HAXEON_DISABLE_ARTIFACT_CACHE") == "1"
+				|| action.outputs.length == 0
+				|| action.directoryOutputs.length > 0
+				|| action.alwaysRun
+				|| !action.shareable // It works on a shared native tree or toolchain probe, whose outputs are a small part of what it leaves there.
+				|| action.sharedLock
+		)
 			return false;
 		return switch action.action {
 			case Process(_, _, _, _): true;

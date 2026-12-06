@@ -24,7 +24,7 @@ import std.text.Numbers;
  */
 class StructuredPropertyEditor implements PropertyEditorExtension {
 	/** Optional host chooser; selected paths join the staged list until Apply. */
-	public var chooseItems:Null<(@:escaping Array<String> -> Void) -> Void>;
+	public var chooseItems:Null < (@:escaping Array<String>->Void) -> Void >;
 	/** Keep drafts when an inspector is rebuilt or changes category. */
 	public var retainDrafts:Bool = false;
 

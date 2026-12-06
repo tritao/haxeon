@@ -104,7 +104,8 @@ class CompilerClient {
 					// Whether the native build's worker can be copied, checked before the lock: it walks the compiler's sources.
 					// Only a first build in this session directory needs it.
 					prebuiltWorker = prebuilt == null && compilerSource != null && !FileSystem.exists(workerArtifact)
-						? build.CompilerSources.prebuiltWorker(home, compilerSource, session == null ? null : session.digests) : null;
+						? build.CompilerSources.prebuiltWorker(home, compilerSource,
+						session == null ? null : session.digests) : null;
 				// Only one build starts this worker (`key`); builds of other workers wait for it only while it is published and
 				// launched (`lockSessions`), not while it boots.
 				releaseStart = lockSessions(directory, key);
@@ -339,8 +340,10 @@ class CompilerClient {
 			built = Path.join([temporary, "program.hl"]);
 		try {
 			Directories.ensure(temporary);
-			var selfHosted = build.CompilerSources.selfHostedCompiler(sources), status:Int,
-				prebuilt = mainClass != build.CompilerSources.WORKER_MAIN ? null : prebuiltChecked ? prebuiltWorker : build.CompilerSources.prebuiltWorker(home,
+			var selfHosted = build.CompilerSources.selfHostedCompiler(sources),
+				status:Int,
+				prebuilt = mainClass != build.CompilerSources.WORKER_MAIN ? null : prebuiltChecked
+					? prebuiltWorker : build.CompilerSources.prebuiltWorker(home,
 					sources, digests);
 			if (prebuilt != null) {
 				File.copy(prebuilt, built);
@@ -349,7 +352,7 @@ class CompilerClient {
 				// As the CLI is built: the checkout's compiler on the VM, with no stock Haxe.
 				status = ProcessRunner.run(build.HashLinkPath.executable(home),
 					[selfHosted].concat(build.CompilerSources.selfHostedArguments(sources, mainClass, built,
-						Path.join([temporary, "sources.txt"]))),
+					Path.join([temporary, "sources.txt"]))),
 					build.CompilerSources.checkout(sources), runtimeLibraryEnvironment(home));
 			} else {
 				var haxe = build.CompilerSources.pinnedHaxe(sources);
@@ -411,7 +414,8 @@ class CompilerClient {
 	static function interpret(compilerSource:Null<String>, arguments:Array<String>, home:String):Int {
 		var sources = buildableSources(compilerSource, home), haxe = build.CompilerSources.pinnedHaxe(sources);
 		if (!FileSystem.exists(haxe)) {
-			build.BuildOutput.error('No compiler could run: no compiler worker, no one-shot compiler, and no pinned Haxe ($haxe) '
+			build.BuildOutput
+				.error('No compiler could run: no compiler worker, no one-shot compiler, and no pinned Haxe ($haxe) '
 				+ "to interpret the compiler with");
 			return 1;
 		}
@@ -485,7 +489,7 @@ class CompilerClient {
 			var directory = preparedSessionDirectory(),
 				identity = new ExecutionAction(new ActionId("compiler-one-shot-v2"), [],
 					compilerRoots(compilerSource).concat([build.HaxeonSdk.stdlib(home)])
-						.concat(compilerSource == null ? [] : [build.CompilerSources.builder(compilerSource)]), [], "",
+					.concat(compilerSource == null ? [] : [build.CompilerSources.builder(compilerSource)]), [], "",
 					ExecutionAction.ActionKind.Process(command, compilerRoots(compilerSource), home, new Map()));
 			artifact = Path.join([
 				directory,
@@ -493,7 +497,8 @@ class CompilerClient {
 			]);
 			// Built under a lock of its own, not the one every worker start takes: a first build compiles the compiler here
 			// for many seconds, and other builds starting their workers meanwhile must not wait for it.
-			var releaseBuild = lockSessions(directory, Path.withoutExtension(Path.withoutDirectory(artifact)) + "-one-shot");
+			var releaseBuild = lockSessions(directory,
+				Path.withoutExtension(Path.withoutDirectory(artifact)) + "-one-shot");
 			try {
 				ensureArtifact(compilerSource, artifact, home, "compiler.tools.HaxeonCompiler");
 			} catch (error:haxe.Exception) {
@@ -563,10 +568,10 @@ class CompilerClient {
 			case Err(error): throw new InternalError("Could not start the compiler worker: " + error.describe());
 		},
 			poll = () -> switch starter.exitStatus() {
-				case null: -1;
-				case Exited(code): code;
-				case Signaled(signal): 128 + signal;
-			},
+			case null: -1;
+			case Exited(code): code;
+			case Signaled(signal): 128 + signal;
+		},
 			close = () -> starter.close();
 		#else
 		var starter = spawnStarter(shell, nativeStrings(["/d", "/c", script]), home, nativeStrings(keys),
@@ -798,7 +803,8 @@ class CompilerClient {
 		for (entry in entries) {
 			var path = Path.join([directory, entry]);
 			try {
-				var stale = (programName.match(entry) && entry != keep && !liveVersions.exists(Path.withoutExtension(entry)))
+				var stale = (programName.match(entry) && entry != keep
+					&& !liveVersions.exists(Path.withoutExtension(entry)))
 					|| (logName.match(entry) && !FileSystem.exists(Path.withExtension(path, "json")))
 					|| temporaryName.match(entry);
 				if (stale && FileSystem.stat(path).mtime.getTime() < cutoff)

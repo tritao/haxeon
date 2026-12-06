@@ -46,8 +46,10 @@ class WindowsWorkerStartMain {
 		var output = process.stdout.readAll().toString(), ended = Sys.time() - began;
 		var status = process.exitCode();
 		process.close();
-		expect(status == 0 && output.indexOf("started 0") >= 0, 'the CLI could not start the worker (exit $status): $output');
-		expect(ended < 8, 'the CLI\'s output ended ${Math.round(ended)} s after it started, when its worker exited, not when it did');
+		expect(status == 0 && output.indexOf("started 0") >= 0,
+			'the CLI could not start the worker (exit $status): $output');
+		expect(ended < 8,
+			'the CLI\'s output ended ${Math.round(ended)} s after it started, when its worker exited, not when it did');
 		var size = fileSize(log);
 		Sys.sleep(2.5);
 		expect(fileSize(log) > size, "the worker must keep running after the CLI exited");
@@ -68,16 +70,21 @@ class WindowsWorkerStartMain {
 	}
 
 	static function artifact(sdk:String, directory:String, stampFile:String):Void {
-		var source = Path.join([HaxeonSdk.source(sdk), "src"]), expected = CompilerSources.workerStamp(sdk, source),
+		var source = Path.join([HaxeonSdk.source(sdk), "src"]),
+			expected = CompilerSources.workerStamp(sdk, source),
 			written = File.getContent(stampFile);
-		expect(written == expected, 'cmake/haxeon-compiler-server.cmake wrote the stamp\n$written\nwhere the CLI expects\n$expected');
-		var prebuilt = CompilerSources.prebuiltWorker(sdk, source), program = Path.join([directory, "worker.hl"]),
+		expect(written == expected,
+			'cmake/haxeon-compiler-server.cmake wrote the stamp\n$written\nwhere the CLI expects\n$expected');
+		var prebuilt = CompilerSources.prebuiltWorker(sdk, source),
+			program = Path.join([directory, "worker.hl"]),
 			began = Sys.time();
 		CompilerClient.ensureArtifact(source, program, sdk, CompilerSources.WORKER_MAIN);
 		expect(FileSystem.exists(program), "no worker program was built");
 		if (prebuilt != null)
-			expect(File.getBytes(prebuilt).compare(File.getBytes(program)) == 0, "the copied worker differs from the prebuilt one");
-		var how = prebuilt != null ? "copied the prebuilt worker" : "built the worker", took = Math.round(Sys.time() - began);
+			expect(File.getBytes(prebuilt).compare(File.getBytes(program)) == 0,
+				"the copied worker differs from the prebuilt one");
+		var how = prebuilt != null ? "copied the prebuilt worker" : "built the worker",
+			took = Math.round(Sys.time() - began);
 		// Should the retire request fail, the worker still exits soon.
 		Sys.putEnv("HAXEON_COMPILER_IDLE_SECONDS", "30");
 		var state = Path.join([directory, "worker.json"]);
@@ -98,7 +105,8 @@ class WindowsWorkerStartMain {
 	}
 
 	static function publish(directory:String):Void {
-		var built = Path.join([directory, "staged.hl"]), artifact = Path.join([directory, "published.hl"]),
+		var built = Path.join([directory, "staged.hl"]),
+			artifact = Path.join([directory, "published.hl"]),
 			ready = Path.join([directory, "held"]);
 		File.saveContent(built, "program");
 		// PowerShell opens the file sharing only reads, so a rename (which needs delete access) fails until it lets go.

@@ -242,7 +242,8 @@ class Sys {
 		if (args == null)
 			return sysCommand(command);
 		if (systemName() == "Windows")
-			return sysCommand([for (part in [command.split("/").join("\\")].concat(args)) haxe.SysTools.quoteWinArg(part, true)].join(" "));
+			return sysCommand([for (part in [command.split("/").join("\\")].concat(args))
+				haxe.SysTools.quoteWinArg(part, true)].join(" "));
 		if (args.length == 0)
 			return sysCommand(command);
 		var parts = [command];

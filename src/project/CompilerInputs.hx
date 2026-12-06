@@ -4,8 +4,8 @@ import build.Target;
 import build.TargetLayout;
 import compiler.NullSafetyRule;
 import compiler.NullSafetyRule.NullSafetyMode;
-import project.PackageManifest.ClosureParameters;
 import haxe.io.Path;
+import project.PackageManifest.ClosureParameters;
 
 /** A source root whose files belong to a package: `X.hx` directly under it is the module `<packageName>.X`. */
 typedef PackageSourceRoot = {

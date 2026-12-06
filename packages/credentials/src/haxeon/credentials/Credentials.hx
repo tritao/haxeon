@@ -42,7 +42,8 @@ class Credentials {
 		var loaded = NativeKitCredentials.nk_credentials_get_without_ui(service, account);
 		if (loaded.status == NativeResult.ErrorNotFound)
 			return Ok(null);
-		return NativeKitStatus.made(loaded.status, "credentials.getWithoutAsking", NativeKitCredentials.nk_credentials_last_error(),
+		return NativeKitStatus.made(loaded.status, "credentials.getWithoutAsking",
+			NativeKitCredentials.nk_credentials_last_error(),
 			() -> (loaded.secret:Null<Bytes>));
 	}
 
