@@ -205,6 +205,8 @@ class StdlibNames {
 
 	public static inline final NATIVE_SPAN = "runtime.memory.NativeSpan";
 	public static inline final RAW_PTR = "runtime.memory.RawPtr";
+	public static inline final SPAN = "runtime.memory.Span";
+	public static inline final SPAN_GET = "runtime.memory.Span.get";
 
 	// haxeon
 
@@ -288,6 +290,7 @@ class StdlibNames {
 			HASHING_HASH,
 			HASHING_KEY_EQUALS,
 			COMPARISON_COMPARE,
+			SPAN_GET,
 			DIFF_COPY,
 			DIFF_MASK,
 			DIFF_APPLY,
@@ -440,6 +443,8 @@ class StdlibNames {
 		DYNAMIC_OBJECT,
 		NATIVE_SPAN,
 		RAW_PTR,
+		SPAN,
+		SPAN_GET,
 		DYNAMIC_OPS,
 		DYNAMIC_OPS_INDEX,
 		DYNAMIC_OPS_SET_INDEX,

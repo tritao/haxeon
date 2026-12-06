@@ -156,7 +156,7 @@ class IrInterpreter {
 			case IrOpcode.ConstFloat: body.float(row);
 			case IrOpcode.ConstString: body.string(row);
 			case IrOpcode.StaticDataAddress: throw "IR interpreter cannot execute target static data addresses";
-			case IrOpcode.PointerOffset, IrOpcode.MemoryLoad, IrOpcode.MemoryStore:
+			case IrOpcode.PointerOffset, IrOpcode.MemoryLoad, IrOpcode.SpanGet, IrOpcode.MemoryStore:
 				throw "IR interpreter cannot execute unmanaged native memory operations";
 			case IrOpcode.ConstBool: body.aux(row) != 0;
 			case IrOpcode.ConstNull: switch outType {

@@ -1810,6 +1810,32 @@ class TestMain {
 		expectCompileError('function main():Int { var hash = haxeon.Hashing.hash; return 0; }',
 			'"haxeon.Hashing.hash" is expanded by the compiler at each call and has no function value; call it in a lambda',
 			true);
+		// So is an intrinsic instance method, which no subclass can replace either: its calls are expanded where they are typed.
+		expectCompileError('import runtime.memory.RawPtr; import runtime.memory.Span; '
+			+ 'function main():Int { var span = new Span<Int32>(RawPtr.nullPtr(), 0); var read = span.get; return 0; }',
+			'"runtime.memory.Span.get" is expanded by the compiler at each call and has no function value; call it in a lambda',
+			true);
+		expectCompileError('import runtime.memory.RawPtr; import runtime.memory.Span; '
+			+ 'class Other extends Span<Int32> { override public function get(index:Int):Int32 return 1; } '
+			+ 'function main():Int return new Other(RawPtr.nullPtr(), 0).get(0);',
+			'Method "Other.get" cannot replace "runtime.memory.Span.get", which the compiler expands at each call',
+			true);
+		expectCompileError('import runtime.memory.RawPtr; import runtime.memory.Span; interface Readable { function get(index:Int):Int32; } '
+			+ 'class Cells extends Span<Int32> implements Readable { public function new() super(RawPtr.nullPtr(), 0); } '
+			+ 'function main():Int { var cells:Readable = new Cells(); return 0; }',
+			'"runtime.memory.Span.get" cannot implement "Readable.get": the compiler expands each call of it, so it has no body to call',
+			true);
+		// A generic class's own methods see its parameters erased, so they cannot read a span of one.
+		expectCompileError('import runtime.memory.RawPtr; import runtime.memory.Span; '
+			+ 'class Box<T> { public var span:Span<T>; public function new(span:Span<T>) this.span = span; '
+			+ 'public function first():T return span.get(0); } '
+			+ 'function main():Int return new Box<Int32>(new Span<Int32>(RawPtr.nullPtr(), 0)).first();',
+			'Type "Dynamic" has no fixed native memory layout; in a generic class\'s own methods its type parameters are erased, so use the memory where its type is known',
+			true);
+		// The fields a span is read by are written only by the span and its subclasses.
+		expectCompileError('import runtime.memory.RawPtr; import runtime.memory.Span; '
+			+ 'function main():Int { var span = new Span<Int32>(RawPtr.nullPtr(), 0); span.length = 4; return 0; }',
+			'This expression cannot be accessed for writing', true);
 		// An abstract's @:arrayAccess methods are checked where they are declared.
 		expectCompileError('abstract Cells(Array<Int>) { public function new() this = []; '
 			+ '@:arrayAccess static function at(cells:Cells, index:Int):Int return 0; } function main():Int return 0;',

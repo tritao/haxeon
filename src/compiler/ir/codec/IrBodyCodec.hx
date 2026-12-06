@@ -11,13 +11,9 @@ import compiler.ir.model.IrFunction.IrFunctionKind;
 import compiler.ir.model.IrFunction.IrRetention;
 import compiler.ir.model.IrFunction.IrValueArraySlotOperation;
 import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrValueId;
 import haxe.io.Bytes;
-import haxe.io.BytesInput;
-import haxe.io.BytesOutput;
 
 /**
  * A function's body as bytes (ADR 0025, 6 and 7; `docs/design/IR_CORE_COLUMNS.md`, step 5): a header, a table of sections, and
@@ -36,7 +32,7 @@ import haxe.io.BytesOutput;
 @:nullSafety(Strict)
 class IrBodyCodec {
 	public static inline final MAGIC = 0x43425249; // "IRBC", little-endian
-	public static inline final VERSION = 2;
+	public static inline final VERSION = 3;
 	public static inline final HEADER_WORDS = 4;
 
 	// What a file holds: a body with its tables, a fingerprint, a body naming a shared table, or a shared table alone.

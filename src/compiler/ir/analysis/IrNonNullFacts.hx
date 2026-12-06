@@ -140,7 +140,7 @@ class IrNonNullFacts {
 				count == 1 && (name == IrReceiverCheck.NAME || name == IrReceiverCheck.STRING_LENGTH)
 					|| count > 0 && IrReceiverCheck.readsArray(name) ? body.operand(row, 0) : IrValueId.of(-1);
 			case IrOpcode.FieldGet, IrOpcode.FieldSet, IrOpcode.MethodCall, IrOpcode.InstanceClosure, IrOpcode.ArrayGet,
-				IrOpcode.ArraySet, IrOpcode.ArraySize, IrOpcode.IteratorNew, IrOpcode.IteratorHasNext,
+				IrOpcode.ArraySet, IrOpcode.SpanGet, IrOpcode.ArraySize, IrOpcode.IteratorNew, IrOpcode.IteratorHasNext,
 				IrOpcode.IteratorNext,
 				IrOpcode.EnumIndex, IrOpcode.EnumField: body.operand(row, 0);
 			default: IrValueId.of(-1);

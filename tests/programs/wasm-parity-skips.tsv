@@ -11,6 +11,7 @@ trace	skip	trace needs host output (wasm32 __sys_print import; no Wasm GC loweri
 date-runtime	skip	Date natives are not implemented on Wasm
 sys-runtime	skip	Sys natives are not implemented on Wasm
 native-memory	skip	The native memory runtime is not implemented on Wasm
+span-get	skip	The native memory runtime is not implemented on Wasm
 native-memory-flat-struct	skip	The parity harness does not provide a native allocator; the runtime-boundaries integration test covers both Wasm targets
 jit-stack-trace	skip	haxe.CallStack natives are not implemented on Wasm
 gc-controls	native-only	The collector's controls are HashLink's; Wasm GC has no Collector, wasm32 only collects and counts collections

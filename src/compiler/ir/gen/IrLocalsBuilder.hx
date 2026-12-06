@@ -487,6 +487,13 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		return out;
 	}
 
+	/** Element `index`, of `size` bytes, of span `span` (`IrOpcode.SpanGet`). */
+	public function spanGet(span:IrValue, index:IrValue, type:IrType, size:Int, signed:Bool):IrValue {
+		var out = temporary(type);
+		writable().operation(IrOpcode.SpanGet, out, [span, index], size << 1 | (signed ? 1 : 0), here());
+		return out;
+	}
+
 	public function memoryStore(pointer:IrValue, value:IrValue, size:Int):Void
 		writable().store(IrOpcode.MemoryStore, [pointer, value], size, here());
 

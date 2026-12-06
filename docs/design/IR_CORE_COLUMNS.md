@@ -228,6 +228,30 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
      the pass gave as the expectation, for a change meant to alter it; the diff is then reviewed like code. Mains that
      check behaviour end to end stay as they are; one that builds functions as objects moves to text or `IrBuilder`.
 
+7. **Columns in blocks** (ADR 0025, 6 and 7). The codec's remaining costs are conversions between two forms of the same
+   data: writing copies every column an integer at a time, and reading rebuilds rows through a builder. A column whose
+   data is a block of memory writes as a copy and reads as one. Decided:
+   - *One read form.* A column is a span over its block (`IrColumn`: a `runtime.memory.Span<Int>` on Haxeon, an
+     abstract over `Array<Int>` on stock Haxe, so `IrBody` has no `#if`). A read is one IR row, `SpanGet`, which the
+     JIT makes the same machine code as an array read: a bound check against the span's length and an inline load
+     (ADR 0029). An editable column grows by taking a larger block; there is no growable type on the read path.
+   - *The collector owns the blocks* (`alloc_bytes`: no finalizer, no free). It finds a block only from its start, never
+     from a pointer into it, so whatever holds a pointer into a block also holds the block's start (a column's `block`).
+   - *Text stays beside the block.* String constants, value names and binding names and identities stay per-body pools of
+     strings; the block holds the integer columns. Making names `IrSymbol` ids would hash every value the generator makes,
+     in every build, to save hashing only when a store is written.
+   - *Row links are kept*, in memory and in the store: a body without them would need a test per read.
+   - *Ids are translated on load.* The columns that hold this process's ids (auxiliary fields by opcode, positions,
+     value types, binding anchors) are mapped through the file's identity table when a body is read: one
+     allocation, one copy and one pass over those columns. Seeding the process's tables from the store (ADR 0025, 3),
+     which makes the translation the identity and lets a mapping be read as it lies, waits until a measurement asks
+     for it.
+
+   Order: (a) `IrColumn`, one block per column, gated on the self-compile's instructions and
+   the small-project VM measurement, since the accessors inline at a few thousand sites; (b) a frozen body packed into
+   one block; (c) the codec writes a block and reads one with the translation, measured against the read budget;
+   (d) a mapping, only if (c) misses it. (a) is done, on `Span` (ADR 0029).
+
 Value types are not a way to keep the object form: an instruction's operands vary in number, so a struct per
 instruction still needs an operand pool, and types and symbols must be ids to be stored or compared, at which point a
 row of structs is these columns laid out by row, and on stock Haxe structs fall back to objects. Columns are kept

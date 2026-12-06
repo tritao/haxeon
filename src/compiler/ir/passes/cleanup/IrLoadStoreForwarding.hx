@@ -352,7 +352,8 @@ private class IrBodyLoadStoreForwarding {
 			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstFloat, IrOpcode.ConstString,
 				IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.TypeValue, IrOpcode.StaticDataAddress,
 				IrOpcode.PointerOffset,
-				IrOpcode.MemoryLoad, IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.IntToFloat, IrOpcode.IntToInt64,
+				IrOpcode.MemoryLoad, IrOpcode.SpanGet, IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.IntToFloat,
+				IrOpcode.IntToInt64,
 				IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat, IrOpcode.UnsignedToFloat,
 				IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.ArraySize, IrOpcode.EnumIndex,
 				IrOpcode.EnumField: false;

@@ -298,19 +298,30 @@ class DeclarationIndex {
 	/** What `@:only` left out of the build's modules for its target, by type and by `Type.member` (`TargetOnly`). */
 	var leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration> = [];
 
-	public function bindLeftOut(declarations:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>):Void
-		leftOut = declarations;
-
 	/** The type `type`, or its member `member`, when `@:only` left it out of this build: for the error that names its targets. */
 	public function leftOutDeclaration(type:String,
 			?member:String):Null<compiler.semantic.TargetOnly.LeftOutDeclaration>
 		return leftOut.get(member == null ? type : type + "." + member);
 
+	/** Fails with the targets of the type `name` when `@:only` left it out of this build, written with or without arguments. */
+	function rejectLeftOut(name:String, span:SourceSpan):Void {
+		var leftOut = leftOutDeclaration(name);
+		if (leftOut != null)
+			throw new CompileError(new Diagnostic(DiagnosticCode.LOOKUP_OR_DECLARATION,
+				compiler.semantic.TargetOnly.unavailable(leftOut), span));
+	}
+
 	public static function validated(program:AstProgram):DeclarationIndex
 		return registered(program).validate(program);
 
-	public static function registered(program:AstProgram):DeclarationIndex
-		return new DeclarationIndex(program, false, null);
+	/** The declarations of `program`; `leftOut` is what `@:only` left out of the build, for the errors that name it. */
+	public static function registered(program:AstProgram,
+			?leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>):DeclarationIndex {
+		var index = new DeclarationIndex(program, false, null);
+		if (leftOut != null)
+			index.leftOut = leftOut;
+		return index;
+	}
 
 	public static function forModule(program:AstProgram, source:SourceFile):DeclarationIndex
 		return new DeclarationIndex(program, false, source.span(0, 0));
@@ -729,6 +740,7 @@ class DeclarationIndex {
 					validateTypeArguments(name, constraints, applied, span);
 					TInstance(declaration.kind, DeclarationId.of(name), resolvedArguments);
 				} else {
+					rejectLeftOut(name, span);
 					fail('Type "$name" does not accept type arguments', span);
 					TDynamic;
 				}
@@ -828,10 +840,7 @@ class DeclarationIndex {
 				classDecl.typeParameters.length, span);
 		if (PlatformAbi.isType(name))
 			return PlatformAbi.valueType(name);
-		var leftOut = leftOutDeclaration(name);
-		if (leftOut != null)
-			throw new CompileError(new Diagnostic(DiagnosticCode.LOOKUP_OR_DECLARATION,
-				compiler.semantic.TargetOnly.unavailable(leftOut), span));
+		rejectLeftOut(name, span);
 		throw new CompileError(Diagnostic.unresolved(DiagnosticCode.LOOKUP_OR_DECLARATION,
 			UnresolvedNameKind.WantedType, name, span));
 	}
@@ -1308,6 +1317,9 @@ class DeclarationIndex {
 							ancestor = baseName + "." + original.name;
 						if (method.isStatic != original.isStatic)
 							fail('Method "$member" conflicts with inherited "$ancestor": static and instance methods cannot share a slot',
+								method.span);
+						if (IntrinsicMembers.isMember(ancestor, original))
+							fail('Method "$member" cannot replace "$ancestor", which the compiler expands at each call',
 								method.span);
 						if (!inferredPair(method, original)
 							&& !compatibleInheritedSignature(method, original, own, inherited, member))

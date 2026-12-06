@@ -229,7 +229,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 	static function receiverCount(body:IrBody, row:Int):Int {
 		return switch body.opcode(row) {
 			case IrOpcode.FieldGet, IrOpcode.FieldSet, IrOpcode.ArrayGet, IrOpcode.ArraySet, IrOpcode.ArraySize,
-				IrOpcode.IteratorNew, IrOpcode.MethodCall, IrOpcode.EnumIndex, IrOpcode.EnumField: 1;
+				IrOpcode.SpanGet, IrOpcode.IteratorNew, IrOpcode.MethodCall, IrOpcode.EnumIndex, IrOpcode.EnumField: 1;
 			case IrOpcode.Call if (body.operandCount(row) == 2
 				&& IrOptionalFieldStorage.isCopyName(body.symbol(row).name)): 2;
 			case _: 0;

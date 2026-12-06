@@ -992,6 +992,19 @@ class IrVerifier {
 				var size = body.aux(row) >> 1;
 				if (size != 1 && size != 2 && size != 4 && size != 8)
 					throw new InternalError('Unsupported IR memory load size $size');
+			case IrOpcode.SpanGet:
+				expectSpan(body.valueType(body.operand(row, 0)), objects);
+				expect(body, body.operand(row, 1), I32);
+				var size = body.aux(row) >> 1;
+				var fits = switch outType {
+					case Bool: size == 1;
+					case I32: size == 1 || size == 2 || size == 4;
+					case F32: size == 4;
+					case I64, F64, RawPtr: size == 8;
+					default: false;
+				};
+				if (!fits)
+					throw new InternalError('IR span read $out of $size-byte elements cannot produce its type');
 			case IrOpcode.MemoryStore:
 				expect(body, body.operand(row, 0), RawPtr);
 				var size = body.aux(row);
@@ -1482,6 +1495,27 @@ class IrVerifier {
 			case EnumTag(value): value == name && enums.exists(name);
 			default: false;
 		};
+
+	/**
+	 * Requires that `type` is an object whose first fields, its root class's, are a base pointer and a length: the runtime
+	 * reads a span by their offsets (HashLink's `vspan`), and the typer makes span reads only of `runtime.memory.Span`.
+	 */
+	static function expectSpan(type:IrType, objects:IrVerifyTable<IrObject>):Void {
+		var name = switch type {
+			case Obj(name): name;
+			default: throw new InternalError('IR span read of a value of type $type, which is no object');
+		};
+		var root = objects.get(name);
+		while (root != null && root.base != null)
+			root = objects.get(root.base);
+		if (root == null)
+			throw new InternalError('IR span read of "$name", whose classes are not all declared');
+		var fields = root.fields;
+		if (fields.length < 2 || fields[0].name != "base" || !sameType(fields[0].type, RawPtr)
+			|| fields[1].name != "length"
+			|| !sameType(fields[1].type, I32))
+			throw new InternalError('IR span read of "$name", which does not begin with base:RawPtr and length:Int as a span does');
+	}
 
 	static function findField(object:IrObject, name:String, objects:IrVerifyTable<IrObject>):Null<IrObjectField> {
 		for (field in object.fields)

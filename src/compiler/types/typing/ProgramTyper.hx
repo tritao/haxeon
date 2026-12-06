@@ -43,6 +43,7 @@ import compiler.types.analysis.Scope;
 import compiler.types.typing.TypingMetrics.DefaultBody;
 import compiler.types.typing.TypingMetrics.MeasuredTypedProgram;
 import compiler.core.StdlibNames;
+import compiler.types.IntrinsicMembers;
 
 /**
  * What a warm build takes of the declarations from the session: each module's declaration keys, and the signatures of unannotated
@@ -2742,6 +2743,12 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					span);
 			var implementationName = implementation.owner + "." + method.name,
 				implementationMethod = session.signatures.get(implementationName);
+			// An intrinsic instance method (`Span.get`) has no body for an interface's slot to call.
+			if (implementationMethod != null
+				&& IntrinsicMembers.isMember(implementationName, implementationMethod))
+				BodyTyper.fail(DiagnosticCode.DECLARATION_OR_MODIFIER,
+					'"$implementationName" cannot implement "$interfaceName.${method.name}": the compiler expands each call of it, so it has no body to call',
+					span);
 			if (implementationMethod != null) {
 				var isDynamic = DynamicMethods.isDynamic(session, implementationMethod, implementation.owner),
 					expectsDynamic = method.isDynamic == true;
@@ -2757,8 +2764,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 						InterfaceProperties.methodNameSpan(implementationMethod));
 				}
 			}
+			// An inherited implementation's signature is in its own class's parameters, bound by how this class extends it.
 			var implementationSubstitutions = classSubstitutions;
-			if (method.isDynamic == true && implementation.owner != classDecl.name) {
+			if (implementation.owner != classDecl.name) {
 				var instance = TInstance(Class, DeclarationId.of(classDecl.name),
 					[for (parameter in classDecl.typeParameters) classSubstitutions.get(parameter)]),
 					projected = session.declarations.inheritance.project(instance, implementation.owner);

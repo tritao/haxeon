@@ -56,6 +56,7 @@ class IrBodyMain {
 			(rows, at) -> rows.binary(IrOpcode.PointerOffset, value("offset", RawPtr), p, a, at),
 			(rows, at) -> rows.unaryAux(IrOpcode.MemoryLoad, value("load", I32), p, 4 << 1 | 1, at),
 			(rows, at) -> rows.unaryAux(IrOpcode.MemoryLoad, value("unsigned", I32), p, 2 << 1, at),
+			(rows, at) -> rows.operation(IrOpcode.SpanGet, value("element", I32), [o, a], 4 << 1 | 1, at),
 			(rows, at) -> rows.store(IrOpcode.MemoryStore, [p, a], 8, at),
 			(rows, at) -> rows.plain(IrOpcode.ConstBool, value("yes", Bool), 1, at),
 			(rows, at) -> rows.plain(IrOpcode.ConstBool, value("no", Bool), 0, at),

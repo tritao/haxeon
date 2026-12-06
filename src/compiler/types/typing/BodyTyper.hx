@@ -54,6 +54,7 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceSpan;
 import compiler.types.typing.NullSafety.NullSafetyUse;
 import compiler.core.StdlibNames;
+import compiler.types.IntrinsicMembers;
 
 /** Types function and expression bodies using the current compilation session. */
 @:allow(compiler.types.typing.ProgramTyper)
@@ -498,6 +499,7 @@ class BodyTyper implements BodyTyping {
 			case Compare: callResolver.compareCall(arguments[0], arguments[1], span);
 			case ToString: StringConversion.convertValue(session, arguments[0], this);
 			case RawPointer(name): callResolver.rawPointerOperation(name, arguments, span);
+			case SpanElement: callResolver.spanElementOperation(arguments, span);
 			case LayoutQuery(kind, type, field): expressionTyper.layoutQuery(kind, type, field, span);
 		};
 
@@ -2712,6 +2714,10 @@ class BodyTyper implements BodyTyping {
 				var methodKey = resolvedMethodInfo.owner + "." + name,
 					method = session.signatures.required(methodKey);
 				MemberAccess.method(session, resolvedMethodInfo.owner, name, span);
+				if (IntrinsicMembers.isMember(methodKey, method))
+					fail(DiagnosticCode.VALUE_CONVERSION,
+						'"$methodKey" is expanded by the compiler at each call and has no function value; call it in a lambda',
+						span);
 				if (session.relations.isValueClass(typedObject.type)
 					&& !session.isPureCall(methodKey)
 					&& !session.isReadOnlyReceiver(methodKey))

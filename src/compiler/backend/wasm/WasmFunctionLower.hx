@@ -1016,6 +1016,9 @@ class WasmFunctionLower {
 				emit(body,
 					[LocalGet(requiredLocal(values,
 					pointer.id))].concat(load).concat([LocalSet(requiredLocal(values, output.id))]));
+			case IrOpcode.SpanGet:
+				// A span is native memory, which Wasm does not have yet (`runtime.memory.Span`).
+				throw new InternalError("A span read reached Wasm, where runtime.memory.Span is left out (@:only(hl))");
 			case IrOpcode.MemoryStore:
 				var pointer = ir.value(ir.operand(row, 0)), value = ir.value(ir.operand(row, 1)), size = ir.aux(row);
 				var store:Array<WasmInstruction> = switch value.type {

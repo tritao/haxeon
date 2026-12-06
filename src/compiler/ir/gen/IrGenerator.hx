@@ -2623,6 +2623,15 @@ class IrGenerator {
 				};
 				builder.memoryLoad(lowerExpression(pointer, builder, localTypes), lowerType(expression.type), width,
 					isSigned);
+			case TCall("$span.element", [span, index, size, signed]):
+				var width = switch size.expression {
+					case TIntLiteral(value): value;
+					default: throw new InternalError("Span element width must be constant");
+				}, isSigned = switch signed.expression {
+					case TBoolLiteral(value): value;
+					default: throw new InternalError("Span element signedness must be constant");
+				}, operands = lowerOperands([span, index], builder, localTypes);
+				builder.spanGet(operands[0], operands[1], lowerType(expression.type), width, isSigned);
 			case TCall("$optional-cell-local", [marker]):
 				var name = switch marker.expression {
 					case TLocal(value): value;

@@ -79,16 +79,23 @@ enum abstract IrOpcode(Int) from Int to Int {
 	var UnsignedDiv = 70;
 	var UnsignedMod = 71;
 	var UnsignedToFloat = 72;
-	var Unreachable = 73;
-	var Return = 74;
-	var Throw = 75;
-	var Rethrow = 76;
-	var Jump = 77;
-	var Branch = 78;
-	var Switch = 79;
+
+	/**
+	 * Element `index` of a `runtime.memory.Span`: its base read at `index` times the size, after an unsigned check of `index`
+	 * against its length that raises as an array read does. Operands span, index; aux as `MemoryLoad`'s.
+	 */
+	var SpanGet = 73;
+
+	var Unreachable = 74;
+	var Return = 75;
+	var Throw = 76;
+	var Rethrow = 77;
+	var Jump = 78;
+	var Branch = 79;
+	var Switch = 80;
 
 	/** How many opcodes there are: every opcode is below it, so it sizes a table indexed by opcode. */
-	public static inline final COUNT = 80;
+	public static inline final COUNT = 81;
 
 	/** The opcode's name, as it is declared: for text forms of bodies (`IrBodyText`) and messages. */
 	public inline function name():String
@@ -168,6 +175,7 @@ enum abstract IrOpcode(Int) from Int to Int {
 		"UnsignedDiv",
 		"UnsignedMod",
 		"UnsignedToFloat",
+		"SpanGet",
 		"Unreachable",
 		"Return",
 		"Throw",

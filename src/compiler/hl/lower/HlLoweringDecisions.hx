@@ -139,7 +139,7 @@ class HlLoweringDecisions {
 				&& compiler.ir.names.IrReceiverCheck.readsArray(body.symbol(row).name)):
 				body.operand(row, 0);
 			case IrOpcode.FieldGet, IrOpcode.FieldSet, IrOpcode.MethodCall, IrOpcode.InstanceClosure, IrOpcode.ArrayGet,
-				IrOpcode.ArraySet, IrOpcode.ArraySize, IrOpcode.IteratorNew, IrOpcode.IteratorHasNext,
+				IrOpcode.ArraySet, IrOpcode.SpanGet, IrOpcode.ArraySize, IrOpcode.IteratorNew, IrOpcode.IteratorHasNext,
 				IrOpcode.IteratorNext,
 				IrOpcode.EnumIndex, IrOpcode.EnumField:
 				body.operand(row, 0);

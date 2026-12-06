@@ -692,11 +692,12 @@ class FrontendCompilation {
 				&& CompilationContext.mapIsEmpty(build.signatureChanged)
 				&& CompilationContext.mapIsEmpty(build.structuralChanged)
 				&& sameDeclarations(previousSemantic.program, canonicalProgram);
-			var semantic:SemanticProgram;
+			var semantic:SemanticProgram, leftOut = leftOutDeclarations(context, names);
+			// Reused declarations are the same declarations, from the same modules, so what they left out is the same too.
 			if (canReuseSemantic && previousSemantic != null)
 				semantic = previousSemantic.replaceBodies(canonicalProgram, selected);
 			else
-				semantic = SemanticProgram.analyze(canonicalProgram);
+				semantic = SemanticProgram.analyze(canonicalProgram, leftOut);
 			semantic.staticExtensions = semanticAssembly.staticExtensions;
 			// What each unit typed now reads is recorded while it is typed, and published with it (`publishUnitReads`); a compile
 			// that keeps no session records only the units it uses, as nothing invalidates by the rest.
@@ -706,7 +707,6 @@ class FrontendCompilation {
 			build.reads = reads;
 			semantic.declarations.bindReads(reads);
 			semantic.declarations.bindSourcePackages(new compiler.SourcePackages(context.options.sourcePackages));
-			semantic.declarations.bindLeftOut(leftOutDeclarations(context, names));
 			build.allocationAfterAnalysis = AllocationMeter.sample();
 			build.analysisDoneAt = now();
 			var typedResult = Typer.type(semantic, {

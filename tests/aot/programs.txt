@@ -681,3 +681,5 @@ lambda-inferred-block-return
 result-void
 void-unit
 call-type-arguments
+interface-inherited-generic-method
+span-get

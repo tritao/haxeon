@@ -16,7 +16,8 @@ class TargetOnlyMain {
 		+ "\t@:only(hl) public var handle = 3;\n"
 		+ "\tpublic function new() {}\n"
 		+ "}\n"
-		+ "@:only(hl) class Native {}\n";
+		+ "@:only(hl) class Native {}\n"
+		+ "@:only(hl) class Cell<T> {}\n";
 
 	static function main():Void {
 		var session = new Compiler("stdlib");
@@ -42,6 +43,17 @@ class TargetOnlyMain {
 		expect("wasm-gc", "return Device.linear();", "Device.linear is only available on hl and wasm32");
 		expect("wasm-gc", "return new Device().handle;", "Device.handle is only available on hl");
 		expect("wasm32", "var native:Native = null; return 42;", "Native is only available on hl");
+		// A type with parameters is named with its arguments, and the error is the same.
+		expect("wasm32", "var cell:Cell<Int> = null; return 42;", "Cell is only available on hl");
+		expect("hl", "var cell:Cell<Int> = null; return 42;", null);
+		session.configure("target-only-wasm32", "target-only", BackendTargets.defines("wasm32"));
+		session.update("Main.hx", DEVICE + "class Sub extends Cell<Int> {}\nfunction main():Int return 42;\n");
+		var extended = try {
+			session.compile("Main");
+			null;
+		} catch (error:CompileError) error.diagnostic.message;
+		if (extended != "Cell is only available on hl")
+			throw 'On wasm32, extending Cell<Int> gave ${extended == null ? "no error" : '"$extended"'}';
 		// Back on hl, the same session has the declarations again.
 		expect("hl", "return new Device().handle + Device.collections() + 38;", null);
 		Sys.println("PASS: @:only leaves declarations out of other targets and names where they are");

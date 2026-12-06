@@ -17,8 +17,8 @@ import compiler.ir.model.SourceProvenance.SourceLocation;
  * range of row numbers. A body a cache holds is frozen (`freeze`): editing it is an internal error, and a pass that would change
  * it changes a copy (`thaw`). One no cache holds is owned by the stage that has it, which edits it in place (`forEditing`).
  *
- * The auxiliary field by opcode: a constant (`ConstInt`, `ConstBool` 0 or 1, `MemoryStore` size, `MemoryLoad` size << 1 | signed,
- * `Jump` target); an index into the float or string pool (`ConstFloat`, `ConstString`); a type id (`TypeValue`, the intrinsics);
+ * The auxiliary field by opcode: a constant (`ConstInt`, `ConstBool` 0 or 1, `MemoryStore` size, `MemoryLoad` and
+ * `SpanGet` size << 1 | signed, `Jump` target); an index into the float or string pool (`ConstFloat`, `ConstString`); a type id (`TypeValue`, the intrinsics);
  * a symbol id (`Call`, `StaticClosure`, `InstanceClosure`, `CNativeCall`, `GlobalGet`, `GlobalSet`, `NewObject`, `FieldGet`,
  * `FieldSet`; `MethodCall` as symbol << 1 | terminal receiver); or the start of a run in the int pool: `Phi` one predecessor block
  * per operand, `StaticDataAddress` [count, bytes], `BeginTry` [catch, after, preserve], `EndTry` [catch, preserve], `MakeEnum`
@@ -52,31 +52,31 @@ class IrBody {
 	public var edits(default, null) = 0;
 
 	// The columns. A thawed copy of a body no edit touched shares its source's until its first edit (`sharing`).
-	var opcodes:Array<Int>;
-	var outputs:Array<Int>;
-	var auxes:Array<Int>;
-	var positions:Array<Int>;
-	var operandStarts:Array<Int>;
-	var operandEnds:Array<Int>;
-	var previousRows:Array<Int>;
-	var nextRows:Array<Int>;
-	var operandPool:Array<Int>;
-	var ints:Array<Int>;
+	var opcodes:IrColumn;
+	var outputs:IrColumn;
+	var auxes:IrColumn;
+	var positions:IrColumn;
+	var operandStarts:IrColumn;
+	var operandEnds:IrColumn;
+	var previousRows:IrColumn;
+	var nextRows:IrColumn;
+	var operandPool:IrColumn;
+	var ints:IrColumn;
 	var floats:Array<Float>;
 	var strings:Array<String>;
-	var blockIds:Array<Int>;
-	var blockFirstRows:Array<Int>;
-	var blockLastRows:Array<Int>;
-	var valueTypes:Array<Int>;
+	var blockIds:IrColumn;
+	var blockFirstRows:IrColumn;
+	var blockLastRows:IrColumn;
+	var valueTypes:IrColumn;
 	var valueNames:Array<String>;
-	var valueRows:Array<Int>;
-	var argumentIds:Array<Int>;
+	var valueRows:IrColumn;
+	var argumentIds:IrColumn;
 	var bindingIdentities:Array<String>;
 	var bindingNames:Array<String>;
-	var bindingAnchors:Array<Int>;
-	var bindingStarts:Array<Int>;
-	var bindingEnds:Array<Int>;
-	var bindingValues:Array<Int>;
+	var bindingAnchors:IrColumn;
+	var bindingStarts:IrColumn;
+	var bindingEnds:IrColumn;
+	var bindingValues:IrColumn;
 
 	/** Whether the columns are a frozen body's, which the first edit copies (`unshare`): a thaw that is never edited copies nothing. */
 	var sharing = false;
@@ -616,7 +616,7 @@ class IrBody {
 	/** Makes `ids` the function's arguments, in order: for a pass that changes how the function is called. */
 	public function setArguments(ids:Array<IrValueId>):Void {
 		overwriting();
-		argumentIds = [for (id in ids)(id:Int)];
+		argumentIds = IrColumn.of([for (id in ids)(id:Int)]);
 	}
 
 	/** Gives value `value` the type with id `typeId`: for a pass that changes how a type is represented. */
@@ -876,12 +876,12 @@ class IrBody {
 		into.floats = floats.length;
 		into.strings = strings.length;
 		into.values = valueTypes.length;
-		IrBodyTrial.save(into.previousRows, previousRows);
-		IrBodyTrial.save(into.nextRows, nextRows);
-		IrBodyTrial.save(into.blockIds, blockIds);
-		IrBodyTrial.save(into.blockFirstRows, blockFirstRows);
-		IrBodyTrial.save(into.blockLastRows, blockLastRows);
-		IrBodyTrial.save(into.valueRows, valueRows);
+		into.previousRows.assign(previousRows);
+		into.nextRows.assign(nextRows);
+		into.blockIds.assign(blockIds);
+		into.blockFirstRows.assign(blockFirstRows);
+		into.blockLastRows.assign(blockLastRows);
+		into.valueRows.assign(valueRows);
 		IrBodyTrial.save(into.aliases, aliases);
 	}
 
@@ -911,12 +911,12 @@ class IrBody {
 		strings.resize(saved.strings);
 		valueTypes.resize(saved.values);
 		valueNames.resize(saved.values);
-		IrBodyTrial.save(previousRows, saved.previousRows);
-		IrBodyTrial.save(nextRows, saved.nextRows);
-		IrBodyTrial.save(blockIds, saved.blockIds);
-		IrBodyTrial.save(blockFirstRows, saved.blockFirstRows);
-		IrBodyTrial.save(blockLastRows, saved.blockLastRows);
-		IrBodyTrial.save(valueRows, saved.valueRows);
+		previousRows.assign(saved.previousRows);
+		nextRows.assign(saved.nextRows);
+		blockIds.assign(saved.blockIds);
+		blockFirstRows.assign(saved.blockFirstRows);
+		blockLastRows.assign(saved.blockLastRows);
+		valueRows.assign(saved.valueRows);
 		IrBodyTrial.save(aliases, saved.aliases);
 		rowOperandsFrom = operandPool.length;
 		edited = saved.edited;
@@ -1034,12 +1034,12 @@ class IrBodyTrial {
 	var floats = 0;
 	var strings = 0;
 	var values = 0;
-	final previousRows:Array<Int> = [];
-	final nextRows:Array<Int> = [];
-	final blockIds:Array<Int> = [];
-	final blockFirstRows:Array<Int> = [];
-	final blockLastRows:Array<Int> = [];
-	final valueRows:Array<Int> = [];
+	final previousRows = new IrColumn();
+	final nextRows = new IrColumn();
+	final blockIds = new IrColumn();
+	final blockFirstRows = new IrColumn();
+	final blockLastRows = new IrColumn();
+	final valueRows = new IrColumn();
 	final aliases:Array<Int> = [];
 
 	public function new() {}

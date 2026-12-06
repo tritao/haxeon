@@ -349,6 +349,17 @@ class HlcFunctionLower {
 		output.add("\n");
 	}
 
+	/** Loads `output` from `address`, a `char*`, as `aux` says: the size shifted left by one, then whether it is signed. */
+	function loadMemory(output:IrValueId, address:String, aux:Int):Void {
+		var size = aux >> 1, signed = aux & 1 == 1;
+		if (size == 1)
+			line('${v(output)} = *(${signed ? "signed" : "unsigned"} char*)($address);');
+		else if (size == 2)
+			line('{ ${signed ? "short" : "unsigned short"} t; memcpy(&t,$address,2); ${v(output)} = t; }');
+		else
+			line('memcpy(&${v(output)},$address,sizeof(${v(output)}));');
+	}
+
 	/** The C local of `value`, `v<id>`; the names are kept, as every row's text names its values. */
 	function v(value:IrValueId):String {
 		var id:Int = value;
@@ -432,15 +443,12 @@ class HlcFunctionLower {
 				// `__hl_bytes_offset`, which `HlLower` folds into the access when it can.
 				line('${v(output)} = (${types.cType(typeOf(output))})((char*)${v(body.operand(row, 0))} + ${v(body.operand(row, 1))});');
 			case IrOpcode.MemoryLoad:
-				var size = body.aux(row) >> 1,
-					signed = body.aux(row) & 1 == 1,
-					address = '(char*)${v(body.operand(row, 0))}';
-				if (size == 1)
-					line('${v(output)} = *(${signed ? "signed" : "unsigned"} char*)($address);');
-				else if (size == 2)
-					line('{ ${signed ? "short" : "unsigned short"} t; memcpy(&t,$address,2); ${v(output)} = t; }');
-				else
-					line('memcpy(&${v(output)},$address,sizeof(${v(output)}));');
+				loadMemory(output, '(char*)${v(body.operand(row, 0))}', body.aux(row));
+			case IrOpcode.SpanGet:
+				var index = v(body.operand(row, 1)),
+					span = '((vspan*)${v(body.operand(row, 0))})';
+				line('if( (unsigned)$index >= (unsigned)$span->length ) hl_array_out_of_bounds(NULL,$index);');
+				loadMemory(output, '((char*)$span->base + (int_val)$index * ${body.aux(row) >> 1})', body.aux(row));
 			case IrOpcode.MemoryStore:
 				var size = body.aux(row),
 					address = '(char*)${v(body.operand(row, 0))}',

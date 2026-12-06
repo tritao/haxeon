@@ -517,6 +517,10 @@ class HlLower {
 				ensureNative(runtimeNatives, HlLoweringDecisions.VALUE_ARRAY_FORWARD_TYPE, [], IrType.TypeRef);
 			case IrOpcode.ArrayGet:
 				ensureRawArrayNative(runtimeNatives, body.valueType(body.operand(row, 0)), "check");
+			case IrOpcode.SpanGet:
+				var native = spanNative(body, row);
+				ensureNative(runtimeNatives, '__hl_${native.symbol}', [IrType.RawPtr, IrType.I32], native.result, "std",
+					native.symbol);
 			case IrOpcode.ArraySet:
 				ensureRawArrayNative(runtimeNatives, body.valueType(body.operand(row, 0)), "ensure");
 			case IrOpcode.IteratorNext:
@@ -1693,6 +1697,12 @@ class HlLower {
 					instructions.push(HlInstruction.ShiftLeft(destination, destination, shift));
 					instructions.push(HlInstruction.ShiftRight(destination, destination, shift));
 				}
+			case IrOpcode.SpanGet:
+				var span = temporaryRegister(IrType.RawPtr, registerTypes);
+				instructions.push(HlInstruction.UnsafeCast(span, requireRegister(body.operand(row, 0), registers)));
+				instructions.push(HlInstruction.Call2(defineRegister(output, registers, registerTypes),
+					requireFunction('__hl_${spanNative(body, row).symbol}'), span,
+					requireRegister(body.operand(row, 1), registers)));
 			case IrOpcode.MemoryStore:
 				var size = body.aux(row),
 					offset = memoryAddress(body.operand(row, 0), instructions, registers, registerTypes),
@@ -2988,6 +2998,23 @@ class HlLower {
 	final definedViews:Map<Int, ValueArrayView> = [];
 
 	var hasViewedArrays = false;
+
+	/**
+	 * The native that reads a `SpanGet`'s element (HashLink's `span_get_*`), by its size and signedness and the type the
+	 * value is held in. HashLink's x86-64 JIT reads a 32-bit or double element inline, as it does an array's.
+	 */
+	static function spanNative(body:IrBody, row:Int):{symbol:String, result:IrType} {
+		var size = body.aux(row) >> 1, signed = body.aux(row) & 1 == 1, type = body.valueType(body.output(row));
+		return switch size {
+			case 1: {symbol: signed ? "span_get_i8" : "span_get_u8", result: IrType.I32};
+			case 2: {symbol: signed ? "span_get_i16" : "span_get_u16", result: IrType.I32};
+			case 4 if (type.match(F32)): {symbol: "span_get_f32", result: IrType.F32};
+			case 4: {symbol: "span_get_i32", result: IrType.I32};
+			case 8 if (type.match(F64)): {symbol: "span_get_f64", result: IrType.F64};
+			case 8: {symbol: "span_get_i64", result: IrType.I64};
+			default: throw new InternalError('Unsupported span element size $size');
+		};
+	}
 
 	/**
 	 * An Int or Float array write with the bounds test in the bytecode. Reads use OGetArray, whose x86-64 JIT

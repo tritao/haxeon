@@ -28,6 +28,7 @@ import compiler.syntax.Ast.AstTypeConstraint;
 import compiler.syntax.Ast.AstSwitchExpressionCase;
 import compiler.syntax.AstPredicates;
 import compiler.semantic.SemanticProgram.SemanticMethodInfo;
+import compiler.types.IntrinsicMembers;
 import compiler.types.FunctionTypes;
 import compiler.types.Type.CompilerType;
 import compiler.types.IterationProtocol;
@@ -901,13 +902,18 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 					'Native value "$name" has no layout for ABI target "${session.nativeAbiTarget}"', span);
 			return {size: layout.size, signed: false};
 		}
+		var shown = compiler.semantic.SemanticSignature.display(type);
 		var hxiType = try NativeLayout.fieldType(type) catch (_:Dynamic) {
-			fail(DiagnosticCode.NATIVE_OR_CATCH, 'Type "$type" has no fixed native memory layout', span);
+			// A generic class's own methods are typed with its parameters erased, so memory of `T` there has no layout.
+			var erased =
+				"; in a generic class's own methods its type parameters are erased, so use the memory where its type is known";
+			fail(DiagnosticCode.NATIVE_OR_CATCH,
+				'Type "$shown" has no fixed native memory layout${type.match(TDynamic) ? erased : ""}', span);
 			cast null;
 		}, abi = HxiAbi.forTarget(session.nativeAbiTarget), layout = abi.layout(hxiType);
 		if (layout == null)
 			fail(DiagnosticCode.NATIVE_OR_CATCH,
-				'Type "$type" has no fixed native memory layout for "${session.nativeAbiTarget}"', span);
+				'Type "$shown" has no fixed native memory layout for "${session.nativeAbiTarget}"', span);
 		var signed = switch abi.classify(hxiType) {
 			case IntegerValue(_, HxiIntegerSign.Signed) | EnumerationValue(_, _, HxiIntegerSign.Signed): true;
 			case _: false;
@@ -1460,6 +1466,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			method = session.signatures.get(methodKey);
 		if (method == null)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Missing signature for method "$methodKey"', span);
+		if (IntrinsicMembers.isMember(methodKey, method))
+			return typeIntrinsicMember(methodKey, receiver, arguments, span, scope);
 		if (methodInfo.owner == StdlibNames.RPC_CONNECTION && (method.name == "serve" || method.name == "of")) {
 			// The service interface is the call's type argument: `connection.serve<Greeter>(implementation)`.
 			var written:Map<String, CompilerType> = [];
@@ -1732,6 +1740,56 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				]), receiver.type, span);
 			default: throw new InternalError('Unknown raw pointer access "$name"');
 		};
+	}
+
+	/** The element type of `type`, a `runtime.memory.Span` or a subclass of one, or null for another type. */
+	function spanElement(type:CompilerType):Null<CompilerType>
+		return switch projectNominal(type, StdlibNames.SPAN) {
+			case TInstance(NominalKind.Class, name, [element]) if (name.name == StdlibNames.SPAN): element;
+			case TNullable(inner): spanElement(inner);
+			default: null;
+		};
+
+	/** The call of the intrinsic instance method `member` on `receiver`, expanded. */
+	function typeIntrinsicMember(member:String, receiver:TypedExpression, arguments:Array<AstExpression>,
+			span:SourceSpan, scope:Scope):TypedExpression {
+		if (member == StdlibNames.SPAN_GET)
+			return typeSpanGet(receiver, arguments, span, scope);
+		throw new InternalError('Intrinsic method "$member" has no expansion');
+	}
+
+	/**
+	 * `Span.get` on `receiver`, a span or a subclass of one. A span of a type parameter reads as its representation's
+	 * layout says: the elaboration pass makes the read (`spanElementOperation`).
+	 */
+	function typeSpanGet(receiver:TypedExpression, arguments:Array<AstExpression>, span:SourceSpan,
+			scope:Scope):TypedExpression {
+		var element = spanElement(receiver.type);
+		if (element == null)
+			throw new InternalError("Span.get on a value that is no Span");
+		if (arguments.length != 1)
+			fail(DiagnosticCode.CALL_FORM, 'Span.get expects 1 argument, got ${arguments.length}', span);
+		var index = bodyTyper.coerce(bodyTyper.typeExpression(arguments[0], scope, TInt), TInt, "span index",
+			DiagnosticCode.ASSIGNMENT_OR_BINDING);
+		if (TypeRepresentation.mentionsTypeParameter(element))
+			return new TypedExpression(TParameterOperation(SpanElement, [receiver, index]), element, span);
+		return spanElementOperation([receiver, index], span);
+	}
+
+	/** `Span.get` of `arguments[0]` at index `arguments[1]`, with its element's layout. */
+	public function spanElementOperation(arguments:Array<TypedExpression>, span:SourceSpan):TypedExpression {
+		var element = spanElement(arguments[0].type);
+		if (element == null)
+			throw new InternalError("A span read on a value that is no Span");
+		if (NativeLayout.isNativeValue(element) || flatValueRecordName(element) != null)
+			fail(DiagnosticCode.NATIVE_OR_CATCH, "A Span reads scalar elements only", span);
+		var layout = nativeMemoryLayout(element, span);
+		return new TypedExpression(TCall("$span.element", [
+			arguments[0],
+			arguments[1],
+			new TypedExpression(TIntLiteral(layout.size), TInt, span),
+			new TypedExpression(TBoolLiteral(layout.signed), TBool, span)
+		]), element, span);
 	}
 
 	/** `Hashing.hash` of `value`, with the helper its type asks for. */
@@ -2210,6 +2268,9 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		if (method == null)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Missing signature for method "$methodKey"', span);
 		MemberAccess.method(session, methodInfo.owner, name, span);
+		// An intrinsic instance method (`Span.get`) is expanded where the receiver is typed: the call is on `this`.
+		if (IntrinsicMembers.isMember(methodKey, method))
+			return typeIntrinsicMember(methodKey, bodyTyper.implicitReceiver(span, scope), arguments, span, scope);
 		if (DynamicMethods.isDynamic(session, method, methodInfo.owner)) {
 			if (methodInfo.isStatic)
 				return resolveFunctionCall(methodKey, arguments, span, scope, expectedType);
@@ -2804,6 +2865,9 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Base class has no instance method "$name"', span);
 		var methodKey = methodInfo.owner + "." + name,
 			method = session.signatures.get(methodKey);
+		// No class replaces an intrinsic instance method (`Span.get`), so the base's is this object's: expand it on `this`.
+		if (method != null && IntrinsicMembers.isMember(methodKey, method))
+			return typeIntrinsicMember(methodKey, bodyTyper.implicitReceiver(span, scope), arguments, span, scope);
 		if (method == null || method.isExtern == true)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Missing body for base method "$methodKey"', span);
 		if (method.isAbstract == true)

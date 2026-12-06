@@ -70,6 +70,9 @@ enum ParameterOperation {
 	/** `RawPtr.load`, `store` or `offset`, by name, whose access depends on the pointee's layout. */
 	RawPointer(name:String);
 
+	/** `Span.get`, whose read depends on the element's layout. */
+	SpanElement;
+
 	/** `sizeof`, `alignof`, `offsetof` or `typeInfo` of a type: its layout or descriptor. */
 	LayoutQuery(kind:compiler.syntax.Ast.NativeLayoutQueryKind, type:CompilerType, field:Null<String>);
 }

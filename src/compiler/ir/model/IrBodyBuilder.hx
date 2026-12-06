@@ -12,20 +12,20 @@ import compiler.ir.model.IrFunction;
 @:allow(compiler.ir.model.IrBody)
 @:nullSafety(Strict)
 class IrBodyBuilder {
-	final opcodes:Array<Int> = [];
-	final outputs:Array<Int> = [];
-	final auxes:Array<Int> = [];
-	final positions:Array<Int> = [];
+	final opcodes = new IrColumn();
+	final outputs = new IrColumn();
+	final auxes = new IrColumn();
+	final positions = new IrColumn();
 
 	/** Where each row's operands start and end in `operands`. */
-	final operandStarts:Array<Int> = [];
+	final operandStarts = new IrColumn();
 
-	final operandEnds:Array<Int> = [];
+	final operandEnds = new IrColumn();
 
 	/** Each row's neighbours in its block, -1 at the ends. */
-	final previousRows:Array<Int> = [];
+	final previousRows = new IrColumn();
 
-	final nextRows:Array<Int> = [];
+	final nextRows = new IrColumn();
 
 	/** Where the operands of the row being built start. */
 	var operandsFrom = 0;
@@ -33,33 +33,33 @@ class IrBodyBuilder {
 	/** The block (an index) the rows go to. */
 	var selected = -1;
 
-	final operands:Array<Int> = [];
-	final ints:Array<Int> = [];
+	final operands = new IrColumn();
+	final ints = new IrColumn();
 	final floats:Array<Float> = [];
 	final strings:Array<String> = [];
 
-	final blockIds:Array<Int> = [];
+	final blockIds = new IrColumn();
 
 	/** Each block's first and last row, -1 while it has none. */
-	final blockFirstRows:Array<Int> = [];
+	final blockFirstRows = new IrColumn();
 
-	final blockLastRows:Array<Int> = [];
+	final blockLastRows = new IrColumn();
 
 	/** By value id: its type id, or -1 for an id no value has. */
-	final valueTypes:Array<Int> = [];
+	final valueTypes = new IrColumn();
 
 	final valueNames:Array<String> = [];
 
 	/** By value id: the row that defines it, or -1 (an argument, or a value the body uses without defining). */
-	final valueRows:Array<Int> = [];
+	final valueRows = new IrColumn();
 
-	final argumentIds:Array<Int> = [];
+	final argumentIds = new IrColumn();
 	final bindingIdentities:Array<String> = [];
 	final bindingNames:Array<String> = [];
-	final bindingAnchors:Array<Int> = [];
-	final bindingStarts:Array<Int> = [];
-	final bindingEnds:Array<Int> = [];
-	final bindingValues:Array<Int> = [];
+	final bindingAnchors = new IrColumn();
+	final bindingStarts = new IrColumn();
+	final bindingEnds = new IrColumn();
+	final bindingValues = new IrColumn();
 
 	/** By value id: the object that declared it through `value`, whose type a later object of the id must share. */
 	final declaredBy:Array<Null<IrValue>> = [];
@@ -351,44 +351,38 @@ class IrBodyBuilder {
 		if (builder == null)
 			builder = new IrBodyBuilder();
 		builder.reset();
-		copyColumn(builder.opcodes, source.opcodes);
-		copyColumn(builder.outputs, source.outputs);
-		copyColumn(builder.auxes, source.auxes);
-		copyColumn(builder.positions, source.positions);
-		copyColumn(builder.operandStarts, source.operandStarts);
-		copyColumn(builder.operandEnds, source.operandEnds);
-		copyColumn(builder.previousRows, source.previousRows);
-		copyColumn(builder.nextRows, source.nextRows);
-		copyColumn(builder.operands, source.operandPool);
-		copyColumn(builder.ints, source.ints);
+		builder.opcodes.assign(source.opcodes);
+		builder.outputs.assign(source.outputs);
+		builder.auxes.assign(source.auxes);
+		builder.positions.assign(source.positions);
+		builder.operandStarts.assign(source.operandStarts);
+		builder.operandEnds.assign(source.operandEnds);
+		builder.previousRows.assign(source.previousRows);
+		builder.nextRows.assign(source.nextRows);
+		builder.operands.assign(source.operandPool);
+		builder.ints.assign(source.ints);
 		for (value in source.floats)
 			builder.floats.push(value);
 		for (value in source.strings)
 			builder.strings.push(value);
-		copyColumn(builder.blockIds, source.blockIds);
-		copyColumn(builder.blockFirstRows, source.blockFirstRows);
-		copyColumn(builder.blockLastRows, source.blockLastRows);
-		copyColumn(builder.valueTypes, source.valueTypes);
+		builder.blockIds.assign(source.blockIds);
+		builder.blockFirstRows.assign(source.blockFirstRows);
+		builder.blockLastRows.assign(source.blockLastRows);
+		builder.valueTypes.assign(source.valueTypes);
 		for (name in source.valueNames)
 			builder.valueNames.push(name);
-		copyColumn(builder.valueRows, source.valueRows);
-		copyColumn(builder.argumentIds, source.argumentIds);
+		builder.valueRows.assign(source.valueRows);
+		builder.argumentIds.assign(source.argumentIds);
 		for (index in 0...source.bindingIdentities.length) {
 			builder.bindingIdentities.push(source.bindingIdentities[index]);
 			builder.bindingNames.push(source.bindingNames[index]);
 			builder.bindingAnchors.push(source.bindingAnchors[index]);
 		}
-		copyColumn(builder.bindingStarts, source.bindingStarts);
-		copyColumn(builder.bindingEnds, source.bindingEnds);
-		copyColumn(builder.bindingValues, source.bindingValues);
+		builder.bindingStarts.assign(source.bindingStarts);
+		builder.bindingEnds.assign(source.bindingEnds);
+		builder.bindingValues.assign(source.bindingValues);
 		builder.operandsFrom = builder.operands.length;
 		return builder.finishAs(name, kind, result, inlineHint, retention);
-	}
-
-	static function copyColumn(into:Array<Int>, from:Array<Int>):Void {
-		into.resize(from.length);
-		for (index in 0...from.length)
-			into[index] = from[index];
 	}
 
 	/** Adds a block with id `id` after the others and selects it. */
@@ -609,6 +603,12 @@ class IrBodyBuilder {
 	public function binary(opcode:IrOpcode, output:IrValue, left:IrValue, right:IrValue, where:IrPosition):Void {
 		operands2(left, right);
 		row(opcode, value(output), 0, where);
+	}
+
+	/** A row of `opcode` reading `inputs`, defining `output`, with auxiliary field `aux`. */
+	public function operation(opcode:IrOpcode, output:IrValue, inputs:Array<IrValue>, aux:Int, where:IrPosition):Void {
+		operandList(inputs);
+		row(opcode, value(output), aux, where);
 	}
 
 	/** A row of `opcode` reading `inputs` and defining nothing: a store or a terminator that reads a value. */

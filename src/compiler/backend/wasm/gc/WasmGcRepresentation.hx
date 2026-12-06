@@ -2489,7 +2489,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				return [LocalSet(temporary), LocalGet(temporary), I32FromF64, LocalSet(destination)];
 			case [_, _]:
 				return switch [valueType(sourceType), valueType(output.type)] {
-					case [Ref(_), Ref(_)]: [LocalSet(destination)];
+					// An implementation inherited from a generic base returns its erased result: narrow it to the interface's.
+					case [Ref(_), Ref(target)]: [RefCast(target), LocalSet(destination)];
 					case _: throw new InternalError('Wasm GC cannot return ${Std.string(sourceType)} from interface method as ${Std.string(output.type)}');
 				};
 		}

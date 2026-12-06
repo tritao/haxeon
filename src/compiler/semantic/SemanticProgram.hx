@@ -68,19 +68,24 @@ class SemanticProgram {
 	 */
 	public var replacedEnums(default, null):Null<Map<String, Bool>> = null;
 
-	public static function analyze(program:AstProgram):SemanticProgram {
-		return analyzeThrough(program, SignatureTyped);
+	public static function analyze(program:AstProgram,
+			?leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>):SemanticProgram {
+		return analyzeThrough(program, SignatureTyped, leftOut);
 	}
 
-	/** Build a semantic snapshot only through the requested declaration stage. */
-	public static function analyzeThrough(program:AstProgram, through:DeclarationStage):SemanticProgram {
+	/**
+	 * Build a semantic snapshot only through the requested declaration stage. `leftOut` is what `@:only` left out of the
+	 * build (`TargetOnly`), so that a declaration naming one, a base class among them, says where it is available.
+	 */
+	public static function analyzeThrough(program:AstProgram, through:DeclarationStage,
+			?leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>):SemanticProgram {
 		if ((through:Int) > (SignatureTyped:Int))
 			throw new InternalError("Semantic analysis cannot type bodies or finalize without Typer");
 		var started = Sys.time() * 1000.0;
 		// An unannotated accessor of an annotated property has the property's type; what else a signature leaves out, its body gives.
 		var inferred =
 			AccessorSignatures.withPropertyTypes(InterfaceDefaults.withDefaults(InterfaceFieldAccessors.withAccessors(program)));
-		var declarations = DeclarationIndex.registered(inferred),
+		var declarations = DeclarationIndex.registered(inferred, leftOut),
 			declaredAt = Sys.time() * 1000.0,
 			lifecycle = new DeclarationLifecycle(declarations),
 			shapesAt = declaredAt,
