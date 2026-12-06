@@ -18,6 +18,11 @@ class WireFailure extends Exception {
 		this.error = error;
 	}
 
+	/** What a generated decoder throws where the input does not fit the decoded type: a missing field, an unknown case. */
+	@:allow(std.wire)
+	static function malformed(reason:String):WireFailure
+		return new WireFailure(Malformed(reason));
+
 	/** What `decode` gives for `input`, or the error it fails with: the entry points' and the generated decoders' `Result`. */
 	/** `decode` as a function that returns its `Result` (`settle`): what an RPC method's generated decoder is. */
 	@:allow(std.wire)

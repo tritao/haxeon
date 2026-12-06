@@ -255,6 +255,8 @@ class StdlibNames {
 	public static inline final JSON_WIRE_DECODE = "std.wire.JsonWire.decode";
 	public static inline final JSON_WIRE_WRITER = "std.wire.JsonWireWriter";
 	public static inline final JSON_WIRE_READER = "std.wire.JsonWireReader";
+	public static inline final WIRE_FAILURE = "std.wire.WireFailure";
+	public static inline final WIRE_FAILURE_MALFORMED = "std.wire.WireFailure.malformed";
 	public static inline final WIRE_FAILURE_SETTLE = "std.wire.WireFailure.settle";
 	public static inline final WIRE_FAILURE_DECODING = "std.wire.WireFailure.decoding";
 	public static inline final RPC_CONNECTION = "haxeon.rpc.RpcConnection";
@@ -480,6 +482,8 @@ class StdlibNames {
 		JSON_WIRE_DECODE,
 		JSON_WIRE_WRITER,
 		JSON_WIRE_READER,
+		WIRE_FAILURE,
+		WIRE_FAILURE_MALFORMED,
 		WIRE_FAILURE_SETTLE,
 		WIRE_FAILURE_DECODING,
 		RPC_CONNECTION,

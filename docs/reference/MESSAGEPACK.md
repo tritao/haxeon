@@ -101,7 +101,7 @@ mode. If any member has an ID, every member must have a positive, unique ID.
 Unknown record keys are skipped in either mode. Missing integers, floats, and booleans receive `0`, `0.0`, and
 `false`; missing strings receive their existing empty-string default, nullable
 values receive `null`, and missing arrays and maps receive empty collections.
-Missing non-null records and enums are errors unless the field has a supported
+A missing non-null record or enum fails the decode with `Malformed`, unless the field has a supported
 initializer. Supported field initializers are literals, `null`, enum
 constructors, and simple array/map literals; the generated decoder evaluates
 these defaults directly and never invokes a record constructor. The decoder
@@ -120,7 +120,7 @@ or explicit IDs, ordered by UTF-8 bytes or numeric ID, respectively. All three m
 deterministic output, while missing map fields receive an empty map.
 Numbered enums encode a one-entry map from the stable constructor
 `@:id` to an array of constructor arguments. Unknown constructor names or IDs and
-malformed payloads are rejected. Adding an enum constructor is therefore not
+malformed payloads fail the decode with `Malformed`. Adding an enum constructor is therefore not
 forward-compatible with older readers if the new value can reach them.
 Payload-bearing enums remain unsupported as map keys because their values are
 not unique by constructor index.

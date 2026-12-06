@@ -927,8 +927,7 @@ class WireCodecGenerator {
 					if (requiresWirePresence(field.type) && field.initializer == null)
 						statements.push(TIf(new TypedExpression(TNot(local(fieldSeenLocal(index), TBool, request.span)),
 							TBool, request.span), [
-								TThrow(stringLiteral('Missing required MessagePack field "${name}.${field.name}"',
-									request.span), request.span)
+								malformed('Missing required MessagePack field "${name}.${field.name}"', request.span)
 							], [], request.span));
 				}
 				var declaration = switch type {
@@ -1019,11 +1018,9 @@ class WireCodecGenerator {
 			cases = wireEnumCases(declaration, span),
 			named = cases[0].id == 0,
 			result = readRecordHeader(reader, named, span),
-			fallback:Array<TypedStatement> = [
-				TThrow(stringLiteral('Unknown MessagePack constructor for enum "$name"', span), span)
-			],
+			fallback:Array<TypedStatement> = [malformed('Unknown MessagePack constructor for enum "$name"', span)],
 			hasItem = method(reader, "hasItem", [], TBool, span),
-			invalidShape = [TThrow(stringLiteral('Invalid MessagePack shape for enum "$name"', span), span)];
+			invalidShape = [malformed('Invalid MessagePack shape for enum "$name"', span)];
 		result.push(TIf(new TypedExpression(TNot(hasItem), TBool, span), invalidShape, [], span));
 		result = result.concat(readMemberKey(reader, named, span, jsonMode));
 		result.push(expressionStatement(method(reader, "readArrayHeader", [], TInt, span), span));
@@ -1047,8 +1044,7 @@ class WireCodecGenerator {
 			}
 			// A payload with fewer fields fails its reads; one with more, or a second entry, fails here.
 			branch.push(TIf(hasItem, [
-				TThrow(stringLiteral('Invalid MessagePack payload for enum "$name.${wireCase.caseDecl.name}"', span),
-					span)
+				malformed('Invalid MessagePack payload for enum "$name.${wireCase.caseDecl.name}"', span)
 			], [], span));
 			branch.push(TIf(hasItem, invalidShape, [], span));
 			branch.push(TReturn(new TypedExpression(TEnumConstruct(name, wireCase.index, arguments), type, span),
@@ -1327,7 +1323,7 @@ class WireCodecGenerator {
 				var declaration = requiredEnum(enums, name.name, span),
 					cases = wireEnumCases(declaration, span),
 					fallback:Array<TypedStatement> = [
-						TThrow(stringLiteral('Unknown MessagePack constructor for map key enum "$name"', span), span)
+						malformed('Unknown MessagePack constructor for map key enum "$name"', span)
 					];
 				for (caseIndex in 0...cases.length) {
 					var wireCase = cases[cases.length - caseIndex - 1],
@@ -1486,6 +1482,11 @@ class WireCodecGenerator {
 			case [GetAccess, _], [_, SetAccess], [NeverAccess, _], [_, NeverAccess]: false;
 			default: true;
 		};
+
+	/** Fails the decode with `WireFailure(Malformed(reason))`, which the decode's `Result` returns as its `Err`. */
+	function malformed(reason:String, span:SourceSpan):TypedStatement
+		return TThrow(new TypedExpression(TCall(StdlibNames.WIRE_FAILURE_MALFORMED, [stringLiteral(reason, span)]),
+			classType(StdlibNames.WIRE_FAILURE), span), span);
 
 	function classType(name:String):CompilerType
 		return TInstance(NominalKind.Class, DeclarationId.of(name), []);

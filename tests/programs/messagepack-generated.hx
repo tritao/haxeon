@@ -165,15 +165,16 @@ function main():Int {
 	unknownStatus.writeMapHeader(1);
 	unknownStatus.writeInt(99);
 	unknownStatus.writeArrayHeader(0);
-	var unknownRejected = false;
-	try {
-		var ignoredStatus:WireStatus =
-			MessagePack.decode<WireStatus>(unknownStatus.getBytes()).unwrap();
-	} catch (_:Dynamic) {
-		unknownRejected = true;
-	}
-	if (!unknownRejected)
+	// Input that does not fit the type is the decode's Err, not a throw.
+	if (!MessagePack.decode<WireStatus>(unknownStatus.getBytes()).match(Err(Malformed(_))))
 		return 12;
+	var extraPayload = new MessagePackWriter();
+	extraPayload.writeMapHeader(1);
+	extraPayload.writeInt(4);
+	extraPayload.writeArrayHeader(1);
+	extraPayload.writeInt(1);
+	if (!MessagePack.decode<WireStatus>(extraPayload.getBytes()).match(Err(Malformed(_))))
+		return 28;
 
 	var users:Array<WireUser> = [user];
 	var restoredUsers:Array<WireUser> =
@@ -254,14 +255,7 @@ function main():Int {
 	unknownKind.writeMapHeader(1);
 	unknownKind.writeInt(99);
 	unknownKind.writeInt(1);
-	var unknownKindRejected = false;
-	try {
-		var ignoredKinds:Map<WireKind, Int> =
-			MessagePack.decode<Map<WireKind, Int>>(unknownKind.getBytes()).unwrap();
-	} catch (_:Dynamic) {
-		unknownKindRejected = true;
-	}
-	if (!unknownKindRejected)
+	if (!MessagePack.decode<Map<WireKind, Int>>(unknownKind.getBytes()).match(Err(Malformed(_))))
 		return 23;
 
 	var partialDefaults = new MessagePackWriter();
@@ -275,23 +269,9 @@ function main():Int {
 		|| restoredDefaults.labels.length != 0
 		|| restoredDefaults.scores.keys().hasNext())
 		return 24;
-	var missingRecordRejected = false;
-	try {
-		var ignoredRecord:WireRequiredRecord =
-			MessagePack.decode<WireRequiredRecord>(raw([0x80])).unwrap();
-	} catch (_:Dynamic) {
-		missingRecordRejected = true;
-	}
-	if (!missingRecordRejected)
+	if (!MessagePack.decode<WireRequiredRecord>(raw([0x80])).match(Err(Malformed(_))))
 		return 25;
-	var missingEnumRejected = false;
-	try {
-		var ignoredEnum:WireRequiredEnum =
-			MessagePack.decode<WireRequiredEnum>(raw([0x80])).unwrap();
-	} catch (_:Dynamic) {
-		missingEnumRejected = true;
-	}
-	if (!missingEnumRejected)
+	if (!MessagePack.decode<WireRequiredEnum>(raw([0x80])).match(Err(Malformed(_))))
 		return 26;
 
 	var unicodeKeys:Map<String, Int> = [];
