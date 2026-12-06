@@ -17,7 +17,10 @@ import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.layout.Spacer;
 import haxeon.ui.widgets.scroll.ScrollView;
+import haxeon.ui.widgets.text.Text;
 import inspector.InspectionOverlay;
+import inspector.InspectorView.InspectorAudit;
+import inspector.InspectorView.InspectorContent;
 import inspector.WidgetDocsRegistry;
 
 /** Inspector drawer: selected render node, state, semantics, and ancestry. */
@@ -29,9 +32,6 @@ class InspectorPanel {
 		style.padding = new Insets(12.0, 12.0, 12.0, 12.0);
 		style.childGap = 8.0;
 		style.background = explorer.paletteSidebar();
-		var records:Array<UiNodeSnapshot> = explorer.state.live.records;
-		var issues:Array<AccessibilityIssue> = explorer.state.live.issues;
-		var selected = InspectionOverlay.findSnapshot(records, explorer.state.live.inspectedId);
 		var children:Array<KeyedView> = [
 			explorer.keyed("title", titleRow(explorer)),
 			explorer.keyed("subtitle", explorer.caption("Hover to preview · click to pin")),
@@ -61,18 +61,26 @@ class InspectorPanel {
 		contentStyle.width = LayoutAxis.grow();
 		contentStyle.height = LayoutAxis.grow();
 		contentStyle.clipVertical = true;
-		var body = new ScrollView("inspector-content-scroll",
-			buildContent(explorer, selected, records, issues),
-			contentStyle,
+		var body = new ScrollView("inspector-content-scroll", new InspectorContent(explorer), contentStyle,
 			ScrollAxis.Vertical);
 		children.push(explorer.keyed("content", body));
-		var auditColor = issues.length == 0
-			? explorer.context.buildContext.theme.tokens.success : explorer.context.buildContext.theme.tokens.warning;
-		children.push(explorer.keyed("audit-summary",
-			explorer.text(issues.length == 0
-			? "Accessibility audit · clean" : 'Accessibility audit · ${issues.length} issue(s)',
-			auditColor)));
+		children.push(explorer.keyed("audit-summary", new InspectorAudit(explorer)));
 		return new Column("inspector-drawer", children, style);
+	}
+
+	/** The content for the inspected node, as `InspectorContent` builds it. */
+	public static function content(explorer:UiExplorer):Column {
+		var records:Array<UiNodeSnapshot> = explorer.state.live.records;
+		return buildContent(explorer, InspectionOverlay.findSnapshot(records, explorer.state.live.inspectedId), records,
+			explorer.state.live.issues);
+	}
+
+	/** The audit's one line, as `InspectorAudit` builds it. */
+	public static function auditSummary(explorer:UiExplorer):Text {
+		var issues = explorer.state.live.issues, tokens = explorer.context.buildContext.theme.tokens;
+		return explorer.text(issues.length == 0
+			? "Accessibility audit · clean" : 'Accessibility audit · ${issues.length} issue(s)',
+			issues.length == 0 ? tokens.success : tokens.warning);
 	}
 
 	/** The drawer's heading, and the button that closes it. */

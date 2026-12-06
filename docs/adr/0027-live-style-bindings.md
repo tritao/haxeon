@@ -22,7 +22,8 @@ and thumb visual again, two placers, the thumb's semantics, about a dozen handle
 to change two colours, a width and an offset. Its runs built 1,923 nodes, after the explorer's page (3,357) and
 inspector (2,810), and it is framework code that every scroll view in every application runs.
 
-Other widgets do the same with hover, press, focus and animated values; the scrollbar is the measured case.
+Most widgets style hover, press and focus through the interaction states, which restyle a node without running its
+body; the scrollbar's fade, driven by its own controller, is what a body read, and the measured case.
 
 ## Decision
 

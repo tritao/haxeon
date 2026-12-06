@@ -6,8 +6,9 @@ import haxeon.ui.core.ValueView;
 import haxeon.ui.core.ViewRoot;
 
 /**
- * The inspector drawer as a component of its own: it shows the tree snapshot the explorer samples (ExplorerState.live),
- * so a new sample builds it again and not the explorer's root, which holds it.
+ * The inspector drawer as a component of its own: its title, tabs and scroll frame. What it shows of the tree snapshot the
+ * explorer samples (ExplorerState.live) is in `InspectorContent` and `InspectorAudit`, so a new sample, as on every hover,
+ * builds those again and not the drawer.
  */
 struct InspectorView implements ValueView {
 	final explorer:Shared<UiExplorer>;
@@ -20,4 +21,32 @@ struct InspectorView implements ValueView {
 
 	public function body(context:BuildContext):ViewRoot
 		return InspectorPanel.build(explorer.value).build(context);
+}
+
+/** The inspected node's details in the drawer's current tab: built again for each new sample of the tree. */
+struct InspectorContent implements ValueView {
+	final explorer:Shared<UiExplorer>;
+
+	public function new(explorer:UiExplorer)
+		this.explorer = new Shared(explorer);
+
+	public function scopeKey():Null<String>
+		return "inspector-content";
+
+	public function body(context:BuildContext):ViewRoot
+		return InspectorPanel.content(explorer.value).build(context);
+}
+
+/** The drawer's accessibility audit line: built again when the sampled issues change. */
+struct InspectorAudit implements ValueView {
+	final explorer:Shared<UiExplorer>;
+
+	public function new(explorer:UiExplorer)
+		this.explorer = new Shared(explorer);
+
+	public function scopeKey():Null<String>
+		return "inspector-audit";
+
+	public function body(context:BuildContext):ViewRoot
+		return InspectorPanel.auditSummary(explorer.value).build(context);
 }
