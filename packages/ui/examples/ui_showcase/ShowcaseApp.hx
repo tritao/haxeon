@@ -119,6 +119,7 @@ class ShowcaseApp implements UiFrameApplication {
 	var soak:Null<ExplorerSoak>;
 	var soakBefore:Null<testing.ExplorerSoak.SoakMemory>;
 	var soakBuildBefore:Null<testing.ExplorerSoak.SoakBuild>;
+	var soakFrameCosts:Null<testing.ExplorerSoak.SoakFrameCosts>;
 	var soakFailure:Null<String>;
 	var releaseCheckPending = false;
 	/** The frame of the soak's first checkpoint: after the tour, and at least two fifths of the run in. */
@@ -274,6 +275,8 @@ class ShowcaseApp implements UiFrameApplication {
 
 	/** Reads memory after the frames a checkpoint settles: once after the warm-up, once at the end. */
 	function checkSoak(frames:Int, census:Null<String>):Void {
+		var costs = soakFrameCosts;
+		if (costs != null && rendered > soakWarmUpFrame) costs.frame(ExplorerSoak.nodesBuilt(explorer));
 		if (rendered != soakWarmUpFrame && rendered != frames - 1) return;
 		var before = soakBefore;
 		if (before != null && census != null) ExplorerSoak.endAllocationCensus(census);
@@ -286,6 +289,7 @@ class ShowcaseApp implements UiFrameApplication {
 		if (before == null) {
 			soakBefore = reading;
 			soakBuildBefore = build;
+			soakFrameCosts = new testing.ExplorerSoak.SoakFrameCosts(ExplorerSoak.nodesBuilt(explorer));
 			if (census != null) ExplorerSoak.beginAllocationCensus();
 		} else {
 			soakFailure = ExplorerSoak.growth(before, reading);
@@ -293,6 +297,7 @@ class ShowcaseApp implements UiFrameApplication {
 				rendered - soakWarmUpFrame));
 			if (buildBefore != null)
 				println('nativekit_ui_showcase soak ' + buildBefore.perFrame(build, rendered - soakWarmUpFrame));
+			if (costs != null) println('nativekit_ui_showcase soak ' + costs.summary());
 		}
 	}
 

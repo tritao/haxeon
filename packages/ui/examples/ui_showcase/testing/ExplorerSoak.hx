@@ -157,6 +157,10 @@ class ExplorerSoak {
 		return null;
 	}
 
+	/** The nodes the explorer's build context has built so far. */
+	public static function nodesBuilt(explorer:UiExplorer):Int
+		return explorer.context.buildContext.nodesCreated;
+
 	/** What the explorer's build context has done so far, for a checkpoint. */
 	public static function build(explorer:UiExplorer):SoakBuild
 		return new SoakBuild(explorer.context.buildContext);
@@ -224,6 +228,56 @@ class ExplorerSoak {
 
 	function unit():Float
 		return below(1 << 20) / (1 << 20);
+}
+
+/**
+ * What each frame of a soak's window allocated against the nodes it built, from the collector's exact counts: a least-squares
+ * line through them gives the cost every frame pays whatever it builds, and the cost of each node built; the frames that
+ * built nothing read the first directly. It keeps sums, so taking a frame allocates nothing.
+ */
+class SoakFrameCosts {
+	var lastAllocations:haxe.Int64;
+	var lastNodes:Int;
+	var frames = 0;
+	var sumNodes = 0.0;
+	var sumAllocations = 0.0;
+	var sumNodesSquared = 0.0;
+	var sumProducts = 0.0;
+	var quietFrames = 0;
+	var quietAllocations = 0.0;
+
+	/** Starts at `nodes`, the nodes built so far (`ExplorerSoak.nodesBuilt`). */
+	public function new(nodes:Int) {
+		lastAllocations = Collector.allocations();
+		lastNodes = nodes;
+	}
+
+	/** Takes the frame since the last one taken, or since this was made, by `nodes`, the nodes built so far. */
+	public function frame(nodes:Int):Void {
+		var allocations = Collector.allocations();
+		var allocated = haxe.Int64.toFloat(allocations - lastAllocations), built = (nodes - lastNodes:Float);
+		lastAllocations = allocations;
+		lastNodes = nodes;
+		frames++;
+		sumNodes += built;
+		sumAllocations += allocated;
+		sumNodesSquared += built * built;
+		sumProducts += built * allocated;
+		if (built == 0) {
+			quietFrames++;
+			quietAllocations += allocated;
+		}
+	}
+
+	/** The line and the quiet frames, as one soak report line. */
+	public function summary():String {
+		var spread = frames * sumNodesSquared - sumNodes * sumNodes;
+		var perNode = spread == 0 ? 0.0 : (frames * sumProducts - sumNodes * sumAllocations) / spread;
+		var fixed = frames == 0 ? 0.0 : (sumAllocations - perNode * sumNodes) / frames;
+		var quiet = quietFrames == 0 ? 0.0 : quietAllocations / quietFrames;
+		return 'frame_costs fixed=${fixed.round().toInt()} per_node=${(perNode * 10).round() / 10}'
+			+ ' quiet_frames=$quietFrames quiet_allocations=${quiet.round().toInt()}';
+	}
 }
 
 /**
