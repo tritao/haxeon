@@ -573,9 +573,9 @@ class HlcFunctionLower {
 					line('${v(body.output(row))} = (${types.cType(typeOf(body.output(row)))})&$place;');
 				else {
 					var storage = integerStorage(body.valueType(object), name, field.type);
-					if (storage != null && (HlLoweringDecisions.extendsNarrowStorage(storage)
-						|| types.kind(typeOf(body.output(row))) == HlType.I64))
-						// As `HlLower.lowerFieldGet`: a narrow stored integer is widened by its signedness.
+					if (storage != null && types.kind(typeOf(body.output(row))) == HlType.I64)
+						// A 32-bit field read into an Int64 widens by its own signedness, not the field's C type's. A byte or
+						// short field's C type is signed or not as its value is, so a plain read widens it.
 						line('${v(body.output(row))} = (${types.cType(typeOf(body.output(row)))})(${storageType(storage)})$place;');
 					else
 						assign(row, place, field.type);

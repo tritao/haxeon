@@ -2367,19 +2367,7 @@ class HlLower {
 		} else
 			instructions.push(HlInstruction.FieldGet(destination, requireRegister(object, registers),
 				requireObjectField(objectType, object, fieldName)));
-		// Inline records produce an HSTRUCT pointer into their owner. Only scalar
-		// narrow fields need sign or zero extension after the field load.
-		if (nativeLayout != null && HlLoweringDecisions.extendsNarrowStorage(nativeLayout)) {
-			var maskOrShift = temporaryRegister(IrType.I32, registerTypes),
-				bits = nativeLayout.size * 8;
-			instructions.push(HlInstruction.LoadInt(maskOrShift,
-				internInt(nativeLayout.signed ? 32 - bits : (1 << bits) - 1)));
-			if (nativeLayout.signed) {
-				instructions.push(HlInstruction.ShiftLeft(destination, destination, maskOrShift));
-				instructions.push(HlInstruction.ShiftRight(destination, destination, maskOrShift));
-			} else
-				instructions.push(HlInstruction.BitAnd(destination, destination, maskOrShift));
-		}
+		// A byte or short field reads at its width, sign-extended when its type is flavored signed: the runtime widens it.
 	}
 
 	/**

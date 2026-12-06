@@ -4,7 +4,6 @@ import compiler.core.InternalError;
 import compiler.ir.model.Ir.IrCNative;
 import compiler.ir.model.Ir.IrCNativeArgumentMode;
 import compiler.ir.model.Ir.IrNative;
-import compiler.ir.model.Ir.IrScalarStorage;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.IrArrayNatives;
 import compiler.ir.model.IrBody;
@@ -120,13 +119,6 @@ class HlLoweringDecisions {
 	 */
 	public static function isEnumConstant(body:IrBody, row:Int):Bool
 		return body.operandCount(row) == 0 && !isEnumTag(body.valueType(body.output(row)));
-
-	/**
-	 * Whether an integer field read from native storage `storage` (`IrScalarStorage`) is narrower than its register and
-	 * extended by its signedness: a byte or 16-bit field always.
-	 */
-	public static function extendsNarrowStorage(storage:Null<IrScalarStorage>):Bool
-		return storage != null && storage.size < 4;
 
 	/**
 	 * The value row `row` dereferences and checks for null first, or no value. A native field, enum or array load cannot turn
