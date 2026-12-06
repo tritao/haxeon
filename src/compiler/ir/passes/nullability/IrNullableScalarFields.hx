@@ -11,6 +11,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.TypeKey;
 
 /**
@@ -70,7 +71,7 @@ class IrNullableScalarFields {
 		var field = findField(Obj(object), name), storage = field == null ? null : field.nullableScalarStorage;
 		if (field == null || storage == null)
 			return 0;
-		var wide = switch field.type {
+		var wide = switch IrTypeTools.valueType(field.type) {
 			case Nullable(I64): 2;
 			default: 0;
 		};
@@ -85,9 +86,9 @@ class IrNullableScalarFields {
 				var storage = field == null ? null : field.nullableScalarStorage;
 				if (field != null && storage != null) {
 					if (reader != null)
-						reader.request(storage.size * 2 + (storage.signed ? 1 : 0), field.type);
-					var helper = helperFor(field.type, storage),
-						normalized = body.newValue("$nullable-scalar", body.typeId(field.type));
+						reader.request(storage.size * 2 + (storage.signed ? 1 : 0), IrTypeTools.valueType(field.type));
+					var helper = helperFor(IrTypeTools.valueType(field.type), storage),
+						normalized = body.newValue("$nullable-scalar", body.typeId(IrTypeTools.valueType(field.type)));
 					body.beginRow();
 					body.pushOperand(body.operand(row, 1));
 					body.linkBefore(block, row,

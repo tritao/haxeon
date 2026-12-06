@@ -3,6 +3,7 @@ package compiler.ir.passes.enums;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrObjectTable;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.ir.verify.IrVerifier;
 
@@ -35,7 +36,7 @@ class IrInlineEnumStorage {
 		for (index in 1...object.fields.length) {
 			var field = object.fields[index];
 			if (!referencesStarted && field.name == 'scalar$scalar') {
-				var bits = switch field.type {
+				var bits = switch IrTypeTools.valueType(field.type) {
 					case I32: 32;
 					case I64: 64;
 					default: 0;
@@ -46,7 +47,8 @@ class IrInlineEnumStorage {
 				scalar++;
 			} else {
 				referencesStarted = true;
-				if (field.name != 'reference$reference' || !IrValueLaneReference.isCarrier(field.type))
+				if (field.name != 'reference$reference'
+					|| !IrValueLaneReference.isCarrier(IrTypeTools.valueType(field.type)))
 					throw new InternalError('Invalid reference slot in inline enum storage "$name"');
 				reference++;
 			}

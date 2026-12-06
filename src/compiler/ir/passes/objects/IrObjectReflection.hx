@@ -173,7 +173,7 @@ class IrObjectReflection {
 			layout.observable ? "observable" : ""
 		];
 		for (field in layout.fields)
-			parts.push('field ${field.name} ${IrTypeIdentity.text(field.type)}${layout.split.exists(field.name) ? " split" : ""}');
+			parts.push('field ${field.name} ${IrTypeIdentity.text(IrTypeTools.valueType(field.type))}${layout.split.exists(field.name) ? " split" : ""}');
 		for (method in layout.methods)
 			parts.push('method ${method.name} ${method.functionName} ${IrTypeIdentity.text(method.type)}');
 		var bits = layout.observableBits;
@@ -400,7 +400,8 @@ class IrObjectReflection {
 			if (StringTools.startsWith(object.name, IrValueInterfaceBoxes.BOX_PREFIX))
 				return true;
 			for (field in object.fields)
-				if (field.name == "$haxeonObservableState" || needsLogicalReflection(field.type, values, projectValues))
+				if (field.name == "$haxeonObservableState"
+					|| needsLogicalReflection(IrTypeTools.valueType(field.type), values, projectValues))
 					return true;
 		}
 		return false;
@@ -423,7 +424,7 @@ class IrObjectReflection {
 		return [for (layout in layouts) {
 			var affected = layout.payload != null || layout.observable;
 			for (field in layout.fields)
-				if (needsLogicalReflection(field.type, values, projectValues))
+				if (needsLogicalReflection(IrTypeTools.valueType(field.type), values, projectValues))
 					affected = true;
 			if (affected) layout;
 		}];
@@ -462,10 +463,11 @@ class IrObjectReflection {
 				case "__reflect_set_field": (inner, entry, target, args) -> {
 						forEachField(inner, args[0], entry, field -> {
 							guardObservableWrite(inner, entry, target, field.name);
-							writeField(inner, entry, logicalObject(inner, entry, target), field, (switch (field.type) {
-								case Dyn: true;
-								default: false;
-							}) ? args[1] : inner.safeCast(args[1], field.type));
+							writeField(inner, entry, logicalObject(inner, entry, target), field,
+								(switch (IrTypeTools.valueType(field.type)) {
+									case Dyn: true;
+									default: false;
+								}) ? args[1] : inner.safeCast(args[1], IrTypeTools.valueType(field.type)));
 							inner.returnValue(inner.constVoid());
 						});
 						inner.returnValue(inner.call(fallback, [inner.toDyn(target)].concat(args), Void));
@@ -600,10 +602,11 @@ class IrObjectReflection {
 		var value = arguments[1];
 		forEachField(builder, arguments[0], layout, field -> {
 			guardObservableWrite(builder, layout, typed, field.name);
-			writeField(builder, layout, logicalObject(builder, layout, typed), field, (switch (field.type) {
-				case Dyn: true;
-				default: false;
-			}) ? value : builder.safeCast(value, field.type));
+			writeField(builder, layout, logicalObject(builder, layout, typed), field,
+				(switch (IrTypeTools.valueType(field.type)) {
+					case Dyn: true;
+					default: false;
+				}) ? value : builder.safeCast(value, IrTypeTools.valueType(field.type)));
 			builder.returnValue(builder.constBool(true));
 		});
 		builder.returnValue(builder.constBool(false));
@@ -633,7 +636,8 @@ class IrObjectReflection {
 			arguments:Array<IrValue>):Void {
 		forEachField(builder, arguments[0], layout, field -> {
 			guardObservableWrite(builder, layout, typed, field.name);
-			writeField(builder, layout, logicalObject(builder, layout, typed), field, zeroValue(builder, field.type));
+			writeField(builder, layout, logicalObject(builder, layout, typed), field,
+				zeroValue(builder, IrTypeTools.valueType(field.type)));
 			builder.returnValue(builder.constBool(true));
 		});
 		builder.returnValue(builder.constBool(false));
@@ -662,7 +666,7 @@ class IrObjectReflection {
 	static function readField(builder:IrBuilder, layout:ReflectedLayout, object:IrValue, field:IrObjectField):IrValue {
 		var scalar = layout.split.get(field.name);
 		if (scalar == null)
-			return builder.fieldGet(object, field.name, field.type);
+			return builder.fieldGet(object, field.name, IrTypeTools.valueType(field.type));
 		return IrNullableScalarFlow.readSplit(builder, object, field.name, scalar);
 	}
 
@@ -672,7 +676,8 @@ class IrObjectReflection {
 	 */
 	static function boxField(builder:IrBuilder, field:IrObjectField, value:IrValue):IrValue {
 		var storage = IrFieldStorage.scalar(field),
-			width = storage == null || !field.type.match(I32 | I64) ? null : IrTypeTools.integerStorage(storage.size,
+			width = storage == null
+				|| !IrTypeTools.valueType(field.type).match(I32 | I64) ? null : IrTypeTools.integerStorage(storage.size,
 				storage.signed);
 		return width == null ? builder.toDyn(value) : IrInstructions.toDynSized(builder, value, width);
 	}

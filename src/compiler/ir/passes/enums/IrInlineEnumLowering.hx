@@ -16,6 +16,7 @@ import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.model.TypeKey;
 import compiler.ir.passes.objects.IrTypedInterfaceDispatch;
@@ -127,7 +128,7 @@ class IrInlineEnumLowering {
 			}];
 		result.staticFields = [];
 		for (field in program.staticFields)
-			switch field.type {
+			switch IrTypeTools.valueType(field.type) {
 				case Enum(name) if (planner.shape(name) != null):
 					for (leaf in storage(name).valueObject.fields)
 						result.staticFields.push({
@@ -135,7 +136,7 @@ class IrInlineEnumLowering {
 							type: IrValueLaneReference.isCarrier(leaf.type) ? Dyn : leaf.type
 						});
 				default:
-					result.staticFields.push({name: field.name, type: mapped(field.type)});
+					result.staticFields.push({name: field.name, type: mapped(IrTypeTools.valueType(field.type))});
 			}
 		var rewrittenObjects:Array<IrObject> = [for (object in program.objects)
 			{
@@ -148,7 +149,7 @@ class IrInlineEnumLowering {
 				fields: [for (field in object.fields)
 					{
 						name: field.name,
-						type: mapped(field.type),
+						type: mapped(IrTypeTools.valueType(field.type)),
 						nativeLayout: field.nativeLayout,
 						scalarStorage: field.scalarStorage,
 						nullableScalarStorage: field.nullableScalarStorage
@@ -366,7 +367,7 @@ class IrInlineEnumLowering {
 			body.beginRow();
 			link(block, before, IrOpcode.ValueInit, output, 0, origin);
 			for (field in shape.valueObject.fields) {
-				var leaf = fresh(field.type);
+				var leaf = fresh(IrTypeTools.valueType(field.type));
 				body.beginRow();
 				body.pushOperand(raw);
 				var read = link(block, before, IrOpcode.FieldGet, leaf, symbol(field.name), origin);
@@ -418,8 +419,8 @@ class IrInlineEnumLowering {
 							body.beginRow();
 							link(block, row, IrOpcode.ValueInit, out, 0, origin);
 							for (field in storage(enumName).valueObject.fields) {
-								var leaf = fresh(field.type);
-								if (IrValueLaneReference.isCarrier(field.type)) {
+								var leaf = fresh(IrTypeTools.valueType(field.type));
+								if (IrValueLaneReference.isCarrier(IrTypeTools.valueType(field.type))) {
 									var raw = fresh(Dyn);
 									body.beginRow();
 									link(block, row, IrOpcode.GlobalGet, raw, symbol(globalLeaf(global, field.name)),
@@ -446,11 +447,11 @@ class IrInlineEnumLowering {
 								provenance = body.position(row),
 								leaves:Array<Int> = [];
 							for (field in storage(enumName).valueObject.fields) {
-								var leaf = fresh(field.type);
+								var leaf = fresh(IrTypeTools.valueType(field.type));
 								body.beginRow();
 								body.pushOperand(value);
 								link(block, row, IrOpcode.FieldGet, leaf, symbol(field.name), provenance);
-								if (IrValueLaneReference.isCarrier(field.type)) {
+								if (IrValueLaneReference.isCarrier(IrTypeTools.valueType(field.type))) {
 									var raw = fresh(Dyn);
 									body.beginRow();
 									body.pushOperand(leaf);

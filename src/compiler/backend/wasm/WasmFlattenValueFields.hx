@@ -4,6 +4,7 @@ import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBodyCursor;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrSymbol;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 
 import compiler.core.InternalError;
@@ -375,9 +376,9 @@ class WasmFlattenValueFields {
 		if (path.length == 1)
 			return path[0];
 		var field = findField(type, path[0]);
-		if (field == null || !values.isValue(field.type))
+		if (field == null || !values.isValue(IrTypeTools.valueType(field.type)))
 			throw new InternalError('Invalid Wasm GC field path ${path.join(".")}');
-		for (slot in values.leaves(field.type)) {
+		for (slot in values.leaves(IrTypeTools.valueType(field.type))) {
 			if (slot.path.length != path.length - 1)
 				continue;
 			var matches = true;

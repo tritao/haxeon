@@ -514,7 +514,7 @@ class WasmScalarAbi {
 				}
 			case IrOpcode.FieldSet if ((body.operand(row, 1):Int) == id):
 				var field = lookupField(body.valueType(body.operand(row, 0)), body.symbol(row).name);
-				field != null && IrVerifier.sameType(type, field.type);
+				field != null && IrVerifier.sameType(type, IrTypeTools.valueType(field.type));
 			case IrOpcode.ArraySet if ((body.operand(row, 2):Int) == id):
 				switch body.valueType(body.operand(row, 0)) {
 					case Array(element): IrVerifier.sameType(type, element);
@@ -524,7 +524,7 @@ class WasmScalarAbi {
 				var name = body.symbol(row).name, safe = false;
 				for (field in program.staticFields)
 					if (field.name == name)
-						safe = IrVerifier.sameType(type, field.type);
+						safe = IrVerifier.sameType(type, IrTypeTools.valueType(field.type));
 				safe;
 			case IrOpcode.Equal: true;
 			default: false;
@@ -1289,7 +1289,7 @@ class WasmScalarAbi {
 		var current = root;
 		for (field in path) {
 			var declared = findField(cursor.body.valueType(current), field),
-				output = cursor.value("$wasm-gc-arg-field", declared.type);
+				output = cursor.value("$wasm-gc-arg-field", IrTypeTools.valueType(declared.type));
 			cursor.emit(IrOpcode.FieldGet, output, IrSymbol.of(field).id, [current]);
 			current = output;
 		}
@@ -1304,7 +1304,7 @@ class WasmScalarAbi {
 				cursor.emit(IrOpcode.FieldSet, IrValueId.of(-1), IrSymbol.of(field).id, [current, value]);
 			else {
 				var declared = findField(cursor.body.valueType(current), field),
-					child = cursor.value("$wasm-gc-arg-place", declared.type);
+					child = cursor.value("$wasm-gc-arg-place", IrTypeTools.valueType(declared.type));
 				cursor.emit(IrOpcode.FieldGet, child, IrSymbol.of(field).id, [current]);
 				current = child;
 			}

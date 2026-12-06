@@ -1,5 +1,6 @@
 package compiler.ir.passes.nullability;
 
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
@@ -121,7 +122,7 @@ class IrOptionalValueFlow {
 				throw new InternalError('Unknown optional value "$valueName"');
 			for (field in object.fields) {
 				var fieldPath = path.concat([field.name]);
-				if (isOptionalValue(field.type, objects)) {
+				if (isOptionalValue(IrTypeTools.valueType(field.type), objects)) {
 					for (index in 1...slots.length) {
 						var slot = slots[index];
 						if (slot.path.length < fieldPath.length
@@ -137,7 +138,7 @@ class IrOptionalValueFlow {
 							builder.fieldGet(wrapper, "$slot" + index, slot.type));
 					}
 				} else
-					switch field.type {
+					switch IrTypeTools.valueType(field.type) {
 						case Obj(child) if (isValueIn(child, objects)):
 							builder.fieldSet(value, field.name, buildValue(child, fieldPath));
 						default:
@@ -187,7 +188,7 @@ class IrOptionalValueFlow {
 				var part = slot.path[partIndex],
 					field = findField(objects, current.type, part),
 					last = partIndex == slot.path.length - 1;
-				if (isOptionalValue(field.type, objects)) {
+				if (isOptionalValue(IrTypeTools.valueType(field.type), objects)) {
 					var sub:IrInlineValueSlot = {
 						path: slot.path.slice(partIndex + 1),
 						type: slot.type,
@@ -198,7 +199,7 @@ class IrOptionalValueFlow {
 						builder.fieldGet(current, IrInlineValueLayout.slotName(part, sub), slot.type));
 					break;
 				}
-				var value = builder.fieldGet(current, part, field.type);
+				var value = builder.fieldGet(current, part, IrTypeTools.valueType(field.type));
 				if (last)
 					builder.fieldSet(wrapper, "$slot" + index, value);
 				else
@@ -269,8 +270,8 @@ class IrOptionalValueFlow {
 			throw new InternalError('Unknown optional value "$name"');
 		var copy = builder.valueInit(name);
 		for (field in object.fields) {
-			var value = builder.fieldGet(source, field.name, field.type);
-			switch field.type {
+			var value = builder.fieldGet(source, field.name, IrTypeTools.valueType(field.type));
+			switch IrTypeTools.valueType(field.type) {
 				case Obj(child) if (isValueIn(child, objects)):
 					value = copyValue(builder, value, child, objects);
 				case Nullable(Obj(child)) if (isValueIn(child, objects)):

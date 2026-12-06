@@ -1,5 +1,6 @@
 package compiler.ir.passes.scalars;
 
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrPassScratch.IrValueMarks;
 import compiler.ir.model.IrBody;
@@ -139,7 +140,8 @@ class IrNestedScalarReplacement {
 				var part = slot.path[partIndex], declared = IrNestedScalarReplacement.findField(objects, owner, part);
 				if (declared == null)
 					return false;
-				var partSymbol = IrSymbol.of(part).id, value = body.newValue(part, body.typeId(declared.type));
+				var partSymbol = IrSymbol.of(part).id,
+					value = body.newValue(part, body.typeId(IrTypeTools.valueType(declared.type)));
 				linkLoad(body, block, row, value, source, partSymbol, provenance);
 				if (partIndex == slot.path.length - 1) {
 					pending.push(destination);
@@ -149,7 +151,7 @@ class IrNestedScalarReplacement {
 					var nested = IrNestedScalarReplacement.valueName(declared.type, objects);
 					if (nested == null)
 						return false;
-					var child = body.newValue(part, body.typeId(declared.type));
+					var child = body.newValue(part, body.typeId(IrTypeTools.valueType(declared.type)));
 					linkLoad(body, block, row, child, destination, partSymbol, provenance);
 					source = value;
 					destination = child;
@@ -448,7 +450,7 @@ class IrNestedScalarReplacement {
 		if (visiting.indexOf(name) >= 0) return false;
 		var object = objects.get(name);
 		if (object == null || !object.isValue) return false;
-		for (field in object.fields) switch field.type {
+		for (field in object.fields) switch IrTypeTools.valueType(field.type) {
 			case Obj(child):
 				var nested = objects.get(child);
 				if (nested == null

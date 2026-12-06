@@ -232,7 +232,7 @@ class IrGenericOwnerErasure {
 		function arm(label:String, arm:ErasedArm):Void {
 			var field = arm.field, method = arm.method;
 			if (field != null)
-				parts.push('$label ${arm.object} field ${conversionText(field.type, byName)}');
+				parts.push('$label ${arm.object} field ${conversionText(IrTypeTools.valueType(field.type), byName)}');
 			else if (method != null)
 				parts.push('$label ${arm.object} method ${IrTypeIdentity.text(method.result)} '
 					+ [for (argument in method.arguments) conversionText(argument.type, byName)].join(" "));
@@ -258,10 +258,11 @@ class IrGenericOwnerErasure {
 			case "get" if (field != null):
 				var scalar = IrNullableScalarFlow.splitScalar(byName, arm.object, plan.member);
 				b.returnValue(convert(b, scalar == null ? b.fieldGet(target, plan.member,
-					field.type) : IrNullableScalarFlow.readSplit(b, target, plan.member, scalar), plan.result, byName));
+					IrTypeTools.valueType(field.type)) : IrNullableScalarFlow.readSplit(b, target, plan.member, scalar),
+					plan.result, byName));
 			case "set" if (field != null && values.length == 1):
 				var scalar = IrNullableScalarFlow.splitScalar(byName, arm.object, plan.member),
-					value = convert(b, values[0], field.type, byName);
+					value = convert(b, values[0], IrTypeTools.valueType(field.type), byName);
 				if (scalar == null)
 					b.fieldSet(target, plan.member, value);
 				else

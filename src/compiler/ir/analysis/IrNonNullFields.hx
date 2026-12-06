@@ -5,6 +5,7 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.reuse.IrFunctionValues;
 
@@ -422,7 +423,7 @@ class IrNonNullFields {
 			if (!object.isValue && object.nativeLayout == null && !foreign[index]) {
 				var slot = slots[index];
 				for (field in object.fields)
-					candidates[slot++] = isReference(field.type) && !anyOwner.exists(field.name);
+					candidates[slot++] = isReference(IrTypeTools.valueType(field.type)) && !anyOwner.exists(field.name);
 			}
 		}
 		for (list in stores)

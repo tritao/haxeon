@@ -1,5 +1,6 @@
 package compiler.backend.wasm.linear;
 
+import compiler.ir.model.IrTypeTools;
 import compiler.core.InternalError;
 import compiler.ir.analysis.IrReachability;
 import compiler.backend.Backend.BackendOptions;
@@ -408,11 +409,11 @@ class WasmLinearModuleBuilder {
 		for (field in program.staticFields) {
 			globals.set(field.name, module.globals.length);
 			module.globals.push({
-				type: WasmModuleSupport.requireValueType(field.type),
+				type: WasmModuleSupport.requireValueType(IrTypeTools.valueType(field.type)),
 				mutable: true,
-				init: WasmModuleSupport.zeroValue(field.type)
+				init: WasmModuleSupport.zeroValue(IrTypeTools.valueType(field.type))
 			});
-			if (WasmTarget.isReference(field.type))
+			if (WasmTarget.isReference(IrTypeTools.valueType(field.type)))
 				rootGlobals.push(WasmModuleSupport.requiredGlobal(globals, field.name));
 		}
 		for (key in WasmModuleSupport.nullaryEnumKeys(program, reachable)) {

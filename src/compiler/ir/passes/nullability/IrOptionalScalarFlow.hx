@@ -1,5 +1,6 @@
 package compiler.ir.passes.nullability;
 
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrPosition;
@@ -322,7 +323,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			var object = objects.get(found[index++]);
 			if (object != null)
 				for (field in object.fields)
-					switch field.type {
+					switch IrTypeTools.valueType(field.type) {
 						case Obj(held), Nullable(Obj(held)) if (isValueName(held) && found.indexOf(held) < 0):
 							found.push(held);
 						default:
@@ -338,7 +339,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			return "";
 		var parts = ['${object.isValue} ${object.base}'];
 		for (field in object.fields)
-			parts.push('${field.name} ${compiler.ir.model.IrTypeIdentity.text(field.type)} ${Std.string(field.nativeLayout)} '
+			parts.push('${field.name} ${compiler.ir.model.IrTypeIdentity.text(IrTypeTools.valueType(field.type))} ${Std.string(field.nativeLayout)} '
 				+ '${Std.string(field.scalarStorage)} ${Std.string(field.nullableScalarStorage)}');
 		return parts.join("\n");
 	}
@@ -679,7 +680,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			if (object == null)
 				return null;
 			for (field in object.fields) {
-				var child = optional(field.type);
+				var child = optional(IrTypeTools.valueType(field.type));
 				if (child != null)
 					for (slot in slots(child))
 						if (IrInlineValueLayout.slotName(field.name, slot) == physicalName)
@@ -709,7 +710,8 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 
 	function inlineOptionalField(ownerType:IrType, field:String, type:IrType):Bool {
 		var declared = declaredField(ownerType, field);
-		return declared != null && optional(declared.type) != null && IrTypeIdentity.same(declared.type, type);
+		return declared != null && optional(declared.type) != null
+			&& IrTypeIdentity.same(IrTypeTools.valueType(declared.type), type);
 	}
 
 	static function hasAlias(arguments:Array<IrValueId>, aliases:Map<Int, OptionalAlias>):Bool {
@@ -1115,7 +1117,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 					if (last)
 						fieldGet(output[index], current, part);
 					else {
-						var child = define("$optional-child", declared.type);
+						var child = define("$optional-child", IrTypeTools.valueType(declared.type));
 						fieldGet(child, current, part);
 						current = child;
 					}

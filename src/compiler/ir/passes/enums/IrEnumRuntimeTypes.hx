@@ -2,6 +2,7 @@ package compiler.ir.passes.enums;
 
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.reuse.IrStageMemos.IrContributionSummary;
 
 import compiler.ir.model.Ir;
@@ -27,9 +28,9 @@ class IrEnumRuntimeTypes {
 				required.set(name, true);
 		for (object in program.objects)
 			for (field in object.fields)
-				visit(field.type, note);
+				visit(IrTypeTools.valueType(field.type), note);
 		for (field in program.staticFields)
-			visit(field.type, note);
+			visit(IrTypeTools.valueType(field.type), note);
 		for (entry in program.enums)
 			for (constructor in entry.cases)
 				for (parameter in constructor.params)

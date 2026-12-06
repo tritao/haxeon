@@ -1,5 +1,6 @@
 package compiler.backend.wasm.linear;
 
+import compiler.ir.model.IrTypeTools;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir.IrType;
 import compiler.backend.wasm.WasmLayout;
@@ -443,7 +444,7 @@ class WasmLinearGc {
 					});
 				} else
 					for (field in layout.object(object.name).fields)
-						if (WasmTarget.isReference(field.type)) {
+						if (WasmTarget.isReference(IrTypeTools.valueType(field.type))) {
 							builder.localGet(value);
 							builder.emit(I32Load(field.offset));
 							builder.call(builder.functionRef(mark));
@@ -466,7 +467,7 @@ class WasmLinearGc {
 					builder.if_(builder -> {
 						for (fieldIndex in 0...enumLayout.cases[caseIndex].length) {
 							var field = layout.enumField(enumDecl.name, caseIndex, fieldIndex);
-							if (WasmTarget.isReference(field.type)) {
+							if (WasmTarget.isReference(IrTypeTools.valueType(field.type))) {
 								builder.localGet(value);
 								builder.emit(I32Load(field.offset));
 								builder.call(builder.functionRef(mark));

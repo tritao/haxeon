@@ -84,7 +84,7 @@ class IrInlineEnumLayout {
 				if (object.isValue)
 					parts.push(object.name + (object.nativeLayout != null ? " native " : " ")
 						+ [for (field in object.fields) field.name + ":"
-						+ compiler.ir.model.IrTypeIdentity.text(field.type)].join(","));
+						+ compiler.ir.model.IrTypeIdentity.text(IrTypeTools.valueType(field.type))].join(","));
 		return parts.join("\n");
 	}
 
@@ -127,7 +127,7 @@ class IrInlineEnumLayout {
 			var entry = cases[index], payload = lanes.payloads[index];
 			mapped.push({
 				name: entry.name,
-				parameters: [for (field in entry.object.fields) field.type],
+				parameters: [for (field in entry.object.fields) IrTypeTools.valueType(field.type)],
 				payload: payload
 			});
 			if (payload.scalarWords > scalarWords) scalarWords = payload.scalarWords;
@@ -244,7 +244,7 @@ class IrInlineEnumLayout {
 		var name = object.name;
 		valueCopies.set(object.name, name);
 		var fields:Array<IrObjectField> = [for (field in object.fields) {
-			name: field.name, type: payloadType(field.type), nativeLayout: field.nativeLayout,
+			name: field.name, type: payloadType(IrTypeTools.valueType(field.type)), nativeLayout: field.nativeLayout,
 			scalarStorage: field.scalarStorage, nullableScalarStorage: field.nullableScalarStorage
 		}];
 		objects.set(name, {
@@ -277,7 +277,7 @@ class IrInlineEnumLayout {
 				case Obj(name):
 					var object = objects.get(name), found = false;
 					if (object != null && object.isValue && seenObjects.indexOf(name) < 0)
-						for (field in object.fields) if (contains(root, field.type, seenEnums,
+						for (field in object.fields) if (contains(root, IrTypeTools.valueType(field.type), seenEnums,
 							seenObjects.concat([name]))) found = true;
 					found;
 				default: false;

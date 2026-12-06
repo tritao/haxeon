@@ -9,6 +9,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
 import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.passes.objects.IrObjectReflection;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
@@ -340,7 +341,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 				fields: [for (field in object.fields)
 					{
 						name: field.name,
-						type: physical(field.type),
+						type: physical(IrTypeTools.valueType(field.type)),
 						nativeLayout: field.nativeLayout,
 						scalarStorage: field.scalarStorage,
 						nullableScalarStorage: field.nullableScalarStorage
@@ -370,7 +371,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			}];
 		result.staticFields = [for (field in program.staticFields)
 			{
-				name: field.name, type: physical(field.type)
+				name: field.name, type: physical(IrTypeTools.valueType(field.type))
 			}];
 		result.keepFacts(program);
 		projected = result;

@@ -2139,7 +2139,7 @@ class IrGenerator {
 				} else {
 				if (layout.size != 1 && layout.size != 2 && layout.size != 4 && layout.size != 8)
 					throw new InternalError('Unsupported scalar field width ${layout.size} in Flat value "$name.${field.name}"');
-				builder.memoryLoad(fieldPointer, field.type, layout.size, layout.signed);
+				builder.memoryLoad(fieldPointer, IrTypeTools.valueType(field.type), layout.size, layout.signed);
 			};
 			builder.fieldSet(result, field.name, value);
 		}
@@ -2159,7 +2159,7 @@ class IrGenerator {
 			if (layout == null)
 				throw new InternalError('Missing Flat field layout for "$name.${field.name}"');
 			var fieldPointer = flatFieldPointer(pointer, layout.offset, builder),
-				fieldValue = builder.fieldGet(value, field.name, field.type);
+				fieldValue = builder.fieldGet(value, field.name, IrTypeTools.valueType(field.type));
 			if (layout.inlineRecord) {
 				var nested = flatObjectName(field.type);
 				if (nested == null)
@@ -3710,7 +3710,8 @@ class IrGenerator {
 						throw new InternalError('Unsupported Flat increment field "${projection.recordName}.${name}"');
 					var pointer = lowerExpression(projection.pointer, builder, localTypes),
 						address = flatFieldPointer(pointer, field.offset, builder),
-						oldValue = builder.memoryLoad(address, field.field.type, layout.size, layout.signed),
+						oldValue = builder.memoryLoad(address, IrTypeTools.valueType(field.field.type), layout.size,
+							layout.signed),
 						one = incrementOne(expression.type, builder);
 					builder.memoryStore(address, stepped(expression.type, oldValue, one, delta, builder),
 						layout.size);
@@ -4833,6 +4834,17 @@ class IrGenerator {
 	 */
 	public function lowerResult(result:CompilerType):IrType
 		return lowerArrayElement(result);
+
+	/**
+	 * The IR type a field is declared with: a sized integer keeps its width, inside `Null` too, as a result does
+	 * (docs/design/DECLARED_WIDTHS.md); a read or a write of it carries the compute type (`IrTypeTools.valueType`).
+	 */
+	public function lowerDeclared(type:CompilerType):IrType
+		return switch TypeRelations.abstractRepresentation(type) {
+			case TNullable(inner) if (IrTypeTools.isIntegerStorage(lowerArrayElement(inner)))
+				: Nullable(lowerArrayElement(inner));
+			default: lowerArrayElement(type);
+		};
 
 	/** The IR type an array keeps `element` as: a sized integer keeps its width and signedness (ADR 0024 decision 7). */
 	function lowerArrayElement(element:CompilerType):IrType

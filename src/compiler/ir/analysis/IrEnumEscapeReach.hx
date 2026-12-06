@@ -4,6 +4,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrTypeMap;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.reuse.IrStageMemos;
 
 import compiler.ir.model.Ir;
@@ -231,7 +232,7 @@ class IrEnumEscapeReach {
 				if (object != null && object.isValue && !seen.exists(name)) {
 					seen.set(name, true);
 					for (field in object.fields)
-						values(field.type, output, seen);
+						values(IrTypeTools.valueType(field.type), output, seen);
 				}
 			default:
 		}
@@ -442,7 +443,7 @@ class IrEnumEscapeReach {
 					if (child != null) {
 						if (child.isValue)
 							for (field in child.fields)
-								walkReferences(field.type);
+								walkReferences(IrTypeTools.valueType(field.type));
 						else
 							walk(child);
 					}
@@ -486,14 +487,14 @@ class IrEnumEscapeReach {
 				return;
 			visited.set(current.name, true);
 			for (field in current.fields) {
-				inspect(field.type, true);
-				walkReferences(field.type);
+				inspect(IrTypeTools.valueType(field.type), true);
+				walkReferences(IrTypeTools.valueType(field.type));
 			}
 			var staticFields = staticFieldsByOwner.get(current.name);
 			if (staticFields != null)
 				for (field in staticFields) {
-					inspect(field.type, true);
-					walkReferences(field.type);
+					inspect(IrTypeTools.valueType(field.type), true);
+					walkReferences(IrTypeTools.valueType(field.type));
 				}
 			for (method in current.methods) {
 				var fn = functions.get(method.functionName.name);

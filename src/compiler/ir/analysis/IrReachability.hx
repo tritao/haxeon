@@ -5,6 +5,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrTypeTools;
 
 import compiler.core.InternalError;
 import compiler.ir.model.Ir.IrIntrinsic;
@@ -212,7 +213,7 @@ class IrReachability {
 			visit("native " + native.name, native.result);
 		}
 		for (field in program.staticFields)
-			visit("global " + field.name, field.type);
+			visit("global " + field.name, IrTypeTools.valueType(field.type));
 		for (declaration in program.enums)
 			for (enumCase in declaration.cases)
 				for (type in enumCase.params)
@@ -230,7 +231,7 @@ class IrReachability {
 		if (object.base != null)
 			visit("class " + object.name, Obj(object.base));
 		for (field in object.fields)
-			visit("class " + object.name, field.type);
+			visit("class " + object.name, IrTypeTools.valueType(field.type));
 	}
 
 	/**

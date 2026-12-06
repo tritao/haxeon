@@ -5,6 +5,7 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 
 /** Nominal I32 storage is available only when the entire enum has no payload. */
@@ -166,9 +167,9 @@ class IrEnumTagStorage {
 		var check = (type:IrType) -> checkType(type, isTag);
 		for (object in program.objects)
 			for (field in object.fields)
-				check(field.type);
+				check(IrTypeTools.valueType(field.type));
 		for (field in program.staticFields)
-			check(field.type);
+			check(IrTypeTools.valueType(field.type));
 		for (entry in program.enums)
 			for (constructor in entry.cases)
 				for (parameter in constructor.params)

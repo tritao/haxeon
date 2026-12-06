@@ -1,5 +1,6 @@
 package compiler.ir.passes.arrays;
 
+import compiler.ir.model.IrTypeTools;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
@@ -207,7 +208,7 @@ class IrValueArrayProgramRewrite {
 			}
 		for (object in program.objects)
 			for (field in object.fields)
-				visit(field.type);
+				visit(IrTypeTools.valueType(field.type));
 		for (item in program.enums)
 			for (constructor in item.cases)
 				for (argument in constructor.params)
@@ -219,7 +220,7 @@ class IrValueArrayProgramRewrite {
 				visit(method.result);
 			}
 		for (field in program.staticFields)
-			visit(field.type);
+			visit(IrTypeTools.valueType(field.type));
 		for (native in program.natives) {
 			for (argument in native.arguments)
 				visit(argument);

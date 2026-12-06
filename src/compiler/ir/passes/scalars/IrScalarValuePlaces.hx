@@ -78,7 +78,7 @@ class IrScalarValuePlaces {
 				return false;
 			var native = IrFieldStorage.scalar(field);
 			if (native != null) {
-				var exact = switch field.type {
+				var exact = switch IrTypeTools.valueType(field.type) {
 					case I32: native.size == 4;
 					case I64: native.size == 8;
 					case F32: native.size == 4;
@@ -89,7 +89,7 @@ class IrScalarValuePlaces {
 				if (!exact)
 					return false;
 			}
-			switch field.type {
+			switch IrTypeTools.valueType(field.type) {
 				case Obj(name), Nullable(Obj(name)):
 					var object = lookup(name);
 					if (object != null && object.isValue)

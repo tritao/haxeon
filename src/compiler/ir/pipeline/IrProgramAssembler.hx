@@ -525,7 +525,7 @@ class IrProgramAssembler {
 						signed: isSignedField(field.type, abiTarget),
 						inlineRecord: isFlatRecordField(field.type, classesByName, abiTarget)
 					};
-				var type = generator.lowerType(field.type),
+				var type = generator.lowerDeclared(field.type),
 					scalar = IrNullableScalarFlow.inner(type),
 					nullableStorage = nullableScalarStorage(field.type, type, abiTarget);
 				// A nullable scalar field of a class is a flag and a payload (ADR 0023); a value's or a native layout's keeps one field.
@@ -644,7 +644,7 @@ class IrProgramAssembler {
 			fields: [for (field in anonymous.fields)
 				{
 					name: field.name,
-					type: generator.lowerType(field.type),
+					type: generator.lowerDeclared(field.type),
 					scalarStorage: narrowScalarStorage(field.type, abiTarget)
 				}],
 			methods: printsStructures
@@ -754,7 +754,8 @@ class IrProgramAssembler {
 			default: return null;
 		};
 		var storage = narrowScalarStorage(element, target);
-		return storage != null && IrFieldStorage.packsNullable(lowered, storage) ? storage : null;
+		return storage != null
+			&& IrFieldStorage.packsNullable(IrTypeTools.valueType(lowered), storage) ? storage : null;
 	}
 
 	/** A property is stored when either side accesses it directly, or when `@:isVar` asks accessors to keep a backing field. */

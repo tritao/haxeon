@@ -7,6 +7,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
+import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.model.TypeKey;
@@ -350,12 +351,18 @@ class IrVerifier {
 		for (object in program.objects) {
 			if (objects.get(object.name) != object)
 				throw new InternalError('Duplicate IR object "${object.name}"');
-			for (field in object.fields)
-				if (field.scalarStorage != null && !validScalarStorage(field.type, field.scalarStorage))
+			for (field in object.fields) {
+				var held = IrTypeTools.valueType(field.type);
+				if (field.scalarStorage != null && !validScalarStorage(held, field.scalarStorage))
 					throw new InternalError('Invalid scalar storage for "${object.name}.${field.name}"');
 				else if (field.nullableScalarStorage != null
-					&& !IrFieldStorage.packsNullable(field.type, field.nullableScalarStorage))
+					&& !IrFieldStorage.packsNullable(held, field.nullableScalarStorage))
 					throw new InternalError('Invalid nullable scalar storage for "${object.name}.${field.name}"');
+				if (!declaredWidthAgrees(field))
+					throw new InternalError('The width type of "${object.name}.${field.name}" disagrees with its storage: '
+						+ '${IrTypeIdentity.text(field.type)}, scalar ${Std.string(field.scalarStorage)}, nullable '
+						+ '${Std.string(field.nullableScalarStorage)}, native ${Std.string(field.nativeLayout)}');
+			}
 		}
 		for (object in program.objects)
 			if (object.isValue) {
@@ -493,6 +500,28 @@ class IrVerifier {
 				(key:String) -> physicalValues.exists(key)),
 				new IrVerifyTable<String>(IrVerifyProgram.CLOSURE_CASTS, (key:String) -> closureCasts.get(key),
 				(key:String) -> closureCasts.exists(key)));
+	}
+
+	/**
+	 * Whether a field's width type and its storage records say the same width (docs/design/DECLARED_WIDTHS.md, while both
+	 * exist): a sized field has a record of its width, or none when it is as wide as its register.
+	 */
+	static function declaredWidthAgrees(field:IrObjectField):Bool {
+		var width = switch field.type {
+			case Nullable(inner) if (IrTypeTools.isIntegerStorage(inner)): inner;
+			case type if (IrTypeTools.isIntegerStorage(type)): type;
+			default: return true;
+		};
+		var storage = field.scalarStorage ?? field.nullableScalarStorage;
+		if (storage == null) {
+			var native = field.nativeLayout;
+			storage = native == null || native.inlineRecord ? null : {size: native.size, signed: native.signed};
+		}
+		// A width as wide as its register needs no record.
+		if (storage == null)
+			return width.match(U32 | U64);
+		var recorded = IrTypeTools.integerStorage(storage.size, storage.signed);
+		return recorded != null && IrTypeIdentity.same(recorded, width);
 	}
 
 	static function validScalarStorage(type:IrType, storage:IrScalarStorage):Bool {
@@ -951,6 +980,12 @@ class IrVerifier {
 			objects:IrVerifyTable<IrObject>, interfaces:IrVerifyTable<IrInterface>, enums:IrVerifyTable<IrEnum>,
 			globals:IrVerifyTable<IrType>):Void {
 		var opcode = body.opcode(row), out = body.output(row), outType = out.exists() ? body.valueType(out) : Void;
+		// A width type declares a result, a field, an element or a payload; a value is held in its compute type.
+		if (IrTypeTools.isIntegerStorage(switch outType {
+			case Nullable(inner): inner;
+			default: outType;
+		}))
+			throw new InternalError('IR value $out (${opcode.name()}) of ${fn.name} has the width type ${IrTypeIdentity.text(outType)}');
 		switch opcode {
 			case IrOpcode.Phi:
 			case IrOpcode.ConstVoid:
@@ -1212,7 +1247,7 @@ class IrVerifier {
 					expect(body, out, I32);
 				else {
 					var field = findField(objectType, fieldName, objects);
-					if (field == null || !sameType(outType, field.type))
+					if (field == null || !sameType(outType, IrTypeTools.valueType(field.type)))
 						throw new InternalError('Unknown or mismatched IR field "${objectType.name}.$fieldName": output=$outType, declared=${field == null ? "missing" : Std.string(field.type)}');
 				}
 			case IrOpcode.FieldSet:
@@ -1222,7 +1257,7 @@ class IrVerifier {
 					valueType = body.valueType(body.operand(row, 1));
 				if (field == null)
 					throw new InternalError('Unknown IR field "${objectType.name}.$fieldName"');
-				if (!sameType(field.type, valueType))
+				if (!sameType(IrTypeTools.valueType(field.type), valueType))
 					throw new InternalError('Mismatched IR field "${objectType.name}.$fieldName": got $valueType, expected ${field.type}');
 			case IrOpcode.ArrayGet:
 				expect(body, body.operand(row, 1), I32);

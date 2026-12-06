@@ -1050,8 +1050,9 @@ class HlSymbolTable {
 					index;
 				}
 			default:
-				var nativeStorageType = internNativeFieldStorageType(type, nativeLayout);
-				nativeStorageType == null ? internType(type) : nativeStorageType;
+				var held = IrTypeTools.valueType(type),
+					nativeStorageType = internNativeFieldStorageType(held, nativeLayout);
+				nativeStorageType == null ? internType(held) : nativeStorageType;
 		};
 	}
 

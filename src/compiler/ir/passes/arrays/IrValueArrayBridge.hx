@@ -8,6 +8,7 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.TypeKey;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneReference;
@@ -183,7 +184,8 @@ class IrValueArrayBridge {
 			case Obj(name):
 				var object = objects.get(name);
 				object != null && object.isValue && !seen.contains(name)
-					&& Lambda.exists(object.fields, field -> holdsPrivateLanes(field.type, seen.concat([name])));
+					&& Lambda.exists(object.fields,
+					field -> holdsPrivateLanes(IrTypeTools.valueType(field.type), seen.concat([name])));
 			case Nullable(inner), Array(inner), Iterator(inner): holdsPrivateLanes(inner, seen);
 			case Function(arguments, result):
 				holdsPrivateLanes(result, seen)
@@ -241,7 +243,8 @@ class IrValueArrayBridge {
 			case Obj(name) if (isValue(type)):
 				var leaves:Array<IrValueArraySnapshot> = [];
 				for (field in requireObject(name).fields)
-					leaves = leaves.concat(snapshot(b, b.fieldGet(value, field.name, field.type), field.type,
+					leaves = leaves.concat(snapshot(b, b.fieldGet(value, field.name, IrTypeTools.valueType(field.type)),
+						IrTypeTools.valueType(field.type),
 						path.concat([field.name])));
 				leaves;
 			default: [{slot: helpers.slot(path), value: value}];
@@ -288,7 +291,7 @@ class IrValueArrayBridge {
 					object = requireObject(className);
 				for (field in object.fields)
 					builder.fieldSet(result, field.name,
-						readValue(builder, array, index, field.type, path.concat([field.name])));
+						readValue(builder, array, index, IrTypeTools.valueType(field.type), path.concat([field.name])));
 				result;
 			default: builder.call(helpers.getter(helpers.slot(path)), [array, index], type);
 		};
@@ -316,7 +319,8 @@ class IrValueArrayBridge {
 				builder.select(done);
 			case Obj(className) if (isValue(type)):
 				for (field in requireObject(className).fields)
-					writeValue(builder, array, index, builder.fieldGet(value, field.name, field.type), field.type,
+					writeValue(builder, array, index, builder.fieldGet(value, field.name,
+						IrTypeTools.valueType(field.type)), IrTypeTools.valueType(field.type),
 						path.concat([field.name]));
 			default:
 				builder.call(helpers.setter(helpers.slot(path)), [array, index, value], Void);

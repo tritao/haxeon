@@ -6,6 +6,7 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.passes.inlining.IrInliner;
@@ -437,7 +438,7 @@ class IrOpportunityCensus {
 				else {
 					var nested = false, handlers = false;
 					for (field in object.fields)
-						switch field.type {
+						switch IrTypeTools.valueType(field.type) {
 							case Obj(child) if (objects.exists(child) && objects.get(child).isValue): nested = true;
 							default:
 						}

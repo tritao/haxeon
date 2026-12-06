@@ -32,7 +32,8 @@ class IrNullableErasure {
 				interfaces: object.interfaces,
 				fields: [for (field in object.fields)
 					{
-						name: field.name, type: IrTypeTools.erase(field.type), nativeLayout: field.nativeLayout,
+						name: field.name, type: IrTypeTools.erase(IrTypeTools.valueType(field.type)),
+						nativeLayout: field.nativeLayout,
 						scalarStorage: field.scalarStorage,
 						nullableScalarStorage: null
 					}],
@@ -61,7 +62,7 @@ class IrNullableErasure {
 			}];
 		result.staticFields = [for (field in program.staticFields)
 			{
-				name: field.name, type: IrTypeTools.erase(field.type)
+				name: field.name, type: IrTypeTools.erase(IrTypeTools.valueType(field.type))
 			}];
 		return result;
 	}
@@ -73,7 +74,7 @@ class IrNullableErasure {
 				return true;
 		for (object in program.objects)
 			for (field in object.fields)
-				if (IrTypeTools.containsNullable(field.type))
+				if (IrTypeTools.containsNullable(IrTypeTools.valueType(field.type)))
 					return true;
 		for (native in program.natives) {
 			if (IrTypeTools.containsNullable(native.result))
@@ -104,7 +105,7 @@ class IrNullableErasure {
 					if (IrTypeTools.containsNullable(type))
 						return true;
 		for (field in program.staticFields)
-			if (IrTypeTools.containsNullable(field.type))
+			if (IrTypeTools.containsNullable(IrTypeTools.valueType(field.type)))
 				return true;
 		return false;
 	}

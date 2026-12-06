@@ -1,5 +1,6 @@
 package compiler.ir.passes.inlining;
 
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.tools.IrInstrumentation.IrInstrumentationScope;
 import compiler.ir.model.IrBody;
 import compiler.ir.passes.cleanup.IrCopyElision;
@@ -672,7 +673,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			if (object.isValue
 			|| IrFieldStorage.scalar(field) != null
 			|| field.nullableScalarStorage != null
-			|| (switch (field.type) {
+			|| (switch (IrTypeTools.valueType(field.type)) {
 				case F32: true;
 				default: false;
 			})) {
@@ -681,7 +682,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				nullable = field.nullableScalarStorage;
 			field.name
 				+ "="
-				+ IrTypeIdentity.text(field.type)
+				+ IrTypeIdentity.text(IrTypeTools.valueType(field.type))
 				+ (native == null ? ""
 				: ':native=${native.offset}:${native.size}:${native.alignment}:${native.signed}:${native.inlineRecord}')
 				+ (scalar == null ? "" : ':scalar=${scalar.size}:${scalar.signed}')

@@ -8,6 +8,7 @@ import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.IrFieldStorage;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.model.IrTypeTools;
 
 /** One storage slot in a recursively flattened value. */
 typedef IrInlineValueSlot = {
@@ -45,7 +46,7 @@ class IrInlineValueLayout {
 			if (object.isValue) {
 				parts.push('value ${object.name} ${object.base} ${Std.string(object.nativeLayout)}');
 				for (field in object.fields)
-					parts.push('field ${field.name} ${IrTypeIdentity.text(field.type)} ${Std.string(field.nativeLayout)} '
+					parts.push('field ${field.name} ${IrTypeIdentity.text(IrTypeTools.valueType(field.type))} ${Std.string(field.nativeLayout)} '
 						+ '${Std.string(field.scalarStorage)} ${Std.string(field.nullableScalarStorage)}');
 			}
 		return parts.join("\n");
@@ -81,7 +82,7 @@ class IrInlineValueLayout {
 				if (object == null)
 					throw new InternalError('Missing value object "$name"');
 				for (field in object.fields)
-					append(field.type, path.concat([field.name]), next, field.nativeLayout,
+					append(IrTypeTools.valueType(field.type), path.concat([field.name]), next, field.nativeLayout,
 						IrFieldStorage.scalar(field), field.nullableScalarStorage, result);
 			default:
 				result.push({

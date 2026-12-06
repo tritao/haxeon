@@ -7,6 +7,7 @@ import compiler.ir.model.Ir.IrObjectFieldNativeLayout;
 import compiler.ir.model.Ir.IrObjectNativeLayout;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
+import compiler.ir.model.IrTypeTools;
 
 private typedef WasmInlineSlot = {
 	final path:Array<String>;
@@ -188,7 +189,7 @@ class WasmLayout {
 				{
 					name:field.name,
 						offset:FLAT_HEADER_SIZE + native.offset,
-						type:field.type,
+						type:IrTypeTools.valueType(field.type),
 						nativeLayout:native
 				};
 			}];
@@ -215,14 +216,15 @@ class WasmLayout {
 		}
 		var logical = logicalObjects.get(object.name), declared = logical == null ? object.fields : logical.fields;
 		for (field in declared) {
-			var valueObject = switch field.type {
+			var valueObject = switch IrTypeTools.valueType(field.type) {
 				case Obj(name): logicalObjects.get(name);
 				default: null;
 			},
 				isInline = valueObject != null && valueObject.isValue,
 				physical = isInline ? valueLayout.fields([field]) : [field];
 			if (valueObject != null && valueObject.isValue) {
-				var shape = inlineLayout(valueObject.name, []), slots = valueLayout.leaves(field.type);
+				var shape = inlineLayout(valueObject.name, []),
+					slots = valueLayout.leaves(IrTypeTools.valueType(field.type));
 				if (slots.length != shape.slots.length || physical.length != slots.length)
 					throw new InternalError('Mismatched inline value layout "${object.name}.${field.name}"');
 				offset = align(offset, shape.alignment);
@@ -288,14 +290,14 @@ class WasmLayout {
 		}
 		var offset = 0, maximum = 1, slots:Array<WasmInlineSlot> = [], next = visiting.concat([name]);
 		for (field in object.fields) {
-			var childName:Null<String> = switch field.type {
+			var childName:Null<String> = switch IrTypeTools.valueType(field.type) {
 				case Obj(child), Nullable(Obj(child)):
 					var declaration = logicalObjects.get(child);
 					declaration != null && declaration.isValue ? child : null;
 				default: null;
 			};
 			if (childName != null) {
-				var optional = switch field.type {
+				var optional = switch IrTypeTools.valueType(field.type) {
 					case Nullable(_): true;
 					default: false;
 				};
@@ -315,7 +317,7 @@ class WasmLayout {
 				offset += nested.size;
 			} else {
 				var storage = compiler.ir.model.IrFieldStorage.scalar(field),
-					size = storage == null ? sizeOf(field.type) : storage.size,
+					size = storage == null ? sizeOf(IrTypeTools.valueType(field.type)) : storage.size,
 					alignment = size > 8 ? 8 : size;
 				if (alignment < 1) throw new InternalError('Invalid inline field "$name.${field.name}"');
 				offset = align(offset, alignment);

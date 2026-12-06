@@ -3,6 +3,7 @@ package compiler.ir.passes.enums;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrTypeTools;
 
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
@@ -103,12 +104,12 @@ class IrEnumRuntimeSpecializations {
 			require(name);
 		for (declaration in enums) if (EnumRuntimeType.declaration(declaration.name) == declaration.name)
 			for (constructor in declaration.cases) for (parameter in constructor.params) visit(parameter);
-		for (object in objects) for (field in object.fields) visit(field.type);
+		for (object in objects) for (field in object.fields) visit(IrTypeTools.valueType(field.type));
 		for (contract in interfaces) for (method in contract.methods) {
 			for (argument in method.arguments) visit(argument);
 			visit(method.result);
 		}
-		for (field in staticFields) visit(field.type);
+		for (field in staticFields) visit(IrTypeTools.valueType(field.type));
 		for (native in natives) {
 			for (argument in native.arguments) visit(argument);
 			visit(native.result);

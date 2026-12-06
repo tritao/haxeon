@@ -74,10 +74,10 @@ class NativeMemoryMain {
 		for (object in u32Result.ir.objects)
 			if (StringTools.endsWith(object.name, "TickValue"))
 				for (field in object.fields)
-					if (field.name == "tick" && field.type == I32)
+					if (field.name == "tick" && field.type == U32)
 						sawU32Field = true;
 		if (!sawU32Field)
-			throw "A managed UInt32 field must use the lossless I32 carrier";
+			throw "A managed UInt32 field must declare its U32 width (DECLARED_WIDTHS)";
 
 		var incrementalFlat = new Compiler("stdlib");
 		incrementalFlat.update("model/Packet.hx", "package model; struct Packet { public var value:Int32; }");

@@ -10,6 +10,7 @@ import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrProviders;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -445,7 +446,7 @@ class IrTagEscapeSignatures {
 
 	public function global(name:String):Null<IrType> {
 		var field = declarations.staticField(name);
-		return field == null ? null : field.type;
+		return field == null ? null : IrTypeTools.valueType(field.type);
 	}
 
 	function fieldIndex(name:String):Null<Map<String, Null<IrType>>> {
@@ -455,7 +456,8 @@ class IrTagEscapeSignatures {
 		var object = declarations.object(name);
 		if (object == null)
 			return null;
-		var index:Map<String, Null<IrType>> = [for (field in object.fields) field.name => field.type];
+		var index:Map<String, Null<IrType>> =
+			[for (field in object.fields) field.name => IrTypeTools.valueType(field.type)];
 		fieldTypes.set(name, index);
 		return index;
 	}
@@ -1018,7 +1020,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 		generatedByName = [for (fn in generated) fn.name => fn];
 		// A declaration with no type to change is kept as it is, so what compares the tables compares it by identity.
 		program.objects = [for (object in program.objects)
-			if (!Lambda.exists(object.fields, field -> changes(field.type))) object else {
+			if (!Lambda.exists(object.fields, field -> changes(IrTypeTools.valueType(field.type)))) object else {
 				name: object.name,
 				isValue: object.isValue,
 				nativeLayout: object.nativeLayout,
@@ -1028,15 +1030,15 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 				fields: [for (field in object.fields)
 					{
 						name: field.name,
-						type: mapped(field.type),
+						type: mapped(IrTypeTools.valueType(field.type)),
 						nativeLayout: field.nativeLayout,
 						scalarStorage: field.scalarStorage,
 						nullableScalarStorage: field.nullableScalarStorage
 					}]
 			}];
 		program.staticFields = [for (field in program.staticFields)
-			if (!changes(field.type)) field else {
-				name: field.name, type: mapped(field.type)
+			if (!changes(IrTypeTools.valueType(field.type))) field else {
+				name: field.name, type: mapped(IrTypeTools.valueType(field.type))
 			}];
 		program.interfaces = [for (entry in program.interfaces)
 			if (!Lambda.exists(entry.methods,

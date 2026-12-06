@@ -43,7 +43,8 @@ alignment and the inline-record flag, and an inline record's size.
 **Each backend maps a declared type and the kind of slot to its storage once.** On HashLink one function replaces the
 three: a field and a result store a narrow type at its width (flavored signed for `I8`/`I16`, unsigned for `U32`/`U64`),
 an enum payload at its register's width (the runtime stores payloads register-wide). Wasm's `WasmLayout.sizeOf` gets the
-same split: a field's slot by its width, a payload's by its compute type.
+same split: a field's slot by its width, a payload's by its compute type. A static variable keeps its compute type, as a
+payload does: it is one slot per program, so a narrow one saves nothing.
 
 ## What it removes
 

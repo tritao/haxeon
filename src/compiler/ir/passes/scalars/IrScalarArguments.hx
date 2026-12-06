@@ -989,14 +989,15 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				builder.addArgument(leaf);
 				var target = arg, targetType = type;
 				for (position in 0...slot.path.length - 1) {
-					var field = fieldOf(targetType, slot.path[position]), child = define(field.name, field.type);
+					var field = fieldOf(targetType, slot.path[position]),
+						child = define(field.name, IrTypeTools.valueType(field.type));
 					entry.push(IrOpcode.FieldGet);
 					entry.push(child);
 					entry.push(IrSymbol.of(field.name).id);
 					entry.push(target);
 					entry.push(-1);
 					target = child;
-					targetType = field.type;
+					targetType = IrTypeTools.valueType(field.type);
 				}
 				entry.push(IrOpcode.FieldSet);
 				entry.push(-1);
@@ -1034,11 +1035,11 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				for (slot in returnSlots) {
 					var current = value, currentType = source.valueType(value);
 					for (part in slot.path) {
-						var field = fieldOf(currentType, part), leaf = define(part, field.type);
+						var field = fieldOf(currentType, part), leaf = define(part, IrTypeTools.valueType(field.type));
 						builder.operandId(current);
 						builder.row(IrOpcode.FieldGet, leaf, IrSymbol.of(part).id, where);
 						current = leaf;
-						currentType = field.type;
+						currentType = IrTypeTools.valueType(field.type);
 					}
 					leaves.push(current);
 				}
@@ -1220,12 +1221,13 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				for (slot in slots(argType)) {
 					var current = arg, currentType = argType;
 					for (part in slot.path) {
-						var field = fieldOf(currentType, part), leaf = fresh(argName + "." + part, field.type);
+						var field = fieldOf(currentType, part),
+							leaf = fresh(argName + "." + part, IrTypeTools.valueType(field.type));
 						body.beginRow();
 						body.pushOperand(current);
 						emit(IrOpcode.FieldGet, leaf, IrSymbol.of(part).id);
 						current = leaf;
-						currentType = field.type;
+						currentType = IrTypeTools.valueType(field.type);
 					}
 					expanded.push(current);
 				}
@@ -1272,12 +1274,13 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 					body.pushOperand(offset);
 					emit(IrOpcode.Call, leaf, IrSymbol.of(IrHlFrameStorage.AREA_LOAD).id);
 					for (position in 0...slot.path.length - 1) {
-						var field = fieldOf(currentType, slot.path[position]), child = fresh(field.name, field.type);
+						var field = fieldOf(currentType, slot.path[position]),
+							child = fresh(field.name, IrTypeTools.valueType(field.type));
 						body.beginRow();
 						body.pushOperand(current);
 						emit(IrOpcode.FieldGet, child, IrSymbol.of(field.name).id);
 						current = child;
-						currentType = field.type;
+						currentType = IrTypeTools.valueType(field.type);
 					}
 					body.beginRow();
 					body.pushOperand(current);

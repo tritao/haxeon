@@ -34,6 +34,7 @@ class IrTypeTools {
 		return switch type {
 			case I8, U8, I16, U16, U32: I32;
 			case U64: I64;
+			case Nullable(inner) if (isIntegerStorage(inner)): Nullable(valueType(inner));
 			default: type;
 		};
 

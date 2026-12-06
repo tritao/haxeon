@@ -11,6 +11,7 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.model.TypeKey;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
@@ -501,11 +502,14 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 			payload = builder.fieldGet(receiver, PAYLOAD, Obj(valueName));
 		var adapted = [for (index in 0...arguments.length)
 			IrGenericOwnerErasure.convert(builder, arguments[index], method.arguments[index + 1], objectMap)];
-		var result = builder.call(method.implementation, [payload].concat(adapted), method.result);
+		// A sized result is declared at its width and held in its compute type (`IrTypeTools.valueType`).
+		var result = builder.call(method.implementation, [payload].concat(adapted),
+			IrTypeTools.valueType(method.result));
 		builder.returnValue((switch (contract.result) {
 			case Void: true;
 			default: false;
-		}) ? result : IrGenericOwnerErasure.convert(builder, result, contract.result, objectMap));
+		}) ? result : IrGenericOwnerErasure.convert(builder, result, IrTypeTools.valueType(contract.result),
+			objectMap));
 		return builder.finish(wrapper, contract.result, Provider(TypeKey.of(Obj(valueName)),
 			ProviderOperations.detailed(ProviderOperation.InterfaceBox, method.name)));
 	}

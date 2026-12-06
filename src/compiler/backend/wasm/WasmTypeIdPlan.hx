@@ -5,6 +5,7 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrTypeTools;
 
 /** Module-owned, collision-free identifiers for runtime types. */
 class WasmTypeIdPlan {
@@ -100,7 +101,7 @@ class WasmTypeIdPlan {
 		];
 		for (object in program.objects) {
 			types.push(Obj(object.name));
-			for (field in object.fields) types.push(field.type);
+			for (field in object.fields) types.push(IrTypeTools.valueType(field.type));
 		}
 		for (item in program.enums) {
 			types.push(Enum(item.name));
@@ -113,7 +114,7 @@ class WasmTypeIdPlan {
 				types.push(method.result);
 			}
 		}
-		for (field in program.staticFields) types.push(field.type);
+		for (field in program.staticFields) types.push(IrTypeTools.valueType(field.type));
 		for (native in program.natives) {
 			for (argument in native.arguments) types.push(argument);
 			types.push(native.result);

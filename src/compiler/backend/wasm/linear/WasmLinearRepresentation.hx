@@ -1,5 +1,6 @@
 package compiler.backend.wasm.linear;
 
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrBody;
@@ -115,7 +116,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 				else {
 					var body:Array<WasmInstruction> = [];
 					for (field in candidate.declarations) {
-						for (item in zeroValue(field.type))
+						for (item in zeroValue(IrTypeTools.valueType(field.type)))
 							body.push(item);
 						body.push(LocalSet(requiredScalarField(candidate.fields, field.name)));
 					}
@@ -174,7 +175,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		for (id => candidate in scalarLocals.all()) {
 			var references:Array<Int> = [];
 			for (field in candidate.declarations)
-				if (compiler.backend.wasm.WasmTarget.isReference(field.type)) {
+				if (compiler.backend.wasm.WasmTarget.isReference(IrTypeTools.valueType(field.type))) {
 					var local = candidate.fields.get(field.name);
 					if (local == null)
 						throw new InternalError('Missing scalar reference field "${field.name}"');
@@ -194,14 +195,14 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 
 	static function appendScalarNarrowing(body:Array<WasmInstruction>, field:IrObjectField):Void {
 		var native = field.nativeLayout, storage = field.scalarStorage;
-		if ((switch (field.type) {
+		if ((switch (IrTypeTools.valueType(field.type)) {
 			case F32: true;
 			default: false;
 		}) && (native != null || storage != null))
 			return; // A Float32 is already at its storage width.
 		var size = native != null ? native.size : storage != null ? storage.size : 0,
 			signed = native != null ? native.signed : storage != null && storage.signed,
-			bits = switch field.type {
+			bits = switch IrTypeTools.valueType(field.type) {
 				case I32: 32;
 				case I64: 64;
 				default: 0;
@@ -276,34 +277,34 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		if (field.scalarStorage != null) {
 			var storage = field.scalarStorage,
 				read:Array<WasmInstruction> = [];
-			if (((switch (field.type) {
+			if (((switch (IrTypeTools.valueType(field.type)) {
 				case I32, EnumTag(_): true;
 				default: false;
-			}) || (switch (field.type) {
+			}) || (switch (IrTypeTools.valueType(field.type)) {
 				case Bool: true;
 				default: false;
 			})) && storage.size == 1)
 				read = [storage.signed ? I32Load8S(field.offset) : I32Load8U(field.offset)];
-			else if ((switch (field.type) {
+			else if ((switch (IrTypeTools.valueType(field.type)) {
 				case I32: true;
 				default: false;
 			}) && storage.size == 2)
 				read = [storage.signed ? I32Load16S(field.offset) : I32Load16U(field.offset)];
-			else if ((switch (field.type) {
+			else if ((switch (IrTypeTools.valueType(field.type)) {
 				case I64: true;
 				default: false;
 			}) && storage.size == 4)
 				read = [I32Load(field.offset), storage.signed ? I64ExtendI32S : I64ExtendI32U];
-			else if ((switch (field.type) {
+			else if ((switch (IrTypeTools.valueType(field.type)) {
 				case F32: true;
 				default: false;
 			}) && storage.size == 4)
 				read = [F32Load(field.offset)];
 			else
-				read = [load(field.type, field.offset)];
+				read = [load(IrTypeTools.valueType(field.type), field.offset)];
 			return [LocalGet(objectLocal)].concat(read).concat([LocalSet(destination)]);
 		}
-		return [LocalGet(objectLocal), load(field.type, field.offset), LocalSet(destination)];
+		return [LocalGet(objectLocal), load(IrTypeTools.valueType(field.type), field.offset), LocalSet(destination)];
 	}
 
 	public function runtimeFunction(name:String):Int
@@ -584,7 +585,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 				return inlineRecordSet(field, objectLocal, valueLocal);
 			return nativeFieldSet(field, objectLocal, valueLocal);
 		}
-		var valueName = switch field.type {
+		var valueName = switch IrTypeTools.valueType(field.type) {
 			case Obj(name) if (valueObjects.exists(name)): name;
 			default: null;
 		};
@@ -593,29 +594,29 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		var body:Array<WasmInstruction> = [LocalGet(objectLocal), LocalGet(valueLocal)],
 			scalar = field.scalarStorage;
 		if (scalar != null) {
-			if (((switch (field.type) {
+			if (((switch (IrTypeTools.valueType(field.type)) {
 				case I32, EnumTag(_): true;
 				default: false;
-			}) || (switch (field.type) {
+			}) || (switch (IrTypeTools.valueType(field.type)) {
 				case Bool: true;
 				default: false;
 			})) && scalar.size == 1) {
 				body.push(I32Store8(field.offset));
 				return body;
-			} else if ((switch (field.type) {
+			} else if ((switch (IrTypeTools.valueType(field.type)) {
 				case I32: true;
 				default: false;
 			}) && scalar.size == 2) {
 				body.push(I32Store16(field.offset));
 				return body;
-			} else if ((switch (field.type) {
+			} else if ((switch (IrTypeTools.valueType(field.type)) {
 				case I64: true;
 				default: false;
 			}) && scalar.size == 4) {
 				body.push(I32WrapI64);
 				body.push(I32Store(field.offset));
 				return body;
-			} else if ((switch (field.type) {
+			} else if ((switch (IrTypeTools.valueType(field.type)) {
 				case F32: true;
 				default: false;
 			}) && scalar.size == 4) {
@@ -623,7 +624,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 				return body;
 			}
 		}
-		body.push(store(field.type, field.offset));
+		body.push(store(IrTypeTools.valueType(field.type), field.offset));
 		return body;
 	}
 
@@ -639,7 +640,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		result = result.concat(parent).concat(source).concat([I32Store(offset), Else]);
 		var next = visiting.concat([name]);
 		for (field in layout.object(name).fields) {
-			var childName = switch field.type {
+			var childName = switch IrTypeTools.valueType(field.type) {
 				case Obj(child) if (valueObjects.exists(child)): child;
 				default: null;
 			};
@@ -648,8 +649,8 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 					source.concat([I32Load(field.offset)]), childName, next));
 			else
 				result = result.concat(destination).concat(source).concat([
-					load(field.type, field.offset),
-					store(field.type, field.offset)
+					load(IrTypeTools.valueType(field.type), field.offset),
+					store(IrTypeTools.valueType(field.type), field.offset)
 				]);
 		}
 		result.push(End);
@@ -662,54 +663,54 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 			throw new InternalError('Flat Wasm field "${field.name}" is missing layout metadata');
 		var body = flatFieldBase(objectLocal, native.offset),
 			load:Array<WasmInstruction> = [];
-		if ((switch (field.type) {
+		if ((switch (IrTypeTools.valueType(field.type)) {
 			case I32: true;
 			default: false;
 		}) && native.size == 1)
 			load = [native.signed ? I32Load8S(0) : I32Load8U(0)];
-		else if ((switch (field.type) {
+		else if ((switch (IrTypeTools.valueType(field.type)) {
 			case Bool: true;
 			default: false;
 		}) && native.size == 1)
 			load = [I32Load8U(0)];
-		else if ((switch (field.type) {
+		else if ((switch (IrTypeTools.valueType(field.type)) {
 			case I32: true;
 			default: false;
 		}) && native.size == 2)
 			load = [native.signed ? I32Load16S(0) : I32Load16U(0)];
-		else if ((switch (field.type) {
+		else if ((switch (IrTypeTools.valueType(field.type)) {
 			case I64: true;
 			default: false;
 		}) && native.size == 4)
 			load = [I32Load(0), native.signed ? I64ExtendI32S : I64ExtendI32U];
-		else if ((switch (field.type) {
+		else if ((switch (IrTypeTools.valueType(field.type)) {
 			case F32: true;
 			default: false;
 		}) && native.size == 4)
 			load = [F32Load(0)];
-		else if (((switch (field.type) {
+		else if (((switch (IrTypeTools.valueType(field.type)) {
 			case I32, EnumTag(_): true;
 			default: false;
-		}) || (switch (field.type) {
+		}) || (switch (IrTypeTools.valueType(field.type)) {
 			case Bool: true;
 			default: false;
-		}) || (switch (field.type) {
+		}) || (switch (IrTypeTools.valueType(field.type)) {
 			case RawPtr: true;
 			default: false;
 		})) && native.size == 4)
 			load = [I32Load(0)];
-		else if ((switch (field.type) {
+		else if ((switch (IrTypeTools.valueType(field.type)) {
 			case I64: true;
 			default: false;
 		}) && native.size == 8)
 			load = [I64Load(0)];
-		else if ((switch (field.type) {
+		else if ((switch (IrTypeTools.valueType(field.type)) {
 			case F64: true;
 			default: false;
 		}) && native.size == 8)
 			load = [F64Load(0)];
 		else
-			throw new InternalError('Unsupported flat Wasm field storage ${native.size} bytes for ${Std.string(field.type)}');
+			throw new InternalError('Unsupported flat Wasm field storage ${native.size} bytes for ${Std.string(IrTypeTools.valueType(field.type))}');
 		return body.concat(load).concat([LocalSet(destination)]);
 	}
 
@@ -718,52 +719,52 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		if (native == null)
 			throw new InternalError('Flat Wasm field "${field.name}" is missing layout metadata');
 		var body:Array<WasmInstruction> = flatFieldBase(objectLocal, native.offset).concat([LocalGet(valueLocal)]);
-		if (((switch (field.type) {
+		if (((switch (IrTypeTools.valueType(field.type)) {
 			case I32, EnumTag(_): true;
 			default: false;
-		}) || (switch (field.type) {
+		}) || (switch (IrTypeTools.valueType(field.type)) {
 			case Bool: true;
 			default: false;
 		})) && native.size == 1)
 			body.push(I32Store8(0));
-		else if ((switch (field.type) {
+		else if ((switch (IrTypeTools.valueType(field.type)) {
 			case I32: true;
 			default: false;
 		}) && native.size == 2)
 			body.push(I32Store16(0));
-		else if ((switch (field.type) {
+		else if ((switch (IrTypeTools.valueType(field.type)) {
 			case I64: true;
 			default: false;
 		}) && native.size == 4)
 			body = body.concat([I32WrapI64, I32Store(0)]);
-		else if ((switch (field.type) {
+		else if ((switch (IrTypeTools.valueType(field.type)) {
 			case F32: true;
 			default: false;
 		}) && native.size == 4)
 			body = body.concat([F32Store(0)]);
-		else if (((switch (field.type) {
+		else if (((switch (IrTypeTools.valueType(field.type)) {
 			case I32, EnumTag(_): true;
 			default: false;
-		}) || (switch (field.type) {
+		}) || (switch (IrTypeTools.valueType(field.type)) {
 			case Bool: true;
 			default: false;
-		}) || (switch (field.type) {
+		}) || (switch (IrTypeTools.valueType(field.type)) {
 			case RawPtr: true;
 			default: false;
 		})) && native.size == 4)
 			body.push(I32Store(0));
-		else if ((switch (field.type) {
+		else if ((switch (IrTypeTools.valueType(field.type)) {
 			case I64: true;
 			default: false;
 		}) && native.size == 8)
 			body.push(I64Store(0));
-		else if ((switch (field.type) {
+		else if ((switch (IrTypeTools.valueType(field.type)) {
 			case F64: true;
 			default: false;
 		}) && native.size == 8)
 			body.push(F64Store(0));
 		else
-			throw new InternalError('Unsupported flat Wasm field storage ${native.size} bytes for ${Std.string(field.type)}');
+			throw new InternalError('Unsupported flat Wasm field storage ${native.size} bytes for ${Std.string(IrTypeTools.valueType(field.type))}');
 		return body;
 	}
 
@@ -771,7 +772,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		var native = field.nativeLayout;
 		if (native == null)
 			throw new InternalError('Inline flat Wasm field "${field.name}" is missing layout metadata');
-		var childName = switch field.type {
+		var childName = switch IrTypeTools.valueType(field.type) {
 			case Obj(name): name;
 			case _: throw new InternalError('Inline flat Wasm field "${field.name}" is not a source struct');
 		};

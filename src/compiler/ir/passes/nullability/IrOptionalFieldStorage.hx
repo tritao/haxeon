@@ -10,6 +10,7 @@ import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.model.TypeKey;
 import compiler.ir.passes.values.IrInlineValueLayout;
@@ -102,13 +103,13 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 		layouts = new IrInlineValueLayout(IrObjectTable.of(objects));
 		for (object in declarations)
 			for (field in object.fields)
-				switch field.type {
+				switch IrTypeTools.valueType(field.type) {
 					case Nullable(Obj(name)) if (isValue(name)):
 						addPlan({
 							owner: object.name,
 							field: field.name,
-							type: field.type,
-							slots: layouts.slots(field.type)
+							type: IrTypeTools.valueType(field.type),
+							slots: layouts.slots(IrTypeTools.valueType(field.type))
 						});
 					default:
 				}
@@ -139,7 +140,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 		var values:Map<String, Bool> = [for (object in declarations) if (object.isValue) object.name => true];
 		for (object in declarations)
 			for (field in object.fields)
-				switch field.type {
+				switch IrTypeTools.valueType(field.type) {
 					case Nullable(Obj(name)) if (values.exists(name)):
 						return true;
 					default:
@@ -382,8 +383,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 					var object = objects.get(name);
 					if (object != null)
 						for (field in object.fields) {
-							parts.push('value $name ${field.name} ${IrTypeIdentity.text(field.type)}');
-							values(field.type);
+							parts.push('value $name ${field.name} ${IrTypeIdentity.text(IrTypeTools.valueType(field.type))}');
+							values(IrTypeTools.valueType(field.type));
 						}
 				default:
 			}
@@ -585,7 +586,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 				throw new InternalError('Missing optional field path object "$name"');
 			for (field in object.fields)
 				if (field.name == part)
-					found = field.type;
+					found = IrTypeTools.valueType(field.type);
 			if (found == null)
 				throw new InternalError('Missing optional field path "$name.$part"');
 			type = found;
@@ -640,16 +641,18 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 					throw new InternalError('Missing value object "$name"');
 				for (field in object.fields) {
 					var childPath = path.concat([field.name]);
-					if (isComposite(field.type)) {
+					if (isComposite(IrTypeTools.valueType(field.type))) {
 						var getter = placeGetterName(plan.owner, plan.field, childPath);
 						helper(getter, () -> {
 							var reader = new IrBuilder(),
 								source = reader.argument("owner", Obj(plan.owner));
-							reader.returnValue(readValue(reader, plan, source, field.type, childPath));
-							reader.finish(getter, field.type, Provider(TypeKey.of(Obj(plan.owner)),
+							reader.returnValue(readValue(reader, plan, source, IrTypeTools.valueType(field.type),
+								childPath));
+							reader.finish(getter, IrTypeTools.valueType(field.type),
+								Provider(TypeKey.of(Obj(plan.owner)),
 								ProviderOperations.detailed(ProviderOperation.OptionalFieldHelper, getter)));
 						});
-						switch field.type {
+						switch IrTypeTools.valueType(field.type) {
 							case Nullable(Obj(child)) if (isValue(child)):
 								var unwrappedGetter = placeUnwrappedGetterName(plan.owner, plan.field, childPath);
 								helper(unwrappedGetter, () -> {
@@ -667,14 +670,14 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 						helper(setter, () -> {
 							var builder = new IrBuilder(),
 								owner = builder.argument("owner", Obj(plan.owner)),
-								value = builder.argument("value", field.type);
-							writeValue(builder, plan, owner, field.type, childPath, value);
+								value = builder.argument("value", IrTypeTools.valueType(field.type));
+							writeValue(builder, plan, owner, IrTypeTools.valueType(field.type), childPath, value);
 							builder.returnValue(builder.constVoid());
 							builder.finish(setter, Void, Provider(TypeKey.of(Obj(plan.owner)),
 								ProviderOperations.detailed(ProviderOperation.OptionalFieldHelper, setter)));
 						});
 					}
-					appendPlaceSetters(helper, plan, field.type, childPath);
+					appendPlaceSetters(helper, plan, IrTypeTools.valueType(field.type), childPath);
 				}
 			default:
 		}
@@ -822,7 +825,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 					throw new InternalError('Missing value object "$name"');
 				for (field in object.fields)
 					builder.fieldSet(value, field.name,
-						readValue(builder, plan, owner, field.type, path.concat([field.name])));
+						readValue(builder, plan, owner, IrTypeTools.valueType(field.type), path.concat([field.name])));
 				value;
 			default:
 				builder.fieldGet(owner, physical(plan, path, false), type);
@@ -850,8 +853,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 				if (object == null)
 					throw new InternalError('Missing value object "$name"');
 				for (field in object.fields)
-					writeValue(builder, plan, owner, field.type, path.concat([field.name]),
-						builder.fieldGet(value, field.name, field.type));
+					writeValue(builder, plan, owner, IrTypeTools.valueType(field.type), path.concat([field.name]),
+						builder.fieldGet(value, field.name, IrTypeTools.valueType(field.type)));
 			default:
 				builder.fieldSet(owner, physical(plan, path, false), value);
 		}

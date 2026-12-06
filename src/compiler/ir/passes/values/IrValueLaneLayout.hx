@@ -6,6 +6,7 @@ import compiler.ir.model.Ir.IrScalarStorage;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.IrFieldStorage;
 import compiler.ir.model.IrObjectTable;
+import compiler.ir.model.IrTypeTools;
 
 /** A few native handles have different physical representations across the supported runtimes. */
 enum IrValueLaneTarget {
@@ -183,7 +184,7 @@ class IrValueLaneLayout {
 					parts.push(Flat(nativeLayout.size, nativeLayout.alignment, leaves));
 				} else
 					for (field in object.fields)
-						append(field.type, path.concat([field.name]), next,
+						append(IrTypeTools.valueType(field.type), path.concat([field.name]), next,
 							field.nullableScalarStorage == null
 							? IrFieldStorage.scalar(field) : field.nullableScalarStorage, parts);
 			case Nullable(inner) if (primitive(inner)):
@@ -220,19 +221,19 @@ class IrValueLaneLayout {
 			if (native == null) throw new InternalError('Missing Flat field layout for "${object.name}.${field.name}"');
 			var fieldPath = path.concat([field.name]), offset = base + native.offset;
 			if (native.inlineRecord) {
-				var child = switch field.type {
+				var child = switch IrTypeTools.valueType(field.type) {
 					case Obj(name): requireValue(name);
 					default: throw new InternalError('Invalid Flat field "${object.name}.${field.name}"');
 				};
 				if (child.nativeLayout == null) throw new InternalError('Missing Flat layout for "${child.name}"');
 				appendFlat(child, fieldPath, next, offset, leaves);
 			} else {
-				var representation = scalar(field.type, IrFieldStorage.scalar(field));
+				var representation = scalar(IrTypeTools.valueType(field.type), IrFieldStorage.scalar(field));
 				if (representation == null)
 					throw new InternalError('Flat field "${object.name}.${field.name}" is not scalar');
 				leaves.push({
 					path: fieldPath,
-					type: field.type,
+					type: IrTypeTools.valueType(field.type),
 					isPresence: false,
 					nullablePayload: false,
 					scalar: representation,

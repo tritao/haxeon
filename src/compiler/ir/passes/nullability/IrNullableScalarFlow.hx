@@ -9,6 +9,7 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.model.TypeKey;
 import compiler.ir.names.IrReceiverCheck;
@@ -477,7 +478,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 				if (declared.name == field)
 					return null;
 				if (declared.name == payload)
-					return declared.type;
+					return IrTypeTools.valueType(declared.type);
 			}
 			name = object.base;
 		}

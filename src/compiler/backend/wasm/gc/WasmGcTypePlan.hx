@@ -6,6 +6,7 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrTypeTools;
 
 import compiler.ir.model.Ir.IrEnum;
 import compiler.ir.model.Ir.IrObject;
@@ -206,7 +207,7 @@ class WasmGcTypePlan {
 			var object = objectDeclarations.get(name);
 			if (object == null) throw new InternalError('Missing Wasm GC record "$name"');
 			for (field in object.fields) if (field.nativeLayout != null && field.nativeLayout.inlineRecord)
-				switch field.type {
+				switch IrTypeTools.valueType(field.type) {
 				case Obj(child): pending.push(child);
 				default: throw new InternalError('Invalid inline record ${field.name}');
 			}
@@ -523,7 +524,7 @@ class WasmGcTypePlan {
 	function collectProgramTypes():Void {
 		for (object in program.objects)
 			for (field in object.fields)
-				collectType(field.type);
+				collectType(IrTypeTools.valueType(field.type));
 		for (enumDecl in program.enums)
 			for (constructor in enumDecl.cases)
 				for (parameter in constructor.params)
@@ -536,7 +537,7 @@ class WasmGcTypePlan {
 				collectType(method.result);
 			}
 		for (field in program.staticFields)
-			collectType(field.type);
+			collectType(IrTypeTools.valueType(field.type));
 		for (native in program.natives) {
 			addFunctionSignature(native.arguments, native.result);
 			for (argument in native.arguments)

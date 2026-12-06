@@ -4,6 +4,7 @@ import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrObjectTable;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumCaseShape;
 import compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumShape;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneSlot;
@@ -95,7 +96,7 @@ class IrInlineEnumCaseAccess {
 				var object = requireObject(name);
 				for (field in object.fields)
 					write(builder, target, entry, path.concat([field.name]),
-						builder.fieldGet(value, field.name, field.type));
+						builder.fieldGet(value, field.name, IrTypeTools.valueType(field.type)));
 			default:
 				writeLeaf(builder, target, slot(entry, path, false, false), value);
 		}
@@ -126,7 +127,7 @@ class IrInlineEnumCaseAccess {
 				var result = builder.valueInit(name);
 				for (field in requireObject(name).fields)
 					builder.fieldSet(result, field.name,
-						read(builder, source, entry, path.concat([field.name]), field.type));
+						read(builder, source, entry, path.concat([field.name]), IrTypeTools.valueType(field.type)));
 				result;
 			default: readLeaf(builder, source, slot(entry, path, false, false));
 		};

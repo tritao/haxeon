@@ -1,5 +1,6 @@
 package compiler.backend.wasm;
 
+import compiler.ir.model.IrTypeTools;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir.IrObject;
 import compiler.ir.model.Ir.IrObjectField;
@@ -38,8 +39,8 @@ class WasmValueLayout {
 	public function fields(logical:Array<IrObjectField>):Array<IrObjectField> {
 		var result:Array<IrObjectField> = [];
 		for (field in logical) {
-			if (!isValue(field.type)) result.push(field);
-			else for (slot in leaves(field.type)) result.push({
+			if (!isValue(IrTypeTools.valueType(field.type))) result.push(field);
+			else for (slot in leaves(IrTypeTools.valueType(field.type))) result.push({
 				name: IrInlineValueLayout.slotName(field.name, slot),
 				type: slot.type,
 				nativeLayout: composedNativeLayout(field, slot),
@@ -53,13 +54,13 @@ class WasmValueLayout {
 	/** A nested native leaf's offset is relative to every enclosing inline record. */
 	function composedNativeLayout(field:IrObjectField,
 			slot:IrInlineValueSlot):Null<compiler.ir.model.Ir.IrObjectFieldNativeLayout> {
-		var root = switch field.type {
+		var root = switch IrTypeTools.valueType(field.type) {
 			case Obj(name): objects.get(name);
 			default: null;
 		};
 		if (field.nativeLayout == null && (root == null || root.nativeLayout == null)) return slot.nativeLayout;
 		var offset = field.nativeLayout == null ? 0 : field.nativeLayout.offset,
-			type = field.type,
+			type = IrTypeTools.valueType(field.type),
 			leaf:Null<compiler.ir.model.Ir.IrObjectFieldNativeLayout> = null;
 		for (part in slot.path) {
 			var name = switch type {

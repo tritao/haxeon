@@ -8,6 +8,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.passes.objects.IrObjectReflection;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.semantic.SemanticSignature;
@@ -176,7 +177,7 @@ class IrInlineEnumEligibility {
 		for (object in program.objects) {
 			var node = named(objectNodes, object.name);
 			for (field in object.fields)
-				depend(node, field.type);
+				depend(node, IrTypeTools.valueType(field.type));
 			if (object.base != null) {
 				var base = named(objectNodes, object.base);
 				edge(node, base);
@@ -213,16 +214,16 @@ class IrInlineEnumEligibility {
 				continue;
 			var node = objectNodes.get(field.name.substr(0, separator));
 			if (node != null)
-				depend(node, field.type);
+				depend(node, IrTypeTools.valueType(field.type));
 		}
 		closeDependencies();
 		// Retained fields can survive even when no instruction reads or initializes them. Their container
 		// descriptors still carry closure signatures, so apply the same restriction as instruction outputs.
 		for (object in program.objects)
 			for (field in object.fields)
-				containerCallable(field.type);
+				containerCallable(IrTypeTools.valueType(field.type));
 		for (field in program.staticFields)
-			containerCallable(field.type);
+			containerCallable(IrTypeTools.valueType(field.type));
 		for (declaration in program.enums) if (!IrEnumTagStorage.eligible(declaration)) {
 			if (nativePayload(Enum(declaration.name)))
 				block(declaration.name, "canonical native payload layout");
@@ -237,7 +238,7 @@ class IrInlineEnumEligibility {
 		for (object in program.objects)
 			if (object.nativeLayout != null)
 				for (field in object.fields)
-					value(field.type, "enclosing native layout");
+					value(IrTypeTools.valueType(field.type), "enclosing native layout");
 		for (object in program.objects)
 			if (!object.isValue)
 				for (method in object.methods) {
@@ -415,7 +416,7 @@ class IrInlineEnumEligibility {
 			case Enum(name): nativeEnumNames().exists(name);
 			case Obj(name): var object = objects.get(name);
 				object != null && object.isValue && (object.nativeLayout != null
-					|| Lambda.exists(object.fields, field -> nativePayload(field.type)));
+					|| Lambda.exists(object.fields, field -> nativePayload(IrTypeTools.valueType(field.type))));
 			case Nullable(inner): nativePayload(inner);
 			default: false;
 		}
@@ -556,7 +557,8 @@ class IrInlineEnumEligibility {
 			case Obj(name):
 				var object = objects.get(name);
 				object != null && object.isValue && !seenValues.contains(name)
-					&& Lambda.exists(object.fields, field -> hasSelectedEnum(field.type, seenValues.concat([name])));
+					&& Lambda.exists(object.fields,
+					field -> hasSelectedEnum(IrTypeTools.valueType(field.type), seenValues.concat([name])));
 			default: false;
 		};
 
@@ -605,7 +607,7 @@ class IrInlineEnumEligibility {
 				var object = objects.get(name);
 				if (object != null && object.isValue)
 					for (field in object.fields)
-						value(field.type, reason);
+						value(IrTypeTools.valueType(field.type), reason);
 			default:
 		}
 
@@ -629,7 +631,7 @@ class IrInlineEnumEligibility {
 				var object = objects.get(name);
 				if (object != null && object.isValue)
 					for (field in object.fields)
-						callablePayload(field.type);
+						callablePayload(IrTypeTools.valueType(field.type));
 			default:
 		}
 

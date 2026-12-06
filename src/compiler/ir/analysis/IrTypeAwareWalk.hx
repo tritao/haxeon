@@ -9,6 +9,7 @@ import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrProviders;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.TypeKey;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.passes.nullability.IrOptionalFieldStorage;
@@ -405,7 +406,7 @@ private class IrTypeAwareWalkState {
 			cNatives.set(native.name, native);
 		nativeResults = IrConstructed.nativeResults(program);
 		for (field in program.staticFields)
-			staticTypes.set(field.name, field.type);
+			staticTypes.set(field.name, IrTypeTools.valueType(field.type));
 	}
 
 	static function addProvider(providers:Map<String, Map<String, Array<String>>>, operation:String, type:String,
@@ -603,7 +604,7 @@ private class IrTypeAwareWalkState {
 					if (object == null)
 						break;
 					for (field in object.fields)
-						create(field.type);
+						create(IrTypeTools.valueType(field.type));
 					if (keepCreatedClassMethods)
 						for (method in object.methods)
 							reach(method.functionName.name, false);

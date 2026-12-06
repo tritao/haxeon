@@ -1,5 +1,6 @@
 package compiler.backend.wasm.gc;
 
+import compiler.ir.model.IrTypeTools;
 import compiler.core.InternalError;
 import compiler.ir.analysis.IrReachability;
 import compiler.backend.wasm.WasmScalarClosureEscapes;
@@ -252,7 +253,7 @@ class WasmGcModuleBuilder {
 			module.globals.push({
 				type: representation.values.valueType(field.type),
 				mutable: true,
-				init: representation.values.zeroValue(field.type)
+				init: representation.values.zeroValue(IrTypeTools.valueType(field.type))
 			});
 		}
 		for (object in program.objects)

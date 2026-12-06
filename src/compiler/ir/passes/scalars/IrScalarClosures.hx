@@ -215,8 +215,8 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			var logical = type;
 			for (part in slot.path) {
 				var field = fieldOf(logical, part);
-				text.add("," + key(mapType(field.type)));
-				logical = field.type;
+				text.add("," + key(mapType(IrTypeTools.valueType(field.type))));
+				logical = IrTypeTools.valueType(field.type);
 			}
 		}
 
@@ -356,7 +356,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				fields: [for (field in object.fields)
 					{
 						name: field.name,
-						type: mapType(field.type),
+						type: mapType(IrTypeTools.valueType(field.type)),
 						nativeLayout: field.nativeLayout,
 						scalarStorage: field.scalarStorage,
 						nullableScalarStorage: field.nullableScalarStorage
@@ -389,7 +389,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			}];
 		program.staticFields = [for (field in program.staticFields)
 			{
-				name: field.name, type: mapType(field.type)
+				name: field.name, type: mapType(IrTypeTools.valueType(field.type))
 			}];
 		// The adapters' interface boxes and checked casts are derived from each adapter's version, so a kept adapter keeps them.
 		generated = IrValueInterfaceBoxes.rewriteDerived(BOX_STAGE, generated.concat(generatedMakers),
@@ -602,12 +602,13 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				var current = argument, logical = argumentType;
 				for (part in slot.path) {
 					var field = fieldOf(logical, part),
-						leaf = body.newValue("$scalar-closure:field", body.typeId(mapType(field.type)));
+						leaf = body.newValue("$scalar-closure:field",
+							body.typeId(mapType(IrTypeTools.valueType(field.type))));
 					body.beginRow();
 					body.pushOperand(current);
 					body.linkBefore(block, row, body.endRow(IrOpcode.FieldGet, leaf, IrSymbol.of(part).id, where));
 					current = leaf;
-					logical = field.type;
+					logical = IrTypeTools.valueType(field.type);
 				}
 				expanded.push(current);
 			}
@@ -659,12 +660,12 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			for (position in 0...slot.path.length - 1) {
 				var part = slot.path[position],
 					field = fieldOf(logical, part),
-					child = body.newValue(part, body.typeId(mapType(field.type)));
+					child = body.newValue(part, body.typeId(mapType(IrTypeTools.valueType(field.type))));
 				body.beginRow();
 				body.pushOperand(current);
 				add(body.endRow(IrOpcode.FieldGet, child, IrSymbol.of(part).id, where));
 				current = child;
-				logical = field.type;
+				logical = IrTypeTools.valueType(field.type);
 			}
 			body.beginRow();
 			body.pushOperand(current);
@@ -1008,8 +1009,8 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				for (position in 0...slot.path.length - 1) {
 					var part = slot.path[position],
 						field = fieldOf(currentType, part);
-					current = call.fieldGet(current, part, mapType(field.type));
-					currentType = field.type;
+					current = call.fieldGet(current, part, mapType(IrTypeTools.valueType(field.type)));
+					currentType = IrTypeTools.valueType(field.type);
 				}
 				call.fieldSet(current, slot.path[slot.path.length - 1], scalar);
 			}
@@ -1047,8 +1048,8 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 					currentType = logical.result;
 				for (part in slot.path) {
 					var field = fieldOf(currentType, part);
-					current = call.fieldGet(current, part, mapType(field.type));
-					currentType = field.type;
+					current = call.fieldGet(current, part, mapType(IrTypeTools.valueType(field.type)));
+					currentType = IrTypeTools.valueType(field.type);
 				}
 				var area = resultArea;
 				if (area == null)

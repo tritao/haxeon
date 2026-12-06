@@ -97,7 +97,7 @@ class IrScalarReplacement {
 	/** A nested value class field defaults to a zeroed struct, not null, so its default read is not a constant. */
 	static function hasValueField(descriptor:IrObject, objects:IrObjectTable):Bool {
 		for (field in descriptor.fields)
-			switch field.type {
+			switch IrTypeTools.valueType(field.type) {
 				case Obj(name):
 					var nested = objects.get(name);
 					if (nested == null || nested.isValue)
@@ -555,7 +555,8 @@ class IrBodyScalarReplacement {
 		var objectName = body.valueName(object);
 		for (index in 0...phiBlocks.length) {
 			var field = fields[phiFields[index]];
-			phiValues.push(body.newValue(objectName + "." + field.name, body.typeId(field.type)));
+			phiValues.push(body.newValue(objectName + "." + field.name,
+				body.typeId(IrTypeTools.valueType(field.type))));
 		}
 		IrPassScratch.filledInts(zeros, fields.length, -1);
 		var fieldCount = fields.length;
@@ -705,9 +706,10 @@ class IrBodyScalarReplacement {
 		var known = zeros[field];
 		if (known >= 0)
 			return known;
-		var value = body.newValue(objectName + "." + declared.name, body.typeId(declared.type));
+		var held = IrTypeTools.valueType(declared.type),
+			value = body.newValue(objectName + "." + declared.name, body.typeId(held));
 		zeros[field] = value;
-		var row = zeroRow(body, value, declared.type, provenance);
+		var row = zeroRow(body, value, held, provenance);
 		body.linkAfter(zeroBlock, zeroAnchor, row);
 		zeroAnchor = row;
 		return value;
@@ -901,8 +903,9 @@ class IrBodyScalarReplacement {
 		for (index in 0...fields.length) {
 			var field = fields[index], value = written[index];
 			if (value < 0) {
-				value = body.newValue(objectName + "." + field.name, body.typeId(field.type));
-				body.linkBefore(block, store, zeroRow(body, IrValueId.of(value), field.type, provenance));
+				value = body.newValue(objectName + "." + field.name, body.typeId(IrTypeTools.valueType(field.type)));
+				body.linkBefore(block, store,
+					zeroRow(body, IrValueId.of(value), IrTypeTools.valueType(field.type), provenance));
 			}
 			body.beginRow();
 			body.pushOperand(slot);

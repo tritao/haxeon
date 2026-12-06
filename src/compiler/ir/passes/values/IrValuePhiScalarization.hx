@@ -11,6 +11,7 @@ import compiler.ir.model.IrPassScratch;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.passes.scalars.IrScalarReplacement;
 import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
@@ -311,7 +312,7 @@ private class IrBodyValuePhis {
 	}
 
 	function optionalValue(field:IrObjectField):Bool
-		return switch field.type {
+		return switch IrTypeTools.valueType(field.type) {
 			case Nullable(Obj(name)):
 				var object = objects.get(name);
 				object != null && object.isValue;
@@ -360,7 +361,7 @@ private class IrBodyValuePhis {
 							current = read;
 							break;
 						}
-						var read = body.newValue("$value-phi-read", body.typeId(field.type));
+						var read = body.newValue("$value-phi-read", body.typeId(IrTypeTools.valueType(field.type)));
 						reads[predecessor].push(fieldGet(body, read, current, part, where));
 						current = read;
 					}
@@ -390,7 +391,7 @@ private class IrBodyValuePhis {
 					if (partIndex == path.length - 1)
 						setups[target].push(fieldSet(body, current, part, scalar[index], where));
 					else {
-						var child = body.newValue("$value-phi-child", body.typeId(field.type));
+						var child = body.newValue("$value-phi-child", body.typeId(IrTypeTools.valueType(field.type)));
 						setups[target].push(fieldGet(body, child, current, part, where));
 						current = child;
 					}

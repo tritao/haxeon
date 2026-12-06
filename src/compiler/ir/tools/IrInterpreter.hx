@@ -47,7 +47,7 @@ class IrInterpreter {
 		for (fn in program.functions)
 			functions.set(fn.name, fn);
 		for (field in program.staticFields)
-			globals.set(field.name, defaultValue(field.type));
+			globals.set(field.name, defaultValue(IrTypeTools.valueType(field.type)));
 	}
 
 	public function run(?functionName:String, ?arguments:Array<Dynamic>):Dynamic {
@@ -680,7 +680,8 @@ class IrInterpreter {
 				else {
 					var original = interpObject(input), copy = newObject(name);
 					for (field in declaration.fields)
-						copy.fields.set(field.name, copyInlineValue(original.fields.get(field.name), field.type));
+						copy.fields.set(field.name,
+							copyInlineValue(original.fields.get(field.name), IrTypeTools.valueType(field.type)));
 					copy;
 				}
 			default: input;
@@ -693,10 +694,10 @@ class IrInterpreter {
 		if (declaration.base != null)
 			initializeObjectFields(object, objectDeclaration(declaration.base));
 		for (field in declaration.fields)
-			object.fields.set(field.name, switch field.type {
+			object.fields.set(field.name, switch IrTypeTools.valueType(field.type) {
 				case Obj(name): var nested = objectDeclaration(name);
 					nested != null && nested.isValue ? newObject(name) : null;
-				default: defaultValue(field.type);
+				default: defaultValue(IrTypeTools.valueType(field.type));
 			});
 	}
 
@@ -930,7 +931,7 @@ class IrInterpreter {
 				if (field.name == name) {
 					found = true;
 					var scalar = IrFieldStorage.scalar(field),
-						narrowInteger = switch field.type {
+						narrowInteger = switch IrTypeTools.valueType(field.type) {
 							case I32: true;
 							case Nullable(I32) if (input != null):
 								scalar = field.nullableScalarStorage;
@@ -941,7 +942,7 @@ class IrInterpreter {
 						var shift = 32 - scalar.size * 8,
 							truncated = Std.int(input) << shift;
 						input = scalar.signed ? truncated >> shift : truncated >>> shift;
-					} else if (field.type == F32)
+					} else if (IrTypeTools.valueType(field.type) == F32)
 						input = haxe.io.FPHelper.i32ToFloat(haxe.io.FPHelper.floatToI32(input));
 					break;
 				}
