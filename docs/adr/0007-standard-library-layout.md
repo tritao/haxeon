@@ -396,6 +396,11 @@ Decided 2026-11-30, so that `std` stops calling `Lambda`, and searching or foldi
 - **`any` and `all`, not `exists` and `foreach`:** the pair says what each answers. `find` answers `Null<T>`, as an absent
   value is (section 3).
 - **`Lambda` is the compatibility package's.** The standard library stops calling it in the same change.
+- **The methods are the type's own** (decided 2026-12-06): each comes before a static extension of its name, as a member
+  does in Haxe, whether the compiler implements it or it is written in Haxe. They first gave way to extensions, so that
+  ported `using Lambda` code kept `Lambda.fold`; that made `"a".toUpperCase()` call a `using` extension of the name, and
+  made which one a call reaches depend on how the method is implemented. Code that meant `Lambda.fold` fails to type, and
+  the error names the extension.
 
 ### 23. Tests: `std.test`
 

@@ -464,8 +464,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 
 	/**
 	 * `value.name` read as a value where the built-in type of `value` declares the method `name` (ADR 0020): the declaration
-	 * bound to the value, which it calls as `value.name(...)`. A method the compiler implements comes before a static
-	 * extension of the name, and one written in Haxe after it, as for a call. Null when the type declares no such method.
+	 * bound to the value, which it calls as `value.name(...)`. It comes before a static extension of the name, as for a call
+	 * (`typeBuiltinMethod`). Null when the type declares no such method.
 	 */
 	public function boundBuiltinMethod(receiver:TypedExpression, name:String, span:SourceSpan,
 			scope:Scope):Null<TypedExpression> {
@@ -473,7 +473,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		if (library == null)
 			return null;
 		var fn = session.signatures.get(library + "." + name);
-		if (fn == null || fn.isExtern != true && staticExtensions.find(value.type, name, span) != null)
+		if (fn == null)
 			return null;
 		session.runtimeDependencyTracker.record(session.currentContext.name, library);
 		return boundFunction(value, fn, library + "." + name, name, span, scope,
@@ -3744,14 +3744,28 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 
 	/**
 	 * `receiver.name(arguments)` as `library.name(receiver, arguments)` when the stdlib module `library` gives it, for the
-	 * built-in types' methods written in Haxe (`BuiltinMethods`); `kind` names the receiver's type in errors. They are not the
-	 * type's own members: a static extension the module brings in for `name` comes first, so ported code that writes
-	 * `using Lambda` keeps Lambda's `fold`. Null when the module does not give `name`, or an extension does.
+	 * built-in types' methods written in Haxe (`BuiltinMethods`); `kind` names the receiver's type in errors. Null when the
+	 * module does not give `name`.
+	 *
+	 * A built-in method is the type's own member, as one the compiler implements is: it comes before a static extension of
+	 * the name, as a member does in Haxe. Ported code written for an extension of the name (`using Lambda` and an array's
+	 * `fold`, whose arguments differ) then fails to type, and the error names the extension it can call instead.
 	 */
 	function typeBuiltinMethod(library:String, kind:String, receiver:TypedExpression, name:String,
-			arguments:Array<AstExpression>, span:SourceSpan, scope:Scope):Null<TypedExpression>
-		return !BuiltinMethods.provides(library, name) || staticExtensions.find(receiver.type, name, span) != null
-			? null : typeLibraryMethod(library, kind, receiver, name, arguments, span, scope);
+			arguments:Array<AstExpression>, span:SourceSpan, scope:Scope):Null<TypedExpression> {
+		if (!BuiltinMethods.provides(library, name))
+			return null;
+		var extension = staticExtensions.find(receiver.type, name, span);
+		if (extension == null)
+			return typeLibraryMethod(library, kind, receiver, name, arguments, span, scope);
+		try {
+			return typeLibraryMethod(library, kind, receiver, name, arguments, span, scope);
+		} catch (error:CompileError) {
+			error.diagnostic.notes.push('$kind\'s own $name comes before the static extension ${extension.key}; '
+				+ 'to call the extension, write ${extension.key}(value, ...)');
+			throw error;
+		}
+	}
 
 	/** `receiver.name(arguments)` as `library.name(receiver, arguments)` when the stdlib module `library` declares it. */
 	function typeLibraryMethod(library:String, kind:String, receiver:TypedExpression, name:String,

@@ -48,7 +48,9 @@ function main():Int {
 }
 ```
 
-`Lambda` is Haxe's, in the compatibility package; the standard library does not call it.
+`Lambda` is Haxe's, in the compatibility package; the standard library does not call it. An array's own `fold` comes
+before `Lambda.fold`, as a member comes before a static extension, and takes its arguments in the other order: code
+written with `using Lambda` calls `Lambda.fold(values, combine, initial)` instead.
 
 ## Representation and allocation
 

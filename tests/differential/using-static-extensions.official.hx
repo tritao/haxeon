@@ -121,7 +121,9 @@ class Main {
 		Sys.println(([]:Array<String>).firstOr("none"));
 		Sys.println([1, 2, 3].has(2));
 		Sys.println([1, 2, 3].count(x -> x > 1));
-		Sys.println([3, 1, 4].fold((x, total) -> x + total, 0));
+		// Haxe's arrays have no fold of their own: Haxeon's array fold (the other file) prints this sum.
+		Sys.println(Lambda.fold([3, 1, 4], (x, total) -> x + total, 0));
+		Sys.println(Lambda.fold([3, 1, 4], (x, total) -> x + total, 0));
 		Sys.println([3, 1, 4].map(x -> x * 2));
 		Sys.println([3, 1, 4].filter(x -> x > 2));
 		var counts = ["a" => 2, "b" => 3];

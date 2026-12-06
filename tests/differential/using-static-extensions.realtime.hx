@@ -121,7 +121,9 @@ class Main {
 		Sys.println(([]:Array<String>).firstOr("none"));
 		Sys.println([1, 2, 3].has(2));
 		Sys.println([1, 2, 3].count(x -> x > 1));
-		Sys.println([3, 1, 4].fold((x, total) -> x + total, 0));
+		// An array's own fold comes before Lambda's, and takes its arguments in the other order.
+		Sys.println(Lambda.fold([3, 1, 4], (x, total) -> x + total, 0));
+		Sys.println([3, 1, 4].fold(0, (total, x) -> total + x));
 		Sys.println([3, 1, 4].map(x -> x * 2));
 		Sys.println([3, 1, 4].filter(x -> x > 2));
 		var counts = ["a" => 2, "b" => 3];

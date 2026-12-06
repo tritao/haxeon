@@ -637,6 +637,16 @@ class TestMain {
 			'"make" takes 1 type argument (T), got 2');
 		expectCompileError(generic + ' function main():Int return plain<Int>(1);',
 			'"plain" takes no type arguments of its own');
+		// A built-in type's own method comes before a static extension of its name; a call written for the extension says how
+		// to reach it.
+		try {
+			Frontend.compile('using Lambda; function main():Int return [1, 2].fold((x, total) -> x + total, 0);');
+			throw "compiler took Lambda.fold over the array's own fold";
+		} catch (error:CompileError) {
+			if (error.diagnostic.notes.indexOf("Array's own fold comes before the static extension Lambda.fold; "
+				+ "to call the extension, write Lambda.fold(value, ...)") < 0)
+				throw 'the error of a call written for Lambda.fold does not name it: ${error.diagnostic.format()}';
+		}
 		// Haxe reads `f(a < b, c > (d))` as two comparisons; read as type arguments it fails, saying how to keep them.
 		try {
 			Frontend.compile(generic

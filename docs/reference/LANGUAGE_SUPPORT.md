@@ -380,7 +380,7 @@ The current subset includes:
 - Static extensions, as in Haxe 4.3.7: `using pack.Tools;` (a module, whose types and module-level functions it brings, or
   one type, `using pack.Tools.Extra;`) and `@:using(pack.Tools)` on a class, enum or abstract make `value.name(arguments)`
   call `Tools.name(value, arguments)` where the value's type has no member `name`. The order is Haxe's: the value's own
-  members, then its type's `@:using` (a class's, then its base class's and interfaces'), then the module's `using`, the last
+  members, a built-in type's methods included (an array's `fold`, a string's `trim`), then its type's `@:using` (a class's, then its base class's and interfaces'), then the module's `using`, the last
   first; within a module the last type first and its module-level functions last. A static is passed over when it is
   private to the calling code, `@:noUsing`, or its first argument does not take the value (an abstract's conversions count;
   a `Dynamic` value meets only `Dynamic`). Generic extensions infer from the value (`using Lambda`, `StringTools`), a

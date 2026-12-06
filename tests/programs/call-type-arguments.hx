@@ -76,8 +76,10 @@ function main():Int {
 	var lengths = ["ab", "c"].map<Int>(text -> text.length);
 	if (lengths[0] != 2 || lengths[1] != 1)
 		return 6;
-	// `Lambda.fold<A, B>`'s `A` is the receiver's element type, so only `B` is written.
-	if ([1, 2].fold<String>((item, text) -> text + item, "") != "12")
+	// The array's own `fold<T, R>` and the extension `Lambda.foldi<A, B>` take their first type parameter from the receiver,
+	// so only the second is written.
+	if ([1, 2].fold<String>("", (text, item) -> text + item) != "12"
+		|| [1, 2].foldi<String>((item, text, index) -> text + item + index, "") != "1021")
 		return 7;
 	var result:Result<Int, String> = Ok(4);
 	if (result.map<String>(n -> "v" + n).unwrapOr("none") != "v4")
