@@ -547,7 +547,10 @@ class UiExplorer implements Disposable {
 	/** Whether the audit was read since the inspector opened: it is read at once then, and with the readings after. */
 	var issuesSampled = false;
 
-	/** The nodes the inspector shows, the chosen one first (`collectInspected`); kept between frames. */
+	/**
+	 * The nodes the inspector shows, the chosen one first (`collectInspected`): scratch for one sample, emptied after it,
+	 * so the explorer never keeps a tree's nodes.
+	 */
 	final inspectedNodes:Array<haxeon.ui.core.RenderNode> = [];
 
 	/** The chosen node, its ancestors and its first children: what the inspector's records hold, into `inspectedNodes`. */
@@ -636,15 +639,15 @@ class UiExplorer implements Disposable {
 		var root = context.root, chosen = root == null ? null : chooseInspectedNode(root, focusTarget);
 		var hash = inspectedSignature.reset().addInt(inspection.hoveredNodeId).addInt(inspection.selectedNodeId)
 			.addInt(focusTarget);
-		if (chosen == null)
-			inspectedNodes.resize(0);
-		else {
+		if (chosen != null) {
 			collectInspected(chosen);
 			for (node in inspectedNodes)
 				addInspectedNode(hash, node);
 		}
-		if (inspectedSampled && hash.a == inspectedA && hash.b == inspectedB)
+		if (inspectedSampled && hash.a == inspectedA && hash.b == inspectedB) {
+			inspectedNodes.resize(0);
 			return;
+		}
 		inspectedSampled = true;
 		inspectedA = hash.a;
 		inspectedB = hash.b;
@@ -655,6 +658,7 @@ class UiExplorer implements Disposable {
 			if (record != null)
 				records.push(record);
 		}
+		inspectedNodes.resize(0);
 		live.inspectedId = chosen == null ? 0 : chosen.id.value;
 		live.records = records;
 	}

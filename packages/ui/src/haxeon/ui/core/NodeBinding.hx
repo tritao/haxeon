@@ -8,7 +8,7 @@ import std.reactive.ReactiveRuntime;
  * dependencies, a change asks for a frame, and the frame's binding phase runs it after structure settles, editing only
  * its node. Text bindings and style bindings share this.
  */
-internal class NodeBinding extends ReactiveDependencySet implements Disposable {
+internal class NodeBinding extends ReactiveDependencySet implements Disposable implements BuildCallbacks {
 	final context:BuildContext;
 	var disposed = false;
 	var pending = false;
@@ -26,6 +26,9 @@ internal class NodeBinding extends ReactiveDependencySet implements Disposable {
 
 	/** The node it keeps up to date, if it has one. */
 	function boundNode():Null<RenderNode> throw "A node binding has a node";
+
+	/** Lets go of its node and the build's functions on a release; the next build binds it again. */
+	public function releaseBuild():Void throw "A node binding lets go of its build";
 
 	/** Works the value out again, with what it reads tracked as its dependencies, and applies it. */
 	function evaluate(edit:Bool):Void {
@@ -132,6 +135,11 @@ internal class StyleBinding extends NodeBinding {
 	}
 
 	function boundNode():Null<RenderNode> return node;
+
+	override public function releaseBuild():Void {
+		node = null;
+		write = null;
+	}
 
 	override public function dispose():Void {
 		node = null;

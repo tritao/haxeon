@@ -56,6 +56,12 @@ internal class LiveTextBinding extends NodeBinding {
 		}
 	}
 
+	override public function releaseBuild():Void {
+		node = null;
+		var last = value;
+		read = () -> last;
+	}
+
 	public function attach(next:LiveTextNode):Void {
 		node = next;
 		attached = true;
