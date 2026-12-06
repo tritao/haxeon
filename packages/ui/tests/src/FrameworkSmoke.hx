@@ -4805,13 +4805,13 @@ class FrameworkSmoke {
 			for (i in 0...rects) canvas.fillRect(new Rect(i, 0, 1, 1), color);
 			canvas.fillRect(new Rect(0, 0, 1, 1), color);
 		}
-		function count(entries:Null<Map<haxeon.ui.PaintedRect, {path:Path, paint:Paint}>>):Int {
+		function count(entries:Null<Map<haxeon.ui.Canvas.PaintedRect, {path:Path, paint:Paint}>>):Int {
 			var n = 0;
 			if (entries != null) for (_ in entries) n++;
 			return n;
 		}
 		paint(600);
-		var first = new Map<haxeon.ui.PaintedRect, Path>();
+		var first = new Map<haxeon.ui.Canvas.PaintedRect, Path>();
 		for (key => entry in canvas.paintedRects) first.set(key, entry.path);
 		paint(600);
 		var reused = count(canvas.paintedRects) == 600;
