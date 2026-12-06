@@ -83,6 +83,21 @@ class Renderer implements Disposable {
 			stats.get_image_bytes(), stats.get_render_target_bytes());
 	}
 
+	/** What its frames cost, cumulative since it was created: frames, draw calls, uploads, glyph work and plan reuse.
+		Cheap to read (one native call); for profiling and the control plane's counters. */
+	public function workCounters():RendererWorkCounters {
+		ensureLive();
+		var result = NativeKitUI.nkui_renderer_get_stats(value);
+		UiResult.check(result.status, "renderer.workCounters");
+		var s = result.out_stats;
+		inline function f(v:haxe.Int64):Float return haxe.Int64.toFloat(v);
+		return new RendererWorkCounters(f(s.get_gpu_frames()), f(s.get_gpu_passes()), f(s.get_gpu_draw_calls()),
+			f(s.get_upload_bytes()), f(s.get_glyphs_rasterized()), f(s.get_glyph_uploads()), f(s.get_atlas_rebuilds()),
+			f(s.get_atlas_partial_updates()), f(s.get_atlas_dirty_upload_bytes()), f(s.get_render_plan_compiles()),
+			f(s.get_render_plan_reuses()), f(s.get_display_list_bytes()), f(s.get_text_layout_cache_misses()),
+			f(s.get_path_preparations()), f(s.get_render_submissions()));
+	}
+
 	/** How often layout-session frames compiled a render plan or reused the last one, and why each compile was needed.
 		Cumulative; the reasons add up to `compiles`. */
 	internal function planReuse():RenderPlanReuse {
@@ -267,5 +282,60 @@ class RendererStats {
 		this.surfaceTargetsLive = surfaceTargetsLive;
 		this.imageBytes = imageBytes;
 		this.renderTargetBytes = renderTargetBytes;
+	}
+}
+
+/** Cumulative counts of a renderer's frame work (Renderer.workCounters); deltas between two reads give per-frame costs. */
+class RendererWorkCounters {
+	/** Completed GPU window and offscreen frames. */
+	public final gpuFrames:Float;
+	/** GPU passes. */
+	public final passes:Float;
+	/** GPU draw calls. */
+	public final drawCalls:Float;
+	/** Bytes uploaded into GPU resources (vertices, uniforms, images, atlas pages). */
+	public final uploadBytes:Float;
+	/** Glyphs rasterized into the text atlas. */
+	public final glyphsRasterized:Float;
+	/** Glyph uploads into atlas pages. */
+	public final glyphUploads:Float;
+	/** Whole atlas rebuilds. */
+	public final atlasRebuilds:Float;
+	/** Partial atlas updates. */
+	public final atlasPartialUpdates:Float;
+	/** Bytes of dirty atlas regions uploaded. */
+	public final atlasDirtyUploadBytes:Float;
+	/** Render plans compiled. */
+	public final planCompiles:Float;
+	/** Render plans reused. */
+	public final planReuses:Float;
+	/** Display-list bytes processed. */
+	public final displayListBytes:Float;
+	/** Text layout cache misses. */
+	public final textLayoutMisses:Float;
+	/** Paths prepared (tessellated) after cache misses. */
+	public final pathPreparations:Float;
+	/** Render submissions. */
+	public final submissions:Float;
+
+	@:allow(haxeon.ui.Renderer)
+	function new(gpuFrames:Float, passes:Float, drawCalls:Float, uploadBytes:Float, glyphsRasterized:Float, glyphUploads:Float,
+			atlasRebuilds:Float, atlasPartialUpdates:Float, atlasDirtyUploadBytes:Float, planCompiles:Float, planReuses:Float,
+			displayListBytes:Float, textLayoutMisses:Float, pathPreparations:Float, submissions:Float) {
+		this.gpuFrames = gpuFrames;
+		this.passes = passes;
+		this.drawCalls = drawCalls;
+		this.uploadBytes = uploadBytes;
+		this.glyphsRasterized = glyphsRasterized;
+		this.glyphUploads = glyphUploads;
+		this.atlasRebuilds = atlasRebuilds;
+		this.atlasPartialUpdates = atlasPartialUpdates;
+		this.atlasDirtyUploadBytes = atlasDirtyUploadBytes;
+		this.planCompiles = planCompiles;
+		this.planReuses = planReuses;
+		this.displayListBytes = displayListBytes;
+		this.textLayoutMisses = textLayoutMisses;
+		this.pathPreparations = pathPreparations;
+		this.submissions = submissions;
 	}
 }

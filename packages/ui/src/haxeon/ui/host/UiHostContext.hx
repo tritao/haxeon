@@ -119,6 +119,12 @@ class UiHostContext {
 		return current == null ? null : current.stats();
 	}
 
+	/** The cumulative frame-work counters of the renderer that draws the application; null before it starts. */
+	public function rendererWorkCounters():Null<haxeon.ui.Renderer.RendererWorkCounters> {
+		var current = renderer;
+		return current == null ? null : current.workCounters();
+	}
+
 	@:allow(haxeon.ui.host.UiHostRuntime)
 	function setRenderer(value:Null<Renderer>):Void
 		renderer = value;
