@@ -39,7 +39,7 @@ class EventPump {
 	final sourceListeners:Map<Int, Array<SourceRoute>> = [];
 	var disposed:Bool = false;
 
-	@:allow(haxeon.platform.Runtime)
+	@:allow(haxeon.platform.Runtime, haxeon.ui.host.EmbeddedUiHost)
 	private function new() {
 		requests = new Requests();
 		current = new NativeEvent(event);
@@ -174,7 +174,7 @@ class EventPump {
 		return disposed;
 
 	/** Stops the pump after its owning runtime shuts down. */
-	@:allow(haxeon.platform.Runtime)
+	@:allow(haxeon.platform.Runtime, haxeon.ui.host.EmbeddedUiHost)
 	private function runtimeShutdown():Void {
 		disposed = true;
 		listeners = [];

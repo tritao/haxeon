@@ -1,0 +1,153 @@
+package haxeon.ui.host;
+
+import haxeon.platform.BindingError;
+import haxeon.platform.SurfaceFrame;
+import haxeon.platform.event.EventPump;
+import haxeon.platform.event.EventSubscription;
+import haxeon.ui.FontCollection;
+import nativekit.ffi.NativeKitTypes;
+
+/**
+ * Runs a UI application on a surface its embedder owns and drives, such as an Android activity's. The embedder makes
+ * the surface, polls `events` and asks for each frame; the host follows the surface's readiness and size through those
+ * events. Touch, keys and text input reach the application through them too, as under `UiHost`. Back and the safe area
+ * come from the embedder, through `back` and `setSafeArea`. Use `UiHost` when the platform's window and loop should run
+ * the application.
+ */
+class EmbeddedUiHost implements Disposable {
+	/** The services the application was made with, for what the embedder reads or sets beyond this host. */
+	public final context:UiHostContext;
+	/** The pump the embedder polls: the one it gave `attach`, or the one the host made and disposes. */
+	public final events:EventPump;
+
+	final runtime:UiHostRuntime;
+	final surfaceEvents:EventSubscription;
+	final ownsEvents:Bool;
+
+	/**
+	 * Makes the application with `create` on `surface`, `width` by `height` logical pixels of `scale` framebuffer pixels
+	 * each. `events` is the pump the embedder polls, and stays the embedder's to dispose after this host; without one the
+	 * host makes a pump for NativeKit, which the embedder must have initialized with no `Runtime` polling it, and
+	 * disposes it with itself. Either way the embedder polls `host.events`. `fonts` are the application's fonts, the
+	 * embedder's to dispose after this host. `touchPrimary` says touch is the main input, which picks the application's density.
+	 * `requestFrame` is how the application asks for a frame and does nothing by default; `close` is how it asks to end
+	 * and stops it by default. A failure while starting is a `UiHostError`, thrown after what was made is disposed.
+	 */
+	public static function attach(create:UiHostContext->UiApplication, surface:SurfaceHandle, ?events:EventPump,
+			fonts:FontCollection, width:Int, height:Int, scale:Float = 1.0, touchPrimary:Bool = false,
+			?requestFrame:Void->Void, ?close:Void->Void):EmbeddedUiHost {
+		if (create == null || !surface.isValid() || fonts == null || width <= 0 || height <= 0 || !scale.isFinite()
+			|| scale <= 0.0)
+			throw BindingError.invalidArgument("EmbeddedUiHost.attach",
+				"A factory, a valid surface, fonts, a positive size and a positive scale are required");
+		var ownsEvents = events == null;
+		var pump = events ?? new EventPump();
+		var started = false;
+		defer if (!started && ownsEvents) pump.runtimeShutdown();
+		var runtime:Null<UiHostRuntime> = null;
+		var context = new UiHostContext(fonts, pump, close ?? () -> if (runtime != null) runtime.stop(),
+			requestFrame ?? () -> {});
+		context.touchPrimary = touchPrimary;
+		var made = new UiHostRuntime(context, WindowHandle.invalid(), surface, width, height);
+		runtime = made;
+		defer if (!started) made.dispose();
+		made.setScale(scale);
+		made.resize(width, height, (width * scale).ceil().toInt(), (height * scale).ceil().toInt());
+		var source = new Handle(surface.rawValue);
+		var host = new EmbeddedUiHost(context, pump, ownsEvents, made, pump.listenSource(source, event -> {
+			switch event {
+				case SurfaceReady(_): made.setSurfaceReady(true);
+				case SurfaceLost(_): made.setSurfaceReady(false);
+				case SurfaceResize(_, logicalWidth, logicalHeight, framebufferWidth, framebufferHeight):
+					if (logicalWidth > 0) made.setScale(framebufferWidth / logicalWidth);
+					made.resize(logicalWidth, logicalHeight, framebufferWidth, framebufferHeight);
+				case _:
+			}
+			return false;
+		}));
+		defer if (!started) host.surfaceEvents.dispose();
+		made.start(create, true);
+		host.rethrow();
+		started = true;
+		return host;
+	}
+
+	function new(context:UiHostContext, events:EventPump, ownsEvents:Bool, runtime:UiHostRuntime,
+			surfaceEvents:EventSubscription) {
+		this.context = context;
+		this.events = events;
+		this.ownsEvents = ownsEvents;
+		this.runtime = runtime;
+		this.surfaceEvents = surfaceEvents;
+	}
+
+	/** The application, once made; null after it stopped or failed. */
+	public function app():Null<UiApplication> return runtime.app();
+
+	/** Whether the application runs: it has not stopped, been asked to stop, or failed. */
+	public function isActive():Bool return runtime.isActive();
+
+	/**
+	 * Takes the surface's new size, `width` by `height` logical pixels on a `framebufferWidth` by `framebufferHeight`
+	 * pixel framebuffer, `scale` pixels per logical pixel. The host also follows the surface's own resize events.
+	 */
+	public function resize(width:Float, height:Float, framebufferWidth:Int, framebufferHeight:Int, scale:Float):Void {
+		if (!width.isFinite() || !height.isFinite() || width <= 0.0 || height <= 0.0 || framebufferWidth <= 0
+			|| framebufferHeight <= 0 || !scale.isFinite() || scale <= 0.0)
+			throw BindingError.invalidArgument("EmbeddedUiHost.resize", "A positive size and scale are required");
+		runtime.setScale(scale);
+		runtime.resize(width, height, framebufferWidth, framebufferHeight);
+	}
+
+	/**
+	 * Whether the surface can be drawn to, for an embedder that learns it before the surface's ready or lost event
+	 * arrives. Frames are skipped while it cannot.
+	 */
+	public function setSurfaceAvailable(available:Bool):Void runtime.setSurfaceReady(available);
+
+	/** Whether the surface can be drawn to now, as its events or `setSurfaceAvailable` last said. */
+	public function surfaceAvailable():Bool return runtime.surfaceReady;
+
+	/**
+	 * The insets in logical pixels that system bars, a display cutout and the software keyboard cover, from each edge;
+	 * `bottom` includes `keyboard`. The application lays out inside them (`UiHostContext.safeLeft` and the others).
+	 */
+	public function setSafeArea(left:Float, top:Float, right:Float, bottom:Float, keyboard:Float):Void
+		context.setSafeArea(left, top, right, bottom, keyboard);
+
+	/** Offers the system's Back request to the application: true when it consumed it, false when the embedder handles it. */
+	public function back():Bool return context.handleBack();
+
+	/**
+	 * Runs the application's background work (`UiHostContext.onPoll`), then renders a frame at `timeSeconds` if the
+	 * surface can be drawn to. `acquired` is the frame the surface delivered, on a platform that draws only inside one;
+	 * without it the frame draws to the surface directly. Returns whether it rendered. Throws the application's
+	 * `UiHostError` once it failed, and from then on.
+	 */
+	public function frame(timeSeconds:Float, ?acquired:SurfaceFrame):Bool {
+		rethrow();
+		var poll = context.onPoll;
+		if (poll != null && runtime.isActive()) poll();
+		var rendered = runtime.render(timeSeconds, false, acquired);
+		rethrow();
+		return rendered;
+	}
+
+	/** Asks the application to stop: `isActive` turns false, and the embedder disposes the host. */
+	public function stop():Void runtime.stop();
+
+	/**
+	 * Disposes the application and its renderer, stops following the surface, and shuts down the pump the host made; the
+	 * surface, fonts and a pump the embedder gave stay.
+	 */
+	public function dispose():Void {
+		defer if (ownsEvents && !events.isDisposed()) events.runtimeShutdown();
+		defer runtime.dispose();
+		surfaceEvents.dispose();
+	}
+
+	function rethrow():Void {
+		var error = runtime.error;
+		if (error != null) throw error;
+	}
+}

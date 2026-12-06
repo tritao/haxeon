@@ -35,6 +35,15 @@ For an app that already owns a window and surface, attach a `UiOverlay` with
 Call `invalidate()` when app state read by the view changes. The overlay owns its
 UI resources, including any font collection supplied to `attach`.
 
+For a whole application on a surface its embedder owns and drives, such as an
+Android activity's, use `EmbeddedUiHost.attach(create, surface, events, fonts,
+width, height, scale, touchPrimary)`. The embedder polls `host.events`, which
+bring the surface's readiness, size and input, and calls `frame(timeSeconds)`; it
+hands Back and the safe area to `back()` and `setSafeArea(...)`, and disposes the
+host before its fonts. With `events` null the host makes the pump for the
+NativeKit the embedder initialized and disposes it with itself; a pump the
+embedder gives stays the embedder's.
+
 ## Search pickers and tooltips
 
 `widgets.commands.SearchPicker` owns input focus, a virtualized result viewport,
