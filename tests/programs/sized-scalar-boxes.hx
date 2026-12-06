@@ -60,5 +60,12 @@ function main():Int {
 	var masked:Int = boxedBig & 0xFFFF;
 	if (masked != (4000000000 & 0xFFFF))
 		return 12;
+	// Every reader of a box reads its value: a typed read of a Dynamic object's field, and conversions to Int, Int64
+	// and Float.
+	var typedObject:{x:UInt32} = object, typedSmall:{x:Int} = target;
+	var asInt:Int = boxedByte, asWide:haxe.Int64 = boxedBig, asNumber:Float = boxedSmall;
+	if (typedObject.x != big || typedSmall.x != -5 || asInt != 250 || asWide != (4000000000:haxe.Int64)
+		|| asNumber != -5.0)
+		return 13;
 	return 42;
 }
