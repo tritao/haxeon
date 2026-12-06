@@ -37,3 +37,4 @@ text-graphemes	gc-linear-memory	it prints each case that splits differently from
 std-channel	native-only	std.thread starts threads, and a Wasm module runs on one
 gc-collection-pacing	native-only	Reads the bytes allocated, which only HashLink's collector counts
 collector-collect	wasm32-only	Wasm GC has no Collector: the engine collects
+long-frame-names	skip	haxe.CallStack natives are not implemented on Wasm

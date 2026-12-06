@@ -116,12 +116,15 @@ static uchar *hlc_frame_name( int slot, const char *file, int line, uchar *out, 
 	hl_function *f = code->functions + hlc_module->functions_indexes[slot];
 	const char *qualified = hl_code_function_name(code, f);
 	int size = *outSize, pos = 0;
-	if( qualified ) pos += hl_from_utf8(out, size, qualified);
+	if( size <= 0 ) return NULL;
+	// `size` counts the terminator, which hl_from_utf8 writes after its `outLen` characters: a name longer than the buffer is
+	// cut, not written past it.
+	if( qualified ) pos += hl_from_utf8(out, size - 1, qualified);
 	else if( f->obj ) pos += usprintf(out, size, USTR("%s.%s"), f->obj->name, f->field.name);
 	else pos += usprintf(out, size, USTR("fun$%d"), f->findex);
 	if( file ) {
 		pos += usprintf(out + pos, size - pos, USTR("("));
-		pos += hl_from_utf8(out + pos, size - pos, file);
+		pos += hl_from_utf8(out + pos, size - pos - 1, file);
 		pos += usprintf(out + pos, size - pos, USTR(":%d)"), line);
 	}
 	*outSize = pos;

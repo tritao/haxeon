@@ -1,0 +1,36 @@
+// A frame whose function name is longer than the 512-character buffers stack traces name frames in (here 563 characters).
+// Naming that frame, in an exception's stack and in the current call stack, cuts the name instead of writing past the buffer,
+// which on Windows ended the process with STATUS_STACK_BUFFER_OVERRUN.
+
+function failWithAFunctionNameLongerThanTheBuffersThatStackTracesNameFramesInAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLonger(fail:Bool):Int {
+	if (fail)
+		throw "boom";
+	return 0;
+}
+
+function hereWithAFunctionNameLongerThanTheBuffersThatStackTracesNameFramesInAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLonger(here:Bool):Array<haxe.CallStack.StackItem>
+	return here ? haxe.CallStack.callStack() : [];
+
+function longest(stack:Array<haxe.CallStack.StackItem>):Int {
+	var best = 0;
+	for (item in stack) {
+		var text = Std.string(item);
+		if (text.length > best)
+			best = text.length;
+	}
+	return best;
+}
+
+function main():Int {
+	var thrown = 0;
+	for (_ in 0...4) {
+		try {
+			failWithAFunctionNameLongerThanTheBuffersThatStackTracesNameFramesInAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLonger(true);
+		} catch (_:String) {
+			thrown = longest(haxe.CallStack.exceptionStack());
+		}
+	}
+	var current = longest(hereWithAFunctionNameLongerThanTheBuffersThatStackTracesNameFramesInAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLongerAndLonger(true));
+	// The frames are named, cut to the buffer.
+	return thrown >= 500 && current >= 500 ? 42 : 1;
+}
