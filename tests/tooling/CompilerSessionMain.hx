@@ -137,9 +137,10 @@ class CompilerSessionMain {
 		File.saveContent(value, "class Value { public static function get():Int { return 8; } }");
 		expect(compile().unchanged, "a failed source read must not poison the next request");
 		File.saveContent(value, "class Value { public static function get():Int { return 6; } }");
+		// The compiler creates a missing output folder, so the write fails under a file, where none can be made.
 		var writeFailed = false;
 		try
-			CompilerDriver.compile(CompilerArguments.parse(args.concat(["--output=" + root + "/missing/result.hl"])),
+			CompilerDriver.compile(CompilerArguments.parse(args.concat(["--output=" + value + "/result.hl"])),
 				_ -> {}, session)
 		catch (_:Dynamic)
 			writeFailed = true;

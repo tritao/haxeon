@@ -16,6 +16,7 @@ import build.WorkspaceBuild.LoweredWorkspace;
 import build.WorkspaceBuild.LoweredWorkspaceProject;
 import build.execution.ActionFingerprint;
 import build.execution.ActionId;
+import build.execution.ActionMerge;
 import build.execution.ActionResult;
 import build.execution.ArtifactCache;
 import build.execution.CompilerClient;
@@ -24,7 +25,6 @@ import build.execution.DigestStore;
 import build.execution.ExecutionAction;
 import build.execution.ExecutionAction.ActionFlags;
 import build.execution.ExecutionAction.ActionKind;
-import build.execution.ActionMerge;
 import build.execution.ExecutionBackend.ExecutionBackendFactory;
 import build.execution.ExecutionPlan;
 import build.execution.Executor;
@@ -1315,16 +1315,16 @@ class BuildSystemMain {
 		var digests = new ContentDigestCache(true, new DigestStore(Path.join([root, "digests"]))),
 			delegated = new ExecutionAction(new ActionId("native-cmake-build:produced"), [], [source], [library],
 				"delegated", Compiler("fixture-native", [], root, new Map(), () -> {
-				if (rewrite)
-					File.saveContent(library, "library " + version);
-				return 0;
-			}), true, true),
-			link = new ExecutionAction(new ActionId("link:produced"), [delegated.id], [], [linked], "link",
-				Compiler("fixture-link", [], root, new Map(), () -> {
-				links++;
-				File.saveContent(linked, Std.string(links));
-				return 0;
-			})),
+					if (rewrite)
+						File.saveContent(library, "library " + version);
+					return 0;
+				}), true, true),
+					link = new ExecutionAction(new ActionId("link:produced"), [delegated.id], [], [linked], "link",
+					Compiler("fixture-link", [], root, new Map(), () -> {
+			links++;
+			File.saveContent(linked, Std.string(links));
+			return 0;
+		})),
 			plan = new ExecutionPlan([delegated, link]),
 			environment = new BuildEnvironment(root, buildRoot),
 			execute = () -> new Executor(environment, 1, _ -> {}, digests).execute(plan);
@@ -1332,7 +1332,8 @@ class BuildSystemMain {
 		var hashed = digests.hashes;
 		rewrite = false;
 		File.saveContent(Path.join([source, "a.c"]), "edited, but the delegate decides");
-		expect(execute().exitCode == 0 && links == 1, "outputs the delegate left alone keep the next actions up to date");
+		expect(execute().exitCode == 0 && links == 1,
+			"outputs the delegate left alone keep the next actions up to date");
 		expect(digests.hashes - hashed <= 1,
 			'only the declared output is hashed, not the delegate\'s source tree (${digests.hashes - hashed} files hashed)');
 		// The same size, and as a rule within the same second as the first write: only the content tells them apart.
@@ -1361,12 +1362,20 @@ class BuildSystemMain {
 			log = Path.join([root, "log.txt"]),
 			append = Path.join([root, "append.cmake"]);
 		File.saveContent(log, "");
-		File.saveContent(append, 'file(APPEND "${log}" "$${NAME}+")\nif(SLEEP)\n  execute_process(COMMAND "$${CMAKE_COMMAND}" -E sleep $${SLEEP})\nendif()\n'
+		File.saveContent(append,
+			'file(APPEND "${log}" "$${NAME}+")\nif(SLEEP)\n  execute_process(COMMAND "$${CMAKE_COMMAND}" -E sleep $${SLEEP})\nendif()\n'
 			+ 'file(APPEND "${log}" "$${NAME}-")\n');
 		function step(name:String, lock:Null<String>, sleep:String):ActionKind {
 			var command = ["-DNAME=" + name, "-DSLEEP=" + sleep, "-P", append];
 			return lock == null ? Process("cmake", command, root,
-				new Map()) : Process("cmake", ["-DLOCK=" + lock, "-DHOLDER=test", "-P", script, "--", "cmake"].concat(command), root,
+				new Map()) : Process("cmake", [
+					"-DLOCK=" + lock,
+					"-DHOLDER=test",
+					"-P",
+					script,
+					"--",
+					"cmake"
+				].concat(command), root,
 				new Map());
 		}
 		var first = ExecutionAction.create(new ActionId("a-first"), [], [], [], "first",
@@ -1398,7 +1407,8 @@ class BuildSystemMain {
 			Sys.sleep(0.02);
 		var waiting = ExecutionAction.create(new ActionId("a-waiting"), [], [], [], "waiting", step("w", held, "0"),
 			new ActionFlags().underSharedLock()),
-			quick = ExecutionAction.create(new ActionId("b-quick"), [], [], [], "quick", step("q", null, "0"), new ActionFlags());
+			quick = ExecutionAction.create(new ActionId("b-quick"), [], [], [], "quick", step("q", null, "0"),
+				new ActionFlags());
 		result = new Executor(environment, 1, _ -> {}).execute(new ExecutionPlan([waiting, quick]));
 		holderDone.wait();
 		expect(result.exitCode == 0 && File.getContent(log) == "q+q-w+w-",
@@ -1414,7 +1424,8 @@ class BuildSystemMain {
 			// testLaunchEnvironmentCopies, is sure to start on Windows, and `sh` elsewhere.
 			windows = Sys.systemName() == "Windows",
 			configure = ExecutionAction.create(new ActionId("a-configure"), [], [], [], "configure",
-				Process(windows ? Sys.executablePath() : "sh", windows ? ["--version"] : ["-c", "true"], root, new Map()),
+				Process(windows ? Sys.executablePath() : "sh", windows ? ["--version"] : ["-c", "true"], root,
+				new Map()),
 				new ActionFlags().delegated()),
 			build = ExecutionAction.create(new ActionId("a-build"), [configure.id], [], [], "build",
 				Compiler("fixture-build", [], root, new Map(), () -> 0), new ActionFlags().delegated()),
@@ -1423,9 +1434,11 @@ class BuildSystemMain {
 		// The compile is a Compiler action; the configure, a process on a deeper chain, would otherwise go first.
 		var result = new Executor(environment, 1, _ -> {}).execute(new ExecutionPlan([configure, build, compile]));
 		expect(result.exitCode == 0,
-			"the compile and the chain succeed: " + [for (r in result.actions) r.id.key() + "=" + r.exitCode].join(", "));
+			"the compile and the chain succeed: "
+			+ [for (r in result.actions) r.id.key() + "=" + r.exitCode].join(", "));
 		expect(result.actions[0].id.key() == "z-compile",
-			"a ready compile starts before the steps of a longer chain: " + [for (r in result.actions) r.id.key()].join(", "));
+			"a ready compile starts before the steps of a longer chain: "
+			+ [for (r in result.actions) r.id.key()].join(", "));
 		FileTree.remove(root);
 	}
 	#end
@@ -1491,7 +1504,8 @@ class BuildSystemMain {
 		expect(run(before) == 0 && runs() == 8, "a failed run leaves nothing to skip to");
 		expect(run(before, false, "a", "configure") == 0 && runs() == 9, "the configure of the tree runs");
 		expect(run(before) == 0 && runs() == 10, "a configure that ran after the build makes the build run again");
-		expect(run(before, false, "a", "configure") == 0 && run(before) == 0 && runs() == 10, "both are up to date then");
+		expect(run(before, false, "a", "configure") == 0 && run(before) == 0 && runs() == 10,
+			"both are up to date then");
 		expect(run(before, false, "b", "configure") == 0 && run(before) == 0 && runs() == 12,
 			"a configure with another command makes the build run again");
 
@@ -1503,10 +1517,12 @@ class BuildSystemMain {
 			"with SOURCE_DATE_EPOCH set, a run after this build began is still recognised");
 
 		// A CMake cache of another source is dropped before the step is checked, so the step runs and configures the tree anew.
-		var tree = Path.join([root, "tree"]), cache = Path.join([tree, "CMakeCache.txt"]),
+		var tree = Path.join([root, "tree"]),
+			cache = Path.join([tree, "CMakeCache.txt"]),
 			writeCache = Path.join([root, "write-cache.cmake"]);
 		FileSystem.createDirectory(tree);
-		File.saveContent(writeCache, 'file(APPEND "${counter}" "x")\nfile(WRITE "${cache}" "CMAKE_HOME_DIRECTORY:INTERNAL=${root}\\n")\n');
+		File.saveContent(writeCache,
+			'file(APPEND "${counter}" "x")\nfile(WRITE "${cache}" "CMAKE_HOME_DIRECTORY:INTERNAL=${root}\\n")\n');
 		function configure(started:String):Int
 			return ProcessRunner.run("cmake", [
 				"-DLOCK=" + lock,
@@ -1531,7 +1547,8 @@ class BuildSystemMain {
 		#if (target.threaded && !eval)
 		// Two builds of one step at once: the second waits for the first, then skips the step.
 		var slow = Path.join([root, "slow.cmake"]), slowOutput = Path.join([root, "slow.txt"]);
-		File.saveContent(slow, 'file(APPEND "${counter}" "x")\nexecute_process(COMMAND "$${CMAKE_COMMAND}" -E sleep 1.5)\n'
+		File.saveContent(slow,
+			'file(APPEND "${counter}" "x")\nexecute_process(COMMAND "$${CMAKE_COMMAND}" -E sleep 1.5)\n'
 			+ 'file(APPEND "${slowOutput}" "made")\n');
 		function runSlow(lockFile:String, started:String, ?extra:Map<String, String>):Int
 			return ProcessRunner.run("cmake", [
@@ -1556,7 +1573,9 @@ class BuildSystemMain {
 				Sys.sleep(0.02);
 			return done;
 		}
-		var started = millisecondsFromNow(0), together = Path.join([root, "together.lock"]), first = holding(together, started);
+		var started = millisecondsFromNow(0),
+			together = Path.join([root, "together.lock"]),
+			first = holding(together, started);
 		expect(runSlow(together, started) == 0, "the second build of a step waits for the first");
 		first.wait();
 		expect(runs() == 16, "two builds that start one step together run it once");
@@ -1592,7 +1611,8 @@ class BuildSystemMain {
 			initialCache = Path.join([probe, "initial-cache.cmake"]),
 			command = Path.join([root, "command.cmake"]);
 		File.saveContent(counter, "");
-		File.saveContent(command, 'file(APPEND "${counter}" "x")\nif("$$ENV{FAIL}")\n  message(FATAL_ERROR "failing")\nendif()\n');
+		File.saveContent(command,
+			'file(APPEND "${counter}" "x")\nif("$$ENV{FAIL}")\n  message(FATAL_ERROR "failing")\nendif()\n');
 		function run(fail:Bool):Int
 			return ProcessRunner.run("cmake", [
 				"-DLOCK=" + probe + ".lock",
@@ -1610,7 +1630,10 @@ class BuildSystemMain {
 				"cmake",
 				"-P",
 				command
-			], root, ["HAXEON_BUILD_STARTED_MS" => millisecondsFromNow(-60), "FAIL" => (fail ? "1" : "")]);
+			], root, [
+				"HAXEON_BUILD_STARTED_MS" => millisecondsFromNow(-60),
+				"FAIL" => (fail ? "1" : "")
+			]);
 		function runs():Int
 			return File.getContent(counter).length;
 		function recorded():String
@@ -1638,7 +1661,8 @@ class BuildSystemMain {
 			lowered();
 			expect(!FileSystem.exists(marker), 'lowering forgets a probe recorded as "$content", so it runs again');
 		}
-		expect([for (name in FileSystem.readDirectory(Path.directory(marker))) if (name.indexOf(".unusable-") >= 0) name].length == 0,
+		expect([for (name in FileSystem.readDirectory(Path.directory(marker))) if (name.indexOf(".unusable-") >= 0)
+			name].length == 0,
 			"a forgotten probe's mark leaves no copy behind");
 		File.saveContent(marker, "0 " + version + "\n");
 		lowered();
@@ -1651,7 +1675,8 @@ class BuildSystemMain {
 		detection of its own; a seed from another CMake version is not used.
 	**/
 	static function testSeededTreeSkipsDetection():Void {
-		if (Sys.systemName() != "Windows" || !cmakeAvailable() || !build.native.MsvcEnvironment.ensure(build.Target.TargetArch.X64))
+		if (Sys.systemName() != "Windows" || !cmakeAvailable()
+			|| !build.native.MsvcEnvironment.ensure(build.Target.TargetArch.X64))
 			return;
 		var ninja = NativeCMakeProvider.ninjaExecutable(sdk());
 		if (ProcessRunner.capture(ninja, ["--version"]).status != 0)
@@ -1664,7 +1689,8 @@ class BuildSystemMain {
 			initialCache = Path.join([probe, "initial-cache.cmake"]),
 			seed = Path.join([probe, "build", "CMakeFiles"]),
 			source = Path.join([root, "source"]),
-			generator = ["-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release"].concat(Path.isAbsolute(ninja) ? ["-DCMAKE_MAKE_PROGRAM=" + ninja] : []);
+			generator = ["-G", "Ninja",
+				"-DCMAKE_BUILD_TYPE=Release"].concat(Path.isAbsolute(ninja) ? ["-DCMAKE_MAKE_PROGRAM=" + ninja] : []);
 		var status = ProcessRunner.run("cmake", [
 			"-DLOCK=" + probe + ".lock",
 			"-DHOLDER=test",
@@ -1686,12 +1712,15 @@ class BuildSystemMain {
 			"-B",
 			Path.join([probe, "build"])
 		].concat(generator), root, new Map());
-		expect(status == 0 && StringTools.trim(File.getContent(mark)) == "0 " + version, "the probe detects the toolchain");
-		expect(FileSystem.exists(Path.join([seed, version, "CompilerIdC"])), "the probe identified the C compiler itself");
+		expect(status == 0 && StringTools.trim(File.getContent(mark)) == "0 " + version,
+			"the probe detects the toolchain");
+		expect(FileSystem.exists(Path.join([seed, version, "CompilerIdC"])),
+			"the probe identified the C compiler itself");
 		ensureDirectory(source);
 		// The project reports the compiler it configured with: a seeded tree's cache keeps the initial cache's `cl`, and the
 		// compiler CMake uses comes from the probe's CMakeCCompiler.cmake.
-		File.saveContent(Path.join([source, "CMakeLists.txt"]), "cmake_minimum_required(VERSION 3.19)\nproject(seeded LANGUAGES C)\n"
+		File.saveContent(Path.join([source, "CMakeLists.txt"]),
+			"cmake_minimum_required(VERSION 3.19)\nproject(seeded LANGUAGES C)\n"
 			+ 'file(WRITE "$${CMAKE_BINARY_DIR}/compiler.txt" "$${CMAKE_C_COMPILER}")\n');
 		function configure(tree:String):Int
 			return ProcessRunner.run("cmake", [
@@ -1735,7 +1764,8 @@ class BuildSystemMain {
 		expect(!detected(seeded), "a seeded tree runs no compiler detection");
 		File.saveContent(mark, "0 0.0.1\n");
 		var unseeded = Path.join([root, "unseeded"]);
-		expect(configure(unseeded) == 0 && detected(unseeded), "a seed that another CMake version recorded is not used");
+		expect(configure(unseeded) == 0 && detected(unseeded),
+			"a seed that another CMake version recorded is not used");
 		FileTree.remove(root);
 	}
 
@@ -1756,13 +1786,18 @@ class BuildSystemMain {
 			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"lost":{"path":"../lost"}}}',
 			["src/Main.hx"]);
 		// Had a CMake project; now builds its native code from sources, so this plan writes its directory but publishes nothing.
-		writePackage(lost, '{"version":1,"package":{"name":"lost"},"sourceRoots":["src"],"native":{"sources":["native/lost.c"]}}',
+		writePackage(lost,
+			'{"version":1,"package":{"name":"lost"},"sourceRoots":["src"],"native":{"sources":["native/lost.c"]}}',
 			["src/Lost.hx", "native/lost.c"]);
 		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
 			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
 			layout = new TargetLayout(environment),
-			context = new LoweringContext(environment, null, project, layout.hashLinkModulePath("main"), sdk(), null, false,
-				false, false, null, Path.join([root, "cache"])),
+			context = new LoweringContext(environment, {
+				project: project,
+				output: layout.hashLinkModulePath("main"),
+				compilerHome: sdk(),
+				nativeCache: Path.join([root, "cache"])
+			}),
 			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target, NativeArtifactDemand.Shared);
 		function prune():Array<ExecutionAction>
 			return [
@@ -1774,7 +1809,8 @@ class BuildSystemMain {
 		ensureDirectory(built);
 		File.saveContent(Path.join([built, "library.dll"]), "library");
 		for (name in ["app", "kept", "lost"])
-			expect(ProcessRunner.run("cmake", ["-DFROM=" + built, "-DTO=" + layout.packageRoot(name), "-P", publish], root,
+			expect(ProcessRunner.run("cmake", ["-DFROM=" + built, "-DTO=" + layout.packageRoot(name), "-P", publish],
+				root,
 				new Map()) == 0, 'the package $name publishes');
 		// A file of the package's own, not published (an FFI library): it stays.
 		File.saveContent(Path.join([layout.packageRoot("lost"), "liblost-ffi.dll"]), "ffi");
@@ -1782,28 +1818,37 @@ class BuildSystemMain {
 		ensureDirectory(foreign);
 		File.saveContent(Path.join([foreign, "notes.txt"]), "not made by haxeon-publish.cmake");
 		var target = environment.target.toString(),
-			publishing = ExecutionAction.create(new ActionId('native-cmake-publish:kept:$target'), [], [], [], "publish kept",
+			publishing = ExecutionAction.create(new ActionId('native-cmake-publish:kept:$target'), [], [], [],
+				"publish kept",
 				Process("cmake", [], root, new Map()), new ActionFlags());
 		var direct = NativeCMakeProvider.pruneAction(context, ["kept" => true, "lost" => true], [publishing]);
 		expect(direct != null && direct.description.indexOf(layout.packageRoot("app")) >= 0
 			&& direct.description.indexOf(layout.packageRoot("kept")) < 0
-			&& direct.description.indexOf(foreign) < 0, "only directories of packages the plan does not write are pruned");
-		expect(direct.description.indexOf("no longer published to " + layout.packageRoot("lost")) >= 0,
+			&& direct.description.indexOf(foreign) < 0,
+			"only directories of packages the plan does not write are pruned");
+		expect(direct != null
+			&& direct.description.indexOf("no longer published to " + layout.packageRoot("lost")) >= 0,
 			"a package the plan writes but no longer publishes loses its published libraries");
 		// An action that writes into such a directory runs after the prune: what it builds may have a published name.
-		var writer = ExecutionAction.create(new ActionId("write-lost"), [], [], [Path.join([layout.packageRoot("lost"), "lost.hdll"])],
+		var writer = ExecutionAction.create(new ActionId("write-lost"), [], [], [Path.join([
+			layout.packageRoot("lost"),
+			"lost.hdll"
+		])],
 			"build lost", Process("cmake", [], root, new Map()), new ActionFlags()),
 			listed = [publishing, writer];
 		NativeCMakeProvider.pruneAction(context, ["kept" => true, "lost" => true], listed);
 		expect([for (dependency in listed[1].dependencies) dependency.key()].indexOf('native-prune:$target') >= 0
-			&& listed[0].dependencies.length == 0, "actions that write into an unpublished directory wait for the prune");
+			&& listed[0].dependencies.length == 0,
+			"actions that write into an unpublished directory wait for the prune");
 		var writers = [
 			for (action in PlanLowerer.lower(plan, context).actions)
-				if ([for (output in action.outputs) if (output.indexOf(layout.packageRoot("lost")) == 0) output].length > 0) action
+				if ([for (output in action.outputs) if (output.indexOf(layout.packageRoot("lost")) == 0) output].length
+				> 0) action
 		];
 		expect(writers.length > 0 && [
 			for (action in writers)
-				if ([for (dependency in action.dependencies) dependency.key()].indexOf('native-prune:$target') < 0) action
+				if ([for (dependency in action.dependencies) dependency.key()].indexOf('native-prune:$target') < 0)
+				action
 		].length == 0, "the plan builds the package's native code after the prune");
 		var actions = prune();
 		expect(actions.length == 1, "the build plan removes the directories of packages that left");
@@ -1847,8 +1892,12 @@ class BuildSystemMain {
 			["src/Main.hx", "native/CMakeLists.txt"]);
 		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
 			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
-			context = new LoweringContext(environment, null, project, new TargetLayout(environment).hashLinkModulePath("main"),
-				sdk(), null, false, false, false, null, Path.join([root, "cache"])),
+			context = new LoweringContext(environment, {
+				project: project,
+				output: new TargetLayout(environment).hashLinkModulePath("main"),
+				compilerHome: sdk(),
+				nativeCache: Path.join([root, "cache"])
+			}),
 			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target, NativeArtifactDemand.Shared),
 			execution = PlanLowerer.lower(plan, context);
 		function find(prefix:String):ExecutionAction {
@@ -1871,26 +1920,32 @@ class BuildSystemMain {
 		for (key in keys)
 			unique.set(key, true);
 		expect([for (key in unique.keys()) key].length == keys.length, "the plan holds every action once");
-		var probes = [for (action in execution.actions) if (StringTools.startsWith(action.id.key(), "native-cmake-toolchain:")) action];
+		var probes = [for (action in execution.actions) if (StringTools.startsWith(action.id.key(),
+			"native-cmake-toolchain:")) action];
 		// Shared MSVC trees with Ninja have a probe; elsewhere there is none.
 		var probed = Sys.systemName() == "Windows" && build.native.MsvcEnvironment.ensure(build.Target.TargetArch.X64)
 			&& ProcessRunner.capture(NativeCMakeProvider.ninjaExecutable(sdk()), ["--version"]).status == 0;
-		expect(probes.length == (probed ? 1 : 0), 'every package lowers the toolchain probe; the plan keeps one: ${probes.length}');
+		expect(probes.length == (probed ? 1 : 0),
+			'every package lowers the toolchain probe; the plan keeps one: ${probes.length}');
 		if (probes.length == 1)
 			expect(dependsOn(appConfigure, probes[0]) && dependsOn(libConfigure, probes[0]),
 				"each tree's configure waits for the one probe");
 
-		var first = ExecutionAction.create(new ActionId("merged"), [new ActionId("one")], ["first-input"], ["out"], "merged",
+		var first = ExecutionAction.create(new ActionId("merged"), [new ActionId("one")], ["first-input"], ["out"],
+			"merged",
 			Process("cmake", ["-P", "step.cmake"], root, new Map()), new ActionFlags().delegated()),
-			second = ExecutionAction.create(new ActionId("merged"), [new ActionId("two")], ["second-input"], ["out"], "merged",
+			second = ExecutionAction.create(new ActionId("merged"), [new ActionId("two")], ["second-input"], ["out"],
+				"merged",
 				Process("cmake", ["-P", "step.cmake"], root, new Map()), new ActionFlags().delegated()),
 			merged = ActionMerge.dedupe([first, second]);
-		expect(merged.length == 1 && merged[0].dependencies.length == 2 && merged[0].inputs.length == 2 && merged[0].alwaysRun,
+		expect(merged.length == 1 && merged[0].dependencies.length == 2 && merged[0].inputs.length == 2
+			&& merged[0].alwaysRun,
 			"actions with one identity merge their dependencies and inputs and keep their flags");
 		expectThrows(() -> ActionMerge.dedupe([
 			first,
 			ExecutionAction.create(new ActionId("merged"), [], [], ["out"], "merged",
-				Process("cmake", ["-P", "step.cmake"], root, new Map()), new ActionFlags().delegated().underSharedLock())
+				Process("cmake", ["-P", "step.cmake"], root, new Map()),
+				new ActionFlags().delegated().underSharedLock())
 		]), "actions with one identity and different scheduling flags are a conflict");
 		expectThrows(() -> ActionMerge.dedupe([
 			first,
