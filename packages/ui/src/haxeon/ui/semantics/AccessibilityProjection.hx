@@ -69,25 +69,25 @@ internal class AccessibilityProjection {
 	final childrenOf:Map<Int, Array<Int>> = new Map();
 
 	/** The records given surface-local bounds, which a placement anywhere above them can move. */
-	final surfaceLocalIds:Map<Int, Bool> = new Map();
+	final surfaceLocalIds:IdSet = new IdSet(64);
 
 	/** Nodes whose semantics, or what their subtree inherits from them, changed since the last update. */
-	final deepIds:Map<Int, Bool> = new Map();
+	final deepIds:IdSet = new IdSet(64);
 
 	/** Nodes whose children changed since the last update. */
-	final childrenChangedIds:Map<Int, Bool> = new Map();
+	final childrenChangedIds:IdSet = new IdSet(64);
 
 	/** Nodes the comparisons visited since the last update, without a semantic change of their own. */
-	final visitedIds:Map<Int, Bool> = new Map();
+	final visitedIds:IdSet = new IdSet(64);
 
 	/** Records whose semantics read their value or range from a source, which can change while the node does not. */
-	final liveIds:Map<Int, Bool> = new Map();
+	final liveIds:IdSet = new IdSet(64);
 
 	/** Nodes that left the tree since the last update, as the comparisons found. */
-	final removedIds:Map<Int, Bool> = new Map();
+	final removedIds:IdSet = new IdSet(64);
 
 	/** Nodes a solve placed since the last update. */
-	final placedIds:Map<Int, Bool> = new Map();
+	final placedIds:IdSet = new IdSet(64);
 
 	/** Whether a solve placed anything since the last update, which can move every surface-local record. */
 	var placementsNoted:Bool = false;
@@ -110,8 +110,19 @@ internal class AccessibilityProjection {
 	/** The regions this update walked, with its stamp. */
 	final derivedAt:Map<Int, Int> = new Map();
 
-	/** The update's new and changed records, by id. */
-	public final changed:Map<Int, AccessibilitySnapshotNode> = new Map();
+	/** The ids of the update's new and changed records. */
+	final changedIds:IdSet = new IdSet(64);
+
+	/** The ids of the persistent sets one update walks while it changes them. */
+	final walked:Array<Int> = [];
+
+	/** The ids a region walk found, against which the ids it no longer holds are told apart. */
+	final found:IdSet = new IdSet(64);
+
+	/** Depths by id, for one ordering of the changed records. */
+	final depths:Map<Int, Int> = new Map();
+
+	final byDepth:(AccessibilitySnapshotNode, AccessibilitySnapshotNode) -> Int;
 
 	/** The ids the update removes: the roots of the subtrees that went. */
 	public final removed:Array<Int> = [];
@@ -126,11 +137,13 @@ internal class AccessibilityProjection {
 	final siblings:Array<Int> = [];
 
 	/** An empty projection; its first update projects everything. */
-	public function new() {}
+	public function new() {
+		byDepth = (a, b) -> depthOf(a.id) - depthOf(b.id);
+	}
 
 	/** Notes that `node`'s semantics, or what it passes to its subtree, changed. */
 	public function noteChanged(node:RenderNode):Void {
-		deepIds.set(node.id.value, true);
+		deepIds.add(node.id.value);
 	}
 
 	/**
@@ -139,15 +152,15 @@ internal class AccessibilityProjection {
 	 */
 	public function noteMarks(node:LayoutNode):Void {
 		var marks = node.marks;
-		if (marks & LayoutNode.ChildrenChanged != 0) childrenChangedIds.set(node.id, true);
+		if (marks & LayoutNode.ChildrenChanged != 0) childrenChangedIds.add(node.id);
 		// Its layout inputs hold whether it is shown, what it clips, how it is positioned and transformed, all of which
 		// the projection reads, for it and its subtree.
-		if (marks & LayoutNode.InputsChanged != 0) deepIds.set(node.id, true);
+		if (marks & LayoutNode.InputsChanged != 0) deepIds.add(node.id);
 		// A placer can hide what it places, and its subtree with it: such a placement is a change like a semantic one.
 		if (marks & LayoutNode.PlacementChanged != 0) {
 			placementsNoted = true;
-			if (node.placer != null) deepIds.set(node.id, true);
-			else placedIds.set(node.id, true);
+			if (node.placer != null) deepIds.add(node.id);
+			else placedIds.add(node.id);
 		}
 		if (marks & (LayoutNode.ChangedBelow | LayoutNode.PlacedBelow) != 0)
 			for (child in node.children) noteMarks(child);
@@ -155,12 +168,12 @@ internal class AccessibilityProjection {
 
 	/** Notes that the comparison visited `node`: its record, if it has one, is made again. */
 	public function noteVisited(node:RenderNode):Void {
-		visitedIds.set(node.id.value, true);
+		visitedIds.add(node.id.value);
 	}
 
 	/** Notes that the node `id` left the tree: its record goes, with its subtree's. */
 	public function noteRemoved(id:Int):Void {
-		removedIds.set(id, true);
+		removedIds.add(id);
 	}
 
 	/**
@@ -172,7 +185,7 @@ internal class AccessibilityProjection {
 		stamp++;
 		seenAt.clear();
 		derivedAt.clear();
-		changed.clear();
+		changedIds.clear();
 		removed.resize(0);
 		dropped.resize(0);
 		this.nodesById = nodesById;
@@ -189,11 +202,12 @@ internal class AccessibilityProjection {
 		if (!sameRoots) {
 			projectAll();
 		} else {
-			for (id in childrenChangedIds.keys()) {
-				var node = nodesById.get(id);
+			for (index in 0...childrenChangedIds.count()) {
+				var node = nodesById.get(childrenChangedIds.at(index));
 				if (node != null) childrenChanged(node);
 			}
-			for (id in deepIds.keys()) {
+			for (index in 0...deepIds.count()) {
+				var id = deepIds.at(index);
 				var node = nodesById.get(id);
 				if (node == null) continue;
 				var kept = records.get(id);
@@ -205,26 +219,35 @@ internal class AccessibilityProjection {
 					if (now != null && passedOn(now) != passedOn(kept)) projectBelow(node);
 				} else rederiveWithin(node, true);
 			}
-			for (id in placedIds.keys()) {
+			for (index in 0...placedIds.count()) {
+				var id = placedIds.at(index);
 				var node = nodesById.get(id);
 				if (node == null) continue;
 				if (records.exists(id)) refresh(node);
 				else refreshBelow(node);
 			}
-			for (id in visitedIds.keys()) refreshKept(id);
-			for (id in liveIds.keys()) refreshKept(id);
-			if (placementsNoted) for (id in surfaceLocalIds.keys()) {
-				var node = nodesById.get(id);
-				if (node != null) refresh(node);
+			for (index in 0...visitedIds.count()) refreshKept(visitedIds.at(index));
+			// A refresh can add a record to these sets or take it out, so they are walked as they were.
+			liveIds.copyTo(walked);
+			for (id in walked) refreshKept(id);
+			if (placementsNoted) {
+				surfaceLocalIds.copyTo(walked);
+				for (id in walked) {
+					var node = nodesById.get(id);
+					if (node != null) refresh(node);
+				}
 			}
 			if (previousFocus != focusedValue) {
 				var before = nodesById.get(previousFocus), after = nodesById.get(focusedValue);
 				if (before != null) refresh(before);
 				if (after != null) refresh(after);
 			}
-			for (id in removedIds.keys())
+			for (index in 0...removedIds.count()) {
+				var id = removedIds.at(index);
 				if (records.exists(id) && seenAt.get(id) != stamp && !nodesById.exists(id)) dropped.push(id);
-			removeAll([for (id in dropped) if (seenAt.get(id) != stamp && records.exists(id)) id]);
+			}
+			if (dropped.length > 0)
+				removeAll([for (id in dropped) if (seenAt.get(id) != stamp && records.exists(id)) id]);
 		}
 		deepIds.clear();
 		childrenChangedIds.clear();
@@ -235,27 +258,43 @@ internal class AccessibilityProjection {
 		everything = false;
 	}
 
+	/** Makes the range `from` to `to` of `list` `count` long, moving what follows it; the range's values are left to set. */
+	static function resizeRange(list:Array<Int>, from:Int, to:Int, count:Int):Void {
+		var shift = count - (to - from), length = list.length;
+		if (shift > 0) {
+			list.resize(length + shift);
+			var index = length;
+			while (index-- > to) list[index + shift] = list[index];
+		} else if (shift < 0) {
+			for (index in to...length) list[index + shift] = list[index];
+			list.resize(length + shift);
+		}
+	}
+
 	static function idOf(node:Null<RenderNode>):Int return node == null ? Outside : node.id.value;
 
-	/** The records in an order NativeKit can apply: each after its parent. */
-	public function parentFirst(all:Bool):Array<AccessibilitySnapshotNode> {
-		var result:Array<AccessibilitySnapshotNode> = [];
+	/**
+	 * Replaces the contents of `output` with the records in an order NativeKit can apply, each after its parent: every
+	 * record with `all`, else those the last update made new or changed.
+	 */
+	public function parentFirst(all:Bool, output:Array<AccessibilitySnapshotNode>):Void {
+		output.resize(0);
 		if (all) {
-			appendSubtree(Top, result);
-			return result;
+			appendSubtree(Top, output);
+			return;
 		}
-		var depths:Map<Int, Int> = new Map();
-		for (record in changed) result.push(record);
-		result.sort((a, b) -> depthOf(a.id, depths) - depthOf(b.id, depths));
-		return result;
+		for (index in 0...changedIds.count()) {
+			var record = records.get(changedIds.at(index));
+			if (record != null) output.push(record);
+		}
+		if (output.length > 1) {
+			depths.clear();
+			output.sort(byDepth);
+		}
 	}
 
 	/** How many records the last update made new or changed. */
-	public function changedCount():Int {
-		var count = 0;
-		for (_ in changed) count++;
-		return count;
-	}
+	public function changedCount():Int return changedIds.count();
 
 	/** The focus NativeKit is given: the focused node when it is projected and enabled, else none. */
 	public function focusTarget():Int {
@@ -445,7 +484,7 @@ internal class AccessibilityProjection {
 			var kept = records.get(id);
 			if (kept != null && kept.parentId == ownerId && (kept.childIndex <= low || kept.childIndex >= high)) {
 				var index = indexOfKey(list, kept.childIndex);
-				if (index >= 0 && list[index] == id) list.splice(index, 1);
+				if (index >= 0 && list[index] == id) resizeRange(list, index, index + 1, 0);
 			}
 		}
 		if (!orderSiblings(scratch, siblings, 0, low, high)) {
@@ -455,14 +494,11 @@ internal class AccessibilityProjection {
 			return;
 		}
 		var from = firstAbove(list, low), to = firstAbove(list, high - 1);
-		var gone = list.splice(from, to - from);
-		var found:Map<Int, Bool> = new Map();
-		for (offset in 0...siblings.length) {
-			var id = scratch[siblings[offset]].id;
-			found.set(id, true);
-			list.insert(from + offset, id);
-		}
-		for (id in gone) if (!found.exists(id)) dropped.push(id);
+		found.clear();
+		for (position in siblings) found.add(scratch[position].id);
+		for (index in from...to) if (!found.has(list[index])) dropped.push(list[index]);
+		resizeRange(list, from, to, siblings.length);
+		for (offset in 0...siblings.length) list[from + offset] = scratch[siblings[offset]].id;
 		if (list.length == 0) childrenOf.remove(ownerId);
 		else childrenOf.set(ownerId, list);
 		siblings.resize(0);
@@ -592,7 +628,7 @@ internal class AccessibilityProjection {
 	function projectNode(node:RenderNode, parent:Int, originX:Float, originY:Float, ancestorsEnabled:Bool,
 			surfaceLocal:Bool, full:Bool):Void {
 		var id = node.id.value;
-		if (!full && deepIds.exists(id)) full = true;
+		if (!full && deepIds.has(id)) full = true;
 		var kept = records.get(id);
 		var key = kept != null && kept.parentId == parent ? kept.childIndex : UnorderedKey;
 		if (!full && kept != null && key != UnorderedKey) {
@@ -802,16 +838,16 @@ internal class AccessibilityProjection {
 			if (list != null) {
 				var index = indexOfKey(list, before.childIndex);
 				if (index >= 0 && list[index] == record.id) {
-					list.splice(index, 1);
+					resizeRange(list, index, index + 1, 0);
 					if (list.length == 0) childrenOf.remove(before.parentId);
 				}
 			}
 		}
-		if (before == null || !before.sameAs(record)) changed.set(record.id, record);
+		if (before == null || !before.sameAs(record)) changedIds.add(record.id);
 		records.set(record.id, record);
-		if (record.flags & RelativeBounds == 0) surfaceLocalIds.set(record.id, true);
+		if (record.flags & RelativeBounds == 0) surfaceLocalIds.add(record.id);
 		else surfaceLocalIds.remove(record.id);
-		if (record.semantics.readsSources()) liveIds.set(record.id, true);
+		if (record.semantics.readsSources()) liveIds.add(record.id);
 		else liveIds.remove(record.id);
 	}
 
@@ -834,7 +870,7 @@ internal class AccessibilityProjection {
 			if (list != null) {
 				var index = indexOfKey(list, record.childIndex);
 				if (index >= 0 && list[index] == id) {
-					list.splice(index, 1);
+					resizeRange(list, index, index + 1, 0);
 					if (list.length == 0) childrenOf.remove(record.parentId);
 				}
 			}
@@ -846,7 +882,7 @@ internal class AccessibilityProjection {
 		records.remove(id);
 		surfaceLocalIds.remove(id);
 		liveIds.remove(id);
-		changed.remove(id);
+		changedIds.remove(id);
 		var children = childrenOf.get(id);
 		childrenOf.remove(id);
 		if (children == null) return;
@@ -862,7 +898,7 @@ internal class AccessibilityProjection {
 	function resendSubtree(id:Int):Void {
 		var record = records.get(id);
 		if (record == null) return;
-		changed.set(id, record);
+		changedIds.add(id);
 		var children = childrenOf.get(id);
 		if (children != null) for (child in children) resendSubtree(child);
 	}
@@ -878,11 +914,11 @@ internal class AccessibilityProjection {
 		}
 	}
 
-	function depthOf(id:Int, depths:Map<Int, Int>):Int {
+	function depthOf(id:Int):Int {
 		var known = depths.get(id);
 		if (known != null) return known;
 		var record = records.get(id);
-		var depth = record == null || record.parentId == Top ? 0 : depthOf(record.parentId, depths) + 1;
+		var depth = record == null || record.parentId == Top ? 0 : depthOf(record.parentId) + 1;
 		depths.set(id, depth);
 		return depth;
 	}

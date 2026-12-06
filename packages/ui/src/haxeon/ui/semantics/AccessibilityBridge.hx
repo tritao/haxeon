@@ -26,6 +26,8 @@ internal class AccessibilityBridge implements Disposable {
 	var sentScale:Float = 1.0;
 	/** The focus last sent. */
 	var sentFocus:Int = NativeKitConstants.NK_ACCESSIBILITY_ROOT;
+	/** The records one `send` passes on, kept so that a frame sending nothing allocates nothing. */
+	final sending:Array<AccessibilitySnapshotNode> = [];
 	var disposed:Bool;
 
 	/** A bridge publishing to `surface`'s accessibility tree. */
@@ -41,7 +43,9 @@ internal class AccessibilityBridge implements Disposable {
 	public static function project(root:Null<RenderNode>, focused:Null<WidgetId>):Array<AccessibilitySnapshotNode> {
 		var projection = new AccessibilityProjection();
 		projection.update(root, focused, @:privateAccess haxeon.ui.core.FocusManager.searchTrap(root), new Map());
-		return projection.parentFirst(true);
+		var snapshot:Array<AccessibilitySnapshotNode> = [];
+		projection.parentFirst(true, snapshot);
+		return snapshot;
 	}
 
 	/**
@@ -53,9 +57,10 @@ internal class AccessibilityBridge implements Disposable {
 		ensureLive();
 		var all = !sentOnce || coordinateScale != sentScale;
 		var focus = projection.focusTarget();
-		var sent = projection.parentFirst(all);
+		projection.parentFirst(all, sending);
+		var sent = sending;
+		if (!all && sent.length == 0 && projection.removed.length == 0 && focus == sentFocus) return;
 		var removed = sentOnce ? projection.removed : [];
-		if (!all && sent.length == 0 && removed.length == 0 && focus == sentFocus) return;
 		var batch = batchOf(sent, removed, focus, coordinateScale);
 		NativeKit.nk_surface_accessibility_update_with_removed_ids_checked(surface.nativeHandle(),
 			batch.nativeUpdate, batch.removedNodeIds);

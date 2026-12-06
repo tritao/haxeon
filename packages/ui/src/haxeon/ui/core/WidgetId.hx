@@ -42,88 +42,106 @@ internal abstract ResourceId(Int) {
 }
 
 /**
- * A set of integer IDs that allocates nothing per insert or clear. `Map<Int, Bool>` boxes its value on every `set`, and these sets
- * are filled for every node of every frame. Open addressing over two arrays; `clear` bumps a generation instead of touching the
- * slots, so it is constant time whatever the size.
+ * A set of integer IDs that allocates nothing per insert, removal, clear or walk. `Map<Int, Bool>` boxes its value on
+ * every `set` and makes a key array each time its keys are walked, and these sets are filled and walked every frame.
+ * Open addressing over slot arrays, with the members also kept densely in insertion order (a removal moves the last
+ * member into the gap), so `at` walks them by index; `clear` bumps a generation instead of touching the slots.
  */
 internal class IdSet {
 	var keys:Array<Int>;
 	var stamps:Array<Int>;
+
+	/** For each slot of the current generation, its key's index in `members`. */
+	var positions:Array<Int>;
+
+	final members:Array<Int> = [];
 	var generation:Int = 1;
 	var mask:Int;
-	var used:Int = 0;
 
 	public function new(capacity:Int = 1024) {
 		var size = 16;
 		while (size < capacity) size <<= 1;
-		keys = [for (_ in 0...size) 0];
-		stamps = [for (_ in 0...size) 0];
-		mask = size - 1;
+		allocateSlots(size);
 	}
 
-	public function has(id:Int):Bool {
-		var slot = (id ^ (id >>> 15)) & mask;
-		while (stamps[slot] == generation) {
-			if (keys[slot] == id) return true;
-			slot = (slot + 1) & mask;
-		}
-		return false;
-	}
+	public function has(id:Int):Bool return slotOf(id) >= 0;
 
 	/** Adds `id` and returns whether it was not already present. */
 	public function add(id:Int):Bool {
-		var slot = (id ^ (id >>> 15)) & mask;
-		while (stamps[slot] == generation) {
-			if (keys[slot] == id) return false;
-			slot = (slot + 1) & mask;
-		}
-		if ((used + 1) * 2 > mask + 1) {
-			grow();
-			return add(id);
-		}
-		keys[slot] = id;
-		stamps[slot] = generation;
-		used++;
+		if (slotOf(id) >= 0) return false;
+		if ((members.length + 1) * 2 > mask + 1) grow();
+		place(id, members.length);
+		members.push(id);
 		return true;
 	}
 
 	public function clear():Void {
 		generation++;
-		used = 0;
+		members.resize(0);
 	}
 
-	public function count():Int return used;
+	public function count():Int return members.length;
+
+	/**
+	 * The member at `index`, below `count()`. Members keep their insertion order until a removal, which moves the last
+	 * member into the removed one's place; one added while walking comes after the members already there.
+	 */
+	public inline function at(index:Int):Int return members[index];
+
+	/** Replaces the contents of `target` with the members, for a walk during which the set may change. */
+	public function copyTo(target:Array<Int>):Void {
+		target.resize(members.length);
+		for (index in 0...members.length) target[index] = members[index];
+	}
 
 	/** Repair the following probe cluster in place; deletion needs no tombstones or allocations. */
 	public function remove(id:Int):Bool {
+		var slot = slotOf(id);
+		if (slot < 0) return false;
+		var index = positions[slot], last = members[members.length - 1];
+		members.resize(members.length - 1);
+		if (index < members.length) {
+			members[index] = last;
+			positions[slotOf(last)] = index;
+		}
+		stamps[slot] = 0;
+		var next = (slot + 1) & mask;
+		while (stamps[next] == generation) {
+			stamps[next] = 0;
+			place(keys[next], positions[next]);
+			next = (next + 1) & mask;
+		}
+		return true;
+	}
+
+	function slotOf(id:Int):Int {
 		var slot = (id ^ (id >>> 15)) & mask;
 		while (stamps[slot] == generation) {
-			if (keys[slot] == id) {
-				stamps[slot] = 0;
-				used--;
-				var next = (slot + 1) & mask;
-				while (stamps[next] == generation) {
-					var key = keys[next];
-					stamps[next] = 0;
-					used--;
-					add(key);
-					next = (next + 1) & mask;
-				}
-				return true;
-			}
+			if (keys[slot] == id) return slot;
 			slot = (slot + 1) & mask;
 		}
-		return false;
+		return -1;
+	}
+
+	/** Puts `id`, absent from the slots, in its first free slot, at `index` in `members`. */
+	function place(id:Int, index:Int):Void {
+		var slot = (id ^ (id >>> 15)) & mask;
+		while (stamps[slot] == generation) slot = (slot + 1) & mask;
+		keys[slot] = id;
+		stamps[slot] = generation;
+		positions[slot] = index;
+	}
+
+	function allocateSlots(size:Int):Void {
+		keys = [for (_ in 0...size) 0];
+		stamps = [for (_ in 0...size) 0];
+		positions = [for (_ in 0...size) 0];
+		mask = size - 1;
+		generation = 1;
 	}
 
 	function grow():Void {
-		var oldKeys = keys, oldStamps = stamps, oldGeneration = generation;
-		var size = (mask + 1) * 2;
-		keys = [for (_ in 0...size) 0];
-		stamps = [for (_ in 0...size) 0];
-		mask = size - 1;
-		generation = 1;
-		used = 0;
-		for (index in 0...oldKeys.length) if (oldStamps[index] == oldGeneration) add(oldKeys[index]);
+		allocateSlots((mask + 1) * 2);
+		for (index in 0...members.length) place(members[index], index);
 	}
 }
