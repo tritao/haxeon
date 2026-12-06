@@ -105,16 +105,37 @@ class IrProgramAssembler {
 	}
 
 	/**
-	 * The objects of `typed`'s classes, by name, each to its declaration's name: a specialization's is its generic's. A class of
-	 * the `runtime` package is how a value is represented (a structure on Wasm, a class value), never the class of a value.
+	 * The objects of `typed`'s classes that can have instances, by name, each to its declaration's name: a specialization's is
+	 * its generic's. A class of the `runtime` package is how a value is represented (a structure on Wasm, a class value), never
+	 * the class of a value. Nor is a class with no instance member (field, method or constructor) and no base with one, such
+	 * as one of static functions only: no value has it as its class, and leaving it out keeps its descriptor out of the
+	 * program, so a live patch can add it (a descriptor is a static field, which only a reload adds).
 	 */
-	public static function classDeclarations(typed:TypedProgram):Map<String, String>
+	public static function classDeclarations(typed:TypedProgram):Map<String, String> {
+		var byName:Map<String, compiler.types.TypedAst.TypedClass> = [for (classDecl in typed.classes) classDecl.name => classDecl];
+		function constructed(classDecl:Null<compiler.types.TypedAst.TypedClass>):Bool {
+			var depth = 0;
+			while (classDecl != null && depth++ < 256) {
+				// A constructor of its own may be implicit, made for a class whose fields have initializers: any instance
+				// member says the class is one of values, not of static functions.
+				for (field in classDecl.fields)
+					if (!field.isStatic)
+						return true;
+				for (method in classDecl.methods)
+					if (method.isConstructor || !method.isStatic)
+						return true;
+				classDecl = classDecl.base == null ? null : byName.get(classDecl.base);
+			}
+			return false;
+		}
 		return [
 			for (classDecl in typed.classes)
 				if (!classDecl.isNativeValue && !classDecl.isValue
-				&& !StringTools.startsWith(classDecl.specializationOrigin ?? classDecl.name, "runtime."))
+				&& !StringTools.startsWith(classDecl.specializationOrigin ?? classDecl.name, "runtime.")
+				&& constructed(classDecl))
 				classDecl.name => classDecl.specializationOrigin ?? classDecl.name
 		];
+	}
 
 	/** `typed`'s enums, by name, each to its declaration's name: a specialization's is its generic's. */
 	public static function enumDeclarations(typed:TypedProgram):Map<String, String>
