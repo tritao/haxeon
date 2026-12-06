@@ -114,7 +114,8 @@ class IrProgramAssembler {
 	 * program, so a live patch can add it (a descriptor is a static field, which only a reload adds).
 	 */
 	public static function classDeclarations(typed:TypedProgram):Map<String, String> {
-		var byName:Map<String, compiler.types.TypedAst.TypedClass> = [for (classDecl in typed.classes) classDecl.name => classDecl];
+		var byName:Map<String, compiler.types.TypedAst.TypedClass> =
+			[for (classDecl in typed.classes) classDecl.name => classDecl];
 		function constructed(classDecl:Null<compiler.types.TypedAst.TypedClass>):Bool {
 			var depth = 0;
 			while (classDecl != null && depth++ < 256) {
@@ -444,7 +445,8 @@ class IrProgramAssembler {
 	 * session typed (a warm session types fewer than a fresh compiler), and the order is the order of the module's type table.
 	 */
 	public static function enumsFrom(generator:IrGenerator, typed:TypedProgram):Array<IrEnum> {
-		// A payload of type `Void` has no storage (`ProgramFacts.enumVoidPayloads`).
+		// A payload of type `Void` has no storage (`ProgramFacts.enumVoidPayloads`); a sized one keeps its width, as a result
+		// does, and is constructed from and read as its compute type (`IrTypeTools.valueType`).
 		var result:Array<IrEnum> = [for (enumDecl in typed.enums)
 			{
 				name: enumDecl.name,
@@ -452,7 +454,7 @@ class IrProgramAssembler {
 				cases: [for (caseDecl in enumDecl.cases)
 					{
 						name: caseDecl.name,
-						params: [for (param in caseDecl.params) if (!param.match(TVoid)) generator.lowerType(param)]
+						params: [for (param in caseDecl.params) if (!param.match(TVoid)) generator.lowerResult(param)]
 					}]
 			}];
 		result.sort((left, right) -> Reflect.compare(left.name, right.name));

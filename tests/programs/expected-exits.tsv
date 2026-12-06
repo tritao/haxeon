@@ -820,6 +820,7 @@ float32-arithmetic	42
 narrow-integer-arithmetic	42
 sized-scalar-boxes	42
 sized-scalar-closure-results	42
+sized-scalar-enums	42
 sized-scalar-functions	42
 unsigned-integer-arithmetic	42
 unsigned-runtime-values	42

@@ -7,6 +7,7 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.TypeKey;
 import compiler.ir.verify.IrVerifier;
 
@@ -66,7 +67,7 @@ class IrInlineEnumEscapes {
 					var boxArguments:Array<IrValue> = [];
 					for (field in 0...declaration.cases[constructor].params.length)
 						boxArguments.push(converted(box, access.field(box, value, constructor, field),
-							declaration.cases[constructor].params[field], false));
+							IrTypeTools.valueType(declaration.cases[constructor].params[field]), false));
 					box.returnValue(box.toDyn(box.makeEnum(name, constructor, boxArguments)));
 					box.select(boxNext);
 				}
@@ -90,7 +91,7 @@ class IrInlineEnumEscapes {
 					unbox.select(unboxCase);
 					var unboxArguments:Array<IrValue> = [];
 					for (field in 0...declaration.cases[constructor].params.length) {
-						var logical = declaration.cases[constructor].params[field],
+						var logical = IrTypeTools.valueType(declaration.cases[constructor].params[field]),
 							parameter = unbox.enumField(checked, constructor, field, logical);
 						unboxArguments.push(converted(unbox, parameter, logical, true));
 					}

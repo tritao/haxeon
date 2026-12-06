@@ -1275,7 +1275,8 @@ class IrVerifier {
 				if (constructorDecl.params.length != count)
 					throw new InternalError('Invalid IR enum constructor "$typeName"');
 				for (index in 0...count)
-					if (!sameType(body.valueType(body.operand(row, index)), constructorDecl.params[index]))
+					if (!sameType(body.valueType(body.operand(row, index)),
+						IrTypeTools.valueType(constructorDecl.params[index])))
 						throw new InternalError('Wrong IR enum payload type for "$typeName"');
 			case IrOpcode.EnumIndex:
 				expect(body, out, I32);
@@ -1293,7 +1294,7 @@ class IrVerifier {
 					throw new InternalError('Invalid IR enum field constructor');
 				var constructorDecl = enumDecl.cases[constructor];
 				if (field < 0 || field >= constructorDecl.params.length
-					|| !sameType(outType, constructorDecl.params[field]))
+					|| !sameType(outType, IrTypeTools.valueType(constructorDecl.params[field])))
 					throw new InternalError('Invalid IR enum field');
 			case IrOpcode.Return:
 				// A sized result takes its compute type's value (IrTypeTools.valueType).

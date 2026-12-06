@@ -1,6 +1,7 @@
 package compiler.ir.passes.enums;
 
 import compiler.ir.model.IrObjectTable;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.passes.values.IrValueLaneLayout;
 import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.core.InternalError;
@@ -228,7 +229,8 @@ class IrInlineEnumLayout {
 			if (object == null || !object.isValue) type;
 			else Nullable(Obj(payloadValueObject(object)));
 		case Nullable(inner): Nullable(payloadType(inner));
-		default: type;
+		// A sized payload is held in its compute type.
+		default: IrTypeTools.valueType(type);
 	};
 
 	function payloadValueObject(object:IrObject):String {

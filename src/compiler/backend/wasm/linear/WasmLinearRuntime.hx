@@ -3872,7 +3872,8 @@ class WasmLinearRuntime {
 			builder.return_();
 		});
 		if (enumRows > 0 && functions != null)
-			emitEnumString(builder, value, enumTable, enumRows, strings, integerString, int64String, floatString,
+			emitEnumString(builder, value, enumTable, enumRows, strings, integerString, int64String, unsigned64String,
+				floatString,
 				functions, enumPayloads);
 		// Keep dynamic object stringification total. Some objects can arrive
 		// through generated/native boundaries without appearing in the program's
@@ -4000,8 +4001,8 @@ class WasmLinearRuntime {
 	 */
 	/** Scan static constructor and field descriptors using one formatter for every enum. */
 	static function emitEnumString(builder:WasmFunctionBuilder, value:WasmLocalRef, table:Int, rows:Int,
-			strings:Map<String, Int>, integerString:Int,
-			int64String:Int, floatString:Null<Int>, functions:Map<String, Int>, hasPayloads:Bool):Void {
+			strings:Map<String, Int>, integerString:Int, int64String:Int, unsigned64String:Int, floatString:Null<Int>,
+			functions:Map<String, Int>, hasPayloads:Bool):Void {
 		var concat = functions.get("__string_concat"),
 			recursive = functions.get("__std_string");
 		var row = builder.local("enumRow", I32),
@@ -4128,6 +4129,25 @@ class WasmLinearRuntime {
 						b.localGet(address);
 						b.emit(I64Load(0));
 						b.call(b.functionRef(int64String));
+						b.localSet(part);
+					});
+					b.localGet(kind);
+					b.i32Const(EnumStringDescriptors.UNSIGNED32);
+					b.emit(I32Eq);
+					b.if_(b -> {
+						b.localGet(address);
+						b.emit(I32Load(0));
+						b.emit(I64ExtendI32U);
+						b.call(b.functionRef(int64String));
+						b.localSet(part);
+					});
+					b.localGet(kind);
+					b.i32Const(EnumStringDescriptors.UNSIGNED64);
+					b.emit(I32Eq);
+					b.if_(b -> {
+						b.localGet(address);
+						b.emit(I64Load(0));
+						b.call(b.functionRef(unsigned64String));
 						b.localSet(part);
 					});
 					b.localGet(kind);

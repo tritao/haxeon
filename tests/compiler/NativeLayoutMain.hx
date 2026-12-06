@@ -379,7 +379,7 @@ class NativeLayoutMain {
 		expectError('struct Bad { public var value:Float32 = 3.5e38; } function main():Int return typeInfo<Bad>().hash.length;',
 			"unsupported default");
 		expectError('class Managed { public var x:CShort; }', "only appear in value structs");
-		expectError('enum Managed { Value(value:Int16); }', "cannot be stored in a Haxe enum yet");
+		expectError('enum Managed { Value(value:CShort); }', "cannot be stored in a Haxe enum");
 	}
 
 	static function requireClass(classes:Array<compiler.types.TypedAst.TypedClass>,

@@ -1602,7 +1602,7 @@ class WasmFunctionLower {
 							LocalGet(requiredLocal(values, value.id)),
 							I32Const(fieldLayout.offset),
 							I32Add,
-							load(fieldLayout.type, 0),
+							load(IrTypeTools.valueType(fieldLayout.type), 0),
 							LocalSet(requiredLocal(values, output.id))
 						]);
 				}

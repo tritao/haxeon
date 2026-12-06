@@ -10,6 +10,8 @@ enum EnumStringFieldKind {
 	EnumInteger;
 	EnumBoolean;
 	EnumInteger64;
+	EnumUnsigned32;
+	EnumUnsigned64;
 	EnumFloat;
 	EnumTagField;
 }
@@ -40,6 +42,8 @@ class EnumStringDescriptors {
 	public static inline final INTEGER64 = 3;
 	public static inline final FLOAT = 4;
 	public static inline final TAG = 5;
+	public static inline final UNSIGNED32 = 6;
+	public static inline final UNSIGNED64 = 7;
 
 	public final groups:Array<EnumStringGroupDescriptor> = [];
 	public final descriptors:Array<Array<EnumStringFieldDescriptor>> = [];
@@ -58,7 +62,10 @@ class EnumStringDescriptors {
 					for (type in constructor.params) {
 						var tags:Array<String> = [];
 						var kind = switch type {
-							case I32: EnumInteger;
+							// A sized payload is stored in its compute type (`IrTypeTools.valueType`).
+							case I32 | I8 | U8 | I16 | U16: EnumInteger;
+							case U32: EnumUnsigned32;
+							case U64: EnumUnsigned64;
 							case Bool: EnumBoolean;
 							case I64: EnumInteger64;
 							case F32 | F64: EnumFloat;
@@ -106,6 +113,8 @@ class EnumStringDescriptors {
 			case EnumInteger: INTEGER;
 			case EnumBoolean: BOOLEAN;
 			case EnumInteger64: INTEGER64;
+			case EnumUnsigned32: UNSIGNED32;
+			case EnumUnsigned64: UNSIGNED64;
 			case EnumFloat: FLOAT;
 			case EnumTagField: TAG;
 		};

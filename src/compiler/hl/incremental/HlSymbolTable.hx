@@ -728,7 +728,8 @@ class HlSymbolTable {
 		ensureWritable();
 		var constructors:Array<HlEnumConstructor> = [for (constructor in enumDecl.cases)
 			{
-				name: internString(constructor.name), params: [for (param in constructor.params) internType(param)]
+				name: internString(constructor.name),
+				params: [for (param in constructor.params) internRegisterType(param)]
 			}];
 		var index = typeIndices.exists(key) ? typeIndices.get(key) : types.length;
 		if (pendingTypes.exists(key)) {
@@ -1076,10 +1077,11 @@ class HlSymbolTable {
 	}
 
 	/**
-	 * A function's result type: a sized integer is held in its compute register, and a `UInt32` or `UInt64` one is flavored
-	 * unsigned so a dynamic call or a closure called through `Dynamic` boxes the value its bits hold.
+	 * The type of a function's result or an enum payload: a sized integer is held in its compute register, and a `UInt32` or
+	 * `UInt64` one is flavored unsigned so a dynamic call, a closure called through `Dynamic` or a payload read by reflection
+	 * boxes the value its bits hold.
 	 */
-	function internResultType(result:IrType):Int
+	function internRegisterType(result:IrType):Int
 		return switch result {
 			case U32: internStorageType("u32", HlTypeDef.Flavored(HlType.I32, HlValueKind.Unsigned));
 			case U64: internStorageType("u64", HlTypeDef.Flavored(HlType.I64, HlValueKind.Unsigned));
@@ -1241,7 +1243,7 @@ class HlSymbolTable {
 
 	function internFunctionByKey(arguments:Array<IrType>, result:IrType, key:String):Int {
 		var args = [for (a in arguments) internType(a)],
-			ret = internResultType(result),
+			ret = internRegisterType(result),
 			index = types.length;
 		types.push(Function(args, ret));
 		typeIndices.set(key, index);

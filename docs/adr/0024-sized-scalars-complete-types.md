@@ -29,7 +29,10 @@ box goes through one box reader per runtime, which answers an integer, a Float o
 range: HashLink's `hl_box_number` over the unsigned i64 kind, and on each Wasm backend a reader `WasmNumberBoxes`
 describes; the IR interpreter reads its boxes the same way. A `Null` of any sized integer boxes at its width, or is null, and an
 element of a sized array read through `Dynamic` and a class's sized field read through reflection box at theirs.
-`Type.typeof` of a `UInt32` or `UInt64` box is `TObject`, as for an `Int64`. Step 5 is implemented: every sized scalar
+`Type.typeof` of a `UInt32` or `UInt64` box is `TObject`, as for an `Int64`. An enum payload may be a sized scalar: the
+IR keeps its width in the constructor's declaration and holds it in its compute type, as a result is held (HashLink's
+payload is register-wide, flavored unsigned for a `UInt32` or `UInt64`), so a payload matches, compares and prints as
+its value and reads through reflection as it. Step 5 is implemented: every sized scalar
 is an array kind of its own width on every target (decision 7), and an element reads back with its sign; a type
 parameter, a generic class's field and the standard library's generic methods hold one at its width; a map's keys and
 values may be sized scalars; and an array of them nests in arrays and maps and comes back from `Dynamic` checked

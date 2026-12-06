@@ -347,9 +347,10 @@ class WasmLayout {
 		return {type: params[field], offset: offset};
 	}
 
+	/** Bytes a slot holding `type` takes: a sized integer is held in its compute type (`IrTypeTools.valueType`). */
 	public static function sizeOf(type:IrType):Int
 		return switch type {
-			case I64: 8;
+			case I64 | U64: 8;
 			case F64: 8;
 			case Void: 0;
 			default: 4;
@@ -394,7 +395,7 @@ class WasmLayout {
 
 	public static function alignmentOf(type:IrType):Int
 		return switch type {
-			case F64 | I64: 8;
+			case F64 | I64 | U64: 8;
 			default: 4;
 		};
 

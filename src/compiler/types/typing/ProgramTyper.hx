@@ -398,9 +398,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			for (enumDecl in typedEnums)
 				for (caseDecl in enumDecl.cases)
 					for (parameter in caseDecl.params)
-						if (NativeLayout.containsNativeLayoutType(parameter))
+						if (NativeLayout.containsUnsupportedRuntimeValueType(parameter))
 							BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
-								'Native layout types cannot be stored in a Haxe enum yet',
+								'Native layout types cannot be stored in a Haxe enum',
 								caseDecl.span);
 		if (cachedMetadata == null)
 			for (interfaceIndex in 0...typedInterfaces.length) {
