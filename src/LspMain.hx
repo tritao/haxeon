@@ -22,7 +22,7 @@ class LspMain {
 				throw new InternalError('Unexpected lsp argument "$argument"');
 		if (Sys.systemName() == "Windows")
 			binaryStdio();
-		var protocol = new LspProtocol(new compiler.service.LanguageService(stdlib)),
+		var protocol = new LspProtocol(new compiler.service.LanguageService(stdlib, null, true)),
 			input = Sys.stdin(),
 			output = Sys.stdout(),
 			outputMutex = new sys.thread.Mutex(),

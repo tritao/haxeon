@@ -254,9 +254,17 @@ class LanguageService {
 	/** Whether analyses record `TypedProgram.lambdaTrailingValues` (`CompileOptions.lambdaTrailingValues`), for the typed lint. */
 	public var recordsLambdaTrailingValues = false;
 
-	public function new(stdlib:String, ?identityState:haxe.io.Bytes) {
+	/**
+		Whether the service only analyses, as the language server does: its compilers make no IR objects
+		(`Compiler.analysisOnly`), and `compile` throws.
+	**/
+	public final analysisOnly:Bool;
+
+	public function new(stdlib:String, ?identityState:haxe.io.Bytes, analysisOnly = false) {
 		this.stdlib = stdlib;
+		this.analysisOnly = analysisOnly;
 		compiler = new Compiler(stdlib, identityState);
+		compiler.analysisOnly = analysisOnly;
 	}
 
 	/**
@@ -306,6 +314,7 @@ class LanguageService {
 			var selected = configurationCompilers.get(key);
 			if (selected == null) {
 				selected = new Compiler(stdlib, compiler.exportIdentityState(), ffi);
+				selected.analysisOnly = analysisOnly;
 				for (path => source in editorSources)
 					selected.update(path, source.text, null, source.physicalPath);
 				configurationCompilers.set(key, selected);

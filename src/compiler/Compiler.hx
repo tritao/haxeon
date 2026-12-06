@@ -235,6 +235,13 @@ class Compiler {
 	 */
 	public var livePatching = true;
 
+	/**
+	 * A session that only analyses (the language server's): its typings make no IR objects for classes, structures and
+	 * closures, which only a build lowers with, and which the session would keep. It cannot build (`compile` throws): a
+	 * build would take its typed functions as typed without the objects they made.
+	 */
+	public var analysisOnly = false;
+
 	/** Emit metadata used by development tooling in addition to runtime data. */
 	public var developmentMetadata = true;
 
@@ -765,6 +772,8 @@ class Compiler {
 			.SourceAnchors([for (module in state.modules) module.source.path => module.source]);
 
 	public function compile(entryModule:String, ?token:CancellationToken, ?indexSemantics = true):CompileResult {
+		if (analysisOnly)
+			throw new InternalError("an analysis-only session (Compiler.analysisOnly) does not build");
 		refreshEmbeddedInputs();
 		var cached = cachedCompileResult, cachedEntry = cachedCompileEntry;
 		if (!publication.status().tracking

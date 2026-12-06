@@ -35,6 +35,9 @@ class CompilationContext {
 	/** How the backend assembles: see the fields of the same names on `Compiler`. */
 	public final livePatching:Bool;
 
+	/** `Compiler.analysisOnly`: the frontend makes no IR objects. */
+	public final analysisOnly:Bool;
+
 	public final developmentMetadata:Bool;
 
 	/** See `Compiler.meterPasses`. */
@@ -84,6 +87,7 @@ class CompilationContext {
 		natives = owner.natives;
 		ffi = owner.ffi;
 		livePatching = owner.livePatching;
+		analysisOnly = owner.analysisOnly;
 		developmentMetadata = owner.developmentMetadata;
 		meterPasses = owner.meterPasses;
 		backendOptions = owner.backendOptions;

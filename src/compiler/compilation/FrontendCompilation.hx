@@ -454,7 +454,10 @@ class FrontendCompilation {
 		TypingWarnings.publish(context, entryModule, build.names, build.typed(), rollbackModules,
 			build.semanticAssembly.defaultCopies, build.semanticAssembly.defaultUnits);
 		rebuildSemanticIndex(build, typedFieldTypes(build));
-		publishObjects(build);
+		if (lowerToIr || !context.analysisOnly)
+			publishObjects(build);
+		else
+			skipObjects(build);
 		publishFunctions(build);
 		publishIndex(build);
 		pruneCachedFunctions(build);
@@ -950,6 +953,25 @@ class FrontendCompilation {
 	 * (`KeptObject`) and otherwise the one the session keeps, with each structure's printer; and those its typing made for closures.
 	 * Also the generator that lowers against them.
 	 */
+	/**
+	 * What `publishObjects` leaves for the rest of the frontend, without the objects, for an analysis-only session
+	 * (`Compiler.analysisOnly`): nothing it analyses reads them, and making and keeping them was most of a language server's peak
+	 * (`SessionState.irObjects`, 460 MB of 1.16 GB live with six of Exosuit's files open).
+	 */
+	static function skipObjects(build:FrontendBuild):Void {
+		var typedNew = build.typed();
+		build.retyped = [];
+		build.regenerated = [];
+		build.currentSpecializedOwners = [
+			for (classDecl in typedNew.classes)
+				if (classDecl.specializationOrigin != null) classDecl.name => true
+		];
+		build.declaredObjects = [];
+		build.closureObjects = [];
+		build.canonicalObjects = [];
+		build.allocationAfterObjects = AllocationMeter.sample();
+	}
+
 	static function publishObjects(build:FrontendBuild):Void {
 		var context = build.context,
 			state = context.state,
