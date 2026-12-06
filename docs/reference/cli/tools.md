@@ -20,6 +20,10 @@ recipes run it during the build.
 
 ## heap
 
+`haxeon heap inspect` reads a HashLink heap snapshot ([Profiling](../PROFILING.md)). `haxeon heap allocations FILE [--top N]`
+ranks where a program allocates, from an allocation census: the sites of its own code by sampled bytes and by samples, and
+each type by exact count and bytes. A census of the compiler is also summed by compile phase.
+
 ## identity-path
 
 ## dev

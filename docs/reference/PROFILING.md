@@ -446,3 +446,8 @@ directory that holds a different capture is refused. A HashLink heap dump captur
 the same directory and added as the `heap` artifact in the manifest. Inspect
 it with `haxeon heap inspect --capture DIR`, or pass the bytecode and dump paths
 directly with `haxeon heap inspect BYTECODE DUMP`.
+
+An allocation census (`allocations.json` from a UI app's `--capture-allocations`, or a file a program writes with
+`std.memory.Collector.writeCensus`) counts every allocation by type and samples call stacks by bytes allocated.
+`haxeon heap allocations FILE [--top N]` ranks where the program allocates: each sampled stack goes to its innermost
+frame of the program's own code, past the standard library and the runtime, and each type has exact counts and bytes.

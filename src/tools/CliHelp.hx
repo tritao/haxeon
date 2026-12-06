@@ -48,6 +48,7 @@ class CliHelp {
 	static final SUBCOMMAND_HELP = [
 		"package check" => "Usage: haxeon package check [--project PATH]",
 		"heap inspect" => HEAP_INSPECT_USAGE,
+		"heap allocations" => AllocationReport.USAGE,
 		"ffi import" => FFI_IMPORT_USAGE,
 		"ffi audit" => FFI_AUDIT_USAGE,
 		"ffi check" => FFI_CHECK_USAGE,
@@ -328,8 +329,8 @@ class CliHelp {
 				},
 				{
 					name: "heap",
-					summary: "Inspect a HashLink heap snapshot",
-					details: [HEAP_INSPECT_USAGE]
+					summary: "Inspect a HashLink heap snapshot, or where a program allocates",
+					details: [HEAP_INSPECT_USAGE, AllocationReport.USAGE]
 				},
 				{
 					name: "identity-path",

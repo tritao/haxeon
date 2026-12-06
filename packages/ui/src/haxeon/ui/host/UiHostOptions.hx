@@ -228,7 +228,7 @@ class Capture {
 
 	/**
 	 * Counts allocations by type and samples their call stacks from four seconds into the capture, and writes them to
-	 * `allocations.json`, for `scripts/alloc-sites.py`. Counting sends every allocation through the ordinary allocator,
+	 * `allocations.json`, for `haxeon heap allocations`. Counting sends every allocation through the ordinary allocator,
 	 * so the capture's frame times are not measurements.
 	 */
 	public final allocations:Bool;

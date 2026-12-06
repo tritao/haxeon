@@ -204,7 +204,7 @@ frames. UI apps also take the UI host's flags (`haxeon.ui.host.HostDiagnostics.w
 capture the app sets itself: `--capture=DIR` writes diagnostics to DIR after 3 frames, or `--frames`, and on X11 saves
 an image of the app window as `frame.png`. `--capture-seconds=S` captures S seconds after the app's content is ready
 instead, `--capture-allocations` also writes where the app allocates (`allocations.json`, read with
-`scripts/alloc-sites.py`), `--frame-gc=off` lets the collector run inside frames, and `--input-script=PATH` plays timed
+`haxeon heap allocations`), `--frame-gc=off` lets the collector run inside frames, and `--input-script=PATH` plays timed
 input. A timed capture cannot also take `--frames`:
 
 ```sh
@@ -425,7 +425,7 @@ line.
 `--escaping-closures=DIRECTORY` lets the function-typed parameters of the modules under the source root `DIRECTORY` be kept
 past the call without `@:escaping`; left empty, it reaches every module but the standard library's. The flag may repeat. A
 build passes one for each source root of each package whose `closureParameters` is `"escaping"`, the default
-([MANIFEST.md](../MANIFEST.md#closure-parameters)). Without it a compile checks ADR 0015's rule everywhere.
+([MANIFEST.md](../MANIFEST.md#closure-parameters)). Without it a compile requires `@:escaping` everywhere ([E1034](../ERRORS.md#e1034-closure-parameter-escapes)).
 
 ## workspace
 

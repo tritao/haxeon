@@ -307,7 +307,7 @@ none of those can be, and no alias for any of them:
   `out/sdk/bin/hl` and `out/sdk/bin/hlprof-live`;
 - the test entry points: `test.sh`, `test-driver.sh`, `check-self-hosting.hx`, `perf-guard.py`, `smoke-test-release.hx` (a Haxeon script),
   `hooks/pre-push`, and `lib/`, which test scripts source;
-- tools that read what a run wrote: `alloc-sites.py` (the allocation census), `peak-timeline.py`, `check-pftrace.py`,
+- tools that read what a run wrote: `peak-timeline.py`, `check-pftrace.py`,
   `hlprof-report.py`, `hlprof-spans.py`, `report-binary-size.py`; and `compiler-class-paths.sh` for tools outside the tree,
   `generate-float-text-tables.py` for the checked-in power-of-ten tables it generates (Haxe and C).
 
@@ -577,7 +577,7 @@ fixture of every declaration kind against expected JSON.
 - **Hash a name once.** A name used for several lookups in a pass (a callee, a local) is looked up once to get a dense number, and the
   per-name state after that is an array indexed by it (see `IrSsaVariables`, `IrInliner`).
 - **Allocation sites come from the allocation census, not the profiler.** `HAXEON_COMPILER_ALLOC_CENSUS=<file>` on a build and
-  `scripts/alloc-sites.py <file>` rank where a build allocates (stacks sampled by bytes, exact counts by type). The profiler's alloc samples
+  `haxeon heap allocations <file>` rank where a build allocates (stacks sampled by bytes, exact counts by type). The profiler's alloc samples
   carry only the allocator's return address and cannot name a site.
 - **Do not build a key or a list to look something up or to iterate once.** A prefix test with `a + "."` per element, a `[x, y]` literal returned
   from a helper that callers only loop over, and a `"len:owner:field"` map key each allocate per call; the census found them at 6.9%, 4.4% and 1.7% of a

@@ -49,7 +49,7 @@ class FrameAllocations {
 	/** How much more a frame may allocate on the larger page, in bytes: what grows with a tree's depth or a map's size. */
 	public static inline var PageSizeSlackBytes = 1024.0;
 
-	/** The census of the larger page's active frames, by type and call stack, for `scripts/alloc-sites.py`. */
+	/** The census of the larger page's active frames, by type and call stack, for `haxeon heap allocations`. */
 	public static inline var CensusPath = "build/frame-allocations-census.json";
 
 	public static function idleFrames(fonts:FontCollection):Void {

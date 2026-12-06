@@ -119,7 +119,7 @@ repository. It is built and tested by the `nativekit-packages` workflow.
     widget constructors, `KeyHash.addString`). The largest item, and a design step first; it continues
     [RETAINED_SUBTREES.md](packages/ui/docs/RETAINED_SUBTREES.md).
 
-  Each is measured with the soak's allocation census (`--ui-soak-alloc-census`, `scripts/alloc-sites.py`), with the
+  Each is measured with the soak's allocation census (`--ui-soak-alloc-census`, `haxeon heap allocations`), with the
   retention checks (`HAXEON_UI_VERIFY_RETENTION=1`) green and no rise in live data at the soak's checkpoints.
 
 The evidence and the order are in [docs/reports/2026-11-architecture-review.md](docs/reports/2026-11-architecture-review.md), phase 4.

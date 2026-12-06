@@ -233,6 +233,8 @@ class HaxeonCli {
 					runScript(arguments[0], arguments.slice(1));
 				case "run": build(arguments, Run);
 				case "workspace": workspaceCommand(arguments);
+				case "heap" if (arguments.length > 0 && arguments[0] == "allocations"):
+					AllocationReport.run(arguments.slice(1));
 				case "heap": HeapInspector.run(arguments);
 				case "lsp": languageServer(arguments);
 				case "ffi": ffi(arguments);

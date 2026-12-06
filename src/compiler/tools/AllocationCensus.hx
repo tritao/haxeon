@@ -5,7 +5,7 @@ package compiler.tools;
  * build runs and samples the call stack once per HAXEON_COMPILER_ALLOC_CENSUS_BYTES allocated bytes (default 1 MiB), then writes the
  * runtime's census (`gc_census_dump`: counts and bytes by type, sampled stacks with their bytes) to the file. Counting forces every
  * allocation through the ordinary allocator, so a build under it is slower and its times are not measurements. Read the file with
- * `scripts/alloc-sites.py`.
+ * `haxeon heap allocations`.
  */
 class AllocationCensus {
 	public static function begin():Bool {

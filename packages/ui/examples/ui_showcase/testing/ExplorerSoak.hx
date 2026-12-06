@@ -189,7 +189,7 @@ class ExplorerSoak {
 	/**
 	 * Begins counting allocations by type and sampling their call stacks, for `--ui-soak-alloc-census=<file>`: the
 	 * frames between the two checkpoints, which `endAllocationCensus` writes. Counting sends every allocation through
-	 * the ordinary allocator, so the run's times are not measurements. Read the file with `scripts/alloc-sites.py`.
+	 * the ordinary allocator, so the run's times are not measurements. Read the file with `haxeon heap allocations`.
 	 */
 	public static function beginAllocationCensus():Void
 		Collector.startCensus(ALLOCATION_SAMPLE_BYTES);
