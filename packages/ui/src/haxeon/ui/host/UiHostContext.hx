@@ -60,6 +60,13 @@ class UiHostContext {
 	final scheduleFrame:Void->Void;
 	/** Runs background work during host iterations, independently of rendering. */
 	public var onPoll:Null<Void->Void> = null;
+	/**
+		The longest the host waits between `onPoll` calls when no event arrives, in seconds; 0 (the default) for one frame
+		of the host's target rate. Events (input, transport data, a wake) run `onPoll` at once whatever this is, so an
+		application whose background work is evented can raise it while idle and the process stops waking 60 times a
+		second for nothing.
+	**/
+	public var pollIntervalSeconds:Float = 0.0;
 	/** True only while delivering a frame requested exclusively for caret repaint. */
 	@:allow(haxeon.ui.host.UiHostRuntime)
 	public var repaintOnly(default, null):Bool = false;

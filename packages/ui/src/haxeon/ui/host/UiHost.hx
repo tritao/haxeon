@@ -287,7 +287,8 @@ internal class HostedUiApp implements App {
 			surface.requestFrame();
 		var nextFrame = animationAt >= 0.0 && caretAt >= 0.0 ? animationAt.min(caretAt)
 			: animationAt.max(caretAt);
-		var wake = onPoll != null ? 1.0 / options.targetFps : 0.1;
+		var interval = context.pollIntervalSeconds;
+		var wake = onPoll != null ? (interval > 0.0 ? interval : 1.0 / options.targetFps) : 0.1;
 		if (nextInput != null) wake = wake.min(nextInput);
 		if (nextFrame >= 0.0) wake = wake.min((nextFrame - now).max(0.0));
 		#if !wasm
