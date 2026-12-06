@@ -308,9 +308,21 @@ class CompilerClient {
 	 */
 	static function lockSessions(directory:String, ?key:String):Void->Void {
 		#if hl
-		var path = Path.join([directory, key == null ? "sessions.lock" : key + ".lock"]), deadline = Sys.time() + 120;
+		var path = Path.join([directory, key == null ? "sessions.lock" : key + ".lock"]), deadline = Sys.time() + 120,
+			failingSince = -1.0;
 		while (true) {
-			var lock = acquireSessionLock(path);
+			// Opening fails for a moment while `removeStaleFiles` deletes this lock file (Windows): retried for up to a second.
+			var lock = try {
+				var opened = acquireSessionLock(path);
+				failingSince = -1.0;
+				opened;
+			} catch (error:Dynamic) {
+				if (failingSince < 0)
+					failingSince = Sys.time();
+				if (Sys.time() - failingSince >= 1)
+					throw error;
+				null;
+			};
 			if (lock != null)
 				return () -> releaseSessionLock(lock);
 			if (Sys.time() >= deadline)
@@ -819,6 +831,23 @@ class CompilerClient {
 				if (stale && FileSystem.stat(path).mtime.getTime() < cutoff)
 					removeTree(path);
 			} catch (_:Dynamic) {}
+		}
+		// The start locks of workers (`<key>.lock`) and of one-shot compilers (`<digest>-one-shot.lock`), one per key, kept
+		// so callers lock the same file. Only on Windows: a lock file cannot be deleted there while any process has it
+		// open, so a deleted one was held by nobody and the next caller simply creates it again. On POSIX an unlinked
+		// file can still be locked by a process that opened it before, so they stay.
+		if (Sys.systemName() == "Windows") {
+			var startLockName = ~/^[0-9a-f]{64}-([0-9a-f]{16}|one-shot)\.lock$/;
+			for (entry in entries) {
+				if (!startLockName.match(entry))
+					continue;
+				var path = Path.join([directory, entry]);
+				try {
+					if (FileSystem.stat(path).mtime.getTime() < cutoff
+						&& (startLockName.matched(1) == "one-shot" || !FileSystem.exists(Path.withExtension(path, "json"))))
+						FileSystem.deleteFile(path);
+				} catch (_:Dynamic) {}
+			}
 		}
 	}
 
