@@ -7,5 +7,5 @@ interface RpcConnector {
 	 * usually `ConnectFailed(reason, retryable)`, whose `retryable` says whether trying again may succeed. May complete
 	 * synchronously. Late completion after cancellation is fenced by the client.
 	 */
-	function connect(complete:Result<MessageTransport, RpcError>->Void):RpcConnectAttempt;
+	function connect(@:escaping complete:Result<MessageTransport, RpcError>->Void):RpcConnectAttempt;
 }
