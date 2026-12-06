@@ -54,6 +54,8 @@ class Path {
 	 * absolute path drops a `..` at its root). A drive letter is kept; `""` becomes `"."`.
 	 */
 	public static function normalize(path:String):String {
+		if (isNormal(path))
+			return path;
 		if (path == "")
 			return ".";
 		var value = StringTools.replace(path, "\\", "/"), prefix = "", absolute = false;
@@ -80,6 +82,34 @@ class Path {
 			result = "/" + result;
 		result = prefix + result;
 		return result == "" ? (absolute ? "/" : ".") : result;
+	}
+
+	/**
+	 * Whether `normalize` gives `path` back as it is, which most paths a program builds are: not empty, with no backslash, no
+	 * drive, no empty, "." or ".." segment and no separator at the end, but for "/" itself.
+	 */
+	static function isNormal(path:String):Bool {
+		var length = path.length, start = 0;
+		if (length == 0)
+			return false;
+		if (path.charCodeAt(0) == "/".code) {
+			if (length == 1)
+				return true;
+			start = 1;
+		}
+		for (index in start...length + 1) {
+			var code = index < length ? path.charCodeAt(index) : "/".code;
+			if (code == "\\".code || code == ":".code && index == 1)
+				return false;
+			if (code == "/".code) {
+				var size = index - start;
+				if (size == 0 || path.charCodeAt(start) == ".".code
+					&& (size == 1 || size == 2 && path.charCodeAt(start + 1) == ".".code))
+					return false;
+				start = index + 1;
+			}
+		}
+		return true;
 	}
 
 	/** `path` ending in a separator: the one it already uses last, or "/"; "" becomes "/". */
