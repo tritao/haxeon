@@ -1468,14 +1468,6 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Missing signature for method "$methodKey"', span);
 		if (IntrinsicMembers.isMember(methodKey, method))
 			return typeIntrinsicMember(methodKey, receiver, arguments, span, scope);
-		if (methodInfo.owner == StdlibNames.RPC_CONNECTION && (method.name == "serve" || method.name == "of")) {
-			// The service interface is the call's type argument: `connection.serve<Greeter>(implementation)`.
-			var written:Map<String, CompilerType> = [];
-			bindTypeArguments(method.name, ["Service"], written, span);
-			return RpcServiceTyping.typeCall(session, bodyTyper, receiver, methodKey, method.name,
-				written.get("Service"),
-				arguments, span, scope);
-		}
 		if (session.relations.isValueClass(receiver.type) && !session.isPureCall(methodKey)
 			&& !session.isReadOnlyReceiver(methodKey))
 			ValuePlaceRules.requireWritable(session, receiver, span);
@@ -1755,6 +1747,13 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			span:SourceSpan, scope:Scope):TypedExpression {
 		if (member == StdlibNames.SPAN_GET)
 			return typeSpanGet(receiver, arguments, span, scope);
+		if (member == StdlibNames.RPC_SERVE || member == StdlibNames.RPC_OF) {
+			// The service interface is the call's type argument: `connection.serve<Greeter>(implementation)`.
+			var operation = compiler.core.QualifiedName.last(member), written:Map<String, CompilerType> = [];
+			bindTypeArguments(operation, ["Service"], written, span);
+			return RpcServiceTyping.typeCall(session, bodyTyper, receiver, member, operation, written.get("Service"),
+				arguments, span, scope);
+		}
 		throw new InternalError('Intrinsic method "$member" has no expansion');
 	}
 
