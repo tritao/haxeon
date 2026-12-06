@@ -34,7 +34,7 @@ struct SchemaLeaf {
 	public var absent:Int;
 	@:Range(0.0, 4294967295.0) public var unsigned32:UInt32 = 0;
 	public var signed32:Int32 = 123456789;
-	public var highBit:UInt32 = -1;
+	public var highBit:UInt32 = 0xFFFFFFFF;
 }
 struct SchemaRoot implements SchemaBase implements GenericMarker<Int> implements SchemaRole {
 	public var leaf:SchemaLeaf;
