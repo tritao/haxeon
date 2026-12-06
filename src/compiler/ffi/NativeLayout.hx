@@ -75,12 +75,12 @@ class NativeLayout {
 		return containsNativeLayoutWithin(type, null);
 
 	/**
-	 * Whether a type still needs native-memory-only handling to be represented as an ordinary runtime value. The sized
-	 * scalars (ADR 0024: Float32, Int8, UInt8, Int16, UInt16, UInt32 and UInt64) are runtime values wherever a value goes,
-	 * and an array or a map keeps each at its own width; the C types and native records stay native-memory-only.
+	 * Whether a type mentions one that lives only in native memory: a C type or a native record, which a runtime value cannot
+	 * hold. The sized scalars (ADR 0024: Float32, Int8, UInt8, Int16, UInt16, UInt32 and UInt64) are runtime values wherever
+	 * a value goes.
 	 */
-	public static function containsUnsupportedRuntimeValueType(type:CompilerType):Bool
-		return containsUnsupportedRuntimeValueWithin(type, null);
+	public static function containsNativeMemoryOnlyType(type:CompilerType):Bool
+		return containsNativeMemoryOnlyWithin(type, null);
 
 	/** Whether the native scalar tagged `tag` computes as a runtime value of its own width (ADR 0024). */
 	public static function isComputingScalar(tag:String):Bool
@@ -89,29 +89,29 @@ class NativeLayout {
 			default: false;
 		};
 
-	static function containsUnsupportedRuntimeValueWithin(type:CompilerType,
+	static function containsNativeMemoryOnlyWithin(type:CompilerType,
 			explored:Null<Array<Array<compiler.types.Type.AnonymousField>>>):Bool
 		return switch type {
 			case TNativeScalar(tag) if (isComputingScalar(tag)): false;
 			case TNativeScalar(_) | TInstance(NominalKind.NativeValue, _, _): true;
 			case TAbstract(_, _, representation), TArray(representation), TNullable(representation),
 				TIterator(representation):
-				containsUnsupportedRuntimeValueWithin(representation, explored);
+				containsNativeMemoryOnlyWithin(representation, explored);
 			case TFunction(arguments, result, _):
-				var found = containsUnsupportedRuntimeValueWithin(result, explored);
+				var found = containsNativeMemoryOnlyWithin(result, explored);
 				for (argument in arguments)
-					if (containsUnsupportedRuntimeValueWithin(argument, explored))
+					if (containsNativeMemoryOnlyWithin(argument, explored))
 						found = true;
 				found;
 			case TMap(key, value):
-				containsUnsupportedRuntimeValueWithin(key, explored)
-					|| containsUnsupportedRuntimeValueWithin(value, explored);
+				containsNativeMemoryOnlyWithin(key, explored)
+					|| containsNativeMemoryOnlyWithin(value, explored);
 			case TAnonymous(_, fields):
 				var walked = explored == null ? [] : explored, found = false;
 				if (walked.indexOf(fields) < 0) {
 					walked.push(fields);
 					for (field in fields)
-						if (containsUnsupportedRuntimeValueWithin(field.type, walked))
+						if (containsNativeMemoryOnlyWithin(field.type, walked))
 							found = true;
 				}
 				found;

@@ -398,9 +398,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			for (enumDecl in typedEnums)
 				for (caseDecl in enumDecl.cases)
 					for (parameter in caseDecl.params)
-						if (NativeLayout.containsUnsupportedRuntimeValueType(parameter))
+						if (NativeLayout.containsNativeMemoryOnlyType(parameter))
 							BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
-								'Native layout types cannot be stored in a Haxe enum',
+								'C types and native records cannot be stored in a Haxe enum',
 								caseDecl.span);
 		if (cachedMetadata == null)
 			for (interfaceIndex in 0...typedInterfaces.length) {
@@ -411,13 +411,13 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					var method = interfaceDecl.methods[methodIndex],
 						parsedMethod = parsedMethods[methodIndex];
 					for (argument in method.arguments)
-						if (NativeLayout.containsUnsupportedRuntimeValueType(argument))
+						if (NativeLayout.containsNativeMemoryOnlyType(argument))
 							BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
-								'Native layout types cannot be passed by value in an interface yet',
+								'C types and native records cannot be passed by value in an interface',
 								parsedMethod.span);
-					if (NativeLayout.containsUnsupportedRuntimeValueType(method.result))
+					if (NativeLayout.containsNativeMemoryOnlyType(method.result))
 						BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
-							'Native layout types cannot be returned by value in an interface yet',
+							'C types and native records cannot be returned by value in an interface',
 							parsedMethod.span);
 				}
 			}
@@ -1073,9 +1073,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			}))
 				BodyTyper.fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
 				'Field "${classDecl.name}.${field.name}" cannot have type Void', field.span);
-			if (!requestedValue && !isNativeValue && NativeLayout.containsUnsupportedRuntimeValueType(type))
+			if (!requestedValue && !isNativeValue && NativeLayout.containsNativeMemoryOnlyType(type))
 				BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
-					'Native layout types can only appear in value structs or native value record fields', field.span);
+					'C types and native records can only appear in value structs or native value record fields',
+					field.span);
 			var initializer:Null<TypedExpression> = null,
 				initializerContextWarnings:Null<Array<compiler.core.Diagnostic>> = null,
 				inlineValue:Null<TypedExpression> = null,
@@ -2618,13 +2619,13 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			result = substitutions == null ? bodyTyper.functionResultType(method,
 				method.span) : session.declarations.types.resultType(method, substitutions);
 		for (argument in arguments)
-			if (NativeLayout.containsUnsupportedRuntimeValueType(argument.type))
+			if (NativeLayout.containsNativeMemoryOnlyType(argument.type))
 				BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
-					'Native layout types cannot be passed by value in function "${owner}.${method.name}" yet',
+					'C types and native records cannot be passed by value in function "${owner}.${method.name}"',
 					method.span);
-		if (NativeLayout.containsUnsupportedRuntimeValueType(result))
+		if (NativeLayout.containsNativeMemoryOnlyType(result))
 			BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
-				'Native layout types cannot be returned by value from function "${owner}.${method.name}" yet',
+				'C types and native records cannot be returned by value from function "${owner}.${method.name}"',
 				method.span);
 		return {
 			name: owner + "." + method.name,

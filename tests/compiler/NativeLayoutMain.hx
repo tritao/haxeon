@@ -347,9 +347,9 @@ class NativeLayoutMain {
 		expectError('@:value @:repr("C") class Bad { public function new() {} }', "instance methods or constructors");
 		expectError('@:value @:repr("C") class Bad { public var self:Bad; }', "by-value layout cycle");
 		expectError('@:value @:repr("C") class Pair { public var x:Int32; } function consume(value:Pair):Void {}',
-			"cannot be passed or stored as a Haxe runtime value yet");
+			"cannot be passed or stored as a Haxe runtime value");
 		expectError('@:value @:repr("C") class Pair { public var x:Int32; } function make():Pair return new Pair();',
-			"cannot be returned as a Haxe runtime value yet");
+			"cannot be returned as a Haxe runtime value");
 		expectError('@:value @:repr("C") class Pair { public var x:Int32; } function bad():Int return offsetof<Pair>("missing");',
 			'has no field "missing"');
 		expectError('function bad():Int return sizeof<String>();', "no fixed native ABI layout");

@@ -283,17 +283,17 @@ class BodyTyper implements BodyTyping {
 		var argumentTypes = argumentTypesOf(declaration, substitutions);
 		for (index in 0...fn.arguments.length) {
 			var argumentValueType = argumentTypes[index];
-			if (compiler.ffi.NativeLayout.containsUnsupportedRuntimeValueType(argumentValueType))
+			if (compiler.ffi.NativeLayout.containsNativeMemoryOnlyType(argumentValueType))
 				fail(DiagnosticCode.NATIVE_OR_CATCH,
-					'Native layout type "$argumentValueType" cannot be passed or stored as a Haxe runtime value yet',
+					'Native-memory-only type "$argumentValueType" cannot be passed or stored as a Haxe runtime value',
 					fn.arguments[index].span);
 		}
 		var result = substitutions == null ? functionResultType(declaration,
 			fn.span) : session.declarations.types.resultType(declaration, substitutions);
 		fn = DefaultArguments.withFunctionPrologue(fn, argumentTypes, session.relations);
-		if (compiler.ffi.NativeLayout.containsUnsupportedRuntimeValueType(result))
+		if (compiler.ffi.NativeLayout.containsNativeMemoryOnlyType(result))
 			fail(DiagnosticCode.NATIVE_OR_CATCH,
-				'Native layout type "$result" cannot be returned as a Haxe runtime value yet', fn.span);
+				'Native-memory-only type "$result" cannot be returned as a Haxe runtime value', fn.span);
 		if (functionContext == null)
 			functionContext = enterBody(functionName, substitutions, specializedName == null ? null : owner,
 				specializedName == null ? null : owner == null ? fn.name : owner + "." + fn.name);
@@ -391,13 +391,13 @@ class BodyTyper implements BodyTyping {
 				session.monomorphs.recordDeclarationType(monomorphs, signature.result);
 			inference.settle(signature);
 			for (index in 0...arguments.length)
-				if (compiler.ffi.NativeLayout.containsUnsupportedRuntimeValueType(arguments[index].type))
+				if (compiler.ffi.NativeLayout.containsNativeMemoryOnlyType(arguments[index].type))
 					fail(DiagnosticCode.NATIVE_OR_CATCH,
-						'Native layout type "${arguments[index].type}" cannot be passed or stored as a Haxe runtime value yet',
+						'Native-memory-only type "${arguments[index].type}" cannot be passed or stored as a Haxe runtime value',
 						fn.span);
-			if (compiler.ffi.NativeLayout.containsUnsupportedRuntimeValueType(result))
+			if (compiler.ffi.NativeLayout.containsNativeMemoryOnlyType(result))
 				fail(DiagnosticCode.NATIVE_OR_CATCH,
-					'Native layout type "$result" cannot be returned as a Haxe runtime value yet', fn.span);
+					'Native-memory-only type "$result" cannot be returned as a Haxe runtime value', fn.span);
 		}
 		var statements = inference == null ? settleMonomorphs(monomorphs, typedStatements) : typedStatements;
 		if (compiler.types.analysis.NoReturnDeclarations.has(fn)) {
