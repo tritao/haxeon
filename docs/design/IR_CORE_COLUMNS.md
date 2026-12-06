@@ -267,6 +267,12 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
      from become short free runs among long-lived blocks, and the allocator's slow path then takes longer to find room,
      so every later build pays. Packing every body as it is made was rejected too: an edited body grows columns out of
      its block, which its other columns keep alive.
+   - *Packing alone saves no memory on HashLink.* Packed where it is written (the retained compaction and the codec's
+     read), with no other change, it raised the compile server's live data by 0.85% and left the no-op build's
+     instructions as they were. A column copied at its exact length has no slack to save, and the allocator keeps no
+     header per block, so a column of its own costs its rounding only: 8 bytes up to 2 KB, 64 up to 16 KB. Past 16 KB
+     the allocator rounds to 8 KB, which a packed body of that size pays, and a packed column still holds its owner. So
+     packing waits for the codec's write and read as copies, which it is for, and then packs in blocks of at most 16 KB.
 
    Order: (a) `IrColumn`, one block per column, gated on the self-compile's instructions and
    the small-project VM measurement, since the accessors inline at a few thousand sites; (b) and (c) together: a frozen
