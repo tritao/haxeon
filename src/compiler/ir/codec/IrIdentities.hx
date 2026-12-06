@@ -1,0 +1,292 @@
+package compiler.ir.codec;
+
+import compiler.core.InternalError;
+import compiler.ir.model.IrPosition;
+import compiler.ir.model.IrSymbol;
+import compiler.ir.model.IrTypeIds;
+import haxe.io.Bytes;
+import haxe.io.BytesInput;
+import haxe.io.BytesOutput;
+
+/**
+ * The identities IR bodies name, written as tables that rows index (ADR 0025, 3): strings by their text, types by their
+ * structure, symbols and source anchors by their names, positions by their fields. No id of this process is written. A body
+ * that stands alone holds its own tables (`IrBodyCodec.encode`); the bodies of one file share one (`IrBodyCodec.encodeShared`,
+ * then `toBytes` for the table), so each identity is written once per file and read back once.
+ */
+@:nullSafety(Strict)
+@:allow(compiler.ir.codec.IrBodyCodec)
+class IrIdentityWriter {
+	final fingerprint:Bool;
+	final stringIndices:Map<String, Int> = [];
+	final stringEnds:Array<Int> = [];
+	final stringBytes = new BytesOutput();
+	final typeIndices:IdIndices;
+	final typeEnds:Array<Int> = [];
+	final typeBytes = new BytesOutput();
+	final symbolIndices:IdIndices;
+	final symbols:Array<Int> = [];
+	final anchorIndices:IdIndices;
+	final anchors:Array<Int> = [];
+	final positionIndices:IdIndices;
+	final positions:Array<Int> = [];
+
+	/** A table for the bodies of one file: indexed by this process's dense ids, as it meets most of them. */
+	public static function shared():IrIdentityWriter
+		return new IrIdentityWriter(false, true);
+
+	function new(fingerprint:Bool, dense:Bool) {
+		this.fingerprint = fingerprint;
+		stringBytes.bigEndian = false;
+		typeBytes.bigEndian = false;
+		typeIndices = new IdIndices(dense);
+		symbolIndices = new IdIndices(dense);
+		anchorIndices = new IdIndices(dense);
+		positionIndices = new IdIndices(dense);
+	}
+
+	/** The table alone, for the bodies written with it (`IrIdentityReader.of`). */
+	public function toBytes():Bytes {
+		var sections = [for (_ in 0...IrBodyCodec.SECTIONS)[]];
+		fill(sections);
+		return IrBodyCodec.layOut(IrBodyCodec.IDENTITIES, sections, stringBytes.getBytes(), typeBytes.getBytes(), []);
+	}
+
+	/** Puts the tables in their sections of `sections`. */
+	function fill(sections:Array<Array<Int>>):Void {
+		sections[IrBodyCodec.STRING_ENDS] = stringEnds;
+		sections[IrBodyCodec.TYPE_ENDS] = typeEnds;
+		sections[IrBodyCodec.SYMBOLS] = symbols;
+		sections[IrBodyCodec.ANCHORS] = anchors;
+		sections[IrBodyCodec.POSITION_TABLE] = positions;
+	}
+
+	/** The index of `text` among the strings, with lambda ordinals left out in a fingerprint. */
+	public function string(text:String):Int {
+		var written = fingerprint ? IrTypeCodec.withoutOrdinals(text) : text, known = stringIndices.get(written);
+		if (known != null)
+			return known;
+		var index = stringEnds.length, bytes = Bytes.ofString(written);
+		stringBytes.writeFullBytes(bytes, 0, bytes.length);
+		stringEnds.push(stringBytes.length);
+		stringIndices.set(written, index);
+		return index;
+	}
+
+	/** The index among the types of the type with id `id`. */
+	public function type(id:Int):Int {
+		var known = typeIndices.get(id);
+		if (known >= 0)
+			return known;
+		var index = typeEnds.length;
+		IrTypeCodec.writeType(typeBytes, IrTypeIds.type(id), 0, fingerprint);
+		typeEnds.push(typeBytes.length);
+		typeIndices.set(id, index);
+		return index;
+	}
+
+	/** The index among the symbols of the symbol with id `id`. */
+	public function symbol(id:Int):Int {
+		var known = symbolIndices.get(id);
+		if (known >= 0)
+			return known;
+		var index = symbols.length;
+		symbols.push(string(IrSymbol.at(id).name));
+		symbolIndices.set(id, index);
+		return index;
+	}
+
+	/** The index among the anchors of anchor `id`, written by its file and name, which outlive this process's numbering. */
+	public function anchor(id:Int):Int {
+		var known = anchorIndices.get(id);
+		if (known >= 0)
+			return known;
+		var entry = compiler.core.SourceAnchor.at(id),
+			text = string(entry.path + "\n" + entry.key),
+			index = anchors.length;
+		anchors.push(text);
+		anchorIndices.set(id, index);
+		return index;
+	}
+
+	/** The index among the positions of `position`: its flags, reason, anchor and span (`IrBodyCodec.POSITION_STRIDE`). */
+	public function position(position:IrPosition):Int {
+		var known = positionIndices.get(position.toInt());
+		if (known >= 0)
+			return known;
+		var reason = position.generatedReason(), located = position.located();
+		var flags = (located ? IrBodyCodec.LOCATED : 0)
+			| (located && position.generatedText() ? IrBodyCodec.GENERATED_TEXT : 0)
+			| (reason != null ? IrBodyCodec.GENERATED : 0);
+		var reasonIndex = reason != null ? string(reason) : -1, anchorIndex = located ? anchor(position.anchor()) : -1;
+		var index = Std.int(positions.length / IrBodyCodec.POSITION_STRIDE);
+		positions.push(flags);
+		positions.push(reasonIndex);
+		positions.push(anchorIndex);
+		positions.push(located ? position.start() : 0);
+		positions.push(located ? position.end() : 0);
+		positions.push(located ? position.line() : 0);
+		positions.push(located ? position.column() : 0);
+		positions.push(located ? position.endLine() : 0);
+		positions.push(located ? position.endColumn() : 0);
+		positionIndices.set(position.toInt(), index);
+		return index;
+	}
+}
+
+/**
+ * Table indices by this process's ids. Dense for a file's table, which meets most ids; a map for one body's, where an array
+ * as long as the largest id would cost more than the body.
+ */
+@:nullSafety(Strict)
+private class IdIndices {
+	final dense:Bool;
+	final byId:Array<Int> = [];
+	final byKey:Map<Int, Int> = [];
+
+	public function new(dense:Bool)
+		this.dense = dense;
+
+	/** The index of `id`, or -1 when it has none yet. */
+	public inline function get(id:Int):Int {
+		if (dense)
+			return id < byId.length ? byId[id] - 1 : -1;
+		var known = byKey.get(id);
+		return known == null ? -1 : known;
+	}
+
+	public function set(id:Int, index:Int):Void {
+		if (!dense) {
+			byKey.set(id, index);
+			return;
+		}
+		while (byId.length <= id)
+			byId.push(0);
+		byId[id] = index + 1;
+	}
+}
+
+/**
+ * Reads the tables `IrIdentityWriter` wrote, giving each index this process's id. An entry is read and checked when first
+ * asked for, and once: a file read in part resolves only what its bodies name.
+ */
+@:nullSafety(Strict)
+class IrIdentityReader {
+	final bytes:Bytes;
+	final offsets:Array<Int>;
+	final lengths:Array<Int>;
+	final strings:Array<Null<String>>;
+
+	// This process's id of each entry, or -1 until it is first asked for.
+	final types:Array<Int>;
+	final symbols:Array<Int>;
+	final anchors:Array<Int>;
+	final positions:Array<Int>;
+
+	/** The table `IrIdentityWriter.toBytes` wrote. */
+	public static function of(bytes:Bytes):IrIdentityReader {
+		var offsets:Array<Int> = [], lengths:Array<Int> = [];
+		if (IrBodyCodec.readSections(bytes, offsets, lengths) != IrBodyCodec.IDENTITIES)
+			throw new InternalError("Not an IR identity table");
+		for (section in 0...IrBodyCodec.SECTIONS)
+			if (lengths[section] != 0 && !IrBodyCodec.isIdentity(section))
+				throw new InternalError('An IR identity table has section $section');
+		return new IrIdentityReader(bytes, offsets, lengths);
+	}
+
+	@:allow(compiler.ir.codec)
+	function new(bytes:Bytes, offsets:Array<Int>, lengths:Array<Int>) {
+		this.bytes = bytes;
+		this.offsets = offsets;
+		this.lengths = lengths;
+		if (lengths[IrBodyCodec.POSITION_TABLE] % IrBodyCodec.POSITION_STRIDE != 0)
+			throw new InternalError("Invalid IR position table");
+		strings = [for (_ in 0...lengths[IrBodyCodec.STRING_ENDS]) null];
+		types = [for (_ in 0...lengths[IrBodyCodec.TYPE_ENDS]) -1];
+		symbols = [for (_ in 0...lengths[IrBodyCodec.SYMBOLS]) -1];
+		anchors = [for (_ in 0...lengths[IrBodyCodec.ANCHORS]) -1];
+		positions = [for (_ in 0...Std.int(lengths[IrBodyCodec.POSITION_TABLE] / IrBodyCodec.POSITION_STRIDE)) -1];
+	}
+
+	public function text(index:Int):String {
+		if (index < 0 || index >= strings.length)
+			throw new InternalError('IR body names string $index, which it does not have');
+		var known = strings[index];
+		if (known != null)
+			return known;
+		var start = index == 0 ? 0 : int(IrBodyCodec.STRING_ENDS, index - 1), end = int(IrBodyCodec.STRING_ENDS, index);
+		if (start < 0 || end < start || end > lengths[IrBodyCodec.STRING_BYTES])
+			throw new InternalError("Invalid IR body string table");
+		var text = bytes.getString(offsets[IrBodyCodec.STRING_BYTES] + start, end - start);
+		strings[index] = text;
+		return text;
+	}
+
+	public function type(index:Int):Int {
+		if (index < 0 || index >= types.length)
+			throw new InternalError('IR body names type $index, which it does not have');
+		var known = types[index];
+		if (known >= 0)
+			return known;
+		var start = index == 0 ? 0 : int(IrBodyCodec.TYPE_ENDS, index - 1), end = int(IrBodyCodec.TYPE_ENDS, index);
+		if (start < 0 || end < start || end > lengths[IrBodyCodec.TYPE_BYTES])
+			throw new InternalError("Invalid IR body type table");
+		var input = new BytesInput(bytes.sub(offsets[IrBodyCodec.TYPE_BYTES] + start, end - start));
+		input.bigEndian = false;
+		var type = try IrTypeCodec.readType(input, end - start,
+			0) catch (_:haxe.io.Eof) throw new InternalError("Truncated IR body type");
+		if (input.position != end - start)
+			throw new InternalError("Trailing IR body type data");
+		var id = IrTypeIds.id(type);
+		types[index] = id;
+		return id;
+	}
+
+	public function symbol(index:Int):Int {
+		if (index < 0 || index >= symbols.length)
+			throw new InternalError('IR body names symbol $index, which it does not have');
+		var known = symbols[index];
+		if (known >= 0)
+			return known;
+		var id = IrSymbol.of(text(int(IrBodyCodec.SYMBOLS, index))).id;
+		symbols[index] = id;
+		return id;
+	}
+
+	public function anchor(index:Int):Int {
+		if (index < 0 || index >= anchors.length)
+			throw new InternalError('IR body names anchor $index, which it does not have');
+		var known = anchors[index];
+		if (known >= 0)
+			return known;
+		var text = text(int(IrBodyCodec.ANCHORS, index)), separator = text.indexOf("\n");
+		if (separator <= 0)
+			throw new InternalError("Invalid IR source anchor");
+		var id = compiler.core.SourceAnchor.of(text.substr(0, separator), text.substr(separator + 1)).id;
+		anchors[index] = id;
+		return id;
+	}
+
+	public function position(index:Int):IrPosition {
+		if (index < 0 || index >= positions.length)
+			throw new InternalError('IR body names position $index, which it does not have');
+		var known = positions[index];
+		if (known >= 0)
+			return IrPosition.ofInt(known);
+		var at = index * IrBodyCodec.POSITION_STRIDE, flags = int(IrBodyCodec.POSITION_TABLE, at);
+		if (flags < 0 || flags > 7)
+			throw new InternalError("Invalid IR position flags");
+		var reason = flags & IrBodyCodec.GENERATED != 0 ? text(int(IrBodyCodec.POSITION_TABLE, at + 1)) : null;
+		inline function field(offset:Int):Int
+			return int(IrBodyCodec.POSITION_TABLE, at + offset);
+		var position = flags & IrBodyCodec.LOCATED == 0 ? IrPosition.make(false, 0, 0, 0, 0, 0, 0, 0, false,
+			reason) : IrPosition.make(true, anchor(field(2)), field(3), field(4), field(5), field(6), field(7),
+			field(8),
+			flags & IrBodyCodec.GENERATED_TEXT != 0, reason);
+		positions[index] = position.toInt();
+		return position;
+	}
+
+	inline function int(section:Int, index:Int):Int
+		return bytes.getInt32(offsets[section] + index * 4);
+}

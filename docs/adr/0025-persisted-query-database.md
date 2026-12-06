@@ -214,6 +214,15 @@ from a mapping costs only the index. What the file is made of:
 With those, the final IR comes to an estimated 25–30 MB uncompressed. Bodies were converted from objects for the measurement
 (`IrBodyBuilder.encode`, 1.6 s, the conversion step 5 removes); the columns are the same as the pipeline's.
 
+`IrBodyCodec` itself was measured once the object IR was gone (17,779 functions, 925k rows; cold compile 19.9 s, IR stages
+4.35 s; same pinning). With its own identity tables in every body, writing took 1.6 s and reading 1.45 s (102 MB): half the
+writing went to each body hashing and converting the same names again, and a fifth of the reading to interning positions
+row by row. With one identity table per file and positions as a table (rows index it), writing takes 1.05 s and reading
+0.95 s, for 46 MB of bodies and a 20 MB table (positions are most of it: most rows have their own). What is left is the
+storage form: writing copies every column an integer at a time through a checked set (a quarter of it), and reading
+rebuilds rows through a builder and interns each position into the process's table (over half of it). Bodies whose frozen
+columns are bytes write as a copy and read in place, which is where the budget in 7 is met.
+
 `TypeRegistry` was checked as a possible warm-versus-fresh hazard, since it hands out ids from a counter in first-declaration
 order. Its ids reach only the live identity state (`Compiler.exportIdentityState`); the class compatibility classification
 compares names, types and signatures. Plain output does not depend on them.

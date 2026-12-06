@@ -189,9 +189,10 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
    stores the IR (ADR 0025, 7): a header, a table of sections (offset and length each) and the sections, each a column of
    fixed-width little-endian integers on an 8-byte boundary, so a reader can take a column where it lies: rows in block
    order (an edit's unlinked rows are not written, so equal bodies write equal bytes), their opcodes, outputs, operands and
-   auxiliary fields, the pools the auxiliary fields index, positions as nine integers per row, and debug bindings. No
-   process id is written: types, symbols, anchors and texts are indices into the body's identity sections, which reading
-   maps to this process's ids (a store that seeds the process's tables from its identity table makes that the identity).
+   auxiliary fields, the pools the auxiliary fields index, a position index per row, and debug bindings. No process id is
+   written: types, symbols, anchors, texts and positions (nine integers each) are indices into identity tables
+   (`IrIdentityWriter`), which reading maps to this process's ids, each entry once and when first named. A body that
+   stands alone holds its tables; the bodies of a store file share one, written beside them (`encodeShared`).
    Which auxiliary fields name what is declared once, per opcode (`IrOpcode.aux`), for copying, writing and reading
    alike. A code fingerprint is the same layout without names, positions, bindings or lambda ordinals, hashed and never
    read back. Reading builds a new body for now; reading in place waits for bodies that can be backed by bytes

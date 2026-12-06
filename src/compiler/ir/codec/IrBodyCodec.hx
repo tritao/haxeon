@@ -2,6 +2,8 @@ package compiler.ir.codec;
 
 import compiler.core.InternalError;
 import compiler.ir.model.Ir.IrType;
+import compiler.ir.codec.IrIdentities.IrIdentityReader;
+import compiler.ir.codec.IrIdentities.IrIdentityWriter;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrFunction;
@@ -23,9 +25,10 @@ import haxe.io.BytesOutput;
  * a reader can take a column where it lies. The rows are written in block order, so rows that edits unlinked are not written
  * and two bodies with the same rows in the same blocks write the same bytes.
  *
- * No id of this process is written. What a row holds by id (a type, a symbol, a source anchor, the reason a position names) is
- * an index into the body's identity sections, which hold the types and texts themselves; reading remaps each to this process's
- * id. A store that seeds the process's tables from its identity table (ADR 0025, 3) makes that remapping the identity.
+ * No id of this process is written. What a row holds by id (a type, a symbol, a source anchor, a position) is an index into
+ * identity tables (`IrIdentityWriter`), which hold the types, texts and fields themselves; reading gives each index this
+ * process's id. A body that stands alone holds its tables in its identity sections; the bodies of one file share one table
+ * written beside them (`encodeShared`), so each identity is written and resolved once per file (ADR 0025, 3).
  *
  * `fingerprint` writes what the function does and nothing of where it came from: no name, value names, positions or debug
  * bindings, and lambda ordinals left out of every name (`IrTypeCodec.withoutOrdinals`). Its bytes are hashed, never read back.
@@ -33,11 +36,14 @@ import haxe.io.BytesOutput;
 @:nullSafety(Strict)
 class IrBodyCodec {
 	public static inline final MAGIC = 0x43425249; // "IRBC", little-endian
-	public static inline final VERSION = 1;
+	public static inline final VERSION = 2;
 	public static inline final HEADER_WORDS = 4;
 
-	static inline final IDENTIFIED = 0;
-	static inline final FINGERPRINT = 1;
+	// What a file holds: a body with its tables, a fingerprint, a body naming a shared table, or a shared table alone.
+	public static inline final IDENTIFIED = 0;
+	public static inline final FINGERPRINT = 1;
+	public static inline final SHARED = 2;
+	public static inline final IDENTITIES = 3;
 
 	// Sections, in the order of the section table.
 	public static inline final META = 0;
@@ -48,24 +54,25 @@ class IrBodyCodec {
 	public static inline final TYPE_BYTES = 5;
 	public static inline final SYMBOLS = 6;
 	public static inline final ANCHORS = 7;
-	public static inline final VALUE_TYPES = 8;
-	public static inline final VALUE_NAMES = 9;
-	public static inline final ARGUMENTS = 10;
-	public static inline final BLOCK_IDS = 11;
-	public static inline final BLOCK_ROWS = 12;
-	public static inline final OPCODES = 13;
-	public static inline final OUTPUTS = 14;
-	public static inline final OPERAND_ENDS = 15;
-	public static inline final OPERANDS = 16;
-	public static inline final AUXES = 17;
-	public static inline final INTS = 18;
-	public static inline final FLOATS = 19;
-	public static inline final STRINGS = 20;
-	public static inline final POSITIONS = 21;
-	public static inline final BINDINGS = 22;
-	public static inline final SECTIONS = 23;
+	public static inline final POSITION_TABLE = 8;
+	public static inline final VALUE_TYPES = 9;
+	public static inline final VALUE_NAMES = 10;
+	public static inline final ARGUMENTS = 11;
+	public static inline final BLOCK_IDS = 12;
+	public static inline final BLOCK_ROWS = 13;
+	public static inline final OPCODES = 14;
+	public static inline final OUTPUTS = 15;
+	public static inline final OPERAND_ENDS = 16;
+	public static inline final OPERANDS = 17;
+	public static inline final AUXES = 18;
+	public static inline final INTS = 19;
+	public static inline final FLOATS = 20;
+	public static inline final STRINGS = 21;
+	public static inline final POSITIONS = 22;
+	public static inline final BINDINGS = 23;
+	public static inline final SECTIONS = 24;
 
-	/** The integers per row of `POSITIONS`: flags, reason, anchor, start, end, line, column, end line, end column. */
+	/** The integers per entry of `POSITION_TABLE`: flags, reason, anchor, start, end, line, column, end line, end column. */
 	public static inline final POSITION_STRIDE = 9;
 
 	/** The integers per binding of `BINDINGS`: identity, name, value, anchor, scope start, scope end. */
@@ -77,7 +84,11 @@ class IrBodyCodec {
 
 	/** The bytes of `fn`'s body, everything it holds. */
 	public static function encode(fn:IrFunction):Bytes
-		return new IrBodyCodec(false).write(fn.encodedBody());
+		return new IrBodyCodec(new IrIdentityWriter(false, false), false).write(fn.encodedBody());
+
+	/** The bytes of `fn`'s body, naming identities by their indices in `identities`, which is written once for every such body. */
+	public static function encodeShared(fn:IrFunction, identities:IrIdentityWriter):Bytes
+		return new IrBodyCodec(identities, true).write(fn.encodedBody());
 
 	/** The function these bytes (from `encode`) are, its body frozen. */
 	public static function decode(bytes:Bytes):IrFunction
@@ -85,7 +96,11 @@ class IrBodyCodec {
 
 	/** The frozen body these bytes (from `encode`) are. */
 	public static function decodeBody(bytes:Bytes):IrBody
-		return new IrBodyReader(bytes).read();
+		return new IrBodyReader(bytes, null).read();
+
+	/** The frozen body these bytes (from `encodeShared`) are, naming identities in `identities` (`IrIdentityReader.of`). */
+	public static function decodeShared(bytes:Bytes, identities:IrIdentityReader):IrBody
+		return new IrBodyReader(bytes, identities).read();
 
 	/**
 	 * Identifies what a function does, leaving out its name and where its code came from: two functions with the same fingerprint
@@ -95,22 +110,22 @@ class IrBodyCodec {
 	 */
 	public static function codeFingerprint(fn:IrFunction):String
 		return haxe.crypto.Base64
-			.encode(build.execution.ContentDigest.make(new IrBodyCodec(true).write(fn.encodedBody())));
+			.encode(build.execution.ContentDigest.make(new IrBodyCodec(new IrIdentityWriter(true, false), false)
+			.write(fn.encodedBody())));
 
 	final fingerprint:Bool;
+	final identities:IrIdentityWriter;
+
+	/** Whether `identities` is a file's table, written apart, rather than this body's own. */
+	final shared:Bool;
+
 	final sections:Array<Array<Int>> = [for (_ in 0...SECTIONS)[]];
 	final floats:Array<Float> = [];
-	final stringIndices:Map<String, Int> = [];
-	final stringBytes = new BytesOutput();
-	final typeIndices:Map<Int, Int> = [];
-	final typeBytes = new BytesOutput();
-	final symbolIndices:Map<Int, Int> = [];
-	final anchorIndices:Map<Int, Int> = [];
 
-	function new(fingerprint:Bool) {
-		this.fingerprint = fingerprint;
-		stringBytes.bigEndian = false;
-		typeBytes.bigEndian = false;
+	function new(identities:IrIdentityWriter, shared:Bool) {
+		this.identities = identities;
+		this.shared = shared;
+		fingerprint = identities.fingerprint;
 	}
 
 	function write(body:IrBody):Bytes {
@@ -178,19 +193,8 @@ class IrBodyCodec {
 		}
 		if (!fingerprint) {
 			var positions = sections[POSITIONS];
-			for (row in rows) {
-				var position = body.position(row), reason = position.generatedReason(), located = position.located();
-				positions.push((located ? LOCATED : 0) | (located && position.generatedText() ? GENERATED_TEXT : 0)
-					| (reason != null ? GENERATED : 0));
-				positions.push(reason != null ? string(reason) : -1);
-				positions.push(located ? anchor(position.anchor()) : -1);
-				positions.push(located ? position.start() : 0);
-				positions.push(located ? position.end() : 0);
-				positions.push(located ? position.line() : 0);
-				positions.push(located ? position.column() : 0);
-				positions.push(located ? position.endLine() : 0);
-				positions.push(located ? position.endColumn() : 0);
-			}
+			for (row in rows)
+				positions.push(identities.position(body.position(row)));
 			var bindings = sections[BINDINGS];
 			for (index in 0...body.bindingCount()) {
 				bindings.push(string(body.bindingIdentity(index)));
@@ -201,7 +205,11 @@ class IrBodyCodec {
 				bindings.push(body.bindingScopeEnd(index));
 			}
 		}
-		return layOut();
+		if (shared)
+			return layOut(SHARED, sections, haxe.io.Bytes.alloc(0), haxe.io.Bytes.alloc(0), floats);
+		identities.fill(sections);
+		return layOut(fingerprint ? FINGERPRINT : IDENTIFIED, sections, identities.stringBytes.getBytes(),
+			identities.typeBytes.getBytes(), floats);
 	}
 
 	/** Row `row`'s auxiliary field, its ids made indices into the identity sections and its pool entries copied. */
@@ -319,58 +327,28 @@ class IrBodyCodec {
 			out.push(string(step));
 	}
 
-	/** The index of `text` among the body's strings, with lambda ordinals left out in a fingerprint. */
-	function string(text:String):Int {
-		var written = fingerprint ? IrTypeCodec.withoutOrdinals(text) : text, known = stringIndices.get(written);
-		if (known != null)
-			return known;
-		var ends = sections[STRING_ENDS], index = ends.length, bytes = haxe.io.Bytes.ofString(written);
-		stringBytes.writeFullBytes(bytes, 0, bytes.length);
-		ends.push(stringBytes.length);
-		stringIndices.set(written, index);
-		return index;
-	}
+	inline function string(text:String):Int
+		return identities.string(text);
 
-	/** The index among the body's types of the type with id `id`. */
-	function type(id:Int):Int {
-		var known = typeIndices.get(id);
-		if (known != null)
-			return known;
-		var ends = sections[TYPE_ENDS], index = ends.length;
-		IrTypeCodec.writeType(typeBytes, IrTypeIds.type(id), 0, fingerprint);
-		ends.push(typeBytes.length);
-		typeIndices.set(id, index);
-		return index;
-	}
+	inline function type(id:Int):Int
+		return identities.type(id);
 
 	inline function typeOf(type:IrType):Int
-		return this.type(IrTypeIds.id(type));
+		return identities.type(IrTypeIds.id(type));
 
-	/** The index among the body's symbols of the symbol with id `id`. */
-	function symbol(id:Int):Int {
-		var known = symbolIndices.get(id);
-		if (known != null)
-			return known;
-		var symbols = sections[SYMBOLS], index = symbols.length;
-		symbols.push(string(IrSymbol.at(id).name));
-		symbolIndices.set(id, index);
-		return index;
-	}
+	inline function symbol(id:Int):Int
+		return identities.symbol(id);
 
-	/** The index among the body's anchors of anchor `id`, written by its file and name, which outlive this process's numbering. */
-	function anchor(id:Int):Int {
-		var known = anchorIndices.get(id);
-		if (known != null)
-			return known;
-		var anchors = sections[ANCHORS], index = anchors.length, entry = compiler.core.SourceAnchor.at(id);
-		anchors.push(string(entry.path + "\n" + entry.key));
-		anchorIndices.set(id, index);
-		return index;
-	}
+	inline function anchor(id:Int):Int
+		return identities.anchor(id);
 
-	/** The header, the section table (an offset and a length per section) and the sections, each on an 8-byte boundary. */
-	function layOut():Bytes {
-		var texts = stringBytes.getBytes(), typeData = typeBytes.getBytes();
+	/**
+	 * The header (`mode` among them), the section table (an offset and a length per section) and the sections, each on an 8-byte
+	 * boundary: `texts` and `typeData` the byte sections, `floats` the float one, `sections` the others.
+	 */
+	@:allow(compiler.ir.codec)
+	static function layOut(mode:Int, sections:Array<Array<Int>>, texts:Bytes, typeData:Bytes,
+			floats:Array<Float>):Bytes {
 		var lengths:Array<Int> = [], offsets:Array<Int> = [], offset = align((HEADER_WORDS + 2 * SECTIONS) * 4);
 		for (section in 0...SECTIONS) {
 			var length = switch section {
@@ -387,7 +365,7 @@ class IrBodyCodec {
 		result.fill(0, offset, 0);
 		result.setInt32(0, MAGIC);
 		result.setInt32(4, VERSION);
-		result.setInt32(8, fingerprint ? FINGERPRINT : IDENTIFIED);
+		result.setInt32(8, mode);
 		result.setInt32(12, SECTIONS);
 		for (section in 0...SECTIONS) {
 			result.setInt32((HEADER_WORDS + 2 * section) * 4, offsets[section]);
@@ -410,6 +388,50 @@ class IrBodyCodec {
 		return result;
 	}
 
+	/**
+	 * Reads and checks the header and section table of `bytes` into `offsets` and `lengths`; gives what the file holds. Each
+	 * section starts where the one before ends, aligned: one layout per content, so equal contents are equal bytes.
+	 */
+	@:allow(compiler.ir.codec)
+	static function readSections(bytes:Bytes, offsets:Array<Int>, lengths:Array<Int>):Int {
+		var table = align((HEADER_WORDS + 2 * SECTIONS) * 4);
+		if (bytes.length < HEADER_WORDS * 4 || bytes.getInt32(0) != MAGIC)
+			throw new InternalError("Invalid IR body");
+		if (bytes.getInt32(4) != VERSION)
+			throw new InternalError("Unsupported IR body version");
+		var mode = bytes.getInt32(8);
+		switch mode {
+			case IDENTIFIED, SHARED, IDENTITIES:
+			// A fingerprint identifies code; it is compared, never read back.
+			case FINGERPRINT: throw new InternalError("An IR body fingerprint cannot be decoded");
+			default: throw new InternalError("Invalid IR body mode");
+		}
+		if (bytes.getInt32(12) != SECTIONS || bytes.length < table)
+			throw new InternalError("Invalid IR body section table");
+		var end = table;
+		for (section in 0...SECTIONS) {
+			var offset = bytes.getInt32((HEADER_WORDS + 2 * section) * 4),
+				length = bytes.getInt32((HEADER_WORDS + 2 * section + 1) * 4);
+			if (offset != end || length < 0 || length > MAX_COUNT
+				|| length * elementSize(section) > bytes.length - offset)
+				throw new InternalError(offset + length * elementSize(section) > bytes.length
+					? "Truncated IR body" : 'Invalid IR body section $section');
+			offsets.push(offset);
+			lengths.push(length);
+			end = align(offset + length * elementSize(section));
+		}
+		if (end != bytes.length)
+			throw new InternalError(end > bytes.length ? "Truncated IR body" : "Trailing IR body data");
+		return mode;
+	}
+
+	/** Whether `section` is one of the identity tables, which a body naming a shared table leaves empty. */
+	public static inline function isIdentity(section:Int):Bool
+		return section >= STRING_ENDS && section <= POSITION_TABLE;
+
+	/** The most entries a section or count may have. */
+	public static inline final MAX_COUNT = 0x1000000;
+
 	public static inline function elementSize(section:Int):Int
 		return switch section {
 			case STRING_BYTES, TYPE_BYTES: 1;
@@ -424,49 +446,36 @@ class IrBodyCodec {
 /** Reads what `IrBodyCodec` wrote into a new body, checking every section, index and reference as it goes. */
 @:nullSafety(Strict)
 private class IrBodyReader {
-	static inline final MAX_COUNT = 0x1000000;
+	static inline final MAX_COUNT = IrBodyCodec.MAX_COUNT;
 
 	final bytes:Bytes;
 	final offsets:Array<Int> = [];
 	final lengths:Array<Int> = [];
-	final strings:Array<String> = [];
-	final types:Array<Int> = [];
-	final symbols:Array<Int> = [];
-	final anchors:Array<Int> = [];
+
+	/** The tables the body names: its own, or a file's shared one. */
+	final identities:IrIdentityReader;
 
 	/** The ids of the body's blocks. */
 	final blocks:Map<Int, Bool> = [];
 
-	public function new(bytes:Bytes)
+	public function new(bytes:Bytes, shared:Null<IrIdentityReader>) {
 		this.bytes = bytes;
+		var mode = IrBodyCodec.readSections(bytes, offsets, lengths);
+		if (shared == null) {
+			if (mode != IrBodyCodec.IDENTIFIED)
+				throw new InternalError("IR body names a shared identity table, which it was not given");
+			identities = new IrIdentityReader(bytes, offsets, lengths);
+		} else {
+			if (mode != IrBodyCodec.SHARED)
+				throw new InternalError("IR body holds its own identity tables, not a shared one");
+			for (section in 0...IrBodyCodec.SECTIONS)
+				if (lengths[section] != 0 && IrBodyCodec.isIdentity(section))
+					throw new InternalError("IR body naming a shared identity table has tables of its own");
+			identities = shared;
+		}
+	}
 
 	public function read():IrBody {
-		readHeader();
-		var stringEnds = column(IrBodyCodec.STRING_ENDS), start = 0;
-		for (end in stringEnds) {
-			if (end < start || end > lengths[IrBodyCodec.STRING_BYTES])
-				throw new InternalError("Invalid IR body string table");
-			strings.push(bytes.getString(offsets[IrBodyCodec.STRING_BYTES] + start, end - start));
-			start = end;
-		}
-		start = 0;
-		for (end in column(IrBodyCodec.TYPE_ENDS)) {
-			if (end < start || end > lengths[IrBodyCodec.TYPE_BYTES])
-				throw new InternalError("Invalid IR body type table");
-			var input = new BytesInput(bytes.sub(offsets[IrBodyCodec.TYPE_BYTES] + start, end - start));
-			input.bigEndian = false;
-			var type = try IrTypeCodec.readType(input, end - start,
-				0) catch (_:haxe.io.Eof) throw new InternalError("Truncated IR body type");
-			if (input.position != end - start)
-				throw new InternalError("Trailing IR body type data");
-			types.push(IrTypeIds.id(type));
-			start = end;
-		}
-		for (index in column(IrBodyCodec.SYMBOLS))
-			symbols.push(IrSymbol.of(text(index)).id);
-		for (index in column(IrBodyCodec.ANCHORS))
-			anchors.push(anchorOf(text(index)));
-
 		var meta = column(IrBodyCodec.META);
 		if (meta.length != 4)
 			throw new InternalError("Invalid IR body metadata");
@@ -515,7 +524,7 @@ private class IrBodyReader {
 			constants = column(IrBodyCodec.STRINGS),
 			positions = column(IrBodyCodec.POSITIONS);
 		if (opcodes.length != rowCount || outputs.length != rowCount || operandEnds.length != rowCount
-			|| auxes.length != rowCount || positions.length != rowCount * IrBodyCodec.POSITION_STRIDE)
+			|| auxes.length != rowCount || positions.length != rowCount)
 			throw new InternalError("IR body row columns differ in length");
 		var row = 0, operandStart = 0;
 		for (index in 0...blockIds.length) {
@@ -533,7 +542,7 @@ private class IrBodyReader {
 				if (output != -1)
 					value(output);
 				var aux = auxOf(builder, opcode, auxes[row], operandEnd - operandStart, ints, constants);
-				builder.row(opcode, output, aux, position(positions, row));
+				builder.row(opcode, output, aux, identities.position(positions[row]));
 				operandStart = operandEnd;
 				row++;
 			}
@@ -551,37 +560,6 @@ private class IrBodyReader {
 			at += IrBodyCodec.BINDING_STRIDE;
 		}
 		return builder.finishAs(name, kind, result, inlineHint, retention).freeze(false);
-	}
-
-	function readHeader():Void {
-		var table = IrBodyCodec.align((IrBodyCodec.HEADER_WORDS + 2 * IrBodyCodec.SECTIONS) * 4);
-		if (bytes.length < IrBodyCodec.HEADER_WORDS * 4 || bytes.getInt32(0) != IrBodyCodec.MAGIC)
-			throw new InternalError("Invalid IR body");
-		if (bytes.getInt32(4) != IrBodyCodec.VERSION)
-			throw new InternalError("Unsupported IR body version");
-		switch bytes.getInt32(8) {
-			case 0:
-			// A fingerprint identifies code; it is compared, never read back.
-			case 1: throw new InternalError("An IR body fingerprint cannot be decoded");
-			default: throw new InternalError("Invalid IR body mode");
-		}
-		if (bytes.getInt32(12) != IrBodyCodec.SECTIONS || bytes.length < table)
-			throw new InternalError("Invalid IR body section table");
-		// Each section starts where the one before ends, aligned: one layout per body, so equal bodies are equal bytes.
-		var end = table;
-		for (section in 0...IrBodyCodec.SECTIONS) {
-			var offset = bytes.getInt32((IrBodyCodec.HEADER_WORDS + 2 * section) * 4),
-				length = bytes.getInt32((IrBodyCodec.HEADER_WORDS + 2 * section + 1) * 4);
-			if (offset != end || length < 0 || length > MAX_COUNT
-				|| length * IrBodyCodec.elementSize(section) > bytes.length - offset)
-				throw new InternalError(offset + length * IrBodyCodec.elementSize(section) > bytes.length
-					? "Truncated IR body" : 'Invalid IR body section $section');
-			offsets.push(offset);
-			lengths.push(length);
-			end = IrBodyCodec.align(offset + length * IrBodyCodec.elementSize(section));
-		}
-		if (end != bytes.length)
-			throw new InternalError(end > bytes.length ? "Truncated IR body" : "Trailing IR body data");
 	}
 
 	/** Section `section`'s 32-bit integers. */
@@ -661,53 +639,23 @@ private class IrBodyReader {
 		return ints[index];
 	}
 
-	function position(positions:Array<Int>, row:Int):IrPosition {
-		var at = row * IrBodyCodec.POSITION_STRIDE, flags = positions[at];
-		if (flags < 0 || flags > 7)
-			throw new InternalError("Invalid IR position flags");
-		var reason = flags & IrBodyCodec.GENERATED != 0 ? text(positions[at + 1]) : null;
-		if (flags & IrBodyCodec.LOCATED == 0)
-			return IrPosition.make(false, 0, 0, 0, 0, 0, 0, 0, false, reason);
-		return IrPosition.make(true, anchor(positions[at + 2]), positions[at + 3], positions[at + 4], positions[at + 5],
-			positions[at + 6], positions[at + 7], positions[at + 8], flags & IrBodyCodec.GENERATED_TEXT != 0, reason);
-	}
-
 	public function block(id:Int):Int {
 		if (!blocks.exists(id))
 			throw new InternalError('IR body names block $id, which it does not have');
 		return id;
 	}
 
-	public function text(index:Int):String {
-		if (index < 0 || index >= strings.length)
-			throw new InternalError('IR body names string $index, which it does not have');
-		return strings[index];
-	}
+	public inline function text(index:Int):String
+		return identities.text(index);
 
-	public function type(index:Int):Int {
-		if (index < 0 || index >= types.length)
-			throw new InternalError('IR body names type $index, which it does not have');
-		return types[index];
-	}
+	public inline function type(index:Int):Int
+		return identities.type(index);
 
-	function symbol(index:Int):Int {
-		if (index < 0 || index >= symbols.length)
-			throw new InternalError('IR body names symbol $index, which it does not have');
-		return symbols[index];
-	}
+	inline function symbol(index:Int):Int
+		return identities.symbol(index);
 
-	function anchor(index:Int):Int {
-		if (index < 0 || index >= anchors.length)
-			throw new InternalError('IR body names anchor $index, which it does not have');
-		return anchors[index];
-	}
-
-	static function anchorOf(text:String):Int {
-		var separator = text.indexOf("\n");
-		if (separator <= 0)
-			throw new InternalError("Invalid IR source anchor");
-		return compiler.core.SourceAnchor.of(text.substr(0, separator), text.substr(separator + 1)).id;
-	}
+	inline function anchor(index:Int):Int
+		return identities.anchor(index);
 
 	public static function flag(value:Int):Bool
 		return switch value {

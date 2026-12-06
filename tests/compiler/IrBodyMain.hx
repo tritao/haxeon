@@ -1,5 +1,7 @@
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.codec.IrFunctionStateEquality;
+import compiler.ir.codec.IrIdentities.IrIdentityReader;
+import compiler.ir.codec.IrIdentities.IrIdentityWriter;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
@@ -200,7 +202,9 @@ class IrBodyMain {
 		expect(body.symbol(methodRow).name == "get" && body.operand(methodRow, 0) == IrValueId.of(o.id), "method call");
 		edits(body);
 		// A function with no blocks and no arguments survives the codec too.
-		check(IrFunction.ofOwnedBody(new IrBodyBuilder().finish("Main.empty", Ordinary, Void, false, Reachable)));
+		var empty = IrFunction.ofOwnedBody(new IrBodyBuilder().finish("Main.empty", Ordinary, Void, false, Reachable));
+		check(empty);
+		sharedTable([fn, empty, fn]);
 		// One value column cannot hold two types: a builder given a value id with a second type refuses it.
 		var clash = new IrBodyBuilder(), refused = false;
 		clash.value(new IrValue(0, "x", I32));
@@ -610,6 +614,37 @@ class IrBodyMain {
 			difference = IrFunctionStateEquality.difference(fn, decoded);
 		if (difference != null)
 			throw 'The codec changed ${fn.name}: $difference';
+	}
+
+	/**
+	 * Bodies written against one identity table, which is written once beside them, read back as they were through one reader of
+	 * it; neither form is read as the other.
+	 */
+	static function sharedTable(functions:Array<IrFunction>):Void {
+		var table = IrIdentityWriter.shared();
+		var written = [for (fn in functions) IrBodyCodec.encodeShared(fn, table)];
+		var identities = IrIdentityReader.of(table.toBytes());
+		for (index in 0...functions.length) {
+			var difference = IrFunctionStateEquality.difference(functions[index],
+				IrFunction.ofBody(IrBodyCodec.decodeShared(written[index], identities)));
+			if (difference != null)
+				throw 'A shared identity table changed ${functions[index].name}: $difference';
+		}
+		expect(written[0].compare(written[2]) == 0 && written[0].length < IrBodyCodec.encode(functions[0]).length,
+			"a body naming a shared table is the same bytes each time, and smaller");
+		var refusals:Array<() -> Void> = [
+			() -> IrBodyCodec.decodeBody(written[0]),
+			() -> IrBodyCodec.decodeShared(IrBodyCodec.encode(functions[0]), identities),
+			() -> IrIdentityReader.of(IrBodyCodec.encode(functions[0]))
+		];
+		for (refused in refusals) {
+			var threw = false;
+			try
+				refused()
+			catch (_:compiler.core.InternalError)
+				threw = true;
+			expect(threw, "a body and an identity table are not read as each other");
+		}
 	}
 
 	static function expect(condition:Bool, what:String):Void
