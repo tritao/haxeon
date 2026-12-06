@@ -59,10 +59,8 @@ class StateStore implements Disposable {
 	final paths:Map<Int, WidgetPath>;
 	/** The IDs in `paths`, oldest first, so a prune can walk them in place instead of snapshotting the map's keys. */
 	final pathIds:Array<Int> = [];
+	/** The resources released when a frame no longer uses them, walked by index (`IdSet.at`). */
 	final managed:IdSet;
-	/** Stable membership avoids copying all managed IDs on each frame. */
-	final managedIds:Array<ResourceId> = [for (_ in 0...256) new ResourceId(0)];
-	var managedCount:Int = 0;
 	/** Reuse the normal cleanup worklist; nested cleanup gets its own list. */
 	final staleScratch:Array<ResourceId> = [];
 	var sweeping:Bool = false;
@@ -158,8 +156,8 @@ class StateStore implements Disposable {
 	/** Borrowed membership for one key-cache prune, including hidden native bodies. */
 	@:allow(haxeon.ui.core.BuildContext) function retainedWidgetIds(mounted:Map<Int, RenderNode>):IdSet {
 		retainedWidgetScratch.clear();
-		for (index in 0...managedCount) {
-			var id = managedIds[index];
+		for (index in 0...managed.count()) {
+			var id = new ResourceId(managed.at(index));
 			var owner = id.isScope() ? scopes.get(id.scopeId()) : null;
 			if (owner == null || owner.disposed) continue;
 			retainedWidgetScratch.add(owner.identityId);
@@ -183,10 +181,7 @@ class StateStore implements Disposable {
 		if (previous != null && previous != owner) throw "Native scope resource already has an owner";
 		scopes.set(id, owner);
 		var resource = ResourceId.scope(id);
-		if (!managed.has(resource.rawValue)) {
-			managed.add(resource.rawValue);
-			appendManaged(resource);
-		}
+		managed.add(resource.rawValue);
 	}
 
 	/** Release a native record immediately, including independent updates outside a full-frame sweep. */
@@ -199,17 +194,6 @@ class StateStore implements Disposable {
 		if (owned != null && (!frameActive || sweepingDropped)) for (child in owned) dropped.push(child);
 		ownedStates.remove(resource);
 		managed.remove(resource.rawValue);
-		if (!sweeping && managedCount > 256 && managedCount > managed.count() * 2) compactManaged();
-	}
-
-	function compactManaged():Void {
-		var read = 0, write = 0;
-		seenScratch.clear();
-		while (read < managedCount) {
-			var id = managedIds[read++];
-			if (managed.has(id.rawValue) && seenScratch.add(id.rawValue)) managedIds[write++] = id;
-		}
-		managedCount = write;
 	}
 
 	/** Starts liveness tracking for resource-backed widget state. */
@@ -304,18 +288,16 @@ class StateStore implements Disposable {
 				dropped.resize(0);
 				var error = release(stale);
 				if (failure == null) failure = error;
-				if (stale.length > 0) compactManaged();
 			}
 			sweepingDropped = false;
 		} else {
-			for (index in 0...managedCount) {
-				var id = managedIds[index];
-				if (!frameUsed.has(id.rawValue)) stale.push(id);
+			for (index in 0...managed.count()) {
+				var id = managed.at(index);
+				if (!frameUsed.has(id)) stale.push(new ResourceId(id));
 			}
 			failure = release(stale);
 			dropped.resize(0);
 		}
-		if (stale.length > 0) compactManaged();
 		stale.resize(0);
 		sweeping = nested;
 		frameUsed.clear();
@@ -396,7 +378,6 @@ class StateStore implements Disposable {
 		onDispose(id, disposer);
 		var resource = ResourceId.widget(id);
 		managed.add(resource.rawValue);
-		appendManaged(resource);
 	}
 
 	/** Releases registered widget resources and clears the store. */
@@ -404,8 +385,11 @@ class StateStore implements Disposable {
 		var nested = sweeping;
 		sweeping = true;
 		var failure:Dynamic = null;
-		for (index in 0...managedCount) {
-			var id = managedIds[index];
+		// Disposing a scope takes it out of `managed`, so the walk is over a copy.
+		var ids:Array<Int> = [];
+		managed.copyTo(ids);
+		for (raw in ids) {
+			var id = new ResourceId(raw);
 			var owner = id.isScope() ? scopes.get(id.scopeId()) : null;
 			try {
 				if (owner != null) owner.dispose();
@@ -423,7 +407,6 @@ class StateStore implements Disposable {
 		}
 		disposers.clear();
 		managed.clear();
-		managedCount = 0;
 		frameUsed.clear();
 		frameActive = false;
 		handles.clear();
@@ -433,12 +416,6 @@ class StateStore implements Disposable {
 		pathIds.resize(0);
 		sweeping = nested;
 		if (failure != null) throw failure;
-	}
-
-	function appendManaged(id:ResourceId):Void {
-		if (!sweeping && managedCount == managedIds.length && managedCount > managed.count()) compactManaged();
-		if (managedCount == managedIds.length) managedIds.resize(managedIds.length * 2);
-		managedIds[managedCount++] = id;
 	}
 
 	/** Logical length is independent of capacity, including nested usage captures. */
