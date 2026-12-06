@@ -696,8 +696,13 @@ class CompilerClient {
 	 * memory is observable, their total stays within `HAXEON_COMPILER_MEMORY_MB`. The current worker always
 	 * stays and counts against both limits. Live workers retain their normal idle window so an unrelated build cannot
 	 * interrupt an edit's patch baseline.
+	 *
+	 * A worker busy with another build answers only once it is done, so each request waits up to a second; with many
+	 * resident workers that held a build's result for half a minute. The pass stops asking after `RETIRE_SECONDS`, leaving
+	 * the rest to the next build that starts a worker.
 	 */
 	static function retireWorkers(directory:String, version:String, currentKey:String):Void {
+		var deadline = Sys.time() + RETIRE_SECONDS;
 		var outputSuffix = currentKey.substr(version.length),
 			resident:Array<{statePath:String, modified:Float, memory:Float}> = [],
 			currentMemory = 0.0;
@@ -718,7 +723,8 @@ class CompilerClient {
 				currentMemory = memory == null ? 0 : memory;
 				continue;
 			}
-			if (StringTools.endsWith(entry, outputSuffix + ".json") && requestRetirement(statePath))
+			if (StringTools.endsWith(entry, outputSuffix + ".json") && Sys.time() < deadline
+				&& requestRetirement(statePath))
 				continue;
 			try
 				resident.push({
@@ -736,7 +742,7 @@ class CompilerClient {
 		for (worker in resident)
 			total += worker.memory;
 		for (worker in resident) {
-			if (count <= limit && total <= budget)
+			if (count <= limit && total <= budget || Sys.time() >= deadline)
 				break;
 			if (requestRetirement(worker.statePath)) {
 				count--;
@@ -858,6 +864,9 @@ class CompilerClient {
 		connection.socket.close();
 		return true;
 	}
+
+	/** How long one build spends asking other workers to retire (`retireWorkers`). */
+	static inline final RETIRE_SECONDS = 2.0;
 
 	static function requestRetirement(statePath:String):Bool {
 		var connection = connect(statePath, true);
