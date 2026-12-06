@@ -30,6 +30,11 @@ function main():Int {
 	var asFloat:Float = boxedBig, asInt:Int = boxedShort;
 	if (backBig != big || backSmall != small || backShort != short || asFloat != 4000000000.0 || asInt != -300)
 		return 4;
+	// A box is its own width and each type its type widens to without loss; an Int is no width of its own.
+	if (!widthTestsHold(boxedBig, boxedSmall, boxedShort, boxedByte, boxedWord))
+		return 14;
+	if (Type.typeof(boxedSmall) != TInt || Type.typeof(boxedWord) != TInt)
+		return 15;
 	// Type tests: a byte or a short is an Int and a Float; a UInt32 an Int64, not an Int.
 	if (!(boxedSmall is Int) || !(boxedShort is Float) || !(boxedByte is Int) || !(boxedWord is Int))
 		return 5;
@@ -68,4 +73,13 @@ function main():Int {
 		|| asNumber != -5.0)
 		return 13;
 	return 42;
+}
+
+/** The type tests of each width; the values are parameters, so a test's narrowing stays here. */
+function widthTestsHold(big:Dynamic, small:Dynamic, short:Dynamic, byte:Dynamic, word:Dynamic):Bool {
+	var five:Dynamic = 5;
+	return (big is UInt32) && !(big is UInt16) && !(big is Float) && (small is Int8) && (small is Int16)
+		&& !(small is UInt8) && (byte is UInt8) && (byte is Int16) && (byte is UInt32) && !(byte is Int8)
+		&& (word is UInt16) && !(word is Int16) && !(five is Int16) && !(five is UInt32) && (five is haxe.Int64)
+		&& (short is haxe.Int64);
 }

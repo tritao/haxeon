@@ -77,6 +77,12 @@ class WasmTypeIdPlan {
 			Void,
 			I32,
 			I64,
+			// Each sized integer boxes at its width (WasmNumberBoxes).
+			I8,
+			U8,
+			I16,
+			U16,
+			U32,
 			Bool,
 			F32,
 			F64,

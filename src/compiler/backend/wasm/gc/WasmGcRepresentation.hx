@@ -1,5 +1,6 @@
 package compiler.backend.wasm.gc;
 
+import compiler.backend.wasm.WasmNumberBoxes;
 import compiler.ir.model.IrInstructionBuilder.IrInstructions;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrBody;
@@ -1227,13 +1228,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	function dynamicTypeTest(valueLocal:Int, typeLocal:Int, outputLocal:Int,
 			exact:Bool = false):Array<WasmInstruction> {
 		var body:Array<WasmInstruction> = [I32Const(0), LocalSet(outputLocal)];
-		appendTypeTest(body, valueLocal, typeLocal, outputLocal, I32, plan.boxedPrimitiveType(I32));
+		appendNumberTypeTests(body, valueLocal, typeLocal, outputLocal, exact);
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, Bool, plan.boxedPrimitiveType(Bool));
-		if (exact)
-			appendTypeTest(body, valueLocal, typeLocal, outputLocal, F64, plan.boxedPrimitiveType(F64));
-		else
-			appendFloatTypeTest(body, valueLocal, typeLocal, outputLocal);
-		appendTypeTest(body, valueLocal, typeLocal, outputLocal, I64, plan.boxedPrimitiveType(I64));
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, RawPtr, plan.boxedPrimitiveType(RawPtr));
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, Abstract("native_callback"),
 			plan.boxedPrimitiveType(Abstract("native_callback")));
@@ -2316,20 +2312,41 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		body.push(End);
 	}
 
-	/** `value is Float`: a boxed Float, or a boxed Int, which is a Float as in Haxe. */
-	function appendFloatTypeTest(body:Array<WasmInstruction>, valueLocal:Int, typeLocal:Int, outputLocal:Int):Void {
-		body.push(LocalGet(typeLocal));
-		body.push(I32Const(plan.runtimeTypeIds.id(F64)));
-		body.push(I32Eq);
-		body.push(If(null));
-		body.push(LocalGet(valueLocal));
-		body.push(RefTest({nullable: false, heap: Type(plan.boxedPrimitiveType(F64))}));
-		body.push(LocalGet(valueLocal));
-		body.push(RefTest({nullable: false, heap: Type(plan.boxedPrimitiveType(I32))}));
-		body.push(I32Or);
-		body.push(LocalSet(outputLocal));
-		body.push(End);
-	}
+	/**
+	 * `value is T` for each number type `T`: a box whose own type widens to `T` without loss (ADR 0024 decision 5), or for an
+	 * exact test, a box of `T` itself. A width's box is a subtype of its family's, so a family's box is told from its widths'.
+	 */
+	function appendNumberTypeTests(body:Array<WasmInstruction>, valueLocal:Int, typeLocal:Int, outputLocal:Int,
+			exact:Bool):Void
+		for (target in WasmNumberBoxes.TYPES) {
+			var sources = [
+				for (source in WasmNumberBoxes.TYPES)
+					if (IrTypeIdentity.same(source, target)
+					|| (!exact && WasmNumberBoxes.widens(source, target))) source
+			];
+			body.push(LocalGet(typeLocal));
+			body.push(I32Const(plan.runtimeTypeIds.id(target)));
+			body.push(I32Eq);
+			body.push(If(null));
+			for (index in 0...sources.length) {
+				var source = sources[index], box = plan.boxedPrimitiveType(source);
+				body.push(LocalGet(valueLocal));
+				body.push(RefTest({nullable: false, heap: Type(box)}));
+				// A family's box answers for its widths too: exclude those the test does not accept.
+				for (member in WasmNumberBoxes.members(source))
+					if (!IrTypeIdentity.same(member, source)
+						&& !Lambda.exists(sources, s -> IrTypeIdentity.same(s, member))) {
+						body.push(LocalGet(valueLocal));
+						body.push(RefTest({nullable: false, heap: Type(plan.boxedPrimitiveType(member))}));
+						body.push(I32Eqz);
+						body.push(I32And);
+					}
+				if (index > 0)
+					body.push(I32Or);
+			}
+			body.push(LocalSet(outputLocal));
+			body.push(End);
+		}
 
 	function appendArrayTypeTest(body:Array<WasmInstruction>, valueLocal:Int, typeLocal:Int, outputLocal:Int):Void {
 		body.push(LocalGet(typeLocal));
@@ -2742,12 +2759,13 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		if (StringTools.startsWith(name, IrInstructions.SIZED_BOX_PREFIX)) {
 			if (arguments.length != 1 || argumentLocals.length != 1 || !arguments[0].type.match(I32))
 				throw new InternalError('Invalid Wasm GC $name signature');
-			if (name != IrInstructions.SIZED_BOX_PREFIX + "u32")
-				return toDynamic(arguments[0], outputLocal, argumentLocals[0]);
-			var wide = allocateLocal(valueType(I64));
-			return [LocalGet(argumentLocals[0]), I64ExtendI32U,
-				LocalSet(wide)].concat(requireHandled(toDynamic(new IrValue(-1,
-				"sized-box", I64), outputLocal, wide)));
+			// The box of the width, a subtype of its family's box (WasmNumberBoxes): a UInt32's value zero-extended.
+			var width = WasmNumberBoxes.WIDTHS[[for (kind in ["i8", "u8", "i16", "u16", "u32"])
+				IrInstructions.SIZED_BOX_PREFIX + kind].indexOf(name)];
+			return [LocalGet(argumentLocals[0])].concat(width.match(U32) ? [I64ExtendI32U] : []).concat([
+				StructNew(plan.boxedPrimitiveType(width)),
+				LocalSet(outputLocal)
+			]);
 		}
 		if (name == "__std_int_dynamic") {
 			if ((switch (output.type) {

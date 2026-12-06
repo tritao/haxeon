@@ -32,11 +32,13 @@ Phase 2's slices 1 to 3 have landed: a class, interface, enum or `String` named 
   against each enum in turn, the `EnumDescriptorOf` chain of section 2: the enum Dynamic dispatch lowers each test.
   `typeof` tests the value's kind first, then its enum, then its class, and is `TObject` for anything else.
 - **Runtime types** (`RuntimeTypes`): a type test names, and a value is, one of a class, an interface, an enum, `Int`
-  (`Int32`), `Float` (`Float64`), `Bool`, `String`, `Array`, `Int64` or `Bytes`; a typedef names what it stands for.
-  Every other name is rejected with its reason, in one diagnostic (E1016): an abstract, a structure type, a function
-  type, a C type. A sized scalar is not one yet: it will be when its box exists (ADR 0024, decision 5 as amended, step
-  6), and until then the error names the type a `Dynamic` holds it as. A number test does not narrow a `Dynamic`: it
-  passes every number that widens to it without loss, which narrowing would convert.
+  (`Int32`), `Float` (`Float64`), `Bool`, `String`, `Array`, `Int64`, `Bytes`, or an integer of a width (`Int8`,
+  `UInt8`, `Int16`, `UInt16`, `UInt32`), each boxed at its width (ADR 0024 decision 5); a typedef names what it stands
+  for. Every other name is rejected with its reason, in one diagnostic (E1016): an abstract, a structure type, a
+  function type, a C type. `Float32` and `UInt64` are not ones yet: they will be when their boxes exist, and until then
+  the error names the type a `Dynamic` holds them as. A number test passes every number whose type widens to the tested
+  one without loss: an `Int16` is an `Int`, a `Float` and an `Int64`, an `Int` an `Int64`, a `UInt32` an `Int64` and no
+  `Int`. It does not narrow a `Dynamic`, as narrowing would convert the value to the tested type.
 - **A test against a held type** (`Std.isOfType(value, type)`, `isExactType`, `downcast`, with `type` a `Class<T>` or
   `Enum<T>` value) calls `runtime.TypeTest`, which `Std` brings as a companion module. Its native (`__type_is_instance`)
   is made per program after the descriptors are known, with an arm for each declaration the program has as a value,

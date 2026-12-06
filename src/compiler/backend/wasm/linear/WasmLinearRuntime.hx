@@ -8,6 +8,8 @@ import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
 import compiler.backend.wasm.WasmFmod;
 import compiler.backend.wasm.WasmLayout;
+import compiler.backend.wasm.WasmNumberBoxes;
+import compiler.ir.model.IrInstructionBuilder.IrInstructions;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
@@ -2258,7 +2260,7 @@ class WasmLinearRuntime {
 	static function addDynamicInt(module:WasmModule, name:String):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [I32]}),
 			value = builder.parameter("value", 0),
-			dynamicTypes:Array<IrType> = [I32, Bool];
+			dynamicTypes:Array<IrType> = WasmNumberBoxes.members(I32).concat([Bool]);
 		builder.localGet(value);
 		builder.i32Eqz();
 		builder.if_(builder -> {
@@ -2286,10 +2288,10 @@ class WasmLinearRuntime {
 			builder.emit(I32FromF64);
 			builder.return_();
 		});
-		builder.localGet(value);
-		builder.emit(I32Load(0));
-		builder.i32Const(module.runtimeTypeId(I64));
-		builder.emit(I32Eq);
+		idIn(builder, builder -> {
+			builder.localGet(value);
+			builder.emit(I32Load(0));
+		}, familyIds(module, I64));
 		builder.if_(builder -> {
 			builder.localGet(value);
 			builder.emit(I64Load(WasmLayout.DYN_PAYLOAD_OFFSET));
@@ -2305,7 +2307,9 @@ class WasmLinearRuntime {
 	 * or for a `UInt32` (`unsigned`) the Int64 that holds its value. A box of each width waits for type tests that can name one
 	 * (ADR 0024 step 6, third slice); until then no operation tells the two apart.
 	 */
+	/** A box of the width `name` names, in its family's layout (WasmNumberBoxes): a UInt32's value zero-extended. */
 	static function addSizedBox(module:WasmModule, name:String, allocator:Int, unsigned:Bool):Int {
+		var width = WasmNumberBoxes.WIDTHS[SIZED_BOX_NAMES.indexOf(name)];
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [I32]}),
 			value = builder.parameter("value", 0),
 			box = builder.local("box", I32);
@@ -2313,7 +2317,7 @@ class WasmLinearRuntime {
 		builder.call(builder.functionRef(allocator));
 		builder.localSet(box);
 		builder.localGet(box);
-		builder.i32Const(module.runtimeTypeId(unsigned ? I64 : I32));
+		builder.i32Const(module.runtimeTypeId(width));
 		builder.emit(I32Store(0));
 		builder.localGet(box);
 		builder.localGet(value);
@@ -2326,6 +2330,36 @@ class WasmLinearRuntime {
 		builder.return_();
 		return module.addFunction(builder.finish());
 	}
+
+	static final SIZED_BOX_NAMES =
+		[for (kind in ["i8", "u8", "i16", "u16", "u32"]) IrInstructions.SIZED_BOX_PREFIX + kind];
+
+	/** Pushes whether the box type id that `pushId` pushes is one of `ids`. */
+	static function idIn(builder:WasmFunctionBuilder, pushId:WasmFunctionBuilder->Void, ids:Array<Int>):Void {
+		for (index in 0...ids.length) {
+			pushId(builder);
+			builder.i32Const(ids[index]);
+			builder.emit(I32Eq);
+			if (index > 0)
+				builder.emit(I32Or);
+		}
+	}
+
+	/** Replaces the box type id in `typeId` by its family's when it is a width's (WasmNumberBoxes). */
+	static function toFamily(module:WasmModule, builder:WasmFunctionBuilder, typeId:WasmLocalRef):Void
+		for (width in WasmNumberBoxes.WIDTHS) {
+			builder.localGet(typeId);
+			builder.i32Const(module.runtimeTypeId(width));
+			builder.emit(I32Eq);
+			builder.if_(builder -> {
+				builder.i32Const(module.runtimeTypeId(WasmNumberBoxes.family(width)));
+				builder.localSet(typeId);
+			});
+		}
+
+	/** The type ids of the boxes in the family of the core box `core` (WasmNumberBoxes). */
+	static function familyIds(module:WasmModule, core:IrType):Array<Int>
+		return [for (member in WasmNumberBoxes.members(core)) module.runtimeTypeId(member)];
 
 	static function addDynamicIsObject(module:WasmModule, name:String, program:IrProgram):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [I32]}),
@@ -2363,16 +2397,14 @@ class WasmLinearRuntime {
 		});
 		for (typeId in [
 			WasmLayout.CLOSURE_TYPE_ID,
-			module.runtimeTypeId(I32),
 			module.runtimeTypeId(Bool),
-			module.runtimeTypeId(I64),
 			module.runtimeTypeId(F64),
 			module.runtimeTypeId(RawPtr),
 			module.runtimeTypeId(TypeRef),
 			module.runtimeTypeId(Abstract("native_callback")),
 			module.runtimeTypeId(Bytes),
 			module.runtimeTypeId(ManagedBytes)
-		]) {
+		].concat(familyIds(module, I32)).concat(familyIds(module, I64))) {
 			builder.localGet(value);
 			builder.emit(I32Load(0));
 			builder.i32Const(typeId);
@@ -2439,21 +2471,30 @@ class WasmLinearRuntime {
 						}
 					}
 			}
-			// As in Haxe, an Int is a Float.
-			if (name != "__std_is_exact_type") {
-				builder.localGet(typeId);
-				builder.i32Const(module.runtimeTypeId(F64));
-				builder.emit(I32Eq);
-				builder.localGet(value);
-				builder.emit(I32Load(0));
-				builder.i32Const(module.runtimeTypeId(I32));
-				builder.emit(I32Eq);
-				builder.emit(I32And);
-				builder.if_(builder -> {
-					builder.i32Const(1);
-					builder.localSet(result);
-				});
-			}
+			// A number box is each number type its own type widens to without loss (ADR 0024 decision 5): an Int a Float and
+			// an Int64, a boxed Int16 an Int16, an Int and a Float.
+			if (name != "__std_is_exact_type")
+				for (target in WasmNumberBoxes.TYPES) {
+					var sources = [
+						for (source in WasmNumberBoxes.TYPES)
+							if (!IrTypeIdentity.same(source, target) && WasmNumberBoxes.widens(source, target))
+							module.runtimeTypeId(source)
+					];
+					if (sources.length == 0)
+						continue;
+					builder.localGet(typeId);
+					builder.i32Const(module.runtimeTypeId(target));
+					builder.emit(I32Eq);
+					idIn(builder, builder -> {
+						builder.localGet(value);
+						builder.emit(I32Load(0));
+					}, sources);
+					builder.emit(I32And);
+					builder.if_(builder -> {
+						builder.i32Const(1);
+						builder.localSet(result);
+					});
+				}
 			if (name != "__std_is_exact_type")
 				for (object in program.objects) {
 					var accepted = [module.runtimeTypeId(Obj(object.name))];
@@ -3736,10 +3777,11 @@ class WasmLinearRuntime {
 			builder.return_();
 		});
 		for (type in dynamicTypes) {
-			builder.localGet(value);
-			builder.emit(I32Load(0));
-			builder.i32Const(module.runtimeTypeId(type));
-			builder.emit(I32Eq);
+			// A width's box prints as its family's (WasmNumberBoxes).
+			idIn(builder, builder -> {
+				builder.localGet(value);
+				builder.emit(I32Load(0));
+			}, [for (member in WasmNumberBoxes.members(type)) module.runtimeTypeId(member)]);
 			builder.if_(builder -> {
 				builder.localGet(value);
 				switch type {
@@ -4472,6 +4514,9 @@ class WasmLinearRuntime {
 					builder.localGet(right);
 					builder.emit(I32Load(0));
 					builder.localSet(rightType);
+					// Numbers compare by value whatever their width: a box reads as its family's.
+					toFamily(module, builder, leftType);
+					toFamily(module, builder, rightType);
 					builder.localGet(leftType);
 					builder.localGet(rightType);
 					builder.emit(I32Eq);

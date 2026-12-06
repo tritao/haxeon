@@ -1,5 +1,6 @@
 package compiler.backend.wasm.linear;
 
+import compiler.backend.wasm.WasmNumberBoxes;
 import compiler.core.InternalError;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrArrayNatives;
@@ -97,7 +98,7 @@ class WasmLinearDynamicArrays {
 		if (!uses(program))
 			return [];
 		var result = MESSAGES.copy();
-		for (type in viewedElementTypes(program).concat(unboxedStorage(program)))
+		for (type in viewedElementTypes(program).concat(unboxedStorage(program)).concat(WasmNumberBoxes.WIDTHS))
 			result.push(staticTypeName(type));
 		for (object in program.objects)
 			result.push(object.name);
@@ -235,6 +236,13 @@ class WasmLinearDynamicArrays {
 		builder.emit(I32Load(WasmLayout.ARRAY_ELEMENT_TYPE_OFFSET));
 	}
 
+	/**
+	 * Push whether the box type id in `local` is one of `types`: a number type stands for its family's boxes, a width's box
+	 * read as its family's (WasmNumberBoxes).
+	 */
+	function boxIsOneOf(builder:WasmFunctionBuilder, local:WasmLocalRef, types:Array<IrType>):Void
+		isOneOf(builder, local, [for (type in types) for (member in WasmNumberBoxes.members(type)) member]);
+
 	/** Push `local == typeId(type)` for each listed type, or-ed together. */
 	function isOneOf(builder:WasmFunctionBuilder, local:WasmLocalRef, types:Array<IrType>):Void {
 		for (index in 0...types.length) {
@@ -363,7 +371,8 @@ class WasmLinearDynamicArrays {
 					seen.set(typeId(type), true);
 					named.push({id: typeId(type), name: name});
 				}
-			for (type in ([I32, I64, F64, Bool, Bytes, Dyn, Array(Dyn)]:Array<IrType>))
+			var core:Array<IrType> = [I32, I64, F64, Bool, Bytes, Dyn, Array(Dyn)];
+			for (type in core.concat(WasmNumberBoxes.WIDTHS))
 				add(type, staticTypeName(type));
 			for (object in program.objects)
 				add(Obj(object.name), object.name);
@@ -558,19 +567,19 @@ class WasmLinearDynamicArrays {
 			}, I32);
 			builder.localSet(valueType);
 			when(unboxed.filter(stored -> !stored.match(F64 | F32)), builder -> {
-				isOneOf(builder, valueType, [I32, I64]);
+				boxIsOneOf(builder, valueType, [I32, I64]);
 				builder.return_();
 			});
 			when(unboxed.filter(stored -> stored.match(F64 | F32)), builder -> {
-				isOneOf(builder, valueType, [I32, I64, F64]);
+				boxIsOneOf(builder, valueType, [I32, I64, F64]);
 				builder.return_();
 			});
 			when([Bool], builder -> {
-				isOneOf(builder, valueType, [Bool]);
+				boxIsOneOf(builder, valueType, [Bool]);
 				builder.return_();
 			});
 			when([Bytes],
-				builder -> returnNullOr(builder, builder -> isOneOf(builder, valueType, [Bytes])));
+				builder -> returnNullOr(builder, builder -> boxIsOneOf(builder, valueType, [Bytes])));
 			for (type in elementTypes)
 				switch type {
 					case Obj(_) | Virtual(_) if (nominal(type)):
@@ -581,10 +590,10 @@ class WasmLinearDynamicArrays {
 						}));
 					case Enum(_):
 						when([type], builder -> returnNullOr(builder,
-							builder -> isOneOf(builder, valueType, [type])));
+							builder -> boxIsOneOf(builder, valueType, [type])));
 					case Array(_):
 						when([type], builder -> returnNullOr(builder,
-							builder -> isOneOf(builder, valueType, [Array(Dyn)])));
+							builder -> boxIsOneOf(builder, valueType, [Array(Dyn)])));
 					default:
 				}
 			// Dynamic, structural and function storage converts through the ordinary dynamic cast.
@@ -660,7 +669,7 @@ class WasmLinearDynamicArrays {
 			builder.emit(I32Load(0));
 			builder.localSet(valueType);
 			function from(types:Array<IrType>, convert:WasmFunctionBuilder->Void):Void {
-				isOneOf(builder, valueType, types);
+				boxIsOneOf(builder, valueType, types);
 				builder.if_(builder -> {
 					builder.localGet(value);
 					convert(builder);
@@ -963,9 +972,9 @@ class WasmLinearDynamicArrays {
 						builder.emitAll(convert);
 					}
 					function wide(builder:WasmFunctionBuilder):Void {
-						isOneOf(builder, valueType, [F64]);
+						boxIsOneOf(builder, valueType, [F64]);
 						builder.ifElse(builder -> payload(builder, F64, []), builder -> {
-							isOneOf(builder, valueType, [I64]);
+							boxIsOneOf(builder, valueType, [I64]);
 							builder.ifElse(builder -> payload(builder, I64, [F64ConvertI64S]),
 								builder -> payload(builder, I32, [F64ConvertI32S]), F64);
 						}, F64);
@@ -978,11 +987,11 @@ class WasmLinearDynamicArrays {
 							case F64:
 								wide(builder);
 							case I64:
-								isOneOf(builder, valueType, [I64]);
+								boxIsOneOf(builder, valueType, [I64]);
 								builder.ifElse(builder -> payload(builder, I64, []),
 									builder -> payload(builder, I32, [I64ExtendI32S]), I64);
 							default:
-								isOneOf(builder, valueType, [I64]);
+								boxIsOneOf(builder, valueType, [I64]);
 								builder.ifElse(builder -> payload(builder, I64, [I32WrapI64]),
 									builder -> payload(builder, I32, []), I32);
 						}

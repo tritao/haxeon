@@ -4365,7 +4365,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		switch argument {
 			case Variable(name, span):
 				var written = span.referenceName ?? name;
-				if ((written == "String" || RuntimeTypes.isCoreType(session, written))
+				if ((written == "String" || RuntimeTypes.isCoreType(session, written)
+					|| compiler.ffi.NativeLayout.scalarTag(written) != null)
 					&& bodyTyper.localAt(argument, scope) == null)
 					return {type: RuntimeTypes.of(session, written, span), held: null};
 			default:

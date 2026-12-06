@@ -19,9 +19,12 @@ value its bits hold. Step 6's first slice is implemented: a function's result an
 a result through a dynamic call or a closure, and a structure's field, box as the value too. Its second slice is
 implemented on HashLink and HL/C: a box keeps the width (the runtime's flavored per-width types), `Null<UInt32>`
 included, and compares, tests equal and takes part in arithmetic by value; a byte or short box is an `Int` and a
-`Float`, a `UInt32` box an `Int64` only. On Wasm a box holds the compute type (an Int, or the Int64 of a `UInt32`) until
-type tests can name a width (the third slice); an Int64 box compares and tests equal by value with Int and Float boxes
-on every target. `Float32` and `UInt64` boxes, and `Null` of the other narrow types, are still open. Step 5 is implemented: every sized scalar is an array kind of its own width on every
+`Float`, a `UInt32` box an `Int64` only; an Int64 box compares and tests equal by value with Int and Float boxes on
+every target. Its third slice is implemented for the integers up to 32 bits on all four targets: each is a runtime type,
+`value is T` holds when the box's own type widens to `T` without loss (an `Int` is an `Int64` too), and Wasm boxes each
+width in its family's layout (wasm32 a type id per width, Wasm GC a struct subtype of the Int or Int64 box), which the
+readers of a box take as their family's. `Type.typeof` of a `UInt32` box is `TObject`, as for an `Int64`. `Float32` and
+`UInt64` boxes, and `Null` of the narrow types other than `UInt32`, are still open. Step 5 is implemented: every sized scalar is an array kind of its own width on every
 target (decision 7), and an element reads back with its sign; a type parameter, a generic class's field and the
 standard library's generic methods hold one at its width; a map's keys and values may be sized scalars; and an array of
 them nests in arrays and maps and comes back from `Dynamic` checked against its own element type. An
@@ -89,7 +92,7 @@ the design.
      operation on two boxes has the type decision 2 gives its operands, and equality and hashing compare numbers by
      value, whatever box holds them, so a boxed `Int16` 5 and an `Int` 5 are one key.
    - **Haxe's `Type.typeof`** answers `TInt` for a boxed integer that an `Int` holds, `TFloat` for a boxed `Float32`, and
-     `TClass` of the integer type for a `UInt32`, `UInt64` or `Int64`, as it does for an `Int64` now.
+     for a `UInt32`, `UInt64` or `Int64` what it answers for an `Int64` now (`TObject`).
 6. **`Float64` is `Float`, and `Int32` is `Int`:** the same types under a second name, not abstracts or wrappers, so
    they mix with no conversion and none of decisions 1 to 5 applies to them separately. The number types are one family,
    `Int8` to `Int64`, the unsigned ones and `Float32` and `Float64`, in which `Int` and `Float` are the names programs

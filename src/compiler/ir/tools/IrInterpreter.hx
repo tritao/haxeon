@@ -538,7 +538,8 @@ class IrInterpreter {
 					// As in Haxe, an Int is a Float.
 					case F64: input is Float;
 					case Bool: input is Bool;
-					case I64: isInt64(input);
+					// An Int widens to an Int64 (ADR 0024 decision 5).
+					case I64: isInt64(input) || input is Int;
 					case TypeRef: (input is InterpTypeRef);
 					case Bytes: (input is String);
 					case ManagedBytes: isBytes(input);
@@ -737,9 +738,12 @@ class IrInterpreter {
 		return false;
 	}
 
-	/** Whether `input` is a 64-bit integer, which stock Haxe tests through the abstract's own function. */
+	/**
+	 * Whether `input` is a box of a 64-bit integer, which stock Haxe tests through the abstract's own function. Under Haxeon an
+	 * Int is an Int64 too, as it widens to one, so its box is told apart.
+	 */
 	static function isInt64(input:Dynamic):Bool
-		return #if haxeon input is haxe.Int64 #else haxe.Int64.isInt64(input) #end;
+		return #if haxeon input is haxe.Int64 && !(input is Int) #else haxe.Int64.isInt64(input) #end;
 
 	/** Whether `input` is a Bytes object: haxe.io.Bytes is std.bytes.Bytes under Haxeon, a typedef that is not a runtime type. */
 	static function isBytes(input:Dynamic):Bool

@@ -1109,7 +1109,11 @@ class WasmFunctionLower {
 						// Any boxed number, rounded to Float32.
 						emit(body,
 							dynamicNumber(F32, requiredLocal(values, value.id), requiredLocal(values, output.id)));
-					case Bool, I64 if ((switch (value.type) {
+					case I64 if (value.type.match(Dyn)):
+						// Any boxed integer, or a Float truncated, as on HashLink: a UInt32 box holds its Int64.
+						emit(body,
+							dynamicNumber(I64, requiredLocal(values, value.id), requiredLocal(values, output.id)));
+					case Bool if ((switch (value.type) {
 						case Dyn:
 							true;
 						default:
@@ -3004,27 +3008,29 @@ class WasmFunctionLower {
 	};
 
 	/** Converts a boxed Int, Float, Bool or Int64 at `value` to `target` (I32 or F64); null gives zero. */
+	/**
+	 * The number a box holds, as `target` (I32, I64, F64 or F32): any number box converts, a width's by its family's layout
+	 * (WasmNumberBoxes); a null box reads as zero, anything else traps.
+	 */
 	function dynamicNumber(target:IrType, value:Int, output:Int):Array<WasmInstruction> {
 		// A Float32 reads the number as a Float does, rounded to 32 bits.
 		var single = target.match(F32);
 		if (single)
 			target = F64;
-		var sources:Array<IrType> = (switch (target) {
-			case F64:
-				true;
-			default:
-				false;
-		}) ? [F64, I32, Bool, I64] : [I32,
-			F64, Bool, I64],
-			instructions:Array<WasmInstruction> = [LocalGet(value), I32Eqz, If(null), (switch (target) {
-			case F64:
-				true;
-			default:
-				false;
-		}) ? (single ? F32Const(0) : F64Const(0)) : I32Const(0), LocalSet(output), Else];
+		var sources:Array<IrType> = switch target {
+			case F64: [F64, I32, Bool, I64];
+			case I64: [I64, I32, Bool, F64];
+			default: [I32, F64, Bool, I64];
+		},
+			zero:WasmInstruction = switch target {
+			case F64: single ? F32Const(0) : F64Const(0);
+			case I64: I64Const(0);
+			default: I32Const(0);
+		},
+			instructions:Array<WasmInstruction> = [LocalGet(value), I32Eqz, If(null), zero, LocalSet(output), Else];
 		for (source in sources) {
 			var convert:Array<WasmInstruction> = switch [source, target] {
-				case [F64, F64] | [I32, I32] | [Bool, I32]:
+				case [F64, F64] | [I32, I32] | [Bool, I32] | [I64, I64]:
 					[];
 				case [I32, F64] | [Bool, F64]:
 					[F64ConvertI32S];
@@ -3034,18 +3040,21 @@ class WasmFunctionLower {
 					[I32FromF64];
 				case [I64, I32]:
 					[I32WrapI64];
+				case [I32, I64] | [Bool, I64]:
+					[I64ExtendI32S];
+				case [F64, I64]:
+					[I64FromF64];
 				default:
 					throw new InternalError('Unsupported dynamic number conversion from $source to $target');
 			};
-			instructions = instructions.concat([
-				LocalGet(value),
-				I32Load(0),
-				I32Const(typeId(source)),
-				I32Eq,
-				If(null),
-				LocalGet(value),
-				load(source, WasmLayout.DYN_PAYLOAD_OFFSET)
-			]);
+			var ids = [for (member in WasmNumberBoxes.members(source)) typeId(member)];
+			for (index in 0...ids.length) {
+				instructions = instructions.concat([LocalGet(value), I32Load(0), I32Const(ids[index]), I32Eq]);
+				if (index > 0)
+					instructions.push(I32Or);
+			}
+			instructions = instructions.concat([If(null), LocalGet(value),
+				load(source, WasmLayout.DYN_PAYLOAD_OFFSET)]);
 			instructions = instructions.concat(convert);
 			if (single)
 				instructions.push(F32DemoteF64);

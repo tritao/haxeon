@@ -4748,7 +4748,8 @@ class IrGenerator {
 			return builder.call(IrGenericOwnerErasure.typeTestName(origin, kind == Exact), [input], Bool);
 		var tested = switch target {
 			case TInstance(NominalKind.Enum, name, _): Enum(name.name);
-			default: lowerType(target);
+			// A number type of a width tests as that width's runtime type, which its boxes have (ADR 0024 decision 5).
+			default: lowerArrayElement(target);
 		};
 		return builder.call(intrinsic, [input, builder.typeValue(tested)], Bool);
 	}

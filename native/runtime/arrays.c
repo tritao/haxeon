@@ -25,6 +25,40 @@ static bool realtime_implements( hl_type *object_type, hl_type *interface_type )
 	return false;
 }
 
+/* The bits and the signedness of an integer type, false for any other type: a byte or short kind is unsigned unless its
+   flavor says signed, an i32 signed unless its flavor says unsigned. */
+static bool realtime_integer_range( hl_type *type, int *bits, bool *is_signed ) {
+	switch( type->kind ) {
+	case HUI8: *bits = 8; *is_signed = type->value_kind == HL_VALUE_SIGNED; return true;
+	case HUI16: *bits = 16; *is_signed = type->value_kind == HL_VALUE_SIGNED; return true;
+	case HI32: *bits = 32; *is_signed = type->value_kind != HL_VALUE_UNSIGNED; return true;
+	case HI64: *bits = 64; *is_signed = true; return true;
+	default: return false;
+	}
+}
+
+/* Whether every value of the number type `from` is one of `to` (ADR 0024 decisions 2 and 5): an integer type holds
+   each integer type whose range it covers, Float each integer an Int holds and Float32, and Float32 only itself. */
+static bool realtime_number_widens( hl_type *from, hl_type *to ) {
+	int from_bits, to_bits;
+	bool from_signed, to_signed;
+	bool from_integer = realtime_integer_range(from, &from_bits, &from_signed);
+	if( realtime_integer_range(to, &to_bits, &to_signed) )
+		return from_integer && (to_signed ? from_bits < to_bits || (from_signed && from_bits == to_bits)
+			: !from_signed && from_bits <= to_bits);
+	if( to->kind == HF64 )
+		return from->kind == HF64 || from->kind == HF32 || (from_integer && realtime_number_widens(from, &hlt_i32));
+	if( to->kind == HF32 )
+		return from->kind == HF32;
+	return false;
+}
+
+static bool realtime_is_number( hl_type *type ) {
+	int bits;
+	bool is_signed;
+	return realtime_integer_range(type, &bits, &is_signed) || type->kind == HF32 || type->kind == HF64;
+}
+
 static bool realtime_is_of_type( vdynamic *value, hl_type *type ) {
 	if( value == NULL || type == NULL ) return false;
 	/* Interface values are HashLink virtual wrappers around the concrete object. */
@@ -34,25 +68,11 @@ static bool realtime_is_of_type( vdynamic *value, hl_type *type ) {
 	}
 	if( type->kind == HVIRTUAL )
 		return value->t->kind == HOBJ && realtime_implements(value->t, type);
-	/* A box of a sized integer is each number type its value widens to without loss (ADR 0024 decision 5): a byte or a
-	   short an Int and a Float, a UInt32 an Int64 and not an Int. */
-	switch( value->t->kind ) {
-	case HUI8: case HUI16:
-		if( type->kind == HI32 || type->kind == HF64 ) return true;
-		break;
-	case HI32:
-		if( hl_is_flavored(value->t) ) return type->kind == HI64;
-		break;
-	default: break;
-	}
-	if( hl_safe_cast(value->t, type) ) return true;
-	/* As in Haxe, an Int is a Float: every value of the smaller numeric types is one. Int64 is not. */
-	if( type->kind == HF64 )
-		switch( value->t->kind ) {
-		case HUI8: case HUI16: case HI32: case HF32: return true;
-		default: break;
-		}
-	return false;
+	/* A number box is each number type its own type widens to without loss: a boxed Int16 an Int16, an Int and a Float,
+	   a UInt32 a UInt32 and an Int64, not an Int. */
+	if( realtime_is_number(value->t) && realtime_is_number(type) )
+		return realtime_number_widens(value->t, type);
+	return hl_safe_cast(value->t, type);
 }
 
 HL_PRIM bool HL_NAME(__exception_matches)( vdynamic *value, hl_type *type ) {
@@ -88,15 +108,11 @@ HL_PRIM bool HL_NAME(__std_is_exact_type)(vdynamic *value, hl_type *type) {
 		return concrete != NULL && concrete->t == type;
 	}
 	if( value->t == type ) return true;
-	/* A box of a sized integer is exactly its own width, which no core type names. */
-	if( hl_is_flavored(value->t) ) return false;
-	/* A boxed scalar is exactly its kind, whichever type value of that kind names it. */
-	switch( type->kind ) {
-	case HUI8: case HUI16: case HI32: case HI64: case HF32: case HF64: case HBOOL:
-		return value->t->kind == type->kind;
-	default:
-		return false;
-	}
+	/* A boxed scalar is exactly its own type, whichever type value of it names it: a flavored width is not its kind's
+	   core type. */
+	if( realtime_is_number(type) || type->kind == HBOOL )
+		return hl_same_type(value->t, type);
+	return false;
 }
 DEFINE_PRIM(_BOOL,__std_is_exact_type,_DYN _TYPE);
 

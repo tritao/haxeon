@@ -22,6 +22,7 @@ import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmRefType;
 import compiler.backend.wasm.WasmTypes.WasmStorageType;
 import compiler.backend.wasm.WasmTypes.WasmSubtype;
+import compiler.backend.wasm.WasmNumberBoxes;
 import compiler.backend.wasm.WasmTypes.WasmTypeGroup;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 
@@ -425,10 +426,14 @@ class WasmGcTypePlan {
 			case F32: "f64";
 			case F64: "f64";
 			case TypeRef: "type-ref";
+			case I8 | U8 | I16 | U16 | U32: widthBoxKey(type);
 			default: throw new InternalError('No Wasm GC primitive box exists for $type');
 		};
 		return requireIndex(boxedPrimitiveTypeIndices, key, 'Missing Wasm GC box type "$key"');
 	}
+
+	static function widthBoxKey(width:IrType):String
+		return 'box-' + typeKey(width);
 
 	public static function typeKey(type:IrType):String {
 		return switch type {
@@ -681,6 +686,8 @@ class WasmGcTypePlan {
 		boxedPrimitiveTypeIndices.set("i64", reserveType());
 		boxedPrimitiveTypeIndices.set("f64", reserveType());
 		boxedPrimitiveTypeIndices.set("type-ref", reserveType());
+		for (width in WasmNumberBoxes.WIDTHS)
+			boxedPrimitiveTypeIndices.set(widthBoxKey(width), reserveType());
 		var mapNames:Map<String, Bool> = [];
 		for (native in program.natives) {
 			var mapName = mapNameFromNative(native.name);
@@ -814,13 +821,22 @@ class WasmGcTypePlan {
 			{key: "f64", type: F64},
 			{key: "type-ref", type: I32}
 		];
+		// The Int and Int64 boxes are open: a sized integer's box is a subtype of its family's (WasmNumberBoxes), so a
+		// reader of the family reads it, and a type test tells the width.
 		for (entry in boxedEntries)
 			setType(requireIndex(boxedPrimitiveTypeIndices, entry.key, 'Missing boxed primitive type "${entry.key}"'),
-				true, [],
+				entry.key != "i32" && entry.key != "i64", [],
 				Struct([{
 					type: Value(entry.type),
 					mutable: false
 				}]));
+		for (width in WasmNumberBoxes.WIDTHS) {
+			var family = WasmNumberBoxes.family(width);
+			setType(boxedPrimitiveType(width), true, [boxedPrimitiveType(family)], Struct([{
+				type: Value(family.match(I64) ? I64 : I32),
+				mutable: false
+			}]));
+		}
 	}
 
 	function defineGenericTypes():Void {
