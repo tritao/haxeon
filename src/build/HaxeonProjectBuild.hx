@@ -122,30 +122,30 @@ class HaxeonProjectBuild {
 			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target,
 				nativesFromHost ? NativeArtifactDemand.None : NativeArtifactDemand.Shared,
 				options.aheadOfTime == true, nativesFromHost, options.consoleProgram == true),
-			lowerStarted = Sys.time() * 1000.0,
-			_ = tools.WatchEvents.mark("plan"),
-			execution = PlanLowerer.lower(plan,
-				new LoweringContext(environment, {
-					project: project,
-					output: output,
-					compilerHome: home,
-					extraDefines: defines,
-					warnings: options.warnings,
-					selfHosted: options.selfHosted,
-					live: options.live,
-					session: session,
-					// Android packages build their own trees, publishing into jniLibs, as Gradle packages them.
-					nativeCache: buildTarget.isAndroid() ? null : NativeCache.root(home, environment),
-					developmentMetadata: options.developmentMetadata,
-					baseline: options.baseline,
-					// `--timings` asks for the compiler's reports too: the scripts that measure builds read them.
-					reportStyle: timingsEnabled ? shown.withVerbosity(Verbosity.Diagnostic) : shown,
-					checkOnly: scope == Check,
-					scriptModule: options.scriptModule,
-					webHost: webHost,
-					nativesFromHost: nativesFromHost,
-					api: options.api
-				}));
+			lowerStarted = Sys.time() * 1000.0;
+		tools.WatchEvents.mark("plan");
+		var execution = PlanLowerer.lower(plan,
+			new LoweringContext(environment, {
+				project: project,
+				output: output,
+				compilerHome: home,
+				extraDefines: defines,
+				warnings: options.warnings,
+				selfHosted: options.selfHosted,
+				live: options.live,
+				session: session,
+				// Android packages build their own trees, publishing into jniLibs, as Gradle packages them.
+				nativeCache: buildTarget.isAndroid() ? null : NativeCache.root(home, environment),
+				developmentMetadata: options.developmentMetadata,
+				baseline: options.baseline,
+				// `--timings` asks for the compiler's reports too: the scripts that measure builds read them.
+				reportStyle: timingsEnabled ? shown.withVerbosity(Verbosity.Diagnostic) : shown,
+				checkOnly: scope == Check,
+				scriptModule: options.scriptModule,
+				webHost: webHost,
+				nativesFromHost: nativesFromHost,
+				api: options.api
+			}));
 		switch scope {
 			case Full:
 			case CompilerOnly | Edit:
