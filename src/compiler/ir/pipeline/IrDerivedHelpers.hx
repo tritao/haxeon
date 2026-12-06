@@ -35,9 +35,13 @@ class IrDerivedHelpers extends IrFunctionPass {
 	/** What the space of the helpers' facts is named after the stage: the stage's own pass computes its own facts. */
 	static inline final HELPERS = ":helpers";
 
-	/** The helper `name`, which `make` makes, reading the declarations it is made of through the reader. */
-	public function make(name:String, make:IrFactReader->IrFunction):IrFunction
-		return IrFunctionStages.derived(stage, name, this, IrFunctionStages.FROM_NAME, stageMemos, builder, make);
+	/**
+	 * The helper `name`, which `make` makes, reading the declarations it is made of through the reader; with `input`, a rewrite of
+	 * the function of that version (`IrFunctionStages.derived`), else made from its name alone.
+	 */
+	public function make(name:String, make:IrFactReader->IrFunction, ?input:Int):IrFunction
+		return IrFunctionStages.derived(stage, name, this, input ?? IrFunctionStages.FROM_NAME, stageMemos, builder,
+			make);
 
 	override public function fact(kind:Int, key:String):Int {
 		var known = stageMemos;

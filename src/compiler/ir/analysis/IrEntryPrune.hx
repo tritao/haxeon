@@ -136,7 +136,11 @@ class IrEntryPrune {
 		var uninitialized:Map<String, Bool> = [];
 		if (initializers.length > 0) {
 			var named:Map<String, Bool> = [for (name in initializers) name => true],
-				scratch:Null<IrPassScratch> = null;
+				scratch:Null<IrPassScratch> = null,
+				trims = stageMemos == null ? null : new compiler.ir.pipeline.IrDerivedHelpers(STAGE, stageMemos),
+				readGlobals = walked.readGlobals;
+			if (trims != null)
+				trims.print = (_, global) -> readGlobals.exists(global) ? "read" : "";
 			var emptied:Map<String, Bool> = [];
 			for (index in 0...program.functions.length) {
 				var fn = program.functions[index];
@@ -144,7 +148,7 @@ class IrEntryPrune {
 					continue;
 				if (scratch == null)
 					scratch = new IrPassScratch();
-				var trimmed = withoutUnreadStores(fn, walked.readGlobals, scratch, uninitialized);
+				var trimmed = withoutUnreadStores(fn, readGlobals, scratch, uninitialized, trims);
 				if (trimmed != null) {
 					program.functions[index] = trimmed;
 					if (doesNothing(trimmed.encodedBody()))
@@ -181,24 +185,55 @@ class IrEntryPrune {
 	 * `fn` without its stores to statics `read` does not name whose value only rows that observe nothing compute
 	 * (`IrDeadPureValues.unobservableOpcode`), and without those rows once nothing else uses them; null when it has no such store.
 	 * The statics whose stores it removed join `removed`, but for a store of the zero value every global starts with: without it
-	 * the static holds what its initializer gives.
+	 * the static holds what its initializer gives. With `trims`, a session's, the rewrite is last build's when `fn` is the same
+	 * and each static it stores is read as it was then.
 	 */
 	static function withoutUnreadStores(fn:IrFunction, read:Map<String, Bool>, scratch:IrPassScratch,
-			removed:Map<String, Bool>):Null<IrFunction> {
-		var body = fn.encodedBody();
-		if (!hasUnreadStore(body, read, scratch))
+			removed:Map<String, Bool>, trims:Null<compiler.ir.pipeline.IrDerivedHelpers>):Null<IrFunction> {
+		var body = fn.encodedBody(), any = false;
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (unreadStore(body, row, read, scratch)) {
+					any = true;
+					if (!storesZero(body, row))
+						removed.set(body.symbol(row).name, true);
+				}
+				row = body.nextRow(row);
+			}
+		}
+		if (!any)
 			return null;
+		if (trims == null)
+			return trimmed(body, read, scratch);
+		return trims.make(fn.name, reader -> {
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					if (body.opcode(row) == IrOpcode.GlobalSet)
+						reader.read(STORED_GLOBAL, body.symbol(row).name);
+					row = body.nextRow(row);
+				}
+			}
+			return trimmed(body, read, scratch);
+		}, fn.version);
+	}
+
+	/** The fact a trimmed initializer reads, by static: whether the walk reached a read of it. */
+	static inline final STORED_GLOBAL = 0;
+
+	/** The stage the trimmed initializers are derived in (`IrDerivedHelpers`). */
+	static inline final STAGE = "entry-prune";
+
+	static function trimmed(body:IrBody, read:Map<String, Bool>, scratch:IrPassScratch):IrFunction {
 		// A copy: the function may be a cache's, and a copy's rows are its own to remove.
 		var edited = body.thaw();
 		for (block in 0...edited.blockCount()) {
 			var row = edited.firstRow(block);
 			while (row >= 0) {
 				var next = edited.nextRow(row);
-				if (unreadStore(edited, row, read, scratch)) {
-					if (!storesZero(edited, row))
-						removed.set(edited.symbol(row).name, true);
+				if (unreadStore(edited, row, read, scratch))
 					edited.removeRow(block, row);
-				}
 				row = next;
 			}
 		}
@@ -219,18 +254,6 @@ class IrEntryPrune {
 				value == 0 && 1 / value > 0;
 			default: false;
 		};
-	}
-
-	static function hasUnreadStore(body:IrBody, read:Map<String, Bool>, scratch:IrPassScratch):Bool {
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				if (unreadStore(body, row, read, scratch))
-					return true;
-				row = body.nextRow(row);
-			}
-		}
-		return false;
 	}
 
 	static function unreadStore(body:IrBody, row:Int, read:Map<String, Bool>, scratch:IrPassScratch):Bool
