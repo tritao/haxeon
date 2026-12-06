@@ -248,10 +248,31 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
      which makes the translation the identity and lets a mapping be read as it lies, waits until a measurement asks
      for it.
 
+   - *The retained form is the stored form.* Freezing a body that outlives the compile (`freeze(retained)`, what a
+     session keeps and a store writes) compacts it, as it does now: rows in block order, rows edits unlinked dropped,
+     operands as ends, so its integer columns are the codec's sections as they lie; a body the compile drops is frozen
+     as it is, unpacked. A retained body packs those
+     columns into one block, in section order, each on an 8-byte boundary, and each column is a span into it whose
+     owner is the block's start. The auxiliary column stays a block of its own, as bodies that differ only in it share
+     the rest (`withAux`).
+   - *Write is a copy, read is a copy and a pass.* Writing a frozen body copies its block's sections behind the header
+     and the section table; the sections that hold this process's ids (value types, anchors, positions, the auxiliary
+     fields by opcode) are written through the identity tables as now. Reading allocates the block, copies the sections
+     into it and translates the id sections in place: no builder, no row rebuilt.
+   - *Text stays out of the block* (above), and an edit thaws a frozen body into editable columns, one block each, as
+     it does now.
+   - *A body is packed where it is written.* A body is copied out of the builder's scratch columns when it is made
+     (`IrBodyBuilder.finish`, compaction) and when it is read: a body made to be frozen is copied into its block there.
+     Packing by copy at the freeze was measured and rejected: it saves the columns' slack, but the columns it copies
+     from become short free runs among long-lived blocks, and the allocator's slow path then takes longer to find room,
+     so every later build pays. Packing every body as it is made was rejected too: an edited body grows columns out of
+     its block, which its other columns keep alive.
+
    Order: (a) `IrColumn`, one block per column, gated on the self-compile's instructions and
-   the small-project VM measurement, since the accessors inline at a few thousand sites; (b) a frozen body packed into
-   one block; (c) the codec writes a block and reads one with the translation, measured against the read budget;
-   (d) a mapping, only if (c) misses it. (a) is done, on `Span` (ADR 0029).
+   the small-project VM measurement, since the accessors inline at a few thousand sites; (b) and (c) together: a frozen
+   body compacted and packed into one block, which the codec writes and reads as above, measured against the write and
+   read budgets (1.0 s and 0.43 s for the self-compile's bodies) and against the spans' owners, which cost 8 bytes a
+   column until bodies are packed; (d) a mapping, only if (c) misses the read budget. (a) is done, on `Span` (ADR 0029).
 
 Value types are not a way to keep the object form: an instruction's operands vary in number, so a struct per
 instruction still needs an operand pool, and types and symbols must be ids to be stored or compared, at which point a
