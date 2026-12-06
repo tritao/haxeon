@@ -8,6 +8,7 @@ import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.Ast.AstVisibility;
+import compiler.syntax.AstPredicates;
 
 /** The constructor a class exposes: its argument list, and the type parameters those arguments are written in. */
 typedef ProvidedConstructor = {
@@ -254,11 +255,13 @@ class ImplicitConstructors {
 			statements:Array<AstStatement> = [];
 		for (field in stored) {
 			var type:AstType = field.type == null ? InferredType : field.type;
+			// The constructor stores each argument, so it may keep a function it is given.
 			arguments.push({
 				optional: false,
 				name: field.name,
 				type: type,
 				span: field.span,
+				metadata: [{name: AstPredicates.ESCAPING_METADATA, arguments: [], span: field.span}],
 				defaultValue: field.initializer,
 				defaultValueSpan: field.initializer == null
 					? null : compiler.syntax.Parser.expressionSpan(field.initializer)

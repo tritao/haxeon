@@ -256,8 +256,10 @@ standard library. This ADR avoids that cost three ways:
    - An object made in a call and never let out of it cannot hold a borrowed closure: storing one in its field counts as
      keeping it. The interfaces above work around that. Accepting such fields would need the object's own escape to be
      inferred within the body (item 6), and is not planned, frame-allocated closures being given up.
-   - Holes in the check: an enum constructor or memberwise constructor taken as a function value stores its argument;
-     a nested function type compares its marks exactly rather than by variance.
+   - A hole in the check: a nested function type compares its marks exactly rather than by variance. Constructors were
+     the other: an enum case taken as a function value and a struct's memberwise constructor store their arguments, and
+     now mark them escaping, so a borrowed closure passed to either is `E1034`, and a case does not stand for a function
+     type that promises not to keep its argument.
    - The API documentation model does not show the mark yet.
 3. **Item 2:** superseded by runtime freeing (COLLECTOR_PLAN O4). The allocator interface, `hl_gc_free_block` and the
    verify mode are in the fork.

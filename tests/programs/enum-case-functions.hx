@@ -1,6 +1,6 @@
 // A case with a payload named without a call is its constructor as a function, as in Haxe: qualified, bare where a function
 // returning its enum is expected, or bare as the one case of that name in sight. A generic enum's takes its type arguments
-// from the expected function type.
+// from the expected function type. A case keeps its payload, so as a function it may keep a function it is given.
 enum Shape {
 	Circle(radius:Float);
 	Rect(width:Float, height:Float);
@@ -12,7 +12,19 @@ enum Box<T> {
 	Empty;
 }
 
+enum Task {
+	Run(step:() -> Int);
+}
+
 typedef Figure = Shape;
+
+function schedule(make:(@:escaping step:() -> Int) -> Task):Task
+	return make(() -> 9);
+
+function result(task:Task):Int
+	return switch task {
+		case Run(step): step();
+	}
 
 function area(shape:Shape):Float
 	return switch shape {
@@ -45,5 +57,8 @@ function main():Int {
 		default:
 			return 6;
 	}
+	var run = Task.Run;
+	if (result(run(() -> 8)) != 8 || result(schedule(Run)) != 9)
+		return 7;
 	return 42;
 }

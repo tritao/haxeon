@@ -109,6 +109,24 @@ class EscapingClosuresMain {
 			"E1003", "interface");
 		accept(contract + " class Impl implements Runner { public function new() {}"
 			+ " public function run(task:() -> Void):Void task(); public function keep(task:() -> Void):Void task(); }");
+		// A constructor keeps what it is given. Called, its argument is kept; taken as a function value, it is a function that
+		// keeps its argument, which a function type promising not to does not stand for.
+		var holder = "enum Holder { Handler(f:() -> Int); }";
+		reject(holder + " function hold(run:() -> Int):Holder return Handler(run);", "E1034", "\"run\"");
+		accept(holder + " function hold(@:escaping run:() -> Int):Holder return Handler(run);");
+		accept(holder + " function make():Holder { var handler = Holder.Handler; return handler(() -> 1); }");
+		reject(holder + " function make(run:() -> Int):Holder { var handler = Holder.Handler; return handler(run); }",
+			"E1034", "\"run\"");
+		reject(holder + " function apply(make:(f:() -> Int) -> Holder):Holder return make(() -> 1);"
+			+ " function use():Holder return apply(Holder.Handler);", "E1009", "@:escaping");
+		accept(holder + " function apply(make:(@:escaping f:() -> Int) -> Holder):Holder return make(() -> 1);"
+			+ " function use():Holder return apply(Holder.Handler);");
+		var record = "struct Record { public var run:() -> Int; }";
+		reject(record + " function hold(run:() -> Int):Record return new Record(run);", "E1034", "\"run\"");
+		reject(record + " function hold(run:() -> Int):Record return new Record(run: run);", "E1034", "\"run\"");
+		reject(record + " function swap(record:Record, run:() -> Int):Record return record.with(run: run);", "E1034",
+			"\"run\"");
+		accept(record + " function hold(@:escaping run:() -> Int):Record return new Record(run);");
 		Sys.println("PASS: E1034 names each closure parameter a body keeps, with a fix, and @:escaping is part of the function type");
 	}
 

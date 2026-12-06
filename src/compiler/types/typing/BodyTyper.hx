@@ -3176,12 +3176,14 @@ class BodyTyper implements BodyTyping {
 			passed:Array<AstExpression> = [];
 		for (position in 0...enumCase.params.length) {
 			var local = new TemporaryLocal("__haxeon_payload" + position);
+			// The case keeps its payload, so the function may keep each argument.
 			arguments.push({
 				name: local.name,
 				type: InferredType,
 				span: span,
 				optional: enumCase.params[position].optional,
-				local: local
+				local: local,
+				metadata: [{name: AstPredicates.ESCAPING_METADATA, arguments: [], span: span}]
 			});
 			passed.push(TemporaryVariable(local, span));
 		}
