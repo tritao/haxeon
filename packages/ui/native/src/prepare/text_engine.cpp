@@ -259,12 +259,24 @@ skb_font_handle_t load_system_font(skb_font_collection_t *fonts, const std::stri
     return handle;
 }
 
+/* Read once: append_render_glyph asks for every glyph it paints, and the CRT's getenv takes a lock and scans the whole
+ * environment each time. Read per glyph it was over a quarter of the editor's frame time on Windows. */
+bool debug_glyphs() {
+    static const bool enabled = std::getenv("NKUI_DEBUG_GLYPHS") != nullptr;
+    return enabled;
+}
+
+bool trace_ascii_edit() {
+    static const bool enabled = std::getenv("NKUI_TRACE_ASCII_EDIT") != nullptr;
+    return enabled;
+}
+
 bool system_font_fallback(skb_font_collection_t *font_collection, const char *, uint8_t script,
                           uint8_t font_family, void *context) {
     auto &state = *static_cast<SystemFontFallbackState *>(context);
     const uint32_t script_tag = skb_script_to_iso15924_tag(script);
     const bool emoji = font_family == SKB_FONT_FAMILY_EMOJI;
-    if (std::getenv("NKUI_DEBUG_GLYPHS"))
+    if (debug_glyphs())
         std::fprintf(stderr, "fallback request %c%c%c%c family=%u\n",
                      static_cast<char>(script_tag >> 24), static_cast<char>(script_tag >> 16),
                      static_cast<char>(script_tag >> 8), static_cast<char>(script_tag),
@@ -284,7 +296,7 @@ bool system_font_fallback(skb_font_collection_t *font_collection, const char *, 
                 continue;
             if (load_system_font(font_collection, font.path, font_family, state)) {
                 added = true;
-                if (std::getenv("NKUI_DEBUG_GLYPHS"))
+                if (debug_glyphs())
                     std::fprintf(stderr, "fallback font %s color=%u\n", font.path.c_str(),
                                  font.color ? 1u : 0u);
                 // Family-only candidates, used by the Windows registry adapter,
@@ -501,7 +513,7 @@ bool append_render_glyph(const skb_layout_render_glyph_t *glyph, void *context) 
         if (x + glyph->advance_x + slack < render.window.min_x || x - slack > render.window.max_x)
             return true;
     }
-    if (std::getenv("NKUI_DEBUG_GLYPHS")) {
+    if (debug_glyphs()) {
         const uint32_t script = skb_script_to_iso15924_tag(glyph->script);
         std::fprintf(
             stderr, "glyph %c%c%c%c size=%.1f font=%u gid=%u range=%d..%d cp=%x offset=%.1f,%.1f\n",
@@ -1161,7 +1173,7 @@ bool TextEngine::edit_utf8(int32_t start, int32_t end, const char *replacement,
                                                     current->suffix_tops[index + 1]);
         ++state_->incremental_ascii_edits;
         ++state_->layout_builds;
-        if (std::getenv("NKUI_TRACE_ASCII_EDIT"))
+        if (trace_ascii_edit())
             std::fprintf(stderr, "nkui edit: reused ASCII shaping, %d codepoints, %d rows\n",
                          skb_layout_get_text_count(current->layout.get()), line_count);
         if (result)
@@ -1169,7 +1181,7 @@ bool TextEngine::edit_utf8(int32_t start, int32_t end, const char *replacement,
         return true;
     }
     ++state_->edit_layout_fallbacks;
-    if (std::getenv("NKUI_TRACE_ASCII_EDIT"))
+    if (trace_ascii_edit())
         std::fprintf(stderr, "nkui edit: full-layout fallback\n");
     if (!layout_utf8(edited.c_str(), current->width, current->options, result))
         return false;
@@ -1559,7 +1571,7 @@ bool TextEngine::prepare_glyphs_internal(TextLayoutId id, float origin_x, float 
         !skb_layout_prepare_glyphs_range(retained->layout.get(), lines, state_->atlas, state_->temporary,
                                          state_->rasterizer, pixel_scale, raster_mode(mode)))
         return false;
-    if (std::getenv("NKUI_DEBUG_GLYPHS") && retained->options.font_size == 18.0f) {
+    if (debug_glyphs() && retained->options.font_size == 18.0f) {
         const int32_t count = skb_layout_get_text_count(retained->layout.get());
         std::fprintf(stderr, "text properties:");
         for (int32_t i = 0; i < count; ++i) {
