@@ -127,11 +127,17 @@ function shadedScenario(verify:Bool):Void {
 	ui.dispose();
 }
 
+// Shapes text with NativeKit UI's fonts; a Wasm test run has no native libraries.
+#if !wasm
 /** A style binding restyles its node in place, running no body for what it reads. */
 @:test function styleBindingsRestyleInPlace():Void shadedScenario(false);
+#end
 
+// Shapes text with NativeKit UI's fonts; a Wasm test run has no native libraries.
+#if !wasm
 /** The frames a style binding edits in place equal full ones. */
 @:test function styleBindingFramesMatchFullOnes():Void shadedScenario(true);
+#end
 
 /** A component that, once built, writes what its binding reads from `afterBuild`, as a widget syncing its state does. */
 @:access(haxeon.ui.core.ViewRoot) class SyncedBox implements View {
@@ -154,6 +160,8 @@ function shadedScenario(verify:Bool):Void {
 	}
 }
 
+// Shapes text with NativeKit UI's fonts; a Wasm test run has no native libraries.
+#if !wasm
 /** A write to what a binding reads, made once the build is laid out, shows in the frame being submitted. */
 @:test function bindingWrittenAfterBuildShowsInTheSameFrame():Void {
 	var fonts = FontCollection.create();
@@ -164,6 +172,7 @@ function shadedScenario(verify:Bool):Void {
 	Expect.equal(shadeOf(SyncedBox.box), 0.9);
 	ui.dispose();
 }
+#end
 
 /** A component whose binding styles its own root, which its caller sizes through a modifier. */
 @:access(haxeon.ui.core.ViewRoot) class BoundRoot implements View {
@@ -200,6 +209,8 @@ function shadedScenario(verify:Bool):Void {
 	}
 }
 
+// Shapes text with NativeKit UI's fonts; a Wasm test run has no native libraries.
+#if !wasm
 /**
  * A binding on a component's root restyles it under its caller's modifier: the modifier's width stays, and the change is
  * the body's own, not a caller's edit of the root.
@@ -221,6 +232,7 @@ function shadedScenario(verify:Bool):Void {
 	ui.submit(view, frame);
 	ui.dispose();
 }
+#end
 
 /**
  * A box, shown when `shown` is set, whose binding follows what its pointer-enter handler writes, as the scrollbar's
@@ -251,6 +263,8 @@ function shadedScenario(verify:Bool):Void {
 	}
 }
 
+// Shapes text with NativeKit UI's fonts; a Wasm test run has no native libraries.
+#if !wasm
 /**
  * A node a frame puts under a resting pointer gets its hover enter once the frame is laid out; what the handler writes
  * for a binding to read settles before the frame is painted, so the frame shows it and equals a full build.
@@ -275,3 +289,4 @@ function shadedScenario(verify:Bool):Void {
 	Expect.equal(mismatches.join("\n"), "");
 	ui.dispose();
 }
+#end

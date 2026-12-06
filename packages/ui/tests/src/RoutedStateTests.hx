@@ -29,6 +29,8 @@ import std.test.Expect;
 	}
 }
 
+// Shapes text with NativeKit UI's fonts; a Wasm test run has no native libraries.
+#if !wasm
 /**
  * Routing gives a node its routed states whether or not it is styled, and a node built anew starts from them: a focused
  * node built again stays focused, and equals a full build of it.
@@ -54,3 +56,4 @@ import std.test.Expect;
 	Expect.equal(mismatches.join("\n"), "");
 	ui.dispose();
 }
+#end
