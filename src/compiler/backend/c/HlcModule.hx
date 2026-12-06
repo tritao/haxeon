@@ -8,7 +8,6 @@ import compiler.hl.incremental.HlSymbolTable;
 import compiler.ir.model.Ir.IrObject;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrBodyBuilder;
 
 /** One generated C file: its path in the output directory and its text. */
 typedef HlcFile = {
@@ -410,7 +409,6 @@ class HlcModule {
 	/** Lowers every function of the program and writes the files. */
 	public function emit():Array<HlcFile> {
 		var lowering = new HlcFunctionLower(this),
-			builder = new IrBodyBuilder(),
 			files:Map<String, StringBuf> = [],
 			fileOrder:Array<String> = [];
 		var functions = [for (fn in program.functions) if (slots.exists(fn.name) && !native[slots.get(fn.name)]) fn];

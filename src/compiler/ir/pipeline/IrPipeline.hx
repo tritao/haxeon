@@ -412,8 +412,7 @@ class IrPipeline {
 	 * identity from build to build.
 	 */
 	static function exportedFunctions(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
-		var exported = [for (name in context.exportedFunctions) name => true],
-			builder = context.passScratch.bodyBuilder;
+		var exported = [for (name in context.exportedFunctions) name => true];
 		function exposed(fn:IrFunction):IrFunction {
 			var body = fn.encodedBody().withRetention(Expose);
 			return body.frozen ? IrFunction.ofBody(body) : IrFunction.ofOwnedBody(body);

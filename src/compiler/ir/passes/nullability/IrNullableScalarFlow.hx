@@ -267,7 +267,6 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			}
 		}
 		var analysis = new IrBodyNullableScalars(scratch, chosen, shapes, needs, this),
-			builder = scratch.bodyBuilder,
 			changed = true;
 		while (changed) {
 			changed = false;

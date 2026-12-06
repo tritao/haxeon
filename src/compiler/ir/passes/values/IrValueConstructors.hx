@@ -88,7 +88,6 @@ class IrValueConstructors extends IrFunctionPass {
 	}
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
-		var builder = scratch.bodyBuilder;
 		var objects = IrProgramIndex.of(program).objectsByName();
 		// Callees are frozen, or copies: the functions they were made from are edited in place below.
 		var constructors:Map<String, IrBody> = [],

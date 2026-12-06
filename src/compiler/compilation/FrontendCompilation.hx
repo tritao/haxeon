@@ -1177,9 +1177,7 @@ class FrontendCompilation {
 			indexSemantics = build.indexSemantics,
 			lowerToIr = build.lowerToIr,
 			generation = context.state.irGeneration,
-			releasesBodies = context.options.keepSession && !indexSemantics,
-			// One builder encodes every body, so its columns grow once rather than for each function.
-			bodies = new compiler.ir.model.IrBodyBuilder();
+			releasesBodies = context.options.keepSession && !indexSemantics;
 		var touchedModules:Map<String, Bool> = [],
 			typedByName:Map<String, compiler.types.TypedAst.TypedFunction> = [],
 			generatedFunctions:Map<String, Bool> = [],

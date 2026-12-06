@@ -71,10 +71,6 @@ class IrEnumRuntimeTypes {
 				seen.set(name, true);
 				names.push(name);
 			}
-		function value(value:IrValue):Bool {
-			visit(value.type, note);
-			return false;
-		}
 		switch fn.kind {
 			case ClosureAdapter(source, target):
 				descriptor(source, note);
