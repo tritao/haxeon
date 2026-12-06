@@ -774,6 +774,10 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		return body;
 	}
 
+	/**
+	 * `value` as a Dynamic. A sized number (an array element's type, held in its compute type) boxes at its width, in its
+	 * family's layout (WasmNumberBoxes): a UInt32's value zero-extended, a Float32's widened.
+	 */
 	public function toDynamic(value:IrValue, destination:Int, valueLocal:Int):WasmLoweringResult {
 		switch value.type {
 			case EnumTag(name):
@@ -785,7 +789,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			default:
 		}
 		var boxed = switch value.type {
-			case I32, Bool, I64, F32, F64, TypeRef, RawPtr,
+			case I32, Bool, I64, F32, F64, I8, U8, I16, U16, U32, U64, TypeRef, RawPtr,
 				Abstract("native_callback"): plan.boxedPrimitiveType(value.type);
 			default: null;
 		};
@@ -815,8 +819,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 					LocalSet(destination),
 					End
 				];
-			// A Float32 is a Float once it is Dynamic (ADR 0024).
 			case F32: [LocalGet(valueLocal), F64PromoteF32, StructNew(boxed), LocalSet(destination)];
+			case U32: [LocalGet(valueLocal), I64ExtendI32U, StructNew(boxed), LocalSet(destination)];
 			default: [LocalGet(valueLocal), StructNew(boxed), LocalSet(destination)];
 		};
 	}
@@ -1062,7 +1066,49 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		instructions.push(End);
 		for (_ in boxedTypes)
 			instructions.push(End);
-		return instructions;
+		return highUnsignedEqual(output, leftLocal, rightLocal, instructions);
+	}
+
+	/**
+	 * `equal`, which sets `output` to whether two Dynamic values are equal, unless one is a UInt64 box past the Int64 range:
+	 * that one equals only a UInt64 of its bits or a Float of its value (WasmNumberBoxes).
+	 */
+	function highUnsignedEqual(output:Int, leftLocal:Int, rightLocal:Int,
+			equal:Array<WasmInstruction>):Array<WasmInstruction> {
+		var unsigned = plan.boxedPrimitiveType(U64), float = plan.boxedPrimitiveType(F64), bits = allocateLocal(I64);
+		function payload(local:Int, box:Int):Array<WasmInstruction>
+			return [LocalGet(local), RefCast({nullable: false, heap: Type(box)}), StructGet(box, 0)];
+		function when(high:Int, other:Int, otherwise:Array<WasmInstruction>):Array<WasmInstruction>
+			return [LocalGet(high), RefTest({nullable: false, heap: Type(unsigned)}), If(I32)].concat(payload(high,
+				unsigned)).concat([
+					LocalTee(bits),
+					I64Const(0),
+					I64LtS,
+					Else,
+					I32Const(0),
+					End,
+					If(null),
+					LocalGet(other),
+					RefTest({nullable: false, heap: Type(unsigned)}),
+					If(null),
+					LocalGet(bits)
+				])
+				.concat(payload(other, unsigned))
+				.concat([
+					I64Eq,
+					LocalSet(output),
+					Else,
+					LocalGet(other),
+					RefTest({nullable: false, heap: Type(float)}),
+					If(I32),
+					LocalGet(bits),
+					F64ConvertI64U
+				])
+				.concat(payload(other, float))
+				.concat([F64Eq, Else, I32Const(0), End, LocalSet(output), End, Else])
+				.concat(otherwise)
+				.concat([End]);
+		return when(leftLocal, rightLocal, when(rightLocal, leftLocal, equal));
 	}
 
 	/**
@@ -1199,13 +1245,15 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			LocalSet(outputLocal),
 			Else
 		];
-		var primitiveTypes:Array<IrType> = [IrType.F64, IrType.I32, IrType.Bool, IrType.I64];
+		// A UInt64's box converts as unsigned, before the Int64 family's test takes it.
+		var primitiveTypes:Array<IrType> = [IrType.F64, IrType.I32, IrType.Bool, IrType.U64, IrType.I64];
 		for (type in primitiveTypes) {
 			var box = plan.boxedPrimitiveType(type),
 				unbox:Array<WasmInstruction> = switch type {
 					case F64: [StructGet(box, 0)];
 					case I32, Bool: [StructGet(box, 0), F64ConvertI32S];
 					case I64: [StructGet(box, 0), F64ConvertI64S];
+					case U64: [StructGet(box, 0), F64ConvertI64U];
 					default: throw new InternalError('Unsupported Wasm GC dynamic Float conversion from $type');
 				};
 			instructions = instructions.concat([
@@ -1861,10 +1909,12 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		return body;
 	}
 
+	/** The text of an Int64 family box (WasmNumberBoxes): a UInt64's unsigned, any other's signed. */
 	function dynamicInt64String(valueLocal:Int, outputLocal:Int):Array<WasmInstruction> {
-		var boxType = plan.boxedPrimitiveType(I64),
-			value = allocateLocal(I64),
-			body:Array<WasmInstruction> = [
+		var body:Array<WasmInstruction> = [];
+		for (type in ([U64, I64]:Array<IrType>)) {
+			var boxType = plan.boxedPrimitiveType(type), value = allocateLocal(I64);
+			body = body.concat([
 				LocalGet(valueLocal),
 				RefTest({nullable: false, heap: Type(boxType)}),
 				If(null),
@@ -1872,10 +1922,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				RefCast({nullable: false, heap: Type(boxType)}),
 				StructGet(boxType, 0),
 				LocalSet(value)
-			];
-		body = body.concat(int64String(value, outputLocal));
-		body.push(End);
-		return body;
+			]).concat(int64String(value, outputLocal, type.match(U64))).concat([Else]);
+		}
+		return body.concat([End, End]);
 	}
 
 	function integerString(valueLocal:Int, boxType:Int, outputLocal:Int):Array<WasmInstruction> {
@@ -1888,8 +1937,11 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		].concat(integerValueString(value, outputLocal));
 	}
 
-	/** Int64 decimal text, as `%lld` prints it; digits are taken from the negative-safe remainder. */
-	function int64String(valueLocal:Int, outputLocal:Int):Array<WasmInstruction> {
+	/**
+	 * Int64 decimal text, as `%lld` prints it; digits are taken from the negative-safe remainder. An `unsigned` value's bits
+	 * print as `%llu` does.
+	 */
+	function int64String(valueLocal:Int, outputLocal:Int, unsigned = false):Array<WasmInstruction> {
 		var value = allocateLocal(I64),
 			negative = allocateLocal(I32),
 			position = allocateLocal(I32),
@@ -1899,11 +1951,12 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		function putCharacter(character:Array<WasmInstruction>):Array<WasmInstruction>
 			return [LocalGet(storage), LocalGet(position)].concat(character)
 				.concat([ArraySet(byteArray), LocalGet(position), I32Const(1), I32Sub, LocalSet(position)]);
-		var body:Array<WasmInstruction> = [
+		var body:Array<WasmInstruction> = (unsigned ? [LocalGet(valueLocal), LocalSet(value), I32Const(0)] : [
 			LocalGet(valueLocal),
 			LocalTee(value),
 			I64Const(0),
-			I64LtS,
+			I64LtS
+		]).concat([
 			LocalSet(negative),
 			I32Const(20),
 			ArrayNewDefault(byteArray),
@@ -1913,13 +1966,13 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			LocalGet(value),
 			I64Eqz,
 			If(null)
-		];
+		]);
 		body = body.concat(putCharacter([I32Const(48)]));
 		body = body.concat([Else, Block(null), Loop(null), LocalGet(value), I64Eqz, BrIf(1)]);
 		body = body.concat([
 			LocalGet(value),
 			I64Const(10),
-			I64RemS,
+			unsigned ? I64RemU : I64RemS,
 			I32WrapI64,
 			LocalTee(digit),
 			I32Const(0),
@@ -1935,7 +1988,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		body = body.concat([
 			LocalGet(value),
 			I64Const(10),
-			I64DivS,
+			unsigned ? I64DivU : I64DivS,
 			LocalSet(value),
 			Br(0),
 			End,
@@ -2479,15 +2532,13 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	}
 
 	function virtualResult(output:IrValue, sourceType:IrType, destination:Int):Array<WasmInstruction> {
-		// A sized result is returned in its compute type; a UInt32 one boxes as the Int64 that holds it.
-		var widen:Array<WasmInstruction> = [];
-		if (sourceType.match(U32) && output.type.match(Dyn)) {
-			widen = [I64ExtendI32U];
-			sourceType = I64;
+		// A sized result is returned in its compute type, and boxes at its width.
+		if (IrTypeTools.isIntegerStorage(sourceType) && output.type.match(Dyn)) {
+			var held = allocateLocal(valueType(IrTypeTools.valueType(sourceType)));
+			return [LocalSet(held)].concat(requireHandled(toDynamic(new IrValue(-1, "virtual-result", sourceType),
+				destination, held)));
 		}
 		sourceType = IrTypeTools.valueType(sourceType);
-		if (widen.length > 0)
-			return widen.concat(virtualResult(output, sourceType, destination));
 		if (WasmGcTypePlan.typeKey(output.type) == WasmGcTypePlan.typeKey(sourceType))
 			return [LocalSet(destination)];
 		var sourceValue = new IrValue(-1, "virtual-result", sourceType),
@@ -2754,18 +2805,13 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				throw new InternalError("Invalid Wasm GC Std.int(Float) signature");
 			return [LocalGet(argumentLocals[0]), I32FromF64, LocalSet(outputLocal)];
 		}
-		// A sized integer held in an Int, as a Dynamic (`IrInstructions.toDynSized`): a box of its compute type, or for a UInt32
-		// the Int64 that holds its value. A box of each width waits for type tests that can name one (ADR 0024 step 6).
-		if (StringTools.startsWith(name, IrInstructions.SIZED_BOX_PREFIX)) {
-			if (arguments.length != 1 || argumentLocals.length != 1 || !arguments[0].type.match(I32))
+		// A sized integer held in its compute type, as a Dynamic (`IrInstructions.toDynSized`): a box of its width.
+		var width = IrInstructions.sizedBoxWidth(name);
+		if (width != null) {
+			if (arguments.length != 1 || argumentLocals.length != 1
+				|| !IrTypeIdentity.same(arguments[0].type, IrTypeTools.valueType(width)))
 				throw new InternalError('Invalid Wasm GC $name signature');
-			// The box of the width, a subtype of its family's box (WasmNumberBoxes): a UInt32's value zero-extended.
-			var width = WasmNumberBoxes.WIDTHS[[for (kind in ["i8", "u8", "i16", "u16", "u32"])
-				IrInstructions.SIZED_BOX_PREFIX + kind].indexOf(name)];
-			return [LocalGet(argumentLocals[0])].concat(width.match(U32) ? [I64ExtendI32U] : []).concat([
-				StructNew(plan.boxedPrimitiveType(width)),
-				LocalSet(outputLocal)
-			]);
+			return toDynamic(new IrValue(-1, name, width), outputLocal, argumentLocals[0]);
 		}
 		if (name == "__std_int_dynamic") {
 			if ((switch (output.type) {

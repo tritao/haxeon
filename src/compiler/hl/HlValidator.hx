@@ -42,7 +42,7 @@ class HlValidator {
 					}
 				case Flavored(kind, value):
 					if (!((kind == HlType.Ui8 || kind == HlType.Ui16) && value == HlValueKind.Signed)
-						&& !(kind == HlType.I32 && value == HlValueKind.Unsigned))
+						&& !((kind == HlType.I32 || kind == HlType.I64) && value == HlValueKind.Unsigned))
 						throw new InternalError('Invalid flavored HashLink type $kind ($value)');
 				case Simple(kind):
 					if (kind == HlType.Ref || kind == HlType.Null || kind == HlType.Packed || kind == HlType.EnumTag)

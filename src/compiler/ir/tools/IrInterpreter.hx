@@ -613,7 +613,8 @@ class IrInterpreter {
 					&& !(arguments[0] is String)
 					&& !Reflect.isFunction(arguments[0]);
 			// Sized boxes hold their value: a byte or short is the Int its register holds, a UInt32 the Int64 of its bits.
-			case "__box_sized_i8" | "__box_sized_u8" | "__box_sized_i16" | "__box_sized_u16": arguments[0];
+			case "__box_sized_i8" | "__box_sized_u8" | "__box_sized_i16" | "__box_sized_u16"
+				| "__box_sized_u64": arguments[0];
 			case "__box_sized_u32": haxe.Int64.make(0, arguments[0]);
 			default: throw 'IR interpreter cannot execute native "$name"';
 		};

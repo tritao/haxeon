@@ -23,33 +23,47 @@ interface IrInstructionBuilder {
 
 /** The sequences of `IrInstructionBuilder` instructions both builders emit. */
 class IrInstructions {
-	/** The runtime function that boxes a sized integer held in an Int: `__box_sized_<kind>` (`IrArrayNatives.kindOf`). */
+	/**
+	 * The runtime function that boxes a sized integer held in its compute type: `__box_sized_<kind>`
+	 * (`IrArrayNatives.kindOf`).
+	 */
 	public static inline final SIZED_BOX_PREFIX = "__box_sized_";
 
-	/** Every sized box function, which a program that boxes any one declares. */
-	public static final SIZED_BOXES = [for (kind in ["i8", "u8", "i16", "u16", "u32"]) SIZED_BOX_PREFIX + kind];
+	/** The sized integers boxed by a runtime function of their own, each taking its compute type. */
+	public static final SIZED_BOX_WIDTHS:Array<IrType> = [I8, U8, I16, U16, U32, U64];
+
+	/** The runtime function that boxes the sized integer type `width`. */
+	public static function sizedBoxName(width:IrType):String
+		return SIZED_BOX_PREFIX + IrArrayNatives.kindOf(width);
+
+	/** The sized integer type the runtime function `name` boxes, or null for any other name. */
+	public static function sizedBoxWidth(name:String):Null<IrType> {
+		for (width in SIZED_BOX_WIDTHS)
+			if (sizedBoxName(width) == name)
+				return width;
+		return null;
+	}
 
 	/** Declares the sized box functions in `natives`, for code that calls one (`toDynSized`). */
 	public static function declareSizedBoxes(natives:Array<IrNative>):Void
-		for (name in SIZED_BOXES)
+		for (width in SIZED_BOX_WIDTHS) {
+			var name = sizedBoxName(width);
 			if (!Lambda.exists(natives, native -> native.name == name))
 				natives.push({
 					name: name,
 					library: "haxeon_runtime",
 					symbol: name,
-					arguments: [I32],
+					arguments: [IrTypeTools.valueType(width)],
 					result: Dyn
 				});
+		}
 
 	/**
 	 * `value`, held in the compute type of the sized type `width` (an array element's, a field's or a result's), as a
-	 * Dynamic: a box of its width (ADR 0024 decision 5), which compares, converts and prints as its value. A `UInt64` still
-	 * boxes as the Int64 that holds its bits, and any other type as itself.
+	 * Dynamic: a box of its width (ADR 0024 decision 5), which compares, converts and prints as its value. Any other type
+	 * boxes as itself.
 	 */
 	public static function toDynSized(builder:IrInstructionBuilder, value:IrValue, width:IrType):IrValue
-		return switch width {
-			case I8 | U8 | I16 | U16 | U32 if (value.type.match(I32)):
-				builder.call(SIZED_BOX_PREFIX + IrArrayNatives.kindOf(width), [value], Dyn);
-			default: builder.toDyn(value);
-		};
+		return IrTypeTools.isIntegerStorage(width) && IrTypeIdentity.same(value.type, IrTypeTools.valueType(width))
+			? builder.call(sizedBoxName(width), [value], Dyn) : builder.toDyn(value);
 }

@@ -32,7 +32,7 @@ static bool realtime_integer_range( hl_type *type, int *bits, bool *is_signed ) 
 	case HUI8: *bits = 8; *is_signed = type->value_kind == HL_VALUE_SIGNED; return true;
 	case HUI16: *bits = 16; *is_signed = type->value_kind == HL_VALUE_SIGNED; return true;
 	case HI32: *bits = 32; *is_signed = type->value_kind != HL_VALUE_UNSIGNED; return true;
-	case HI64: *bits = 64; *is_signed = true; return true;
+	case HI64: *bits = 64; *is_signed = type->value_kind != HL_VALUE_UNSIGNED; return true;
 	default: return false;
 	}
 }
@@ -166,14 +166,14 @@ DEFINE_PRIM(_ARR,__array_alloc_f32,_I32);
 
 /* A sized integer's array keeps elements at its width (ADR 0024 decision 7), and a sized integer boxes with its width
    (decision 5): one runtime type per width serves both. HashLink has no signed 8- or 16-bit type and no unsigned 32- or
-   64-bit one: those are of the kind of their width, the signed and the 32-bit unsigned flavored, so a box or an element
-   read through Dynamic gives the value its bits hold. */
+   64-bit one: those are of the kind of their width, flavored, so a box or an element read through Dynamic gives the
+   value its bits hold. */
 static hl_type realtime_i8_type = { .kind = HUI8, .value_kind = HL_VALUE_SIGNED };
 static hl_type realtime_u8_type = { .kind = HUI8 };
 static hl_type realtime_i16_type = { .kind = HUI16, .value_kind = HL_VALUE_SIGNED };
 static hl_type realtime_u16_type = { .kind = HUI16 };
 static hl_type realtime_u32_type = { .kind = HI32, .value_kind = HL_VALUE_UNSIGNED };
-static hl_type realtime_u64_type = { .kind = HI64 };
+static hl_type realtime_u64_type = { .kind = HI64, .value_kind = HL_VALUE_UNSIGNED };
 
 /* A sized integer, held in an Int, as a Dynamic: a box of its width's type. */
 #define REALTIME_SIZED_BOX(kind, storage) \
@@ -187,6 +187,12 @@ REALTIME_SIZED_BOX(u8, unsigned char)
 REALTIME_SIZED_BOX(i16, unsigned short)
 REALTIME_SIZED_BOX(u16, unsigned short)
 REALTIME_SIZED_BOX(u32, int)
+
+/* A UInt64, held in an Int64, as a Dynamic. */
+HL_PRIM vdynamic *HL_NAME(__box_sized_u64)( int64 value ) {
+	return hl_make_dyn(&value, &realtime_u64_type);
+}
+DEFINE_PRIM(_DYN,__box_sized_u64,_I64);
 
 /* The element type a sized integer's array is checked against when a Dynamic value is cast to it: the type its arrays are
    allocated with, which no bytecode type names. */
@@ -210,18 +216,11 @@ static bool realtime_is_sized_integer(hl_type *elementType) {
 		|| elementType == &realtime_u16_type || elementType == &realtime_u32_type || elementType == &realtime_u64_type;
 }
 
-/* Element `index` of a sized integer's array, extended as its type says (a UInt32 zero-extended, a UInt64 its bits),
-   or false for any other array. */
+/* Element `index` of a sized integer's array, as the value its bits hold (a UInt64 its bits), or false for any other
+   array. */
 bool realtime_sized_element(varray *array, int index, int64 *value) {
-	void *slot = hl_aptr(array, vbyte) + (size_t)index * (size_t)hl_type_size(array->at);
-	if (array->at == &realtime_i8_type) *value = *(int8_t *)slot;
-	else if (array->at == &realtime_u8_type) *value = *(uint8_t *)slot;
-	else if (array->at == &realtime_i16_type) *value = *(int16_t *)slot;
-	else if (array->at == &realtime_u16_type) *value = *(uint16_t *)slot;
-	else if (array->at == &realtime_u32_type) *value = *(uint32_t *)slot;
-	else if (array->at == &realtime_u64_type) *value = *(int64 *)slot;
-	else return false;
-	return true;
+	if (!realtime_is_sized_integer(array->at)) return false;
+	return hl_integer_value(hl_aptr(array, vbyte) + (size_t)index * (size_t)hl_type_size(array->at), array->at, value);
 }
 
 /* Every array this runtime makes: a sized integer's array gets the header type that reads it. */
@@ -680,12 +679,7 @@ vdynamic *realtime_any_read(varray *array, int index) {
 		hl_gc_copy_packed(copy, source, layout->size, array->at);
 		return boxed;
 	}
-	/* A Float32 boxes as the Float that holds it, as compiled code boxes one. */
-	if (array->at->kind == HF32) {
-		double wide = *(float *)realtime_any_slot(array, index);
-		return hl_make_dyn(&wide, &hlt_f64);
-	}
-	/* A sized integer boxes with its width's type; a UInt64 still as the Int64 that holds its bits. */
+	/* A sized number boxes with its width's type, as compiled code boxes one. */
 	return hl_make_dyn(realtime_any_slot(array, index), array->at);
 }
 

@@ -83,6 +83,7 @@ class WasmTypeIdPlan {
 			I16,
 			U16,
 			U32,
+			U64,
 			Bool,
 			F32,
 			F64,

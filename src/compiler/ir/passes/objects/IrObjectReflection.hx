@@ -9,6 +9,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrInstructionBuilder.IrInstructions;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.ir.pipeline.IrDerivedHelpers;
@@ -666,13 +667,14 @@ class IrObjectReflection {
 	}
 
 	/**
-	 * `value`, read from `field`, as a Dynamic: a UInt32 field (an Int stored unsigned at its own width) boxes as the Int64
-	 * that holds its value (ADR 0024, decision 5), as HashLink's runtime boxes one.
+	 * `value`, read from `field`, as a Dynamic: an integer field stored at a width of its own boxes at that width (ADR 0024,
+	 * decision 5), as HashLink's runtime boxes one.
 	 */
 	static function boxField(builder:IrBuilder, field:IrObjectField, value:IrValue):IrValue {
-		var storage = IrFieldStorage.scalar(field);
-		return storage != null && storage.size == 4
-			&& !storage.signed ? IrInstructions.toDynSized(builder, value, U32) : builder.toDyn(value);
+		var storage = IrFieldStorage.scalar(field),
+			width = storage == null || !field.type.match(I32 | I64) ? null : IrTypeTools.integerStorage(storage.size,
+				storage.signed);
+		return width == null ? builder.toDyn(value) : IrInstructions.toDynSized(builder, value, width);
 	}
 
 	/** A store into the declared field `field` of `object`, into its flag and payload when it is stored split. */

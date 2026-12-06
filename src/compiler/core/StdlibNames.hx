@@ -194,7 +194,6 @@ class StdlibNames {
 
 	/** An array as text on Wasm, which the runtime's conversion of a Dynamic value calls. */
 	public static inline final VALUE_TEXT_OF_ARRAY = "runtime.ValueText.ofArray";
-	public static inline final VALUE_TEXT_OF_UNSIGNED_ARRAY = "runtime.ValueText.ofUnsignedArray";
 	public static inline final RUNTIME_DATA_ADDRESS = "runtime.RuntimeData.address";
 	public static inline final RUNTIME_DATA_LOAD_I32 = "runtime.RuntimeData.loadI32";
 	public static inline final RUNTIME_DATA_ASCII_STRING = "runtime.RuntimeData.asciiString";
@@ -435,7 +434,6 @@ class StdlibNames {
 		VALUE_TEXT_OF_UNSIGNED,
 		VALUE_TEXT_OF_NULLABLE_UNSIGNED,
 		VALUE_TEXT_OF_ARRAY,
-		VALUE_TEXT_OF_UNSIGNED_ARRAY,
 		RUNTIME_DATA_ADDRESS,
 		RUNTIME_DATA_LOAD_I32,
 		RUNTIME_DATA_ASCII_STRING,

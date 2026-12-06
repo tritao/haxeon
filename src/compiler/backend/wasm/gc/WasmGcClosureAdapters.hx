@@ -294,15 +294,8 @@ class WasmGcClosureAdapters {
 	/** Converts a value between closure parameter or result types, through Dynamic when their Wasm types differ. */
 	function convert(lowering:WasmGcRepresentation, allocateLocal:WasmValueType->Int, body:Array<WasmInstruction>,
 			from:IrType, to:IrType, local:Int):Int {
-		// A sized integer is held in its compute type; a UInt32 one crosses as the Int64 that holds it (IrInstructions.toDynSized).
-		if (from.match(U32) && !to.match(U32 | I32)) {
-			var widened = allocateLocal(I64);
-			body.push(LocalGet(local));
-			body.push(I64ExtendI32U);
-			body.push(LocalSet(widened));
-			local = widened;
-			from = I64;
-		}
+		// A sized number is held in its compute type, and boxes at its width (IrInstructions.toDynSized).
+		var width = from;
 		from = IrTypeTools.valueType(from);
 		to = IrTypeTools.valueType(to);
 		if ((switch (from) {
@@ -332,7 +325,7 @@ class WasmGcClosureAdapters {
 			default: true;
 		})) {
 			boxed = allocateLocal(plan.valueType(Dyn));
-			for (instruction in handled(lowering.toDynamic(value(from), boxed, local)))
+			for (instruction in handled(lowering.toDynamic(value(width), boxed, local)))
 				body.push(instruction);
 		}
 		if ((switch (to) {

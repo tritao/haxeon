@@ -2,6 +2,7 @@ package compiler.backend.wasm;
 
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrBody;
@@ -2650,8 +2651,8 @@ class WasmFunctionLower {
 
 	/** Linear Dynamic representation of a value: primitives are boxed with their runtime type id. */
 	function boxedValue(type:IrType, source:Int, destination:Int, allocator:Int):Array<WasmInstruction> {
-		// A Float32 is a Float once it is Dynamic (ADR 0024), as on Wasm GC and HashLink.
-		var widen = type.match(F32);
+		// A Float32 boxes at its width, its value widened into a Float box's layout (WasmNumberBoxes).
+		var widen = type.match(F32), id = typeId(type);
 		if (widen)
 			type = F64;
 		var size = switch type {
@@ -2668,7 +2669,7 @@ class WasmFunctionLower {
 			I32Const(size),
 			Call(allocator),
 			LocalTee(destination),
-			I32Const(typeId(type)),
+			I32Const(id),
 			I32Store(0),
 			LocalGet(destination),
 			LocalGet(source)
@@ -3007,10 +3008,9 @@ class WasmFunctionLower {
 			false;
 	};
 
-	/** Converts a boxed Int, Float, Bool or Int64 at `value` to `target` (I32 or F64); null gives zero. */
 	/**
 	 * The number a box holds, as `target` (I32, I64, F64 or F32): any number box converts, a width's by its family's layout
-	 * (WasmNumberBoxes); a null box reads as zero, anything else traps.
+	 * (WasmNumberBoxes), and a UInt64's to a Float as unsigned; a null box reads as zero, anything else traps.
 	 */
 	function dynamicNumber(target:IrType, value:Int, output:Int):Array<WasmInstruction> {
 		// A Float32 reads the number as a Float does, rounded to 32 bits.
@@ -3018,7 +3018,7 @@ class WasmFunctionLower {
 		if (single)
 			target = F64;
 		var sources:Array<IrType> = switch target {
-			case F64: [F64, I32, Bool, I64];
+			case F64: [F64, I32, Bool, U64, I64];
 			case I64: [I64, I32, Bool, F64];
 			default: [I32, F64, Bool, I64];
 		},
@@ -3036,6 +3036,8 @@ class WasmFunctionLower {
 					[F64ConvertI32S];
 				case [I64, F64]:
 					[F64ConvertI64S];
+				case [U64, F64]:
+					[F64ConvertI64U];
 				case [F64, I32]:
 					[I32FromF64];
 				case [I64, I32]:
@@ -3053,8 +3055,11 @@ class WasmFunctionLower {
 				if (index > 0)
 					instructions.push(I32Or);
 			}
-			instructions = instructions.concat([If(null), LocalGet(value),
-				load(source, WasmLayout.DYN_PAYLOAD_OFFSET)]);
+			instructions = instructions.concat([
+				If(null),
+				LocalGet(value),
+				load(IrTypeTools.valueType(source), WasmLayout.DYN_PAYLOAD_OFFSET)
+			]);
 			instructions = instructions.concat(convert);
 			if (single)
 				instructions.push(F32DemoteF64);

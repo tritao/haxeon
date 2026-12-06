@@ -586,21 +586,10 @@ class WasmGcDynamicArrays {
 		}
 	}
 
-	/**
-	 * Box a stored element as a dynamic value (`realtime_any_read`): a sized integer as the value that holds it, a `UInt32`
-	 * as the Int64 of its value (ADR 0024 decision 5).
-	 */
+	/** Box a stored element as a dynamic value (`realtime_any_read`): a sized number at its width (ADR 0024 decision 5). */
 	function box(element:IrType, elementLocal:Int):Int {
 		var result = allocateLocal(plan.valueType(Dyn));
-		switch element {
-			case U32:
-				var wide = allocateLocal(plan.valueType(I64));
-				push([LocalGet(elementLocal), I64ExtendI32U, LocalSet(wide)]);
-				push(handled(representation.toDynamic(value(I64), result, wide)));
-			default:
-				push(handled(representation.toDynamic(value(IrTypeTools.valueType(element)), result,
-					elementLocal)));
-		}
+		push(handled(representation.toDynamic(value(element), result, elementLocal)));
 		return result;
 	}
 

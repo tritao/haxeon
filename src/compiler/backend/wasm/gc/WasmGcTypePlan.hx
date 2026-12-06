@@ -423,10 +423,9 @@ class WasmGcTypePlan {
 			case RawPtr: "raw-ptr";
 			case Abstract("native_callback"): "native-callback";
 			case I64: "i64";
-			case F32: "f64";
 			case F64: "f64";
 			case TypeRef: "type-ref";
-			case I8 | U8 | I16 | U16 | U32: widthBoxKey(type);
+			case I8 | U8 | I16 | U16 | U32 | U64 | F32: widthBoxKey(type);
 			default: throw new InternalError('No Wasm GC primitive box exists for $type');
 		};
 		return requireIndex(boxedPrimitiveTypeIndices, key, 'Missing Wasm GC box type "$key"');
@@ -821,21 +820,23 @@ class WasmGcTypePlan {
 			{key: "f64", type: F64},
 			{key: "type-ref", type: I32}
 		];
-		// The Int and Int64 boxes are open: a sized integer's box is a subtype of its family's (WasmNumberBoxes), so a
-		// reader of the family reads it, and a type test tells the width.
+		// The Int, Int64 and Float boxes are open: a sized number's box is a subtype of its family's (WasmNumberBoxes), so
+		// a reader of the family reads it, and a type test tells the width.
 		for (entry in boxedEntries)
 			setType(requireIndex(boxedPrimitiveTypeIndices, entry.key, 'Missing boxed primitive type "${entry.key}"'),
-				entry.key != "i32" && entry.key != "i64", [],
+				entry.key != "i32" && entry.key != "i64" && entry.key != "f64", [],
 				Struct([{
 					type: Value(entry.type),
 					mutable: false
 				}]));
 		for (width in WasmNumberBoxes.WIDTHS) {
 			var family = WasmNumberBoxes.family(width);
-			setType(boxedPrimitiveType(width), true, [boxedPrimitiveType(family)], Struct([{
-				type: Value(family.match(I64) ? I64 : I32),
-				mutable: false
-			}]));
+			setType(boxedPrimitiveType(width), true, [boxedPrimitiveType(family)], Struct([{type: Value(switch family {
+				case I64: I64;
+				case F64: F64;
+				default: I32;
+			}),
+				mutable: false}]));
 		}
 	}
 

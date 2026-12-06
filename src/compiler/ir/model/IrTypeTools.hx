@@ -54,6 +54,18 @@ class IrTypeTools {
 			default: throw new InternalError('$type is not an integer storage type');
 		};
 
+	/** The integer storage type of `bytes` bytes and the given sign, or null when an Int or Int64 is that storage. */
+	public static function integerStorage(bytes:Int, signed:Bool):Null<IrType>
+		return switch [bytes, signed] {
+			case [1, true]: I8;
+			case [1, false]: U8;
+			case [2, true]: I16;
+			case [2, false]: U16;
+			case [4, false]: U32;
+			case [8, false]: U64;
+			default: null;
+		};
+
 	public static function storageSigned(type:IrType):Bool
 		return switch type {
 			case I8, I16: true;

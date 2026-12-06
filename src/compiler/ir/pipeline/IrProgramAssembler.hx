@@ -723,6 +723,7 @@ class IrProgramAssembler {
 			case TNativeScalar("u16" | "c_ushort"): {size: 2, signed: false};
 			// Its own width, so the field records that its bits hold an unsigned value (HashLink's reflection reads it so).
 			case TNativeScalar("u32"): {size: 4, signed: false};
+			case TNativeScalar("u64"): {size: 8, signed: false};
 			case TNativeScalar("c_long" | "c_ulong" | "c_size" | "c_wchar"):
 				var abi = compiler.ffi.HxiAbi.forTarget(target);
 				var name = switch type {
@@ -740,7 +741,10 @@ class IrProgramAssembler {
 
 	static function nullableScalarStorage(type:CompilerType, target:String):Null<compiler.ir.model.Ir.IrScalarStorage>
 		return switch type {
-			case TNullable(element): narrowScalarStorage(element, target);
+			// A nullable value packs into a wider register; a 64-bit one has none.
+			case TNullable(element):
+				var storage = narrowScalarStorage(element, target);
+				storage != null && storage.size < 8 ? storage : null;
 			case TAbstract(_, _, representation): nullableScalarStorage(representation, target);
 			default: null;
 		};

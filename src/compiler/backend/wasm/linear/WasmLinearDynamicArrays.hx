@@ -486,16 +486,9 @@ class WasmLinearDynamicArrays {
 					builder.localSet(boxed);
 					return;
 				}
-				// An element boxes as the value that holds it (ADR 0024 decision 5): a Float32 as a Float, a sized
-				// integer as an Int, a UInt32 as the Int64 of its value and a UInt64 as the Int64 of its bits.
-				var box:Null<IrType> = switch stored {
-					case I32: null;
-					case F32: F64;
-					case I8, U8, I16, U16: I32;
-					case U32, U64: I64;
-					default: stored;
-				};
-				var payload = encodedKind(box == null ? stored : box);
+				// An element boxes at its width (ADR 0024 decision 5), in its family's layout (WasmNumberBoxes).
+				var family = WasmNumberBoxes.family(stored),
+					payload = encodedKind(family == null ? stored : family);
 				builder.i32Const(switch payload {
 					case F64: WasmLayout.DYN_F64_SIZE;
 					case I64: WasmLayout.DYN_I64_SIZE;
@@ -504,10 +497,10 @@ class WasmLinearDynamicArrays {
 				builder.call(builder.functionRef(allocator));
 				builder.localTee(boxed);
 				// Int storage boxes as its own type, Int or Bool.
-				if (box == null)
+				if (stored.match(I32))
 					builder.localGet(elementType);
 				else
-					builder.i32Const(module.runtimeTypeId(box));
+					builder.i32Const(module.runtimeTypeId(stored));
 				builder.emit(I32Store(0));
 				builder.localGet(boxed);
 				builder.localGet(array);

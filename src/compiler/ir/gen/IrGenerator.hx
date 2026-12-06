@@ -1609,17 +1609,19 @@ class IrGenerator {
 	}
 
 	/**
-	 * A Null<UInt32> as a Dynamic: null, or the Int64 that holds its value, as a UInt32 boxes (ADR 0024). Its own box holds
-	 * the 32 bits as an Int, which reads them signed.
+	 * A `Null` of the sized integer type `width` as a Dynamic: null, or a box of its width, as the sized value boxes (ADR
+	 * 0024 decision 5). Its own box is its compute type's.
 	 */
-	function boxNullableUnsigned(value:IrValue, builder:IrLocalsBuilder, localTypes:Map<String, IrType>):IrValue {
-		var result = builder.internalName('unsigned-box');
+	function boxNullableSized(value:IrValue, width:IrType, builder:IrLocalsBuilder,
+			localTypes:Map<String, IrType>):IrValue {
+		var result = builder.internalName('sized-box');
 		localTypes.set(result, Dyn);
 		builder.store(result, builder.constNull(Dyn));
 		var present = builder.createBlock(), after = builder.createBlock();
 		builder.branch(builder.equal(value, builder.constNull(value.type)), after, present);
 		builder.select(present);
-		builder.store(result, IrInstructions.toDynSized(builder, abiBoundaryCast(builder, value, I32), U32));
+		builder.store(result, IrInstructions.toDynSized(builder, abiBoundaryCast(builder, value,
+			IrTypeTools.valueType(width)), width));
 		builder.jump(after);
 		builder.select(after);
 		return builder.load(result, Dyn);
@@ -4657,14 +4659,22 @@ class IrGenerator {
 	 * register's type (ADR 0024 step 6).
 	 */
 	function boxTyped(type:CompilerType, lowered:IrValue, builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):IrValue
-		return type.match(TNullable(TNativeScalar("u32"))) ? boxNullableUnsigned(lowered, builder,
+			localTypes:Map<String, IrType>):IrValue {
+		var nullable = nullableWidth(type);
+		return nullable != null ? boxNullableSized(lowered, nullable, builder,
 			localTypes) : IrInstructions.toDynSized(builder, lowered, lowerArrayElement(type));
+	}
 
-	/** Whether a value of `type` boxes differently from its register's type: a sized scalar, or a `Null<UInt32>`. */
+	/** Whether a value of `type` boxes differently from its register's type: a sized integer, or a `Null` of one. */
 	function boxesByWidth(type:CompilerType):Bool
-		return type.match(TNullable(TNativeScalar("u32")))
-			|| lowerArrayElement(type).match(I8 | U8 | I16 | U16 | U32 | U64);
+		return nullableWidth(type) != null || IrTypeTools.isIntegerStorage(lowerArrayElement(type));
+
+	/** The sized integer type a `Null` of `type` holds, or null when `type` is no `Null` of one. */
+	function nullableWidth(type:CompilerType):Null<IrType>
+		return switch type {
+			case TNullable(inner) if (IrTypeTools.isIntegerStorage(lowerArrayElement(inner))): lowerArrayElement(inner);
+			default: null;
+		};
 
 	function isUnsigned32(type:CompilerType):Bool
 		return switch type {

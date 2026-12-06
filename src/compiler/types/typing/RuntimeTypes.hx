@@ -50,9 +50,7 @@ class RuntimeTypes {
 				case TAnonymous(_, _): reject(name, "a structure type", span);
 				case TFunction(_, _, _): reject(name, "a function type", span);
 				case type = TNativeScalar(tag) if (runtimeWidth(tag) != null): return type;
-				case TNativeScalar(_):
-					throw new CompileError(new Diagnostic(DiagnosticCode.RUNTIME_SUPPORT,
-						'"$name" names a sized scalar, which is not a runtime type yet', span));
+				case TNativeScalar(_): reject(name, "a C type", span);
 				case _:
 			}
 		if (NativeLayout.scalarTag(name) != null)
@@ -105,36 +103,19 @@ class RuntimeTypes {
 		reject(name, "an abstract", span);
 
 	/**
-	 * The error for the sized scalar `name` written as a test's type or as a value. An integer up to 32 bits is a runtime
-	 * type, which is not a value yet, as a core type is not; `Float32` and `UInt64` will be runtime types once their boxes
-	 * exist (ADR 0024, decision 5), and until then a value held as `Dynamic` has its compute type. A C type's width is the
-	 * target's, so it is no runtime type.
+	 * The error for the sized scalar `name` written as a test's type or as a value. A sized number is a runtime type, which
+	 * is not a value yet, as a core type is not (ADR 0024, decision 5). A C type's width is the target's, so it is no
+	 * runtime type.
 	 */
-	public static function scalarError(name:String, span:SourceSpan):CompileError {
-		if (runtimeWidth(NativeLayout.scalarTag(name)) != null)
-			return new CompileError(new Diagnostic(DiagnosticCode.RUNTIME_SUPPORT,
-				'"$name" is a number type, which is not a value yet', span));
-		var compute = computeType(name);
-		return compute == null ? error(name, "a C type",
-			span) : new CompileError(new Diagnostic(DiagnosticCode.RUNTIME_SUPPORT,
-			'"$name" is not a runtime type yet: a Dynamic holds one as $compute, so test "is $compute"', span));
-	}
+	public static function scalarError(name:String, span:SourceSpan):CompileError
+		return runtimeWidth(NativeLayout.scalarTag(name)) != null
+			? new CompileError(new Diagnostic(DiagnosticCode.RUNTIME_SUPPORT,
+			'"$name" is a number type, which is not a value yet', span)) : error(name, "a C type", span);
 
-	/**
-	 * The runtime type of the sized scalar whose tag is `tag`, or null when it has none yet: each integer up to 32 bits is
-	 * boxed at its width (ADR 0024 decision 5), so a test names it.
-	 */
+	/** The runtime type of the sized scalar whose tag is `tag`, or null for a C type: each sized number boxes at its width. */
 	static function runtimeWidth(tag:Null<String>):Null<CompilerType>
 		return switch tag {
-			case "i8" | "u8" | "i16" | "u16" | "u32": TNativeScalar(tag);
-			default: null;
-		};
-
-	/** The type a value of the sized scalar `name` has when held as `Dynamic`, until its box exists; null for a C type. */
-	static function computeType(name:String):Null<String>
-		return switch name {
-			case "Float32": "Float";
-			case "UInt64": "Int64";
+			case "i8" | "u8" | "i16" | "u16" | "u32" | "u64" | "f32": TNativeScalar(tag);
 			default: null;
 		};
 

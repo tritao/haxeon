@@ -35,14 +35,49 @@ function main():Int {
 		return 14;
 	if (Type.typeof(boxedSmall) != TInt || Type.typeof(boxedWord) != TInt)
 		return 15;
+	// A Float32 boxes at its width too: it is a Float32 and a Float, prints and compares as its value.
+	var single:Float32 = 1.5, boxedSingle:Dynamic = single, half:Dynamic = 1.5, one:Dynamic = 1;
+	if (!floatTestsHold(boxedSingle, half, one) || '$boxedSingle' != "1.5" || boxedSingle != half
+		|| !(boxedSingle > one) || Type.typeof(boxedSingle) != TFloat)
+		return 16;
+	// A UInt64 boxes at its width: past the Int64 range it prints, compares and converts as its value, and it is no Int64.
+	var huge:UInt64 = 0;
+	huge -= 1;
+	var boxedHuge:Dynamic = huge,
+		ones:Dynamic = (-1:haxe.Int64),
+		boxedHolder:Dynamic = new Holder(huge),
+		hugeElements:Array<UInt64> = [huge],
+		hugeView:Array<Dynamic> = cast hugeElements;
+	var backHuge:UInt64 = boxedHuge, hugeNumber:Float = boxedHuge, hugeDifference:Float = boxedHuge - 1;
+	if (!unsignedTestsHold(boxedHuge, boxedBig, boxedByte, boxedSmall, five) || '$boxedHuge' != "18446744073709551615"
+		|| boxedHuge == ones || !(boxedHuge > ones) || !(boxedHuge > wide) || Reflect.compare(boxedHuge, ones) <= 0
+		|| backHuge != huge || hugeNumber != 18446744073709551615.0 || hugeDifference != hugeNumber
+		|| '${Reflect.field(boxedHolder, "value")}' != '$huge'
+		|| '${hugeView[0]}' != '$huge' || '$hugeElements' != '[$huge]')
+		return 17;
 	// Type tests: a byte or a short is an Int and a Float; a UInt32 an Int64, not an Int.
 	if (!(boxedSmall is Int) || !(boxedShort is Float) || !(boxedByte is Int) || !(boxedWord is Int))
 		return 5;
 	if (boxedBig is Int || !(boxedBig is haxe.Int64))
 		return 6;
-	// A nullable UInt32 boxes the same way.
-	var maybe:Null<UInt32> = 4000000001, boxedMaybe:Dynamic = maybe;
-	if ('$boxedMaybe' != "4000000001" || !(boxedMaybe > zero))
+	// A Null of a sized number boxes the same way, or is null.
+	var maybe:Null<UInt32> = 4000000001,
+		boxedMaybe:Dynamic = maybe,
+		maybeByte:Null<Int8> = -5,
+		maybeWord:Null<UInt16> = 65000,
+		maybeHuge:Null<UInt64> = huge,
+		maybeSingle:Null<Float32> = 1.5,
+		absent:Null<Int16> = null;
+	var boxedMaybeByte:Dynamic = maybeByte,
+		boxedMaybeWord:Dynamic = maybeWord,
+		boxedMaybeHuge:Dynamic = maybeHuge,
+		boxedMaybeSingle:Dynamic = maybeSingle,
+		boxedAbsent:Dynamic = absent;
+	if ('$boxedMaybe' != "4000000001" || !(boxedMaybe > zero) || !(boxedMaybe is UInt32)
+		|| !widthTestsHold(boxedMaybe, boxedMaybeByte, boxedShort, boxedByte, boxedMaybeWord)
+		|| boxedMaybeHuge != boxedHuge
+		|| !unsignedTestsHold(boxedMaybeHuge, boxedMaybe, boxedByte, boxedMaybeByte, five)
+		|| !floatTestsHold(boxedMaybeSingle, half, one) || boxedAbsent != null)
 		return 7;
 	// Elements of a sized array read through Dynamic.
 	var bytes:Array<Int8> = [-1, 2], view:Array<Dynamic> = cast bytes;
@@ -82,4 +117,21 @@ function widthTestsHold(big:Dynamic, small:Dynamic, short:Dynamic, byte:Dynamic,
 		&& !(small is UInt8) && (byte is UInt8) && (byte is Int16) && (byte is UInt32) && !(byte is Int8)
 		&& (word is UInt16) && !(word is Int16) && !(five is Int16) && !(five is UInt32) && (five is haxe.Int64)
 		&& (short is haxe.Int64);
+}
+
+/** The type tests of a Float32 box, beside a Float's and an Int's. */
+function floatTestsHold(single:Dynamic, double:Dynamic, integer:Dynamic):Bool
+	return (single is Float32) && (single is Float) && !(single is Int) && !(double is Float32)
+		&& !(integer is Float32);
+
+/** The type tests of a UInt64 box, beside narrower unsigned boxes and signed ones. */
+function unsignedTestsHold(huge:Dynamic, big:Dynamic, byte:Dynamic, small:Dynamic, five:Dynamic):Bool
+	return (huge is UInt64) && !(huge is haxe.Int64) && !(huge is Int) && !(huge is Float) && (big is UInt64)
+		&& (byte is UInt64) && !(small is UInt64) && !(five is UInt64);
+
+class Holder {
+	public var value:UInt64;
+
+	public function new(value:UInt64)
+		this.value = value;
 }

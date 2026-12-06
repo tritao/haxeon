@@ -2093,15 +2093,15 @@ class TestMain {
 		for (use in ['trace(Role);', 'var type:Dynamic = Role;', 'var all:Array<Dynamic> = [Role];'])
 			expectCompileError('enum abstract Role(Int) { var Button = 1; } function main():Int { $use return 0; }',
 				'"Role" is an abstract, which has no runtime type', true);
-		// A Float32 is no runtime type until its box exists (ADR 0024, step 6): a value held as Dynamic has its compute type,
-		// so no type test names one. An integer width is a runtime type, but no value yet, as a core type is not.
-		expectCompileError('function main():Int { var value:Dynamic = 1.5; return (value is Float32) ? 1 : 0; }',
-			'"Float32" is not a runtime type yet: a Dynamic holds one as Float, so test "is Float"');
-		expectCompileError('function main():Int { var type = UInt32; return 0; }',
-			'"UInt32" is a number type, which is not a value yet');
+		// A C type's width is the target's, so no type test names one (ADR 0024, decision 5). A sized number is a runtime
+		// type, but no value yet, as a core type is not.
+		expectCompileError('function main():Int { var value:Dynamic = 1; return (value is CInt) ? 1 : 0; }',
+			'"CInt" is a C type, which has no runtime type');
+		expectCompileError('function main():Int { var type = UInt64; return 0; }',
+			'"UInt64" is a number type, which is not a value yet');
 		expectCompileError('typedef Point = {x:Int}; function main():Int { var value:Dynamic = 1; '
 			+ 'return (value is Point) ? 1 : 0; }', '"Point" is a structure type, which has no runtime type');
-		Sys.println("PASS: a Float32 is not a runtime type yet, an integer width no value, and a structure type has no runtime type");
+		Sys.println("PASS: a C type and a structure type have no runtime type, and a number width is no value");
 		// An enum's members follow a class's rules (docs/design/ENUM_MEMBERS.md).
 		expectCompileError('enum Kind { A; B; public function A():Int return 1; } function main():Int return 0;',
 			'Enum "Kind" declares both a case and a method named "A"');

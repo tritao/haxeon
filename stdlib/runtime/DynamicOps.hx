@@ -100,7 +100,7 @@ class DynamicOps {
 	static function bothInts(left:Dynamic, right:Dynamic):Bool
 		return (left is Int) && (right is Int);
 
-	/** A boxed Int, Int64 or Float as a Float. */
+	/** A boxed Int, Int64, UInt64 or Float as a Float. */
 	static function number(value:Dynamic):Float {
 		if (value is Int) {
 			var integer:Int = value;
@@ -110,6 +110,11 @@ class DynamicOps {
 			var wide:haxe.Int64 = value;
 			return haxe.Int64.toFloat(wide);
 		}
+		if (value is UInt64) {
+			// A cast converts a UInt64 to a Float as unsigned, which no implicit conversion does: it can round.
+			var unsigned:UInt64 = value, number:Float = cast unsigned;
+			return number;
+		}
 		if (value is Float) {
 			var float:Float = value;
 			return float;
@@ -117,13 +122,14 @@ class DynamicOps {
 		throw "Arithmetic on a Dynamic value that is not a number";
 	}
 
-	/** A boxed Int, the low 32 bits of a boxed Int64, or a Float truncated to an Int. */
+	/** A boxed Int, the low 32 bits of a boxed Int64 or UInt64, or a Float truncated to an Int. */
 	static function integer(value:Dynamic):Int {
 		if (value is Int) {
 			var integer:Int = value;
 			return integer;
 		}
-		if (value is haxe.Int64) {
+		// A UInt64's box reads as the Int64 of its bits.
+		if ((value is haxe.Int64) || (value is UInt64)) {
 			var wide:haxe.Int64 = value;
 			return haxe.Int64.toInt(wide);
 		}

@@ -1058,7 +1058,7 @@ class HlSymbolTable {
 			nativeLayout:Null<compiler.ir.model.Ir.IrScalarStorage>):Null<Int> {
 		if (nativeLayout == null)
 			return null;
-		// A signed byte or short, or an unsigned 32-bit value, is flavored so reflection reads the value its bits hold.
+		// A signed byte or short, or an unsigned 32- or 64-bit value, is flavored so reflection reads the value its bits hold.
 		return switch type {
 			case I32 if (nativeLayout.size == 1 && nativeLayout.signed): internStorageType("i8",
 				HlTypeDef.Flavored(HlType.Ui8, HlValueKind.Signed));
@@ -1069,18 +1069,21 @@ class HlSymbolTable {
 			case I32 | I64 if (nativeLayout.size == 4 && !nativeLayout.signed): internStorageType("u32",
 				HlTypeDef.Flavored(HlType.I32, HlValueKind.Unsigned));
 			case I64 if (nativeLayout.size == 4): internStorageType("i32", HlTypeDef.Simple(HlType.I32));
+			case I64 if (nativeLayout.size == 8 && !nativeLayout.signed): internStorageType("u64",
+				HlTypeDef.Flavored(HlType.I64, HlValueKind.Unsigned));
 			default: null;
 		};
 	}
 
 	/**
-	 * A function's result type: a sized integer is held in its compute register, and a `UInt32` one is flavored unsigned so a
-	 * dynamic call or a closure called through `Dynamic` boxes the value its bits hold.
+	 * A function's result type: a sized integer is held in its compute register, and a `UInt32` or `UInt64` one is flavored
+	 * unsigned so a dynamic call or a closure called through `Dynamic` boxes the value its bits hold.
 	 */
 	function internResultType(result:IrType):Int
 		return switch result {
 			case U32: internStorageType("u32", HlTypeDef.Flavored(HlType.I32, HlValueKind.Unsigned));
-			case I8 | U8 | I16 | U16 | U64: internType(IrTypeTools.valueType(result));
+			case U64: internStorageType("u64", HlTypeDef.Flavored(HlType.I64, HlValueKind.Unsigned));
+			case I8 | U8 | I16 | U16: internType(IrTypeTools.valueType(result));
 			default: internType(result);
 		};
 

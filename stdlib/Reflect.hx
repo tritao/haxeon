@@ -48,6 +48,10 @@ function reflectCompare(left:Dynamic, right:Dynamic):Int {
 		return order < 0 ? -1 : order > 0 ? 1 : 0;
 	}
 	if (isInteger(left) && isInteger(right)) {
+		// A UInt64 past the Int64 range orders above every Int64; two of them order as their bits do.
+		var leftHigh = isHighUnsigned(left), rightHigh = isHighUnsigned(right);
+		if (leftHigh != rightHigh)
+			return leftHigh ? 1 : -1;
 		var order = haxe.Int64.compare(integerValue(left), integerValue(right));
 		return order == 0 ? 0 : order > 0 ? 1 : -1;
 	}
@@ -69,11 +73,15 @@ function reflectCompare(left:Dynamic, right:Dynamic):Int {
 	return left == right ? 0 : 1;
 }
 
-/** Whether `value` is a boxed Int or Int64, which compare with each other exactly. */
+/** Whether `value` is a boxed Int, Int64 or UInt64, which compare with each other exactly. */
 function isInteger(value:Dynamic):Bool
-	return (value is Int) || (value is haxe.Int64);
+	return (value is Int) || (value is haxe.Int64) || (value is UInt64);
 
-/** A boxed Int or Int64 as an Int64. */
+/** Whether `value` is a boxed UInt64 past the Int64 range, whose bits are a negative Int64. */
+function isHighUnsigned(value:Dynamic):Bool
+	return (value is UInt64) && integerValue(value) < 0;
+
+/** A boxed Int as an Int64, or a boxed Int64 or UInt64 as the Int64 of its bits. */
 function integerValue(value:Dynamic):haxe.Int64 {
 	if (value is Int) {
 		var integer:Int = value;
@@ -82,8 +90,13 @@ function integerValue(value:Dynamic):haxe.Int64 {
 	return value;
 }
 
-/** A boxed Int, Int64 or Float as a Float; Wasm boxes keep the kinds apart. */
+/** A boxed Int, Int64, UInt64 or Float as a Float; Wasm boxes keep the kinds apart. */
 function numberValue(value:Dynamic):Float {
+	if (value is UInt64) {
+		// A cast converts a UInt64 to a Float as unsigned, which no implicit conversion does: it can round.
+		var unsigned:UInt64 = value, number:Float = cast unsigned;
+		return number;
+	}
 	if (isInteger(value))
 		return haxe.Int64.toFloat(integerValue(value));
 	return value;
