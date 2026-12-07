@@ -40,9 +40,9 @@ class HlScalarValueLocals {
 	/** Makes these the places of `body`, each field of each place given a register by `allocate`, in row and field order. */
 	public function reset(body:IrBody, objects:HlLoweringView, allocate:IrType->Int):Void {
 		release();
-		rootRows.resize(0);
+		rootRows.truncate(0);
 		rootNames.truncate(0);
-		rootValid.resize(0);
+		rootValid.truncate(0);
 		var lookup = this.lookup;
 		if (lookup == null || lookupView != objects) {
 			lookup = objects.object;
@@ -122,6 +122,6 @@ class HlScalarValueLocals {
 	public function release():Void {
 		for (index in 0...locals.length)
 			locals[index] = null;
-		locals.resize(0);
+		locals.truncate(0);
 	}
 }

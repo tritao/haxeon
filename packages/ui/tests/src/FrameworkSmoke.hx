@@ -2530,7 +2530,7 @@ class FrameworkSmoke {
 			|| virtualList.materializedFirst != 0 || virtualList.materializedLast != 6
 			|| firstVirtualRowId == 0) return 67;
 		listController.jumpTo(0.0, 500.0);
-		builtRows.resize(0);
+		builtRows.truncate(0);
 		virtualRoot = context.submit(virtualList, new LayoutFrame(256.0, 80.0));
 		var scrolledVirtualRowId = 0;
 		virtualRoot.walk(node -> {
@@ -2554,7 +2554,7 @@ class FrameworkSmoke {
 		context.submit(largeVirtualList, new LayoutFrame(256.0, 350.0));
 		if (largeBuiltRows.length == 0 || largeBuiltRows.length > 16) return 104;
 		largeListController.jumpTo(0.0, 414.0 * 32.0);
-		largeBuiltRows.resize(0);
+		largeBuiltRows.truncate(0);
 		var _ = context.submit(largeVirtualList, new LayoutFrame(256.0, 350.0));
 		if (largeBuiltRows.length == 0
 			|| largeBuiltRows.length > 16 || largeBuiltRows[0] != 413
@@ -2584,7 +2584,7 @@ class FrameworkSmoke {
 			|| firstModelExtentCalls >= 100000 || modelBuiltRows[0] != 0
 			|| modelController.maxScrollY <= 0.0) return 160;
 		modelController.jumpTo(0.0, model.offsetBefore(50000));
-		modelBuiltRows.resize(0);
+		modelBuiltRows.truncate(0);
 		modelRoot = context.submit(modelList, new LayoutFrame(256.0, 120.0));
 		var scrolledModelRowId = 0;
 		modelRoot.walk(node -> {
@@ -2598,7 +2598,7 @@ class FrameworkSmoke {
 			|| modelList.materializedFirst != 49999) return 161;
 		var incrementalExtentCalls = model.extentCalls;
 		model.bumpExtent(50000);
-		modelBuiltRows.resize(0);
+		modelBuiltRows.truncate(0);
 		modelRoot = context.submit(modelList, new LayoutFrame(256.0, 120.0));
 		if (model.extentCalls <= incrementalExtentCalls
 			|| modelList.extentMeasurements != model.extentCalls || modelList.extentReuses <= 0) return 174;

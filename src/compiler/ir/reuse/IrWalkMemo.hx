@@ -173,7 +173,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	public function begin(database:QueryDatabase):Void {
 		checking = database.checkReuse;
 		walks++;
-		reads.resize(0);
+		reads.truncate(0);
 		reads.push(0);
 		recording = true;
 	}
@@ -254,7 +254,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		readMarks = [];
 		result = null;
 		reader = null;
-		reads.resize(0);
+		reads.truncate(0);
 		verified = 0;
 		changes.resize(1);
 		changes[0] = 0;

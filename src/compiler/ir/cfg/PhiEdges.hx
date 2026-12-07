@@ -66,10 +66,10 @@ class PhiEdges {
 		if (!splits)
 			return body;
 		var result = body.thaw(builder);
-		edgeFrom.resize(0);
-		edgeTo.resize(0);
-		edgeIds.resize(0);
-		edgePositions.resize(0);
+		edgeFrom.truncate(0);
+		edgeTo.truncate(0);
+		edgeIds.truncate(0);
+		edgePositions.truncate(0);
 		for (block in 0...result.blockCount()) {
 			var terminator = result.terminatorRow(block);
 			if (terminator < 0)
@@ -140,5 +140,5 @@ class PhiEdges {
 
 	/** Lets go of the provenances of the body last split. */
 	public function release():Void
-		edgePositions.resize(0);
+		edgePositions.truncate(0);
 }

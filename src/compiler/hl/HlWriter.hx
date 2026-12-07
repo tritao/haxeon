@@ -844,15 +844,15 @@ class HlWriter {
 	final operands:Array<Int> = [];
 
 	inline function put0():Void
-		operands.resize(0);
+		operands.truncate(0);
 
 	inline function put1(a:Int):Void {
-		operands.resize(0);
+		operands.truncate(0);
 		operands.push(a);
 	}
 
 	inline function put2(a:Int, b:Int):Void {
-		operands.resize(0);
+		operands.truncate(0);
 		operands.push(a);
 		operands.push(b);
 	}
@@ -1258,7 +1258,7 @@ class HlWriter {
 					HlOpcode.JSGt;
 				}
 			case Switch(value, targets):
-				operands.resize(0);
+				operands.truncate(0);
 				operands.push(value);
 				operands.push(targets.length);
 				for (target in targets)

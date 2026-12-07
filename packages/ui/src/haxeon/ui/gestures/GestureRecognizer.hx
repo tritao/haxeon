@@ -266,9 +266,9 @@ class VelocityTracker {
 
 	/** Drops every sample and zeroes the velocity. */
 	public function reset():Void {
-		times.resize(0);
-		xs.resize(0);
-		ys.resize(0);
+		times.truncate(0);
+		xs.truncate(0);
+		ys.truncate(0);
 		velocityX = 0.0;
 		velocityY = 0.0;
 	}

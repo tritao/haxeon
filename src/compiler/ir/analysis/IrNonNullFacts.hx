@@ -42,7 +42,7 @@ class IrNonNullFacts {
 		var provenStart = IrPassScratch.filledInts(tables.provenStart, blockCount, -1),
 			provenLength = IrPassScratch.filledInts(tables.provenLength, blockCount, 0),
 			provenWords = tables.provenWords;
-		provenWords.resize(0);
+		provenWords.truncate(0);
 		for (block in 0...body.blockCount()) {
 			var terminator = body.terminatorRow(block), count = 0, row = body.firstRow(block), start = -1;
 			while (row >= 0 && row != terminator) {
@@ -195,7 +195,7 @@ private class NonNullBodyFlow {
 			fresh = scratch.fresh,
 			hasTry = false,
 			exactTest = IrSymbol.of(IrExactTypeFacts.TEST).id;
-		fresh.resize(0);
+		fresh.truncate(0);
 		if (receiver)
 			fresh.push(body.argument(0));
 		var lookup = fields;

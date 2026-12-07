@@ -201,8 +201,8 @@ class TextInputBridge implements Disposable {
 	function deactivatePlatform():Void {
 		published = null;
 		publishedGeometry = false;
-		publishedSelection.resize(0);
-		publishedComposition.resize(0);
+		publishedSelection.truncate(0);
+		publishedComposition.truncate(0);
 		if (platformActive && platformSupported && surface != null && !surface.isDisposed())
 			checkPlatformResult(TextInput.setActiveResult(surface, false),
 				"text-input deactivation");

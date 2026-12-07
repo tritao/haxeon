@@ -795,7 +795,7 @@ class BuildContext implements Disposable {
 		clearRenderScopes();
 		clearCommandFlags();
 		retainedEditCaches.clear();
-		retainedEditCacheIds.resize(0);
+		retainedEditCacheIds.truncate(0);
 		retainedEdits.truncate(0);
 		retainedEditPriors.truncate(0);
 		patchPriors.clear();
@@ -807,7 +807,7 @@ class BuildContext implements Disposable {
 		clearRenderScopes();
 		clearCommandFlags();
 		retainedEditCaches.clear();
-		retainedEditCacheIds.resize(0);
+		retainedEditCacheIds.truncate(0);
 		rootDependencies.dispose();
 		patchPriors.clear();
 	}

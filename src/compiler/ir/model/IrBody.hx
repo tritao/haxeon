@@ -969,7 +969,7 @@ class IrBody {
 			operandPool[index] = resolve(IrValueId.of(operandPool[index]));
 		for (index in 0...bindingValues.length)
 			bindingValues[index] = resolve(IrValueId.of(bindingValues[index]));
-		aliases.resize(0);
+		aliases.truncate(0);
 	}
 
 	/**

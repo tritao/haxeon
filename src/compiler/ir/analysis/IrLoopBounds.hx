@@ -372,7 +372,7 @@ class IrLoopBounds {
 		if (home < 0 || !graph.dominates(home, guardBlock))
 			return false;
 		stamp++;
-		pending.resize(0);
+		pending.truncate(0);
 		pending.push(guardBlock);
 		while (true) {
 			var id = pending.pop() ?? break;

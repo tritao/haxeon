@@ -247,7 +247,7 @@ private class IrColumnStorage {
 	}
 
 	public function release():Void
-		values.resize(0);
+		values.truncate(0);
 
 	public function splice(start:Int, count:Int):Void
 		values.splice(start, count);

@@ -116,8 +116,8 @@ class IrSharedRuntimeCalls {
 				claimed = sole != null && sole.get(own) == true ? own.claim() : null,
 				body = claimed ?? fn.freezeBody(builder),
 				calls:Array<SharedCall> = [];
-			rows.resize(0);
-			targets.resize(0);
+			rows.truncate(0);
+			targets.truncate(0);
 			for (block in 0...body.blockCount()) {
 				var row = body.firstRow(block);
 				while (row >= 0) {

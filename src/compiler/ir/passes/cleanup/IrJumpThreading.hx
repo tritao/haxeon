@@ -253,8 +253,8 @@ class IrJumpThreading {
 		// Threads, as (from, through, to): `from` now goes to `to` where it went to `through`. Inputs, as (phi, from, value): a
 		// phi of `to` gains `value` from `from`.
 		var threads = scratch.firstTuples, inputs = scratch.secondTuples;
-		threads.resize(0);
-		inputs.resize(0);
+		threads.truncate(0);
+		inputs.truncate(0);
 		function threaded(from:Int, to:Int):Bool {
 			var index = 0;
 			while (index < threads.length) {

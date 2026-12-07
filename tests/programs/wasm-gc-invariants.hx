@@ -226,7 +226,7 @@ function runtimeRootFrameExercise(count:Int):Int {
 	var events:Array<Dynamic> = [];
 	var index = 0;
 	while (index < count) {
-		events.resize(0);
+		events.truncate(0);
 		index = index + 1;
 	}
 	return events.length;

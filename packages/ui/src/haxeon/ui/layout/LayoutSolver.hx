@@ -120,7 +120,7 @@ internal class LayoutSolver {
 		leaving.truncate(0);
 		remeasured.truncate(0);
 		addedBoxes.truncate(0);
-		addedIndices.resize(0);
+		addedIndices.truncate(0);
 		var previousRoot = rootBox;
 		var top = visit(root, null);
 		top.attachStamp = solveStamp;
@@ -384,7 +384,7 @@ internal class LayoutSolver {
 	 * z-index, overlays above them, each inside its owner's), then in tree order.
 	 */
 	public function hitTest(x:Float, y:Float, path:Array<Int>):Void {
-		path.resize(0);
+		path.truncate(0);
 		hitBest = null;
 		var root = rootBox;
 		if (root != null) visitHit(root, x, y);
@@ -446,7 +446,7 @@ internal class LayoutSolver {
 		if (all || stackingChanged) rebuildStacking();
 		stackingChanged = false;
 		addedBoxes.truncate(0);
-		addedIndices.resize(0);
+		addedIndices.truncate(0);
 		refreshHitBounds(root, all);
 	}
 
@@ -520,7 +520,7 @@ internal class LayoutSolver {
 		eachInTreeOrder(root, box -> {
 			if (box.owner != box) return;
 			var members = box.ownStacking().members;
-			paintKeys.resize(0);
+			paintKeys.truncate(0);
 			for (member in members) paintKeys.push(member.paintKey);
 			if (OrderKeys.ordered(paintKeys)) return;
 			OrderKeys.order(paintKeys);
@@ -720,7 +720,7 @@ internal class LayoutSolver {
 			var from = (at - radius).max(0), to = members.length.min(at + count + radius);
 			var low = from == 0 ? OrderKeys.Unordered : members[from - 1].paintKey;
 			var high = to == members.length ? OrderKeys.Limit : members[to].paintKey;
-			paintKeys.resize(0);
+			paintKeys.truncate(0);
 			for (index in from...to) paintKeys.push(members[index].paintKey);
 			if (OrderKeys.order(paintKeys, low, high)) {
 				for (index in from...to) {

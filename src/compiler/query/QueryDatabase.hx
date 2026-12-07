@@ -102,8 +102,8 @@ class QueryDatabase {
 	 */
 	public function newRevision(checkReuse:Bool):Int {
 		this.checkReuse = checkReuse;
-		frames.resize(0);
-		reads.resize(0);
+		frames.truncate(0);
+		reads.truncate(0);
 		buildRevision = ++revision;
 		return revision;
 	}

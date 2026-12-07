@@ -89,8 +89,8 @@ class IrBodyGraph {
 		IrPassScratch.filledInts(successorCounts, size, 0);
 		IrPassScratch.filledInts(predecessorStart, size, 0);
 		IrPassScratch.filledInts(predecessorCounts, size, 0);
-		successorTargets.resize(0);
-		predecessorSources.resize(0);
+		successorTargets.truncate(0);
+		predecessorSources.truncate(0);
 		hasDominators = false;
 		hasTry = false;
 		staticHandlers = true;
@@ -106,7 +106,7 @@ class IrBodyGraph {
 				throw new InternalError('Duplicate IR block $id');
 			indices[id] = block;
 		}
-		order.resize(0);
+		order.truncate(0);
 		visit(body.blockId(0));
 		order.reverse();
 		return this;
@@ -262,10 +262,10 @@ class IrBodyGraph {
 	}
 
 	function visit(entry:Int):Void {
-		edgeFrom.resize(0);
-		edgeTo.resize(0);
-		stack.resize(0);
-		next.resize(0);
+		edgeFrom.truncate(0);
+		edgeTo.truncate(0);
+		stack.truncate(0);
+		next.truncate(0);
 		if (handlerEdges)
 			entryHandlers[entry] = -1;
 		prepareVisit(entry);

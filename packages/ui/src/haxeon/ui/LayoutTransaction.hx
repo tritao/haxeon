@@ -105,7 +105,7 @@ internal class LayoutTransaction {
 		nodeCount = 0;
 		treeCount = 0;
 		treeIndex.clear();
-		removedIds.resize(0);
+		removedIds.truncate(0);
 		removedNodes.truncate(0);
 		replacements.truncate(0);
 		changedParents.truncate(0);

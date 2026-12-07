@@ -156,9 +156,9 @@ class IrVerifyAnswers {
 
 	/** Lets go of every answer, for a compile that keeps no session. */
 	public function clear():Void {
-		answers.resize(0);
-		functions.resize(0);
-		keys.resize(0);
+		answers.truncate(0);
+		functions.truncate(0);
+		keys.truncate(0);
 	}
 
 	/** Whether two answers of a table read the same to the verifier: its declarations part by part, its flags and names as values. */

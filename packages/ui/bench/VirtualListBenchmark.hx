@@ -62,7 +62,7 @@ class VirtualListBenchmark {
 		var fullSeconds = 0.0;
 		var fullNodes = 0;
 		for (_ in 0...samples) {
-			fullRows.resize(0);
+			fullRows.truncate(0);
 			var root = fullRoot();
 			var started = PlatformClock.now();
 			fullContext.submit(root, frame);
@@ -90,7 +90,7 @@ class VirtualListBenchmark {
 		var retainedNodes = 0;
 		var retainedFrames = 0;
 		for (_ in 0...samples) {
-			retainedRows.resize(0);
+			retainedRows.truncate(0);
 			var started = Instant.now();
 			retainedContext.submit(new KeyedRoot('submit-retained-$itemCount', () -> retainedList), frame);
 			retainedSeconds += started.elapsed();
@@ -144,7 +144,7 @@ class VirtualListBenchmark {
 		for (sample in 0...samples) {
 			var fraction = samples <= 1 ? 0.0 : sample / (samples - 1);
 			controller.jumpTo(0.0, maxScroll * fraction);
-			builtRows.resize(0);
+			builtRows.truncate(0);
 			var start = PlatformClock.now();
 			context.submit(list, frame);
 			var elapsed = PlatformClock.now() - start;
@@ -197,7 +197,7 @@ class VirtualListBenchmark {
 			&& model.extentCalls < itemCount;
 		var extentCallsBeforeUpdate = model.extentCalls;
 		model.bumpExtent((itemCount / 2).toInt());
-		builtRows.resize(0);
+		builtRows.truncate(0);
 		context.submit(list, frame);
 		if (model.extentCalls != extentCallsBeforeUpdate)
 			valid = false;
@@ -213,7 +213,7 @@ class VirtualListBenchmark {
 		for (sample in 0...samples) {
 			var fraction = samples <= 1 ? 0.0 : sample / (samples - 1);
 			controller.jumpTo(0.0, maxScroll * fraction);
-			builtRows.resize(0);
+			builtRows.truncate(0);
 			var start = PlatformClock.now();
 			context.submit(list, frame);
 			var elapsed = PlatformClock.now() - start;

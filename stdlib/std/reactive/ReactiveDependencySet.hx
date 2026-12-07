@@ -321,7 +321,7 @@ class ReactiveDependencySet extends ReactiveSource implements ReactiveCollector 
 		var identityIndex = getIdentityIndex();
 		if (identityIndex != null) identityIndex.clear();
 		if (captureSources != null) captureArray().truncate(0);
-		if (captureFieldBits != null) captureFieldBits.resize(0);
+		if (captureFieldBits != null) captureFieldBits.truncate(0);
 		captureSliceStart = 0;
 	}
 

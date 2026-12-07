@@ -340,7 +340,7 @@ class BenchPass extends IrFunctionPass {
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		if (reads == 0)
 			return;
-		counts.resize(0);
+		counts.truncate(0);
 		for (_ in 0...64)
 			counts.push(0);
 		for (summary in summaries)

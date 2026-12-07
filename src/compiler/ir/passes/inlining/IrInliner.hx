@@ -650,7 +650,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				} else {
 					if (low[node] == order[node]) {
 						var member:Int, label = -1;
-						members.resize(0);
+						members.truncate(0);
 						do {
 							var popped = stack.pop();
 							if (popped == null)
@@ -1314,7 +1314,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 */
 	function spliceCall(body:IrBody, block:Int, call:Int, callee:IrBody):Void {
 		var where = body.position(call), output = body.output(call), rows = madeRows;
-		rows.resize(0);
+		rows.truncate(0);
 		var values = IrPassScratch.filledInts(calleeValues, callee.valueLimit(), -1);
 		if (needsReceiverCheck(body, call)) {
 			var checked = body.newValue("$receiver-check", voidType);

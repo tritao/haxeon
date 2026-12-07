@@ -462,7 +462,7 @@ class IrStageQueries {
 		requests = [];
 		parts.clear();
 		sharedParts.clear();
-		functionsByKey.resize(0);
+		functionsByKey.truncate(0);
 	}
 }
 

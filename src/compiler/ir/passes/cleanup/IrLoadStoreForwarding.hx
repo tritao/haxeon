@@ -199,11 +199,11 @@ private class IrBodyLoadStoreForwarding {
 			fieldFirst = tables.fieldFirst,
 			nextOfField = tables.nextOfField,
 			repeated = false;
-		tables.incomingCount.resize(0);
-		keyObjects.resize(0);
-		keyFields.resize(0);
-		nextOfObject.resize(0);
-		nextOfField.resize(0);
+		tables.incomingCount.truncate(0);
+		keyObjects.truncate(0);
+		keyFields.truncate(0);
+		nextOfObject.truncate(0);
+		nextOfField.truncate(0);
 		if (!Maps.isEmpty(fieldFirst))
 			fieldFirst.clear();
 		for (block in 0...body.blockCount()) {
@@ -310,8 +310,8 @@ private class IrBodyLoadStoreForwarding {
 			counts = IrPassScratch.filledInts(tables.incomingCount, blockCount, 0),
 			keys = tables.incomingKeys,
 			values = tables.incomingValues;
-		keys.resize(0);
-		values.resize(0);
+		keys.truncate(0);
+		values.truncate(0);
 		for (id in graph.order) {
 			meet(id, before);
 			starts[id] = keys.length;
@@ -414,8 +414,8 @@ private class BodyBlockFields {
 
 	public function setEverything():Void {
 		everything = true;
-		keys.resize(0);
-		values.resize(0);
+		keys.truncate(0);
+		values.truncate(0);
 	}
 }
 
@@ -511,8 +511,8 @@ private class BodyFieldStates {
 
 	public function storeInto(fields:BodyBlockFields):Void {
 		fields.everything = false;
-		fields.keys.resize(0);
-		fields.values.resize(0);
+		fields.keys.truncate(0);
+		fields.values.truncate(0);
 		for (key in 0...present.length)
 			if (present[key]) {
 				fields.keys.push(key);
@@ -567,9 +567,9 @@ class IrBodyLoadStoreScratch {
 	public function new() {}
 
 	function forgetAll():Void {
-		fieldObjects.resize(0);
-		fieldNames.resize(0);
-		fieldValues.resize(0);
+		fieldObjects.truncate(0);
+		fieldNames.truncate(0);
+		fieldValues.truncate(0);
 		resizeElements(0);
 	}
 

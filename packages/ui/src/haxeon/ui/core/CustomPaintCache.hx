@@ -106,7 +106,7 @@ internal class CustomPaintCache {
 			updateComposite(session, entry, node);
 			if (contentReused) skipped++;
 		}
-		stale.resize(0);
+		stale.truncate(0);
 		var kept = 0;
 		for (index in 0...entryIds.length) {
 			var nodeId = entryIds[index];
@@ -169,7 +169,7 @@ internal class CustomPaintCache {
 		session.clearCustomPaints();
 		for (entry in entries) entry.release();
 		entries.clear();
-		entryIds.resize(0);
+		entryIds.truncate(0);
 	}
 
 	/** Matches the render traversal's eligibility checks. */

@@ -259,7 +259,7 @@ class AudioCue implements Disposable {
 		active.truncate(0);
 		available.truncate(0);
 		voices.truncate(0);
-		voiceVariants.resize(0);
+		voiceVariants.truncate(0);
 		disposed = true;
 		if (failure != null)
 			throw failure;

@@ -494,7 +494,7 @@ class IrInterpreter {
 				}
 			case "size": map.size;
 			case "clear":
-				map.entries.resize(0);
+				map.entries.truncate(0);
 				map.size = 0;
 				var walk = map.walk;
 				if (walk != null)

@@ -189,8 +189,8 @@ class IrBodyCopyElision {
 	 */
 	function tryElide(body:IrBody, home:Int, allocation:Int, copy:IrValueId):Bool {
 		var source = -1, callRow = -1, argument = -1;
-		writes.resize(0);
-		feeders.resize(0);
+		writes.truncate(0);
+		feeders.truncate(0);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block), after = false;
 			while (row >= 0) {

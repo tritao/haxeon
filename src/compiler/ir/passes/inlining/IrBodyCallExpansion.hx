@@ -79,7 +79,7 @@ class IrBodyCallExpansion {
 	public function expand(body:IrBody, head:Int, call:Int, callee:IrBody, nextBlock:Int, checkReceiver:Bool):Int {
 		var voidType = body.typeId(Void);
 		var where = body.position(call), output = body.output(call), headId = body.blockId(head), rows = madeRows;
-		rows.resize(0);
+		rows.truncate(0);
 		var values = IrPassScratch.filledInts(calleeValues, callee.valueLimit(), -1);
 		if (checkReceiver) {
 			var checked = body.newValue("$receiver-check", voidType);
@@ -108,7 +108,7 @@ class IrBodyCallExpansion {
 		if (headTerminator < 0)
 			throw new InternalError("Inliner found a call site without a terminator");
 		var successors = successorIds;
-		successors.resize(0);
+		successors.truncate(0);
 		switch body.opcode(headTerminator) {
 			case IrOpcode.Jump:
 				successors.push(body.aux(headTerminator));
@@ -133,8 +133,8 @@ class IrBodyCallExpansion {
 		for (block in 0...count)
 			body.addBlock(head + 1 + block, blocks[callee.blockId(block)]);
 		body.addBlock(after, continuation);
-		returnedValues.resize(0);
-		returnedBlocks.resize(0);
+		returnedValues.truncate(0);
+		returnedBlocks.truncate(0);
 		for (block in 0...count) {
 			var into = head + 1 + block;
 			if (callee.terminatorRow(block) < 0)

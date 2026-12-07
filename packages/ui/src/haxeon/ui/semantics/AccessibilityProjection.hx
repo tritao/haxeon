@@ -186,8 +186,8 @@ internal class AccessibilityProjection {
 		seenAt.clear();
 		derivedAt.clear();
 		changedIds.clear();
-		removed.resize(0);
-		dropped.resize(0);
+		removed.truncate(0);
+		dropped.truncate(0);
 		this.nodesById = nodesById;
 		var semanticRoot = trap != null ? trap : root;
 		var focusedValue = focused == null ? Outside : focused.value;
@@ -404,7 +404,7 @@ internal class AccessibilityProjection {
 	/** Projects everything under the semantic root, keeping the records that are the same. */
 	function projectAll():Void {
 		scratch.truncate(0);
-		siblings.resize(0);
+		siblings.truncate(0);
 		if (semanticRoot != null)
 			projectNode(semanticRoot, Top, 0.0, 0.0, true, false, true);
 		closeParent(Top, 0);
@@ -474,7 +474,7 @@ internal class AccessibilityProjection {
 			at = at.parent;
 		}
 		scratch.truncate(0);
-		siblings.resize(0);
+		siblings.truncate(0);
 		projectNode(node, ownerId, originX, originY, enabled, surfaceLocal, deep);
 		var list = childrenOf.get(ownerId);
 		if (list == null) list = [];
@@ -488,7 +488,7 @@ internal class AccessibilityProjection {
 			}
 		}
 		if (!orderSiblings(scratch, siblings, 0, low, high)) {
-			siblings.resize(0);
+			siblings.truncate(0);
 			scratch.truncate(0);
 			rederive(ownerId);
 			return;
@@ -501,7 +501,7 @@ internal class AccessibilityProjection {
 		for (offset in 0...siblings.length) list[from + offset] = scratch[siblings[offset]].id;
 		if (list.length == 0) childrenOf.remove(ownerId);
 		else childrenOf.set(ownerId, list);
-		siblings.resize(0);
+		siblings.truncate(0);
 		commit();
 		if (ownerNode != null && ownerNode.semantics == null && !childrenOf.exists(ownerId)) {
 			dropped.push(ownerId);
@@ -576,7 +576,7 @@ internal class AccessibilityProjection {
 		var record = records.get(id);
 		if (record == null) return;
 		scratch.truncate(0);
-		siblings.resize(0);
+		siblings.truncate(0);
 		var world = node.viewportBounds();
 		var enabled = !record.states.contains(AccessibilityState.Disabled);
 		var surfaceLocal = record.flags & RelativeBounds == 0;
@@ -590,7 +590,7 @@ internal class AccessibilityProjection {
 		if (ownerId == Outside || derivedAt.get(ownerId) == stamp) return;
 		derivedAt.set(ownerId, stamp);
 		scratch.truncate(0);
-		siblings.resize(0);
+		siblings.truncate(0);
 		if (ownerId == Top) {
 			if (semanticRoot != null) projectNode(semanticRoot, Top, 0.0, 0.0, true, false, false);
 		} else {

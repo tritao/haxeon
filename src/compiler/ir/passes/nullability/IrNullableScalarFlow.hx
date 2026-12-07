@@ -685,7 +685,7 @@ class IrBodyNullableScalars {
 	public function analyze(body:IrBody, clone:Bool):Void {
 		own = clone && candidate(body.name) != null ? shapes.get(body.name) ?? 0 : 0;
 		IrPassScratch.filledInts(states, body.valueLimit(), 0);
-		order.resize(0);
+		order.truncate(0);
 		for (index in 0...body.argumentCount())
 			if (IrNullableScalarFlow.splitsArgument(own, index))
 				found(body.argument(index), CANDIDATE);

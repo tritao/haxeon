@@ -497,8 +497,8 @@ private class LexerColumns {
 	public function clear():Void {
 		kinds.truncate(0);
 		texts.truncate(0);
-		starts.resize(0);
-		ends.resize(0);
+		starts.truncate(0);
+		ends.truncate(0);
 	}
 
 	public inline function add(kind:TokenKind, text:String, start:Int, end:Int):Void {

@@ -79,7 +79,7 @@ class IrResultAreaPromotion {
 		var replacements:Array<Int> = [], changed = true;
 		while (changed) {
 			changed = false;
-			replacements.resize(0);
+			replacements.truncate(0);
 			for (block in 0...body.blockCount()) {
 				var stored:Map<String, Int> = [];
 				var row = body.firstRow(block);

@@ -330,7 +330,7 @@ class LayoutSession implements Disposable {
 	}
 
 	function collectRenderableContents():Void {
-		renderableIds.resize(0);
+		renderableIds.truncate(0);
 		renderables.truncate(0);
 		// The transaction already visited every node in tree order and noted the ones with content.
 		for (node in transaction.nodesWithIntrinsicContent()) {

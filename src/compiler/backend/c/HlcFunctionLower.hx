@@ -99,14 +99,14 @@ class HlcFunctionLower {
 				receiver, module.nonNullFieldsOf);
 		}
 		var limit = body.valueLimit();
-		valueTypes.resize(0);
-		nullValues.resize(0);
+		valueTypes.truncate(0);
+		nullValues.truncate(0);
 		for (_ in 0...limit) {
 			valueTypes.push(-1);
 			nullValues.push(false);
 		}
 		markReachable();
-		uses.resize(0);
+		uses.truncate(0);
 		for (_ in 0...limit)
 			uses.push(0);
 		for (block in 0...body.blockCount()) {
@@ -117,7 +117,7 @@ class HlcFunctionLower {
 				row = body.nextRow(row);
 			}
 		}
-		scalarLocalTypes.resize(0);
+		scalarLocalTypes.truncate(0);
 		scalarLocals.reset(body, module.view, type -> {
 			scalarLocalTypes.push(module.typeIndex(type));
 			return scalarLocalTypes.length - 1;
@@ -251,7 +251,7 @@ class HlcFunctionLower {
 
 	/** The blocks control reaches from the entry, through branches and traps: as for `HlLower`, the others are not written. */
 	function markReachable():Void {
-		reachable.resize(0);
+		reachable.truncate(0);
 		for (_ in 0...body.blockCount())
 			reachable.push(false);
 		var pending = [0];

@@ -276,16 +276,16 @@ class StateStore implements Disposable {
 		if (!frameActive) return;
 		var nested = sweeping;
 		var stale:Array<ResourceId> = nested ? [] : staleScratch;
-		stale.resize(0);
+		stale.truncate(0);
 		sweeping = true;
 		var failure:Dynamic = null;
 		if (sweepingDropped) {
 			// Releasing a dropped scope drops what it owned in turn.
 			while (dropped.length > 0) {
-				stale.resize(0);
+				stale.truncate(0);
 				for (id in dropped) if (managed.has(id.rawValue) && !frameUsed.has(id.rawValue) && !includes(stale, id))
 					stale.push(id);
-				dropped.resize(0);
+				dropped.truncate(0);
 				var error = release(stale);
 				if (failure == null) failure = error;
 			}
@@ -296,9 +296,9 @@ class StateStore implements Disposable {
 				if (!frameUsed.has(id)) stale.push(new ResourceId(id));
 			}
 			failure = release(stale);
-			dropped.resize(0);
+			dropped.truncate(0);
 		}
-		stale.resize(0);
+		stale.truncate(0);
 		sweeping = nested;
 		frameUsed.clear();
 		frameUseCount = 0;
@@ -413,7 +413,7 @@ class StateStore implements Disposable {
 		scopes.clear();
 		ownedStates.clear();
 		paths.clear();
-		pathIds.resize(0);
+		pathIds.truncate(0);
 		sweeping = nested;
 		if (failure != null) throw failure;
 	}

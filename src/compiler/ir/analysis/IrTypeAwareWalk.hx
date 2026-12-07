@@ -737,11 +737,11 @@ class IrWalkSummary {
 		calls.truncate(0);
 		staticClosures.truncate(0);
 		instanceClosures.truncate(0);
-		types.resize(0);
+		types.truncate(0);
 		readGlobals.truncate(0);
 		siteTypes.truncate(0);
 		siteMethods.truncate(0);
-		siteInterfaces.resize(0);
+		siteInterfaces.truncate(0);
 		intrinsics.truncate(0);
 	}
 

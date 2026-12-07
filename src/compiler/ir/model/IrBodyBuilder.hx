@@ -202,7 +202,7 @@ class IrBodyBuilder {
 
 	/** Empties the arguments, for a body whose arguments differ from its source's (`startFrom`). */
 	public inline function clearArguments():Void
-		argumentIds.resize(0);
+		argumentIds.truncate(0);
 
 	public inline function addArgument(id:IrValueId):Void
 		argumentIds.push(id);

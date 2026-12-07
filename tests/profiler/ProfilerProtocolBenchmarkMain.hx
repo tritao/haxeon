@@ -19,7 +19,7 @@ class ProfilerProtocolBenchmarkMain {
 		service.execute("haxeon.profiler.connect", [{port: port, timeoutSeconds: 3.0}]);
 		for (rate in [100, 250, 1000]) {
 			mutex.acquire();
-			sizes.resize(0);
+			sizes.truncate(0);
 			mutex.release();
 			service.execute("haxeon.profiler.reset", []);
 			service.execute("haxeon.profiler.start", [{sampleRate: rate, pollIntervalMs: 100}]);

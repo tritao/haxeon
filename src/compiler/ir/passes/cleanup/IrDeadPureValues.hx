@@ -29,7 +29,7 @@ class IrDeadPureValues {
 			return allocations ? unobservableOpcode(opcode) : removableOpcode(opcode);
 		var live = scratch.marked, pending = scratch.pendingIds;
 		live.clear();
-		pending.resize(0);
+		pending.truncate(0);
 		inline function markOperands(row:Int):Void
 			for (index in 0...body.operandCount(row)) {
 				var value = body.operand(row, index);

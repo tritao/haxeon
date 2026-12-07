@@ -1307,7 +1307,7 @@ class HlLower {
 		var valueLimit = body.valueLimit();
 		var registers = compiler.ir.model.IrPassScratch.filledInts(scratch.registers, valueLimit, -1);
 		var registerTypes = scratch.registerTypes;
-		registerTypes.resize(0);
+		registerTypes.truncate(0);
 		var nullValues = compiler.ir.model.IrPassScratch.filledBools(scratch.nullValues, valueLimit, false);
 		var hasPointerOffsets = false;
 		hasFoldedAddresses = false;
@@ -1386,7 +1386,7 @@ class HlLower {
 		}
 		var debugAssignments = scratch.debugAssignments, assignmentBindings = scratch.assignmentBindings;
 		debugAssignments.truncate(0);
-		assignmentBindings.resize(0);
+		assignmentBindings.truncate(0);
 		for (argument in 0...body.argumentCount()) {
 			var binding = firstBinding[body.argument(argument)];
 			while (binding >= 0) {
@@ -1538,8 +1538,8 @@ class HlLower {
 					// HashLink's jump table takes only forward offsets: a target laid out before this block is reached through a
 					// jump placed after the table. Values outside it fall through to the jump to `otherwise`.
 					var stubLabels = scratch.stubLabels, stubTargets = scratch.stubTargets, entries:Array<Int> = [];
-					stubLabels.resize(0);
-					stubTargets.resize(0);
+					stubLabels.truncate(0);
+					stubTargets.truncate(0);
 					for (index in 0...count - 1) {
 						var target = body.auxInt(terminator, 2 + index);
 						if (layoutPositions[target] > layoutIndex)
@@ -2453,7 +2453,7 @@ class HlLower {
 				default:
 			}
 		var located = debugLocations.length == instructions.length, kept = 0, positions = scratch.keptPositions;
-		positions.resize(0);
+		positions.truncate(0);
 		for (index in 0...instructions.length) {
 			positions.push(kept);
 			switch instructions[index] {
@@ -2569,7 +2569,7 @@ class HlLower {
 		for (block in 0...body.blockCount())
 			byId[body.blockId(block)] = block;
 		scratch.laidOut.clear();
-		layout.resize(0);
+		layout.truncate(0);
 		appendReversePostorder(body.blockId(0));
 		for (block in 0...body.blockCount())
 			if (!scratch.laidOut.has(body.blockId(block)) && body.firstRow(block) >= 0)
@@ -2588,7 +2588,7 @@ class HlLower {
 
 	function appendReversePostorder(entry:Int):Void {
 		var postorder = scratch.postorder;
-		postorder.resize(0);
+		postorder.truncate(0);
 		visitPostorder(entry);
 		var index = postorder.length;
 		while (index > 0) {
@@ -2609,10 +2609,10 @@ class HlLower {
 			stackNext = scratch.stackNext,
 			stackEnd = scratch.stackEnd,
 			children = scratch.children;
-		stackBlocks.resize(0);
-		stackNext.resize(0);
-		stackEnd.resize(0);
-		children.resize(0);
+		stackBlocks.truncate(0);
+		stackNext.truncate(0);
+		stackEnd.truncate(0);
+		children.truncate(0);
 		pushPostorder(id);
 		while (stackBlocks.length > 0) {
 			var top = stackBlocks.length - 1;
@@ -2760,8 +2760,8 @@ class HlLower {
 			sources = scratch.moveSources,
 			start = scratch.moveStart[from],
 			count = scratch.moveCount[from];
-		writtenValues.resize(0);
-		writtenPositions.resize(0);
+		writtenValues.truncate(0);
+		writtenPositions.truncate(0);
 		if (count == 1) {
 			var destination = requireRegister(IrValueId.of(destinations[start]), registers),
 				source = requireRegister(IrValueId.of(sources[start]), registers);
@@ -2777,9 +2777,9 @@ class HlLower {
 		var pendingDestinations = scratch.pendingDestinations,
 			pendingSources = scratch.pendingSources,
 			pendingValues = scratch.pendingValues;
-		pendingDestinations.resize(0);
-		pendingSources.resize(0);
-		pendingValues.resize(0);
+		pendingDestinations.truncate(0);
+		pendingSources.truncate(0);
+		pendingValues.truncate(0);
 		for (index in start...start + count) {
 			var destination = requireRegister(IrValueId.of(destinations[index]), registers),
 				source = requireRegister(IrValueId.of(sources[index]), registers);

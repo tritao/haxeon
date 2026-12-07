@@ -59,7 +59,7 @@ class IrNestedScalarReplacement {
 			aliasPaths[id] = null;
 			aliasTypes[id] = null;
 		}
-		aliasIds.resize(0);
+		aliasIds.truncate(0);
 		leafNames.truncate(0);
 	}
 
@@ -133,7 +133,7 @@ class IrNestedScalarReplacement {
 			provenance = body.position(row),
 			target = body.newValue(IrSymbol.at(fieldSymbol).name, body.typeId(Obj(typeName)));
 		linkLoad(body, block, row, target, destination, fieldSymbol, provenance);
-		pending.resize(0);
+		pending.truncate(0);
 		for (slot in slots) {
 			var source = root, destination = target, owner = typeName;
 			for (partIndex in 0...slot.path.length) {
@@ -320,7 +320,7 @@ class IrNestedScalarReplacement {
 			slots:Array<IrInlineValueSlot>, path:Array<String>, value:IrValueId, nested:String,
 			provenance:IrPosition):Bool {
 		leafNames.truncate(0);
-		leafValues.resize(0);
+		leafValues.truncate(0);
 		for (slot in slots)
 			if (IrNestedScalarReplacement.startsWith(slot.path, path)) {
 				var relative = slot.path.slice(path.length), leaf:IrValueId;
@@ -363,7 +363,7 @@ class IrNestedScalarReplacement {
 		IrPassScratch.filledInts(lastWrites, size, -1);
 		while (seen.length < size)
 			seen.push(0);
-		handlers.resize(0);
+		handlers.truncate(0);
 		for (block in 0...body.blockCount()) {
 			var id = body.blockId(block), row = body.firstRow(block), position = 0;
 			while (row >= 0 && !body.opcode(row).isTerminator()) {
@@ -387,7 +387,7 @@ class IrNestedScalarReplacement {
 			if (lastWrites[block] > position)
 				return false;
 			var mark = ++stamp;
-			work.resize(0);
+			work.truncate(0);
 			if (graph.isReachable(block))
 				for (index in 0...graph.successorCount(block))
 					work.push(graph.successor(block, index));

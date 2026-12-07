@@ -558,7 +558,7 @@ class IrSsaVariables {
 			fill[index] = starts[index];
 		for (edge in 0...from.length)
 			targets[fill[from[edge]]++] = to[edge];
-		work.resize(0);
+		work.truncate(0);
 		if (blockCount > 0) {
 			reachable[0] = true;
 			work.push(0);
@@ -646,10 +646,10 @@ class IrSsaScratch {
 		predecessorCounts.truncate(0);
 		firstPredecessors.truncate(0);
 		morePredecessors.truncate(0);
-		edgeFrom.resize(0);
-		edgeTo.resize(0);
-		replacements.resize(0);
-		undefinedReads.resize(0);
+		edgeFrom.truncate(0);
+		edgeTo.truncate(0);
+		replacements.truncate(0);
+		undefinedReads.truncate(0);
 		collected.truncate(0);
 	}
 

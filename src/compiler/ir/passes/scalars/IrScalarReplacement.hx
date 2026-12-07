@@ -256,8 +256,8 @@ class IrBodyScalarReplacement {
 				size = body.blockId(block) + 1;
 		IrPassScratch.filledInts(frontierHead, size, -1);
 		IrPassScratch.filledInts(frontierTail, size, -1);
-		frontierNext.resize(0);
-		frontierTargets.resize(0);
+		frontierNext.truncate(0);
+		frontierTargets.truncate(0);
 		var order = graph.order;
 		for (id in order) {
 			if (graph.predecessorCount(id) < 2)
@@ -322,8 +322,8 @@ class IrBodyScalarReplacement {
 	function findCandidates():Int {
 		var body = requireBody();
 		var objects = requireObjects();
-		candidateValues.resize(0);
-		candidateBlocks.resize(0);
+		candidateValues.truncate(0);
+		candidateBlocks.truncate(0);
 		candidateTypes.truncate(0);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
@@ -387,7 +387,7 @@ class IrBodyScalarReplacement {
 	}
 
 	function setFields(descriptor:IrObject):Void {
-		fieldSymbols.resize(0);
+		fieldSymbols.truncate(0);
 		for (field in descriptor.fields)
 			fieldSymbols.push(IrSymbol.of(field.name).id);
 	}
@@ -467,8 +467,8 @@ class IrBodyScalarReplacement {
 		var graph = this.graph, homeId = body.blockId(home), fields = descriptor.fields;
 		setFields(descriptor);
 		IrPassScratch.filledBools(fieldRead, fields.length, false);
-		writerFields.resize(0);
-		writerBlocks.resize(0);
+		writerFields.truncate(0);
+		writerBlocks.truncate(0);
 		// Which fields are written where, and which are read; the reads by name, as the phis come in that map's order.
 		var reads:Map<String, Bool> = [];
 		for (block in 0...body.blockCount()) {
@@ -495,17 +495,17 @@ class IrBodyScalarReplacement {
 			}
 		}
 		// Phis at the iterated dominance frontier of each read field's writes and of the allocation, where the object exists.
-		phiBlocks.resize(0);
-		phiFields.resize(0);
-		phiValues.resize(0);
-		phiInputs.resize(0);
+		phiBlocks.truncate(0);
+		phiFields.truncate(0);
+		phiValues.truncate(0);
+		phiInputs.truncate(0);
 		for (name in reads.keys()) {
 			var field = fieldByName(fields, name);
 			stamp++;
 			var definedStamp = stamp;
 			stamp++;
 			var placedStamp = stamp;
-			work.resize(0);
+			work.truncate(0);
 			work.push(homeId);
 			defined[homeId] = definedStamp;
 			for (index in 0...writerFields.length) {
@@ -565,8 +565,8 @@ class IrBodyScalarReplacement {
 		zeroAnchor = body.previousRow(allocation);
 		var provenance = body.position(allocation);
 		// Rename along the dominator tree from the allocation's block.
-		work.resize(0);
-		workParents.resize(0);
+		work.truncate(0);
+		workParents.truncate(0);
 		work.push(homeId);
 		workParents.push(-1);
 		while (work.length > 0) {
@@ -667,7 +667,7 @@ class IrBodyScalarReplacement {
 	/** Whether block `id` can reach itself again, that is, whether it runs more than once per call. */
 	function inLoop(id:Int):Bool {
 		var seen = ++stamp;
-		work.resize(0);
+		work.truncate(0);
 		for (index in 0...graph.successorCount(id))
 			work.push(graph.successor(id, index));
 		while (work.length > 0) {

@@ -218,7 +218,7 @@ internal class TreeDiffFrame {
 
 	internal function beginVisit():Void {
 		visited.truncate(0);
-		removed.resize(0);
+		removed.truncate(0);
 		replaced.clear();
 		markedIds.clear();
 		visitedIds.clear();
@@ -229,7 +229,7 @@ internal class TreeDiffFrame {
 	/** Lets go of every node kept from earlier comparisons, as when the context releases its tree; the next compares whole. */
 	internal function release():Void {
 		visited.truncate(0);
-		removed.resize(0);
+		removed.truncate(0);
 		replaced.clear();
 		decorations.clear();
 		geometryNodes.clear();
@@ -405,7 +405,7 @@ internal class RenderTreeTopology {
 			entries.set(node.id.value, entry);
 		}
 		entry.parent = node.parent == null ? 0 : node.parent.id.value;
-		entry.children.resize(0);
+		entry.children.truncate(0);
 		for (child in node.children) entry.children.push(child.id.value);
 	}
 
@@ -413,13 +413,13 @@ internal class RenderTreeTopology {
 
 	/** Forgets every node `kept` says is not: after a comparison that met the whole tree. `scratch` holds the ids it drops. */
 	public function retainOnly(kept:Int->Bool, scratch:Array<Int>):Void {
-		scratch.resize(0);
+		scratch.truncate(0);
 		for (id in entries.keys())
 			if (!kept(id))
 				scratch.push(id);
 		for (id in scratch)
 			entries.remove(id);
-		scratch.resize(0);
+		scratch.truncate(0);
 	}
 
 	public function parent(id:Int):Int {

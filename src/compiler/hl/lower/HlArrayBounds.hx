@@ -48,9 +48,9 @@ class HlArrayBounds {
 			block = 1;
 		}
 		proofs++;
-		pairIndices.resize(0);
-		pairNext.resize(0);
-		pairProofs.resize(0);
+		pairIndices.truncate(0);
+		pairNext.truncate(0);
+		pairProofs.truncate(0);
 	}
 
 	/** Steps past row `row`: one that may run code or shrink an array forgets every proof (`IrLoopBounds.keepsArrays`). */

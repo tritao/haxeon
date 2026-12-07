@@ -69,7 +69,7 @@ class HlRegisterAllocation {
 			}
 		var length = instructions.length;
 		// Blocks: a block starts at the first instruction, at a label and after any jump or exit.
-		labels.resize(0);
+		labels.truncate(0);
 		for (index in 0...length)
 			switch instructions[index] {
 				case Label(id):
@@ -89,8 +89,8 @@ class HlRegisterAllocation {
 			if (HlWriter.jumps(instructions[index]) || exits(instructions[index]))
 				starts[index + 1] = true;
 		}
-		blockStarts.resize(0);
-		blockOf.resize(0);
+		blockStarts.truncate(0);
+		blockOf.truncate(0);
 		for (index in 0...length) {
 			if (starts[index])
 				blockStarts.push(index);
@@ -99,8 +99,8 @@ class HlRegisterAllocation {
 		var blocks = blockStarts.length;
 		function blockEnd(block:Int):Int
 			return block + 1 < blocks ? blockStarts[block + 1] : length;
-		successorStart.resize(0);
-		successors.resize(0);
+		successorStart.truncate(0);
+		successors.truncate(0);
 		for (block in 0...blocks) {
 			var end = blockEnd(block) - 1, instruction = instructions[end];
 			successorStart.push(successors.length);
@@ -218,14 +218,14 @@ class HlRegisterAllocation {
 			}
 		}
 		// Linear scan per type: a slot is free again after the last instruction of the register that held it.
-		order.resize(0);
+		order.truncate(0);
 		for (register in 0...count)
 			if (!pinned[register] && first[register] >= 0)
 				order.push(register);
 		order.sort(byFirst);
 		fill(mapping, count, -1);
 		var types = this.types;
-		types.resize(0);
+		types.truncate(0);
 		for (register in 0...argumentCount) {
 			mapping[register] = types.length;
 			types.push(registerTypes[register]);
@@ -236,14 +236,14 @@ class HlRegisterAllocation {
 				types.push(registerTypes[register]);
 			}
 		// `freeAt` runs beside `types`; the argument and pinned registers' slots are never shared, so nothing reads theirs.
-		freeAt.resize(0);
+		freeAt.truncate(0);
 		freeAt.resize(types.length);
 		for (type in typesWithSlots) {
 			var slots = slotsByType.get(type);
 			if (slots != null)
-				slots.resize(0);
+				slots.truncate(0);
 		}
-		typesWithSlots.resize(0);
+		typesWithSlots.truncate(0);
 		for (register in order) {
 			var type = registerTypes[register], slots = slotsByType.get(type), chosen = -1;
 			if (slots == null) {

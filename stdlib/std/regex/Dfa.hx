@@ -258,7 +258,7 @@ internal class Dfa {
 		var read = cls == edgeClass ? EDGE : classFlags[cls], side = sides[state];
 		var left = reverse ? read : side, right = reverse ? side : read, matched = false;
 		generation++;
-		expanded.resize(0);
+		expanded.truncate(0);
 		for (thread in threads[state]) {
 			if (thread == START) {
 				if (follow(0, left, right)) {
@@ -294,7 +294,7 @@ internal class Dfa {
 	**/
 	function follow(instruction:Int, left:Int, right:Int):Bool {
 		var operations = program.operations, first = program.first, second = program.second, matched = false;
-		stack.resize(0);
+		stack.truncate(0);
 		stack.push(instruction);
 		while (stack.length > 0) {
 			var at = stack.pop() ?? 0;

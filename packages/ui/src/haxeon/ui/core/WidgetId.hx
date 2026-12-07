@@ -77,7 +77,7 @@ internal class IdSet {
 
 	public function clear():Void {
 		generation++;
-		members.resize(0);
+		members.truncate(0);
 	}
 
 	public function count():Int return members.length;

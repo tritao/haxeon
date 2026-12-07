@@ -321,7 +321,7 @@ class IrEntryPrune {
 	static function pure(body:IrBody, value:IrValueId, scratch:IrPassScratch):Bool {
 		var seen = scratch.marked, pending = scratch.pendingIds;
 		seen.clear();
-		pending.resize(0);
+		pending.truncate(0);
 		seen.add(value);
 		pending.push(value);
 		while (pending.length > 0) {

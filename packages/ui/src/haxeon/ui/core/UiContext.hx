@@ -314,7 +314,7 @@ class UiContext implements Disposable {
 		if (window == null || !window.isValid()) throw "UI context requires a live NativeKit window";
 		if (decorationWindow != null) clearWindowDecorations();
 		decorationWindow = window;
-		sentDecorations.resize(0);
+		sentDecorations.truncate(0);
 		decorationCapabilityChecked = false;
 		decorationAvailable = false;
 		if (root != null) syncWindowDecorations();
@@ -325,7 +325,7 @@ class UiContext implements Disposable {
 		ensureLive();
 		if (decorationWindow != null) clearWindowDecorations();
 		decorationWindow = null;
-		sentDecorations.resize(0);
+		sentDecorations.truncate(0);
 	}
 
 	/**
@@ -1557,7 +1557,7 @@ class UiContext implements Disposable {
 		decorationOrder.truncate(0);
 		for (node in comparisonFrame.decorations) decorationOrder.push(node);
 		if (decorationOrder.length > 1) decorationOrder.sort(treeOrder);
-		frameDecorations.resize(0);
+		frameDecorations.truncate(0);
 		for (node in decorationOrder) {
 			if (!node.isDrawn()) continue;
 			var bounds = (cast node.resolved:ResolvedLayoutItem).clippedViewportBounds();
@@ -1592,7 +1592,7 @@ class UiContext implements Disposable {
 		}
 		var window:WindowHandle = cast decorationWindow;
 		NativeKit.nk_window_set_decoration_regions_checked(window, regions);
-		sentDecorations.resize(0);
+		sentDecorations.truncate(0);
 		for (value in frameDecorations) sentDecorations.push(value);
 	}
 

@@ -28,7 +28,7 @@ class IrUnreachableBlocks {
 			targets = scratch.blockList;
 		for (block in 0...count)
 			indices[body.blockId(block)] = block;
-		work.resize(0);
+		work.truncate(0);
 		reached[body.blockId(0)] = 1;
 		work.push(body.blockId(0));
 		while (work.length > 0) {
@@ -107,7 +107,7 @@ class IrUnreachableBlocks {
 
 	/** `edges` of a body's block (an index), into `targets`. */
 	static function bodyEdges(body:IrBody, block:Int, targets:Array<Int>):Void {
-		targets.resize(0);
+		targets.truncate(0);
 		var row = body.firstRow(block);
 		while (row >= 0) {
 			switch body.opcode(row) {

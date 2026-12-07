@@ -53,7 +53,7 @@ internal class ReactiveIdentityIndex {
 		var oldSources = sources, oldBits = bits, oldEdges = edges;
 		allocate(oldSources.length * 2);
 		count = 0;
-		if (occupied != null) occupied.resize(0);
+		if (occupied != null) occupied.truncate(0);
 		for (index in 0...oldSources.length)
 			if (oldSources[index] != null) put(oldSources[index], oldBits[index], oldEdges[index]);
 	}
@@ -82,7 +82,7 @@ internal class ReactiveIdentityIndex {
 				sources[index] = null;
 				edges[index] = null;
 			}
-			occupied.resize(0);
+			occupied.truncate(0);
 		} else
 			for (index in 0...sources.length) {
 				sources[index] = null;

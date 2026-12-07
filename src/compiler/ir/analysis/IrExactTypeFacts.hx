@@ -51,13 +51,13 @@ class IrExactTypeFacts {
 	/** Makes these the facts of `body`, whose graph is `graph` (shared with other analyses of the same body). */
 	public function reset(body:IrBody, graph:IrBodyGraph):IrExactTypeFacts {
 		this.graph = null;
-		factBlocks.resize(0);
-		factValues.resize(0);
+		factBlocks.truncate(0);
+		factValues.truncate(0);
 		factTypes.truncate(0);
-		factIds.resize(0);
-		testRows.resize(0);
-		classRows.resize(0);
-		idRows.resize(0);
+		factIds.truncate(0);
+		testRows.truncate(0);
+		classRows.truncate(0);
+		idRows.truncate(0);
 		// Only tests and the classes they name matter; most functions have no test, and then nothing else is looked at.
 		var test = IrSymbol.of(TEST).id;
 		for (block in 0...body.blockCount()) {

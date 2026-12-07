@@ -326,7 +326,7 @@ class IrStageFacts extends QueryKindBase {
 		}
 		if (dropped > 0) {
 			for (facts in spaceFacts)
-				facts.resize(0);
+				facts.truncate(0);
 			for (id in 0...spaceOf.length)
 				if (spaceOf[id] >= 0)
 					spaceFacts[spaceOf[id]].push(id);
