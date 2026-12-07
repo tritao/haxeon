@@ -12,7 +12,8 @@ import compiler.ir.model.IrProviders;
 class IrScalarAbiEligibility {
 	public static function permits(kind:IrFunctionKind, wasm:Bool):Bool
 		return switch kind {
-			case Ordinary, GenericSpecialization(_), SourceLambda, IterationAdapter, DefaultArgumentsEntry, OptionalScalar(_),
+			case Ordinary, GenericSpecialization(_), SourceLambda, IterationAdapter, DefaultArgumentsEntry,
+				OptionalScalar(_),
 				ClosureAdapter(_, _), ClosureCast(_), ClosureVarargs(_): true;
 			case Provider(_, operation):
 				switch IrProviders.base(operation) {
@@ -24,6 +25,8 @@ class IrScalarAbiEligibility {
 						ProviderOperation.KeyPath, ProviderOperation.OptionalBox, ProviderOperation.OptionalUnbox,
 						ProviderOperation.ValueArrayElement,
 						ProviderOperation.DynamicDispatch, ProviderOperation.OptionalCopy,
+						// An interface method's entry: its arms call the implementations directly, so values cross it by lanes.
+						ProviderOperation.InterfaceCall,
 						// An enum's own method: a direct call takes its receiver's lanes; the table keeps the original.
 						ProviderOperation.CustomMethod: true;
 					default: false;

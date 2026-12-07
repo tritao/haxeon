@@ -779,6 +779,16 @@ class IrVerifier {
 			default: IrValueLaneReference.isCarrier(type);
 		};
 
+	/**
+	 * Whether a cast from Dynamic to a type holding inline values has its adapter elsewhere: a generated closure adapter's cast of
+	 * its receiver, or another module's method, which the runtime's check of the cast adapts (`IrInterfaceDispatch.isForeignMethod`,
+	 * as the enum storage reads it).
+	 */
+	static function adaptedElsewhere(fn:IrFunction, body:IrBody, output:IrValueId, input:IrValueId,
+			signatures:IrVerifyTable<IrSignature>, closureCasts:IrVerifyTable<String>):Bool
+		return isGeneratedClosureAdapterCast(fn, body, output, input, signatures, closureCasts)
+			|| compiler.ir.passes.objects.IrInterfaceDispatch.isForeignMethod(body, input);
+
 	/** A generated adapter may cast its erased receiver only at its declared semantic signature. */
 	static function isGeneratedClosureAdapterCast(fn:IrFunction, body:IrBody, output:IrValueId, input:IrValueId,
 			signatures:IrVerifyTable<IrSignature>, closureCasts:IrVerifyTable<String>):Bool {
@@ -890,7 +900,7 @@ class IrVerifier {
 					|| sameType(valueType, Dyn)
 					&& !IrValueLaneReference.isCarrier(outputType)
 					&& requiresLogicalValueAdapter(outputType, physicalValues)
-					&& !isGeneratedClosureAdapterCast(fn, body, output, value, signatures, closureCasts))
+					&& !adaptedElsewhere(fn, body, output, value, signatures, closureCasts))
 					throw new InternalError("Inline value storage requires a logical cast adapter");
 				if (IrScalarArguments.isPrivateClosureType(outputType)
 					|| IrScalarArguments.isPrivateClosureType(valueType))

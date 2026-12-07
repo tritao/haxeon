@@ -78,6 +78,18 @@ class IrInterfaceDispatch {
 		return false;
 	}
 
+	/**
+	 * Whether `row` of `body` calls a method another module's object answers by name: a closure call of the cast of one
+	 * (`isForeignMethod`). An entry makes that call only for an object of a program loaded before, so the values it passes are
+	 * no boundary of this program's values, and the scalar call ABI may make them as objects for it alone.
+	 */
+	public static function isForeignCall(body:IrBody, row:Int):Bool {
+		if (body.opcode(row) != IrOpcode.CallClosure)
+			return false;
+		var made = body.definingRow(body.operand(row, 0));
+		return made >= 0 && body.opcode(made) == IrOpcode.SafeCast && isForeignMethod(body, body.operand(made, 0));
+	}
+
 	/** The interface and method a call of `name` makes when `name` is an entry (also under an ABI's name), else null. */
 	public static function interfaceCallOf(name:String):Null<{interfaceName:String, method:String}> {
 		var original = IrTypedDispatch.originalEntryName(name);
@@ -223,7 +235,7 @@ class IrInterfaceDispatch {
 			}
 			plan.build = build;
 			var current:IrInterfaceDispatchPlan = plan;
-			plans.set(name, current.text);
+			plans.set(name, foreignObjects ? "foreign " + current.text : current.text);
 			var made = helpers.make(name, reader -> {
 				reader.read(DISPATCH, name);
 				return entryOf(name, current.interfaceName, current.method, current.signature, current.targets, byName,

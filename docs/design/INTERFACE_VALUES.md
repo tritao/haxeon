@@ -222,10 +222,11 @@ in the HashLink type metadata.
    entries make. HashLink keeps an interface value in a `Dyn` register: `ToVirtual` is a move, a cast to an interface (checked before it by
    `IrCheckedDynamicCasts`) is a move, and a type test names the interface's own type (`HlSymbolTable.interfaceType`); `std.class_id` is a
    native every program with an entry declares, so a live edit that gives an interface its second class adds no native and takes no reload.
-   The C backend reads `->t->class_id` in place. **A receiver no arm takes is called by name** (`__interface_method`, then a Dynamic closure
-   call): a program loaded in place of another, with retained objects, is handed objects whose classes it has never seen, with ids from another
-   session (`NominalInterfacePatchMain`); the exact test keeps such an object out of every arm even when its id collides with one, and the name
-   finds its method as the virtual's lookup did. A receiver without the method throws, as before. The interface cache fields stay until step 2:
+   The C backend reads `->t->class_id` in place. **In a HashLink live session a receiver no arm takes is called by name** (`__interface_method`,
+   then a closure call at the contract's type): a program loaded in place of another, with retained objects, is handed objects whose classes it
+   has never seen, with ids from another session (`NominalInterfacePatchMain`); the exact test keeps such an object out of every arm even when
+   its id collides with one, and the name finds its method as the virtual's lookup did. A receiver without the method throws, as before. Any
+   other build has no such object, so its entries throw at once and carry no cast that a value's storage would have to cross. The interface cache fields stay until step 2:
    the runtime's `realtime_implements` reads them.
 3. **Wasm calls the same entries.** The `interface-calls` and `interface-dispatch` stages run for every target, and the Wasm backends lose their
    call-site dispatch (`WasmFunctionLower.virtualTargets` and the interface case of `MethodCall`). A class's Wasm type id is its class id after

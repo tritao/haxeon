@@ -625,7 +625,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 							name = IrTypeTools.valueObjectName(specialized.valueType(out));
 						for (index in first...body.argumentCount()) {
 							var arg = body.argument(index);
-							if (isValue(body.valueType(arg)) && (out:Int) == (arg:Int) && !places.contains(out))
+							if (isValue(body.valueType(arg)) && (out:Int) == (arg:Int) && !places.contains(out)
+								&& !onlyForeign(specialized, out))
 								return true;
 						}
 						if (valueResult && Type.enumEq(resultType, Obj(name)) && !places.contains(out))
@@ -639,6 +640,34 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Whether every row of `body` that reads `value` other than for a field is a call of another module's method
+	 * (`IrInterfaceDispatch.isForeignCall`): an interface entry's path for an object of a program loaded before, the one path on
+	 * which its clone makes an argument as an object again.
+	 */
+	static function onlyForeign(body:IrBody, value:IrValueId):Bool {
+		var foreign = false;
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var reads = false;
+				for (index in 0...body.operandCount(row))
+					if ((body.operand(row, index):Int) == (value:Int))
+						reads = true;
+				if (reads)
+					switch body.opcode(row) {
+						case IrOpcode.FieldGet, IrOpcode.FieldSet if ((body.operand(row, 0):Int) == (value:Int)):
+						case _ if (compiler.ir.passes.objects.IrInterfaceDispatch.isForeignCall(body, row)):
+							foreign = true;
+						default:
+							return false;
+					}
+				row = body.nextRow(row);
+			}
+		}
+		return foreign;
 	}
 
 	/** The name of the clone of candidate `name`, the receiver-preserving one when `pinned`. */
@@ -811,6 +840,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 						case IrOpcode.FieldGet if (aliases.exists(body.operand(row, 0))):
 						case IrOpcode.FieldSet if (aliases.exists(body.operand(row, 0))
 							&& !aliases.exists(body.operand(row, 1))):
+						// Another module's method, which the clone hands the value as an object (`keepsValue`).
+						case IrOpcode.CallClosure if (!aliases.exists(body.operand(row, 0))
+							&& compiler.ir.passes.objects.IrInterfaceDispatch.isForeignCall(body, row)):
 						case IrOpcode.Call:
 							var target = candidates.get(body.symbol(row).name);
 							if (target == null)
