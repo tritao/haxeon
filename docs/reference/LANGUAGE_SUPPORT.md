@@ -375,11 +375,11 @@ The current subset includes:
   condition) reads as a Bool, as on HashLink: null is false.
 - Indexing a `Dynamic` value (`json.items[0]`, `value[i] = v`, `value[i] += 1`, `value[i]++`), as Haxe does on HashLink:
   the index is an Int, a read gives the element of the array the value holds as Dynamic, or null past its end, and a
-  write stores there, growing the array. A null value is a null access, and a negative index or a value that holds no array
-  fails. `value.length` of an array is its length. As on HashLink, what a write can store is the array's: an array
-  literal written where Dynamic is expected (`var a:Dynamic = [1, 2]`) is an `Array<Dynamic>`, as Haxe types it, so a write
-  past its end leaves nulls and any value can be stored; a typed array behind Dynamic keeps its element type, so a write past
-  its end leaves the type's default (`0`) and a value of another type fails ("Can't cast String to i32" on both).
+  write stores there; a write needs an index inside the array, as on a typed array. A null value is a null access, and a
+  negative index or a value that holds no array fails. `value.length` of an array is its length. As on HashLink, what a
+  write can store is the array's: an array literal written where Dynamic is expected (`var a:Dynamic = [1, 2]`) is an
+  `Array<Dynamic>`, as Haxe types it, so any value can be stored; a typed array behind Dynamic keeps its element type, so a
+  value of another type fails ("Can't cast String to i32" on both).
 - Static extensions, as in Haxe 4.3.7: `using pack.Tools;` (a module, whose types and module-level functions it brings, or
   one type, `using pack.Tools.Extra;`) and `@:using(pack.Tools)` on a class, enum or abstract make `value.name(arguments)`
   call `Tools.name(value, arguments)` where the value's type has no member `name`. The order is Haxe's: the value's own
@@ -569,9 +569,10 @@ value stays null), and a warning can point out a surprising case.
   (`local-redeclared-same-block`).
 - Reading an `Array` element at a negative index or at or past its length (`var a:Array<Int> = []; a[3]`) throws "Array
   index out of bounds" on every backend. The Haxe manual promises that array access does not throw and returns a
-  target-dependent value (null, or the type's default for a basic type on static targets). Writing past the end grows the
-  array and fills the gap with the default, as in Haxe; writing at a negative index throws (Haxe leaves it unspecified).
-  Nor does this meet the rule: it is kept so that a bug surfaces at the read that goes wrong rather than later. To port
+  target-dependent value (null, or the type's default for a basic type on static targets). A write needs the same range:
+  writing at a negative index, at the length or past it throws and leaves the array as it was, where Haxe grows the array
+  and fills the gap with the default; `push` appends and `resize` grows (`array-write-out-of-range`). Nor does this meet
+  the rule: it is kept so that a bug surfaces at the access that goes wrong rather than later. To port
   code that relies on Haxe's read, write `i < a.length ? a[i] : null` or a small helper (`array-read-out-of-range`).
 
 Different from Haxe on purpose:

@@ -147,12 +147,18 @@ function main():Int {
 					mixed.concat(mixed.slice(0, Std.int(end))), nullable.concat(nullable.slice(0, Std.int(end))),
 					owner)) return 6;
 			case 6:
-				var index = LanePolicyRandom.next(60), old = expected.length;
-				expected[index] = n;
-				tiny[index] = new LaneTiny(n);
-				mixed[index] = new LaneMixed(n, owner);
-				nullable[index] = n % 3 == 0 ? null : new LaneMixed(n, owner);
-				for (i in old...index) expected[i] = -1;
+				var index = LanePolicyRandom.next(60);
+				if (index < expected.length) {
+					expected[index] = n;
+					tiny[index] = new LaneTiny(n);
+					mixed[index] = new LaneMixed(n, owner);
+					nullable[index] = n % 3 == 0 ? null : new LaneMixed(n, owner);
+				} else {
+					expected.push(n);
+					tiny.push(new LaneTiny(n));
+					mixed.push(new LaneMixed(n, owner));
+					nullable.push(n % 3 == 0 ? null : new LaneMixed(n, owner));
+				}
 		}
 		if (!checkLanes(expected, tiny, mixed, nullable, owner)) return 7;
 		#if !wasmgc

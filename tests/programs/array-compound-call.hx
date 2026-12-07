@@ -44,10 +44,15 @@ function main():Int {
 	if (before != 3 || !raised)
 		return 3;
 
-	// A callee that shrinks the array during the update cannot make the write corrupt memory.
+	// A callee that shrinks the array during the update makes the write throw, leaving the array as the callee left it.
 	var small = [1, 2, 3];
-	small[2] += Churn.shrink(small);
-	if (small[0] != 1)
+	var writeRaised = false;
+	try {
+		small[2] += Churn.shrink(small);
+	} catch (error:Dynamic) {
+		writeRaised = true;
+	}
+	if (!writeRaised || small.length != 1 || small[0] != 1)
 		return 4;
 	return 42;
 }

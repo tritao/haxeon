@@ -86,7 +86,7 @@ class IrValueArrayElements {
 			target = set.argument("array", arrayType),
 			position = set.argument("index", I32),
 			value = set.argument("value", storage);
-		set.call("__value_array_ensure", [target, position], Void);
+		set.call("__value_array_check_index", [target, position], Void);
 		bridge.writeValue(set, target, position, value, storage, []);
 		set.call("__value_array_mark", [target, position], Void);
 		set.returnValue(set.constVoid());
@@ -95,7 +95,9 @@ class IrValueArrayElements {
 			pushValue = push.argument("value", storage),
 			length = push.freshValue("$array-length", I32);
 		push.setArraySize(length, pushArray, "value-array-push");
-		push.call(setName(), [pushArray, length, pushValue], Void);
+		// A set stays inside the array (ADR 0031): a push is an insert at the end.
+		var appended = push.call("__value_array_insert_empty", [pushArray, length], I32);
+		push.call(setName(), [pushArray, appended, pushValue], Void);
 		push.returnValue(push.add(length, push.constInt(1)));
 		var insert = new IrBuilder(),
 			insertArray = insert.argument("array", arrayType),

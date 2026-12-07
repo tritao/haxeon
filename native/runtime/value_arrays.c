@@ -309,8 +309,11 @@ HL_PRIM int HL_NAME(__value_array_prepare_write)(varray *value, int index, bool 
 }
 DEFINE_PRIM(_I32,__value_array_prepare_write,_ARR _I32 _BOOL _BOOL);
 
+/* Only bootstrap/compiler.hl built before ADR 0031 calls this: its value-array pushes store one past the end. Removed with
+ * the VM change that makes every store stay inside the array, once the checked-in compiler no longer calls it. */
 HL_PRIM void HL_NAME(__value_array_ensure)(varray *value, int index) {
-	realtime_lane_ensure(value, index);
+	if( index < 0 || index == INT_MAX ) hl_error("Array index out of bounds");
+	if( index >= value->size ) HL_NAME(__value_array_resize)(value, index + 1);
 }
 DEFINE_PRIM(_VOID,__value_array_ensure,_ARR _I32);
 
@@ -318,6 +321,12 @@ HL_PRIM void HL_NAME(__value_array_validate)(varray *value, int index) {
 	realtime_value_array_check_read(realtime_value_array_require(value), index);
 }
 DEFINE_PRIM(_VOID,__value_array_validate,_ARR _I32);
+
+/* A write's check: the index is inside the array, whether or not its element was written yet. */
+HL_PRIM void HL_NAME(__value_array_check_index)(varray *value, int index) {
+	realtime_value_array_check_index(realtime_value_array_require(value), index);
+}
+DEFINE_PRIM(_VOID,__value_array_check_index,_ARR _I32);
 
 HL_PRIM bool HL_NAME(__value_array_is_initialized)(varray *value, int index) {
 	realtime_value_array *array = realtime_value_array_require(value);
@@ -499,8 +508,16 @@ static realtime_value_array *realtime_value_array_new_like(realtime_value_array 
 /* Conversion may throw or run a collection; do not expose a partially written destination element. */
 HL_PRIM void HL_NAME(__value_array_dynamic_store)(varray *value, int index, vdynamic *input) {
 	realtime_value_array_require(value);
-	if( index < 0 || index == INT_MAX ) hl_error("Array index out of bounds");
+	if( index < 0 || index >= value->size ) hl_error("Array index out of bounds");
 	HL_NAME(__value_array_dynamic_write)(value, index, input);
+}
+
+/* `push` through a Dynamic view: the bridge inserts the element at the end, the only way a value array lengthens. */
+HL_PRIM void HL_NAME(__value_array_dynamic_append)(varray *value, vdynamic *input) {
+	realtime_value_array *array = realtime_value_array_require(value);
+	if( value->size == INT_MAX ) hl_error("Array index out of bounds");
+	if( array->dynamic_write == NULL ) hl_error("Missing inline value array write bridge");
+	hl_call4(void, array->dynamic_write, varray*, value, int, value->size, vdynamic*, input, bool, true);
 }
 
 HL_PRIM varray *HL_NAME(__value_array_copy)(varray *value) {

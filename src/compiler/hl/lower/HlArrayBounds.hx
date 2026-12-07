@@ -7,8 +7,8 @@ import compiler.ir.model.IrValueId;
 
 /**
  * What both HashLink backends know of the array bounds in the block being lowered: the array and index pairs a check proved
- * in range since the last row that may shrink an array (`IrLoopBounds.keepsArrays`), the pairs an access in the
- * block validated, and the loops' proofs (`IrLoopBounds`), made when an access first asks. One serves every function
+ * in range since the last row that may shrink an array (`IrLoopBounds.keepsArrays`), and the loops' proofs (`IrLoopBounds`),
+ * made when an access first asks. A read and a write alike test again after such a row (ADR 0031). One serves every function
  * lowered: `startFunction` and `startBlock` empty it.
  */
 class HlArrayBounds {
@@ -22,8 +22,6 @@ class HlArrayBounds {
 
 	/** The `proofs` stamp at which each pair was proved in range: it holds while the stamp is current. */
 	final pairProofs:Array<Int> = [];
-
-	final pairValidated:Array<Bool> = [];
 
 	/** By array value id, the pair its chain starts at, valid when `headBlocks` has the current `block` stamp. */
 	final heads:Array<Int> = [];
@@ -41,7 +39,7 @@ class HlArrayBounds {
 	public function startFunction(body:IrBody, graph:IrBodyGraph):Void
 		loops.reset(body, graph);
 
-	/** Starts a block: nothing is proved or validated in it yet. */
+	/** Starts a block: nothing is proved in it yet. */
 	public function startBlock():Void {
 		block++;
 		if (block == 0x3FFFFFFF) {
@@ -53,7 +51,6 @@ class HlArrayBounds {
 		pairIndices.resize(0);
 		pairNext.resize(0);
 		pairProofs.resize(0);
-		pairValidated.resize(0);
 	}
 
 	/** Steps past row `row`: one that may run code or shrink an array forgets every proof (`IrLoopBounds.keepsArrays`). */
@@ -67,17 +64,8 @@ class HlArrayBounds {
 		return found >= 0 && pairProofs[found] == proofs;
 	}
 
-	/** Whether an access earlier in the block validated `index` of `array`. */
-	public function isValidated(array:IrValueId, index:IrValueId):Bool {
-		var found = find(array, index);
-		return found >= 0 && pairValidated[found];
-	}
-
 	public function prove(array:IrValueId, index:IrValueId):Void
 		pairProofs[pair(array, index)] = proofs;
-
-	public function validate(array:IrValueId, index:IrValueId):Void
-		pairValidated[pair(array, index)] = true;
 
 	/**
 	 * The number of the pair `array` and `index` in the block, the same for every access to it: a backend keys what it keeps
@@ -96,7 +84,6 @@ class HlArrayBounds {
 		pairIndices.push((index:Int));
 		pairNext.push(headBlocks[id] == block ? heads[id] : -1);
 		pairProofs.push(proofs - 1);
-		pairValidated.push(false);
 		heads[id] = found;
 		headBlocks[id] = block;
 		return found;

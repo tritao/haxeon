@@ -13,6 +13,7 @@ function main():Int {
 	values.push(5);
 	if (iterator.next() != 22 || iterator.next() != 5 || iterator.hasNext())
 		return 0;
+	values.resize(16);
 	values[15] = 40;
 	if (alias.length != 16)
 		return 0;

@@ -1562,7 +1562,7 @@ class ValueArrayAccessMain {
 			missedWrite = callbackBody.createBlock();
 		callbackBody.branch(callbackBody.equal(observed, callbackBody.constInt(-258)), sawWrite, missedWrite);
 		callbackBody.select(sawWrite);
-		callbackBody.call("__value_array_ensure", [callbackInput, callbackBody.constInt(256)], Void);
+		callbackBody.call("__value_array_resize", [callbackInput, callbackBody.constInt(257)], Void);
 		callbackBody.call(helpers.setter(1), [callbackInput, callbackIndex, callbackBody.constInt(20)], Void);
 		callbackBody.returnValue(callbackBody.constVoid());
 		callbackBody.select(missedWrite);
@@ -1576,7 +1576,7 @@ class ValueArrayAccessMain {
 			nestedMissedWrite = nestedBody.createBlock();
 		nestedBody.branch(nestedBody.equal(nestedObserved, nestedBody.constInt(11)), nestedSawWrite, nestedMissedWrite);
 		nestedBody.select(nestedSawWrite);
-		nestedBody.call("__value_array_ensure", [nestedInput, nestedBody.constInt(1024)], Void);
+		nestedBody.call("__value_array_resize", [nestedInput, nestedBody.constInt(1025)], Void);
 		nestedBody.call(helpers.setter(nestedSlot), [nestedInput, nestedIndex, nestedBody.constInt(30)], Void);
 		nestedBody.returnValue(nestedBody.constVoid());
 		nestedBody.select(nestedMissedWrite);
@@ -1745,13 +1745,6 @@ class ValueArrayAccessMain {
 			symbol: "__value_array_is_initialized",
 			arguments: [Array(Dyn), I32],
 			result: Bool
-		});
-		program.natives.push({
-			name: "__value_array_ensure",
-			library: "haxeon_runtime",
-			symbol: "__value_array_ensure",
-			arguments: [Array(Dyn), I32],
-			result: Void
 		});
 		program.natives.push({
 			name: "__std_is_exact_type",

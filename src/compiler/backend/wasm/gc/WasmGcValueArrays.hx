@@ -22,11 +22,11 @@ class WasmGcValueArrays {
 			"__value_array_write_f64",
 			"__value_array_read_ptr", "__value_array_write_ptr", "__value_array_read_type", "__value_array_write_type",
 			"__value_array_read_callback", "__value_array_write_callback",
-			"__value_array_clear_scalar", "__value_array_clear", "__value_array_ensure", "__value_array_prepare_write",
+			"__value_array_clear_scalar", "__value_array_clear", "__value_array_prepare_write",
 			"__value_array_resize", "__value_array_insert_empty", "__value_array_reverse",
 			"__value_array_copy", "__value_array_slice", "__value_array_concat", "__value_array_splice",
 			"__value_array_remove_at", "__value_array_is_initialized", "__value_array_validate",
-			"__value_array_mark": true;
+			"__value_array_check_index", "__value_array_mark": true;
 		default: false;
 	};
 
@@ -38,8 +38,10 @@ class WasmGcValueArrays {
 		WasmGcLaneStorage.register(module, functions, plan, program);
 		for (native in program.natives) if (used.exists(native.name)
 			&& compiler.backend.wasm.WasmValueLaneRuntime.isLinked(functions)) {
-			if (native.name == "__array_set_any" || native.name == "__array_push_any") dynamicStore = true;
-			if (native.name == "__array_insert_any" || native.name == "__array_unshift_any") dynamicInsert = true;
+			if (native.name == "__array_set_any") dynamicStore = true;
+			// A push inserts at the end: a store stays inside the array.
+			if (native.name == "__array_push_any" || native.name == "__array_insert_any"
+				|| native.name == "__array_unshift_any") dynamicInsert = true;
 		}
 		if (dynamicStore || dynamicInsert) {
 			var writeSignature = module.typeIndex(plan.wasmFunctionType([Array(Dyn), I32, Dyn, Bool], Void));
@@ -70,7 +72,7 @@ class WasmGcValueArrays {
 				case "__value_array_read_ref": referenceSlot(plan, native, throws, false, false);
 				case "__value_array_write_ref": referenceSlot(plan, native, throws, true, false);
 				case "__value_array_clear_ref": referenceSlot(plan, native, throws, true, true);
-				case "__value_array_is_initialized", "__value_array_validate",
+				case "__value_array_is_initialized", "__value_array_validate", "__value_array_check_index",
 					"__value_array_mark": validityOperation(plan, native, throws);
 				case "__value_array_read_i32", "__value_array_read_i64", "__value_array_read_bool",
 					"__value_array_read_f32", "__value_array_read_f64",
@@ -424,7 +426,7 @@ class WasmGcValueArrays {
 
 	/** Grow both lanes before publishing either one so allocation failure leaves aliases unchanged. */
 	public static function replaceCapacity(plan:WasmGcTypePlan, native:IrNative, throws:Bool):WasmFunction {
-		if (native.arguments.length != 3) throw new InternalError("Invalid Wasm GC value-array ensure");
+		if (native.arguments.length != 3) throw new InternalError("Invalid Wasm GC value-array capacity replacement");
 		var w = plan.valueArrayWrapperTypeIndex,
 			l32 = plan.valueArrayI32LaneTypeIndex,
 			l64 = plan.valueArrayI64LaneTypeIndex,
@@ -757,7 +759,7 @@ class WasmGcValueArrays {
 				if (lane == lane32) body.push(Else);
 			}
 			body = body.concat([End, End]);
-		} else {
+		} else if (native.symbol != "__value_array_check_index") {
 			body = body.concat(initialized(plan));
 			if (native.symbol == "__value_array_validate") body = body.concat([I32Eqz,
 				If(null)]).concat(failure(throws)).concat([End]);

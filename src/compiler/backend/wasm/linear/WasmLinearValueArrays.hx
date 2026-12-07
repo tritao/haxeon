@@ -47,9 +47,10 @@ class WasmLinearValueArrays {
 			"__value_array_write_callback",
 			"__value_array_read_ref", "__value_array_write_ref", "__value_array_clear_ref",
 			"__value_array_clear_scalar",
-			"__value_array_validate", "__value_array_is_initialized", "__value_array_mark", "__value_array_alloc",
+			"__value_array_validate", "__value_array_check_index", "__value_array_is_initialized", "__value_array_mark",
+			"__value_array_alloc",
 			"__value_array_set_bridge",
-			"__value_array_ensure", "__value_array_prepare_write", "__value_array_clear", "__value_array_resize",
+			"__value_array_prepare_write", "__value_array_clear", "__value_array_resize",
 			"__value_array_insert_empty", "__value_array_copy", "__value_array_slice", "__value_array_reverse",
 			"__value_array_concat", "__value_array_splice", "__value_array_remove_at", "__value_array_retype": true;
 		default: false;
@@ -254,8 +255,8 @@ class WasmLinearValueArrays {
 			failure:WasmLinearFailure, allocator:Int = -1):compiler.backend.wasm.WasmModule.WasmFunction {
 		if (native.symbol == "__value_array_alloc") return allocate(module, native, allocator, failure);
 		if (native.symbol == "__value_array_set_bridge") return setBridge(native, failure);
-		if (native.symbol == "__value_array_validate" || native.symbol == "__value_array_is_initialized"
-			|| native.symbol == "__value_array_mark")
+		if (native.symbol == "__value_array_validate" || native.symbol == "__value_array_check_index"
+			|| native.symbol == "__value_array_is_initialized" || native.symbol == "__value_array_mark")
 			return buildValidity(native, failure);
 		var symbol = native.symbol,
 			reference = StringTools.endsWith(symbol, "_ref"),
@@ -921,6 +922,10 @@ class WasmLinearValueArrays {
 		]);
 		failure.emit(builder);
 		builder.emit(End);
+		if (native.symbol == "__value_array_check_index") {
+			builder.return_();
+			return builder.finish();
+		}
 		builder.emitAll([LocalGet(0), I32Load(WasmLayout.VALUE_ARRAY_VALIDITY_OFFSET), I32Eqz, If(null)]);
 		if (native.symbol == "__value_array_is_initialized") builder.emit(I32Const(1));
 		builder.emitAll([Return, End]);

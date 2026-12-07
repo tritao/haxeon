@@ -248,7 +248,7 @@ class WasmLinearValueArrayAccessMain {
 			main.constInt(32),
 			main.constInt(73)
 		], Void);
-		main.call("__value_array_ensure", [lane, main.constInt(9)], Void);
+		main.call("__value_array_resize", [lane, main.constInt(10)], Void);
 		main.call("__value_array_insert_empty", [lane, main.constInt(0)], I32);
 		main.call("__value_array_resize", [lane, main.constInt(2)], Void);
 		var snapshot = main.call("__value_array_copy", [lane], array),
@@ -362,13 +362,6 @@ class WasmLinearValueArrayAccessMain {
 				name: "__value_array_mark",
 				library: "haxeon_runtime",
 				symbol: "__value_array_mark",
-				arguments: [array, I32],
-				result: Void
-			},
-			{
-				name: "__value_array_ensure",
-				library: "haxeon_runtime",
-				symbol: "__value_array_ensure",
 				arguments: [array, I32],
 				result: Void
 			},

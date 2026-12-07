@@ -538,14 +538,12 @@ class HlLower {
 				&& HlLoweringDecisions.readsInline(body.valueType(body.operand(row, 0)))):
 				ensureNative(runtimeNatives, HlLoweringDecisions.VALUE_ARRAY_HEADER_TYPE, [], IrType.TypeRef);
 				ensureNative(runtimeNatives, HlLoweringDecisions.VALUE_ARRAY_FORWARD_TYPE, [], IrType.TypeRef);
-			case IrOpcode.ArrayGet:
-				ensureRawArrayNative(runtimeNatives, body.valueType(body.operand(row, 0)), "check");
+			case IrOpcode.ArrayGet | IrOpcode.ArraySet:
+				ensureRawArrayCheck(runtimeNatives, body.valueType(body.operand(row, 0)));
 			case IrOpcode.SpanGet:
 				var native = spanNative(body, row);
 				ensureNative(runtimeNatives, '__hl_${native.symbol}', [IrType.RawPtr, IrType.I32], native.result, "std",
 					native.symbol);
-			case IrOpcode.ArraySet:
-				ensureRawArrayNative(runtimeNatives, body.valueType(body.operand(row, 0)), "ensure");
 			case IrOpcode.IteratorNext:
 				var nextNative = HlLoweringDecisions.iteratorNextNative(body.valueType(body.output(row)));
 				ensureNative(runtimeNatives, nextNative.name, [IrType.Abstract("realtime_iterator")],
@@ -1192,18 +1190,18 @@ class HlLower {
 			default: null;
 		};
 
-	static function rawArrayNativeName(array:IrType, operation:String):String
-		return '__hl_array_${operation}_${rawArrayShift(array) == 2 ? "i32" : "f64"}';
+	static function rawArrayCheckName(array:IrType):String
+		return '__hl_array_check_${rawArrayShift(array) == 2 ? "i32" : "f64"}';
 
 	/**
-	 * The out-of-range paths of an inlined array access: `array_out_of_bounds` for a read and `array_ensure` for a write.
-	 * The native declaration marks array_out_of_bounds as non-returning. The JIT loads that callee property from
-	 * its library, so values stay in registers across the bounds test. array_ensure remains an ordinary call.
+	 * The out-of-range path of an inlined Int or Float array access, a read's or a write's: `array_out_of_bounds`, which the
+	 * native declaration marks as non-returning. The JIT loads that callee property from its library, so values stay in
+	 * registers across the bounds test.
 	 */
-	static function ensureRawArrayNative(natives:Array<IrNative>, array:IrType, operation:String):Void {
+	static function ensureRawArrayCheck(natives:Array<IrNative>, array:IrType):Void {
 		if (rawArrayShift(array) != null)
-			ensureNative(natives, rawArrayNativeName(array, operation), [array, IrType.I32], IrType.Void, "std",
-				operation == "check" ? "array_out_of_bounds" : 'array_$operation');
+			ensureNative(natives, rawArrayCheckName(array), [array, IrType.I32], IrType.Void, "std",
+				"array_out_of_bounds");
 	}
 
 	static function ensureNative(natives:Array<IrNative>, name:String, arguments:Array<IrType>, result:IrType,
@@ -2027,10 +2025,8 @@ class HlLower {
 						instructions.push(HlInstruction.ShiftRight(destination, destination, shift));
 					}
 				}
-				if (rawArrayShift(body.valueType(array)) != null) {
+				if (rawArrayShift(body.valueType(array)) != null)
 					arrayBounds.prove(array, index);
-					arrayBounds.validate(array, index);
-				}
 			case IrOpcode.ArraySet:
 				var array = body.operand(row, 0), index = body.operand(row, 1), value = body.operand(row, 2);
 				var narrow = narrowArrayStorage(body.valueType(array));
@@ -3062,19 +3058,12 @@ class HlLower {
 	}
 
 	/**
-	 * An Int or Float array write with the bounds test in the bytecode. Reads use OGetArray, whose x86-64 JIT
-	 * fuses its check and address calculation. Writes retain growth semantics: an index in range (one unsigned
-	 * test against the size, which also rejects a negative index) goes straight to the element, and only an
-	 * out-of-range index calls `operation` (`array_check` raises, `array_ensure` grows the array or raises for a
-	 * negative index).
+	 * An Int or Float array write with the bounds test in the bytecode (reads use OGetArray, whose x86-64 JIT fuses its check
+	 * and address calculation). An index in range (one unsigned test against the size, which also rejects a negative index)
+	 * goes straight to the element; any other raises, as a read does, since a write never lengthens an array (ADR 0031).
 	 *
-	 * An access to a pair already proven in range with nothing but arithmetic in between skips the test. A *write*
-	 * to a pair an earlier access in the block validated also skips it across calls, so `a[i] += f(x)` tests once,
-	 * as Haxe does. That is memory safe because an array's capacity only ever grows: the index stays inside the
-	 * allocation, and the data pointer is reloaded for every access so a callee that grew the array cannot leave
-	 * the write in a stale buffer. It differs from a re-test only when the callee shrank the array below the index,
-	 * where the write lands past the logical end instead of extending the array. Reads always re-test after a call,
-	 * so reading a removed element still raises.
+	 * A pair proven in range with nothing but arithmetic in between skips the test. A call in between may shrink the array,
+	 * so `a[i] += f(x)` tests again after `f`, and raises if `f` removed the element.
 	 */
 	function lowerRawArrayWrite(array:IrValueId, index:IrValueId, source:Int, instructions:Array<HlInstruction>,
 			registers:Array<Int>, registerTypes:Array<Int>):Void {
@@ -3084,7 +3073,7 @@ class HlLower {
 			throw new InternalError("Inline array access requires an Int or Float array");
 		var arrayRegister = requireRegister(array, registers),
 			indexRegister = requireRegister(index, registers);
-		if (!arrayBounds.isProven(array, index) && !arrayBounds.isValidated(array, index)) {
+		if (!arrayBounds.isProven(array, index)) {
 			var outOfRange = freshLabel(),
 				inRange = freshLabel(),
 				size = temporaryRegister(IrType.I32, registerTypes),
@@ -3092,12 +3081,11 @@ class HlLower {
 			instructions.push(HlInstruction.ArraySize(size, arrayRegister));
 			instructions.push(HlInstruction.JumpUnsignedLess(indexRegister, size, inRange));
 			instructions.push(HlInstruction.Label(outOfRange));
-			instructions.push(HlInstruction.Call2(unused, requireFunction(rawArrayNativeName(arrayType, "ensure")),
-				arrayRegister, indexRegister));
+			instructions.push(HlInstruction.Call2(unused, requireFunction(rawArrayCheckName(arrayType)), arrayRegister,
+				indexRegister));
 			instructions.push(HlInstruction.Label(inRange));
 			arrayBounds.prove(array, index);
 		}
-		arrayBounds.validate(array, index);
 		var key = arrayBounds.pair(array, index), offset = elementOffsets.get(key);
 		if (offset == null) {
 			var shift = temporaryRegister(IrType.I32, registerTypes);

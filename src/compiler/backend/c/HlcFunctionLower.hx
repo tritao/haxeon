@@ -302,8 +302,8 @@ class HlcFunctionLower {
 					// a raw array write reads first unless its bounds are known (`HlLower.lowerRawArrayWrite`).
 					case IrOpcode.ArraySize: "length";
 					case IrOpcode.ArraySet if (rawArray(receiver)
-						&& !arrayBounds.isProven(receiver, body.operand(row, 1))
-						&& !arrayBounds.isValidated(receiver, body.operand(row, 1))): "length";
+						&& !arrayBounds.isProven(receiver, body.operand(row, 1))):
+						"length";
 					default: null;
 				});
 			lowerRow(row, traps);
@@ -603,18 +603,13 @@ class HlcFunctionLower {
 				else
 					assign(row, '(${types.cType(typeOf(output))})hl_aptr(${v(array)},$storage)[${v(index)}]',
 						typeOf(output));
-				if (rawArray(array))
-					arrayBounds.validate(array, index);
 			case IrOpcode.ArraySet:
 				var array = body.operand(row, 0), index = body.operand(row, 1), value = body.operand(row, 2);
 				requireArray(array);
-				// `HlLower.lowerRawArrayWrite`: an Int or Float array write that an earlier access in the block validated is
-				// not tested again, so `a[i] += f()` keeps Haxe's rule when `f` shrinks the array.
-				if (!inRange(array, index) && !(rawArray(array) && arrayBounds.isValidated(array, index)))
-					line('if( (unsigned)${v(index)} >= (unsigned)${v(array)}->size ) hl_array_ensure(${v(array)},${v(index)});');
+				// A write stays inside the array, as a read does (ADR 0031).
+				if (!inRange(array, index))
+					line('if( (unsigned)${v(index)} >= (unsigned)${v(array)}->size ) hl_array_out_of_bounds(${v(array)},${v(index)});');
 				arrayBounds.prove(array, index);
-				if (rawArray(array))
-					arrayBounds.validate(array, index);
 				var storage = integerStorageCType(body.valueType(array));
 				if (storage == null)
 					store('hl_aptr(${v(array)},${types.cType(typeOf(value))})[${v(index)}]', v(value), typeOf(value));

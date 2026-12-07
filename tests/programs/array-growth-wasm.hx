@@ -5,6 +5,7 @@ function main():Int {
 		values.push(index);
 	if (alias.length != 20 || alias[0] != 0 || alias[19] != 19)
 		return 1;
+	values.resize(25);
 	values[24] = 40;
 	if (alias.length != 25 || alias[20] != 0 || alias[24] != 40)
 		return 2;

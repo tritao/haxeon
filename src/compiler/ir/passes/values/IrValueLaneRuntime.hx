@@ -18,7 +18,7 @@ class IrValueLaneRuntime {
 	static final array:IrType = Array(Dyn);
 
 	public static function functions(roundSparseCapacity:Bool = true):Array<IrFunction> return [
-		capacityFor(roundSparseCapacity), reserve(), prepareWrite(), ensure(), clearElement(), clearRange(), move(),
+		capacityFor(roundSparseCapacity), reserve(), prepareWrite(), clearElement(), clearRange(), move(),
 		resize(), insert(), removeAt(),
 		copy(), slice(), concat(), splice(), reverse()
 	];
@@ -221,34 +221,17 @@ class IrValueLaneRuntime {
 		primitive(b, "replace-capacity", [a, capacity, references], Void);
 		var position = call(b, "insert", [a, index], I32), inserted = b.currentBlock().id;
 		b.jump(done);
+		// A store stays inside the array (ADR 0031); its capacity may still change, to hold references the lanes lacked.
 		b.select(storeBlock);
 		guard(b, b.lessEqual(b.constInt(0), index), 0);
-		guard(b, b.less(index, b.constInt(0x7fffffff)), 0);
-		var required = choose(b, b.less(index, size), () -> size, () -> b.add(index, b.constInt(1))),
-			storeCapacity = call(b, "capacity-for", [a, required], I32);
+		guard(b, b.less(index, size), 0);
+		var storeCapacity = call(b, "capacity-for", [a, size], I32);
 		primitive(b, "replace-capacity", [a, storeCapacity, references], Void);
-		call(b, "ensure", [a, index]);
 		var stored = b.currentBlock().id;
 		b.jump(done);
 		b.select(done);
 		b.returnValue(b.phi(I32, [{block: inserted, value: position}, {block: stored, value: index}]));
 		return finish(b, "prepare-write", I32);
-	}
-
-	static function ensure():IrFunction {
-		var b = new IrBuilder(), a = b.argument("array", array), index = b.argument("index", I32);
-		guard(b, b.lessEqual(b.constInt(0), index), 0);
-		guard(b, b.less(index, b.constInt(0x7fffffff)), 0);
-		var grow = b.createBlock(), done = b.createBlock();
-		b.branch(b.less(index, length(b, a)), done, grow);
-		b.select(grow);
-		var size = b.add(index, b.constInt(1));
-		call(b, "reserve", [a, size]);
-		publish(b, a, size);
-		b.jump(done);
-		b.select(done);
-		b.returnValue(b.constVoid());
-		return finish(b, "ensure", Void);
 	}
 
 	static function clearElement():IrFunction {

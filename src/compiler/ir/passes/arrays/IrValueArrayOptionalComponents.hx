@@ -85,7 +85,7 @@ class IrValueArrayOptionalComponents {
 			values:Array<IrValue> = [];
 		for (slotIndex in 0...slots.length)
 			values.push(set.fieldGet(value, "$slot" + slotIndex, slots[slotIndex].type));
-		set.call("__value_array_ensure", [target, position], Void);
+		set.call("__value_array_check_index", [target, position], Void);
 		// Write payloads first, then flags from deepest to shallowest. A false flag clears every descendant slot.
 		for (slotIndex in 0...slots.length)
 			if (!slots[slotIndex].isPresence) {
@@ -109,7 +109,9 @@ class IrValueArrayOptionalComponents {
 			pushValue = push.argument("components", wrapper),
 			length = push.freshValue("$array-length", I32);
 		push.setArraySize(length, pushArray, "optional-array-push");
-		push.call(setName(), [pushArray, length, pushValue], Void);
+		// A set stays inside the array (ADR 0031): a push is an insert at the end.
+		var appended = push.call("__value_array_insert_empty", [pushArray, length], I32);
+		push.call(setName(), [pushArray, appended, pushValue], Void);
 		push.returnValue(push.add(length, push.constInt(1)));
 		var insert = new IrBuilder(),
 			insertArray = insert.argument("array", arrayType),

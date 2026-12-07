@@ -27,6 +27,7 @@ function main():Int {
 	copy.resize(3);
 	if (copy[1] != null || copy[2] != null) return 5;
 	copy.resize(1);
+	copy.resize(3);
 	copy[2] = 1;
 	if (copy.splice(1, 1)[0] != null) return 6;
 	if ((cast copy.pop():Int) + (cast copy.shift():Int) != 42 || copy.length != 0) return 7;

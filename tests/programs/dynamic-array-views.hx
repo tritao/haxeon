@@ -83,15 +83,16 @@ function main():Int {
 		return 9;
 	var words = ["a", "b"];
 	var wordBox = new Box(words);
-	wordBox.put(2, "c");
-	if (wordBox.first() != "a" || words.join("") != "bc")
+	wordBox.put(1, "c");
+	if (wordBox.first() != "a" || words.join("") != "c")
 		return 10;
 
-	// Dynamic views: growth, search, removal and mixed concatenation.
+	// Dynamic views: push, writes, search, removal and mixed concatenation.
 	var grown = [1];
 	var grownView:Array<Dynamic> = cast grown;
-	grownView[3] = 4;
-	if (grown.length != 4 || grown[1] != 0 || grown[3] != 4)
+	grownView.push(4);
+	grownView[0] = 2;
+	if (grown.length != 2 || grown[0] != 2 || grown[1] != 4)
 		return 11;
 	var halves = [1.5, 2.5];
 	var halvesView:Array<Dynamic> = cast halves;
@@ -100,7 +101,7 @@ function main():Int {
 		return 12;
 	var other:Array<Dynamic> = ["x"];
 	var mixed = grownView.concat(other);
-	if (mixed.length != 5 || mixed[3] != 4 || mixed[4] != "x")
+	if (mixed.length != 3 || mixed[1] != 4 || mixed[2] != "x")
 		return 13;
 	if (halvesView.pop() != 2.5 || halves.length != 0)
 		return 14;

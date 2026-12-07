@@ -16,6 +16,7 @@ HL_PRIM vdynamic *HL_NAME(__value_array_dynamic_read)(varray *array, int index);
 HL_PRIM bool HL_NAME(__value_array_dynamic_accepts)(varray *array, vdynamic *value);
 HL_PRIM void HL_NAME(__value_array_dynamic_write)(varray *array, int index, vdynamic *value);
 HL_PRIM void HL_NAME(__value_array_dynamic_store)(varray *array, int index, vdynamic *value);
+HL_PRIM void HL_NAME(__value_array_dynamic_append)(varray *array, vdynamic *value);
 HL_PRIM void HL_NAME(__value_array_dynamic_insert)(varray *array, int position, vdynamic *value);
 HL_PRIM int HL_NAME(__value_array_insert_empty)(varray *array, int position);
 #endif

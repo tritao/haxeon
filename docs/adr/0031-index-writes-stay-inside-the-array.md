@@ -50,9 +50,10 @@ are not in it.
 
 ## Gates
 
-- `tests/programs/array-index-growth.hx` becomes the test of decision 1: a write at `length` and one past it throw, on
-  HashLink, both Wasm backends and AOT, for a plain, a raw `Int`, a struct and an `Array<Dynamic>` view; the array keeps
-  its length.
+- `tests/programs/array-write-out-of-range.hx`, which replaces the growth tests `array-index-growth` and
+  `array-fused-growth-alias`, checks decision 1 on HashLink, both Wasm backends and AOT: a write at a negative index, at the
+  length and past it throws for `Int`, `Float`, `String` and struct elements and through an `Array<Dynamic>` view, the
+  array and its aliases keeping their length; a compound write whose call empties the array throws.
 - The test driver, the self-compile, the package checks and the UI suites pass on a VM whose writes check.
 
 ## Consequences

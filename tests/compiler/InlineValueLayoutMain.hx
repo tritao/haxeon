@@ -687,7 +687,7 @@ class InlineValueLayoutMain {
 			], Void);
 		allocationBuilder.call("__value_array_mark", [arrays[1], allocationBuilder.constInt(1)], Void);
 		for (array in arrays)
-			allocationBuilder.call("__value_array_ensure", [array, allocationBuilder.constInt(9)], Void);
+			allocationBuilder.call("__value_array_resize", [array, allocationBuilder.constInt(10)], Void);
 		var mixedCarrier = allocationBuilder.call("__value_array_read_ref", [
 			arrays[1],
 			allocationBuilder.constInt(1),
@@ -859,13 +859,6 @@ class InlineValueLayoutMain {
 			result: Void
 		});
 		allocationProgram.natives.push({
-			name: "__value_array_ensure",
-			library: "haxeon_runtime",
-			symbol: "__value_array_ensure",
-			arguments: [Array(Dyn), I32],
-			result: Void
-		});
-		allocationProgram.natives.push({
 			name: "__value_array_resize",
 			library: "haxeon_runtime",
 			symbol: "__value_array_resize",
@@ -934,7 +927,7 @@ class InlineValueLayoutMain {
 			forwardBuilder.staticClosure(writeName, writeClosureType),
 			forwardBuilder.staticClosure(acceptsName, acceptsClosureType)
 		], allocationType);
-		forwardBuilder.call("__value_array_ensure", [forwarded, forwardBuilder.constInt(9)], Void);
+		forwardBuilder.call("__value_array_resize", [forwarded, forwardBuilder.constInt(10)], Void);
 		var forwardOwner = forwardBuilder.newObject("AllocationOwner"),
 			forwardCarrier = forwardBuilder.call(IrValueLaneReference.PACK, [forwardOwner],
 				IrValueLaneReference.type());
@@ -1028,7 +1021,7 @@ class InlineValueLayoutMain {
 		], Void);
 		lazyBuilder.call("__value_array_clear_ref", [lazyArray, lazyBuilder.constInt(0), lazyBuilder.constInt(0)],
 			Void);
-		lazyBuilder.call("__value_array_ensure", [lazyArray, lazyBuilder.constInt(9)], Void);
+		lazyBuilder.call("__value_array_resize", [lazyArray, lazyBuilder.constInt(10)], Void);
 		lazyBuilder.call("__value_array_mark", [lazyArray, lazyBuilder.constInt(0)], Void);
 		lazyBuilder.call("__value_array_reverse", [lazyArray], Void);
 		var lazyCarrier = lazyBuilder.call("__value_array_read_ref", [
@@ -1151,7 +1144,7 @@ class InlineValueLayoutMain {
 				scalarBuilder.constInt(wordBits),
 				scalarBuilder.constBool(false)
 			], allocationType);
-			scalarBuilder.call("__value_array_ensure", [empty, scalarBuilder.constInt(9)], Void);
+			scalarBuilder.call("__value_array_resize", [empty, scalarBuilder.constInt(10)], Void);
 			var optional = scalarBuilder.call("$value-array:test-allocate", [
 				scalarBuilder.constInt(70),
 				scalarBuilder.typeValue(Obj("Mixed")),
@@ -1185,7 +1178,7 @@ class InlineValueLayoutMain {
 				scalarBuilder.constInt(5678)
 			], Void);
 			scalarBuilder.call("__value_array_mark", [optional, scalarBuilder.constInt(65)], Void);
-			scalarBuilder.call("__value_array_ensure", [optional, scalarBuilder.constInt(100)], Void);
+			scalarBuilder.call("__value_array_resize", [optional, scalarBuilder.constInt(101)], Void);
 			scalarBuilder.call("__value_array_clear", [optional, scalarBuilder.constInt(64)], Void);
 			var clearedPresence = scalarBuilder.call("__value_array_is_initialized", [
 				optional,

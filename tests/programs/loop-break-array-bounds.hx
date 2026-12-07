@@ -38,11 +38,11 @@ function main():Int {
 	if (found != 4 || skipped != 9 || nested != 8 || count != 3 || plain != 3 || spins != 3)
 		return 1;
 
-	// Int and Float arrays: in-range reads, growth by writing past the end, and read-modify-write.
+	// Int and Float arrays: in-range reads, growth by push, and read-modify-write.
 	var ints = [1, 2, 3];
 	var floats = [0.5, 1.5];
-	ints[3] = 4;
-	floats[2] = 2.5;
+	ints.push(4);
+	floats.push(2.5);
 	for (i in 0...ints.length)
 		ints[i] += 10;
 	for (i in 0...floats.length)

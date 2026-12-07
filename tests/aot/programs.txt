@@ -25,10 +25,9 @@ array-fused-boundaries
 array-nullable-scalar-search
 array-read-out-of-range
 array-fused-elements
-array-fused-growth-alias
 array-fused-shrink
 array-growth-wasm
-array-index-growth
+array-write-out-of-range
 array-insert
 array-insert-negative-index
 array-iterator-typed

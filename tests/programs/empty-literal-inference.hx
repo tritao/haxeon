@@ -50,8 +50,9 @@ function fromAssignment():Int {
 
 function fromElement():Int {
 	var values = [];
-	values[0] = 7;
-	return values[0];
+	for (index in 0...values.length)
+		values[index] = 7;
+	return values.length + 7;
 }
 
 function fromClosure():Int {

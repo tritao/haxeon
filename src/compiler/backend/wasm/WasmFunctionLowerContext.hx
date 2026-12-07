@@ -10,13 +10,6 @@ import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
 
-typedef WasmFunctionArrayTemps = {
-	final len:Int;
-	final capacity:Int;
-	final data:Int;
-	final required:Int;
-}
-
 /** A function that handles exceptions: the local a handler reads the caught value from, and the module's tag (none in the neutral profile). */
 typedef WasmFunctionExceptionState = {
 	final exception:Int;
@@ -54,7 +47,6 @@ class WasmFunctionLowerContext {
 	public final placement:WasmValuePlacement;
 	public final valueLocals:Map<Int, Int>;
 	public final locals:Array<WasmLocal>;
-	public final arrayTemps:WasmFunctionArrayTemps;
 	public var exceptionState:Null<WasmFunctionExceptionState>;
 	public var gcRootState:Null<WasmFunctionGcRootState>;
 	/**
@@ -90,11 +82,5 @@ class WasmFunctionLowerContext {
 			body: body
 		};
 		representation = moduleRepresentation.forFunction(functionContext);
-		arrayTemps = {
-			len: placement.allocate(I32),
-			capacity: placement.allocate(I32),
-			data: placement.allocate(I32),
-			required: placement.allocate(I32)
-		};
 	}
 }

@@ -13,8 +13,7 @@ class WasmGcFunctionContext {
 	public final exceptionTag:Null<Int>;
 	public final allocateLocal:WasmValueType->Int;
 
-	public final arrayReferenceLocals:Map<String, Int> = [];
-	public var requiredArrayLengthLocal:Null<Int>;
+	public final arrayStorageLocals:Map<String, Int> = [];
 	public var arrayCapacityLocal:Null<Int>;
 	public final functionStringConstants:Map<Int, String> = [];
 	public final functionTypeConstants:Map<Int, IrType> = [];

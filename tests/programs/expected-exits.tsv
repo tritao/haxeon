@@ -83,7 +83,7 @@ switch-multi-pattern-capture	42
 capture-value-field-write	42
 comprehension-block-filter	42
 sys-exit	42
-array-index-growth	42
+array-write-out-of-range	42
 date-runtime	42
 sys-runtime	42
 sys-println-dynamic	42
@@ -420,7 +420,6 @@ loadstore-numeric-fields	42
 loadstore-object-alias	42
 math-int-rounding	42
 array-fused-boundaries	42
-array-fused-growth-alias	42
 array-fused-elements	42
 array-fused-shrink	42
 jit-call-save	42

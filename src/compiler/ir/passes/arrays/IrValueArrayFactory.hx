@@ -99,9 +99,9 @@ class IrValueArrayFactory {
 				result: arrayType
 			},
 			{
-				name: "__value_array_ensure",
+				name: "__value_array_check_index",
 				library: "haxeon_runtime",
-				symbol: "__value_array_ensure",
+				symbol: "__value_array_check_index",
 				arguments: [Array(Dyn), I32],
 				result: Void
 			},

@@ -85,8 +85,15 @@ function main():Int {
 	view.insert(-100, boxed);
 	original = alias[1].inner;
 	if (alias.length != 2 || alias[0].inner != null || original == null || original.owner != owner) return 4;
-	view[100] = boxed;
-	if (alias.length != 101 || alias[100].number != 42 || alias[100].inner != null) return 5;
+	failed = false;
+	try {
+		view[100] = boxed;
+	} catch (_:Dynamic) {
+		failed = true;
+	}
+	if (!failed || alias.length != 2) return 5;
+	view[1] = boxed;
+	if (alias.length != 2 || alias[1].number != 42 || alias[1].inner != null) return 5;
 	var optional:Array<Null<StoreValue>> = [new StoreValue(39, new StoreInner(owner, 5))];
 	var optionalView:Array<Dynamic> = cast optional;
 	optionalView[0] = null;
@@ -96,9 +103,9 @@ function main():Int {
 	// First managed reference arrives while the scalar lane itself must grow.
 	var fresh:Array<StoreValue> = [], freshView:Array<Dynamic> = cast fresh;
 	var withOwner:Dynamic = new StoreValue(39, new StoreInner(owner, 5));
-	freshView[100] = withOwner;
-	var grown = fresh[100].inner;
-	if (fresh.length != 101 || grown == null || grown.owner != owner || grown.number != 5) return 8;
+	freshView.push(withOwner);
+	var grown = fresh[0].inner;
+	if (fresh.length != 1 || grown == null || grown.owner != owner || grown.number != 5) return 8;
 	var inserted:Array<StoreValue> = [];
 	inserted.resize(4, new StoreValue(0, null));
 	var insertedView:Array<Dynamic> = cast inserted;

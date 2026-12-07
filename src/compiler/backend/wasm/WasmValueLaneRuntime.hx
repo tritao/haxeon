@@ -12,7 +12,7 @@ import compiler.ir.passes.values.IrValueLaneRuntime;
 class WasmValueLaneRuntime {
 	/** A type descriptor alone does not make lane operations reachable. */
 	public static function isLinked(functions:Map<String, Int>):Bool
-		return functions.exists(IrValueLaneRuntime.PREFIX + "ensure");
+		return functions.exists(IrValueLaneRuntime.PREFIX + "prepare-write");
 
 	public static function attach(program:IrProgram, reachable:Map<String, Bool>, used:Map<String, Bool>):Void {
 		var needed = false;
@@ -37,7 +37,6 @@ class WasmValueLaneRuntime {
 	}
 
 	public static function operation(symbol:String):Null<String> return switch symbol {
-		case "__value_array_ensure": "ensure";
 		case "__value_array_prepare_write": "prepare-write";
 		case "__value_array_clear": "clear-element";
 		case "__value_array_resize": "resize";

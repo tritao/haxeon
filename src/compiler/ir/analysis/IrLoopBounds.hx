@@ -402,7 +402,8 @@ class IrLoopBounds {
 	 */
 	static function readsValueArray(name:String):Bool
 		return StringTools.startsWith(name, "__value_array_read_") || name == "__value_array_validate"
-			|| name == "__value_array_is_initialized" || IrScalarWordBits.matches(name);
+			|| name == "__value_array_check_index" || name == "__value_array_is_initialized"
+			|| IrScalarWordBits.matches(name);
 
 	/**
 	 * Whether row `row` of the body being read leaves every array as long as it is: it runs no code of the program's and

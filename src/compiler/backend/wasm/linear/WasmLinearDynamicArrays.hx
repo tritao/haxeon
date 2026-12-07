@@ -1030,7 +1030,7 @@ class WasmLinearDynamicArrays {
 		return module.addFunction(builder.finish());
 	}
 
-	/** Write through the storage element type, converting before the array grows. */
+	/** Write through the storage element type, converting first; an index outside the array raises (ADR 0031). */
 	function addSet(name:String):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32, I32], results: []}),
 			array = builder.parameter("array", 0),
@@ -1090,25 +1090,15 @@ class WasmLinearDynamicArrays {
 			pushEncoded(builder, encodedKind(stored), stored.match(Dyn), array, value);
 			builder.localSet(encodedLocal(stored));
 		});
-		builder.localGet(index);
-		builder.i32Const(0);
-		builder.emit(I32LtS);
-		builder.if_(builder -> {
-			builder.i32Const(string("Array index out of bounds"));
-			raise(builder);
-		});
+		// A length is never negative, so one unsigned compare also rejects a negative index.
 		builder.localGet(index);
 		builder.localGet(array);
 		builder.emit(I32Load(WasmLayout.ARRAY_LENGTH_OFFSET));
-		builder.emit(I32LtS);
+		builder.emit(I32LtU);
 		builder.i32Eqz();
 		builder.if_(builder -> {
-			dispatchStride(builder, "resize", array, builder -> {
-				builder.localGet(array);
-				builder.localGet(index);
-				builder.i32Const(1);
-				builder.i32Add();
-			});
+			builder.i32Const(string("Array index out of bounds"));
+			raise(builder);
 		});
 		builder.localGet(array);
 		builder.call(builder.functionRef(stride()));
@@ -1170,11 +1160,12 @@ class WasmLinearDynamicArrays {
 				if (position == null) throw new InternalError("Positioned array insertion requires an index");
 				builder.emitAll([LocalGet(position), LocalSet(at)]);
 			}
+			// Each inserts: a push is an insert at the end, since a store never lengthens the array (ADR 0031).
 			builder.emitAll([
 				LocalGet(array),
 				LocalGet(at),
 				LocalGet(value),
-				I32Const(operation == "push" ? 0 : 1),
+				I32Const(1),
 				LocalGet(array),
 				I32Load(WasmLayout.VALUE_ARRAY_WRITE_BRIDGE_OFFSET),
 				I32Const(-2),

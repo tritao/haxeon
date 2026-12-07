@@ -4123,9 +4123,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				suffix = arrayNativeSuffix(element);
 			if (name != "__array_push_" + suffix)
 				throw new InternalError('Wasm GC array push "$name" does not match its $element array');
-			var array = arguments[0],
-				value = arguments[1],
-				lengthLocal = allocateLocal(I32),
+			var lengthLocal = allocateLocal(I32),
 				arrayType = plan.arrayType(element),
 				arrayLocal = argumentLocals[0];
 			var body:Array<WasmInstruction> = [
@@ -4133,8 +4131,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				StructGet(arrayType, WasmGcTypePlan.arrayLengthFieldIndex()),
 				LocalSet(lengthLocal)
 			];
-			body = body.concat(requireHandled(arraySet(array, new IrValue(-1, "push-index", I32), value, arrayLocal,
-				lengthLocal, argumentLocals[1])));
+			body = body.concat(arrayAppend(element, arrayLocal, lengthLocal, argumentLocals[1]));
 			body = body.concat([LocalGet(lengthLocal), I32Const(1), I32Add, LocalSet(outputLocal)]);
 			return body;
 		}
@@ -5216,109 +5213,92 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		return body;
 	}
 
+	/** A write stays inside the array, as a read does (ADR 0031): the same checked index. */
 	public function arraySet(array:IrValue, index:IrValue, value:IrValue, arrayLocal:Int, indexLocal:Int,
 			valueLocal:Int):WasmLoweringResult {
 		var element = requireArrayElement(array.type),
 			wrapperType = plan.arrayType(element),
+			storageType = plan.arrayStorageType(element);
+		return checkedIndex(indexLocal, arrayLocal, wrapperType).concat([
+			LocalGet(arrayLocal),
+			StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
+			RefCast({nullable: false, heap: Type(storageType)}),
+			LocalGet(indexLocal),
+			LocalGet(valueLocal),
+			ArraySet(storageType)
+		]);
+	}
+
+	/**
+	 * Stores `valueLocal` at `lengthLocal`, the array's length, and lengthens the array by one: push, the one write past the
+	 * end. Full storage is replaced by one of twice the capacity, at least one element.
+	 */
+	function arrayAppend(element:IrType, arrayLocal:Int, lengthLocal:Int, valueLocal:Int):Array<WasmInstruction> {
+		var wrapperType = plan.arrayType(element),
 			storageType = plan.arrayStorageType(element),
-			newStorageLocal = arrayReferenceLocal(element),
-			requiredLength = requiredArrayLength(),
-			capacity = arrayCapacity();
-		// One unsigned compare sends a negative index past the in-range write too; only the growth path then rejects it.
-		var body:Array<WasmInstruction> = [
-			LocalGet(indexLocal),
-			LocalGet(arrayLocal),
-			StructGet(wrapperType, WasmGcTypePlan.arrayLengthFieldIndex()),
-			I32LtU,
-			If(null),
-			LocalGet(arrayLocal),
-			StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
-			RefCast({
-				nullable: false,
-				heap: Type(storageType)
-			}),
-			LocalGet(indexLocal),
-			LocalGet(valueLocal),
-			ArraySet(storageType),
-			Else,
-			LocalGet(indexLocal),
-			I32Const(0),
-			I32LtS,
-			If(null)
-		];
-		body = body.concat(trapInstructions());
-		body.push(End);
-		body = body.concat([
-			LocalGet(indexLocal),
-			I32Const(1),
-			I32Add,
-			LocalSet(requiredLength),
-			LocalGet(requiredLength),
-			LocalGet(arrayLocal),
-			StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
+			storageLocal = arrayStorageLocal(element),
+			capacity = arrayCapacity(),
+			storage:Array<WasmInstruction> = [
+				LocalGet(arrayLocal),
+				StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
+				RefCast({nullable: false, heap: Type(storageType)})
+			];
+		return storage.concat([
 			ArrayLen,
-			I32LeS,
+			LocalGet(lengthLocal),
+			I32LeU,
 			If(null),
-			LocalGet(arrayLocal),
-			LocalGet(requiredLength),
-			StructSet(wrapperType, WasmGcTypePlan.arrayLengthFieldIndex()),
-			LocalGet(arrayLocal),
-			StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
-			RefCast({
-				nullable: false,
-				heap: Type(storageType)
-			}),
-			LocalGet(indexLocal),
-			LocalGet(valueLocal),
-			ArraySet(storageType),
-			Else,
-			LocalGet(arrayLocal),
-			StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
-			ArrayLen,
+			LocalGet(lengthLocal),
 			I32Const(2),
 			I32Mul,
 			LocalSet(capacity),
 			LocalGet(capacity),
-			LocalGet(requiredLength),
-			I32LtS,
+			I32Eqz,
 			If(null),
-			LocalGet(requiredLength),
+			I32Const(1),
 			LocalSet(capacity),
 			End,
 			LocalGet(capacity),
 			ArrayNewDefault(storageType),
-			LocalSet(newStorageLocal),
-			LocalGet(newStorageLocal),
+			LocalSet(storageLocal),
+			LocalGet(storageLocal),
+			I32Const(0)
+		]).concat(storage).concat([
 			I32Const(0),
-			LocalGet(arrayLocal),
-			StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
-			RefCast({
-				nullable: false,
-				heap: Type(storageType)
-			}),
-			I32Const(0),
-			LocalGet(arrayLocal),
-			StructGet(wrapperType, WasmGcTypePlan.arrayLengthFieldIndex()),
+			LocalGet(lengthLocal),
 			ArrayCopy(storageType, storageType),
 			LocalGet(arrayLocal),
-			LocalGet(newStorageLocal),
+			LocalGet(storageLocal),
 			StructSet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
-			LocalGet(arrayLocal),
-			LocalGet(requiredLength),
-			StructSet(wrapperType, WasmGcTypePlan.arrayLengthFieldIndex()),
-			LocalGet(arrayLocal),
-			StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
-			RefCast({
-				nullable: false,
-				heap: Type(storageType)
-			}),
-			LocalGet(indexLocal),
+			End
+		]).concat(storage).concat([
+			LocalGet(lengthLocal),
 			LocalGet(valueLocal),
 			ArraySet(storageType),
-			End,
-			End
+			LocalGet(arrayLocal),
+			LocalGet(lengthLocal),
+			I32Const(1),
+			I32Add,
+			StructSet(wrapperType, WasmGcTypePlan.arrayLengthFieldIndex())
 		]);
-		return body;
+	}
+
+	function arrayStorageLocal(element:IrType):Int {
+		var context = functionState(),
+			key = WasmGcTypePlan.typeKey(element),
+			local = context.arrayStorageLocals.get(key);
+		if (local == null) {
+			local = allocateLocal(Ref({nullable: false, heap: Type(plan.arrayStorageType(element))}));
+			context.arrayStorageLocals.set(key, local);
+		}
+		return local;
+	}
+
+	function arrayCapacity():Int {
+		var context = functionState();
+		if (context.arrayCapacityLocal == null)
+			context.arrayCapacityLocal = allocateLocal(I32);
+		return context.arrayCapacityLocal;
 	}
 
 	public function arraySize(array:IrValue, destination:Int, arrayLocal:Int):WasmLoweringResult {
@@ -5590,31 +5570,6 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			body.push(LocalSet(destination));
 		body.push(End);
 		return body;
-	}
-
-	function arrayReferenceLocal(element:IrType):Int {
-		var context = functionState(),
-			key = WasmGcTypePlan.typeKey(element),
-			local = context.arrayReferenceLocals.get(key);
-		if (local == null) {
-			local = allocateLocal(Ref({nullable: false, heap: Type(plan.arrayStorageType(element))}));
-			context.arrayReferenceLocals.set(key, local);
-		}
-		return local;
-	}
-
-	function requiredArrayLength():Int {
-		var functionState = functionState();
-		if (functionState.requiredArrayLengthLocal == null)
-			functionState.requiredArrayLengthLocal = allocateLocal(I32);
-		return functionState.requiredArrayLengthLocal;
-	}
-
-	function arrayCapacity():Int {
-		var functionState = functionState();
-		if (functionState.arrayCapacityLocal == null)
-			functionState.arrayCapacityLocal = allocateLocal(I32);
-		return functionState.arrayCapacityLocal;
 	}
 
 	/** Traps unless the index is in range; a length is never negative, so one unsigned compare also rejects a negative index. */

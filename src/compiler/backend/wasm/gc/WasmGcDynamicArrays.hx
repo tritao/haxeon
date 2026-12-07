@@ -797,7 +797,7 @@ class WasmGcDynamicArrays {
 		dispatch(current, element -> push([LocalGet(read(element, array, index)), LocalSet(result)]));
 	}
 
-	/** Write through the storage element type, converting before the array grows. */
+	/** Write through the storage element type, converting first; an index outside the array raises (ADR 0031). */
 	function set(array:Int, index:Int, valueLocal:Int):Void {
 		if (compiler.backend.wasm.WasmValueLaneRuntime.isLinked(functions)) {
 			var wrapper = plan.valueArrayWrapperTypeIndex,
@@ -888,12 +888,12 @@ class WasmGcDynamicArrays {
 					LocalGet(extra[0]),
 					LocalSet(position)
 				]);
+			// Each inserts: a push is an insert at the end, since a store never lengthens the array (ADR 0031).
 			push([
 				LocalGet(array),
 				LocalGet(position),
 				LocalGet(valueLocal),
-				Call(WasmModuleSupport.requiredFunctionIndex(functions,
-					operation == "push" ? "$value-array:runtime:store-value" : "$value-array:runtime:insert-value"))
+				Call(WasmModuleSupport.requiredFunctionIndex(functions, "$value-array:runtime:insert-value"))
 			]);
 			if (result >= 0)
 				push(loadField(array, WasmGcTypePlan.arrayLengthFieldIndex()));

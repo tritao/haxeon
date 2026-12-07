@@ -29,7 +29,6 @@ class FunctionValueLanesMain {
 				array = builder.call(factory.allocateName(), [builder.constInt(1)], Array(Obj(object.name)));
 			var callback = builder.staticClosure("increment", Function([I32], I32)),
 				access = new IrValueArrayAccess(factory.layout.lanes.scalarWordBits);
-			builder.call("__value_array_ensure", [array, index], Void);
 			access.write(builder, array, index, factory.layout.lanes.slots[0], callback);
 			builder.call("__value_array_mark", [array, index], Void);
 			var restored = access.read(builder, array, index, factory.layout.lanes.slots[0]);

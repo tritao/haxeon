@@ -39,19 +39,16 @@ function main():Int {
 	}
 	if (total != 42 || live != 42.0 || caught != 2)
 		return 1;
-	// Preserve the existing HL compound-write rule: validation survives a shrinking callee.
-	// Capacity does not shrink, so this write stays in allocated storage without restoring logical length.
+	// A callee that shrinks the array under a compound write makes the write throw (ADR 0031), on every target alike.
 	var small = [1, 2, 3];
 	var position = small.length - 1;
-	small[position] += shrinkInts(small);
-	if (small[0] != 1)
+	var raised = false;
+	try {
+		small[position] += shrinkInts(small);
+	} catch (error:Dynamic) {
+		raised = true;
+	}
+	if (!raised || small[0] != 1 || small.length != 1)
 		return 2;
-	#if (eval || wasm)
-	if (small.length != 3)
-		return 3;
-	#else
-	if (small.length != 1)
-		return 3;
-	#end
 	return 42;
 }

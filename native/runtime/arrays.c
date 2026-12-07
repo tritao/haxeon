@@ -749,7 +749,7 @@ DEFINE_PRIM(_VOID,__array_set_any,_ARR _I32 _DYN);
 HL_PRIM int HL_NAME(__array_push_any)( varray *array, vdynamic *value ) {
 	if (HL_NAME(__value_array_is)(array)) {
 		if (!HL_NAME(__value_array_dynamic_accepts)(array, value)) hl_error("Array element type mismatch");
-		HL_NAME(__value_array_dynamic_store)(array, array->size, value);
+		HL_NAME(__value_array_dynamic_append)(array, value);
 		return array->size;
 	}
 	realtime_any_element element = realtime_any_encode(array, value);
