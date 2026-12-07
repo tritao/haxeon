@@ -381,10 +381,15 @@ class TooltipHoverDelay implements DelayedAnimation implements Disposable {
 	}
 }
 
-/** Shared hover timing lets neighboring labels switch without restarting the delay. */
+/**
+ * Shared hover timing lets neighboring labels switch without restarting the delay. The scheduler tracks its `wait`, a
+ * delayed animation, so the host sleeps until the delay ends instead of drawing a frame on every display refresh while
+ * the pointer rests.
+ */
 class TooltipHoverGroup implements Animation implements Disposable {
 	final scheduler:AnimationScheduler;
 	final changed:Null<String>->Void;
+	final wait:TooltipGroupWait;
 	var hovered:Null<String>;
 	var visible:Null<String>;
 	var remaining:Float = 0;
@@ -396,7 +401,12 @@ class TooltipHoverGroup implements Animation implements Disposable {
 		this.scheduler = scheduler;
 		this.changed = changed;
 		this.delaySeconds = delaySeconds;
+		wait = new TooltipGroupWait(this);
 	}
+
+	/** Seconds until the group shows or hides a tooltip, while it waits to. */
+	public function waitSeconds():Float
+		return remaining > 0 ? remaining : 0;
 
 	/**
 	 * The pointer came over the tooltip `key`: shows it after the delay, or at once when another of the group is
@@ -405,11 +415,11 @@ class TooltipHoverGroup implements Animation implements Disposable {
 	public function enter(key:String):Void {
 		hovered = key;
 		if (visible != null || delaySeconds <= 0) {
-			scheduler.remove(this);
+			scheduler.remove(wait);
 			show(key);
 		} else {
 			remaining = delaySeconds;
-			scheduler.track(this);
+			scheduler.track(wait);
 		}
 	}
 
@@ -417,17 +427,17 @@ class TooltipHoverGroup implements Animation implements Disposable {
 	public function leave(key:String):Void {
 		if (hovered != key) return;
 		hovered = null;
-		if (visible == null) scheduler.remove(this);
+		if (visible == null) scheduler.remove(wait);
 		else {
 			remaining = 0.4;
-			scheduler.track(this);
+			scheduler.track(wait);
 		}
 	}
 
 	/** Hides the group's tooltips and resets the delay. */
 	public function cancel():Void {
 		hovered = null;
-		scheduler.remove(this);
+		scheduler.remove(wait);
 		show(null);
 	}
 
@@ -443,7 +453,24 @@ class TooltipHoverGroup implements Animation implements Disposable {
 		return false;
 	}
 
-	public function dispose():Void scheduler.remove(this);
+	public function dispose():Void scheduler.remove(wait);
+}
+
+/** What the scheduler tracks for a TooltipHoverGroup: it advances the group and reports the time left before it changes. */
+private class TooltipGroupWait implements DelayedAnimation {
+	final group:TooltipHoverGroup;
+
+	/** The wait of `group`. */
+	public function new(group:TooltipHoverGroup)
+		this.group = group;
+
+	/** Advances the group's delay. */
+	public function advance(deltaSeconds:Float):Bool
+		return group.advance(deltaSeconds);
+
+	/** The group's remaining delay. */
+	public function delaySeconds():Float
+		return group.waitSeconds();
 }
 
 /** Lift tooltip surfaces out of clipped stacking contexts before layout. */
