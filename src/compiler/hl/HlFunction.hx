@@ -11,7 +11,7 @@ import compiler.ir.model.IrPosition;
  */
 abstract HlDebugLocation(Int) {
 	/** The reason every generated location is interned with: the format records only that a row was generated. */
-	static inline final GENERATED = "debug location";
+	public static inline final GENERATED = "debug location";
 
 	inline function new(id:Int)
 		this = id;

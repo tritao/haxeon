@@ -315,6 +315,17 @@ class IrStageFacts extends QueryKindBase {
 			readerKinds[space] = null;
 	}
 
+	/** By stage, what prints its facts' answers when a store writes them (`printWith`). */
+	final printers:Map<String, IrFactPrints> = [];
+
+	/**
+	 * Has a store write the facts of `stage` as the interned prints of their answers (`IrFactPrints`): a stage whose fact values are
+	 * numbers of its own, which keep while the answer it compares in place is the same, so they mean nothing to another process.
+	 * Loaded, a fact's value is that print, which the stage compares the answer it gets with while it has none of its own.
+	 */
+	public function printWith(stage:String, prints:IrFactPrints):Void
+		printers.set(stage, prints);
+
 	/** A number for `text`, the same every time it is asked for in the session and different for another text. */
 	public function intern(text:String):Int {
 		var known = interned.get(text);
@@ -324,6 +335,10 @@ class IrStageFacts extends QueryKindBase {
 		interned.set(text, made);
 		return made;
 	}
+
+	/** The number `intern` gave `text`, or 0 when it gave none: for comparing a print with a fact's value without keeping it. */
+	public function internedAs(text:String):Int
+		return interned.get(text) ?? 0;
 
 	/** The numbers `intern` gave that a segment holds: those above it are written by the next. */
 	var internedSaved = 0;
@@ -366,7 +381,7 @@ class IrStageFacts extends QueryKindBase {
 			if (versionValued[id])
 				table.version(values[id], output);
 			else
-				output.int(values[id]);
+				output.int(storedValue(id));
 		}
 		var from = since == 0 ? 0 : internedSaved,
 			texts = [for (text => number in interned) if (number > from) text];
@@ -377,6 +392,16 @@ class IrStageFacts extends QueryKindBase {
 			output.int(interned.get(text) ?? 0);
 		}
 		internedSaved = lastInterned;
+	}
+
+	/**
+	 * The value a store holds for fact `id`: its print, interned, for a stage that prints its facts (`printWith`) and has an answer
+	 * for it, else its value (a print already, for a fact loaded and not read since).
+	 */
+	function storedValue(id:Int):Int {
+		var prints = printers.get(spaceNames[spaceOf[id]]);
+		var text = prints == null ? null : prints.printOf(id, kinds[id]);
+		return text == null ? values[id] : intern(text);
 	}
 
 	/** By the fact the segment being loaded held, its id in this process; -1 for one not loaded. */
@@ -553,4 +578,13 @@ class IrFactVisits<V> implements IrFactReaders {
 		visit = [];
 		hasAlwaysVisited = false;
 	}
+}
+
+/**
+ * What prints a stage's facts as a store writes them (`IrStageFacts.printWith`): the answer each was last worked out from, as text
+ * that is the same for two answers exactly when the stage finds them the same, or stricter.
+ */
+interface IrFactPrints {
+	/** The print of the answer fact `id`, of `kind`, was last worked out from; null when it has none in this process. */
+	function printOf(id:Int, kind:Int):Null<String>;
 }

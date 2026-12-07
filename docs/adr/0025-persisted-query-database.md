@@ -340,6 +340,28 @@ build does. IR assembly falls from 4.4 s to 2.7 s, and most of what is left is t
 byte-identical, and `--check-reuse` passes on the loaded store. The whole store is 129 MB, and a restart appends 13 MB of
 recomputed IR generation memos.
 
+Slice 3.4 as built:
+- **Inliner.** Its forms and callees persist (family `ir-inliner`). The function table numbers bodies as well as functions, so a
+  form and the function it was made from share one body after a load. A callee's component is labelled by the member with the
+  lowest name and written as that name: a label by function key, a number given in the order a process first sees names,
+  changed every callee read after a restart.
+- **Lowering.** `hl-lowered` persists through `HlLoweredStore`: each function's HashLink code as lowering made it, its source
+  function, and its requests with their answers. A request is a number of one process, so the store writes the requests
+  themselves once each and a load numbers them again; a loaded function is relocated into the build's tables as a function an
+  earlier build of the session lowered is.
+- **Facts compared in place.** Lowering and the verifier give a fact a number that keeps while the answer it was worked out
+  from is the same, so the number means nothing to another process. Such a stage prints its answers (`IrFactPrints`): a store
+  writes a fact as the interned print of its answer, and a fact loaded without an answer in the process compares the print of
+  the answer it gets with the stored one. The prints are made when the store is written, not while building, so a cold build
+  costs what it did.
+
+On the self-compile a restarted no-op build lowers no function (14,815 linked as they were stored) and makes 13 functions in the
+stages, release and development alike; the verifier, which development builds run, re-checks no function. Release: the inliner
+falls from 1.4 s to 0.12 s, IR assembly to 1.5 s, the backend from 2.4 s to 0.45 s, and the restart from 17.8 s to 16.7 s.
+Loading costs more, 3.05 s against 2.1 s, as the store grew from 170 to 246 MB with the lowered code, written four bytes an
+operand. A cold development build with a store writes it about 5% slower; the build itself allocates the same. The output is
+byte-identical, and `--check-reuse` passes on the loaded store.
+
 **Expected.** A restarted self-compile skips the IR stages and lowering, about 7 of 20 s, less the load: decoding every stored
 body costs about 1 s as measured, and IR generation's comparison needs every generation value. Writing a cold store is
 about 87 MB, about 2 s at the measured rate; edit builds append only the objects they made (segment files). Both should run

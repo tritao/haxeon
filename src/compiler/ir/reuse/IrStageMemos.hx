@@ -50,7 +50,7 @@ class IrStageMemos {
 	var inlineQueries:Null<compiler.ir.passes.inlining.IrInliner.IrInlineQueries> = null;
 
 	/** The answers verification's facts were worked out from (`IrVerifyStage`). */
-	public final verifyAnswers = new compiler.ir.verify.IrVerifyStage.IrVerifyAnswers();
+	public final verifyAnswers:compiler.ir.verify.IrVerifyStage.IrVerifyAnswers;
 
 	/**
 	 * Generated helpers whose name says all they are made of (the enum dispatch's boxes, views and unboxes), by the symbol of the
@@ -106,7 +106,7 @@ class IrStageMemos {
 	public final classTypeTests = new compiler.ir.passes.objects.IrClassTypeTests.IrClassTypeTestsKept();
 
 	/** The functions a query store holds, which the stages' kinds write their values and inputs by (ADR 0025). */
-	final table:compiler.ir.codec.IrFunctionTable;
+	public final table:compiler.ir.codec.IrFunctionTable;
 
 	public function new(database:compiler.query.QueryDatabase, inputs:compiler.query.ComputedQueryKind<IrFunction>,
 			table:compiler.ir.codec.IrFunctionTable) {
@@ -114,6 +114,7 @@ class IrStageMemos {
 		this.inputs = inputs;
 		this.table = table;
 		stageFacts = database.register(new IrStageFacts(table));
+		verifyAnswers = new compiler.ir.verify.IrVerifyStage.IrVerifyAnswers(stageFacts);
 		// A stage's kind is registered when the stage first runs; a store loaded before that registers the kinds it holds.
 		for (bodies in [false, true])
 			for (shared in [false, true])

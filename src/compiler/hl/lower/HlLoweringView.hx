@@ -9,13 +9,26 @@ import compiler.ir.model.Ir.IrObject;
  * when it is not.
  */
 @:nullSafety(Strict)
-class HlLoweringAnswers {
+class HlLoweringAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 	public final objects:Array<Null<IrObject>> = [];
 	/** By fact id, only for the non-null fields facts, which are few beside the others. */
 	public final fieldNames:Map<Int, haxe.ds.ReadOnlyArray<String>> = [];
 	public final texts:Array<Null<String>> = [];
 
+	/** By fact id, whether this process has the fact's answer, which for an object fact may be null. */
+	public final answered:Array<Bool> = [];
+
 	public function new() {}
+
+	public function printOf(id:Int, kind:Int):Null<String> {
+		if (id >= answered.length || !answered[id])
+			return null;
+		return switch kind {
+			case HlLoweringView.OBJECT: HlLoweringView.objectPrint(objects[id]);
+			case HlLoweringView.NON_NULL: (fieldNames.get(id) ?? []).join(",");
+			case _: texts[id];
+		};
+	}
 }
 
 /**
@@ -31,13 +44,13 @@ class HlLoweringAnswers {
 @:nullSafety(Strict)
 class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	/** The kinds of fact: an object type, the typed-method key of a dispatch function, the non-null fields of a class, the settings. */
-	static inline final OBJECT = 0;
+	public static inline final OBJECT = 0;
 
 	static inline final TYPED = 1;
-	static inline final NON_NULL = 2;
+	public static inline final NON_NULL = 2;
 	static inline final SETTINGS = 3;
 
-	static inline final SPACE = "hl-lowering";
+	public static inline final SPACE = "hl-lowering";
 
 	var objects:Map<String, IrObject>;
 	final typedKeys:Map<String, String>;
@@ -139,18 +152,31 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 		return typedKeys.get(name);
 	}
 
+	/**
+	 * A fact's value keeps while its answer is the same as the one kept for it (`HlLoweringAnswers`), and changes otherwise. A query
+	 * store holds the facts as the prints of their answers (`HlLoweringAnswers.printOf`): a fact loaded from one, of which this process
+	 * has no answer, compares the print of the answer it gets with the one stored.
+	 */
 	override public function factOf(id:Int, kind:Int, key:String, known:Bool, last:Int):Int {
 		var kept = queries;
 		if (kept == null)
 			return 0;
-		var answers = kept.loweringAnswers, objectAnswers = answers.objects, textAnswers = answers.texts;
+		var answers = kept.loweringAnswers,
+			objectAnswers = answers.objects,
+			textAnswers = answers.texts,
+			held = answers.answered;
 		while (objectAnswers.length <= id) {
 			objectAnswers.push(null);
 			textAnswers.push(null);
+			held.push(false);
 		}
+		var loaded = known && !held[id];
+		held[id] = true;
 		if (kind == OBJECT) {
 			var before = objectAnswers[id], after = objects.get(key);
 			objectAnswers[id] = after;
+			if (loaded)
+				return kept.facts.internedAs(objectPrint(after)) == last ? last : last + 1;
 			if (!known || before == null || after == null)
 				return known && before == after ? last : last + 1;
 			var same = compiler.ir.model.IrDeclarationEquality.sameObject(before, after);
@@ -162,17 +188,26 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 		if (kind == NON_NULL) {
 			// Compared in place: the names are made only when they changed.
 			var fields = nonNullFields, before = answers.fieldNames.get(id);
-			var same = before != null && (fields == null ? before.length == 0 : fields.hasNames(key, before));
+			var same = !loaded && before != null
+				&& (fields == null ? before.length == 0 : fields.hasNames(key, before));
 			if (!same) {
 				var names:haxe.ds.ReadOnlyArray<String> = fields == null ? [] : fields.namesOf(key);
 				answers.fieldNames.set(id, names);
 			}
+			if (loaded)
+				return kept.facts.internedAs((answers.fieldNames.get(id) ?? []).join(",")) == last ? last : last + 1;
 			return known && same ? last : last + 1;
 		}
 		var text = kind == TYPED ? typedKeys.get(key) : settings,
 			after = text == null ? "-" : text,
 			before = textAnswers[id];
 		textAnswers[id] = after;
+		if (loaded)
+			return kept.facts.internedAs(after) == last ? last : last + 1;
 		return known && before == after ? last : last + 1;
 	}
+
+	/** An object as a fact's print: its canonical encoding, the same for two objects exactly when they are the same. */
+	public static function objectPrint(object:Null<IrObject>):String
+		return object == null ? "-" : compiler.ir.codec.CanonicalIrCodec.encodeObject(object).toHex();
 }

@@ -479,7 +479,7 @@ class SessionState {
 		}
 		assemblyOrder = sharing == null ? new FrontendCompilation.AssemblyOrder() : sharing.assemblyOrder;
 		hlFunctions = sharing == null ? new compiler.hl.incremental.HlFunctionQueries(queries,
-			stageMemos.stageFacts, stageMemos.functions) : sharing.hlFunctions;
+			stageMemos.stageFacts, stageMemos.functions, stageMemos.table) : sharing.hlFunctions;
 		this.types = types;
 		this.genericSpecializations = genericSpecializations;
 		this.backend = backend;

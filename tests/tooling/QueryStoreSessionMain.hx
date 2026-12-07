@@ -15,7 +15,7 @@ class QueryStoreSessionMain {
 		var root = FileSystem.fullPath(".") + "/out/query-store-session-test-" + Std.random(0x3fffffff);
 		FileSystem.createDirectory(root);
 		var main = root + "/Main.hx", store = root + "/store";
-		function build(session:CompilerSession, value:Int, ?define:String):Void {
+		function build(session:CompilerSession, value:Int, ?define:String):compiler.Compiler.CompileResult {
 			File.saveContent(main, "class Main {\n"
 				+ "  static function scale(by:Int):Int return by * " + value + ";\n"
 				+ "  public static function main():Void Sys.println(scale(2));\n"
@@ -30,9 +30,10 @@ class QueryStoreSessionMain {
 			if (define != null)
 				arguments.push("--define=" + define);
 			var request = CompilerArguments.parse(arguments.concat([main]));
-			CompilerDriver.compile(request, _ -> {}, session);
+			var result = CompilerDriver.compile(request, _ -> {}, session);
 			// What the compile server and the one-shot compiler do once a build is answered.
 			session.saveQueryStore(request);
+			return result;
 		}
 
 		var first = new CompilerSession();
@@ -44,11 +45,16 @@ class QueryStoreSessionMain {
 		build(first, 2);
 		expect(QueryStoreFiles.count(store) == 2, "an edit adds a segment");
 
-		// A session that starts again loads the store, so what it writes is what changed since, after the segments there.
-		var restarted = new CompilerSession();
+		// A session that starts again loads the store: the same sources lower no function, as the module takes each lowered
+		// function the store holds.
+		var restarted = new CompilerSession(), same = build(restarted, 2).metrics;
+		expect(same.linkedFunctions > 0 && same.linkedFunctions == same.moduleFunctions,
+			'a restarted build lowered ${same.moduleFunctions - same.linkedFunctions} of ${same.moduleFunctions} functions again');
+		// What it writes is what changed since, after the segments there.
+		var segments = QueryStoreFiles.count(store);
 		build(restarted, 3);
-		expect(QueryStoreFiles.count(store) == 3, "a restarted session adds to the store it loaded");
-		expect(segmentSize(store, 2) < whole, "a restarted session writes a segment, not the whole store");
+		expect(QueryStoreFiles.count(store) == segments + 1, "a restarted session adds to the store it loaded");
+		expect(segmentSize(store, segments) < whole, "a restarted session writes a segment, not the whole store");
 
 		// Another configuration is another store: it does not load this one and replaces it.
 		build(new CompilerSession(), 3, "other");

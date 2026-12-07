@@ -47,7 +47,7 @@ class HlFunctionQueries {
 	/**
 	 * By the number of a function's name, what a plain build's lowering made of it: its code and requests, kept while the function is
 	 * its source or equal to it and every fact the lowering read (`HlLoweringView`) has the value it read. Nothing reads a memo through
-	 * the database, so a value made again is not compared.
+	 * the database, so a value made again is not compared. A query store keeps them (`HlLoweredStore`).
 	 */
 	public final lowered:ComputedQueryKind<HlLoweredFunction>;
 
@@ -84,14 +84,22 @@ class HlFunctionQueries {
 	public final functions:compiler.ir.pipeline.IrFunctionIndex.IrFunctionColumn;
 
 	public function new(database:QueryDatabase, facts:compiler.ir.reuse.IrStageFacts,
-			functions:compiler.ir.pipeline.IrFunctionIndex.IrFunctionColumn) {
+			functions:compiler.ir.pipeline.IrFunctionIndex.IrFunctionColumn, table:compiler.ir.codec.IrFunctionTable) {
 		this.database = database;
 		this.facts = facts;
 		this.functions = functions;
+		var store = database.registerTable(new compiler.hl.persistence.HlLoweredStore(requestKeys, table)),
+			name = (key:Int) -> compiler.ir.model.IrSymbol.ofFunctionKey(key).name;
 		lowered = database.register(new ComputedQueryKind<HlLoweredFunction>("hl-lowered",
-			(left, right) -> left == right,
-			null, key -> compiler.ir.model.IrSymbol.ofFunctionKey(key).name));
+			(left, right) -> left == right, null,
+			name)
+			.persistAs(new compiler.query.QueryStore.QueryKeyIdentity(name,
+			text -> compiler.ir.model.IrSymbol.of(text).functionKey()),
+			new compiler.query.QueryStore.QueryValueCodec<HlLoweredFunction>((entry, _, output) -> store.write(entry,
+			output),
+			(input, _) -> store.read(input))));
 		loweredVisits = new compiler.ir.reuse.IrStageFacts.IrFactVisits<HlLoweredFunction>(lowered);
+		facts.printWith(compiler.hl.lower.HlLoweringView.SPACE, loweringAnswers);
 		abi = new compiler.abi.RuntimeAbi.RuntimeAbiTexts(database);
 		natives = new IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>(database, "hl-runtime-natives", sameNatives);
 		fieldStores = new IrFunctionValues<IrFieldStores>(database, "hl-field-stores",

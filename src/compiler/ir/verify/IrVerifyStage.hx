@@ -87,10 +87,18 @@ class IrVerifyStage extends IrFunctionPass {
 
 /**
  * The answers verification's facts were last worked out from, by fact (`IrStageFacts`), kept by the session (`IrStageMemos.verifier`):
- * a fact keeps its value while its answer is the same part by part, and takes another when it is not.
+ * a fact keeps its value while its answer is the same part by part, and takes another when it is not. A query store holds the
+ * facts as the prints of their answers (`IrFactPrints`): a fact loaded from one, of which this process has no answer, compares the
+ * print of the answer it gets with the one stored.
  */
-class IrVerifyAnswers {
+class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
+	/** The verifier's space of the session's facts (`IrStageFacts.run`), the stage's name. */
+	public static inline final SPACE = "verifier";
+
 	final answers:Array<Dynamic> = [];
+
+	/** By fact, whether `answers` holds its answer, which may be null. */
+	final answered:Array<Bool> = [];
 
 	/**
 	 * By fact, the function a signature fact answered when it was one, in place of its answer: a function handed on unchanged is the
@@ -101,7 +109,12 @@ class IrVerifyAnswers {
 	/** By fact, the number of the name a signature fact reads (`IrSymbol.functionKey`) plus one, once the name has one. */
 	final keys:Array<Int> = [];
 
-	public function new() {}
+	final facts:compiler.ir.reuse.IrStageFacts;
+
+	public function new(facts:compiler.ir.reuse.IrStageFacts) {
+		this.facts = facts;
+		facts.printWith(SPACE, this);
+	}
 
 	/** The number of `name`, which signature fact `id` reads, or -1 while no function was keyed by it. */
 	public function functionKey(id:Int, name:String):Int {
@@ -118,11 +131,14 @@ class IrVerifyAnswers {
 
 	/**
 	 * The value of fact `id`, of `kind`, whose answer is `now`: `last`, its value, when it is `known` and its answer was the same,
-	 * else another.
+	 * else another; for a fact loaded from a store, of which there is no answer yet, the same when the answer prints the same.
 	 */
 	public function settle(id:Int, kind:Int, now:Dynamic, known:Bool, last:Int):Int {
-		var before = take(id);
+		var held = holds(id), before = take(id);
 		answers[id] = now;
+		answered[id] = true;
+		if (known && !held)
+			return facts.internedAs(print(kind, now)) == last ? last : last + 1;
 		return known && sameAnswer(kind, before, now) ? last : last + 1;
 	}
 
@@ -133,17 +149,35 @@ class IrVerifyAnswers {
 		var held = functions[id];
 		if (known && held == fn)
 			return last;
-		var before:Dynamic = held != null ? IrVerifier.signatureOf(held) : id < answers.length ? answers[id] : null;
+		var had = holds(id),
+			before:Dynamic = held != null ? IrVerifier.signatureOf(held) : id < answers.length ? answers[id] : null;
 		functions[id] = fn;
-		if (id < answers.length)
+		if (id < answers.length) {
 			answers[id] = null;
+			answered[id] = false;
+		}
+		if (known && !had)
+			return facts.internedAs(signaturePrint(IrVerifier.signatureOf(fn))) == last ? last : last + 1;
 		return known && before != null && sameSignature(before, IrVerifier.signatureOf(fn)) ? last : last + 1;
+	}
+
+	/** Whether this process has the answer of fact `id`, as a function or a value. */
+	function holds(id:Int):Bool
+		return id < functions.length && functions[id] != null || id < answered.length && answered[id];
+
+	public function printOf(id:Int, kind:Int):Null<String> {
+		var fn = id < functions.length ? functions[id] : null;
+		if (fn != null)
+			return signaturePrint(IrVerifier.signatureOf(fn));
+		return id < answered.length && answered[id] ? print(kind, answers[id]) : null;
 	}
 
 	/** The last answer of fact `id`, as a signature when it was a function, which the fact answers no longer. */
 	function take(id:Int):Dynamic {
-		while (answers.length <= id)
+		while (answers.length <= id) {
 			answers.push(null);
+			answered.push(false);
+		}
 		if (id < functions.length) {
 			var held = functions[id];
 			if (held != null) {
@@ -157,8 +191,81 @@ class IrVerifyAnswers {
 	/** Lets go of every answer, for a compile that keeps no session. */
 	public function clear():Void {
 		answers.truncate(0);
+		answered.truncate(0);
 		functions.truncate(0);
 		keys.truncate(0);
+	}
+
+	/**
+	 * An answer as text, the same for two answers exactly when `sameAnswer` finds them the same, or for some that it finds the same
+	 * stricter: a type by its identity (`IrTypeIdentity.text`). Each part of variable length is written after its length.
+	 */
+	static function print(kind:Int, answer:Dynamic):String {
+		if (answer == null)
+			return "-";
+		return switch kind {
+			case IrVerifyProgram.SIGNATURES: signaturePrint(answer);
+			case IrVerifyProgram.OBJECTS: compiler.ir.codec.CanonicalIrCodec.encodeObject(answer).toHex();
+			case IrVerifyProgram.INTERFACES: compiler.ir.codec.CanonicalIrCodec.encodeInterface(answer).toHex();
+			case IrVerifyProgram.ENUMS: compiler.ir.codec.CanonicalIrCodec.encodeEnum(answer).toHex();
+			case IrVerifyProgram.GLOBALS: "=" + IrTypeIdentity.text(answer);
+			case _: "=" + Std.string(answer);
+		};
+	}
+
+	static function signaturePrint(signature:IrVerifier.IrSignature):String {
+		var text = new StringBuf();
+		text.add(signature.arguments.length);
+		for (argument in signature.arguments)
+			part(text, IrTypeIdentity.text(argument));
+		part(text, IrTypeIdentity.text(signature.result));
+		part(text, kindPrint(signature.kind));
+		return text.toString();
+	}
+
+	static function kindPrint(kind:IrFunctionKind):String
+		return switch kind {
+			case Ordinary: "ordinary";
+			case SourceLambda: "lambda";
+			case IterationAdapter: "iteration";
+			case DefaultArgumentsEntry: "default-arguments";
+			case GeneratedHelper: "helper";
+			case ScalarArguments: "scalar-arguments";
+			case NullableScalarArguments: "nullable-scalar-arguments";
+			case WasmClosureRestore: "closure-restore";
+			case GenericSpecialization(generic): "generic " + generic;
+			case Provider(subject, operation): "provider " + parts([subject.toString(), operation]);
+			case OptionalScalar(original): original == null ? "optional" : "optional " + original;
+			case EnumEquality(reflective): "equality " + reflective;
+			case EnumDynamicUnbox(type): "unbox " + IrTypeIdentity.text(type);
+			case EnumTagAdapter(type, box): "tag " + box + " " + IrTypeIdentity.text(type);
+			case ClosureAdapter(source, target): "adapter " + parts([
+				IrTypeIdentity.text(source),
+				IrTypeIdentity.text(target)
+			]);
+			case ClosureCast(target): "cast " + IrTypeIdentity.text(target);
+			case ClosureVarargs(target): "varargs " + IrTypeIdentity.text(target);
+			case ValueArraySlot(namespace, element, operation):
+				"slot " + namespace + " " + parts([IrTypeIdentity.text(element), switch operation {
+					case Read(slot, path, carrier): "read " + slot + " " + carrier + " " + parts(path);
+					case Write(slot, path, carrier): "write " + slot + " " + carrier + " " + parts(path);
+					case Check(path, includeSelf): "check " + includeSelf + " " + parts(path);
+					case OptionalWrite(path, type): "optional " + parts(path.concat([IrTypeIdentity.text(type)]));
+					case RequireScalar(type): "scalar " + IrTypeIdentity.text(type);
+				}]);
+		};
+
+	static function parts(values:Array<String>):String {
+		var text = new StringBuf();
+		for (value in values)
+			part(text, value);
+		return text.toString();
+	}
+
+	static inline function part(text:StringBuf, value:String):Void {
+		text.add(value.length);
+		text.add(":");
+		text.add(value);
 	}
 
 	/** Whether two answers of a table read the same to the verifier: its declarations part by part, its flags and names as values. */

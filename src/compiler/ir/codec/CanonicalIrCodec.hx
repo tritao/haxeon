@@ -45,6 +45,22 @@ class CanonicalIrCodec {
 		return output.getBytes();
 	}
 
+	/** One interface as the tables write it: two encode the same exactly when they are the same (`IrDeclarationEquality`). */
+	public static function encodeInterface(declaration:IrInterface):Bytes {
+		var output = new BytesOutput();
+		output.bigEndian = false;
+		writeInterfaces(output, [declaration]);
+		return output.getBytes();
+	}
+
+	/** One enum as the tables write it: two encode the same exactly when they are the same (`IrDeclarationEquality`). */
+	public static function encodeEnum(declaration:IrEnum):Bytes {
+		var output = new BytesOutput();
+		output.bigEndian = false;
+		writeEnums(output, [declaration]);
+		return output.getBytes();
+	}
+
 	static function write(program:IrProgram, withFunctions:Bool):Bytes {
 		var output = new BytesOutput();
 		output.bigEndian = false;
