@@ -192,21 +192,27 @@ class WasmModuleSupport {
 	public static function memoryPages(bytes:Int):Int
 		return Std.int(Math.ceil(bytes / 65536.0));
 
-	/** Place static data in linear memory as active data segments starting at `start`. */
+	/**
+	 * Place static data in linear memory as active data segments starting at `start`, with the classes' hashes
+	 * (`WasmModule.classHashTable`).
+	 */
 	public static function placeStaticData(program:IrProgram, module:WasmModule, start:Int,
 			reachable:Map<String, Bool>):{
 				addresses:Map<String, Int>,
 				end:Int
 			} {
-		var layout = layoutStaticData(program, start, reachable);
+		var layout = layoutStaticData(program, start, reachable, module);
 		for (segment in layout.segments)
 			module.data.push(segment);
 		return {addresses: layout.addresses, end: layout.end};
 	}
 
-	/** Assign each distinct static data blob an 8-byte-aligned address from `start`. */
-	public static function layoutStaticData(program:IrProgram, start:Int,
-			reachable:Map<String, Bool>):{
+	/**
+	 * Assign each distinct static data blob an 8-byte-aligned address from `start`, then the classes' stable hashes of `module`'s
+	 * type ids, whose address becomes its `classHashTable`.
+	 */
+	public static function layoutStaticData(program:IrProgram, start:Int, reachable:Map<String, Bool>,
+			module:WasmModule):{
 				addresses:Map<String, Int>,
 				segments:Array<WasmDataSegment>,
 				end:Int
@@ -232,6 +238,15 @@ class WasmModuleSupport {
 						default:
 					}
 			}
+		var classHashes = module.runtimeTypeIds == null ? [] : module.runtimeTypeIds.classHashes;
+		if (classHashes.length > 0) {
+			var offset = align(next, 8), data = HaxeBytes.alloc(classHashes.length * 4);
+			for (index in 0...classHashes.length)
+				data.setInt32(index * 4, classHashes[index]);
+			segments.push({offset: offset, bytes: data, censusCategory: "reflection"});
+			module.classHashTable = offset;
+			next = offset + data.length;
+		}
 		return {addresses: addresses, segments: segments, end: align(next, 8)};
 	}
 

@@ -72,6 +72,12 @@ class WasmModule {
 	/** Runtime type IDs belong to this module, not to the compiler process. */
 	public var runtimeTypeIds:Null<WasmTypeIdPlan>;
 
+	/**
+	 * The static data address of the classes' stable hashes, an I32 for each class id (`WasmTypeIdPlan.classHashes`), which
+	 * `__dynamic_object_type_id` reads for a class's type id; 0 without classes.
+	 */
+	public var classHashTable = 0;
+
 	public function runtimeTypeId(type:compiler.ir.model.Ir.IrType):Int {
 		if (runtimeTypeIds == null) throw new InternalError("Wasm module has no runtime type ID plan");
 		return runtimeTypeIds.id(type);

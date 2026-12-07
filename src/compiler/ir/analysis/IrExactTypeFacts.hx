@@ -16,8 +16,7 @@ import compiler.ir.model.Ir;
  * The test (TEST) holds for a plain object whose class is exactly T: not a subclass, not an object wrapped in a virtual, not
  * a boxed value, not null. Where it holds, a checked cast of the value to `Obj(T)` cannot fail, so a backend may cast without
  * checking (HlLower). It is the same kind of fact as IrNonNullFacts, about one class instead of non-null. The test itself is
- * a runtime function: HashLink lowers it inline (a type load and a compare), and the Wasm targets, which have no virtuals,
- * bind it to `__std_is_exact_type`, whose meaning is the same there (IrProgramAssembler).
+ * a runtime function that every backend lowers inline: a type load and a compare (HlLower, WasmFunctionLower).
  */
 @:nullSafety(Strict)
 class IrExactTypeFacts {
@@ -101,48 +100,6 @@ class IrExactTypeFacts {
 			if ((body.output(row):Int) == (value:Int))
 				return row;
 		return -1;
-	}
-
-	/**
-	 * `program` with every exact object test called `__std_is_exact_type`, for the Wasm targets: they have no virtuals, so an
-	 * object's exact type test is the same test there, and their runtimes implement that name. Run before anything matches
-	 * runtime names (WasmBackend's logical stages).
-	 */
-	public static function asStdExactTest(program:IrProgram):IrProgram {
-		if (![for (native in program.natives) native.name].contains(TEST))
-			return program;
-		var test = IrSymbol.of(TEST).id, std = IrSymbol.of("__std_is_exact_type").id;
-		program.functions = [for (fn in program.functions) asStdTest(fn, test, std)];
-		var natives = [for (native in program.natives) if (native.name != TEST) native];
-		if (![for (native in natives) native.name].contains("__std_is_exact_type"))
-			natives.push({
-				name: "__std_is_exact_type",
-				library: "haxeon_runtime",
-				symbol: "__std_is_exact_type",
-				arguments: [Dyn, TypeRef],
-				result: Bool
-			});
-		program.natives = natives;
-		return program;
-	}
-
-	/** `fn` with its calls of the symbol `test` calling `std`, or `fn` when it has none. */
-	static function asStdTest(fn:IrFunction, test:Int, std:Int):IrFunction {
-		var source = fn.encodedBody();
-		if (!calls(source, test))
-			return fn;
-		var body = source.thaw();
-		for (row in body.rows())
-			if (body.opcode(row) == IrOpcode.Call && body.aux(row) == test)
-				body.setAux(row, std);
-		return IrFunction.ofOwnedBody(body);
-	}
-
-	static function calls(body:IrBody, symbol:Int):Bool {
-		for (row in body.rows())
-			if (body.opcode(row) == IrOpcode.Call && body.aux(row) == symbol)
-				return true;
-		return false;
 	}
 
 	/** The class `value` is known to have exactly in `block`, or null. */

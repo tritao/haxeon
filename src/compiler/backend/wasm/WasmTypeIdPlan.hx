@@ -7,12 +7,23 @@ import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrTypeTools;
 
-/** Module-owned, collision-free identifiers for runtime types. */
+/**
+ * Module-owned, collision-free identifiers for runtime types. A class with a class id (`IrProgram.classIds`) has the id after it,
+ * `CLASS_BASE + id`, so the interface dispatch reads the class id from the object's type id in one subtraction
+ * (docs/design/INTERFACE_VALUES.md); every other type has its stable hash (`IrTypeIdentity.id`), or the next free id when that
+ * collides. `hashOf` gives each id's stable hash back.
+ */
 class WasmTypeIdPlan {
+	/** The type id of the class whose class id is 0: ids from here on are class ids, so 0 stays the id of no type. */
+	public static inline final CLASS_BASE = 1;
+
 	final ids:Map<String, Int> = [];
 	final hashes:Map<Int, Int> = [];
 
-	public function new(types:Array<IrType>) {
+	/** The stable hash of each class by its class id; 0 where no planned type has the id. */
+	public final classHashes:Array<Int> = [];
+
+	public function new(types:Array<IrType>, ?classIds:Map<String, Int>) {
 		var keys:Map<String, IrType> = [];
 		function add(type:IrType):Void {
 			var key = IrTypeIdentity.text(type);
@@ -28,7 +39,28 @@ class WasmTypeIdPlan {
 		for (type in types) add(type);
 		var names = [for (name in keys.keys()) name];
 		names.sort(Reflect.compare);
-		var groups:Map<Int, Array<String>> = [], used:Map<Int, Bool> = [0 => true, WasmLayout.CLOSURE_TYPE_ID => true];
+		var groups:Map<Int, Array<String>> = [],
+			used:Map<Int, Bool> = [0 => true, WasmLayout.CLOSURE_TYPE_ID => true],
+			classes:Map<String, Int> = [];
+		// Classes take their dense ids first, so no hash is given an id in their range.
+		if (classIds != null)
+			for (name in names)
+				switch keys.get(name) {
+					case Obj(object) if (classIds.exists(object)):
+						var classId:Int = cast classIds.get(object), id = CLASS_BASE + classId;
+						if (classId < 0 || id == WasmLayout.CLOSURE_TYPE_ID)
+							throw new InternalError('Class id $classId of "$object" has no Wasm type id');
+						classes.set(name, id);
+						used.set(id, true);
+						var hash = IrTypeIdentity.id(keys.get(name));
+						while (classHashes.length <= classId)
+							classHashes.push(0);
+						classHashes[classId] = hash;
+					default:
+				}
+		// The whole range is the classes', the ids of classes this module plans no type of included.
+		for (index in 0...classHashes.length)
+			used.set(CLASS_BASE + index, true);
 		for (name in names) {
 			var hash = IrTypeIdentity.id(keys.get(name)), group = groups.get(hash);
 			if (group == null) groups.set(hash, group = []);
@@ -39,8 +71,16 @@ class WasmTypeIdPlan {
 		for (hash in groups.keys()) if (!used.exists(hash)) used.set(hash, true);
 		var nextFree = 1;
 		for (name in names) {
-			var hash = IrTypeIdentity.id(keys.get(name)), group = groups.get(hash), id = hash;
-			if (hash == 0 || hash == WasmLayout.CLOSURE_TYPE_ID || group[0] != name) {
+			var hash = IrTypeIdentity.id(keys.get(name)),
+				group = groups.get(hash),
+				id = hash,
+				classId = classes.get(name);
+			if (classId != null) {
+				ids.set(name, classId);
+				hashes.set(classId, hash);
+				continue;
+			}
+			if (hash == 0 || hash == WasmLayout.CLOSURE_TYPE_ID || group[0] != name || inClassRange(hash)) {
 				// One shared cursor bounds all collision probing together, even
 				// when many names have the same initial hash.
 				while (used.exists(nextFree)) nextFree++;
@@ -58,11 +98,13 @@ class WasmTypeIdPlan {
 		return result;
 	}
 
-	/** Identifiers that need translation back to their stable dispatch hash. */
+	/** Whether `id` is in the classes' range, where `classHashes` gives the stable hash: no other type has an id there. */
+	public function inClassRange(id:Int):Bool
+		return id >= CLASS_BASE && id < CLASS_BASE + classHashes.length;
+
+	/** Identifiers outside the class range that need translation back to their stable dispatch hash. */
 	public function remapped():Array<{id:Int, hash:Int}> {
-		var result = [for (id in hashes.keys()) if (id != hashes.get(id)) {
-			id: id, hash: hashes.get(id)
-		}];
+		var result = [for (id => hash in hashes) if (id != hash && !inClassRange(id)) {id: id, hash: hash}];
 		result.sort((a, b) -> a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 		return result;
 	}
@@ -138,6 +180,6 @@ class WasmTypeIdPlan {
 					types.push(body.typeOperand(row));
 			}
 		}
-		return new WasmTypeIdPlan(types);
+		return new WasmTypeIdPlan(types, program.classIds.ids);
 	}
 }

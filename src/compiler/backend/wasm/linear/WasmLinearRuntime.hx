@@ -202,6 +202,27 @@ class WasmLinearRuntime {
 					Return,
 					End
 				];
+				// A class's type id is its class id after CLASS_BASE: its hash is in the classes' table.
+				var plan = module.runtimeTypeIds, classHashes = plan == null ? 0 : plan.classHashes.length;
+				if (classHashes > 0)
+					body = body.concat([
+						LocalGet(0),
+						I32Load(0),
+						I32Const(compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE),
+						I32Sub,
+						I32Const(classHashes),
+						I32LtU,
+						If(null),
+						LocalGet(0),
+						I32Load(0),
+						I32Const(compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE),
+						I32Sub,
+						I32Const(2),
+						I32Shl,
+						I32Load(module.classHashTable),
+						Return,
+						End
+					]);
 				for (pair in module.runtimeTypeIds.remapped())
 					body = body.concat([
 						LocalGet(0),

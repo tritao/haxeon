@@ -89,8 +89,8 @@ class IrPipeline {
 		IrFunctionStages.stage("typed-interface-calls", typedInterfaceCalls).when(hasInterfaces),
 		new IrAssemblyStage("typed-interface-dispatch", typedInterfaceDispatch).when(hasInterfaces),
 		new IrAssemblyStage("class-ids", classIds).when(hasObjects),
-		IrFunctionStages.stage("interface-calls", interfaceCalls).when(dispatchesByClassId),
-		new IrAssemblyStage("interface-dispatch", interfaceDispatch).when(dispatchesByClassId),
+		IrFunctionStages.stage("interface-calls", interfaceCalls).when(hasInterfaces),
+		new IrAssemblyStage("interface-dispatch", interfaceDispatch).when(hasInterfaces),
 		IrFunctionStages.stage("checked-dynamic-casts", checkedDynamicCasts).when(hasObjects).checksPrune(),
 		new IrAssemblyStage("exported-functions", exportedFunctions).when(exportsFunctions),
 		new IrAssemblyStage("enum-specializations", enumSpecializations).when(lowersEnums),
@@ -171,9 +171,6 @@ class IrPipeline {
 	}
 
 	/** Interface calls go through the class id dispatch entries on HashLink; the Wasm targets still dispatch at each call. */
-	static function dispatchesByClassId(assembly:IrAssembly, context:IrPipelineContext):Bool
-		return hasInterfaces(assembly, context) && !context.isWasm();
-
 	static function lowersEnums(assembly:IrAssembly, context:IrPipelineContext):Bool
 		return context.laneTarget != null;
 

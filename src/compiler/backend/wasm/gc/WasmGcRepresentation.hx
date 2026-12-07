@@ -190,6 +190,27 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		};
 
 	/** Identity compares `eqref`s, which also traps on host values that have no identity. */
+	public function exactTypeTest(valueLocal:Int, typeLocal:Int, outputLocal:Int):Array<WasmInstruction> {
+		var root = plan.objectRootTypeIndex;
+		// Without objects, nothing is one.
+		if (root < 0)
+			return [I32Const(0), LocalSet(outputLocal)];
+		return [
+			I32Const(0),
+			LocalSet(outputLocal),
+			LocalGet(valueLocal),
+			RefTest({nullable: false, heap: Type(root)}),
+			If(null),
+			LocalGet(valueLocal),
+			RefCast({nullable: false, heap: Type(root)}),
+			StructGet(root, 0),
+			LocalGet(typeLocal),
+			I32Eq,
+			LocalSet(outputLocal),
+			End
+		];
+	}
+
 	public function referenceIdentity(argumentLocals:Array<Int>, outputLocal:Int):Array<WasmInstruction> {
 		var result:Array<WasmInstruction> = [];
 		for (local in argumentLocals) {
@@ -962,6 +983,26 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				[LocalGet(valueLocal), LocalSet(destination)];
 			default:
 				throw new InternalError('Wasm GC cannot convert $value.type to a virtual interface yet');
+		};
+
+	public function classId(value:IrValue, destination:Int, valueLocal:Int):Array<WasmInstruction> {
+		var root = plan.objectRootTypeIndex;
+		if (root < 0)
+			throw new InternalError("Wasm GC ClassId needs the object root type");
+		return [
+			LocalGet(valueLocal),
+			RefCast({nullable: false, heap: Type(root)}),
+			StructGet(root, 0),
+			I32Const(compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE),
+			I32Sub,
+			LocalSet(destination)
+		];
+	}
+
+	public function exactCast(output:IrValue, destination:Int, valueLocal:Int):Array<WasmInstruction>
+		return switch valueType(output.type) {
+			case Ref(reference): [LocalGet(valueLocal), RefCast(reference), LocalSet(destination)];
+			case other: throw new InternalError('Wasm GC ExactCast to ${Std.string(output.type)} is not a reference: $other');
 		};
 
 	public function equal(output:Int, left:IrValue, right:IrValue, leftLocal:Int,
@@ -2914,6 +2955,27 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				StructGet(root, 0),
 				LocalSet(outputLocal)
 			];
+			// A class's type id is its class id after CLASS_BASE: its hash is in the classes' table, in static data.
+			var classHashes = plan.runtimeTypeIds.classHashes.length, staticData = gc.globals.get(STATIC_DATA_GLOBAL);
+			if (classHashes > 0) {
+				if (staticData == null)
+					throw new InternalError("Wasm GC class hashes need the static data global");
+				body = body.concat([
+					LocalGet(outputLocal),
+					I32Const(compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE),
+					I32Sub,
+					I32Const(classHashes),
+					I32LtU,
+					If(null),
+					GlobalGet(staticData),
+					LocalGet(outputLocal),
+					I32Const(compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE - (gc.module.classHashTable >> 2)),
+					I32Sub,
+					ArrayGet(plan.staticDataTypeIndex),
+					LocalSet(outputLocal),
+					Else
+				]);
+			}
 			var remapped = plan.runtimeTypeIds.remapped();
 			for (pair in remapped)
 				body = body.concat([
@@ -2926,6 +2988,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 					Else
 				]);
 			for (_ in remapped)
+				body.push(End);
+			if (classHashes > 0)
 				body.push(End);
 			body.push(End);
 			return body;

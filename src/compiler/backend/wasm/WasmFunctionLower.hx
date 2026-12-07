@@ -1000,8 +1000,14 @@ class WasmFunctionLower {
 				IrOpcode.Branch,
 				IrOpcode.Switch:
 				throw new InternalError('A terminator is lowered with its block, not as an instruction');
-			case IrOpcode.ClassId, IrOpcode.ExactCast:
-				throw new InternalError('internal error: ClassId and ExactCast are lowered by the interface dispatch (docs/design/INTERFACE_VALUES.md), which Wasm does not have yet');
+			case IrOpcode.ClassId:
+				var output = ir.value(ir.output(row)), value = ir.value(ir.operand(row, 0));
+				emit(body, context.representation.values.classId(value, requiredLocal(values, output.id),
+					requiredLocal(values, value.id)));
+			case IrOpcode.ExactCast:
+				var output = ir.value(ir.output(row)), value = ir.value(ir.operand(row, 0));
+				emit(body, context.representation.values.exactCast(output, requiredLocal(values, output.id),
+					requiredLocal(values, value.id)));
 			case IrOpcode.PointerOffset:
 				var output = ir.value(ir.output(row)),
 					pointer = ir.value(ir.operand(row, 0)),
@@ -1460,63 +1466,9 @@ class WasmFunctionLower {
 							}
 							for (_ in targets) body.push(End);
 						}
-					case Virtual(interfaceName):
-						var targets = virtualTargets(context.program, interfaceName, methodName, functions);
-						if (targets.length == 0) {
-							// The closed-world program contains no concrete implementation for
-							// this interface method. Preserve the language's invalid-dispatch
-							// trap without requiring an otherwise-unused implementation class.
-							body.push(Unreachable);
-						}
-						var calls = context.representation.calls,
-							represented = calls == null ? UseDefault : calls.virtualCall(output,
-								object, arguments, targets, requiredLocal(values,
-								object.id), (switch (output.type) {
-									case Void:
-										true;
-									default:
-										false;
-								}) ? -1 : requiredLocal(values,
-									output.id), [for (argument in arguments) requiredLocal(values, argument.id)]);
-						if (emitIfHandled(body, represented)) {} else {
-							for (index in 0...targets.length) {
-								var target = targets[index];
-								emit(body,
-									[
-										LocalGet(requiredLocal(values, object.id)),
-										I32Load(0),
-										I32Const(typeId(Obj(target.typeName))),
-										I32Eq,
-										If(null),
-										LocalGet(requiredLocal(values, object.id))
-									]);
-								for (argumentIndex in 0...arguments.length) emit(body,
-									adaptInterfaceValue(arguments[argumentIndex].type,
-									target.argumentTypes[argumentIndex + 1],
-									requiredLocal(values, arguments[argumentIndex].id),
-									allocator,
-									index + 1));
-								body.push(Call(target.functionIndex));
-								if ((switch (output.type) {
-									case Void:
-										false;
-									default:
-										true;
-								})) {
-									var result = context.placement
-										.allocate(WasmModuleSupport.requireValueType(target.resultType));
-									body.push(LocalSet(result));
-									emit(body, adaptInterfaceValue(target.resultType, output.type, result, allocator,
-										index + 1));
-									body.push(LocalSet(requiredLocal(values, output.id)));
-								}
-								if (index < targets.length - 1) body.push(Else);
-								else emit(body, [Else, Unreachable]);
-							}
-							for (_ in targets) body.push(End);
-						}
 					default:
-						throw new InternalError('Wasm method call requires an object or virtual receiver');
+						// An interface call is a call of its dispatch entry (IrInterfaceDispatch), so no receiver here is an interface value.
+						throw new InternalError('Wasm method call requires an object receiver, not ${Std.string(object.type)} (.$methodName)');
 				}
 			case IrOpcode.ConstString:
 				var output = ir.value(ir.output(row)), value = ir.string(row);
@@ -2140,6 +2092,17 @@ class WasmFunctionLower {
 						requiredLocal(values, output.id)));
 					return;
 				}
+				if (name.name == compiler.ir.passes.objects.IrInterfaceDispatch.METHOD) {
+					// A receiver no arm of an interface dispatch entry takes: a Wasm patch keeps every live type's id
+					// (WasmTypeIdPlan.compatibleWith), so none is another generation's object, and none can be.
+					emit(body, [Unreachable]);
+					return;
+				}
+				if (name.name == compiler.ir.analysis.IrExactTypeFacts.TEST) {
+					emit(body, model.exactTypeTest(requiredLocal(values, arguments[0].id),
+						requiredLocal(values, arguments[1].id), requiredLocal(values, output.id)));
+					return;
+				}
 				if (name.name == compiler.ir.names.IrReceiverCheck.NAME) {
 					if (!knownNonNull) emit(body, nullAccessCheck(arguments[0], values));
 					return;
@@ -2707,78 +2670,6 @@ class WasmFunctionLower {
 			false;
 	};
 
-	/**
-	 * Convert a value between an interface signature and its implementation's: a generic
-	 * interface erases type parameters to Dynamic while implementations keep primitives.
-	 */
-	function adaptInterfaceValue(sourceType:IrType,
-			targetType:IrType, source:Int, allocator:Int, dispatchDepth:Int):Array<WasmInstruction> {
-		if (compiler.ir.verify.IrVerifier.sameType(sourceType, targetType)) return [LocalGet(source)];
-		if (isBoxedPrimitive(sourceType) && (switch (targetType) {
-			case Dyn:
-				true;
-			default:
-				false;
-		})) {
-			var boxed = context.placement.allocate(I32);
-			return boxedValue(sourceType, source, boxed, allocator).concat([LocalGet(boxed)]);
-		}
-		if ((switch (sourceType) {
-			case Dyn:
-				true;
-			default:
-				false;
-		}) && (switch (targetType) {
-			case RawPtr | TypeRef | Abstract("native_callback"):
-				true;
-			default:
-				false;
-		})) {
-			var pointer = context.placement.allocate(I32);
-			return [
-				LocalGet(source),
-				I32Eqz,
-				If(null),
-				I32Const(0),
-				LocalSet(pointer),
-				Else,
-				LocalGet(source),
-				I32Const(1),
-				I32And,
-				If(null)
-			].concat(trapOrThrow(dispatchDepth + 2)).concat([
-				End,
-				LocalGet(source),
-				I32Load(0),
-				I32Const(typeId(targetType)),
-				I32Eq,
-				I32Eqz,
-				If(null)
-			]).concat(trapOrThrow(dispatchDepth + 2)).concat([
-				End,
-				LocalGet(source),
-				I32Load(WasmLayout.DYN_PAYLOAD_OFFSET),
-				LocalSet(pointer),
-				End,
-				LocalGet(pointer)
-			]);
-		}
-		if ((switch (sourceType) {
-			case Dyn:
-				true;
-			default:
-				false;
-		}) && isBoxedPrimitive(targetType)) return [LocalGet(source), load(targetType, WasmLayout.DYN_PAYLOAD_OFFSET)];
-		return switch [sourceType, targetType] {
-			case [I32, F64]:
-				[LocalGet(source), F64ConvertI32S];
-			case [F64, I32]:
-				[LocalGet(source), I32FromF64];
-			default:
-				[LocalGet(source)];
-		};
-	}
-
 	static function store(type:IrType, offset:Int):WasmInstruction return switch type {
 		case I64:
 			I64Store(offset);
@@ -2789,37 +2680,6 @@ class WasmFunctionLower {
 		default:
 			I32Store(offset);
 	};
-
-	static function virtualTargets(program:IrProgram,
-			interfaceName:String, methodName:String, functions:Map<String, Int>):Array<{
-				typeName:String,
-				functionIndex:Int,
-				argumentTypes:Array<IrType>,
-				resultType:IrType
-			}> {
-		var result:Array<{typeName:String, functionIndex:Int, argumentTypes:Array<IrType>, resultType:IrType}> = [];
-		var index = IrProgramIndex.of(program);
-		for (object in index.implementorsOf(interfaceName)) {
-			var functionName = index.findMethod(object.name, methodName);
-			if (functionName != null) {
-				var functionIndex = functions.get(functionName), targetFunction = index.func(functionName);
-				if (functionIndex != null) {
-					if (targetFunction == null)
-						throw new InternalError('Wasm interface target "$functionName" has no Haxe function signature');
-					result.push({
-						typeName: object.name,
-						functionIndex: functionIndex,
-						argumentTypes: [for (argument in targetFunction.arguments) argument.type],
-						resultType: targetFunction.result
-					});
-				}
-			}
-		}
-		result.sort((left, right) -> objectInheritanceDepth(program,
-			right.typeName) - objectInheritanceDepth(program,
-			left.typeName));
-		return result;
-	}
 
 	static function classVirtualTargets(program:IrProgram,
 			staticType:String,
@@ -2864,15 +2724,6 @@ class WasmFunctionLower {
 	static function findMethod(program:IrProgram,
 			objectName:String, methodName:String):Null<String> return IrProgramIndex.of(program).findMethod(objectName,
 		methodName);
-
-	static function implementsInterface(program:IrProgram,
-			objectName:String,
-			interfaceName:String):Bool return IrProgramIndex.of(program).implementsInterface(objectName,
-		interfaceName);
-
-	static function interfaceExtends(program:IrProgram,
-			actual:String, expected:String):Bool return IrProgramIndex.of(program).interfaceExtends(actual,
-		expected);
 
 	function typeId(type:IrType):Int return context.module.runtimeTypeId(type);
 

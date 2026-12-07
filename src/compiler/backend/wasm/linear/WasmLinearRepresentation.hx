@@ -368,6 +368,28 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		return I32Eqz;
 
 	/** A reference is an address: identity is equality of addresses. */
+	// Null and a tagged integer (low bit set) are no object; any other value has its type id first.
+	public function exactTypeTest(valueLocal:Int, typeLocal:Int, outputLocal:Int):Array<WasmInstruction>
+		return [
+			I32Const(0),
+			LocalSet(outputLocal),
+			LocalGet(valueLocal),
+			I32Eqz,
+			I32Eqz,
+			LocalGet(valueLocal),
+			I32Const(1),
+			I32And,
+			I32Eqz,
+			I32And,
+			If(null),
+			LocalGet(valueLocal),
+			I32Load(0),
+			LocalGet(typeLocal),
+			I32Eq,
+			LocalSet(outputLocal),
+			End
+		];
+
 	public function referenceIdentity(argumentLocals:Array<Int>, outputLocal:Int):Array<WasmInstruction> {
 		var result:Array<WasmInstruction> = [for (local in argumentLocals) LocalGet(local)];
 		result.push(I32Eq);
@@ -844,6 +866,19 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 
 	public function toVirtual(value:IrValue, destination:Int, valueLocal:Int):WasmLoweringResult
 		return UseDefault;
+
+	public function classId(value:IrValue, destination:Int, valueLocal:Int):Array<WasmInstruction>
+		return [
+			LocalGet(valueLocal),
+			I32Load(0),
+			I32Const(compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE),
+			I32Sub,
+			LocalSet(destination)
+		];
+
+	// Every object is the same address whatever its static type.
+	public function exactCast(output:IrValue, destination:Int, valueLocal:Int):Array<WasmInstruction>
+		return [LocalGet(valueLocal), LocalSet(destination)];
 
 	public function equal(output:Int, left:IrValue, right:IrValue, leftLocal:Int,
 			rightLocal:Int):Array<WasmInstruction> {

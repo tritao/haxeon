@@ -176,7 +176,7 @@ class WasmGcModuleBuilder {
 		}
 		// Static data lives in an immutable GC array rather than linear memory, so a module
 		// needs linear memory only for C FFI scratch space or an imported memory contract.
-		var staticData = WasmModuleSupport.layoutStaticData(program, 8, reachable),
+		var staticData = WasmModuleSupport.layoutStaticData(program, 8, reachable, module),
 			staticDataInit = addGcStaticData(module, globals, plan, staticData),
 			reflectionTable = WasmGcReflection.addTable(module, globals, plan, program),
 			memoryEnd = memoryBase + 8;
@@ -550,7 +550,7 @@ class WasmGcModuleBuilder {
 				| IrOpcode.EndTry | IrOpcode.Catch | IrOpcode.ConstString | IrOpcode.StaticDataAddress
 				| IrOpcode.PointerOffset | IrOpcode.MemoryLoad | IrOpcode.MemoryStore | IrOpcode.ToDyn
 				| IrOpcode.SafeCast
-				| IrOpcode.ToVirtual | IrOpcode.Upcast | IrOpcode.ExactCast:
+				| IrOpcode.ToVirtual | IrOpcode.Upcast | IrOpcode.ExactCast | IrOpcode.ClassId:
 				true;
 			case IrOpcode.Call:
 				var name = body.symbol(row).name;
@@ -896,6 +896,10 @@ class WasmGcModuleBuilder {
 
 	/** Whether the Wasm GC runtime implements the native with runtime symbol `name` (checked against std's declarations). */
 	public static function isSupportedGcRuntimeNative(name:String):Bool {
+		// The interface dispatch's exact class test and its fallback are lowered at their calls (WasmFunctionLower).
+		if (name == compiler.ir.analysis.IrExactTypeFacts.TEST
+			|| name == compiler.ir.passes.objects.IrInterfaceDispatch.METHOD)
+			return true;
 		if (name == "__value_iterator_new" || name == "__value_iterator_array" || name == "__value_iterator_advance")
 			return true;
 		if (WasmGcValueArrays.supports(name) || compiler.backend.wasm.WasmFunctionLower.isInt64Native(name))

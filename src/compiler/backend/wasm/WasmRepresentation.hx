@@ -34,6 +34,12 @@ interface WasmValueRepresentation {
 	public function toDynamic(value:IrValue, destination:Int, valueLocal:Int):WasmLoweringResult;
 	public function safeCast(output:IrValue, value:IrValue, destination:Int, valueLocal:Int):WasmLoweringResult;
 	public function toVirtual(value:IrValue, destination:Int, valueLocal:Int):WasmLoweringResult;
+
+	/** `ClassId`: the class id of the object `valueLocal` holds, its type id less `WasmTypeIdPlan.CLASS_BASE`. */
+	public function classId(value:IrValue, destination:Int, valueLocal:Int):Array<WasmInstruction>;
+
+	/** `ExactCast`: the object `valueLocal` holds as `output`'s class, which a dominating exact-class test proved it is. */
+	public function exactCast(output:IrValue, destination:Int, valueLocal:Int):Array<WasmInstruction>;
 	public function equal(output:Int, left:IrValue, right:IrValue, leftLocal:Int,
 			rightLocal:Int):Array<WasmInstruction>;
 	public function dynamicEqual(output:Int, leftLocal:Int, rightLocal:Int):WasmLoweringResult;
@@ -98,6 +104,12 @@ interface WasmModelRepresentation {
 
 	/** Reference identity of the values in `argumentLocals`, stored to `outputLocal`. */
 	public function referenceIdentity(argumentLocals:Array<Int>, outputLocal:Int):Array<WasmInstruction>;
+
+	/**
+	 * The exact class test (`IrExactTypeFacts.TEST`): whether the value `valueLocal` holds is an object whose type id is the one
+	 * `typeLocal` holds; false for null and for a value that is no object.
+	 */
+	public function exactTypeTest(valueLocal:Int, typeLocal:Int, outputLocal:Int):Array<WasmInstruction>;
 
 	/** Dynamic equality against a constant null, stored to `outputLocal`, or null for the general equality. */
 	public function nullEquality(otherLocal:Int, outputLocal:Int):Null<Array<WasmInstruction>>;

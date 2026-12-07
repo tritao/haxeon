@@ -8,6 +8,7 @@ import compiler.ir.model.Ir.IrInterfaceMethod;
 import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.Ir.IrCNative;
 import compiler.ir.model.Ir.IrCNativeArgumentMode;
+import compiler.ir.model.Ir.IrClassIdState;
 import compiler.ir.model.Ir.IrObject;
 import compiler.ir.model.Ir.IrObjectField;
 import compiler.ir.model.Ir.IrObjectMethod;
@@ -23,7 +24,7 @@ import haxe.io.BytesOutput;
 /** Stable target-neutral container for the complete verified Haxeon IR. */
 @:nullSafety(Strict)
 class CanonicalIrCodec {
-	public static inline final VERSION:Int = 27;
+	public static inline final VERSION:Int = 28;
 	static inline final MAGIC = "HIR";
 	static inline final MAX_ITEMS = 0x100000;
 
@@ -48,6 +49,7 @@ class CanonicalIrCodec {
 		writeInterfaces(output, program.interfaces);
 		writeEnums(output, program.enums);
 		writeStaticFields(output, program.staticFields);
+		writeClassIds(output, program.classIds);
 		if (withFunctions)
 			writeFunctions(output, program.functions);
 		return output.getBytes();
@@ -69,6 +71,7 @@ class CanonicalIrCodec {
 			program.interfaces = readInterfaces(input, bytes.length);
 			program.enums = readEnums(input, bytes.length);
 			program.staticFields = readStaticFields(input, bytes.length);
+			program.classIds = readClassIds(input, bytes.length);
 			program.functions = readFunctions(input, bytes.length);
 			if (input.position != bytes.length)
 				throw new InternalError("Trailing canonical Haxeon IR data");
@@ -406,6 +409,31 @@ class CanonicalIrCodec {
 		for (_ in 0...readCount(input))
 			result.push({name: IrTypeCodec.readString(input, limit), type: IrTypeCodec.readType(input, limit, 0)});
 		return result;
+	}
+
+	/** The class ids the backends read (`IrProgram.classIds`): by name, so equal programs encode alike, then the next id and the rule. */
+	static function writeClassIds(output:BytesOutput, state:IrClassIdState):Void {
+		var names = [for (name in state.ids.keys()) name];
+		names.sort(Reflect.compare);
+		writeCount(output, names.length);
+		for (name in names) {
+			IrTypeCodec.writeString(output, name);
+			output.writeInt32(cast state.ids.get(name));
+		}
+		output.writeInt32(state.next);
+		output.writeByte(state.byName ? 1 : 0);
+	}
+
+	static function readClassIds(input:BytesInput, limit:Int):IrClassIdState {
+		var ids:Map<String, Int> = [];
+		for (_ in 0...readCount(input)) {
+			var name = IrTypeCodec.readString(input, limit), id = input.readInt32();
+			if (id < 0 || ids.exists(name))
+				throw new InternalError("Invalid canonical Haxeon IR class id");
+			ids.set(name, id);
+		}
+		var next = input.readInt32(), byName = input.readByte() == 1;
+		return {ids: ids, next: next, byName: byName};
 	}
 
 	static function writeFunctions(output:BytesOutput, functions:Array<IrFunction>):Void {

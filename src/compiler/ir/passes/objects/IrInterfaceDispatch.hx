@@ -111,47 +111,6 @@ class IrInterfaceDispatch {
 		return changed;
 	}
 
-	/**
-	 * `program` for a backend that dispatches an interface call at its call site: each call of an entry is the `MethodCall` it was
-	 * made from (`rewriteBody`), and the entries and their native are gone.
-	 */
-	public static function restoreMethodCalls(program:IrProgram):IrProgram {
-		if (!Lambda.exists(program.functions, fn -> isEntryOrAbi(fn.name)))
-			return program;
-		program.functions = [for (fn in program.functions)
-			if (!isEntryOrAbi(fn.name)) {
-				var source = fn.encodedBody();
-				if (!restoreBody(source, false)) fn;
-				else {
-					var body = source.forEditing(null);
-					restoreBody(body, true);
-					IrFunction.ofOwnedBody(body);
-				}
-			}];
-		program.natives = [for (native in program.natives) if (native.name != METHOD) native];
-		return program;
-	}
-
-	static function restoreBody(body:IrBody, edit:Bool):Bool {
-		var changed = false;
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Call) {
-					var name = IrTypedInterfaceDispatch.originalEntryName(body.symbol(row).name);
-					if (isEntry(name)) {
-						changed = true;
-						if (edit)
-							// A method call's row keeps its symbol above the bit that marks a terminal call (`IrBodyBuilder.methodCall`).
-							body.setOperation(row, IrOpcode.MethodCall, IrSymbol.of(parse(name).method).id << 1);
-					}
-				}
-				row = body.nextRow(row);
-			}
-		}
-		return changed;
-	}
-
 	static final NO_REQUESTS:haxe.ds.ReadOnlyArray<String> = [];
 
 	/** The entries `fn` calls. */
