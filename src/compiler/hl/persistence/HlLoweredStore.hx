@@ -19,27 +19,19 @@ import compiler.query.QueryStore.QueryStoreWriter;
  * written once however many functions asked it, and a load numbers them again: a loaded function is relocated into the tables of
  * the build that takes it as a function lowered by an earlier build of the session is (`HlLink.relocate`).
  *
- * Debug locations name their anchors by path and key, which outlive this process's numbering of them.
+ * Debug locations name their anchors, which are numbers of this process too: the store holds each anchor's path and key once,
+ * as it holds each request once.
  */
 class HlLoweredStore extends QueryObjectTable {
-	public static inline final NAME = "hl-requests";
+	public static inline final NAME = "hl-lowering";
 
 	final keys:HlRequestKeys;
 	final functions:IrFunctionTable;
 
-	/**
-	 * By request number of this process, its number in the store, or -1 when the store does not hold it. Kept until the store is
-	 * written whole: a request a later function asks again is not written again.
-	 */
-	final numbers:Array<Int> = [];
+	/** The requests the store holds (`HlRequestKeys`), and the anchors its debug locations name (`SourceAnchor.id`). */
+	final requests = new StoreNumbers();
 
-	var next = 0;
-
-	/** The requests numbered since the last segment, which it writes. */
-	var pending:Array<Int> = [];
-
-	/** While loading, the request number of this process of each number in the store. */
-	var loaded:Array<Int> = [];
+	final anchors = new StoreNumbers();
 
 	public function new(keys:HlRequestKeys, functions:IrFunctionTable) {
 		super(NAME);
@@ -54,66 +46,47 @@ class HlLoweredStore extends QueryObjectTable {
 		writeFunction(entry.fn, output);
 		output.int(entry.keys.length);
 		for (key in entry.keys)
-			output.int(numberOf(key));
+			output.int(requests.numberOf(key));
 		writeInts(output, entry.answers);
 	}
 
 	/** Reads an entry `write` wrote. */
 	public function read(input:QueryStoreReader):HlLoweredFunction {
 		var name = input.text(), source = functions.loadedAt(input.int()), fn = readFunction(input);
-		var requests = [for (_ in 0...input.int()) loadedKey(input.int())];
-		return new HlLoweredFunction(name, source, fn, requests, readInts(input));
-	}
-
-	function numberOf(key:Int):Int {
-		while (numbers.length <= key)
-			numbers.push(-1);
-		var known = numbers[key];
-		if (known >= 0)
-			return known;
-		var number = next++;
-		numbers[key] = number;
-		pending.push(key);
-		return number;
-	}
-
-	function loadedKey(number:Int):Int {
-		if (number < 0 || number >= loaded.length)
-			throw new InternalError('invalid request $number in query store');
-		return loaded[number];
+		var keys = [for (_ in 0...input.int()) requests.loadedId(input.int())];
+		return new HlLoweredFunction(name, source, fn, keys, readInts(input));
 	}
 
 	function save(output:QueryStoreWriter):Void {
-		output.int(next - pending.length);
-		output.int(pending.length);
+		var pending = requests.take(output);
 		for (key in pending)
 			writeRequest(keys.request(key), output);
-		pending = [];
+		pending = anchors.take(output);
+		for (id in pending) {
+			var anchor = compiler.core.SourceAnchor.at(id);
+			output.text(anchor.path);
+			output.text(anchor.key);
+		}
 	}
 
 	function load(input:QueryStoreReader):Void {
-		var first = input.int(), count = input.int();
-		if (first != loaded.length || count < 0)
-			throw new InternalError("the requests of a query store segment do not follow the segment before");
-		for (_ in 0...count) {
-			var key = keys.keyOf(readRequest(input));
-			while (numbers.length <= key)
-				numbers.push(-1);
-			numbers[key] = loaded.length;
-			loaded.push(key);
+		for (_ in 0...requests.loading(input))
+			requests.loaded(keys.keyOf(readRequest(input)));
+		for (_ in 0...anchors.loading(input)) {
+			var path = input.text(), key = input.text();
+			anchors.loaded(compiler.core.SourceAnchor.of(path, key).id);
 		}
-		next = loaded.length;
 	}
 
 	function restart():Void {
-		for (index in 0...numbers.length)
-			numbers[index] = -1;
-		next = 0;
-		pending = [];
+		requests.restart();
+		anchors.restart();
 	}
 
-	function finishLoad():Void
-		loaded = [];
+	function finishLoad():Void {
+		requests.finishLoad();
+		anchors.finishLoad();
+	}
 
 	static function writeRequest(request:HlSymbolRequest, output:QueryStoreWriter):Void
 		switch request {
@@ -246,7 +219,7 @@ class HlLoweredStore extends QueryObjectTable {
 			case other: throw new InternalError('invalid request kind $other in query store');
 		};
 
-	static function writeFunction(fn:HlFunction, output:QueryStoreWriter):Void {
+	function writeFunction(fn:HlFunction, output:QueryStoreWriter):Void {
 		output.int(fn.type);
 		output.int(fn.functionIndex);
 		writeInts(output, fn.registers);
@@ -267,9 +240,7 @@ class HlLoweredStore extends QueryObjectTable {
 		}
 		output.int(order.length);
 		for (location in order) {
-			var anchor = compiler.core.SourceAnchor.at(location.anchor);
-			output.text(anchor.path);
-			output.text(anchor.key);
+			output.int(anchors.numberOf(location.anchor));
 			output.int(location.line);
 			output.int(location.column);
 			output.int(location.endLine);
@@ -298,13 +269,12 @@ class HlLoweredStore extends QueryObjectTable {
 		}
 	}
 
-	static function readFunction(input:QueryStoreReader):HlFunction {
+	function readFunction(input:QueryStoreReader):HlFunction {
 		var type = input.int(), functionIndex = input.int(), registers = readInts(input);
 		var opcodes = [for (_ in 0...input.int()) readInstruction(input)];
 		var order:Array<HlDebugLocation> = [];
 		for (_ in 0...input.int()) {
-			var path = input.text(), key = input.text();
-			var anchor = compiler.core.SourceAnchor.of(path, key).id,
+			var anchor = anchors.loadedId(input.int()),
 				line = input.int(),
 				column = input.int(),
 				endLine = input.int(),
@@ -983,4 +953,76 @@ class HlLoweredStore extends QueryObjectTable {
 		var present = input.int() != 0, value = input.int();
 		return present ? value : null;
 	}
+}
+
+/**
+ * Numbers of the store for ids of this process (requests, anchors), each written once per store: a segment writes those numbered
+ * since the one before (`take`), and a load gives each number the id this process has for what it names (`loaded`).
+ */
+private class StoreNumbers {
+	/** By id, its number in the store, or -1. Kept until the store is written whole: an id met again is not written again. */
+	final numbers:Array<Int> = [];
+
+	var next = 0;
+
+	/** The ids numbered since the last segment. */
+	var pending:Array<Int> = [];
+
+	/** While loading, the id of each number. */
+	var ids:Array<Int> = [];
+
+	public function new() {}
+
+	public function numberOf(id:Int):Int {
+		while (numbers.length <= id)
+			numbers.push(-1);
+		var known = numbers[id];
+		if (known >= 0)
+			return known;
+		var number = next++;
+		numbers[id] = number;
+		pending.push(id);
+		return number;
+	}
+
+	public function loadedId(number:Int):Int {
+		if (number < 0 || number >= ids.length)
+			throw new InternalError('invalid number $number in query store');
+		return ids[number];
+	}
+
+	/** Writes where the segment's numbers start and how many there are, and returns their ids, which the caller writes. */
+	public function take(output:QueryStoreWriter):Array<Int> {
+		var taken = pending;
+		output.int(next - taken.length);
+		output.int(taken.length);
+		pending = [];
+		return taken;
+	}
+
+	/** Reads what `take` wrote: how many ids the segment holds, which the caller reads and gives `loaded` in order. */
+	public function loading(input:QueryStoreReader):Int {
+		var first = input.int(), count = input.int();
+		if (first != ids.length || count < 0)
+			throw new InternalError("the numbers of a query store segment do not follow the segment before");
+		return count;
+	}
+
+	public function loaded(id:Int):Void {
+		while (numbers.length <= id)
+			numbers.push(-1);
+		numbers[id] = ids.length;
+		ids.push(id);
+		next = ids.length;
+	}
+
+	public function restart():Void {
+		for (index in 0...numbers.length)
+			numbers[index] = -1;
+		next = 0;
+		pending = [];
+	}
+
+	public function finishLoad():Void
+		ids = [];
 }
