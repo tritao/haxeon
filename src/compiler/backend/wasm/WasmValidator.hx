@@ -988,7 +988,8 @@ class WasmValidator {
 		}
 		while (stack.length > height)
 			stack.pop();
-		if (reachable && emitResult)
+		// A frame's result follows its `end` even when its body ends unreachable: only branches to it supply the value.
+		if (emitResult)
 			switch result {
 				case null:
 				default:

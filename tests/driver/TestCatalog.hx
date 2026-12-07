@@ -107,6 +107,7 @@ class TestCatalog {
 		"ReceiverCheckElisionMain",
 		"NonNullFactsMain",
 		"LoopForestMain",
+		"TryHandlerGraphMain",
 		"JumpThreadingMain",
 		"InlineConfigurationMain",
 		"LoopBoundsMain",

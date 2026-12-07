@@ -41,14 +41,37 @@ class IrBodyGraph {
 	/** Whether a reachable block begins a try region, so a handler can be entered from inside it. */
 	public var hasTry(default, null) = false;
 
+	/**
+	 * With `handlerEdges` (`reset`): whether each block has one innermost active handler at its entry whatever path
+	 * reaches it, and each `EndTry` ends the innermost try, so the handler every row throws to is known statically.
+	 */
+	public var staticHandlers(default, null) = true;
+
+	/** Per block id, with `handlerEdges`: the innermost handler active at its entry, or -1. */
+	final entryHandlers:Array<Int> = [];
+
+	/** Per handler id, with `handlerEdges`: the handler active where its try began, which is active again inside it. */
+	final outerHandlers:Array<Int> = [];
+
+	final handlers:Array<Bool> = [];
+
+	/** Per block id, with `handlerEdges`: the innermost handler active at its terminator, or -1. */
+	final exitHandlers:Array<Int> = [];
+
+	var handlerEdges = false;
 	var hasDominators = false;
 	var body:Null<IrBody> = null;
 
 	public function new() {}
 
-	/** The graph of `body`, replacing the one this held. */
-	public function reset(body:IrBody):IrBodyGraph {
+	/**
+	 * The graph of `body`, replacing the one this held. A handler is a successor of the block that begins its try; with
+	 * `handlerEdges` it is also one of every block that runs while it is the innermost active handler, which is where an
+	 * exception can enter it from (`staticHandlers`, `handlerAtEntry`).
+	 */
+	public function reset(body:IrBody, handlerEdges = false):IrBodyGraph {
 		this.body = body;
+		this.handlerEdges = handlerEdges;
 		var count = body.blockCount();
 		if (count == 0)
 			throw new InternalError("IR function has no entry block");
@@ -70,6 +93,13 @@ class IrBodyGraph {
 		predecessorSources.resize(0);
 		hasDominators = false;
 		hasTry = false;
+		staticHandlers = true;
+		if (handlerEdges) {
+			IrPassScratch.filledInts(entryHandlers, size, -2);
+			IrPassScratch.filledInts(outerHandlers, size, -2);
+			IrPassScratch.filledInts(exitHandlers, size, -1);
+			IrPassScratch.filledBools(handlers, size, false);
+		}
 		for (block in 0...count) {
 			var id = body.blockId(block);
 			if (indices[id] >= 0)
@@ -95,6 +125,18 @@ class IrBodyGraph {
 
 	public inline function isReachable(id:Int):Bool
 		return id >= 0 && id < reachable.length && reachable[id];
+
+	/** With `handlerEdges`: the innermost handler active at the entry of block `id`, or -1. */
+	public function handlerAtEntry(id:Int):Int
+		return entryHandlers[id];
+
+	/** With `handlerEdges`: the handler active again inside handler `handler`, the one its try began under, or -1. */
+	public function outerHandler(handler:Int):Int
+		return outerHandlers[handler];
+
+	/** With `handlerEdges`: whether block `id` is the handler of a try. */
+	public function isHandler(id:Int):Bool
+		return handlerEdges && id >= 0 && id < handlers.length && handlers[id];
 
 	public function successorCount(id:Int):Int {
 		if (!isReachable(id))
@@ -173,6 +215,8 @@ class IrBodyGraph {
 		edgeTo.resize(0);
 		stack.resize(0);
 		next.resize(0);
+		if (handlerEdges)
+			entryHandlers[entry] = -1;
 		prepareVisit(entry);
 		stack.push(entry);
 		next.push(0);
@@ -184,6 +228,8 @@ class IrBodyGraph {
 				edgeFrom.push(id);
 				edgeTo.push(target);
 				predecessorCounts[target]++;
+				if (handlerEdges)
+					enter(target, handlers[target] ? outerHandlers[target] : exitHandlers[id]);
 				if (!reachable[target]) {
 					prepareVisit(target);
 					stack.push(target);
@@ -209,7 +255,10 @@ class IrBodyGraph {
 		}
 	}
 
-	/** Marks the block reachable and appends its successors, each once, as its run: the terminator's distinct targets, then the handler of each try region begun in the block. */
+	/**
+	 * Marks the block reachable and appends its successors, each once, as its run: the terminator's distinct targets, then
+	 * the handler of each try region begun in the block and, with `handlerEdges`, each handler active while it runs.
+	 */
 	function prepareVisit(id:Int):Void {
 		var body = this.body, block = indexOf(id);
 		if (body == null)
@@ -236,21 +285,57 @@ class IrBodyGraph {
 				pushOnce(body.auxInt(terminator, 0), start);
 			default:
 		}
-		var row = body.firstRow(block);
+		var row = body.firstRow(block), active = handlerEdges ? entryHandlers[id] : -1;
 		while (row != terminator) {
+			if (active >= 0)
+				pushOnce(active, start);
 			if (body.opcode(row) == IrOpcode.BeginTry) {
 				hasTry = true;
 				var handler = body.auxInt(row, 0), after = body.auxInt(row, 1);
 				if (!contains(after))
 					throw new InternalError('Unknown IR block $after');
 				pushOnce(handler, start);
+				if (handlerEdges) {
+					beginTry(handler, active);
+					active = handler;
+				}
+			} else if (handlerEdges && body.opcode(row) == IrOpcode.EndTry) {
+				var handler = body.auxInt(row, 0);
+				// An EndTry ends the innermost try, whose handler gives way to the one it began under.
+				if (handler != active || outerHandlers[handler] < -1)
+					staticHandlers = false;
+				else
+					active = outerHandlers[handler];
 			}
 			row = body.nextRow(row);
 		}
+		if (active >= 0)
+			pushOnce(active, start);
+		if (handlerEdges)
+			exitHandlers[id] = active;
 		for (index in start...successorTargets.length)
 			if (!contains(successorTargets[index]))
 				throw new InternalError('Unknown IR block ${successorTargets[index]}');
 		successorCounts[id] = successorTargets.length - start;
+	}
+
+	/** Records that a try with `handler` begins where `outer` is the innermost handler. */
+	function beginTry(handler:Int, outer:Int):Void {
+		if (outerHandlers[handler] >= -1 && outerHandlers[handler] != outer)
+			staticHandlers = false;
+		outerHandlers[handler] = outer;
+		handlers[handler] = true;
+		// Reached before its try was seen, as an ordinary block: its entry must be the outer handler too.
+		if (entryHandlers[handler] >= -1 && entryHandlers[handler] != outer)
+			staticHandlers = false;
+	}
+
+	/** Gives block `id` the innermost handler `handler` at its entry, the first time; another one makes them dynamic. */
+	function enter(id:Int, handler:Int):Void {
+		if (entryHandlers[id] < -1)
+			entryHandlers[id] = handler;
+		else if (entryHandlers[id] != handler)
+			staticHandlers = false;
 	}
 
 	function pushOnce(target:Int, start:Int):Void {

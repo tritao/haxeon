@@ -29,7 +29,8 @@ class WasmCfgAnalysis {
 
 	public function new(body:IrBody) {
 		functionName = body.name;
-		graph = new IrBodyGraph().reset(body);
+		// A handler's edges from every block it covers place it, like any merge node, after all the code that can enter it.
+		graph = new IrBodyGraph().reset(body, true);
 		computePostDominators();
 		sccs = computeSccs();
 		reducible = isReducible();

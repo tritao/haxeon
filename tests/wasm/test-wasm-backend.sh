@@ -1082,7 +1082,8 @@ const cryptoModule = new WebAssembly.Module(cryptoBytes), cryptoImports = WebAss
 if (cryptoImports.length !== 1 || cryptoImports[0].module !== "haxeon_host" || cryptoImports[0].name !== "fuel_charge")
   throw new Error(`runtime-neutral crypto exposed an unexpected import surface: ${JSON.stringify(cryptoImports)}`);
 const cryptoInstance = new WebAssembly.Instance(cryptoModule, imports);
-if (cryptoInstance.exports.main() !== 42 || charges - before < 10_000_000)
+// Loop back edges charge, not block transitions; the bound shows the linked runtime's loops are metered.
+if (cryptoInstance.exports.main() !== 42 || charges - before < 5_000_000)
   throw new Error(`runtime-neutral crypto/linked-loop fuel regression: charges=${charges - before}`);
 if (hasSection(parse(cryptoBytes), 13) || !cryptoBytes.toString("latin1").includes("haxeon.runtime.profile"))
   throw new Error("runtime-neutral crypto omitted its profile identity or retained Wasm EH");

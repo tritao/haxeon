@@ -59,7 +59,11 @@ class WasmFunctionLowerContext {
 	public final arrayTemps:WasmFunctionArrayTemps;
 	public var exceptionState:Null<WasmFunctionExceptionState>;
 	public var gcRootState:Null<WasmFunctionGcRootState>;
-	public var exceptionDispatchIndex:Int = 0;
+	/**
+	 * The branch depth, from the instruction being lowered, to where an exception it raises goes in the neutral
+	 * profile: the dispatch loop, or in structured code the handler's `block` or the pending return.
+	 */
+	public var exceptionDepth:Int = 0;
 
 	public function new(module:WasmModule, fn:IrFunction, program:IrProgram, moduleRepresentation:WasmRepresentationSet,
 			tableSlots:Map<String, Int>,
