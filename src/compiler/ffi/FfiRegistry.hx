@@ -73,6 +73,9 @@ class FfiRegistry {
 
 	var hasPortableInterface = false;
 
+	/** The C natives of the registered interfaces, made when first asked for after a registration. */
+	var natives:Null<Array<IrCNative>> = null;
+
 	public function new(@:escaping projected:(path:String, source:String) -> Void,
 			@:escaping ?removed:(path:String) -> Void) {
 		this.projected = projected;
@@ -86,6 +89,7 @@ class FfiRegistry {
 		if (hasPortableInterface)
 			throw new InternalError('Portable FFI interfaces are laid out for "$portableProfile", not "$profile"');
 		portableProfile = profile;
+		natives = null;
 	}
 
 	/** Parse, validate and register one ABI interface, projecting it when its profile is already registered. */
@@ -112,6 +116,7 @@ class FfiRegistry {
 		interfaceSources.push({path: path, text: source});
 		compositionCache.set(model.name, composition);
 		refreshProjection(model);
+		natives = null;
 	}
 
 	/** Register the Haxe-only naming policy of one interface, projecting it again when the interface is registered. */
@@ -130,6 +135,7 @@ class FfiRegistry {
 		projectionProfiles.set(name, profile);
 		projectionPaths.set(name, path);
 		projectionSources.push({path: path, text: source});
+		natives = null;
 		if (model != null) {
 			var previous = projectionCache.get(name);
 			projectionCache.remove(name);
@@ -146,18 +152,22 @@ class FfiRegistry {
 
 	/** The C natives of every interface, in interface-name order. */
 	public function cNatives():Array<IrCNative> {
-		for (name in sortedProjectionNames())
-			if (!interfaceModels.exists(name))
-				throw new InternalError('FFI projection "${projectionPaths.get(name)}" names unknown interface "$name"');
-		var result:Array<IrCNative> = [];
-		for (model in interfaces()) {
-			var composition = compositionOf(model);
-			for (native in HxiProjection.cNatives(model, composition.omitted, composition.declarations,
-				abiOf(model, composition),
-				projectionProfiles.get(model.name)))
-				result.push(native);
+		var known = natives;
+		if (known == null) {
+			for (name in sortedProjectionNames())
+				if (!interfaceModels.exists(name))
+					throw new InternalError('FFI projection "${projectionPaths.get(name)}" names unknown interface "$name"');
+			known = [];
+			for (model in interfaces()) {
+				var composition = compositionOf(model);
+				for (native in HxiProjection.cNatives(model, composition.omitted, composition.declarations,
+					abiOf(model, composition),
+					projectionProfiles.get(model.name)))
+					known.push(native);
+			}
+			natives = known;
 		}
-		return result;
+		return known.copy();
 	}
 
 	/** Resolve generated declarations and their helper members to the owning ABI source. */

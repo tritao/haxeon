@@ -2973,11 +2973,12 @@ class FrontendCompilation {
 		var context = build.context,
 			generator = build.generator,
 			typedNew = build.typed();
-		var irNatives = context.natives.irNatives();
+		var irNatives = context.natives.irNatives(),
+			nativeNames:Map<String, Bool> = [for (native in irNatives) native.name => true];
 		for (native in IrProgramAssembler.nativesFrom(generator, typedNew)) {
-			for (existing in irNatives)
-				if (existing.name == native.name)
-					throw new InternalError('Native "${native.name}" is declared more than once');
+			if (nativeNames.exists(native.name))
+				throw new InternalError('Native "${native.name}" is declared more than once');
+			nativeNames.set(native.name, true);
 			irNatives.push(native);
 		}
 		build.irNatives = irNatives;
@@ -2985,12 +2986,17 @@ class FrontendCompilation {
 		build.instrumentScope = instrumentScope;
 		if (instrumentScope != null)
 			for (native in compiler.ir.tools.IrInstrumentation.natives())
-				if (![for (existing in irNatives) existing.name].contains(native.name))
+				if (!nativeNames.exists(native.name)) {
+					nativeNames.set(native.name, true);
 					irNatives.push(native);
-		var irCNatives = context.ffi.cNatives();
+				}
+		var irCNatives = context.ffi.cNatives(),
+			cNativeNames:Map<String, Bool> = [for (native in irCNatives) native.name => true];
 		for (native in IrProgramAssembler.cNativesFrom(generator, typedNew))
-			if (![for (existing in irCNatives) existing.name].contains(native.name))
+			if (!cNativeNames.exists(native.name)) {
+				cNativeNames.set(native.name, true);
 				irCNatives.push(native);
+			}
 		build.irCNatives = irCNatives;
 		// A live HashLink build initializes the fields it adds to running objects (see `IrProgramAssembler.liveInitializersFrom`).
 		var hashLink = context.state.backend.hashLink(),
