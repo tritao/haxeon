@@ -411,19 +411,21 @@ class IrPipeline {
 	}
 
 	/**
-	 * The ids of the classes that can have an instance, from the session's (`IrClassIds`): in a build that walks from its entry the
-	 * classes reached code creates (`IrTypeAwareWalk`), so a loaded but unused module's class takes no id and moves none; in a live
-	 * build, which keeps what it does not reach, every class. The interface boxes the reached conversions made after the walk
+	 * The ids of the classes that can have an instance (`IrClassIds`): in a build that walks from its entry the classes reached code
+	 * creates (`IrTypeAwareWalk`), numbered by name, so a loaded but unused module's class takes no id and moves none, and a warm build
+	 * numbers them as a fresh one; in a live build, which keeps what it does not reach, every class, from the session's ids. The interface boxes the reached conversions made after the walk
 	 * (`IrAssembly.interfaceBoxes`) are created too. Only the dispatch entries generated next read the ids, so a class a later pass
 	 * adds needs none.
 	 */
 	static function classIds(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
 		var objects = assembly.objects, walk = assembly.dispatchWalk;
 		if (objects != null)
-			context.classIds = IrClassIds.assignClasses(context.classIds, walk == null ? objects : [
-				for (object in objects)
-					if (walk.createdClasses.exists(object.name) || assembly.interfaceBoxes.exists(object.name)) object
-			]);
+			context.classIds = walk == null ? IrClassIds.assignClasses(context.classIds,
+				objects) : IrClassIds.numberClasses(context.classIds, [
+					for (object in objects)
+						if (walk.createdClasses.exists(object.name)
+						|| assembly.interfaceBoxes.exists(object.name)) object
+				]);
 		return assembly;
 	}
 

@@ -14,7 +14,7 @@ class ClassIdMain {
 	static function main():Void {
 		ids();
 		instruction();
-		Sys.println("PASS: class ids are deterministic, persistent and never reused; ClassId verifies, round trips and interprets");
+		Sys.println("PASS: class ids are deterministic, persistent and never reused live, a function of the program otherwise; ClassId verifies, round trips and interprets");
 	}
 
 	static function ids():Void {
@@ -38,6 +38,38 @@ class ClassIdMain {
 		var again = IrClassIds.assign(IrClassIds.assign(null, ["Alpha"]), ["Beta"]);
 		expect(again.ids.get("Alpha") == 0 && again.ids.get("Beta") == 1,
 			"an id given earlier in the session is not reused");
+		numbered();
+	}
+
+	static function object(name:String, isValue = false):IrObject
+		return {
+			name: name,
+			isValue: isValue,
+			base: null,
+			interfaces: [],
+			fields: [],
+			methods: []
+		};
+
+	/** A build that keeps no running objects: its ids are a fresh build's, whatever the session numbered before. */
+	static function numbered():Void {
+		var first = IrClassIds.numberClasses(null, [object("Gamma"), object("Alpha"), object("Point", true)]);
+		expect(first.ids.get("Alpha") == 0 && first.ids.get("Gamma") == 1 && first.ids.get("String") == 2
+			&& !first.ids.exists("Point") && first.next == 3,
+			"classes and the built-in ones are numbered by name, values take none");
+		expect(IrClassIds.numberClasses(first, [object("Alpha"), object("Gamma")]) == first,
+			"the same classes keep last build's numbering, without a new one");
+		var added = IrClassIds.numberClasses(first, [object("Gamma"), object("Alpha"), object("Beta")]),
+			fresh = IrClassIds.numberClasses(null, [object("Beta"), object("Alpha"), object("Gamma")]);
+		for (name in ["String", "Alpha", "Beta", "Gamma"])
+			expect(added.ids.get(name) == fresh.ids.get(name), "a class added warm gives the ids a fresh build gives");
+		var removed = IrClassIds.numberClasses(added, [object("Gamma")]);
+		expect(removed.ids.get("Gamma") == 0 && removed.ids.get("String") == 1 && removed.next == 2
+			&& !removed.ids.exists("Alpha"),
+			"a removed class leaves no hole");
+		var live = IrClassIds.assign(IrClassIds.assign(null, ["String", "Gamma"]), ["String", "Gamma", "Alpha"]);
+		expect(IrClassIds.numberClasses(live, [object("Gamma"), object("Alpha")]).ids.get("Alpha") == 0,
+			"a live session's ids are numbered again, never kept");
 	}
 
 	static function program():IrProgram {
@@ -57,7 +89,7 @@ class ClassIdMain {
 			}
 		];
 		program.functions = [builder.finish("main", I32, Ordinary)];
-		program.classIds = {ids: ["Widget" => 7], next: 8};
+		program.classIds = {ids: ["Widget" => 7], next: 8, byName: false};
 		return program;
 	}
 

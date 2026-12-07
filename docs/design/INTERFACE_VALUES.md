@@ -164,9 +164,11 @@ cores), so read the ratios, not the digits. HashLink, Haxeon plain build.
    it is generated IR (`ClassId`, a table get, `CallClosure`), so no separate `InterfaceCall` instruction is needed. `ToVirtual` from an object to
    an interface stays an instruction and becomes a retype in the HashLink lowering (step 2).
 2. **Dispatch through the class id on HashLink and C.** Three assembly stages after the typed interface dispatch (`IrPipeline.assembly`):
-   `class-ids` gives the classes that can have an instance their ids from the session's: in a build that is not live the classes reached code
-   creates (the dispatch walk's), so a loaded but unused module moves no id, plus the interface boxes of value types; in a live build every
-   class. Only the entries read the ids, so a class a later pass adds has none (`-1` on HashLink). `interface-calls` turns each interface `MethodCall` into a
+   `class-ids` gives the classes that can have an instance their ids: in a build that is not live the classes reached code creates (the
+   dispatch walk's), so a loaded but unused module moves no id, plus the interface boxes of value types, numbered by name on every build
+   (`IrClassIds.numberClasses`): no running object keeps an id there, so the ids are a function of the program and a warm build writes a
+   fresh build's bytes without being given the session's ids; last build's numbering stays when the classes are the same. In a live build every
+   class, from the session's persistent ids. Only the entries read the ids, so a class a later pass adds has none (`-1` on HashLink). `interface-calls` turns each interface `MethodCall` into a
    call of its entry `$interface-call:I:m` (`IrInterfaceDispatch`), and `interface-dispatch` makes the entries the calls name: the receiver's
    `ClassId`, a binary search over the implementing classes in id order, and at each leaf a test of the exact class (`__object_has_exact_type`),
    which lets the cast to it go unchecked (`IrExactTypeFacts`), and a direct call of the implementation, with the carrier conversions the typed
