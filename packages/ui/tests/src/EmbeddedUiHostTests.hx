@@ -61,8 +61,9 @@ private class EmbeddedApp implements UiApplication {
 /**
  * Drives an application on a surface the test owns, as an Android activity does: it polls the events, delivers the
  * surface's readiness, size and a tap through them, gives Back and the safe area to the host, and asks for frames. The
- * window stays hidden, so its surface delivers no frame to draw in: a frame either draws directly, as on Android, or
- * fails as the application's `UiHostError`.
+ * window and its surface stay hidden, so the surface delivers no frame to draw in: a frame either draws directly, as on
+ * Android, or fails as the application's `UiHostError`. The surface is hidden itself because a shown one is ready only
+ * once the platform lays it out, which GTK never does in a hidden window; a hidden surface is ready at creation everywhere.
  */
 @:test function embeddedHostOnAnOwnedSurface():Void {
 	scoped var runtime = Runtime.start();
@@ -70,7 +71,7 @@ private class EmbeddedApp implements UiApplication {
 	windowOptions.title = "Embedded UI host";
 	windowOptions.flags = WindowFlags.Hidden;
 	var window = runtime.createWindow(windowOptions);
-	var surface = window.createSurface(GpuSurfaceOptions.forGpu(320, 192));
+	var surface = window.createSurface(GpuSurfaceOptions.forGpu(320, 192, SurfaceFlags.Hidden));
 	var fonts = FontCollection.create();
 	defer fonts.dispose();
 	fonts.addDefaultFonts();
@@ -156,7 +157,7 @@ private class EmbeddedApp implements UiApplication {
 	windowOptions.title = "Embedded UI host pump";
 	windowOptions.flags = WindowFlags.Hidden;
 	var window = runtime.createWindow(windowOptions);
-	var surface = window.createSurface(GpuSurfaceOptions.forGpu(320, 192));
+	var surface = window.createSurface(GpuSurfaceOptions.forGpu(320, 192, SurfaceFlags.Hidden));
 	var fonts = FontCollection.create();
 	defer fonts.dispose();
 	fonts.addDefaultFonts();
