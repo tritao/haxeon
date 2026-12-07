@@ -105,12 +105,6 @@ interface WasmModelRepresentation {
 	/** What follows the value on the stack when a value of `type` enters (or, with `unpack`, leaves) a reference lane. */
 	public function referenceLane(type:IrType, unpack:Bool):Array<WasmInstruction>;
 
-	/**
-	 * Whether the dispatcher lowering (functions with exception handlers or irreducible control flow) assigns a block's
-	 * single phi directly (and folds a constant diamond) instead of staging it. Structured lowering assigns phis on edges.
-	 */
-	public function assignsSinglePhi():Bool;
-
 	/** The extra locals that hold references of a scalar value place, by the place's value id; the collector roots them. */
 	public function scalarReferenceLocals():Map<Int, Array<Int>>;
 

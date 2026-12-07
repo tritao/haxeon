@@ -382,9 +382,6 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 	public function referenceLane(type:IrType, unpack:Bool):Array<WasmInstruction>
 		return [];
 
-	public function assignsSinglePhi():Bool
-		return false;
-
 	/** A scalar-ABI method that leaves with a pending exception hands back its receiver state; other scalar functions return zeros. */
 	public function pendingExceptionReturn(ir:IrBody, locals:Map<Int, Int>, exception:Int,
 			takeException:Array<WasmInstruction>):Null<Array<WasmInstruction>> {

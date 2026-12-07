@@ -221,9 +221,6 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				throw new InternalError('A scalar value cannot occupy a Wasm GC reference lane: $type');
 		};
 
-	public function assignsSinglePhi():Bool
-		return true;
-
 	/** The engine traces references; scalar places need no root locals. */
 	public function scalarReferenceLocals():Map<Int, Array<Int>>
 		return [];

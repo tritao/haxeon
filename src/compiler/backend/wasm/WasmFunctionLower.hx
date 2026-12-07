@@ -116,7 +116,6 @@ class WasmFunctionLower {
 	/** The class or record an object type names, for `dereferencedValue`. */
 	final objectNamed:String->Null<compiler.ir.model.Ir.IrObject>;
 	final nullValues:Map<Int, Bool> = [];
-	var diamondGraph:Null<IrBodyGraph>;
 
 	function new(context:WasmFunctionLowerContext) {
 		this.context = context;
@@ -296,12 +295,11 @@ class WasmFunctionLower {
 			methods,
 			closureTypes);
 		if (body == null) {
-			var pc = placement.allocate(I32), predecessor = placement.allocate(I32);
+			var pc = placement.allocate(I32);
 			body = lowerDispatcher(analysis,
 				functions,
 				valueLocals,
 				pc,
-				predecessor,
 				layout,
 				allocator,
 				globals,
@@ -557,105 +555,10 @@ class WasmFunctionLower {
 			emit(body, [LocalGet(staged[index]), LocalSet(destinations[index])]);
 	}
 
-	/** Reuse the condition for a pure two-arm constant join: `phi`, in `block` (an index), joins two constants. */
-	function emitConstantDiamond(body:Array<WasmInstruction>, block:Int, values:Map<Int, Int>, phi:Int):Bool {
-		if (ir.operandCount(phi) != 2 || !ir.valueType(ir.output(phi)).match(I32))
-			return false;
-		var graph = diamondGraph;
-		if (graph == null) {
-			graph = new IrBodyGraph().reset(ir);
-			diamondGraph = graph;
-		}
-		var id = ir.blockId(block), first = ir.auxInt(phi, 0), second = ir.auxInt(phi, 1);
-		if (graph.predecessorCount(id) != 2 || graph.predecessorCount(first) != 1 || graph.predecessorCount(second) != 1
-			|| graph.predecessor(first, 0) != graph.predecessor(second, 0))
-			return false;
-		var firstIndex = graph.indexOf(first),
-			secondIndex = graph.indexOf(second),
-			firstRow = ir.firstRow(firstIndex),
-			secondRow = ir.firstRow(secondIndex),
-			firstEnd = ir.terminatorRow(firstIndex),
-			secondEnd = ir.terminatorRow(secondIndex),
-			branch = ir.terminatorRow(graph.indexOf(graph.predecessor(first, 0)));
-		// Each arm is one constant and a jump to the join, and the branch tells them apart.
-		if (firstEnd < 0 || secondEnd < 0 || branch < 0 || firstRow == firstEnd || secondRow == secondEnd
-			|| ir.nextRow(firstRow) != firstEnd || ir.nextRow(secondRow) != secondEnd
-			|| ir.opcode(branch) != IrOpcode.Branch || ir.opcode(firstEnd) != IrOpcode.Jump
-			|| ir.opcode(secondEnd) != IrOpcode.Jump || ir.aux(firstEnd) != id || ir.aux(secondEnd) != id)
-			return false;
-		var yes = ir.auxInt(branch, 0), no = ir.auxInt(branch, 1);
-		if (yes == no || !((yes == first && no == second) || (yes == second && no == first)))
-			return false;
-		if (ir.opcode(firstRow) != IrOpcode.ConstInt || ir.opcode(secondRow) != IrOpcode.ConstInt
-			|| ir.output(firstRow) != ir.operand(phi, 0) || ir.output(secondRow) != ir.operand(phi, 1))
-			return false;
-		// Blockful WasmValuePlacement does not coalesce, so the dominating condition keeps its value at the join, including
-		// across back edges.
-		var n1 = ir.aux(firstRow), n2 = ir.aux(secondRow), condition = ir.operand(branch, 0), output = ir.output(phi);
-		var trueValue = yes == first ? n1 : n2, falseValue = yes == first ? n2 : n1;
-		if (trueValue == 1 && falseValue == 0) emit(body,
-			[
-				LocalGet(requiredLocal(values, condition)),
-				I32Eqz,
-				I32Eqz,
-				LocalSet(requiredLocal(values, output))
-			]);
-		else if (trueValue == 0 && falseValue == 1) emit(body,
-			[
-				LocalGet(requiredLocal(values, condition)),
-				I32Eqz,
-				LocalSet(requiredLocal(values, output))
-			]);
-		else emit(body,
-			[
-				LocalGet(requiredLocal(values, condition)),
-				If(I32),
-				I32Const(trueValue),
-				Else,
-				I32Const(falseValue),
-				End,
-				LocalSet(requiredLocal(values, output))
-			]);
-		return true;
-	}
-
-	function emitPhiGroup(body:Array<WasmInstruction>, block:Int, values:Map<Int, Int>, predecessor:Int):Void {
-		var single = -1, count = 0, row = ir.firstRow(block);
-		while (row >= 0) {
-			if (ir.opcode(row) == IrOpcode.Phi && !ir.valueType(ir.output(row)).match(Void)) {
-				count++;
-				single = row;
-			}
-			row = ir.nextRow(row);
-		}
-		// A single destination cannot overwrite another phi's input. Multiple phis still require staging, independently of
-		// WasmValuePlacement's current choice to leave blockful functions uncoalesced.
-		if (count == 1 && context.representation.model.assignsSinglePhi()) {
-			if (!emitConstantDiamond(body, block, values, single))
-				WasmPhiLower.capture(body, ir, single, values, predecessor, requiredLocal(values, ir.output(single)));
-			return;
-		}
-		var staged:Array<{target:Int, temporary:Int}> = [];
-		row = ir.firstRow(block);
-		while (row >= 0) {
-			// A Void join (branches whose results are discarded) carries no value; placement gives it no local.
-			var output = ir.output(row);
-			if (ir.opcode(row) == IrOpcode.Phi && !ir.valueType(output).match(Void)) {
-				var temporary =
-					context.placement.allocate(context.representation.values.valueType(ir.valueType(output)));
-				WasmPhiLower.capture(body, ir, row, values, predecessor, temporary);
-				staged.push({target: requiredLocal(values, output), temporary: temporary});
-			}
-			row = ir.nextRow(row);
-		}
-		for (entry in staged) emit(body, [LocalGet(entry.temporary), LocalSet(entry.target)]);
-	}
-
 	function lowerDispatcher(analysis:WasmCfgAnalysis,
 			functions:Map<String, Int>,
 			values:Map<Int, Int>,
 			pc:Int,
-			predecessor:Int,
 			layout:WasmLayout,
 			allocator:Int,
 			globals:Map<String, Int>,
@@ -671,9 +574,7 @@ class WasmFunctionLower {
 		emit(body,
 			[
 				I32Const(requiredBlockIndex(blockIndex, ir.blockId(0))),
-				LocalSet(pc),
-				I32Const(-1),
-				LocalSet(predecessor)
+				LocalSet(pc)
 			]);
 		if (exceptionState != null) {
 			emit(body, [I32Const(-1), LocalSet(exceptionState.handler)]);
@@ -691,7 +592,7 @@ class WasmFunctionLower {
 				values,
 				functions,
 				pc,
-				predecessor,
+				analysis.graph,
 				blockIndex,
 				layout,
 				allocator,
@@ -791,7 +692,7 @@ class WasmFunctionLower {
 			values:Map<Int, Int>,
 			functions:Map<String, Int>,
 			pc:Int,
-			predecessor:Int,
+			graph:IrBodyGraph,
 			blockIndex:Map<Int, Int>,
 			layout:WasmLayout,
 			allocator:Int,
@@ -801,7 +702,6 @@ class WasmFunctionLower {
 			closureTypes:Map<String, WasmClosureTypes>):Void {
 		var id = ir.blockId(block), dispatchIndex = requiredBlockIndex(blockIndex, id);
 		context.exceptionDispatchIndex = dispatchIndex;
-		emitPhiGroup(body, block, values, predecessor);
 		var terminator = ir.terminatorRow(block), row = ir.firstRow(block), index = 0;
 		while (row >= 0 && row != terminator) {
 			snapshotRoots(body, id, index);
@@ -833,13 +733,13 @@ class WasmFunctionLower {
 					dispatchIndex);
 				else emitThrow(body, requiredLocal(values, value));
 			case IrOpcode.Jump:
-				setPcAndContinue(body, pc, predecessor, id, requiredBlockIndex(blockIndex, ir.aux(row)));
+				jumpTo(body, pc, values, graph, blockIndex, id, ir.aux(row));
 			case IrOpcode.Branch:
 				var condition = ir.operand(row, 0);
 				emit(body, [LocalGet(requiredLocal(values, condition)), If(null)]);
-				setPcAndContinue(body, pc, predecessor, id, requiredBlockIndex(blockIndex, ir.auxInt(row, 0)));
+				jumpTo(body, pc, values, graph, blockIndex, id, ir.auxInt(row, 0));
 				body.push(Else);
-				setPcAndContinue(body, pc, predecessor, id, requiredBlockIndex(blockIndex, ir.auxInt(row, 1)));
+				jumpTo(body, pc, values, graph, blockIndex, id, ir.auxInt(row, 1));
 				body.push(End);
 			case IrOpcode.Switch:
 				// A `br_table` on the value leaves block k of one per distinct successor; arm k, after that block's `end`,
@@ -848,7 +748,7 @@ class WasmFunctionLower {
 					otherwise = ir.auxInt(row, 0),
 					arms = IrSwitch.successors(targets, otherwise);
 				if (arms.length == 1)
-					setPcAndContinue(body, pc, predecessor, id, requiredBlockIndex(blockIndex, arms[0]));
+					jumpTo(body, pc, values, graph, blockIndex, id, arms[0]);
 				else {
 					body.push(Block(null));
 					for (_ in 0...arms.length)
@@ -857,7 +757,7 @@ class WasmFunctionLower {
 					body.push(BrTable([for (target in targets) arms.indexOf(target)], arms.indexOf(otherwise)));
 					for (arm in 0...arms.length) {
 						body.push(End);
-						setPcAndContinue(body, pc, predecessor, id, requiredBlockIndex(blockIndex, arms[arm]));
+						jumpTo(body, pc, values, graph, blockIndex, id, arms[arm]);
 						if (arm + 1 < arms.length)
 							body.push(Br(arms.length - 1 - arm));
 					}
@@ -868,9 +768,11 @@ class WasmFunctionLower {
 		}
 	}
 
-	static function setPcAndContinue(body:Array<WasmInstruction>,
-			pc:Int, predecessor:Int, sourceBlock:Int, target:Int):Void {
-		emit(body, [I32Const(sourceBlock), LocalSet(predecessor), I32Const(target), LocalSet(pc)]);
+	/** The dispatcher's jump from block `source` to block `target` (ids): the target's phis, then its index in `pc`. */
+	function jumpTo(body:Array<WasmInstruction>, pc:Int, values:Map<Int, Int>, graph:IrBodyGraph,
+			blockIndex:Map<Int, Int>, source:Int, target:Int):Void {
+		emitEdgeCopies(body, source, graph.indexOf(target), values);
+		emit(body, [I32Const(requiredBlockIndex(blockIndex, target)), LocalSet(pc)]);
 	}
 
 	function trapOrThrow(extraIfs:Int = 0):Array<WasmInstruction> {
