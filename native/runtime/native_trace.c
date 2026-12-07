@@ -74,13 +74,14 @@ HL_PRIM bool HL_NAME(native_trace_install)( vstring *library ) {
 	set_sink(&native_trace_sink);
 	return true;
 }
-DEFINE_PRIM(_BOOL,native_trace_install,_STRING);
 #else
 HL_PRIM bool HL_NAME(native_trace_install)( vstring *library ) {
 	(void)library;
 	return false;
 }
 #endif
+/* Defined in both builds, so the VM exports it whether or not NativeKit was found. */
+DEFINE_PRIM(_BOOL,native_trace_install,_STRING);
 
 /* The performance counter, in ticks as a double (below 2^53 for centuries of uptime): the clock of NativeKit's
    NK_LATENCY_TRACE file and of the input hook, so an application can stamp its own marks on that timeline. It needs no
