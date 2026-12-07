@@ -213,8 +213,9 @@ class CompilerProvider {
 				Directories.ensure(haxe.io.Path.directory(sourceManifest));
 				File.saveContent(sourceManifest, sourcePaths.join("\n") + "\n");
 				// Only a resident worker can keep what it compiles; with none there is nothing to warm.
-				return CompilerClient.run(command, compilerSourcePath, reported, home, context.environment.buildRoot,
-					project.root, output, target, () -> 0, compilerDigest, session, true);
+				return CompilerClient.run(command, compilerDigest, reported, context.environment.buildRoot,
+					project.root,
+					output, target, () -> 0, session, true);
 			};
 		var invoke = function():Int {
 			var running = context.session;
@@ -223,9 +224,8 @@ class CompilerProvider {
 			Directories.ensure(haxe.io.Path.directory(sourceManifest));
 			File.saveContent(sourceManifest, sourcePaths.join("\n") + "\n");
 			return context.selfHosted ? ProcessRunner.run(command, argumentsWithLauncher, directory,
-				environment) : CompilerClient.compile(command, compilerSourcePath, reported, home,
-				context.environment.buildRoot,
-				project.root, output, target, compilerDigest, context.session);
+				environment) : CompilerClient.compile(command, compilerDigest, reported,
+				context.environment.buildRoot, project.root, output, target, context.session);
 		};
 		if (aheadOfTime && live)
 			throw new UsageError("A program compiled ahead of time cannot be patched live; build it in development mode");

@@ -64,13 +64,13 @@ class CompilerClient {
 
 	/**
 	 * Compiles `arguments` in the project's worker. `command` is the program the compile action names (the VM in a checkout);
-	 * the worker is built from `compilerSource` by `build.CompilerSources.builder`. `compilerSource` is null for a release: it
-	 * has only the compiler it ships (`build.AotCompiler.program`).
+	 * `sources` is the compiler the build runs, of which the worker is built by `build.CompilerSources.builder`. Its source is
+	 * null for a release: it has only the compiler it ships (`build.AotCompiler.program`).
 	 */
-	public static function run(command:String, compilerSource:Null<String>, arguments:Array<String>, home:String,
-			buildRoot:String, projectRoot:String, output:String, target:String,
-			fallback:Void->Int, compilerDigest:build.AotCompiler.SourcesDigest, ?session:build.BuildSession,
-			background:Bool = false):Int {
+	public static function run(command:String, sources:build.AotCompiler.SourcesDigest, arguments:Array<String>,
+			buildRoot:String, projectRoot:String, output:String, target:String, fallback:Void->Int,
+			?session:build.BuildSession, background:Bool = false):Int {
+		var home = sources.home, compilerSource = sources.compilerSource;
 		// On Windows the interpreted CLI (scripts/haxeon.cmd) starts a worker but never connects to it, so only the
 		// compiled CLI uses one there.
 		if (ProcessRunner.environmentValue("HAXEON_COMPILER_SERVER") == "0"
@@ -92,7 +92,7 @@ class CompilerClient {
 				var directory = preparedSessionDirectory();
 				// The compiler built ahead of time serves when it is current, else a release's compiler bytecode
 				// (`build.AotCompiler.program`). A profiled worker runs bytecode built here, with the VM's diagnostics port.
-				var prebuilt = profilePort == null ? build.AotCompiler.programOf(compilerDigest) : null;
+				var prebuilt = profilePort == null ? build.AotCompiler.programOf(sources) : null;
 				// Changes to the compiler, runtime sources, or launch environment select a new worker.
 				// Only bytecode is shared between projects. A worker's patch baseline belongs to one output.
 				var version = workerVersion(command, compilerSource, home, buildRoot, profilePort, session,
@@ -463,13 +463,11 @@ class CompilerClient {
 	 * compiler, else in the compiler interpreted by the pinned Haxe when the checkout has it (`interpret`). The arguments are the
 	 * compiler's own (`CompilerArguments`).
 	 */
-	public static function compile(command:String, compilerSource:Null<String>, arguments:Array<String>, home:String,
-			buildRoot:String,
-			projectRoot:String, output:String, target:String, compilerDigest:build.AotCompiler.SourcesDigest,
-			?session:build.BuildSession):Int
-		return run(command, compilerSource, arguments, home, buildRoot, projectRoot, output, target,
-			() -> runOneShot(command, compilerSource, arguments, home, buildRoot, runtimeLibraryEnvironment(home),
-			() -> interpret(compilerSource, arguments, home), compilerDigest), compilerDigest, session);
+	public static function compile(command:String, sources:build.AotCompiler.SourcesDigest, arguments:Array<String>,
+			buildRoot:String, projectRoot:String, output:String, target:String, ?session:build.BuildSession):Int
+		return run(command, sources, arguments, buildRoot, projectRoot, output, target,
+			() -> runOneShot(command, sources, arguments, buildRoot, runtimeLibraryEnvironment(sources.home),
+			() -> interpret(sources.compilerSource, arguments, sources.home)), session);
 
 	/** The roots of the compiler's sources, none for a release. */
 	static function compilerRoots(compilerSource:Null<String>):Array<String>
@@ -503,11 +501,11 @@ class CompilerClient {
 	 * Compiles once without a resident worker by running the compiler as a HashLink program, which is several times faster
 	 * than interpreting it. `fallback` (the interpreter) remains for hosts without that path.
 	 */
-	public static function runOneShot(command:String, compilerSource:Null<String>, arguments:Array<String>, home:String,
-			buildRoot:String,
-			environment:Map<String, String>, fallback:Void->Int, compilerDigest:build.AotCompiler.SourcesDigest):Int {
+	public static function runOneShot(command:String, sources:build.AotCompiler.SourcesDigest, arguments:Array<String>,
+			buildRoot:String, environment:Map<String, String>, fallback:Void->Int):Int {
+		var home = sources.home, compilerSource = sources.compilerSource;
 		// The compiler built ahead of time, or a release's bytecode, when it is current, on every platform.
-		var prebuilt = build.AotCompiler.programOf(compilerDigest);
+		var prebuilt = build.AotCompiler.programOf(sources);
 		if (prebuilt != null)
 			return ProcessRunner.run(prebuilt.command[0], prebuilt.command.slice(1).concat(arguments), home,
 				environment);

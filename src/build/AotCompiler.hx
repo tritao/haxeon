@@ -174,7 +174,8 @@ class AotCompiler {
 class SourcesDigest {
 	public final home:String;
 
-	final compilerSource:Null<String>;
+	/** The compiler's sources (`AotCompiler.sources` by default), null in a release. */
+	public final compilerSource:Null<String>;
 	final digests:Null<ContentDigestCache>;
 	var digest:Null<String> = null;
 	var taken = false;
