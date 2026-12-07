@@ -71,17 +71,16 @@ class LspDispatcher {
 				&& method != "textDocument/semanticTokens/full"
 				&& method != "textDocument/semanticTokens/full/delta",
 			resumeDiagnostics = changesDocument
-				|| method == "initialized"
-				|| method == "workspace/didChangeConfiguration"
+				|| (method == "initialized" || method == "workspace/didChangeConfiguration") && protocol.warmsConfigurations()
 				|| foregroundRequest && hasDiagnosticsPending(),
 			workspaceChanged = method == "initialize"
 				|| changesDocument
 				|| method == "workspace/didChangeConfiguration"
 				|| method == "workspace/didChangeWorkspaceFolders";
-		// A request on what the running background pass analyses waits for it (it runs on the same worker) instead of cancelling it
-		// and typing the same closure again (`LspProtocol.joinsBackgroundAnalysis`); an edit always cancels it.
-		// So does a didOpen of a file's text as it is on disk (`LspProtocol.opensUnchangedDocument`): an editor reopening its last
-		// session's files at startup, while the pass warms their configuration.
+		// A request on a document the running background pass still has to analyse waits for it (it runs on the same worker, for
+		// at most LspProtocol.JOIN_LIMIT_SECONDS) instead of cancelling it and typing the same closure again
+		// (`LspProtocol.joinsBackgroundAnalysis`). An edit cancels the pass; a didOpen of a file's text as it is on disk, as an
+		// editor reopening its last session's files at startup sends, does not (`LspProtocol.opensUnchangedDocument`).
 		var cancels = changesDocument ? !protocol.opensUnchangedDocument(message) : !foregroundRequest
 			|| !protocol.joinsBackgroundAnalysis(message);
 		if (resumeDiagnostics && cancels)

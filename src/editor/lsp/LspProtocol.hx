@@ -104,14 +104,15 @@ class LspProtocol {
 	var refreshSequence = 0;
 	var diagnosticToken:Null<CancellationToken>;
 
-	/** The modules the running background pass analyses (under `diagnosticMutex`), for `joinsBackgroundAnalysis`. */
-	var backgroundTargets:Array<String> = [];
+	/**
+		The files on disk of the modules the running background pass has still to analyse, compared as `comparablePath` gives
+		them (under `diagnosticMutex`), for `joinsBackgroundAnalysis`.
+	**/
+	var backgroundPaths:Map<String, Bool> = [];
 
-	/** Whether the running background pass warms a configuration's entry (`warmConfiguration`), under `diagnosticMutex`. */
-	var backgroundWarm = false;
+	/** The background pass whose join deadline is running (under `diagnosticMutex`), so it gets one timer. */
+	var joinDeadlineToken:Null<CancellationToken> = null;
 
-	/** The entries `warmConfiguration` queued, which a request waits for instead of cancelling. */
-	final warmTargets:Map<String, Bool> = [];
 
 	/**
 		The configurations whose entries were warmed, by id: those of the documents opened. Nothing is warmed while no document is
@@ -259,32 +260,49 @@ class LspProtocol {
 	public function enableDeferredDiagnostics():Void
 		deferDiagnostics = true;
 
+	/** How long a request waits for the background pass it joined before cancelling it (`joinsBackgroundAnalysis`). */
+	public static inline final JOIN_LIMIT_SECONDS = 30.0;
+
+	/** Whether the client asked for warm starts, so `initialized` and configuration changes start the background pass. */
+	public function warmsConfigurations():Bool
+		return warmEnabled;
+
 	/**
-		Whether request `message` should wait for the running background analysis instead of cancelling it: the pass warms the
-		configuration (`warmConfiguration`), whose closure holds the documents a request asks about, or it analyses the request's own
-		document. Cancelling dropped all of the pass's work, and the request then did it again from the start: for Exosuit's
-		ExosuitApp.hx, 11 s of typing.
+		Whether request `message` should wait for the running background analysis instead of cancelling it: a module the pass
+		still has to analyse is the request's document, by its path on disk. Cancelling dropped all of the pass's work, and the
+		request then did it again from the start (for Exosuit's ExosuitApp.hx, 11 s of typing). The wait is bounded: after
+		`JOIN_LIMIT_SECONDS` the pass is cancelled, and the request analyses on its own.
 	**/
 	public function joinsBackgroundAnalysis(message:String):Bool {
 		var uri:Null<String> = null;
 		try {
-			var params:Dynamic = Reflect.field(haxe.Json.parse(message), "params"),
+			var params:Dynamic = Reflect.field(Json.parse(message), "params"),
 				textDocument:Dynamic = params == null ? null : Reflect.field(params, "textDocument");
 			uri = textDocument == null ? null : Reflect.field(textDocument, "uri");
 		} catch (_:Dynamic) {}
 		if (uri == null)
 			return false;
-		var file = uri.substr(uri.lastIndexOf("/") + 1);
-		if (StringTools.endsWith(file, ".hx"))
-			file = file.substr(0, file.length - 3);
+		var path = comparablePath(FileUri.toPath(uri));
 		diagnosticMutex.acquire();
-		var joins = diagnosticToken != null && (backgroundWarm || [
-			for (target in backgroundTargets)
-				if (target == file || StringTools.endsWith(target, "." + file)) target
-		].length > 0);
+		var token = diagnosticToken, joins = token != null && backgroundPaths.exists(path),
+			// One deadline per pass, from its first join: later requests joining it wait no longer and start no timer.
+			firstJoin = joins && joinDeadlineToken != token;
+		if (firstJoin)
+			joinDeadlineToken = token;
 		diagnosticMutex.release();
+		if (firstJoin)
+			sys.thread.Thread.create(() -> {
+				Sys.sleep(JOIN_LIMIT_SECONDS);
+				diagnosticMutex.acquire();
+				if (diagnosticToken == token)
+					token.cancel();
+				diagnosticMutex.release();
+			});
 		return joins;
 	}
+
+	static function comparablePath(path:String):String
+		return StringTools.replace(path, "\\", "/").toLowerCase();
 
 	/**
 		Queues the active configuration's entries for a background analysis (warm start), so that a first request on any document of
@@ -312,7 +330,6 @@ class LspProtocol {
 		warmedConfigurations.set(configuration.id, true);
 		for (entry in configuration.entries) {
 			pendingDiagnosticTargets.set(entry, true);
-			warmTargets.set(entry, true);
 		}
 	}
 
@@ -321,6 +338,8 @@ class LspProtocol {
 		sources the background pass types are the same, so it is not an edit, and does not cancel the pass.
 	**/
 	public function opensUnchangedDocument(message:String):Bool {
+		if (message.indexOf('"textDocument/didOpen"') < 0)
+			return false;
 		try {
 			var request:Dynamic = Json.parse(message);
 			if (Reflect.field(request, "method") != "textDocument/didOpen")
@@ -353,16 +372,18 @@ class LspProtocol {
 		for (target in targets)
 			pendingDiagnosticTargets.remove(target);
 		targets.sort(Reflect.compare);
+		var paths:Map<String, Bool> = [];
+		for (target in targets) {
+			var state = service.compiler.modules.get(target);
+			if (state != null)
+				paths.set(comparablePath(state.source.physicalPath ?? state.source.path), true);
+		}
 		diagnosticMutex.acquire();
-		backgroundTargets = targets;
-		backgroundWarm = false;
-		for (target in targets)
-			if (warmTargets.remove(target))
-				backgroundWarm = true;
+		backgroundPaths = paths;
 		diagnosticMutex.release();
 		var started = Sys.time();
 		try {
-			for (target in targets)
+			for (target in targets) {
 				// A document a request just analysed, with nothing changed since, has its diagnostics already.
 				if (!service.isAnalysedUnchanged(target))
 					try
@@ -370,6 +391,13 @@ class LspProtocol {
 					catch (cancelled:CancellationError)
 						throw cancelled
 					catch (_:CompileError) {} catch (_:Dynamic) {}
+				var state = service.compiler.modules.get(target);
+				if (state != null) {
+					diagnosticMutex.acquire();
+					backgroundPaths.remove(comparablePath(state.source.physicalPath ?? state.source.path));
+					diagnosticMutex.release();
+				}
+			}
 		} catch (_:CancellationError) {
 			for (target in targets)
 				pendingDiagnosticTargets.set(target, true);
@@ -1534,8 +1562,7 @@ class LspProtocol {
 		diagnosticMutex.acquire();
 		if (diagnosticToken == token) {
 			diagnosticToken = null;
-			backgroundTargets = [];
-			backgroundWarm = false;
+			backgroundPaths = [];
 		}
 		diagnosticMutex.release();
 	}
