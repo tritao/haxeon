@@ -205,11 +205,6 @@ class HlLoweringDecisions {
 	/** `ClassId`: the fork's `std.class_id`, an object's dense class id read from its type. */
 	public static inline final CLASS_ID = "__std_class_id";
 
-	/** The kinds of HashLink runtime types (`hl_type.kind`) the class id read tells apart: an object, an interface value. */
-	public static inline final KIND_OBJECT = 11;
-
-	public static inline final KIND_VIRTUAL = 15;
-
 	public static inline final VALUE_ARRAY_READ = "__value_array_read_";
 
 	/**

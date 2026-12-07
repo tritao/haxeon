@@ -35,18 +35,18 @@ class HlStaticLink {
 	static inline final KEY_SECTION = 4;
 	static final KEY_NAMES = ["function", "global", "type", "native", "section"];
 
-	// Type kinds (hl_type_kind).
-	static inline final HFUN = 10;
-	static inline final HOBJ = 11;
-	static inline final HREF = 14;
-	static inline final HVIRTUAL = 15;
-	static inline final HABSTRACT = 17;
-	static inline final HENUM = 18;
-	static inline final HNULL = 19;
-	static inline final HMETHOD = 20;
-	static inline final HSTRUCT = 21;
-	static inline final HPACKED = 22;
-	static inline final HENUMTAG = 24;
+	// Type kinds (hl_type_kind, `HlType`); HLAST is one past the last.
+	static inline final HFUN:Int = HlType.Fun;
+	static inline final HOBJ:Int = HlType.Obj;
+	static inline final HREF:Int = HlType.Ref;
+	static inline final HVIRTUAL:Int = HlType.Virtual;
+	static inline final HABSTRACT:Int = HlType.Abstract;
+	static inline final HENUM:Int = HlType.Enum;
+	static inline final HNULL:Int = HlType.Null;
+	static inline final HMETHOD:Int = HlType.Method;
+	static inline final HSTRUCT:Int = HlType.Struct;
+	static inline final HPACKED:Int = HlType.Packed;
+	static inline final HENUMTAG:Int = HlType.EnumTag;
 	static inline final HLAST = 25;
 	static inline final HUI8 = 1;
 	static inline final HUI16 = 2;

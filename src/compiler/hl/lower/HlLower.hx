@@ -2138,12 +2138,12 @@ class HlLower {
 				instructions.push(HlInstruction.GetType(type, value));
 				instructions.push(HlInstruction.GetTID(kind, type));
 				instructions.push(HlInstruction.JumpNotEqual(kind,
-					constantRegister(HlLoweringDecisions.KIND_OBJECT, instructions, registerTypes), notObject));
+					constantRegister(compiler.hl.HlType.Obj, instructions, registerTypes), notObject));
 				instructions.push(HlInstruction.Call1(result, requireFunction(HlLoweringDecisions.CLASS_ID), value));
 				instructions.push(HlInstruction.Jump(done));
 				instructions.push(HlInstruction.Label(notObject));
 				instructions.push(HlInstruction.JumpNotEqual(kind,
-					constantRegister(HlLoweringDecisions.KIND_VIRTUAL, instructions, registerTypes), done));
+					constantRegister(compiler.hl.HlType.Virtual, instructions, registerTypes), done));
 				instructions.push(HlInstruction.Call1(result, requireFunction(functionName), value));
 				instructions.push(HlInstruction.Label(done));
 			case ExactTypeTest:

@@ -449,7 +449,7 @@ class IrPipeline {
 	 */
 	static function numbersClasses(assembly:IrAssembly, context:IrPipelineContext):Bool {
 		var classIds = context.classIds;
-		return assembly.objects != null && classIds != null && classIds.ofProgram
+		return assembly.objects != null && classIds != null && classIds.ofProgram && classIds.subtrees != null
 			&& !(context.livePatching && context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm);
 	}
 
@@ -457,7 +457,10 @@ class IrPipeline {
 		var classIds = context.classIds;
 		if (classIds == null)
 			throw new InternalError("Class type tests need the class ids");
-		return new IrClassTypeTests(IrProgramIndex.ofAssembly(assembly), classIds.ids, context.passScratch.bodyBuilder);
+		var memos = context.stageMemos;
+		return new IrClassTypeTests(IrProgramIndex.ofAssembly(assembly), classIds,
+			memos == null ? null : memos.classTypeTests, memos == null ? 0 : memos.build,
+			context.passScratch.bodyBuilder);
 	}
 
 	/** Declares the class id read the type test helpers call, when some were made. */

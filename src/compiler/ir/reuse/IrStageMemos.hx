@@ -91,6 +91,9 @@ class IrStageMemos {
 	/** The interface dispatch entries' plans (`IrInterfaceDispatch.generate`), kept while what each is made of holds. */
 	public final interfaceDispatch = new compiler.ir.passes.objects.IrInterfaceDispatch.IrInterfaceDispatchKept();
 
+	/** The type test helpers and the ranges each was made from (`IrClassTypeTests`). */
+	public final classTypeTests = new compiler.ir.passes.objects.IrClassTypeTests.IrClassTypeTestsKept();
+
 	public function new(database:compiler.query.QueryDatabase, inputs:compiler.query.ComputedQueryKind<IrFunction>) {
 		this.database = database;
 		this.inputs = inputs;

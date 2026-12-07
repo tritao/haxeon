@@ -434,7 +434,7 @@ class CanonicalIrCodec {
 		}
 		// The tree a program numbering came from is the session's, not the program's: a decoded one is numbered again.
 		var next = input.readInt32(), ofProgram = input.readByte() == 1;
-		return {ids: ids, next: next, ofProgram: ofProgram, parents: null};
+		return {ids: ids, next: next, ofProgram: ofProgram, parents: null, subtrees: null};
 	}
 
 	static function writeFunctions(output:BytesOutput, functions:Array<IrFunction>):Void {

@@ -53,6 +53,11 @@ class ClassIdMain {
 
 	static final ALL:String->Bool = _ -> true;
 
+	static function subtree(state:IrClassIdState, name:String):Null<IrClassRange> {
+		var subtrees = state.subtrees;
+		return subtrees == null ? null : subtrees.get(name);
+	}
+
 	/**
 	 * A build that keeps no running objects: its ids are a fresh build's, in preorder of the class tree, so a class's subclasses have the
 	 * ids after it.
@@ -70,6 +75,9 @@ class ClassIdMain {
 			&& first.ids.get("String") == 3 && first.ids.get("Zeta") == 4 && !first.ids.exists("Point")
 			&& first.next == 5,
 			"classes are numbered in preorder of the tree, roots and subclasses by name, values take none");
+		var animals = subtree(first, "Animal");
+		expect(animals != null && animals.first == 0 && animals.end == 3,
+			"a class's subtree is the ids of it and the classes under it");
 		expect(IrClassIds.numberClasses(first, tree, ALL) == first,
 			"the same tree keeps last build's numbering, without a new one");
 		var moved = [object("Zeta", "Animal"), object("Dog", "Animal"), object("Animal"), object("Cat", "Animal")];
@@ -79,6 +87,9 @@ class ClassIdMain {
 		var created = IrClassIds.numberClasses(null, tree, name -> name != "Animal");
 		expect(!created.ids.exists("Animal") && created.ids.get("Cat") == 0 && created.ids.get("Dog") == 1
 			&& created.ids.get("String") == 2, "an uncreated base leaves its subclasses one range");
+		var uncreated = subtree(created, "Animal");
+		expect(uncreated != null && uncreated.first == 0 && uncreated.end == 2,
+			"an uncreated base's subtree is its subclasses' ids");
 		expect(IrClassIds.numberClasses(first, tree, name -> name != "Animal").ids.get("Cat") == 0,
 			"a class no longer created is numbered again");
 		var live = IrClassIds.assign(IrClassIds.assign(null, ["String", "Zeta"]), ["String", "Zeta", "Animal"]);
@@ -103,7 +114,7 @@ class ClassIdMain {
 			}
 		];
 		program.functions = [builder.finish("main", I32, Ordinary)];
-		program.classIds = {ids: ["Widget" => 7], next: 8, ofProgram: false, parents: null};
+		program.classIds = {ids: ["Widget" => 7], next: 8, ofProgram: false, parents: null, subtrees: null};
 		return program;
 	}
 

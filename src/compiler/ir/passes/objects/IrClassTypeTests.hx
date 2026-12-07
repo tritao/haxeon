@@ -27,8 +27,9 @@ import compiler.ir.model.Ir;
  * The helper reads the value's class id (`CLASS_ID`) and compares it: with one id for an exact test, with the range of a class's
  * subclasses (the ids number the class tree in preorder, `IrClassIds.numberClasses`), with the ranges of an interface's implementors.
  * A value with no id (-1: null, a number, an enum, a closure, or an object of a class the build numbered none for, such as one made
- * by reflection) takes the runtime's test, so every answer is the runtime's. A live build keeps the runtime's test throughout: its
- * ids are its session's, and it can hold objects of another generation.
+ * by reflection) takes the runtime's test, so every answer is the runtime's. A live HashLink session keeps the runtime's test
+ * throughout (`IrPipeline.numbersClasses`): a reload hands it objects whose ids an earlier build gave. A session keeps each helper
+ * with the ranges it was made from (`IrClassTypeTestPlan`), so a build whose ranges hold makes none again.
  */
 @:nullSafety(Strict)
 class IrClassTypeTests extends IrFunctionPass {
@@ -59,16 +60,29 @@ class IrClassTypeTests extends IrFunctionPass {
 	final interfaces:Map<String, IrInterface>;
 	final index:IrProgramIndex;
 	final classIds:Map<String, Int>;
+	final subtrees:Map<String, IrClassRange>;
+	final kept:IrClassTypeTestsKept;
+	final build:Int;
 	final builder:Null<IrBodyBuilder>;
 	final made:Map<String, Bool> = [];
 	final helpers:Array<IrFunction> = [];
-	var children:Null<Map<String, Array<String>>> = null;
 
-	public function new(index:IrProgramIndex, classIds:Map<String, Int>, ?builder:IrBodyBuilder) {
+	/**
+	 * With `kept` (the session's, `IrStageMemos.classTypeTests`) and this `build`'s number, a helper whose ranges hold is last build's
+	 * own; without, every run makes its helpers. `classIds` must be numbered from the tree (`IrClassIdState.subtrees`).
+	 */
+	public function new(index:IrProgramIndex, classIds:IrClassIdState, ?kept:IrClassTypeTestsKept, build = 0,
+			?builder:IrBodyBuilder) {
 		this.index = index;
 		objects = index.objectsByName();
 		interfaces = index.interfacesByName();
-		this.classIds = classIds;
+		this.classIds = classIds.ids;
+		var ranges = classIds.subtrees;
+		if (ranges == null)
+			throw new InternalError("Class type tests need the class ids of a numbered tree");
+		subtrees = ranges;
+		this.kept = kept ?? new IrClassTypeTestsKept();
+		this.build = build;
 		this.builder = builder;
 	}
 
@@ -158,83 +172,131 @@ class IrClassTypeTests extends IrFunctionPass {
 		return body == null ? fn : IrFunction.ofOwnedBody(body);
 	}
 
+	/** The helper of `kind` and `type`: last build's while its ranges hold (`holds`), so a body edit makes none again. */
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {
 		var helper = helperName(kind, type);
 		if (made.exists(helper))
 			return;
 		made.set(helper, true);
-		helpers.push(helperOf(helper, kind, type));
+		var plan = kept.plans.get(helper);
+		if (plan == null || !holds(plan.ranges, kind, type)) {
+			var ranges = rangesOf(kind, type);
+			plan = new IrClassTypeTestPlan(ranges, helperOf(helper, kind, type, ranges));
+			kept.plans.set(helper, plan);
+		}
+		plan.build = build;
+		helpers.push(plan.helper);
 	}
 
-	override public function finish(functions:Array<IrFunction>):Array<IrFunction>
+	/** The helpers asked for, after the functions; a plan no test asks for any more goes. */
+	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
+		var plans = kept.plans, gone:Null<Array<String>> = null;
+		for (name => plan in plans)
+			if (plan.build != build) {
+				if (gone == null)
+					gone = [];
+				gone.push(name);
+			}
+		if (gone != null)
+			for (name in gone)
+				plans.remove(name);
 		return helpers.length == 0 ? functions : functions.concat(helpers);
+	}
 
 	static function provider(kind:Int, type:IrType):IrFunctionKind
 		return Provider(TypeKey.of(type), ProviderOperations.detailed(ProviderOperation.ClassTypeTest, TESTS[kind]));
 
-	/** The ids `type` covers, as sorted half-open ranges: a class's subclasses, an interface's implementors, or one class. */
-	function rangesOf(kind:Int, type:IrType):Array<{low:Int, high:Int}> {
-		var ids:Array<Int> = [];
+	/**
+	 * The ids `type` covers, as sorted half-open ranges flattened (`low, high, ...`): one class for an exact test, a class and the classes
+	 * under it (one range in the preorder numbering), or an interface's implementors.
+	 */
+	function rangesOf(kind:Int, type:IrType):Array<Int> {
+		var ranges:Array<Int> = [];
 		switch type {
 			case Obj(name) if (kind == EXACT):
 				var id = classIds.get(name);
 				if (id != null)
-					ids.push(id);
+					ranges = [id, id + 1];
 			case Obj(name):
-				var pending = [name];
-				while (pending.length > 0) {
-					var current:String = cast pending.pop(),
-						id = classIds.get(current),
-						under = subclasses().get(current);
+				var subtree = subtrees.get(name);
+				if (subtree != null && subtree.first < subtree.end)
+					ranges = [subtree.first, subtree.end];
+			case Virtual(name):
+				var ids:Array<Int> = [];
+				for (object in index.implementorsOf(name)) {
+					var id = object.isValue ? null : classIds.get(object.name);
 					if (id != null)
 						ids.push(id);
-					if (under != null)
-						for (subclass in under)
-							pending.push(subclass);
 				}
-			case Virtual(name):
-				for (object in index.implementorsOf(name)) {
-					var id = classIds.get(object.name);
-					if (!object.isValue && id != null)
-						ids.push(id);
+				ids.sort((left, right) -> left - right);
+				for (id in ids) {
+					var last = ranges.length;
+					if (last > 0 && ranges[last - 1] == id)
+						ranges[last - 1] = id + 1;
+					else if (last == 0 || ranges[last - 1] < id) {
+						ranges.push(id);
+						ranges.push(id + 1);
+					}
 				}
 			default:
-		}
-		ids.sort((left, right) -> left - right);
-		var ranges:Array<{low:Int, high:Int}> = [];
-		for (id in ids) {
-			var last = ranges.length == 0 ? null : ranges[ranges.length - 1];
-			if (last != null && last.high == id)
-				ranges[ranges.length - 1] = {low: last.low, high: id + 1};
-			else if (last == null || last.high < id)
-				ranges.push({low: id, high: id + 1});
 		}
 		return ranges;
 	}
 
-	function subclasses():Map<String, Array<String>> {
-		var known = children;
-		if (known != null)
-			return known;
-		var made:Map<String, Array<String>> = [];
-		for (object in objects)
-			if (!object.isValue && object.base != null) {
-				var base:String = cast object.base, list = made.get(base);
-				if (list == null)
-					made.set(base, list = []);
-				list.push(object.name);
-			}
-		children = made;
-		return made;
+	/**
+	 * Whether `ranges` are what `rangesOf` gives `type` in this build, without allocating: for an interface, every implementor's id lies
+	 * in them and they cover no other.
+	 */
+	function holds(ranges:Array<Int>, kind:Int, type:IrType):Bool {
+		switch type {
+			case Obj(name) if (kind == EXACT):
+				var id = classIds.get(name);
+				return id == null ? ranges.length == 0 : ranges.length == 2 && ranges[0] == id && ranges[1] == id + 1;
+			case Obj(name):
+				var subtree = subtrees.get(name);
+				return subtree == null || subtree.first == subtree.end ? ranges.length == 0 : ranges.length == 2
+					&& ranges[0] == subtree.first && ranges[1] == subtree.end;
+			case Virtual(name):
+				var covered = 0, matched = 0, at = 0;
+				while (at < ranges.length) {
+					covered += ranges[at + 1] - ranges[at];
+					at += 2;
+				}
+				for (object in index.implementorsOf(name)) {
+					var id = object.isValue ? null : classIds.get(object.name);
+					if (id == null)
+						continue;
+					if (!inside(ranges, id))
+						return false;
+					matched++;
+				}
+				return matched == covered;
+			default:
+				return ranges.length == 0;
+		}
+	}
+
+	/** Whether `id` lies in one of `ranges` (flattened, sorted). */
+	static function inside(ranges:Array<Int>, id:Int):Bool {
+		var low = 0, high = ranges.length >> 1;
+		while (low < high) {
+			var middle = (low + high) >> 1;
+			if (id < ranges[middle * 2])
+				high = middle;
+			else if (id >= ranges[middle * 2 + 1])
+				low = middle + 1;
+			else
+				return true;
+		}
+		return false;
 	}
 
 	/**
-	 * The helper `name`: the value's class id against the ranges of `type`, by binary search; the runtime's test (`TESTS[kind]`) for a
-	 * value with none.
+	 * The helper `name`: the value's class id against `ranges`, by binary search; the runtime's test (`TESTS[kind]`) for a value with
+	 * none.
 	 */
-	function helperOf(name:String, kind:Int, type:IrType):IrFunction {
-		var ranges = rangesOf(kind, type),
-			b = new IrBuilder(),
+	function helperOf(name:String, kind:Int, type:IrType, ranges:Array<Int>):IrFunction {
+		var b = new IrBuilder(),
 			value = b.argument("value", Dyn),
 			id = b.call(CLASS_ID, [value], I32),
 			numbered = b.createBlock(),
@@ -245,22 +307,14 @@ class IrClassTypeTests extends IrFunctionPass {
 		b.select(numbered);
 		function answer(result:Bool):Void
 			b.returnValue(b.constBool(result));
-		if (ranges.length == 0) {
-			answer(false);
-			return b.finish(name, Bool, provider(kind, type));
-		}
 		function search(low:Int, high:Int):Void {
 			if (high - low == 1) {
-				var range = ranges[low],
-					below = b.createBlock(),
-					from = b.createBlock(),
-					inside = b.createBlock(),
-					above = b.createBlock();
-				b.branch(b.less(id, b.constInt(range.low)), below, from);
+				var below = b.createBlock(), from = b.createBlock(), inside = b.createBlock(), above = b.createBlock();
+				b.branch(b.less(id, b.constInt(ranges[low * 2])), below, from);
 				b.select(below);
 				answer(false);
 				b.select(from);
-				b.branch(b.less(id, b.constInt(range.high)), inside, above);
+				b.branch(b.less(id, b.constInt(ranges[low * 2 + 1])), inside, above);
 				b.select(inside);
 				answer(true);
 				b.select(above);
@@ -268,13 +322,37 @@ class IrClassTypeTests extends IrFunctionPass {
 				return;
 			}
 			var middle = (low + high) >> 1, left = b.createBlock(), right = b.createBlock();
-			b.branch(b.less(id, b.constInt(ranges[middle].low)), left, right);
+			b.branch(b.less(id, b.constInt(ranges[middle * 2])), left, right);
 			b.select(left);
 			search(low, middle);
 			b.select(right);
 			search(middle, high);
 		}
-		search(0, ranges.length);
+		if (ranges.length == 0)
+			answer(false);
+		else
+			search(0, ranges.length >> 1);
 		return b.finish(name, Bool, provider(kind, type));
 	}
+}
+
+/** A type test helper and the ranges it was made from (`IrClassTypeTests.holds`). */
+class IrClassTypeTestPlan {
+	public final ranges:Array<Int>;
+	public final helper:IrFunction;
+
+	/** The build that last asked for the helper. */
+	public var build = 0;
+
+	public function new(ranges:Array<Int>, helper:IrFunction) {
+		this.ranges = ranges;
+		this.helper = helper;
+	}
+}
+
+/** The type test helpers of a session, by name (`IrStageMemos.classTypeTests`). */
+class IrClassTypeTestsKept {
+	public final plans:Map<String, IrClassTypeTestPlan> = [];
+
+	public function new() {}
 }

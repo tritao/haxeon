@@ -36,7 +36,7 @@ class IrClassIds {
 			ids.set(name, next);
 			next++;
 		}
-		return {ids: ids, next: next, ofProgram: false, parents: null};
+		return {ids: ids, next: next, ofProgram: false, parents: null, subtrees: null};
 	}
 
 	/** The built-in classes, which are not objects of the program but are objects at run time and can implement interfaces. */
@@ -79,23 +79,23 @@ class IrClassIds {
 					list.push(object.name);
 				}
 			}
-		var ids:Map<String, Int> = [], next = 0, pending:Array<String> = [];
-		roots.sort(byName);
-		roots.reverse();
-		pending = roots;
-		while (pending.length > 0) {
-			var name:String = cast pending.pop();
+		var ids:Map<String, Int> = [], subtrees:Map<String, IrClassRange> = [], next = 0;
+		function visit(name:String):Void {
+			var first = next;
 			if (BUILTIN_CLASSES.contains(name) || numbered(name))
 				ids.set(name, next++);
 			var list = children.get(name);
 			if (list != null) {
 				list.sort(byName);
-				var index = list.length;
-				while (index > 0)
-					pending.push(list[--index]);
+				for (child in list)
+					visit(child);
 			}
+			subtrees.set(name, {first: first, end: next});
 		}
-		return {ids: ids, next: next, ofProgram: true, parents: parents};
+		roots.sort(byName);
+		for (root in roots)
+			visit(root);
+		return {ids: ids, next: next, ofProgram: true, parents: parents, subtrees: subtrees};
 	}
 
 	static function byName(left:String, right:String):Int

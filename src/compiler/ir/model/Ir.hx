@@ -339,7 +339,7 @@ class IrProgram {
 	 * takes the next one, and the id of a removed class is never reused, so it stays listed. The session's assignment: read it, never
 	 * write it.
 	 */
-	public var classIds:IrClassIdState = {ids: [], next: 0, ofProgram: false, parents: null};
+	public var classIds:IrClassIdState = {ids: [], next: 0, ofProgram: false, parents: null, subtrees: null};
 
 	/** The functions the early prune (`IrEntryPrune`) removed, for its check mode: no later pass may call one. Empty without the prune. */
 	public var prunedFunctions:Map<String, Bool> = [];
@@ -450,4 +450,16 @@ typedef IrClassIdState = {
 
 	/** With `ofProgram`, each class's base by name ("" for none), which tells whether a later build has the same tree; else null. */
 	final parents:Null<Map<String, String>>;
+
+	/**
+	 * With `ofProgram` and when numbered from the tree (not decoded), the ids of each class and the classes under it, by name: one
+	 * range in a preorder numbering, also for a class that takes no id of its own; else null.
+	 */
+	final subtrees:Null<Map<String, IrClassRange>>;
+}
+
+/** The class ids from `first` to before `end`. */
+typedef IrClassRange = {
+	final first:Int;
+	final end:Int;
 }
