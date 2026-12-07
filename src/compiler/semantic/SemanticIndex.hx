@@ -325,7 +325,6 @@ class SemanticIndex {
 		indexCompletionLocals(fn.statements, fn.span, 0);
 		currentCaller = functionId;
 		indexStatements(fn, fn.statements, resolve, resolveEnumCase);
-		indexCallTokens(fn, functionId, resolve);
 		currentCaller = null;
 		// The captures of lambdas indexed earlier that this function declares, or one it is written in.
 		var index = pendingCaptures.length;
@@ -1184,29 +1183,6 @@ class SemanticIndex {
 				&& edge.span.end == span.end)
 				return;
 		callEdges.push({caller: currentCaller, callee: callee, span: span});
-	}
-
-	function indexCallTokens(fn:TypedFunction, caller:Null<SemanticSymbolId>,
-			resolve:String->Null<SemanticSymbolId>):Void {
-		if (caller == null)
-			return;
-		var declaration = declarationToken(tokens, fn.span, sourceName(fn.name));
-		for (index in 0...tokens.length) {
-			var token = TokenId.ofRow(index);
-			if (tokens.start(token) < fn.span.start
-				|| tokens.end(token) > fn.span.end
-				|| tokens.kind(token) != TokenKind.Identifier
-				|| index + 1 >= tokens.length
-				|| tokens.kind(TokenId.ofRow(index + 1)) != TokenKind.LeftParen
-				|| declaration != null
-				&& tokens.start(token) == declaration.span.start)
-				continue;
-			var callee = resolve(tokens.text(token));
-			if (callee != null) {
-				currentCaller = caller;
-				addCall(callee, tokens.span(token), tokens.text(token));
-			}
-		}
 	}
 
 	function bind(id:SemanticSymbolId, span:SourceSpan):Void {
