@@ -1650,8 +1650,16 @@ class DeclarationIndex {
 		visiting.set(name, true);
 		var base = decl.base;
 		if (base != null) {
-			var substitutions = declarationSubstitutions(decl.name, decl.typeParameters);
-			visitClass(requiredNominalName(resolve(base, decl.span, substitutions)), visiting);
+			var substitutions = declarationSubstitutions(decl.name, decl.typeParameters),
+				baseName = requiredNominalName(resolve(base, decl.span, substitutions)),
+				baseDecl = classes.get(baseName);
+			if (baseDecl == null && !PlatformAbi.isType(baseName))
+				throw new CompileError(Diagnostic.unresolved(DiagnosticCode.LOOKUP_OR_DECLARATION,
+					UnresolvedNameKind.WantedBaseClass, baseName, decl.span));
+			if (baseDecl != null && baseDecl.isFinal == true)
+				throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+					'Class "${decl.name}" cannot extend "$baseName", which is a final class', decl.span));
+			visitClass(baseName, visiting);
 		}
 		visiting.remove(name);
 	}

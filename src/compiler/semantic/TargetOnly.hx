@@ -201,6 +201,7 @@ class TargetOnly {
 			isStruct: declaration.isStruct,
 			isExtern: declaration.isExtern,
 			isAbstract: declaration.isAbstract,
+			isFinal: declaration.isFinal,
 			typeParameters: declaration.typeParameters,
 			typeConstraints: declaration.typeConstraints,
 			metadata: declaration.metadata,

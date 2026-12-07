@@ -304,6 +304,7 @@ class InterfaceFieldAccessors {
 			isStruct: declaration.isStruct,
 			isExtern: declaration.isExtern,
 			isAbstract: declaration.isAbstract,
+			isFinal: declaration.isFinal,
 			typeParameters: declaration.typeParameters,
 			typeConstraints: declaration.typeConstraints,
 			visibility: declaration.visibility,

@@ -145,6 +145,7 @@ class TestCatalog {
 		"AbstractPropertiesMain",
 		"ClassPropertiesMain",
 		"AbstractClassesMain",
+		"FinalClassesMain",
 		"InterfacePropertiesMain",
 		"AbstractUncalledMembersMain",
 		"ModuleVariablesMain",

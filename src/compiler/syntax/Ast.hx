@@ -163,6 +163,9 @@ typedef AstClass = {
 
 	/** Declared `abstract class`: never constructed itself, and its abstract methods are its subclasses' to write. */
 	final ?isAbstract:Bool;
+
+	/** Declared `final class`: no class may extend it. */
+	final ?isFinal:Bool;
 	final typeParameters:Array<String>;
 	final ?typeConstraints:Array<AstTypeConstraint>;
 	final metadata:Array<AstMetadata>;

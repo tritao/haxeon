@@ -338,9 +338,17 @@ class Parser {
 					fail(visibility, "internal cannot be combined with public or private");
 				var declared = isInternal ? AstVisibility.Internal : visibility == null ? AstVisibility.Unwritten
 					: kindOf(visibility) == TokenKind.Private ? AstVisibility.Private : AstVisibility.Public;
+				// `final` may come before `extern` or after it, as in Haxe.
+				var finalToken = current(), isFinalClass = isFinalClassModifier();
+				if (isFinalClass)
+					advance();
 				var externDeclaration = check(TokenKind.Identifier) && textOf(current()) == "extern";
 				if (externDeclaration)
 					advance();
+				if (!isFinalClass && isFinalClassModifier()) {
+					finalToken = advance();
+					isFinalClass = true;
+				}
 				if (match(TokenKind.Typedef))
 					aliases.push(parseTypeAlias(visibility == null ? spanOf(previous()) : spanOf(visibility),
 						declared, metadata));
@@ -359,13 +367,17 @@ class Parser {
 					&& peekKind(1) == TokenKind.Class) {
 					if (externDeclaration)
 						fail(current(), "An abstract class cannot be declared extern");
+					if (isFinalClass)
+						fail(finalToken, "An abstract class cannot be final: it is there to be extended");
 					advance();
 					classes.push(parseClass(declared, metadata, false, false, true));
 				} else if (check(TokenKind.Class) || check(TokenKind.Struct)) {
 					var isStruct = check(TokenKind.Struct);
 					if (isStruct && externDeclaration)
 						fail(current(), "A struct cannot be declared extern");
-					classes.push(parseClass(declared, metadata, externDeclaration, isStruct));
+					if (isStruct && isFinalClass)
+						fail(finalToken, "A struct is not declared final: no struct can be extended");
+					classes.push(parseClass(declared, metadata, externDeclaration, isStruct, false, isFinalClass));
 				} else if (variables != null && visibility == null && !externDeclaration && !isInternal
 					&& (check(TokenKind.Var) || check(TokenKind.Final))) {
 					parseScriptVariables(metadata, variables, fields, statements);
@@ -1330,7 +1342,7 @@ class Parser {
 
 	function parseClass(visibility:AstVisibility, metadata:Array<compiler.syntax.Ast.AstMetadata>,
 			isExtern:Bool = false,
-			isStruct:Bool = false, isAbstract:Bool = false):AstClass {
+			isStruct:Bool = false, isAbstract:Bool = false, isFinal:Bool = false):AstClass {
 		var start = spanOf(consume(isStruct ? TokenKind.Struct : TokenKind.Class)),
 			name = textOf(consume(TokenKind.Identifier)),
 			nameSpan = spanOf(previous()),
@@ -1448,6 +1460,7 @@ class Parser {
 			isStruct: isStruct,
 			isExtern: isExtern,
 			isAbstract: isAbstract ? true : null,
+			isFinal: isFinal ? true : null,
 			typeParameters: typeParameters,
 			typeConstraints: typeConstraints,
 			visibility: visibility,
@@ -1705,6 +1718,16 @@ class Parser {
 	 * Whether `internal` starts a declaration here: a modifier only before what declares something, so `internal` stays a name
 	 * (a variable, a package) everywhere else.
 	 */
+	/** Whether the `final` here begins a class (`final class`, `final extern class`), not a module-level variable. */
+	function isFinalClassModifier():Bool
+		return check(TokenKind.Final) && switch peekKind(1) {
+			case TokenKind.Class, TokenKind.Struct: true;
+			case TokenKind.Identifier:
+				var word = textOf(ahead(1));
+				(word == "extern" || word == "abstract") && peekKind(2) == TokenKind.Class;
+			default: false;
+		};
+
 	function isInternalModifier():Bool {
 		if (kindOf(current()) != TokenKind.Identifier || textOf(current()) != "internal")
 			return false;

@@ -49,6 +49,7 @@ class AccessorSignatures {
 			isStruct: classDecl.isStruct,
 			isExtern: classDecl.isExtern,
 			isAbstract: classDecl.isAbstract,
+			isFinal: classDecl.isFinal,
 			typeParameters: classDecl.typeParameters,
 			typeConstraints: classDecl.typeConstraints,
 			visibility: classDecl.visibility,

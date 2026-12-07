@@ -428,6 +428,7 @@ class SemanticAssembly {
 					isStruct: classDecl.isStruct,
 					isExtern: classDecl.isExtern,
 					isAbstract: classDecl.isAbstract,
+					isFinal: classDecl.isFinal,
 					typeParameters: classDecl.typeParameters,
 					typeConstraints: ModuleCanonicalizer.canonicalConstraints(classDecl.typeConstraints, classAliases,
 						classDecl.typeParameters),

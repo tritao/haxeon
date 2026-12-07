@@ -926,6 +926,8 @@ class CanonicalComparison {
 			return false;
 		if (!(left.isAbstract == right.isAbstract))
 			return false;
+		if (!(left.isFinal == right.isFinal))
+			return false;
 		if (!(sameValues(left.typeParameters, right.typeParameters)))
 			return false;
 		if (!(optionalArray(left.typeConstraints, right.typeConstraints, astTypeConstraint)))

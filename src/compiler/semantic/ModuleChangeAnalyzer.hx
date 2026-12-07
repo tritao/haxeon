@@ -175,6 +175,9 @@ class ModuleChangeAnalyzer {
 					}
 			signature += classDecl.isStruct == true ? ":struct" : isNativeValue ? ":native-value" : isValue
 				? ":value" : ":object";
+			// Whether a class may be extended decides whether its subclasses are valid.
+			if (classDecl.isFinal == true)
+				signature += ":final";
 			signature += ":metadata:" + fieldMetadataFingerprint(state, classDecl.metadata);
 			// Where the class may be named (`internal`) is part of its declaration, as its kind is.
 			signature += ":visibility:" + classDecl.visibility.modifier();

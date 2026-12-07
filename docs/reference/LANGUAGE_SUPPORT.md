@@ -25,6 +25,9 @@ The current subset includes:
   and its `abstract function`s are declared without a body, with their argument and return types written. Every
   concrete subclass writes each abstract method it inherits, without `override`, and `super` cannot call one. An
   abstract class that implements an interface declares the interface methods it leaves to its subclasses as abstract.
+- Final classes, as in Haxe 4: no class may extend a `final class` (E1007 at the subclass). `final` goes before
+  `class`, before or after `extern`. An abstract class cannot be final, and a struct is not declared final, since no
+  struct can be extended.
 - An enum declares methods and static members as a class does (a Haxeon extension, so stock Haxe rejects it): instance
   methods take the value as `this`, named or implicit (`switch this`, `components()`), static methods and `static var` or
   `final` fields belong to the enum (`Kind.parse("pair")`, `Kind.ALL`), and members are private unless written `public` or
