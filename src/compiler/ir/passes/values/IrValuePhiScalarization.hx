@@ -1,6 +1,7 @@
 package compiler.ir.passes.values;
 
 import compiler.core.InternalError;
+import compiler.core.Maps;
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
@@ -180,7 +181,7 @@ private class IrBodyValuePhis {
 			if (valid)
 				substitutions.set(id, current);
 		}
-		if (!substitutions.keys().hasNext())
+		if (Maps.isEmpty(substitutions))
 			return;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);

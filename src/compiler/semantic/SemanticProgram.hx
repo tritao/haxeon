@@ -1,6 +1,7 @@
 package compiler.semantic;
 
 import compiler.core.InternalError;
+import compiler.core.Maps;
 import compiler.core.QualifiedName;
 import compiler.semantic.DeclarationLifecycle.DeclarationStage;
 import compiler.syntax.Ast.AstAbstract;
@@ -184,7 +185,7 @@ class SemanticProgram {
 			classes[index] = cast next;
 			nextClassSources[index] = replacement;
 		}
-		if (selectedAbstracts.keys().hasNext()) {
+		if (!Maps.isEmpty(selectedAbstracts)) {
 			var currentAbstracts = [for (decl in current.abstracts) decl.name => decl];
 			abstracts = program.abstracts.copy();
 			for (owner in selectedAbstracts.keys()) {

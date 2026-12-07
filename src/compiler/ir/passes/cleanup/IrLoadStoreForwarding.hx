@@ -1,5 +1,6 @@
 package compiler.ir.passes.cleanup;
 
+import compiler.core.Maps;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrPassScratch.IrValueMarks;
 import compiler.ir.model.IrBody;
@@ -193,12 +194,18 @@ private class IrBodyLoadStoreForwarding {
 			tables:IrBodyLoadStoreScratch):Void {
 		var keyObjects = tables.keyObjects,
 			keyFields = tables.keyFields,
-			byObject:Map<Int, Map<Int, Int>> = [],
-			byField:Map<Int, Array<Int>> = [],
+			objectFirst = IrPassScratch.filledInts(tables.objectFirst, body.valueLimit(), -1),
+			nextOfObject = tables.nextOfObject,
+			fieldFirst = tables.fieldFirst,
+			nextOfField = tables.nextOfField,
 			repeated = false;
 		tables.incomingCount.resize(0);
 		keyObjects.resize(0);
 		keyFields.resize(0);
+		nextOfObject.resize(0);
+		nextOfField.resize(0);
+		if (!Maps.isEmpty(fieldFirst))
+			fieldFirst.clear();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -207,21 +214,14 @@ private class IrBodyLoadStoreForwarding {
 						return;
 					case IrOpcode.FieldGet, IrOpcode.FieldSet if (plainObject(body.valueType(body.operand(row, 0)))):
 						var object:Int = body.operand(row, 0), field = body.aux(row);
-						var fields = byObject.get(object);
-						if (fields == null) {
-							fields = [];
-							byObject.set(object, fields);
-						}
-						if (fields.exists(field))
+						if (tables.keyOf(object, field) >= 0)
 							repeated = true;
 						else {
-							fields.set(field, keyObjects.length);
-							var sameName = byField.get(field);
-							if (sameName == null) {
-								sameName = [];
-								byField.set(field, sameName);
-							}
-							sameName.push(keyObjects.length);
+							var key = keyObjects.length, sameName = fieldFirst.get(field);
+							nextOfObject.push(objectFirst[object]);
+							objectFirst[object] = key;
+							nextOfField.push(sameName == null ? -1 : sameName);
+							fieldFirst.set(field, key);
 							keyObjects.push(object);
 							keyFields.push(field);
 						}
@@ -283,16 +283,15 @@ private class IrBodyLoadStoreForwarding {
 				while (row >= 0) {
 					switch body.opcode(row) {
 						case IrOpcode.FieldSet:
-							var sameName = byField.get(body.aux(row));
-							if (sameName != null)
-								for (key in sameName)
-									after.present[key] = false;
+							var key = fieldFirst.get(body.aux(row)) ?? -1;
+							while (key >= 0) {
+								after.present[key] = false;
+								key = nextOfField[key];
+							}
 						case IrOpcode.FieldGet if (!excludedField(body.valueType(body.output(row)), objects)):
-							var fields = byObject.get(body.operand(row, 0)),
-								found = fields == null ? null : fields.get(body.aux(row)),
-								key = found == null
-									? throw new InternalError('No field key for ${IrSymbol.at(body.aux(row)).name}')
-									: found;
+							var key = tables.keyOf(body.operand(row, 0), body.aux(row));
+							if (key < 0)
+								throw new InternalError('No field key for ${IrSymbol.at(body.aux(row)).name}');
 							if (!after.present[key]) {
 								after.present[key] = true;
 								after.values[key] = body.output(row);
@@ -537,6 +536,24 @@ class IrBodyLoadStoreScratch {
 	final elementValues:Array<Int> = [];
 	final keyObjects:Array<Int> = [];
 	final keyFields:Array<Int> = [];
+
+	/**
+	 * The keys as chains: by object value id its latest key, and by key the one before it on the same object; by field symbol
+	 * its latest key, and by key the one before it with the same field.
+	 */
+	final objectFirst:Array<Int> = [];
+
+	final nextOfObject:Array<Int> = [];
+	final fieldFirst:Map<Int, Int> = [];
+	final nextOfField:Array<Int> = [];
+
+	/** The key of `field` on `object`, or -1: an object's keys are few, so its chain is walked. */
+	function keyOf(object:Int, field:Int):Int {
+		var key = objectFirst[object];
+		while (key >= 0 && keyFields[key] != field)
+			key = nextOfObject[key];
+		return key;
+	}
 	final incomingStart:Array<Int> = [];
 	final incomingCount:Array<Int> = [];
 	final incomingKeys:Array<Int> = [];

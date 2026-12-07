@@ -38,18 +38,22 @@ class IrResultAreaPromotion {
 		var make = IrSymbol.of(IrHlFrameStorage.RESULT_AREA).id,
 			store = IrSymbol.of(IrHlFrameStorage.AREA_STORE).id,
 			load = IrSymbol.of(IrHlFrameStorage.AREA_LOAD).id;
-		// By value id, each area made here: false while it may be promoted, true once it must stay.
-		var areas:Map<Int, Bool> = [];
+		// By value id, each area made here: false while it may be promoted, true once it must stay. Most bodies make none.
+		var made:Null<Map<Int, Bool>> = null;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (calls(body, row, make, 1))
-					areas.set(body.output(row), false);
+				if (calls(body, row, make, 1)) {
+					if (made == null)
+						made = [];
+					made.set(body.output(row), false);
+				}
 				row = body.nextRow(row);
 			}
 		}
-		if (!areas.keys().hasNext())
+		if (made == null)
 			return false;
+		var areas:Map<Int, Bool> = made;
 		inline function escape(value:IrValueId):Void
 			if (areas.exists(value))
 				areas.set(value, true);

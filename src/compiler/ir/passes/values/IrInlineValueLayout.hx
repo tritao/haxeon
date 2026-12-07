@@ -80,11 +80,17 @@ class IrInlineValueLayout {
 			case Obj(name) if (isValue(name)):
 				if (visiting.indexOf(name) >= 0)
 					throw new InternalError('Value layout contains a by-value cycle at "$name"');
-				var object = objects.get(name), next = visiting.concat([name]);
+				var object = objects.get(name);
 				if (object == null)
 					throw new InternalError('Missing value object "$name"');
-				for (field in object.fields)
-					append(field.type, path.concat([field.name]), next, field.nativeLayout, result);
+				// One path and one list of the objects entered, grown and shrunk as the walk goes; a slot copies its path.
+				visiting.push(name);
+				for (field in object.fields) {
+					path.push(field.name);
+					append(field.type, path, visiting, field.nativeLayout, result);
+					path.pop();
+				}
+				visiting.pop();
 			default:
 				result.push({
 					path: path.copy(),

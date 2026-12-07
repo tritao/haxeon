@@ -1,4 +1,5 @@
 package compiler.backend.wasm;
+import compiler.core.Maps;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBodyCursor;
@@ -142,7 +143,7 @@ class WasmFlattenValueFields {
 				}
 			}
 		}
-		if (!aliases.keys().hasNext() && !writesValueField(split))
+		if (Maps.isEmpty(aliases) && !writesValueField(split))
 			return fn != null && split == source ? fn : IrFunction.ofOwnedBody(split);
 		var body = split == source && fn != null ? split.thaw(builder) : split,
 			cursor = new IrBodyCursor(body),

@@ -1,5 +1,6 @@
 package compiler.ir.passes.scalars;
 
+import compiler.core.Maps;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
@@ -270,7 +271,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				row = body.nextRow(row);
 			}
 		}
-		return candidates.keys().hasNext() ? rewriteFunction(fn, body, reader) : fn;
+		return !Maps.isEmpty(candidates) ? rewriteFunction(fn, body, reader) : fn;
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void
@@ -339,7 +340,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 
 	/** The program with the candidates' types mapped, the adapters made and the rewritten functions. */
 	override public function finish(rewritten:Array<IrFunction>):Array<IrFunction> {
-		if (!candidates.keys().hasNext())
+		if (Maps.isEmpty(candidates))
 			return rewritten;
 		var generated:Array<IrFunction> = [],
 			generatedIndex = 0;

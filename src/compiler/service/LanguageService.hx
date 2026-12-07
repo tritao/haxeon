@@ -1,5 +1,6 @@
 package compiler.service;
 
+import compiler.core.Maps;
 import compiler.core.PeakProbe;
 import compiler.modules.ModuleReachability;
 import compiler.types.DeclarationIndex.DeclarationId;
@@ -1753,7 +1754,7 @@ class LanguageService {
 		if (state == null || !analysisOnly)
 			return;
 		analysedEntries.set(state.name, true);
-		var indexed = state.unindexedBodies.keys().hasNext();
+		var indexed = !Maps.isEmpty(state.unindexedBodies);
 		try {
 			indexModuleBodies(state);
 		} catch (error:haxe.Exception) {
@@ -1790,7 +1791,7 @@ class LanguageService {
 	/** Indexes the bodies `state`'s analysis left out, each whole, and says whether there were any. */
 	function indexModuleBodies(state:ModuleState):Bool {
 		var model = state.semanticModel;
-		if (model == null || !state.unindexedBodies.keys().hasNext())
+		if (model == null || Maps.isEmpty(state.unindexedBodies))
 			return false;
 		for (name in [for (name in state.unindexedBodies.keys()) name]) {
 			var fn = state.typedFunctions.get(name);

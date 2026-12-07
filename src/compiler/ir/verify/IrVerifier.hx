@@ -1,5 +1,6 @@
 package compiler.ir.verify;
 
+import compiler.core.Maps;
 import compiler.ir.analysis.IrExactTypeFacts;
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.model.IrBody;
@@ -74,7 +75,7 @@ class IrVerifier {
 			for (declaration in program.enums)
 				if (declaration.inlineStorage != null) declaration.name => declaration
 		];
-		if (!selected.keys().hasNext())
+		if (Maps.isEmpty(selected))
 			return null;
 		function forbidden(type:IrType):Null<String>
 			return switch type {

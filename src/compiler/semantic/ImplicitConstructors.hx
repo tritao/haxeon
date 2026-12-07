@@ -1,5 +1,6 @@
 package compiler.semantic;
 
+import compiler.core.Maps;
 import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstExpression;
@@ -396,7 +397,7 @@ class ImplicitConstructors {
 
 	/** `type` with the type parameters `substitutions` names replaced. */
 	public static function substitute(type:AstType, substitutions:Map<String, AstType>):AstType {
-		if (substitutions.keys().hasNext() == false)
+		if (!Maps.isEmpty(substitutions) == false)
 			return type;
 		return switch type {
 			case NamedType(name):

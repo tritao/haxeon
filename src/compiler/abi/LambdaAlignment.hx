@@ -1,5 +1,6 @@
 package compiler.abi;
 
+import compiler.core.Maps;
 import compiler.semantic.LambdaName;
 
 /** How the lambdas of one build stand for the lambdas of the build the running module has. */
@@ -105,7 +106,7 @@ class LambdaAlignment {
 				continue;
 			}
 			var renames = groupRenames(group, aligned, tag);
-			if (!renames.keys().hasNext())
+			if (Maps.isEmpty(renames))
 				continue;
 			var step = new NameRewrite(renames);
 			steps.push(step);

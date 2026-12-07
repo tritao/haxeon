@@ -1,5 +1,6 @@
 package compiler.ir.passes.enums;
 
+import compiler.core.Maps;
 import compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
@@ -999,7 +1000,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 				default:
 			}
 		names = [for (entry in program.enums) if (IrEnumTagStorage.eligible(entry)) entry.name => true];
-		if (!names.keys().hasNext())
+		if (Maps.isEmpty(names))
 			return;
 		// Payload-free enums cannot override equality. Their synthesized calls are
 		// scalar comparisons even with source inlining disabled.
@@ -1112,7 +1113,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 	override public function fact(kind:Int, key:String):Int
 		return switch kind {
 			case ELIGIBLE: names.exists(key) ? 1 : 0;
-			case ANY_ELIGIBLE: names.keys().hasNext() ? 1 : 0;
+			case ANY_ELIGIBLE: !Maps.isEmpty(names) ? 1 : 0;
 			case TAG_EQUALITY: tagEqualities.exists(key) ? 1 : 0;
 			case WRAPPER: nativeWrappers.exists(key) ? 1 : 0;
 			case UNBOX: dynamicUnboxes.exists(key) ? 1 : 0;
@@ -1120,7 +1121,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 		};
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
-		if (!names.keys().hasNext()) {
+		if (Maps.isEmpty(names)) {
 			reader.read(ANY_ELIGIBLE, "");
 			return fn;
 		}
@@ -1135,7 +1136,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 	}
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
-		if (!names.keys().hasNext())
+		if (Maps.isEmpty(names))
 			return functions;
 		// A tag equality nothing calls goes: its callers compare tags. The wrappers are made each build, so what they call is
 		// a root, as are the entry, the methods and what natives depend on.
@@ -1299,7 +1300,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 				row = body.nextRow(row);
 			}
 		}
-		if (replacedIndices.keys().hasNext())
+		if (!Maps.isEmpty(replacedIndices))
 			removeUnreadIndices(body, replacedIndices);
 		for (value in 0...body.valueLimit()) {
 			var id = IrValueId.of(value);

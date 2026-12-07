@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.core.Maps;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.runtime.BuiltinMethods;
 import compiler.core.AllocationMeter;
@@ -174,7 +175,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		keptFunction = kept == null ? null : kept.keptFunction;
 		declaresFunction = kept == null ? null : kept.declares;
 		keptSpecializationMethods.clear();
-		typesBodies = selected != null && selected.keys().hasNext();
+		typesBodies = selected != null && !Maps.isEmpty(selected);
 		declarationsKept = cachedMetadata != null;
 		session.keptHelpers = retained == null ? null : retained.helpers;
 		assembler.bindKeptUses(kept == null ? null : kept.typeUses, kept == null ? null : kept.keepTypeUses,
@@ -750,7 +751,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				// Made from the same declarations, a generated function the last build had is the one it made.
 				fn -> declarationsKept && keptFunction != null && keptFunction(fn.name) != null
 			);
-			if (!missing.keys().hasNext())
+			if (Maps.isEmpty(missing))
 				return;
 			for (name in missing.keys())
 				selected.set(name, true);

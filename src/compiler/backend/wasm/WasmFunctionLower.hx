@@ -1,5 +1,6 @@
 package compiler.backend.wasm;
 
+import compiler.core.Maps;
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrTypeTools;
@@ -272,7 +273,7 @@ class WasmFunctionLower {
 				}
 			}
 		if ((context.exceptionTag != null
-			&& saved.keys().hasNext()) || (context.runtimeNeutral && context.hasHaxeExceptions)) {
+			&& !Maps.isEmpty(saved)) || (context.runtimeNeutral && context.hasHaxeExceptions)) {
 			var blocks:Map<Int, Int> = [], orderIndex = 0;
 			for (id in analysis.graph.order) blocks.set(id, orderIndex++);
 			context.exceptionState = {

@@ -1,6 +1,7 @@
 package compiler.ir.passes.enums;
 
 import compiler.core.InternalError;
+import compiler.core.Maps;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.ir.gen.IrGenerator;
@@ -72,7 +73,7 @@ class IrInlineEnumLowering {
 		var planner = new IrInlineEnumLayout(program.enums, program.objects, target == HashLink ? 64 : 32, target,
 			canonicalObjects, false, null, stageMemos);
 		var eligibility = new IrInlineEnumEligibility(program, planner, reflectableObjects, builder, stageMemos);
-		if (!eligibility.allowed.keys().hasNext())
+		if (Maps.isEmpty(eligibility.allowed))
 			return program;
 		planner = new IrInlineEnumLayout(program.enums, program.objects, target == HashLink ? 64 : 32, target,
 			canonicalObjects, false, eligibility.allowed, stageMemos);

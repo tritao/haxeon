@@ -1,6 +1,7 @@
 package compiler.backend.wasm;
 
 import compiler.core.InternalError;
+import compiler.core.Maps;
 import compiler.ir.model.Ir.IrEnum;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
@@ -50,7 +51,7 @@ class EnumStringDescriptors {
 	public var hasPayload(default, null):Bool = false;
 
 	public function new(program:IrProgram, selected:Map<String, Bool>, declarations:Array<IrEnum>) {
-		if (!selected.keys().hasNext())
+		if (Maps.isEmpty(selected))
 			return;
 		var logical:Map<String, Int> = [],
 			enums:Null<Map<String, IrEnum>> = null;

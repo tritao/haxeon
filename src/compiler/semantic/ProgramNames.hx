@@ -1,6 +1,7 @@
 package compiler.semantic;
 
 import compiler.core.DiagnosticCode;
+import compiler.core.Maps;
 import compiler.modules.ModuleState;
 import compiler.syntax.Ast;
 import compiler.syntax.Ast.AstClass;
@@ -480,7 +481,7 @@ class ProgramNames {
 		}
 		for (source => declaration in otherNameDeclarations)
 			otherNameTargets.set(declaration, sourceTypeAliases.get(source));
-		if (!named.keys().hasNext())
+		if (Maps.isEmpty(named))
 			return;
 		for (list in aliasesByModule)
 			for (index in 0...list.length) {

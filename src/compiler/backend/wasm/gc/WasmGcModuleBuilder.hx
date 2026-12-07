@@ -1,5 +1,6 @@
 package compiler.backend.wasm.gc;
 
+import compiler.core.Maps;
 import compiler.ir.model.IrTypeTools;
 import compiler.core.InternalError;
 import compiler.ir.analysis.IrReachability;
@@ -730,7 +731,7 @@ class WasmGcModuleBuilder {
 				nameLocals, nameBody)));
 		}
 		if ((context.enumStringDescriptors != null && context.enumStringDescriptors.hasPayload)
-			|| plan.mapTypes.keys().hasNext()) {
+			|| !Maps.isEmpty(plan.mapTypes)) {
 			var concatLocals:Array<WasmLocal> = [],
 				concatNext = 2,
 				allocateConcat:WasmValueType->Int = type -> {

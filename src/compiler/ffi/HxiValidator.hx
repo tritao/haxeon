@@ -1,6 +1,7 @@
 package compiler.ffi;
 
 import compiler.core.DiagnosticCode;
+import compiler.core.Maps;
 import haxe.Int64;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
@@ -373,7 +374,7 @@ class HxiValidator {
 							query(array.name, array.countParameter, array.span);
 					// Queried outputs may call the function twice: inputs must not
 					// change between the calls, and nothing it hands over may be dropped.
-					var hasQueries = queried.keys().hasNext();
+					var hasQueries = !Maps.isEmpty(queried);
 					for (parameter in parameters) {
 						if (hasQueries && (switch (parameter.direction) {
 							case InOut: true;

@@ -1,6 +1,7 @@
 package compiler.ir.passes.arrays;
 
 import compiler.core.InternalError;
+import compiler.core.Maps;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
@@ -203,7 +204,7 @@ class IrValueArrayOptionalRewrite {
 				position++;
 			}
 		}
-		if (!unboxes.keys().hasNext() && !writes.keys().hasNext() && !dynamicWrites.keys().hasNext())
+		if (Maps.isEmpty(unboxes) && Maps.isEmpty(writes) && Maps.isEmpty(dynamicWrites))
 			return false;
 		var voidType = body.typeId(Void);
 		for (block in 0...body.blockCount()) {

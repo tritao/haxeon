@@ -1,6 +1,7 @@
 package compiler.types.typing;
 
 import compiler.core.Diagnostic;
+import compiler.core.Maps;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstField;
@@ -143,7 +144,7 @@ private class ConstructorFlow {
 	}
 
 	function useStatement(statement:TypedStatement, pending:Map<String, Bool>):Void {
-		if (!pending.keys().hasNext())
+		if (Maps.isEmpty(pending))
 			return;
 		switch statement {
 			// An assignment that is not one of the constructor's own steps (inside an `if` without `else`, a loop) is a use, as in Haxe.
@@ -162,7 +163,7 @@ private class ConstructorFlow {
 			useStatement(statement, pending);
 
 	function use(value:TypedExpression, pending:Map<String, Bool>):Void {
-		if (!pending.keys().hasNext())
+		if (Maps.isEmpty(pending))
 			return;
 		switch value.expression {
 			case TField(object, name) if (isThis(object)):

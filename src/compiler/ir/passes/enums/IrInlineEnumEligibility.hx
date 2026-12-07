@@ -1,5 +1,6 @@
 package compiler.ir.passes.enums;
 
+import compiler.core.Maps;
 import compiler.ir.analysis.IrEnumEscapeReach;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
@@ -385,7 +386,7 @@ class IrInlineEnumEligibility {
 			else if (!arrayUse || other || uses != 1)
 				escape(type, "runtime type descriptor");
 		}
-		if (validCallableDescriptors.keys().hasNext())
+		if (!Maps.isEmpty(validCallableDescriptors))
 			callableDescriptors.set(fn.name, validCallableDescriptors);
 	}
 

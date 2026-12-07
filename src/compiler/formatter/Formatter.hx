@@ -2,6 +2,7 @@ package compiler.formatter;
 
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
+import compiler.core.Maps;
 import compiler.core.Source.SourceFile;
 import compiler.formatter.CommentAttachment.CommentAttachmentTools;
 import compiler.formatter.FormatToken.FormatTokenTools;
@@ -224,7 +225,7 @@ class Formatter {
 			for (line in first...last + 1)
 				selectedLines.set(line, true);
 		}
-		if (!selectedLines.keys().hasNext())
+		if (Maps.isEmpty(selectedLines))
 			return file.text;
 
 		// Formatting a physical line selects every logical unit sharing that line,

@@ -1,5 +1,6 @@
 package compiler.ir.analysis;
 
+import compiler.core.Maps;
 import compiler.core.Provides.ProviderOperation;
 import compiler.ir.analysis.IrReachability.IrConstructed;
 import compiler.ir.model.Ir;
@@ -115,7 +116,7 @@ class IrTypeAwareWalk {
 			targets:Map<String, IrFunction>, roots:Array<String>, transitive:Bool,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):Map<String, Bool> {
 		var live:Map<String, Bool> = [];
-		if (!targets.keys().hasNext())
+		if (Maps.isEmpty(targets))
 			return live;
 		var memo:Null<compiler.ir.reuse.IrWalkMemo<IrWalkSummary, Map<String, Bool>>> = null;
 		if (program != null && stageMemos != null) {

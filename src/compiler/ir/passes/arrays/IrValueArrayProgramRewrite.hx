@@ -1,5 +1,6 @@
 package compiler.ir.passes.arrays;
 
+import compiler.core.Maps;
 import compiler.ir.model.IrTypeTools;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
@@ -395,7 +396,7 @@ class IrValueArrayProgramRewrite {
 				if (selected) {
 					changed = IrValueArrayRangeRewrite.rewriteBody(body, element, factory, uses) || changed;
 					var roots = IrValueArrayPlaceRewrite.bodyRoots(body, element);
-					if (roots.keys().hasNext()) {
+					if (!Maps.isEmpty(roots)) {
 						IrValueArrayPlaceRewrite.rewriteBody(body, element, objects, factory.helpers, methods, roots);
 						changed = true;
 					}

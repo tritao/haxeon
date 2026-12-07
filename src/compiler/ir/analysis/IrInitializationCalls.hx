@@ -1,5 +1,6 @@
 package compiler.ir.analysis;
 
+import compiler.core.Maps;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
@@ -254,7 +255,7 @@ class IrInitializationCalls {
 			return false;
 		if (index >= summary.arguments)
 			return false;
-		var root = !seen.keys().hasNext();
+		var root = Maps.isEmpty(seen);
 		seen.set(key, true);
 		var found = false;
 		for (flow in summary.flows) {

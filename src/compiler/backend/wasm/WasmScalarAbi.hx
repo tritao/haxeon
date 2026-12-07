@@ -1,4 +1,5 @@
 package compiler.backend.wasm;
+import compiler.core.Maps;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBodyCursor;
@@ -429,7 +430,7 @@ class WasmScalarAbi {
 		for (key in candidates.keys())
 			if (!excluded.exists(key))
 				scalarClosures.set(key, true);
-		if (castArities.keys().hasNext()) {
+		if (!Maps.isEmpty(castArities)) {
 			// Cast adapters can receive any created signature of the same arity.
 			var remove:Array<String> = [];
 			for (fn in program.functions)

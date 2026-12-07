@@ -1,5 +1,6 @@
 package compiler.ir.passes.scalars;
 
+import compiler.core.Maps;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
@@ -109,6 +110,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	/** The candidates' fact (`CANDIDATES`), set once they are chosen. */
 	var candidatesPrint = 0;
+
+	/** Whether there is any candidate, set once they are chosen: `transform` asks for each function. */
+	var anyCandidate = false;
 	final stageMemos:Null<compiler.ir.reuse.IrStageMemos>;
 	final declarations:() -> Int;
 
@@ -162,6 +166,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		var known = stageMemos;
 		if (known == null) {
 			choose(functions, summaries, null);
+			anyCandidate = !Maps.isEmpty(candidates) || !Maps.isEmpty(pinnedCandidates);
 			return;
 		}
 		var memo:compiler.ir.reuse.IrWalkMemo<IrScalarChoiceRead, ScalarArgumentChoice> = known.step(CHOICE,
@@ -187,6 +192,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			memo.end(known.database, chosen());
 		}
 		candidatesPrint = printCandidates();
+		anyCandidate = !Maps.isEmpty(candidates) || !Maps.isEmpty(pinnedCandidates);
 		for (fn in functions)
 			if (candidates.exists(fn.name) || pinnedCandidates.exists(fn.name))
 				inputs.set(fn.name, fn.version);
@@ -458,7 +464,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		// The calls a function makes go to a candidate or not by the candidates; a method call's target by the classes
 		// (`METHOD`), and a rewrite's slots by the value layouts (`REWRITE`).
 		reader.read(CANDIDATES, "");
-		if (!candidates.keys().hasNext() && !pinnedCandidates.keys().hasNext())
+		if (!anyCandidate)
 			return fn;
 		if (readCandidateCalls(body, reader))
 			reader.read(REWRITE, "");
@@ -499,14 +505,14 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	/** The rewritten functions, then the candidates' clones and the receiver-preserving ones a call selects. */
 	override public function finish(rewritten:Array<IrFunction>):Array<IrFunction> {
-		if (!candidates.keys().hasNext() && !pinnedCandidates.keys().hasNext())
+		if (Maps.isEmpty(candidates) && Maps.isEmpty(pinnedCandidates))
 			return rewritten;
 		rewritten = rewritten.copy();
 		// Every candidate left has its clone.
 		for (fn in originals)
 			if (candidates.exists(fn.name))
 				rewritten.push(publish(fn.name, false));
-		if (!pinnedCandidates.keys().hasNext())
+		if (Maps.isEmpty(pinnedCandidates))
 			return rewritten;
 		// Receiver-preserving variants are only useful when a rewritten call selects one.
 		// Keep their transitive dependencies, but do not publish every possible variant into

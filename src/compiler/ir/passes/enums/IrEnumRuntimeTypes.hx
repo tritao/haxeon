@@ -1,5 +1,6 @@
 package compiler.ir.passes.enums;
 
+import compiler.core.Maps;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrTypeTools;
@@ -20,7 +21,7 @@ class IrEnumRuntimeTypes {
 			for (entry in program.enums)
 				if (IrEnumTagStorage.eligible(entry)) entry.name => true
 		];
-		if (!candidates.keys().hasNext())
+		if (Maps.isEmpty(candidates))
 			return program.enums;
 		var required:Map<String, Bool> = [];
 		function note(name:String):Void

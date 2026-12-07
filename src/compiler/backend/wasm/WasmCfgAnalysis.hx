@@ -1,6 +1,7 @@
 package compiler.backend.wasm;
 
 import compiler.core.InternalError;
+import compiler.core.Maps;
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.model.IrBody;
 
@@ -61,7 +62,7 @@ class WasmCfgAnalysis {
 		for (id in graph.order)
 			if (graph.successorCount(id) == 0)
 				exits.set(id, true);
-		if (!exits.keys().hasNext())
+		if (Maps.isEmpty(exits))
 			throw new InternalError('CFG ${functionName} has no exit block');
 		var wordCount = (graph.order.length + 31) >> 5,
 			all = fullBitSet(wordCount),
@@ -205,7 +206,7 @@ class WasmCfgAnalysis {
 			var functionEntry = graph.order[0];
 			if (members.exists(functionEntry))
 				entries.set(functionEntry, true);
-			if (entries.keys().hasNext()) {
+			if (!Maps.isEmpty(entries)) {
 				var header:Null<Int> = null;
 				for (candidate in entries.keys()) {
 					var dominatesAll = true;

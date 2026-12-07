@@ -1,5 +1,7 @@
 package compiler.semantic;
 
+import compiler.core.Maps;
+
 /**
 	Which source module declares each type name. The first module to declare a name owns it. A reverse index lists the
 	names each module owns, so releasing one module costs its own declarations and not every declaration in the program.
@@ -66,7 +68,7 @@ class DeclarationOwners {
 		equal revisions of two tables of one lineage mean the same owners. A name released and not claimed again is a change.
 	**/
 	public function revision():Int {
-		if (released.keys().hasNext()) {
+		if (!Maps.isEmpty(released)) {
 			released = [];
 			changed = lineage.next();
 		}

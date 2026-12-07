@@ -1,4 +1,5 @@
 package compiler.compilation;
+import compiler.core.Maps;
 import compiler.ir.model.IrTypeIds;
 import compiler.syntax.CanonicalComparison.PositionsCount;
 
@@ -1517,7 +1518,7 @@ class FrontendCompilation {
 				state.madeObjects = made;
 			}
 			made.set(name, objects);
-		} else if (made != null && made.remove(name) && !made.keys().hasNext())
+		} else if (made != null && made.remove(name) && Maps.isEmpty(made))
 			state.madeObjects = null;
 	}
 
@@ -2209,7 +2210,7 @@ class FrontendCompilation {
 	static function keepsPrune(build:FrontendBuild, state:ModuleState, count:Int, called:Map<String, Bool>,
 			reached:Map<String, Bool>):Bool {
 		var kept = ModuleFunctionEdges.keptPrune(state, count);
-		if (kept == null || state.pendingIrFunctions.keys().hasNext())
+		if (kept == null || !Maps.isEmpty(state.pendingIrFunctions))
 			return false;
 		var typedByName = build.typedByName,
 			invalidated = build.semanticAssembly.invalidated,
@@ -3237,7 +3238,7 @@ class FrontendCompilation {
 				for (entry in previous.enums)
 					if (entry.specializationOrigin != null) entry.name => true
 			];
-		if (!known.keys().hasNext() && !knownEnums.keys().hasNext())
+		if (Maps.isEmpty(known) && Maps.isEmpty(knownEnums))
 			return {
 				program: previous,
 				classes: result,
@@ -3286,7 +3287,7 @@ class FrontendCompilation {
 			if (hash != null)
 				enumsByHash.set(hash, name);
 		}
-		var anySelected = selected.keys().hasNext(),
+		var anySelected = !Maps.isEmpty(selected),
 			calledAgain = helpersMadeAgain(context.state, modules, selected, invalidated, owners);
 		var pending:Array<RetentionEntry> = [];
 		for (module in modules) {
@@ -3420,7 +3421,7 @@ class FrontendCompilation {
 				if (madeAgain(fn))
 					result.set(name, false);
 		}
-		if (result.keys().hasNext()) {
+		if (!Maps.isEmpty(result)) {
 			var called = ModuleFunctionEdges.stillCalled(session.modules, modules.copy(),
 				(holder, name) -> typedAgainIn(holder, selected, name), owners, invalidated);
 			for (name in called.keys())
@@ -3688,7 +3689,7 @@ class FrontendCompilation {
 			if (literal != null)
 				defaults.set(argument.name, literal);
 		}
-		return defaults.keys().hasNext() ? defaults : null;
+		return !Maps.isEmpty(defaults) ? defaults : null;
 	}
 
 	/**

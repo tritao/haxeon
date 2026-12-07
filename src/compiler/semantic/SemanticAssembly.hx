@@ -2,6 +2,7 @@ package compiler.semantic;
 
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
+import compiler.core.Maps;
 import compiler.core.QualifiedName;
 import compiler.core.NameMarker;
 import compiler.syntax.Ast;
@@ -764,7 +765,7 @@ class SemanticAssembly {
 		}
 		var demanded = walk.reached,
 			selected:Map<String, Bool> = [];
-		var declared:Map<String, Bool> = invalid.keys().hasNext() ? [for (fn in functions) fn.name => true] : [];
+		var declared:Map<String, Bool> = !Maps.isEmpty(invalid) ? [for (fn in functions) fn.name => true] : [];
 		for (name in invalid.keys())
 			if (!declared.exists(name) || demanded.exists(name) || kept(name))
 				selected.set(name, true);
@@ -1007,7 +1008,7 @@ class SemanticAssembly {
 
 	/** `imported` with each type an import names through another name (`ProgramNames.otherNameTargets`) named as its target. */
 	static function followOtherNames(imported:Map<String, String>, targets:Map<String, String>):Map<String, String> {
-		if (!targets.keys().hasNext())
+		if (Maps.isEmpty(targets))
 			return imported;
 		var moved = [for (name => declaration in imported) if (targets.exists(declaration)) name];
 		for (name in moved)

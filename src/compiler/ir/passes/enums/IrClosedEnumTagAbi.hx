@@ -1,6 +1,7 @@
 package compiler.ir.passes.enums;
 
 import compiler.core.InternalError;
+import compiler.core.Maps;
 import compiler.ir.analysis.IrEnumEscapeReach;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
@@ -218,7 +219,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 	function choose(functions:Array<IrFunction>, names:IrFunctionIndex,
 			memo:Null<IrWalkMemo<IrTagEscapeRecord, Map<String, Bool>>>):Map<String, Bool> {
 		var closed = [for (e in program.enums) if (IrEnumTagStorage.eligible(e)) e.name => true];
-		if (!closed.keys().hasNext())
+		if (Maps.isEmpty(closed))
 			return closed;
 		var natives = [for (n in program.natives) n.name => n];
 		var roots:Array<IrType> = [], rooted:Array<Bool> = [];
@@ -307,7 +308,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 	}
 
 	override public function fact(kind:Int, key:String):Int
-		return (kind == ANY_CLOSED ? closed.keys().hasNext() : closed.exists(key)) ? 1 : 0;
+		return (kind == ANY_CLOSED ? !Maps.isEmpty(closed) : closed.exists(key)) ? 1 : 0;
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (reader.read(ANY_CLOSED, "") == 0)
@@ -322,7 +323,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 		throw new InternalError("The closed enum tag ABI asks for no helper");
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
-		if (!closed.keys().hasNext()) {
+		if (Maps.isEmpty(closed)) {
 			projected = program;
 			return functions;
 		}

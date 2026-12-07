@@ -1,6 +1,7 @@
 package compiler.compilation;
 
 import compiler.core.InternalError;
+import compiler.core.Maps;
 import compiler.modules.ModuleState;
 import compiler.types.TypedAst.FunctionOriginKind;
 import compiler.types.TypedAst.TypedFunction;
@@ -190,7 +191,7 @@ class ModuleFunctionEdges {
 					update(made, name, helperEdge(state, name));
 			for (name in state.irFunctions.keys())
 				update(made, name, helperEdge(state, name));
-			part = made.keys().hasNext() ? made : noHelperEdges;
+			part = !Maps.isEmpty(made) ? made : noHelperEdges;
 			edges.helpers = part;
 			return part;
 		}
@@ -218,7 +219,7 @@ class ModuleFunctionEdges {
 			var made:Map<String, RetentionEntry> = [];
 			for (name in state.irFunctions.keys())
 				update(made, name, retentionEntry(state, name));
-			part = made.keys().hasNext() ? made : noRetention;
+			part = !Maps.isEmpty(made) ? made : noRetention;
 			edges.retained = part;
 			return part;
 		}
@@ -250,7 +251,7 @@ class ModuleFunctionEdges {
 			for (name => fn in state.typedFunctions)
 				if (fn.originKind == FunctionOriginKind.Helper)
 					part.set(name, true);
-			part = part.keys().hasNext() ? part : noHelpers;
+			part = !Maps.isEmpty(part) ? part : noHelpers;
 			edges.made = part;
 			return part;
 		}

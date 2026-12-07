@@ -109,7 +109,7 @@ class SourceAnchors {
 	public function new(files:Map<String, SourceFile>, ?history:SourceAnchorHistory) {
 		this.files = files;
 		this.history = history;
-		sourceless = history == null && !files.keys().hasNext();
+		sourceless = history == null && Maps.isEmpty(files);
 	}
 
 	/** Whether `anchor` has a place: in the build's sources, or where the session last placed it. */

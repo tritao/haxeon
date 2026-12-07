@@ -1,5 +1,6 @@
 package compiler.types.analysis;
 
+import compiler.core.Maps;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
 
@@ -109,7 +110,7 @@ class FlowFacts {
 		// These effects were already recorded in enclosing tries; replaying them is not a new unknown write.
 		var outerSink = invalidationSink;
 		invalidationSink = null;
-		if (hasFlags(recorded.invalidated))
+		if (!Maps.isEmpty(recorded.invalidated))
 			for (key in recorded.invalidated.keys())
 				invalidate(key);
 		for (prefix in recorded.invalidatedPrefixes)
@@ -199,13 +200,13 @@ class FlowFacts {
 		var facts = tables;
 		if (facts == null)
 			return false;
-		if (hasTypes(facts.refinedTypes))
+		if (!Maps.isEmpty(facts.refinedTypes))
 			for (key in facts.refinedTypes.keys())
 				into.set(key, true);
-		if (hasTypes(facts.stableRefinedTypes))
+		if (!Maps.isEmpty(facts.stableRefinedTypes))
 			for (key in facts.stableRefinedTypes.keys())
 				into.set(key, true);
-		if (hasFlags(facts.invalidated))
+		if (!Maps.isEmpty(facts.invalidated))
 			for (key in facts.invalidated.keys())
 				into.set(key, true);
 		return facts.invalidatedPrefixes.length > 0
@@ -232,19 +233,19 @@ class FlowFacts {
 		var facts = tables;
 		if (facts == null)
 			return;
-		if (hasTypes(facts.refinedTypes))
+		if (!Maps.isEmpty(facts.refinedTypes))
 			for (key in facts.refinedTypes.keys())
 				if (!seen.exists(key)) {
 					seen.set(key, true);
 					result.push(key);
 				}
-		if (hasTypes(facts.stableRefinedTypes))
+		if (!Maps.isEmpty(facts.stableRefinedTypes))
 			for (key in facts.stableRefinedTypes.keys())
 				if (!seen.exists(key)) {
 					seen.set(key, true);
 					result.push(key);
 				}
-		if (hasFlags(facts.invalidated))
+		if (!Maps.isEmpty(facts.invalidated))
 			for (key in facts.invalidated.keys())
 				if (!seen.exists(key)) {
 					seen.set(key, true);
@@ -294,11 +295,11 @@ class FlowFacts {
 		if (invalidationSink != null)
 			invalidationSink.invalidatePrefix(prefix);
 		var facts = own();
-		if (hasTypes(facts.refinedTypes))
+		if (!Maps.isEmpty(facts.refinedTypes))
 			for (bindingId in facts.refinedTypes.keys())
 				if (isUnder(bindingId, prefix))
 					forgetRefined(facts, bindingId);
-		if (hasTypes(facts.stableRefinedTypes))
+		if (!Maps.isEmpty(facts.stableRefinedTypes))
 			for (bindingId in facts.stableRefinedTypes.keys())
 				if (isUnder(bindingId, prefix))
 					forgetStable(facts, bindingId);
@@ -314,7 +315,7 @@ class FlowFacts {
 		if (invalidationSink != null)
 			invalidationSink.invalidateNamespace(prefix);
 		var facts = own();
-		if (hasTypes(facts.refinedTypes))
+		if (!Maps.isEmpty(facts.refinedTypes))
 			for (bindingId in facts.refinedTypes.keys())
 				if (StringTools.startsWith(bindingId, prefix))
 					forgetRefinedByCall(facts, bindingId);
@@ -328,11 +329,11 @@ class FlowFacts {
 		if (invalidationSink != null)
 			invalidationSink.invalidateNamespaceCompletely(prefix);
 		var facts = own();
-		if (hasTypes(facts.refinedTypes))
+		if (!Maps.isEmpty(facts.refinedTypes))
 			for (bindingId in facts.refinedTypes.keys())
 				if (StringTools.startsWith(bindingId, prefix))
 					forgetRefined(facts, bindingId);
-		if (hasTypes(facts.stableRefinedTypes))
+		if (!Maps.isEmpty(facts.stableRefinedTypes))
 			for (bindingId in facts.stableRefinedTypes.keys())
 				if (StringTools.startsWith(bindingId, prefix))
 					forgetStable(facts, bindingId);
@@ -349,11 +350,11 @@ class FlowFacts {
 		if (invalidationSink != null)
 			invalidationSink.invalidateMentioning(fragment);
 		var facts = own(), expressionPrefix = EXPRESSION_PREFIX;
-		if (hasTypes(facts.refinedTypes))
+		if (!Maps.isEmpty(facts.refinedTypes))
 			for (bindingId in facts.refinedTypes.keys())
 				if (StringTools.startsWith(bindingId, expressionPrefix) && bindingId.indexOf(fragment) >= 0)
 					forgetRefined(facts, bindingId);
-		if (hasTypes(facts.stableRefinedTypes))
+		if (!Maps.isEmpty(facts.stableRefinedTypes))
 			for (bindingId in facts.stableRefinedTypes.keys())
 				if (StringTools.startsWith(bindingId, expressionPrefix) && bindingId.indexOf(fragment) >= 0)
 					forgetStable(facts, bindingId);
@@ -374,22 +375,6 @@ class FlowFacts {
 		return false;
 	}
 
-	/** Whether `table` has an entry. Haxeon's maps count theirs; iterating one copies its keys out, even when there are none. */
-	static function hasTypes(table:Map<String, CompilerType>):Bool {
-		#if haxeon
-		return table.size() > 0;
-		#else
-		return table.keys().hasNext();
-		#end
-	}
-
-	static function hasFlags(table:Map<String, Bool>):Bool {
-		#if haxeon
-		return table.size() > 0;
-		#else
-		return table.keys().hasNext();
-		#end
-	}
 
 	public function invalidateAllExpressions():Void
 		invalidateNamespace("$expression:");
@@ -403,7 +388,7 @@ class FlowFacts {
 		if (invalidationSink != null)
 			invalidationSink.invalidateField(field);
 		var facts = own();
-		if (hasTypes(facts.refinedTypes))
+		if (!Maps.isEmpty(facts.refinedTypes))
 			for (bindingId in facts.refinedTypes.keys())
 				if (mentionsField(bindingId, field))
 					forgetRefinedByCall(facts, bindingId);

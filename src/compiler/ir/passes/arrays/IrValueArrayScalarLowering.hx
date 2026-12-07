@@ -1,5 +1,6 @@
 package compiler.ir.passes.arrays;
 
+import compiler.core.Maps;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
@@ -55,7 +56,7 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 				var body = fn.encodedBody();
 				helpers.set(fn.name, body.frozen ? body : IrBodyBuilder.copy(body, builder));
 			}
-		if (!helpers.keys().hasNext())
+		if (Maps.isEmpty(helpers))
 			return;
 		program.functions = compiler.ir.pipeline.IrFunctionStages.run("value-array-scalar",
 			new IrValueArrayScalarLowering(suffix, helpers, scratch, stageMemos), program.functions, stageMemos,

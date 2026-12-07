@@ -1,5 +1,6 @@
 package compiler.ir.analysis;
 
+import compiler.core.Maps;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
@@ -151,7 +152,7 @@ class IrEntryPrune {
 				}
 			}
 			// An initializer left with nothing to do is not called, so it leaves the program with its source positions.
-			if (scratch != null && emptied.keys().hasNext()) {
+			if (scratch != null && !Maps.isEmpty(emptied)) {
 				for (index in 0...program.functions.length) {
 					var fn = program.functions[index];
 					if (named.exists(fn.name) && !emptied.exists(fn.name)) {

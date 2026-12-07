@@ -1,6 +1,7 @@
 package compiler.hl.incremental;
 
 import compiler.core.InternalError;
+import compiler.core.Maps;
 import compiler.core.SourceAnchor.SourceAnchors;
 import compiler.hl.incremental.HlRelocations.HlLoweredTables;
 import compiler.ir.model.IrBuilder;
@@ -429,7 +430,7 @@ class HlModuleAssembler {
 
 	/** The functions to lower again after a rename (`renamed`): the renamed ones and those whose code reaches their slots. */
 	function afterRenames(present:Map<String, Bool>):Array<String> {
-		if (!renamed.keys().hasNext())
+		if (Maps.isEmpty(renamed))
 			return [];
 		var slots:Map<Int, Bool> = [], result:Array<String> = [];
 		for (name in renamed.keys()) {
