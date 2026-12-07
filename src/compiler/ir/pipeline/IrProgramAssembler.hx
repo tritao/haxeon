@@ -44,6 +44,18 @@ import compiler.ir.model.Ir.IrStaticField;
 import compiler.core.StdlibNames;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 
+/** What an assembly is for, which decides what it may drop and how it lays classes out. */
+enum abstract IrAssemblyMode(Int) {
+	/** A build that keeps no running module: it prunes what its entry does not reach. */
+	var Plain;
+
+	/** A live build: its module is patched in place, and it can be handed another load's objects. */
+	var Live;
+
+	/** The whole program, every function kept (`generate`): for a test or a tool that reads the IR the typer made. */
+	var Whole;
+}
+
 /** Builds complete IR programs and selects their required runtime surface. */
 class IrProgramAssembler {
 	/** What each function needs of the runtime surface (`IrRuntimeNeeds`). */
@@ -105,7 +117,7 @@ class IrProgramAssembler {
 			staticInitializersFrom(generator, typed, null, functions, descriptors),
 			null,
 			cNativesFrom(generator, typed),
-			reflectableObjectsFrom(typed), new IrInlineCache());
+			reflectableObjectsFrom(typed), new IrInlineCache(), null, null, Whole);
 	}
 
 	/**
@@ -785,7 +797,7 @@ class IrProgramAssembler {
 			?inlineCache:IrInlineCache,
 			?valueTarget:compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget,
 			?exportedFunctions:Array<String>,
-			walkFromEntry = false, pruneFromEntry = false, declaredMethods = false,
+			mode:IrAssemblyMode,
 			?canonicalObjects:Array<IrObject>, ?options:compiler.CompileOptions,
 			?meter:compiler.core.IrPassMeter, ?stageMemos:compiler.ir.reuse.IrStageMemos,
 			?classIds:compiler.ir.model.Ir.IrClassIdState):IrProgram {
@@ -827,6 +839,14 @@ class IrProgramAssembler {
 		context.inlineCache = inlineCache;
 		context.exportedFunctions = exportedFunctions;
 		context.canonicalObjects = canonicalObjects;
+		// A build's HashLink prunes from the entry, and so walks; Wasm walks always, as a build that keeps no running objects does. A
+		// live HashLink layout keeps the methods the classes declare (`declaredMethods`). A whole program keeps every function.
+		var wasm = generator.profile.kind == compiler.ir.pipeline.TargetProfile.TargetKind.Wasm,
+			livePatching = mode == Live,
+			walkFromEntry = mode != Whole && (wasm || !livePatching),
+			pruneFromEntry = mode != Whole && !wasm,
+			declaredMethods = livePatching && !wasm;
+		context.livePatching = livePatching;
 		context.walkFromEntry = walkFromEntry || pruneFromEntry;
 		context.pruneFromEntry = pruneFromEntry;
 		context.declaredMethods = declaredMethods;

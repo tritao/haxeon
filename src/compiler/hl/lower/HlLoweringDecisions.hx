@@ -49,6 +49,9 @@ enum HlCallKind {
 	/** `IrExactTypeFacts.TEST`: whether an object's type is exactly a class. */
 	ExactTypeTest;
 
+	/** `IrClassTypeTests.CLASS_ID`: the class id of a value, -1 when it is no object of a class. */
+	ObjectClassId;
+
 	/** `IrScalarWordBits`: a scalar moved into or out of a word, unchanged. */
 	WordBits;
 
@@ -165,6 +168,7 @@ class HlLoweringDecisions {
 			case compiler.ir.names.IrReceiverCheck.STRING_LENGTH: StringLength;
 			case compiler.ir.names.IrReferenceIdentity.NAME: ReferenceIdentity;
 			case compiler.ir.analysis.IrExactTypeFacts.TEST: ExactTypeTest;
+			case compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID: ObjectClassId;
 			case compiler.ir.passes.scalars.IrScalarWordBits.PACK,
 				compiler.ir.passes.scalars.IrScalarWordBits.UNPACK: WordBits;
 			case compiler.ir.passes.values.IrValueLaneReference.PACK,
@@ -200,6 +204,11 @@ class HlLoweringDecisions {
 
 	/** `ClassId`: the fork's `std.class_id`, an object's dense class id read from its type. */
 	public static inline final CLASS_ID = "__std_class_id";
+
+	/** The kinds of HashLink runtime types (`hl_type.kind`) the class id read tells apart: an object, an interface value. */
+	public static inline final KIND_OBJECT = 11;
+
+	public static inline final KIND_VIRTUAL = 15;
 
 	public static inline final VALUE_ARRAY_READ = "__value_array_read_";
 

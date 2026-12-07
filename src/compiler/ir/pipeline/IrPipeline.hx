@@ -5,6 +5,7 @@ import compiler.ir.passes.objects.IrTypedInterfaceDispatch.IrTypedInterfaceCalls
 import compiler.ir.passes.enums.IrEnumTagLowering.IrEnumTagLoweringPass;
 import compiler.ir.passes.enums.IrEnumTagLowering.IrTagEscapesPass;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
+import compiler.ir.passes.objects.IrClassTypeTests;
 import compiler.ir.passes.objects.IrCheckedDynamicCasts;
 import compiler.ir.passes.enums.IrClosedEnumTagAbi;
 import compiler.ir.passes.cleanup.IrConstantBranches;
@@ -91,6 +92,7 @@ class IrPipeline {
 		IrFunctionStages.stage("interface-calls", interfaceCalls).when(hasInterfaces),
 		new IrAssemblyStage("interface-dispatch", interfaceDispatch).when(hasInterfaces),
 		IrFunctionStages.stage("checked-dynamic-casts", checkedDynamicCasts).when(hasObjects).checksPrune(),
+		IrFunctionStages.stage(IrClassTypeTests.STAGE, classTypeTests, classIdNative).when(numbersClasses),
 		IrFunctionStages.stage("exported-functions", exportedFunctions).when(exportsFunctions),
 		new IrAssemblyStage("enum-specializations", enumSpecializations).when(lowersEnums),
 		IrFunctionStages.stage(IrEnumTagLoweringPass.STAGE, enumTagLowering, loweredEnumInput).when(lowersEnums),
@@ -408,8 +410,8 @@ class IrPipeline {
 
 	/**
 	 * The ids of the classes that can have an instance (`IrClassIds`): in a build that walks from its entry the classes reached code
-	 * creates (`IrTypeAwareWalk`), numbered by name, so a loaded but unused module's class takes no id and moves none, and a warm build
-	 * numbers them as a fresh one; in a live build, which keeps what it does not reach, every class, from the session's ids. The interface boxes the reached conversions made after the walk
+	 * creates (`IrTypeAwareWalk`), numbered in preorder of the class tree, so a loaded but unused module's class takes no id and moves
+	 * none, a class's subclasses follow it, and a warm build numbers them as a fresh one; in a live build, which keeps what it does not reach, every class, from the session's ids. The interface boxes the reached conversions made after the walk
 	 * (`IrAssembly.interfaceBoxes`) are created too. Only the dispatch entries generated next read the ids, so a class a later pass
 	 * adds needs none.
 	 */
@@ -417,11 +419,8 @@ class IrPipeline {
 		var objects = assembly.objects, walk = assembly.dispatchWalk;
 		if (objects != null)
 			context.classIds = walk == null ? IrClassIds.assignClasses(context.classIds,
-				objects) : IrClassIds.numberClasses(context.classIds, [
-					for (object in objects)
-						if (walk.createdClasses.exists(object.name)
-						|| assembly.interfaceBoxes.exists(object.name)) object
-				]);
+				objects) : IrClassIds.numberClasses(context.classIds, objects,
+				name -> walk.createdClasses.exists(name) || assembly.interfaceBoxes.exists(name));
 		return assembly;
 	}
 
@@ -441,6 +440,32 @@ class IrPipeline {
 			&& Lambda.exists(functions, fn -> IrInterfaceDispatch.isEntry(fn.name)))
 			natives.push(IrInterfaceDispatch.METHOD_NATIVE);
 		return assembly;
+	}
+
+	/**
+	 * Whether a class id type test (`IrClassTypeTests`) can answer for every object the program meets: its ids are the program's, and
+	 * no object of another load reaches it. A live HashLink session hands a reloaded program the objects it kept, whose ids an
+	 * earlier build gave; a Wasm patch keeps every live type's id (`WasmTypeIdPlan.compatibleWith`).
+	 */
+	static function numbersClasses(assembly:IrAssembly, context:IrPipelineContext):Bool {
+		var classIds = context.classIds;
+		return assembly.objects != null && classIds != null && classIds.ofProgram
+			&& !(context.livePatching && context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm);
+	}
+
+	static function classTypeTests(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass {
+		var classIds = context.classIds;
+		if (classIds == null)
+			throw new InternalError("Class type tests need the class ids");
+		return new IrClassTypeTests(IrProgramIndex.ofAssembly(assembly), classIds.ids, context.passScratch.bodyBuilder);
+	}
+
+	/** Declares the class id read the type test helpers call, when some were made. */
+	static function classIdNative(assembly:IrAssembly, pass:IrFunctionPass):Void {
+		var natives = assembly.natives;
+		if (natives != null && (cast pass:IrClassTypeTests).madeHelpers()
+			&& !Lambda.exists(natives, native -> native.name == IrClassTypeTests.CLASS_ID))
+			natives.push(IrClassTypeTests.CLASS_ID_NATIVE);
 	}
 
 	/** HashLink checks object casts itself, but interface casts need checks on every target. */

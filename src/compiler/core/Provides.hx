@@ -26,6 +26,7 @@ enum abstract ProviderOperation(String) to String {
 	var InterfaceUnbox = "interface-unbox";
 	var InterfaceCast = "interface-cast";
 	var InterfaceTypeTest = "interface-type-test";
+	var ClassTypeTest = "class-type-test";
 	var OptionalCopy = "optional-copy";
 	var OptionalBox = "optional-box";
 	var OptionalUnbox = "optional-unbox";

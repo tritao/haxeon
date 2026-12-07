@@ -36,7 +36,7 @@ class IrClassIds {
 			ids.set(name, next);
 			next++;
 		}
-		return {ids: ids, next: next, byName: previous == null};
+		return {ids: ids, next: next, ofProgram: false, parents: null};
 	}
 
 	/** The built-in classes, which are not objects of the program but are objects at run time and can implement interfaces. */
@@ -52,29 +52,75 @@ class IrClassIds {
 			BUILTIN_CLASSES.concat([for (object in objects) if (!object.isValue) object.name]));
 
 	/**
-	 * The ids of a build that keeps no running objects: the built-in classes and the classes among `objects` (not values), numbered by
-	 * name. Last build's (`previous`) stay when they numbered the same classes so, which a body edit leaves alone: it then allocates
-	 * nothing.
+	 * The ids of a build that keeps no running objects: the built-in classes and the classes among `objects` (not values) that
+	 * `numbered` keeps, in preorder of the class tree, roots and the subclasses of each class by name. The classes under a class
+	 * then have the ids after it, and those `numbered` keeps a range of their own, so a class test is a range test
+	 * (docs/design/INTERFACE_VALUES.md). Last build's (`previous`) stay when they number the same classes of the same tree, which a
+	 * body edit leaves alone: it then allocates nothing.
 	 */
-	public static function numberClasses(previous:Null<IrClassIdState>, objects:Array<IrObject>):IrClassIdState
-		return previous != null && previous.byName && numbersExactly(objects, previous) ? previous : assign(null,
-			BUILTIN_CLASSES.concat([for (object in objects) if (!object.isValue) object.name]));
-
-	/** Whether `state` has an id for each class of `objects` and the built-in ones, and for no other. */
-	static function numbersExactly(objects:Array<IrObject>, state:IrClassIdState):Bool {
-		var count = 0;
-		for (name in BUILTIN_CLASSES) {
-			if (!state.ids.exists(name))
-				return false;
-			count++;
-		}
+	public static function numberClasses(previous:Null<IrClassIdState>, objects:Array<IrObject>,
+			numbered:String->Bool):IrClassIdState {
+		if (previous != null && sameProgram(previous, objects, numbered))
+			return previous;
+		var classes:Map<String, Bool> = [for (object in objects) if (!object.isValue) object.name => true],
+			children:Map<String, Array<String>> = [],
+			roots = BUILTIN_CLASSES.copy(),
+			parents:Map<String, String> = [];
 		for (object in objects)
 			if (!object.isValue) {
-				if (!state.ids.exists(object.name))
-					return false;
-				count++;
+				var base = object.base;
+				parents.set(object.name, base ?? "");
+				if (base == null || !classes.exists(base))
+					roots.push(object.name);
+				else {
+					var list = children.get(base);
+					if (list == null)
+						children.set(base, list = []);
+					list.push(object.name);
+				}
 			}
-		return count == state.next;
+		var ids:Map<String, Int> = [], next = 0, pending:Array<String> = [];
+		roots.sort(byName);
+		roots.reverse();
+		pending = roots;
+		while (pending.length > 0) {
+			var name:String = cast pending.pop();
+			if (BUILTIN_CLASSES.contains(name) || numbered(name))
+				ids.set(name, next++);
+			var list = children.get(name);
+			if (list != null) {
+				list.sort(byName);
+				var index = list.length;
+				while (index > 0)
+					pending.push(list[--index]);
+			}
+		}
+		return {ids: ids, next: next, ofProgram: true, parents: parents};
+	}
+
+	static function byName(left:String, right:String):Int
+		return left < right ? -1 : left > right ? 1 : 0;
+
+	/**
+	 * Whether `state` numbers the classes of `objects` that `numbered` keeps, and the built-in ones, from the same tree: every class has
+	 * the base it had, and the same classes have ids. Allocates nothing.
+	 */
+	static function sameProgram(state:IrClassIdState, objects:Array<IrObject>, numbered:String->Bool):Bool {
+		var parents = state.parents;
+		if (!state.ofProgram || parents == null)
+			return false;
+		var classes = 0, kept = BUILTIN_CLASSES.length;
+		for (object in objects)
+			if (!object.isValue) {
+				classes++;
+				if (parents.get(object.name) != (object.base ?? ""))
+					return false;
+				if (numbered(object.name) != state.ids.exists(object.name))
+					return false;
+				if (state.ids.exists(object.name))
+					kept++;
+			}
+		return classes == Lambda.count(parents) && kept == state.next;
 	}
 
 	static function addsClass(objects:Array<IrObject>, state:IrClassIdState):Bool {

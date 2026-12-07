@@ -411,7 +411,7 @@ class CanonicalIrCodec {
 		return result;
 	}
 
-	/** The class ids the backends read (`IrProgram.classIds`): by name, so equal programs encode alike, then the next id and the rule. */
+	/** The class ids the backends read (`IrProgram.classIds`): sorted by name, so equal programs encode alike, then the next id and the rule. */
 	static function writeClassIds(output:BytesOutput, state:IrClassIdState):Void {
 		var names = [for (name in state.ids.keys()) name];
 		names.sort(Reflect.compare);
@@ -421,7 +421,7 @@ class CanonicalIrCodec {
 			output.writeInt32(cast state.ids.get(name));
 		}
 		output.writeInt32(state.next);
-		output.writeByte(state.byName ? 1 : 0);
+		output.writeByte(state.ofProgram ? 1 : 0);
 	}
 
 	static function readClassIds(input:BytesInput, limit:Int):IrClassIdState {
@@ -432,8 +432,9 @@ class CanonicalIrCodec {
 				throw new InternalError("Invalid canonical Haxeon IR class id");
 			ids.set(name, id);
 		}
-		var next = input.readInt32(), byName = input.readByte() == 1;
-		return {ids: ids, next: next, byName: byName};
+		// The tree a program numbering came from is the session's, not the program's: a decoded one is numbered again.
+		var next = input.readInt32(), ofProgram = input.readByte() == 1;
+		return {ids: ids, next: next, ofProgram: ofProgram, parents: null};
 	}
 
 	static function writeFunctions(output:BytesOutput, functions:Array<IrFunction>):Void {

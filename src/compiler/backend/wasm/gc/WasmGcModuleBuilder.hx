@@ -901,9 +901,11 @@ class WasmGcModuleBuilder {
 
 	/** Whether the Wasm GC runtime implements the native with runtime symbol `name` (checked against std's declarations). */
 	public static function isSupportedGcRuntimeNative(name:String):Bool {
-		// The interface dispatch's exact class test and its fallback are lowered at their calls (WasmFunctionLower).
+		// The interface dispatch's exact class test and its fallback, and the type tests' class id, are lowered at their calls
+		// (WasmFunctionLower).
 		if (name == compiler.ir.analysis.IrExactTypeFacts.TEST
-			|| name == compiler.ir.passes.objects.IrInterfaceDispatch.METHOD)
+			|| name == compiler.ir.passes.objects.IrInterfaceDispatch.METHOD
+			|| name == compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID)
 			return true;
 		if (name == "__value_iterator_new" || name == "__value_iterator_array" || name == "__value_iterator_advance")
 			return true;

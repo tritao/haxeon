@@ -933,6 +933,11 @@ class HlcFunctionLower {
 				assign(row, '((vstring*)${v(body.operand(row, 0))})->length', module.i32);
 			case ReferenceIdentity:
 				line('${v(output)} = (void*)${v(body.operand(row, 0))} == (void*)${v(body.operand(row, 1))};');
+			case ObjectClassId:
+				// As the runtime's `__object_class_id`: an interface value's object, then the id of an object's type, else -1.
+				var object = v(body.operand(row, 0));
+				line('{ vdynamic *o = (vdynamic*)$object; if (o && o->t->kind == HVIRTUAL) o = ((vvirtual*)o)->value;');
+				line('${v(output)} = o && o->t->kind == HOBJ ? o->t->class_id : -1; }');
 			case ExactTypeTest:
 				var object = v(body.operand(row, 0));
 				line('${v(output)} = ($object ? ((vdynamic*)$object)->t : &hlt_void) == ${v(body.operand(row, 1))};');

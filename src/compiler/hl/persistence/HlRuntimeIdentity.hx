@@ -189,7 +189,7 @@ class HlRuntimeIdentity {
 				for (id in ids)
 					if (id >= next)
 						throw new InternalError("Invalid class id state");
-				classIds = {ids: ids, next: next, byName: false};
+				classIds = {ids: ids, next: next, ofProgram: false, parents: null};
 			}
 			if (input.position != bytes.length)
 				throw new InternalError("Trailing compiler identity data");

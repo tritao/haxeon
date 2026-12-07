@@ -27,7 +27,8 @@ class HlOpcodeSchema {
 				HlOpcode.ToDyn, HlOpcode.ToSFloat, HlOpcode.ToUFloat, HlOpcode.ToInt, HlOpcode.SafeCast,
 				HlOpcode.UnsafeCast, HlOpcode.Ref, HlOpcode.Unref, HlOpcode.Setref,
 				HlOpcode.ToVirtual, HlOpcode.Trap, HlOpcode.CleanupTrap, HlOpcode.ArraySize, HlOpcode.RefData,
-				HlOpcode.Type, HlOpcode.GetType, HlOpcode.JTrue, HlOpcode.JNull, HlOpcode.JFalse, HlOpcode.JNotNull,
+				HlOpcode.Type, HlOpcode.GetType, HlOpcode.GetTID, HlOpcode.JTrue, HlOpcode.JNull, HlOpcode.JFalse,
+				HlOpcode.JNotNull,
 				HlOpcode.Call0,
 				HlOpcode.EnumAlloc, HlOpcode.EnumIndex, HlOpcode.StackArea: 2;
 			case HlOpcode.Add, HlOpcode.Sub, HlOpcode.Mul, HlOpcode.SDiv, HlOpcode.SMod, HlOpcode.UDiv, HlOpcode.UMod,

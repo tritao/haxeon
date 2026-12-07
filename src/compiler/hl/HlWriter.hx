@@ -922,6 +922,11 @@ class HlWriter {
 					put2(destination, source);
 					HlOpcode.GetType;
 				}
+			case GetTID(destination, source):
+				{
+					put2(destination, source);
+					HlOpcode.GetTID;
+				}
 			case ToSFloat(destination, source):
 				{
 					put2(destination, source);

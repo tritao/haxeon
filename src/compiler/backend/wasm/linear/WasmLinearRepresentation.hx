@@ -390,6 +390,35 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 			End
 		];
 
+	// Null and a tagged integer are no object; any other value has its type id first, a class's in the classes' range.
+	public function objectClassId(valueLocal:Int, outputLocal:Int):Array<WasmInstruction>
+		return [
+			I32Const(-1),
+			LocalSet(outputLocal),
+			LocalGet(valueLocal),
+			I32Eqz,
+			I32Eqz,
+			LocalGet(valueLocal),
+			I32Const(1),
+			I32And,
+			I32Eqz,
+			I32And,
+			If(null),
+			LocalGet(valueLocal),
+			I32Load(0),
+			I32Const(compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE),
+			I32Sub,
+			LocalTee(outputLocal),
+			I32Const(layout.runtimeTypeIds.classHashes.length),
+			I32LtU,
+			I32Eqz,
+			If(null),
+			I32Const(-1),
+			LocalSet(outputLocal),
+			End,
+			End
+		];
+
 	public function referenceIdentity(argumentLocals:Array<Int>, outputLocal:Int):Array<WasmInstruction> {
 		var result:Array<WasmInstruction> = [for (local in argumentLocals) LocalGet(local)];
 		result.push(I32Eq);

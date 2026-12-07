@@ -14,7 +14,7 @@ class ClassIdMain {
 	static function main():Void {
 		ids();
 		instruction();
-		Sys.println("PASS: class ids are deterministic, persistent and never reused live, a function of the program otherwise; ClassId verifies, round trips and interprets");
+		Sys.println("PASS: class ids are deterministic, persistent and never reused live, in preorder of the class tree otherwise; ClassId verifies, round trips and interprets");
 	}
 
 	static function ids():Void {
@@ -41,34 +41,48 @@ class ClassIdMain {
 		numbered();
 	}
 
-	static function object(name:String, isValue = false):IrObject
+	static function object(name:String, ?base:String, isValue = false):IrObject
 		return {
 			name: name,
 			isValue: isValue,
-			base: null,
+			base: base,
 			interfaces: [],
 			fields: [],
 			methods: []
 		};
 
-	/** A build that keeps no running objects: its ids are a fresh build's, whatever the session numbered before. */
+	static final ALL:String->Bool = _ -> true;
+
+	/**
+	 * A build that keeps no running objects: its ids are a fresh build's, in preorder of the class tree, so a class's subclasses have the
+	 * ids after it.
+	 */
 	static function numbered():Void {
-		var first = IrClassIds.numberClasses(null, [object("Gamma"), object("Alpha"), object("Point", true)]);
-		expect(first.ids.get("Alpha") == 0 && first.ids.get("Gamma") == 1 && first.ids.get("String") == 2
-			&& !first.ids.exists("Point") && first.next == 3,
-			"classes and the built-in ones are numbered by name, values take none");
-		expect(IrClassIds.numberClasses(first, [object("Alpha"), object("Gamma")]) == first,
-			"the same classes keep last build's numbering, without a new one");
-		var added = IrClassIds.numberClasses(first, [object("Gamma"), object("Alpha"), object("Beta")]),
-			fresh = IrClassIds.numberClasses(null, [object("Beta"), object("Alpha"), object("Gamma")]);
-		for (name in ["String", "Alpha", "Beta", "Gamma"])
-			expect(added.ids.get(name) == fresh.ids.get(name), "a class added warm gives the ids a fresh build gives");
-		var removed = IrClassIds.numberClasses(added, [object("Gamma")]);
-		expect(removed.ids.get("Gamma") == 0 && removed.ids.get("String") == 1 && removed.next == 2
-			&& !removed.ids.exists("Alpha"),
-			"a removed class leaves no hole");
-		var live = IrClassIds.assign(IrClassIds.assign(null, ["String", "Gamma"]), ["String", "Gamma", "Alpha"]);
-		expect(IrClassIds.numberClasses(live, [object("Gamma"), object("Alpha")]).ids.get("Alpha") == 0,
+		var tree = [
+			object("Zeta"),
+			object("Dog", "Animal"),
+			object("Animal"),
+			object("Cat", "Animal"),
+			object("Point", null, true)
+		],
+			first = IrClassIds.numberClasses(null, tree, ALL);
+		expect(first.ids.get("Animal") == 0 && first.ids.get("Cat") == 1 && first.ids.get("Dog") == 2
+			&& first.ids.get("String") == 3 && first.ids.get("Zeta") == 4 && !first.ids.exists("Point")
+			&& first.next == 5,
+			"classes are numbered in preorder of the tree, roots and subclasses by name, values take none");
+		expect(IrClassIds.numberClasses(first, tree, ALL) == first,
+			"the same tree keeps last build's numbering, without a new one");
+		var moved = [object("Zeta", "Animal"), object("Dog", "Animal"), object("Animal"), object("Cat", "Animal")];
+		expect(IrClassIds.numberClasses(first, moved, ALL).ids.get("Zeta") == 3,
+			"a class given another base is numbered again, under its new base");
+		// A base no code creates takes no id, and its created subclasses still follow one another.
+		var created = IrClassIds.numberClasses(null, tree, name -> name != "Animal");
+		expect(!created.ids.exists("Animal") && created.ids.get("Cat") == 0 && created.ids.get("Dog") == 1
+			&& created.ids.get("String") == 2, "an uncreated base leaves its subclasses one range");
+		expect(IrClassIds.numberClasses(first, tree, name -> name != "Animal").ids.get("Cat") == 0,
+			"a class no longer created is numbered again");
+		var live = IrClassIds.assign(IrClassIds.assign(null, ["String", "Zeta"]), ["String", "Zeta", "Animal"]);
+		expect(IrClassIds.numberClasses(live, [object("Zeta"), object("Animal")], ALL).ids.get("Animal") == 0,
 			"a live session's ids are numbered again, never kept");
 	}
 
@@ -89,7 +103,7 @@ class ClassIdMain {
 			}
 		];
 		program.functions = [builder.finish("main", I32, Ordinary)];
-		program.classIds = {ids: ["Widget" => 7], next: 8, byName: false};
+		program.classIds = {ids: ["Widget" => 7], next: 8, ofProgram: false, parents: null};
 		return program;
 	}
 

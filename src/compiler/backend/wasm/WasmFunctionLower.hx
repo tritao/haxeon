@@ -1822,6 +1822,11 @@ class WasmFunctionLower {
 					emit(body, [Unreachable]);
 					return;
 				}
+				if (name.name == compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID) {
+					emit(body,
+						model.objectClassId(requiredLocal(values, arguments[0].id), requiredLocal(values, output.id)));
+					return;
+				}
 				if (name.name == compiler.ir.analysis.IrExactTypeFacts.TEST) {
 					emit(body, model.exactTypeTest(requiredLocal(values, arguments[0].id),
 						requiredLocal(values, arguments[1].id), requiredLocal(values, output.id)));

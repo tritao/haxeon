@@ -39,8 +39,10 @@ class IrPipelineContext {
 	/** The roots of the early prune: the entry function, the static initializers and the exported functions. */
 	public var pruneRoots:Array<String> = [];
 
-	// Target lowering (`IrPipeline.target`).
+	/** Whether the build is a live session's, which patches and reloads a running program (assembly and target lowering). */
 	public var livePatching:Bool = false;
+
+	// Target lowering (`IrPipeline.target`).
 	public var developmentMetadata:Bool = false;
 
 	/** The build's sources, for what reports positions in them (`SourceAnchors`). */

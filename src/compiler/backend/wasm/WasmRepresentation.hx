@@ -111,6 +111,12 @@ interface WasmModelRepresentation {
 	 */
 	public function exactTypeTest(valueLocal:Int, typeLocal:Int, outputLocal:Int):Array<WasmInstruction>;
 
+	/**
+	 * `IrClassTypeTests.CLASS_ID`: the class id of the value `valueLocal` holds when it is an object of a class, its type id less
+	 * `WasmTypeIdPlan.CLASS_BASE`; -1 for null and any other value, whose type id is outside the classes' range.
+	 */
+	public function objectClassId(valueLocal:Int, outputLocal:Int):Array<WasmInstruction>;
+
 	/** Dynamic equality against a constant null, stored to `outputLocal`, or null for the general equality. */
 	public function nullEquality(otherLocal:Int, outputLocal:Int):Null<Array<WasmInstruction>>;
 

@@ -2795,8 +2795,7 @@ class FrontendCompilation {
 				build.enums, build.staticFields,
 				build.initializers, entryPoint, irCNatives, build.reflectable,
 				context.state.inlineCache, context.valueArrayTarget(),
-				context.exportedFunctions(), context.isWasmTarget() || !context.livePatching,
-				!context.isWasmTarget(), context.livePatching && !context.isWasmTarget(),
+				context.exportedFunctions(), context.livePatching ? Live : Plain,
 				[for (object in objects) {
 					if (object.isValue && object.nativeLayout != null) {
 						var canonical = canonicalObjects.get(object.name);

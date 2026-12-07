@@ -556,6 +556,10 @@ class IrInterpreter {
 			case "__dynamic_object_type_id":
 				(arguments[0] is InterpObject)
 					? IrTypeIdentity.id(Obj(cast(arguments[0], InterpObject).type)) : 0;
+			// The class id of an object of a numbered class, -1 for any other value.
+			case compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID:
+				(arguments[0] is InterpObject)
+					? program.classIds.ids.get(cast(arguments[0], InterpObject).type) ?? -1 : -1;
 			case IrExactTypeFacts.TEST:
 				var reference:InterpTypeRef = cast arguments[1],
 					input:Dynamic = arguments[0];

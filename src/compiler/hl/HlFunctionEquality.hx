@@ -97,6 +97,12 @@ class HlFunctionEquality {
 						&& source == otherSource;
 					default: false;
 				}
+			case GetTID(destination, source):
+				switch b {
+					case GetTID(otherDestination, otherSource): destination == otherDestination
+						&& source == otherSource;
+					default: false;
+				}
 			case ToDyn(destination, source):
 				switch b {
 					case ToDyn(otherDestination, otherSource): destination == otherDestination && source == otherSource;

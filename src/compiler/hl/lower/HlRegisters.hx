@@ -23,7 +23,7 @@ class HlRegisters {
 				use(destination, true);
 			case LoadType(destination, _):
 				use(destination, true);
-			case ToDyn(destination, source), GetType(destination, source):
+			case ToDyn(destination, source), GetType(destination, source), GetTID(destination, source):
 				use(source, false);
 				use(destination, true);
 			case ToSFloat(destination, source), ToUFloat(destination, source):
@@ -251,6 +251,7 @@ class HlRegisters {
 			case LoadType(destination, type): LoadType(rename(destination), type);
 			case ToDyn(destination, source): ToDyn(rename(destination), rename(source));
 			case GetType(destination, source): GetType(rename(destination), rename(source));
+			case GetTID(destination, source): GetTID(rename(destination), rename(source));
 			case ToSFloat(destination, source): ToSFloat(rename(destination), rename(source));
 			case ToUFloat(destination, source): ToUFloat(rename(destination), rename(source));
 			case UnsignedDiv(destination, left, right): UnsignedDiv(rename(destination), rename(left), rename(right));

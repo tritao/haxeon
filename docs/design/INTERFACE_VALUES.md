@@ -133,6 +133,39 @@ cores), so read the ratios, not the digits. HashLink, Haxeon plain build.
 - Interface boxes of structs (`$value-interface-box:<Value>`) are created after the prune today; the entry for a boxed struct is generated with
   them. This is the second prerequisite already listed for on-demand helpers.
 
+## Type tests through class ids
+
+`x is C`, `x is I`, `Std.isOfType` with a type the program names, the checked casts (`IrCheckedDynamicCasts`) and `catch (e:C)` asked the
+runtime: HashLink walks the super chain (`hl_safe_cast`) or scans the object's unnamed fields for the interface's cache
+(`realtime_implements`), Wasm runs its reflective test (`__std_is_of_type`). Measured on HashLink (10M tests over 8 classes, a loop that
+reads an array of Dynamic): 13.3-16.2 ns a test against 7.5 ns for the loop with a null check, and 7.5 ns for the loop reading the class
+id.
+
+What the `class-type-tests` stage (`IrClassTypeTests`) does, for a test whose type is a constant the program declares as a class (not a
+value, not `String`) or an interface (not a value capability):
+
+- **Class ids number the class tree in preorder** in a build that keeps no running objects (`IrClassIds.numberClasses`): roots and the
+  subclasses of each class by name, a class no code creates taking no id. The classes under a class then have the ids after it. Still a
+  function of the program, so a warm build equals a fresh one.
+- **Each test calls a helper made per runtime test and type** (`$type-test:<test>:class:<C>`): the value's class id (`__object_class_id`),
+  then a binary search over the ranges the type covers: a class's subclasses (one range), an interface's implementors (through a base or
+  an extending interface), one class for an exact test.
+- **A value with no id takes the runtime's test.** `__object_class_id` is -1 for null, numbers, strings, enums, closures and objects of a
+  class the build numbered none for (made by reflection); the helper then calls the test it replaced. Every answer is the runtime's.
+- **The id read is inline.** HashLink: `OGetType` and `OGetTID`, then the JIT-inlined `std.class_id` for an object, the runtime's
+  `__object_class_id` for an interface value (it unwraps the virtual). Wasm32: null and the tag bit, then the type id in the classes'
+  range. Wasm GC: `ref.test` of the object root, then the same range. HL/C: the same reads as C.
+- **A live HashLink session keeps the runtime's test.** It hands a reloaded program the objects it kept, whose ids an earlier build gave:
+  the same id can name another class there (`NominalInterfacePatchMain`). A Wasm patch keeps every live type's id
+  (`WasmTypeIdPlan.compatibleWith`), so Wasm uses the helpers in every build. So does a test of a type value only known at run time.
+
+Measured after (same loop): `is Base` 10.1 ns, an exact test 10.9 ns, an interface with 4 interleaved implementors 11.2 ns, an interface
+nobody implements 9.7 ns. The self-compile runs about 0.06% more instructions for the stage.
+
+Interface step 2 is not made unnecessary by this: compiled code in a build that is not live no longer reads the interface cache fields,
+but the runtime's test still does (live sessions, runtime type values, reflection), so removing them still needs each class's interfaces
+in the HashLink type metadata.
+
 ## Plan
 
 0. Done: the call-cost benchmark (HashLink), the dispatch options at 1, 4, 32 and 128 implementors (above). To repeat on a quiet machine.

@@ -109,6 +109,9 @@ enum HlInstruction {
 
 	/** OGetType: the runtime type of the object or dynamic in `source` (`void` for null). */
 	GetType(destination:Int, source:Int);
+
+	/** OGetTID: the kind of the runtime type in `source` (`hl_type.kind`), an Int. */
+	GetTID(destination:Int, source:Int);
 	ToSFloat(destination:Int, source:Int);
 	ToInt(destination:Int, source:Int);
 	SafeCast(destination:Int, source:Int);

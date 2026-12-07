@@ -211,6 +211,33 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		];
 	}
 
+	public function objectClassId(valueLocal:Int, outputLocal:Int):Array<WasmInstruction> {
+		var root = plan.objectRootTypeIndex;
+		if (root < 0)
+			return [I32Const(-1), LocalSet(outputLocal)];
+		return [
+			I32Const(-1),
+			LocalSet(outputLocal),
+			LocalGet(valueLocal),
+			RefTest({nullable: false, heap: Type(root)}),
+			If(null),
+			LocalGet(valueLocal),
+			RefCast({nullable: false, heap: Type(root)}),
+			StructGet(root, 0),
+			I32Const(compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE),
+			I32Sub,
+			LocalTee(outputLocal),
+			I32Const(plan.runtimeTypeIds.classHashes.length),
+			I32LtU,
+			I32Eqz,
+			If(null),
+			I32Const(-1),
+			LocalSet(outputLocal),
+			End,
+			End
+		];
+	}
+
 	public function referenceIdentity(argumentLocals:Array<Int>, outputLocal:Int):Array<WasmInstruction> {
 		var result:Array<WasmInstruction> = [];
 		for (local in argumentLocals) {

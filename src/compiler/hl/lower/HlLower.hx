@@ -467,8 +467,9 @@ class HlLower {
 			}, changed);
 		}
 		// Every interface dispatch entry may read class ids, also one that has a single class to call today: a live edit that adds a
-		// second then needs no new native, which would take a reload.
-		if (Lambda.exists(program.functions,
+		// second then needs no new native, which would take a reload. The type tests' guarded read reads them too (`ObjectClassId`).
+		if (byName.exists(compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID)
+			|| Lambda.exists(program.functions,
 			fn -> compiler.ir.passes.objects.IrInterfaceDispatch.isEntryOrAbi(fn.name)))
 			addNative(runtimeNatives, byName, {
 				name: HlLoweringDecisions.CLASS_ID,
@@ -2124,6 +2125,27 @@ class HlLower {
 			case ReferenceIdentity:
 				var pointers = identityPointers(row, instructions, registers, registerTypes);
 				lowerEqualityBool(pointers[0], pointers[1], output, instructions, registers, registerTypes);
+			case ObjectClassId:
+				// An object's class id is two loads the JIT inlines (`std.class_id`); an interface value's is its object's, which the
+				// runtime's `__object_class_id` unwraps; any other value (null reads as `void`) has none.
+				var value = requireRegister(body.operand(row, 0), registers),
+					result = defineRegister(output, registers, registerTypes),
+					type = temporaryRegister(IrType.TypeRef, registerTypes),
+					kind = temporaryRegister(IrType.I32, registerTypes),
+					notObject = freshLabel(),
+					done = freshLabel();
+				instructions.push(HlInstruction.LoadInt(result, internInt(-1)));
+				instructions.push(HlInstruction.GetType(type, value));
+				instructions.push(HlInstruction.GetTID(kind, type));
+				instructions.push(HlInstruction.JumpNotEqual(kind,
+					constantRegister(HlLoweringDecisions.KIND_OBJECT, instructions, registerTypes), notObject));
+				instructions.push(HlInstruction.Call1(result, requireFunction(HlLoweringDecisions.CLASS_ID), value));
+				instructions.push(HlInstruction.Jump(done));
+				instructions.push(HlInstruction.Label(notObject));
+				instructions.push(HlInstruction.JumpNotEqual(kind,
+					constantRegister(HlLoweringDecisions.KIND_VIRTUAL, instructions, registerTypes), done));
+				instructions.push(HlInstruction.Call1(result, requireFunction(functionName), value));
+				instructions.push(HlInstruction.Label(done));
 			case ExactTypeTest:
 				// A plain object of exactly the class: its type pointer equals the class's. Null reads as `void`, a virtual as its own
 				// virtual type and a boxed value as its scalar type, so none of them matches an object class.
