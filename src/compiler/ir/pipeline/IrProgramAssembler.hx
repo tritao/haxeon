@@ -878,6 +878,7 @@ class IrProgramAssembler {
 			needsExactTypeTestRuntime = false,
 			needsObjectExactTypeTest = false,
 			needsDynamicEquality = false,
+			needsMapWalk = false,
 			needsSizedBoxes = false,
 			needsDynamicObjectTypeId = false,
 			mapRuntimeNames:Map<String, Bool> = [];
@@ -912,6 +913,8 @@ class IrProgramAssembler {
 				needsClosureTypeTestRuntime = true;
 			if (flags & IrRuntimeNeeds.DYNAMIC_EQUALITY != 0)
 				needsDynamicEquality = true;
+			if (flags & IrRuntimeNeeds.MAP_WALK != 0)
+				needsMapWalk = true;
 			if (flags & IrRuntimeNeeds.SIZED_BOX != 0)
 				needsSizedBoxes = true;
 			if (flags & IrRuntimeNeeds.DYNAMIC_OBJECT_TYPE_ID != 0)
@@ -966,6 +969,23 @@ class IrProgramAssembler {
 			arguments: [I32],
 			result: Void
 		});
+		// A loop over a map whose entries moved translates its position and end through its walk record (ADR 0029).
+		if (needsMapWalk && !hasNative(natives, RuntimeType.WALK_TRANSLATE)) {
+			program.natives.push({
+				name: RuntimeType.WALK_TRANSLATE,
+				library: "haxeon_runtime",
+				symbol: RuntimeType.WALK_TRANSLATE,
+				arguments: [Abstract(RuntimeType.MAP_WALK), I32],
+				result: I32
+			});
+			program.natives.push({
+				name: RuntimeType.WALK_SUCCESSOR,
+				library: "haxeon_runtime",
+				symbol: RuntimeType.WALK_SUCCESSOR,
+				arguments: [Abstract(RuntimeType.MAP_WALK)],
+				result: Abstract(RuntimeType.MAP_WALK)
+			});
+		}
 		if (needsUnreachable && !hasNative(natives, "__unreachable"))
 			program.natives.push({
 				name: "__unreachable",
@@ -1101,7 +1121,15 @@ class IrProgramAssembler {
 				arguments: [mapType, keyIrType],
 				result: Bool
 			});
-			if (RuntimeType.hasScalarValues(mapName)) {
+			// The value at an entry's position: one `index` found, or one a walk's `next` gave.
+			program.natives.push({
+				name: '__${mapName}_value',
+				library: "haxeon_runtime",
+				symbol: '__${mapName}_value',
+				arguments: [mapType, I32],
+				result: valueIrType
+			});
+			if (RuntimeType.hasScalarValues(mapName))
 				program.natives.push({
 					name: '__${mapName}_index',
 					library: "haxeon_runtime",
@@ -1109,14 +1137,7 @@ class IrProgramAssembler {
 					arguments: [mapType, keyIrType],
 					result: I32
 				});
-				program.natives.push({
-					name: '__${mapName}_value',
-					library: "haxeon_runtime",
-					symbol: '__${mapName}_value',
-					arguments: [mapType, I32],
-					result: valueIrType
-				});
-			} else
+			else
 				program.natives.push({
 					name: '__${mapName}_get',
 					library: "haxeon_runtime",
@@ -1165,6 +1186,36 @@ class IrProgramAssembler {
 				symbol: '__${mapName}_size',
 				arguments: [mapType],
 				result: I32
+			});
+			// A loop's walk over the entries in place: the walk record and the end once, then each next position and the key
+			// there.
+			program.natives.push({
+				name: '__${mapName}_walk',
+				library: "haxeon_runtime",
+				symbol: '__${mapName}_walk',
+				arguments: [mapType],
+				result: Abstract(RuntimeType.MAP_WALK)
+			});
+			program.natives.push({
+				name: '__${mapName}_end',
+				library: "haxeon_runtime",
+				symbol: '__${mapName}_end',
+				arguments: [mapType],
+				result: I32
+			});
+			program.natives.push({
+				name: '__${mapName}_next',
+				library: "haxeon_runtime",
+				symbol: '__${mapName}_next',
+				arguments: [mapType, Abstract(RuntimeType.MAP_WALK), I32, I32],
+				result: I32
+			});
+			program.natives.push({
+				name: '__${mapName}_key',
+				library: "haxeon_runtime",
+				symbol: '__${mapName}_key',
+				arguments: [mapType, I32],
+				result: keyIrType
 			});
 		}
 		if (needsStringRuntime)
@@ -1464,6 +1515,7 @@ class IrRuntimeNeeds {
 	public static inline final UNREACHABLE = 16384;
 	public static inline final C_NATIVES = 32768;
 	public static inline final SIZED_BOX = 65536;
+	public static inline final MAP_WALK = 131072;
 
 	public var flags(default, null) = 0;
 	public final fastPaths:Array<String> = [];
@@ -1525,6 +1577,8 @@ class IrRuntimeNeeds {
 							flags |= CLOSURE_TYPE_TEST;
 						if (name == "__dynamic_equal")
 							flags |= DYNAMIC_EQUALITY;
+						if (name == RuntimeType.WALK_TRANSLATE || name == RuntimeType.WALK_SUCCESSOR)
+							flags |= MAP_WALK;
 						if (name == "__dynamic_object_type_id")
 							flags |= DYNAMIC_OBJECT_TYPE_ID;
 						if (name == "__std_is_exact_type")

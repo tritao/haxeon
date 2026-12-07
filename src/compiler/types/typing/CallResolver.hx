@@ -3090,10 +3090,11 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			function isReferenceIdentityType(type:CompilerType):Bool
 				return switch type {
 					case TAnonymous(_, _), TDynamic, TTypeParameter(_,
-						_), TString, TBytes, THlBytes, TArray(_), TIterator(_), TMap(_, _),
+						_), TString, TBytes, THlBytes, TArray(_), TIterator(_), TMap(_, _), TNativeAbstract(_),
 						TInstance(NominalKind.Interface, _, _): true;
 					case TInstance(NominalKind.Class, _, _): !session.relations.isStruct(type);
 					case TNullable(inner): isReferenceIdentityType(inner);
+					case TAbstract(_, _, representation): isReferenceIdentityType(representation);
 					default: false;
 				};
 			if (!isReferenceIdentityType(left.type))
@@ -3101,6 +3102,23 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 					'Reference identity requires a managed object reference, got "${compiler.semantic.SemanticSignature.display(left.type)}"',
 					span);
 			return new TypedExpression(TCall("__reference_equal", [left, right]), TBool, span);
+		}
+		if (name == "__array_clear_slot") {
+			if (!span.file.isStandardLibrarySource)
+				fail(DiagnosticCode.CONFORMANCE, '"__array_clear_slot" is a stdlib-only primitive', span);
+			if (arguments.length != 2)
+				fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 2 arguments, got ${arguments.length}', span);
+			var array = typeExpressionValue(arguments[0], scope);
+			if (!(switch array.type {
+				case TArray(_): true;
+				default: false;
+			}))
+				fail(DiagnosticCode.CONFORMANCE,
+				'"__array_clear_slot" clears an array element, got "${compiler.semantic.SemanticSignature.display(array.type)}"',
+				span);
+			var index = bodyTyper.coerce(typeExpressionValue(arguments[1], scope), TInt, "array index",
+				DiagnosticCode.ASSIGNMENT_OR_BINDING);
+			return new TypedExpression(TCall("__array_clear_slot", [array, index]), TVoid, span);
 		}
 		if (name == "$value.place") {
 			if (arguments.length != 1)
@@ -3834,6 +3852,52 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		return new TypedExpression(TCall("__iterator_new", [values]), TIterator(element), span);
 	}
 
+	/**
+	 * The map a loop or comprehension over `iterable` walks in place (ADR 0029), with what it binds, or null. A loop over
+	 * a map binds each value, or each key and value when it names both; one over `map.keys()` binds the keys, and one over
+	 * `map.values()` or `map.iterator()` the values.
+	 */
+	public static function mapLoopSource(iterable:TypedExpression, valueName:Null<String>):Null<MapLoopSource> {
+		switch iterable.type {
+			case TMap(_, _): return {map: iterable, bindsKey: valueName != null, bindsValue: true};
+			default:
+		}
+		if (valueName != null)
+			return null;
+		var projection = switch iterable.expression {
+			case TCall("__iterator_new", [source]): switch source.expression {
+					case TToDynamic(inner): inner;
+					default: source;
+				}
+			default: null;
+		};
+		return projection == null ? null : switch projection.expression {
+			case TCollectionCall(map, operation = "keys" | "values", []) if (map.type.match(TMap(_, _))): {
+				map: map,
+				bindsKey: operation == "keys",
+				bindsValue: operation == "values"
+			};
+			default: null;
+		};
+	}
+
+	/**
+	 * What a loop over `iterable` reads. An iteration parameter that a specialized body holds as a map is read as a copy of
+	 * the values, which the `iterator()` an unspecialized body calls gives: only a loop over a map itself walks it.
+	 */
+	public static function iterationParameterSource(iterable:TypedExpression, scope:Scope):TypedExpression {
+		var value = switch iterable.type {
+			case TMap(_, value): value;
+			default: return iterable;
+		};
+		var binding = switch iterable.expression {
+			case TLocal(identity): scope.typedBinding(identity);
+			default: null;
+		};
+		return binding != null && binding.iterationParameter ? new TypedExpression(TCollectionCall(iterable,
+			"valueArray", []), TArray(value), iterable.span) : iterable;
+	}
+
 	public static function mapKeyIteratorSource(value:TypedExpression):Null<TypedExpression>
 		return switch value.expression {
 			case TCollectionCall(map, "keys", []): map;
@@ -3933,6 +3997,11 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		"keys" => (resolver, call, key, value) -> resolver.iterator(new TypedExpression(TCollectionCall(call.receiver,
 		"keys", []), TArray(key), call.span), key, call.span),
 		"values" => (resolver, call, key, value) -> resolver.mapValues(call, value),
+		"keyArray" => (resolver, call, key,
+		value) -> new TypedExpression(TCollectionCall(call.receiver, "keyArray", []),
+		TArray(key), call.span),
+		"valueArray" => (resolver, call, key, value) -> new TypedExpression(TCollectionCall(call.receiver,
+		"valueArray", []), TArray(value), call.span),
 		"iterator" => (resolver, call, key, value) -> resolver.mapValues(call, value),
 		"copy" => (resolver, call, key, value) -> new TypedExpression(TCollectionCall(call.receiver, "copy", []),
 		call.receiver.type, call.span),
@@ -4455,4 +4524,11 @@ typedef BuiltinCall = {
 
 	final span:SourceSpan;
 	final scope:Scope;
+}
+
+/** A map a loop walks, and whether the loop binds its keys, its values, or both. */
+typedef MapLoopSource = {
+	final map:TypedExpression;
+	final bindsKey:Bool;
+	final bindsValue:Bool;
 }

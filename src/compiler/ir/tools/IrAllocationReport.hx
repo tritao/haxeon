@@ -1,5 +1,7 @@
 package compiler.ir.tools;
 
+import compiler.runtime.RuntimeType;
+
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
@@ -106,7 +108,16 @@ class IrAllocationReport {
 				// `value`; its `get`, kept for bytecode built before them, boxes the value.
 				case "get" if (map.matched(2) == "ref" || map.matched(2) == "bytes"): null;
 				case "get": {kind: Alloc, what: name + " (boxes the value)"};
-				case "exists", "remove", "clear", "size", "index", "value": null;
+				// A loop's walk takes the map's record the first time any loop reaches the map, then reads in place.
+				case "walk": {kind: Grow, what: name + " (the map's walk record, once)"};
+				case "exists", "remove", "clear", "size", "index", "value", "end", "next", "key": null;
+				default: {kind: Unknown, what: name};
+			};
+		var walk = RuntimeType.walkOperation(name);
+		if (walk != null)
+			return switch walk {
+				case "new", "moved", "cleared": {kind: Alloc, what: name};
+				case "drop", "translate", "successor": null;
 				default: {kind: Unknown, what: name};
 			};
 		if (StringTools.startsWith(body, "array_")) {

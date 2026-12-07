@@ -20,14 +20,25 @@ class MapMethods {
 	/** `map.remove(key)`: removes `key` and its value, and gives whether there was one. */
 	public static extern function remove<K, V>(map:Map<K, V>, key:K):Bool;
 
-	/** `map.keys()`: the keys, as they are when it is called. */
+	/**
+		`map.keys()`: the keys, in the order they were added. A `for` loop over it walks the map's entries where they are,
+		as a loop over the map does: its body may change the map, a key it removes before the loop reaches it is skipped, a
+		key it adds is not visited, and a clear ends the loop. Kept as a value, it gives the keys as they are when it is
+		called.
+	**/
 	public static extern function keys<K, V>(map:Map<K, V>):Iterator<K>;
 
-	/** `map.values()`: the values, in the order `keys()` gives their keys. */
+	/** `map.values()`: the values, in the order `keys()` gives their keys; a `for` loop over it walks the map. */
 	public static extern function values<K, V>(map:Map<K, V>):Iterator<V>;
 
 	/** `map.iterator()`: `values()`, which `for (value in map)` walks. */
 	public static extern function iterator<K, V>(map:Map<K, V>):Iterator<V>;
+
+	/** `map.keyArray()`: a new array of the keys, in order: a snapshot that later changes to the map do not touch. */
+	public static extern function keyArray<K, V>(map:Map<K, V>):Array<K>;
+
+	/** `map.valueArray()`: a new array of the values, in the order `keyArray()` gives their keys. */
+	public static extern function valueArray<K, V>(map:Map<K, V>):Array<V>;
 
 	/** `map.copy()`: a new map of the same entries. */
 	public static extern function copy<K, V>(map:Map<K, V>):Map<K, V>;

@@ -1,6 +1,7 @@
 package haxe.ds;
 
 import runtime.ValueText;
+import std.collections.MapWalkRecord;
 
 #if !wasm
 @:hlNative("std", "hoalloc")
@@ -30,21 +31,41 @@ internal extern function objectMapClear(map:hl.Abstract<"hl_obj_map">):Void;
 @:hlNative("std", "hosize")
 internal extern function objectMapSize(map:hl.Abstract<"hl_obj_map">):Int;
 
+@:hlNative("std", "howalk")
+internal extern function objectMapWalk(map:hl.Abstract<"hl_obj_map">):MapWalkRecord;
+
+@:hlNative("std", "hoend")
+internal extern function objectMapEnd(map:hl.Abstract<"hl_obj_map">):Int;
+
+@:hlNative("std", "honext")
+internal extern function objectMapNext(map:hl.Abstract<"hl_obj_map">, record:MapWalkRecord, from:Int, end:Int):Int;
+
+@:hlNative("std", "hokey")
+internal extern function objectMapKey(map:hl.Abstract<"hl_obj_map">, position:Int):Dynamic;
+
+@:hlNative("std", "hovalue")
+internal extern function objectMapValue(map:hl.Abstract<"hl_obj_map">, position:Int):Dynamic;
+
 #end
 
 /** A map whose keys are objects, compared by identity: two equal objects are two keys. `Map` with an object key type is one. */
 class ObjectMap<K, V> {
 	#if wasm
-	// Wasm references have no stable identity hash.
+	// Wasm references have no stable identity hash. A removed entry stays in place, cleared, as a tombstone until an
+	// insertion compacts the entries, so removal never moves an entry; a compaction or a clear during a loop is recorded
+	// in the loop's walk record.
 	final keyStorage:Array<K> = [];
 	final valueStorage:Array<V> = [];
+	final live:Array<Bool> = [];
+	var count = 0;
+	var walk:Null<MapWalkRecord> = null;
 
 	/** An empty map. */
 	public function new() {}
 
 	function indexOf(key:K):Int {
 		for (index in 0...keyStorage.length)
-			if (__reference_equal(keyStorage[index], key))
+			if (live[index] && __reference_equal(keyStorage[index], key))
 				return index;
 		return -1;
 	}
@@ -52,11 +73,30 @@ class ObjectMap<K, V> {
 	/** Maps `key` to `value`, replacing what it mapped to. */
 	public function set(key:K, value:V):Void {
 		var index = indexOf(key);
-		if (index < 0) {
-			keyStorage.push(key);
-			valueStorage.push(value);
-		} else
+		if (index >= 0) {
 			valueStorage[index] = value;
+			return;
+		}
+		if (keyStorage.length - count > count) {
+			var kept = 0, dropped = 0, current = walk;
+			if (current != null)
+				walk = current.moved(keyStorage.length - count);
+			for (entry in 0...keyStorage.length)
+				if (live[entry]) {
+					keyStorage[kept] = keyStorage[entry];
+					valueStorage[kept] = valueStorage[entry];
+					live[kept] = true;
+					kept++;
+				} else if (current != null)
+					current.drop(dropped++, entry);
+			keyStorage.resize(kept);
+			valueStorage.resize(kept);
+			live.resize(kept);
+		}
+		keyStorage.push(key);
+		valueStorage.push(value);
+		live.push(true);
+		count++;
 	}
 
 	/** What `key` maps to, or null when it maps to nothing. */
@@ -71,35 +111,77 @@ class ObjectMap<K, V> {
 
 	/** The keys, in a new array. */
 	@:noCompletion public function keyArray():Array<K>
-		return keyStorage.copy();
+		return [for (index in 0...keyStorage.length) if (live[index]) keyStorage[index]];
 
 	/** The values, in a new array, in the order of `keyArray`. */
 	@:noCompletion public function valueArray():Array<V>
-		return valueStorage.copy();
+		return [for (index in 0...valueStorage.length) if (live[index]) valueStorage[index]];
 
 	/** Removes every key. */
 	public function clear():Void {
 		keyStorage.resize(0);
 		valueStorage.resize(0);
+		live.resize(0);
+		count = 0;
+		var current = walk;
+		if (current != null)
+			walk = current.cleared();
 	}
 
 	/** How many keys the map has. */
 	@:noCompletion public function size():Int
-		return keyStorage.length;
+		return count;
 
 	/** The map as `[key => value, ...]`. */
 	public function toString():String
-		return ValueText.ofEntries(keyStorage.copy().iterator(), valueStorage.copy().iterator());
+		return ValueText.ofEntries(keyArray().iterator(), valueArray().iterator());
 
 	/** Removes `key`. Returns whether it mapped to a value. */
 	public function remove(key:K):Bool {
 		var index = indexOf(key);
 		if (index < 0)
 			return false;
-		keyStorage.splice(index, 1);
-		valueStorage.splice(index, 1);
+		live[index] = false;
+		__array_clear_slot(keyStorage, index);
+		__array_clear_slot(valueStorage, index);
+		count--;
 		return true;
 	}
+
+	/** The record a loop's walk over the entries starts from (`MapWalkRecord`). */
+	@:noCompletion public function walkRecord():MapWalkRecord {
+		var current = walk ?? MapWalkRecord.create();
+		walk = current;
+		return current;
+	}
+
+	/** The end of the entries a loop's walk visits: keys added after it are not visited. */
+	@:noCompletion public function walkEnd():Int
+		return live.length;
+
+	/**
+	 * The first live entry position from `from` up to `end`: -1 when none is left, -2 when the map moved its entries
+	 * since the walk took `record`.
+	 */
+	@:noCompletion public function walkNext(record:MapWalkRecord, from:Int, end:Int):Int {
+		if (!__reference_equal(record, walk))
+			return -2;
+		while (from < end) {
+			if (live[from])
+				return from;
+			from++;
+		}
+		return -1;
+	}
+
+
+	/** The key at a position `walkNext` gave. */
+	@:noCompletion public function walkKey(position:Int):K
+		return keyStorage[position];
+
+	/** The value at a position `walkNext` gave. */
+	@:noCompletion public function walkValue(position:Int):V
+		return valueStorage[position];
 	#else
 	final handle:hl.Abstract<"hl_obj_map">;
 
@@ -142,6 +224,29 @@ class ObjectMap<K, V> {
 	/** Removes `key`. Returns whether it mapped to a value. */
 	public function remove(key:K):Bool
 		return objectMapRemove(handle, key);
+
+	/** The record a loop's walk over the entries starts from (the VM's, in maps.c). */
+	@:noCompletion public function walkRecord():MapWalkRecord
+		return objectMapWalk(handle);
+
+	/** The end of the entries a loop's walk visits: keys added after it are not visited. */
+	@:noCompletion public function walkEnd():Int
+		return objectMapEnd(handle);
+
+	/**
+	 * The first live entry position from `from` up to `end`: -1 when none is left, -2 when the map moved its entries
+	 * since the walk took `record`.
+	 */
+	@:noCompletion public function walkNext(record:MapWalkRecord, from:Int, end:Int):Int
+		return objectMapNext(handle, record, from, end);
+
+	/** The key at a position `walkNext` gave. */
+	@:noCompletion public function walkKey(position:Int):K
+		return cast objectMapKey(handle, position);
+
+	/** The value at a position `walkNext` gave. */
+	@:noCompletion public function walkValue(position:Int):V
+		return cast objectMapValue(handle, position);
 	#end
 
 	/** The keys, as they were when it was called. */

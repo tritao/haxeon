@@ -3245,6 +3245,7 @@ class WasmLinearRuntime {
 			throw new InternalError("Dynamic map text needs __string_concat and __std_string");
 		var result = builder.local("mapResult", I32),
 			index = builder.local("mapIndex", I32),
+			shown = builder.local("mapShown", I32),
 			entry = builder.local("mapEntry", I32);
 		function append(part:WasmFunctionBuilder->Void):Void {
 			builder.localGet(result);
@@ -3258,7 +3259,8 @@ class WasmLinearRuntime {
 			var keyType = WasmLinearMaps.keyTypeOf(mapName),
 				valueType = WasmLinearMaps.valueTypeOf(mapName),
 				entrySize = WasmLinearMaps.entrySizeOf(valueType),
-				valueOffset = WasmLinearMaps.valueOffsetOf(valueType);
+				valueOffset = WasmLinearMaps.valueOffsetOf(valueType),
+				liveOffset = WasmLinearMaps.liveOffsetOf(valueType);
 			builder.localGet(value);
 			builder.emit(I32Load(0));
 			builder.i32Const(module.runtimeTypeId(Abstract(mapName)));
@@ -3268,51 +3270,60 @@ class WasmLinearRuntime {
 				builder.localSet(result);
 				builder.i32Const(0);
 				builder.localSet(index);
+				builder.i32Const(0);
+				builder.localSet(shown);
 				builder.block(builder -> {
 					builder.loop(builder -> {
 						builder.localGet(index);
 						builder.localGet(value);
-						builder.emit(I32Load(WasmLayout.MAP_COUNT_OFFSET));
+						builder.emit(I32Load(WasmLayout.MAP_USED_OFFSET));
 						builder.emit(I32LtS);
 						builder.emit(I32Eqz);
 						builder.emit(BrIf(1));
-						builder.localGet(index);
-						builder.if_(builder -> append(constant(", ")));
 						builder.localGet(value);
 						builder.emit(I32Load(WasmLayout.MAP_ENTRIES_OFFSET));
 						builder.localGet(index);
 						builder.i32Const(entrySize);
 						builder.emit(I32Mul);
 						builder.i32Add();
-						builder.localSet(entry);
-						append(builder -> {
-							builder.localGet(entry);
-							builder.emit(I32Load(0));
-							switch keyType {
-								case Bytes:
-								default: builder.call(builder.functionRef(integerString));
-							}
-						});
-						append(constant(" => "));
-						append(builder -> {
-							builder.localGet(entry);
-							builder.emit(WasmLinearMaps.loadValue(valueType, valueOffset));
-							switch valueType {
-								case I64:
-									builder.call(builder.functionRef(int64String));
-								case F64:
-									if (floatString == null)
-										throw new InternalError("Dynamic map text needs the float formatter");
-									builder.call(builder.functionRef(floatString));
-								case Bool:
-									builder.ifElse(builder -> builder.i32Const(requiredStringOffset(strings, "true")),
-										builder -> builder.i32Const(requiredStringOffset(strings, "false")), I32);
-								case Bytes:
-								case Dyn:
-									builder.call(builder.functionRef(recursive));
-								default:
-									builder.call(builder.functionRef(integerString));
-							}
+						builder.localTee(entry);
+						// Removed entries stay in place as tombstones: only live ones are shown.
+						builder.emit(I32Load(liveOffset));
+						builder.if_(builder -> {
+							builder.localGet(shown);
+							builder.if_(builder -> append(constant(", ")));
+							builder.i32Const(1);
+							builder.localSet(shown);
+							append(builder -> {
+								builder.localGet(entry);
+								builder.emit(I32Load(0));
+								switch keyType {
+									case Bytes:
+									default: builder.call(builder.functionRef(integerString));
+								}
+							});
+							append(constant(" => "));
+							append(builder -> {
+								builder.localGet(entry);
+								builder.emit(WasmLinearMaps.loadValue(valueType, valueOffset));
+								switch valueType {
+									case I64:
+										builder.call(builder.functionRef(int64String));
+									case F64:
+										if (floatString == null)
+											throw new InternalError("Dynamic map text needs the float formatter");
+										builder.call(builder.functionRef(floatString));
+									case Bool:
+										builder.ifElse(builder -> builder.i32Const(requiredStringOffset(strings,
+											"true")),
+											builder -> builder.i32Const(requiredStringOffset(strings, "false")), I32);
+									case Bytes:
+									case Dyn:
+										builder.call(builder.functionRef(recursive));
+									default:
+										builder.call(builder.functionRef(integerString));
+								}
+							});
 						});
 						builder.localGet(index);
 						builder.i32Const(1);

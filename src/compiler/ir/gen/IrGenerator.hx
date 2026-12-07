@@ -1,6 +1,7 @@
 package compiler.ir.gen;
 
 import compiler.ir.model.IrInstructionBuilder.IrInstructions;
+import compiler.ir.passes.arrays.IrValueArrayProgramRewrite;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
 import compiler.ir.passes.arrays.IrArrayFactory;
@@ -104,7 +105,12 @@ private class FunctionScratch {
  * a missed one is an internal error, a crash for users rather than a miscompile.
  */
 class IrGenerator {
+	/** What a loop over a map throws when its body added a key or cleared the map (ADR 0029). */
+
 	public final facts:ProgramFacts;
+
+	/** The IR type of a loop's walk record over a map (ADR 0029). */
+	static final MAP_WALK_TYPE:IrType = Abstract(RuntimeType.MAP_WALK);
 	public final profile:TargetProfile;
 
 	/** Working storage of the SSA construction, reused from one function to the next. */
@@ -994,46 +1000,35 @@ class IrGenerator {
 					builder.select(conditionCheck);
 					lowerBranch(condition, bodyBlock, afterBlock, builder, localTypes);
 					builder.select(afterBlock);
-				case TForIn(name, valueName, sourceIterable, body, span):
+				case TForIn(keyName, valueName, map, body, span) if (mapWalk(map) != null):
+					lowerMapWalkLoop(keyName, valueName, mapWalk(map), body, span, builder, localTypes);
+				case TForIn(itemName, _, sourceIterable, body, span):
+					var name = itemName ?? throw new InternalError("A loop over items binds each item");
 					var iterable = arrayIteratorSource(sourceIterable);
 					var arrayName = builder.internalName('for-array'),
-						mapName = builder.internalName('for-map'),
 						indexName = builder.internalName('for-index'),
 						breakFlag = builder.internalName('for-break'),
 						iterator = switch iterable.type {
 							case TIterator(_): true;
 							default: false;
 						};
-					var mapKey:CompilerType = TVoid,
-						mapValue:CompilerType = TVoid;
-					switch iterable.type {
-						case TMap(key, value):
-							mapKey = key;
-							mapValue = value;
-						default:
-					}
-					var arrayType:IrType = switch iterable.type {
-						case TMap(key, _): Array(lowerArrayElement(key));
-						default: lowerType(iterable.type);
-					};
+					var arrayType:IrType = lowerType(iterable.type);
 					var elementType = switch iterable.type {
 						case TArray(element): lowerType(element);
 						case TIterator(element): lowerType(element);
 						case TRange: I32;
-						case TMap(key, _): lowerType(key);
 						default: throw new InternalError('For-in iterable is not an array');
 					};
 					// `a...b` counts directly instead of materializing an Array<Int>.
 					var rangeEnd:Null<TypedExpression> = null,
 						rangeEndName = builder.internalName('for-end');
 					var rangeStart:Null<TypedExpression> = null;
-					if (valueName == null)
-						switch iterable.expression {
-							case TRange(start, end):
-								rangeStart = start;
-								rangeEnd = end;
-							default:
-						}
+					switch iterable.expression {
+						case TRange(start, end):
+							rangeStart = start;
+							rangeEnd = end;
+						default:
+					}
 					var counted = rangeEnd != null;
 					if (!counted)
 						localTypes.set(arrayName, arrayType);
@@ -1046,17 +1041,8 @@ class IrGenerator {
 						builder.store(indexName,
 							builder.sub(lowerExpression(rangeStart, builder, localTypes), builder.constInt(1)));
 						builder.store(rangeEndName, lowerExpression(rangeEnd, builder, localTypes));
-					} else if (valueName == null)
+					} else
 						builder.store(arrayName, lowerExpression(iterable, builder, localTypes));
-					else {
-						var loweredMapType = lowerType(iterable.type);
-						localTypes.set(mapName, loweredMapType);
-						localTypes.set(valueName, lowerType(mapValue));
-						builder.debugLocal(valueName, span, statementsScopeEnd(body, span.end));
-						builder.store(mapName, lowerExpression(iterable, builder, localTypes));
-						builder.store(arrayName,
-							lowerMapKeys(builder, localTypes, builder.load(mapName, loweredMapType), mapKey, mapValue));
-					}
 					if (!iterator && !counted)
 						builder.store(indexName, builder.constInt(-1));
 					builder.store(breakFlag, builder.constBool(false));
@@ -1092,12 +1078,6 @@ class IrGenerator {
 						initializeLocal(name, elementGet(builder, bodyArray, bodyIndex, elementType), builder,
 							localTypes);
 					}
-					if (valueName != null)
-						initializeLocal(valueName,
-							lowerMapGet(builder, localTypes, builder.load(mapName, lowerType(iterable.type)),
-							builder.load(name, elementType), mapKey,
-							mapValue),
-							builder, localTypes);
 					var loop:IrLoopContext = {
 						breakBlock: afterBlock,
 						continueBlock: conditionBlock,
@@ -1385,12 +1365,7 @@ class IrGenerator {
 		localTypes.set(resultName, target);
 		builder.branch(builder.less(index, builder.constInt(0)), missingBlock, presentBlock);
 		builder.select(missingBlock);
-		builder.store(resultName, switch target {
-			case I32, I64: builder.constInt(0, target);
-			case F64: builder.constFloat(0.0);
-			case Bool: builder.constBool(false);
-			default: builder.constNull(target);
-		});
+		builder.store(resultName, IrInstructions.zero(builder, target));
 		builder.jump(afterBlock);
 		builder.select(presentBlock);
 		var payload = builder.call('__${name}_value', [map, index],
@@ -1508,6 +1483,220 @@ class IrGenerator {
 
 	function lowerMapKey(builder:IrLocalsBuilder, key:IrValue, keyType:CompilerType):IrValue
 		return mapEnumName(keyType) == null || isPayloadEnumKey(keyType) ? key : builder.enumIndex(key);
+
+	/** The walk over a map that a loop or comprehension over it is (ADR 0029), or null for any other iterable. */
+	function mapWalk(iterable:TypedExpression):Null<MapWalk>
+		return switch iterable.type {
+			case TMap(key, value): {map: iterable, key: key, value: value};
+			default: null;
+		};
+
+	/**
+	 * One operation of a walk over a map: the walk record and the end of the entries it starts from, the next entry
+	 * position, the key or value there, and the map's size. A map class has them as methods. After the map moved its
+	 * entries, every map's loop translates its position through the record and takes the record's successor with the
+	 * runtime's walk record operations.
+	 */
+	function lowerMapWalkCall(builder:IrLocalsBuilder, walk:MapWalk, operation:String, arguments:Array<IrValue>,
+			result:IrType):IrValue {
+		switch operation {
+			case "translate": return builder.call(RuntimeType.WALK_TRANSLATE, arguments, result);
+			case "successor": return builder.call(RuntimeType.WALK_SUCCESSOR, arguments, result);
+			default:
+		}
+		if (isSpecializedMap(walk.key, walk.value))
+			return builder.call(specializedMapOwner(walk.key, walk.value) + "." + switch operation {
+				case "walk": "walkRecord";
+				case "end": "walkEnd";
+				case "next": "walkNext";
+				case "key": "walkKey";
+				case "value": "walkValue";
+				case "size": "size";
+				default: throw new InternalError('Unknown map walk operation "$operation"');
+			}, arguments, result);
+		return builder.call(RuntimeType.mapNative(walk.key, walk.value, operation), arguments, result);
+	}
+
+	/** The key at an entry position of a walk, as the source sees it: an int-backed enum key becomes its constructor. */
+	function lowerMapWalkKey(builder:IrLocalsBuilder, localTypes:Map<String, IrType>, walk:MapWalk, map:IrValue,
+			position:IrValue):IrValue {
+		var keyType = walk.key;
+		if (mapEnumName(keyType) == null || isPayloadEnumKey(keyType))
+			return lowerMapWalkCall(builder, walk, "key", [map, position], lowerArrayElement(keyType));
+		var enumName = requireMapEnumName(keyType),
+			runtimeName = compiler.types.typing.EnumRuntimeType.name(keyType),
+			enumConstructorCount = facts.enumConstructorCounts.get(enumName);
+		if (enumConstructorCount == null || enumConstructorCount == 0)
+			throw new InternalError('Missing non-empty enum layout for map key "$enumName"');
+		var sourceKeyType = lowerType(keyType),
+			raw = lowerMapWalkCall(builder, walk, "key", [map, position], I32),
+			rawName = '$' + 'map-walk-key-raw:${raw.id}',
+			keyName = '$' + 'map-walk-key:${raw.id}',
+			joinBlock = builder.createBlock();
+		localTypes.set(rawName, I32);
+		localTypes.set(keyName, sourceKeyType);
+		builder.store(rawName, raw);
+		for (constructor in 0...enumConstructorCount) {
+			var constructorBlock = builder.createBlock(),
+				nextBlock = builder.createBlock();
+			builder.branch(builder.equal(builder.load(rawName, I32), builder.constInt(constructor)), constructorBlock,
+				nextBlock);
+			builder.select(constructorBlock);
+			builder.store(keyName, builder.makeEnum(runtimeName, constructor, []));
+			builder.jump(joinBlock);
+			builder.select(nextBlock);
+		}
+		builder.markUnreachable();
+		builder.select(joinBlock);
+		return builder.load(keyName, sourceKeyType);
+	}
+
+	/** The value at an entry position of a walk. */
+	function lowerMapWalkValue(builder:IrLocalsBuilder, walk:MapWalk, map:IrValue, position:IrValue):IrValue {
+		var valueType = walk.value,
+			target = lowerType(valueType);
+		if (isSpecializedMap(walk.key, valueType))
+			return abiBoundaryCast(builder, lowerMapWalkCall(builder, walk, "value", [map, position], target), target);
+		var name = RuntimeType.requireMapName(walk.key, valueType);
+		if (StringTools.endsWith(name, "_ref")) {
+			var stored = lowerMapWalkCall(builder, walk, "value", [map, position], Dyn),
+				box = mapValueBox(valueType);
+			return box == null ? abiBoundaryCast(builder, stored, target) : unboxMapValue(builder, stored, box, target);
+		}
+		var payload = lowerMapWalkCall(builder, walk, "value", [map, position],
+			lowerType(RuntimeType.mapValueType(name)));
+		return sameIrType(payload.type, target) ? payload : abiBoundaryCast(builder, payload, target);
+	}
+
+	/**
+	 * Starts a walk over `walk.map`: stores the map, its walk record, the end of its entries and the first position to
+	 * look at.
+	 */
+	function startMapWalk(walk:MapWalk, names:MapWalkNames, builder:IrLocalsBuilder,
+			localTypes:Map<String, IrType>):Void {
+		var mapType = lowerType(walk.map.type);
+		localTypes.set(names.map, mapType);
+		localTypes.set(names.record, MAP_WALK_TYPE);
+		localTypes.set(names.end, I32);
+		localTypes.set(names.position, I32);
+		localTypes.set(names.entry, I32);
+		builder.store(names.map, lowerExpression(walk.map, builder, localTypes));
+		builder.store(names.record,
+			lowerMapWalkCall(builder, walk, "walk", [builder.load(names.map, mapType)], MAP_WALK_TYPE));
+		builder.store(names.end, lowerMapWalkCall(builder, walk, "end", [builder.load(names.map, mapType)], I32));
+		builder.store(names.position, builder.constInt(0));
+	}
+
+	/**
+	 * One step of a walk: finds the next live entry before the end and branches to `body` at it, or to `after` when none
+	 * is left. When the map moved its entries since the walk took its record, the position and the end are translated
+	 * through the record, the walk moves on to the record's successor, and the step looks again.
+	 */
+	function stepMapWalk(walk:MapWalk, names:MapWalkNames, body:IrBlockId, after:IrBlockId,
+			builder:IrLocalsBuilder):Void {
+		var mapType = lowerType(walk.map.type),
+			lookBlock = builder.createOpenBlock(),
+			foundBlock = builder.createBlock(),
+			endedBlock = builder.createBlock(),
+			movedBlock = builder.createBlock();
+		builder.jump(lookBlock);
+		builder.select(lookBlock);
+		var entry = lowerMapWalkCall(builder, walk, "next", [
+			builder.load(names.map, mapType),
+			builder.load(names.record, MAP_WALK_TYPE),
+			builder.load(names.position, I32),
+			builder.load(names.end, I32)
+		], I32);
+		builder.store(names.entry, entry);
+		builder.branch(builder.less(entry, builder.constInt(0)), endedBlock, foundBlock);
+		builder.select(foundBlock);
+		builder.store(names.position, builder.add(builder.load(names.entry, I32), builder.constInt(1)));
+		builder.jump(body);
+		builder.select(endedBlock);
+		builder.branch(builder.equal(builder.load(names.entry, I32), builder.constInt(-1)), after, movedBlock);
+		builder.select(movedBlock);
+		builder.store(names.position, lowerMapWalkCall(builder, walk, "translate", [
+			builder.load(names.record, MAP_WALK_TYPE),
+			builder.load(names.position, I32)
+		], I32));
+		builder.store(names.end, lowerMapWalkCall(builder, walk, "translate", [
+			builder.load(names.record, MAP_WALK_TYPE),
+			builder.load(names.end, I32)
+		], I32));
+		builder.store(names.record,
+			lowerMapWalkCall(builder, walk, "successor", [builder.load(names.record, MAP_WALK_TYPE)], MAP_WALK_TYPE));
+		builder.jump(lookBlock);
+		builder.seal(lookBlock);
+	}
+
+	/** Binds the key and the value a walk's loop binds at the current entry. */
+	function bindMapWalkEntry(walk:MapWalk, names:MapWalkNames, keyName:Null<String>, valueName:Null<String>,
+			builder:IrLocalsBuilder, localTypes:Map<String, IrType>):Void {
+		var mapType = lowerType(walk.map.type);
+		if (keyName != null)
+			initializeLocal(keyName,
+				lowerMapWalkKey(builder, localTypes, walk, builder.load(names.map, mapType),
+				builder.load(names.entry, I32)),
+				builder, localTypes);
+		if (valueName != null)
+			initializeLocal(valueName,
+				lowerMapWalkValue(builder, walk, builder.load(names.map, mapType), builder.load(names.entry, I32)),
+				builder, localTypes);
+	}
+
+	function mapWalkNames(builder:IrLocalsBuilder):MapWalkNames
+		return {
+			map: builder.internalName('walk-map'),
+			record: builder.internalName('walk-record'),
+			end: builder.internalName('walk-end'),
+			position: builder.internalName('walk-position'),
+			entry: builder.internalName('walk-entry')
+		};
+
+	/**
+	 * A loop over a map, walking its entries in place in insertion order (ADR 0029). The body may change the map: a key
+	 * removed before the loop reaches it is skipped, a key added is not visited, and a clear ends the loop.
+	 */
+	function lowerMapWalkLoop(keyName:Null<String>, valueName:Null<String>, walk:MapWalk, body:Array<TypedStatement>,
+			span:compiler.core.Source.SourceSpan, builder:IrLocalsBuilder, localTypes:Map<String, IrType>):Void {
+		var names = mapWalkNames(builder),
+			breakFlag = builder.internalName('for-break'),
+			scopeEnd = statementsScopeEnd(body, span.end);
+		localTypes.set(breakFlag, Bool);
+		if (keyName != null) {
+			localTypes.set(keyName, lowerType(walk.key));
+			builder.debugLocal(keyName, span, scopeEnd);
+		}
+		if (valueName != null) {
+			localTypes.set(valueName, lowerType(walk.value));
+			builder.debugLocal(valueName, span, scopeEnd);
+		}
+		startMapWalk(walk, names, builder, localTypes);
+		builder.store(breakFlag, builder.constBool(false));
+		var conditionBlock = builder.createBlock(),
+			checkBlock = builder.createOpenBlock(),
+			bodyBlock = builder.createBlock(),
+			afterBlock = builder.createBlock();
+		builder.jump(conditionBlock);
+		builder.select(checkBlock);
+		stepMapWalk(walk, names, bodyBlock, afterBlock, builder);
+		builder.select(bodyBlock);
+		bindMapWalkEntry(walk, names, keyName, valueName, builder, localTypes);
+		var loop:IrLoopContext = {
+			breakBlock: afterBlock,
+			continueBlock: conditionBlock,
+			breakFlag: breakFlag,
+			trapDepth: builder.trapDepth(),
+			breakUsed: false
+		};
+		builder.loopContexts.push(loop);
+		lowerStatements(body, builder, localTypes, scopeEnd);
+		builder.loopContexts.pop();
+		if (!builder.isTerminated())
+			builder.jump(conditionBlock);
+		lowerLoopHeader(builder, span, conditionBlock, checkBlock, afterBlock, loop);
+		builder.select(afterBlock);
+	}
 
 	/** Convert an int-backed enum key array back to source-level enum values. */
 	function lowerMapKeys(builder:IrLocalsBuilder, localTypes:Map<String, IrType>, map:IrValue, keyType:CompilerType,
@@ -2699,6 +2888,17 @@ class IrGenerator {
 			case TCall("$map.floatKeyEquals", [left, right]):
 				var operands = lowerOperands([left, right], builder, localTypes);
 				lowerFloatMapKeyEquality(operands[0], operands[1], builder, localTypes);
+			case TCall("__array_clear_slot", [array, index]):
+				var operands = lowerOperands([array, index], builder, localTypes),
+					element = arrayElementType(operands[0]);
+				if (element == null)
+					throw new InternalError("An array slot clear lost its array operand");
+				// A struct has no zero value to store: its value array (`arrayValueElement`) clears the element instead.
+				if (arrayValueElement(element))
+					builder.call("__value_array_clear", operands, Void);
+				else
+					elementSet(builder, operands[0], operands[1], IrInstructions.zero(builder, element));
+				builder.constVoid();
 			case TCall("__reference_equal", [left, right]):
 				var operands = lowerOperands([left, right], builder, localTypes);
 				builder.call(IrReferenceIdentity.NAME, operands, Bool);
@@ -2724,7 +2924,13 @@ class IrGenerator {
 				builder.call(name, lowerOperands(args, builder, localTypes, directBase), lowerType(expression.type));
 			case TCNativeCall(name, args): builder.cNativeCall(name, lowerOperands(args, builder, localTypes),
 				lowerType(expression.type));
-			case TCollectionCall(receiver, operation, args):
+			case TCollectionCall(receiver, written, args):
+				// A map's `keyArray()` and `valueArray()` are the copies its `keys()` and `values()` give outside a loop.
+				var operation = switch written {
+					case "keyArray": "keys";
+					case "valueArray": "values";
+					default: written;
+				};
 				var customMap = switch receiver.type {
 					case TMap(key, value): isSpecializedMap(key, value);
 					default: false;
@@ -3272,21 +3478,23 @@ class IrGenerator {
 				builder.load(mapName, resultType);
 			case TArrayComprehension(keyName, valueName, sourceIterable, condition, value, _):
 				var iterable = arrayIteratorSource(sourceIterable);
+				var walk = mapWalk(iterable),
+					walkNames = mapWalkNames(builder),
+					// The item of a comprehension over anything but a map, which always binds it.
+					itemName = keyName ?? '$' + 'comprehension-item:${expression.span.start}';
 				var inputName = builder.internalName('comprehension-input'),
-					mapName = builder.internalName('comprehension-map'),
 					resultName = builder.internalName('comprehension-result'),
 					indexName = builder.internalName('comprehension-index'),
-					mapTypes = mapTypesOrVoid(iterable.type),
 					iterator = switch iterable.type {
 						case TIterator(_): true;
 						default: false;
 					},
-						keyType = valueName == null ? switch iterable.type {
+						keyType = walk != null ? walk.key : switch iterable.type {
 					case TArray(element): element;
 					case TIterator(element): element;
 					case TRange: TInt;
 					default: throw new InternalError("Array comprehension requires an array or iterator iterable");
-				} : mapTypes.key,
+				},
 					inputType:IrType = iterator ? lowerType(iterable.type) : Array(lowerArrayElement(keyType)),
 					resultElement = switch expression.type {
 					case TArray(element): element;
@@ -3296,10 +3504,11 @@ class IrGenerator {
 				localTypes.set(inputName, inputType);
 				localTypes.set(resultName, resultType);
 				localTypes.set(indexName, I32);
-				localTypes.set(keyName, lowerType(keyType));
+				if (walk == null)
+					localTypes.set(itemName, lowerType(keyType));
 				// `a...b` counts from the start value instead of materializing an Array<Int>.
 				var rangeBounds:Null<{start:TypedExpression, end:TypedExpression}> = null;
-				if (valueName == null)
+				if (walk == null)
 					switch iterable.expression {
 						case TRange(start, end): rangeBounds = {start: start, end: end};
 						default:
@@ -3325,16 +3534,10 @@ class IrGenerator {
 						builder.sub(builder.load(endName, I32), builder.load(rangeStartName, I32)));
 					builder.jump(lengthKnown);
 					builder.select(lengthKnown);
-				} else if (valueName == null)
+				} else if (walk != null)
+					startMapWalk(walk, walkNames, builder, localTypes);
+				else
 					builder.store(inputName, lowerExpression(iterable, builder, localTypes));
-				else {
-					var loweredMapType = lowerType(iterable.type);
-					localTypes.set(mapName, loweredMapType);
-					localTypes.set(valueName, lowerType(mapTypes.value));
-					builder.store(mapName, lowerExpression(iterable, builder, localTypes));
-					builder.store(inputName, lowerMapKeys(builder, localTypes, builder.load(mapName, loweredMapType),
-						mapTypes.key, mapTypes.value));
-				}
 				var flattened = switch value.expression {
 					case TArrayComprehension(_, _, _, _, _, true): true;
 					case _: false;
@@ -3346,6 +3549,8 @@ class IrGenerator {
 					&& condition == null
 					&& !flattened
 					&& !jumps ? (rangeBounds != null ? builder.load(rangeLengthName,
+					I32) : walk != null ? lowerMapWalkCall(builder, walk, "size",
+					[builder.load(walkNames.map, lowerType(walk.map.type))],
 					I32) : builder.arraySize(builder.load(inputName, inputType))) : builder.constInt(0);
 				builder.store(resultName, lowerArrayAllocation(builder, resultElement, capacity));
 				builder.store(indexName, builder.constInt(0));
@@ -3359,6 +3564,8 @@ class IrGenerator {
 				var index = builder.load(indexName, I32);
 				if (rangeBounds != null)
 					builder.branch(builder.less(index, builder.load(rangeLengthName, I32)), bodyBlock, afterBlock);
+				else if (walk != null)
+					stepMapWalk(walk, walkNames, bodyBlock, afterBlock, builder);
 				else if (iterator)
 					builder.branch(builder.iteratorHasNext(builder.load(inputName, inputType)), bodyBlock, afterBlock);
 				else
@@ -3366,19 +3573,16 @@ class IrGenerator {
 						bodyBlock, afterBlock);
 				builder.select(bodyBlock);
 				if (rangeBounds != null)
-					builder.store(keyName,
+					builder.store(itemName,
 						builder.add(builder.load(rangeStartName, I32), builder.load(indexName, I32)));
+				else if (walk != null)
+					bindMapWalkEntry(walk, walkNames, keyName, valueName, builder, localTypes);
 				else if (iterator) {
 					var next = builder.iteratorNext(builder.load(inputName, inputType), lowerType(keyType));
-					builder.store(keyName, next);
+					builder.store(itemName, next);
 				} else
-					builder.store(keyName, elementGet(builder, builder.load(inputName, inputType),
+					builder.store(itemName, elementGet(builder, builder.load(inputName, inputType),
 						builder.load(indexName, I32), lowerType(keyType)));
-				if (valueName != null)
-					builder.store(valueName,
-						lowerMapGet(builder, localTypes, builder.load(mapName, lowerType(iterable.type)),
-						builder.load(keyName, lowerType(keyType)),
-						mapTypes.key, mapTypes.value));
 				if (loop != null)
 					builder.loopContexts.push(loop);
 				var conditionValue = condition;
@@ -3422,22 +3626,25 @@ class IrGenerator {
 				builder.jump(conditionBlock);
 				builder.select(afterBlock);
 				builder.load(resultName, resultType);
-			case TMapComprehension(keyName, valueName, iterable, condition, key, value):
+			case TMapComprehension(keyName, valueName, sourceIterable, condition, key, value):
+				var iterable = arrayIteratorSource(sourceIterable);
+				var walk = mapWalk(iterable),
+					walkNames = mapWalkNames(builder),
+					// The item of a comprehension over anything but a map, which always binds it.
+					itemName = keyName ?? '$' + 'map-comprehension-item:${expression.span.start}';
 				var inputName = builder.internalName('map-comprehension-input'),
-					sourceMapName = builder.internalName('map-comprehension-source'),
 					resultName = builder.internalName('map-comprehension-result'),
 					indexName = builder.internalName('map-comprehension-index'),
-					sourceMapTypes = mapTypesOrVoid(iterable.type),
 					iterator = switch iterable.type {
 						case TIterator(_): true;
 						default: false;
 					},
-						itemType = valueName == null ? switch iterable.type {
+						itemType = walk != null ? walk.key : switch iterable.type {
 					case TArray(element): element;
 					case TIterator(element): element;
 					case TRange: TInt;
 					default: throw new InternalError("Map comprehension requires an array or iterator iterable");
-				} : sourceMapTypes.key,
+				},
 					inputType:IrType = iterator ? lowerType(iterable.type) : Array(lowerArrayElement(itemType)),
 					resultTypes:MapTypes = switch expression.type {
 					case TMap(mapKey, mapValue): {key: mapKey, value: mapValue};
@@ -3447,18 +3654,12 @@ class IrGenerator {
 				localTypes.set(inputName, inputType);
 				localTypes.set(resultName, resultType);
 				localTypes.set(indexName, I32);
-				localTypes.set(keyName, lowerType(itemType));
-				if (valueName == null)
+				if (walk == null)
+					localTypes.set(itemName, lowerType(itemType));
+				if (walk != null)
+					startMapWalk(walk, walkNames, builder, localTypes);
+				else
 					builder.store(inputName, lowerExpression(iterable, builder, localTypes));
-				else {
-					var sourceMapType = lowerType(iterable.type);
-					localTypes.set(sourceMapName, sourceMapType);
-					localTypes.set(valueName, lowerType(sourceMapTypes.value));
-					builder.store(sourceMapName, lowerExpression(iterable, builder, localTypes));
-					builder.store(inputName,
-						lowerMapKeys(builder, localTypes, builder.load(sourceMapName, sourceMapType),
-						sourceMapTypes.key, sourceMapTypes.value));
-				}
 				builder.store(resultName, lowerMapAllocation(builder, resultTypes.key, resultTypes.value, resultType));
 				builder.store(indexName, builder.constInt(0));
 				var conditionBlock = builder.createOpenBlock(),
@@ -3470,23 +3671,22 @@ class IrGenerator {
 					localTypes) : null;
 				builder.jump(conditionBlock);
 				builder.select(conditionBlock);
-				if (iterator)
+				if (walk != null)
+					stepMapWalk(walk, walkNames, bodyBlock, afterBlock, builder);
+				else if (iterator)
 					builder.branch(builder.iteratorHasNext(builder.load(inputName, inputType)), bodyBlock, afterBlock);
 				else
 					builder.branch(builder.less(builder.load(indexName, I32),
 						builder.arraySize(builder.load(inputName, inputType))), bodyBlock, afterBlock);
 				builder.select(bodyBlock);
-				if (iterator) {
+				if (walk != null)
+					bindMapWalkEntry(walk, walkNames, keyName, valueName, builder, localTypes);
+				else if (iterator) {
 					var next = builder.iteratorNext(builder.load(inputName, inputType), lowerType(itemType));
-					builder.store(keyName, next);
+					builder.store(itemName, next);
 				} else
-					builder.store(keyName, elementGet(builder, builder.load(inputName, inputType),
+					builder.store(itemName, elementGet(builder, builder.load(inputName, inputType),
 						builder.load(indexName, I32), lowerType(itemType)));
-				if (valueName != null)
-					builder.store(valueName,
-						lowerMapGet(builder, localTypes, builder.load(sourceMapName, lowerType(iterable.type)),
-						builder.load(keyName, lowerType(itemType)),
-						sourceMapTypes.key, sourceMapTypes.value));
 				if (loop != null)
 					builder.loopContexts.push(loop);
 				var conditionValue = condition;
@@ -4631,12 +4831,6 @@ class IrGenerator {
 		return builder.load(resultName, Bool);
 	}
 
-	function mapTypesOrVoid(type:CompilerType):MapTypes
-		return switch type {
-			case TMap(key, value): {key: key, value: value};
-			default: {key: TVoid, value: TVoid};
-		};
-
 	/** A copy used directly as a receiver has no surviving place to receive its writes. */
 	function temporaryValueCopy(value:TypedExpression):Bool
 		return switch value.expression {
@@ -5204,13 +5398,12 @@ class IrGenerator {
 	function arrayAllocatorName(element:CompilerType):String
 		return "__array_alloc_" + RuntimeType.requireArrayName(element);
 
-	/** Whether an array operation needs the element's declared value semantics. */
+	/** Whether an array of `type` is a value array, whose operations need the element's declared value semantics. */
 	function arrayValueElement(type:IrType):Bool
-		return switch type {
-			case Obj(name), Nullable(Obj(name)): var object = inlineValueObjects.get(name);
-				object != null && object.isValue;
-			default: false;
-		};
+		return IrValueArrayProgramRewrite.holdsValueObjects(type, name -> {
+			var object = inlineValueObjects.get(name);
+			object != null && object.isValue;
+		});
 
 	function lowerArrayAllocation(builder:IrLocalsBuilder, element:CompilerType, length:IrValue):IrValue {
 		var elementType = lowerType(element),
@@ -5602,4 +5795,23 @@ private typedef SwitchTablePlan = {
 
 	/** Null for a switch on an enum's constructor index; for an `Int` switch, the smallest case, which is entry 0. */
 	final offset:Null<Int>;
+}
+
+/** A loop over a map that walks its entries in place: the map, and its key and value types. */
+private typedef MapWalk = {
+	final map:TypedExpression;
+	final key:CompilerType;
+	final value:CompilerType;
+}
+
+/**
+ * The locals of a walk over a map: the map, the walk record, the end of the entries the walk visits, the next position
+ * to look at, and the current entry.
+ */
+private typedef MapWalkNames = {
+	final map:String;
+	final record:String;
+	final end:String;
+	final position:String;
+	final entry:String;
 }

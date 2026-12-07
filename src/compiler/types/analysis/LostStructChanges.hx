@@ -264,8 +264,10 @@ class LostStructChanges {
 				var head = after;
 				while (true) {
 					loops.push({exit: after, next: head});
-					var next = after.union(block(body, head)).without(keyName);
+					var next = after.union(block(body, head));
 					loops.pop();
+					if (keyName != null)
+						next = next.without(keyName);
 					if (valueName != null)
 						next = next.without(valueName);
 					if (next.equals(head))

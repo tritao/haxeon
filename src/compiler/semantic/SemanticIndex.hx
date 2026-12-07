@@ -283,7 +283,8 @@ class SemanticIndex {
 		semantic tokens and completion read of a function whose body was left out (`Compiler.indexedBodyModules`). Returns its
 		symbol, if it has one.
 	**/
-	public function indexTypedSignature(fn:TypedFunction, resolve:String->Null<SemanticSymbolId>):Null<SemanticSymbolId> {
+	public function indexTypedSignature(fn:TypedFunction,
+			resolve:String->Null<SemanticSymbolId>):Null<SemanticSymbolId> {
 		var functionId = resolve(fn.name);
 		if (functionId == null && fn.isConstructor && fn.owner != null)
 			// A constructor the class inherits is not written anywhere in the module, so the class stands for it.
@@ -916,7 +917,8 @@ class SemanticIndex {
 						case TArray(element), TMap(element, _): element;
 						default: TDynamic;
 					};
-					addCompletionLocal(name, keyType, span, span, depth + 1);
+					if (name != null)
+						addCompletionLocal(name, keyType, span, span, depth + 1);
 					if (valueName != null) {
 						var valueType = switch iterable.type {
 							case TMap(_, value): value;

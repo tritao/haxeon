@@ -1516,7 +1516,9 @@ class ExpressionTyper {
 			&& IterationProtocol.structuralIterator(typedIterable.type)
 			&& IterationProtocol.method(session.declarations, typedIterable.type, "iterator") != null)
 			typedIterable = BodyTyper.unwrapNullable(IterationProtocol.call(session, typedIterable, "iterator"));
+		typedIterable = CallResolver.iterationParameterSource(typedIterable, scope);
 		var originalIterable = typedIterable,
+			walk = CallResolver.mapLoopSource(typedIterable, valueName),
 			loopScope = new Scope(scope),
 			keyType:Null<CompilerType> = null,
 			bodyExpressions = predicate == null ? [value] : [predicate, value];
@@ -1533,7 +1535,12 @@ class ExpressionTyper {
 			if (entries != null)
 				return entries;
 		}
-		switch typedIterable.type {
+		if (walk != null) switch walk.map.type {
+			case TMap(key, mapValue):
+				DeclaredConformance.requireMapRuntime(session, key, mapValue, span);
+				keyType = walk.bindsKey ? key : mapValue;
+			default: throw new InternalError("A map comprehension walks a map");
+		} else switch typedIterable.type {
 			case TArray(element):
 				if (valueName != null) {
 					// `[for (index => element in array) ...]` loops over the indices and binds each element.
@@ -1554,12 +1561,6 @@ class ExpressionTyper {
 				if (valueName != null)
 					fail(DiagnosticCode.INDEX_OR_ITERATION, "Key/value array comprehension requires a Map", span);
 				keyType = TInt;
-			case TMap(key, mapValue):
-				DeclaredConformance.requireMapRuntime(session, key, mapValue, span);
-				keyType = valueName == null ? mapValue : key;
-				if (valueName == null)
-					typedIterable = new TypedExpression(TCollectionCall(typedIterable, "values", []), TArray(mapValue),
-						span);
 			default:
 				keyType = valueName == null ? IterationProtocol.element(session.declarations, typedIterable.type,
 					false) : null;
@@ -1650,9 +1651,10 @@ class ExpressionTyper {
 				resultName,
 				new TypedExpression(TArrayLiteral([]), resultType, span), result, span);
 		}
-		return new TypedExpression(TArrayComprehension(keyBinding.id,
-			valueName == null ? null : definedId(valueBinding, valueName),
-			valueName == null ? typedIterable : originalIterable, typedCondition, typedValue, flattened),
+		var valueId = valueName == null ? null : definedId(valueBinding, valueName);
+		return new TypedExpression(walk == null ? TArrayComprehension(keyBinding.id, null, typedIterable,
+			typedCondition, typedValue, flattened) : TArrayComprehension(walk.bindsKey ? keyBinding.id : null,
+			walk.bindsKey ? valueId : keyBinding.id, walk.map, typedCondition, typedValue, flattened),
 			TArray(elementType), span, false, map);
 	}
 
@@ -1680,7 +1682,9 @@ class ExpressionTyper {
 			&& IterationProtocol.structuralIterator(typedIterable.type)
 			&& IterationProtocol.method(session.declarations, typedIterable.type, "iterator") != null)
 			typedIterable = BodyTyper.unwrapNullable(IterationProtocol.call(session, typedIterable, "iterator"));
+		typedIterable = CallResolver.iterationParameterSource(typedIterable, scope);
 		var originalIterable = typedIterable,
+			walk = CallResolver.mapLoopSource(typedIterable, valueName),
 			loopScope = new Scope(scope),
 			itemType:Null<CompilerType> = null;
 		LoopFlow.enterExpressions(session, scope, predicate == null ? [key, value] : [predicate, key, value], span,
@@ -1696,7 +1700,12 @@ class ExpressionTyper {
 			if (entries != null)
 				return entries;
 		}
-		switch typedIterable.type {
+		if (walk != null) switch walk.map.type {
+			case TMap(mapKey, mapValue):
+				DeclaredConformance.requireMapRuntime(session, mapKey, mapValue, span);
+				itemType = walk.bindsKey ? mapKey : mapValue;
+			default: throw new InternalError("A map comprehension walks a map");
+		} else switch typedIterable.type {
 			case TArray(element):
 				if (valueName != null) {
 					var held = new TemporaryLocal("__haxeon_array" + span.start);
@@ -1717,12 +1726,6 @@ class ExpressionTyper {
 				if (valueName != null)
 					fail(DiagnosticCode.INDEX_OR_ITERATION, "Key/value map comprehension requires a Map", span);
 				itemType = TInt;
-			case TMap(mapKey, mapValue):
-				DeclaredConformance.requireMapRuntime(session, mapKey, mapValue, span);
-				itemType = valueName == null ? mapValue : mapKey;
-				if (valueName == null)
-					typedIterable = new TypedExpression(TCollectionCall(typedIterable, "values", []), TArray(mapValue),
-						span);
 			default:
 				itemType = valueName == null ? IterationProtocol.element(session.declarations, typedIterable.type,
 					false) : null;
@@ -1771,9 +1774,10 @@ class ExpressionTyper {
 				TMapAssign(result, typedKey, typedValue, span),
 				resultName, new TypedExpression(TMapLiteral([]), resultType, span), result, span);
 		}
-		return new TypedExpression(TMapComprehension(keyBinding.id,
-			valueName == null ? null : definedId(valueBinding, valueName),
-			valueName == null ? typedIterable : originalIterable, typedCondition, typedKey, typedValue),
+		var valueId = valueName == null ? null : definedId(valueBinding, valueName);
+		return new TypedExpression(walk == null ? TMapComprehension(keyBinding.id, null, typedIterable, typedCondition,
+			typedKey, typedValue) : TMapComprehension(walk.bindsKey ? keyBinding.id : null,
+			walk.bindsKey ? valueId : keyBinding.id, walk.map, typedCondition, typedKey, typedValue),
 			TMap(resultKey, resultValue), span);
 	}
 

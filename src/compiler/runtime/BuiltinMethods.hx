@@ -41,8 +41,8 @@ class BuiltinMethods {
 		{
 			module: StdlibNames.MAP_METHODS,
 			methods: [
-				"set", "get", "exists", "remove", "keys", "values", "iterator", "copy", "clear", "size", "toString",
-				"keyValueIterator"
+				"set", "get", "exists", "remove", "keys", "values", "iterator", "keyArray", "valueArray", "copy",
+				"clear", "size", "toString", "keyValueIterator"
 			]
 		},
 		{module: StdlibNames.INT_METHODS, methods: ["abs", "min", "max", "clamp", "sign"]},

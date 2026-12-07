@@ -4,8 +4,8 @@ Date: 2026-12-06
 
 ## Status
 
-Proposed. It changes what a loop over a map sees when its body changes the map, so it needs the user's decision before
-any code; it touches the IR generator, both backends' map runtimes and the standard library's map documentation.
+Accepted. The first draft made adding a key during a loop an error; the user chose instead the walk record below, after
+comparing it with other languages' rules and with numbering every entry.
 
 ## Context
 
@@ -24,55 +24,67 @@ The two runtimes already keep entries densely:
 
 - HashLink's maps (`maps.h`) keep entries in insertion order. A removal leaves a tombstone in place, and the storage is
   compacted only when an insertion finds no room (`make_room`).
-- Wasm's maps (`WasmGcMaps`) keep dense key and value arrays, but a removal moves the last entry into the removed one's
-  place. After a removal, a Wasm loop visits keys in another order than a HashLink loop, which is a parity gap of its
-  own.
+- Wasm's maps (`WasmGcMaps`, and wasm32's `WasmLinearMaps`) keep their entries dense, but a removal moves the last
+  entry into the removed one's place. After a removal, a Wasm loop visits keys in another order than a HashLink loop,
+  which is a parity gap of its own.
 
 So a loop can walk the entries where they are, without a copy, if what a body may do while it walks is defined.
 
 ## Decision
 
-1. **A loop over a map walks its entries in place, in insertion order.** It visits each entry position from the first
-   to the end the map had when the loop began, skipping removed ones. `keys()`, `iterator()` and `keyValueIterator()`
-   taken as values walk the same way; a `for` loop over them is lowered without the iterator object.
+1. **A `for` loop over a map walks its entries in place, in insertion order.** `for (key in map.keys())`,
+   `for (value in map)`, `for (key => value in map)` and comprehensions over a map are lowered to the walk, without an
+   iterator object or a copy. `keys()`, `iterator()` and `keyValueIterator()` taken as values stay copies: a stored
+   iterator may outlive the loop by any length of time, and a walk held that long would keep every record below alive.
+   A map passed where an `Iterable` is expected is iterated through `iterator()`, so a loop over that parameter walks a
+   copy. A body specialized for the map it was given keeps that: its loop over the parameter reads `valueArray()`. A map
+   passed for a `KeyValueIterable` is not specialized, as there is no copy of both keys and values to read.
 
-2. **While a loop walks a map, its body may set and remove keys, and may not add one.**
+2. **The body may change the map in any way, and the loop never fails.**
    - Setting a key already present changes its value in place. The loop sees the new value if it has not yet reached
      the key.
    - Removing a key the loop has not yet reached means the loop never visits it. Removing the current key is the common
-     "remove what matches" loop, and it is allowed.
-   - Adding a key the map did not hold, directly or through a call, ends the loop with an error at its next step: "map
-     changed shape during a loop over it". The map counts insertions of new keys, and the loop compares the count each
-     step. `clear()` counts as a change of shape as well.
+     "remove what matches" loop.
+   - A key added during the loop is not visited: the loop visits the positions up to the end the map had when it began,
+     and new keys go after it. A loop that adds while it walks therefore always ends. A key removed and added again is a
+     new key.
+   - `clear()` ends the loop.
 
-   Adding is the one change that can compact or grow the storage, which would move the positions the loop walks.
+   This is JavaScript's `Map` rule except for added keys, which JavaScript visits; Java's `HashMap` and Python's `dict`
+   throw on any change, C# and Ruby on an addition.
 
-3. **Changing a map's keys while looping is written as a copy.** A loop that adds while it walks makes the copy it used
-   to get implicitly, and shows the cost where it is paid: `for (key in map.keyArray())`. `keyArray()` and
-   `valueArray()` become public and documented for this.
+3. **Removal never moves an entry, on every map.** A removed entry stays as a tombstone, on HashLink, both Wasm
+   backends, the IR interpreter and the standard library's `HashMap` and `ObjectMap`. Only a compaction, when an insertion
+   finds no room, or a clear moves entries. No removal gives back a tombstone at the end at once: a key added after it
+   would then land below a running loop's end and be visited. A tombstone keeps nothing alive: its key and value slots
+   are cleared. The standard library's maps clear a slot of any element type with the stdlib-only primitive
+   `__array_clear_slot(array, index)`, which stores the element type's zero, or clears the element of a value array, since
+   a struct has no zero value to store.
 
-4. **Removal never moves an entry, on every target.** Wasm maps change to HashLink's layout: a removed entry stays as a
-   tombstone, and an insertion with no room left compacts or grows. Both targets then visit keys in the same order, after
-   any sequence of changes, and parity covers loop order.
+4. **A walk record says where entries moved.** It is one runtime type, the same for every map: each runtime implements
+   it once, with the operations `__walk_new`, `moved`, `drop`, `cleared`, `translate` and `successor`. The runtime's maps
+   use it directly, and the standard library's own maps through `std.collections.MapWalkRecord`. A map has one field for
+   it, null until the first loop over the map takes a record. When the map moves its entries while it has a record, it writes into that record the positions it dropped,
+   in increasing order (none for a clear, which drops every position), links a new record as its successor, and takes the
+   successor as its own. A compaction that drops no position records nothing. A copy of a map starts with no record.
 
-5. **The walk is a pair of runtime operations, not a copy.** One gives the next live entry position at or after a given
-   one, below an end (−1 when none is left); the other reads the key or value at a position. The generator emits the
-   loop as a counter over positions, with the end and the shape count read once at the start. The AOT backend inlines
-   both operations; HashLink calls them as natives.
+5. **The loop is a counter over positions.** It takes the map's record and the end of its entries once. Each step asks
+   the map for the next live position before the end; the map answers −2 when its record is no longer the loop's. The
+   loop then translates its position and its end through its record (each minus the dropped positions below it), moves
+   to the successor, and asks again. Those two steps are the same runtime operations for every map. A loop allocates nothing; a map allocates one record for its first loop and one at
+   each later move.
+
+6. **`keyArray()` and `valueArray()` are the public explicit copies**, for code that wants a snapshot.
 
 ## Gates
 
-- **The rule, on both targets.** Targeted programs, run on HashLink and Wasm with identical output:
-  - setting during a loop;
-  - removing the current key;
-  - removing a key not yet reached;
-  - adding during a loop, which ends with the error;
-  - clearing during a loop;
-  - nested loops over one map;
-  - a loop that ends early by `break`, `return` or a throw, then one more.
+- **The rule, on every target.** Targeted programs, run on HashLink, both Wasm backends and the AOT backend with
+  identical output: setting, removing the current key, removing a key not yet reached, adding (with compactions during
+  the loop), clearing, nested loops over one map, a loop that ends early by `break`, `return` or a throw and then one
+  more, and a removal of the last entry followed by an addition.
+- **A model check.** Random operation sequences against a loop over a copy that skips keys removed since and stops at a
+  clear.
 - **What existing code does.** The compiler's test driver, the Wasm parity run, the UI suites and the explorer soak.
-  Every site the new error stops gets the explicit copy, or a structure that does not add while it walks (as the
-  projection's `IdSet` did), each judged on its own.
 - **Self-compile.** It stays byte-identical. Its main-thread instructions and allocations are measured, and any metric
   that rises needs a reason: a walk calls a native per entry where the copy called one per loop.
 - **Allocations.** The host-idle budgets fall by the loops they no longer copy, and the soak's fixed cost per frame is
@@ -82,28 +94,32 @@ So a loop can walk the entries where they are, without a copy, if what a body ma
 
 - A loop over a map allocates nothing, so the change sets of incremental code can be maps again where a map is the
   natural structure.
-- Code that adds to a map while looping over it fails loudly where it used to work, and is rewritten with an explicit
-  copy. The behaviour differs from Haxe's, where a loop over a map copies, and is documented as a Haxeon rule.
 - A key removed before the loop reaches it is not visited, where the copy visited it. A body that looks the key up gets
-  null either way; one that only uses the key changes meaning, which the targeted programs and the suites check.
+  null either way; one that only uses the key changes meaning, which the targeted programs and the suites check. This
+  differs from Haxe, where a loop over a map copies, and is documented as a Haxeon rule.
+- A map that was looped over keeps one small record, and makes one more at each compaction.
 - HashLink and Wasm visit keys in the same order after removals.
 
 ## Alternatives considered
 
 - **Keep the copy, and use other structures in hot code.** The UI already does this where it measured a cost (`IdSet`).
-  It leaves the cost in every other program, and the meaning that requires the copy stays the default.
+  It leaves the cost in every other program.
 - **Walk in place only where the compiler proves the body does not change the map.** Nearly every body calls something,
   so a sound proof keeps nearly every copy; an unsound one changes meaning silently.
-- **Allow adding while a walk is open, by deferring compaction.** The map would track open walks. A loop left by `break`
-  or a throw must close its walk, which needs a cleanup region per loop, and entering one allocates on HashLink. The
-  rule would also have to say whether added keys are visited.
-- **Check the shape and throw on any change, as Java's iterators do.** This forbids "remove what matches", the most common
-  change made while looping, which the tombstone layout supports at no cost.
+- **An error when the body adds a key or clears.** The first draft. Compiler code that adds while it loops failed at
+  once, and every such site would need a copy or another structure; it trades one hidden cost for site-by-site rewrites.
+- **Number every entry by insertion.** Each entry keeps a 64-bit insertion number and a loop resumes by binary search
+  after a move. Simpler code, but eight bytes on every entry of every map, looped over or not.
+- **Copy on write, as Swift does.** The loop shares the storage and a write during it copies the whole map. Without
+  reference counts a map cannot tell that a loop has ended, so every write after any loop would copy.
+- **Resume from the last key visited.** One counter, and a lookup of the last key after a move. It fails when the body
+  removes the current key and then adds keys, which compacts it away.
 
 ## Implementation
 
-1. Wasm maps on tombstones, with compaction on insertion, and loop order added to the parity programs.
-2. The walk operations, plus the shape count on both runtimes and the AOT backend.
-3. The generator lowers map loops to the walk, and `keyArray()`/`valueArray()` become public with the copy's
-   documentation.
-4. Run the suites, rewrite each site the error stops, then lower the budgets.
+1. All maps on tombstones, with compaction on insertion and no give-back at the end.
+2. The walk record, once per runtime: HashLink's `maps.c` (used by `maps.h`), the runtime's `__walk_*` natives, both
+   Wasm backends and the IR interpreter; the maps' walk operations on it, and `HashMap` and `ObjectMap` through
+   `MapWalkRecord`.
+3. The generator lowers map loops to the walk; `keyArray()`/`valueArray()` are public.
+4. The gates above, then lower the budgets.

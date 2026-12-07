@@ -134,6 +134,13 @@ class IrValueArrayFactory {
 				result: I32
 			},
 			{
+				name: "__value_array_clear",
+				library: "haxeon_runtime",
+				symbol: "__value_array_clear",
+				arguments: [Array(Dyn), I32],
+				result: Void
+			},
+			{
 				name: "__value_array_resize",
 				library: "haxeon_runtime",
 				symbol: "__value_array_resize",

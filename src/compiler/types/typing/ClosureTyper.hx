@@ -154,15 +154,21 @@ class ClosureTyper {
 		}
 		// An unqualified instance method in a lambda is resolved through the lexical receiver even without a `this` reference in the syntax,
 		// as an abstract's `abstract` is.
-		if (scope.receiverBinding() != null)
+		if (scope.receiverBinding() != null && !freeVariables.exists("this")) {
+			var receiverType = scope.receiverType(),
+				usesReceiver = false;
 			for (name in freeVariables.keys())
 				if (freeBinding(name) == null) {
-					var method = bodyTyper.lexicalMethod(name),
-						receiverType = scope.receiverType();
+					var method = bodyTyper.lexicalMethod(name);
 					if (name == "abstract" || method != null && !method.isStatic || receiverType != null
-						&& bodyTyper.findFieldType(receiverType, name) != null)
-						freeVariables.set("this", true);
+						&& bodyTyper.findFieldType(receiverType, name) != null) {
+						usesReceiver = true;
+						break;
+					}
 				}
+			if (usesReceiver)
+				freeVariables.set("this", true);
+		}
 		var pathConstants:Map<String, String> = [],
 			inlineFunctions:Array<String> = [],
 			freeBindings:Map<String, LocalBinding> = [],

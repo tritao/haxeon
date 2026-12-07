@@ -24,6 +24,8 @@ class MapEscapeAnalysis {
 		"remove",
 		"clear",
 		"keys",
+		"keyArray",
+		"valueArray",
 		"size",
 		"iterator",
 		"keyValueIterator",

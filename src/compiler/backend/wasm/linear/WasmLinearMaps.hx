@@ -9,28 +9,43 @@ import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
+import compiler.runtime.RuntimeType;
 
 /**
  * Specialized Haxe maps on wasm32 (`__map_<map>_<operation>` natives), named like `map_string_i32` for their key and
  * value storage.
  *
- * A map's header holds its entry count and capacity and its backing block. The block starts with the entries, dense
- * in insertion order (key at 0, value at `valueOffset`, `entrySize` bytes each), which the collector traces up to the
+ * A map's header holds how many entries it used, how many are live, its capacity, its backing block and its walk
+ * record (`WasmLayout.MAP_*`). The block starts with the entries in insertion order (key at 0, value at
+ * `valueOffset`, a live flag at `liveOffset`, `entrySize` bytes each), which the collector traces up to the used
  * count. After room for `capacity` entries comes the hash index: `2 * capacity` i32 slots, each an entry position
  * plus one or zero when empty, probed linearly from the key's hash. Capacity is a power of two, so the index is never
- * more than half full and its mask is `2 * capacity - 1`. Removing an entry moves the last one into its place and
- * shifts later members of the removed slot's probe run back, as Wasm GC maps do, so there are no tombstones.
+ * more than half full and its mask is `2 * capacity - 1`.
+ *
+ * A loop over a map walks the entries where they are (ADR 0029). Removing a key empties its index slot, shifting later
+ * members of the slot's probe run back, and leaves its entry in place, zeroed, as a tombstone, so no entry moves. An
+ * insertion that finds the entries full compacts the live ones, in order, into a new block, twice as large when more
+ * than three quarters are live; a loop walking the map finds the dropped positions in its walk record.
  */
 class WasmLinearMaps {
 	static inline final INITIAL_CAPACITY = 8;
 	static inline final HELPER_PREFIX = "__haxeon_map_";
 	static final HELPERS = ["find_slot", "find", "insert_slot", "remove_slot", "rebuild", "hash"];
 
-	/** The runtime function `name` (a map native whose symbol is `symbol`, or a map helper), or null for neither. */
+	/** The runtime type of a map's walk record, which the collector traces (`WasmLinearGc`). */
+	public static final MAP_WALK_TYPE:IrType = Abstract(RuntimeType.MAP_WALK);
+
+	/**
+	 * The runtime function `name` (a map native whose symbol is `symbol`, a walk record operation or a map helper), or
+	 * null for none.
+	 */
 	public static function define(context:WasmLinearContext, name:String, symbol:String):Null<Int> {
 		var parts = WasmModuleSupport.mapNativeParts(symbol);
 		if (parts != null)
 			return defineOperation(context, name, parts.mapName, parts.operation);
+		var walkOperation = RuntimeType.walkOperation(symbol);
+		if (walkOperation != null)
+			return defineWalk(context, name, walkOperation);
 		if (!StringTools.startsWith(symbol, HELPER_PREFIX))
 			return null;
 		var rest = symbol.substr(HELPER_PREFIX.length);
@@ -60,24 +75,22 @@ class WasmLinearMaps {
 	else if (StringTools.endsWith(mapName, "_ref")) Dyn;
 	else throw new InternalError('Unknown Wasm map value ABI "$mapName"');
 
+	/** Whether a map's values take 8 bytes, which puts them after the key and the live flag. */
+	static function wideValue(valueType:IrType):Bool
+		return switch valueType {
+			case F64, I64: true;
+			default: false;
+		};
+
+	/** An entry: its key at 0, its value, and a flag that is 1 while it is live and 0 once it is a tombstone. */
 	public static function entrySizeOf(valueType:IrType):Int
-		return (switch (valueType) {
-			case F64: true;
-			default: false;
-		}) || (switch (valueType) {
-			case I64: true;
-			default: false;
-		}) ? 16 : 8;
+		return wideValue(valueType) ? 16 : 12;
 
 	public static function valueOffsetOf(valueType:IrType):Int
-		return (switch (valueType) {
-			case F64: true;
-			default: false;
-		}) || (switch (valueType) {
-			case I64: true;
-			default: false;
-		}) ? 8 : 4;
+		return wideValue(valueType) ? 8 : 4;
 
+	public static function liveOffsetOf(valueType:IrType):Int
+		return wideValue(valueType) ? 4 : 8;
 
 	public static function loadValue(type:IrType, offset:Int):WasmInstruction
 		return (switch (type) {
@@ -147,6 +160,7 @@ class WasmLinearMaps {
 			keyType = keyTypeOf(mapName),
 			key = WasmModuleSupport.requireValueType(keyType),
 			entrySize = entrySizeOf(valueTypeOf(mapName)),
+			liveOffset = liveOffsetOf(valueTypeOf(mapName)),
 			stringKey = isString(keyType);
 		function add(parameters:Array<WasmValueType>, results:Array<WasmValueType>, localCount:Int,
 				body:Array<WasmInstruction>):Int
@@ -373,7 +387,7 @@ class WasmLinearMaps {
 				])
 				.concat(slotAt(2, 4))
 				.concat([I32Const(0), I32Store(0), Return]));
-			// rebuild(map): clears the index and records every entry in it. Local: entry 1.
+			// rebuild(map): clears the index and records every live entry in it. Local: entry 1.
 			case "rebuild": add([I32], [], 1, slotsOf(0, entrySize).concat([
 				I32Const(0),
 				LocalGet(0),
@@ -387,14 +401,18 @@ class WasmLinearMaps {
 				Loop(null),
 				LocalGet(1),
 				LocalGet(0),
-				I32Load(WasmLayout.MAP_COUNT_OFFSET),
+				I32Load(WasmLayout.MAP_USED_OFFSET),
 				I32LtS,
 				I32Eqz,
-				BrIf(1),
+				BrIf(1)
+			]).concat(entryAt(0, [LocalGet(1)], entrySize)).concat([
+				I32Load(liveOffset),
+				If(null),
 				LocalGet(0)
 			]).concat(keyAt([LocalGet(1)])).concat([
 				LocalGet(1),
 				Call(helper(context, "insert_slot", mapName)),
+				End,
 				LocalGet(1),
 				I32Const(1),
 				I32Add,
@@ -415,7 +433,8 @@ class WasmLinearMaps {
 			keyType = keyTypeOf(mapName),
 			valueType = valueTypeOf(mapName),
 			entrySize = entrySizeOf(valueType),
-			valueOffset = valueOffsetOf(valueType);
+			valueOffset = valueOffsetOf(valueType),
+			liveOffset = liveOffsetOf(valueType);
 		function find():Int
 			return helper(context, "find", mapName);
 		function arrayAllocator(elementType:IrType):Int
@@ -426,16 +445,25 @@ class WasmLinearMaps {
 			});
 		return switch operation {
 			case "alloc": addAlloc(module, name, mapName, entrySize, allocator);
-			case "set": addSet(context, name, mapName, keyType, valueType, entrySize, valueOffset, allocator);
+			case "set": addSet(context, name, mapName, keyType, valueType, allocator);
 			case "exists": addMapExists(module, name, keyType, find());
 			case "get": addMapGet(module, name, keyType, valueType, entrySize, valueOffset, allocator, find());
 			case "index": addMapIndex(module, name, keyType, find());
 			case "value": addMapValue(module, name, valueType, entrySize, valueOffset);
-			case "keys": addMapProjection(module, name, keyType, entrySize, 0, allocator, arrayAllocator(keyType));
-			case "values": addMapProjection(module, name, valueType, entrySize, valueOffset, allocator,
+			case "key": addMapKey(module, name, keyType, entrySize);
+			case "walk": addMapWalk(module, name, context.runtimeFunction(RuntimeType.WALK_PREFIX + "new"));
+			case "end": module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32], results: [I32]}, [], [
+				LocalGet(0),
+				I32Load(WasmLayout.MAP_USED_OFFSET),
+				Return
+			]));
+			case "next": addMapNext(module, name, entrySize, liveOffset);
+			case "keys": addMapProjection(module, name, keyType, entrySize, 0, liveOffset, arrayAllocator(keyType));
+			case "values": addMapProjection(module, name, valueType, entrySize, valueOffset, liveOffset,
 				arrayAllocator(valueType));
 			case "remove": addRemove(context, name, mapName, keyType, entrySize);
-			case "clear": addClear(module, name, entrySize);
+			case "clear": addClear(module, name, entrySize,
+				context.runtimeFunction(RuntimeType.WALK_PREFIX + "cleared"));
 			case "copy": addCopy(module, name, mapName, entrySize, allocator);
 			case "size": addMapSize(module, name);
 			default: throw new InternalError('Unknown Wasm map operation "$operation"');
@@ -468,6 +496,15 @@ class WasmLinearMaps {
 			I32Const(module.runtimeTypeId(Abstract(mapName))),
 			I32Store(0),
 			LocalGet(0),
+			I32Const(0),
+			I32Store(WasmLayout.MAP_USED_OFFSET),
+			LocalGet(0),
+			I32Const(0),
+			I32Store(WasmLayout.MAP_SIZE_OFFSET),
+			LocalGet(0),
+			I32Const(0),
+			I32Store(WasmLayout.MAP_WALK_OFFSET),
+			LocalGet(0),
 			I32Const(INITIAL_CAPACITY),
 			I32Store(WasmLayout.MAP_CAPACITY_OFFSET),
 			I32Const(blockBytes(INITIAL_CAPACITY, entrySize)),
@@ -479,23 +516,26 @@ class WasmLinearMaps {
 		])));
 
 	/**
-	 * set(map, key, value): overwrites the entry of an existing key, or appends one, doubling the capacity (and
-	 * rebuilding the index) when the entries are full. Locals: entry 3, count 4, new block 5.
+	 * set(map, key, value): overwrites the value of an existing key, or appends an entry. When the entries are full, the
+	 * live ones are compacted first, in order, into a new block, twice as large when more than three quarters of them are
+	 * live, and the index is rebuilt; a loop walking the map gets the dropped positions in its walk record. Locals: entry
+	 * 3, used 4, new block 5, old block 6, capacity 7, kept 8, position 9, walk record 10, its successor 11, dropped 12.
 	 */
 	static function addSet(context:WasmLinearContext, name:String, mapName:String, keyType:IrType, valueType:IrType,
-			entrySize:Int, valueOffset:Int, allocator:Int):Int {
-		var type:WasmFunctionType = {
-			parameters: [
-				I32,
-				WasmModuleSupport.requireValueType(keyType),
-				WasmModuleSupport.requireValueType(valueType)
-			],
-			results: []
-		};
-		function store(entry:Int):Array<WasmInstruction>
-			return entryAt(0, [LocalGet(entry)], entrySize).concat([LocalGet(1), I32Store(0)])
-				.concat(entryAt(0, [LocalGet(entry)], entrySize))
-				.concat([LocalGet(2), storeValue(valueType, valueOffset)]);
+			allocator:Int):Int {
+		var entrySize = entrySizeOf(valueType),
+			valueOffset = valueOffsetOf(valueType),
+			liveOffset = liveOffsetOf(valueType),
+			type:WasmFunctionType = {
+				parameters: [
+					I32,
+					WasmModuleSupport.requireValueType(keyType),
+					WasmModuleSupport.requireValueType(valueType)
+				],
+				results: []
+			};
+		function at(block:Int, position:Int):Array<WasmInstruction>
+			return [LocalGet(block), LocalGet(position), I32Const(entrySize), I32Mul, I32Add];
 		var body:Array<WasmInstruction> = [
 			LocalGet(0),
 			LocalGet(1),
@@ -505,68 +545,164 @@ class WasmLinearMaps {
 			I32LtS,
 			I32Eqz,
 			If(null)
-		].concat(store(3)).concat([
+		].concat(entryAt(0, [LocalGet(3)], entrySize)).concat([
+			LocalGet(2),
+			storeValue(valueType, valueOffset),
 			Return,
 			End,
 			LocalGet(0),
-			I32Load(WasmLayout.MAP_COUNT_OFFSET),
+			I32Load(WasmLayout.MAP_USED_OFFSET),
 			LocalTee(4),
 			LocalGet(0),
 			I32Load(WasmLayout.MAP_CAPACITY_OFFSET),
 			I32Eq,
 			If(null),
+			// capacity << (capacity * 3 < size * 4)
 			LocalGet(0),
 			I32Load(WasmLayout.MAP_CAPACITY_OFFSET),
-			I32Const(blockBytes(2, entrySize)),
+			LocalGet(0),
+			I32Load(WasmLayout.MAP_CAPACITY_OFFSET),
+			I32Const(3),
+			I32Mul,
+			LocalGet(0),
+			I32Load(WasmLayout.MAP_SIZE_OFFSET),
+			I32Const(4),
+			I32Mul,
+			I32LtS,
+			I32Shl,
+			LocalTee(7),
+			I32Const(entrySize + 8),
 			I32Mul,
 			Call(allocator),
-			LocalTee(5),
+			LocalSet(5),
 			LocalGet(0),
 			I32Load(WasmLayout.MAP_ENTRIES_OFFSET),
+			LocalSet(6),
+			// A loop may be walking the map: its walk record gets the positions this compaction drops.
+			I32Const(0),
+			LocalSet(10),
+			I32Const(0),
+			LocalSet(12),
+			LocalGet(0),
+			I32Load(WasmLayout.MAP_WALK_OFFSET),
+			I32Const(0),
+			I32Eq,
+			I32Eqz,
+			LocalGet(0),
+			I32Load(WasmLayout.MAP_SIZE_OFFSET),
 			LocalGet(4),
+			I32LtS,
+			I32And,
+			If(null),
+			LocalGet(0),
+			I32Load(WasmLayout.MAP_WALK_OFFSET),
+			LocalTee(10),
+			LocalGet(4),
+			LocalGet(0),
+			I32Load(WasmLayout.MAP_SIZE_OFFSET),
+			I32Sub,
+			Call(context.runtimeFunction(RuntimeType.WALK_PREFIX + "moved")),
+			LocalSet(11),
+			End,
+			I32Const(0),
+			LocalSet(8),
+			I32Const(0),
+			LocalSet(9),
+			Block(null),
+			Loop(null),
+			LocalGet(9),
+			LocalGet(4),
+			I32LtS,
+			I32Eqz,
+			BrIf(1)
+		]).concat(at(6, 9)).concat([
+			I32Load(liveOffset),
+			If(null)
+		]).concat(at(5, 8)).concat(at(6, 9)).concat([
 			I32Const(entrySize),
-			I32Mul,
-			MemoryCopy
+			MemoryCopy,
+			LocalGet(8),
+			I32Const(1),
+			I32Add,
+			LocalSet(8),
+			Else,
+			LocalGet(10),
+			If(null),
+			LocalGet(10),
+			LocalGet(12),
+			LocalGet(9),
+			Call(context.runtimeFunction(RuntimeType.WALK_PREFIX + "drop")),
+			LocalGet(12),
+			I32Const(1),
+			I32Add,
+			LocalSet(12),
+			End,
+			End,
+			LocalGet(9),
+			I32Const(1),
+			I32Add,
+			LocalSet(9),
+			Br(0),
+			End,
+			End
 		]).concat(linkBacking(5, 0)).concat([
 			LocalGet(0),
-			LocalGet(4),
-			I32Const(1),
-			I32Shl,
+			LocalGet(7),
 			I32Store(WasmLayout.MAP_CAPACITY_OFFSET),
+			LocalGet(0),
+			LocalGet(8),
+			LocalTee(4),
+			I32Store(WasmLayout.MAP_USED_OFFSET),
+			LocalGet(10),
+			If(null),
+			LocalGet(0),
+			LocalGet(11),
+			I32Store(WasmLayout.MAP_WALK_OFFSET),
+			End,
 			LocalGet(0),
 			Call(helper(context, "rebuild", mapName)),
 			End
-		]).concat(store(4)).concat([
-			LocalGet(0),
-			LocalGet(4),
-			I32Const(1),
-			I32Add,
-			I32Store(WasmLayout.MAP_COUNT_OFFSET),
-			LocalGet(0),
+		]).concat(entryAt(0, [LocalGet(4)], entrySize)).concat([
 			LocalGet(1),
-			LocalGet(4),
-			Call(helper(context, "insert_slot", mapName)),
-			Return
-		]);
-		return context.module.addFunction(WasmFunctionBuilder.fromRaw(name, type, [
-			{type: I32},
-			{type: I32},
-			{type: I32}
-		],
+			I32Store(0)
+		])
+			.concat(entryAt(0, [LocalGet(4)], entrySize))
+			.concat([LocalGet(2), storeValue(valueType, valueOffset)])
+			.concat(entryAt(0, [LocalGet(4)], entrySize))
+			.concat([
+				I32Const(1),
+				I32Store(liveOffset),
+				LocalGet(0),
+				LocalGet(4),
+				I32Const(1),
+				I32Add,
+				I32Store(WasmLayout.MAP_USED_OFFSET),
+				LocalGet(0),
+				LocalGet(0),
+				I32Load(WasmLayout.MAP_SIZE_OFFSET),
+				I32Const(1),
+				I32Add,
+				I32Store(WasmLayout.MAP_SIZE_OFFSET),
+				LocalGet(0),
+				LocalGet(1),
+				LocalGet(4),
+				Call(helper(context, "insert_slot", mapName)),
+				Return
+			]);
+		return context.module.addFunction(WasmFunctionBuilder.fromRaw(name, type, [for (_ in 0...10) {type: I32}],
 			body));
 	}
 
 	/**
-	 * remove(map, key): 1 when the key had an entry. The last entry takes the removed one's place, so removal is
-	 * constant time and the entries stay dense. Locals: slot 2, removed entry 3, last entry 4.
+	 * remove(map, key): 1 when the key had an entry. The key's index slot is emptied and its entry stays where it is,
+	 * zeroed, as a tombstone, so no other entry moves. Locals: slot 2, entry 3.
 	 */
 	static function addRemove(context:WasmLinearContext, name:String, mapName:String, keyType:IrType,
 			entrySize:Int):Int {
-		var findSlot = helper(context, "find_slot", mapName);
 		var body:Array<WasmInstruction> = [
 			LocalGet(0),
 			LocalGet(1),
-			Call(findSlot),
+			Call(helper(context, "find_slot", mapName)),
 			LocalTee(2),
 			I32Const(0),
 			I32LtS,
@@ -584,38 +720,18 @@ class WasmLinearMaps {
 			I32Sub,
 			LocalSet(3),
 			LocalGet(0),
-			I32Load(WasmLayout.MAP_COUNT_OFFSET),
+			LocalGet(2),
+			Call(helper(context, "remove_slot", mapName))
+		]).concat(entryAt(0, [LocalGet(3)], entrySize)).concat([
+			I32Const(0),
+			I32Const(entrySize),
+			MemoryFill,
+			LocalGet(0),
+			LocalGet(0),
+			I32Load(WasmLayout.MAP_SIZE_OFFSET),
 			I32Const(1),
 			I32Sub,
-			LocalSet(4),
-			LocalGet(0),
-			LocalGet(2),
-			Call(helper(context, "remove_slot", mapName)),
-			LocalGet(3),
-			LocalGet(4),
-			I32Eq,
-			I32Eqz,
-			If(null)
-		]).concat(entryAt(0, [LocalGet(3)], entrySize)).concat(entryAt(0, [LocalGet(4)], entrySize)).concat([
-			I32Const(entrySize),
-			MemoryCopy
-		]).concat(slotsOf(0, entrySize)).concat([
-			// The moved key's slot still names the last entry, which holds the same key until the count drops.
-			LocalGet(0)
-		]).concat(entryAt(0, [LocalGet(3)], entrySize)).concat([
-			I32Load(0),
-			Call(findSlot),
-			I32Const(2),
-			I32Shl,
-			I32Add,
-			LocalGet(3),
-			I32Const(1),
-			I32Add,
-			I32Store(0),
-			End,
-			LocalGet(0),
-			LocalGet(4),
-			I32Store(WasmLayout.MAP_COUNT_OFFSET),
+			I32Store(WasmLayout.MAP_SIZE_OFFSET),
 			I32Const(1),
 			Return
 		]);
@@ -624,27 +740,42 @@ class WasmLinearMaps {
 			results: [I32]
 		}, [
 			{type: I32},
-			{type: I32},
 			{type: I32}
 		], body));
 	}
 
-	static function addClear(module:WasmModule, name:String, entrySize:Int):Int
+	/** Removes every key: a loop walking the map finds every position dropped. */
+	static function addClear(module:WasmModule, name:String, entrySize:Int, walkCleared:Int):Int
 		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32], results: []}, [],
 			[
 				LocalGet(0),
 				I32Const(0),
-				I32Store(WasmLayout.MAP_COUNT_OFFSET)
+				I32Store(WasmLayout.MAP_USED_OFFSET),
+				LocalGet(0),
+				I32Const(0),
+				I32Store(WasmLayout.MAP_SIZE_OFFSET)
 			].concat(slotsOf(0, entrySize)).concat([
 				I32Const(0),
 				LocalGet(0),
 				I32Load(WasmLayout.MAP_CAPACITY_OFFSET),
 				I32Const(3),
 				I32Shl,
-				MemoryFill
+				MemoryFill,
+				LocalGet(0),
+				I32Load(WasmLayout.MAP_WALK_OFFSET),
+				If(null),
+				LocalGet(0),
+				LocalGet(0),
+				I32Load(WasmLayout.MAP_WALK_OFFSET),
+				Call(walkCleared),
+				I32Store(WasmLayout.MAP_WALK_OFFSET),
+				End
 			])));
 
-	/** A new map with the same entries and index: the header, then the whole backing block copied. */
+	/**
+	 * A new map with the same entries, tombstones included, and index: the header, then the whole backing block copied.
+	 * No loop walks the copy yet.
+	 */
 	static function addCopy(module:WasmModule, name:String, mapName:String, entrySize:Int, allocator:Int):Int {
 		// Locals: 0 = source, 1 = new map, 2 = new backing block.
 		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32], results: [I32]}, [
@@ -658,8 +789,15 @@ class WasmLinearMaps {
 			I32Store(0),
 			LocalGet(1),
 			LocalGet(0),
-			I32Load(WasmLayout.MAP_COUNT_OFFSET),
-			I32Store(WasmLayout.MAP_COUNT_OFFSET),
+			I32Load(WasmLayout.MAP_USED_OFFSET),
+			I32Store(WasmLayout.MAP_USED_OFFSET),
+			LocalGet(1),
+			LocalGet(0),
+			I32Load(WasmLayout.MAP_SIZE_OFFSET),
+			I32Store(WasmLayout.MAP_SIZE_OFFSET),
+			LocalGet(1),
+			I32Const(0),
+			I32Store(WasmLayout.MAP_WALK_OFFSET),
 			LocalGet(1),
 			LocalGet(0),
 			I32Load(WasmLayout.MAP_CAPACITY_OFFSET),
@@ -710,7 +848,7 @@ class WasmLinearMaps {
 			Return
 		]));
 
-	/** The value of an entry `index` found. */
+	/** The value at an entry position, one `index` found or one a walk's `next` gave. */
 	static function addMapValue(module:WasmModule, name:String, valueType:IrType, entrySize:Int, valueOffset:Int):Int
 		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {
 			parameters: [I32, I32],
@@ -821,17 +959,19 @@ class WasmLinearMaps {
 		return module.addFunction(builder.finish());
 	}
 
+	/** The live keys or values, in order, in a new array. */
 	static function addMapProjection(module:WasmModule, name:String, elementType:IrType, entrySize:Int, valueOffset:Int,
-			allocator:Int,
-			arrayAllocator:Int):Int {
+			liveOffset:Int, arrayAllocator:Int):Int {
 		var stride = WasmLayout.arrayStride(elementType),
 			builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [I32]}),
 			map = builder.parameter("map", 0),
 			array = builder.local("array", I32),
 			entries = builder.local("entries", I32),
-			index = builder.local("index", I32);
+			index = builder.local("index", I32),
+			output = builder.local("output", I32),
+			entry = builder.local("entry", I32);
 		builder.localGet(map);
-		builder.emit(I32Load(WasmLayout.MAP_COUNT_OFFSET));
+		builder.emit(I32Load(WasmLayout.MAP_SIZE_OFFSET));
 		builder.call(builder.functionRef(arrayAllocator));
 		builder.localSet(array);
 		// Allocators are shared by stride; record the projected element type itself.
@@ -843,32 +983,43 @@ class WasmLinearMaps {
 		builder.localSet(entries);
 		builder.i32Const(0);
 		builder.localSet(index);
+		builder.i32Const(0);
+		builder.localSet(output);
 		builder.block(builder -> {
 			builder.loop(builder -> {
 				builder.localGet(index);
 				builder.localGet(map);
-				builder.emit(I32Load(WasmLayout.MAP_COUNT_OFFSET));
+				builder.emit(I32Load(WasmLayout.MAP_USED_OFFSET));
 				builder.emit(I32LtS);
-				builder.ifElse(builder -> {
+				builder.emit(I32Eqz);
+				builder.emit(BrIf(1));
+				builder.localGet(entries);
+				builder.localGet(index);
+				builder.i32Const(entrySize);
+				builder.emit(I32Mul);
+				builder.i32Add();
+				builder.localTee(entry);
+				builder.emit(I32Load(liveOffset));
+				builder.if_(builder -> {
 					builder.localGet(array);
 					builder.emit(I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET));
-					builder.localGet(index);
+					builder.localGet(output);
 					builder.i32Const(stride);
 					builder.emit(I32Mul);
 					builder.i32Add();
-					builder.localGet(entries);
-					builder.localGet(index);
-					builder.i32Const(entrySize);
-					builder.emit(I32Mul);
-					builder.i32Add();
+					builder.localGet(entry);
 					builder.emit(loadValue(elementType, valueOffset));
 					builder.emit(storeValue(elementType, 0));
-					builder.localGet(index);
+					builder.localGet(output);
 					builder.i32Const(1);
 					builder.i32Add();
-					builder.localSet(index);
-					builder.emit(Br(1));
-				}, builder -> builder.emit(Br(2)));
+					builder.localSet(output);
+				});
+				builder.localGet(index);
+				builder.i32Const(1);
+				builder.i32Add();
+				builder.localSet(index);
+				builder.emit(Br(0));
 			});
 		});
 		builder.localGet(array);
@@ -876,11 +1027,208 @@ class WasmLinearMaps {
 		return module.addFunction(builder.finish());
 	}
 
+	/** The key at an entry position a walk's `next` gave. */
+	static function addMapKey(module:WasmModule, name:String, keyType:IrType, entrySize:Int):Int
+		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {
+			parameters: [I32, I32],
+			results: [WasmModuleSupport.requireValueType(keyType)]
+		}, [], entryAt(0, [LocalGet(1)], entrySize).concat([
+			I32Load(0),
+			Return
+		])));
+
+	/** walk(map): the map's walk record, taken at the first loop over it. */
+	static function addMapWalk(module:WasmModule, name:String, newRecord:Int):Int
+		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32], results: [I32]}, [{type: I32}],
+			[
+				LocalGet(0),
+				I32Load(WasmLayout.MAP_WALK_OFFSET),
+				LocalTee(1),
+				I32Eqz,
+				If(null),
+				Call(newRecord),
+				LocalSet(1),
+				LocalGet(0),
+				LocalGet(1),
+				I32Store(WasmLayout.MAP_WALK_OFFSET),
+				End,
+				LocalGet(1),
+				Return
+			]));
+
+	/**
+	 * next(map, record, from, end): the first live entry position from `from` up to `end`; -1 when none is left, -2 when
+	 * the map moved its entries since the walk took `record`.
+	 */
+	static function addMapNext(module:WasmModule, name:String, entrySize:Int, liveOffset:Int):Int
+		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32, I32, I32, I32], results: [I32]},
+			[], [
+				LocalGet(0),
+				I32Load(WasmLayout.MAP_WALK_OFFSET),
+				LocalGet(1),
+				I32Eq,
+				I32Eqz,
+				If(null),
+				I32Const(-2),
+				Return,
+				End,
+				Block(null),
+				Loop(null),
+				LocalGet(2),
+				LocalGet(3),
+				I32LtS,
+				I32Eqz,
+				BrIf(1)
+			].concat(entryAt(0, [LocalGet(2)], entrySize)).concat([
+				I32Load(liveOffset),
+				If(null),
+				LocalGet(2),
+				Return,
+				End,
+				LocalGet(2),
+				I32Const(1),
+				I32Add,
+				LocalSet(2),
+				Br(0),
+				End,
+				End,
+				I32Const(-1),
+				Return
+			])));
+
 	static function addMapSize(module:WasmModule, name:String):Int
 		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32], results: [I32]}, [],
 			[
 				LocalGet(0),
-				I32Load(WasmLayout.MAP_COUNT_OFFSET),
+				I32Load(WasmLayout.MAP_SIZE_OFFSET),
 				Return
 			]));
+
+	/**
+	 * The walk record operation `operation` (`RuntimeType.WALK_PREFIX`), under the native name `name`. A record holds
+	 * its successor and the block of positions dropped, 0 for every position (`WasmLayout.MAP_WALK_*`).
+	 */
+	static function defineWalk(context:WasmLinearContext, name:String, operation:String):Int {
+		var module = context.module;
+		function newRecord():Int
+			return context.runtimeFunction(RuntimeType.WALK_PREFIX + "new");
+		return switch operation {
+			// translate(record, position): the position less the dropped positions before it; 0 after a clear.
+			// Locals: drops 2, index 3, count 4.
+			case "translate": module.addFunction(WasmFunctionBuilder.fromRaw(name,
+				{parameters: [I32, I32], results: [I32]}, [{type: I32}, {type: I32}, {type: I32}], [
+					LocalGet(0),
+					I32Load(WasmLayout.MAP_WALK_DROPS_OFFSET),
+					LocalTee(2),
+					I32Eqz,
+					If(null),
+					I32Const(0),
+					Return,
+					End,
+					LocalGet(2),
+					I32Load(WasmLayout.MAP_WALK_DROPS_COUNT_OFFSET),
+					LocalSet(4),
+					Block(null),
+					Loop(null),
+					LocalGet(3),
+					LocalGet(4),
+					I32LtS,
+					I32Eqz,
+					BrIf(1),
+					LocalGet(2),
+					LocalGet(3),
+					I32Const(4),
+					I32Mul,
+					I32Add,
+					I32Load(WasmLayout.MAP_WALK_DROPS_DATA_OFFSET),
+					LocalGet(1),
+					I32LtS,
+					I32Eqz,
+					BrIf(1),
+					LocalGet(3),
+					I32Const(1),
+					I32Add,
+					LocalSet(3),
+					Br(0),
+					End,
+					End,
+					LocalGet(1),
+					LocalGet(3),
+					I32Sub,
+					Return
+				]));
+			case "successor": module.addFunction(WasmFunctionBuilder.fromRaw(name,
+				{parameters: [I32], results: [I32]}, [], [
+					LocalGet(0),
+					I32Load(WasmLayout.MAP_WALK_NEXT_OFFSET),
+					Return
+				]));
+			case "new": module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [], results: [I32]},
+				[{type: I32}], [
+					I32Const(WasmLayout.MAP_WALK_SIZE),
+					Call(context.allocatorFunction),
+					LocalTee(0),
+					I32Const(module.runtimeTypeId(MAP_WALK_TYPE)),
+					I32Store(0),
+					LocalGet(0),
+					I32Const(0),
+					I32Store(4),
+					LocalGet(0),
+					I32Const(0),
+					I32Store(WasmLayout.MAP_WALK_NEXT_OFFSET),
+					LocalGet(0),
+					I32Const(0),
+					I32Store(WasmLayout.MAP_WALK_DROPS_OFFSET),
+					LocalGet(0),
+					Return
+				]));
+			// moved(record, dropped): a block for `dropped` positions, then the successor. Local: block 2.
+			case "moved": module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32, I32], results: [I32]},
+				[{type: I32}], [
+					LocalGet(1),
+					I32Const(4),
+					I32Mul,
+					I32Const(WasmLayout.MAP_WALK_DROPS_DATA_OFFSET),
+					I32Add,
+					Call(context.allocatorFunction),
+					LocalTee(2),
+					I32Const(module.runtimeTypeId(I32)),
+					I32Store(0),
+					LocalGet(2),
+					LocalGet(1),
+					I32Store(WasmLayout.MAP_WALK_DROPS_COUNT_OFFSET),
+					LocalGet(0),
+					LocalGet(2),
+					I32Store(WasmLayout.MAP_WALK_DROPS_OFFSET),
+					LocalGet(0),
+					Call(newRecord()),
+					I32Store(WasmLayout.MAP_WALK_NEXT_OFFSET),
+					LocalGet(0),
+					I32Load(WasmLayout.MAP_WALK_NEXT_OFFSET),
+					Return
+				]));
+			// drop(record, index, position): the `index`th position the move dropped.
+			case "drop": module.addFunction(WasmFunctionBuilder.fromRaw(name,
+				{parameters: [I32, I32, I32], results: []}, [], [
+					LocalGet(0),
+					I32Load(WasmLayout.MAP_WALK_DROPS_OFFSET),
+					LocalGet(1),
+					I32Const(4),
+					I32Mul,
+					I32Add,
+					LocalGet(2),
+					I32Store(WasmLayout.MAP_WALK_DROPS_DATA_OFFSET)
+				]));
+			case "cleared": module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32], results: [I32]},
+				[], [
+					LocalGet(0),
+					Call(newRecord()),
+					I32Store(WasmLayout.MAP_WALK_NEXT_OFFSET),
+					LocalGet(0),
+					I32Load(WasmLayout.MAP_WALK_NEXT_OFFSET),
+					Return
+				]));
+			default: throw new InternalError('Unknown Wasm walk record operation "$operation"');
+		};
+	}
 }

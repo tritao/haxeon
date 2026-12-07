@@ -264,9 +264,11 @@ class BodyTyper implements BodyTyping {
 			?inference:DeclarationTypeTable.FunctionInference, ?elaboration:GenericElaboration):TypedFunction {
 		// What an editor's analysis tolerates in the body is the body's (`DeclarationIndex.toleratedIn`), also when it fails.
 		var declarations = session.declarations, enclosingFunction = declarations.typingFunction;
-		declarations.typingFunction = specializedName == null ? (owner == null ? fn.name : owner + "." + fn.name) : specializedName;
+		declarations.typingFunction = specializedName == null
+			? (owner == null ? fn.name : owner + "." + fn.name) : specializedName;
 		try {
-			var typed = typeFunctionBody(fn, owner, isStatic, substitutions, specializedName, abstractReceiver, physicalOwner,
+			var typed = typeFunctionBody(fn, owner, isStatic, substitutions, specializedName, abstractReceiver,
+				physicalOwner,
 				ownerTypeArguments, inference, elaboration);
 			declarations.typingFunction = enclosingFunction;
 			return typed;
@@ -362,6 +364,11 @@ class BodyTyper implements BodyTyping {
 		for (index in 0...fn.arguments.length) {
 			var argument = fn.arguments[index], type = bodyArgumentTypes[index];
 			var parameter = scope.define(argument.name, type, argument.span);
+			switch argument.type {
+				case NamedType(name) if (StringTools.startsWith(name, GenericInstantiation.ITERATION_ARGUMENT)):
+					parameter.iterationParameter = true;
+				default:
+			}
 			if (ClosureEscapes.isBorrowedParameter(type, FunctionTypes.ofArgument(argument)))
 				closureParameters.push({id: parameter.id, name: argument.name, span: argument.span});
 			else if (owner != null && !isStatic && compiler.syntax.AstPredicates.escapesOnlyByDefault(argument)
@@ -2153,7 +2160,8 @@ class BodyTyper implements BodyTyping {
 						// A sized scalar names a type with no runtime type (ADR 0024), not a missing variable.
 						if (compiler.ffi.NativeLayout.scalarTag(name) != null)
 							throw RuntimeTypes.scalarError(name, span);
-						var unknown = Diagnostic.unresolved(DiagnosticCode.NAME_OR_MEMBER, UnresolvedNameKind.WantedVariable,
+						var unknown = Diagnostic.unresolved(DiagnosticCode.NAME_OR_MEMBER,
+							UnresolvedNameKind.WantedVariable,
 							name, span);
 						// An editor's analysis types a name there is not as Dynamic, so the rest of the body is typed.
 						if (session.declarations.tolerate(unknown))

@@ -1402,7 +1402,7 @@ class IrVerifier {
 					case Obj(name): var object = objects.get(name);
 						object != null && !object.isValue;
 					// Managed references retain identity at erased boundaries; the operation never creates a box.
-					case Bytes, ManagedBytes, Virtual(_), Dyn, Array(_), Iterator(_): true;
+					case Bytes, ManagedBytes, Virtual(_), Dyn, Array(_), Iterator(_), Abstract(_): true;
 					case Nullable(inner): isIdentityReference(inner, objects);
 					default: false;
 				};

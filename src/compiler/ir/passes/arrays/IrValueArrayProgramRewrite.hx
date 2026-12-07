@@ -167,6 +167,16 @@ class IrValueArrayProgramRewrite {
 	 * the same object, and each element's rewrite and the allocation lowering, which checks what it lowers, reuse what they made of each
 	 * function the session has at the same version.
 	 */
+	/**
+	 * Whether an array of `element` keeps value objects inline, as a value array: `element` is a value object, or an
+	 * optional one. `isValue` says whether an object name is a value object's.
+	 */
+	public static function holdsValueObjects(element:IrType, isValue:String->Bool):Bool
+		return switch element {
+			case Obj(name), Nullable(Obj(name)): isValue(name);
+			default: false;
+		};
+
 	public static function rewriteAll(program:IrProgram, pointerBits:Int, target:IrValueLaneTarget,
 			?scratch:IrPassScratch, ?stageMemos:compiler.ir.reuse.IrStageMemos):Void {
 		if (scratch == null)
@@ -193,8 +203,8 @@ class IrValueArrayProgramRewrite {
 					switch element {
 						case EnumTag(name): register(element, seenTags, name);
 						case Enum(name) if (inlineEnums.exists(name)): register(element, seenEnums, name);
-						case Obj(name) if (values.exists(name)): register(element, seenValues, name);
-						case Nullable(Obj(name)) if (values.exists(name)): register(element, seenOptionalValues, name);
+						case Obj(name), Nullable(Obj(name)) if (holdsValueObjects(element, values.exists)):
+							register(element, element.match(Nullable(_)) ? seenOptionalValues : seenValues, name);
 						default:
 					}
 					visit(element);

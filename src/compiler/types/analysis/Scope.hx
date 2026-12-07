@@ -52,6 +52,12 @@ typedef LocalBinding = {
 	/** The index of the constructor without arguments a never-reassigned local holds, or null. */
 	var knownConstructor:Null<Int>;
 
+	/**
+	 * Whether this is a parameter declared as an iteration structure that a specialized body holds as the concrete
+	 * collection it was given (`GenericInstantiation.ITERATION_ARGUMENT`).
+	 */
+	var iterationParameter:Bool;
+
 	/** The temporary the typer declared this local as, which generated syntax reads it by; null for a source local. */
 	final temporary:Null<TemporaryLocal>;
 }
@@ -401,6 +407,7 @@ class Scope {
 			scoped: false,
 			keyPathConstant: null,
 			knownConstructor: null,
+			iterationParameter: false,
 			temporary: temporary
 		};
 		ownDefinitions().add(value);

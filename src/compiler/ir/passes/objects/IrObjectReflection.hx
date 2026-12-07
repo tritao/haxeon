@@ -637,7 +637,7 @@ class IrObjectReflection {
 		forEachField(builder, arguments[0], layout, field -> {
 			guardObservableWrite(builder, layout, typed, field.name);
 			writeField(builder, layout, logicalObject(builder, layout, typed), field,
-				zeroValue(builder, IrTypeTools.valueType(field.type)));
+				IrInstructions.zero(builder, field.type));
 			builder.returnValue(builder.constBool(true));
 		});
 		builder.returnValue(builder.constBool(false));
@@ -695,14 +695,6 @@ class IrObjectReflection {
 	static function logicalObject(builder:IrBuilder, layout:ReflectedLayout, typed:IrValue):IrValue
 		return layout.payload == null ? typed : builder.fieldGet(typed, IrValueInterfaceBoxes.PAYLOAD,
 			Obj(layout.payload));
-
-	static function zeroValue(builder:IrBuilder, type:IrType):IrValue
-		return switch type {
-			case I32, I64: builder.constInt(0, type);
-			case Bool: builder.constBool(false);
-			case F32, F64: builder.constFloat(0.0, type);
-			default: builder.constNull(type);
-		};
 
 	static function fieldName(native:IrNative, layouts:Array<ReflectedLayout>, functions:Array<IrFunction>,
 			derived:IrDerivedHelpers):IrFunction

@@ -1155,22 +1155,19 @@ class StatementTyper {
 					return typeKeyValueForIn(name, valueName, iterable, typedIterable, body, span, scope, result);
 				default:
 			}
-		var originalIterable = typedIterable;
+		typedIterable = CallResolver.iterationParameterSource(typedIterable, scope);
+		var originalIterable = typedIterable,
+			walk = CallResolver.mapLoopSource(typedIterable, valueName);
 		LoopFlow.enter(session, scope, body, [name, valueName], span);
-		var element:CompilerType = switch typedIterable.type {
+		var element:CompilerType = if (walk != null) switch walk.map.type {
+			case TMap(key, value):
+				DeclaredConformance.requireMapRuntime(session, key, value, span);
+				walk.bindsKey ? key : value;
+			default: throw new InternalError("A map loop walks a map");
+		} else switch typedIterable.type {
 			case TArray(element): element;
 			case TIterator(element): element;
 			case TRange: TInt;
-			case TMap(key, value):
-				var mapName = session.mapName(key, value);
-				if (mapName == null)
-					fail(DiagnosticCode.RUNTIME_SUPPORT, "This map key/value type has no compiler-owned runtime ABI",
-						span);
-				if (valueName == null) {
-					typedIterable = new TypedExpression(TCollectionCall(typedIterable, "values", []), TArray(value),
-						span);
-					value;
-				} else key;
 			default:
 				var item = valueName == null ? IterationProtocol.element(session.declarations, typedIterable.type,
 					false) : null;
@@ -1183,7 +1180,7 @@ class StatementTyper {
 		var keyBinding = loopScope.define(name, element, span),
 			valueBinding:Null<LocalBinding> = null;
 		bodyTyper.bindCell(keyBinding, element);
-		// Keys come from a snapshot, so an entry the body removes may still be visited later.
+		// The body may remove an entry and read it again, so what is known of the entries holds only when it removes none.
 		if (valueName == null && !AstScan.mayRemoveMapEntries(body, name)) {
 			var map = CallResolver.mapKeyIteratorSource(originalIterable);
 			if (map == null)
@@ -1223,8 +1220,10 @@ class StatementTyper {
 				TWhile(hasNext, [TVar(keyBinding.id, next, span)].concat(typedBody), span)
 			], [], span);
 		}
-		return TForIn(keyBinding.id, valueId, valueName == null ? typedIterable : originalIterable,
-			typedBody, span);
+		if (walk != null)
+			return TForIn(walk.bindsKey ? keyBinding.id : null, walk.bindsKey ? valueId : keyBinding.id, walk.map,
+				typedBody, span);
+		return TForIn(keyBinding.id, null, typedIterable, typedBody, span);
 	}
 
 	/**

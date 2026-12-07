@@ -15,6 +15,7 @@ interface IrInstructionBuilder {
 	function fieldGet(object:IrValue, fieldName:String, type:IrType):IrValue;
 	function fieldSet(object:IrValue, fieldName:String, value:IrValue):Void;
 	function constInt(value:Int, type:IrType = I32):IrValue;
+	function constFloat(value:Float, type:IrType = F64):IrValue;
 	function intToInt64(value:IrValue):IrValue;
 	function bitAnd(a:IrValue, b:IrValue):IrValue;
 	function unsignedShiftRight(a:IrValue, b:IrValue):IrValue;
@@ -57,6 +58,19 @@ class IrInstructions {
 					result: Dyn
 				});
 		}
+
+	/**
+	 * The zero of `type`: 0, false or null, held in the type's value type (`IrTypeTools.valueType`) for an integer storage
+	 * type. A type handle has no zero here; such callers place their own.
+	 */
+	public static function zero(builder:IrInstructionBuilder, type:IrType):IrValue
+		return switch IrTypeTools.valueType(type) {
+			case Bool: builder.constBool(false);
+			case I32: builder.constInt(0);
+			case I64: builder.constInt(0, I64);
+			case F32, F64: builder.constFloat(0, type);
+			case held: builder.constNull(held);
+		};
 
 	/**
 	 * `value`, held in the compute type of the sized type `width` (an array element's, a field's or a result's), as a

@@ -1156,7 +1156,7 @@ private class PurityWalker {
 
 	static function isMapReadOperation(name:String):Bool
 		return switch name {
-			case "exists" | "get" | "keys" | "values" | "size": true;
+			case "exists" | "get" | "keys" | "values" | "keyArray" | "valueArray" | "size": true;
 			default: false;
 		};
 

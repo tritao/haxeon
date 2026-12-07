@@ -23,6 +23,12 @@ import compiler.core.StdlibNames;
 
 /** Resolves generic substitutions and requests/reuses emitted function specializations. */
 class GenericInstantiation {
+	/**
+	 * The prefix of the type name a specialized body declares an iteration parameter with, which stands for the concrete
+	 * collection the call passes.
+	 */
+	public static inline final ITERATION_ARGUMENT = "$iteration-argument:";
+
 	final session:TypingSession;
 	final bodyTyper:BodyTyping;
 
@@ -58,9 +64,12 @@ class GenericInstantiation {
 		for (index in 0...arguments.length) {
 			var argument = arguments[index],
 				expected = semanticExpected[index];
+			// A map for a key-value iterable stays erased: a loop over the parameter takes `keyValueIterator()`, a copy,
+			// and has no copy of both keys and values to read in a specialized body (ADR 0029).
 			if (IterationProtocol.name(expected) != null
 				&& (switch (argument.type) {
 					case TNull: false;
+					case TMap(_, _): IterationProtocol.name(expected) == "Iterable";
 					default: true;
 				})
 					&& (switch (argument.type) {
@@ -79,7 +88,7 @@ class GenericInstantiation {
 				if (!session.relations.isAssignable(argument.type, expected))
 					fail(DiagnosticCode.VALUE_CONVERSION,
 						'Type mismatch for iterable argument ${index + 1} to "$baseName"', argument.span);
-				var hidden = "$iteration-argument:" + index,
+				var hidden = ITERATION_ARGUMENT + index,
 					parameter = fn.arguments[index];
 				var iterable = session.monomorphs.closeReached(argument.type);
 				substitutions.set(hidden, iterable);

@@ -158,6 +158,27 @@ class RuntimeType {
 	public static function mapKeyType(name:String):Null<CompilerType>
 		return StringTools.startsWith(name, "map_int_") ? CompilerType.TInt : CompilerType.TString;
 
+	/**
+	 * The walk record of a loop over a map (ADR 0029), an opaque runtime value every map keeps the same way: the IR type
+	 * `Abstract(MAP_WALK)`, `std.collections.MapWalkRecord` to the standard library's own maps.
+	 */
+	public static inline final MAP_WALK = "map_walk";
+
+	/**
+	 * The runtime's walk record operations, `__walk_<operation>`: `new`; `moved(record, dropped)`, which records that a
+	 * map dropped `dropped` positions and gives the successor; `drop(record, index, position)`, which fills them in;
+	 * `cleared(record)`, which records that every position was dropped and gives the successor; `translate(record,
+	 * position)`, where a position before the recorded move is after it; and `successor(record)`.
+	 */
+	public static inline final WALK_PREFIX = "__walk_";
+
+	public static inline final WALK_TRANSLATE = "__walk_translate";
+	public static inline final WALK_SUCCESSOR = "__walk_successor";
+
+	/** The walk record operation `symbol` names, or null. */
+	public static function walkOperation(symbol:String):Null<String>
+		return StringTools.startsWith(symbol, WALK_PREFIX) ? symbol.substr(WALK_PREFIX.length) : null;
+
 	public static function mapNative(key:CompilerType, value:CompilerType, operation:String):String {
 		var name = requireMapName(key, value);
 		return '__${name}_$operation';

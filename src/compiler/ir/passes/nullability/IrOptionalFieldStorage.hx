@@ -4,6 +4,7 @@ import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrInstructionBuilder.IrInstructions;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
@@ -870,17 +871,9 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 					within = false;
 			if (within)
 				builder.fieldSet(owner, IrInlineValueLayout.slotName(plan.field, slot.path, slot.isPresence),
-					zero(builder, slot.type));
+					IrInstructions.zero(builder, slot.type));
 		}
 	}
-
-	static function zero(builder:IrBuilder, type:IrType):IrValue
-		return switch type {
-			case Bool: builder.constBool(false);
-			case I32, I64: builder.constInt(0, type);
-			case F32, F64: builder.constFloat(0, type);
-			default: builder.constNull(type);
-		};
 
 	function find(type:IrType, field:String):Null<OptionalFieldPlan> {
 		var name:Null<String> = switch type {

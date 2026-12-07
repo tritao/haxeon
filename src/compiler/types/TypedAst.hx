@@ -188,10 +188,12 @@ enum TypedExpressionKind {
 	TTuple(values:Array<TypedExpression>);
 
 	TMapLiteral(entries:Array<TypedMapEntry>);
-	TArrayComprehension(keyName:String, valueName:Null<String>, iterable:TypedExpression,
+	/** A comprehension over `iterable`, which binds `keyName` and `valueName` as `TForIn` does. */
+	TArrayComprehension(keyName:Null<String>, valueName:Null<String>, iterable:TypedExpression,
 		condition:Null<TypedExpression>, value:TypedExpression,
 		flattened:Bool);
-	TMapComprehension(keyName:String, valueName:Null<String>, iterable:TypedExpression, condition:Null<TypedExpression>,
+	TMapComprehension(keyName:Null<String>, valueName:Null<String>, iterable:TypedExpression,
+		condition:Null<TypedExpression>,
 		key:TypedExpression,
 		value:TypedExpression);
 	TRange(start:TypedExpression, end:TypedExpression);
@@ -284,7 +286,12 @@ enum TypedStatement {
 	TIf(condition:TypedExpression, thenBranch:Array<TypedStatement>, elseBranch:Array<TypedStatement>, span:SourceSpan);
 	TWhile(condition:TypedExpression, body:Array<TypedStatement>, span:SourceSpan);
 	TDoWhile(body:Array<TypedStatement>, condition:TypedExpression, span:SourceSpan);
-	TForIn(keyName:String, valueName:Null<String>, iterable:TypedExpression, body:Array<TypedStatement>,
+	/**
+	 * A loop over `iterable`. Over an array, an iterator or a range it binds each item to `keyName`, and `valueName` is
+	 * null. Over a map it walks the entries in place (ADR 0029), binding each key to `keyName` and each value to
+	 * `valueName`, either of which is null when the loop does not bind it.
+	 */
+	TForIn(keyName:Null<String>, valueName:Null<String>, iterable:TypedExpression, body:Array<TypedStatement>,
 		span:SourceSpan);
 	TBreak(span:SourceSpan);
 	TContinue(span:SourceSpan);

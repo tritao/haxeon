@@ -70,8 +70,8 @@ function main():Int { var t = new T(); return t.pure(1) + t.dispatch(new Heavy()
 		expect(kinds(rows, "T.newObj") == "alloc", "an ordinary object is an allocation");
 		expect(kinds(rows, "T.push") == "grow", "push allocates only when it grows");
 		expect(kinds(rows, "T.setIdx") == "store", "an indexed store is not reported as growth");
+		expect(kinds(rows, "T.mapIter") == "grow", "a map loop walks in place, taking the map's walk record once");
 		expect(kinds(rows, "T.mapGetInt") == "alloc", "a map of primitives boxes the value it returns");
-		expect(kinds(rows, "T.mapIter") == "alloc", "iterating a map values snapshot allocates");
 		expect(kinds(rows, "T.concat") == "alloc,alloc,alloc", "boxing, string conversion and concatenation");
 		expect(kinds(rows, "T.closure") == "alloc,alloc,dynamic",
 			"closure environment, closure and an unresolved call");

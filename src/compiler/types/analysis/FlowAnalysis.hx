@@ -94,8 +94,9 @@ class FlowAnalysis {
 				|| anyEffect(arguments, isPureCall);
 			case TCollectionCall(receiver, operation, arguments):
 				switch operation {
-					case "exists" | "index_of" | "copy" | "slice" | "join" | "keys": mayHaveEffect(receiver, isPureCall)
-						|| anyEffect(arguments, isPureCall);
+					case "exists" | "index_of" | "copy" | "slice" | "join" | "keys" | "keyArray" | "valueArray":
+						mayHaveEffect(receiver, isPureCall)
+							|| anyEffect(arguments, isPureCall);
 					default: true;
 				}
 			default: true;

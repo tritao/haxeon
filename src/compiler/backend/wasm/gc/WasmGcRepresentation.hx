@@ -1467,6 +1467,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		var concat = WasmModuleSupport.requiredFunctionIndex(gc.functions, "__dynamic_text_concat"),
 			recursive = WasmModuleSupport.requiredFunctionIndex(gc.functions, "__std_string"),
 			index = allocateLocal(I32),
+			shown = allocateLocal(I32),
 			part = allocateLocal(plan.valueType(Bytes)),
 			element = allocateLocal(plan.valueType(Dyn)),
 			body:Array<WasmInstruction> = [];
@@ -1481,7 +1482,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		for (name in names) {
 			var mapType = plan.mapType(name),
 				map = plan.mapPlan(name);
-			/** Appends the text of the entry's key (field 2) or value (field 3). */
+			/** Appends the text of the entry's key (`WasmGcMaps.KEYS`) or value (`WasmGcMaps.VALUES`). */
 			function appendEntryPart(field:Int, type:IrType):Void {
 				var arrayType = plan.arrayType(type),
 					storage = plan.arrayStorageType(type),
@@ -1513,28 +1514,39 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				body.push(instruction);
 			for (instruction in stringLiteral("[", outputLocal))
 				body.push(instruction);
+			// Removed entries stay in place as tombstones: only live ones are shown.
 			for (instruction in [
 				I32Const(0),
 				LocalSet(index),
+				I32Const(0),
+				LocalSet(shown),
 				Block(null),
 				Loop(null),
 				LocalGet(index),
 				LocalGet(valueLocal),
 				RefCast({nullable: false, heap: Type(mapType)}),
-				StructGet(mapType, 0),
+				StructGet(mapType, WasmGcMaps.USED),
 				I32LtS,
 				I32Eqz,
 				BrIf(1),
+				LocalGet(valueLocal),
+				RefCast({nullable: false, heap: Type(mapType)}),
+				StructGet(mapType, WasmGcMaps.LIVE),
 				LocalGet(index),
+				ArrayGet(plan.mapIndexTypeIndex),
+				If(null),
+				LocalGet(shown),
 				If(null)
 			])
 				body.push(instruction);
 			appendLiteral(", ");
 			body.push(End);
-			appendEntryPart(2, map.keyType);
+			body.push(I32Const(1));
+			body.push(LocalSet(shown));
+			appendEntryPart(WasmGcMaps.KEYS, map.keyType);
 			appendLiteral(" => ");
-			appendEntryPart(3, map.valueType);
-			for (instruction in [LocalGet(index), I32Const(1), I32Add, LocalSet(index), Br(0), End, End])
+			appendEntryPart(WasmGcMaps.VALUES, map.valueType);
+			for (instruction in [End, LocalGet(index), I32Const(1), I32Add, LocalSet(index), Br(0), End, End])
 				body.push(instruction);
 			appendLiteral("]");
 			body.push(End);

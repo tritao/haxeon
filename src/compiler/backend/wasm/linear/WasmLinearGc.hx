@@ -3,6 +3,7 @@ package compiler.backend.wasm.linear;
 import compiler.ir.model.IrTypeTools;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir.IrType;
+import compiler.runtime.RuntimeType;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
@@ -481,10 +482,25 @@ class WasmLinearGc {
 		}
 		for (mapName in mapNames)
 			appendGcTraceCase(builder, value, context.module.runtimeTypeId(Abstract(mapName)), builder -> {
-				builder.localGet(value);
-				builder.emit(I32Load(WasmLayout.MAP_ENTRIES_OFFSET));
-				builder.call(builder.functionRef(mark));
+				for (offset in [WasmLayout.MAP_ENTRIES_OFFSET, WasmLayout.MAP_WALK_OFFSET]) {
+					builder.localGet(value);
+					builder.emit(I32Load(offset));
+					builder.call(builder.functionRef(mark));
+				}
 			});
+		var walks = mapNames.length > 0;
+		for (native in program.natives)
+			if (RuntimeType.walkOperation(native.symbol) != null)
+				walks = true;
+		if (walks)
+			appendGcTraceCase(builder, value, context.module.runtimeTypeId(WasmLinearMaps.MAP_WALK_TYPE),
+				builder -> {
+					for (offset in [WasmLayout.MAP_WALK_NEXT_OFFSET, WasmLayout.MAP_WALK_DROPS_OFFSET]) {
+						builder.localGet(value);
+						builder.emit(I32Load(offset));
+						builder.call(builder.functionRef(mark));
+					}
+				});
 		appendGcTraceCase(builder, value, context.module.runtimeTypeId(Array(Dyn)), builder -> {
 			builder.localGet(value);
 			builder.emit(I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET));
@@ -598,7 +614,7 @@ class WasmLinearGc {
 			entrySize = WasmLinearMaps.entrySizeOf(valueType),
 			valueOffset = WasmLinearMaps.valueOffsetOf(valueType);
 		builder.localGet(owner);
-		builder.emit(I32Load(WasmLayout.MAP_COUNT_OFFSET));
+		builder.emit(I32Load(WasmLayout.MAP_USED_OFFSET));
 		builder.localSet(entryCount);
 		builder.i32Const(0);
 		builder.localSet(entryIndex);

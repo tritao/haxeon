@@ -45,6 +45,7 @@ import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmModule.WasmDataSegment;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
+import compiler.runtime.RuntimeType;
 
 /** Owns construction and lowering of a complete Wasm GC module. */
 class WasmGcModuleBuilder {
@@ -768,10 +769,13 @@ class WasmGcModuleBuilder {
 			used:Map<String, Bool>):Void {
 		for (native in program.natives)
 			if (used.exists(native.name)) {
-				var parts = WasmModuleSupport.mapNativeParts(native.name);
+				var parts = WasmModuleSupport.mapNativeParts(native.name),
+					walkOperation = RuntimeType.walkOperation(native.symbol);
 				if (parts != null)
 					functions.set(native.name,
 						WasmGcMaps.add(module, functions, plan, native, parts.mapName, parts.operation));
+				else if (walkOperation != null)
+					functions.set(native.name, WasmGcMaps.addWalkFunction(module, plan, native.name, walkOperation));
 			}
 	}
 
@@ -897,7 +901,8 @@ class WasmGcModuleBuilder {
 			return true;
 		if (WasmGcValueArrays.supports(name) || compiler.backend.wasm.WasmFunctionLower.isInt64Native(name))
 			return true;
-		if (WasmModuleSupport.mapNativeParts(name) != null || IrArrayNatives.parse(name) != null
+		if (WasmModuleSupport.mapNativeParts(name) != null || RuntimeType.walkOperation(name) != null
+			|| IrArrayNatives.parse(name) != null
 			|| WasmGcDynamicArrays.isOperation(name))
 			return true;
 		return switch name {

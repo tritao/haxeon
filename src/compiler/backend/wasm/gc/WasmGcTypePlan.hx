@@ -14,6 +14,7 @@ import compiler.ir.model.Ir.IrObjectField;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.IrFunction;
+import compiler.runtime.RuntimeType;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmCompositeType;
 import compiler.backend.wasm.WasmTypes.WasmFieldType;
@@ -100,6 +101,9 @@ class WasmGcTypePlan {
 
 	/** The `i32` array behind every map's hash index: a slot holds an entry position plus one, and zero means empty. */
 	public var mapIndexTypeIndex(default, null):Int = -1;
+
+	/** The walk record of loops over maps (`WasmGcMaps.recordMove`): the successor record and the dropped positions. */
+	public var mapWalkTypeIndex(default, null):Int = -1;
 
 	/**
 	 * Supertype of every class struct, whose first field is the module's class ID. Reading it
@@ -689,15 +693,20 @@ class WasmGcTypePlan {
 		for (width in WasmNumberBoxes.WIDTHS)
 			boxedPrimitiveTypeIndices.set(widthBoxKey(width), reserveType());
 		var mapNames:Map<String, Bool> = [];
+		var walks = false;
 		for (native in program.natives) {
 			var mapName = mapNameFromNative(native.name);
 			if (mapName != null)
 				mapNames.set(mapName, true);
+			if (RuntimeType.walkOperation(native.symbol) != null)
+				walks = true;
 		}
 		var orderedMapNames = [for (name in mapNames.keys()) name];
 		orderedMapNames.sort(Reflect.compare);
-		if (orderedMapNames.length > 0)
+		if (orderedMapNames.length > 0 || walks) {
 			mapIndexTypeIndex = reserveType();
+			mapWalkTypeIndex = reserveType();
+		}
 		for (mapName in orderedMapNames)
 			mapTypes.set(mapName, {
 				wrapperTypeIndex: reserveType(),
@@ -922,8 +931,13 @@ class WasmGcTypePlan {
 	}
 
 	function defineMapTypes():Void {
-		if (mapIndexTypeIndex >= 0)
+		if (mapIndexTypeIndex >= 0) {
 			setType(mapIndexTypeIndex, true, [], Array({type: Value(I32), mutable: true}));
+			setType(mapWalkTypeIndex, true, [], Struct([
+				{type: Value(Ref({nullable: true, heap: Type(mapWalkTypeIndex)})), mutable: true},
+				{type: Value(Ref({nullable: true, heap: Type(mapIndexTypeIndex)})), mutable: true}
+			]));
+		}
 		for (mapName in mapTypes.keys()) {
 			var map = mapTypes.get(mapName);
 			setType(map.wrapperTypeIndex, true, [], Struct([
@@ -931,7 +945,10 @@ class WasmGcTypePlan {
 				{type: Value(I32), mutable: true},
 				{type: Value(Ref({nullable: false, heap: Type(arrayType(map.keyType))})), mutable: true},
 				{type: Value(Ref({nullable: false, heap: Type(arrayType(map.valueType))})), mutable: true},
-				{type: Value(Ref({nullable: false, heap: Type(mapIndexTypeIndex)})), mutable: true}
+				{type: Value(Ref({nullable: false, heap: Type(mapIndexTypeIndex)})), mutable: true},
+				{type: Value(I32), mutable: true},
+				{type: Value(Ref({nullable: false, heap: Type(mapIndexTypeIndex)})), mutable: true},
+				{type: Value(Ref({nullable: true, heap: Type(mapWalkTypeIndex)})), mutable: true}
 			]));
 		}
 	}
