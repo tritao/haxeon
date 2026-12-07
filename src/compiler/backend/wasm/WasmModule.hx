@@ -236,7 +236,7 @@ class WasmModule {
 		return key.toString();
 	}
 
-	static function valueTypeKey(type:WasmValueType):String
+	public static function valueTypeKey(type:WasmValueType):String
 		return switch type {
 			case I32: "i";
 			case I64: "l";

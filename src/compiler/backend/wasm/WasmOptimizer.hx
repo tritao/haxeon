@@ -28,6 +28,8 @@ class WasmOptimizer {
 	 * - a write never read becomes a `drop`, so a computation that can trap still runs, and a constant or a read
 	 *   followed by a `drop` goes away.
 	 *
+	 * The locals left then share slots where their values are never live at once (`WasmLocalCoalescing`).
+	 *
 	 * On wasm32 a reference live across a safepoint is also read by its root snapshot, so it is never read once and
 	 * stays in its local, where the collector finds it.
 	 */
@@ -65,14 +67,14 @@ class WasmOptimizer {
 				throw new InternalError('Missing Wasm local $index during compaction');
 			return result;
 		}
-		return {body: [for (instruction in current)
+		var compacted = [for (instruction in current)
 			switch instruction {
 				case LocalGet(index): LocalGet(translated(index));
 				case LocalSet(index): LocalSet(translated(index));
 				case LocalTee(index): LocalTee(translated(index));
 				default: instruction;
-			}],
-				locals: retained};
+			}];
+		return WasmLocalCoalescing.run(compacted, retained, parameters);
 	}
 
 	/** One round of `compactLocals`' rewrites, or null when none applies. */

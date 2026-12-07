@@ -81,6 +81,47 @@ class WasmLocalCompactionMain {
 			sink = compactBody(sinkBody, locals, 1);
 		if (sink.locals.length != 1)
 			throw 'Expected one computation sunk to its read and one kept: ${sink.body}';
+		// Coalescing: locals 1 and 2 are read twice each, so they stay locals, but 1 is dead once 2 is written.
+		var sharedBody:Array<WasmInstruction> = [
+			LocalGet(0), I32Const(1), I32Add, LocalSet(1),
+			LocalGet(1), LocalGet(1), I32Mul, LocalSet(2),
+			LocalGet(2), LocalGet(2), I32Add, Return
+		],
+			shared = compactBody(sharedBody, locals, 1),
+			// Local 1 is read early in every pass of the loop and written only before it, so only the back edge keeps it live
+			// where local 4 is written. Local 3, the accumulator, starts at its zero.
+			loopBody:Array<WasmInstruction> = [
+				LocalGet(0), LocalSet(2),
+				LocalGet(0), I32Const(7), I32Add, LocalSet(1),
+				Loop(null),
+				LocalGet(3), LocalGet(1), I32Add, LocalSet(3),
+				LocalGet(3), LocalGet(1), I32Add, LocalSet(3),
+				LocalGet(2), I32Const(3), I32Mul, LocalSet(4),
+				LocalGet(3), LocalGet(4), I32Add, LocalSet(3),
+				LocalGet(3), LocalGet(4), I32Add, LocalSet(3),
+				LocalGet(2), I32Const(1), I32Sub, LocalSet(2),
+				LocalGet(2), BrIf(0),
+				End,
+				LocalGet(3), Return
+			],
+			loop = compactBody(loopBody, locals.concat([{type: I32}]), 1),
+			// Local 1 is read only by the handler, so it is live across the try body, where local 2 is written.
+			handlerBody:Array<WasmInstruction> = [
+				LocalGet(0), I32Const(10), I32Add, LocalSet(1),
+				Try(null),
+				LocalGet(0), I32Const(3), I32Mul, LocalSet(2),
+				LocalGet(2), LocalGet(2), I32Add, Drop,
+				LocalGet(2), Throw(0),
+				Catch(0),
+				LocalGet(1), I32Add, LocalGet(1), I32Add, Return,
+				End,
+				I32Const(-1), Return
+			],
+			handler = compactBody(handlerBody, locals, 1);
+		if (shared.locals.length != 1)
+			throw 'Locals never live at once did not share a slot: ${shared.body}';
+		if (loop.locals.length != 4 || handler.locals.length != 2)
+			throw 'Locals live at once shared a slot: ${loop.body} ${handler.body}';
 		if (across.locals.length != 2)
 			throw 'Expected one local forwarded and one kept: ${across.body}';
 		module.addFunction(new WasmFunction("main", mainType, compact.locals, compact.body));
@@ -98,6 +139,12 @@ class WasmLocalCompactionMain {
 		module.exports.push({name: "across", functionIndex: 5});
 		module.addFunction(new WasmFunction("sink", mainType, sink.locals, sink.body));
 		module.exports.push({name: "sink", functionIndex: 6});
+		module.addFunction(new WasmFunction("shared", mainType, shared.locals, shared.body));
+		module.addFunction(new WasmFunction("loop", mainType, loop.locals, loop.body));
+		module.addFunction(new WasmFunction("handler", mainType, handler.locals, handler.body));
+		module.exports.push({name: "shared", functionIndex: 7});
+		module.exports.push({name: "loop", functionIndex: 8});
+		module.exports.push({name: "handler", functionIndex: 9});
 		var root = Sys.getEnv("TMPDIR");
 		if (root == null || root == "")
 			throw "TMPDIR is required";
@@ -111,7 +158,7 @@ class WasmLocalCompactionMain {
 		try {
 			sys.io.File.saveBytes(path, WasmEncoder.encode(module));
 			var js =
-				'let e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;for(let x of [-7,0,4])if(e.main(x)!==(x+5)*2)throw Error("local value changed");if(e.exception()!==26||e.pair(20,3)!==21||e.reference()!==1)throw Error("local changed across exception, parameters or reference");for(let x of [-2,0,5])if(e.across(x)!==x*3)throw Error("value kept on the stack changed: "+e.across(x));for(let x of [-3,0,9])if(e.sink(x)!==2*x+65)throw Error("sunk value changed: "+e.sink(x));let trapped=false;try{e.trap()}catch(e){if(e instanceof WebAssembly.RuntimeError)trapped=true;else throw e}if(!trapped)throw Error("trap removed")';
+				'let e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;for(let x of [-7,0,4])if(e.main(x)!==(x+5)*2)throw Error("local value changed");if(e.exception()!==26||e.pair(20,3)!==21||e.reference()!==1)throw Error("local changed across exception, parameters or reference");for(let x of [-2,0,5])if(e.across(x)!==x*3)throw Error("value kept on the stack changed: "+e.across(x));for(let x of [-3,0,9])if(e.sink(x)!==2*x+65)throw Error("sunk value changed: "+e.sink(x));for(let x of [1,3,5])if(e.shared(x)!==2*(x+1)*(x+1)||e.loop(x)!==2*(x+7)*x+3*x*(x+1)||e.handler(x)!==5*x+20)throw Error("coalesced locals changed a value: "+[e.shared(x),e.loop(x),e.handler(x)]);let trapped=false;try{e.trap()}catch(e){if(e instanceof WebAssembly.RuntimeError)trapped=true;else throw e}if(!trapped)throw Error("trap removed")';
 			if (Sys.command("node", ["-e", js, path]) != 0)
 				throw "Compacted Wasm changed behavior";
 		} catch (error:Dynamic) {
