@@ -32,7 +32,10 @@ class IrStageFacts extends QueryKindBase {
 	final spaces:Map<String, Int> = [];
 	final spaceNames:Array<String> = [];
 
-	/** By space, the stage that computes its facts in the run under way, and the run. */
+	/**
+	 * By space, the stage that computes its facts in the run under way, and the run. The sources go at the end of a build (`sweep`):
+	 * a pass holds whole-program tables of its build, which nothing reads once the build is done.
+	 */
 	final sources:Array<Null<IrFactSource>> = [];
 
 	final runs:Array<Int> = [];
@@ -286,10 +289,12 @@ class IrStageFacts extends QueryKindBase {
 			+ keys[key];
 
 	/**
-	 * Drops the facts no build read since `since`, when they outnumber those read, and the interned texts no fact kept has as its
-	 * value.
+	 * Lets go of the stages that computed this build's facts, then drops the facts no build read since `since`, when they outnumber
+	 * those read, and the interned texts no fact kept has as its value.
 	 */
 	override public function sweep(since:Int):Int {
+		for (space in 0...sources.length)
+			sources[space] = null;
 		if (usedAt < since)
 			return 0;
 		// Facts are dropped once those the build did not read are many: a sweep walks every fact and every interned text.
