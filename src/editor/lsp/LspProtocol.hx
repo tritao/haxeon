@@ -531,26 +531,81 @@ class LspProtocol {
 				result.push(message);
 			return result;
 		}
-		targets.sort(Reflect.compare);
-		for (target in targets) {
-			var state = service.compiler.modules.get(target);
-			if (state != null)
-				activateConfiguration(project.diskPath(state.source.path));
-			try
-				service.analyze(target)
-			catch (_:Dynamic) {}
-		}
+		var analysed = analyzeByConfiguration(targets);
 		if (generation == analysisGeneration)
-			for (message in diagnosticNotifications(generation))
+			for (message in diagnosticNotifications(generation, analysed))
 				result.push(message);
 		for (message in refreshRequests())
 			result.push(message);
 		return result;
 	}
 
-	function diagnosticNotifications(generation:Int):Array<String> {
+	/**
+	 * Analyses `targets` one configuration at a time: the modules the active configuration owns first, then each other
+	 * configuration's, so the service changes compilers once per configuration, not once per module (it keeps one compiler,
+	 * `LanguageService.configurationCompilerLimit`, and a change types the configuration's closure again). Returns each
+	 * module's state as the compiler of its configuration left it, so diagnostics read from it are that configuration's.
+	 */
+	function analyzeByConfiguration(targets:Array<String>, ?token:CancellationToken):Map<String, compiler.modules.ModuleState> {
+		var groups:Map<String, Array<String>> = [],
+			configurations:Map<String, Null<editor.lsp.ProjectWorkspace.HaxeProjectConfiguration>> = [],
+			order:Array<String> = [],
+			sorted = targets.copy();
+		sorted.sort(Reflect.compare);
+		for (target in sorted) {
+			var state = service.compiler.modules.get(target);
+			if (state == null)
+				continue;
+			var configuration = project.configurationFor(project.diskPath(state.source.path), activeConfigurationId),
+				key = configuration == null ? "" : configuration.id;
+			if (!groups.exists(key)) {
+				groups.set(key, []);
+				configurations.set(key, configuration);
+				order.push(key);
+			}
+			groups.get(key).push(target);
+		}
+		var active = activeConfigurationId ?? "";
+		order.sort((left, right) -> left == active ? -1 : right == active ? 1 : Reflect.compare(left, right));
+		var analysed:Map<String, compiler.modules.ModuleState> = [];
+		for (key in order) {
+			var configuration = configurations.get(key);
+			if (configuration != null)
+				configure(configuration);
+			else {
+				activeConfigurationId = null;
+				service.configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
+			}
+			for (target in groups.get(key)) {
+				if (token != null)
+					token.check();
+				try
+					service.analyze(target, token)
+				catch (cancelled:CancellationError)
+					if (token != null) throw cancelled
+				catch (_:CompileError) {} catch (_:Dynamic) {}
+				var state = service.compiler.modules.get(target);
+				if (state != null)
+					analysed.set(target, state);
+			}
+		}
+		return analysed;
+	}
+
+	/** Each module's state from `analysed`, and the active compiler's for the modules analysis added (the standard library's). */
+	function analysedStates(?analysed:Map<String, compiler.modules.ModuleState>):Array<compiler.modules.ModuleState> {
+		if (analysed == null)
+			return [for (state in service.compiler.modules) state];
+		var states = [for (state in analysed) state];
+		for (name => state in service.compiler.modules)
+			if (!analysed.exists(name))
+				states.push(state);
+		return states;
+	}
+
+	function diagnosticNotifications(generation:Int, ?analysed:Map<String, compiler.modules.ModuleState>):Array<String> {
 		var pending:Array<{uri:String, fingerprint:String, message:String}> = [],
-			states = [for (state in service.compiler.modules) state];
+			states = analysedStates(analysed);
 		states.sort((left, right) -> Reflect.compare(left.source.path, right.source.path));
 		for (state in states) {
 			if (generation != analysisGeneration)
@@ -625,21 +680,8 @@ class LspProtocol {
 			for (item in cast(rawPrevious, Array<Dynamic>))
 				previous.set(requiredString(item, "uri"), requiredString(item, "value"));
 		}
-		var targets = [for (name in service.compiler.modules.keys()) name];
-		targets.sort(Reflect.compare);
-		for (target in targets) {
-			token.check();
-			var state = service.compiler.modules.get(target);
-			if (state == null)
-				continue;
-			activateConfiguration(project.diskPath(state.source.path));
-			try
-				service.analyze(target, token)
-			catch (cancelled:CancellationError)
-				throw cancelled
-			catch (_:CompileError) {} catch (_:Dynamic) {}
-		}
-		var states = [for (state in service.compiler.modules) state];
+		var analysed = analyzeByConfiguration([for (name in service.compiler.modules.keys()) name], token);
+		var states = analysedStates(analysed);
 		states.sort((left, right) -> Reflect.compare(project.diskPath(left.source.path),
 			project.diskPath(right.source.path)));
 		var items:Array<Dynamic> = [];

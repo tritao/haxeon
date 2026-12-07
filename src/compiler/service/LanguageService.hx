@@ -230,6 +230,13 @@ class LanguageService {
 	final configurationOrder:Array<String> = [];
 	var activeConfiguration:Null<String>;
 
+	/**
+		How many project configurations keep their compiler, the active one included. Each typed compiler holds its own copy
+		of the closure it typed (about 0.4-0.8 GB for an Exosuit app), so the language server keeps one: going back to a
+		configuration it dropped types that configuration's closure again.
+	**/
+	public var configurationCompilerLimit = 1;
+
 	final workspaceIndex:Map<String, WorkspaceIndexEntry> = [];
 	var workspaceIndexOrder:Array<String> = [];
 	var workspaceIndexCoverage:Map<String, Bool> = [];
@@ -310,7 +317,7 @@ class LanguageService {
 		var key = haxe.Json.stringify({scope: scopeIdentity, ffi: ffiIdentity});
 		if (activeConfiguration != key) {
 			// Typed declarations and frozen FFI models belong to one configuration.
-			// Keep a small cache for navigation between projects; updates reach every cached scope.
+			// Keep at most configurationCompilerLimit of them; updates reach every cached scope.
 			var selected = configurationCompilers.get(key);
 			if (selected == null) {
 				selected = new Compiler(stdlib, compiler.exportIdentityState(), ffi);
@@ -323,7 +330,7 @@ class LanguageService {
 			activeConfiguration = key;
 			configurationOrder.remove(key);
 			configurationOrder.push(key);
-			while (configurationOrder.length > 3)
+			while (configurationOrder.length > (configurationCompilerLimit < 1 ? 1 : configurationCompilerLimit))
 				configurationCompilers.remove(configurationOrder.shift());
 		}
 		editorDefines = [for (define in defines) define => "1"];
@@ -363,7 +370,7 @@ class LanguageService {
 					}
 			return result;
 		} catch (error:CompileError) {
-			recoverCurrentSyntax();
+			recoverCurrentSyntax(entryModule);
 			throw error;
 		}
 	}
@@ -377,40 +384,88 @@ class LanguageService {
 	}
 
 	/**
-	 * After a failed analysis, a module left without a current syntax tree is parsed with recovery and indexed from its syntax,
-	 * unless the failed typing already left it the real typer's index of the bodies that typed (`AnalysisTransaction`).
+	 * After a failed analysis of `entryModule`, a module of it left without a current syntax tree is parsed with recovery and
+	 * indexed from its syntax, unless the failed typing already left it the real typer's index of the bodies that typed
+	 * (`AnalysisTransaction`). The modules of it are the ones the analysis reached (`attempted`) and the ones the entry reaches
+	 * through what each module depends on or imports. Not every module of the workspace: the language server holds the whole
+	 * workspace's sources, and recovering all of them once any analysis failed kept about 300 MB of syntax models of modules
+	 * no analysis had read.
 	 */
-	function recoverCurrentSyntax():Void {
-		for (state in compiler.modules) {
-			if (state.ast != null || state.recoveredSemanticModel != null)
-				continue;
-			try {
-				var conditional = ConditionalCompilation.process(state.source, editorDefines);
-				var tokens = new Lexer(state.source, conditional.text).tokenizeTable();
-				var recovered = new Parser(tokens).parseProgramRecovering();
-				state.recoveredTokens = tokens;
-				state.recoveredAst = recovered.program;
-				state.recoveredSemanticModel = new SemanticModel(recovered.program, state.source, state.name,
-					state.revision,
-					tokens);
-				state.recoveredSemanticModel.index.indexRecoveredSyntax(recovered.program);
-				for (diagnostic in recovered.diagnostics) {
-					var duplicate = -1;
-					for (index in 0...state.diagnostics.length) {
-						var existing = state.diagnostics[index];
-						if (existing.span.start == diagnostic.span.start && existing.message == diagnostic.message) {
-							duplicate = index;
-							break;
-						}
-					}
-					if (duplicate < 0)
-						state.diagnostics.push(diagnostic);
-					else if (state.diagnostics[duplicate].fixes.length == 0 && diagnostic.fixes.length > 0)
-						state.diagnostics[duplicate] = diagnostic;
-				}
-			} catch (_:CompileError) {}
+	function recoverCurrentSyntax(entryModule:String):Void {
+		var pending:Array<ModuleState> = [], queued:Map<String, Bool> = [];
+		function enqueue(state:Null<ModuleState>):Void
+			if (state != null && !queued.exists(state.name)) {
+				queued.set(state.name, true);
+				pending.push(state);
+			}
+		enqueue(compiler.modules.get(entryModule));
+		for (state in compiler.modules)
+			if (attempted(state))
+				enqueue(state);
+		var cursor = 0;
+		while (cursor < pending.length) {
+			var state = pending[cursor++];
+			recoverModuleSyntax(state);
+			for (name in state.dependencies)
+				enqueue(compiler.modules.get(name));
+			var program = effectiveAst(state);
+			if (program != null)
+				for (imported in program.imports)
+					for (dependency in importedModules(imported.path))
+						enqueue(dependency);
 		}
 		compiler.semanticWorkspace.invalidateResolutionCache();
+	}
+
+	/** Whether an analysis of this compiler read the module: it was parsed, or failed to parse, or typed before. */
+	static function attempted(state:ModuleState):Bool
+		return state.ast != null || state.parseVersion > 0 || state.diagnostics.length > 0 || state.lastGoodAst != null;
+
+	/** The modules an import path names: `pack.Module`, the module of `pack.Module.Type`, or a package's modules for `pack.*`. */
+	function importedModules(path:String):Array<ModuleState> {
+		if (StringTools.endsWith(path, ".*")) {
+			var prefix = path.substr(0, path.length - 1);
+			return [
+				for (name => state in compiler.modules)
+					if (StringTools.startsWith(name, prefix) && name.indexOf(".", prefix.length) < 0) state
+			];
+		}
+		var direct = compiler.modules.get(path);
+		if (direct != null)
+			return [direct];
+		var dot = path.lastIndexOf(".");
+		var owner = dot > 0 ? compiler.modules.get(path.substr(0, dot)) : null;
+		return owner == null ? [] : [owner];
+	}
+
+	function recoverModuleSyntax(state:ModuleState):Void {
+		if (state.ast != null || state.recoveredSemanticModel != null)
+			return;
+		try {
+			var conditional = ConditionalCompilation.process(state.source, editorDefines);
+			var tokens = new Lexer(state.source, conditional.text).tokenizeTable();
+			var recovered = new Parser(tokens).parseProgramRecovering();
+			state.recoveredTokens = tokens;
+			state.recoveredAst = recovered.program;
+			state.recoveredSemanticModel = new SemanticModel(recovered.program, state.source, state.name,
+				state.revision,
+				tokens);
+			state.recoveredSemanticModel.index.indexRecoveredSyntax(recovered.program);
+			for (diagnostic in recovered.diagnostics) {
+				var duplicate = -1;
+				for (index in 0...state.diagnostics.length) {
+					var existing = state.diagnostics[index];
+					if (existing.span.start == diagnostic.span.start && existing.message == diagnostic.message) {
+						duplicate = index;
+						break;
+					}
+				}
+				if (duplicate < 0)
+					state.diagnostics.push(diagnostic);
+				else if (state.diagnostics[duplicate].fixes.length == 0 && diagnostic.fixes.length > 0)
+					state.diagnostics[duplicate] = diagnostic;
+			}
+		} catch (_:CompileError) {}
 	}
 
 	public function validate(path:String, source:String, entryModule:String,
