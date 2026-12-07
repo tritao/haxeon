@@ -362,6 +362,32 @@ Loading costs more, 3.05 s against 2.1 s, as the store grew from 170 to 246 MB w
 operand. A cold development build with a store writes it about 5% slower; the build itself allocates the same. The output is
 byte-identical, and `--check-reuse` passes on the loaded store.
 
+Slice 3.5, the restart measured (release self-compile, 950 files; the UI app's development build, 339 files; one-shot, a cold
+build writing the store, then a restart of the same sources loading it):
+
+| | Self-compile, cold | restart | UI app, cold | restart |
+|---|---|---|---|---|
+| Build (`stamp`) | 17.4 s | 14.9 s | 4.94 s | 4.54 s |
+| Loading the store (`prepare`) | 0.2 s | 2.9 s | 0.28 s | 0.92 s |
+| Parsing and declarations (`frontend`) | 2.35 s | 2.34 s | 0.99 s | 1.01 s |
+| Typing bodies (`typing/lowering`) | 6.6 s | 6.8 s | 1.35 s | 1.67 s |
+| IR generation | 2.2 s | 2.25 s | 0.40 s | 0.66 s |
+| IR stages (`ir-assembly`) | 4.46 s | 1.64 s | 1.73 s | 0.58 s |
+| Backend | 2.48 s | 0.46 s | 0.30 s | 0.08 s |
+| Functions made in the stages | about 400,000 | 13 | 178,007 | 20 |
+| Store | 244 MB | +14 MB | 66 MB | +8 MB |
+
+Both outputs are byte-identical to the cold build's. A restart makes no more in the stages than a rebuild of the same sources in
+the session does (`IrStoreRestartMain`), which took two fixes: a stage fact whose value is a function version must say so
+(`IrFactSource.factIsVersion`), or the store writes a number of the old process, which is why the UI app made 360 functions
+again; and a function every build makes again (the entry point, the initializers) is kept as last build's when the inliner makes
+it the same, compared with the memo's last cleaned form when the process has published none.
+
+What is left is the frontend and the load. Typing is not stored yet, and on the UI app IR generation is slower on a restart than
+cold, as it compares each new function with the decoded one (the open question below). Loading is mostly decoding every stored
+body into the process's tables (row by row, each position interned): seeding (3.2) and bodies read in place (7) are what remove
+it, not a faster codec. The ABI is still computed again (0.24 s on the self-compile), as decision 4 allows.
+
 **Expected.** A restarted self-compile skips the IR stages and lowering, about 7 of 20 s, less the load: decoding every stored
 body costs about 1 s as measured, and IR generation's comparison needs every generation value. Writing a cold store is
 about 87 MB, about 2 s at the measured rate; edit builds append only the objects they made (segment files). Both should run
