@@ -113,12 +113,13 @@ class IrStageMemos {
 		this.database = database;
 		this.inputs = inputs;
 		this.table = table;
-		stageFacts = database.register(new IrStageFacts());
+		stageFacts = database.register(new IrStageFacts(table));
 		// A stage's kind is registered when the stage first runs; a store loaded before that registers the kinds it holds.
 		for (bodies in [false, true])
 			for (shared in [false, true])
 				database.makesKinds(IrStageQueries.family(bodies, shared), name -> queriesOf(name, bodies, shared));
 		database.makesKinds(HELPERS, _ -> helperKind());
+		database.makesKinds(compiler.ir.passes.inlining.IrInliner.IrInlineQueries.FAMILY, _ -> inliner());
 	}
 
 	/**
@@ -200,7 +201,7 @@ class IrStageMemos {
 	public function inliner():compiler.ir.passes.inlining.IrInliner.IrInlineQueries {
 		var known = inlineQueries;
 		if (known == null)
-			inlineQueries = known = new compiler.ir.passes.inlining.IrInliner.IrInlineQueries(database);
+			inlineQueries = known = new compiler.ir.passes.inlining.IrInliner.IrInlineQueries(database, table);
 		return known;
 	}
 

@@ -405,9 +405,14 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		usedAt = revision;
 	}
 
-	/** How many reads the memo in `slot` has, and its read at `position`, in the order they were made (`QueryRead`). */
-	public inline function readsMade(slot:Int):Int
-		return pool[readsAt[slot]];
+	/**
+	 * How many reads the memo in `slot` has, and its read at `position`, in the order they were made (`QueryRead`): none for a loaded
+	 * memo whose reads are not in this process, which never holds (`current`).
+	 */
+	public inline function readsMade(slot:Int):Int {
+		var at = readsAt[slot];
+		return at < 0 ? 0 : pool[at];
+	}
 
 	public inline function readMade(slot:Int, position:Int):Int
 		return pool[readsAt[slot] + 1 + position];

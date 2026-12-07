@@ -629,7 +629,7 @@ class IrBodyMain {
 	 */
 	static function sharedTable(functions:Array<IrFunction>):Void {
 		var table = IrIdentityWriter.shared();
-		var written = [for (fn in functions) IrBodyCodec.encodeShared(fn, table)];
+		var written = [for (fn in functions) IrBodyCodec.encodeShared(fn.encodedBody(), table)];
 		var identities = IrIdentityReader.of(table.toBytes());
 		for (index in 0...functions.length) {
 			var difference = IrFunctionStateEquality.difference(functions[index],

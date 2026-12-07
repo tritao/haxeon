@@ -82,9 +82,9 @@ class IrBodyCodec {
 	public static function encode(fn:IrFunction):Bytes
 		return new IrBodyCodec(new IrIdentityWriter(false, false), false).write(fn.encodedBody());
 
-	/** The bytes of `fn`'s body, naming identities by their indices in `identities`, which is written once for every such body. */
-	public static function encodeShared(fn:IrFunction, identities:IrIdentityWriter):Bytes
-		return new IrBodyCodec(identities, true).write(fn.encodedBody());
+	/** The bytes of `body`, naming identities by their indices in `identities`, which is written once for every such body. */
+	public static function encodeShared(body:IrBody, identities:IrIdentityWriter):Bytes
+		return new IrBodyCodec(identities, true).write(body);
 
 	/** The function these bytes (from `encode`) are, its body frozen. */
 	public static function decode(bytes:Bytes):IrFunction

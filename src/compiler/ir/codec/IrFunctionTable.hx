@@ -10,17 +10,21 @@ import compiler.query.QueryStore.QueryStoreWriter;
 
 /**
  * The functions a query store holds, each written once however many kinds hold it (ADR 0025, the step 3 plan's function table):
- * a kind's codec writes a function as its number (`numberOf`) and reads it back by number (`loadedAt`). A segment's functions are
- * encoded by `IrBodyCodec` with one identity table for all of them, and loaded as frozen bodies.
+ * a kind's codec writes a function as its number (`numberOf`) and reads it back by number (`loadedAt`). A function is its body
+ * (`IrFunction.ofBody`), and the bodies are numbered too, each written once however many functions and inlined forms hold it
+ * (`numberOfBody`): a load gives two functions that shared a body one body again, as a stage that compares bodies by identity
+ * expects. A segment's bodies are encoded by `IrBodyCodec` with one identity table for all of them, and loaded frozen.
  */
 class IrFunctionTable extends QueryObjectTable {
 	public static inline final NAME = "ir-functions";
 
 	/**
-	 * The number of every function the store holds. Kept until the store is written whole: a function a later memo holds again is
-	 * not written again.
+	 * The number of every function and every body the store holds. Kept until the store is written whole: one a later memo holds
+	 * again is not written again.
 	 */
 	final numbers = new haxe.ds.ObjectMap<IrFunction, Int>();
+
+	final bodyNumbers = new haxe.ds.ObjectMap<compiler.ir.model.IrBody, Int>();
 
 	/**
 	 * The same numbers by the function's version (`IrFunction.version`), for what a memo keeps of the function it was made from:
@@ -37,12 +41,17 @@ class IrFunctionTable extends QueryObjectTable {
 	var loadedVersions = new Map<Int, Int>();
 
 	var next = 0;
+	var nextBody = 0;
 
-	/** The functions numbered since the last segment, which it writes. */
+	/** The functions and bodies numbered since the last segment, which it writes. */
 	var pending:Array<IrFunction> = [];
 
-	/** While loading, the functions by number. */
+	var pendingBodies:Array<compiler.ir.model.IrBody> = [];
+
+	/** While loading, the functions and bodies by number. */
 	var loaded:Array<IrFunction> = [];
+
+	var loadedBodies:Array<compiler.ir.model.IrBody> = [];
 
 	/**
 	 * The identities the segment being written names, its bodies' and those the kinds' codecs write (`typeIndex`); and, while a
@@ -64,6 +73,20 @@ class IrFunctionTable extends QueryObjectTable {
 		numbers.set(fn, number);
 		byVersion.set(fn.version, number);
 		pending.push(fn);
+		return number;
+	}
+
+	/**
+	 * The number of `body` in the store, given now when the store does not hold it yet; the next segment writes it as it is then, and
+	 * a load gives it back frozen.
+	 */
+	public function numberOfBody(body:compiler.ir.model.IrBody):Int {
+		var known = bodyNumbers.get(body);
+		if (known != null)
+			return known;
+		var number = nextBody++;
+		bodyNumbers.set(body, number);
+		pendingBodies.push(body);
 		return number;
 	}
 
@@ -93,6 +116,13 @@ class IrFunctionTable extends QueryObjectTable {
 		return loaded[number];
 	}
 
+	/** The body numbered `number` in the store being loaded (`numberOfBody`). */
+	public function loadedBodyAt(number:Int):compiler.ir.model.IrBody {
+		if (number < 0 || number >= loadedBodies.length)
+			throw new InternalError('invalid body $number in query store');
+		return loadedBodies[number];
+	}
+
 	/** The index of `type` in the identities of the segment being written, which `typeAt` reads back. */
 	public function typeIndex(type:compiler.ir.model.Ir.IrType):Int
 		return identities().type(compiler.ir.model.IrTypeIds.id(type));
@@ -113,13 +143,19 @@ class IrFunctionTable extends QueryObjectTable {
 	}
 
 	function save(output:QueryStoreWriter):Void {
-		var identities = identities(),
-			bodies = [for (fn in pending) IrBodyCodec.encodeShared(fn, identities)];
+		// The functions' bodies are numbered first: a function is written as the number of its body.
+		var functionBodies = [for (fn in pending) numberOfBody(fn.encodedBody())],
+			identities = identities(),
+			bodies = [for (body in pendingBodies) IrBodyCodec.encodeShared(body, identities)];
+		output.int(nextBody - pendingBodies.length);
+		output.int(pendingBodies.length);
 		output.int(next - pending.length);
 		output.int(pending.length);
 		output.bytes(identities.toBytes());
 		for (body in bodies)
 			output.bytes(body);
+		for (number in functionBodies)
+			output.int(number);
 		var mapped = [for (version in versions) if (byVersion.exists(version)) version];
 		output.int(mapped.length);
 		for (version in mapped) {
@@ -127,18 +163,25 @@ class IrFunctionTable extends QueryObjectTable {
 			output.int(byVersion.get(version) ?? 0);
 		}
 		pending = [];
+		pendingBodies = [];
 		versions = [];
 		writing = null;
 	}
 
 	function load(input:QueryStoreReader):Void {
-		var first = input.int(), count = input.int();
-		if (first != loaded.length || count < 0)
+		var firstBody = input.int(), bodyCount = input.int(), first = input.int(), count = input.int();
+		if (firstBody != loadedBodies.length || first != loaded.length || bodyCount < 0 || count < 0)
 			throw new InternalError("the functions of a query store segment do not follow the segment before");
 		var identities = IrIdentityReader.of(input.bytes());
 		reading = identities;
+		for (_ in 0...bodyCount) {
+			var body = IrBodyCodec.decodeShared(input.bytes(), identities);
+			bodyNumbers.set(body, loadedBodies.length);
+			loadedBodies.push(body);
+		}
+		nextBody = loadedBodies.length;
 		for (_ in 0...count) {
-			var fn = IrFunction.ofBody(IrBodyCodec.decodeShared(input.bytes(), identities));
+			var fn = IrFunction.ofBody(loadedBodyAt(input.int()));
 			numbers.set(fn, loaded.length);
 			byVersion.set(fn.version, loaded.length);
 			loaded.push(fn);
@@ -155,15 +198,19 @@ class IrFunctionTable extends QueryObjectTable {
 
 	function restart():Void {
 		numbers.clear();
+		bodyNumbers.clear();
 		byVersion.clear();
 		next = 0;
+		nextBody = 0;
 		pending = [];
+		pendingBodies = [];
 		versions = [];
 		writing = null;
 	}
 
 	function finishLoad():Void {
 		loaded = [];
+		loadedBodies = [];
 		loadedVersions = new Map<Int, Int>();
 		reading = null;
 	}

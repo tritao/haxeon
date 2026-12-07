@@ -63,6 +63,13 @@ class IrFactSource {
 	public function factOf(id:Int, kind:Int, key:String, known:Bool, last:Int):Int
 		return fact(kind, key);
 
+	/**
+	 * Whether the facts of `kind` have a function's version as their value (`IrFunction.version`), which names a function object of
+	 * this process only: a query store writes such a value as the function it names (`IrFunctionTable.version`).
+	 */
+	public function factIsVersion(kind:Int):Bool
+		return false;
+
 	function unimplemented():compiler.core.InternalError
 		return new compiler.core.InternalError("A stage defines every method its run calls");
 }

@@ -88,9 +88,18 @@ class IrStageFacts extends QueryKindBase {
 	 * After a load a fact is computed again when first read, and keeps the revision it changed at while its value is the stored one,
 	 * so the memos that read it hold.
 	 */
-	public function new() {
+	/** The functions of the session's query store, which a fact whose value is a version is written by; null without a session. */
+	final table:Null<compiler.ir.codec.IrFunctionTable>;
+
+	/** By fact, whether its value is a function's version (`IrFactSource.factIsVersion`). */
+	final versionValued:Array<Bool> = [];
+
+	/** The facts of a session, persisted with its query store's `table`; without one, facts a compile reads once. */
+	public function new(?table:compiler.ir.codec.IrFunctionTable) {
 		super("ir-stage-facts");
-		keyIdentity = new compiler.query.QueryStore.QueryKeyIdentity(factName, factOf);
+		this.table = table;
+		if (table != null)
+			keyIdentity = new compiler.query.QueryStore.QueryKeyIdentity(factName, factOf);
 	}
 
 	/** Divides a fact's space, kind and key in the name a store gives it: no stage's name holds it. */
@@ -161,6 +170,7 @@ class IrStageFacts extends QueryKindBase {
 			values.push(0);
 			computedIn.push(0);
 			readerHead.push(0);
+			versionValued.push(false);
 			if (made >= verifiedAt.length) {
 				// Lengthened by half again: a build that names many new facts must not copy the columns once per fact.
 				var length = made + 1 + (made >> 1);
@@ -173,6 +183,7 @@ class IrStageFacts extends QueryKindBase {
 			keys[made] = key;
 			values[made] = 0;
 			computedIn[made] = 0;
+			versionValued[made] = false;
 			verifiedAt[made] = 0;
 			changes[made] = 0;
 			readerHead[made] = 0;
@@ -216,6 +227,7 @@ class IrStageFacts extends QueryKindBase {
 		var known = verifiedAt[id] != 0 || changes[id] != 0,
 			value = source.factOf(id, kinds[id], keys[id], known, values[id]);
 		computedIn[id] = runs[space];
+		versionValued[id] = source.factIsVersion(kinds[id]);
 		if (!known || value != values[id] || value == UNKNOWN) {
 			values[id] = value;
 			changes[id] = revision;
@@ -330,8 +342,8 @@ class IrStageFacts extends QueryKindBase {
 	 * the last segment (all of them for a whole store, `since` 0).
 	 */
 	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {
-		var identity = keyIdentity;
-		if (identity == null)
+		var identity = keyIdentity, table = this.table;
+		if (identity == null || table == null)
 			return;
 		output.int(spaceOf.length);
 		var written = [];
@@ -350,7 +362,11 @@ class IrStageFacts extends QueryKindBase {
 			output.int(id);
 			output.int(verifiedAt[id]);
 			output.int(changes[id]);
-			output.int(values[id]);
+			output.int(versionValued[id] ? 1 : 0);
+			if (versionValued[id])
+				table.version(values[id], output);
+			else
+				output.int(values[id]);
 		}
 		var from = since == 0 ? 0 : internedSaved,
 			texts = [for (text => number in interned) if (number > from) text];
@@ -382,14 +398,23 @@ class IrStageFacts extends QueryKindBase {
 
 	override function loadMemos(input:compiler.query.QueryStore.QueryStoreReader,
 			load:compiler.query.QueryStore.QueryStoreLoad):Void {
+		var table = this.table;
+		if (table == null)
+			throw new compiler.core.InternalError("stage facts without a session are not persisted");
 		input.seek(loadedMemosAt);
 		for (_ in 0...input.int()) {
-			var id = loadedRead(input.int()), verified = input.int(), changed = input.int(), value = input.int();
+			var id = loadedRead(input.int()),
+				verified = input.int(),
+				changed = input.int(),
+				isVersion = input.int() != 0;
+			// A version names a function of the process that wrote it: the loaded function's, or 0 for one the store lacks.
+			var value = isVersion ? table.loadedVersion(input) : input.int();
 			if (id < 0)
 				continue;
 			verifiedAt[id] = verified;
 			changes[id] = changed;
 			values[id] = value;
+			versionValued[id] = isVersion;
 			computedIn[id] = 0;
 		}
 		var last = input.int();

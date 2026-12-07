@@ -67,25 +67,52 @@ class IrInlinedForm {
 
 /**
  * What a caller reads of a function before its form (`IrInlineQueries.callees`): the function's component (`IrInliner.components`),
- * and 0 when no caller may splice it at all (`IrInliner.isCandidate`), else the number interned for its parameter types, which a
- * call binds its arguments to. Not its source's version: a caller whose call binds reads the callee's form next, which names
+ * and null when no caller may splice it at all (`IrInliner.isCandidate`), else its parameter types (`IrTypeIds`), which a call
+ * binds its arguments to. Not its source's version: a caller whose call binds reads the callee's form next, which names
  * everything else a splice reads of it.
  */
 @:nullSafety(Strict)
 class IrInlineCallee {
 	/** Sentinel for a call target absent from the program's IR functions (e.g. an `extern` function). */
-	public static final ABSENT = new IrInlineCallee(-1, 0);
+	public static final ABSENT = new IrInlineCallee(-1, null);
 
 	public final component:Int;
-	public final candidate:Int;
+	public final parameters:Null<Array<Int>>;
 
-	public function new(component:Int, candidate:Int) {
+	public function new(component:Int, parameters:Null<Array<Int>>) {
 		this.component = component;
-		this.candidate = candidate;
+		this.parameters = parameters;
 	}
 
 	public static function same(left:IrInlineCallee, right:IrInlineCallee):Bool
-		return left.component == right.component && left.candidate == right.candidate;
+		return left.holds(right.component, right.parameters);
+
+	/** Whether this is what a caller reads of a function of `component` and `parameters`. */
+	public function holds(component:Int, parameters:Null<Array<Int>>):Bool {
+		var types = this.parameters;
+		return this.component == component
+			&& (types == null ? parameters == null : parameters != null && IrTypeIds.sameList(types, parameters));
+	}
+
+	/** Writes `callee` to a store, its types as `table` writes them. */
+	public static function write(table:compiler.ir.codec.IrFunctionTable, callee:IrInlineCallee,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		// A component is the number of a name, which another process gives another number: the store holds the name, and an
+		// absent target (`ABSENT`) none.
+		output.text(callee.component < 0 ? "" : IrSymbol.ofFunctionKey(callee.component).name);
+		var types = callee.parameters;
+		output.int(types == null ? -1 : types.length);
+		if (types != null)
+			for (id in types)
+				output.int(table.typeIndex(IrTypeIds.type(id)));
+	}
+
+	public static function read(table:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):IrInlineCallee {
+		var name = input.text(), component = name == "" ? -1 : IrSymbol.of(name).functionKey(), count = input.int();
+		return new IrInlineCallee(component,
+			count < 0 ? null : [for (_ in 0...count) IrTypeIds.id(table.typeAt(input.int()))]);
+	}
 }
 
 /** What an object fact's value was worked out from (`IrInlineQueries.objectFacts`). */
@@ -221,11 +248,56 @@ class IrInlineQueries {
 	 */
 	public final objectFacts:Map<String, IrObjectFact> = [];
 
-	public function new(database:QueryDatabase) {
-		forms = database.register(new ComputedQueryKind<IrInlinedForm>("inliner", IrInlinedForm.same, null,
-			key -> IrSymbol.ofFunctionKey(key).name));
+	/** The family of the inliner's kinds (`QueryKindBase.family`), which the session registers when the inliner first runs. */
+	public static inline final FAMILY = "ir-inliner";
+
+	/**
+	 * The inliner's kinds in `database`, persisted (ADR 0025, the step 3 plan's slice 3.4): a function's form as the number of its
+	 * body in `table`, with the function it was made from (as a version) and its cleaned form beside it; what a caller reads of a
+	 * callee as its two numbers.
+	 */
+	public function new(database:QueryDatabase, table:compiler.ir.codec.IrFunctionTable) {
+		var name = (key:Int) -> IrSymbol.ofFunctionKey(key).name,
+			identity = new compiler.query.QueryStore.QueryKeyIdentity(name, text -> IrSymbol.of(text).functionKey());
+		forms = database.register(new ComputedQueryKind<IrInlinedForm>("inliner", IrInlinedForm.same, null, name));
 		callees = database.register(new ComputedQueryKind<IrInlineCallee>("inliner-callees", IrInlineCallee.same, null,
-			key -> IrSymbol.ofFunctionKey(key).name));
+			name)
+			.persistAs(identity, new compiler.query.QueryStore.QueryValueCodec<IrInlineCallee>((callee, _,
+			output) -> IrInlineCallee.write(table, callee, output),
+			(input, _) -> IrInlineCallee.read(table, input)), FAMILY));
+		forms.persistAs(identity,
+			new compiler.query.QueryStore.QueryValueCodec<IrInlinedForm>((form, slot, output) -> writeForm(table, form,
+			slot, output),
+			(input, slot) -> readForm(table, input, slot)), FAMILY);
+	}
+
+	function writeForm(table:compiler.ir.codec.IrFunctionTable, form:IrInlinedForm, slot:Int,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		var body = form.body;
+		output.int(body == null ? -1 : table.numberOfBody(body));
+		var input = slot < inputs.length ? inputs[slot] : 0;
+		output.int(input == 0 ? 0 : 1);
+		if (input != 0)
+			table.version(input, output);
+		var kept = cleanedOf(slot);
+		output.int(kept == null ? -1 : table.numberOf(kept));
+	}
+
+	function readForm(table:compiler.ir.codec.IrFunctionTable, input:compiler.query.QueryStore.QueryStoreReader,
+			slot:Int):IrInlinedForm {
+		var body = input.int(),
+			form = body < 0 ? IrInlinedForm.NONE : new IrInlinedForm(table.loadedBodyAt(body)),
+			from = input.int() == 0 ? 0 : table.loadedVersion(input),
+			kept = input.int();
+		if (slot >= 0) {
+			if (slot >= inputs.length) {
+				QueryRead.extend(inputs, forms.capacity());
+				cleaned.resize(forms.capacity());
+			}
+			inputs[slot] = from;
+			cleaned[slot] = kept < 0 ? null : table.loadedAt(kept);
+		}
+		return form;
 	}
 
 	/**
@@ -473,9 +545,10 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	var depth = 0;
 
 	/**
-	 * By function id, a number for its strongly connected component in the call graph of the original bodies: the lowest number of a
-	 * name among its members (`IrSymbol.functionKey`), so it stays the same between compiles while that member does, which is what a
-	 * caller reads of a component (`IrInlineCallee`). Inlining never goes into a call to a function of the caller's own component (a cycle):
+	 * By function id, a number for its strongly connected component in the call graph of the original bodies. In a session it is the
+	 * number (`IrSymbol.functionKey`) of the lowest name among its members, which does not depend on the order a process numbers
+	 * names in, so it stays the same between compiles and across a restart while that member does: it is what a caller reads of a
+	 * component (`IrInlineCallee`). Inlining never goes into a call to a function of the caller's own component (a cycle):
 	 * a function's inlined form then depends only on its own source and on the callees outside its component, not on where the walk
 	 * happened to enter the cycle.
 	 */
@@ -576,29 +649,27 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var known = facts;
 		if (memos != null && known != null && queries != null) {
 			known.run(memos.database, STAGE, this);
-			putCallees(memos.database, queries.callees, known);
+			putCallees(memos.database, queries.callees);
 		}
 	}
 
 	/** Puts what a caller reads of each function before its form (`IrInlineQueries.callees`), as this compile has it. */
-	function putCallees(database:QueryDatabase, kind:ComputedQueryKind<IrInlineCallee>, table:IrStageFacts):Void {
+	function putCallees(database:QueryDatabase, kind:ComputedQueryKind<IrInlineCallee>):Void {
 		var count = functions.length;
 		kind.reserve(count, IrSymbol.functionKeysGiven());
 		calleeSlots.resize(count);
 		for (id in 0...count) {
 			var key = functions[id].symbol.functionKey(),
 				component = components[id],
-				candidate = isCandidate(id) ? parametersValue(id, table) : 0,
+				types = isCandidate(id) ? parameterTypes(id) : null,
 				slot = kind.slotFor(key);
 			calleeSlots[id] = slot;
-			if (kind.verifiedIn(slot) != 0) {
-				var kept = kind.value(slot);
-				if (kept.component == component && kept.candidate == candidate) {
-					kind.hold(database, slot);
-					continue;
-				}
+			// What callers read of an unchanged callee is held, not put again.
+			if (kind.verifiedIn(slot) != 0 && kind.value(slot).holds(component, types)) {
+				kind.hold(database, slot);
+				continue;
 			}
-			kind.put(database, key, new IrInlineCallee(component, candidate));
+			kind.put(database, key, new IrInlineCallee(component, types));
 		}
 	}
 
@@ -700,7 +771,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 						low[node] = order[next];
 				} else {
 					if (low[node] == order[node]) {
-						var member:Int, label = -1;
+						var member:Int, label = -1, labelName = "";
 						members.truncate(0);
 						do {
 							var popped = stack.pop();
@@ -709,9 +780,16 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 							member = popped;
 							onStack[member] = false;
 							members.push(member);
-							var key = memos != null ? functions[member].symbol.functionKey() : member;
-							if (label < 0 || key < label)
-								label = key;
+							if (memos == null) {
+								if (label < 0 || member < label)
+									label = member;
+							} else {
+								var symbol = functions[member].symbol;
+								if (label < 0 || symbol.name < labelName) {
+									label = symbol.functionKey();
+									labelName = symbol.name;
+								}
+							}
 						} while (member != node);
 						for (each in members)
 							labels[each] = label;
@@ -1003,6 +1081,10 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		return table.read(memos.database, table.id(space, kind, key));
 	}
 
+	/** A function's source is a fact whose value is its version (`SOURCE`). */
+	override public function factIsVersion(kind:Int):Bool
+		return kind == SOURCE;
+
 	/** The value of the stage's fact of `kind` about `key`, as the program stands in this compile (`IrStageFacts`). */
 	override public function fact(kind:Int, key:String):Int {
 		var table = facts, queries = this.queries;
@@ -1029,13 +1111,14 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		throw new InternalError('The inliner has no fact of kind $kind');
 	}
 
-	/** The number `table` interns for function `id`'s parameter types: worked out once for what its source calls (`IrCallEdges`). */
-	function parametersValue(id:Int, table:IrStageFacts):Int {
-		var record = edges[id];
-		if (record.parameters == 0)
-			record.parameters = table.intern("parameters "
-				+ IrTypeIdentity.listText([for (argument in functions[id].arguments) argument.type]));
-		return record.parameters;
+	/** Function `id`'s parameter types (`IrTypeIds`), worked out once for what its source calls (`IrCallEdges`). */
+	function parameterTypes(id:Int):Array<Int> {
+		var record = edges[id], known = record.parameters;
+		if (known != null)
+			return known;
+		var made = [for (argument in functions[id].arguments) IrTypeIds.id(argument.type)];
+		record.parameters = made;
+		return made;
 	}
 
 	/** Whether a caller may splice the inlined form of function `id`, which is finished. */
@@ -1538,8 +1621,8 @@ class IrCallEdges {
 
 	public var candidate(default, null) = false;
 
-	/** The number interned for the function's parameter types (`IrInliner.parametersValue`), worked out once; 0 until then. */
-	public var parameters = 0;
+	/** The function's parameter types (`IrInliner.parameterTypes`), worked out once; null until then. */
+	public var parameters:Null<Array<Int>> = null;
 
 	function new() {}
 
