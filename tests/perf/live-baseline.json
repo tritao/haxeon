@@ -43,10 +43,10 @@
 			"why": "The edited function, its callers and the adapter: deterministic."
 		},
 		"aot_small_server_live_bytes": {
-			"value": 11010048,
+			"value": 11639194,
 			"tolerance_abs": 262144,
 			"why": "The server's live data after the growth session's last edit: what a live session keeps from one edit to the next. From the heap census after each build's request (`request-done`, once the build's result and response are gone, after a full collection): the bytes of the live blocks, which do not move with the collector's fragmentation or the machine (three runs agree to the census's 0.1 MB step; a run on four cores from a longer path too). The mapped pages beside them are printed, not compared. The slack is two and a half of those steps.",
-			"raise_reason": "ADR 0020: a native Map method call is typed through its declaration in std.builtin.MapMethods, which is loaded and typed for any program calling one"
+			"raise_reason": "the runtime and standard library modules every program loads grew by seven (type descriptors, type tests, dynamic access, Class, Enum, FileObservation): the server keeps their parsed and declared modules (d70101838); 4fe3673cc took back the regex engine Sys.command had brought in"
 		},
 		"aot_small_server_live_growth_bytes": {
 			"value": 0,
@@ -54,10 +54,9 @@
 			"why": "Live data growth over the growth session's edits after those that fill the session, from the same census. A live session must keep about what a plain one keeps; growth here is history kept per revision. The slack is two and a half of the census's 0.1 MB steps."
 		},
 		"aot_ui_server_live_bytes": {
-			"value": 356725555,
+			"value": 313629082,
 			"tolerance": 0.001,
-			"why": "The server's live data after the growth session's last edit: what a live session keeps from one edit to the next. From the heap census after each build's request (`request-done`, once the build's result and response are gone, after a full collection): the bytes of the live blocks, which do not move with the collector's fragmentation or the machine (three runs agree to the census's 0.1 MB step; a run on four cores from a longer path too). The mapped pages beside them are printed, not compared. The publications kept to take back share the string and global tables with the current state, each seeing its own prefix. The slack is about five of the census's steps.",
-			"raise_reason": "frozen inputs moved to d06ec2a503c2: frozen inputs moved to the commit that imports types declared beside another module's own type, which the Haxe name rule needs"
+			"why": "The server's live data after the growth session's last edit: what a live session keeps from one edit to the next. From the heap census after each build's request (`request-done`, once the build's result and response are gone, after a full collection): the bytes of the live blocks, which do not move with the collector's fragmentation or the machine (three runs agree to the census's 0.1 MB step; a run on four cores from a longer path too). The mapped pages beside them are printed, not compared. The publications kept to take back share the string and global tables with the current state, each seeing its own prefix. The slack is about five of the census's steps."
 		},
 		"aot_ui_server_live_growth_bytes": {
 			"value": 0,
