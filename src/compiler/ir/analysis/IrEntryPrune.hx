@@ -360,7 +360,8 @@ class IrEntryPrune {
 	}
 
 	static function sameDeclaration(stub:IrFunction, fn:IrFunction):Bool {
-		if (!stub.kind.match(Ordinary) || !fn.kind.match(Ordinary) || stub.arguments.length != fn.arguments.length
+		if (!compiler.ir.codec.IrFunctionStateEquality.sameKind(stub.kind, fn.kind)
+			|| stub.arguments.length != fn.arguments.length
 			|| compiler.ir.model.IrTypeIdentity.text(stub.result) != compiler.ir.model.IrTypeIdentity.text(fn.result))
 			return false;
 		for (index in 0...fn.arguments.length) {

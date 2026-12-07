@@ -2,7 +2,6 @@ package compiler.ir.pipeline;
 
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.passes.objects.IrTypedInterfaceDispatch.IrTypedInterfaceCalls;
-import compiler.ir.model.IrFunction.IrRetention;
 import compiler.ir.passes.enums.IrEnumTagLowering.IrEnumTagLoweringPass;
 import compiler.ir.passes.enums.IrEnumTagLowering.IrTagEscapesPass;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
@@ -92,7 +91,7 @@ class IrPipeline {
 		IrFunctionStages.stage("interface-calls", interfaceCalls).when(hasInterfaces),
 		new IrAssemblyStage("interface-dispatch", interfaceDispatch).when(hasInterfaces),
 		IrFunctionStages.stage("checked-dynamic-casts", checkedDynamicCasts).when(hasObjects).checksPrune(),
-		new IrAssemblyStage("exported-functions", exportedFunctions).when(exportsFunctions),
+		IrFunctionStages.stage("exported-functions", exportedFunctions).when(exportsFunctions),
 		new IrAssemblyStage("enum-specializations", enumSpecializations).when(lowersEnums),
 		IrFunctionStages.stage(IrEnumTagLoweringPass.STAGE, enumTagLowering, loweredEnumInput).when(lowersEnums),
 		new IrAssemblyStage("inline-enum-lowering", inlineEnums).when(lowersEnums).checksPrune(),
@@ -453,22 +452,8 @@ class IrPipeline {
 			false, IrCheckedDynamicCasts.STAGE, context.stageMemos,
 			context.passScratch.bodyBuilder);
 
-	/**
-	 * An exported function is exposed, its body with the retention changed; one already exposed is kept as it is, so it keeps its
-	 * identity from build to build.
-	 */
-	static function exportedFunctions(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
-		var exported = [for (name in context.exportedFunctions) name => true];
-		function exposed(fn:IrFunction):IrFunction {
-			var body = fn.encodedBody().withRetention(Expose);
-			return body.frozen ? IrFunction.ofBody(body) : IrFunction.ofOwnedBody(body);
-		}
-		assembly.functions = [
-			for (fn in assembly.functions)
-				exported.exists(fn.name) && fn.retention != IrRetention.Expose ? exposed(fn) : fn
-		];
-		return assembly;
-	}
+	static function exportedFunctions(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
+		return new IrExportedFunctions(context.exportedFunctions ?? []);
 
 	/** Choose source enum storage before optional-flow and reflection helpers choose their ABI. */
 	static function enumSpecializations(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
