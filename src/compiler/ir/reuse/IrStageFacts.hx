@@ -82,8 +82,48 @@ class IrStageFacts extends QueryKindBase {
 
 	var lastInterned = 0;
 
-	public function new()
+	/**
+	 * Persisted (ADR 0025, the step 3 plan's slice 3.3): a fact by its space, kind and key, its value with the revision it changed
+	 * at, and the texts numbered (`intern`), so a value that is a text's number names the same text in the process that loads it.
+	 * After a load a fact is computed again when first read, and keeps the revision it changed at while its value is the stored one,
+	 * so the memos that read it hold.
+	 */
+	public function new() {
 		super("ir-stage-facts");
+		keyIdentity = new compiler.query.QueryStore.QueryKeyIdentity(factName, factOf);
+	}
+
+	/** Divides a fact's space, kind and key in the name a store gives it: no stage's name holds it. */
+	static inline final NAME_PART_END = "\n";
+
+	function factName(id:Int):String
+		return spaceNames[spaceOf[id]] + NAME_PART_END + kinds[id] + NAME_PART_END + keys[id];
+
+	function factOf(name:String):Int {
+		var spaceEnd = name.indexOf(NAME_PART_END), kindEnd = name.indexOf(NAME_PART_END, spaceEnd + 1);
+		var kind = spaceEnd < 0 || kindEnd < 0 ? null : Std.parseInt(name.substring(spaceEnd + 1, kindEnd));
+		if (kind == null || kind < 0)
+			throw new compiler.core.InternalError("invalid fact name in query store");
+		return id(spaceFor(name.substr(0, spaceEnd)), kind, name.substr(kindEnd + 1));
+	}
+
+	/** The space of `stage`, made the first time it is named. */
+	function spaceFor(stage:String):Int {
+		var known = spaces.get(stage);
+		if (known != null)
+			return known;
+		var space = ids.length;
+		ids.push([]);
+		spaceNames.push(stage);
+		sources.push(null);
+		runs.push(0);
+		runRevisions.push(0);
+		previousRuns.push(0);
+		spaceFacts.push([]);
+		readerKinds.push(null);
+		spaces.set(stage, space);
+		return space;
+	}
 
 	/**
 	 * Starts a run of `stage`, whose facts `source` computes from here on: each is computed again when next read. Returns the
@@ -91,19 +131,7 @@ class IrStageFacts extends QueryKindBase {
 	 * facts verified does not hold over this run's.
 	 */
 	public function run(database:Null<QueryDatabase>, stage:String, source:IrFactSource):Int {
-		var space = spaces.get(stage);
-		if (space == null) {
-			space = ids.length;
-			ids.push([]);
-			spaceNames.push(stage);
-			sources.push(null);
-			runs.push(0);
-			runRevisions.push(0);
-			previousRuns.push(0);
-			spaceFacts.push([]);
-			readerKinds.push(null);
-			spaces.set(stage, space);
-		}
+		var space = spaceFor(stage);
 		sources[space] = source;
 		source.space = space;
 		runs[space] = ++lastRun;
@@ -284,6 +312,98 @@ class IrStageFacts extends QueryKindBase {
 		interned.set(text, made);
 		return made;
 	}
+
+	/** The numbers `intern` gave that a segment holds: those above it are written by the next. */
+	var internedSaved = 0;
+
+	override function changedSince(since:Int):Bool {
+		if (lastInterned > internedSaved)
+			return true;
+		for (id in 0...spaceOf.length)
+			if (spaceOf[id] >= 0 && changes[id] > since)
+				return true;
+		return false;
+	}
+
+	/**
+	 * Writes every fact's name, then the facts that changed after revision `since` with their values, then the texts numbered since
+	 * the last segment (all of them for a whole store, `since` 0).
+	 */
+	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {
+		var identity = keyIdentity;
+		if (identity == null)
+			return;
+		output.int(spaceOf.length);
+		var written = [];
+		for (id in 0...spaceOf.length) {
+			if (spaceOf[id] < 0 || verifiedAt[id] == 0 && changes[id] == 0) {
+				output.int(0);
+				continue;
+			}
+			output.int(1);
+			output.key(identity.stable(id));
+			if (changes[id] > since)
+				written.push(id);
+		}
+		output.int(written.length);
+		for (id in written) {
+			output.int(id);
+			output.int(verifiedAt[id]);
+			output.int(changes[id]);
+			output.int(values[id]);
+		}
+		var from = since == 0 ? 0 : internedSaved,
+			texts = [for (text => number in interned) if (number > from) text];
+		output.int(lastInterned);
+		output.int(texts.length);
+		for (text in texts) {
+			output.text(text);
+			output.int(interned.get(text) ?? 0);
+		}
+		internedSaved = lastInterned;
+	}
+
+	/** By the fact the segment being loaded held, its id in this process; -1 for one not loaded. */
+	var loadedIds:Array<Int> = [];
+
+	override function loadKeys(input:compiler.query.QueryStore.QueryStoreReader):Void {
+		var identity = keyIdentity;
+		if (identity == null)
+			throw new compiler.core.InternalError("query kind " + kindName + " is not persisted");
+		var count = input.int();
+		if (count < 0 || count > QueryRead.KEY_MASK + 1)
+			throw new compiler.core.InternalError("invalid fact count in query store");
+		loadedIds = [for (_ in 0...count) input.int() == 0 ? -1 : identity.key(input.key())];
+		loadedMemosAt = input.tell();
+	}
+
+	override function loadedRead(saved:Int):Int
+		return saved < loadedIds.length ? loadedIds[saved] : -1;
+
+	override function loadMemos(input:compiler.query.QueryStore.QueryStoreReader,
+			load:compiler.query.QueryStore.QueryStoreLoad):Void {
+		input.seek(loadedMemosAt);
+		for (_ in 0...input.int()) {
+			var id = loadedRead(input.int()), verified = input.int(), changed = input.int(), value = input.int();
+			if (id < 0)
+				continue;
+			verifiedAt[id] = verified;
+			changes[id] = changed;
+			values[id] = value;
+			computedIn[id] = 0;
+		}
+		var last = input.int();
+		for (_ in 0...input.int()) {
+			var text = input.text(), number = input.int();
+			interned.set(text, number);
+		}
+		if (last > lastInterned)
+			lastInterned = last;
+		internedSaved = lastInterned;
+	}
+
+	override function endSegment():Void
+		loadedIds = [];
 
 	override public function describe(key:Int):String
 		return key >= spaceOf.length

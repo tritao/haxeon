@@ -42,12 +42,17 @@ class QueryKeyIdentity {
 		return keyOf(stable.toString());
 }
 
-/** How a kind's values are written to a store and read back (ADR 0025 decision 4, the Value policy). */
+/**
+ * How a kind's values are written to a store and read back (ADR 0025 decision 4, the Value policy). Each is given the memo's slot
+ * in this process, so the kind's owner writes and reads what it keeps by slot beside the value; a memo read for a key this process
+ * no longer has gets -1.
+ */
 class QueryValueCodec<V> {
-	public final write:(V, QueryStoreWriter) -> Void;
-	public final read:QueryStoreReader->V;
+	public final write:(V, Int, QueryStoreWriter) -> Void;
+	public final read:(QueryStoreReader, Int) -> V;
 
-	public function new(@:escaping write:(V, QueryStoreWriter) -> Void, @:escaping read:QueryStoreReader->V) {
+	public function new(@:escaping write:(V, Int, QueryStoreWriter) -> Void,
+			@:escaping read:(QueryStoreReader, Int) -> V) {
 		this.write = write;
 		this.read = read;
 	}
@@ -59,7 +64,7 @@ class QueryValueCodec<V> {
  */
 class QueryStoreWriter {
 	public static inline final MAGIC = 0x53514851; // "QHQS", little-endian
-	public static inline final VERSION = 2;
+	public static inline final VERSION = 3;
 
 	var body:Bytes = Bytes.alloc(1 << 16);
 	var length = 0;
@@ -248,12 +253,11 @@ class QueryStoreReader {
 		return index;
 	}
 
-	@:allow(compiler.query)
-	inline function tell():Int
+	/** Where the reader is, which `seek` returns to: a kind reads its memos after every kind's keys (`QueryKindBase.loadKeys`). */
+	public inline function tell():Int
 		return position;
 
-	@:allow(compiler.query)
-	inline function seek(at:Int):Void
+	public inline function seek(at:Int):Void
 		position = at;
 }
 

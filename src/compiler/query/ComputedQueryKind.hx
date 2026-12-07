@@ -94,12 +94,35 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	/**
 	 * Writes the kind to a store, its keys named by `identity` and its values written by `codec` (ADR 0025 decision 4, the Value
 	 * policy): a stage reads a memo's value as soon as it finds it holds (`current`, `value`), so a memo cannot be loaded without it.
-	 * A loaded memo keeps its slot, which is what its readers recorded.
+	 * A loaded memo keeps its slot, which is what its readers recorded. A kind its owner registers only when first used names its
+	 * `family`, whose maker registers it at a load that finds it unregistered (`QueryDatabase.makesKinds`).
 	 */
 	public function persistAs(identity:compiler.query.QueryStore.QueryKeyIdentity,
-			codec:compiler.query.QueryStore.QueryValueCodec<V>):ComputedQueryKind<V> {
+			codec:compiler.query.QueryStore.QueryValueCodec<V>, family = ""):ComputedQueryKind<V> {
 		keyIdentity = identity;
+		this.family = family;
 		this.codec = codec;
+		return this;
+	}
+
+	/** How a value is fingerprinted in a store, for a kind persisted by fingerprint (`persistByFingerprint`); else null. */
+	var fingerprint:Null<V->haxe.io.Bytes> = null;
+
+	/**
+	 * By slot, the fingerprint a load gave a memo in place of its value, until a build puts a value (`put`): empty but after a load.
+	 */
+	final loadedFingerprints:Map<Int, haxe.io.Bytes> = [];
+
+	/**
+	 * Writes the kind to a store by fingerprint (ADR 0025 decision 4, the Fingerprint policy), for a kind whose values a build puts
+	 * (`put`) and a store cannot hold: each memo's value as `fingerprint` encodes it, equal for two values exactly when they are
+	 * `same`. A loaded memo has no value until a build puts one; an equal one keeps the revision the memo changed at, so the memos
+	 * that read it hold.
+	 */
+	public function persistByFingerprint(identity:compiler.query.QueryStore.QueryKeyIdentity,
+			@:escaping fingerprint:V->haxe.io.Bytes):ComputedQueryKind<V> {
+		keyIdentity = identity;
+		this.fingerprint = fingerprint;
 		return this;
 	}
 
@@ -115,8 +138,8 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 * the memos computed after revision `since`, with their values.
 	 */
 	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {
-		var identity = keyIdentity, codec = this.codec;
-		if (identity == null || codec == null)
+		var identity = keyIdentity, codec = this.codec, fingerprint = this.fingerprint;
+		if (identity == null || codec == null && fingerprint == null)
 			return;
 		output.int(given);
 		var written = [];
@@ -137,10 +160,18 @@ class ComputedQueryKind<V> extends QueryKindBase {
 			output.int(verifiedAt[slot]);
 			output.int(changes[slot]);
 			output.int(computedAt[slot]);
-			var at = readsAt[slot], count = pool[at];
-			output.int(count);
-			output.ints(pool, at + 1, count);
-			codec.write(values[slot], output);
+			var at = readsAt[slot];
+			if (at == QueryKindBase.UNKNOWN_READS)
+				output.int(-1);
+			else {
+				var count = pool[at];
+				output.int(count);
+				output.ints(pool, at + 1, count);
+			}
+			if (codec != null)
+				codec.write(values[slot], slot, output);
+			else if (fingerprint != null)
+				output.bytes(loadedFingerprints.get(slot) ?? fingerprint(values[slot]));
 		}
 	}
 
@@ -176,7 +207,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	override function loadMemos(input:compiler.query.QueryStore.QueryStoreReader,
 			load:compiler.query.QueryStore.QueryStoreLoad):Void {
 		var codec = this.codec;
-		if (codec == null)
+		if (codec == null && fingerprint == null)
 			throw new compiler.core.InternalError("query kind " + kindName + " is not persisted");
 		input.seek(loadedMemosAt);
 		for (_ in 0...input.int()) {
@@ -184,22 +215,23 @@ class ComputedQueryKind<V> extends QueryKindBase {
 				verified = input.int(),
 				changed = input.int(),
 				computed = input.int(),
-				reads = loadReads(input, load, input.int()),
-				value = codec.read(input);
+				count = input.int(),
+				reads = count < 0 ? null : loadReads(input, load, count),
+				value = codec != null ? codec.read(input, slot) : null,
+				printed = codec != null ? null : input.bytes();
 			if (slot < 0)
 				continue;
 			forgetReads(slot);
-			if (reads == null) {
-				// What it read is not in this process: an earlier segment's memo for the key is older still, so neither holds.
-				verifiedAt[slot] = 0;
-				values[slot] = null;
-				continue;
-			}
+			loadedFingerprints.remove(slot);
 			verifiedAt[slot] = verified;
 			changes[slot] = changed;
 			computedAt[slot] = computed;
 			values[slot] = value;
-			if (reads.length > 0) {
+			if (printed != null)
+				loadedFingerprints.set(slot, printed);
+			if (reads == null)
+				readsAt[slot] = QueryKindBase.UNKNOWN_READS;
+			else if (reads.length > 0) {
 				var at = pool.length;
 				pool.push(reads.length);
 				for (read in reads)
@@ -313,7 +345,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		var verifiedAt = this.verifiedAt, revision = database.revision, verified = verifiedAt[slot];
 		if (verified == revision)
 			return true;
-		if (verified == 0 || database.onStack(index, slot))
+		if (verified == 0 || readsAt[slot] == QueryKindBase.UNKNOWN_READS || database.onStack(index, slot))
 			return false;
 		// The memo is put on the stack (a read that comes back to it is a cycle) and the pool kept in place only once a read needs a
 		// call, which may verify or compute other keys: a read answered inline reaches nothing.
@@ -433,15 +465,36 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		usedAt = revision;
 		verifiedAt[slot] = revision;
 		computedAt[slot] = revision;
-		if (verified != 0) {
-			var kept = this.value(slot);
-			if (kept == value || compare && same(kept, value))
-				return kept;
-		}
+		if (verified != 0 && keeps(slot, value, compare))
+			return keptValue(slot, value);
 		if (verified == 0)
 			grown = true;
 		values[slot] = value;
 		changes[slot] = revision;
+		return value;
+	}
+
+	/**
+	 * Whether the memo in `slot` keeps its value for `value`, made again: the same object, or `same` when `compare`; or, for a memo
+	 * loaded by fingerprint (`persistByFingerprint`), which has no value, a value with its fingerprint.
+	 */
+	function keeps(slot:Int, value:V, compare:Bool):Bool {
+		var known = values[slot];
+		if (known == value)
+			return true;
+		if (known != null)
+			return compare && same(known, value);
+		var printed = loadedFingerprints.get(slot), fingerprint = this.fingerprint;
+		return printed != null && fingerprint != null && fingerprint(value).compare(printed) == 0;
+	}
+
+	/** The value the memo in `slot` keeps for `value`, which `keeps` found equal: `value` for a memo loaded by fingerprint. */
+	function keptValue(slot:Int, value:V):V {
+		var known = values[slot];
+		if (known != null)
+			return known;
+		loadedFingerprints.remove(slot);
+		values[slot] = value;
 		return value;
 	}
 
@@ -455,12 +508,9 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	public function put(database:QueryDatabase, key:Int, value:V):V {
 		var slot = slotFor(key), revision = database.revision, verified = verifiedAt[slot];
 		usedAt = revision;
-		if (verified != 0) {
-			var kept = this.value(slot);
-			if (kept == value || same(kept, value)) {
-				verifiedAt[slot] = revision;
-				return kept;
-			}
+		if (verified != 0 && keeps(slot, value, true)) {
+			verifiedAt[slot] = revision;
+			return keptValue(slot, value);
 		}
 		if (verified == revision)
 			revision = database.advance();
@@ -489,6 +539,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		pool = [0];
 		garbage = 0;
 		grown = false;
+		loadedFingerprints.clear();
 		clearRecorded();
 	}
 
@@ -579,6 +630,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	function drop(slot:Int):Void {
 		verifiedAt[slot] = 0;
 		values[slot] = null;
+		loadedFingerprints.remove(slot);
 		forgetReads(slot);
 		slots[keys[slot]] = 0;
 		keys[slot] = -1;
@@ -588,7 +640,8 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	inline function forgetReads(slot:Int):Void {
 		var at = readsAt[slot];
 		if (at != 0) {
-			garbage += pool[at] + 1;
+			if (at > 0)
+				garbage += pool[at] + 1;
 			readsAt[slot] = 0;
 		}
 	}
@@ -600,7 +653,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 			forgetReads(slot);
 			return;
 		}
-		if (at != 0 && count <= pool[at])
+		if (at > 0 && count <= pool[at])
 			garbage += pool[at] - count;
 		else {
 			forgetReads(slot);
@@ -621,7 +674,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		var kept:Array<Int> = [0];
 		for (slot in 0...given) {
 			var at = readsAt[slot];
-			if (at != 0) {
+			if (at > 0) {
 				readsAt[slot] = kept.length;
 				for (index in at...at + 1 + pool[at])
 					kept.push(pool[index]);

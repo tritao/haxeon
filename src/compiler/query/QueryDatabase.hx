@@ -86,6 +86,16 @@ class QueryDatabase {
 		return kind;
 	}
 
+	/** By family (`QueryKindBase.family`), what registers a kind of it by name. */
+	final makers:Map<String, String -> Void> = [];
+
+	/**
+	 * Says how to register a kind of `family` named so, which an owner does only when first used: a load that finds such a kind in a
+	 * store but not registered calls `make` with its name before it reads the kind, so the kind's memos are loaded with the others.
+	 */
+	public function makesKinds(family:String, @:escaping make:String->Void):Void
+		makers.set(family, make);
+
 	/** Adds a table of objects the persisted kinds' codecs write by number. */
 	public function registerTable<T:compiler.query.QueryStore.QueryObjectTable>(table:T):T {
 		for (known in tables)
@@ -210,6 +220,7 @@ class QueryDatabase {
 				throw new compiler.core.InternalError("two persisted query kinds are named " + kind.kindName);
 			names.set(kind.kindName, true);
 			output.text(kind.kindName);
+			output.text(kind.family);
 			output.int(kind.index);
 			var start = output.beginSection();
 			kind.save(output, since);
@@ -228,8 +239,9 @@ class QueryDatabase {
 	/**
 	 * Loads a store's segments, oldest first, into this database, which has registered its kinds and computed nothing yet: each
 	 * persisted kind takes the memos the segments hold for it, a later segment's in place of an earlier one's, and the revisions
-	 * go on from the last segment's. A memo that read a kind this process does not persist, or a key it does not have, is dropped,
-	 * as nothing would say whether what it read changed. Returns false, loading nothing, when a segment is not a store of this
+	 * go on from the last segment's. A memo that read a kind this process does not persist, or a key it does not have, never
+	 * holds, as nothing would say whether what it read changed; a computed kind keeps its value for early cutoff
+	 * (`ComputedQueryKind`). Returns false, loading nothing, when a segment is not a store of this
 	 * version or of `identity`, or the segments are not in order.
 	 */
 	public function load(identity:String, segments:Array<haxe.io.Bytes>):Bool {
@@ -258,10 +270,13 @@ class QueryDatabase {
 			var bySaved:Array<Null<QueryKindBase>> = [], segment:Array<QueryKindBase> = [];
 			for (_ in 0...input.int()) {
 				var name = input.text(),
+					family = input.text(),
 					saved = input.int(),
 					length = input.int(),
 					start = input.tell(),
 					kind = byName.get(name);
+				if (kind == null && family != "")
+					kind = made(family, name, byName);
 				if (saved < 0 || saved > 0xFF || length < 0)
 					throw new compiler.core.InternalError("invalid query store section");
 				while (bySaved.length <= saved)
@@ -300,6 +315,21 @@ class QueryDatabase {
 		buildRevision = revision;
 		commitRevisions[0] = revision;
 		return true;
+	}
+
+	/** The kind `name` of `family`, which its family's maker registers (`makesKinds`); null when it makes no persisted kind so named. */
+	function made(family:String, name:String, byName:Map<String, QueryKindBase>):Null<QueryKindBase> {
+		var make = makers.get(family);
+		if (make == null)
+			return null;
+		var first = kinds.length;
+		make(name);
+		for (index in first...kinds.length) {
+			var kind = kinds[index];
+			if (kind.persists())
+				byName.set(kind.kindName, kind);
+		}
+		return byName.get(name);
 	}
 
 	/** Starts a frame recording what a stage computing outside the database reads, until the matching `endRecording`. */

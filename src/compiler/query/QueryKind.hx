@@ -120,6 +120,20 @@ class QueryKindBase {
 	function forgetUndo(through:Int):Void {}
 
 	/**
+	 * The family of kinds this one belongs to, when its owner registers it only when first used (a stage's kind, by the stage's
+	 * name): a load that finds the kind in a store but not registered asks the family's maker for it (`QueryDatabase.makesKinds`).
+	 * Empty for a kind registered before a store is loaded.
+	 */
+	public var family(default, null) = "";
+
+	/**
+	 * Where a computed kind's loaded memo whose reads are not all in this process (a kind or a key it does not persist) has its
+	 * reads (`ComputedQueryKind`): it never holds, so it is computed again when used, but its value is still the one an equal
+	 * result keeps (early cutoff), with the revision it changed at, so its readers hold.
+	 */
+	static inline final UNKNOWN_READS = -1;
+
+	/**
 	 * How the kind's keys are named in a store (ADR 0025 decision 3); null for a kind that is not persisted, which a new process
 	 * starts empty, and whose readers a load drops (`QueryStoreLoad.read`).
 	 */

@@ -434,12 +434,17 @@ class SessionState {
 				IrFunctionStateEquality.same, null,
 				symbolName)
 				.persistAs(new compiler.query.QueryStore.QueryKeyIdentity(symbolName, name -> IrSymbol.of(name).id),
-				new compiler.query.QueryStore.QueryValueCodec<IrFunction>((fn,
+				new compiler.query.QueryStore.QueryValueCodec<IrFunction>((fn, _,
 				output) -> output.int(functions.numberOf(fn)),
-				input -> functions.loadedAt(input.int()))));
+				(input, _) -> functions.loadedAt(input.int()))));
 			irGeneration = generation;
+			// An object holds typed declarations a store cannot: it is kept by its canonical encoding, so the printers made from an
+			// object a restarted build makes the same hold.
 			irObjects = queries.register(new ComputedQueryKind<KeptObject>("ir-objects", KeptObject.same, null,
-				symbolName));
+				symbolName)
+				.persistByFingerprint(new compiler.query.QueryStore.QueryKeyIdentity(symbolName,
+				name -> IrSymbol.of(name).id),
+				kept -> compiler.ir.codec.CanonicalIrCodec.encodeObject(kept.object)));
 			initializerInputs = queries.register(new ComputedQueryKind<Array<TypedField>>("initializer-inputs",
 				sameFields, null,
 				symbolName));
@@ -456,6 +461,7 @@ class SessionState {
 				(left, right) -> left == right, null, null, true));
 			ownerSpecializations = queries.register(new ComputedQueryKind<OwnerSpecialization>("owner-specializations",
 				(left, right) -> left == right, null, symbolName, true));
+			stageMemos = new compiler.ir.reuse.IrStageMemos(queries, generation, functions);
 		} else {
 			queries = sharing.queries;
 			declarationFacts = sharing.declarationFacts;
@@ -469,10 +475,9 @@ class SessionState {
 			moduleNames = sharing.moduleNames;
 			programNames = sharing.programNames;
 			ownerSpecializations = sharing.ownerSpecializations;
+			stageMemos = sharing.stageMemos;
 		}
 		assemblyOrder = sharing == null ? new FrontendCompilation.AssemblyOrder() : sharing.assemblyOrder;
-		stageMemos = sharing == null ? new compiler.ir.reuse.IrStageMemos(queries,
-			irGeneration) : sharing.stageMemos;
 		hlFunctions = sharing == null ? new compiler.hl.incremental.HlFunctionQueries(queries,
 			stageMemos.stageFacts, stageMemos.functions) : sharing.hlFunctions;
 		this.types = types;

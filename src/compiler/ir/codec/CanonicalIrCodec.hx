@@ -37,6 +37,14 @@ class CanonicalIrCodec {
 	public static function encodeTables(program:IrProgram):Bytes
 		return write(program, false);
 
+	/** One object as the tables write it: two objects encode the same exactly when they are the same (`IrDeclarationEquality`). */
+	public static function encodeObject(object:IrObject):Bytes {
+		var output = new BytesOutput();
+		output.bigEndian = false;
+		writeObjects(output, [object]);
+		return output.getBytes();
+	}
+
 	static function write(program:IrProgram, withFunctions:Bool):Bytes {
 		var output = new BytesOutput();
 		output.bigEndian = false;

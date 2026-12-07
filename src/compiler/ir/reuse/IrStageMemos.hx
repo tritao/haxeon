@@ -105,10 +105,20 @@ class IrStageMemos {
 	/** The type test helpers and the ranges each was made from (`IrClassTypeTests`). */
 	public final classTypeTests = new compiler.ir.passes.objects.IrClassTypeTests.IrClassTypeTestsKept();
 
-	public function new(database:compiler.query.QueryDatabase, inputs:compiler.query.ComputedQueryKind<IrFunction>) {
+	/** The functions a query store holds, which the stages' kinds write their values and inputs by (ADR 0025). */
+	final table:compiler.ir.codec.IrFunctionTable;
+
+	public function new(database:compiler.query.QueryDatabase, inputs:compiler.query.ComputedQueryKind<IrFunction>,
+			table:compiler.ir.codec.IrFunctionTable) {
 		this.database = database;
 		this.inputs = inputs;
+		this.table = table;
 		stageFacts = database.register(new IrStageFacts());
+		// A stage's kind is registered when the stage first runs; a store loaded before that registers the kinds it holds.
+		for (bodies in [false, true])
+			for (shared in [false, true])
+				database.makesKinds(IrStageQueries.family(bodies, shared), name -> queriesOf(name, bodies, shared));
+		database.makesKinds(HELPERS, _ -> helperKind());
 	}
 
 	/**
@@ -136,16 +146,27 @@ class IrStageMemos {
 	 * The queries of the stage `name`: before the encode point a function made again the same is the one kept (`same`), past it
 	 * every function a stage makes is new (`bodies`), as the stages there edit bodies.
 	 */
-	public function stage(name:String, bodies:Bool):IrStageQueries {
+	public function stage(name:String, bodies:Bool):IrStageQueries
+		return queriesOf(name, bodies, false);
+
+	/**
+	 * The queries of `name`, a kind the stages share for the few functions each derives or adds (`IrStageQueries.sharedKey`), as
+	 * `stage`'s otherwise.
+	 */
+	public function sharedStage(name:String, bodies:Bool):IrStageQueries
+		return queriesOf(name, bodies, true);
+
+	function queriesOf(name:String, bodies:Bool, shared:Bool):IrStageQueries {
 		var known = queries.get(name);
 		if (known == null) {
-			known = new IrStageQueries(database, name,
-				bodies ? sameObject : compiler.ir.codec.IrFunctionStateEquality.same);
+			known = new IrStageQueries(database, name, bodies, shared, table);
 			queries.set(name, known);
-		}
+		} else if (known.bodies != bodies || known.shared != shared)
+			throw new compiler.core.InternalError("the IR stage kind " + name + " is asked for as another kind");
 		return known;
 	}
 
+	@:allow(compiler.ir.reuse)
 	static function sameObject(left:IrFunction, right:IrFunction):Bool
 		return left == right;
 
@@ -164,7 +185,7 @@ class IrStageMemos {
 		// A stage that made no function has nothing to settle.
 		if (IrFunction.versionsGiven() == since)
 			return;
-		var settled = stage(SETTLED, false), kind = settled.functions;
+		var settled = sharedStage(SETTLED, false), kind = settled.functions;
 		for (index in 0...functions.length) {
 			var fn = functions[index];
 			if (fn.version > since) {
@@ -281,13 +302,27 @@ class IrStageMemos {
 	 */
 	public function keepHelper(fn:IrFunction, ?builder:compiler.ir.model.IrBodyBuilder):Void {
 		fn.freezeBody(builder);
+		helperKind().put(database, fn.symbol.functionKey(), fn);
+	}
+
+	/** The name and family of the kind of the helpers (`keepHelper`). */
+	static inline final HELPERS = "ir-helpers";
+
+	function helperKind():compiler.query.ComputedQueryKind<IrFunction> {
 		var kind = helpers;
-		if (kind == null)
-			// A helper made again is kept as made: whether it is the same is the stage's to settle, not the memo's.
-			helpers = kind = database.register(new compiler.query.ComputedQueryKind<IrFunction>("ir-helpers",
-				sameObject, null,
-				functionName));
-		kind.put(database, fn.symbol.functionKey(), fn);
+		if (kind != null)
+			return kind;
+		var functions = table;
+		// A helper made again is kept as made: whether it is the same is the stage's to settle, not the memo's.
+		var made = database.register(new compiler.query.ComputedQueryKind<IrFunction>(HELPERS, sameObject, null,
+			functionName)
+			.persistAs(new compiler.query.QueryStore.QueryKeyIdentity(functionName,
+			name -> compiler.ir.model.IrSymbol.of(name).functionKey()),
+			new compiler.query.QueryStore.QueryValueCodec<IrFunction>((fn, _,
+			output) -> output.int(functions.numberOf(fn)),
+			(input, _) -> functions.loadedAt(input.int())), HELPERS));
+		helpers = made;
+		return made;
 	}
 
 	/** Lets go of every memo, for a compile that keeps no session: their values would keep the functions alive. */
@@ -359,13 +394,95 @@ class IrStageQueries {
 
 	final functionsByKey:Array<Int> = [];
 
-	public function new(database:compiler.query.QueryDatabase, name:String,
-			@:escaping same:(IrFunction, IrFunction) -> Bool) {
-		// A local, so that naming a key does not read the queries before they are made.
-		var byKey = functionsByKey;
-		functions = database.register(new compiler.query.ComputedQueryKind<IrFunction>(name, same, null,
-			key -> IrStageMemos.functionName(byKey.length > 0 ? byKey[key] : key)));
+	/** By key, the part it is of (`partKey`, `sharedKey`), when the kind keys its functions by part. */
+	final partsByKey:Array<String> = [];
+
+	/** Whether the kind is past the encode point (`IrStageMemos.stage`), and one the stages share (`IrStageMemos.sharedStage`). */
+	public final bodies:Bool;
+
+	public final shared:Bool;
+
+	/** The family of the stage kinds past the encode point or not, and shared or not (`QueryKindBase.family`). */
+	public static function family(bodies:Bool, shared:Bool):String
+		return "ir-stage" + (bodies ? " bodies" : "") + (shared ? " shared" : "");
+
+	/** What divides a key's part from its function's name, in the name a store gives the key: no function name holds it. */
+	static inline final PART_END = "\n";
+
+	/**
+	 * The kind of the stage `name` in `database`, persisted (ADR 0025, the step 3 plan's slice 3.3): a key by its function's name
+	 * and part, a value by its number in `table`, with what the memo was made from (`made`) beside it: a function by its version,
+	 * which the table maps to the function's number (`IrFunctionTable.version`).
+	 */
+	public function new(database:compiler.query.QueryDatabase, name:String, bodies:Bool, shared:Bool,
+			table:compiler.ir.codec.IrFunctionTable) {
+		this.bodies = bodies;
+		this.shared = shared;
+		// Locals, so that naming a key does not read the queries before they are made.
+		var byKey = functionsByKey, partOf = partsByKey;
+		function keyName(key:Int):String
+			return byKey.length > 0
+				? partOf[key] + PART_END + IrStageMemos.functionName(byKey[key]) : IrStageMemos.functionName(key);
+		functions = database.register(new compiler.query.ComputedQueryKind<IrFunction>(name,
+			bodies ? IrStageMemos.sameObject : compiler.ir.codec.IrFunctionStateEquality.same, null, keyName));
 		visits = new IrStageFacts.IrFactVisits<IrFunction>(functions);
+		functions.persistAs(new compiler.query.QueryStore.QueryKeyIdentity(keyName, keyOf),
+			new compiler.query.QueryStore.QueryValueCodec<IrFunction>((fn, slot, output) -> write(table, fn, slot,
+			output),
+			(input, slot) -> read(table, input, slot)), family(bodies, shared));
+	}
+
+	/** The key a store's name for one denotes (`QueryKeyIdentity`). */
+	function keyOf(name:String):Int {
+		var end = name.indexOf(PART_END);
+		if (end < 0)
+			return compiler.ir.model.IrSymbol.of(name).functionKey();
+		var part = name.substr(0, end),
+			named = compiler.ir.model.IrSymbol.of(name.substr(end + PART_END.length)).functionKey();
+		return shared ? sharedKey(part, named) : partKey(part, this.part(part), named);
+	}
+
+	/** What a memo was made from, besides a function: its name, or nothing it keeps. */
+	static inline final INPUT_FUNCTION = 0;
+
+	static inline final INPUT_NAME = 1;
+	static inline final INPUT_NONE = 2;
+
+	function write(table:compiler.ir.codec.IrFunctionTable, fn:IrFunction, slot:Int,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		output.int(table.numberOf(fn));
+		var input = slot < inputs.length ? inputs[slot] : 0;
+		output.int(input == FROM_NAME ? INPUT_NAME : input == 0 ? INPUT_NONE : INPUT_FUNCTION);
+		if (input != FROM_NAME && input != 0)
+			table.version(input, output);
+		output.int(slot < summaries.length ? summaries[slot] : 0);
+		var asked = asked(slot);
+		output.int(asked == null ? 0 : asked.length);
+		if (asked != null)
+			for (request in asked) {
+				output.int(request.kind);
+				output.int(table.typeIndex(request.type));
+				var name = request.name;
+				output.int(name == null ? 0 : 1);
+				if (name != null)
+					output.text(name);
+			}
+	}
+
+	function read(table:compiler.ir.codec.IrFunctionTable, input:compiler.query.QueryStore.QueryStoreReader,
+			slot:Int):IrFunction {
+		var fn = table.loadedAt(input.int()), from = switch input.int() {
+			case INPUT_NAME: FROM_NAME;
+			case INPUT_FUNCTION: table.loadedVersion(input);
+			default: 0;
+		}, summary = input.int(), count = input.int();
+		var asked:Null<Array<IrStageRequest>> = count == 0 ? null : [for (_ in 0...count) {
+			var kind = input.int(), type = table.typeAt(input.int()), named = input.int() != 0;
+			new IrStageRequest(kind, type, named ? input.text() : null);
+		}];
+		if (slot >= 0)
+			made(slot, from, summary, asked);
+		return fn;
 	}
 
 	/** The keys of the functions of part `name` (`partKey`). */
@@ -376,13 +493,14 @@ class IrStageQueries {
 		return known;
 	}
 
-	/** The key of the function whose name's number is `named` in the part whose keys are `keys` (`part`). */
-	public inline function partKey(keys:Array<Int>, named:Int):Int
-		return named < keys.length && keys[named] != 0 ? keys[named] - 1 : givePartKey(keys, named);
+	/** The key of the function whose name's number is `named` in the part `name`, whose keys are `keys` (`part`). */
+	public inline function partKey(name:String, keys:Array<Int>, named:Int):Int
+		return named < keys.length && keys[named] != 0 ? keys[named] - 1 : givePartKey(name, keys, named);
 
-	function givePartKey(keys:Array<Int>, named:Int):Int {
+	function givePartKey(name:String, keys:Array<Int>, named:Int):Int {
 		var key = functionsByKey.length;
 		functionsByKey.push(named);
+		partsByKey.push(name);
 		if (named >= keys.length)
 			compiler.query.QueryKind.QueryRead.extend(keys, named + 1 + (named >> 1));
 		keys[named] = key + 1;
@@ -399,6 +517,7 @@ class IrStageQueries {
 			return known;
 		var key = functionsByKey.length;
 		functionsByKey.push(named);
+		partsByKey.push(name);
 		keys.set(named, key);
 		return key;
 	}
@@ -486,6 +605,7 @@ class IrStageQueries {
 		parts.clear();
 		sharedParts.clear();
 		functionsByKey.truncate(0);
+		partsByKey.truncate(0);
 	}
 }
 

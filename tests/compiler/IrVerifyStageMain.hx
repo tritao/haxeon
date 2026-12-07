@@ -23,7 +23,8 @@ class IrVerifyStageMain {
 	static final database = new QueryDatabase();
 
 	static final memos = new IrStageMemos(database,
-		database.register(new ComputedQueryKind<IrFunction>("ir-generation", IrFunctionStateEquality.same)));
+		database.register(new ComputedQueryKind<IrFunction>("ir-generation", IrFunctionStateEquality.same)),
+		database.registerTable(new compiler.ir.codec.IrFunctionTable()));
 
 	static function callee(argument:IrType, name:String = "g"):IrFunction {
 		var builder = new IrBuilder();

@@ -36,8 +36,8 @@ private class Process {
 	public function new(offset:Int, padding:Int, reversed:Bool) {
 		this.offset = offset;
 		var identity = new QueryKeyIdentity(key -> "n" + (key - offset), name -> Std.parseInt(name.substr(1)) + offset),
-			codec = new QueryValueCodec<Total>((value, output) -> output.int(value.value),
-				input -> new Total(input.int()));
+			codec = new QueryValueCodec<Total>((value, _, output) -> output.int(value.value),
+				(input, _) -> new Total(input.int()));
 		for (index in 0...padding)
 			database.register(QueryKind.input("padding" + index, digestInt, sameInt));
 		function registerSource()

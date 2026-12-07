@@ -320,6 +320,26 @@ it loaded, and another configuration replacing it. A one-shot self-compile resta
 module; until the stage kinds persist it saves nothing, as every function is typed and lowered again, and each restart appends
 the IR generation memos it recomputed.
 
+Slice 3.3 as built (format version 3):
+- **Stage kinds.** Each stage's kind persists, keyed by function name and part. Its values are function-table numbers, and what
+  a memo keeps by slot travels with its value: the codec is given the slot. That covers the input it was made from, its summary
+  and its helper requests. The input is written as a version, which the function table maps to a number once every kind has
+  numbered its functions, so the order kinds are written in does not matter.
+- **Families.** Kinds an owner registers when first used (stage kinds, helpers) name a family, and a load asks the family's
+  maker for them (`QueryDatabase.makesKinds`).
+- **Facts.** Stage facts persist by space, kind and key, with their values and the interned texts, so an interned value names
+  the same text after a restart.
+- **`ir-objects`.** Its values hold typed declarations, so it persists by fingerprint: the object's canonical encoding,
+  compared exactly (`persistByFingerprint`).
+- **Unverifiable memos.** A loaded memo whose reads are not all in the process never holds, but keeps its value for early
+  cutoff, so its readers hold when it is computed again the same. This covers the boot functions, which read typed fields
+  compared by identity.
+
+On the self-compile, a restarted build makes 13 functions in the stages instead of about 400,000: the entry point, as every
+build does. IR assembly falls from 4.4 s to 2.7 s, and most of what is left is the inliner (1.4 s) and the walks. The output is
+byte-identical, and `--check-reuse` passes on the loaded store. The whole store is 129 MB, and a restart appends 13 MB of
+recomputed IR generation memos.
+
 **Expected.** A restarted self-compile skips the IR stages and lowering, about 7 of 20 s, less the load: decoding every stored
 body costs about 1 s as measured, and IR generation's comparison needs every generation value. Writing a cold store is
 about 87 MB, about 2 s at the measured rate; edit builds append only the objects they made (segment files). Both should run

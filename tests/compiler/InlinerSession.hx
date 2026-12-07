@@ -23,7 +23,8 @@ class InlinerSession {
 		if (memos == null) {
 			var database = new QueryDatabase();
 			memos = new IrStageMemos(database,
-				database.register(new ComputedQueryKind<IrFunction>("ir-generation", IrFunctionStateEquality.same)));
+				database.register(new ComputedQueryKind<IrFunction>("ir-generation", IrFunctionStateEquality.same)),
+				database.registerTable(new compiler.ir.codec.IrFunctionTable()));
 		}
 		this.memos = memos;
 	}

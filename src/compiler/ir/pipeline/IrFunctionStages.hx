@@ -101,7 +101,7 @@ class IrFunctionStages {
 		for (index in 0...count) {
 			var fn = functions[index],
 				key = fn.symbol.functionKey(),
-				slot = kind.slotFor(partKeys == null ? key : stage.partKey(partKeys, key));
+				slot = kind.slotFor(partKeys == null ? key : stage.partKey(part, partKeys, key));
 			if (stage.madeFrom(slot, fn.version)) {
 				slots[index] = slot;
 				summaries[index] = readSummaries ? stage.keptSummary(slot, fn, pass, checks, name) : 0;
@@ -207,7 +207,7 @@ class IrFunctionStages {
 				// Compared by place first, so a function the stage handed on is not read.
 				if ((index >= count || baseline[index] != fn) && fn.version > since && !stage.keeps(partKeys, fn)) {
 					if (added == null)
-						added = memos.stage(ADDED, false);
+						added = memos.sharedStage(ADDED, false);
 					var key = added.sharedKey(partName(name, part), fn.symbol.functionKey());
 					result[index] = added.functions.put(database, key, fn);
 				}
@@ -245,7 +245,7 @@ class IrFunctionStages {
 		}
 		var database = memos.database,
 			bodies = memos.bodies,
-			queries = memos.stage(bodies ? DERIVED_BODIES : DERIVED, bodies),
+			queries = memos.sharedStage(bodies ? DERIVED_BODIES : DERIVED, bodies),
 			kind = queries.functions,
 			slot = kind.slotFor(queries.sharedKey(partName(stage, part), IrSymbol.of(name).functionKey()));
 		var same = queries.madeFrom(slot, input);

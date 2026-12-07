@@ -5,9 +5,10 @@ import compiler.ir.tools.IrInterpreter;
 import compiler.query.QueryStore.StoredQueries;
 
 /**
- * A compile server's restart from its query store (ADR 0025, the step 3 plan's slice 3.1): a fresh compiler that loads the store
- * and builds the same sources gets back the stored IR of every typed function, as the very objects loaded, so what was made from
- * them holds; an edited function is made again, and the store's later segments refer to the functions earlier ones hold.
+ * A compile server's restart from its query store (ADR 0025, the step 3 plan's slices 3.1 and 3.3): a fresh compiler that loads
+ * the store and builds the same sources gets back the stored IR of every typed function, as the very objects loaded, and the IR
+ * stages take their stored memos; an edited function is made again, and the store's later segments refer to the functions
+ * earlier ones hold.
  */
 class IrStoreRestartMain {
 	static inline final IDENTITY = "restart test";
@@ -40,7 +41,13 @@ class IrStoreRestartMain {
 		var stored = storedFunctions(restarted, names);
 		expect(Lambda.count(stored) > 0, "the store holds the typed functions' IR");
 		update(restarted, SOURCES);
-		expect(run(restarted.compile("Main")) == 16, "the restarted build runs");
+		var rebuilt = restarted.compile("Main");
+		expect(run(rebuilt) == 16, "the restarted build runs");
+		// The stages' memos were made from the stored functions, so the restarted build takes them: it makes only what every build
+		// makes afresh (the entry point).
+		var firstRewrites = built.metrics.stageRewrites, restartRewrites = rebuilt.metrics.stageRewrites;
+		expect(restartRewrites * 10 < firstRewrites,
+			'the restarted build made $restartRewrites functions in the IR stages, of $firstRewrites in the first build');
 		var kept = 0;
 		for (name => fn in stored) {
 			expect(restarted.state.irGeneration.kept(IrSymbol.of(name).id) == fn,
