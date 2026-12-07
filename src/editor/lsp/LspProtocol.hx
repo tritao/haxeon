@@ -118,6 +118,13 @@ class LspProtocol {
 		open, so an idle server holds no typed closure.
 	**/
 	final warmedConfigurations:Map<String, Bool> = [];
+
+	/**
+		Whether the client asked for warm starts (`initializationOptions.warmConfiguration`). Off by default: measured on Exosuit's
+		ExosuitApp.hx, warming the opened document's configuration typed the entry's wider closure too (+3.7 s of background work,
+		+280 MB) and the first request, which arrives with the didOpen, still had to type the document's own closure.
+	**/
+	var warmEnabled = false;
 	var deferDiagnostics = false;
 	var analysisGeneration = 0;
 	var completionSnippets = false;
@@ -284,7 +291,7 @@ class LspProtocol {
 		their closure finds it typed. Called when the server initializes and when the configuration changes.
 	**/
 	function warmConfiguration():Void {
-		if (!deferDiagnostics || !warmedConfigurations.keys().hasNext())
+		if (!deferDiagnostics || !warmEnabled || !warmedConfigurations.keys().hasNext())
 			return;
 		warmedConfigurations.clear();
 		var configuration = project.configurationFor("", activeConfigurationId);
@@ -294,7 +301,7 @@ class LspProtocol {
 
 	/** Warms the configuration of a document being opened, once per configuration (`warmConfiguration`). */
 	function warmDocumentConfiguration(path:String):Void {
-		if (!deferDiagnostics)
+		if (!deferDiagnostics || !warmEnabled)
 			return;
 		var configuration = project.configurationFor(path, activeConfigurationId);
 		if (configuration != null && !warmedConfigurations.exists(configuration.id))
@@ -381,6 +388,8 @@ class LspProtocol {
 		refreshSupported.set("semanticTokens", clientRefreshSupport(params, "semanticTokens"));
 		refreshSupported.set("diagnostic", clientRefreshSupport(params, "diagnostics"));
 		refreshSupported.set("inlayHint", clientRefreshSupport(params, "inlayHint"));
+		var options:Dynamic = Reflect.field(params, "initializationOptions");
+		warmEnabled = options != null && Reflect.field(options, "warmConfiguration") == true;
 		project.initialize(params, service);
 		if (project.configurations.length > 0)
 			configure(project.configurations[0]);
