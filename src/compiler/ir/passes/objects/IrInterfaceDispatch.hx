@@ -50,6 +50,12 @@ class IrInterfaceDispatch {
 	public static function entryName(interfaceName:String, method:String):String
 		return PREFIX + interfaceName.length + ":" + interfaceName + ":" + method;
 
+	/**
+	 * The most classes an entry calls for call sites to splice it (its inline hint) in a build that is not live: the site then tests the
+	 * class and calls the method, a direct call an engine inlines on its own terms. An entry with more stays one shared function.
+	 */
+	public static inline final SPLICED_TARGETS = 4;
+
 	public static function isEntry(name:String):Bool
 		return StringTools.startsWith(name, PREFIX);
 
@@ -166,10 +172,13 @@ class IrInterfaceDispatch {
 	/**
 	 * The entries the calls of `functions` ask for, each made from the implementing classes of its interface in `declarations` and
 	 * their ids in `classIds`, and added to `functions` (or put in place of last build's). With `foreignObjects`, a receiver no arm
-	 * takes may be another load's object, which the entry calls by name (`METHOD`); without, it is an invalid receiver.
+	 * takes may be another load's object, which the entry calls by name (`METHOD`); without, it is an invalid receiver. With `spliced`,
+	 * an entry with few classes is spliced into its call sites (`SPLICED_TARGETS`); a live build keeps every entry one function, which a
+	 * patch replaces without touching its callers.
 	 */
 	public static function generate(functions:Array<IrFunction>, declarations:IrProgramIndex, classIds:Map<String, Int>,
-			foreignObjects:Bool, ?stageMemos:compiler.ir.reuse.IrStageMemos, ?builder:IrBodyBuilder):Void {
+			foreignObjects:Bool, spliced:Bool, ?stageMemos:compiler.ir.reuse.IrStageMemos,
+			?builder:IrBodyBuilder):Void {
 		var asked = requests(functions, stageMemos);
 		if (asked.length == 0)
 			return;
@@ -215,7 +224,7 @@ class IrInterfaceDispatch {
 			var made = helpers.make(name, reader -> {
 				reader.read(DISPATCH, name);
 				return entryOf(name, current.interfaceName, current.method, current.signature, current.targets, byName,
-					foreignObjects);
+					foreignObjects, spliced);
 			});
 			var position = positions.get(name);
 			if (position == null)
@@ -274,7 +283,7 @@ class IrInterfaceDispatch {
 	 */
 	static function entryOf(name:String, interfaceName:String, method:String,
 			signature:{arguments:Array<IrType>, result:IrType}, targets:Array<DispatchTarget>,
-			byName:Map<String, IrObject>, foreignObjects:Bool):IrFunction {
+			byName:Map<String, IrObject>, foreignObjects:Bool, spliced:Bool):IrFunction {
 		var builder = new IrBuilder(),
 			receiver = builder.argument("receiver", signature.arguments[0]),
 			arguments = [for (index in 1...signature.arguments.length) builder.argument('argument$index',
@@ -322,7 +331,8 @@ class IrInterfaceDispatch {
 		}
 		builder.throwValue(builder.toDyn(builder.constString('Invalid receiver for $interfaceName.$method')));
 		return builder.finish(name, signature.result, Provider(TypeKey.of(Virtual(interfaceName)),
-			ProviderOperations.detailed(ProviderOperation.InterfaceCall, name)));
+			ProviderOperations.detailed(ProviderOperation.InterfaceCall, name)), null,
+			spliced && targets.length <= SPLICED_TARGETS);
 	}
 
 	/**

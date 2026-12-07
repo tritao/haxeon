@@ -467,10 +467,12 @@ class HlLower {
 			}, changed);
 		}
 		// Every interface dispatch entry may read class ids, also one that has a single class to call today: a live edit that adds a
-		// second then needs no new native, which would take a reload. The type tests' guarded read reads them too (`ObjectClassId`).
+		// second then needs no new native, which would take a reload. So does a function an entry was spliced into, and the type
+		// tests' guarded read (`ObjectClassId`).
 		if (byName.exists(compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID)
 			|| Lambda.exists(program.functions,
-			fn -> compiler.ir.passes.objects.IrInterfaceDispatch.isEntryOrAbi(fn.name)))
+			fn -> compiler.ir.passes.objects.IrInterfaceDispatch.isEntryOrAbi(fn.name)
+			|| fn.mayContain(IrOpcode.ClassId)))
 			addNative(runtimeNatives, byName, {
 				name: HlLoweringDecisions.CLASS_ID,
 				library: "std",

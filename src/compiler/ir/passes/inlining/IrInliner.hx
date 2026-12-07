@@ -1203,8 +1203,10 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 * and scalar replacement and copy elision run over the result.
 	 */
 	function inlineCalls(body:IrBody):Void {
-		// Runtime helpers (initializers, the entry) are patched specially; nothing is ever inlined into them.
-		if (StringTools.startsWith(body.name, "__"))
+		// Runtime helpers (initializers, the entry) are patched specially; nothing is ever inlined into them. Nor into an interface
+		// dispatch entry: it stays a switch over calls of the methods, the form a call site splices (`IrInterfaceDispatch`).
+		if (StringTools.startsWith(body.name, "__")
+			|| compiler.ir.passes.objects.IrInterfaceDispatch.isEntry(body.name))
 			return;
 		var found = false;
 		for (block in 0...body.blockCount()) {
@@ -1238,13 +1240,14 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		for (block in 0...body.blockCount())
 			if (body.blockId(block) >= nextBlock)
 				nextBlock = body.blockId(block) + 1;
-		var index = 0, inlines = 0, instructions = body.instructionCount();
+		// Only the body's own rows are call sites: rows spliced in are a callee's final form, its calls already decided by the callee.
+		var ownRows = body.rowLimit(), index = 0, inlines = 0, instructions = body.instructionCount();
 		while (index < body.blockCount()) {
 			var call = -1, callee:Null<IrBody> = null;
 			if (inlines < MaxInlinesPerFunction && instructions < MaxFunctionInstructions) {
 				var row = body.firstRow(index);
 				while (row >= 0) {
-					callee = calleeOf(body, row);
+					callee = row < ownRows ? calleeOf(body, row) : null;
 					if (callee != null) {
 						call = row;
 						break;
@@ -1259,13 +1262,13 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			inlines++;
 			instructions += callee.instructionCount();
 			if (isStraightLine(callee)) {
-				// Splice into the calling block: no new block, no phi. Rescan the block; the spliced calls were not candidates.
+				// Splice into the calling block: no new block, no phi. Rescan the block for the caller's own calls after it.
 				spliceCall(body, index, call, callee);
 				continue;
 			}
 			nextBlock = passScratch.callExpansion.expand(body, index, call, callee, nextBlock,
 				needsReceiverCheck(body, call));
-			// Continue with the first inlined block; calls left in it were not candidates.
+			// Continue with the first inlined block, which holds no call site of the caller's own.
 			index++;
 		}
 		body.sweepAliases();

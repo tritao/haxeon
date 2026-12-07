@@ -109,6 +109,14 @@ cores), so read the ratios, not the digits. HashLink, Haxeon plain build.
   initialization and no closure: each arm is a typed direct call, the entry is an ordinary generated function that a live patch replaces like any
   other, and Wasm can take the same entry. Its cost grows with the logarithm of the implementors (2.4 to 7.3 ns from 1 to 128 above, against 23 to
   27 ns today). A packed table stays an option for an interface with many implementors if a profile asks for it; the entry hides which it is.
+- **Small entries are spliced into their call sites** in a build that is not live; a live build keeps every entry one function, which a
+  patch that adds a class replaces without touching its callers. An entry with at most four classes carries the inline hint
+  (`IrInterfaceDispatch.SPLICED_TARGETS`), and nothing is ever inlined into an entry. A call site then holds the class test and a direct call of
+  each method, as the old Wasm lowering did, and an engine that inlines (V8) decides about the method on its own terms. Two rules make this
+  work. First, the inliner treats rows that came from a callee as that callee's final form, so it never inlines into them again. Second,
+  HashLink declares `std.class_id` for any body that may hold a `ClassId`, not only while an entry function remains. With the methods merged
+  into the call site instead, an interpreter benchmark on Wasm GC ran 13% slower than direct calls (110 against 97.5 ms): V8 then inlined less
+  of the recursive evaluator around the call. Spliced with direct calls it runs at 99.5 ms. HashLink and the compiler's own speed are unchanged.
 
 ## Visible changes
 

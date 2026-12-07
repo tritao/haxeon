@@ -437,6 +437,7 @@ class IrPipeline {
 		var functions = assembly.functions,
 			foreignObjects = context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm;
 		IrInterfaceDispatch.generate(functions, IrProgramIndex.ofAssembly(assembly), classIds.ids, foreignObjects,
+			!context.livePatching,
 			context.stageMemos, context.passScratch.bodyBuilder);
 		var natives = assembly.natives;
 		if (foreignObjects && natives != null
