@@ -181,6 +181,49 @@ class InterfaceValueDispatchMain {
 			rejected = Std.string(error).indexOf("Conflicting typed interface dispatch") >= 0;
 		}
 		if (!rejected) throw "Stale dispatcher signature was accepted";
+		splicedEntries();
 		Sys.println("PASS: value interface calls and bound inherited methods share typed dispatch; cached IR remains unchanged and regeneration is checked");
+	}
+
+	/**
+	 * A call site splices an entry with few classes (`IrInterfaceDispatch.SPLICED_TARGETS`) as a class test and a direct call of each
+	 * method, never the methods' bodies; an entry with more classes stays one shared function.
+	 */
+	static function splicedEntries():Void {
+		var classes = [for (index in 0...6) 'class Wide$index implements Wide { public function new() {} '
+			+ 'public function apply(a:Int):Int return a + $index; }'].join(" ");
+		var session = new compiler.Compiler("stdlib");
+		session.livePatching = false;
+		session.update("Main.hx",
+			"interface Narrow { function apply(a:Int):Int; } interface Wide { function apply(a:Int):Int; } "
+			+ "class First implements Narrow { public function new() {} public function apply(a:Int):Int return a + 1; } "
+			+ "class Second implements Narrow { public function new() {} public function apply(a:Int):Int return a * 2; } "
+			+ classes
+			+ " function narrow(ops:Array<Narrow>):Int { var sum = 0; for (op in ops) sum = op.apply(sum); return sum; } "
+			+ "function wide(ops:Array<Wide>):Int { var sum = 0; for (op in ops) sum = op.apply(sum); return sum; } "
+			+ "function main():Int return narrow([new First(), new Second()]) + wide(["
+			+ [for (index in 0...6) 'new Wide$index()'].join(", ")
+			+ "]);");
+		var program = session.compile("Main", null, false).ir;
+		var result = new compiler.ir.tools.IrInterpreter(program).run("main");
+		if (result != 2 + 15)
+			throw 'spliced interface calls returned $result';
+		function calls(target:String):Int {
+			var count = 0;
+			// Call sites only: an entry that stays a function calls its methods as well.
+			for (fn in program.functions)
+				if (!compiler.ir.passes.objects.IrInterfaceDispatch.isEntry(fn.name))
+					count += IrRows.count(fn, IrOpcode.Call, (body, row) -> body.symbol(row).name == target);
+			return count;
+		}
+		var narrowEntry = compiler.ir.passes.objects.IrInterfaceDispatch.entryName("Narrow", "apply"),
+			wideEntry = compiler.ir.passes.objects.IrInterfaceDispatch.entryName("Wide", "apply");
+		if (calls(narrowEntry) != 0)
+			throw "a call of an entry with two classes was not spliced";
+		if (calls("First.apply") == 0 || calls("Second.apply") == 0)
+			throw "a spliced entry's method calls were inlined at the call site";
+		if (calls(wideEntry) == 0)
+			throw "an entry with six classes was spliced";
+		Sys.println("PASS: call sites splice small interface entries as direct method calls; larger entries stay shared");
 	}
 }
