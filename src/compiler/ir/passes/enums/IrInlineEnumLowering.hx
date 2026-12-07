@@ -20,7 +20,7 @@ import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.model.TypeKey;
-import compiler.ir.passes.objects.IrTypedInterfaceDispatch;
+import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.ir.pipeline.IrFunctionIndex;
@@ -225,7 +225,7 @@ class IrInlineEnumLowering {
 		// The functions lowered here call their typed dispatchers already (`lower`); the others did before.
 		var dispatched = result.functions.length;
 		result.functions = result.functions.concat(made);
-		IrTypedInterfaceDispatch.generate(result.functions, IrProgramIndex.of(result), "inline-enum-lowering",
+		IrTypedDispatch.generate(result.functions, IrProgramIndex.of(result), "inline-enum-lowering",
 			stageMemos);
 		made = made.concat(result.functions.slice(dispatched + made.length));
 		// Lane-array reflection bridges use the logical enum adapter even when this source has no escape.
@@ -541,7 +541,7 @@ class IrInlineEnumLowering {
 		}
 		if (mappedId(body.result) != body.result)
 			body.setResult(mappedId(body.result));
-		IrTypedInterfaceDispatch.rewriteBodyValueCalls(body, type -> switch type {
+		IrTypedDispatch.rewriteBodyValueCalls(body, type -> switch type {
 			case Obj(name): values.exists(name);
 			default: false;
 		}, name -> contracts.exists(name), true);

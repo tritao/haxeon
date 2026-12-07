@@ -10,7 +10,7 @@ name itself (prefix plus a type key, usually a hash of `SemanticSignature.type(T
 whether a function is a helper, repeated in at least five places (`FrontendCompilation.generatedHelpersStillCalled`, `WasmScalarAbi` line 75,
 `IrScalarArguments` lines 39-50 and 535, `IrOptionalScalarFlow` 270, plus `EnumEqualityGenerator.isEqualityName` and
 `HashGenerator.isHashName`), and (3) dispatcher passes that rediscover their helpers by scanning `program.functions` for the prefix
-(`IrValueDynamicDispatch`, `IrEnumDynamicDispatch`, `IrTypedInterfaceDispatch`). A reachability walk cannot use (1) or (2) without becoming the
+(`IrValueDynamicDispatch`, `IrEnumDynamicDispatch`, `IrTypedDispatch`). A reachability walk cannot use (1) or (2) without becoming the
 fourth copy of the list, which is exactly what the section 13 decision rules out.
 
 ## Generators, by what the helper serves
@@ -39,7 +39,7 @@ Columns: generator (file), name form, serves (type, operation), consumer (who ca
 | --- | --- | --- | --- | --- |
 | `IrEnumDynamicDispatch` | `$enum-dynamic-unbox:<b64 T>`, type test, dispatcher; also prunes `$enum-reflect-equals:` helpers nothing reaches (line 104) | (enum T, dynamic test/unbox/equality over all boxed enums) | rewritten call sites | dispatcher references every helper it was built from: this is where the missing edge is (helper to dispatcher) |
 | `IrValueDynamicDispatch` | `$value-dynamic-equal` dispatcher | (all value structs, dynamic equality) | `__dynamic_equal` calls rewritten to it | dispatcher references the `$value$equality:` helpers |
-| `IrTypedInterfaceDispatch` | `$typed-interface:`, `$typed-interface-entry:` | (interface I method m, dispatch over implementors; adapter entry) | call sites of typed interface methods | dispatcher references implementor methods |
+| `IrTypedDispatch` | `$typed-dispatch:`, `$typed-dispatch-entry:` | (interface I method m, dispatch over implementors; adapter entry) | call sites of typed interface methods | dispatcher references implementor methods |
 | `IrInlineEnumCaseAccess` | `$inline-enum:helper:<..>` | (inline enum T, construct/test/case access) | `IrInlineEnumLowering` call sites | direct call |
 | `IrValueInterfaceBoxes` | `$value-interface-box:`, `$value-interface-unbox:` | (value type T, box as interface I; unbox) | conversion sites | direct call |
 | `IrOptionalValueFlow` | `$optional-value:copy/box/unbox:` | (optional value T, copy; box; unbox) | rewritten sites | direct call |
@@ -69,7 +69,7 @@ A row is `(type key, operation) -> function name`, registered by the generator a
 same `SemanticSignature.type(T)` string the name hashes today. Operations needed to cover the inventory:
 
 `equals`, `reflect-equals`, `custom-method(name)` (enum conformance; a generic method adds its type arguments, `custom-method(map<Int>)`), `hash`, `box-dynamic`, `view-dynamic`, `dynamic-test`, `dynamic-unbox`,
-`wire-encode`, `wire-decode`, `json-encode`, `json-decode`, `map-key-compare`, `keypath`, `typed-interface-entry(I, method)`, `inline-enum-helper`,
+`wire-encode`, `wire-decode`, `json-encode`, `json-decode`, `map-key-compare`, `keypath`, `typed-dispatch-entry(I, method)`, `inline-enum-helper`,
 `interface-box`, `interface-unbox`, `optional-copy`, `optional-box`, `optional-unbox`, `optional-field-copy`, `scalar-clone(f)`, `checked-cast`,
 `value-array-element`, `value-array-slot`, `generic-type-test`, `iteration-adapter`.
 
@@ -80,7 +80,7 @@ the invariant of decision 4 (a pass may only introduce calls to reachable functi
 ## Dispatchers: the (type, op) to "used at a dynamic site" edge
 
 Three passes build a dispatcher over every helper of a family: `IrEnumDynamicDispatch` (equals, reflect-equals, box, view, unbox, type test),
-`IrValueDynamicDispatch` (value equality at `__dynamic_equal`), `IrTypedInterfaceDispatch` (interface entries). Section 13 makes the dispatcher
+`IrValueDynamicDispatch` (value equality at `__dynamic_equal`), `IrTypedDispatch` (interface entries). Section 13 makes the dispatcher
 reference only the providers whose type is created and whose operation is used at a reachable dynamic site. The "operation is used" signals today are:
 a call to `__dynamic_equal` (value equality), a call whose name starts with `$enum-dynamic-box:`/`-view:` (enum box/view), the `__std_string`
 native (toString), and for interfaces the typed-interface call sites. Each should become a use recorded by the code that emits the dynamic site,

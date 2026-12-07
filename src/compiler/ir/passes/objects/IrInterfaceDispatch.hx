@@ -60,9 +60,9 @@ class IrInterfaceDispatch {
 	public static function isEntry(name:String):Bool
 		return StringTools.startsWith(name, PREFIX);
 
-	/** Whether `name` is an entry, also under the name of an ABI a later pass gave it (`IrTypedInterfaceDispatch.originalEntryName`). */
+	/** Whether `name` is an entry, also under the name of an ABI a later pass gave it (`IrTypedDispatch.originalEntryName`). */
 	public static function isEntryOrAbi(name:String):Bool
-		return isEntry(IrTypedInterfaceDispatch.originalEntryName(name));
+		return isEntry(IrTypedDispatch.originalEntryName(name));
 
 	/**
 	 * Whether `value` of `body` is a method another module's object answers by name (`METHOD`, the slow path of `entryOf`). Its cast
@@ -80,7 +80,7 @@ class IrInterfaceDispatch {
 
 	/** The interface and method a call of `name` makes when `name` is an entry (also under an ABI's name), else null. */
 	public static function interfaceCallOf(name:String):Null<{interfaceName:String, method:String}> {
-		var original = IrTypedInterfaceDispatch.originalEntryName(name);
+		var original = IrTypedDispatch.originalEntryName(name);
 		return isEntry(original) ? parse(original) : null;
 	}
 

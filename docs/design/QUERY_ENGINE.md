@@ -1126,7 +1126,7 @@ parts (below).
   tables as before (`HlLink.relocate`, now of its requests alone). Nothing reads a memo through the database, so a lowering made
   again is not compared (`endChanged`). Memos of functions a plain build no longer has go with the engine's sweep, where the cache
   was replaced by each build's entries. The request numbers (`HlRequestKeys`) are the session's with the kind.
-- **Facts.** What lowering reads about the program (an object type, a dispatch function's typed-interface key, a class's non-null
+- **Facts.** What lowering reads about the program (an object type, a dispatch function's typed-method key, a class's non-null
   fields) is a fact of lowering's space of `IrStageFacts`, read through the database into the memo being computed
   (`HlLoweringView`), whose value keeps while its answer is the same part by part as the one it was last worked out from
   (`HlLoweringAnswers`), as verification's are. The settings a function is lowered with (field reserve, development metadata) are

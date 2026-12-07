@@ -267,7 +267,7 @@ class HlLower {
 	final regenerated:Map<String, Bool> = [];
 	final developmentMetadata:Bool;
 
-	final typedInterfaces:HlTypedInterfaceTables;
+	final typedInterfaces:HlTypedMethodTables;
 	var metadataMs = 0.0;
 	var functionsMs = 0.0;
 	var debugMs = 0.0;
@@ -308,7 +308,7 @@ class HlLower {
 		code.floats = symbols.floats;
 		code.types = symbols.types;
 		functionIndices = indices == null ? [] : indices;
-		typedInterfaces = new HlTypedInterfaceTables(program, queries == null ? null : queries.functions);
+		typedInterfaces = new HlTypedMethodTables(program, queries == null ? null : queries.functions);
 		view = new HlLoweringView(typedInterfaces.keys, null, relocatable ? queries : null, settings, checkingLinks);
 		// A live build keeps the code of the functions it does not regenerate without asking whether their facts still hold, so
 		// it reads none about fields, which an edit elsewhere can change.
@@ -450,20 +450,20 @@ class HlLower {
 			program:IrProgram, selected:Null<Array<String>>,
 			memo:Null<compiler.ir.reuse.IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>>):Void {
 		if (Lambda.exists(program.functions,
-			fn -> compiler.ir.passes.objects.IrTypedInterfaceDispatch.isDispatchEntry(fn.name))) {
+			fn -> compiler.ir.passes.objects.IrTypedDispatch.isDispatchEntry(fn.name))) {
 			addNative(runtimeNatives, byName, {
-				name: HlTypedInterfaceTables.SLOT_NATIVE,
+				name: HlTypedMethodTables.SLOT_NATIVE,
 				library: "std",
 				symbol: "typed_method_slot",
 				arguments: [IrType.TypeRef],
-				result: IrType.Abstract(HlTypedInterfaceTables.SLOT_TYPE)
+				result: IrType.Abstract(HlTypedMethodTables.SLOT_TYPE)
 			}, changed);
 			addNative(runtimeNatives, byName, {
-				name: HlTypedInterfaceTables.ENTRY_NATIVE,
+				name: HlTypedMethodTables.ENTRY_NATIVE,
 				library: "std",
 				symbol: "typed_method_entry",
-				arguments: [IrType.Dyn, IrType.Abstract(HlTypedInterfaceTables.SLOT_TYPE)],
-				result: IrType.Abstract(HlTypedInterfaceTables.ENTRY_TYPE)
+				arguments: [IrType.Dyn, IrType.Abstract(HlTypedMethodTables.SLOT_TYPE)],
+				result: IrType.Abstract(HlTypedMethodTables.ENTRY_TYPE)
 			}, changed);
 		}
 		// Every interface dispatch entry may read class ids, also one that has a single class to call today: a live edit that adds a
@@ -1585,11 +1585,11 @@ class HlLower {
 		var name = body.name, argumentCount = body.argumentCount(), result = IrTypeIds.type(body.result);
 		var key = view.typedInterfaceKey(name);
 		if (key != null) {
-			var handleType = IrType.Abstract(HlTypedInterfaceTables.SLOT_TYPE),
+			var handleType = IrType.Abstract(HlTypedMethodTables.SLOT_TYPE),
 				handle = temporaryRegister(handleType, registerTypes),
 				keyRegister = temporaryRegister(IrType.TypeRef, registerTypes),
 				receiver = temporaryRegister(IrType.Dyn, registerTypes),
-				entry = temporaryRegister(IrType.Abstract(HlTypedInterfaceTables.ENTRY_TYPE), registerTypes),
+				entry = temporaryRegister(IrType.Abstract(HlTypedMethodTables.ENTRY_TYPE), registerTypes),
 				callable = temporaryRegister(IrType.Function([IrType.Dyn]
 					.concat([for (i in 1...argumentCount) body.valueType(body.argument(i))]), result),
 					registerTypes),
@@ -1604,11 +1604,11 @@ class HlLower {
 				HlInstruction.Jump(ready),
 				HlInstruction.Label(initialize),
 				HlInstruction.LoadType(keyRegister, internType(IrType.Abstract(key))),
-				HlInstruction.Call1(handle, requireFunction(HlTypedInterfaceTables.SLOT_NATIVE), keyRegister),
+				HlInstruction.Call1(handle, requireFunction(HlTypedMethodTables.SLOT_NATIVE), keyRegister),
 				HlInstruction.GlobalSet(global, handle),
 				HlInstruction.Label(ready),
 				HlInstruction.ToDyn(receiver, 0),
-				HlInstruction.Call2(entry, requireFunction(HlTypedInterfaceTables.ENTRY_NATIVE), receiver, handle),
+				HlInstruction.Call2(entry, requireFunction(HlTypedMethodTables.ENTRY_NATIVE), receiver, handle),
 				HlInstruction.JumpNull(entry, fallback),
 				HlInstruction.UnsafeCast(callable, entry),
 				HlInstruction.CallClosure(resultRegister, callable,

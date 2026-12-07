@@ -896,7 +896,7 @@ class HlSymbolTable {
 		}
 		if (typedEntries != null) for (entry in typedEntries) {
 			var typedIndex = functionIndices.get(entry.functionName.name);
-			if (typedIndex == null) throw new InternalError('Unknown typed interface entry "${entry.functionName}"');
+			if (typedIndex == null) throw new InternalError('Unknown typed method entry "${entry.functionName}"');
 			methods.push({
 				name: internString(entry.name),
 				functionIndex: typedIndex,

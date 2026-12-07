@@ -22,7 +22,7 @@ class ScalarAbiEligibilityMain {
 			IterationAdapter,
 			DefaultArgumentsEntry,
 			Provider(compiler.ir.model.TypeKey.of(I32), compiler.core.Provides.ProviderOperation.InlineEnumHelper),
-			Provider(compiler.ir.model.TypeKey.of(I32), compiler.core.Provides.ProviderOperation.TypedInterfaceEntry),
+			Provider(compiler.ir.model.TypeKey.of(I32), compiler.core.Provides.ProviderOperation.TypedDispatchEntry),
 			Provider(compiler.ir.model.TypeKey.of(I32), compiler.core.Provides.ProviderOperation.InterfaceUnbox),
 			Provider(compiler.ir.model.TypeKey.of(I32), compiler.core.Provides.ProviderOperation.MethodReference),
 			OptionalScalar(null),

@@ -127,7 +127,7 @@ class HlcModule {
 		for (object in program.objects)
 			objects.set(object.name, object);
 		nonNullFields = compiler.ir.analysis.IrNonNullFields.of(program);
-		view = new compiler.hl.lower.HlLoweringView(new compiler.hl.lower.HlTypedInterfaceTables(program).keys,
+		view = new compiler.hl.lower.HlLoweringView(new compiler.hl.lower.HlTypedMethodTables(program).keys,
 			objects);
 		for (native in program.cNatives)
 			cNatives.set(native.name, native);

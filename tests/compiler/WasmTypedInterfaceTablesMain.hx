@@ -6,7 +6,7 @@ import compiler.backend.wasm.WasmTypeIdPlan;
 import compiler.backend.wasm.WasmTypedInterfaceTables;
 import compiler.backend.wasm.WasmTypes;
 import compiler.ir.model.Ir.IrType;
-import compiler.ir.passes.objects.IrTypedInterfaceDispatch;
+import compiler.ir.passes.objects.IrTypedDispatch;
 
 class WasmTypedInterfaceTablesMain {
 	static function main():Void {
@@ -14,7 +14,7 @@ class WasmTypedInterfaceTablesMain {
 			var module = new WasmModule(),
 				classes = [for (i in 0...128) 'Implementation$i'],
 				functions:Map<String, Int>= [],
-				dispatch = IrTypedInterfaceDispatch.callName("Reader", "read", [], I32);
+				dispatch = IrTypedDispatch.callName("Reader", "read", [], I32);
 			var root = module.addType({
 				finalType: false,
 				supertypes: [],
@@ -27,7 +27,7 @@ class WasmTypedInterfaceTablesMain {
 				Return
 			])));
 			for (name in classes) {
-				var entry = IrTypedInterfaceDispatch.adapterName(dispatch, name);
+				var entry = IrTypedDispatch.adapterName(dispatch, name);
 				// Distinct reference-type records must canonicalize to the same ABI.
 				var parameter:WasmValueType = gc ? Ref({nullable: true, heap: Any}) : I32;
 				functions.set(entry, module.addFunction(new WasmFunction(entry, {
@@ -38,7 +38,7 @@ class WasmTypedInterfaceTablesMain {
 					Return
 				])));
 			}
-			var invalid = IrTypedInterfaceDispatch.adapterName(dispatch, "InvalidSignature");
+			var invalid = IrTypedDispatch.adapterName(dispatch, "InvalidSignature");
 			functions.set(invalid,
 				module.addFunction(new WasmFunction(invalid, {parameters: [receiver], results: [I64]}, [], [
 					I64Const(0),
@@ -57,7 +57,7 @@ class WasmTypedInterfaceTablesMain {
 			sys.io.File.saveBytes(path, WasmEncoder.encode(standalone));
 			var expected = [for (name in classes) {
 				id: module.runtimeTypeId(Obj(name)),
-				slot: slots.get(IrTypedInterfaceDispatch.adapterName(dispatch, name))
+				slot: slots.get(IrTypedDispatch.adapterName(dispatch, name))
 			}];
 			var cases = haxe.Json.stringify(expected), missing = module.runtimeTypeId(Obj("InvalidSignature"));
 			var js =

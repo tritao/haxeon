@@ -12,7 +12,7 @@ import compiler.ir.passes.nullability.IrOptionalValueFlow;
 import compiler.ir.names.IrReferenceIdentity;
 import compiler.ir.analysis.IrExactTypeFacts;
 import compiler.ir.model.IrTypeTools;
-import compiler.ir.passes.objects.IrTypedInterfaceDispatch;
+import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.verify.IrVerifier;
 import compiler.ir.pipeline.ProgramFacts;
 import compiler.ir.pipeline.TargetProfile;
@@ -2652,7 +2652,7 @@ class IrGenerator {
 				switch closureType {
 					case Function(arguments, result):
 						var interfaceName = typedInterfaceForCall(object.type, member, result, arguments);
-						if (interfaceName != null) typedDispatch = IrTypedInterfaceDispatch.callName(interfaceName,
+						if (interfaceName != null) typedDispatch = IrTypedDispatch.callName(interfaceName,
 							member, arguments, result);
 					default:
 				}
@@ -3831,7 +3831,7 @@ class IrGenerator {
 								lowerType(expression.type),
 								scratch.loweringScopedDisposal || temporaryValueCopy(object));
 						else
-							builder.call(IrTypedInterfaceDispatch.callName(typedInterface, method,
+							builder.call(IrTypedDispatch.callName(typedInterface, method,
 								[for (argument in callArgs) argument.type],
 								lowerType(expression.type)),
 								[receiver].concat(callArgs), lowerType(expression.type));

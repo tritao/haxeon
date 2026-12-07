@@ -20,7 +20,7 @@ class HlLoweringAnswers {
 
 /**
  * The only way lowering a function sees an entity other than that function: an object type (its fields, base, methods and value
- * layout), the typed-interface key of a dispatch function, the non-null fields of a class, and the settings it lowers with.
+ * layout), the typed-method key of a dispatch function, the non-null fields of a class, and the settings it lowers with.
  * Lowering holds neither the program nor the object table, so it reads nothing about them that is not one of these.
  *
  * In a session each read made while a function is lowered is a fact of lowering's space of the session's `IrStageFacts`, read
@@ -30,7 +30,7 @@ class HlLoweringAnswers {
  */
 @:nullSafety(Strict)
 class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
-	/** The kinds of fact: an object type, the typed-interface key of a dispatch function, the non-null fields of a class, the settings. */
+	/** The kinds of fact: an object type, the typed-method key of a dispatch function, the non-null fields of a class, the settings. */
 	static inline final OBJECT = 0;
 
 	static inline final TYPED = 1;

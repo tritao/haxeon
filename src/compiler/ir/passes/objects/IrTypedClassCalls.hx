@@ -14,9 +14,9 @@ import compiler.ir.reuse.IrFactReader;
 
 /**
  * A class method call that carries a value object (a struct, an inline enum) and that more than one class answers differently
- * calls a typed dispatcher (`IrTypedInterfaceDispatch`), as an interface call that carries one does. HashLink's method table
+ * calls a typed dispatcher (`IrTypedDispatch`), as an interface call that carries one does. HashLink's method table
  * would take the value as a heap object at every call; the dispatcher and its entries take and return it by lanes, and the
- * backend finds the receiver's entry in the class's typed method table (`HlTypedInterfaceTables`). A call only one function
+ * backend finds the receiver's entry in the class's typed method table (`HlTypedMethodTables`). A call only one function
  * answers keeps its form: the scalar call ABI resolves it directly (`IrScalarArguments`).
  */
 @:nullSafety(Strict)
@@ -93,7 +93,7 @@ class IrTypedClassCalls extends IrFunctionPass {
 								changed = true;
 								if (edit)
 									body.setOperation(row, IrOpcode.Call,
-										IrSymbol.of(IrTypedInterfaceDispatch.callName(owner, method,
+										IrSymbol.of(IrTypedDispatch.callName(owner, method,
 										[for (index in 1...body.operandCount(row)) body.valueType(body.operand(row,
 										index))],
 										output)).id);
@@ -114,7 +114,7 @@ class IrTypedClassCalls extends IrFunctionPass {
 	 */
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
 		var all = functions.copy(), before = all.length;
-		IrTypedInterfaceDispatch.generate(all, declarations, STAGE, stageMemos, builder);
+		IrTypedDispatch.generate(all, declarations, STAGE, stageMemos, builder);
 		if (all.length > before && !Lambda.exists(program.natives, native -> native.name == TYPE_TEST))
 			program.natives.push({
 				name: TYPE_TEST,

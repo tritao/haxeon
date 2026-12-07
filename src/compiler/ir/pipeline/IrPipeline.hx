@@ -1,7 +1,7 @@
 package compiler.ir.pipeline;
 
 import compiler.ir.model.IrProgramIndex;
-import compiler.ir.passes.objects.IrTypedInterfaceDispatch.IrTypedInterfaceCalls;
+import compiler.ir.passes.objects.IrTypedDispatch.IrTypedInterfaceCalls;
 import compiler.ir.passes.objects.IrTypedClassCalls;
 import compiler.ir.passes.enums.IrEnumTagLowering.IrEnumTagLoweringPass;
 import compiler.ir.passes.enums.IrEnumTagLowering.IrTagEscapesPass;
@@ -32,7 +32,7 @@ import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.passes.scalars.IrScalarClosures;
 import compiler.ir.passes.scalars.IrScalarReplacement;
 import compiler.ir.passes.nullability.IrStaticNullChecks;
-import compiler.ir.passes.objects.IrTypedInterfaceDispatch;
+import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.passes.objects.IrClassIds;
 import compiler.ir.passes.objects.IrInterfaceDispatch;
 import compiler.ir.passes.objects.IrInterfaceDispatch.IrInterfaceCalls;
@@ -399,7 +399,7 @@ class IrPipeline {
 		var functions = assembly.functions,
 			start = functions.length,
 			declarations = IrProgramIndex.ofAssembly(assembly);
-		IrTypedInterfaceDispatch.generate(functions, declarations, "typed-interface-dispatch", context.stageMemos,
+		IrTypedDispatch.generate(functions, declarations, "typed-interface-dispatch", context.stageMemos,
 			context.passScratch.bodyBuilder);
 		if (functions.length > start) {
 			var existing = functions.slice(0, start), walk = assembly.dispatchWalk;

@@ -206,7 +206,7 @@ The "label" of a measured span can cover two passes where the code runs them bac
 | IrValueConstructors | (b), bounded | small `.new` value constructors (<= 16 blocks, <= 64 instructions) | the bodies of those constructors (inlines them) | 3.7M | 3.0% |
 | IrEnumDynamicDispatch | (b) | enum box descriptors; `needsEqual/Reflect/Compare` flags merged from per-function call names | bodies only for reachability pruning of `$enum-reflect-equals:*` | 3.5M | 2.8% |
 | IrValueInterfaceBoxes | (b), per-function memo, helpers derived, done | value objects with interfaces and the implementation signatures; a box's methods read the text of its plan, a cast the values it tests | signatures | 3.5M | 2.8% |
-| IrTypedInterfaceDispatch (`rewriteValueCalls`: (a); `generate`: (b) generator) | mixed | helper set = f(`$typed-interface:` names) | signatures | 3.4M | 2.8% |
+| IrTypedDispatch (`rewriteValueCalls`: (a); `generate`: (b) generator) | mixed | helper set = f(`$typed-dispatch:` names) | signatures | 3.4M | 2.8% |
 | IrCheckedDynamicCasts | (a), per-function memo, helpers derived, done | none (helpers keyed by type, reading the declaration they test); the reflection helpers' casts are derived per helper | names | 3.4M | 2.7% |
 | IrValueDynamicDispatch | (b) | suffix set from value objects and `$value$equality:` names | names only | 3.4M | 2.7% |
 | IrOptionalFieldStorage + IrNullableScalarFields | (b), per-function memo, helpers derived, done / (a) | `plans` from the object table only; a rewrite reads the plans along each class it accesses, an accessor its plan | value-method bodies (cloned per owner/field/path, derived by version and the value declarations) | 3.0M | 2.4% |
@@ -250,7 +250,7 @@ Pass<C, S>
      so the cone is complete.
 4. **Tables.** A pass names the tables it changes (objects, interfaces, enums, statics, natives). The change is part of its summary,
    not a side effect on a shared array. The ones that push into input arrays in place today (`IrValueInterfaceBoxes`,
-   `IrOptionalScalarFlow`, `IrTypedInterfaceDispatch.generate`, `IrGenericOwnerErasure.generate`, `IrObjectReflection`) change with their port.
+   `IrOptionalScalarFlow`, `IrTypedDispatch.generate`, `IrGenericOwnerErasure.generate`, `IrObjectReflection`) change with their port.
 5. **Check mode.** `--check-reuse` recomputes every reused rewrite, contribution and helper and compares with
    `HlFunctionEquality`-style structural equality; it names the pass, the function and the first differing instruction.
 6. **Unported passes** run as one opaque step with the whole program, so every commit is correct.

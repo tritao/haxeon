@@ -135,7 +135,7 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
    builders encode the few helpers they run it on. *Exported functions are bodies with their retention changed*
    (`IrBody.withRetention`, sharing every column of a frozen body). *The interface stages read bodies*: value interface
    boxes rewrite rows in place (a box made before its conversion, a test or cast made a call of its helper), typed interface
-   calls redirect calls and method values that carry a value object (`IrTypedInterfaceDispatch.rewriteBodyValueCalls`,
+   calls redirect calls and method values that carry a value object (`IrTypedDispatch.rewriteBodyValueCalls`,
    which inline enum lowering shares), and the dispatchers are generated and boxed in one stage (`typed-interface-dispatch`).
    Each dispatcher and entry is a derived helper (`IrDerivedHelpers`) that reads a print of what it is made of: the
    signature, each implementing object with the method it calls and that method's signature, and which objects those types

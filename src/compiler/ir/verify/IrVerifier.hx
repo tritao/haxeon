@@ -19,7 +19,7 @@ import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.enums.IrInlineEnumStorage;
-import compiler.ir.passes.objects.IrTypedInterfaceDispatch;
+import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.passes.scalars.IrScalarWordBits;
@@ -174,7 +174,7 @@ class IrVerifier {
 			+ "|"
 			+ [for (native in program.natives) native.name + "=" + native.symbol].join(",");
 		return new IrInlineEnumChecks(context, function(fn:IrFunction):Void {
-			var original = IrTypedInterfaceDispatch.originalEntryName(fn.name);
+			var original = IrTypedDispatch.originalEntryName(fn.name);
 			if (escapes.exists(original))
 				return;
 			for (argument in fn.arguments)

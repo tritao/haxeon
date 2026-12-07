@@ -21,7 +21,7 @@ import compiler.ir.passes.cleanup.IrStrengthReduction;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
-import compiler.ir.passes.objects.IrTypedInterfaceDispatch;
+import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.verify.IrVerifier;
 import compiler.ir.pipeline.TargetProfile;
 
@@ -1367,8 +1367,8 @@ class IrCallEdges {
 		edges.size = body.instructionCount();
 		edges.inlinable = !StringTools.startsWith(name, "__")
 			&& edges.size <= (body.inlineHint ? IrInliner.HintBudget : IrInliner.SmallBudget) * 2;
-		edges.candidate = edges.inlinable && !IrTypedInterfaceDispatch.isDispatchEntry(name)
-			&& !IrTypedInterfaceDispatch.isAdapterEntry(name);
+		edges.candidate = edges.inlinable && !IrTypedDispatch.isDispatchEntry(name)
+			&& !IrTypedDispatch.isAdapterEntry(name);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {

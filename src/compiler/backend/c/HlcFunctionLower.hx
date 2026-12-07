@@ -221,8 +221,8 @@ class HlcFunctionLower {
 	 */
 	function typedInterfacePrologue(key:String, arguments:Array<IrValueId>,
 			signature:{arguments:Array<Int>, result:Int}):Void {
-		var slotNative = module.requireSlot(compiler.hl.lower.HlTypedInterfaceTables.SLOT_NATIVE),
-			entryNative = module.requireSlot(compiler.hl.lower.HlTypedInterfaceTables.ENTRY_NATIVE),
+		var slotNative = module.requireSlot(compiler.hl.lower.HlTypedMethodTables.SLOT_NATIVE),
+			entryNative = module.requireSlot(compiler.hl.lower.HlTypedMethodTables.ENTRY_NATIVE),
 			keyType = module.typeIndex(IrType.Abstract(key)),
 			slotType = module.slotResult(slotNative);
 		var receiver = '(vdynamic*)${v(arguments[0])}';

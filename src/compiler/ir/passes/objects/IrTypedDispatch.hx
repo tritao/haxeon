@@ -25,8 +25,8 @@ import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.ir.model.Ir;
 
-/** A typed interface dispatcher a function calls: its name and the signature of the call. */
-typedef IrTypedInterfaceRequest = {
+/** A typed dispatcher a function calls: its name and the signature of the call. */
+typedef IrTypedDispatchRequest = {
 	final name:String;
 	final arguments:Array<IrType>;
 	final result:IrType;
@@ -38,9 +38,9 @@ typedef IrTypedInterfaceRequest = {
  * `Virtual(interface)` or `Obj(class)`, whose entries are the class and the classes extending it.
  */
 @:nullSafety(Strict)
-class IrTypedInterfaceDispatch {
-	public static inline final PREFIX = "$typed-interface:";
-	public static inline final ADAPTER_PREFIX = "$typed-interface-entry:";
+class IrTypedDispatch {
+	public static inline final PREFIX = "$typed-dispatch:";
+	public static inline final ADAPTER_PREFIX = "$typed-dispatch-entry:";
 
 	/** The same entry can be lowered through optional-flow and component-argument ABIs. */
 	public static function originalEntryName(name:String):String {
@@ -123,17 +123,17 @@ class IrTypedInterfaceDispatch {
 	}
 
 	/**
-	 * The dispatcher of `method` on `interfaceName` for one call signature. The name goes by its length: a class's name can hold
-	 * colons (an erased generic owner's does), and the method and the signature's digest hold none.
+	 * The dispatcher of `method` on `contract` for one call signature. The contract's name goes by its length: a class's name can
+	 * hold colons (an erased generic owner's does), and the method and the signature's digest hold none.
 	 */
-	public static function callName(interfaceName:String, method:String, arguments:Array<IrType>,
+	public static function callName(contract:String, method:String, arguments:Array<IrType>,
 			result:IrType):String {
 		var signature = IrTypeIdentity.listText(arguments) + ":" + IrTypeIdentity.text(result);
-		return PREFIX + interfaceName.length + ":" + interfaceName + ":" + method + ":"
+		return PREFIX + contract.length + ":" + contract + ":" + method + ":"
 			+ compiler.core.TextDigest.sha256(signature).substr(0, 32);
 	}
 
-	/** The interface or class and the method a dispatcher's name (`callName`) holds, or null when it is no such name. */
+	/** The contract and the method a dispatcher's name (`callName`) holds, or null when it is no such name. */
 	static function nameParts(name:String):Null<{contract:String, method:String}> {
 		var rest = name.substr(PREFIX.length),
 			colon = rest.indexOf(":"),
@@ -145,7 +145,7 @@ class IrTypedInterfaceDispatch {
 		return tail.length == 2 && tail[0] != "" ? {contract: contract, method: tail[0]} : null;
 	}
 
-	static final NO_REQUESTS:haxe.ds.ReadOnlyArray<IrTypedInterfaceRequest> = [];
+	static final NO_REQUESTS:haxe.ds.ReadOnlyArray<IrTypedDispatchRequest> = [];
 
 	/**
 	 * The dispatchers `functions` call or take as a method value, each request of a name and signature once: in a session, a
@@ -153,22 +153,22 @@ class IrTypedInterfaceDispatch {
 	 * else read now, in program order.
 	 */
 	static function requests(functions:Array<IrFunction>, stageMemos:Null<compiler.ir.reuse.IrStageMemos>,
-			site:String):Array<IrTypedInterfaceRequest> {
+			site:String):Array<IrTypedDispatchRequest> {
 		if (stageMemos == null)
 			return [for (fn in functions) for (request in readRequests(fn)) request];
-		var summary:compiler.ir.reuse.IrStageMemos.IrContributionSummary<IrTypedInterfaceRequest> =
+		var summary:compiler.ir.reuse.IrStageMemos.IrContributionSummary<IrTypedDispatchRequest> =
 			stageMemos.summary("interface-requests:" + site);
 		return summary.collect(stageMemos.database, functions, readRequests, requestText, stageMemos.checks,
-			"typed interface requests");
+			"typed dispatch requests");
 	}
 
-	static function requestText(request:IrTypedInterfaceRequest):String
+	static function requestText(request:IrTypedDispatchRequest):String
 		return request.name + " " + IrTypeIdentity.listText(request.arguments) + ":"
 			+ IrTypeIdentity.text(request.result);
 
 	/** Reads the dispatcher requests of `fn` (`requests`). A function read past the encode point is its body; one before it, its objects. */
-	static function readRequests(fn:IrFunction):haxe.ds.ReadOnlyArray<IrTypedInterfaceRequest> {
-		var found:Null<Array<IrTypedInterfaceRequest>> = null;
+	static function readRequests(fn:IrFunction):haxe.ds.ReadOnlyArray<IrTypedDispatchRequest> {
+		var found:Null<Array<IrTypedDispatchRequest>> = null;
 		function request(name:String, arguments:Array<IrType>, result:IrType):Void {
 			var list = found;
 			if (list == null)
@@ -178,7 +178,7 @@ class IrTypedInterfaceDispatch {
 		function closureRequest(name:String, output:IrType, receiver:IrType):Void
 			switch output {
 				case Function(arguments, result): request(name, [receiver].concat(arguments), result);
-				default: throw new InternalError('Invalid typed interface method reference "$name"');
+				default: throw new InternalError('Invalid typed dispatch method reference "$name"');
 			}
 		var body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
@@ -213,13 +213,13 @@ class IrTypedInterfaceDispatch {
 			var previous = requests.get(name);
 			if (previous != null && (!IrVerifier.sameType(previous.result, signature.result)
 				|| previous.arguments.length != signature.arguments.length))
-				throw new InternalError('Conflicting typed interface dispatch "$name"');
+				throw new InternalError('Conflicting typed dispatch "$name"');
 			if (previous != null) for (index in 0...signature.arguments.length)
 				if (!IrVerifier.sameType(previous.arguments[index], signature.arguments[index]))
-				throw new InternalError('Conflicting typed interface dispatch "$name"');
+				throw new InternalError('Conflicting typed dispatch "$name"');
 			requests.set(name, signature);
 		}
-		for (found in IrTypedInterfaceDispatch.requests(functions, stageMemos, site))
+		for (found in IrTypedDispatch.requests(functions, stageMemos, site))
 			request(found.name, {arguments: found.arguments, result: found.result});
 		var byName = declarations.objectsByName(),
 			byInterface = declarations.interfacesByName(),
@@ -305,30 +305,30 @@ class IrTypedInterfaceDispatch {
 		for (entry in sorted) {
 			var name = entry.name, signature = entry.signature, parts = nameParts(name);
 			if (parts == null || signature.arguments.length == 0)
-				throw new InternalError('Invalid typed interface dispatch "$name"');
-			var interfaceName = parts.contract,
+				throw new InternalError('Invalid typed dispatch "$name"');
+			var contract = parts.contract,
 				method = parts.method,
 				receiverType = signature.arguments[0],
 				receiverClass = switch receiverType {
-					case Obj(owner) if (owner == interfaceName): true;
+					case Obj(owner) if (owner == contract): true;
 					default: false;
 				};
-			if (!receiverClass && !IrVerifier.sameType(receiverType, Virtual(interfaceName)))
-				throw new InternalError('Invalid typed interface receiver for "$name"');
+			if (!receiverClass && !IrVerifier.sameType(receiverType, Virtual(contract)))
+				throw new InternalError('Invalid typed dispatch receiver for "$name"');
 			var existing = byFunction.get(name);
 			if (existing != null) {
 				if (!IrVerifier.sameType(existing.result, signature.result)
 					|| existing.arguments.length != signature.arguments.length)
-					throw new InternalError('Conflicting typed interface dispatch "$name"');
+					throw new InternalError('Conflicting typed dispatch "$name"');
 				for (index in 0...signature.arguments.length)
 					if (!IrVerifier.sameType(existing.arguments[index].type, signature.arguments[index]))
-						throw new InternalError('Conflicting typed interface dispatch "$name"');
+						throw new InternalError('Conflicting typed dispatch "$name"');
 			}
 			var candidates = [
 				for (object in objects)
 					if (!object.isValue
-					&& (receiverClass ? extendsClass(object, interfaceName) : implementsInterface(object,
-					interfaceName)))
+					&& (receiverClass ? extendsClass(object, contract) : implementsInterface(object,
+					contract)))
 					object
 			];
 			candidates.sort((a, b) -> {
@@ -362,7 +362,7 @@ class IrTypedInterfaceDispatch {
 							compatible = false;
 					if (!carriersCompatible(signature.result, implementation.result)) compatible = false;
 					if (!compatible)
-						entry.throwValue(entry.toDyn(entry.constString('Invalid implementation for $interfaceName.$method')));
+						entry.throwValue(entry.toDyn(entry.constString('Invalid implementation for $contract.$method')));
 					else {
 						var concrete = entry.safeCast(dynamicValue, Obj(candidate.name)),
 							receiver = valueName == null ? concrete : entry.fieldGet(concrete,
@@ -378,7 +378,7 @@ class IrTypedInterfaceDispatch {
 						}) ? result : IrGenericOwnerErasure.convert(entry, result, signature.result, byName));
 					}
 					entry.finish(entryName, signature.result, Provider(TypeKey.of(Obj(candidate.name)),
-						ProviderOperations.detailed(ProviderOperation.TypedInterfaceEntry, entryName)));
+						ProviderOperations.detailed(ProviderOperation.TypedDispatchEntry, entryName)));
 				}));
 			}
 			var generated = helpers.make(name, reader -> {
@@ -399,14 +399,14 @@ class IrTypedInterfaceDispatch {
 						[dynamicReceiver].concat(arguments), signature.result));
 					builder.select(next);
 				}
-				builder.throwValue(builder.toDyn(builder.constString('Invalid receiver for $interfaceName.$method')));
+				builder.throwValue(builder.toDyn(builder.constString('Invalid receiver for $contract.$method')));
 				builder.finish(name, signature.result, Provider(TypeKey.of(receiverType),
 					ProviderOperations.detailed(ProviderOperation.DynamicDispatch, name)));
 			});
 			if (existing == null) functions.push(generated);
 			else {
 				var index = positionOf(positions, IrSymbol.of(name).functionKey());
-				if (index < 0) throw new InternalError('Missing typed interface dispatcher index "$name"');
+				if (index < 0) throw new InternalError('Missing typed dispatcher index "$name"');
 				functions[index] = generated;
 			}
 		}
@@ -462,7 +462,7 @@ class IrTypedInterfaceDispatch {
 }
 
 /**
- * `IrTypedInterfaceDispatch.rewriteValueCalls` per function (`IrFunctionPass`): the rewrite reads, for each object a call's types
+ * `IrTypedDispatch.rewriteValueCalls` per function (`IrFunctionPass`): the rewrite reads, for each object a call's types
  * name, whether it is a value object (`VALUE`), and for each method value's interface whether it is one (`CONTRACT`).
  */
 @:nullSafety(Strict)
@@ -504,10 +504,10 @@ class IrTypedInterfaceCalls extends IrFunctionPass {
 		function isContract(name:String):Bool
 			return reader.read(CONTRACT, name) == 1;
 		var source = fn.encodedBody();
-		if (!IrTypedInterfaceDispatch.rewriteBodyValueCalls(source, isValue, isContract, false))
+		if (!IrTypedDispatch.rewriteBodyValueCalls(source, isValue, isContract, false))
 			return fn;
 		var body = source.forEditing(builder);
-		IrTypedInterfaceDispatch.rewriteBodyValueCalls(body, isValue, isContract, true);
+		IrTypedDispatch.rewriteBodyValueCalls(body, isValue, isContract, true);
 		return IrFunction.ofOwnedBody(body);
 	}
 

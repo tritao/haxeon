@@ -90,11 +90,11 @@ Four further structural problems sit next to incrementality.
      closures rerun interface boxing and checked casts, and scalar arguments and value arrays run phi scalarization and
      scalar replacement inside their loops.
    - Several passes push objects or functions into the shared input arrays in place (`IrValueInterfaceBoxes`,
-     `IrOptionalScalarFlow`, `IrTypedInterfaceDispatch.generate`, `IrGenericOwnerErasure.generate`, `IrObjectReflection`).
+     `IrOptionalScalarFlow`, `IrTypedDispatch.generate`, `IrGenericOwnerErasure.generate`, `IrObjectReflection`).
 3. **Generated entities are identified by encoded names.** There are more than twenty-five prefixes (`$generic:`,
    `$generic-method-reference:`, `$value$equality:`, `$wire:`, `$json:`, `$inline-enum-global:<len>:<name>:<field>`,
-   `$scalar-arguments:`, `$value-array:…`, `$typed-interface-entry:`…). They are parsed back into structure in more than
-   twenty places, from `IrGenericOwnerErasure` and `IrTypedInterfaceDispatch` to `HlLower`, `WasmScalarAbi` (a long
+   `$scalar-arguments:`, `$value-array:…`, `$typed-dispatch-entry:`…). They are parsed back into structure in more than
+   twenty places, from `IrGenericOwnerErasure` and `IrTypedDispatch` to `HlLower`, `WasmScalarAbi` (a long
    `startsWith` exclusion chain) and `WasmTypedInterfaceTables` (a length-prefixed parser).
 4. **The compiler discovers its own runtime library while typing.** Typing records runtime targets as it meets them
    (`Reflect`, `haxeon.DynamicOps`, `Std`, `DynamicObject`, `haxeon.collections.HashMap`, `runtime.FloatBits`,
@@ -217,7 +217,7 @@ the language server all key files by the identity and display the spelling. `Mod
 ### 8. Shared layout decisions across backends (option)
 
 Today object layout, enum representation and interface tables are derived separately by `HlSymbolTable`, `WasmLayout`,
-`WasmGcTypePlan`, `HlTypedInterfaceTables` and `WasmTypedInterfaceTables`. Physical layout is target-specific and stays
+`WasmGcTypePlan`, `HlTypedMethodTables` and `WasmTypedInterfaceTables`. Physical layout is target-specific and stays
 in each backend.
 
 The decisions that are not target-specific, such as interface slot assignment and which enums are boxed, are candidates

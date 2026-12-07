@@ -4,7 +4,7 @@ import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmTypes;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
-import compiler.ir.passes.objects.IrTypedInterfaceDispatch;
+import compiler.ir.passes.objects.IrTypedDispatch;
 
 private typedef Entry = {
 	final id:Int;
@@ -20,7 +20,7 @@ class WasmTypedInterfaceTables {
 				if (colon < 0) throw new InternalError("Malformed scalar function name");
 				name = rest.substr(colon + 1);
 			} else {
-				var original = IrTypedInterfaceDispatch.originalEntryName(name);
+				var original = IrTypedDispatch.originalEntryName(name);
 				if (original == name) return name;
 				name = original;
 			}
@@ -28,8 +28,8 @@ class WasmTypedInterfaceTables {
 	}
 	static function adapter(name:String):Null<{dispatch:String, object:String}> {
 		var plain = base(name);
-		if (!StringTools.startsWith(plain, IrTypedInterfaceDispatch.ADAPTER_PREFIX)) return null;
-		var rest = plain.substr(IrTypedInterfaceDispatch.ADAPTER_PREFIX.length),
+		if (!StringTools.startsWith(plain, IrTypedDispatch.ADAPTER_PREFIX)) return null;
+		var rest = plain.substr(IrTypedDispatch.ADAPTER_PREFIX.length),
 			colon = rest.indexOf(":"),
 			length = Std.parseInt(rest.substr(0, colon));
 		if (length == null || colon < 0) throw new InternalError("Malformed typed interface entry");
@@ -124,7 +124,7 @@ class WasmTypedInterfaceTables {
 	public static function lower(module:WasmModule, functions:Map<String, Int>, tableSlots:Map<String, Int>,
 			?gcRoot:Int):Void {
 		var names = [for (name in functions.keys()) if (StringTools.startsWith(base(name),
-			IrTypedInterfaceDispatch.PREFIX)) name];
+			IrTypedDispatch.PREFIX)) name];
 		names.sort(Reflect.compare);
 		for (name in names) {
 			var index = functions.get(name);

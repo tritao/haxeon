@@ -2,16 +2,16 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
-import compiler.ir.passes.objects.IrTypedInterfaceDispatch;
+import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.verify.IrVerifier;
 
 class InterfaceValueDispatchMain {
 	static function main():Void {
 		var nested = compiler.ir.passes.scalars.IrScalarArguments.PREFIX
 			+ compiler.ir.passes.nullability.IrOptionalScalarFlow.PREFIX;
-		if (!IrTypedInterfaceDispatch.isDispatchEntry(nested + IrTypedInterfaceDispatch.PREFIX + "6:Reader:read:key")
-			|| !IrTypedInterfaceDispatch.isAdapterEntry(nested
-			+ IrTypedInterfaceDispatch.adapterName(IrTypedInterfaceDispatch.PREFIX + "6:Reader:read:key", "Owner")))
+		if (!IrTypedDispatch.isDispatchEntry(nested + IrTypedDispatch.PREFIX + "6:Reader:read:key")
+			|| !IrTypedDispatch.isAdapterEntry(nested
+			+ IrTypedDispatch.adapterName(IrTypedDispatch.PREFIX + "6:Reader:read:key", "Owner")))
 			throw "Optional value ABI entries lost their dispatch identity";
 		var value:IrObject = {
 			name: "Value",
@@ -75,21 +75,21 @@ class InterfaceValueDispatchMain {
 			];
 		// The rewrite owns the functions' bodies and may edit them in place: count the calls before it.
 		var oldMethods = IrRows.count(main, IrOpcode.MethodCall);
-		var rewritten = IrTypedInterfaceDispatch.rewriteValueCalls(original, [value, owner], interfaces);
+		var rewritten = IrTypedDispatch.rewriteValueCalls(original, [value, owner], interfaces);
 		if (rewritten[0] != original[0]
 			|| rewritten[3] == main) throw "Value interface rewrite did not preserve unchanged functions";
 		var prefixed = (body:compiler.ir.model.IrBody, row:Int) -> StringTools.startsWith(body.symbol(row).name,
-			IrTypedInterfaceDispatch.PREFIX),
+			IrTypedDispatch.PREFIX),
 			methods = IrRows.count(rewritten[3], IrOpcode.MethodCall, (body, row) -> body.symbol(row).name == "plain"),
 			calls = IrRows.count(rewritten[3], IrOpcode.Call, prefixed),
 			closures = IrRows.count(rewritten[3], IrOpcode.InstanceClosure, prefixed);
 		if (oldMethods != 3 || methods != 1 || calls != 2
 			|| closures != 2) throw "Wrong direct/bound value-interface normalization";
-		IrTypedInterfaceDispatch.generate(rewritten,
+		IrTypedDispatch.generate(rewritten,
 			compiler.ir.model.IrProgramIndex.ofTables([value, owner], interfaces), "test");
 		var length = rewritten.length;
 		if (length != original.length + 4) throw "Direct and bound calls did not share their dispatchers";
-		IrTypedInterfaceDispatch.generate(rewritten,
+		IrTypedDispatch.generate(rewritten,
 			compiler.ir.model.IrProgramIndex.ofTables([value, owner], interfaces), "test");
 		if (rewritten.length != length) throw "Repeated dispatcher generation duplicated definitions";
 		var p = new IrProgram("main");
@@ -126,7 +126,7 @@ class InterfaceValueDispatchMain {
 			compiler.ir.passes.objects.IrInterfaceDispatch.METHOD_NATIVE
 		];
 		IrVerifier.verify(p);
-		var tables = new compiler.hl.lower.HlTypedInterfaceTables(p), entries = tables.entries.get("Owner");
+		var tables = new compiler.hl.lower.HlTypedMethodTables(p), entries = tables.entries.get("Owner");
 		if (entries == null || entries.length != 2) throw "Missing per-class typed entries";
 		var lowered = compiler.hl.lower.HlLower.lower(p), privateEntries = 0;
 		for (type in lowered.types) switch type {
@@ -142,7 +142,7 @@ class InterfaceValueDispatchMain {
 		if (compiler.hl.persistence.HlTypeDefStateCodec.encode(restored).compare(stored) != 0)
 			throw "Private typed entries did not survive persistence";
 		var bad = rewritten.copy();
-		for (i in 0...bad.length) if (IrTypedInterfaceDispatch.isAdapterEntry(bad[i].name)) {
+		for (i in 0...bad.length) if (IrTypedDispatch.isAdapterEntry(bad[i].name)) {
 			var entry = bad[i];
 			bad[i] = entry.copyAs(entry.name, Ordinary, Bool);
 			break;
@@ -152,22 +152,22 @@ class InterfaceValueDispatchMain {
 		invalid.objects = p.objects;
 		invalid.interfaces = p.interfaces;
 		var badRejected = false;
-		try new compiler.hl.lower.HlTypedInterfaceTables(invalid) catch (error:Dynamic) badRejected =
-			Std.string(error).indexOf("Invalid private typed interface entry") >= 0;
+		try new compiler.hl.lower.HlTypedMethodTables(invalid) catch (error:Dynamic) badRejected =
+			Std.string(error).indexOf("Invalid private typed method entry") >= 0;
 		if (!badRejected) throw "Unchecked typed method ABI was accepted";
 		// Candidate discovery must be fresh even when an existing dispatcher has the same signature.
-		IrTypedInterfaceDispatch.generate(rewritten, compiler.ir.model.IrProgramIndex.ofTables([value], interfaces),
+		IrTypedDispatch.generate(rewritten, compiler.ir.model.IrProgramIndex.ofTables([value], interfaces),
 			"test");
-		for (fn in rewritten) if (StringTools.startsWith(fn.name, IrTypedInterfaceDispatch.PREFIX))
+		for (fn in rewritten) if (StringTools.startsWith(fn.name, IrTypedDispatch.PREFIX))
 			if (IrRows.has(fn, IrOpcode.Call, (body, row) -> {
 				var name = body.symbol(row).name;
-				name == "Owner.read" || name == "Owner.accept" || IrTypedInterfaceDispatch.isAdapterEntry(name);
+				name == "Owner.read" || name == "Owner.accept" || IrTypedDispatch.isAdapterEntry(name);
 			}))
 				throw "Regeneration retained a removed implementation";
-		IrTypedInterfaceDispatch.generate(rewritten,
+		IrTypedDispatch.generate(rewritten,
 			compiler.ir.model.IrProgramIndex.ofTables([value, owner], interfaces), "test");
 		var index = -1;
-		for (i in 0...rewritten.length) if (StringTools.startsWith(rewritten[i].name, IrTypedInterfaceDispatch.PREFIX))
+		for (i in 0...rewritten.length) if (StringTools.startsWith(rewritten[i].name, IrTypedDispatch.PREFIX))
 			{
 			index = i;
 			break;
@@ -176,9 +176,9 @@ class InterfaceValueDispatchMain {
 		var existing = rewritten[index];
 		rewritten[index] = existing.copyAs(existing.name, Ordinary, Bool);
 		var rejected = false;
-		try IrTypedInterfaceDispatch.generate(rewritten,
+		try IrTypedDispatch.generate(rewritten,
 			compiler.ir.model.IrProgramIndex.ofTables([value, owner], interfaces), "test") catch (error:Dynamic) {
-			rejected = Std.string(error).indexOf("Conflicting typed interface dispatch") >= 0;
+			rejected = Std.string(error).indexOf("Conflicting typed dispatch") >= 0;
 		}
 		if (!rejected) throw "Stale dispatcher signature was accepted";
 		splicedEntries();
