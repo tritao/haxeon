@@ -158,6 +158,10 @@ class IrValueConstructors extends IrFunctionPass {
 	override public function fact(kind:Int, key:String):Int
 		return forms.get(key) ?? 0;
 
+	/** A constructor's or accessor's form is a fact whose value is the version of the function it was made from. */
+	override public function factIsVersion(kind:Int):Bool
+		return true;
+
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (summary != CALLS_CONSTRUCTOR)
 			return fn;

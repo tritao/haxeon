@@ -7,8 +7,9 @@ import compiler.query.QueryStore.StoredQueries;
 /**
  * A compile server's restart from its query store (ADR 0025, the step 3 plan's slices 3.1 and 3.3): a fresh compiler that loads
  * the store and builds the same sources gets back the stored IR of every typed function, as the very objects loaded, and the IR
- * stages take their stored memos; an edited function is made again, and the store's later segments refer to the functions
- * earlier ones hold.
+ * stages take their stored memos, so a restart makes no more in them than a rebuild of the same sources in the session does; an
+ * edited function is made again, and the store's later segments refer to the functions earlier ones hold. A value type's
+ * constructor and accessors are among them: the stages' facts about them are function versions, which a store maps.
  */
 class IrStoreRestartMain {
 	static inline final IDENTITY = "restart test";
@@ -20,21 +21,29 @@ class IrStoreRestartMain {
 		"Shapes.hx" => "class Shapes { public static function total(points:Array<Point>):Int { var result = 0; "
 			+ "for (point in points) result += point.sum(); return result; } "
 			+ "public static function scaled(points:Array<Point>, by:Int):Array<Point> return points.map(p -> new Point(p.x * by, p.y)); }",
+		"Pair.hx"
+			=> "struct Pair { public var a:Int; public var b:Int; public function new(a:Int, b:Int) { this.a = a; this.b = b; } "
+			+ "public function sum():Int return a + b; }",
 		"Main.hx" => "function main():Int { var points = [new Point(1, 2), new Point(3, 4)]; "
 			+ "var labels = [for (p in points) {name: p.x * 10, value: p.sum()}]; "
-			+ "return Shapes.total(Shapes.scaled(points, 2)) + labels.length; }"
+			+ "return Shapes.total(Shapes.scaled(points, 2)) + labels.length + new Pair(3, 4).sum(); }"
 	];
 
 	static final EDITED_MAIN = "function main():Int { var points = [new Point(1, 2), new Point(3, 4)]; "
 		+ "var labels = [for (p in points) {name: p.x * 10, value: p.sum()}]; "
-		+ "return Shapes.total(Shapes.scaled(points, 3)) + labels.length; }";
+		+ "return Shapes.total(Shapes.scaled(points, 3)) + labels.length + new Pair(3, 4).sum(); }";
 
 	static function main():Void {
 		var first = compiler(SOURCES);
 		var built = first.compile("Main");
-		expect(run(built) == 16, "the first build runs");
+		expect(run(built) == 23, "the first build runs");
 		var names = [for (fn in built.ir.functions) fn.name];
 		var whole = first.state.queries.save(IDENTITY, true);
+		// What a rebuild of the same sources makes in the session: the file's text changes, its code does not.
+		first.update("Pair.hx", SOURCES.get("Pair.hx") + "\n");
+		var warmRewrites = first.compile("Main").metrics.stageRewrites;
+		first.update("Pair.hx", SOURCES.get("Pair.hx") ?? "");
+		first.compile("Main");
 
 		// The same sources after a restart: every function the store holds comes back as the object loaded.
 		var restarted = loaded([whole]);
@@ -42,12 +51,12 @@ class IrStoreRestartMain {
 		expect(Lambda.count(stored) > 0, "the store holds the typed functions' IR");
 		update(restarted, SOURCES);
 		var rebuilt = restarted.compile("Main");
-		expect(run(rebuilt) == 16, "the restarted build runs");
-		// The stages' memos were made from the stored functions, so the restarted build takes them: it makes only what every build
-		// makes afresh (the entry point).
+		expect(run(rebuilt) == 23, "the restarted build runs");
+		// The stages' memos were made from the stored functions, so the restarted build takes them: it makes no more than a rebuild
+		// in the session, which makes the generated functions (the entry point, the initializers) again.
 		var firstRewrites = built.metrics.stageRewrites, restartRewrites = rebuilt.metrics.stageRewrites;
-		expect(restartRewrites * 10 < firstRewrites,
-			'the restarted build made $restartRewrites functions in the IR stages, of $firstRewrites in the first build');
+		expect(restartRewrites <= warmRewrites,
+			'the restarted build made $restartRewrites functions in the IR stages, a rebuild in the session $warmRewrites (of $firstRewrites in the first build)');
 		var kept = 0;
 		for (name => fn in stored) {
 			expect(restarted.state.irGeneration.kept(IrSymbol.of(name).id) == fn,
@@ -62,7 +71,7 @@ class IrStoreRestartMain {
 		var sources = SOURCES.copy();
 		sources.set("Main.hx", EDITED_MAIN);
 		update(edited, sources);
-		expect(run(edited.compile("Main")) == 20, "the edited build after a restart runs the edit");
+		expect(run(edited.compile("Main")) == 27, "the edited build after a restart runs the edit");
 		var remade = [];
 		for (name => fn in before)
 			if (edited.state.irGeneration.kept(IrSymbol.of(name).id) != fn)
@@ -79,7 +88,7 @@ class IrStoreRestartMain {
 		var twice = loaded([whole, segment]);
 		var both = storedFunctions(twice, editedNames);
 		update(twice, sources);
-		expect(run(twice.compile("Main")) == 20, "the build from two segments runs");
+		expect(run(twice.compile("Main")) == 27, "the build from two segments runs");
 		for (name => fn in both)
 			expect(twice.state.irGeneration.kept(IrSymbol.of(name).id) == fn,
 				'the build from two segments made $name again');

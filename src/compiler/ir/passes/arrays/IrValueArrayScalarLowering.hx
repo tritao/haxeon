@@ -90,6 +90,10 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 	override public function fact(kind:Int, key:String):Int
 		return helpers.exists(key) ? versions.get(key) ?? 0 : -1;
 
+	/** A helper's fact is the version of the helper, or -1 when the program has none. */
+	override public function factIsVersion(kind:Int):Bool
+		return true;
+
 	override public function transform(fn:IrFunction, summary:Int, reader:compiler.ir.reuse.IrFactReader):IrFunction {
 		if (summary != CALLS)
 			return fn;

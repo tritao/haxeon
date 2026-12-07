@@ -93,10 +93,12 @@ class IrFunctionTable extends QueryObjectTable {
 	/**
 	 * Writes `version`, of a function of this process a memo refers to without holding it (what it was made from): the segment maps
 	 * it to the function's number once every kind numbered the functions it holds, so a kind need not be written after those that
-	 * hold the functions it refers to. `loadedVersion` reads it back.
+	 * hold the functions it refers to. `loadedVersion` reads it back. A value that is not positive names no function (versions
+	 * start at 1), such as a fact's mark for none, and reads back as it is.
 	 */
 	public function version(version:Int, output:QueryStoreWriter):Void {
-		versions.push(version);
+		if (version > 0)
+			versions.push(version);
 		output.int(version);
 	}
 
@@ -105,7 +107,10 @@ class IrFunctionTable extends QueryObjectTable {
 	 * does not hold that function.
 	 */
 	public function loadedVersion(input:QueryStoreReader):Int {
-		var number = loadedVersions.get(input.int());
+		var version = input.int();
+		if (version <= 0)
+			return version;
+		var number = loadedVersions.get(version);
 		return number == null ? 0 : loadedAt(number).version;
 	}
 

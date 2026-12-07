@@ -307,13 +307,14 @@ class IrInlineQueries {
 	public inline function madeFrom(slot:Int, input:Int):Bool
 		return slot < inputs.length && inputs[slot] == input && cleaned[slot] != null && forms.verifiedIn(slot) != 0;
 
-	/** Starts computing the memo in `slot`: until `end` and `keepCleaned`, it is made from no function. */
+	/**
+	 * Starts computing the memo in `slot`: until `end`, it is made from no function. Its cleaned form stays until `keepCleaned`, as
+	 * last build's (`cleanedOf`).
+	 */
 	public function begin(database:QueryDatabase, slot:Int):Void {
 		forms.begin(database, slot);
-		if (slot < inputs.length) {
+		if (slot < inputs.length)
 			inputs[slot] = 0;
-			cleaned[slot] = null;
-		}
 	}
 
 	/**
@@ -329,7 +330,10 @@ class IrInlineQueries {
 		return walked ? forms.endChanged(database, slot, form) : forms.end(database, slot, form);
 	}
 
-	/** The cleaned form kept with the memo in `slot`, made from the function it was made from (`madeFrom`). */
+	/**
+	 * The cleaned form kept with the memo in `slot`: made from the function the memo was made from while `madeFrom` holds, else the
+	 * one last kept, which a build that makes the function again compares its own with.
+	 */
 	public inline function cleanedOf(slot:Int):Null<IrFunction>
 		return slot < cleaned.length ? cleaned[slot] : null;
 
@@ -928,17 +932,18 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				instrumented.set(fn.name, known);
 				result = known.result;
 			}
-			var previous = key < prevPublished.length ? prevPublished[key] : null;
-			if (previous != null && previous != result) {
-				// Generated functions (initializers, the entry) are rebuilt on every compile; only different code counts.
-				if (IrFunctionStateEquality.same(previous, result)) {
-					result = previous;
-					// The next compile then finds the published form itself and compares nothing.
-					if (instrument == null)
-						cleaned = previous;
-				} else
-					changed.push(fn.name);
-			} else if (previous == null)
+			// Generated functions (initializers, the entry) are made again every compile; one made the same is last compile's object,
+			// so the stages after find the function their memos were made from. Without a published form, as after a restart, the
+			// memo's last cleaned form is last compile's.
+			var last = key < prevPublished.length ? prevPublished[key] : null,
+				previous = last != null ? last : instrument == null ? inliner.lastCleaned(id) : null;
+			if (previous != null && previous != result && IrFunctionStateEquality.same(previous, result)) {
+				result = previous;
+				// The next compile then finds the published form itself and compares nothing.
+				if (instrument == null)
+					cleaned = previous;
+			}
+			if (last != result)
 				changed.push(fn.name);
 			inliner.keepCleaned(id, cleaned);
 			if (result != fn) {
@@ -1196,6 +1201,12 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		finished[id] = true;
 		splices[id] = kept.splices ? 1 : 2;
 		cleanedForms[id] = queries.cleanedOf(slot);
+	}
+
+	/** The cleaned form function `id`'s memo last kept (`IrInlineQueries.cleanedOf`), or null. */
+	function lastCleaned(id:Int):Null<IrFunction> {
+		var queries = this.queries;
+		return queries == null ? null : queries.cleanedOf(slots[id]);
 	}
 
 	/** Keeps `cleaned` as the cleaned form of function `id`'s memo, for the next compile. */
