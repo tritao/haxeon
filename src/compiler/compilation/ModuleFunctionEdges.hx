@@ -6,12 +6,15 @@ import compiler.modules.ModuleState;
 import compiler.types.TypedAst.FunctionOriginKind;
 import compiler.types.TypedAst.TypedFunction;
 
-/** A function of a module as the prune reads it: whether it is a shared provider helper, and the shared helpers its IR calls. */
+/** A function of a module as the prune reads it: whether it is a shared provider helper, and the shared helpers it uses. */
 typedef HelperEdge = {
 	final shared:Bool;
 
-	/** The shared helpers its IR calls, each once, or null for none. */
-	final calls:Null<Array<String>>;
+	/**
+	 * The shared helpers its IR calls or its typing asked for, each once, or null for none. A helper asked for need not be called: a
+	 * value boxed to `Dynamic` asks for the operations dynamic dispatch reaches by its runtime type.
+	 */
+	final uses:Null<Array<String>>;
 }
 
 /** A function of a module's IR as the retention of generated types reads it (`FrontendCompilation.retainedFromPrevious`). */
@@ -182,15 +185,16 @@ class ModuleFunctionEdges {
 			|| name.indexOf(compiler.types.typing.KeyPathRuntime.CACHE_SEPARATOR) >= 0;
 
 	/** The prune's part of the module's edges, brought up to date with its functions. */
-	public static function helperEdges(state:ModuleState):compiler.core.ReadOnlyMap<String, HelperEdge> {
+	public static function helperEdges(state:ModuleState,
+			facts:compiler.semantic.DeclarationFacts):compiler.core.ReadOnlyMap<String, HelperEdge> {
 		var edges = edgesOf(state), part = edges.helpers;
 		if (part == null) {
 			var made:Map<String, HelperEdge> = [];
 			for (name in state.typedFunctions.keys())
 				if (!state.irFunctions.exists(name))
-					update(made, name, helperEdge(state, name));
+					update(made, name, helperEdge(state, name, facts));
 			for (name in state.irFunctions.keys())
-				update(made, name, helperEdge(state, name));
+				update(made, name, helperEdge(state, name, facts));
 			part = !Maps.isEmpty(made) ? made : noHelperEdges;
 			edges.helpers = part;
 			return part;
@@ -199,7 +203,7 @@ class ModuleFunctionEdges {
 		if (changes != null) {
 			edges.helperChanges = null;
 			for (name in changes.keys()) {
-				var edge = helperEdge(state, name);
+				var edge = helperEdge(state, name, facts);
 				if (part == noHelperEdges) {
 					if (edge == null)
 						continue;
@@ -295,17 +299,31 @@ class ModuleFunctionEdges {
 		else
 			part.remove(name);
 
-	static function helperEdge(state:ModuleState, name:String):Null<HelperEdge> {
+	static function helperEdge(state:ModuleState, name:String,
+			facts:compiler.semantic.DeclarationFacts):Null<HelperEdge> {
 		var fn = state.typedFunctions.get(name), ir = state.irFunctions.get(name);
-		var isShared = fn != null && shared(fn), calls:Null<Array<String>> = null;
+		var isShared = fn != null && shared(fn), uses:Null<Array<String>> = null;
 		if (ir != null)
 			for (callee in FrontendCompilation.callsIn(ir))
 				if (sharedName(callee)) {
-					if (calls == null)
-						calls = [];
-					calls.push(callee);
+					if (uses == null)
+						uses = [];
+					uses.push(callee);
 				}
-		return !isShared && calls == null ? null : {shared: isShared, calls: calls};
+		var record = fn == null
+			? null : facts.unitRecord(facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit,
+			name));
+		if (record != null)
+			for (fact in record.reads)
+				if (facts.aspect(fact) == compiler.semantic.DeclarationFacts.FactAspect.Unit) {
+					var helper = facts.name(fact);
+					if (sharedName(helper) && (uses == null || uses.indexOf(helper) < 0)) {
+						if (uses == null)
+							uses = [];
+						uses.push(helper);
+					}
+				}
+		return !isShared && uses == null ? null : {shared: isShared, uses: uses};
 	}
 
 	static function retentionEntry(state:ModuleState, name:String):Null<RetentionEntry> {
@@ -344,21 +362,21 @@ class ModuleFunctionEdges {
 	}
 
 	/**
-	 * The shared helpers still called, directly or through other helpers, by a function of `names`' modules that stays and is not
+	 * The shared helpers still used (`HelperEdge.uses`), directly or through other helpers, by a function of `names`' modules that stays and is not
 	 * typed again (`typedAgain`), or by a helper that stays on its own (typed again, or made for an origin that stays and is not
 	 * invalidated). A shared helper has one recorded origin: when that origin is edited or stops asking for it, pruning by origin
 	 * alone would drop a dependency of another caller that stays. The modules holding such helpers join `names`, which is sorted.
 	 */
 	public static function stillCalled(modules:Map<String, ModuleState>, names:Array<String>,
 			typedAgain:(ModuleState, String) -> Bool, owners:Map<String, String>,
-			invalidated:Map<String, Bool>):Map<String, Bool> {
+			invalidated:Map<String, Bool>, facts:compiler.semantic.DeclarationFacts):Map<String, Bool> {
 		var reachable = [for (name in names) name => true];
 		var holders:Map<String, ModuleState> = [],
 			kept:Map<String, Bool> = [],
 			pending:Array<String> = [];
 		for (name => state in modules) {
 			var inProgram = reachable.exists(name);
-			for (helper => edge in helperEdges(state)) {
+			for (helper => edge in helperEdges(state, facts)) {
 				if (!edge.shared)
 					continue;
 				if (!holders.exists(helper) || inProgram)
@@ -388,8 +406,8 @@ class ModuleFunctionEdges {
 		for (name in names.copy()) {
 			var state = modules.get(name);
 			if (state != null)
-				for (caller => edge in helperEdges(state)) {
-					var called = edge.calls;
+				for (caller => edge in helperEdges(state, facts)) {
+					var called = edge.uses;
 					if (called != null && owners.exists(caller) && !typedAgain(state, caller))
 						for (callee in called) {
 							var holder = holders.get(callee);
@@ -403,8 +421,8 @@ class ModuleFunctionEdges {
 			if (helper == null)
 				break;
 			var holder = holders.get(helper),
-				edge = holder == null ? null : helperEdges(holder).get(helper),
-				called = edge == null ? null : edge.calls;
+				edge = holder == null ? null : helperEdges(holder, facts).get(helper),
+				called = edge == null ? null : edge.uses;
 			if (called != null)
 				for (callee in called) {
 					var calleeHolder = holders.get(callee);
@@ -428,12 +446,12 @@ class ModuleFunctionEdges {
 			for (helper => fn in state.typedFunctions)
 				if (shared(fn) && !sharedName(helper))
 					throw new InternalError('shared helper "$helper" is not named as a shared helper');
-			var kept = helperEdges(state);
+			var facts = session.declarationFacts, kept = helperEdges(state, facts);
 			for (fnName in state.typedFunctions.keys())
-				if (!sameHelper(helperEdge(state, fnName), kept.get(fnName)))
+				if (!sameHelper(helperEdge(state, fnName, facts), kept.get(fnName)))
 					throw new InternalError('module "$name" keeps another helper edge of "$fnName" than the function gives');
 			for (fnName in state.irFunctions.keys())
-				if (!sameHelper(helperEdge(state, fnName), kept.get(fnName)))
+				if (!sameHelper(helperEdge(state, fnName, facts), kept.get(fnName)))
 					throw new InternalError('module "$name" keeps another helper edge of "$fnName" than the function gives');
 			for (fnName in kept.keys())
 				if (!state.typedFunctions.exists(fnName) && !state.irFunctions.exists(fnName))
@@ -456,7 +474,7 @@ class ModuleFunctionEdges {
 
 	static function sameHelper(left:Null<HelperEdge>, right:Null<HelperEdge>):Bool
 		return left == null ? right == null : right != null && left.shared == right.shared
-			&& sameNames(left.calls, right.calls);
+			&& sameNames(left.uses, right.uses);
 
 	static function sameEntry(left:Null<RetentionEntry>, right:Null<RetentionEntry>):Bool {
 		if (left == null || right == null)

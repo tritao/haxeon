@@ -1961,7 +1961,7 @@ class FrontendCompilation {
 		];
 		// The mark is over units: a function, a field's initializer, a struct's constructor, a specialized owner. A live unit
 		// makes live what its record says typing it asked for (the specializations and helpers it used), what its typed code
-		// reaches, the shared helpers its IR calls (as the prune keeps them, `ModuleFunctionEdges.stillCalled`), and what was
+		// reaches, the shared helpers it uses (as the prune keeps them, `ModuleFunctionEdges.stillCalled`), and what was
 		// made for it.
 		var facts = context.state.declarationFacts;
 		var marked:Map<String, Bool> = [], queue:Array<String> = [];
@@ -2038,8 +2038,8 @@ class FrontendCompilation {
 			if (fn == null)
 				continue;
 			var holder = modules.get(holders.get(name) ?? ""),
-				edge = holder == null ? null : ModuleFunctionEdges.helperEdges(holder).get(name),
-				helpers = edge == null ? null : edge.calls;
+				edge = holder == null ? null : ModuleFunctionEdges.helperEdges(holder, facts).get(name),
+				helpers = edge == null ? null : edge.uses;
 			if (helpers != null)
 				for (helper in helpers)
 					live(helper);
@@ -2107,7 +2107,7 @@ class FrontendCompilation {
 		var typedByName = build.typedByName;
 		var called = ModuleFunctionEdges.stillCalled(modules, names,
 			(_, name) -> typedByName.exists(name),
-			owners, build.semanticAssembly.invalidated);
+			owners, build.semanticAssembly.invalidated, context.state.declarationFacts);
 		var reached = reachedSpecializations(build);
 		var count = ++context.state.prunes;
 		var fresh = context.options.checkReuse ? freshPrune(build, called, reached) : null;
@@ -3444,7 +3444,7 @@ class FrontendCompilation {
 		}
 		if (!Maps.isEmpty(result)) {
 			var called = ModuleFunctionEdges.stillCalled(session.modules, modules.copy(),
-				(holder, name) -> typedAgainIn(holder, selected, name), owners, invalidated);
+				(holder, name) -> typedAgainIn(holder, selected, name), owners, invalidated, session.declarationFacts);
 			for (name in called.keys())
 				if (result.exists(name))
 					result.set(name, true);
