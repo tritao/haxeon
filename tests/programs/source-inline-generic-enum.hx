@@ -9,8 +9,43 @@ class Holder {
 	public function new() {}
 }
 
+interface Limit {
+	function check(value:Int):Result<Int, Failure>;
+}
+
+class Low implements Limit {
+	public function new() {}
+
+	public function check(value:Int):Result<Int, Failure>
+		return value < 0 ? Err(Negative) : Ok(value);
+}
+
+class High implements Limit {
+	public function new() {}
+
+	public function check(value:Int):Result<Int, Failure>
+		return value > 100 ? Err(TooLarge(value - 100)) : Ok(value + 1);
+}
+
+class Counter {
+	public function new() {}
+
+	public function step(value:Int):Result<Int, Failure>
+		return Ok(value + 1);
+
+	public function last(value:Int):Result<Int, Failure>
+		return value < 0 ? Err(Negative) : Ok(value);
+}
+
+class LaterCounter extends Counter {
+	override public function step(value:Int):Result<Int, Failure>
+		return value > 100 ? Err(TooLarge(value)) : Ok(value + 2);
+}
+
 class ResultCensus {
 	static final text = "ok";
+	static final limits:Array<Limit> = [new Low(), new High()];
+	static final counters:Array<Counter> = [new Counter(), new LaterCounter()];
 	static final holder = new Holder();
 	static var saved:Null<Result<String, Failure>>;
 	static final values:Array<Result<Int, Failure>> = [Ok(40), Err(Negative), Err(TooLarge(2))];
@@ -73,6 +108,14 @@ class ResultCensus {
 				+orElse(checked(index % 100), -1) - index % 100 + orElse(named(false), "x").length - 1;
 	}
 
+	/** 0 when right: a Result through an interface, an overridden class method and a class method no subclass overrides. */
+	static function calls(index:Int):Int {
+		var odd = index & 1;
+		return limits[odd].check(20).unwrapOr(0) - 20 - odd
+			+ counters[odd].step(20).unwrapOr(0) - 21 - odd
+			+ counters[odd].last(-1).unwrapOr(7) - 7;
+	}
+
 	@:expose public static function perform(count:Int):Int {
 		var sum = 0;
 		for (index in 0...count) {
@@ -92,7 +135,7 @@ class ResultCensus {
 			};
 			var kept = holder.last;
 			sum += (kept == null ? -100 : score(kept)) + label + finished;
-			if (score(first) != -1 || score(checked(103)) != -3 || operations(index) != 0)
+			if (score(first) != -1 || score(checked(103)) != -3 || operations(index) != 0 || calls(index) != 0)
 				return -1;
 		}
 		return sum;

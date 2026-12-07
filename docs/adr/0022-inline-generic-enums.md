@@ -4,7 +4,7 @@ Date: 2026-12-03
 
 ## Status
 
-Accepted. Steps 1 and 2 of the order are implemented. It decides blocker E8 of
+Accepted. Steps 1 and 2 of the order are implemented, and step 3 for class and interface calls. It decides blocker E8 of
 [STRUCTS.md](../design/STRUCTS.md#source-inline-enum-activation-remaining-blockers), which is stage 7 of the
 [error model](../design/ERROR_MODEL.md#stages).
 

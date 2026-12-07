@@ -32,7 +32,11 @@ typedef IrTypedInterfaceRequest = {
 	final result:IrType;
 }
 
-/** Closed-world typed entry points for value interface calls and specialized generic contracts. */
+/**
+ * Closed-world typed entry points for calls that carry a value object: through an interface, a specialized generic contract, or
+ * on HashLink a class whose subclasses answer the method differently (`IrTypedClassCalls`). The receiver names the contract:
+ * `Virtual(interface)` or `Obj(class)`, whose entries are the class and the classes extending it.
+ */
 @:nullSafety(Strict)
 class IrTypedInterfaceDispatch {
 	public static inline final PREFIX = "$typed-interface:";
@@ -118,10 +122,27 @@ class IrTypedInterfaceDispatch {
 		return changed;
 	}
 
+	/**
+	 * The dispatcher of `method` on `interfaceName` for one call signature. The name goes by its length: a class's name can hold
+	 * colons (an erased generic owner's does), and the method and the signature's digest hold none.
+	 */
 	public static function callName(interfaceName:String, method:String, arguments:Array<IrType>,
 			result:IrType):String {
 		var signature = IrTypeIdentity.listText(arguments) + ":" + IrTypeIdentity.text(result);
-		return PREFIX + interfaceName + ":" + method + ":" + compiler.core.TextDigest.sha256(signature).substr(0, 32);
+		return PREFIX + interfaceName.length + ":" + interfaceName + ":" + method + ":"
+			+ compiler.core.TextDigest.sha256(signature).substr(0, 32);
+	}
+
+	/** The interface or class and the method a dispatcher's name (`callName`) holds, or null when it is no such name. */
+	static function nameParts(name:String):Null<{contract:String, method:String}> {
+		var rest = name.substr(PREFIX.length),
+			colon = rest.indexOf(":"),
+			length = colon < 0 ? null : Std.parseInt(rest.substr(0, colon));
+		if (length == null || length <= 0 || colon + 1 + length >= rest.length
+			|| rest.charAt(colon + 1 + length) != ":")
+			return null;
+		var contract = rest.substr(colon + 1, length), tail = rest.substr(colon + 2 + length).split(":");
+		return tail.length == 2 && tail[0] != "" ? {contract: contract, method: tail[0]} : null;
 	}
 
 	static final NO_REQUESTS:haxe.ds.ReadOnlyArray<IrTypedInterfaceRequest> = [];
@@ -225,6 +246,15 @@ class IrTypedInterfaceDispatch {
 			}
 			return false;
 		}
+		function extendsClass(object:IrObject, name:String):Bool {
+			var current:Null<IrObject> = object;
+			while (current != null) {
+				if (current.name == name)
+					return true;
+				current = current.base == null ? null : byName.get(current.base);
+			}
+			return false;
+		}
 		function depth(object:IrObject):Int {
 			var count = 0, current:Null<IrObject> = object;
 			while (current != null) {
@@ -273,11 +303,17 @@ class IrTypedInterfaceDispatch {
 				functions[index] = made;
 		}
 		for (entry in sorted) {
-			var name = entry.name, signature = entry.signature, parts = name.substr(PREFIX.length).split(":");
-			if (parts.length != 3
-				|| signature.arguments.length == 0) throw new InternalError('Invalid typed interface dispatch "$name"');
-			var interfaceName = parts[0], method = parts[1], receiverType = signature.arguments[0];
-			if (!IrVerifier.sameType(receiverType, Virtual(interfaceName)))
+			var name = entry.name, signature = entry.signature, parts = nameParts(name);
+			if (parts == null || signature.arguments.length == 0)
+				throw new InternalError('Invalid typed interface dispatch "$name"');
+			var interfaceName = parts.contract,
+				method = parts.method,
+				receiverType = signature.arguments[0],
+				receiverClass = switch receiverType {
+					case Obj(owner) if (owner == interfaceName): true;
+					default: false;
+				};
+			if (!receiverClass && !IrVerifier.sameType(receiverType, Virtual(interfaceName)))
 				throw new InternalError('Invalid typed interface receiver for "$name"');
 			var existing = byFunction.get(name);
 			if (existing != null) {
@@ -288,8 +324,13 @@ class IrTypedInterfaceDispatch {
 					if (!IrVerifier.sameType(existing.arguments[index].type, signature.arguments[index]))
 						throw new InternalError('Conflicting typed interface dispatch "$name"');
 			}
-			var candidates =
-				[for (object in objects) if (!object.isValue && implementsInterface(object, interfaceName)) object];
+			var candidates = [
+				for (object in objects)
+					if (!object.isValue
+					&& (receiverClass ? extendsClass(object, interfaceName) : implementsInterface(object,
+					interfaceName)))
+					object
+			];
 			candidates.sort((a, b) -> {
 				var order = depth(b) - depth(a);
 				return order == 0 ? Reflect.compare(a.name, b.name) : order;
@@ -359,7 +400,7 @@ class IrTypedInterfaceDispatch {
 					builder.select(next);
 				}
 				builder.throwValue(builder.toDyn(builder.constString('Invalid receiver for $interfaceName.$method')));
-				builder.finish(name, signature.result, Provider(TypeKey.of(Virtual(interfaceName)),
+				builder.finish(name, signature.result, Provider(TypeKey.of(receiverType),
 					ProviderOperations.detailed(ProviderOperation.DynamicDispatch, name)));
 			});
 			if (existing == null) functions.push(generated);

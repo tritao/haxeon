@@ -286,6 +286,8 @@ class IrBodyCodec {
 				out.push(15);
 				out.push(typeOf(type));
 				out.push(box ? 1 : 0);
+			case DefaultArgumentsEntry:
+				out.push(17);
 			case Provider(subject, operation):
 				out.push(16);
 				out.push(string(subject.toString()));
@@ -704,6 +706,7 @@ private class IrKindReader {
 			case 16:
 				var subject = compiler.ir.model.TypeKey.fromPersisted(text());
 				Provider(subject, cast text());
+			case 17: DefaultArgumentsEntry;
 			default: throw new InternalError("Invalid IR function kind");
 		};
 		if (at != ints.length)

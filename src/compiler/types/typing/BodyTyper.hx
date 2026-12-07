@@ -644,8 +644,9 @@ class BodyTyper implements BodyTyping {
 				new TypedExpression(TCast(boxed), parameter.type, argument.span)), parameter.type, argument.span));
 		}
 		var call = new TypedExpression(TCall(body.name, callArguments), body.result, span);
+		// The dispatch entry is the function's own second entry, not a boundary helper: the scalar call ABI applies to it.
 		return {name: requiredString(body.dispatchEntry),
-			role: OtherFunction,
+			role: DefaultArgumentsFunction,
 			origin: body.name,
 			originKind: compiler.types.TypedAst.FunctionOriginKind.Helper,
 			typeArguments: body.typeArguments,

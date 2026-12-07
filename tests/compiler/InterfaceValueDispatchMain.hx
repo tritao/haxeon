@@ -9,9 +9,9 @@ class InterfaceValueDispatchMain {
 	static function main():Void {
 		var nested = compiler.ir.passes.scalars.IrScalarArguments.PREFIX
 			+ compiler.ir.passes.nullability.IrOptionalScalarFlow.PREFIX;
-		if (!IrTypedInterfaceDispatch.isDispatchEntry(nested + IrTypedInterfaceDispatch.PREFIX + "Reader:read:key")
+		if (!IrTypedInterfaceDispatch.isDispatchEntry(nested + IrTypedInterfaceDispatch.PREFIX + "6:Reader:read:key")
 			|| !IrTypedInterfaceDispatch.isAdapterEntry(nested
-			+ IrTypedInterfaceDispatch.adapterName(IrTypedInterfaceDispatch.PREFIX + "Reader:read:key", "Owner")))
+			+ IrTypedInterfaceDispatch.adapterName(IrTypedInterfaceDispatch.PREFIX + "6:Reader:read:key", "Owner")))
 			throw "Optional value ABI entries lost their dispatch identity";
 		var value:IrObject = {
 			name: "Value",

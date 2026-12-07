@@ -26,7 +26,7 @@ An interface value has the representation of its object (`Obj`). The IR keeps `V
 tests know the contract, but `ToVirtual` between an object and its interface is a no-op on every backend (a retype), and `MethodCall` on a `Virtual`
 receiver is lowered by selecting the implementation from the receiver's class:
 
-- **Closed-world dispatch entry.** One generated function per (interface, method): `$typed-interface:I.m(receiver, arguments)`; the existing
+- **Closed-world dispatch entry.** One generated function per (interface, method): `$typed-interface:<length>:I:m:<digest>(receiver, arguments)`; the existing
   `IrTypedInterfaceDispatch` entries are the home of this (they already exist for value interface calls). Its body switches on the receiver's class
   id and calls the implementation directly. The arm of an implementor that is never constructed ends in `Unreachable`; so does the default.
   The Wasm backends do the same switch inline at the call site today; moving it into the entry lets HL and Wasm share it and lets calls inline

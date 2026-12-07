@@ -56,6 +56,12 @@ enum IrFunctionKind {
 	SourceLambda;
 	IterationAdapter;
 
+	/**
+	 * A method's second entry, which fills the arguments a call leaves out with their defaults and calls the method: it takes the
+	 * call ABI the method takes, not a boundary helper's.
+	 */
+	DefaultArgumentsEntry;
+
 	/** Serves `operation` for `subject`; two functions never serve the same operation for the same subject (`IrProviders.check`). */
 	Provider(subject:TypeKey, operation:ProviderOperation);
 

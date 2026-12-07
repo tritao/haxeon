@@ -307,6 +307,7 @@ class IrGenerator {
 				case LambdaFunction: SourceLambda;
 				case IterationFunction: IterationAdapter;
 				case OtherFunction: GeneratedHelper;
+				case DefaultArgumentsFunction: DefaultArgumentsEntry;
 				// Two source types can lower to one IR type (every Int-like hash key is i32), so the semantic type stays in the row as detail.
 				case ProviderFunction(type, operation):
 					switch lowerType(type) {

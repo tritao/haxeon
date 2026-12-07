@@ -155,6 +155,7 @@ class IrFunctionStateEquality {
 			case [GenericSpecialization(aGeneric), GenericSpecialization(bGeneric)]: aGeneric == bGeneric;
 			case [SourceLambda, SourceLambda]: true;
 			case [IterationAdapter, IterationAdapter]: true;
+			case [DefaultArgumentsEntry, DefaultArgumentsEntry]: true;
 			case [GeneratedHelper, GeneratedHelper]: true;
 			case [Provider(aSubject, aOperation), Provider(bSubject, bOperation)]: aSubject == bSubject
 				&& aOperation == bOperation;

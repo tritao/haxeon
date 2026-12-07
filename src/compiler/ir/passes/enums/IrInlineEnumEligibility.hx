@@ -240,18 +240,6 @@ class IrInlineEnumEligibility {
 			if (object.nativeLayout != null)
 				for (field in object.fields)
 					value(IrTypeTools.valueType(field.type), "enclosing native layout");
-		for (object in program.objects)
-			if (!object.isValue)
-				for (method in object.methods) {
-					var fn = functions.get(method.functionName.name);
-					if (fn == null)
-						continue;
-					if (memo != null)
-						memo.signature(fn);
-					for (argument in fn.arguments)
-						value(argument.type, "ordinary method signature");
-					value(fn.result, "ordinary method signature");
-				}
 		for (native in program.natives)
 			if (!IrArrayRuntimeNatives.isStorage(native.name)) {
 				for (argument in native.arguments)
@@ -673,8 +661,7 @@ class IrInlineEnumUses {
 	@:processWide("the reasons a use names, by number, only ever read")
 	public static final REASONS = [
 		"exception escape", "native reference map storage", "Dynamic escape", "checked escape",
-		"ordinary method receiver",
-		"ordinary method result", "ordinary method argument", "bound value receiver", "bound value method",
+		"ordinary method receiver", "bound value receiver", "bound value method",
 		"unlowered enum comparison", ""
 	];
 
@@ -820,35 +807,29 @@ class IrInlineEnumUses {
 						uses.events.push(3);
 						uses.events.push(body.valueTypeId(body.output(row)));
 					case IrOpcode.MethodCall:
-						// Interface packets have a verified typed table; ordinary value calls do not yet share it.
-						switch body.valueType(body.operand(row, 0)) {
-							case Virtual(_):
-							default:
-								uses.use(VALUE, body.valueTypeId(body.operand(row, 0)), 4);
-								uses.use(VALUE, body.valueTypeId(body.output(row)), 5);
-								for (index in 1...body.operandCount(row))
-									uses.use(VALUE, body.valueTypeId(body.operand(row, index)), 6);
-						}
+						// An enum has no method table. A value a class or interface call carries goes by value: typed interface
+						// dispatch, and on HashLink a class's typed dispatcher where its subclasses differ (`IrTypedClassCalls`).
+						uses.use(VALUE, body.valueTypeId(body.operand(row, 0)), 4);
 					case IrOpcode.InstanceClosure:
 						switch body.valueType(body.operand(row, 0)) {
 							case Virtual(_):
 							case Obj(name) if (StringTools.startsWith(name,
 								compiler.semantic.LambdaName.ENVIRONMENT_PREFIX)):
 							default:
-								uses.use(VALUE, body.valueTypeId(body.operand(row, 0)), 7);
-								uses.use(CALLABLE_VALUE, body.valueTypeId(body.output(row)), 8);
+								uses.use(VALUE, body.valueTypeId(body.operand(row, 0)), 5);
+								uses.use(CALLABLE_VALUE, body.valueTypeId(body.output(row)), 6);
 						}
 					case IrOpcode.Equal:
 						var left = body.operand(row, 0), right = body.operand(row, 1);
 						if (!nulls.exists(left) && !nulls.exists(right)) {
-							uses.use(VALUE, body.valueTypeId(left), 9);
-							uses.use(VALUE, body.valueTypeId(right), 9);
+							uses.use(VALUE, body.valueTypeId(left), 7);
+							uses.use(VALUE, body.valueTypeId(right), 7);
 						}
 					default:
 				}
 				var out = body.output(row);
 				if (out.exists() && container(body.valueType(out)))
-					uses.use(CONTAINER, body.valueTypeId(out), 10);
+					uses.use(CONTAINER, body.valueTypeId(out), 8);
 				row = body.nextRow(row);
 			}
 		}

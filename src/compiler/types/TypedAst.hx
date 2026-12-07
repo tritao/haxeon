@@ -483,6 +483,9 @@ enum TypedFunctionRole {
 	IterationFunction;
 	OtherFunction;
 
+	/** A method's second entry, which fills the arguments a call leaves out with their defaults and calls it (`DefaultArguments`). */
+	DefaultArgumentsFunction;
+
 	/** A helper that serves `operation` for `subject`; IR generation lowers the subject to a `TypeKey` (see `IrFunctionKind.Provider`). */
 	ProviderFunction(subject:CompilerType, operation:compiler.core.Provides.ProviderOperation);
 }
