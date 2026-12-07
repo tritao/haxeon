@@ -56,7 +56,8 @@
 		"aot_ui_server_live_bytes": {
 			"value": 314467942,
 			"tolerance": 0.001,
-			"why": "The server's live data after the growth session's last edit: what a live session keeps from one edit to the next. From the heap census after each build's request (`request-done`, once the build's result and response are gone, after a full collection): the bytes of the live blocks, which do not move with the collector's fragmentation or the machine (three runs agree to the census's 0.1 MB step; a run on four cores from a longer path too). The mapped pages beside them are printed, not compared. The publications kept to take back share the string and global tables with the current state, each seeing its own prefix. The slack is about five of the census's steps."
+			"why": "The server's live data after the growth session's last edit: what a live session keeps from one edit to the next. From the heap census after each build's request (`request-done`, once the build's result and response are gone, after a full collection): the bytes of the live blocks, which do not move with the collector's fragmentation or the machine (three runs agree to the census's 0.1 MB step; a run on four cores from a longer path too). The mapped pages beside them are printed, not compared. The publications kept to take back share the string and global tables with the current state, each seeing its own prefix. The slack is about five of the census's steps.",
+			"raise_reason": "Each module's declaration keys index its functions by place (about 0.5 MB on the UI app), so a key lookup is one map read instead of a walk of the module; UI body edit typing 78-96 -> ~53 ms"
 		},
 		"aot_ui_server_live_growth_bytes": {
 			"value": 0,

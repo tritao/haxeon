@@ -39,6 +39,11 @@ class ModuleDeclarationKeys {
 	/** By declaration order (`walk`), whether the function leaves its signature, in part, to its body. */
 	final inferred:Array<Bool> = [];
 
+	/** By function, its first place in declaration order (`walk`), and by place its owner's name: what `find` looks a key up by. */
+	final places = new ObjectMap<AstFunction, Int>();
+
+	final owners:Array<Null<String>> = [];
+
 	final classes:Array<AstClass>;
 	final abstracts:Array<AstAbstract>;
 	final enums:Array<AstEnum>;
@@ -57,6 +62,9 @@ class ModuleDeclarationKeys {
 		walk((fn, owner, inferable, index) -> {
 			var leaves = inferable && AstFunctions.leavesSignatureToInference(fn);
 			inferred.push(leaves);
+			owners.push(owner);
+			if (!places.exists(fn))
+				places.set(fn, index);
 			if (fn.span.file.origin != file)
 				elsewhere.push({fn: fn, key: keyOf(fn, owner, leaves)});
 			return false;
@@ -65,14 +73,8 @@ class ModuleDeclarationKeys {
 
 	/** The key of `fn`, one of the functions of the module's declarations, or null for another function. */
 	public function find(fn:AstFunction):Null<DeclarationKey> {
-		var found:Null<DeclarationKey> = null;
-		walk((candidate, owner, _, index) -> {
-			if (candidate != fn)
-				return false;
-			found = keyOf(fn, owner, inferred[index]);
-			return true;
-		});
-		return found;
+		var index = places.get(fn);
+		return index == null ? null : keyOf(fn, owners[index], inferred[index]);
 	}
 
 	/**
