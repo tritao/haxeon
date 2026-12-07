@@ -680,7 +680,8 @@ class LanguageService {
 		if (limit < 1)
 			return true;
 		if (!workspaceIndexScanActive) {
-			workspaceIndexOrder = [for (name => state in compiler.modules) if (!ModuleReachability.isPlaceholder(state)) name];
+			workspaceIndexOrder =
+				[for (name => state in compiler.modules) if (!ModuleReachability.isPlaceholder(state)) name];
 			workspaceIndexOrder.sort(Reflect.compare);
 			workspaceIndexCoverage = [for (name in workspaceIndexOrder) name => true];
 			workspaceIndexCursor = 0;
