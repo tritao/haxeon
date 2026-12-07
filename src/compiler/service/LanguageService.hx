@@ -245,6 +245,16 @@ class LanguageService {
 	**/
 	final analysedEntries:Map<String, Bool> = [];
 
+	/**
+		The modules analysed as an entry, successfully, since the last change to any source or the configuration: analysing one
+		again types the same closure to the same result (`isAnalysedUnchanged`).
+	**/
+	final unchangedSinceAnalysis:Map<String, Bool> = [];
+
+	/** Whether `module` was analysed as an entry since the last source or configuration change, so another analysis would repeat it. */
+	public function isAnalysedUnchanged(module:String):Bool
+		return unchangedSinceAnalysis.exists(module);
+
 	final workspaceIndex:Map<String, WorkspaceIndexEntry> = [];
 	var workspaceIndexOrder:Array<String> = [];
 	var workspaceIndexCoverage:Map<String, Bool> = [];
@@ -287,6 +297,9 @@ class LanguageService {
 	 * belongs to (`SourcePackages`): where its `internal` declarations may be used, and whether it requires documentation.
 	 */
 	public function update(path:String, source:String, ?physicalPath:String):ModuleState {
+		var known = editorSources.get(path);
+		if (known == null || known.text != source || known.physicalPath != physicalPath)
+			unchangedSinceAnalysis.clear();
 		editorSources.set(path, {text: source, physicalPath: physicalPath});
 		for (candidate in configurationCompilers)
 			if (candidate != compiler)
@@ -300,6 +313,7 @@ class LanguageService {
 	}
 
 	public function remove(path:String):Bool {
+		unchangedSinceAnalysis.clear();
 		editorSources.remove(path);
 		for (candidate in configurationCompilers)
 			if (candidate != compiler)
@@ -324,6 +338,7 @@ class LanguageService {
 		this.documentedPackage = documentedPackage;
 		var key = haxe.Json.stringify({scope: scopeIdentity, ffi: ffiIdentity});
 		if (activeConfiguration != key) {
+			unchangedSinceAnalysis.clear();
 			// Typed declarations and frozen FFI models belong to one configuration.
 			// Keep at most configurationCompilerLimit of them; updates reach every cached scope.
 			var selected = configurationCompilers.get(key);
@@ -372,7 +387,10 @@ class LanguageService {
 						analysedEntries.set(root, true);
 				compiler.indexedBodyModules = analysedEntries;
 			}
+			unchangedSinceAnalysis.remove(entryModule);
 			var result = compiler.analyze(entryModule, token, {roots: roots});
+			if (roots == null || roots.length == 0)
+				unchangedSinceAnalysis.set(entryModule, true);
 			if (PeakProbe.on())
 				PeakProbe.mark("lsp-analyze-done " + entryModule + " typed=" + result.moduleNames.length + " retyped="
 					+ result.retyped.length + " ms=" + Math.round(result.elapsedMs));

@@ -259,11 +259,13 @@ class LspProtocol {
 		var started = Sys.time();
 		try {
 			for (target in targets)
-				try
-					service.analyze(target, token)
-				catch (cancelled:CancellationError)
-					throw cancelled
-				catch (_:CompileError) {} catch (_:Dynamic) {}
+				// A document a request just analysed, with nothing changed since, has its diagnostics already.
+				if (!service.isAnalysedUnchanged(target))
+					try
+						service.analyze(target, token)
+					catch (cancelled:CancellationError)
+						throw cancelled
+					catch (_:CompileError) {} catch (_:Dynamic) {}
 		} catch (_:CancellationError) {
 			for (target in targets)
 				pendingDiagnosticTargets.set(target, true);
