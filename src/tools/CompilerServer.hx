@@ -322,6 +322,7 @@ class CompilerServer {
 		// A compile that finished committed its state, so its artifacts are published even when its requester left: the session's
 		// next build starts from them.
 		if (failure != null) {
+			session.descriptors.forget();
 			for (output in outputs)
 				try
 					if (FileSystem.exists(output.temporary))

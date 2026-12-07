@@ -20,7 +20,6 @@ import compiler.hl.HlWriter;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.modules.ModuleReachability;
-import compiler.types.NativeTypeDescriptorCodec;
 import haxe.Json;
 import haxe.crypto.Base64;
 import haxe.io.Bytes;
@@ -216,12 +215,10 @@ class CompilerDriver {
 					compilerSession.sourcePlaces));
 			if (request.ffiHeader != null && request.ffiLibrary != null)
 				File.saveContent(request.ffiHeader, CHeaderEmitter.emit(result.ir.natives, request.ffiLibrary));
-			if (!intactOutput) {
-				File.saveBytes(request.output + ".descriptors",
-					NativeTypeDescriptorCodec.encode(result.nativeTypeDescriptors));
-				File.saveContent(request.output + ".descriptors.json",
-					NativeTypeDescriptorCodec.toJson(result.nativeTypeDescriptors));
-			}
+			if (!intactOutput)
+				compilerSession.descriptors.write(request.output,
+					request.publishedOutput == null ? request.output : request.publishedOutput,
+					result.nativeTypeDescriptors);
 			// Every file a reload reads now belongs to the published revision; the marker is the host's licence to load them.
 			if (!isWasm)
 				File.saveContent(request.output + ".live.full",

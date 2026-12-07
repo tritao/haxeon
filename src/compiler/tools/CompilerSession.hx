@@ -67,6 +67,9 @@ class CompilerSession {
 	var lastWrittenBuildId:Null<String> = null;
 	var lastWrittenVersion:Null<Bytes> = null;
 
+	/** What the `.descriptors` files of the module last written were made from. */
+	public var descriptors = new DescriptorFiles();
+
 	public function reset():Void {
 		compiler = null;
 		writtenBaseline = null;
@@ -76,6 +79,7 @@ class CompilerSession {
 		lastWrittenOutput = null;
 		lastWrittenBuildId = null;
 		lastWrittenVersion = null;
+		descriptors = new DescriptorFiles();
 		sourceReads = [];
 		sourcePlaces = new SourceManifestLoader.SourcePlaces();
 		inputsReport = new InputsReport();
