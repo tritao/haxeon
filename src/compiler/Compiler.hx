@@ -260,6 +260,14 @@ class Compiler {
 	 */
 	public var analysisOnly = false;
 
+	/**
+		The modules whose typed bodies an analysis indexes into their semantic models (`SemanticIndex.indexTypedFunction`), or
+		null for every module it types. The language server names the documents it analysed: definition, hover and completion
+		read the bodies of the document they are asked in, and indexing every body of the closure (1626 modules for Exosuit's
+		ExosuitApp.hx) cost 5.5 s and about 365 MB of each first analysis.
+	**/
+	public var indexedBodyModules:Null<Map<String, Bool>> = null;
+
 	/** Emit metadata used by development tooling in addition to runtime data. */
 	public var developmentMetadata = true;
 

@@ -1333,8 +1333,11 @@ class LspProtocol {
 		foregroundAnalysisFailure = null;
 		lastForegroundAnalysisMs = 0;
 		var path = compilerPath(document);
-		if (service.isCurrent(path))
+		if (service.isCurrent(path)) {
+			// Typed as part of another document's closure: its own bodies are indexed now, once.
+			service.indexBodiesOf(path);
 			return;
+		}
 		if (failedAnalysesGeneration != analysisGeneration) {
 			failedAnalyses.clear();
 			failedAnalysesGeneration = analysisGeneration;

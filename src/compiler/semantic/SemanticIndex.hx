@@ -278,21 +278,12 @@ class SemanticIndex {
 	static function specializationOrigin(name:String):String
 		return GeneratedNames.specializationOrigin(name);
 
-	/** Indexes the typed body `fn`, whose `this` is an instance of its owner, of kind `ownerKind` (an interface's for a default). */
-	public function indexTypedFunction(fn:TypedFunction, resolve:String->Null<SemanticSymbolId>,
-			resolveEnumCase:(String, Int) -> Null<SemanticSymbolId>,
-			?token:CancellationToken, ownerKind:compiler.types.Type.NominalKind = Class):Void {
-		var started = Sys.time();
-		if (token != null)
-			token.check();
-		cancellation = token;
-		checkpoint();
-		for (argument in fn.arguments) {
-			declareLocal(fn, argument.name, fn.span);
-			addCompletionLocal(argument.name, argument.type, fn.span, fn.span, 0);
-		}
-		if (fn.owner != null)
-			functionReceivers.push({span: fn.span, type: TInstance(ownerKind, DeclarationId.of(fn.owner), [])});
+	/**
+		Indexes what the typed function `fn` declares, without its body: its signature and result type, which call hierarchy,
+		semantic tokens and completion read of a function whose body was left out (`Compiler.indexedBodyModules`). Returns its
+		symbol, if it has one.
+	**/
+	public function indexTypedSignature(fn:TypedFunction, resolve:String->Null<SemanticSymbolId>):Null<SemanticSymbolId> {
 		var functionId = resolve(fn.name);
 		if (functionId == null && fn.isConstructor && fn.owner != null)
 			// A constructor the class inherits is not written anywhere in the module, so the class stands for it.
@@ -310,6 +301,25 @@ class SemanticIndex {
 				result: displayType(fn.result)
 			});
 		}
+		return functionId;
+	}
+
+	/** Indexes the typed body `fn`, whose `this` is an instance of its owner, of kind `ownerKind` (an interface's for a default). */
+	public function indexTypedFunction(fn:TypedFunction, resolve:String->Null<SemanticSymbolId>,
+			resolveEnumCase:(String, Int) -> Null<SemanticSymbolId>,
+			?token:CancellationToken, ownerKind:compiler.types.Type.NominalKind = Class):Void {
+		var started = Sys.time();
+		if (token != null)
+			token.check();
+		cancellation = token;
+		checkpoint();
+		for (argument in fn.arguments) {
+			declareLocal(fn, argument.name, fn.span);
+			addCompletionLocal(argument.name, argument.type, fn.span, fn.span, 0);
+		}
+		if (fn.owner != null)
+			functionReceivers.push({span: fn.span, type: TInstance(ownerKind, DeclarationId.of(fn.owner), [])});
+		var functionId = indexTypedSignature(fn, resolve);
 		declareLocals(fn, fn.statements);
 		indexCompletionLocals(fn.statements, fn.span, 0);
 		currentCaller = functionId;

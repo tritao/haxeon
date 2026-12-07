@@ -108,6 +108,12 @@ class ModuleState {
 	/** The declarations that say `@:noWarning`, read each time the module is parsed; null for none. */
 	public var warningSuppressions:Null<compiler.WarningRule.WarningSuppressions> = null;
 	public var typedFunctions:Map<String, TypedFunction> = [];
+
+	/**
+		The typed functions of `typedFunctions` the analysis left out of the semantic model's index (`Compiler.indexedBodyModules`),
+		which a query over every module indexes first (`LanguageService.indexLeftOutBodies`).
+	**/
+	public var unindexedBodies:Map<String, Bool> = [];
 	public var typedSourceRevisions:Map<String, Int> = [];
 
 	/**
@@ -270,6 +276,7 @@ class ModuleState {
 		result.declarationTypeDigests = copyMap(declarationTypeDigests);
 		result.inferredSignatures = copyMap(inferredSignatures);
 		result.typedFunctions = copyMap(typedFunctions);
+		result.unindexedBodies = copyMap(unindexedBodies);
 		result.typedSourceRevisions = copyMap(typedSourceRevisions);
 		result.typedBodies = copyMap(typedBodies);
 		result.bodyReferences = copyMap(bodyReferences);

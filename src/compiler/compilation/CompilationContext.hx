@@ -44,6 +44,9 @@ class CompilationContext {
 	/** `Compiler.analysisOnly`: the frontend makes no IR objects. */
 	public final analysisOnly:Bool;
 
+	/** `Compiler.indexedBodyModules`. */
+	public final indexedBodyModules:Null<Map<String, Bool>>;
+
 	public final developmentMetadata:Bool;
 
 	/** See `Compiler.meterPasses`. */
@@ -102,6 +105,7 @@ class CompilationContext {
 		ffi = owner.ffi;
 		livePatching = owner.livePatching;
 		analysisOnly = owner.analysisOnly;
+		indexedBodyModules = owner.indexedBodyModules;
 		developmentMetadata = owner.developmentMetadata;
 		meterPasses = owner.meterPasses;
 		backendOptions = owner.backendOptions;

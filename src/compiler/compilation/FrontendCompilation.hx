@@ -1367,7 +1367,8 @@ class FrontendCompilation {
 			indexSemantics = build.indexSemantics,
 			lowerToIr = build.lowerToIr,
 			generation = context.state.irGeneration,
-			releasesBodies = context.options.keepSession && !indexSemantics;
+			releasesBodies = context.options.keepSession && !indexSemantics,
+			indexedBodies = context.indexedBodyModules;
 		var touchedModules:Map<String, Bool> = [],
 			typedByName:Map<String, compiler.types.TypedAst.TypedFunction> = [],
 			generatedFunctions:Map<String, Bool> = [],
@@ -1410,9 +1411,16 @@ class FrontendCompilation {
 			else
 				state.keyPathUses.remove(fn.name);
 			var model = state.semanticModel;
-			if (indexSemantics && model != null && !defaultCopy(build, fn))
-				model.index.indexTypedFunction(fn, context.state.semanticWorkspace.resolveSymbolId,
-					context.state.semanticWorkspace.resolveEnumCaseId, token);
+			if (indexSemantics && model != null && !defaultCopy(build, fn)) {
+				if (indexedBodies == null || indexedBodies.exists(module)) {
+					model.index.indexTypedFunction(fn, context.state.semanticWorkspace.resolveSymbolId,
+						context.state.semanticWorkspace.resolveEnumCaseId, token);
+					state.unindexedBodies.remove(fn.name);
+				} else {
+					model.index.indexTypedSignature(fn, context.state.semanticWorkspace.resolveSymbolId);
+					state.unindexedBodies.set(fn.name, true);
+				}
+			}
 			// A lambda names the function it is written in as its origin, so it is retyped with that function.
 			var semanticOrigin = fn.origin;
 			var semanticallyInvalidated = invalidated.exists(fn.name) || semanticOrigin != null

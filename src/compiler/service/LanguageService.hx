@@ -239,6 +239,12 @@ class LanguageService {
 	**/
 	public var configurationCompilerLimit = 1;
 
+	/**
+		The modules an analysis was asked for (`analyze`): only their typed bodies are indexed (`Compiler.indexedBodyModules`),
+		in a service that only analyses. The rest of a closure is typed and checked, and its declarations indexed, as before.
+	**/
+	final analysedEntries:Map<String, Bool> = [];
+
 	final workspaceIndex:Map<String, WorkspaceIndexEntry> = [];
 	var workspaceIndexOrder:Array<String> = [];
 	var workspaceIndexCoverage:Map<String, Bool> = [];
@@ -359,6 +365,13 @@ class LanguageService {
 		try {
 			if (PeakProbe.on())
 				PeakProbe.mark("lsp-analyze-start " + entryModule + " loaded=" + Lambda.count(compiler.modules));
+			if (analysisOnly) {
+				analysedEntries.set(entryModule, true);
+				if (roots != null)
+					for (root in roots)
+						analysedEntries.set(root, true);
+				compiler.indexedBodyModules = analysedEntries;
+			}
 			var result = compiler.analyze(entryModule, token, {roots: roots});
 			if (PeakProbe.on())
 				PeakProbe.mark("lsp-analyze-done " + entryModule + " typed=" + result.moduleNames.length + " retyped="
@@ -929,6 +942,7 @@ class LanguageService {
 
 	function hierarchyCalls(identity:String, revision:Int, incoming:Bool,
 			?token:CancellationToken):Array<CallHierarchyRelation> {
+		indexLeftOutBodies(token);
 		var origin = callHierarchyItem(cast identity),
 			grouped:Map<String, CallHierarchyRelation> = [];
 		if (origin == null || origin.revision != revision)
@@ -1631,6 +1645,7 @@ class LanguageService {
 	}
 
 	public function implementations(path:String, position:Int, ?token:CancellationToken):Array<SymbolLocation> {
+		indexLeftOutBodies(token);
 		var context = semanticQuery(path, position);
 		if (context == null || context.symbol == null)
 			return [];
@@ -1684,7 +1699,63 @@ class LanguageService {
 		return indexed == null ? [] : indexed;
 	}
 
+	/** Indexes the bodies left out of `path`'s module, typed as part of another document's closure, the first time a request reads it. */
+	public function indexBodiesOf(path:String):Void {
+		var state = stateFor(path);
+		if (state == null || !analysisOnly)
+			return;
+		analysedEntries.set(state.name, true);
+		var indexed = state.unindexedBodies.keys().hasNext();
+		try {
+			indexModuleBodies(state);
+		} catch (error:haxe.Exception) {
+			compiler.semanticWorkspace.invalidateResolutionCache();
+			throw error;
+		}
+		if (indexed)
+			compiler.semanticWorkspace.invalidateResolutionCache();
+	}
+
+	/**
+		Indexes the typed bodies analyses left out (`Compiler.indexedBodyModules`), for a query that reads every module's index:
+		references, rename, implementations and the call hierarchy. The first such query pays what each analysis saved.
+	**/
+	function indexLeftOutBodies(?token:CancellationToken):Void {
+		// Not cancellable: a function indexed halfway would keep half its locals, receivers and captures, and indexing it again
+		// would add them twice. The query checks its token once this is done.
+		var indexed = false;
+		try {
+			for (state in compiler.modules)
+				if (indexModuleBodies(state))
+					indexed = true;
+		} catch (error:haxe.Exception) {
+			if (indexed)
+				compiler.semanticWorkspace.invalidateResolutionCache();
+			throw error;
+		}
+		if (indexed)
+			compiler.semanticWorkspace.invalidateResolutionCache();
+		if (token != null)
+			token.check();
+	}
+
+	/** Indexes the bodies `state`'s analysis left out, each whole, and says whether there were any. */
+	function indexModuleBodies(state:ModuleState):Bool {
+		var model = state.semanticModel;
+		if (model == null || !state.unindexedBodies.keys().hasNext())
+			return false;
+		for (name in [for (name in state.unindexedBodies.keys()) name]) {
+			var fn = state.typedFunctions.get(name);
+			state.unindexedBodies.remove(name);
+			if (fn != null)
+				model.index.indexTypedFunction(fn, compiler.semanticWorkspace.resolveSymbolId,
+					compiler.semanticWorkspace.resolveEnumCaseId);
+		}
+		return true;
+	}
+
 	function indexedReferences(path:String, position:Int, ?token:CancellationToken):Null<Array<SymbolLocation>> {
+		indexLeftOutBodies(token);
 		var context = semanticQuery(path, position);
 		if (context == null)
 			return null;
@@ -1706,6 +1777,7 @@ class LanguageService {
 	}
 
 	public function rename(path:String, position:Int, replacement:String):Array<TextEdit> {
+		indexLeftOutBodies();
 		var context = semanticQuery(path, position),
 			indexedId = context == null ? null : context.symbol,
 			name = symbolAt(path, position),
