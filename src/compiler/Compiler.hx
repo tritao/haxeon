@@ -346,12 +346,17 @@ class Compiler {
 	var cachedCompileEntry:Null<String>;
 	var cachedCompileResult:Null<CompileResult>;
 
+	/** Whether the store this compiler was made with was loaded: one of another identity or version is not (`QueryDatabase.load`). */
+	public var storeLoaded(default, null) = false;
+
 	/** A compiler starts with the compiler intrinsics: lowering emits them and std calls them by name. */
 	/**
 	 * A compiler of the standard library at `stdlib`: the SDK's (`build.HaxeonSdk.stdlib`), or the checkout's for its tools
-	 * and tests. Every program has it, since the built-in types' methods are declared there (ADR 0020).
+	 * and tests. Every program has it, since the built-in types' methods are declared there (ADR 0020). With `stored`, its query
+	 * database starts from that store (ADR 0025), loaded before anything is set or computed, and `storeLoaded` says whether it was.
 	 */
-	public function new(stdlib:String, ?identityState:Bytes, ?ffiConfiguration:FfiConfiguration) {
+	public function new(stdlib:String, ?identityState:Bytes, ?ffiConfiguration:FfiConfiguration,
+			?stored:compiler.query.QueryStore.StoredQueries) {
 		natives = new NativeRegistry(compiler.runtime.CompilerIntrinsics.configuration());
 		if (identityState == null) {
 			moduleId = HlRuntimeIdentity.createModuleId();
@@ -375,6 +380,8 @@ class Compiler {
 				beginRehydration(assembler);
 			}
 		}
+		if (stored != null)
+			storeLoaded = state.queries.load(stored.identity, stored.segments);
 		state.inputs.setOptions(options.key());
 		ffi = new FfiRegistry(projectedFfiModule, removedFfiModule);
 		// In the order a new session registers them (`CompilerSession.prepare`): projections first, so each interface is

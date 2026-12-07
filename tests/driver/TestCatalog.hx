@@ -117,6 +117,7 @@ class TestCatalog {
 		"TypeAwareWalkMain",
 		"QueryEngineMain",
 		"QueryStoreMain",
+		"IrStoreRestartMain",
 		"IrFunctionDigestMain",
 		"WholeNumberMain",
 		"GenericDynamicArgumentMain",

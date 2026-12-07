@@ -302,6 +302,14 @@ or syntax objects. Cold self-compile, for scale: about 20 s, of which the fronte
 | 3.4 | Inliner, verifier, ABI and HashLink kinds | a restarted no-op build lowers no function; warm-versus-fresh mains as build, exit, load, edit, build |
 | 3.5 | Measure the restart on the self-compile and the UI app | the numbers below; then step 4 |
 
+Slice 3.1 as built: the store writes object tables after its kinds and reads them before the memos (`QueryObjectTable`, format
+version 2); `IrFunctionTable` numbers each function once per store and encodes a segment's functions with one identity table;
+`ir-generation` persists with its keys named by symbol name and its values written as function numbers; a `Compiler` made with
+a store (`StoredQueries`) loads it before its first input is set. Versions need no rewriting yet: nothing persisted records
+one until the stage kinds join (3.3). `tests/compiler/IrStoreRestartMain.hx` checks a restart, an edit after one, and a store
+of two segments. On the self-compile a whole store of IR generation is 55 MB, written in 1.36 s and loaded in another process
+in 0.7–0.9 s, every body decoded as it loads.
+
 **Expected.** A restarted self-compile skips the IR stages and lowering, about 7 of 20 s, less the load: decoding every stored
 body costs about 1 s as measured, and IR generation's comparison needs every generation value. Writing a cold store is
 about 87 MB, about 2 s at the measured rate; edit builds append only the objects they made (segment files). Both should run

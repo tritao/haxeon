@@ -59,7 +59,7 @@ class QueryValueCodec<V> {
  */
 class QueryStoreWriter {
 	public static inline final MAGIC = 0x53514851; // "QHQS", little-endian
-	public static inline final VERSION = 1;
+	public static inline final VERSION = 2;
 
 	var body:Bytes = Bytes.alloc(1 << 16);
 	var length = 0;
@@ -96,6 +96,16 @@ class QueryStoreWriter {
 
 	public inline function key(value:StableKey):Void
 		int(nameId(value.toString()));
+
+	/** Bytes a kind or table writes as they are, such as an encoding of its own: their length, then them, padded to four. */
+	public function bytes(value:Bytes):Void {
+		var padded = (value.length + 3) & ~3;
+		int(value.length);
+		ensure(padded);
+		body.blit(length, value, 0, value.length);
+		body.fill(length + value.length, padded - value.length, 0);
+		length += padded;
+	}
 
 	/** Starts a section whose length is written before it once it ends (`endSection`); returns where it starts. */
 	@:allow(compiler.query)
@@ -151,7 +161,7 @@ class QueryStoreWriter {
 
 /** Reads what `QueryStoreWriter` wrote; positions are in the body. */
 class QueryStoreReader {
-	final bytes:Bytes;
+	final source:Bytes;
 	final names:Array<String>;
 	final start:Int;
 	final end:Int;
@@ -162,7 +172,7 @@ class QueryStoreReader {
 	var position:Int;
 
 	function new(bytes:Bytes, names:Array<String>, header:Array<Int>, start:Int, end:Int) {
-		this.bytes = bytes;
+		this.source = bytes;
 		this.names = names;
 		this.header = header;
 		this.start = start;
@@ -202,7 +212,7 @@ class QueryStoreReader {
 	public inline function int():Int {
 		if (position + 4 > end)
 			throw new InternalError("truncated query store");
-		var value = bytes.getInt32(position);
+		var value = source.getInt32(position);
 		position += 4;
 		return value;
 	}
@@ -210,7 +220,7 @@ class QueryStoreReader {
 	public inline function float():Float {
 		if (position + 8 > end)
 			throw new InternalError("truncated query store");
-		var value = bytes.getDouble(position);
+		var value = source.getDouble(position);
 		position += 8;
 		return value;
 	}
@@ -220,6 +230,16 @@ class QueryStoreReader {
 
 	public inline function key():StableKey
 		return StableKey.of(names[nameIndex()]);
+
+	/** Bytes written by `QueryStoreWriter.bytes`, copied out of the store. */
+	public function bytes():Bytes {
+		var size = int();
+		if (size < 0 || position + size > end)
+			throw new InternalError("truncated query store");
+		var value = source.sub(position, size);
+		position += (size + 3) & ~3;
+		return value;
+	}
 
 	inline function nameIndex():Int {
 		var index = int();
@@ -257,4 +277,47 @@ class QueryStoreLoad {
 		var key = kind.loadedRead(QueryRead.key(saved));
 		return key < 0 ? -1 : QueryRead.of(kind.index, key);
 	}
+}
+
+/** A store as a process finds it: what it is a store of and its segments, oldest first, for a new database to load. */
+class StoredQueries {
+	/** What the store is a store of: the compiler build and the configuration (`QueryDatabase.save`). */
+	public final identity:String;
+
+	public final segments:Array<Bytes>;
+
+	public function new(identity:String, segments:Array<Bytes>) {
+		this.identity = identity;
+		this.segments = segments;
+	}
+}
+
+/**
+ * Objects a store writes once however many memos hold them, such as the functions every stage of the IR returns unchanged (ADR
+ * 0025, the step 3 plan's function table). A persisted kind's codec writes such an object as its number in the store, which the
+ * table gives it when a segment first holds it. A segment writes the objects it numbered in a section of its own after its kinds
+ * (`QueryDatabase.save`), and a load reads the section before the segment's memos, so their codecs find the objects by number. An
+ * object keeps its number for the store's later segments: a memo written later refers to an object an earlier segment holds.
+ */
+abstract class QueryObjectTable {
+	public final name:String;
+
+	function new(name:String)
+		this.name = name;
+
+	/** Writes the objects numbered since the last segment. */
+	@:allow(compiler.query)
+	abstract function save(output:QueryStoreWriter):Void;
+
+	/** Reads a segment's objects, numbered after those of the segments before it. */
+	@:allow(compiler.query)
+	abstract function load(input:QueryStoreReader):Void;
+
+	/** Numbers every object afresh, for a store written whole, which replaces the segments before it. */
+	@:allow(compiler.query)
+	abstract function restart():Void;
+
+	/** Ends a load: the objects by number are no longer needed, only the numbers of the objects. */
+	@:allow(compiler.query)
+	abstract function finishLoad():Void;
 }

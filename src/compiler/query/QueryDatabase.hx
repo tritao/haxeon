@@ -56,6 +56,9 @@ class QueryDatabase {
 	@:allow(compiler.query)
 	final kinds:Array<QueryKindBase> = [];
 
+	/** The tables of objects the persisted kinds' values hold, each object written once per store (`QueryObjectTable`). */
+	final tables:Array<compiler.query.QueryStore.QueryObjectTable> = [];
+
 	/**
 	 * The queries being computed or verified, innermost last, `FRAME` Ints each: the query (kind index and key; -1 and -1 for a
 	 * stage's frame), where its reads start in `reads` (-1 for a verification, which records nothing), its stamp, with which it
@@ -81,6 +84,15 @@ class QueryDatabase {
 		kind.register(kinds.length);
 		kinds.push(kind);
 		return kind;
+	}
+
+	/** Adds a table of objects the persisted kinds' codecs write by number. */
+	public function registerTable<T:compiler.query.QueryStore.QueryObjectTable>(table:T):T {
+		for (known in tables)
+			if (known.name == table.name)
+				throw new compiler.core.InternalError("two query object tables are named " + table.name);
+		tables.push(table);
+		return table;
 	}
 
 	/** The value of `kind` at `key`, recorded as a read of the query being computed, if any. */
@@ -177,6 +189,9 @@ class QueryDatabase {
 			persisted = [for (kind in kinds) if (kind.persists()) kind],
 			names = new Map<String, Bool>(),
 			since = whole ? 0 : savedAt;
+		if (whole)
+			for (table in tables)
+				table.restart();
 		output.text(identity);
 		output.int(persisted.length);
 		for (kind in persisted) {
@@ -188,6 +203,12 @@ class QueryDatabase {
 			var start = output.beginSection();
 			kind.save(output, since);
 			output.endSection(start);
+		}
+		// After the kinds: their values number the objects they hold. A load reads the tables before the memos.
+		output.int(tables.length);
+		for (table in tables) {
+			output.text(table.name);
+			table.save(output);
 		}
 		savedAt = revision;
 		return output.finish([revision, inputRevision]);
@@ -242,6 +263,14 @@ class QueryDatabase {
 				}
 				input.seek(start + length);
 			}
+			// A store of this identity was written by a process with these tables: other tables are a broken store.
+			if (input.int() != tables.length)
+				throw new compiler.core.InternalError("a query store segment holds other object tables");
+			for (table in tables) {
+				if (input.text() != table.name)
+					throw new compiler.core.InternalError("a query store segment holds other object tables");
+				table.load(input);
+			}
 			var load = new compiler.query.QueryStore.QueryStoreLoad(bySaved);
 			for (kind in segment)
 				kind.loadMemos(input, load);
@@ -250,6 +279,8 @@ class QueryDatabase {
 		}
 		for (kind in loaded)
 			kind.finishLoad();
+		for (table in tables)
+			table.finishLoad();
 		// A revision of its own, after every one the store's memos were verified at: nothing loaded is current without verifying it.
 		var header = readers[readers.length - 1].header;
 		savedAt = header[0];

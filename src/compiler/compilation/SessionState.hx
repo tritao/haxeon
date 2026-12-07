@@ -427,9 +427,16 @@ class SessionState {
 			purity = new compiler.semantic.ProgramPurity(declarationFacts);
 			inputs = new BuildInputs(queries);
 			var symbolName = (id:Int) -> IrSymbol.at(id).name;
+			// The IR of a typed function is what a store keeps first (ADR 0025, the step 3 plan): after a restart, typing makes each
+			// function's IR again, and the stored function comes back where it is the same, so what was made from it holds.
+			var functions = queries.registerTable(new compiler.ir.codec.IrFunctionTable());
 			var generation = queries.register(new ComputedQueryKind<IrFunction>("ir-generation",
 				IrFunctionStateEquality.same, null,
-				symbolName));
+				symbolName)
+				.persistAs(new compiler.query.QueryStore.QueryKeyIdentity(symbolName, name -> IrSymbol.of(name).id),
+				new compiler.query.QueryStore.QueryValueCodec<IrFunction>((fn,
+				output) -> output.int(functions.numberOf(fn)),
+				input -> functions.loadedAt(input.int()))));
 			irGeneration = generation;
 			irObjects = queries.register(new ComputedQueryKind<KeptObject>("ir-objects", KeptObject.same, null,
 				symbolName));
