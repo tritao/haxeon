@@ -43,7 +43,11 @@ function main():Int {
 	if (Numbers.parseFloat("1.5").unwrap() != 1.5 || Numbers.parseFloat("-.25").unwrap() != -0.25
 		|| Numbers.parseFloat("2.").unwrap() != 2 || Numbers.parseFloat("1e-3").unwrap() != 0.001
 		|| Numbers.parseFloat("Infinity").unwrap() != Math.POSITIVE_INFINITY
-		|| !Math.isNaN(Numbers.parseFloat("nan").unwrap()))
+		|| !Math.isNaN(Numbers.parseFloat("nan").unwrap())
+		|| Numbers.parseFloat("-InFiNiTy").unwrap() != Math.NEGATIVE_INFINITY
+		|| Numbers.parseFloat("+INF").unwrap() != Math.POSITIVE_INFINITY
+		|| !Math.isNaN(Numbers.parseFloat("NaN").unwrap())
+		|| !invalidAt("infx", Numbers.parseFloat("infx"), 0) || !invalidAt("-nan1", Numbers.parseFloat("-nan1"), 1))
 		return 6;
 	if (!Numbers.parseFloat("").match(Err(Empty)) || !invalidAt(".", Numbers.parseFloat("."), 0)
 		|| !invalidAt("1e", Numbers.parseFloat("1e"), 1)
@@ -54,6 +58,10 @@ function main():Int {
 	if (!invalidAt("é1", Numbers.parseInt("é1"), 0) || !invalidAt("1😀", Numbers.parseInt("1😀"), 1)
 		|| !invalidAt("😀.5é", Numbers.parseFloat("😀.5é"), 0) || !invalidAt("1.5é", Numbers.parseFloat("1.5é"), 3))
 		return 107;
+	#if !wasm
+	if (!parsesInPlace(["12345", "-80000000", "+7fffffff", "ff"], ["12345", "1.5e-3", "-.25", "Infinity", "nan"]))
+		return 108;
+	#end
 
 	if (Numbers.fixed(2.5, 0) != "3" || Numbers.fixed(3.14159, 2) != "3.14" || Numbers.fixed(-1.5, 1) != "-1.5"
 		|| Numbers.fixed(0.5, 3) != "0.500" || Numbers.fixed(-0.001, 2) != "0.00"
@@ -73,3 +81,19 @@ function invalidAt<T>(text:String, result:Result<T, ParseError>, column:Int):Boo
 		case Err(Invalid(at)): text.slice(text.startIndex(), at).codePointCount() == column;
 		default: false;
 	};
+
+/**
+ * Whether parsing `ints` in base 16 and `floats` allocates nothing: a parse reads its text in place. Only numbers: an error
+ * allocates when the program boxes `ParseError`, as `unwrap` makes it do.
+ */
+function parsesInPlace(ints:Array<String>, floats:Array<String>):Bool {
+	std.memory.Collector.startCensus(0);
+	var before = std.memory.Collector.allocatedBytes(), sum = 0.0;
+	for (index in 0...ints.length)
+		sum += Numbers.parseInt(ints[index], 16).unwrapOr(0);
+	for (index in 0...floats.length)
+		sum += Numbers.parseFloat(floats[index]).unwrapOr(0);
+	var allocated = std.memory.Collector.allocatedBytes() - before;
+	std.memory.Collector.stopCensus();
+	return allocated == 0 && sum != 0;
+}
