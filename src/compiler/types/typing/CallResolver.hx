@@ -3721,11 +3721,6 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	}
 
 	/**
-	 * Whether `element` has a natural default (ADR 0030): zero for a number, false for a Bool, null for a nullable type or
-	 * Dynamic, and an abstract's representation's unless it is an enum abstract, whose zero may be no case. Strings, objects,
-	 * structs, enums, functions, maps and type parameters have none.
-	 */
-	/**
 	 * `new Array<T>(length)` with a length that may not be 0 makes `length` elements, each the element type's natural default:
 	 * an error (E1035) where the type has none, as `resize(length)` is.
 	 */
@@ -3738,6 +3733,11 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 					+ 'start from [] and push, or use Array<Null<T>> for slots filled later', span);
 		});
 
+	/**
+	 * Whether `element` has a natural default (ADR 0030): zero for a number, false for a Bool, null for a nullable type or
+	 * Dynamic, and an abstract's representation's unless it is an enum abstract, whose zero may be no case. Strings, objects,
+	 * structs, enums, functions, maps and type parameters have none.
+	 */
 	function hasNaturalDefault(element:CompilerType):Bool
 		return switch element {
 			case TInt | TInt64 | TFloat | TBool | TNativeScalar(_) | TNullable(_) | TDynamic: true;
