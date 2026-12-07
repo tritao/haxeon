@@ -180,10 +180,15 @@ class ProgramUnits {
 		var marker = new ProgramUnits(build, last);
 		marker.markRoots();
 		var facts = marker.facts;
-		facts.forEachOpenWrite((id, _) -> {
+		// A record written in this build that gained a `Unit` read is followed though the last mark has its unit.
+		facts.forEachOpenWrite((id, before) -> {
 			var record = facts.unitRecord(id);
-			if (record != null && marker.inBuild.exists(record.module))
+			if (record == null || !marker.inBuild.exists(record.module))
+				return;
+			if (!last.hasId(id))
 				marker.markIfRoot(facts.name(id), marker.modules.get(record.module));
+			else if (gainedUnitRead(facts, cast before, record))
+				marker.live(facts.name(id), marker.modules.get(record.module), true);
 		});
 		var owners = build.currentSpecializedOwners;
 		if ([for (owner in owners.keys()) if (last.specializedOwners.indexOf(owner) < 0) owner].length > 0)
@@ -200,7 +205,7 @@ class ProgramUnits {
 
 	/**
 	 * Whether the build can have taken out a unit of the last mark: the program reaches less, a module left the build, a specialized
-	 * owner or a set-up unit is gone, a unit of the mark is stale or lost its record, a record lost a `Unit` read, or a function
+	 * owner is gone, a set-up unit that is no root by itself is no longer asked for, a unit of the mark is stale or lost its record, a record lost a `Unit` read, or a function
 	 * typed again no longer made something of the mark it made before. A unit without a fact counts when something was made for it.
 	 */
 	static function lost(build:ProgramUnitsBuild, last:ProgramUnitsMark):Bool {
@@ -213,13 +218,19 @@ class ProgramUnits {
 		for (owner in last.specializedOwners)
 			if (!build.currentSpecializedOwners.exists(owner))
 				return true;
-		var setUp = build.setUp;
-		for (name in last.setUp)
-			if (setUp == null || !setUp.exists(name))
-				return true;
 		var facts = build.session.declarationFacts,
 			modules = build.session.modules,
 			typedByName = build.typedByName;
+		// The set-up asks for what it computes again: a build that keeps a field's inferred type asks for its initializer no more,
+		// which is a root all the same.
+		var setUp = build.setUp;
+		for (name in last.setUp)
+			if (setUp == null || !setUp.exists(name)) {
+				var record = facts.unitRecord(facts.existing(FactAspect.Unit, name));
+				if (record == null || !built.exists(record.module) && last.joined.indexOf(record.module) < 0
+					|| !root(build, name, modules.get(record.module)))
+					return true;
+			}
 		function counts(name:String, state:Null<ModuleState>):Bool {
 			var id = facts.existing(FactAspect.Unit, name);
 			if (id >= 0)
@@ -273,6 +284,32 @@ class ProgramUnits {
 		return false;
 	}
 
+	/** Whether record `now` reads a `Unit` fact record `was` did not; any, when there was none. */
+	static function gainedUnitRead(facts:compiler.semantic.DeclarationFacts,
+			was:Null<compiler.semantic.DeclarationFacts.UnitReads>,
+			now:compiler.semantic.DeclarationFacts.UnitReads):Bool {
+		if (was == null)
+			return true;
+		var before = was.reads, after = now.reads;
+		if (before == after)
+			return false;
+		if (before.length == after.length) {
+			var same = true;
+			for (index in 0...after.length)
+				if (before[index] != after[index]) {
+					same = false;
+					break;
+				}
+			if (same)
+				return false;
+		}
+		var known:Map<Int, Bool> = [for (fact in before) fact => true];
+		for (fact in after)
+			if (!known.exists(fact) && facts.aspect(fact) == FactAspect.Unit)
+				return true;
+		return false;
+	}
+
 	/** `--check-reuse`: the extended mark is the one marking afresh finds. */
 	static function compare(build:ProgramUnitsBuild, kept:ProgramUnitsMark, fresh:ProgramUnitsMark):Void {
 		var differences = kept.differences(fresh);
@@ -293,7 +330,10 @@ class ProgramUnits {
 			[for (owner in build.currentSpecializedOwners.keys()) owner],
 			setUp == null ? [] : [for (name in setUp.keys()) name]);
 	}
-	/** The roots every build has: what it typed, what the set-up asks for, and the specialized owners the program has. */
+	/**
+	 * The roots every build has: what it typed, what the set-up asks for, and the specialized owners the program has. A unit typed
+	 * again whose record changed is a write of the build, which `extended` follows again.
+	 */
 	function markRoots():Void {
 		for (name in build.typedByName.keys())
 			live(name, null);
@@ -305,26 +345,38 @@ class ProgramUnits {
 			live(owner, null);
 	}
 
-	/** Marks unit `name`, whose record `state` holds, when it is a root: no generated function, or a member of a current owner. */
-	function markIfRoot(name:String, state:Null<ModuleState>):Void {
-		var fn = state == null ? null : state.typedFunctions.get(name);
-		if (fn == null) {
-			if (!compiler.semantic.GeneratedNames.isOwnerSpecialization(name)
-				|| build.currentSpecializedOwners.exists(name))
-				live(name, state);
-		} else if (fn.origin == null && !ModuleFunctionEdges.shared(fn) && build.owners.exists(name)
-			|| fn.physicalOwner != null && build.currentSpecializedOwners.exists(fn.physicalOwner))
+	/** Marks unit `name`, whose record `state` holds, when it is a root (`root`). */
+	function markIfRoot(name:String, state:Null<ModuleState>):Void
+		if (root(build, name, state))
 			live(name, state);
+
+	/**
+	 * Whether unit `name`, whose record `state` holds in a module of the build, is a root whatever asks for it: a field's
+	 * initializer, a current specialized owner, a function the module holds that is no generated one, or a member of a current
+	 * owner. A function the module does not hold is not the program's (a body typed only for its errors, or not reached), though
+	 * its record stays.
+	 */
+	static function root(build:ProgramUnitsBuild, name:String, state:Null<ModuleState>):Bool {
+		var fn = state == null ? null : state.typedFunctions.get(name);
+		if (fn == null)
+			return compiler.semantic.GeneratedNames.isOwnerSpecialization(name) ? build.currentSpecializedOwners
+				.exists(name) : compiler.semantic.InitializerUnit.ownerClass(name) != null;
+		return fn.origin == null && !ModuleFunctionEdges.shared(fn) && build.owners.exists(name)
+			|| fn.physicalOwner != null && build.currentSpecializedOwners.exists(fn.physicalOwner);
 	}
 
-	function live(name:String, holder:Null<ModuleState>):Void {
+	/**
+	 * Marks unit `name`, held by `holder` when known, and follows its edges, unless this marking has it or it is stale. A unit the last
+	 * mark has is followed only `again`, when its record may have changed.
+	 */
+	function live(name:String, holder:Null<ModuleState>, again = false):Void {
 		if (visited.exists(name) || build.invalidated.exists(name) && !build.typedByName.exists(name))
 			return;
 		var id = facts.existing(FactAspect.Unit, name);
-		if (id >= 0 && last != null && last.hasId(id))
+		if (!again && id >= 0 && last != null && last.hasId(id))
 			return;
 		visited.set(name, true);
-		if (id >= 0)
+		if (id >= 0 && (last == null || !last.hasId(id)))
 			added.push(id);
 		if (holder != null)
 			holderHints.set(name, holder);

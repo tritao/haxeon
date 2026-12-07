@@ -40,10 +40,11 @@ sweep's mark has them (`unreachedBodies`).
 
 **Roots:**
 - what the walk reaches;
-- the project's declarations;
-- static initializers;
-- the members of current specialized owners;
+- the functions the build's modules hold that are not generated, and field initializers;
+- the current specialized owners and their members;
 - the units the program's set-up asks for outside every unit (`DeclarationReads.programUnits`).
+
+A function its module does not hold is no root, though its record stays: a body typed only for its errors, or not reached.
 
 **Edges.** A marked unit marks:
 - what its record read of `Unit` facts: the specializations and helpers its typing asked for, including those asked for while
@@ -68,13 +69,15 @@ replaces them. It must cost no more on a build that cannot lose a unit, and noth
   changed, or a changed body names less than its last scan found;
 - a unit's record lost a `Unit` read;
 - a unit was removed or invalidated;
-- a specialized owner left the program.
-
+- a specialized owner left the program;
 - a function of the last mark typed again no longer made something it made before;
-- a module left the build, or a unit the program's set-up asked for is no longer asked for.
+- a module left the build;
+- a unit the program's set-up asked for is no longer asked for and is no root by itself. A build that keeps a field's inferred
+  type asks for its initializer no more, and the initializer is a root all the same.
 
 Otherwise the last mark stands, with what the build typed, the records it wrote and the specialized owners it gained marked from:
-adding edges cannot unmark anything. `--check-reuse` marks afresh on every build and compares. The mark is a value of the session
+adding edges cannot unmark anything. A unit whose record the build wrote with a `Unit` read it did not have is followed though the
+last mark has it. `--check-reuse` marks afresh on every build and compares. The mark is a value of the session
 state, replaced by each build that prunes, so a build that is not taken leaves the last one.
 
 ## Steps

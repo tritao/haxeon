@@ -1266,9 +1266,9 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * unit: when what the helper read changes, the code is typed again and asks for it again, as a fresh build does.
 	 */
 	public function requestHelper(request:HelperRequests.HelperRequest):Bool {
-		var unit = HelperRequests.unitOf(request);
-		if (unit != null)
-			readUnit(unit);
+		var unit = HelperRequests.unitOf(request), recorder = reads();
+		if (unit != null && recorder != null)
+			recorder.askHelper(unit);
 		return output.requests.add(request);
 	}
 

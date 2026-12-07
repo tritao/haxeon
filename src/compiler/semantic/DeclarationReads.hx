@@ -4,7 +4,7 @@ import compiler.semantic.DeclarationFacts.FactAspect;
 
 /**
  * Records the facts the unit being typed reads (`DeclarationFacts`), each in a recording frame of the facts' query database: the
- * typer's lookups call `read` or `record`. Reads made outside any unit (the program's set-up) record only the units they ask
+ * typer's lookups call `read` or `record`. Reads made outside any unit (the program's set-up) record only the helpers it asks
  * for (`programUnits`). A unit typed inside another (a shared unit, a declaration typed on demand) records its own reads in a
  * frame of its own, and the unit that needed it reads it as a `Unit` fact.
  */
@@ -27,8 +27,8 @@ class DeclarationReads {
 	public final checkOnly:Map<String, Bool> = [];
 
 	/**
-	 * The units the program itself asked for, outside every unit: a helper a typed class's field or a native's signature can
-	 * expose through reflection (`ProgramTyper`). Each build asks for them again, so they are what the program uses whatever code
+	 * The helpers the program itself asked for, outside every unit: one a typed class's field or a native's signature can expose
+	 * through reflection (`ProgramTyper`). Each build asks for them again, so they are what the program uses whatever code
 	 * is reached (`FrontendCompilation.unreachedBodies`).
 	 */
 	public final programUnits:Map<String, Bool> = [];
@@ -70,15 +70,22 @@ class DeclarationReads {
 		if (recordingUnits.length > 0)
 			database.record(facts, id);
 
-	/** Records that the unit being typed read `aspect` of `name`; a unit's own result is no read of it. */
+	/**
+	 * Records that the unit being typed read `aspect` of `name`; a unit's own result is no read of it. Outside every unit it records
+	 * nothing: what the set-up reads there it computes once and keeps, so a later build reads it no more (`askHelper`).
+	 */
 	public function read(aspect:FactAspect, name:String):Void {
 		var depth = recordingUnits.length;
-		if (depth == 0) {
-			if (aspect == FactAspect.Unit)
-				programUnits.set(name, true);
-		} else if (aspect != FactAspect.Unit ? !unitsOnly : name != recordingUnits[depth - 1])
+		if (depth > 0 && (aspect != FactAspect.Unit ? !unitsOnly : name != recordingUnits[depth - 1]))
 			record(facts.id(aspect, name));
 	}
+
+	/** Records that the code being typed asked for helper `unit`: a read of it in a unit, else one of the `programUnits`. */
+	public function askHelper(unit:String):Void
+		if (recordingUnits.length > 0)
+			read(FactAspect.Unit, unit);
+		else
+			programUnits.set(unit, true);
 
 	/** Records that the unit being typed read `aspect` of member `member` of `owner`, a fact of its own: a signature, a body. */
 	public function readMember(aspect:FactAspect, owner:String, member:String):Void
