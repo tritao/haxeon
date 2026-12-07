@@ -101,10 +101,9 @@ class CompileOptions {
 	public final checkIrBody:Bool;
 
 	/**
-	 * Collect at the ends of the compile's phases once enough was allocated since the last collection (`PhaseCollections`), so
-	 * the peak is the live data at a boundary plus a phase's allocation, not wherever the byte trigger happens to fire. On by
-	 * default for a compile that keeps no session; a session's process keeps the byte trigger alone. Changes no output, so `key`
-	 * leaves it out.
+	 * Collect at the end of each of the compile's phases (`PhaseCollections`), so the peak is the live data at a boundary plus a
+	 * phase's allocation, not wherever the byte trigger happens to fire. On by default for a compile that keeps no session; a
+	 * session's process keeps the byte trigger alone. Changes no output, so `key` leaves it out.
 	 */
 	public final phaseCollections:Bool;
 

@@ -1,19 +1,19 @@
 package compiler.core;
 
 /**
- * Collections at the ends of a compile's phases. At the end of a phase its data is
- * dead and the live set is smallest, so a collection there frees the most; the byte trigger stays as the safety net for
- * large inputs. A boundary collects only once half a trigger was allocated since the last collection, so collections stay
- * at least half a trigger apart.
+ * Collections at the ends of a compile's phases. At the end of a phase its data is dead and the live set is smallest, so a
+ * collection there is cheap and frees the most; the byte trigger stays as the safety net within a phase. Every boundary
+ * collects: a threshold on the bytes allocated since the last collection would make the peak depend on where the counter
+ * stands, so that allocating less could skip a collection and raise it.
  */
 class PhaseCollections {
-	/** Ends phase `name`: collects when `enabled` (`CompileOptions.phaseCollections`) and enough was allocated since the last collection. */
+	/** Ends phase `name`: collects when `enabled` (`CompileOptions.phaseCollections`). */
 	public static function end(name:String, enabled:Bool):Void {
 		// The boundary's mark: a census there (`HAXEON_PEAK_CENSUS=ir-end`) is the phase's live data, which the performance guard gates.
 		if (PeakProbe.on())
 			PeakProbe.mark(name + "-end");
 		#if hl
-		if (!enabled || allocatedSinceCollection() * 2 < triggerBytes())
+		if (!enabled)
 			return;
 		collect();
 		if (PeakProbe.on())
@@ -22,12 +22,6 @@ class PhaseCollections {
 	}
 
 	#if hl
-	@:hlNative("std", "gc_allocated_since_collection") static function allocatedSinceCollection():Float
-		return 0;
-
-	@:hlNative("std", "gc_trigger_bytes") static function triggerBytes():Float
-		return 0;
-
 	@:hlNative("std", "gc_major") static function collect():Void {}
 	#end
 }

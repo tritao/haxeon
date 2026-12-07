@@ -69,9 +69,10 @@ freed. Allocating less is always right; the schedule must be deliberate.
 The path, each step useful alone:
 
 1. **Collections at phase boundaries.** At the end of a phase its data is dead and the live set is smallest, so a
-   collection there is cheapest and frees the most. A one-shot compile collects at a boundary when enough was allocated
-   since the last collection (not more often than the trigger would), the byte trigger stays as a safety net for large
-   inputs, and the peak becomes predictable: live data at a boundary plus the largest phase's allocation.
+   collection there is cheapest and frees the most. A one-shot compile collects at every boundary, the byte trigger stays
+   as a safety net within a phase, and the peak becomes predictable: live data at a boundary plus the largest phase's
+   allocation. A boundary does not ask how much was allocated since the last collection: with that threshold, allocating
+   less skipped the collection after the IR pipeline and raised the peak by the backend's garbage.
 2. **Ownership by lifetime.** Each phase owns its data and drops it when it ends; the one-shot special cases fold into
    that (`TODO.md`).
 3. **Flat structures in native arenas per phase** (the token table, IR columns, HL output): each replaces part of a
