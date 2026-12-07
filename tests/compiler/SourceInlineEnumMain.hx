@@ -113,7 +113,10 @@ class SourceInlineEnumMain {
 			}
 	}
 
-	/** Concrete `Result` instances are inline values: returning, storing and matching them allocates nothing (ADR 0022). */
+	/**
+	 * Concrete `Result` instances and their error are inline values: returning, storing, matching and printing them allocates
+	 * nothing (ADR 0022).
+	 */
 	static function checkGenericInstances(target:String, inlining:Bool):Void {
 		var compiler = new Compiler("stdlib");
 		compiler.configure("generic-enum-" + target + inlining, "generic-enum", BackendTargets.defines(target));
@@ -121,14 +124,15 @@ class SourceInlineEnumMain {
 		compiler.livePatching = false;
 		compiler.update("Main.hx", sys.io.File.getContent("tests/programs/source-inline-generic-enum.hx"));
 		var compiled = compiler.compile("Main"), instances = 0;
+		// The program prints a Result and its error, and unwraps one: printing an enum puts neither in Dynamic.
 		for (declaration in compiled.ir.enums)
-			if (StringTools.startsWith(declaration.name,
-				"std.Result" + EnumRuntimeType.SEPARATOR)) {
+			if (declaration.name == "Failure"
+				|| StringTools.startsWith(declaration.name, "std.Result" + EnumRuntimeType.SEPARATOR)) {
 				if (declaration.inlineStorage == null)
-					throw 'Result instance ${declaration.name} stayed boxed on $target inline=$inlining';
+					throw '${declaration.name} stayed boxed on $target inline=$inlining';
 				instances++;
 			}
-		if (instances < 3)
+		if (instances < 4)
 			throw 'Missing Result instances on $target inline=$inlining';
 		var root = Sys.getEnv("TMPDIR");
 		if (root == null || root == "") root = "/tmp";

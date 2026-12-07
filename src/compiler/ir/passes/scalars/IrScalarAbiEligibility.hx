@@ -17,6 +17,7 @@ class IrScalarAbiEligibility {
 			case Provider(_, operation):
 				switch IrProviders.base(operation) {
 					case ProviderOperation.Equals, ProviderOperation.ReflectEquals, ProviderOperation.Hash,
+						ProviderOperation.EnumText,
 						ProviderOperation.InlineEnumHelper,
 						ProviderOperation.TypedDispatchEntry, ProviderOperation.InterfaceUnbox,
 						ProviderOperation.MethodReference,

@@ -54,6 +54,7 @@ enum HelperRequest {
 	JsonCodecHelper(name:String, request:WireCodecRequest);
 	ValueEqualityHelper(name:String, request:EqualityRequest);
 	EnumEqualityHelper(name:String, request:EqualityRequest);
+	EnumTextHelper(name:String, request:EqualityRequest);
 	EnumMethodHelper(name:String, request:EnumMethodRequest);
 	EnumInterfaceAdapterHelper(name:String, request:EnumInterfaceAdapterRequest);
 	HashHelper(name:String, request:EqualityRequest);
@@ -77,6 +78,9 @@ class HelperRequests {
 
 	/** Static Type.enumEq comparisons use enum tags and payloads without declaring enum value conformance. */
 	public final enumEqualities:Map<String, EqualityRequest> = [];
+
+	/** The text of enum values whose enum is known, for string conversion (`EnumTextGenerator`). */
+	public final enumTexts:Map<String, EqualityRequest> = [];
 
 	/** Concrete enum interface methods requested by statically dispatched calls. */
 	public final enumMethods:Map<String, EnumMethodRequest> = [];
@@ -108,7 +112,8 @@ class HelperRequests {
 	 */
 	public static function unitOf(request:HelperRequest):Null<String>
 		return switch request {
-			case ValueEqualityHelper(name, _), EnumEqualityHelper(name, _), HashHelper(name, _),
+			case ValueEqualityHelper(name, _), EnumEqualityHelper(name, _), EnumTextHelper(name, _),
+				HashHelper(name, _),
 				CompareHelper(name, _): name;
 			case EnumMethodHelper(name, _), FlagsHelper(name, _), RawEnumHelper(name, _): name;
 			case DynamicStructureHelper(name, _): name;
@@ -127,6 +132,7 @@ class HelperRequests {
 			case JsonCodecHelper(name, value): addTo(jsonCodecs, name, value);
 			case ValueEqualityHelper(name, value): addTo(valueEqualities, name, value);
 			case EnumEqualityHelper(name, value): addTo(enumEqualities, name, value);
+			case EnumTextHelper(name, value): addTo(enumTexts, name, value);
 			case EnumMethodHelper(name, value): addTo(enumMethods, name, value);
 			case EnumInterfaceAdapterHelper(name, value): addTo(enumInterfaceAdapters, name, value);
 			case HashHelper(name, value): addTo(hashes, name, value);

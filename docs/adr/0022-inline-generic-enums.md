@@ -4,7 +4,8 @@ Date: 2026-12-03
 
 ## Status
 
-Accepted. Steps 1 and 2 of the order are implemented, and step 3 for class and interface calls. It decides blocker E8 of
+Accepted. Steps 1 and 2 of the order are implemented, and of step 3 class and interface calls and string conversion. It
+decides blocker E8 of
 [STRUCTS.md](../design/STRUCTS.md#source-inline-enum-activation-remaining-blockers), which is stage 7 of the
 [error model](../design/ERROR_MODEL.md#stages).
 
@@ -92,7 +93,9 @@ a syntax: the same result comes from returning `Result` by value.
   rules.
 - Code size grows with the number of concrete instances that are specialized; shared helpers for identical layouts bound
   it, and the perf guard measures it.
-- A `Result` crossing `Dynamic` or reflection still allocates its box there, as any inline enum does.
+- A `Result` crossing `Dynamic` or reflection still allocates its box there, as any inline enum does. Converting one to a
+  String is no such crossing: an enum whose enum is known prints through a helper of its type (`EnumTextGenerator`), with
+  the text the runtime gives it, so interpolating an error, or `unwrap`, which does, keeps the enum inline.
 
 ## Considered
 

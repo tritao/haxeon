@@ -17,6 +17,8 @@ import compiler.types.analysis.Scope;
  *   types for the runtime to print them;
  * - an enum abstract that names its values (a raw-value enum, `Flags`) prints its name, and a nullable one `null`;
  * - a String, or an abstract that converts to one, is itself;
+ * - an enum value whose enum is known, and that declares no `toString()` or is converted through a type parameter, prints
+ *   as the runtime prints it, through a helper of its type (`EnumTextGenerator`), so printing it does not put it in `Dynamic`;
  * - Float and Dynamic values go through `runtime.ValueText.of`, and everything else through the runtime's boxed
  *   conversion.
  */
@@ -117,6 +119,8 @@ class StringConversion {
 		var named = name(session, value);
 		if (named != null)
 			return named;
+		if (EnumTextGenerator.prints(session, value.type))
+			return EnumTextGenerator.call(session, value);
 		if (isStringConvertible(session, value.type))
 			return bodyTyper.coerce(value, TString, "string conversion", DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
 		switch value.type {

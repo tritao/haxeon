@@ -116,6 +116,15 @@ class ResultCensus {
 			+ counters[odd].last(-1).unwrapOr(7) - 7;
 	}
 
+	/** Text of a Result and of its error, and a value `unwrap` takes: printing one keeps neither out of the inline values. */
+	public static function described():String {
+		var failed = checked(103), failure = switch failed {
+			case Ok(_): Negative;
+			case Err(failure): failure;
+		};
+		return '$failed $failure ${checked(7).unwrap()}';
+	}
+
 	@:expose public static function perform(count:Int):Int {
 		var sum = 0;
 		for (index in 0...count) {
@@ -160,7 +169,8 @@ class ResultCensus {
 }
 
 function main():Int {
-	if (!ResultCensus.arrays() || ResultCensus.perform(8) != 336)
+	if (!ResultCensus.arrays() || ResultCensus.perform(8) != 336
+		|| ResultCensus.described() != "Err(TooLarge(3)) TooLarge(3) 7")
 		return 1;
 	#if !wasm
 	for (count in [8, 1024]) {

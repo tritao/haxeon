@@ -47,6 +47,7 @@ enum abstract ProviderOperation(String) to String {
 	var RawEnum = "raw-enum";
 	var Flags = "flags";
 	var StructureString = "structure-string";
+	var EnumText = "enum-text";
 }
 
 /** Operations on the names of provider operations (kept out of the enum abstract: the compiler's own front end reads these sources). */
@@ -63,6 +64,7 @@ class ProviderOperations {
 			|| base == ProviderOperation.ReflectParameters
 			|| base == ProviderOperation.CustomMethod
 			|| base == ProviderOperation.Hash
+			|| base == ProviderOperation.EnumText
 			|| base == ProviderOperation.Compare
 			|| base == ProviderOperation.Wire
 			|| base == ProviderOperation.Json

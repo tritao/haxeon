@@ -59,7 +59,8 @@ function main():Int {
 		|| !invalidAt("😀.5é", Numbers.parseFloat("😀.5é"), 0) || !invalidAt("1.5é", Numbers.parseFloat("1.5é"), 3))
 		return 107;
 	#if !wasm
-	if (!parsesInPlace(["12345", "-80000000", "+7fffffff", "ff"], ["12345", "1.5e-3", "-.25", "Infinity", "nan"]))
+	if (!parsesInPlace(["12345", "-80000000", "+7fffffff", "ff", "", "-", "12g", "80000000"],
+		["12345", "1.5e-3", "-.25", "Infinity", "nan", "", ".", "1e", "2.5px", "1e400"]))
 		return 108;
 	#end
 
@@ -83,8 +84,8 @@ function invalidAt<T>(text:String, result:Result<T, ParseError>, column:Int):Boo
 	};
 
 /**
- * Whether parsing `ints` in base 16 and `floats` allocates nothing: a parse reads its text in place. Only numbers: an error
- * allocates when the program boxes `ParseError`, as `unwrap` makes it do.
+ * Whether parsing `ints` in base 16 and `floats`, numbers and not, allocates nothing: a parse reads its text in place, and its
+ * error is an inline value, though this program unwraps results, which prints their errors.
  */
 function parsesInPlace(ints:Array<String>, floats:Array<String>):Bool {
 	std.memory.Collector.startCensus(0);

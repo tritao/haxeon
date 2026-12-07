@@ -562,6 +562,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		// Generated bodies can request owners, closures, paths and further helpers. Complete
 		// them together; a helper is not finished merely because its own request map is stable.
 		var equalities:Map<String, TypedFunction> = [],
+			enumTexts:Map<String, TypedFunction> = [],
 			hashes:Map<String, TypedFunction> = [],
 			compares:Map<String, TypedFunction> = [],
 			enumMethods:Map<String, TypedFunction> = [],
@@ -577,12 +578,32 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				+ session.enumRepresentations.count();
 		var reached = new ReachedBodies(program, declaresFunction, session.classDecls);
 		function generatedNow():Array<Map<String, TypedFunction>>
-			return [flagMethods, rawMethods, codecs, hashes, compares, equalities, enumMethods, dynamicStructures];
+			return [
+				flagMethods,
+				rawMethods,
+				codecs,
+				hashes,
+				compares,
+				equalities,
+				enumTexts,
+				enumMethods,
+				dynamicStructures
+			];
 		while (true) {
 			drainRuntimeTypes();
 			reflectNewClasses();
 			typeReachedBodies(reached, program, typedClasses, typedFunctions,
-				[flagMethods, rawMethods, codecs, hashes, compares, equalities, enumMethods, dynamicStructures],
+				[
+					flagMethods,
+					rawMethods,
+					codecs,
+					hashes,
+					compares,
+					equalities,
+					enumTexts,
+					enumMethods,
+					dynamicStructures
+				],
 				enumAdapters);
 			drainRuntimeTypes();
 			var before = requestCount();
@@ -615,6 +636,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			for (equality in EnumEqualityGenerator.generate(session, bodyTyper)) {
 				equalities.set(equality.name, equality);
 				assembler.registerProgramTypes([equality], [], [], [], []);
+			}
+			for (text in EnumTextGenerator.generate(session)) {
+				enumTexts.set(text.name, text);
+				assembler.registerProgramTypes([text], [], [], [], []);
 			}
 			for (method in EnumConformanceMethods.generate(session, bodyTyper)) {
 				enumMethods.set(method.name, method);
@@ -671,6 +696,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		equalityNames.sort(Reflect.compare);
 		for (name in equalityNames)
 			typedFunctions.push(equalities.get(name));
+		var textNames = [for (name in enumTexts.keys()) name];
+		textNames.sort(Reflect.compare);
+		for (name in textNames)
+			typedFunctions.push(enumTexts.get(name));
 		var copyNames = [for (name in dynamicStructures.keys()) name];
 		copyNames.sort(Reflect.compare);
 		for (name in copyNames)
