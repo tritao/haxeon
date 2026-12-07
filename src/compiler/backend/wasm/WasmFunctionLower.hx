@@ -2468,10 +2468,8 @@ class WasmFunctionLower {
 			var index = state.slotByValue.get(valueId);
 			if (index == null) continue;
 			body.push(LocalGet(state.frame));
-			body.push(I32Const(WasmLayout.ROOT_VALUES_OFFSET + denseIndex * 4));
-			body.push(I32Add);
 			body.push(LocalGet(state.slots[index]));
-			body.push(I32Store(0));
+			body.push(I32Store(WasmLayout.ROOT_VALUES_OFFSET + denseIndex * 4));
 		}
 	}
 

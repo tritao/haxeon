@@ -225,10 +225,8 @@ class WasmLinearGc {
 	static function appendRuntimeRootSnapshot(body:Array<WasmInstruction>, frame:Int, slots:Array<Int>):Void {
 		for (index in 0...slots.length) {
 			body.push(LocalGet(frame));
-			body.push(I32Const(WasmLayout.ROOT_VALUES_OFFSET + index * 4));
-			body.push(I32Add);
 			body.push(LocalGet(slots[index]));
-			body.push(I32Store(0));
+			body.push(I32Store(WasmLayout.ROOT_VALUES_OFFSET + index * 4));
 		}
 	}
 
