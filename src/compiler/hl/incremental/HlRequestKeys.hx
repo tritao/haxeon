@@ -70,6 +70,8 @@ class HlRequestKeys {
 		var known = type < typeKeys.length ? typeKeys[type] : null;
 		if (known == null) {
 			known = HlSymbolTable.typeKey(IrTypeIds.type(type));
+			if (type >= typeKeys.length)
+				typeKeys.resize(type + 1);
 			typeKeys[type] = known;
 		}
 		return known;

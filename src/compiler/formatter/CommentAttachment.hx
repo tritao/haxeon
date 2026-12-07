@@ -19,6 +19,7 @@ class CommentAttachmentTools {
 		var result:CommentAttachments = [],
 			previousSyntax:Null<Int> = null,
 			nextSyntax:Array<Null<Int>> = [];
+		nextSyntax.resize(tokens.length);
 		var next:Null<Int> = null, index = tokens.length - 1;
 		while (index >= 0) {
 			nextSyntax[index] = next;

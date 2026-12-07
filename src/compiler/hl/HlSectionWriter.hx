@@ -406,6 +406,7 @@ class HlSectionWriter {
 	function placeTypes(from:Int, section:String->Int, cache:HlSectionCache, modules:Map<String, Int>,
 			declarations:DeclarationOwners):Void {
 		var types = code.types;
+		typeHomes.resize(types.length);
 		for (index in from...types.length)
 			typeHomes[index] = switch types[index] {
 				case Object(name, _, _, _, _, _, _) | Structure(name, _, _, _, _):
@@ -429,6 +430,7 @@ class HlSectionWriter {
 	 */
 	function placeGlobals(types:Int, globals:Int, section:String->Int, cache:HlSectionCache, modules:Map<String, Int>,
 			declarations:DeclarationOwners):Void {
+		globalHomes.resize(code.globals.length);
 		for (global in globals...code.globals.length)
 			globalHomes[global] = constantOfGlobal[global] >= 0 ? CONSTANT : UNPLACED;
 		function owner(global:Int, type:Int):Void {

@@ -235,7 +235,9 @@ class HlRegisterAllocation {
 				mapping[register] = types.length;
 				types.push(registerTypes[register]);
 			}
+		// `freeAt` runs beside `types`; the argument and pinned registers' slots are never shared, so nothing reads theirs.
 		freeAt.resize(0);
+		freeAt.resize(types.length);
 		for (type in typesWithSlots) {
 			var slots = slotsByType.get(type);
 			if (slots != null)
@@ -258,7 +260,7 @@ class HlRegisterAllocation {
 			if (chosen < 0) {
 				chosen = types.length;
 				types.push(type);
-				freeAt[chosen] = -1;
+				freeAt.push(-1);
 				slots.push(chosen);
 			}
 			freeAt[chosen] = last[register];

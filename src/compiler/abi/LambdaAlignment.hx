@@ -236,7 +236,10 @@ class LambdaAlignment {
 				members = [];
 				result.set(group, members);
 			}
-			members[PositionalName.ordinal(name)] = fingerprint;
+			var ordinal = PositionalName.ordinal(name);
+			if (ordinal >= members.length)
+				members.resize(ordinal + 1);
+			members[ordinal] = fingerprint;
 		}
 		return result;
 	}

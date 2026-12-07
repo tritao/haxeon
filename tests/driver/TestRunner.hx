@@ -528,9 +528,10 @@ class TestRunner {
 		if (pipelines.length == 0)
 			return 0;
 		var workerCount = Std.int(Math.max(1, Math.min(jobs, pipelines.length))),
-			results:Array<ProgramResult> = [],
+			results:Array<Null<ProgramResult>> = [],
 			active:Array<ActivePipeline> = [],
 			next = 0;
+		results.resize(pipelines.length);
 		while (next < pipelines.length || active.length > 0) {
 			while (next < pipelines.length && active.length < workerCount) {
 				var pipeline = pipelines[next];
@@ -561,8 +562,12 @@ class TestRunner {
 				};
 			}
 		}
-		return reportResults(results);
+		return reportResults(finished(results));
 	}
+
+	/** `results` once every job wrote its own, by the index of the job: jobs finish in any order. */
+	static function finished(results:Array<Null<ProgramResult>>):Array<ProgramResult>
+		return [for (result in results) result ?? throw new haxe.Exception("a job wrote no result")];
 
 	public function runProgram(test:ProgramCase):Bool {
 		var failed = false;
@@ -697,8 +702,10 @@ class TestRunner {
 	}
 
 	function runProgramsParallel(runs:Array<ProgramRun>, jobs:Int):Array<ProgramResult> {
-		var results:Array<ProgramResult> = [];
-		var compileOutput:Array<String> = [];
+		var results:Array<Null<ProgramResult>> = [];
+		var compileOutput:Array<Null<String>> = [];
+		results.resize(runs.length);
+		compileOutput.resize(runs.length);
 		var compiled:Array<Int> = [];
 		var next = 0;
 		var compiling:Array<ActiveCompile> = [];
@@ -757,10 +764,11 @@ class TestRunner {
 			results[job.index] = {
 				index: job.index,
 				passed: passed,
-				output: compileOutput[job.index] + execution.output + message
+				output: (compileOutput[job.index] ?? throw new haxe.Exception("a program ran before it compiled"))
+					+ execution.output + message
 			};
 		}
-		return results;
+		return finished(results);
 	}
 
 	function runProgramCaptured(run:ProgramRun, index:Int):ProgramResult {

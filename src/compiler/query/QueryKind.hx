@@ -346,8 +346,8 @@ class QueryKind<V> extends QueryKindBase {
 				reads = loadReads(input, load, input.int());
 			if (key < 0)
 				continue;
-			while (memos.length <= key)
-				memos.push(null);
+			if (key >= memos.length)
+				memos.resize(key + 1);
 			if (reads == null) {
 				// What it read is not in this process: an earlier segment's memo for the key is older still, so neither holds.
 				memos[key] = null;
@@ -417,7 +417,7 @@ class QueryKind<V> extends QueryKindBase {
 		}
 		var revision = database.inputChanged();
 		if (memo == null)
-			memos[key] = new Memo(value, scratch.first, scratch.second, revision, []);
+			placeMemo(key, new Memo(value, scratch.first, scratch.second, revision, []));
 		else {
 			memo.value = value;
 			markValueless(key, false);
@@ -530,7 +530,7 @@ class QueryKind<V> extends QueryKindBase {
 		var revision = database.revision;
 		if (memo == null) {
 			var made = new Memo(value, scratch.first, scratch.second, revision, reads);
-			memos[key] = made;
+			placeMemo(key, made);
 			return made;
 		}
 		memo.reads = reads;
@@ -582,4 +582,11 @@ class QueryKind<V> extends QueryKindBase {
 
 	inline function memoAt(key:Int):Null<Memo<V>>
 		return key < memos.length ? memos[key] : null;
+
+	/** Holds `memo` for `key`, lengthening the table to it: keys are numbered across kinds, so a kind's are sparse. */
+	function placeMemo(key:Int, memo:Memo<V>):Void {
+		if (key >= memos.length)
+			memos.resize(key + 1);
+		memos[key] = memo;
+	}
 }

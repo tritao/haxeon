@@ -970,20 +970,16 @@ class WireCodecGenerator {
 				statements.push(TReturn(new TypedExpression(TObjectLiteral(name, objectFields, false), type,
 					request.span), request.span));
 			case TArray(element):
-				var sizeName = "__wire_size",
-					indexName = "__wire_index",
-					resultName = "__wire_result",
-					resultType = TArray(element);
-				// The size is a hint: the count where the format writes one (MessagePack), else 0 and the array grows.
-				statements.push(TVar(sizeName, method(reader, "readArrayHeader", [], TInt, request.span),
+				var resultName = "__wire_result", resultType = TArray(element);
+				// The header's count (MessagePack's; 0 where the format writes none) is not trusted as a length: each element is
+				// pushed as it is decoded, so the array never holds one that was not.
+				statements.push(expressionStatement(method(reader, "readArrayHeader", [], TInt, request.span),
 					request.span));
-				statements.push(TVar(indexName, intLiteral(0, request.span), request.span));
-				statements.push(TVar(resultName, new TypedExpression(TNewArray(element,
-					local(sizeName, TInt, request.span)), resultType, request.span),
-					request.span));
+				statements.push(TVar(resultName, new TypedExpression(TNewArray(element, intLiteral(0, request.span)),
+					resultType, request.span), request.span));
 				statements.push(TWhile(method(reader, "hasItem", [], TBool, request.span),
-					decodeArrayBody(session, classes, enums, resultName, resultType, element, reader, indexName,
-					request.span), request.span));
+					decodeArrayBody(session, classes, enums, resultName, resultType, element, reader, request.span),
+					request.span));
 				statements.push(TReturn(local(resultName, resultType, request.span), request.span));
 			case TMap(keyType, valueType):
 				var keyName = "__wire_key",
@@ -1122,13 +1118,14 @@ class WireCodecGenerator {
 
 	function decodeArrayBody(session:TypingSession, classes:Map<String, TypedClass>, enums:Map<String, TypedEnum>,
 			resultName:String,
-			resultType:CompilerType, element:CompilerType, reader:TypedExpression, indexName:String,
+			resultType:CompilerType, element:CompilerType, reader:TypedExpression,
 			span:SourceSpan):Array<TypedStatement> {
-		var target = new TypedExpression(TIndex(local(resultName, resultType, span), local(indexName, TInt, span)),
-			element, span),
-			result = decodeValueAssignment(session, classes, enums, target, element, reader, span);
-		result.push(TAssign(indexName,
-			new TypedExpression(TAdd(local(indexName, TInt, span), intLiteral(1, span)), TInt, span), span));
+		var itemName = "__wire_item",
+			item = local(itemName, element, span),
+			result:Array<TypedStatement> = [TDeclare(itemName, element, span)];
+		result = result.concat(decodeValueAssignment(session, classes, enums, item, element, reader, span));
+		result.push(TExpression(new TypedExpression(TArrayPush(local(resultName, resultType, span), item), TInt, span),
+			span));
 		return result;
 	}
 

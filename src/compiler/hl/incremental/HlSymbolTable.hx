@@ -779,8 +779,11 @@ class HlSymbolTable {
 						var baseIndex = typeIndices.get(baseKey);
 						switch types[baseIndex] {
 							case Virtual(_, baseFields):
-								if (slot < baseFields.length)
+								if (slot < baseFields.length) {
+									if (slot >= fields.length)
+										fields.resize(slot + 1);
 									fields[slot] = baseFields[slot];
+								}
 							default:
 						}
 					}
@@ -795,6 +798,8 @@ class HlSymbolTable {
 				slots.set(method.name, slot);
 			}
 			var type = internFunction(method.arguments, method.result);
+			if (slot >= fields.length)
+				fields.resize(slot + 1);
 			fields[slot] = {name: internString(method.name), type: type};
 		}
 		var completeFields:Array<HlVirtualField> = [];

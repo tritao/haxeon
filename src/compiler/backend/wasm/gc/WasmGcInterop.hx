@@ -420,6 +420,7 @@ class WasmGcInterop implements WasmInteropRepresentation {
 		var body:Array<WasmInstruction> = [],
 			savedTop = usesScratchBridge ? allocateLocal(I32) : -1,
 			bytePointers:Array<Null<Int>> = [];
+		bytePointers.resize(arguments.length);
 		if (usesScratchBridge)
 			body = body.concat([GlobalGet(moduleInterop.scratchTop), LocalSet(savedTop)]);
 		for (index in 0...arguments.length)

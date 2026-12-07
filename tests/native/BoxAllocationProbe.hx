@@ -9,7 +9,7 @@
 }
 
 class BoxAllocationProbe {
-	static var keep:Array<Dynamic> = [];
+	static final keep:Array<Dynamic> = [for (_ in 0...128) null];
 
 	/**
 	 * Boxed values start here, above the small Ints the runtime boxes once and shares (HL_STATIC_INT_MIN until

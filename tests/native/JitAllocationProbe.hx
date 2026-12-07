@@ -53,7 +53,7 @@ class JitAllocationProbe {
 				throw "dirty default";
 			node.a = 42.0;
 			node.b = 43.0;
-			keep[i & 127] = node;
+			if (i < 128) keep.push(node) else keep[i & 127] = node;
 			sum += node.a;
 		}
 		for (node in keep)
@@ -95,7 +95,7 @@ class JitAllocationProbe {
 			if (pad.next != null || pad.value != 0 || !Hooks.padding(pad))
 				throw "pointer padding";
 			pad.value = 42;
-			pads[i & 127] = pad;
+			if (i < 128) pads.push(pad) else pads[i & 127] = pad;
 			if ((i & 1023) == 1023)
 				Hooks.major();
 		}

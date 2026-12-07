@@ -12,7 +12,7 @@
 		if (x == null || x != i - 10000)
 			return -1;
 		a = before + 0.75;
-		keep[i & 127] = x;
+		if (i < 128) keep.push(x) else keep[i & 127] = x;
 		b += 2;
 		c += 3;
 		d += 4;

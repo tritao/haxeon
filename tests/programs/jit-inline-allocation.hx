@@ -76,7 +76,7 @@ class Links {
 		w.d = 45.0;
 		a = sentinel + 0.75;
 		link.text = "alive";
-		keep[i & 127] = link;
+		if (i < 128) keep.push(link) else keep[i & 127] = link;
 		b += 2.0;
 		c += 3.0;
 		d += 4.0;

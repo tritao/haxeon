@@ -68,9 +68,9 @@ class IrSsaVariables {
 			return known;
 		var id = variableCount++;
 		slots.set(name, id);
-		scratch.variableNames[id] = name;
-		scratch.variableTypes[id] = type;
-		scratch.undefinedValues[id] = null;
+		scratch.variableNames.push(name);
+		scratch.variableTypes.push(type);
+		scratch.undefinedValues.push(null);
 		return id;
 	}
 
@@ -106,13 +106,13 @@ class IrSsaVariables {
 		if (id != blockCount)
 			throw new InternalError('SSA block $id added out of order');
 		blockCount++;
-		scratch.sealed[id] = sealed;
-		scratch.collecting[id] = 0;
-		scratch.selected[id] = false;
-		scratch.lookedThrough[id] = false;
-		scratch.predecessorCounts[id] = 0;
-		scratch.firstPredecessors[id] = -1;
-		scratch.morePredecessors[id] = null;
+		scratch.sealed.push(sealed);
+		scratch.collecting.push(0);
+		scratch.selected.push(false);
+		scratch.lookedThrough.push(false);
+		scratch.predecessorCounts.push(0);
+		scratch.firstPredecessors.push(-1);
+		scratch.morePredecessors.push(null);
 	}
 
 	public inline function isSealed(block:Int):Bool
@@ -632,9 +632,20 @@ class IrSsaScratch {
 		return valueNames[id];
 	}
 
+	/** Empties the tables of the last function, keeping their storage: its variables and blocks are pushed again by id. */
 	public function reset():Void {
 		slots.clear();
 		definitions.clear();
+		variableNames.truncate(0);
+		variableTypes.truncate(0);
+		undefinedValues.truncate(0);
+		sealed.truncate(0);
+		collecting.truncate(0);
+		selected.truncate(0);
+		lookedThrough.truncate(0);
+		predecessorCounts.truncate(0);
+		firstPredecessors.truncate(0);
+		morePredecessors.truncate(0);
 		edgeFrom.resize(0);
 		edgeTo.resize(0);
 		replacements.resize(0);
