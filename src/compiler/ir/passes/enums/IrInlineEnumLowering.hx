@@ -39,6 +39,13 @@ class IrInlineEnumLowering {
 	final planner:IrInlineEnumLayout;
 	final eligibility:IrInlineEnumEligibility;
 	final helper:(name:String, enumName:String, constructor:Int, field:Int) -> String;
+
+	/** Makes the helper `name` (`run`'s `helper`), for its rows to take the place of a call of it (`spliced`). */
+	final make:(name:String, enumName:String, constructor:Int, field:Int) -> IrFunction;
+
+	/** By name, the body of each helper made for `spliced`: one a call takes the rows of, or null for one it calls. */
+	final straight:Map<String, Null<IrBody>> = [];
+
 	final values:Map<String, Bool>;
 	final contracts:Map<String, Bool>;
 	final mapped:IrType->IrType;
@@ -53,11 +60,13 @@ class IrInlineEnumLowering {
 
 	function new(planner:IrInlineEnumLayout, eligibility:IrInlineEnumEligibility,
 			@:escaping helper:(name:String, enumName:String, constructor:Int, field:Int) -> String,
+			@:escaping make:(name:String, enumName:String, constructor:Int, field:Int) -> IrFunction,
 			values:Map<String, Bool>,
 			contracts:Map<String, Bool>, @:escaping mapped:IrType->IrType, @:escaping containsMapped:IrType->Bool) {
 		this.planner = planner;
 		this.eligibility = eligibility;
 		this.helper = helper;
+		this.make = make;
 		this.values = values;
 		this.contracts = contracts;
 		this.mapped = mapped;
@@ -196,6 +205,7 @@ class IrInlineEnumLowering {
 				current.ask(name, enumName, constructor, field);
 			return name;
 		},
+			helper,
 			[for (object in result.objects) if (object.isValue) object.name => true],
 			[for (entry in result.interfaces) entry.name => true], mapped, containsMapped);
 		// What the lowering of a function and the helpers read of the program besides the enums a function names: the selected
@@ -314,6 +324,33 @@ class IrInlineEnumLowering {
 		return shape;
 	}
 
+	/**
+	 * The body of the helper `name` when a call of it can take its rows (`rewrite`'s `useHelper`): one block that ends in the
+	 * return of a value, whose rows' auxiliary fields hold no pool entry. Null for any other.
+	 */
+	function straightBody(name:String, enumName:String, constructor:Int, field:Int):Null<IrBody> {
+		if (straight.exists(name))
+			return straight.get(name);
+		var body = make(name, enumName, constructor, field).encodedBody(), found:Null<IrBody> = body;
+		if (body.blockCount() != 1)
+			found = null;
+		else {
+			var row = body.firstRow(0);
+			while (row >= 0) {
+				var opcode = body.opcode(row), last = body.nextRow(row) < 0;
+				switch opcode.aux() {
+					case Plain, TypeId, SymbolId, SymbolFlag:
+					default: found = null;
+				}
+				if ((opcode == IrOpcode.Return) != last || last && body.operandCount(row) != 1)
+					found = null;
+				row = body.nextRow(row);
+			}
+		}
+		straight.set(name, found);
+		return found;
+	}
+
 	/** Whether the enum `name` is lowered to a value packet. */
 	/** The text of what the eligibility let the closures of the function `name` carry. */
 	public function callablePrint(name:String):String {
@@ -358,6 +395,36 @@ class IrInlineEnumLowering {
 		function symbol(name:String):Int
 			return IrSymbol.of(name).id;
 		var none = IrValueId.of(-1);
+		// The row `row`, whose operands are the arguments of the helper `name`, becomes the helper's rows when it has them in one
+		// block (`straightBody`): a construction or a read is a few rows, not a function every later stage keeps. Else a call of it.
+		function useHelper(block:Int, row:Int, helperName:String, enumName:String, constructor:Int, field:Int):Void {
+			var source = straightBody(helperName, enumName, constructor, field);
+			if (source == null) {
+				body.setOperation(row, IrOpcode.Call, symbol(helper(helperName, enumName, constructor, field)));
+				return;
+			}
+			var where = body.position(row), values = [for (_ in 0...source.valueLimit()) -1];
+			for (index in 0...source.argumentCount())
+				values[source.argument(index)] = body.operand(row, index);
+			var item = source.firstRow(0);
+			while (item >= 0) {
+				if (source.opcode(item) == IrOpcode.Return) {
+					body.alias(body.output(row), IrValueId.of(values[source.operand(item, 0)]));
+					break;
+				}
+				var output = source.output(item), made = none;
+				if (output.exists()) {
+					made = body.newValue(source.valueName(output), source.valueTypeId(output));
+					values[output] = made;
+				}
+				body.beginRow();
+				for (index in 0...source.operandCount(item))
+					body.pushOperand(IrValueId.of(values[source.operand(item, index)]));
+				link(block, row, source.opcode(item), made, source.aux(item), where);
+				item = source.nextRow(item);
+			}
+			body.removeRow(block, row);
+		}
 		// A copy of a value packet read from `raw` into `output`, before `before`; each row reading `raw` is listed in `reads`,
 		// followed by `raw`.
 		function copyLoad(block:Int, before:Int, output:IrValueId, raw:IrValueId, enumName:String,
@@ -474,43 +541,41 @@ class IrInlineEnumLowering {
 					case IrOpcode.MakeEnum:
 						var enumName = body.symbol(row).name, constructor = body.auxInt(row, 1);
 						if (planner.shape(enumName) != null)
-							body.setOperation(row, IrOpcode.Call,
-								symbol(helper(IrInlineEnumCaseAccess.HELPER_PREFIX + 'construct:$enumName:$constructor',
-								enumName,
-								constructor, -1)));
+							useHelper(block, row,
+								IrInlineEnumCaseAccess.HELPER_PREFIX + 'construct:$enumName:$constructor',
+								enumName, constructor, -1);
 					case IrOpcode.ConstNull:
 						var enumName = selected(body.valueType(out));
 						if (enumName != null)
-							body.setOperation(row, IrOpcode.Call,
-								symbol(helper(IrInlineEnumCaseAccess.HELPER_PREFIX + 'null:$enumName', enumName, -2,
-								-1)));
+							useHelper(block, row, IrInlineEnumCaseAccess.HELPER_PREFIX + 'null:$enumName', enumName, -2,
+								-1);
 					case IrOpcode.EnumField:
 						var enumName = selected(body.valueType(body.operand(row, 0)));
 						if (enumName != null) {
 							var constructor = body.auxInt(row, 0), field = body.auxInt(row, 1);
-							body.setOperation(row, IrOpcode.Call,
-								symbol(helper(IrInlineEnumCaseAccess.HELPER_PREFIX
-								+ 'field:$enumName:$constructor:$field', enumName,
-								constructor, field)));
+							useHelper(block, row,
+								IrInlineEnumCaseAccess.HELPER_PREFIX + 'field:$enumName:$constructor:$field',
+								enumName, constructor, field);
 						}
 					case IrOpcode.EnumIndex:
 						var enumName = selected(body.valueType(body.operand(row, 0)));
 						if (enumName != null)
-							body.setOperation(row, IrOpcode.Call,
-								symbol(helper(IrInlineEnumCaseAccess.HELPER_PREFIX + 'index:$enumName', enumName, -1,
-								-2)));
+							useHelper(block, row, IrInlineEnumCaseAccess.HELPER_PREFIX + 'index:$enumName', enumName,
+								-1,
+								-2);
 					case IrOpcode.Equal
 						if (nulls.exists(body.operand(row, 0)) || nulls.exists(body.operand(row, 1))):
 						var operand = nulls.exists(body.operand(row, 0)) ? body.operand(row, 1) : body.operand(row, 0),
 							enumName = selected(body.valueType(operand));
 						if (enumName != null) {
+							// The test of the one operand that is not the null literal, as a call of the helper's form.
 							body.beginRow();
 							body.pushOperand(operand);
-							link(block, row, IrOpcode.Call, out,
-								symbol(helper(IrInlineEnumCaseAccess.HELPER_PREFIX + "is-null:" + enumName, enumName,
-								-1, -3)),
-								body.position(row));
+							var test = link(block, row, IrOpcode.Equal, out, 0, body.position(row));
 							body.removeRow(block, row);
+							useHelper(block, test, IrInlineEnumCaseAccess.HELPER_PREFIX + "is-null:" + enumName,
+								enumName,
+								-1, -3);
 						}
 					case IrOpcode.ToDyn, IrOpcode.SafeCast, IrOpcode.Equal:
 						checkEscape(body, row);
