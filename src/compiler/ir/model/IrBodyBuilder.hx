@@ -218,6 +218,29 @@ class IrBodyBuilder {
 			retention:IrRetention):IrBody
 		return new IrBody(this, name, kind, result, inlineHint, retention);
 
+	/**
+	 * Room for a body of `rows` rows, `operands` operands, `values` values and `blocks` blocks, each column sized once: for a
+	 * reader that knows the body's size before it writes it (`IrBodyCodec`).
+	 */
+	public function reserve(rows:Int, operands:Int, values:Int, blocks:Int):Void {
+		opcodes.reserve(rows);
+		for (column in [outputs, auxes, positions, operandStarts, operandEnds, previousRows, nextRows])
+			column.reserve(rows);
+		this.operands.reserve(operands);
+		for (column in [valueTypes, valueRows])
+			column.reserve(values);
+		for (column in [blockIds, blockFirstRows, blockLastRows])
+			column.reserve(blocks);
+	}
+
+	/**
+	 * The body made, over this builder's columns rather than a copy of them: for a builder made for this one body, which is not
+	 * used again.
+	 */
+	public function finishOwned(name:String, kind:IrFunctionKind, result:Int, inlineHint:Bool,
+			retention:IrRetention):IrBody
+		return new IrBody(this, name, kind, result, inlineHint, retention, null, true);
+
 	/** The body made, with `source`'s name, kind, result and flags. */
 	public function finishFrom(source:IrBody):IrBody
 		return new IrBody(this, source.name, source.kind, source.result, source.inlineHint, source.retention);

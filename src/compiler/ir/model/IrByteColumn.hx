@@ -40,6 +40,9 @@ abstract IrByteColumn(IrByteColumnStorage) {
 		if (length < this.length)
 			this.resize(length);
 
+	public inline function reserve(capacity:Int):Void
+		this.reserve(capacity);
+
 	public inline function copy():IrByteColumn
 		return cast this.copy();
 
@@ -83,7 +86,7 @@ private class IrByteColumnStorage extends Span<UInt8> {
 		reserve(size < required ? required : size);
 	}
 
-	function reserve(required:Int):Void {
+	public function reserve(required:Int):Void {
 		if (required <= capacity)
 			return;
 		if (required > MAX_ENTRIES)
@@ -163,6 +166,8 @@ private class IrByteColumnStorage {
 
 	public function resize(length:Int):Void
 		values.resize(length);
+
+	public function reserve(capacity:Int):Void {}
 
 	public function assign(from:IrByteColumnStorage):Void {
 		values.resize(from.length);

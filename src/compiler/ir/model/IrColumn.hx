@@ -48,6 +48,10 @@ abstract IrColumn(IrColumnStorage) {
 		if (length < this.length)
 			this.resize(length);
 
+	/** Room for `capacity` entries without growing again, for a writer that knows how many it will push. */
+	public inline function reserve(capacity:Int):Void
+		this.reserve(capacity);
+
 	public inline function copy():IrColumn
 		return cast this.copy();
 
@@ -122,7 +126,7 @@ private class IrColumnStorage extends Span<Int> {
 	}
 
 	/** Room for exactly `required` entries, when it has less: for a copy, which keeps no spare room. */
-	function reserve(required:Int):Void {
+	public function reserve(required:Int):Void {
 		if (required <= capacity)
 			return;
 		if (required > MAX_ENTRIES)
@@ -269,6 +273,8 @@ private class IrColumnStorage {
 
 	public function resize(length:Int):Void
 		values.resize(length);
+
+	public function reserve(capacity:Int):Void {}
 
 	public function assign(from:IrColumnStorage):Void {
 		values.resize(from.length);

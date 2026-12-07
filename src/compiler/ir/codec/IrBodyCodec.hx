@@ -481,6 +481,8 @@ private class IrBodyReader {
 		var kind = new IrKindReader(this, column(IrBodyCodec.KIND)).read();
 
 		var builder = new IrBodyBuilder();
+		builder.reserve(lengths[IrBodyCodec.OPCODES], lengths[IrBodyCodec.OPERANDS], lengths[IrBodyCodec.VALUE_TYPES],
+			lengths[IrBodyCodec.BLOCK_IDS]);
 		var valueTypes = column(IrBodyCodec.VALUE_TYPES),
 			valueNames = column(IrBodyCodec.VALUE_NAMES),
 			valueCount = valueTypes.length;
@@ -513,39 +515,43 @@ private class IrBodyReader {
 				throw new InternalError("Invalid IR body block row count");
 			rowCount += blockRows[index];
 		}
-		var opcodes = column(IrBodyCodec.OPCODES),
-			outputs = column(IrBodyCodec.OUTPUTS),
-			operandEnds = column(IrBodyCodec.OPERAND_ENDS),
-			operands = column(IrBodyCodec.OPERANDS),
-			auxes = column(IrBodyCodec.AUXES),
-			ints = column(IrBodyCodec.INTS),
+		var ints = column(IrBodyCodec.INTS),
 			constants = column(IrBodyCodec.STRINGS),
-			positions = column(IrBodyCodec.POSITIONS);
-		if (opcodes.length != rowCount || outputs.length != rowCount || operandEnds.length != rowCount
-			|| auxes.length != rowCount || positions.length != rowCount)
+			operandCount = lengths[IrBodyCodec.OPERANDS];
+		if (lengths[IrBodyCodec.OPCODES] != rowCount || lengths[IrBodyCodec.OUTPUTS] != rowCount
+			|| lengths[IrBodyCodec.OPERAND_ENDS] != rowCount || lengths[IrBodyCodec.AUXES] != rowCount
+			|| lengths[IrBodyCodec.POSITIONS] != rowCount)
 			throw new InternalError("IR body row columns differ in length");
+		// The row sections are read where they lie: rows are many, and a copy of each section would be one more pass and block.
+		var opcodes = offsets[IrBodyCodec.OPCODES],
+			outputs = offsets[IrBodyCodec.OUTPUTS],
+			operandEnds = offsets[IrBodyCodec.OPERAND_ENDS],
+			operands = offsets[IrBodyCodec.OPERANDS],
+			auxes = offsets[IrBodyCodec.AUXES],
+			positions = offsets[IrBodyCodec.POSITIONS];
 		var row = 0, operandStart = 0;
 		for (index in 0...blockIds.length) {
 			builder.beginBlock(blockIds[index]);
 			for (_ in 0...blockRows[index]) {
-				var code = opcodes[row];
+				var at = row * 4, code = bytes.getInt32(opcodes + at);
 				if (code < 0 || code >= IrOpcode.COUNT)
 					throw new InternalError('Invalid IR opcode $code');
-				var opcode:IrOpcode = code, operandEnd = operandEnds[row];
-				if (operandEnd < operandStart || operandEnd > operands.length)
+				var opcode:IrOpcode = code, operandEnd = bytes.getInt32(operandEnds + at);
+				if (operandEnd < operandStart || operandEnd > operandCount)
 					throw new InternalError("Invalid IR body operand range");
-				for (at in operandStart...operandEnd)
-					builder.operandId(value(operands[at]));
-				var output = outputs[row];
+				for (operand in operandStart...operandEnd)
+					builder.operandId(value(bytes.getInt32(operands + operand * 4)));
+				var output = bytes.getInt32(outputs + at);
 				if (output != -1)
 					value(output);
-				var aux = auxOf(builder, opcode, auxes[row], operandEnd - operandStart, ints, constants);
-				builder.row(opcode, output, aux, identities.position(positions[row]));
+				var aux = auxOf(builder, opcode, bytes.getInt32(auxes + at), operandEnd - operandStart, ints,
+					constants);
+				builder.row(opcode, output, aux, identities.position(bytes.getInt32(positions + at)));
 				operandStart = operandEnd;
 				row++;
 			}
 		}
-		if (operandStart != operands.length)
+		if (operandStart != operandCount)
 			throw new InternalError("IR body has operands no row reads");
 		var bindings = column(IrBodyCodec.BINDINGS);
 		if (bindings.length % IrBodyCodec.BINDING_STRIDE != 0)
@@ -557,7 +563,7 @@ private class IrBodyReader {
 				bindings[at + 4], bindings[at + 5]);
 			at += IrBodyCodec.BINDING_STRIDE;
 		}
-		return builder.finishAs(name, kind, result, inlineHint, retention).freeze(false);
+		return builder.finishOwned(name, kind, result, inlineHint, retention).freeze(false);
 	}
 
 	/** Section `section`'s 32-bit integers. */
