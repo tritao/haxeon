@@ -120,13 +120,18 @@ class UnitRecords {
 				target.recordAnonymousUse(unit, name, fields);
 		for (unit in typedUnits.keys())
 			target.typedUnits.set(unit, true);
+		mergeLintFactsInto(target);
+		mergeQueries(keyPathUses, target.keyPathUses);
+	}
+
+	/** Adds these records' lint facts to `target`: of a body checked for its errors, whose other records the program drops. */
+	public function mergeLintFactsInto(target:UnitRecords):Void {
 		for (local in unboundLocals)
 			target.unboundLocals.push(local);
 		for (thrown in nonExceptionThrows)
 			target.nonExceptionThrows.push(thrown);
 		for (lambda in lambdaTrailingValues)
 			target.lambdaTrailingValues.push(lambda);
-		mergeQueries(keyPathUses, target.keyPathUses);
 	}
 
 	static function mergeQueries(records:Map<String, UnitAnswers>, target:Map<String, UnitAnswers>):Void

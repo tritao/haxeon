@@ -191,6 +191,12 @@ typedef AnalysisResult = {
 
 	/** The analyzed modules' variables and functions named through their module's name (AliasTable.ModuleNamespaceUse). */
 	final moduleNamespaceUses:Array<compiler.semantic.AliasTable.ModuleNamespaceUse>;
+
+	/**
+	 * The bodies this analysis typed for their errors alone, which its typed program does not keep (`TypingMetrics.CheckedBody`):
+	 * an abstract's member nothing calls, a generic body, an interface's default. Kept when the analysis indexes semantics.
+	 */
+	final checkedBodies:Array<compiler.types.TypedAst.TypedFunction>;
 }
 
 /** What an analysis (`Compiler.analyze`) is for. A field left out takes the default an editor's analysis has. */

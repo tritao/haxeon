@@ -64,8 +64,8 @@ typedef TypingRequest = {
 	/** The interface defaults to check in the interface's own terms (`ProgramTyper.checkDefaults`). */
 	final ?defaults:Array<SelectedDefault>;
 
-	/** Return the defaults that typed, for the editor to index. */
-	final ?keepDefaults:Bool;
+	/** Return the bodies typed for their errors alone (`TypingSession.keepChecked`), for the editor to index and lint to read. */
+	final ?keepCheckedBodies:Bool;
 }
 
 /**
@@ -79,5 +79,5 @@ class Typer {
 			request.reverseTypingOrder == true, request.elaborateGenerics == true, request.nullSafety,
 			request.lambdaTrailingValues == true).typeProgramMeasured(semantic, request.selected,
 			request.requireMain != false, request.entryPoint, request.cachedMetadata, request.facts, request.retained,
-			request.kept, request.entrySpan, request.defaults, request.keepDefaults == true);
+			request.kept, request.entrySpan, request.defaults, request.keepCheckedBodies == true);
 }

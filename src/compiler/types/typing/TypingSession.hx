@@ -198,6 +198,64 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	final mergedUnits:Map<String, Bool> = [];
 
+	/**
+	 * Whether the bodies typed for their errors alone are kept (`checkedBodies`), with their lint facts: for the editor, which
+	 * indexes them, and lint, which reads them, as they read the program's bodies.
+	 */
+	public var keepsCheckedBodies = false;
+
+	/** The checked bodies kept so far (`keepChecked`); `takeCheckedBodies` adds the abstracts' members nothing called. */
+	final checkedBodies:Array<compiler.types.typing.TypingMetrics.CheckedBody> = [];
+
+	/** The shared units of the non-generic abstracts' members typed for their errors (`GenericInstantiation.typeMemberBody`), by unit. */
+	final memberBodies:Array<{unit:String, name:String}> = [];
+
+	/**
+	 * Keeps `typed`, checked as `unit` into `output`, and the lambdas written in it, with the lint facts `output` recorded, when
+	 * checked bodies are kept.
+	 */
+	public function keepChecked(unit:String, ownerKind:compiler.types.Type.NominalKind,
+			typed:Null<compiler.types.TypedAst.TypedFunction>,
+			output:TypingOutput):Void {
+		if (!keepsCheckedBodies)
+			return;
+		if (typed != null)
+			checkedBodies.push({unit: unit, ownerKind: ownerKind, typed: typed});
+		// The output is the body's alone, so each lambda it made is written in the body.
+		for (index in 0...output.closureConversion.generatedFunctionCount()) {
+			var made = output.closureConversion.generatedFunction(index);
+			if (made.originKind == compiler.types.TypedAst.FunctionOriginKind.Lambda)
+				checkedBodies.push({unit: unit, ownerKind: ownerKind, typed: made});
+		}
+		output.records.mergeLintFactsInto(programOutput.records);
+	}
+
+	/** Records that the member `unit` of a non-generic abstract was typed as the shared unit `name`, merged only if code calls it. */
+	public function recordMemberBody(unit:String, name:String):Void
+		if (keepsCheckedBodies)
+			memberBodies.push({unit: unit, name: name});
+
+	/**
+	 * The checked bodies kept, with each abstract member nothing called, which is checked by being typed: call once, when no more
+	 * code can call one.
+	 */
+	public function takeCheckedBodies():Array<compiler.types.typing.TypingMetrics.CheckedBody> {
+		for (member in memberBodies) {
+			var output = mergedUnits.exists(member.name) ? null : sharedOutputs.get(member.name);
+			if (output == null)
+				continue;
+			var typed = null;
+			for (index in 0...output.closureConversion.generatedFunctionCount())
+				if (output.closureConversion.generatedFunction(index).name == member.name)
+					typed = output.closureConversion.generatedFunction(index);
+			keepChecked(member.unit, Class, typed, output);
+		}
+		memberBodies.resize(0);
+		var taken = checkedBodies.copy();
+		checkedBodies.resize(0);
+		return taken;
+	}
+
 	/** Closure conversion for the unit being typed. */
 	public var closureConversion(get, never):ClosureConversion;
 
@@ -515,16 +573,15 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * Fails with every recovered error, if typing recovered from any, and with `typed`, the functions that did type, and the types the
 	 * table gave the unannotated declarations that typed.
 	 */
-	public function failIfRecovered(typed:Array<compiler.types.TypedAst.TypedFunction>,
-			?defaultBodies:Array<compiler.types.typing.TypingMetrics.DefaultBody>):Void {
+	public function failIfRecovered(typed:Array<compiler.types.TypedAst.TypedFunction>):Void {
 		recordNullSafetyFindings();
 		if (recoveredErrors.length == 0)
 			return;
-		var table = types;
+		var table = types, checked = takeCheckedBodies();
 		throw new TypingFailure(recoveredErrors.copy(), typed, programOutput.records.unboundLocals.copy(),
 			programOutput.records.nonExceptionThrows.copy(), programOutput.records.lambdaTrailingValues.copy(),
 			table == null ? [] : table.knownFieldTypes(),
-			table == null ? [] : table.typedSignatures(), defaultBodies);
+			table == null ? [] : table.typedSignatures(), checked);
 	}
 
 	/** `error`, with the errors recovered before it first: what a typing that stops at `error` fails with. */

@@ -39,14 +39,14 @@ class TypingFailure extends CompileError {
 	/** The signatures the table gave the unannotated functions that typed, by key (`DeclarationTypeTable.typedSignatures`). */
 	public final inferredSignatures:Map<String, InferredSignature>;
 
-	/** The interface defaults that typed, kept for the editor (`TypingMetrics.MeasuredTypedProgram.defaultBodies`). */
-	public final defaultBodies:Array<compiler.types.typing.TypingMetrics.DefaultBody>;
+	/** The bodies checked for their errors that typed, kept for the editor (`TypingMetrics.MeasuredTypedProgram.checkedBodies`). */
+	public final checkedBodies:Array<compiler.types.typing.TypingMetrics.CheckedBody>;
 
 	public function new(diagnostics:Array<Diagnostic>, typed:Array<TypedFunction>, unboundLocals:Array<UnboundLocal>,
 			nonExceptionThrows:Array<NonExceptionThrow>, lambdaTrailingValues:Array<LambdaTrailingValue>,
 			inferredFieldTypes:Map<String, CompilerType>,
 			inferredSignatures:Map<String, InferredSignature>,
-			?defaultBodies:Array<compiler.types.typing.TypingMetrics.DefaultBody>) {
+			?checkedBodies:Array<compiler.types.typing.TypingMetrics.CheckedBody>) {
 		super(diagnostics[0], diagnostics.slice(1));
 		this.typed = typed;
 		this.inferredFieldTypes = inferredFieldTypes;
@@ -54,6 +54,6 @@ class TypingFailure extends CompileError {
 		this.unboundLocals = unboundLocals;
 		this.nonExceptionThrows = nonExceptionThrows;
 		this.lambdaTrailingValues = lambdaTrailingValues;
-		this.defaultBodies = defaultBodies ?? [];
+		this.checkedBodies = checkedBodies ?? [];
 	}
 }

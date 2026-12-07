@@ -69,6 +69,10 @@ typedef FrontendResult = {
 
 	/** The typed program's native type descriptors, which outlive it. */
 	final nativeTypeDescriptors:Array<compiler.types.NativeTypeDescriptor.NativeTypeDescriptorData>;
+
+	/** The bodies typed for their errors alone, in a build that indexes semantics (`FrontendBuild.checkedBodies`). */
+	final checkedBodies:Array<compiler.types.typing.TypingMetrics.CheckedBody>;
+
 	final retyped:Array<String>;
 	final invalidations:Array<compiler.semantic.Invalidation.InvalidatedArtifact>;
 	final regenerated:Array<String>;
@@ -178,10 +182,10 @@ private class FrontendBuild {
 	public var reads:Null<compiler.semantic.DeclarationReads>;
 
 	/**
-	 * The interface defaults this build checked, in the interfaces' own terms (`ProgramTyper.checkDefaults`), kept in a build that
-	 * indexes semantics: `publishIndex` indexes them in their interfaces' modules.
+	 * The bodies this build typed for their errors alone (`TypingMetrics.CheckedBody`), kept in a build that indexes semantics:
+	 * `publishIndex` indexes them in their modules.
 	 */
-	public var defaultBodies:Array<compiler.types.typing.TypingMetrics.DefaultBody> = [];
+	public var checkedBodies:Array<compiler.types.typing.TypingMetrics.CheckedBody> = [];
 
 	// Publication of the typed program, pruning and IR generation.
 	public var reindexedModules:Map<String, Bool>;
@@ -452,7 +456,8 @@ class FrontendCompilation {
 		if (PeakProbe.on())
 			PeakProbe.mark("graph-done modules=" + build.names.length + " loaded=" + Lambda.count(context.state.modules)
 				+ " parses=" + (context.parseCount - build.parseCountAtStart) + " parseMs="
-				+ Math.round(context.parseMs - build.parseMsAtStart) + " parseBytes=" + (context.parseBytes - build.parseBytesAtStart));
+				+ Math.round(context.parseMs - build.parseMsAtStart) + " parseBytes="
+				+ (context.parseBytes - build.parseBytesAtStart));
 		assembleSemantics(build);
 		PeakProbe.mark("semantic-assembly-done");
 		typeProgram(build);
@@ -765,8 +770,8 @@ class FrontendCompilation {
 				nullSafety: context.options.nullSafety,
 				lambdaTrailingValues: context.options.lambdaTrailingValues,
 				defaults: selectedDefaults(build),
-				// The editor indexes the lambdas written in the defaults.
-				keepDefaults: build.indexSemantics
+				// The editor indexes the bodies checked alone, and lint reads them.
+				keepCheckedBodies: build.indexSemantics
 			});
 			build.allocationAfterProgramTyping = AllocationMeter.sample();
 			build.typingDoneAt = now();
@@ -788,7 +793,7 @@ class FrontendCompilation {
 					context.state.ownerSpecializations.put(context.state.queries,
 						IrSymbol.of(specialization.typed.name).id, specialization);
 			build.inferredSignatures = typedResult.inferredSignatures;
-			build.defaultBodies = typedResult.defaultBodies;
+			build.checkedBodies = typedResult.checkedBodies;
 			checkTypedRuntimeDependencies(context, runtimeDependencies, names);
 			context.state.semanticProgram = semantic;
 			semantic.declarations.bindReads(null);
@@ -859,7 +864,8 @@ class FrontendCompilation {
 			byPath.set(state.source.path, state.source);
 		var index = tolerated.length;
 		while (index-- > 0) {
-			var fn = functions[index], diagnostic = tolerated[index],
+			var fn = functions[index],
+				diagnostic = tolerated[index],
 				current = byPath.get(diagnostic.span.file.path);
 			var moved = fn != null && selected.exists(fn) || current == null ? null : relocated(diagnostic, current);
 			if (moved == null) {
@@ -870,7 +876,8 @@ class FrontendCompilation {
 		}
 	}
 
-	static function reselectTolerating(previous:compiler.types.DeclarationIndex, semantic:SemanticProgram, program:AstProgram,
+	static function reselectTolerating(previous:compiler.types.DeclarationIndex, semantic:SemanticProgram,
+			program:AstProgram,
 			selected:Map<String, Bool>):Void {
 		var functions = previous.toleratedIn;
 		if (functions == null)
@@ -900,7 +907,8 @@ class FrontendCompilation {
 	static function sameLines(bytes:haxe.io.Bytes, line:haxe.io.Bytes, lineStart:Int, length:Int):Array<Int> {
 		var starts = [], start = 0;
 		while (start + length <= bytes.length) {
-			if ((start + length == bytes.length || bytes.get(start + length) == 10) && sameBytes(bytes, start, line, lineStart, length))
+			if ((start + length == bytes.length || bytes.get(start + length) == 10)
+				&& sameBytes(bytes, start, line, lineStart, length))
 				starts.push(start);
 			while (start < bytes.length && bytes.get(start) != 10)
 				start++;
@@ -916,7 +924,8 @@ class FrontendCompilation {
 		return true;
 	}
 
-	static function relocated(diagnostic:compiler.core.Diagnostic, current:compiler.core.Source.SourceFile):Null<compiler.core.Diagnostic> {
+	static function relocated(diagnostic:compiler.core.Diagnostic,
+			current:compiler.core.Source.SourceFile):Null<compiler.core.Diagnostic> {
 		var span = diagnostic.span, old = span.file;
 		if (old == current)
 			return diagnostic;
@@ -928,7 +937,8 @@ class FrontendCompilation {
 		// The line is found again among the lines written the same: the same one of them when there are as many, else the
 		// nearest.
 		var oldLines = sameLines(oldBytes, oldBytes, lineStart, lineEnd - lineStart),
-			lines = sameLines(bytes, oldBytes, lineStart, lineEnd - lineStart), best = -1;
+			lines = sameLines(bytes, oldBytes, lineStart, lineEnd - lineStart),
+			best = -1;
 		if (lines.length == 0)
 			return null;
 		if (lines.length == oldLines.length)
@@ -938,7 +948,8 @@ class FrontendCompilation {
 				if (best < 0 || Math.abs(start - lineStart) < Math.abs(best - lineStart))
 					best = start;
 		var shift = best - lineStart,
-			moved = new compiler.core.Diagnostic(diagnostic.code, diagnostic.message, current.span(span.start + shift, span.end + shift),
+			moved = new compiler.core.Diagnostic(diagnostic.code, diagnostic.message,
+				current.span(span.start + shift, span.end + shift),
 				diagnostic.severity, diagnostic.fixes, diagnostic.unresolvedName);
 		for (note in diagnostic.notes)
 			moved.notes.push(note);
@@ -974,7 +985,7 @@ class FrontendCompilation {
 			}
 			spans.set(fn.span.start, true);
 		}
-		indexDefaultBodies(build, failure.defaultBodies);
+		indexCheckedBodies(build, failure.checkedBodies);
 		for (module in build.reindexedModules.keys()) {
 			var state = context.state.modules.get(module),
 				model = state == null ? null : state.semanticModel;
@@ -1842,26 +1853,25 @@ class FrontendCompilation {
 				record(name, false);
 	}
 
-	/** Indexes the interface defaults this build checked (`FrontendBuild.defaultBodies`) in their interfaces' modules. */
-	static function indexDefaultBodies(build:FrontendBuild,
-			bodies:Array<compiler.types.typing.TypingMetrics.DefaultBody>):Void {
-		var context = build.context;
+	/** Indexes the bodies this build checked alone (`FrontendBuild.checkedBodies`) in their modules. */
+	static function indexCheckedBodies(build:FrontendBuild,
+			bodies:Array<compiler.types.typing.TypingMetrics.CheckedBody>):Void {
+		var context = build.context, assembly = build.semanticAssembly;
 		for (body in bodies) {
-			var module = build.semanticAssembly.interfaceModules.get(body.owner);
+			var module = assembly.owners.get(body.unit) ?? assembly.defaultUnits.get(body.unit);
 			if (module == null || !build.reindexedModules.exists(module))
 				continue;
 			var state = context.state.modules.get(module), model = state == null ? null : state.semanticModel;
 			if (model != null)
 				model.index.indexTypedFunction(body.typed, context.state.semanticWorkspace.resolveSymbolId,
-					context.state.semanticWorkspace.resolveEnumCaseId, build.token,
-					compiler.types.Type.NominalKind.Interface);
+					context.state.semanticWorkspace.resolveEnumCaseId, build.token, body.ownerKind);
 		}
 	}
 
 	static function publishIndex(build:FrontendBuild):Void {
 		if (build.indexSemantics) {
 			indexTypedInitializers(build.context, build.typed(), build.reindexedModules);
-			indexDefaultBodies(build, build.defaultBodies);
+			indexCheckedBodies(build, build.checkedBodies);
 			// An unannotated function's signature, as the table gave it, also where this build did not index its body.
 			for (module in build.reindexedModules.keys()) {
 				var state = build.context.state.modules.get(module);
@@ -2924,6 +2934,7 @@ class FrontendCompilation {
 			moduleNames: build.names,
 			typedProgram: build.typedNew,
 			nativeTypeDescriptors: build.nativeTypeDescriptors,
+			checkedBodies: build.checkedBodies,
 			retyped: build.retyped,
 			invalidations: semanticAssembly.invalidations,
 			regenerated: build.regenerated,

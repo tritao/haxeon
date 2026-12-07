@@ -48,9 +48,9 @@ typedef TypedFinding = {
  * - `integer-text`: each use of String's integer positions and sizes (`length`, `charCodeAt`, `charAt`, `substr`,
  *   `substring`, integer `indexOf` and `lastIndexOf`, `StringBuf.addSub`), which ADR 0012 moves to the compatibility package
  *   in its step 5. Code that should not depend on them (`std`, `packages/ui`) is held to `TextIndex` and the views by this rule.
- *   The files of one project are typed in one analysis with every file's module a root, and its typed bodies read once: every
- *   function and method of the files, and the members of their abstracts that something calls (an instance member nobody calls
- *   is checked, and its typed body not kept).
+ *   The files of one project are typed in one analysis with every file's module a root, and its typed bodies read once: the
+ *   program's and those it typed for their errors alone (`AnalysisResult.checkedBodies`), such as an abstract's member nothing
+ *   calls.
  * - `unreachable`: each function of the project that its program never runs from its entry (`UnreachableFunctions`). It compiles
  *   the program, so it needs the project's entry; it reports in the files named.
  * - `missing-import`: each name that does not resolve and that an import would bring in, with the imports that would (a type
@@ -301,8 +301,7 @@ class TypedLint {
 			var modules = groups.get(scope);
 			configureFor(first.get(scope));
 			try {
-				service.analyze(modules[0], null, modules);
-				collect(integerText());
+				collect(integerText(service.analyze(modules[0], null, modules)));
 			} catch (failure:TypingFailure) {
 				reportErrors(failure);
 				typedAll = false;
@@ -435,15 +434,15 @@ class TypedLint {
 		};
 
 	/**
-		The uses of String's integer API in the functions the last analysis typed that are written in a file being linted. A body
-		an earlier analysis typed is not typed again, so each analysis is read for every linted file, not only its own.
+		The uses of String's integer API in the bodies `result`'s analysis typed, those of its program and those it checked alone
+		(`AnalysisResult.checkedBodies`), that are written in a file being linted. A body an earlier analysis typed is not typed
+		again, so each analysis is read for every linted file, not only its own.
 	**/
-	function integerText():Array<TypedFinding> {
+	function integerText(result:AnalysisResult):Array<TypedFinding> {
 		var program = service.compiler.lastTypedProgram, out:Array<TypedFinding> = [];
-		if (program != null)
-			for (fn in program.functions)
-				if (linted.exists(workspace.diskPath(fn.span.file.path)))
-					integerTextIn(fn.statements, out);
+		for (fn in (program == null ? [] : program.functions).concat(result.checkedBodies))
+			if (linted.exists(workspace.diskPath(fn.span.file.path)))
+				integerTextIn(fn.statements, out);
 		return out;
 	}
 

@@ -2,8 +2,7 @@
 /**
  * `haxeon lint --only integer-text` over the code that follows the text model: the standard library's `std` and the UI and
  * editor packages, but the two modules that implement the model on integer positions. The integer-text suite runs it, and the
- * pre-push hook when a push changes a file under one of its roots. It lints them all together: a standard library module
- * linted alone is not typed whole, so its unreached bodies would go unchecked.
+ * pre-push hook when a push changes a file under one of its roots.
  */
 import haxe.io.Path;
 import haxeon.Script;

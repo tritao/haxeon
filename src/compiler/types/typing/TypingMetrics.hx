@@ -55,16 +55,22 @@ typedef MeasuredTypedProgram = {
 	final inferredSignatures:Map<String, compiler.types.DeclarationTypes.InferredSignature>;
 
 	/**
-	 * The interface defaults checked in the interfaces' own terms (`ProgramTyper.checkDefaults`), when the editor keeps them: no
-	 * code is made from them.
+	 * The bodies typed for their errors alone that no code is made from, when the editor keeps them (`TypingSession.checkedBodies`).
 	 */
-	final defaultBodies:Array<DefaultBody>;
+	final checkedBodies:Array<CheckedBody>;
 }
 
-/** A default method of an interface, or a lambda written in one, typed in the interface's terms. */
-typedef DefaultBody = {
-	/** The interface. */
-	final owner:String;
+/**
+ * A body typed for its errors alone, which the program does not keep, or a lambda written in one: an interface's default method,
+ * typed in the interface's terms; a generic body, typed with its type parameters as themselves; an abstract's member nothing
+ * calls; a function bound to a native. The editor indexes it and lint reads it, as it reads the program's bodies.
+ */
+typedef CheckedBody = {
+	/** The declaration it is checked as (`Interface.method`, `Abstract.method`, a function's name), whose module it is written in. */
+	final unit:String;
+
+	/** The kind of the type `this` is an instance of: Interface in a default. */
+	final ownerKind:compiler.types.Type.NominalKind;
 
 	final typed:compiler.types.TypedAst.TypedFunction;
 }

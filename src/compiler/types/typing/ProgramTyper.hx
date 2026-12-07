@@ -40,7 +40,6 @@ import compiler.types.TypedAst.TypedProgram;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.analysis.AbstractConstructorNormalizer;
 import compiler.types.analysis.Scope;
-import compiler.types.typing.TypingMetrics.DefaultBody;
 import compiler.types.typing.TypingMetrics.MeasuredTypedProgram;
 import compiler.core.StdlibNames;
 import compiler.types.IntrinsicMembers;
@@ -143,10 +142,12 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			entryPoint:Null<String>,
 			?cachedMetadata:TypedProgram, ?facts:compiler.semantic.ProgramFacts,
 			?retained:RetainedFromPrevious, ?kept:KeptDeclarations,
-			?entrySpan:SourceSpan, ?defaults:Array<SelectedDefault>, keepDefaults:Bool = false):MeasuredTypedProgram {
+			?entrySpan:SourceSpan, ?defaults:Array<SelectedDefault>,
+			keepCheckedBodies:Bool = false):MeasuredTypedProgram {
+		session.keepsCheckedBodies = keepCheckedBodies;
 		try {
 			var typed = typeProgramPhases(semantic, selected, requireMain, entryPoint, cachedMetadata, facts, retained,
-				kept, entrySpan, defaults ?? [], keepDefaults);
+				kept, entrySpan, defaults ?? []);
 			session.failIfRecovered([]);
 			return typed;
 		} catch (error:CompileError) {
@@ -165,7 +166,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			entryPoint:Null<String>, cachedMetadata:Null<TypedProgram>, facts:Null<compiler.semantic.ProgramFacts>,
 			retained:Null<RetainedFromPrevious>, kept:Null<KeptDeclarations>,
 			entrySpan:Null<SourceSpan>,
-			defaults:Array<SelectedDefault>, keepDefaults:Bool):MeasuredTypedProgram {
+			defaults:Array<SelectedDefault>):MeasuredTypedProgram {
 		var allocationAtStart = AllocationMeter.sample();
 		var startedAt = Sys.time() * 1000.0;
 		semantic.lifecycle.requireAtLeast(SignatureTyped);
@@ -447,7 +448,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			abstractFunctions = typeAbstractFunctions(program.abstracts, selected, abstractUnits);
 		}
 		checkNativeBoundBodies(program, selected);
-		var defaultBodies = checkDefaults(defaults, keepDefaults);
+		checkDefaults(defaults);
 		session.mergeUnits(classUnits.concat(functionUnits).concat(abstractUnits));
 		for (fn in moduleFunctions)
 			typedFunctions.push(fn);
@@ -458,13 +459,13 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		for (fn in abstractFunctions)
 			typedFunctions.push(fn);
 		// What the bodies ask for is generated next: not from a program some of whose bodies failed. The ones that typed go with
-		// the failure, with the lambdas and specializations they made and the defaults typed for the editor.
+		// the failure, with the lambdas and specializations they made and the bodies checked for the editor.
 		if (session.recoveredErrors.length > 0) {
 			var conversion = session.programOutput.closureConversion;
 			session.failIfRecovered(typedFunctions.concat([
 				for (index in 0...conversion.generatedFunctionCount())
 					conversion.generatedFunction(index)
-			]), defaultBodies);
+			]));
 		}
 		var functionBodiesDoneAt = Sys.time() * 1000.0;
 		var allocationAfterFunctionBodies = AllocationMeter.sample();
@@ -676,6 +677,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var nativeTypeDescriptors = bodyTyper.expressionTyper.nativeTypeDescriptors();
 		var generatedDoneAt = Sys.time() * 1000.0;
 		var allocationAfterGenerated = AllocationMeter.sample();
+		// Every call is typed, so an abstract's member no code called is checked alone; its lint facts join the program's.
+		var checkedBodies = session.takeCheckedBodies();
 		semantic.lifecycle.advanceAll(BodyTyped);
 		var bodyTransitionDoneAt = Sys.time() * 1000.0;
 		var result:TypedProgram = assembler.assemble(typedEnums, typedInterfaces, typedClasses, typedFunctions,
@@ -695,7 +698,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			anonymousUnits: session.programOutput.records.orderedAnonymousUnits(),
 			ownerSpecializations: ownerSpecializations,
 			inferredSignatures: inferredSignatures,
-			defaultBodies: defaultBodies,
+			checkedBodies: checkedBodies,
 			keyPathUses: session.programOutput.records.keyPathUsesByUnit(),
 			metrics: {
 				allocationPhases: [
@@ -1917,14 +1920,15 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	}
 
 	/**
-	 * Types a body for its errors alone (`TypingSession.beginCheckUnit`): its unit is dropped, and an error is recorded, passed
-	 * through `reword` when given, and typing goes on.
+	 * Types a body for its errors alone (`TypingSession.beginCheckUnit`): its unit is dropped but for what the editor keeps
+	 * (`TypingSession.keepChecked`), and an error is recorded, passed through `reword` when given, and typing goes on.
 	 */
 	function checkBody(key:String, type:() -> TypedFunction, ?reword:CompileError->CompileError):Void {
 		var mark = session.checkpoint(), unit = session.beginCheckUnit();
 		try {
-			signatureOnly(key, type);
+			var typed = signatureOnly(key, type).typed;
 			session.endUnit(unit);
+			session.keepChecked(key, Class, typed, unit);
 		} catch (error:CompileError) {
 			session.recover(mark, reword == null ? error : reword(error));
 		}
@@ -1935,11 +1939,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 * parameters stand for themselves, so a default may use what the interface declares and nothing a class adds. A default is
 	 * typed for its errors alone (`TypingSession.beginCheckUnit`), as no code is made from it: each class's copy is its code
 	 * (`compiler.semantic.InterfaceDefaults`). A default that fails is reported in the interface's terms, in place of what its
-	 * copies report at the same places in the classes' terms. With `keep`, the defaults that typed are returned with the lambdas
-	 * written in them, for the editor to index.
+	 * copies report at the same places in the classes' terms. One that typed is kept for the editor (`TypingSession.keepChecked`).
 	 */
-	function checkDefaults(defaults:Array<SelectedDefault>, keep:Bool):Array<DefaultBody> {
-		var typed:Array<DefaultBody> = [];
+	function checkDefaults(defaults:Array<SelectedDefault>):Void
 		for (selected in defaults) {
 			var contract = selected.contract,
 				method = selected.method,
@@ -1950,22 +1952,12 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				var body = signatureOnly(key, () -> bodyTyper.typeFunction(method, contract.name, false,
 					BodyTyper.ownSubstitutions(contract.name, contract.typeParameters, key, method))).typed;
 				session.endUnit(unit);
-				if (!keep)
-					continue;
-				typed.push({owner: contract.name, typed: body});
-				// The unit is the default's alone, so each lambda it made is written in the default.
-				for (index in 0...unit.closureConversion.generatedFunctionCount()) {
-					var made = unit.closureConversion.generatedFunction(index);
-					if (made.originKind == compiler.types.TypedAst.FunctionOriginKind.Lambda)
-						typed.push({owner: contract.name, typed: made});
-				}
+				session.keepChecked(key, Interface, body, unit);
 			} catch (error:CompileError) {
 				session.dropRecoveredWithin(method.span);
 				session.recover(mark, error);
 			}
 		}
-		return typed;
-	}
 
 	/**
 	 * Checks the body of each function bound to a native by `@:hlNative` (`AstFunctions.bindingNative`): Haxe types it, though

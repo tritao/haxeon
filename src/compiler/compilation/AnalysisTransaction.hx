@@ -100,7 +100,8 @@ class AnalysisTransaction {
 				unboundLocals: typed.unboundLocals,
 				nonExceptionThrows: typed.nonExceptionThrows,
 				lambdaTrailingValues: typed.lambdaTrailingValues,
-				moduleNamespaceUses: namespaceUses
+				moduleNamespaceUses: namespaceUses,
+				checkedBodies: [for (body in frontend.checkedBodies) body.typed]
 			};
 		} catch (error:haxe.Exception) {
 			var failedDiagnostics:Map<String, Array<Diagnostic>> = [];

@@ -426,6 +426,19 @@ class LanguageServiceMain {
 		if (defaultHover("lib/Source.hx", editedDefault, "first;", 1) != "first:T"
 			|| !definesAt("lib/Source.hx", editedDefault, "this.next", 6, nextDeclaration))
 			throw "language service did not index an edited interface default body";
+		// A body typed for its errors alone, which no code is made from, is indexed too: an abstract's member nothing calls, and
+		// a generic function nothing calls.
+		var checkedService = new LanguageService("stdlib"),
+			checkedSource = "package app; abstract Name(String) { public function new(text:String) this = text; "
+				+ "public function shout():String { var loud = this + \"!\"; return loud; } } "
+				+ "function pair<T>(value:T):Array<T> { var both = [value, value]; return both; } "
+				+ "function main():Void new Name(\"a\");";
+		checkedService.update("app/Main.hx", checkedSource);
+		checkedService.compile("app.Main");
+		var loudHover = checkedService.hover("app/Main.hx", checkedSource.indexOf("return loud") + 8),
+			bothHover = checkedService.hover("app/Main.hx", checkedSource.indexOf("return both") + 8);
+		if (loudHover != "loud:String" || bothHover != "both:Array<T>")
+			throw 'language service did not index the bodies typed for their errors alone: $loudHover, $bothHover';
 		// A type error elsewhere in the interface's module leaves its default typed and indexed.
 		var brokenService = new LanguageService("stdlib"),
 			brokenSource = "function broken():Int return \"text\";\n" + StringTools.replace(lonelySource,

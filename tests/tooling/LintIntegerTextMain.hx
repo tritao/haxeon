@@ -6,7 +6,8 @@ import tools.TypedLint;
 
 /**
  * `haxeon lint --only integer-text` names each use of String's integer positions and sizes (ADR 0012), in every function and
- * method of the file whether or not the program reaches it, and not the TextIndex API that replaces them. A standard-library
+ * method of the file whether or not the program reaches or calls it (an abstract's member, a generic function, an interface's
+ * default, which are typed for their errors alone), and not the TextIndex API that replaces them. A standard-library
  * file, which is package code, is read the same way. The rule is opt-in and has no fix.
  */
 class LintIntegerTextMain {
@@ -35,6 +36,21 @@ class LintIntegerTextMain {
 			'	var found = text.find("/");',
 			'	trace(found == null ? text : text.slice(found) + text.substring(1));',
 			'}',
+			'',
+			'abstract Name(String) {',
+			'	public function size():Int',
+			'		return this.length;',
+			'}',
+			'',
+			'function firstOf<T>(items:Array<T>, text:String):Int',
+			'	return text.charCodeAt(0);',
+			'',
+			'interface Named {',
+			'	function name():String;',
+			'',
+			'	function size():Int',
+			'		return name().length;',
+			'}',
 			''
 		].join("\n"));
 		var mainPath = Path.join([base, "app/src/app/Main.hx"]);
@@ -51,7 +67,10 @@ class LintIntegerTextMain {
 			use(15, "charCodeAt"),
 			use(15, "indexOf"),
 			use(17, "StringBuf.addSub"),
-			use(19, "substr/substring")
+			use(19, "substr/substring"),
+			use(24, "length"),
+			use(28, "charCodeAt"),
+			use(34, "length")
 		]);
 		if (report.failed)
 			throw "Main.hx types, but the rule says it failed";

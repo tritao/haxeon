@@ -347,7 +347,7 @@ class GenericInstantiation {
 	 * Types the one body of `fn`, a member of the non-generic abstract `owner` whose code is typed per call (an instance method, or
 	 * the constructor normalized, `instanceMember` false): the specialization every call without an iteration or key-path argument
 	 * makes, as `specialize` names it. It is typed once, here or by the first call, and reused by the other; a call records its use,
-	 * so a body nothing calls is typed for its errors and never merged.
+	 * so a body nothing calls is typed for its errors and never merged, and kept for the editor (`TypingSession.takeCheckedBodies`).
 	 */
 	public function typeMemberBody(baseName:String, fn:AstFunction, owner:String, instanceMember:Bool):Void {
 		var underlying = instanceMember ? session.declarations.abstracts.required(owner).underlying : null,
@@ -358,6 +358,7 @@ class GenericInstantiation {
 		typeSpecializationBody(specialization.name, fn, owner, true,
 			instanceMember ? abstractReceiverType(owner, representation.substitutions) : null,
 			representation.substitutions, [], true);
+		session.recordMemberBody(baseName, specialization.name);
 	}
 
 	/**
