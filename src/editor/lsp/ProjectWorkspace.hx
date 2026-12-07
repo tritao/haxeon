@@ -131,6 +131,19 @@ class ProjectWorkspace {
 	final detachedConfigurations:Map<String, HaxeProjectConfiguration> = [];
 	var preferredConfigurationId:Null<String>;
 
+	/**
+		The directory of the packages the SDK bundles (`haxeon-ui`, `haxeon-platform`, ...), or null when there is none: a checkout's
+		`packages`, beside its standard library. Set before `initialize`.
+	**/
+	public var bundledPackages:Null<String>;
+
+	/**
+		The configuration of the files no project configures (`unconfiguredSourceRoots`): their roots, and every package the SDK
+		bundles with its own package scope, as a project depending on all of them sees it. A file copied out of its project still
+		sees `haxeon.ui.Color`. Null when there is no unconfigured root or no bundled package.
+	**/
+	public var implicitConfiguration(default, null):Null<HaxeProjectConfiguration>;
+
 	public function new() {}
 
 	public function initialize(params:Dynamic, service:LanguageService):Void {
@@ -168,6 +181,7 @@ class ProjectWorkspace {
 		errors.resize(0);
 		sourceRoots.resize(0);
 		unconfiguredSourceRoots.resize(0);
+		implicitConfiguration = null;
 		diskSources.clear();
 		declaredSourceDirectories.clear();
 		outputDirectories.clear();
@@ -289,7 +303,9 @@ class ProjectWorkspace {
 		for (root in unconfiguredSourceRoots)
 			if (normalized == root
 				|| StringTools.startsWith(normalized, (StringTools.endsWith(root, "/") ? root : root + "/")))
-				return null;
+				return implicitConfiguration;
+		if (implicitConfiguration != null && documentRoot == null && implicitConfiguration.owns(normalized))
+			return implicitConfiguration;
 		return configurations.length == 1 ? configurations[0] : null;
 	}
 
@@ -326,16 +342,85 @@ class ProjectWorkspace {
 				unconfiguredSourceRoots.push(root);
 				presumedOutputRoots.set(normalize(root), true);
 			}
+		// Only when no workspace folder is a project: the SDK's packages would otherwise be in its compiler, which would resolve
+		// haxeon.ui where its build does not. A project an open file is in (`documentConfigurations`) does not turn it off.
+		implicitConfiguration = unconfiguredSourceRoots.length == 0
+			|| configuredRoots.keys().hasNext() ? null : bundledConfiguration(unconfiguredSourceRoots);
+		var implicitRoots = implicitConfiguration == null ? [] : implicitConfiguration.classPaths;
 		for (configuration in configurations)
 			for (classPath in configuration.classPaths)
 				if (sourceRoots.indexOf(classPath) < 0)
 					sourceRoots.push(classPath);
+		for (classPath in implicitRoots)
+			if (sourceRoots.indexOf(classPath) < 0)
+				sourceRoots.push(classPath);
 		for (root in documentRoots.keys())
 			if (sourceRoots.indexOf(root) < 0)
 				sourceRoots.push(root);
 		sourceRoots.sort(Reflect.compare);
 		for (root in sourceRoots)
 			loadSources(root, service, isOpen);
+	}
+
+	/**
+		The configuration of `roots` with every bundled package (`implicitConfiguration`): the configuration of a manifest that
+		depends on each of them by path, which this writes once to a directory of its own under the system's temporary directory,
+		with `roots` added as class paths. Null when the SDK bundles no package or they do not resolve; a failure is recorded in
+		`errors`.
+	**/
+	function bundledConfiguration(roots:ReadOnlyArray<String>):Null<HaxeProjectConfiguration> {
+		var directory = bundledPackages;
+		if (directory == null || !FileSystem.isDirectory(directory))
+			return null;
+		var dependencies:Dynamic = {}, names = FileSystem.readDirectory(directory);
+		names.sort(Reflect.compare);
+		for (name in names) {
+			var manifest = Path.join([directory, name, "haxeon.json"]);
+			if (!FileSystem.exists(manifest))
+				continue;
+			try {
+				var raw:Dynamic = Json.parse(File.getContent(manifest)),
+					packageName:Dynamic = Reflect.field(Reflect.field(raw, "package"), "name");
+				if (packageName is String)
+					Reflect.setField(dependencies, packageName, {path: normalize(Path.join([directory, name]))});
+			} catch (_:Dynamic) {}
+		}
+		if (Reflect.fields(dependencies).length == 0)
+			return null;
+		var text = Json.stringify({
+			version: 1,
+			"package": {name: "haxeon-language-server-implicit"},
+			sourceRoots: ["src"],
+			scopeSourceRoots: false,
+			dependencies: dependencies,
+			target: "host"
+		}, null, "\t");
+		var temporary = Sys.systemName() == "Windows"
+			? Sys.getEnv("TEMP") ?? Sys.getEnv("TMP") ?? Sys.getEnv("LOCALAPPDATA") ?? "."
+			: Sys.getEnv("TMPDIR") ?? "/tmp",
+			home = normalize(Path.join([temporary, "haxeon-lsp-implicit", TextDigest.sha256(text).substr(0, 16)])),
+			file = Path.join([home, "haxeon.json"]);
+		try {
+			if (!FileSystem.exists(Path.join([home, "src"])))
+				FileSystem.createDirectory(Path.join([home, "src"]));
+			if (!FileSystem.exists(file) || File.getContent(file) != text)
+				File.saveContent(file, text);
+			// The bundled packages' own notes (an FFI import not generated yet) are about the SDK, not about the files shown.
+			var noted = errors.length, parsed = parseJson(file);
+			errors.resize(noted);
+			var own = normalize(Path.join([home, "src"])),
+				classPaths = [for (path in parsed.classPaths) if (path != own) path];
+			for (root in roots)
+				if (classPaths.indexOf(root) < 0)
+					classPaths.push(root);
+			return new HaxeProjectConfiguration(file, classPaths, [], parsed.defines.copy(), [], parsed.ffi,
+				parsed.nullSafety.copy(), parsed.sourcePackages.copy(), null, parsed.warnings.copy(),
+				parsed.escapingClosures.copy());
+		} catch (failure:Dynamic) {
+			errors.push('The packages the SDK bundles ($directory) could not be configured for files outside every project: '
+				+ Std.string(failure));
+			return null;
+		}
 	}
 
 	/** Discover project ownership from source location, independently of Explorer roots. */

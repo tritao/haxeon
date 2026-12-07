@@ -126,8 +126,19 @@ class LspProtocol {
 	var shutdownRequested = false;
 	var exitRequested = false;
 
-	public function new(service:LanguageService)
+	public function new(service:LanguageService) {
 		this.service = service;
+		project.bundledPackages = bundledPackages(service.stdlib);
+	}
+
+	/**
+		The packages the SDK bundles: `packages` beside the standard library in a checkout (and in the SDK a checkout stages, whose
+		standard library is the checkout's), else null.
+	**/
+	static function bundledPackages(stdlib:String):Null<String> {
+		var directory = haxe.io.Path.join([haxe.io.Path.directory(sys.FileSystem.absolutePath(stdlib)), "packages"]);
+		return sys.FileSystem.exists(directory) && sys.FileSystem.isDirectory(directory) ? directory : null;
+	}
 
 	/** Handle one JSON-RPC message and return zero or more JSON-RPC messages. */
 	public function handle(message:String):Array<String> {
@@ -274,6 +285,8 @@ class LspProtocol {
 		project.initialize(params, service);
 		if (project.configurations.length > 0)
 			configure(project.configurations[0]);
+		else if (project.implicitConfiguration != null)
+			configure(project.implicitConfiguration);
 		var result = [response(id, initializeResult())];
 		for (message in project.errors)
 			result.push(notification("window/showMessage", {type: 1, message: 'Haxe project configuration: $message'}));
@@ -1141,6 +1154,11 @@ class LspProtocol {
 		var offset = positionOffset(document, position(request)),
 			value = service.hover(compilerPath(document), offset),
 			documentation = service.hoverDocumentation(compilerPath(document), offset);
+		// Without typed information, a name of an import line still shows the line that declares it.
+		if (value == null) {
+			var imported = importDefinition(document, position(request), true);
+			return imported == NO_IMPORT_TARGET ? null : imported;
+		}
 		return value == null ? null : documentation == null
 			|| documentation.markdown.length == 0 ? {
 				contents: {kind: "plaintext", value: value}
@@ -1178,15 +1196,98 @@ class LspProtocol {
 	function definition(request:Dynamic, token:CancellationToken):Dynamic {
 		lastForegroundAnalysisMs = 0;
 		var document = document(request);
+		var imported = importDefinition(document, position(request));
+		if (imported != null)
+			return imported == NO_IMPORT_TARGET ? null : imported;
+		// After the analysis, a module of an import line that is still not there is missing (its import has the diagnostic),
+		// also when the analysis failed elsewhere in the file.
 		ensureAnalyzed(document, token);
+		imported = importDefinition(document, position(request), false, true);
+		if (imported != null)
+			return imported == NO_IMPORT_TARGET ? null : imported;
 		requireNavigationSyntax(document);
 		var location = service.definition(compilerPath(document), positionOffset(document, position(request)));
 		if (location == null && !service.isCurrent(compilerPath(document)) && foregroundAnalysisFailure != null)
 			throw new LspRequestError(-32801,
 				"Definition could not be resolved because analysis failed: " + foregroundAnalysisFailure);
-		return location == null
-			|| location.stale == true ? null : locationJson(location.path, location.span.start, location.span.end,
+		return location == null || location.stale == true
+			|| StringTools.startsWith(location.path,
+				compiler.modules.ModuleReachability.PLACEHOLDER_PREFIX) ? null : locationJson(location.path, location.span.start, location.span.end,
 			location.span.file);
+	}
+
+	/**
+		The declaration a name of an `import` or `using` line at `position` names, found from the module path alone: the module's
+		file on the class paths, at the type, or the static member, the name is. No typing is needed, so it works in a file whose
+		analysis fails. Null when the position is not on such a name, or the module is not known (a placeholder for a missing
+		module is not one: its import has a diagnostic instead).
+	**/
+	/** What `importDefinition` answers for a name of an import line that names no declaration it knows. */
+	static final NO_IMPORT_TARGET:Dynamic = {};
+
+	function importDefinition(document:LspDocument, position:Dynamic, forHover = false, analyzed = false):Dynamic {
+		// The document's own configuration decides which modules there are.
+		compilerPath(document);
+		var lineNumber = requiredInt(position, "line"), character = requiredInt(position, "character"),
+			source = document.source, lineStart = 0;
+		for (_ in 0...lineNumber) {
+			var next = source.indexOf("\n", lineStart);
+			if (next < 0)
+				return null;
+			lineStart = next + 1;
+		}
+		var lineEnd = source.indexOf("\n", lineStart),
+			line = source.substring(lineStart, lineEnd < 0 ? source.length : lineEnd),
+			pattern = ~/^(\s*(?:import|using)\s+)([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)/;
+		if (!pattern.match(line))
+			return null;
+		var pathStart = pattern.matched(1).length, path = pattern.matched(2);
+		if (character < pathStart || character > pathStart + path.length)
+			return null;
+		var segments = path.split("."), column = pathStart, index = -1;
+		for (i in 0...segments.length) {
+			if (character >= column && character <= column + segments[i].length) {
+				index = i;
+				break;
+			}
+			column += segments[i].length + 1;
+		}
+		if (index < 0)
+			return null;
+		var name = segments[index];
+		var placeholder = false;
+		function module(count:Int):Null<compiler.modules.ModuleState> {
+			if (count <= 0)
+				return null;
+			var state = service.compiler.modules.get(segments.slice(0, count).join("."));
+			if (state != null && compiler.modules.ModuleReachability.isPlaceholder(state)) {
+				placeholder = true;
+				return null;
+			}
+			return state;
+		}
+		var state = module(index + 1), declaration = name;
+		if (state == null)
+			state = module(index);
+		// A module there is not has its diagnostic on the import. One not loaded yet (a standard library module the analysis
+		// reads lazily) is the typed path's to find.
+		if (state == null)
+			return placeholder || analyzed ? NO_IMPORT_TARGET : null;
+		var text = state.source.text,
+			// A type is declared as one; a name in lower case is a static member (`import a.B.field`), never a local.
+			declared = new EReg(~/^[A-Z]/.match(declaration) ? "\\b(?:class|struct|interface|enum|abstract|typedef)\\s+"
+				+ declaration + "\\b" : "\\bstatic\\s+(?:[a-z]+\\s+)*(?:function|var|final)\\s+" + declaration + "\\b", ""),
+			start = 0, end = 0, summary = "module " + state.name;
+		if (declared.match(text)) {
+			var matched = declared.matchedPos(), nameAt = matched.pos + matched.len - declaration.length;
+			start = state.source.byteOffsetForStringOffset(nameAt);
+			end = state.source.byteOffsetForStringOffset(nameAt + declaration.length);
+			var from = text.lastIndexOf("\n", matched.pos) + 1, to = text.indexOf("\n", matched.pos);
+			summary = StringTools.trim(text.substring(from, to < 0 ? text.length : to));
+		}
+		// Hovering the name shows the line that declares it, which needs no typing either.
+		return forHover ? {contents: {kind: "plaintext", value: summary}} : locationJson(state.source.path, start, end,
+			state.source);
 	}
 
 	function typeDefinition(request:Dynamic, token:CancellationToken):Dynamic {

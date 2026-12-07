@@ -257,7 +257,7 @@ class LanguageService {
 	 * The standard library every configuration compiles with: the SDK's, which `haxeon lsp` and `haxeon lint` name
 	 * (`build.HaxeonSdk.stdlib`), or the checkout's for its tools and tests.
 	 */
-	final stdlib:String;
+	public final stdlib:String;
 
 	/** Whether analyses record `TypedProgram.lambdaTrailingValues` (`CompileOptions.lambdaTrailingValues`), for the typed lint. */
 	public var recordsLambdaTrailingValues = false;
