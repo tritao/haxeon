@@ -2445,11 +2445,18 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				var prefixLength = dots(name), cut = lastDot;
 				while (receiver == null && prefixLength >= 1) {
 					var prefix = name.substring(0, cut);
-					var referenced = typeReference(prefix);
-					if (referenced != null) {
+					if (session.declarations.isPlaceholderAlias(prefix)) {
 						receiverName = prefix;
-						receiver = TypeValues.classReference(referenced, span);
+						receiver = new TypedExpression(TNullLiteral, TDynamic,
+							BodyTyper.referencePrefixSpan(prefix, span));
 						firstMember = prefixLength;
+					} else {
+						var referenced = typeReference(prefix);
+						if (referenced != null) {
+							receiverName = prefix;
+							receiver = TypeValues.classReference(referenced, span);
+							firstMember = prefixLength;
+						}
 					}
 					prefixLength--;
 					cut = name.lastIndexOf(".", cut - 1);
@@ -4064,9 +4071,15 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>, hasExplicitTypeArguments:Bool):TypedExpression {
 		var alias = session.declarations.aliases.get(typeName);
-		if (alias != null)
+		if (alias != null) {
+			if (StringTools.startsWith(alias.span.file.path, compiler.modules.ModuleReachability.PLACEHOLDER_PREFIX)) {
+				for (argument in arguments)
+					bodyTyper.typeExpression(argument, scope, TDynamic);
+				return new TypedExpression(TNullLiteral, TDynamic, span);
+			}
 			return typeAliasConstruction(alias, typeArguments, arguments, span, scope, expectedType,
 				hasExplicitTypeArguments);
+		}
 		MemberAccess.method(session, typeName, "new", span);
 		if (session.declarations.abstracts.exists(typeName))
 			return typeAbstractConstruction(typeName, typeArguments, arguments, span, scope, expectedType);

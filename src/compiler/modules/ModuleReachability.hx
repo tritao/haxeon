@@ -83,7 +83,7 @@ class ModuleReachability {
 				}
 			}
 
-	public function finish(?token:CancellationToken):Array<String> {
+	public function finish(?token:CancellationToken, ?writable:String->ModuleState):Array<String> {
 		var names = [for (name in seen.keys()) if (modules.exists(name)) name];
 		names.sort(Reflect.compare);
 		for (name in names) {
@@ -99,12 +99,13 @@ class ModuleReachability {
 					var span = state.source.span(0, state.source.bytes.length);
 					var diagnostic = Diagnostic.unresolved(DiagnosticCode.MISSING_MODULE,
 						UnresolvedNameKind.WantedModule, dependency, span);
-					state.diagnostics.push(diagnostic);
+					var target = writable == null ? state : writable(name);
+					target.diagnostics.push(diagnostic);
 					throw new CompileError(diagnostic);
 				}
 		}
 		if (tolerateMissing) {
-			missing = reportMissing(modules, names);
+			missing = reportMissing(modules, names, writable);
 			// A placeholder nothing reaches any more (`app.H` while `app.Helper` was typed) goes.
 			for (name => state in modules)
 				if (isPlaceholder(state) && !seen.exists(name))
@@ -123,7 +124,8 @@ class ModuleReachability {
 		Gives each module of `names` a diagnostic for each module it names that there is not, or only as a placeholder: at its
 		import, once. The analysis that made the placeholders, or a later one reusing its module graph, goes on.
 	**/
-	public static function reportMissing(modules:Map<String, ModuleState>, names:Array<String>):Array<Diagnostic> {
+	public static function reportMissing(modules:Map<String, ModuleState>, names:Array<String>,
+			?writable:String->ModuleState):Array<Diagnostic> {
 		var reported:Array<Diagnostic> = [];
 		for (name in names) {
 			var state = modules.get(name);
@@ -144,6 +146,7 @@ class ModuleReachability {
 					if (existing.code == diagnostic.code && existing.message == diagnostic.message)
 						known = true;
 				if (!known) {
+					state = writable == null ? state : writable(name);
 					state.diagnostics.push(diagnostic);
 					reported.push(diagnostic);
 				}

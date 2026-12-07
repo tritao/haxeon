@@ -228,6 +228,10 @@ class LanguageService {
 	public var compiler(default, null):Compiler;
 
 	final editorSources:Map<String, {text:String, physicalPath:Null<String>}> = [];
+	final loadedSourceByPath:Map<String, String> = [];
+	#if (target.threaded && !eval)
+	final loadedSourcesMutex = new sys.thread.Mutex();
+	#end
 	final configurationCompilers:Map<String, Compiler> = [];
 	final configurationOrder:Array<String> = [];
 	var activeConfiguration:Null<String>;
@@ -257,6 +261,31 @@ class LanguageService {
 	/** Whether `module` was analysed as an entry since the last source or configuration change, so another analysis would repeat it. */
 	public function isAnalysedUnchanged(module:String):Bool
 		return unchangedSinceAnalysis.exists(module);
+
+	/** Stops prioritizing body indexing for `module` once its document is closed. */
+	public function forgetAnalysedEntry(module:String):Void
+		analysedEntries.remove(module);
+
+	/**
+	 * The source text currently loaded in the service for `physicalPath`, or null if not loaded.
+	 * Safe to call from the LSP stdin reader thread without touching disk or racing with compilation.
+	 */
+	public function loadedSource(physicalPath:String):Null<String> {
+		var key = comparablePhysicalPath(physicalPath);
+		#if (target.threaded && !eval)
+		loadedSourcesMutex.acquire();
+		#end
+		var text = loadedSourceByPath.get(key);
+		#if (target.threaded && !eval)
+		loadedSourcesMutex.release();
+		#end
+		return text;
+	}
+
+	static function comparablePhysicalPath(path:String):String {
+		var normalized = haxe.io.Path.normalize(StringTools.replace(path, "\\", "/"));
+		return Sys.systemName() == "Windows" ? normalized.toLowerCase() : normalized;
+	}
 
 	final workspaceIndex:Map<String, WorkspaceIndexEntry> = [];
 	var workspaceIndexOrder:Array<String> = [];
@@ -304,6 +333,17 @@ class LanguageService {
 		if (known == null || known.text != source || known.physicalPath != physicalPath)
 			unchangedSinceAnalysis.clear();
 		editorSources.set(path, {text: source, physicalPath: physicalPath});
+		var nextKey = comparablePhysicalPath(physicalPath ?? path),
+			previousKey = known == null ? null : comparablePhysicalPath(known.physicalPath ?? path);
+		#if (target.threaded && !eval)
+		loadedSourcesMutex.acquire();
+		#end
+		if (previousKey != null && previousKey != nextKey)
+			loadedSourceByPath.remove(previousKey);
+		loadedSourceByPath.set(nextKey, source);
+		#if (target.threaded && !eval)
+		loadedSourcesMutex.release();
+		#end
 		for (candidate in configurationCompilers)
 			if (candidate != compiler)
 				candidate.update(path, source, null, physicalPath);
@@ -317,11 +357,22 @@ class LanguageService {
 
 	public function remove(path:String):Bool {
 		unchangedSinceAnalysis.clear();
+		var known = editorSources.get(path);
 		editorSources.remove(path);
+		var physical = known == null ? null : known.physicalPath,
+			key = comparablePhysicalPath(physical ?? path);
+		#if (target.threaded && !eval)
+		loadedSourcesMutex.acquire();
+		#end
+		loadedSourceByPath.remove(key);
+		#if (target.threaded && !eval)
+		loadedSourcesMutex.release();
+		#end
 		for (candidate in configurationCompilers)
 			if (candidate != compiler)
 				candidate.remove(path);
 		var name = ModulePath.fromFile(path), removed = compiler.remove(path);
+		analysedEntries.remove(name);
 		if (removed) {
 			workspaceIndex.remove(name);
 			invalidateWorkspaceIndex();
@@ -351,11 +402,13 @@ class LanguageService {
 		});
 		if (settings != configuredSettings) {
 			unchangedSinceAnalysis.clear();
+			analysedEntries.clear();
 			configuredSettings = settings;
 		}
 		var key = haxe.Json.stringify({scope: scopeIdentity, ffi: ffiIdentity});
 		if (activeConfiguration != key) {
 			unchangedSinceAnalysis.clear();
+			analysedEntries.clear();
 			// Typed declarations and frozen FFI models belong to one configuration.
 			// Keep at most configurationCompilerLimit of them; updates reach every cached scope.
 			var selected = configurationCompilers.get(key);
@@ -370,6 +423,7 @@ class LanguageService {
 					PeakProbe.mark("lsp-configure-replayed sources=" + Lambda.count(editorSources));
 			}
 			compiler = selected;
+			compiler.indexedBodyModules = analysisOnly ? analysedEntries : null;
 			activeConfiguration = key;
 			configurationOrder.remove(key);
 			configurationOrder.push(key);
@@ -1769,13 +1823,28 @@ class LanguageService {
 		references, rename, implementations and the call hierarchy. The first such query pays what each analysis saved.
 	**/
 	function indexLeftOutBodies(?token:CancellationToken):Void {
-		// Not cancellable: a function indexed halfway would keep half its locals, receivers and captures, and indexing it again
-		// would add them twice. The query checks its token once this is done.
+		// Check cancellation between modules and functions rather than inside `indexTypedFunction`, so no function is ever
+		// half-indexed while cancellation interrupts promptly instead of waiting across every module.
 		var indexed = false;
 		try {
-			for (state in compiler.modules)
-				if (indexModuleBodies(state))
-					indexed = true;
+			for (state in compiler.modules) {
+				if (token != null)
+					token.check();
+				var model = state.semanticModel;
+				if (model == null || !state.unindexedBodies.keys().hasNext())
+					continue;
+				for (name in [for (name in state.unindexedBodies.keys()) name]) {
+					if (token != null)
+						token.check();
+					var fn = state.typedFunctions.get(name);
+					state.unindexedBodies.remove(name);
+					if (fn != null) {
+						indexed = true;
+						model.index.indexTypedFunction(fn, compiler.semanticWorkspace.resolveSymbolId,
+							compiler.semanticWorkspace.resolveEnumCaseId);
+					}
+				}
+			}
 		} catch (error:haxe.Exception) {
 			if (indexed)
 				compiler.semanticWorkspace.invalidateResolutionCache();

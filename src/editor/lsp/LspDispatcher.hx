@@ -77,12 +77,12 @@ class LspDispatcher {
 				|| changesDocument
 				|| method == "workspace/didChangeConfiguration"
 				|| method == "workspace/didChangeWorkspaceFolders";
-		// A request on a document the running background pass still has to analyse waits for it (it runs on the same worker, for
-		// at most LspProtocol.JOIN_LIMIT_SECONDS) instead of cancelling it and typing the same closure again
-		// (`LspProtocol.joinsBackgroundAnalysis`). An edit cancels the pass; a didOpen of a file's text as it is on disk, as an
-		// editor reopening its last session's files at startup sends, does not (`LspProtocol.opensUnchangedDocument`).
-		var cancels = changesDocument ? !protocol.opensUnchangedDocument(message) : !foregroundRequest
-			|| !protocol.joinsBackgroundAnalysis(message);
+		// A request on the document the running background pass is currently analysing waits for it (bounded by
+		// LspProtocol.JOIN_LIMIT_SECONDS) instead of cancelling it and typing the same closure again
+		// (`LspProtocol.joinsBackgroundAnalysis`). An edit cancels the pass; a didOpen of text that already matches what
+		// the compiler holds in memory does not (`LspProtocol.opensUnchangedDocument`).
+		var joinedBackground = foregroundRequest && protocol.joinsBackgroundAnalysis(message),
+			cancels = changesDocument ? !protocol.opensUnchangedDocument(message) : !joinedBackground;
 		if (resumeDiagnostics && cancels)
 			protocol.cancelPendingDiagnostics();
 		if (!enqueue({
@@ -94,7 +94,7 @@ class LspDispatcher {
 			generation: 0
 		}, method != "textDocument/semanticTokens/full" && method != "textDocument/semanticTokens/full/delta"))
 			return false;
-		if (resumeDiagnostics)
+		if (resumeDiagnostics && !joinedBackground)
 			scheduleDiagnostics();
 		if (workspaceChanged)
 			scheduleWorkspaceIndex();
@@ -141,11 +141,18 @@ class LspDispatcher {
 				if (task.generation == currentDebounceGeneration()) {
 					for (response in protocol.analyzePendingDiagnostics())
 						emit(response);
+					var reschedule = false;
 					available.acquire();
-					if (task.generation == debounceGeneration)
-						diagnosticsPending = false;
+					if (task.generation == debounceGeneration) {
+						if (!finished && protocol.hasPendingDiagnostics())
+							reschedule = true;
+						else
+							diagnosticsPending = false;
+					}
 					available.broadcast();
 					available.release();
+					if (reschedule)
+						scheduleDiagnostics();
 				}
 				if (protocol.workspaceSymbolsIndexNeedsWork())
 					scheduleWorkspaceIndexFromWorker();

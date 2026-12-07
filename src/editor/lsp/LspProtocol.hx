@@ -105,13 +105,14 @@ class LspProtocol {
 	var diagnosticToken:Null<CancellationToken>;
 
 	/**
-		The files on disk of the modules the running background pass has still to analyse, compared as `comparablePath` gives
-		them (under `diagnosticMutex`), for `joinsBackgroundAnalysis`.
+		The file on disk of the module the running background pass is currently analysing, compared as `comparablePath` gives
+		it (under `diagnosticMutex`), for `joinsBackgroundAnalysis`. Only the actively running target is joined so a request
+		never waits behind unrelated queued modules.
 	**/
-	var backgroundPaths:Map<String, Bool> = [];
+	var activeBackgroundPath:Null<String> = null;
 
-	/** The background pass whose join deadline is running (under `diagnosticMutex`), so it gets one timer. */
-	var joinDeadlineToken:Null<CancellationToken> = null;
+	/** The background pass a foreground request joined (under `diagnosticMutex`), so it yields after the current target. */
+	var joinYieldToken:Null<CancellationToken> = null;
 
 
 	/**
@@ -268,12 +269,17 @@ class LspProtocol {
 		return warmEnabled;
 
 	/**
-		Whether request `message` should wait for the running background analysis instead of cancelling it: a module the pass
-		still has to analyse is the request's document, by its path on disk. Cancelling dropped all of the pass's work, and the
-		request then did it again from the start (for Exosuit's ExosuitApp.hx, 11 s of typing). The wait is bounded: after
-		`JOIN_LIMIT_SECONDS` the pass is cancelled, and the request analyses on its own.
+		Whether request `message` should wait for the running background analysis instead of cancelling it: the pass is
+		currently analysing the request's own document, by its path on disk. Cancelling dropped all of the pass's work, and the
+		request then did it again from the start. The wait is bounded via a deadline on the pass's `CancellationToken` (no
+		helper thread spawned), and once the current target finishes the pass yields to the joined foreground request.
 	**/
 	public function joinsBackgroundAnalysis(message:String):Bool {
+		diagnosticMutex.acquire();
+		var active = activeBackgroundPath;
+		diagnosticMutex.release();
+		if (active == null)
+			return false;
 		var uri:Null<String> = null;
 		try {
 			var params:Dynamic = Reflect.field(Json.parse(message), "params"),
@@ -284,25 +290,20 @@ class LspProtocol {
 			return false;
 		var path = comparablePath(FileUri.toPath(uri));
 		diagnosticMutex.acquire();
-		var token = diagnosticToken, joins = token != null && backgroundPaths.exists(path),
-			// One deadline per pass, from its first join: later requests joining it wait no longer and start no timer.
-			firstJoin = joins && joinDeadlineToken != token;
-		if (firstJoin)
-			joinDeadlineToken = token;
+		var token = diagnosticToken,
+			joins = token != null && activeBackgroundPath == path;
+		if (joins && token != null) {
+			joinYieldToken = token;
+			token.cancelAfter(JOIN_LIMIT_SECONDS);
+		}
 		diagnosticMutex.release();
-		if (firstJoin)
-			sys.thread.Thread.create(() -> {
-				Sys.sleep(JOIN_LIMIT_SECONDS);
-				diagnosticMutex.acquire();
-				if (diagnosticToken == token)
-					token.cancel();
-				diagnosticMutex.release();
-			});
 		return joins;
 	}
 
-	static function comparablePath(path:String):String
-		return StringTools.replace(path, "\\", "/").toLowerCase();
+	static function comparablePath(path:String):String {
+		var normalized = haxe.io.Path.normalize(StringTools.replace(path, "\\", "/"));
+		return Sys.systemName() == "Windows" ? normalized.toLowerCase() : normalized;
+	}
 
 	/**
 		Queues the active configuration's entries for a background analysis (warm start), so that a first request on any document of
@@ -334,8 +335,9 @@ class LspProtocol {
 	}
 
 	/**
-		Whether `message` opens a document with the text its file has on disk, as an editor reopening its last session does: the
-		sources the background pass types are the same, so it is not an edit, and does not cancel the pass.
+		Whether `message` opens a document with the text the compiler already holds in memory for that file, as an editor
+		reopening its last session does: the sources the background pass types are the same, so it is not an edit, and does
+		not cancel the pass (without doing synchronous disk I/O on the stdin reader thread).
 	**/
 	public function opensUnchangedDocument(message:String):Bool {
 		if (message.indexOf('"textDocument/didOpen"') < 0)
@@ -345,13 +347,17 @@ class LspProtocol {
 			if (Reflect.field(request, "method") != "textDocument/didOpen")
 				return false;
 			var textDocument:Dynamic = Reflect.field(Reflect.field(request, "params"), "textDocument"),
-				path = FileUri.toPath(Reflect.field(textDocument, "uri"));
-			return sys.FileSystem.exists(path)
-				&& compiler.core.FileVersion.readSource(path) == Reflect.field(textDocument, "text");
+				path = FileUri.toPath(Reflect.field(textDocument, "uri")),
+				loaded = service.loadedSource(path);
+			return loaded != null && loaded == Reflect.field(textDocument, "text");
 		} catch (_:Dynamic) {
 			return false;
 		}
 	}
+
+	/** Whether deferred diagnostics still have queued targets waiting to be analysed. */
+	public function hasPendingDiagnostics():Bool
+		return pendingDiagnosticTargets.keys().hasNext();
 
 	public function cancelPendingDiagnostics():Void {
 		diagnosticMutex.acquire();
@@ -366,48 +372,99 @@ class LspProtocol {
 		var token = new CancellationToken();
 		diagnosticMutex.acquire();
 		diagnosticToken = token;
+		activeBackgroundPath = null;
+		joinYieldToken = null;
 		diagnosticMutex.release();
 		var generation = analysisGeneration,
 			targets = [for (target in pendingDiagnosticTargets.keys()) target];
 		for (target in targets)
 			pendingDiagnosticTargets.remove(target);
 		targets.sort(Reflect.compare);
-		var paths:Map<String, Bool> = [];
+		var groups:Map<String, Array<String>> = [],
+			configurations:Map<String, Null<editor.lsp.ProjectWorkspace.HaxeProjectConfiguration>> = [],
+			order:Array<String> = [];
 		for (target in targets) {
-			var state = service.compiler.modules.get(target);
-			if (state != null)
-				paths.set(comparablePath(state.source.physicalPath ?? state.source.path), true);
+			var state = service.compiler.modules.get(target),
+				configuration = state == null ? project.configurationFor("", activeConfigurationId)
+					: project.configurationFor(project.diskPath(state.source.path), activeConfigurationId),
+				key = configuration == null ? "" : configuration.id;
+			var group = groups.get(key);
+			if (group == null) {
+				group = [];
+				groups.set(key, group);
+				configurations.set(key, configuration);
+				order.push(key);
+			}
+			group.push(target);
 		}
-		diagnosticMutex.acquire();
-		backgroundPaths = paths;
-		diagnosticMutex.release();
-		var started = Sys.time();
+		var active = activeConfigurationId ?? "";
+		order.sort((left, right) -> left == active ? -1 : right == active ? 1 : Reflect.compare(left, right));
+		var plan:Array<{configuration:Null<editor.lsp.ProjectWorkspace.HaxeProjectConfiguration>, target:String}> = [];
+		for (key in order) {
+			var configuration = configurations.get(key),
+				group = groups.get(key);
+			if (group != null)
+				for (target in group)
+					plan.push({configuration: configuration, target: target});
+		}
+		var analysed:Map<String, compiler.modules.ModuleState> = [],
+			started = Sys.time(),
+			index = 0;
 		try {
-			for (target in targets) {
+			while (index < plan.length) {
+				token.check();
+				var entry = plan[index],
+					configuration = entry.configuration,
+					target = entry.target;
+				if (configuration != null) {
+					if (activeConfigurationId != configuration.id)
+						configure(configuration);
+				} else if (activeConfigurationId != null) {
+					activeConfigurationId = null;
+					service.configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
+				}
 				// A document a request just analysed, with nothing changed since, has its diagnostics already.
-				if (!service.isAnalysedUnchanged(target))
+				if (!service.isAnalysedUnchanged(target)) {
+					var state = service.compiler.modules.get(target),
+						targetPath = state == null ? null : comparablePath(state.source.physicalPath ?? state.source.path);
+					diagnosticMutex.acquire();
+					activeBackgroundPath = targetPath;
+					diagnosticMutex.release();
 					try
 						service.analyze(target, token)
-					catch (cancelled:CancellationError)
-						throw cancelled
-					catch (_:CompileError) {} catch (_:Dynamic) {}
-				var state = service.compiler.modules.get(target);
-				if (state != null) {
+					catch (cancelled:CancellationError) {
+						diagnosticMutex.acquire();
+						activeBackgroundPath = null;
+						diagnosticMutex.release();
+						throw cancelled;
+					} catch (_:CompileError) {} catch (_:Dynamic) {}
 					diagnosticMutex.acquire();
-					backgroundPaths.remove(comparablePath(state.source.physicalPath ?? state.source.path));
+					activeBackgroundPath = null;
 					diagnosticMutex.release();
+				}
+				var updated = service.compiler.modules.get(target);
+				if (updated != null)
+					analysed.set(target, updated);
+				index++;
+				diagnosticMutex.acquire();
+				var yieldNow = joinYieldToken == token;
+				diagnosticMutex.release();
+				if (yieldNow && index < plan.length) {
+					for (remaining in index...plan.length)
+						pendingDiagnosticTargets.set(plan[remaining].target, true);
+					break;
 				}
 			}
 		} catch (_:CancellationError) {
-			for (target in targets)
-				pendingDiagnosticTargets.set(target, true);
+			for (remaining in index...plan.length)
+				pendingDiagnosticTargets.set(plan[remaining].target, true);
 			clearDiagnosticToken(token);
 			lastBackgroundAnalysisMs = (Sys.time() - started) * 1000.0;
 			return [];
 		}
 		clearDiagnosticToken(token);
 		lastBackgroundAnalysisMs = (Sys.time() - started) * 1000.0;
-		return generation == analysisGeneration ? diagnosticNotifications(generation) : [];
+		return generation == analysisGeneration ? diagnosticNotifications(generation, analysed) : [];
 	}
 
 	function initialize(request:Dynamic, id:Dynamic):Array<String> {
@@ -591,6 +648,7 @@ class LspProtocol {
 		clearSemanticTokenSnapshots(uri);
 		clearPullDiagnosticSnapshot(uri);
 		documents.close(uri);
+		service.forgetAnalysedEntry(module);
 		var restored = project.restore(document.path, service);
 		publishedDiagnostics.set(uri, "");
 		var result = [notification("textDocument/publishDiagnostics", {uri: uri, diagnostics: []})];
@@ -1405,28 +1463,405 @@ class LspProtocol {
 			}
 			return state;
 		}
-		var state = module(index + 1), declaration = name;
-		if (state == null)
+		var state = module(index + 1),
+			declaration = name,
+			ownerType:Null<String> = null,
+			allowTopLevel = true,
+			allowMembers = false;
+		if (state == null) {
 			state = module(index);
+			if (state != null) {
+				var dot = state.name.lastIndexOf(".");
+				ownerType = dot < 0 ? state.name : state.name.substr(dot + 1);
+				allowMembers = true;
+			}
+		}
+		if (state == null && index >= 2 && ~/^[A-Z]/.match(segments[index - 1])) {
+			state = module(index - 1);
+			if (state != null) {
+				ownerType = segments[index - 1];
+				allowTopLevel = false;
+				allowMembers = true;
+			}
+		}
 		// A module there is not has its diagnostic on the import. One not loaded yet (a standard library module the analysis
 		// reads lazily) is the typed path's to find.
 		if (state == null)
 			return placeholder || analyzed ? NO_IMPORT_TARGET : null;
-		var text = state.source.text,
-			// A type is declared as one; a name in lower case is a static member (`import a.B.field`), never a local.
-			declared = new EReg(~/^[A-Z]/.match(declaration) ? "\\b(?:class|struct|interface|enum|abstract|typedef)\\s+"
-				+ declaration + "\\b" : "\\bstatic\\s+(?:[a-z]+\\s+)*(?:function|var|final)\\s+" + declaration + "\\b", ""),
-			start = 0, end = 0, summary = "module " + state.name;
-		if (declared.match(text)) {
-			var matched = declared.matchedPos(), nameAt = matched.pos + matched.len - declaration.length;
-			start = state.source.byteOffsetForStringOffset(nameAt);
-			end = state.source.byteOffsetForStringOffset(nameAt + declaration.length);
-			var from = text.lastIndexOf("\n", matched.pos) + 1, to = text.indexOf("\n", matched.pos);
-			summary = StringTools.trim(text.substring(from, to < 0 ? text.length : to));
+		var start = 0,
+			end = 0,
+			summary = "module " + state.name,
+			found = findImportDeclaration(state.source, declaration, ownerType, allowTopLevel, allowMembers);
+		if (found != null) {
+			start = found.start;
+			end = found.end;
+			summary = found.summary;
 		}
 		// Hovering the name shows the line that declares it, which needs no typing either.
 		return forHover ? {contents: {kind: "plaintext", value: summary}} : locationJson(state.source.path, start, end,
 			state.source);
+	}
+
+	/**
+	 * Scans `source` skipping comments, strings, regex literals, metadata arguments and preprocessor directives to locate
+	 * `declaration` as a top-level type, module-level function/field, static member, enum constructor or enum-abstract value.
+	 */
+	static function findImportDeclaration(source:compiler.core.Source.SourceFile, declaration:String,
+			ownerType:Null<String>, allowTopLevel:Bool, allowMembers:Bool):Null<{start:Int, end:Int, summary:String}> {
+		var text = source.text, length = text.length;
+		inline function isIdentStart(c:Int):Bool
+			return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95;
+		inline function isIdentPart(c:Int):Bool
+			return isIdentStart(c) || (c >= 48 && c <= 57);
+		function skipQuoted(pos:Int, quote:Int):Int {
+			pos++;
+			while (pos < length) {
+				var c = StringTools.fastCodeAt(text, pos);
+				if (c == 92) {
+					pos += 2;
+					continue;
+				}
+				if (c == quote)
+					return pos + 1;
+				pos++;
+			}
+			return length;
+		}
+		function skipRegex(pos:Int):Int {
+			pos += 2;
+			while (pos < length) {
+				var c = StringTools.fastCodeAt(text, pos);
+				if (c == 92) {
+					pos += 2;
+					continue;
+				}
+				if (c == 47) {
+					pos++;
+					while (pos < length && isIdentStart(StringTools.fastCodeAt(text, pos)))
+						pos++;
+					return pos;
+				}
+				pos++;
+			}
+			return length;
+		}
+		function skipBalanced(pos:Int, open:Int, close:Int):Int {
+			var depth = 0;
+			while (pos < length) {
+				var c = StringTools.fastCodeAt(text, pos);
+				if (c == 34 || c == 39) {
+					pos = skipQuoted(pos, c);
+					continue;
+				}
+				if (c == 47 && pos + 1 < length) {
+					var next = StringTools.fastCodeAt(text, pos + 1);
+					if (next == 47) {
+						pos += 2;
+						while (pos < length && StringTools.fastCodeAt(text, pos) != 10)
+							pos++;
+						continue;
+					}
+					if (next == 42) {
+						pos += 2;
+						while (pos + 1 < length && !(StringTools.fastCodeAt(text, pos) == 42
+							&& StringTools.fastCodeAt(text, pos + 1) == 47))
+							pos++;
+						pos = pos + 1 < length ? pos + 2 : length;
+						continue;
+					}
+				}
+				if (c == open)
+					depth++;
+				else if (c == close) {
+					depth--;
+					if (depth <= 0)
+						return pos + 1;
+				}
+				pos++;
+			}
+			return length;
+		}
+		function skipTrivia(pos:Int):Int {
+			while (pos < length) {
+				var c = StringTools.fastCodeAt(text, pos);
+				if (c <= 32) {
+					pos++;
+					continue;
+				}
+				if (c == 47 && pos + 1 < length) {
+					var next = StringTools.fastCodeAt(text, pos + 1);
+					if (next == 47) {
+						pos += 2;
+						while (pos < length && StringTools.fastCodeAt(text, pos) != 10)
+							pos++;
+						continue;
+					}
+					if (next == 42) {
+						pos += 2;
+						while (pos + 1 < length && !(StringTools.fastCodeAt(text, pos) == 42
+							&& StringTools.fastCodeAt(text, pos + 1) == 47))
+							pos++;
+						pos = pos + 1 < length ? pos + 2 : length;
+						continue;
+					}
+				}
+				if (c == 35) {
+					var directiveStart = pos + 1;
+					var directiveEnd = directiveStart;
+					while (directiveEnd < length && isIdentPart(StringTools.fastCodeAt(text, directiveEnd)))
+						directiveEnd++;
+					var directive = text.substring(directiveStart, directiveEnd);
+					pos = directiveEnd;
+					if (directive == "if" || directive == "elseif") {
+						while (pos < length) {
+							var ws = StringTools.fastCodeAt(text, pos);
+							if (ws == 32 || ws == 9)
+								pos++;
+							else
+								break;
+						}
+						if (pos < length && StringTools.fastCodeAt(text, pos) == 40)
+							pos = skipBalanced(pos, 40, 41);
+						else
+							while (pos < length) {
+								var ch = StringTools.fastCodeAt(text, pos);
+								if (ch == 33 || ch == 46 || isIdentPart(ch))
+									pos++;
+								else
+									break;
+							}
+					} else if (directive == "error" || directive == "line") {
+						while (pos < length && StringTools.fastCodeAt(text, pos) != 10)
+							pos++;
+					}
+					continue;
+				}
+				break;
+			}
+			return pos;
+		}
+		function skipMetadata(pos:Int):Int {
+			pos++;
+			if (pos < length && StringTools.fastCodeAt(text, pos) == 58)
+				pos++;
+			while (pos < length) {
+				var c = StringTools.fastCodeAt(text, pos);
+				if (isIdentPart(c) || c == 46)
+					pos++;
+				else
+					break;
+			}
+			if (pos < length && StringTools.fastCodeAt(text, pos) == 40)
+				pos = skipBalanced(pos, 40, 41);
+			return pos;
+		}
+		function readIdent(pos:Int):Null<{word:String, start:Int, end:Int}> {
+			if (pos >= length || !isIdentStart(StringTools.fastCodeAt(text, pos)))
+				return null;
+			var end = pos + 1;
+			while (end < length && isIdentPart(StringTools.fastCodeAt(text, end)))
+				end++;
+			return {word: text.substring(pos, end), start: pos, end: end};
+		}
+		function makeMatch(nameAt:Int):{start:Int, end:Int, summary:String} {
+			var from = text.lastIndexOf("\n", nameAt) + 1,
+				to = text.indexOf("\n", nameAt);
+			return {
+				start: source.byteOffsetForStringOffset(nameAt),
+				end: source.byteOffsetForStringOffset(nameAt + declaration.length),
+				summary: StringTools.trim(text.substring(from, to < 0 ? length : to))
+			};
+		}
+		var index = 0,
+			braceDepth = 0,
+			typeBraceDepth = -1,
+			currentType:Null<String> = null,
+			currentTypeIsEnum = false,
+			currentTypeIsEnumAbstract = false,
+			waitingForTypeBrace = false,
+			pendingTypeName:Null<String> = null,
+			pendingIsEnum = false,
+			pendingIsEnumAbstract = false,
+			memberStatic = false,
+			expectEnumCase = false,
+			fallbackMatchPos = -1;
+		while (index < length) {
+			index = skipTrivia(index);
+			if (index >= length)
+				break;
+			var c = StringTools.fastCodeAt(text, index);
+			if (c == 34 || c == 39) {
+				index = skipQuoted(index, c);
+				continue;
+			}
+			if (c == 126 && index + 1 < length && StringTools.fastCodeAt(text, index + 1) == 47) {
+				index = skipRegex(index);
+				continue;
+			}
+			if (c == 64) {
+				index = skipMetadata(index);
+				continue;
+			}
+			if (c == 123) {
+				braceDepth++;
+				if (braceDepth == 1 && waitingForTypeBrace) {
+					waitingForTypeBrace = false;
+					currentType = pendingTypeName;
+					currentTypeIsEnum = pendingIsEnum;
+					currentTypeIsEnumAbstract = pendingIsEnumAbstract;
+					typeBraceDepth = 1;
+					memberStatic = false;
+					expectEnumCase = currentTypeIsEnum;
+				}
+				index++;
+				continue;
+			}
+			if (c == 125) {
+				if (braceDepth > 0)
+					braceDepth--;
+				if (braceDepth == 0) {
+					currentType = null;
+					currentTypeIsEnum = false;
+					currentTypeIsEnumAbstract = false;
+					typeBraceDepth = -1;
+					memberStatic = false;
+					expectEnumCase = false;
+				} else if (braceDepth == typeBraceDepth) {
+					memberStatic = false;
+					expectEnumCase = currentTypeIsEnum;
+				}
+				index++;
+				continue;
+			}
+			if (c == 59) {
+				if (braceDepth == 0) {
+					waitingForTypeBrace = false;
+					memberStatic = false;
+				} else if (braceDepth == typeBraceDepth) {
+					memberStatic = false;
+					expectEnumCase = currentTypeIsEnum;
+				}
+				index++;
+				continue;
+			}
+			if (braceDepth == 0 && waitingForTypeBrace) {
+				if (c == 40) {
+					index = skipBalanced(index, 40, 41);
+					continue;
+				}
+				if (c == 60) {
+					index = skipBalanced(index, 60, 62);
+					continue;
+				}
+			}
+			var ident = readIdent(index);
+			if (ident == null) {
+				index++;
+				continue;
+			}
+			index = ident.end;
+			var word = ident.word;
+			if (braceDepth == 0) {
+				if (word == "class" || word == "struct" || word == "interface" || word == "enum" || word == "abstract"
+					|| word == "typedef") {
+					var isEnum = word == "enum",
+						isEnumAbstract = false,
+						isTypedef = word == "typedef",
+						nextPos = skipTrivia(index),
+						nextIdent = readIdent(nextPos);
+					if (nextIdent != null) {
+						if (isEnum && nextIdent.word == "abstract") {
+							isEnum = false;
+							isEnumAbstract = true;
+							index = nextIdent.end;
+							nextPos = skipTrivia(index);
+							nextIdent = readIdent(nextPos);
+						} else if (word == "abstract" && nextIdent.word == "class") {
+							index = nextIdent.end;
+							nextPos = skipTrivia(index);
+							nextIdent = readIdent(nextPos);
+						}
+					}
+					if (nextIdent != null) {
+						index = nextIdent.end;
+						if (allowTopLevel && nextIdent.word == declaration)
+							return makeMatch(nextIdent.start);
+						if (!isTypedef) {
+							waitingForTypeBrace = true;
+							pendingTypeName = nextIdent.word;
+							pendingIsEnum = isEnum;
+							pendingIsEnumAbstract = isEnumAbstract;
+						}
+					}
+					continue;
+				}
+				if (!waitingForTypeBrace && (word == "function" || word == "var" || word == "final")) {
+					var nextPos = skipTrivia(index),
+						nextIdent = readIdent(nextPos);
+					if (word == "final" && nextIdent != null
+						&& (nextIdent.word == "class" || nextIdent.word == "struct" || nextIdent.word == "interface"
+							|| nextIdent.word == "abstract" || nextIdent.word == "function"
+							|| nextIdent.word == "public" || nextIdent.word == "private"
+							|| nextIdent.word == "internal" || nextIdent.word == "static"
+							|| nextIdent.word == "inline" || nextIdent.word == "extern"
+							|| nextIdent.word == "dynamic"))
+						continue;
+					if (nextIdent != null) {
+						index = nextIdent.end;
+						if (allowTopLevel && nextIdent.word == declaration)
+							return makeMatch(nextIdent.start);
+					}
+				}
+				continue;
+			}
+			if (braceDepth == typeBraceDepth && allowMembers && (ownerType == null || currentType == ownerType)) {
+				if (word == "static") {
+					memberStatic = true;
+					expectEnumCase = false;
+					continue;
+				}
+				if (word == "public" || word == "private" || word == "internal" || word == "inline"
+					|| word == "extern" || word == "override" || word == "dynamic" || word == "macro"
+					|| word == "overload" || word == "abstract") {
+					expectEnumCase = false;
+					continue;
+				}
+				if (word == "function" || word == "var" || word == "final") {
+					expectEnumCase = false;
+					var nextPos = skipTrivia(index),
+						nextIdent = readIdent(nextPos);
+					if (word == "final" && nextIdent != null
+						&& (nextIdent.word == "function" || nextIdent.word == "public" || nextIdent.word == "private"
+							|| nextIdent.word == "internal" || nextIdent.word == "static"
+							|| nextIdent.word == "inline" || nextIdent.word == "override"
+							|| nextIdent.word == "extern" || nextIdent.word == "dynamic"))
+						continue;
+					if (nextIdent != null) {
+						index = nextIdent.end;
+						var eligible = memberStatic || (currentTypeIsEnumAbstract && (word == "var" || word == "final"));
+						if (eligible && nextIdent.word == declaration) {
+							if (!allowTopLevel)
+								return makeMatch(nextIdent.start);
+							if (fallbackMatchPos < 0)
+								fallbackMatchPos = nextIdent.start;
+						}
+					}
+					continue;
+				}
+				if (currentTypeIsEnum && expectEnumCase) {
+					expectEnumCase = false;
+					var after = skipTrivia(index),
+						nextChar = after < length ? StringTools.fastCodeAt(text, after) : 0;
+					if ((nextChar == 59 || nextChar == 40) && word == declaration) {
+						if (!allowTopLevel)
+							return makeMatch(ident.start);
+						if (fallbackMatchPos < 0)
+							fallbackMatchPos = ident.start;
+					}
+				}
+			}
+		}
+		return fallbackMatchPos >= 0 ? makeMatch(fallbackMatchPos) : null;
 	}
 
 	function typeDefinition(request:Dynamic, token:CancellationToken):Dynamic {
@@ -1482,8 +1917,10 @@ class LspProtocol {
 			failedAnalysesGeneration = analysisGeneration;
 		}
 		// A file left with syntax but not types by a failed analysis keeps that failure as the cause of what its answers lack:
-		// the first request said "analysis failed", every later one a silent null.
-		var failed = failedAnalyses.get(path);
+		// the first request said "analysis failed", every later one a silent null. Key by configuration + path so switching
+		// configurations never serves a stale failure from another configuration.
+		var failedKey = (activeConfigurationId ?? "default") + "\n" + path;
+		var failed = failedAnalyses.get(failedKey);
 		if (failed != null || deferDiagnostics && service.hasCurrentSyntax(path)) {
 			// A background analysis failed it: its first error is the cause.
 			foregroundAnalysisFailure = failed ?? firstError(path);
@@ -1508,7 +1945,7 @@ class LspProtocol {
 		}
 		lastForegroundAnalysisMs = (Sys.time() - started) * 1000.0;
 		if (repeatable && foregroundAnalysisFailure != null && failedAnalysesGeneration == analysisGeneration)
-			failedAnalyses.set(path, foregroundAnalysisFailure);
+			failedAnalyses.set(failedKey, foregroundAnalysisFailure);
 	}
 
 	function firstError(path:String):Null<String> {
@@ -1562,7 +1999,8 @@ class LspProtocol {
 		diagnosticMutex.acquire();
 		if (diagnosticToken == token) {
 			diagnosticToken = null;
-			backgroundPaths = [];
+			activeBackgroundPath = null;
+			joinYieldToken = null;
 		}
 		diagnosticMutex.release();
 	}
@@ -1819,7 +2257,7 @@ class LspProtocol {
 	}
 
 	function diagnosticContext(path:String):String {
-		var configuration = project.configurationFor(path);
+		var configuration = project.configurationFor(path, activeConfigurationId);
 		return configuration == null ? "default" : configuration.id;
 	}
 

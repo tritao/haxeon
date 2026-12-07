@@ -76,7 +76,7 @@ class LspMain {
 		return escaped.toString();
 	}
 
-	#if (hl && !haxeon)
+	#if hl
 	@:hlNative("haxeon_runtime", "__sys_binary_stdio")
 	static function binaryStdio():Void {}
 	#else

@@ -2147,8 +2147,11 @@ class BodyTyper implements BodyTyping {
 							expectedType, span, scope);
 					var thisType = scope.receiverType(),
 						field = thisType == null ? null : findFieldType(thisType, name);
-					if (field == null && session.declarations.aliases.exists(name))
+					if (field == null && session.declarations.aliases.exists(name)) {
+						if (session.declarations.isPlaceholderAlias(name))
+							return new TypedExpression(TNullLiteral, TDynamic, span);
 						return RuntimeTypes.aliasValue(session, name, span);
+					}
 					if (field == null) {
 						// A sized scalar names a type with no runtime type (ADR 0024), not a missing variable.
 						if (compiler.ffi.NativeLayout.scalarTag(name) != null)
@@ -2218,9 +2221,19 @@ class BodyTyper implements BodyTyping {
 						}
 						caseEnd--;
 					}
+					if (session.declarations.isPlaceholderAlias(name))
+						return new TypedExpression(TNullLiteral, TDynamic, span);
 					var classEnd = parts.length - 1;
 					while (classEnd > 0) {
 						var className = leadingParts(name, parts, classEnd);
+						if (session.declarations.isPlaceholderAlias(className)) {
+							var object = new TypedExpression(TNullLiteral, TDynamic,
+								referencePrefixSpan(className, span));
+							for (index in classEnd...parts.length)
+								object = memberOrExtension(object, parts[index],
+									referencePrefixSpan(leadingParts(name, parts, index + 1), span), scope);
+							return object;
+						}
 						var abstractName = session.enumAbstractName(className);
 						if (abstractName != null)
 							className = abstractName;

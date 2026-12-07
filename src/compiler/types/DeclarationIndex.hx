@@ -315,6 +315,21 @@ class DeclarationIndex {
 	/** The function `BodyTyper` is typing the body of, while it types one. */
 	public var typingFunction:Null<String> = null;
 
+	/** Binds the arrays `tolerate` records unknown names into for the active candidate typing pass. */
+	public function bindTolerated(tolerated:Null<Array<Diagnostic>>, toleratedIn:Null<Array<Null<String>>>):Void {
+		this.tolerated = tolerated;
+		this.toleratedIn = toleratedIn;
+	}
+
+	/** Whether `name` is an alias synthesized by a missing-module placeholder (`ModuleReachability.placeholder`). */
+	public function isPlaceholderAlias(name:String):Bool {
+		if (tolerated == null)
+			return false;
+		var alias = aliases.get(name);
+		return alias != null
+			&& StringTools.startsWith(alias.span.file.path, compiler.modules.ModuleReachability.PLACEHOLDER_PREFIX);
+	}
+
 	/** The type `type`, or its member `member`, when `@:only` left it out of this build: for the error that names its targets. */
 	public function leftOutDeclaration(type:String,
 			?member:String):Null<compiler.semantic.TargetOnly.LeftOutDeclaration>
@@ -873,12 +888,9 @@ class DeclarationIndex {
 		the caller types the name as `Dynamic`. False in a build, where the caller fails with it.
 	**/
 	public function tolerate(unknown:Diagnostic):Bool {
-		var tolerated = this.tolerated;
-		if (tolerated == null)
+		var tolerated = this.tolerated, toleratedIn = this.toleratedIn;
+		if (tolerated == null || toleratedIn == null)
 			return false;
-		// A placeholder's type (`typedef Helper = Dynamic`) used as a value: its module's diagnostic already says what is missing.
-		if (unknown.unresolvedName != null && unknown.unresolvedName.name == "Dynamic")
-			return true;
 		for (known in tolerated)
 			if (known.message == unknown.message && known.span.file.path == unknown.span.file.path
 				&& known.span.start == unknown.span.start)

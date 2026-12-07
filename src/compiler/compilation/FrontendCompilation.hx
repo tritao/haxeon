@@ -601,7 +601,8 @@ class FrontendCompilation {
 			names = cachedReachability.names.copy();
 			initializationClasses = cachedReachability.initializationClasses.copy();
 			if (context.analysisOnly)
-				context.moduleAnalyzer.suggestImports(ModuleReachability.reportMissing(modules, names));
+				context.moduleAnalyzer.suggestImports(ModuleReachability.reportMissing(modules, names,
+					name -> context.state.writableState(name, build.rollbackModules)));
 		} else {
 			var reachability = new ModuleReachability(modules, entryModule, graphRoots, context.analysisOnly);
 			while (reachability.hasNext(token)) {
@@ -610,7 +611,8 @@ class FrontendCompilation {
 					reachableState = parseReached(build, reachableState.name);
 				reachability.includeDependencies(reachableState);
 			}
-			try names = reachability.finish(token) catch (error:CompileError) {
+			try names = reachability.finish(token,
+				name -> context.state.writableState(name, build.rollbackModules)) catch (error:CompileError) {
 				context.moduleAnalyzer.suggestImports(error.diagnostics);
 				throw error;
 			}
@@ -725,14 +727,14 @@ class FrontendCompilation {
 			var semantic:SemanticProgram, leftOut = leftOutDeclarations(context, names);
 			// Reused declarations are the same declarations, from the same modules, so what they left out is the same too.
 			if (canReuseSemantic && previousSemantic != null) {
-				carryTolerated(context, previousSemantic.declarations, selected);
 				semantic = previousSemantic.replaceBodies(canonicalProgram, selected);
+				carryTolerated(context, semantic, selected);
 			} else {
 				semantic = SemanticProgram.analyze(canonicalProgram, leftOut, context.analysisOnly);
 				// The new index records again what the declarations name that there is not; the bodies that had a name there is
 				// not are typed again with the selected ones, so what they still miss is recorded, and nothing else is kept.
 				if (previousSemantic != null && context.analysisOnly)
-					reselectTolerating(previousSemantic.declarations, semantic, canonicalProgram, selected);
+					reselectTolerating(previousSemantic, semantic, canonicalProgram, selected);
 			}
 			toleratedFrom = semantic;
 			semantic.staticExtensions = semanticAssembly.staticExtensions;
@@ -746,7 +748,10 @@ class FrontendCompilation {
 			semantic.declarations.bindSourcePackages(new compiler.SourcePackages(context.options.sourcePackages));
 			build.allocationAfterAnalysis = AllocationMeter.sample();
 			build.analysisDoneAt = now();
-			var typedResult = Typer.type(semantic, {
+			var savedTolerated = semantic.declarations.tolerated,
+				savedToleratedIn = semantic.declarations.toleratedIn;
+			semantic.declarations.bindTolerated(semantic.tolerated, semantic.toleratedIn);
+			var typedResult = try Typer.type(semantic, {
 				selected: selected,
 				externals: context.natives.signatures(),
 				entryPoint: semanticAssembly.entryPoint,
@@ -767,7 +772,12 @@ class FrontendCompilation {
 				defaults: selectedDefaults(build),
 				// The editor indexes the lambdas written in the defaults.
 				keepDefaults: build.indexSemantics
-			});
+			}) catch (error:Dynamic) {
+				semantic.declarations.bindTolerated(savedTolerated, savedToleratedIn);
+				semantic.declarations.bindReads(null);
+				throw error;
+			};
+			semantic.declarations.bindTolerated(savedTolerated, savedToleratedIn);
 			build.allocationAfterProgramTyping = AllocationMeter.sample();
 			build.typingDoneAt = now();
 			var typedNew = typedResult.program;
@@ -819,7 +829,7 @@ class FrontendCompilation {
 	 * (`DeclarationIndex.tolerated`), once: the analysis goes on, and they are its diagnostics.
 	 */
 	static function reportTolerated(build:FrontendBuild, semantic:Null<SemanticProgram>, names:Array<String>):Void {
-		var tolerated = semantic == null ? null : semantic.declarations.tolerated;
+		var tolerated = semantic == null ? null : semantic.tolerated;
 		if (tolerated == null || tolerated.length == 0)
 			return;
 		var context = build.context;
@@ -849,9 +859,9 @@ class FrontendCompilation {
 		of them goes (typing it again records what is still unknown there), and the rest are moved to their module's current text,
 		found as the body is (`BodyFingerprint`: by its line's text, nearest where it was), so no older text is kept.
 	**/
-	static function carryTolerated(context:CompilationContext, declarations:compiler.types.DeclarationIndex,
+	static function carryTolerated(context:CompilationContext, semantic:SemanticProgram,
 			selected:Map<String, Bool>):Void {
-		var tolerated = declarations.tolerated, functions = declarations.toleratedIn;
+		var tolerated = semantic.tolerated, functions = semantic.toleratedIn;
 		if (tolerated == null || functions == null)
 			return;
 		var byPath:Map<String, compiler.core.Source.SourceFile> = [];
@@ -870,7 +880,7 @@ class FrontendCompilation {
 		}
 	}
 
-	static function reselectTolerating(previous:compiler.types.DeclarationIndex, semantic:SemanticProgram, program:AstProgram,
+	static function reselectTolerating(previous:SemanticProgram, semantic:SemanticProgram, program:AstProgram,
 			selected:Map<String, Bool>):Void {
 		var functions = previous.toleratedIn;
 		if (functions == null)
@@ -1066,6 +1076,7 @@ class FrontendCompilation {
 				var state = context.state.writableState(module, build.rollbackModules);
 				state.semanticModel = new compiler.semantic.SemanticModel(state.parsedAst(), state.source, state.name,
 					state.revision, state.keptTokens());
+				state.unindexedBodies.clear();
 			}
 			context.state.semanticWorkspace.invalidateResolutionCache();
 			for (module in reindexedModules.keys()) {
@@ -3069,6 +3080,7 @@ class FrontendCompilation {
 	static function removeCachedFunctions(session:SessionState, state:ModuleState, names:Array<String>):Void
 		for (cached in names) {
 			state.typedFunctions.remove(cached);
+			state.unindexedBodies.remove(cached);
 			state.typedSourceRevisions.remove(cached);
 			state.bodyReferences.remove(cached);
 			state.typedReaches.remove(cached);
