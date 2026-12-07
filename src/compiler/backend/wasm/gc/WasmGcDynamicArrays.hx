@@ -49,6 +49,8 @@ class WasmGcDynamicArrays {
 	final program:IrProgram;
 	final functions:Map<String, Int>;
 	final representation:WasmGcRepresentation;
+	/** The module's representation, from which each helper takes its own function's (`forFunction`). */
+	final sharedRepresentation:WasmGcRepresentation;
 	final elements:Array<IrType>;
 	final throws:Bool;
 	final locals:Array<WasmLocal> = [];
@@ -68,30 +70,9 @@ class WasmGcDynamicArrays {
 		];
 		if (operations.length == 0)
 			return;
-		// Error messages name types by testing against every class or element type, so helpers share these
-		// functions; expanded in each arm of an element-type dispatch they grow with the square of the types.
 		function shared(name:String, arguments:Array<IrType>, build:WasmGcDynamicArrays->Int,
-				result:IrType = Bytes):Void {
-			if (functions.exists(name))
-				return;
-			var helper = new WasmGcDynamicArrays(module, plan, program, representation, arguments.length, functions),
-				local = build(helper);
-			if ((switch (result) {
-				case Void: false;
-				default: true;
-			}))
-				helper.body.push(LocalGet(local));
-			helper.body.push(Return);
-			if (name == "$value-array:runtime:get") {
-				var prefix = WasmGcValueArrays.resolveForward(plan, 0);
-				for (index in 0...prefix.length)
-					helper.body.insert(index, prefix[index]);
-			}
-			functions.set(name, module.addFunction(new WasmFunction(name, plan.wasmFunctionType(arguments, result),
-				helper.locals, helper.body)));
-		}
-		shared(VALUE_TYPE_NAME, [Dyn], helper -> helper.inlineValueTypeName(0));
-		shared(TYPE_NAME, [I32], helper -> helper.inlineTypeName(0));
+				result:IrType = Bytes):Void
+			addShared(module, plan, program, representation, functions, name, arguments, build, result);
 		if (compiler.backend.wasm.WasmValueLaneRuntime.isLinked(functions)) {
 			var needsRead = false;
 			for (native in operations)
@@ -105,12 +86,6 @@ class WasmGcDynamicArrays {
 					result;
 				}, Dyn);
 		}
-		shared(CAST_MESSAGE, [Dyn, I32], helper -> helper.concatenate([
-			helper.literal("Can't cast "),
-			helper.valueTypeName(0),
-			helper.literal(" to "),
-			helper.typeName(1)
-		]));
 		if (Lambda.exists(operations, native -> native.name == "__array_check_cast"))
 			shared("__haxeon_array_index_string", [I32], helper -> {
 				var result = helper.allocateLocal(plan.valueType(Bytes));
@@ -132,6 +107,60 @@ class WasmGcDynamicArrays {
 				native.arguments.length, functions).emit(module, native));
 	}
 
+	/** Adds the module function `name`, whose body `build` emits into a helper of its own, unless it exists. */
+	static function addShared(module:WasmModule, plan:WasmGcTypePlan, program:IrProgram,
+			representation:WasmGcRepresentation, functions:Map<String, Int>, name:String, arguments:Array<IrType>,
+			build:WasmGcDynamicArrays->Int, result:IrType):Int {
+		var existing = functions.get(name);
+		if (existing != null)
+			return existing;
+		var helper = new WasmGcDynamicArrays(module, plan, program, representation, arguments.length, functions),
+			local = build(helper);
+		if ((switch (result) {
+			case Void: false;
+			default: true;
+		}))
+			helper.body.push(LocalGet(local));
+		helper.body.push(Return);
+		if (name == "$value-array:runtime:get") {
+			var prefix = WasmGcValueArrays.resolveForward(plan, 0);
+			for (index in 0...prefix.length)
+				helper.body.insert(index, prefix[index]);
+		}
+		var index = module.addFunction(new WasmFunction(name, plan.wasmFunctionType(arguments, result), helper.locals,
+			helper.body));
+		functions.set(name, index);
+		return index;
+	}
+
+	/**
+	 * The diagnostics functions error messages call, built on first use. They name types by testing against every
+	 * class or element type, so helpers share them; expanded in each arm of an element-type dispatch they grow with the
+	 * square of the types. A program whose array operations never fail a cast has no caller and gets none.
+	 */
+	function diagnostic(name:String):Int {
+		var arguments:Array<IrType>, build:WasmGcDynamicArrays->Int;
+		switch name {
+			case VALUE_TYPE_NAME:
+				arguments = [Dyn];
+				build = helper -> helper.inlineValueTypeName(0);
+			case TYPE_NAME:
+				arguments = [I32];
+				build = helper -> helper.inlineTypeName(0);
+			case CAST_MESSAGE:
+				arguments = [Dyn, I32];
+				build = helper -> helper.concatenate([
+					helper.literal("Can't cast "),
+					helper.valueTypeName(0),
+					helper.literal(" to "),
+					helper.typeName(1)
+				]);
+			default:
+				throw new InternalError('Unknown Wasm GC array diagnostic "$name"');
+		}
+		return addShared(module, plan, program, sharedRepresentation, functions, name, arguments, build, Bytes);
+	}
+
 	/** Nominal scalar enums always use lane bridges, never the ordinary primitive boxing arms. */
 	static function ordinaryElements(plan:WasmGcTypePlan):Array<IrType>
 		return [for (element in plan.arrayElementTypes())
@@ -147,6 +176,7 @@ class WasmGcDynamicArrays {
 		this.plan = plan;
 		this.functions = functions;
 		this.program = program;
+		sharedRepresentation = gcRepresentation;
 		elements = ordinaryElements(plan);
 		throws = WasmModuleSupport.hasExceptions(program);
 		nextLocal = argumentCount;
@@ -426,7 +456,7 @@ class WasmGcDynamicArrays {
 		var result = allocateLocal(plan.valueType(Bytes));
 		for (argument in arguments)
 			body.push(LocalGet(argument));
-		body.push(Call(WasmModuleSupport.requiredFunctionIndex(functions, name)));
+		body.push(Call(diagnostic(name)));
 		body.push(LocalSet(result));
 		return result;
 	}

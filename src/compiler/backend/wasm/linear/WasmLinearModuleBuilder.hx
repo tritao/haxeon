@@ -568,7 +568,8 @@ class WasmLinearModuleBuilder {
 		linear.exceptionTag = exceptionTag;
 		WasmLinearRuntime.finalizeDynamicString(linear);
 		WasmLinearGc.wrapRuntimeFunctions(linear, [for (position in 0...runtimeFunctionCount) position]);
-		module.exportTable = module.tableMin != null;
+		// Only a patch replaces table entries from outside; a release module keeps its table to itself.
+		module.exportTable = module.tableMin != null && options.developmentMetadata != false;
 	}
 
 	function lowerFunctions():haxe.io.Bytes {

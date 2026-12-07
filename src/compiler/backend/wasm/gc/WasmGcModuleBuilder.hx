@@ -357,7 +357,8 @@ class WasmGcModuleBuilder {
 			}
 		}
 		compiler.backend.wasm.WasmTypedInterfaceTables.lower(module, functions, tableSlots, plan.objectRootTypeIndex);
-		module.exportTable = module.tableMin != null;
+		// Only a patch replaces table entries from outside; a release module keeps its table to itself.
+		module.exportTable = module.tableMin != null && options.developmentMetadata != false;
 		if (options.developmentMetadata != false) {
 			module.customSections.push({name: "haxeon.patch",
 				bytes: WasmPatch.manifest(originalProgram, patchChanged)});
