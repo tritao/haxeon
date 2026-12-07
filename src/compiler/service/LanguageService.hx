@@ -251,6 +251,9 @@ class LanguageService {
 	**/
 	final unchangedSinceAnalysis:Map<String, Bool> = [];
 
+	/** The settings of the configuration last applied (`configure`), as JSON: a change clears `unchangedSinceAnalysis`. */
+	var configuredSettings:Null<String> = null;
+
 	/** Whether `module` was analysed as an entry since the last source or configuration change, so another analysis would repeat it. */
 	public function isAnalysedUnchanged(module:String):Bool
 		return unchangedSinceAnalysis.exists(module);
@@ -336,6 +339,20 @@ class LanguageService {
 			?sourcePackages:Array<compiler.SourcePackages.SourcePackage>, ?documentedPackage:String,
 			?warnings:Array<compiler.WarningRule>, ?escapingClosures:Array<String>):Void {
 		this.documentedPackage = documentedPackage;
+		// Another define, rule or package typed differently: what was analysed under the old settings is not current.
+		var settings = haxe.Json.stringify({
+			identity: identity,
+			defines: defines,
+			nullSafety: nullSafety,
+			sourcePackages: sourcePackages,
+			documentedPackage: documentedPackage,
+			warnings: warnings,
+			escapingClosures: escapingClosures
+		});
+		if (settings != configuredSettings) {
+			unchangedSinceAnalysis.clear();
+			configuredSettings = settings;
+		}
 		var key = haxe.Json.stringify({scope: scopeIdentity, ffi: ffiIdentity});
 		if (activeConfiguration != key) {
 			unchangedSinceAnalysis.clear();
@@ -419,6 +436,11 @@ class LanguageService {
 					}
 			return result;
 		} catch (error:CompileError) {
+			// The entry's diagnostics are what its own failed analysis found: analysing it again, as the background pass does after
+			// a request analysed it, fails the same way (about 4 s for Exosuit's ExosuitApp.hx). The rest of its closure is not
+			// marked: a failure can stop before typing a module, which would keep errors of its own unreported.
+			if (roots == null || roots.length == 0)
+				unchangedSinceAnalysis.set(entryModule, true);
 			if (PeakProbe.on())
 				PeakProbe.mark("lsp-analyze-failed " + entryModule);
 			recoverCurrentSyntax(entryModule);
