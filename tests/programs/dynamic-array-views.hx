@@ -47,6 +47,7 @@ function main():Int {
 	// Float storage keeps eight-byte slots through the erased parameter.
 	var floats = [0.5, 1.5];
 	var floatBox = new Box(floats);
+	floats.resize(4);
 	floatBox.put(3, 2.5);
 	if (floats.length != 4 || floats[2] != 0.0 || floats[3] != 2.5)
 		return 1;

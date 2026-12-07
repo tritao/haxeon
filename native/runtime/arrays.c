@@ -730,18 +730,14 @@ HL_PRIM vdynamic *HL_NAME(__array_get_any)( varray *array, int index ) {
 DEFINE_PRIM(_DYN,__array_get_any,_ARR _I32);
 
 HL_PRIM void HL_NAME(__array_set_any)( varray *array, int index, vdynamic *value ) {
+	/* A write stays inside the array, as a read does (ADR 0031): `push` is what lengthens it. */
+	hl_array_check(array, index);
 	if (HL_NAME(__value_array_is)(array)) {
 		if (!HL_NAME(__value_array_dynamic_accepts)(array, value)) hl_error("Array element type mismatch");
 		HL_NAME(__value_array_dynamic_store)(array, index, value);
 		return;
 	}
 	realtime_any_element element = realtime_any_encode(array, value);
-	int size = array->size;
-	hl_array_ensure(array, index);
-	if (array->size > size) {
-		int stride = hl_type_size(array->at);
-		hl_gc_clear_values(hl_aptr(array, vbyte) + (size_t)size * stride, (size_t)(array->size - size) * stride,array->at);
-	}
 	realtime_any_store(array, index, element);
 }
 DEFINE_PRIM(_VOID,__array_set_any,_ARR _I32 _DYN);

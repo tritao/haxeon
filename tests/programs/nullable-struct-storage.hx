@@ -118,6 +118,7 @@ function main():Int {
 	if (readX(generic) != 10) return 5;
 
 	var values:Array<Null<Value>> = [null, holder.value];
+	values.resize(5);
 	values[4] = new Value(14, "fourteen");
 	if (values[0] != null || values[2] != null || values[3] != null || readX(values[1]) != 10
 		|| readX(values[4]) != 14) return 6;

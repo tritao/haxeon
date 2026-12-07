@@ -5147,15 +5147,16 @@ class FrameworkSmoke {
 		var owner = new WidgetId(90601), other = new WidgetId(90602);
 		bridge.activate(owner);
 		bridge.publishCaret(other, new Rect(10, 20, 1, 16));
-		if (bridge.publishedText != null) throw "A control that does not own the text input published its caret";
+		if (bridge.published != null) throw "A control that does not own the text input published its caret";
 		bridge.publishCaret(owner, new Rect(10, 20, 1, 16));
 		// A surface without platform text input publishes nothing.
 		if (bridge.platformChecked && !bridge.platformSupported) return;
-		if (bridge.publishedText != "" || bridge.publishedState[1] != 0 || bridge.publishedState[8] != 10
-			|| bridge.publishedState[9] != 20 || bridge.publishedState[11] != 16)
+		var published = bridge.published;
+		if (published == null || published.text != "" || published.documentLength != 0 || published.cursorX != 10
+			|| published.cursorY != 20 || published.cursorHeight != 16)
 			throw "The owner's caret was not published as an empty document";
 		bridge.deactivate(owner);
-		if (bridge.publishedText != null) throw "Deactivating the text input kept the published caret";
+		if (bridge.published != null) throw "Deactivating the text input kept the published caret";
 	}
 
 	/**

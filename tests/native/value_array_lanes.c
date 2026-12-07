@@ -7,7 +7,7 @@
 
 extern varray *realtime___value_array_alloc(int, hl_type*, int, int, int, bool);
 extern bool realtime___value_array_is(varray*);
-extern void realtime___value_array_ensure(varray*, int);
+extern int realtime___value_array_insert_empty(varray*, int);
 extern void realtime___value_array_validate(varray*, int);
 extern bool realtime___value_array_is_initialized(varray*, int);
 extern void realtime___value_array_mark(varray*, int);
@@ -157,7 +157,7 @@ static void *install_reference_and_grow(void *unused) {
 	(void)unused;
 	hl_register_thread(&marker);
 	realtime___value_array_write_ref(values, 0, 0, (vdynamic*)hidden_target);
-	realtime___value_array_ensure(values, 1999);
+	realtime___value_array_resize(values, 2000);
 	hl_unregister_thread();
 	return NULL;
 }
@@ -215,7 +215,7 @@ int main(void) {
 	values = realtime___value_array_alloc(0, &value_type, 24, 1, 32, true);
 	if( !realtime___value_array_is(values) || !hl_same_type(values->t, &hlt_array) || !hl_safe_cast(values->t, &hlt_array) ) return 1;
 	if( values->size != 0 || values->capacity != 0 || values->data != NULL ) return 1;
-	realtime___value_array_ensure(values, 998);
+	realtime___value_array_resize(values, 999);
 	if( realtime___value_array_is_initialized(values, 0) || values->size != 999 ) return 2;
 
 	double before_bytes, before_count, before_heap, after_bytes, after_count, after_heap;
@@ -240,7 +240,7 @@ int main(void) {
 	observed_allocations = observed_value_boxes = 0;
 	hl_gc_set_profile_allocation_callback(count_allocation);
 	for( int i = 0; i < 5000; i++ ) {
-		realtime___value_array_ensure(growth, i);
+		realtime___value_array_insert_empty(growth, i);
 		realtime___value_array_write_i32(growth, i, 0, 8, i & 255);
 		realtime___value_array_write_i32(growth, i, 8, 16, -i);
 		realtime___value_array_mark(growth, i);

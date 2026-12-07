@@ -309,14 +309,6 @@ HL_PRIM int HL_NAME(__value_array_prepare_write)(varray *value, int index, bool 
 }
 DEFINE_PRIM(_I32,__value_array_prepare_write,_ARR _I32 _BOOL _BOOL);
 
-/* Only bootstrap/compiler.hl built before ADR 0031 calls this: its value-array pushes store one past the end. Removed with
- * the VM change that makes every store stay inside the array, once the checked-in compiler no longer calls it. */
-HL_PRIM void HL_NAME(__value_array_ensure)(varray *value, int index) {
-	if( index < 0 || index == INT_MAX ) hl_error("Array index out of bounds");
-	if( index >= value->size ) HL_NAME(__value_array_resize)(value, index + 1);
-}
-DEFINE_PRIM(_VOID,__value_array_ensure,_ARR _I32);
-
 HL_PRIM void HL_NAME(__value_array_validate)(varray *value, int index) {
 	realtime_value_array_check_read(realtime_value_array_require(value), index);
 }

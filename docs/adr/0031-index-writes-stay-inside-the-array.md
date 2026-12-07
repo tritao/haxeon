@@ -4,7 +4,7 @@ Date: 2026-12-07
 
 ## Status
 
-Proposed. Follows ADR 0030, which recorded index writes past the end as the gap left in its rule.
+Accepted. Follows ADR 0030, which recorded index writes past the end as the gap left in its rule.
 
 ## Context
 
@@ -29,7 +29,9 @@ Writes that grew the array came from:
   few that grow arrays by index as a shortcut.
 
 The measurement saw the HashLink paths only: writes through value-array lanes, and code no test runs (most of the packages),
-are not in it.
+are not in it. Running the suites on a VM whose writes check found the rest: two tables in the C backend (native symbols by
+slot, and the type references cached during a recursive walk), the UI's record of the text-input state it last published,
+the Wasm GC typed push, which stored through the growing write, and tests that grew arrays as a shortcut.
 
 ## Decision
 
@@ -59,7 +61,8 @@ are not in it.
 ## Consequences
 
 - An index expression never changes an array's length, so an array's length changes only where a call says so.
-- A write costs a bounds check instead of a call to `hl_array_ensure`: HashLink's JIT now emits the check its loads do.
+- A write costs what it did: HashLink's JIT calls `hl_array_check` where it called `hl_array_ensure`, the same call its
+  loads make. The other targets compare the index inline, as their reads do.
 - Code ported from Haxe that appends with `values[values.length] = x`, or fills a sparse table by index, throws at run
   time. The typer cannot tell, since the index is a run-time value; the error names the write.
 

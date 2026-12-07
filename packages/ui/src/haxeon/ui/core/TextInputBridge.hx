@@ -28,8 +28,8 @@ class TextInputBridge implements Disposable {
 	/** Whether the bridge has asked the current surface, so `platformSupported` holds an answer. */
 	public var platformChecked(default, null):Bool;
 	var disposed:Bool;
-	var publishedText:Null<String>;
-	final publishedState:Array<Float> = [];
+	/** The state the platform last accepted, or null when none is published. */
+	var published:Null<TextInputState> = null;
 	final publishedSelection:Array<Float> = [];
 	final publishedComposition:Array<Float> = [];
 	var publishedGeometry:Bool = false;
@@ -139,14 +139,13 @@ class TextInputBridge implements Disposable {
 			selectionRects = scaleRects(selectionRects);
 			compositionRects = scaleRects(compositionRects);
 		}
-		var windowStart:Int = window.start;
-		var stateChanged = publishedText != window.text || publishedState.length == 0 || publishedState[0]
-			!= windowStart || publishedState[1] != documentLength || publishedState[2] != selectionStart
-			|| publishedState[3] != selectionEnd || publishedState[4] != compositionStart
-			|| publishedState[5] != compositionEnd || publishedState[6] != inputType
-			|| publishedState[7] != flags.rawValue || publishedState[8] != cursor.x || publishedState[9] != cursor.y
-			|| publishedState[10] != cursor.width || publishedState[11] != cursor.height
-			|| publishedState[12] != action;
+		var last = published;
+		var stateChanged = last == null || last.text != window.text || last.textStart != window.start
+			|| last.documentLength != documentLength || last.selectionStart != selectionStart
+			|| last.selectionEnd != selectionEnd || last.compositionStart != compositionStart
+			|| last.compositionEnd != compositionEnd || (cast last.inputType:Int) != inputType
+			|| last.flags.rawValue != flags.rawValue || (cast last.action:Int) != action || last.cursorX != cursor.x
+			|| last.cursorY != cursor.y || last.cursorWidth != cursor.width || last.cursorHeight != cursor.height;
 		if (stateChanged) {
 			var state = new TextInputState(window.text, documentLength, selectionStart, selectionEnd);
 			state.textStart = window.start;
@@ -161,20 +160,7 @@ class TextInputBridge implements Disposable {
 			state.cursorHeight = cursor.height;
 			var result = TextInput.updateResult(surface, state);
 			if (!checkPlatformResult(result, "text-input update")) return;
-			publishedText = window.text;
-			publishedState[0] = windowStart;
-			publishedState[1] = documentLength;
-			publishedState[2] = selectionStart;
-			publishedState[3] = selectionEnd;
-			publishedState[4] = compositionStart;
-			publishedState[5] = compositionEnd;
-			publishedState[6] = inputType;
-			publishedState[7] = flags.rawValue;
-			publishedState[8] = cursor.x;
-			publishedState[9] = cursor.y;
-			publishedState[10] = cursor.width;
-			publishedState[11] = cursor.height;
-			publishedState[12] = action;
+			published = state;
 		}
 		if (!stateChanged && publishedGeometry && matchesRects(selectionRects, publishedSelection)
 			&& matchesRects(compositionRects, publishedComposition)) return;
@@ -213,8 +199,7 @@ class TextInputBridge implements Disposable {
 	}
 
 	function deactivatePlatform():Void {
-		publishedText = null;
-		publishedState.resize(0);
+		published = null;
 		publishedGeometry = false;
 		publishedSelection.resize(0);
 		publishedComposition.resize(0);

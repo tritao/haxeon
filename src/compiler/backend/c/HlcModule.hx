@@ -36,7 +36,7 @@ class HlcModule {
 	final program:IrProgram;
 	final slots:Map<String, Int>;
 	final slotTypes:Array<Int> = [];
-	final slotNames:Array<String> = [];
+	final slotNames:Array<Null<String>> = [];
 	final cNames:Array<String> = [];
 	final cNameSlots:Map<String, Int> = [];
 	final native:Array<Bool> = [];
@@ -142,10 +142,10 @@ class HlcModule {
 			if (slot < slotNames.length)
 				slotNames[slot] = name;
 		// By the function's name, so a function keeps its C name when others are added or removed.
-		var named = [for (slot in 0...slotTypes.length) slotNames[slot] == null ? 'slot$slot' : slotNames[slot]];
+		var named = [for (slot in 0...slotTypes.length) slotNames[slot] ?? 'slot$slot'];
 		var unique = HlcStableNames.unique([for (name in named) "hx_" + HlcStableNames.part(name)], named);
 		for (slot in 0...slotTypes.length) {
-			cNames[slot] = unique[slot];
+			cNames.push(unique[slot]);
 			if (!native[slot])
 				cNameSlots.set(unique[slot], slot);
 		}
@@ -156,6 +156,7 @@ class HlcModule {
 			slotTypes.push(-1);
 			slotNames.push(null);
 			native.push(false);
+			nativeSymbols.push(null);
 		}
 		slotTypes[slot] = type;
 		native[slot] = isNative;
@@ -203,7 +204,7 @@ class HlcModule {
 		return slotTypes[slot];
 
 	public function slotName(slot:Int):String
-		return slotNames[slot] == null ? 'slot $slot' : slotNames[slot];
+		return slotNames[slot] ?? 'slot $slot';
 
 	public function slotArguments(slot:Int):Array<Int>
 		return types.signature(slotTypes[slot]).arguments;

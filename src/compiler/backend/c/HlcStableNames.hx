@@ -33,6 +33,7 @@ class HlcStableNames {
 	/** `globalNames` gives the globals the symbol table knows by name. */
 	public function new(code:HlCode, globalNames:Map<String, Int>) {
 		this.code = code;
+		references.resize(code.types.length);
 		var bases = [for (index in 0...code.types.length) typeBase(index)],
 			contents = [for (index in 0...code.types.length) typeContent(index)];
 		types = unique(bases, contents);
@@ -131,7 +132,7 @@ class HlcStableNames {
 
 	/** What a type is, naming the types it refers to by their references in turn: the same text in every build. */
 	function reference(index:Int):String {
-		var cached = index < references.length ? references[index] : null;
+		var cached = references[index];
 		if (cached != null)
 			return cached;
 		if (visiting.exists(index))
