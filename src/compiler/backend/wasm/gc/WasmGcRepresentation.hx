@@ -5518,27 +5518,19 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		var tableSlot = tableSlots.get(name);
 		if (tableSlot == null)
 			throw new InternalError('Wasm GC closure target "$name" has no stable table slot');
-		if (StringTools.startsWith(name, "$value-array:bridge:")) {
-			var global = gc.valueArrayBridgeGlobal(name);
-			return [
-				GlobalGet(global),
-				RefIsNull,
-				If(null),
-				I32Const(tableSlot * 2 + 1),
-				RefNull(Any),
-				I32Const(WasmGcClosureAdapters.signatureId(plan, type)),
-				StructNew(plan.closureTypeIndex),
-				GlobalSet(global),
-				End,
-				GlobalGet(global),
-				LocalSet(destination)
-			];
-		}
+		// A static closure holds no state, so one per target and signature serves every use.
+		var signature = WasmGcClosureAdapters.signatureId(plan, type), global = gc.staticClosureGlobal(name, signature);
 		return [
+			GlobalGet(global),
+			RefIsNull,
+			If(null),
 			I32Const(tableSlot * 2 + 1),
 			RefNull(Any),
-			I32Const(WasmGcClosureAdapters.signatureId(plan, type)),
+			I32Const(signature),
 			StructNew(plan.closureTypeIndex),
+			GlobalSet(global),
+			End,
+			GlobalGet(global),
 			LocalSet(destination)
 		];
 	}

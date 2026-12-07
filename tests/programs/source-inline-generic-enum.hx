@@ -36,11 +36,6 @@ class ResultCensus {
 			case Err(TooLarge(by)): -by;
 		};
 
-	// Callbacks are made once: the census counts what a Result costs, not what making a closure costs.
-	static final halved:Int->Int = half;
-	static final following:Int->Result<Int, Failure> = next;
-	static final coded:Failure->Int = code;
-
 	static function half(value:Int):Int
 		return value >> 1;
 
@@ -64,14 +59,14 @@ class ResultCensus {
 			case Err(_): fallback;
 		};
 
-	/** Each line is 0 when right: `try`, the methods, and a generic function over an instance. */
+	/** Each line is 0 when right: `try`, the methods with static functions as callbacks, and a generic function over an instance. */
 	static function operations(index:Int):Int {
 		if (!checked(1).isOk() || checked(-1).isOk())
 			return -100;
 		return doubled(20).unwrapOr(0) + doubled(-5).unwrapOr(1) - 41
-			+ checked(4).map(halved).unwrapOr(0) - 2
-			+ checked(4).andThen(following).unwrapOr(0) - 5
-			+ switch checked(103).mapErr(coded) {
+			+ checked(4).map(half).unwrapOr(0) - 2
+			+ checked(4).andThen(next).unwrapOr(0) - 5
+			+ switch checked(103).mapErr(code) {
 				case Ok(_): -100;
 				case Err(by): by + 3;
 			}

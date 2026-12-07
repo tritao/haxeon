@@ -36,7 +36,7 @@ class WasmGcContext {
 
 	final stringSegments:Map<String, Int> = [];
 	final stringGlobals:Map<String, Int> = [];
-	final valueArrayBridgeGlobals:Map<String, Int> = [];
+	final staticClosureGlobals:Map<String, Int> = [];
 	final enumCaseGlobals:Map<String, Int> = [];
 	var enumTagAdapters:Null<Map<String, {box:Null<String>, unbox:Null<String>}>>;
 
@@ -102,15 +102,18 @@ class WasmGcContext {
 		return index;
 	}
 
-	/** One lazily initialized closure per generated bridge, shared by every array of that shape. */
-	public function valueArrayBridgeGlobal(name:String):Int {
-		var existing = valueArrayBridgeGlobals.get(name);
+	/**
+	 * The global holding the closure of the static function `name` at the closure signature `signature`, made on first use and
+	 * shared by every use after it, as a Wasm32 static closure is one descriptor in static data.
+	 */
+	public function staticClosureGlobal(name:String, signature:Int):Int {
+		var key = name + "\u0001" + signature, existing = staticClosureGlobals.get(key);
 		if (existing != null)
 			return existing;
 		var index = module.globals.length,
 			heap:WasmHeapType = Type(plan.closureTypeIndex);
 		module.globals.push({type: Ref({nullable: true, heap: heap}), mutable: true, init: [RefNull(heap)]});
-		valueArrayBridgeGlobals.set(name, index);
+		staticClosureGlobals.set(key, index);
 		return index;
 	}
 
