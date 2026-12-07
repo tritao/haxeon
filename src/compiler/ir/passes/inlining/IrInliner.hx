@@ -17,6 +17,8 @@ import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.passes.cleanup.IrReceiverCheckElision;
 import compiler.ir.passes.scalars.IrResultAreaPromotion;
 import compiler.ir.passes.scalars.IrScalarReplacement;
+import compiler.ir.passes.values.IrInlineValueLayout;
+import compiler.ir.passes.values.IrValuePhiScalarization;
 import compiler.ir.passes.cleanup.IrStrengthReduction;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
@@ -405,6 +407,11 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	/** The program's objects by name, and the direct subclasses of each: what an object fact describes (`OBJECT`). */
 	final objects:Map<String, IrObject> = [];
 
+	/** The value layouts and the inline enums' packet objects, which phi scalarization reads of an expanded call's value phi. */
+	final phiLayouts:IrInlineValueLayout;
+
+	final packets:Map<String, Bool> = [];
+
 	final subclasses:Map<String, Array<String>> = [];
 
 	final cache:IrInlineCache;
@@ -514,6 +521,12 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			}
 		}
 		table = new IrObjectTable(objects, subclasses);
+		phiLayouts = new IrInlineValueLayout(table);
+		for (declaration in program.enums) {
+			var storage = declaration.inlineStorage;
+			if (storage != null)
+				packets.set(storage, true);
+		}
 		resolution = IrMethodResolution.ofProgram(program);
 		computeComponents(program);
 		var known = facts;
@@ -1004,9 +1017,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			objectFrames.push(consultedObjects);
 			table.consulted = consultedObjects;
 		}
-		var body = workingBody(id), before = body.edits;
+		var working = workingBody(id), body = working, before = body.edits;
 		if (allowInline)
-			inlineCalls(body);
+			body = inlineCalls(body);
 		else if (profile.packedValueFields)
 			IrScalarReplacement.runBody(body, table, passScratch, false, true);
 		if (loadStoreForwarding)
@@ -1016,7 +1029,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 		// The memo holds the result as it is, when a caller may splice it. Without a memo, callers inline the result as it is and
 		// the final cleanup, which runs once every function is inlined, edits it in place.
-		var unchanged = body.edits == before;
+		var unchanged = body == working && body.edits == before;
 		var result:Null<IrBody> = if (!memoizes)
 			body;
 		else if (unchanged)
@@ -1200,14 +1213,17 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	/**
 	 * Inlines the calls of `body` in place: a straight-line callee's rows are spliced in place of the call, a branching one's
 	 * blocks expanded after the call's block, which is split there; then the values the calls returned replace their outputs,
-	 * and scalar replacement and copy elision run over the result.
+	 * and scalar replacement and copy elision run over the result. An expanded callee that returns a value joins its returns in a
+	 * value phi, which phi scalarization splits as the pipeline's earlier stage did the body's own (`IrValuePhiScalarization`).
+	 * The result: `body`, or the copy that split was made on.
 	 */
-	function inlineCalls(body:IrBody):Void {
+	function inlineCalls(body:IrBody):IrBody {
 		// Runtime helpers (initializers, the entry) are patched specially; nothing is ever inlined into them. Nor into an interface
-		// dispatch entry: it stays a switch over calls of the methods, the form a call site splices (`IrInterfaceDispatch`).
+		// dispatch entry, also under the name of the scalar ABI that holds its body: it stays a switch over calls of the methods, the
+		// form a call site splices (`IrInterfaceDispatch`).
 		if (StringTools.startsWith(body.name, "__")
-			|| compiler.ir.passes.objects.IrInterfaceDispatch.isEntry(body.name))
-			return;
+			|| compiler.ir.passes.objects.IrInterfaceDispatch.isEntryOrAbi(body.name))
+			return body;
 		var found = false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
@@ -1235,8 +1251,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 					break;
 			}
 		if (!found && !IrCopyElision.hasCopiesBody(body))
-			return;
-		var nextBlock = 0;
+			return body;
+		var nextBlock = 0, expanded = false;
 		for (block in 0...body.blockCount())
 			if (body.blockId(block) >= nextBlock)
 				nextBlock = body.blockId(block) + 1;
@@ -1268,12 +1284,16 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			}
 			nextBlock = passScratch.callExpansion.expand(body, index, call, callee, nextBlock,
 				needsReceiverCheck(body, call));
+			expanded = true;
 			// Continue with the first inlined block, which holds no call site of the caller's own.
 			index++;
 		}
 		body.sweepAliases();
+		if (expanded)
+			body = IrValuePhiScalarization.runBody(body, objects, table, phiLayouts, packets, passScratch);
 		IrScalarReplacement.runBody(body, table, passScratch, false, profile.packedValueFields);
 		IrCopyElision.runBody(body, this, passScratch);
+		return body;
 	}
 
 	/** Value receivers are non-null values; reference receivers must retain the method call's null check. */
