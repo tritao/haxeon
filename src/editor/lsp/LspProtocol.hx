@@ -77,6 +77,9 @@ class LspProtocol {
 
 	final service:LanguageService;
 	var configurationSource:Null<String>;
+
+	/** The id of the project configuration last given to the service: a file it shares with others stays with it. */
+	var activeConfigurationId:Null<String>;
 	final documents = new DocumentStore();
 	final profiler = new ProfilerService();
 
@@ -1334,18 +1337,22 @@ class LspProtocol {
 
 	function activateConfiguration(path:String):String {
 		configurationSource = path;
-		var configuration = project.configurationFor(path);
+		var configuration = project.configurationFor(path, activeConfigurationId);
 		if (configuration != null)
 			configure(configuration);
-		else
+		else {
+			activeConfigurationId = null;
 			service.configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
+		}
 		return project.compilerPath(path);
 	}
 
-	function configure(configuration:editor.lsp.ProjectWorkspace.HaxeProjectConfiguration):Void
+	function configure(configuration:editor.lsp.ProjectWorkspace.HaxeProjectConfiguration):Void {
+		activeConfigurationId = configuration.id;
 		service.configure(configuration.id, configuration.scopeId, configuration.defines.copy(), configuration.ffi,
 			configuration.ffiIdentity, configuration.nullSafety.copy(), configuration.sourcePackages.copy(),
 			configuration.documentedPackage, configuration.warnings.copy(), configuration.escapingClosures.copy());
+	}
 
 	static function documentUri(request:Dynamic):String
 		return requiredString(required(required(request, "params"), "textDocument"), "uri");

@@ -248,7 +248,13 @@ class ProjectWorkspace {
 		return owning;
 	}
 
-	public function configurationFor(path:String):Null<HaxeProjectConfiguration> {
+	/**
+	 * The configuration that compiles the file at `path`: its detached one, the selected one, else `current` (a configuration
+	 * id) when that project owns the file too, else the owning project with the deepest class path. Keeping `current` for a
+	 * file several projects share (Exosuit's `src` is in every app's build) spares the language server a second typed
+	 * compiler, which holds the whole closure again.
+	 */
+	public function configurationFor(path:String, ?current:String):Null<HaxeProjectConfiguration> {
 		var normalized = normalize(path),
 			detached = detachedConfigurations.get(normalized);
 		if (detached != null)
@@ -256,6 +262,10 @@ class ProjectWorkspace {
 		if (preferredConfigurationId != null)
 			for (configuration in configurations)
 				if (configuration.id == preferredConfigurationId)
+					return configuration;
+		if (current != null)
+			for (configuration in configurations)
+				if (configuration.id == current && configuration.owns(normalized))
 					return configuration;
 		var matches = [
 			for (configuration in configurations)
