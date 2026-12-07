@@ -212,6 +212,10 @@ class IrBuilder implements IrInstructionBuilder {
 	public function classIdAs(object:IrValue, type:IrType):IrValue
 		return unary(IrOpcode.ClassId, type, object);
 
+	/** `value` as an object of exactly class `type` (`ExactCast`), where a dominating exact-class test proves it. */
+	public function exactCast(value:IrValue, type:IrType):IrValue
+		return unary(IrOpcode.ExactCast, type, value);
+
 	public function constVoid():IrValue
 		return plain(IrOpcode.ConstVoid, Void, 0);
 

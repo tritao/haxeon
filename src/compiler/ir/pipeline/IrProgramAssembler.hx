@@ -787,7 +787,8 @@ class IrProgramAssembler {
 			?exportedFunctions:Array<String>,
 			walkFromEntry = false, pruneFromEntry = false, declaredMethods = false,
 			?canonicalObjects:Array<IrObject>, ?options:compiler.CompileOptions,
-			?meter:compiler.core.IrPassMeter, ?stageMemos:compiler.ir.reuse.IrStageMemos):IrProgram {
+			?meter:compiler.core.IrPassMeter, ?stageMemos:compiler.ir.reuse.IrStageMemos,
+			?classIds:compiler.ir.model.Ir.IrClassIdState):IrProgram {
 		var allFunctions:Array<IrFunction> = [];
 		if (staticInitializers != null)
 			for (initializer in staticInitializers)
@@ -820,6 +821,7 @@ class IrProgramAssembler {
 			context.options = options;
 		context.meter = meter;
 		context.stageMemos = stageMemos;
+		context.classIds = classIds;
 		context.entryPoint = entryPoint;
 		context.staticInitializers = staticInitializers;
 		context.inlineCache = inlineCache;
@@ -888,6 +890,9 @@ class IrProgramAssembler {
 		program.reachedNatives = reachedNativesAfterPrune;
 		program.createdClasses = assembly.dispatchWalk == null ? null : assembly.dispatchWalk.createdClasses;
 		program.objects = objects == null ? [] : objects;
+		var classIds = context.classIds;
+		if (classIds != null)
+			program.classIds = classIds;
 		program.cNatives = cNatives == null ? [] : cNatives;
 		var cNativeNames:Map<String, Bool> = [for (native in program.cNatives) native.name => true],
 			needsUnreachable = false;

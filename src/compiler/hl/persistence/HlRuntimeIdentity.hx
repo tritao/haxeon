@@ -3,7 +3,7 @@ package compiler.hl.persistence;
 import compiler.abi.RuntimeAbi.RuntimeAbiDescriptor;
 import compiler.abi.RuntimeAbiCodec;
 import compiler.core.InternalError;
-import compiler.ir.passes.objects.IrClassIds.IrClassIdState;
+import compiler.ir.model.Ir.IrClassIdState;
 import haxe.io.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;

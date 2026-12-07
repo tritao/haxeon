@@ -383,7 +383,7 @@ private class NonNullBodyFlow {
 			case IrOpcode.FieldGet if (fields != null && fromFields[body.output(row)]):
 				set(facts, body.output(row), true);
 			// A cast of a non-null value is non-null: it returns the value or throws.
-			case IrOpcode.Upcast, IrOpcode.SafeCast:
+			case IrOpcode.Upcast, IrOpcode.ExactCast, IrOpcode.SafeCast:
 				if (has(facts, body.operand(row, 0)))
 					set(facts, body.output(row), true);
 			case IrOpcode.Phi if (allowPhi && body.operandCount(row) > 0):

@@ -548,6 +548,9 @@ class IrInlineEnumLowering {
 
 	/** The Dynamic and checked boundaries eligibility let through, which never carry a selected enum unadapted. */
 	function checkEscape(body:IrBody, row:Int):Void {
+		if (body.opcode(row) == IrOpcode.SafeCast
+			&& IrInlineEnumEligibility.IrInlineEnumUses.foreignMethodCast(body, row))
+			return;
 		var opcode = body.opcode(row),
 			value = body.valueType(body.operand(row, 0)),
 			out = body.valueType(body.output(row));

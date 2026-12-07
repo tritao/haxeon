@@ -200,7 +200,8 @@ class IrStaticNullChecks extends IrFunctionPass {
 					var output:Int = body.output(row);
 					if (output >= 0 && !origins.exists(output)) {
 						var source:Null<String> = switch body.opcode(row) {
-							case IrOpcode.SafeCast, IrOpcode.ToDyn, IrOpcode.ToVirtual, IrOpcode.Upcast:
+							case IrOpcode.SafeCast, IrOpcode.ToDyn, IrOpcode.ToVirtual, IrOpcode.Upcast,
+								IrOpcode.ExactCast:
 								origins.get(body.operand(row, 0));
 							case IrOpcode.Phi:
 								var name:Null<String> = null;

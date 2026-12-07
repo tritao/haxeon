@@ -490,7 +490,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 					case IrOpcode.ValueInit:
 						result.set(out, compiler.ir.model.IrTypeTools.valueObjectName(body.valueType(out)));
 						changed = true;
-					case IrOpcode.Upcast:
+					case IrOpcode.Upcast, IrOpcode.ExactCast:
 						var name = result.get(body.operand(row, 0));
 						if (name != null) {
 							result.set(out, name);

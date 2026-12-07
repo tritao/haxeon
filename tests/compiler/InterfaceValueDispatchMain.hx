@@ -95,14 +95,36 @@ class InterfaceValueDispatchMain {
 		var p = new IrProgram("main");
 		p.objects = [value, owner];
 		p.interfaces = interfaces;
-		p.functions = rewritten;
-		p.natives = [{
-			name: "__std_is_of_type",
-			library: "haxeon_runtime",
-			symbol: "__std_is_of_type",
-			arguments: [Dyn, TypeRef],
-			result: Bool
-		}];
+		// The plain interface call goes through its class id dispatch entry, as the pipeline makes it (`IrInterfaceDispatch`).
+		p.classIds = compiler.ir.passes.objects.IrClassIds.assignClasses(null, p.objects);
+		p.functions = compiler.ir.pipeline.IrFunctionStages.apply("interface-calls",
+			new compiler.ir.passes.objects.IrInterfaceDispatch.IrInterfaceCalls(), rewritten);
+		compiler.ir.passes.objects.IrInterfaceDispatch.generate(p.functions,
+			compiler.ir.model.IrProgramIndex.ofTables(p.objects, interfaces), p.classIds.ids);
+		p.natives = [
+			{
+				name: "__std_is_of_type",
+				library: "haxeon_runtime",
+				symbol: "__std_is_of_type",
+				arguments: [Dyn, TypeRef],
+				result: Bool
+			},
+			{
+				name: compiler.ir.analysis.IrExactTypeFacts.TEST,
+				library: "haxeon_runtime",
+				symbol: compiler.ir.analysis.IrExactTypeFacts.TEST,
+				arguments: [Dyn, TypeRef],
+				result: Bool
+			},
+			{
+				name: "__std_is_exact_type",
+				library: "haxeon_runtime",
+				symbol: "__std_is_exact_type",
+				arguments: [Dyn, TypeRef],
+				result: Bool
+			},
+			compiler.ir.passes.objects.IrInterfaceDispatch.METHOD_NATIVE
+		];
 		IrVerifier.verify(p);
 		var tables = new compiler.hl.lower.HlTypedInterfaceTables(p), entries = tables.entries.get("Owner");
 		if (entries == null || entries.length != 2) throw "Missing per-class typed entries";

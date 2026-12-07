@@ -57,7 +57,7 @@ class ClassIdMain {
 			}
 		];
 		program.functions = [builder.finish("main", I32, Ordinary)];
-		program.classIds = ["Widget" => 7];
+		program.classIds = {ids: ["Widget" => 7], next: 8};
 		return program;
 	}
 

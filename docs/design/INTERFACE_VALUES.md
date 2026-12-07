@@ -1,7 +1,7 @@
 # Interface values: one model on every backend
 
-Status: plan step 0 (the call-cost measurements) and the IR's `ClassId` with persistent class ids (`IrClassIds`,
-implementation log 1) are done; the dispatch change (plan steps 1 to 5) is not started. Direction from dev-71: **an interface value is the object itself, and a call dispatches through the
+Status: plan step 0 (the call-cost measurements), the IR's `ClassId` with persistent class ids (`IrClassIds`, implementation log 1) and
+plan step 1 on HashLink and its C backend (implementation log 2) are done; the interface cache fields (step 2) and Wasm (step 3) are next. Direction from dev-71: **an interface value is the object itself, and a call dispatches through the
 class**, as the Wasm backends already do. HashLink virtuals stay only for structural and anonymous types and for Dynamic views that need them.
 Target: `InterfaceMountRepro` allocates 0 bytes for the conversions on HashLink, Wasm32 and Wasm GC.
 
@@ -99,13 +99,15 @@ cores), so read the ratios, not the digits. HashLink, Haxeon plain build.
   debugger reads stay as they are), the section format carries each object type's id, and `std.class_id(object)` reads it: two loads, inlined by
   the x86-64 JIT, a native call elsewhere. An interface value is then any object (`Dyn` in HashLink registers), with no root class and nothing
   visible to the language, and built-in classes get ids like the others.
-- **Recommendation: one mechanism, the selector table with the class id read from the object's type.** It is at most about 1.5 ns slower than the best
-  alternative at 1 to 4 implementors and the fastest or equal from 32 up, with no size threshold. Inlining a dispatch entry that has one arm is an
-  optimization of it, not a second mechanism. Wasm has the same shape natively: a table of functions and `call_indirect` (in the same series, below).
-- **What it needs.** Dense class ids (assigned by the compiler, in a deterministic order, stable across the edits of a live session: a class keeps
-  its id and a new class takes the next free one); a `selectorOffset` per (interface, method) so the rows do not overlap (an offset assignment
-  over the class-id ranges of each interface's implementors, as in Dart); the table is a generated function array of `Unreachable` entries for
-  every slot no constructed class fills. The table and the offsets belong to the provider row, not to the backend.
+- **Recommendation made first: the selector table with the class id read from the object's type.** It is at most about 1.5 ns slower than the
+  best alternative at 1 to 4 implementors and the fastest or equal from 32 up, with no size threshold.
+- **Decision when implementing (2026-12-07): a binary search on the class id in the dispatch entry, not a selector table.** The ids are in name
+  order and stay so through a live session, so an interface's implementors are spread over the whole id range: a block per interface is the
+  number of classes times 8 bytes for each interface method, and packing the rows (Dart's coloring) needs one table of mixed signatures, which
+  only unchecked casts of closures can call, and which a live session must rebuild when a class is added. The binary search needs no table, no
+  initialization and no closure: each arm is a typed direct call, the entry is an ordinary generated function that a live patch replaces like any
+  other, and Wasm can take the same entry. Its cost grows with the logarithm of the implementors (2.4 to 7.3 ns from 1 to 128 above, against 23 to
+  27 ns today). A packed table stays an option for an interface with many implementors if a profile asks for it; the entry hides which it is.
 
 ## Visible changes
 
@@ -133,9 +135,9 @@ cores), so read the ratios, not the digits. HashLink, Haxeon plain build.
 ## Plan
 
 0. Done: the call-cost benchmark (HashLink), the dispatch options at 1, 4, 32 and 128 implementors (above). To repeat on a quiet machine.
-1. IR: `ToVirtual` from an object to its interface is a retype; `HlLower` stops emitting `OToVirtual` for interface types; an interface `MethodCall`
-   becomes a call of the dispatch entry, whose body is the selector-table call; class ids and selector offsets are assigned by the compiler (a
-   provider row `(Interface, call)` whose fingerprint includes the constructed set, so that adding an implementor invalidates it, warm and cold alike).
+1. Done for HashLink and the C backend (implementation log 2): `ToVirtual` from an object to its interface is a retype; an interface `MethodCall`
+   becomes a call of the dispatch entry, a binary search on the class id; the entry is a provider of its interface, made again when its
+   implementing classes, their ids or their methods change, warm and cold alike.
 2. Remove the interface cache fields (`interfaceSlotsFor`) and check the object sizes.
 3. Wasm moves to the same entry in the same series, as its own commit inside the same push, so no release has two dispatch codegens. Gate:
    Wasm module sizes and the wasm-parity corpus do not get worse.
@@ -148,8 +150,8 @@ cores), so read the ratios, not the digits. HashLink, Haxeon plain build.
 
 - Dense class ids: the compiler keeps the numbering (`IrClassIds`, the session's state) and writes each object type's id into its section; a
   class reloaded under a new generation keeps its id, as the patch's type carries the same one.
-- Whether the selector offsets are packed (Dart's coloring) or one block per interface at first; start with one block per interface and measure
-  the table size on the Materia app.
+- Whether an interface with many implementors (UI components) wants a packed selector table in its entry in place of the binary search; decide
+  from a profile of the Materia app.
 
 ## Implementation log
 
@@ -161,4 +163,18 @@ cores), so read the ratios, not the digits. HashLink, Haxeon plain build.
    another cold build for determinism. `MethodCall` on a `Virtual` receiver stays the IR form of an interface call; the dispatch entry that lowers
    it is generated IR (`ClassId`, a table get, `CallClosure`), so no separate `InterfaceCall` instruction is needed. `ToVirtual` from an object to
    an interface stays an instruction and becomes a retype in the HashLink lowering (step 2).
-
+2. **Dispatch through the class id on HashLink and C.** Three assembly stages after the typed interface dispatch (`IrPipeline.assembly`):
+   `class-ids` gives the classes that can have an instance their ids from the session's: in a build that is not live the classes reached code
+   creates (the dispatch walk's), so a loaded but unused module moves no id, plus the interface boxes of value types; in a live build every
+   class. Only the entries read the ids, so a class a later pass adds has none (`-1` on HashLink). `interface-calls` turns each interface `MethodCall` into a
+   call of its entry `$interface-call:I:m` (`IrInterfaceDispatch`), and `interface-dispatch` makes the entries the calls name: the receiver's
+   `ClassId`, a binary search over the implementing classes in id order, and at each leaf a test of the exact class (`__object_has_exact_type`),
+   which lets the cast to it go unchecked (`IrExactTypeFacts`), and a direct call of the implementation, with the carrier conversions the typed
+   entries make. HashLink keeps an interface value in a `Dyn` register: `ToVirtual` is a move, a cast to an interface (checked before it by
+   `IrCheckedDynamicCasts`) is a move, and a type test names the interface's own type (`HlSymbolTable.interfaceType`); `std.class_id` is a
+   native every program with an entry declares, so a live edit that gives an interface its second class adds no native and takes no reload.
+   The C backend reads `->t->class_id` in place. **A receiver no arm takes is called by name** (`__interface_method`, then a Dynamic closure
+   call): a program loaded in place of another, with retained objects, is handed objects whose classes it has never seen, with ids from another
+   session (`NominalInterfacePatchMain`); the exact test keeps such an object out of every arm even when its id collides with one, and the name
+   finds its method as the virtual's lookup did. A receiver without the method throws, as before. The interface cache fields stay until step 2:
+   the runtime's `realtime_implements` reads them.

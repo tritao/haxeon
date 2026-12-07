@@ -780,7 +780,7 @@ class IrNonNullFields {
 			switch body.opcode(row) {
 				case IrOpcode.NewObject, IrOpcode.ConstString, IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
 					return IrObjectInit.FRESH;
-				case IrOpcode.Upcast, IrOpcode.SafeCast:
+				case IrOpcode.Upcast, IrOpcode.ExactCast, IrOpcode.SafeCast:
 					value = body.operand(row, 0);
 				case IrOpcode.Call if (StringTools.startsWith(body.symbol(row).name, "__array_alloc_")):
 					return IrObjectInit.FRESH;

@@ -32,6 +32,9 @@ import compiler.ir.passes.scalars.IrScalarClosures;
 import compiler.ir.passes.scalars.IrScalarReplacement;
 import compiler.ir.passes.nullability.IrStaticNullChecks;
 import compiler.ir.passes.objects.IrTypedInterfaceDispatch;
+import compiler.ir.passes.objects.IrClassIds;
+import compiler.ir.passes.objects.IrInterfaceDispatch;
+import compiler.ir.passes.objects.IrInterfaceDispatch.IrInterfaceCalls;
 import compiler.ir.passes.arrays.IrValueArrayProgramRewrite;
 import compiler.ir.passes.values.IrValueConstructors;
 import compiler.ir.passes.values.IrValueObjectRows;
@@ -85,6 +88,9 @@ class IrPipeline {
 			addBoxObjects).when(hasInterfaces).checksPrune(),
 		IrFunctionStages.stage("typed-interface-calls", typedInterfaceCalls).when(hasInterfaces),
 		new IrAssemblyStage("typed-interface-dispatch", typedInterfaceDispatch).when(hasInterfaces),
+		new IrAssemblyStage("class-ids", classIds).when(hasObjects),
+		IrFunctionStages.stage("interface-calls", interfaceCalls).when(dispatchesByClassId),
+		new IrAssemblyStage("interface-dispatch", interfaceDispatch).when(dispatchesByClassId),
 		IrFunctionStages.stage("checked-dynamic-casts", checkedDynamicCasts).when(hasObjects).checksPrune(),
 		new IrAssemblyStage("exported-functions", exportedFunctions).when(exportsFunctions),
 		new IrAssemblyStage("enum-specializations", enumSpecializations).when(lowersEnums),
@@ -163,6 +169,10 @@ class IrPipeline {
 		var exported = context.exportedFunctions;
 		return exported != null && exported.length > 0;
 	}
+
+	/** Interface calls go through the class id dispatch entries on HashLink; the Wasm targets still dispatch at each call. */
+	static function dispatchesByClassId(assembly:IrAssembly, context:IrPipelineContext):Bool
+		return hasInterfaces(assembly, context) && !context.isWasm();
 
 	static function lowersEnums(assembly:IrAssembly, context:IrPipelineContext):Bool
 		return context.laneTarget != null;
@@ -372,8 +382,10 @@ class IrPipeline {
 	static function addBoxObjects(assembly:IrAssembly, pass:IrFunctionPass):Void {
 		var objects = assembly.objects;
 		if (objects != null)
-			for (box in cast(pass, IrValueInterfaceBoxes).made)
+			for (box in cast(pass, IrValueInterfaceBoxes).made) {
 				objects.push(box);
+				assembly.interfaceBoxes.set(box.name, true);
+			}
 	}
 
 	static function typedInterfaceCalls(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
@@ -395,6 +407,41 @@ class IrPipeline {
 				functions.slice(start), declarations, existing, context.stageMemos, context.passScratch.bodyBuilder,
 				walk == null ? null : walk.createdClasses));
 		}
+		return assembly;
+	}
+
+	/**
+	 * The ids of the classes that can have an instance, from the session's (`IrClassIds`): in a build that walks from its entry the
+	 * classes reached code creates (`IrTypeAwareWalk`), so a loaded but unused module's class takes no id and moves none; in a live
+	 * build, which keeps what it does not reach, every class. The interface boxes the reached conversions made after the walk
+	 * (`IrAssembly.interfaceBoxes`) are created too. Only the dispatch entries generated next read the ids, so a class a later pass
+	 * adds needs none.
+	 */
+	static function classIds(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
+		var objects = assembly.objects, walk = assembly.dispatchWalk;
+		if (objects != null)
+			context.classIds = IrClassIds.assignClasses(context.classIds, walk == null ? objects : [
+				for (object in objects)
+					if (walk.createdClasses.exists(object.name) || assembly.interfaceBoxes.exists(object.name)) object
+			]);
+		return assembly;
+	}
+
+	static function interfaceCalls(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
+		return new IrInterfaceCalls(context.passScratch.bodyBuilder);
+
+	/** The dispatch entries the interface calls name, from the classes and the ids the `class-ids` stage gave them. */
+	static function interfaceDispatch(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
+		var classIds = context.classIds;
+		if (classIds == null)
+			throw new InternalError("Interface dispatch needs the class ids");
+		var functions = assembly.functions;
+		IrInterfaceDispatch.generate(functions, IrProgramIndex.ofAssembly(assembly), classIds.ids, context.stageMemos,
+			context.passScratch.bodyBuilder);
+		var natives = assembly.natives;
+		if (natives != null && !Lambda.exists(natives, native -> native.name == IrInterfaceDispatch.METHOD)
+			&& Lambda.exists(functions, fn -> IrInterfaceDispatch.isEntry(fn.name)))
+			natives.push(IrInterfaceDispatch.METHOD_NATIVE);
 		return assembly;
 	}
 

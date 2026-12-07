@@ -336,9 +336,10 @@ class IrProgram {
 
 	/**
 	 * The dense class id of every class that has one (`ClassId`), assigned by `IrClassIds`: a class keeps its id for a whole live session, a new class
-	 * takes the next one, and the id of a removed class is never reused, so it stays listed. The session's map: read it, never write it.
+	 * takes the next one, and the id of a removed class is never reused, so it stays listed. The session's assignment: read it, never
+	 * write it.
 	 */
-	public var classIds:Map<String, Int> = [];
+	public var classIds:IrClassIdState = {ids: [], next: 0};
 
 	/** The functions the early prune (`IrEntryPrune`) removed, for its check mode: no later pass may call one. Empty without the prune. */
 	public var prunedFunctions:Map<String, Bool> = [];
@@ -434,4 +435,10 @@ class IrProgram {
 		result.keepFacts(this);
 		return result;
 	}
+}
+
+/** The persistent class ids (`IrClassIds`): every id handed out in the session (also those of removed classes) and the next free one. */
+typedef IrClassIdState = {
+	final ids:Map<String, Int>;
+	final next:Int;
 }

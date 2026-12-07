@@ -53,49 +53,55 @@ enum abstract IrOpcode(Int) from Int to Int {
 	var ToVirtual = 44;
 	var Upcast = 45;
 	var ClassId = 46;
-	var MethodCall = 47;
-	var NewObject = 48;
-	var ValueInit = 49;
-	var FieldGet = 50;
-	var FieldSet = 51;
-	var ArrayGet = 52;
-	var ArraySet = 53;
-	var ArraySize = 54;
-	var IteratorNew = 55;
-	var IteratorHasNext = 56;
-	var IteratorNext = 57;
-	var MakeEnum = 58;
-	var EnumIndex = 59;
-	var EnumField = 60;
-	var EnumDynamicBox = 61;
-	var EnumDynamicView = 62;
-	var EnumTagBox = 63;
-	var EnumTagUnbox = 64;
-	var InlineEnumBox = 65;
-	var InlineEnumUnbox = 66;
-	var TypeDescriptor = 67;
-	var UnsignedLess = 68;
-	var UnsignedLessEqual = 69;
-	var UnsignedDiv = 70;
-	var UnsignedMod = 71;
-	var UnsignedToFloat = 72;
+
+	/**
+	 * Operand 0, a reference, as an object of exactly the output's class, unchecked: valid only where a dominating exact-class test
+	 * (`IrExactTypeFacts`) holds for the operand and that class, which the verifier requires. The narrowing counterpart of `Upcast`.
+	 */
+	var ExactCast = 47;
+	var MethodCall = 48;
+	var NewObject = 49;
+	var ValueInit = 50;
+	var FieldGet = 51;
+	var FieldSet = 52;
+	var ArrayGet = 53;
+	var ArraySet = 54;
+	var ArraySize = 55;
+	var IteratorNew = 56;
+	var IteratorHasNext = 57;
+	var IteratorNext = 58;
+	var MakeEnum = 59;
+	var EnumIndex = 60;
+	var EnumField = 61;
+	var EnumDynamicBox = 62;
+	var EnumDynamicView = 63;
+	var EnumTagBox = 64;
+	var EnumTagUnbox = 65;
+	var InlineEnumBox = 66;
+	var InlineEnumUnbox = 67;
+	var TypeDescriptor = 68;
+	var UnsignedLess = 69;
+	var UnsignedLessEqual = 70;
+	var UnsignedDiv = 71;
+	var UnsignedMod = 72;
+	var UnsignedToFloat = 73;
 
 	/**
 	 * Element `index` of a `runtime.memory.Span`: its base read at `index` times the size, after an unsigned check of `index`
 	 * against its length that raises as an array read does. Operands span, index; aux as `MemoryLoad`'s.
 	 */
-	var SpanGet = 73;
+	var SpanGet = 74;
 
-	var Unreachable = 74;
-	var Return = 75;
-	var Throw = 76;
-	var Rethrow = 77;
-	var Jump = 78;
-	var Branch = 79;
-	var Switch = 80;
+	var Unreachable = 75;
+	var Return = 76;
+	var Throw = 77;
+	var Rethrow = 78;
+	var Jump = 79;
+	var Branch = 80;
+	var Switch = 81;
 
 	/** How many opcodes there are: every opcode is below it, so it sizes a table indexed by opcode. */
-	public static inline final COUNT = 81;
+	public static inline final COUNT = 82;
 
 	/**
 	 * This opcode's bit in an opcode set (`IrBody.mayContain`): one word, so opcodes 32 apart share a bit, and a set bit says only
@@ -156,6 +162,7 @@ enum abstract IrOpcode(Int) from Int to Int {
 		"ToVirtual",
 		"Upcast",
 		"ClassId",
+		"ExactCast",
 		"MethodCall",
 		"NewObject",
 		"ValueInit",

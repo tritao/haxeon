@@ -4,6 +4,7 @@ import compiler.ir.tools.IrInstrumentation.IrInstrumentationScope;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrPassScratch;
+import compiler.ir.model.Ir.IrClassIdState;
 import compiler.ir.model.Ir.IrObject;
 import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
 import compiler.ir.reuse.IrStageMemos;
@@ -28,6 +29,12 @@ class IrPipelineContext {
 
 	/** The session's memos of the stages (`IrStageMemos`); null in a compile that keeps no session. */
 	public var stageMemos:Null<IrStageMemos> = null;
+
+	/**
+	 * The class ids (`IrClassIds`): the session's before the build, then the assignment the `class-ids` stage gives the assembled
+	 * program's classes, which the interface dispatch entries read (`IrInterfaceDispatch`). Null in a cold build until that stage.
+	 */
+	public var classIds:Null<IrClassIdState> = null;
 
 	/** The roots of the early prune: the entry function, the static initializers and the exported functions. */
 	public var pruneRoots:Array<String> = [];

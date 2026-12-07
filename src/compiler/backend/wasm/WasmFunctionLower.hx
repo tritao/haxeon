@@ -1002,8 +1002,8 @@ class WasmFunctionLower {
 				IrOpcode.Branch,
 				IrOpcode.Switch:
 				throw new InternalError('A terminator is lowered with its block, not as an instruction');
-			case IrOpcode.ClassId:
-				throw new InternalError('internal error: ClassId is lowered by the interface dispatch (docs/design/INTERFACE_VALUES.md), which Wasm does not have yet');
+			case IrOpcode.ClassId, IrOpcode.ExactCast:
+				throw new InternalError('internal error: ClassId and ExactCast are lowered by the interface dispatch (docs/design/INTERFACE_VALUES.md), which Wasm does not have yet');
 			case IrOpcode.PointerOffset:
 				var output = ir.value(ir.output(row)),
 					pointer = ir.value(ir.operand(row, 0)),

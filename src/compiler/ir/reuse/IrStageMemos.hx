@@ -78,6 +78,9 @@ class IrStageMemos {
 	/** The last static initialization order, kept while what it was worked out from is the same (`StaticInitializationKept`). */
 	public final staticInitialization = new compiler.ir.pipeline.StaticInitializationOrder.StaticInitializationKept();
 
+	/** The interface dispatch entries' plans (`IrInterfaceDispatch.generate`), kept while what each is made of holds. */
+	public final interfaceDispatch = new compiler.ir.passes.objects.IrInterfaceDispatch.IrInterfaceDispatchKept();
+
 	public function new(database:compiler.query.QueryDatabase, inputs:compiler.query.ComputedQueryKind<IrFunction>) {
 		this.database = database;
 		this.inputs = inputs;

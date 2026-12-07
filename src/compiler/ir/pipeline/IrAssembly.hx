@@ -29,6 +29,12 @@ class IrAssembly {
 	/** The walk from the entry of a build that is not live: the natives reached code calls and, in a pruned build, the Dynamic dispatch of enums and structs. */
 	public var dispatchWalk:Null<IrWalkResult> = null;
 
+	/**
+	 * The interface boxes the reached conversions of value types made after `dispatchWalk` (`IrValueInterfaceBoxes`): created as
+	 * the walk's classes are, which it could not see.
+	 */
+	public final interfaceBoxes:Map<String, Bool> = [];
+
 	/** The functions `dispatchWalk` does not reach, in a pruned build. */
 	public var unreached:Null<Map<String, Bool>> = null;
 

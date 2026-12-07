@@ -45,7 +45,9 @@ enum HlSymbolRequest {
 	FieldSlot(owner:String, name:String, index:Null<Int>);
 
 	MethodSlot(typeName:String, name:String, index:Int);
-	InterfaceSlot(interfaceName:String, name:String, index:Int);
+
+	/** The type of an interface, as type tests name it (`HlSymbolTable.interfaceType`); a value of the interface is a Dyn. */
+	InterfaceType(interfaceName:String, index:Int);
 
 	/** Whether the object type has a prototype slot for the method: 0 no slot table, 1 a slot, 2 a table without that method. */
 	MethodSlotKnown(typeName:String, name:String, answer:Int);

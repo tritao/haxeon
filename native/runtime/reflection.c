@@ -150,6 +150,14 @@ HL_PRIM vdynamic *HL_NAME(__reflect_field)(vdynamic *object, vstring *name) {
 }
 DEFINE_PRIM(_DYN,__reflect_field,_DYN _STRING);
 
+/* The method `name` of `object`, bound to it, or NULL: the slow path of an interface call whose receiver the dispatch entry does not
+   know (IrInterfaceDispatch), an object of another module, which a reloaded program was handed. */
+HL_PRIM vdynamic *HL_NAME(__interface_method)(vdynamic *object, vstring *name) {
+	if (!object || !name) return NULL;
+	return hl_obj_get_field(object, hl_hash((vbyte *)realtime_string_ustr(name)));
+}
+DEFINE_PRIM(_DYN,__interface_method,_DYN _STRING);
+
 HL_PRIM void HL_NAME(__reflect_set_field)(vdynamic *object, vstring *name,
 		vdynamic *value) {
 	// As HashLink's own field store (hl_obj_set_field): a null object is a null access.

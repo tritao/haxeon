@@ -105,7 +105,7 @@ class HlRequestKeys {
 		return switch request {
 			case ConstInt(_, index) | ConstFloat(_, index) | ConstString(_, index) | TypeOf(_, index) | RefTo(_, index)
 				| RuntimeHeader(_, index) | GlobalSlot(_, _, index) | GlobalByName(_, index) | StringLiteral(_, index)
-				| EnumValue(_, _, index) | FunctionRef(_, index) | MethodSlot(_, _, index) | InterfaceSlot(_, _, index):
+				| EnumValue(_, _, index) | FunctionRef(_, index) | MethodSlot(_, _, index) | InterfaceType(_, index):
 				index;
 			case NativeStorage(_, _, index) | FieldSlot(_, _, index): index == null ? HlRequestAnswers.NONE : index;
 			case MethodSlotKnown(_, _, answer): answer;
@@ -144,10 +144,10 @@ class HlRequestKeys {
 			case ConstInt(_, _): INTS;
 			case ConstFloat(_, _): FLOATS;
 			case ConstString(_, _): STRINGS;
-			case TypeOf(_, _) | RefTo(_, _) | RuntimeHeader(_, _) | NativeStorage(_, _, _): TYPES;
+			case TypeOf(_, _) | RefTo(_, _) | RuntimeHeader(_, _) | NativeStorage(_, _, _) | InterfaceType(_, _): TYPES;
 			case GlobalSlot(_, _, _) | GlobalByName(_, _) | StringLiteral(_, _) | EnumValue(_, _, _): GLOBALS;
 			case FunctionRef(_, _): FUNCTIONS;
-			case FieldSlot(_, _, _) | MethodSlot(_, _, _) | InterfaceSlot(_, _, _) | MethodSlotKnown(_, _, _): CHECK;
+			case FieldSlot(_, _, _) | MethodSlot(_, _, _) | MethodSlotKnown(_, _, _): CHECK;
 		});
 		return key;
 	}
@@ -178,7 +178,7 @@ class HlRequestKeys {
 			case EnumValue(enumName, constructor, _): "enum\n" + enumName + "\n" + constructor;
 			case FieldSlot(owner, name, _): "field\n" + owner + "\n" + name;
 			case MethodSlot(typeName, name, _): "method\n" + typeName + "\n" + name;
-			case InterfaceSlot(interfaceName, name, _): "interface\n" + interfaceName + "\n" + name;
+			case InterfaceType(interfaceName, _): "interface\n" + interfaceName;
 			case MethodSlotKnown(typeName, name, _): "known\n" + typeName + "\n" + name;
 			default: throw new InternalError('request ${Std.string(request)} has a key of its own');
 		};

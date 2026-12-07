@@ -610,13 +610,17 @@ class HlSymbolTable {
 				return internFunctionByKey(arguments, result, key);
 			case Enum(name):
 				throw new InternalError('Enum type "$name" must be registered before use');
-			case Virtual(name):
-				throw new InternalError('Virtual type "$name" must be registered before use');
+			case Virtual(_):
+				// An interface value is its object (docs/design/INTERFACE_VALUES.md); the interface's own type is what type tests
+				// name (`interfaceType`).
+				var dynamicIndex = internType(Dyn);
+				typeIndices.set(key, dynamicIndex);
+				return dynamicIndex;
 			case Nullable(element):
 				// Nullable value objects retain their payload type in IR, but still use the previous Dyn ABI.
 				// HashLink's HNULL describes primitive boxes, not an inline nullable HSTRUCT.
 				switch element {
-					case Obj(_):
+					case Obj(_) | Virtual(_):
 						var dynamicIndex = internType(Dyn);
 						typeIndices.set(key, dynamicIndex);
 						return dynamicIndex;
@@ -801,7 +805,7 @@ class HlSymbolTable {
 				completeFields.push(field);
 		var contract = [name];
 		for (base in interfaceDecl.bases) {
-			var baseIndex = internType(IrType.Virtual(base));
+			var baseIndex = interfaceType(base);
 			switch types[baseIndex] {
 				case Virtual(baseIdentity, _): contract.push(string(baseIdentity));
 				default: throw new InternalError('Base interface "$base" has no virtual identity');
@@ -1137,6 +1141,17 @@ class HlSymbolTable {
 	public function reserveInterface(name:String):Int
 		return reserveType('virt:$name');
 
+	/**
+	 * The type of the interface `name` (`internInterface`): what a type test of it names and what an object's unnamed cache field of it
+	 * is typed. A value of the interface is not of this type: it is its object, a Dyn.
+	 */
+	public function interfaceType(name:String):Int {
+		var index = typeIndices.get('virt:$name');
+		if (index == null)
+			throw new InternalError('Interface "$name" must be registered before use');
+		return index;
+	}
+
 	public function reserveObject(name:String):Int
 		return reserveType('obj:$name');
 
@@ -1249,15 +1264,6 @@ class HlSymbolTable {
 		return methods.get(methodName);
 	}
 
-	public function requireInterfaceMethodIndex(interfaceName:String, methodName:String):Int {
-		if (!interfaceMethodIndices.exists(interfaceName))
-			throw new InternalError('Unknown IR method "$interfaceName.$methodName"');
-		var methods = interfaceMethodIndices.get(interfaceName);
-		if (!methods.exists(methodName))
-			throw new InternalError('Unknown IR method "$interfaceName.$methodName"');
-		return methods.get(methodName);
-	}
-
 	public function internFunction(arguments:Array<IrType>, result:IrType):Int
 		return internType(Function(arguments, result));
 
@@ -1296,7 +1302,7 @@ class HlSymbolTable {
 			case Abstract(name): 'abstract:$name';
 			case Enum(name): 'enum:$name';
 			case EnumTag(name): 'enum-tag:$name';
-			case Virtual(name): 'virt:$name';
+			case Virtual(_): "dyn";
 			case Function(arguments,
 				result): 'fun(${[for (argument in arguments) typeKey(argument)].join(",")})->${typeKey(result)}';
 		};

@@ -234,24 +234,6 @@ class HlcTypes {
 		return offsets;
 	}
 
-	/** Field `slot` of virtual type `index`: its name and type. */
-	public function virtualField(index:Int, slot:Int):{name:String, type:Int} return switch code.types[index] {
-		case Virtual(_, fields): {name: code.strings[fields[slot].name], type: fields[slot].type};
-		default: throw new InternalError('HashLink type $index is not a virtual');
-	};
-
-	/** The slot of field `name` in virtual type `index`, or -1. */
-	public function virtualSlot(index:Int, name:String):Int
-		return switch code.types[index] {
-			case Virtual(_, fields):
-				var found = -1;
-				for (slot in 0...fields.length)
-					if (code.strings[fields[slot].name] == name)
-						found = slot;
-				found;
-			default: -1;
-		};
-
 	/** The argument and result types of function type `index`. */
 	public function signature(index:Int):{arguments:Array<Int>, result:Int} return switch code.types[index] {
 		case Function(arguments, result), Method(arguments, result): {arguments: arguments, result: result};

@@ -722,6 +722,14 @@ class IrInlineEnumUses {
 		events.push(reason);
 	}
 
+	/** Whether `row`, a cast, casts a method another module's object answers by name (`IrInterfaceDispatch.isForeignMethod`). */
+	public static function foreignMethodCast(body:IrBody, row:Int):Bool
+		return switch body.valueType(body.output(row)) {
+			case Function(_, _): IrTypeTools.isDynamic(body.valueType(body.operand(row, 0)))
+				&& compiler.ir.passes.objects.IrInterfaceDispatch.isForeignMethod(body, body.operand(row, 0));
+			default: false;
+		};
+
 	/** Whether a container use of the type of id `type` can block an enum (`IrInlineEnumEligibility.containerCallable`). */
 	static function container(type:IrType):Bool
 		return switch type {
@@ -784,8 +792,9 @@ class IrInlineEnumUses {
 						// Closure tests, type tests, array allocations, then other uses (a phi's among them).
 						var callTarget = opcode == IrOpcode.Call && body.operandCount(row) == 2
 							&& body.operand(row, 1) == input ? body.symbol(row).name : null;
+						// An exact class test (`IrExactTypeFacts.TEST`, an interface call's dispatch arm) is a type test too.
 						var slot = opcode == IrOpcode.Phi ? 5 : callTarget == "__closure_is_of_type" ? 2 : callTarget
-							== "__std_is_exact_type"
+							== "__std_is_exact_type" || callTarget == compiler.ir.analysis.IrExactTypeFacts.TEST
 							|| callTarget == "__std_is_of_type" ? 3 : callTarget == "__array_alloc_typed_ref" ? 4 : 5;
 						uses.descriptors[at + slot]++;
 					}
@@ -804,7 +813,7 @@ class IrInlineEnumUses {
 						}
 					case IrOpcode.ToDyn:
 						uses.use(DYNAMIC, body.valueTypeId(body.operand(row, 0)), 2);
-					case IrOpcode.SafeCast:
+					case IrOpcode.SafeCast if (!foreignMethodCast(body, row)):
 						uses.events.push(CAST);
 						uses.events.push(body.valueTypeId(body.operand(row, 0)));
 						uses.events.push(3);

@@ -1,5 +1,7 @@
 package compiler.ir.passes.objects;
 
+import compiler.ir.model.Ir;
+
 /**
  * Dense class ids for the interface dispatch tables (docs/design/INTERFACE_VALUES.md). The ids are persistent state of a live session:
  *
@@ -38,31 +40,21 @@ class IrClassIds {
 	public static final BUILTIN_CLASSES = ["String"];
 
 	/**
-	 * Gives `program` the ids of its classes (the built-in ones and every object that is not a value), from the session's
-	 * `previous` assignment, and returns the assignment the session keeps for its next build. The program reads the state's own
-	 * map, which nothing writes once made: a build that adds no class copies nothing, as every build pays this.
+	 * The ids of the classes among `objects` (the built-in ones and every object that is not a value), from the `previous` assignment.
+	 * The result reads the state's own map, which nothing writes once made: a build that adds no class copies nothing, as every
+	 * build pays this.
 	 */
-	public static function assignTo(program:compiler.ir.model.Ir.IrProgram,
-			previous:Null<IrClassIdState>):IrClassIdState {
-		var state = previous != null && !addsClass(program, previous) ? previous : assign(previous,
-			BUILTIN_CLASSES.concat([for (object in program.objects) if (!object.isValue) object.name]));
-		program.classIds = state.ids;
-		return state;
-	}
+	public static function assignClasses(previous:Null<IrClassIdState>, objects:Array<IrObject>):IrClassIdState
+		return previous != null && !addsClass(objects, previous) ? previous : assign(previous,
+			BUILTIN_CLASSES.concat([for (object in objects) if (!object.isValue) object.name]));
 
-	static function addsClass(program:compiler.ir.model.Ir.IrProgram, state:IrClassIdState):Bool {
+	static function addsClass(objects:Array<IrObject>, state:IrClassIdState):Bool {
 		for (name in BUILTIN_CLASSES)
 			if (!state.ids.exists(name))
 				return true;
-		for (object in program.objects)
+		for (object in objects)
 			if (!object.isValue && !state.ids.exists(object.name))
 				return true;
 		return false;
 	}
-}
-
-/** The persistent class ids: every id handed out in the session (also those of removed classes) and the next free one. */
-typedef IrClassIdState = {
-	final ids:Map<String, Int>;
-	final next:Int;
 }

@@ -551,7 +551,7 @@ class WasmGcModuleBuilder {
 				| IrOpcode.EndTry | IrOpcode.Catch | IrOpcode.ConstString | IrOpcode.StaticDataAddress
 				| IrOpcode.PointerOffset | IrOpcode.MemoryLoad | IrOpcode.MemoryStore | IrOpcode.ToDyn
 				| IrOpcode.SafeCast
-				| IrOpcode.ToVirtual | IrOpcode.Upcast:
+				| IrOpcode.ToVirtual | IrOpcode.Upcast | IrOpcode.ExactCast:
 				true;
 			case IrOpcode.Call:
 				var name = body.symbol(row).name;

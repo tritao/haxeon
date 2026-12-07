@@ -32,7 +32,7 @@ import haxe.io.Bytes;
 @:nullSafety(Strict)
 class IrBodyCodec {
 	public static inline final MAGIC = 0x43425249; // "IRBC", little-endian
-	public static inline final VERSION = 3;
+	public static inline final VERSION = 4;
 	public static inline final HEADER_WORDS = 4;
 
 	// What a file holds: a body with its tables, a fingerprint, a body naming a shared table, or a shared table alone.

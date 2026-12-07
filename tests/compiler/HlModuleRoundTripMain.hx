@@ -36,7 +36,7 @@ class HlModuleRoundTripMain {
 		"),
 			program = built.program;
 		// A class id, which nothing assigns yet in this build, is written with its type and reads back (HLB 10).
-		program.classIds.set("Counter", 7);
+		program.classIds = {ids: ["Counter" => 7], next: 8};
 		var code = HlLower.lower(program, null, built.sources);
 		var counterIds = [for (type in code.types) switch type {
 			case Object(name, _, _, _, _, _, classId) if (code.strings[name] == "Counter"): classId;

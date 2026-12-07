@@ -70,7 +70,6 @@ class HlLink {
 		return switch request {
 			case FieldSlot(owner, name, _): 'field $owner.$name moved';
 			case MethodSlot(typeName, name, _): 'method $typeName.$name moved';
-			case InterfaceSlot(interfaceName, name, _): 'interface method $interfaceName.$name moved';
 			case MethodSlotKnown(typeName, name, _): 'method slot of $typeName.$name changed';
 			case FunctionRef(name, _): 'function $name is gone';
 			case NativeStorage(type, _, _): "native storage of " + Std.string(type);

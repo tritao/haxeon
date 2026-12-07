@@ -341,7 +341,7 @@ class IrInterpreter {
 					args.push(item);
 				}
 				execute(target, args);
-			case IrOpcode.ToVirtual, IrOpcode.Upcast: input(0);
+			case IrOpcode.ToVirtual, IrOpcode.Upcast, IrOpcode.ExactCast: input(0);
 			case IrOpcode.ClassId: classIdOf(input(0));
 			case IrOpcode.MakeEnum:
 				switch outType {
@@ -949,7 +949,7 @@ class IrInterpreter {
 	function classIdOf(object:Dynamic):Int {
 		if (object == null)
 			throw "IR interpreter: class id of null";
-		var id = program.classIds.get((cast object:InterpObject).type);
+		var id = program.classIds.ids.get((cast object:InterpObject).type);
 		if (id == null)
 			throw 'IR interpreter: class ${(cast object : InterpObject).type} has no class id';
 		return id;

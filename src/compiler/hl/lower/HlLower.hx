@@ -279,7 +279,7 @@ class HlLower {
 		this.frozen = frozen;
 		this.relocatable = relocatable;
 		this.symbols = symbols;
-		symbols.classIds = program.classIds;
+		symbols.classIds = program.classIds.ids;
 		arrayBounds = new HlArrayBounds(compiler.ir.analysis.IrLoopBounds.pureNativeCalls(program.natives));
 		this.checkingLinks = !trustCache && checkReuse;
 		this.published = published;
@@ -459,6 +459,17 @@ class HlLower {
 				result: IrType.Abstract(HlTypedInterfaceTables.ENTRY_TYPE)
 			}, changed);
 		}
+		// Every interface dispatch entry may read class ids, also one that has a single class to call today: a live edit that adds a
+		// second then needs no new native, which would take a reload.
+		if (Lambda.exists(program.functions,
+			fn -> compiler.ir.passes.objects.IrInterfaceDispatch.isEntryOrAbi(fn.name)))
+			addNative(runtimeNatives, byName, {
+				name: HlLoweringDecisions.CLASS_ID,
+				library: "std",
+				symbol: "class_id",
+				arguments: [IrType.Dyn],
+				result: IrType.I32
+			}, changed);
 		var selectedNames:Map<String, Bool> = [];
 		if (selected != null)
 			for (name in selected)
@@ -1659,7 +1670,9 @@ class HlLower {
 		switch opcode {
 			case IrOpcode.Phi:
 			case IrOpcode.ClassId:
-				throw new InternalError('internal error: ClassId is lowered by the interface dispatch (docs/design/INTERFACE_VALUES.md), which HashLink does not have yet');
+				// The fork's `std.class_id`, which the JIT inlines as two loads and the C backend as a field read.
+				instructions.push(HlInstruction.Call1(defineRegister(output, registers, registerTypes),
+					requireFunction(HlLoweringDecisions.CLASS_ID), requireRegister(body.operand(row, 0), registers)));
 			case IrOpcode.ConstVoid:
 				defineRegister(output, registers, registerTypes);
 			case IrOpcode.ConstInt:
@@ -1732,7 +1745,10 @@ class HlLower {
 						registerTypes);
 				else
 					instructions.push(HlInstruction.LoadType(defineRegister(output, registers, registerTypes),
-						internType(type)));
+						switch type {
+							case Virtual(name): interfaceType(name);
+							default: internType(type);
+						}));
 			case IrOpcode.ToDyn:
 				if (!scratch.unboxedArrays.has(output) || firstBinding[output] >= 0) {
 					instructions.push(HlInstruction.ToDyn(defineRegister(output, registers, registerTypes),
@@ -1751,6 +1767,8 @@ class HlLower {
 						requireRegister(IrValueId.of(array), registers)));
 				else if (switch body.valueType(output) {
 					case Obj(name): exactTypes.exactType(block, value) == name;
+					// A cast to an interface was checked before it (`IrCheckedDynamicCasts`), and its value is the object.
+					case Virtual(_): true;
 					default: false;
 				})
 					// A dominating exact-class test proved the value an object of exactly this class.
@@ -1893,12 +1911,17 @@ class HlLower {
 				}
 				instructions.push(HlInstruction.CallClosure(defineRegister(output, registers, registerTypes),
 					requireRegister(closure, registers), operandRegisters(row, 1, registers)));
+			case IrOpcode.ExactCast:
+				// The verifier requires a dominating exact-class test, so the cast cannot fail.
+				instructions.push(HlInstruction.UnsafeCast(defineRegister(output, registers, registerTypes),
+					requireRegister(body.operand(row, 0), registers)));
 			case IrOpcode.Upcast:
 				// HashLink accepts a subclass register wherever its base class is expected.
 				instructions.push(HlInstruction.Move(defineRegister(output, registers, registerTypes),
 					requireRegister(body.operand(row, 0), registers)));
 			case IrOpcode.ToVirtual:
-				instructions.push(HlInstruction.ToVirtual(defineRegister(output, registers, registerTypes),
+				// An interface value is its object, in a Dyn register (docs/design/INTERFACE_VALUES.md).
+				instructions.push(HlInstruction.ToDyn(defineRegister(output, registers, registerTypes),
 					requireRegister(body.operand(row, 0), registers)));
 			case IrOpcode.MethodCall:
 				var object = body.operand(row, 0),
@@ -3050,20 +3073,13 @@ class HlLower {
 		instructions.push(HlInstruction.SetMem(data, offset, source));
 	}
 
-	/** The two references a reference-identity test compares, as raw pointers: a virtual is compared by the object it wraps. */
+	/** The two references a reference-identity test compares, as raw pointers. */
 	function identityPointers(row:Int, instructions:Array<HlInstruction>, registers:Array<Int>,
 			registerTypes:Array<Int>):Array<Int> {
 		var body = requireBody();
 		var pointers:Array<Int> = [];
 		for (index in 0...body.operandCount(row)) {
-			var argument = body.operand(row, index), source = requireRegister(argument, registers);
-			switch body.valueType(argument) {
-				case Virtual(_):
-					var concrete = temporaryRegister(IrType.Dyn, registerTypes);
-					instructions.push(HlInstruction.ToDyn(concrete, source));
-					source = concrete;
-				default:
-			}
+			var source = requireRegister(body.operand(row, index), registers);
 			var pointer = temporaryRegister(IrType.RawPtr, registerTypes);
 			instructions.push(HlInstruction.UnsafeCast(pointer, source));
 			pointers.push(pointer);
@@ -3190,6 +3206,14 @@ class HlLower {
 		var index = symbols.internTypeId(id), keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordType(id, index, keys, recordedAnswers);
+		return index;
+	}
+
+	/** The type of the interface `name`, which type tests name (`HlSymbolTable.interfaceType`). */
+	function interfaceType(name:String):Int {
+		var index = symbols.interfaceType(name);
+		if (recordedKeys != null)
+			record(InterfaceType(name, index));
 		return index;
 	}
 
@@ -3500,11 +3524,8 @@ class HlLower {
 	function requireObjectMethod(valueType:IrType, value:IrValueId, name:String):Int {
 		var typeName = switch valueType {
 			case Obj(value): value;
-			case Virtual(value):
-				var slot = symbols.requireInterfaceMethodIndex(value, name);
-				if (recordedKeys != null)
-					record(InterfaceSlot(value, name, slot));
-				return slot;
+			case Virtual(interfaceName):
+				throw new InternalError('The interface call $interfaceName.$name reached HashLink: it calls its dispatch entry (IrInterfaceDispatch)');
 			default: throw new InternalError('IR value ${(value : Int)} is not an object');
 		};
 		var slot = symbols.requireObjectMethodIndex(typeName, name);

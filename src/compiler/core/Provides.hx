@@ -20,6 +20,7 @@ enum abstract ProviderOperation(String) to String {
 	var DynamicDispatch = "dynamic-dispatch";
 	var KeyPath = "keypath";
 	var TypedInterfaceEntry = "typed-interface-entry";
+	var InterfaceCall = "interface-call";
 	var InlineEnumHelper = "inline-enum-helper";
 	var InterfaceBox = "interface-box";
 	var InterfaceUnbox = "interface-unbox";

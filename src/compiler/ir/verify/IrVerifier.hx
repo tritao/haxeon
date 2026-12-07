@@ -1,5 +1,6 @@
 package compiler.ir.verify;
 
+import compiler.ir.analysis.IrExactTypeFacts;
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
@@ -598,6 +599,7 @@ class IrVerifier {
 				&& !(carrierSlots.exists(fn.name) && carrierSlots.get(fn.name) == true))
 				throw new InternalError("A value lane reference cannot cross an ordinary function boundary");
 		var body = fn.encodedBody(), graph = scratchGraph.reset(body), values = scratchValues;
+		var exact:Null<IrExactTypeFacts> = null;
 		verifyReducible(fn, graph);
 		values.reset();
 		// Lane references and result areas are rare. A function whose arguments and outputs have none of those types has no operand of
@@ -674,11 +676,29 @@ class IrVerifier {
 				} else
 					for (index in 0...body.operandCount(row))
 						verifyUse(body.operand(row, index), id, position, values, graph);
+				if (body.opcode(row) == IrOpcode.ExactCast) {
+					if (exact == null)
+						exact = scratchExact.reset(body, graph);
+					verifyExactCast(fn, body, row, id, exact);
+				}
 				verifyRow(fn, body, row, signatures, objects, interfaces, enums, globals);
 				position++;
 				row = body.nextRow(row);
 			}
 		}
+	}
+
+	/**
+	 * An exact cast is valid only where a dominating exact-class test proves its operand an object of exactly its class; `blockId`
+	 * is its block's id, as the facts' dominance reads it.
+	 */
+	static function verifyExactCast(fn:IrFunction, body:IrBody, row:Int, blockId:Int, exact:IrExactTypeFacts):Void {
+		var expected = switch body.valueType(body.output(row)) {
+			case Obj(name): name;
+			default: null;
+		};
+		if (expected == null || exact.exactType(blockId, body.operand(row, 0)) != expected)
+			throw new InternalError('IR exact cast in ${fn.name} to $expected has no dominating exact-class test of its operand');
 	}
 
 	/** A use position after every row of its block: a phi input is used on the edge out of the block it comes from. */
@@ -1166,6 +1186,19 @@ class IrVerifier {
 						&& !sameType(valueType, outType)):
 					default: throw new InternalError('IR upcast from $valueType to $outType is not to a base class');
 				}
+			case IrOpcode.ExactCast:
+				// Where it is valid is checked with the body's facts (`verifyExactCast`); here, what it casts.
+				var source = body.valueType(body.operand(row, 0)),
+					target = switch outType {
+						case Obj(name): objects.get(name);
+						default: null;
+					},
+						reference = switch source {
+					case Obj(_) | Virtual(_) | Dyn: true;
+					default: false;
+				};
+				if (!reference || target == null || target.isValue)
+					throw new InternalError('IR exact cast from $source to $outType is not of a reference to a class');
 			case IrOpcode.ClassId:
 				if (!sameType(outType, I32))
 					throw new InternalError('IR class id must be an I32, not $outType');
@@ -1665,6 +1698,7 @@ class IrVerifier {
 
 	/** The control-flow graph of the function being verified, reset for each. */
 	static final scratchGraph = new IrBodyGraph();
+	static final scratchExact = new IrExactTypeFacts();
 
 	static function expect(body:IrBody, value:IrValueId, type:IrType):Void {
 		if (!sameType(body.valueType(value), type))

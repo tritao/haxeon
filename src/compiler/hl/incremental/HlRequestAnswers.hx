@@ -67,7 +67,7 @@ class HlRequestAnswers {
 				var index = symbols.objectFieldIndex(owner, name);
 				index == null ? NONE : index;
 			case MethodSlot(typeName, name, _): symbols.requireObjectMethodIndex(typeName, name);
-			case InterfaceSlot(interfaceName, name, _): symbols.requireInterfaceMethodIndex(interfaceName, name);
+			case InterfaceType(interfaceName, _): symbols.interfaceType(interfaceName);
 			case MethodSlotKnown(typeName, name, _): HlSymbolRequest.HlRemap.methodSlotAnswer(symbols, typeName, name);
 		};
 }

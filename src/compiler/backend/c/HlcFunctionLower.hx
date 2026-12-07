@@ -475,7 +475,11 @@ class HlcFunctionLower {
 					assign(row, '(hl_type*)${module.functionPointer(module.requireSlot(sizedNative))}()',
 						module.typeRef);
 				else
-					assign(row, typeAddress(module.typeIndex(type)), module.typeRef);
+					assign(row, typeAddress(switch type {
+						// An interface's own type, which type tests name; its values are objects (`HlSymbolTable.interfaceType`).
+						case Virtual(name): module.symbols.interfaceType(name);
+						default: module.typeIndex(type);
+					}), module.typeRef);
 			case IrOpcode.ToDyn:
 				var value = body.operand(row, 0), from = typeOf(value);
 				if (HlLoweringDecisions.isArrayRecast(body, row, uses))
@@ -485,7 +489,7 @@ class HlcFunctionLower {
 				else
 					line('${v(output)} = hl_make_dyn(&${v(value)},${typeAddress(from)});');
 			case IrOpcode.IntToFloat, IrOpcode.FloatToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt,
-				IrOpcode.Int64ToFloat, IrOpcode.Upcast:
+				IrOpcode.Int64ToFloat, IrOpcode.Upcast, IrOpcode.ExactCast:
 				line('${v(output)} = (${types.cType(typeOf(output))})${v(body.operand(row, 0))};');
 			// C leaves a float out of an Int's range undefined; `float_to_int` gives what the JIT's conversion gives.
 			case IrOpcode.FloatToInt:
@@ -529,9 +533,11 @@ class HlcFunctionLower {
 					module.dyn);
 			case IrOpcode.CallClosure:
 				lowerClosureCall(row);
+			// An interface value is its object (docs/design/INTERFACE_VALUES.md).
 			case IrOpcode.ToVirtual:
-				assign(row, 'hl_to_virtual(${typeAddress(typeOf(output))},(vdynamic*)${v(body.operand(row, 0))})',
-					module.dyn);
+				line('${v(output)} = (vdynamic*)${v(body.operand(row, 0))};');
+			case IrOpcode.ClassId:
+				line('${v(output)} = ((vdynamic*)${v(body.operand(row, 0))})->t->class_id;');
 			case IrOpcode.MethodCall:
 				lowerMethodCall(row);
 			case IrOpcode.CNativeCall:
@@ -550,7 +556,6 @@ class HlcFunctionLower {
 					case Obj if (module.inlineAllocation): assign(row,
 						'hlc_new(&${module.allocation(type)},${typeAddress(type)})', module.dyn);
 					case Obj | Struct: assign(row, 'hl_alloc_obj(${typeAddress(type)})', module.dyn);
-					case Virtual: assign(row, 'hl_alloc_virtual(${typeAddress(type)})', module.dyn);
 					case DynObj: assign(row, 'hl_alloc_dynobj()', module.dyn);
 					default: throw unsupported('allocation of ${types.typeName(type)}');
 				}
@@ -562,10 +567,6 @@ class HlcFunctionLower {
 				line('s$slot = ${operandAs(row, 1, scalarLocalTypes[slot])};');
 			case IrOpcode.FieldGet:
 				var object = body.operand(row, 0), name = body.symbol(row).name;
-				if (types.kind(typeOf(object)) == HlType.Virtual) {
-					virtualFieldGet(row, object, name);
-					return;
-				}
 				var field = fieldOf(object, name),
 					place = '((${types.structName(objectType(object))}*)${v(object)})->f${field.index}';
 				// An inline record is read as a pointer into its owner, as the JIT reads an HPACKED field.
@@ -582,10 +583,6 @@ class HlcFunctionLower {
 				}
 			case IrOpcode.FieldSet:
 				var object = body.operand(row, 0), name = body.symbol(row).name;
-				if (types.kind(typeOf(object)) == HlType.Virtual) {
-					virtualFieldSet(row, object, name);
-					return;
-				}
 				var field = fieldOf(object, name),
 					slot = '((${types.structName(objectType(object))}*)${v(object)})->f${field.index}';
 				if (types.kind(field.type) == HlType.Packed)
@@ -776,7 +773,11 @@ class HlcFunctionLower {
 			line('${v(output)} = (varray*)${v(body.operand(previous, 0))};');
 			return;
 		}
-		line('${v(output)} = ${dynamicCast(v(value), typeOf(value), typeOf(output))};');
+		switch body.valueType(output) {
+			// A cast to an interface was checked before it (`IrCheckedDynamicCasts`), and its value is the object.
+			case Virtual(_): line('${v(output)} = (vdynamic*)${v(value)};');
+			default: line('${v(output)} = ${dynamicCast(v(value), typeOf(value), typeOf(output))};');
+		}
 	}
 
 	function dynamicCast(expression:String, from:Int, to:Int):String {
@@ -876,12 +877,6 @@ class HlcFunctionLower {
 					throw unsupported("an ordering of nullable values");
 				var field = dynamicField(types.parameter(leftType));
 				return '($a == $b || ($a && $b && $a->v.$field == $b->v.$field))';
-			case Virtual if (rightKind == HlType.Obj):
-				return '($a == (vvirtual*)$b || ($a && $a->value == (vdynamic*)$b))';
-			case Virtual:
-				return '($a == $b || ($a && $b && $a->value && $a->value == $b->value))';
-			case Obj | Struct if (rightKind == HlType.Virtual):
-				return '($b == (vvirtual*)$a || ($b && $b->value == (vdynamic*)$a))';
 			case Obj | Struct:
 				var compare = types.methodFunction(leftType, "__compare");
 				if (compare >= 0 && module.isCompare(compare)) {
@@ -1206,102 +1201,10 @@ class HlcFunctionLower {
 				var pointer =
 					'((${types.cType(result)} (*)(${[for (p in parameters) types.cType(p)].join(",")}))${v(object)}->t->vobj_proto[$slot])';
 				assign(row, '$pointer(${values.join(",")})', result);
-			case Virtual:
-				var slot = module.symbols.requireInterfaceMethodIndex(irTypeName(object), name),
-					field = types.virtualField(type, slot),
-					signature = types.signature(field.type),
-					o = v(object);
-				var parameters = [for (argument in signature.arguments) types.cType(argument)];
-				var values = [
-					for (index in 1...arguments.length)
-						convert(v(arguments[index]), typeOf(arguments[index]), signature.arguments[index - 1])
-				];
-				var method =
-					'((${types.cType(signature.result)} (*)(${["vdynamic*"].concat(parameters).join(",")}))hl_vfields($o)[$slot])';
-				var direct = '$method(${['$o->value'].concat(values).join(",")})';
-				var output = body.output(row),
-					id = temporaries++,
-					hasResult = output.exists() && !types.isVoid(signature.result);
-				// As the JIT: the method the virtual has bound, or a dynamic call by name on the object behind it.
-				line('if( hl_vfields($o)[$slot] ) ${hasResult ? v(output) + " = " + convert(direct, signature.result, typeOf(output)) : direct}; else {');
-				line('\tstatic int h$id; if( !h$id ) h$id = hl_hash_utf8(${HlcModule.quote(field.name)});');
-				var boxed = [
-					for (index in 0...values.length)
-						types.isPointer(signature.arguments[index])
-						? '(void*)${values[index]}' : '(void*)&(${parameters[index]}){${values[index]}}'
-				];
-				line('\tvoid *args$id[] = {${boxed.concat(["NULL"]).join(",")}};');
-				if (!hasResult)
-					line('\thl_dyn_call_obj($o->value,${typeAddress(field.type)},h$id,args$id,NULL);');
-				else if (types.isPointer(signature.result))
-					line('\t${v(output)} = (${types.cType(typeOf(output))})hl_dyn_call_obj($o->value,${typeAddress(field.type)},h$id,args$id,NULL);');
-				else {
-					line('\tvdynamic r$id; hl_dyn_call_obj($o->value,${typeAddress(field.type)},h$id,args$id,&r$id);');
-					line('\t${v(output)} = (${types.cType(typeOf(output))})r$id.v.${dynamicField(signature.result)};');
-				}
-				line("}");
 			default:
 				throw unsupported('a method call on ${types.typeName(type)}');
 		}
 	}
-
-	/** A field of a virtual: through its field table, or by name on the object behind it (the JIT's `OField` on an HVIRTUAL). */
-	function virtualFieldGet(row:Int, object:IrValueId, name:String):Void {
-		var type = typeOf(object),
-			slot = virtualSlot(type, name),
-			field = types.virtualField(type, slot),
-			o = v(object),
-			output = body.output(row),
-			id = temporaries++,
-			cType = types.cType(field.type);
-		line('if( hl_vfields($o)[$slot] ) ${v(output)} = ${convert('*($cType*)hl_vfields($o)[$slot]', field.type, typeOf(output))}; else {');
-		line('\tstatic int h$id; if( !h$id ) h$id = hl_hash_utf8(${HlcModule.quote(name)});');
-		line('\t${v(output)} = ${convert(dynamicGet('$o->value', 'h$id', field.type), field.type, typeOf(output))};');
-		line("}");
-	}
-
-	function virtualFieldSet(row:Int, object:IrValueId, name:String):Void {
-		var type = typeOf(object),
-			slot = virtualSlot(type, name),
-			field = types.virtualField(type, slot),
-			o = v(object),
-			value = operandAs(row, 1, field.type),
-			id = temporaries++,
-			cType = types.cType(field.type);
-		line('if( hl_vfields($o)[$slot] ) {');
-		store('*($cType*)hl_vfields($o)[$slot]', value, field.type);
-		line('} else {');
-		line('\tstatic int h$id; if( !h$id ) h$id = hl_hash_utf8(${HlcModule.quote(name)});');
-		line('\t${dynamicSet('$o->value', 'h$id', field.type, value)};');
-		line("}");
-	}
-
-	function virtualSlot(type:Int, name:String):Int {
-		var slot = types.virtualSlot(type, name);
-		if (slot < 0)
-			throw new InternalError('Virtual ${types.typeName(type)} has no field $name in ${body.name}');
-		return slot;
-	}
-
-	/** `hl_dyn_get*` for a value of type `type` (the JIT's `get_dynget`). */
-	function dynamicGet(object:String, hash:String, type:Int):String
-		return switch types.kind(type) {
-			case F32: 'hl_dyn_getf((vdynamic*)$object,$hash)';
-			case F64: 'hl_dyn_getd((vdynamic*)$object,$hash)';
-			case I64, Guid: 'hl_dyn_geti64((vdynamic*)$object,$hash)';
-			case I32, Ui8, Ui16, Bool,
-				EnumTag: '(${types.cType(type)})hl_dyn_geti((vdynamic*)$object,$hash,${typeAddress(type)})';
-			default: '(${types.cType(type)})hl_dyn_getp((vdynamic*)$object,$hash,${typeAddress(type)})';
-		};
-
-	function dynamicSet(object:String, hash:String, type:Int, value:String):String
-		return switch types.kind(type) {
-			case F32: 'hl_dyn_setf((vdynamic*)$object,$hash,$value)';
-			case F64: 'hl_dyn_setd((vdynamic*)$object,$hash,$value)';
-			case I64, Guid: 'hl_dyn_seti64((vdynamic*)$object,$hash,$value)';
-			case I32, Ui8, Ui16, Bool, EnumTag: 'hl_dyn_seti((vdynamic*)$object,$hash,${typeAddress(type)},$value)';
-			default: 'hl_dyn_setp((vdynamic*)$object,$hash,${typeAddress(type)},(void*)$value)';
-		};
 
 	function lowerMakeEnum(row:Int):Void {
 		var output = body.output(row), type = typeOf(output), constructor = body.auxInt(row, 1);

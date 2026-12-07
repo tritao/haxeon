@@ -119,22 +119,22 @@
 			"raise_reason": "frozen inputs moved to d06ec2a503c2: frozen inputs moved to the commit that imports types declared beside another module's own type, which the Haxe name rule needs"
 		},
 		"generated_300_body_edit_instructions": {
-			"value": 275834173,
+			"value": 298917312,
 			"tolerance": 0.03,
 			"why": "Main-thread instructions of a body edit in a development-mode session (what `haxeon build` asks for, with the IR verifier) on the compile-speed benchmark's generated program at 300 units, the median of three, measured as body_edit_instructions is. The small end of the slope (generated_body_edit_per_unit_instructions).",
-			"raise_reason": "ADR 0020: native Array and String method calls are typed through their declarations in std.builtin (generic call typing, declaring module loaded)"
+			"raise_reason": "interface calls dispatch through class ids (INTERFACE_VALUES.md step 1): a call through an interface value is about 7x faster (interface-dispatch benchmark, 8 implementors: 44.6 -> 6.2 ns), for one generated entry per called interface method; the generated program declares an interface per unit, so its 2400 entries pay the per-function build floors (raised by this change's own measured share against its parent on the same machine, +8.4%)"
 		},
 		"generated_1200_body_edit_instructions": {
-			"value": 951553220,
+			"value": 1038908997,
 			"tolerance": 0.03,
 			"why": "The same body edit on the generated program at 1,200 units: it retypes and regenerates the same few functions as at 300, so what it costs more is per-build work over the whole program. The large end of the slope.",
-			"raise_reason": "perf-guard now sends the request haxeon build sends (cli_request): the inputs report, the full diagnostic format (which renders the frozen input's 59 warnings with their source lines every build), the standard library by --stdlib rather than as a listed root, absolute paths and the diagnostic directory; a method change, not a compiler change"
+			"raise_reason": "interface calls dispatch through class ids (INTERFACE_VALUES.md step 1): a call through an interface value is about 7x faster (interface-dispatch benchmark, 8 implementors: 44.6 -> 6.2 ns), for one generated entry per called interface method; the generated program declares an interface per unit, so its 2400 entries pay the per-function build floors (raised by this change's own measured share against its parent on the same machine, +9.2%)"
 		},
 		"generated_body_edit_per_unit_instructions": {
-			"value": 759965,
+			"value": 832236,
 			"tolerance": 0.03,
 			"why": "The body edit's instructions per generated unit, (1,200-unit edit - 300-unit edit) / 900: the per-build whole-program floors, which a change that makes them follow what changed lowers. The target of the edit-latency work; the frozen input, one size, cannot show it. Runs repeat it within 0.2%; the slack is the other instruction metrics'.",
-			"raise_reason": "perf-guard now sends the request haxeon build sends (cli_request): the inputs report, the full diagnostic format (which renders the frozen input's 59 warnings with their source lines every build), the standard library by --stdlib rather than as a listed root, absolute paths and the diagnostic directory; a method change, not a compiler change"
+			"raise_reason": "interface calls dispatch through class ids (INTERFACE_VALUES.md step 1): a call through an interface value is about 7x faster (interface-dispatch benchmark, 8 implementors: 44.6 -> 6.2 ns), for one generated entry per called interface method; the generated program declares an interface per unit, so its 2400 entries pay the per-function build floors (raised by this change's own measured share against its parent on the same machine, +9.5%)"
 		}
 	}
 }

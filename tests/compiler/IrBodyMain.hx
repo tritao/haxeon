@@ -108,6 +108,7 @@ class IrBodyMain {
 			(rows, at) -> rows.unary(IrOpcode.ToVirtual, value("virtual", Virtual("V")), o, at),
 			(rows, at) -> rows.unary(IrOpcode.Upcast, value("upcast", Obj("Base")), o, at),
 			(rows, at) -> rows.unary(IrOpcode.ClassId, value("classId", I32), o, at),
+			(rows, at) -> rows.unary(IrOpcode.ExactCast, value("exactCast", Obj("Base")), o, at),
 			(rows, at) -> rows.methodCall(value("method", I32), o, "get", [a], false, at),
 			(rows, at) -> rows.methodCall(value("terminal", I32), o, "take", [], true, at),
 			(rows, at) -> rows.plain(IrOpcode.NewObject, value("object", Obj("Point")), symbol("Point"), at),

@@ -587,7 +587,8 @@ class IrInitCalls {
 								changed = true;
 						}
 						switch opcode {
-							case IrOpcode.SafeCast, IrOpcode.ToDyn, IrOpcode.ToVirtual, IrOpcode.Upcast:
+							case IrOpcode.SafeCast, IrOpcode.ToDyn, IrOpcode.ToVirtual, IrOpcode.Upcast,
+								IrOpcode.ExactCast:
 								if (flow(sourcesOf(body.operand(row, 0)), output))
 									changed = true;
 							case IrOpcode.Phi:

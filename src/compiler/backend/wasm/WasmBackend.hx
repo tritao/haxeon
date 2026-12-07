@@ -28,6 +28,7 @@ class WasmBackend implements Backend {
 	 * the module they build, since those passes hand state (scalar ABI, adapters, field lowering) to the builder.
 	 */
 	public static final logical:IrStageList = new IrStageList("wasm-logical", [
+		new IrStage("interface-call-sites", interfaceCallSites),
 		new IrStage("canonical-values", canonicalValues),
 		new IrStage("exact-object-tests", exactObjectTests),
 		new IrStage("array-factory", arrayFactory),
@@ -56,6 +57,13 @@ class WasmBackend implements Backend {
 		}
 		return result;
 	}
+
+	/**
+	 * Wasm still dispatches an interface call at its call site (docs/design/INTERFACE_VALUES.md, plan step 3): a portable program's calls
+	 * of the HashLink dispatch entries are its interface calls again.
+	 */
+	static function interfaceCallSites(program:IrProgram, context:IrPipelineContext):IrProgram
+		return compiler.ir.passes.objects.IrInterfaceDispatch.restoreMethodCalls(program);
 
 	/** Wasm has no virtuals: the exact object test is its runtime's exact type test. */
 	static function exactObjectTests(program:IrProgram, context:IrPipelineContext):IrProgram

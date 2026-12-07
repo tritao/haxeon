@@ -2827,7 +2827,8 @@ class FrontendCompilation {
 							throw new InternalError('Missing canonical layout for "${object.name}"');
 						canonical;
 					} else object;
-				}], context.options, meter, context.options.keepSession ? context.state.stageMemos : null);
+				}], context.options, meter, context.options.keepSession ? context.state.stageMemos : null,
+					context.state.classIds);
 			// The fingerprints go into the runtime ABI only.
 			if (context.describesRuntimeAbi()) {
 				var cNativeNames = [for (native in irCNatives) native.name].join(","),

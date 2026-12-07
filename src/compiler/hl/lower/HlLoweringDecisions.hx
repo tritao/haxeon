@@ -198,6 +198,9 @@ class HlLoweringDecisions {
 
 	public static inline final VALUE_ARRAY_READ_I32 = "__value_array_read_i32";
 
+	/** `ClassId`: the fork's `std.class_id`, an object's dense class id read from its type. */
+	public static inline final CLASS_ID = "__std_class_id";
+
 	public static inline final VALUE_ARRAY_READ = "__value_array_read_";
 
 	/**
