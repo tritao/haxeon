@@ -14,6 +14,7 @@ import compiler.ir.model.IrProviders;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.passes.objects.IrTypeHashDispatch;
+import compiler.ir.pipeline.IrDerivedHelpers;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.reuse.IrFactReader;
@@ -21,10 +22,14 @@ import compiler.ir.verify.IrVerifier;
 
 /**
  * Select a boxed struct's declared equality at a Dynamic boundary. Per function (`IrFunctionPass`): a function's summary says
- * whether it calls `__dynamic_equal`, and the rewrite of one that does reads whether any struct registers (`REGISTERED`).
+ * whether it calls `__dynamic_equal`, and the rewrite of one that does reads whether any struct registers (`REGISTERED`). The
+ * dispatcher is derived (`IrDerivedHelpers`): it reads what it dispatches over (`DISPATCH`), so a session keeps last build's
+ * while that prints the same.
  */
 @:nullSafety(Strict)
 class IrValueDynamicDispatch extends IrFunctionPass {
+	public static inline final STAGE = "value-dynamic-dispatch";
+
 	static inline final EQUAL = "$value-dynamic-equal";
 	static inline final EQUALITY_PREFIX = "$value$equality:";
 
@@ -33,6 +38,9 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 
 	/** The program-wide fact: 1 when a struct registers a Dynamic equality, so `__dynamic_equal` calls the dispatcher. */
 	static inline final REGISTERED = 0;
+
+	/** The dispatcher's fact (`IrDerivedHelpers`): each requested struct, and the equality it calls or the failure it throws. */
+	static inline final DISPATCH = 0;
 
 	final objects:Array<IrObject>;
 	final unreached:Null<Map<String, Bool>>;
@@ -54,11 +62,14 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	final declarations:IrProgramIndex;
 
 	final builder:Null<IrBodyBuilder>;
+	final helpers:IrDerivedHelpers;
 
+	/** In a session `helpers` derives the dispatcher (`IrDerivedHelpers`); without, it is made. */
 	public function new(declarations:IrProgramIndex, ?unreached:Map<String, Bool>, ?createdClasses:Map<String, Bool>,
-			?builder:IrBodyBuilder) {
+			?builder:IrBodyBuilder, ?helpers:IrDerivedHelpers) {
 		this.declarations = declarations;
 		this.builder = builder;
+		this.helpers = helpers ?? new IrDerivedHelpers(STAGE);
 		objects = declarations.objects();
 		this.unreached = unreached;
 		this.createdClasses = createdClasses;
@@ -149,10 +160,19 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {}
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
-		var index = names;
-		if (needsEqual && requested.length > 0 && index != null) {
+		var known = names;
+		if (needsEqual && requested.length > 0 && known != null) {
+			final index:IrFunctionIndex = known;
+			helpers.print = (_, _) -> [for (request in requested) {
+				var equality = EQUALITY_PREFIX + request.suffix;
+				'${request.suffix} ${IrTypeIdentity.text(request.type)} ${index.exists(equality)} ${declaredEquatable(request.type)}';
+			}].join("\n");
+			// The array may be the one the stage was given.
 			var result = functions.copy();
-			result.push(dispatcher(requested, index, declaredEquatable));
+			result.push(helpers.make(EQUAL, reader -> {
+				reader.read(DISPATCH, "");
+				dispatcher(requested, index, declaredEquatable);
+			}));
 			return result;
 		}
 		return functions;
