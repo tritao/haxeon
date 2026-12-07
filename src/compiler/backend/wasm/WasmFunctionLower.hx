@@ -15,7 +15,6 @@ import compiler.ir.model.Ir.IrCNative;
 import compiler.ir.model.IrFunction;
 import compiler.ir.cfg.IrSwitch;
 import compiler.backend.wasm.WasmModuleSupport.WasmClosureTypes;
-import compiler.backend.wasm.WasmCfgAnalysis;
 import compiler.backend.wasm.gc.WasmGcMaps;
 import compiler.backend.wasm.gc.WasmGcRoots.WasmSafepoint;
 import compiler.backend.wasm.WasmLayout.WasmFieldLayout;
@@ -159,11 +158,6 @@ class WasmFunctionLower {
 		return locals.get(valueId);
 	}
 
-	static function requiredBlockIndex(blocks:Map<Int, Int>, blockId:Int):Int {
-		if (!blocks.exists(blockId)) throw new InternalError('Unknown Wasm block $blockId');
-		return blocks.get(blockId);
-	}
-
 	public static function lower(module:WasmModule,
 			fn:IrFunction,
 			functions:Map<String, Int>,
@@ -224,7 +218,7 @@ class WasmFunctionLower {
 			methods:Map<String, String>,
 			closureTypes:Map<String, WasmClosureTypes>):WasmFunction {
 		var fn = context.irFunction,
-			analysis = new WasmCfgAnalysis(ir),
+			graph = new IrBodyGraph().reset(ir, true),
 			placement = context.placement,
 			valueLocals = context.valueLocals,
 			locals = context.locals;
@@ -274,40 +268,15 @@ class WasmFunctionLower {
 			live: live,
 			size: align(12 + rootLocals.length * 4, 8)
 		};
-		// Structured code reaches a handler with a branch, as the graph knows which handler each row throws to; the
-		// dispatcher keeps the active handler in a local, and is left only for irreducible control flow and handlers the
-		// graph cannot place.
-		var structurer = new WasmStructurer(analysis),
-			structured = structurer.canUseStructured() && analysis.graph.staticHandlers;
+		var structurer = new WasmStructurer(ir.name, graph);
 		// In the neutral profile every function in an exception-enabled module handles exceptions: a callee can return a
 		// pending exception to a caller that owns the active Haxe handler.
-		context.exceptionState = null;
-		var saved:Map<Int, Int> = [], tries = false;
-		if (context.exceptionTag != null || (context.runtimeNeutral && context.hasHaxeExceptions))
-			for (block in 0...ir.blockCount()) {
-				var row = ir.firstRow(block);
-				while (row >= 0) {
-					if (ir.opcode(row) == IrOpcode.BeginTry) {
-						tries = true;
-						if (!structured && !saved.exists(ir.auxInt(row, 0)))
-							saved.set(ir.auxInt(row, 0), placement.allocate(I32));
-					}
-					row = ir.nextRow(row);
-				}
-			}
-		if ((context.exceptionTag != null && tries) || (context.runtimeNeutral && context.hasHaxeExceptions)) {
-			var blocks:Map<Int, Int> = [], orderIndex = 0;
-			for (id in analysis.graph.order) blocks.set(id, orderIndex++);
-			context.exceptionState = {
-				handler: structured ? -1 : placement.allocate(I32),
+		context.exceptionState = (context.exceptionTag != null && graph.hasTry)
+			|| (context.runtimeNeutral && context.hasHaxeExceptions) ? {
 				exception: placement.allocate(context.representation.values.valueType(Dyn)),
-				saved: saved,
-				blocks: blocks,
 				tag: context.exceptionTag
-			};
-		}
-		var body:Array<WasmInstruction>;
-		if (structured) body = lowerStructured(structurer,
+			} : null;
+		var body = lowerStructured(structurer,
 			functions,
 			valueLocals,
 			layout,
@@ -316,19 +285,6 @@ class WasmFunctionLower {
 			strings,
 			methods,
 			closureTypes);
-		else {
-			var pc = placement.allocate(I32);
-			body = lowerDispatcher(analysis,
-				functions,
-				valueLocals,
-				pc,
-				layout,
-				allocator,
-				globals,
-				strings,
-				methods,
-				closureTypes);
-		}
 		var rootState = context.gcRootState;
 		if (rootState != null) {
 			var rooted:Array<WasmInstruction> = rootPrologue(rootState, rootLimit);
@@ -389,10 +345,6 @@ class WasmFunctionLower {
 				row = ir.nextRow(row);
 			}
 		}
-		var graph = structurer.analysis.graph;
-		for (id in graph.order)
-			if (graph.isHandler(id) && state.phiBlocks.exists(id))
-				throw new InternalError('The handler $id in ${ir.name} has phis, which no edge into it assigns');
 		// Neutral profile: an exception no handler here catches leaves this block for the pending return after it.
 		var pending = context.runtimeNeutral && context.exceptionState != null;
 		if (context.exceptionState != null && !pending)
@@ -427,13 +379,13 @@ class WasmFunctionLower {
 			case Within(blockId, children, count):
 				if (count > 0) {
 					var last = children[count - 1];
-					body.push(Block(state.structurer.analysis.graph.isHandler(last) ? state.handlerPayload : null));
+					body.push(Block(state.structurer.graph.isHandler(last) ? state.handlerPayload : null));
 					state.frames.push(BlockFrame(last));
 					pending.push(Tree(last));
 					pending.push(Close);
 					pending.push(Within(blockId, children, count - 1));
 				} else {
-					var block = state.structurer.analysis.graph.indexOf(blockId),
+					var block = state.structurer.graph.indexOf(blockId),
 						handler = emitBlockInstructions(body, block, state);
 					var row = ir.terminatorRow(block);
 					if (row < 0) throw new InternalError('Reachable block $blockId has no terminator');
@@ -503,7 +455,7 @@ class WasmFunctionLower {
 				}
 			case Edge(source, target):
 				if (state.phiBlocks.exists(target)) emitEdgeCopies(body, source,
-					state.structurer.analysis.graph.indexOf(target), state.values);
+					state.structurer.graph.indexOf(target), state.values);
 				if (state.structurer.isBackEdge(source, target)) body.push(Br(state.depthOf(frame -> switch frame {
 					case LoopFrame(header):
 						header == target;
@@ -520,7 +472,7 @@ class WasmFunctionLower {
 			case Close:
 				switch state.frames.pop() {
 					case BlockFrame(followedBy) if (state.handlerPayload != null
-						&& state.structurer.analysis.graph.isHandler(followedBy)):
+						&& state.structurer.graph.isHandler(followedBy)):
 						// Only branches carrying the caught value reach the handler; the code before `end` never falls into it.
 						var exceptions = context.exceptionState;
 						if (exceptions == null)
@@ -542,7 +494,7 @@ class WasmFunctionLower {
 	function emitBlockInstructions(body:Array<WasmInstruction>, block:Int, state:StructuredEmission):Int {
 		var id = ir.blockId(block),
 			exceptions = context.exceptionState,
-			handler = exceptions == null ? -1 : state.structurer.analysis.graph.handlerAtEntry(id),
+			handler = exceptions == null ? -1 : state.structurer.graph.handlerAtEntry(id),
 			neutral = context.runtimeNeutral && exceptions != null,
 			covered:Array<WasmInstruction> = [];
 		function flush():Void {
@@ -571,7 +523,7 @@ class WasmFunctionLower {
 				case IrOpcode.BeginTry, IrOpcode.EndTry:
 					flush();
 					handler = ir.opcode(row) == IrOpcode.BeginTry ? ir.auxInt(row,
-						0) : state.structurer.analysis.graph.outerHandler(ir.auxInt(row, 0));
+						0) : state.structurer.graph.outerHandler(ir.auxInt(row, 0));
 					if (neutral)
 						context.exceptionDepth = state.exceptionDepth(handler);
 				case opcode:
@@ -649,127 +601,6 @@ class WasmFunctionLower {
 			emit(body, [LocalGet(staged[index]), LocalSet(destinations[index])]);
 	}
 
-	function lowerDispatcher(analysis:WasmCfgAnalysis,
-			functions:Map<String, Int>,
-			values:Map<Int, Int>,
-			pc:Int,
-			layout:WasmLayout,
-			allocator:Int,
-			globals:Map<String, Int>,
-			strings:Map<String, Int>,
-			methods:Map<String, String>,
-			closureTypes:Map<String, WasmClosureTypes>):Array<WasmInstruction> {
-		var body:Array<WasmInstruction> = [], blockIndex:Map<Int, Int> = [];
-		var next = 0;
-		for (id in analysis.graph.order) blockIndex.set(id, next++);
-		var exceptionState = context.exceptionState,
-			exceptionTag = exceptionState == null ? null : exceptionState.tag,
-			usesWasmExceptions = exceptionState != null && exceptionTag != null;
-		emit(body,
-			[
-				I32Const(requiredBlockIndex(blockIndex, ir.blockId(0))),
-				LocalSet(pc)
-			]);
-		if (exceptionState != null) {
-			emit(body, [I32Const(-1), LocalSet(exceptionState.handler)]);
-		}
-		emit(body, [Block(null), Loop(null)]);
-		if (usesWasmExceptions) body.push(Try(null));
-		else if (context.runtimeNeutral && exceptionState != null) emitPendingExceptionDispatch(body,
-			pc,
-			exceptionState);
-		for (index in 0...analysis.graph.order.length) {
-			var block = analysis.graph.indexOf(analysis.graph.order[index]);
-			emit(body, [LocalGet(pc), I32Const(index), I32Eq, If(null)]);
-			lowerBlock(body,
-				block,
-				values,
-				functions,
-				pc,
-				analysis.graph,
-				blockIndex,
-				layout,
-				allocator,
-				globals,
-				strings,
-				methods,
-				closureTypes);
-			if (index < analysis.graph.order.length - 1) body.push(Else);
-			else emit(body, [Else, Unreachable]);
-		}
-		for (_ in 0...analysis.graph.order.length) body.push(End);
-		if (exceptionState == null || exceptionTag == null) {
-			emit(body, [Br(0), End, End, Unreachable]);
-		} else {
-			emit(body, [Br(1), Catch(exceptionTag), LocalSet(exceptionState.exception)]);
-			emit(body, [LocalGet(exceptionState.handler), I32Const(-1), I32Eq, If(null)]);
-			emit(body, [LocalGet(exceptionState.exception), Throw(exceptionTag), Else]);
-			var catches = [for (catchBlock in exceptionState.saved.keys()) catchBlock];
-			catches.sort((left, right) -> left - right);
-			for (catchBlock in catches) {
-				emit(body,
-					[
-						LocalGet(exceptionState.handler),
-						I32Const(requiredBlockIndex(blockIndex, catchBlock)),
-						I32Eq,
-						If(null)
-					]);
-				emit(body, [LocalGet(exceptionState.handler), LocalSet(pc)]);
-				emit(body,
-					[LocalGet(requiredLocal(exceptionState.saved, catchBlock)), LocalSet(exceptionState.handler)]);
-				body.push(Else);
-			}
-			body.push(Unreachable);
-			for (_ in catches) body.push(End);
-			emit(body, [End, Br(1), End, End, End, Unreachable]);
-		}
-		return body;
-	}
-
-	function emitPendingExceptionDispatch(body:Array<WasmInstruction>,
-			pc:Int,
-			exceptionState:WasmFunctionExceptionState):Void {
-		body.push(GlobalGet(requiredPendingExceptionFlag()));
-		body.push(If(null));
-		emit(body, [LocalGet(exceptionState.handler), I32Const(-1), I32Eq, If(null)]);
-		emitPendingReturn(body, exceptionState);
-		body.push(Else);
-		emit(body,
-			[
-				GlobalGet(requiredPendingExceptionValue()),
-				LocalSet(exceptionState.exception),
-				I32Const(0),
-				GlobalSet(requiredPendingExceptionFlag()),
-				I32Const(0),
-				GlobalSet(requiredPendingExceptionValue())
-			]);
-		var catches = [for (catchBlock in exceptionState.saved.keys()) catchBlock];
-		catches.sort((left, right) -> left - right);
-		for (index in 0...catches.length) {
-			var catchBlock = catches[index];
-			emit(body,
-				[
-					LocalGet(exceptionState.handler),
-					I32Const(requiredBlockIndex(exceptionState.blocks, catchBlock)),
-					I32Eq,
-					If(null)
-				]);
-			emit(body,
-				[
-					LocalGet(exceptionState.handler),
-					LocalSet(pc),
-					LocalGet(requiredLocal(exceptionState.saved, catchBlock)),
-					LocalSet(exceptionState.handler),
-					Br(index + 3)
-				]);
-			body.push(Else);
-		}
-		body.push(Unreachable);
-		for (_ in catches) body.push(End);
-		body.push(End);
-		body.push(End);
-	}
-
 	/** Neutral profile: returns with the pending exception no handler here catches, to the caller that checks for it. */
 	function emitPendingReturn(body:Array<WasmInstruction>, exceptionState:WasmFunctionExceptionState):Void {
 		restoreRoots(body);
@@ -784,95 +615,6 @@ class WasmFunctionLower {
 			]);
 		emit(body, returned == null ? context.representation.values.zeroValue(IrTypeIds.type(ir.result)) : returned);
 		body.push(Return);
-	}
-
-	function lowerBlock(body:Array<WasmInstruction>,
-			block:Int,
-			values:Map<Int, Int>,
-			functions:Map<String, Int>,
-			pc:Int,
-			graph:IrBodyGraph,
-			blockIndex:Map<Int, Int>,
-			layout:WasmLayout,
-			allocator:Int,
-			globals:Map<String, Int>,
-			strings:Map<String, Int>,
-			methods:Map<String, String>,
-			closureTypes:Map<String, WasmClosureTypes>):Void {
-		var id = ir.blockId(block), dispatchIndex = requiredBlockIndex(blockIndex, id);
-		// Every exception goes back to the dispatch loop, which this block's `if` is `dispatchIndex` levels into.
-		context.exceptionDepth = dispatchIndex + 1;
-		var terminator = ir.terminatorRow(block), row = ir.firstRow(block), index = 0;
-		while (row >= 0 && row != terminator) {
-			snapshotRoots(body, id, index);
-			if (ir.opcode(row) != IrOpcode.Phi) {
-				var start = body.length;
-				lowerInstruction(body, row, values, functions, layout, allocator, globals, strings, methods,
-					closureTypes,
-					nonNull.has(row));
-				if (context.runtimeNeutral && context.exceptionState != null && containsCall(body.slice(start)))
-					emitPendingCallBranch(body);
-			}
-			row = ir.nextRow(row);
-			index++;
-		}
-		if (terminator < 0) throw new InternalError('Missing terminator in Wasm block $id');
-		row = terminator;
-		switch ir.opcode(row) {
-			case IrOpcode.Unreachable:
-				body.push(Unreachable);
-			case IrOpcode.Return:
-				var value = ir.value(ir.operand(row, 0));
-				restoreRoots(body);
-				if (!value.type.match(Void)) body.push(LocalGet(requiredLocal(values, value.id)));
-				body.push(Return);
-			case IrOpcode.Throw, IrOpcode.Rethrow:
-				var value = ir.operand(row, 0);
-				if (context.runtimeNeutral && context.exceptionState != null) emitNeutralThrow(body,
-					requiredLocal(values, value),
-					context.exceptionDepth);
-				else emitThrow(body, requiredLocal(values, value));
-			case IrOpcode.Jump:
-				jumpTo(body, pc, values, graph, blockIndex, id, ir.aux(row));
-			case IrOpcode.Branch:
-				var condition = ir.operand(row, 0);
-				emit(body, [LocalGet(requiredLocal(values, condition)), If(null)]);
-				jumpTo(body, pc, values, graph, blockIndex, id, ir.auxInt(row, 0));
-				body.push(Else);
-				jumpTo(body, pc, values, graph, blockIndex, id, ir.auxInt(row, 1));
-				body.push(End);
-			case IrOpcode.Switch:
-				// A `br_table` on the value leaves block k of one per distinct successor; arm k, after that block's `end`,
-				// sets the next block and leaves the outer block (the last arm falls out of it).
-				var targets = [for (index in 2...ir.runLength(row)) ir.auxInt(row, index)],
-					otherwise = ir.auxInt(row, 0),
-					arms = IrSwitch.successors(targets, otherwise);
-				if (arms.length == 1)
-					jumpTo(body, pc, values, graph, blockIndex, id, arms[0]);
-				else {
-					body.push(Block(null));
-					for (_ in 0...arms.length)
-						body.push(Block(null));
-					body.push(LocalGet(requiredLocal(values, ir.operand(row, 0))));
-					body.push(BrTable([for (target in targets) arms.indexOf(target)], arms.indexOf(otherwise)));
-					for (arm in 0...arms.length) {
-						body.push(End);
-						jumpTo(body, pc, values, graph, blockIndex, id, arms[arm]);
-						if (arm + 1 < arms.length)
-							body.push(Br(arms.length - 1 - arm));
-					}
-					body.push(End);
-				}
-			default:
-				throw new InternalError('Wasm block $id ends in a row that is not a terminator');
-		}
-	}
-
-	/** The dispatcher's jump from block `source` to block `target` (ids): the target's phis, then its index in `pc`. */
-	function jumpTo(body:Array<WasmInstruction>, pc:Int, values:Map<Int, Int>, graph:IrBodyGraph,
-			blockIndex:Map<Int, Int>, source:Int, target:Int):Void {
-		emitEdgeCopies(body, source, graph.indexOf(target), values);
-		emit(body, [I32Const(requiredBlockIndex(blockIndex, target)), LocalSet(pc)]);
 	}
 
 	function trapOrThrow(extraIfs:Int = 0):Array<WasmInstruction> {
@@ -1201,26 +943,8 @@ class WasmFunctionLower {
 							LocalSet(requiredLocal(values, output.id))
 						]);
 				}
-			case IrOpcode.BeginTry:
-				var catchBlock = ir.auxInt(row, 0);
-				if (exceptionState == null)
-					throw new InternalError('Wasm exception lowering has no active exception state');
-				var saved = requiredLocal(exceptionState.saved, catchBlock),
-					target = requiredBlockIndex(exceptionState.blocks,
-						catchBlock);
-				emit(body,
-					[
-						LocalGet(exceptionState.handler),
-						LocalSet(saved),
-						I32Const(target),
-						LocalSet(exceptionState.handler)
-					]);
-			case IrOpcode.EndTry:
-				var catchBlock = ir.auxInt(row, 0);
-				if (exceptionState == null)
-					throw new InternalError('Wasm exception lowering has no active exception state');
-				var saved = requiredLocal(exceptionState.saved, catchBlock);
-				emit(body, [LocalGet(saved), LocalSet(exceptionState.handler)]);
+			case IrOpcode.BeginTry, IrOpcode.EndTry:
+				throw new InternalError('A try region is laid out by the structured lowering, not lowered as an instruction');
 			case IrOpcode.Catch:
 				var output = ir.value(ir.output(row));
 				if (exceptionState == null)

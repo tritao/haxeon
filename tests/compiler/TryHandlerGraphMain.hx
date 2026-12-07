@@ -1,10 +1,14 @@
+import compiler.core.InternalError;
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
+import compiler.ir.model.IrFunction;
+import compiler.ir.verify.IrVerifier;
 
 /**
  * The handlers of a body's graph with handler edges (`IrBodyGraph.reset`): the innermost handler at each block's entry,
- * an edge from every block a handler covers, and handler states that differ by path, which make them dynamic.
+ * an edge from every block a handler covers, and handler states that differ by path, which make them dynamic and which
+ * the IR verifier rejects, as it rejects a handler that does not begin with its Catch (`IrVerifier.verifyHandlers`).
  */
 class TryHandlerGraphMain {
 	static function expect(value:Bool, message:String):Void
@@ -14,10 +18,25 @@ class TryHandlerGraphMain {
 	static function successors(graph:IrBodyGraph, id:Int):Array<Int>
 		return [for (index in 0...graph.successorCount(id)) graph.successor(id, index)];
 
+	/** Verifies a program of just `fn`, expecting the verifier to reject it with a message containing `expected`. */
+	static function expectRejected(fn:IrFunction, expected:String):Void {
+		var program = new IrProgram(fn.name);
+		program.functions = [fn];
+		try {
+			IrVerifier.verify(program);
+		} catch (error:InternalError) {
+			if (error.message.indexOf(expected) < 0)
+				throw '${fn.name} was rejected for another reason: ${error.message}';
+			return;
+		}
+		throw '${fn.name} verified, though $expected';
+	}
+
 	static function main():Void {
 		nested();
 		differingJoin();
 		endingOuterFirst();
+		handlerPhi();
 		Sys.println("PASS: try handler graph");
 	}
 
@@ -95,8 +114,9 @@ class TryHandlerGraphMain {
 		b.jump(after);
 		b.select(after);
 		b.returnValue(b.constInt(1));
-		var body = b.finish("differing", I32, Ordinary).body;
-		expect(!new IrBodyGraph().reset(body, true).staticHandlers, "a join with two handler states is dynamic");
+		var fn = b.finish("differing", I32, Ordinary);
+		expect(!new IrBodyGraph().reset(fn.body, true).staticHandlers, "a join with two handler states is dynamic");
+		expectRejected(fn, "differs by path");
 	}
 
 	/** A try that ends before the try begun inside it; every path then agrees, so only the end itself is wrong. */
@@ -118,8 +138,28 @@ class TryHandlerGraphMain {
 		b.jump(after);
 		b.select(after);
 		b.returnValue(b.constInt(0));
-		var body = b.finish("crossed", I32, Ordinary).body;
-		expect(!new IrBodyGraph().reset(body, true).staticHandlers,
+		var fn = b.finish("crossed", I32, Ordinary);
+		expect(!new IrBodyGraph().reset(fn.body, true).staticHandlers,
 			"ending a try that is not the innermost is dynamic");
+		expectRejected(fn, "differs by path");
+	}
+
+	/** A handler with a phi before its Catch, which no edge an exception takes into it could assign. */
+	static function handlerPhi():Void {
+		var b = new IrBuilder(),
+			entry = b.currentBlock(),
+			handler = b.createBlock(),
+			after = b.createBlock();
+		var one = b.constInt(1);
+		b.beginTry(handler, after);
+		b.endTry(handler);
+		b.jump(after);
+		b.select(handler);
+		var value = b.phi(I32, [{block: entry.id, value: one}]);
+		b.caught();
+		b.returnValue(value);
+		b.select(after);
+		b.returnValue(b.constInt(0));
+		expectRejected(b.finish("handlerPhi", I32, Ordinary), "does not begin with its Catch");
 	}
 }

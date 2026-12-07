@@ -1,5 +1,7 @@
 package compiler.backend.wasm;
 
+import compiler.core.InternalError;
+import compiler.ir.cfg.IrBodyGraph;
 
 /**
  * The facts needed to emit a reducible CFG as structured Wasm control flow, after Ramsey, "Beyond Relooper" (ICFP
@@ -9,30 +11,39 @@ package compiler.backend.wasm;
  * gives it an edge from every block it covers (`IrBodyGraph.reset` with handler edges), so all of them are laid out
  * inside its `block` and an exception reaches it with a `br`.
  *
- * Reducibility is the only requirement: any shape of nested loops, early exits, `break` and `continue` structures.
+ * Every function is laid out this way. Reducibility, with the handler edges, and one active handler per block are the
+ * requirements, and the IR verifier holds every body to both (`IrVerifier.verifyHandlers`): any shape of nested loops,
+ * early exits, `break`, `continue` and try regions structures.
  */
 class WasmStructurer {
 	public final functionName:String;
-	public final analysis:WasmCfgAnalysis;
+
+	/** The function's graph with handler edges (`IrBodyGraph.reset`). */
+	public final graph:IrBodyGraph;
 
 	final loopHeaders:Map<Int, Bool> = [];
 	final mergeNodes:Map<Int, Bool> = [];
 	final mergeChildren:Map<Int, Array<Int>> = [];
 
-	public function new(analysis:WasmCfgAnalysis) {
-		functionName = analysis.functionName;
-		this.analysis = analysis;
-		if (analysis.reducible)
-			plan();
+	public function new(functionName:String, graph:IrBodyGraph) {
+		this.functionName = functionName;
+		this.graph = graph;
+		// The verifier rejects both, but a release build skips it, and either would lay the function out wrong.
+		var from = graph.irreducibleSource();
+		if (from >= 0)
+			throw new InternalError('Wasm cannot structure $functionName: the edge from block $from to block ${graph.irreducibleTarget} '
+				+ 'closes a cycle that block ${graph.irreducibleTarget} does not head');
+		if (!graph.staticHandlers)
+			throw new InternalError('Wasm cannot structure $functionName: the handler active in a try region differs by path');
+		var handler = graph.handlerWithoutCatch();
+		if (handler >= 0)
+			throw new InternalError('Wasm cannot structure $functionName: handler block $handler does not begin with its Catch');
+		plan();
 	}
-
-	/** True when the CFG can be emitted with structured regions. */
-	public function canUseStructured():Bool
-		return analysis.reducible;
 
 	/** Whether `to` dominates `from`, which for a reducible CFG is exactly when the edge returns to a loop header. */
 	public function isBackEdge(from:Int, to:Int):Bool
-		return analysis.graph.dominates(to, from);
+		return graph.dominates(to, from);
 
 	public function isLoopHeader(id:Int):Bool
 		return loopHeaders.exists(id);
@@ -48,7 +59,7 @@ class WasmStructurer {
 	}
 
 	function plan():Void {
-		var graph = analysis.graph, forwardEdges:Map<Int, Int> = [];
+		var forwardEdges:Map<Int, Int> = [];
 		for (to in graph.order) {
 			for (edge in 0...graph.predecessorCount(to)) {
 				var from = graph.predecessor(to, edge);

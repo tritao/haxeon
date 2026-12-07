@@ -3,7 +3,6 @@ import compiler.Frontend;
 import compiler.abi.PatchPlanner.PatchDecision;
 import compiler.backend.Backend.BackendTarget;
 import compiler.backend.wasm.WasmBackend;
-import compiler.backend.wasm.WasmCfgAnalysis;
 import compiler.backend.wasm.WasmEncoder;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmFunction;
@@ -25,11 +24,13 @@ import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmValidator;
 import compiler.backend.wasm.gc.WasmGcRoots;
 import compiler.backend.wasm.gc.WasmGcTypePlan;
+import compiler.core.InternalError;
 import compiler.hl.HlBackend;
 import compiler.hl.HlCode;
 import compiler.hl.HlCode.HlTypeDef;
 import compiler.hl.lower.HlLower;
 import compiler.ir.analysis.IrReachability;
+import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
@@ -467,9 +468,10 @@ class WasmBackendMain {
 		entryLoopBuilder.select(entryLoopExit);
 		entryLoopBuilder.returnValue(entryLoopBuilder.constInt(0));
 		var entryLoop = entryLoopBuilder.finish("entryLoop", I32, Ordinary),
-			entryLoopStructurer = new WasmStructurer(new WasmCfgAnalysis(entryLoop.encodedBody()));
-		if (!entryLoopStructurer.analysis.reducible || !entryLoopStructurer.canUseStructured())
-			throw "An entry-rooted single-header loop must remain reducible and structurably emitted";
+			entryLoopStructurer = new WasmStructurer("entryLoop",
+				new IrBodyGraph().reset(entryLoop.encodedBody(), true));
+		if (!entryLoopStructurer.isLoopHeader(entryBlock.id))
+			throw "An entry-rooted single-header loop must structure as a loop at the entry";
 		var diamondBuilder = new IrBuilder(),
 			diamondCondition = diamondBuilder.argument("condition", Bool),
 			diamondEntry = diamondBuilder.currentBlock().id,
@@ -483,26 +485,30 @@ class WasmBackendMain {
 		diamondBuilder.jump(diamondMerge);
 		diamondBuilder.select(diamondMerge);
 		diamondBuilder.returnValue(diamondBuilder.constInt(42));
-		var diamondAnalysis = new WasmCfgAnalysis(diamondBuilder.finish("diamond", I32, Ordinary).encodedBody());
-		if (diamondAnalysis.postImmediate.get(diamondEntry) != diamondMerge.id
-			|| diamondAnalysis.postImmediate.get(diamondLeft.id) != diamondMerge.id
-			|| diamondAnalysis.postImmediate.get(diamondRight.id) != diamondMerge.id
-			|| diamondAnalysis.mergeFor(diamondLeft.id, diamondRight.id) != diamondMerge.id)
-			throw "Bitset post-dominators must preserve the nearest common merge for a diamond CFG";
-		var exitsBuilder = new IrBuilder(),
-			exitsCondition = exitsBuilder.argument("condition", Bool),
-			exitsEntry = exitsBuilder.currentBlock().id,
-			exitsLeft = exitsBuilder.createBlock(),
-			exitsRight = exitsBuilder.createBlock();
-		exitsBuilder.branch(exitsCondition, exitsLeft, exitsRight);
-		exitsBuilder.select(exitsLeft);
-		exitsBuilder.returnValue(exitsBuilder.constInt(1));
-		exitsBuilder.select(exitsRight);
-		exitsBuilder.returnValue(exitsBuilder.constInt(2));
-		var exitsAnalysis = new WasmCfgAnalysis(exitsBuilder.finish("multipleExits", I32, Ordinary).encodedBody());
-		if (exitsAnalysis.postImmediate.get(exitsEntry) != exitsEntry
-			|| exitsAnalysis.mergeFor(exitsLeft.id, exitsRight.id) != null)
-			throw "Post-dominators must not invent a shared merge for distinct function exits";
+		var diamond = new WasmStructurer("diamond",
+			new IrBodyGraph().reset(diamondBuilder.finish("diamond", I32, Ordinary).encodedBody(), true));
+		if (!diamond.isMergeNode(diamondMerge.id) || diamond.mergeChildrenOf(diamondEntry).indexOf(diamondMerge.id) < 0
+			|| diamond.isMergeNode(diamondLeft.id) || diamond.isMergeNode(diamondRight.id))
+			throw "A diamond's join must be the one merge node, laid out after a block its branch opens";
+		var crossBuilder = new IrBuilder(),
+			crossCondition = crossBuilder.argument("condition", Bool),
+			crossLeft = crossBuilder.createBlock(),
+			crossRight = crossBuilder.createBlock();
+		// Two blocks that jump to each other, each entered from the entry: a cycle with two entries, irreducible.
+		crossBuilder.branch(crossCondition, crossLeft, crossRight);
+		crossBuilder.select(crossLeft);
+		crossBuilder.branch(crossCondition, crossRight, crossLeft);
+		crossBuilder.select(crossRight);
+		crossBuilder.jump(crossLeft);
+		var crossRejected = false;
+		try {
+			new WasmStructurer("cross",
+				new IrBodyGraph().reset(crossBuilder.finish("cross", I32, Ordinary).encodedBody(), true));
+		} catch (error:InternalError) {
+			crossRejected = error.message.indexOf("closes a cycle") >= 0;
+		}
+		if (!crossRejected)
+			throw "Wasm must refuse to structure an irreducible cycle, which the verifier rejects too";
 		var canonical = CanonicalIrCodec.decode(CanonicalIrCodec.encode(referenceProgram));
 		if (new IrInterpreter(canonical).run("main") != 6)
 			throw "Canonical Haxeon IR did not round-trip through its versioned codec";

@@ -17,11 +17,9 @@ typedef WasmFunctionArrayTemps = {
 	final required:Int;
 }
 
+/** A function that handles exceptions: the local a handler reads the caught value from, and the module's tag (none in the neutral profile). */
 typedef WasmFunctionExceptionState = {
-	final handler:Int;
 	final exception:Int;
-	final saved:Map<Int, Int>;
-	final blocks:Map<Int, Int>;
 	final tag:Null<Int>;
 }
 
@@ -61,7 +59,7 @@ class WasmFunctionLowerContext {
 	public var gcRootState:Null<WasmFunctionGcRootState>;
 	/**
 	 * The branch depth, from the instruction being lowered, to where an exception it raises goes in the neutral
-	 * profile: the dispatch loop, or in structured code the handler's `block` or the pending return.
+	 * profile: the handler's `block`, or the pending return when no handler here is active.
 	 */
 	public var exceptionDepth:Int = 0;
 

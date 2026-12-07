@@ -127,12 +127,63 @@ class IrBodyGraph {
 		return id >= 0 && id < reachable.length && reachable[id];
 
 	/** With `handlerEdges`: the innermost handler active at the entry of block `id`, or -1. */
-	public function handlerAtEntry(id:Int):Int
+	public function handlerAtEntry(id:Int):Int {
+		requireHandlerEdges();
 		return entryHandlers[id];
+	}
 
 	/** With `handlerEdges`: the handler active again inside handler `handler`, the one its try began under, or -1. */
-	public function outerHandler(handler:Int):Int
+	public function outerHandler(handler:Int):Int {
+		requireHandlerEdges();
 		return outerHandlers[handler];
+	}
+
+	function requireHandlerEdges():Void
+		if (!handlerEdges)
+			throw new InternalError("Handler facts need a graph reset with handler edges");
+
+	/**
+	 * The source of an edge that makes the graph irreducible, or -1 when it is reducible: in reverse postorder an edge whose
+	 * target is not later than its source closes a cycle, and the graph is reducible exactly when every such edge's target
+	 * dominates its source, which makes the target the cycle's header. `irreducibleTarget` names that edge's target.
+	 */
+	public function irreducibleSource():Int {
+		var rank = IrPassScratch.filledInts(ranks, reachable.length, -1);
+		for (index in 0...order.length)
+			rank[order[index]] = index;
+		for (index in 0...order.length) {
+			var from = order[index];
+			for (edge in 0...successorCount(from)) {
+				var to = successor(from, edge);
+				if (rank[to] <= index && !dominates(to, from)) {
+					irreducibleTarget = to;
+					return from;
+				}
+			}
+		}
+		irreducibleTarget = -1;
+		return -1;
+	}
+
+	/**
+	 * With `handlerEdges`: a handler block that does not begin with its `Catch`, or -1. A handler is entered only by an
+	 * exception, so it takes the exception first and has no phis, which no edge an exception takes could assign.
+	 */
+	public function handlerWithoutCatch():Int {
+		requireHandlerEdges();
+		var body = this.body;
+		if (body == null)
+			throw new InternalError("The graph has no body");
+		for (id in order)
+			if (handlers[id] && body.opcode(body.firstRow(indexOf(id))) != IrOpcode.Catch)
+				return id;
+		return -1;
+	}
+
+	/** The target of the edge the last `irreducibleSource` found, or -1. */
+	public var irreducibleTarget(default, null) = -1;
+
+	final ranks:Array<Int> = [];
 
 	/** With `handlerEdges`: whether block `id` is the handler of a try. */
 	public function isHandler(id:Int):Bool

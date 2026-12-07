@@ -602,6 +602,8 @@ class IrVerifier {
 		var body = fn.encodedBody(), graph = scratchGraph.reset(body), values = scratchValues;
 		var exact:Null<IrExactTypeFacts> = null;
 		verifyReducible(fn, graph);
+		if (graph.hasTry)
+			verifyHandlers(fn, body);
 		values.reset();
 		// Lane references and result areas are rare. A function whose arguments and outputs have none of those types has no operand of
 		// those types either (an operand has the type of its definition), so the operand scans for them are skipped.
@@ -723,22 +725,30 @@ class IrVerifier {
 	 * graph is reducible exactly when every such edge's target dominates its source, which makes the target the cycle's header.
 	 */
 	static function verifyReducible(fn:IrFunction, graph:IrBodyGraph):Void {
-		var order = graph.order, rank:Array<Int> = [];
-		for (index in 0...order.length) {
-			var id = order[index];
-			if (id >= rank.length)
-				rank.resize(id + 1);
-			rank[id] = index;
-		}
-		for (index in 0...order.length) {
-			var from = order[index];
-			for (edge in 0...graph.successorCount(from)) {
-				var to = graph.successor(from, edge);
-				if (rank[to] <= index && !graph.dominates(to, from))
-					throw new InternalError('IR function ${fn.name} has irreducible control flow: '
-						+ 'the edge from block $from to block $to closes a cycle that block $to does not head');
-			}
-		}
+		var from = graph.irreducibleSource();
+		if (from >= 0)
+			throw new InternalError('IR function ${fn.name} has irreducible control flow: '
+				+ 'the edge from block $from to block ${graph.irreducibleTarget} closes a cycle that block ${graph.irreducibleTarget} does not head');
+	}
+
+	/**
+	 * Rejects try regions a backend cannot place statically: every path must reach a block under the same innermost handler, an
+	 * `EndTry` must end the innermost try, a handler begins with its `Catch` (so it has no phis, which no edge an exception takes
+	 * could assign, and takes the exception before anything else can raise one), and the graph stays reducible with an edge from
+	 * every block a handler covers. Haxe's try/catch nests, so a body that breaks this was lowered wrong. Wasm lays every handler
+	 * out from these facts (`WasmStructurer`).
+	 */
+	static function verifyHandlers(fn:IrFunction, body:IrBody):Void {
+		var graph = scratchHandlerGraph.reset(body, true);
+		if (!graph.staticHandlers)
+			throw new InternalError('IR function ${fn.name} has a try region whose active handler differs by path');
+		var handler = graph.handlerWithoutCatch();
+		if (handler >= 0)
+			throw new InternalError('IR function ${fn.name} has handler block $handler, which does not begin with its Catch');
+		var from = graph.irreducibleSource();
+		if (from >= 0)
+			throw new InternalError('IR function ${fn.name} is irreducible with its handler edges: '
+				+ 'the edge from block $from to block ${graph.irreducibleTarget} closes a cycle that block ${graph.irreducibleTarget} does not head');
 	}
 
 	static function sameCarrierPath(left:Array<String>, right:Array<String>):Bool {
@@ -1699,6 +1709,7 @@ class IrVerifier {
 
 	/** The control-flow graph of the function being verified, reset for each. */
 	static final scratchGraph = new IrBodyGraph();
+	static final scratchHandlerGraph = new IrBodyGraph();
 	static final scratchExact = new IrExactTypeFacts();
 
 	static function expect(body:IrBody, value:IrValueId, type:IrType):Void {

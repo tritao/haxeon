@@ -3,7 +3,6 @@ import compiler.Compiler;
 import compiler.Frontend;
 import compiler.abi.PatchPlanner.PatchDecision;
 import compiler.backend.BackendTargets;
-import compiler.backend.wasm.WasmCfgAnalysis;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
@@ -946,24 +945,6 @@ class TestMain {
 		if (deepHl.functions.length != 1)
 			throw "Deep CFG did not lower to HashLink";
 		Sys.println("PASS: deep CFG traversals remain stack-safe");
-
-		var postdomBuilder = new IrBuilder(),
-			postdomValue = postdomBuilder.constInt(42),
-			postdomBlocks = [postdomBuilder.currentBlock()];
-		for (_ in 1...41)
-			postdomBlocks.push(postdomBuilder.createBlock());
-		for (index in 0...postdomBlocks.length) {
-			postdomBuilder.select(postdomBlocks[index]);
-			if (index + 1 == postdomBlocks.length)
-				postdomBuilder.returnValue(postdomValue);
-			else
-				postdomBuilder.jump(postdomBlocks[index + 1]);
-		}
-		var postdom = new WasmCfgAnalysis(postdomBuilder.finish("postdom-chain", IrType.I32, Ordinary).encodedBody());
-		for (index in 0...postdomBlocks.length - 1)
-			if (postdom.postImmediate.get(index) != index + 1)
-				throw 'Post-dominator chain failed across bitset word boundary at block $index';
-		Sys.println("PASS: Wasm post-dominator bitsets preserve chains across word boundaries");
 
 		// An edge into a block that a read already looked through would change what the read saw.
 		expectBuilderError(builder -> {

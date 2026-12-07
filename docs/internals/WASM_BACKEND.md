@@ -129,13 +129,16 @@ environments in GC-managed structs. Both retain the current function-table
 dispatch model.
 
 Wasm exception tags carry the backend's managed exception representation:
-linear pointers for Wasm32 and GC references for Wasm GC. Functions with
-exception handlers are structured like any other: a handler is a merge node
-whose `block` yields the caught value, the rows its try covers run in a `try`
-whose catch branches to that block, and a throw under a handler branches there
-directly. The IR graph (`IrBodyGraph` with handler edges) gives each block its
-innermost handler; the explicit CFG dispatcher is left for irreducible control
-flow and handler states that differ by path.
+linear pointers for Wasm32 and GC references for Wasm GC. Every function is
+structured (`WasmStructurer`), those with exception handlers too: a handler is
+a merge node whose `block` yields the caught value, the rows its try covers run
+in a `try` whose catch branches to that block, and a throw under a handler
+branches there directly. The IR graph (`IrBodyGraph` with handler edges) gives
+each block its innermost handler. The IR verifier holds every body to what
+this needs: reducible control flow, with the handler edges too, one active
+handler per block whatever path reaches it, and a handler that begins with its
+`Catch` (`IrVerifier.verifyHandlers`). The structurer checks the same facts, as
+release builds skip the verifier.
 
 The backend rewrites these catches to the standardized `try_table` encoding on
 both targets, each as a catch clause naming the handler's block. Compile with
@@ -214,6 +217,6 @@ be decoded independently before Wasm or HashLink lowering.
   scans; generated shadow frames form the runtime root chain.
 - Runtime ABI decisions use semantic declarations, not byte offsets.
 - Patch decisions use `RuntimeAbi`, not Wasm code offsets.
-- CFG normalization is explicit; the dispatcher is a correctness fallback
-  for CFGs the region builder cannot structure.
+- Control flow is always structured; a body the structurer cannot place fails
+  the IR verifier, not a slower lowering.
 
