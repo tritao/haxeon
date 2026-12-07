@@ -15,24 +15,23 @@ class QueryStoreSessionMain {
 		var root = FileSystem.fullPath(".") + "/out/query-store-session-test-" + Std.random(0x3fffffff);
 		FileSystem.createDirectory(root);
 		var main = root + "/Main.hx", store = root + "/store";
-		function build(session:CompilerSession, value:Int, ?define:String):compiler.Compiler.CompileResult {
+		// A build of `value`, which writes the store unless `stored` is false.
+		function build(session:CompilerSession, value:Int, ?define:String,
+				?stored:Bool):compiler.Compiler.CompileResult {
 			File.saveContent(main, "class Main {\n"
 				+ "  static function scale(by:Int):Int return by * " + value + ";\n"
 				+ "  public static function main():Void Sys.println(scale(2));\n"
 				+ "}\n");
-			var arguments = [
-				"--target=hl",
-				"--entry=Main",
-				"--root=" + root,
-				"--output=" + root + "/main.hl",
-				"--query-store=" + store
-			];
+			var arguments = ["--target=hl", "--entry=Main", "--root=" + root, "--output=" + root + "/main.hl"];
+			if (stored != false)
+				arguments.push("--query-store=" + store);
 			if (define != null)
 				arguments.push("--define=" + define);
 			var request = CompilerArguments.parse(arguments.concat([main]));
 			var result = CompilerDriver.compile(request, _ -> {}, session);
 			// What the compile server and the one-shot compiler do once a build is answered.
-			session.saveQueryStore(request);
+			if (stored != false)
+				session.saveQueryStore(request);
 			return result;
 		}
 
@@ -55,6 +54,11 @@ class QueryStoreSessionMain {
 		build(restarted, 3);
 		expect(QueryStoreFiles.count(store) == segments + 1, "a restarted session adds to the store it loaded");
 		expect(segmentSize(store, segments) < whole, "a restarted session writes a segment, not the whole store");
+		// An edit built from a loaded store writes the module a fresh session writes for the edited sources.
+		var edited = File.getBytes(root + "/main.hl");
+		build(new CompilerSession(), 3, null, false);
+		expect(File.getBytes(root + "/main.hl").compare(edited) == 0,
+			"an edit built after a restart writes another module than a fresh build of the same sources");
 
 		// Another configuration is another store: it does not load this one and replaces it.
 		build(new CompilerSession(), 3, "other");
