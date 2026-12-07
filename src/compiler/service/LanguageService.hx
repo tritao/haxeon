@@ -1,5 +1,6 @@
 package compiler.service;
 
+import compiler.modules.ModuleReachability;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.Compiler.CompileResult;
 import compiler.Compiler;
@@ -576,6 +577,8 @@ class LanguageService {
 		for (state in compiler.modules) {
 			if (token != null)
 				token.check();
+			if (ModuleReachability.isPlaceholder(state))
+				continue;
 			for (symbol in indexedWorkspaceSymbols(state))
 				if (normalized.length == 0 || symbol.name.toLowerCase().indexOf(normalized) >= 0)
 					result.push(symbol);
@@ -603,7 +606,7 @@ class LanguageService {
 		if (limit < 1)
 			return true;
 		if (!workspaceIndexScanActive) {
-			workspaceIndexOrder = [for (name in compiler.modules.keys()) name];
+			workspaceIndexOrder = [for (name => state in compiler.modules) if (!ModuleReachability.isPlaceholder(state)) name];
 			workspaceIndexOrder.sort(Reflect.compare);
 			workspaceIndexCoverage = [for (name in workspaceIndexOrder) name => true];
 			workspaceIndexCursor = 0;
@@ -645,6 +648,8 @@ class LanguageService {
 		for (state in compiler.modules) {
 			if (token != null)
 				token.check();
+			if (ModuleReachability.isPlaceholder(state))
+				continue;
 			var cached = workspaceIndex.get(state.name);
 			if (cached == null || cached.revision != state.revision) {
 				incomplete = true;
@@ -671,7 +676,7 @@ class LanguageService {
 
 	public function resolveWorkspaceSymbol(identity:String, revision:Int):Null<WorkspaceSymbol> {
 		for (state in compiler.modules)
-			if (state.revision == revision)
+			if (state.revision == revision && !ModuleReachability.isPlaceholder(state))
 				for (symbol in indexedWorkspaceSymbols(state))
 					if (symbol.identity == identity)
 						return symbol;
@@ -862,9 +867,10 @@ class LanguageService {
 
 	function workspaceSymbolIdentity(identity:String):Null<WorkspaceSymbol> {
 		for (state in compiler.modules)
-			for (symbol in indexedWorkspaceSymbols(state))
-				if (symbol.identity == identity)
-					return symbol;
+			if (!ModuleReachability.isPlaceholder(state))
+				for (symbol in indexedWorkspaceSymbols(state))
+					if (symbol.identity == identity)
+						return symbol;
 		return null;
 	}
 

@@ -552,6 +552,11 @@ class FrontendCompilation {
 		build.bodyChanged = bodyChanged;
 		build.signatureChanged = signatureChanged;
 		build.structuralChanged = structuralChanged;
+		// Placeholders go before names are resolved again for a changed set of modules, so none shadows a module that is now
+		// there; reachability makes them again for what is still missing.
+		if (context.analysisOnly && context.state.moduleSetChanges.length > 0)
+			for (placeholder in ModuleReachability.removePlaceholders(modules))
+				releasePlaceholder(context, placeholder);
 		resolveAgainAfterModuleSetChanges(build);
 		// The graph walk parses what it reaches one module at a time; with `--parse-threads`, every module that needs it is parsed first,
 		// on that many threads.
@@ -582,8 +587,10 @@ class FrontendCompilation {
 		if (reuseGraph && cachedReachability != null) {
 			names = cachedReachability.names.copy();
 			initializationClasses = cachedReachability.initializationClasses.copy();
+			if (context.analysisOnly)
+				context.moduleAnalyzer.suggestImports(ModuleReachability.reportMissing(modules, names));
 		} else {
-			var reachability = new ModuleReachability(modules, entryModule, graphRoots);
+			var reachability = new ModuleReachability(modules, entryModule, graphRoots, context.analysisOnly);
 			while (reachability.hasNext(token)) {
 				var reachableState = reachability.next();
 				if (reachableState.ast == null)
@@ -594,6 +601,11 @@ class FrontendCompilation {
 				context.moduleAnalyzer.suggestImports(error.diagnostics);
 				throw error;
 			}
+			// An editor's analysis went on past what is missing: its diagnostics offer imports as a failed build's would.
+			if (reachability.missing.length > 0)
+				context.moduleAnalyzer.suggestImports(reachability.missing);
+			for (placeholder in reachability.unreached)
+				releasePlaceholder(context, placeholder);
 			var initializationStartedAt = now();
 			graph.rebuild(modules);
 			// Haxe's type order: modules by path, each module's classes as it declares them (`StaticInitializationOrder`).
@@ -689,6 +701,7 @@ class FrontendCompilation {
 		build.typingDoneAt = build.frontendDoneAt;
 		build.allocationAfterProgramTyping = build.allocationAfterSemantic;
 		build.runtimeDependencies = [];
+		var toleratedFrom:Null<SemanticProgram> = null;
 		try {
 			checkCancelled(build.token);
 			var previousSemantic = context.state.semanticProgram;
@@ -698,10 +711,17 @@ class FrontendCompilation {
 				&& sameDeclarations(previousSemantic.program, canonicalProgram);
 			var semantic:SemanticProgram, leftOut = leftOutDeclarations(context, names);
 			// Reused declarations are the same declarations, from the same modules, so what they left out is the same too.
-			if (canReuseSemantic && previousSemantic != null)
+			if (canReuseSemantic && previousSemantic != null) {
+				carryTolerated(context, previousSemantic.declarations, selected);
 				semantic = previousSemantic.replaceBodies(canonicalProgram, selected);
-			else
-				semantic = SemanticProgram.analyze(canonicalProgram, leftOut);
+			} else {
+				semantic = SemanticProgram.analyze(canonicalProgram, leftOut, context.analysisOnly);
+				// The new index records again what the declarations name that there is not; the bodies that had a name there is
+				// not are typed again with the selected ones, so what they still miss is recorded, and nothing else is kept.
+				if (previousSemantic != null && context.analysisOnly)
+					reselectTolerating(previousSemantic.declarations, semantic, canonicalProgram, selected);
+			}
+			toleratedFrom = semantic;
 			semantic.staticExtensions = semanticAssembly.staticExtensions;
 			// What each unit typed now reads is recorded while it is typed, and published with it (`publishUnitReads`); a compile
 			// that keeps no session records only the units it uses, as nothing invalidates by the rest.
@@ -759,7 +779,9 @@ class FrontendCompilation {
 			checkTypedRuntimeDependencies(context, runtimeDependencies, names);
 			context.state.semanticProgram = semantic;
 			semantic.declarations.bindReads(null);
+			reportTolerated(build, toleratedFrom, names);
 		} catch (error:CompileError) {
+			reportTolerated(build, toleratedFrom, names);
 			context.moduleAnalyzer.suggestImports(error.diagnostics);
 			// Typing recovers from a failed body and goes on, so the error can carry one diagnostic per failed body: each goes to
 			// the module of its file.
@@ -777,6 +799,137 @@ class FrontendCompilation {
 			}
 			throw error;
 		}
+	}
+
+	/**
+	 * Gives each module of `names` the unknown types its declarations named that an editor's analysis typed as `Dynamic`
+	 * (`DeclarationIndex.tolerated`), once: the analysis goes on, and they are its diagnostics.
+	 */
+	static function reportTolerated(build:FrontendBuild, semantic:Null<SemanticProgram>, names:Array<String>):Void {
+		var tolerated = semantic == null ? null : semantic.declarations.tolerated;
+		if (tolerated == null || tolerated.length == 0)
+			return;
+		var context = build.context;
+		var reported:Array<compiler.core.Diagnostic> = [];
+		for (name in names) {
+			var state:compiler.modules.ModuleState = context.state.modules.get(name);
+			if (state == null)
+				continue;
+			for (diagnostic in tolerated)
+				if (diagnostic.span.file == state.source) {
+					var writable = context.state.writableState(name, build.rollbackModules), known = false;
+					for (existing in writable.diagnostics)
+						if (existing.message == diagnostic.message && existing.span.start == diagnostic.span.start)
+							known = true;
+					if (!known) {
+						writable.diagnostics.push(diagnostic);
+						reported.push(diagnostic);
+					}
+				}
+		}
+		if (reported.length > 0)
+			context.moduleAnalyzer.suggestImports(reported);
+	}
+
+	/**
+		Before an analysis types the `selected` bodies again over the kept declarations: what an earlier typing tolerated in one
+		of them goes (typing it again records what is still unknown there), and the rest are moved to their module's current text,
+		found as the body is (`BodyFingerprint`: by its line's text, nearest where it was), so no older text is kept.
+	**/
+	static function carryTolerated(context:CompilationContext, declarations:compiler.types.DeclarationIndex,
+			selected:Map<String, Bool>):Void {
+		var tolerated = declarations.tolerated, functions = declarations.toleratedIn;
+		if (tolerated == null || functions == null)
+			return;
+		var byPath:Map<String, compiler.core.Source.SourceFile> = [];
+		for (state in context.state.modules)
+			byPath.set(state.source.path, state.source);
+		var index = tolerated.length;
+		while (index-- > 0) {
+			var fn = functions[index], diagnostic = tolerated[index],
+				current = byPath.get(diagnostic.span.file.path);
+			var moved = fn != null && selected.exists(fn) || current == null ? null : relocated(diagnostic, current);
+			if (moved == null) {
+				tolerated.splice(index, 1);
+				functions.splice(index, 1);
+			} else
+				tolerated[index] = moved;
+		}
+	}
+
+	static function reselectTolerating(previous:compiler.types.DeclarationIndex, semantic:SemanticProgram, program:AstProgram,
+			selected:Map<String, Bool>):Void {
+		var functions = previous.toleratedIn;
+		if (functions == null)
+			return;
+		var moduleFunctions:Null<Map<String, Bool>> = null;
+		for (fn in functions)
+			if (fn != null && !selected.exists(fn)) {
+				if (semantic.methodInfo.exists(fn)) {
+					selected.set(fn, true);
+					continue;
+				}
+				if (moduleFunctions == null)
+					moduleFunctions = [for (declared in program.functions) declared.name => true];
+				// A function renamed or removed since has nothing to type again.
+				if (moduleFunctions.exists(fn))
+					selected.set(fn, true);
+			}
+	}
+
+	/** Releases a placeholder module `ModuleReachability` dropped, as `Compiler.remove` releases a module. */
+	static function releasePlaceholder(context:CompilationContext, placeholder:compiler.modules.ModuleState):Void {
+		context.state.removedModules.set(placeholder.name, placeholder);
+		context.state.declarationOwners.release(placeholder.name);
+	}
+
+	/** The starts of the lines of `bytes` that are the `length` bytes of `line` at `lineStart`. */
+	static function sameLines(bytes:haxe.io.Bytes, line:haxe.io.Bytes, lineStart:Int, length:Int):Array<Int> {
+		var starts = [], start = 0;
+		while (start + length <= bytes.length) {
+			if ((start + length == bytes.length || bytes.get(start + length) == 10) && sameBytes(bytes, start, line, lineStart, length))
+				starts.push(start);
+			while (start < bytes.length && bytes.get(start) != 10)
+				start++;
+			start++;
+		}
+		return starts;
+	}
+
+	static function sameBytes(left:haxe.io.Bytes, leftStart:Int, right:haxe.io.Bytes, rightStart:Int, length:Int):Bool {
+		for (offset in 0...length)
+			if (left.get(leftStart + offset) != right.get(rightStart + offset))
+				return false;
+		return true;
+	}
+
+	static function relocated(diagnostic:compiler.core.Diagnostic, current:compiler.core.Source.SourceFile):Null<compiler.core.Diagnostic> {
+		var span = diagnostic.span, old = span.file;
+		if (old == current)
+			return diagnostic;
+		var oldBytes = old.bytes, bytes = current.bytes, lineStart = span.start, lineEnd = span.end;
+		while (lineStart > 0 && oldBytes.get(lineStart - 1) != 10)
+			lineStart--;
+		while (lineEnd < oldBytes.length && oldBytes.get(lineEnd) != 10)
+			lineEnd++;
+		// The line is found again among the lines written the same: the same one of them when there are as many, else the
+		// nearest.
+		var oldLines = sameLines(oldBytes, oldBytes, lineStart, lineEnd - lineStart),
+			lines = sameLines(bytes, oldBytes, lineStart, lineEnd - lineStart), best = -1;
+		if (lines.length == 0)
+			return null;
+		if (lines.length == oldLines.length)
+			best = lines[oldLines.indexOf(lineStart)];
+		else
+			for (start in lines)
+				if (best < 0 || Math.abs(start - lineStart) < Math.abs(best - lineStart))
+					best = start;
+		var shift = best - lineStart,
+			moved = new compiler.core.Diagnostic(diagnostic.code, diagnostic.message, current.span(span.start + shift, span.end + shift),
+				diagnostic.severity, diagnostic.fixes, diagnostic.unresolvedName);
+		for (note in diagnostic.notes)
+			moved.notes.push(note);
+		return moved;
 	}
 
 	/**

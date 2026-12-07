@@ -98,6 +98,8 @@ class ModuleAnalyzer {
 			return;
 
 		function inspect(state:ModuleState):Void {
+			if (compiler.modules.ModuleReachability.isPlaceholder(state))
+				return;
 			var ast = state.ast == null ? parseText(state).ast : state.parsedAst();
 			for (item in pending) {
 				if (state.source.path == item.diagnostic.span.file.path)
@@ -147,8 +149,10 @@ class ModuleAnalyzer {
 		});
 		for (item in pending) {
 			item.paths.sort(Reflect.compare);
+			// A diagnostic an editor's analysis keeps (`FrontendCompilation.carryTolerated`) is suggested for again.
 			for (path in item.paths)
-				item.diagnostic.importCandidates.push(path);
+				if (item.diagnostic.importCandidates.indexOf(path) < 0)
+					item.diagnostic.importCandidates.push(path);
 		}
 	}
 

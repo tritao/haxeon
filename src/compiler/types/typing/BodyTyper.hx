@@ -262,6 +262,25 @@ class BodyTyper implements BodyTyping {
 			?abstractReceiver:CompilerType, ?physicalOwner:String,
 			?ownerTypeArguments:Array<CompilerType>,
 			?inference:DeclarationTypeTable.FunctionInference, ?elaboration:GenericElaboration):TypedFunction {
+		// What an editor's analysis tolerates in the body is the body's (`DeclarationIndex.toleratedIn`), also when it fails.
+		var declarations = session.declarations, enclosingFunction = declarations.typingFunction;
+		declarations.typingFunction = specializedName == null ? (owner == null ? fn.name : owner + "." + fn.name) : specializedName;
+		try {
+			var typed = typeFunctionBody(fn, owner, isStatic, substitutions, specializedName, abstractReceiver, physicalOwner,
+				ownerTypeArguments, inference, elaboration);
+			declarations.typingFunction = enclosingFunction;
+			return typed;
+		} catch (error:Dynamic) {
+			declarations.typingFunction = enclosingFunction;
+			throw error;
+		}
+	}
+
+	function typeFunctionBody(fn:AstFunction, ?owner:String, isStatic:Bool = false,
+			?substitutions:Map<String, CompilerType>, ?specializedName:String,
+			?abstractReceiver:CompilerType, ?physicalOwner:String,
+			?ownerTypeArguments:Array<CompilerType>,
+			?inference:DeclarationTypeTable.FunctionInference, ?elaboration:GenericElaboration):TypedFunction {
 		var elaborationMark = elaboration == null ? null : session.closureConversion.mark();
 		var functionName = specializedName == null
 			? (owner == null ? fn.name : owner + "." + fn.name) : specializedName;
@@ -675,6 +694,21 @@ class BodyTyper implements BodyTyping {
 	 * (in a comprehension, a nested literal, a lambda's locals) is settled by what follows it there, as in a function body.
 	 */
 	public function typeFieldInitializer(field:compiler.syntax.Ast.AstField, scope:Scope, type:CompilerType,
+			label:String):TypedExpression {
+		// What it tolerates is the initializer's, not the body's that read the field first; its line keeps it (`carryTolerated`).
+		var declarations = session.declarations, enclosingFunction = declarations.typingFunction;
+		declarations.typingFunction = null;
+		try {
+			var typed = typeFieldInitializerExpression(field, scope, type, label);
+			declarations.typingFunction = enclosingFunction;
+			return typed;
+		} catch (error:Dynamic) {
+			declarations.typingFunction = enclosingFunction;
+			throw error;
+		}
+	}
+
+	function typeFieldInitializerExpression(field:compiler.syntax.Ast.AstField, scope:Scope, type:CompilerType,
 			label:String):TypedExpression {
 		var expression = requiredInitializer(field);
 		context.resolution = session.syntaxResolutions.ofInitializer(field);
@@ -2119,8 +2153,12 @@ class BodyTyper implements BodyTyping {
 						// A sized scalar names a type with no runtime type (ADR 0024), not a missing variable.
 						if (compiler.ffi.NativeLayout.scalarTag(name) != null)
 							throw RuntimeTypes.scalarError(name, span);
-						throw new CompileError(Diagnostic.unresolved(DiagnosticCode.NAME_OR_MEMBER,
-							UnresolvedNameKind.WantedVariable, name, span));
+						var unknown = Diagnostic.unresolved(DiagnosticCode.NAME_OR_MEMBER, UnresolvedNameKind.WantedVariable,
+							name, span);
+						// An editor's analysis types a name there is not as Dynamic, so the rest of the body is typed.
+						if (session.declarations.tolerate(unknown))
+							return new TypedExpression(TNullLiteral, TDynamic, span);
+						throw new CompileError(unknown);
 					}
 					typedMemberWithFlow(implicitReceiver(span, scope), name, span, scope);
 				} else {

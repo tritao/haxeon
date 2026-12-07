@@ -1715,13 +1715,10 @@ class LspProtocolMain {
 				position: {line: 0, character: 0}
 			}
 		}));
+		// A missing import no longer fails the file: it is a diagnostic on the import, and the position names no type.
 		var failure:Dynamic = Json.parse(unknown[0]);
-		var message:String = failure.error == null ? "" : failure.error.message;
-		if (failure.error == null
-			|| message.indexOf("Missing module") < 0
-			|| message.indexOf("missing.Dependency") < 0
-			|| message.indexOf("snapshot") >= 0)
-			throw "blocked type navigation did not explain its compiler failure: " + Json.stringify(failure);
+		if (failure.error != null || failure.result != null)
+			throw "type navigation on a declaration-free position of a file with a missing import: " + Json.stringify(failure);
 		var rename = protocol.handle(Json.stringify({
 			jsonrpc: "2.0",
 			id: 8813,
@@ -1786,8 +1783,9 @@ class LspProtocolMain {
 				}
 			}
 		}));
-		if (service.isCurrent("/workspace/Active.hx") || !service.hasCurrentSyntax("/workspace/Active.hx"))
-			throw "missing dependency did not preserve a current recovered syntax index";
+		// A missing import is a diagnostic on the import; the rest of the file is typed.
+		if (!service.isCurrent("/workspace/Active.hx"))
+			throw "a missing dependency failed the analysis of the rest of the file";
 		for (offset in [source.indexOf("this.view") + 6, source.lastIndexOf("this.view") + 6]) {
 			var response = request(protocol, Json.stringify({
 				jsonrpc: "2.0",

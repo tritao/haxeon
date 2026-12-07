@@ -302,8 +302,9 @@ class LspProtocol {
 		if (configuration != null)
 			configure(configuration);
 		analysisGeneration++;
-		for (module in service.compiler.modules.keys())
-			pendingDiagnosticTargets.set(module, true);
+		for (module => state in service.compiler.modules)
+			if (!compiler.modules.ModuleReachability.isPlaceholder(state))
+				pendingDiagnosticTargets.set(module, true);
 		clearAllSemanticTokenSnapshots();
 		clearAllPullDiagnosticSnapshots();
 		return refreshRequests();
@@ -490,8 +491,9 @@ class LspProtocol {
 			project.reload(service, path -> documents.forPath(path) != null);
 			if (configurationSource != null)
 				activateConfiguration(configurationSource);
-			for (module in service.compiler.modules.keys())
-				targets.set(module, true);
+			for (module => state in service.compiler.modules)
+				if (!compiler.modules.ModuleReachability.isPlaceholder(state))
+					targets.set(module, true);
 			mutated = true;
 		}
 		if (!mutated)
@@ -532,7 +534,7 @@ class LspProtocol {
 				result.push(notification("textDocument/publishDiagnostics", {uri: uri, diagnostics: []}));
 			}
 		var generation = ++analysisGeneration,
-			targets = [for (module in service.compiler.modules.keys()) module];
+			targets = [for (module => state in service.compiler.modules) if (!compiler.modules.ModuleReachability.isPlaceholder(state)) module];
 		pendingDiagnosticTargets.clear();
 		if (deferDiagnostics) {
 			for (target in targets)
@@ -620,6 +622,8 @@ class LspProtocol {
 		for (state in states) {
 			if (generation != analysisGeneration)
 				return [];
+			if (compiler.modules.ModuleReachability.isPlaceholder(state))
+				continue;
 			var diskPath = project.diskPath(state.source.path),
 				uri = documents.uri(diskPath),
 				open = documents.forPath(diskPath),
@@ -690,13 +694,15 @@ class LspProtocol {
 			for (item in cast(rawPrevious, Array<Dynamic>))
 				previous.set(requiredString(item, "uri"), requiredString(item, "value"));
 		}
-		var analysed = analyzeByConfiguration([for (name in service.compiler.modules.keys()) name], token);
+		var analysed = analyzeByConfiguration([for (name => state in service.compiler.modules) if (!compiler.modules.ModuleReachability.isPlaceholder(state)) name], token);
 		var states = analysedStates(analysed);
 		states.sort((left, right) -> Reflect.compare(project.diskPath(left.source.path),
 			project.diskPath(right.source.path)));
 		var items:Array<Dynamic> = [];
 		for (state in states) {
 			token.check();
+			if (compiler.modules.ModuleReachability.isPlaceholder(state))
+				continue;
 			var diskPath = project.diskPath(state.source.path),
 				uri = documents.uri(diskPath),
 				open = documents.forPath(diskPath),
@@ -966,7 +972,7 @@ class LspProtocol {
 		ensureAnalyzed(document, token);
 		requireCurrent(document);
 		var item = service.prepareCallHierarchy(compilerPath(document), positionOffset(document, position(request)));
-		return item == null ? null : [callHierarchyItem(item)];
+		return item == null || placeholderPath(item.path) ? null : [callHierarchyItem(item)];
 	}
 
 	function callHierarchyCalls(request:Dynamic, token:CancellationToken, incoming:Bool):Array<Dynamic> {
@@ -978,6 +984,7 @@ class LspProtocol {
 			throw new LspRequestError(-32801, "Call hierarchy item no longer matches its source revision");
 		var relations = incoming ? service.incomingCalls(identity, revision, token) : service.outgoingCalls(identity,
 			revision, token);
+		relations = [for (relation in relations) if (!placeholderPath(relation.item.path)) relation];
 		return incoming ? [for (relation in relations) {
 			var target = documentForPath(relation.item.path);
 			{
@@ -1015,7 +1022,7 @@ class LspProtocol {
 		ensureAnalyzed(document, token);
 		requireCurrent(document);
 		var item = service.prepareTypeHierarchy(compilerPath(document), positionOffset(document, position(request)));
-		return item == null ? null : [typeHierarchyItem(item)];
+		return item == null || placeholderPath(item.path) ? null : [typeHierarchyItem(item)];
 	}
 
 	function typeHierarchyTypes(request:Dynamic, token:CancellationToken, supertypes:Bool):Array<Dynamic> {
@@ -1027,7 +1034,7 @@ class LspProtocol {
 			throw new LspRequestError(-32801, "Type hierarchy item no longer matches its source revision");
 		var related = supertypes ? service.typeSupertypes(identity, revision, token) : service.typeSubtypes(identity,
 			revision, token);
-		return [for (entry in related) typeHierarchyItem(entry)];
+		return [for (entry in related) if (!placeholderPath(entry.path)) typeHierarchyItem(entry)];
 	}
 
 	function typeHierarchyItem(item:compiler.service.LanguageService.TypeHierarchyItem):Dynamic {
@@ -1191,8 +1198,9 @@ class LspProtocol {
 		if (location == null && !service.isCurrent(compilerPath(document)) && foregroundAnalysisFailure != null)
 			throw new LspRequestError(-32801,
 				"Type information is unavailable because analysis failed: " + foregroundAnalysisFailure);
-		return location == null
-			|| location.stale == true ? null : locationJson(location.path, location.span.start, location.span.end,
+		return location == null || location.stale == true
+			|| StringTools.startsWith(location.path,
+				compiler.modules.ModuleReachability.PLACEHOLDER_PREFIX) ? null : locationJson(location.path, location.span.start, location.span.end,
 			location.span.file);
 	}
 
@@ -1203,7 +1211,8 @@ class LspProtocol {
 		return [
 			for (location in service.implementations(compilerPath(document),
 				positionOffset(document, position(request)), token))
-				locationJson(location.path, location.span.start, location.span.end)
+				if (!placeholderPath(location.path))
+					locationJson(location.path, location.span.start, location.span.end)
 		];
 	}
 
@@ -1214,7 +1223,8 @@ class LspProtocol {
 		var locations = service.references(compilerPath(document), positionOffset(document, position(request)), token);
 		return [
 			for (location in locations)
-				locationJson(location.path, location.span.start, location.span.end)
+				if (!placeholderPath(location.path))
+					locationJson(location.path, location.span.start, location.span.end)
 		];
 	}
 
@@ -1307,6 +1317,7 @@ class LspProtocol {
 		var document = document(request);
 		ensureAnalyzed(document, token);
 		requireCurrent(document);
+		requireResolved(document);
 		var offset = positionOffset(document, position(request)),
 			module = service.compiler.modules.get(ModulePath.fromFile(compilerPath(document)));
 		if (module == null)
@@ -1323,6 +1334,7 @@ class LspProtocol {
 		var document = document(request);
 		ensureAnalyzed(document, token);
 		requireCurrent(document);
+		requireResolved(document);
 		var params:Dynamic = required(request, "params"),
 			edits = service.rename(compilerPath(document), positionOffset(document, position(request)),
 				requiredString(params, "newName")),
@@ -1348,6 +1360,10 @@ class LspProtocol {
 				edits: textEdits
 			}]};
 	}
+
+	/** Whether `path` is a placeholder module's (`ModuleReachability.placeholder`), which no client can open. */
+	static function placeholderPath(path:String):Bool
+		return StringTools.startsWith(path, compiler.modules.ModuleReachability.PLACEHOLDER_PREFIX);
 
 	function locationJson(path:String, start:Int, end:Int, ?source:compiler.core.Source.SourceFile):Dynamic {
 		var target = source == null ? documentForPath(path) : new LspDocument(documents.uri(project.diskPath(path)),
@@ -1381,6 +1397,19 @@ class LspProtocol {
 				foregroundAnalysisFailure == null
 				? "Language analysis has not produced current type information for this file"
 				: "Language analysis could not complete: " + foregroundAnalysisFailure);
+	}
+
+	/**
+		Requires that the file names only modules, types and variables there are: an editor's analysis types the others as
+		Dynamic and goes on, but what they would have named is not known, so a rename could miss its uses.
+	**/
+	function requireResolved(document:LspDocument):Void {
+		var state = service.compiler.modules.get(ModulePath.fromFile(compilerPath(document)));
+		if (state != null)
+			for (diagnostic in state.diagnostics)
+				if (diagnostic.unresolvedName != null)
+					throw new LspRequestError(-32801,
+						"Rename needs every name of this file resolved: " + diagnostic.format());
 	}
 
 	function compilerPath(document:LspDocument):String

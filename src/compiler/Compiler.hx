@@ -550,6 +550,14 @@ class Compiler {
 			packageCode = false):ModuleState {
 		var name = moduleName == null ? ModulePath.fromFile(path) : moduleName;
 		var isStandardLibrarySource = false;
+		// A file for a module an editor's analysis had a placeholder for (`ModuleReachability.placeholder`) enters as a new module.
+		var known = modules.get(name);
+		if (known != null && compiler.modules.ModuleReachability.isPlaceholder(known)) {
+			// As `remove` would: what was typed against it is typed again.
+			state.removedModules.set(name, known);
+			modules.remove(name);
+			state.declarationOwners.release(name);
+		}
 		if (modules.exists(name)) {
 			var current:ModuleState = modules.get(name);
 			if (current.source.path == path) {
@@ -687,6 +695,12 @@ class Compiler {
 	/** A copy of the state (`SessionState.copyForCandidate`) in which module `name` is `source`, as `update` would make it. */
 	function candidateWithSource(path:String, source:String, name:String):SessionState {
 		var candidate = state.copyForCandidate(), current = candidate.modules.get(name);
+		if (current != null && compiler.modules.ModuleReachability.isPlaceholder(current)) {
+			candidate.removedModules.set(name, current);
+			candidate.modules.remove(name);
+			candidate.declarationOwners.release(name);
+			current = null;
+		}
 		if (current != null && current.source.path == path && current.loadedText == source)
 			return candidate;
 		var file = new SourceFile(path, source,

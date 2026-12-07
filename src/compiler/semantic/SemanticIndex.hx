@@ -382,8 +382,9 @@ class SemanticIndex {
 			if (index > 0 && tokens.kind(TokenId.ofRow(index - 1)) == TokenKind.Dot)
 				continue;
 			if (tokens.kind(token) == TokenKind.Identifier && tokens.start(token) >= fn.span.start
-				&& tokens.end(token) <= fn.span.end)
-				bindRecoveredLocal(tokens.text(token), tokens.span(token));
+				&& tokens.end(token) <= fn.span.end
+				&& bindRecoveredLocal(tokens.text(token), tokens.span(token)) == null && owner != null)
+				bindRecoveredImplicitMember(owner, tokens.text(token), tokens.span(token));
 		}
 		currentCaller = null;
 	}
@@ -620,6 +621,19 @@ class SemanticIndex {
 				return symbol.id;
 			}
 		return null;
+	}
+
+	/**
+		A name no local of a failed body declares, written bare where its class `owner` declares a member of that name (`makeDock()`
+		for `this.makeDock()`): the member, as a typed body binds it.
+	**/
+	function bindRecoveredImplicitMember(owner:String, name:String, span:SourceSpan):Void {
+		var id = recoveredMembers.get(owner + "." + name);
+		if (id == null)
+			return;
+		var token = referenceToken(tokens, span, name);
+		if (token != null)
+			bind(id, token.span);
 	}
 
 	function bindRecoveredMember(object:AstExpression, name:String, span:SourceSpan):Null<SemanticSymbolId> {

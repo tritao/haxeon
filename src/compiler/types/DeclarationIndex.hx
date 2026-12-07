@@ -299,6 +299,22 @@ class DeclarationIndex {
 	/** What `@:only` left out of the build's modules for its target, by type and by `Type.member` (`TargetOnly`). */
 	var leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration> = [];
 
+	/**
+		While an editor's analysis (`Compiler.analysisOnly`) resolves types, the types it named that there are not: each is
+		`Dynamic` instead of failing the analysis, so the rest of the module is typed, and each is reported here once. Null in a
+		build, where an unknown type fails it.
+	**/
+	public var tolerated(default, null):Null<Array<Diagnostic>>;
+
+	/**
+		For each of `tolerated`, the function whose body it was found in (`BodyTyper.typeFunction`'s name for it, which is how
+		a later analysis selects the bodies it types again), or null for one in a declaration.
+	**/
+	public var toleratedIn(default, null):Null<Array<Null<String>>>;
+
+	/** The function `BodyTyper` is typing the body of, while it types one. */
+	public var typingFunction:Null<String> = null;
+
 	/** The type `type`, or its member `member`, when `@:only` left it out of this build: for the error that names its targets. */
 	public function leftOutDeclaration(type:String,
 			?member:String):Null<compiler.semantic.TargetOnly.LeftOutDeclaration>
@@ -317,8 +333,12 @@ class DeclarationIndex {
 
 	/** The declarations of `program`; `leftOut` is what `@:only` left out of the build, for the errors that name it. */
 	public static function registered(program:AstProgram,
-			?leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>):DeclarationIndex {
+			?leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>, tolerateUnknownTypes = false):DeclarationIndex {
 		var index = new DeclarationIndex(program, false, null);
+		if (tolerateUnknownTypes) {
+			index.tolerated = [];
+			index.toleratedIn = [];
+		}
 		if (leftOut != null)
 			index.leftOut = leftOut;
 		return index;
@@ -842,8 +862,30 @@ class DeclarationIndex {
 		if (PlatformAbi.isType(name))
 			return PlatformAbi.valueType(name);
 		rejectLeftOut(name, span);
-		throw new CompileError(Diagnostic.unresolved(DiagnosticCode.LOOKUP_OR_DECLARATION,
-			UnresolvedNameKind.WantedType, name, span));
+		var unknown = Diagnostic.unresolved(DiagnosticCode.LOOKUP_OR_DECLARATION, UnresolvedNameKind.WantedType, name, span);
+		if (span == fallbackSpan || !tolerate(unknown))
+			throw new CompileError(unknown);
+		return TDynamic;
+	}
+
+	/**
+		Whether an editor's analysis goes on past `unknown`, a name there is not (`tolerated`): then it is recorded, once, and
+		the caller types the name as `Dynamic`. False in a build, where the caller fails with it.
+	**/
+	public function tolerate(unknown:Diagnostic):Bool {
+		var tolerated = this.tolerated;
+		if (tolerated == null)
+			return false;
+		// A placeholder's type (`typedef Helper = Dynamic`) used as a value: its module's diagnostic already says what is missing.
+		if (unknown.unresolvedName != null && unknown.unresolvedName.name == "Dynamic")
+			return true;
+		for (known in tolerated)
+			if (known.message == unknown.message && known.span.file.path == unknown.span.file.path
+				&& known.span.start == unknown.span.start)
+				return true;
+		tolerated.push(unknown);
+		toleratedIn.push(typingFunction);
+		return true;
 	}
 
 	/**
