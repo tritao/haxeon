@@ -15,6 +15,9 @@ with `error[E0002]: Expected expression`. Use an explicit check such as
 `name == null ? "anonymous" : name.toUpperCase()`. The [null safety example](../learn/null-safety.md) shows the same
 check as an early return.
 
+`Std.string` is an ordinary function of a `Dynamic`, so `Std.string(price)` of an abstract with its own `toString` prints
+the underlying value, where Haxe calls the `toString`. Interpolation knows the type: write `'$price'` or `println(price)`.
+
 Arrays, strings and iterators have more methods than in Haxe, and a type's own method comes before a `using` extension of
 the same name. With `using Lambda`, `values.fold(combine, initial)` fails to type, because an array's own `fold` takes
 `(initial, combine)`. Write `Lambda.fold(values, combine, initial)`, or the array's `fold` with its arguments swapped.

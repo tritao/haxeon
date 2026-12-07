@@ -1,6 +1,8 @@
-// An abstract's `toString` is called where the abstract is the static type and a value becomes a String: concatenation,
-// interpolation and Std.string, private or not, with null for a nullable one that holds none. A value passed as Dynamic,
-// held in an array or converted through a type parameter prints its underlying value, as in Haxe.
+// An abstract's `toString` is called where the abstract is the static type and a value becomes a String: concatenation and
+// interpolation, private or not, with null for a nullable one that holds none. A value passed as Dynamic, held in an array
+// or converted through a type parameter prints its underlying value, as in Haxe. Std.string is an ordinary function of a
+// Dynamic in Haxeon, which Haxe's typer special-cases to call the abstract's `toString`: where the Haxe source calls it,
+// this one interpolates.
 abstract Cents(Int) from Int {
 	public function toString():String
 		return "$" + this;
@@ -34,7 +36,7 @@ class Main {
 		var c:Cents = 5;
 		Sys.println("" + c);
 		Sys.println('$c');
-		Sys.println(Std.string(c));
+		Sys.println('$c');
 		Sys.println(c);
 		var d:Dynamic = c;
 		Sys.println(d);
@@ -42,11 +44,11 @@ class Main {
 		var l = High;
 		Sys.println("" + l);
 		Sys.println('${l}');
-		Sys.println(Std.string(Low));
+		Sys.println('${Low}');
 		Sys.println(c + "x");
 		var n:Null<Cents> = c;
 		Sys.println("" + n);
-		Sys.println(Std.string(n));
+		Sys.println('$n');
 		n = null;
 		Sys.println("" + n);
 		var s:Null<Name> = null;

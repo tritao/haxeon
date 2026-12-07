@@ -45,9 +45,10 @@ The current subset includes:
   `E.fromRaw(code)` the case or `null`. In its methods `this` is the enum value, and a `switch` over it covers every case,
   with an implicit default that throws a `haxeon.UnmatchedValue` for a code this build does not know. It declares methods and static members as
   any enum does, but no type parameters or per-case constants.
-- A raw-value enum or a `Flags` enum abstract prints its names wherever it becomes a String:
-  concatenation, interpolation, `Std.string` and `toString()` (`Button`, `Access[Read | Write]`; an undeclared raw value
-  prints as `Kind(9)`, and a nullable one as `null`).
+- A raw-value enum or a `Flags` enum abstract prints its names wherever it becomes a String with its type known:
+  concatenation, interpolation, `print`/`println` and `toString()` (`Button`, `Access[Read | Write]`; an undeclared raw
+  value prints as `Kind(9)`, and a nullable one as `null`). As a `Dynamic`, which `Std.string` and `Sys.println` take, it
+  is its raw value and prints that.
 - A bare name is an enum abstract's value where Haxe makes it one: in the abstract's own code and module, where the
   abstract is imported (`import pack.Kind`, `import pack.Kind.*`, which also imports an enum's constructors), and where a
   value of the abstract is expected. An abstract elsewhere in the program, its own package's included, does not put its
@@ -307,6 +308,8 @@ The current subset includes:
 - `print(value)` and `println(value)` everywhere without an import (a Haxeon extension): any value to the standard
   output, `println` ending the line. The value converts at compile time as interpolation converts it, so `println(x)`
   prints what `println('$x')` does: a class's or abstract's `toString`, an enum's case, an array's elements, `null`.
+  `Std.string(x)` is an ordinary function of a `Dynamic`, as `Sys.println` is: an abstract has no run-time type, so
+  through it an abstract prints its underlying value (Haxe's typer calls the abstract's `toString` there).
   One value per call; interpolation formats several (`println('total = $total')`). A failed write is ignored, as a
   terminal print's is, and `std.io.Stdio.stdout()` is for code that handles it. A program's own `print` or `println` is
   the one its code calls.
