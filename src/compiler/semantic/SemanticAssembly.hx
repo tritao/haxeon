@@ -25,8 +25,10 @@ import compiler.semantic.DeclarationFacts.UnitReads;
 import compiler.semantic.ProgramNames.ModuleNames;
 
 typedef SemanticAssemblyResult = {
-	final canonicalProgram:AstProgram;
-	final functions:Array<AstFunction>;
+	/** The program's syntax, which typing consumes: a compile that keeps no session lets it go once typed (`releaseSyntax`). */
+	var canonicalProgram:AstProgram;
+
+	var functions:Array<AstFunction>;
 
 	/**
 	 * Of `functions`, those made from other declarations (an implicit constructor, an interface variable's accessor): the rest are
@@ -98,6 +100,21 @@ typedef SemanticAssemblyResult = {
 
 /** Canonicalizes reachable declarations and selects the units to type again: those that read a fact that changed. */
 class SemanticAssembly {
+	/** Lets the program's syntax go: what the assembly decided about it (owners, selection, invalidation) stays. */
+	public static function releaseSyntax(result:SemanticAssemblyResult):Void {
+		result.functions = [];
+		result.canonicalProgram = {
+			packageName: null,
+			imports: [],
+			aliases: [],
+			enums: [],
+			abstracts: [],
+			interfaces: [],
+			classes: [],
+			functions: []
+		};
+	}
+
 	/** `lowers`: the build lowers what it types, so what lowering calls is typed with it (`DemandedBodies`). */
 	public static function run(context:CompilationContext, entryModule:String, token:Null<CancellationToken>,
 			rollbackModules:Map<String, ModuleState>,

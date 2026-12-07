@@ -504,6 +504,9 @@ class FrontendCompilation {
 		if (!context.options.keepSession) {
 			context.state.releaseSyntax();
 			context.moduleAnalyzer.releaseLookupParses();
+			// `--check-reuse` prunes afresh from the assembly's functions after the IR is made.
+			if (!context.options.checkReuse)
+				SemanticAssembly.releaseSyntax(build.semanticAssembly);
 		}
 		assembleTables(build);
 		PeakProbe.mark("tables-done");
