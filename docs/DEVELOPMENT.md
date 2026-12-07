@@ -202,7 +202,11 @@ REASON as its `raise_reason`; one that moved within its tolerance stays, so a mo
 compare as on any run. Commit the baselines on their own. The push hook catches the first case before it lands: a push that
 changes the compiler's sources or the standard library type-checks both frozen inputs with the pushed compiler
 (`scripts/perf-guard.py --check-inputs`, about half a minute), and fails when a rule rejects them. Land the sources' migration
-first and repin to it, or push the rule with `SKIP_PERF_INPUTS=1` and repin to it at once. A build's instructions and memory follow the length of the paths it
+first and repin to it, or push the rule with `SKIP_PERF_INPUTS=1` and repin to it at once. CI runs the guard on every push to
+main (`compiler-guards`); a push that changes the compiler, the standard library or the runtime fails in the hook while that
+workflow's latest finished run on main is red (`scripts/main-guards.sh`, through `gh`), naming the failing metrics, so the
+next push meets a failure instead of adding to it: fix it or find its owner, and push the fix, or a change it cannot concern,
+with `SKIP_MAIN_GUARDS=1`. A build's instructions and memory follow the length of the paths it
 sees, so the guard writes the programs it measures and the trees they compile under `/tmp/haxeon-perf-guard/` and a digest of its
 output directory, whose path has the same length from every checkout; its logs stay in the output directory. The live part's
 trees are still in the output directory: compare it across checkouts with `HAXEON_SUITE_OUT` set to directories whose paths are

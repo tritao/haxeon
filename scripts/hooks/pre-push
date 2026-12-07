@@ -11,11 +11,14 @@
 # module nothing else compiles, or desktop-only code in a web example, fails there, and otherwise only in the site's build. A push
 # that changes the compiler, the standard library or the runtime (native/, vendor/hashlink) checks that the checked-in
 # bootstrap/compiler.hl still loads and builds the compiler (tests/integration/test-bootstrap-loads.sh, about twenty seconds), so
-# the change that breaks it refreshes it (`scripts/haxeon dev bootstrap`). A push that changes code under the text model reads no
+# the change that breaks it refreshes it (`scripts/haxeon dev bootstrap`). Such a push also fails while CI's compiler guards (the
+# performance guard and the edit replay) are red on main (scripts/main-guards.sh, a few seconds through gh; only a notice
+# without it): a red guard stops guarding, so the next push meets the failure instead of adding to it. A push that changes code under the text model reads no
 # String by integer position (tests/integration/test-integer-text.hx, about thirty seconds), and one that changes a published page
 # keeps its links and checkout paths in the published docs (tests/integration/test-docs-guides.hx --no-build). Enable it in a
 # checkout with `git config core.hooksPath scripts/hooks`; `git push --no-verify` skips it, SKIP_SELF_BUILD=1 only the self-build check,
 # SKIP_PERF_INPUTS=1 only the frozen inputs' one (for the push that adds a rule, followed by a --repin to it),
+# SKIP_MAIN_GUARDS=1 only the one on main's compiler guards (for the push that fixes them, or one they cannot concern),
 # SKIP_PACKAGE_MODULES=1 only the package one, SKIP_BOOTSTRAP=1 only the bootstrap one.
 #
 # It checks the files the pushed commits change, as they are in this working tree: run it from the tree you push. A push that
@@ -81,6 +84,9 @@ if [ "$self_build" = 1 ] && [ "${SKIP_PERF_INPUTS:-}" != 1 ]; then
 fi
 if [ "$package_modules" = 1 ] && [ "${SKIP_PACKAGE_MODULES:-}" != 1 ]; then
 	bash "$root/tests/integration/test-package-modules.sh" || status=1
+fi
+if [ "$bootstrap" = 1 ] && [ "${SKIP_MAIN_GUARDS:-}" != 1 ]; then
+	bash "$root/scripts/main-guards.sh" || status=1
 fi
 if [ "$bootstrap" = 1 ] && [ "${SKIP_BOOTSTRAP:-}" != 1 ]; then
 	if [ -f "$("$root/scripts/hashlink-path.sh" --build-dir)/CMakeCache.txt" ]; then
