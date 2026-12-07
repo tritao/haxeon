@@ -8,7 +8,6 @@ import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrValueId;
-import compiler.ir.model.SourceProvenance;
 
 /**
  * Row equality (`IrFunctionStateEquality`) agrees with the encoded state (`IrBodyCodec`): for every opcode, a row equals itself
@@ -20,10 +19,8 @@ class IrStateEqualityMain {
 	static final w = new IrValue(1, "w", I32);
 	static final changed = new IrValue(2, "changed", Bytes);
 
-	static function at(?provenance:SourceProvenance):IrPosition
-		return IrPosition.of(provenance != null
-			? provenance : SourceProvenance.user(new compiler.core.Source.SourceFile("test.hx",
-			"x").span(0, 1)));
+	static function at():IrPosition
+		return IrPosition.ofSpan(new compiler.core.Source.SourceFile("test.hx", "x").span(0, 1));
 
 	static function binding(value:IrValue, identity = "local", file = "test.hx"):IrDebugBinding
 		return {
@@ -83,7 +80,7 @@ class IrStateEqualityMain {
 
 	/** The base row of `opcode` and its variants: one changed field each, as its auxiliary field is laid out (`IrOpcode.aux`). */
 	static function opcodeCase(opcode:IrOpcode):Void {
-		var elsewhere = at(SourceProvenance.generated("elsewhere"));
+		var elsewhere = IrPosition.generated("elsewhere");
 		switch opcode.aux() {
 			case Plain if (opcode == IrOpcode.Unreachable):
 				rowCase(row(opcode, null, [], 0), [row(opcode, null, [], 0, elsewhere)]);
@@ -290,7 +287,7 @@ class IrStateEqualityMain {
 			var span = new compiler.core.Source.SourceFile("test.hx", text).span(text == " x" ? 1 : 0,
 				text == " x" ? 2 : 1);
 			compare(fn(row(IrOpcode.ConstInt, v, [], 42)),
-				fn(row(IrOpcode.ConstInt, v, [], 42, at(SourceProvenance.user(span)))));
+				fn(row(IrOpcode.ConstInt, v, [], 42, IrPosition.ofSpan(span))));
 		}
 
 		// What a function declares besides its rows.
@@ -302,8 +299,8 @@ class IrStateEqualityMain {
 			fn(constant, null, null, null, [binding(w, "other", "other.hx")]),
 			fn(constant, null, null, null, null, true),
 			fn(constant, null, null, null, null, false, Keep),
-			fn(row(IrOpcode.ConstInt, v, [], 42, at(SourceProvenance.generated("first")))),
-			fn(row(IrOpcode.ConstInt, v, [], 42, at(SourceProvenance.generated("second"))))
+			fn(row(IrOpcode.ConstInt, v, [], 42, IrPosition.generated("first"))),
+			fn(row(IrOpcode.ConstInt, v, [], 42, IrPosition.generated("second")))
 		])
 			compare(original, other);
 		Sys.println('PASS: $checks exact-state checks across every IR opcode and IEEE float provenance edge cases');

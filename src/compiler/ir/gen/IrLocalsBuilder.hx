@@ -1,11 +1,9 @@
 package compiler.ir.gen;
 
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrInstructionBuilder;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.core.InternalError;
+import compiler.core.Source.SourceSpan;
+import compiler.ir.gen.IrIteratorReplacement.IrIteratorStore;
+import compiler.ir.gen.IrSsaVariables;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBlockId;
 import compiler.ir.model.IrBodyBuilder;
@@ -13,13 +11,13 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrFunction.IrDebugBinding;
 import compiler.ir.model.IrFunction.IrFunctionKind;
 import compiler.ir.model.IrFunction.IrRetention;
+import compiler.ir.model.IrInstructionBuilder;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
+import compiler.ir.model.IrSymbol;
+import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrValueId;
-import compiler.ir.gen.IrSsaVariables;
-import compiler.ir.gen.IrIteratorReplacement.IrIteratorStore;
-import compiler.core.Source.SourceSpan;
-import compiler.ir.model.SourceProvenance;
-import compiler.ir.model.SourceProvenance.SourceOrigin;
+import compiler.ir.passes.nullability.IrNullableScalarFlow;
 
 /** Source-level identity and lexical range of a local the debugger shows. */
 private typedef IrDebugLocal = {
@@ -71,7 +69,13 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	 */
 	public function internalName(kind:String):String
 		return '$' + kind + ':' + internalNames++;
-	var provenance:SourceProvenance = SourceProvenance.generated("cfg-builder");
+	/**
+	 * The position of what is emitted next (`here`) once `entered` is interned: a syntax node entered records its span, and its
+	 * position is interned when a row is emitted under it, so a node that emits none costs nothing.
+	 */
+	var position:IrPosition = IrPosition.generated("cfg-builder");
+
+	var entered:Null<SourceSpan> = null;
 
 	/** The program's objects: a nullable scalar field they store split is read and written as its flag and payload. */
 	final objects:Null<Map<String, IrObject>>;
@@ -145,41 +149,33 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 
 	/** Select the source context inherited by subsequently emitted operations. */
 	public function at(span:SourceSpan):Void
-		provenance = userProvenance(span);
+		entered = span;
 
 	/** Select an explicit compiler-generated context, optionally anchored in source. */
-	public function generated(reason:String, ?anchor:SourceSpan):Void
-		provenance = SourceProvenance.generated(reason, anchor);
+	public function generated(reason:String, ?anchor:SourceSpan):Void {
+		entered = null;
+		position = IrPosition.generatedAt(reason, anchor);
+	}
 
 	/** Mark what is emitted until `restoreSource` as generated for `reason`, keeping the current source location. */
-	public function beginGenerated(reason:String):SourceProvenance {
-		var previous = provenance;
-		provenance = new SourceProvenance(previous.location, CompilerGenerated(reason));
+	public function beginGenerated(reason:String):IrPosition {
+		var previous = here();
+		position = previous.asGenerated(reason);
 		return previous;
 	}
 
 	/** Enter a nested source context and return the token needed to restore it. */
-	public function enterSource(span:SourceSpan):SourceProvenance {
-		var previous = provenance;
-		provenance = userProvenance(span);
+	public function enterSource(span:SourceSpan):IrPosition {
+		var previous = here();
+		entered = span;
 		return previous;
 	}
 
-	/** `SourceProvenance.user(span)`, or the current provenance when it already names that place: nested syntax often shares a span. */
-	function userProvenance(span:SourceSpan):SourceProvenance {
-		var current = provenance, location = current.location;
-		if (location != null && span.generatedReason == null && location.isAt(span))
-			switch current.origin {
-				case UserSource:
-					return current;
-				case CompilerGenerated(_):
-			}
-		return SourceProvenance.user(span);
-	}
-
 	/** Restore a context returned by {@link enterSource}. */
-	public function restoreSource(previous:SourceProvenance):Void
-		provenance = previous;
+	public function restoreSource(previous:IrPosition):Void {
+		entered = null;
+		position = previous;
+	}
 
 	public function isTerminated():Bool
 		return rows.selectedTerminated();
@@ -771,9 +767,19 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		return new IrValue(id, scratch.valueName(id), type);
 	}
 
-	/** Where the rows being made come from. */
-	inline function here():IrPosition
-		return IrPosition.of(provenance);
+	/**
+	 * Where the rows being made come from: the entered node's position, or the last one's when the node shares its span (nested
+	 * syntax often does).
+	 */
+	function here():IrPosition {
+		var span = entered;
+		if (span != null) {
+			entered = null;
+			var last = position;
+			position = last.isAt(span) ? last : IrPosition.ofSpan(span);
+		}
+		return position;
+	}
 
 	/** The rows, for one more row of the current block, which must not be terminated yet. */
 	function writable():IrBodyBuilder {

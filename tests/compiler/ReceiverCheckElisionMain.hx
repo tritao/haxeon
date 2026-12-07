@@ -4,7 +4,6 @@ import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
-import compiler.ir.model.SourceProvenance;
 import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.passes.cleanup.IrReceiverCheckElision;
 import compiler.ir.tools.IrInterpreter;
@@ -147,7 +146,7 @@ class ReceiverCheckElisionMain {
 		receiver = b.argument("receiver", Obj("Box"));
 		var next = b.createBlock();
 		check(b, receiver);
-		b.rowsIn(compiler.ir.model.IrBlockId.of(0)).endTry(0, false, IrPosition.of(SourceProvenance.generated("test")));
+		b.rowsIn(compiler.ir.model.IrBlockId.of(0)).endTry(0, false, IrPosition.generated("test"));
 		b.jump(next);
 		b.select(next);
 		check(b, receiver);

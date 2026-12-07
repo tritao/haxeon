@@ -189,17 +189,17 @@ class GenericStructOwnerMain {
 				tryBody = invalid.createBlock(),
 				handler = invalid.createBlock(),
 				after = invalid.createBlock(),
-				provenance = compiler.ir.model.SourceProvenance.generated("type-handle-test");
-			invalid.rowsIn(invalid.currentBlock()).beginTry(handler.id, after.id, false, IrPosition.of(provenance));
+				position = IrPosition.generated("type-handle-test");
+			invalid.rowsIn(invalid.currentBlock()).beginTry(handler.id, after.id, false, position);
 			invalid.jump(tryBody);
 			invalid.select(tryBody);
 			var recovered = invalid.safeCast(wrong, TypeRef),
 				nullMatches = isNull ? invalid.equal(invalid.toDyn(recovered), wrong) : null;
-			invalid.rowsIn(tryBody).endTry(handler.id, false, IrPosition.of(provenance));
+			invalid.rowsIn(tryBody).endTry(handler.id, false, position);
 			invalid.jump(after);
 			invalid.select(handler);
 			invalid.rowsIn(handler).plain(IrOpcode.Catch, invalid.freshValue("$caught", Dyn), 0,
-				IrPosition.of(provenance));
+				position);
 			invalid.returnValue(invalid.constInt(isNull ? 1 : 42));
 			invalid.select(after);
 			if (isNull) {

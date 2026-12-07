@@ -3,7 +3,6 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrPosition;
-import compiler.ir.model.SourceProvenance;
 import compiler.ir.passes.cleanup.IrJumpThreading;
 import compiler.ir.tools.IrInterpreter;
 import compiler.ir.verify.IrVerifier;
@@ -160,7 +159,7 @@ class JumpThreadingMain {
 		first = b.constInt(42);
 		bridge = b.createBlock();
 		exit = b.createBlock();
-		b.rowsIn(compiler.ir.model.IrBlockId.of(0)).endTry(0, false, IrPosition.of(SourceProvenance.generated("test")));
+		b.rowsIn(compiler.ir.model.IrBlockId.of(0)).endTry(0, false, IrPosition.generated("test"));
 		b.jump(bridge);
 		b.select(bridge);
 		b.jump(exit);

@@ -6,7 +6,6 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
-import compiler.ir.model.SourceProvenance;
 import compiler.ir.passes.nullability.IrStaticNullChecks;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrStageMemos;
@@ -48,7 +47,7 @@ class StaticNullCheckReuseMain {
 		var b = new IrBuilder();
 		var g = new IrValue(100, "g", Obj("Box"));
 		b.rowsIn(compiler.ir.model.IrBlockId.of(0)).plain(IrOpcode.GlobalGet, g, IrSymbol.of(global).id,
-			IrPosition.of(SourceProvenance.generated("test")));
+			IrPosition.generated("test"));
 		var v = b.fieldGet(g, "v", I32);
 		b.returnValue(b.add(v, b.constInt(offset)));
 		return b.finish(name, I32, Ordinary);
@@ -142,9 +141,9 @@ class StaticNullCheckReuseMain {
 			"changing a value to a reference rewrites the functions that read one");
 		var b = new IrBuilder(), dst = new IrValue(100, "dst", Obj("Box")), src = new IrValue(101, "src", Obj("Box"));
 		b.rowsIn(compiler.ir.model.IrBlockId.of(0)).plain(IrOpcode.GlobalGet, dst, IrSymbol.of("S.dst").id,
-			IrPosition.of(SourceProvenance.generated("test")));
+			IrPosition.generated("test"));
 		b.rowsIn(compiler.ir.model.IrBlockId.of(0)).plain(IrOpcode.GlobalGet, src, IrSymbol.of("S.src").id,
-			IrPosition.of(SourceProvenance.generated("test")));
+			IrPosition.generated("test"));
 		b.call(compiler.ir.passes.nullability.IrOptionalFieldStorage.copyName("Box", "v", "Box", "v"), [dst, src],
 			Void);
 		b.returnValue(b.constVoid());

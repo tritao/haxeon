@@ -116,8 +116,8 @@ class GcPhiThrowProbe {
 				after = b.createBlock(),
 				throwBlock = b.createBlock(),
 				diamond = b.createBlock();
-			var where = compiler.ir.model.SourceProvenance.generated("phi-exception");
-			b.rowsIn(b.currentBlock()).beginTry(handler.id, after.id, false, IrPosition.of(where));
+			var where = IrPosition.generated("phi-exception");
+			b.rowsIn(b.currentBlock()).beginTry(handler.id, after.id, false, where);
 			b.jump(split);
 			b.select(split);
 			b.branch(extra, throwBlock, diamond);
@@ -133,10 +133,10 @@ class GcPhiThrowProbe {
 			b.jump(join);
 			b.select(join);
 			var value = b.phi(I32, [{block: yes.id, value: y}, {block: no.id, value: n}]);
-			b.rowsIn(join).endTry(handler.id, false, IrPosition.of(where));
+			b.rowsIn(join).endTry(handler.id, false, where);
 			b.jump(after);
 			b.select(handler);
-			b.rowsIn(handler).plain(IrOpcode.Catch, b.freshValue("caught", Dyn), 0, IrPosition.of(where));
+			b.rowsIn(handler).plain(IrOpcode.Catch, b.freshValue("caught", Dyn), 0, where);
 			b.returnValue(b.constInt(99));
 			b.select(after);
 			b.returnValue(value);

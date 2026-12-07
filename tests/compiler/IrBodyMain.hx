@@ -11,7 +11,6 @@ import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrValueId;
-import compiler.ir.model.SourceProvenance;
 
 /** A row written into a body's selected block at a position. */
 typedef RowWriter = (rows:IrBodyBuilder, at:IrPosition) -> Void;
@@ -31,8 +30,8 @@ class IrBodyMain {
 
 	static function main():Void {
 		var file = new compiler.core.Source.SourceFile("test.hx", "first\nsecond");
-		var user = IrPosition.of(SourceProvenance.user(file.span(0, 5))),
-			other = IrPosition.of(SourceProvenance.user(file.span(6, 12))),
+		var user = IrPosition.ofSpan(file.span(0, 5)),
+			other = IrPosition.ofSpan(file.span(6, 12)),
 			generated = IrPosition.generated("test");
 		var a = value("a", I32),
 			b = value("b", I32),

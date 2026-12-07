@@ -170,13 +170,13 @@ class InlineRequestModelMain {
 			throw 'Wasm scalar closure did not resolve its declared providers: $wasmBoxes/$wasmUnboxes';
 		compiler.ir.verify.IrVerifier.verifyInlineEnumsLowered(wasmResult);
 		// The request comes from a user position, which resolution must keep.
-		var provenance = compiler.ir.model.SourceProvenance.user(new compiler.core.Source.SourceFile("fixture.hx",
+		var requestPosition = compiler.ir.model.IrPosition.ofSpan(new compiler.core.Source.SourceFile("fixture.hx",
 			"x").span(0, 1));
 		var box = new IrBuilder(),
 			value = box.argument("value", Obj(shape.valueObject.name)),
 			boxed = box.freshValue("boxed", Dyn);
 		box.rowsIn(box.currentBlock())
-			.intrinsic(boxed, InlineEnumBox(logical), [value], compiler.ir.model.IrPosition.of(provenance));
+			.intrinsic(boxed, InlineEnumBox(logical), [value], requestPosition);
 		box.returnValue(boxed);
 		var unbox = new IrBuilder(),
 			dynamicValue = unbox.argument("value", Dyn);
@@ -245,7 +245,7 @@ class InlineRequestModelMain {
 				throw "Request resolution lost the function kind";
 		}
 		var resolved = program.functions[0].body;
-		if (resolved.position(resolved.firstRow(0)).toInt() != compiler.ir.model.IrPosition.of(provenance).toInt())
+		if (resolved.position(resolved.firstRow(0)).toInt() != requestPosition.toInt())
 			throw "Request resolution lost instruction provenance";
 		if (originalMain.body.opcode(originalMain.body.firstRow(0)) != compiler.ir.model.IrOpcode.InlineEnumBox)
 			throw "Request resolution mutated the original function";

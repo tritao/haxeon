@@ -1,6 +1,7 @@
 package compiler.ir.model;
 
 import compiler.core.InternalError;
+import compiler.core.Source.SourceSpan;
 import compiler.ir.model.SourceProvenance.SourceLocation;
 import compiler.ir.model.SourceProvenance.SourceOrigin;
 import sys.thread.Mutex;
@@ -25,23 +26,46 @@ abstract IrPosition(Int) {
 	public static inline function ofInt(id:Int):IrPosition
 		return new IrPosition(id);
 
-	/** The position of `provenance`, kept on it once interned. */
-	public static function of(provenance:SourceProvenance):IrPosition {
-		var known = provenance.positionId;
-		if (known >= 0)
-			return new IrPosition(known);
-		var location = provenance.location,
-			flags = switch provenance.origin {
-				case UserSource: 0;
-				case CompilerGenerated(reason): IrPositionTable.GENERATED | IrSymbol.of(reason).id
-					<< IrPositionTable.REASON_SHIFT;
-			};
-		var id = location == null ? IrPositionTable.intern(0, 0, 0, 0, 0, 0, 0,
-			flags) : IrPositionTable.intern(location.anchor,
-			location.start, location.end, location.line, location.column, location.endLine, location.endColumn,
-			flags | IrPositionTable.LOCATED | (location.generatedText ? IrPositionTable.GENERATED_TEXT : 0));
-		provenance.positionId = id;
-		return new IrPosition(id);
+	/**
+	 * The position of `span`, counted from its anchor (`SourceLocation`): a translation of source, or generated for the span's own
+	 * reason when the compiler wrote its text, or for `reason` when given. Read from the span without making an object, as a
+	 * generator interns one for each syntax node it lowers.
+	 */
+	public static function ofSpan(span:SourceSpan, ?reason:String):IrPosition {
+		var file = span.file,
+			index = file.anchorAt(span.start),
+			offset = file.anchorOffset(index),
+			line = file.anchorLine(index),
+			startLine = file.lineAt(span.start),
+			endLine = file.lineAt(span.end),
+			column = file.columnOnLine(span.start, startLine),
+			endColumn = file.columnOnLine(span.end, endLine),
+			spanReason = span.generatedReason;
+		var why = reason != null ? reason : spanReason,
+			anchor = file.anchorId(index),
+			start = span.start - offset,
+			end = span.end - offset;
+		if (anchor < 0 || start < 0 || end < start || startLine < line || column < 1 || endLine < startLine
+			|| endColumn < 1
+			|| endLine == startLine && endColumn < column)
+			throw new InternalError("Invalid source location");
+		var flags = IrPositionTable.LOCATED | (spanReason != null ? IrPositionTable.GENERATED_TEXT : 0)
+			| (why == null ? 0 : IrPositionTable.GENERATED | IrSymbol.of(why).id << IrPositionTable.REASON_SHIFT);
+		return new IrPosition(IrPositionTable.intern(anchor, start, end, startLine - line, column, endLine - line,
+			endColumn, flags));
+	}
+
+	/** A position the compiler made for `reason`: at `anchor` when given, else at no source location. */
+	public static function generatedAt(reason:String, ?anchor:SourceSpan):IrPosition
+		return anchor == null ? generated(reason) : ofSpan(anchor, reason);
+
+	/** Whether this is the position of `span` as `ofSpan` makes it, a translation of source: compared without interning. */
+	public function isAt(span:SourceSpan):Bool {
+		if (field(IrPositionTable.FLAGS) != IrPositionTable.LOCATED || span.generatedReason != null
+			|| end() - start() != span.end - span.start)
+			return false;
+		var file = span.file, index = file.anchorAt(span.start);
+		return anchor() == file.anchorId(index) && start() == span.start - file.anchorOffset(index);
 	}
 
 	/**
@@ -121,12 +145,10 @@ abstract IrPosition(Int) {
 		return located() ? new SourceLocation(anchor(), start(), end(), line(), column(), endLine(), endColumn(),
 			generatedText()) : null;
 
-	/** The position as an object, for a reader of objects (decoding); it knows its id, so encoding it again interns nothing. */
+	/** The position as an object, for a reader of objects. */
 	public function provenance():SourceProvenance {
 		var reason = generatedReason();
-		var made = new SourceProvenance(location(), reason == null ? UserSource : CompilerGenerated(reason));
-		made.positionId = this;
-		return made;
+		return new SourceProvenance(location(), reason == null ? UserSource : CompilerGenerated(reason));
 	}
 }
 

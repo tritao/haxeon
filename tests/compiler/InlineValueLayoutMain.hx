@@ -727,7 +727,7 @@ class InlineValueLayoutMain {
 		for (index in 0...arrays.length) {
 			var length = allocationBuilder.freshValue("$length", I32);
 			allocationBuilder.rowsIn(allocationBuilder.currentBlock()).unary(IrOpcode.ArraySize, length, arrays[index],
-				IrPosition.of(compiler.ir.model.SourceProvenance.generated("wasm-value-array-allocation-test")));
+				IrPosition.generated("wasm-value-array-allocation-test"));
 			lengths.push(length);
 		}
 		var identityCheck = allocationBuilder.createBlock(),
@@ -955,7 +955,7 @@ class InlineValueLayoutMain {
 			Obj("AllocationOwner"));
 		var forwardLength = forwardBuilder.freshValue("$forward-length", I32);
 		forwardBuilder.rowsIn(forwardBuilder.currentBlock()).unary(IrOpcode.ArraySize, forwardLength, originalArray,
-			IrPosition.of(compiler.ir.model.SourceProvenance.generated("wasm-value-array-forward-test")));
+			IrPosition.generated("wasm-value-array-forward-test"));
 		var forwardCheck = forwardBuilder.createBlock(),
 			forwardOwnerCheck = forwardBuilder.createBlock(),
 			forwardSuccess = forwardBuilder.createBlock(),

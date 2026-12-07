@@ -7,7 +7,6 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
-import compiler.ir.model.SourceProvenance;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.verify.IrVerifier;
 
@@ -19,8 +18,7 @@ class AuditVerifierMain {
 				index = builder.constInt(0),
 				value = builder.argument("value", element),
 				out = new IrValue(1000, "out", element),
-				provenance = SourceProvenance.generated("lane-verifier-test");
-			var where = IrPosition.of(provenance);
+				where = IrPosition.generated("lane-verifier-test");
 			switch operation {
 				case "get":
 					builder.rowsIn(builder.currentBlock()).binary(IrOpcode.ArrayGet, out, array, index, where);

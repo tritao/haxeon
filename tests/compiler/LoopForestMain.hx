@@ -5,7 +5,6 @@ import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
-import compiler.ir.model.SourceProvenance;
 
 /** The loops of a body (`IrLoopForest`): nesting, innermost loops and membership. */
 class LoopForestMain {
@@ -33,21 +32,21 @@ class LoopForestMain {
 		b.rowsIn(b.currentBlock()).phi(i, [
 			{block: entry.id, value: zero},
 			{block: latch.id, value: iNext}
-		], IrPosition.of(SourceProvenance.generated("test")));
+		], IrPosition.generated("test"));
 		b.branch(b.less(i, n), inner, exit);
 		b.select(inner);
 		b.rowsIn(b.currentBlock()).phi(j, [
 			{block: outer.id, value: n},
 			{block: innerBody.id, value: jNext}
-		], IrPosition.of(SourceProvenance.generated("test")));
+		], IrPosition.generated("test"));
 		b.branch(b.less(zero, j), innerBody, latch);
 		b.select(innerBody);
 		b.rowsIn(b.currentBlock()).binary(IrOpcode.Sub, jNext, j, b.constInt(2),
-			IrPosition.of(SourceProvenance.generated("test")));
+			IrPosition.generated("test"));
 		b.jump(inner);
 		b.select(latch);
 		b.rowsIn(b.currentBlock()).binary(IrOpcode.Add, iNext, i, b.constInt(1),
-			IrPosition.of(SourceProvenance.generated("test")));
+			IrPosition.generated("test"));
 		b.jump(outer);
 		b.select(exit);
 		b.returnValue(i);
