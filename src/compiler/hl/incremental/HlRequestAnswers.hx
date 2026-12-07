@@ -54,7 +54,7 @@ class HlRequestAnswers {
 			case RefTo(type, _): symbols.internReferenceId(type, keys.typeKey(type));
 			case RuntimeHeader(kind, _): symbols.internRuntimeHeader(kind);
 			case NativeStorage(type, layout, _):
-				var index = symbols.internNativeFieldStorageType(type, layout);
+				var index = symbols.internNarrowStorage(type, layout);
 				index == null ? NONE : index;
 			case GlobalSlot(name, type, _): symbols.internGlobal(name, type);
 			case GlobalByName(name, _): symbols.requireGlobalIndex(name);

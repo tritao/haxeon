@@ -730,7 +730,7 @@ class HlSymbolTable {
 		var constructors:Array<HlEnumConstructor> = [for (constructor in enumDecl.cases)
 			{
 				name: internString(constructor.name),
-				params: [for (param in constructor.params) internRegisterType(param)]
+				params: [for (param in constructor.params) internDeclaredType(param, true)]
 			}];
 		var index = typeIndices.exists(key) ? typeIndices.get(key) : types.length;
 		if (pendingTypes.exists(key)) {
@@ -1051,14 +1051,17 @@ class HlSymbolTable {
 					index;
 				}
 			default:
-				var held = IrTypeTools.valueType(type),
-					nativeStorageType = internNativeFieldStorageType(held, nativeLayout);
-				nativeStorageType == null ? internType(held) : nativeStorageType;
+				var held = IrTypeTools.valueType(type);
+				internNarrowStorage(held, nativeLayout) ?? internType(held);
 		};
 	}
 
-	/** Returns the HashLink type used for native field storage when it is narrower than the IR value type. */
-	public function internNativeFieldStorageType(type:IrType,
+	/**
+	 * The HashLink type of a slot that holds `type` and stores it as `nativeLayout`, when that differs from `type`'s own: a
+	 * narrower width, or a value kind its bits do not say. Every declared slot maps through it: a field by its declared width
+	 * or C layout, a result and an enum payload by their width types (`internDeclaredType`).
+	 */
+	public function internNarrowStorage(type:IrType,
 			nativeLayout:Null<compiler.ir.model.Ir.IrScalarStorage>):Null<Int> {
 		if (nativeLayout == null)
 			return null;
@@ -1080,30 +1083,18 @@ class HlSymbolTable {
 	}
 
 	/**
-	 * The type of an enum payload: a sized integer is held in its compute register (the runtime stores a payload at its
-	 * register's size), and a `UInt32` or `UInt64` one is flavored unsigned so reflection boxes the value its bits hold.
+	 * The type of a function's result or, `registerWide`, an enum payload declared as `declared`. A result is declared at its
+	 * width, so a dynamic call or a closure called through `Dynamic` boxes it at its width (ADR 0024 decision 5); the function
+	 * returns its compute register, and a call stores the result by its destination's type. The runtime stores a payload at
+	 * its register's size, so only the value kind of a `UInt32` or `UInt64` one is named, for reflection to box its bits as
+	 * the value they hold.
 	 */
-	function internRegisterType(type:IrType):Int
-		return switch type {
-			case U32: internStorageType("u32", HlTypeDef.Flavored(HlType.I32, HlValueKind.Unsigned));
-			case U64: internStorageType("u64", HlTypeDef.Flavored(HlType.I64, HlValueKind.Unsigned));
-			case I8 | U8 | I16 | U16: internType(IrTypeTools.valueType(type));
-			default: internType(type);
-		};
-
-	/**
-	 * The type of a function's result: a sized integer is declared at its width, so a dynamic call or a closure called through
-	 * `Dynamic` boxes it at its width (ADR 0024 decision 5). The function returns its compute register, and a call stores the
-	 * result by its destination's type, so a caller holds the whole value.
-	 */
-	function internResultType(result:IrType):Int
-		return switch result {
-			case I8: internStorageType("i8", HlTypeDef.Flavored(HlType.Ui8, HlValueKind.Signed));
-			case U8: internStorageType("ui8", HlTypeDef.Simple(HlType.Ui8));
-			case I16: internStorageType("i16", HlTypeDef.Flavored(HlType.Ui16, HlValueKind.Signed));
-			case U16: internStorageType("ui16", HlTypeDef.Simple(HlType.Ui16));
-			default: internRegisterType(result);
-		};
+	function internDeclaredType(declared:IrType, registerWide:Bool):Int {
+		var held = IrTypeTools.valueType(declared), storage = compiler.ir.model.IrFieldStorage.ofType(declared);
+		if (registerWide && storage != null && storage.size < (held.match(I64) ? 8 : 4))
+			storage = null;
+		return internNarrowStorage(held, storage) ?? internType(held);
+	}
 
 	function internStorageType(key:String, type:HlTypeDef):Int {
 		var typeKey = 'native-storage:$key';
@@ -1259,7 +1250,7 @@ class HlSymbolTable {
 
 	function internFunctionByKey(arguments:Array<IrType>, result:IrType, key:String):Int {
 		var args = [for (a in arguments) internType(a)],
-			ret = internResultType(result),
+			ret = internDeclaredType(result, false),
 			index = types.length;
 		types.push(Function(args, ret));
 		typeIndices.set(key, index);

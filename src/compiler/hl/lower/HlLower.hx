@@ -1,5 +1,6 @@
 package compiler.hl.lower;
 
+import compiler.ir.model.IrTypeTools;
 import compiler.core.PeakProbe;
 import compiler.core.InternalError;
 import compiler.hl.incremental.HlSymbolRequest.HlRuntimeHeader;
@@ -1925,7 +1926,7 @@ class HlLower {
 				if (local != null) {
 					for (field in local.declarations) {
 						var target:Int = cast local.fields.get(field.name);
-						switch field.type {
+						switch IrTypeTools.valueType(field.type) {
 							case Bool: instructions.push(HlInstruction.LoadBool(target, false));
 							case I32, I64: instructions.push(HlInstruction.LoadInt(target, internInt(0)));
 							case F32, F64: instructions.push(HlInstruction.LoadFloat(target, internFloat(0.0)));
@@ -3217,7 +3218,7 @@ class HlLower {
 		return layout != null && layout.size < (type.match(I64) ? 8 : 4);
 
 	function internNativeStorage(type:IrType, layout:Null<compiler.ir.model.Ir.IrScalarStorage>):Null<Int> {
-		var index = symbols.internNativeFieldStorageType(type, layout);
+		var index = symbols.internNarrowStorage(type, layout);
 		if (recordedKeys != null && layout != null)
 			record(NativeStorage(type, layout, index));
 		return index;

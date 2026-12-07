@@ -242,16 +242,19 @@ class WasmLayout {
 				}
 				offset += shape.size;
 			} else for (part in physical) {
-				var held = IrTypeTools.valueType(part.type);
-				offset = align(offset, alignmentOf(held));
+				// A field takes the bytes its declared width stores, as an inline value's slot does; a payload is held whole.
+				var held = IrTypeTools.valueType(part.type),
+					storage = compiler.ir.model.IrFieldStorage.scalar(part.type, part.nativeLayout),
+					size = storage == null ? sizeOf(held) : storage.size;
+				offset = align(offset, storage == null ? alignmentOf(held) : size);
 				fields.push({
 					name: part.name,
 					offset: offset,
 					type: held,
 					nativeLayout: null,
-					scalarStorage: compiler.ir.model.IrFieldStorage.scalar(part.type, part.nativeLayout)
+					scalarStorage: storage
 				});
-				offset += sizeOf(held);
+				offset += size;
 			}
 		}
 		var result:WasmObjectLayout = {

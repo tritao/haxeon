@@ -2819,6 +2819,25 @@ class IrGenerator {
 				}, expression.type)): wrapNarrow(lowerExpression(new TypedExpression(TCast(value), TInt,
 					expression.span), builder, localTypes),
 					expression.type, builder);
+			// A cast into a C long narrower than its I64 converts to an Int64 and wraps it at the ABI's width.
+			case TCast(value) if ((switch expression.type {
+				case TNativeScalar(name): cLongBits(name) == 32;
+				default: false;
+			}) && !TypeRelations.equals(value.type, expression.type))
+				: wrapNarrow(lowerExpression(new TypedExpression(TCast(value), TInt64, expression.span), builder,
+				localTypes),
+				expression.type, builder);
+			// A non-null value cast into a `Null` C long goes through the C long, so it wraps there.
+			case TCast(value) if ((switch expression.type {
+				case TNullable(TNativeScalar(name)): cLongBits(name) == 32;
+				default: false;
+			}) && !value.type.match(TNullable(_))): var element = switch expression.type {
+				case TNullable(inner): inner;
+				default: expression.type;
+			};
+			abiBoundaryCast(builder,
+				lowerExpression(new TypedExpression(TCast(value), element, expression.span), builder, localTypes),
+				lowerType(expression.type));
 			// A sized value cast to Dynamic boxes from its width, as an implicit conversion does.
 			case TCast(value) if (lowerType(expression.type).match(Dyn) && boxesByWidth(value.type)):
 				boxTyped(value.type, lowerExpression(value, builder, localTypes), builder, localTypes);
@@ -4922,8 +4941,30 @@ class IrGenerator {
 				builder.constInt(16));
 			case TNativeScalar("u8"): builder.bitAnd(value, builder.constInt(0xff));
 			case TNativeScalar("u16"): builder.bitAnd(value, builder.constInt(0xffff));
+			case TNativeScalar(name) if (cLongBits(name) == 32):
+				var shifted = builder.shiftLeft(value, builder.constInt(32));
+				name == "c_long" ? builder.shiftRight(shifted,
+					builder.constInt(32)) : builder.unsignedShiftRight(shifted,
+					builder.constInt(32));
 			default: value;
 		};
+
+	/**
+	 * The bits of a C type held in an I64 (`c_long`, `c_ulong`, `c_size`) on the program's native ABI, 0 for any other type.
+	 * Where they are 32, a value of the type is wrapped to them, as a narrow integer's is to its width: a C record would store
+	 * no more, and the value is the same in a local, a field and a C call.
+	 */
+	function cLongBits(name:String):Int {
+		if ((name != "c_long" && name != "c_ulong" && name != "c_size") || facts.nativeAbiTarget == "")
+			return 0;
+		var abi = nativeAbi;
+		if (abi == null)
+			nativeAbi = abi = compiler.ffi.HxiAbi.forTarget(facts.nativeAbiTarget);
+		return name == "c_size" ? abi.pointerBits : abi.longBits;
+	}
+
+	/** The program's native ABI, made the first time a C long asks for it. */
+	var nativeAbi:Null<compiler.ffi.HxiAbi> = null;
 
 	function incrementOne(type:CompilerType, builder:IrLocalsBuilder):IrValue
 		return switch type {

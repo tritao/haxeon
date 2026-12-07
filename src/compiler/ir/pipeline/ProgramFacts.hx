@@ -39,11 +39,15 @@ class ProgramFacts {
 	public var observableStateOwners:Map<String, String> = [];
 	public var observableFieldBits:Map<String, Map<String, Int>> = [];
 
+	/** The native ABI the program's C types take their widths from (`HxiAbi.forTarget`); "" for none. */
+	public var nativeAbiTarget = "";
+
 	/** Derived on every build, like the binding it replaces; keeping it on the identity of the typed program is the compiler-architecture M4 item. */
 	public static function of(typed:TypedProgram):ProgramFacts {
 		var facts = new ProgramFacts();
 		facts.bindEnumConstructors(typed.enums);
 		facts.bindClasses(typed.classes, typed.interfaces, typed.genericOwnerAliases);
+		facts.nativeAbiTarget = typed.nativeAbiTarget;
 		return facts;
 	}
 
@@ -113,6 +117,7 @@ class ProgramFacts {
 		});
 		section("typedInterfaceContracts", [for (key in typedInterfaceContracts.keys()) key],
 			key -> Std.string(typedInterfaceContracts.get(key)));
+		out.add("nativeAbiTarget{" + nativeAbiTarget + "}");
 		out.add("target{" + profile.key() + "}");
 		return out.toString();
 	}
@@ -124,6 +129,8 @@ class ProgramFacts {
 	public function difference(other:ProgramFacts):Null<String> {
 		if (other == this)
 			return null;
+		if (nativeAbiTarget != other.nativeAbiTarget)
+			return "nativeAbiTarget";
 		if (!sameCounts(enumConstructorCounts, other.enumConstructorCounts))
 			return "enumConstructorCounts";
 		if (!sameFlags(enumEquatableTypes, other.enumEquatableTypes))

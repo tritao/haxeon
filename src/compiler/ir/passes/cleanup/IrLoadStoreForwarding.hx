@@ -1,5 +1,6 @@
 package compiler.ir.passes.cleanup;
 
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrPassScratch.IrValueMarks;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFieldStorage;
@@ -48,7 +49,7 @@ class IrLoadStoreForwarding {
 					var native = IrFieldStorage.scalar(entry.type, entry.nativeLayout);
 					if (native == null)
 						return false;
-					return switch entry.type {
+					return switch IrTypeTools.valueType(entry.type) {
 						case I32: native.size > 0 && native.size < 4;
 						case I64: native.size > 0 && native.size < 8;
 						default: false;

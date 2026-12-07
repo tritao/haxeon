@@ -466,11 +466,12 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	}
 
 	static function appendFieldNarrowing(body:Array<WasmInstruction>, field:IrObjectField):Void {
-		var native = compiler.ir.model.IrFieldStorage.scalar(field.type, field.nativeLayout);
-		if (field.type.match(F32))
+		var native = compiler.ir.model.IrFieldStorage.scalar(field.type, field.nativeLayout),
+			held = IrTypeTools.valueType(field.type);
+		if (held.match(F32))
 			return; // A Float32 is already at its storage width.
 		if (native != null) {
-			var bits = switch field.type {
+			var bits = switch held {
 				case I32: 32;
 				case I64: 64;
 				default: 0;
@@ -550,13 +551,13 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			offset = allocateLocal(I32),
 			body:Array<WasmInstruction> = objectPayloadLocation(objectName, objectLocal, native.offset, data, offset);
 		var load:Array<WasmInstruction>;
-		if ((switch (field.type) {
+		if ((switch (IrTypeTools.valueType(field.type)) {
 			case I32, EnumTag(_): true;
 			default: false;
-		}) || (switch (field.type) {
+		}) || (switch (IrTypeTools.valueType(field.type)) {
 			case Bool: true;
 			default: false;
-		}) || (switch (field.type) {
+		}) || (switch (IrTypeTools.valueType(field.type)) {
 			case RawPtr: true;
 			default: false;
 		})) {
@@ -564,7 +565,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				load = loadBytesI32(data, offset, native.size, native.signed);
 			else
 				throw new InternalError('Unsupported flat Wasm GC field storage ${native.size} bytes for ${Std.string(field.type)}');
-		} else if ((switch (field.type) {
+		} else if ((switch (IrTypeTools.valueType(field.type)) {
 			case I64: true;
 			default: false;
 		})) {
@@ -575,12 +576,12 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				load = loadBytesI64(data, offset, 8, false);
 			else
 				throw new InternalError('Unsupported flat Wasm GC field storage ${native.size} bytes for ${Std.string(field.type)}');
-		} else if ((switch (field.type) {
+		} else if ((switch (IrTypeTools.valueType(field.type)) {
 			case F32: true;
 			default: false;
 		}) && native.size == 4)
 			load = loadBytesI32(data, offset, 4, false).concat([F32ReinterpretI32]);
-		else if ((switch (field.type) {
+		else if ((switch (IrTypeTools.valueType(field.type)) {
 			case F64: true;
 			default: false;
 		}) && native.size == 8)
@@ -605,30 +606,30 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			})),
 			baseOffset = allocateLocal(I32),
 			body:Array<WasmInstruction> = [];
-		if ((switch (field.type) {
+		if ((switch (IrTypeTools.valueType(field.type)) {
 			case F32: true;
 			default: false;
 		}) && native.size == 4)
 			body = [LocalGet(valueLocal), I32ReinterpretF32, LocalSet(bits)];
-		else if (field.type.match(F64) && native.size == 8)
+		else if (IrTypeTools.valueType(field.type).match(F64) && native.size == 8)
 			body = [LocalGet(valueLocal), I64ReinterpretF64, LocalSet(bits)];
-		else if ((switch (field.type) {
+		else if ((switch (IrTypeTools.valueType(field.type)) {
 			case I64: true;
 			default: false;
 		}) && native.size == 4)
 			body = [LocalGet(valueLocal), I32WrapI64, LocalSet(bits)];
-		else if ((switch (field.type) {
+		else if ((switch (IrTypeTools.valueType(field.type)) {
 			case I64: true;
 			default: false;
 		}) && native.size == 8)
 			body = [LocalGet(valueLocal), LocalSet(bits)];
-		else if (((switch (field.type) {
+		else if (((switch (IrTypeTools.valueType(field.type)) {
 			case I32, EnumTag(_): true;
 			default: false;
-		}) || (switch (field.type) {
+		}) || (switch (IrTypeTools.valueType(field.type)) {
 			case Bool: true;
 			default: false;
-		}) || (switch (field.type) {
+		}) || (switch (IrTypeTools.valueType(field.type)) {
 			case RawPtr: true;
 			default: false;
 		})) && (native.size == 1 || native.size == 2 || native.size == 4))
