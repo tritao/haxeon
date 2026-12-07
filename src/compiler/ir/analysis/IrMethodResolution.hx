@@ -7,15 +7,14 @@ import compiler.ir.model.Ir.IrObject;
  *
  * The passes that resolve a call on a class receiver (the optional-scalar flow, the scalar call ABI, the inliner) each used to walk
  * the base chain and the subclasses through string maps on every call, one of them without remembering the answer. This holds the
- * answers: each class's methods with its bases resolved, its direct subclasses, and for a (class, method) pair whether every class
- * that extends it runs the same function. A table is kept on the index of the objects it answers for while they are the same
- * (`IrProgramIndex`), whose maps it reads, kept on it.
+ * answers: each class's direct subclasses, and for a (class, method) pair whether every class that extends it runs the same
+ * function. A method is found up the base chain in each class's own list (`find`), with no table of what a class inherits. A
+ * table is kept on the index of the objects it answers for while they are the same (`IrProgramIndex`), whose maps it reads.
  */
 @:nullSafety(Strict)
 class IrMethodResolution {
 	final objects:Map<String, IrObject>;
 	final children:Map<String, Array<String>>;
-	final tables:Map<String, Map<String, String>> = [];
 	final uniform:Map<String, Map<String, String>> = [];
 	final subtree:Map<String, Array<String>> = [];
 
@@ -47,11 +46,17 @@ class IrMethodResolution {
 
 	/** The function `typeName` runs for `method`, looking through its bases; null when there is none or the class is unknown. */
 	public function find(typeName:String, method:String):Null<String> {
-		var table = methodsOf(typeName, 0);
-		if (table == null)
-			return null;
-		var found = table.get(method);
-		return found == null ? null : found;
+		// Up the base chain, each class's own methods: the first entry of a name in a class wins, as the walks this replaced took the
+		// first match. Nothing is copied, so asking about a class costs no table of what it inherits.
+		var object = objects.get(typeName), depth = 0;
+		while (object != null && depth++ <= 256) {
+			for (entry in object.methods)
+				if (entry.name == method)
+					return entry.functionName.name;
+			var base = object.base;
+			object = base == null ? null : objects.get(Std.string(base));
+		}
+		return null;
 	}
 
 	/**
@@ -59,6 +64,10 @@ class IrMethodResolution {
 	 * Answered for a class by its direct subclasses' answers, so each pair is worked out once.
 	 */
 	public function uniqueImplementation(typeName:String, method:String):Null<String> {
+		// A class nothing extends runs what it finds: no memo, which a run asking about every leaf class would fill.
+		var direct = children.get(typeName);
+		if (direct == null || direct.length == 0)
+			return find(typeName, method);
 		var memo = uniform.get(typeName);
 		if (memo == null) {
 			memo = [];
@@ -68,15 +77,12 @@ class IrMethodResolution {
 		if (known != null)
 			return known == NONE ? null : known;
 		var target = find(typeName, method);
-		if (target != null) {
-			var direct = children.get(typeName);
-			if (direct != null)
-				for (child in direct)
-					if (uniqueImplementation(child, method) != target) {
-						target = null;
-						break;
-					}
-		}
+		if (target != null)
+			for (child in direct)
+				if (uniqueImplementation(child, method) != target) {
+					target = null;
+					break;
+				}
 		memo.set(method, target == null ? NONE : target);
 		return target;
 	}
@@ -103,30 +109,5 @@ class IrMethodResolution {
 			subtree.set(typeName, result);
 		}
 		return result;
-	}
-
-	function methodsOf(typeName:String, depth:Int):Null<Map<String, String>> {
-		var table = tables.get(typeName);
-		if (table != null)
-			return table;
-		var object = objects.get(typeName);
-		if (object == null || depth > 256)
-			return null;
-		table = [];
-		if (object.base != null) {
-			var inherited = methodsOf(Std.string(object.base), depth + 1);
-			if (inherited != null)
-				for (name => target in inherited)
-					table.set(name, target);
-		}
-		// The first entry of a name wins, as the walks this replaces took the first match in a class's list.
-		var own:Map<String, Bool> = [];
-		for (entry in object.methods)
-			if (!own.exists(entry.name)) {
-				own.set(entry.name, true);
-				table.set(entry.name, entry.functionName.name);
-			}
-		tables.set(typeName, table);
-		return table;
 	}
 }

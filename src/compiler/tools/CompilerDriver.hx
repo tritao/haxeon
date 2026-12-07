@@ -333,7 +333,7 @@ class CompilerDriver {
 		if (passes) {
 			report("ir passes (ms/MB/k objects): "
 				+ [for (entry in result.metrics.irPassCosts) entry.name + "=" + Math.round(entry.milliseconds) + "/"
-				+ Math.round(entry.bytes / 1048576.0) + "/"
+				+ Math.round(entry.bytes / 104857.6) / 10 + "/"
 				+ Math.round(entry.count / 1000.0)].join(" "));
 			report("ir pass functions (read/made/dropped): "
 				+ [for (entry in result.metrics.irPassCosts) entry.name + "=" + entry.read + "/" + entry.made + "/"
