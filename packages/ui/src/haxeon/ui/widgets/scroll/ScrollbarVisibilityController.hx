@@ -170,9 +170,11 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	/** Reveals from the current opacity; repeated activity never restarts the fade. */
 	public function reveal():Void {
 		if (!available || policy == ScrollbarVisibility.Hidden) return;
+		var restartingWait = delaySeconds() > 0.0;
 		targetOpacity = 1.0;
 		idleRemaining = IdleSeconds;
 		if (reducedMotion || policy == ScrollbarVisibility.Always) setOpacity(1.0);
+		if (restartingWait && scheduler != null) scheduler.remove(this);
 		updateAnimation();
 	}
 

@@ -698,8 +698,22 @@ class TextEditorLayout implements Disposable {
 				// break's leading edge instead.
 				if (b == row.end && (endCaret.y - startCaret.y).abs() > 0.5) {
 					var before = record.layout.previousGrapheme(b);
-					if (before <= a)
+					if (before <= a) {
+						if (startCaret.direction == haxeon.ui.TextStyle.TextDirection.Rtl)
+							return null;
+						// A decoration covering only the row's line break has no text before it: emit a compact marker
+						// at the break's leading edge (matching native selection line-break markers) so EOL diagnostics show.
+						var startTopX = startCaret.x + startCaret.ascender * startCaret.slope;
+						var startBottomX = startCaret.x + startCaret.descender * startCaret.slope;
+						var left = startTopX.min(startBottomX);
+						var right = startTopX.max(startBottomX) + (textStyle.fontSize * 0.25).max(1.0);
+						var top = startCaret.y + startCaret.ascender;
+						var bottom = startCaret.y + startCaret.descender;
+						if (left.isFinite() && top.isFinite() && right.isFinite() && bottom.isFinite() && right > left
+							&& bottom > top)
+							result.push(new Rect(left, top + record.y, right - left, bottom - top));
 						continue;
+					}
 					endCaret = record.layout.caretAt(before, 0);
 				}
 				if (startCaret.direction == haxeon.ui.TextStyle.TextDirection.Rtl

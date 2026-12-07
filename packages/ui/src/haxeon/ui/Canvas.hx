@@ -135,6 +135,12 @@ class Canvas {
 		commands.paint(paint);
 	}
 
+	/** Transfers disposal of `resource` to the end of this canvas update, after the display list retains it. */
+	internal function deferDispose(resource:NativeKitUIResource):Void {
+		if (resource != null && !resource.isDisposed())
+			transientResources.push(resource);
+	}
+
 	/** How later drawing combines with what is under it. */
 	public function setComposite(mode:CompositeMode):Void {
 		state.composite = mode;

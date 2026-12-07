@@ -146,9 +146,15 @@ internal class UiHostRuntime implements Disposable {
 		var allocatedAt = AllocationProbe.now(), allocationsAt = AllocationProbe.allocations();
 		try {
 			callbackDepth++;
-			// Include a whole animation wait when the frame ends it.
-			var animationWait = application.context().animationWaitSeconds();
+			var appAnimations = application.context().animations;
+			// Include a whole animation wait only when the frame ends one that was already waiting before this frame.
+			var animationWait = appAnimations.settledWaitSeconds();
 			var delta = frameState.nextDelta(timeSeconds, animationWait >= 0.0 ? animationWait + 0.1 : 0.1);
+			appAnimations.deferFreshAnimations = true;
+			defer {
+				appAnimations.deferFreshAnimations = false;
+				appAnimations.settleFresh();
+			}
 			frame.configure(frameState.layoutWidth, frameState.layoutHeight, framebufferWidth, framebufferHeight,
 				frameState.renderScale, delta);
 			var custom:Null<UiFrameApplication> = acquired != null && (application is UiFrameApplication)

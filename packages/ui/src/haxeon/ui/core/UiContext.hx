@@ -36,6 +36,7 @@ import std.time.Instant;
 import haxeon.ui.core.Command;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
+import haxeon.ui.widgets.text.TextDecoration.WavyUnderlines;
 
 /** Owns the frame-local render tree and the Haxe-side UI subsystems. */
 class UiContext implements Disposable {
@@ -1525,6 +1526,7 @@ class UiContext implements Disposable {
 		events.setHitTestProvider(null);
 		submitted = new SubmittedTree();
 		session.dispose();
+		WavyUnderlines.dispose();
 		clipboard.dispose();
 		textInput.dispose();
 		gestures.cancelAll();

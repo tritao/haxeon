@@ -349,6 +349,7 @@ class TooltipHoverDelay implements DelayedAnimation implements Disposable {
 		pending = true;
 		remaining = durationSeconds;
 		changed(false);
+		scheduler.remove(this);
 		scheduler.track(this);
 	}
 
@@ -415,10 +416,12 @@ class TooltipHoverGroup implements Animation implements Disposable {
 	public function enter(key:String):Void {
 		hovered = key;
 		if (visible != null || delaySeconds <= 0) {
+			remaining = 0;
 			scheduler.remove(wait);
 			show(key);
 		} else {
 			remaining = delaySeconds;
+			scheduler.remove(wait);
 			scheduler.track(wait);
 		}
 	}
@@ -427,9 +430,12 @@ class TooltipHoverGroup implements Animation implements Disposable {
 	public function leave(key:String):Void {
 		if (hovered != key) return;
 		hovered = null;
-		if (visible == null) scheduler.remove(wait);
-		else {
+		if (visible == null) {
+			remaining = 0;
+			scheduler.remove(wait);
+		} else {
 			remaining = 0.4;
+			scheduler.remove(wait);
 			scheduler.track(wait);
 		}
 	}
@@ -437,6 +443,7 @@ class TooltipHoverGroup implements Animation implements Disposable {
 	/** Hides the group's tooltips and resets the delay. */
 	public function cancel():Void {
 		hovered = null;
+		remaining = 0;
 		scheduler.remove(wait);
 		show(null);
 	}

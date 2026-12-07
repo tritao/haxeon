@@ -19,6 +19,13 @@ class AnimationScheduler {
 	/** Whether `track` skipped a frame request while `hostReadsWaitAfterFrame` was set; the host clears it. */
 	internal var skippedFrameRequest = false;
 
+	/**
+	 * Set by a host (`UiHostRuntime`) while advancing a frame whose delta covers wall time since the previous frame.
+	 * Animations tracked after that previous frame ended receive 0 on this frame so idle time before registration is
+	 * not subtracted from their delay or progress; direct `advance(dt)` callers leave this false.
+	 */
+	internal var deferFreshAnimations = false;
+
 	internal function new() {
 		active = [];
 		onFrameRequested = null;
@@ -66,10 +73,13 @@ class AnimationScheduler {
 		if (!finite(deltaSeconds) || deltaSeconds < 0.0)
 			throw "Animation time must be finite and non-negative";
 		if (active.length == 0) return;
+		var deferFresh = deferFreshAnimations;
 		var current = active.copy();
 		for (handle in current) {
 			if (active.indexOf(handle) < 0) continue;
-			if (!handle.advance(deltaSeconds)) removeHandle(handle);
+			var step = deferFresh && handle.fresh ? 0.0 : deltaSeconds;
+			handle.fresh = false;
+			if (!handle.advance(step)) removeHandle(handle);
 		}
 		if (needsFrame)
 			requestFrame();
@@ -113,6 +123,30 @@ class AnimationScheduler {
 		return earliest;
 	}
 
+	/**
+	 * Seconds until the earliest deadline among animations already active before this frame, or -1 when none were
+	 * active or one of them needed continuous frames.
+	 */
+	internal function settledWaitSeconds():Float {
+		var earliest = -1.0;
+		for (handle in active) {
+			if (handle.fresh)
+				continue;
+			var delay = handle.delaySeconds();
+			if (delay <= 0.0)
+				return -1.0;
+			if (earliest < 0.0 || delay < earliest)
+				earliest = delay;
+		}
+		return earliest;
+	}
+
+	/** Marks every active animation as alive as of the current host frame timestamp. */
+	internal function settleFresh():Void {
+		for (handle in active)
+			handle.fresh = false;
+	}
+
 	function requestFrame():Void {
 		if (onFrameRequested != null)
 			onFrameRequested();
@@ -131,10 +165,14 @@ class AnimationHandle {
 	public var active(default, null):Bool;
 
 	@:allow(haxeon.ui.animation.AnimationScheduler)
+	var fresh:Bool;
+
+	@:allow(haxeon.ui.animation.AnimationScheduler)
 	private function new(scheduler:AnimationScheduler, animation:Animation) {
 		this.scheduler = scheduler;
 		this.animation = animation;
 		active = true;
+		fresh = true;
 	}
 
 	/** Removes this animation from its scheduler. Repeated cancellation is safe. */
