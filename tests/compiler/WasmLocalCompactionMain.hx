@@ -69,7 +69,18 @@ class WasmLocalCompactionMain {
 				LocalGet(2), LocalGet(1), I32Sub, LocalSet(3),
 				LocalGet(1), LocalGet(3), I32Add, Return
 			],
-			across = compactBody(acrossBody, locals, 1);
+			across = compactBody(acrossBody, locals, 1),
+			// Local 1 is read with another value above it, so its constant product moves down to the read. Local 2 reads
+			// the parameter, which is written before local 2's read, so it stays.
+			sinkBody:Array<WasmInstruction> = [
+				I32Const(6), I32Const(7), I32Mul, LocalSet(1),
+				LocalGet(0), I32Const(7), I32Add, LocalSet(2),
+				LocalGet(0), I32Const(100), I32Add, LocalSet(0),
+				LocalGet(0), LocalGet(1), I32Sub, LocalGet(2), I32Add, Return
+			],
+			sink = compactBody(sinkBody, locals, 1);
+		if (sink.locals.length != 1)
+			throw 'Expected one computation sunk to its read and one kept: ${sink.body}';
 		if (across.locals.length != 2)
 			throw 'Expected one local forwarded and one kept: ${across.body}';
 		module.addFunction(new WasmFunction("main", mainType, compact.locals, compact.body));
@@ -85,6 +96,8 @@ class WasmLocalCompactionMain {
 		module.addFunction(new WasmFunction("across", mainType, across.locals, across.body));
 		module.exports.push({name: "reference", functionIndex: 4});
 		module.exports.push({name: "across", functionIndex: 5});
+		module.addFunction(new WasmFunction("sink", mainType, sink.locals, sink.body));
+		module.exports.push({name: "sink", functionIndex: 6});
 		var root = Sys.getEnv("TMPDIR");
 		if (root == null || root == "")
 			throw "TMPDIR is required";
@@ -98,7 +111,7 @@ class WasmLocalCompactionMain {
 		try {
 			sys.io.File.saveBytes(path, WasmEncoder.encode(module));
 			var js =
-				'let e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;for(let x of [-7,0,4])if(e.main(x)!==(x+5)*2)throw Error("local value changed");if(e.exception()!==26||e.pair(20,3)!==21||e.reference()!==1)throw Error("local changed across exception, parameters or reference");for(let x of [-2,0,5])if(e.across(x)!==x*3)throw Error("value kept on the stack changed: "+e.across(x));let trapped=false;try{e.trap()}catch(e){if(e instanceof WebAssembly.RuntimeError)trapped=true;else throw e}if(!trapped)throw Error("trap removed")';
+				'let e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;for(let x of [-7,0,4])if(e.main(x)!==(x+5)*2)throw Error("local value changed");if(e.exception()!==26||e.pair(20,3)!==21||e.reference()!==1)throw Error("local changed across exception, parameters or reference");for(let x of [-2,0,5])if(e.across(x)!==x*3)throw Error("value kept on the stack changed: "+e.across(x));for(let x of [-3,0,9])if(e.sink(x)!==2*x+65)throw Error("sunk value changed: "+e.sink(x));let trapped=false;try{e.trap()}catch(e){if(e instanceof WebAssembly.RuntimeError)trapped=true;else throw e}if(!trapped)throw Error("trap removed")';
 			if (Sys.command("node", ["-e", js, path]) != 0)
 				throw "Compacted Wasm changed behavior";
 		} catch (error:Dynamic) {

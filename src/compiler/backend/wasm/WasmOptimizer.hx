@@ -10,6 +10,9 @@ class WasmOptimizer {
 	/** How far past a local's write `forward` looks for its one read. */
 	static inline final FORWARD_WINDOW = 256;
 
+	/** The most instructions of one computation `sinkToRead` moves. */
+	static inline final SINK_LIMIT = 32;
+
 	/**
 	 * Lowering gives every value a local, so most locals carry a value from where it is computed to its one use. This
 	 * keeps such a value on the operand stack instead, and drops the slots no instruction uses any more:
@@ -18,6 +21,9 @@ class WasmOptimizer {
 	 *   and never reach below it, loses both: the value stays where it was computed, under what they push and pop. It is
 	 *   computed at the same point as before, so their side effects keep their order. Only straight-line instructions
 	 *   whose operands are known qualify (`stackEffect`); a call's come from `functionType`.
+	 * - otherwise, when the value's computation has no side effect and cannot trap, it moves down to the read, as
+	 *   LLVM's WebAssembly register stackifier sinks a definition to its use, unless something on the way writes a
+	 *   local it reads (`sinkToRead`);
 	 * - a write read only by the next instruction becomes a `local.tee`;
 	 * - a write never read becomes a `drop`, so a computation that can trap still runs, and a constant or a read
 	 *   followed by a `drop` goes away.
@@ -81,7 +87,10 @@ class WasmOptimizer {
 					writes.set(index, (writes.get(index) ?? 0) + 1);
 				default:
 			}
-		var result = body.copy(), removed = [for (_ in 0...body.length) false], changed = false;
+		var result = body.copy(),
+			removed = [for (_ in 0...body.length) false],
+			changed = false,
+			moved:Map<Int, Array<WasmInstruction>> = [];
 		// A rewrite leaves the instructions up to here alone for the rest of this round, so no later one moves a value
 		// across a range an earlier one counted on.
 		var settled = -1;
@@ -100,6 +109,15 @@ class WasmOptimizer {
 							removed[index] = removed[read] = true;
 							settled = read;
 							changed = true;
+						} else {
+							var sunk = sinkToRead(body, index, local, settled, functionType);
+							if (sunk != null) {
+								for (position in sunk.start...index + 1)
+									removed[position] = true;
+								moved.set(sunk.read, body.slice(sunk.start, index));
+								settled = sunk.read;
+								changed = true;
+							}
 						}
 					} else if (index + 1 < body.length && reads(body[index + 1], local)) {
 						result[index] = LocalTee(local);
@@ -114,7 +132,13 @@ class WasmOptimizer {
 			}
 		}
 		var next:Array<WasmInstruction> = [];
-		for (index in 0...result.length)
+		for (index in 0...result.length) {
+			var tree = moved.get(index);
+			if (tree != null) {
+				for (instruction in tree)
+					next.push(instruction);
+				continue;
+			}
 			if (!removed[index]) {
 				var instruction = result[index];
 				if (instruction.match(Drop) && next.length > 0 && pureProducer(next[next.length - 1])) {
@@ -124,6 +148,7 @@ class WasmOptimizer {
 				}
 				next.push(instruction);
 			}
+		}
 		return changed ? next : null;
 	}
 
@@ -148,6 +173,65 @@ class WasmOptimizer {
 		}
 		return -1;
 	}
+
+	/**
+	 * Where the value a write at `write` stores is computed, from `start`, and where its one read is, when that
+	 * computation can move down to the read instead: it has no side effect and cannot trap, it starts after `settled`,
+	 * and nothing on the way writes a local it reads. Null otherwise.
+	 */
+	static function sinkToRead(body:Array<WasmInstruction>, write:Int, local:Int, settled:Int,
+			functionType:Int->WasmFunctionType):Null<{
+				start:Int,
+				read:Int
+			}> {
+		var needed = 1, start = write, inputs:Map<Int, Bool> = [];
+		while (needed > 0) {
+			start--;
+			if (start <= settled || write - start > SINK_LIMIT)
+				return null;
+			var instruction = body[start];
+			if (!movable(instruction))
+				return null;
+			switch instruction {
+				case LocalGet(index):
+					inputs.set(index, true);
+				default:
+			}
+			var effect = stackEffect(instruction, functionType), pushes = effect & 0xff;
+			if (pushes > needed)
+				return null;
+			needed += (effect >> 8) - pushes;
+		}
+		var end = Std.int(Math.min(body.length, write + 1 + FORWARD_WINDOW));
+		for (index in write + 1...end) {
+			var instruction = body[index];
+			if (reads(instruction, local))
+				return {start: start, read: index};
+			if (stackEffect(instruction, functionType) < 0)
+				return null;
+			switch instruction {
+				case LocalSet(written) | LocalTee(written) if (inputs.exists(written)):
+					return null;
+				default:
+			}
+		}
+		return null;
+	}
+
+	/** An instruction that reads only locals and its operands, and cannot trap. */
+	static function movable(instruction:WasmInstruction):Bool
+		return switch instruction {
+			case LocalGet(_) | I32Const(_) | I64Const(_) | F32Const(_) | F64Const(_) | RefNull(_) | I32Add | I32Sub
+				| I32Mul | I32And | I32Xor | I32Or | I32Shl | I32ShrS | I32ShrU | I32Eqz | I32Eq | I32LtS | I32LeS
+				| I32LtU | I32LeU | I64Add | I64Sub | I64Mul | I64And | I64Xor | I64Or | I64Shl | I64ShrS | I64ShrU
+				| I64Eqz | I64Eq | I64LtS | I64LtU | I64LeS | I64LeU | F32Add | F32Sub | F32Mul | F32Div | F64Add
+				| F64Sub | F64Mul | F64Div | F64Ceil | F64Floor | F64Sqrt | F64Abs | F64Min | F64Max | F32Eq | F32Lt
+				| F32Le | F64Eq | F64Lt | F64Le | F64ConvertI32S | F64ConvertI64S | F64ConvertI32U | F64ConvertI64U
+				| I64ExtendI32S | I64ExtendI32U | F64PromoteF32 | F32DemoteF64 | I32WrapI64 | I32ReinterpretF32
+				| F32ReinterpretI32 | I64ReinterpretF64 | F64ReinterpretI64 | RefIsNull | RefEq:
+				true;
+			default: false;
+		};
 
 	/** A straight-line instruction's operands popped (high byte) and results pushed (low byte), or -1 when unknown. */
 	static function stackEffect(instruction:WasmInstruction, functionType:Int->WasmFunctionType):Int {
