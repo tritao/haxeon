@@ -1,6 +1,7 @@
 // A class named as a value is its one runtime descriptor (docs/design/TYPE_VALUES.md): Class<T> whatever T, equal to itself
 // through Dynamic, different from another class's, printed as its name, and readable from a static initializer, which the
-// descriptors are made before.
+// descriptors are made before. A class named as a receiver reads its own static before a member of Class<T>: `Named.name`
+// is its static, from a static initializer too, and only a class without one reads the class value's name.
 class Child {
 	public function new() {}
 }
@@ -16,6 +17,11 @@ class Box<T> {
 
 class Registry {
 	public static final first:Dynamic = Child;
+	public static final named = Named.name;
+}
+
+class Named {
+	public static var name = "own";
 }
 
 function keep(value:Dynamic):Dynamic
@@ -38,5 +44,8 @@ function main():Int {
 	var all:Array<Dynamic> = [Child, Box];
 	if (all[0] != Registry.first || all[1] != generic)
 		return 6;
+	var named = Named;
+	if (Named.name != "own" || Registry.named != "own" || named.name != "Named" || Other.name != "Other")
+		return 7;
 	return 42;
 }

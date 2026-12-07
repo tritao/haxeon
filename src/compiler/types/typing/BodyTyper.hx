@@ -2556,7 +2556,9 @@ class BodyTyper implements BodyTyping {
 	public function typedMemberWithFlow(object:TypedExpression, name:String, span:SourceSpan,
 			scope:Scope):TypedExpression {
 		object = memberReceiver(object, name, span, scope);
-		var property = AbstractProperties.find(session, object.type, name);
+		// A class named as a receiver reads its own statics first, as in Haxe: `Second.name` is the static `name` when the
+		// class declares one, and the class value's `name` (`Class<T>`) only when it does not.
+		var property = ownStatic(object, name) ? null : AbstractProperties.find(session, object.type, name);
 		if (property != null)
 			return callResolver.typeAbstractAccessorCall(object, AbstractProperties.accessor(session, property, true,
 				span), [], span, scope);
@@ -2572,6 +2574,13 @@ class BodyTyper implements BodyTyping {
 		var member = typedMember(object, name, span);
 		return refinedFieldValue(member, scope.resolveAccess(member));
 	}
+
+	/** Whether `object` names a class (`TClassRef`) that declares a static `name`. */
+	function ownStatic(object:TypedExpression, name:String):Bool
+		return switch object.expression {
+			case TClassRef(owner): MemberAccess.classField(session, owner, name, true) != null;
+			default: false;
+		};
 
 	function specializeGeneric(baseName:String, fn:AstFunction, arguments:Array<TypedExpression>, span:SourceSpan,
 			scope:Scope, owner:Null<String>,
