@@ -211,8 +211,13 @@ class WasmGcModuleBuilder {
 			"__exception_matches",
 			"__closure_is_of_type"
 		])
-			if (usedNatives.exists(name))
-				addGcTypeTest(module, functions, plan, gcRepresentation, name);
+			if (usedNatives.exists(name)) {
+				// An exception's match is the subtype test: one body serves both.
+				var test = name == "__exception_matches" ? "__std_is_of_type" : name;
+				if (!functions.exists(test))
+					addGcTypeTest(module, functions, plan, gcRepresentation, test);
+				functions.set(name, functions.get(test));
+			}
 		addGcMapRuntimeFunctions(module, functions, plan, program, usedNatives);
 		compiler.backend.wasm.WasmValueLaneRuntime.declare(module, functions, program,
 			fn -> plan.wasmFunctionType([for (a in fn.arguments) a.type], fn.result));

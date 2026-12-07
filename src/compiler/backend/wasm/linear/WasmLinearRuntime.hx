@@ -239,7 +239,14 @@ class WasmLinearRuntime {
 					parameters: [I32],
 					results: [I32]
 				}, [], body));
-			case "__std_is_of_type", "__std_is_exact_type", "__exception_matches": addTypeTest(module, name, program);
+			// One body per test: an exception's match is the subtype test, and a native naming a test under another name
+			// (the exact class test, IrExactTypeFacts.TEST) is the function its symbol names.
+			case "__std_is_of_type" | "__exception_matches":
+				if (name == "__std_is_of_type") addTypeTest(module, name, program, false);
+				else context.runtimeFunction("__std_is_of_type");
+			case "__std_is_exact_type":
+				if (name == symbol) addTypeTest(module, name, program, true);
+				else context.runtimeFunction(symbol);
 			case "__dynamic_equal": addDynamicEqual(module, name, context.runtimeFunction("__string_equal"), program);
 			case "__array_join_bytes":
 				WasmLinearArrays.addArrayJoinBytes(module, name, allocator, context.runtimeFunction("__string_concat"));
@@ -1790,7 +1797,7 @@ class WasmLinearRuntime {
 		return module.addFunction(builder.finish());
 	}
 
-	public static function addTypeTest(module:WasmModule, name:String, program:IrProgram):Int {
+	public static function addTypeTest(module:WasmModule, name:String, program:IrProgram, exact:Bool):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32], results: [I32]}),
 			value = builder.parameter("value", 0),
 			typeId = builder.parameter("typeId", 1),
@@ -1844,7 +1851,7 @@ class WasmLinearRuntime {
 			}
 			// A number box is each number type its own type widens to without loss (ADR 0024 decision 5): an Int a Float and
 			// an Int64, a boxed Int16 an Int16, an Int and a Float.
-			if (name != "__std_is_exact_type")
+			if (!exact)
 				for (target in WasmNumberBoxes.TYPES) {
 					var sources = [
 						for (source in WasmNumberBoxes.TYPES)
@@ -1866,7 +1873,7 @@ class WasmLinearRuntime {
 						builder.localSet(result);
 					});
 				}
-			if (name != "__std_is_exact_type")
+			if (!exact)
 				for (object in program.objects) {
 					var accepted = [module.runtimeTypeId(Obj(object.name))];
 					var interfaceNames:Array<String> = object.interfaces.copy();
