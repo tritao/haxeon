@@ -104,11 +104,12 @@ class IrBody {
 	var trial:Null<IrBodyTrial> = null;
 
 	/**
-	 * Copies the builder's columns at their exact size; or, given a frozen body `shared`, takes its columns as they are but for a
-	 * copy of the auxiliary column: frozen bodies are never edited, so they can share what they have in common.
+	 * Copies the builder's columns at their exact size, or takes them as they are when `borrow` (`IrBodyBuilder.draft`); or, given
+	 * a frozen body `shared`, takes its columns as they are but for a copy of the auxiliary column: frozen bodies are never
+	 * edited, so they can share what they have in common.
 	 */
 	function new(builder:Null<IrBodyBuilder>, name:String, kind:IrFunctionKind, result:Int, inlineHint:Bool,
-			retention:IrRetention, ?shared:IrBody) {
+			retention:IrRetention, ?shared:IrBody, borrow = false) {
 		this.name = name;
 		this.kind = kind;
 		this.result = result;
@@ -147,33 +148,39 @@ class IrBody {
 			if (builder == null)
 				throw new InternalError('IR body $name has neither a builder nor a body to share');
 			opcodeSet = builder.opcodeSet;
-			opcodes = builder.opcodes.copy();
-			outputs = builder.outputs.copy();
-			auxes = builder.auxes.copy();
-			positions = builder.positions.copy();
-			operandStarts = builder.operandStarts.copy();
-			operandEnds = builder.operandEnds.copy();
-			previousRows = builder.previousRows.copy();
-			nextRows = builder.nextRows.copy();
-			operandPool = builder.operands.copy();
-			ints = builder.ints.copy();
-			floats = builder.floats.copy();
-			strings = builder.strings.copy();
-			blockIds = builder.blockIds.copy();
-			blockFirstRows = builder.blockFirstRows.copy();
-			blockLastRows = builder.blockLastRows.copy();
-			valueTypes = builder.valueTypes.copy();
-			valueNames = builder.valueNames.copy();
-			valueRows = builder.valueRows.copy();
-			argumentIds = builder.argumentIds.copy();
-			bindingIdentities = builder.bindingIdentities.copy();
-			bindingNames = builder.bindingNames.copy();
-			bindingAnchors = builder.bindingAnchors.copy();
-			bindingStarts = builder.bindingStarts.copy();
-			bindingEnds = builder.bindingEnds.copy();
-			bindingValues = builder.bindingValues.copy();
+			opcodes = column(builder.opcodes, borrow);
+			outputs = column(builder.outputs, borrow);
+			auxes = column(builder.auxes, borrow);
+			positions = column(builder.positions, borrow);
+			operandStarts = column(builder.operandStarts, borrow);
+			operandEnds = column(builder.operandEnds, borrow);
+			previousRows = column(builder.previousRows, borrow);
+			nextRows = column(builder.nextRows, borrow);
+			operandPool = column(builder.operands, borrow);
+			ints = column(builder.ints, borrow);
+			floats = list(builder.floats, borrow);
+			strings = list(builder.strings, borrow);
+			blockIds = column(builder.blockIds, borrow);
+			blockFirstRows = column(builder.blockFirstRows, borrow);
+			blockLastRows = column(builder.blockLastRows, borrow);
+			valueTypes = column(builder.valueTypes, borrow);
+			valueNames = list(builder.valueNames, borrow);
+			valueRows = column(builder.valueRows, borrow);
+			argumentIds = column(builder.argumentIds, borrow);
+			bindingIdentities = list(builder.bindingIdentities, borrow);
+			bindingNames = list(builder.bindingNames, borrow);
+			bindingAnchors = column(builder.bindingAnchors, borrow);
+			bindingStarts = column(builder.bindingStarts, borrow);
+			bindingEnds = column(builder.bindingEnds, borrow);
+			bindingValues = column(builder.bindingValues, borrow);
 		}
 	}
+
+	static inline function column(from:IrColumn, borrow:Bool):IrColumn
+		return borrow ? from : from.copy();
+
+	static inline function list<T>(from:Array<T>, borrow:Bool):Array<T>
+		return borrow ? from : from.copy();
 
 	/**
 	 * This frozen body with auxiliary field `values[i]` in row `rows[i]`, frozen: it shares every other column with this one.

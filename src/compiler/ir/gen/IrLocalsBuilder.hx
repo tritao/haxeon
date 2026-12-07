@@ -409,7 +409,8 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	public function finish(name:String, result:IrType, kind:IrFunctionKind, inlineHint = false,
 			retention:IrRetention = Reachable):IrFunction {
 		variables.sealAll();
-		var body = rows.finish(name, kind, result, inlineHint, retention);
+		// The draft is the rows' own storage, edited in place; compacting copies out what the function keeps.
+		var body = rows.draft(name, kind, result, inlineHint, retention);
 		var replaced = IrIteratorReplacement.run(body, rows, variables, iteratorStores,
 			variable -> argumentVariables.exists(variable));
 		var bindings:Array<IrDebugBinding> = [];

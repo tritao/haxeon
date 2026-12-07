@@ -575,6 +575,15 @@ class IrBodyBuilder {
 			retention:IrRetention):IrBody
 		return new IrBody(this, name, kind, IrTypeIds.id(result), inlineHint, retention);
 
+	/**
+	 * A body over this builder's own columns, not a copy, for an owner that edits it and copies what it keeps before the builder
+	 * is used again: its edits grow the builder's storage, which the next body the builder makes reuses. Nothing may hold it
+	 * after that copy, and it is never frozen or released.
+	 */
+	public function draft(name:String, kind:IrFunctionKind, result:IrType, inlineHint:Bool,
+			retention:IrRetention):IrBody
+		return new IrBody(this, name, kind, IrTypeIds.id(result), inlineHint, retention, null, true);
+
 	static inline function symbol(name:String):Int
 		return IrSymbol.of(name).id;
 
