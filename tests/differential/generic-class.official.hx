@@ -19,7 +19,7 @@ class Column<T> extends Base {
 	final values:Array<T> = [];
 	final same:(T, T) -> Bool;
 
-	public function new(same:(T, T) -> Bool) {
+	public function new(@:escaping same:(T, T) -> Bool) {
 		super();
 		this.same = same;
 	}
