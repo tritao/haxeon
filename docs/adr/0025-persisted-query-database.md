@@ -245,6 +245,65 @@ compares names, types and signatures. Plain output does not depend on them.
 
 Steps 1 and 2 can start now. Steps 3 and 4 are weeks of work and get their own go-ahead.
 
+### Step 3 plan (proposed, for review)
+
+**Order: the backend chain first.** Step 3 above puts the frontend first, but its reused state is not on the engine yet
+(`semanticProgram`, `lastTypedProgram`, the prints: engine slices 3c and 3d, M4c), so nothing of it can be persisted before
+that work. The chain from IR generation down can be persisted now, because IR generation already cuts off by value:
+`generation.put` compares the IR a typed function makes with the kept one (`IrFunctionStateEquality.same`) and returns the
+kept object when they are equal, so every stage memo after it holds by identity. After a restart typing runs cold, each
+function's new IR is compared with the stored one, and the stored object comes back; the IR stages, the inliner, the verifier
+and lowering then find their memos. The frontend follows once 3c, 3d and M4c have put its state in the database.
+
+**What the database holds after a build** (self-compile with a kept session, origin 1bd81fa2f): IR generation 15,441
+functions; the per-function stage kinds about 15,000 memos each, but a stage returns an unchanged function as the same object,
+so all kinds together hold 21,367 distinct function objects: 1.39 M rows, 69 MB of bodies with one shared identity table of
+18 MB (`IrBodyCodec.encodeShared`). Other values: stage facts (31,089, interned print ids), static references (14,640), the
+ABI tables (15,657 and 3,628), shared calls (15,657), inliner forms and callees (15,657 each), helpers and derived bodies
+(1,076 functions). Walks, contribution summaries and steps keep their state outside the kinds' values. The frontend's kinds
+(`ir-objects`, `declaration-keys`, `module-names`, `program-names`, `owner-specializations`, `initializer-inputs`) hold typed
+or syntax objects. Cold self-compile, for scale: about 20 s, of which the frontend about 10 s, IR generation 2.0 s, IR stages
+4.35 s, lowering 2.6 s.
+
+**Mechanisms:**
+
+- **A function table.** Every distinct `IrFunction` a kind holds is written once: its body through `IrBodyCodec` and its
+  declaration (name, kind, retention, provider, arguments, result). A kind's value, a stage memo's input (`madeFrom`) and an
+  inliner form refer to functions by their place in the table. Versions are process-local and never written: loading gives a
+  function its version and rewrites each memo's recorded input to it, so `madeFrom` holds for the loaded object. One decode
+  per distinct object, shared by every kind that holds it.
+- **Seeding (decision 3).** `IrSymbol`, `IrTypeIds`, positions and names are seeded from the store's identity table before
+  anything is interned, so a loaded body's columns are used as they are.
+- **Facts by fingerprint.** A stage fact's value is an interned print, an id of one process. The store writes a digest of
+  each print (decision 4, Fingerprint); after a restart a fact computed again keeps its revision when its print has the
+  stored digest, so its readers hold.
+- **Walks, summaries and steps recompute** at first. They run once after a restart from functions that hold by identity, and a
+  result equal to the stored one leaves its readers alone. A Value codec is added only where measured worth it.
+- **Other values get codecs kind by kind** (inliner forms and callees, static references, ABI tables, shared calls and helpers,
+  `hl-lowered` in live builds), or Recompute where computing is cheaper than reading (decision 4). The frontend's kinds stay
+  Recompute until the frontend is ported.
+- **Lazy values.** A value is decoded when a memo is first read (`current`, `value`); reading in place from a mapping waits for
+  one storage form of frozen bodies (`COMPILER_DATA_LAYOUT.md`, step 7(c)).
+
+**Slices**, each with its own measurement and the restart test of decision 8 growing with it:
+
+| | Slice | Exit |
+|---|---|---|
+| 3.1 | Function table, version rewriting, IR generation as Value | after save, exit and load, IR generation returns the loaded object for every unchanged function |
+| 3.2 | Seeding of the interning tables | loaded bodies used without remapping; ids added after the seeded ones |
+| 3.3 | Per-function stage kinds, helpers and derived bodies as Value; stage facts by fingerprint; walks and summaries recomputed | a restarted no-op build runs no per-function transform (counted); `--check-reuse` on a loaded store |
+| 3.4 | Inliner, verifier, ABI and HashLink kinds | a restarted no-op build lowers no function; warm-versus-fresh mains as build, exit, load, edit, build |
+| 3.5 | Measure the restart on the self-compile and the UI app | the numbers below; then step 4 |
+
+**Expected.** A restarted self-compile skips the IR stages and lowering, about 7 of 20 s, less the load: decoding every stored
+body costs about 1 s as measured, and IR generation's comparison needs every generation value. Writing a cold store is
+about 87 MB, about 2 s at the measured rate; edit builds append only the objects they made (segment files). Both should run
+after the build's response, while the server is idle, not on the build's own path.
+
+**Open questions.** Whether IR generation compares a decoded value or a digest of the new IR's encoding (the digest avoids
+decoding values nothing else reads); when the store is written in a one-shot build, which has no idle time; the store's size
+per configuration.
+
 ## Consequences
 
 - An idle server exit, a crash and a one-shot build all start from the last build's results instead of from sources.
