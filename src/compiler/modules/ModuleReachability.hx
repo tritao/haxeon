@@ -194,7 +194,8 @@ class ModuleReachability {
 			text.add('typedef $type = Dynamic;
 ');
 		return new ModuleState(name,
-			new compiler.core.Source.SourceFile(PLACEHOLDER_PREFIX + StringTools.replace(name, ".", "/") + ".hx", text.toString()));
+			new compiler.core.Source.SourceFile(PLACEHOLDER_PREFIX + StringTools.replace(name, ".", "/") + ".hx",
+			text.toString()));
 	}
 
 	/**
@@ -219,7 +220,8 @@ class ModuleReachability {
 					break;
 				}
 			if (matches && !isNameByte(start == 0 ? 32 : bytes.get(start - 1))
-				&& (start + length == bytes.length || !isNameByte(bytes.get(start + length)) || bytes.get(start + length) == 46))
+				&& (start + length == bytes.length || !isNameByte(bytes.get(start + length))
+				|| bytes.get(start + length) == 46))
 				return state.source.span(start, start + length);
 			start++;
 		}
@@ -227,5 +229,6 @@ class ModuleReachability {
 	}
 
 	static inline function isNameByte(code:Int):Bool
-		return code >= 65 && code <= 90 || code >= 97 && code <= 122 || code >= 48 && code <= 57 || code == 95 || code == 46;
+		return code >= 65 && code <= 90 || code >= 97 && code <= 122 || code >= 48 && code <= 57 || code == 95
+			|| code == 46;
 }

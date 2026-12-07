@@ -319,8 +319,10 @@ class RendererWorkCounters {
 	public final submissions:Float;
 
 	@:allow(haxeon.ui.Renderer)
-	function new(gpuFrames:Float, passes:Float, drawCalls:Float, uploadBytes:Float, glyphsRasterized:Float, glyphUploads:Float,
-			atlasRebuilds:Float, atlasPartialUpdates:Float, atlasDirtyUploadBytes:Float, planCompiles:Float, planReuses:Float,
+	function new(gpuFrames:Float, passes:Float, drawCalls:Float, uploadBytes:Float, glyphsRasterized:Float,
+			glyphUploads:Float,
+			atlasRebuilds:Float, atlasPartialUpdates:Float, atlasDirtyUploadBytes:Float, planCompiles:Float,
+			planReuses:Float,
 			displayListBytes:Float, textLayoutMisses:Float, pathPreparations:Float, submissions:Float) {
 		this.gpuFrames = gpuFrames;
 		this.passes = passes;

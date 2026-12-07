@@ -44,7 +44,7 @@ function main():Int {
 				return 9 + round;
 			Thread.recoverStackOverflow();
 			// Another thread still allocates (and collects).
-			var cells = Thread.spawn("test.allocate", () -> [for (i in 0...200000) [i]].length).join();
+			var cells = Thread.spawn("test.allocate", () -> [for (i in 0...200000)[i]].length).join();
 			if (cells != 200000)
 				return 12 + round;
 		}

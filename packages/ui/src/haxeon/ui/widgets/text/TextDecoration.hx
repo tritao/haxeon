@@ -49,7 +49,8 @@ class TextDecoration {
 			for (rect in layout.wholeLineRects(start, end, minY, maxY))
 				rects.push(rect);
 		} else {
-			var underline = kind == Underline || kind == WavyUnderline ? layout.underlineRects(start, end, minY, maxY) : null;
+			var underline = kind == Underline
+				|| kind == WavyUnderline ? layout.underlineRects(start, end, minY, maxY) : null;
 			if (underline != null)
 				return underline;
 			for (rect in layout.selectionRangeRects(new TextPosition(start, 0),
@@ -109,7 +110,8 @@ class TextDecoration {
 					} else {
 						canvas.save();
 						canvas.translate(left, baseline);
-						canvas.strokeTransient(WavyUnderlines.build(new PathBuilder(), right - left).build(), color, 1.0,
+						canvas.strokeTransient(WavyUnderlines.build(new PathBuilder(), right - left).build(), color,
+							1.0,
 							LineCap.Butt, LineJoin.Miter);
 						canvas.restore();
 					}

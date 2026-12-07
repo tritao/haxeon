@@ -333,7 +333,8 @@ class DeclarationIndex {
 
 	/** The declarations of `program`; `leftOut` is what `@:only` left out of the build, for the errors that name it. */
 	public static function registered(program:AstProgram,
-			?leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>, tolerateUnknownTypes = false):DeclarationIndex {
+			?leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>,
+			tolerateUnknownTypes = false):DeclarationIndex {
 		var index = new DeclarationIndex(program, false, null);
 		if (tolerateUnknownTypes) {
 			index.tolerated = [];
@@ -862,7 +863,8 @@ class DeclarationIndex {
 		if (PlatformAbi.isType(name))
 			return PlatformAbi.valueType(name);
 		rejectLeftOut(name, span);
-		var unknown = Diagnostic.unresolved(DiagnosticCode.LOOKUP_OR_DECLARATION, UnresolvedNameKind.WantedType, name, span);
+		var unknown = Diagnostic.unresolved(DiagnosticCode.LOOKUP_OR_DECLARATION, UnresolvedNameKind.WantedType, name,
+			span);
 		if (span == fallbackSpan || !tolerate(unknown))
 			throw new CompileError(unknown);
 		return TDynamic;
