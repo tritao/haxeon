@@ -432,11 +432,15 @@ class IrPipeline {
 		var classIds = context.classIds;
 		if (classIds == null)
 			throw new InternalError("Interface dispatch needs the class ids");
-		var functions = assembly.functions;
-		IrInterfaceDispatch.generate(functions, IrProgramIndex.ofAssembly(assembly), classIds.ids, context.stageMemos,
-			context.passScratch.bodyBuilder);
+		// A HashLink program can be handed another load's objects (a reload keeps those a host retained); a Wasm patch keeps every
+		// live type's id (`WasmTypeIdPlan.compatibleWith`), so its objects are always its own.
+		var functions = assembly.functions,
+			foreignObjects = context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm;
+		IrInterfaceDispatch.generate(functions, IrProgramIndex.ofAssembly(assembly), classIds.ids, foreignObjects,
+			context.stageMemos, context.passScratch.bodyBuilder);
 		var natives = assembly.natives;
-		if (natives != null && !Lambda.exists(natives, native -> native.name == IrInterfaceDispatch.METHOD)
+		if (foreignObjects && natives != null
+			&& !Lambda.exists(natives, native -> native.name == IrInterfaceDispatch.METHOD)
 			&& Lambda.exists(functions, fn -> IrInterfaceDispatch.isEntry(fn.name)))
 			natives.push(IrInterfaceDispatch.METHOD_NATIVE);
 		return assembly;

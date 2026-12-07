@@ -165,10 +165,11 @@ class IrInterfaceDispatch {
 
 	/**
 	 * The entries the calls of `functions` ask for, each made from the implementing classes of its interface in `declarations` and
-	 * their ids in `classIds`, and added to `functions` (or put in place of last build's).
+	 * their ids in `classIds`, and added to `functions` (or put in place of last build's). With `foreignObjects`, a receiver no arm
+	 * takes may be another load's object, which the entry calls by name (`METHOD`); without, it is an invalid receiver.
 	 */
 	public static function generate(functions:Array<IrFunction>, declarations:IrProgramIndex, classIds:Map<String, Int>,
-			?stageMemos:compiler.ir.reuse.IrStageMemos, ?builder:IrBodyBuilder):Void {
+			foreignObjects:Bool, ?stageMemos:compiler.ir.reuse.IrStageMemos, ?builder:IrBodyBuilder):Void {
 		var asked = requests(functions, stageMemos);
 		if (asked.length == 0)
 			return;
@@ -213,7 +214,8 @@ class IrInterfaceDispatch {
 			plans.set(name, current.text);
 			var made = helpers.make(name, reader -> {
 				reader.read(DISPATCH, name);
-				return entryOf(name, current.interfaceName, current.method, current.signature, current.targets, byName);
+				return entryOf(name, current.interfaceName, current.method, current.signature, current.targets, byName,
+					foreignObjects);
 			});
 			var position = positions.get(name);
 			if (position == null)
@@ -266,10 +268,13 @@ class IrInterfaceDispatch {
 		return targets;
 	}
 
-	/** The entry `name`: the binary search on the receiver's class id over `targets`, an exact arm at each leaf. */
+	/**
+	 * The entry `name`: the binary search on the receiver's class id over `targets`, an exact arm at each leaf; a receiver none takes is
+	 * called by name with `foreignObjects` (`generate`), else invalid.
+	 */
 	static function entryOf(name:String, interfaceName:String, method:String,
 			signature:{arguments:Array<IrType>, result:IrType}, targets:Array<DispatchTarget>,
-			byName:Map<String, IrObject>):IrFunction {
+			byName:Map<String, IrObject>, foreignObjects:Bool):IrFunction {
 		var builder = new IrBuilder(),
 			receiver = builder.argument("receiver", signature.arguments[0]),
 			arguments = [for (index in 1...signature.arguments.length) builder.argument('argument$index',
@@ -301,17 +306,20 @@ class IrInterfaceDispatch {
 		else
 			search(0, targets.length);
 		builder.select(invalid);
-		var bound = builder.call(METHOD, [receiver, builder.constString(method)], Dyn),
-			found = builder.createBlock(),
-			missing = builder.createBlock();
-		builder.branch(builder.equal(bound, builder.constNull(Dyn)), missing, found);
-		builder.select(found);
-		// An object no arm takes is another module's, retained across a reload: its class has an id but its old type, which the exact
-		// tests rightly refuse, as its layout can differ. Its method, found by name, is called as the contract's function type, which the
-		// runtime checks and adapts the method to, not with Dynamic arguments (`isForeignMethod`).
-		var contract = builder.safeCast(bound, Function([for (argument in arguments) argument.type], signature.result));
-		builder.returnValue(builder.callClosure(contract, arguments, signature.result));
-		builder.select(missing);
+		if (foreignObjects) {
+			var bound = builder.call(METHOD, [receiver, builder.constString(method)], Dyn),
+				found = builder.createBlock(),
+				missing = builder.createBlock();
+			builder.branch(builder.equal(bound, builder.constNull(Dyn)), missing, found);
+			builder.select(found);
+			// An object no arm takes is another module's, retained across a reload: its class has an id but its old type, which the exact
+			// tests rightly refuse, as its layout can differ. Its method, found by name, is called as the contract's function type, which the
+			// runtime checks and adapts the method to, not with Dynamic arguments (`isForeignMethod`).
+			var contract = builder.safeCast(bound,
+				Function([for (argument in arguments) argument.type], signature.result));
+			builder.returnValue(builder.callClosure(contract, arguments, signature.result));
+			builder.select(missing);
+		}
 		builder.throwValue(builder.toDyn(builder.constString('Invalid receiver for $interfaceName.$method')));
 		return builder.finish(name, signature.result, Provider(TypeKey.of(Virtual(interfaceName)),
 			ProviderOperations.detailed(ProviderOperation.InterfaceCall, name)));

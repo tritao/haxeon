@@ -222,7 +222,9 @@ in the HashLink type metadata.
    `WasmTypeIdPlan.CLASS_BASE`, the whole range kept for classes, so `ClassId` is the object's type id less one: a load on Wasm32, a
    `struct.get` of the root type on Wasm GC. The stable hash `__dynamic_object_type_id` gives back comes from a table by class id in static data
    (`WasmModule.classHashTable`), the collision chain only for the other types. The exact test is lowered inline (null, a tagged integer and a
-   non-object are no class), `ExactCast` is a move on Wasm32 and a `ref.cast` on Wasm GC, and `__interface_method` traps: a Wasm patch keeps every
-   live type's id (`WasmTypeIdPlan.compatibleWith`), so no receiver is another generation's object. The canonical IR codec carries the class ids
+   non-object are no class), `ExactCast` is a move on Wasm32 and a `ref.cast` on Wasm GC. A Wasm entry has no call by name: a Wasm patch keeps every
+   live type's id (`WasmTypeIdPlan.compatibleWith`), so no receiver is another generation's object, and a receiver no arm takes is invalid.
+   (At first the call by name stayed and trapped; its cast of the method to the contract's type failed IR verification when an argument
+   was a closure over an inline enum.) The canonical IR codec carries the class ids
    (version 28), which a backend reads now. Across the interface programs of the parity corpus the modules are smaller: Wasm32 4.097 to 4.065
    MB, Wasm GC 2.134 to 2.131 MB.

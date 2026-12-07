@@ -1816,12 +1816,6 @@ class WasmFunctionLower {
 						requiredLocal(values, output.id)));
 					return;
 				}
-				if (name.name == compiler.ir.passes.objects.IrInterfaceDispatch.METHOD) {
-					// A receiver no arm of an interface dispatch entry takes: a Wasm patch keeps every live type's id
-					// (WasmTypeIdPlan.compatibleWith), so none is another generation's object, and none can be.
-					emit(body, [Unreachable]);
-					return;
-				}
 				if (name.name == compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID) {
 					emit(body,
 						model.objectClassId(requiredLocal(values, arguments[0].id), requiredLocal(values, output.id)));

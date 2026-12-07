@@ -100,7 +100,7 @@ class InterfaceValueDispatchMain {
 		p.functions = compiler.ir.pipeline.IrFunctionStages.apply("interface-calls",
 			new compiler.ir.passes.objects.IrInterfaceDispatch.IrInterfaceCalls(), rewritten);
 		compiler.ir.passes.objects.IrInterfaceDispatch.generate(p.functions,
-			compiler.ir.model.IrProgramIndex.ofTables(p.objects, interfaces), p.classIds.ids);
+			compiler.ir.model.IrProgramIndex.ofTables(p.objects, interfaces), p.classIds.ids, true);
 		p.natives = [
 			{
 				name: "__std_is_of_type",
