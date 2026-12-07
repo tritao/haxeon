@@ -179,11 +179,11 @@ private class FrontendBuild {
 	/** The structures each unit met in this build's typing, which its module keeps (`publishStructures`). */
 	public var anonymousUnits:Map<String, Array<compiler.types.TypedAst.TypedAnonymous>> = [];
 
-	/** The structures the typed program lists only because units this build did not type met them (`ProgramTyper.keepStructures`). */
-	public var keptStructures:Map<String, Bool> = [];
-
-	/** The structures met by the units the prune removed: the program keeps one only while a unit that stays met it (`programObjects`). */
-	public var droppedStructures:Map<String, Bool> = [];
+	/**
+	 * The structures only units this build did not type met, which the program has while one of them stays (`publishKeptStructures`),
+	 * ordered by name.
+	 */
+	public var keptStructures:Array<compiler.types.TypedAst.TypedAnonymous> = [];
 
 	/** The signatures of the unannotated functions this build typed, by key, which `publishInferredSignatures` keeps. */
 	public var inferredSignatures:Map<String, compiler.types.DeclarationTypes.InferredSignature> = [];
@@ -211,8 +211,14 @@ private class FrontendBuild {
 
 	public var currentSpecializedOwners:Map<String, Bool>;
 
-	/** The objects of the classes and structures of the typed program (`publishObjects`). */
+	/**
+	 * The objects of the classes and structures of the typed program (`publishObjects`), and of the structures only kept units met
+	 * (`publishKeptStructures`).
+	 */
 	public var declaredObjects:Array<IrObject>;
+
+	/** What this build's objects are made under (`publishObjects`), or null in a build that makes none. */
+	public var objectInputs:Null<ObjectInputs> = null;
 
 	/** The objects this build's typing made for closures, by name, which `publishFunctions` keeps with the functions that made them. */
 	public var closureObjects:Map<String, IrObject>;
@@ -397,8 +403,13 @@ class KeptObject {
 class ObjectInputs {
 	final declarations:compiler.types.DeclarationIndex;
 	final genericOwnerAliases:Map<String, String>;
-	final abiTarget:String;
-	final printsStructures:Bool;
+	public final abiTarget:String;
+	public final printsStructures:Bool;
+
+	/** The inputs last compared with these (`holds`), and whether they are the same. */
+	var compared:Null<ObjectInputs> = null;
+
+	var comparedHolds = false;
 
 	public function new(declarations:compiler.types.DeclarationIndex, genericOwnerAliases:Map<String, String>,
 			abiTarget:String, printsStructures:Bool) {
@@ -406,6 +417,20 @@ class ObjectInputs {
 		this.genericOwnerAliases = genericOwnerAliases;
 		this.abiTarget = abiTarget;
 		this.printsStructures = printsStructures;
+	}
+
+	/**
+	 * Whether an object made under `made` holds under these inputs. The kept objects' inputs are compared once per instance (all but
+	 * always last build's, one instance).
+	 */
+	public function holds(made:ObjectInputs):Bool {
+		if (made == this)
+			return true;
+		if (made != compared) {
+			compared = made;
+			comparedHolds = made.same(this);
+		}
+		return comparedHolds;
 	}
 
 	public function same(other:ObjectInputs):Bool {
@@ -538,6 +563,7 @@ class FrontendCompilation {
 		PeakProbe.mark("publish-index-done");
 		pruneCachedFunctions(build);
 		PeakProbe.mark("prune-done");
+		publishKeptStructures(build);
 		generatePendingIr(build);
 		PeakProbe.mark("pending-ir-done");
 		reportStages(build);
@@ -877,7 +903,6 @@ class FrontendCompilation {
 			build.keyPathUses = typedResult.keyPathUses;
 			build.typedUnits = typedResult.typedUnits;
 			build.anonymousUnits = typedResult.anonymousUnits;
-			build.keptStructures = typedResult.keptStructures;
 			if (context.options.keepSession)
 				context.state.programTypeUses = typeUses;
 			if (context.options.keepSession)
@@ -1348,6 +1373,7 @@ class FrontendCompilation {
 				if (classDecl.specializationOrigin != null) classDecl.name => true
 		];
 		build.declaredObjects = [];
+		build.objectInputs = null;
 		build.closureObjects = [];
 		build.canonicalObjects = [];
 		build.allocationAfterObjects = AllocationMeter.sample();
@@ -1375,26 +1401,15 @@ class FrontendCompilation {
 		var semantic = state.semanticProgram;
 		if (semantic == null)
 			throw new InternalError("the objects are made before the program is typed");
-		var inputs = new ObjectInputs(semantic.declarations, typedNew.genericOwnerAliases, abiTarget, prints),
-			compared:Null<ObjectInputs> = null,
-			comparedHolds = false;
-		// The kept objects' inputs are compared once per instance (all but always last build's, one instance), and a kept object
-		// takes this build's, so last build's go with it.
-		function madeUnder(made:ObjectInputs):Bool {
-			if (made == inputs)
-				return true;
-			if (made != compared) {
-				compared = made;
-				comparedHolds = made.same(inputs);
-			}
-			return comparedHolds;
-		}
+		// A kept object takes this build's inputs, so last build's go with it.
+		var inputs = new ObjectInputs(semantic.declarations, typedNew.genericOwnerAliases, abiTarget, prints);
+		build.objectInputs = inputs;
 		var declaredObjects:Array<IrObject> = [],
 			classesByName:Null<Map<String, compiler.types.TypedAst.TypedClass>> = null;
 		for (classDecl in typedNew.classes)
 			if (!classDecl.isNativeValue) {
 				var key = IrSymbol.of(classDecl.name).id, entry = kept.kept(key);
-				if (entry != null && entry.declaration == classDecl && madeUnder(entry.inputs))
+				if (entry != null && entry.declaration == classDecl && inputs.holds(entry.inputs))
 					keepAgain(state, key, entry, inputs);
 				else {
 					if (classesByName == null)
@@ -1405,18 +1420,8 @@ class FrontendCompilation {
 				}
 				declaredObjects.push(entry.object);
 			}
-		for (anonymous in typedNew.anonymousTypes) {
-			var key = IrSymbol.of(anonymous.name).id, entry = kept.kept(key);
-			// A structure's name is made from its fields' names and types, not from their order.
-			if (entry != null && entry.declaration == null && madeUnder(entry.inputs)
-				&& sameFieldOrder(entry.object, anonymous))
-				keepAgain(state, key, entry, inputs);
-			else
-				entry = keepObject(state, key,
-					IrProgramAssembler.structureObject(generator, anonymous, prints, abiTarget), null,
-					inputs);
-			declaredObjects.push(entry.object);
-		}
+		for (anonymous in typedNew.anonymousTypes)
+			declaredObjects.push(structureObject(state, generator, anonymous, inputs));
 		// A closure's objects are kept with the function that made them (`keepMadeObjects`).
 		var closureObjects:Map<String, IrObject> = [], typedObjects = declaredObjects.copy();
 		for (object in IrProgramAssembler.closureObjectsFrom(generator, typedNew.closurePlan)) {
@@ -1488,6 +1493,64 @@ class FrontendCompilation {
 	static inline function keepAgain(state:SessionState, key:Int, entry:KeptObject, inputs:ObjectInputs):Void {
 		entry.inputs = inputs;
 		state.irObjects.put(state.queries, key, entry);
+	}
+
+	/**
+	 * The object of structure `anonymous`, kept by the session: last build's while it holds under `inputs` and has the structure's
+	 * field order, which its name does not tell (a structure's name is made from its fields' names and types).
+	 */
+	static function structureObject(state:SessionState, generator:IrGenerator,
+			anonymous:compiler.types.TypedAst.TypedAnonymous, inputs:ObjectInputs):IrObject {
+		var key = IrSymbol.of(anonymous.name).id, entry = state.irObjects.kept(key);
+		if (entry != null && entry.declaration == null && inputs.holds(entry.inputs)
+			&& sameFieldOrder(entry.object, anonymous))
+			keepAgain(state, key, entry, inputs);
+		else
+			entry = keepObject(state, key,
+				IrProgramAssembler.structureObject(generator, anonymous, inputs.printsStructures, inputs.abiTarget),
+				null,
+				inputs);
+		return entry.object;
+	}
+
+	/**
+	 * The structures only units this build did not type met, given the units the prune kept: the program has each while a unit that
+	 * met it stays, as a fresh build, which types every unit, lists them (`ModuleStructures.listed`). Makes their objects and
+	 * printers beside the typed program's (`publishObjects`), and gives the generator their objects for the functions lowered from
+	 * here on (`generatePendingIr`).
+	 */
+	static function publishKeptStructures(build:FrontendBuild):Void {
+		var inputs = build.objectInputs;
+		build.keptStructures = [];
+		if (inputs == null || !build.context.options.keepSession)
+			return;
+		var state = build.context.state,
+			typedNew = build.typed(),
+			owners = build.semanticAssembly.owners,
+			listed:Map<String, Bool> = [for (anonymous in typedNew.anonymousTypes) anonymous.name => true],
+			kept:Array<compiler.types.TypedAst.TypedAnonymous> = [];
+		for (module in build.names) {
+			var moduleState = state.modules.get(module);
+			if (moduleState != null && moduleState.structures != null)
+				for (structure in ModuleStructures.listed(moduleState, owners))
+					if (!listed.exists(structure.name)) {
+						listed.set(structure.name, true);
+						kept.push(structure);
+					}
+		}
+		if (kept.length == 0)
+			return;
+		kept.sort((left, right) -> Reflect.compare(left.name, right.name));
+		build.keptStructures = kept;
+		// Objects and printers are made by a generator that has no objects yet, as `publishObjects` makes them.
+		var generator = build.generator.withObjects([]),
+			objects = [for (structure in kept) structureObject(state, generator, structure, inputs)];
+		for (object in objects)
+			build.declaredObjects.push(object);
+		if (inputs.printsStructures)
+			for (structure in kept)
+				structurePrinter(build, generator, structure);
+		build.generator = build.generator.withObjectsAdded(objects);
 	}
 
 	/** Whether `object` has the fields of structure `anonymous` in its order. */
@@ -2141,7 +2204,7 @@ class FrontendCompilation {
 		if (whole != null) {
 			for (module => list in unreachedBodies(build, whole)) {
 				var state = build.context.state.writableState(module, build.rollbackModules);
-				removeCachedFunctions(build.context.state, state, list, build.droppedStructures);
+				removeCachedFunctions(build.context.state, state, list);
 				for (name in list)
 					state.typedBodies.remove(name);
 				build.touchedModules.set(module, true);
@@ -2372,7 +2435,7 @@ class FrontendCompilation {
 		}
 		if (fresh != null)
 			checkPrune(build, fresh);
-		pruneUnusedKeyPathHelpers(context, names, build.rollbackModules, build.droppedStructures);
+		pruneUnusedKeyPathHelpers(context, names, build.rollbackModules);
 		build.allocationAfterModulePrune = AllocationMeter.sample();
 		build.retyped = uniqueSorted(build.retyped);
 		build.allocationAfterPrune = AllocationMeter.sample();
@@ -2516,7 +2579,7 @@ class FrontendCompilation {
 		}
 		if (removed.length > 0) {
 			state = build.context.state.writableState(name, build.rollbackModules);
-			removeCachedFunctions(build.context.state, state, removed, build.droppedStructures);
+			removeCachedFunctions(build.context.state, state, removed);
 		}
 		if (count < 0)
 			return;
@@ -3039,7 +3102,7 @@ class FrontendCompilation {
 						build.cached.push(generation.value(printer));
 					}
 		}
-		build.reflectable = IrProgramAssembler.reflectableObjectsFrom(typedNew);
+		build.reflectable = IrProgramAssembler.reflectableObjectsFrom(typedNew, build.keptStructures);
 	}
 
 	/**
@@ -3362,16 +3425,11 @@ class FrontendCompilation {
 		}
 
 	/**
-	 * Drops functions of module `state` with what they were typed and lowered to, the objects they made, and the records of what they
-	 * read; adds the structures they met to `dropped`.
+	 * Drops functions of module `state` with what they were typed and lowered to, the structures they met, the objects they made, and
+	 * the records of what they read.
 	 */
-	static function removeCachedFunctions(session:SessionState, state:ModuleState, names:Array<String>,
-			dropped:Map<String, Bool>):Void
+	static function removeCachedFunctions(session:SessionState, state:ModuleState, names:Array<String>):Void
 		for (cached in names) {
-			var met = state.structures == null ? null : state.structures.get(cached);
-			if (met != null)
-				for (structure in met)
-					dropped.set(structure.name, true);
 			state.typedFunctions.remove(cached);
 			state.unindexedBodies.remove(cached);
 			state.typedSourceRevisions.remove(cached);
@@ -3397,7 +3455,7 @@ class FrontendCompilation {
 	 * would keep it after its last user is edited away or removed.
 	 */
 	static function pruneUnusedKeyPathHelpers(context:CompilationContext, names:Array<String>,
-			rollbackModules:Map<String, ModuleState>, dropped:Map<String, Bool>):Void {
+			rollbackModules:Map<String, ModuleState>):Void {
 		var used:Map<String, Bool> = [];
 		for (name in names) {
 			var state = context.state.modules.get(name);
@@ -3416,8 +3474,7 @@ class FrontendCompilation {
 					&& !used.exists(keyPathLiteralOf(cached))) cached
 			];
 			if (unused.length > 0)
-				removeCachedFunctions(context.state, context.state.writableState(name, rollbackModules), unused,
-					dropped);
+				removeCachedFunctions(context.state, context.state.writableState(name, rollbackModules), unused);
 		}
 	}
 
@@ -3487,25 +3544,6 @@ class FrontendCompilation {
 					}
 				}
 		}
-		// The modules where something is typed again lists its units' structures one by one; the others list them whole.
-		var touched:Map<String, Bool> = [];
-		for (names in [selected, invalidated])
-			for (name in names.keys()) {
-				var module = owners.get(name) ?? initializerModule(name, owners);
-				if (module != null)
-					touched.set(module, true);
-			}
-		function structures(typed:Map<String, Bool>):Array<Array<compiler.types.TypedAst.TypedAnonymous>> {
-			var result:Array<Array<compiler.types.TypedAst.TypedAnonymous>> = [];
-			for (module in modules) {
-				var state = context.state.modules.get(module);
-				if (state != null && state.structures != null)
-					for (types in ModuleStructures.kept(state, typed, touched.exists(module), owners, selected,
-						invalidated))
-						result.push(types);
-			}
-			return result;
-		}
 		// A generic owner specialization is a unit like a helper: the last build's is kept while nothing it read changed since.
 		var specializations:Map<String, compiler.types.typing.RetainedFromPrevious.OwnerSpecialization> = [],
 			kept = context.state.ownerSpecializations;
@@ -3541,7 +3579,6 @@ class FrontendCompilation {
 				program: previous,
 				classes: result,
 				enums: retainedEnums,
-				structures: structures,
 				helpers: helpers,
 				specializations: specializations
 			};
@@ -3551,7 +3588,6 @@ class FrontendCompilation {
 				program: previous,
 				classes: known,
 				enums: knownEnums,
-				structures: structures,
 				helpers: helpers,
 				specializations: specializations
 			};
@@ -3681,7 +3717,6 @@ class FrontendCompilation {
 			program: previous,
 			classes: result,
 			enums: retainedEnums,
-			structures: structures,
 			helpers: helpers,
 			specializations: specializations
 		};
@@ -3958,28 +3993,14 @@ class FrontendCompilation {
 
 	/**
 	 * The program's objects, by name: every object has an owner, and is the program's while its owner is. A class or structure of
-	 * the typed program gives its own, made this build (`publishObjects`); a function of the program's modules gives those its typing
+	 * the typed program gives its own, made this build (`publishObjects`), and so does a structure a kept unit met
+	 * (`publishKeptStructures`); a function of the program's modules gives those its typing
 	 * made, kept with it in its module while it is held (`ModuleState.madeObjects`), and gone with it.
 	 */
 	static function programObjects(build:FrontendBuild):Array<IrObject> {
 		var byName:Map<String, IrObject> = [for (object in build.declaredObjects) object.name => object],
 			modules = build.context.state.modules;
 		build.declaredObjects = null;
-		// A structure only units this build did not type met is the program's while one of them stays: the typed program listed it
-		// before the prune, which may have removed every unit that met it.
-		var orphaned = [
-			for (name in build.droppedStructures.keys()) if (build.keptStructures.exists(name)) name => true
-		];
-		if (!Maps.isEmpty(orphaned)) {
-			for (module in build.names) {
-				var state = modules.get(module);
-				if (state != null)
-					for (structure in ModuleStructures.listed(state, build.semanticAssembly.owners))
-						orphaned.remove(structure.name);
-			}
-			for (name in orphaned.keys())
-				byName.remove(name);
-		}
 		for (name in build.names) {
 			var state = modules.get(name), made = state == null ? null : state.madeObjects;
 			if (made != null)

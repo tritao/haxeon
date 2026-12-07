@@ -137,11 +137,18 @@ class IrProgramAssembler {
 	public static function enumDeclarations(typed:TypedProgram):Map<String, String>
 		return [for (enumDecl in typed.enums) enumDecl.name => enumDecl.specializationOrigin ?? enumDecl.name];
 
-	/** Objects `Reflect` may inspect by field name: classes and anonymous records, not closure storage. */
-	public static function reflectableObjectsFrom(typed:TypedProgram):Array<String> {
+	/**
+	 * Objects `Reflect` may inspect by field name: classes and anonymous records, not closure storage. `kept` are the structures the
+	 * program has besides the typed program's: those only units a warm build did not type met.
+	 */
+	public static function reflectableObjectsFrom(typed:TypedProgram,
+			?kept:Array<compiler.types.TypedAst.TypedAnonymous>):Array<String> {
 		var names = [for (classDecl in typed.classes) if (!classDecl.isNativeValue) classDecl.name];
 		for (anonymous in typed.anonymousTypes)
 			names.push(anonymous.name);
+		if (kept != null)
+			for (anonymous in kept)
+				names.push(anonymous.name);
 		// The order reaches the generated reflection functions, and a typed program lists its classes in the order they were typed in:
 		// a warm build and a fresh one must see the same list.
 		names.sort(Reflect.compare);

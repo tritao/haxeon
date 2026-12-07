@@ -259,7 +259,7 @@ class WarmRebuildReuseMain {
 			var warmTypes = anonymousTypes(compiler),
 				freshTypes = anonymousTypes(freshCompiler);
 			if (warmTypes != freshTypes)
-				throw 'the warm typed program lists other anonymous types than a fresh one\nwarm:  $warmTypes\nfresh: $freshTypes';
+				throw 'the warm program has other anonymous types than a fresh one\nwarm:  $warmTypes\nfresh: $freshTypes';
 			var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
 				freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
 			if (warmBytes.compare(freshBytes) != 0)
@@ -711,11 +711,20 @@ class WarmRebuildReuseMain {
 	}
 
 	/** The names of the anonymous types of the last typed program, sorted: a warm program lists what a fresh one does. */
+	/**
+	 * The structures of the program the last build lowered, by name: the typed program lists only those the build's typing met,
+	 * and the build adds those of the units it kept (`FrontendCompilation.publishKeptStructures`).
+	 */
 	static function anonymousTypes(compiler:Compiler):String {
-		var program = compiler.lastTypedProgram;
-		if (program == null)
-			throw "no typed program";
-		return [for (entry in program.anonymousTypes) entry.name].join("\n");
+		var snapshot = compiler.state.pipelineSnapshot;
+		if (snapshot == null)
+			throw "no lowered program";
+		var names = [
+			for (object in snapshot.ir.objects)
+				if (StringTools.startsWith(object.name, "$anon:")) object.name
+		];
+		names.sort(Reflect.compare);
+		return names.join("\n");
 	}
 
 	static function newCompiler(files:Map<String, String>):Compiler {

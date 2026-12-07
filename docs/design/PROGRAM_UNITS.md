@@ -1,6 +1,6 @@
 # Program units: one mark decides what a warm build keeps (design note)
 
-Status: accepted. Helpers and specializations are built (steps 1 and 2, `ProgramUnits`); structures and the sweep are not.
+Status: accepted. Helpers, specializations and structures are built (steps 1 to 3, `ProgramUnits`); the sweep is not.
 
 ## Problem
 
@@ -87,8 +87,9 @@ state, replaced by each build that prunes, so a build that is not taken leaves t
    15% of a no-op, so step 2 came with it.
 2. Built: the session keeps the mark, and a build marks afresh only on the triggers above; the no-op and body edit cost what they
    did.
-3. Structures: the program's structures are those the marked units met. This replaces `ModuleStructures.stays` and
-   `programObjects`' correction, and typing no longer lists kept units' structures.
+3. Built: the program's structures are those the units the prune kept met (`publishKeptStructures`, after the prune, from the
+   modules' lists), beside those this build's typing met. `ModuleStructures.stays` and `programObjects`' correction are gone, and
+   typing no longer lists kept units' structures.
 4. Fold the sweep's mark into this one, and delete `stillCalled` (retention's guess before typing, `helpersMadeAgain`, still asks
    it), the IR part of `HelperEdge.uses`, and the `madeFor` and `origin` rules of `pruneModule` that the mark replaces.
 

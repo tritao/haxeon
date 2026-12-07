@@ -205,12 +205,15 @@ class IrGenerator {
 		this.facts = facts;
 		this.profile = profile;
 		if (objects != null)
-			for (object in objects) {
-				inlineValueObjects.set(object.name, object);
-				if (object.isValue && object.nativeLayout != null)
-					flatValueObjects.set(object.name, object);
-			}
+			add(objects);
 	}
+
+	function add(objects:Array<IrObject>):Void
+		for (object in objects) {
+			inlineValueObjects.set(object.name, object);
+			if (object.isValue && object.nativeLayout != null)
+				flatValueObjects.set(object.name, object);
+		}
 
 	/**
 	 * The same generator once the program's objects are known. Generating the objects (`IrProgramAssembler.objectsFrom`) needs a
@@ -229,6 +232,17 @@ class IrGenerator {
 			ownerAliases.set(type, known);
 		}
 		return known == "" ? null : known;
+	}
+
+	/** The same generator with `objects` known besides its own: those a build makes once it has pruned (`publishKeptStructures`). */
+	public function withObjectsAdded(objects:Array<IrObject>):IrGenerator {
+		var result = new IrGenerator(facts, profile);
+		for (name => object in inlineValueObjects)
+			result.inlineValueObjects.set(name, object);
+		for (name => object in flatValueObjects)
+			result.flatValueObjects.set(name, object);
+		result.add(objects);
+		return result;
 	}
 
 	static inline final ObservableStateField:String = "$haxeonObservableState";

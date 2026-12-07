@@ -274,10 +274,9 @@ each kept where its unit is:
   removes takes its record with it. A generic owner's specialization keeps the structures of its members, and of what was made for
   them (their lambdas, their helpers), itself: a kept one merges its output again and registers its methods' kept uses, so its
   units have no record in a module, where they would outlive it until the prune (an edit of the structure an owner is specialized
-  for left the old specialization's lambdas listing the old structure). The program lists the structures of the units the build keeps (`RetainedFromPrevious.structures`):
-  each module's whole list, made once and kept until a record changes or the module is canonicalized again, unless one of its units
-  is typed again or one of its functions is selected or invalidated, when its units are read one by one with the rule
-  `keepAnonymousUnits` had (declared, a field's initializer, or a held function the build keeps). A module has a few units with a
+  for left the old specialization's lambdas listing the old structure). After the prune, the program lists the structures of the units the build kept
+  (`FrontendCompilation.publishKeptStructures`): each module's whole list, made once and kept until a record changes or the module
+  is canonicalized again; typing lists only what it typed. A module has a few units with a
   record, so they are two arrays, not a map. `TypedProgram.anonymousUnits`, `keepAnonymousUnits` and the unit records' kept half
   are gone; the build lets go of its own records once its modules have them.
 

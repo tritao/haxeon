@@ -729,8 +729,6 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		copyNames.sort(Reflect.compare);
 		for (name in copyNames)
 			typedFunctions.push(dynamicStructures.get(name));
-		// Every declaration and function the program lists was registered when it joined it, so nothing is registered again here.
-		var keptStructures:Map<String, Bool> = retained == null ? [] : keepStructures(retained);
 		var nativeTypeDescriptors = bodyTyper.expressionTyper.nativeTypeDescriptors();
 		var generatedDoneAt = Sys.time() * 1000.0;
 		var allocationAfterGenerated = AllocationMeter.sample();
@@ -754,7 +752,6 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			runtimeDependencies: typedRuntimeDependencies,
 			typedUnits: session.programOutput.records.typedUnits,
 			anonymousUnits: session.programOutput.records.orderedAnonymousUnits(),
-			keptStructures: keptStructures,
 			ownerSpecializations: ownerSpecializations,
 			inferredSignatures: inferredSignatures,
 			checkedBodies: checkedBodies,
@@ -857,22 +854,6 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				typedFunctions.push(fn);
 			assembler.registerProgramTypes(made, changedClasses, [], [], []);
 		}
-	}
-
-	/**
-	 * The units this build did not type keep the anonymous types they registered when they were typed, while they stay: the program
-	 * lists them, and so does a fresh build, which types every unit. Returns the structures only those units met, which the program
-	 * has only while one of them stays after the prune (`FrontendCompilation.programObjects`).
-	 */
-	function keepStructures(retained:RetainedFromPrevious):Map<String, Bool> {
-		var keptOnly:Map<String, Bool> = [];
-		for (types in retained.structures(session.programOutput.records.typedUnits))
-			for (entry in types)
-				if (!session.anonymousTypes.exists(entry.name)) {
-					ProgramTypeUses.addStructure(session, entry.name, entry.fields);
-					keptOnly.set(entry.name, true);
-				}
-		return keptOnly;
 	}
 
 	/**

@@ -27,12 +27,6 @@ typedef RetainedFromPrevious = {
 	final enums:Map<String, Bool>;
 
 	/**
-	 * The anonymous types the units this build keeps registered when they were typed, given the units it typed: the program lists
-	 * them, as a fresh build, which types every unit, does (`compiler.compilation.ModuleStructures`).
-	 */
-	final structures:(typed:Map<String, Bool>) -> Array<Array<compiler.types.TypedAst.TypedAnonymous>>;
-
-	/**
 	 * The generated helpers the build keeps without typing them again, by name: not selected or invalidated, nor made for an origin
 	 * that is. One the build asks for again from the same origin is the last build's (`TypingSession.keptHelper`), as a unit that read
 	 * nothing that changed.

@@ -7,18 +7,17 @@ import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstEnum;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstInterface;
-import compiler.types.TypedAst.FunctionOriginKind;
 import compiler.types.TypedAst.TypedAnonymous;
 
 /**
  * The structures each unit a module holds met when it was typed or registered (`UnitRecords`), by unit: the module's part of the
- * program's anonymous types, which a fresh build, typing every unit, lists. A build lists a unit's structures while the unit stays
- * and is not typed again (`RetainedFromPrevious.structures`); a unit typed again gives its own. Kept with the module
- * (`ModuleState.structures`) and copied with it, so a build that is not taken leaves those of the state it copied.
+ * program's anonymous types, which a fresh build, typing every unit, lists. A unit typed again gives its own, and a unit the prune
+ * removes takes its own with it, so after the prune a build lists the structures of the units it kept
+ * (`FrontendCompilation.publishKeptStructures`). Kept with the module (`ModuleState.structures`) and copied with it, so a build that
+ * is not taken leaves those of the state it copied.
  *
  * Every structure the module's units met, each once, is made the first time a build asks for it and kept until a unit's record
- * changes, for the declarations it was made under: a build in which nothing of the module is typed again, selected or invalidated
- * lists it without reading the units. A module has a few units with a record, so they are two arrays rather than a map.
+ * changes, for the declarations it was made under: a build that changes nothing of the module lists it without reading the units. A module has a few units with a record, so they are two arrays rather than a map.
  */
 class ModuleStructures {
 	final units:Array<String>;
@@ -81,34 +80,6 @@ class ModuleStructures {
 		structures.all = null;
 	}
 
-	/**
-	 * The structures of the units of `state` that this build keeps, given the units it `typed`: all the module's units the program
-	 * still has, when none of them is typed again and no function of the module is selected or invalidated (`touched` is false);
-	 * else each unit's that stays and is not typed again (`stays`).
-	 */
-	public static function kept(state:ModuleState, typed:Map<String, Bool>, touched:Bool, owners:Map<String, String>,
-			selected:Map<String, Bool>, invalidated:Map<String, Bool>):Array<Array<TypedAnonymous>> {
-		var structures = state.structures;
-		if (structures == null)
-			return [];
-		var all = listed(state, owners);
-		var untouched = !touched;
-		if (untouched)
-			for (unit in structures.units)
-				if (typed.exists(unit)) {
-					untouched = false;
-					break;
-				}
-		if (untouched)
-			return [all];
-		var units = structures.units;
-		return [
-			for (index in 0...units.length)
-				if (!typed.exists(units[index]) && stays(state, units[index], owners, selected, invalidated))
-				structures.types[index]
-		];
-	}
-
 	/** The structures the units of `state` the program still has met, each once. */
 	public static function listed(state:ModuleState, owners:Map<String, String>):Array<TypedAnonymous> {
 		var structures = state.structures;
@@ -133,17 +104,6 @@ class ModuleStructures {
 	 */
 	static function exists(state:ModuleState, unit:String, owners:Map<String, String>):Bool
 		return declared(state, unit, owners) || state.typedFunctions.exists(unit);
-
-	/** Whether `unit` stays in this build: declared, or held and neither selected nor invalidated, nor made for an origin that is. */
-	static function stays(state:ModuleState, unit:String, owners:Map<String, String>, selected:Map<String, Bool>,
-			invalidated:Map<String, Bool>):Bool {
-		if (declared(state, unit, owners))
-			return true;
-		var fn = state.typedFunctions.get(unit);
-		return fn != null && !selected.exists(unit) && !invalidated.exists(unit)
-			&& (fn.origin == null || fn.originKind == FunctionOriginKind.Specialization
-			|| !invalidated.exists(fn.origin));
-	}
 
 	static function declared(state:ModuleState, unit:String, owners:Map<String, String>):Bool {
 		if (owners.exists(unit))
