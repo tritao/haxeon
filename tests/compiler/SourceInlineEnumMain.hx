@@ -3,6 +3,7 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
+import compiler.types.typing.EnumRuntimeType;
 
 class SourceInlineEnumMain {
 	static function assertInline(program:compiler.ir.model.Ir.IrProgram, expected:Bool) {
@@ -122,7 +123,7 @@ class SourceInlineEnumMain {
 		var compiled = compiler.compile("Main"), instances = 0;
 		for (declaration in compiled.ir.enums)
 			if (StringTools.startsWith(declaration.name,
-				"std.Result" + compiler.types.typing.EnumRuntimeType.SEPARATOR)) {
+				"std.Result" + EnumRuntimeType.SEPARATOR)) {
 				if (declaration.inlineStorage == null)
 					throw 'Result instance ${declaration.name} stayed boxed on $target inline=$inlining';
 				instances++;
