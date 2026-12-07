@@ -280,7 +280,7 @@ class Runtime {
 				if (!tryDispose(module))
 					retirementBacklog[write++] = module;
 			}
-			retirementBacklog.resize(write);
+			retirementBacklog.truncate(write);
 			write += RuntimeNative.retry_failed_retirements();
 			retirementMutex.release();
 			return write;

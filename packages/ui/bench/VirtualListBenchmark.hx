@@ -276,7 +276,7 @@ class VirtualListBenchmark {
 		for (sample in 0...samples) {
 			var fraction = samples <= 1 ? 0.0 : sample / (samples - 1);
 			controller.jumpTo(0.0, maxScroll * fraction);
-			builtKeys.resize(0);
+			builtKeys.truncate(0);
 			var start = PlatformClock.now();
 			context.submit(tree, frame);
 			var elapsed = PlatformClock.now() - start;

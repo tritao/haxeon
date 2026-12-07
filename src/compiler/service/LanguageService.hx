@@ -743,7 +743,7 @@ class LanguageService {
 			return name == 0 ? Reflect.compare(left.identity, right.identity) : name;
 		});
 		if (result.length > 200) {
-			result.resize(200);
+			result.truncate(200);
 			incomplete = true;
 		}
 		return {symbols: result, isIncomplete: incomplete};

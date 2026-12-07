@@ -263,7 +263,7 @@ class RpcConnection {
 		closeError = error;
 		transport.close();
 		held = null;
-		outgoing.resize(0);
+		outgoing.truncate(0);
 		queuedBytes = 0;
 		var calls = pending;
 		pending = [];

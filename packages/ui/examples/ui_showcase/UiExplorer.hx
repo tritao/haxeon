@@ -555,7 +555,7 @@ class UiExplorer implements Disposable {
 
 	/** The chosen node, its ancestors and its first children: what the inspector's records hold, into `inspectedNodes`. */
 	function collectInspected(chosen:haxeon.ui.core.RenderNode):Void {
-		inspectedNodes.resize(0);
+		inspectedNodes.truncate(0);
 		inspectedNodes.push(chosen);
 		var parent = chosen.parent;
 		while (parent != null && inspectedNodes.length <= MAX_INSPECTED_ANCESTORS) {
@@ -645,7 +645,7 @@ class UiExplorer implements Disposable {
 				addInspectedNode(hash, node);
 		}
 		if (inspectedSampled && hash.a == inspectedA && hash.b == inspectedB) {
-			inspectedNodes.resize(0);
+			inspectedNodes.truncate(0);
 			return;
 		}
 		inspectedSampled = true;
@@ -658,7 +658,7 @@ class UiExplorer implements Disposable {
 			if (record != null)
 				records.push(record);
 		}
-		inspectedNodes.resize(0);
+		inspectedNodes.truncate(0);
 		live.inspectedId = chosen == null ? 0 : chosen.id.value;
 		live.records = records;
 	}

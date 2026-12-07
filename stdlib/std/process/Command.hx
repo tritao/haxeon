@@ -87,8 +87,8 @@ class Command {
 	/** Starts the program with no environment variables but those `env` sets afterwards. */
 	public function clearEnv():Command {
 		environmentCleared = true;
-		changedNames.resize(0);
-		changedValues.resize(0);
+		changedNames.truncate(0);
+		changedValues.truncate(0);
 		return this;
 	}
 

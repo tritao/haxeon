@@ -29,6 +29,7 @@ class BuiltinMethods {
 			module: StdlibNames.ARRAY_METHODS,
 			methods: [
 				"push", "add", "unshift", "pop", "shift", "insert", "remove", "contains", "indexOf", "exists", "resize",
+				"truncate",
 				"reverse", "copy", "concat", "slice", "splice", "sort", "iterator", "filter", "map", "join",
 				"lastIndexOf",
 				"keyValueIterator", "fold", "any", "all", "count", "find", "findIndex", "flatMap"

@@ -73,7 +73,7 @@ class AudioLabPreset {
 	/** Creates the immutable patch used by a selected preset. */
 	public static function build(id:AudioLabPresetId):DspPatchBuilder {
 		var builder = new DspPatchBuilder();
-		builder.oscillators.resize(0);
+		builder.oscillators.truncate(0);
 		builder.noise = new DspNoiseOptions();
 		builder.envelope = new DspEnvelopeOptions();
 		builder.filter.type = DspFilterType.SvfLowPass;

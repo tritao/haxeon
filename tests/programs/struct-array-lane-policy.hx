@@ -110,12 +110,11 @@ function main():Int {
 
 		switch (operation) {
 			case 0:
-				var length = LanePolicyRandom.next(34), old = expected.length;
-				expected.resize(length);
-				tiny.resize(length);
-				mixed.resize(length);
-				nullable.resize(length);
-				for (i in old...length) expected[i] = -1;
+				var length = LanePolicyRandom.next(34);
+				expected.resize(length, n);
+				tiny.resize(length, new LaneTiny(n));
+				mixed.resize(length, new LaneMixed(n, owner));
+				nullable.resize(length, n % 3 == 0 ? null : new LaneMixed(n, owner));
 			case 1:
 				var position = LanePolicyRandom.next(81) - 40;
 				expected.insert(position, n);

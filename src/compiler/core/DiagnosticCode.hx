@@ -43,6 +43,7 @@ enum abstract DiagnosticCode(String) to String {
 	var MISSING_DOCUMENTATION = "E1032";
 	var DROPPED_MUST_USE = "E1033";
 	var ESCAPING_CLOSURE = "E1034";
+	var ARRAY_GROWTH = "E1035";
 	var MISSING_MODULE = "E2001";
 	var HXI_ERROR = "E3001";
 	var SHADER_ERROR = "E4001";

@@ -26,6 +26,7 @@ import compiler.syntax.Ast.AstEnumParameter;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.Ast.AstTypeConstraint;
 import compiler.syntax.Ast.AstSwitchExpressionCase;
+import compiler.syntax.AstFunctions;
 import compiler.syntax.AstPredicates;
 import compiler.semantic.SemanticProgram.SemanticMethodInfo;
 import compiler.types.IntrinsicMembers;
@@ -3521,8 +3522,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		array -> new TypedExpression(TCollectionCall(array, "shift", []), element, call.span), call.span)),
 		"insert" => (resolver, call, element) -> resolver.movingEntries(call,
 		new TypedExpression(TCollectionCall(call.receiver, "insert", call.arguments), TVoid, call.span)),
-		"resize" => (resolver, call, element) -> resolver.movingEntries(call,
-		new TypedExpression(TCollectionCall(call.receiver, "resize", call.arguments), TVoid, call.span)),
+		"resize" => (resolver, call, element) -> resolver.movingEntries(call, resolver.arrayResize(call, element)),
+		"truncate" => (resolver, call, element) -> resolver.movingEntries(call, resolver.arrayTruncate(call)),
 		"reverse" => (resolver, call, element) -> resolver.movingEntries(call,
 		new TypedExpression(TCollectionCall(call.receiver, "reverse", []), TVoid, call.span)),
 		"splice" => (resolver, call, element) -> resolver.movingEntries(call,
@@ -3661,6 +3662,78 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		return new TypedExpression(TBlockExpression(statements, result), result.type, call.span);
 	}
 
+	/**
+	 * `values.resize(length)` or `values.resize(length, fill)` (ADR 0030). Without `fill` the new elements are the element
+	 * type's natural default, so the form is an error on a type that has none. With it the runtime resizes the array, growing
+	 * its storage once, and each new element is then assigned `fill` (a struct copied, a reference shared) before any code can
+	 * read it.
+	 */
+	function arrayResize(call:BuiltinCall, element:CompilerType):TypedExpression {
+		var length = call.arguments[0];
+		if (call.arguments.length == 1) {
+			session.monomorphs.whenKnown(element, () -> {
+				var known = session.monomorphs.settled(element);
+				if (!hasNaturalDefault(known))
+					fail(DiagnosticCode.ARRAY_GROWTH,
+						'Array<${compiler.semantic.SemanticSignature.display(known)}>.resize(length) would make elements no code '
+						+ 'wrote: use truncate(length) to shorten, resize(length, fill) to grow, or Array<Null<T>> for slots filled later',
+						call.span);
+			});
+			return new TypedExpression(TCollectionCall(call.receiver, "resize", [length]), TVoid, call.span);
+		}
+		var value = call.arguments[1],
+			context = session.currentContext.name,
+			id = session.counters.nextBuiltinTemporary(context),
+			prefix = '$' + 'array-resize:$context:$id',
+			array = new TypedExpression(TLocal(prefix + ":array"), call.receiver.type, call.span),
+			size = new TypedExpression(TLocal(prefix + ":length"), TInt, call.span),
+			filler = new TypedExpression(TLocal(prefix + ":fill"), value.type, call.span),
+			index = new TypedExpression(TLocal(prefix + ":index"), TInt, call.span);
+		return new TypedExpression(TBlockExpression([
+			TVar(prefix + ":array", call.receiver, call.span),
+			TVar(prefix + ":length", length, call.span),
+			TVar(prefix + ":fill", value, call.span),
+			TVar(prefix + ":index", new TypedExpression(TArrayLength(array), TInt, call.span), call.span),
+			TExpression(new TypedExpression(TCollectionCall(array, "resize", [size]), TVoid, call.span), call.span),
+			TWhile(new TypedExpression(TLess(index, size), TBool, call.span), [
+				TIndexAssign(array, index, filler, call.span),
+				TIncrement(prefix + ":index", TInt, 1, call.span)
+			], call.span)
+		], new TypedExpression(TVoidLiteral, TVoid, call.span)), TVoid, call.span);
+	}
+
+	/** `values.truncate(length)` (ADR 0030): the runtime's shortening, only when the array is longer than `length`. */
+	function arrayTruncate(call:BuiltinCall):TypedExpression {
+		var context = session.currentContext.name,
+			id = session.counters.nextBuiltinTemporary(context),
+			prefix = '$' + 'array-truncate:$context:$id',
+			array = new TypedExpression(TLocal(prefix + ":array"), call.receiver.type, call.span),
+			size = new TypedExpression(TLocal(prefix + ":length"), TInt, call.span);
+		return new TypedExpression(TBlockExpression([
+			TVar(prefix + ":array", call.receiver, call.span),
+			TVar(prefix + ":length", call.arguments[0], call.span),
+			TIf(new TypedExpression(TLess(size, new TypedExpression(TArrayLength(array), TInt, call.span)), TBool,
+				call.span), [
+					TExpression(new TypedExpression(TCollectionCall(array, "resize", [size]), TVoid, call.span),
+						call.span)
+				], [], call.span)
+		], new TypedExpression(TVoidLiteral, TVoid, call.span)), TVoid, call.span);
+	}
+
+	/**
+	 * Whether `element` has a natural default (ADR 0030): zero for a number, false for a Bool, null for a nullable type or
+	 * Dynamic, and an abstract's representation's unless it is an enum abstract, whose zero may be no case. Strings, objects,
+	 * structs, enums, functions, maps and type parameters have none.
+	 */
+	function hasNaturalDefault(element:CompilerType):Bool
+		return switch element {
+			case TInt | TInt64 | TFloat | TBool | TNativeScalar(_) | TNullable(_) | TDynamic: true;
+			case TAbstract(owner, _, representation): !session.enumAbstractDecls.exists(owner.name)
+				&& hasNaturalDefault(representation);
+			case TMonomorph(_): hasNaturalDefault(session.monomorphs.settled(element));
+			default: false;
+		};
+
 	/** `values.indexOf(x)`, `contains` or `remove`: a search comparing elements as `==` does for their type. */
 	function arraySearchCall(name:String, call:BuiltinCall, element:CompilerType):TypedExpression {
 		var value = call.arguments[0];
@@ -3713,20 +3786,28 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	 */
 	function declaredBuiltinCall(library:String, kind:String, name:String, receiver:TypedExpression,
 			arguments:Array<AstExpression>, span:SourceSpan, scope:Scope):BuiltinCall {
-		var method = session.signatures.get(library + "." + name);
-		if (method == null)
+		var declared = session.signatures.get(library + "." + name);
+		if (declared == null)
 			throw new InternalError('Module "$library", which declares $kind.$name, is not in the program');
-		var required = method.arguments.length;
-		while (required > 1 && AstPredicates.isOptionalArgument(method.arguments[required - 1]))
-			required--;
 		var given = [for (argument in arguments) if (!argument.match(NamedArgument(_, _, _))) argument].length,
-			named = arguments.length - given;
-		if (named == 0 && (given < required - 1 || given > method.arguments.length - 1)) {
-			var expected = required == method.arguments.length
-				? '${required - 1}' : '${required - 1} to ${method.arguments.length - 1}';
-			fail(DiagnosticCode.CALL_FORM,
-				'$kind.$name expects $expected argument${expected == "1" ? "" : "s"}, got $given',
-				span);
+			named = arguments.length - given,
+			method:Null<AstFunction> = null,
+			counts:Array<String> = [];
+		// The first form whose parameter count fits; with named arguments, the declaration's own.
+		for (form in AstFunctions.forms(declared)) {
+			var required = form.arguments.length;
+			while (required > 1 && AstPredicates.isOptionalArgument(form.arguments[required - 1]))
+				required--;
+			if (method == null
+				&& (named > 0 ? form == declared : given >= required - 1 && given <= form.arguments.length - 1))
+				method = form;
+			counts.push(required == form.arguments.length
+				? '${required - 1}' : '${required - 1} to ${form.arguments.length - 1}');
+		}
+		if (method == null) {
+			var expected = counts.join(" or ");
+			throw new CompileError(new Diagnostic(DiagnosticCode.CALL_FORM,
+				'$kind.$name expects $expected argument${expected == "1" ? "" : "s"}, got $given', span));
 		}
 		session.runtimeDependencyTracker.record(session.currentContext.name, library);
 		var parameters = BodyTyper.functionTypeParameters(method), preset:Map<String, CompilerType> = [];

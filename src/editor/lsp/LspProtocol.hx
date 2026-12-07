@@ -1833,7 +1833,7 @@ class LspProtocol {
 			else
 				retained.push(id);
 		}
-		semanticTokenOrder.resize(0);
+		semanticTokenOrder.truncate(0);
 		for (id in retained)
 			semanticTokenOrder.push(id);
 		semanticTokenMutex.release();
@@ -1842,7 +1842,7 @@ class LspProtocol {
 	function clearAllSemanticTokenSnapshots():Void {
 		semanticTokenMutex.acquire();
 		semanticTokenSnapshots.clear();
-		semanticTokenOrder.resize(0);
+		semanticTokenOrder.truncate(0);
 		semanticTokenMutex.release();
 	}
 

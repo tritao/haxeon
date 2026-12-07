@@ -27,7 +27,7 @@ class IrSymbol {
 	 * `at`, which every read of a body's names goes through, needs no lock. An id reaches a reader only after `of` stored it.
 	 */
 	@:processWide("interned names, by id: the chunks only fill")
-	static final chunks:Array<Null<Array<IrSymbol>>> = [for (_ in 0...1 << 14) null];
+	static final chunks:Array<Null<Array<Null<IrSymbol>>>> = [for (_ in 0...1 << 14) null];
 
 	@:processWide("how many symbols are interned, written under the lock")
 	static var count = 0;
@@ -61,6 +61,7 @@ class IrSymbol {
 					throw new InternalError('More than ${chunks.length * CHUNK_SIZE} IR symbols');
 				}
 				chunk = [];
+				// A slot is null until `of` gives its id.
 				chunk.resize(CHUNK_SIZE);
 				chunks[id >> CHUNK_BITS] = chunk;
 			}
@@ -76,9 +77,10 @@ class IrSymbol {
 	/** The symbol with id `id`, which must be one `of` has given. */
 	public static function at(id:Int):IrSymbol {
 		var chunk = chunks[id >> CHUNK_BITS];
-		if (chunk == null)
+		var symbol = chunk == null ? null : chunk[id & (CHUNK_SIZE - 1)];
+		if (symbol == null)
 			throw new InternalError('No IR symbol $id');
-		return chunk[id & (CHUNK_SIZE - 1)];
+		return symbol;
 	}
 
 	/**

@@ -46,8 +46,8 @@ class AbstractConversionGraph {
 
 	public function validate():Void {
 		// Module-local indexes are incomplete until dependency discovery finishes.
-		fromEdges.resize(0);
-		toEdges.resize(0);
+		fromEdges.truncate(0);
+		toEdges.truncate(0);
 		spans.clear();
 		for (name in declarations.abstractNames()) {
 			var decl = declarations.abstractDeclaration(name);

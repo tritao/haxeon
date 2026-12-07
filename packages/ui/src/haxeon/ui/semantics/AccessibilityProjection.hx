@@ -278,7 +278,7 @@ internal class AccessibilityProjection {
 	 * record with `all`, else those the last update made new or changed.
 	 */
 	public function parentFirst(all:Bool, output:Array<AccessibilitySnapshotNode>):Void {
-		output.resize(0);
+		output.truncate(0);
 		if (all) {
 			appendSubtree(Top, output);
 			return;
@@ -403,7 +403,7 @@ internal class AccessibilityProjection {
 
 	/** Projects everything under the semantic root, keeping the records that are the same. */
 	function projectAll():Void {
-		scratch.resize(0);
+		scratch.truncate(0);
 		siblings.resize(0);
 		if (semanticRoot != null)
 			projectNode(semanticRoot, Top, 0.0, 0.0, true, false, true);
@@ -473,7 +473,7 @@ internal class AccessibilityProjection {
 			if (at == semanticRoot) break;
 			at = at.parent;
 		}
-		scratch.resize(0);
+		scratch.truncate(0);
 		siblings.resize(0);
 		projectNode(node, ownerId, originX, originY, enabled, surfaceLocal, deep);
 		var list = childrenOf.get(ownerId);
@@ -489,7 +489,7 @@ internal class AccessibilityProjection {
 		}
 		if (!orderSiblings(scratch, siblings, 0, low, high)) {
 			siblings.resize(0);
-			scratch.resize(0);
+			scratch.truncate(0);
 			rederive(ownerId);
 			return;
 		}
@@ -575,7 +575,7 @@ internal class AccessibilityProjection {
 		var id = node.id.value;
 		var record = records.get(id);
 		if (record == null) return;
-		scratch.resize(0);
+		scratch.truncate(0);
 		siblings.resize(0);
 		var world = node.viewportBounds();
 		var enabled = !record.states.contains(AccessibilityState.Disabled);
@@ -589,7 +589,7 @@ internal class AccessibilityProjection {
 	function rederive(ownerId:Int):Void {
 		if (ownerId == Outside || derivedAt.get(ownerId) == stamp) return;
 		derivedAt.set(ownerId, stamp);
-		scratch.resize(0);
+		scratch.truncate(0);
 		siblings.resize(0);
 		if (ownerId == Top) {
 			if (semanticRoot != null) projectNode(semanticRoot, Top, 0.0, 0.0, true, false, false);
@@ -826,7 +826,7 @@ internal class AccessibilityProjection {
 	/** Keeps the walk's records, noting those that are new or differ. */
 	function commit():Void {
 		for (record in scratch) keep(record);
-		scratch.resize(0);
+		scratch.truncate(0);
 	}
 
 	function keep(record:AccessibilitySnapshotNode):Void {

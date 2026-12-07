@@ -56,8 +56,8 @@ class SortedMap<K:Comparable, V> {
 
 	/** Removes every key. */
 	public function clear():Void {
-		sortedKeys.resize(0);
-		sortedValues.resize(0);
+		sortedKeys.truncate(0);
+		sortedValues.truncate(0);
 	}
 
 	/** The least key, or null when empty. */

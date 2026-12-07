@@ -647,7 +647,7 @@ private class DockPanelCache implements Disposable {
 		if (model == nextModel && interaction == nextInteraction) return;
 		for (entry in entries) entry.observed.dispose();
 		entries.clear();
-		recent.resize(0);
+		recent.truncate(0);
 		model = nextModel;
 		interaction = nextInteraction;
 	}
@@ -707,7 +707,7 @@ private class DockPanelCache implements Disposable {
 	public function dispose():Void {
 		for (entry in entries) entry.dispose();
 		entries.clear();
-		recent.resize(0);
+		recent.truncate(0);
 		model = null;
 		interaction = null;
 	}

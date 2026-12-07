@@ -1,5 +1,6 @@
 package compiler.ir.model;
 
+import compiler.core.InternalError;
 import compiler.ir.model.Ir.IrType;
 import sys.thread.Mutex;
 
@@ -21,12 +22,13 @@ class IrTypeIds {
 	static final lock = new Mutex();
 
 	/**
-	 * The interned types by id, at a length past the last id: interning never resizes it but replaces it with a longer copy, so
+	 * The interned types by id, at a length past the last id (the slots past it are null): interning never resizes it but
+	 * replaces it with a longer copy, so
 	 * `type`, which every read of a body's types goes through, is one array read with no lock. An id reaches a reader only after
 	 * `id` stored it, in the array the reader then finds here or a later copy.
 	 */
 	@:processWide("interned types, by id: only filled, or replaced by a longer copy, under the lock")
-	static var byId = firstTypes();
+	static var byId:Array<Null<IrType>> = firstTypes();
 
 	@:processWide("how many types are interned, written under the lock")
 	static var count = SIMPLE_COUNT;
@@ -53,8 +55,15 @@ class IrTypeIds {
 	}
 
 	/** The type with id `id`, which must be one `id` has given: the table's own instance, shared by everything that reads it. */
-	public static inline function type(id:Int):IrType
-		return byId[id];
+	public static function type(id:Int):IrType {
+		var type = byId[id];
+		if (type == null)
+			throw unknown(id);
+		return type;
+	}
+
+	static function unknown(id:Int):InternalError
+		return new InternalError('No IR type has id $id');
 
 	static inline function simpleId(type:IrType):Int
 		return switch type {
@@ -88,8 +97,8 @@ class IrTypeIds {
 		return map;
 	}
 
-	static function firstTypes():Array<IrType> {
-		var types = simpleTypes();
+	static function firstTypes():Array<Null<IrType>> {
+		var types:Array<Null<IrType>> = [for (type in simpleTypes()) type];
 		types.resize(1 << 12);
 		return types;
 	}

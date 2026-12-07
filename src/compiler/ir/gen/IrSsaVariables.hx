@@ -255,7 +255,7 @@ class IrSsaVariables {
 					var base = bases[top];
 					for (index in base...collected.length)
 						cyclic.inputs.push({block: predecessor(block, index - base), value: collected[index]});
-					collected.resize(base);
+					collected.truncate(base);
 					result = removeIfTrivial(cyclic, true);
 				}
 				write(variable, block, result);
@@ -282,7 +282,7 @@ class IrSsaVariables {
 				phi.inputs.push({block: predecessor(block, index - base), value: collected[index]});
 			result = phi.output;
 		}
-		collected.resize(base);
+		collected.truncate(base);
 		return result;
 	}
 
@@ -435,7 +435,7 @@ class IrSsaVariables {
 					if (reachable[input.block])
 						inputs[kept++] = input;
 				if (kept != inputs.length)
-					inputs.resize(kept);
+					inputs.truncate(kept);
 			}
 		// Replacing a phi can make another trivial: repeat until none is.
 		var replacedNow = true;
@@ -495,7 +495,7 @@ class IrSsaVariables {
 
 	function placePhis(body:IrBody, reachable:Array<Bool>, bindPhi:(variable:Int, value:IrValue) -> Void):Void {
 		var placed = scratch.placed;
-		placed.resize(0);
+		placed.truncate(0);
 		for (phi in phis)
 			if (!phi.removed && reachable[phi.block] && find(phi.output) == phi.output)
 				placed.push(phi);
@@ -530,7 +530,7 @@ class IrSsaVariables {
 			}
 			index = end;
 		}
-		placed.resize(0);
+		placed.truncate(0);
 	}
 
 	/** The blocks a path from the entry reaches, over the recorded edges (jumps and handler entries). */
@@ -639,7 +639,7 @@ class IrSsaScratch {
 		edgeTo.resize(0);
 		replacements.resize(0);
 		undefinedReads.resize(0);
-		collected.resize(0);
+		collected.truncate(0);
 	}
 
 	public final undefinedReads:Array<Int> = [];

@@ -226,6 +226,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				if (session.externals.exists(fn.name))
 					BodyTyper.fail(DiagnosticCode.DECLARATION_CONFLICT,
 						'Function "${fn.name}" conflicts with a registered native', fn.span);
+				checkOverloads(fn, null);
 				if (fn.isExtern == true)
 					typedNatives.push(externTyper.typeExtern(fn));
 			}
@@ -234,6 +235,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				var defaultLibrary = externTyper.nativeLibrary(classDecl.name, classDecl.metadata),
 					externClass = classDecl.isExtern == true || defaultLibrary != null;
 				requireIntrinsics(classDecl);
+				for (method in classDecl.methods)
+					checkOverloads(method, classDecl);
 				// An extern class's methods are natives, and so is an `extern` method without a body in any other class,
 				// except an intrinsic: the compiler expands each call, so there is no native to bind.
 				for (method in classDecl.methods)
@@ -2856,6 +2859,37 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			BodyTyper.fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN,
 				'Intrinsic "$name" cannot have a body: the compiler expands each call', method.span);
 		return true;
+	}
+
+	/**
+	 * `@:overload(function(arguments) {})` gives a built-in method another parameter list, which a call takes when its argument
+	 * count fits (`CallResolver.declaredBuiltinCall`): it shares the method's type parameters and result, so its arguments are
+	 * written with their types and its body is empty. Only a built-in method the compiler implements has one, as only its
+	 * calls choose between forms (ADR 0030).
+	 */
+	static function checkOverloads(method:AstFunction, owner:Null<AstClass>):Void {
+		var metadata = method.metadata;
+		if (metadata == null)
+			return;
+		for (entry in metadata)
+			if (entry.name == "overload") {
+				if (owner == null
+					|| method.isExtern != true
+					|| !CallResolver.implementsBuiltinMethod(owner.name + "." + method.name))
+					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+						'@:overload is only for a built-in method the compiler implements', entry.span);
+				var form = entry.arguments.length == 1 ? switch entry.arguments[0] {
+					case Lambda(arguments, statements, _, _, _, _, generic):
+						statements.length == 0 && generic == null
+							&& [for (argument in arguments) if (AstFunctions.isInferred(argument.type)) argument].length
+							== 0;
+					default: false;
+				} : false;
+				if (!form)
+					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+						'@:overload takes one function(arguments) {} whose arguments are written with their types',
+						entry.span);
+			}
 	}
 
 	/**

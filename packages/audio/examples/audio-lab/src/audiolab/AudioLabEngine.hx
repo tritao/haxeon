@@ -176,8 +176,8 @@ class AudioLabEngine implements Disposable {
 		filterCutoff = builder.filter.cutoffHz;
 		appliedFilterCutoff = filterCutoff;
 		pendingFilter = null;
-		pendingNotes.resize(0);
-		active.resize(0);
+		pendingNotes.truncate(0);
+		active.truncate(0);
 		activeVoices = 0;
 		trackerStep = 0;
 		eventCount = 0;
@@ -274,7 +274,7 @@ class AudioLabEngine implements Disposable {
 			if (liveInstrument != null)
 				liveEvents.push(DspEvent.noteOn(liveInstrument, note.voiceId, note.note, note.velocity, 0));
 		}
-		pendingNotes.resize(0);
+		pendingNotes.truncate(0);
 
 		var survivors:Array<ActiveVoice> = [];
 		for (voice in active) {
@@ -286,7 +286,7 @@ class AudioLabEngine implements Disposable {
 				survivors.push(voice);
 			}
 		}
-		active.resize(0);
+		active.truncate(0);
 		for (voice in survivors)
 			active.push(voice);
 

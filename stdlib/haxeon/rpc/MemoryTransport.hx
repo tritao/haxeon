@@ -84,10 +84,10 @@ class MemoryTransport implements MessageTransport {
 	/** Closes this end, dropping what both ends queued. */
 	public function close():Void {
 		open = false;
-		incoming.resize(0);
+		incoming.truncate(0);
 		queuedBytes = 0;
 		if (peer != null) {
-			peer.incoming.resize(0);
+			peer.incoming.truncate(0);
 			peer.queuedBytes = 0;
 		}
 	}

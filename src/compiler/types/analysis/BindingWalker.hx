@@ -186,8 +186,8 @@ class BindingWalker implements AstChildVisitor {
 		return bindingNames.length;
 
 	function leaveScope(height:Int):Void {
-		bindingNames.resize(height);
-		bindingDeclarations.resize(height);
+		bindingNames.truncate(height);
+		bindingDeclarations.truncate(height);
 	}
 
 	/** A child expression found by `AstChildren.visit`. */

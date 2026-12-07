@@ -152,7 +152,7 @@ class IrBodyCopyElision {
 			resultDependencies.clear();
 			remembered = false;
 		}
-		visiting.resize(0);
+		visiting.truncate(0);
 		var elided = false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);

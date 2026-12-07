@@ -77,7 +77,7 @@ class ClipPlayer {
 			fadeDuration = fadeSeconds;
 			fadeElapsed = 0.0;
 		} else {
-			outgoing.resize(0);
+			outgoing.truncate(0);
 		}
 		clip = index;
 		time = startSeconds;
@@ -92,7 +92,7 @@ class ClipPlayer {
 	public function restart(index:Int, loop:Bool = true):Void {
 		if (index < 0 || index >= instance.asset.clipNames.length)
 			throw 'Clip index $index is out of range';
-		outgoing.resize(0);
+		outgoing.truncate(0);
 		fadeDuration = 0.0;
 		fadeElapsed = 0.0;
 		clip = index;
@@ -156,7 +156,7 @@ class ClipPlayer {
 		if (outgoing.length > 0) {
 			fadeElapsed += seconds;
 			for (entry in outgoing) entry.time += step;
-			if (fadeElapsed >= fadeDuration) outgoing.resize(0);
+			if (fadeElapsed >= fadeDuration) outgoing.truncate(0);
 		}
 		if (overlayClip >= 0) overlayTime += step;
 		var weight = currentWeight(), base = 1.0 - overlayWeight;

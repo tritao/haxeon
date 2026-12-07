@@ -211,6 +211,6 @@ class CompileWorkers {
 	public function close():Void {
 		for (worker in idle)
 			worker.shutdown();
-		idle.resize(0);
+		idle.truncate(0);
 	}
 }

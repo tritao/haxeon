@@ -4,7 +4,7 @@ import compiler.hl.HlFunction.HlInstruction;
 /** Growth, byte bounds (a read or a write outside throws), byte truncation and GC barriers remain correct with inline runtime operations. */
 class RuntimeFastPathsMain {
 	static final programs = [
-		'class Box {public var value:Int;public function new(n:Int)value=n;} function main():Int {var a:Array<Box>=[];a.resize(4096);a.resize(0);var roots:Array<Box>=[];for(i in 0...20000)roots.push(new Box(i));for(i in 0...2048){a.push(new Box(i));if(i%512==0)hl.Gc.major();}hl.Gc.major();return a[2047].value==2047 && roots[19999].value==19999?42:1;}',
+		'class Box {public var value:Int;public function new(n:Int)value=n;} function main():Int {var a:Array<Box>=[];a.resize(4096,new Box(0));a.truncate(0);var roots:Array<Box>=[];for(i in 0...20000)roots.push(new Box(i));for(i in 0...2048){a.push(new Box(i));if(i%512==0)hl.Gc.major();}hl.Gc.major();return a[2047].value==2047 && roots[19999].value==19999?42:1;}',
 		'function main():Int { var a:Array<Int>=[];for(i in 0...10000) a.push(i);return a.length==10000 && a[9999]==9999?42:1; }',
 		'function main():Int { var a:Array<Float>=[];for(i in 0...1000)a.push(i+0.5);return a.length==1000 && a[999]==999.5?42:1; }',
 		'function main():Int { var a:Array<Bool>=[];for(i in 0...1000)a.push(i%2==0);return a[998] && !a[999]?42:1; }',

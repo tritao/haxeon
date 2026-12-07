@@ -80,35 +80,35 @@ class IrBodyBuilder {
 
 	/** Empties the builder for another body. */
 	public function reset():Void {
-		opcodes.resize(0);
+		opcodes.truncate(0);
 		opcodeSet = 0;
-		outputs.resize(0);
-		auxes.resize(0);
-		positions.resize(0);
-		operandStarts.resize(0);
-		operandEnds.resize(0);
-		previousRows.resize(0);
-		nextRows.resize(0);
+		outputs.truncate(0);
+		auxes.truncate(0);
+		positions.truncate(0);
+		operandStarts.truncate(0);
+		operandEnds.truncate(0);
+		previousRows.truncate(0);
+		nextRows.truncate(0);
 		operandsFrom = 0;
 		selected = -1;
-		operands.resize(0);
-		ints.resize(0);
-		floats.resize(0);
-		strings.resize(0);
-		blockIds.resize(0);
-		blockFirstRows.resize(0);
-		blockLastRows.resize(0);
-		valueTypes.resize(0);
-		valueNames.resize(0);
-		valueRows.resize(0);
-		argumentIds.resize(0);
-		bindingIdentities.resize(0);
-		bindingNames.resize(0);
-		bindingAnchors.resize(0);
-		bindingStarts.resize(0);
-		bindingEnds.resize(0);
-		bindingValues.resize(0);
-		declaredBy.resize(0);
+		operands.truncate(0);
+		ints.truncate(0);
+		floats.truncate(0);
+		strings.truncate(0);
+		blockIds.truncate(0);
+		blockFirstRows.truncate(0);
+		blockLastRows.truncate(0);
+		valueTypes.truncate(0);
+		valueNames.truncate(0);
+		valueRows.truncate(0);
+		argumentIds.truncate(0);
+		bindingIdentities.truncate(0);
+		bindingNames.truncate(0);
+		bindingAnchors.truncate(0);
+		bindingStarts.truncate(0);
+		bindingEnds.truncate(0);
+		bindingValues.truncate(0);
+		declaredBy.truncate(0);
 		undefinedOperands = false;
 	}
 
@@ -118,14 +118,10 @@ class IrBodyBuilder {
 	 */
 	public function startFrom(source:IrBody):Void {
 		reset();
-		var count = source.valueTypes.length;
-		valueTypes.resize(count);
-		valueNames.resize(count);
-		valueRows.resize(count);
-		for (id in 0...count) {
-			valueTypes[id] = source.valueTypes[id];
-			valueNames[id] = source.valueNames[id];
-			valueRows[id] = -1;
+		for (id in 0...source.valueTypes.length) {
+			valueTypes.push(source.valueTypes[id]);
+			valueNames.push(source.valueNames[id]);
+			valueRows.push(-1);
 		}
 		for (argument in source.argumentIds)
 			argumentIds.push(argument);
@@ -184,19 +180,22 @@ class IrBodyBuilder {
 		bindingValues.push(value);
 	}
 
+	/**
+	 * Makes room for the values below `count`. One with no type yet (-1) is not declared: its name is never read, so it is empty
+	 * until it is.
+	 */
+	function growValues(count:Int):Void
+		while (valueTypes.length < count) {
+			valueTypes.push(-1);
+			valueNames.push("");
+			valueRows.push(-1);
+		}
+
 	/** Gives value `id` (a new one, or one of the source's, `startFrom`) a name and a type id. */
 	public function defineValue(value:IrValueId, name:String, typeId:Int):Void {
 		var id:Int = value;
-		if (valueTypes.length <= id) {
-			var from = valueTypes.length;
-			valueTypes.resize(id + 1);
-			valueNames.resize(id + 1);
-			valueRows.resize(id + 1);
-			for (index in from...id + 1) {
-				valueTypes[index] = -1;
-				valueRows[index] = -1;
-			}
-		}
+		if (valueTypes.length <= id)
+			growValues(id + 1);
 		valueTypes[id] = typeId;
 		valueNames[id] = name;
 	}
@@ -274,16 +273,8 @@ class IrBodyBuilder {
 		if (!value.exists())
 			throw new InternalError('IR body ${source.name} reads a value no path defines');
 		var id:Int = value;
-		if (valueTypes.length <= id) {
-			var from = valueTypes.length;
-			valueTypes.resize(id + 1);
-			valueNames.resize(id + 1);
-			valueRows.resize(id + 1);
-			for (index in from...id + 1) {
-				valueTypes[index] = -1;
-				valueRows[index] = -1;
-			}
-		}
+		if (valueTypes.length <= id)
+			growValues(id + 1);
 		if (valueTypes[id] < 0) {
 			valueTypes[id] = source.valueTypeId(value);
 			valueNames[id] = source.valueName(value);
@@ -452,16 +443,8 @@ class IrBodyBuilder {
 				return id;
 			throw new InternalError('IR body value ${value.name} has a negative id');
 		}
-		if (valueTypes.length <= id) {
-			var from = valueTypes.length;
-			valueTypes.resize(id + 1);
-			valueNames.resize(id + 1);
-			valueRows.resize(id + 1);
-			for (index in from...id + 1) {
-				valueTypes[index] = -1;
-				valueRows[index] = -1;
-			}
-		}
+		if (valueTypes.length <= id)
+			growValues(id + 1);
 		if (declaredBy.length <= id)
 			declaredBy.resize(id + 1);
 		var known = declaredBy[id];
@@ -563,12 +546,12 @@ class IrBodyBuilder {
 
 	/** Drops the bindings after the first `count`: a builder that makes another function from the same rows. */
 	public function truncateBindings(count:Int):Void {
-		bindingIdentities.resize(count);
-		bindingNames.resize(count);
-		bindingAnchors.resize(count);
-		bindingStarts.resize(count);
-		bindingEnds.resize(count);
-		bindingValues.resize(count);
+		bindingIdentities.truncate(count);
+		bindingNames.truncate(count);
+		bindingAnchors.truncate(count);
+		bindingStarts.truncate(count);
+		bindingEnds.truncate(count);
+		bindingValues.truncate(count);
 	}
 
 	public function finish(name:String, kind:IrFunctionKind, result:IrType, inlineHint:Bool,

@@ -68,8 +68,8 @@ internal class LayoutTransaction {
 		for (id in removedIds) submittedById.remove(id);
 		for (index in 0...nodeCount) submittedById.set(nodes[index].id, nodes[index]);
 		for (node in replacements) submittedById.set(node.id, node);
-		removedNodes.resize(0);
-		replacements.resize(0);
+		removedNodes.truncate(0);
+		replacements.truncate(0);
 		var root = encodedRoot;
 		submittedRootNode = root;
 		submittedRoot = root == null ? 0 : root.id;
@@ -106,11 +106,11 @@ internal class LayoutTransaction {
 		treeCount = 0;
 		treeIndex.clear();
 		removedIds.resize(0);
-		removedNodes.resize(0);
-		replacements.resize(0);
-		changedParents.resize(0);
-		keptParents.resize(0);
-		intrinsicNodes.resize(0);
+		removedNodes.truncate(0);
+		replacements.truncate(0);
+		changedParents.truncate(0);
+		keptParents.truncate(0);
+		intrinsicNodes.truncate(0);
 		this.captureContentVersions = captureContentVersions;
 		patch = retain && layout != null && submittedRoot != 0;
 		rootChanged = patch && submittedRoot != root.id;
@@ -121,8 +121,8 @@ internal class LayoutTransaction {
 		if (patch && layout != null) encodePatch(root, layout);
 		else appendNode(root, -1);
 		solver = null;
-		nodes.resize(nodeCount);
-		parents.resize(nodeCount);
+		nodes.truncate(nodeCount);
+		parents.truncate(nodeCount);
 		var childWords = rootChanged ? 3 : 0;
 		for (parent in changedParents) childWords += 2 + parent.children.length;
 

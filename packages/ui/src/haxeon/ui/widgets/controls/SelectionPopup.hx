@@ -93,7 +93,7 @@ internal class SelectionPopup implements View {
 
 	function buildControl(context:BuildContext, dropdownId:WidgetId):RenderNode {
 		var latest = context.latestOf(this);
-		link.optionIds.resize(0);
+		link.optionIds.truncate(0);
 		var scrollController:Null<ScrollController> = null;
 		var edge = (context.viewportWidth * 0.5).min(8.0);
 		var rowHeight = 32.0;

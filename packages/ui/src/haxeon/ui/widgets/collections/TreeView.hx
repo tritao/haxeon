@@ -833,7 +833,7 @@ class TreeView implements View {
 			return;
 		}
 		branch.expanded = true;
-		branch.children.resize(0);
+		branch.children.truncate(0);
 		branch.visibleCount = 1;
 		for (childIndex in 0...childCount) {
 			var childKey = model.childKeyAt(branch.key, childIndex);
@@ -860,7 +860,7 @@ class TreeView implements View {
 
 	function collapseBranch(branch:TreeBranch):Void {
 		for (child in branch.children) removeBranch(child);
-		branch.children.resize(0);
+		branch.children.truncate(0);
 		branch.expanded = false;
 		branch.visibleCount = 1;
 		updateAncestorVisibleCounts(branch.parentBranch);

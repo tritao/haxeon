@@ -292,7 +292,7 @@ class NullSafety {
 			if (!seen)
 				result.push(finding);
 		}
-		findings.resize(0);
+		findings.truncate(0);
 		return result;
 	}
 

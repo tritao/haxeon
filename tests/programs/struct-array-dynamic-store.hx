@@ -32,7 +32,7 @@ class DynamicStoreCensus {
 		present = new StoreValue(40, new StoreInner(owner, 7));
 		absent = new StoreValue(42, null);
 		items = [];
-		items.resize(8);
+		items.resize(8, new StoreValue(0, null));
 		view = cast items;
 		// Materialize a lazy reference lane before the measured window.
 		view[0] = present;
@@ -46,7 +46,7 @@ class DynamicStoreCensus {
 		var moved = items[1].inner, snapshot = saved.inner;
 		if (items[0].inner != null || moved == null || moved.owner != owner || snapshot == null
 			|| snapshot.number != 7) return 2;
-		items.resize(8);
+		items.truncate(8);
 		return items[1].number + moved.owner.id;
 	}
 }
@@ -100,7 +100,7 @@ function main():Int {
 	var grown = fresh[100].inner;
 	if (fresh.length != 101 || grown == null || grown.owner != owner || grown.number != 5) return 8;
 	var inserted:Array<StoreValue> = [];
-	inserted.resize(4);
+	inserted.resize(4, new StoreValue(0, null));
 	var insertedView:Array<Dynamic> = cast inserted;
 	insertedView.insert(2, withOwner);
 	var moved = inserted[2].inner;

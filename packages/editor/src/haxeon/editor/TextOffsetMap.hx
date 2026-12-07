@@ -434,8 +434,10 @@ class TextOffsetMap {
 		var delta = replacement.length - count;
 		var suffixStart = start + count;
 		if (delta > 0) {
-			array.resize(oldLength + delta);
-			var index = oldLength - 1;
+			// The array grows by what lands past its end: a shifted element, or a replacement one when the range reaches there.
+			for (position in oldLength...oldLength + delta)
+				array.push(position >= suffixStart + delta ? array[position - delta] : replacement[position - start]);
+			var index = oldLength - delta - 1;
 			while (index >= suffixStart) {
 				array[index + delta] = array[index];
 				index--;
@@ -446,7 +448,7 @@ class TextOffsetMap {
 				array[index + delta] = array[index];
 				index++;
 			}
-			array.resize(oldLength + delta);
+			array.truncate(oldLength + delta);
 		}
 		for (index in 0...replacement.length)
 			array[start + index] = replacement[index];

@@ -55,7 +55,7 @@ function main():Int {
 	count += throws(() -> texts.join(","));
 	count += throws(() -> texts.remove("a"));
 	count += throws(() -> flags.pop());
-	count += throws(() -> items.resize(1));
+	count += throws(() -> items.truncate(1));
 	count += throws(() -> items.shift());
 	count += throws(() -> items.slice(1));
 	count += throws(() -> dynamics.reverse());

@@ -55,8 +55,8 @@ class StyleSheet {
 
 	/** Removes every rule and transition. */
 	public function clear():Void {
-		rules.resize(0);
-		transitions.resize(0);
+		rules.truncate(0);
+		transitions.truncate(0);
 		revision++;
 	}
 

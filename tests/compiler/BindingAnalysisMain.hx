@@ -27,7 +27,7 @@ class BindingAnalysisMain {
 		expect(collector.children.length == 1
 			&& Std.string(collector.children[0]) == Std.string(AstChildren.expressions(wrapped)[0]),
 			"private-access expression visitor must match expressions");
-		collector.children.resize(0);
+		collector.children.truncate(0);
 		AstChildren.visitStatement(statement, collector);
 		expect(collector.children.length == 1
 			&& Std.string(collector.children[0]) == Std.string(AstChildren.statementExpressions(statement)[0]),

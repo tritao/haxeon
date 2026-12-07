@@ -38,7 +38,7 @@ class ProfilerViewModel {
 
 	public function reset():Void {
 		nodes.clear();
-		roots.resize(0);
+		roots.truncate(0);
 		stackSamples.clear();
 		stackThreadSamples.clear();
 		lastSamples = 0;

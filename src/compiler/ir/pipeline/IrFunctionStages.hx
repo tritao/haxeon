@@ -110,7 +110,6 @@ class IrFunctionStages {
 			since = IrFunction.versionsGiven(),
 			previous = facts.previousRun(space),
 			run = facts.runOf(space);
-		output.resize(count);
 		for (index in 0...count) {
 			var slot = slots[index], same = slot >= 0;
 			if (same && previous != 0 && kind.verifiedIn(slot) == previous && stage.visits.unchanged(slot, run))
@@ -118,7 +117,7 @@ class IrFunctionStages {
 			else if (!same || !kind.current(database, slot))
 				same = false;
 			if (same) {
-				output[index] = kind.value(slot);
+				output.push(kind.value(slot));
 				stage.replay(slot, pass);
 				if (checks)
 					check(name, pass, reader, stage, slot, functions[index], summaries[index], database);
@@ -135,7 +134,7 @@ class IrFunctionStages {
 				rewritten.freezeBody(builder);
 			// Only what the stage makes again of the same input is compared with what it made before: of another input it is all
 			// but never the same.
-			output[index] = made ? kind.end(database, slot, rewritten) : kind.endChanged(database, slot, rewritten);
+			output.push(made ? kind.end(database, slot, rewritten) : kind.endChanged(database, slot, rewritten));
 			stage.made(slot, fn.version, summaries[index], reader.requests());
 			stage.visits.readersOf(slot, facts);
 		}

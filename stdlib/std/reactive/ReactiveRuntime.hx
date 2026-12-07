@@ -35,7 +35,7 @@ class ReactiveRuntime {
 	/** A single pending effect needs no first-use backing-store allocation. */
 	static function makePendingEffects():Array<Effect> {
 		var effects:Array<Effect> = [null];
-		effects.resize(0);
+		effects.truncate(0);
 		return effects;
 	}
 
@@ -241,7 +241,7 @@ class ReactiveRuntime {
 				} else lastFlushSuppressedErrors++;
 			}
 		}
-		pendingEffects.resize(0);
+		pendingEffects.truncate(0);
 		flushIndex = 0;
 		flushing = false;
 		if (flushHasError) {

@@ -42,6 +42,11 @@ abstract IrColumn(IrColumnStorage) {
 	public inline function resize(length:Int):Void
 		this.resize(length);
 
+	/** Keeps the first `length` entries, as an array's `truncate` does: a column no longer than that is left as it is. */
+	public inline function truncate(length:Int):Void
+		if (length < this.length)
+			this.resize(length);
+
 	public inline function copy():IrColumn
 		return cast this.copy();
 

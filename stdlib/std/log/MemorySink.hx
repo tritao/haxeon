@@ -28,7 +28,7 @@ class MemorySink implements Sink {
 	/** Forgets the records written so far. */
 	public function clear():Void {
 		lock.acquire();
-		kept.resize(0);
+		kept.truncate(0);
 		lock.release();
 	}
 }

@@ -10,7 +10,7 @@ import tools.TypedLint;
  * as one where the two mean the same. Syntax shows that for an expression body (an opening `return` dropped) and for a block that
  * does not end in an expression. A block that does is converted only when the typer saw that changes nothing in every typing of
  * it, since an arrow returns the value a `function` drops: its type returns Void, or the value is Void. A lambda stored with no type,
- * or passed for a type variable, whose last value is not Void keeps its form and stays reported. A return type, a named local function and a file's `// @lint:off function-lambda` are left alone.
+ * or passed for a type variable, whose last value is not Void keeps its form and stays reported. A return type, a named local function, an `@:overload` form and a file's `// @lint:off function-lambda` are left alone.
  */
 class LintFunctionLambdaMain {
 	static function main():Void {
@@ -72,6 +72,12 @@ class LintFunctionLambdaMain {
 			+ "function main() run(function() trace(1));\n");
 		if (LintCommand.run(["--only", "function-lambda", conditional]) != 1)
 			throw "--only function-lambda skipped a file with conditional compilation";
+		// An `@:overload` form is a signature written with `function`, not a lambda.
+		var overload = Path.join([base, "app/src/app/Forms.hx"]);
+		File.saveContent(overload, "package app;\n\nclass Forms {\n\t@:overload(function(x:Int, y:Int) {})\n"
+			+ "\tpublic static extern function shown(x:Int):Void;\n}\n");
+		if (LintCommand.run(["--only", "function-lambda", overload]) != 0)
+			throw "lint reported an @:overload form as a function lambda";
 		FileTree.remove(base);
 		Sys.println("PASS: lint writes a function lambda as an arrow where the two mean the same, and reports the rest");
 	}

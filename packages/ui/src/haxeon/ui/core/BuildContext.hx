@@ -199,7 +199,7 @@ class BuildContext implements Disposable {
 
 	function clearCommandFlags():Void {
 		for (entry in commandFlagEntries) entry.value.dispose();
-		commandFlagEntries.resize(0);
+		commandFlagEntries.truncate(0);
 	}
 
 	/** Replaces the palette used by subsequently built widgets. */
@@ -388,7 +388,7 @@ class BuildContext implements Disposable {
 	internal function runAfterBuild():Void {
 		if (afterBuildCallbacks.length == 0) return;
 		var callbacks = afterBuildCallbacks.copy();
-		afterBuildCallbacks.resize(0);
+		afterBuildCallbacks.truncate(0);
 		for (callback in callbacks) std.reactive.ReactiveRuntime.withoutTracking(callback);
 	}
 
@@ -715,8 +715,8 @@ class BuildContext implements Disposable {
 			if (mounted.get(node.id.value) == node && !patchPriors.exists(node.id.value)) patchPriors.set(node.id.value,
 				retainedEditPriors[index]);
 		}
-		retainedEdits.resize(0);
-		retainedEditPriors.resize(0);
+		retainedEdits.truncate(0);
+		retainedEditPriors.truncate(0);
 	}
 
 	/** The nodes component reruns and announced edits replaced this frame, by ID, so the frame comparison can see what changed. */
@@ -741,7 +741,7 @@ class BuildContext implements Disposable {
 	internal function touchedNodes():Array<RenderNode> return frameTouched;
 
 	internal function endPatchFrame():Void {
-		frameTouched.resize(0);
+		frameTouched.truncate(0);
 		touchEpoch++;
 		patchPriors.clear();
 		submittedInstances = null;
@@ -796,8 +796,8 @@ class BuildContext implements Disposable {
 		clearCommandFlags();
 		retainedEditCaches.clear();
 		retainedEditCacheIds.resize(0);
-		retainedEdits.resize(0);
-		retainedEditPriors.resize(0);
+		retainedEdits.truncate(0);
+		retainedEditPriors.truncate(0);
 		patchPriors.clear();
 		rootDependencies.clearDependencies();
 	}
@@ -1189,7 +1189,7 @@ class BuildContext implements Disposable {
 
 	function clearRenderScopes():Void {
 		for (owner in renderScopes) owner.dispose();
-		renderScopes.resize(0);
+		renderScopes.truncate(0);
 		mountedScopes.clear();
 	}
 

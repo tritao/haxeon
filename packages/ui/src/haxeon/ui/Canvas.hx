@@ -442,7 +442,7 @@ class Canvas {
 	function releaseTransientResources():Void {
 		for (resource in transientResources)
 			resource.dispose();
-		transientResources.resize(0);
+		transientResources.truncate(0);
 	}
 }
 

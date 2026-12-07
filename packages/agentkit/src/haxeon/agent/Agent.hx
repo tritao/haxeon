@@ -220,7 +220,7 @@ class Agent {
 				return false;
 			restored.push(message);
 		}
-		history.resize(0);
+		history.truncate(0);
 		for (message in restored)
 			history.push(message);
 		return true;

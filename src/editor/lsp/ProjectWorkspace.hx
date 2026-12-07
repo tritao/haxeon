@@ -178,10 +178,10 @@ class ProjectWorkspace {
 				if (configuration != null)
 					detachedConfigurations.set(path, configuration);
 			}
-		configurations.resize(0);
-		errors.resize(0);
-		sourceRoots.resize(0);
-		unconfiguredSourceRoots.resize(0);
+		configurations.truncate(0);
+		errors.truncate(0);
+		sourceRoots.truncate(0);
+		unconfiguredSourceRoots.truncate(0);
 		implicitConfiguration = null;
 		diskSources.clear();
 		declaredSourceDirectories.clear();
@@ -408,7 +408,7 @@ class ProjectWorkspace {
 				File.saveContent(file, text);
 			// The bundled packages' own notes (an FFI import not generated yet) are about the SDK, not about the files shown.
 			var noted = errors.length, parsed = parseJson(file);
-			errors.resize(noted);
+			errors.truncate(noted);
 			var own = normalize(Path.join([home, "src"])),
 				classPaths = [for (path in parsed.classPaths) if (path != own) path];
 			for (root in roots)

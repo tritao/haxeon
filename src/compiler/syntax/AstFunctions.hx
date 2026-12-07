@@ -65,6 +65,22 @@ class AstFunctions {
 		return copy(fn, fn.name, fn.isStatic, fn.metadata, fn.typeParameters, fn.typeConstraints, fn.arguments, result,
 			fn.statements, fn.span);
 
+	/**
+	 * The parameter lists `fn` is declared with: its own, then each `@:overload(function(arguments) {})` gives, which shares its
+	 * type parameters and result. Only a built-in method the compiler implements has more than one (`ProgramTyper`).
+	 */
+	public static function forms(fn:AstFunction):Array<AstFunction> {
+		var result = [fn], metadata = fn.metadata;
+		if (metadata != null)
+			for (entry in metadata)
+				if (entry.name == "overload" && entry.arguments.length == 1)
+					switch entry.arguments[0] {
+						case Lambda(arguments, _, _, _, _, _, _): result.push(withArguments(fn, arguments));
+						default:
+					}
+		return result;
+	}
+
 	/** `fn` as a function whose body is typed: the body of one `@:hlNative` binds (an extern with a body), which is checked. */
 	public static function withBody(fn:AstFunction):AstFunction
 		return fn.isExtern != true ? fn : copy(fn, fn.name, fn.isStatic, fn.metadata, fn.typeParameters,

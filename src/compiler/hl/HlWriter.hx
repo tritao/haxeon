@@ -799,7 +799,7 @@ class HlWriter {
 	}
 
 	function writeDebugLocations(fn:HlFunction, positions:Array<Int>, located:Array<HlDebugLocation>):Void {
-		located.resize(0);
+		located.truncate(0);
 		for (index in 0...fn.opcodes.length)
 			if (positions[index + 1] != positions[index])
 				located.push(fn.debugLocations.length == 0 ? generatedLocation : fn.debugLocations[index]);

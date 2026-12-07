@@ -117,9 +117,9 @@ internal class LayoutSolver {
 		solveStamp++;
 		nodesLaidOut = 0;
 		if (!everything && ownsNodes) markChanges();
-		leaving.resize(0);
-		remeasured.resize(0);
-		addedBoxes.resize(0);
+		leaving.truncate(0);
+		remeasured.truncate(0);
+		addedBoxes.truncate(0);
 		addedIndices.resize(0);
 		var previousRoot = rootBox;
 		var top = visit(root, null);
@@ -135,7 +135,7 @@ internal class LayoutSolver {
 				special[kept++] = box;
 			else box.special = false;
 		}
-		special.resize(kept);
+		special.truncate(kept);
 		nodes = top.size;
 		if (!ownsNodes) prune();
 		// Content is measured unconstrained where sizes are fitted again: in subtrees with a change.
@@ -149,7 +149,7 @@ internal class LayoutSolver {
 		var all = everything || !ownsNodes;
 		if (!all) for (box in special) stampPath(box);
 		// Placed subtrees go after everything else, so their placers read scroll offsets settled anywhere in the tree.
-		placedLater.resize(0);
+		placedLater.truncate(0);
 		placeTree(top, all);
 		for (first in placedLater) placeSubtree(first);
 		worldEpoch++;
@@ -212,7 +212,7 @@ internal class LayoutSolver {
 			retainedById.set(box.node.id, kept);
 			retainedBoxes[kept++] = box;
 		}
-		retainedBoxes.resize(kept);
+		retainedBoxes.truncate(kept);
 	}
 
 	/** Brings the hit-test bounds and paint order up to date with the last solve. */
@@ -445,7 +445,7 @@ internal class LayoutSolver {
 		if (!all && !stackingChanged && !stackAdded()) stackingChanged = true;
 		if (all || stackingChanged) rebuildStacking();
 		stackingChanged = false;
-		addedBoxes.resize(0);
+		addedBoxes.truncate(0);
 		addedIndices.resize(0);
 		refreshHitBounds(root, all);
 	}
@@ -655,7 +655,7 @@ internal class LayoutSolver {
 			// A context gone since its members were stacked is left to a rebuild.
 			var stacking = context == null ? null : context.stacking;
 			if (context == null || stacking == null) return false;
-			gathered.resize(0);
+			gathered.truncate(0);
 			if (!gather(box, parent, context)) return false;
 			var members = stacking.members;
 			var position = memberIndex(members, before);
@@ -942,12 +942,12 @@ internal class LayoutSolver {
 	 * size: its widths, text and fitted heights for the same width, its arrangement for the same height too.
 	 */
 	function layOut(top:LayoutBox, width:Float, height:Float, retain:Bool):Void {
-		fitted.resize(0);
+		fitted.truncate(0);
 		gatherFitted(top, retain);
 		var index = fitted.length - 1;
 		while (index >= 0) fitAxis(fitted[index--], true);
 		top.width = width >= 0.0 ? width : rootSize(top.node.style.width, top.fitWidth, top.minWidth, viewportWidth);
-		widthsAssigned.resize(0);
+		widthsAssigned.truncate(0);
 		assignWidths(top, retain);
 		for (box in widthsAssigned) {
 			if (box.text != null) layoutText(box);
@@ -957,7 +957,7 @@ internal class LayoutSolver {
 		while (index >= 0) fitAxis(widthsAssigned[index--], false);
 		top.height = height >= 0.0 ? height : rootSize(top.node.style.height, top.fitHeight, top.minHeight,
 			viewportHeight);
-		heightsAssigned.resize(0);
+		heightsAssigned.truncate(0);
 		assignHeights(top, false);
 		index = heightsAssigned.length - 1;
 		while (index >= 0) arrange(heightsAssigned[index--]);
@@ -1057,7 +1057,7 @@ internal class LayoutSolver {
 				rechecked[kept++] = box;
 			else box.rechecked = false;
 		}
-		rechecked.resize(kept);
+		rechecked.truncate(kept);
 	}
 
 	function recheck(box:LayoutBox):Void {
@@ -1118,7 +1118,7 @@ internal class LayoutSolver {
 		// the children that left. A box with no children before or now keeps its empty list.
 		var previous = box.children, spare = box.spareChildren;
 		var children = previous.length == 0 && node.children.length == 0 ? previous : spare != null ? spare : [];
-		children.resize(0);
+		children.truncate(0);
 		var signature = node.children.length, below = false, size = 1;
 		// The kept children in its stacking context keep their keys, which must still follow the child order (kept
 		// siblings swapped have their keys out of order); the others are stacked after the solve, where the list puts them.
@@ -2194,9 +2194,9 @@ internal class StackingContext {
 	public function new() {}
 
 	public function clear():Void {
-		members.resize(0);
-		floatingChildren.resize(0);
-		overlayChildren.resize(0);
+		members.truncate(0);
+		floatingChildren.truncate(0);
+		overlayChildren.truncate(0);
 	}
 }
 
@@ -2477,8 +2477,8 @@ private class ContentMeasures {
 		if (source != this.source || version != this.version || this.constraints.length >= 2) {
 			this.source = source;
 			this.version = version;
-			this.constraints.resize(0);
-			results.resize(0);
+			this.constraints.truncate(0);
+			results.truncate(0);
 		}
 		this.constraints.push(constraints);
 		results.push(result);

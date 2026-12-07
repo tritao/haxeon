@@ -97,8 +97,7 @@ class Probe {
 	}
 	@:expose public static function allocateArray(count:Int):Int {
 		values = [];
-		values.resize(count);
-		for (index in 0...count) values[index] = On;
+		values.resize(count, On);
 		return values.length;
 	}
 	@:expose public static function perform(count:Int):Int {

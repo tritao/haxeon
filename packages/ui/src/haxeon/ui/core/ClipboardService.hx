@@ -76,7 +76,7 @@ class ClipboardService implements Disposable {
 	function stopReads():Void {
 		for (read in reads.copy())
 			read.stopObserving();
-		reads.resize(0);
+		reads.truncate(0);
 	}
 
 	function ensureLive():Void {

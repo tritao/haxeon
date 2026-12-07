@@ -302,6 +302,9 @@ class AssemblyOrder {
 	/** By symbol id, the last `arranged` that met the name. */
 	final met:Array<Int> = [];
 
+	/** By place, the index in its `functions` of the function `arranged` gives the name, or -1 for the one `owned` gives. */
+	final chosen:Array<Int> = [];
+
 	var round = 0;
 
 	public function new() {}
@@ -313,21 +316,26 @@ class AssemblyOrder {
 	public function arranged(functions:Array<IrFunction>, owned:String->IrFunction):Null<Array<IrFunction>> {
 		if (functions.length < names.length)
 			return null;
-		var mark = ++round, distinct = 0, result:Array<IrFunction> = [];
-		result.resize(names.length);
-		for (fn in functions) {
-			var id = fn.symbol.id, place = id < places.length ? places[id] : 0;
+		var mark = ++round, distinct = 0;
+		chosen.resize(names.length);
+		for (index in 0...functions.length) {
+			var id = functions[index].symbol.id, place = id < places.length ? places[id] : 0;
 			if (place == 0)
 				return null;
 			if (met[id] == mark)
-				result[place - 1] = owned(fn.name);
+				chosen[place - 1] = -1;
 			else {
 				met[id] = mark;
-				result[place - 1] = fn;
+				chosen[place - 1] = index;
 				distinct++;
 			}
 		}
-		return distinct == names.length ? result : null;
+		if (distinct != names.length)
+			return null;
+		return [for (place in 0...names.length) {
+			var index = chosen[place];
+			index < 0 ? owned(names[place]) : functions[index];
+		}];
 	}
 
 	/** Keeps the order of `functions`, which are in name order, each name once. */
@@ -440,7 +448,7 @@ class FrontendCompilation {
 	 */
 	static function releaseTypedBodies(build:FrontendBuild):Void
 		for (fn in build.releasedBodies)
-			fn.statements.resize(0);
+			fn.statements.truncate(0);
 
 	/**
 	 * The frontend up to the IR tables: a result when the compile ends there, else the build to run the IR pipeline on. It runs in

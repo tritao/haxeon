@@ -217,7 +217,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 	/** Replaces the callers' modifiers with the direct caller's `next`, keeping the body. */
 	@:allow(haxeon.ui.core.BuildContext) function setModifier(next:Null<RootModifier>):Void {
 		removeApplied();
-		modifiers.resize(0);
+		modifiers.truncate(0);
 		if (next != null) addModifier(next);
 	}
 
@@ -231,7 +231,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 	function removeApplied():Void {
 		var index = applied.length;
 		while (index > 0) applied[--index].remove();
-		applied.resize(0);
+		applied.truncate(0);
 	}
 
 	static function removeSharedModifiers(scope:RenderScope, shared:RenderNode):Void {

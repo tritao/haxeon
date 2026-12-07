@@ -732,17 +732,17 @@ class IrWalkSummary {
 	}
 
 	function clear():Void {
-		outputObjects.resize(0);
-		newObjects.resize(0);
-		calls.resize(0);
-		staticClosures.resize(0);
-		instanceClosures.resize(0);
+		outputObjects.truncate(0);
+		newObjects.truncate(0);
+		calls.truncate(0);
+		staticClosures.truncate(0);
+		instanceClosures.truncate(0);
 		types.resize(0);
-		readGlobals.resize(0);
-		siteTypes.resize(0);
-		siteMethods.resize(0);
+		readGlobals.truncate(0);
+		siteTypes.truncate(0);
+		siteMethods.truncate(0);
 		siteInterfaces.resize(0);
-		intrinsics.resize(0);
+		intrinsics.truncate(0);
 	}
 
 	/** Adds what `fn`'s rows give the walk. */

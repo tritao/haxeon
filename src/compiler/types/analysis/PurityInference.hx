@@ -1285,7 +1285,7 @@ private class PurityWalker {
 	/** These built-in array operations change storage without invoking user callbacks. */
 	static function isArrayStorageOperation(name:String):Bool
 		return switch name {
-			case "push" | "pop" | "shift" | "unshift" | "resize" | "insert" | "splice" | "reverse": true;
+			case "push" | "pop" | "shift" | "unshift" | "resize" | "truncate" | "insert" | "splice" | "reverse": true;
 			default: false;
 		};
 

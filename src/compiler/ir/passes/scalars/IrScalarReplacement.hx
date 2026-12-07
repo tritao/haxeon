@@ -237,7 +237,7 @@ class IrBodyScalarReplacement {
 		this.body = null;
 		this.objects = null;
 		graphReady = false;
-		candidateTypes.resize(0);
+		candidateTypes.truncate(0);
 		nested.release();
 		return changed;
 	}
@@ -324,7 +324,7 @@ class IrBodyScalarReplacement {
 		var objects = requireObjects();
 		candidateValues.resize(0);
 		candidateBlocks.resize(0);
-		candidateTypes.resize(0);
+		candidateTypes.truncate(0);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {

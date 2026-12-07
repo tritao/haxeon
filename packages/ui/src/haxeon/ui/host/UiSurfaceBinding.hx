@@ -124,7 +124,7 @@ internal class UiSurfaceFrame {
 		} else {
 			var step = context.frameStep(renderer, acquired, dimensions);
 			defer {
-				submitted.resize(0);
+				submitted.truncate(0);
 				step.dispose();
 			}
 			submitted.push(step);

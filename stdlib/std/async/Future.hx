@@ -67,7 +67,7 @@ class Future<T> {
 		cancellation = null;
 		detach = null;
 		var pending = callbacks.copy();
-		callbacks.resize(0);
+		callbacks.truncate(0);
 		var failure:Dynamic = null;
 		if (beforeCallbacks != null)
 			try beforeCallbacks() catch (error:Dynamic) failure = error;

@@ -65,7 +65,7 @@ class PriorityQueue<T:Comparable> {
 
 	/** Removes every value. */
 	public function clear():Void
-		heap.resize(0);
+		heap.truncate(0);
 
 	inline function swap(a:Int, b:Int):Void {
 		var held = heap[a];

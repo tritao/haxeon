@@ -1288,10 +1288,10 @@ class HxiHaxeEmitter {
 		}
 		if (emitFunctions && (structureDeclarations.length > 0 || usesUtf8StringCopies)) {
 			output.add('@:hlNative("haxeon_runtime", "structStorage") extern function __hxi_struct_storage(bytes:std.bytes.Bytes):std.bytes.Bytes;\n');
-			output.add('@:hlNative("haxeon_runtime", "structGetRoots") extern function __hxi_struct_get_roots(bytes:std.bytes.Bytes):Null<Array<std.bytes.Bytes>>;\n');
-			output.add('@:hlNative("haxeon_runtime", "structSetRoots") extern function __hxi_struct_set_roots(bytes:std.bytes.Bytes, roots:Array<std.bytes.Bytes>):Void;\n');
+			output.add('@:hlNative("haxeon_runtime", "structGetRoots") extern function __hxi_struct_get_roots(bytes:std.bytes.Bytes):Null<Array<Null<std.bytes.Bytes>>>;\n');
+			output.add('@:hlNative("haxeon_runtime", "structSetRoots") extern function __hxi_struct_set_roots(bytes:std.bytes.Bytes, roots:Array<Null<std.bytes.Bytes>>):Void;\n');
 			output.add('/** The roots of structure storage `bytes`, made with `count` empty slots when it has none yet. */\n');
-			output.add('function __hxi_struct_roots(bytes:std.bytes.Bytes, count:Int):Array<std.bytes.Bytes> { var roots = __hxi_struct_get_roots(bytes); if (roots != null) return roots; var made:Array<std.bytes.Bytes> = []; made.resize(count); __hxi_struct_set_roots(bytes, made); return made; }\n');
+			output.add('function __hxi_struct_roots(bytes:std.bytes.Bytes, count:Int):Array<Null<std.bytes.Bytes>> { var roots = __hxi_struct_get_roots(bytes); if (roots != null) return roots; var made:Array<Null<std.bytes.Bytes>> = []; made.resize(count); __hxi_struct_set_roots(bytes, made); return made; }\n');
 			output.add('/** Copies `count` root slots of `source` from `from` over those of `target` from `to`, making the target\'s (`targetSlots`) only when there is one to copy or to clear. */\n');
 			output.add('function __hxi_struct_move_roots(source:std.bytes.Bytes, from:Int, target:std.bytes.Bytes, to:Int, count:Int, targetSlots:Int):Void { var sourceRoots = __hxi_struct_get_roots(source); if (sourceRoots == null && __hxi_struct_get_roots(target) == null) return; var targetRoots = __hxi_struct_roots(target, targetSlots); for (slot in 0...count) targetRoots[to + slot] = sourceRoots == null ? null : sourceRoots[from + slot]; }\n');
 		}

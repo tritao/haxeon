@@ -117,7 +117,7 @@ class CompilerPublication {
 		var candidate = requirePending(revision);
 		state = Ready({revision: revision, abi: candidate.abi, backendAvailable: true});
 		if (!retractable) {
-			acknowledged.resize(0);
+			acknowledged.truncate(0);
 			return;
 		}
 		acknowledged.push(candidate);

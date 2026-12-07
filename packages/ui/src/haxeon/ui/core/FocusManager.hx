@@ -130,7 +130,7 @@ class FocusManager {
 	function ensureCollected():Void {
 		if (collected) return;
 		collected = true;
-		order.resize(0);
+		order.truncate(0);
 		eligible.clear();
 		var top = scope != null ? scope : root;
 		if (top != null) collect(top, true);
@@ -168,7 +168,7 @@ class FocusManager {
 		nodesById = null;
 		scope = null;
 		collected = false;
-		order.resize(0);
+		order.truncate(0);
 		eligible.clear();
 	}
 

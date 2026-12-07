@@ -734,30 +734,20 @@ class Scope {
 		return result;
 	}
 
-	/** Every visible value, outermost scope first, in an array allocated at its final size. */
+	/** Every visible value, outermost scope first. */
 	public function visibleValues():Array<LocalBinding> {
-		var count = 0, scope:Null<Scope> = this;
-		while (scope != null) {
-			var own = scope.definitions;
-			if (own != null)
-				count += own.valueList.length;
-			scope = scope.parent;
-		}
 		var result:Array<LocalBinding> = [];
-		result.resize(count);
-		var end = count;
-		scope = this;
-		while (scope != null) {
-			var own = scope.definitions;
-			if (own != null) {
-				var list = own.valueList;
-				end -= list.length;
-				for (index in 0...list.length)
-					result[end + index] = list[index];
-			}
-			scope = scope.parent;
-		}
+		addVisibleValues(result);
 		return result;
+	}
+
+	function addVisibleValues(result:Array<LocalBinding>):Void {
+		var outer = parent, own = definitions;
+		if (outer != null)
+			outer.addVisibleValues(result);
+		if (own != null)
+			for (binding in own.valueList)
+				result.push(binding);
 	}
 
 	function allocateLocalId():Int {

@@ -72,7 +72,7 @@ class NativeArena {
 	public function dispose():Void {
 		for (block in blocks)
 			NativeArenaMemory.native_free(block.memory);
-		blocks.resize(0);
+		blocks.truncate(0);
 		blockCursor = 0;
 	}
 

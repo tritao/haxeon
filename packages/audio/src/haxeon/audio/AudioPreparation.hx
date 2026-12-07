@@ -94,7 +94,7 @@ class AudioPreparation<T> implements Disposable {
 		if (disposed) throw BindingError.disposed("AudioPreparation.update", "Audio preparation worker disposed");
 		condition.acquire();
 		var ready = results.copy();
-		results.resize(0);
+		results.truncate(0);
 		outstanding -= ready.length;
 		condition.release();
 		var failure:Dynamic = null;
@@ -122,7 +122,7 @@ class AudioPreparation<T> implements Disposable {
 		if (disposed) return;
 		condition.acquire();
 		closed = true;
-		jobs.resize(0);
+		jobs.truncate(0);
 		condition.broadcast();
 		condition.release();
 		#if !wasm
@@ -130,7 +130,7 @@ class AudioPreparation<T> implements Disposable {
 		#end
 		condition.acquire();
 		var abandoned = results.copy();
-		results.resize(0);
+		results.truncate(0);
 		outstanding = 0;
 		condition.release();
 		disposed = true;

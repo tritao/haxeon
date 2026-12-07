@@ -26,7 +26,7 @@ class SourceAnchor {
 
 	/** The anchors by id, in chunks that never move once made, so `at` needs no lock (as `IrSymbol` keeps its symbols). */
 	@:processWide("interned anchors, by id: the chunks only fill")
-	static final chunks:Array<Null<Array<SourceAnchor>>> = [for (_ in 0...1 << 14) null];
+	static final chunks:Array<Null<Array<Null<SourceAnchor>>>> = [for (_ in 0...1 << 14) null];
 
 	@:processWide("how many anchors are interned, written under the lock")
 	static var count = 0;
@@ -60,6 +60,7 @@ class SourceAnchor {
 					throw new InternalError('More than ${chunks.length * CHUNK_SIZE} source anchors');
 				}
 				chunk = [];
+				// A slot is null until `of` gives its id.
 				chunk.resize(CHUNK_SIZE);
 				chunks[id >> CHUNK_BITS] = chunk;
 			}
@@ -75,9 +76,10 @@ class SourceAnchor {
 	/** The anchor with id `id`, which must be one `of` has given. */
 	public static function at(id:Int):SourceAnchor {
 		var chunk = id < 0 ? null : chunks[id >> CHUNK_BITS];
-		if (chunk == null)
+		var anchor = chunk == null ? null : chunk[id & (CHUNK_SIZE - 1)];
+		if (anchor == null)
 			throw new InternalError('No source anchor $id');
-		return chunk[id & (CHUNK_SIZE - 1)];
+		return anchor;
 	}
 
 	/** The anchor of the whole file at `path`, from which positions count as they do in the file. */

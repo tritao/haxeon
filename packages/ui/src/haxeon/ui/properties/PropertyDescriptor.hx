@@ -314,7 +314,7 @@ class PropertyPendingEdit {
 		if (result != null) throw "Property edit already completed";
 		result = next;
 		var callbacks = listeners.copy();
-		listeners.resize(0);
+		listeners.truncate(0);
 		for (callback in callbacks) callback(next);
 	}
 }

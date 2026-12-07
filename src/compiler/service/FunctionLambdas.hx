@@ -31,7 +31,8 @@ typedef FunctionLambda = {
 /**
  * Finds the lambdas written with `function` that an arrow can write instead, as `haxeon lint` asks (rule `function-lambda`): one
  * form for a lambda. A lambda with a return type (`function(x):Int ...`) or a rest parameter keeps the `function` form, which is
- * the only one that can say either. A named local function is a declaration, not a lambda, and is left alone.
+ * the only one that can say either. A named local function is a declaration, not a lambda, and is left alone, as is the
+ * parameter list of an `@:overload`.
  */
 class FunctionLambdas {
 	/** The lambdas of `source`, read through its conditional directives (offsets preserved), so a file with `#if` is read too. */
@@ -52,6 +53,8 @@ class FunctionLambdas {
 		edits.replace(lambda.start, lambda.bodyStart, lambda.arrowHead);
 
 	static function at(file:SourceFile, tokens:TokenTable, index:Int):Null<FunctionLambda> {
+		if (inOverload(tokens, index))
+			return null;
 		var close = matching(tokens, index + 1);
 		if (close < 0 || close + 1 >= tokens.length || kindAt(tokens, close + 1) == TokenKind.Colon)
 			return null;
@@ -89,6 +92,12 @@ class FunctionLambdas {
 			proven: proven
 		};
 	}
+
+	/** Whether the `function` at `index` opens an `@:overload(function(...) {})` form: a signature, not a lambda. */
+	static function inOverload(tokens:TokenTable, index:Int):Bool
+		return index >= 4 && kindAt(tokens, index - 1) == TokenKind.LeftParen
+			&& kindAt(tokens, index - 2) == TokenKind.Identifier && tokens.text(TokenId.ofRow(index - 2)) == "overload"
+			&& kindAt(tokens, index - 3) == TokenKind.Colon && kindAt(tokens, index - 4) == TokenKind.At;
 
 	/** Whether the block at `start...end` ends in an expression, or cannot be read on its own; parsed as a method's body. */
 	static function endsInExpression(file:SourceFile, start:Int, end:Int):Bool {

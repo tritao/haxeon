@@ -250,9 +250,9 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 					typed = output.closureConversion.generatedFunction(index);
 			keepChecked(member.unit, Class, typed, output);
 		}
-		memberBodies.resize(0);
+		memberBodies.truncate(0);
 		var taken = checkedBodies.copy();
-		checkedBodies.resize(0);
+		checkedBodies.truncate(0);
 		return taken;
 	}
 
@@ -526,7 +526,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		output = mark.output;
 		// What typing abandons was never typed: a speculative typing's findings are not the program's.
 		if (nullSafety.findings.length > mark.nullSafetyFindings)
-			nullSafety.findings.resize(mark.nullSafetyFindings);
+			nullSafety.findings.truncate(mark.nullSafetyFindings);
 		// A body typed in the output it returns to (a field initializer, in its class's) takes back the lint facts it recorded.
 		output.records.truncateLintFacts(mark.lintFacts);
 		defaultArgumentDepth = mark.defaultArgumentDepth;
@@ -1305,10 +1305,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			bodyContexts.push(context);
 		try {
 			var result = run();
-			bodyContexts.resize(depth);
+			bodyContexts.truncate(depth);
 			return result;
 		} catch (error:haxe.Exception) {
-			bodyContexts.resize(depth);
+			bodyContexts.truncate(depth);
 			throw error;
 		}
 	}

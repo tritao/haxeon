@@ -41,7 +41,7 @@ class HlScalarValueLocals {
 	public function reset(body:IrBody, objects:HlLoweringView, allocate:IrType->Int):Void {
 		release();
 		rootRows.resize(0);
-		rootNames.resize(0);
+		rootNames.truncate(0);
 		rootValid.resize(0);
 		var lookup = this.lookup;
 		if (lookup == null || lookupView != objects) {

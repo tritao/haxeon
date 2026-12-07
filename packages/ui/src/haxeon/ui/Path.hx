@@ -22,7 +22,7 @@ class PathBuilder {
 
 	/** Removes everything built, and returns the builder. */
 	public function clear():PathBuilder {
-		elements.resize(0);
+		elements.truncate(0);
 		return this;
 	}
 

@@ -309,7 +309,7 @@ class ReactiveDependencySet extends ReactiveSource implements ReactiveCollector 
 		if (identityIndex != null) identityIndex.clear();
 		if (captureSources != null) {
 			var sources = captureArray();
-			sources.resize(marker < 0 ? 0 : marker > sources.length ? sources.length : marker);
+			sources.truncate(marker < 0 ? 0 : marker);
 			captureFieldBits.resize(sources.length);
 			captureSliceStart = sources.length;
 		} else captureSliceStart = 0;
@@ -320,7 +320,7 @@ class ReactiveDependencySet extends ReactiveSource implements ReactiveCollector 
 		if (!captureOnly) return;
 		var identityIndex = getIdentityIndex();
 		if (identityIndex != null) identityIndex.clear();
-		if (captureSources != null) captureArray().resize(0);
+		if (captureSources != null) captureArray().truncate(0);
 		if (captureFieldBits != null) captureFieldBits.resize(0);
 		captureSliceStart = 0;
 	}

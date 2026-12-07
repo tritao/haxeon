@@ -112,7 +112,7 @@ class LspDispatcher {
 		debounceGeneration++;
 		diagnosticsPending = false;
 		debounceWake.release();
-		background.resize(0);
+		background.truncate(0);
 		protocol.cancelPendingDiagnostics();
 		while (interactive.length + background.length >= capacity)
 			available.wait();

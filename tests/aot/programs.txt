@@ -42,6 +42,7 @@ array-native-null-access
 array-object-mutation
 array-remove
 array-resize
+array-resize-fill
 array-reverse
 array-slice-index
 array-sort-merge

@@ -949,7 +949,7 @@ class BodyTyper implements BodyTyping {
 					throw failed == null || cycle ? error : new CompileError(failed[0],
 						failed.slice(1).concat(error.diagnostics));
 				session.rewind(mark);
-				output.resize(typedBefore);
+				output.truncate(typedBefore);
 				declareFailedLocal(statement, scope);
 				if (failed == null)
 					failed = [];

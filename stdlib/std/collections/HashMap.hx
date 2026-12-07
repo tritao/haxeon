@@ -84,10 +84,10 @@ class HashMap<K:Hashable, V> {
 				kept++;
 			} else if (current != null)
 				current.drop(dropped++, entry);
-		keys.resize(kept);
-		values.resize(kept);
-		currentHashes.resize(kept);
-		alive.resize(kept);
+		keys.truncate(kept);
+		values.truncate(kept);
+		currentHashes.truncate(kept);
+		alive.truncate(kept);
 	}
 
 	/** Maps `key` to `value`, replacing what an equal key mapped to. */
@@ -168,10 +168,10 @@ class HashMap<K:Hashable, V> {
 		if (current != null) walk = current.cleared();
 		if (currentBuckets == null) return;
 		if (keys == null || values == null || currentHashes == null || alive == null) throw "Invalid map storage";
-		keys.resize(0);
-		values.resize(0);
-		currentHashes.resize(0);
-		alive.resize(0);
+		keys.truncate(0);
+		values.truncate(0);
+		currentHashes.truncate(0);
+		alive.truncate(0);
 		for (index in 0...currentBuckets.length) currentBuckets[index] = 0;
 		occupied = 0;
 		count = 0;

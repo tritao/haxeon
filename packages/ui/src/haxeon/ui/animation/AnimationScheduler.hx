@@ -80,7 +80,7 @@ class AnimationScheduler {
 			return;
 		for (handle in active)
 			handle.deactivate();
-		active.resize(0);
+		active.truncate(0);
 	}
 
 	/** How many animations it is advancing. */

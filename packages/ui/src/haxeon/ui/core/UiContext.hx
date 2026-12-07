@@ -227,14 +227,13 @@ class UiContext implements Disposable {
 				if (same) return cached;
 			}
 			var path:Array<RenderNode> = [];
-			path.resize(hitTestIds.length);
 			for (index in 0...hitTestIds.length) {
 				var node = tree.nodesById.get(hitTestIds[index]);
 				if (node == null) {
 					tree.hitPath = null;
 					return [];
 				}
-				path[index] = node;
+				path.push(node);
 			}
 			tree.hitPath = path;
 			return path;
@@ -545,7 +544,7 @@ class UiContext implements Disposable {
 			return;
 		recordingFeedbackWrites = false;
 		ReactiveRuntime.writeObserver = null;
-		feedbackWriters.resize(0);
+		feedbackWriters.truncate(0);
 	}
 
 	/** Notes the code that made a write, by the first frames of its stack outside the reactive runtime and this context. */
@@ -687,7 +686,7 @@ class UiContext implements Disposable {
 		// The comparison above resets paint revisions, so custom paint that only reacts to hover is invalidated after it. On a
 		// full rebuild a node may have been replaced by a fresh one, which paints anyway; invalidating the old one is harmless.
 		for (node in submitted.interactionPaintNodes) node.invalidatePaint();
-		submitted.interactionPaintNodes.resize(0);
+		submitted.interactionPaintNodes.truncate(0);
 		var compareAllocatedAt = AllocationProbe.now();
 		if (submitted.accessibility == null
 			&& verifyRetentionEvery > 0) submitted.accessibility = new AccessibilityProjection();
@@ -731,7 +730,7 @@ class UiContext implements Disposable {
 		// Geometry callbacks read the settled layout and never edit the tree; verify mode checks they did not.
 		var checkCallbacks = verifyRetentionEvery > 0;
 		if (checkCallbacks) {
-			submitted.callbackNodes.resize(0);
+			submitted.callbackNodes.truncate(0);
 			next.walk(node -> submitted.callbackNodes.push(node));
 			submitted.callbackFingerprints.resize(submitted.callbackNodes.length);
 			for (index in 0...submitted.callbackNodes.length) submitted.callbackFingerprints[index] =
@@ -1325,7 +1324,7 @@ class UiContext implements Disposable {
 
 	/** Builds depend on the states they read; custom paint reads them as it paints, so a changed node with a painter repaints. */
 	function queueInteractionPaint():Void {
-		submitted.interactionPaintNodes.resize(0);
+		submitted.interactionPaintNodes.truncate(0);
 		for (change in interactionStates.changes()) {
 			var node = submitted.nodesById.get(change.id);
 			if (node != null && node.hasPaintHandler()) submitted.interactionPaintNodes.push(node);
@@ -1555,7 +1554,7 @@ class UiContext implements Disposable {
 	function syncWindowDecorations():Void {
 		if (decorationWindow == null || !supportsWindowDecorations()) return;
 		// The comparison keeps the decorated nodes; regions go in tree order, as the window resolves overlaps by it.
-		decorationOrder.resize(0);
+		decorationOrder.truncate(0);
 		for (node in comparisonFrame.decorations) decorationOrder.push(node);
 		if (decorationOrder.length > 1) decorationOrder.sort(treeOrder);
 		frameDecorations.resize(0);
@@ -1576,7 +1575,7 @@ class UiContext implements Disposable {
 			frameDecorations.push((cast kind:Int));
 			frameDecorations.push((cast cursor:Int));
 		}
-		decorationOrder.resize(0);
+		decorationOrder.truncate(0);
 		if (sameDecorations()) return;
 		var regions:Array<NativeWindowDecorationRegion> = [];
 		var index = 0;

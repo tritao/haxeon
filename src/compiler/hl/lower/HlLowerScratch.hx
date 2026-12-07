@@ -119,6 +119,6 @@ class HlLowerScratch {
 	public function release():Void {
 		scalarLocals.release();
 		phiEdges.release();
-		debugAssignments.resize(0);
+		debugAssignments.truncate(0);
 	}
 }

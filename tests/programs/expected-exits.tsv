@@ -132,6 +132,7 @@ array-mutation	42
 array-typed-empty-new	42
 array-insert	42
 array-resize	42
+array-resize-fill	42
 array-remove	42
 array-reverse	42
 array-expression-mutation	42

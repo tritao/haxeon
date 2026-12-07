@@ -103,7 +103,7 @@ function main():Int {
 	var copiedFirst = nullableCopy[0];
 	if (copiedFirst == null || copiedFirst.offset.x != 9 || nullableCopy[1] != null) failures += 32;
 	var grown:Array<ArrayRecord> = [];
-	grown.resize(3);
+	grown.resize(3, new ArrayRecord(12, "filled", null));
 	grown[1] = new ArrayRecord(13, "initialized", null);
 	var grownCopy = grown.copy();
 	var grownSlice = grown.slice(0, 2);

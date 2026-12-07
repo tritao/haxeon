@@ -333,7 +333,7 @@ class DspEngine implements Disposable {
 		}
 		if (failure != null)
 			throw failure;
-		instruments.resize(0);
+		instruments.truncate(0);
 		var status = owned.close();
 		disposed = true;
 		if (status != null && status != NativeResult.Ok)

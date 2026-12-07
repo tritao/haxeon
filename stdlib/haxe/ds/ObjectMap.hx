@@ -89,9 +89,9 @@ class ObjectMap<K, V> {
 					kept++;
 				} else if (current != null)
 					current.drop(dropped++, entry);
-			keyStorage.resize(kept);
-			valueStorage.resize(kept);
-			live.resize(kept);
+			keyStorage.truncate(kept);
+			valueStorage.truncate(kept);
+			live.truncate(kept);
 		}
 		keyStorage.push(key);
 		valueStorage.push(value);
@@ -119,9 +119,9 @@ class ObjectMap<K, V> {
 
 	/** Removes every key. */
 	public function clear():Void {
-		keyStorage.resize(0);
-		valueStorage.resize(0);
-		live.resize(0);
+		keyStorage.truncate(0);
+		valueStorage.truncate(0);
+		live.truncate(0);
 		count = 0;
 		var current = walk;
 		if (current != null)

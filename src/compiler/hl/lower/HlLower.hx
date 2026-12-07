@@ -1384,7 +1384,7 @@ class HlLower {
 			firstBinding[value] = index;
 		}
 		var debugAssignments = scratch.debugAssignments, assignmentBindings = scratch.assignmentBindings;
-		debugAssignments.resize(0);
+		debugAssignments.truncate(0);
 		assignmentBindings.resize(0);
 		for (argument in 0...body.argumentCount()) {
 			var binding = firstBinding[body.argument(argument)];
@@ -1412,8 +1412,8 @@ class HlLower {
 			}
 		}
 		var instructions = scratch.instructions, debugLocations = scratch.debugLocations;
-		instructions.resize(0);
-		debugLocations.resize(0);
+		instructions.truncate(0);
+		debugLocations.truncate(0);
 		// A jump to the block written next is left out: control falls through to it.
 		var emitted = layOut(), layoutPositions = scratch.layoutPositions;
 		for (layoutIndex in 0...emitted.length) {
@@ -2448,9 +2448,9 @@ class HlLower {
 		if (kept == instructions.length)
 			return;
 		positions.push(kept);
-		instructions.resize(kept);
+		instructions.truncate(kept);
 		if (located)
-			debugLocations.resize(kept);
+			debugLocations.truncate(kept);
 		for (index in 0...assignments.length) {
 			var assignment = assignments[index];
 			assignments[index] = {

@@ -486,7 +486,7 @@ class TooltipOverlayHost implements View {
 			}>()).value;
 		// Retained anchors must recover their tooltip before being reused.
 		for (entry in lifted) entry.anchor.add(entry.tip.detach());
-		lifted.resize(0);
+		lifted.truncate(0);
 		// Hosting lifts nodes out of its content's subtree, which only an overlay host may do.
 		var root = content.build(context).node();
 		var tooltips:Array<RenderNode> = [];

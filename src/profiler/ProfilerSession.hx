@@ -424,12 +424,12 @@ class ProfilerSession {
 		functions.clear();
 		lines.clear();
 		stacks.clear();
-		events.resize(0);
-		leaves.resize(0);
-		metadataChanges.resize(0);
-		gcStats.resize(0);
-		timelineSamples.resize(0);
-		allocationSamples.resize(0);
+		events.truncate(0);
+		leaves.truncate(0);
+		metadataChanges.truncate(0);
+		gcStats.truncate(0);
+		timelineSamples.truncate(0);
+		allocationSamples.truncate(0);
 		timelineSequence = 0;
 		allocationSequence = 0;
 		nativeSymbols.clear();
@@ -595,7 +595,7 @@ class ProfilerSession {
 		if (record.kind == HldiFrames.KIND_EVENT) {
 			events.push(new ProfileEvent(record.timestamp, record.threadId, record.value, record.payload));
 			if (eventCapacity <= 0)
-				events.resize(0);
+				events.truncate(0);
 			else if (events.length > eventCapacity)
 				events.splice(0, events.length - eventCapacity);
 			// The runtime pushes the metadata for a new module revision, so EVENT_MODULE_REVISION needs no refresh.
@@ -687,7 +687,7 @@ class ProfilerSession {
 			stack.threadSamples.set(record.threadId, (threadSamples == null ? 0 : threadSamples) + 1);
 			timelineSamples.push(new ProfileTimelineSample(++timelineSequence, record.timestamp, record.threadId, key));
 			if (timelineCapacity <= 0)
-				timelineSamples.resize(0);
+				timelineSamples.truncate(0);
 			else if (timelineSamples.length > timelineCapacity)
 				timelineSamples.splice(0, timelineSamples.length - timelineCapacity);
 		}
@@ -728,7 +728,7 @@ class ProfilerSession {
 				location.file, location.line));
 		}
 		if (leafCapacity <= 0)
-			leaves.resize(0);
+			leaves.truncate(0);
 		else if (leaves.length > leafCapacity)
 			leaves.splice(0, leaves.length - leafCapacity);
 	}

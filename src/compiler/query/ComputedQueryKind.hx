@@ -53,7 +53,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 
 	// The memos, by slot, besides `verifiedAt` and `changes`: the value, the revision it was computed at, and where in `pool` what
 	// its computation read starts (0 for nothing).
-	var values:Array<V> = [];
+	var values:Array<Null<V>> = [];
 	var computedAt:Array<Int> = [];
 	var readsAt:Array<Int> = [];
 
@@ -287,7 +287,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 				begin(database, slot);
 				check(database, slot, computeValue(database, key));
 			}
-			return values[slot];
+			return value(slot);
 		}
 		if (computeValue == null)
 			throw new InternalError("query " + describe(slot) + " is read before its stage computed it");
@@ -373,9 +373,16 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	public inline function readMade(slot:Int, position:Int):Int
 		return pool[readsAt[slot] + 1 + position];
 
-	/** The value of the memo in `slot`, as `current` or `end` left it. */
-	public inline function value(slot:Int):V
-		return values[slot];
+	/** The value of the memo in `slot`, as `current` or `end` left it: a slot with no value is a bug in the caller. */
+	public function value(slot:Int):V {
+		var value = values[slot];
+		if (value == null)
+			throw missing(slot);
+		return value;
+	}
+
+	function missing(slot:Int):InternalError
+		return new InternalError("query " + describe(slot) + " has no value");
 
 	/**
 	 * Keeps `value` in the memo in `slot` in place of its value, which it equals for every reader (a lowering kept for an equal
@@ -419,8 +426,11 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		usedAt = revision;
 		verifiedAt[slot] = revision;
 		computedAt[slot] = revision;
-		if (verified != 0 && (values[slot] == value || compare && same(values[slot], value)))
-			return values[slot];
+		if (verified != 0) {
+			var kept = this.value(slot);
+			if (kept == value || compare && same(kept, value))
+				return kept;
+		}
 		if (verified == 0)
 			grown = true;
 		values[slot] = value;
@@ -438,9 +448,12 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	public function put(database:QueryDatabase, key:Int, value:V):V {
 		var slot = slotFor(key), revision = database.revision, verified = verifiedAt[slot];
 		usedAt = revision;
-		if (verified != 0 && (values[slot] == value || same(values[slot], value))) {
-			verifiedAt[slot] = revision;
-			return values[slot];
+		if (verified != 0) {
+			var kept = this.value(slot);
+			if (kept == value || same(kept, value)) {
+				verifiedAt[slot] = revision;
+				return kept;
+			}
 		}
 		if (verified == revision)
 			revision = database.advance();
@@ -478,7 +491,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 */
 	public function check(database:QueryDatabase, slot:Int, fresh:V):Void {
 		finish(database, slot, false);
-		if (!same(values[slot], fresh))
+		if (!same(value(slot), fresh))
 			throw new QueryReuseMismatch(describe(slot));
 	}
 

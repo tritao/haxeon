@@ -42,7 +42,7 @@ import haxeon.ui.style.ComputedStyle;
 	/** Records what a new body built on `root`, reusing this boundary's storage. */
 	public function reset(root:RenderNode):Void {
 		style = root.layout.style;
-		children.resize(0);
+		children.truncate(0);
 		for (child in root.children) children.push(child);
 		semantics = root.semantics;
 		cursor = root.cursor;

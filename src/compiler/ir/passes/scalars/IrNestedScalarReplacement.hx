@@ -60,7 +60,7 @@ class IrNestedScalarReplacement {
 			aliasTypes[id] = null;
 		}
 		aliasIds.resize(0);
-		leafNames.resize(0);
+		leafNames.truncate(0);
 	}
 
 	/** `IrNestedScalarReplacement.constructInPlace`; whether the copies of `root` were expanded and `root` replaced. */
@@ -319,7 +319,7 @@ class IrNestedScalarReplacement {
 	function snapshot(body:IrBody, objects:IrObjectTable, block:Int, row:Int, root:IrValueId,
 			slots:Array<IrInlineValueSlot>, path:Array<String>, value:IrValueId, nested:String,
 			provenance:IrPosition):Bool {
-		leafNames.resize(0);
+		leafNames.truncate(0);
 		leafValues.resize(0);
 		for (slot in slots)
 			if (IrNestedScalarReplacement.startsWith(slot.path, path)) {

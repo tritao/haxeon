@@ -105,7 +105,7 @@ class TypingOutput {
 	/** The anonymous types merged shared units met, for the program to register; the list starts over. */
 	public function takePendingStructures():Array<ProgramTypeUses> {
 		var types = pendingStructures.copy();
-		pendingStructures.resize(0);
+		pendingStructures.truncate(0);
 		return types;
 	}
 

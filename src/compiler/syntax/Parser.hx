@@ -95,8 +95,8 @@ private class LambdaPath {
 
 	/** Drops the steps past the first `length`. */
 	public function truncate(length:Int):Void {
-		steps.resize(length);
-		arguments.resize(length);
+		steps.truncate(length);
+		arguments.truncate(length);
 	}
 
 	public function copy():LambdaPath
@@ -165,9 +165,9 @@ private class LambdaUndo {
 			else
 				maps[index].set(anchors[index], before);
 		}
-		maps.resize(length);
-		anchors.resize(length);
-		previous.resize(length);
+		maps.truncate(length);
+		anchors.truncate(length);
+		previous.truncate(length);
 	}
 }
 
@@ -1113,9 +1113,9 @@ class Parser {
 	function rewindLambdas(mark:LambdaMark):Void {
 		lambdaUndo.undoTo(mark.undo);
 		lambdaCounts = mark.counts;
-		lambdaCounts.resize(mark.countsLength);
+		lambdaCounts.truncate(mark.countsLength);
 		lambdaPaths = mark.paths;
-		lambdaPaths.resize(mark.pathsLength);
+		lambdaPaths.truncate(mark.pathsLength);
 		lambdaPath = mark.path;
 		lambdaPath.truncate(mark.pathLength);
 	}

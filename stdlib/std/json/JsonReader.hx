@@ -340,7 +340,7 @@ private class NameSet {
 	public function new() {}
 
 	public function reset():Void {
-		names.resize(0);
+		names.truncate(0);
 		index = null;
 	}
 

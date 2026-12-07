@@ -294,7 +294,7 @@ internal class RenderCost {
 			.writeText('render-cost submit started=$started pass=$pass nodes=$nodes build=${nativeStarted - viewStarted}'
 			+ ' layout=${nativeEnded - nativeStarted} other=${viewStarted - started + ended - nativeEnded}'
 			+ ' solves=$solves edits=${edits.join(",")}\n');
-		edits.resize(0);
+		edits.truncate(0);
 	}
 
 	public static function render(started:Float, nativeStarted:Float, ended:Float, nodes:Int):Void {

@@ -154,8 +154,8 @@ class EditHistory implements Observable {
 	/** Drops every entry. Throws while a transaction is open. */
 	public function clear():Void {
 		ensureNoActiveTransaction();
-		undoStack.resize(0);
-		redoStack.resize(0);
+		undoStack.truncate(0);
+		redoStack.truncate(0);
 		estimatedRetainedBytes = 0;
 		revision++;
 	}
@@ -267,7 +267,7 @@ class EditHistory implements Observable {
 	function clearRedoStack():Void {
 		for (operation in redoStack)
 			estimatedRetainedBytes -= operation.estimatedRetainedBytes;
-		redoStack.resize(0);
+		redoStack.truncate(0);
 	}
 
 	function trimToBudget():Void {

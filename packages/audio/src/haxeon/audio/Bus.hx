@@ -272,10 +272,10 @@ class Bus implements Disposable {
 		if (disposed)
 			return;
 		for (send in sends) send.dispose();
-		sends.resize(0);
+		sends.truncate(0);
 		for (effect in effects)
 			effect.dispose();
-		effects.resize(0);
+		effects.truncate(0);
 		var status = owned.close();
 		disposed = true;
 		if (status != null && status != Result.Ok)

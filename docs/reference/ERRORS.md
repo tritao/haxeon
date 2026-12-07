@@ -317,6 +317,24 @@ escaping and is never reported. A package whose `closureParameters` is `"escapin
 its method overrides or implements a checked package's method, whose callers may pass a closure that does not outlive the call:
 the error then names that method, and marking the parameter does not help.
 
+## E1035: Array grown without a value
+
+`values.resize(length)` lengthens an array with its element type's natural default: 0 for a number, false for a `Bool`,
+null for a nullable type or `Dynamic`. Any other element type has none, so the new elements would be values no code
+wrote: a null `String`, an object that is not there, a struct its constructor never made. The call is an error
+whether or not it would grow the array at run time, and in a generic body for an element of type `T`. Use
+`truncate(length)` when the call only shortens, `resize(length, fill)` to grow with copies of `fill`, or an
+`Array<Null<T>>` for slots filled later.
+
+```haxe
+class Main {
+	static function main():Void {
+		var names:Array<String> = [];
+		names.resize(4); // four names no code wrote: names.resize(4, "") gives four empty ones
+	}
+}
+```
+
 ## E2001: Missing module or type
 
 A module dependency or a type within a module could not be resolved. Check its spelling, package path, module contents, and project source roots or dependencies.

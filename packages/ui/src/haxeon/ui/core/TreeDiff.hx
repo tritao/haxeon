@@ -217,7 +217,7 @@ internal class TreeDiffFrame {
 	}
 
 	internal function beginVisit():Void {
-		visited.resize(0);
+		visited.truncate(0);
 		removed.resize(0);
 		replaced.clear();
 		markedIds.clear();
@@ -228,7 +228,7 @@ internal class TreeDiffFrame {
 
 	/** Lets go of every node kept from earlier comparisons, as when the context releases its tree; the next compares whole. */
 	internal function release():Void {
-		visited.resize(0);
+		visited.truncate(0);
 		removed.resize(0);
 		replaced.clear();
 		decorations.clear();
@@ -242,7 +242,7 @@ internal class TreeDiffFrame {
 	/** Puts the nodes of `kept` still mounted in `index` into `out`, in tree order. */
 	internal function mountedInTreeOrder(kept:Map<Int, RenderNode>, index:Map<Int, RenderNode>,
 			out:Array<RenderNode>):Void {
-		out.resize(0);
+		out.truncate(0);
 		for (id => node in kept) if (index.get(id) == node && node.layout.isLaidOut()) out.push(node);
 		if (out.length > 1) out.sort((a, b) -> a.layout.precedes(b.layout) ? -1 : b.layout.precedes(a.layout) ? 1 : 0);
 	}

@@ -622,6 +622,37 @@ class TestMain {
 			'Enum switch is missing cases: W');
 		expectCompileError('enum I { A; B(x:Int); } enum O { W(i:I); P(v:Int); } enum R<T, E> { G(v:T); F(e:E); } function main():Int { var r:R<Int, O> = G(1); return switch r { case G(_): 1; case F(W(A)): 2; case F(P(_)): 3; }; }',
 			'Enum switch is missing cases: F');
+		// Growing an array with no value for the new elements is E1035 on an element type with no natural default (ADR 0030),
+		// whether the call would grow at run time or not, and in a generic body too.
+		function noDefault(type:String):String
+			return 'Array<$type>.resize(length) would make elements no code wrote: use truncate(length) to shorten, '
+				+ 'resize(length, fill) to grow, or Array<Null<T>> for slots filled later';
+		var growth =
+			'class Box { public function new() {} } struct Point { public final x:Int; public function new(x:Int) this.x = x; } '
+			+ 'enum Shade { Light; } enum abstract Level(Int) { var High = 1; }';
+		expectCompileError(growth + ' function main():Int { var names:Array<String> = []; names.resize(0); return 0; }',
+			noDefault("String"), true);
+		expectCompileError(growth + ' function main():Int { var boxes:Array<Box> = []; boxes.resize(2); return 0; }',
+			noDefault("Box"), true);
+		expectCompileError(growth
+			+ ' function main():Int { var points:Array<Point> = []; points.resize(2); return 0; }',
+			noDefault("Point"), true);
+		expectCompileError(growth + ' function main():Int { var shades = [Light]; shades.resize(2); return 0; }',
+			noDefault("Shade"), true);
+		expectCompileError(growth
+			+ ' function main():Int { var levels:Array<Level> = []; levels.resize(2); return 0; }',
+			noDefault("Level"), true);
+		expectCompileError(growth
+			+ ' function grow<T>(values:Array<T>):Void values.resize(2); function main():Int { grow([1]); return 0; }',
+			noDefault("T"), true);
+		expectCompileError(growth
+			+ ' function main():Int { var names:Array<String> = []; names.resize(2, 5); return 0; }',
+			'Type mismatch for argument 2 to "Array.resize": expected String, got Int', true);
+		// `@:overload` gives a built-in method another parameter list; a call takes the form its argument count fits.
+		expectCompileError('function main():Int { var values = [1]; values.resize(1, 2, 3); return 0; }',
+			'Array.resize expects 1 or 2 arguments, got 3', true);
+		expectCompileError('@:overload(function(x:Int) {}) function shown():Void {} function main():Int { shown(); return 0; }',
+			'@:overload is only for a built-in method the compiler implements', true);
 		// A Result is must-use: dropping one is E1033 unless `_ = value;` drops it on purpose, which is a statement only.
 		var mustUse =
 			'enum SaveError { Full; } function save():Result<Int, SaveError> return Ok(1); function each(f:Int->Void):Void f(1);';

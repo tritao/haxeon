@@ -397,8 +397,11 @@ class RenderNode {
 		layout.copyTextStylesTo(prior.layout);
 		prior.parent = parent;
 		if (prior.children == NoChildren) prior.children = [];
-		prior.children.resize(children.length);
-		for (index in 0...children.length) prior.children[index] = children[index];
+		var kept = prior.children;
+		kept.truncate(children.length);
+		for (index in 0...children.length)
+			if (index < kept.length) kept[index] = children[index];
+		else kept.push(children[index]);
 		prior.contentRevision = contentRevision;
 		prior.paintRevision = paintRevision;
 		prior.geometryRevision = geometryRevision;

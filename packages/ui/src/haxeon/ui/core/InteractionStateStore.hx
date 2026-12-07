@@ -98,7 +98,7 @@ class InteractionStateStore implements Disposable {
 			else changeScratch[count] = entry;
 			count++;
 		}
-		changeScratch.resize(count);
+		changeScratch.truncate(count);
 		changesRevision = revision;
 		return changeScratch;
 	}
@@ -106,7 +106,7 @@ class InteractionStateStore implements Disposable {
 	internal function acknowledge():Void {
 		for (index in 0...pendingCount) pending[index].pending = false;
 		pendingCount = 0;
-		changeScratch.resize(0);
+		changeScratch.truncate(0);
 		changesRevision = revision;
 		if (count > prunedCount * 2 + 64) prune();
 	}
@@ -124,9 +124,9 @@ class InteractionStateStore implements Disposable {
 		values.clear();
 		count = 0;
 		prunedCount = 0;
-		pending.resize(0);
+		pending.truncate(0);
 		pendingCount = 0;
-		changeScratch.resize(0);
+		changeScratch.truncate(0);
 		revision++;
 		changesRevision = revision;
 	}

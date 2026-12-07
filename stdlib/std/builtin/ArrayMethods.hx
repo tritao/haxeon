@@ -36,8 +36,17 @@ class ArrayMethods {
 	/** `values.exists(predicate)`: whether `predicate` accepts an element, trying them in order until one is. */
 	public static extern function exists<T>(values:Array<T>, predicate:T->Bool):Bool;
 
-	/** `values.resize(len)`: shortens the array to `len` elements, or lengthens it with default values. */
-	public static extern function resize<T>(values:Array<T>, len:Int):Void;
+	/**
+		`values.resize(length)`: shortens the array to `length` elements, or lengthens it with the element type's natural
+		default (0, false, or null for a nullable type); on any other element type the call is a compile error (ADR 0030).
+		`values.resize(length, fill)` lengthens it with copies of `fill` instead, as assigning `fill` to each new element
+		would make them, and works for any element type.
+	**/
+	@:overload(function(values:Array<T>, length:Int, fill:T) {})
+	public static extern function resize<T>(values:Array<T>, length:Int):Void;
+
+	/** `values.truncate(length)`: keeps the first `length` elements; an array no longer than that is left as it is. */
+	public static extern function truncate<T>(values:Array<T>, length:Int):Void;
 
 	/** `values.reverse()`: reverses the elements in place. */
 	public static extern function reverse<T>(values:Array<T>):Void;

@@ -495,8 +495,8 @@ private class LexerColumns {
 	public function new() {}
 
 	public function clear():Void {
-		kinds.resize(0);
-		texts.resize(0);
+		kinds.truncate(0);
+		texts.truncate(0);
 		starts.resize(0);
 		ends.resize(0);
 	}

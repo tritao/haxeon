@@ -218,7 +218,7 @@ class HlFunctionCache {
 				userSlots.remove(name);
 				functions.remove(name);
 			}
-		slots.resize(0);
+		slots.truncate(0);
 		for (name in kept) {
 			userSlots.set(name, slots.length);
 			slots.push(name);

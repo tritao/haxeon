@@ -44,7 +44,7 @@ class IrExactTypeFacts {
 		this.graph = null;
 		factBlocks.resize(0);
 		factValues.resize(0);
-		factTypes.resize(0);
+		factTypes.truncate(0);
 		testRows.resize(0);
 		classRows.resize(0);
 		// Only tests and the classes they name matter; most functions have no test, and then nothing else is looked at.
