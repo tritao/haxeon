@@ -76,6 +76,14 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	/** The fact of the function a method call on an object of the key's class goes to, `class\u0001method`, interned. */
 	static inline final METHOD = 2;
 
+	/**
+	 * The request (`IrFactReader.request`) a rewrite or a clone makes for each receiver-preserving clone its body calls, by the
+	 * clone's name: a session replays a held one's, so `finish` learns which clones are called without reading every body.
+	 */
+	static inline final PINNED_CALL = 0;
+
+	static inline final PINNED_PREFIX = PREFIX + "$receiver:";
+
 	/** Raw result slots and traced leaf carriers may cross only the verified private callable ABI. */
 	public static function isPrivateClosureType(type:IrType):Bool
 		return switch type {
@@ -105,6 +113,11 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	var clones:Map<String, IrBody> = [];
 	var pinnedClones:Map<String, IrBody> = [];
 	var originals:Array<IrFunction> = [];
+
+	/** The pinned candidates whose receiver-preserving clone a call selects (`PINNED_CALL`), in the order first asked for. */
+	final calledPinned:Array<String> = [];
+
+	final calledPinnedSet:Map<String, Bool> = [];
 
 	/** The candidates' fact (`CANDIDATES`), set once they are chosen. */
 	var candidatesPrint = 0;
@@ -493,7 +506,29 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		}
 		if (readCandidateCalls(body, reader))
 			reader.read(REWRITE, "");
-		return rewriteFunction(fn, body);
+		var rewritten = rewriteFunction(fn, body);
+		if (rewritten != fn)
+			requestPinnedCalls(rewritten.encodedBody(), reader);
+		return rewritten;
+	}
+
+	/** Asks, through `reader`, for each receiver-preserving clone `body` calls (`PINNED_CALL`). */
+	function requestPinnedCalls(body:IrBody, reader:compiler.ir.reuse.IrFactReader):Void {
+		if (Maps.isEmpty(pinnedCandidates))
+			return;
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				switch body.opcode(row) {
+					case IrOpcode.Call, IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
+						var name = body.symbol(row).name;
+						if (StringTools.startsWith(name, PINNED_PREFIX))
+							reader.request(PINNED_CALL, Void, name);
+					default:
+				}
+				row = body.nextRow(row);
+			}
+		}
 	}
 
 	/**
@@ -525,8 +560,15 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		return calls;
 	}
 
-	override public function request(kind:Int, type:IrType, name:Null<String>):Void
-		throw new InternalError("The scalar ABI asks for no helper");
+	override public function request(kind:Int, type:IrType, name:Null<String>):Void {
+		if (kind != PINNED_CALL || name == null)
+			throw new InternalError("The scalar ABI asks only for the receiver-preserving clones its calls select");
+		var source = name.substr(PINNED_PREFIX.length);
+		if (pinnedCandidates.exists(source) && !calledPinnedSet.exists(source)) {
+			calledPinnedSet.set(source, true);
+			calledPinned.push(source);
+		}
+	}
 
 	/** The rewritten functions, then the candidates' clones and the receiver-preserving ones a call selects. */
 	override public function finish(rewritten:Array<IrFunction>):Array<IrFunction> {
@@ -539,45 +581,18 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				rewritten.push(publish(fn.name, false));
 		if (Maps.isEmpty(pinnedCandidates))
 			return rewritten;
-		// Receiver-preserving variants are only useful when a rewritten call selects one.
-		// Keep their transitive dependencies, but do not publish every possible variant into
-		// the program: an unused variant still consumes module and JIT metadata.
-		var pinnedByName:Map<String, String> = [],
-			needed:Map<String, Bool> = [],
-			pending:Array<String> = [];
-		for (name in pinnedCandidates.keys())
-			pinnedByName.set(cloneName(name, true), name);
-		function discover(body:IrBody):Void {
-			for (block in 0...body.blockCount()) {
-				var row = body.firstRow(block);
-				while (row >= 0) {
-					switch body.opcode(row) {
-						case IrOpcode.Call, IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
-							var name = body.symbol(row).name;
-							if (pinnedByName.exists(name) && !needed.exists(name)) {
-								needed.set(name, true);
-								pending.push(name);
-							}
-						default:
-					}
-					row = body.nextRow(row);
-				}
-			}
+		// Receiver-preserving variants are only useful when a rewritten call selects one: those the rewrites asked for, and those
+		// the clones published here ask for in turn (`PINNED_CALL`). An unused variant still consumes module and JIT metadata.
+		var published:Map<String, IrFunction> = [], next = 0;
+		while (next < calledPinned.length) {
+			var source = calledPinned[next++];
+			published.set(source, publish(source, true));
 		}
-		for (fn in rewritten)
-			discover(fn.encodedBody());
-		while (pending.length > 0) {
-			var name = pending.pop();
-			if (name == null)
-				break;
-			var source = pinnedByName.get(name);
-			if (source == null)
-				throw new InternalError('Missing receiver-preserving clone "$name"');
-			discover(cloneOf(source, true));
+		for (fn in originals) {
+			var clone = published.get(fn.name);
+			if (clone != null)
+				rewritten.push(clone);
 		}
-		for (fn in originals)
-			if (pinnedCandidates.exists(fn.name) && needed.exists(cloneName(fn.name, true)))
-				rewritten.push(publish(fn.name, true));
 		return rewritten;
 	}
 
@@ -719,7 +734,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				reader.read(CANDIDATES, "");
 				readCandidateCalls(source, reader);
 				reader.read(REWRITE, "");
-				IrFunction.ofOwnedBody(cloneOf(name, pinned));
+				var clone = cloneOf(name, pinned);
+				requestPinnedCalls(clone, reader);
+				IrFunction.ofOwnedBody(clone);
 			});
 	}
 
