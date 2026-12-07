@@ -126,10 +126,13 @@ import nativekit.ffi.NativeKitTypes;
 			runtime.events.wait(1.0 / 60.0);
 		if (failure != null)
 			return Expect.fail("check 16");
-		if (ready && rendered < 3 && submitted == null) {
-			var size = NativeKit.nk_surface_get_framebuffer_size(surface.nativeHandle());
-			if (size.status != Result.Ok || size.out_width <= 0 || size.out_height <= 0)
-				return Expect.fail("check 14");
+		var size = ready && rendered < 3 && submitted == null
+			? NativeKit.nk_surface_get_framebuffer_size(surface.nativeHandle()) : null;
+		if (size != null && size.status != Result.Ok)
+			return Expect.fail("check 14");
+		// A ready surface's framebuffer size is 0 while it has no frames, as on macOS until the window server reports
+		// its window visible: the next turn asks again.
+		if (size != null && size.out_width > 0 && size.out_height > 0) {
 			var scale = NativeKit.nk_window_get_scale(window.nativeHandle());
 			if (scale.status != Result.Ok || scale.out_scale <= 0.0)
 				return Expect.fail("check 15");
