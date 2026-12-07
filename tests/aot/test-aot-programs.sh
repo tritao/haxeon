@@ -78,7 +78,8 @@ build_c() {
 }
 export TZ=Asia/Kolkata
 
-# Compiles and runs one program both ways; writes its verdict to WORK/result: ok, FAIL ..., UNSUPPORTED ... or SKIP ...
+# Compiles and runs one program both ways; writes its verdict to WORK/.verdict, a name no program's output takes (the
+# program named result builds the executable WORK/result): ok, FAIL ..., UNSUPPORTED ... or SKIP ...
 check_program() {
 	local program=$1 source_file root name work
 	if [[ $program == *.hx ]]; then source_file=$program; root=$(dirname "$program"); else source_file=tests/programs/$program.hx; root=tests/programs; fi
@@ -87,7 +88,7 @@ check_program() {
 	rm -rf "$work"
 	mkdir -p "$work"
 	if ((sanitize)) && [[ -n $(sanitize_skip "$name") ]]; then
-		echo "SKIP $name (sanitized: $(sanitize_skip "$name"))" > "$work/result"
+		echo "SKIP $name (sanitized: $(sanitize_skip "$name"))" > "$work/.verdict"
 		return
 	fi
 	run() {
@@ -97,28 +98,28 @@ check_program() {
 		echo $? > "$work/$prefix.exit"
 	}
 	if ! haxeon_compile --output="$work/$name.hl" --entry="$name" --root="$root" --root=stdlib "$source_file" > "$work/hl.log" 2>&1; then
-		echo "SKIP $name (the hl compile fails)" > "$work/result"
+		echo "SKIP $name (the hl compile fails)" > "$work/.verdict"
 		return
 	fi
 	run hl "$haxeon_hl" "$work/$name.hl"
 	if ! haxeon_compile --target=hlc --build-mode="$build_mode" --output="$work/$name" --entry="$name" --root="$root" \
 		--root=stdlib "$source_file" > "$work/hlc.log" 2>&1; then
 		if grep -q "C backend:" "$work/hlc.log"; then
-			echo "UNSUPPORTED $name: $(grep -o 'C backend: .*' "$work/hlc.log" | head -1 | cut -c1-160)" > "$work/result"
+			echo "UNSUPPORTED $name: $(grep -o 'C backend: .*' "$work/hlc.log" | head -1 | cut -c1-160)" > "$work/.verdict"
 		else
-			echo "FAIL $name (hlc compile: $(grep -m1 'Uncaught\|failed' "$work/hlc.log" | cut -c1-160))" > "$work/result"
+			echo "FAIL $name (hlc compile: $(grep -m1 'Uncaught\|failed' "$work/hlc.log" | cut -c1-160))" > "$work/.verdict"
 		fi
 		return
 	fi
 	if ! build_c "$work" "$name" > "$work/c-build.log" 2>&1; then
-		echo "FAIL $name (C build: $(grep -m1 'error' "$work/c-build.log" | cut -c1-160); $work/c-build.log)" > "$work/result"
+		echo "FAIL $name (C build: $(grep -m1 'error' "$work/c-build.log" | cut -c1-160); $work/c-build.log)" > "$work/.verdict"
 		return
 	fi
 	run hlc "$work/$name"
 	if cmp -s "$work/hl.exit" "$work/hlc.exit" && cmp -s "$work/hl.out" "$work/hlc.out" && cmp -s "$work/hl.err" "$work/hlc.err"; then
-		echo "ok $name" > "$work/result"
+		echo "ok $name" > "$work/.verdict"
 	else
-		echo "FAIL $name (exit $(cat "$work/hl.exit") vs $(cat "$work/hlc.exit"); $work)" > "$work/result"
+		echo "FAIL $name (exit $(cat "$work/hl.exit") vs $(cat "$work/hlc.exit"); $work)" > "$work/.verdict"
 	fi
 }
 
@@ -134,7 +135,7 @@ done
 wait
 passed=0 failed=0 unsupported=0 skipped=0
 for program in "${programs[@]}"; do
-	result=$(cat "$out_dir/$(basename "$program" .hx)/result" 2>/dev/null || echo "FAIL $program (no result)")
+	result=$(cat "$out_dir/$(basename "$program" .hx)/.verdict" 2>/dev/null || echo "FAIL $program (no result)")
 	case $result in
 	ok*) passed=$((passed + 1)); ((verbose)) && echo "$result" ;;
 	UNSUPPORTED*) unsupported=$((unsupported + 1)); ((verbose)) && echo "$result" ;;
