@@ -128,9 +128,10 @@ class ModuleReachability {
 			?writable:String->ModuleState):Array<Diagnostic> {
 		var reported:Array<Diagnostic> = [];
 		for (name in names) {
-			var state = modules.get(name);
-			if (state == null || isPlaceholder(state))
+			var entry = modules.get(name);
+			if (entry == null || isPlaceholder(entry))
 				continue;
+			var state:ModuleState = entry;
 			for (dependency in state.dependencies) {
 				var target = modules.get(dependency);
 				if (target != null && !isPlaceholder(target))
