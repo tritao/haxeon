@@ -930,11 +930,11 @@ class IrInterpreter {
 			for (field in declaration.fields)
 				if (field.name == name) {
 					found = true;
-					var scalar = IrFieldStorage.scalar(field),
+					var scalar = IrFieldStorage.scalar(field.type, field.nativeLayout),
 						narrowInteger = switch IrTypeTools.valueType(field.type) {
 							case I32: true;
 							case Nullable(I32) if (input != null):
-								scalar = field.nullableScalarStorage;
+								scalar = IrFieldStorage.nullable(field.type);
 								true;
 							default: false;
 						};

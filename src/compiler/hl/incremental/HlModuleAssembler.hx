@@ -810,7 +810,7 @@ class HlModuleAssembler {
 			present:Map<String, Bool> = [];
 		for (field in object.fields) {
 			present.set(field.name, true);
-			if (field.nativeLayout != null || field.scalarStorage != null)
+			if (field.nativeLayout != null || compiler.ir.model.IrTypeTools.isIntegerStorage(field.type))
 				native = true;
 		}
 		for (field in ownFields(type))
@@ -823,7 +823,7 @@ class HlModuleAssembler {
 			}
 		for (field in object.fields) {
 			var fieldType = symbols.internObjectFieldType(field.type, valueObjects,
-				compiler.ir.model.IrFieldStorage.scalar(field)),
+				compiler.ir.model.IrFieldStorage.scalar(field.type, field.nativeLayout)),
 				slot = -1,
 				own = ownFields(type);
 			for (index in 0...own.length)

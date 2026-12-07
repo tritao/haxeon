@@ -81,12 +81,6 @@ class IrText {
 			var native = field.nativeLayout;
 			if (native != null)
 				text.add(' native(${native.offset}, ${native.size}, ${native.alignment}, ${native.signed ? "signed" : "unsigned"}${native.inlineRecord ? ", inline" : ""})');
-			var scalar = field.scalarStorage;
-			if (scalar != null)
-				text.add(' scalar(${scalar.size}, ${scalar.signed ? "signed" : "unsigned"})');
-			var nullable = field.nullableScalarStorage;
-			if (nullable != null)
-				text.add(' nullableScalar(${nullable.size}, ${nullable.signed ? "signed" : "unsigned"})');
 			text.add("\n");
 		}
 		for (method in object.methods)
@@ -379,9 +373,7 @@ private class IrTextParser {
 			var fieldName = nameToken();
 			expect(":");
 			var type = this.type(),
-				native:Null<IrObjectFieldNativeLayout> = null,
-				scalar:Null<IrScalarStorage> = null,
-				nullable:Null<IrScalarStorage> = null;
+				native:Null<IrObjectFieldNativeLayout> = null;
 			if (word("native")) {
 				expect("(");
 				var offset = int();
@@ -401,17 +393,11 @@ private class IrTextParser {
 					inlineRecord: inlineRecord
 				};
 			}
-			if (word("scalar"))
-				scalar = storage();
-			if (word("nullableScalar"))
-				nullable = storage();
 			endOfLine();
-			fields.push(native == null && scalar == null && nullable == null ? {name: fieldName, type: type} : {
+			fields.push(native == null ? {name: fieldName, type: type} : {
 				name: fieldName,
 				type: type,
-				nativeLayout: native,
-				scalarStorage: scalar,
-				nullableScalarStorage: nullable
+				nativeLayout: native
 			});
 		}
 		return {
@@ -423,15 +409,6 @@ private class IrTextParser {
 			fields: fields,
 			methods: methods
 		};
-	}
-
-	function storage():IrScalarStorage {
-		expect("(");
-		var size = int();
-		expect(",");
-		var signed = signedness();
-		expect(")");
-		return {size: size, signed: signed};
 	}
 
 	function signedness():Bool {

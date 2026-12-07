@@ -254,10 +254,8 @@ class IrNestedScalarReplacement {
 				return false;
 			fields.push({
 				name: IrNestedScalarReplacement.slotName(slot.path),
-				type: slot.type,
-				nativeLayout: slot.nativeLayout,
-				scalarStorage: slot.scalarStorage,
-				nullableScalarStorage: slot.nullableScalarStorage
+				type: slot.declared,
+				nativeLayout: slot.nativeLayout
 			});
 		}
 		var descriptor:IrObject = {
@@ -490,5 +488,5 @@ class IrNestedScalarReplacement {
 	}
 
 	static function slotName(path:Array<String>):String
-		return IrInlineValueLayout.slotName("scalar", {path: path, type: Void, isPresence: false, nativeLayout: null});
+		return IrInlineValueLayout.slotName("scalar", path, false);
 }

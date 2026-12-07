@@ -76,7 +76,7 @@ class IrScalarValuePlaces {
 			// Narrow integer fields still need truncation and sign extension on every store/load.
 			if (field.nativeLayout != null && field.nativeLayout.inlineRecord)
 				return false;
-			var native = IrFieldStorage.scalar(field);
+			var native = IrFieldStorage.scalar(field.type, field.nativeLayout);
 			if (native != null) {
 				var exact = switch IrTypeTools.valueType(field.type) {
 					case I32: native.size == 4;

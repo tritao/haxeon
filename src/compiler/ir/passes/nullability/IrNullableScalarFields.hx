@@ -7,6 +7,7 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
+import compiler.ir.model.IrFieldStorage;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
@@ -63,12 +64,12 @@ class IrNullableScalarFields {
 				default:
 			}
 		var field = findField(type, name);
-		return field != null && field.nullableScalarStorage != null ? field : null;
+		return field != null && IrFieldStorage.nullable(field.type) != null ? field : null;
 	}
 
 	/** The fact of a store into `name` of an object of class `object`: 0 when it keeps no nullable scalar, else its storage. */
 	public function storageCode(object:String, name:String):Int {
-		var field = findField(Obj(object), name), storage = field == null ? null : field.nullableScalarStorage;
+		var field = findField(Obj(object), name), storage = field == null ? null : IrFieldStorage.nullable(field.type);
 		if (field == null || storage == null)
 			return 0;
 		var wide = switch IrTypeTools.valueType(field.type) {
@@ -83,7 +84,7 @@ class IrNullableScalarFields {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var field = narrowedField(body, row, reader);
-				var storage = field == null ? null : field.nullableScalarStorage;
+				var storage = field == null ? null : IrFieldStorage.nullable(field.type);
 				if (field != null && storage != null) {
 					if (reader != null)
 						reader.request(storage.size * 2 + (storage.signed ? 1 : 0), IrTypeTools.valueType(field.type));

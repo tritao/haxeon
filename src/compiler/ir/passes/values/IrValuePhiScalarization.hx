@@ -14,7 +14,6 @@ import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.passes.scalars.IrScalarReplacement;
-import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
 
 /** Split a value phi into scalar snapshots when every incoming value is known to exist. */
 @:nullSafety(Strict)
@@ -349,15 +348,10 @@ private class IrBodyValuePhis {
 					for (partIndex in 0...slot.path.length) {
 						var part = slot.path[partIndex], field = declared(body.valueType(current), part);
 						if (optionalValue(field)) {
-							var sub:IrInlineValueSlot = {
-								path: slot.path.slice(partIndex + 1),
-								type: slot.type,
-								isPresence: slot.isPresence,
-								nativeLayout: slot.nativeLayout
-							};
 							var read = body.newValue("$value-phi-read", body.typeId(slot.type));
 							reads[predecessor].push(fieldGet(body, read, current,
-								IrInlineValueLayout.slotName(part, sub), where));
+								IrInlineValueLayout.slotName(part, slot.path.slice(partIndex + 1), slot.isPresence),
+								where));
 							current = read;
 							break;
 						}
@@ -377,14 +371,9 @@ private class IrBodyValuePhis {
 				for (partIndex in 0...path.length) {
 					var part = path[partIndex], field = declared(body.valueType(current), part);
 					if (optionalValue(field)) {
-						var slot = shape[index],
-							sub:IrInlineValueSlot = {
-								path: path.slice(partIndex + 1),
-								type: slot.type,
-								isPresence: slot.isPresence,
-								nativeLayout: slot.nativeLayout
-							};
-						setups[target].push(fieldSet(body, current, IrInlineValueLayout.slotName(part, sub),
+						var slot = shape[index];
+						setups[target].push(fieldSet(body, current,
+							IrInlineValueLayout.slotName(part, path.slice(partIndex + 1), slot.isPresence),
 							scalar[index], where));
 						break;
 					}

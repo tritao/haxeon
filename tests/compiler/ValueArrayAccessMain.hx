@@ -135,11 +135,11 @@ class ValueArrayAccessMain {
 			interfaces: [],
 			methods: [],
 			fields: [
-				{name: "tiny", type: I32, scalarStorage: {size: 1, signed: false}},
-				{name: "signed", type: I32, scalarStorage: {size: 2, signed: true}},
+				{name: "tiny", type: U8},
+				{name: "signed", type: I16},
 				{name: "owner", type: Obj("LaneOwner")},
 				{name: "type", type: TypeRef},
-				{name: "optional", type: Nullable(I32), nullableScalarStorage: {size: 1, signed: false}},
+				{name: "optional", type: Nullable(U8)},
 				{name: "inner", type: Obj("LaneInner")},
 				{name: "maybe", type: Nullable(Obj("LaneInner"))},
 				{name: "inner2", type: Obj("LaneInner")},
@@ -157,7 +157,7 @@ class ValueArrayAccessMain {
 			fields: [
 				{name: "value", type: I32},
 				{name: "label", type: Obj("LaneOwner")},
-				{name: "flag", type: Nullable(I32), nullableScalarStorage: {size: 1, signed: true}}
+				{name: "flag", type: Nullable(I8)}
 			]
 		};
 		var ownerDescriptor:IrObject = {

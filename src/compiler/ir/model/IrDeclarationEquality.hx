@@ -21,9 +21,7 @@ class IrDeclarationEquality {
 		for (index in 0...a.fields.length) {
 			var left = a.fields[index], right = b.fields[index];
 			if (left.name != right.name || !IrTypeIdentity.same(left.type, right.type)
-				|| !sameFieldLayout(left.nativeLayout, right.nativeLayout)
-				|| !sameStorage(left.scalarStorage, right.scalarStorage)
-				|| !sameStorage(left.nullableScalarStorage, right.nullableScalarStorage))
+				|| !sameFieldLayout(left.nativeLayout, right.nativeLayout))
 				return false;
 		}
 		for (index in 0...a.methods.length) {
@@ -140,7 +138,4 @@ class IrDeclarationEquality {
 		return a == null ? b == null : b != null && a.offset == b.offset && a.size == b.size
 			&& a.alignment == b.alignment
 			&& a.signed == b.signed && a.inlineRecord == b.inlineRecord;
-
-	static function sameStorage(a:Null<IrScalarStorage>, b:Null<IrScalarStorage>):Bool
-		return a == null ? b == null : b != null && a.size == b.size && a.signed == b.signed;
 }

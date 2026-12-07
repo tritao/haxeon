@@ -38,6 +38,13 @@ class IrTypeTools {
 			default: type;
 		};
 
+	/** Whether `type` is an integer storage type or a `Null` of one: a declaration's type, never a value's. */
+	public static function declaresWidth(type:IrType):Bool
+		return switch type {
+			case Nullable(inner): isIntegerStorage(inner);
+			default: isIntegerStorage(type);
+		};
+
 	/** Whether `type` is an integer storage type, which only an array's element is. */
 	public static function isIntegerStorage(type:IrType):Bool
 		return switch type {

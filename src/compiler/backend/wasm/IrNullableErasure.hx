@@ -32,10 +32,8 @@ class IrNullableErasure {
 				interfaces: object.interfaces,
 				fields: [for (field in object.fields)
 					{
-						name: field.name, type: IrTypeTools.erase(IrTypeTools.valueType(field.type)),
-						nativeLayout: field.nativeLayout,
-						scalarStorage: field.scalarStorage,
-						nullableScalarStorage: null
+						name: field.name, type: IrTypeTools.erase(field.type),
+						nativeLayout: field.nativeLayout
 					}],
 				methods: object.methods
 			}];

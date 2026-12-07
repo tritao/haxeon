@@ -244,9 +244,9 @@ class IrInlineEnumLayout {
 		var name = object.name;
 		valueCopies.set(object.name, name);
 		var fields:Array<IrObjectField> = [for (field in object.fields) {
-			name: field.name, type: payloadType(IrTypeTools.valueType(field.type)), nativeLayout: field.nativeLayout,
-			scalarStorage: field.scalarStorage, nullableScalarStorage: field.nullableScalarStorage
-		}];
+		// A record's field keeps its declared width; only a payload is held in its compute type.
+		name: field.name, type: IrTypeTools.declaresWidth(field.type) ? field.type : payloadType(field.type),
+			nativeLayout: field.nativeLayout}];
 		objects.set(name, {
 			name: name,
 			isValue: true,

@@ -730,7 +730,7 @@ class IrBodyScalarReplacement {
 	function normalizeStore(block:Int, row:Int, value:IrValueId, field:IrObjectField):IrValueId {
 		var body = requireBody();
 		var provenance = body.position(row),
-			native = IrFieldStorage.scalar(field),
+			native = IrFieldStorage.scalar(field.type, field.nativeLayout),
 			width = native == null ? 0 : native.size,
 			type = body.valueType(value),
 			bits = switch type {

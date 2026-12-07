@@ -235,26 +235,23 @@ class WasmLayout {
 					fields.push({
 						name: part.name,
 						offset: offset + placement.offset,
-						type: part.type,
+						type: IrTypeTools.valueType(part.type),
 						nativeLayout: null,
 						scalarStorage: {size: placement.size, signed: placement.signed}
 					});
 				}
 				offset += shape.size;
 			} else for (part in physical) {
-				offset = align(offset, alignmentOf(part.type));
-				var native = part.nativeLayout;
+				var held = IrTypeTools.valueType(part.type);
+				offset = align(offset, alignmentOf(held));
 				fields.push({
 					name: part.name,
 					offset: offset,
-					type: part.type,
+					type: held,
 					nativeLayout: null,
-					scalarStorage: part.scalarStorage != null ? part.scalarStorage : native == null ? null : {
-						size: native.size,
-						signed: native.signed
-					}
+					scalarStorage: compiler.ir.model.IrFieldStorage.scalar(part.type, part.nativeLayout)
 				});
-				offset += sizeOf(part.type);
+				offset += sizeOf(held);
 			}
 		}
 		var result:WasmObjectLayout = {
@@ -316,7 +313,7 @@ class WasmLayout {
 				});
 				offset += nested.size;
 			} else {
-				var storage = compiler.ir.model.IrFieldStorage.scalar(field),
+				var storage = compiler.ir.model.IrFieldStorage.scalar(field.type, field.nativeLayout),
 					size = storage == null ? sizeOf(IrTypeTools.valueType(field.type)) : storage.size,
 					alignment = size > 8 ? 8 : size;
 				if (alignment < 1) throw new InternalError('Invalid inline field "$name.${field.name}"');

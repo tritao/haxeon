@@ -675,7 +675,7 @@ class IrObjectReflection {
 	 * decision 5), as HashLink's runtime boxes one.
 	 */
 	static function boxField(builder:IrBuilder, field:IrObjectField, value:IrValue):IrValue {
-		var storage = IrFieldStorage.scalar(field),
+		var storage = IrFieldStorage.scalar(field.type, field.nativeLayout),
 			width = storage == null
 				|| !IrTypeTools.valueType(field.type).match(I32 | I64) ? null : IrTypeTools.integerStorage(storage.size,
 				storage.signed);

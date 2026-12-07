@@ -466,7 +466,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	}
 
 	static function appendFieldNarrowing(body:Array<WasmInstruction>, field:IrObjectField):Void {
-		var native = compiler.ir.model.IrFieldStorage.scalar(field);
+		var native = compiler.ir.model.IrFieldStorage.scalar(field.type, field.nativeLayout);
 		if (field.type.match(F32))
 			return; // A Float32 is already at its storage width.
 		if (native != null) {

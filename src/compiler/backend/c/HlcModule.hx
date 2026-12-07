@@ -373,7 +373,7 @@ class HlcModule {
 		while (owner != null) {
 			for (field in owner.fields)
 				if (field.name == name)
-					return compiler.ir.model.IrFieldStorage.scalar(field);
+					return compiler.ir.model.IrFieldStorage.scalar(field.type, field.nativeLayout);
 			owner = owner.base == null ? null : objects.get(Std.string(owner.base));
 		}
 		return null;

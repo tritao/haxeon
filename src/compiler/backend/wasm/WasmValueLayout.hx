@@ -41,11 +41,9 @@ class WasmValueLayout {
 		for (field in logical) {
 			if (!isValue(IrTypeTools.valueType(field.type))) result.push(field);
 			else for (slot in leaves(IrTypeTools.valueType(field.type))) result.push({
-				name: IrInlineValueLayout.slotName(field.name, slot),
-				type: slot.type,
-				nativeLayout: composedNativeLayout(field, slot),
-				scalarStorage: slot.scalarStorage,
-				nullableScalarStorage: slot.nullableScalarStorage
+				name: IrInlineValueLayout.slotName(field.name, slot.path, slot.isPresence),
+				type: slot.declared,
+				nativeLayout: composedNativeLayout(field, slot)
 			});
 		}
 		return result;
@@ -83,5 +81,5 @@ class WasmValueLayout {
 		return composedNativeLayout({name: "", type: type}, slot);
 
 	public static function fieldName(field:String, slot:IrInlineValueSlot):String
-		return IrInlineValueLayout.slotName(field, slot);
+		return IrInlineValueLayout.slotName(field, slot.path, slot.isPresence);
 }

@@ -365,7 +365,7 @@ class InlinerMain {
 			"a new class changes no function");
 		for (name => memo in memosBefore)
 			expect(grownCache.computedIn(name) == memo, 'a new class that $name never looked at must not redo it');
-		// A stored scalar's width affects forwarding even when the IR register type is unchanged.
+		// A stored scalar's width affects forwarding even when the type it is held in is unchanged.
 		var narrowProgram = Frontend.compile('struct NarrowValue { public var text:String; public var value:UInt8; '
 			+ 'public function new() { text = "x"; value = 0; } } '
 			+ 'function writeAndRead(v:NarrowValue, n:Int):Int { v.value = cast n; return cast v.value; } '
@@ -388,9 +388,8 @@ class InlinerMain {
 				fields: [for (field in object.fields)
 					if (field.name != "value") field else {
 						name: field.name,
-						type: field.type,
-						nativeLayout: field.nativeLayout,
-						scalarStorage: {size: 1, signed: true}
+						type: I8,
+						nativeLayout: field.nativeLayout
 					}]
 			}];
 		narrowCache.run(narrowProgram);

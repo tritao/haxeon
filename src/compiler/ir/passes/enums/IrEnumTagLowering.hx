@@ -1030,10 +1030,8 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 				fields: [for (field in object.fields)
 					{
 						name: field.name,
-						type: mapped(IrTypeTools.valueType(field.type)),
-						nativeLayout: field.nativeLayout,
-						scalarStorage: field.scalarStorage,
-						nullableScalarStorage: field.nullableScalarStorage
+						type: mapped(field.type),
+						nativeLayout: field.nativeLayout
 					}]
 			}];
 		program.staticFields = [for (field in program.staticFields)

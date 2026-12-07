@@ -159,11 +159,9 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 				else
 					for (slot in plan.slots)
 						fields.push({
-							name: IrInlineValueLayout.slotName(field.name, slot),
-							type: slot.type,
-							nativeLayout: null,
-							scalarStorage: slot.scalarStorage,
-							nullableScalarStorage: slot.nullableScalarStorage
+							name: IrInlineValueLayout.slotName(field.name, slot.path, slot.isPresence),
+							type: slot.declared,
+							nativeLayout: null
 						});
 			}
 			{
@@ -374,7 +372,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 		var parts = ['plan ${plan.owner} ${plan.field} ${IrTypeIdentity.text(plan.type)}'];
 		for (slot in plan.slots)
 			parts.push('slot ${slot.path.join(".")} ${IrTypeIdentity.text(slot.type)} ${slot.isPresence} '
-				+ '${Std.string(slot.nativeLayout)} ${Std.string(slot.scalarStorage)} ${Std.string(slot.nullableScalarStorage)}');
+				+ '${Std.string(slot.nativeLayout)} ${IrTypeIdentity.text(slot.declared)}');
 		var seen:Map<String, Bool> = [];
 		function values(type:IrType):Void
 			switch type {
@@ -623,7 +621,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 			var plan = planFor(name, field.name);
 			if (plan != null)
 				for (slot in plan.slots)
-					if (IrInlineValueLayout.slotName(field.name, slot) == physicalName)
+					if (IrInlineValueLayout.slotName(field.name, slot.path, slot.isPresence) == physicalName)
 						return {path: [field.name].concat(slot.path), presence: slot.isPresence};
 		}
 		return null;
@@ -742,13 +740,15 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 						for (slot in source.slots)
 							snapshot.push(linkUnary(block, row, IrOpcode.FieldGet, "$optional-copy-slot", slot.type,
 								origin,
-								IrSymbol.of(IrInlineValueLayout.slotName(source.field, slot)).id));
+								IrSymbol.of(IrInlineValueLayout.slotName(source.field, slot.path,
+								slot.isPresence)).id));
 						for (index in 0...target.slots.length) {
 							body.beginRow();
 							body.pushOperand(destination);
 							body.pushOperand(snapshot[index]);
 							body.linkBefore(block, row, body.endRow(IrOpcode.FieldSet, IrValueId.of(-1),
-								IrSymbol.of(IrInlineValueLayout.slotName(target.field, target.slots[index])).id,
+								IrSymbol.of(IrInlineValueLayout.slotName(target.field, target.slots[index].path,
+								target.slots[index].isPresence)).id,
 								where));
 						}
 						body.beginRow();
@@ -869,7 +869,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 				if (slot.path[index] != prefix[index])
 					within = false;
 			if (within)
-				builder.fieldSet(owner, IrInlineValueLayout.slotName(plan.field, slot), zero(builder, slot.type));
+				builder.fieldSet(owner, IrInlineValueLayout.slotName(plan.field, slot.path, slot.isPresence),
+					zero(builder, slot.type));
 		}
 	}
 
@@ -959,10 +960,5 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 		return "$optional-field:" + (write ? "set:" : "get:") + key(plan.owner, plan.field);
 
 	static function physical(plan:OptionalFieldPlan, path:Array<String>, presence:Bool):String
-		return IrInlineValueLayout.slotName(plan.field, {
-			path: path,
-			type: presence ? Bool : Void,
-			isPresence: presence,
-			nativeLayout: null
-		});
+		return IrInlineValueLayout.slotName(plan.field, path, presence);
 }

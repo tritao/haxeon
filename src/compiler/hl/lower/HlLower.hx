@@ -3448,7 +3448,7 @@ class HlLower {
 			return null;
 		for (field in descriptor.fields)
 			if (field.name == name)
-				return compiler.ir.model.IrFieldStorage.scalar(field);
+				return compiler.ir.model.IrFieldStorage.scalar(field.type, field.nativeLayout);
 		return descriptor.base == null ? null : objectFieldNativeLayoutForType(Std.string(descriptor.base), name);
 	}
 

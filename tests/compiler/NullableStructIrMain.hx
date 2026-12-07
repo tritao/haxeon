@@ -24,19 +24,8 @@ class NullableStructIrMain {
 			+ "class Holder { public var value:Null<Point> = new Point(1); public function new() {} } function main():Int return 42;";
 		var typed = Frontend.type(source),
 			physical = Frontend.compile(source);
-		var flag = IrInlineValueLayout.slotName("value", {
-			path: [],
-			type: Bool,
-			isPresence: true,
-			nativeLayout: null
-		}),
-			payload = IrInlineValueLayout.slotName("value",
-				{
-					path: ["x"],
-					type: I32,
-					isPresence: false,
-					nativeLayout: null
-				}),
+		var flag = IrInlineValueLayout.slotName("value", [], true),
+			payload = IrInlineValueLayout.slotName("value", ["x"], false),
 			holder = [for (object in physical.objects) if (object.name == "Holder") object][0];
 		if (holder == null || holder.fields.length != 2 || holder.fields[0].name != flag
 			|| holder.fields[1].name != payload)

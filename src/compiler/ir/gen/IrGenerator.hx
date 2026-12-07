@@ -694,7 +694,8 @@ class IrGenerator {
 								var path = optionalPlace.path.concat([name]),
 									target = builder.load(owner.name, owner.type);
 								if (isInlineAtomic(lowerType(value.type)))
-									builder.fieldSet(target, optionalSlotName(optionalPlace.field, path, false),
+									builder.fieldSet(target,
+										IrInlineValueLayout.slotName(optionalPlace.field, path, false),
 										assigned);
 								else {
 									var declaring = optionalFieldOwner(owner.type, optionalPlace.field);
@@ -1969,14 +1970,6 @@ class IrGenerator {
 			default: true;
 		};
 
-	function optionalSlotName(field:String, path:Array<String>, presence:Bool):String
-		return IrInlineValueLayout.slotName(field, {
-			path: path,
-			type: presence ? Bool : Void,
-			isPresence: presence,
-			nativeLayout: null
-		});
-
 	function optionalFieldOwner(type:IrType, field:String):String {
 		var name = switch type {
 			case Obj(value): value;
@@ -2050,7 +2043,7 @@ class IrGenerator {
 				case Nullable(Obj(name)) if (facts.valueClasses.exists(name)):
 					if (place.checkedDepth == null || index >= place.checkedDepth) {
 						var flag = builder.fieldGet(builder.load(ownerName, owner.type),
-							optionalSlotName(place.field, path, true), Bool),
+							IrInlineValueLayout.slotName(place.field, path, true), Bool),
 							present = builder.createBlock(),
 							missing = builder.createBlock();
 						builder.branch(flag, present, missing);
@@ -2560,11 +2553,11 @@ class IrGenerator {
 				var place = optionalFieldPlace(field.owner), present:IrValue;
 				if (place == null) {
 					var owner = lowerExpression(field.owner, builder, localTypes);
-					present = builder.fieldGet(owner, optionalSlotName(field.field, [], true), Bool);
+					present = builder.fieldGet(owner, IrInlineValueLayout.slotName(field.field, [], true), Bool);
 				} else {
 					var owner = prepareOptionalFieldPlace(place, builder, localTypes);
 					present = builder.fieldGet(builder.load(owner.name, owner.type),
-						optionalSlotName(place.field, place.path.concat([field.field]), true),
+						IrInlineValueLayout.slotName(place.field, place.path.concat([field.field]), true),
 						Bool);
 				}
 				builder.equal(present, builder.constBool(false));
@@ -3694,7 +3687,8 @@ class IrGenerator {
 						localTypes);
 				} else if (optionalPlace != null) {
 					var owner = prepareOptionalFieldPlace(optionalPlace, builder, localTypes),
-						field = optionalSlotName(optionalPlace.field, optionalPlace.path.concat([name]), false),
+						field = IrInlineValueLayout.slotName(optionalPlace.field, optionalPlace.path.concat([name]),
+							false),
 						oldValue = builder.fieldGet(builder.load(owner.name, owner.type), field,
 							lowerType(expression.type)),
 						one = incrementOne(expression.type, builder);
@@ -4834,17 +4828,6 @@ class IrGenerator {
 	 */
 	public function lowerResult(result:CompilerType):IrType
 		return lowerArrayElement(result);
-
-	/**
-	 * The IR type a field is declared with: a sized integer keeps its width, inside `Null` too, as a result does
-	 * (docs/design/DECLARED_WIDTHS.md); a read or a write of it carries the compute type (`IrTypeTools.valueType`).
-	 */
-	public function lowerDeclared(type:CompilerType):IrType
-		return switch TypeRelations.abstractRepresentation(type) {
-			case TNullable(inner) if (IrTypeTools.isIntegerStorage(lowerArrayElement(inner)))
-				: Nullable(lowerArrayElement(inner));
-			default: lowerArrayElement(type);
-		};
 
 	/** The IR type an array keeps `element` as: a sized integer keeps its width and signedness (ADR 0024 decision 7). */
 	function lowerArrayElement(element:CompilerType):IrType

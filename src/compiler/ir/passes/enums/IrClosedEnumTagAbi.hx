@@ -341,10 +341,8 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 				fields: [for (field in object.fields)
 					{
 						name: field.name,
-						type: physical(IrTypeTools.valueType(field.type)),
-						nativeLayout: field.nativeLayout,
-						scalarStorage: field.scalarStorage,
-						nullableScalarStorage: field.nullableScalarStorage
+						type: physical(field.type),
+						nativeLayout: field.nativeLayout
 					}],
 				methods: object.methods
 			}];

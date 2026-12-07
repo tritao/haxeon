@@ -40,7 +40,7 @@ class InlineEnumPayloadMain {
 			interfaces: [],
 			methods: [],
 			fields: [
-				{name: "tiny", type: I32, scalarStorage: {size: 1, signed: true}},
+				{name: "tiny", type: I8},
 				{name: "owner", type: Obj("Source")}
 			]
 		};

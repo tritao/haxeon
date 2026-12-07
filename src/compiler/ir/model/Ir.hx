@@ -165,7 +165,7 @@ typedef IrObjectNativeLayout = {
 	final alignment:Int;
 }
 
-/** Width and signedness of a stored scalar, independent of an enclosing record's native layout. */
+/** Width and signedness of a stored scalar, as a field's declaration states it (`IrFieldStorage`). */
 typedef IrScalarStorage = {
 	final size:Int;
 	final signed:Bool;
@@ -176,10 +176,6 @@ typedef IrObjectField = {
 	final name:String;
 	final type:IrType;
 	@:optional final nativeLayout:Null<IrObjectFieldNativeLayout>;
-	@:optional final scalarStorage:Null<IrScalarStorage>;
-
-	/** Width of a boxed nullable primitive's payload, independent of the nullable reference's storage. */
-	@:optional final nullableScalarStorage:Null<IrScalarStorage>;
 }
 
 /** Method name and implementing function attached to an IR object; the function by symbol, as a call names it. */
@@ -209,7 +205,7 @@ class IrObjectTools {
 	}
 
 	/**
-	 * Whether two objects declare the same name, kind, native layout, base, interfaces, fields (names, types, layouts and storage)
+	 * Whether two objects declare the same name, kind, native layout, base, interfaces, fields (names, types and layouts)
 	 * and methods (names and the functions they name): what the whole-program walks and steps read of an object (`IrWalkTables`).
 	 */
 	public static function sameShape(left:IrObject, right:IrObject):Bool {
@@ -222,8 +218,7 @@ class IrObjectTools {
 		for (index in 0...left.fields.length) {
 			var a = left.fields[index], b = right.fields[index];
 			if (a.name != b.name || !compiler.ir.model.IrTypeIdentity.same(a.type, b.type)
-				|| !sameFieldLayout(a.nativeLayout, b.nativeLayout) || !sameStorage(a.scalarStorage, b.scalarStorage)
-				|| !sameStorage(a.nullableScalarStorage, b.nullableScalarStorage))
+				|| !sameFieldLayout(a.nativeLayout, b.nativeLayout))
 				return false;
 		}
 		for (index in 0...left.methods.length) {
@@ -242,9 +237,6 @@ class IrObjectTools {
 		return left == null || right == null ? left == right : left.offset == right.offset && left.size == right.size
 			&& left.alignment == right.alignment && left.signed == right.signed
 			&& left.inlineRecord == right.inlineRecord;
-
-	static function sameStorage(left:Null<IrScalarStorage>, right:Null<IrScalarStorage>):Bool
-		return left == null || right == null ? left == right : left.size == right.size && left.signed == right.signed;
 
 	/** Whether two lists of names are equal. */
 	public static function sameNames(left:haxe.ds.ReadOnlyArray<String>, right:haxe.ds.ReadOnlyArray<String>):Bool {

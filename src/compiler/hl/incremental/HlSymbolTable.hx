@@ -823,7 +823,8 @@ class HlSymbolTable {
 		var fields:Array<HlObjectField> = [for (field in object.fields)
 			{
 				name: internString(field.name),
-				type: internObjectFieldType(field.type, valueObjects, compiler.ir.model.IrFieldStorage.scalar(field))
+				type: internObjectFieldType(field.type, valueObjects,
+					compiler.ir.model.IrFieldStorage.scalar(field.type, field.nativeLayout))
 			}];
 		if (interfaceSlots != null)
 			for (slot in interfaceSlots) {

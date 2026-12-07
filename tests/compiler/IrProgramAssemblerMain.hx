@@ -82,11 +82,8 @@ class IrProgramAssemblerMain {
 			managedObject = findObject(managed.objects, "ManagedWidth"),
 			byteField = findObjectField(managedObject, "byte"),
 			shortField = findObjectField(managedObject, "short");
-		expect(managedObject.nativeLayout == null && byteField.scalarStorage != null
-			&& byteField.scalarStorage.size == 1
-			&& !byteField.scalarStorage.signed && shortField.scalarStorage != null && shortField.scalarStorage.size == 2
-			&& shortField.scalarStorage.signed,
-			"managed values must retain scalar width and signedness without a C layout");
+		expect(managedObject.nativeLayout == null && byteField.type.match(U8) && shortField.type.match(I16),
+			"managed values must declare their fields' widths without a C layout");
 		var wcharSource = new SourceFile("WChar.hx", 'struct FlatWChar { public var value:CWChar; } '
 			+ 'struct ManagedWChar { public var text:String; public var value:CWChar; }');
 		var windowsFields = objectsOf(Frontend.typeFile(wcharSource, Frontend.DEFAULT_TARGET, true,
@@ -95,21 +92,14 @@ class IrProgramAssemblerMain {
 		var windowsManaged = findObjectField(findObject(windowsFields, "ManagedWChar"), "value");
 		expect(windowsFlat.nativeLayout != null && windowsFlat.nativeLayout.size == 2
 			&& !windowsFlat.nativeLayout.signed
-			&& windowsManaged.scalarStorage != null && windowsManaged.scalarStorage.size == 2
-			&& !windowsManaged.scalarStorage.signed,
+			&& windowsManaged.type.match(U16),
 			"Windows wchar fields must use unsigned 16-bit storage in flat and managed values");
 		var managedRoundTrip = CanonicalIrCodec.decode(CanonicalIrCodec.encode(managed)),
 			restoredByte = findObjectField(findObject(managedRoundTrip.objects, "ManagedWidth"), "byte");
-		expect(restoredByte.scalarStorage != null && restoredByte.scalarStorage.size == 1
-			&& !restoredByte.scalarStorage.signed,
-			"canonical IR must preserve managed scalar storage metadata");
-		var optionalSlot = compiler.ir.passes.values.IrInlineValueLayout.slotName("optional", {
-			path: ["byte"], type: compiler.ir.model.Ir.IrType.I32, isPresence: false, nativeLayout: null
-		});
+		expect(restoredByte.type.match(U8), "canonical IR must preserve a managed field's width");
+		var optionalSlot = compiler.ir.passes.values.IrInlineValueLayout.slotName("optional", ["byte"], false);
 		var optionalByte = findObjectField(findObject(managedRoundTrip.objects, "ManagedWidthHolder"), optionalSlot);
-		expect(optionalByte.scalarStorage != null && optionalByte.scalarStorage.size == 1
-			&& !optionalByte.scalarStorage.signed,
-			"flattened optional fields must retain the payload's scalar storage");
+		expect(optionalByte.type.match(U8), "flattened optional fields must keep the payload's width");
 		var signedManaged =
 			Frontend.compile('struct ManagedWidth { public var text:String; public var byte:Int8; public var short:Int16; } '
 			+ 'class ManagedWidthHolder { public var optional:Null<ManagedWidth>; } function main():Int return 0;');
@@ -121,15 +111,18 @@ class IrProgramAssemblerMain {
 				name: object.name, isValue: object.isValue, nativeLayout: object.nativeLayout, base: object.base,
 				interfaces: object.interfaces, methods: object.methods,
 				fields: [for (field in object.fields) if (field.name != "byte") field else {
-					name: field.name, type: field.type, nativeLayout: field.nativeLayout, scalarStorage: {
-						size: 3,
-						signed: false
+					name: field.name, type: field.type, nativeLayout: {
+						offset: 0,
+						size: 2,
+						alignment: 2,
+						signed: false,
+						inlineRecord: false
 					}
 				}]
 			}];
 		var rejectedStorage = false;
 		try compiler.ir.verify.IrVerifier.verify(managedRoundTrip) catch (_:Dynamic) rejectedStorage = true;
-		expect(rejectedStorage, "IR verification must reject invalid scalar storage widths");
+		expect(rejectedStorage, "IR verification must reject a C layout that disagrees with a field's width type");
 		var interpretedNarrow =
 			Frontend.compile('struct InterpretedWidth { public var text:String; public var value:UInt8; '
 			+ 'public function new() { text = "x"; value = 0; } } '
@@ -141,13 +134,10 @@ class IrProgramAssemblerMain {
 			+ 'public function new() { text = "x"; value = null; } } '
 			+ 'function main():Int { var item = new NullableWidth(); item.value = cast 257; return cast item.value; }');
 		var nullableField = findObjectField(findObject(nullableWidth.objects, "NullableWidth"), "value");
-		expect(nullableField.nullableScalarStorage != null && nullableField.nullableScalarStorage.size == 1
-			&& !nullableField.nullableScalarStorage.signed,
-			"nullable fields must preserve payload width and signedness");
+		expect(nullableField.type.match(Nullable(U8)), "nullable fields must declare their payload's width");
 		var nullableRoundTrip = CanonicalIrCodec.decode(CanonicalIrCodec.encode(nullableWidth));
 		var restoredNullable = findObjectField(findObject(nullableRoundTrip.objects, "NullableWidth"), "value");
-		expect(restoredNullable.nullableScalarStorage != null && restoredNullable.nullableScalarStorage.size == 1,
-			"canonical IR must preserve nullable scalar payload metadata");
+		expect(restoredNullable.type.match(Nullable(U8)), "canonical IR must preserve a nullable payload's width");
 		expect(new compiler.ir.tools.IrInterpreter(nullableWidth).run("main") == 1,
 			"IR interpretation must normalize nullable narrow payloads");
 

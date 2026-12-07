@@ -5,7 +5,6 @@ import compiler.ir.tools.IrInstrumentation.IrInstrumentationScope;
 import compiler.ir.model.IrBody;
 import compiler.ir.passes.cleanup.IrCopyElision;
 import compiler.ir.passes.cleanup.IrDeadPureValues;
-import compiler.ir.model.IrFieldStorage;
 import compiler.ir.tools.IrInstrumentation;
 import compiler.ir.passes.cleanup.IrJumpThreading;
 import compiler.ir.passes.cleanup.IrLoadStoreForwarding;
@@ -671,22 +670,18 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var methods = [for (method in object.methods) method.name + "=" + method.functionName].join(",");
 		var fields = [for (field in object.fields)
 			if (object.isValue
-			|| IrFieldStorage.scalar(field) != null
-			|| field.nullableScalarStorage != null
+			|| field.nativeLayout != null
+			|| IrTypeTools.declaresWidth(field.type)
 			|| (switch (IrTypeTools.valueType(field.type)) {
 				case F32: true;
 				default: false;
 			})) {
-			var native = field.nativeLayout,
-				scalar = IrFieldStorage.scalar(field),
-				nullable = field.nullableScalarStorage;
+			var native = field.nativeLayout;
 			field.name
 				+ "="
-				+ IrTypeIdentity.text(IrTypeTools.valueType(field.type))
+				+ IrTypeIdentity.text(field.type)
 				+ (native == null ? ""
-				: ':native=${native.offset}:${native.size}:${native.alignment}:${native.signed}:${native.inlineRecord}')
-				+ (scalar == null ? "" : ':scalar=${scalar.size}:${scalar.signed}')
-				+ (nullable == null ? "" : ':nullable=${nullable.size}:${nullable.signed}');
+				: ':native=${native.offset}:${native.size}:${native.alignment}:${native.signed}:${native.inlineRecord}');
 		}].join(",");
 		return object.name + "<" + Std.string(object.base) + ":" + object.isValue + ":" + methods + ":" + fields;
 	}

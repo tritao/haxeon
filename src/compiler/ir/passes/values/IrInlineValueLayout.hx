@@ -3,9 +3,7 @@ package compiler.ir.passes.values;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir.IrObject;
 import compiler.ir.model.Ir.IrObjectFieldNativeLayout;
-import compiler.ir.model.Ir.IrScalarStorage;
 import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrFieldStorage;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeTools;
@@ -18,10 +16,11 @@ typedef IrInlineValueSlot = {
 	final isPresence:Bool;
 	/** Native scalar storage metadata, if this leaf belongs to a native-layout value. */
 	final nativeLayout:Null<IrObjectFieldNativeLayout>;
-	/** Stored scalar width, including fields of values that contain managed references. */
-	@:optional final scalarStorage:Null<IrScalarStorage>;
-	/** Stored width of a nullable primitive's payload. */
-	@:optional final nullableScalarStorage:Null<IrScalarStorage>;
+	/**
+	 * The type the slot's field declares, its width type where it has one (docs/design/DECLARED_WIDTHS.md); `type` is the
+	 * compute type a value of it is held in. A field made of the slot declares this type.
+	 */
+	final declared:IrType;
 }
 
 /**
@@ -46,8 +45,7 @@ class IrInlineValueLayout {
 			if (object.isValue) {
 				parts.push('value ${object.name} ${object.base} ${Std.string(object.nativeLayout)}');
 				for (field in object.fields)
-					parts.push('field ${field.name} ${IrTypeIdentity.text(IrTypeTools.valueType(field.type))} ${Std.string(field.nativeLayout)} '
-						+ '${Std.string(field.scalarStorage)} ${Std.string(field.nullableScalarStorage)}');
+					parts.push('field ${field.name} ${IrTypeIdentity.text(field.type)} ${Std.string(field.nativeLayout)}');
 			}
 		return parts.join("\n");
 	}
@@ -63,18 +61,22 @@ class IrInlineValueLayout {
 
 	public function slots(type:IrType):Array<IrInlineValueSlot> {
 		var result:Array<IrInlineValueSlot> = [];
-		append(type, [], [], null, null, null, result);
+		append(type, [], [], null, result);
 		return result;
 	}
 
-	function append(type:IrType, path:Array<String>, visiting:Array<String>,
-			nativeLayout:Null<IrObjectFieldNativeLayout>, scalarStorage:Null<IrScalarStorage>,
-			nullableScalarStorage:Null<IrScalarStorage>,
-			result:Array<IrInlineValueSlot>):Void {
-		switch type {
+	function append(declared:IrType, path:Array<String>, visiting:Array<String>,
+			nativeLayout:Null<IrObjectFieldNativeLayout>, result:Array<IrInlineValueSlot>):Void {
+		switch declared {
 			case Nullable(Obj(name)) if (isValue(name)):
-				result.push({path: path.copy(), type: Bool, isPresence: true, nativeLayout: null});
-				append(Obj(name), path, visiting, null, null, null, result);
+				result.push({
+					path: path.copy(),
+					type: Bool,
+					isPresence: true,
+					nativeLayout: null,
+					declared: Bool
+				});
+				append(Obj(name), path, visiting, null, result);
 			case Obj(name) if (isValue(name)):
 				if (visiting.indexOf(name) >= 0)
 					throw new InternalError('Value layout contains a by-value cycle at "$name"');
@@ -82,16 +84,14 @@ class IrInlineValueLayout {
 				if (object == null)
 					throw new InternalError('Missing value object "$name"');
 				for (field in object.fields)
-					append(IrTypeTools.valueType(field.type), path.concat([field.name]), next, field.nativeLayout,
-						IrFieldStorage.scalar(field), field.nullableScalarStorage, result);
+					append(field.type, path.concat([field.name]), next, field.nativeLayout, result);
 			default:
 				result.push({
 					path: path.copy(),
-					type: type,
+					type: IrTypeTools.valueType(declared),
 					isPresence: false,
 					nativeLayout: nativeLayout,
-					scalarStorage: scalarStorage,
-					nullableScalarStorage: nullableScalarStorage
+					declared: declared
 				});
 		}
 	}
@@ -102,21 +102,16 @@ class IrInlineValueLayout {
 	}
 
 	/** A collision-free internal identifier, independent of source field spelling. */
-	public static function slotName(prefix:String, slot:IrInlineValueSlot):String {
+	public static function slotName(prefix:String, path:Array<String>, presence:Bool):String {
 		var result = '$' + 'inline:' + prefix.length + ':' + prefix;
-		for (part in slot.path)
+		for (part in path)
 			result += ':' + part.length + ':' + part;
-		return result + (slot.isPresence ? ':present' : ':value');
+		return result + (presence ? ':present' : ':value');
 	}
 
 	/** The flag's (`presence`) or the payload's slot of a field `name` stored as an optional scalar: its own slots, no path. */
 	public static function fieldSlot(name:String, presence:Bool):String
-		return slotName(name, {
-			path: [],
-			type: Bool,
-			isPresence: presence,
-			nativeLayout: null
-		});
+		return slotName(name, [], presence);
 
 	/** The field a slot `fieldSlot` named stands for, or "" for any other name. */
 	public static function fieldOfSlot(name:String):String {

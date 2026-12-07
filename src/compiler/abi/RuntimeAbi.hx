@@ -163,12 +163,8 @@ class RuntimeAbi {
 		return previous;
 	}
 
-	static function fieldSignature(field:IrObjectField):String {
-		var scalar = field.scalarStorage, nullable = field.nullableScalarStorage;
-		return field.name + ":" + typeKey(field.type)
-			+ (scalar == null ? "" : ":storage=" + scalar.size + ":" + scalar.signed)
-			+ (nullable == null ? "" : ":nullable-storage=" + nullable.size + ":" + nullable.signed);
-	}
+	static function fieldSignature(field:IrObjectField):String
+		return field.name + ":" + typeKey(field.type);
 
 	/** A function's signature, as `signature` spells it, without collecting its argument types first. */
 	static function functionSignature(fn:IrFunction):String {

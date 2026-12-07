@@ -185,8 +185,8 @@ class IrValueLaneLayout {
 				} else
 					for (field in object.fields)
 						append(IrTypeTools.valueType(field.type), path.concat([field.name]), next,
-							field.nullableScalarStorage == null
-							? IrFieldStorage.scalar(field) : field.nullableScalarStorage, parts);
+							IrFieldStorage.nullable(field.type) ?? IrFieldStorage.scalar(field.type,
+							field.nativeLayout), parts);
 			case Nullable(inner) if (primitive(inner)):
 				parts.push(Leaf(presence(path)));
 				parts.push(Leaf({
@@ -228,7 +228,8 @@ class IrValueLaneLayout {
 				if (child.nativeLayout == null) throw new InternalError('Missing Flat layout for "${child.name}"');
 				appendFlat(child, fieldPath, next, offset, leaves);
 			} else {
-				var representation = scalar(IrTypeTools.valueType(field.type), IrFieldStorage.scalar(field));
+				var representation = scalar(IrTypeTools.valueType(field.type),
+					IrFieldStorage.scalar(field.type, field.nativeLayout));
 				if (representation == null)
 					throw new InternalError('Flat field "${object.name}.${field.name}" is not scalar');
 				leaves.push({

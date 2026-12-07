@@ -96,8 +96,8 @@ class InlineValueLayoutMain {
 			interfaces: [],
 			methods: [],
 			fields: [
-				{name: "tag", type: I32, scalarStorage: {size: 1, signed: false}},
-				{name: "delta", type: I32, scalarStorage: {size: 2, signed: true}},
+				{name: "tag", type: U8},
+				{name: "delta", type: I16},
 				{name: "optional", type: Nullable(I32)},
 				{name: "ratio", type: F64},
 				{name: "owner", type: Bytes}
@@ -451,9 +451,9 @@ class InlineValueLayoutMain {
 			interfaces: [],
 			methods: [],
 			fields: [
-				{name: "prefix", type: I32, scalarStorage: {size: 1, signed: false}},
+				{name: "prefix", type: U8},
 				{name: "child", type: Obj("FlatPadded")},
-				{name: "tail", type: I32, scalarStorage: {size: 1, signed: false}},
+				{name: "tail", type: U8},
 				{name: "owner", type: Bytes}
 			]
 		});
@@ -513,7 +513,7 @@ class InlineValueLayoutMain {
 			throw "nested Flat field offsets must accumulate within the enclosing C record";
 		var names:Map<String, Bool> = [];
 		for (slot in slots) {
-			var name = IrInlineValueLayout.slotName("field", slot);
+			var name = IrInlineValueLayout.slotName("field", slot.path, slot.isPresence);
 			if (names.exists(name))
 				throw 'Duplicate inline slot "$name"';
 			names.set(name, true);
@@ -539,11 +539,13 @@ class InlineValueLayoutMain {
 		builder.branch(builder.equal(after, builder.constNull(Nullable(Obj("Child")))), yes, no);
 		builder.select(yes);
 		var childSlots = new IrInlineValueLayout(IrObjectTable.of(objects)).slots(Nullable(Obj("Child")));
-		var payloadX = builder.fieldGet(holder, IrInlineValueLayout.slotName("child", childSlots[1]), I32);
+		var payloadX = builder.fieldGet(holder,
+			IrInlineValueLayout.slotName("child", childSlots[1].path, childSlots[1].isPresence), I32);
 		var cleared = builder.createBlock();
 		builder.branch(builder.equal(payloadX, builder.constInt(0)), cleared, no);
 		builder.select(cleared);
-		var payloadLabel = builder.fieldGet(holder, IrInlineValueLayout.slotName("child", childSlots[2]), Bytes);
+		var payloadLabel = builder.fieldGet(holder,
+			IrInlineValueLayout.slotName("child", childSlots[2].path, childSlots[2].isPresence), Bytes);
 		var success = builder.createBlock();
 		builder.branch(builder.equal(payloadLabel, builder.constNull(Bytes)), success, no);
 		builder.select(success);

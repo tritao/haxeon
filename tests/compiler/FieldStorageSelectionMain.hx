@@ -27,7 +27,7 @@ class FieldStorageSelectionMain {
 						methods: [],
 						fields: [
 							{name: "maybe", type: Nullable(Obj("Value"))},
-							{name: "narrow", type: Nullable(I32), nullableScalarStorage: {size: 1, signed: true}}
+							{name: "narrow", type: Nullable(I8)}
 						]
 					},
 					{
@@ -107,26 +107,5 @@ class FieldStorageSelectionMain {
 		}
 		if (!caught)
 			throw "Invalid optional copies must still be diagnosed";
-		declarations[1].fields.push({
-			name: "narrow",
-			type: Nullable(I32),
-			nullableScalarStorage: {size: 4, signed: true}
-		});
-		b = new IrBuilder();
-		owner = b.argument("owner", Obj("Holder"));
-		var value = b.argument("value", Nullable(I32));
-		b.fieldSet(owner, "narrow", value);
-		b.returnValue(b.constInt(42));
-		caught = false;
-		try {
-			new IrNullableScalarFields(compiler.ir.model.IrProgramIndex.ofTables(declarations))
-				.rewrite([b.finish("badWidth", I32, Ordinary)]);
-		} catch (error:Dynamic) {
-			if (Std.string(error).indexOf("Invalid nullable scalar width") < 0)
-				throw error;
-			caught = true;
-		}
-		if (!caught)
-			throw "Invalid nullable widths must still be diagnosed";
 	}
 }

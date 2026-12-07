@@ -9,7 +9,6 @@ import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.passes.enums.IrEnumRuntimeSpecializations;
 import compiler.ir.analysis.IrExactTypeFacts;
-import compiler.ir.model.IrFieldStorage;
 import compiler.ir.model.IrFunction;
 import compiler.ir.gen.IrGenerator;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
@@ -322,12 +321,7 @@ class IrProgramAssembler {
 				var initializer = field.initializer;
 				var publishedName = switch generator.lowerType(field.type) {
 					case Nullable(Obj(name)) if (values.exists(name)):
-						IrInlineValueLayout.slotName(field.name, {
-							path: [],
-							type: Bool,
-							isPresence: true,
-							nativeLayout: null
-						});
+						IrInlineValueLayout.slotName(field.name, [], true);
 					case type if (IrNullableScalarFlow.inner(type) != null
 						&& selectedNativeLayout(classDecl.nativeLayouts, typed.nativeAbiTarget) == null):
 						IrInlineValueLayout.fieldSlot(field.name, true);
@@ -525,21 +519,14 @@ class IrProgramAssembler {
 						signed: isSignedField(field.type, abiTarget),
 						inlineRecord: isFlatRecordField(field.type, classesByName, abiTarget)
 					};
-				var type = generator.lowerDeclared(field.type),
-					scalar = IrNullableScalarFlow.inner(type),
-					nullableStorage = nullableScalarStorage(field.type, type, abiTarget);
+				var type = declaredType(generator, field.type, abiTarget);
 				// A nullable scalar field of a class is a flag and a payload (ADR 0023); a value's or a native layout's keeps one field.
-				if (scalar != null && !classDecl.isValue && nativeLayout == null)
-					for (slot in IrNullableScalarFlow.splitFields(field.name, scalar, nullableStorage))
+				if (IrNullableScalarFlow.inner(IrTypeTools.valueType(type)) != null && !classDecl.isValue
+					&& nativeLayout == null)
+					for (slot in IrNullableScalarFlow.splitFields(field.name, type))
 						fields.push(slot);
 				else
-					fields.push({
-						name: field.name,
-						type: type,
-						nativeLayout: fieldLayout,
-						scalarStorage: fieldLayout == null ? narrowScalarStorage(field.type, abiTarget) : null,
-						nullableScalarStorage: nullableStorage
-					});
+					fields.push({name: field.name, type: type, nativeLayout: fieldLayout});
 			}
 		if (generator.facts.observableStateOwner(classDecl.name) == classDecl.name)
 			fields.push({
@@ -642,11 +629,7 @@ class IrProgramAssembler {
 			interfaces: [],
 			// A sized scalar keeps its width, as a class field's does.
 			fields: [for (field in anonymous.fields)
-				{
-					name: field.name,
-					type: generator.lowerDeclared(field.type),
-					scalarStorage: narrowScalarStorage(field.type, abiTarget)
-				}],
+				{name: field.name, type: declaredType(generator, field.type, abiTarget)}],
 			methods: printsStructures
 				? [{
 					name: "__string",
@@ -721,42 +704,34 @@ class IrProgramAssembler {
 			case _: false;
 		};
 
-	/** Preserve native scalar widths even when a managed reference prevents a whole-record C layout. */
-	static function narrowScalarStorage(type:CompilerType, target:String):Null<compiler.ir.model.Ir.IrScalarStorage>
-		return switch type {
-			case TNativeScalar("i8" | "c_schar"): {size: 1, signed: true};
-			case TNativeScalar("u8" | "c_uchar" | "c_char"): {size: 1, signed: false};
-			case TNativeScalar("i16" | "c_short"): {size: 2, signed: true};
-			case TNativeScalar("u16" | "c_ushort"): {size: 2, signed: false};
-			// Its own width, so the field records that its bits hold an unsigned value (HashLink's reflection reads it so).
-			case TNativeScalar("u32"): {size: 4, signed: false};
-			case TNativeScalar("u64"): {size: 8, signed: false};
-			case TNativeScalar("c_long" | "c_ulong" | "c_size" | "c_wchar"):
-				var abi = compiler.ffi.HxiAbi.forTarget(target);
-				var name = switch type {
-					case TNativeScalar(value): value;
-					default: "";
-				};
-				var bits = name == "c_size" ? abi.pointerBits : name == "c_wchar" ? abi.wcharBits : abi.longBits;
-				var registerBits = name == "c_wchar" ? 32 : 64;
-				bits < registerBits ? {
-					size: Std.int(bits / 8), signed: name == "c_long" || (name == "c_wchar" && bits == 32)
-				} : null;
-			case TAbstract(_, _, representation): narrowScalarStorage(representation, target);
+	/**
+	 * The IR type a field of `type` is declared with on `target`: a sized integer, or a C scalar narrower than the register it
+	 * computes in, keeps its width, and a `Null` one its payload's (docs/design/DECLARED_WIDTHS.md). A C scalar whose width no
+	 * type held in its compute type says (a 4-byte `c_long`, computed in I64) is held register-wide; a C record's layout still
+	 * stores it at its width.
+	 */
+	public static function declaredType(generator:IrGenerator, type:CompilerType, target:String):IrType {
+		var width = switch TypeRelations.abstractRepresentation(type) {
+			case TNullable(inner):
+				var payload = scalarWidth(inner, target);
+				payload == null ? null : Nullable(payload);
+			default: scalarWidth(type, target);
+		};
+		return width ?? generator.lowerType(type);
+	}
+
+	/** The width type of the scalar `type` on `target`, or null when it is held at its register's width. */
+	static function scalarWidth(type:CompilerType, target:String):Null<IrType>
+		return switch TypeRelations.abstractRepresentation(type) {
+			case TNativeScalar("i8" | "c_schar"): I8;
+			case TNativeScalar("u8" | "c_uchar" | "c_char"): U8;
+			case TNativeScalar("i16" | "c_short"): I16;
+			case TNativeScalar("u16" | "c_ushort"): U16;
+			case TNativeScalar("u32"): U32;
+			case TNativeScalar("u64"): U64;
+			case TNativeScalar("c_wchar"): compiler.ffi.HxiAbi.forTarget(target).wcharBits == 16 ? U16 : null;
 			default: null;
 		};
-
-	/** The storage of a `Null` field of `type`, held as `lowered`, when it packs the value narrower than its register. */
-	static function nullableScalarStorage(type:CompilerType, lowered:IrType,
-			target:String):Null<compiler.ir.model.Ir.IrScalarStorage> {
-		var element = switch TypeRelations.abstractRepresentation(type) {
-			case TNullable(element): element;
-			default: return null;
-		};
-		var storage = narrowScalarStorage(element, target);
-		return storage != null
-			&& IrFieldStorage.packsNullable(IrTypeTools.valueType(lowered), storage) ? storage : null;
-	}
 
 	/** A property is stored when either side accesses it directly, or when `@:isVar` asks accessors to keep a backing field. */
 	public static function hasPhysicalStorage(field:compiler.types.TypedAst.TypedField):Bool {

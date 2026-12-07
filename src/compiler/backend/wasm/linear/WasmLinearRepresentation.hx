@@ -194,7 +194,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 	}
 
 	static function appendScalarNarrowing(body:Array<WasmInstruction>, field:IrObjectField):Void {
-		var native = field.nativeLayout, storage = field.scalarStorage;
+		var native = field.nativeLayout, storage = compiler.ir.model.IrFieldStorage.scalar(field.type, null);
 		if ((switch (IrTypeTools.valueType(field.type)) {
 			case F32: true;
 			default: false;

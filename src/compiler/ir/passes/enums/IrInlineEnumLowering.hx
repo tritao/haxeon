@@ -149,10 +149,8 @@ class IrInlineEnumLowering {
 				fields: [for (field in object.fields)
 					{
 						name: field.name,
-						type: mapped(IrTypeTools.valueType(field.type)),
-						nativeLayout: field.nativeLayout,
-						scalarStorage: field.scalarStorage,
-						nullableScalarStorage: field.nullableScalarStorage
+						type: mapped(field.type),
+						nativeLayout: field.nativeLayout
 					}]
 			}];
 		result.objects = rewrittenObjects.concat(planner.generatedObjects());

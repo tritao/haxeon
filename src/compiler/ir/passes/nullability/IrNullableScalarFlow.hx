@@ -459,13 +459,17 @@ class IrNullableScalarFlow extends IrFunctionPass {
 
 	/**
 	 * The fields a `Null<S>` field `name` of a class is stored as (ADR 0023): its flag, then its payload, named as an optional
-	 * value's slots are (`IrInlineValueLayout.slotName`). The native reflection of HashLink finds them by those names.
+	 * value's slots are (`IrInlineValueLayout.slotName`). The native reflection of HashLink finds them by those names. The
+	 * payload keeps the width `type` declares.
 	 */
-	public static function splitFields(name:String, scalar:IrType, storage:Null<IrScalarStorage>):Array<IrObjectField>
-		return [
-			{name: IrInlineValueLayout.fieldSlot(name, true), type: Bool},
-			{name: IrInlineValueLayout.fieldSlot(name, false), type: scalar, scalarStorage: storage}
-		];
+	public static function splitFields(name:String, type:IrType):Array<IrObjectField>
+		return [{name: IrInlineValueLayout.fieldSlot(name, true), type: Bool},
+			{name: IrInlineValueLayout.fieldSlot(name, false),
+			type: switch type {
+				case Nullable(payload): payload;
+				default: throw new InternalError('A split field "$name" must be nullable');
+			}
+		}];
 
 	/** The scalar the field `field` of `owner` or of one of its bases holds when it is stored split, or null. */
 	public static function splitScalar(objects:Map<String, IrObject>, owner:String, field:String):Null<IrType> {
@@ -506,7 +510,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 				if (payload == null || flag == null)
 					result.push(field);
 				else if (field == payload) {
-					split.set(name, payload.type);
+					split.set(name, IrTypeTools.valueType(payload.type));
 					result.push({name: name, type: Nullable(payload.type)});
 				}
 			}

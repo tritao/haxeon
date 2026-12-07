@@ -23,7 +23,7 @@ import haxe.io.BytesOutput;
 /** Stable target-neutral container for the complete verified Haxeon IR. */
 @:nullSafety(Strict)
 class CanonicalIrCodec {
-	public static inline final VERSION:Int = 26;
+	public static inline final VERSION:Int = 27;
 	static inline final MAGIC = "HIR";
 	static inline final MAX_ITEMS = 0x100000;
 
@@ -265,18 +265,6 @@ class CanonicalIrCodec {
 					output.writeByte(fieldLayout.signed ? 1 : 0);
 					output.writeByte(fieldLayout.inlineRecord ? 1 : 0);
 				}
-				var scalarStorage = field.scalarStorage;
-				output.writeByte(scalarStorage == null ? 0 : 1);
-				if (scalarStorage != null) {
-					output.writeInt32(scalarStorage.size);
-					output.writeByte(scalarStorage.signed ? 1 : 0);
-				}
-				var nullableScalarStorage = field.nullableScalarStorage;
-				output.writeByte(nullableScalarStorage == null ? 0 : 1);
-				if (nullableScalarStorage != null) {
-					output.writeInt32(nullableScalarStorage.size);
-					output.writeByte(nullableScalarStorage.signed ? 1 : 0);
-				}
 			}
 			writeCount(output, object.methods.length);
 			for (method in object.methods) {
@@ -314,19 +302,7 @@ class CanonicalIrCodec {
 						signed: readByteBool(input),
 						inlineRecord: readByteBool(input)
 					};
-				var scalarStorage:Null<compiler.ir.model.Ir.IrScalarStorage> = null;
-				if (readByteBool(input))
-					scalarStorage = {size: input.readInt32(), signed: readByteBool(input)};
-				var nullableScalarStorage:Null<compiler.ir.model.Ir.IrScalarStorage> = null;
-				if (readByteBool(input))
-					nullableScalarStorage = {size: input.readInt32(), signed: readByteBool(input)};
-				fields.push({
-					name: fieldName,
-					type: fieldType,
-					nativeLayout: fieldLayout,
-					scalarStorage: scalarStorage,
-					nullableScalarStorage: nullableScalarStorage
-				});
+				fields.push({name: fieldName, type: fieldType, nativeLayout: fieldLayout});
 			}
 			for (_ in 0...readCount(input))
 				methods.push({

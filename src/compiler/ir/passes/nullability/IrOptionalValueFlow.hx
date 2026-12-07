@@ -1,18 +1,17 @@
 package compiler.ir.passes.nullability;
 
-import compiler.ir.model.IrTypeTools;
+import compiler.core.InternalError;
+import compiler.core.Provides.ProviderOperation;
+import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
-import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.TypeKey;
-import compiler.core.InternalError;
-import compiler.core.Provides.ProviderOperation;
-import compiler.ir.model.Ir;
-import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
+import compiler.ir.passes.values.IrInlineValueLayout;
 
 /** Logical optional copies stay explicit until nonescaping value flow has been planned. */
 @:nullSafety(Strict)
@@ -128,13 +127,8 @@ class IrOptionalValueFlow {
 						if (slot.path.length < fieldPath.length
 							|| !samePath(slot.path.slice(0, fieldPath.length), fieldPath))
 							continue;
-						var sub:IrInlineValueSlot = {
-							path: slot.path.slice(fieldPath.length),
-							type: slot.type,
-							isPresence: slot.isPresence,
-							nativeLayout: slot.nativeLayout
-						};
-						builder.fieldSet(value, IrInlineValueLayout.slotName(field.name, sub),
+						builder.fieldSet(value, IrInlineValueLayout.slotName(field.name,
+							slot.path.slice(fieldPath.length), slot.isPresence),
 							builder.fieldGet(wrapper, "$slot" + index, slot.type));
 					}
 				} else
@@ -189,14 +183,9 @@ class IrOptionalValueFlow {
 					field = findField(objects, current.type, part),
 					last = partIndex == slot.path.length - 1;
 				if (isOptionalValue(IrTypeTools.valueType(field.type), objects)) {
-					var sub:IrInlineValueSlot = {
-						path: slot.path.slice(partIndex + 1),
-						type: slot.type,
-						isPresence: slot.isPresence,
-						nativeLayout: slot.nativeLayout
-					};
 					builder.fieldSet(wrapper, "$slot" + index,
-						builder.fieldGet(current, IrInlineValueLayout.slotName(part, sub), slot.type));
+						builder.fieldGet(current, IrInlineValueLayout.slotName(part, slot.path.slice(partIndex + 1),
+						slot.isPresence), slot.type));
 					break;
 				}
 				var value = builder.fieldGet(current, part, IrTypeTools.valueType(field.type));

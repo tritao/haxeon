@@ -45,7 +45,7 @@ class IrLoadStoreForwarding {
 					// A Float32 field rounds even when its enclosing object has no native layout.
 					if (Type.enumEq(entry.type, F32))
 						return true;
-					var native = IrFieldStorage.scalar(entry);
+					var native = IrFieldStorage.scalar(entry.type, entry.nativeLayout);
 					if (native == null)
 						return false;
 					return switch entry.type {

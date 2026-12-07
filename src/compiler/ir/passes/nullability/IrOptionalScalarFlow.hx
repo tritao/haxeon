@@ -1,5 +1,6 @@
 package compiler.ir.passes.nullability;
 
+import compiler.ir.model.IrFieldStorage;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.model.IrTypeIds;
@@ -339,14 +340,13 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			return "";
 		var parts = ['${object.isValue} ${object.base}'];
 		for (field in object.fields)
-			parts.push('${field.name} ${compiler.ir.model.IrTypeIdentity.text(IrTypeTools.valueType(field.type))} ${Std.string(field.nativeLayout)} '
-				+ '${Std.string(field.scalarStorage)} ${Std.string(field.nullableScalarStorage)}');
+			parts.push('${field.name} ${compiler.ir.model.IrTypeIdentity.text(field.type)} ${Std.string(field.nativeLayout)}');
 		return parts.join("\n");
 	}
 
 	static function slotText(slot:IrInlineValueSlot):String
 		return '${slot.path.join(".")} ${compiler.ir.model.IrTypeIdentity.text(slot.type)} ${slot.isPresence} '
-			+ '${Std.string(slot.nativeLayout)} ${Std.string(slot.scalarStorage)} ${Std.string(slot.nullableScalarStorage)}';
+			+ '${Std.string(slot.nativeLayout)} ${compiler.ir.model.IrTypeIdentity.text(slot.declared)}';
 
 	/** The text of what passing a place to the function `name` reads of it (`canPassAliases`). */
 	function calleeText(name:String):String {
@@ -683,7 +683,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 				var child = optional(IrTypeTools.valueType(field.type));
 				if (child != null)
 					for (slot in slots(child))
-						if (IrInlineValueLayout.slotName(field.name, slot) == physicalName)
+						if (IrInlineValueLayout.slotName(field.name, slot.path, slot.isPresence) == physicalName)
 							return {path: [field.name].concat(slot.path), presence: slot.isPresence};
 			}
 			name = object.base;
@@ -1030,11 +1030,14 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			throw new InternalError('Missing optional scalar slot ${path.join(".")}');
 		}
 		function storeSlot(holder:IrValueId, name:String, index:Int, value:IrValueId):Void {
-			var slot = slots(name)[index], native = slot.scalarStorage, type = typeOf(value), bits = switch type {
-				case I32: 32;
-				case I64: 64;
-				default: 0;
-			};
+			var slot = slots(name)[index],
+				native = IrFieldStorage.scalar(slot.declared, slot.nativeLayout),
+				type = typeOf(value),
+				bits = switch type {
+					case I32: 32;
+					case I64: 64;
+					default: 0;
+				};
 			if (native != null && bits > 0 && native.size > 0 && native.size * 8 < bits) {
 				var shift = define("$optional-shift", I32),
 					shifted = define("$optional-truncate", type),
@@ -1078,7 +1081,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 					var pathField = path.concat([entry.name]), child = optional(entry.type);
 					if (child != null) {
 						for (slot in slots(child))
-							fieldSet(result, IrInlineValueLayout.slotName(entry.name, slot),
+							fieldSet(result, IrInlineValueLayout.slotName(entry.name, slot.path, slot.isPresence),
 								root[slotIndex(a.typeName, pathField.concat(slot.path), slot.isPresence)]);
 					} else
 						switch entry.type {
@@ -1105,13 +1108,8 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 						declared = field(typeOf(current), part),
 						last = partIndex == slot.path.length - 1;
 					if (optional(declared.type) != null) {
-						var sub:IrInlineValueSlot = {
-							path: slot.path.slice(partIndex + 1),
-							type: slot.type,
-							isPresence: slot.isPresence,
-							nativeLayout: slot.nativeLayout
-						};
-						fieldGet(output[index], current, IrInlineValueLayout.slotName(part, sub));
+						fieldGet(output[index], current,
+							IrInlineValueLayout.slotName(part, slot.path.slice(partIndex + 1), slot.isPresence));
 						break;
 					}
 					if (last)
@@ -1278,7 +1276,8 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 						var shape = slots(typeName(out)), parts = component(out);
 						for (i in 0...parts.length)
 							fieldGet(parts[i], operand(0),
-								IrInlineValueLayout.slotName(body.symbol(row).name, shape[i]));
+								IrInlineValueLayout.slotName(body.symbol(row).name, shape[i].path,
+								shape[i].isPresence));
 					case IrOpcode.FieldSet if (alias.exists(operand(0))):
 						var owner = operand(0),
 							value = operand(1),
@@ -1305,7 +1304,8 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 						body.symbol(row).name, typeOf(operand(1)))):
 						var shape = slots(typeName(operand(1))), parts = partsAt(operand(1));
 						for (i in 0...parts.length)
-							fieldSet(operand(0), IrInlineValueLayout.slotName(body.symbol(row).name, shape[i]),
+							fieldSet(operand(0),
+								IrInlineValueLayout.slotName(body.symbol(row).name, shape[i].path, shape[i].isPresence),
 								parts[i]);
 					case IrOpcode.ToDyn if (components.exists(out)):
 						var parts = component(out), name = typeName(out), value = operand(0);

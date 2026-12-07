@@ -2,7 +2,6 @@ package compiler.ir.verify;
 
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.model.IrBody;
-import compiler.ir.model.IrFieldStorage;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
@@ -351,18 +350,10 @@ class IrVerifier {
 		for (object in program.objects) {
 			if (objects.get(object.name) != object)
 				throw new InternalError('Duplicate IR object "${object.name}"');
-			for (field in object.fields) {
-				var held = IrTypeTools.valueType(field.type);
-				if (field.scalarStorage != null && !validScalarStorage(held, field.scalarStorage))
-					throw new InternalError('Invalid scalar storage for "${object.name}.${field.name}"');
-				else if (field.nullableScalarStorage != null
-					&& !IrFieldStorage.packsNullable(held, field.nullableScalarStorage))
-					throw new InternalError('Invalid nullable scalar storage for "${object.name}.${field.name}"');
-				if (!declaredWidthAgrees(field))
-					throw new InternalError('The width type of "${object.name}.${field.name}" disagrees with its storage: '
-						+ '${IrTypeIdentity.text(field.type)}, scalar ${Std.string(field.scalarStorage)}, nullable '
-						+ '${Std.string(field.nullableScalarStorage)}, native ${Std.string(field.nativeLayout)}');
-			}
+			for (field in object.fields)
+				if (!nativeWidthAgrees(field))
+					throw new InternalError('The C layout of "${object.name}.${field.name}" disagrees with its width type: '
+						+ '${IrTypeIdentity.text(field.type)}, native ${Std.string(field.nativeLayout)}');
 		}
 		for (object in program.objects)
 			if (object.isValue) {
@@ -503,39 +494,15 @@ class IrVerifier {
 	}
 
 	/**
-	 * Whether a field's width type and its storage records say the same width (docs/design/DECLARED_WIDTHS.md, while both
-	 * exist): a sized field has a record of its width, or none when it is as wide as its register.
+	 * Whether a C record's field stores the width its type declares: its layout says the width of every field, and of a field
+	 * with a width type the same one (docs/design/DECLARED_WIDTHS.md).
 	 */
-	static function declaredWidthAgrees(field:IrObjectField):Bool {
-		var width = switch field.type {
-			case Nullable(inner) if (IrTypeTools.isIntegerStorage(inner)): inner;
-			case type if (IrTypeTools.isIntegerStorage(type)): type;
-			default: return true;
-		};
-		var storage = field.scalarStorage ?? field.nullableScalarStorage;
-		if (storage == null) {
-			var native = field.nativeLayout;
-			storage = native == null || native.inlineRecord ? null : {size: native.size, signed: native.signed};
-		}
-		// A width as wide as its register needs no record.
-		if (storage == null)
-			return width.match(U32 | U64);
-		var recorded = IrTypeTools.integerStorage(storage.size, storage.signed);
-		return recorded != null && IrTypeIdentity.same(recorded, width);
-	}
-
-	static function validScalarStorage(type:IrType, storage:IrScalarStorage):Bool {
-		var size = storage.size;
-		return switch type {
-			case I32: size == 1 || size == 2 || size == 4;
-			case EnumTag(_): size == 4;
-			case I64: size == 1 || size == 2 || size == 4 || size == 8;
-			case F32: size == 4;
-			case F64: size == 8;
-			case Bool: size == 1;
-			case RawPtr: size == 4 || size == 8;
-			default: false;
-		};
+	static function nativeWidthAgrees(field:IrObjectField):Bool {
+		var native = field.nativeLayout;
+		if (native == null || native.inlineRecord || !IrTypeTools.isIntegerStorage(field.type))
+			return true;
+		var stored = IrTypeTools.integerStorage(native.size, native.signed);
+		return stored != null && IrTypeIdentity.same(stored, field.type);
 	}
 
 	static function verifyCNative(native:IrCNative):Void {
@@ -981,10 +948,7 @@ class IrVerifier {
 			globals:IrVerifyTable<IrType>):Void {
 		var opcode = body.opcode(row), out = body.output(row), outType = out.exists() ? body.valueType(out) : Void;
 		// A width type declares a result, a field, an element or a payload; a value is held in its compute type.
-		if (IrTypeTools.isIntegerStorage(switch outType {
-			case Nullable(inner): inner;
-			default: outType;
-		}))
+		if (IrTypeTools.declaresWidth(outType))
 			throw new InternalError('IR value $out (${opcode.name()}) of ${fn.name} has the width type ${IrTypeIdentity.text(outType)}');
 		switch opcode {
 			case IrOpcode.Phi:

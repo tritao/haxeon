@@ -356,10 +356,8 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				fields: [for (field in object.fields)
 					{
 						name: field.name,
-						type: mapType(IrTypeTools.valueType(field.type)),
-						nativeLayout: field.nativeLayout,
-						scalarStorage: field.scalarStorage,
-						nullableScalarStorage: field.nullableScalarStorage
+						type: mapType(field.type),
+						nativeLayout: field.nativeLayout
 					}],
 				methods: object.methods
 			}];
