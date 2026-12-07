@@ -62,8 +62,9 @@ class Main {
 		greet();
 		var sum = 1.total;
 		Sys.println(sum(2, 3));
-		var count = [1, 2, 3].count;
-		Sys.println(count());
+		// Not count: arrays have a count method of their own, which comes before an extension.
+		var empty = [1, 2, 3].empty;
+		Sys.println(empty());
 		Sys.println(measure(new Square()));
 		var point:Point = {x: 1, y: 2};
 		Sys.println(point.sum());
