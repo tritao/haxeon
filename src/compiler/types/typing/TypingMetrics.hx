@@ -48,6 +48,9 @@ typedef MeasuredTypedProgram = {
 	 */
 	final anonymousUnits:Map<String, Array<compiler.types.TypedAst.TypedAnonymous>>;
 
+	/** The structures the program lists only because units this typing did not type met them (`ProgramTyper.keepStructures`). */
+	final keptStructures:Map<String, Bool>;
+
 	/** The generic owner specializations of the program, typed or kept, that a next build may keep (`SessionState.ownerSpecializations`). */
 	final ownerSpecializations:Array<RetainedFromPrevious.OwnerSpecialization>;
 

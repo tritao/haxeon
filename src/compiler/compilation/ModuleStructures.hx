@@ -91,16 +91,7 @@ class ModuleStructures {
 		var structures = state.structures;
 		if (structures == null)
 			return [];
-		var all = structures.all;
-		if (all == null || !madeUnder(structures, state)) {
-			all = union(structures, state, owners);
-			structures.all = all;
-			structures.classes = state.canonicalClasses;
-			structures.abstracts = state.canonicalAbstracts;
-			structures.enums = state.canonicalEnums;
-			structures.interfaces = state.canonicalInterfaces;
-			structures.functions = state.canonicalProgramFunctions;
-		}
+		var all = listed(state, owners);
 		var untouched = !touched;
 		if (untouched)
 			for (unit in structures.units)
@@ -116,6 +107,24 @@ class ModuleStructures {
 				if (!typed.exists(units[index]) && stays(state, units[index], owners, selected, invalidated))
 				structures.types[index]
 		];
+	}
+
+	/** The structures the units of `state` the program still has met, each once. */
+	public static function listed(state:ModuleState, owners:Map<String, String>):Array<TypedAnonymous> {
+		var structures = state.structures;
+		if (structures == null)
+			return [];
+		var all = structures.all;
+		if (all == null || !madeUnder(structures, state)) {
+			all = union(structures, state, owners);
+			structures.all = all;
+			structures.classes = state.canonicalClasses;
+			structures.abstracts = state.canonicalAbstracts;
+			structures.enums = state.canonicalEnums;
+			structures.interfaces = state.canonicalInterfaces;
+			structures.functions = state.canonicalProgramFunctions;
+		}
+		return all;
 	}
 
 	/**

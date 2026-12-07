@@ -176,6 +176,12 @@ private class FrontendBuild {
 	/** The structures each unit met in this build's typing, which its module keeps (`publishStructures`). */
 	public var anonymousUnits:Map<String, Array<compiler.types.TypedAst.TypedAnonymous>> = [];
 
+	/** The structures the typed program lists only because units this build did not type met them (`ProgramTyper.keepStructures`). */
+	public var keptStructures:Map<String, Bool> = [];
+
+	/** The structures met by the units the prune removed: the program keeps one only while a unit that stays met it (`programObjects`). */
+	public var droppedStructures:Map<String, Bool> = [];
+
 	/** The signatures of the unannotated functions this build typed, by key, which `publishInferredSignatures` keeps. */
 	public var inferredSignatures:Map<String, compiler.types.DeclarationTypes.InferredSignature> = [];
 
@@ -792,6 +798,7 @@ class FrontendCompilation {
 			build.keyPathUses = typedResult.keyPathUses;
 			build.typedUnits = typedResult.typedUnits;
 			build.anonymousUnits = typedResult.anonymousUnits;
+			build.keptStructures = typedResult.keptStructures;
 			if (context.options.keepSession)
 				context.state.programTypeUses = typeUses;
 			if (context.options.keepSession)
@@ -1902,7 +1909,7 @@ class FrontendCompilation {
 		if (whole != null) {
 			for (module => list in unreachedBodies(build, whole)) {
 				var state = build.context.state.writableState(module, build.rollbackModules);
-				removeCachedFunctions(build.context.state, state, list);
+				removeCachedFunctions(build.context.state, state, list, build.droppedStructures);
 				for (name in list)
 					state.typedBodies.remove(name);
 				build.touchedModules.set(module, true);
@@ -2119,7 +2126,7 @@ class FrontendCompilation {
 		}
 		if (fresh != null)
 			checkPrune(build, fresh);
-		pruneUnusedKeyPathHelpers(context, names, build.rollbackModules);
+		pruneUnusedKeyPathHelpers(context, names, build.rollbackModules, build.droppedStructures);
 		build.allocationAfterModulePrune = AllocationMeter.sample();
 		build.retyped = uniqueSorted(build.retyped);
 		build.allocationAfterPrune = AllocationMeter.sample();
@@ -2310,7 +2317,7 @@ class FrontendCompilation {
 		}
 		if (removed.length > 0) {
 			state = build.context.state.writableState(name, build.rollbackModules);
-			removeCachedFunctions(build.context.state, state, removed);
+			removeCachedFunctions(build.context.state, state, removed, build.droppedStructures);
 		}
 		if (count < 0)
 			return;
@@ -3083,9 +3090,17 @@ class FrontendCompilation {
 				context.runtimeModules.push(module);
 		}
 
-	/** Drops functions of module `state` with what they were typed and lowered to, the objects they made, and the records of what they read. */
-	static function removeCachedFunctions(session:SessionState, state:ModuleState, names:Array<String>):Void
+	/**
+	 * Drops functions of module `state` with what they were typed and lowered to, the objects they made, and the records of what they
+	 * read; adds the structures they met to `dropped`.
+	 */
+	static function removeCachedFunctions(session:SessionState, state:ModuleState, names:Array<String>,
+			dropped:Map<String, Bool>):Void
 		for (cached in names) {
+			var met = state.structures == null ? null : state.structures.get(cached);
+			if (met != null)
+				for (structure in met)
+					dropped.set(structure.name, true);
 			state.typedFunctions.remove(cached);
 			state.typedSourceRevisions.remove(cached);
 			state.bodyReferences.remove(cached);
@@ -3110,7 +3125,7 @@ class FrontendCompilation {
 	 * would keep it after its last user is edited away or removed.
 	 */
 	static function pruneUnusedKeyPathHelpers(context:CompilationContext, names:Array<String>,
-			rollbackModules:Map<String, ModuleState>):Void {
+			rollbackModules:Map<String, ModuleState>, dropped:Map<String, Bool>):Void {
 		var used:Map<String, Bool> = [];
 		for (name in names) {
 			var state = context.state.modules.get(name);
@@ -3129,7 +3144,8 @@ class FrontendCompilation {
 					&& !used.exists(keyPathLiteralOf(cached))) cached
 			];
 			if (unused.length > 0)
-				removeCachedFunctions(context.state, context.state.writableState(name, rollbackModules), unused);
+				removeCachedFunctions(context.state, context.state.writableState(name, rollbackModules), unused,
+					dropped);
 		}
 	}
 
@@ -3664,6 +3680,21 @@ class FrontendCompilation {
 		var byName:Map<String, IrObject> = [for (object in build.declaredObjects) object.name => object],
 			modules = build.context.state.modules;
 		build.declaredObjects = null;
+		// A structure only units this build did not type met is the program's while one of them stays: the typed program listed it
+		// before the prune, which may have removed every unit that met it.
+		var orphaned = [
+			for (name in build.droppedStructures.keys()) if (build.keptStructures.exists(name)) name => true
+		];
+		if (!Maps.isEmpty(orphaned)) {
+			for (module in build.names) {
+				var state = modules.get(module);
+				if (state != null)
+					for (structure in ModuleStructures.listed(state, build.semanticAssembly.owners))
+						orphaned.remove(structure.name);
+			}
+			for (name in orphaned.keys())
+				byName.remove(name);
+		}
 		for (name in build.names) {
 			var state = modules.get(name), made = state == null ? null : state.madeObjects;
 			if (made != null)

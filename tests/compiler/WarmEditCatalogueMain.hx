@@ -1158,6 +1158,20 @@ class WarmEditCatalogueMain {
 				edit: ["User.hx"
 					=> "class User { public static function n():Int { var o:Opt<String> = Opt.Some(\"ab\"); "
 					+ "return switch o { case Some(v): v.length; case None: 0; } } }"]
+			},
+			{
+				kind: "retype a structure whose old shape only a specialization nothing asks for any more met",
+				files: [
+					"Size.hx" => "enum Size { Small; Big; }",
+					"Pick.hx" => "class Pick { public static function first<T>(xs:Array<T>):T return xs[0]; }",
+					"Lib.hx" => "typedef Rec = {name:String, size:Size, extra:Int}; "
+						+ "class Lib { public static function total():Int { var xs:Array<Rec> = [{name: \"a\", size: Small, extra: 1}]; "
+						+ "return Pick.first(xs).name.length; } }",
+					"Main.hx" => "class Main { static function main():Int return Lib.total(); }"
+				],
+				edit: ["Lib.hx" => "typedef Rec = {name:String, size:Size}; "
+					+ "class Lib { public static function total():Int { var xs:Array<Rec> = [{name: \"a\", size: Small}]; "
+					+ "return Pick.first(xs).name.length; } }"]
 			}
 		];
 	}
