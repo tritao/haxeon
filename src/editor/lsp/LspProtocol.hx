@@ -111,6 +111,16 @@ class LspProtocol {
 
 	var foregroundAnalysisFailure:Null<String>;
 
+	/**
+	 * The failures of foreground analyses since the workspace last changed (`analysisGeneration`), by compiler path. A request
+	 * on a file whose analysis failed answers that failure again instead of repeating the analysis, which would fail the same
+	 * way; any edit, watched-file change or configuration change analyses again. Only failures the sources decide are kept:
+	 * compile errors and a stack overflow, not a failure that may not recur, such as a file that could not be read.
+	 */
+	final failedAnalyses:Map<String, String> = [];
+
+	var failedAnalysesGeneration = -1;
+
 	public var lastBackgroundAnalysisMs(default, null):Float = 0.0;
 
 	var shutdownRequested = false;
@@ -1214,36 +1224,35 @@ class LspProtocol {
 		var path = compilerPath(document);
 		if (service.isCurrent(path) || deferDiagnostics && service.hasCurrentSyntax(path))
 			return;
-		if (!deferDiagnostics) {
-			var started = Sys.time();
-			try
-				service.analyze(ModulePath.fromFile(path), token)
-			catch (cancelled:CancellationError)
-				throw cancelled
-			catch (error:CompileError) {
-				if (foregroundAnalysisFailure == null)
-					foregroundAnalysisFailure = error.diagnostic.format();
-			} catch (error:Dynamic) {
-				if (foregroundAnalysisFailure == null)
-					foregroundAnalysisFailure = Std.string(error);
-			}
-			lastForegroundAnalysisMs = (Sys.time() - started) * 1000.0;
+		if (failedAnalysesGeneration != analysisGeneration) {
+			failedAnalyses.clear();
+			failedAnalysesGeneration = analysisGeneration;
+		}
+		var failed = failedAnalyses.get(path);
+		if (failed != null) {
+			foregroundAnalysisFailure = failed;
 			return;
 		}
-		var module = ModulePath.fromFile(path), started = Sys.time();
-		token.check();
+		var started = Sys.time(), repeatable = false;
+		if (deferDiagnostics)
+			token.check();
 		try
-			service.analyze(module, token)
+			service.analyze(ModulePath.fromFile(path), token)
 		catch (cancelled:CancellationError)
 			throw cancelled
 		catch (error:CompileError) {
+			repeatable = true;
 			if (foregroundAnalysisFailure == null)
 				foregroundAnalysisFailure = error.diagnostic.format();
 		} catch (error:Dynamic) {
+			var text = Std.string(error);
+			repeatable = text == "Stack overflow";
 			if (foregroundAnalysisFailure == null)
-				foregroundAnalysisFailure = Std.string(error);
+				foregroundAnalysisFailure = text;
 		}
 		lastForegroundAnalysisMs = (Sys.time() - started) * 1000.0;
+		if (repeatable && foregroundAnalysisFailure != null && failedAnalysesGeneration == analysisGeneration)
+			failedAnalyses.set(path, foregroundAnalysisFailure);
 	}
 
 	public function indexWorkspaceSymbolsChunk(limit:Int):Bool
