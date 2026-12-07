@@ -36,6 +36,48 @@ class ResultCensus {
 			case Err(TooLarge(by)): -by;
 		};
 
+	// Callbacks are made once: the census counts what a Result costs, not what making a closure costs.
+	static final halved:Int->Int = half;
+	static final following:Int->Result<Int, Failure> = next;
+	static final coded:Failure->Int = code;
+
+	static function half(value:Int):Int
+		return value >> 1;
+
+	static function next(value:Int):Result<Int, Failure>
+		return checked(value + 1);
+
+	static function code(failure:Failure):Int
+		return switch failure {
+			case Negative: -1;
+			case TooLarge(by): -by;
+		};
+
+	static function doubled(value:Int):Result<Int, Failure> {
+		var number = try checked(value);
+		return Ok(number * 2);
+	}
+
+	static function orElse<T>(value:Result<T, Failure>, fallback:T):T
+		return switch value {
+			case Ok(found): found;
+			case Err(_): fallback;
+		};
+
+	/** Each line is 0 when right: `try`, the methods, and a generic function over an instance. */
+	static function operations(index:Int):Int {
+		if (!checked(1).isOk() || checked(-1).isOk())
+			return -100;
+		return doubled(20).unwrapOr(0) + doubled(-5).unwrapOr(1) - 41
+			+ checked(4).map(halved).unwrapOr(0) - 2
+			+ checked(4).andThen(following).unwrapOr(0) - 5
+			+ switch checked(103).mapErr(coded) {
+				case Ok(_): -100;
+				case Err(by): by + 3;
+			}
+				+orElse(checked(index % 100), -1) - index % 100 + orElse(named(false), "x").length - 1;
+	}
+
 	@:expose public static function perform(count:Int):Int {
 		var sum = 0;
 		for (index in 0...count) {
@@ -55,7 +97,7 @@ class ResultCensus {
 			};
 			var kept = holder.last;
 			sum += (kept == null ? -100 : score(kept)) + label + finished;
-			if (score(first) != -1 || score(checked(103)) != -3)
+			if (score(first) != -1 || score(checked(103)) != -3 || operations(index) != 0)
 				return -1;
 		}
 		return sum;

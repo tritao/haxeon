@@ -22,7 +22,9 @@ class IrScalarAbiEligibility {
 						ProviderOperation.MethodReference,
 						ProviderOperation.KeyPath, ProviderOperation.OptionalBox, ProviderOperation.OptionalUnbox,
 						ProviderOperation.ValueArrayElement,
-						ProviderOperation.DynamicDispatch, ProviderOperation.OptionalCopy: true;
+						ProviderOperation.DynamicDispatch, ProviderOperation.OptionalCopy,
+						// An enum's own method: a direct call takes its receiver's lanes; the table keeps the original.
+						ProviderOperation.CustomMethod: true;
 					default: false;
 				}
 			case EnumEquality(_): true;

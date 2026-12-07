@@ -595,7 +595,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	/**
 	 * Whether `specialized`, the clone of `body`, still makes one of the value arguments from `first` on, or its value result, as
-	 * an object that is not a register place, or receives a value result from a call.
+	 * an object that is not a register place, or receives a value result from a direct call. A closure call's value result
+	 * does not count: `IrScalarClosures`, which runs later, gives its type a result area when the clone exists, and a closure
+	 * type it keeps boxed costs the clone no more than the original.
 	 */
 	function keepsValue(body:IrBody, specialized:IrBody, first:Int):Bool {
 		var places = new IrScalarValuePlaces(specialized, name -> objects.get(name)),
@@ -615,7 +617,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 						}
 						if (valueResult && Type.enumEq(resultType, Obj(name)) && !places.contains(out))
 							return true;
-					case IrOpcode.Call, IrOpcode.MethodCall, IrOpcode.CallClosure:
+					case IrOpcode.Call, IrOpcode.MethodCall:
 						if (valueResult && isValue(specialized.valueType(specialized.output(row))))
 							return true;
 					default:
