@@ -5136,14 +5136,12 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			newStorageLocal = arrayReferenceLocal(element),
 			requiredLength = requiredArrayLength(),
 			capacity = arrayCapacity();
-		var body:Array<WasmInstruction> = [LocalGet(indexLocal), I32Const(0), I32LtS, If(null)];
-		body = body.concat(trapInstructions());
-		body.push(End);
-		body = body.concat([
+		// One unsigned compare sends a negative index past the in-range write too; only the growth path then rejects it.
+		var body:Array<WasmInstruction> = [
 			LocalGet(indexLocal),
 			LocalGet(arrayLocal),
 			StructGet(wrapperType, WasmGcTypePlan.arrayLengthFieldIndex()),
-			I32LtS,
+			I32LtU,
 			If(null),
 			LocalGet(arrayLocal),
 			StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
@@ -5155,6 +5153,14 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			LocalGet(valueLocal),
 			ArraySet(storageType),
 			Else,
+			LocalGet(indexLocal),
+			I32Const(0),
+			I32LtS,
+			If(null)
+		];
+		body = body.concat(trapInstructions());
+		body.push(End);
+		body = body.concat([
 			LocalGet(indexLocal),
 			I32Const(1),
 			I32Add,
