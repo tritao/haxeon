@@ -32,7 +32,7 @@ private typedef Replacement = {
  * works on tokens, and TokenPreservation refuses any output whose tokens or comments differ from the input. Unbalanced brackets, as
  * in code being typed, are refused, since their layout would only confuse.
  */
-class Formatter {
+final class Formatter {
 	public static function format(source:String, config:FormatConfig, ?rangeStart:Int, ?rangeEnd:Int,
 			?path:String):Null<String> {
 		var file = new SourceFile(path == null ? "<format>" : path, source);

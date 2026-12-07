@@ -72,8 +72,9 @@ Implemented. A declaration only its module can name, and that the module never n
 
 - a private module-level variable (`private var`; Haxeon has no private module-level function);
 - a `private` type (class, interface, enum, abstract, typedef);
-- a private member of a type nothing outside the module can subclass: an `abstract`, an `enum`, or a `private` class
-  (Haxeon has no `final class`).
+- a private member of a type nothing outside the module can subclass: an `abstract`, an `enum`, or a `private` class.
+  A public `final class` is not one: no subclass reaches its private members, but `@:privateAccess`, `@:access` and
+  `@:allow` in another module can.
 
 Haxe's `private` also reaches subclasses, and members are private by default, so a private member of a public class is not
 reported: that needs every subclass in the program.

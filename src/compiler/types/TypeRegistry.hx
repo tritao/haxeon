@@ -55,7 +55,7 @@ class TypeMethod {
 }
 
 /** Current source-level layout and identities of a declared class. */
-class TypeDescriptor {
+final class TypeDescriptor {
 	public final id:StableTypeId;
 	public final name:String;
 	public final isValue:Bool;

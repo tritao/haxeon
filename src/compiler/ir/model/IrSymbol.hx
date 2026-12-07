@@ -12,7 +12,7 @@ import sys.thread.Mutex;
  * the order of anything a compile writes: iterate in program order and look up by id.
  */
 @:nullSafety(Strict)
-class IrSymbol {
+final class IrSymbol {
 	@:processWide("interned names: a name always denotes the same symbol, and the table only grows")
 	static final byName:Map<String, IrSymbol> = [];
 

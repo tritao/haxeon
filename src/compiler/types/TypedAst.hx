@@ -9,7 +9,7 @@ import compiler.types.Type.CompilerType;
  * as text, which consumers still key by until they move to the object (docs/design/INTEGER_IDENTITIES.md, "Locals in the
  * typed tree").
  */
-class TypedLocal {
+final class TypedLocal {
 	public final text:String;
 
 	/** The name the local has in the source, which a debugger shows; null for one the compiler made or named itself. */
