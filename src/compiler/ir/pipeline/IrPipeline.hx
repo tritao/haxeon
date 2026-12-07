@@ -432,10 +432,12 @@ class IrPipeline {
 		var classIds = context.classIds;
 		if (classIds == null)
 			throw new InternalError("Interface dispatch needs the class ids");
-		// A HashLink program can be handed another load's objects (a reload keeps those a host retained); a Wasm patch keeps every
-		// live type's id (`WasmTypeIdPlan.compatibleWith`), so its objects are always its own.
+		// Only a live HashLink session can be handed another load's objects (a reload keeps those a host retained). A Wasm patch keeps
+		// every live type's id (`WasmTypeIdPlan.compatibleWith`), and a build that is not live loads nothing else, so its objects are
+		// always its own.
 		var functions = assembly.functions,
-			foreignObjects = context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm;
+			foreignObjects = context.livePatching
+				&& context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm;
 		IrInterfaceDispatch.generate(functions, IrProgramIndex.ofAssembly(assembly), classIds.ids, foreignObjects,
 			!context.livePatching,
 			context.stageMemos, context.passScratch.bodyBuilder);
