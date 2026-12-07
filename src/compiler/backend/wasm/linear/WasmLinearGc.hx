@@ -593,10 +593,10 @@ class WasmLinearGc {
 	static function appendGcMapContents(builder:WasmFunctionBuilder, backing:WasmLocalRef, owner:WasmLocalRef,
 			entryCount:WasmLocalRef,
 			entryIndex:WasmLocalRef, mark:Int, mapName:String):Void {
-		var keyType = WasmLinearRuntime.mapKeyType(mapName),
-			valueType = WasmLinearRuntime.mapValueType(mapName),
-			entrySize = WasmLinearRuntime.mapEntrySize(valueType),
-			valueOffset = WasmLinearRuntime.mapValueOffset(valueType);
+		var keyType = WasmLinearMaps.keyTypeOf(mapName),
+			valueType = WasmLinearMaps.valueTypeOf(mapName),
+			entrySize = WasmLinearMaps.entrySizeOf(valueType),
+			valueOffset = WasmLinearMaps.valueOffsetOf(valueType);
 		builder.localGet(owner);
 		builder.emit(I32Load(WasmLayout.MAP_COUNT_OFFSET));
 		builder.localSet(entryCount);
