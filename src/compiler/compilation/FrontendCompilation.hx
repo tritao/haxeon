@@ -449,19 +449,31 @@ class FrontendCompilation {
 		startPass(build);
 		checkCancelled(token);
 		resolveGraph(build, pendingBody, pendingSignatures, pendingStructural);
+		if (PeakProbe.on())
+			PeakProbe.mark("graph-done modules=" + build.names.length + " loaded=" + Lambda.count(context.state.modules)
+				+ " parses=" + (context.parseCount - build.parseCountAtStart) + " parseMs="
+				+ Math.round(context.parseMs - build.parseMsAtStart) + " parseBytes=" + (context.parseBytes - build.parseBytesAtStart));
 		assembleSemantics(build);
+		PeakProbe.mark("semantic-assembly-done");
 		typeProgram(build);
+		PeakProbe.mark("typing-done-analysis");
 		TypingWarnings.publish(context, entryModule, build.names, build.typed(), rollbackModules,
 			build.semanticAssembly.defaultCopies, build.semanticAssembly.defaultUnits);
 		rebuildSemanticIndex(build, typedFieldTypes(build));
+		PeakProbe.mark("semantic-index-done");
 		if (lowerToIr || !context.analysisOnly)
 			publishObjects(build);
 		else
 			skipObjects(build);
+		PeakProbe.mark("objects-done");
 		publishFunctions(build);
+		PeakProbe.mark("publish-functions-done");
 		publishIndex(build);
+		PeakProbe.mark("publish-index-done");
 		pruneCachedFunctions(build);
+		PeakProbe.mark("prune-done");
 		generatePendingIr(build);
+		PeakProbe.mark("pending-ir-done");
 		reportStages(build);
 		if (context.options.checkReuse) {
 			checkHelperCalls(build.context.state.modules, build.names);
@@ -472,6 +484,7 @@ class FrontendCompilation {
 					ModuleStructures.check(state, build.semanticAssembly.owners);
 			}
 		}
+		PeakProbe.mark("publish-done");
 		finishTyping(build);
 		if (!lowerToIr)
 			return {

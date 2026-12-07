@@ -1,5 +1,6 @@
 package compiler.service;
 
+import compiler.core.PeakProbe;
 import compiler.modules.ModuleReachability;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.Compiler.CompileResult;
@@ -321,11 +322,14 @@ class LanguageService {
 			// Keep at most configurationCompilerLimit of them; updates reach every cached scope.
 			var selected = configurationCompilers.get(key);
 			if (selected == null) {
+				PeakProbe.mark("lsp-configure-new-compiler");
 				selected = new Compiler(stdlib, compiler.exportIdentityState(), ffi);
 				selected.analysisOnly = analysisOnly;
 				for (path => source in editorSources)
 					selected.update(path, source.text, null, source.physicalPath);
 				configurationCompilers.set(key, selected);
+				if (PeakProbe.on())
+					PeakProbe.mark("lsp-configure-replayed sources=" + Lambda.count(editorSources));
 			}
 			compiler = selected;
 			activeConfiguration = key;
@@ -353,7 +357,12 @@ class LanguageService {
 	public function analyze(entryModule:String, ?token:CancellationToken,
 			?roots:Array<String>):compiler.Compiler.AnalysisResult {
 		try {
+			if (PeakProbe.on())
+				PeakProbe.mark("lsp-analyze-start " + entryModule + " loaded=" + Lambda.count(compiler.modules));
 			var result = compiler.analyze(entryModule, token, {roots: roots});
+			if (PeakProbe.on())
+				PeakProbe.mark("lsp-analyze-done " + entryModule + " typed=" + result.moduleNames.length + " retyped="
+					+ result.retyped.length + " ms=" + Math.round(result.elapsedMs));
 			if (workspaceIndexComplete) {
 				for (name in result.moduleNames) {
 					var state = compiler.modules.get(name),
@@ -371,7 +380,10 @@ class LanguageService {
 					}
 			return result;
 		} catch (error:CompileError) {
+			if (PeakProbe.on())
+				PeakProbe.mark("lsp-analyze-failed " + entryModule);
 			recoverCurrentSyntax(entryModule);
+			PeakProbe.mark("lsp-recover-done");
 			throw error;
 		}
 	}

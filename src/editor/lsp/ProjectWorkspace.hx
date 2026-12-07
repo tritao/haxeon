@@ -1,5 +1,6 @@
 package editor.lsp;
 
+import compiler.core.PeakProbe;
 import build.BuildEnvironment;
 import build.BuildEnvironment.BuildProfile;
 import build.HaxeonProjectBuild;
@@ -767,6 +768,8 @@ class ProjectWorkspace {
 				}
 			}
 		}
+		if (PeakProbe.on())
+			PeakProbe.mark("lsp-loaded-sources root=" + root + " files=" + loaded);
 		if (loaded >= 10000)
 			errors.push('Source scan limit reached below $root');
 	}
