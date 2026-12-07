@@ -593,6 +593,8 @@ class Compiler {
 				isStandardLibrarySource = current.source.isStandardLibrarySource;
 			}
 		}
+		if (!isStandardLibrarySource)
+			isStandardLibrarySource = sourceLoader.isStandardLibraryFile(physicalPath ?? path);
 		var file = new SourceFile(path, source, isStandardLibrarySource, physicalPath);
 		var state:ModuleState;
 		if (modules.exists(name)) {
@@ -731,7 +733,8 @@ class Compiler {
 		if (current != null && current.source.path == path && current.loadedText == source)
 			return candidate;
 		var file = new SourceFile(path, source,
-			current != null && current.source.path == path && current.source.isStandardLibrarySource,
+			current != null && current.source.path == path && current.source.isStandardLibrarySource
+			|| sourceLoader.isStandardLibraryFile(current == null ? path : current.source.physicalPath),
 			current == null ? null : current.source.physicalPath);
 		if (current == null) {
 			candidate.modules.set(name, new ModuleState(name, file));

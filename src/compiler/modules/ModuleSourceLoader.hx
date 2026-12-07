@@ -182,6 +182,21 @@ class ModuleSourceLoader {
 		return names;
 	}
 
+	/**
+	 * Whether the file at `path` is under a standard library root: a standard library module an editor or a lint opens as a
+	 * document of its own is still the standard library's.
+	 */
+	public function isStandardLibraryFile(path:String):Bool {
+		if (!FileSystem.exists(path))
+			return false;
+		var file = FileSystem.fullPath(path);
+		for (root in roots)
+			if (root.isStandardLibrary
+				&& (StringTools.startsWith(file, root.path + "/") || StringTools.startsWith(file, root.path + "\\")))
+				return true;
+		return false;
+	}
+
 	/** Whether a standard library root holds module `name`, whether or not this build loads it. */
 	public function isStandardModule(name:String):Bool {
 		var segments = name.split(".");
