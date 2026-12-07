@@ -17,6 +17,9 @@ compile server, and building a small project from a cold start.
                                                    machine measures alike; compare and print instructions and times
     scripts/perf-guard.py --live-owners            also print the live part's live data by owner (a full census: slower)
     scripts/perf-guard.py --no-cache               measure every part though the cache holds it, and keep what was measured
+    scripts/perf-guard.py --check-inputs           only type-check both frozen inputs with the checkout's compiler, measuring
+                                                   nothing (half a minute): a language rule their code breaks leaves every part
+                                                   that compiles them measuring nothing, so the push hook runs this
 
 A baseline never moves up by itself: a metric that got worse within its tolerance is not written, so a series of updates
 cannot ratchet it, and one raised on purpose carries why. A metric written as an improvement drops the raise reason it had.
@@ -1726,7 +1729,64 @@ def baseline_metrics():
     return names
 
 
+def check_inputs(out):
+    """Type-checks both frozen inputs with the checkout's compiler and writes nothing: the compiler's sources at the baseline's
+    `input_revision`, as the self-compile part compiles them, and the UI library's packages at `ui_input_revision`. A rule
+    that rejects code they hold leaves the self-compile, incremental and live ui parts compiling nothing, so the change
+    that adds it moves them (--repin) to a commit that follows it. Returns the exit status."""
+    with open(BASELINE) as source:
+        revision = json.load(source)["input_revision"]
+    with open(LIVE_BASELINE) as source:
+        ui_revision = json.load(source)["ui_input_revision"]
+    work = os.path.join(out, "check-inputs")
+    shutil.rmtree(work, ignore_errors=True)
+    tree, ui_tree = os.path.join(work, "compiler"), os.path.join(work, "ui")
+    os.makedirs(tree)
+    os.makedirs(ui_tree)
+    extract(ROOT, revision, PROGRAM_DIRECTORIES, tree)
+    # The packages alone: their Haxe sources and bindings, without the app template or NativeKit's native sources.
+    extract(ROOT, ui_revision, [root for root in UI_INPUT_ROOTS if root.startswith("packages" + os.sep)], ui_tree)
+    roots = program_roots(tree) + [os.path.join(ROOT, "stdlib")]
+    sources = os.path.join(work, "sources.txt")
+    with open(sources, "w") as listing:
+        for root in roots:
+            for directory, _, names in sorted(os.walk(root)):
+                listing.writelines(os.path.join(directory, name) + "\n" for name in sorted(names) if name.endswith(".hx"))
+    tool = os.environ.get("HAXEON_COMPILER_HL") or run([os.path.join(ROOT, "scripts", "haxeon"), "dev", "tool-path",
+                                                        ENTRY]).strip()
+    checks = [
+        ("compiler", f"the compiler's sources at {revision[:12]}",
+         [hashlink(), tool, "--no-output", f"--entry={ENTRY}"] + [f"--root={root}" for root in roots]
+         + [f"--sources-file={sources}"]),
+        ("ui", f"the UI library at {ui_revision[:12]}",
+         [os.path.join(ROOT, "scripts", "haxeon"), "check", "--project", os.path.join(ui_tree, "packages", "ui"),
+          "--color", "never", "--diagnostic-format", "short"]),
+    ]
+    status = 0
+    for key, name, command in checks:
+        log = os.path.join(work, key + ".log")
+        with open(log, "w") as output:
+            if subprocess.run(command, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT).returncode != 0:
+                status = 1
+                with open(log) as source:
+                    errors = [line.rstrip() for line in source if ": E" in line]
+                print("\n".join(errors[:5]), file=sys.stderr)
+                print(f"perf-guard: {name}, a frozen input, no longer type-checks ({len(errors)} errors; log: {log})",
+                      file=sys.stderr)
+    if status != 0:
+        print("perf-guard: the frozen inputs must follow the compiler's rules. Land the sources' migration first and move "
+              "the inputs to it (scripts/perf-guard.py --repin=REV=REASON), or push the rule with SKIP_PERF_INPUTS=1 and "
+              "repin to it at once", file=sys.stderr)
+    else:
+        print(f"PASS: the frozen perf inputs ({revision[:12]}, ui {ui_revision[:12]}) type-check with this compiler")
+    return status
+
+
 def main(arguments):
+    if "--check-inputs" in arguments:
+        if len(arguments) != 1:
+            raise SystemExit("perf-guard: --check-inputs takes no other option")
+        return check_inputs(os.environ.get("HAXEON_SUITE_OUT") or os.path.join(ROOT, "out", "perf-guard"))
     update = "--update" in arguments
     quick = "--quick" in arguments
     machine_independent = "--machine-independent" in arguments

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Refuses a push whose commits leave a Haxe file unformatted, with unused imports or with its imports out of order, which
 # CI's format check would fail, or that change the compiler's sources (src/, lib/portable/, stdlib/) so that the compiler no
-# longer compiles them (tests/integration/test-self-build.sh, about a minute with the tool compiler rebuilt). A push that deletes
+# longer compiles them (tests/integration/test-self-build.sh, about a minute with the tool compiler rebuilt); such a push also
+# type-checks the performance guard's frozen inputs with that compiler (scripts/perf-guard.py --check-inputs, about half a
+# minute), since a new language rule their code breaks leaves the guard measuring nothing. A push that deletes
 # or renames a file under src/ also type-checks every module and every tests/compiler main with stock Haxe
 # (tests/integration/test-type-check-all.sh, about twenty seconds): a main that imports what was removed fails there, and
 # otherwise only in the test driver. A push that changes a Haxe file of a package or of the standard library type-checks every
@@ -13,6 +15,7 @@
 # String by integer position (tests/integration/test-integer-text.hx, about thirty seconds), and one that changes a published page
 # keeps its links and checkout paths in the published docs (tests/integration/test-docs-guides.hx --no-build). Enable it in a
 # checkout with `git config core.hooksPath scripts/hooks`; `git push --no-verify` skips it, SKIP_SELF_BUILD=1 only the self-build check,
+# SKIP_PERF_INPUTS=1 only the frozen inputs' one (for the push that adds a rule, followed by a --repin to it),
 # SKIP_PACKAGE_MODULES=1 only the package one, SKIP_BOOTSTRAP=1 only the bootstrap one.
 #
 # It checks the files the pushed commits change, as they are in this working tree: run it from the tree you push. A push that
@@ -72,6 +75,9 @@ if [ "$type_check" = 1 ]; then
 fi
 if [ "$self_build" = 1 ] && [ "${SKIP_SELF_BUILD:-}" != 1 ]; then
 	bash "$root/tests/integration/test-self-build.sh" || status=1
+fi
+if [ "$self_build" = 1 ] && [ "${SKIP_PERF_INPUTS:-}" != 1 ]; then
+	python3 "$root/scripts/perf-guard.py" --check-inputs || status=1
 fi
 if [ "$package_modules" = 1 ] && [ "${SKIP_PACKAGE_MODULES:-}" != 1 ]; then
 	bash "$root/tests/integration/test-package-modules.sh" || status=1

@@ -199,7 +199,10 @@ language rule rejects their old sources or to follow the compiler's growth: `scr
 `input_revision` and `ui_input_revision` to REV, which must be on origin/main (an unpushed commit changes on a rebase), runs every
 part, and writes each metric measured on the inputs that moved beyond its tolerance either way, a higher one with the move and
 REASON as its `raise_reason`; one that moved within its tolerance stays, so a move cannot ratchet the baseline. The other metrics
-compare as on any run. Commit the baselines on their own. A build's instructions and memory follow the length of the paths it
+compare as on any run. Commit the baselines on their own. The push hook catches the first case before it lands: a push that
+changes the compiler's sources or the standard library type-checks both frozen inputs with the pushed compiler
+(`scripts/perf-guard.py --check-inputs`, about half a minute), and fails when a rule rejects them. Land the sources' migration
+first and repin to it, or push the rule with `SKIP_PERF_INPUTS=1` and repin to it at once. A build's instructions and memory follow the length of the paths it
 sees, so the guard writes the programs it measures and the trees they compile under `/tmp/haxeon-perf-guard/` and a digest of its
 output directory, whose path has the same length from every checkout; its logs stay in the output directory. The live part's
 trees are still in the output directory: compare it across checkouts with `HAXEON_SUITE_OUT` set to directories whose paths are
