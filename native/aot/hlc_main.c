@@ -73,14 +73,34 @@ static const hlc_signature *hlc_find_signature( hl_type *t ) {
 	return NULL;
 }
 
+/* The trampolines found last for each function type, by type: every dynamic call and closure wrapper asks for them, and the
+ * search builds the shape and compares strings. Per thread, so it needs no lock; a type is never freed while the program runs,
+ * and a slot another type took is found again by the search. */
+#define HLC_SIGNATURE_CACHE 256
+typedef struct {
+	hl_type *type;
+	const hlc_signature *signature;
+} hlc_signature_slot;
+HL_THREAD_STATIC_VAR hlc_signature_slot hlc_signature_cache[HLC_SIGNATURE_CACHE];
+
+static const hlc_signature *hlc_signature_of( hl_type *t ) {
+	uintptr_t bits = (uintptr_t)t;
+	hlc_signature_slot *slot = hlc_signature_cache + (((bits >> 4) ^ (bits >> 12)) & (HLC_SIGNATURE_CACHE - 1));
+	if( slot->type != t ) {
+		slot->signature = hlc_find_signature(t);
+		slot->type = t;
+	}
+	return slot->signature;
+}
+
 /* How the runtime calls a compiled function with arguments in memory (`hl_dyn_call`), as the JIT's `callback_c2hl`. */
 static void *hlc_static_call( void *f, hl_type *t, void **args, vdynamic *out ) {
-	return hlc_find_signature(t)->call(f, args, out);
+	return hlc_signature_of(t)->call(f, args, out);
 }
 
 /* The function a closure wrapped to type `t` calls (`hl_make_fun_wrapper`), as the JIT's `call_jit_hl2c`. */
 static void *hlc_get_wrapper( hl_type *t ) {
-	return hlc_find_signature(t)->wrap;
+	return hlc_signature_of(t)->wrap;
 }
 
 /* The struct offsets and global offsets the generated code was compiled with must be the runtime's. */
