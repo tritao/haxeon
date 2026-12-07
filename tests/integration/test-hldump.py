@@ -12,28 +12,11 @@ def main():
     preset = os.environ.get("HAXEON_CMAKE_PRESET", "release")
     tool = Path(os.environ.get("HLDUMP", ROOT / "out/cmake" / preset / "hashlink/bin/hldump"))
     with tempfile.TemporaryDirectory(prefix="haxeon-hldump-") as directory:
-        project = Path(directory)
-        # An interface is a HashLink virtual, and one that names itself is a recursive type.
-        (project / "Main.hx").write_text('''interface Node {
-  var next:Node;
-  function visit(node:Node):Int;
-}
-class Impl implements Node {
-  public var next:Node;
-  public function new() {}
-  public function visit(node:Node):Int return node == null ? 0 : 42;
-}
-class Main {
-  static function main():Void {
-    var node:Node = new Impl();
-    Sys.println(node.visit(node));
-  }
-}
-''')
-        bytecode = project / "recursive.hl"
-        subprocess.run([str(ROOT / "scripts/haxeon"), "-cp", str(project),
-                        "-main", "Main", "--hl", str(bytecode)], check=True,
-                       capture_output=True, text=True)
+        bytecode = Path(directory) / "recursive.hl"
+        fixture = subprocess.run([str(ROOT / ".tools/haxe/haxe"), "-cp", "src", "-cp", "lib/portable", "-cp", "tests/tooling",
+                                  "--run", "RecursiveVirtualFixture", str(bytecode)], cwd=ROOT, capture_output=True, text=True)
+        if fixture.returncode != 0:
+            raise SystemExit(f"the fixture exited {fixture.returncode}:\n{fixture.stdout}{fixture.stderr}")
         for options in [[], ["--raw"], ["--debug"], ["--hashes"]]:
             command = [str(tool), *options, str(bytecode)]
             first = subprocess.run(command, check=True, capture_output=True, text=True, timeout=10)
