@@ -92,6 +92,40 @@ code touched; Wasm parity when a stage touches the typer or a pass the Wasm back
 
 Stages 1 and 2 are independent and can go in either order; 3 comes before 4 and 6.
 
+## Locals in the typed tree (step 2)
+
+Measured 2026-12-07 on the frozen self-compile (allocation census, phase windows): the text that names locals costs
+about 47 MiB of the 3.0 GB a cold compile allocates. Typing builds a binding id `$lN:name` per binding (7 MiB) and
+declaration keys `name@offset` (resolution and `Scope.define`, 15 MiB); the front end's `LocalBindingChecker` builds keys
+again (6 MiB); IR generation takes the ids apart for debug names (`DebugNames.sourceLocal`, `debugLocal`, 12 MiB) and
+spells its own locals `$kind:n` (`internalName`, 6 MiB). Behind each, a map keyed by the text: `Scope`'s per-scope
+tables, `FlowFacts`, `IrSsaVariables`' slots, the debug locals. Renumbering every binding id leaves the output
+byte-identical, so the text is an identity only and reaches no output; the source name a debugger shows is the part after
+the colon.
+
+Name resolution already gives every local a binding (`BODY_RESOLUTION.md`, steps 4.1 to 4.4). What is left is that a
+binding is still known by text once it leaves `Scope`. The end state: a local is a `TypedLocal`, one object per binding
+with a dense number within its function and its source name, made by `Scope.define` (or, for a local IR generation adds,
+by the generator); the typed tree's local forms (`TLocal`, `TVar`, `TDeclare`, `TAssign`, `TCaptured`, the captured
+assignment and increment forms, the postfix forms, lambda captures, arguments, catches) carry it instead of a name.
+
+1. **`TypedLocal`.** `Scope.define` makes one per binding; `LocalBinding` holds it, and its `id` text is the local's text
+   until the tree no longer needs it.
+2. **The tree carries `TypedLocal`.** Every local form changes payload in one step, about 350 sites in some 40 files, the
+   typer's generated locals (`$diff:*`, held values, pattern temporaries) included: they are made from their scope like a
+   source local. Byte-identical.
+3. **IR generation by number.** `IrSsaVariables` maps a local's number to its variable in an array, numbering at first
+   use as now, so variable ids do not move; debug names come from `TypedLocal`'s source name; `internalName` makes a
+   `TypedLocal` without text. Byte-identical.
+4. **`Scope` and `FlowFacts` by number.** Assignment, captures, cells and map-key sources by binding number; flow facts
+   about a binding by its number, and facts about expression paths keyed by a path table over (binding, field names),
+   so invalidating a binding's paths walks its entries instead of matching text prefixes. The `$lN:name` text goes.
+5. **Declaration keys.** `name@offset` becomes the resolution's declaration number where one resolution covers the
+   body; the front end's checker and the parser's final locals keep a key only if no resolution exists yet there.
+
+Each step: the self-compile byte-identical, allocation and main-thread instructions on the frozen input in the commit,
+the targeted typer tests, and Wasm parity for steps 2 to 4 (they change what the typer hands every backend).
+
 ## Declarations in the typer (steps 3 and 6)
 
 Measured 2026-12-04 (the AOT compiler building `src`, sampled): string-keyed maps and string comparison are 19.3% of
