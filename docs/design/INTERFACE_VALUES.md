@@ -212,11 +212,13 @@ in the HashLink type metadata.
    `class-ids` gives the classes that can have an instance their ids: in a build that is not live the classes reached code creates (the
    dispatch walk's), so a loaded but unused module moves no id, plus the interface boxes of value types, numbered by name on every build
    (`IrClassIds.numberClasses`): no running object keeps an id there, so the ids are a function of the program and a warm build writes a
-   fresh build's bytes without being given the session's ids; last build's numbering stays when the classes are the same. In a live build every
-   class, from the session's persistent ids. Only the entries read the ids, so a class a later pass adds has none (`-1` on HashLink). `interface-calls` turns each interface `MethodCall` into a
+   fresh build's bytes without being given the session's ids; last build's numbering stays when the classes are the same. A live HashLink
+   build, which a reload hands objects earlier builds made, numbers every class from the session's persistent ids, even though it walks
+   from its entry: there an id is not a class's by the program alone (`IrClassIdState.ofProgram` is false). Only the entries read the ids, so a class a later pass adds has none (`-1` on HashLink). `interface-calls` turns each interface `MethodCall` into a
    call of its entry `$interface-call:I:m` (`IrInterfaceDispatch`), and `interface-dispatch` makes the entries the calls name: the receiver's
-   `ClassId`, a binary search over the implementing classes in id order, and at each leaf a test of the exact class (`__object_has_exact_type`),
-   which lets the cast to it go unchecked (`IrExactTypeFacts`), and a direct call of the implementation, with the carrier conversions the typed
+   `ClassId`, a binary search over the implementing classes in id order, and at each leaf a proof of the exact class, which lets the cast to
+   it go unchecked (`IrExactTypeFacts`): where the ids are the program's, the compare of the id the search read with the leaf's (the verifier
+   accepts it through its `CLASS_IDS` table), else a test of the exact class (`__object_has_exact_type`); and a direct call of the implementation, with the carrier conversions the typed
    entries make. HashLink keeps an interface value in a `Dyn` register: `ToVirtual` is a move, a cast to an interface (checked before it by
    `IrCheckedDynamicCasts`) is a move, and a type test names the interface's own type (`HlSymbolTable.interfaceType`); `std.class_id` is a
    native every program with an entry declares, so a live edit that gives an interface its second class adds no native and takes no reload.

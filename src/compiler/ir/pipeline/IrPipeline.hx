@@ -411,14 +411,19 @@ class IrPipeline {
 	/**
 	 * The ids of the classes that can have an instance (`IrClassIds`): in a build that walks from its entry the classes reached code
 	 * creates (`IrTypeAwareWalk`), numbered in preorder of the class tree, so a loaded but unused module's class takes no id and moves
-	 * none, a class's subclasses follow it, and a warm build numbers them as a fresh one; in a live build, which keeps what it does not reach, every class, from the session's ids. The interface boxes the reached conversions made after the walk
-	 * (`IrAssembly.interfaceBoxes`) are created too. Only the dispatch entries generated next read the ids, so a class a later pass
+	 * none, a class's subclasses follow it, and a warm build numbers them as a fresh one. A live HashLink session, whose reloads are
+	 * handed objects earlier builds made, and a build that does not walk give every class an id from the session's ids, so an id is
+	 * never a class's by the program alone (`IrClassIdState.ofProgram`). The interface boxes the reached conversions made after the
+	 * walk (`IrAssembly.interfaceBoxes`) are created too. Only the dispatch entries generated next read the ids, so a class a later pass
 	 * adds needs none.
 	 */
 	static function classIds(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
-		var objects = assembly.objects, walk = assembly.dispatchWalk;
+		var objects = assembly.objects,
+			walk = assembly.dispatchWalk,
+			retainsObjects = context.livePatching
+				&& context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm;
 		if (objects != null)
-			context.classIds = walk == null ? IrClassIds.assignClasses(context.classIds,
+			context.classIds = walk == null || retainsObjects ? IrClassIds.assignClasses(context.classIds,
 				objects) : IrClassIds.numberClasses(context.classIds, objects,
 				name -> walk.createdClasses.exists(name) || assembly.interfaceBoxes.exists(name));
 		return assembly;
@@ -438,7 +443,7 @@ class IrPipeline {
 		var functions = assembly.functions,
 			foreignObjects = context.livePatching
 				&& context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm;
-		IrInterfaceDispatch.generate(functions, IrProgramIndex.ofAssembly(assembly), classIds.ids, foreignObjects,
+		IrInterfaceDispatch.generate(functions, IrProgramIndex.ofAssembly(assembly), classIds, foreignObjects,
 			!context.livePatching,
 			context.stageMemos, context.passScratch.bodyBuilder);
 		var natives = assembly.natives;

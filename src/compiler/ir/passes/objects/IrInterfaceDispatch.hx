@@ -24,8 +24,9 @@ import compiler.ir.model.Ir;
 /**
  * Interface calls through the receiver's class (docs/design/INTERFACE_VALUES.md): an interface value is its object, and a call on one
  * calls the dispatch entry of its interface and method, `$interface-call:I:m(receiver, arguments)`. The entry finds the receiver's
- * implementation by a binary search on its class id (`ClassId`) over the implementing classes, ends each arm with a test of the exact
- * class, which lets the cast to it go unchecked (`IrExactTypeFacts`), and calls the implementation directly. A receiver no arm takes
+ * implementation by a binary search on its class id (`ClassId`) over the implementing classes, ends each arm with a proof of the exact
+ * class, which lets the cast to it go unchecked (`IrExactTypeFacts`): the compare of that id where ids are the program's, else a test of
+ * the exact class. It calls the implementation directly. A receiver no arm takes
  * is called by the method's name (`METHOD`): an object of another module, which a reloaded program was handed, has a class of its
  * own, unknown to this program's ids and types; a receiver without the method throws. The entry is a provider of its interface: it is
  * made again when the implementing classes, their ids or their methods change, and its callers do not change with it.
@@ -171,14 +172,16 @@ class IrInterfaceDispatch {
 
 	/**
 	 * The entries the calls of `functions` ask for, each made from the implementing classes of its interface in `declarations` and
-	 * their ids in `classIds`, and added to `functions` (or put in place of last build's). With `foreignObjects`, a receiver no arm
+	 * their ids in `classIds` (an arm's own test is the compare of ids where they are the program's), and added to `functions` (or put in place of last build's). With `foreignObjects`, a receiver no arm
 	 * takes may be another load's object, which the entry calls by name (`METHOD`); without, it is an invalid receiver. With `spliced`,
 	 * an entry with few classes is spliced into its call sites (`SPLICED_TARGETS`); a live build keeps every entry one function, which a
 	 * patch replaces without touching its callers.
 	 */
-	public static function generate(functions:Array<IrFunction>, declarations:IrProgramIndex, classIds:Map<String, Int>,
+	public static function generate(functions:Array<IrFunction>, declarations:IrProgramIndex,
+			classIdState:IrClassIdState,
 			foreignObjects:Bool, spliced:Bool, ?stageMemos:compiler.ir.reuse.IrStageMemos,
 			?builder:IrBodyBuilder):Void {
+		var classIds = classIdState.ids, idsProveClasses = classIdState.ofProgram;
 		var asked = requests(functions, stageMemos);
 		if (asked.length == 0)
 			return;
@@ -224,7 +227,7 @@ class IrInterfaceDispatch {
 			var made = helpers.make(name, reader -> {
 				reader.read(DISPATCH, name);
 				return entryOf(name, current.interfaceName, current.method, current.signature, current.targets, byName,
-					foreignObjects, spliced);
+					foreignObjects, spliced, idsProveClasses);
 			});
 			var position = positions.get(name);
 			if (position == null)
@@ -283,7 +286,7 @@ class IrInterfaceDispatch {
 	 */
 	static function entryOf(name:String, interfaceName:String, method:String,
 			signature:{arguments:Array<IrType>, result:IrType}, targets:Array<DispatchTarget>,
-			byName:Map<String, IrObject>, foreignObjects:Bool, spliced:Bool):IrFunction {
+			byName:Map<String, IrObject>, foreignObjects:Bool, spliced:Bool, idsProveClasses:Bool):IrFunction {
 		var builder = new IrBuilder(),
 			receiver = builder.argument("receiver", signature.arguments[0]),
 			arguments = [for (index in 1...signature.arguments.length) builder.argument('argument$index',
@@ -293,8 +296,13 @@ class IrInterfaceDispatch {
 		function search(low:Int, high:Int):Void {
 			if (high - low == 1) {
 				var target = targets[low], type:IrType = Obj(target.object), matched = builder.createBlock();
-				builder.branch(builder.call(IrExactTypeFacts.TEST, [receiver, builder.typeValue(type)], Bool),
-					matched, invalid);
+				// The class id the search read proves the class where ids are the program's: no object of another layout has one.
+				var id = idsProveClasses ? classId : null;
+				if (id != null)
+					builder.branch(builder.equal(id, builder.constInt(target.id)), matched, invalid);
+				else
+					builder.branch(builder.call(IrExactTypeFacts.TEST, [receiver, builder.typeValue(type)], Bool),
+						matched, invalid);
 				builder.select(matched);
 				callTarget(builder, interfaceName, method, signature, arguments, target,
 					builder.exactCast(receiver, type), byName);

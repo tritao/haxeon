@@ -100,7 +100,7 @@ class InterfaceValueDispatchMain {
 		p.functions = compiler.ir.pipeline.IrFunctionStages.apply("interface-calls",
 			new compiler.ir.passes.objects.IrInterfaceDispatch.IrInterfaceCalls(), rewritten);
 		compiler.ir.passes.objects.IrInterfaceDispatch.generate(p.functions,
-			compiler.ir.model.IrProgramIndex.ofTables(p.objects, interfaces), p.classIds.ids, true, false);
+			compiler.ir.model.IrProgramIndex.ofTables(p.objects, interfaces), p.classIds, true, false);
 		p.natives = [
 			{
 				name: "__std_is_of_type",
@@ -224,6 +224,12 @@ class InterfaceValueDispatchMain {
 			throw "a spliced entry's method calls were inlined at the call site";
 		if (calls(wideEntry) == 0)
 			throw "an entry with six classes was spliced";
-		Sys.println("PASS: call sites splice small interface entries as direct method calls; larger entries stay shared");
+		// Its arms end in the compare of the class id the search read, which proves the class where ids are the program's.
+		for (fn in program.functions)
+			if (fn.name == wideEntry
+				&& IrRows.count(fn, IrOpcode.Call,
+				(body, row) -> body.symbol(row).name == compiler.ir.analysis.IrExactTypeFacts.TEST) != 0)
+				throw "an entry's arm tested the exact class after its class id search";
+		Sys.println("PASS: call sites splice small interface entries as direct method calls; larger entries stay shared; arms compare class ids");
 	}
 }

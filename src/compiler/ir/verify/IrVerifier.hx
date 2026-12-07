@@ -471,6 +471,8 @@ class IrVerifier {
 		}
 		if (signature(program.entryPoint) == null)
 			throw new InternalError('Unknown IR entry point "${program.entryPoint}"');
+		// A class id proves a class only where the ids are the program's (IrExactTypeFacts).
+		var classIds = program.classIds.ofProgram ? program.classIds.ids : null;
 		return new IrVerifyProgram(checkBodies, inlineEnums, functionsByName,
 			new IrVerifyTable<IrSignature>(IrVerifyProgram.SIGNATURES, signature, (key:String) -> false),
 			new IrVerifyTable<IrObject>(IrVerifyProgram.OBJECTS, (key:String) -> objects.get(key),
@@ -492,7 +494,10 @@ class IrVerifier {
 				new IrVerifyTable<Bool>(IrVerifyProgram.PHYSICAL_VALUES, (key:String) -> physicalValues.get(key),
 				(key:String) -> physicalValues.exists(key)),
 				new IrVerifyTable<String>(IrVerifyProgram.CLOSURE_CASTS, (key:String) -> closureCasts.get(key),
-				(key:String) -> closureCasts.exists(key)));
+				(key:String) -> closureCasts.exists(key)),
+				new IrVerifyTable<Int>(IrVerifyProgram.CLASS_IDS,
+				(key:String) -> classIds == null ? null : classIds.get(key),
+				(key:String) -> false));
 	}
 
 	/**
@@ -585,7 +590,7 @@ class IrVerifier {
 			objects:IrVerifyTable<IrObject>,
 			interfaces:IrVerifyTable<IrInterface>, enums:IrVerifyTable<IrEnum>, globals:IrVerifyTable<IrType>,
 			scalarFunctions:IrVerifyTable<Bool>, carrierSlots:IrVerifyTable<Bool>, physicalValues:IrVerifyTable<Bool>,
-			closureCasts:IrVerifyTable<String>):Void {
+			closureCasts:IrVerifyTable<String>, classIds:IrVerifyTable<Int>):Void {
 		if (IrHlFrameStorage.isArea(fn.result))
 			throw new InternalError("A result area cannot be returned");
 		if (IrValueLaneReference.isCarrier(fn.result)
@@ -682,7 +687,7 @@ class IrVerifier {
 				if (body.opcode(row) == IrOpcode.ExactCast) {
 					if (exact == null)
 						exact = scratchExact.reset(body, graph);
-					verifyExactCast(fn, body, row, id, exact);
+					verifyExactCast(fn, body, row, id, exact, classIds);
 				}
 				verifyRow(fn, body, row, signatures, objects, interfaces, enums, globals);
 				position++;
@@ -692,15 +697,16 @@ class IrVerifier {
 	}
 
 	/**
-	 * An exact cast is valid only where a dominating exact-class test proves its operand an object of exactly its class; `blockId`
-	 * is its block's id, as the facts' dominance reads it.
+	 * An exact cast is valid only where a dominating exact-class test, or compare of class ids that are the program's (`classIds`),
+	 * proves its operand an object of exactly its class; `blockId` is its block's id, as the facts' dominance reads it.
 	 */
-	static function verifyExactCast(fn:IrFunction, body:IrBody, row:Int, blockId:Int, exact:IrExactTypeFacts):Void {
+	static function verifyExactCast(fn:IrFunction, body:IrBody, row:Int, blockId:Int, exact:IrExactTypeFacts,
+			classIds:IrVerifyTable<Int>):Void {
 		var expected = switch body.valueType(body.output(row)) {
 			case Obj(name): name;
 			default: null;
 		};
-		if (expected == null || exact.exactType(blockId, body.operand(row, 0)) != expected)
+		if (expected == null || !exact.isExactly(blockId, body.operand(row, 0), expected, classIds.get))
 			throw new InternalError('IR exact cast in ${fn.name} to $expected has no dominating exact-class test of its operand');
 	}
 
@@ -1961,7 +1967,7 @@ class IrInlineEnumChecks {
 
 /**
  * What the check of each function reads of the program (`IrVerifier.prepare`): its tables, each a kind of fact (`SIGNATURES` to
- * `CLOSURE_CASTS`), and the inline enum check, whose context is one fact (`INLINE_ENUMS`). A check reads a table only through
+ * `CLOSURE_CASTS`, `CLASS_IDS`), and the inline enum check, whose context is one fact (`INLINE_ENUMS`). A check reads a table only through
  * `get` and `exists`, recorded as reads of the session's facts when a reader is given (`IrVerifyStage`).
  */
 class IrVerifyProgram {
@@ -1975,6 +1981,7 @@ class IrVerifyProgram {
 	public static inline final PHYSICAL_VALUES = 7;
 	public static inline final CLOSURE_CASTS = 8;
 	public static inline final INLINE_ENUMS = 9;
+	public static inline final CLASS_IDS = 10;
 
 	final checkBodies:Bool;
 
@@ -1993,6 +2000,9 @@ class IrVerifyProgram {
 	final physicalValues:IrVerifyTable<Bool>;
 	final closureCasts:IrVerifyTable<String>;
 
+	/** A class's id where ids are the program's (`IrClassIdState.ofProgram`), else none: what proves an exact cast by id. */
+	final classIds:IrVerifyTable<Int>;
+
 	/** Whether the enum named has tag storage, read through `enums` so that a function's check depends on that enum's entry. */
 	final isTag:String->Bool;
 
@@ -2001,7 +2011,7 @@ class IrVerifyProgram {
 			signatures:IrVerifyTable<{arguments:Array<IrType>, result:IrType, kind:IrFunctionKind}>,
 			objects:IrVerifyTable<IrObject>, interfaces:IrVerifyTable<IrInterface>, enums:IrVerifyTable<IrEnum>,
 			globals:IrVerifyTable<IrType>, scalarFunctions:IrVerifyTable<Bool>, carrierSlots:IrVerifyTable<Bool>,
-			physicalValues:IrVerifyTable<Bool>, closureCasts:IrVerifyTable<String>) {
+			physicalValues:IrVerifyTable<Bool>, closureCasts:IrVerifyTable<String>, classIds:IrVerifyTable<Int>) {
 		this.checkBodies = checkBodies;
 		this.inlineEnums = inlineEnums;
 		this.functions = functions;
@@ -2014,6 +2024,7 @@ class IrVerifyProgram {
 		this.carrierSlots = carrierSlots;
 		this.physicalValues = physicalValues;
 		this.closureCasts = closureCasts;
+		this.classIds = classIds;
 		isTag = name -> {
 			var declaration = enums.get(name);
 			declaration != null && IrEnumTagStorage.eligible(declaration);
@@ -2031,6 +2042,7 @@ class IrVerifyProgram {
 		carrierSlots.reader = reader;
 		physicalValues.reader = reader;
 		closureCasts.reader = reader;
+		classIds.reader = reader;
 	}
 
 	/**
@@ -2053,6 +2065,7 @@ class IrVerifyProgram {
 			case CARRIER_SLOTS: carrierSlots.answer(key);
 			case PHYSICAL_VALUES: physicalValues.answer(key);
 			case CLOSURE_CASTS: closureCasts.answer(key);
+			case CLASS_IDS: classIds.answer(key);
 			case _: enumChecks == null ? null : enumChecks.context;
 		};
 	}
@@ -2063,7 +2076,7 @@ class IrVerifyProgram {
 			IrEnumTagStorage.verifyFunction(fn, isTag);
 			IrVerifier.verifyFunction(fn, signatures, objects, interfaces, enums, globals, scalarFunctions,
 				carrierSlots,
-				physicalValues, closureCasts);
+				physicalValues, closureCasts, classIds);
 			if (checkBodies) {
 				var layout = fn.encodedBody().layoutDifference();
 				if (layout != null)
