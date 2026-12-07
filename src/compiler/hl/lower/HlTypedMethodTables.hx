@@ -7,8 +7,8 @@ import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.verify.IrVerifier;
 
 /**
- * The typed method tables of the classes a typed dispatcher (`IrTypedDispatch`) reaches, interface or class: class-owned private
- * entries, found by the receiver's class in constant time; source methods and interface views retain their semantic ABI.
+ * The typed method tables of the classes a typed interface dispatcher (`IrTypedDispatch`) reaches: class-owned private entries,
+ * found by the receiver's class in constant time; source methods and interface views retain their semantic ABI.
  */
 @:nullSafety(Strict)
 class HlTypedMethodTables {

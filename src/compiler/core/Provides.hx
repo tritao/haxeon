@@ -21,6 +21,7 @@ enum abstract ProviderOperation(String) to String {
 	var KeyPath = "keypath";
 	var TypedDispatchEntry = "typed-dispatch-entry";
 	var InterfaceCall = "interface-call";
+	var ClassCall = "class-call";
 	var InlineEnumHelper = "inline-enum-helper";
 	var InterfaceBox = "interface-box";
 	var InterfaceUnbox = "interface-unbox";

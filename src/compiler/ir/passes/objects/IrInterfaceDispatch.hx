@@ -30,10 +30,17 @@ import compiler.ir.model.Ir;
  * is called by the method's name (`METHOD`): an object of another module, which a reloaded program was handed, has a class of its
  * own, unknown to this program's ids and types; a receiver without the method throws. The entry is a provider of its interface: it is
  * made again when the implementing classes, their ids or their methods change, and its callers do not change with it.
+ *
+ * A class call that more than one function answers and that carries a value (a struct, or an enum, which may be inline) calls the
+ * class's entry the same way, `$class-call:C:m`, over the classes that extend C: its arms call the implementations directly, so the
+ * scalar call ABI carries the values by lanes through it, where a method table would take them as heap objects. Every entry checks
+ * its receiver first, as the method call it replaces did.
  */
 @:nullSafety(Strict)
 class IrInterfaceDispatch {
 	public static inline final PREFIX = "$interface-call:";
+
+	public static inline final CLASS_PREFIX = "$class-call:";
 
 	/** The runtime's method of an object by name, bound to it, or null (`__interface_method`, native/runtime/reflection.c). */
 	public static inline final METHOD = "__interface_method";
@@ -51,6 +58,10 @@ class IrInterfaceDispatch {
 	public static function entryName(interfaceName:String, method:String):String
 		return PREFIX + interfaceName.length + ":" + interfaceName + ":" + method;
 
+	/** The dispatch entry of `method` on class `className` and the classes that extend it, counted as `entryName` is. */
+	public static function classEntryName(className:String, method:String):String
+		return CLASS_PREFIX + className.length + ":" + className + ":" + method;
+
 	/**
 	 * The most classes an entry calls for call sites to splice it (its inline hint) in a build that is not live: the site then tests the
 	 * class and calls the method, a direct call an engine inlines on its own terms. An entry with more stays one shared function.
@@ -58,7 +69,7 @@ class IrInterfaceDispatch {
 	public static inline final SPLICED_TARGETS = 4;
 
 	public static function isEntry(name:String):Bool
-		return StringTools.startsWith(name, PREFIX);
+		return StringTools.startsWith(name, PREFIX) || StringTools.startsWith(name, CLASS_PREFIX);
 
 	/** Whether `name` is an entry, also under the name of an ABI a later pass gave it (`IrTypedDispatch.originalEntryName`). */
 	public static function isEntryOrAbi(name:String):Bool
@@ -90,27 +101,35 @@ class IrInterfaceDispatch {
 		return made >= 0 && body.opcode(made) == IrOpcode.SafeCast && isForeignMethod(body, body.operand(made, 0));
 	}
 
-	/** The interface and method a call of `name` makes when `name` is an entry (also under an ABI's name), else null. */
-	public static function interfaceCallOf(name:String):Null<{interfaceName:String, method:String}> {
+	/**
+	 * The receiver type (an interface's `Virtual` or a class's `Obj`) and the method of the call an entry `name` stands for (also
+	 * under an ABI's name), else null.
+	 */
+	public static function callOf(name:String):Null<{receiver:IrType, method:String}> {
 		var original = IrTypedDispatch.originalEntryName(name);
-		return isEntry(original) ? parse(original) : null;
+		if (!isEntry(original))
+			return null;
+		var parsed = parse(original);
+		return {receiver: parsed.isClass ? Obj(parsed.owner) : Virtual(parsed.owner), method: parsed.method};
 	}
 
-	/** The interface and method of the entry `name` (`entryName`). */
-	static function parse(name:String):{interfaceName:String, method:String} {
-		var rest = name.substr(PREFIX.length),
+	/** The interface or class, the method, and which of the two it is, of the entry `name` (`entryName`, `classEntryName`). */
+	static function parse(name:String):{owner:String, method:String, isClass:Bool} {
+		var isClass = StringTools.startsWith(name, CLASS_PREFIX),
+			rest = name.substr(isClass ? CLASS_PREFIX.length : PREFIX.length),
 			colon = rest.indexOf(":"),
 			length = colon < 0 ? null : Std.parseInt(rest.substr(0, colon));
 		if (length == null || rest.length < colon + 1 + length + 1 || rest.charAt(colon + 1 + length) != ":")
 			throw new InternalError('Invalid interface dispatch entry "$name"');
-		return {interfaceName: rest.substr(colon + 1, length), method: rest.substr(colon + 2 + length)};
+		return {owner: rest.substr(colon + 1, length), method: rest.substr(colon + 2 + length), isClass: isClass};
 	}
 
 	/**
-	 * Every interface call of `body` (a `MethodCall` on a `Virtual` receiver) as a call of its dispatch entry: the operands stay, the
-	 * receiver first. Whether any row changes; the rows change in place only when `edit`.
+	 * Every interface call of `body` (a `MethodCall` on a `Virtual` receiver), and every class call `dispatched` takes, as a call of
+	 * its dispatch entry: the operands stay, the receiver first. Whether any row changes; the rows change in place only when `edit`.
 	 */
-	public static function rewriteBody(body:IrBody, edit:Bool):Bool {
+	public static function rewriteBody(body:IrBody, edit:Bool,
+			dispatched:(body:IrBody, row:Int, owner:String) -> Bool):Bool {
 		var changed = false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
@@ -122,6 +141,11 @@ class IrInterfaceDispatch {
 							if (edit)
 								body.setOperation(row, IrOpcode.Call,
 									IrSymbol.of(entryName(interfaceName, body.symbol(row).name)).id);
+						case Obj(owner) if (dispatched(body, row, owner)):
+							changed = true;
+							if (edit)
+								body.setOperation(row, IrOpcode.Call,
+									IrSymbol.of(classEntryName(owner, body.symbol(row).name)).id);
 						default:
 					}
 				row = body.nextRow(row);
@@ -215,21 +239,19 @@ class IrInterfaceDispatch {
 			var plan = kept == null ? null : kept.plans.get(name);
 			if (plan == null || !plan.holds(byInterface, declarations, byName, byFunction, classIds)) {
 				var parsed = parse(name),
-					declaration = byInterface.get(parsed.interfaceName),
-					contract = declaration == null ? null : findInterfaceMethod(declaration, parsed.method,
-						byInterface);
-				if (contract == null)
-					throw new InternalError('Interface dispatch entry "$name" names no interface method');
-				var signature = {
-					arguments: [Virtual(parsed.interfaceName)].concat(contract.arguments),
-					result: contract.result
-				},
-					targets = targetsOf(parsed.interfaceName, parsed.method, signature, declarations, byName,
+					signature = contractOf(parsed.owner, parsed.method, parsed.isClass, declarations, byInterface,
+						byName,
+						byFunction);
+				if (signature == null)
+					throw new InternalError('Dispatch entry "$name" names no method');
+				var known:{arguments:Array<IrType>, result:IrType} = signature,
+					targets = parsed.isClass ? classTargetsOf(parsed.owner, parsed.method, known, declarations, byName,
+						byFunction, classIds) : targetsOf(parsed.owner, parsed.method, known, declarations, byName,
 						byFunction,
 						classIds),
-					named = namedObjects(signature, targets);
-				plan = new IrInterfaceDispatchPlan(parsed.interfaceName, parsed.method, signature, targets, named,
-					[for (object in named) kindOf(byName, object)], planText(signature, targets, named, byName));
+					named = namedObjects(known, targets);
+				plan = new IrInterfaceDispatchPlan(parsed.owner, parsed.method, parsed.isClass, known, targets, named,
+					[for (object in named) kindOf(byName, object)], planText(known, targets, named, byName));
 				if (kept != null)
 					kept.plans.set(name, plan);
 			}
@@ -238,8 +260,8 @@ class IrInterfaceDispatch {
 			plans.set(name, foreignObjects ? "foreign " + current.text : current.text);
 			var made = helpers.make(name, reader -> {
 				reader.read(DISPATCH, name);
-				return entryOf(name, current.interfaceName, current.method, current.signature, current.targets, byName,
-					foreignObjects, spliced, idsProveClasses);
+				return entryOf(name, current.owner, current.method, current.isClass, current.signature, current.targets,
+					byName, foreignObjects, spliced, idsProveClasses);
 			});
 			var position = positions.get(name);
 			if (position == null)
@@ -258,6 +280,60 @@ class IrInterfaceDispatch {
 	static function kindOf(byName:Map<String, IrObject>, object:String):Int {
 		var found = byName.get(object);
 		return found == null ? 0 : found.isValue ? 1 : 2;
+	}
+
+	/**
+	 * The signature of the entry of `method` on `owner`, its receiver first: the interface's contract, or the function a class runs
+	 * for it, as its callers type the call; null when there is none.
+	 */
+	static function contractOf(owner:String, method:String, isClass:Bool, declarations:IrProgramIndex,
+			byInterface:Map<String, IrInterface>, byName:Map<String, IrObject>,
+			byFunction:IrFunctionIndex):Null<{
+				arguments:Array<IrType>,
+				result:IrType
+			}> {
+		if (isClass) {
+			var functionName = byName.exists(owner) ? declarations.findMethod(owner, method) : null,
+				found = functionName == null ? null : byFunction.get(functionName);
+			return found == null ? null : {
+				arguments: [Obj(owner)].concat([for (index in 1...found.arguments.length) found.arguments[index].type]),
+				result: found.result
+			};
+		}
+		var declaration = byInterface.get(owner),
+			contract = declaration == null ? null : findInterfaceMethod(declaration, method, byInterface);
+		return contract == null ? null : {
+			arguments: [Virtual(owner)].concat(contract.arguments),
+			result: contract.result
+		};
+	}
+
+	/**
+	 * The classes a class entry takes, in the order of their ids: `className` and each class that extends it, that has an id and
+	 * runs a kept method `method` that takes the entry's arguments.
+	 */
+	static function classTargetsOf(className:String, method:String, signature:{arguments:Array<IrType>, result:IrType},
+			declarations:IrProgramIndex, byName:Map<String, IrObject>, byFunction:IrFunctionIndex,
+			classIds:Map<String, Int>):Array<DispatchTarget> {
+		var targets:Array<DispatchTarget> = [];
+		for (candidate in compiler.ir.analysis.IrMethodResolution.of(declarations).subtreeOf(className)) {
+			var object = byName.get(candidate), id = classIds.get(candidate);
+			if (object == null || object.isValue || id == null)
+				continue;
+			var functionName = declarations.findMethod(candidate, method),
+				implementation = functionName == null ? null : byFunction.get(functionName);
+			if (implementation != null && implementation.arguments.length == signature.arguments.length) {
+				var known:Int = id, found:IrFunction = implementation;
+				targets.push({
+					object: candidate,
+					id: known,
+					valueName: null,
+					implementation: found
+				});
+			}
+		}
+		targets.sort((left, right) -> left.id - right.id);
+		return targets;
 	}
 
 	/**
@@ -296,7 +372,7 @@ class IrInterfaceDispatch {
 	 * The entry `name`: the binary search on the receiver's class id over `targets`, an exact arm at each leaf; a receiver none takes is
 	 * called by name with `foreignObjects` (`generate`), else invalid.
 	 */
-	static function entryOf(name:String, interfaceName:String, method:String,
+	static function entryOf(name:String, owner:String, method:String, isClass:Bool,
 			signature:{arguments:Array<IrType>, result:IrType}, targets:Array<DispatchTarget>,
 			byName:Map<String, IrObject>, foreignObjects:Bool, spliced:Bool, idsProveClasses:Bool):IrFunction {
 		var builder = new IrBuilder(),
@@ -304,6 +380,8 @@ class IrInterfaceDispatch {
 			arguments = [for (index in 1...signature.arguments.length) builder.argument('argument$index',
 				signature.arguments[index])],
 			invalid = builder.createBlock();
+		// A null receiver fails as the method call did, before its class id is read.
+		builder.call(compiler.ir.names.IrReceiverCheck.NAME, [receiver], Void);
 		var classId = targets.length > 1 ? builder.classId(receiver) : null;
 		function search(low:Int, high:Int):Void {
 			if (high - low == 1) {
@@ -316,8 +394,7 @@ class IrInterfaceDispatch {
 					builder.branch(builder.call(IrExactTypeFacts.TEST, [receiver, builder.typeValue(type)], Bool),
 						matched, invalid);
 				builder.select(matched);
-				callTarget(builder, interfaceName, method, signature, arguments, target,
-					builder.exactCast(receiver, type), byName);
+				callTarget(builder, signature, arguments, target, builder.exactCast(receiver, type), byName);
 				return;
 			}
 			var middle = (low + high) >> 1,
@@ -349,19 +426,18 @@ class IrInterfaceDispatch {
 			builder.returnValue(builder.callClosure(contract, arguments, signature.result));
 			builder.select(missing);
 		}
-		builder.throwValue(builder.toDyn(builder.constString('Invalid receiver for $interfaceName.$method')));
-		return builder.finish(name, signature.result, Provider(TypeKey.of(Virtual(interfaceName)),
-			ProviderOperations.detailed(ProviderOperation.InterfaceCall, name)), null,
-			spliced && targets.length <= SPLICED_TARGETS);
+		builder.throwValue(builder.toDyn(builder.constString('Invalid receiver for $owner.$method')));
+		return builder.finish(name, signature.result, Provider(TypeKey.of(signature.arguments[0]),
+			ProviderOperations.detailed(isClass ? ProviderOperation.ClassCall : ProviderOperation.InterfaceCall, name)),
+			null, spliced && targets.length <= SPLICED_TARGETS);
 	}
 
 	/**
 	 * The arm of `target`: its implementation called with the receiver as its class (or its box's value), the arguments and the result
 	 * converted between the contract's carriers and the implementation's (a generic contract's `T` is a Dynamic, an implementation's an Int).
 	 */
-	static function callTarget(builder:IrBuilder, interfaceName:String, method:String,
-			signature:{arguments:Array<IrType>, result:IrType}, arguments:Array<IrValue>, target:DispatchTarget,
-			concrete:IrValue, byName:Map<String, IrObject>):Void {
+	static function callTarget(builder:IrBuilder, signature:{arguments:Array<IrType>, result:IrType},
+			arguments:Array<IrValue>, target:DispatchTarget, concrete:IrValue, byName:Map<String, IrObject>):Void {
 		var implementation = target.implementation,
 			valueName = target.valueName,
 			receiver = valueName == null ? concrete : builder.fieldGet(concrete, IrValueInterfaceBoxes.PAYLOAD,
@@ -443,8 +519,11 @@ class IrInterfaceDispatch {
  * changes none of it neither plans the entry nor prints its text again.
  */
 class IrInterfaceDispatchPlan {
-	public final interfaceName:String;
+	/** The interface, or with `isClass` the class, whose method the entry calls. */
+	public final owner:String;
+
 	public final method:String;
+	public final isClass:Bool;
 	public final signature:{arguments:Array<IrType>, result:IrType};
 	public final targets:Array<DispatchTarget>;
 	public final named:Array<String>;
@@ -454,10 +533,11 @@ class IrInterfaceDispatchPlan {
 	/** The build that last asked for the entry. */
 	public var build = 0;
 
-	public function new(interfaceName:String, method:String, signature:{arguments:Array<IrType>, result:IrType},
+	public function new(owner:String, method:String, isClass:Bool, signature:{arguments:Array<IrType>, result:IrType},
 			targets:Array<DispatchTarget>, named:Array<String>, kinds:Array<Int>, text:String) {
-		this.interfaceName = interfaceName;
+		this.owner = owner;
 		this.method = method;
+		this.isClass = isClass;
 		this.signature = signature;
 		this.targets = targets;
 		this.named = named;
@@ -467,34 +547,45 @@ class IrInterfaceDispatchPlan {
 
 	/**
 	 * Whether this build's declarations make the same plan: the same contract, the same targets (class, id, method and its
-	 * signature) as `IrInterfaceDispatch.targetsOf` would find them, and the same kind of each object named.
+	 * signature) as `IrInterfaceDispatch.targetsOf` or `classTargetsOf` would find them, and the same kind of each object named.
 	 */
 	public function holds(byInterface:Map<String, IrInterface>, declarations:IrProgramIndex,
 			byName:Map<String, IrObject>,
 			byFunction:IrFunctionIndex, classIds:Map<String, Int>):Bool {
-		var declaration = byInterface.get(interfaceName),
-			contract = declaration == null ? null : @:privateAccess IrInterfaceDispatch.findInterfaceMethod(declaration,
-				method,
-				byInterface);
-		if (contract == null || !sameTypes(contract.arguments, signature.arguments, 1)
-			|| !IrTypeIdentity.same(contract.result, signature.result))
-			return false;
+		if (isClass) {
+			var functionName = byName.exists(owner) ? declarations.findMethod(owner, method) : null,
+				found = functionName == null ? null : byFunction.get(functionName);
+			if (found == null || found.arguments.length != signature.arguments.length
+				|| !IrTypeIdentity.same(found.result, signature.result))
+				return false;
+			for (index in 1...found.arguments.length)
+				if (!IrTypeIdentity.same(found.arguments[index].type, signature.arguments[index]))
+					return false;
+		} else {
+			var declaration = byInterface.get(owner),
+				contract = declaration == null
+					? null : @:privateAccess IrInterfaceDispatch.findInterfaceMethod(declaration,
+					method, byInterface);
+			if (contract == null || !sameTypes(contract.arguments, signature.arguments, 1)
+				|| !IrTypeIdentity.same(contract.result, signature.result))
+				return false;
+		}
 		var matched = 0;
-		for (candidate in declarations.implementorsOf(interfaceName)) {
+		function check(candidate:IrObject):Bool {
 			var id = classIds.get(candidate.name);
 			if (candidate.isValue || id == null)
-				continue;
+				return true;
 			var target:Null<DispatchTarget> = null;
 			for (kept in targets)
 				if (kept.object == candidate.name)
 					target = kept;
 			// A target's value name is its class name's own part, so a class it was is checked by that name.
-			var owner = target == null
+			var className = target == null
 				? (StringTools.startsWith(candidate.name, IrValueInterfaceBoxes.BOX_PREFIX) ? null : candidate.name)
 				: target.valueName ?? target.object;
-			if (owner == null)
+			if (className == null)
 				return false;
-			var functionName = byName.exists(owner) ? declarations.findMethod(owner, method) : null,
+			var functionName = byName.exists(className) ? declarations.findMethod(className, method) : null,
 				implementation = functionName == null ? null : byFunction.get(functionName),
 				takes = implementation != null && implementation.arguments.length == signature.arguments.length;
 			if (takes != (target != null))
@@ -506,7 +597,18 @@ class IrInterfaceDispatchPlan {
 					return false;
 				matched++;
 			}
+			return true;
 		}
+		if (isClass) {
+			for (name in compiler.ir.analysis.IrMethodResolution.of(declarations).subtreeOf(owner)) {
+				var candidate = byName.get(name);
+				if (candidate != null && !check(candidate))
+					return false;
+			}
+		} else
+			for (candidate in declarations.implementorsOf(owner))
+				if (!check(candidate))
+					return false;
 		if (matched != targets.length)
 			return false;
 		for (index in 0...named.length)
@@ -552,28 +654,69 @@ typedef DispatchTarget = {
 	final implementation:IrFunction;
 }
 
-/** `IrInterfaceDispatch.rewriteBody` per function (`IrFunctionPass`): the rewrite reads nothing but the body. */
+/**
+ * `IrInterfaceDispatch.rewriteBody` per function (`IrFunctionPass`). Beside the body, a class call's rewrite reads whether the objects
+ * its types name are values (`VALUE`) and whether more than one function answers its method (`DISPATCHED`).
+ */
 @:nullSafety(Strict)
 class IrInterfaceCalls extends IrFunctionPass {
-	final builder:Null<IrBodyBuilder>;
+	/** The fact of an object's name: 1 when it is a value object. */
+	static inline final VALUE = 0;
 
-	public function new(?builder:IrBodyBuilder)
+	/** The fact of `class\u0001method`: 1 when the class is a reference class that runs a function for it and its subclasses differ. */
+	static inline final DISPATCHED = 1;
+
+	final builder:Null<IrBodyBuilder>;
+	final objects:Map<String, IrObject>;
+	final resolution:compiler.ir.analysis.IrMethodResolution;
+
+	public function new(declarations:IrProgramIndex, ?builder:IrBodyBuilder) {
 		this.builder = builder;
+		objects = declarations.objectsByName();
+		resolution = compiler.ir.analysis.IrMethodResolution.of(declarations);
+	}
 
 	override public function summarize(fn:IrFunction):Int
 		return 0;
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {}
 
-	override public function fact(kind:Int, key:String):Int
-		return 0;
+	override public function fact(kind:Int, key:String):Int {
+		if (kind == VALUE) {
+			var object = objects.get(key);
+			return object != null && object.isValue ? 1 : 0;
+		}
+		var separator = key.indexOf("\u0001"),
+			owner = key.substr(0, separator),
+			method = key.substr(separator + 1),
+			object = objects.get(owner);
+		return object != null && !object.isValue && resolution.find(owner, method) != null
+			&& resolution.uniqueImplementation(owner, method) == null ? 1 : 0;
+	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
+		// A value the call carries, or an enum, which the inline enum storage decided after this may keep inline.
+		function carries(type:IrType):Bool
+			return switch type {
+				case Obj(name): reader.read(VALUE, name) == 1;
+				case Enum(_): true;
+				case Nullable(inner): carries(inner);
+				default: false;
+			};
+		function dispatched(body:IrBody, row:Int, owner:String):Bool {
+			if (reader.read(VALUE, owner) == 1)
+				return false;
+			var found = carries(body.valueType(body.output(row)));
+			for (index in 1...body.operandCount(row))
+				if (!found && carries(body.valueType(body.operand(row, index))))
+					found = true;
+			return found && reader.read(DISPATCHED, owner + "\u0001" + body.symbol(row).name) == 1;
+		}
 		var source = fn.encodedBody();
-		if (!IrInterfaceDispatch.rewriteBody(source, false))
+		if (!IrInterfaceDispatch.rewriteBody(source, false, dispatched))
 			return fn;
 		var body = source.forEditing(builder);
-		IrInterfaceDispatch.rewriteBody(body, true);
+		IrInterfaceDispatch.rewriteBody(body, true, dispatched);
 		return IrFunction.ofOwnedBody(body);
 	}
 

@@ -2,7 +2,6 @@ package compiler.ir.pipeline;
 
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.passes.objects.IrTypedDispatch.IrTypedInterfaceCalls;
-import compiler.ir.passes.objects.IrTypedClassCalls;
 import compiler.ir.passes.enums.IrEnumTagLowering.IrEnumTagLoweringPass;
 import compiler.ir.passes.enums.IrEnumTagLowering.IrTagEscapesPass;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
@@ -90,8 +89,8 @@ class IrPipeline {
 		IrFunctionStages.stage("typed-interface-calls", typedInterfaceCalls).when(hasInterfaces),
 		new IrAssemblyStage("typed-interface-dispatch", typedInterfaceDispatch).when(hasInterfaces),
 		new IrAssemblyStage("class-ids", classIds).when(hasObjects),
-		IrFunctionStages.stage("interface-calls", interfaceCalls).when(hasInterfaces),
-		new IrAssemblyStage("interface-dispatch", interfaceDispatch).when(hasInterfaces),
+		IrFunctionStages.stage("interface-calls", interfaceCalls).when(hasObjects),
+		new IrAssemblyStage("interface-dispatch", interfaceDispatch).when(hasObjects),
 		IrFunctionStages.stage("checked-dynamic-casts", checkedDynamicCasts).when(hasObjects).checksPrune(),
 		IrFunctionStages.stage(IrClassTypeTests.STAGE, classTypeTests, classIdNative).when(numbersClasses),
 		IrFunctionStages.stage("exported-functions", exportedFunctions).when(exportsFunctions),
@@ -125,7 +124,6 @@ class IrPipeline {
 		IrFunctionStages.programStage("value-phi-scalarization", valuePhiScalarizationBodies).when(wasmValueLanes),
 		IrFunctionStages.programStage("value-constructors", valueConstructors).when(wasmWithoutLanes),
 		IrFunctionStages.programStage("value-phi-scalarization", valuePhiScalarizationBodies).when(wasmWithoutLanes),
-		IrFunctionStages.programStage(IrTypedClassCalls.STAGE, typedClassCalls).when(hashLink),
 		IrFunctionStages.programStage("value-constructors", valueConstructors).when(hashLink),
 		IrFunctionStages.programStage("scalar-argument-joins", valuePhiScalarizationBodies).when(hashLink),
 		IrFunctionStages.programStage("scalar-arguments", scalarArguments).when(hashLink),
@@ -432,7 +430,7 @@ class IrPipeline {
 	}
 
 	static function interfaceCalls(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
-		return new IrInterfaceCalls(context.passScratch.bodyBuilder);
+		return new IrInterfaceCalls(IrProgramIndex.ofAssembly(assembly), context.passScratch.bodyBuilder);
 
 	/** The dispatch entries the interface calls name, from the classes and the ids the `class-ids` stage gave them. */
 	static function interfaceDispatch(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
@@ -696,9 +694,6 @@ class IrPipeline {
 		return new IrScalarArguments(program, true, context.passScratch, context.stageMemos);
 
 	/** HashLink's scalar argument and result ABI. */
-	static function typedClassCalls(program:IrProgram, context:IrPipelineContext):IrFunctionPass
-		return new IrTypedClassCalls(program, context.passScratch.bodyBuilder, context.stageMemos);
-
 	static function scalarArguments(program:IrProgram, context:IrPipelineContext):IrFunctionPass
 		return new IrScalarArguments(program, false, context.passScratch, context.stageMemos);
 

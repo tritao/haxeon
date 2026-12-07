@@ -239,3 +239,11 @@ in the HashLink type metadata.
    was a closure over an inline enum.) The canonical IR codec carries the class ids
    (version 28), which a backend reads now. Across the interface programs of the parity corpus the modules are smaller: Wasm32 4.097 to 4.065
    MB, Wasm GC 2.134 to 2.131 MB.
+4. **Class calls that carry a value take the same entries.** A method call on a class receiver whose signature carries a value type or an
+   enum (`Nullable` of either included), where the classes under the receiver's class differ (no unique implementation), is a call of
+   `$class-call:<len>:C:m`: the same search over the class ids of `C`'s subtree (`IrMethodResolution.subtreeOf`), each leaf calling its class's
+   implementation directly, so a value the call carries never meets a method table or a Dynamic boundary. This replaces the typed class
+   dispatchers (`IrTypedClassCalls`, deleted) and their separate stage. Every entry, interface or class, starts with the receiver check
+   (`IrReceiverCheck`), which a backend drops where the receiver is proven non-null: `ClassId` assumes an object, and a null interface
+   receiver used to crash in the entry. The live path passes the receiver to `__interface_method` as it is (an object is a `Dyn` argument
+   without a conversion), so looking a method up by name lets no value escape to Dynamic.

@@ -297,8 +297,7 @@ private class Walker {
 						case IrOpcode.CNativeCall:
 							found(row, IrAllocationReport.Unknown, "C native " + body.symbol(row).name);
 						case IrOpcode.Call
-							if (compiler.ir.passes.objects.IrInterfaceDispatch.interfaceCallOf(body.symbol(row).name)
-							== null):
+							if (compiler.ir.passes.objects.IrInterfaceDispatch.callOf(body.symbol(row).name) == null):
 							var functionName = body.symbol(row).name;
 							if (byName.exists(functionName))
 								reach(functionName);
@@ -308,13 +307,12 @@ private class Walker {
 									found(row, native.kind, native.what);
 							}
 						case IrOpcode.Call | IrOpcode.MethodCall:
-							// An interface dispatch entry stands for the interface call it was made from: its arms are the
-							// implementors, and its slow path runs only for another module's objects.
-							var call =
-								compiler.ir.passes.objects.IrInterfaceDispatch.interfaceCallOf(body.symbol(row).name),
+							// A dispatch entry stands for the interface or class call it was made from: its arms are the
+							// implementations, and its slow path runs only for another module's objects.
+							var call = compiler.ir.passes.objects.IrInterfaceDispatch.callOf(body.symbol(row).name),
 								methodName = call == null ? body.symbol(row).name : call.method,
 								targets = implementations(call == null
-									? body.valueType(body.operand(row, 0)) : Virtual(call.interfaceName),
+									? body.valueType(body.operand(row, 0)) : call.receiver,
 									methodName);
 							if (targets == null)
 								found(row, IrAllocationReport.Dynamic,

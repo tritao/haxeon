@@ -32,11 +32,7 @@ typedef IrTypedDispatchRequest = {
 	final result:IrType;
 }
 
-/**
- * Closed-world typed entry points for calls that carry a value object: through an interface, a specialized generic contract, or
- * on HashLink a class whose subclasses answer the method differently (`IrTypedClassCalls`). The receiver names the contract:
- * `Virtual(interface)` or `Obj(class)`, whose entries are the class and the classes extending it.
- */
+/** Closed-world typed entry points for value interface calls and specialized generic contracts. */
 @:nullSafety(Strict)
 class IrTypedDispatch {
 	public static inline final PREFIX = "$typed-dispatch:";
@@ -246,15 +242,6 @@ class IrTypedDispatch {
 			}
 			return false;
 		}
-		function extendsClass(object:IrObject, name:String):Bool {
-			var current:Null<IrObject> = object;
-			while (current != null) {
-				if (current.name == name)
-					return true;
-				current = current.base == null ? null : byName.get(current.base);
-			}
-			return false;
-		}
 		function depth(object:IrObject):Int {
 			var count = 0, current:Null<IrObject> = object;
 			while (current != null) {
@@ -308,12 +295,8 @@ class IrTypedDispatch {
 				throw new InternalError('Invalid typed dispatch "$name"');
 			var contract = parts.contract,
 				method = parts.method,
-				receiverType = signature.arguments[0],
-				receiverClass = switch receiverType {
-					case Obj(owner) if (owner == contract): true;
-					default: false;
-				};
-			if (!receiverClass && !IrVerifier.sameType(receiverType, Virtual(contract)))
+				receiverType = signature.arguments[0];
+			if (!IrVerifier.sameType(receiverType, Virtual(contract)))
 				throw new InternalError('Invalid typed dispatch receiver for "$name"');
 			var existing = byFunction.get(name);
 			if (existing != null) {
@@ -324,13 +307,8 @@ class IrTypedDispatch {
 					if (!IrVerifier.sameType(existing.arguments[index].type, signature.arguments[index]))
 						throw new InternalError('Conflicting typed dispatch "$name"');
 			}
-			var candidates = [
-				for (object in objects)
-					if (!object.isValue
-					&& (receiverClass ? extendsClass(object, contract) : implementsInterface(object,
-					contract)))
-					object
-			];
+			var candidates =
+				[for (object in objects) if (!object.isValue && implementsInterface(object, contract)) object];
 			candidates.sort((a, b) -> {
 				var order = depth(b) - depth(a);
 				return order == 0 ? Reflect.compare(a.name, b.name) : order;

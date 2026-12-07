@@ -808,7 +808,7 @@ class IrInlineEnumUses {
 						uses.events.push(body.valueTypeId(body.output(row)));
 					case IrOpcode.MethodCall:
 						// An enum has no method table. A value a class or interface call carries goes by value: typed interface
-						// dispatch, and on HashLink a class's typed dispatcher where its subclasses differ (`IrTypedClassCalls`).
+						// dispatch, or a class's dispatch entry where its subclasses differ (`IrInterfaceDispatch`).
 						uses.use(VALUE, body.valueTypeId(body.operand(row, 0)), 4);
 					case IrOpcode.InstanceClosure:
 						switch body.valueType(body.operand(row, 0)) {
