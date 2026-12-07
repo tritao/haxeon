@@ -355,6 +355,7 @@ class TestCatalog {
 		"LintRedundantArgumentNameMain",
 		"LintFixNonAsciiMain",
 		"LintFunctionLambdaMain",
+		"LintResizeToEmptyMain",
 		"LintUnboundLocalMain",
 		"LintModuleNamespaceMain",
 		"LintThrowNonExceptionMain",

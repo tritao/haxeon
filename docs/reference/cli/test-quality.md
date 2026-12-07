@@ -67,6 +67,11 @@ It reports a call argument written `name: name`, which `name:` says (rule
 `redundant-argument-name`), and `--fix` shortens it. An object literal's
 `{name: name}` and an argument that passes anything else are left alone.
 
+It reports `values.resize(0)` (rule `resize-to-empty`), and `--fix` writes it
+`values.truncate(0)`: `truncate` shortens any array, and `resize` is for growing one,
+so an array is emptied one way whatever its element type. A `resize` to any other
+length may grow the array and is left alone.
+
 It reports a lambda written `function(...)` that an arrow can write (rule
 `function-lambda`), so a lambda has one form, and `--fix` writes it as one:
 `function(x) return x + 1` becomes `x -> x + 1`. A lambda with a return type

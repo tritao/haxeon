@@ -45,7 +45,9 @@ calls, the tests 58.
    ordinary argument error.
 
 4. **`truncate(length)` shortens any array.** It keeps the first `length` elements; an array already that short is left
-   as it is, so it never makes an element. `resize(0)` on an element type with no natural default becomes `truncate(0)`.
+   as it is, so it never makes an element. `resize(0)` on an element type with no natural default becomes `truncate(0)`,
+   and so does every other: `haxeon lint` reports `resize(0)` (rule `resize-to-empty`) and `--fix` rewrites it, so an array
+   is emptied one way whatever its element type.
    `IrColumn`, the compiler's integer column, has the same `truncate`, so code that empties columns and arrays together
    reads the same.
 

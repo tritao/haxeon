@@ -8,6 +8,7 @@ import compiler.modules.ModulePath;
 import compiler.service.FunctionLambdas;
 import compiler.service.ImportOrder;
 import compiler.service.RedundantArgumentNames;
+import compiler.service.ResizeToEmpty;
 import compiler.service.SourceEdits;
 import compiler.service.UnusedImports;
 import compiler.service.UnusedImports.ImportTarget;
@@ -23,8 +24,9 @@ import sys.io.File;
 /**
  * `haxeon lint [--fix] [--only RULE] [--manifest FILE]... FILE...` reports unused imports (rule `unused-imports`), runs of
  * imports out of order (rule `import-order`, see ImportOrder), call arguments written `name: name`, which `name:` says (rule
- * `redundant-argument-name`, see RedundantArgumentNames), and lambdas written `function(...)` that an arrow can write (rule
- * `function-lambda`, see FunctionLambdas); `--only` checks one rule. All four read syntax only, though `--fix` hands the lambdas
+ * `redundant-argument-name`, see RedundantArgumentNames), lambdas written `function(...)` that an arrow can write (rule
+ * `function-lambda`, see FunctionLambdas), and `resize(0)`, which `truncate(0)` says (rule `resize-to-empty`, see
+ * ResizeToEmpty); `--only` checks one rule. All five read syntax only, though `--fix` hands the lambdas
  * whose syntax cannot show an arrow means the same to the typed tool, which converts those whose types show it does. A file turns a
  * syntax rule off for itself with `// @lint:off RULE` (`rulesOff`). The opt-in rules
  * `unbound-local`, `module-namespace`, `throw-non-exception`, `integer-text`, `unreachable` and `missing-import` (TypedLint) need the
@@ -51,8 +53,8 @@ class LintCommand {
 
 	/** The rules `--only` selects; the typed ones run only when it names them. */
 	static final RULES =
-		"unused-imports, import-order, redundant-argument-name, function-lambda, unbound-local, module-namespace, throw-non-exception, "
-		+ "integer-text, unreachable, missing-import";
+		"unused-imports, import-order, redundant-argument-name, function-lambda, resize-to-empty, unbound-local, module-namespace, "
+		+ "throw-non-exception, integer-text, unreachable, missing-import";
 
 	/**
 	 * Lints the files `arguments` names. `typedRules` runs a typed rule on the expanded files and returns its status: the
@@ -65,10 +67,7 @@ class LintCommand {
 			manifests:Array<String> = [],
 			paths:Array<String> = [],
 			index = 0,
-			checkUnused = true,
-			checkOrder = true,
-			checkArguments = true,
-			checkLambdas = true,
+			only:Null<String> = null,
 			typedRule:Null<String> = null,
 			pinWire:Null<String> = null;
 		while (index < arguments.length) {
@@ -83,28 +82,12 @@ class LintCommand {
 				if (index >= arguments.length)
 					throw new InternalError('Option "--only" requires a rule: $RULES');
 				switch arguments[index++] {
-					case "unused-imports":
-						checkOrder = false;
-						checkArguments = false;
-						checkLambdas = false;
-					case "import-order":
-						checkUnused = false;
-						checkArguments = false;
-						checkLambdas = false;
-					case "redundant-argument-name":
-						checkUnused = false;
-						checkOrder = false;
-						checkLambdas = false;
-					case "function-lambda":
-						checkUnused = false;
-						checkOrder = false;
-						checkArguments = false;
+					case rule = "unused-imports" | "import-order" | "redundant-argument-name" | "function-lambda"
+						| "resize-to-empty":
+						only = rule;
 					case rule = "unbound-local" | "module-namespace" | "throw-non-exception" | "integer-text"
 						| "unreachable" | "missing-import":
-						checkUnused = false;
-						checkOrder = false;
-						checkArguments = false;
-						checkLambdas = false;
+						only = rule;
 						typedRule = rule;
 					case other: throw new InternalError('Unknown lint rule "$other" (known: $RULES)');
 				}
@@ -120,9 +103,13 @@ class LintCommand {
 		}
 		if (paths.length == 0)
 			throw new InternalError("haxeon lint requires at least one file");
+		var checkUnused = only == null || only == "unused-imports",
+			checkOrder = only == null || only == "import-order",
+			checkArguments = only == null || only == "redundant-argument-name",
+			checkLambdas = only == null || only == "function-lambda",
+			checkResize = only == null || only == "resize-to-empty";
 		if (pinWire != null) {
-			if (!fix || paths.length != 1 || !checkUnused || !checkOrder || !checkArguments || !checkLambdas
-				|| manifests.length != 0)
+			if (!fix || paths.length != 1 || only != null || manifests.length != 0)
 				throw new InternalError("Usage: haxeon lint --fix --pin-wire TYPE FILE");
 			pinWireIds(SourceFiles.requireFile(paths[0]), pinWire);
 			return 0;
@@ -165,15 +152,20 @@ class LintCommand {
 				&& tokens != null ? RedundantArgumentNames.find(compiler.syntax.TokenTable.ofTokens(tokens)) : [];
 			var lambdas = checkLambdas && !off.exists("function-lambda")
 				? (try FunctionLambdas.find(path, source) catch (_:Dynamic)[]) : [];
-			if (unused.length == 0 && unordered.length == 0 && redundant.length == 0 && lambdas.length == 0)
+			var emptied = checkResize && !off.exists("resize-to-empty")
+				? (try ResizeToEmpty.find(path, source) catch (_:Dynamic)[]) : [];
+			if (unused.length == 0 && unordered.length == 0 && redundant.length == 0 && lambdas.length == 0
+				&& emptied.length == 0)
 				continue;
-			found += unused.length + unordered.length + redundant.length + lambdas.length;
+			found += unused.length + unordered.length + redundant.length + lambdas.length + emptied.length;
 			for (item in unused)
 				Sys.println('$path:${file.lineAt(item.start)}: unused import ${item.path}');
 			for (block in unordered)
 				Sys.println('$path:${file.lineAt(block.start)}: imports not in order');
 			for (item in redundant)
 				Sys.println('$path:${file.lineAt(item.start)}: argument "${item.name}: ${item.name}" is "${item.name}:"');
+			for (call in emptied)
+				Sys.println('$path:${file.lineAt(call.start)}: "resize(0)" empties the array; it is written "truncate(0)"');
 			for (lambda in lambdas)
 				Sys.println('$path:${file.lineAt(lambda.start)}: lambda "function(...)" is written "(...) -> ..."'
 					+ (lambda.proven ? ""
@@ -186,6 +178,8 @@ class LintCommand {
 					edits.replace(item.removeStart, item.removeEnd, "");
 				for (item in unused)
 					edits.removeStatement(item.start, item.end);
+				for (call in emptied)
+					edits.replace(call.start, call.end, "truncate");
 				for (lambda in lambdas)
 					if (lambda.proven)
 						FunctionLambdas.convert(edits, lambda);
