@@ -151,6 +151,15 @@ while IFS=$'\t' read -r case_name _; do
 		haxeon_compile_logged_async "$parity_output_dir/wasm-parity-logs/$target-$case_name.log" \
 			--target="$target" --output="$output" --entry="$case_name" --root=tests/programs "tests/programs/$case_name.hx"
 	done
+	# A program that throws or catches also runs in the runtime-neutral profile, whose exceptions travel through pending
+	# globals and early returns instead of Wasm exception handling.
+	if grep -qwE 'try|throw' "tests/programs/$case_name.hx"; then
+		output="$parity_output_dir/wasm-parity-neutral-$case_name.wasm"
+		rm -f "$output"
+		haxeon_compile_logged_async "$parity_output_dir/wasm-parity-logs/neutral-$case_name.log" \
+			--target=wasm32 --wasm-runtime-neutral --output="$output" --entry="$case_name" --root=tests/programs \
+			"tests/programs/$case_name.hx"
+	fi
 done < "$root_dir/tests/programs/expected-exits.tsv"
 
 # Run declared conformance and struct array places with inlining both enabled and disabled.
@@ -606,9 +615,11 @@ async function run(name, target) {
   }
   const module = new WebAssembly.Module(fs.readFileSync(file));
   const imports = WebAssembly.Module.imports(module);
+  // The runtime-neutral profile meters execution through the host; parity gives it fuel without limit.
+  const host = target === "neutral" ? {...haxeonHost, fuel_charge: () => 1} : haxeonHost;
   const missing = imports.filter(entry => entry.module === "std" ? !(entry.name in std)
     : entry.module === "haxeon_runtime" ? !(entry.name in runtime)
-    : entry.module === "haxeon_host" ? !(entry.name in haxeonHost) : true);
+    : entry.module === "haxeon_host" ? !(entry.name in host) : true);
   if (missing.length !== 0)
     return {failure: `imports ${missing.map(entry => `${entry.module}.${entry.name}`).join(", ")}`};
   if (target === "wasm-gc") {
@@ -620,7 +631,7 @@ async function run(name, target) {
     if (WebAssembly.Module.customSections(module, "haxeon.gc.roots").length !== 0)
       return {failure: "GC module contains custom root metadata"};
   }
-  const instance = await WebAssembly.instantiate(module, {haxeon_runtime: runtime, haxeon_host: haxeonHost, std});
+  const instance = await WebAssembly.instantiate(module, {haxeon_runtime: runtime, haxeon_host: host, std});
   try {
     return {exit: instance.exports.main()};
   } catch (error) {
@@ -629,13 +640,16 @@ async function run(name, target) {
     // An uncaught Haxe exception ends the program with status 1, as on HL.
     if (error instanceof WebAssembly.Exception)
       return {exit: 1};
+    // The runtime-neutral profile has no Wasm exceptions: an exception nothing handles traps at the exported boundary.
+    if (target === "neutral" && error instanceof WebAssembly.RuntimeError && /unreachable/.test(error.message))
+      return {exit: 1};
     return {failure: `trap: ${error.message}`};
   }
 }
 
 (async () => {
   const failures = [];
-  let skipped = 0;
+  let skipped = 0, neutralRuns = 0;
   for (const {name, expected} of cases) {
     const mode = modes.get(name);
     const results = {};
@@ -671,6 +685,14 @@ async function run(name, target) {
     for (const target of ["wasm32", "wasm-gc"])
       if (results[target].failure !== undefined)
         failures.push(`${name} (${target}): ${results[target].failure}`);
+    if (fs.existsSync(path.join(outputDir, "wasm-parity-logs", `neutral-${name}.log`))) {
+      const neutral = await run(name, "neutral");
+      if (neutral.failure === undefined && neutral.exit !== expected)
+        neutral.failure = `expected ${expected}, got ${neutral.exit}`;
+      if (neutral.failure !== undefined)
+        failures.push(`${name} (wasm32 runtime-neutral): ${neutral.failure}`);
+      neutralRuns++;
+    }
   }
   for (const inline of [0, 1]) {
     for (const name of inlineCases)
@@ -1272,7 +1294,7 @@ async function run(name, target) {
     failures.push("nested-value (wasm32 stress GC): inline view allocation lost live value copies");
   if (failures.length !== 0)
     throw new Error(`Wasm parity failures:\n  ${failures.join("\n  ")}`);
-  console.log(`PASS: ${cases.length - skipped} Haxe fixtures checked across Wasm32, Wasm GC and HL (${skipped} skipped)`);
+  console.log(`PASS: ${cases.length - skipped} Haxe fixtures checked across Wasm32, Wasm GC and HL (${skipped} skipped), ${neutralRuns} of them also in the runtime-neutral profile`);
 })().catch(error => {
   console.error(error.message ?? error);
   process.exitCode = 1;

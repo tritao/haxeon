@@ -4,6 +4,7 @@ import compiler.backend.wasm.WasmFunctionBuilder;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModuleSupport;
+import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
@@ -34,6 +35,7 @@ class WasmLinearLaneStorage {
 			var prefix:Array<WasmInstruction> = [];
 			for (i in 0...native.arguments.length) switch native.arguments[i] {
 				case Array(_): prefix = prefix.concat(WasmLinearValueArrays.resolveForward(i)).concat(requireArray(i,
+					fn.type,
 					failure));
 				default:
 			}
@@ -42,8 +44,12 @@ class WasmLinearLaneStorage {
 		}
 	}
 
-	static function requireArray(index:Int, failure:WasmLinearFailure):Array<WasmInstruction> {
-		var b = new WasmFunctionBuilder("require-lane", {parameters: [], results: []});
+	/**
+	 * Checks that argument `index` is a value array, as code that starts a function of `type`: a failure that returns, in a
+	 * runtime-neutral module, returns that function's results.
+	 */
+	static function requireArray(index:Int, type:WasmFunctionType, failure:WasmLinearFailure):Array<WasmInstruction> {
+		var b = new WasmFunctionBuilder("require-lane", type);
 		b.emitAll([LocalGet(index), I32Eqz, If(null)]);
 		failure.emit(b);
 		b.emitAll([
