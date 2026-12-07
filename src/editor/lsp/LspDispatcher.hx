@@ -80,7 +80,11 @@ class LspDispatcher {
 				|| method == "workspace/didChangeWorkspaceFolders";
 		// A request on what the running background pass analyses waits for it (it runs on the same worker) instead of cancelling it
 		// and typing the same closure again (`LspProtocol.joinsBackgroundAnalysis`); an edit always cancels it.
-		if (resumeDiagnostics && (changesDocument || !foregroundRequest || !protocol.joinsBackgroundAnalysis(message)))
+		// So does a didOpen of a file's text as it is on disk (`LspProtocol.opensUnchangedDocument`): an editor reopening its last
+		// session's files at startup, while the pass warms their configuration.
+		var cancels = changesDocument ? !protocol.opensUnchangedDocument(message) : !foregroundRequest
+			|| !protocol.joinsBackgroundAnalysis(message);
+		if (resumeDiagnostics && cancels)
 			protocol.cancelPendingDiagnostics();
 		if (!enqueue({
 			message: message,

@@ -112,6 +112,12 @@ class LspProtocol {
 
 	/** The entries `warmConfiguration` queued, which a request waits for instead of cancelling. */
 	final warmTargets:Map<String, Bool> = [];
+
+	/**
+		The configurations whose entries were warmed, by id: those of the documents opened. Nothing is warmed while no document is
+		open, so an idle server holds no typed closure.
+	**/
+	final warmedConfigurations:Map<String, Bool> = [];
 	var deferDiagnostics = false;
 	var analysisGeneration = 0;
 	var completionSnippets = false;
@@ -278,14 +284,46 @@ class LspProtocol {
 		their closure finds it typed. Called when the server initializes and when the configuration changes.
 	**/
 	function warmConfiguration():Void {
+		if (!deferDiagnostics || !warmedConfigurations.keys().hasNext())
+			return;
+		warmedConfigurations.clear();
+		var configuration = project.configurationFor("", activeConfigurationId);
+		if (configuration != null)
+			warmEntries(configuration);
+	}
+
+	/** Warms the configuration of a document being opened, once per configuration (`warmConfiguration`). */
+	function warmDocumentConfiguration(path:String):Void {
 		if (!deferDiagnostics)
 			return;
-		var configuration = project.configurationFor("", activeConfigurationId);
-		if (configuration == null)
-			return;
+		var configuration = project.configurationFor(path, activeConfigurationId);
+		if (configuration != null && !warmedConfigurations.exists(configuration.id))
+			warmEntries(configuration);
+	}
+
+	function warmEntries(configuration:editor.lsp.ProjectWorkspace.HaxeProjectConfiguration):Void {
+		warmedConfigurations.set(configuration.id, true);
 		for (entry in configuration.entries) {
 			pendingDiagnosticTargets.set(entry, true);
 			warmTargets.set(entry, true);
+		}
+	}
+
+	/**
+		Whether `message` opens a document with the text its file has on disk, as an editor reopening its last session does: the
+		sources the background pass types are the same, so it is not an edit, and does not cancel the pass.
+	**/
+	public function opensUnchangedDocument(message:String):Bool {
+		try {
+			var request:Dynamic = Json.parse(message);
+			if (Reflect.field(request, "method") != "textDocument/didOpen")
+				return false;
+			var textDocument:Dynamic = Reflect.field(Reflect.field(request, "params"), "textDocument"),
+				path = FileUri.toPath(Reflect.field(textDocument, "uri"));
+			return sys.FileSystem.exists(path)
+				&& compiler.core.FileVersion.readSource(path) == Reflect.field(textDocument, "text");
+		} catch (_:Dynamic) {
+			return false;
 		}
 	}
 
@@ -348,7 +386,6 @@ class LspProtocol {
 			configure(project.configurations[0]);
 		else if (project.implicitConfiguration != null)
 			configure(project.implicitConfiguration);
-		warmConfiguration();
 		var result = [response(id, initializeResult())];
 		for (message in project.errors)
 			result.push(notification("window/showMessage", {type: 1, message: 'Haxe project configuration: $message'}));
@@ -489,6 +526,8 @@ class LspProtocol {
 			project.includeDocument(document.path, document.source, service, path -> documents.forPath(path) != null);
 		var generation = ++analysisGeneration;
 		var path = activateConfiguration(document.path);
+		if (opening)
+			warmDocumentConfiguration(document.path);
 		service.update(path, document.source, document.path);
 		var changedModule = ModulePath.fromFile(path),
 			targets = service.compiler.dependentModules(changedModule);
