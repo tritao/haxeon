@@ -1,21 +1,22 @@
 package compiler.backend.wasm;
-import compiler.core.Maps;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrBodyCursor;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.IrValueId;
 
 import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.WasmValueLayout;
 import compiler.core.InternalError;
+import compiler.core.Maps;
 import compiler.ir.analysis.IrReachability;
 import compiler.ir.model.Ir;
+import compiler.ir.model.IrBody;
+import compiler.ir.model.IrBodyBuilder;
+import compiler.ir.model.IrBodyCursor;
+import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
+import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.model.IrTypeTools;
+import compiler.ir.model.IrValueId;
 import compiler.ir.verify.IrVerifier;
 
 /** Source signature retained while a direct function uses scalar Wasm parameters and results. */
@@ -820,7 +821,10 @@ class WasmScalarAbi {
 		var result = new IrProgram(program.entryPoint), builder = new IrBodyBuilder();
 		result.natives = program.natives;
 		result.cNatives = program.cNatives;
-		result.functions = [for (fn in program.functions) rewriteFunction(fn, builder)];
+		result.functions = [for (fn in program.functions) {
+			var direct = directClones.get(fn.name);
+			direct == null ? rewriteFunction(fn, builder) : forwarder(fn, direct, builder);
+		}];
 		for (fn in program.functions) {
 			var direct = directClones.get(fn.name);
 			if (direct != null)
@@ -852,6 +856,19 @@ class WasmScalarAbi {
 		}
 		var body = source.thaw(builder);
 		rewriteBody(body, isolated);
+		return IrFunction.ofOwnedBody(body);
+	}
+
+	/**
+	 * The source ABI entry of `fn`, whose direct calls all go to its scalar clone `clone`: a call of the clone, so the body
+	 * exists once. Closures and patch publication keep the entry (`retainOriginals`).
+	 */
+	function forwarder(fn:IrFunction, clone:String, builder:IrBodyBuilder):IrFunction {
+		var forward = new IrBuilder(),
+			arguments = [for (argument in fn.arguments) forward.argument(argument.name, argument.type)];
+		forward.returnValue(forward.call(clone, arguments, fn.result));
+		var body = forward.finish(fn.name, fn.result, fn.kind, null, false, fn.retention).encodedBody().thaw(builder);
+		rewriteBody(body, isolatedValues(body));
 		return IrFunction.ofOwnedBody(body);
 	}
 
