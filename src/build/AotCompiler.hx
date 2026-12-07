@@ -76,15 +76,15 @@ class AotCompiler {
 	 * default the SDK's `sources`) and the SDK's standard library, else null: when it is missing, has no stamp, or is stale.
 	 */
 	public static function current(home:String, ?compilerSource:String, ?digests:ContentDigestCache):Null<String> {
-		var digest = new LazyDigest(home, compilerSource, digests);
-		return digest.matchingDigest(executable(home), stamp(home)) != null ? executable(home) : null;
+		var digest = new SourcesDigest(home, compilerSource, digests);
+		return digest.matching(executable(home), stamp(home)) != null ? executable(home) : null;
 	}
 
 	/** The program `name` beside the VM (`shipped`) when it was built from those sources, else null. */
 	public static function currentShipped(home:String, name:String, ?compilerSource:String,
 			?digests:ContentDigestCache):Null<String> {
-		var digest = new LazyDigest(home, compilerSource, digests), path = shipped(home, name);
-		return digest.matchingDigest(path, stampOf(path)) != null ? path : null;
+		var digest = new SourcesDigest(home, compilerSource, digests), path = shipped(home, name);
+		return digest.matching(path, stampOf(path)) != null ? path : null;
 	}
 
 	/**
@@ -93,17 +93,21 @@ class AotCompiler {
 	 * null. A stale executable is said once (`staleNotice`) when `announceStale` is on.
 	 */
 	public static function program(home:String, ?compilerSource:String,
-			?digests:ContentDigestCache):Null<CompilerProgram> {
-		var digest = new LazyDigest(home, compilerSource, digests),
+			?digests:ContentDigestCache):Null<CompilerProgram>
+		return programOf(new SourcesDigest(home, compilerSource, digests));
+
+	/** As `program`, with the sources' digest a caller already holds for its build. */
+	public static function programOf(digest:SourcesDigest):Null<CompilerProgram> {
+		var home = digest.home,
 			native = executable(home),
-			nativeDigest = digest.matchingDigest(native, stamp(home));
+			nativeDigest = digest.matching(native, stamp(home));
 		if (nativeDigest != null)
 			return {command: [native], native: true, sourceDigest: nativeDigest};
 		if (announceStale && !staleAnnounced && FileSystem.exists(native)) {
 			staleAnnounced = true;
 			BuildOutput.error(staleNotice());
 		}
-		var code = bytecode(home), bytecodeDigest = digest.matchingDigest(code, stampOf(code));
+		var code = bytecode(home), bytecodeDigest = digest.matching(code, stampOf(code));
 		return bytecodeDigest != null ? {
 			command: [HashLinkPath.executable(home), code],
 			native: false,
@@ -126,38 +130,54 @@ class AotCompiler {
 	public static function sourcesDigest(home:String, compilerSource:String, ?digests:ContentDigestCache):String {
 		if (digests == null)
 			digests = new ContentDigestCache();
+		// Each line names a root or a file, which is followed by its digest; the files are listed first, so their digests are
+		// taken side by side (`ContentDigestCache.prefetch`).
+		var lines:Array<String> = [],
+			paths:Array<Null<String>> = [],
+			roots = CompilerSources.roots(compilerSource).concat([HaxeonSdk.stdlib(home)]);
+		for (index in 0...roots.length) {
+			lines.push('root $index');
+			paths.push(null);
+			listTree(roots[index], "", lines, paths);
+		}
+		digests.prefetch([for (path in paths) if (path != null) path]);
 		var text = new StringBuf();
 		text.add('format $FORMAT\n');
-		var roots = CompilerSources.roots(compilerSource).concat([HaxeonSdk.stdlib(home)]);
-		for (index in 0...roots.length) {
-			text.add('root $index\n');
-			digestTree(roots[index], "", text, digests);
+		for (index in 0...lines.length) {
+			var path = paths[index];
+			text.add(path == null ? lines[index] + "\n" : '${lines[index]} ${digests.file(path)}\n');
 		}
 		return TextDigest.sha256(text.toString());
 	}
 
-	static function digestTree(root:String, relative:String, into:StringBuf, digests:ContentDigestCache):Void {
-		var entries = FileSystem.readDirectory(relative == "" ? root : Path.join([root, relative]));
+	static function listTree(root:String, relative:String, lines:Array<String>, paths:Array<Null<String>>):Void {
+		var entries = FileSystem.readDirectory(relative == "" ? root : root + "/" + relative);
 		entries.sort((left, right) -> left < right ? -1 : (left > right ? 1 : 0));
 		for (entry in entries) {
-			var child = relative == "" ? entry : relative + "/" + entry, path = Path.join([root, child]);
+			var child = relative == "" ? entry : relative + "/" + entry, path = root + "/" + child;
 			if (FileSystem.isDirectory(path))
-				digestTree(root, child, into, digests);
-			else
-				into.add('$child ${digests.file(path)}\n');
+				listTree(root, child, lines, paths);
+			else {
+				lines.push(child);
+				paths.push(path);
+			}
 		}
 	}
 }
 
 /**
- * The sources' digest, computed at most once and only when a stamp is there to compare it with; in a release, the one its marker
- * records.
+ * The digest of the compiler's sources and the standard library of SDK `home` (`AotCompiler.sourcesDigest`), taken at most once,
+ * when first asked; in a release, which ships no sources, the one its manifest records. A build takes one and hands it to
+ * everything that asks which compiler it runs (the compile action's identity, `AotCompiler.programOf`), so the trees are
+ * walked once per build.
  */
-private class LazyDigest {
-	final home:String;
+class SourcesDigest {
+	public final home:String;
+
 	final compilerSource:Null<String>;
 	final digests:Null<ContentDigestCache>;
 	var digest:Null<String> = null;
+	var taken = false;
 
 	public function new(home:String, compilerSource:Null<String>, digests:Null<ContentDigestCache>) {
 		this.home = home;
@@ -165,17 +185,24 @@ private class LazyDigest {
 		this.digests = digests;
 	}
 
-	/** The sources' digest when the program exists and its stamp matches. */
-	public function matchingDigest(path:String, stampPath:String):Null<String> {
+	/** The digest, or null in a release whose manifest records none. */
+	public function value():Null<String> {
+		if (!taken) {
+			taken = true;
+			var sources = compilerSource;
+			digest = sources == null ? HaxeonSdk.field(home,
+				HaxeonSdk.COMPILER_SOURCES) : AotCompiler.sourcesDigest(home, sources, digests);
+		}
+		return digest;
+	}
+
+	/** The digest when the program `path` exists and its stamp matches it. */
+	public function matching(path:String, stampPath:String):Null<String> {
 		try {
 			if (!FileSystem.exists(path) || !FileSystem.exists(stampPath))
 				return null;
-			if (digest == null) {
-				var sources = compilerSource;
-				digest = sources == null ? HaxeonSdk.field(home,
-					HaxeonSdk.COMPILER_SOURCES) : AotCompiler.sourcesDigest(home, sources, digests);
-			}
-			return digest != null && StringTools.trim(File.getContent(stampPath)) == digest ? digest : null;
+			var known = value();
+			return known != null && StringTools.trim(File.getContent(stampPath)) == known ? known : null;
 		} catch (_:Dynamic) {
 			return null;
 		}

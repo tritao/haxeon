@@ -27,10 +27,9 @@
 			"why": "As build_instructions, with the digest store emptied first: the build that reads and hashes every input, the pinned Haxe and the compiler's sources among them. A regression guard."
 		},
 		"aot_build_instructions": {
-			"value": 2324018026,
+			"value": 2165897169,
 			"tolerance": 0.03,
-			"why": "Instructions of every process the build starts with haxeon-aot, from perf: startup, which dominates a small project's build, and the compile. Compared only where perf is installed and allowed.",
-			"raise_reason": "measured in one checkout, the baseline's commit (0f23b078b) runs 2.26G and this one 2.29G: about +1% from the runtime and standard library modules every program now loads and the input files a build records again (f1ca1e785), after 93b4e8039 took back the CLI's path normalizing; the rest is the cold build's dependence on the checkout"
+			"why": "Instructions of every process the build starts with haxeon-aot, from perf: startup, which dominates a small project's build, and the compile. Compared only where perf is installed and allowed."
 		},
 		"aot_build_allocated_bytes": {
 			"value": 79234336,
@@ -51,7 +50,7 @@
 			"raise_reason": "the runtime and standard library modules every program loads grew by seven (type descriptors, type tests, dynamic access, Class, Enum, FileObservation): parsed and declared, their bodies typed only when reached (d70101838)"
 		},
 		"aot_build_empty_store_instructions": {
-			"value": 5140604872,
+			"value": 4983129684,
 			"tolerance": 0.03,
 			"why": "As build_instructions, with the digest store emptied first: the build that reads and hashes every input, the pinned Haxe and the compiler's sources among them. A regression guard."
 		}

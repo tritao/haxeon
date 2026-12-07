@@ -12,6 +12,14 @@ class ExecutionAction {
 	public final id:ActionId;
 	public final dependencies:Array<ActionId>;
 	public final inputs:Array<String>;
+
+	/**
+	 * What the action depends on beyond its file inputs, identified by content once by whoever made it, as `name:digest`
+	 * (`compiler-sources:` and the compiler's `build.AotCompiler.SourcesDigest`): fingerprints take them as they are, where a
+	 * file input is hashed, and a directory's every file, on each fingerprint.
+	 */
+	public final contentInputs:Array<String>;
+
 	public final outputs:Array<String>;
 
 	/** Explicit directory outputs; all other declared outputs must be files. */
@@ -51,7 +59,8 @@ class ExecutionAction {
 	public function new(id:ActionId, dependencies:Array<ActionId>, inputs:Array<String>, outputs:Array<String>,
 			description:String, action:ActionKind,
 			fingerprintDependencies:Bool = true, alwaysRun:Bool = false, jobserverClient:Bool = false,
-			?directoryOutputs:Array<String>, shareable:Bool = true, sharedLock:Bool = false) {
+			?directoryOutputs:Array<String>, shareable:Bool = true, sharedLock:Bool = false,
+			?contentInputs:Array<String>) {
 		this.jobserverClient = jobserverClient;
 		this.shareable = shareable;
 		this.sharedLock = sharedLock;
@@ -60,6 +69,8 @@ class ExecutionAction {
 		this.dependencies.sort((left, right) -> Reflect.compare(left.key(), right.key()));
 		this.inputs = inputs.copy();
 		this.inputs.sort(Reflect.compare);
+		this.contentInputs = contentInputs == null ? [] : contentInputs.copy();
+		this.contentInputs.sort(Reflect.compare);
 		this.outputs = outputs.copy();
 		this.outputs.sort(Reflect.compare);
 		this.directoryOutputs = directoryOutputs == null ? [] : directoryOutputs.copy();
@@ -79,7 +90,8 @@ class ExecutionAction {
 			description:String, action:ActionKind, flags:ActionFlags):ExecutionAction
 		return new ExecutionAction(id, dependencies, inputs, outputs, description, action,
 			flags.fingerprintDependencies,
-			flags.alwaysRun, flags.jobserverClient, flags.directoryOutputs, flags.shareable, flags.sharedLock);
+			flags.alwaysRun, flags.jobserverClient, flags.directoryOutputs, flags.shareable, flags.sharedLock,
+			flags.contentInputs);
 
 	public function outputExists(output:String):Bool
 		return sys.FileSystem.exists(output)
@@ -97,6 +109,7 @@ class ActionFlags {
 	public var sharedLock(default, null) = false;
 	public var shareable(default, null) = true;
 	public var directoryOutputs(default, null):Null<Array<String>> = null;
+	public var contentInputs(default, null):Null<Array<String>> = null;
 
 	public function new() {}
 
@@ -127,6 +140,12 @@ class ActionFlags {
 	/** The shared artifact cache does not store or hand out the outputs (`shareable`). */
 	public function local():ActionFlags {
 		shareable = false;
+		return this;
+	}
+
+	/** Inputs identified by content already, as `name:digest` (`contentInputs`). */
+	public function content(inputs:Array<String>):ActionFlags {
+		contentInputs = inputs;
 		return this;
 	}
 

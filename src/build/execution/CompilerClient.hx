@@ -69,7 +69,8 @@ class CompilerClient {
 	 */
 	public static function run(command:String, compilerSource:Null<String>, arguments:Array<String>, home:String,
 			buildRoot:String, projectRoot:String, output:String, target:String,
-			fallback:Void->Int, ?session:build.BuildSession, background:Bool = false):Int {
+			fallback:Void->Int, compilerDigest:build.AotCompiler.SourcesDigest, ?session:build.BuildSession,
+			background:Bool = false):Int {
 		// On Windows the interpreted CLI (scripts/haxeon.cmd) starts a worker but never connects to it, so only the
 		// compiled CLI uses one there.
 		if (ProcessRunner.environmentValue("HAXEON_COMPILER_SERVER") == "0"
@@ -91,8 +92,7 @@ class CompilerClient {
 				var directory = preparedSessionDirectory();
 				// The compiler built ahead of time serves when it is current, else a release's compiler bytecode
 				// (`build.AotCompiler.program`). A profiled worker runs bytecode built here, with the VM's diagnostics port.
-				var prebuilt = profilePort == null ? build.AotCompiler.program(home, compilerSource,
-					session == null ? null : session.digests) : null;
+				var prebuilt = profilePort == null ? build.AotCompiler.programOf(compilerDigest) : null;
 				// Changes to the compiler, runtime sources, or launch environment select a new worker.
 				// Only bytecode is shared between projects. A worker's patch baseline belongs to one output.
 				var version = workerVersion(command, compilerSource, home, buildRoot, profilePort, session,
@@ -328,7 +328,8 @@ class CompilerClient {
 	 */
 	static function lockSessions(directory:String, ?key:String, waitSeconds:Float = 120):Void->Void {
 		#if hl
-		var path = Path.join([directory, key == null ? "sessions.lock" : key + ".lock"]), deadline = Sys.time() + waitSeconds,
+		var path = Path.join([directory, key == null ? "sessions.lock" : key + ".lock"]),
+			deadline = Sys.time() + waitSeconds,
 			failingSince = -1.0;
 		while (true) {
 			// Opening fails for a moment while `removeStaleFiles` deletes this lock file (Windows): retried for up to a second.
@@ -464,10 +465,11 @@ class CompilerClient {
 	 */
 	public static function compile(command:String, compilerSource:Null<String>, arguments:Array<String>, home:String,
 			buildRoot:String,
-			projectRoot:String, output:String, target:String, ?session:build.BuildSession):Int
+			projectRoot:String, output:String, target:String, compilerDigest:build.AotCompiler.SourcesDigest,
+			?session:build.BuildSession):Int
 		return run(command, compilerSource, arguments, home, buildRoot, projectRoot, output, target,
 			() -> runOneShot(command, compilerSource, arguments, home, buildRoot, runtimeLibraryEnvironment(home),
-			() -> interpret(compilerSource, arguments, home)), session);
+			() -> interpret(compilerSource, arguments, home), compilerDigest), compilerDigest, session);
 
 	/** The roots of the compiler's sources, none for a release. */
 	static function compilerRoots(compilerSource:Null<String>):Array<String>
@@ -503,9 +505,9 @@ class CompilerClient {
 	 */
 	public static function runOneShot(command:String, compilerSource:Null<String>, arguments:Array<String>, home:String,
 			buildRoot:String,
-			environment:Map<String, String>, fallback:Void->Int):Int {
+			environment:Map<String, String>, fallback:Void->Int, compilerDigest:build.AotCompiler.SourcesDigest):Int {
 		// The compiler built ahead of time, or a release's bytecode, when it is current, on every platform.
-		var prebuilt = build.AotCompiler.program(home, compilerSource);
+		var prebuilt = build.AotCompiler.programOf(compilerDigest);
 		if (prebuilt != null)
 			return ProcessRunner.run(prebuilt.command[0], prebuilt.command.slice(1).concat(arguments), home,
 				environment);
@@ -637,7 +639,8 @@ class CompilerClient {
 
 	// The runtime's buffers are `realtime_bytes`, not HashLink's raw bytes: the status is written into one it allocates.
 	@:hlNative("haxeon_runtime", "__child_exit_status")
-	static function starterExitStatus(child:hl.Abstract<"realtime_child_process">, out:hl.Abstract<"realtime_bytes">):Bool
+	static function starterExitStatus(child:hl.Abstract<"realtime_child_process">,
+			out:hl.Abstract<"realtime_bytes">):Bool
 		return false;
 
 	@:hlNative("haxeon_runtime", "__bytes_alloc")
@@ -767,7 +770,8 @@ class CompilerClient {
 	 * resident workers that held a build's result for half a minute. The pass stops asking after `RETIRE_SECONDS`, leaving
 	 * the rest to the next build that starts a worker.
 	 */
-	static function retireWorkers(directory:String, version:String, currentKey:String, retireSeconds:Float = RETIRE_SECONDS,
+	static function retireWorkers(directory:String, version:String, currentKey:String,
+			retireSeconds:Float = RETIRE_SECONDS,
 			answerSeconds:Float = 1):Void {
 		var deadline = Sys.time() + retireSeconds;
 		var outputSuffix = currentKey.substr(version.length),
@@ -917,7 +921,8 @@ class CompilerClient {
 				var path = Path.join([directory, entry]);
 				try {
 					if (FileSystem.stat(path).mtime.getTime() < cutoff
-						&& (startLockName.matched(1) == "one-shot" || !FileSystem.exists(Path.withExtension(path, "json"))))
+						&& (startLockName.matched(1) == "one-shot"
+						|| !FileSystem.exists(Path.withExtension(path, "json"))))
 						FileSystem.deleteFile(path);
 				} catch (_:Dynamic) {}
 			}

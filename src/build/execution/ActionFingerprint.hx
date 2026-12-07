@@ -56,6 +56,8 @@ class ActionFingerprint {
 			fields.add('input:$input');
 			appendPath(fields, input, new Map(), buildRoot, digests);
 		}
+		for (content in action.contentInputs)
+			fields.add('content:$content');
 		var orderedDependencies = action.fingerprintDependencies ? dependencies.copy() : [];
 		orderedDependencies.sort(Reflect.compare);
 		for (dependency in orderedDependencies)
@@ -202,6 +204,8 @@ class ActionFingerprint {
 			appendPortablePath(fields, input, "", new Map(), digests);
 			inputIndex++;
 		}
+		for (content in action.contentInputs)
+			fields.push('content:$content');
 		var orderedDependencies = action.fingerprintDependencies ? dependencies.copy() : [];
 		orderedDependencies.sort(Reflect.compare);
 		for (dependency in orderedDependencies)

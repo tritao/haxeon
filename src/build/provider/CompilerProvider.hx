@@ -1,10 +1,12 @@
 package build.provider;
 
 import build.AotCompiler;
+import build.AotCompiler.SourcesDigest;
 import build.HaxeonSdk;
 import build.lowering.LoweringContext;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
+import build.execution.ExecutionAction.ActionFlags;
 import build.execution.ExecutionAction.ActionKind;
 import build.execution.ProcessRunner;
 import build.execution.CompilerClient;
@@ -39,6 +41,9 @@ class CompilerProvider {
 			compilerSource = Sys.getEnv("HAXEON_COMPILER_SOURCE"),
 			compilerSourcePath = compilerSource == null
 				|| compilerSource == "" ? AotCompiler.sources(home) : compilerSource,
+			// Which compiler runs, taken once for this build: the compile action's identity and the client's choice of program.
+			compilerDigest = new SourcesDigest(home, compilerSourcePath,
+				context.session == null ? null : context.session.digests),
 			compilerInputs = CompilerInputs.of(project, context.layout),
 			sourcePaths = compilerInputs.sources,
 			// An Android module runs in the debug host, which patches it: it is always built live, with the baseline the patches
@@ -52,7 +57,8 @@ class CompilerProvider {
 				"--build-mode=" + (live || context.developmentMetadata ? "development" : "release"),
 				"--output=" + output
 			].concat(entry == null ? [] : ["--entry=" + entry]),
-			inputs:Array<String> = [];
+			inputs:Array<String> = [],
+			contentInputs:Array<String> = [];
 		if (context.webHost != null) {
 			arguments.push("--export=haxeon.platform.BrowserHost.tick");
 			var contract = haxe.io.Path.join([context.webHost, "nativekit_haxeon_memory_contract.json"]);
@@ -174,6 +180,7 @@ class CompilerProvider {
 			argumentsWithLauncher = [artifact].concat(arguments);
 			inputs.push(command);
 			inputs.push(artifact);
+			inputs.push(stdlib);
 			environment = CompilerClient.runtimeLibraryEnvironment(home);
 			directory = checkout;
 		} else {
@@ -184,14 +191,16 @@ class CompilerProvider {
 			command = source == null && prebuilt != null ? prebuilt.command[0] : build.HashLinkPath.executable(home);
 			argumentsWithLauncher = arguments;
 			inputs.push(command);
+			// A checkout's compiler is its sources and the standard library, by their digest, which the client also checks the
+			// program built ahead of time against, and what builds the worker from them; a release's is the VM and the
+			// standard library it ships.
 			if (compilerSourcePath != null) {
-				for (root in build.CompilerSources.roots(compilerSourcePath))
-					inputs.push(root);
+				contentInputs.push("compiler-sources:" + compilerDigest.value());
 				inputs.push(build.CompilerSources.builder(compilerSourcePath));
-			}
+			} else
+				inputs.push(stdlib);
 			environment = new Map();
 		}
-		inputs.push(stdlib);
 		for (paths in [compilerInputs.sources, compilerInputs.ffiProjections, compilerInputs.ffiInterfaces])
 			for (path in paths)
 				inputs.push(path);
@@ -205,7 +214,7 @@ class CompilerProvider {
 				File.saveContent(sourceManifest, sourcePaths.join("\n") + "\n");
 				// Only a resident worker can keep what it compiles; with none there is nothing to warm.
 				return CompilerClient.run(command, compilerSourcePath, reported, home, context.environment.buildRoot,
-					project.root, output, target, () -> 0, session, true);
+					project.root, output, target, () -> 0, compilerDigest, session, true);
 			};
 		var invoke = function():Int {
 			var running = context.session;
@@ -216,7 +225,7 @@ class CompilerProvider {
 			return context.selfHosted ? ProcessRunner.run(command, argumentsWithLauncher, directory,
 				environment) : CompilerClient.compile(command, compilerSourcePath, reported, home,
 				context.environment.buildRoot,
-				project.root, output, target, context.session);
+				project.root, output, target, compilerDigest, context.session);
 		};
 		if (aheadOfTime && live)
 			throw new UsageError("A program compiled ahead of time cannot be patched live; build it in development mode");
@@ -239,8 +248,9 @@ class CompilerProvider {
 		}
 		if (android && !context.checkOnly)
 			outputs.push(output + ".hcs");
-		return new ExecutionAction(actionId, dependencies, inputs, outputs,
+		return ExecutionAction.create(actionId, dependencies, inputs, outputs,
 			'Compile Haxe package "${project.rootPackage.name}" -> $output',
-			Compiler(command, argumentsWithLauncher, directory, environment, invoke), false);
+			Compiler(command, argumentsWithLauncher, directory, environment, invoke),
+			new ActionFlags().orderOnly().content(contentInputs));
 	}
 }
