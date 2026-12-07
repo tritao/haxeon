@@ -466,6 +466,13 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		reader.read(CANDIDATES, "");
 		if (!anyCandidate)
 			return fn;
+		// A candidate's body lives on in its clone; the original forwards to it.
+		if (candidates.exists(fn.name)) {
+			reader.read(REWRITE, "");
+			var forwarding = forwarder(body);
+			if (forwarding != null)
+				return forwarding;
+		}
 		if (readCandidateCalls(body, reader))
 			reader.read(REWRITE, "");
 		return rewriteFunction(fn, body);
@@ -667,6 +674,43 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				reader.read(REWRITE, "");
 				IrFunction.ofOwnedBody(cloneOf(name, pinned));
 			});
+	}
+
+	/**
+	 * The candidate `source` as a call of its clone: what a direct caller of it becomes (`applyCalls`), its value arguments read
+	 * field by field and its value result made again, so the candidate's body is in the program once, in the clone, and the
+	 * original keeps only its ABI, for the callers that reach it without naming it (a method table, a closure, `Dynamic`). Null
+	 * when a call of the candidate with its own arguments would not go to its clone (`planCall`), as for a method that may snapshot
+	 * only a fresh receiver: then the original keeps its body. A receiver-preserving clone is made only for the calls that select
+	 * one (`finish`), so an original never forwards to one: that would make one for every such method. Nor does an original with
+	 * a value result: it may return an object that exists already (a field, an argument), where its forwarder would make a new
+	 * one from the clone's result slots on every call that reaches it.
+	 */
+	function forwarder(source:IrBody):Null<IrFunction> {
+		if (isValue(IrTypeIds.type(source.result)))
+			return null;
+		var builder = scratch.bodyBuilder, count = source.argumentCount(), first = source.firstRow(0);
+		builder.reset();
+		var where = first >= 0 ? source.position(first) : IrPosition.generated("scalar-argument");
+		for (index in 0...count) {
+			var argument = source.argument(index), id = IrValueId.of(index);
+			builder.defineValue(id, source.valueName(argument), IrTypeIds.id(source.valueType(argument)));
+			builder.addArgument(id);
+		}
+		var result = IrValueId.of(count);
+		builder.defineValue(result, "result", source.result);
+		builder.beginBlock(0);
+		for (index in 0...count)
+			builder.operandId(IrValueId.of(index));
+		builder.row(IrOpcode.Call, result, IrSymbol.of(source.name).id, where);
+		builder.operandId(result);
+		builder.row(IrOpcode.Return, -1, 0, where);
+		var body = builder.finishAs(source.name, source.kind, source.result, source.inlineHint, source.retention),
+			plans = planCalls(body);
+		if (plans.length != 1 || plans[0].pinned)
+			return null;
+		applyCalls(body, plans);
+		return IrFunction.ofOwnedBody(body);
 	}
 
 	/** `fn`, whose body is `body`, with its direct calls to candidates redirected: `fn` itself when it has none. */
