@@ -16,6 +16,7 @@ compile server, and building a small project from a cold start.
     scripts/perf-guard.py --machine-independent    on a machine other than the baselines' (CI): fail only on the metrics any
                                                    machine measures alike; compare and print instructions and times
     scripts/perf-guard.py --live-owners            also print the live part's live data by owner (a full census: slower)
+    scripts/perf-guard.py --no-cache               measure every part though the cache holds it, and keep what was measured
 
 A baseline never moves up by itself: a metric that got worse within its tolerance is not written, so a series of updates
 cannot ratchet it, and one raised on purpose carries why. A metric written as an improvement drops the raise reason it had.
@@ -89,8 +90,14 @@ store. It runs in two modes, each with metrics of its own, so the result never d
 
 Measures on Linux x86-64 only, where the baseline was taken; elsewhere it says so and passes. A metric beyond its tolerance
 below the baseline passes and asks for the baseline to be updated (--update), so gains are locked in.
+
+Each part's metrics are cached (part_cache_key) by what decides them: the committed tree but for the baselines, the VM's native
+files, the frozen inputs, this script and the machine. So a commit is measured once on a machine: comparing a change with its
+base, or checking again after writing a baseline, measures only what was not measured before. A checkout with uncommitted
+changes, or untracked files where the guard reads sources, is measured every time.
 """
 import functools
+import glob
 import hashlib
 import json
 import os
@@ -129,6 +136,77 @@ def measured_root(out):
     root = os.path.join("/tmp", "haxeon-perf-guard", hashlib.sha256(os.path.realpath(out).encode()).hexdigest()[:16])
     os.makedirs(root, exist_ok=True)
     return root
+
+
+CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "haxeon", "perf-guard")
+# The baselines are what a measurement is compared with, never what it measures: writing one keeps the cache.
+BASELINE_FILES = re.compile(r"tests/perf/[^/]+-baseline\.json")
+
+
+@functools.cache
+def measured_state():
+    """The digest of what decides every part's metrics but the part itself, or the reason there is none (a tuple: digest, reason).
+
+    The tree is the commit's, the baselines left out, and counts only when the checkout holds no uncommitted change but to them and
+    nothing untracked where the guard reads sources (SOURCE_ROOTS, tests/perf): the compiler is built from the files on disk. The VM is
+    its native files as built, which a moved pin leaves stale until it is built again; the programs beside it (`.hl`, haxeon-aot)
+    are built from the tree."""
+    changed = run(["git", "status", "--porcelain", "--untracked-files=no"]).splitlines() + run(
+        ["git", "status", "--porcelain", "--untracked-files=all", "--"] + SOURCE_ROOTS + ["tests/perf"]).splitlines()
+    if any(not BASELINE_FILES.fullmatch(line[3:]) for line in changed):
+        return None, "the checkout has changes not committed"
+    digest = hashlib.sha256()
+    for line in run(["git", "ls-tree", "-r", "HEAD"]).splitlines():
+        if not BASELINE_FILES.fullmatch(line.split("\t", 1)[1]):
+            digest.update(line.encode() + b"\n")
+    for directory in (os.path.join(ROOT, "out", "sdk", "bin"), os.path.join(ROOT, "out", "sdk", "lib")):
+        for path in sorted(glob.glob(os.path.join(directory, "**"), recursive=True)):
+            name = os.path.basename(path)
+            if not os.path.isfile(path) or name.endswith((".hl", ".sources")) or name.startswith("haxeon-aot"):
+                continue
+            digest.update(os.path.relpath(path, ROOT).encode() + b"\0")
+            with open(path, "rb") as source:
+                digest.update(hashlib.sha256(source.read()).digest())
+    for path, field in ((BASELINE, "input_revision"), (LIVE_BASELINE, "ui_input_revision")):
+        with open(path) as source:
+            digest.update(json.load(source)[field].encode() + b"\0")
+    with open(os.path.abspath(__file__), "rb") as source:
+        digest.update(source.read())
+    with open("/proc/cpuinfo") as source:
+        model = next((line for line in source if line.startswith("model name")), "")
+    digest.update(model.encode() + str(os.cpu_count()).encode())
+    digest.update((os.environ.get("HAXEON_COMPILER_HL") or "").encode())
+    return digest.hexdigest(), None
+
+
+def part_cache_key(part):
+    """The file part `part`'s metrics are cached in, or None when the checkout's state cannot name them (measured_state)."""
+    state, _ = measured_state()
+    return None if state is None else os.path.join(CACHE, f"{part}-{state[:32]}.json")
+
+
+def cached_part(part):
+    """The cached result of part `part` (a dict: metrics, reported), or None."""
+    path = part_cache_key(part)
+    if path is None or not os.path.exists(path):
+        return None
+    with open(path) as source:
+        entry = json.load(source)
+    print(f"perf-guard: {part} from the cache, measured {entry['measured_at']} on {entry['commit'][:12]} ({path})")
+    return entry
+
+
+def keep_part(part, metrics, reported=None):
+    """Caches part `part`'s measurement, when the checkout's state names it."""
+    path = part_cache_key(part)
+    if path is None:
+        return
+    os.makedirs(CACHE, exist_ok=True)
+    entry = {"measured_at": time.strftime("%Y-%m-%d %H:%M:%S"), "commit": run(["git", "rev-parse", "HEAD"]).strip(),
+             "metrics": metrics, "reported": reported or {}}
+    with open(path + ".tmp", "w") as target:
+        json.dump(entry, target, indent="\t")
+    os.replace(path + ".tmp", path)
 
 
 def run(command, **kwargs):
@@ -1621,6 +1699,7 @@ def main(arguments):
     quick = "--quick" in arguments
     machine_independent = "--machine-independent" in arguments
     owners = "--live-owners" in arguments
+    use_cache = "--no-cache" not in arguments
     parts = ["self-compile", "incremental", "small-project", "live"]
     raises = {}
     repin = None
@@ -1639,7 +1718,7 @@ def main(arguments):
             if not reason.strip():
                 raise SystemExit("perf-guard: --repin=REV needs a reason: --repin=REV=REASON")
             repin = (revision, reason.strip())
-        elif argument not in ("--update", "--quick", "--machine-independent", "--live-owners"):
+        elif argument not in ("--update", "--quick", "--machine-independent", "--live-owners", "--no-cache"):
             raise SystemExit(__doc__)
     if machine_independent and (update or raises or repin):
         raise SystemExit("perf-guard: --machine-independent measures on a machine other than the baselines'; "
@@ -1661,11 +1740,17 @@ def main(arguments):
     global MEASURED
     MEASURED = measured_root(out)
     hl = hashlink()
+    _, uncached = measured_state()
+    if uncached:
+        print(f"perf-guard: measuring every part: {uncached}")
+    # The live part's owners are printed while it measures, which a cached result has not kept.
+    cached = {part: entry for part in parts if use_cache and not (part == "live" and owners)
+              for entry in [cached_part(part)] if entry is not None}
     built_aot = False
     try:
-        if "incremental" in parts or "small-project" in parts or "live" in parts:
+        if any(part in parts and part not in cached for part in ("incremental", "small-project", "live")):
             built_aot = build_aot(hl, out)
-        return measure_parts(hl, out, parts, update, raises, machine_independent, owners, repin)
+        return measure_parts(hl, out, parts, update, raises, machine_independent, owners, repin, cached)
     finally:
         if built_aot:
             remove_aot(hl)
@@ -1691,9 +1776,22 @@ def move_frozen_inputs(revision, reason):
     return f"frozen inputs moved to {full[:12]}: {reason}"
 
 
-def measure_parts(hl, out, parts, update, raises, machine_independent, owners=False, repin=None):
-    """Measures `parts` and compares them with the baselines (compare); returns the exit status."""
+def measure_parts(hl, out, parts, update, raises, machine_independent, owners=False, repin=None, cached=None):
+    """Measures `parts`, but those `cached` holds, and compares them with the baselines (compare); returns the exit status."""
     failures, improvements, raised, excused, compared = [], [], [], [], {}
+    cached = cached or {}
+
+    def timed(part, measure_part):
+        """Part `part`'s metrics and what it reports beside them: the cache's, else measured, timed and cached."""
+        entry = cached.get(part)
+        if entry is not None:
+            return entry["metrics"], entry["reported"]
+        started = time.monotonic()
+        metrics, reported, keep = measure_part()
+        print(f"perf-guard: {part} part took {time.monotonic() - started:.0f} s")
+        if keep:
+            keep_part(part, metrics, reported)
+        return metrics, reported
 
     def gather(found):
         failures.extend(found[0])
@@ -1701,7 +1799,8 @@ def measure_parts(hl, out, parts, update, raises, machine_independent, owners=Fa
         raised.extend(found[2])
         excused.extend(found[3])
 
-    if any(part in parts for part in ("self-compile", "incremental", "edit-cost")):
+    if any(part in parts and part not in cached for part in ("self-compile", "incremental", "edit-cost")):
+        started = time.monotonic()
         tool = os.environ.get("HAXEON_COMPILER_HL") or run([os.path.join(ROOT, "scripts", "haxeon"), "dev", "tool-path",
                                                             ENTRY]).strip()
         sources = os.path.join(out, "sources.txt")
@@ -1709,9 +1808,15 @@ def measure_parts(hl, out, parts, update, raises, machine_independent, owners=Fa
         frozen = frozen_input(MEASURED)
         compiler = os.path.join(MEASURED, "compiler.hl")
         build_compiler(hl, tool, sources, compiler, ENTRY, os.path.join(out, "build.log"))
+        print(f"perf-guard: built the measured compiler in {time.monotonic() - started:.0f} s")
     if "self-compile" in parts:
-        metrics, skip = measure(hl, compiler, frozen, os.path.join(out, "self-compile.log"))
-        metrics.update(measure_live(hl, compiler, frozen, os.path.join(out, "self-compile-census.log")))
+        def measure_self_compile():
+            metrics, skip = measure(hl, compiler, frozen, os.path.join(out, "self-compile.log"))
+            metrics.update(measure_live(hl, compiler, frozen, os.path.join(out, "self-compile-census.log")))
+            return metrics, {"skip": skip}, skip is None
+
+        metrics, reported = timed("self-compile", measure_self_compile)
+        skip = reported.get("skip")
         cycles = metrics.get("main_thread_cycles")
         print(f"perf-guard: self-compile wall {metrics['wall_seconds']} s"
               + (f", main-thread cycles {cycles / 1e9:.2f}G" if cycles else "") + " (not compared)")
@@ -1719,9 +1824,7 @@ def measure_parts(hl, out, parts, update, raises, machine_independent, owners=Fa
             print(f"perf-guard: instructions skipped: {skip}")
         gather(compare(BASELINE, metrics, update, raises, compared, machine_independent, repin))
     if "incremental" in parts:
-        started = time.monotonic()
-        metrics, reported = measure_incremental(hl, compiler, out, frozen)
-        print(f"perf-guard: incremental builds wall {time.monotonic() - started:.1f} s (not compared)")
+        metrics, reported = timed("incremental", lambda: measure_incremental(hl, compiler, out, frozen) + (True,))
         print("perf-guard: edit wall ahead of time (not compared): "
               + ", ".join(f"{name} {value:.2f} s" for name, value in reported.items()))
         gather(compare(INCREMENTAL_BASELINE, metrics, update, raises, compared, machine_independent, repin))
@@ -1733,9 +1836,11 @@ def measure_parts(hl, out, parts, update, raises, machine_independent, owners=Fa
         print(f"perf-guard: edit-cost builds wall {time.monotonic() - started:.1f} s (not compared)")
         gather(compare(INCREMENTAL_BASELINE, metrics, update, raises, compared, machine_independent, repin))
     if "small-project" in parts:
-        gather(compare(SMALL_PROJECT_BASELINE, measure_small_project(hl, out), update, raises, compared, machine_independent, repin))
+        metrics, _ = timed("small-project", lambda: (measure_small_project(hl, out), {}, True))
+        gather(compare(SMALL_PROJECT_BASELINE, metrics, update, raises, compared, machine_independent, repin))
     if "live" in parts:
-        gather(compare(LIVE_BASELINE, measure_live_edits(out, owners), update, raises, compared, machine_independent, repin))
+        metrics, _ = timed("live", lambda: (measure_live_edits(out, owners), {}, not owners))
+        gather(compare(LIVE_BASELINE, metrics, update, raises, compared, machine_independent, repin))
     summary("primary", PRIMARY, compared)
     summary("regression guards", REGRESSION_GUARDS, compared)
     unmeasured = sorted(set(raises) - {name for _, name in compared})
@@ -1753,6 +1858,9 @@ def measure_parts(hl, out, parts, update, raises, machine_independent, owners=Fa
     if failures:
         print(f"perf-guard: FAILED: {', '.join(failures)} regressed beyond tolerance (docs/DEVELOPMENT.md, Performance guard); "
               "a cost taken on purpose is written with --raise=METRIC=REASON")
+        if cached:
+            print(f"perf-guard: {', '.join(sorted(cached))} came from the cache, which keeps a run's times as measured; "
+                  "scripts/perf-guard.py --no-cache measures again")
         if not owners and any(name.startswith("aot_") and "_server_live_" in name for name in failures):
             print("perf-guard: scripts/perf-guard.py --only=live --live-owners prints what the live data is by owner")
         return 1
