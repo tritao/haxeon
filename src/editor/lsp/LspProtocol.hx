@@ -1333,15 +1333,18 @@ class LspProtocol {
 		foregroundAnalysisFailure = null;
 		lastForegroundAnalysisMs = 0;
 		var path = compilerPath(document);
-		if (service.isCurrent(path) || deferDiagnostics && service.hasCurrentSyntax(path))
+		if (service.isCurrent(path))
 			return;
 		if (failedAnalysesGeneration != analysisGeneration) {
 			failedAnalyses.clear();
 			failedAnalysesGeneration = analysisGeneration;
 		}
+		// A file left with syntax but not types by a failed analysis keeps that failure as the cause of what its answers lack:
+		// the first request said "analysis failed", every later one a silent null.
 		var failed = failedAnalyses.get(path);
-		if (failed != null) {
-			foregroundAnalysisFailure = failed;
+		if (failed != null || deferDiagnostics && service.hasCurrentSyntax(path)) {
+			// A background analysis failed it: its first error is the cause.
+			foregroundAnalysisFailure = failed ?? firstError(path);
 			return;
 		}
 		var started = Sys.time(), repeatable = false;
@@ -1364,6 +1367,15 @@ class LspProtocol {
 		lastForegroundAnalysisMs = (Sys.time() - started) * 1000.0;
 		if (repeatable && foregroundAnalysisFailure != null && failedAnalysesGeneration == analysisGeneration)
 			failedAnalyses.set(path, foregroundAnalysisFailure);
+	}
+
+	function firstError(path:String):Null<String> {
+		var state = service.compiler.modules.get(ModulePath.fromFile(path));
+		if (state != null)
+			for (diagnostic in state.diagnostics)
+				if (diagnostic.severity == compiler.core.Diagnostic.DiagnosticSeverity.Error)
+					return diagnostic.format();
+		return null;
 	}
 
 	public function indexWorkspaceSymbolsChunk(limit:Int):Bool
