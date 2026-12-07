@@ -17,12 +17,12 @@ import std.test.Expect;
 	event.phase = UiEventPhase.Capture;
 	node.invoke(event);
 	if (seen.join(",") != "capture") return Expect.fail("check 2");
-	seen.resize(0);
+	seen.truncate(0);
 	event.phase = UiEventPhase.Target;
 	node.invoke(event);
 	if (seen.join(",") != "target,bubble,target-bubble"
 		|| event.phase != UiEventPhase.Target) return Expect.fail("check 3");
-	seen.resize(0);
+	seen.truncate(0);
 	var descendant = new UiEvent(UiEventKind.Click, target.id);
 	descendant.phase = UiEventPhase.Bubble;
 	node.invoke(descendant);

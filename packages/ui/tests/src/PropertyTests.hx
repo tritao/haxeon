@@ -43,7 +43,7 @@ class PropertyTests {
 			case Unchanged: true;
 			default: false;
 		}) && submissions == 0, "Equality precedes submission");
-		events.resize(0);
+		events.truncate(0);
 		var result = binding.apply(PropertyValue.Int(2));
 		check(switch result {
 			case Pending(edit): edit == ticket;

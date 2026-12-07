@@ -2443,7 +2443,7 @@ class FrameworkSmoke {
 		if (gridSemantics.role != AccessibilityRole.Grid || gridSemantics.rowCount != 1000
 			|| gridSemantics.columnCount != 100 || builtCells.length == 0 || builtCells.length > 64) return 248;
 		gridController.jumpTo(40.0 * 80.0, 500.0 * 24.0);
-		builtCells.resize(0);
+		builtCells.truncate(0);
 		gridRoot = context.submit(virtualGrid, new LayoutFrame(240.0, 160.0));
 		if (builtCells.length == 0 || builtCells.length > 64) return 249;
 		if (builtCells[0] != "499:39") return 250;
@@ -2669,7 +2669,7 @@ class FrameworkSmoke {
 		if (!tree.toggleExpanded("root:0")
 			|| !tree.isExpanded("root:0") || !tree.toggleExpanded("root:0") || tree.isExpanded("root:0")) return 175;
 		tree.scrollTo("root:0");
-		treeBuiltKeys.resize(0);
+		treeBuiltKeys.truncate(0);
 		treeRoot = context.submit(tree, new LayoutFrame(256.0, 120.0));
 		if (treeBuiltKeys.length == 0 || treeBuiltKeys[0] != "root:0" || tree.isExpanded("root:0")) return 172;
 		if (!tree.toggleExpanded("root:0") || !tree.isExpanded("root:0")) return 173;
