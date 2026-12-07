@@ -1,0 +1,97 @@
+# Program units: one mark decides what a warm build keeps (design note)
+
+Status: accepted. Helpers and specializations are built (steps 1 and 2, `ProgramUnits`); structures and the sweep are not.
+
+## Problem
+
+A warm build keeps what earlier builds typed: functions, specializations, helpers, and the structures their units met. Whether the
+program still has each one is answered in four places, by four rules:
+
+- **Shared helpers** stay while a function that stays uses them (`ModuleFunctionEdges.stillCalled`, over helper edges), or while
+  their first requester (`origin`) stays and is not invalidated (`pruneModule`).
+- **Specializations of generic functions** stay while a unit asks for one (`reachedSpecializations`, over the askers' records).
+- **Library bodies** stay while the walk or typed code reaches them (`sweepUnreachedBodies`, a mark over units). It runs only after an
+  edit that can drop a reach.
+- **Structures** stay with the units that met them, which typing estimates before the prune decides (`ModuleStructures.stays`).
+  `programObjects` then corrects that estimate for the units the prune removed.
+
+A warm build is wrong exactly where two of these disagree about one unit. Two such bugs were fixed on 2026-12-07: structures of
+removed specializations stayed, and a helper asked for by another helper was dropped. Each rule is a partial model of the same
+question: *would a fresh build of these sources type this unit?*
+
+## Decision
+
+**Liveness is one mark over units.** The program's units are those reached from its roots along the units' recorded edges. Every
+consumer reads that one set: the prune, the helper and specialization rules, and the structure list. The four rules above are
+deleted.
+
+**Staleness stays per module.** Whether a kept copy is the current one is a separate, local question, and `pruneModule` keeps it:
+- a helper typed again in another module supersedes the old copy;
+- a body typed again supersedes the lambdas of its earlier typing;
+- an invalidated unit goes;
+- the members of a specialized owner the program no longer has go with it.
+
+A unit the mark reaches can still be stale; a stale unit is never kept for being reached.
+
+### The mark
+
+Units are functions, field initializers (`Class.__init.x`), struct constructors, specialized owners and generated helpers, as the
+sweep's mark has them (`unreachedBodies`).
+
+**Roots:**
+- what the walk reaches;
+- the project's declarations;
+- static initializers;
+- the members of current specialized owners;
+- the units the program's set-up asks for outside every unit (`DeclarationReads.programUnits`).
+
+**Edges.** A marked unit marks:
+- what its record read of `Unit` facts: the specializations and helpers its typing asked for, including those asked for while
+  boxing to `Dynamic`;
+- what was made for it: its lambdas, its dispatch entry, and the helpers it first asked for;
+- its physical owner.
+
+Asking for a shared helper records a read of it (`TypingSession.requestHelper`), so the records hold every helper a unit's code
+calls; the mark does not read IR. With the sweep (step 4) it also follows what typed code reaches (`ReachedBodies.reachesOf`, or
+the kept `TypedReaches`) and, for a created class, its members, constructor, instance initializers and bases.
+
+A helper's `origin` then decides only which module holds it, not whether it stays. That leaves HELPER_OWNERSHIP.md's open question
+about origins to ownership alone.
+
+### Cost
+
+`stillCalled` and `reachedSpecializations` run on every build today and walk every module's edges and every asker. The mark
+replaces them. It must cost no more on a build that cannot lose a unit, and nothing on a no-op.
+
+**The session keeps the last mark.** A build marks afresh only when an edit can unmark something:
+- the sweep's triggers: a module left the program, a declaration other than a body changed, the static extensions or the roots
+  changed, or a changed body names less than its last scan found;
+- a unit's record lost a `Unit` read;
+- a unit was removed or invalidated;
+- a specialized owner left the program.
+
+- a function of the last mark typed again no longer made something it made before;
+- a module left the build, or a unit the program's set-up asked for is no longer asked for.
+
+Otherwise the last mark stands, with what the build typed, the records it wrote and the specialized owners it gained marked from:
+adding edges cannot unmark anything. `--check-reuse` marks afresh on every build and compares. The mark is a value of the session
+state, replaced by each build that prunes, so a build that is not taken leaves the last one.
+
+## Steps
+
+1. Built: the mark is the single liveness for helpers and specializations. `pruneModule`, `keepsPrune` and `applyPrune` read it in
+   place of `stillCalled` and `reachedSpecializations`, and the facts' list of askers is gone. Marking afresh on every build cost
+   15% of a no-op, so step 2 came with it.
+2. Built: the session keeps the mark, and a build marks afresh only on the triggers above; the no-op and body edit cost what they
+   did.
+3. Structures: the program's structures are those the marked units met. This replaces `ModuleStructures.stays` and
+   `programObjects`' correction, and typing no longer lists kept units' structures.
+4. Fold the sweep's mark into this one, and delete `stillCalled` (retention's guess before typing, `helpersMadeAgain`, still asks
+   it), the IR part of `HelperEdge.uses`, and the `madeFor` and `origin` rules of `pruneModule` that the mark replaces.
+
+## Checks
+
+- **Each step:** `--check-reuse` re-marks and compares on every build, and the warm-edit tests pass.
+- **Steps 1 and 3:** the edit replay passes.
+- **Steps 2 and 4:** the perf guard passes, with no new baseline.
+- **Catalogue:** one new case per liveness edge, each failing when its edge is left out.

@@ -172,7 +172,7 @@ output again: it asks again for its helpers, owners and enums, brings back its l
 and the same class and method objects go back into the program, so IR generation skips them. A specialization whose typing made
 a key path definition is typed again, as those live outside the outputs. `TypingOutput.mergeInto` no longer marks a shared unit
 merged when the build has no output for it, and `pruneModule` drops a specialization's record with its methods. A specialization's
-record asks for what its methods call only while the program still has it (`reachedSpecializations`), so a generic function's
+record asks for what its methods call only while the program still has it (`ProgramUnits`), so a generic function's
 specialization only a dropped one called goes with it; the specializations a build asks for again before typing
 (`retainedFromPrevious`) follow the same rule, through the records of the units it keeps.
 
@@ -223,7 +223,7 @@ Not built, with the reasons:
 - **The rest of the prune.** `pruneModule` still ran for every module (about 15 ms on a no-op): it also gives every kept generated
   function its owner, which a build needs each time, and its decisions read build-wide sets (what was typed, invalidated, still
   called), so skipping a module needs those as recorded reads first. Built since ("The prune by module", below).
-  `reachedSpecializations` and retention's scan of the unit records (about 3 ms each) and retention's `units` (about 7 ms, every
+  The specialization reach (now `ProgramUnits`) and retention's scan of the unit records (about 3 ms each) and retention's `units` (about 7 ms, every
   kept function by name, which `keepAnonymousUnits` reads) are also whole-program; `units` went with piece 2 (below), and the
   reach with the prune.
 
@@ -381,7 +381,7 @@ byte-identical, 66.11G → 66.10G instructions, its live data at the phase bound
 
 Every build pruned every module of the program (`pruneModule`, about 15 ms of a no-op of the frozen input, over 645 modules and
 12.7k functions), grouped the program's functions by owner for it (2 ms), and found the reached specializations by reading every
-unit fact's record (`reachedSpecializations`, 2 ms over 108k facts, of which 566 records ask for a specialization). Almost every
+unit fact's record (the specialization reach, 2 ms over 108k facts, of which 566 records ask for a specialization). Almost every
 build drops nothing.
 
 Now a module records its last prune with its edges (`ModuleFunctionEdges.keepPrune`): the session's prune count
@@ -406,23 +406,21 @@ instead of grouping every function of the program. On the frozen input's no-op, 
 typing writes to every build); the rest take their prune, reading the 2k generated functions they keep. Taking a prune by reading
 every function of the module instead, with no list kept, made the no-op 1% slower.
 
-The reach follows the edges the records keep: the facts list the units whose record asks for a specialization, kept as records
-are written and undone (`RecordedQueryKind.replaced`), and the reach starts from those (`DeclarationFacts.forEachAsker`) instead of
-every fact. The list is an array, not a set: a unit stops asking rarely, and a set of them took more of the session's live data.
+The reach followed the edges the records keep, from a list of the units whose record asks for a specialization. The program-unit
+mark replaced it (docs/design/PROGRAM_UNITS.md): one mark decides which specializations and shared helpers stay, and the session
+keeps it, so a build that can lose no unit extends the last one from what it typed instead of reading the records.
 
 `--check-reuse` prunes every module afresh beside the build (`freshPrune`, over a copy of the owners and the program's functions
-grouped by owner) and compares what each module keeps and the owners after (`checkPrune`); it checks the askers against every
-record (`checkAskers`). The warm-edit catalogue now rebuilds each program once with nothing changed before its edit, so the edit
+grouped by owner) and compares what each module keeps and the owners after (`checkPrune`). The warm-edit catalogue now rebuilds each program once with nothing changed before its edit, so the edit
 meets the kept prunes, and gained the edits that need each rule: the last caller of a specialization removed in a module other
 than the generic function's (which fails without the reach check), a first caller added, the only call of a specialization and of
 a generic enum method moved between modules, and an interface's variable removed, whose accessor an unchanged class was given
 (which fails without the written records).
 
 The two edge parts that most modules leave empty (the prune's helper edges and retention's entries) are now one shared empty map,
-as the generated helpers already were, which more than pays for the prune's record and the askers in the session's live data.
+as the generated helpers already were, which more than pays for the prune's record in the session's live data.
 
-Not built: `pruneUnusedKeyPathHelpers` still reads every module's key path uses and functions (about 2 ms), and `stillCalled`
-every module's helper edges (under 1 ms).
+Not built: `pruneUnusedKeyPathHelpers` still reads every module's key path uses and functions (about 2 ms).
 
 Lines in `src/`: 73 deleted and 446 added (the check mode's fresh prune and comparisons about 80 of them).
 

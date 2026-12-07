@@ -37,7 +37,7 @@ typedef RetentionEntry = {
 /**
  * What the publication's whole-program questions read of one module's functions, as each function's contribution, kept with the
  * module (`ModuleState.functionEdges`): the shared provider helpers (`Provides.ProviderOperations.sharedAcrossModules`) and their
- * callers, which the prune reads (`stillCalled`), and what retention reads (`retention`). Each part is made the first time it is
+ * callers, which retention's estimate before typing reads (`stillCalled`), and what retention reads (`retention`). Each part is made the first time it is
  * asked for; a function changed or removed since is marked (`changed`) and read again the next time its part is asked for, so a
  * kept function is not read at all, and each part reads a changed function in the build that asks, as reading every body did.
  * A function with nothing to contribute has no entry. A module's copy has its own edges, so a build that is not taken leaves those

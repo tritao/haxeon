@@ -1214,7 +1214,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * made again. A helper is a unit: the last build's is kept while nothing it read changed (`RetainedFromPrevious.helpers`), it
 	 * is asked for from the same code, its declaration is where it was in the same parse of its file (its place is no fact a
 	 * unit reads), and typing it made nothing but the function and the helpers it asked for (`UnitReads.standalone`), which the
-	 * prune keeps with it (`ModuleFunctionEdges.stillCalled`).
+	 * prune keeps with it (`ProgramUnits`).
 	 */
 	public function keptHelper(helper:String, origin:String,
 			span:SourceSpan):Null<compiler.types.TypedAst.TypedFunction> {

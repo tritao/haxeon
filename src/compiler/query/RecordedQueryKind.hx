@@ -87,17 +87,9 @@ class RecordedQueryKind extends QueryKindBase {
 			results.push(null);
 		undoCommits.push(OPEN);
 		undoKeys.push(key);
-		var before = results[key];
-		undoResults.push(before);
+		undoResults.push(results[key]);
 		results[key] = result;
-		replaced(key, before, result);
 	}
-
-	/**
-	 * Called whenever `key`'s result goes from `before` to `after`, by a write or by undoing one: for a subclass that indexes its
-	 * results.
-	 */
-	function replaced(key:Int, before:Null<RecordedResult>, after:Null<RecordedResult>):Void {}
 
 	/** Calls `each` with every key the build in progress wrote (`write`) and the result it had before, in write order. */
 	public function forEachOpenWrite(each:(key:Int, before:Null<RecordedResult>) -> Void):Void {
@@ -120,9 +112,7 @@ class RecordedQueryKind extends QueryKindBase {
 		var index = undoCommits.length;
 		while (index > 0 && undoCommits[index - 1] > commit) {
 			index--;
-			var key = undoKeys[index], before = results[key];
-			results[key] = undoResults[index];
-			replaced(key, before, undoResults[index]);
+			results[undoKeys[index]] = undoResults[index];
 		}
 		if (index == undoCommits.length)
 			return false;

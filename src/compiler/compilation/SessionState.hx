@@ -204,6 +204,9 @@ class SessionState {
 	 */
 	public var programTypeUses:Map<String, compiler.types.typing.ProgramTypeUses> = [];
 
+	/** The program's units as the last build's prune found them (`ProgramUnits`), which the next build extends; null before one. */
+	public var programUnits:Null<ProgramUnits.ProgramUnitsMark> = null;
+
 	/**
 	 * The backend of this session (`BackendSession`): what turns the final IR into the artifact, with the state it keeps between
 	 * builds (the HashLink assembler and lowered functions).
@@ -250,6 +253,7 @@ class SessionState {
 		stageMemos.clear();
 		pipelineSnapshot = null;
 		programTypeUses = [];
+		programUnits = null;
 		reachabilityCache = [];
 	}
 
@@ -312,6 +316,7 @@ class SessionState {
 	 */
 	public function releaseIncrementalRecords():Void {
 		declarationFacts.clear();
+		programUnits = null;
 		purity.clear();
 		for (state in modules) {
 			state.signatureFingerprints = [];
@@ -416,6 +421,7 @@ class SessionState {
 		result.inlineCache = inlineCache.copy();
 		result.pipelineSnapshot = pipelineSnapshot;
 		result.programTypeUses = programTypeUses;
+		result.programUnits = programUnits;
 		result.reachabilityCache = reachabilityCache.copy();
 		result.moduleSetChanges = moduleSetChanges.copy();
 		result.removedModules = removedModules.copy();

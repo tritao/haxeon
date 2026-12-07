@@ -1969,7 +1969,7 @@ class FrontendCompilation {
 		];
 		// The mark is over units: a function, a field's initializer, a struct's constructor, a specialized owner. A live unit
 		// makes live what its record says typing it asked for (the specializations and helpers it used), what its typed code
-		// reaches, the shared helpers it uses (as the prune keeps them, `ModuleFunctionEdges.stillCalled`), and what was
+		// reaches, the shared helpers it uses (as the prune keeps them, `ProgramUnits`), and what was
 		// made for it.
 		var facts = context.state.declarationFacts;
 		var marked:Map<String, Bool> = [], queue:Array<String> = [];
@@ -2111,12 +2111,15 @@ class FrontendCompilation {
 			if (modules.exists(module))
 				modules.get(module).typeVersion++;
 		build.allocationBeforeModulePrune = AllocationMeter.sample();
-		// Shared generated helpers have one origin, but every retained caller needs their dependencies.
-		var typedByName = build.typedByName;
-		var called = ModuleFunctionEdges.stillCalled(modules, names,
-			(_, name) -> typedByName.exists(name),
-			owners, build.semanticAssembly.invalidated, context.state.declarationFacts);
-		var reached = reachedSpecializations(build);
+		// Which shared helpers and specializations stay: those of the program's units.
+		var reached = programUnits(build), called:Map<String, Bool> = [];
+		for (module in names) {
+			var state = modules.get(module);
+			if (state != null)
+				for (name => fn in state.typedFunctions)
+					if (ModuleFunctionEdges.shared(fn) && reached.has(name))
+						called.set(name, true);
+		}
 		var count = ++context.state.prunes;
 		var fresh = context.options.checkReuse ? freshPrune(build, called, reached) : null;
 		var changed = modulesChangedForPrune(build),
@@ -2140,67 +2143,20 @@ class FrontendCompilation {
 		build.allocationAfterPrune = AllocationMeter.sample();
 	}
 
-	/**
-	 * The specializations of generic functions that the build's roots reach, by name: the units of the build's modules it typed or
-	 * keeps ask for them, and so do the specializations they reach. A unit that calls one reads it (`TypingSession.useSharedUnit`),
-	 * so the units' records name them, and the facts list the units whose record asks for any (`DeclarationFacts.forEachAsker`). A
-	 * specialization typed in an earlier build and not again stays only while it is reached: once the last of its callers is typed
-	 * without it, a fresh build would not make it, and the prune sweeps its body and record.
-	 */
-	static function reachedSpecializations(build:FrontendBuild):Map<String, Bool> {
-		var modules = build.context.state.modules,
-			facts = build.context.state.declarationFacts,
-			typedByName = build.typedByName,
-			currentSpecializedOwners = build.currentSpecializedOwners;
-		if (build.context.options.checkReuse)
-			facts.checkAskers();
-		// Whether `unit` was typed earlier and stays only while something reaches it: a generic function's specialization, or a
-		// member of a specialized owner this build no longer has.
-		function reachedOnly(record:compiler.semantic.DeclarationFacts.UnitReads, unit:String):Bool {
-			if (typedByName.exists(unit))
-				return false;
-			// A specialized owner's record (`TypingSession.typeOwnerSpecialization`) asks for what its members do while it is one.
-			if (compiler.semantic.GeneratedNames.isOwnerSpecialization(unit))
-				return !currentSpecializedOwners.exists(unit);
-			var state = modules.get(record.module), fn = state == null ? null : state.typedFunctions.get(unit);
-			return fn != null && fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization
-				&& (fn.physicalOwner == null || !currentSpecializedOwners.exists(fn.physicalOwner));
-		}
-		// Whether `unit` is a source function its module no longer declares: the prune drops it with its record after this, and a
-		// fresh build would not have typed it, so what it asked for is not reached through it.
-		var owners = build.semanticAssembly.owners;
-		function removed(record:compiler.semantic.DeclarationFacts.UnitReads, unit:String):Bool {
-			if (typedByName.exists(unit) || owners.exists(unit))
-				return false;
-			var state = modules.get(record.module), fn = state == null ? null : state.typedFunctions.get(unit);
-			return fn != null && fn.originKind == null;
-		}
-		var reached:Map<String, Bool> = [],
-			pending:Array<compiler.semantic.DeclarationFacts.UnitReads> = [];
-		function reach(record:compiler.semantic.DeclarationFacts.UnitReads):Void {
-			var asked = record.specializations;
-			if (asked != null)
-				for (fact in asked) {
-					var unit = facts.name(fact);
-					if (reached.exists(unit))
-						continue;
-					reached.set(unit, true);
-					// A specialization that stays asks for the ones its own body calls.
-					var kept = facts.unitRecord(fact);
-					if (kept != null && reachedOnly(kept, unit))
-						pending.push(kept);
-				}
-		}
-		var inBuild:Map<String, Bool> = [for (name in build.names) name => true];
-		facts.forEachAsker((id, record) -> {
-			var unit = facts.name(id);
-			if (inBuild.exists(record.module) && !reachedOnly(record, unit) && !removed(record, unit))
-				reach(record);
+	/** The program's units, which the prune keeps (`ProgramUnits`). */
+	static function programUnits(build:FrontendBuild):ProgramUnits.ProgramUnitsMark {
+		var reads = build.reads;
+		return ProgramUnits.of({
+			session: build.context.state,
+			names: build.names,
+			owners: build.semanticAssembly.owners,
+			invalidated: build.semanticAssembly.invalidated,
+			typedByName: build.typedByName,
+			currentSpecializedOwners: build.currentSpecializedOwners,
+			setUp: reads == null ? null : reads.programUnits,
+			reachMayDrop: build.semanticAssembly.wholeReach != null,
+			checkReuse: build.context.options.checkReuse
 		});
-		var next = 0;
-		while (next < pending.length)
-			reach(pending[next++]);
-		return reached;
 	}
 
 	/**
@@ -2223,12 +2179,12 @@ class FrontendCompilation {
 	/**
 	 * Takes the module's last prune as it is (`ModuleFunctionEdges.keptPrune`) when what it read of this build is as it was: none of
 	 * the generated functions it kept (those with an origin, `applyPrune` holds it to that), nor their origins, was typed again or
-	 * invalidated, each specialization among them is still reached, each shared helper among them is still called (one kept only for
-	 * its origin makes the module prune in full), and the specialized owners they are members of are still the program's. The kept
+	 * invalidated, each specialization and shared helper among them is still one of the program's units (`ProgramUnits`; a shared
+	 * helper kept only for its origin makes the module prune in full), and the specialized owners they are members of are still the program's. The kept
 	 * functions get the module as their owner again, as the prune gave them, which every build's owners need.
 	 */
 	static function keepsPrune(build:FrontendBuild, state:ModuleState, count:Int, called:Map<String, Bool>,
-			reached:Map<String, Bool>):Bool {
+			reached:ProgramUnits.ProgramUnitsMark):Bool {
 		var kept = ModuleFunctionEdges.keptPrune(state, count);
 		if (kept == null || !Maps.isEmpty(state.pendingIrFunctions))
 			return false;
@@ -2248,7 +2204,7 @@ class FrontendCompilation {
 				if (!currentSpecializedOwners.exists(physicalOwner))
 					return false;
 			} else if (fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization
-				&& !reached.exists(name))
+				&& !reached.has(name))
 				return false;
 			if (!called.exists(name) && ModuleFunctionEdges.shared(fn))
 				return false;
@@ -2297,7 +2253,7 @@ class FrontendCompilation {
 	 * changed, whose verdict read what the build typed and invalidated in it, which the next build's does not.
 	 */
 	static function applyPrune(build:FrontendBuild, name:String, state:ModuleState, verdict:ModulePrune,
-			reached:Map<String, Bool>, count:Int):Void {
+			reached:ProgramUnits.ProgramUnitsMark, count:Int):Void {
 		var facts = build.context.state.declarationFacts,
 			currentSpecializedOwners = build.currentSpecializedOwners,
 			typedByName = build.typedByName,
@@ -2317,7 +2273,7 @@ class FrontendCompilation {
 			// A specialization dropped because nothing in the program asks for it changes for the units outside the program that
 			// still do: one that comes back unchanged is typed again, and asks for it again.
 			if (fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization && fn.physicalOwner == null
-				&& !typedByName.exists(cached) && !reached.exists(cached)) {
+				&& !typedByName.exists(cached) && !reached.has(cached)) {
 				var unit = facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, cached);
 				if (unit >= 0)
 					facts.changed(unit);
@@ -2352,7 +2308,7 @@ class FrontendCompilation {
 	 * owns as the build's functions list them: each module's functions it keeps, and the owners after.
 	 */
 	static function freshPrune(build:FrontendBuild, called:Map<String, Bool>,
-			reached:Map<String, Bool>):FreshPrune {
+			reached:ProgramUnits.ProgramUnitsMark):FreshPrune {
 		var owners = build.semanticAssembly.owners.copy(),
 			modules = build.context.state.modules,
 			functionNamesByModule:Map<String, Array<String>> = [];
@@ -2412,7 +2368,7 @@ class FrontendCompilation {
 	 */
 	static function pruneModule(build:FrontendBuild, name:String, state:ModuleState, owners:Map<String, String>,
 			ownedFunctions:Null<Array<String>>, calledGeneratedHelpers:Map<String, Bool>,
-			readSpecializations:Map<String, Bool>):ModulePrune {
+			readSpecializations:ProgramUnits.ProgramUnitsMark):ModulePrune {
 		var generatedByModule = build.semanticAssembly.generatedByModule,
 			invalidated = build.semanticAssembly.invalidated,
 			typedByName = build.typedByName,
@@ -2471,7 +2427,7 @@ class FrontendCompilation {
 			var specialization = fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization;
 			if (sourceOwner != null && owners.exists(sourceOwner)
 				&& (specialization || !invalidated.exists(sourceOwner))
-				&& (!specialization || fn.physicalOwner != null || readSpecializations.exists(cached))
+				&& (!specialization || fn.physicalOwner != null || readSpecializations.has(cached))
 				&& !supersededOwner
 				&& !invalidated.exists(cached) && !supersededByRetyping) {
 				valid.set(cached, true);
@@ -2533,7 +2489,7 @@ class FrontendCompilation {
 				if (method.name == "new")
 					hasConstructor = true;
 			// Kept by the assembly's owners, as the module's other functions are: a module that joins the program only for the
-			// helpers it holds (`ModuleFunctionEdges.stillCalled`) was not assembled, and keeps none of its constructors.
+			// helpers it holds (`ProgramUnits`) was not assembled, and keeps none of its constructors.
 			if ((hasInstanceInitializer || hasConstructor) && owners.get(className + ".new") == name)
 				valid.set(className + ".new", true);
 		}
@@ -3296,7 +3252,7 @@ class FrontendCompilation {
 		// left behind are the ones that still name the classes and static fields they need. The methods of a generated class
 		// and the helpers of an enum specialization are the exception: they name their own type, so they count only once
 		// something else retains it. So is a generic function's specialization, with what was made inside it: it stays only
-		// while a caller that stays asks for it (`reachedSpecializations`), so it counts once the record of a unit that is kept
+		// while a caller that stays asks for it (`programUnits`), so it counts once the record of a unit that is kept
 		// names it. A function that belongs to none of these and names no generated type has nothing to retain, so only the
 		// functions a module's edges list are read (`ModuleFunctionEdges`).
 		var membersByOwner:Map<String, Array<RetentionEntry>> = [],
@@ -3421,8 +3377,8 @@ class FrontendCompilation {
 	/**
 	 * The helpers made for a function this build types again, directly or for such a helper, each with whether it still counts
 	 * for `retainedFromPrevious`. Typing the function makes the helper again if it still asks for it, and asks then for what the
-	 * helper names; otherwise the prune keeps the helper only for a caller that stays (`ModuleFunctionEdges.stillCalled`, which the
-	 * prune asks after typing), so only then does it count before typing. A helper is held by the module of its origin, so only
+	 * helper names; otherwise the prune keeps the helper only for a unit that stays and asked for it (`ProgramUnits`, after typing),
+	 * which before typing `ModuleFunctionEdges.stillCalled` estimates from the calls, so only then does it count before typing. A helper is held by the module of its origin, so only
 	 * the modules of the functions typed again are read.
 	 */
 	static function helpersMadeAgain(session:SessionState, modules:Array<String>, selected:Map<String, Bool>,
