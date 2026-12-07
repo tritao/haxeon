@@ -78,6 +78,13 @@ class WasmModule {
 	 */
 	public var classHashTable = 0;
 
+	/**
+	 * The static data address of each class's subtree end, an I32 for each class id, after the hashes: a class with id `c` is under the
+	 * class with id `t` when `t <= c < end[t]` (`IrClassIdState.subtrees`). The runtime type test reads it (`WasmModuleSupport.classIdTests`);
+	 * -1 unless the ids number the class tree.
+	 */
+	public var classSubtreeEnds = -1;
+
 	public function runtimeTypeId(type:compiler.ir.model.Ir.IrType):Int {
 		if (runtimeTypeIds == null) throw new InternalError("Wasm module has no runtime type ID plan");
 		return runtimeTypeIds.id(type);

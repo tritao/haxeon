@@ -58,12 +58,6 @@ class WasmLinearContext {
 	public var enumStringDescriptors:Null<EnumStringDescriptors>;
 	public var enumStringTable:Int = 0;
 	public var enumStringRows:Int = 0;
-
-	/**
-	 * Where each class's subtree end lies, an `i32` by class id (`IrClassIdState.subtrees`), for the runtime type test
-	 * (`WasmLinearRuntime.addTypeTest`); 0 when the classes are not numbered from the tree.
-	 */
-	public var classSubtreeEnds:Int = 0;
 	public var markFunction:Int = -1;
 	public var traceFunction:Int = -1;
 	public var collectorFunction:Int = -1;

@@ -242,10 +242,10 @@ class WasmLinearRuntime {
 			// One body per test: an exception's match is the subtype test, and a native naming a test under another name
 			// (the exact class test, IrExactTypeFacts.TEST) is the function its symbol names.
 			case "__std_is_of_type" | "__exception_matches":
-				if (name == "__std_is_of_type") addTypeTest(module, name, program, false, context.classSubtreeEnds);
+				if (name == "__std_is_of_type") addTypeTest(module, name, program, false);
 				else context.runtimeFunction("__std_is_of_type");
 			case "__std_is_exact_type":
-				if (name == symbol) addTypeTest(module, name, program, true, 0);
+				if (name == symbol) addTypeTest(module, name, program, true);
 				else context.runtimeFunction(symbol);
 			case "__dynamic_equal": addDynamicEqual(module, name, context.runtimeFunction("__string_equal"), program);
 			case "__array_join_bytes":
@@ -1798,13 +1798,12 @@ class WasmLinearRuntime {
 	}
 
 	/**
-	 * Whether `value` is of the type `typeId` names, exactly or as a subtype. With `classSubtreeEnds` (`WasmLinearContext`), an object
-	 * with a class id answers from its id: under a class with an id when the table puts it in that class's subtree, under an interface or
-	 * a class without an id when its id lies in the type's ranges (`IrClassTypeTests.covered`); only values with no class id walk the
-	 * types one by one.
+	 * Whether `value` is of the type `typeId` names, exactly or as a subtype. With the classes' subtree ends placed
+	 * (`WasmModule.classSubtreeEnds`), an object with a class id answers its subtype test from its id: under a class with an id when the
+	 * table puts it in that class's subtree, under an interface or a class without an id when its id lies in the type's ranges
+	 * (`WasmModuleSupport.classIdTests`); only values with no class id walk the types one by one.
 	 */
-	public static function addTypeTest(module:WasmModule, name:String, program:IrProgram, exact:Bool,
-			classSubtreeEnds:Int):Int {
+	public static function addTypeTest(module:WasmModule, name:String, program:IrProgram, exact:Bool):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32], results: [I32]}),
 			value = builder.parameter("value", 0),
 			typeId = builder.parameter("typeId", 1),
@@ -1828,9 +1827,9 @@ class WasmLinearRuntime {
 			builder.localGet(typeId);
 			builder.emit(I32Eq);
 			builder.localSet(result);
-			var classIds = classSubtreeEnds > 0 ? program.classIds : null;
+			var classIds = !exact && module.classSubtreeEnds >= 0 ? program.classIds : null;
 			if (classIds != null)
-				classTypeTest(builder, module, program, classIds, classSubtreeEnds, value, typeId, result);
+				classTypeTest(builder, module, program, value, typeId, result);
 			var iteratorTypes:Map<String, Bool> = [];
 			for (fn in program.functions) {
 				var ir = fn.encodedBody();
@@ -1939,19 +1938,16 @@ class WasmLinearRuntime {
 
 	/**
 	 * The subtype test of an object with a class id, which returns; a value with none goes on. The value's class is under a class with an
-	 * id when `t <= c < end[t]` in the subtree table; an interface or a class without an id covers the ranges `IrClassTypeTests.covered`
-	 * gives it.
+	 * id when `t <= c < end[t]` in the subtree table; an interface or a class without an id covers its ranges.
 	 */
-	static function classTypeTest(builder:WasmFunctionBuilder, module:WasmModule, program:IrProgram,
-			classIds:compiler.ir.model.Ir.IrClassIdState, classSubtreeEnds:Int, value:Int, typeId:Int,
+	static function classTypeTest(builder:WasmFunctionBuilder, module:WasmModule, program:IrProgram, value:Int,
+			typeId:Int,
 			result:Int):Void {
-		var plan = module.runtimeTypeIds, subtrees = classIds.subtrees;
-		if (plan == null || subtrees == null)
-			throw new compiler.core
-				.InternalError("A class subtree table needs the module's type ids and the class tree");
+		var plan = module.runtimeTypeIds;
+		if (plan == null)
+			throw new compiler.core.InternalError("A class subtree table needs the module's type ids");
 		var count = plan.classHashes.length,
 			base = compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE,
-			index = compiler.ir.model.IrProgramIndex.ofTables(program.objects, program.interfaces),
 			classId = builder.local("classId", I32),
 			tested = builder.local("tested", I32);
 		builder.emitAll([
@@ -1974,32 +1970,14 @@ class WasmLinearRuntime {
 			builder.if_(builder -> {
 				builder.emitAll([
 					LocalGet(classId), LocalGet(tested), I32Sub, LocalGet(tested), I32Const(4), I32Mul,
-					I32Load(classSubtreeEnds),
-					LocalGet(tested), I32Sub, I32LtU
+					I32Load(module.classSubtreeEnds), LocalGet(tested), I32Sub, I32LtU
 				]);
 				builder.return_();
 			});
-			var types:Array<IrType> = [for (declaration in program.interfaces) Virtual(declaration.name)];
-			for (object in program.objects)
-				if (!object.isValue && !classIds.ids.exists(object.name))
-					types.push(Obj(object.name));
-			for (type in types) {
-				var ranges = compiler.ir.passes.objects.IrClassTypeTests.covered(classIds.ids, subtrees, index, false,
-					type);
-				if (ranges.length == 0)
-					continue;
-				builder.emitAll([LocalGet(typeId), I32Const(module.runtimeTypeId(type)), I32Eq]);
+			for (test in compiler.backend.wasm.WasmModuleSupport.classIdTests(program, module)) {
+				builder.emitAll([LocalGet(typeId), I32Const(test.typeId), I32Eq]);
 				builder.if_(builder -> {
-					var at = 0;
-					while (at < ranges.length) {
-						builder.emitAll([
-							LocalGet(classId), I32Const(ranges[at]), I32Sub, I32Const(ranges[at + 1] - ranges[at]),
-							I32LtU
-						]);
-						if (at > 0)
-							builder.emit(I32Or);
-						at += 2;
-					}
+					builder.emitAll(compiler.backend.wasm.WasmModuleSupport.classIdIn(classId, test.ranges));
 					builder.return_();
 				});
 			}

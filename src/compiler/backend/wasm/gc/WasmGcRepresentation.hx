@@ -1261,6 +1261,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	function dynamicTypeTest(valueLocal:Int, typeLocal:Int, outputLocal:Int,
 			exact:Bool = false):Array<WasmInstruction> {
 		var body:Array<WasmInstruction> = [I32Const(0), LocalSet(outputLocal)];
+		var byClassId = !exact && gc.module.classSubtreeEnds >= 0 && plan.objectRootTypeIndex >= 0;
+		if (byClassId)
+			body = body.concat(classIdTypeTest(valueLocal, typeLocal));
 		appendNumberTypeTests(body, valueLocal, typeLocal, outputLocal, exact);
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, Bool, plan.boxedPrimitiveType(Bool));
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, RawPtr, plan.boxedPrimitiveType(RawPtr));
@@ -1312,6 +1315,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			return result;
 		}
 		for (object in plan.program.objects) {
+			// An object with a class id was answered by its id.
+			if (byClassId && plan.program.classIds.ids.exists(object.name))
+				continue;
 			appendTypeTest(body, valueLocal, typeLocal, outputLocal, Obj(object.name), plan.objectType(object.name));
 			if (exact)
 				for (descendant in descendants(object.name)) {
@@ -1334,6 +1340,39 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		for (interfaceDecl in plan.program.interfaces)
 			appendInterfaceTypeTest(body, valueLocal, typeLocal, outputLocal, interfaceDecl.name);
 		return body;
+	}
+
+	/**
+	 * The subtype test of an object with a class id, which returns; any other value goes on. The value's class is under a class with an
+	 * id when `t <= c < end[t]` in the subtree table (`WasmModule.classSubtreeEnds`, in static data); an interface or a class without an
+	 * id covers its ranges (`WasmModuleSupport.classIdTests`).
+	 */
+	function classIdTypeTest(valueLocal:Int, typeLocal:Int):Array<WasmInstruction> {
+		var root = plan.objectRootTypeIndex, staticData = gc.globals.get(STATIC_DATA_GLOBAL);
+		if (staticData == null)
+			throw new InternalError("Wasm GC class subtree ends need the static data global");
+		var count = plan.runtimeTypeIds.classHashes.length,
+			base = compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE,
+			classId = allocateLocal(I32),
+			tested = allocateLocal(I32);
+		var body:Array<WasmInstruction> = [
+			LocalGet(valueLocal), RefTest({nullable: false, heap: Type(root)}), If(null),
+			LocalGet(valueLocal), RefCast({nullable: false, heap: Type(root)}), StructGet(root, 0), I32Const(base),
+			I32Sub,
+			LocalTee(classId), I32Const(count), I32LtU, If(null),
+			// Its own class.
+			LocalGet(typeLocal), LocalGet(classId), I32Const(base), I32Add, I32Eq, If(null), I32Const(1), Return, End,
+			LocalGet(typeLocal), I32Const(base), I32Sub, LocalTee(tested), I32Const(count), I32LtU, If(null),
+			LocalGet(classId), LocalGet(tested), I32Sub, GlobalGet(staticData), LocalGet(tested),
+			I32Const(gc.module.classSubtreeEnds >> 2), I32Add, ArrayGet(plan.staticDataTypeIndex), LocalGet(tested),
+			I32Sub, I32LtU,
+			Return, End
+		];
+		for (test in compiler.backend.wasm.WasmModuleSupport.classIdTests(plan.program, gc.module))
+			body = body.concat([LocalGet(typeLocal), I32Const(test.typeId), I32Eq, If(null)])
+				.concat(compiler.backend.wasm.WasmModuleSupport.classIdIn(classId, test.ranges))
+				.concat([Return, End]);
+		return body.concat([I32Const(0), Return, End, End]);
 	}
 
 	/** The body of the module's shared function for a Dynamic type test native. */

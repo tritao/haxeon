@@ -209,7 +209,7 @@ class WasmModuleSupport {
 
 	/**
 	 * Assign each distinct static data blob an 8-byte-aligned address from `start`, then the classes' stable hashes of `module`'s
-	 * type ids, whose address becomes its `classHashTable`.
+	 * type ids, whose address becomes its `classHashTable`, and their subtree ends (`classSubtreeEnds`) when the ids number the tree.
 	 */
 	public static function layoutStaticData(program:IrProgram, start:Int, reachable:Map<String, Bool>,
 			module:WasmModule):{
@@ -247,7 +247,66 @@ class WasmModuleSupport {
 			module.classHashTable = offset;
 			next = offset + data.length;
 		}
+		module.classSubtreeEnds = -1;
+		var classIds = program.classIds, subtrees = classIds.subtrees;
+		if (classHashes.length > 0 && classIds.ofProgram && subtrees != null) {
+			var offset = align(next, 8), data = HaxeBytes.alloc(classHashes.length * 4);
+			// An id no class has ends where it begins.
+			for (id in 0...classHashes.length)
+				data.setInt32(id * 4, id);
+			for (name => id in classIds.ids) {
+				var subtree = subtrees.get(name);
+				if (id < classHashes.length && subtree != null)
+					data.setInt32(id * 4, subtree.end);
+			}
+			segments.push({offset: offset, bytes: data, censusCategory: "reflection"});
+			module.classSubtreeEnds = offset;
+			next = offset + data.length;
+		}
 		return {addresses: addresses, segments: segments, end: align(next, 8)};
+	}
+
+	/** Whether the class id in `classId` lies in `ranges` (flattened half-open, `IrClassTypeTests.covered`), as an `i32`. */
+	public static function classIdIn(classId:Int, ranges:Array<Int>):Array<WasmInstruction> {
+		var code:Array<WasmInstruction> = [], at = 0;
+		while (at < ranges.length) {
+			code = code.concat([
+				LocalGet(classId),
+				I32Const(ranges[at]),
+				I32Sub,
+				I32Const(ranges[at + 1] - ranges[at]),
+				I32LtU
+			]);
+			if (at > 0)
+				code.push(I32Or);
+			at += 2;
+		}
+		return code;
+	}
+
+	/**
+	 * The types the runtime type test answers from an object's class id besides classes with an id (which the subtree ends answer):
+	 * each interface and each class without an id, by type id, with the class id ranges it covers (`IrClassTypeTests.covered`); a type
+	 * no class with an id is drops out. Empty unless `module.classSubtreeEnds` is placed.
+	 */
+	public static function classIdTests(program:IrProgram, module:WasmModule):Array<{typeId:Int, ranges:Array<Int>}> {
+		var classIds = program.classIds,
+			subtrees = classIds.subtrees,
+			tests:Array<{typeId:Int, ranges:Array<Int>}> = [];
+		if (module.classSubtreeEnds < 0 || subtrees == null)
+			return tests;
+		var index = compiler.ir.model.IrProgramIndex.ofTables(program.objects, program.interfaces),
+			types:Array<IrType> = [for (declaration in program.interfaces) Virtual(declaration.name)];
+		for (object in program.objects)
+			if (!object.isValue && !classIds.ids.exists(object.name))
+				types.push(Obj(object.name));
+		for (type in types) {
+			var ranges = compiler.ir.passes.objects.IrClassTypeTests.covered(classIds.ids, subtrees, index, false,
+				type);
+			if (ranges.length > 0)
+				tests.push({typeId: module.runtimeTypeId(type), ranges: ranges});
+		}
+		return tests;
 	}
 
 	public static function staticDataKey(bytes:Array<Int>):String {
