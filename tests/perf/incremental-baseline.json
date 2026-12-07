@@ -37,9 +37,10 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"body_edit_allocated_bytes": {
-			"value": 137775912,
+			"value": 149232248,
 			"tolerance": 0.02,
-			"why": "A body-only edit of the entry module: deterministic for a given source tree."
+			"why": "A body-only edit of the entry module: deterministic for a given source tree.",
+			"raise_reason": "frozen inputs moved to f07e83be31ac: ADR 0030 (633e4f57e) rejects resize(n) without a fill, which the sources at 2e54d594c use, so no frozen part compiled; moved to f07e83be3."
 		},
 		"body_edit_retyped_functions": {
 			"value": 3,
@@ -69,10 +70,10 @@
 			"why": "An optional argument added to InternalError's constructor, which most modules call: deterministic; the slack absorbs code growth."
 		},
 		"signature_edit_retyped_functions": {
-			"value": 1757,
+			"value": 1856,
 			"tolerance": 0.05,
 			"why": "The constructor's callers and what depends on them: deterministic; the slack absorbs new callers.",
-			"raise_reason": "frozen inputs moved to d06ec2a503c2: frozen inputs moved to the commit that imports types declared beside another module's own type, which the Haxe name rule needs"
+			"raise_reason": "frozen inputs moved to f07e83be31ac: ADR 0030 (633e4f57e) rejects resize(n) without a fill, which the sources at 2e54d594c use, so no frozen part compiled; moved to f07e83be3."
 		},
 		"signature_edit_invalidated_artifacts": {
 			"value": 1363,
@@ -81,15 +82,16 @@
 			"raise_reason": "frozen inputs moved to d06ec2a503c2: frozen inputs moved to the commit that imports types declared beside another module's own type, which the Haxe name rule needs"
 		},
 		"signature_edit_stage_rewrites": {
-			"value": 31863,
+			"value": 32571,
 			"tolerance": 0.02,
 			"why": "What the retyped functions and their dependents make again through the stages: deterministic; the slack absorbs stages added or dropped.",
-			"raise_reason": "Interface calls dispatch through generated entries (78091e409): this chain measured 38 and 30647 on its parent and 39 and 31863 rebased onto it, so the entries are the change"
+			"raise_reason": "frozen inputs moved to f07e83be31ac: ADR 0030 (633e4f57e) rejects resize(n) without a fill, which the sources at 2e54d594c use, so no frozen part compiled; moved to f07e83be3."
 		},
 		"late_body_edit_allocated_bytes": {
-			"value": 122558872,
+			"value": 133397848,
 			"tolerance": 0.02,
-			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree."
+			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree.",
+			"raise_reason": "frozen inputs moved to f07e83be31ac: ADR 0030 (633e4f57e) rejects resize(n) without a fill, which the sources at 2e54d594c use, so no frozen part compiled; moved to f07e83be3."
 		},
 		"late_body_edit_regenerated_functions": {
 			"value": 3,

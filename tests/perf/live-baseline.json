@@ -1,6 +1,6 @@
 {
 	"about": "scripts/perf-guard.py, live part: haxeon run --watch, patching, on tests/perf/live-project (small) and on the app template over haxeon-ui (ui), made and built from the template and packages at ui_input_revision (the same for every checkout; move it only with a re-baseline of the ui metrics), from the save of an edit to the running app's patch-applied event, with the CLI and server built ahead of time (haxeon-aot, aot_). Measured on Linux x86-64. Tolerances are fractions of the value (tolerance) or counts (tolerance_abs).",
-	"ui_input_revision": "2e54d594c6a6f9af8d2443ef6a29494ad880487d",
+	"ui_input_revision": "f07e83be31ac0316c94865a48b8f6e1712caebe5",
 	"metrics": {
 		"aot_small_body_edit_ms": {
 			"value": 113,
