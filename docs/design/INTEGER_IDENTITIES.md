@@ -126,6 +126,14 @@ assignment and increment forms, the postfix forms, lambda captures, arguments, c
 Each step: the self-compile byte-identical, allocation and main-thread instructions on the frozen input in the commit,
 the targeted typer tests, and Wasm parity for steps 2 to 4 (they change what the typer hands every backend).
 
+**Status.** Steps 1 and 2 landed (a2660bbe3), byte-identical. Of step 3, debug names now come from `TypedLocal`'s source
+name and the shown-local test makes no string (6805a4789): the debug-name text is gone from the census and the cold compile
+allocates 0.2 MB below where the track started. Measured then (allocation census and a 2 kHz sampling profile of the
+frozen self-compile): the text left is the binding id (6.8 MiB) and declaration keys (7.3 MiB), 0.5% of 2.79 GiB; the
+slot lookup by name in `IrSsaVariables.variable` is 0.07% of CPU, and `Scope.define`'s string work 0.07%. The rest of
+step 3 (about 400 `load`/`store` sites by number) and steps 4 and 5 would buy well under 1% of time and about 14 MiB, so
+they are not scheduled; they stay the design if locals are reworked for other reasons.
+
 ## Declarations in the typer (steps 3 and 6)
 
 Measured 2026-12-04 (the AOT compiler building `src`, sampled): string-keyed maps and string comparison are 19.3% of
