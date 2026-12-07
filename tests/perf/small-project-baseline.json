@@ -2,9 +2,10 @@
 	"about": "scripts/perf-guard.py, small-project part: a cold haxeon build and haxeon check of tests/perf/small-project with the CLI built from the checkout, from no compile server running to the server's exit: the CLI's start and its project resolution, the server's start and the compile. Two modes, each with metrics of its own: vm_*, always measured, with haxeon-aot set aside so the VM runs the CLI's and the server's bytecode; aot_*, measured only when the CLI and compiler built ahead of time (haxeon-aot, haxeon dev aot) are current, which run the CLI and serve the compile, and skipped otherwise. The CLI's digest store is the guard's own, filled by an unmeasured build before the measured ones, each on a fresh copy of the project; the empty_store metrics measure one more build with it emptied. Measured on Linux x86-64; scripts/perf-guard.py --update writes the metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason), in the commit that moves it. Tolerances are fractions of the value (tolerance) or counts (tolerance_abs).",
 	"metrics": {
 		"vm_build_instructions": {
-			"value": 9405499312,
+			"value": 9751003997,
 			"tolerance": 0.03,
-			"why": "Instructions of every process the build starts on the VM, from perf: startup, which dominates a small project's build, and the compile. Compared only where perf is installed and allowed."
+			"why": "Instructions of every process the build starts on the VM, from perf: startup, which dominates a small project's build, and the compile. Compared only where perf is installed and allowed.",
+			"raise_reason": "Already on origin/main: 78091e409 measures 9.73G, this chain 9.75G"
 		},
 		"vm_build_allocated_bytes": {
 			"value": 79236488,
@@ -12,9 +13,10 @@
 			"why": "What the compile server on the VM allocated for the build (its worker allocations): deterministic for a given compiler and project."
 		},
 		"vm_check_instructions": {
-			"value": 8561244781,
+			"value": 9024387611,
 			"tolerance": 0.03,
-			"why": "As vm_build_instructions, for a check, which types the project without writing a module."
+			"why": "As vm_build_instructions, for a check, which types the project without writing a module.",
+			"raise_reason": "Already on origin/main: 78091e409 measures 9.01G, this chain 9.02G"
 		},
 		"vm_check_allocated_bytes": {
 			"value": 44707848,
@@ -22,9 +24,10 @@
 			"why": "What the compile server on the VM allocated for the check: deterministic for a given compiler and project."
 		},
 		"vm_build_empty_store_instructions": {
-			"value": 10421218791,
+			"value": 10814816888,
 			"tolerance": 0.03,
-			"why": "As build_instructions, with the digest store emptied first: the build that reads and hashes every input, the pinned Haxe and the compiler's sources among them. A regression guard."
+			"why": "As build_instructions, with the digest store emptied first: the build that reads and hashes every input, the pinned Haxe and the compiler's sources among them. A regression guard.",
+			"raise_reason": "Already on origin/main: 78091e409 measures 10.79G, this chain 10.81G"
 		},
 		"aot_build_instructions": {
 			"value": 2165897169,
