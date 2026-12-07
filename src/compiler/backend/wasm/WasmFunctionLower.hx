@@ -123,7 +123,7 @@ class WasmFunctionLower {
 		var resolution = compiler.ir.analysis.IrMethodResolution.ofProgram(context.program),
 			receiverClass = compiler.ir.analysis.IrNonNullFacts.receiverClass(ir);
 		objectNamed = resolution.object;
-		nonNull = compiler.ir.analysis.IrNonNullFacts.analyzeBody(ir, false, new IrBodyGraph().reset(ir),
+		nonNull = compiler.ir.analysis.IrNonNullFacts.analyzeBody(ir, new IrBodyGraph().reset(ir),
 			new compiler.ir.model.IrPassScratch.IrNonNullScratch(),
 			receiverClass != null
 			&& compiler.ir.analysis.IrNonNullFacts.isMethodReceiver(ir, objectNamed(receiverClass)),

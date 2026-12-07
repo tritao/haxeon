@@ -35,7 +35,7 @@ class IrReceiverCheckElision {
 		}
 		for (index in 0...body.bindingCount())
 			uses.add(body.bindingValue(index));
-		var proven = IrNonNullFacts.analyzeBody(body, false, scratch.bodyGraph.reset(body), scratch.nonNull),
+		var proven = IrNonNullFacts.analyzeBody(body, scratch.bodyGraph.reset(body), scratch.nonNull),
 			changed = false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);

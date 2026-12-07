@@ -101,9 +101,8 @@ class NonNullFactsMain {
 		var afterField = check(b, receiver);
 		b.returnValue(b.constInt(42));
 		var fn = b.finish("field", I32, Ordinary);
-		expect(!new IrNonNullFacts(fn).has(afterField.block, afterField.index)
-			&& new IrNonNullFacts(fn, true).has(afterField.block, afterField.index),
-			"only targets that check dereferences can use that fact");
+		expect(new IrNonNullFacts(fn).has(afterField.block, afterField.index),
+			"a completed field read proves its receiver non-null");
 
 		b = new IrBuilder();
 		receiver = b.argument("receiver", Obj("Box"));
@@ -161,42 +160,40 @@ class NonNullFactsMain {
 	}
 
 	static function checkAllocationScaling():Void {
-		for (checked in [false, true]) {
-			var b = new IrBuilder(),
-				unknown = b.argument("unknown", Obj("Box")),
-				current = b.newObject("Box"),
-				last = b.currentBlock(),
-				freshReads:Array<{block:Int, index:Int}> = [],
-				unknownReads:Array<{block:Int, index:Int}> = [];
-			for (i in 0...128) {
-				if (i > 0) {
-					var block = b.createBlock();
-					b.jump(block);
-					b.select(block);
-					current = b.phi(Obj("Box"), [{block: last.id, value: current}]);
-					last = block;
-				}
-				freshReads.push({block: last.id, index: b.instructionCount()});
-				b.fieldGet(current, "value", I32);
-				unknownReads.push({block: last.id, index: b.instructionCount()});
-				b.fieldGet(unknown, "value", I32);
-				// Many scalar definitions must not become hash-map entries in every block's top lattice value.
-				for (j in 0...32)
-					b.constInt(j);
+		var b = new IrBuilder(),
+			unknown = b.argument("unknown", Obj("Box")),
+			current = b.newObject("Box"),
+			last = b.currentBlock(),
+			freshReads:Array<{block:Int, index:Int}> = [],
+			unknownReads:Array<{block:Int, index:Int}> = [];
+		for (i in 0...128) {
+			if (i > 0) {
+				var block = b.createBlock();
+				b.jump(block);
+				b.select(block);
+				current = b.phi(Obj("Box"), [{block: last.id, value: current}]);
+				last = block;
 			}
-			b.returnValue(b.constInt(42));
-			var fn = b.finish("wide", I32, Ordinary),
-				before = compiler.core.AllocationMeter.sample();
-			var facts = new IrNonNullFacts(fn, checked),
-				bytes = compiler.core.AllocationMeter.sample().bytes - before.bytes;
-			expect(bytes > 0 && bytes < 8 * 1024 * 1024,
-				'Non-null fact propagation allocated $bytes bytes for 128 blocks');
-			for (i in 0...freshReads.length) {
-				var freshRead = freshReads[i], unknownRead = unknownReads[i];
-				expect(facts.has(freshRead.block, freshRead.index), "fresh phi facts cross word and block boundaries");
-				expect(facts.has(unknownRead.block, unknownRead.index) == (checked && i > 0),
-					"unknown receiver facts require an earlier checked dereference");
-			}
+			freshReads.push({block: last.id, index: b.instructionCount()});
+			b.fieldGet(current, "value", I32);
+			unknownReads.push({block: last.id, index: b.instructionCount()});
+			b.fieldGet(unknown, "value", I32);
+			// Many scalar definitions must not become hash-map entries in every block's top lattice value.
+			for (j in 0...32)
+				b.constInt(j);
+		}
+		b.returnValue(b.constInt(42));
+		var fn = b.finish("wide", I32, Ordinary),
+			before = compiler.core.AllocationMeter.sample();
+		var facts = new IrNonNullFacts(fn),
+			bytes = compiler.core.AllocationMeter.sample().bytes - before.bytes;
+		expect(bytes > 0 && bytes < 8 * 1024 * 1024,
+			'Non-null fact propagation allocated $bytes bytes for 128 blocks');
+		for (i in 0...freshReads.length) {
+			var freshRead = freshReads[i], unknownRead = unknownReads[i];
+			expect(facts.has(freshRead.block, freshRead.index), "fresh phi facts cross word and block boundaries");
+			expect(facts.has(unknownRead.block, unknownRead.index) == (i > 0),
+				"unknown receiver facts require an earlier checked dereference");
 		}
 	}
 
@@ -222,7 +219,7 @@ class NonNullFactsMain {
 				unknown = check(b, other);
 			b.returnValue(b.constInt(42));
 			var fn = b.finish(name, I32, Ordinary),
-				facts = new IrNonNullFacts(fn, false, objects.get, fields);
+				facts = new IrNonNullFacts(fn, objects.get, fields);
 			expect(facts.has(first.block, first.index) == (name != "helper"),
 				'the receiver of $name is known non-null only for a method or a constructor');
 			expect(facts.has(fromField.block, fromField.index), "a value read from a non-null field needs no check");

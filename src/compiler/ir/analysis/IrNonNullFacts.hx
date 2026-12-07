@@ -27,14 +27,14 @@ class IrNonNullFacts {
 	 * encoded for it. `objectNamed` looks up the class its first argument names (`isMethodReceiver`); `fields` is as
 	 * `analyzeBody` takes it.
 	 */
-	public function new(fn:IrFunction, checkedDereferences = false, ?objectNamed:String->Null<IrObject>,
+	public function new(fn:IrFunction, ?objectNamed:String->Null<IrObject>,
 			?fields:String->compiler.core.ReadOnlyMap<String, Bool>) {
 		var body = fn.encodedBody(),
 			tables = new IrNonNullScratch(),
 			receiverClass = receiverClass(body),
 			receiver = receiverClass != null && objectNamed != null
 				&& isMethodReceiver(body, objectNamed(receiverClass)),
-			proven = analyzeBody(body, checkedDereferences, new IrBodyGraph().reset(body), tables, receiver, fields),
+			proven = analyzeBody(body, new IrBodyGraph().reset(body), tables, receiver, fields),
 			blockCount = 0;
 		for (block in 0...body.blockCount())
 			if (body.blockId(block) >= blockCount)
@@ -83,7 +83,7 @@ class IrNonNullFacts {
 	 * non-null on entry (`isMethodReceiver`). `fields` gives the fields never null once constructed on a receiver of a class
 	 * (`IrNonNullFields.fieldsOf`): a value read from one is non-null.
 	 */
-	public static function analyzeBody(body:IrBody, checkedDereferences:Bool, graph:IrBodyGraph,
+	public static function analyzeBody(body:IrBody, graph:IrBodyGraph,
 			scratch:IrNonNullScratch,
 			receiver = false, ?fields:String->compiler.core.ReadOnlyMap<String, Bool>):IrValueMarks {
 		scratch.provenRows.clear();
@@ -96,7 +96,7 @@ class IrNonNullFacts {
 			}
 		}
 		if (any)
-			new NonNullBodyFlow(body, checkedDereferences, graph, scratch, receiver, fields).run();
+			new NonNullBodyFlow(body, graph, scratch, receiver, fields).run();
 		return scratch.provenRows;
 	}
 
@@ -151,7 +151,6 @@ class IrNonNullFacts {
 @:nullSafety(Strict)
 private class NonNullBodyFlow {
 	final body:IrBody;
-	final checkedDereferences:Bool;
 	final graph:IrBodyGraph;
 	final scratch:IrNonNullScratch;
 	final positions:Array<Int>;
@@ -167,14 +166,13 @@ private class NonNullBodyFlow {
 	var words = 0;
 	var hasRows = false;
 
-	public function new(body:IrBody, checkedDereferences:Bool, graph:IrBodyGraph, scratch:IrNonNullScratch,
+	public function new(body:IrBody, graph:IrBodyGraph, scratch:IrNonNullScratch,
 			receiver:Bool,
 			fields:Null<String->compiler.core.ReadOnlyMap<String, Bool>>) {
 		this.receiver = receiver;
 		this.fields = fields;
 		fromFields = scratch.fromFields;
 		this.body = body;
-		this.checkedDereferences = checkedDereferences;
 		this.graph = graph;
 		this.scratch = scratch;
 		positions = scratch.positions;
@@ -373,8 +371,8 @@ private class NonNullBodyFlow {
 
 	function transfer(row:Int, facts:Array<Int>, block:Int, allowPhi:Bool):Void {
 		var receiver = IrNonNullFacts.checkedRow(body, row), opcode = body.opcode(row);
-		// A call `checkedRow` names checks its operand on every target, as a method call does.
-		if (receiver.exists() && (checkedDereferences || opcode == IrOpcode.MethodCall || opcode == IrOpcode.Call))
+		// A dereference that completed proves its receiver non-null: on every target a null receiver throws.
+		if (receiver.exists())
 			set(facts, receiver, true);
 		switch opcode {
 			case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.StaticClosure, IrOpcode.InstanceClosure,
