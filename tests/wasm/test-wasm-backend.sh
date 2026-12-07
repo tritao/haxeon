@@ -990,12 +990,12 @@ JS
 haxeon_compile \
 	--target=wasm32 --wasm-runtime-neutral --wasm-gc-stress \
 	--output="$out_dir/wasm-cli-runtime-neutral.wasm" --entry=wasm-runtime-neutral \
-	--export=RuntimeNeutralProbe.fuelLoop --export=RuntimeNeutralProbe.fuelTrapCatch \
+	--export=RuntimeNeutralProbe.fuelLoop --export=RuntimeNeutralProbe.fuelTrapCatch --export=RuntimeNeutralProbe.uncaught \
 	--root=tests/programs tests/programs/wasm-runtime-neutral.hx
 haxeon_compile \
 	--target=wasm32 --wasm-gc-stress \
 	--output="$out_dir/wasm-cli-runtime-neutral-default.wasm" --entry=wasm-runtime-neutral \
-	--export=RuntimeNeutralProbe.fuelLoop --export=RuntimeNeutralProbe.fuelTrapCatch \
+	--export=RuntimeNeutralProbe.fuelLoop --export=RuntimeNeutralProbe.fuelTrapCatch --export=RuntimeNeutralProbe.uncaught \
 	--root=tests/programs tests/programs/wasm-runtime-neutral.hx
 haxeon_compile \
 	--target=wasm32 --wasm-runtime-neutral \
@@ -1060,7 +1060,8 @@ if (profile.imports.length !== 1 || profile.imports[0].module !== "haxeon_host" 
 const identity = profileId.toString("utf8");
 if (!identity.includes('"profile":"haxeon.wasm.runtime-neutral"')
     || !identity.includes('"protocol":"pending-global-v1"')
-    || !identity.includes('"charges":["function-entry","loop-backedge"]'))
+    || !identity.includes('"charges":["function-entry","loop-backedge"]')
+    || !identity.includes('"pending":"haxeon.exception.pending"'))
   throw new Error(`incomplete profile identity: ${identity}`);
 
 let remaining = 20_000_000, charges = 0;
@@ -1097,14 +1098,21 @@ before = charges;
 if (instance.exports["RuntimeNeutralProbe.fuelTrapCatch"](0) !== 42)
   throw new Error("catchable path changed its result with sufficient fuel");
 const catchZeroLoopCharges = charges - before;
-function expectTrap(name, action) {
+// After a trap the host tells an exception nothing handled (pending 1) from a fuel refusal or a fault (pending 0).
+const pending = () => instance.exports["haxeon.exception.pending"]();
+function expectTrap(name, action, expectedPending = 0) {
   let trapped = false;
   try { action(); } catch (error) {
     if (!(error instanceof WebAssembly.RuntimeError)) throw error;
     trapped = true;
   }
   if (!trapped) throw new Error(`${name} returned instead of trapping`);
+  if (pending() !== expectedPending)
+    throw new Error(`${name} left the pending exception state at ${pending()}, not ${expectedPending}`);
 }
+expectTrap("exception nothing handled", () => instance.exports["RuntimeNeutralProbe.uncaught"](7), 1);
+if (instance.exports["RuntimeNeutralProbe.uncaught"](0) !== 0 || pending() !== 0)
+  throw new Error("an export did not clear the pending exception a previous trap left");
 remaining = 0;
 expectTrap("function-entry exhaustion", () => instance.exports["RuntimeNeutralProbe.fuelLoop"](0));
 remaining = zeroLoopCharges;

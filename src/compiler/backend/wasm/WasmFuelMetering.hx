@@ -13,13 +13,16 @@ private enum FuelControl {
 	FuelTry;
 }
 
-/** Adds one host-backed charge at every defined function entry and Wasm loop back-edge. */
+/**
+ * Adds one host-backed charge at every defined function entry and Wasm loop back-edge, except in `hostQueries`: functions
+ * a host calls to inspect the module, which must answer after the host refused fuel.
+ */
 class WasmFuelMetering {
-	public static function instrument(module:WasmModule, fuelFunction:Int):Void {
+	public static function instrument(module:WasmModule, fuelFunction:Int, hostQueries:Array<Int>):Void {
 		for (offset in 0...module.functions.length) {
 			var functionIndex = module.imports.length + offset,
 				fn = module.functions[offset];
-			if (functionIndex == fuelFunction || fn.encodedBody != null)
+			if (functionIndex == fuelFunction || fn.encodedBody != null || hostQueries.contains(functionIndex))
 				continue;
 			var locals = fn.locals.copy(),
 				body = rewrite(fn.body, locals, fn.type.parameters.length, fuelFunction);

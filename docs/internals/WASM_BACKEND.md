@@ -157,8 +157,12 @@ host). It does not change default `wasm32` or `wasm-gc` output.
 - Exceptions use the `pending-global-v1` protocol: a throw sets a pending flag
   and a rooted payload global, calls check it before using their results, and
   handlers receive and clear it. An exception nothing handles traps with
-  `unreachable` at the exported boundary. Runtime bounds failures use the same
-  state.
+  `unreachable` at the exported boundary and leaves the pending state set; the
+  exported `haxeon.exception.pending: () -> i32` reads it, so after a trap a host
+  tells an unhandled exception (1) from a fuel refusal or a fault (0). Each
+  export clears the state when called. A trap in the start function cannot be
+  classified this way, since the instance does not exist yet. Runtime bounds
+  failures use the same state.
 - Fuel: the module imports `haxeon_host.fuel_charge: () -> i32`. The host
   consumes one unit and returns 1, or returns 0 on exhaustion or interruption,
   and the guest then traps with `unreachable` outside Haxe exception dispatch.
@@ -168,8 +172,10 @@ host). It does not change default `wasm32` or `wasm-gc` output.
   needs a separate initialization budget.
 
 `tests/wasm/test-wasm-backend.sh` checks the import signature, the profile and
-root sections, the absence of the tag section, throw, catch and rethrow, and
-fuel traps at entry, back-edge and start. Only Node execution is tested here.
+root sections, the absence of the tag section, throw, catch and rethrow, the
+pending state after an unhandled exception and after fuel traps, and fuel traps
+at entry, back-edge and start. `tests/wasm/test-wasm-parity.sh` runs every
+corpus program that throws or catches in the profile too. Only Node execution is tested here.
 WAMR AOT has not been run against this output, and exception propagation
 through a host callback that re-enters Wasm is untested.
 

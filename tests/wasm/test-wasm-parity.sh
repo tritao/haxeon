@@ -640,8 +640,10 @@ async function run(name, target) {
     // An uncaught Haxe exception ends the program with status 1, as on HL.
     if (error instanceof WebAssembly.Exception)
       return {exit: 1};
-    // The runtime-neutral profile has no Wasm exceptions: an exception nothing handles traps at the exported boundary.
-    if (target === "neutral" && error instanceof WebAssembly.RuntimeError && /unreachable/.test(error.message))
+    // The runtime-neutral profile has no Wasm exceptions: an exception nothing handles traps at the exported boundary and
+    // leaves the pending state set, which no other trap does.
+    if (target === "neutral" && error instanceof WebAssembly.RuntimeError
+        && instance.exports["haxeon.exception.pending"]() === 1)
       return {exit: 1};
     return {failure: `trap: ${error.message}`};
   }

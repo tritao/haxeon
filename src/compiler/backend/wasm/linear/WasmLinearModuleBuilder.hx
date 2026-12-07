@@ -87,6 +87,8 @@ class WasmLinearModuleBuilder {
 	var pendingExceptionFlag:Null<Int>;
 	var pendingExceptionValue:Null<Int>;
 	var fuelChargeFunction:Null<Int>;
+	/** The runtime-neutral export a host reads after a trap; fuel does not meter it. */
+	var pendingExport = -1;
 	var closureAdapters:WasmLinearClosureAdapters;
 	var scalarAbi:compiler.backend.wasm.WasmScalarAbi;
 	var fieldLowering:compiler.backend.wasm.WasmFlattenValueFields;
@@ -232,7 +234,7 @@ class WasmLinearModuleBuilder {
 		if (options.wasmLegacyExceptions != true)
 			WasmExceptionLowering.lower(module);
 		if (runtimeNeutral)
-			WasmFuelMetering.instrument(module, requiredFuelFunction());
+			WasmFuelMetering.instrument(module, requiredFuelFunction(), [pendingExport]);
 		WasmOpportunityCensus.report(module, "wasm32");
 		return {
 			artifact: {target: options.target, bytes: WasmEncoder.encode(module)},
@@ -642,6 +644,12 @@ class WasmLinearModuleBuilder {
 				functionIndex: runtimeNeutral ? addNeutralBoundary('__haxeon_export_$exported',
 					exportIndex) : exportIndex
 			});
+		}
+		if (runtimeNeutral) {
+			var pendingFlag = pendingExceptionFlag;
+			pendingExport = module.addFunction(new WasmFunction(WasmRuntimeNeutralProfile.PENDING_EXPORT,
+				{parameters: [], results: [I32]}, [], [pendingFlag == null ? I32Const(0) : GlobalGet(pendingFlag)]));
+			module.exports.push({name: WasmRuntimeNeutralProfile.PENDING_EXPORT, functionIndex: pendingExport});
 		}
 		if (options.wasmMemoryStats == true) {
 			WasmModuleSupport.addMemoryStatExport(module, "haxeon.memory.heap_base", [I32Const(heapStart)]);

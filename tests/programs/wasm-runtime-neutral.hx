@@ -52,6 +52,13 @@ class RuntimeNeutralProbe {
 		return index;
 	}
 
+	/** Throws to the export boundary when `value` is positive, so the host sees an exception nothing handled. */
+	public static function uncaught(value:Int):Int {
+		if (value > 0)
+			throw new RuntimeNeutralMarker(value);
+		return value;
+	}
+
 	public static function fuelTrapCatch(count:Int):Int {
 		try {
 			fuelLoop(count);
