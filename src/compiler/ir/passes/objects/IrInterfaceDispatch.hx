@@ -292,13 +292,16 @@ class IrInterfaceDispatch {
 				owner = valueName == null ? candidate.name : valueName,
 				functionName = byName.exists(owner) ? declarations.findMethod(owner, method) : null,
 				implementation = functionName == null ? null : byFunction.get(functionName);
-			if (implementation != null && implementation.arguments.length == signature.arguments.length)
+			if (implementation != null && implementation.arguments.length == signature.arguments.length) {
+				// Stock Haxe's null safety narrows a local but not the same local inside an object literal.
+				var known:Int = id, found:IrFunction = implementation;
 				targets.push({
 					object: candidate.name,
-					id: id,
+					id: known,
 					valueName: valueName,
-					implementation: implementation
+					implementation: found
 				});
+			}
 		}
 		targets.sort((left, right) -> left.id - right.id);
 		return targets;
