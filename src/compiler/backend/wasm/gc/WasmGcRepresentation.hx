@@ -5519,18 +5519,16 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		return functionState.arrayCapacityLocal;
 	}
 
+	/** Traps unless the index is in range; a length is never negative, so one unsigned compare also rejects a negative index. */
 	function checkedIndex(indexLocal:Int, arrayLocal:Int, wrapperType:Int):Array<WasmInstruction> {
-		var body:Array<WasmInstruction> = [LocalGet(indexLocal), I32Const(0), I32LtS, If(null)];
-		body = body.concat(trapInstructions());
-		body.push(End);
-		body = body.concat([
+		var body:Array<WasmInstruction> = [
 			LocalGet(indexLocal),
 			LocalGet(arrayLocal),
 			StructGet(wrapperType, WasmGcTypePlan.arrayLengthFieldIndex()),
-			I32LtS,
+			I32LtU,
 			I32Eqz,
 			If(null)
-		]);
+		];
 		body = body.concat(trapInstructions());
 		body.push(End);
 		return body;

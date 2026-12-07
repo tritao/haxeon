@@ -1737,19 +1737,12 @@ class WasmFunctionLower {
 					requiredLocal(values, index.id));
 				if (emitIfHandled(body, represented)) {} else {
 					var element = arrayElement(array), stride = WasmLayout.arrayStride(element);
+					// A length is never negative, so one unsigned compare also rejects a negative index.
 					var arrayBody:Array<WasmInstruction> = [
-						LocalGet(requiredLocal(values, index.id)),
-						I32Const(0),
-						I32LtS,
-						If(null)
-					];
-					arrayBody = arrayBody.concat(trapOrThrow(1));
-					arrayBody = arrayBody.concat([
-						Else,
 						LocalGet(requiredLocal(values, index.id)),
 						LocalGet(requiredLocal(values, array.id)),
 						I32Load(WasmLayout.ARRAY_LENGTH_OFFSET),
-						I32LtS,
+						I32LtU,
 						If(null),
 						LocalGet(requiredLocal(values, array.id)),
 						I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET),
@@ -1759,10 +1752,10 @@ class WasmFunctionLower {
 						I32Add,
 						WasmLinearArrays.arrayLoad(element, 0),
 						LocalSet(requiredLocal(values, output.id)),
-					]);
-					arrayBody.push(Else);
-					arrayBody = arrayBody.concat(trapOrThrow(2));
-					arrayBody = arrayBody.concat([End, End]);
+						Else
+					];
+					arrayBody = arrayBody.concat(trapOrThrow(1));
+					arrayBody.push(End);
 					emit(body, arrayBody);
 				}
 			case IrOpcode.ArraySet:
@@ -1777,19 +1770,13 @@ class WasmFunctionLower {
 					requiredLocal(values, value.id));
 				if (emitIfHandled(body, represented)) {} else {
 					var element = arrayElement(array), stride = WasmLayout.arrayStride(element);
+					// In range first, by one unsigned compare; past the end grows the array, and only there can the index
+					// still be negative.
 					var arrayBody:Array<WasmInstruction> = [
-						LocalGet(requiredLocal(values, index.id)),
-						I32Const(0),
-						I32LtS,
-						If(null)
-					];
-					arrayBody = arrayBody.concat(trapOrThrow(1));
-					arrayBody = arrayBody.concat([
-						Else,
 						LocalGet(requiredLocal(values, index.id)),
 						LocalGet(requiredLocal(values, array.id)),
 						I32Load(WasmLayout.ARRAY_LENGTH_OFFSET),
-						I32LtS,
+						I32LtU,
 						If(null),
 						LocalGet(requiredLocal(values, array.id)),
 						I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET),
@@ -1799,9 +1786,15 @@ class WasmFunctionLower {
 						I32Add,
 						LocalGet(requiredLocal(values, value.id)),
 						WasmLinearArrays.arrayStore(element, 0),
-						Else
-					]);
+						Else,
+						LocalGet(requiredLocal(values, index.id)),
+						I32Const(0),
+						I32LtS,
+						If(null)
+					];
+					arrayBody = arrayBody.concat(trapOrThrow(2));
 					arrayBody = arrayBody.concat([
+						End,
 						LocalGet(requiredLocal(values, array.id)),
 						I32Load(WasmLayout.ARRAY_LENGTH_OFFSET),
 						LocalSet(context.arrayTemps.len),
@@ -1893,7 +1886,6 @@ class WasmFunctionLower {
 							array.id)),
 						LocalGet(context.arrayTemps.required),
 						I32Store(WasmLayout.ARRAY_LENGTH_OFFSET),
-						End,
 						End
 					]);
 					emit(body, arrayBody);
