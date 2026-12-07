@@ -103,6 +103,15 @@ class LspProtocol {
 	var pullDiagnosticSequence = 0;
 	var refreshSequence = 0;
 	var diagnosticToken:Null<CancellationToken>;
+
+	/** The modules the running background pass analyses (under `diagnosticMutex`), for `joinsBackgroundAnalysis`. */
+	var backgroundTargets:Array<String> = [];
+
+	/** Whether the running background pass warms a configuration's entry (`warmConfiguration`), under `diagnosticMutex`. */
+	var backgroundWarm = false;
+
+	/** The entries `warmConfiguration` queued, which a request waits for instead of cancelling. */
+	final warmTargets:Map<String, Bool> = [];
 	var deferDiagnostics = false;
 	var analysisGeneration = 0;
 	var completionSnippets = false;
@@ -237,6 +246,49 @@ class LspProtocol {
 	public function enableDeferredDiagnostics():Void
 		deferDiagnostics = true;
 
+	/**
+		Whether request `message` should wait for the running background analysis instead of cancelling it: the pass warms the
+		configuration (`warmConfiguration`), whose closure holds the documents a request asks about, or it analyses the request's own
+		document. Cancelling dropped all of the pass's work, and the request then did it again from the start: for Exosuit's
+		ExosuitApp.hx, 11 s of typing.
+	**/
+	public function joinsBackgroundAnalysis(message:String):Bool {
+		var uri:Null<String> = null;
+		try {
+			var params:Dynamic = Reflect.field(haxe.Json.parse(message), "params"),
+				textDocument:Dynamic = params == null ? null : Reflect.field(params, "textDocument");
+			uri = textDocument == null ? null : Reflect.field(textDocument, "uri");
+		} catch (_:Dynamic) {}
+		if (uri == null)
+			return false;
+		var file = uri.substr(uri.lastIndexOf("/") + 1);
+		if (StringTools.endsWith(file, ".hx"))
+			file = file.substr(0, file.length - 3);
+		diagnosticMutex.acquire();
+		var joins = diagnosticToken != null && (backgroundWarm || [
+			for (target in backgroundTargets)
+				if (target == file || StringTools.endsWith(target, "." + file)) target
+		].length > 0);
+		diagnosticMutex.release();
+		return joins;
+	}
+
+	/**
+		Queues the active configuration's entries for a background analysis (warm start), so that a first request on any document of
+		their closure finds it typed. Called when the server initializes and when the configuration changes.
+	**/
+	function warmConfiguration():Void {
+		if (!deferDiagnostics)
+			return;
+		var configuration = project.configurationFor("", activeConfigurationId);
+		if (configuration == null)
+			return;
+		for (entry in configuration.entries) {
+			pendingDiagnosticTargets.set(entry, true);
+			warmTargets.set(entry, true);
+		}
+	}
+
 	public function cancelPendingDiagnostics():Void {
 		diagnosticMutex.acquire();
 		if (diagnosticToken != null)
@@ -256,6 +308,13 @@ class LspProtocol {
 		for (target in targets)
 			pendingDiagnosticTargets.remove(target);
 		targets.sort(Reflect.compare);
+		diagnosticMutex.acquire();
+		backgroundTargets = targets;
+		backgroundWarm = false;
+		for (target in targets)
+			if (warmTargets.remove(target))
+				backgroundWarm = true;
+		diagnosticMutex.release();
 		var started = Sys.time();
 		try {
 			for (target in targets)
@@ -289,6 +348,7 @@ class LspProtocol {
 			configure(project.configurations[0]);
 		else if (project.implicitConfiguration != null)
 			configure(project.implicitConfiguration);
+		warmConfiguration();
 		var result = [response(id, initializeResult())];
 		for (message in project.errors)
 			result.push(notification("window/showMessage", {type: 1, message: 'Haxe project configuration: $message'}));
@@ -316,6 +376,7 @@ class LspProtocol {
 		var configuration = project.configurationFor("");
 		if (configuration != null)
 			configure(configuration);
+		warmConfiguration();
 		analysisGeneration++;
 		for (module => state in service.compiler.modules)
 			if (!compiler.modules.ModuleReachability.isPlaceholder(state))
@@ -1423,8 +1484,11 @@ class LspProtocol {
 
 	function clearDiagnosticToken(token:CancellationToken):Void {
 		diagnosticMutex.acquire();
-		if (diagnosticToken == token)
+		if (diagnosticToken == token) {
 			diagnosticToken = null;
+			backgroundTargets = [];
+			backgroundWarm = false;
+		}
 		diagnosticMutex.release();
 	}
 

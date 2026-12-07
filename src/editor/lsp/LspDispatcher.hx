@@ -70,12 +70,17 @@ class LspDispatcher {
 			foregroundRequest = requestId != null
 				&& method != "textDocument/semanticTokens/full"
 				&& method != "textDocument/semanticTokens/full/delta",
-			resumeDiagnostics = changesDocument || foregroundRequest && hasDiagnosticsPending(),
+			resumeDiagnostics = changesDocument
+				|| method == "initialized"
+				|| method == "workspace/didChangeConfiguration"
+				|| foregroundRequest && hasDiagnosticsPending(),
 			workspaceChanged = method == "initialize"
 				|| changesDocument
 				|| method == "workspace/didChangeConfiguration"
 				|| method == "workspace/didChangeWorkspaceFolders";
-		if (resumeDiagnostics)
+		// A request on what the running background pass analyses waits for it (it runs on the same worker) instead of cancelling it
+		// and typing the same closure again (`LspProtocol.joinsBackgroundAnalysis`); an edit always cancels it.
+		if (resumeDiagnostics && (changesDocument || !foregroundRequest || !protocol.joinsBackgroundAnalysis(message)))
 			protocol.cancelPendingDiagnostics();
 		if (!enqueue({
 			message: message,
