@@ -246,8 +246,8 @@ class LanguageService {
 	final analysedEntries:Map<String, Bool> = [];
 
 	/**
-		The modules analysed as an entry, successfully, since the last change to any source or the configuration: analysing one
-		again types the same closure to the same result (`isAnalysedUnchanged`).
+		The modules an analysis typed whole, successfully, since the last change to any source or the configuration: its entry
+		and the workspace modules of its closure. Analysing one again repeats what that analysis did (`isAnalysedUnchanged`).
 	**/
 	final unchangedSinceAnalysis:Map<String, Bool> = [];
 
@@ -389,8 +389,16 @@ class LanguageService {
 			}
 			unchangedSinceAnalysis.remove(entryModule);
 			var result = compiler.analyze(entryModule, token, {roots: roots});
-			if (roots == null || roots.length == 0)
+			// The closure typed whole with it (the workspace's own modules, not package code) has its diagnostics too: a
+			// dependent queued for diagnostics after an edit is usually in it, and analysing each again cost 2-3 s apiece.
+			if (roots == null || roots.length == 0) {
 				unchangedSinceAnalysis.set(entryModule, true);
+				for (name in result.moduleNames) {
+					var state = compiler.modules.get(name);
+					if (state != null && !state.packageCode)
+						unchangedSinceAnalysis.set(name, true);
+				}
+			}
 			if (PeakProbe.on())
 				PeakProbe.mark("lsp-analyze-done " + entryModule + " typed=" + result.moduleNames.length + " retyped="
 					+ result.retyped.length + " ms=" + Math.round(result.elapsedMs));
