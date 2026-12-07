@@ -334,11 +334,9 @@ class WasmFunctionLower {
 			cleanup);
 		if (wrapped != null) body = wrapped;
 		body = WasmOptimizer.optimize(body);
-		var compacted = context.representation.model.compactLocals(body, locals, type.parameters.length);
-		if (compacted != null) {
-			body = compacted.body;
-			locals = compacted.locals;
-		}
+		var compacted = WasmOptimizer.compactLocals(body, locals, type.parameters.length, context.module.functionType);
+		body = compacted.body;
+		locals = compacted.locals;
 		return new WasmFunction(fn.name, type, locals, body);
 	}
 

@@ -2,13 +2,21 @@ import compiler.backend.wasm.WasmEncoder;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmModule.WasmModule;
+import compiler.backend.wasm.WasmOptimizer;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
-import compiler.backend.wasm.gc.WasmGcLocalCompaction;
 
-/** Compaction preserves live local values and does not discard trapping computations. */
-class WasmGcLocalCompactionMain {
+/**
+ * Local compaction preserves live values, keeps trapping computations, and keeps a value on the stack only across
+ * instructions that leave the stack as they found it.
+ */
+class WasmLocalCompactionMain {
+	/** Compacts `body`, whose only callee (function 0, `main`) takes and returns one i32. */
+	static function compactBody(body:Array<WasmInstruction>, locals:Array<WasmLocal>, parameters:Int)
+		return WasmOptimizer.compactLocals(body, locals, parameters,
+			_ -> ({parameters: [I32], results: [I32]}:WasmFunctionType));
+
 	static function main():Void {
 		var locals:Array<WasmLocal> = [{type: I32}, {type: I32}, {type: I32}],
 			body:Array<WasmInstruction> = [
@@ -16,11 +24,14 @@ class WasmGcLocalCompactionMain {
 				I32Const(123), LocalSet(2), LocalGet(3), LocalGet(3), I32Add, Return
 			],
 			trapBody:Array<WasmInstruction> = [I32Const(0), I32Const(0), I32DivS, LocalSet(2), I32Const(42), Return],
-			compact = WasmGcLocalCompaction.run(body, locals, 1),
-			compactTrap = WasmGcLocalCompaction.run(trapBody, locals, 0),
+			compact = compactBody(body, locals, 1),
+			compactTrap = compactBody(trapBody, locals, 0),
 			module = new WasmModule("local-compaction");
-		if (compact.locals.length != 1 || compactTrap.locals.length != 1)
+		if (compact.locals.length != 1 || compactTrap.locals.length != 0)
 			throw "Unused local slots were not removed";
+		// The unread division can still trap, so it stays, its result dropped.
+		if (!Lambda.exists(compactTrap.body, instruction -> instruction.match(I32DivS)))
+			throw "A trapping computation was removed";
 		var mainType:WasmFunctionType = {parameters: [I32], results: [I32]},
 			trapType:WasmFunctionType = {parameters: [], results: [I32]},
 			pairType:WasmFunctionType = {parameters: [I32, I32], results: [I32]},
@@ -47,9 +58,20 @@ class WasmGcLocalCompactionMain {
 				RefIsNull,
 				Return
 			],
-			exception = WasmGcLocalCompaction.run(exceptionBody, locals, 0),
-			pair = WasmGcLocalCompaction.run(pairBody, locals, 2),
-			reference = WasmGcLocalCompaction.run(referenceBody, referenceLocals, 0);
+			exception = compactBody(exceptionBody, locals, 0),
+			pair = compactBody(pairBody, locals, 2),
+			reference = compactBody(referenceBody, referenceLocals, 0),
+			// Local 2 is written once and read once with a stack-balanced call and add between: it stays on the stack.
+			// Local 3's read comes while a value pushed after its write is still on the stack, so it stays a local.
+			acrossBody:Array<WasmInstruction> = [
+				LocalGet(0), I32Const(3), I32Mul, LocalSet(2),
+				LocalGet(0), Call(0), LocalGet(0), I32Add, LocalSet(1),
+				LocalGet(2), LocalGet(1), I32Sub, LocalSet(3),
+				LocalGet(1), LocalGet(3), I32Add, Return
+			],
+			across = compactBody(acrossBody, locals, 1);
+		if (across.locals.length != 2)
+			throw 'Expected one local forwarded and one kept: ${across.body}';
 		module.addFunction(new WasmFunction("main", mainType, compact.locals, compact.body));
 		module.addFunction(new WasmFunction("trap", trapType, compactTrap.locals, compactTrap.body));
 		module.exceptionTagType = module.typeIndex({parameters: [I32], results: []});
@@ -60,7 +82,9 @@ class WasmGcLocalCompactionMain {
 		module.exports.push({name: "trap", functionIndex: 1});
 		module.exports.push({name: "exception", functionIndex: 2});
 		module.exports.push({name: "pair", functionIndex: 3});
+		module.addFunction(new WasmFunction("across", mainType, across.locals, across.body));
 		module.exports.push({name: "reference", functionIndex: 4});
+		module.exports.push({name: "across", functionIndex: 5});
 		var root = Sys.getEnv("TMPDIR");
 		if (root == null || root == "")
 			throw "TMPDIR is required";
@@ -74,7 +98,7 @@ class WasmGcLocalCompactionMain {
 		try {
 			sys.io.File.saveBytes(path, WasmEncoder.encode(module));
 			var js =
-				'let e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;for(let x of [-7,0,4])if(e.main(x)!==(x+5)*2)throw Error("local value changed");if(e.exception()!==26||e.pair(20,3)!==21||e.reference()!==1)throw Error("local changed across exception, parameters or reference");let trapped=false;try{e.trap()}catch(e){if(e instanceof WebAssembly.RuntimeError)trapped=true;else throw e}if(!trapped)throw Error("trap removed")';
+				'let e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;for(let x of [-7,0,4])if(e.main(x)!==(x+5)*2)throw Error("local value changed");if(e.exception()!==26||e.pair(20,3)!==21||e.reference()!==1)throw Error("local changed across exception, parameters or reference");for(let x of [-2,0,5])if(e.across(x)!==x*3)throw Error("value kept on the stack changed: "+e.across(x));let trapped=false;try{e.trap()}catch(e){if(e instanceof WebAssembly.RuntimeError)trapped=true;else throw e}if(!trapped)throw Error("trap removed")';
 			if (Sys.command("node", ["-e", js, path]) != 0)
 				throw "Compacted Wasm changed behavior";
 		} catch (error:Dynamic) {
@@ -85,6 +109,6 @@ class WasmGcLocalCompactionMain {
 		}
 		sys.FileSystem.deleteFile(path);
 		sys.FileSystem.deleteDirectory(dir);
-		Sys.println("PASS: GC local compaction preserves values and traps");
+		Sys.println("PASS: Wasm local compaction preserves values and traps");
 	}
 }

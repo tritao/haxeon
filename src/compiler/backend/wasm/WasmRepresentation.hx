@@ -7,7 +7,6 @@ import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
-import compiler.backend.wasm.WasmModule.WasmLocal;
 
 typedef WasmFunctionRepresentationContext = {
 	final allocateLocal:WasmValueType->Int;
@@ -166,13 +165,6 @@ interface WasmModelRepresentation {
 	/** A runtime call the interop representation left to shared lowering, or `UseDefault`. */
 	public function runtimeCallFallback(name:String, output:IrValue, arguments:Array<IrValue>, outputLocal:Int,
 			argumentLocals:Array<Int>):WasmLoweringResult;
-
-	/** The lowered body with its locals compacted, or null to keep them as they are. */
-	public function compactLocals(body:Array<WasmInstruction>, locals:Array<WasmLocal>,
-			parameters:Int):Null<{
-				body:Array<WasmInstruction>,
-				locals:Array<WasmLocal>
-			}>;
 }
 
 /** Explicit capability set selected once per module and instantiated per function. */

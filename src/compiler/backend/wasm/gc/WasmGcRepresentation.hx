@@ -26,7 +26,6 @@ import compiler.backend.wasm.WasmRepresentation.WasmLoweringKind;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringResult;
 import compiler.backend.wasm.WasmRepresentation.WasmValueRepresentation;
 import compiler.backend.wasm.WasmRepresentation.WasmModelRepresentation;
-import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.gc.WasmGcContext;
 import compiler.backend.wasm.gc.WasmGcFunctionContext;
 import compiler.backend.wasm.gc.WasmGcTypePlan;
@@ -250,13 +249,6 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	public function runtimeCallFallback(name:String, output:IrValue, arguments:Array<IrValue>, outputLocal:Int,
 			argumentLocals:Array<Int>):WasmLoweringResult
 		return lowerRuntimeCall(name, output, arguments, outputLocal, argumentLocals);
-
-	public function compactLocals(body:Array<WasmInstruction>, locals:Array<WasmLocal>,
-			parameters:Int):Null<{
-				body:Array<WasmInstruction>,
-				locals:Array<WasmLocal>
-			}>
-		return WasmGcLocalCompaction.run(body, locals, parameters);
 
 	public function runtimeFunction(name:String):Int
 		return WasmModuleSupport.requiredFunctionIndex(gc.functions, name);

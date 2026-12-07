@@ -120,7 +120,7 @@ class TestCatalog {
 		"GenericDynamicArgumentMain",
 		"GenericScalarMapOwnerMain",
 		"WasmClosureVerificationOrderMain",
-		"WasmGcLocalCompactionMain",
+		"WasmLocalCompactionMain",
 		"WasmGcDynamicNullMain",
 		"WasmGcSinglePhiMain",
 		"WasmGcConstantDiamondMain",

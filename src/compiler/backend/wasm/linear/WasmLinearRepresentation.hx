@@ -25,7 +25,6 @@ import compiler.backend.wasm.WasmRepresentation.WasmLoweringKind;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringResult;
 import compiler.backend.wasm.WasmRepresentation.WasmValueRepresentation;
 import compiler.backend.wasm.WasmRepresentation.WasmModelRepresentation;
-import compiler.backend.wasm.WasmModule.WasmLocal;
 
 /** Linear32 representation: managed references remain i32 pointers into the custom heap. */
 class WasmLinearRepresentation implements WasmValueRepresentation implements WasmAggregateRepresentation implements WasmInteropRepresentation implements WasmModelRepresentation {
@@ -418,13 +417,6 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 	public function runtimeCallFallback(name:String, output:IrValue, arguments:Array<IrValue>, outputLocal:Int,
 			argumentLocals:Array<Int>):WasmLoweringResult
 		return UseDefault;
-
-	public function compactLocals(body:Array<WasmInstruction>, locals:Array<WasmLocal>,
-			parameters:Int):Null<{
-				body:Array<WasmInstruction>,
-				locals:Array<WasmLocal>
-			}>
-		return null;
 
 	public function scalarSignature(name:String):Null<compiler.backend.wasm.WasmScalarAbi.WasmScalarSignature>
 		return scalarAbi == null ? null : scalarAbi.signatures.get(name);
