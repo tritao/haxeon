@@ -108,6 +108,8 @@ class CompilerServer {
 				var client = listener.accept(), answered = false, activity = false, compiled = false;
 				// The request being served, once its arguments parsed: its diagnostics are printed as it asks.
 				var request:Null<CompilerRequest> = null;
+				// A request whose compile succeeded: the session writes its query store once the requester has its answer.
+				var built:Null<CompilerRequest> = null;
 				client.setTimeout(600);
 				try {
 					var incoming = CompilerServerProtocol.readRequest(client.input, token);
@@ -141,6 +143,7 @@ class CompilerServer {
 							var started = Sys.time(), parsed = CompilerArguments.parse(arguments);
 							live = live || parsed.live;
 							var retyped = compileConnected(null, parsed, session);
+							built = parsed;
 							recordLiveState(session);
 							Sys.println('background compile: ${Math.round((Sys.time() - started) * 1000)} ms, $retyped functions retyped');
 						case Compile(arguments):
@@ -152,6 +155,7 @@ class CompilerServer {
 							request = parsed;
 							live = live || parsed.live;
 							var retyped = compileConnected(client, parsed, session);
+							built = parsed;
 							// The worker's costs, at `detailed`.
 							if (parsed.verbosity.atLeast(Verbosity.Detailed)) {
 								send(client,
@@ -188,6 +192,11 @@ class CompilerServer {
 						awaitRequesterClose(client);
 					client.close();
 				}
+				if (built != null)
+					try
+						session.saveQueryStore(built)
+					catch (error:Dynamic)
+						Sys.println("query store not written: " + Std.string(error));
 				// Only after a compile: a collection after pings would land on the next edit's path.
 				if (compiled) {
 					// What the session keeps from one edit to the next: the build's result and its response are gone.

@@ -174,6 +174,17 @@ class QueryDatabase {
 	public var savedAt(default, null) = 0;
 
 	/**
+	 * Whether a segment written now (`save`, not `whole`) would hold a memo the store lacks: a build that only verified what the
+	 * store holds, though it moved the revision, leaves nothing to write.
+	 */
+	public function changedSinceSave():Bool {
+		for (kind in kinds)
+			if (kind.persists() && kind.changedSince(savedAt))
+				return true;
+		return false;
+	}
+
+	/**
 	 * Writes a segment of the store (ADR 0025): the revisions, the store's identity (`identity`, what a store is a store of: the
 	 * compiler build and the configuration), then each persisted kind (`QueryKindBase.persists`) by name, with every key it holds
 	 * a memo for and the memos computed or changed since the last segment, or all of them when `whole` (a store made of one

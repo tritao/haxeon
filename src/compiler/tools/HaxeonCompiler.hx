@@ -63,7 +63,7 @@ class HaxeonCompiler {
 	/** One compile, which prints a line on standard output with `printLine` and text on standard error with `printError`. */
 	static function compile(arguments:Array<String>, @:escaping printLine:String->Void,
 			@:escaping printError:String->Void):Int {
-		// Nothing is kept for a next build, even when one follows in this process (`BATCH`).
+		// Nothing is kept for a next build, even when one follows in this process (`BATCH`), but a query store (`queryStore`).
 		var request:CompilerRequest;
 		try
 			request = CompilerArguments.parse(arguments.concat([compiler.CompileOptions.NO_KEEP_SESSION]))
@@ -86,6 +86,7 @@ class HaxeonCompiler {
 				CompilerDriver.check(request, printLine, session, null, printed);
 			else
 				CompilerDriver.compile(request, printLine, session, null, null, printed);
+			session.saveQueryStore(request);
 		} catch (failure:CompileError) {
 			// The diagnostics are the whole report: a failed compile is not a crash, so it gets no exception trace.
 			printed(new DiagnosticPrinter(request, session.sourcePlaces).errors(failure.diagnostics));

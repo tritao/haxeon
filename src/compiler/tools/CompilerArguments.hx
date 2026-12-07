@@ -14,7 +14,7 @@ class CompilerArguments {
 	static final VALUED = [
 		"--output", "--api-json", "--api-source", "--target", "--build-mode", "--entry", "--ir-output",
 		"--inputs-output", "--baseline",
-		"--baseline-output",
+		"--baseline-output", "--query-store",
 		"--root", "--sources-file", "--package-root", "--dependency-root", "--ffi-header", "--ffi-library",
 		"--ffi-interface",
 		"--ffi-projection", "--define", "--dump-function", "--session", "--verbosity", "--diagnostic-format", "--color",
@@ -34,6 +34,7 @@ class CompilerArguments {
 			inputsOutput:Null<String> = null,
 			baseline:Null<String> = null,
 			baselineOutput:Null<String> = null,
+			queryStore:Null<String> = null,
 			entry = "compiler.tools.HaxeonCompiler",
 			entryGiven = false,
 			dumpFunction = -1,
@@ -93,6 +94,8 @@ class CompilerArguments {
 				baseline = value(argument, "--baseline=");
 			else if (StringTools.startsWith(argument, "--baseline-output="))
 				baselineOutput = value(argument, "--baseline-output=");
+			else if (StringTools.startsWith(argument, "--query-store="))
+				queryStore = value(argument, "--query-store=");
 			else if (StringTools.startsWith(argument, "--root="))
 				roots.push(value(argument, "--root="));
 			else if (StringTools.startsWith(argument, "--stdlib="))
@@ -242,6 +245,10 @@ class CompilerArguments {
 		// What `--ir-output` writes is the result's IR, which a compile that keeps no session would otherwise let go.
 		if (irOutput != null && optionFlags.indexOf(compiler.CompileOptions.KEEP_IR) < 0)
 			optionFlags.push(compiler.CompileOptions.KEEP_IR);
+		// A query store is the session kept on disk, and it is written from a session that read whole declarations: one kept in
+		// memory. So a store keeps the session even where the compile would let it go (a one-shot compile).
+		if (queryStore != null)
+			while (optionFlags.remove(compiler.CompileOptions.NO_KEEP_SESSION)) {}
 		var options = compiler.CompileOptions.fromArguments(optionFlags);
 		return {
 			target: target,
@@ -255,6 +262,7 @@ class CompilerArguments {
 			inputsOutput: inputsOutput,
 			baseline: baseline,
 			baselineOutput: baselineOutput,
+			queryStore: queryStore,
 			entry: entry,
 			dumpFunction: dumpFunction,
 			importMemory: importMemory,

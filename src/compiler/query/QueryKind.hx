@@ -140,6 +140,11 @@ class QueryKindBase {
 	@:allow(compiler.query.QueryDatabase)
 	function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {}
 
+	/** Whether a segment written now would hold a memo of this kind: one computed or changed after revision `since` (`save`). */
+	@:allow(compiler.query.QueryDatabase)
+	function changedSince(since:Int):Bool
+		return false;
+
 	@:allow(compiler.query.QueryDatabase)
 	function loadKeys(input:compiler.query.QueryStore.QueryStoreReader):Void {}
 
@@ -281,6 +286,13 @@ class QueryKind<V> extends QueryKindBase {
 	 * Writes every memo's key, so that a read of any of them in this segment or a later one can be found again, and the memos
 	 * computed or changed after revision `since`; the others are in an earlier segment, with what they read.
 	 */
+	override function changedSince(since:Int):Bool {
+		for (memo in memos)
+			if (memo != null && (memo.changedAt > since || memo.computedAt > since))
+				return true;
+		return false;
+	}
+
 	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {
 		var identity = keyIdentity;
 		if (identity == null)

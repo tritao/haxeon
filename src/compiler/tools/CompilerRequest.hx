@@ -95,6 +95,12 @@ typedef CompilerRequest = {
 	/** Where to write the identity state after the module is published: the baseline a later `baseline` request starts from. */
 	final ?baselineOutput:String;
 
+	/**
+	 * The directory of a query store (ADR 0025): a new session loads what it holds, and the session writes it after a build, so a
+	 * compiler that starts again builds on the work of the one before. A store keeps the session (`CompileOptions.keepSession`).
+	 */
+	final ?queryStore:String;
+
 	final exports:Array<String>;
 	final ffiHeader:Null<String>;
 	final ffiLibrary:Null<String>;

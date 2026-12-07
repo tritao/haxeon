@@ -310,6 +310,16 @@ one until the stage kinds join (3.3). `tests/compiler/IrStoreRestartMain.hx` che
 of two segments. On the self-compile a whole store of IR generation is 55 MB, written in 1.36 s and loaded in another process
 in 0.7–0.9 s, every body decoded as it loads.
 
+The restart wiring, off by default: `--query-store=DIR` (`CompilerRequest.queryStore`) names the store's directory. A session
+that makes a new compiler loads it under the identity of the compiler's build and the session's configuration; after a build is
+answered the compile server writes it (`CompilerSession.saveQueryStore`), as the one-shot compiler does after its build. A session
+in step with the store appends a segment when a memo was computed since the last one (a build that only verified writes
+nothing); a session of another directory or configuration, or a store of 16 segments, writes it whole. A store keeps the session,
+since it is written from complete reads. `tests/tooling/QueryStoreSessionMain.hx` checks appends, a restart that adds to the store
+it loaded, and another configuration replacing it. A one-shot self-compile restarted from its store writes a byte-identical
+module; until the stage kinds persist it saves nothing, as every function is typed and lowered again, and each restart appends
+the IR generation memos it recomputed.
+
 **Expected.** A restarted self-compile skips the IR stages and lowering, about 7 of 20 s, less the load: decoding every stored
 body costs about 1 s as measured, and IR generation's comparison needs every generation value. Writing a cold store is
 about 87 MB, about 2 s at the measured rate; edit builds append only the objects they made (segment files). Both should run

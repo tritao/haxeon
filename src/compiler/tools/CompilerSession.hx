@@ -14,6 +14,7 @@ import compiler.ffi.FfiRegistry.FfiProjectionSource;
 import compiler.ffi.HxiInterfaceOrder;
 import compiler.hl.HlWriter;
 import compiler.modules.CodeIdentityTable;
+import compiler.query.QueryStore.StoredQueries;
 import compiler.tools.CompilerRequest.CompileSessionMode;
 import haxe.Json;
 import haxe.io.Bytes;
@@ -50,6 +51,9 @@ class CompilerSession {
 	 */
 	final compilerBuild:Null<String>;
 
+	/** How many segments a query store grows to before the session writes it whole again (`saveQueryStore`). */
+	static inline final QUERY_STORE_SEGMENTS = 16;
+
 	public function new(?compilerBuild:String)
 		this.compilerBuild = compilerBuild;
 
@@ -70,8 +74,15 @@ class CompilerSession {
 	/** What the `.descriptors` files of the module last written were made from. */
 	public var descriptors = new DescriptorFiles();
 
+	/**
+	 * The query store directory the session's database is in step with: the one it loaded or last wrote. A later segment there
+	 * holds only what changed since; any other directory gets the whole database.
+	 */
+	var queryStore:Null<String>;
+
 	public function reset():Void {
 		compiler = null;
+		queryStore = null;
 		writtenBaseline = null;
 		unrecordedPublication = null;
 		configuration = null;
@@ -229,8 +240,12 @@ class CompilerSession {
 		if (existing == null) {
 			var resumed = baseline != null ? resumeBaseline(baseline, request.stdlib, interfaces, projections,
 				report) : request.live ? resumeLiveModule(request, identity, interfaces, projections, report) : null;
-			var created = resumed == null ? new Compiler(request.stdlib) : resumed;
+			var store = request.queryStore;
+			var stored = resumed == null
+				&& store != null ? new StoredQueries(storeIdentity(identity), QueryStoreFiles.read(store)) : null;
+			var created = resumed == null ? new Compiler(request.stdlib, null, null, stored) : resumed;
 			compiler = created;
+			queryStore = created.storeLoaded ? store : null;
 			if (resumed == null && (request.live || request.baselineOutput != null)) {
 				created.enablePublicationTracking();
 			}
@@ -417,16 +432,42 @@ class CompilerSession {
 	}
 
 	/**
+	 * Writes the session's query store to `request.queryStore`, after a build of `request` succeeded: a segment of what changed,
+	 * or the whole database when the directory holds no store the session is in step with, or too many segments to load quickly.
+	 */
+	public function saveQueryStore(request:CompilerRequest):Void {
+		var store = request.queryStore, current = compiler, identity = configuration;
+		if (store == null || current == null || identity == null)
+			return;
+		var queries = current.state.queries;
+		if (store == queryStore && !queries.changedSinceSave())
+			return;
+		var whole = store != queryStore || QueryStoreFiles.count(store) >= QUERY_STORE_SEGMENTS;
+		var segment = queries.save(storeIdentity(identity), whole);
+		if (whole)
+			QueryStoreFiles.replace(store, segment);
+		else
+			QueryStoreFiles.append(store, segment);
+		queryStore = store;
+	}
+
+	/** The identity of the query store of a session of `configuration`: what it holds is the work of this compiler's build. */
+	function storeIdentity(configuration:String):String
+		return program() + "\n" + configuration;
+
+	function program():String {
+		var given = compilerBuild;
+		return given == null ? CodeIdentityTable.compilerVersion() : given;
+	}
+
+	/**
 	 * The key of the history recorded for the module `marker` names under `configuration`. It names the compiler's build, not
 	 * its program's path: history is the functions, slots and stable ids that build lowered the module to, and another build
 	 * at the same path (a compile server rebuilt in place) lowers the unchanged functions differently, so it must not patch
 	 * on top of them.
 	 */
 	function liveStateKey(marker:String, configuration:String):String {
-		var program = compilerBuild;
-		if (program == null)
-			program = CodeIdentityTable.compilerVersion();
-		return marker + " " + portable.ContentDigest.makeHex(Bytes.ofString(configuration + "\n" + program));
+		return marker + " " + portable.ContentDigest.makeHex(Bytes.ofString(configuration + "\n" + program()));
 	}
 
 	function read(path:String):String {

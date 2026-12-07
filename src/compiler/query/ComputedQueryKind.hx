@@ -103,6 +103,13 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		return this;
 	}
 
+	override function changedSince(since:Int):Bool {
+		for (slot in 0...given)
+			if (keys[slot] >= 0 && verifiedAt[slot] != 0 && computedAt[slot] > since)
+				return true;
+		return false;
+	}
+
 	/**
 	 * Writes the key of every slot that holds a memo, so that a read of it in this segment or a later one can be found again, and
 	 * the memos computed after revision `since`, with their values.

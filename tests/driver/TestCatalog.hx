@@ -382,6 +382,7 @@ class TestCatalog {
 		"LiveStringArrayMain",
 		"LivePatchFirstMain",
 		"LiveRestartMain",
+		"QueryStoreSessionMain",
 		"LiveCompileRecoveryMain",
 		"LiveHostPatchMain",
 		"LiveStrictRefusalMain",
