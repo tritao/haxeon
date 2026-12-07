@@ -25,9 +25,10 @@ class Main {
   static function main():Void {
     var kept = [];
     var start = Sys.time();
-    // Long enough for several samples, with allocations the GC counter and alloc sites see.
+    // Long enough for several samples, with allocations the GC counter and alloc sites see. The profiler samples every
+    // Nth allocation, so the arrays are small: one array per four Strings keeps arrays a share of the samples by count.
     while (Sys.time() - start < 0.5) {
-      var chunk = [for (i in 0...256) Std.string(i)];
+      var chunk = [for (i in 0...4) Std.string(i)];
       if (kept.length < 64) kept.push(chunk);
     }
     Sys.println("perfetto test " + kept.length);
