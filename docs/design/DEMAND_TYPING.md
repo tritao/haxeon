@@ -71,6 +71,14 @@ A build pays for what changed, not for the program:
   passes it without scanning it, and a type all of whose members are settled, in a module unchanged since, is not
   scanned either. The walk starts from what changed: the project's changed bodies and the kept library bodies that
   changed. It looks names up through the module that declares them and indexes only the modules it looks into.
+- **A dropped reach is found, not assumed away.** Each scan's references are kept with the body (`ModuleState.bodyReferences`).
+  A build whose edit can have stopped the program reaching a library body walks it whole: a module left the program, a
+  declaration other than a body changed, a module's static extensions or the walk's roots changed, or a changed body names
+  less than its last scan found. The whole walk reaches what a fresh build's would, following a settled body's kept
+  references instead of scanning it again, and scanning one only typed code reached. The prune then marks from what it
+  reached along typed code (the closure's rule), a function keeping its origin and what was made for it, and drops the
+  library bodies left unmarked with everything made for them, forgetting them as typed (`sweepUnreachedBodies`). Other
+  builds pay for neither; `--check-reuse` walks and marks on those too and fails if anything would have been dropped.
 - **The closure runs only when the build types a body.** It does not walk a specialization the build keeps, nor, while
   the declarations are kept, a generated function the last build also had: each is the same function, with the same
   callees, typed then.

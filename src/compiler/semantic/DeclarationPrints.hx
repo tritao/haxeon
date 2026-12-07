@@ -49,6 +49,9 @@ class DeclarationPrints {
 
 	final changedKinds:Map<String, Bool> = [];
 
+	/** Whether a fact other than a body's changed. */
+	var declarationsChanged = false;
+
 	function new(facts:DeclarationFacts, sameScope:Bool) {
 		this.facts = facts;
 		this.sameScope = sameScope;
@@ -56,15 +59,22 @@ class DeclarationPrints {
 
 	/**
 	 * Moves the facts that differ between `before` (null for a module canonicalized for the first time) and `after`. `sameScope`
-	 * says whether the module's canonicalization read the same names as when `before` was made.
+	 * says whether the module's canonicalization read the same names as when `before` was made. Gives whether a fact other than
+	 * a function's body changed: what a type declares, a signature, an initializer, a declaration added or removed.
 	 */
 	public static function update(facts:DeclarationFacts, before:Null<CanonicalContribution>,
 			after:CanonicalContribution,
-			sameScope:Bool):Void {
+			sameScope:Bool):Bool {
 		var prints = new DeclarationPrints(facts, sameScope && before != null);
 		prints.declarations(before, after);
 		for (kind in prints.changedKinds.keys())
-			facts.changed(facts.id(FactAspect.Kind, kind));
+			prints.changedDeclaration(facts.id(FactAspect.Kind, kind));
+		return prints.declarationsChanged;
+	}
+
+	function changedDeclaration(id:Int):Void {
+		declarationsChanged = true;
+		facts.changed(id);
 	}
 
 	function declarations(before:Null<CanonicalContribution>, after:CanonicalContribution):Void {
@@ -76,7 +86,7 @@ class DeclarationPrints {
 			var through = right == null ? null : shapesOf([right.type]), wireId = facts.id(FactAspect.WireShape, name);
 			shapeChanged(name, DeclarationFacts.KIND_ALIASES, changed, through);
 			if (changed)
-				facts.changed(wireId);
+				changedDeclaration(wireId);
 			facts.setDependencies(wireId, through);
 		});
 		compareTypes(before == null ? [] : before.enums, after.enums, decl -> decl.name,
@@ -115,7 +125,7 @@ class DeclarationPrints {
 			shapeChanged(name, DeclarationFacts.KIND_ABSTRACTS, !same, through);
 			var wireId = facts.id(FactAspect.WireShape, name);
 			if (!same)
-				facts.changed(wireId);
+				changedDeclaration(wireId);
 			facts.setDependencies(wireId, right == null ? null : shapesOf([right.underlying]));
 		});
 		compareTypes(before == null ? [] : before.classes, after.classes, decl -> decl.name,
@@ -160,8 +170,8 @@ class DeclarationPrints {
 	function shapeChanged(name:String, kind:String, changed:Bool, through:Null<Array<Int>>):Void {
 		var shapeId = facts.id(FactAspect.Shape, name), membersId = facts.id(FactAspect.Members, name);
 		if (changed) {
-			facts.changed(shapeId);
-			facts.changed(membersId);
+			changedDeclaration(shapeId);
+			changedDeclaration(membersId);
 			changedKinds.set(kind, true);
 		}
 		facts.setDependencies(shapeId, through);
@@ -182,11 +192,11 @@ class DeclarationPrints {
 			&& CanonicalComparison.enums(left, right, PositionsCount.Lines);
 		if (left == null || right == null
 			|| !CanonicalComparison.enums(left, right, PositionsCount.Ignored, ["methods"]))
-			facts.changed(facts.id(FactAspect.WireShape, name));
+			changedDeclaration(facts.id(FactAspect.WireShape, name));
 		if (!sameShape)
-			facts.changed(shapeId);
+			changedDeclaration(shapeId);
 		if (!sameMembers) {
-			facts.changed(membersId);
+			changedDeclaration(membersId);
 			changedKinds.set(DeclarationFacts.KIND_ENUMS, true);
 		}
 		var through = right == null
@@ -206,11 +216,11 @@ class DeclarationPrints {
 				previous.remove(enumCase.name);
 				if (before == null || before.index != index || !sameShape
 					|| !CanonicalComparison.enumCases(before.enumCase, enumCase, PositionsCount.Ignored))
-					facts.changed(id);
+					changedDeclaration(id);
 				facts.setDependencies(id, shapesOf([for (parameter in enumCase.params) parameter.type]));
 			}
 		for (caseName in previous.keys())
-			facts.changed(facts.id(FactAspect.Case, name + "." + caseName));
+			changedDeclaration(facts.id(FactAspect.Case, name + "." + caseName));
 		// An enum's methods are functions of their own, by their qualified names, which the module's functions list leaves out.
 		compare(left == null
 			|| left.methods == null ? [] : [for (method in left.methods) compiler.syntax.AstFunctions.withName(method,
@@ -233,7 +243,7 @@ class DeclarationPrints {
 			&& (!isValueClass(right)
 			|| CanonicalComparison.fieldList(left.fields, right.fields, PositionsCount.Ignored, MEMBER_PARTS));
 		if (!sameShape) {
-			facts.changed(shapeId);
+			changedDeclaration(shapeId);
 			changedKinds.set(DeclarationFacts.KIND_CLASSES, true);
 		}
 		// JSON writes named record fields in declaration order, and decoders can use their initializers.
@@ -242,7 +252,7 @@ class DeclarationPrints {
 		if (left == null || right == null
 			|| !CanonicalComparison.fieldList([for (field in left.fields) if (!field.isStatic) field],
 			wireFields, PositionsCount.Ignored))
-			facts.changed(wireId);
+			changedDeclaration(wireId);
 		facts.setDependencies(wireId, shapesOf([for (field in wireFields) if (field.type != null) field.type]));
 		var sameMembers = false;
 		if (sameShape && left != null && right != null) {
@@ -253,7 +263,7 @@ class DeclarationPrints {
 				&& sameByName(left.methods, right.methods, method -> method.name, sameMethodKind);
 		}
 		if (!sameMembers) {
-			facts.changed(membersId);
+			changedDeclaration(membersId);
 			if (accessors(left) != accessors(right))
 				changedKinds.set(DeclarationFacts.KIND_ACCESSORS, true);
 			if (overrides(left) != overrides(right))
@@ -307,7 +317,7 @@ class DeclarationPrints {
 		var id = facts.id(FactAspect.Initializer, key);
 		if (left == null || right == null || !sameCode(leftSpan, rightSpan, false)
 			&& !CanonicalComparison.expression(left, right, PositionsCount.Lines))
-			facts.changed(id);
+			changedDeclaration(id);
 	}
 
 	function functionFacts(left:Null<AstFunction>, right:Null<AstFunction>):Void {
@@ -319,7 +329,7 @@ class DeclarationPrints {
 			&& CanonicalComparison.expressions([for (argument in left.arguments) argument.defaultValue],
 			[for (argument in right.arguments) argument.defaultValue], PositionsCount.Lines);
 		if (!sameSignature) {
-			facts.changed(signatureId);
+			changedDeclaration(signatureId);
 			changedKinds.set(KIND_FUNCTIONS, true);
 		}
 		// A function named as a setter, added or removed, is a setter some type may have (`DeclarationFacts.KIND_ACCESSORS`).

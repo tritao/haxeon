@@ -60,6 +60,18 @@ typedef SemanticAssemblyResult = {
 
 	final invalidated:Map<String, Bool>;
 	final selected:Map<String, Bool>;
+
+	/**
+	 * Everything the program reaches, as a fresh build's demand walk does, when an edit can have stopped it reaching a library
+	 * body (`DemandedBodies`, whole); null when it cannot have, and the bodies the program had are all still reached.
+	 */
+	final wholeReach:Null<Map<String, Bool>>;
+
+	/**
+	 * With `--check-reuse`, when `wholeReach` is null: everything the program reaches all the same, from which the prune checks that
+	 * no body it keeps has stopped being reached (`FrontendCompilation.sweepUnreachedBodies`).
+	 */
+	final checkedReach:Null<Map<String, Bool>>;
 	final invalidations:Array<InvalidatedArtifact>;
 	final entryPoint:String;
 
@@ -124,6 +136,15 @@ class SemanticAssembly {
 		}
 		var aliasRevision = session.aliasUniverseRevision;
 		var arriving = moduleSetFacts(session, facts, previousNames, programNames);
+		// Whether this build's edits can have stopped the program reaching a library body it reached: a module left, a declaration
+		// other than a body changed, a module's static extensions changed, or a changed body names less (below).
+		var reachMayDrop = false;
+		if (previousNames != null && !previousNames.sameModules(programNames)) {
+			var now:Map<String, Bool> = [for (name in programNames.moduleOrder) name => true];
+			for (name in previousNames.moduleOrder)
+				if (!now.exists(name))
+					reachMayDrop = true;
+		}
 		// What canonicalizing a module reads besides the names' maps, indexed the first time a module is canonicalized again.
 		var nameIndex:Null<ProgramNames.ProgramNameIndex> = null;
 		function index():ProgramNames.ProgramNameIndex {
@@ -427,7 +448,8 @@ class SemanticAssembly {
 			var generated = generatedByModule.get(name);
 			state.canonicalGeneratedFunctions = generated == null
 				? [] : [for (functionName in generated.keys()) functionName];
-			DeclarationPrints.update(facts, before, canonicalContribution(state), sameScope);
+			if (DeclarationPrints.update(facts, before, canonicalContribution(state), sameScope) && before != null)
+				reachMayDrop = true;
 			state.canonicalScope = scope;
 			// A unit that copied syntax from this module's file (a default argument) names the file's text.
 			var snapshot = facts.existing(FactAspect.Snapshot, state.source.path);
@@ -639,6 +661,8 @@ class SemanticAssembly {
 			var key = staticExtensions.keyOfModule(moduleName);
 			if (moduleState.staticExtensionKey == key)
 				continue;
+			if (moduleState.staticExtensionKey != "")
+				reachMayDrop = true;
 			context.state.writableState(moduleName, rollbackModules).staticExtensionKey = key;
 			for (fn in functions)
 				if (owners.get(fn.name) == moduleName)
@@ -694,10 +718,51 @@ class SemanticAssembly {
 			var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
 			return state != null && state.typedBodies.exists(name);
 		}
-		var demanded = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners, modules,
-			programNames, entryPoint, context.exportedFunctions(), context.rootModules, lowers,
-			[for (name in invalid.keys()) if (kept(name)) name],
-			invalid, invalidModules),
+		var changedKept = [for (name in invalid.keys()) if (kept(name)) name],
+			walk = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners, modules,
+				programNames,
+				entryPoint, context.exportedFunctions(), context.rootModules, lowers, changedKept, invalid,
+				invalidModules,
+				false);
+		var roots = [entryPoint].concat(context.exportedFunctions()).concat(context.rootModules).join("\n");
+		if (roots != session.demandRoots) {
+			reachMayDrop = reachMayDrop || session.demandRoots != "";
+			session.demandRoots = roots;
+		}
+		// A changed body that names less than its last scan found can have been the last to reach a library body.
+		if (!reachMayDrop)
+			for (name => references in walk.scanned) {
+				var owner = owners.get(name),
+					state = owner == null ? null : modules.get(owner),
+					before = state == null ? null : state.bodyReferences.get(name);
+				if (before != null && before.anyLeftOutOf(references)) {
+					reachMayDrop = true;
+					break;
+				}
+			}
+		var wholeReach:Null<Map<String, Bool>> = null, checkedReach:Null<Map<String, Bool>> = null;
+		if (!reachMayDrop && context.options.checkReuse)
+			checkedReach = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners,
+				modules,
+				programNames, entryPoint, context.exportedFunctions(), context.rootModules, lowers, changedKept,
+				invalid,
+				invalidModules, true,
+				walk.scanned.copy()).reached;
+		if (reachMayDrop) {
+			walk = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners, modules,
+				programNames,
+				entryPoint, context.exportedFunctions(), context.rootModules, lowers, changedKept, invalid,
+				invalidModules,
+				true,
+				walk.scanned);
+			wholeReach = walk.reached;
+		}
+		for (name => references in walk.scanned) {
+			var owner = owners.get(name);
+			if (owner != null && modules.exists(owner))
+				context.state.writableState(owner, rollbackModules).bodyReferences.set(name, references);
+		}
+		var demanded = walk.reached,
 			selected:Map<String, Bool> = [];
 		var declared:Map<String, Bool> = invalid.keys().hasNext() ? [for (fn in functions) fn.name => true] : [];
 		for (name in invalid.keys())
@@ -736,6 +801,8 @@ class SemanticAssembly {
 			staleModules: invalidModules,
 			invalidated: invalidated,
 			selected: selected,
+			wholeReach: wholeReach,
+			checkedReach: checkedReach,
 			invalidations: orderedInvalidations(invalidationReasons),
 			entryPoint: entryPoint,
 			entrySpan: context.state.executableEntrySpan(entryModule),

@@ -39,3 +39,75 @@ class BodyReferences {
 
 	public function new() {}
 }
+
+/**
+ * A body's references as one scan found them, kept with its module (`ModuleState.bodyReferences`): a walk that has to know
+ * everything the program reaches follows them in place of scanning the body again, and an edit that leaves out one of them is
+ * what can stop the program reaching a library body (docs/design/DEMAND_TYPING.md, "Incremental builds").
+ */
+class StoredReferences {
+	/** The names, then the types, then the methods, each part in its map's order. */
+	final values:Array<String>;
+
+	final typesStart:Int;
+	final methodsStart:Int;
+
+	function new(values:Array<String>, typesStart:Int, methodsStart:Int) {
+		this.values = values;
+		this.typesStart = typesStart;
+		this.methodsStart = methodsStart;
+	}
+
+	public static function of(references:BodyReferences):StoredReferences {
+		var values = [for (name in references.names.keys()) name], typesStart = values.length;
+		for (type in references.types.keys())
+			values.push(type);
+		var methodsStart = values.length;
+		for (method in references.methods.keys())
+			values.push(method);
+		return new StoredReferences(values, typesStart, methodsStart);
+	}
+
+	public inline function namesCount():Int
+		return typesStart;
+
+	public inline function name(index:Int):String
+		return values[index];
+
+	public inline function typesCount():Int
+		return methodsStart - typesStart;
+
+	public inline function type(index:Int):String
+		return values[typesStart + index];
+
+	public inline function methodsCount():Int
+		return values.length - methodsStart;
+
+	public inline function method(index:Int):String
+		return values[methodsStart + index];
+
+	/** Whether `later`, the same body's references after an edit, leaves out any of these. */
+	public function anyLeftOutOf(later:StoredReferences):Bool {
+		if (later.values.length == 0)
+			return values.length > 0;
+		if (later.typesStart == typesStart && later.methodsStart == methodsStart
+			&& later.values.length == values.length) {
+			var same = true;
+			for (index in 0...values.length)
+				if (values[index] != later.values[index])
+					same = false;
+			if (same)
+				return false;
+		}
+		var kept:Map<String, Bool> = [];
+		for (index in 0...later.values.length)
+			kept.set(later.part(index) + later.values[index], true);
+		for (index in 0...values.length)
+			if (!kept.exists(part(index) + values[index]))
+				return true;
+		return false;
+	}
+
+	inline function part(index:Int):String
+		return index < typesStart ? "n" : index < methodsStart ? "t" : "m";
+}

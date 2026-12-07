@@ -2891,7 +2891,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
  * the constructors it calls, and every method of a class it constructs and of that class's bases, as the reachability walk
  * keeps a created class whole.
  */
-private class ReachedBodies {
+class ReachedBodies {
 	final created:Map<String, Bool> = [];
 	final walkedGenerated:Map<String, Bool> = [];
 	final program:compiler.syntax.Ast.AstProgram;
@@ -2960,6 +2960,45 @@ private class ReachedBodies {
 		return false;
 	}
 
+	/**
+	 * What typed code reaches, the rule typing's closure follows: `note` is given each function it calls or takes as a value, each
+	 * constructor a `super` call runs and each accessor of a static field it reads; `create` each class it constructs, all of
+	 * whose methods it reaches.
+	 */
+	public static function reachesOf(statements:Array<TypedStatement>, note:String->Void, create:String->Void):Void
+		reachesOfCode(statements, null, note, create);
+
+	/** What a typed field initializer reaches, by the rule of `reachesOf`. */
+	public static function reachesOfInitializer(value:TypedExpression, note:String->Void, create:String->Void):Void
+		reachesOfCode(null, value, note, create);
+
+	static function reachesOfCode(statements:Null<Array<TypedStatement>>, value:Null<TypedExpression>,
+			note:String->Void,
+			create:String->Void):Void {
+		var walkStatements:Array<TypedStatement>->Void = null;
+		function expression(value:TypedExpression):Void {
+			switch value.expression {
+				case TCall(name, _), TFunctionRef(name), TMethodCall(_, name, _):
+					note(name);
+				case TSuperCall(owner, _):
+					note(owner + ".new");
+				case TNew(typeName, _, _):
+					create(typeName);
+				case TStaticField(owner, field):
+					note(owner + ".get_" + field);
+					note(owner + ".set_" + field);
+				default:
+			}
+			TypedChildren.ofExpression(value.expression, expression, walkStatements);
+		}
+		walkStatements = list -> for (statement in list)
+			TypedChildren.ofStatement(statement, expression, walkStatements);
+		if (statements != null)
+			walkStatements(statements);
+		if (value != null)
+			expression(value);
+	}
+
 	/** Whether typed functions, generated ones (by name) or adapters were added since the last walk. */
 	public function pending(functions:Array<TypedFunction>, generated:Array<Map<String, TypedFunction>>,
 			adapters:Map<String, TypedClass>):Bool {
@@ -3004,24 +3043,8 @@ private class ReachedBodies {
 				};
 			}
 		}
-		var statements:Array<TypedStatement>->Void = null;
-		function expression(value:TypedExpression):Void {
-			switch value.expression {
-				case TCall(name, _), TFunctionRef(name), TMethodCall(_, name, _):
-					note(name);
-				case TSuperCall(owner, _):
-					note(owner + ".new");
-				case TNew(typeName, _, _):
-					create(typeName);
-				case TStaticField(owner, field):
-					note(owner + ".get_" + field);
-					note(owner + ".set_" + field);
-				default:
-			}
-			TypedChildren.ofExpression(value.expression, expression, statements);
-		}
-		statements = list -> for (statement in list)
-			TypedChildren.ofStatement(statement, expression, statements);
+		function statements(list:Array<TypedStatement>):Void
+			reachesOf(list, note, create);
 		while (walked < functions.length) {
 			var fn = functions[walked++];
 			if (!unchanged(fn))
@@ -3048,5 +3071,41 @@ private class ReachedBodies {
 					note(name + "." + method.name);
 		}
 		return result;
+	}
+}
+
+/**
+ * What a typed function reaches (`ReachedBodies.reachesOf`), kept with its module (`ModuleState.typedReaches`) once a build lets
+ * go of its typed body: the sweep of bodies the program no longer reaches follows these for a function whose body is gone.
+ */
+class TypedReaches {
+	/** The function these are of: a function typed again is a new one, whose own body is read. */
+	public final of:TypedFunction;
+
+	/** The names it notes, then the classes it creates. */
+	final values:Array<String>;
+
+	final createdStart:Int;
+
+	function new(of:TypedFunction, values:Array<String>, createdStart:Int) {
+		this.of = of;
+		this.values = values;
+		this.createdStart = createdStart;
+	}
+
+	public static function from(fn:TypedFunction):TypedReaches {
+		var noted:Map<String, Bool> = [], created:Map<String, Bool> = [];
+		ReachedBodies.reachesOf(fn.statements, name -> noted.set(name, true), name -> created.set(name, true));
+		var values = [for (name in noted.keys()) name], createdStart = values.length;
+		for (name in created.keys())
+			values.push(name);
+		return new TypedReaches(fn, values, createdStart);
+	}
+
+	public function follow(note:String->Void, create:String->Void):Void {
+		for (index in 0...createdStart)
+			note(values[index]);
+		for (index in createdStart...values.length)
+			create(values[index]);
 	}
 }

@@ -3,6 +3,7 @@ package compiler.semantic;
 import compiler.core.StdlibNames;
 import compiler.modules.ModuleState;
 import compiler.semantic.ScannedDependencies.BodyReferences;
+import compiler.semantic.ScannedDependencies.StoredReferences;
 import compiler.syntax.Ast;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstField;
@@ -18,14 +19,19 @@ import compiler.syntax.Ast.AstType;
  * - a type a reached body or signature writes is created, and a created type reaches each of its members, its fields'
  *   initializers and its bases, since dispatch and reflection reach a method by name;
  * - a method called on a value reaches the static extensions of that name its module and the created types bring in;
- * - the functions the compiler names (`StdlibNames.ALL`), when the build lowers, `@:keep` and `@:expose` declarations and every
- *   static initializer are roots.
+ * - the functions the compiler names (`StdlibNames.ALL`), when the build lowers or the walk is whole, `@:keep` and
+ *   `@:expose` declarations and every static initializer are roots.
  *
  * It over-approximates, never under: a body typed and never called is pruned after lowering, as before.
  *
  * A settled body, one an earlier build typed (`ModuleState.typedBodies`) that has not changed since, is reached and not
  * scanned: what it reaches was typed with it. A build walks what changed, and a build where nothing did walks nothing. A
  * settled module is one whose last good revision is its current one, and whose static initializers are settled too.
+ *
+ * A whole walk (`whole`) is asked for when an edit can have stopped the program reaching a library body: it reaches everything
+ * the program does, settled or not, as a fresh build's walk would, following a settled body's references as its last scan
+ * found them (`ModuleState.bodyReferences`) and scanning one that has none. Every scan's references are given back
+ * (`DemandedWalk.scanned`) for the modules to keep.
  */
 class DemandedBodies {
 	final program:AstProgram;
@@ -50,6 +56,15 @@ class DemandedBodies {
 	final invalidModules:Map<String, Bool>;
 
 	final reached:Map<String, Bool> = [];
+
+	/** Whether settled bodies, modules and types are walked as well, by their stored references. */
+	final whole:Bool;
+
+	/** The references each body this walk scanned has, and those a whole walk follows in place of scans of its own. */
+	final scanned:Map<String, StoredReferences>;
+
+	/** Reached settled bodies whose stored references are still to be followed. */
+	final replays:Array<String> = [];
 	final created:Map<String, Bool> = [];
 	final readFields:Map<String, Bool> = [];
 	final pending:Array<String> = [];
@@ -70,7 +85,9 @@ class DemandedBodies {
 	function new(program:AstProgram, functionList:Array<AstFunction>, derived:Array<AstFunction>,
 			owners:Map<String, String>,
 			modules:Map<String, ModuleState>, names:ProgramNames, invalid:Map<String, Bool>,
-			invalidModules:Map<String, Bool>) {
+			invalidModules:Map<String, Bool>, whole:Bool, scanned:Map<String, StoredReferences>) {
+		this.whole = whole;
+		this.scanned = scanned;
 		this.program = program;
 		this.functionList = functionList;
 		this.derived = derived;
@@ -88,8 +105,19 @@ class DemandedBodies {
 	}
 
 	function settledModule(name:String):Bool {
+		if (whole)
+			return false;
 		var state = modules.get(name);
 		return state != null && state.lastGoodRevision == state.revision && !invalidModules.exists(name);
+	}
+
+	/** The references `name`'s last scan found: this walk's, else its module's; null when no scan was kept. */
+	function storedReferences(name:String):Null<StoredReferences> {
+		var found = scanned.get(name);
+		if (found != null)
+			return found;
+		var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
+		return state == null ? null : state.bodyReferences.get(name);
 	}
 
 	function lookup(module:Null<String>):Null<ModuleLookup> {
@@ -137,17 +165,19 @@ class DemandedBodies {
 	 * from them and from the roots. `entryPoint` is a root whatever its module, and so is each function
 	 * the build exports (`exported`: a Wasm module's exports) and each of `changed`, a kept body that
 	 * changed. A build that `lowers` also roots what lowering calls; one that does not leaves that to the next build that does,
-	 * which finds it not yet typed. A settled body is left out; `invalid` and `invalidModules` are the bodies and modules this build found
+	 * which finds it not yet typed, unless the walk is whole. A settled body is left out; `invalid` and `invalidModules` are the bodies and modules this build found
 	 * changed, which are not settled.
 	 */
 	public static function of(program:AstProgram, functionList:Array<AstFunction>, derived:Array<AstFunction>,
 			owners:Map<String, String>, modules:Map<String, ModuleState>, names:ProgramNames, entryPoint:Null<String>,
 			exported:Array<String>,
 			rootModules:Array<String>, lowers:Bool, changed:Array<String>, invalid:Map<String, Bool>,
-			invalidModules:Map<String, Bool>):Map<String, Bool> {
-		var walk = new DemandedBodies(program, functionList, derived, owners, modules, names, invalid, invalidModules);
+			invalidModules:Map<String, Bool>, whole:Bool, ?scanned:Map<String, StoredReferences>):DemandedWalk {
+		var walk = new DemandedBodies(program, functionList, derived, owners, modules, names, invalid, invalidModules,
+			whole,
+			scanned ?? []);
 		walk.walk(entryPoint, exported, [for (module in rootModules) module => true], lowers, changed);
-		return walk.reached;
+		return {reached: walk.reached, scanned: walk.scanned};
 	}
 
 	function walk(entryPoint:Null<String>, exported:Array<String>, rootModules:Map<String, Bool>, lowers:Bool,
@@ -166,7 +196,8 @@ class DemandedBodies {
 		// What lowering calls without the source naming it: each function the compiler names. A type or a module it names is
 		// reached as any is; what typed code then constructs or calls of it that this walk did not foresee, such as the
 		// `runtime.DynamicOps` operation typing picks for a Dynamic operand, the typer types (`ProgramTyper.typeReachedBodies`).
-		if (lowers)
+		// A whole walk roots them in every build: it decides what may be dropped, and the next build that lowers needs them.
+		if (lowers || whole)
 			for (name in StdlibNames.ALL)
 				reach(name);
 		for (declaration in program.classes) {
@@ -180,7 +211,13 @@ class DemandedBodies {
 				if (field.isStatic && field.initializer != null)
 					scanField(field, declaration.typeParameters, declaration.name, false);
 		}
-		while (pending.length > 0) {
+		while (pending.length > 0 || replays.length > 0) {
+			if (replays.length > 0) {
+				var name = replays.pop(), references = storedReferences(name);
+				if (references != null)
+					follow(references, owners.get(name), ownerOf(name));
+				continue;
+			}
 			var fn = functionNamed(pending.pop());
 			if (fn != null)
 				scanFunction(fn);
@@ -196,12 +233,16 @@ class DemandedBodies {
 	}
 
 	function reach(name:String):Void {
-		if (reached.exists(name) || !owners.exists(name) || settled(name))
+		if (reached.exists(name) || !owners.exists(name))
 			return;
-		if (functionNamed(name) == null)
+		var isSettled = settled(name);
+		if (isSettled && !whole || functionNamed(name) == null)
 			return;
 		reached.set(name, true);
-		if (!settled(name))
+		// A settled body a whole walk reaches is followed by its last scan; one only typed code reached was never scanned.
+		if (isSettled && storedReferences(name) != null)
+			replays.push(name);
+		else
 			pending.push(name);
 	}
 
@@ -295,8 +336,9 @@ class DemandedBodies {
 		var initializer = field.initializer;
 		if (initializer != null)
 			DependencyScanner.scanExpression(initializer, dependencies, typeParameters);
-		follow(references, owners.get(owner + ".new"), owner);
+		var stored = StoredReferences.of(references);
 		release(dependencies);
+		follow(stored, owners.get(owner + ".new"), owner);
 	}
 
 	function scanner():ScannedDependencies {
@@ -326,8 +368,10 @@ class DemandedBodies {
 			DependencyScanner.scanType(result, [], [], typeParameters, references.types);
 		for (statement in fn.statements)
 			DependencyScanner.scanStatement(statement, dependencies, typeParameters);
-		follow(references, owners.get(fn.name), ownerOf(fn.name));
+		var stored = StoredReferences.of(references);
 		release(dependencies);
+		scanned.set(fn.name, stored);
+		follow(stored, owners.get(fn.name), ownerOf(fn.name));
 	}
 
 	/** The type or module `name` is a member of, whose own statics and functions its body names without qualifying them. */
@@ -344,10 +388,11 @@ class DemandedBodies {
 	}
 
 	/** Reaches what `references` names, written in `module`. */
-	function follow(references:BodyReferences, module:Null<String>, scope:Null<String>):Void {
+	function follow(references:StoredReferences, module:Null<String>, scope:Null<String>):Void {
 		var own = scope == null ? null : lookup(module),
 			ownClass = own == null || scope == null ? null : own.classes.get(scope);
-		for (name in references.names.keys()) {
+		for (index in 0...references.namesCount()) {
+			var name = references.name(index);
 			reach(name);
 			if (name.indexOf(".") < 0) {
 				// An unqualified name is a local, or a function or static of the type or module the body is in.
@@ -366,13 +411,14 @@ class DemandedBodies {
 				&& (found.classes.exists(name) || found.enums.exists(name) || found.abstracts.exists(name)))
 				create(name);
 		}
-		for (name in references.types.keys())
-			create(name);
-		if (!references.methods.keys().hasNext())
+		for (index in 0...references.typesCount())
+			create(references.type(index));
+		if (references.methodsCount() == 0)
 			return;
 		var state = module == null ? null : modules.get(module),
 			usings = state == null ? [] : extensions.ofModule(state.source.path);
-		for (method in references.methods.keys()) {
+		for (index in 0...references.methodsCount()) {
+			var method = references.method(index);
 			for (owner in usings)
 				reach(owner.name + "." + method);
 			if (!calledMethods.exists(method)) {
@@ -474,4 +520,10 @@ private class ModuleLookup {
 			list.push(fn.name);
 		}
 	}
+}
+
+/** A demand walk's answer: the bodies it reached, and the references of each body it scanned. */
+typedef DemandedWalk = {
+	final reached:Map<String, Bool>;
+	final scanned:Map<String, StoredReferences>;
 }

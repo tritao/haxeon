@@ -84,6 +84,8 @@ class CompilerMemoryCensus {
 				release: () -> for (state in compiler.modules) {
 					state.typedFunctions = [];
 					state.typedBodies = [];
+					state.bodyReferences = [];
+					state.typedReaches = [];
 					state.keyPathUses = [];
 					state.structures = null;
 					state.functionEdges = null;

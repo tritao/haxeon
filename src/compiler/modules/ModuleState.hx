@@ -116,6 +116,16 @@ class ModuleState {
 	 */
 	public var typedBodies:Map<String, Bool> = [];
 
+	/**
+	 * What each body the demand walk scanned references, as that scan found it: a walk that has to know all the program reaches
+	 * follows these in place of scanning again, and comparing a changed body's with its new ones tells whether the edit can have
+	 * stopped the program reaching a library body (docs/design/DEMAND_TYPING.md).
+	 */
+	public var bodyReferences:Map<String, compiler.semantic.ScannedDependencies.StoredReferences> = [];
+
+	/** What each function whose typed body a build let go reaches, for a build to follow without the body (`TypedReaches`). */
+	public var typedReaches:Map<String, compiler.types.typing.ProgramTyper.TypedReaches> = [];
+
 	/** The key path literals each typed function uses; a literal's helpers stay only while one is used. */
 	public var keyPathUses:Map<String, Map<String, Bool>> = [];
 
@@ -262,6 +272,8 @@ class ModuleState {
 		result.typedFunctions = copyMap(typedFunctions);
 		result.typedSourceRevisions = copyMap(typedSourceRevisions);
 		result.typedBodies = copyMap(typedBodies);
+		result.bodyReferences = copyMap(bodyReferences);
+		result.typedReaches = copyMap(typedReaches);
 		result.keyPathUses = copyNestedMap(keyPathUses);
 		result.structures = structures == null ? null : structures.copy();
 		result.pendingIrFunctions = copyMap(pendingIrFunctions);

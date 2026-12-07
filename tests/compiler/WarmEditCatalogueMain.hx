@@ -33,9 +33,6 @@ typedef CatalogueEdit = {
  */
 class WarmEditCatalogueMain {
 	static function catalogue():Array<CatalogueEdit> {
-		// The library bodies a build types are those it reaches; one typed earlier that nothing reaches any more must leave.
-		var unreached =
-			"a library body nothing reaches any more stays in the warm program, where a fresh build leaves it out";
 		var lib = "class Lib { public static function kept(x:Int):Int return x + 1; "
 			+ "public static function dropped(x:Int):Int return deep(x, 2); "
 			+ "static function deep(x:Int, n:Int):Int return n > 0 ? deep(x, n - 1) : x * 3; }";
@@ -290,21 +287,14 @@ class WarmEditCatalogueMain {
 						=> "class Main { static function main():Int return Color.Green(2).equals(Color.Green(2)) ? 3 : 1; }"
 				],
 				edit: ["Main.hx"
-					=> "class Main { static function main():Int { var held:Dynamic = Color.Green(2); return Color.Green(2).equals(Color.Green(2)) ? Type.enumIndex(held) + Type.enumParameters(held).length : 1; } }"],
-				known: [
-					Plain
-						=> unreached,
-					Live
-						=> unreached
-				]
+					=> "class Main { static function main():Int { var held:Dynamic = Color.Green(2); return Color.Green(2).equals(Color.Green(2)) ? Type.enumIndex(held) + Type.enumParameters(held).length : 1; } }"]
 			},
 			{
 				kind: "remove the last construction of a library class whose module the program still loads",
 				files: ["Main.hx"
 					=> "class Main { static function main():Int return [1, 2].iterator().map(x -> x + 1).next(); }"],
 				edit: ["Main.hx"
-					=> "class Main { static function main():Int return [1, 2].iterator().map(x -> x + 1).next() + [3, 4].iterator().filter(x -> x > 3).next(); }"],
-				known: [Plain => unreached, Live => unreached]
+					=> "class Main { static function main():Int return [1, 2].iterator().map(x -> x + 1).next() + [3, 4].iterator().filter(x -> x > 3).next(); }"]
 			},
 			{
 				kind: "remove the last use of a project type whose field has a library type",
@@ -315,16 +305,14 @@ class WarmEditCatalogueMain {
 						=> "class Main { static function main():Int return [1, 2].iterator().map(x -> x + 1).next(); }"
 				],
 				edit: ["Main.hx"
-					=> "class Main { static function main():Int return [1, 2].iterator().map(x -> x + 1).next() + (new Holder() != null ? 1 : 0); }"],
-				known: [Plain => unreached, Live => unreached]
+					=> "class Main { static function main():Int return [1, 2].iterator().map(x -> x + 1).next() + (new Holder() != null ? 1 : 0); }"]
 			},
 			{
 				kind: "remove the last call by name of a method a module's using answers",
 				files: ["Main.hx"
 					=> "using StringTools; class Main { static function main():Int return ' a '.trim().length; }"],
 				edit: ["Main.hx"
-					=> "using StringTools; class Main { static function main():Int return ' a '.trim().length + ' b'.ltrim().length; }"],
-				known: [Plain => unreached]
+					=> "using StringTools; class Main { static function main():Int return ' a '.trim().length + ' b'.ltrim().length; }"]
 			},
 			{
 				kind: "remove a module whose function was the last caller of a library function",
@@ -337,17 +325,14 @@ class WarmEditCatalogueMain {
 				edit: [
 					"Main.hx" => "class Main { static function main():Int return StringTools.trim(' a ').length; }",
 					"Extra.hx" => null
-				],
-				known: [Plain => unreached]
+				]
 			},
 			{
 				kind: "remove the last call of a library function whose module the program still loads",
 				files: ["Main.hx"
 					=> "class Main { static function main():Int return StringTools.trim(' a ').length; }"],
 				edit: ["Main.hx"
-					=> "class Main { static function main():Int return StringTools.trim(' a ').length + StringTools.ltrim(' b').length; }"],
-				known: [Plain
-					=> unreached]
+					=> "class Main { static function main():Int return StringTools.trim(' a ').length + StringTools.ltrim(' b').length; }"]
 			},
 			{
 				kind: "turn a field into a property with a getter, which an unchanged module reads",

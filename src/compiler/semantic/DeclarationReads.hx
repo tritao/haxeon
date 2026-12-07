@@ -4,9 +4,9 @@ import compiler.semantic.DeclarationFacts.FactAspect;
 
 /**
  * Records the facts the unit being typed reads (`DeclarationFacts`), each in a recording frame of the facts' query database: the
- * typer's lookups call `read` or `record`, and reads made outside any unit (the program's set-up) record nothing. A unit typed
- * inside another (a shared unit, a declaration typed on demand) records its own reads in a frame of its own, and the unit that
- * needed it reads it as a `Unit` fact.
+ * typer's lookups call `read` or `record`. Reads made outside any unit (the program's set-up) record only the units they ask
+ * for (`programUnits`). A unit typed inside another (a shared unit, a declaration typed on demand) records its own reads in a
+ * frame of its own, and the unit that needed it reads it as a `Unit` fact.
  */
 class DeclarationReads {
 	public final facts:DeclarationFacts;
@@ -25,6 +25,13 @@ class DeclarationReads {
 	 * they use is not the program's, so their records ask for no specialization (`DeclarationFacts.UnitReads.specializations`).
 	 */
 	public final checkOnly:Map<String, Bool> = [];
+
+	/**
+	 * The units the program itself asked for, outside every unit: a helper a typed class's field or a native's signature can
+	 * expose through reflection (`ProgramTyper`). Each build asks for them again, so they are what the program uses whatever code
+	 * is reached (`FrontendCompilation.unreachedBodies`).
+	 */
+	public final programUnits:Map<String, Bool> = [];
 
 	/** The units recording, outermost first; their frames are the database's top ones. */
 	final recordingUnits:Array<String> = [];
@@ -66,7 +73,10 @@ class DeclarationReads {
 	/** Records that the unit being typed read `aspect` of `name`; a unit's own result is no read of it. */
 	public function read(aspect:FactAspect, name:String):Void {
 		var depth = recordingUnits.length;
-		if (depth > 0 && (aspect != FactAspect.Unit ? !unitsOnly : name != recordingUnits[depth - 1]))
+		if (depth == 0) {
+			if (aspect == FactAspect.Unit)
+				programUnits.set(name, true);
+		} else if (aspect != FactAspect.Unit ? !unitsOnly : name != recordingUnits[depth - 1])
 			record(facts.id(aspect, name));
 	}
 

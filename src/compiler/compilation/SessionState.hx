@@ -88,6 +88,12 @@ class SessionState {
 	public var aliasUniverseRevision:Int = 0;
 
 	/**
+	 * The demand walk's roots besides the program's own bodies, as the last build had them (entry, exports, root modules): when
+	 * they change, the program can stop reaching a library body, so the build walks it whole (`DemandedBodies`).
+	 */
+	public var demandRoots:String = "";
+
+	/**
 	 * The session's query database (`docs/design/QUERY_ENGINE.md`): the build inputs, the facts typed units read and what each
 	 * unit read. Every copy shares it, as an input is set outside builds and a print only moves forward; the units' records are
 	 * written in a transaction the state taken from the build commits (`committed`).
@@ -226,6 +232,8 @@ class SessionState {
 		for (state in modules) {
 			state.typedFunctions = [];
 			state.typedBodies = [];
+			state.bodyReferences = [];
+			state.typedReaches = [];
 			state.madeObjects = null;
 			state.functionEdges = null;
 		}
