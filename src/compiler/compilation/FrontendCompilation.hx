@@ -463,6 +463,8 @@ class FrontendCompilation {
 		PeakProbe.mark("semantic-assembly-done");
 		typeProgram(build);
 		PeakProbe.mark("typing-done-analysis");
+		// Typing ends here: its scopes, flow facts and resolutions are dead, and publication lowers the typed program it left.
+		PhaseCollections.end("typing", context.options.phaseCollections);
 		TypingWarnings.publish(context, entryModule, build.names, build.typed(), rollbackModules,
 			build.semanticAssembly.defaultCopies, build.semanticAssembly.defaultUnits);
 		rebuildSemanticIndex(build, typedFieldTypes(build));
