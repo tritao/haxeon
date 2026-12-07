@@ -921,8 +921,11 @@ class IrProgramAssembler {
 		var builder = context.passScratch.bodyBuilder;
 		var bindings = [for (name => symbol in runtimeSymbols) name + "=" + symbol];
 		bindings.sort(Reflect.compare);
+		// Interned, so each function's kept needs are checked against it by a number, not by the text.
 		var stageMemos = context.stageMemos,
-			needsKey = [for (native in program.cNatives) native.name].concat(bindings).join("\n");
+			needsKey = stageMemos == null
+				? 0 : stageMemos.stageFacts.intern([for (native in program.cNatives) native.name]
+				.concat(bindings).join("\n"));
 		// What a function needs of the runtime surface.
 		var needFlags = 0;
 		inline function take(needs:IrRuntimeNeeds):Void {
@@ -1547,12 +1550,12 @@ class IrRuntimeNeeds {
 	public final maps:Array<String> = [];
 
 	/**
-		The C natives and the natives' symbols (by the names they were declared as) the program had when this was read: what
-		its flags were decided against.
+		The C natives and the natives' symbols (by the names they were declared as) the program had when this was read, interned
+		(`IrStageFacts.intern`; 0 without a session): what its flags were decided against.
 	**/
-	public final key:String;
+	public final key:Int;
 
-	function new(key:String)
+	function new(key:Int)
 		this.key = key;
 
 	/**
@@ -1560,7 +1563,7 @@ class IrRuntimeNeeds {
 		under its own name (a std extern) to its symbol.
 	**/
 	public static function of(fn:IrFunction, builder:IrBodyBuilder, cNativeNames:Map<String, Bool>,
-			runtimeSymbols:Map<String, String>, key:String,
+			runtimeSymbols:Map<String, String>, key:Int,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):IrRuntimeNeeds {
 		var version = stageMemos == null ? 0 : fn.version;
 		if (stageMemos == null || version == 0)
@@ -1583,7 +1586,7 @@ class IrRuntimeNeeds {
 			list.push(name);
 
 	static function read(body:compiler.ir.model.IrBody, cNativeNames:Map<String, Bool>,
-			runtimeSymbols:Map<String, String>, key:String):IrRuntimeNeeds {
+			runtimeSymbols:Map<String, String>, key:Int):IrRuntimeNeeds {
 		var needs = new IrRuntimeNeeds(key), flags = 0;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
