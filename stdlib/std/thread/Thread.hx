@@ -54,6 +54,14 @@ class Thread<T> {
 	public static function setCurrentUrgency(urgency:ThreadUrgency):Void
 		nativeThreadUrgency(urgencyLevel(urgency));
 
+	/**
+	 * After a stack overflow the calling thread caught as an exception, makes the next overflow an exception again instead of
+	 * the end of the process (Windows takes the stack's guard page away until then). Call it where the stack is shallow, such
+	 * as a worker's loop between tasks. Returns whether there was an overflow to recover from.
+	 */
+	public static function recoverStackOverflow():Bool
+		return nativeRecoverStack();
+
 	static function urgencyLevel(urgency:ThreadUrgency):Int
 		return switch urgency {
 			case Normal: 0;
@@ -162,3 +170,6 @@ enum ThreadUrgency {
 
 @:hlNative("haxeon_runtime", "__sys_thread_set_urgency")
 internal extern function nativeThreadUrgency(level:Int):Void;
+
+@:hlNative("haxeon_runtime", "__sys_thread_recover_stack")
+internal extern function nativeRecoverStack():Bool;

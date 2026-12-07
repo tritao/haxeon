@@ -20,4 +20,16 @@ class CurrentThread {
 		std.thread.Thread.setCurrentUrgency(std.thread.Thread.ThreadUrgency.Interactive);
 		#end
 	}
+
+	/**
+	 * Makes the thread survive another stack overflow after one it caught (`std.thread.Thread.recoverStackOverflow`). Call it
+	 * where the stack is shallow. A program stock Haxe built cannot, and returns false.
+	 */
+	public static function recoverStackOverflow():Bool {
+		#if haxeon
+		return std.thread.Thread.recoverStackOverflow();
+		#else
+		return false;
+		#end
+	}
 }

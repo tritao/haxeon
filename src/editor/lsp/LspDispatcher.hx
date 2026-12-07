@@ -124,6 +124,8 @@ class LspDispatcher {
 
 	function run():Void {
 		while (true) {
+			// A request whose analysis overflowed the stack answered with an error; the next one must find the guard page back.
+			runtime.CurrentThread.recoverStackOverflow();
 			var task = dequeue();
 			if (task.stop)
 				break;

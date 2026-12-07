@@ -126,6 +126,16 @@ HL_PRIM void HL_NAME(__sys_thread_set_urgency)( int level ) {
 }
 DEFINE_PRIM(_VOID,__sys_thread_set_urgency,_I32);
 
+/*
+	After a stack overflow that the calling thread's Haxe code caught ("Stack overflow"), puts back the guard page Windows took
+	away, so a later overflow on the thread is again an exception and not the end of the process (hl_stack_overflow_recover).
+	Returns whether it did; elsewhere there is nothing to do.
+*/
+HL_PRIM bool HL_NAME(__sys_thread_recover_stack)( void ) {
+	return hl_stack_overflow_recover();
+}
+DEFINE_PRIM(_BOOL,__sys_thread_recover_stack,_NO_ARG);
+
 HL_PRIM vstring *HL_NAME(__sys_system_name)( void ) {
 #if defined(_WIN32)
 	return realtime_string_from_utf8("Windows");
