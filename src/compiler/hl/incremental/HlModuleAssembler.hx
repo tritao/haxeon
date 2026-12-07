@@ -235,6 +235,12 @@ class HlModuleAssembler {
 	/** Keep the program the last assembly lowered (`lastProgram`), for a backend that lowers it again (the C backend). */
 	public var keepsProgram = false;
 
+	/**
+	 * Nothing reads the program given to `assemble` again (`CompileOptions.keepIr` off, no session): its bodies are edited in place
+	 * and let go once lowered (`IrBody.release`), so their blocks hold the code lowering makes.
+	 */
+	public var consumesProgram = false;
+
 	/** The program the last assembly lowered, after the shared runtime calls; null unless `keepsProgram`. */
 	public var lastProgram(default, null):Null<IrProgram> = null;
 
@@ -985,7 +991,8 @@ class HlModuleAssembler {
 		// Runtime calls the lowering writes a fast path for go through one helper each (`IrSharedRuntimeCalls`); a helper this module
 		// has not published yet is new code, which a patch must carry. A function that is the same object keeps the form the last
 		// build gave it, so the states a live session keeps to take back share it instead of each holding its own.
-		var shared = compiler.hl.IrSharedRuntimeCalls.apply(program, queries, checkReuse);
+		var consumes = consumesProgram && !keepsProgram && !livePatching && queries == null && !checkReuse,
+			shared = compiler.hl.IrSharedRuntimeCalls.apply(program, queries, checkReuse, consumes);
 		program = shared.program;
 		var reload = switch decision {
 			case Patch: false;
@@ -1178,7 +1185,8 @@ class HlModuleAssembler {
 			livePatching ? published : null, irVerified,
 			livePatching,
 			name -> RetiredName.is(name) || !present.exists(name), checkReuse, sources, liveChain,
-			queries, livePatching ? null : loweredTables, adapters),
+			queries, livePatching ? null : loweredTables, adapters,
+			consumes ? IrFunction.soleBodies(ordered.functions) : null),
 			module = lowered.code;
 		if (!livePatching)
 			loweredTables = lowered.tables;

@@ -239,6 +239,9 @@ class CompilerArguments {
 			throw new UsageError("--wasm-memory-contract requires --wasm-import-memory");
 		if (memoryContract != null && memoryBase != 0)
 			throw new UsageError("--wasm-memory-contract and --wasm-memory-base are mutually exclusive");
+		// What `--ir-output` writes is the result's IR, which a compile that keeps no session would otherwise let go.
+		if (irOutput != null && optionFlags.indexOf(compiler.CompileOptions.KEEP_IR) < 0)
+			optionFlags.push(compiler.CompileOptions.KEEP_IR);
 		var options = compiler.CompileOptions.fromArguments(optionFlags);
 		return {
 			target: target,

@@ -49,6 +49,13 @@ abstract IrColumn(IrColumnStorage) {
 	public inline function assign(from:IrColumn):Void
 		this.assign(cast from);
 
+	/**
+	 * Empties the column and gives its block back to the collector at once, for the holder of its only reference: no other column
+	 * may share the block. On stock Haxe it empties the column.
+	 */
+	public inline function release():Void
+		this.release();
+
 	/** Removes `count` entries from `start`. */
 	public inline function splice(start:Int, count:Int):Void
 		this.splice(start, count);
@@ -155,6 +162,15 @@ private class IrColumnStorage extends Span<Int> {
 		return result;
 	}
 
+	public function release():Void {
+		if (capacity > 0)
+			GcBlocks.gc_free_block(base);
+		base = RawPtr.nullPtr();
+		owner = RawPtr.nullPtr();
+		length = 0;
+		capacity = 0;
+	}
+
 	public function splice(start:Int, count:Int):Void {
 		if (start < 0 || count < 0 || start + count > length)
 			throw new InternalError('An IR column of $length entries has no entries $start...${start + count}');
@@ -182,6 +198,8 @@ private class GcBlocks {
 			length:Int):Void {}
 
 	public static function bytes_fill(destination:RawPtr<Int>, at:Int, length:Int, value:Int):Void {}
+
+	public static function gc_free_block(block:RawPtr<Int>):Void {}
 }
 #else
 
@@ -219,6 +237,9 @@ private class IrColumnStorage {
 		result.assign(this);
 		return result;
 	}
+
+	public function release():Void
+		values.resize(0);
 
 	public function splice(start:Int, count:Int):Void
 		values.splice(start, count);

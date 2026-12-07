@@ -88,6 +88,12 @@ class IrBody {
 	/** Whether the columns are a frozen body's, which the first edit copies (`unshare`): a thaw that is never edited copies nothing. */
 	var sharing = false;
 
+	/** How many bodies share this one's columns (made with `shared`): its blocks are not its alone while any does. */
+	var lends = 0;
+
+	/** The body whose columns this one shares, until it copies them (`unshare`) or lets them go (`release`). */
+	var lender:Null<IrBody> = null;
+
 	/** Where the operands of the row being made (`beginRow`) start in the operand pool. */
 	var rowOperandsFrom = 0;
 
@@ -110,6 +116,8 @@ class IrBody {
 		this.retention = retention;
 		if (shared != null) {
 			opcodeSet = shared.opcodeSet;
+			shared.lends++;
+			lender = shared;
 			opcodes = shared.opcodes;
 			outputs = shared.outputs;
 			auxes = shared.auxes;
@@ -444,6 +452,90 @@ class IrBody {
 
 	// Ownership.
 
+	/** Whether the body has let its columns go (`release`). */
+	public var released(default, null) = false;
+
+	/**
+	 * Lets the columns go, for the holder of the body's last reference once it has read it for the last time (a backend that
+	 * consumes its program, `CompileOptions.keepIr`). Blocks no other body shares go back to the collector at once, to hold the
+	 * next allocations; shared ones are only dropped. The body is empty after: a read of a row is out of range.
+	 */
+	public function release():Void {
+		if (released)
+			return;
+		released = true;
+		var shared = lender != null || lends > 0;
+		stopSharing();
+		if (!shared) {
+			opcodes.release();
+			outputs.release();
+			auxes.release();
+			positions.release();
+			operandStarts.release();
+			operandEnds.release();
+			previousRows.release();
+			nextRows.release();
+			operandPool.release();
+			ints.release();
+			blockIds.release();
+			blockFirstRows.release();
+			blockLastRows.release();
+			valueTypes.release();
+			valueRows.release();
+			argumentIds.release();
+			bindingAnchors.release();
+			bindingStarts.release();
+			bindingEnds.release();
+			bindingValues.release();
+		} else {
+			opcodes = new IrColumn();
+			outputs = new IrColumn();
+			auxes = new IrColumn();
+			positions = new IrColumn();
+			operandStarts = new IrColumn();
+			operandEnds = new IrColumn();
+			previousRows = new IrColumn();
+			nextRows = new IrColumn();
+			operandPool = new IrColumn();
+			ints = new IrColumn();
+			blockIds = new IrColumn();
+			blockFirstRows = new IrColumn();
+			blockLastRows = new IrColumn();
+			valueTypes = new IrColumn();
+			valueRows = new IrColumn();
+			argumentIds = new IrColumn();
+			bindingAnchors = new IrColumn();
+			bindingStarts = new IrColumn();
+			bindingEnds = new IrColumn();
+			bindingValues = new IrColumn();
+		}
+		floats = [];
+		strings = [];
+		valueNames = [];
+		bindingIdentities = [];
+		bindingNames = [];
+	}
+
+	/**
+	 * This body for the holder of its only reference to edit in place though it was frozen, or null when another body shares its
+	 * columns: for a backend that consumes its program, where no cache holds it.
+	 */
+	public function claim():Null<IrBody> {
+		if (lender != null || lends > 0)
+			return null;
+		frozen = false;
+		return this;
+	}
+
+	/** Stops sharing the lender's columns, which this body copied or lets go. */
+	function stopSharing():Void {
+		var from = lender;
+		if (from != null) {
+			from.lends--;
+			lender = null;
+		}
+	}
+
 	/**
 	 * This body, frozen, for holders that never edit it. Garbage left by edits costs only as long as the body lives: a body
 	 * `retained` past this compile (a session's caches) is compacted first, so what a session keeps holds only what it reads;
@@ -496,6 +588,7 @@ class IrBody {
 	/** Copies the columns this body shares with the frozen body it was thawed from, before its first edit. */
 	function unshare():Void {
 		sharing = false;
+		stopSharing();
 		opcodes = opcodes.copy();
 		outputs = outputs.copy();
 		auxes = auxes.copy();

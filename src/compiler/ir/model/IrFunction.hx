@@ -172,6 +172,20 @@ class IrFunction {
 		return new IrFunction(body);
 	}
 
+	/**
+	 * The bodies only one of `functions` holds: what a backend that consumes them may edit in place (`IrBody.claim`) and let go once
+	 * lowered (`IrBody.release`). A body two functions hold stays as it is.
+	 */
+	public static function soleBodies(functions:Array<IrFunction>):haxe.ds.ObjectMap<IrBody, Bool> {
+		var sole = new haxe.ds.ObjectMap<IrBody, Bool>();
+		for (fn in functions) {
+			var body = fn.body;
+			if (body != null)
+				sole.set(body, !sole.exists(body));
+		}
+		return sole;
+	}
+
 	/** The function `body` is, which the stage after the one that made it owns and may edit in place (no cache holds it). */
 	public static function ofOwnedBody(body:IrBody):IrFunction
 		return new IrFunction(body);

@@ -208,6 +208,13 @@ class HashLinkBackendSession implements BackendSession {
 				reachable = plain.reachable;
 			assemblyIr = plain.program;
 			regenerated = [for (name in regenerated) if (reachable.exists(name)) name];
+			// A compile that keeps no IR reads none of a function the entry does not reach again.
+			if (!context.options.keepIr && !context.options.checkReuse) {
+				var sole = compiler.ir.model.IrFunction.soleBodies(ir.functions);
+				for (fn in ir.functions)
+					if (!reachable.exists(fn.name) && sole.get(fn.body) == true)
+						fn.body.release();
+			}
 		}
 		// Lambdas are named by their position among their siblings. When an edit moved those names onto other functions, give
 		// the running module's lambdas the names their functions have now (see `LambdaAlignment`), so the plan compares, and
@@ -248,6 +255,7 @@ class HashLinkBackendSession implements BackendSession {
 		candidateAssembler.sources = context.sourceAnchors(placedAnchors);
 		candidateAssembler.checkReuse = context.options.checkReuse;
 		candidateAssembler.irVerified = true;
+		candidateAssembler.consumesProgram = plainBuild && !context.options.keepIr;
 		candidateAssembler.livePatching = context.livePatching;
 		candidateAssembler.queries = queries;
 		if (plainBuild && queries != null)

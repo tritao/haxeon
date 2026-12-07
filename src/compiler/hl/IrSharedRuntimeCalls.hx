@@ -40,10 +40,11 @@ class IrSharedRuntimeCalls {
 	/**
 	 * `program` with its runtime calls going through helpers, added after its own functions, and the helpers' names. With `queries`,
 	 * a function whose IR is the object it was last time keeps the form it got then, and a helper made before is that object again;
-	 * with `checks`, a kept form is made again and compared.
+	 * with `checks`, a kept form is made again and compared. With `consumes`, nothing but the caller reads `program` again (no
+	 * session, `CompileOptions.keepIr` off): a body only one function holds is rewritten in place rather than shared by a copy.
 	 */
 	public static function apply(program:IrProgram, ?queries:compiler.hl.incremental.HlFunctionQueries,
-			checks = false):{
+			checks = false, consumes = false):{
 				program:IrProgram,
 				helpers:Array<String>
 			} {
@@ -89,6 +90,9 @@ class IrSharedRuntimeCalls {
 			}
 			return key;
 		}
+		if (consumes && queries != null)
+			throw new compiler.core.InternalError("A session's program cannot be consumed: its caches read it again");
+		var sole = consumes ? IrFunction.soleBodies(program.functions) : null;
 		// A helper's own call is the one that keeps the fast path.
 		var result = program.copy(),
 			builder = new IrBodyBuilder(),
@@ -107,9 +111,11 @@ class IrSharedRuntimeCalls {
 				result.functions.push(kept.result ?? fn);
 				continue;
 			}
-			// Frozen: a rewritten function shares its columns (`IrBody.withAuxes`).
-			fn.encodedBody();
-			var body = fn.freezeBody(builder), calls:Array<SharedCall> = [];
+			// Frozen: a rewritten function shares its columns (`IrBody.withAuxes`), unless its body is the caller's alone to edit.
+			var own = fn.encodedBody(),
+				claimed = sole != null && sole.get(own) == true ? own.claim() : null,
+				body = claimed ?? fn.freezeBody(builder),
+				calls:Array<SharedCall> = [];
 			rows.resize(0);
 			targets.resize(0);
 			for (block in 0...body.blockCount()) {
@@ -128,6 +134,13 @@ class IrSharedRuntimeCalls {
 					}
 					row = body.nextRow(row);
 				}
+			}
+			if (claimed != null) {
+				for (index in 0...rows.length)
+					claimed.setAux(rows[index], targets[index]);
+				// Another object, as a shared copy would be: what was worked out from the function before names its old calls.
+				result.functions.push(rows.length == 0 ? fn : IrFunction.ofOwnedBody(claimed));
+				continue;
 			}
 			var made = rows.length == 0
 				? SharedCalls.NONE : new SharedCalls(IrFunction.ofBody(body.withAuxes(rows, targets)),

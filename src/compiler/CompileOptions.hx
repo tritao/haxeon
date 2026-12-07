@@ -15,6 +15,7 @@ typedef CompileOptionsInit = {
 	final ?reverseTypingOrder:Bool;
 	final ?parseThreads:Int;
 	final ?keepSession:Bool;
+	final ?keepIr:Bool;
 	final ?elaborateGenerics:Bool;
 	final ?verifyIr:Bool;
 	final ?checkIrBody:Bool;
@@ -78,6 +79,14 @@ class CompileOptions {
 	 * peaks lower. Changes no output, so `key` leaves it out.
 	 */
 	public final keepSession:Bool;
+
+	/**
+	 * Keep the final program's IR in the result once the backend has made its module: what `--ir-output` writes, and what tools and
+	 * tests read. A compile that keeps no session keeps none unless asked (`--keep-ir`, implied by `--ir-output`): its HashLink
+	 * backend lets each function's IR go once it is lowered, so its blocks hold the next functions' code instead of new pages. A
+	 * session keeps its IR anyway. Changes no output, so `key` leaves it out.
+	 */
+	public final keepIr:Bool;
 
 	/**
 	 * Make generic code (a generic class's erased methods, each specialization of a generic function or abstract member, each
@@ -178,6 +187,7 @@ class CompileOptions {
 		reverseTypingOrder = init != null && init.reverseTypingOrder == true;
 		parseThreads = init == null || init.parseThreads == null || init.parseThreads < 1 ? 1 : init.parseThreads;
 		keepSession = init == null || init.keepSession != false;
+		keepIr = keepSession || init != null && init.keepIr == true;
 		elaborateGenerics = init != null && init.elaborateGenerics == true;
 		checkIrBody = init != null && init.checkIrBody == true;
 		verifyIr = checkIrBody || init == null || init.verifyIr != false;
@@ -249,6 +259,7 @@ class CompileOptions {
 			reverseTypingOrder: reverseTypingOrder,
 			parseThreads: parseThreads,
 			keepSession: keepSession,
+			keepIr: keepIr,
 			elaborateGenerics: elaborateGenerics,
 			verifyIr: verifyIr,
 			checkIrBody: checkIrBody,
@@ -284,6 +295,8 @@ class CompileOptions {
 			flags.push(PARSE_THREADS + parseThreads);
 		if (!keepSession)
 			flags.push(NO_KEEP_SESSION);
+		if (keepIr && !keepSession)
+			flags.push(KEEP_IR);
 		if (elaborateGenerics)
 			flags.push("--elaborate-generics");
 		if (!verifyIr)
@@ -348,6 +361,9 @@ class CompileOptions {
 	public static inline final PACKAGE_FRIEND = "--package-friend=";
 
 	public static inline final NO_KEEP_SESSION = "--no-keep-session";
+
+	/** Keeps the final IR in the result of a compile that keeps no session (`keepIr`). */
+	public static inline final KEEP_IR = "--keep-ir";
 	public static inline final NO_VERIFY_IR = "--no-verify-ir";
 
 	/** Verifies the IR even where the build mode would not (`verifyIr`). */
@@ -370,7 +386,8 @@ class CompileOptions {
 		return [
 			for (flag in arguments())
 				if (!StringTools.startsWith(flag, PARSE_THREADS) && !StringTools.startsWith(flag, WARNING)
-				&& flag != NO_KEEP_SESSION && flag != PHASE_COLLECTIONS && flag != NO_PHASE_COLLECTIONS) flag
+				&& flag != NO_KEEP_SESSION && flag != KEEP_IR && flag != PHASE_COLLECTIONS
+				&& flag != NO_PHASE_COLLECTIONS) flag
 		].join(" ");
 
 	/** Whether `argument` is one of the flags `arguments` writes. */
@@ -379,7 +396,8 @@ class CompileOptions {
 			case "--no-inline", "--no-load-store-forwarding", "--no-strength-reduction",
 				"--check-reuse",
 				"--wasm-legacy-exceptions", "--reverse-typing-order", "--elaborate-generics": true;
-			case NO_KEEP_SESSION, NO_VERIFY_IR, VERIFY_IR, CHECK_IR_BODY, PHASE_COLLECTIONS, NO_PHASE_COLLECTIONS,
+			case NO_KEEP_SESSION, KEEP_IR, NO_VERIFY_IR, VERIFY_IR, CHECK_IR_BODY, PHASE_COLLECTIONS,
+				NO_PHASE_COLLECTIONS,
 				INLINE_ALLOCATION, REQUIRE_DOCS, LAMBDA_TRAILING_VALUES, WASM_HOST_STACKS: true;
 			default: StringTools.startsWith(argument, PARSE_THREADS) || StringTools.startsWith(argument, NULL_SAFETY)
 				|| StringTools.startsWith(argument, WARNING) || StringTools.startsWith(argument, SOURCE_PACKAGE)
@@ -400,6 +418,7 @@ class CompileOptions {
 			reverseTypingOrder: arguments.indexOf("--reverse-typing-order") >= 0,
 			parseThreads: threadsFrom(arguments),
 			keepSession: arguments.indexOf(NO_KEEP_SESSION) < 0,
+			keepIr: arguments.indexOf(KEEP_IR) >= 0,
 			elaborateGenerics: arguments.indexOf("--elaborate-generics") >= 0,
 			verifyIr: arguments.indexOf(NO_VERIFY_IR) < 0 || arguments.indexOf(VERIFY_IR) >= 0,
 			checkIrBody: arguments.indexOf(CHECK_IR_BODY) >= 0,

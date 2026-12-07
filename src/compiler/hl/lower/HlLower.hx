@@ -93,6 +93,12 @@ class HlLower {
 	/** The body of the function being lowered (`lowerFunction`), null before the first; its methods read it through `requireBody`. */
 	var body:Null<IrBody> = null;
 
+	/**
+	 * The bodies this lowering consumes, those only one function holds (`IrFunction.soleBodies`): each is let go once its function is
+	 * lowered (`IrBody.release`). Null when the program is read again.
+	 */
+	var consumed:Null<haxe.ds.ObjectMap<IrBody, Bool>> = null;
+
 	/** The row `lowerFunction` is lowering, which a lowering error names. */
 	var loweringRow = -1;
 
@@ -187,7 +193,7 @@ class HlLower {
 			?sources:compiler.core.SourceAnchor.SourceAnchors, liveChain:Int = 0,
 			?queries:compiler.hl.incremental.HlFunctionQueries,
 			?previousTables:compiler.hl.incremental.HlRelocations.HlLoweredTables,
-			?unverified:Array<String>):MeasuredHlCode {
+			?unverified:Array<String>, ?consumed:haxe.ds.ObjectMap<IrBody, Bool>):MeasuredHlCode {
 		var startedAt = Sys.time() * 1000.0;
 		var allocationAtStart = AllocationMeter.sample();
 		var affected = regenerated;
@@ -221,8 +227,9 @@ class HlLower {
 			allocationAfterVerification = AllocationMeter.sample(),
 			lowerer = new HlLower(program, symbols, indices, affected, runtimeNatives, fieldReserve,
 				developmentMetadata, published, trustCache, frozen, checkReuse, sources, !trustCache,
-				liveChain, queries, previousTables),
-			code = lowerer.lowerProgram(program);
+				liveChain, queries, previousTables);
+		lowerer.consumed = consumed;
+		var code = lowerer.lowerProgram(program);
 		return {
 			code: code,
 			tables: lowerer.loweredTables,
@@ -706,7 +713,14 @@ class HlLower {
 							memos.lowered.begin(memos.database, slot);
 						view.beginFunction();
 					}
-					var lowered = lowerFunction(loweringBody(fn));
+					var own = fn.encodedBody(), source = loweringBody(fn), lowered = lowerFunction(source);
+					var sole = consumed;
+					if (sole != null && sole.get(own) == true) {
+						this.body = null;
+						if (source != own)
+							source.release();
+						own.release();
+					}
 					if (trustCache) {
 						var entry = new compiler.hl.incremental.HlLoweredFunction(fn.name, fn, lowered, [], []);
 						code.functions.push(lowered);
