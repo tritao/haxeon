@@ -19,6 +19,10 @@ class AppLoop implements Disposable {
 	final readySubscription:EventSubscription;
 	final lostSubscription:EventSubscription;
 	final completionSubscription:EventSubscription;
+	#if !wasm
+	/** Under the live host, the watch of the module's directory: a published patch wakes a waiting tick (`livePublications`). */
+	final publications:Null<FileWatch>;
+	#end
 
 	/** What the event loop calls after polling (`afterPoll`), waiting or not: made once, so a step allocates no closure. */
 	final afterPollWaiting:Bool->Float;
@@ -49,6 +53,9 @@ class AppLoop implements Disposable {
 		this.recorder = recorder;
 		this.poll = poll;
 		this.limit = limit ?? new FrameLimit(0);
+		#if !wasm
+		publications = livePublications(events);
+		#end
 		afterPollWaiting = hadEvent -> afterPoll(hadEvent, true);
 		afterPollNotWaiting = hadEvent -> afterPoll(hadEvent, false);
 		readySubscription = surface.onReady(() -> {
@@ -75,12 +82,37 @@ class AppLoop implements Disposable {
 				}
 			});
 		} catch (error:haxe.Exception) {
+			#if !wasm
+			if (publications != null) publications.dispose();
+			#end
 			defer readySubscription.dispose();
 			if (lostSubscription != null) lostSubscription.dispose();
 			throw error;
 		}
 	}
 
+	#if !wasm
+	/**
+	 * Under the live host (`HAXEON_LIVE_MODULE`, the module it runs), a watch of the module's directory, where the compiler
+	 * publishes patches: a change there wakes a tick waiting for events, so the host, which reads the publication between ticks,
+	 * takes a patch up when it is published rather than when the wait ends. Null outside the host or where nothing can watch.
+	 */
+	static function livePublications(events:EventPump):Null<FileWatch> {
+		var module = std.process.Environment.variable("HAXEON_LIVE_MODULE");
+		var directory = module == null ? null : std.fs.Path.of(module).parent();
+		if (directory == null)
+			return null;
+		var watch = switch FileWatch.create(events, _ -> {}) {
+			case Ok(created): created;
+			case Err(_): return null;
+		};
+		if (watch.add(directory.toString(), false).isOk())
+			return watch;
+		watch.dispose();
+		return null;
+	}
+
+	#end
 	/** Requests shutdown and reports whether all submitted work has completed. */
 	public function stop():Bool {
 		stopped = true;
@@ -235,6 +267,9 @@ class AppLoop implements Disposable {
 	}
 
 	function detach():Void {
+		#if !wasm
+		if (publications != null) publications.dispose();
+		#end
 		defer readySubscription.dispose();
 		defer lostSubscription.dispose();
 		defer completionSubscription.dispose();
