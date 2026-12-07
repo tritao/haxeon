@@ -1462,7 +1462,7 @@ class SemanticIndex {
 			case TFunction(arguments, result, _): "(" + [for (argument in arguments) displayType(argument)].join(",")
 				+ ")->" + displayType(result);
 			case TAnonymous(name, _) if (SemanticSignature.isRecursiveAnonymousName(name)): name;
-			default: Std.string(type);
+			default: compiler.semantic.SemanticSignature.display(type); // not Std.string: it prints the whole type graph (Type.hx)
 		};
 
 	static function displayAstType(type:AstType):String

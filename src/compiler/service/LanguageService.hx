@@ -2630,6 +2630,6 @@ class LanguageService {
 			case TFunction(arguments, result,
 				_): "(" + [for (argument in arguments) compilerTypeName(argument)].join(",")
 				+ ")->" + compilerTypeName(result);
-			default: Std.string(type);
+			default: compiler.semantic.SemanticSignature.display(type); // not Std.string: it prints the whole type graph (Type.hx)
 		};
 }
