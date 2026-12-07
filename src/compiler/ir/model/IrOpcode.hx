@@ -97,6 +97,13 @@ enum abstract IrOpcode(Int) from Int to Int {
 	/** How many opcodes there are: every opcode is below it, so it sizes a table indexed by opcode. */
 	public static inline final COUNT = 81;
 
+	/**
+	 * This opcode's bit in an opcode set (`IrBody.mayContain`): one word, so opcodes 32 apart share a bit, and a set bit says only
+	 * that the set may hold any opcode of its residue.
+	 */
+	public inline function setBit():Int
+		return 1 << (this & 31);
+
 	/** The opcode's name, as it is declared: for text forms of bodies (`IrBodyText`) and messages. */
 	public inline function name():String
 		return NAMES[this];

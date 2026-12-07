@@ -47,6 +47,8 @@ class IrValueObjectRows extends IrFunctionPass {
 		};
 
 	override public function summarize(fn:IrFunction):Int {
+		if (!fn.mayContain(opcode))
+			return 0;
 		var body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);

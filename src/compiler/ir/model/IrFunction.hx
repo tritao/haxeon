@@ -176,6 +176,13 @@ class IrFunction {
 	public static function ofOwnedBody(body:IrBody):IrFunction
 		return new IrFunction(body);
 
+	/**
+	 * Whether a row of this function may have `opcode`: false only when none of its body's rows has it. A pass that looks only at
+	 * rows of some opcodes skips a function that cannot hold them unread.
+	 */
+	public inline function mayContain(opcode:IrOpcode):Bool
+		return body.mayContain(opcode);
+
 	/** This function's body, marked read for the stage census. */
 	public function encodedBody():IrBody {
 		census |= CENSUS_READ;

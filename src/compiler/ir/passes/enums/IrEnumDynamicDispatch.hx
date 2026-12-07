@@ -151,6 +151,9 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 
 	override public function summarize(fn:IrFunction):Int {
 		var flags = 0, body = fn.encodedBody();
+		if (!body.mayContain(IrOpcode.EnumDynamicBox) && !body.mayContain(IrOpcode.EnumDynamicView)
+			&& !body.mayContain(IrOpcode.Call) && !body.mayContain(IrOpcode.SafeCast))
+			return flags;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {

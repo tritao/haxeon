@@ -190,6 +190,8 @@ class IrNullableScalarFieldsPass extends compiler.ir.pipeline.IrFunctionPass {
 	}
 
 	override public function summarize(fn:IrFunction):Int {
+		if (!fn.mayContain(IrOpcode.FieldSet))
+			return 0;
 		var body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);

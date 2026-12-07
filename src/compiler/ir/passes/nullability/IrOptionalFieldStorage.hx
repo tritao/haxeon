@@ -189,6 +189,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 	}
 
 	override public function summarize(fn:IrFunction):Int {
+		if (!fn.mayContain(IrOpcode.FieldGet) && !fn.mayContain(IrOpcode.FieldSet) && !fn.mayContain(IrOpcode.Call))
+			return 0;
 		var body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);

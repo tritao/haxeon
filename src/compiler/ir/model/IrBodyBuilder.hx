@@ -13,6 +13,9 @@ import compiler.ir.model.IrFunction;
 @:nullSafety(Strict)
 class IrBodyBuilder {
 	final opcodes = new IrColumn();
+
+	/** The opcodes of the rows made, as `IrBody`'s. */
+	var opcodeSet = 0;
 	final outputs = new IrColumn();
 	final auxes = new IrColumn();
 	final positions = new IrColumn();
@@ -78,6 +81,7 @@ class IrBodyBuilder {
 	/** Empties the builder for another body. */
 	public function reset():Void {
 		opcodes.resize(0);
+		opcodeSet = 0;
 		outputs.resize(0);
 		auxes.resize(0);
 		positions.resize(0);
@@ -352,6 +356,7 @@ class IrBodyBuilder {
 			builder = new IrBodyBuilder();
 		builder.reset();
 		builder.opcodes.assign(source.opcodes);
+		builder.opcodeSet = source.opcodeSet;
 		builder.outputs.assign(source.outputs);
 		builder.auxes.assign(source.auxes);
 		builder.positions.assign(source.positions);
@@ -488,6 +493,7 @@ class IrBodyBuilder {
 		else
 			blockFirstRows[block] = row;
 		blockLastRows[block] = row;
+		opcodeSet |= opcode.setBit();
 		opcodes.push(opcode);
 		outputs.push(output);
 		auxes.push(aux);

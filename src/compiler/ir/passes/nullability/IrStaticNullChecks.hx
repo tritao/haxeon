@@ -75,6 +75,8 @@ class IrStaticNullChecks extends IrFunctionPass {
 	override public function summarize(fn:IrFunction):Int {
 		var body = fn.encodedBody(),
 			flags = IrInitCalls.stores(fn, builder, stageMemos).relevant ? STORES : 0;
+		if (!body.mayContain(IrOpcode.GlobalGet))
+			return flags;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {

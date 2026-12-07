@@ -51,6 +51,13 @@ class IrBody {
 	/** The edits made to this body, counted: a pass that edits a body in place compares the count to know whether it changed it. */
 	public var edits(default, null) = 0;
 
+	/**
+	 * The opcodes the body may hold (`IrOpcode.setBit`): set as rows are made or changed, never cleared by an edit that drops a
+	 * row, so a clear bit means no row has the opcode, and a pass that looks only at rows of opcodes the body cannot hold skips
+	 * it unread.
+	 */
+	var opcodeSet = 0;
+
 	// The columns. A thawed copy of a body no edit touched shares its source's until its first edit (`sharing`).
 	var opcodes:IrColumn;
 	var outputs:IrColumn;
@@ -102,6 +109,7 @@ class IrBody {
 		this.inlineHint = inlineHint;
 		this.retention = retention;
 		if (shared != null) {
+			opcodeSet = shared.opcodeSet;
 			opcodes = shared.opcodes;
 			outputs = shared.outputs;
 			auxes = shared.auxes;
@@ -130,6 +138,7 @@ class IrBody {
 		} else {
 			if (builder == null)
 				throw new InternalError('IR body $name has neither a builder nor a body to share');
+			opcodeSet = builder.opcodeSet;
 			opcodes = builder.opcodes.copy();
 			outputs = builder.outputs.copy();
 			auxes = builder.auxes.copy();
@@ -196,6 +205,10 @@ class IrBody {
 
 	public inline function opcode(row:Int):IrOpcode
 		return opcodes[row];
+
+	/** Whether a row of the body may have `opcode`: false only when none has. */
+	public inline function mayContain(opcode:IrOpcode):Bool
+		return opcodeSet & opcode.setBit() != 0;
 
 	/** The value the row defines; one that does not `exist` when it defines none. */
 	public inline function output(row:Int):IrValueId
@@ -567,6 +580,7 @@ class IrBody {
 	 */
 	public function setOperation(row:Int, opcode:IrOpcode, aux:Int):Void {
 		overwriting();
+		opcodeSet |= opcode.setBit();
 		opcodes[row] = opcode;
 		auxes[row] = aux;
 	}
@@ -703,6 +717,7 @@ class IrBody {
 	/** Makes the row begun, unlinked: `linkBefore` or `linkAfter` puts it in a block. */
 	public function endRow(opcode:IrOpcode, output:IrValueId, aux:Int, position:IrPosition):Int {
 		var row = opcodes.length;
+		opcodeSet |= opcode.setBit();
 		opcodes.push(opcode);
 		outputs.push(output);
 		auxes.push(aux);
