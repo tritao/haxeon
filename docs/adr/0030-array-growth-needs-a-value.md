@@ -36,7 +36,8 @@ calls, the tests 58.
 
 2. **`resize(length)` is only for an element type with a natural default.** It shortens the array, or lengthens it with
    the natural default, as before. On any other element type it is a compile error (E1035), whether or not the call would
-   grow the array at run time, naming the forms below.
+   grow the array at run time, naming the forms below. `new Array<T>(length)`, which makes `length` elements, follows
+   the same rule unless the length is the literal 0.
 
 3. **`resize(length, fill)` grows any array.** The runtime resizes the array, growing its storage once, and each new
    element is then assigned `fill` (a struct copied, a reference shared, as any assignment does) before any code can

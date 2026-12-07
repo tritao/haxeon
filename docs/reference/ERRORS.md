@@ -322,7 +322,8 @@ the error then names that method, and marking the parameter does not help.
 `values.resize(length)` lengthens an array with its element type's natural default: 0 for a number, false for a `Bool`,
 null for a nullable type or `Dynamic`. Any other element type has none, so the new elements would be values no code
 wrote: a null `String`, an object that is not there, a struct its constructor never made. The call is an error
-whether or not it would grow the array at run time, and in a generic body for an element of type `T`. Use
+whether or not it would grow the array at run time, and in a generic body for an element of type `T`; so is
+`new Array<T>(length)` with a length other than the literal 0, which makes that many elements. Use
 `truncate(length)` when the call only shortens, `resize(length, fill)` to grow with copies of `fill`, or an
 `Array<Null<T>>` for slots filled later.
 

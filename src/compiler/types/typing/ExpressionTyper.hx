@@ -1872,6 +1872,8 @@ class ExpressionTyper {
 		}))
 			fail(DiagnosticCode.INDEX_OR_ITERATION, "Array length must be Int", typedLength.span);
 		var loweredElement = bodyTyper.lowerType(element, span);
+		if (!typedLength.expression.match(TIntLiteral(0)))
+			callResolver.checkNewArrayElements(loweredElement, span);
 		return new TypedExpression(TNewArray(loweredElement, typedLength), TArray(loweredElement), span);
 	}
 

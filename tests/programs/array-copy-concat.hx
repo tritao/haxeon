@@ -20,14 +20,12 @@ function main():Int {
 		return 0;
 	if (copy.length != 2)
 		return 0;
-	var labels = new Array<String>(1);
-	labels[0] = "ok";
+	var labels = ["ok"];
 	var labelCopy = labels.copy();
 	var labelCombined = labels.concat(labelCopy);
 	if (labelCombined[1] != "ok")
 		return 0;
-	var boxes = new Array<Box>(1);
-	boxes[0] = new Box(40);
+	var boxes = [new Box(40)];
 	var boxCombined = boxes.concat(boxes.copy());
 	return labelCombined[1].length + boxCombined[1].value;
 }

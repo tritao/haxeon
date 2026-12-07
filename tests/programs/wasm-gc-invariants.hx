@@ -75,7 +75,7 @@ function growBeyondInitialMemory():Int {
 }
 
 function referenceArrayRootExercise():Int {
-	var values = new Array<GcRootProbe>(40);
+	var values = new Array<Null<GcRootProbe>>(40);
 	var index = 0;
 	while (index < 40) {
 		var probe = new GcRootProbe();
@@ -83,7 +83,8 @@ function referenceArrayRootExercise():Int {
 		values[index] = probe;
 		index = index + 1;
 	}
-	return values[39].value;
+	var last = values[39];
+	return last == null ? 0 : last.value;
 }
 
 function referenceArrayGrowthExercise():Int {
@@ -173,7 +174,7 @@ function deepGraphExercise(count:Int):Int {
 }
 
 function wideGraphExercise(count:Int):Int {
-	var values = new Array<GcRootProbe>(count);
+	var values = new Array<Null<GcRootProbe>>(count);
 	var index = 0;
 	while (index < count) {
 		var probe = new GcRootProbe();
@@ -184,7 +185,9 @@ function wideGraphExercise(count:Int):Int {
 	var total = 0;
 	index = 0;
 	while (index < count) {
-		total = total + values[index].value;
+		var probe = values[index];
+		if (probe != null)
+			total = total + probe.value;
 		index = index + 1;
 	}
 	return total == count * (count - 1) / 2 ? 42 : 0;

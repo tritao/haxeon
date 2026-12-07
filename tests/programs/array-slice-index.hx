@@ -8,10 +8,7 @@ function main():Int {
 	var middle = ints.slice(1, -1);
 	if (middle.length != 3 || middle.indexOf(30) != 1 || middle.indexOf(99) != -1)
 		return 1;
-	var words = new Array<String>(3);
-	words[0] = "zero";
-	words[1] = "one";
-	words[2] = "two";
+	var words = ["zero", "one", "two"];
 	var tail = words.slice(1);
 	if (tail.length != 2 || tail.indexOf("two") != 1)
 		return 2;

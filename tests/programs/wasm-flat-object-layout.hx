@@ -63,8 +63,8 @@ class Inspect {
 }
 
 class Census {
-	static var retained:Array<Holder>;
-	public static function prepare(n:Int):Void retained = new Array<Holder>(n);
+	static var retained:Array<Null<Holder>>;
+	public static function prepare(n:Int):Void retained = new Array<Null<Holder>>(n);
 	public static function construct(n:Int):Int {
 		var sum = 0;
 		for (index in 0...n) {

@@ -648,6 +648,15 @@ class TestMain {
 		expectCompileError(growth
 			+ ' function main():Int { var names:Array<String> = []; names.resize(2, 5); return 0; }',
 			'Type mismatch for argument 2 to "Array.resize": expected String, got Int', true);
+		// `new Array<T>(length)` makes `length` elements, so it follows the same rule unless the length is the literal 0.
+		var newArrayError =
+			'new Array<String>(length) would make elements no code wrote: start from [] and push, or use '
+			+ 'Array<Null<T>> for slots filled later';
+		expectCompileError('function main():Int { var names = new Array<String>(3); return names.length; }',
+			newArrayError,
+			true);
+		Frontend.compile('function main():Int { var names = new Array<String>(0); var counts = new Array<Int>(3); '
+			+ 'var slots = new Array<Null<String>>(3); return names.length + counts.length + slots.length; }');
 		// `@:overload` gives a built-in method another parameter list; a call takes the form its argument count fits.
 		expectCompileError('function main():Int { var values = [1]; values.resize(1, 2, 3); return 0; }',
 			'Array.resize expects 1 or 2 arguments, got 3', true);

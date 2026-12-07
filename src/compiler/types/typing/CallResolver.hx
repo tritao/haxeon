@@ -3725,6 +3725,19 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	 * Dynamic, and an abstract's representation's unless it is an enum abstract, whose zero may be no case. Strings, objects,
 	 * structs, enums, functions, maps and type parameters have none.
 	 */
+	/**
+	 * `new Array<T>(length)` with a length that may not be 0 makes `length` elements, each the element type's natural default:
+	 * an error (E1035) where the type has none, as `resize(length)` is.
+	 */
+	public function checkNewArrayElements(element:CompilerType, span:SourceSpan):Void
+		session.monomorphs.whenKnown(element, () -> {
+			var known = session.monomorphs.settled(element);
+			if (!hasNaturalDefault(known))
+				fail(DiagnosticCode.ARRAY_GROWTH,
+					'new Array<${compiler.semantic.SemanticSignature.display(known)}>(length) would make elements no code wrote: '
+					+ 'start from [] and push, or use Array<Null<T>> for slots filled later', span);
+		});
+
 	function hasNaturalDefault(element:CompilerType):Bool
 		return switch element {
 			case TInt | TInt64 | TFloat | TBool | TNativeScalar(_) | TNullable(_) | TDynamic: true;
