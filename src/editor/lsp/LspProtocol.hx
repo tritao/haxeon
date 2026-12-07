@@ -284,7 +284,8 @@ class LspProtocol {
 			return false;
 		var path = comparablePath(FileUri.toPath(uri));
 		diagnosticMutex.acquire();
-		var token = diagnosticToken, joins = token != null && backgroundPaths.exists(path),
+		var token = diagnosticToken,
+			joins = token != null && backgroundPaths.exists(path),
 			// One deadline per pass, from its first join: later requests joining it wait no longer and start no timer.
 			firstJoin = joins && joinDeadlineToken != token;
 		if (firstJoin)
@@ -686,7 +687,8 @@ class LspProtocol {
 				result.push(notification("textDocument/publishDiagnostics", {uri: uri, diagnostics: []}));
 			}
 		var generation = ++analysisGeneration,
-			targets = [for (module => state in service.compiler.modules) if (!compiler.modules.ModuleReachability.isPlaceholder(state)) module];
+			targets = [for (module => state in service.compiler.modules)
+				if (!compiler.modules.ModuleReachability.isPlaceholder(state)) module];
 		pendingDiagnosticTargets.clear();
 		if (deferDiagnostics) {
 			for (target in targets)
@@ -710,7 +712,8 @@ class LspProtocol {
 	 * `LanguageService.configurationCompilerLimit`, and a change types the configuration's closure again). Returns each
 	 * module's state as the compiler of its configuration left it, so diagnostics read from it are that configuration's.
 	 */
-	function analyzeByConfiguration(targets:Array<String>, ?token:CancellationToken):Map<String, compiler.modules.ModuleState> {
+	function analyzeByConfiguration(targets:Array<String>,
+			?token:CancellationToken):Map<String, compiler.modules.ModuleState> {
 		var groups:Map<String, Array<String>> = [],
 			configurations:Map<String, Null<editor.lsp.ProjectWorkspace.HaxeProjectConfiguration>> = [],
 			order:Array<String> = [],
@@ -767,7 +770,8 @@ class LspProtocol {
 		return states;
 	}
 
-	function diagnosticNotifications(generation:Int, ?analysed:Map<String, compiler.modules.ModuleState>):Array<String> {
+	function diagnosticNotifications(generation:Int,
+			?analysed:Map<String, compiler.modules.ModuleState>):Array<String> {
 		var pending:Array<{uri:String, fingerprint:String, message:String}> = [],
 			states = analysedStates(analysed);
 		states.sort((left, right) -> Reflect.compare(left.source.path, right.source.path));
@@ -846,7 +850,8 @@ class LspProtocol {
 			for (item in cast(rawPrevious, Array<Dynamic>))
 				previous.set(requiredString(item, "uri"), requiredString(item, "value"));
 		}
-		var analysed = analyzeByConfiguration([for (name => state in service.compiler.modules) if (!compiler.modules.ModuleReachability.isPlaceholder(state)) name], token);
+		var analysed = analyzeByConfiguration([for (name => state in service.compiler.modules)
+			if (!compiler.modules.ModuleReachability.isPlaceholder(state)) name], token);
 		var states = analysedStates(analysed);
 		states.sort((left, right) -> Reflect.compare(project.diskPath(left.source.path),
 			project.diskPath(right.source.path)));
@@ -1351,7 +1356,8 @@ class LspProtocol {
 				"Definition could not be resolved because analysis failed: " + foregroundAnalysisFailure);
 		return location == null || location.stale == true
 			|| StringTools.startsWith(location.path,
-				compiler.modules.ModuleReachability.PLACEHOLDER_PREFIX) ? null : locationJson(location.path, location.span.start, location.span.end,
+			compiler.modules.ModuleReachability.PLACEHOLDER_PREFIX) ? null : locationJson(location.path,
+			location.span.start, location.span.end,
 			location.span.file);
 	}
 
@@ -1367,8 +1373,10 @@ class LspProtocol {
 	function importDefinition(document:LspDocument, position:Dynamic, forHover = false, analyzed = false):Dynamic {
 		// The document's own configuration decides which modules there are.
 		compilerPath(document);
-		var lineNumber = requiredInt(position, "line"), character = requiredInt(position, "character"),
-			source = document.source, lineStart = 0;
+		var lineNumber = requiredInt(position, "line"),
+			character = requiredInt(position, "character"),
+			source = document.source,
+			lineStart = 0;
 		for (_ in 0...lineNumber) {
 			var next = source.indexOf("\n", lineStart);
 			if (next < 0)
@@ -1415,8 +1423,11 @@ class LspProtocol {
 		var text = state.source.text,
 			// A type is declared as one; a name in lower case is a static member (`import a.B.field`), never a local.
 			declared = new EReg(~/^[A-Z]/.match(declaration) ? "\\b(?:class|struct|interface|enum|abstract|typedef)\\s+"
-				+ declaration + "\\b" : "\\bstatic\\s+(?:[a-z]+\\s+)*(?:function|var|final)\\s+" + declaration + "\\b", ""),
-			start = 0, end = 0, summary = "module " + state.name;
+				+ declaration + "\\b" : "\\bstatic\\s+(?:[a-z]+\\s+)*(?:function|var|final)\\s+" + declaration + "\\b",
+				""),
+			start = 0,
+			end = 0,
+			summary = "module " + state.name;
 		if (declared.match(text)) {
 			var matched = declared.matchedPos(), nameAt = matched.pos + matched.len - declaration.length;
 			start = state.source.byteOffsetForStringOffset(nameAt);
@@ -1440,7 +1451,8 @@ class LspProtocol {
 				"Type information is unavailable because analysis failed: " + foregroundAnalysisFailure);
 		return location == null || location.stale == true
 			|| StringTools.startsWith(location.path,
-				compiler.modules.ModuleReachability.PLACEHOLDER_PREFIX) ? null : locationJson(location.path, location.span.start, location.span.end,
+			compiler.modules.ModuleReachability.PLACEHOLDER_PREFIX) ? null : locationJson(location.path,
+			location.span.start, location.span.end,
 			location.span.file);
 	}
 
@@ -1452,7 +1464,7 @@ class LspProtocol {
 			for (location in service.implementations(compilerPath(document),
 				positionOffset(document, position(request)), token))
 				if (!placeholderPath(location.path))
-					locationJson(location.path, location.span.start, location.span.end)
+				locationJson(location.path, location.span.start, location.span.end)
 		];
 	}
 
@@ -1464,7 +1476,7 @@ class LspProtocol {
 		return [
 			for (location in locations)
 				if (!placeholderPath(location.path))
-					locationJson(location.path, location.span.start, location.span.end)
+				locationJson(location.path, location.span.start, location.span.end)
 		];
 	}
 

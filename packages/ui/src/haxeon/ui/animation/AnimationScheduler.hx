@@ -33,7 +33,8 @@ class AnimationScheduler {
 				return handle;
 		var handle = new AnimationHandle(this, animation);
 		active.push(handle);
-		if (!hostReadsWaitAfterFrame || !(animation is DelayedAnimation) || (cast animation : DelayedAnimation).delaySeconds() <= 0.0)
+		if (!hostReadsWaitAfterFrame || !(animation is DelayedAnimation)
+			|| (cast animation:DelayedAnimation).delaySeconds() <= 0.0)
 			requestFrame();
 		else
 			skippedFrameRequest = true;

@@ -1,6 +1,5 @@
 package editor.lsp;
 
-import compiler.core.PeakProbe;
 import build.BuildEnvironment;
 import build.BuildEnvironment.BuildProfile;
 import build.HaxeonProjectBuild;
@@ -8,6 +7,7 @@ import build.Target;
 import build.TargetLayout;
 import compiler.core.FileVersion;
 import compiler.core.InternalError;
+import compiler.core.PeakProbe;
 import compiler.core.TextDigest;
 import compiler.modules.ModulePath;
 import compiler.service.LanguageService;

@@ -71,7 +71,8 @@ class LspDispatcher {
 				&& method != "textDocument/semanticTokens/full"
 				&& method != "textDocument/semanticTokens/full/delta",
 			resumeDiagnostics = changesDocument
-				|| (method == "initialized" || method == "workspace/didChangeConfiguration") && protocol.warmsConfigurations()
+				|| (method == "initialized" || method == "workspace/didChangeConfiguration")
+				&& protocol.warmsConfigurations()
 				|| foregroundRequest && hasDiagnosticsPending(),
 			workspaceChanged = method == "initialize"
 				|| changesDocument
