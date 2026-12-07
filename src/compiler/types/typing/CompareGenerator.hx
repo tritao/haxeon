@@ -8,6 +8,7 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedFunction;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.typing.HelperRequests.EqualityRequest;
 
@@ -77,8 +78,8 @@ class CompareGenerator {
 	static function compareFunction(session:TypingSession, req:EqualityRequest):TypedFunction {
 		var type = req.type,
 			span = session.helperSpan(type, req.span),
-			left = new TypedExpression(TLocal("left"), type, span),
-			right = new TypedExpression(TLocal("right"), type, span),
+			left = new TypedExpression(TLocal(new TypedLocal("left")), type, span),
+			right = new TypedExpression(TLocal(new TypedLocal("right")), type, span),
 			statements:Array<TypedStatement> = [];
 		inline function int(value:Int):TypedExpression
 			return new TypedExpression(TIntLiteral(value), TInt, span);
@@ -234,7 +235,8 @@ class CompareGenerator {
 
 	/** Compares one field: a difference is the answer, else the next field decides. */
 	static function fieldStep(statements:Array<TypedStatement>, compared:TypedExpression, span:SourceSpan):Void {
-		var held = "$compare-field" + statements.length, local = new TypedExpression(TLocal(held), TInt, span);
+		var held = new TypedLocal("$compare-field" + statements.length),
+			local = new TypedExpression(TLocal(held), TInt, span);
 		statements.push(TVar(held, compared, span));
 		statements.push(TIf(new TypedExpression(TNot(new TypedExpression(TEqual(local,
 			new TypedExpression(TIntLiteral(0), TInt, span)), TBool, span)), TBool, span), [TReturn(local, span)], [],
@@ -248,20 +250,20 @@ class CompareGenerator {
 			return new TypedExpression(TIntLiteral(value), TInt, span);
 		var leftLength = new TypedExpression(TStringLength(left), TInt, span),
 			rightLength = new TypedExpression(TStringLength(right), TInt, span),
-			index = new TypedExpression(TLocal("$compare-index"), TInt, span),
+			index = new TypedExpression(TLocal(new TypedLocal("$compare-index")), TInt, span),
 			leftCode = new TypedExpression(TStringCharCodeAt(left, index), TInt, span),
 			rightCode = new TypedExpression(TStringCharCodeAt(right, index), TInt, span),
 			shorter = new TypedExpression(TConditional(new TypedExpression(TLess(leftLength, rightLength), TBool, span),
 				leftLength, rightLength), TInt, span),
-			limit = new TypedExpression(TLocal("$compare-limit"), TInt, span);
+			limit = new TypedExpression(TLocal(new TypedLocal("$compare-limit")), TInt, span);
 		var loop = [
 			TIf(new TypedExpression(TNot(new TypedExpression(TEqual(leftCode, rightCode), TBool, span)), TBool, span),
 				orderStatements(leftCode, rightCode, span), [], span),
-			TAssign("$compare-index", new TypedExpression(TAdd(index, int(1)), TInt, span), span)
+			TAssign(new TypedLocal("$compare-index"), new TypedExpression(TAdd(index, int(1)), TInt, span), span)
 		];
 		var statements:Array<TypedStatement> = [
-			TVar("$compare-limit", shorter, span),
-			TVar("$compare-index", int(0), span),
+			TVar(new TypedLocal("$compare-limit"), shorter, span),
+			TVar(new TypedLocal("$compare-index"), int(0), span),
 			TWhile(new TypedExpression(TLess(index, limit), TBool, span), loop, span)
 		];
 		for (statement in orderStatements(leftLength, rightLength, span))

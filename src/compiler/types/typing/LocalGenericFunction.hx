@@ -12,6 +12,7 @@ import compiler.types.Monomorphs;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 
 /** A lexical generic signature and the closure variants owned by its declaration. */
@@ -27,10 +28,10 @@ class LocalGenericFunction {
 	final physicalResult:CompilerType;
 	final variants:Map<String, Int> = [];
 	final initializers:Array<TypedStatement> = [];
-	var familyBinding:String;
+	var familyBinding:TypedLocal;
 	var compileVariant:(Map<String, CompilerType>, CompilerType, String) -> TypedExpression;
 
-	public function initialize(binding:String, closure:TypedExpression,
+	public function initialize(binding:TypedLocal, closure:TypedExpression,
 			@:escaping compileVariant:(Map<String, CompilerType>, CompilerType,
 		String) -> TypedExpression):Array<TypedStatement> {
 		this.familyBinding = binding;
@@ -57,7 +58,7 @@ class LocalGenericFunction {
 			return session.representation.boundaryCast(callee(session, family, substitutions), type);
 		var span = family.span,
 			context = session.currentContext,
-			name = "$local-generic-value:" + session.counters.nextFunctionAdapter(context.name),
+			name = new TypedLocal("$local-generic-value:" + session.counters.nextFunctionAdapter(context.name)),
 			statements:Array<TypedStatement> = [];
 		session.monomorphs.whenKnown(type, () -> session.withLexicalContext(context, () -> {
 			var target = session.monomorphs.settled(type),

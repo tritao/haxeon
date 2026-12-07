@@ -42,6 +42,7 @@ import compiler.types.analysis.AbstractConstructorNormalizer;
 import compiler.types.TypedAst.TypeTestKind;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedExpressionKind;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypeRelations;
 import compiler.types.DeclarationIndex;
@@ -393,7 +394,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				span), fields[index].name, span)
 		];
 		var made = bodyTyper.typeExpression(New(typeName, passed, span), inner, receiver.type);
-		return new TypedExpression(TBlockExpression([TVar(heldBinding.id, receiver, span)], made), made.type, span);
+		return new TypedExpression(TBlockExpression([TVar(heldBinding.local, receiver, span)], made), made.type, span);
 	}
 
 	/**
@@ -538,7 +539,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				case TVoid: Expression(call, span);
 				default: Return(call, span);
 			}], LambdaName.declared(DeclaredLambda.Bound, name, span.start), span), inner, expected);
-		return new TypedExpression(TBlockExpression([TVar(heldBinding.id, value, span)], bound), bound.type,
+		return new TypedExpression(TBlockExpression([TVar(heldBinding.local, value, span)], bound), bound.type,
 			span);
 	}
 
@@ -3010,7 +3011,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			var temporary = new TemporaryLocal(name + span.start),
 				binding = inner.define(temporary.name, value.type, span, true, null, false, null, null, temporary);
 			bodyTyper.bindCell(binding, value.type);
-			statements.push(TVar(binding.id, value, span));
+			statements.push(TVar(binding.local, value, span));
 			return TemporaryVariable(temporary, span);
 		}
 		var decode = hold("__haxeon_wire_decode",
@@ -3054,7 +3055,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 							TFunction([TBytes], keyed, []), span),
 						binding = inner.define(decoder.name, value.type, span, true, null, false, null, null, decoder);
 					bodyTyper.bindCell(binding, value.type);
-					statements.push(TVar(binding.id, value, span));
+					statements.push(TVar(binding.local, value, span));
 					constructorArguments.push(bodyTyper.typeExpression(AnnotatedExpression(PrivateAccess,
 						Call(StdlibNames.WIRE_FAILURE_DECODING, [TemporaryVariable(decoder, span)], span), span),
 						inner));
@@ -3371,10 +3372,10 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		}
 		var contextName = session.currentContext.name,
 			id = session.counters.nextBuiltinTemporary(contextName);
-		var receiverName = '$' + 'substr-receiver:$contextName:$id',
-			positionName = '$' + 'substr-position:$contextName:$id',
-			lengthName = '$' + 'substr-length:$contextName:$id',
-			startName = '$' + 'substr-start:$contextName:$id',
+		var receiverName = new TypedLocal('$' + 'substr-receiver:$contextName:$id'),
+			positionName = new TypedLocal('$' + 'substr-position:$contextName:$id'),
+			lengthName = new TypedLocal('$' + 'substr-length:$contextName:$id'),
+			startName = new TypedLocal('$' + 'substr-start:$contextName:$id'),
 			receiverLocal = new TypedExpression(TLocal(receiverName), TString, span),
 			positionLocal = new TypedExpression(TLocal(positionName), TInt, span),
 			lengthLocal = new TypedExpression(TLocal(lengthName), TInt, span),
@@ -3635,7 +3636,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			id = session.counters.nextBuiltinTemporary(context),
 			statements:Array<compiler.types.TypedAst.TypedStatement> = [];
 		function bind(value:TypedExpression, position:String):TypedExpression {
-			var name = '$' + 'builtin-$position:$context:$id';
+			var name = new TypedLocal('$' + 'builtin-$position:$context:$id');
 			statements.push(TVar(name, value, call.span));
 			return new TypedExpression(TLocal(name), value.type, call.span);
 		}
@@ -3685,19 +3686,23 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			context = session.currentContext.name,
 			id = session.counters.nextBuiltinTemporary(context),
 			prefix = '$' + 'array-resize:$context:$id',
-			array = new TypedExpression(TLocal(prefix + ":array"), call.receiver.type, call.span),
-			size = new TypedExpression(TLocal(prefix + ":length"), TInt, call.span),
-			filler = new TypedExpression(TLocal(prefix + ":fill"), value.type, call.span),
-			index = new TypedExpression(TLocal(prefix + ":index"), TInt, call.span);
+			arrayLocal = new TypedLocal(prefix + ":array"),
+			sizeLocal = new TypedLocal(prefix + ":length"),
+			fillerLocal = new TypedLocal(prefix + ":fill"),
+			indexLocal = new TypedLocal(prefix + ":index"),
+			array = new TypedExpression(TLocal(arrayLocal), call.receiver.type, call.span),
+			size = new TypedExpression(TLocal(sizeLocal), TInt, call.span),
+			filler = new TypedExpression(TLocal(fillerLocal), value.type, call.span),
+			index = new TypedExpression(TLocal(indexLocal), TInt, call.span);
 		return new TypedExpression(TBlockExpression([
-			TVar(prefix + ":array", call.receiver, call.span),
-			TVar(prefix + ":length", length, call.span),
-			TVar(prefix + ":fill", value, call.span),
-			TVar(prefix + ":index", new TypedExpression(TArrayLength(array), TInt, call.span), call.span),
+			TVar(arrayLocal, call.receiver, call.span),
+			TVar(sizeLocal, length, call.span),
+			TVar(fillerLocal, value, call.span),
+			TVar(indexLocal, new TypedExpression(TArrayLength(array), TInt, call.span), call.span),
 			TExpression(new TypedExpression(TCollectionCall(array, "resize", [size]), TVoid, call.span), call.span),
 			TWhile(new TypedExpression(TLess(index, size), TBool, call.span), [
 				TIndexAssign(array, index, filler, call.span),
-				TIncrement(prefix + ":index", TInt, 1, call.span)
+				TIncrement(indexLocal, TInt, 1, call.span)
 			], call.span)
 		], new TypedExpression(TVoidLiteral, TVoid, call.span)), TVoid, call.span);
 	}
@@ -3707,11 +3712,13 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		var context = session.currentContext.name,
 			id = session.counters.nextBuiltinTemporary(context),
 			prefix = '$' + 'array-truncate:$context:$id',
-			array = new TypedExpression(TLocal(prefix + ":array"), call.receiver.type, call.span),
-			size = new TypedExpression(TLocal(prefix + ":length"), TInt, call.span);
+			arrayLocal = new TypedLocal(prefix + ":array"),
+			sizeLocal = new TypedLocal(prefix + ":length"),
+			array = new TypedExpression(TLocal(arrayLocal), call.receiver.type, call.span),
+			size = new TypedExpression(TLocal(sizeLocal), TInt, call.span);
 		return new TypedExpression(TBlockExpression([
-			TVar(prefix + ":array", call.receiver, call.span),
-			TVar(prefix + ":length", call.arguments[0], call.span),
+			TVar(arrayLocal, call.receiver, call.span),
+			TVar(sizeLocal, call.arguments[0], call.span),
 			TIf(new TypedExpression(TLess(size, new TypedExpression(TArrayLength(array), TInt, call.span)), TBool,
 				call.span), [
 					TExpression(new TypedExpression(TCollectionCall(array, "resize", [size]), TVoid, call.span),
@@ -3855,10 +3862,10 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		var context = session.currentContext.name;
 		var id = session.counters.nextFunctionAdapter(context);
 		var prefix = "$array-exists:" + context + ":" + id;
-		var arrayName = prefix + ":array",
-			predicateName = prefix + ":predicate",
-			indexName = prefix + ":index",
-			resultName = prefix + ":result";
+		var arrayName = new TypedLocal(prefix + ":array"),
+			predicateName = new TypedLocal(prefix + ":predicate"),
+			indexName = new TypedLocal(prefix + ":index"),
+			resultName = new TypedLocal(prefix + ":result");
 		var array = new TypedExpression(TLocal(arrayName), receiver.type, span);
 		var index = new TypedExpression(TLocal(indexName), TInt, span);
 		var call = new TypedExpression(TClosureCall(new TypedExpression(TLocal(predicateName), predicateType, span),
@@ -3985,7 +3992,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			default: return iterable;
 		};
 		var binding = switch iterable.expression {
-			case TLocal(identity): scope.typedBinding(identity);
+			case TLocal(local): scope.typedBinding(local.text);
 			default: null;
 		};
 		return binding != null && binding.iterationParameter ? new TypedExpression(TCollectionCall(iterable,
@@ -4482,7 +4489,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			case TNullable(_): element;
 			default: TNullable(element);
 		};
-		var id = '$' + 'array-take:${session.currentContext.arrayTakeTemporary++}',
+		var id = new TypedLocal('$' + 'array-take:${session.currentContext.arrayTakeTemporary++}'),
 			array = new TypedExpression(TLocal(id), receiver.type, span),
 			empty = new TypedExpression(TEqual(new TypedExpression(TArrayLength(array), TInt, span),
 				new TypedExpression(TIntLiteral(0), TInt, span)), TBool,
@@ -4549,7 +4556,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		if (name != StdlibNames.STD_DOWNCAST)
 			return test(value, name == StdlibNames.STD_IS_EXACT_TYPE);
 		// `value` is evaluated once: test the held copy, then cast it or yield null.
-		var held = '$' + 'downcast:${span.start}',
+		var held = new TypedLocal('$' + 'downcast:${span.start}'),
 			heldValue = new TypedExpression(TLocal(held), TDynamic, span),
 			result = TNullable(castType);
 		return new TypedExpression(TBlockExpression([TVar(held, value, span)],

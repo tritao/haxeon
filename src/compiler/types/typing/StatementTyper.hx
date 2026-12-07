@@ -35,6 +35,7 @@ import compiler.types.analysis.Scope.LocalFunction;
 import compiler.types.TypedAst.TypedCatch;
 import compiler.types.TypedAst.TypedCatchSubject;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedAst.TypedSwitchCase;
 import compiler.types.TypedAst.TypedSwitchCoverageCase;
@@ -201,7 +202,8 @@ class StatementTyper {
 		var closure = closureTyper.typeLambda(arguments, body, identity, lambdaSpan, scope, local.semantic, false,
 			context, local);
 		var declarationScope = scope.captureSnapshot(span);
-		return local.initialize(binding.id, closure, (substitutions, type, key) -> session.withLexicalContext(context,
+		return local.initialize(binding.local, closure,
+			(substitutions, type, key) -> session.withLexicalContext(context,
 			() -> closureTyper.typeLambda(arguments, body, LambdaName.specialization(identity, key), lambdaSpan,
 			declarationScope, type, false, context, null, substitutions)));
 	}
@@ -280,7 +282,7 @@ class StatementTyper {
 		if (declared == null)
 			compiler.types.Monomorphs.nameLocal(declaredType != null ? declaredType : value.type, name, span);
 		if (recursiveCell != null && predeclared != null)
-			return [TDeclare(predeclared.id, declaredType, span), TAssign(predeclared.id, value, span)];
+			return [TDeclare(predeclared.local, declaredType, span), TAssign(predeclared.local, value, span)];
 		else if (TypeRelations.equals(value.type, TNull))
 			fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Null requires an explicit nullable type for local "$name"',
 				span);
@@ -303,7 +305,7 @@ class StatementTyper {
 		if (constructor >= 0 && !context.assignedDeclarations.exists(binding.declaration))
 			binding.knownConstructor = constructor;
 		bodyTyper.bindCell(binding, value.type);
-		return [TVar(binding.id, value, span)];
+		return [TVar(binding.local, value, span)];
 	}
 
 	/**
@@ -328,7 +330,7 @@ class StatementTyper {
 				registerDeclaredType(declaredType);
 				var binding = scope.define(name, declaredType, span, false);
 				bodyTyper.bindCell(binding, declaredType);
-				[TDeclare(binding.id, declaredType, span)];
+				[TDeclare(binding.local, declaredType, span)];
 			case VarDeclaration(name, declared, initializer, span):
 				typeLocalDeclaration(name, declared, initializer, span, scope, statements, statementIndex);
 			case TemporaryDeclaration(local, declared, initializer, span):
@@ -493,7 +495,7 @@ class StatementTyper {
 				fail(DiagnosticCode.MUTABLE_CAPTURE, 'Captured variable "$name" requires mutable capture cells', span);
 			return TCapturedIncrement(name, current, delta, span);
 		}
-		return TIncrement(binding.id, current, delta, span);
+		return TIncrement(binding.local, current, delta, span);
 	}
 
 	/**
@@ -667,7 +669,7 @@ class StatementTyper {
 						span);
 				statement = TCapturedAssign(name, value, span);
 			} else
-				statement = TAssign(binding.id, value, span);
+				statement = TAssign(binding.local, value, span);
 			scope.markAssignedBinding(binding);
 			scope.setMapKeySourceOf(binding, value.mapKeySource);
 			scope.invalidateExpressionsForBinding(binding);
@@ -1186,7 +1188,7 @@ class StatementTyper {
 			if (map == null)
 				map = FlowAnalysis.mapKeySource(originalIterable, scope);
 			if (map != null) {
-				var key = new TypedExpression(TLocal(keyBinding.id), element, span),
+				var key = new TypedExpression(TLocal(keyBinding.local), element, span),
 					entryPath = FlowAnalysis.mapEntryPath(map, key);
 				if (entryPath != null)
 					switch map.type {
@@ -1211,13 +1213,13 @@ class StatementTyper {
 		context.loopDepth--;
 		var valueId:Null<String> = valueBinding == null ? null : valueBinding.id;
 		if (IterationProtocol.structuralIterator(typedIterable.type)) {
-			var held = "$for-iterator:" + span.start;
+			var held = new TypedLocal("$for-iterator:" + span.start);
 			var receiver = new TypedExpression(TLocal(held), typedIterable.type, span);
 			var hasNext = IterationProtocol.call(session, receiver, "hasNext");
 			var next = IterationProtocol.call(session, receiver, "next");
 			return TIf(new TypedExpression(TBoolLiteral(true), TBool, span), [
 				TVar(held, typedIterable, span),
-				TWhile(hasNext, [TVar(keyBinding.id, next, span)].concat(typedBody), span)
+				TWhile(hasNext, [TVar(keyBinding.local, next, span)].concat(typedBody), span)
 			], [], span);
 		}
 		if (walk != null)

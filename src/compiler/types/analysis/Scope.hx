@@ -9,6 +9,7 @@ import compiler.syntax.Ast.TemporaryLocal;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedLocal;
 import haxe.ds.ObjectMap;
 
 /** Resolved local binding identity and its declared semantic type. */
@@ -44,6 +45,10 @@ typedef LocalBinding = {
 
 	final declared:CompilerType;
 	final id:String;
+
+	/** The local the typed tree names this binding by. */
+	final local:TypedLocal;
+
 	final receiver:Bool;
 	final localFunction:Null<LocalFunction>;
 	var scoped:Bool;
@@ -235,7 +240,7 @@ class Scope {
 	 * in the lambda this scope is in.
 	 */
 	public function typedBinding(identity:String):Null<LocalBinding> {
-		// The receiver is read as `TLocal("this")`.
+		// The receiver is read as `TLocal(new TypedLocal("this"))`.
 		if (identity == "this")
 			return root.receiver;
 		var found = resolveById(identity);
@@ -397,11 +402,13 @@ class Scope {
 	public function define(name:String, type:CompilerType, span:SourceSpan, initialized:Bool = true, ?bindingId:String,
 			receiver:Bool = false,
 			?localFunction:LocalFunction, ?declaration:String, ?temporary:TemporaryLocal):LocalBinding {
+		var id = bindingId == null ? '$' + 'l${allocateLocalId()}:$name' : bindingId;
 		var value:LocalBinding = {
 			source: name,
 			declaration: declaration == null ? BindingWalker.key(name, span) : declaration,
 			declared: type,
-			id: bindingId == null ? '$' + 'l${allocateLocalId()}:$name' : bindingId,
+			id: id,
+			local: new TypedLocal(id),
 			receiver: receiver,
 			localFunction: localFunction,
 			scoped: false,

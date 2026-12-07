@@ -84,8 +84,8 @@ class StringConversion {
 				binding = inner.define(temporary.name, held.type, span, true, null, false, null, null, temporary);
 			bodyTyper.bindCell(binding, held.type);
 			return {
-				statement: TVar(binding.id, held, span),
-				local: new TypedExpression(TLocal(binding.id), held.type, span),
+				statement: TVar(binding.local, held, span),
+				local: new TypedExpression(TLocal(binding.local), held.type, span),
 				temporary: temporary
 			};
 		}

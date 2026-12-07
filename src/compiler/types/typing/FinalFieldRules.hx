@@ -42,7 +42,7 @@ class FinalFieldRules {
 		if (owner == null)
 			return;
 		var viaThis = switch object.expression {
-			case TLocal("this"): true;
+			case TLocal(local) if (local.text == "this"): true;
 			default: false;
 		};
 		if (viaThis && session.currentContext.sourceFunctionName == owner + ".new")

@@ -28,6 +28,7 @@ import compiler.types.typing.ValueEqualityGenerator;
 import compiler.types.analysis.ControlFlow;
 import compiler.types.TypedAst.TypeTestKind;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.ValueCopyLayout;
 import compiler.types.TypedAst.TypedProgram;
 import compiler.types.TypedAst.TypedFunction;
@@ -527,7 +528,8 @@ class IrGenerator {
 					lowerCleanupRegion(body, statements.slice(statementIndex + 1), span, scopedDisposal == true,
 						builder, localTypes, scopeEnd);
 					return;
-				case TDeclare(name, type, span):
+				case TDeclare(local, type, span):
+					var name = local.text;
 					localTypes.set(name, lowerType(type));
 					builder.debugLocal(name, span, scopeEnd);
 					var cellType = localTypes.get("__cell:" + name);
@@ -536,7 +538,8 @@ class IrGenerator {
 							case Obj(cellClass): builder.store("$cell:" + name, builder.newObject(cellClass));
 							default: throw new InternalError("Invalid exception cell type");
 						}
-				case TVar(name, initializer, span):
+				case TVar(local, initializer, span):
+					var name = local.text;
 					builder.debugLocal(name, span, scopeEnd);
 					var arrayPlace = switch initializer.expression {
 						case TCall("$value.place", [inner]): arrayValuePlace(inner);
@@ -565,14 +568,16 @@ class IrGenerator {
 						initializeLocal(name, builder.call(getter, [receiver], lowerType(initializer.type)), builder,
 							localTypes);
 						scratch.localOptionalPlaces.set(name, {
-							owner: new TypedExpression(TLocal(owner.name), place.owner.type, place.owner.span),
+							owner: new TypedExpression(TLocal(new TypedLocal(owner.name)), place.owner.type,
+								place.owner.span),
 							field: place.field,
 							path: place.path,
 							checkedDepth: place.path.length + 1
 						});
 					}
-				case TAssign(name, value, _):
-					var loweredValue = lowerExpression(value, builder, localTypes),
+				case TAssign(local, value, _):
+					var name = local.text,
+						loweredValue = lowerExpression(value, builder, localTypes),
 						cellClass = scratch.cells.get(name);
 					if (!builder.isTerminated())
 						if (cellClass == null)
@@ -659,7 +664,8 @@ class IrGenerator {
 								default:
 									builder.store(rootObjectName, builder.load(rootName, rootType));
 							}
-							var replacement = new TypedExpression(TLocal(rootObjectName), rootCompilerType,
+							var replacement = new TypedExpression(TLocal(new TypedLocal(rootObjectName)),
+								rootCompilerType,
 								arrayPlace.root.span),
 								target = replaceArrayValueRoot(object, arrayPlace, replacement),
 								receiver = lowerExpression(target, builder, localTypes),
@@ -892,16 +898,17 @@ class IrGenerator {
 					if (builder.isTerminated())
 						break;
 					builder.jump(loop.continueBlock);
-				case TIncrement(name, valueType, delta, _) if (scratch.cells.exists(name)):
-					var cell = builder.load('$' + 'cell:$name', Obj(scratch.cells.get(name) ?? "")),
+				case TIncrement(local, valueType, delta, _) if (scratch.cells.exists(local.text)):
+					var name = local.text,
+						cell = builder.load('$' + 'cell:$name', Obj(scratch.cells.get(name) ?? "")),
 						value = builder.fieldGet(cell, "value", lowerType(valueType)),
 						one = (switch (valueType) {
 							case TInt: true;
 							default: false;
 						}) ? builder.constInt(1) : builder.constFloat(1.0);
 					builder.fieldSet(cell, "value", delta > 0 ? builder.add(value, one) : builder.sub(value, one));
-				case TIncrement(name, _, delta, _):
-					var type = localType(localTypes, name, "Missing increment local");
+				case TIncrement(local, _, delta, _):
+					var name = local.text, type = localType(localTypes, name, "Missing increment local");
 					var one = (switch (type) {
 						case I32: true;
 						default: false;
@@ -1929,18 +1936,19 @@ class IrGenerator {
 	/** Find a field place inside a nullable value field without materializing an independent value copy. */
 	function optionalFieldPlace(expression:TypedExpression):Null<OptionalFieldPlace> {
 		return switch expression.expression {
-			case TLocal(name) if (scratch.localOptionalPlaces.exists(name)): scratch.localOptionalPlaces.get(name);
-			case TLocal(name) if (scratch.cells.exists(name) && expression.storageType != null
+			case TLocal(local) if (scratch.localOptionalPlaces.exists(local.text))
+				: scratch.localOptionalPlaces.get(local.text);
+			case TLocal(local) if (scratch.cells.exists(local.text) && expression.storageType != null
 				&& isNullableValueType(expression.storageType)):
-				optionalCellPlace(name, scratch.cells.get(name) ?? "", false, expression.span);
+				optionalCellPlace(local.text, scratch.cells.get(local.text) ?? "", false, expression.span);
 			case TCaptured(name) if (scratch.cellCaptures.exists(name) && expression.storageType != null
 				&& isNullableValueType(expression.storageType)):
 				optionalCellPlace(name, captureCell(name), true, expression.span);
 			case TCall("$value.place", [inner]): optionalFieldPlace(inner);
 			case TCast(inner), TAbiCast(inner):
 				switch inner.expression {
-					case TLocal(name) if (scratch.cells.exists(name) && isNullableValueType(inner.type)):
-						optionalCellPlace(name, scratch.cells.get(name) ?? "", false, inner.span);
+					case TLocal(local) if (scratch.cells.exists(local.text) && isNullableValueType(inner.type)):
+						optionalCellPlace(local.text, scratch.cells.get(local.text) ?? "", false, inner.span);
 					case TCaptured(name) if (scratch.cellCaptures.exists(name) && isNullableValueType(inner.type)):
 						optionalCellPlace(name, captureCell(name), true, inner.span);
 					case TField(owner, field) if (isNullableValueType(inner.type)):
@@ -2060,7 +2068,7 @@ class IrGenerator {
 		}
 		localTypes.set(rootName, root.type);
 		builder.store(rootName, root);
-		var replacement = new TypedExpression(TLocal(rootName), valueType, place.root.span);
+		var replacement = new TypedExpression(TLocal(new TypedLocal(rootName)), valueType, place.root.span);
 		return lowerExpression(replaceArrayValueRoot(expression, place, replacement), builder, localTypes);
 	}
 
@@ -2074,7 +2082,7 @@ class IrGenerator {
 
 	function optionalCellPlace(name:String, cellClass:String, captured:Bool,
 			span:compiler.core.Source.SourceSpan):OptionalFieldPlace {
-		var marker = new TypedExpression(TLocal(name), TDynamic, span),
+		var marker = new TypedExpression(TLocal(new TypedLocal(name)), TDynamic, span),
 			owner = new TypedExpression(TCall(captured ? "$optional-cell-captured" : "$optional-cell-local", [marker]),
 				TInstance(NominalKind.Class, DeclarationId.of(cellClass), []), span);
 		return {owner: owner, field: "value", path: []};
@@ -2617,11 +2625,12 @@ class IrGenerator {
 				builder.intrinsic(compiler.ir.model.Ir.IrIntrinsic.EnumDynamicView(lowerType(enumType)),
 					[lowerExpression(array, builder, localTypes)],
 					lowerType(expression.type));
-			case TLocal(name) if (!scratch.cells.exists(name)):
-				var type = localType(localTypes, name, "Missing typed local");
+			case TLocal(local) if (!scratch.cells.exists(local.text)):
+				var name = local.text, type = localType(localTypes, name, "Missing typed local");
 				abiBoundaryCast(builder, builder.load(name, type), lowerType(expression.type));
-			case TLocal(name):
-				var cell = builder.load('$' + 'cell:$name', Obj(scratch.cells.get(name) ?? ""));
+			case TLocal(local):
+				var name = local.text,
+					cell = builder.load('$' + 'cell:$name', Obj(scratch.cells.get(name) ?? ""));
 				abiBoundaryCast(builder,
 					builder.fieldGet(cell, "value",
 					lowerType(expression.storageType == null ? expression.type : expression.storageType)),
@@ -2819,13 +2828,13 @@ class IrGenerator {
 				builder.spanGet(operands[0], operands[1], lowerType(expression.type), width, isSigned);
 			case TCall("$optional-cell-local", [marker]):
 				var name = switch marker.expression {
-					case TLocal(value): value;
+					case TLocal(value): value.text;
 					default: throw new InternalError("Invalid local cell place");
 				}, type = lowerType(expression.type);
 				builder.load('$' + 'cell:$name', type);
 			case TCall("$optional-cell-captured", [marker]):
 				var name = switch marker.expression {
-					case TLocal(value): value;
+					case TLocal(value): value.text;
 					default: throw new InternalError("Invalid captured cell place");
 				}, owner = environmentType(localTypes, "Captured cell", name);
 				builder.fieldGet(builder.load("this", owner), name, lowerType(expression.type));
@@ -3796,7 +3805,8 @@ class IrGenerator {
 					builder.restoreSource(previous);
 					localTypes.set(rootName, rootType);
 					builder.store(rootName, root);
-					var replacement = new TypedExpression(TLocal(rootName), arrayPlace.root.type, arrayPlace.root.span),
+					var replacement = new TypedExpression(TLocal(new TypedLocal(rootName)), arrayPlace.root.type,
+						arrayPlace.root.span),
 						receiver = lowerExpression(replaceArrayValueRoot(object, arrayPlace, replacement), builder,
 							localTypes);
 					localTypes.set(receiverName, receiver.type);
@@ -3850,14 +3860,16 @@ class IrGenerator {
 			case TIndex(array, index):
 				var operands = lowerOperands([array, index], builder, localTypes);
 				elementGet(builder, operands[0], operands[1], lowerType(expression.type));
-			case TPostfixLocal(name, delta) if (!scratch.cells.exists(name)):
-				var type = lowerType(expression.type),
+			case TPostfixLocal(local, delta) if (!scratch.cells.exists(local.text)):
+				var name = local.text,
+					type = lowerType(expression.type),
 					oldValue = builder.load(name, type),
 					one = incrementOne(expression.type, builder);
 				builder.store(name, stepped(expression.type, oldValue, one, delta, builder));
 				oldValue;
-			case TPostfixLocal(name, delta):
-				var cell = builder.load('$' + 'cell:$name', Obj(scratch.cells.get(name) ?? "")),
+			case TPostfixLocal(local, delta):
+				var name = local.text,
+					cell = builder.load('$' + 'cell:$name', Obj(scratch.cells.get(name) ?? "")),
 					oldValue = builder.fieldGet(cell, "value", lowerType(expression.type)),
 					one = incrementOne(expression.type, builder);
 				builder.fieldSet(cell, "value", stepped(expression.type, oldValue, one, delta, builder));
@@ -5096,7 +5108,8 @@ class IrGenerator {
 	function lowerOwnerReceiver(expression:TypedExpression, builder:IrLocalsBuilder,
 			localTypes:Map<String, IrType>):IrValue
 		return switch expression.expression {
-			case TLocal("this") if (isErasedGenericOwner(expression.type) && localTypes.exists("this")):
+			case TLocal(local) if (local.text == "this" && isErasedGenericOwner(expression.type)
+				&& localTypes.exists("this")):
 				builder.load("this", localTypes.get("this"));
 			default: lowerExpression(expression, builder, localTypes);
 		};
@@ -5210,7 +5223,7 @@ class IrGenerator {
 
 	function isCurrentObject(expression:TypedExpression):Bool
 		return switch expression.expression {
-			case TLocal("this"): true;
+			case TLocal(local) if (local.text == "this"): true;
 			case TCast(inner), TAbiCast(inner): isCurrentObject(inner);
 			default: false;
 		};

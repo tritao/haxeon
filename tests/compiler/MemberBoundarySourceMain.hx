@@ -91,7 +91,7 @@ class MemberBoundarySourceMain {
 		for (statement in statements)
 			switch statement {
 				// A local is named after its binding (`$l1:read`).
-				case TVar(local, value, _) if (local == name || StringTools.endsWith(local, ":" + name)):
+				case TVar(local, value, _) if (local.text == name || StringTools.endsWith(local.text, ":" + name)):
 					return sourceOf(value);
 				default:
 			}

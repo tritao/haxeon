@@ -17,6 +17,7 @@ import compiler.types.IterationProtocol;
 import compiler.types.TypedAst.TypedCapture;
 import compiler.types.TypedAst.TypeTestKind;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.typing.NullSafety.NullSafetyUse;
 import compiler.core.StdlibNames;
@@ -103,7 +104,7 @@ class ConversionResolver {
 			default: value.type;
 		};
 		var span = value.span,
-			id = '$' + 'nullable-default-value:${session.currentContext.nullableDefaultTemporary++}',
+			id = new TypedLocal('$' + 'nullable-default-value:${session.currentContext.nullableDefaultTemporary++}'),
 			local = new TypedExpression(TLocal(id), value.type, span),
 			nilValue = new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), value.type,
 				span),
@@ -234,7 +235,8 @@ class ConversionResolver {
 				};
 				if (interfaceType != null && session.relations.satisfiesConstraint(element, interfaceType)) {
 					var span = value.span,
-						id = '$' + 'enum-interface-value:${session.currentContext.enumInterfaceTemporary++}',
+						id = new TypedLocal('$'
+							+ 'enum-interface-value:${session.currentContext.enumInterfaceTemporary++}'),
 						local = new TypedExpression(TLocal(id), value.type, span),
 						nilValue = new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)),
 							value.type, span),
@@ -274,7 +276,8 @@ class ConversionResolver {
 				case AbstractCast: true;
 				default: false;
 			})): var span = value.span,
-				id = '$' + 'nullable-abstract-value:${session.currentContext.nullableAbstractTemporary++}',
+				id =
+				new TypedLocal('$' + 'nullable-abstract-value:${session.currentContext.nullableAbstractTemporary++}'),
 				local = new TypedExpression(TLocal(id), value.type, span),
 				nilValue = new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)),
 				value.type, span),
@@ -479,7 +482,7 @@ class ConversionResolver {
 
 	/** The body of the helper converting a `Dynamic` value (the argument `source`) into `target`, with the helper's own `span`. */
 	public function dynamicStructureBody(target:CompilerType, span:SourceSpan):Array<TypedStatement> {
-		var source = new TypedExpression(TLocal("source"), TDynamic, span);
+		var source = new TypedExpression(TLocal(new TypedLocal("source")), TDynamic, span);
 		var statements:Array<TypedStatement> = [];
 		var isNull = new TypedExpression(TEqual(source,
 			coerce(new TypedExpression(TNullLiteral, TNull, span), TDynamic, "null comparison")), TBool, span);
@@ -507,7 +510,7 @@ class ConversionResolver {
 						statements.push(TIf(new TypedExpression(TNot(present), TBool, span),
 							[TThrow(coerce(message, TDynamic, "conversion error"), span)], [], span));
 					}
-					var fieldLocal = "$field:" + field.name;
+					var fieldLocal = new TypedLocal("$field:" + field.name);
 					statements.push(TVar(fieldLocal,
 						new TypedExpression(TCall(StdlibNames.DYNAMIC_ACCESS_FIELD, [source, key]), TDynamic, span),
 						span));
@@ -537,11 +540,14 @@ class ConversionResolver {
 				statements.push(TIf(new TypedExpression(TNot(matches), TBool, span),
 					[TThrow(coerce(message, TDynamic, "conversion error"), span)], [],
 					span));
-				var array = new TypedExpression(TLocal("items"), TArray(TDynamic), span);
-				var copied = new TypedExpression(TLocal("copied"), target, span);
-				statements.push(TVar("items", new TypedExpression(TCast(source), TArray(TDynamic), span), span));
-				statements.push(TVar("copied", new TypedExpression(TArrayLiteral([]), target, span), span));
-				var item = dynamicStructure(new TypedExpression(TLocal("item"), TDynamic, span), element);
+				var array = new TypedExpression(TLocal(new TypedLocal("items")), TArray(TDynamic), span);
+				var copied = new TypedExpression(TLocal(new TypedLocal("copied")), target, span);
+				statements.push(TVar(new TypedLocal("items"),
+					new TypedExpression(TCast(source), TArray(TDynamic), span), span));
+				statements.push(TVar(new TypedLocal("copied"), new TypedExpression(TArrayLiteral([]), target, span),
+					span));
+				var item = dynamicStructure(new TypedExpression(TLocal(new TypedLocal("item")), TDynamic, span),
+					element);
 				statements.push(TForIn("item", null, array,
 					[TExpression(new TypedExpression(TArrayPush(copied, item), TInt, span), span)], span));
 				result = copied;
@@ -586,7 +592,7 @@ class ConversionResolver {
 		};
 		var span = value.span, context = session.currentContext.name;
 		var id = session.counters.nextFunctionAdapter(context);
-		var localName = "$iteration-source:" + context + ":" + id;
+		var localName = new TypedLocal("$iteration-source:" + context + ":" + id);
 		var local = new TypedExpression(TLocal(localName), value.type, span);
 		var output:Array<compiler.types.TypedAst.TypedObjectField> = [];
 		for (field in fields) {
@@ -595,7 +601,7 @@ class ConversionResolver {
 			var captures:Array<TypedCapture> = [
 				{
 					field: "source",
-					bindingId: localName,
+					bindingId: localName.text,
 					type: value.type,
 					storageType: value.type,
 					source: CaptureExpression(local)
@@ -705,7 +711,7 @@ class ConversionResolver {
 			// a non-null wrapper which would call a missing function later.
 			var contextName = session.currentContext.name,
 				adapterId = session.counters.peekFunctionAdapter(contextName),
-				localName = '$' + 'nullable-function-adapter:$contextName:$adapterId',
+				localName = new TypedLocal('$' + 'nullable-function-adapter:$contextName:$adapterId'),
 				local = new TypedExpression(TLocal(localName), value.type, span),
 				sourceType = TFunction(sourceSignature.arguments, sourceSignature.result, []),
 				nonNull = new TypedExpression(TCast(local), sourceType, span),
@@ -747,7 +753,8 @@ class ConversionResolver {
 			callable = new TypedExpression(TCaptured(captureName), value.type, span, false, null, value.type),
 			callArguments = [
 				for (index in 0...arguments.length)
-					adaptFunctionValue(new TypedExpression(TLocal(arguments[index].name), arguments[index].type,
+					adaptFunctionValue(new TypedExpression(TLocal(new TypedLocal(arguments[index].name)),
+					arguments[index].type,
 					span), sourceArguments[index], span)
 			],
 			call = new TypedExpression(TClosureCall(callable, callArguments), sourceResult, span),
@@ -852,7 +859,7 @@ class ConversionResolver {
 				'Converting the recursive generic enum "$name" between instantiations is not supported yet ('
 				+ SemanticSignature.display(sourceType) + ' to ' + SemanticSignature.display(targetType) + ')', span));
 		var representation = session.representation,
-			localName = '$' + 'enum-conversion:${span.start}:$enumConversionDepth',
+			localName = new TypedLocal('$' + 'enum-conversion:${span.start}:$enumConversionDepth'),
 			local = new TypedExpression(TLocal(localName), sourceType, span);
 		enumConversionDepth++;
 		var rebuilt:Null<TypedExpression> = null;

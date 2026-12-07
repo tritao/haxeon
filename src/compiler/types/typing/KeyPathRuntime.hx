@@ -11,6 +11,7 @@ import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedField;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedFunctionRole;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.typing.KeyPathTyping.KeyPathDefinition;
 
@@ -130,7 +131,7 @@ class KeyPathRuntime {
 				TIf(missing, [TStaticFieldAssign(cacheName, fieldName, created, span)], [], span),
 				TReturn(cached, span)
 			]));
-			var root = new TypedExpression(TLocal("root"), definition.root, span), value = root;
+			var root = new TypedExpression(TLocal(new TypedLocal("root")), definition.root, span), value = root;
 			for (entry in definition.fields) value = field(value, entry.field.name, span);
 			result.push(fn(readName, definition, [{name: "root", type: definition.root}], definition.value,
 				[TReturn(value, span)]));
@@ -140,7 +141,7 @@ class KeyPathRuntime {
 					definition.fields[index].field.name, span);
 				var last = definition.fields[definition.fields.length - 1],
 					physical = session.representation.resolveField(target.type, last.field.name, span).physical,
-					assigned = session.representation.boundaryCast(new TypedExpression(TLocal("value"),
+					assigned = session.representation.boundaryCast(new TypedExpression(TLocal(new TypedLocal("value")),
 						definition.value, span), physical);
 				result.push(fn(writeName, definition, [
 					{name: "root", type: definition.root},

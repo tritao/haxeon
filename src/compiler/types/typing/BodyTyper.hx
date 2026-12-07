@@ -38,6 +38,8 @@ import compiler.types.analysis.ControlFlow;
 import compiler.types.analysis.Scope;
 import compiler.semantic.SemanticProgram.SemanticMethodInfo;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedLocal;
+import compiler.types.analysis.FlowAnalysis;
 import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedStatement;
@@ -618,7 +620,7 @@ class BodyTyper implements BodyTyping {
 		if (!body.isStatic && receiverOwner != null) {
 			// A generic owner's shared body takes its receiver as the erased class, as its method slot does.
 			var declaration = session.classDecls.get(requiredString(body.owner));
-			callArguments.push(new TypedExpression(TLocal("this"),
+			callArguments.push(new TypedExpression(TLocal(new TypedLocal("this")),
 				declaration != null && declaration.typeParameters.length > 0 ? TInstance(NominalKind.Class,
 				DeclarationId.of(receiverOwner), []) : session.representation.receiverType(requiredString(body.owner),
 				context.typeSubstitutions), span));
@@ -627,11 +629,12 @@ class BodyTyper implements BodyTyping {
 			var argument = fn.arguments[index], parameter = body.arguments[index];
 			if (!DefaultArguments.valueDefault(argument, parameter.type, session.relations)) {
 				arguments.push(parameter);
-				callArguments.push(new TypedExpression(TLocal(parameter.name), parameter.type, argument.span));
+				callArguments.push(new TypedExpression(TLocal(new TypedLocal(parameter.name)), parameter.type,
+					argument.span));
 				continue;
 			}
 			var boxedType = CompilerType.TNullable(parameter.type),
-				boxed = new TypedExpression(TLocal(parameter.name), boxedType, argument.span),
+				boxed = new TypedExpression(TLocal(new TypedLocal(parameter.name)), boxedType, argument.span),
 				absent = new TypedExpression(TEqual(boxed,
 					new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, argument.span)),
 					boxedType,
@@ -1996,7 +1999,8 @@ class BodyTyper implements BodyTyping {
 			}
 			// A local or capture in a cell reads as its declared type, which is what the cell holds.
 			var captured = scope.isCaptured(binding);
-			var value = new TypedExpression(captured ? TCaptured(name) : TLocal(name == "this" ? name : binding.id),
+			var value = new TypedExpression(captured
+				? TCaptured(name) : TLocal(name == "this" ? new TypedLocal(name) : binding.local),
 				type, span, false, scope.mapKeySourceOf(binding), captured
 				|| context.storage.cell(binding.id) != null ? scope.declaredTypeOf(binding) : null);
 			// An abstract's implementation reads `this` as its underlying value.
@@ -2488,9 +2492,9 @@ class BodyTyper implements BodyTyping {
 				return;
 		}
 		var reason = switch unwrappedCast(object).expression {
-			case TLocal(id),
-				TCaptured(id) if (session.closureWritableBindings(scope).indexOf(scope.typedBinding(id)) >= 0):
-				var local = sourceName(id);
+			case TLocal(_), TCaptured(_) if (session.closureWritableBindings(scope)
+				.indexOf(scope.typedBinding(FlowAnalysis.localText(unwrappedCast(object)))) >= 0):
+				var local = sourceName(FlowAnalysis.localText(unwrappedCast(object)));
 				'"$local" is assigned by a closure, so a call that may run an escaped closure clears its null check';
 			case TField(_, _):
 				var access = unwrappedCast(object), described = describeAccess(access);
@@ -2524,7 +2528,7 @@ class BodyTyper implements BodyTyping {
 
 	function describeAccess(expression:TypedExpression):Null<String> {
 		return switch expression.expression {
-			case TLocal(id), TCaptured(id): sourceName(id);
+			case TLocal(_), TCaptured(_): sourceName(FlowAnalysis.localText(expression));
 			case TField(object, field):
 				var parent = describeAccess(object);
 				parent == null ? null : parent + "." + field;
@@ -3028,7 +3032,7 @@ class BodyTyper implements BodyTyping {
 
 	function scopedSource(value:TypedExpression):Null<String> {
 		return switch value.expression {
-			case TLocal(name), TCaptured(name): this.context.scopedBindings.get(name);
+			case TLocal(_), TCaptured(_): this.context.scopedBindings.get(FlowAnalysis.localText(value));
 			case TCopy(inner, _), TNullableWrap(inner), TCast(inner), TAbiCast(inner),
 				TParameterConversion(inner, _): scopedSource(inner);
 			default: null;

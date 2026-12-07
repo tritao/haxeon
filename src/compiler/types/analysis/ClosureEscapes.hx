@@ -116,16 +116,22 @@ class ClosureEscapes {
 	static function declaredIn(items:Array<TypedStatement>, locals:Map<String, Array<TypedExpression>>):Void
 		for (item in items)
 			switch item {
-				case TVar(name, value, _), TAssign(name, value, _), TCapturedAssign(name, value, _)
-					if (core(value).expression.match(TLambda(_, _, _))):
-					var lambdas = locals.get(name);
-					if (lambdas == null)
-						locals.set(name, lambdas = []);
-					lambdas.push(core(value));
+				case TVar(local, value, _),
+					TAssign(local, value, _) if (core(value).expression.match(TLambda(_, _, _))):
+					declareLambda(local.text, value, locals);
+				case TCapturedAssign(name, value, _) if (core(value).expression.match(TLambda(_, _, _))):
+					declareLambda(name, value, locals);
 				default:
 					TypedChildren.ofStatement(item, value -> declaredWithin(value, locals),
 						nested -> declaredIn(nested, locals));
 			}
+
+	static function declareLambda(name:String, value:TypedExpression, locals:Map<String, Array<TypedExpression>>):Void {
+		var lambdas = locals.get(name);
+		if (lambdas == null)
+			locals.set(name, lambdas = []);
+		lambdas.push(core(value));
+	}
 
 	static function declaredWithin(value:TypedExpression, locals:Map<String, Array<TypedExpression>>):Void
 		TypedChildren.ofExpression(value.expression, inner -> declaredWithin(inner, locals),
@@ -202,7 +208,7 @@ class ClosureEscapes {
 		return switch statements[0] {
 			case TVar(name, initializer, _):
 				switch result.expression {
-					case TLocal(local) if (local == name): initializer;
+					case TLocal(local) if (local.text == name.text): initializer;
 					default: null;
 				}
 			default: null;
@@ -215,7 +221,8 @@ class ClosureEscapes {
 
 	function trackedName(value:TypedExpression):Null<String>
 		return switch core(value).expression {
-			case TLocal(name), TCaptured(name) if (tracked.exists(name)): name;
+			case TLocal(local) if (tracked.exists(local.text)): local.text;
+			case TCaptured(name) if (tracked.exists(name)): name;
 			default: null;
 		};
 
@@ -265,9 +272,9 @@ class ClosureEscapes {
 
 	function expression(value:TypedExpression):Void
 		switch value.expression {
-			case TLocal(name), TCaptured(name) if (tracked.exists(name)):
+			case TLocal(_), TCaptured(_) if (trackedName(value) != null):
 				if (!borrowed.exists(value))
-					keep(name, "is used as a value", value.span);
+					keep(trackedName(value), "is used as a value", value.span);
 			case TClosureCall(callee, items):
 				if (trackedName(callee) == null)
 					expression(callee);

@@ -95,7 +95,7 @@ class EnumReflection {
 			} {
 		var binding = inner.define(name, value.type, span);
 		bodyTyper.bindCell(binding, value.type);
-		var id = binding.id;
+		var id = binding.local;
 		return {statement: TVar(id, value, span), local: new TypedExpression(TLocal(id), value.type, span)};
 	}
 

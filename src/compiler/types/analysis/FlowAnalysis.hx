@@ -136,7 +136,7 @@ class FlowAnalysis {
 	/** Facts about entries of a map that calls cannot reach stay true across calls. */
 	public static function entryFactsSurviveCalls(scope:Scope, map:TypedExpression):Bool
 		return switch map.expression {
-			case TLocal(name): scope.isPrivateMap(name);
+			case TLocal(local): scope.isPrivateMap(local.text);
 			default: false;
 		};
 
@@ -243,9 +243,9 @@ class FlowAnalysis {
 		stable:Bool
 	}> {
 		return switch expression.expression {
-			case TLocal(name), TCaptured(name): switch expression.type {
+			case TLocal(_), TCaptured(_): switch expression.type {
 					case TNullable(element): {
-						localName: name,
+						localName: localText(expression),
 						path: "",
 						nonNullType: element,
 						stable: false
@@ -266,9 +266,18 @@ class FlowAnalysis {
 		};
 	}
 
+	/** The text a local or a capture is known by: a local's identity, a capture's field. */
+	public static function localText(expression:TypedExpression):String
+		return switch expression.expression {
+			case TLocal(local): local.text;
+			case TCaptured(name): name;
+			default: throw new compiler.core.InternalError("Not a local or a capture");
+		};
+
 	public static function accessPath(expression:TypedExpression):Null<String>
 		return switch expression.expression {
-			case TLocal(name), TCaptured(name): name;
+			case TLocal(local): local.text;
+			case TCaptured(name): name;
 			case TStaticField(owner, name): 'static:$owner.$name';
 			case TField(object, name):
 				var parent = accessPath(object);
@@ -286,8 +295,8 @@ class FlowAnalysis {
 
 	public static function mapKeySource(expression:TypedExpression, scope:Scope):Null<TypedExpression> {
 		return switch expression.expression {
-			case TLocal(name), TCaptured(name):
-				var binding = scope.typedBinding(name),
+			case TLocal(_), TCaptured(_):
+				var binding = scope.typedBinding(localText(expression)),
 					source = binding == null ? null : scope.mapKeySourceOf(binding);
 				source == null ? expression.mapKeySource : source;
 			case TCast(value), TAbiCast(value), TToDynamic(value),

@@ -3,6 +3,20 @@ package compiler.types;
 import compiler.core.Source.SourceSpan;
 import compiler.types.Type.CompilerType;
 
+/**
+ * A local of a typed function, as the typed tree names it where the local is declared, read or written. One object per
+ * binding: `Scope.define` makes it, and every node about that binding holds the same one. `text` is the local's identity
+ * as text, which consumers still key by until they move to the object (docs/design/INTEGER_IDENTITIES.md, "Locals in the
+ * typed tree").
+ */
+class TypedLocal {
+	public final text:String;
+
+	public function new(text:String) {
+		this.text = text;
+	}
+}
+
 /** Expression paired with its resolved semantic type and original source span. */
 class TypedExpression {
 	public final expression:TypedExpressionKind;
@@ -125,7 +139,7 @@ enum TypedExpressionKind {
 	/** Whether `value`, held as `Dynamic`, is at run time of the runtime type `target` (`RuntimeTypes`), as `kind` tests. */
 	TTypeTest(value:TypedExpression, target:CompilerType, kind:TypeTestKind);
 	/** A local; IR generation reads it through its cell when the function keeps it in one (`TypedFunction.cells`). */
-	TLocal(name:String);
+	TLocal(local:TypedLocal);
 
 	/** A capture of a lambda, through its cell when the lambda's environment holds one (`TypedFunction.cellCaptures`). */
 	TCaptured(name:String);
@@ -212,7 +226,7 @@ enum TypedExpressionKind {
 	TMethodCall(object:TypedExpression, functionName:String, arguments:Array<TypedExpression>);
 	TSuperCall(owner:String, arguments:Array<TypedExpression>);
 	TIndex(array:TypedExpression, index:TypedExpression);
-	TPostfixLocal(name:String, delta:Int);
+	TPostfixLocal(local:TypedLocal, delta:Int);
 	TPostfixCaptured(name:String, delta:Int);
 	TPostfixStaticField(owner:String, name:String, delta:Int);
 	TPostfixField(object:TypedExpression, name:String, delta:Int);
@@ -267,9 +281,9 @@ typedef TypedSwitchExpressionCase = {
 
 /** Type-checked statements with explicit storage and dispatch decisions. */
 enum TypedStatement {
-	TDeclare(name:String, type:CompilerType, span:SourceSpan);
-	TVar(name:String, initializer:TypedExpression, span:SourceSpan);
-	TAssign(name:String, value:TypedExpression, span:SourceSpan);
+	TDeclare(local:TypedLocal, type:CompilerType, span:SourceSpan);
+	TVar(local:TypedLocal, initializer:TypedExpression, span:SourceSpan);
+	TAssign(local:TypedLocal, value:TypedExpression, span:SourceSpan);
 	TCapturedAssign(name:String, value:TypedExpression, span:SourceSpan);
 	TFieldAssign(object:TypedExpression, name:String, value:TypedExpression, span:SourceSpan);
 	TStaticFieldAssign(name:String, field:String, value:TypedExpression, span:SourceSpan);
@@ -297,7 +311,7 @@ enum TypedStatement {
 	TContinue(span:SourceSpan);
 	TSwitch(expression:TypedExpression, cases:Array<TypedSwitchCase>, defaultBranch:Array<TypedStatement>,
 		hasDefault:Bool, span:SourceSpan);
-	TIncrement(name:String, valueType:CompilerType, delta:Int, span:SourceSpan);
+	TIncrement(local:TypedLocal, valueType:CompilerType, delta:Int, span:SourceSpan);
 	TCapturedIncrement(name:String, valueType:CompilerType, delta:Int, span:SourceSpan);
 	TExpression(expression:TypedExpression, span:SourceSpan);
 }

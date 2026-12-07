@@ -135,8 +135,8 @@ private class ConstructorFlow {
 						use(result, pending);
 					default:
 				}
-			case TVar(name, value, _) if (isThis(value)):
-				aliases.set(name, true);
+			case TVar(local, value, _) if (isThis(value)):
+				aliases.set(local.text, true);
 			default:
 				useStatement(statement, pending);
 		}
@@ -189,7 +189,8 @@ private class ConstructorFlow {
 
 	function isThis(value:TypedExpression):Bool
 		return switch value.expression {
-			case TLocal(id): id == "this" || StringTools.endsWith(id, ":this") || aliases.exists(id);
+			case TLocal(local): local.text == "this" || StringTools.endsWith(local.text, ":this")
+				|| aliases.exists(local.text);
 			case TCast(inner): isThis(inner);
 			default: false;
 		};

@@ -11,6 +11,7 @@ import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedField;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedFunctionRole;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.typing.HelperRequests.HelperRequest;
 
@@ -58,7 +59,7 @@ class EnumInterfaceAdapter {
 		// One adapter serves every conversion of the enum to the interface: it carries the enum's declaration span, not the first use's.
 		var ownerType:CompilerType = TInstance(NominalKind.Class, DeclarationId.of(key), []),
 			span = session.helperSpan(request.type, request.span),
-			receiver = new TypedExpression(TLocal("this"), ownerType, span),
+			receiver = new TypedExpression(TLocal(new TypedLocal("this")), ownerType, span),
 			payload = new TypedExpression(TField(receiver, "value"), request.type, span),
 			constructor:TypedFunction = {
 				name: key + ".new", role: OtherFunction, origin: request.origin, originKind: Helper, owner: key,
@@ -68,7 +69,8 @@ class EnumInterfaceAdapter {
 					type: request.type
 				}], result: TVoid,
 				statements: [
-					TFieldAssign(receiver, "value", new TypedExpression(TLocal("value"), request.type, span), span),
+					TFieldAssign(receiver, "value",
+						new TypedExpression(TLocal(new TypedLocal("value")), request.type, span), span),
 					TReturnVoid(span)
 				],
 				cells: [], cellCaptures: [], span: span
@@ -108,7 +110,8 @@ class EnumInterfaceAdapter {
 				var result = session.declarations.types.resultType(implementation, enumSubstitutions);
 				EnumConformanceMethods.request(session, request.type, contract.name, request.origin, span);
 				var callArguments = [payload];
-				for (argument in args) callArguments.push(new TypedExpression(TLocal(argument.name), argument.type,
+				for (argument in args) callArguments.push(new TypedExpression(TLocal(new TypedLocal(argument.name)),
+					argument.type,
 					span));
 				var call = new TypedExpression(TCall(EnumConformanceMethods.name(request.type, contract.name),
 					callArguments), result, span);

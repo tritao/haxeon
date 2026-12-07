@@ -7,6 +7,7 @@ import compiler.syntax.Ast.AstExpression;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.analysis.Scope;
 
@@ -131,7 +132,8 @@ class KeyPathOperations {
 
 	public static function hold(session:TypingSession, value:TypedExpression, purpose:String, span:SourceSpan,
 			statements:Array<TypedStatement>):TypedExpression {
-		var name = "$keypath:" + purpose + ":" + span.start + ":" + session.currentContext.keyPathTemporary++;
+		var name =
+			new TypedLocal("$keypath:" + purpose + ":" + span.start + ":" + session.currentContext.keyPathTemporary++);
 		statements.push(TVar(name, value, span));
 		return new TypedExpression(TLocal(name), value.type, span);
 	}
@@ -165,8 +167,8 @@ class KeyPathOperations {
 		return switch place.expression {
 			case TCall("$rawptr.ref.flat", [_]): copyFields(session, place, value, span);
 			// A value local in a cell is replaced whole, as the closures that share the cell see it.
-			case TLocal(name) if (session.relations.isValueClass(place.type)
-				&& session.currentContext.storage.cell(name) == null): copyFields(session, place, value, span);
+			case TLocal(local) if (session.relations.isValueClass(place.type)
+				&& session.currentContext.storage.cell(local.text) == null): copyFields(session, place, value, span);
 			case TLocal(name): [TAssign(name, value, span)];
 			case TCaptured(name) if (ExpressionTyper.isCellCapture(session.currentContext.scope, name))
 				: [TCapturedAssign(name, value,

@@ -10,6 +10,7 @@ import compiler.types.FunctionTypes;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedField;
+import compiler.types.TypedAst.TypedLocal;
 
 /** A dynamic method has a virtual implementation for initial binding and a field for its current value. */
 class DynamicMethods {
@@ -68,7 +69,7 @@ class DynamicMethods {
 			arguments = session.declarations.types.argumentTypes(method, substitutions),
 			target = DefaultArguments.hasDispatchEntry(method.arguments, arguments, session.relations)
 				? DefaultArguments.dispatchName(key) : key,
-			receiver = new TypedExpression(TLocal("this"),
+			receiver = new TypedExpression(TLocal(new TypedLocal("this")),
 				session.representation.receiverType(owner, substitutions), method.span);
 		return {
 			name: method.name,

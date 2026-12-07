@@ -5,6 +5,7 @@ import compiler.core.Source.SourceSpan;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 
 /**
@@ -33,7 +34,7 @@ class AssignedValue {
 	public function bind(value:TypedExpression, source:CompilerType):TypedExpression {
 		if (binding != null)
 			throw new InternalError("An assignment stores one value");
-		var id = '$' + 'assigned-value:${session.currentContext.assignedValueTemporary++}';
+		var id = new TypedLocal('$' + 'assigned-value:${session.currentContext.assignedValueTemporary++}');
 		binding = TVar(id, ValueCopy.bind(session, value, value.type), value.span);
 		var local = new TypedExpression(TLocal(id), value.type, value.span),
 			known = switch [source, value.type] {

@@ -68,11 +68,11 @@ class KeyPathComposition {
 		}
 		add(":get", [{name: "root", type: root}], value, [TReturn(read, span)]);
 		if (writable) {
-			var body:Array<TypedStatement> = [TVar("middle", mid, span)],
+			var body:Array<TypedStatement> = [TVar(new TypedLocal("middle"), mid, span)],
 				m = local("middle", middle, span),
 				updated = set(cq, m, v, middle, span),
 				result = local("updated", middle, span);
-			body.push(TVar("updated", updated, span));
+			body.push(TVar(new TypedLocal("updated"), updated, span));
 			if (session.relations.isValueClass(middle))
 				body.push(TIf(field(cq, "$writeback", TBool, span), [TReturn(set(cp, r, result, root, span), span)], [],
 					span));
@@ -109,7 +109,7 @@ class KeyPathComposition {
 	}
 
 	static function local(name:String, type:CompilerType,
-			span:SourceSpan):TypedExpression return new TypedExpression(TLocal(name), type, span);
+			span:SourceSpan):TypedExpression return new TypedExpression(TLocal(new TypedLocal(name)), type, span);
 	static function field(path:TypedExpression, name:String, type:CompilerType,
 			span:SourceSpan):TypedExpression return new TypedExpression(TField(path, name), type, span);
 	static function get(path:TypedExpression, root:TypedExpression, value:CompilerType, span:SourceSpan):TypedExpression

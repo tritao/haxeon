@@ -10,6 +10,7 @@ import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedFunctionRole;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.analysis.Scope;
 import compiler.types.typing.HelperRequests.EqualityRequest;
@@ -137,7 +138,7 @@ class EnumEqualityGenerator {
 		var type = req.type,
 			span = session.helperSpan(type, req.span),
 			result = TArray(TDynamic),
-			value = new TypedExpression(TLocal("value"), type, span);
+			value = new TypedExpression(TLocal(new TypedLocal("value")), type, span);
 		return {
 			name: session.helperNames.named(PARAMETERS_PREFIX, type),
 			role: ProviderFunction(type, ReflectParameters),
@@ -159,8 +160,8 @@ class EnumEqualityGenerator {
 	static function equalityFunction(session:TypingSession, req:EqualityRequest, reflective:Bool):TypedFunction {
 		var type = req.type,
 			span = session.helperSpan(type, req.span),
-			left = new TypedExpression(TLocal("left"), type, span),
-			right = new TypedExpression(TLocal("right"), type, span),
+			left = new TypedExpression(TLocal(new TypedLocal("left")), type, span),
+			right = new TypedExpression(TLocal(new TypedLocal("right")), type, span),
 			statements:Array<TypedStatement> = [];
 		switch type {
 			case TNullable(element) if (enumType(element)):

@@ -38,6 +38,7 @@ import compiler.types.analysis.Scope;
 import compiler.types.Type.AnonymousField;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypedAst.TypedMapEntry;
@@ -1584,7 +1585,7 @@ class ExpressionTyper {
 			&& !AstScan.mayRemoveMapEntries([for (expression in bodyExpressions) Expression(expression, span)],
 			keyName)) {
 			if (map != null) {
-				var key = new TypedExpression(TLocal(keyBinding.id), keyType, span),
+				var key = new TypedExpression(TLocal(keyBinding.local), keyType, span),
 					entryPath = FlowAnalysis.mapEntryPath(map, key);
 				if (entryPath != null)
 					switch map.type {
@@ -1636,18 +1637,18 @@ class ExpressionTyper {
 				DiagnosticCode.TYPE_CONSTRAINT, ArrayItem);
 		if (IterationProtocol.structuralIterator(typedIterable.type)) {
 			var resultType = TArray(elementType),
-				resultName = "$comprehension-result:" + span.start;
+				resultName = new TypedLocal("$comprehension-result:" + span.start);
 			var result = new TypedExpression(TLocal(resultName), resultType, span);
 			var append:TypedStatement = TExpression(new TypedExpression(TCollectionCall(result, "push", [typedValue]),
 				TInt, span), span);
 			if (flattenedElement != null) {
-				var inner = "$comprehension-item:" + span.start;
-				append = TForIn(inner, null, typedValue, [
+				var inner = new TypedLocal("$comprehension-item:" + span.start);
+				append = TForIn(inner.text, null, typedValue, [
 					TExpression(new TypedExpression(TCollectionCall(result, "push",
 						[new TypedExpression(TLocal(inner), elementType, span)]), TInt, span), span)
 				], span);
 			}
-			return structuralComprehension(typedIterable, keyBinding.id, typedCondition, append,
+			return structuralComprehension(typedIterable, keyBinding.local, typedCondition, append,
 				resultName,
 				new TypedExpression(TArrayLiteral([]), resultType, span), result, span);
 		}
@@ -1768,9 +1769,9 @@ class ExpressionTyper {
 		DeclaredConformance.requireMapRuntime(session, resultKey, resultValue, span);
 		if (IterationProtocol.structuralIterator(typedIterable.type)) {
 			var resultType = TMap(resultKey, resultValue),
-				resultName = "$comprehension-result:" + span.start;
+				resultName = new TypedLocal("$comprehension-result:" + span.start);
 			var result = new TypedExpression(TLocal(resultName), resultType, span);
-			return structuralComprehension(typedIterable, keyBinding.id, typedCondition,
+			return structuralComprehension(typedIterable, keyBinding.local, typedCondition,
 				TMapAssign(result, typedKey, typedValue, span),
 				resultName, new TypedExpression(TMapLiteral([]), resultType, span), result, span);
 		}
@@ -1781,10 +1782,10 @@ class ExpressionTyper {
 			TMap(resultKey, resultValue), span);
 	}
 
-	function structuralComprehension(iterable:TypedExpression, item:String, condition:Null<TypedExpression>,
-			append:TypedStatement, resultName:String,
+	function structuralComprehension(iterable:TypedExpression, item:TypedLocal, condition:Null<TypedExpression>,
+			append:TypedStatement, resultName:TypedLocal,
 			initial:TypedExpression, result:TypedExpression, span:SourceSpan):TypedExpression {
-		var held = "$comprehension-iterator:" + span.start;
+		var held = new TypedLocal("$comprehension-iterator:" + span.start);
 		var receiver = new TypedExpression(TLocal(held), iterable.type, span);
 		var body = [
 			TVar(item, IterationProtocol.call(session, receiver, "next"), span),
@@ -2384,7 +2385,7 @@ class ExpressionTyper {
 			binding = new Scope(scope).define(temporary.name, heldType, span, true, null, false, null, null,
 				temporary);
 		bodyTyper.bindCell(binding, heldType);
-		var local = new TypedExpression(TLocal(binding.id), heldType, span),
+		var local = new TypedExpression(TLocal(binding.local), heldType, span),
 			representation = session.representation;
 		function payload(name:String):{index:Int, value:TypedExpression} {
 			var index = 0;
@@ -2407,7 +2408,7 @@ class ExpressionTyper {
 			failed = new TypedExpression(TEqual(new TypedExpression(TEnumIndex(local), TInt, span),
 				new TypedExpression(TIntLiteral(err.index), TInt, span)), TBool, span);
 		return new TypedExpression(TBlockExpression([
-			TVar(binding.id, held, span),
+			TVar(binding.local, held, span),
 			TIf(failed, [TReturn(returned, span)], [], span)
 		], ok.value), ok.value.type, span);
 	}
@@ -2532,7 +2533,7 @@ class ExpressionTyper {
 					return rewrittenPostfixIncrement(Member(property.object, property.field, span), delta, span, scope,
 						true);
 				fail(DiagnosticCode.INCREMENT_TARGET, "Postfix increment target is not assignable", span);
-				TPostfixLocal("", delta);
+				TPostfixLocal(new TypedLocal(""), delta);
 		};
 		switch target {
 			case Variable(_, _):
@@ -3165,7 +3166,7 @@ class ExpressionTyper {
 		};
 		var statements:Array<TypedStatement> = [], held = value;
 		if (!value.expression.match(TLocal(_))) {
-			var name = '$$constructor-test:${span.start}:${span.end}';
+			var name = new TypedLocal('$$constructor-test:${span.start}:${span.end}');
 			statements.push(TVar(name, value, span));
 			held = new TypedExpression(TLocal(name), value.type, span);
 		}
@@ -3181,7 +3182,7 @@ class ExpressionTyper {
 		return switch expression.expression {
 			case TEnumLiteral(_, index): index;
 			case TEnumConstruct(_, index, arguments) if (arguments.length == 0): index;
-			case TLocal(id) if (scope != null): scope.knownConstructor(id);
+			case TLocal(local) if (scope != null): scope.knownConstructor(local.text);
 			case TStaticField(owner, field): callResolver.staticFinalConstructor(owner, field);
 			default: -1;
 		};

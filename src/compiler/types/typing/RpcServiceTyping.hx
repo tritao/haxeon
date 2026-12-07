@@ -119,7 +119,8 @@ class RpcServiceTyping {
 			: ObjectLiteral(fields, span),
 			typed = body.typeExpression(BlockExpression(bindings, result, span), inner);
 		session.invalidateUnknownCall(scope);
-		return new TypedExpression(TBlockExpression([TVar(binding.id, receiver, span)], typed), typed.type, span, false,
+		return new TypedExpression(TBlockExpression([TVar(binding.local, receiver, span)], typed), typed.type, span,
+			false,
 			null, null, methodKey);
 	}
 

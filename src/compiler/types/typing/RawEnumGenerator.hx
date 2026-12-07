@@ -10,6 +10,7 @@ import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedFunctionRole;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.typing.HelperRequests.HelperRequest;
 
@@ -142,7 +143,7 @@ class RawEnumGenerator {
 			nominal:CompilerType = TAbstract(DeclarationId.of(declaration.name), [], raw),
 			span = declaration.span,
 			inputType = request.method == "fromRaw" ? raw : nominal,
-			input = new TypedExpression(TLocal("value"), inputType, span),
+			input = new TypedExpression(TLocal(new TypedLocal("value")), inputType, span),
 			outputType:CompilerType = switch request.method {
 				case "rawValue": raw;
 				case "toString": TString;

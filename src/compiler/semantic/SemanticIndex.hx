@@ -902,10 +902,10 @@ class SemanticIndex {
 		for (statement in statements) {
 			checkpoint();
 			switch statement {
-				case TDeclare(name, type, span):
-					addCompletionLocal(name, type, span, scope, depth);
-				case TVar(name, value, span):
-					addCompletionLocal(name, value.type, span, scope, depth);
+				case TDeclare(local, type, span):
+					addCompletionLocal(local.text, type, span, scope, depth);
+				case TVar(local, value, span):
+					addCompletionLocal(local.text, value.type, span, scope, depth);
 				case TIf(_, yes, no, span):
 					indexCompletionLocals(yes, span, depth + 1);
 					indexCompletionLocals(no, span, depth + 1);
@@ -951,8 +951,8 @@ class SemanticIndex {
 	function declareLocals(fn:TypedFunction, statements:Array<TypedStatement>):Void {
 		for (statement in statements)
 			switch statement {
-				case TDeclare(name, _, span), TVar(name, _, span):
-					declareLocal(fn, name, span);
+				case TDeclare(local, _, span), TVar(local, _, span):
+					declareLocal(fn, local.text, span);
 				case TIf(_, yes, no, _):
 					declareLocals(fn, yes);
 					declareLocals(fn, no);
@@ -996,14 +996,14 @@ class SemanticIndex {
 			switch statement {
 				case TVar(_, value, _), TReturn(value, _), TThrow(value, _), TExpression(value, _):
 					indexExpression(fn, value, resolve, resolveEnumCase);
-				case TAssign(identity, value, span):
-					bindLocalUse(fn, identity, span);
+				case TAssign(local, value, span):
+					bindLocalUse(fn, local.text, span);
 					indexExpression(fn, value, resolve, resolveEnumCase);
 				case TCapturedAssign(name, value, span):
 					bindCapturedUse(fn, name, span);
 					indexExpression(fn, value, resolve, resolveEnumCase);
-				case TIncrement(identity, _, _, span):
-					bindLocalUse(fn, identity, span);
+				case TIncrement(local, _, _, span):
+					bindLocalUse(fn, local.text, span);
 				case TCapturedIncrement(name, _, _, span):
 					bindCapturedUse(fn, name, span);
 				case TFieldAssign(object, name, value, span):
@@ -1055,9 +1055,9 @@ class SemanticIndex {
 			bindNamed(resolve, expression.semanticReference, expression.span);
 		completionTypes.push({span: expression.span, type: expression.type});
 		switch expression.expression {
-			case TLocal(identity):
-				var id = localId(fn, identity);
-				var token = referenceToken(tokens, expression.span, sourceLocalName(identity));
+			case TLocal(local):
+				var id = localId(fn, local.text);
+				var token = referenceToken(tokens, expression.span, sourceLocalName(local.text));
 				if (symbols.exists(id) && token != null)
 					bind(id, token.span);
 			case TCaptured(name):

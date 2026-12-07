@@ -131,7 +131,7 @@ class LostStructChanges {
 	/** The local at the base of a chain of field accesses, or null. */
 	static function baseLocal(place:TypedExpression):Null<String>
 		return switch place.expression {
-			case TLocal(name): name;
+			case TLocal(local): local.text;
 			case TField(object, _): baseLocal(object);
 			default: null;
 		};
@@ -140,11 +140,11 @@ class LostStructChanges {
 	function declarations(list:Array<TypedStatement>):Void
 		for (item in list)
 			switch item {
-				case TVar(name, initializer, _):
-					consider(name, initializer.type);
+				case TVar(local, initializer, _):
+					consider(local.text, initializer.type);
 					reads(initializer);
-				case TDeclare(name, type, _):
-					consider(name, type);
+				case TDeclare(local, type, _):
+					consider(local.text, type);
 				case TDefer(body, _, _):
 					var saved = found;
 					found = new Live();
@@ -194,10 +194,10 @@ class LostStructChanges {
 
 	function statement(item:TypedStatement, after:Live):Live
 		return switch item {
-			case TDeclare(name, _, _):
-				after.without(name);
-			case TVar(name, value, _), TAssign(name, value, _):
-				after.without(name).union(reads(value));
+			case TDeclare(local, _, _):
+				after.without(local.text);
+			case TVar(local, value, _), TAssign(local, value, _):
+				after.without(local.text).union(reads(value));
 			case TCapturedAssign(_, value, _), TStaticFieldAssign(_, _, value, _):
 				after.union(reads(value));
 			case TFieldAssign(object, _, value, span):
@@ -306,7 +306,7 @@ class LostStructChanges {
 	/** The analyzed local whose own storage `place` is (the local, or a struct field held inline in it), or null. */
 	function storageOf(place:TypedExpression):Null<String>
 		return switch place.expression {
-			case TLocal(name) if (candidates.exists(name)): name;
+			case TLocal(local) if (candidates.exists(local.text)): local.text;
 			case TField(object, _) if (relations.isValueClass(place.type)): storageOf(object);
 			default: null;
 		};
@@ -427,8 +427,8 @@ class LostStructChanges {
 		if (item.mapKeySource != null)
 			expression(item.mapKeySource);
 		switch item.expression {
-			case TLocal(name):
-				read(name);
+			case TLocal(local):
+				read(local.text);
 			case TIntLiteral(_), TFloatLiteral(_), TStringLiteral(_), TRuntimeDataAddress(_), TBoolLiteral(_),
 				TEnumLiteral(_, _), TNullLiteral, TUnreachable, TBreakExpression, TContinueExpression, TVoidLiteral,
 				TCaptured(_), TClassRef(_), TStaticField(_, _), TFunctionRef(_), TPostfixLocal(_, _),

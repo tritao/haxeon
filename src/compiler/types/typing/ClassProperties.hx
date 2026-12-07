@@ -141,7 +141,7 @@ class ClassProperties {
 
 	static function isThis(receiver:TypedExpression):Bool
 		return switch receiver.expression {
-			case TLocal("this"): true;
+			case TLocal(local) if (local.text == "this"): true;
 			case TCast(inner): isThis(inner);
 			default: false;
 		};

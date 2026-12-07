@@ -11,6 +11,7 @@ import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedFunctionRole;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.typing.HelperRequests.EqualityRequest;
 import compiler.types.typing.HelperRequests.HelperRequest;
@@ -78,7 +79,7 @@ class HashGenerator {
 		// structural type), never the span of whichever use asked first; a failure is still reported at the use.
 		var type = req.type,
 			span = session.helperSpan(type, req.span),
-			value = new TypedExpression(TLocal("value"), type, span),
+			value = new TypedExpression(TLocal(new TypedLocal("value")), type, span),
 			statements:Array<TypedStatement> = [];
 		switch type {
 			case TNativeScalar("f32"):
@@ -116,7 +117,7 @@ class HashGenerator {
 				var nil = new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), type,
 					span),
 					absent = new TypedExpression(TEqual(value, nil), TBool, span),
-					hashName = "$anonymousHash";
+					hashName = new TypedLocal("$anonymousHash");
 				statements.push(TIf(absent, [TReturn(new TypedExpression(TIntLiteral(0), TInt, span), span)], [],
 					span));
 				statements.push(TVar(hashName, new TypedExpression(TIntLiteral(17), TInt, span), span));
@@ -146,7 +147,7 @@ class HashGenerator {
 					for (constructorIndex in 0...declaration.cases.length) {
 						var constructor = declaration.cases[constructorIndex],
 							body:Array<TypedStatement> = [],
-							hashName = "$enumHash";
+							hashName = new TypedLocal("$enumHash");
 						body.push(TVar(hashName, new TypedExpression(TIntLiteral(31 + constructorIndex), TInt, span),
 							span));
 						for (fieldIndex in 0...constructor.params.length) {
@@ -189,7 +190,7 @@ class HashGenerator {
 					statements.push(TReturn(new TypedExpression(TMethodCall(receiver, custom.declaration.name + ".hash",
 						[]), TInt, span), span));
 				} else {
-					var hashName = "$hashValue";
+					var hashName = new TypedLocal("$hashValue");
 					statements.push(TVar(hashName, new TypedExpression(TIntLiteral(17), TInt, span), span));
 					for (entry in DiffIntrinsics.conformanceFields(session, type)) {
 						var field = entry.field,
@@ -256,7 +257,7 @@ class HashGenerator {
 		var same = new TypedExpression(TEqual(value, value), TBool, span),
 			zero = new TypedExpression(TFloatLiteral(0.0), TFloat, span),
 			isZero = new TypedExpression(TEqual(value, zero), TBool, span),
-			bits = new TypedExpression(TLocal("$float-hash-bits"), TInt64, span),
+			bits = new TypedExpression(TLocal(new TypedLocal("$float-hash-bits")), TInt64, span),
 			shifted = new TypedExpression(TCall(StdlibNames.INT64_USHR, [
 				bits,
 				new TypedExpression(TIntLiteral(32), TInt, span)
@@ -267,7 +268,8 @@ class HashGenerator {
 			TIf(new TypedExpression(TNot(same), TBool, span),
 				[TReturn(new TypedExpression(TIntLiteral(0x7ff80000), TInt, span), span)], [], span),
 			TIf(isZero, [TReturn(new TypedExpression(TIntLiteral(0), TInt, span), span)], [], span),
-			TVar("$float-hash-bits", new TypedExpression(TCall(StdlibNames.FLOAT_BITS_TO_INT64, [value]), TInt64, span),
+			TVar(new TypedLocal("$float-hash-bits"),
+				new TypedExpression(TCall(StdlibNames.FLOAT_BITS_TO_INT64, [value]), TInt64, span),
 				span),
 			TReturn(hash, span)
 		];
@@ -275,19 +277,19 @@ class HashGenerator {
 
 	static function stringHashStatements(value:TypedExpression, span:SourceSpan):Array<TypedStatement> {
 		var length = new TypedExpression(TStringLength(value), TInt, span),
-			hash = new TypedExpression(TLocal("$string-hash"), TInt, span),
-			index = new TypedExpression(TLocal("$string-index"), TInt, span),
+			hash = new TypedExpression(TLocal(new TypedLocal("$string-hash")), TInt, span),
+			index = new TypedExpression(TLocal(new TypedLocal("$string-index")), TInt, span),
 			char = new TypedExpression(TStringCharCodeAt(value, index), TInt, span),
 			nextHash = new TypedExpression(TAdd(new TypedExpression(TMul(hash,
 				new TypedExpression(TIntLiteral(31), TInt, span)), TInt, span), char), TInt,
 				span),
 			nextIndex = new TypedExpression(TAdd(index, new TypedExpression(TIntLiteral(1), TInt, span)), TInt, span);
 		return [
-			TVar("$string-hash", length, span),
-			TVar("$string-index", new TypedExpression(TIntLiteral(0), TInt, span), span),
+			TVar(new TypedLocal("$string-hash"), length, span),
+			TVar(new TypedLocal("$string-index"), new TypedExpression(TIntLiteral(0), TInt, span), span),
 			TWhile(new TypedExpression(TLess(index, length), TBool, span), [
-				TAssign("$string-hash", nextHash, span),
-				TAssign("$string-index", nextIndex, span)
+				TAssign(new TypedLocal("$string-hash"), nextHash, span),
+				TAssign(new TypedLocal("$string-index"), nextIndex, span)
 			], span),
 			TReturn(hash, span)
 		];

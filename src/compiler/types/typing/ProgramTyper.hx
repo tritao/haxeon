@@ -31,6 +31,7 @@ import compiler.types.TypedChildren;
 import compiler.types.TypedAst.TypedClass;
 import compiler.types.TypedAst.TypedEnum;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedField;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedFunctionRole;
@@ -2711,7 +2712,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			var initializer = field.initializer;
 			if (initializer == null)
 				throw new InternalError('Missing initializer for "$className.${field.name}"');
-			statements.push(TFieldAssign(new TypedExpression(TLocal("this"),
+			statements.push(TFieldAssign(new TypedExpression(TLocal(new TypedLocal("this")),
 				receiverType == null ? TInstance(NominalKind.Class, DeclarationId.of(className), []) : receiverType,
 				field.span),
 				field.name, initializer, field.span));

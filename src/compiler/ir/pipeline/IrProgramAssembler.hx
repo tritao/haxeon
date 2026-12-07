@@ -25,6 +25,7 @@ import compiler.types.TypeRelations;
 import compiler.types.TypedAst.TypedProgram;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypedAst.TypedCaptureSource;
 import compiler.types.TypedAst.TypedNativeLayout;
@@ -342,7 +343,7 @@ class IrProgramAssembler {
 				if (field.isStatic || initializer == null || !hasPhysicalStorage(field)
 					|| publishedField(classDecl.name, publishedName))
 					continue;
-				statements.push(TFieldAssign(new TypedExpression(TLocal("this"),
+				statements.push(TFieldAssign(new TypedExpression(TLocal(new TypedLocal("this")),
 					TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), []), field.span), field.name,
 					initializer, field.span));
 			}
@@ -381,7 +382,8 @@ class IrProgramAssembler {
 	public static function anonymousString(generator:IrGenerator,
 			anonymous:compiler.types.TypedAst.TypedAnonymous):IrFunction {
 		var span = new compiler.core.Source.SourceSpan(new compiler.core.Source.SourceFile("<generated>", ""), 0, 0),
-			self = new TypedExpression(TLocal("this"), TAnonymous(anonymous.name, anonymous.fields), span);
+			self = new TypedExpression(TLocal(new TypedLocal("this")), TAnonymous(anonymous.name, anonymous.fields),
+				span);
 		function text(value:String):TypedExpression
 			return new TypedExpression(TStringLiteral(value), TString, span);
 		function join(left:TypedExpression, right:TypedExpression):TypedExpression
