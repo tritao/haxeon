@@ -31,8 +31,8 @@ class Box<T> {
 	public function reverse():Void
 		values.reverse();
 
-	public function resize(length:Int):Void
-		values.resize(length);
+	public function truncate(length:Int):Void
+		values.truncate(length);
 }
 
 function fails(action:() -> Void, fragment:String):Bool {
@@ -73,7 +73,7 @@ function main():Int {
 	var joined:Array<Int> = intBox.concat([6]);
 	if (joined.length != 4 || joined[3] != 6)
 		return 7;
-	intBox.resize(1);
+	intBox.truncate(1);
 	if (ints.length != 1 || ints[0] != 5)
 		return 8;
 
