@@ -16,7 +16,7 @@ emcmake cmake -S "$ui/native" -B "$build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DNK_BUILD_SHARED=OFF -DNK_BUILD_TESTS=OFF -DNK_BUILD_EXAMPLES=ON \
     -DNKUI_NATIVEKIT_DIR="$nativekit" -DNKUI_HAXEON_DIR="$root" \
-    -DNKUI_HAXEON_TARGET=wasm32 -DNK_SOKOL_BACKEND=gles3
+    -DNKUI_HAXEON_TARGET=wasm32 -DNKUI_HAXEON_BUILD_MODE=release -DNK_SOKOL_BACKEND=gles3
 # The NativeKit Packages workflow audits the checked-in Wasm bindings.
 NATIVEKIT_HAXEON_SKIP_HXI_CHECK=1 cmake --build "$build" --target nativekit_ui_haxeon --parallel "${BUILD_JOBS:-2}"
 

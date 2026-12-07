@@ -650,6 +650,14 @@ if(NK_BUILD_EXAMPLES)
                 message(FATAL_ERROR
                     "Unsupported NKUI_HAXEON_EXCEPTION_MODE=${NKUI_HAXEON_EXCEPTION_MODE}; expected legacy or try-table")
             endif()
+            set(NKUI_HAXEON_BUILD_MODE "development" CACHE STRING
+                "Build mode of the browser UI Explorer guest: development keeps live editing's metadata, release is for publishing")
+            set_property(CACHE NKUI_HAXEON_BUILD_MODE PROPERTY STRINGS development release)
+            if(NOT NKUI_HAXEON_BUILD_MODE STREQUAL "development" AND
+               NOT NKUI_HAXEON_BUILD_MODE STREQUAL "release")
+                message(FATAL_ERROR
+                    "Unsupported NKUI_HAXEON_BUILD_MODE=${NKUI_HAXEON_BUILD_MODE}; expected development or release")
+            endif()
             option(NKUI_HAXEON_MEMORY_STATS
                 "Export Haxeon guest allocator counters for Wasm benchmark profiling" OFF)
             if(NKUI_HAXEON_MEMORY_STATS AND NKUI_HAXEON_TARGET STREQUAL "wasm-gc")
@@ -705,6 +713,7 @@ if(NK_BUILD_EXAMPLES)
                     "NATIVEKIT_HAXEON_COMPILER_MODULE=${NKUI_HAXEON_COMPILER_MODULE}"
                     "NATIVEKIT_HAXEON_TARGET=${NKUI_HAXEON_TARGET}"
                     "NATIVEKIT_HAXEON_EXCEPTION_MODE=${NKUI_HAXEON_EXCEPTION_MODE}"
+                    "NATIVEKIT_HAXEON_BUILD_MODE=${NKUI_HAXEON_BUILD_MODE}"
                     "NATIVEKIT_HAXEON_MEMORY_CONTRACT=${NKUI_HAXEON_MEMORY_CONTRACT}"
                     "NATIVEKIT_HAXEON_MEMORY_STATS=${NKUI_HAXEON_MEMORY_STATS_VALUE}"
                     "NATIVEKIT_HAXEON_WASM_GC_ALLOCATION_COUNT=${NKUI_HAXEON_WASM_GC_ALLOCATION_COUNT_VALUE}"

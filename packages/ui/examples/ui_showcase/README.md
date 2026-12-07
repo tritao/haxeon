@@ -127,5 +127,8 @@ guest, use `NKUI_HAXEON_TARGET=wasm-gc tools/build-web.sh`; the Emscripten host
 and shared-memory contract remain unchanged. Web builds use the standardized
 `try_table` exception encoding, which current browsers run; set
 `NATIVEKIT_HAXEON_EXCEPTION_MODE=legacy` for a runtime that only has the legacy
-`try`/`catch` form. The GC target currently does not support
+`try`/`catch` form. The guest builds in development mode, which keeps the
+metadata live editing patches through; `NKUI_HAXEON_BUILD_MODE=release
+tools/build-web.sh` builds it as published, without that metadata (the site's
+showcase is built so). The GC target currently does not support
 `NKUI_HAXEON_MEMORY_STATS`.

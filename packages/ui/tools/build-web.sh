@@ -11,6 +11,7 @@ memory_stats=${NKUI_HAXEON_MEMORY_STATS:-OFF}
 wasm_gc_allocation_count=${NKUI_HAXEON_WASM_GC_ALLOCATION_COUNT:-OFF}
 haxeon_target=${NKUI_HAXEON_TARGET:-wasm32}
 exception_mode=${NATIVEKIT_HAXEON_EXCEPTION_MODE:-try-table}
+haxeon_build_mode=${NKUI_HAXEON_BUILD_MODE:-development}
 subset_fonts=${NKUI_HAXEON_SUBSET_FONTS:-ON}
 self_hosted=${NATIVEKIT_HAXEON_SELF_HOSTED:-OFF}
 compiler_module=${NATIVEKIT_HAXEON_COMPILER_MODULE:-"$haxeon_dir/bootstrap/compiler.hl"}
@@ -32,6 +33,7 @@ emcmake cmake -S "$repo_dir/native" -B "$build_dir" -G Ninja \
     -DNKUI_HAXEON_COMPILER_MODULE="$compiler_module" \
     -DNKUI_HAXEON_TARGET="$haxeon_target" \
     -DNKUI_HAXEON_EXCEPTION_MODE="$exception_mode" \
+    -DNKUI_HAXEON_BUILD_MODE="$haxeon_build_mode" \
     -DNKUI_HAXEON_MEMORY_STATS="$memory_stats" \
     -DNKUI_HAXEON_WASM_GC_ALLOCATION_COUNT="$wasm_gc_allocation_count" \
     -DNKUI_HAXEON_SUBSET_FONTS="$subset_fonts" \

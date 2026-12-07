@@ -15,6 +15,8 @@ entry=${NATIVEKIT_UI_WASM_ENTRY:-ShowcaseWeb}
 artifact=${NATIVEKIT_UI_WASM_ARTIFACT:-"$build_dir/nativekit_ui_showcase_${wasm_target_file}.wasm"}
 memory_contract=${NATIVEKIT_HAXEON_MEMORY_CONTRACT:-"$build_dir/nativekit_haxeon_memory_contract.json"}
 exception_mode=${NATIVEKIT_HAXEON_EXCEPTION_MODE:-try-table}
+# development keeps what live editing patches through (haxeon.patch, gc.roots); a published build is release.
+build_mode=${NATIVEKIT_HAXEON_BUILD_MODE:-development}
 
 if [[ $# -ne 0 ]]; then
     echo "usage: tools/showcase-wasm.sh" >&2
@@ -30,6 +32,10 @@ if [[ $wasm_target == wasm-gc && ${NATIVEKIT_HAXEON_MEMORY_STATS:-0} == 1 ]]; th
 fi
 if [[ ${NATIVEKIT_HAXEON_WASM_GC_ALLOCATION_COUNT:-0} == 1 && $wasm_target != wasm-gc ]]; then
 	echo "showcase-wasm: Wasm GC allocation counting requires wasm-gc" >&2
+	exit 2
+fi
+if [[ $build_mode != development && $build_mode != release ]]; then
+	echo "showcase-wasm: unsupported build mode $build_mode (expected development or release)" >&2
 	exit 2
 fi
 if [[ $exception_mode != legacy && $exception_mode != try-table ]]; then
@@ -104,6 +110,7 @@ fi
 
 compiler_args=(
 	--target="$wasm_target"
+	--build-mode="$build_mode"
 	--output="$artifact"
 	--entry="$entry"
 	--wasm-import-memory
