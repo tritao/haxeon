@@ -651,6 +651,76 @@ class TextEditorLayout implements Disposable {
 		}
 	}
 
+	/**
+		Where an underline from `start` to `end` (document code points) goes: one rectangle per visual row between
+		`minY` and `maxY`, from the carets at the ends of the row's part, as `selectionRangeRects` would merge its
+		grapheme rectangles. Two caret queries per row instead of two per grapheme: an edit drops the grapheme geometry
+		of its whole paragraph group, and every underline in the group then asked the layout again for each grapheme
+		(Exosuit typing with diagnostics in view: about half the keystroke frame's paint). Null where rows can be
+		ambiguous or not left to right (wrapping, right-to-left text) or a group is not shaped: use `selectionRangeRects`.
+	**/
+	public function underlineRects(start:Int, end:Int, minY:Float, maxY:Float):Null<Array<Rect>> {
+		ensureLive();
+		if (paragraphStyle.wrap != haxeon.ui.TextStyle.TextWrap.None || !minY.isFinite() || !maxY.isFinite()
+			|| maxY < minY)
+			return null;
+		var first = clamp(start, 0, offsets.codepointCount), last = clamp(end, 0, offsets.codepointCount);
+		var result:Array<Rect> = [];
+		if (last <= first)
+			return result;
+		var low = 0;
+		var high = paragraphs.length;
+		while (low < high) {
+			var middle = (low + high) >> 1;
+			if (paragraphs[middle].y + paragraphs[middle].height <= minY)
+				low = middle + 1;
+			else
+				high = middle;
+		}
+		for (index in low...paragraphs.length) {
+			var record = paragraphs[index];
+			if (record.y >= maxY || record.start >= last)
+				break;
+			if (record.end <= first)
+				continue;
+			if (!record.laidOut || record.hasRightToLeftText())
+				return null;
+			var rows = record.rows == null ? (record.rows = measureRows(record)) : record.rows;
+			var localFirst = first - record.start, localLast = last - record.start;
+			for (row in rows) {
+				var a = localFirst > row.start ? localFirst : row.start;
+				var b = localLast < row.end ? localLast : row.end;
+				if (b <= a || record.y + row.bottom <= minY || record.y + row.top >= maxY)
+					continue;
+				var startCaret = record.layout.caretAt(a, 0);
+				var endCaret = record.layout.caretAt(b, 0);
+				// A row ends after its line break, where the caret is at the start of the next row: end the part at the
+				// break's leading edge instead.
+				if (b == row.end && (endCaret.y - startCaret.y).abs() > 0.5) {
+					var before = record.layout.previousGrapheme(b);
+					if (before <= a)
+						continue;
+					endCaret = record.layout.caretAt(before, 0);
+				}
+				if (startCaret.direction == haxeon.ui.TextStyle.TextDirection.Rtl
+					|| endCaret.direction == haxeon.ui.TextStyle.TextDirection.Rtl)
+					return null;
+				var startTopX = startCaret.x + startCaret.ascender * startCaret.slope;
+				var startBottomX = startCaret.x + startCaret.descender * startCaret.slope;
+				var endTopX = endCaret.x + endCaret.ascender * endCaret.slope;
+				var endBottomX = endCaret.x + endCaret.descender * endCaret.slope;
+				var left = startTopX.min(startBottomX).min(endTopX.min(endBottomX));
+				var right = startTopX.max(startBottomX).max(endTopX.max(endBottomX));
+				var top = (startCaret.y + startCaret.ascender).min(endCaret.y + endCaret.ascender);
+				var bottom = (startCaret.y + startCaret.descender).max(endCaret.y + endCaret.descender);
+				if (left.isFinite() && top.isFinite() && right.isFinite() && bottom.isFinite() && right > left
+					&& bottom > top)
+					result.push(new Rect(left, top + record.y, right - left, bottom - top));
+			}
+		}
+		return result;
+	}
+
 	/** Whole-line decoration geometry from indexed visual rows in the viewport. */
 	public function wholeLineRects(start:Int, end:Int, minY:Float, maxY:Float):Array<Rect> {
 		ensureLive();

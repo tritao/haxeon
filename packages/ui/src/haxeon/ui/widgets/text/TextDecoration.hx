@@ -49,6 +49,9 @@ class TextDecoration {
 			for (rect in layout.wholeLineRects(start, end, minY, maxY))
 				rects.push(rect);
 		} else {
+			var underline = kind == Underline || kind == WavyUnderline ? layout.underlineRects(start, end, minY, maxY) : null;
+			if (underline != null)
+				return underline;
 			for (rect in layout.selectionRangeRects(new TextPosition(start, 0),
 				new TextPosition(end, 0), minY, maxY))
 				rects.push(new Rect(rect.x, rect.y, rect.width, rect.height));
