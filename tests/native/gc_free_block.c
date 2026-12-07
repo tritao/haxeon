@@ -4,7 +4,7 @@
  *
  *   gc_free_block reuse     the reuse and counting checks, then random frees with collections running
  *   gc_free_block reached   (HL_GC_FREE_VERIFY=1) frees one kept block and many dropped ones, then collects
- *   gc_free_block twice     frees a block twice: a fatal error
+ *   gc_free_block twice     frees a block twice: a fatal error, by the next collection at the latest
  */
 #ifdef _WIN32
 #	include <windows.h>
@@ -151,6 +151,8 @@ static void *run( void *unused ) {
 		void *block = hl_gc_alloc_gen(NULL,64,MEM_KIND_NOPTR|MEM_ZERO);
 		hl_gc_free_block(block);
 		hl_gc_free_block(block);
+		// A thread's frees are checked when its batch goes in: by the next collection at the latest.
+		hl_gc_major();
 		fprintf(stderr,"FAIL: freeing a block twice was not caught\n");
 		failures++;
 	}

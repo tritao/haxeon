@@ -120,11 +120,14 @@ private class IrColumnStorage extends Span<Int> {
 			return;
 		if (required > MAX_ENTRIES)
 			throw new InternalError('An IR column cannot hold $required entries');
-		var grown = GcBlocks.alloc_bytes(required * 4);
+		var grown = GcBlocks.alloc_bytes(required * 4), old = base;
 		if (length > 0)
 			GcBlocks.bytes_blit(grown, 0, base, 0, length * 4);
 		base = grown;
 		owner = grown.castTo();
+		// A block the column made (it had room) is its alone, as `release` says: it goes back now, not at the next collection.
+		if (capacity > 0)
+			GcBlocks.gc_free_block(old);
 		capacity = required;
 	}
 

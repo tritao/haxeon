@@ -675,7 +675,10 @@ Runs beside phases 3 and 4 (decision 10). The design and annotations are in
   - Then `Bytes` builders and the standard library's other buffers. Outside the standard library, buffers are
     freed through natives or `unsafe` code under the verify mode (ADR 0015 item 5).
   - `hl_gc_free_block` is in the fork, behind the allocator interface: the block goes back to its page's free list,
-    or a large block's page to the system, and stops counting towards the next collection. `HL_GC_FREE_VERIFY` keeps
+    or a large block's page to the system, and stops counting towards the next collection. A registered thread frees
+    without the global lock: a small block goes back to its own allocation buffer (and still counts until the next
+    collection), any other waits in a per-thread batch that goes in under the lock before any collection, census or
+    heap query. `hl_array_reserve` and the compiler's IR columns free their replaced storage. `HL_GC_FREE_VERIFY` keeps
     freed blocks poisoned until the next full mark and reports any it reaches; `test-gc-free-block.sh` runs it. The
     soak runs it once a buffer is freed this way.
   - Gate: collections per 4,000 UI frames, and per edit on the server, fall at the same trigger; the verify mode stays
