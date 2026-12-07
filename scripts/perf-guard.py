@@ -70,8 +70,9 @@ them, per unit: the per-build work over the whole program, which the frozen inpu
 A third session reports edit wall, never compared: the no-op rebuild, the body edit and the signature edit on the compile
 server built ahead of time (haxeon-aot `serve`), the server a user's edits run on, with the collector marking on its threads
 as a user's does (the other sessions ask for serial marking, CompileServer). The guard builds
-haxeon-aot first when it is not current (`haxeon dev aot`), for this session and the small project's aot mode, and removes it
-again at the end, so a checkout that had no current one is left without one, as the aot-compiler suite leaves it.
+haxeon-aot when it is not current (`haxeon dev aot`), for this session and the small project's aot mode, while the parts before
+them measure on the VM (AotBuild), and removes it again at the end, so a checkout that had no current one is left without one,
+as the aot-compiler suite leaves it.
 
 The small-project part (tests/perf/small-project-baseline.json) runs the CLI built from the checkout (`haxeon build` and
 `haxeon check` of tests/perf/small-project) as a user does, from no compile server running: the CLI starts the project's
@@ -589,9 +590,9 @@ def build_server(hl, compiler, out):
     return server
 
 
-def measure_incremental(hl, compiler, out, frozen):
+def measure_incremental(hl, compiler, out, frozen, aot):
     """Builds the compile server with `compiler` and drives it through the scripted builds; returns their metrics, compared and
-    reported."""
+    reported. The last session runs haxeon-aot, which `aot` has built meanwhile."""
     server = build_server(hl, compiler, out)
     tree = copy_frozen(frozen, os.path.join(MEASURED, "incremental"))
     open(os.path.join(out, "server-messages.log"), "w").close()
@@ -625,6 +626,7 @@ def measure_incremental(hl, compiler, out, frozen):
     metrics["server_live_growth_bytes"] = settled[-1]["live_bytes"] - settled[0]["live_bytes"]
     metrics.update(measure_edit_cost(hl, server, frozen, out))
     metrics.update(measure_edit_scaling(hl, server, out))
+    aot.ready()
     reported = measure_edit_wall(os.path.join(os.path.dirname(hl), "haxeon-aot"), frozen, out)
     return metrics, reported
 
@@ -916,24 +918,54 @@ def aot_current():
     return any(line.startswith("ok: CLI and compiler built ahead of time") for line in report.splitlines())
 
 
-def build_aot(hl, out):
-    """Builds haxeon-aot when it is not current; returns whether it did, so that the caller removes it at the end."""
-    executable = os.path.join(os.path.dirname(hl), "haxeon-aot")
-    if os.path.exists(executable + AOT_ASIDE_SUFFIX) and not os.path.exists(executable):
-        os.rename(executable + AOT_ASIDE_SUFFIX, executable)
-    if aot_current():
-        return False
-    log_path = os.path.join(out, "aot-build.log")
-    print("perf-guard: building haxeon-aot (haxeon dev aot), which is not current; removed again at the end")
-    started = time.monotonic()
-    with open(log_path, "w") as log:
-        status = subprocess.run([os.path.join(ROOT, "scripts", "haxeon"), "dev", "aot"], cwd=ROOT, stdout=log,
-                                stderr=subprocess.STDOUT).returncode
-    if status != 0 or not aot_current():
-        remove_aot(hl)
-        raise SystemExit(f"perf-guard: haxeon dev aot failed (exit {status}); log: {log_path}")
-    print(f"perf-guard: built haxeon-aot in {time.monotonic() - started:.0f} s")
-    return True
+class AotBuild:
+    """Builds haxeon-aot when it is not current, beside the parts that measure on the VM (`start`), for those that run it
+    (`ready`). Its build is a C compile on every core, which moves no compared metric of the VM's: they count instructions of
+    the measured threads, and allocations. `built` says whether it was built here, so that it is removed at the end."""
+
+    def __init__(self, hl, out):
+        self.hl, self.out = hl, out
+        self.process = self.log = None
+        self.started = 0.0
+        self.built = False
+
+    def start(self):
+        executable = os.path.join(os.path.dirname(self.hl), "haxeon-aot")
+        if os.path.exists(executable + AOT_ASIDE_SUFFIX) and not os.path.exists(executable):
+            os.rename(executable + AOT_ASIDE_SUFFIX, executable)
+        if self.process is not None or self.built or aot_current():
+            return
+        print("perf-guard: building haxeon-aot (haxeon dev aot) beside the VM's parts, which is not current; removed again at the end")
+        self.started = time.monotonic()
+        self.log = open(os.path.join(self.out, "aot-build.log"), "w")
+        self.process = subprocess.Popen([os.path.join(ROOT, "scripts", "haxeon"), "dev", "aot"], cwd=ROOT, stdout=self.log,
+                                        stderr=subprocess.STDOUT)
+        self.built = True
+
+    def ready(self):
+        """Waits for the build `start` began, if any."""
+        self.start()
+        process = self.process
+        if process is None:
+            return
+        waited = time.monotonic()
+        status = process.wait()
+        self.process = None
+        self.log.close()
+        if status != 0 or not aot_current():
+            remove_aot(self.hl)
+            raise SystemExit(f"perf-guard: haxeon dev aot failed (exit {status}); log: {self.log.name}")
+        print(f"perf-guard: built haxeon-aot in {time.monotonic() - self.started:.0f} s, "
+              f"{time.monotonic() - waited:.0f} s of it waited for")
+
+    def stop(self):
+        """Ends a build still running and removes what was built here."""
+        if self.process is not None:
+            self.process.terminate()
+            self.process.wait()
+            self.log.close()
+        if self.built:
+            remove_aot(self.hl)
 
 
 def remove_aot(hl):
@@ -1746,14 +1778,13 @@ def main(arguments):
     # The live part's owners are printed while it measures, which a cached result has not kept.
     cached = {part: entry for part in parts if use_cache and not (part == "live" and owners)
               for entry in [cached_part(part)] if entry is not None}
-    built_aot = False
+    aot = AotBuild(hl, out) if any(part in parts and part not in cached for part in ("incremental", "small-project",
+                                                                                        "live")) else None
     try:
-        if any(part in parts and part not in cached for part in ("incremental", "small-project", "live")):
-            built_aot = build_aot(hl, out)
-        return measure_parts(hl, out, parts, update, raises, machine_independent, owners, repin, cached)
+        return measure_parts(hl, out, parts, update, raises, machine_independent, owners, repin, cached, aot)
     finally:
-        if built_aot:
-            remove_aot(hl)
+        if aot is not None:
+            aot.stop()
 
 
 def move_frozen_inputs(revision, reason):
@@ -1776,7 +1807,7 @@ def move_frozen_inputs(revision, reason):
     return f"frozen inputs moved to {full[:12]}: {reason}"
 
 
-def measure_parts(hl, out, parts, update, raises, machine_independent, owners=False, repin=None, cached=None):
+def measure_parts(hl, out, parts, update, raises, machine_independent, owners=False, repin=None, cached=None, aot=None):
     """Measures `parts`, but those `cached` holds, and compares them with the baselines (compare); returns the exit status."""
     failures, improvements, raised, excused, compared = [], [], [], [], {}
     cached = cached or {}
@@ -1803,6 +1834,9 @@ def measure_parts(hl, out, parts, update, raises, machine_independent, owners=Fa
         started = time.monotonic()
         tool = os.environ.get("HAXEON_COMPILER_HL") or run([os.path.join(ROOT, "scripts", "haxeon"), "dev", "tool-path",
                                                             ENTRY]).strip()
+        # Started once the tool compiler is built, which haxeon dev aot would otherwise build at the same time.
+        if aot is not None:
+            aot.start()
         sources = os.path.join(out, "sources.txt")
         list_sources(ROOT, sources)
         frozen = frozen_input(MEASURED)
@@ -1824,7 +1858,7 @@ def measure_parts(hl, out, parts, update, raises, machine_independent, owners=Fa
             print(f"perf-guard: instructions skipped: {skip}")
         gather(compare(BASELINE, metrics, update, raises, compared, machine_independent, repin))
     if "incremental" in parts:
-        metrics, reported = timed("incremental", lambda: measure_incremental(hl, compiler, out, frozen) + (True,))
+        metrics, reported = timed("incremental", lambda: measure_incremental(hl, compiler, out, frozen, aot) + (True,))
         print("perf-guard: edit wall ahead of time (not compared): "
               + ", ".join(f"{name} {value:.2f} s" for name, value in reported.items()))
         gather(compare(INCREMENTAL_BASELINE, metrics, update, raises, compared, machine_independent, repin))
@@ -1835,6 +1869,8 @@ def measure_parts(hl, out, parts, update, raises, machine_independent, owners=Fa
         metrics.update(measure_edit_scaling(hl, server, out))
         print(f"perf-guard: edit-cost builds wall {time.monotonic() - started:.1f} s (not compared)")
         gather(compare(INCREMENTAL_BASELINE, metrics, update, raises, compared, machine_independent, repin))
+    if aot is not None:
+        aot.ready()
     if "small-project" in parts:
         metrics, _ = timed("small-project", lambda: (measure_small_project(hl, out), {}, True))
         gather(compare(SMALL_PROJECT_BASELINE, metrics, update, raises, compared, machine_independent, repin))
