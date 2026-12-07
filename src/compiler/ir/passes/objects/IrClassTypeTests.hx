@@ -206,14 +206,20 @@ class IrClassTypeTests extends IrFunctionPass {
 	static function provider(kind:Int, type:IrType):IrFunctionKind
 		return Provider(TypeKey.of(type), ProviderOperations.detailed(ProviderOperation.ClassTypeTest, TESTS[kind]));
 
+	function rangesOf(kind:Int, type:IrType):Array<Int>
+		return covered(classIds, subtrees, index, kind == EXACT, type);
+
 	/**
-	 * The ids `type` covers, as sorted half-open ranges flattened (`low, high, ...`): one class for an exact test, a class and the classes
-	 * under it (one range in the preorder numbering), or an interface's implementors.
+	 * The class ids `type` covers, as sorted half-open ranges flattened (`low, high, ...`): one class for an `exact` test, a class and the
+	 * classes under it (one range in the preorder numbering, `subtrees`), or an interface's implementors. Empty for a type no class with
+	 * an id is. Shared with the backends' runtime type tests, which answer for types no call names as a constant.
 	 */
-	function rangesOf(kind:Int, type:IrType):Array<Int> {
+	public static function covered(classIds:Map<String, Int>, subtrees:Map<String, IrClassRange>, index:IrProgramIndex,
+			exact:Bool,
+			type:IrType):Array<Int> {
 		var ranges:Array<Int> = [];
 		switch type {
-			case Obj(name) if (kind == EXACT):
+			case Obj(name) if (exact):
 				var id = classIds.get(name);
 				if (id != null)
 					ranges = [id, id + 1];

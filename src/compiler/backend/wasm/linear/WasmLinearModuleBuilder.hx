@@ -381,6 +381,8 @@ class WasmLinearModuleBuilder {
 			module.data.push({offset: reflectionTable, bytes: reflectionBytes, censusCategory: "reflection"});
 			nextData = reflectionTable + reflectionSize;
 		}
+		var classSubtreeEnds = placeClassSubtreeEnds(program, nextData);
+		nextData = classSubtreeEnds.end;
 		heapState = WasmModuleSupport.align(nextData, 8);
 		nextData = heapState + WasmLayout.HEAP_STATE_SIZE;
 		module.memoryMin = 1;
@@ -452,6 +454,7 @@ class WasmLinearModuleBuilder {
 		linear = new WasmLinearContext(module, program, layout, options, linearState);
 		linear.enumStringDescriptors = enumStringDescriptors;
 		linear.enumStringTable = enumStrings.address;
+		linear.classSubtreeEnds = classSubtreeEnds.address;
 		linear.enumStringRows = enumStrings.count;
 		linear.pendingExceptionFlag = pendingExceptionFlag;
 		linear.pendingExceptionValue = pendingExceptionValue;
@@ -717,4 +720,29 @@ class WasmLinearModuleBuilder {
 		body.push(Return);
 		return module.addFunction(new WasmFunction(name, type, locals, body));
 	}
+
+	/**
+	 * Each class's subtree end by class id, placed at `from` or after, for the runtime type test: a class with id `c` is under the class
+	 * with id `t` when `t <= c < end[t]`. An id no class has ends where it begins. Address 0, and nothing placed, unless the ids number
+	 * the class tree (`IrClassIdState.subtrees`); `end` is where the next data may go.
+	 */
+	function placeClassSubtreeEnds(program:IrProgram, from:Int):{address:Int, end:Int} {
+		var classIds = program.classIds, plan = module.runtimeTypeIds;
+		if (classIds == null || !classIds.ofProgram || classIds.subtrees == null || plan == null
+			|| plan.classHashes.length == 0)
+			return {address: 0, end: from};
+		var count = plan.classHashes.length;
+		var bytes = haxe.io.Bytes.alloc(4 * count);
+		for (id in 0...count)
+			bytes.setInt32(4 * id, id);
+		for (name => id in classIds.ids)
+			if (id < count) {
+				var subtree = classIds.subtrees.get(name);
+				bytes.setInt32(4 * id, subtree == null ? id + 1 : subtree.end);
+			}
+		var address = WasmModuleSupport.align(from, 8);
+		module.data.push({offset: address, bytes: bytes, censusCategory: "class-ids"});
+		return {address: address, end: address + bytes.length};
+	}
+
 }

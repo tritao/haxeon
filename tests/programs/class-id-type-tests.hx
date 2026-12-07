@@ -81,5 +81,8 @@ function main():Int {
 	var downcast:Null<Square> = Std.downcast((cube:Base), Square),
 		notCast:Null<Square> = Std.downcast((plain:Base), Square);
 	failures += check(downcast != null && notCast == null, 10);
+	// An object with a class id tested against a type no class is: the runtime's test, answered from its class id.
+	for (value in [square, cube, plain, other])
+		failures += check(!(value is String) && !(value is Int) && !(value is Colour) && !(value is Array), 11);
 	return failures == 0 ? 42 : failures;
 }
