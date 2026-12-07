@@ -1319,6 +1319,33 @@ class WasmBackendMain {
 			ArrayFill(0)
 		]));
 		assertGcModuleRejected(wrongFillValue, "The Wasm validator accepted a value with the wrong array.fill type");
+		validateBranchValues();
+	}
+
+	/** A branch carries what its target label takes: a block's result, nothing to a loop; so does a catch clause. */
+	static function validateBranchValues():Void {
+		var voidSignature:WasmFunctionType = {parameters: [], results: []};
+		function withBody(body:Array<WasmInstruction>, ?tagged:Bool):WasmModule {
+			var module = new WasmModule();
+			if (tagged == true)
+				module.exceptionTagType = module.typeIndex({parameters: [I32], results: []});
+			module.addFunction(new WasmFunction("branches", voidSignature, [], body));
+			return module;
+		}
+		// A block whose body ends unreachable still leaves its result after `end`: only the branch supplies it.
+		WasmValidator.validate(withBody([Block(I32), I32Const(1), Br(0), Unreachable, End, Drop]));
+		WasmValidator.validate(withBody([Loop(null), I32Const(0), BrIf(0), End]));
+		WasmValidator.validate(withBody([Block(I32), TryTable(null, [Tag(0, 0)]), End, I32Const(2), End, Drop], true));
+		assertGcModuleRejected(withBody([Block(I32), Br(0), End, Drop]),
+			"The Wasm validator accepted a branch without its label's value");
+		assertGcModuleRejected(withBody([Block(I32), F64Const(1), Br(0), End, Drop]),
+			"The Wasm validator accepted a branch with a value of the wrong type");
+		assertGcModuleRejected(withBody([Block(I32), I32Const(1), I32Const(0), BrTable([0], 1), End, Drop]),
+			"The Wasm validator accepted a branch-table target without its label's value");
+		assertGcModuleRejected(withBody([Block(null), TryTable(null, [Tag(0, 0)]), End, End], true),
+			"The Wasm validator accepted a catch whose label does not take the tag's value");
+		assertGcModuleRejected(withBody([Block(I32), TryTable(null, [CatchAll(0)]), End, I32Const(2), End, Drop], true),
+			"The Wasm validator accepted a catch-all whose label takes a value");
 	}
 
 	static function assertGcModuleRejected(module:WasmModule, message:String):Void {

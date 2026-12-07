@@ -20,8 +20,6 @@ private typedef WasmControl = {
 	final kind:Int;
 	final result:Null<WasmValueType>;
 	final height:Int;
-	final hasCatch:Bool;
-	var catchTypes:Null<Array<WasmValueType>>;
 }
 
 /** Target-level structural validation before bytes reach an embedding runtime. */
@@ -256,9 +254,7 @@ class WasmValidator {
 						controls.push({
 							kind: DEAD_FRAME,
 							result: null,
-							height: stack.length,
-							hasCatch: false,
-							catchTypes: null
+							height: stack.length
 						});
 						continue;
 					case Else, Catch(_):
@@ -280,57 +276,42 @@ class WasmValidator {
 					controls.push({
 						kind: 0,
 						result: result,
-						height: stack.length,
-						hasCatch: false,
-						catchTypes: null
+						height: stack.length
 					});
 				case Loop(result):
 					controls.push({
 						kind: 1,
 						result: result,
-						height: stack.length,
-						hasCatch: false,
-						catchTypes: null
+						height: stack.length
 					});
 				case Try(result):
 					controls.push({
 						kind: 3,
 						result: result,
-						height: stack.length,
-						hasCatch: false,
-						catchTypes: null
+						height: stack.length
 					});
 				case TryTable(result, catches):
-					for (clause in catches) {
-						var label = switch clause {
-							case Tag(_, label) | CatchAll(label): label;
-						}, targetIndex = controls.length - label - 1;
-						if (label < 0 || targetIndex < 0 || targetIndex >= controls.length)
-							throw new InternalError('Wasm function ${fn.name} has an invalid exception catch label $label');
-						var target = controls[targetIndex];
-						target.catchTypes = switch clause {
-							case Tag(_, _):
+					for (clause in catches)
+						switch clause {
+							case Tag(_, label):
 								if (tagType == null)
 									throw new InternalError('Wasm function ${fn.name} has a catch without an exception tag');
-								module.functionTypeAt(tagType).parameters.copy();
-							case CatchAll(_): [];
-						};
-					}
+								validateLabelTypes(controls, label, module.functionTypeAt(tagType).parameters, fn,
+									module);
+							case CatchAll(label):
+								validateLabelTypes(controls, label, [], fn, module);
+						}
 					controls.push({
 						kind: 4,
 						result: result,
-						height: stack.length,
-						hasCatch: catches.length > 0,
-						catchTypes: null
+						height: stack.length
 					});
 				case If(result):
 					pop(stack, I32, fn);
 					controls.push({
 						kind: 2,
 						result: result,
-						height: stack.length,
-						hasCatch: false,
-						catchTypes: null
+						height: stack.length
 					});
 				case Else:
 					if (controls.length == 0 || controls[controls.length - 1].kind != 2)
@@ -352,29 +333,19 @@ class WasmValidator {
 					var frame = controls.pop();
 					if (frame == null)
 						continue;
-					if (frame.kind == 4 && frame.hasCatch && !reachable) {
-						reset(stack, frame.height, frame.result, false, fn, module, false);
-						reachable = false;
-					} else if (!reachable && frame.catchTypes != null) {
-						reset(stack, frame.height, frame.result, false, fn, module, false);
-						for (catchType in frame.catchTypes)
-							stack.push(catchType);
-						reachable = true;
-					} else {
-						reset(stack, frame.height, frame.result, reachable, fn, module, true);
-						reachable = true;
-					}
+					reset(stack, frame.height, frame.result, reachable, fn, module, true);
+					reachable = true;
 				case Br(depth):
-					validateBranch(controls, depth, fn);
+					validateBranch(stack, controls, depth, fn, module);
 					reachable = false;
 				case BrIf(depth):
 					pop(stack, I32, fn);
-					validateBranch(controls, depth, fn);
+					validateBranch(stack, controls, depth, fn, module);
 				case BrTable(targets, defaultDepth):
 					pop(stack, I32, fn);
 					for (depth in targets)
-						validateBranch(controls, depth, fn);
-					validateBranch(controls, defaultDepth, fn);
+						validateBranch(stack, controls, depth, fn, module);
+					validateBranch(stack, controls, defaultDepth, fn, module);
 					reachable = false;
 				case Return:
 					for (index in 0...fn.type.results.length)
@@ -997,9 +968,36 @@ class WasmValidator {
 			}
 	}
 
-	static function validateBranch(controls:Array<WasmControl>, depth:Int, fn:WasmFunction):Void {
+	/** A branch to label `depth` must find the label's values on the stack: a loop's none, another frame's result. */
+	static function validateBranch(stack:Array<WasmValueType>, controls:Array<WasmControl>, depth:Int, fn:WasmFunction,
+			module:WasmModule):Void {
+		var types = labelTypes(controls, depth, fn),
+			base = controls.length == 0 ? 0 : controls[controls.length - 1].height;
+		if (stack.length - base < types.length)
+			throw new InternalError('Wasm function ${fn.name} branches to label $depth without its ${types.length} value(s)');
+		for (index in 0...types.length)
+			if (!isValueSubtype(stack[stack.length - types.length + index], types[index], module))
+				throw new InternalError('Wasm function ${fn.name} branches to label $depth with a value of the wrong type');
+	}
+
+	/** A catch clause's label must take what the clause delivers: the tag's values, or none for a catch-all. */
+	static function validateLabelTypes(controls:Array<WasmControl>, depth:Int, delivered:Array<WasmValueType>,
+			fn:WasmFunction,
+			module:WasmModule):Void {
+		var types = labelTypes(controls, depth, fn);
+		if (types.length != delivered.length)
+			throw new InternalError('Wasm function ${fn.name} has a catch whose label $depth takes ${types.length} value(s), not ${delivered.length}');
+		for (index in 0...types.length)
+			if (!isValueSubtype(delivered[index], types[index], module))
+				throw new InternalError('Wasm function ${fn.name} has a catch whose label $depth takes another type');
+	}
+
+	/** The values a branch to label `depth` carries: none to a loop's start, the result to any other frame's end. */
+	static function labelTypes(controls:Array<WasmControl>, depth:Int, fn:WasmFunction):Array<WasmValueType> {
 		if (depth < 0 || depth >= controls.length)
 			throw new InternalError('Wasm function ${fn.name} branches to invalid stack depth $depth');
+		var target = controls[controls.length - depth - 1];
+		return target.kind == 1 || target.result == null ? [] : [target.result];
 	}
 
 	static function validateDepth(fn:WasmFunction, depth:Int, labelCount:Int):Void
