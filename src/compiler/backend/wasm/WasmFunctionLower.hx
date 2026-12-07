@@ -62,7 +62,6 @@ private class StructuredEmission {
 	public final structurer:WasmStructurer;
 	public final functions:Map<String, Int>;
 	public final values:Map<Int, Int>;
-	public final predecessor:Int;
 	public final layout:WasmLayout;
 	public final allocator:Int;
 	public final globals:Map<String, Int>;
@@ -75,7 +74,6 @@ private class StructuredEmission {
 	public function new(structurer:WasmStructurer,
 			functions:Map<String, Int>,
 			values:Map<Int, Int>,
-			predecessor:Int,
 			layout:WasmLayout,
 			allocator:Int,
 			globals:Map<String, Int>,
@@ -85,7 +83,6 @@ private class StructuredEmission {
 		this.structurer = structurer;
 		this.functions = functions;
 		this.values = values;
-		this.predecessor = predecessor;
 		this.layout = layout;
 		this.allocator = allocator;
 		this.globals = globals;
@@ -286,13 +283,11 @@ class WasmFunctionLower {
 				tag: context.exceptionTag
 			};
 		}
-		var predecessor = placement.allocate(I32);
 		var structurer = new WasmStructurer(analysis), body:Array<WasmInstruction> = null;
 		// Any reducible CFG structures, so a failure here is a bug to surface rather than a reason to emit the slow dispatcher.
 		if (context.exceptionState == null && structurer.canUseStructured()) body = lowerStructured(structurer,
 			functions,
 			valueLocals,
-			predecessor,
 			layout,
 			allocator,
 			globals,
@@ -300,7 +295,7 @@ class WasmFunctionLower {
 			methods,
 			closureTypes);
 		if (body == null) {
-			var pc = placement.allocate(I32);
+			var pc = placement.allocate(I32), predecessor = placement.allocate(I32);
 			body = lowerDispatcher(analysis,
 				functions,
 				valueLocals,
@@ -350,7 +345,6 @@ class WasmFunctionLower {
 	function lowerStructured(structurer:WasmStructurer,
 			functions:Map<String, Int>,
 			values:Map<Int, Int>,
-			predecessor:Int,
 			layout:WasmLayout,
 			allocator:Int,
 			globals:Map<String, Int>,
@@ -361,15 +355,13 @@ class WasmFunctionLower {
 			state = new StructuredEmission(structurer,
 				functions,
 				values,
-				predecessor,
 				layout,
 				allocator,
 				globals,
 				strings,
 				methods,
 				closureTypes);
-		emit(body, [I32Const(-1), LocalSet(predecessor)]);
-		// `predecessor` only matters on edges into a block with phis, so only those edges set it.
+		// Only edges into a block with phis copy anything.
 		for (block in 0...ir.blockCount()) {
 			var row = ir.firstRow(block);
 			while (row >= 0) {
@@ -411,7 +403,6 @@ class WasmFunctionLower {
 						block,
 						state.values,
 						state.functions,
-						state.predecessor,
 						state.layout,
 						state.allocator,
 						state.globals,
@@ -479,7 +470,8 @@ class WasmFunctionLower {
 					}
 				}
 			case Edge(source, target):
-				if (state.phiBlocks.exists(target)) setPredecessor(body, state.predecessor, source);
+				if (state.phiBlocks.exists(target)) emitEdgeCopies(body, source,
+					state.structurer.analysis.graph.indexOf(target), state.values);
 				if (state.structurer.isBackEdge(source, target)) body.push(Br(state.depthOf(frame -> switch frame {
 					case LoopFrame(header):
 						header == target;
@@ -505,14 +497,13 @@ class WasmFunctionLower {
 			block:Int,
 			values:Map<Int, Int>,
 			functions:Map<String, Int>,
-			predecessor:Int,
 			layout:WasmLayout,
 			allocator:Int,
 			globals:Map<String, Int>,
 			strings:Map<String, Int>,
 			methods:Map<String, String>,
 			closureTypes:Map<String, WasmClosureTypes>):Void {
-		emitPhiGroup(body, block, values, predecessor);
+		// Its phis were assigned on the edge that entered it (emitEdgeCopies).
 		var terminator = ir.terminatorRow(block), row = ir.firstRow(block), index = 0;
 		while (row >= 0 && row != terminator) {
 			// Safepoint liveness describes the instruction's entry state; snapshot before it can allocate or collect.
@@ -524,6 +515,47 @@ class WasmFunctionLower {
 			row = ir.nextRow(row);
 			index++;
 		}
+	}
+
+	/**
+	 * Assigns the phis of block `target` (an index) their inputs from block `source` (an id), on the edge between them, which only
+	 * that edge's control flow reaches. The copies are one parallel assignment: when a phi's input is another phi's
+	 * output, as values swapped around a loop are, every input is read into a temporary before any phi is written.
+	 */
+	function emitEdgeCopies(body:Array<WasmInstruction>, source:Int, target:Int, values:Map<Int, Int>):Void {
+		var sources:Array<Int> = [], destinations:Array<Int> = [], types:Array<IrType> = [];
+		var row = ir.firstRow(target);
+		while (row >= 0) {
+			var output = ir.output(row);
+			if (ir.opcode(row) == IrOpcode.Phi && !ir.valueType(output).match(Void))
+				for (index in 0...ir.operandCount(row))
+					if (ir.auxInt(row, index) == source) {
+						var from = requiredLocal(values, ir.operand(row, index)), to = requiredLocal(values, output);
+						if (from != to) {
+							sources.push(from);
+							destinations.push(to);
+							types.push(ir.valueType(output));
+						}
+						break;
+					}
+			row = ir.nextRow(row);
+		}
+		var overlaps = false;
+		for (destination in destinations)
+			if (sources.indexOf(destination) >= 0)
+				overlaps = true;
+		if (!overlaps) {
+			for (index in 0...sources.length)
+				emit(body, [LocalGet(sources[index]), LocalSet(destinations[index])]);
+			return;
+		}
+		var staged = [for (index in 0...sources.length) {
+			var temporary = context.placement.allocate(context.representation.values.valueType(types[index]));
+			emit(body, [LocalGet(sources[index]), LocalSet(temporary)]);
+			temporary;
+		}];
+		for (index in 0...staged.length)
+			emit(body, [LocalGet(staged[index]), LocalSet(destinations[index])]);
 	}
 
 	/** Reuse the condition for a pure two-arm constant join: `phi`, in `block` (an index), joins two constants. */
@@ -945,12 +977,6 @@ class WasmFunctionLower {
 		}
 		return false;
 	}
-
-	static function setPredecessor(body:Array<WasmInstruction>, predecessor:Int, sourceBlock:Int):Void emit(body,
-		[
-			I32Const(sourceBlock),
-			LocalSet(predecessor)
-		]);
 
 	function lowerInstruction(body:Array<WasmInstruction>,
 			row:Int,
