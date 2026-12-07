@@ -255,6 +255,13 @@ kept object when they are equal, so every stage memo after it holds by identity.
 function's new IR is compared with the stored one, and the stored object comes back; the IR stages, the inliner, the verifier
 and lowering then find their memos. The frontend follows once 3c, 3d and M4c have put its state in the database.
 
+The premise was checked on the self-compile (HashLink, origin 1f116713c), by a digest of each function's encoding, which names
+its identities rather than holding process ids. Two cold processes agree on all 15,441 IR generation values. A session that
+built cold, then took the perf guard's signature edit and a body edit that adds a lambda and an anonymous structure (1,277
+functions changed), holds IR generation values equal to a cold build of the edited sources in another process for all
+15,444 functions, and the same final IR for all 15,662. So a function's IR does not depend on what the process compiled
+before it, which is what lets a restarted process find the stored IR.
+
 **What the database holds after a build** (self-compile with a kept session, origin 1bd81fa2f): IR generation 15,441
 functions; the per-function stage kinds about 15,000 memos each, but a stage returns an unchanged function as the same object,
 so all kinds together hold 21,367 distinct function objects: 1.39 M rows, 69 MB of bodies with one shared identity table of
