@@ -403,12 +403,14 @@ class Scope {
 			receiver:Bool = false,
 			?localFunction:LocalFunction, ?declaration:String, ?temporary:TemporaryLocal):LocalBinding {
 		var id = bindingId == null ? '$' + 'l${allocateLocalId()}:$name' : bindingId;
+		// A binding named here is spelt `$lN:name`, so its source name is `name`; one named by the caller keeps its own spelling.
+		var local = bindingId == null ? new TypedLocal(id, name) : new TypedLocal(id);
 		var value:LocalBinding = {
 			source: name,
 			declaration: declaration == null ? BindingWalker.key(name, span) : declaration,
 			declared: type,
 			id: id,
-			local: new TypedLocal(id),
+			local: local,
 			receiver: receiver,
 			localFunction: localFunction,
 			scoped: false,

@@ -133,10 +133,10 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		return value;
 	}
 
-	public function debugLocal(identity:String, span:SourceSpan, scopeEnd:Int):Void {
+	public function debugLocal(identity:String, span:SourceSpan, scopeEnd:Int, ?sourceName:String):Void {
 		if (debugLocals.exists(identity))
 			return;
-		var name = compiler.ir.gen.DebugNames.sourceLocal(identity);
+		var name = sourceName ?? compiler.ir.gen.DebugNames.sourceLocal(identity);
 		if (name == null)
 			return;
 		debugLocals.set(identity, {
@@ -385,7 +385,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 			shown.push(0);
 		var known = shown[variable];
 		if (known == 0) {
-			known = compiler.ir.gen.DebugNames.sourceLocal(variables.variableName(variable)) == null ? 2 : 1;
+			known = compiler.ir.gen.DebugNames.hasSourceLocal(variables.variableName(variable)) ? 1 : 2;
 			shown[variable] = known;
 		}
 		if (known == 1) {

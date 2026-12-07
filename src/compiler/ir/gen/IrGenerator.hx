@@ -531,7 +531,7 @@ class IrGenerator {
 				case TDeclare(local, type, span):
 					var name = local.text;
 					localTypes.set(name, lowerType(type));
-					builder.debugLocal(name, span, scopeEnd);
+					builder.debugLocal(name, span, scopeEnd, local.sourceName);
 					var cellType = localTypes.get("__cell:" + name);
 					if (cellType != null)
 						switch cellType {
@@ -540,7 +540,7 @@ class IrGenerator {
 						}
 				case TVar(local, initializer, span):
 					var name = local.text;
-					builder.debugLocal(name, span, scopeEnd);
+					builder.debugLocal(name, span, scopeEnd, local.sourceName);
 					var arrayPlace = switch initializer.expression {
 						case TCall("$value.place", [inner]): arrayValuePlace(inner);
 						default: null;

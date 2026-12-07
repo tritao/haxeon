@@ -12,8 +12,12 @@ import compiler.types.Type.CompilerType;
 class TypedLocal {
 	public final text:String;
 
-	public function new(text:String) {
+	/** The name the local has in the source, which a debugger shows; null for one the compiler made or named itself. */
+	public final sourceName:Null<String>;
+
+	public function new(text:String, ?sourceName:String) {
 		this.text = text;
+		this.sourceName = sourceName;
 	}
 }
 
