@@ -108,8 +108,8 @@ class CheckBuildParityMain {
 		try {
 			var modules = switch request {
 				case Build: compiler.compile("Main", null, false).moduleNames;
-				case Check: compiler.analyze("Main", null, true, [], false).moduleNames;
-				case Editor: compiler.analyze("Main", null, true).moduleNames;
+				case Check: compiler.analyze("Main", null, {requireEntry: true, indexSemantics: false}).moduleNames;
+				case Editor: compiler.analyze("Main", null, {requireEntry: true}).moduleNames;
 			};
 			return "ok\n" + describe(compiler.warnings(modules));
 		} catch (error:CompileError)

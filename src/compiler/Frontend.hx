@@ -82,7 +82,7 @@ class Frontend {
 			defines.push("native-abi-target=" + nativeAbi);
 		compiler.configure("frontend-" + target, "frontend", defines);
 		compiler.update(file.path, file.text, ENTRY);
-		compiler.analyze(ENTRY, null, !library, null, true, true);
+		compiler.analyze(ENTRY, null, {requireEntry: !library, lowers: true});
 		var typed = compiler.lastTypedProgram;
 		if (typed == null)
 			throw new InternalError("An analysis keeps its typed program");

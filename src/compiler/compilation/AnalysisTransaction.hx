@@ -24,14 +24,14 @@ class AnalysisTransaction {
 	final indexSemantics:Bool;
 
 	/** The caller lowers the typed program (`Compiler.analyze`). */
-	final typesForLowering:Bool;
+	final lowers:Bool;
 
-	public function new(compiler:Compiler, entryModule:String, token:Null<CancellationToken>, requireEntry = false,
-			?roots:Array<String>, indexSemantics = true, typesForLowering = false) {
-		this.requireEntry = requireEntry;
-		this.typesForLowering = typesForLowering;
-		this.indexSemantics = indexSemantics;
-		this.roots = roots ?? [];
+	public function new(compiler:Compiler, entryModule:String, token:Null<CancellationToken>,
+			request:Compiler.AnalysisRequest) {
+		this.requireEntry = request.requireEntry ?? false;
+		this.lowers = request.lowers ?? false;
+		this.indexSemantics = request.indexSemantics ?? true;
+		this.roots = request.roots ?? [];
 		this.compiler = compiler;
 		this.entryModule = entryModule;
 		this.token = token;
@@ -56,7 +56,7 @@ class AnalysisTransaction {
 				diagnosticWork.push(dependency);
 		}
 		try {
-			var context = new CompilationContext(compiler, candidate, indexSemantics, requireEntry, typesForLowering);
+			var context = new CompilationContext(compiler, candidate, indexSemantics, requireEntry, lowers);
 			for (root in roots)
 				if (context.rootModules.indexOf(root) < 0)
 					context.rootModules.push(root);

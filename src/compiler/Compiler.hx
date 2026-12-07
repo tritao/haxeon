@@ -193,6 +193,24 @@ typedef AnalysisResult = {
 	final moduleNamespaceUses:Array<compiler.semantic.AliasTable.ModuleNamespaceUse>;
 }
 
+/** What an analysis (`Compiler.analyze`) is for. A field left out takes the default an editor's analysis has. */
+typedef AnalysisRequest = {
+	/** Fail, as a build fails, when the program has no executable entry point. False by default. */
+	final ?requireEntry:Bool;
+
+	/** Modules typed with the entry for this analysis only, beside `rootModules`. */
+	final ?roots:Array<String>;
+
+	/** Build the semantic models an editor reads, as for `compile`; a check that only reports errors needs none. True by default. */
+	final ?indexSemantics:Bool;
+
+	/**
+	 * The caller lowers the typed program itself (`Frontend`), so what lowering calls is typed with it, as a build types it
+	 * (`DemandedBodies`). False by default.
+	 */
+	final ?lowers:Bool;
+}
+
 /**
  * Persistent incremental compiler and owner of all module and backend state.
  * Compilation is transactional: failed edits do not replace published artifacts.
@@ -624,18 +642,10 @@ class Compiler {
 			? compiler.ir.pipeline.TargetProfile.wasm : compiler.ir.pipeline.TargetProfile.hashLink);
 	}
 
-	/**
-	 * Update semantic state without assembling or publishing a runtime artifact. `requireEntry` fails it, as a build fails, when the
-	 * program has no executable entry point. `roots` are typed with the entry for this analysis only, beside `rootModules`.
-	 * `indexSemantics` builds the semantic models an editor reads, as for `compile`; a check that only reports errors needs none.
-	 * `typesForLowering`: the caller lowers the typed program itself (`Frontend`), so what lowering calls is typed as a build
-	 * types it.
-	 */
-	public function analyze(entryModule:String, ?token:CancellationToken, requireEntry = false, ?roots:Array<String>,
-			indexSemantics = true, typesForLowering = false):AnalysisResult {
+	/** Update semantic state without assembling or publishing a runtime artifact, as `request` asks (an editor's, by default). */
+	public function analyze(entryModule:String, ?token:CancellationToken, ?request:AnalysisRequest):AnalysisResult {
 		refreshEmbeddedInputs();
-		return new AnalysisTransaction(this, entryModule, token, requireEntry, roots ?? [], indexSemantics,
-			typesForLowering).run();
+		return new AnalysisTransaction(this, entryModule, token, request ?? {}).run();
 	}
 
 	public function dependentModules(module:String):Array<String>

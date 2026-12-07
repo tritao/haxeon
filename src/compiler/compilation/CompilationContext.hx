@@ -67,7 +67,7 @@ class CompilationContext {
 	 * Whether what the frontend types is lowered, by this build or by its caller (`Frontend`), so it types what lowering calls
 	 * as well (`DemandedBodies`). An analysis for the editor or a check lowers nothing.
 	 */
-	public final typesForLowering:Bool;
+	public final lowers:Bool;
 
 	/** The functions the frontend typed: those an edit invalidated, or every one in a first build. */
 	public var frontendTypedFunctions = 0;
@@ -89,10 +89,10 @@ class CompilationContext {
 	final buildSemanticModels:Bool;
 
 	public function new(compiler:Compiler, state:SessionState, ?buildSemanticModels = true, ?requireEntry = false,
-			?typesForLowering = true) {
+			?lowers = true) {
 		this.owner = compiler;
 		this.requireEntry = requireEntry;
-		this.typesForLowering = typesForLowering;
+		this.lowers = lowers;
 		this.buildSemanticModels = buildSemanticModels;
 		this.state = state;
 		defines = owner.defines;
@@ -115,7 +115,7 @@ class CompilationContext {
 
 	/** A context with this one's configuration over `state`. */
 	public function over(state:SessionState):CompilationContext
-		return new CompilationContext(owner, state, buildSemanticModels, requireEntry, typesForLowering);
+		return new CompilationContext(owner, state, buildSemanticModels, requireEntry, lowers);
 
 	public function parse(module:ModuleState, entry:String, body:Map<String, Bool>, signatures:Map<String, Bool>,
 			structural:Map<String, Bool>):Void {
