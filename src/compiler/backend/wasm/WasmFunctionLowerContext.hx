@@ -20,9 +20,9 @@ typedef WasmFunctionGcRootState = {
 	final frame:Int;
 	final top:Int;
 	final frameTop:Int;
-	final slots:Array<Int>;
-	final slotByValue:Map<Int, Int>;
-	final live:Map<Int, Map<Int, Array<Int>>>;
+	/** Each root value's local. */
+	final locals:Map<Int, Int>;
+	final plan:WasmRootFrame;
 	final size:Int;
 }
 

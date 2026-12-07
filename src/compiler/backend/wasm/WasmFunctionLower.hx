@@ -22,6 +22,7 @@ import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmRepresentation.WasmRepresentationSet;
 import compiler.backend.wasm.WasmFunctionLowerContext.WasmFunctionGcRootState;
+import compiler.backend.wasm.WasmRootFrame.WasmRootStore;
 import compiler.backend.wasm.WasmFunctionLowerContext.WasmFunctionExceptionState;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringKind;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringResult;
@@ -222,8 +223,7 @@ class WasmFunctionLower {
 			placement = context.placement,
 			valueLocals = context.valueLocals,
 			locals = context.locals;
-		var rootLocals:Array<Int> = [],
-			rootIds:Map<Int, Bool> = [],
+		var rootIds:Map<Int, Bool> = [],
 			live:Map<Int, Map<Int, Array<Int>>> = [],
 			scalarRoots:Map<Int, Array<Int>> = [],
 			synthetic = -1;
@@ -253,21 +253,20 @@ class WasmFunctionLower {
 		}
 		var rootValueIds = [for (valueId in rootIds.keys()) valueId];
 		rootValueIds.sort((left, right) -> left - right);
-		var slotByValue:Map<Int, Int> = [];
-		for (index in 0...rootValueIds.length) {
-			slotByValue.set(rootValueIds[index], index);
-			rootLocals.push(requiredLocal(valueLocals, rootValueIds[index]));
+		var rootLocals:Map<Int, Int> = [for (valueId in rootValueIds) valueId => requiredLocal(valueLocals, valueId)];
+		if (rootValueIds.length == 0)
+			context.gcRootState = null;
+		else {
+			var plan = new WasmRootFrame(ir, graph, live, rootValueIds);
+			context.gcRootState = {
+				frame: placement.allocate(I32),
+				top: rootTop,
+				frameTop: rootFrameTop,
+				locals: rootLocals,
+				plan: plan,
+				size: align(WasmLayout.ROOT_VALUES_OFFSET + plan.slotCount * 4, 8)
+			};
 		}
-		var rootFrame = rootLocals.length == 0 ? null : placement.allocate(I32);
-		context.gcRootState = rootFrame == null ? null : {
-			frame: rootFrame,
-			top: rootTop,
-			frameTop: rootFrameTop,
-			slots: rootLocals,
-			slotByValue: slotByValue,
-			live: live,
-			size: align(12 + rootLocals.length * 4, 8)
-		};
 		var structurer = new WasmStructurer(ir.name, graph);
 		// In the neutral profile every function in an exception-enabled module handles exceptions: a callee can return a
 		// pending exception to a caller that owns the active Haxe handler.
@@ -2439,6 +2438,9 @@ class WasmFunctionLower {
 			LocalGet(state.frame),
 			GlobalGet(state.frameTop),
 			I32Store(WasmLayout.ROOT_PREVIOUS_FRAME_OFFSET),
+		];
+		// The count covers no slot until a safepoint has written them all (WasmRootFrame).
+		result = result.concat([
 			LocalGet(state.frame),
 			I32Const(0),
 			I32Store(WasmLayout.ROOT_COUNT_OFFSET),
@@ -2448,29 +2450,31 @@ class WasmFunctionLower {
 			GlobalSet(state.top),
 			LocalGet(state.frame),
 			GlobalSet(state.frameTop)
-		];
+		]);
 		return result;
 	}
+
+	static inline function rootSlotOffset(slot:Int):Int
+		return WasmLayout.ROOT_VALUES_OFFSET + slot * 4;
+
+	static function rootStore(state:WasmFunctionGcRootState, store:WasmRootStore):Array<WasmInstruction>
+		return store.slot == WasmRootFrame.COUNT ? [
+			LocalGet(state.frame),
+			I32Const(state.plan.slotCount),
+			I32Store(WasmLayout.ROOT_COUNT_OFFSET)
+		] : [
+			LocalGet(state.frame),
+			store.value == WasmRootFrame.NONE ? I32Const(0) : LocalGet(requiredLocal(state.locals, store.value)),
+			I32Store(rootSlotOffset(store.slot))
+		];
 
 	function snapshotRoots(body:Array<WasmInstruction>, ?block:Int = -1, ?instruction:Int = -1):Void {
 		var rootState = context.gcRootState;
 		if (rootState == null || block < 0 || instruction < 0) return;
-		var state = rootState;
-		var blockLive = state.live.get(block);
-		if (blockLive == null) return;
-		var live = blockLive.get(instruction);
-		if (live == null) return;
-		body.push(LocalGet(state.frame));
-		body.push(I32Const(live.length));
-		body.push(I32Store(WasmLayout.ROOT_COUNT_OFFSET));
-		for (denseIndex in 0...live.length) {
-			var valueId = live[denseIndex];
-			var index = state.slotByValue.get(valueId);
-			if (index == null) continue;
-			body.push(LocalGet(state.frame));
-			body.push(LocalGet(state.slots[index]));
-			body.push(I32Store(WasmLayout.ROOT_VALUES_OFFSET + denseIndex * 4));
-		}
+		var stores = rootState.plan.storesAt(block, instruction);
+		if (stores != null)
+			for (store in stores)
+				emit(body, rootStore(rootState, store));
 	}
 
 	function restoreRoots(body:Array<WasmInstruction>):Void {

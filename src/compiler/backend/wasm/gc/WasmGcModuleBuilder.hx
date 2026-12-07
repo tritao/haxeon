@@ -213,10 +213,9 @@ class WasmGcModuleBuilder {
 		])
 			if (usedNatives.exists(name)) {
 				// An exception's match is the subtype test: one body serves both.
-				var test = name == "__exception_matches" ? "__std_is_of_type" : name;
-				if (!functions.exists(test))
-					addGcTypeTest(module, functions, plan, gcRepresentation, test);
-				functions.set(name, functions.get(test));
+				var test = name == "__exception_matches" ? "__std_is_of_type" : name, built = functions.get(test);
+				functions.set(name,
+					built != null ? built : addGcTypeTest(module, functions, plan, gcRepresentation, test));
 			}
 		addGcMapRuntimeFunctions(module, functions, plan, program, usedNatives);
 		compiler.backend.wasm.WasmValueLaneRuntime.declare(module, functions, program,
@@ -613,7 +612,7 @@ class WasmGcModuleBuilder {
 
 	/** One shared function per Dynamic type test native, each testing a value against every type in the program. */
 	static function addGcTypeTest(module:WasmModule, functions:Map<String, Int>, plan:WasmGcTypePlan,
-			representation:WasmGcRepresentation, name:String):Void {
+			representation:WasmGcRepresentation, name:String):Int {
 		var locals:Array<WasmLocal> = [], nextLocal = 2, allocateLocal:WasmValueType->Int = type -> {
 			locals.push({type: type});
 			return nextLocal++;
@@ -623,8 +622,10 @@ class WasmGcModuleBuilder {
 				body: null}).typeTestBody(name, 0, 1, resultLocal);
 		body.push(LocalGet(resultLocal));
 		body.push(Return);
-		functions.set(name,
-			module.addFunction(new WasmFunction(name, plan.wasmFunctionType([Dyn, TypeRef], Bool), locals, body)));
+		var index = module.addFunction(new WasmFunction(name, plan.wasmFunctionType([Dyn, TypeRef], Bool), locals,
+			body));
+		functions.set(name, index);
+		return index;
 	}
 
 	/** Add typed field readers without changing the constructor structs or their allocation. */
