@@ -673,7 +673,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		for (name in copyNames)
 			typedFunctions.push(dynamicStructures.get(name));
 		// Every declaration and function the program lists was registered when it joined it, so nothing is registered again here.
-		var keptStructures = retained == null ? [] : keepStructures(retained);
+		var keptStructures:Map<String, Bool> = retained == null ? [] : keepStructures(retained);
 		var nativeTypeDescriptors = bodyTyper.expressionTyper.nativeTypeDescriptors();
 		var generatedDoneAt = Sys.time() * 1000.0;
 		var allocationAfterGenerated = AllocationMeter.sample();
