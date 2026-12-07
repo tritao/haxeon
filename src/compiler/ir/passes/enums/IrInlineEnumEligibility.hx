@@ -228,8 +228,6 @@ class IrInlineEnumEligibility {
 				block(declaration.name, "canonical native payload layout");
 			else if (planner.shape(declaration.name) == null)
 				block(declaration.name, "recursive or disproportionate layout");
-			else if (EnumRuntimeType.declaration(declaration.name) != declaration.name)
-				block(declaration.name, "generic enum transport");
 			// Reference payloads retain nominal callable descriptors; do not rewrite one side of their ABI.
 			for (constructor in declaration.cases)
 				for (parameter in constructor.params)

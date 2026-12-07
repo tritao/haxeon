@@ -108,7 +108,48 @@ class SourceInlineEnumMain {
 				Sys.println("PASS " + target + " inline=" + inlining);
 				sys.FileSystem.deleteFile(path);
 				checkNativeMapEnum(target, inlining);
+				checkGenericInstances(target, inlining);
 			}
+	}
+
+	/** Concrete `Result` instances are inline values: returning, storing and matching them allocates nothing (ADR 0022). */
+	static function checkGenericInstances(target:String, inlining:Bool):Void {
+		var compiler = new Compiler("stdlib");
+		compiler.configure("generic-enum-" + target + inlining, "generic-enum", BackendTargets.defines(target));
+		compiler.options = new CompileOptions({inlining: inlining});
+		compiler.livePatching = false;
+		compiler.update("Main.hx", sys.io.File.getContent("tests/programs/source-inline-generic-enum.hx"));
+		var compiled = compiler.compile("Main"), instances = 0;
+		for (declaration in compiled.ir.enums)
+			if (StringTools.startsWith(declaration.name,
+				"std.Result" + compiler.types.typing.EnumRuntimeType.SEPARATOR)) {
+				if (declaration.inlineStorage == null)
+					throw 'Result instance ${declaration.name} stayed boxed on $target inline=$inlining';
+				instances++;
+			}
+		if (instances < 3)
+			throw 'Missing Result instances on $target inline=$inlining';
+		var root = Sys.getEnv("TMPDIR");
+		if (root == null || root == "") root = "/tmp";
+		var path = root + "/generic-enum-" + target + "-" + inlining + "-" + Std.random(0x7fffffff)
+			+ (target == "hl" ? ".hl" : ".wasm");
+		sys.io.File.saveBytes(path, target == "hl"
+			? compiled.artifact.hashLink().hashLinkBytes().flatten()
+			: new WasmBackend().compile(compiled.ir, {
+				target: target == "wasm32" ? Wasm32 : WasmGc,
+				debugNames: true,
+				wasmMemoryStats: target == "wasm32",
+				wasmGcStress: target == "wasm32",
+				wasmGcAllocationCount: target == "wasm-gc"
+			}).bytes);
+		var js =
+			'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;if(e.main()!==42)throw Error("result");const c=e.__allocation_count||e["haxeon.memory.allocation_count"];for(const n of [8,1024]){const before=c();if(e["ResultCensus.perform"](n)!==42*n)throw Error("repeat");if(c()!==before)throw Error("Result transport allocated "+(c()-before));}';
+		var status = Sys.command(target == "hl" ? TestHashLink.vm() : "node",
+			target == "hl" ? [path] : ["-e", js, path]);
+		sys.FileSystem.deleteFile(path);
+		if (status != (target == "hl" ? 42 : 0))
+			throw 'Result instances failed on $target inline=$inlining ($status)';
+		Sys.println('PASS $target inline=$inlining Result instances allocate nothing');
 	}
 
 	static function checkNativeMapEnum(target:String, inlining:Bool):Void {

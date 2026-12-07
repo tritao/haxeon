@@ -1,0 +1,97 @@
+enum Failure {
+	Negative;
+	TooLarge(by:Int);
+}
+
+class Holder {
+	public var last:Null<Result<Int, Failure>>;
+
+	public function new() {}
+}
+
+class ResultCensus {
+	static final text = "ok";
+	static final holder = new Holder();
+	static var saved:Null<Result<String, Failure>>;
+	static final values:Array<Result<Int, Failure>> = [Ok(40), Err(Negative), Err(TooLarge(2))];
+
+	static function checked(value:Int):Result<Int, Failure> {
+		if (value < 0)
+			return Err(Negative);
+		if (value > 100)
+			return Err(TooLarge(value - 100));
+		return Ok(value);
+	}
+
+	static function named(flag:Bool):Result<String, Failure>
+		return flag ? Ok(text) : Err(Negative);
+
+	static function done(value:Int):Result<Void, Failure>
+		return value < 0 ? Err(Negative) : Ok();
+
+	static function score(value:Result<Int, Failure>):Int
+		return switch value {
+			case Ok(number): number;
+			case Err(Negative): -1;
+			case Err(TooLarge(by)): -by;
+		};
+
+	@:expose public static function perform(count:Int):Int {
+		var sum = 0;
+		for (index in 0...count) {
+			var first = checked(40);
+			var copy = first;
+			first = checked(-1);
+			holder.last = copy;
+			saved = named(true);
+			var label = switch saved {
+				case null: -100;
+				case Ok(value): value.length;
+				case Err(_): -100;
+			};
+			var finished = switch done(index) {
+				case Ok(): 0;
+				case Err(_): -100;
+			};
+			var kept = holder.last;
+			sum += (kept == null ? -100 : score(kept)) + label + finished;
+			if (score(first) != -1 || score(checked(103)) != -3)
+				return -1;
+		}
+		return sum;
+	}
+
+	public static function arrays():Bool {
+		var created = new Array<Result<Int, Failure>>();
+		created.push(checked(2));
+		created.push(checked(-5));
+		if (score(created[0]) != 2 || score(created[1]) != -1)
+			return false;
+		var copy = values[0];
+		values[0] = Err(TooLarge(9));
+		if (score(copy) != 40)
+			return false;
+		values[0] = copy;
+		var sum = 0;
+		for (value in values)
+			sum += score(value);
+		return sum == 37;
+	}
+}
+
+function main():Int {
+	if (!ResultCensus.arrays() || ResultCensus.perform(8) != 336)
+		return 1;
+	#if !wasm
+	for (count in [8, 1024]) {
+		std.memory.Collector.startCensus(0);
+		var before = std.memory.Collector.allocatedBytes();
+		var result = ResultCensus.perform(count);
+		var allocated = std.memory.Collector.allocatedBytes() - before;
+		std.memory.Collector.stopCensus();
+		if (result != 42 * count || allocated != 0)
+			return 2;
+	}
+	#end
+	return 42;
+}
