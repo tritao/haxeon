@@ -3,35 +3,33 @@
 	"input_revision": "d06ec2a503c26bebb54f56c6513fad630e65de45",
 	"metrics": {
 		"allocated_bytes": {
-			"value": 3311801024,
+			"value": 3049257160,
 			"tolerance": 0.02,
-			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates.",
-			"raise_reason": "frozen inputs moved to d06ec2a503c2: frozen inputs moved to the commit that imports types declared beside another module's own type, which the Haxe name rule needs"
+			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates."
 		},
 		"collections": {
-			"value": 2,
+			"value": 5,
 			"tolerance_abs": 1,
-			"why": "Phase-end collections (CompileOptions.phaseCollections) plus the byte trigger as a safety net; one extra collection can come from crossing a trigger boundary."
+			"why": "Phase-end collections (CompileOptions.phaseCollections) plus the byte trigger as a safety net; one extra collection can come from crossing a trigger boundary.",
+			"raise_reason": "A compile that keeps no session collects at every phase boundary, typing's end included: peak RSS falls about a quarter for the two collections added"
 		},
 		"live_bytes_tables": {
-			"value": 281123226,
+			"value": 211183206,
 			"tolerance": 0.03,
 			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth."
 		},
 		"live_bytes_ir": {
-			"value": 305869619,
+			"value": 236663603,
 			"tolerance": 0.03,
-			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth.",
-			"raise_reason": "Bytes data moved from malloc into the collector's heap (Keep Bytes data in the collector's memory), so the collector counts it: not new data. Census A/B on the self-compile: +11.2 MB of pointer-free blocks and raw headers that replace finalizer blocks, no other type grows, malloc in use -10.6 MB. With malloc's free memory returned after each sweep (fork), peak RSS: self-compile +0.4%, small live server 174 -> 88 MB, UI live server 697 -> 720 MB (+3.3%: the trigger's headroom and the empty-page budget now include the Bytes data, and variable-size pages fragment)"
+			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth."
 		},
 		"live_bytes_backend": {
-			"value": 338585190,
+			"value": 253860250,
 			"tolerance": 0.03,
-			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth.",
-			"raise_reason": "Bytes data moved from malloc into the collector's heap (Keep Bytes data in the collector's memory), so the collector counts it: not new data. Census A/B on the self-compile: +11.2 MB of pointer-free blocks and raw headers that replace finalizer blocks, no other type grows, malloc in use -10.6 MB. With malloc's free memory returned after each sweep (fork), peak RSS: self-compile +0.4%, small live server 174 -> 88 MB, UI live server 697 -> 720 MB (+3.3%: the trigger's headroom and the empty-page budget now include the Bytes data, and variable-size pages fragment)"
+			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth."
 		},
 		"peak_rss_bytes": {
-			"value": 1727209472,
+			"value": 1310457856,
 			"tolerance": 0.08,
 			"why": "An outcome of the collection schedule, not a measure of the work: reported and gated loosely, while allocation and the live data at the phase boundaries gate tightly."
 		},

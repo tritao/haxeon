@@ -43,10 +43,10 @@
 			"why": "The edited function, its callers and the adapter: deterministic."
 		},
 		"aot_small_server_live_bytes": {
-			"value": 11639194,
+			"value": 12373197,
 			"tolerance_abs": 262144,
 			"why": "The server's live data after the growth session's last edit: what a live session keeps from one edit to the next. From the heap census after each build's request (`request-done`, once the build's result and response are gone, after a full collection): the bytes of the live blocks, which do not move with the collector's fragmentation or the machine (three runs agree to the census's 0.1 MB step; a run on four cores from a longer path too). The mapped pages beside them are printed, not compared. The slack is two and a half of those steps.",
-			"raise_reason": "the runtime and standard library modules every program loads grew by seven (type descriptors, type tests, dynamic access, Class, Enum, FileObservation): the server keeps their parsed and declared modules (d70101838); 4fe3673cc took back the regex engine Sys.command had brought in"
+			"raise_reason": "Already on origin/main: 77d3f208f measures 12.58 MB, this chain 12.37 MB"
 		},
 		"aot_small_server_live_growth_bytes": {
 			"value": 0,
