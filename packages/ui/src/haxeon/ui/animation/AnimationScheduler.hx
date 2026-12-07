@@ -10,6 +10,14 @@ import haxeon.ui.animation.Animation;
 class AnimationScheduler {
 	final active:Array<AnimationHandle>;
 	internal var onFrameRequested:Null<Void->Void>;
+	/**
+	 * Set by a host while it renders a frame after which it reads `waitSeconds` again (the desktop UiHost): an animation
+	 * that starts by waiting, tracked during that frame, then needs no frame of its own to be scheduled.
+	 */
+	internal var hostReadsWaitAfterFrame = false;
+
+	/** Whether `track` skipped a frame request while `hostReadsWaitAfterFrame` was set; the host clears it. */
+	internal var skippedFrameRequest = false;
 
 	internal function new() {
 		active = [];
@@ -25,7 +33,10 @@ class AnimationScheduler {
 				return handle;
 		var handle = new AnimationHandle(this, animation);
 		active.push(handle);
-		requestFrame();
+		if (!hostReadsWaitAfterFrame || !(animation is DelayedAnimation) || (cast animation : DelayedAnimation).delaySeconds() <= 0.0)
+			requestFrame();
+		else
+			skippedFrameRequest = true;
 		return handle;
 	}
 

@@ -221,17 +221,33 @@ internal class HostedUiApp implements App {
 		recorder.begin(surface, tick.timeSeconds, 0, -1, -1, 0);
 		ui.measureFrameTimings = recorder.enabled;
 		var rendered = false;
+		var skippedFrameRequest = false;
 		{
 			frameGc.beginFrame();
 			defer frameGc.endFrame();
+			// The frame reads the animations' wait below, so one that starts by waiting needs no frame request.
+			var app = ui.app();
+			var animations = app == null ? null : app.context().animations;
+			if (animations != null) {
+				animations.hostReadsWaitAfterFrame = true;
+				animations.skippedFrameRequest = false;
+			}
+			defer if (animations != null) animations.hostReadsWaitAfterFrame = false;
 			rendered = ui.render(tick.timeSeconds, false, acquired);
+			skippedFrameRequest = animations != null && animations.skippedFrameRequest;
 		}
 		recorder.submitted(rendered);
 		recorder.endRender();
 		#else
 		var rendered = ui.render(tick.timeSeconds, false, acquired);
 		#end
-		if (!rendered) return;
+		if (!rendered) {
+			#if !wasm
+			// The wait is read only after a rendered frame: ask for the frame an animation tracked during this one skipped.
+			if (skippedFrameRequest && ui.state == UiHostLifecycle.Running) surface.requestFrame();
+			#end
+			return;
+		}
 		var onFrameRendered = options.onFrameRendered;
 		if (onFrameRendered != null) onFrameRendered();
 		var appContext = ui.app().context();
