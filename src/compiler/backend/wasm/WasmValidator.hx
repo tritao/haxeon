@@ -10,6 +10,7 @@ import compiler.backend.wasm.WasmTypes.WasmStorageType;
 import compiler.backend.wasm.WasmTypes.WasmFieldType;
 import compiler.backend.wasm.WasmTypes.WasmCompositeType;
 import compiler.backend.wasm.WasmTypes.WasmTypeGroup;
+import compiler.backend.wasm.WasmTypes.WasmTypeEquality;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmGlobal;
@@ -866,7 +867,7 @@ class WasmValidator {
 
 	static function pop(stack:Array<WasmValueType>, expected:WasmValueType, fn:WasmFunction, ?module:WasmModule):Void {
 		var actual = popAny(stack, fn);
-		if (module == null ? !sameValueType(actual, expected) : !isValueSubtype(actual, expected, module))
+		if (module == null ? !standsFor(actual, expected) : !isValueSubtype(actual, expected, module))
 			throw new InternalError('Wasm function ${fn.name} expected $expected on the value stack, got $actual');
 	}
 
@@ -881,7 +882,7 @@ class WasmValidator {
 	}
 
 	static function isHeapSubtype(actual:WasmHeapType, expected:WasmHeapType, module:WasmModule):Bool {
-		if (sameHeapType(actual, expected))
+		if (WasmTypeEquality.heapTypes(actual, expected))
 			return true;
 		return switch actual {
 			case Type(index) if (index >= 0 && index < module.typeCount()):
@@ -959,37 +960,13 @@ class WasmValidator {
 		return false;
 	}
 
-	static function sameValueType(left:WasmValueType, right:WasmValueType):Bool
-		return switch [left, right] {
-			case [I32, I32], [I64, I64], [F32, F32], [F64, F64]: true;
-			case [Ref(leftType), Ref(rightType)]: (!leftType.nullable || rightType.nullable)
-				&& sameHeapType(leftType.heap, rightType.heap);
-			default: false;
+	/** Whether `actual` stands where `expected` is: the same type, or a non-null reference where a nullable one is. */
+	static function standsFor(actual:WasmValueType, expected:WasmValueType):Bool
+		return switch [actual, expected] {
+			case [Ref(actualType), Ref(expectedType)]: (!actualType.nullable || expectedType.nullable)
+				&& WasmTypeEquality.heapTypes(actualType.heap, expectedType.heap);
+			default: WasmTypeEquality.valueTypes(actual, expected);
 		};
-
-	static function sameHeapType(left:WasmHeapType, right:WasmHeapType):Bool {
-		return switch [left, right] {
-			case [Any, Any], [Eq, Eq], [I31, I31], [Struct, Struct], [Array, Array], [Func, Func], [Extern, Extern], [
-				None,
-				None
-			], [
-				NoExtern,
-				NoExtern
-			],
-				[
-					NoFunc,
-					NoFunc
-				], [
-					Exn,
-					Exn
-				], [
-					NoExn,
-					NoExn
-				]: true;
-			case [Type(leftIndex), Type(rightIndex)]: leftIndex == rightIndex;
-			default: false;
-		};
-	}
 
 	static function popAny(stack:Array<WasmValueType>, fn:WasmFunction):WasmValueType {
 		if (stack.length == 0)

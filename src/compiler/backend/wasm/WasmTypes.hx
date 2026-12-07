@@ -223,3 +223,23 @@ enum WasmInstruction {
 	ArrayFill(typeIndex:Int);
 	ArrayCopy(destinationTypeIndex:Int, sourceTypeIndex:Int);
 }
+
+/** Exact equality of value and heap types, which carry payloads and so are compared structurally. */
+class WasmTypeEquality {
+	public static function valueTypes(left:WasmValueType, right:WasmValueType):Bool
+		return switch [left, right] {
+			case [I32, I32], [I64, I64], [F32, F32], [F64, F64]: true;
+			case [Ref(leftType), Ref(rightType)]: leftType.nullable == rightType.nullable
+				&& heapTypes(leftType.heap, rightType.heap);
+			default: false;
+		};
+
+	public static function heapTypes(left:WasmHeapType, right:WasmHeapType):Bool
+		return switch [left, right] {
+			case [Any, Any], [Eq, Eq], [I31, I31], [Struct, Struct], [Array, Array], [Func, Func], [Extern, Extern],
+				[None, None], [NoExtern, NoExtern], [NoFunc, NoFunc], [Exn, Exn], [NoExn, NoExn]:
+				true;
+			case [Type(leftIndex), Type(rightIndex)]: leftIndex == rightIndex;
+			default: false;
+		};
+}
