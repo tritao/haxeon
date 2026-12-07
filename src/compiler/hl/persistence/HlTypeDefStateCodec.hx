@@ -71,9 +71,10 @@ class HlTypeDefStateCodec {
 					output.writeByte(9);
 					writeInts(output, arguments);
 					output.writeInt32(result);
-				case Object(name, base, global, fields, methods, bindings):
+				case Object(name, base, global, fields, methods, bindings, classId):
 					output.writeByte(3);
 					output.writeInt32(name);
+					output.writeInt32(classId);
 					output.writeInt32(base);
 					output.writeInt32(global);
 					output.writeInt32(fields.length);
@@ -137,6 +138,7 @@ class HlTypeDefStateCodec {
 				case 2: Function(readInts(input), input.readInt32());
 				case 3:
 					var name = input.readInt32(),
+						classId = input.readInt32(),
 						base = input.readInt32(),
 						global = input.readInt32();
 					var fields:Array<HlObjectField> = [];
@@ -149,7 +151,7 @@ class HlTypeDefStateCodec {
 							functionIndex: input.readInt32(),
 							prototype: input.readInt32()
 						});
-					Object(name, base, global, fields, methods, readInts(input));
+					Object(name, base, global, fields, methods, readInts(input), classId);
 				case 7:
 					var name = input.readInt32(), global = input.readInt32();
 					var fields:Array<HlObjectField> = [];
@@ -219,7 +221,7 @@ class HlTypeDefStateCodec {
 					for (argument in arguments)
 						validateTypeReference(argument, types.length);
 					validateTypeReference(result, types.length);
-				case Object(name, base, global, fields, methods, bindings):
+				case Object(name, base, global, fields, methods, bindings, _):
 					validateStringReference(name, strings);
 					if (base >= 0)
 						validateTypeReference(base, types.length);

@@ -384,7 +384,7 @@ class HlcModule {
 		var current = type;
 		while (current >= 0)
 			switch code.types[current] {
-				case Object(_, base, _, _, methods, _):
+				case Object(_, base, _, _, methods, _, _):
 					for (method in methods)
 						if (method.prototype == index)
 							return method.functionIndex;

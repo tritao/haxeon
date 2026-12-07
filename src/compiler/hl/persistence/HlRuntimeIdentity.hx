@@ -3,6 +3,7 @@ package compiler.hl.persistence;
 import compiler.abi.RuntimeAbi.RuntimeAbiDescriptor;
 import compiler.abi.RuntimeAbiCodec;
 import compiler.core.InternalError;
+import compiler.ir.passes.objects.IrClassIds.IrClassIdState;
 import haxe.io.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
@@ -17,17 +18,19 @@ typedef HlPersistentIdentity = {
 	final acknowledgedAbi:Null<RuntimeAbiDescriptor>;
 	final assemblerState:Null<Bytes>;
 	final specializationState:Null<Bytes>;
+	final classIds:Null<IrClassIdState>;
 }
 
 /** Encodes runtime manifests and persistent compiler identity state. */
 class HlRuntimeIdentity {
-	/** Version 11: the loader gives functions their stable ids, so the state keeps none.
+	/** Version 12: the session's class ids, which the running module's types carry.
+	 * Version 11: the loader gives functions their stable ids, so the state keeps none.
 	 * Version 10: live modules are module sections, whose slots and stable ids the loader gives.
 	 * Version 9: virtual types retain their nominal interface identities.
 	 * Version 8: objects carry an unnamed field per implemented interface to cache its virtual, so earlier type tables cannot be patched.
 	 * Version 7: Strings are HashLink String objects.
 	 */
-	public static inline final VERSION = 11;
+	public static inline final VERSION = 12;
 
 	/**
 	 * HLI 4: the module id, the revision and the name of the module's initializer. The loader gives every function its stable id
@@ -72,7 +75,7 @@ class HlRuntimeIdentity {
 			?publishedAbi:RuntimeAbiDescriptor,
 			?publicationTracking:Bool = false, ?acknowledgedRevision:Int = 0, ?acknowledgedAbi:RuntimeAbiDescriptor,
 			?assemblerState:Bytes,
-			?specializationState:Bytes):Bytes {
+			?specializationState:Bytes, ?classIds:IrClassIdState):Bytes {
 		if (moduleId.length != 16)
 			throw new InternalError("Module ID must contain 16 bytes");
 		if (acknowledgedRevision < 0
@@ -102,6 +105,21 @@ class HlRuntimeIdentity {
 		var specializations = specializationState == null ? Bytes.alloc(0) : specializationState;
 		out.writeInt32(specializations.length);
 		out.write(specializations);
+		// The class ids by name, in name order so equal states encode alike, then the next free id; -1 for none.
+		if (classIds == null)
+			out.writeInt32(-1);
+		else {
+			var entries = [for (name => id in classIds.ids) {name: name, id: id}];
+			entries.sort((left, right) -> left.name < right.name ? -1 : left.name > right.name ? 1 : 0);
+			out.writeInt32(entries.length);
+			for (entry in entries) {
+				var text = Bytes.ofString(entry.name);
+				out.writeInt32(text.length);
+				out.write(text);
+				out.writeInt32(entry.id);
+			}
+			out.writeInt32(classIds.next);
+		}
 		return out.getBytes();
 	}
 
@@ -153,6 +171,26 @@ class HlRuntimeIdentity {
 				|| specializationLength > bytes.length - input.position)
 				throw new InternalError("Invalid generic specialization state");
 			var specializationState:Null<Bytes> = specializationLength == 0 ? null : input.read(specializationLength);
+			var classIds:Null<IrClassIdState> = null, classCount = input.readInt32();
+			if (classCount < -1 || classCount > bytes.length - input.position)
+				throw new InternalError("Invalid class id state");
+			if (classCount >= 0) {
+				var ids:Map<String, Int> = [];
+				for (_ in 0...classCount) {
+					var length = input.readInt32();
+					if (length < 0 || length > bytes.length - input.position)
+						throw new InternalError("Invalid class id state");
+					var name = input.readString(length), id = input.readInt32();
+					if (id < 0 || ids.exists(name))
+						throw new InternalError("Invalid class id state");
+					ids.set(name, id);
+				}
+				var next = input.readInt32();
+				for (id in ids)
+					if (id >= next)
+						throw new InternalError("Invalid class id state");
+				classIds = {ids: ids, next: next};
+			}
 			if (input.position != bytes.length)
 				throw new InternalError("Trailing compiler identity data");
 			return {
@@ -163,7 +201,8 @@ class HlRuntimeIdentity {
 				acknowledgedRevision: acknowledgedRevision,
 				acknowledgedAbi: acknowledgedAbi,
 				assemblerState: assemblerState,
-				specializationState: specializationState
+				specializationState: specializationState,
+				classIds: classIds
 			};
 		} catch (_:haxe.io.Eof) {
 			throw new InternalError("Truncated compiler identity state");

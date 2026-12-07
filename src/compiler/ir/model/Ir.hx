@@ -336,7 +336,7 @@ class IrProgram {
 
 	/**
 	 * The dense class id of every class that has one (`ClassId`), assigned by `IrClassIds`: a class keeps its id for a whole live session, a new class
-	 * takes the next one, and the id of a removed class is never reused.
+	 * takes the next one, and the id of a removed class is never reused, so it stays listed. The session's map: read it, never write it.
 	 */
 	public var classIds:Map<String, Int> = [];
 

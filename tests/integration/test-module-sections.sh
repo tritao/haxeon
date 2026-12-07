@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Module sections (docs/design/MODULE_SECTIONS.md): a plain build writes HLB 9, which the VM links when it loads it. For a
 # development build of a program (opcode source spans and source snapshots in its sections) and for the compiler's own release
-# build, the VM's link holds exactly the tables, functions and names of the HLB 8 module the compiler's static link makes of the
+# build, the VM's link holds exactly the tables, functions and names of the HLB 10 module the compiler's static link makes of the
 # file (`haxeon dev hl-stat --link`, `code_link --compare`), and the build runs: the program prints what it should, and the
 # compiler built by itself writes the module the tool build writes.
 set -euo pipefail

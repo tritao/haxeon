@@ -115,6 +115,12 @@ class SessionState {
 	public var publishedAbi:Null<RuntimeAbiDescriptor> = null;
 	public var compiledOnce = false;
 
+	/**
+	 * The session's class ids (`IrClassIds`): a class keeps its id while the session lives, so a running module's types and the
+	 * dispatch tables a patch brings agree. A resumed session restores them with the module's identity.
+	 */
+	public var classIds:Null<compiler.ir.passes.objects.IrClassIds.IrClassIdState> = null;
+
 	/** The functions of a resumed live module, as it was published, until the first build replaces them. */
 	public var rehydrationBaseline:Null<Map<String, Bytes>> = null;
 
@@ -404,6 +410,7 @@ class SessionState {
 		result.aliasUniverseRevision = aliasUniverseRevision;
 		result.publishedAbi = publishedAbi;
 		result.compiledOnce = compiledOnce;
+		result.classIds = classIds;
 		result.committed = committed;
 		result.rehydrationBaseline = rehydrationBaseline;
 		result.inlineCache = inlineCache.copy();

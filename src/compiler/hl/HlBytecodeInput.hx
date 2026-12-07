@@ -67,10 +67,11 @@ class HlBytecodeInput {
 	}
 
 	/**
-	 * A type definition. `namedVirtuals`: a virtual type carries its nominal identity first (HLB 8, and every HLP). A structure
-	 * is written with a base of -1, which it does not keep.
+	 * A type definition. `namedVirtuals`: a virtual type carries its nominal identity first (HLB 8, and every HLP). `classIds`:
+	 * an object or struct type carries its class id after its name (HLB 10). A structure is written with a base and a class id of
+	 * -1, which it does not keep.
 	 */
-	public static function type(input:BytesInput, namedVirtuals:Bool, format:String):HlTypeDef {
+	public static function type(input:BytesInput, namedVirtuals:Bool, classIds:Bool, format:String):HlTypeDef {
 		var tag = input.readByte();
 		return switch tag {
 			case HlType.Fun, HlType.Method:
@@ -78,6 +79,7 @@ class HlBytecodeInput {
 				tag == HlType.Method ? Method(arguments, result) : Function(arguments, result);
 			case HlType.Obj, HlType.Struct:
 				var name = index(input),
+					classId = classIds ? index(input) : -1,
 					base = index(input),
 					global = unsigned(input, format),
 					fieldCount = unsigned(input, format),
@@ -91,7 +93,8 @@ class HlBytecodeInput {
 							name: index(input), functionIndex: index(input), prototype: index(input)
 						}],
 					bindings = [for (_ in 0...bindingCount * 2) index(input)];
-				tag == HlType.Obj ? Object(name, base, global, fields, methods, bindings) : Structure(name, global,
+				tag == HlType.Obj ? Object(name, base, global, fields, methods, bindings, classId) : Structure(name,
+					global,
 					fields,
 					methods, bindings);
 			case HlType.Virtual:

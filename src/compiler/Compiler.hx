@@ -343,6 +343,7 @@ class Compiler {
 			state = new SessionState(new TypeRegistry(identity.typeState),
 				new GenericSpecializationRegistry(identity.specializationState), new HashLinkBackendSession(assembler));
 			state.publishedAbi = identity.publishedAbi;
+			state.classIds = identity.classIds;
 			if (identity.publicationTracking)
 				publication.enable(identity.acknowledgedRevision, identity.acknowledgedAbi,
 					identity.assemblerState != null);
@@ -366,6 +367,18 @@ class Compiler {
 		state.inputs.addSourceRoot("standard:" + stdlib);
 	}
 
+	/**
+	 * Starts this compiler, before its first build, from `session`'s class ids. A session keeps each class's id as classes come
+	 * and go, where a new one numbers them by name, so a fresh build equals a warm one only from the same ids: a check that
+	 * compares them starts the fresh build so.
+	 */
+	public function withClassIdsOf(session:Compiler):Compiler {
+		if (state.compiledOnce)
+			throw new InternalError("Class ids are given to a compiler before its first build");
+		state.classIds = session.state.classIds;
+		return this;
+	}
+
 	public function exportIdentityState():Bytes {
 		var persistence = publication.persistence(),
 			hashLink = state.backend.hashLink();
@@ -375,7 +388,7 @@ class Compiler {
 				&& assembler != null ? HlAssemblerStateCodec.encode(assembler) : null;
 		return HlRuntimeIdentity.encodePersistent(moduleId, state.types.exportState(), state.publishedAbi,
 			persistence.tracking, persistence.revision,
-			persistence.abi, assemblerState, state.genericSpecializations.exportState());
+			persistence.abi, assemblerState, state.genericSpecializations.exportState(), state.classIds);
 	}
 
 	public function enablePublicationTracking():Void {

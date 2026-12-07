@@ -122,7 +122,7 @@ class HlcStableNames {
 			case Abstract(name): part("abstract_" + text(name));
 			case Function(_, _): "fun_" + digest(reference(index));
 			case Method(_, _): "method_" + digest(reference(index));
-			case Object(name, _, _, _, _, _): part(text(name));
+			case Object(name, _, _, _, _, _, _): part(text(name));
 			case Structure(name, _, _, _, _): part("struct_" + text(name));
 			case Virtual(name, _): text(name) == ""
 				? "virtual_" + digest(reference(index)) : part("virtual_" + text(name));
@@ -149,7 +149,7 @@ class HlcStableNames {
 			case Method(arguments,
 				result): "method(" + [for (argument in arguments) reference(argument)].join(",") + "):"
 				+ reference(result);
-			case Object(name, _, _, _, _, _): "object " + text(name);
+			case Object(name, _, _, _, _, _, _): "object " + text(name);
 			case Structure(name, _, _, _, _): "struct " + text(name);
 			case Virtual(name, fields): "virtual " + text(name) + "{"
 				+ [for (field in fields) text(field.name) + ":" + reference(field.type)].join(",") + "}";
@@ -163,7 +163,7 @@ class HlcStableNames {
 	/** A type's reference and what it holds, which tells apart two types of one name. */
 	function typeContent(index:Int):String
 		return reference(index) + switch code.types[index] {
-			case Object(_, base, _, fields, _, _):
+			case Object(_, base, _, fields, _, _, _):
 				" : " + (base >= 0 ? reference(base) : "") + "{"
 					+ [for (field in fields) text(field.name) + ":" + reference(field.type)].join(",") + "}";
 			case Structure(_, _, fields, _, _):

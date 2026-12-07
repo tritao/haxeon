@@ -157,6 +157,8 @@ class Reader {
 			bindings : null,
 			globalValue : null,
 		};
+		// HLB 10 gives each object and struct type its class id, which nothing here reads.
+		if( version >= 10 ) index();
 		var sup = index();
 		if( sup >= 0 ) {
 			p.tsuper = HAt(sup);
@@ -311,7 +313,7 @@ class Reader {
 		if( i.readString(3) != "HLB" )
 			throw "Invalid HL file";
 		version = _read();
-		if( version <= 1 || version > 8 )
+		if( version <= 1 || version == 9 || version > 10 )
 			throw "HL Version " + version + " is not supported";
 		flags = haxe.EnumFlags.ofInt(uindex());
 		var nints = uindex();

@@ -69,7 +69,7 @@ class AddedClassPatchMain {
 		var types = changed.artifact.hashLink().module.types;
 		for (index in build.artifact.hashLink().module.types.length...types.length)
 			switch types[index] {
-				case Object(_, _, _, _, _, _): objects++;
+				case Object(_, _, _, _, _, _, _): objects++;
 				case Virtual(_, _): virtuals++;
 				default:
 			}

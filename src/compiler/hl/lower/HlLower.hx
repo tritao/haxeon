@@ -279,6 +279,7 @@ class HlLower {
 		this.frozen = frozen;
 		this.relocatable = relocatable;
 		this.symbols = symbols;
+		symbols.classIds = program.classIds;
 		arrayBounds = new HlArrayBounds(compiler.ir.analysis.IrLoopBounds.pureNativeCalls(program.natives));
 		this.checkingLinks = !trustCache && checkReuse;
 		this.published = published;
@@ -3287,9 +3288,9 @@ class HlLower {
 			if (index != null)
 				return {index: index, owner: owner};
 			owner = published == null ? null : switch published.definition {
-				case Object(_, base, _, _, _, _) if (base >= 0):
+				case Object(_, base, _, _, _, _, _) if (base >= 0):
 					switch symbols.types[base] {
-						case Object(baseName, _, _, _, _, _): symbols.string(baseName);
+						case Object(baseName, _, _, _, _, _, _): symbols.string(baseName);
 						default: null;
 					}
 				default: null;

@@ -68,6 +68,12 @@ class HlSymbolTable {
 	/** How many globals this table has: the prefix of `globalEntries` it sees (`globalTable`). */
 	public var globalCount(default, null) = 0;
 
+	/**
+	 * The class ids of the program being lowered (`IrProgram.classIds`, which `HlLower` gives it), which each class's object type
+	 * carries; a class without one, -1. A class keeps its id for the session, so a type interned in an earlier build has it too.
+	 */
+	public var classIds:Map<String, Int> = [];
+
 	/** The strings and the globals only ever grow, so forked tables share them (`HlStringEntries`, `HlGlobalEntries`). */
 	var stringEntries = new HlStringEntries([], []);
 
@@ -110,6 +116,7 @@ class HlSymbolTable {
 
 	public function copy():HlSymbolTable {
 		var result = new HlSymbolTable();
+		result.classIds = classIds;
 		for (value in ints)
 			result.internInt(value);
 		result.stringEntries = stringEntries.prefix(stringCount);
@@ -240,10 +247,11 @@ class HlSymbolTable {
 			case [Function(aArguments, a), Function(bArguments, b)] | [Method(aArguments, a), Method(bArguments, b)]:
 				a == b && sameInts(aArguments, bArguments);
 			case [
-				Object(aName, aBase, aGlobal, aFields, aMethods, aBindings),
-				Object(bName, bBase, bGlobal, bFields, bMethods, bBindings)
+				Object(aName, aBase, aGlobal, aFields, aMethods, aBindings, aClass),
+				Object(bName, bBase, bGlobal, bFields, bMethods, bBindings, bClass)
 			]:
-				aName == bName && aBase == bBase && aGlobal == bGlobal && sameFields(aFields, bFields)
+				aName == bName && aBase == bBase && aGlobal == bGlobal && aClass == bClass
+					&& sameFields(aFields, bFields)
 					&& sameMethods(aMethods, bMethods) && sameInts(aBindings, bBindings);
 			case [
 				Structure(aName, aGlobal, aFields, aMethods, aBindings),
@@ -671,6 +679,11 @@ class HlSymbolTable {
 	 * indexing never rescan the data, and the hash string maps keep in it once computed (0 until then). The hash has no name,
 	 * so reflection and dynamic access do not see it, as in a stock String. Natives recognize the type by name and shape.
 	 */
+	function classId(name:String):Int {
+		var id = classIds.get(name);
+		return id == null ? -1 : id;
+	}
+
 	function internStringObject(key:String):Int {
 		var fields:Array<HlObjectField> = [
 			{name: internString("bytes"), type: internType(RawPtr)},
@@ -678,7 +691,7 @@ class HlSymbolTable {
 			{name: internString(""), type: internType(I32)}
 		],
 			index = types.length;
-		types.push(HlTypeDef.Object(internString("String"), -1, 0, fields, [], []));
+		types.push(HlTypeDef.Object(internString("String"), -1, 0, fields, [], [], classId("String")));
 		typeIndices.set(key, index);
 		return index;
 	}
@@ -704,7 +717,7 @@ class HlSymbolTable {
 			];
 		},
 			index = types.length;
-		types.push(HlTypeDef.Object(internString(key), -1, 0, fields, [], []));
+		types.push(HlTypeDef.Object(internString(key), -1, 0, fields, [], [], -1));
 		typeIndices.set(key, index);
 		return index;
 	}
@@ -883,7 +896,7 @@ class HlSymbolTable {
 		}
 
 		var definition:HlTypeDef = object.isValue ? Structure(internString(object.name), global, fields, methods,
-			[]) : Object(internString(object.name), base, global, fields, methods, []);
+			[]) : Object(internString(object.name), base, global, fields, methods, [], classId(object.name));
 		if (pendingTypes.exists(key)) {
 			types[index] = definition;
 			pendingTypes.remove(key);
@@ -922,7 +935,7 @@ class HlSymbolTable {
 			renamed.push({from: name, to: next});
 			// A module of sections keys an object's class value by the object's key (`HlSectionWriter.globalKey`).
 			switch types[index] {
-				case Object(_, _, global, _, _, _) | Structure(_, global, _, _, _) if (global > 0):
+				case Object(_, _, global, _, _, _, _) | Structure(_, global, _, _, _) if (global > 0):
 					renamed.push({from: CLASS_VALUE + name, to: CLASS_VALUE + next});
 				default:
 			}
@@ -954,7 +967,7 @@ class HlSymbolTable {
 		var keys:Map<Int, String> = [];
 		for (name => index in objectIndices)
 			switch types[index] {
-				case Object(defined, _, _, _, _, _) | Structure(defined, _, _, _, _) if (string(defined) != name):
+				case Object(defined, _, _, _, _, _, _) | Structure(defined, _, _, _, _) if (string(defined) != name):
 					keys.set(index, name);
 				default:
 			}
@@ -988,13 +1001,13 @@ class HlSymbolTable {
 		if (found == null)
 			return -1;
 		switch found.definition {
-			case Object(name, base, global, fields, methods, bindings):
+			case Object(name, base, global, fields, methods, bindings, classId):
 				for (index in 0...fields.length)
 					if (isReservedField(fields[index])) {
 						ensureWritable();
 						var next = fields.copy();
 						next[index] = {name: internString(fieldName), type: fieldType};
-						types[found.index] = Object(name, base, global, next, methods, bindings);
+						types[found.index] = Object(name, base, global, next, methods, bindings, classId);
 						return index;
 					}
 			default:
@@ -1012,7 +1025,7 @@ class HlSymbolTable {
 			return null;
 		var fields:Array<HlObjectField> = [];
 		switch found.definition {
-			case Object(_, _, _, own, _, _):
+			case Object(_, _, _, own, _, _, _):
 				fields = own;
 			case Structure(_, _, own, _, _):
 				fields = own;
@@ -1026,13 +1039,13 @@ class HlSymbolTable {
 
 	function inheritedFieldCount(definition:HlTypeDef):Int
 		return switch definition {
-			case Object(_, base, _, _, _, _) if (base >= 0): totalFieldCount(types[base]);
+			case Object(_, base, _, _, _, _, _) if (base >= 0): totalFieldCount(types[base]);
 			default: 0;
 		};
 
 	function totalFieldCount(definition:HlTypeDef):Int
 		return switch definition {
-			case Object(_, _, _, fields, _, _): inheritedFieldCount(definition) + fields.length;
+			case Object(_, _, _, fields, _, _, _): inheritedFieldCount(definition) + fields.length;
 			case Structure(_, _, fields, _, _): fields.length;
 			default: 0;
 		};

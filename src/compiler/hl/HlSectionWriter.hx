@@ -92,7 +92,7 @@ class HlSectionWriter {
 
 	static inline final FILE_DEBUG = 1;
 	static inline final SECTION_CODE = 1;
-	static inline final SECTION_CODE_VERSION = 1;
+	static inline final SECTION_CODE_VERSION = 2;
 	static inline final SECTION_LZ4 = 1;
 	static inline final ROLE_STRUCTURAL = 0;
 	static inline final ROLE_OWNED = 1;
@@ -284,7 +284,7 @@ class HlSectionWriter {
 		if (patchable)
 			for (index in 0...code.types.length)
 				switch code.types[index] {
-					case Object(name, _, _, _, _, _) if (code.strings[name] == "String"): string = index;
+					case Object(name, _, _, _, _, _, _) if (code.strings[name] == "String"): string = index;
 					default:
 				}
 		definedString = string;
@@ -317,7 +317,7 @@ class HlSectionWriter {
 		fill(valueOfGlobal, code.globals.length);
 		for (index in 0...code.types.length)
 			switch code.types[index] {
-				case Object(_, _, global, _, _, _) | Structure(_, global, _, _, _) if (global > 0):
+				case Object(_, _, global, _, _, _, _) | Structure(_, global, _, _, _) if (global > 0):
 					valueOfGlobal[global - 1] = index;
 				default:
 			}
@@ -408,7 +408,7 @@ class HlSectionWriter {
 		var types = code.types;
 		for (index in from...types.length)
 			typeHomes[index] = switch types[index] {
-				case Object(name, _, _, _, _, _) | Structure(name, _, _, _, _):
+				case Object(name, _, _, _, _, _, _) | Structure(name, _, _, _, _):
 					HlSymbolTable.isSharedDefinition(code.strings[name])
 						? SHARED_DEFINITION : section(cache.homeOf(typeKey(index), declarations, modules));
 				case Enum(name, _, _) | Virtual(name, _):
@@ -437,7 +437,7 @@ class HlSectionWriter {
 		}
 		for (index in types...code.types.length)
 			switch code.types[index] {
-				case Object(_, _, global, _, _, _) | Structure(_, global, _, _, _) | Enum(_, global, _):
+				case Object(_, _, global, _, _, _, _) | Structure(_, global, _, _, _) | Enum(_, global, _):
 					owner(global - 1, index);
 				case EnumTag(_, cacheGlobals):
 					for (global in cacheGlobals)
@@ -647,7 +647,7 @@ class HlSectionWriter {
 
 	function typeKey(index:Int):String
 		return switch code.types[index] {
-			case Object(name, _, _, _, _, _) | Structure(name, _, _, _, _) | Enum(name, _, _) | Virtual(name, _):
+			case Object(name, _, _, _, _, _, _) | Structure(name, _, _, _, _) | Enum(name, _, _) | Virtual(name, _):
 				code.typeKeys.get(index) ?? code.strings[name];
 			case EnumTag(boxed, _): "enum-tag:" + typeKey(boxed);
 			default: throw new InternalError('HashLink type $index has no key');
@@ -671,7 +671,7 @@ class HlSectionWriter {
 			case Abstract(_): HlType.Abstract;
 			case Function(_, _): HlType.Fun;
 			case Method(_, _): HlType.Method;
-			case Object(_, _, _, _, _, _): HlType.Obj;
+			case Object(_, _, _, _, _, _, _): HlType.Obj;
 			case Structure(_, _, _, _, _): HlType.Struct;
 			case Virtual(_, _): HlType.Virtual;
 			case Enum(_, _, _): HlType.Enum;
@@ -770,7 +770,7 @@ class HlSectionWriter {
 
 	function constantFields(type:Int):Array<compiler.hl.HlCode.HlObjectField>
 		return switch code.types[type] {
-			case Object(_, _, _, fields, _, _) | Structure(_, _, fields, _, _): fields;
+			case Object(_, _, _, fields, _, _, _) | Structure(_, _, fields, _, _): fields;
 			default: throw new InternalError('A HashLink constant of type $type is not an object');
 		};
 
@@ -854,7 +854,7 @@ class HlSectionWriter {
 	/** What a type this section defines names. */
 	function useDefinition(index:Int):Void
 		switch code.types[index] {
-			case Object(name, base, global, fields, methods, bindings):
+			case Object(name, base, global, fields, methods, bindings, _):
 				if (base >= 0)
 					useType(base);
 				useObject(name, global, fields, methods, bindings);
@@ -1578,9 +1578,9 @@ class HlSectionWriter {
 			case Abstract(name): Abstract(strings[name]);
 			case Function(arguments, result): Function([for (argument in arguments) types[argument]], types[result]);
 			case Method(arguments, result): Method([for (argument in arguments) types[argument]], types[result]);
-			case Object(name, base, value, list, methodList, bindingList):
+			case Object(name, base, value, list, methodList, bindingList, classId):
 				Object(strings[name], base < 0 ? -1 : types[base], global(value), fields(list), methods(methodList),
-					bindings(bindingList));
+					bindings(bindingList), classId);
 			case Structure(name, value, list, methodList, bindingList):
 				Structure(strings[name], global(value), fields(list), methods(methodList), bindings(bindingList));
 			case Virtual(name, list): Virtual(strings[name], fields(list));

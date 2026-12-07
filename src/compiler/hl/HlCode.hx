@@ -5,7 +5,8 @@ import compiler.hl.HlType.HlValueKind;
 
 /** In-memory representation of one complete HashLink bytecode module. */
 class HlCode {
-	public static inline final VERSION = 8;
+	/** HLB 10: HLB 8 with each object and struct type's class id after its name. 9 is the module of sections (`HlStaticLink`). */
+	public static inline final VERSION = 10;
 
 	/** Private value-ABI metadata, excluded from source methods and reflection. */
 	public static inline final TYPED_METHOD_PROTOTYPE = -2;
@@ -144,8 +145,9 @@ enum HlTypeDef {
 
 	/** HashLink's method type (HMETHOD): a function type other compilers give methods. Haxeon writes Function; it reads both. */
 	Method(arguments:Array<Int>, result:Int);
+	/** `classId`: the class's dense id (`IrProgram.classIds`), the key of the interface dispatch tables, or -1 for none. */
 	Object(name:Int, base:Int, global:Int, fields:Array<HlObjectField>, methods:Array<HlObjectMethod>,
-		bindings:Array<Int>);
+		bindings:Array<Int>, classId:Int);
 	Structure(name:Int, global:Int, fields:Array<HlObjectField>, methods:Array<HlObjectMethod>, bindings:Array<Int>);
 	Virtual(name:Int, fields:Array<HlVirtualField>);
 	Enum(name:Int, global:Int, constructors:Array<HlEnumConstructor>);

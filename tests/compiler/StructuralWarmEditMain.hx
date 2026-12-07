@@ -100,7 +100,8 @@ class StructuralWarmEditMain {
 			// last result.
 			compiler.addSourceRoot("stdlib");
 			var warm = compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
-				fresh = newCompiler(files).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+				fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main").artifact.hashLink().hashLinkBytes()
+					.flatten();
 			if (warm.compare(fresh) != 0)
 				throw 'the warm module differs from a fresh one (${warm.length} and ${fresh.length} bytes)';
 		} catch (error:Dynamic) {
@@ -118,7 +119,7 @@ class StructuralWarmEditMain {
 				compiler.update(path, text);
 			compiler.addSourceRoot("stdlib");
 			var warm = failure(() -> compiler.compile("Main")),
-				fresh = failure(() -> newCompiler(files).compile("Main"));
+				fresh = failure(() -> newCompiler(files).withClassIdsOf(compiler).compile("Main"));
 			if (fresh == null)
 				throw "a fresh build accepts the edit";
 			if (warm != fresh)

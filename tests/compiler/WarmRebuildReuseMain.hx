@@ -243,7 +243,7 @@ class WarmRebuildReuseMain {
 			if (before != null)
 				first = rebuild(compiler, files, before, indexSemantics);
 			var warm = rebuild(compiler, files, change, indexSemantics),
-				freshCompiler = newCompiler(files),
+				freshCompiler = newCompiler(files).withClassIdsOf(compiler),
 				fresh = freshCompiler.compile("Main");
 			var reuse = warm.metrics.reuse;
 			// A checked build assembles the module again to compare it, so it reports the IR as the only reused part.
@@ -346,7 +346,8 @@ class WarmRebuildReuseMain {
 				} else {
 					var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
 						freshBytes =
-							newCompiler(files).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+							newCompiler(files).withClassIdsOf(compiler).compile("Main").artifact.hashLink()
+							.hashLinkBytes().flatten();
 					if (warmBytes.compare(freshBytes) != 0)
 						throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 				}
@@ -378,7 +379,7 @@ class WarmRebuildReuseMain {
 			if (validated == kept)
 				throw "the validation did not record what the edited Lib.add read";
 			var warm = rebuild(compiler, files, files -> files.set("Area.hx", areaSource + "\n")),
-				fresh = newCompiler(files).compile("Main");
+				fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
 			if (facts.unitRecord(unit) == validated)
 				throw "a build kept what a validation that was not taken recorded";
 			var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
@@ -463,7 +464,8 @@ class WarmRebuildReuseMain {
 					if (!live) {
 						var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
 							freshBytes =
-								newCompiler(files).compile("Main").artifact.hashLink().hashLinkBytes()
+								newCompiler(files).withClassIdsOf(compiler).compile("Main").artifact.hashLink()
+								.hashLinkBytes()
 								.flatten();
 						if (warmBytes.compare(freshBytes) != 0)
 							throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
@@ -499,7 +501,7 @@ class WarmRebuildReuseMain {
 					files.set("Key.hx", "typedef Key = { final name:String; final a:Int; final b:Int; }");
 					files.set("Main.hx", StringTools.replace(files.get("Main.hx"), "a: 1}", "a: 1, b: 0}"));
 				}),
-					freshCompiler = newCompiler(files),
+					freshCompiler = newCompiler(files).withClassIdsOf(compiler),
 					fresh = freshCompiler.compile("Main");
 				var warmClasses = specializedClasses(compiler), freshClasses = specializedClasses(freshCompiler);
 				if (warmClasses != freshClasses)
@@ -630,7 +632,7 @@ class WarmRebuildReuseMain {
 					compiler.compile("Main");
 					var warm = rebuild(compiler, files,
 						files -> for (path => text in scenario.edit) files.set(path, text)),
-						fresh = newCompiler(files).compile("Main");
+						fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
 					var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
 						freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
 					if (warmBytes.compare(freshBytes) != 0)
@@ -686,7 +688,7 @@ class WarmRebuildReuseMain {
 					files.set("Main.hx",
 						StringTools.replace(files.get("Main.hx"), "Fill.listed(21)", "Fill.listed(\"a\")"));
 				}),
-					fresh = newCompiler(files).compile("Main");
+					fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");
 				var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
 					freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
 				if (warmBytes.compare(freshBytes) != 0)

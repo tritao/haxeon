@@ -49,6 +49,8 @@ class CompilationPipeline {
 			typedNew = frontend.typedProgram;
 		if (ir == null)
 			throw new InternalError("Build frontend did not produce IR");
+		// Every backend reads the classes' ids from the program; the state is the candidate's, kept only if the build is.
+		context.state.classIds = compiler.ir.passes.objects.IrClassIds.assignTo(ir, context.state.classIds);
 		var retyped = frontend.retyped,
 			regenerated = frontend.regenerated,
 			typerMetrics = frontend.typerMetrics;

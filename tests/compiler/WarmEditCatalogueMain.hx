@@ -1200,7 +1200,8 @@ class WarmEditCatalogueMain {
 		apply(compiler, files, entry.edit);
 		var warm = build(compiler, "after the edit");
 		if (mode == Plain)
-			same(warm, build(newCompiler(files, mode), "fresh build of the edited sources"), "after the edit");
+			same(warm, build(newCompiler(files, mode).withClassIdsOf(compiler), "fresh build of the edited sources"),
+				"after the edit");
 		apply(compiler, files, [for (path in entry.edit.keys()) path => entry.files.get(path)]);
 		var restored = build(compiler, "after undoing the edit");
 		// The cold build is a fresh build of the sources as they are again.

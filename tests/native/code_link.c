@@ -503,7 +503,7 @@ static bool same_type( hl_code *a, hl_type *x, hl_code *b, hl_type *y ) {
 		for(int i=0;i<x->fun->nargs;i++) if( !same_type_refs(a, x->fun->args[i], b, y->fun->args[i]) ) return false;
 		return true;
 	case HOBJ: case HSTRUCT:
-		if( !same_ustr(x->obj->name, y->obj->name) || !same_type_refs(a, x->obj->super, b, y->obj->super)
+		if( x->class_id != y->class_id || !same_ustr(x->obj->name, y->obj->name) || !same_type_refs(a, x->obj->super, b, y->obj->super)
 			|| x->obj->global_value != y->obj->global_value || x->obj->nfields != y->obj->nfields || x->obj->nproto != y->obj->nproto
 			|| x->obj->nbindings != y->obj->nbindings || !same_fields(a, x->obj->fields, b, y->obj->fields, x->obj->nfields) )
 			return false;
@@ -611,7 +611,7 @@ static bool read_file( const char *path, buf *b ) {
 
 /*
 	`--compare SECTIONED DENSE`: the loader's link of an HLB 9 file holds the same tables, functions and function names as the
-	HLB 8 file the compiler's static link (`haxeon dev hl-link`) makes of it.
+	HLB 10 file the compiler's static link (`haxeon dev hl-link`) makes of it.
 */
 static int compare_files( const char *sectioned, const char *dense ) {
 	buf a = { 0 }, b = { 0 };
@@ -622,7 +622,7 @@ static int compare_files( const char *sectioned, const char *dense ) {
 	if( l == NULL ) { fprintf(stderr, "compare: %s does not link: %s\n", sectioned, error ? error : ""); return 1; }
 	d = hl_code_read(b.d, b.len, &error);
 	if( d == NULL ) { fprintf(stderr, "compare: %s does not read: %s\n", dense, error ? error : ""); return 1; }
-	check(l->version == 9 && d->version == 8, "compare: an HLB 9 file and an HLB 8 file");
+	check(l->version == 9 && d->version == 10, "compare: an HLB 9 file and an HLB 10 file");
 	same_code("the loader's link equals the static link", l, d);
 	for(int i=0;i<l->nfunctions && i<d->nfunctions;i++)
 		check(l->function_names[i] && d->function_names[i] && strcmp(l->function_names[i], d->function_names[i]) == 0

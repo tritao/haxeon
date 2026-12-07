@@ -31,8 +31,7 @@ class ClassIdMain {
 		expect(edited.ids.get("Gamma") == 2 && edited.ids.get("Beta") == 1, "a class keeps its id");
 		expect(edited.ids.get("Aardvark") == 3 && edited.ids.get("Delta") == 4,
 			"new classes take the next ids in name order, not before the existing ones");
-		var live = IrClassIds.liveIds(edited, ["Gamma", "Beta", "Delta", "Aardvark"]);
-		expect(!live.exists("Alpha"), "a removed class has no live id");
+		expect(edited.ids.get("Alpha") == 0, "a removed class's id stays taken");
 		// A removed class that comes back is not given its old id's neighbours, and a later class never takes a burnt id.
 		var later = IrClassIds.assign(edited, ["Gamma", "Beta", "Delta", "Aardvark", "Omega"]);
 		expect(later.ids.get("Omega") == 5 && later.next == 6, "the next id only grows");

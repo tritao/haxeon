@@ -34,7 +34,15 @@ class HlModuleRoundTripMain {
 				return counter.count == 6 && total == 23 && twice(21) == 42 ? 42 : 1;
 			}
 		"),
-			code = HlLower.lower(built.program, null, built.sources);
+			program = built.program;
+		// A class id, which nothing assigns yet in this build, is written with its type and reads back (HLB 10).
+		program.classIds.set("Counter", 7);
+		var code = HlLower.lower(program, null, built.sources);
+		var counterIds = [for (type in code.types) switch type {
+			case Object(name, _, _, _, _, _, classId) if (code.strings[name] == "Counter"): classId;
+			default: continue;
+		}];
+		expect(counterIds.join(",") == "7", "Counter's object type carries its class id");
 		var bytes = HlWriter.encode(code).flatten(), module = HlModuleReader.read(bytes);
 		expect(module.strings.join("\n") == code.strings.join("\n"), "the string table reads back");
 		expect(module.ints.join(",") == code.ints.join(","), "the integer table reads back");
@@ -94,8 +102,8 @@ class HlModuleRoundTripMain {
 	/** Two type definitions are the same, field by field (anonymous records compare by their fields, not their order). */
 	static function sameType(left:HlTypeDef, right:HlTypeDef):Bool
 		return switch [left, right] {
-			case [Object(n1, b1, g1, f1, m1, k1), Object(n2, b2, g2, f2, m2, k2)]:
-				n1 == n2 && b1 == b2 && g1 == g2 && fields(f1) == fields(f2) && methods(m1) == methods(m2)
+			case [Object(n1, b1, g1, f1, m1, k1, c1), Object(n2, b2, g2, f2, m2, k2, c2)]:
+				n1 == n2 && b1 == b2 && g1 == g2 && c1 == c2 && fields(f1) == fields(f2) && methods(m1) == methods(m2)
 					&& k1.join(",") == k2.join(",");
 			case [Structure(n1, g1, f1, m1, k1), Structure(n2, g2, f2, m2, k2)]:
 				n1 == n2 && g1 == g2 && fields(f1) == fields(f2) && methods(m1) == methods(m2)

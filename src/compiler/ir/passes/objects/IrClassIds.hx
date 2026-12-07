@@ -1,7 +1,5 @@
 package compiler.ir.passes.objects;
 
-import compiler.core.InternalError;
-
 /**
  * Dense class ids for the interface dispatch tables (docs/design/INTERFACE_VALUES.md). The ids are persistent state of a live session:
  *
@@ -18,13 +16,16 @@ import compiler.core.InternalError;
 class IrClassIds {
 	/** The ids of `classes` given the `previous` assignment (null for a cold build) and the next free id it had reached. */
 	public static function assign(previous:Null<IrClassIdState>, classes:Array<String>):IrClassIdState {
+		var fresh = [for (name in classes) if (previous == null || !previous.ids.exists(name)) name];
+		// A build that adds no class keeps the state as it is: the session shares it, and nothing writes to it.
+		if (previous != null && fresh.length == 0)
+			return previous;
 		var ids:Map<String, Int> = [], next = 0;
 		if (previous != null) {
 			next = previous.next;
 			for (name => id in previous.ids)
 				ids.set(name, id);
 		}
-		var fresh = [for (name in classes) if (!ids.exists(name)) name];
 		fresh.sort((left, right) -> left < right ? -1 : left > right ? 1 : 0);
 		for (name in fresh) {
 			ids.set(name, next);
@@ -33,16 +34,30 @@ class IrClassIds {
 		return {ids: ids, next: next};
 	}
 
-	/** The ids of the classes that exist, as a map for `IrProgram.classIds` (removed classes are not listed, their ids stay burnt in `next`). */
-	public static function liveIds(state:IrClassIdState, classes:Array<String>):Map<String, Int> {
-		var result:Map<String, Int> = [];
-		for (name in classes) {
-			var id = state.ids.get(name);
-			if (id == null)
-				throw new InternalError('Class "$name" has no id');
-			result.set(name, id);
-		}
-		return result;
+	/** The built-in classes, which are not objects of the program but are objects at run time and can implement interfaces. */
+	public static final BUILTIN_CLASSES = ["String"];
+
+	/**
+	 * Gives `program` the ids of its classes (the built-in ones and every object that is not a value), from the session's
+	 * `previous` assignment, and returns the assignment the session keeps for its next build. The program reads the state's own
+	 * map, which nothing writes once made: a build that adds no class copies nothing, as every build pays this.
+	 */
+	public static function assignTo(program:compiler.ir.model.Ir.IrProgram,
+			previous:Null<IrClassIdState>):IrClassIdState {
+		var state = previous != null && !addsClass(program, previous) ? previous : assign(previous,
+			BUILTIN_CLASSES.concat([for (object in program.objects) if (!object.isValue) object.name]));
+		program.classIds = state.ids;
+		return state;
+	}
+
+	static function addsClass(program:compiler.ir.model.Ir.IrProgram, state:IrClassIdState):Bool {
+		for (name in BUILTIN_CLASSES)
+			if (!state.ids.exists(name))
+				return true;
+		for (object in program.objects)
+			if (!object.isValue && !state.ids.exists(object.name))
+				return true;
+		return false;
 	}
 }
 

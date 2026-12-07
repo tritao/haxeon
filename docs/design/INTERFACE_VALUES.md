@@ -92,7 +92,14 @@ cores), so read the ratios, not the digits. HashLink, Haxeon plain build.
   implemented; a net saving only for classes that implement two or more interfaces). Reading it through a class method (`cid()`, a method-table
   call, 1.5 ns) needs no per-object storage and costs about 0.5 to 1 ns over the field at every size. HashLink has no dense class id on `hl_type`
   to read, so the method is the choice that needs no VM change.
-- **Recommendation: one mechanism, the selector table with the class id read through a method.** It is at most about 1.5 ns slower than the best
+- **Decision (2026-12-07): the class id is on the type, in the VM.** The method was measured with every implementor extending one base class that
+  declares `cid()`; real implementors share none, so on HashLink a method would need a compiler-made root class under every class, which reflection
+  (`Type.getSuperClass`, class metadata) would have to hide, and which `String`, the other built-in classes and subclasses of extern classes cannot
+  take, leaving them a second dispatch. Instead `hl_type` carries `class_id` (in the padding after `kind` on 64-bit, so its size and every offset the
+  debugger reads stay as they are), the section format carries each object type's id, and `std.class_id(object)` reads it: two loads, inlined by
+  the x86-64 JIT, a native call elsewhere. An interface value is then any object (`Dyn` in HashLink registers), with no root class and nothing
+  visible to the language, and built-in classes get ids like the others.
+- **Recommendation: one mechanism, the selector table with the class id read from the object's type.** It is at most about 1.5 ns slower than the best
   alternative at 1 to 4 implementors and the fastest or equal from 32 up, with no size threshold. Inlining a dispatch entry that has one arm is an
   optimization of it, not a second mechanism. Wasm has the same shape natively: a table of functions and `call_indirect` (in the same series, below).
 - **What it needs.** Dense class ids (assigned by the compiler, in a deterministic order, stable across the edits of a live session: a class keeps
@@ -139,8 +146,8 @@ cores), so read the ratios, not the digits. HashLink, Haxeon plain build.
 
 ## Open decisions
 
-- Dense class ids: where the compiler keeps the numbering so a live session keeps it stable, and what the id of a class reloaded under a new
-  generation is.
+- Dense class ids: the compiler keeps the numbering (`IrClassIds`, the session's state) and writes each object type's id into its section; a
+  class reloaded under a new generation keeps its id, as the patch's type carries the same one.
 - Whether the selector offsets are packed (Dart's coloring) or one block per interface at first; start with one block per interface and measure
   the table size on the Materia app.
 

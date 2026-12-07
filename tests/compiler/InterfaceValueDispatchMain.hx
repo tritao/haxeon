@@ -108,7 +108,7 @@ class InterfaceValueDispatchMain {
 		if (entries == null || entries.length != 2) throw "Missing per-class typed entries";
 		var lowered = compiler.hl.lower.HlLower.lower(p), privateEntries = 0;
 		for (type in lowered.types) switch type {
-			case Object(_, _, _, _, methods, _): for (method in methods) if (method.prototype
+			case Object(_, _, _, _, methods, _, _): for (method in methods) if (method.prototype
 				== compiler.hl.HlCode.TYPED_METHOD_PROTOTYPE) privateEntries++;
 			default:
 		}
