@@ -51,7 +51,7 @@ class CompileOptions {
 	 */
 	public final checkReuse:Bool;
 
-	/** Emit Wasm GC exception handling in the legacy try/catch encoding, for hosts without the standard one. */
+	/** Emit Wasm exception handling in the legacy try/catch encoding, for hosts without the standard one. */
 	public final wasmLegacyExceptions:Bool;
 
 	/**

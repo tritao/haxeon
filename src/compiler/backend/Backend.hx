@@ -30,7 +30,7 @@ typedef BackendOptions = {
 	final ?wasmGcStress:Bool;
 	final ?wasmRuntimeNeutral:Bool;
 
-	/** Wasm GC exception handling in the legacy try/catch encoding (`CompileOptions.wasmLegacyExceptions`). */
+	/** Wasm exception handling in the legacy try/catch encoding (`CompileOptions.wasmLegacyExceptions`). */
 	final ?wasmLegacyExceptions:Bool;
 
 	/** Exceptions name their stacks through the host (`CompileOptions.wasmHostStacks`). */

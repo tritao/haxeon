@@ -7,7 +7,11 @@ import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.core.InternalError;
 
-/** Rewrites the old structured catch form to the standardized try_table encoding. */
+/**
+ * Rewrites the legacy `try`/`catch` form, which lowering emits, to the standardized `try_table` encoding. A catch whose
+ * body only branches on with the caught value becomes a catch clause naming that branch's target; any other catch body
+ * runs after a `block` the clause targets.
+ */
 class WasmExceptionLowering {
 	public static function lower(module:WasmModule):Void {
 		var tagType = module.exceptionTagType;
@@ -58,7 +62,22 @@ class WasmExceptionLowering {
 					var tag = switch instructions[catchIndex] {
 						case Catch(value): value;
 						default: throw new InternalError("Wasm exception lowering lost a catch tag");
-					}, protectedBody = lowerSequence(instructions.slice(index + 1, catchIndex),
+					};
+					// Inside the legacy catch, label 0 is the try itself; a clause's labels start outside the try_table.
+					var forwardsTo = endIndex == catchIndex + 2
+						&& tryResult == null ? switch instructions[catchIndex + 1] {
+							case Br(depth) if (depth > 0): depth - 1;
+							default: -1;
+						} : -1;
+					if (forwardsTo >= 0) {
+						result.push(TryTable(null, [Tag(tag, forwardsTo)]));
+						for (instruction in lowerSequence(instructions.slice(index + 1, catchIndex), payloadType))
+							result.push(instruction);
+						result.push(End);
+						index = endIndex + 1;
+						continue;
+					}
+					var protectedBody = lowerSequence(instructions.slice(index + 1, catchIndex),
 						payloadType),
 						catchBody = lowerSequence(instructions.slice(catchIndex + 1, endIndex), payloadType);
 					shiftExternalBranches(protectedBody, 2);

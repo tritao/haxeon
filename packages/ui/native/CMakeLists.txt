@@ -642,7 +642,7 @@ if(NK_BUILD_EXAMPLES)
                 message(FATAL_ERROR
                     "Unsupported NKUI_HAXEON_TARGET=${NKUI_HAXEON_TARGET}; expected wasm32 or wasm-gc")
             endif()
-            set(NKUI_HAXEON_EXCEPTION_MODE "legacy" CACHE STRING
+            set(NKUI_HAXEON_EXCEPTION_MODE "try-table" CACHE STRING
                 "Wasm exception encoding used by the browser UI Explorer guest")
             set_property(CACHE NKUI_HAXEON_EXCEPTION_MODE PROPERTY STRINGS legacy try-table)
             if(NOT NKUI_HAXEON_EXCEPTION_MODE STREQUAL "legacy" AND

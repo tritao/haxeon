@@ -386,9 +386,7 @@ class WasmGcModuleBuilder {
 				throw new InternalError('Wasm GC export "$exported" is not a reachable function');
 			module.exports.push({name: exported, functionIndex: exportIndex});
 		}
-		// Chrome's currently shipped Wasm EH implementation accepts the legacy
-		// try/catch opcodes but gates try_table/exnref behind a flag. Keep the
-		// legacy form available while the standardized lowering rolls out.
+		// The legacy form stays available for engines without try_table, such as WAMR's interpreter.
 		if (options.wasmLegacyExceptions != true)
 			WasmExceptionLowering.lower(module);
 		if (options.wasmGcAllocationCount == true)

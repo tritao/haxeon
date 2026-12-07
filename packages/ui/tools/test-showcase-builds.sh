@@ -28,7 +28,6 @@ for target in hl wasm32 wasm-gc; do
             options+=(--export="haxeon.platform.BrowserHost.$symbol")
         done
     fi
-    [[ $target != wasm-gc ]] || options+=(--wasm-legacy-exceptions)
     artifact="$work/showcase-$target"
     if ! "$hl" "$compiler" "${options[@]}" --entry="$entry" --output="$artifact" \
             --root="$ui/examples/ui_showcase" --root="$ui/src" \

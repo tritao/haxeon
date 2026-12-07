@@ -14,7 +14,7 @@ wasm_target_file=${wasm_target//-/_}
 entry=${NATIVEKIT_UI_WASM_ENTRY:-ShowcaseWeb}
 artifact=${NATIVEKIT_UI_WASM_ARTIFACT:-"$build_dir/nativekit_ui_showcase_${wasm_target_file}.wasm"}
 memory_contract=${NATIVEKIT_HAXEON_MEMORY_CONTRACT:-"$build_dir/nativekit_haxeon_memory_contract.json"}
-exception_mode=${NATIVEKIT_HAXEON_EXCEPTION_MODE:-legacy}
+exception_mode=${NATIVEKIT_HAXEON_EXCEPTION_MODE:-try-table}
 
 if [[ $# -ne 0 ]]; then
     echo "usage: tools/showcase-wasm.sh" >&2
@@ -32,7 +32,7 @@ if [[ ${NATIVEKIT_HAXEON_WASM_GC_ALLOCATION_COUNT:-0} == 1 && $wasm_target != wa
 	echo "showcase-wasm: Wasm GC allocation counting requires wasm-gc" >&2
 	exit 2
 fi
-if [[ $wasm_target == wasm-gc && $exception_mode != legacy && $exception_mode != try-table ]]; then
+if [[ $exception_mode != legacy && $exception_mode != try-table ]]; then
 	echo "showcase-wasm: unsupported exception mode $exception_mode (expected legacy or try-table)" >&2
 	exit 2
 fi
@@ -162,18 +162,11 @@ if [[ -n ${NATIVEKIT_UI_WASM_APP_SOURCES:-} ]]; then
 	compiler_args+=("${wasm_app_sources[@]}")
 fi
 
-# Chrome currently ships the structured exception opcodes but gates the
-# standardized try_table/exnref lowering behind an experimental flag. Keep
-# the browser-facing GC artifact usable by default, while allowing the newer
-# encoding to be selected explicitly for experiments and runtimes that support
-# it.
-if [[ $wasm_target == wasm-gc ]]; then
-	if [[ $exception_mode == legacy ]]; then
-		compiler_args+=(--wasm-legacy-exceptions)
-		echo "showcase-wasm: using legacy Wasm exceptions for wasm-gc (no exnref flag required)"
-	else
-		echo "showcase-wasm: using try_table Wasm exceptions for wasm-gc (experimental browser support)"
-	fi
+# Current browsers run the standardized try_table encoding; the legacy try/catch
+# form is kept for runtimes without it.
+if [[ $exception_mode == legacy ]]; then
+	compiler_args+=(--wasm-legacy-exceptions)
+	echo "showcase-wasm: using legacy Wasm exceptions"
 fi
 if [[ ${NATIVEKIT_HAXEON_MEMORY_STATS:-0} == 1 ]]; then
 	compiler_args+=(--wasm-memory-stats)

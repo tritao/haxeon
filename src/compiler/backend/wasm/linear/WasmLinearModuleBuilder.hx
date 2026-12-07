@@ -229,6 +229,8 @@ class WasmLinearModuleBuilder {
 		var gcRootMetadata = lowerFunctions();
 		publishMetadata(gcRootMetadata);
 		finalizeExports();
+		if (options.wasmLegacyExceptions != true)
+			WasmExceptionLowering.lower(module);
 		if (runtimeNeutral)
 			WasmFuelMetering.instrument(module, requiredFuelFunction());
 		WasmOpportunityCensus.report(module, "wasm32");

@@ -129,18 +129,18 @@ environments in GC-managed structs. Both retain the current function-table
 dispatch model.
 
 Wasm exception tags carry the backend's managed exception representation:
-linear pointers for Wasm32 and GC references for Wasm GC. Exception-bearing
-functions currently use the explicit CFG dispatcher so handler state and
-rethrow behavior remain correct. Ordinary reducible scalar CFGs use structured
-lowering, with the dispatcher retained as a correctness fallback.
+linear pointers for Wasm32 and GC references for Wasm GC. Functions with
+exception handlers are structured like any other: a handler is a merge node
+whose `block` yields the caught value, the rows its try covers run in a `try`
+whose catch branches to that block, and a throw under a handler branches there
+directly. The IR graph (`IrBodyGraph` with handler edges) gives each block its
+innermost handler; the explicit CFG dispatcher is left for irreducible control
+flow and handler states that differ by path.
 
-The backend normally rewrites structured catches to the standardized
-`try_table` encoding. Some browsers that support Wasm GC still gate that
-encoding (and its `exnref` references) behind an experimental runtime flag.
-Compile with `--wasm-legacy-exceptions` to retain the legacy `try`/`catch`
-encoding for those runtimes; the NativeKit GC web showcase selects this
-compatibility mode by default. Without the flag the standardized encoding is
-emitted.
+The backend rewrites these catches to the standardized `try_table` encoding on
+both targets, each as a catch clause naming the handler's block. Compile with
+`--wasm-legacy-exceptions` to keep the legacy `try`/`catch` encoding for
+runtimes without `try_table`, such as WAMR's interpreter.
 
 ## Runtime-neutral profile
 
