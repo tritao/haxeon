@@ -46,20 +46,28 @@ class BlockingDiagnosticLanguageService extends LanguageService {
 class CancellableBlockingDiagnosticLanguageService extends LanguageService {
 	public final entered = new sys.thread.Lock();
 	public final cancellationObserved = new sys.thread.Lock();
+	public final blockedAnalysisFinished = new sys.thread.Lock();
 	public var block = false;
+	public var cancelled = false;
 
 	public override function analyze(entryModule:String, ?token:CancellationToken,
 			?roots:Array<String>):compiler.Compiler.AnalysisResult {
-		if (block) {
+		var blocked = block;
+		if (blocked) {
 			entered.release();
-			while (token != null && !token.cancelled)
+			while (block && (token == null || !token.cancelled))
 				Sys.sleep(0.001);
 			block = false;
-			cancellationObserved.release();
-			if (token != null)
+			if (token != null && token.cancelled) {
+				cancelled = true;
+				cancellationObserved.release();
 				token.check();
+			}
 		}
-		return super.analyze(entryModule, token, roots);
+		var result = super.analyze(entryModule, token, roots);
+		if (blocked)
+			blockedAnalysisFinished.release();
+		return result;
 	}
 }
 
@@ -1047,20 +1055,38 @@ class LspProtocolMain {
 			if (parsed.method == "textDocument/publishDiagnostics")
 				resumedDiagnostics.release();
 		}, 4, 20);
-		interruptedDispatcher.dispatch(Json.stringify({
-			jsonrpc: "2.0",
-			method: "textDocument/didOpen",
-			params: {
-				textDocument: {
-					uri: uri,
-					languageId: "haxe",
-					version: 1,
-					text: source
+		function edit(version:Int, method:String):Void
+			interruptedDispatcher.dispatch(Json.stringify({
+				jsonrpc: "2.0",
+				method: method,
+				params: method == "textDocument/didOpen" ? {
+					textDocument: {
+						uri: uri,
+						languageId: "haxe",
+						version: version,
+						text: source
+					}
+				} : {
+					textDocument: {uri: uri, version: version},
+					// Each version differs at its end, after every position the test asks about, so it is a real edit.
+					contentChanges: [{text: source + [for (_ in 1...version) "\n"].join("")}]
 				}
-			}
-		}));
+			}));
+		edit(1, "textDocument/didOpen");
 		if (!interruptedService.entered.wait(10))
 			throw "background analysis did not start";
+		// An edit cancels the background pass: its sources are stale.
+		edit(2, "textDocument/didChange");
+		if (!interruptedService.cancellationObserved.wait(10))
+			throw "an edit did not cancel background diagnostics";
+		if (!resumedDiagnostics.wait(10))
+			throw "diagnostics did not resume after an edit cancelled them";
+		// A request on a document the pass still has to analyse waits for the pass instead of cancelling it.
+		interruptedService.cancelled = false;
+		interruptedService.block = true;
+		edit(3, "textDocument/didChange");
+		if (!interruptedService.entered.wait(10))
+			throw "background analysis did not start after the edit";
 		interruptedDispatcher.dispatch(Json.stringify({
 			jsonrpc: "2.0",
 			id: 883,
@@ -1070,13 +1096,13 @@ class LspProtocolMain {
 				position: {line: 0, character: source.lastIndexOf("answer") + 3}
 			}
 		}));
-		if (!interruptedService.cancellationObserved.wait(10))
-			throw "completion did not cancel background diagnostics";
 		interruptedService.block = false;
 		if (!interruptedDone.wait(10))
-			throw "completion did not finish after interrupting diagnostics";
-		if (!resumedDiagnostics.wait(10))
-			throw "completion interruption did not resume diagnostics";
+			throw "completion did not finish after joining background diagnostics";
+		if (!interruptedService.blockedAnalysisFinished.wait(10))
+			throw "the joined background pass did not finish";
+		if (interruptedService.cancelled)
+			throw "completion on a document the background pass analyses cancelled the pass";
 		interruptedDispatcher.finish();
 		var interruptedCompletionHasAnswer = false;
 		if (interruptedCompletion != null && interruptedCompletion.result != null)
@@ -1087,8 +1113,8 @@ class LspProtocolMain {
 			|| interruptedCompletion.result == null
 			|| interruptedCompletion.error != null
 			|| !interruptedCompletionHasAnswer)
-			throw "completion did not return locals after interrupting background diagnostics";
-		Sys.println("PASS: foreground completion interrupts background diagnostics and they resume afterward");
+			throw "completion did not return locals after joining background diagnostics";
+		Sys.println("PASS: an edit cancels background diagnostics, a completion on the analysed document joins them");
 		var syntaxTokenService = new CountingDiagnosticLanguageService("stdlib"),
 			syntaxTokenProtocol = new LspProtocol(syntaxTokenService),
 			syntaxTokenUri = "file:///workspace/SyntaxTokens.hx",
@@ -1718,7 +1744,8 @@ class LspProtocolMain {
 		// A missing import no longer fails the file: it is a diagnostic on the import, and the position names no type.
 		var failure:Dynamic = Json.parse(unknown[0]);
 		if (failure.error != null || failure.result != null)
-			throw "type navigation on a declaration-free position of a file with a missing import: " + Json.stringify(failure);
+			throw "type navigation on a declaration-free position of a file with a missing import: "
+				+ Json.stringify(failure);
 		var rename = protocol.handle(Json.stringify({
 			jsonrpc: "2.0",
 			id: 8813,
@@ -2031,7 +2058,8 @@ class LspProtocolMain {
 			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"dep":{"git":"https://example.invalid/dep.git","rev":"0123456789012345678901234567890123456789"}}}');
 		sys.io.File.saveContent(base + "/src/Main.hx", "class Main { public static function main():Int return 0; }");
 		Sys.putEnv("HAXEON_SOURCE_CACHE", base + "/cache");
-		var protocol = new LspProtocol(new compiler.service.LanguageService("stdlib", null, true)), messages:Array<String> = [];
+		var protocol = new LspProtocol(new compiler.service.LanguageService("stdlib", null, true)),
+			messages:Array<String> = [];
 		try {
 			messages = protocol.handle(Json.stringify({
 				jsonrpc: "2.0",
