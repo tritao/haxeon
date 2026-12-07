@@ -47,9 +47,10 @@
 			"why": "Only the edited function and what is typed with it; one more absorbs a change to the edited function's shape."
 		},
 		"body_edit_invalidated_artifacts": {
-			"value": 2,
+			"value": 4,
 			"tolerance_abs": 1,
-			"why": "The edited body alone."
+			"why": "The edited body alone.",
+			"raise_reason": "frozen inputs moved to 2e54d594c6a6: Repinned to 2e54d594c so the UI app measures the live wake (pickup ~90 -> ~0 ms); the frozen sources moved by the commits since d06ec2a50"
 		},
 		"body_edit_regenerated_functions": {
 			"value": 3,
@@ -102,10 +103,10 @@
 			"raise_reason": "Interface calls dispatch through generated entries (78091e409): this chain measured 38 and 30647 on its parent and 39 and 31863 rebased onto it, so the entries are the change"
 		},
 		"server_live_bytes": {
-			"value": 959866470,
+			"value": 1000446362,
 			"tolerance": 0.03,
 			"why": "The session's live data at the end of the last build, from a heap census there: deterministic to a fraction of a megabyte.",
-			"raise_reason": "Bytes data moved from malloc into the collector's heap (Keep Bytes data in the collector's memory), so the collector counts it: not new data. Census A/B on the self-compile: +11.2 MB of pointer-free blocks and raw headers that replace finalizer blocks, no other type grows, malloc in use -10.6 MB. With malloc's free memory returned after each sweep (fork), peak RSS: self-compile +0.4%, small live server 174 -> 88 MB, UI live server 697 -> 720 MB (+3.3%: the trigger's headroom and the empty-page budget now include the Bytes data, and variable-size pages fragment)"
+			"raise_reason": "frozen inputs moved to 2e54d594c6a6: Repinned to 2e54d594c so the UI app measures the live wake (pickup ~90 -> ~0 ms); the frozen sources moved by the commits since d06ec2a50"
 		},
 		"server_live_growth_bytes": {
 			"value": 0,
@@ -118,9 +119,10 @@
 			"why": "Main-thread instructions of a no-op rebuild of a warm session, measured as body_edit_instructions is (the median of three): the floor every build in the server pays, reading and comparing the sources and reusing the module."
 		},
 		"body_edit_instructions": {
-			"value": 1141418314,
+			"value": 1199006269,
 			"tolerance": 0.03,
-			"why": "Main-thread instructions of the body edit, from perf, in a session of its own without the census and invalidation reports, from a server settled after the build before: what an edit costs before the user can run it. The median of three edits; compared only where perf is installed and allowed."
+			"why": "Main-thread instructions of the body edit, from perf, in a session of its own without the census and invalidation reports, from a server settled after the build before: what an edit costs before the user can run it. The median of three edits; compared only where perf is installed and allowed.",
+			"raise_reason": "frozen inputs moved to 2e54d594c6a6: Repinned to 2e54d594c so the UI app measures the live wake (pickup ~90 -> ~0 ms); the frozen sources moved by the commits since d06ec2a50"
 		},
 		"body_edit_collections": {
 			"value": 0.0,
