@@ -3,24 +3,22 @@
 #include "value_arrays.h"
 #include "arrays.h"
 
-/* The compiler adds an unnamed virtual cache for every declared interface and its bases.
- * A module-local type pointer is the fast path; a nominal contract identity survives module reloads.
- * HashLink's structural virtual-prefix cast also accepts unrelated interfaces. */
+/* Whether an object of `object_type` implements the interface `interface_type`: the type or a base lists it (`hl_type_obj.implements`,
+ * closed over interface bases by the compiler). A module-local type pointer is the fast path; a nominal contract identity survives
+ * module reloads, so an object an earlier generation made still matches. HashLink's structural virtual-prefix cast would also accept
+ * unrelated interfaces. */
 static bool realtime_implements( hl_type *object_type, hl_type *interface_type ) {
 	if( interface_type->kind != HVIRTUAL )
 		return false;
+	const uchar *identity = interface_type->virt->nominal_identity;
 	for( hl_type *type = object_type; type != NULL && type->kind == HOBJ; type = type->obj->super ) {
 		hl_type_obj *object = type->obj;
-		for( int index = 0; index < object->nfields; index++ ) {
-			hl_obj_field *field = object->fields + index;
-			if( (field->name == NULL || field->name[0] == 0) &&
-				(field->t == interface_type || (field->t->kind == HVIRTUAL && field->t->virt->nominal_identity != NULL
-				&& interface_type->virt->nominal_identity != NULL
-				&& ucmp(field->t->virt->nominal_identity, interface_type->virt->nominal_identity) == 0)) )
+		for( int index = 0; index < object->nimplements; index++ ) {
+			hl_type *implemented = object->implements[index];
+			if( implemented == interface_type || (identity != NULL && implemented->kind == HVIRTUAL
+				&& implemented->virt->nominal_identity != NULL && ucmp(implemented->virt->nominal_identity, identity) == 0) )
 				return true;
 		}
-		if( object->super == NULL )
-			break;
 	}
 	return false;
 }

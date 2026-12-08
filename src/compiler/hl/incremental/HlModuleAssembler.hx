@@ -711,7 +711,7 @@ class HlModuleAssembler {
 	/** Whether `global` is the value slot of the object or struct type it holds (`HlSymbolTable.internObject`). */
 	static function isObjectValueGlobal(code:HlCode, global:Int):Bool
 		return switch code.types[code.globals[global]] {
-			case Object(_, _, value, _, _, _, _), Structure(_, value, _, _, _): value == global + 1;
+			case Object(_, _, value, _, _, _, _, _), Structure(_, value, _, _, _): value == global + 1;
 			default: false;
 		};
 
@@ -762,7 +762,7 @@ class HlModuleAssembler {
 				planned.set(object.name, object);
 			else
 				switch published.definition {
-					case Object(_, _, _, _, methods, _, _):
+					case Object(_, _, _, _, methods, _, _, _):
 						if (!prepared) {
 							byName = [for (object in program.objects) object.name => object];
 							valueObjects = [for (object in program.objects) if (object.isValue) object.name => true];
@@ -864,7 +864,7 @@ class HlModuleAssembler {
 	/** The fields the published object type `type` declares itself, as its definition has them now. */
 	function ownFields(type:Int):Array<compiler.hl.HlCode.HlObjectField>
 		return switch symbols.types[type] {
-			case Object(_, _, _, own, _, _, _): own;
+			case Object(_, _, _, own, _, _, _, _): own;
 			default: [];
 		};
 
@@ -914,7 +914,7 @@ class HlModuleAssembler {
 		while (searching) {
 			searching = false;
 			switch symbols.types[current] {
-				case Object(_, base, _, _, _, _, _):
+				case Object(_, base, _, _, _, _, _, _):
 					if (base >= 0) {
 						result++;
 						current = base;

@@ -247,12 +247,13 @@ class HlSymbolTable {
 			case [Function(aArguments, a), Function(bArguments, b)] | [Method(aArguments, a), Method(bArguments, b)]:
 				a == b && sameInts(aArguments, bArguments);
 			case [
-				Object(aName, aBase, aGlobal, aFields, aMethods, aBindings, aClass),
-				Object(bName, bBase, bGlobal, bFields, bMethods, bBindings, bClass)
+				Object(aName, aBase, aGlobal, aFields, aMethods, aBindings, aClass, aInterfaces),
+				Object(bName, bBase, bGlobal, bFields, bMethods, bBindings, bClass, bInterfaces)
 			]:
 				aName == bName && aBase == bBase && aGlobal == bGlobal && aClass == bClass
 					&& sameFields(aFields, bFields)
-					&& sameMethods(aMethods, bMethods) && sameInts(aBindings, bBindings);
+					&& sameMethods(aMethods, bMethods) && sameInts(aBindings, bBindings)
+					&& sameInts(aInterfaces, bInterfaces);
 			case [
 				Structure(aName, aGlobal, aFields, aMethods, aBindings),
 				Structure(bName, bGlobal, bFields, bMethods, bBindings)
@@ -695,7 +696,7 @@ class HlSymbolTable {
 			{name: internString(""), type: internType(I32)}
 		],
 			index = types.length;
-		types.push(HlTypeDef.Object(internString("String"), -1, 0, fields, [], [], classId("String")));
+		types.push(HlTypeDef.Object(internString("String"), -1, 0, fields, [], [], classId("String"), []));
 		typeIndices.set(key, index);
 		return index;
 	}
@@ -721,7 +722,7 @@ class HlSymbolTable {
 			];
 		},
 			index = types.length;
-		types.push(HlTypeDef.Object(internString(key), -1, 0, fields, [], [], -1));
+		types.push(HlTypeDef.Object(internString(key), -1, 0, fields, [], [], -1, []));
 		typeIndices.set(key, index);
 		return index;
 	}
@@ -833,11 +834,12 @@ class HlSymbolTable {
 	}
 
 	/**
-	 * `reserve` unnamed Dynamic fields go after the object's own fields and interface caches: room a live patch can give
-	 * fields added later, in instances that already exist (see `assignReservedField`).
+	 * `reserve` unnamed Dynamic fields go after the object's own fields: room a live patch can give fields added later, in instances
+	 * that already exist (see `assignReservedField`). `interfaces`: those the class implements that its base does not, which its type
+	 * lists for a reflective type test (`HlTypeDef.Object`).
 	 */
 	public function internObject(object:IrObject, functionIndices:Map<String, Int>, ?valueObjects:Map<String, Bool>,
-			?interfaceSlots:Array<String>,
+			?interfaces:Array<String>,
 			reserve:Int = 0, ?typedEntries:Array<compiler.ir.model.Ir.IrObjectMethod>):Int {
 		if (objectIndices.exists(object.name))
 			return objectIndices.get(object.name);
@@ -848,15 +850,13 @@ class HlSymbolTable {
 				type: internObjectFieldType(field.type, valueObjects,
 					compiler.ir.model.IrFieldStorage.scalar(field.type, field.nativeLayout))
 			}];
-		if (interfaceSlots != null)
-			for (slot in interfaceSlots) {
-				var virtualKey = 'virt:$slot';
-				if (!typeIndices.exists(virtualKey))
-					throw new InternalError('Interface "$slot" must be registered before "${object.name}"');
-				// HashLink recognizes an unnamed field of the interface's type as the cache for its virtual.
-				// Read the index before interning: the call could change the table the existence check just covered.
-				var virtualType = typeIndices.get(virtualKey);
-				fields.push({name: internString(""), type: virtualType});
+		var implemented:Array<Int> = [];
+		if (interfaces != null)
+			for (name in interfaces) {
+				var virtualType = typeIndices.get('virt:$name');
+				if (virtualType == null)
+					throw new InternalError('Interface "$name" must be registered before "${object.name}"');
+				implemented.push(virtualType);
 			}
 		if (reserve > 0 && !object.isValue) {
 			var reserved = internType(IrType.Dyn), unnamed = internString("");
@@ -905,7 +905,8 @@ class HlSymbolTable {
 		}
 
 		var definition:HlTypeDef = object.isValue ? Structure(internString(object.name), global, fields, methods,
-			[]) : Object(internString(object.name), base, global, fields, methods, [], classId(object.name));
+			[]) : Object(internString(object.name), base, global, fields, methods, [], classId(object.name),
+			implemented);
 		if (pendingTypes.exists(key)) {
 			types[index] = definition;
 			pendingTypes.remove(key);
@@ -944,7 +945,7 @@ class HlSymbolTable {
 			renamed.push({from: name, to: next});
 			// A module of sections keys an object's class value by the object's key (`HlSectionWriter.globalKey`).
 			switch types[index] {
-				case Object(_, _, global, _, _, _, _) | Structure(_, global, _, _, _) if (global > 0):
+				case Object(_, _, global, _, _, _, _, _) | Structure(_, global, _, _, _) if (global > 0):
 					renamed.push({from: CLASS_VALUE + name, to: CLASS_VALUE + next});
 				default:
 			}
@@ -976,7 +977,7 @@ class HlSymbolTable {
 		var keys:Map<Int, String> = [];
 		for (name => index in objectIndices)
 			switch types[index] {
-				case Object(defined, _, _, _, _, _, _) | Structure(defined, _, _, _, _) if (string(defined) != name):
+				case Object(defined, _, _, _, _, _, _, _) | Structure(defined, _, _, _, _) if (string(defined) != name):
 					keys.set(index, name);
 				default:
 			}
@@ -1010,13 +1011,13 @@ class HlSymbolTable {
 		if (found == null)
 			return -1;
 		switch found.definition {
-			case Object(name, base, global, fields, methods, bindings, classId):
+			case Object(name, base, global, fields, methods, bindings, classId, interfaces):
 				for (index in 0...fields.length)
 					if (isReservedField(fields[index])) {
 						ensureWritable();
 						var next = fields.copy();
 						next[index] = {name: internString(fieldName), type: fieldType};
-						types[found.index] = Object(name, base, global, next, methods, bindings, classId);
+						types[found.index] = Object(name, base, global, next, methods, bindings, classId, interfaces);
 						return index;
 					}
 			default:
@@ -1034,7 +1035,7 @@ class HlSymbolTable {
 			return null;
 		var fields:Array<HlObjectField> = [];
 		switch found.definition {
-			case Object(_, _, _, own, _, _, _):
+			case Object(_, _, _, own, _, _, _, _):
 				fields = own;
 			case Structure(_, _, own, _, _):
 				fields = own;
@@ -1048,13 +1049,13 @@ class HlSymbolTable {
 
 	function inheritedFieldCount(definition:HlTypeDef):Int
 		return switch definition {
-			case Object(_, base, _, _, _, _, _) if (base >= 0): totalFieldCount(types[base]);
+			case Object(_, base, _, _, _, _, _, _) if (base >= 0): totalFieldCount(types[base]);
 			default: 0;
 		};
 
 	function totalFieldCount(definition:HlTypeDef):Int
 		return switch definition {
-			case Object(_, _, _, fields, _, _, _): inheritedFieldCount(definition) + fields.length;
+			case Object(_, _, _, fields, _, _, _, _): inheritedFieldCount(definition) + fields.length;
 			case Structure(_, _, fields, _, _): fields.length;
 			default: 0;
 		};
@@ -1147,8 +1148,8 @@ class HlSymbolTable {
 		return reserveType('virt:$name');
 
 	/**
-	 * The type of the interface `name` (`internInterface`): what a type test of it names and what an object's unnamed cache field of it
-	 * is typed. A value of the interface is not of this type: it is its object, a Dyn.
+	 * The type of the interface `name` (`internInterface`): what a type test of it names and what a class's type lists when it implements
+	 * it. A value of the interface is not of this type: it is its object, a Dyn.
 	 */
 	public function interfaceType(name:String):Int {
 		var index = typeIndices.get('virt:$name');

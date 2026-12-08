@@ -6,7 +6,7 @@ import haxe.io.Bytes;
 import haxe.io.BytesBuffer;
 
 /**
- * The loader's link of an HLB 9 module of sections (`hl_code_link`, vendor/hashlink/src/link.c), done ahead of time: the HLB 10
+ * The loader's link of an HLB 9 module of sections (`hl_code_link`, vendor/hashlink/src/link.c), done ahead of time: the HLB 11
  * module whose tables are the ones the VM builds when it loads the sections, numbered as it numbers them, with the same load
  * errors. Tools that read dense modules read a module of sections through it (`HlModuleReader`, `haxeon dev hl-link`, the
  * debugger), and `code_link --compare` checks that the VM's link of a file equals this one.
@@ -21,8 +21,11 @@ class HlStaticLink {
 	public static inline final VERSION = 9;
 	static inline final FILE_DEBUG = 1;
 	static inline final SECTION_CODE = 1;
-	/** Version 2 gives each object and struct type its class id; version 1 sections (an older seed's) still link, without. */
-	static inline final SECTION_CODE_VERSION = 2;
+	/**
+	 * Version 2 gives each object and struct type its class id, version 3 the interfaces it implements; version 1 sections (an older
+	 * seed's) still link, without either.
+	 */
+	static inline final SECTION_CODE_VERSION = 3;
 	static inline final SECTION_LZ4 = 1;
 	static inline final ROLE_STRUCTURAL = 0;
 	static inline final ROLE_OWNED = 1;
@@ -91,7 +94,7 @@ class HlStaticLink {
 	static inline final OPCODE_SOURCE_SPANS = 2;
 	static inline final SOURCE_SNAPSHOTS = 3;
 
-	/** The HLB 10 module the loader's link of `file` holds. Throws the loader's error for a file it would not load. */
+	/** The HLB 11 module the loader's link of `file` holds. Throws the loader's error for a file it would not load. */
 	public static function link(file:Bytes):Bytes
 		return new HlStaticLink(file).run();
 
@@ -145,7 +148,7 @@ class HlStaticLink {
 	final byteBlobs:Array<Bytes> = [];
 	final byteIds:Map<String, Int> = [];
 
-	/** Linked types: each in its HLB 10 encoding with linked indices, its kind, and, for a function type, its arguments' count. */
+	/** Linked types: each in its HLB 11 encoding with linked indices, its kind, and, for a function type, its arguments' count. */
 	var types:Array<Null<Bytes>> = [];
 
 	final typeKinds:Array<Int> = [];
@@ -670,7 +673,7 @@ class HlStaticLink {
 	function typeGlobal(s:Section):Int
 		return s.gmap[local(s.ngimports + s.nglobals, "invalid global index in a type")];
 
-	/** One type of the section's table in HLB 10's encoding with linked indices, as read_type reads it. */
+	/** One type of the section's table in HLB 11's encoding with linked indices, as read_type reads it. */
 	function readType(s:Section):{kind:Int, bytes:Bytes} {
 		var out = new Output(), kind = byte();
 		out.byte(kind);
@@ -709,10 +712,14 @@ class HlStaticLink {
 					global = s.gmap[global - 1] + 1;
 				}
 				out.index(global);
-				var nfields = count(), nproto = count(), nbindings = count();
+				var nfields = count(),
+					nproto = count(),
+					nbindings = count(),
+					nimplements = s.version >= 3 ? count() : 0;
 				out.index(nfields);
 				out.index(nproto);
 				out.index(nbindings);
+				out.index(nimplements);
 				for (_ in 0...nfields) {
 					out.index(mapString(s));
 					out.index(mapType(s));
@@ -726,6 +733,8 @@ class HlStaticLink {
 					out.index(uindex());
 					out.index(mapFunction(s, uindex()));
 				}
+				for (_ in 0...nimplements)
+					out.index(mapType(s));
 			case HVIRTUAL:
 				out.index(mapString(s));
 				var nfields = count();
@@ -785,8 +794,11 @@ class HlStaticLink {
 				index();
 				index();
 				index();
-				var nfields = count(), nproto = count(), nbindings = count();
-				for (_ in 0...nfields * 2 + nproto * 3 + nbindings * 2)
+				var nfields = count(),
+					nproto = count(),
+					nbindings = count(),
+					nimplements = s.version >= 3 ? count() : 0;
+				for (_ in 0...nfields * 2 + nproto * 3 + nbindings * 2 + nimplements)
 					index();
 			case HVIRTUAL:
 				index();
@@ -877,7 +889,7 @@ class HlStaticLink {
 		var known = fieldKinds.get(type);
 		if (known != null)
 			return known;
-		// The linked type in HLB 10's encoding: kind, name, class id, base, global, then the counts.
+		// The linked type in HLB 11's encoding: kind, name, class id, base, global, then the counts.
 		var reader = new HlStaticLink(definition(type));
 		reader.byte();
 		reader.index();
@@ -885,6 +897,7 @@ class HlStaticLink {
 		reader.index();
 		reader.index();
 		var n = reader.uindex();
+		reader.uindex();
 		reader.uindex();
 		reader.uindex();
 		known = [for (_ in 0...n) {
@@ -998,7 +1011,7 @@ class HlStaticLink {
 				out.index(v);
 	}
 
-	/** The function's lines as HLB 10 encodes them, the files mapped: read as `read_debug` does, written as the compiler does. */
+	/** The function's lines as HLB 11 encodes them, the files mapped: read as `read_debug` does, written as the compiler does. */
 	function readLines(s:Section, nops:Int, out:Output):Void {
 		var lineFiles:Array<Int> = [], lines:Array<Int> = [], file = -1, line = 0;
 		while (lineFiles.length < nops) {
@@ -1132,7 +1145,8 @@ class HlStaticLink {
 		var nativeNames = [for (native in natives)[internString(native.lib), internString(native.name)]];
 		var out = new Output();
 		out.raw(Bytes.ofString("HLB"), 0, 3);
-		out.byte(10);
+		// HlCode.VERSION, which this file does not import (above).
+		out.byte(11);
 		out.index(debug ? 1 : 0);
 		for (n in [
 			ints.length, floats.length, strings.length, byteBlobs.length, types.length, nglobals, natives.length,

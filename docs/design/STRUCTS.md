@@ -905,9 +905,8 @@ array on each iteration. When `remove` finds a match, it removes the element cur
 comparison shortened the array so that index no longer exists, it returns `false`. Mutations made by `equals` remain.
 The same rule applies through a Dynamic view of the array.
 
-These three compiler-known interfaces are erased from HashLink's per-instance virtual-cache slots: their operations are
-statically selected, so retaining an interface cache would enlarge every conforming class and every inline value field.
-Ordinary runtime interfaces keep their cache slots and dispatch behavior.
+These three compiler-known interfaces are left out of the interfaces a HashLink class type lists: their operations are statically
+selected, so the runtime's reflective test does not answer for them. Ordinary runtime interfaces are listed.
 
 Field operations are a separate opt-in through the compiler-known `Diffable` interface, for example
 `struct Style implements Diffable implements Hashable` or `class Record implements Diffable`. The compiler synthesizes `Diff.bit`,

@@ -104,7 +104,7 @@ enum are `TObject`.
   (`WasmTypeIdPlan`, hash-based and module-owned). `TClassRef` anywhere else is an internal error in `IrGenerator`
   ("Class references are only valid for static members").
 - **HashLink's type table** has an `HObj` per class (`HlSymbolTable.internObject`), named by Haxeon's object name, with
-  its base, fields (plus Haxeon's interface cache slots and reserved patch slots, unnamed), methods, and a global slot
+  its base, fields (plus Haxeon's reserved patch slots, unnamed), the interfaces it implements, methods, and a global slot
   of the object's own type that nothing uses; an `HEnum` per enum with constructor names and payload types and no global.
   Statics are separate globals. Value objects are `HStruct`, structures `$anon:{...}` objects.
 - **Wasm** objects carry the runtime type id (a header word on wasm32, a field on wasm-gc); names exist only where a
@@ -144,7 +144,7 @@ final class TypeDescriptor {
   box, an inline enum lane or a value-array helper object has no descriptor: `getClass` of it is `null`, `typeof` is
   `TObject`.
 - **The lists are the declared ones**, in HashLink's order (the class's methods, then its variables, then its base's,
-  private ones included), never the physical fields: no interface cache slots, reserved slots, scalar lanes or presence
+  private ones included), never the physical fields: no reserved slots, scalar lanes or presence
   bits. They are compile-time constants built from the typed declarations.
 - **Same on every backend**: the descriptor is ordinary IR (a generated global and its initializer), so wasm32 and
   wasm-gc need no new runtime code for names or lists, and the `IrInterpreter` runs it.

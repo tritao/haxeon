@@ -162,7 +162,7 @@ function main():Int {
 		var functionSlots = [for (fn in incremental.artifact.hashLink().module.functions) fn.functionIndex => true];
 		for (type in incremental.artifact.hashLink().module.types)
 			switch type {
-				case Object(_, _, _, _, methods, _, _), Structure(_, _, _, methods, _):
+				case Object(_, _, _, _, methods, _, _, _), Structure(_, _, _, methods, _):
 					for (method in methods)
 						if (!functionSlots.exists(method.functionIndex))
 							throw "Reload retained a stale object method slot";

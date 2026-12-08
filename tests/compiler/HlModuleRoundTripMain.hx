@@ -39,7 +39,7 @@ class HlModuleRoundTripMain {
 		program.classIds = {ids: ["Counter" => 7], next: 8, ofProgram: false, parents: null, subtrees: null};
 		var code = HlLower.lower(program, null, built.sources);
 		var counterIds = [for (type in code.types) switch type {
-			case Object(name, _, _, _, _, _, classId) if (code.strings[name] == "Counter"): classId;
+			case Object(name, _, _, _, _, _, classId, _) if (code.strings[name] == "Counter"): classId;
 			default: continue;
 		}];
 		expect(counterIds.join(",") == "7", "Counter's object type carries its class id");
@@ -102,9 +102,9 @@ class HlModuleRoundTripMain {
 	/** Two type definitions are the same, field by field (anonymous records compare by their fields, not their order). */
 	static function sameType(left:HlTypeDef, right:HlTypeDef):Bool
 		return switch [left, right] {
-			case [Object(n1, b1, g1, f1, m1, k1, c1), Object(n2, b2, g2, f2, m2, k2, c2)]:
+			case [Object(n1, b1, g1, f1, m1, k1, c1, i1), Object(n2, b2, g2, f2, m2, k2, c2, i2)]:
 				n1 == n2 && b1 == b2 && g1 == g2 && c1 == c2 && fields(f1) == fields(f2) && methods(m1) == methods(m2)
-					&& k1.join(",") == k2.join(",");
+					&& k1.join(",") == k2.join(",") && i1.join(",") == i2.join(",");
 			case [Structure(n1, g1, f1, m1, k1), Structure(n2, g2, f2, m2, k2)]:
 				n1 == n2 && g1 == g2 && fields(f1) == fields(f2) && methods(m1) == methods(m2)
 					&& k1.join(",") == k2.join(",");

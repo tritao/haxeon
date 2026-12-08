@@ -80,7 +80,8 @@ class HlModuleReader {
 		part("bytes");
 		var debugFiles = debug ? HlBytecodeInput.strings(input, unsigned(input), "HLB") : [];
 		part("debug files");
-		var types = [for (_ in 0...typeCount) HlBytecodeInput.type(input, version >= 8, version >= 10, "HLB")];
+		var types = [for (_ in 0...typeCount) HlBytecodeInput.type(input, version >= 8, version >= 10, version >= 11,
+			"HLB")];
 		part("types");
 		var globals = [for (_ in 0...globalCount) HlBytecodeInput.index(input)];
 		var natives = [for (_ in 0...nativeCount)

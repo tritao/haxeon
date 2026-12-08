@@ -1,8 +1,8 @@
 # Interface values: one model on every backend
 
 Status: plan step 0 (the call-cost measurements), the IR's `ClassId` with persistent class ids (`IrClassIds`, implementation log 1) and
-plan steps 1 and 3 (implementation logs 2 and 3: every backend calls the same dispatch entries) are done; step 2 waits for type tests through
-class ids (below). Direction from dev-71: **an interface value is the object itself, and a call dispatches through the
+plan steps 1, 2 and 3 (implementation logs 2 to 5: every backend calls the same dispatch entries, and classes carry no interface cache
+fields) are done; steps 4 and 5 (the tests and the allocation gate) are left. Direction from dev-71: **an interface value is the object itself, and a call dispatches through the
 class**, as the Wasm backends already do. HashLink virtuals stay only for structural and anonymous types and for Dynamic views that need them.
 Target: `InterfaceMountRepro` allocates 0 bytes for the conversions on HashLink, Wasm32 and Wasm GC.
 
@@ -170,9 +170,9 @@ value, not `String`) or an interface (not a value capability):
 Measured after (same loop): `is Base` 10.1 ns, an exact test 10.9 ns, an interface with 4 interleaved implementors 11.2 ns, an interface
 nobody implements 9.7 ns. The self-compile runs about 0.06% more instructions for the stage.
 
-Interface step 2 is not made unnecessary by this: compiled code in a build that is not live no longer reads the interface cache fields,
-but the runtime's test still does (live sessions, runtime type values, reflection), so removing them still needs each class's interfaces
-in the HashLink type metadata.
+Interface step 2 was not made unnecessary by this: compiled code in a build that is not live no longer read the interface cache fields,
+but the runtime's test still did (live sessions, runtime type values, reflection), so removing them needed each class's interfaces in the
+HashLink type metadata (implementation log 5).
 
 ## Plan
 
@@ -180,11 +180,11 @@ in the HashLink type metadata.
 1. Done for HashLink and the C backend (implementation log 2): `ToVirtual` from an object to its interface is a retype; an interface `MethodCall`
    becomes a call of the dispatch entry, a binary search on the class id; the entry is a provider of its interface, made again when its
    implementing classes, their ids or their methods change, warm and cold alike.
-2. Remove the interface cache fields (`interfaceSlotsFor`) and check the object sizes. Measured before doing it: a self-compile allocates
+2. Done (implementation log 5): remove the interface cache fields (`interfaceSlotsFor`) and check the object sizes. Measured before doing it: a self-compile allocates
    0.95 MB less of 3.03 GB without them, the same peak and instructions; the UI saves 8 bytes per `View`. Removing them needs each class's
    interfaces in the HashLink type metadata (a bytecode version in the fork), since `realtime_implements` finds them through the fields. Type
    tests through class ids (a compiled test over the implementors' ids, as the entries do) leave only the reflective test with a runtime type
-   value reading them, so this step waits for those.
+   value reading them, so this step waited for those.
 3. Done (implementation log 3): Wasm calls the same entries. Gate: Wasm module sizes and the wasm-parity corpus do not get worse.
 4. Tests: the reflection view (above), the native audit (the 11 `HVIRTUAL` sites in `native/runtime`), a warm-edit test that adds an implementor and
    must equal a cold build under `--check-reuse`, the live patch of an added implementor, and the `hl_dyn_cast*` check above.
@@ -226,8 +226,8 @@ in the HashLink type metadata.
    then a closure call at the contract's type): a program loaded in place of another, with retained objects, is handed objects whose classes it
    has never seen, with ids from another session (`NominalInterfacePatchMain`); the exact test keeps such an object out of every arm even when
    its id collides with one, and the name finds its method as the virtual's lookup did. A receiver without the method throws, as before. Any
-   other build has no such object, so its entries throw at once and carry no cast that a value's storage would have to cross. The interface cache fields stay until step 2:
-   the runtime's `realtime_implements` reads them.
+   other build has no such object, so its entries throw at once and carry no cast that a value's storage would have to cross. The interface cache fields stayed until step 2
+   (implementation log 5): the runtime's `realtime_implements` read them.
 3. **Wasm calls the same entries.** The `interface-calls` and `interface-dispatch` stages run for every target, and the Wasm backends lose their
    call-site dispatch (`WasmFunctionLower.virtualTargets` and the interface case of `MethodCall`). A class's Wasm type id is its class id after
    `WasmTypeIdPlan.CLASS_BASE`, the whole range kept for classes, so `ClassId` is the object's type id less one: a load on Wasm32, a
@@ -247,3 +247,10 @@ in the HashLink type metadata.
    (`IrReceiverCheck`), which a backend drops where the receiver is proven non-null: `ClassId` assumes an object, and a null interface
    receiver used to crash in the entry. The live path passes the receiver to `__interface_method` as it is (an object is a `Dyn` argument
    without a conversion), so looking a method up by name lets no value escape to Dynamic.
+5. **No interface cache fields (plan step 2).** A class's HashLink type lists the interfaces it implements that its base does not, closed
+   over interface bases, as their virtual types (`HlTypeDef.Object.interfaces`, `hl_type_obj.implements`): HLB 11 writes the count after
+   the binding count and the types after the bindings, as does section code version 3, which a patch's appended types carry too; HLB 10 and
+   version 2 sections still load, without lists. The runtime's reflective test (`realtime_implements`) walks the type and its bases' lists,
+   matching a virtual by its nominal identity so an object an earlier generation made still answers, and the unnamed cache field per interface
+   is gone (`HlLower.implementedInterfaces`, the compiler identity state is HCS 13). An object loses 8 bytes per interface its class
+   declares: 2M objects of a class with three interfaces peak at 65.0 MB of RSS against 122.5 MB.

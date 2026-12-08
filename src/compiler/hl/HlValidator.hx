@@ -66,7 +66,7 @@ class HlValidator {
 					for (argument in arguments)
 						requireType(code, argument, "function type argument");
 					requireType(code, result, "function type result");
-				case Object(name, base, global, fields, methods, _, _):
+				case Object(name, base, global, fields, methods, _, _, _):
 					requireString(code, name, "object name");
 					if (base >= 0)
 						requireType(code, base, "object base");

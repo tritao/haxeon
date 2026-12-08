@@ -71,7 +71,7 @@ class HlTypeDefStateCodec {
 					output.writeByte(9);
 					writeInts(output, arguments);
 					output.writeInt32(result);
-				case Object(name, base, global, fields, methods, bindings, classId):
+				case Object(name, base, global, fields, methods, bindings, classId, interfaces):
 					output.writeByte(3);
 					output.writeInt32(name);
 					output.writeInt32(classId);
@@ -89,6 +89,7 @@ class HlTypeDefStateCodec {
 						output.writeInt32(method.prototype);
 					}
 					writeInts(output, bindings);
+					writeInts(output, interfaces);
 				case Structure(name, global, fields, methods, bindings):
 					output.writeByte(7);
 					output.writeInt32(name);
@@ -151,7 +152,8 @@ class HlTypeDefStateCodec {
 							functionIndex: input.readInt32(),
 							prototype: input.readInt32()
 						});
-					Object(name, base, global, fields, methods, readInts(input), classId);
+					var bindings = readInts(input);
+					Object(name, base, global, fields, methods, bindings, classId, readInts(input));
 				case 7:
 					var name = input.readInt32(), global = input.readInt32();
 					var fields:Array<HlObjectField> = [];
@@ -221,10 +223,12 @@ class HlTypeDefStateCodec {
 					for (argument in arguments)
 						validateTypeReference(argument, types.length);
 					validateTypeReference(result, types.length);
-				case Object(name, base, global, fields, methods, bindings, _):
+				case Object(name, base, global, fields, methods, bindings, _, interfaces):
 					validateStringReference(name, strings);
 					if (base >= 0)
 						validateTypeReference(base, types.length);
+					for (type in interfaces)
+						validateTypeReference(type, types.length);
 					if (global < 0 || global > globals)
 						throw new InternalError("Invalid HashLink object global");
 					for (field in fields) {

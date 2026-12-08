@@ -54,7 +54,7 @@ class HlcTypes {
 			case Abstract(_): HlType.Abstract;
 			case Function(_, _): HlType.Fun;
 			case Method(_, _): HlType.Method;
-			case Object(_, _, _, _, _, _, _): HlType.Obj;
+			case Object(_, _, _, _, _, _, _, _): HlType.Obj;
 			case Structure(_, _, _, _, _): HlType.Struct;
 			case Virtual(_, _): HlType.Virtual;
 			case Enum(_, _, _): HlType.Enum;
@@ -70,7 +70,7 @@ class HlcTypes {
 	/** The C type a value of type `index` is held in. */
 	public function cType(index:Int):String
 		return switch code.types[index] {
-			case Object(_, _, _, _, _, _, _), Structure(_, _, _, _, _): structName(index) + "*";
+			case Object(_, _, _, _, _, _, _, _), Structure(_, _, _, _, _): structName(index) + "*";
 			case Parameterized(Ref, parameter): cType(parameter) + "*";
 			case Parameterized(Packed, parameter): "struct " + structName(parameter);
 			// A signed byte or short reads as its value: a caller widening a result, or a field read, sign-extends it.
@@ -138,13 +138,13 @@ class HlcTypes {
 	/** The object type a struct type's base is, or -1. */
 	public function base(index:Int):Int
 		return switch code.types[index] {
-			case Object(_, base, _, _, _, _, _): base;
+			case Object(_, base, _, _, _, _, _, _): base;
 			default: -1;
 		};
 
 	public function typeName(index:Int):String
 		return switch code.types[index] {
-			case Object(name, _, _, _, _, _, _), Structure(name, _, _, _, _), Virtual(name, _), Enum(name, _, _),
+			case Object(name, _, _, _, _, _, _, _), Structure(name, _, _, _, _), Virtual(name, _), Enum(name, _, _),
 				Abstract(name): code.strings[name];
 			default: Std.string(kind(index));
 		};
@@ -156,7 +156,7 @@ class HlcTypes {
 			return cached;
 		var result:Array<HlcField> = [];
 		switch code.types[index] {
-			case Object(_, base, _, own, _, _, _):
+			case Object(_, base, _, own, _, _, _, _):
 				if (base >= 0)
 					result = fields(base).copy();
 				for (field in own)
@@ -176,7 +176,7 @@ class HlcTypes {
 		var current = index;
 		while (current >= 0) {
 			switch code.types[current] {
-				case Object(_, base, _, _, methods, _, _):
+				case Object(_, base, _, _, methods, _, _, _):
 					for (method in methods)
 						if (code.strings[method.name] == name)
 							return method.functionIndex;
@@ -217,7 +217,7 @@ class HlcTypes {
 
 	public function isObject(index:Int):Bool
 		return switch code.types[index] {
-			case Object(_, _, _, _, _, _, _), Structure(_, _, _, _, _): true;
+			case Object(_, _, _, _, _, _, _, _), Structure(_, _, _, _, _): true;
 			default: false;
 		};
 

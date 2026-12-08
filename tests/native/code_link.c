@@ -510,6 +510,9 @@ static bool same_type( hl_code *a, hl_type *x, hl_code *b, hl_type *y ) {
 		for(int i=0;i<x->obj->nproto;i++)
 			if( !same_ustr(x->obj->proto[i].name, y->obj->proto[i].name) || x->obj->proto[i].findex != y->obj->proto[i].findex
 				|| x->obj->proto[i].pindex != y->obj->proto[i].pindex ) return false;
+		if( x->obj->nimplements != y->obj->nimplements ) return false;
+		for(int i=0;i<x->obj->nimplements;i++)
+			if( !same_type_refs(a, x->obj->implements[i], b, y->obj->implements[i]) ) return false;
 		return memcmp(x->obj->bindings, y->obj->bindings, sizeof(int) * 2 * x->obj->nbindings) == 0;
 	case HVIRTUAL:
 		return same_ustr(x->virt->nominal_identity, y->virt->nominal_identity) && x->virt->nfields == y->virt->nfields
@@ -611,7 +614,7 @@ static bool read_file( const char *path, buf *b ) {
 
 /*
 	`--compare SECTIONED DENSE`: the loader's link of an HLB 9 file holds the same tables, functions and function names as the
-	HLB 10 file the compiler's static link (`haxeon dev hl-link`) makes of it.
+	HLB 11 file the compiler's static link (`haxeon dev hl-link`) makes of it.
 */
 static int compare_files( const char *sectioned, const char *dense ) {
 	buf a = { 0 }, b = { 0 };
@@ -622,7 +625,7 @@ static int compare_files( const char *sectioned, const char *dense ) {
 	if( l == NULL ) { fprintf(stderr, "compare: %s does not link: %s\n", sectioned, error ? error : ""); return 1; }
 	d = hl_code_read(b.d, b.len, &error);
 	if( d == NULL ) { fprintf(stderr, "compare: %s does not read: %s\n", dense, error ? error : ""); return 1; }
-	check(l->version == 9 && d->version == 10, "compare: an HLB 9 file and an HLB 10 file");
+	check(l->version == 9 && d->version == 11, "compare: an HLB 9 file and an HLB 11 file");
 	same_code("the loader's link equals the static link", l, d);
 	for(int i=0;i<l->nfunctions && i<d->nfunctions;i++)
 		check(l->function_names[i] && d->function_names[i] && strcmp(l->function_names[i], d->function_names[i]) == 0

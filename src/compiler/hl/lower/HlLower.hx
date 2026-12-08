@@ -918,9 +918,9 @@ class HlLower {
 						fieldsReady = false;
 				if (ready && fieldsReady) {
 					view.define(object);
-					var slots = interfaceSlotsFor(object);
 					objectTypeIndices.set(object.name,
-						symbols.internObject(object, functionIndices, valueObjects, slots, reservedSlots(object),
+						symbols.internObject(object, functionIndices, valueObjects, implementedInterfaces(object),
+						reservedSlots(object),
 						typedInterfaces.entries.get(object.name)));
 					progressed = true;
 				} else
@@ -3338,9 +3338,9 @@ class HlLower {
 			if (index != null)
 				return {index: index, owner: owner};
 			owner = published == null ? null : switch published.definition {
-				case Object(_, base, _, _, _, _, _) if (base >= 0):
+				case Object(_, base, _, _, _, _, _, _) if (base >= 0):
 					switch symbols.types[base] {
-						case Object(baseName, _, _, _, _, _, _): symbols.string(baseName);
+						case Object(baseName, _, _, _, _, _, _, _): symbols.string(baseName);
 						default: null;
 					}
 				default: null;
@@ -3560,11 +3560,11 @@ class HlLower {
 		return slot;
 	}
 
-	/** Every interface `object` implements, directly or through interface bases, that its base class does not already provide.
-	 * HashLink caches the virtual built for an interface conversion in an unnamed object field of that interface's type;
-	 * without one `ToVirtual` allocates a new virtual on every conversion.
+	/**
+	 * Every interface `object` implements, directly or through interface bases, that its base class does not already provide: what its
+	 * type lists for the runtime's reflective test (`realtime_implements` walks the bases for theirs).
 	 */
-	function interfaceSlotsFor(object:IrObject):Array<String> {
+	function implementedInterfaces(object:IrObject):Array<String> {
 		var inherited:Map<String, Bool> = [];
 		var baseName = object.base == null ? "" : Std.string(object.base);
 		while (baseName.length > 0 && view.hasObject(baseName)) {
@@ -3577,8 +3577,7 @@ class HlLower {
 		}
 		return [
 			for (name in closeInterfaces(object.interfaces))
-				// These interfaces describe compiler-selected value operations. Their calls are statically lowered, so
-				// caching an HL virtual on each instance only bloats objects and inline structs without serving dispatch.
+				// These interfaces describe compiler-selected value operations, resolved statically: the runtime's test does not list them.
 				if (!inherited.exists(name) && !isValueCapability(name)) name
 		];
 	}

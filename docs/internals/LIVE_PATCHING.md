@@ -243,7 +243,7 @@ place, so the edit patches instead of reloading.
 ### Design: reserved slots
 
 A live build (`--live`) gives every class that can take fields later `Compiler.liveFieldReserve` (4) **reserved
-slots**: unnamed `Dynamic` fields after the class's own fields and interface caches. Every instance is allocated with
+slots**: unnamed `Dynamic` fields after the class's own fields. Every instance is allocated with
 them, zeroed. A patch that adds a field gives it the class's first free slot: the patch's section names the slot in
 the class's definition and gives it the field's type, and code addresses it like any field.
 
@@ -266,8 +266,7 @@ out, closure environments, and classes a native's signature reaches through its 
 (HashLink compares the whole layout with the library's declared signature when it loads the module).
 
 Reflection sees an added field once it has a name: the runtime adds it to the class's field lookup at commit
-(`Reflect.field`, `Reflect.setField`, `Reflect.fields`, `Reflect.copy` and dynamic access). Unnamed slots stay hidden,
-as interface caches are.
+(`Reflect.field`, `Reflect.setField`, `Reflect.fields`, `Reflect.copy` and dynamic access). Unnamed slots stay hidden.
 
 ### Existing instances get the declaration initializer
 

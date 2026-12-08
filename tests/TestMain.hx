@@ -2711,7 +2711,7 @@ class TestMain {
 			compiler.hl.HlCode.HlTypeDef.Object(0, -1, 0, [{
 				name: 1,
 				type: 1
-			}], [], [], -1), Function([], 1)
+			}], [], [], -1, []), Function([], 1)
 		];
 		objectCode.functions = [new HlFunction(3, 0, [1], [LoadInt(0, 0), Return(0)])];
 		objectCode.entryPoint = 0;
