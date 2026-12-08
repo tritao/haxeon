@@ -39,6 +39,7 @@ import compiler.types.analysis.Scope;
 import compiler.semantic.SemanticProgram.SemanticMethodInfo;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
+import compiler.types.TypedAst.TypedArgument;
 import compiler.types.analysis.FlowAnalysis;
 import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypedAst.TypedFunction;
@@ -356,9 +357,9 @@ class BodyTyper implements BodyTyping {
 			scope.defineReceiver(session.representation.receiverType(owner, context.typeSubstitutions), fn.span);
 		}
 		context.receiver = scope.receiverType();
-		var arguments:Array<{name:String, type:CompilerType}> = [];
+		var arguments:Array<TypedArgument> = [];
 		if (abstractReceiver != null)
-			arguments.push({name: "this", type: abstractReceiver});
+			arguments.push({local: TypedLocal.RECEIVER, type: abstractReceiver});
 		// Resolved again inside the body: with no substitutions given, the body's own context supplies them.
 		rejectDuplicateParameters(fn.arguments);
 		var bodyArgumentTypes = argumentTypesOf(declaration, substitutions),
@@ -392,7 +393,7 @@ class BodyTyper implements BodyTyping {
 				continue;
 			}
 			bindCell(parameter, type);
-			arguments.push({name: parameter.id, type: type});
+			arguments.push({local: parameter.local, type: type});
 		}
 		context.expectedReturnType = result;
 		var monomorphs = frame == null ? session.monomorphs.begin(session.closureConversion.mark()) : frame;
@@ -407,7 +408,7 @@ class BodyTyper implements BodyTyping {
 			if (map != null) {
 				typedStatements = map.statements(typedStatements);
 				arguments = [for (argument in arguments) {
-					name: argument.name, type: map.type(argument.type)
+					local: argument.local, type: map.type(argument.type)
 				}];
 			}
 			result = session.monomorphs.settled(result);
@@ -449,7 +450,7 @@ class BodyTyper implements BodyTyping {
 		if (elaboration != null) {
 			statements = elaboration.statements(statements);
 			arguments = [for (argument in arguments) {
-				name: argument.name, type: elaboration.type(argument.type)
+				local: argument.local, type: elaboration.type(argument.type)
 			}];
 			result = elaboration.type(result);
 			if (elaborationMark != null)
@@ -615,7 +616,7 @@ class BodyTyper implements BodyTyping {
 	function dispatchEntry(body:TypedFunction, fn:AstFunction, receiverOwner:Null<String>,
 			substitutions:Null<Map<String, CompilerType>>):TypedFunction {
 		var span = fn.span,
-			arguments:Array<{name:String, type:CompilerType}> = [],
+			arguments:Array<TypedArgument> = [],
 			callArguments:Array<TypedExpression> = [];
 		if (!body.isStatic && receiverOwner != null) {
 			// A generic owner's shared body takes its receiver as the erased class, as its method slot does.
@@ -626,15 +627,17 @@ class BodyTyper implements BodyTyping {
 				context.typeSubstitutions), span));
 		}
 		for (index in 0...fn.arguments.length) {
-			var argument = fn.arguments[index], parameter = body.arguments[index];
+			// The entry is a function of its own, so its arguments are locals of its own, spelt as the body's.
+			var argument = fn.arguments[index],
+				parameter = body.arguments[index],
+				local = new TypedLocal(parameter.local.text, parameter.local.sourceName);
 			if (!DefaultArguments.valueDefault(argument, parameter.type, session.relations)) {
-				arguments.push(parameter);
-				callArguments.push(new TypedExpression(TLocal(new TypedLocal(parameter.name)), parameter.type,
-					argument.span));
+				arguments.push({local: local, type: parameter.type});
+				callArguments.push(new TypedExpression(TLocal(local), parameter.type, argument.span));
 				continue;
 			}
 			var boxedType = CompilerType.TNullable(parameter.type),
-				boxed = new TypedExpression(TLocal(new TypedLocal(parameter.name)), boxedType, argument.span),
+				boxed = new TypedExpression(TLocal(local), boxedType, argument.span),
 				absent = new TypedExpression(TEqual(boxed,
 					new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, argument.span)),
 					boxedType,
@@ -642,7 +645,7 @@ class BodyTyper implements BodyTyping {
 					TBool, argument.span),
 				defaultValue = coerce(typeDefaultExpression(argument, parameter.type, body.name),
 					parameter.type, 'default argument ${index + 1} to "${body.name}"');
-			arguments.push({name: parameter.name, type: boxedType});
+			arguments.push({local: local, type: boxedType});
 			callArguments.push(new TypedExpression(TConditional(absent, defaultValue,
 				new TypedExpression(TCast(boxed), parameter.type, argument.span)), parameter.type, argument.span));
 		}
@@ -1286,7 +1289,7 @@ class BodyTyper implements BodyTyping {
 			var capture = switchCapture(pattern, elementType, scope),
 				elementPattern = capture == null ? pattern : capture.pattern,
 				isWildcard = isSwitchCatchAll(elementPattern),
-				subjectBinding = capture != null ? capture.name : isWildcard
+				subjectBinding = capture != null ? capture.local : isWildcard
 					? null : switchSubjectBinding(elementPattern, elementType, scope),
 				isCatchAll = isWildcard || capture == null && subjectBinding != null,
 				enumPattern = isCatchAll ? null : typeEnumPattern(elementPattern, elementType, scope),
@@ -1456,7 +1459,7 @@ class BodyTyper implements BodyTyping {
 			predicates:Array<TypedSwitchPredicate>, scope:Scope):Void {
 		function bind(name:String, span:SourceSpan, ?temporary:compiler.syntax.Ast.TemporaryLocal):Void
 			bindings.push({
-				name: declarePatternName(name, type, span, scope, temporary).id,
+				local: declarePatternName(name, type, span, scope, temporary).local,
 				type: type,
 				fieldStorageType: fieldStorageType,
 				index: index,
@@ -1562,7 +1565,7 @@ class BodyTyper implements BodyTyping {
 		var capture = switchCapture(value, expected, scope),
 			pattern = capture == null ? value : capture.pattern,
 			isWildcard = isSwitchCatchAll(pattern),
-			subjectBinding = capture != null ? capture.name : isWildcard ? null : switchSubjectBinding(pattern,
+			subjectBinding = capture != null ? capture.local : isWildcard ? null : switchSubjectBinding(pattern,
 				expected,
 				scope), // A bare name binds and matches everything; a capture binds and still matches its pattern.
 			isCatchAll = isWildcard || capture == null && subjectBinding != null,
@@ -1639,7 +1642,7 @@ class BodyTyper implements BodyTyping {
 	 * any other case.
 	 */
 	function switchCapture(value:AstExpression, expected:CompilerType, scope:Scope):Null<{
-		name:String,
+		local:TypedLocal,
 		pattern:AstExpression
 	}> {
 		return switch value {
@@ -1651,20 +1654,20 @@ class BodyTyper implements BodyTyping {
 					default:
 				}
 				{
-					name:declarePatternName(name, expected, span, scope).id, pattern:pattern
+					local:declarePatternName(name, expected, span, scope).local, pattern:pattern
 				};
 			default: null;
 		};
 	}
 
-	function switchSubjectBinding(value:AstExpression, expected:CompilerType, scope:Scope):Null<String> {
+	function switchSubjectBinding(value:AstExpression, expected:CompilerType, scope:Scope):Null<TypedLocal> {
 		return switch value {
 			case Variable(name, span, reference):
 				var capture = patternBindingName(name, span, reference, expected, scope);
-				capture == null ? null : declarePatternName(capture, expected, span, scope).id;
+				capture == null ? null : declarePatternName(capture, expected, span, scope).local;
 			// A temporary the typer put in the pattern binds, whatever its name.
 			case TemporaryVariable(local, span):
-				declarePatternName(local.name, expected, span, scope, local).id;
+				declarePatternName(local.name, expected, span, scope, local).local;
 			default: null;
 		}
 	}

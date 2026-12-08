@@ -19,7 +19,7 @@ typedef SwitchCasePattern = {
 	/** The pattern left to match once a `name =` capture is removed. */
 	value:AstExpression,
 
-	subjectBinding:Null<String>,
+	subjectBinding:Null<compiler.types.TypedAst.TypedLocal>,
 	isCatchAll:Bool,
 	arrayPattern:Null<TypedSwitchArrayPattern>,
 	enumPattern:Null<SwitchPattern>

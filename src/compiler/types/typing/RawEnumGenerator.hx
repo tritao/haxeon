@@ -135,6 +135,7 @@ class RawEnumGenerator {
 
 	/** The member `helper` a raw-value enum was asked for. */
 	static function member(session:TypingSession, typer:BodyTyper, helper:String):TypedFunction {
+		var valueLocal = new TypedLocal("value");
 		var request:HelperRequests.MemberHelperRequest = session.programOutput.requests.rawEnums.get(helper),
 			declaration = session.enumAbstractDecls.get(request.owner);
 		if (declaration == null || !conforms(session, declaration))
@@ -143,7 +144,7 @@ class RawEnumGenerator {
 			nominal:CompilerType = TAbstract(DeclarationId.of(declaration.name), [], raw),
 			span = declaration.span,
 			inputType = request.method == "fromRaw" ? raw : nominal,
-			input = new TypedExpression(TLocal(new TypedLocal("value")), inputType, span),
+			input = new TypedExpression(TLocal(valueLocal), inputType, span),
 			outputType:CompilerType = switch request.method {
 				case "rawValue": raw;
 				case "toString": TString;
@@ -218,7 +219,7 @@ class RawEnumGenerator {
 			isConstructor: false,
 			// A name lookup has a branch per value: keep it one call, not a copy at every string conversion.
 			isInline: request.method != "toString",
-			arguments: [{name: "value", type: inputType}],
+			arguments: [{local: valueLocal, type: inputType}],
 			result: outputType,
 			statements: statements,
 			cells: [],

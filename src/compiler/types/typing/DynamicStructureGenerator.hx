@@ -5,6 +5,7 @@ import compiler.core.Provides.ProviderOperation;
 import compiler.core.Source.SourceSpan;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedFunction;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.typing.HelperRequests.HelperRequest;
 import haxe.crypto.Sha256;
 
@@ -45,6 +46,7 @@ class DynamicStructureGenerator {
 				var context = session.enterHelperBody(helper, request.origin, "$dynamic-structure");
 				try {
 					var span = session.helperSpan(request.type, request.span),
+						source = new TypedLocal("source"),
 						fn:TypedFunction = {
 							name: helper,
 							role: ProviderFunction(request.type, ProviderOperation.DynamicStructure),
@@ -54,9 +56,9 @@ class DynamicStructureGenerator {
 							owner: null,
 							isStatic: true,
 							isConstructor: false,
-							arguments: [{name: "source", type: TDynamic}],
+							arguments: [{local: source, type: TDynamic}],
 							result: request.type,
-							statements: conversions.dynamicStructureBody(request.type, span),
+							statements: conversions.dynamicStructureBody(source, request.type, span),
 							cells: [],
 							cellCaptures: [],
 							span: span

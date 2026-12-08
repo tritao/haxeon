@@ -1432,10 +1432,10 @@ class ExpressionTyper {
 	}
 
 	/** The id of the binding a comprehension defined for `name`, which it must have. */
-	static function definedId(binding:Null<LocalBinding>, name:String):String {
+	static function definedLocal(binding:Null<LocalBinding>, name:String):TypedLocal {
 		if (binding == null)
 			throw new InternalError('Missing binding for local "$name"');
-		return binding.id;
+		return binding.local;
 	}
 
 	static function indexRange(held:TemporaryLocal, span:SourceSpan):AstExpression
@@ -1644,7 +1644,7 @@ class ExpressionTyper {
 				TInt, span), span);
 			if (flattenedElement != null) {
 				var inner = new TypedLocal("$comprehension-item:" + span.start);
-				append = TForIn(inner.text, null, typedValue, [
+				append = TForIn(inner, null, typedValue, [
 					TExpression(new TypedExpression(TCollectionCall(result, "push",
 						[new TypedExpression(TLocal(inner), elementType, span)]), TInt, span), span)
 				], span);
@@ -1653,10 +1653,10 @@ class ExpressionTyper {
 				resultName,
 				new TypedExpression(TArrayLiteral([]), resultType, span), result, span);
 		}
-		var valueId = valueName == null ? null : definedId(valueBinding, valueName);
-		return new TypedExpression(walk == null ? TArrayComprehension(keyBinding.id, null, typedIterable,
-			typedCondition, typedValue, flattened) : TArrayComprehension(walk.bindsKey ? keyBinding.id : null,
-			walk.bindsKey ? valueId : keyBinding.id, walk.map, typedCondition, typedValue, flattened),
+		var valueLocal = valueName == null ? null : definedLocal(valueBinding, valueName);
+		return new TypedExpression(walk == null ? TArrayComprehension(keyBinding.local, null, typedIterable,
+			typedCondition, typedValue, flattened) : TArrayComprehension(walk.bindsKey ? keyBinding.local : null,
+			walk.bindsKey ? valueLocal : keyBinding.local, walk.map, typedCondition, typedValue, flattened),
 			TArray(elementType), span, false, map);
 	}
 
@@ -1776,10 +1776,11 @@ class ExpressionTyper {
 				TMapAssign(result, typedKey, typedValue, span),
 				resultName, new TypedExpression(TMapLiteral([]), resultType, span), result, span);
 		}
-		var valueId = valueName == null ? null : definedId(valueBinding, valueName);
-		return new TypedExpression(walk == null ? TMapComprehension(keyBinding.id, null, typedIterable, typedCondition,
-			typedKey, typedValue) : TMapComprehension(walk.bindsKey ? keyBinding.id : null,
-			walk.bindsKey ? valueId : keyBinding.id, walk.map, typedCondition, typedKey, typedValue),
+		var valueLocal = valueName == null ? null : definedLocal(valueBinding, valueName);
+		return new TypedExpression(walk == null ? TMapComprehension(keyBinding.local, null, typedIterable,
+			typedCondition,
+			typedKey, typedValue) : TMapComprehension(walk.bindsKey ? keyBinding.local : null,
+			walk.bindsKey ? valueLocal : keyBinding.local, walk.map, typedCondition, typedKey, typedValue),
 			TMap(resultKey, resultValue), span);
 	}
 

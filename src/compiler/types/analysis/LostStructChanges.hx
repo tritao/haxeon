@@ -4,6 +4,7 @@ import compiler.core.Diagnostic;
 import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceSpan;
 import compiler.types.Type.CompilerType;
+import compiler.types.TypedAst.TypedArgument;
 import compiler.types.TypedAst.TypedCapture;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedStatement;
@@ -50,13 +51,13 @@ class LostStructChanges {
 		this.relations = relations;
 
 	/** Reports the lost changes in a function body with `arguments`. */
-	public static function check(statements:Array<TypedStatement>, arguments:Array<{name:String, type:CompilerType}>,
+	public static function check(statements:Array<TypedStatement>, arguments:Array<TypedArgument>,
 			relations:TypeRelations, warn:Diagnostic->Void):Void {
 		var analysis = new LostStructChanges(relations);
 		if (!analysis.hasStructWrite(statements))
 			return;
 		for (argument in arguments)
-			analysis.consider(argument.name, argument.type);
+			analysis.consider(argument.local.text, argument.type);
 		analysis.declarations(statements);
 		for (name in analysis.excluded.keys())
 			analysis.candidates.remove(name);
@@ -260,16 +261,16 @@ class LostStructChanges {
 					entry = next;
 				}
 				entry;
-			case TForIn(keyName, valueName, iterable, body, _):
+			case TForIn(keyLocal, valueLocal, iterable, body, _):
 				var head = after;
 				while (true) {
 					loops.push({exit: after, next: head});
 					var next = after.union(block(body, head));
 					loops.pop();
-					if (keyName != null)
-						next = next.without(keyName);
-					if (valueName != null)
-						next = next.without(valueName);
+					if (keyLocal != null)
+						next = next.without(keyLocal.text);
+					if (valueLocal != null)
+						next = next.without(valueLocal.text);
 					if (next.equals(head))
 						break;
 					head = next;
@@ -350,9 +351,9 @@ class LostStructChanges {
 		read(item.bindingId);
 		excluded.set(item.bindingId, true);
 		switch item.source {
-			case CaptureLocal(name), CaptureCellLocal(name, _):
-				read(name);
-				excluded.set(name, true);
+			case CaptureLocal(local), CaptureCellLocal(local, _):
+				read(local.text);
+				excluded.set(local.text, true);
 			case CaptureExpression(value):
 				expression(value);
 			default:

@@ -4,6 +4,7 @@ import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.types.typing.HelperRequests.HelperRequest;
+import compiler.types.TypedAst.TypedArgument;
 import compiler.types.TypedAst.TypedFunctionRole;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstAbstract;
@@ -131,8 +132,10 @@ class FlagsGenerator {
 		var span = declaration.span,
 			method = request.method,
 			info = signature(request.owner, method),
-			arguments = [for (i in 0...info.arguments.length) {
-				name: i == 0 ? "value" : "flag", type: info.arguments[i]
+			valueLocal = new TypedLocal("value"),
+			flagLocal = new TypedLocal("flag"),
+			arguments:Array<TypedArgument> = [for (i in 0...info.arguments.length) {
+				local: i == 0 ? valueLocal : flagLocal, type: info.arguments[i]
 			}],
 			statements:Array<TypedStatement> = [];
 		function expression(kind:TypedExpressionKind, type:CompilerType):TypedExpression
@@ -151,9 +154,9 @@ class FlagsGenerator {
 			return boolean(TNot(value));
 		function wrap(value:TypedExpression):TypedExpression
 			return expression(TAbiCast(value), TAbstract(DeclarationId.of(request.owner), [], TInt));
-		var input = method == "empty" ? integer(0) : expression(TLocal(new TypedLocal("value")), info.arguments[0]),
+		var input = method == "empty" ? integer(0) : expression(TLocal(valueLocal), info.arguments[0]),
 			bits = method == "fromRaw" ? input : expression(TAbiCast(input), TInt),
-			flag = expression(TAbiCast(expression(TLocal(new TypedLocal("flag")),
+			flag = expression(TAbiCast(expression(TLocal(flagLocal),
 				TAbstract(DeclarationId.of(request.owner), [], TInt))), TInt),
 			result:Null<TypedExpression> = null;
 		switch method {

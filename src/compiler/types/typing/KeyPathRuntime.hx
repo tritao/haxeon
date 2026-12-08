@@ -6,6 +6,7 @@ import compiler.core.TextDigest;
 import compiler.semantic.SemanticSignature;
 import compiler.types.KeyPathType;
 import compiler.types.Type.CompilerType;
+import compiler.types.TypedAst.TypedArgument;
 import compiler.types.TypedAst.TypedClass;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedField;
@@ -131,22 +132,26 @@ class KeyPathRuntime {
 				TIf(missing, [TStaticFieldAssign(cacheName, fieldName, created, span)], [], span),
 				TReturn(cached, span)
 			]));
-			var value = new TypedExpression(TLocal(new TypedLocal("root")), definition.root, span);
+			var readRoot = new TypedLocal("root"),
+				value = new TypedExpression(TLocal(readRoot), definition.root, span);
 			for (entry in definition.fields) value = field(value, entry.field.name, span);
-			result.push(fn(readName, definition, [{name: "root", type: definition.root}], definition.value,
+			result.push(fn(readName, definition, [{local: readRoot, type: definition.root}], definition.value,
 				[TReturn(value, span)]));
 			if (definition.writable) {
 				// The write function's own root: a local belongs to one function.
-				var root = new TypedExpression(TLocal(new TypedLocal("root")), definition.root, span), target = root;
+				var writeRoot = new TypedLocal("root"),
+					writeValue = new TypedLocal("value"),
+					root = new TypedExpression(TLocal(writeRoot), definition.root, span),
+					target = root;
 				for (index in 0...definition.fields.length - 1) target = field(target,
 					definition.fields[index].field.name, span);
 				var last = definition.fields[definition.fields.length - 1],
 					physical = session.representation.resolveField(target.type, last.field.name, span).physical,
-					assigned = session.representation.boundaryCast(new TypedExpression(TLocal(new TypedLocal("value")),
+					assigned = session.representation.boundaryCast(new TypedExpression(TLocal(writeValue),
 						definition.value, span), physical);
 				result.push(fn(writeName, definition, [
-					{name: "root", type: definition.root},
-					{name: "value", type: definition.value}
+					{local: writeRoot, type: definition.root},
+					{local: writeValue, type: definition.value}
 				], definition.root,
 					[
 						TFieldAssign(target, last.field.name, assigned, span),
@@ -177,7 +182,7 @@ class KeyPathRuntime {
 	static function nil(type:CompilerType, span:SourceSpan):TypedExpression
 		return new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), type, span);
 
-	static function fn(name:String, definition:KeyPathDefinition, arguments:Array<{name:String, type:CompilerType}>,
+	static function fn(name:String, definition:KeyPathDefinition, arguments:Array<TypedArgument>,
 			result:CompilerType,
 			statements:Array<TypedStatement>):TypedFunction
 		return {

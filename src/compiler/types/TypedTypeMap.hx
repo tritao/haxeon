@@ -42,7 +42,7 @@ class TypedTypeMap {
 				isKept: fn.isKept,
 				isExposed: fn.isExposed,
 				arguments: [for (argument in fn.arguments) {
-					name: argument.name, type: map(argument.type)
+					local: argument.local, type: map(argument.type)
 				}],
 				result: map(fn.result),
 				dispatchEntry: fn.dispatchEntry,
@@ -83,7 +83,7 @@ class TypedTypeMap {
 			case TDefer(body, span, scopedDisposal): TDefer(statements(body), span, scopedDisposal);
 			case TTry(tryBranch, catches, span): TTry(statements(tryBranch), [for (caught in catches)
 				{
-					name: caught.name,
+					local: caught.local,
 					type: map(caught.type),
 					subject: caught.subject,
 					statements: statements(caught.statements),
@@ -295,7 +295,7 @@ class TypedTypeMap {
 	function bindings(list:Array<TypedSwitchBinding>):Array<TypedSwitchBinding>
 		return [for (binding in list)
 			{
-				name: binding.name,
+				local: binding.local,
 				type: map(binding.type),
 				fieldStorageType: map(binding.fieldStorageType),
 				index: binding.index,

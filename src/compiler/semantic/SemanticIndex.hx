@@ -262,7 +262,7 @@ class SemanticIndex {
 		var owner = fn.owner == null ? "" : fn.owner,
 			parameters = [
 				for (argument in fn.arguments)
-					sourceLocalName(argument.name) + ":" + displayType(argument.type)
+					sourceLocalName(argument.local.text) + ":" + displayType(argument.type)
 			];
 		signatures.set(classId, {
 			label: sourceName(owner) + "(" + parameters.join(", ") + ")",
@@ -293,7 +293,7 @@ class SemanticIndex {
 			declarationTypes.set(functionId, fn.result);
 			var parameters = [
 				for (argument in fn.arguments)
-					sourceLocalName(argument.name) + ":" + displayType(argument.type)
+					sourceLocalName(argument.local.text) + ":" + displayType(argument.type)
 			],
 				name = sourceName(fn.name);
 			signatures.set(functionId, {
@@ -315,8 +315,8 @@ class SemanticIndex {
 		cancellation = token;
 		checkpoint();
 		for (argument in fn.arguments) {
-			declareLocal(fn, argument.name, fn.span);
-			addCompletionLocal(argument.name, argument.type, fn.span, fn.span, 0);
+			declareLocal(fn, argument.local.text, fn.span);
+			addCompletionLocal(argument.local.text, argument.type, fn.span, fn.span, 0);
 		}
 		if (fn.owner != null)
 			functionReceivers.push({span: fn.span, type: TInstance(ownerKind, DeclarationId.of(fn.owner), [])});
@@ -1019,25 +1019,25 @@ class SemanticIndex {
 					indexCompletionLocals(no, span, depth + 1);
 				case TWhile(_, body, span), TDoWhile(body, _, span):
 					indexCompletionLocals(body, span, depth + 1);
-				case TForIn(name, valueName, iterable, body, span):
+				case TForIn(keyLocal, valueLocal, iterable, body, span):
 					var keyType = switch iterable.type {
 						case TArray(element), TMap(element, _): element;
 						default: TDynamic;
 					};
-					if (name != null)
-						addCompletionLocal(name, keyType, span, span, depth + 1);
-					if (valueName != null) {
+					if (keyLocal != null)
+						addCompletionLocal(keyLocal.text, keyType, span, span, depth + 1);
+					if (valueLocal != null) {
 						var valueType = switch iterable.type {
 							case TMap(_, value): value;
 							default: TDynamic;
 						};
-						addCompletionLocal(valueName, valueType, span, span, depth + 1);
+						addCompletionLocal(valueLocal.text, valueType, span, span, depth + 1);
 					}
 					indexCompletionLocals(body, span, depth + 1);
 				case TTry(body, catches, span):
 					indexCompletionLocals(body, span, depth + 1);
 					for (caught in catches) {
-						addCompletionLocal(caught.name, caught.type, caught.span, caught.span, depth + 1);
+						addCompletionLocal(caught.local.text, caught.type, caught.span, caught.span, depth + 1);
 						indexCompletionLocals(caught.statements, caught.span, depth + 1);
 					}
 				case TDefer(body, span, _):
@@ -1047,7 +1047,7 @@ class SemanticIndex {
 						// The patterns of a case bind the same names to the same locals: the first's are the case's.
 						var first = item.arms[0];
 						for (binding in first.bindings)
-							addCompletionLocal(binding.name, binding.type, first.span, first.span, depth + 1);
+							addCompletionLocal(binding.local.text, binding.type, first.span, first.span, depth + 1);
 						indexCompletionLocals(item.statements, first.span, depth + 1);
 					}
 					indexCompletionLocals(fallback, span, depth + 1);
@@ -1175,7 +1175,7 @@ class SemanticIndex {
 					var source:Null<CaptureSource> = switch capture.source {
 						case CaptureLocal(local), CaptureCellLocal(local, _): {
 							from: fn.name,
-							local: local,
+							local: local.text,
 							capture: null
 						};
 						case CaptureEnvironmentField(field), CaptureCellEnvironmentField(field, _):

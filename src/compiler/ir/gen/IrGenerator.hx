@@ -385,14 +385,14 @@ class IrGenerator {
 		}];
 		var units:Array<String> = [];
 		for (argument in fn.arguments) {
-			var type = lowerType(argument.type);
-			localTypes.set(argument.name, type);
-			builder.debugLocal(argument.name, fn.span, fn.span.end);
+			var type = lowerType(argument.type), name = argument.local.text;
+			localTypes.set(name, type);
+			builder.debugLocal(name, fn.span, fn.span.end);
 			// A `Void` parameter takes no argument (`VoidArguments`): the body reads it as the unit value.
 			if (type.match(Void))
-				units.push(argument.name);
+				units.push(name);
 			else
-				arguments.push(builder.argument(argument.name, type));
+				arguments.push(builder.argument(name, type));
 		}
 		for (name in units)
 			builder.store(name, builder.constVoid());
@@ -875,10 +875,10 @@ class IrGenerator {
 							builder.select(handlerBlock);
 						} else
 							catchesEveryValue = true;
-						localTypes.set(catchClause.name, catchIrType);
-						builder.debugLocal(catchClause.name, catchClause.span, catchClause.span.end);
+						localTypes.set(catchClause.local.text, catchIrType);
+						builder.debugLocal(catchClause.local.text, catchClause.span, catchClause.span.end);
 						var caught = builder.load(subjectLocal, Dyn);
-						initializeLocal(catchClause.name, (switch (catchClause.type) {
+						initializeLocal(catchClause.local.text, (switch (catchClause.type) {
 							case TDynamic: true;
 							default: false;
 						}) ? caught : builder.safeCast(caught, catchIrType), builder, localTypes);
@@ -1024,10 +1024,11 @@ class IrGenerator {
 					builder.select(conditionCheck);
 					lowerBranch(condition, bodyBlock, afterBlock, builder, localTypes);
 					builder.select(afterBlock);
-				case TForIn(keyName, valueName, map, body, span) if (mapWalk(map) != null):
-					lowerMapWalkLoop(keyName, valueName, mapWalk(map), body, span, builder, localTypes);
-				case TForIn(itemName, _, sourceIterable, body, span):
-					var name = itemName ?? throw new InternalError("A loop over items binds each item");
+				case TForIn(keyLocal, valueLocal, map, body, span) if (mapWalk(map) != null):
+					lowerMapWalkLoop(localText(keyLocal), localText(valueLocal), mapWalk(map), body, span, builder,
+						localTypes);
+				case TForIn(itemLocal, _, sourceIterable, body, span):
+					var name = (itemLocal ?? throw new InternalError("A loop over items binds each item")).text;
 					var iterable = arrayIteratorSource(sourceIterable);
 					var arrayName = builder.internalName('for-array'),
 						indexName = builder.internalName('for-index'),
@@ -1239,7 +1240,7 @@ class IrGenerator {
 										nextBlock, builder, localTypes);
 							}
 							builder.select(matchBlock);
-							var subjectBinding = arm.subjectBinding;
+							var subjectBinding = localText(arm.subjectBinding);
 							if (subjectBinding != null && subjectBinding.length > 0) {
 								localTypes.set(subjectBinding, switchType);
 								initializeLocal(subjectBinding, builder.load(switchName, switchType), builder,
@@ -1252,11 +1253,11 @@ class IrGenerator {
 							else {
 								if (arm.constructorIndex >= 0)
 									for (binding in arm.bindings) {
-										localTypes.set(binding.name, lowerType(binding.type));
-										builder.debugLocal(binding.name, arm.span, arm.span.end);
+										localTypes.set(binding.local.text, lowerType(binding.type));
+										builder.debugLocal(binding.local.text, arm.span, arm.span.end);
 									}
 								for (binding in arm.bindings)
-									initializeLocal(binding.name,
+									initializeLocal(binding.local.text,
 										lowerEnumBinding(builder, builder.load(switchName, switchType),
 										arm.constructorIndex, binding), builder, localTypes);
 							}
@@ -2088,6 +2089,10 @@ class IrGenerator {
 		return lowerExpression(replaceArrayValueRoot(expression, place, replacement), builder, localTypes);
 	}
 
+	/** The text IR generation keys a local by, or null for a binding a loop does not make. */
+	static function localText(local:Null<TypedLocal>):Null<String>
+		return local == null ? null : local.text;
+
 	/** The cell class of capture `name`, which the function's environment must hold in a cell. */
 	function captureCell(name:String):String {
 		var cellClass = scratch.cellCaptures.get(name);
@@ -2704,16 +2709,16 @@ class IrGenerator {
 						var value = switch capture.source {
 							case CaptureExpression(expression): abiBoundaryCast(builder,
 								lowerExpression(expression, builder, localTypes), storageType);
-							case CaptureLocal(bindingId):
+							case CaptureLocal(local):
 								abiBoundaryCast(builder,
-									builder.load(bindingId,
-									localType(localTypes, bindingId, "Missing captured binding")), storageType);
+									builder.load(local.text,
+									localType(localTypes, local.text, "Missing captured binding")), storageType);
 							case CaptureReceiver:
 								abiBoundaryCast(builder, builder.load("this",
 									requireLocalType(localTypes, "this", "Captured receiver has no ABI local")),
 									storageType);
-							case CaptureCellLocal(localName, cellClass):
-								builder.load('$' + 'cell:$localName', Obj(cellClass));
+							case CaptureCellLocal(local, cellClass):
+								builder.load('$' + 'cell:${local.text}', Obj(cellClass));
 							case CaptureEnvironmentField(field):
 								abiBoundaryCast(builder,
 									builder.fieldGet(builder.load("this",
@@ -3333,7 +3338,7 @@ class IrGenerator {
 							}
 						}
 						builder.select(matchBlock);
-						var subjectBinding = arm.subjectBinding;
+						var subjectBinding = localText(arm.subjectBinding);
 						if (subjectBinding != null && subjectBinding.length > 0) {
 							localTypes.set(subjectBinding, subjectType);
 							initializeLocal(subjectBinding, builder.load(subjectName, subjectType), builder,
@@ -3344,8 +3349,8 @@ class IrGenerator {
 								arm.span, builder, localTypes);
 						else {
 							for (binding in arm.bindings) {
-								localTypes.set(binding.name, lowerType(binding.type));
-								initializeLocal(binding.name,
+								localTypes.set(binding.local.text, lowerType(binding.type));
+								initializeLocal(binding.local.text,
 									lowerEnumBinding(builder, builder.load(subjectName, subjectType),
 									arm.constructorIndex, binding), builder, localTypes);
 							}
@@ -3502,7 +3507,8 @@ class IrGenerator {
 						types.value);
 				}
 				builder.load(mapName, resultType);
-			case TArrayComprehension(keyName, valueName, sourceIterable, condition, value, _):
+			case TArrayComprehension(keyLocal, valueLocal, sourceIterable, condition, value, _):
+				var keyName = localText(keyLocal), valueName = localText(valueLocal);
 				var iterable = arrayIteratorSource(sourceIterable);
 				var walk = mapWalk(iterable),
 					walkNames = mapWalkNames(builder),
@@ -3652,7 +3658,8 @@ class IrGenerator {
 				builder.jump(conditionBlock);
 				builder.select(afterBlock);
 				builder.load(resultName, resultType);
-			case TMapComprehension(keyName, valueName, sourceIterable, condition, key, value):
+			case TMapComprehension(keyLocal, valueLocal, sourceIterable, condition, key, value):
+				var keyName = localText(keyLocal), valueName = localText(valueLocal);
 				var iterable = arrayIteratorSource(sourceIterable);
 				var walk = mapWalk(iterable),
 					walkNames = mapWalkNames(builder),
@@ -4403,16 +4410,18 @@ class IrGenerator {
 			var elementPattern = pattern.elements[index],
 				elementValue = switchElement(builder, subjectName, subjectType, tuple, index,
 					lowerType(elementPattern.type));
-			if (elementPattern.subjectBinding != null) {
-				var name = elementPattern.subjectBinding;
+			var elementSubject = elementPattern.subjectBinding;
+			if (elementSubject != null) {
+				var name = elementSubject.text;
 				localTypes.set(name, elementValue.type);
 				builder.debugLocal(name, caseSpan, caseSpan.end);
 				initializeLocal(name, elementValue, builder, localTypes);
 			}
 			for (binding in elementPattern.bindings) {
-				localTypes.set(binding.name, lowerType(binding.type));
-				builder.debugLocal(binding.name, caseSpan, caseSpan.end);
-				initializeLocal(binding.name, lowerEnumBinding(builder, elementValue, elementPattern.constructorIndex,
+				localTypes.set(binding.local.text, lowerType(binding.type));
+				builder.debugLocal(binding.local.text, caseSpan, caseSpan.end);
+				initializeLocal(binding.local.text,
+					lowerEnumBinding(builder, elementValue, elementPattern.constructorIndex,
 					binding), builder, localTypes);
 			}
 		}
@@ -4590,7 +4599,7 @@ class IrGenerator {
 				lowerEnumPredicates(subjectName, subjectType, arm.constructorIndex, arm.predicates, entryBlocks[index],
 					matchBlocks[index], failure, builder, localTypes);
 			builder.select(matchBlocks[index]);
-			var subjectBinding = arm.subjectBinding;
+			var subjectBinding = localText(arm.subjectBinding);
 			if (subjectBinding != null && subjectBinding.length > 0) {
 				localTypes.set(subjectBinding, subjectType);
 				initializeLocal(subjectBinding, builder.load(subjectName, subjectType), builder, localTypes);
@@ -4599,12 +4608,12 @@ class IrGenerator {
 			}
 			if (arm.constructorIndex >= 0) {
 				for (binding in arm.bindings) {
-					localTypes.set(binding.name, lowerType(binding.type));
+					localTypes.set(binding.local.text, lowerType(binding.type));
 					if (debugBindings)
-						builder.debugLocal(binding.name, arm.span, arm.span.end);
+						builder.debugLocal(binding.local.text, arm.span, arm.span.end);
 				}
 				for (binding in arm.bindings)
-					initializeLocal(binding.name,
+					initializeLocal(binding.local.text,
 						lowerEnumBinding(builder, builder.load(subjectName, subjectType), arm.constructorIndex,
 						binding),
 						builder, localTypes);

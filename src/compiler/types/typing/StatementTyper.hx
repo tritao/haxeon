@@ -1004,7 +1004,7 @@ class StatementTyper {
 			bodyTyper.bindCell(caught, loweredCatchType);
 			var subject = catchSubject(loweredCatchType);
 			typedCatches.push({
-				name: caught.id,
+				local: caught.local,
 				type: loweredCatchType,
 				subject: subject,
 				statements: bodyTyper.typeStatements(catchClause.statements, catchScope, result),
@@ -1215,7 +1215,7 @@ class StatementTyper {
 		context.loopDepth++;
 		var typedBody = bodyTyper.typeStatements(body, loopScope, result);
 		context.loopDepth--;
-		var valueId:Null<String> = valueBinding == null ? null : valueBinding.id;
+		var valueLocal:Null<TypedLocal> = valueBinding == null ? null : valueBinding.local;
 		if (IterationProtocol.structuralIterator(typedIterable.type)) {
 			var held = new TypedLocal("$for-iterator:" + span.start);
 			var receiver = new TypedExpression(TLocal(held), typedIterable.type, span);
@@ -1227,9 +1227,10 @@ class StatementTyper {
 			], [], span);
 		}
 		if (walk != null)
-			return TForIn(walk.bindsKey ? keyBinding.id : null, walk.bindsKey ? valueId : keyBinding.id, walk.map,
+			return TForIn(walk.bindsKey ? keyBinding.local : null, walk.bindsKey ? valueLocal : keyBinding.local,
+				walk.map,
 				typedBody, span);
-		return TForIn(keyBinding.id, null, typedIterable, typedBody, span);
+		return TForIn(keyBinding.local, null, typedIterable, typedBody, span);
 	}
 
 	/**

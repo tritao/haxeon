@@ -305,8 +305,9 @@ class ClosureEscapes {
 	function lambda(value:TypedExpression, name:String, captures:Array<TypedCapture>):Void
 		for (capture in captures) {
 			var source = switch capture.source {
-				case CaptureLocal(binding), CaptureCellLocal(binding, _), CaptureEnvironmentField(binding),
-					CaptureCellEnvironmentField(binding, _): tracked.exists(binding) ? binding : null;
+				case CaptureLocal(local), CaptureCellLocal(local, _): tracked.exists(local.text) ? local.text : null;
+				case CaptureEnvironmentField(binding), CaptureCellEnvironmentField(binding, _):
+					tracked.exists(binding) ? binding : null;
 				case CaptureExpression(inner):
 					var inside = trackedName(inner);
 					if (inside == null)

@@ -173,10 +173,12 @@ class ValueEqualityGenerator {
 
 	static function compareFunction(session:TypingSession, request:EqualityRequest,
 			compare:(TypedExpression, TypedExpression, SourceSpan) -> TypedExpression):TypedFunction {
+		var leftLocal = new TypedLocal("left");
+		var rightLocal = new TypedLocal("right");
 		var type = request.type,
 			span = session.helperSpan(type, request.span),
-			left = new TypedExpression(TLocal(new TypedLocal("left")), type, span),
-			right = new TypedExpression(TLocal(new TypedLocal("right")), type, span),
+			left = new TypedExpression(TLocal(leftLocal), type, span),
+			right = new TypedExpression(TLocal(rightLocal), type, span),
 			statements:Array<TypedStatement> = [];
 		switch type {
 			case TAbstract(_, _, representation):
@@ -295,10 +297,10 @@ class ValueEqualityGenerator {
 			isConstructor: false,
 			arguments: [
 				{
-					name: "left",
+					local: leftLocal,
 					type: type
 				},
-				{name: "right", type: type}
+				{local: rightLocal, type: type}
 			],
 			result: TBool,
 			statements: statements,

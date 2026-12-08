@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.types.TypedAst.TypedArgument;
 import compiler.types.TypedAst.TypedFunctionRole;
 import compiler.core.Source.SourceSpan;
 import compiler.types.Type.CompilerType;
@@ -42,7 +43,7 @@ class KeyPathComposition {
 			setterType = TFunction([root, value], root, []);
 		for (pathType in [left.type, right.type, type]) new AnonymousTypeRegistry(session).register(pathType);
 		session.closureConversion.addEnvironment(environment, captures);
-		function add(suffix:String, arguments:Array<{name:String, type:CompilerType}>, result:CompilerType,
+		function add(suffix:String, arguments:Array<TypedArgument>, result:CompilerType,
 				body:Array<TypedStatement>):Void {
 			// Every user makes the same function; the first in declaration order supplies its origin.
 			session.closureConversion.addFunctionOnce({
@@ -63,13 +64,15 @@ class KeyPathComposition {
 			});
 		}
 		// Each function names locals of its own: a local belongs to one function.
-		var getterRoot = local(new TypedLocal("root"), root, span);
-		add(":get", [{name: "root", type: root}], value, [
-			TReturn(get(cq, get(cp, getterRoot, middle, span), value, span), span)
+		var getterRoot = new TypedLocal("root");
+		add(":get", [{local: getterRoot, type: root}], value, [
+			TReturn(get(cq, get(cp, local(getterRoot, root, span), middle, span), value, span), span)
 		]);
 		if (writable) {
-			var r = local(new TypedLocal("root"), root, span),
-				v = local(new TypedLocal("value"), value, span),
+			var setterRoot = new TypedLocal("root"),
+				setterValue = new TypedLocal("value"),
+				r = local(setterRoot, root, span),
+				v = local(setterValue, value, span),
 				middleLocal = new TypedLocal("middle"),
 				updatedLocal = new TypedLocal("updated"),
 				body:Array<TypedStatement> = [TVar(middleLocal, get(cp, r, middle, span), span)],
@@ -81,7 +84,7 @@ class KeyPathComposition {
 				body.push(TIf(field(cq, "$writeback", TBool, span), [TReturn(set(cp, r, result, root, span), span)], [],
 					span));
 			body.push(TReturn(r, span));
-			add(":set", [{name: "root", type: root}, {name: "value", type: value}], root, body);
+			add(":set", [{local: setterRoot, type: root}, {local: setterValue, type: value}], root, body);
 		}
 		var fields:Array<TypedObjectField> = [
 			{name: "$get", value: new TypedExpression(TLambda(name + ":get", environment, captures), getterType, span)},

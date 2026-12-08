@@ -6,6 +6,7 @@ import compiler.core.TextDigest;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
+import compiler.types.TypedAst.TypedArgument;
 import compiler.types.TypedAst.TypedClass;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedField;
@@ -61,16 +62,17 @@ class EnumInterfaceAdapter {
 			span = session.helperSpan(request.type, request.span),
 			receiver = new TypedExpression(TLocal(TypedLocal.RECEIVER), ownerType, span),
 			payload = new TypedExpression(TField(receiver, "value"), request.type, span),
+			value = new TypedLocal("value"),
 			constructor:TypedFunction = {
 				name: key + ".new", role: OtherFunction, origin: request.origin, originKind: Helper, owner: key,
 				isStatic: false, isConstructor: true,
 				arguments: [{
-					name: "value",
+					local: value,
 					type: request.type
 				}], result: TVoid,
 				statements: [
 					TFieldAssign(receiver, "value",
-						new TypedExpression(TLocal(new TypedLocal("value")), request.type, span), span),
+						new TypedExpression(TLocal(value), request.type, span), span),
 					TReturnVoid(span)
 				],
 				cells: [], cellCaptures: [], span: span
@@ -103,14 +105,14 @@ class EnumInterfaceAdapter {
 					enumSubstitutions.set(enumDeclaration.typeParameters[index],
 						index < actualArguments.length ? actualArguments[index]
 						: TTypeParameter(enumName, enumDeclaration.typeParameters[index]));
-				var args = [for (argument in implementation.arguments) {
-					name: argument.name,
+				var args:Array<TypedArgument> = [for (argument in implementation.arguments) {
+					local: new TypedLocal(argument.name),
 					type: session.declarations.resolve(argument.type, argument.span, enumSubstitutions)
 				}];
 				var result = session.declarations.types.resultType(implementation, enumSubstitutions);
 				EnumConformanceMethods.request(session, request.type, contract.name, request.origin, span);
 				var callArguments = [payload];
-				for (argument in args) callArguments.push(new TypedExpression(TLocal(new TypedLocal(argument.name)),
+				for (argument in args) callArguments.push(new TypedExpression(TLocal(argument.local),
 					argument.type,
 					span));
 				var call = new TypedExpression(TCall(EnumConformanceMethods.name(request.type, contract.name),

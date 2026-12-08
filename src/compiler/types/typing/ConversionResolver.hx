@@ -5,6 +5,7 @@ import compiler.core.InternalError;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Monomorphs;
 
+import compiler.types.TypedAst.TypedArgument;
 import compiler.types.TypedAst.TypedFunctionRole;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
@@ -480,9 +481,10 @@ class ConversionResolver {
 			default: false;
 		};
 
-	/** The body of the helper converting a `Dynamic` value (the argument `source`) into `target`, with the helper's own `span`. */
-	public function dynamicStructureBody(target:CompilerType, span:SourceSpan):Array<TypedStatement> {
-		var source = new TypedExpression(TLocal(new TypedLocal("source")), TDynamic, span);
+	/** The body of the helper converting a `Dynamic` value (its argument `argument`) into `target`, with the helper's own `span`. */
+	public function dynamicStructureBody(argument:TypedLocal, target:CompilerType,
+			span:SourceSpan):Array<TypedStatement> {
+		var source = new TypedExpression(TLocal(argument), TDynamic, span);
 		var statements:Array<TypedStatement> = [];
 		var isNull = new TypedExpression(TEqual(source,
 			coerce(new TypedExpression(TNullLiteral, TNull, span), TDynamic, "null comparison")), TBool, span);
@@ -547,9 +549,9 @@ class ConversionResolver {
 					new TypedExpression(TCast(source), TArray(TDynamic), span), span));
 				statements.push(TVar(copiedLocal, new TypedExpression(TArrayLiteral([]), target, span),
 					span));
-				var item = dynamicStructure(new TypedExpression(TLocal(new TypedLocal("item")), TDynamic, span),
-					element);
-				statements.push(TForIn("item", null, array,
+				var itemLocal = new TypedLocal("item"),
+					item = dynamicStructure(new TypedExpression(TLocal(itemLocal), TDynamic, span), element);
+				statements.push(TForIn(itemLocal, null, array,
 					[TExpression(new TypedExpression(TArrayPush(copied, item), TInt, span), span)], span));
 				result = copied;
 			default:
@@ -737,9 +739,9 @@ class ConversionResolver {
 		var adapterName = '$' + 'function-adapter:$contextName:$adapterId',
 			environmentName = '$' + 'function-adapter-env:$contextName:$adapterId',
 			captureName = '__adapted_callable',
-			arguments = [for (index in 0...targetArguments.length)
+			arguments:Array<TypedArgument> = [for (index in 0...targetArguments.length)
 				{
-					name: '$' + 'adapter_arg_$index',
+					local: new TypedLocal('$' + 'adapter_arg_$index'),
 					type: targetArguments[index]
 				}],
 			captures:Array<TypedCapture> = [
@@ -754,7 +756,7 @@ class ConversionResolver {
 			callable = new TypedExpression(TCaptured(captureName), value.type, span, false, null, value.type),
 			callArguments = [
 				for (index in 0...arguments.length)
-					adaptFunctionValue(new TypedExpression(TLocal(new TypedLocal(arguments[index].name)),
+					adaptFunctionValue(new TypedExpression(TLocal(arguments[index].local),
 					arguments[index].type,
 					span), sourceArguments[index], span)
 			],

@@ -75,11 +75,12 @@ class HashGenerator {
 	}
 
 	static function hashFunction(session:TypingSession, req:EqualityRequest):TypedFunction {
+		var valueLocal = new TypedLocal("value");
 		// The helper is shared by every use of its type, so its body carries the type's declaration span (or the generated span of a
 		// structural type), never the span of whichever use asked first; a failure is still reported at the use.
 		var type = req.type,
 			span = session.helperSpan(type, req.span),
-			value = new TypedExpression(TLocal(new TypedLocal("value")), type, span),
+			value = new TypedExpression(TLocal(valueLocal), type, span),
 			statements:Array<TypedStatement> = [];
 		switch type {
 			case TNativeScalar("f32"):
@@ -224,7 +225,7 @@ class HashGenerator {
 			isConstructor: false,
 			arguments: [
 				{
-					name: "value",
+					local: valueLocal,
 					type: type
 				}
 			],

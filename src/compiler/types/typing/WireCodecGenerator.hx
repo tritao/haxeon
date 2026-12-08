@@ -6,6 +6,7 @@ import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.semantic.DeclarationReads;
 import compiler.types.typing.HelperRequests.HelperRequest;
+import compiler.types.TypedAst.TypedArgument;
 import compiler.types.TypedAst.TypedFunctionRole;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
@@ -643,7 +644,10 @@ class WireCodecGenerator {
 				intLiteral(0, request.span)),
 				TInt, request.span)),
 				TInt, request.span);
-		return generatedFunction(intCompareName(), [{name: "left", type: TInt}, {name: "right", type: TInt}], TInt,
+		return generatedFunction(intCompareName(), [
+			{local: localNamed("left"), type: TInt},
+			{local: localNamed("right"), type: TInt}
+		], TInt,
 			[TReturn(result, request.span)], request, "map-int-compare", TInt);
 	}
 
@@ -658,7 +662,10 @@ class WireCodecGenerator {
 			right = local(localNamed("right"), TString, request.span),
 			result = new TypedExpression(TCall(StdlibNames.MESSAGE_PACK_COMPARE_UTF8, [left, right]), TInt,
 				request.span);
-		return generatedFunction(stringCompareName(), [{name: "left", type: TString}, {name: "right", type: TString}],
+		return generatedFunction(stringCompareName(), [
+			{local: localNamed("left"), type: TString},
+			{local: localNamed("right"), type: TString}
+		],
 			TInt, [TReturn(result, request.span)],
 			request, "map-string-compare", TString);
 	}
@@ -692,7 +699,10 @@ class WireCodecGenerator {
 				intLiteral(-1, request.span),
 				new TypedExpression(TConditional(new TypedExpression(TLess(rightKey, leftKey), TBool, request.span),
 				intLiteral(1, request.span), intLiteral(0, request.span)), TInt, request.span)), TInt, request.span);
-		return generatedFunction(enumComparatorName(type), [{name: "left", type: type}, {name: "right", type: type}],
+		return generatedFunction(enumComparatorName(type), [
+			{local: localNamed("left"), type: type},
+			{local: localNamed("right"), type: type}
+		],
 			TInt, [TReturn(result, request.span)],
 			request, "map-enum-compare", type);
 	}
@@ -720,8 +730,8 @@ class WireCodecGenerator {
 			value = local(localNamed("value"), valueType, request.span),
 			statements = encodeValueStatements(session, classes, enums, writer, value, type, request.span);
 		return generatedFunction(valueEncodeName(type), [
-			{name: "writer", type: writerType},
-			{name: "value", type: valueType}
+			{local: localNamed("writer"), type: writerType},
+			{local: localNamed("value"), type: valueType}
 		], TVoid, statements, request, "value-encode", type);
 	}
 
@@ -778,7 +788,7 @@ class WireCodecGenerator {
 					result:Array<TypedStatement> = [
 						TVar(keysName, new TypedExpression(TNewArray(keyType, intLiteral(0, span)), keysType, span),
 							span),
-						TForIn(keyName.text, null, keysExpression, [
+						TForIn(keyName, null, keysExpression, [
 							expressionStatement(new TypedExpression(TArrayPush(keys, key), TInt, span), span)
 						],
 							span),
@@ -1007,7 +1017,8 @@ class WireCodecGenerator {
 					throw new InternalError('No MessagePack decoder for "$type"');
 				statements.push(TReturn(method(reader, methodName, [], type, request.span), request.span));
 		}
-		return generatedFunction(valueDecodeName(type), [{name: "reader", type: readerType}], type, statements, request,
+		return generatedFunction(valueDecodeName(type), [{local: localNamed("reader"), type: readerType}], type,
+			statements, request,
 			"value-decode", type);
 	}
 
@@ -1069,7 +1080,8 @@ class WireCodecGenerator {
 				TReturn(method(writer, jsonMode ? "getString" : "getBytes", [], jsonMode ? TString : TBytes,
 					request.span), request.span)
 			];
-		return generatedFunction(rootEncodeName(type), [{name: "value", type: type}], jsonMode ? TString : TBytes,
+		return generatedFunction(rootEncodeName(type), [{local: localNamed("value"), type: type}],
+			jsonMode ? TString : TBytes,
 			statements, request, "encode", type);
 	}
 
@@ -1097,7 +1109,8 @@ class WireCodecGenerator {
 				TExpression(method(reader, "requireEnd", [], TVoid, request.span), request.span),
 				TReturn(local(resultName, type, request.span), request.span)
 			];
-		return generatedFunction(rootDecodeName(type), [{name: "bytes", type: jsonMode ? TString : TBytes}], type,
+		return generatedFunction(rootDecodeName(type),
+			[{local: localNamed("bytes"), type: jsonMode ? TString : TBytes}], type,
 			statements, request, "decode", type);
 	}
 
@@ -1541,7 +1554,7 @@ class WireCodecGenerator {
 		return local;
 	}
 
-	function generatedFunction(name:String, arguments:Array<{name:String, type:CompilerType}>, result:CompilerType,
+	function generatedFunction(name:String, arguments:Array<TypedArgument>, result:CompilerType,
 			statements:Array<TypedStatement>,
 			request:WireCodecRequest, kind:String, type:CompilerType):TypedFunction {
 		locals = [];

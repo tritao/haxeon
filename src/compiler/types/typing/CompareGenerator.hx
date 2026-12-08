@@ -76,10 +76,12 @@ class CompareGenerator {
 	}
 
 	static function compareFunction(session:TypingSession, req:EqualityRequest):TypedFunction {
+		var leftLocal = new TypedLocal("left");
+		var rightLocal = new TypedLocal("right");
 		var type = req.type,
 			span = session.helperSpan(type, req.span),
-			left = new TypedExpression(TLocal(new TypedLocal("left")), type, span),
-			right = new TypedExpression(TLocal(new TypedLocal("right")), type, span),
+			left = new TypedExpression(TLocal(leftLocal), type, span),
+			right = new TypedExpression(TLocal(rightLocal), type, span),
 			statements:Array<TypedStatement> = [];
 		inline function int(value:Int):TypedExpression
 			return new TypedExpression(TIntLiteral(value), TInt, span);
@@ -202,7 +204,7 @@ class CompareGenerator {
 			owner: null,
 			isStatic: true,
 			isConstructor: false,
-			arguments: [{name: "left", type: type}, {name: "right", type: type}],
+			arguments: [{local: leftLocal, type: type}, {local: rightLocal, type: type}],
 			result: TInt,
 			statements: statements,
 			cells: [],

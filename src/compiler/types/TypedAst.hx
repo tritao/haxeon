@@ -260,11 +260,11 @@ enum TypedExpressionKind {
 	TTuple(values:Array<TypedExpression>);
 
 	TMapLiteral(entries:Array<TypedMapEntry>);
-	/** A comprehension over `iterable`, which binds `keyName` and `valueName` as `TForIn` does. */
-	TArrayComprehension(keyName:Null<String>, valueName:Null<String>, iterable:TypedExpression,
+	/** A comprehension over `iterable`, which binds `keyLocal` and `valueLocal` as `TForIn` does. */
+	TArrayComprehension(keyLocal:Null<TypedLocal>, valueLocal:Null<TypedLocal>, iterable:TypedExpression,
 		condition:Null<TypedExpression>, value:TypedExpression,
 		flattened:Bool);
-	TMapComprehension(keyName:Null<String>, valueName:Null<String>, iterable:TypedExpression,
+	TMapComprehension(keyLocal:Null<TypedLocal>, valueLocal:Null<TypedLocal>, iterable:TypedExpression,
 		condition:Null<TypedExpression>,
 		key:TypedExpression,
 		value:TypedExpression);
@@ -360,11 +360,11 @@ enum TypedStatement {
 	TWhile(condition:TypedExpression, body:Array<TypedStatement>, span:SourceSpan);
 	TDoWhile(body:Array<TypedStatement>, condition:TypedExpression, span:SourceSpan);
 	/**
-	 * A loop over `iterable`. Over an array, an iterator or a range it binds each item to `keyName`, and `valueName` is
-	 * null. Over a map it walks the entries in place (ADR 0029), binding each key to `keyName` and each value to
-	 * `valueName`, either of which is null when the loop does not bind it.
+	 * A loop over `iterable`. Over an array, an iterator or a range it binds each item to `keyLocal`, and `valueLocal` is
+	 * null. Over a map it walks the entries in place (ADR 0029), binding each key to `keyLocal` and each value to
+	 * `valueLocal`, either of which is null when the loop does not bind it.
 	 */
-	TForIn(keyName:Null<String>, valueName:Null<String>, iterable:TypedExpression, body:Array<TypedStatement>,
+	TForIn(keyLocal:Null<TypedLocal>, valueLocal:Null<TypedLocal>, iterable:TypedExpression, body:Array<TypedStatement>,
 		span:SourceSpan);
 	TBreak(span:SourceSpan);
 	TContinue(span:SourceSpan);
@@ -393,7 +393,7 @@ typedef TypedSwitchArm = {
 	final value:TypedExpression;
 
 	/** The local the matched subject is bound to: `case name:` or the capture `case name = pattern:`. */
-	final subjectBinding:Null<String>;
+	final subjectBinding:Null<TypedLocal>;
 
 	final arrayPattern:Null<TypedSwitchArrayPattern>;
 
@@ -418,7 +418,7 @@ typedef TypedSwitchArrayElement = {
 	final type:CompilerType;
 	final value:Null<TypedExpression>;
 
-	final subjectBinding:Null<String>;
+	final subjectBinding:Null<TypedLocal>;
 	final isCatchAll:Bool;
 	final constructorIndex:Int;
 	final bindings:Array<TypedSwitchBinding>;
@@ -427,7 +427,7 @@ typedef TypedSwitchArrayElement = {
 
 /** Local binding introduced for one value an enum-constructor pattern reaches. */
 typedef TypedSwitchBinding = {
-	final name:String;
+	final local:TypedLocal;
 	final type:CompilerType;
 
 	/** How the matched constructor stores its payload field `index`, where `path` starts. */
@@ -479,7 +479,7 @@ typedef TypedSwitchPredicate = {
 /** Minimal typed information needed to prove constructor coverage across switch arms. */
 typedef TypedSwitchCoverageCase = {
 	final constructorIndex:Int;
-	final subjectBinding:Null<String>;
+	final subjectBinding:Null<TypedLocal>;
 	final isCatchAll:Bool;
 	final guard:Null<TypedExpression>;
 	final predicates:Array<TypedSwitchPredicate>;
@@ -487,7 +487,9 @@ typedef TypedSwitchCoverageCase = {
 
 /** Resolved catch arm ready for IR exception lowering. */
 typedef TypedCatch = {
-	final name:String;
+	/** The local the arm binds the caught value to. */
+	final local:TypedLocal;
+
 	final type:CompilerType;
 	final subject:TypedCatchSubject;
 	final statements:Array<TypedStatement>;
@@ -569,6 +571,12 @@ enum TypedFunctionRole {
  * Cell maps record mutable storage decisions that IR generation must preserve
  * across closures and exception edges.
  */
+/** A function's argument: the local the body reads it as, and its type. */
+typedef TypedArgument = {
+	final local:TypedLocal;
+	final type:CompilerType;
+}
+
 typedef TypedFunction = {
 	final name:String;
 	final role:TypedFunctionRole;
@@ -600,7 +608,7 @@ typedef TypedFunction = {
 	/** Declared `@:expose`: kept and exported to the host where the target has one. */
 	final ?isExposed:Bool;
 
-	final arguments:Array<{name:String, type:CompilerType}>;
+	final arguments:Array<TypedArgument>;
 	final result:CompilerType;
 
 	/**
@@ -707,9 +715,9 @@ enum CellStorageKind {
 
 /** Storage location read while constructing a closure environment. */
 enum TypedCaptureSource {
-	CaptureLocal(bindingId:String);
+	CaptureLocal(local:TypedLocal);
 	CaptureReceiver;
-	CaptureCellLocal(name:String, cellClass:String);
+	CaptureCellLocal(local:TypedLocal, cellClass:String);
 	CaptureEnvironmentField(name:String);
 	CaptureCellEnvironmentField(name:String, cellClass:String);
 	CaptureExpression(expression:TypedExpression);

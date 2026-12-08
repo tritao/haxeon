@@ -6,6 +6,7 @@ import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstExpression;
 import compiler.types.Type.CompilerType;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedSwitchArm;
 import compiler.types.TypedAst.TypedSwitchArrayPattern;
@@ -16,7 +17,7 @@ import compiler.types.analysis.Scope;
 /** One pattern of a case, matched, before the case's guard is known (`SwitchCaseTyper.arm`). */
 typedef SwitchPatternMatch = {
 	final value:TypedExpression;
-	final subjectBinding:Null<String>;
+	final subjectBinding:Null<TypedLocal>;
 	final arrayPattern:Null<TypedSwitchArrayPattern>;
 	final isCatchAll:Bool;
 	final enumName:Null<String>;
@@ -146,7 +147,7 @@ class SwitchCaseTyper {
 	function sharedBindings(match:SwitchPatternMatch, names:Array<PatternName>, firstNames:Array<PatternName>,
 			scope:Scope,
 			caseScope:Scope):SwitchPatternMatch {
-		var locals:Map<String, String> = [];
+		var locals:Map<String, TypedLocal> = [];
 		for (bound in names) {
 			var first = named(firstNames, bound.name);
 			if (first == null)
@@ -158,18 +159,20 @@ class SwitchCaseTyper {
 					'${compiler.semantic.SemanticSignature.display(bound.type)} should be ${compiler.semantic.SemanticSignature.display(first.type)}',
 					first.span);
 			if (first != null)
-				locals.set(bound.binding.id, first.binding.id);
+				locals.set(bound.binding.id, first.binding.local);
 		}
 		for (first in firstNames)
 			if (named(names, first.name) == null)
 				fail(DiagnosticCode.PATTERN_OR_DEFER,
 					'Variable ${first.name} must appear exactly once in each sub-pattern', first.span);
-		function local(id:Null<String>):Null<String>
-			return id == null ? null : locals.exists(id) ? locals.get(id) : id;
+		function shared(own:TypedLocal):TypedLocal
+			return locals.get(own.text) ?? own;
+		function local(own:Null<TypedLocal>):Null<TypedLocal>
+			return own == null ? null : shared(own);
 		function bindings(list:Array<TypedSwitchBinding>):Array<TypedSwitchBinding>
 			return [for (binding in list)
 				{
-					name: local(binding.name),
+					local: shared(binding.local),
 					type: binding.type,
 					fieldStorageType: binding.fieldStorageType,
 					index: binding.index,

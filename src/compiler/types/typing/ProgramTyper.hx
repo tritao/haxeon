@@ -2723,7 +2723,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var argumentTypes = bodyTyper.argumentTypesOf(method, substitutions),
 			arguments = [for (index in 0...method.arguments.length)
 				{
-					name: method.arguments[index].name, type: argumentTypes[index]
+					local: new TypedLocal(method.arguments[index].name), type: argumentTypes[index]
 				}],
 			result = substitutions == null ? bodyTyper.functionResultType(method,
 				method.span) : session.declarations.types.resultType(method, substitutions);

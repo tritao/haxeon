@@ -86,9 +86,10 @@ class EnumTextGenerator {
 	}
 
 	static function textFunction(session:TypingSession, name:String, req:EqualityRequest):TypedFunction {
+		var valueLocal = new TypedLocal("value");
 		var type = req.type,
 			span = session.helperSpan(type, req.span),
-			value = new TypedExpression(TLocal(new TypedLocal("value")), type, span),
+			value = new TypedExpression(TLocal(valueLocal), type, span),
 			statements:Array<TypedStatement> = [];
 		function text(content:String):TypedExpression
 			return new TypedExpression(TStringLiteral(content), TString, span);
@@ -150,7 +151,7 @@ class EnumTextGenerator {
 			owner: null,
 			isStatic: true,
 			isConstructor: false,
-			arguments: [{name: "value", type: type}],
+			arguments: [{local: valueLocal, type: type}],
 			result: TString,
 			statements: statements,
 			cells: [],

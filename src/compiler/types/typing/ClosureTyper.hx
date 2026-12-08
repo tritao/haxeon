@@ -3,6 +3,7 @@ package compiler.types.typing;
 import compiler.core.DiagnosticCode;
 import compiler.semantic.LambdaName;
 import compiler.core.InternalError;
+import compiler.types.TypedAst.TypedArgument;
 import compiler.types.TypedAst.TypedFunctionRole;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
@@ -95,7 +96,7 @@ class ClosureTyper {
 				'Lambda expects ${expectedFunction.arguments.length} arguments, got ${arguments.length}',
 				span);
 		BodyTyper.rejectDuplicateParameters(arguments);
-		var lambdaArguments:Array<{name:String, type:CompilerType}> = [],
+		var lambdaArguments:Array<TypedArgument> = [],
 			lambdaScope = new Scope();
 		for (i in 0...arguments.length) {
 			var argument = arguments[i],
@@ -132,7 +133,7 @@ class ClosureTyper {
 				&& !session.relations.convertsInFunction(expectedFunction.arguments[i], argumentType))
 				fail(DiagnosticCode.TYPE_CONSTRAINT, "Lambda argument type does not match its context", argument.span);
 			lambdaArguments.push({
-				name: lambdaScope.define(localName, argumentType, argument.span).id,
+				local: lambdaScope.define(localName, argumentType, argument.span).local,
 				type: argumentType
 			});
 		}
@@ -213,8 +214,8 @@ class ClosureTyper {
 					captureSource:TypedCaptureSource = if (scope.isCellCaptured(binding))
 						CaptureCellEnvironmentField(name,
 						requiredCell(capturedCell, name)) else if (scope.isCaptured(binding))
-						CaptureEnvironmentField(name) else if (cellClass != null) CaptureCellLocal(bindingId,
-						cellClass) else if (binding.receiver) CaptureReceiver else CaptureLocal(bindingId);
+						CaptureEnvironmentField(name) else if (cellClass != null) CaptureCellLocal(binding.local,
+						cellClass) else if (binding.receiver) CaptureReceiver else CaptureLocal(binding.local);
 				lambdaScope.defineCapture(name, captureType, span, cellClass != null, cellClass, bindingId,
 					declaredCaptureType == null ? captureType : declaredCaptureType, binding.localFunction,
 					binding.declaration, binding.temporary);
@@ -248,7 +249,7 @@ class ClosureTyper {
 				false,
 				null, null, arguments[i].local);
 			parameters.push(parameter);
-			lambdaArguments[i] = {name: parameter.id, type: lambdaArguments[i].type};
+			lambdaArguments[i] = {local: parameter.local, type: lambdaArguments[i].type};
 		}
 		for (capture in captures) {
 			var binding = freeBindings.get(capture.field);
@@ -345,7 +346,7 @@ class ClosureTyper {
 				for (index in 0...arguments.length)
 					if (ClosureEscapes.isBorrowedParameter(lambdaArguments[index].type,
 					FunctionTypes.flag(flags, index)))
-					{id: lambdaArguments[index].name, name: arguments[index].name, span: arguments[index].span}
+					{id: lambdaArguments[index].local.text, name: arguments[index].name, span: arguments[index].span}
 			],
 			capturedClosures = [
 				for (capture in captures)

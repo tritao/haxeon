@@ -135,10 +135,11 @@ class EnumEqualityGenerator {
 
 	/** `Type.enumParameters` of a value of the enum `req.type`, as the call reads it where the enum is known (`EnumReflection`). */
 	static function parametersFunction(session:TypingSession, typer:BodyTyper, req:EqualityRequest):TypedFunction {
+		var valueLocal = new TypedLocal("value");
 		var type = req.type,
 			span = session.helperSpan(type, req.span),
 			result = TArray(TDynamic),
-			value = new TypedExpression(TLocal(new TypedLocal("value")), type, span);
+			value = new TypedExpression(TLocal(valueLocal), type, span);
 		return {
 			name: session.helperNames.named(PARAMETERS_PREFIX, type),
 			role: ProviderFunction(type, ReflectParameters),
@@ -148,7 +149,7 @@ class EnumEqualityGenerator {
 			owner: null,
 			isStatic: true,
 			isConstructor: false,
-			arguments: [{name: "value", type: type}],
+			arguments: [{local: valueLocal, type: type}],
 			result: result,
 			statements: [TReturn(EnumReflection.parameters(session, typer, value, new Scope(), span), span)],
 			cells: [],
@@ -158,10 +159,12 @@ class EnumEqualityGenerator {
 	}
 
 	static function equalityFunction(session:TypingSession, req:EqualityRequest, reflective:Bool):TypedFunction {
+		var leftLocal = new TypedLocal("left");
+		var rightLocal = new TypedLocal("right");
 		var type = req.type,
 			span = session.helperSpan(type, req.span),
-			left = new TypedExpression(TLocal(new TypedLocal("left")), type, span),
-			right = new TypedExpression(TLocal(new TypedLocal("right")), type, span),
+			left = new TypedExpression(TLocal(leftLocal), type, span),
+			right = new TypedExpression(TLocal(rightLocal), type, span),
 			statements:Array<TypedStatement> = [];
 		switch type {
 			case TNullable(element) if (enumType(element)):
@@ -244,10 +247,10 @@ class EnumEqualityGenerator {
 			isConstructor: false,
 			arguments: [
 				{
-					name: "left",
+					local: leftLocal,
 					type: type
 				},
-				{name: "right", type: type}
+				{local: rightLocal, type: type}
 			],
 			result: TBool,
 			statements: statements,
