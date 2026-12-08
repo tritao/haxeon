@@ -851,6 +851,15 @@ change nothing on the write, where translation is the cost, so it cannot reach e
 are not translated: positions and texts seeded from the store (L2's seeding, rejected when only the lazy table reads were
 measured, before the per-row position interning and name lookups were), or bodies read where they lie in a mapping (L4).
 
+**L4 so far: keys by meaning, then the mapping.** Keys are written as what they denote (decision 3, format 7), and a
+segment's names are decoded only when first read. On HashLink a segment is mapped read-only (`__store_map`: `mmap`,
+`MapViewOfFile`) and held until the process exits; bodies are read from the mapping, not from a copy of the file. The
+stock-built compiler reads the file whole. A whole segment is named `NNNNNNNN.whole.segment`: a read starts at the newest
+one and removes the files it replaced, and a removal that fails is left for a later read, since Windows deletes a mapped
+file only once no process maps it. On the self-compile's restart the load went from 2.0 s to 1.65 s and allocation from
+2.93 GB to 2.53 GB. Left: the lowered-code and inliner memo values read lazily, function headers read on first use, and
+integrity checked on the header and directory at open and per block at first use, in place of the whole-file checksum.
+
 #### Slices
 
 | # | Slice | Exit |
