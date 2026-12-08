@@ -1265,7 +1265,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			|| terminalFresh
 			|| !terminalOnly.exists(name)
 			&& (safeArrayEquality(provenance, body)
-			|| freshValueArguments(body, arguments)));
+			|| freshValueArguments(body, row, arguments)));
 		if (!qualifies)
 			return null;
 		var pinned = pinnedCandidates.exists(name)
@@ -1391,13 +1391,26 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		}
 	}
 
-	/** The Wasm scalar ABI reads fields at the call site. Only an unaliased value is stable there;
-		other arguments retain their owning snapshots until the backend can preserve their evaluation point. */
-	function freshValueArguments(body:IrBody, arguments:Array<IrValueId>):Bool {
+	/**
+	 * The Wasm scalar ABI reads fields at the call site. Only an unaliased value is stable there; other arguments retain their
+	 * owning snapshots until the backend can preserve their evaluation point. A parameter of the function read by its first row
+	 * is stable too: it is the function's own copy (value classes are copied when bound), and nothing ran before the read, as in
+	 * a candidate's forwarder (`forwarder`).
+	 */
+	function freshValueArguments(body:IrBody, row:Int, arguments:Array<IrValueId>):Bool {
+		var first = row == body.firstRow(0);
 		for (argument in arguments)
-			if (isValue(body.valueType(argument)) && !freshReceiver(body, argument))
+			if (isValue(body.valueType(argument)) && !freshReceiver(body, argument)
+				&& !(first && isParameter(body, argument)))
 				return false;
 		return true;
+	}
+
+	static function isParameter(body:IrBody, value:IrValueId):Bool {
+		for (index in 0...body.argumentCount())
+			if ((body.argument(index):Int) == (value:Int))
+				return true;
+		return false;
 	}
 
 	/** The function `name` is a copy of for the scalar call ABI, or null when it is not such a copy. */
