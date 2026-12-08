@@ -25,6 +25,12 @@ import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
 /** HashLink's scalar argument/result convention applied to typed, non-erased closures. */
 @:nullSafety(Strict)
 class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
+	/** What each function's rows do with closures (`IrClosureUses`). */
+	@:processWide("a contribution's declaration, only ever read")
+	public static final USES = new compiler.ir.reuse.IrStageMemos.IrContributionKey<IrClosureUses>("ir-closure-uses",
+		IrClosureUses.same, IrClosureUses.write,
+		IrClosureUses.readStored);
+
 	static inline final STAGE = "scalar-closures";
 
 	/** The stages the adapters' interface boxes and checked casts are derived in. */
@@ -1103,7 +1109,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
  * types it notes as candidates (`NOTE`: closures it calls, turns `Dyn` or takes back from `Dyn`), the types it
  * excludes with what they nest (`EXCLUDE`), and the closures it makes of functions by name (`STATIC`, `INSTANCE` with the
  * receiver's type), whose candidacy depends on the program. It depends on the body alone, so a session keeps it by the function,
- * with the store (`IrStageMemos.closureUses`).
+ * with the store (`IrScalarClosures.USES`).
  */
 @:nullSafety(Strict)
 class IrClosureUses {
@@ -1127,7 +1133,7 @@ class IrClosureUses {
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):IrClosureUses {
 		if (stageMemos == null || fn.version == 0)
 			return read(fn.encodedBody(), useCounts);
-		return stageMemos.closureUses.made(fn, fn -> read(fn.encodedBody(), useCounts));
+		return IrScalarClosures.USES.of(stageMemos).made(fn, fn -> read(fn.encodedBody(), useCounts));
 	}
 
 	public static function same(left:IrClosureUses, right:IrClosureUses):Bool

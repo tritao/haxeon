@@ -33,6 +33,12 @@ import compiler.ir.reuse.IrStageMemos.IrSummaryItems;
  */
 @:nullSafety(Strict)
 class IrClosedEnumTagAbi extends IrFunctionPass {
+	/** What each function lets escape (`IrTagEscapeRecord`). */
+	@:processWide("a contribution's declaration, only ever read")
+	public static final ESCAPES = new compiler.ir.reuse.IrStageMemos
+		.IrContributionKey<IrTagEscapeRecord>("ir-tag-escapes", IrTagEscapeRecord.same,
+		IrTagEscapeRecord.write, IrTagEscapeRecord.readStored);
+
 	/** The escape reach of the closed tags' choice, a session's walk (`IrEnumEscapeReach.collectWalked`). */
 	static inline final REACH = "closed-tag-reach";
 
@@ -194,7 +200,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			(reflectableObjects ?? []).join(",")
 		],
 			memo:IrWalkMemo<IrTagEscapeRecord, Map<String, Bool>> = known.step(CHOICE, IrTagEscapeRecord.same),
-			records = known.tagEscapes,
+			records = ESCAPES.of(known),
 			kept = memo.kept(known.database, program, functions, given, [],
 				fn -> records.made(fn, fn -> IrTagEscapeRecord.of(fn, builder)));
 		if (kept != null) {

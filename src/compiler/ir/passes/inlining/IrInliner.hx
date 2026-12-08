@@ -428,6 +428,12 @@ private class IrInlinerScratch {
  */
 @:nullSafety(Strict)
 class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCopyElision.IrCopyElisionCallees {
+	/** What each function's source calls (`IrCallEdges`), which the call graph's components read. */
+	@:processWide("a contribution's declaration, only ever read")
+	public static final CALL_EDGES = new compiler.ir.reuse.IrStageMemos.IrContributionKey<IrCallEdges>("ir-call-edges",
+		IrCallEdges.same, IrCallEdges.write,
+		IrCallEdges.readStored);
+
 	/** Instruction budget for a callee without an `inline` hint. */
 	public static inline var SmallBudget = 24;
 
@@ -720,7 +726,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			return;
 		}
 		var step:compiler.ir.reuse.IrWalkMemo<IrCallEdges, Array<Int>> = memos.step(COMPONENTS, IrCallEdges.sameCalls),
-			stored = memos.callEdges,
+			stored = CALL_EDGES.of(memos),
 			read = (fn:IrFunction) -> stored.made(fn, callEdges),
 			kept = step.kept(memos.database, program, functions, [], [], read);
 		for (fn in functions) {
@@ -1734,11 +1740,18 @@ class IrCallEdges {
 		edges.copies = input.flag();
 		edges.inlinable = input.flag();
 		edges.candidate = input.flag();
-		for (_ in 0...input.count())
-			edges.sites.push(input.flag() ? IrSymbol.of(input.text()).id : -input.int() - 1);
-		for (_ in 0...input.count()) {
-			edges.receivers.push(table.typeAt(input.int()));
-			edges.methods.push(input.text());
+		var siteCount = input.count();
+		if (siteCount > 0)
+			edges.sites = [for (_ in 0...siteCount) input.flag() ? IrSymbol.of(input.text()).id : -input.int() - 1];
+		var methodCount = input.count();
+		if (methodCount > 0) {
+			var receivers:Array<IrType> = [], methods:Array<String> = [];
+			for (_ in 0...methodCount) {
+				receivers.push(table.typeAt(input.int()));
+				methods.push(input.text());
+			}
+			edges.receivers = receivers;
+			edges.methods = methods;
 		}
 		return edges;
 	}

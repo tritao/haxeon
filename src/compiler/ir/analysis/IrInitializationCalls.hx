@@ -16,12 +16,16 @@ import compiler.ir.model.IrOpcode;
 @:nullSafety(Strict)
 class IrInitializationCalls {
 	/** What each function the walk of what initialization calls reads calls (`IrInitCalls.calls`). */
-	@:processWide("a contribution memo's key, only ever read")
-	public static final CALLS = new compiler.ir.reuse.IrStageMemos.IrContributionKey<IrInitCalls>("init-calls");
+	@:processWide("a contribution's declaration, only ever read")
+	public static final CALLS = new compiler.ir.reuse.IrStageMemos.IrContributionKey<IrInitCalls>("ir-init-calls",
+		IrInitCalls.same, IrInitCalls.write,
+		IrInitCalls.readStored);
 
 	/** What each function stores for the walk of what initialization calls (`IrInitCalls.stores`), for the static null checks. */
-	@:processWide("a contribution memo's key, only ever read")
-	public static final STORES = new compiler.ir.reuse.IrStageMemos.IrContributionKey<IrInitCalls>("init-stores");
+	@:processWide("a contribution's declaration, only ever read")
+	public static final STORES = new compiler.ir.reuse.IrStageMemos.IrContributionKey<IrInitCalls>("ir-init-stores",
+		IrInitCalls.same, IrInitCalls.write,
+		IrInitCalls.readStored);
 
 	/** The program's functions, in program order, and the one of a name. */
 	final functions:Array<IrFunction>;
@@ -362,7 +366,7 @@ class IrInitFlow {
  * What one function gives `IrInitializationCalls`, from its body alone, in one of two forms: what it stores (`stores`: whether its
  * global stores and returns count, and those places with where their values may come from), or what it calls (`calls`: the
  * functions and methods it calls, and each place a value that may be a closure or one of its arguments goes, with where the value
- * may come from). A session keeps each by the function's version (`IrStageMemos.initStores`, `IrStageMemos.initCalls`).
+ * may come from). A session keeps each by the function, with the store (`IrInitializationCalls.STORES`, `CALLS`).
  */
 @:nullSafety(Strict)
 class IrInitCalls {
@@ -400,19 +404,76 @@ class IrInitCalls {
 
 	static function kept(fn:IrFunction, builder:Null<IrBodyBuilder>,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>, calls:Bool):IrInitCalls {
-		var version = stageMemos == null ? 0 : fn.version;
-		if (stageMemos == null || version == 0)
+		if (stageMemos == null || fn.version == 0)
 			return read(fn, builder, calls);
-		var memo = stageMemos.contribution(calls ? IrInitializationCalls.CALLS : IrInitializationCalls.STORES),
-			known = memo.get(version);
-		if (known == null) {
-			known = read(fn, builder, calls);
-			memo.keep(version, known);
-		} else if (stageMemos.checks && known.toString() != read(fn, builder, calls).toString())
-			throw new compiler.core
-				.InternalError('--check-reuse: the initialization calls reused for ${fn.name} differ from its body');
-		return known;
+		return (calls ? IrInitializationCalls.CALLS : IrInitializationCalls.STORES).of(stageMemos)
+			.made(fn, fn -> read(fn, builder, calls));
 	}
+
+	public static function same(left:IrInitCalls, right:IrInitCalls):Bool
+		return left == right || left.toString() == right.toString();
+
+	/** Writes `found` for the query store: names as text, nothing through the table. */
+	public static function write(found:IrInitCalls, _:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		output.flag(found == NO_STORES);
+		if (found == NO_STORES)
+			return;
+		output.int(found.arguments);
+		output.flag(found.relevant);
+		output.count(found.callees.length);
+		for (name in found.callees)
+			output.text(name);
+		output.count(found.methods.length);
+		for (name in found.methods)
+			writeOptional(name, output);
+		output.count(found.flows.length);
+		for (flow in found.flows) {
+			output.int(flow.kind);
+			output.text(flow.name);
+			writeOptional(flow.owner, output);
+			output.int(flow.index);
+			output.count(flow.sources.length);
+			for (source in flow.sources) {
+				output.int(source.kind);
+				output.text(source.name);
+				writeOptional(source.owner, output);
+				output.int(source.index);
+			}
+		}
+	}
+
+	public static function readStored(_:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):IrInitCalls {
+		if (input.flag())
+			return NO_STORES;
+		var found = new IrInitCalls(input.int(), input.flag());
+		for (_ in 0...input.count())
+			found.callees.push(input.text());
+		for (_ in 0...input.count())
+			found.methods.push(readOptional(input));
+		for (_ in 0...input.count()) {
+			var kind = input.int(),
+				name = input.text(),
+				owner = readOptional(input),
+				index = input.int(),
+				sources = [for (_ in 0...input.count()) {
+					var kind = input.int(), name = input.text(), owner = readOptional(input);
+					new IrInitSource(kind, name, owner, input.int());
+				}];
+			found.flows.push(new IrInitFlow(kind, name, owner, index, sources));
+		}
+		return found;
+	}
+
+	static function writeOptional(text:Null<String>, output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		output.flag(text != null);
+		if (text != null)
+			output.text(text);
+	}
+
+	static function readOptional(input:compiler.query.QueryStore.QueryStoreReader):Null<String>
+		return input.flag() ? input.text() : null;
 
 	/** What `fn` gives, read from its body: what it calls with `calls`, else what it stores. */
 	public static function read(fn:IrFunction, builder:Null<IrBodyBuilder>, calls:Bool):IrInitCalls {

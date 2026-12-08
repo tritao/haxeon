@@ -31,6 +31,12 @@ private typedef IrInlineEnumDecision = {
 /** Conservative first source subset. A rejected enum keeps its nominal storage everywhere in the program. */
 @:nullSafety(Strict)
 class IrInlineEnumEligibility {
+	/** Each function's uses of enums (`IrInlineEnumUses`). */
+	@:processWide("a contribution's declaration, only ever read")
+	public static final USES = new compiler.ir.reuse.IrStageMemos
+		.IrContributionKey<IrInlineEnumUses>("ir-inline-enum-uses", IrInlineEnumUses.same,
+		IrInlineEnumUses.write, IrInlineEnumUses.readStored);
+
 	/** The escape reach of the reflected layouts, a session's walk (`IrEnumEscapeReach.collectWalked`). */
 	static inline final REFLECTED = "inline-enum-reflected-reach";
 
@@ -90,7 +96,7 @@ class IrInlineEnumEligibility {
 			decide(program, reflectableObjects, builder, null);
 			return;
 		}
-		var uses = stageMemos.inlineEnumUses,
+		var uses = USES.of(stageMemos),
 			memo:compiler.ir.reuse.IrWalkMemo<IrInlineEnumUses, IrInlineEnumDecision> = stageMemos.step(STEP,
 				IrInlineEnumUses.same),
 			kept = memo.kept(stageMemos.database, program, program.functions, givenOf(program, reflectableObjects), [],

@@ -15,6 +15,17 @@ import compiler.semantic.SemanticSignature;
  */
 @:nullSafety(Strict)
 class IrEnumEscapeReach {
+	/** Each function's closures and map stores (`storesOf`). */
+	@:processWide("a contribution's declaration, only ever read")
+	public static final STORES = new compiler.ir.reuse.IrStageMemos
+		.IrContributionKey<Array<Array<Int>>>("ir-escape-stores", sameStores, (lists, table, output) -> {
+			compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypeIds(lists[0], table, output);
+			compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypeIds(lists[1], table, output);
+		}, (table, input) -> [
+			compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input),
+			compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input)
+		]);
+
 	// The program's tables by name, made when the reach first walks (`index`): a session that keeps the walk reads none of them.
 	final objects:Map<String, IrObject> = [];
 	final contracts:Map<String, IrInterface> = [];
@@ -62,7 +73,7 @@ class IrEnumEscapeReach {
 			mapLog.push(type);
 	}
 
-	public static function sameStores(left:Array<Array<Int>>, right:Array<Array<Int>>):Bool
+	static function sameStores(left:Array<Array<Int>>, right:Array<Array<Int>>):Bool
 		return IrTypeIds.sameList(left[0], right[0]) && IrTypeIds.sameList(left[1], right[1]);
 
 	/**
@@ -79,7 +90,7 @@ class IrEnumEscapeReach {
 			return reach.collect(roots, _ -> false);
 		}
 		var lists = [roots],
-			stores = stageMemos.escapeStores,
+			stores = STORES.of(stageMemos),
 			memo:compiler.ir.reuse.IrWalkMemo<Array<Array<Int>>, Map<String, Bool>> = stageMemos.step(name, sameStores),
 			kept = memo.kept(stageMemos.database, program, program.functions, reach.givenOf(lists),
 				reach.givenTypesOf(lists),

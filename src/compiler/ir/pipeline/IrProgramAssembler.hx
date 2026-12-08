@@ -59,6 +59,12 @@ enum abstract IrAssemblyMode(Int) {
 
 /** Builds complete IR programs and selects their required runtime surface. */
 class IrProgramAssembler {
+	/** What each function needs of the runtime surface (`IrRuntimeNeeds`). */
+	@:processWide("a contribution's declaration, only ever read")
+	public static final RUNTIME_NEEDS =
+		new compiler.ir.reuse.IrStageMemos.IrContributionKey<IrRuntimeNeeds>("ir-runtime-needs",
+		IrRuntimeNeeds.same, IrRuntimeNeeds.write, IrRuntimeNeeds.readStored);
+
 	/** The function a live build adds to initialize an object's added fields on existing instances. */
 	public static inline final LIVE_INITIALIZER:String = "__liveinit";
 
@@ -913,14 +919,9 @@ class IrProgramAssembler {
 				if (native.symbol != native.name)
 				native.name => native.symbol
 		];
-		var builder = context.passScratch.bodyBuilder;
-		var bindings = [for (name => symbol in runtimeSymbols) name + "=" + symbol];
-		bindings.sort(Reflect.compare);
-		// Interned, so each function's kept needs are checked against it by a number, not by the text.
-		var stageMemos = context.stageMemos,
-			needsKey = stageMemos == null
-				? 0 : stageMemos.stageFacts.intern([for (native in program.cNatives) native.name]
-				.concat(bindings).join("\n"));
+		var builder = context.passScratch.bodyBuilder, stageMemos = context.stageMemos;
+		// What a call of each name needs in this program, worked out once.
+		var callNeeds:Map<String, IrRuntimeNeeds> = [];
 		// What a function needs of the runtime surface.
 		var needFlags = 0;
 		inline function take(needs:IrRuntimeNeeds):Void {
@@ -932,11 +933,24 @@ class IrProgramAssembler {
 				for (name in needs.maps)
 					mapRuntimeNames.set(name, true);
 		}
-		for (index in 0...allFunctions.length) {
-			var fn = allFunctions[index],
-				needs = IrRuntimeNeeds.of(fn, builder, cNativeNames, runtimeSymbols, needsKey, stageMemos),
-				flags = needs.flags;
+		// What a function needs: its own and its calls', read as this program's natives; the flags of all of them.
+		function takeFunction(fn:IrFunction):Int {
+			var needs = IrRuntimeNeeds.of(fn, stageMemos), flags = needs.flags;
 			take(needs);
+			for (declared in needs.calls) {
+				var call = callNeeds.get(declared);
+				if (call == null) {
+					call = IrRuntimeNeeds.ofCall(cNativeNames.exists(declared),
+						runtimeSymbols.get(declared) ?? declared);
+					callNeeds.set(declared, call);
+				}
+				take(call);
+				flags |= call.flags;
+			}
+			return flags;
+		}
+		for (index in 0...allFunctions.length) {
+			var fn = allFunctions[index], flags = takeFunction(fn);
 			if (flags & IrRuntimeNeeds.C_NATIVES != 0) {
 				// The function stops being the one the assembly holds, whose array may be a cache's.
 				if (allFunctions == assembly.functions)
@@ -947,7 +961,7 @@ class IrProgramAssembler {
 		// A live layout's natives come before every function slot, so its runtime surface is what the declared program needs: a
 		// function a later edit reaches then calls only natives the running module has. What C natives a body calls is its own.
 		for (fn in context.unreachedBodies)
-			take(IrRuntimeNeeds.of(fn, builder, cNativeNames, runtimeSymbols, needsKey, stageMemos));
+			takeFunction(fn);
 		if (needFlags & IrRuntimeNeeds.EXCEPTION != 0)
 			needsExceptionRuntime = true;
 		if (needFlags & IrRuntimeNeeds.TYPE_TEST != 0)
@@ -1518,9 +1532,9 @@ class IrProgramAssembler {
 }
 
 /**
- * What one function needs of the runtime surface (`IrProgramAssembler.finish`): which runtime natives its calls and instructions
- * need, the string fast paths and map runtimes it names, and whether it calls a C native, which `finish` rewrites. It depends on
- * the function's body and the program's C natives, so a session keeps it by the function, with the store (`IrStageMemos.runtimeNeeds`).
+ * What one function needs of the runtime surface (`IrProgramAssembler.finish`): what its instructions need, and the functions it
+ * calls by the names they were declared as, which `finish` reads as the program's natives (`ofCall`). It depends on the function's
+ * body alone, so a session keeps it by the function, with the store (`RUNTIME_NEEDS`).
  */
 class IrRuntimeNeeds {
 	public static inline final EXCEPTION = 2;
@@ -1544,55 +1558,84 @@ class IrRuntimeNeeds {
 	public final fastPaths:Array<String> = [];
 	public final maps:Array<String> = [];
 
-	/**
-		The C natives and the natives' symbols (by the names they were declared as) the program had when this was read, interned
-		(`IrStageFacts.intern`; 0 without a session): what its flags were decided against.
-	**/
-	public final key:Int;
+	/** The functions it calls, each once, by the names they were declared as. */
+	public final calls:Array<String> = [];
 
-	function new(key:Int)
-		this.key = key;
+	function new() {}
+
+	/** What `fn` needs of the runtime: in a session kept by the function (`RUNTIME_NEEDS`), else read from its body now. */
+	public static function of(fn:IrFunction, stageMemos:Null<compiler.ir.reuse.IrStageMemos>):IrRuntimeNeeds
+		return stageMemos == null
+			|| fn.version == 0 ? read(fn) : IrProgramAssembler.RUNTIME_NEEDS.of(stageMemos).made(fn, read);
 
 	/**
-		What `fn` needs of the runtime. A call is read as the runtime native it reaches: `runtimeSymbols` maps a native declared
-		under its own name (a std extern) to its symbol.
+		What a call needs that reaches the runtime native `name`, of a function that is a C native when `cNative`.
 	**/
-	public static function of(fn:IrFunction, builder:IrBodyBuilder, cNativeNames:Map<String, Bool>,
-			runtimeSymbols:Map<String, String>, key:Int,
-			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):IrRuntimeNeeds {
-		var version = stageMemos == null ? 0 : fn.version;
-		if (stageMemos == null || version == 0)
-			return read(fn.encodedBody(), cNativeNames, runtimeSymbols, key);
-		// Kept needs read against other natives are read again.
-		var kept = stageMemos.runtimeNeeds,
-			known = kept.of(fn),
-			make = (fn:IrFunction) -> read(fn.encodedBody(), cNativeNames,
-				runtimeSymbols, key);
-		return known != null && known.key == key ? kept.made(fn, make) : kept.keep(fn, make(fn));
+	public static function ofCall(cNative:Bool, name:String):IrRuntimeNeeds {
+		var needs = new IrRuntimeNeeds(), flags = 0;
+		if (cNative)
+			flags |= C_NATIVES;
+		if (name == "__exception_matches")
+			flags |= EXCEPTION;
+		if (name == "__std_is_of_type")
+			flags |= TYPE_TEST;
+		if (name == "__closure_is_of_type")
+			flags |= CLOSURE_TYPE_TEST;
+		if (name == "__dynamic_equal")
+			flags |= DYNAMIC_EQUALITY;
+		if (name == RuntimeType.WALK_TRANSLATE || name == RuntimeType.WALK_SUCCESSOR)
+			flags |= MAP_WALK;
+		if (name == "__dynamic_object_type_id")
+			flags |= DYNAMIC_OBJECT_TYPE_ID;
+		if (name == "__std_is_exact_type")
+			flags |= EXACT_TYPE_TEST;
+		if (StringTools.startsWith(name, IrInstructions.SIZED_BOX_PREFIX))
+			flags |= SIZED_BOX;
+		if (name == IrExactTypeFacts.TEST)
+			flags |= OBJECT_EXACT_TYPE_TEST;
+		if (name == IrArrayFactory.NAME || StringTools.startsWith(name, "__array_"))
+			flags |= ARRAY;
+		if (name == "__array_alloc_typed_ref")
+			flags |= TYPED_REF_ARRAY;
+		if (name == "__array_check_cast")
+			flags |= ARRAY_CAST;
+		if (StringTools.startsWith(name, "__array_") && StringTools.endsWith(name, "_any"))
+			flags |= ANY_ARRAY;
+		if (name == "__string_concat" || name == "__string_length" || name == "__string_equal"
+			|| name == "__string_index_of" || name == "__string_char_at"
+			|| name == "__string_char_code_at"
+			|| name == "__string_from_char_code" || name == "__string_substring"
+			|| name == "__string_to_lower_case" || name == "__string_to_upper_case")
+			flags |= STRING;
+		if (name == "__string_from_int" || name == "__string_from_f64"
+			|| StringTools.startsWith(name, "__string_concat") && name != "__string_concat")
+			once(needs.fastPaths, name);
+		if (StringTools.startsWith(name, "__map_")) {
+			var operationStart = IrProgramAssembler.lastUnderscore(name);
+			if (operationStart > 0)
+				once(needs.maps, name.substring(2, operationStart));
+		}
+		needs.flags = flags;
+		return needs;
 	}
 
 	public static function same(left:IrRuntimeNeeds, right:IrRuntimeNeeds):Bool
-		return left.key == right.key && left.flags == right.flags
-			&& left.fastPaths.join(",") == right.fastPaths.join(",")
-			&& left.maps.join(",") == right.maps.join(",");
+		return left.flags == right.flags && left.calls.join(",") == right.calls.join(",");
 
-	/** Writes `needs` for the query store; its key is a number the session's interned texts keep (`IrStageFacts.intern`). */
-	public static function write(needs:IrRuntimeNeeds, output:compiler.query.QueryStore.QueryStoreWriter):Void {
-		output.int(needs.key);
+	public static function write(needs:IrRuntimeNeeds, _:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
 		output.int(needs.flags);
-		for (names in [needs.fastPaths, needs.maps]) {
-			output.count(names.length);
-			for (name in names)
-				output.text(name);
-		}
+		output.count(needs.calls.length);
+		for (name in needs.calls)
+			output.text(name);
 	}
 
-	public static function readStored(input:compiler.query.QueryStore.QueryStoreReader):IrRuntimeNeeds {
-		var needs = new IrRuntimeNeeds(input.int());
+	public static function readStored(_:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):IrRuntimeNeeds {
+		var needs = new IrRuntimeNeeds();
 		needs.flags = input.int();
-		for (names in [needs.fastPaths, needs.maps])
-			for (_ in 0...input.count())
-				names.push(input.text());
+		for (_ in 0...input.count())
+			needs.calls.push(input.text());
 		return needs;
 	}
 
@@ -1600,58 +1643,14 @@ class IrRuntimeNeeds {
 		if (list.indexOf(name) < 0)
 			list.push(name);
 
-	static function read(body:compiler.ir.model.IrBody, cNativeNames:Map<String, Bool>,
-			runtimeSymbols:Map<String, String>, key:Int):IrRuntimeNeeds {
-		var needs = new IrRuntimeNeeds(key), flags = 0;
+	static function read(fn:IrFunction):IrRuntimeNeeds {
+		var body = fn.encodedBody(), needs = new IrRuntimeNeeds(), flags = 0;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				switch body.opcode(row) {
 					case IrOpcode.Call:
-						var declared = body.symbol(row).name;
-						if (cNativeNames.exists(declared))
-							flags |= C_NATIVES;
-						var name = runtimeSymbols.get(declared) ?? declared;
-						if (name == "__exception_matches")
-							flags |= EXCEPTION;
-						if (name == "__std_is_of_type")
-							flags |= TYPE_TEST;
-						if (name == "__closure_is_of_type")
-							flags |= CLOSURE_TYPE_TEST;
-						if (name == "__dynamic_equal")
-							flags |= DYNAMIC_EQUALITY;
-						if (name == RuntimeType.WALK_TRANSLATE || name == RuntimeType.WALK_SUCCESSOR)
-							flags |= MAP_WALK;
-						if (name == "__dynamic_object_type_id")
-							flags |= DYNAMIC_OBJECT_TYPE_ID;
-						if (name == "__std_is_exact_type")
-							flags |= EXACT_TYPE_TEST;
-						if (StringTools.startsWith(name, IrInstructions.SIZED_BOX_PREFIX))
-							flags |= SIZED_BOX;
-						if (name == IrExactTypeFacts.TEST)
-							flags |= OBJECT_EXACT_TYPE_TEST;
-						if (name == IrArrayFactory.NAME || StringTools.startsWith(name, "__array_"))
-							flags |= ARRAY;
-						if (name == "__array_alloc_typed_ref")
-							flags |= TYPED_REF_ARRAY;
-						if (name == "__array_check_cast")
-							flags |= ARRAY_CAST;
-						if (StringTools.startsWith(name, "__array_") && StringTools.endsWith(name, "_any"))
-							flags |= ANY_ARRAY;
-						if (name == "__string_concat" || name == "__string_length" || name == "__string_equal"
-							|| name == "__string_index_of" || name == "__string_char_at"
-							|| name == "__string_char_code_at"
-							|| name == "__string_from_char_code" || name == "__string_substring"
-							|| name == "__string_to_lower_case" || name == "__string_to_upper_case")
-							flags |= STRING;
-						if (name == "__string_from_int" || name == "__string_from_f64"
-							|| StringTools.startsWith(name, "__string_concat") && name != "__string_concat")
-							once(needs.fastPaths, name);
-						if (StringTools.startsWith(name, "__map_")) {
-							var operationStart = IrProgramAssembler.lastUnderscore(name);
-							if (operationStart > 0)
-								once(needs.maps, name.substring(2, operationStart));
-						}
+						once(needs.calls, body.symbol(row).name);
 					// Dynamic iterators read through the storage element type, like Array<Dynamic> reads.
 					case IrOpcode.IteratorNext if (IrTypeTools.isDynamic(body.valueType(body.output(row)))):
 						flags |= ARRAY | ANY_ARRAY;

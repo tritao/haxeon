@@ -61,8 +61,11 @@ class IrStageMemos {
 	/** The contribution summaries the steps registered (`summary`), by name. */
 	final summaries:Map<String, IrContributionSummary<Dynamic>> = [];
 
-	/** The contribution memos the stages registered (`contribution`), by name, each begun with every build. */
-	final contributions:Map<String, IrContributionMemo<Dynamic>> = [];
+	/**
+	 * The kinds of the contributions the steps declare (`IrContributionKey`), by name: all registered when the session starts, so a
+	 * store loaded before a step runs finds the kind of what it holds.
+	 */
+	final contributions:Map<String, compiler.query.QueryKind.QueryKindBase> = [];
 
 	/**
 	 * The slot and summary of each function of the stage run under way (`IrFunctionStages.run`), their storage kept from one run to
@@ -105,27 +108,6 @@ class IrStageMemos {
 	/** Each function's walk summary, which every walk of the session reads (`walkSummary`). */
 	final walkSummaries:IrFunctionValues<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary>;
 
-	/** Each function's closures and map stores, which the enum escape reach reads (`IrEnumEscapeReach.storesOf`). */
-	public final escapeStores:IrFunctionValues<Array<Array<Int>>>;
-
-	/** What each function needs of the runtime surface, which the assembly reads (`IrRuntimeNeeds`). */
-	public final runtimeNeeds:IrFunctionValues<compiler.ir.pipeline.IrProgramAssembler.IrRuntimeNeeds>;
-
-	/** The functions each function takes as closures, which the scalar argument choice reads (`IrScalarArguments`). */
-	public final closureNames:IrFunctionValues<haxe.ds.ReadOnlyArray<String>>;
-
-	/** What each function's rows do with closures, which the scalar closure ABI reads (`IrClosureUses`). */
-	public final closureUses:IrFunctionValues<compiler.ir.passes.scalars.IrScalarClosures.IrClosureUses>;
-
-	/** What each function calls, which the inliner's call graph reads (`IrCallEdges`). */
-	public final callEdges:IrFunctionValues<compiler.ir.passes.inlining.IrInliner.IrCallEdges>;
-
-	/** What each function lets escape, which the closed enum tags read (`IrTagEscapeRecord`). */
-	public final tagEscapes:IrFunctionValues<compiler.ir.passes.enums.IrClosedEnumTagAbi.IrTagEscapeRecord>;
-
-	/** Each function's uses of enums, which the inline enum eligibility reads (`IrInlineEnumUses`). */
-	public final inlineEnumUses:IrFunctionValues<compiler.ir.passes.enums.IrInlineEnumEligibility.IrInlineEnumUses>;
-
 	public function new(database:compiler.query.QueryDatabase, inputs:compiler.query.ComputedQueryKind<IrFunction>,
 			table:compiler.ir.codec.IrFunctionTable) {
 		this.database = database;
@@ -140,56 +122,8 @@ class IrStageMemos {
 			_,
 			output) -> compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.write(summary, table, output),
 			(input, _) -> compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.readStored(table, input)));
-		escapeStores = new IrFunctionValues<Array<Array<Int>>>(database, "ir-escape-stores",
-			compiler.ir.analysis.IrEnumEscapeReach.sameStores)
-			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<Array<Array<Int>>>((lists, _, output) -> {
-				IrSummaryItems.writeTypeIds(lists[0], table, output);
-				IrSummaryItems.writeTypeIds(lists[1], table, output);
-			}, (input, _) -> [IrSummaryItems.readTypeIds(table, input), IrSummaryItems.readTypeIds(table, input)]));
-		runtimeNeeds = new IrFunctionValues<compiler.ir.pipeline.IrProgramAssembler.IrRuntimeNeeds>(database,
-			"ir-runtime-needs",
-			compiler.ir.pipeline.IrProgramAssembler.IrRuntimeNeeds.same)
-			.persistAs(table,
-			new compiler.query.QueryStore
-			.QueryValueCodec<compiler.ir.pipeline.IrProgramAssembler.IrRuntimeNeeds>((needs, _,
-			output) -> compiler.ir.pipeline.IrProgramAssembler.IrRuntimeNeeds.write(needs, output),
-			(input, _) -> compiler.ir.pipeline.IrProgramAssembler.IrRuntimeNeeds.readStored(input)));
-		closureNames = new IrFunctionValues<haxe.ds.ReadOnlyArray<String>>(database, "ir-closure-names",
-			compiler.ir.model.Ir.IrObjectTools.sameNames)
-			.persistAs(table,
-			new compiler.query.QueryStore.QueryValueCodec<haxe.ds.ReadOnlyArray<String>>((names, _, output) -> {
-				output.count(names.length);
-				for (name in names)
-					output.text(name);
-			}, (input, _) -> [for (_ in 0...input.count()) input.text()]));
-		closureUses = new IrFunctionValues<compiler.ir.passes.scalars.IrScalarClosures.IrClosureUses>(database,
-			"ir-closure-uses", compiler.ir.passes.scalars.IrScalarClosures.IrClosureUses.same)
-			.persistAs(table,
-			new compiler.query.QueryStore
-			.QueryValueCodec<compiler.ir.passes.scalars.IrScalarClosures.IrClosureUses>((uses, _,
-			output) -> compiler.ir.passes.scalars.IrScalarClosures.IrClosureUses.write(uses, table, output),
-			(input, _) -> compiler.ir.passes.scalars.IrScalarClosures.IrClosureUses.readStored(table, input)));
-		callEdges = new IrFunctionValues<compiler.ir.passes.inlining.IrInliner.IrCallEdges>(database, "ir-call-edges",
-			compiler.ir.passes.inlining.IrInliner.IrCallEdges.same)
-			.persistAs(table,
-			new compiler.query.QueryStore.QueryValueCodec<compiler.ir.passes.inlining.IrInliner.IrCallEdges>((edges,
-			_, output) -> compiler.ir.passes.inlining.IrInliner.IrCallEdges.write(edges, table, output),
-			(input, _) -> compiler.ir.passes.inlining.IrInliner.IrCallEdges.readStored(table, input)));
-		tagEscapes = new IrFunctionValues<compiler.ir.passes.enums.IrClosedEnumTagAbi.IrTagEscapeRecord>(database,
-			"ir-tag-escapes", compiler.ir.passes.enums.IrClosedEnumTagAbi.IrTagEscapeRecord.same)
-			.persistAs(table,
-			new compiler.query.QueryStore
-			.QueryValueCodec<compiler.ir.passes.enums.IrClosedEnumTagAbi.IrTagEscapeRecord>((record,
-			_, output) -> compiler.ir.passes.enums.IrClosedEnumTagAbi.IrTagEscapeRecord.write(record, table, output),
-			(input, _) -> compiler.ir.passes.enums.IrClosedEnumTagAbi.IrTagEscapeRecord.readStored(table, input)));
-		inlineEnumUses =
-			new IrFunctionValues<compiler.ir.passes.enums.IrInlineEnumEligibility.IrInlineEnumUses>(database,
-			"ir-inline-enum-uses", compiler.ir.passes.enums.IrInlineEnumEligibility.IrInlineEnumUses.same)
-			.persistAs(table,
-			new compiler.query.QueryStore
-			.QueryValueCodec<compiler.ir.passes.enums.IrInlineEnumEligibility.IrInlineEnumUses>((uses,
-			_, output) -> compiler.ir.passes.enums.IrInlineEnumEligibility.IrInlineEnumUses.write(uses, table, output),
-			(input, _) -> compiler.ir.passes.enums.IrInlineEnumEligibility.IrInlineEnumUses.readStored(table, input)));
+		for (key in declaredContributions())
+			contributions.set(key.name(), key.register(database, table));
 		verifyAnswers = new compiler.ir.verify.IrVerifyStage.IrVerifyAnswers(stageFacts);
 		// A stage's kind is registered when the stage first runs; a store loaded before that registers the kinds it holds.
 		database.makesKinds(IrStageQueries.family(false, false), name -> queriesOf(name, false, false));
@@ -213,8 +147,6 @@ class IrStageMemos {
 		columnsTaken = false;
 		releaseRunBuffers();
 		this.checks = checks;
-		for (memo in contributions)
-			memo.begin(build);
 		for (index in 0...functions.length) {
 			var fn = functions[index], kept = inputs.put(database, fn.symbol.id, fn);
 			if (kept != fn)
@@ -360,16 +292,31 @@ class IrStageMemos {
 		}
 	}
 
-	/** The session's memo of `key`, registered the first time a stage asks for it. */
-	public function contribution<T>(key:IrContributionKey<T>):IrContributionMemo<T> {
-		var memo = contributions.get(key.name);
-		if (memo == null) {
-			memo = new IrContributionMemo<Dynamic>();
-			memo.begin(build);
-			contributions.set(key.name, memo);
-		}
-		return cast memo;
+	/** The kind of the contribution named `name`, one of `declaredContributions` (`IrContributionKey.of`). */
+	public function contribution(name:String):compiler.query.QueryKind.QueryKindBase {
+		var kind = contributions.get(name);
+		if (kind == null)
+			throw new compiler.core
+				.InternalError('contribution $name is not declared in IrStageMemos.declaredContributions');
+		return kind;
 	}
+
+	/**
+	 * Every contribution a whole-program step declares, each owned by the step that reads it. A function, not a static list: each
+	 * key is a static of its step's class.
+	 */
+	static function declaredContributions():Array<IrContributionDeclaration>
+		return [
+			compiler.ir.analysis.IrEnumEscapeReach.STORES,
+			compiler.ir.analysis.IrInitializationCalls.CALLS,
+			compiler.ir.analysis.IrInitializationCalls.STORES,
+			compiler.ir.passes.enums.IrClosedEnumTagAbi.ESCAPES,
+			compiler.ir.passes.enums.IrInlineEnumEligibility.USES,
+			compiler.ir.passes.inlining.IrInliner.CALL_EDGES,
+			compiler.ir.passes.scalars.IrScalarArguments.CLOSURE_NAMES,
+			compiler.ir.passes.scalars.IrScalarClosures.USES,
+			compiler.ir.pipeline.IrProgramAssembler.RUNTIME_NEEDS
+		];
 
 	/** What helpers are named by, by the id of the type they are made for (`typeEncoding`), swept with the build. */
 	var typeEncodings:Null<compiler.query.ComputedQueryKind<String>> = null;
@@ -462,7 +409,6 @@ class IrStageMemos {
 		summaries.clear();
 		for (walk in walks)
 			walk.clear();
-		contributions.clear();
 		typeDescriptors.clear();
 	}
 }
@@ -906,76 +852,49 @@ class IrSummaryItems<T> {
 		return [for (_ in 0...input.count()) table.typeAt(input.int())];
 }
 
-/**
- * The name a stage registers a contribution memo under (`IrStageMemos.contribution`), typed with what the memo keeps: a stage
- * declares its key once, so no two stages share a memo by accident.
- */
-@:nullSafety(Strict)
-class IrContributionKey<T> {
-	public final name:String;
-
-	public function new(name:String)
-		this.name = name;
-}
-
-/** A contribution a memo keeps, with the last build that used it. */
-@:nullSafety(Strict)
-class IrContribution<T> {
-	public final value:T;
-	public var used:Int;
-
-	public function new(value:T, used:Int) {
-		this.value = value;
-		this.used = used;
-	}
+/** A contribution as `IrStageMemos` registers it, whatever its value's type. */
+interface IrContributionDeclaration {
+	function name():String;
+	function register(database:compiler.query.QueryDatabase,
+			table:compiler.ir.codec.IrFunctionTable):compiler.query.QueryKind.QueryKindBase;
 }
 
 /**
- * What a whole-program step reads of each function, by the function's version (`IrFunction.version`): the same function object
- * has the same contribution, so it is not read again. A version names one function, so the versions a
- * function has at different stages are different entries. What a build did not use is dropped when the next one starts.
+ * What a whole-program step reads of each function alone, declared once by that step: its kind's name, when two values of one
+ * function read the same (`--check-reuse`), and how a value is written to a query store and read back, its functions and types
+ * through the store's table (ADR 0025 decision 9). The session registers the kind (`IrStageMemos.declaredContributions`); the step
+ * reads its values through `of`.
  */
+@:generic
 @:nullSafety(Strict)
-class IrContributionMemo<T> {
-	final entries:Map<Int, IrContribution<T>> = [];
-	var build = 0;
-	var count = 0;
-	var usedLastBuild = 0;
-	var used = 0;
+class IrContributionKey<T> implements IrContributionDeclaration {
+	final kindName:String;
+	final same:(T, T) -> Bool;
+	final write:(T, compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreWriter) -> Void;
+	final read:(compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreReader) -> T;
 
-	public function new() {}
-
-	/** Starts `forBuild`: what the last build did not use is dropped. */
-	public function begin(forBuild:Int):Void {
-		var lastBuild = build;
-		build = forBuild;
-		usedLastBuild = used;
-		used = 0;
-		if (count > usedLastBuild) {
-			var stale = [for (version => entry in entries) if (entry.used < lastBuild) version];
-			for (version in stale)
-				entries.remove(version);
-			count -= stale.length;
-		}
+	public function new(kindName:String, @:escaping same:(T, T) -> Bool,
+			@:escaping write:(T, compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreWriter) -> Void,
+			@:escaping read:(compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreReader) -> T) {
+		this.kindName = kindName;
+		this.same = same;
+		this.write = write;
+		this.read = read;
 	}
 
-	/** The contribution of the function of `version`, or null; one returned counts as used. */
-	public function get(version:Int):Null<T> {
-		var entry = entries.get(version);
-		if (entry == null)
-			return null;
-		if (entry.used != build) {
-			entry.used = build;
-			used++;
-		}
-		return entry.value;
+	public function name():String
+		return kindName;
+
+	public function register(database:compiler.query.QueryDatabase,
+			table:compiler.ir.codec.IrFunctionTable):compiler.query.QueryKind.QueryKindBase {
+		var write = this.write, read = this.read;
+		return new IrFunctionValues<T>(database, kindName, same)
+			.persistAs(table,
+			new compiler.query.QueryStore.QueryValueCodec<T>((value, _, output) -> write(value, table, output),
+			(input, _) -> read(table, input)));
 	}
 
-	/** Keeps `value` as the contribution of the function of `version`. */
-	public function keep(version:Int, value:T):Void {
-		if (!entries.exists(version))
-			count++;
-		entries.set(version, new IrContribution(value, build));
-		used++;
-	}
+	/** The session's values of this contribution. */
+	public inline function of(memos:IrStageMemos):IrFunctionValues<T>
+		return cast memos.contribution(kindName);
 }

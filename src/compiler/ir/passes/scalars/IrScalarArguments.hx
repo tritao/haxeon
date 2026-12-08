@@ -49,6 +49,16 @@ private typedef ScalarArgumentChoice = {
  */
 @:nullSafety(Strict)
 class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
+	/** The functions each function takes as closures (`closureNames`). */
+	@:processWide("a contribution's declaration, only ever read")
+	public static final CLOSURE_NAMES = new compiler.ir.reuse.IrStageMemos
+		.IrContributionKey<haxe.ds.ReadOnlyArray<String>>("ir-closure-names", IrObjectTools.sameNames,
+		(names, _, output) -> {
+			output.count(names.length);
+			for (name in names)
+				output.text(name);
+		}, (_, input) -> [for (_ in 0...input.count()) input.text()]);
+
 	/**
 	 * The choice of candidates, a session's step whose summary of a function is what the choice reads of it (`IrScalarChoiceRead`).
 	 */
@@ -597,10 +607,10 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	}
 
 	/** The functions `fn` takes as closures. */
-	/** The functions `fn` takes as closures: in a session kept by the function with the store (`IrStageMemos.closureNames`). */
+	/** The functions `fn` takes as closures: in a session kept by the function with the store (`CLOSURE_NAMES`). */
 	function closureNames(fn:IrFunction):haxe.ds.ReadOnlyArray<String> {
 		var known = stageMemos;
-		return known == null ? readClosureNames(fn) : known.closureNames.made(fn, readClosureNames);
+		return known == null ? readClosureNames(fn) : CLOSURE_NAMES.of(known).made(fn, readClosureNames);
 	}
 
 	static function readClosureNames(fn:IrFunction):haxe.ds.ReadOnlyArray<String> {
