@@ -453,6 +453,12 @@ class WasmFunctionLower {
 					}
 				}
 			case Edge(source, target):
+				var rootState = context.gcRootState,
+					rootStores = rootState == null ? null : rootState.plan.storesOnEdge(source,
+						target);
+				if (rootState != null && rootStores != null)
+					for (store in rootStores)
+						emit(body, rootStore(rootState, store));
 				if (state.phiBlocks.exists(target)) emitEdgeCopies(body, source,
 					state.structurer.graph.indexOf(target), state.values);
 				if (state.structurer.isBackEdge(source, target)) body.push(Br(state.depthOf(frame -> switch frame {

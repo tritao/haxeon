@@ -42,6 +42,13 @@ class WasmRootFrame {
 	public final slotOf:Map<Int, Int> = [];
 
 	final pointStores:Map<Int, Map<Int, Array<WasmRootStore>>> = [];
+
+	/** By source block id, then target: the writes on a loop's entry edge that let its header know a slot (`loopEntry`). */
+	final edgeStores:Map<Int, Map<Int, Array<WasmRootStore>>> = [];
+
+	/** By loop header id: the values the loop's safepoints want that are defined outside it, so live on its entry edges. */
+	final loopValues:Map<Int, Map<Int, Bool>> = [];
+
 	final ir:IrBody;
 	final graph:IrBodyGraph;
 	final live:Map<Int, Map<Int, Array<Int>>>;
@@ -55,11 +62,12 @@ class WasmRootFrame {
 		this.graph = graph;
 		this.live = live;
 		assignSlots(values);
+		findLoops();
 		var entry = ir.blockId(0), exits:Map<Int, Array<Int>> = [], changed = true;
 		while (changed) {
 			changed = false;
 			for (id in graph.order) {
-				var state = entryState(id, entry, exits);
+				var state = entryState(id, entry, exits, false);
 				transfer(id, state, false);
 				var previous = exits.get(id);
 				if (previous == null || !same(previous, state)) {
@@ -69,7 +77,13 @@ class WasmRootFrame {
 			}
 		}
 		for (id in graph.order)
-			transfer(id, entryState(id, entry, exits), true);
+			transfer(id, entryState(id, entry, exits, true), true);
+	}
+
+	/** The writes on the edge from block `source` to block `target` (ids), or null. */
+	public function storesOnEdge(source:Int, target:Int):Null<Array<WasmRootStore>> {
+		var stores = edgeStores.get(source);
+		return stores == null ? null : stores.get(target);
 	}
 
 	/** The writes before instruction `instruction` of block `block` (an id), a safepoint, or null. */
@@ -117,7 +131,7 @@ class WasmRootFrame {
 	 * What the slots and the count hold where block `id` begins: nothing known at the entry and in a handler, else what its
 	 * visited predecessors agree on.
 	 */
-	function entryState(id:Int, entry:Int, exits:Map<Int, Array<Int>>):Array<Int> {
+	function entryState(id:Int, entry:Int, exits:Map<Int, Array<Int>>, record:Bool):Array<Int> {
 		if (id == entry || graph.isHandler(id))
 			return unknown();
 		var state:Null<Array<Int>> = null;
@@ -132,7 +146,109 @@ class WasmRootFrame {
 					if (state[slot] != exit[slot])
 						state[slot] = UNKNOWN;
 		}
-		return state == null ? unknown() : state;
+		if (state == null)
+			return unknown();
+		var values = loopValues.get(id);
+		if (values != null)
+			loopEntry(id, state, values, exits, record);
+		return state;
+	}
+
+	/**
+	 * A loop header's slots that its back edges agree on, though its entry edges do not, known all the same by a write on each
+	 * entry edge that lacks it: a value the loop's safepoints want and that is defined outside the loop, so live there, or a
+	 * null; and then the count, when no slot is left unknown. Without them a value live across a call in the loop would be
+	 * written on every iteration.
+	 */
+	function loopEntry(header:Int, state:Array<Int>, values:Map<Int, Bool>, exits:Map<Int, Array<Int>>,
+			record:Bool):Void {
+		var agreed = [for (_ in 0...slotCount + 1) UNKNOWN], backEdges = 0;
+		for (index in 0...graph.predecessorCount(header)) {
+			var source = graph.predecessor(header, index), exit = exits.get(source);
+			if (exit == null || !graph.dominates(header, source))
+				continue;
+			for (slot in 0...slotCount + 1)
+				agreed[slot] = backEdges == 0 || agreed[slot] == exit[slot] ? exit[slot] : UNKNOWN;
+			backEdges++;
+		}
+		if (backEdges == 0)
+			return;
+		for (slot in 0...slotCount) {
+			var value = agreed[slot];
+			if (state[slot] == UNKNOWN && (value == NONE || values.exists(value)))
+				state[slot] = value;
+		}
+		var known = true;
+		for (slot in 0...slotCount)
+			if (state[slot] == UNKNOWN)
+				known = false;
+		if (known && agreed[slotCount] == COVERED)
+			state[slotCount] = COVERED;
+		for (index in 0...graph.predecessorCount(header)) {
+			var source = graph.predecessor(header, index), exit = exits.get(source);
+			if (graph.dominates(header, source))
+				continue;
+			var stores:Array<WasmRootStore> = [];
+			for (slot in 0...slotCount)
+				if (state[slot] != UNKNOWN && (exit == null || exit[slot] != state[slot]))
+					stores.push({slot: slot, value: state[slot]});
+			if (state[slotCount] == COVERED && (exit == null || exit[slotCount] != COVERED))
+				stores.push({slot: COUNT, value: NONE});
+			if (record && stores.length > 0)
+				storesIn(edgeStores, source).set(header, stores);
+		}
+	}
+
+	/**
+	 * Each loop's values (`loopValues`): a header is a block that dominates one of its predecessors, its loop the blocks that
+	 * reach such a back edge without passing it.
+	 */
+	function findLoops():Void {
+		var definedIn:Map<Int, Int> = [];
+		for (id in graph.order) {
+			var block = graph.indexOf(id), row = ir.firstRow(block);
+			while (row >= 0) {
+				var output = ir.output(row);
+				if (output.exists())
+					definedIn.set(output, id);
+				row = ir.nextRow(row);
+			}
+		}
+		for (header in graph.order) {
+			var body:Map<Int, Bool> = [header => true], pending:Array<Int> = [];
+			for (index in 0...graph.predecessorCount(header)) {
+				var source = graph.predecessor(header, index);
+				if (graph.dominates(header, source) && !body.exists(source)) {
+					body.set(source, true);
+					pending.push(source);
+				}
+			}
+			if (pending.length == 0)
+				continue;
+			while (pending.length > 0) {
+				var block = pending.pop();
+				for (index in 0...graph.predecessorCount(block)) {
+					var source = graph.predecessor(block, index);
+					if (!body.exists(source) && graph.isReachable(source)) {
+						body.set(source, true);
+						pending.push(source);
+					}
+				}
+			}
+			var values:Map<Int, Bool> = [];
+			for (block in body.keys()) {
+				var blockLive = live.get(block);
+				if (blockLive != null)
+					for (references in blockLive)
+						for (value in references)
+							if (value >= 0) {
+								var definition = definedIn.get(value);
+								if (definition == null || !body.exists(definition))
+									values.set(value, true);
+							}
+			}
+			loopValues.set(header, values);
+		}
 	}
 
 	function unknown():Array<Int>
