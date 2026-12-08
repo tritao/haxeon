@@ -126,12 +126,13 @@ class CompilerClient {
 						program = prebuilt.command.concat(["serve"]);
 					else {
 						// Release the machine-wide session lock before building the worker's bytecode, which can take tens of
-						// seconds; a per-version lock serializes concurrent builds of this version without stalling other builds.
+						// seconds; a pooled build lock (`build-00.lock`..`build-3f.lock`) serializes concurrent builds of this
+						// version without stalling unrelated builds.
 						if (release != null) {
 							release();
 							release = null;
 						}
-						var releaseBuild = lockFile(directory, version + "-worker.lock");
+						var releaseBuild = lockBuild(directory, version + "-worker");
 						try {
 							ensureArtifact(compilerSource, workerArtifact, home, build.CompilerSources.WORKER_MAIN,
 								session == null ? null : session.digests, true, prebuiltWorker);
@@ -336,13 +337,20 @@ class CompilerClient {
 	static function hexDigit(code:Int):Int
 		return code >= "0".code && code <= "9".code ? code - "0".code : code - "a".code + 10;
 
-	/** Maps a worker key onto a fixed pool of 64 start locks (`start-00.lock`..`start-3f.lock`) across all platforms. */
-	static function startLockName(key:String):String {
+	static function pooledLockName(prefix:String, key:String):String {
 		var digest = TextDigest.sha256(key),
 			slot = ((hexDigit(StringTools.fastCodeAt(digest, 0)) << 4)
 				| hexDigit(StringTools.fastCodeAt(digest, 1))) & 0x3f;
-		return "start-" + StringTools.hex(slot, 2).toLowerCase() + ".lock";
+		return prefix + "-" + StringTools.hex(slot, 2).toLowerCase() + ".lock";
 	}
+
+	/** Maps a worker key onto a fixed pool of 64 start locks (`start-00.lock`..`start-3f.lock`) across all platforms. */
+	static function startLockName(key:String):String
+		return pooledLockName("start", key);
+
+	/** Maps a build version or digest onto a fixed pool of 64 build locks (`build-00.lock`..`build-3f.lock`) across all platforms. */
+	static function buildLockName(key:String):String
+		return pooledLockName("build", key);
 
 	/** One OS lock serializes session cleanup and worker reuse across processes. */
 	static function lockSessions(directory:String, waitSeconds:Float = 120):Void->Void
@@ -351,6 +359,10 @@ class CompilerClient {
 	/** Serializes starting a worker for `key` using the fixed 64-slot start lock pool. */
 	static function lockStart(directory:String, key:String, waitSeconds:Float = 120):Void->Void
 		return lockFile(directory, startLockName(key), waitSeconds);
+
+	/** Serializes compiling a worker or one-shot artifact for `key` using the fixed 64-slot build lock pool. */
+	static function lockBuild(directory:String, key:String, waitSeconds:Float = 120):Void->Void
+		return lockFile(directory, buildLockName(key), waitSeconds);
 
 	/** Acquires an OS file lock at `directory`/`fileName`. Keep lock files so callers always lock the same inode. */
 	static function lockFile(directory:String, fileName:String, waitSeconds:Float = 120):Void->Void {
@@ -587,10 +599,11 @@ class CompilerClient {
 				directory,
 				ActionFingerprint.compute(identity, buildRoot, Sys.systemName(), []) + ".hl"
 			]);
-			// Built under a lock of its own, not the one every worker start takes: a first build compiles the compiler here
-			// for many seconds, and other builds starting their workers meanwhile must not wait for it.
-			var releaseBuild = lockFile(directory,
-				Path.withoutExtension(Path.withoutDirectory(artifact)) + "-one-shot.lock");
+			// Built under a pooled build lock (`build-00.lock`..`build-3f.lock`), not the one every worker start takes: a first
+			// build compiles the compiler here for many seconds, and other builds starting their workers meanwhile must not wait
+			// for it.
+			var releaseBuild = lockBuild(directory,
+				Path.withoutExtension(Path.withoutDirectory(artifact)) + "-one-shot");
 			try {
 				ensureArtifact(compilerSource, artifact, home, "compiler.tools.HaxeonCompiler");
 			} catch (error:Dynamic) {

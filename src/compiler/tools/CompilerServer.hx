@@ -192,7 +192,6 @@ class CompilerServer {
 					if (!answered)
 						send(client, Status(0));
 				} catch (error:Dynamic) {
-					hadClient = true;
 					// A failed compile rolled back its own transaction (`CompilationTransaction`), so the session keeps the last good
 					// build and its live history: the edit that fixes the error patches the module the host runs.
 					if (answered)
