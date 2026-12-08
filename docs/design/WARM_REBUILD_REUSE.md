@@ -68,10 +68,11 @@ and no edge between declarations is kept by hand.
   never-returns answers, a source file's snapshot (a default argument copied from it), every declaration of a kind (for code
   that searches them all), and a unit (what a unit read, for the units whose result others take: an inferred declaration, a
   specialization, an inline constant).
-- **Prints.** When a module's canonical declarations are made again, each part is compared with the one it replaces
-  (`DeclarationPrints`, `CanonicalComparison`): the canonical forms, where names are resolved, with positions as lines
-  where code copied into a reader carries them. A body whose text, line and scope (the names every module sees, the
-  module's imports and declarations) are unchanged is the same without being walked. A fact also names the facts its
+- **Prints.** When a module's canonical declarations are made again, each fact's print is compared with the one the
+  module's last declarations gave it (`DeclarationPrints`, `CanonicalDigest`): a 128-bit digest of the canonical form,
+  where names are resolved, with positions as lines where code copied into a reader carries them. The module keeps its
+  prints (`ModuleState.declarationPrints`), not the trees they were made from. A body whose text, line and scope (the
+  names every module sees, the module's imports and declarations) are unchanged keeps its print without being walked. A fact also names the facts its
   meaning goes through: the shapes of the typedefs and abstracts its declaration names, which a type naming them expands. A
   class, interface or enum is named, not expanded: its readers read what they use of it themselves. So a typedef edit reaches
   the readers of every signature naming it, and an enum constructor added does not reach the callers of a function whose

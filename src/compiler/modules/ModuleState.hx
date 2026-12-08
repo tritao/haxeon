@@ -188,6 +188,12 @@ class ModuleState {
 	public var canonicalScope:String = "";
 
 	/**
+	 * The prints of the module's declarations as the declaration facts last took them (`DeclarationPrints`): what its next
+	 * canonical declarations are compared with. Null until it is first canonicalized; kept when its syntax is released.
+	 */
+	public var declarationPrints:Null<compiler.semantic.DeclarationPrints.ModulePrints> = null;
+
+	/**
 	 * The key of the static extensions the module's bodies were typed with (`StaticExtensionTable.keyOfModule`): when it changes,
 	 * they are typed again, since a call may resolve to another extension.
 	 */
@@ -331,6 +337,7 @@ class ModuleState {
 		result.canonicalEntry = canonicalEntry;
 		result.canonicalAliasRevision = canonicalAliasRevision;
 		result.canonicalScope = canonicalScope;
+		result.declarationPrints = declarationPrints;
 		result.staticExtensionKey = staticExtensionKey;
 		return result;
 	}

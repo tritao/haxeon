@@ -92,7 +92,7 @@ Considered and not chosen:
   itself stays: live patching reads its parameter defaults.
 - `FrontendCompilation` releases them after `typeProgram`, before typing's collection, when the build lowers to IR and
   keeps no session. The self-compile, plain and with `--check-reuse`, reads no released body.
-- Not released: a session's bodies, which the next build compares (`CanonicalComparison`), and an analysis build's, which
+- Not released: a session's bodies, which a later build of the session may type again, and an analysis build's, which
   the language service reads. No test option releases them in those modes: there they are read by design.
 - No registry of bodies: walking the declarations an owner holds reaches every body it made. A body copied into a new
   `AstBody` elsewhere would escape the release and show in the census of the `syntax` group, never as a wrong read.

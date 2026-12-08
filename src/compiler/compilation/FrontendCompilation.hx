@@ -1,7 +1,7 @@
 package compiler.compilation;
 import compiler.core.Maps;
 import compiler.ir.model.IrTypeIds;
-import compiler.syntax.CanonicalComparison.PositionsCount;
+import compiler.syntax.CanonicalDigest.PositionsCount;
 
 import compiler.abi.PositionalName;
 import compiler.compilation.ModuleFunctionEdges.RetentionEntry;
@@ -4031,7 +4031,7 @@ class FrontendCompilation {
 			return false;
 		for (index in 0...current.aliases.length)
 			if (previous.aliases[index] != current.aliases[index]
-				&& !compiler.syntax.CanonicalComparison.aliases(previous.aliases[index], current.aliases[index],
+				&& !compiler.syntax.CanonicalDigest.sameAliases(previous.aliases[index], current.aliases[index],
 				PositionsCount.Ignored))
 				return false;
 		return sameNames([for (decl in previous.enums) decl.name], [for (decl in current.enums) decl.name])

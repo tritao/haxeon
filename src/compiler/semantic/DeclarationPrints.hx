@@ -1,7 +1,8 @@
 package compiler.semantic;
 
-import compiler.syntax.CanonicalComparison;
-import compiler.syntax.CanonicalComparison.PositionsCount;
+import compiler.query.WideDigest;
+import compiler.syntax.CanonicalDigest;
+import compiler.syntax.CanonicalDigest.PositionsCount;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.syntax.Ast;
 
@@ -17,14 +18,64 @@ typedef CanonicalContribution = {
 	final functions:Array<AstFunction>;
 }
 
+/** What `DeclarationPrints.update` gives: the module's new prints, and whether a fact other than a body's changed. */
+typedef PrintsUpdate = {
+	final prints:ModulePrints;
+	final changed:Bool;
+}
+
 /**
- * Moves the facts of a module's declarations whose canonical form changed (`DeclarationFacts`), from the canonical declarations
- * the module had to those it has now, and names what each fact goes through: the shapes of the types its declaration names.
- * A fact a declaration added or removed changes too, and so does the fact of every declaration of its kind (`FactAspect.Kind`).
- * Only a class has members apart from its shape: for every other kind, the two facts change together.
+ * The prints of a module's declarations (`DeclarationPrints`): for each fact they make, the 128-bit digest of its canonical form,
+ * so that the module's next declarations are compared with these and not with the trees they were made from. An entry is keyed
+ * by its fact's id and a slot: the fact itself, two prints that only move kinds (`DeclarationFacts.KIND_*`), and the text of a
+ * body or an initializer, which lets an unchanged one keep its print without a walk. Keys are sorted.
+ */
+class ModulePrints {
+	public static final EMPTY = new ModulePrints([], [], []);
+
+	public final keys:Array<Int>;
+
+	/** Per entry, the kinds its change moves and, for a type's shape, the kind of declaration it is. */
+	public final tags:Array<Int>;
+
+	/** Four per entry: its digest. */
+	public final lanes:Array<Int>;
+
+	public function new(keys:Array<Int>, tags:Array<Int>, lanes:Array<Int>) {
+		this.keys = keys;
+		this.tags = tags;
+		this.lanes = lanes;
+	}
+
+	/** The entry of `key`, or -1 for none. */
+	public function find(key:Int):Int {
+		var low = 0, high = keys.length - 1;
+		while (low <= high) {
+			var middle = (low + high) >>> 1, found = keys[middle];
+			if (found == key)
+				return middle;
+			if (found < key)
+				low = middle + 1;
+			else
+				high = middle - 1;
+		}
+		return -1;
+	}
+
+	/** Whether entry `entry` has the digest that starts at `lanes[at]` of `other`. */
+	public inline function sameLanes(entry:Int, other:Array<Int>, at:Int):Bool
+		return lanes[entry * 4] == other[at] && lanes[entry * 4 + 1] == other[at + 1]
+			&& lanes[entry * 4 + 2] == other[at + 2] && lanes[entry * 4 + 3] == other[at + 3];
+}
+
+/**
+ * Moves the facts of a module's declarations whose canonical form changed (`DeclarationFacts`), from the prints the module's
+ * declarations had (`ModulePrints`) to those they have now, and names what each fact goes through: the shapes of the types its
+ * declaration names. A fact a declaration added or removed changes too, and so does the fact of every declaration of its kind
+ * (`FactAspect.Kind`). Only a class has members apart from its shape: for every other kind, the two facts change together.
  */
 class DeclarationPrints {
-	/** What a signature leaves out: its body, and its default values, which are compared with their positions. */
+	/** What a signature leaves out: its body, and its default values, which are digested with their positions. */
 	static final SIGNATURE_PARTS = ["statements", "defaultValue"];
 
 	/** What a class's members leave out: bodies and initializers, which are facts of their own. */
@@ -36,10 +87,53 @@ class DeclarationPrints {
 	/** What an interface's shape leaves out: its default methods' bodies, facts of their own (`Interface.method`). */
 	static final INTERFACE_SHAPE_PARTS = ["statements"];
 
-	/** What an abstract's shape leaves out: method bodies, and its values, which are compared with their positions. */
+	/** What an abstract's shape leaves out: method bodies, and its values, which are digested with their positions. */
 	static final ABSTRACT_SHAPE_PARTS = ["statements", "values"];
 
+	/** What an enum's shape leaves out: its constructors and methods. */
+	static final ENUM_SHAPE_PARTS = ["cases", "methods"];
+
+	/** What an enum's wire shape leaves out: its methods. */
+	static final ENUM_WIRE_PARTS = ["methods"];
+
+	/** The kind of every function, read by code that searches the signature table. */
+	public static inline final KIND_FUNCTIONS = "functions";
+
+	/** The kinds an entry's tag names, by bit. */
+	static final KINDS = [
+		DeclarationFacts.KIND_CLASSES, DeclarationFacts.KIND_ENUMS, DeclarationFacts.KIND_ABSTRACTS,
+		DeclarationFacts.KIND_ENUM_ABSTRACTS, DeclarationFacts.KIND_INTERFACES, DeclarationFacts.KIND_ALIASES,
+		DeclarationFacts.KIND_ACCESSORS, DeclarationFacts.KIND_OVERRIDES, KIND_FUNCTIONS
+	];
+
+	static inline final CLASSES = 1;
+	static inline final ENUMS = 2;
+	static inline final ABSTRACTS = 4;
+	static inline final ENUM_ABSTRACTS = 8;
+	static inline final INTERFACES = 16;
+	static inline final ALIASES = 32;
+	static inline final ACCESSORS = 64;
+	static inline final OVERRIDES = 128;
+	static inline final FUNCTIONS = 256;
+	static inline final KIND_MASK = 511;
+
+	/** A type's shape entry names the kind of declaration it is from this bit on, as one of the kind bits above. */
+	static inline final DECLARATION_SHIFT = 12;
+
+	/** The entry of the fact itself. */
+	static inline final FACT = 0;
+
+	/** Prints whose change moves only their kinds: which fields have accessors (or which functions are setters)... */
+	static inline final FIRST_KINDS = 1;
+
+	/** ...and which methods override. */
+	static inline final SECOND_KINDS = 2;
+
+	/** The text of a body or an initializer at its line (and offset, for a generic function's body), which moves nothing. */
+	static inline final TEXT = 3;
+
 	final facts:DeclarationFacts;
+	final before:ModulePrints;
 
 	/**
 	 * Whether everything a body's canonical form is made from but its own text is the same as before: the names every module
@@ -47,29 +141,41 @@ class DeclarationPrints {
 	 */
 	final sameScope:Bool;
 
-	final changedKinds:Map<String, Bool> = [];
+	final digest = new WideDigest();
+	final canonical:CanonicalDigest;
+
+	var keys:Array<Int> = [];
+	var tags:Array<Int> = [];
+	var lanes:Array<Int> = [];
+
+	var changedKinds = 0;
 
 	/** Whether a fact other than a body's changed. */
 	var declarationsChanged = false;
 
-	function new(facts:DeclarationFacts, sameScope:Bool) {
+	function new(facts:DeclarationFacts, before:ModulePrints, sameScope:Bool) {
 		this.facts = facts;
+		this.before = before;
 		this.sameScope = sameScope;
+		canonical = new CanonicalDigest(digest);
 	}
 
 	/**
-	 * Moves the facts that differ between `before` (null for a module canonicalized for the first time) and `after`. `sameScope`
-	 * says whether the module's canonicalization read the same names as when `before` was made. Gives whether a fact other than
-	 * a function's body changed: what a type declares, a signature, an initializer, a declaration added or removed.
+	 * Moves the facts whose prints differ between `before` (null for a module whose declarations are all new) and the module's
+	 * declarations `after`, and gives the prints `after` has. `sameScope` says whether the module's canonicalization read the
+	 * same names as when `before` was made. The update's `changed` says whether a fact other than a function's body changed: what a type
+	 * declares, a signature, an initializer, a declaration added or removed.
 	 */
-	public static function update(facts:DeclarationFacts, before:Null<CanonicalContribution>,
-			after:CanonicalContribution,
-			sameScope:Bool):Bool {
-		var prints = new DeclarationPrints(facts, sameScope && before != null);
-		prints.declarations(before, after);
-		for (kind in prints.changedKinds.keys())
-			prints.changedDeclaration(facts.id(FactAspect.Kind, kind));
-		return prints.declarationsChanged;
+	public static function update(facts:DeclarationFacts, before:Null<ModulePrints>, after:CanonicalContribution,
+			sameScope:Bool):PrintsUpdate {
+		var prints = new DeclarationPrints(facts, before ?? ModulePrints.EMPTY, sameScope && before != null);
+		prints.declarations(after);
+		var current = prints.sorted();
+		prints.compare(current);
+		for (bit in 0...KINDS.length)
+			if ((prints.changedKinds & (1 << bit)) != 0)
+				prints.changedDeclaration(facts.id(FactAspect.Kind, KINDS[bit]));
+		return {prints: current, changed: prints.declarationsChanged};
 	}
 
 	function changedDeclaration(id:Int):Void {
@@ -77,324 +183,319 @@ class DeclarationPrints {
 		facts.changed(id);
 	}
 
-	function declarations(before:Null<CanonicalContribution>, after:CanonicalContribution):Void {
-		compareTypes(before == null ? [] : before.aliases, after.aliases, alias -> alias.name, (left, right) -> {
-			facts.markExpanded(facts.id(FactAspect.Shape, either(left, right).name));
-			var name = either(left, right).name;
-			var changed = left == null || right == null
-				|| !CanonicalComparison.aliases(left, right, PositionsCount.Ignored);
-			var through = right == null ? null : shapesOf([right.type]), wireId = facts.id(FactAspect.WireShape, name);
-			shapeChanged(name, DeclarationFacts.KIND_ALIASES, changed, through);
-			if (changed)
-				changedDeclaration(wireId);
-			facts.setDependencies(wireId, through);
-		});
-		compareTypes(before == null ? [] : before.enums, after.enums, decl -> decl.name,
-			(left, right) -> enumFacts(left, right));
-		compareTypes(before == null ? [] : before.interfaces, after.interfaces, decl -> decl.name, (left, right) -> {
-			shape(left, right, DeclarationFacts.KIND_INTERFACES,
-				(left, right) -> CanonicalComparison.interfaces(left, right, PositionsCount.Ignored,
-				INTERFACE_SHAPE_PARTS),
-				decl -> decl.name,
-				decl -> decl.bases.concat([for (field in decl.fields) if (field.type != null) field.type])
-				.concat(signatureTypes(decl.methods)));
-			// A default's body is what each class's copy of it reads (`InterfaceDefaults`).
-			var owner = either(left, right).name;
-			compare(defaultsOf(left), defaultsOf(right), fn -> fn.name, (leftMethod, rightMethod) -> {
-				var name = owner + "." + either(leftMethod, rightMethod).name,
-					generic = rightMethod != null && rightMethod.typeParameters != null
-						&& rightMethod.typeParameters.length > 0;
-				if (leftMethod == null || rightMethod == null || !sameCode(leftMethod.span, rightMethod.span, generic)
-					&& !CanonicalComparison.statements(leftMethod.body.statements, rightMethod.body.statements,
-					generic ? PositionsCount.Offsets : PositionsCount.Lines))
-					facts.changed(facts.id(FactAspect.Body, name));
-			});
-		});
-		compareTypes(before == null ? [] : before.abstracts, after.abstracts, decl -> decl.name, (left, right) -> {
-			facts.markExpanded(facts.id(FactAspect.Shape, either(left, right).name));
-			var same = left != null && right != null
-				&& CanonicalComparison.abstracts(left, right, PositionsCount.Ignored, ABSTRACT_SHAPE_PARTS)
-				&& CanonicalComparison.abstractValues(left.values, right.values, PositionsCount.Lines);
-			if (!same && ((left != null && left.values != null) || (right != null && right.values != null)))
-				changedKinds.set(DeclarationFacts.KIND_ENUM_ABSTRACTS, true);
-			var through = right == null
-				? null : shapesOf([right.underlying].concat(right.fromTypes).concat(right.toTypes)
-				.concat([for (field in right.fields) if (field.type != null) field.type])
-				.concat(signatureTypes(right.methods)));
-			var name = either(left, right).name;
-			shapeChanged(name, DeclarationFacts.KIND_ABSTRACTS, !same, through);
-			var wireId = facts.id(FactAspect.WireShape, name);
-			if (!same)
-				changedDeclaration(wireId);
-			facts.setDependencies(wireId, right == null ? null : shapesOf([right.underlying]));
-		});
-		compareTypes(before == null ? [] : before.classes, after.classes, decl -> decl.name,
-			(left, right) -> classFacts(left, right));
-		compare(before == null ? [] : before.functions, after.functions, fn -> fn.name,
-			(left, right) -> functionFacts(left, right));
+	/** Moves what differs between `before` and `current`, entry by entry in key order. */
+	function compare(current:ModulePrints):Void {
+		var left = 0, right = 0;
+		while (left < before.keys.length || right < current.keys.length) {
+			var leftKey = left < before.keys.length ? before.keys[left] : 0x7FFFFFFF,
+				rightKey = right < current.keys.length ? current.keys[right] : 0x7FFFFFFF;
+			if (leftKey == rightKey) {
+				var leftTag = before.tags[left], rightTag = current.tags[right];
+				if (leftTag != rightTag || !before.sameLanes(left, current.lanes, right * 4))
+					moved(leftKey, leftTag | rightTag,
+						(leftTag >> DECLARATION_SHIFT) != (rightTag >> DECLARATION_SHIFT));
+				left++;
+				right++;
+			} else if (leftKey < rightKey) {
+				moved(leftKey, before.tags[left], true);
+				if ((leftKey & 3) == FACT)
+					facts.setDependencies(leftKey >> 2, null);
+				left++;
+			} else {
+				moved(rightKey, current.tags[right], true);
+				right++;
+			}
+		}
 	}
 
-	static function defaultsOf(decl:Null<AstInterface>):Array<AstFunction>
-		return decl == null ? [] : [for (method in decl.methods) if (method.isDefault == true) method];
+	/** An entry that changed, with whether one side has none or it is another kind of declaration now (`presence`). */
+	function moved(key:Int, tag:Int, presence:Bool):Void {
+		var slot = key & 3, id = key >> 2;
+		if (slot == TEXT)
+			return;
+		changedKinds |= tag & KIND_MASK;
+		if (slot != FACT)
+			return;
+		var aspect = facts.aspect(id);
+		if (aspect == FactAspect.Body)
+			facts.changed(id);
+		else
+			changedDeclaration(id);
+		if (aspect == FactAspect.Shape && presence)
+			facts.kindChanged(id);
+	}
 
-	/** Calls `each` with the declaration of every name in `before` or `after`, null where one side has none. */
-	static function compare<T>(before:Array<T>, after:Array<T>, name:T->String, each:(Null<T>, Null<T>) -> Void):Void {
-		var previous:Map<String, T> = [for (decl in before) name(decl) => decl];
-		for (decl in after) {
-			var key = name(decl);
-			each(previous.get(key), decl);
-			previous.remove(key);
+	/** The entries made, sorted by key; the entries of a name declared twice are digested as one. */
+	function sorted():ModulePrints {
+		var order = [for (index in 0...keys.length) index];
+		order.sort((left, right) -> keys[left] != keys[right] ? (keys[left] < keys[right] ? -1 : 1) : left - right);
+		var sortedKeys:Array<Int> = [], sortedTags:Array<Int> = [], sortedLanes:Array<Int> = [];
+		for (index in order) {
+			var key = keys[index], last = sortedKeys.length - 1;
+			if (last >= 0 && sortedKeys[last] == key) {
+				digest.digest(sortedLanes[last * 4], sortedLanes[last * 4 + 1], sortedLanes[last * 4 + 2],
+					sortedLanes[last * 4 + 3]);
+				digest.digest(lanes[index * 4], lanes[index * 4 + 1], lanes[index * 4 + 2], lanes[index * 4 + 3]);
+				digest.finish();
+				sortedTags[last] |= tags[index];
+				sortedLanes[last * 4] = digest.first;
+				sortedLanes[last * 4 + 1] = digest.second;
+				sortedLanes[last * 4 + 2] = digest.third;
+				sortedLanes[last * 4 + 3] = digest.fourth;
+				continue;
+			}
+			sortedKeys.push(key);
+			sortedTags.push(tags[index]);
+			for (lane in 0...4)
+				sortedLanes.push(lanes[index * 4 + lane]);
 		}
-		for (decl in previous)
-			each(decl, null);
+		return new ModulePrints(sortedKeys, sortedTags, sortedLanes);
+	}
+
+	/** Ends the digest fed since the last entry, and records it as the entry of fact `id`'s `slot`. */
+	function entry(id:Int, slot:Int, tag:Int):Void {
+		digest.finish();
+		sameEntry(id, slot, tag);
+	}
+
+	/** Records the digest last finished again, as the entry of another fact. */
+	function sameEntry(id:Int, slot:Int, tag:Int):Void
+		record(id, slot, tag, digest.first, digest.second, digest.third, digest.fourth);
+
+	function record(id:Int, slot:Int, tag:Int, first:Int, second:Int, third:Int, fourth:Int):Void {
+		keys.push(id * 4 + slot);
+		tags.push(tag);
+		lanes.push(first);
+		lanes.push(second);
+		lanes.push(third);
+		lanes.push(fourth);
+	}
+
+	function declarations(after:CanonicalContribution):Void {
+		for (alias in after.aliases) {
+			var shapeId = facts.id(FactAspect.Shape, alias.name), wireId = facts.id(FactAspect.WireShape, alias.name);
+			facts.markExpanded(shapeId);
+			canonical.alias(alias, PositionsCount.Ignored);
+			var through = shapesOf([alias.type]);
+			shapeEntries(alias.name, ALIASES, through);
+			sameEntry(wireId, FACT, 0);
+			facts.setDependencies(wireId, through);
+		}
+		for (decl in after.enums)
+			enumPrints(decl);
+		for (decl in after.interfaces) {
+			canonical.interfaceDeclaration(decl, PositionsCount.Ignored, INTERFACE_SHAPE_PARTS);
+			shapeEntries(decl.name, INTERFACES,
+				shapesOf(decl.bases.concat([for (field in decl.fields) if (field.type != null) field.type])
+				.concat(signatureTypes(decl.methods))));
+			// A default's body is what each class's copy of it reads (`InterfaceDefaults`).
+			for (method in decl.methods)
+				if (method.isDefault == true)
+					body(facts.id(FactAspect.Body, decl.name + "." + method.name), method);
+		}
+		for (decl in after.abstracts) {
+			var shapeId = facts.id(FactAspect.Shape, decl.name), wireId = facts.id(FactAspect.WireShape, decl.name);
+			facts.markExpanded(shapeId);
+			canonical.abstractDeclaration(decl, PositionsCount.Ignored, ABSTRACT_SHAPE_PARTS);
+			canonical.abstractValues(decl.values, PositionsCount.Lines);
+			shapeEntries(decl.name, ABSTRACTS | (decl.values != null ? ENUM_ABSTRACTS : 0),
+				shapesOf([decl.underlying].concat(decl.fromTypes).concat(decl.toTypes)
+				.concat([for (field in decl.fields) if (field.type != null) field.type])
+				.concat(signatureTypes(decl.methods))));
+			sameEntry(wireId, FACT, 0);
+			facts.setDependencies(wireId, shapesOf([decl.underlying]));
+		}
+		for (decl in after.classes)
+			classPrints(decl);
+		for (fn in after.functions)
+			functionPrints(fn);
 	}
 
 	/**
-	 * `compare` for the declarations of types. A name one side declares and the other does not may be of another kind now (an
-	 * interface made a class), which the declarations that name it go through (`DeclarationFacts.kindChanged`).
+	 * The shape and members of a declaration other than a class or an enum, which change together: the digest fed last, moving
+	 * the kinds `kinds`; and what they go through.
 	 */
-	function compareTypes<T>(before:Array<T>, after:Array<T>, name:T->String, each:(Null<T>, Null<T>) -> Void):Void
-		compare(before, after, name, (left, right) -> {
-			if (left == null || right == null)
-				facts.kindChanged(facts.id(FactAspect.Shape, name(either(left, right))));
-			each(left, right);
-		});
-
-	function shape<T>(left:Null<T>, right:Null<T>, kind:String, same:(T, T) -> Bool, name:T->String,
-			types:T->Array<AstType>):Void {
-		var changed = left == null || right == null || !same(left, right);
-		shapeChanged(name(either(left, right)), kind, changed, right == null ? null : shapesOf(types(right)));
-	}
-
-	/** Moves the shape (and members) of non-class declaration `name` when `changed`, and names what they go through. */
-	function shapeChanged(name:String, kind:String, changed:Bool, through:Null<Array<Int>>):Void {
+	function shapeEntries(name:String, kinds:Int, through:Null<Array<Int>>):Void {
 		var shapeId = facts.id(FactAspect.Shape, name), membersId = facts.id(FactAspect.Members, name);
-		if (changed) {
-			changedDeclaration(shapeId);
-			changedDeclaration(membersId);
-			changedKinds.set(kind, true);
-		}
+		entry(shapeId, FACT, kinds | ((kinds & ~ENUM_ABSTRACTS) << DECLARATION_SHIFT));
+		sameEntry(membersId, FACT, 0);
 		facts.setDependencies(shapeId, through);
 		facts.setDependencies(membersId, through);
 	}
 
 	/**
 	 * An enum's shape (its type parameters, metadata and conformances), its members (its constructors, and its methods with their
-	 * lines) and each constructor alone: its index and parameters.
+	 * lines) and each constructor alone: its index and parameters, and the shape.
 	 */
-	function enumFacts(left:Null<AstEnum>, right:Null<AstEnum>):Void {
-		var name = either(left, right).name,
+	function enumPrints(decl:AstEnum):Void {
+		var name = decl.name,
 			shapeId = facts.id(FactAspect.Shape, name),
-			membersId = facts.id(FactAspect.Members, name);
-		var sameShape = left != null && right != null
-			&& CanonicalComparison.enums(left, right, PositionsCount.Ignored, ENUM_SHAPE_PARTS);
-		var sameMembers = sameShape && left != null && right != null
-			&& CanonicalComparison.enums(left, right, PositionsCount.Lines);
-		if (left == null || right == null
-			|| !CanonicalComparison.enums(left, right, PositionsCount.Ignored, ["methods"]))
-			changedDeclaration(facts.id(FactAspect.WireShape, name));
-		if (!sameShape)
-			changedDeclaration(shapeId);
-		if (!sameMembers) {
-			changedDeclaration(membersId);
-			changedKinds.set(DeclarationFacts.KIND_ENUMS, true);
-		}
-		var through = right == null
-			? null : shapesOf([for (enumCase in right.cases) for (parameter in enumCase.params) parameter.type]);
+			membersId = facts.id(FactAspect.Members, name),
+			wireId = facts.id(FactAspect.WireShape, name);
+		canonical.enumDeclaration(decl, PositionsCount.Ignored, ENUM_SHAPE_PARTS);
+		entry(shapeId, FACT, ENUMS << DECLARATION_SHIFT);
+		var shape = new MemberSums();
+		shape.add(digest);
+		canonical.enumDeclaration(decl, PositionsCount.Lines);
+		entry(membersId, FACT, ENUMS);
+		canonical.enumDeclaration(decl, PositionsCount.Ignored, ENUM_WIRE_PARTS);
+		entry(wireId, FACT, 0);
+		var through = shapesOf([for (enumCase in decl.cases) for (parameter in enumCase.params) parameter.type]);
 		facts.setDependencies(shapeId, null);
 		facts.setDependencies(membersId, through);
-		facts.setDependencies(facts.id(FactAspect.WireShape, name), through);
-		var previous:Map<String, {index:Int, enumCase:AstEnumCase}> = [];
-		if (left != null)
-			for (index in 0...left.cases.length)
-				previous.set(left.cases[index].name, {index: index, enumCase: left.cases[index]});
-		if (right != null)
-			for (index in 0...right.cases.length) {
-				var enumCase = right.cases[index],
-					before = previous.get(enumCase.name),
-					id = facts.id(FactAspect.Case, name + "." + enumCase.name);
-				previous.remove(enumCase.name);
-				if (before == null || before.index != index || !sameShape
-					|| !CanonicalComparison.enumCases(before.enumCase, enumCase, PositionsCount.Ignored))
-					changedDeclaration(id);
-				facts.setDependencies(id, shapesOf([for (parameter in enumCase.params) parameter.type]));
-			}
-		for (caseName in previous.keys())
-			changedDeclaration(facts.id(FactAspect.Case, name + "." + caseName));
+		facts.setDependencies(wireId, through);
+		for (index in 0...decl.cases.length) {
+			var enumCase = decl.cases[index], id = facts.id(FactAspect.Case, name + "." + enumCase.name);
+			shape.feed(digest);
+			digest.int(index);
+			canonical.enumCase(enumCase, PositionsCount.Ignored);
+			entry(id, FACT, 0);
+			facts.setDependencies(id, shapesOf([for (parameter in enumCase.params) parameter.type]));
+		}
 		// An enum's methods are functions of their own, by their qualified names, which the module's functions list leaves out.
-		compare(left == null
-			|| left.methods == null ? [] : [for (method in left.methods) compiler.syntax.AstFunctions.withName(method,
-			name + "." + method.name)],
-			right == null
-			|| right.methods == null ? [] : [for (method in right.methods) compiler.syntax.AstFunctions.withName(method,
-			name + "." + method.name)],
-			fn -> fn.name, (left, right) -> functionFacts(left, right));
+		if (decl.methods != null)
+			for (method in decl.methods)
+				functionPrints(compiler.syntax.AstFunctions.withName(method, name + "." + method.name));
 	}
 
-	/** What an enum's shape leaves out: its constructors and methods. */
-	static final ENUM_SHAPE_PARTS = ["cases", "methods"];
-
-	function classFacts(left:Null<AstClass>, right:Null<AstClass>):Void {
-		var name = either(left, right).name,
+	function classPrints(decl:AstClass):Void {
+		var name = decl.name,
 			shapeId = facts.id(FactAspect.Shape, name),
-			membersId = facts.id(FactAspect.Members, name);
-		var sameShape = left != null && right != null
-			&& CanonicalComparison.classes(left, right, PositionsCount.Ignored, CLASS_SHAPE_PARTS)
-			&& (!isValueClass(right)
-			|| CanonicalComparison.fieldList(left.fields, right.fields, PositionsCount.Ignored, MEMBER_PARTS));
-		if (!sameShape) {
-			changedDeclaration(shapeId);
-			changedKinds.set(DeclarationFacts.KIND_CLASSES, true);
-		}
+			membersId = facts.id(FactAspect.Members, name),
+			wireId = facts.id(FactAspect.WireShape, name);
+		canonical.classDeclaration(decl, PositionsCount.Ignored, CLASS_SHAPE_PARTS);
+		if (isValueClass(decl))
+			canonical.fields(decl.fields, PositionsCount.Ignored, MEMBER_PARTS);
+		entry(shapeId, FACT, CLASSES | (CLASSES << DECLARATION_SHIFT));
+		var shape = new MemberSums();
+		shape.add(digest);
 		// JSON writes named record fields in declaration order, and decoders can use their initializers.
-		var wireId = facts.id(FactAspect.WireShape, name);
-		var wireFields = right == null ? [] : [for (field in right.fields) if (!field.isStatic) field];
-		if (left == null || right == null
-			|| !CanonicalComparison.fieldList([for (field in left.fields) if (!field.isStatic) field],
-			wireFields, PositionsCount.Ignored))
-			changedDeclaration(wireId);
+		var wireFields = [for (field in decl.fields) if (!field.isStatic) field];
+		canonical.fields(wireFields, PositionsCount.Ignored);
+		entry(wireId, FACT, 0);
 		facts.setDependencies(wireId, shapesOf([for (field in wireFields) if (field.type != null) field.type]));
-		var sameMembers = false;
-		if (sameShape && left != null && right != null) {
-			// Members are found by name, so their order is no part of them (a value type's field order is part of its shape).
-			sameMembers = sameByName(left.fields, right.fields, field -> field.name,
-				(previous, current) -> CanonicalComparison.fieldList([previous], [current], PositionsCount.Ignored,
-				MEMBER_PARTS))
-				&& sameByName(left.methods, right.methods, method -> method.name, sameMethodKind);
-		}
-		if (!sameMembers) {
-			changedDeclaration(membersId);
-			if (accessors(left) != accessors(right))
-				changedKinds.set(DeclarationFacts.KIND_ACCESSORS, true);
-			if (overrides(left) != overrides(right))
-				changedKinds.set(DeclarationFacts.KIND_OVERRIDES, true);
-		}
-		var fields:Map<String, AstField> = left == null ? [] : [for (field in left.fields) field.name => field];
-		if (right != null) {
-			var named = right.interfaces.concat([for (field in right.fields) if (field.type != null) field.type]);
-			if (right.base != null)
-				named.push(right.base);
-			facts.setDependencies(shapeId,
-				shapesOf(isValueClass(right) ? named : right.base == null ? [] : [right.base]));
-			facts.setDependencies(membersId, shapesOf(named));
-			for (field in right.fields) {
-				var previous = fields.get(field.name);
-				fields.remove(field.name);
-				initializer(name + "." + field.name, previous == null ? null : previous.initializer, field.initializer,
-					previous == null ? null : previous.span, field.span);
+		// Members are found by name, so their order is no part of them (a value type's field order is part of its shape).
+		var fields = new MemberSums(),
+			methods = new MemberSums(),
+			accessors = new MemberSums(),
+			overrides = new MemberSums();
+		for (field in decl.fields) {
+			canonical.field(field, PositionsCount.Ignored, MEMBER_PARTS);
+			digest.finish();
+			fields.add(digest);
+			if (field.readAccess != null || field.writeAccess != null) {
+				digest.string(field.name);
+				digest.int(access(field.readAccess));
+				digest.int(access(field.writeAccess));
+				digest.finish();
+				accessors.add(digest);
 			}
 		}
-		for (field in fields)
-			initializer(name + "." + field.name, field.initializer, null, field.span, null);
-	}
-
-	/** A class's fields with accessors, with their accesses, in declaration order; empty for none or no class. */
-	static function accessors(decl:Null<AstClass>):String {
-		if (decl == null)
-			return "";
-		var text = new StringBuf();
-		for (field in decl.fields)
-			if (field.readAccess != null || field.writeAccess != null)
-				text.add(field.name + ":" + Std.string(field.readAccess) + "," + Std.string(field.writeAccess) + ";");
-		return text.toString();
-	}
-
-	/** A class's override methods by name, in declaration order; empty for none or no class. */
-	static function overrides(decl:Null<AstClass>):String {
-		if (decl == null)
-			return "";
-		var text = new StringBuf();
-		for (method in decl.methods)
-			if (method.isOverride == true)
-				text.add(method.name + ";");
-		return text.toString();
-	}
-
-	function initializer(key:String, left:Null<AstExpression>, right:Null<AstExpression>,
-			leftSpan:Null<compiler.core.Source.SourceSpan>, rightSpan:Null<compiler.core.Source.SourceSpan>):Void {
-		if (left == null && right == null)
-			return;
-		var id = facts.id(FactAspect.Initializer, key);
-		if (left == null || right == null || !sameCode(leftSpan, rightSpan, false)
-			&& !CanonicalComparison.expression(left, right, PositionsCount.Lines))
-			changedDeclaration(id);
-	}
-
-	function functionFacts(left:Null<AstFunction>, right:Null<AstFunction>):Void {
-		var name = either(left, right).name,
-			signatureId = facts.id(FactAspect.Signature, name),
-			bodyId = facts.id(FactAspect.Body, name);
-		var sameSignature = left != null && right != null
-			&& CanonicalComparison.functions(left, right, PositionsCount.Ignored, SIGNATURE_PARTS)
-			&& CanonicalComparison.expressions([for (argument in left.arguments) argument.defaultValue],
-			[for (argument in right.arguments) argument.defaultValue], PositionsCount.Lines);
-		if (!sameSignature) {
-			changedDeclaration(signatureId);
-			changedKinds.set(KIND_FUNCTIONS, true);
+		for (method in decl.methods) {
+			digest.string(method.name);
+			methodKind(method);
+			digest.finish();
+			methods.add(digest);
+			if (method.isOverride == true) {
+				digest.string(method.name);
+				digest.finish();
+				overrides.add(digest);
+			}
 		}
+		shape.feed(digest);
+		fields.feed(digest);
+		methods.feed(digest);
+		entry(membersId, FACT, 0);
+		if (accessors.count > 0) {
+			accessors.feed(digest);
+			entry(membersId, FIRST_KINDS, ACCESSORS);
+		}
+		if (overrides.count > 0) {
+			overrides.feed(digest);
+			entry(membersId, SECOND_KINDS, OVERRIDES);
+		}
+		var named = decl.interfaces.concat([for (field in decl.fields) if (field.type != null) field.type]);
+		if (decl.base != null)
+			named.push(decl.base);
+		facts.setDependencies(shapeId, shapesOf(isValueClass(decl) ? named : decl.base == null ? [] : [decl.base]));
+		facts.setDependencies(membersId, shapesOf(named));
+		for (field in decl.fields) {
+			var initializer = field.initializer;
+			if (initializer != null)
+				printOrWalk(facts.id(FactAspect.Initializer, name + "." + field.name), field.span, false,
+					() -> canonical.expression(initializer, PositionsCount.Lines));
+		}
+	}
+
+	static function access(access:Null<AstFieldAccess>):Int
+		return switch access {
+			case null: 0;
+			case DefaultAccess: 1;
+			case NullAccess: 2;
+			case NeverAccess: 3;
+			case GetAccess: 4;
+			case SetAccess: 5;
+			case DynamicAccess: 6;
+		};
+
+	/**
+	 * A method of a class as a member: its kind. Its signature is a fact of its own (`FactAspect.Signature`), so a reader that
+	 * names one method does not depend on the others.
+	 */
+	function methodKind(method:AstFunction):Void {
+		digest.bool(method.isStatic);
+		digest.int(cast method.visibility);
+		digest.int(flag(method.isOverride));
+		digest.int(flag(method.isDynamic));
+		digest.int(flag(method.isExtern));
+		digest.int(flag(method.isAbstract));
+	}
+
+	static inline function flag(value:Null<Bool>):Int
+		return value == null ? 2 : value ? 1 : 0;
+
+	function functionPrints(fn:AstFunction):Void {
+		var name = fn.name,
+			signatureId = facts.id(FactAspect.Signature, name);
+		canonical.functionDeclaration(fn, PositionsCount.Ignored, SIGNATURE_PARTS);
+		canonical.expressions([for (argument in fn.arguments) argument.defaultValue], PositionsCount.Lines);
+		entry(signatureId, FACT, FUNCTIONS);
 		// A function named as a setter, added or removed, is a setter some type may have (`DeclarationFacts.KIND_ACCESSORS`).
-		if ((left == null || right == null) && StringTools.startsWith(name.substr(name.lastIndexOf(".") + 1), "set_"))
-			changedKinds.set(DeclarationFacts.KIND_ACCESSORS, true);
-		if (right != null)
-			facts.setDependencies(signatureId, shapesOf(signatureTypes([right])));
-		var generic = right != null && right.typeParameters != null && right.typeParameters.length > 0;
-		if (left == null || right == null || !sameCode(left.span, right.span, generic)
-			&& !CanonicalComparison.statements(left.body.statements, right.body.statements,
-			generic ? PositionsCount.Offsets : PositionsCount.Lines))
-			facts.changed(bodyId);
+		if (StringTools.startsWith(name.substr(name.lastIndexOf(".") + 1), "set_"))
+			record(signatureId, FIRST_KINDS, ACCESSORS, 0, 0, 0, 0);
+		facts.setDependencies(signatureId, shapesOf(signatureTypes([fn])));
+		body(facts.id(FactAspect.Body, name), fn);
 	}
 
-	/** The kind of every function, read by code that searches the signature table. */
-	public static inline final KIND_FUNCTIONS = "functions";
-
-	/**
-	 * Whether two spans of source hold the same text at the same line (and offset, for `generic`), in a scope that resolves
-	 * every name as before: then their canonical forms are the same, without walking them.
-	 */
-	function sameCode(left:Null<compiler.core.Source.SourceSpan>, right:Null<compiler.core.Source.SourceSpan>,
-			generic:Bool):Bool {
-		if (!sameScope || left == null || right == null || left.file.path != right.file.path
-			|| left.end - left.start != right.end - right.start)
-			return false;
-		if (generic && left.start != right.start)
-			return false;
-		if (left.file.text.length == 0 || right.file.text.length == 0)
-			return false;
-		if (left.file.lineAt(left.start) != right.file.lineAt(right.start))
-			return false;
-		return left.file.slice(left.start, left.end) == right.file.slice(right.start, right.end);
+	function body(id:Int, fn:AstFunction):Void {
+		var generic = fn.typeParameters != null && fn.typeParameters.length > 0;
+		printOrWalk(id, fn.span, generic,
+			() -> canonical.statements(fn.body.statements, generic ? PositionsCount.Offsets : PositionsCount.Lines));
 	}
 
 	/**
-	 * Whether two methods of a class are the same member: its name and kind. Their signatures are facts of their own
-	 * (`FactAspect.Signature`), so a reader that names one method does not depend on the others.
+	 * Records the print of a body or an initializer, fact `id`: the one it had when its text is as it was at the same line (and
+	 * offset, for `generic`) in the same scope, since its canonical form is then the same, and otherwise the digest of the form
+	 * `walk` feeds. Records the text's own print too, for the next build.
 	 */
-	static function sameMethodKind(left:AstFunction, right:AstFunction):Bool
-		return left.isStatic == right.isStatic && left.visibility == right.visibility
-			&& left.isOverride == right.isOverride
-			&& left.isDynamic == right.isDynamic && left.isExtern == right.isExtern
-			&& left.isAbstract == right.isAbstract;
-
-	/** Whether `left` and `right` hold the same members by name, each the same by `same`, in whatever order. */
-	static function sameByName<T>(left:Array<T>, right:Array<T>, name:T->String, same:(T, T) -> Bool):Bool {
-		if (left.length != right.length)
-			return false;
-		var previous:Map<String, T> = [for (member in left) name(member) => member];
-		for (member in right) {
-			var before = previous.get(name(member));
-			if (before == null || !same(before, member))
-				return false;
+	function printOrWalk(id:Int, span:compiler.core.Source.SourceSpan, generic:Bool, walk:() -> Void):Void {
+		var file = span.file;
+		if (file.text.length > 0) {
+			digest.string(file.path);
+			digest.int(file.lineAt(span.start));
+			digest.int(generic ? span.start : -1);
+			digest.substring(file.text, span.start, span.end);
+			entry(id, TEXT, 0);
+			var text = sameScope ? before.find(id * 4 + TEXT) : -1,
+				kept = text >= 0 ? before.find(id * 4 + FACT) : -1;
+			if (kept >= 0 && before.sameLanes(text, lanes, lanes.length - 4)) {
+				var at = kept * 4;
+				record(id, FACT, 0, before.lanes[at], before.lanes[at + 1], before.lanes[at + 2], before.lanes[at + 3]);
+				return;
+			}
 		}
-		return true;
-	}
-
-	/** The declaration a comparison is of: the current one, or the one removed. */
-	static function either<T>(left:Null<T>, right:Null<T>):T {
-		if (right != null)
-			return right;
-		if (left != null)
-			return left;
-		throw new compiler.core.InternalError("A declaration comparison is of no declaration");
+		walk();
+		entry(id, FACT, 0);
 	}
 
 	static function isValueClass(decl:AstClass):Bool {
@@ -454,5 +555,31 @@ class DeclarationPrints {
 		for (type in types)
 			walk(type);
 		return found.length == 0 ? null : found;
+	}
+}
+
+/** Digests added lane by lane, so that the order they come in is no part of the sum: members found by name. */
+private class MemberSums {
+	public var count(default, null) = 0;
+
+	var first = 0;
+	var second = 0;
+	var third = 0;
+	var fourth = 0;
+
+	public function new() {}
+
+	/** Adds the digest `digest` last finished. */
+	public function add(digest:WideDigest):Void {
+		count++;
+		first += digest.first;
+		second += digest.second;
+		third += digest.third;
+		fourth += digest.fourth;
+	}
+
+	public function feed(digest:WideDigest):Void {
+		digest.int(count);
+		digest.digest(first, second, third, fourth);
 	}
 }

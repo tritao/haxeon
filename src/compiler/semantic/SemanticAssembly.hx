@@ -270,8 +270,7 @@ class SemanticAssembly {
 			}
 			// The facts of the module's declarations are moved by what changed since they were last made (`DeclarationPrints`), or,
 			// for a module entering the program, as declared anew.
-			var before = state.canonicalRevision > 0 && (arriving == null || !arriving.exists(name))
-				? canonicalContribution(state) : null,
+			var before = arriving == null || !arriving.exists(name) ? state.declarationPrints : null,
 				scope = scopeKey(ast),
 				sameScope = state.canonicalScope == scope && state.canonicalAliasRevision == aliasRevision;
 			var importedTypes = followOtherNames(context.moduleAnalyzer.importAliases(ast.imports),
@@ -547,7 +546,9 @@ class SemanticAssembly {
 			var generated = generatedByModule.get(name);
 			state.canonicalGeneratedFunctions = generated == null
 				? [] : [for (functionName in generated.keys()) functionName];
-			if (DeclarationPrints.update(facts, before, canonicalContribution(state), sameScope) && before != null)
+			var update = DeclarationPrints.update(facts, before, canonicalContribution(state), sameScope);
+			state.declarationPrints = update.prints;
+			if (update.changed && before != null)
 				reachMayDrop = true;
 			state.canonicalScope = scope;
 			// A unit that copied syntax from this module's file (a default argument) names the file's text.
@@ -1026,13 +1027,13 @@ class SemanticAssembly {
 			if (now.exists(name))
 				continue;
 			var state = session.modules.get(name) ?? removed.get(name);
-			if (state != null && state.canonicalRevision > 0)
-				DeclarationPrints.update(facts, canonicalContribution(state), none, false);
+			if (state != null && state.declarationPrints != null)
+				DeclarationPrints.update(facts, state.declarationPrints, none, false);
 		}
 		return [for (name in current.moduleOrder) if (!before.exists(name)) name => true];
 	}
 
-	/** A module's canonical declarations as its state holds them, which `DeclarationPrints` compares. */
+	/** A module's canonical declarations as its state holds them, which `DeclarationPrints` prints. */
 	static function canonicalContribution(state:ModuleState):DeclarationPrints.CanonicalContribution
 		return {
 			aliases: state.canonicalAliases,
