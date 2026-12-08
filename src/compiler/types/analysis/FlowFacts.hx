@@ -312,6 +312,11 @@ class FlowFacts {
 	}
 
 	public function invalidateNamespace(prefix:String):Void {
+		// With no expression fact along the chain there is nothing under an expression prefix to forget: not here, not in the
+		// branch a merge replays this into, nor at an exceptional exit, whose branches extend part of this chain. Most calls
+		// are such, and recording them made a branch's tables for nothing.
+		if (StringTools.startsWith(prefix, EXPRESSION_PREFIX) && !mayResolveExpressions())
+			return;
 		if (invalidationSink != null)
 			invalidationSink.invalidateNamespace(prefix);
 		var facts = own();
