@@ -252,7 +252,6 @@ class SessionState {
 			state.typedFunctions = [];
 			state.typedBodies = [];
 			state.bodyReferences = [];
-			state.typedReaches = [];
 			state.madeObjects = null;
 			state.functionEdges = null;
 		}

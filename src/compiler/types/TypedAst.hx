@@ -638,6 +638,43 @@ typedef TypedFunction = {
 
 	/** Warnings from typing the body, kept with it so a body an incremental compile reuses keeps them. */
 	final ?warnings:Array<compiler.core.Diagnostic>;
+
+	/**
+	 * What the body reached, once a build let go of the body (`FrontendCompilation.releaseTypedBodies`): set, the function is a unit whose IR is
+	 * the database's (`ir-generation`, by its name), and the sweep of unreached bodies follows these in place of the body.
+	 */
+	var ?releasedReaches:TypedReaches;
+}
+
+/**
+ * What a typed function's body reaches (`ReachedBodies.reachesOf`): the names it notes, then the classes it creates, kept on the
+ * function once its body is let go (`TypedFunction.releasedReaches`).
+ */
+class TypedReaches {
+	final values:Array<String>;
+	final createdStart:Int;
+
+	function new(values:Array<String>, createdStart:Int) {
+		this.values = values;
+		this.createdStart = createdStart;
+	}
+
+	public static function of(statements:Array<TypedStatement>):TypedReaches {
+		var noted:Map<String, Bool> = [], created:Map<String, Bool> = [];
+		compiler.types.typing.ProgramTyper.ReachedBodies.reachesOf(statements, name -> noted.set(name, true),
+			name -> created.set(name, true));
+		var values = [for (name in noted.keys()) name], createdStart = values.length;
+		for (name in created.keys())
+			values.push(name);
+		return new TypedReaches(values, createdStart);
+	}
+
+	public function follow(note:String->Void, create:String->Void):Void {
+		for (index in 0...createdStart)
+			note(values[index]);
+		for (index in createdStart...values.length)
+			create(values[index]);
+	}
 }
 
 /** Class field after annotation inference and initializer type checking. */

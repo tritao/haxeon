@@ -203,10 +203,7 @@ private class FrontendBuild {
 	public var retyped:Array<String>;
 	public var regenerated:Array<String>;
 
-	/**
-	 * The functions of package code (`ModuleState.packageCode`) this build lowered to IR, whose typed bodies it lets go once its IR
-	 * is assembled (`releaseTypedBodies`).
-	 */
+	/** The functions this build lowered to IR, whose typed bodies it lets go once its IR is assembled (`releaseTypedBodies`). */
 	public final releasedBodies:Array<compiler.types.TypedAst.TypedFunction> = [];
 
 	public var currentSpecializedOwners:Map<String, Bool>;
@@ -478,14 +475,29 @@ class FrontendCompilation {
 	}
 
 	/**
-	 * Lets go of the typed bodies of the package code this build lowered (`FrontendBuild.releasedBodies`), in place: nothing reads a
-	 * typed body once its function has IR, which a build keeps until the function is typed again, and typing it again (an edit
-	 * of its file, or a read that changed) makes a new body. The helpers are kept, as a build can take one as it is
-	 * (`TypingSession.keptHelper`) into the program it walks. A build that is not taken leaves the functions it typed unreachable.
+	 * The IR of `fn`, whose body a build let go (`releaseTypedBodies`): the IR the database holds under its name, which that build
+	 * made from the body. A helper a build takes as it is from the last build is published so, wherever it is published.
+	 */
+	static function releasedIr(generation:compiler.query.ComputedQueryKind<IrFunction>,
+			fn:compiler.types.TypedAst.TypedFunction):IrFunction {
+		var kept = generation.kept(IrSymbol.of(fn.name).id);
+		if (kept == null)
+			throw new InternalError('the released function ${fn.name} has no IR in the session');
+		return kept;
+	}
+
+	/**
+	 * Lets go of the typed bodies of the functions this build lowered (`FrontendBuild.releasedBodies`), in place, keeping what each
+	 * body reached (`TypedFunction.releasedReaches`): nothing reads a typed body once its function has IR, which a build keeps
+	 * until the function is typed again, and typing it again (an edit of its file, or a read that changed) makes a new body. A
+	 * helper a later build takes as it is (`TypingSession.keptHelper`) is published with the IR the database holds for it, not
+	 * generated again. A build that is not taken leaves the functions it typed unreachable.
 	 */
 	static function releaseTypedBodies(build:FrontendBuild):Void
-		for (fn in build.releasedBodies)
+		for (fn in build.releasedBodies) {
+			fn.releasedReaches = compiler.types.TypedAst.TypedReaches.of(fn.statements);
 			fn.statements.truncate(0);
+		}
 
 	/** Releases metadata argument expressions held on typed declarations, in its own frame so `throughTables` keeps no local to `typed`. */
 	static function releaseTypedMetadata(typed:Null<TypedProgram>):Void {
@@ -1754,13 +1766,11 @@ class FrontendCompilation {
 				// Typed to the very function the module holds (a helper kept as the last build made it): its IR is the one it has.
 				if (held == fn && previous != null)
 					continue;
-				var ir = generator.generateFunction(fn),
+				var ir = fn.releasedReaches == null ? generator.generateFunction(fn) : releasedIr(generation, fn),
 					key = ir.symbol.id,
 					kept = generation.kept(key);
-				if (releasesBodies && fn.originKind != compiler.types.TypedAst.FunctionOriginKind.Helper) {
+				if (releasesBodies && fn.releasedReaches == null)
 					build.releasedBodies.push(fn);
-					state.typedReaches.set(fn.name, compiler.types.typing.ProgramTyper.TypedReaches.from(fn));
-				}
 				// A helper is owned by the module of the code that asked for it first, which another build can ask from elsewhere:
 				// the IR it had is the database's, under its name.
 				if (previous == null && generated)
@@ -2367,8 +2377,8 @@ class FrontendCompilation {
 			var physicalOwner = fn.physicalOwner;
 			if (physicalOwner != null)
 				live(physicalOwner);
-			var released = holder.typedReaches.get(name);
-			if (released != null && released.of == fn)
+			var released = fn.releasedReaches;
+			if (released != null)
 				released.follow(live, create);
 			else
 				compiler.types.typing.ProgramTyper.ReachedBodies.reachesOf(fn.statements, live, create);
@@ -3483,7 +3493,6 @@ class FrontendCompilation {
 			state.unindexedBodies.remove(cached);
 			state.typedSourceRevisions.remove(cached);
 			state.bodyReferences.remove(cached);
-			state.typedReaches.remove(cached);
 			var facts = session.declarationFacts,
 				unit = facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, cached),
 				record = facts.unitRecord(unit);

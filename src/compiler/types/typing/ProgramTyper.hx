@@ -3372,39 +3372,3 @@ class ReachedBodies {
 		return result;
 	}
 }
-
-/**
- * What a typed function reaches (`ReachedBodies.reachesOf`), kept with its module (`ModuleState.typedReaches`) once a build lets
- * go of its typed body: the sweep of bodies the program no longer reaches follows these for a function whose body is gone.
- */
-class TypedReaches {
-	/** The function these are of: a function typed again is a new one, whose own body is read. */
-	public final of:TypedFunction;
-
-	/** The names it notes, then the classes it creates. */
-	final values:Array<String>;
-
-	final createdStart:Int;
-
-	function new(of:TypedFunction, values:Array<String>, createdStart:Int) {
-		this.of = of;
-		this.values = values;
-		this.createdStart = createdStart;
-	}
-
-	public static function from(fn:TypedFunction):TypedReaches {
-		var noted:Map<String, Bool> = [], created:Map<String, Bool> = [];
-		ReachedBodies.reachesOf(fn.statements, name -> noted.set(name, true), name -> created.set(name, true));
-		var values = [for (name in noted.keys()) name], createdStart = values.length;
-		for (name in created.keys())
-			values.push(name);
-		return new TypedReaches(fn, values, createdStart);
-	}
-
-	public function follow(note:String->Void, create:String->Void):Void {
-		for (index in 0...createdStart)
-			note(values[index]);
-		for (index in createdStart...values.length)
-			create(values[index]);
-	}
-}

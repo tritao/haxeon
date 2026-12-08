@@ -134,8 +134,6 @@ class ModuleState {
 	 */
 	public var bodyReferences:Map<String, compiler.semantic.ScannedDependencies.StoredReferences> = [];
 
-	/** What each function whose typed body a build let go reaches, for a build to follow without the body (`TypedReaches`). */
-	public var typedReaches:Map<String, compiler.types.typing.ProgramTyper.TypedReaches> = [];
 
 	/** The key path literals each typed function uses; a literal's helpers stay only while one is used. */
 	public var keyPathUses:Map<String, Map<String, Bool>> = [];
@@ -310,7 +308,6 @@ class ModuleState {
 		result.typedSourceRevisions = copyMap(typedSourceRevisions);
 		result.typedBodies = copyMap(typedBodies);
 		result.bodyReferences = copyMap(bodyReferences);
-		result.typedReaches = copyMap(typedReaches);
 		result.keyPathUses = copyNestedMap(keyPathUses);
 		result.structures = structures == null ? null : structures.copy();
 		result.pendingIrFunctions = copyMap(pendingIrFunctions);
