@@ -59,10 +59,18 @@ if ! cmp -s "$work/cold.hl" "$work/restart.hl"; then
 	echo "FAIL: the restarted build wrote other bytes than the cold build" >&2
 	exit 1
 fi
+# What the restart still does again, reported until the slices that store it make each 0 (ADR 0025, F3-F6): the modules it
+# parses, and the stored bodies it decodes.
+parsed=$(grep -o 'modules parsed: [0-9]*' "$work/restart.log" | grep -o '[0-9]*$' || true)
+decoded=$(grep -o 'stored bodies decoded: [0-9]* of [0-9]*' "$work/restart.log" | sed 's/stored bodies decoded: //' || true)
+if [[ -z $parsed || -z $decoded ]]; then
+	echo "FAIL: the restarted build did not report the modules it parsed and the stored bodies it decoded" >&2
+	exit 1
+fi
 # The store keeps the last build's result (`BuildResults`): the same build again is answered by it and writes nothing.
 build restart --check-reuse
 if ! grep -q 'reused: stored result' "$work/restart.log" || ! cmp -s "$work/cold.hl" "$work/restart.hl"; then
 	echo "FAIL: the same build after the restart was not answered by the stored result, or changed the output" >&2
 	exit 1
 fi
-echo "PASS: a restart from the query store moves no fact, types no function, makes nothing in the IR stages and writes the cold build's bytes, and the same build again is answered by the store ($((SECONDS - started)) s)"
+echo "PASS: a restart from the query store moves no fact, types no function, makes nothing in the IR stages and writes the cold build's bytes, and the same build again is answered by the store; it parsed $parsed modules and decoded $decoded stored bodies ($((SECONDS - started)) s)"

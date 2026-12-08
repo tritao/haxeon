@@ -47,6 +47,7 @@ class CompilationPipeline {
 			rollbackModules:Map<String, ModuleState>,
 			transactionStartedAt:Float, snapshotDoneAt:Float, frontendStartedAt:Float, ?indexSemantics = true,
 			?publicationBaseline:compiler.compilation.CompilerPublication.PublishedBaseline):CompileResult {
+		var parsedBefore = context.modulesParsed;
 		var frontend = FrontendCompilation.run(context, entryModule, token, rollbackModules, frontendStartedAt, true,
 			indexSemantics);
 		var modules = context.state.modules;
@@ -208,6 +209,7 @@ class CompilationPipeline {
 				retypedFunctions: retyped.length,
 				invalidatedArtifacts: frontend.invalidations.length,
 				factsMoved: context.state.declarationFacts.movedInBuild,
+				modulesParsed: context.modulesParsed - parsedBefore,
 				invalidationReasons: invalidationReasonCount,
 				regeneratedFunctions: regenerated.length,
 				changedFunctions: backend.changedFunctions.length,

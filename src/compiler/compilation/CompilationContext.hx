@@ -90,6 +90,9 @@ class CompilationContext {
 	public var parseBytes = 0.0;
 	public var parseCount = 0.0;
 
+	/** How many modules were parsed so far: a restarted build that changed nothing parses none, once outlines are stored. */
+	public var modulesParsed = 0;
+
 	final owner:Compiler;
 	final defines:Map<String, String>;
 	final buildSemanticModels:Bool;
@@ -134,6 +137,7 @@ class CompilationContext {
 		parseMs += Sys.time() * 1000.0 - startedAt;
 		parseBytes += after.bytes - before.bytes;
 		parseCount += after.count - before.count;
+		modulesParsed++;
 	}
 
 	public function identitySalt():String
