@@ -291,7 +291,7 @@ class InterfaceFieldAccessors {
 				}] : null
 			}],
 			result: type,
-			statements: statements,
+			body: new AstBody(statements),
 			span: span
 		};
 	}

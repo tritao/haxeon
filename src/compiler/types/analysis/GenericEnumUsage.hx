@@ -21,7 +21,7 @@ class GenericEnumUsage extends BindingWalker {
 	/** Whether a type `fn` declares or writes in its body is one `mentions` accepts. */
 	public function uses(fn:AstFunction):Bool {
 		found = false;
-		walkFunction(fn.arguments, fn.statements);
+		walkFunction(fn.arguments, fn.body.statements);
 		return found;
 	}
 

@@ -1193,7 +1193,7 @@ class CanonicalComparison {
 			return false;
 		if (!(astType(left.result, right.result)))
 			return false;
-		if (!skips("statements") && !(array(left.statements, right.statements, astStatement)))
+		if (!skips("statements") && !(array(left.body.statements, right.body.statements, astStatement)))
 			return false;
 		if (!(span(left.span, right.span)))
 			return false;

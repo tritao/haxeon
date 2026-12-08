@@ -105,7 +105,7 @@ class DeclarationPrints {
 					generic = rightMethod != null && rightMethod.typeParameters != null
 						&& rightMethod.typeParameters.length > 0;
 				if (leftMethod == null || rightMethod == null || !sameCode(leftMethod.span, rightMethod.span, generic)
-					&& !CanonicalComparison.statements(leftMethod.statements, rightMethod.statements,
+					&& !CanonicalComparison.statements(leftMethod.body.statements, rightMethod.body.statements,
 					generic ? PositionsCount.Offsets : PositionsCount.Lines))
 					facts.changed(facts.id(FactAspect.Body, name));
 			});
@@ -339,7 +339,7 @@ class DeclarationPrints {
 			facts.setDependencies(signatureId, shapesOf(signatureTypes([right])));
 		var generic = right != null && right.typeParameters != null && right.typeParameters.length > 0;
 		if (left == null || right == null || !sameCode(left.span, right.span, generic)
-			&& !CanonicalComparison.statements(left.statements, right.statements,
+			&& !CanonicalComparison.statements(left.body.statements, right.body.statements,
 			generic ? PositionsCount.Offsets : PositionsCount.Lines))
 			facts.changed(bodyId);
 	}

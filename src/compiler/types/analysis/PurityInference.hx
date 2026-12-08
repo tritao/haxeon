@@ -270,7 +270,7 @@ class PurityInference {
 				return null;
 			walker.declare(argument.name, PurityWalker.isNumericType(argument.type));
 		}
-		if (!walker.statements(fn.statements) || stores.indexed)
+		if (!walker.statements(fn.body.statements) || stores.indexed)
 			return null;
 		return {
 			dependencies: [for (key in walker.dependencies.keys()) key],
@@ -499,7 +499,7 @@ class PurityInference {
 				}),
 					PurityWalker.isStringArrayType(argument.type), PurityWalker.isMapType(argument.type));
 		}
-		if (!walker.statements(fn.statements))
+		if (!walker.statements(fn.body.statements))
 			return null;
 		var result = walker.dependencies;
 		// Which methods override this one: every class's base and override methods.
@@ -588,7 +588,7 @@ class PurityInference {
 			if (field.isStatic && !field.isInline && field.initializer != null) return null;
 			if (field.initializer != null && !walker.value(field.initializer)) return null;
 		}
-		return fn == null || walker.statements(fn.statements) ? walker.dependencies : null;
+		return fn == null || walker.statements(fn.body.statements) ? walker.dependencies : null;
 	}
 
 	/** The known concrete class of a declared type, when it names a class this program declares -

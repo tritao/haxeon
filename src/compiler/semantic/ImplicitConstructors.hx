@@ -2,6 +2,7 @@ package compiler.semantic;
 
 import compiler.core.Maps;
 import compiler.syntax.Ast.AstArgument;
+import compiler.syntax.Ast.AstBody;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstField;
@@ -278,7 +279,7 @@ class ImplicitConstructors {
 			metadata: [{name: MEMBERWISE, arguments: [], span: declaration.span}],
 			arguments: arguments,
 			result: VoidType,
-			statements: statements,
+			body: new AstBody(statements),
 			span: declaration.span
 		};
 		return {
@@ -373,7 +374,7 @@ class ImplicitConstructors {
 			metadata: [],
 			arguments: arguments,
 			result: VoidType,
-			statements: statements,
+			body: new AstBody(statements),
 			span: span
 		};
 	}

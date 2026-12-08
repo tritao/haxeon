@@ -1,6 +1,7 @@
 package compiler.syntax;
 
 import compiler.core.DiagnosticCode;
+import compiler.syntax.Ast.AstBody;
 import compiler.syntax.Ast.AstTypeConstraint;
 import compiler.syntax.Ast.AstVisibility;
 import compiler.core.Diagnostic;
@@ -437,7 +438,7 @@ class Parser {
 				isStatic: false,
 				arguments: [],
 				result: InferredType,
-				statements: statements,
+				body: new AstBody(statements),
 				span: statementSpan(statements[0]).merge(statementEnd(statements))
 			});
 		}
@@ -1259,7 +1260,7 @@ class Parser {
 			typeConstraints: typeConstraints,
 			arguments: arguments,
 			result: result,
-			statements: statements,
+			body: new AstBody(statements),
 			span: start.merge(end)
 		};
 	}
@@ -1877,7 +1878,7 @@ class Parser {
 				typeConstraints: typeConstraints,
 				arguments: arguments,
 				result: result,
-				statements: statements,
+				body: new AstBody(statements),
 				isDefault: isDefault ? true : null,
 				span: methodStart.merge(end)
 			});

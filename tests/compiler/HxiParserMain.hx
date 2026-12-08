@@ -98,7 +98,7 @@ class HxiParserMain {
 			"function main():Int return -2147483648; function hexadecimal():Int return -0x80000000; function hexadecimalPositive():Int return 0x80000000; function hexadecimalAllBits():Int return 0xFFFFFFFF;");
 		var minimumIntProgram = new Parser(new Lexer(new SourceFile("MinimumInt.hx",
 			"function main():Int return 0x80000000;")).tokenize()).parseProgram();
-		switch minimumIntProgram.functions[0].statements[0] {
+		switch minimumIntProgram.functions[0].body.statements[0] {
 			case Return(IntegerLiteral(value, _), _):
 				expect(value == -2147483648, "hexadecimal high-bit literals should preserve their Int bit pattern");
 			case _:

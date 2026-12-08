@@ -31,7 +31,7 @@ class ReceiverMutationInference extends BindingWalker {
 		if (visiting.exists(fn.name)) return true;
 		visiting.set(fn.name, true);
 		var walker = new ReceiverMutationInference(shape, visiting);
-		walker.walkFunction(fn.arguments, fn.statements);
+		walker.walkFunction(fn.arguments, fn.body.statements);
 		visiting.remove(fn.name);
 		return !walker.mutates;
 	}

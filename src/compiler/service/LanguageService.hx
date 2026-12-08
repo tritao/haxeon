@@ -2558,7 +2558,7 @@ class LanguageService {
 			return;
 		for (argument in fn.arguments)
 			addMember(argument.name, "variable", argument.name + ":" + typeName(argument.type), prefix, result, 2);
-		for (statement in fn.statements)
+		for (statement in fn.body.statements)
 			switch statement {
 				case UninitializedDeclaration(name, type, span) if (span.start <= position):
 					addMember(name, "variable", name + ":" + typeName(type), prefix, result, 2);
@@ -2596,7 +2596,7 @@ class LanguageService {
 			if (argument.name == name)
 				return recoveredCompilerType(argument.type);
 		var found:Null<CompilerType> = null;
-		for (statement in fn.statements)
+		for (statement in fn.body.statements)
 			switch statement {
 				case UninitializedDeclaration(local, type, span) if (local == name && span.start <= position):
 					found = recoveredCompilerType(type);

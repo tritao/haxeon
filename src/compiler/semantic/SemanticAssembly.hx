@@ -341,7 +341,7 @@ class SemanticAssembly {
 					var qualified = canonicalAbstract.name + "." + method.name;
 					functions.push(AstFunctions.withName(method, qualified));
 					owners.set(qualified, name);
-					LambdaCollector.collect(method.statements, qualified, name, generatedByModule);
+					LambdaCollector.collect(method.body.statements, qualified, name, generatedByModule);
 				}
 			}
 			var canonicalFunctions:Array<AstFunction>;
@@ -371,7 +371,7 @@ class SemanticAssembly {
 				functions.push(canonical);
 				programFunctions.push(canonical);
 				owners.set(canonical.name, name);
-				LambdaCollector.collect(canonical.statements, canonical.name, name, generatedByModule);
+				LambdaCollector.collect(canonical.body.statements, canonical.name, name, generatedByModule);
 			}
 			for (classDecl in ast.classes) {
 				var className = ModuleCanonicalizer.typePath(name, ast.packageName, classDecl.name,
@@ -395,7 +395,7 @@ class SemanticAssembly {
 					functions.push(canonical);
 					classMethods.push(AstFunctions.withName(canonical, method.name));
 					owners.set(canonical.name, name);
-					LambdaCollector.collect(canonical.statements, canonical.name, name, generatedByModule);
+					LambdaCollector.collect(canonical.body.statements, canonical.name, name, generatedByModule);
 				}
 				var canonicalFields:Array<compiler.syntax.Ast.AstField> = [];
 				for (field in classDecl.fields) {

@@ -28,13 +28,13 @@ class ExternTyper {
 			?resultOverride:CompilerType,
 			allowStubBody:Bool = false):TypedNative {
 		// A function `@:hlNative` binds keeps its body, which is only checked (`AstFunctions.bindingNative`).
-		if (fn.statements.length != 0 && !compiler.syntax.AstFunctions.hasMetadata(fn, "hlNative")) {
+		if (fn.body.statements.length != 0 && !compiler.syntax.AstFunctions.hasMetadata(fn, "hlNative")) {
 			if (!allowStubBody)
 				fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN, 'Extern function "${fn.name}" cannot have a body',
 					fn.span);
 			// In a class whose `@:hlNative` names a library every static is a native, so its body never runs: it may only be
 			// the stub stock Haxe needs. Code there would be silently replaced by a native of the same name.
-			if (!isStubBody(fn.statements))
+			if (!isStubBody(fn.body.statements))
 				fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN,
 					'Function "${fn.name}" is a native of its class\'s @:hlNative library, so its body never runs; '
 					+ 'move it out of the class, or leave only a stub (`return null;`, another literal, or nothing)',

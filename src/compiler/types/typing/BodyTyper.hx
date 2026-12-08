@@ -327,11 +327,11 @@ class BodyTyper implements BodyTyping {
 		if (elaboration != null)
 			context.localTypeRepresentation = elaboration.type;
 		// The body's names, resolved once: the analyses below read them (docs/design/BODY_RESOLUTION.md).
-		var resolution = compiler.types.analysis.BodyResolution.of(fn.arguments, fn.statements);
+		var resolution = compiler.types.analysis.BodyResolution.of(fn.arguments, fn.body.statements);
 		context.resolution = resolution;
 		// Only a scoped binding can escape.
 		if (resolution.declaresScoped)
-			compiler.types.analysis.ScopedEscapeChecker.check(fn.arguments, fn.statements);
+			compiler.types.analysis.ScopedEscapeChecker.check(fn.arguments, fn.body.statements);
 		var lexicalStorage = compiler.types.analysis.StorageRequirements.ofBody(resolution, session.mayHoldValue,
 			session.mayBeKeyPath);
 		for (binding in lexicalStorage.closureWrites.keys())
@@ -396,7 +396,7 @@ class BodyTyper implements BodyTyping {
 		}
 		context.expectedReturnType = result;
 		var monomorphs = frame == null ? session.monomorphs.begin(session.closureConversion.mark()) : frame;
-		var typedStatements = typeStatements(fn.statements, scope, result);
+		var typedStatements = typeStatements(fn.body.statements, scope, result);
 		// Once per source function, on the body as typed (`ClosureEscapes`).
 		if (specializedName == null && closureParameters.length > 0)
 			ClosureEscapes.check(typedStatements, closureParameters, [], context.borrowedArguments, context.lambdaKeeps,
@@ -429,7 +429,7 @@ class BodyTyper implements BodyTyping {
 		}
 		var statements = inference == null ? settleMonomorphs(monomorphs, typedStatements) : typedStatements;
 		if (compiler.types.analysis.NoReturnDeclarations.has(fn)) {
-			if (compiler.types.analysis.AstScan.returns(fn.statements))
+			if (compiler.types.analysis.AstScan.returns(fn.body.statements))
 				fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function ${fn.name} is declared @:noReturn but returns',
 					fn.span);
 			if (!ControlFlow.alwaysExits(statements, (type, cases) -> this.exhaustiveSwitch(type, cases)))

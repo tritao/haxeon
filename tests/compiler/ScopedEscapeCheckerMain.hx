@@ -10,7 +10,7 @@ class ScopedEscapeCheckerMain {
 		var source = 'function main():Void { $body }';
 		var fn =
 			new Parser(new Lexer(new SourceFile("ScopedEscape.hx", source)).tokenize()).parseProgram().functions[0];
-		ScopedEscapeChecker.check(fn.arguments, fn.statements);
+		ScopedEscapeChecker.check(fn.arguments, fn.body.statements);
 	}
 	static function main():Void {
 		check('scoped var item = open(); consume(item); item.read(); { var item = 1; item++; }');

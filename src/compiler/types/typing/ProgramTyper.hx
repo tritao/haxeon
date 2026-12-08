@@ -2069,7 +2069,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	function checkNativeBoundBodies(program:compiler.syntax.Ast.AstProgram, selected:Null<Map<String, Bool>>):Void {
 		// Only an extern with a body is a candidate, so a member's key is made for those alone.
 		function boundNative(fn:AstFunction):Bool
-			return fn.isExtern == true && fn.statements.length > 0 && AstFunctions.hasMetadata(fn, "hlNative");
+			return fn.isExtern == true && fn.body.statements.length > 0 && AstFunctions.hasMetadata(fn, "hlNative");
 		function selectedKey(key:String):Bool
 			return selected == null || selected.exists(key);
 		for (fn in program.functions)
@@ -2952,7 +2952,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					'Built-in method "$name" is declared extern, but the compiler does not implement it', method.span);
 			return false;
 		}
-		if (method.statements.length != 0)
+		if (method.body.statements.length != 0)
 			BodyTyper.fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN,
 				'Intrinsic "$name" cannot have a body: the compiler expands each call', method.span);
 		return true;

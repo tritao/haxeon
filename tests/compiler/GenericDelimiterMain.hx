@@ -72,7 +72,7 @@ class GenericDelimiterMain {
 		if (recovered.diagnostics.length != 1 || recovered.program.functions.length != 1)
 			throw "Generic delimiter recovery lost subsequent source";
 		var retained = false;
-		for (statement in recovered.program.functions[0].statements)
+		for (statement in recovered.program.functions[0].body.statements)
 			switch statement {
 				case VarDeclaration("good", _, _, _):
 					retained = true;

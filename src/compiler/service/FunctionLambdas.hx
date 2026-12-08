@@ -103,7 +103,7 @@ class FunctionLambdas {
 	static function endsInExpression(file:SourceFile, start:Int, end:Int):Bool {
 		var wrapped = new SourceFile(file.path, "class L { static function f() " + file.slice(start, end) + " }");
 		return try AstPredicates.endsInExpression(new Parser(new Lexer(wrapped).tokenize()).parseProgram().classes[0]
-			.methods[0].statements)
+			.methods[0].body.statements)
 			catch (_:Dynamic) true;
 	}
 

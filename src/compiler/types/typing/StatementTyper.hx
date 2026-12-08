@@ -3,6 +3,7 @@ package compiler.types.typing;
 import compiler.core.DiagnosticCode;
 import compiler.semantic.LambdaName;
 import compiler.syntax.Ast.AstArgument;
+import compiler.syntax.Ast.AstBody;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstLocalGenerics;
 import compiler.syntax.Ast.AstVisibility;
@@ -192,7 +193,7 @@ class StatementTyper {
 					nameSpan: null,
 					arguments: arguments,
 					result: resultSyntax,
-					statements: body,
+					body: new AstBody(body),
 					typeParameters: generic.parameters, typeConstraints: generic.constraints, span: span
 				},
 				local = new LocalGenericFunction(session, signature,

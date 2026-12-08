@@ -1,6 +1,7 @@
 package compiler.types.typing;
 
 import compiler.syntax.Ast.AstArgument;
+import compiler.syntax.Ast.AstBody;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstStatement;
@@ -84,9 +85,9 @@ class DefaultArguments {
 	/** `fn` with the prologue of `withPrologue`; `types` are its arguments'. */
 	public static function withFunctionPrologue(fn:AstFunction, types:Array<CompilerType>,
 			relations:TypeRelations):AstFunction {
-		var statements = withPrologue(fn.arguments, types, fn.statements, relations);
-		return statements == fn.statements ? fn : AstFunctions.copy(fn, fn.name, fn.isStatic, fn.metadata,
-			fn.typeParameters, fn.typeConstraints, fn.arguments, fn.result, statements, fn.span);
+		var statements = withPrologue(fn.arguments, types, fn.body.statements, relations);
+		return statements == fn.body.statements ? fn : AstFunctions.copy(fn, fn.name, fn.isStatic, fn.metadata,
+			fn.typeParameters, fn.typeConstraints, fn.arguments, fn.result, new AstBody(statements), fn.span);
 	}
 
 	/**

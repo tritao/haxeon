@@ -43,7 +43,7 @@ class ModuleCanonicalizer {
 					escapesByDefault: argument.escapesByDefault
 				}],
 			result = canonicalType(fn.result, functionAliases, fn.typeParameters),
-			statements = canonicalBlock(fn.statements, module, entry, locals, functionAliases,
+			statements = canonicalBlock(fn.body.statements, module, entry, locals, functionAliases,
 				[for (argument in fn.arguments) argument.name]);
 		return AstFunctions.withSignature(fn, name, typeConstraints, arguments, result, statements);
 	}
@@ -379,7 +379,7 @@ class ModuleCanonicalizer {
 					escapesByDefault: argument.escapesByDefault
 				}],
 			result = canonicalType(method.result, methodAliases, parameters),
-			statements = canonicalBlock(method.statements, module, entry, locals, methodAliases,
+			statements = canonicalBlock(method.body.statements, module, entry, locals, methodAliases,
 				[for (argument in method.arguments) argument.name]);
 		return AstFunctions.withSignature(method, name, typeConstraints, arguments, result, statements);
 	}
@@ -451,12 +451,12 @@ class ModuleCanonicalizer {
 			var methodAliases = parameters.length == 0 ? aliases : copyAliases(aliases);
 			for (parameter in parameters)
 				methodAliases.set(parameter, parameter);
-			statements = canonicalBlock(method.statements, module, entry, locals, methodAliases,
+			statements = canonicalBlock(method.body.statements, module, entry, locals, methodAliases,
 				[for (argument in method.arguments) argument.name]);
 		}
 		return AstFunctions.copy(method, method.name, false, method.metadata, method.typeParameters, typeConstraints,
 			arguments,
-			canonicalType(method.result, aliases, parameters), statements, method.span);
+			canonicalType(method.result, aliases, parameters), new AstBody(statements), method.span);
 	}
 
 	public static function canonicalConstraints(constraints:Null<Array<AstTypeConstraint>>,

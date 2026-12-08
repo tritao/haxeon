@@ -1,5 +1,6 @@
 package compiler.semantic;
 
+import compiler.syntax.Ast.AstBody;
 import compiler.syntax.Ast.AstEnum;
 import compiler.syntax.Ast.AstEnumConstant;
 import compiler.syntax.Ast.AstExpression;
@@ -116,7 +117,7 @@ class EnumConstants {
 			typeParameters: [],
 			arguments: [],
 			result: constant.type,
-			statements: [Return(SwitchExpression(Variable("this", span), cases, null, span), span)],
+			body: new AstBody([Return(SwitchExpression(Variable("this", span), cases, null, span), span)]),
 			span: span
 		};
 	}

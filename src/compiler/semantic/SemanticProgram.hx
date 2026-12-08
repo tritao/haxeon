@@ -367,7 +367,7 @@ class SemanticProgram {
 		}];
 		return AstFunctions.copy(signature, signature.name, signature.isStatic, body.metadata, signature.typeParameters,
 			signature.typeConstraints, arguments,
-			signature.result, body.statements, body.span);
+			signature.result, body.body, body.span);
 	}
 
 	function new(program:AstProgram, declarations:DeclarationIndex,

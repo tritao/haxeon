@@ -366,7 +366,7 @@ class DemandedBodies {
 		var result = fn.result;
 		if (result != null)
 			DependencyScanner.scanType(result, [], [], typeParameters, references.types);
-		for (statement in fn.statements)
+		for (statement in fn.body.statements)
 			DependencyScanner.scanStatement(statement, dependencies, typeParameters);
 		var stored = StoredReferences.of(references);
 		release(dependencies);

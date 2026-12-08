@@ -2,6 +2,7 @@ package compiler.syntax;
 
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstArgument;
+import compiler.syntax.Ast.AstBody;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstMetadata;
 import compiler.syntax.Ast.AstStatement;
@@ -18,8 +19,7 @@ class AstFunctions {
 	/** `fn` with the given name, staticness, metadata, signature, body and span; its modifiers are `fn`'s. */
 	public static function copy(fn:AstFunction, name:String, isStatic:Bool, metadata:Null<Array<AstMetadata>>,
 			typeParameters:Null<Array<String>>,
-			typeConstraints:Null<Array<AstTypeConstraint>>, arguments:Array<AstArgument>, result:AstType,
-			statements:Array<AstStatement>,
+			typeConstraints:Null<Array<AstTypeConstraint>>, arguments:Array<AstArgument>, result:AstType, body:AstBody,
 			span:SourceSpan, ?isExtern:Bool):AstFunction
 		return {
 			isOverride: fn.isOverride,
@@ -38,7 +38,7 @@ class AstFunctions {
 			typeConstraints: typeConstraints,
 			arguments: arguments,
 			result: result,
-			statements: statements,
+			body: body,
 			span: span
 		};
 
@@ -47,23 +47,23 @@ class AstFunctions {
 			typeConstraints:Null<Array<AstTypeConstraint>>, arguments:Array<AstArgument>,
 			result:AstType, statements:Array<AstStatement>):AstFunction
 		return copy(fn, name, fn.isStatic, fn.metadata, fn.typeParameters, typeConstraints, arguments, result,
-			statements, fn.span);
+			new AstBody(statements), fn.span);
 
 	public static inline function withName(fn:AstFunction, name:String):AstFunction
 		return copy(fn, name, fn.isStatic, fn.metadata, fn.typeParameters, fn.typeConstraints, fn.arguments, fn.result,
-			fn.statements, fn.span);
+			fn.body, fn.span);
 
 	public static inline function withTypeParameters(fn:AstFunction, typeParameters:Null<Array<String>>):AstFunction
 		return copy(fn, fn.name, fn.isStatic, fn.metadata, typeParameters, fn.typeConstraints, fn.arguments, fn.result,
-			fn.statements, fn.span);
+			fn.body, fn.span);
 
 	public static inline function withArguments(fn:AstFunction, arguments:Array<AstArgument>):AstFunction
 		return copy(fn, fn.name, fn.isStatic, fn.metadata, fn.typeParameters, fn.typeConstraints, arguments, fn.result,
-			fn.statements, fn.span);
+			fn.body, fn.span);
 
 	public static inline function withResult(fn:AstFunction, result:AstType):AstFunction
 		return copy(fn, fn.name, fn.isStatic, fn.metadata, fn.typeParameters, fn.typeConstraints, fn.arguments, result,
-			fn.statements, fn.span);
+			fn.body, fn.span);
 
 	/**
 	 * The parameter lists `fn` is declared with: its own, then each `@:overload(function(arguments) {})` gives, which shares its
@@ -84,7 +84,7 @@ class AstFunctions {
 	/** `fn` as a function whose body is typed: the body of one `@:hlNative` binds (an extern with a body), which is checked. */
 	public static function withBody(fn:AstFunction):AstFunction
 		return fn.isExtern != true ? fn : copy(fn, fn.name, fn.isStatic, fn.metadata, fn.typeParameters,
-			fn.typeConstraints, fn.arguments, fn.result, fn.statements, fn.span, false);
+			fn.typeConstraints, fn.arguments, fn.result, fn.body, fn.span, false);
 
 	/** Whether `fn` carries the metadata `name` (`hlNative` for `@:hlNative`). */
 	public static function hasMetadata(fn:AstFunction, name:String):Bool {

@@ -381,11 +381,11 @@ class SemanticIndex {
 				span: fn.span,
 				type: TInstance(compiler.types.Type.NominalKind.Class, DeclarationId.of(owner), [])
 			});
-		indexRecoveredStatements(functionKey, fn.statements, fn.span, 0);
+		indexRecoveredStatements(functionKey, fn.body.statements, fn.span, 0);
 		currentCaller = recoveredDeclaredSymbol(functionKey);
 		if (currentCaller != null)
 			declarationTypes.set(currentCaller, recoveredType(fn.result));
-		indexRecoveredStatementUses(fn.statements);
+		indexRecoveredStatementUses(fn.body.statements);
 		for (index in 0...tokens.length) {
 			var token = TokenId.ofRow(index);
 			// Member names belong to the receiver, even when a parameter shares the name.

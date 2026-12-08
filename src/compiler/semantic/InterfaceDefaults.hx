@@ -195,7 +195,7 @@ class InterfaceDefaults {
 			typeConstraints: method.typeConstraints,
 			arguments: arguments,
 			result: ImplicitConstructors.substitute(method.result, bound),
-			statements: method.statements,
+			body: method.body,
 			span: method.span
 		};
 	}

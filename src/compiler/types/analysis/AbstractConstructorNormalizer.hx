@@ -3,6 +3,7 @@ package compiler.types.analysis;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
+import compiler.syntax.Ast.AstBody;
 import compiler.syntax.Ast.AstCatch;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstStatement;
@@ -17,14 +18,14 @@ class AbstractConstructorNormalizer {
 	public static function normalize(constructor:AstFunction, representation:AstType):AstFunction {
 		var resultName = uniqueResultName(constructor),
 			statements = [UninitializedDeclaration(resultName, representation, constructor.span)];
-		for (statement in constructor.statements)
+		for (statement in constructor.body.statements)
 			statements.push(rewriteStatement(statement, resultName));
-		if (!alwaysExits(constructor.statements))
+		if (!alwaysExits(constructor.body.statements))
 			statements.push(Return(Variable(resultName, constructor.span), constructor.span));
 		return AstFunctions.copy(constructor, constructor.name, true, constructor.metadata,
 			constructor.typeParameters == null ? [] : constructor.typeParameters, constructor.typeConstraints,
 			constructor.arguments, representation,
-			statements, constructor.span);
+			new AstBody(statements), constructor.span);
 	}
 
 	/**
@@ -91,7 +92,7 @@ class AbstractConstructorNormalizer {
 		var used:Map<String, Bool> = [];
 		for (argument in constructor.arguments)
 			used.set(argument.name, true);
-		collectDeclarations(constructor.statements, used);
+		collectDeclarations(constructor.body.statements, used);
 		var name = RESULT_PREFIX, suffix = 0;
 		while (used.exists(name)) {
 			suffix++;
