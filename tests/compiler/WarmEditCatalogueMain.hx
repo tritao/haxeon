@@ -690,6 +690,16 @@ class WarmEditCatalogueMain {
 					=> "class Counted { public var label:String = \"c\"; public var count:Int = 0; public function new() {} }"]
 			},
 			{
+				kind: "change an inline constant an @:generic class's method reads, which an unchanged module specializes",
+				files: [
+					"Stack.hx" => swap(stack, "return items.length;", "return items.length * Limits.step;"),
+					"Limits.hx" => "class Limits { public static inline final step = 1; }",
+					"StackUser.hx" => stackUser,
+					"Main.hx" => stackMain
+				],
+				edit: ["Limits.hx" => "class Limits { public static inline final step = 2; }"]
+			},
+			{
 				kind: "edit a body in a program with an @:generic class",
 				files: ["Stack.hx" => stack, "StackUser.hx" => stackUser, "Main.hx" => stackMain],
 				edit: ["Main.hx" => "class Main { static function main():Int return StackUser.count() + 1; }"]

@@ -108,6 +108,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 */
 	final keptSpecializationMethods:Map<String, Bool> = [];
 
+	/** What the last build kept for this one (`RetainedFromPrevious`); null in a build that keeps nothing. */
+	var retained:Null<RetainedFromPrevious> = null;
+
 	/**
 	 * Whether this build types any declared body. One that types none reaches nothing new: what the code it keeps and
 	 * generates again reaches was typed when that code was first made, so `typeReachedBodies` has nothing to look for.
@@ -185,6 +188,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		keptFunction = kept == null ? null : kept.keptFunction;
 		declaresFunction = kept == null ? null : kept.declares;
 		keptSpecializationMethods.clear();
+		this.retained = retained;
 		typesBodies = selected != null && !Maps.isEmpty(selected);
 		declarationsKept = cachedMetadata != null;
 		previousClasses = cachedMetadata == null && retained != null && selected != null ? [
@@ -492,7 +496,6 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		// generated owner's fields and methods can request further owners, so drain to a fixed point.
 		assembler.registerProgramTypes(typedFunctions, typedClasses, typedInterfaces, typedEnums, typedNatives);
 		var ownerSpecializations:Array<RetainedFromPrevious.OwnerSpecialization> = [],
-			keptSpecializations = retained == null ? null : retained.specializations,
 			previousAliases = retained == null ? null : retained.program.genericOwnerAliases,
 			ownerIndex = 0,
 			generatedIndex = 0,
@@ -530,12 +533,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 						? session.classDecls.get(request.origin) : null;
 				if (declaration == null)
 					throw new InternalError('Missing generic owner declaration "${request.origin}"');
-				// A specialization the last build typed, nothing it read changed since, is kept with what typing it asked for.
-				var kept = keptSpecializations == null ? null : keptSpecializations.get(request.name),
+				var kept = keptSpecialization(request),
 					keptOutput = kept == null ? null : kept.output,
 					specialization:RetainedFromPrevious.OwnerSpecialization;
-				if (kept != null && keptOutput != null && previousAliases != null
-					&& kept.typed.specializationOrigin == request.origin) {
+				if (kept != null && keptOutput != null && previousAliases != null) {
 					session.keepOwnerSpecialization(keptOutput, previousAliases);
 					specialization = kept;
 					for (method in kept.typed.methods)
@@ -1027,10 +1028,25 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 */
 	public function typeOwnerShape(request:compiler.types.typing.TypeRepresentation
 		.GenericOwnerRepresentation):TypedClass {
+		// A kept specialization is its own shape; typing the shape again would write its unit's record over the one that typed it.
+		var kept = keptSpecialization(request);
+		if (kept != null)
+			return kept.typed;
 		var declaration = session.classDecls.entry(request.origin);
 		if (declaration == null)
 			throw new InternalError('Missing generic owner declaration "${request.origin}"');
 		return session.typeOwnerShape(request.name, declaration, () -> typeClass(declaration, null, true, request));
+	}
+
+	/**
+	 * The specialization the last build typed for `request`, which this build keeps with what typing it asked for: nothing it read
+	 * changed since, and it specializes the same declaration. Null when this build types it.
+	 */
+	function keptSpecialization(request:compiler.types.typing.TypeRepresentation
+		.GenericOwnerRepresentation):Null<RetainedFromPrevious.OwnerSpecialization> {
+		var retained = this.retained;
+		var kept = retained == null ? null : retained.specializations.get(request.name);
+		return kept != null && kept.output != null && kept.typed.specializationOrigin == request.origin ? kept : null;
 	}
 
 	/**
