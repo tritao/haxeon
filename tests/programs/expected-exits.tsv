@@ -855,3 +855,4 @@ interface-view-allocations	42
 nested-array-views	42
 runtime-failure-messages	42
 builtin-statics	42
+std-text-parse-allocations	42
