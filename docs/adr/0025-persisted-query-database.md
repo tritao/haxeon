@@ -170,6 +170,57 @@ ADR 0003 §10 holds across processes:
 - one warm-versus-fresh run over many varied edits is the gate for turning disk mode on. The byte-identical self-compile
   compares fresh builds only and cannot see a warm build that differs from a fresh one.
 
+### 9. Whole-program steps read stored contributions, through one model
+
+*Amendment, proposed after L4: the restart profile in "L4 so far" puts most of a restart outside the load.*
+
+A whole-program step (retention, reachability, dispatch and enum uses, runtime needs, initialization order, declaration
+prints, purity, the IR program's assembly) reads one contribution per unit and merges them. Six mechanisms do this today,
+and none survives a restart:
+
+- `QuerySummary`: key sets in the database, not persisted;
+- `IrContributionMemo`: per function version, in memory;
+- `IrWalkMemo`: the walk's edges (`IrBodyEdges`), per function version, in memory;
+- `ModuleFunctionEdges`: retention entries and helper edges, per module, in memory;
+- `DeclarationPrints`' canonical contributions;
+- `ProgramPurity`'s dependency edges.
+
+So a restart makes every contribution again, decoding every stored body to do so (`typeMentions`, `IrBodyEdges.of`). The
+rule:
+
+- **A contribution is the value of a persisted computed kind, keyed by its unit** (a function by its key, a module, a
+  declaration), with a codec (decision 4, Value). It is made from its unit alone and holds while the unit's input holds.
+  It is never keyed by a process number such as `IrFunction.version`: a version names one object of one process, so it
+  cannot be stored. A function's contribution is keyed by the function and verified by its input, as the stage memos are.
+- **A merge is a summary kind declared with the step**: a key set (`QuerySummary`, persisted: each contributor's keys, by
+  identity, with the counts made again at load), or a walk (a computed memo reading the contributions it reached, as
+  `QUERY_ENGINE.md` describes). There is no merge written by hand outside these two.
+- **A merge does not depend on the order contributions arrive in.** What it gives is ordered by meaning (a key's identity),
+  never by a contributor's or a key's number, which depends on build history once ids are seeded.
+- **Removing a unit retracts its contributions**: a summary retracts a contributor not given in a run, and a sweep drops a
+  contribution with its unit, so no stale contribution outlives what made it.
+- **Live and restarted builds take the same path.** A server keeps contributions in its database as a restart loads them;
+  there is no in-memory shortcut beside the store, which would hide what the store misses.
+
+Gates: a restarted no-op decodes no stored body and parses no module. `test-store-restart.sh` reports both counts today (954
+modules, all 43,573 bodies on the self-compile) and requires 0 of each as the slices below land. A whole-program walker
+that reads bodies again then fails the test rather than showing up as a slower restart.
+
+**Store-owned identity, later.** Once contributions are stored, what is left of the load is translation: about 0.4 s of
+name resolution and 0.17 s of position interning, and 0.45 s of a 1.3 s save. Two parts:
+
+- *Local tables*: positions and value and binding names belong to one body or module, so they are stored per module with
+  body-relative numbers, needing no shared identity. This joins the numbered per-function bindings of
+  `INTEGER_IDENTITIES.md`, which the typer takes on for its own allocation: one numbering from typing to the store.
+- *Seeded tables* for symbols and types: L2's seeding, reconsidered now that translation, not the lazy table reads, is
+  measured as the cost. Seeded ids are append-only, so they grow in a long-lived server. Compaction renumbers, so it is a
+  whole-store rewrite at a request boundary with a generation number in the head, and a mapping belongs to one generation.
+  Builtin ids take a fixed, versioned range, not a matched prefix. One codec takes an identity mapping, with no translation
+  as its fast case, since a remapped process and the stock-built compiler still translate. Outputs stay ordered by meaning,
+  and `--shift-store-ids` stays in the gate.
+
+Per-block integrity checks replace the whole-file checksum with the same format change.
+
 ## Measurements
 
 Taken 2026-12-04 on Linux x86-64, the compiler on the HashLink VM (JIT), pinned to one performance core, compiling its own
@@ -884,8 +935,12 @@ purity (about 1.0 s), the IR program's assembly and stage list (about 1.9 s), an
 | L2 | Seeding, shifted load in the gate | 0 ids translated when seeded; the shifted run passes the same oracle |
 | D1 | Default on: server plain builds (landed) | the gate |
 | L3, L4 | Packed bodies, then the mapping | budgets of 7; live bytes at or below baseline |
-| D2 | Default on: one-shot builds | the gate, with the write off the wait path |
+| D2 | Default on: one-shot builds | the gate, with the write off the wait path and after the build's last collection, the cold peak (pages only, `HL_GC_CENSUS_PAGES_ONLY=1`) not raised |
 | D3 | Live sessions | the gate, with resumed live history |
+| C1 | Contributions persisted (decision 9): `QuerySummary` stored; retention entries and type mentions, then the walk's edges, as unit-keyed kinds | restarted no-op decodes 0 stored bodies |
+| C2 | `IrContributionMemo` users, prints and purity, then the IR program's assembly, onto the same model | the six mechanisms are two; restart counts equal a live no-op's |
+| C3 | Sections reused from the store; HashLink reachability from C1's walk | a restarted no-op encodes 0 sections |
+| I1, I2 | Local tables, then seeded symbols and types with generations; per-block integrity | 0 ids translated when seeded; `--shift-store-ids` passes |
 | F4–F6 | Outlines, declarations on demand, per-declaration results (latency work) | a restarted edit's cost approaches the live edit's |
 
 #### Recommendations on the open decisions
