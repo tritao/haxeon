@@ -629,14 +629,16 @@ class NativeCMakeProvider {
 		return pinned != null && sys.FileSystem.exists(pinned) ? pinned : "ninja";
 	}
 
-	/** Output of `ninja --version`, or null when the executable cannot run. */
+	/** Output of `ninja --version`, or null when the executable cannot run. Empty/failed probes are not cached. */
 	static function ninjaVersion(executable:String):Null<String> {
-		if (!ninjaVersions.exists(executable)) {
-			var output = HostCommand.text(executable, ["--version"]);
-			ninjaVersions.set(executable, output == null ? "" : output);
-		}
 		var version = ninjaVersions.get(executable);
-		return version == "" ? null : version;
+		if (version != null)
+			return version;
+		var output = HostCommand.text(executable, ["--version"]);
+		if (output == null || output.length == 0)
+			return null;
+		ninjaVersions.set(executable, output);
+		return output;
 	}
 
 	/** Ninja 1.13 added the GNU jobserver client, which lets it share Haxeon's token pool. */

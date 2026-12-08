@@ -267,6 +267,6 @@ class NativeCache {
 					cmakeVersion = full.matched(1);
 			}
 		}
-		return cmakeUsable;
+		return cmakeUsable ?? false;
 	}
 }

@@ -218,10 +218,11 @@ class IrIteratorReplacement {
 		while (row >= 0) {
 			var next = body.nextRow(row), position = body.position(row);
 			switch body.opcode(row) {
-				case IrOpcode.IteratorNew if (owner.exists(body.output(row))
-					&& slots.exists(owner.get(body.output(row)))):
-					// The store that follows records the array and a zero position instead.
-					body.removeRow(block, row);
+				case IrOpcode.IteratorNew:
+					var variable = owner.get(body.output(row));
+					if (variable != null && slots.exists(variable))
+						// The store that follows records the array and a zero position instead.
+						body.removeRow(block, row);
 				case IrOpcode.IteratorHasNext:
 					var slot = replacedSlots(body.operand(row, 0), owner, slots);
 					if (slot != null) {

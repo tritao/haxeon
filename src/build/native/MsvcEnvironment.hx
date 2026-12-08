@@ -1,6 +1,7 @@
 package build.native;
 
 import build.Target.TargetArch;
+import build.execution.ProcessRunner;
 import haxe.io.Bytes;
 import haxe.io.Path;
 import sys.FileSystem;
@@ -55,22 +56,22 @@ class MsvcEnvironment {
 
 	/** The machine's architecture, also from a 32-bit process, which Windows tells through PROCESSOR_ARCHITEW6432. */
 	static function hostArch():TargetArch {
-		var wow = Sys.getEnv("PROCESSOR_ARCHITEW6432"),
-			name = wow != null ? wow : Sys.getEnv("PROCESSOR_ARCHITECTURE");
+		var wow = ProcessRunner.environmentValue("PROCESSOR_ARCHITEW6432"),
+			name = wow != null ? wow : ProcessRunner.environmentValue("PROCESSOR_ARCHITECTURE");
 		return name == "ARM64" ? TargetArch.Arm64 : name == "x86" ? TargetArch.X86 : TargetArch.X64;
 	}
 
 	/** Whether this process already has a developer environment for the host and target. */
 	static function active(tools:MsvcToolset):Bool
-		return Sys.getEnv("VCINSTALLDIR") != null
-			&& lower(Sys.getEnv("VSCMD_ARG_TGT_ARCH")) == tools.targetName
-			&& lower(Sys.getEnv("VSCMD_ARG_HOST_ARCH")) == tools.hostName;
+		return ProcessRunner.environmentValue("VCINSTALLDIR") != null
+			&& lower(ProcessRunner.environmentValue("VSCMD_ARG_TGT_ARCH")) == tools.targetName
+			&& lower(ProcessRunner.environmentValue("VSCMD_ARG_HOST_ARCH")) == tools.hostName;
 
 	static function lower(value:Null<String>):Null<String>
 		return value == null ? null : value.toLowerCase();
 
 	static function load(tools:MsvcToolset):Bool {
-		var programs = Sys.getEnv("ProgramFiles(x86)");
+		var programs = ProcessRunner.environmentValue("ProgramFiles(x86)");
 		if (programs == null)
 			return false;
 		var vswhere = Path.join([programs, "Microsoft Visual Studio", "Installer", "vswhere.exe"]);
@@ -87,23 +88,27 @@ class MsvcEnvironment {
 		]);
 		if (install == null || install.length == 0)
 			return false;
-		var vcvars = StringTools.replace(Path.join([install.split("\n")[0], "VC", "Auxiliary", "Build",
-			"vcvarsall.bat"]), "/", "\\");
+		var vcvarsDirectory = StringTools.replace(Path.join([install.split("\n")[0], "VC", "Auxiliary", "Build"]), "/",
+			"\\"),
+			vcvars = Path.join([vcvarsDirectory, "vcvarsall.bat"]);
 		if (!FileSystem.exists(vcvars))
 			return false;
-		// Without an argument list the line runs through `cmd /C`. The inner `cmd /u` makes `set` print UTF-16, so values
-		// outside the OEM code page (a user name in a path, say) arrive intact.
-		var listing = HostCommand.output('cmd /u /c ""$vcvars" ${tools.argument} >nul 2>&1 && set"', null);
+		// Run with `cwd` set to `vcvarsDirectory` so the Visual Studio install path never enters `cmd`'s command-line
+		// parser (install paths containing `&`, `^`, parentheses, or `%` would otherwise break shell quoting).
+		// The inner `cmd /u` makes `set` print UTF-16, so values outside the OEM code page arrive intact.
+		var listing = HostCommand.output('cmd /u /d /c "call .\\vcvarsall.bat ${tools.argument} >nul 2>&1 && set"',
+			null,
+			vcvarsDirectory, 60.0);
 		if (listing == null)
 			return false;
+		var updates = new Map<String, String>();
 		for (line in utf16(listing).split("\r\n")) {
 			var separator = line.indexOf("=");
 			if (separator <= 0)
 				continue;
-			var name = line.substr(0, separator), value = line.substr(separator + 1);
-			if (Sys.getEnv(name) != value)
-				Sys.putEnv(name, value);
+			updates.set(line.substr(0, separator), line.substr(separator + 1));
 		}
+		ProcessRunner.applyEnvironment(updates);
 		return active(tools);
 	}
 

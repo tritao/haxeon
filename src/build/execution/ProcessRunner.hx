@@ -15,6 +15,7 @@ import sys.thread.Thread;
 /** The only build-layer boundary that starts external processes. */
 class ProcessRunner {
 	static var waveCounter = 0;
+	static final emptyBytes = Bytes.alloc(0);
 
 	#if (target.threaded && !eval)
 	static final launchMutex = new Mutex();
@@ -34,6 +35,35 @@ class ProcessRunner {
 		return value;
 		#else
 		return copyOf(Sys.getEnv(name));
+		#end
+	}
+
+	/**
+	 * Applies process-wide environment updates under the launch lock so concurrent child launches and
+	 * `environmentValue` reads never race with `Sys.putEnv`.
+	 */
+	public static function applyEnvironment(updates:Map<String, String>):Void {
+		if (updates == null)
+			return;
+		#if (target.threaded && !eval)
+		launchMutex.acquire();
+		try {
+			for (key in updates.keys()) {
+				var value = updates.get(key);
+				if (value != null && Sys.getEnv(key) != value)
+					Sys.putEnv(key, value);
+			}
+		} catch (error:Dynamic) {
+			launchMutex.release();
+			throw error;
+		}
+		launchMutex.release();
+		#else
+		for (key in updates.keys()) {
+			var value = updates.get(key);
+			if (value != null && Sys.getEnv(key) != value)
+				Sys.putEnv(key, value);
+		}
 		#end
 	}
 
@@ -221,27 +251,184 @@ class ProcessRunner {
 		#end
 	}
 
-	public static function capture(command:String, arguments:Array<String>):{status:Int, output:String} {
+	/**
+	 * Starts `command` and captures stdout and stderr separately while draining both streams concurrently.
+	 * When `arguments` is null the command line runs through the system shell (`cmd /C` on Windows).
+	 * With `timeoutSeconds > 0`, a child that does not finish in time is killed and reported with `timedOut = true` and status 124.
+	 */
+	public static function captureBytes(command:String, arguments:Null<Array<String>>, ?cwd:String,
+			?timeoutSeconds:Float):{
+				status:Int,
+				stdout:Bytes,
+				stderr:Bytes,
+				timedOut:Bool,
+				error:Null<String>
+			} {
+		#if (target.threaded && !eval)
+		var process:Null<Process> = null;
+		launchMutex.acquire();
+		var previousDirectory = Sys.getCwd();
 		try {
+			if (cwd != null
+				&& cwd != ""
+				&& Path.normalize(FileSystem.fullPath(cwd)) != Path.normalize(FileSystem.fullPath(previousDirectory)))
+				Sys.setCwd(cwd);
+			process = new Process(command, arguments);
+		} catch (error:Dynamic) {
+			restoreDirectory(previousDirectory);
+			launchMutex.release();
+			return {
+				status: 127,
+				stdout: emptyBytes,
+				stderr: emptyBytes,
+				timedOut: false,
+				error: Std.string(error)
+			};
+		}
+		restoreDirectory(previousDirectory);
+		launchMutex.release();
+		if (process == null)
+			return {
+				status: 127,
+				stdout: emptyBytes,
+				stderr: emptyBytes,
+				timedOut: false,
+				error: 'Could not start $command'
+			};
+		var child:Process = process;
+
+		var stdoutBytes = emptyBytes,
+			stderrBytes = emptyBytes,
+			timedOut = false,
+			status:Null<Int> = null;
+		var readers = new Lock();
+		Thread.create(function() {
+			runtime.CurrentThread.setName("haxeon.process.capture.stderr");
+			stderrBytes = readStream(child.stderr);
+			readers.release();
+		});
+		if (timeoutSeconds != null && timeoutSeconds > 0) {
+			Thread.create(function() {
+				runtime.CurrentThread.setName("haxeon.process.capture.stdout");
+				stdoutBytes = readStream(child.stdout);
+				readers.release();
+			});
+			var deadline = Sys.time() + timeoutSeconds, finished = 0;
+			while (finished < 2) {
+				var remaining = deadline - Sys.time();
+				if (remaining <= 0 || !readers.wait(remaining)) {
+					timedOut = true;
+					try
+						child.kill()
+					catch (_:Dynamic) {}
+					break;
+				}
+				finished++;
+			}
+			if (timedOut) {
+				var drainDeadline = Sys.time() + 2.0;
+				while (finished < 2) {
+					var remaining = drainDeadline - Sys.time();
+					if (remaining <= 0 || !readers.wait(remaining))
+						break;
+					finished++;
+				}
+			} else {
+				status = child.exitCode(false);
+				while (status == null) {
+					var remaining = deadline - Sys.time();
+					if (remaining <= 0) {
+						timedOut = true;
+						try
+							child.kill()
+						catch (_:Dynamic) {}
+						break;
+					}
+					Sys.sleep(remaining < 0.01 ? remaining : 0.01);
+					status = child.exitCode(false);
+				}
+			}
+		} else {
+			stdoutBytes = readStream(child.stdout);
+			readers.wait();
+			status = child.exitCode();
+		}
+		try
+			child.close()
+		catch (_:Dynamic) {}
+		return {
+			status: timedOut ? 124 : (status == null ? 1 : status),
+			stdout: stdoutBytes,
+			stderr: stderrBytes,
+			timedOut: timedOut,
+			error: timedOut ? 'Timed out after ${timeoutSeconds}s running $command' : null
+		};
+		#else
+		var previousDirectory = Sys.getCwd();
+		try {
+			if (cwd != null
+				&& cwd != ""
+				&& Path.normalize(FileSystem.fullPath(cwd)) != Path.normalize(FileSystem.fullPath(previousDirectory)))
+				Sys.setCwd(cwd);
 			var process = new Process(command, arguments),
-				stdout = process.stdout.readAll().toString(),
-				stderr = process.stderr.readAll().toString(),
+				stdoutBytes = readStream(process.stdout),
+				stderrBytes = readStream(process.stderr),
 				status = process.exitCode();
 			process.close();
-			return {status: status == null ? 1 : status, output: stdout + stderr};
+			if (Path.normalize(FileSystem.fullPath(Sys.getCwd()))
+				!= Path.normalize(FileSystem.fullPath(previousDirectory)))
+				Sys.setCwd(previousDirectory);
+			return {
+				status: status == null ? 1 : status,
+				stdout: stdoutBytes,
+				stderr: stderrBytes,
+				timedOut: false,
+				error: null
+			};
 		} catch (error:Dynamic) {
-			return {status: 127, output: Std.string(error)};
+			if (Path.normalize(FileSystem.fullPath(Sys.getCwd()))
+				!= Path.normalize(FileSystem.fullPath(previousDirectory)))
+				Sys.setCwd(previousDirectory);
+			return {
+				status: 127,
+				stdout: emptyBytes,
+				stderr: emptyBytes,
+				timedOut: false,
+				error: Std.string(error)
+			};
 		}
+		#end
+	}
+
+	public static function capture(command:String, arguments:Null<Array<String>>,
+			?timeoutSeconds:Float):{
+				status:Int,
+				output:String
+			} {
+		var result = captureBytes(command, arguments, null, timeoutSeconds);
+		if (result.error != null)
+			return {status: result.status, output: result.error};
+		var stdout = result.stdout.length == 0 ? "" : result.stdout.toString(),
+			stderr = result.stderr.length == 0 ? "" : result.stderr.toString();
+		return {status: result.status, output: stderr.length == 0 ? stdout : stdout + stderr};
+	}
+
+	static function readStream(input:haxe.io.Input):Bytes {
+		return try input.readAll() catch (_:Dynamic) emptyBytes;
 	}
 
 	#if (target.threaded && !eval)
+	static function restoreDirectory(previousDirectory:String):Void {
+		if (Path.normalize(FileSystem.fullPath(Sys.getCwd())) != Path.normalize(FileSystem.fullPath(previousDirectory)))
+			Sys.setCwd(previousDirectory);
+	}
+
 	static function restore(previousDirectory:String, oldEnvironment:Map<String, Null<String>>):Void {
 		for (key in oldEnvironment.keys()) {
 			var previous = oldEnvironment.get(key);
 			Sys.putEnv(key, previous == null ? "" : previous);
 		}
-		if (Path.normalize(FileSystem.fullPath(Sys.getCwd())) != Path.normalize(FileSystem.fullPath(previousDirectory)))
-			Sys.setCwd(previousDirectory);
+		restoreDirectory(previousDirectory);
 	}
 
 	/** Hands a kept stream to the build's output, which records it as it records its own lines. */
