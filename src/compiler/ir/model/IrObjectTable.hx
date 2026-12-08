@@ -13,22 +13,30 @@ import compiler.ir.model.Ir;
 class IrObjectTable {
 	final objects:Map<String, IrObject>;
 	final children:Map<String, Array<String>>;
+	final overlay:Null<Map<String, IrObject>>;
 
 	/** Where the names looked up are recorded, or null to record nothing. */
 	public var consulted:Null<Map<String, Bool>> = null;
 
-	public function new(objects:Map<String, IrObject>, children:Map<String, Array<String>>) {
+	public function new(objects:Map<String, IrObject>, children:Map<String, Array<String>>,
+			?overlay:Map<String, IrObject>) {
 		this.objects = objects;
 		this.children = children;
+		this.overlay = overlay;
 	}
 
-	/** A table over `objects` alone, for a pass tried by itself; no object has subclasses. */
-	public static function of(objects:Map<String, IrObject>):IrObjectTable
-		return new IrObjectTable(objects, []);
+	/** A table over `objects` alone, with an optional read-first `overlay`, for a pass tried by itself; no object has subclasses. */
+	public static function of(objects:Map<String, IrObject>, ?overlay:Map<String, IrObject>):IrObjectTable
+		return new IrObjectTable(objects, [], overlay);
 
 	public function get(name:String):Null<IrObject> {
 		if (consulted != null)
 			consulted.set(name, true);
+		if (overlay != null) {
+			var found = overlay.get(name);
+			if (found != null)
+				return found;
+		}
 		return objects.get(name);
 	}
 

@@ -33,7 +33,10 @@ class IrInlineEnumLayout {
 	public static inline final CANONICAL_ABI = "portable-abi64";
 	public static inline final VALUE_PREFIX = "$inline-enum:";
 	final declarations:Map<String, IrEnum>;
-	final objects:Map<String, IrObject>;
+	/** Read-only program objects map (shared with `IrProgramIndex.objectsByName` when passed); never mutated. */
+	final baseObjects:Map<String, IrObject>;
+	/** Generated case/packet records and mapped value-object copies overlaid on `baseObjects`. */
+	final localObjects:Map<String, IrObject> = [];
 	final pointerBits:Int;
 	final target:IrValueLaneTarget;
 	final canonical:Bool;
@@ -55,21 +58,33 @@ class IrInlineEnumLayout {
 	 */
 	public function new(enums:Array<IrEnum>, objects:Array<IrObject>, pointerBits:Int, target:IrValueLaneTarget,
 			?classificationObjects:Array<IrObject>, canonical:Bool = false, ?eligible:Map<String, Bool>,
-			?stageMemos:IrStageMemos) {
-		if (classificationObjects != null) {
+			?stageMemos:IrStageMemos, ?objectsByName:Map<String, IrObject>,
+			?sharedDecisionPlanner:IrInlineEnumLayout) {
+		if (classificationObjects != null && classificationObjects != objects && sharedDecisionPlanner == null) {
 			var values = [for (object in classificationObjects) if (object.isValue) object.name => true];
-			for (object in objects) if (object.isValue && !values.exists(object.name))
-				throw new InternalError('Missing canonical value object "${object.name}" for inline enum classification');
+			for (object in objects)
+				if (object.isValue && !values.exists(object.name))
+					throw new InternalError('Missing canonical value object "${object.name}" for inline enum classification');
 		}
 		declarations = [for (declaration in enums) declaration.name => declaration];
-		this.objects = [for (object in objects) object.name => object];
+		this.baseObjects = objectsByName != null ? objectsByName : [for (object in objects) object.name => object];
 		this.pointerBits = pointerBits;
 		this.target = target;
 		this.canonical = canonical;
 		this.classificationObjects = classificationObjects;
 		this.eligible = eligible;
 		this.stageMemos = stageMemos;
+		this.decisionPlanner = sharedDecisionPlanner;
 		laneMemos = stageMemos == null ? null : stageMemos.inlineEnumLanes('$pointerBits $target $canonical');
+	}
+
+	/** The canonical decision planner built for this layout, reusable by a second pass over the same declarations. */
+	public function sharedDecisionPlanner():Null<IrInlineEnumLayout>
+		return decisionPlanner;
+
+	inline function objectOf(name:String):Null<IrObject> {
+		var local = localObjects.get(name);
+		return local != null ? local : baseObjects.get(name);
 	}
 
 	/**
@@ -100,8 +115,8 @@ class IrInlineEnumLayout {
 		if (!canonical) {
 			if (decisionPlanner == null)
 				decisionPlanner = new IrInlineEnumLayout([for (entry in declarations) entry],
-					classificationObjects == null ? [for (object in objects) object] : classificationObjects, 64,
-					HashLink, null, true, null, stageMemos);
+					classificationObjects == null ? [for (object in baseObjects) object] : classificationObjects, 64,
+					HashLink, null, true, null, stageMemos, classificationObjects == null ? baseObjects : null);
 			if (decisionPlanner.shape(name) == null) return reject(name);
 		}
 		var cases:Array<{name:String, object:IrObject}> = [];
@@ -118,7 +133,7 @@ class IrInlineEnumLayout {
 				fields: fields,
 				methods: []
 			};
-			objects.set(caseName, object);
+			localObjects.set(caseName, object);
 			cases.push({name: constructor.name, object: object});
 		}
 		var lanes = lanesOf(name, cases), wordBits = lanes.wordBits;
@@ -150,7 +165,7 @@ class IrInlineEnumLayout {
 			fields: fields,
 			methods: []
 		};
-		objects.set(valueObject.name, valueObject);
+		localObjects.set(valueObject.name, valueObject);
 		var result:IrInlineEnumShape = {
 			name: name,
 			wordBits: wordBits,
@@ -173,9 +188,9 @@ class IrInlineEnumLayout {
 			kind = laneMemos,
 			key = compiler.ir.model.IrTypeIds.id(Enum(name)),
 			kept:Null<IrInlineEnumLanes> = kind == null ? null : kind.kept(key);
-		if (memos != null && kind != null && kept != null && kept.holds(objects, cases.length) && !memos.checks)
+		if (memos != null && kind != null && kept != null && kept.holds(objectOf, cases.length) && !memos.checks)
 			return kind.put(memos.database, key, kept);
-		var table = IrObjectTable.of(objects), consulted:Map<String, Bool> = [];
+		var table = IrObjectTable.of(baseObjects, localObjects), consulted:Map<String, Bool> = [];
 		if (kind != null)
 			table.consulted = consulted;
 		var lanes = new IrValueLaneLayout(table, pointerBits, target), wordBits = canonical ? 64 : 32;
@@ -184,8 +199,8 @@ class IrInlineEnumLayout {
 		if (memos == null || kind == null)
 			return new IrInlineEnumLanes(wordBits, payloads, [], []);
 		var names = [for (read in consulted.keys()) read],
-			made = new IrInlineEnumLanes(wordBits, payloads, names, [for (read in names) objects.get(read)]);
-		if (kept != null && kept.holds(objects, cases.length)) {
+			made = new IrInlineEnumLanes(wordBits, payloads, names, [for (read in names) objectOf(read)]);
+		if (kept != null && kept.holds(objectOf, cases.length)) {
 			if (!made.same(kept))
 				throw new InternalError('--check-reuse: the inline enum layout reused lanes of "$name" that differ from laying them out now');
 			return kind.put(memos.database, key, kept);
@@ -200,7 +215,7 @@ class IrInlineEnumLayout {
 
 	/** Enum value declarations created while planning the requested shapes, in deterministic order. */
 	public function generatedObjects():Array<IrObject> {
-		var generated = [for (name => object in objects)
+		var generated = [for (name => object in localObjects)
 			if (StringTools.startsWith(name, VALUE_PREFIX)) {
 				name: name, object: object
 			}];
@@ -209,7 +224,7 @@ class IrInlineEnumLayout {
 	}
 
 	/** The mapped form of a source value used in a planned enum payload. */
-	public function mappedObject(name:String):Null<IrObject> return objects.get(name);
+	public function mappedObject(name:String):Null<IrObject> return objectOf(name);
 
 	/** Nested inline enum values contribute their complete tag and payload as value fields. */
 	public function payloadType(type:IrType):IrType return switch type {
@@ -221,11 +236,11 @@ class IrInlineEnumLayout {
 		// and call types; a private payload record must not become their public ABI.
 		case Array(_), Iterator(_), Function(_, _): type;
 		case Obj(name):
-			var object = objects.get(name);
+			var object = objectOf(name);
 			if (object == null || !object.isValue) type;
 			else Obj(payloadValueObject(object));
 		case Nullable(Obj(name)):
-			var object = objects.get(name);
+			var object = objectOf(name);
 			if (object == null || !object.isValue) type;
 			else Nullable(Obj(payloadValueObject(object)));
 		case Nullable(inner): Nullable(payloadType(inner));
@@ -247,7 +262,7 @@ class IrInlineEnumLayout {
 		// A record's field keeps its declared width; only a payload is held in its compute type.
 		name: field.name, type: IrTypeTools.declaresWidth(field.type) ? field.type : payloadType(field.type),
 			nativeLayout: field.nativeLayout}];
-		objects.set(name, {
+		localObjects.set(name, {
 			name: name,
 			isValue: true,
 			nativeLayout: object.nativeLayout,
@@ -275,7 +290,7 @@ class IrInlineEnumLayout {
 					|| (seenEnums.indexOf(name) < 0 && recursive(root, name, seenEnums, seenObjects));
 				case Nullable(inner): contains(root, inner, seenEnums, seenObjects);
 				case Obj(name):
-					var object = objects.get(name), found = false;
+					var object = objectOf(name), found = false;
 					if (object != null && object.isValue && seenObjects.indexOf(name) < 0)
 						for (field in object.fields) if (contains(root, IrTypeTools.valueType(field.type), seenEnums,
 							seenObjects.concat([name]))) found = true;
@@ -304,12 +319,12 @@ class IrInlineEnumLanes {
 		this.objects = objects;
 	}
 
-	/** Whether the enum's `cases` objects, laid out against `table`, would read what these were laid out from. */
-	public function holds(table:Map<String, IrObject>, cases:Int):Bool {
+	/** Whether the enum's `cases` objects, laid out against `lookup`, would read what these were laid out from. */
+	public function holds(lookup:String->Null<IrObject>, cases:Int):Bool {
 		if (cases != payloads.length)
 			return false;
 		for (index in 0...names.length) {
-			var now = table.get(names[index]), then = objects[index];
+			var now = lookup(names[index]), then = objects[index];
 			if (now == null || then == null ? now != then : !IrObjectTools.sameShape(now, then))
 				return false;
 		}

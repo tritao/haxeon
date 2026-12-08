@@ -79,13 +79,14 @@ class IrInlineEnumLowering {
 	 */
 	public static function run(program:IrProgram, target:IrValueLaneTarget, canonicalObjects:Array<IrObject>,
 			?reflectableObjects:Array<String>, ?builder:IrBodyBuilder, ?stageMemos:IrStageMemos):IrProgram {
+		var objectsByName = IrProgramIndex.of(program).objectsByName();
 		var planner = new IrInlineEnumLayout(program.enums, program.objects, target == HashLink ? 64 : 32, target,
-			canonicalObjects, false, null, stageMemos);
+			canonicalObjects, false, null, stageMemos, objectsByName);
 		var eligibility = new IrInlineEnumEligibility(program, planner, reflectableObjects, builder, stageMemos);
 		if (Maps.isEmpty(eligibility.allowed))
 			return program;
 		planner = new IrInlineEnumLayout(program.enums, program.objects, target == HashLink ? 64 : 32, target,
-			canonicalObjects, false, eligibility.allowed, stageMemos);
+			canonicalObjects, false, eligibility.allowed, stageMemos, objectsByName, planner.sharedDecisionPlanner());
 		function storage(name:String):compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumShape {
 			var shape = planner.shape(name);
 			if (shape == null)
@@ -103,30 +104,66 @@ class IrInlineEnumLowering {
 				case Function(arguments, result): Lambda.exists(arguments, containsMapped) || containsMapped(result);
 				default: false;
 			};
+		function willMap(type:IrType):Bool
+			return switch type {
+				case Enum(name): planner.shape(name) != null;
+				case Array(_), Iterator(_): false;
+				case Function(arguments, result):
+					if (willMap(result))
+						true;
+					else {
+						var found = false;
+						for (argument in arguments)
+							if (willMap(argument)) {
+								found = true;
+								break;
+							}
+						found;
+					}
+				case Nullable(inner): willMap(inner);
+				default: false;
+			};
 		function mapped(type:IrType):IrType
 			return switch type {
 				case Enum(name):
 					var shape = planner.shape(name);
 					shape == null ? type : Obj(shape.valueObject.name);
 				case Array(_), Iterator(_): type;
-				case Function(arguments, result): Function([for (argument in arguments) mapped(argument)],
-					mapped(result));
-				case Nullable(inner): Nullable(mapped(inner));
+				case Function(arguments, result):
+					willMap(type) ? Function([for (argument in arguments) mapped(argument)], mapped(result)) : type;
+				case Nullable(inner):
+					willMap(inner) ? Nullable(mapped(inner)) : type;
 				default: type;
 			};
 		var result = new IrProgram(program.entryPoint);
-		result.enums = [for (entry in program.enums)
-			{
+		result.enums = [for (entry in program.enums) {
+			var nextStorage = selectedStorage.get(entry.name);
+			entry.inlineStorage == nextStorage ? entry : {
 				name: entry.name,
 				cases: entry.cases,
 				isRecursive: entry.isRecursive,
-				inlineStorage: selectedStorage.get(entry.name)
-			}];
+				inlineStorage: nextStorage
+			};
+		}];
 		result.natives = program.natives.copy();
 		result.cNatives = program.cNatives;
 		result.keepFacts(program);
-		result.interfaces = [for (entry in program.interfaces)
-			{
+		result.interfaces = [for (entry in program.interfaces) {
+			var changed = false;
+			for (method in entry.methods) {
+				if (willMap(method.result)) {
+					changed = true;
+					break;
+				}
+				for (argument in method.arguments)
+					if (willMap(argument)) {
+						changed = true;
+						break;
+					}
+				if (changed)
+					break;
+			}
+			!changed ? entry : {
 				name: entry.name,
 				bases: entry.bases,
 				methods: [for (method in entry.methods)
@@ -135,7 +172,8 @@ class IrInlineEnumLowering {
 						arguments: [for (argument in method.arguments) mapped(argument)],
 						result: mapped(method.result)
 					}]
-			}];
+			};
+		}];
 		result.staticFields = [];
 		for (field in program.staticFields)
 			switch IrTypeTools.valueType(field.type) {
@@ -146,23 +184,31 @@ class IrInlineEnumLowering {
 							type: IrValueLaneReference.isCarrier(leaf.type) ? Dyn : leaf.type
 						});
 				default:
-					result.staticFields.push({name: field.name, type: mapped(IrTypeTools.valueType(field.type))});
+					var valueType = IrTypeTools.valueType(field.type);
+					result.staticFields.push(!IrTypeTools.declaresWidth(field.type)
+						&& !willMap(valueType) ? field : {name: field.name, type: mapped(valueType)});
 			}
-		var rewrittenObjects:Array<IrObject> = [for (object in program.objects)
-			{
-				name: object.name,
+		var rewrittenObjects:Array<IrObject> = [for (object in program.objects) {
+			var fields = object.fields, changed = false;
+			for (field in fields)
+				if (willMap(field.type)) {
+					changed = true;
+					break;
+				}
+			!changed ? object : {name: object.name,
 				isValue: object.isValue,
 				nativeLayout: object.nativeLayout,
 				base: object.base,
 				interfaces: object.interfaces,
 				methods: object.methods,
-				fields: [for (field in object.fields)
-					{
+				fields: [for (field in fields) {
+					!willMap(field.type) ? field : {
 						name: field.name,
 						type: mapped(field.type),
 						nativeLayout: field.nativeLayout
-					}]
-			}];
+					};
+				}]};
+		}];
 		result.objects = rewrittenObjects.concat(planner.generatedObjects());
 		var table = IrObjectTable.of(IrProgramIndex.of(result).objectsByName());
 		// The helper `name` for `enumName`'s `constructor` and `field`; negative ones name the null value and tag reads (`lower`).
