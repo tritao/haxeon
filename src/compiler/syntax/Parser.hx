@@ -6,6 +6,7 @@ import compiler.syntax.Ast.AstVisibility;
 import compiler.core.Diagnostic;
 import compiler.core.InternalError;
 import compiler.syntax.Ast.AstExpression;
+import compiler.syntax.Ast.AstReference;
 import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstFieldAccess;
 import compiler.syntax.Ast.AstField;
@@ -3131,8 +3132,8 @@ class Parser {
 			return parseNativeLayoutQuery();
 		// `abstract` in an abstract's method is a value, as `this` is, so `abstract.label()` is a call on it.
 		if (check(TokenKind.Identifier) && textOf(current()) == "abstract")
-			return parsePostfix(Variable("abstract", SourceSpan.reference(spanOf(current()).file, startOf(advance()),
-				endOf(previous()), true)));
+			return parsePostfix(Variable("abstract", new SourceSpan(spanOf(current()).file, startOf(advance()),
+				endOf(previous())), AstReference.BARE));
 		if (isNameToken(kindOf(current()))) {
 			var nameToken = consumeName(), name = textOf(nameToken), end = nameToken;
 			while (check(TokenKind.Dot) && peekKind(1) != TokenKind.Dot) {
@@ -3141,9 +3142,9 @@ class Parser {
 				name += "." + textOf(part);
 				end = part;
 			}
-			var referenceSpan = SourceSpan.reference(fileOf(nameToken), startOf(nameToken), endOf(end),
-				name.indexOf(".") < 0);
-			var expression:AstExpression = Variable(name, referenceSpan);
+			var referenceSpan = new SourceSpan(fileOf(nameToken), startOf(nameToken), endOf(end)),
+				reference = AstReference.of(name.indexOf(".") < 0);
+			var expression:AstExpression = Variable(name, referenceSpan, reference);
 			if (match(TokenKind.LeftParen)) {
 				if (name == "Embed.text" && embedded != null)
 					return parsePostfix(parseEmbeddedText(referenceSpan));
@@ -3151,8 +3152,8 @@ class Parser {
 					? parseMatchPattern(name) : parseCallArguments(name);
 				var close = consume(TokenKind.RightParen);
 				expression = Call(name, arguments,
-					SourceSpan.reference(referenceSpan.file, referenceSpan.start, endOf(close),
-					referenceSpan.isBareReference));
+					new SourceSpan(referenceSpan.file, referenceSpan.start, endOf(close)),
+					reference);
 			}
 			return parsePostfix(expression);
 		}
@@ -3525,8 +3526,8 @@ class Parser {
 					combinations = next;
 				}
 				[for (combination in combinations) ArrayLiteral(combination, span)];
-			case Call(name, arguments, span):
-				expandCallPattern(name, arguments, span);
+			case Call(name, arguments, span, reference):
+				expandCallPattern(name, arguments, span, reference);
 			case Capture(name, inner, span):
 				[for (alternative in expandPatternAlternatives(inner)) Capture(name, alternative, span)];
 			case Extractor(expression, inner, span):
@@ -3534,8 +3535,8 @@ class Parser {
 			case _: [pattern];
 		};
 
-	static function expandCallPattern(name:String, arguments:Array<AstExpression>,
-			span:SourceSpan):Array<AstExpression> {
+	static function expandCallPattern(name:String, arguments:Array<AstExpression>, span:SourceSpan,
+			reference:Null<AstReference>):Array<AstExpression> {
 		var combinations:Array<Array<AstExpression>> = [[]];
 		for (argument in arguments) {
 			var expanded = expandPatternAlternatives(argument),
@@ -3548,7 +3549,7 @@ class Parser {
 				}
 			combinations = next;
 		}
-		return [for (arguments in combinations) Call(name, arguments, span)];
+		return [for (arguments in combinations) Call(name, arguments, span, reference)];
 	}
 
 	/**
@@ -3762,8 +3763,8 @@ class Parser {
 					var call = switch expression {
 						case Member(object, name, _): MethodCall(object, name, arguments,
 							expressionSpan(object).merge(end));
-						case Variable(name, start): Call(name, arguments,
-							SourceSpan.reference(start.file, start.start, end.end, start.isBareReference));
+						case Variable(name, start, reference): Call(name, arguments,
+							new SourceSpan(start.file, start.start, end.end), reference);
 						default: throw new InternalError("A call's type arguments follow a name");
 					};
 					expression = GenericCall(call, typeArguments, expressionSpan(call));
@@ -3777,8 +3778,8 @@ class Parser {
 				});
 				var end = spanOf(consume(TokenKind.RightParen));
 				expression = switch expression {
-					case Variable(name, start): Call(name, arguments,
-						SourceSpan.reference(start.file, start.start, end.end, start.isBareReference));
+					case Variable(name, start, reference): Call(name, arguments,
+						new SourceSpan(start.file, start.start, end.end), reference);
 					default: ClosureCall(expression, arguments, expressionSpan(expression).merge(end));
 				};
 				continue;

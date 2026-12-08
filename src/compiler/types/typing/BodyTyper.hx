@@ -1114,10 +1114,10 @@ class BodyTyper implements BodyTyping {
 					throw new InternalError("Simple statement was not dispatched");
 				case Continue(_):
 					throw new InternalError("Simple statement was not dispatched");
-				case Increment(name, delta, span):
-					output.push(statementTyper.typeIncrement(name, delta, span, scope));
-				case Assignment(name, expression, span):
-					output.push(statementTyper.typeAssignment(name, expression, span, scope));
+				case Increment(name, delta, span, reference):
+					output.push(statementTyper.typeIncrement(name, delta, span, reference, scope));
+				case Assignment(name, expression, span, _, reference):
+					output.push(statementTyper.typeAssignment(name, expression, span, reference, scope));
 				case IndexAssignment(array, offset, expression, span):
 					output.push(statementTyper.typeIndexAssignment(array, offset, expression, span, scope));
 				case FieldAssignment(receiverExpression, fieldName, expression, span):
@@ -1358,8 +1358,8 @@ class BodyTyper implements BodyTyping {
 		predicates:Array<TypedSwitchPredicate>
 	}> {
 		return switch value {
-			case Variable(name, span):
-				var info = patternConstructor(name, span, expected, scope);
+			case Variable(name, span, reference):
+				var info = patternConstructor(name, span, reference, expected, scope);
 				if (info == null || info.params.length != 0)
 					return null;
 				var instanceType = enumInstance(expected) ?? TInstance(NominalKind.Enum,
@@ -1372,8 +1372,8 @@ class BodyTyper implements BodyTyping {
 						bindings:[],
 						predicates:[]
 				};
-			case Call(name, written, span):
-				var info = patternConstructor(name, span, expected, scope);
+			case Call(name, written, span, reference):
+				var info = patternConstructor(name, span, reference, expected, scope);
 				if (info == null)
 					return null;
 				var instanceType = enumInstance(expected) ?? TInstance(NominalKind.Enum,
@@ -1469,17 +1469,17 @@ class BodyTyper implements BodyTyping {
 				typePayloadPattern(inner, type, abstractName, index, fieldStorageType, path, bindings, predicates,
 					scope);
 			case Variable("_", _):
-			case Variable(name, span):
+			case Variable(name, span, reference):
 				var constantName = enumAbstractPatternConstant(abstractName, name),
-					capture = constantName == null ? patternBindingName(name, span, type, scope) : null;
+					capture = constantName == null ? patternBindingName(name, span, reference, type, scope) : null;
 				if (capture != null)
 					bind(capture, span);
 				else
 					require(typePayloadConstant(pattern, type, constantName), -1);
 			case TemporaryVariable(local, span):
 				bind(local.name, span, local);
-			case Call(name, written, span):
-				var info = patternConstructor(name, span, type, scope);
+			case Call(name, written, span, reference):
+				var info = patternConstructor(name, span, reference, type, scope);
 				if (info == null) {
 					require(typePayloadConstant(pattern, type, null), -1);
 					return;
@@ -1534,7 +1534,7 @@ class BodyTyper implements BodyTyping {
 	/** A constant payload pattern of `type`: the enum abstract value `constantName` names, when given, or `value` itself. */
 	function typePayloadConstant(value:AstExpression, type:CompilerType, constantName:Null<String>):TypedExpression {
 		var resolvedValue = switch value {
-			case Variable(_, span) if (constantName != null): Variable(constantName, span);
+			case Variable(_, span, reference) if (constantName != null): Variable(constantName, span, reference);
 			default: value;
 		};
 		return requireCaseConstant(coerce(typePatternValue(resolvedValue, new Scope(), type), type,
@@ -1645,8 +1645,8 @@ class BodyTyper implements BodyTyping {
 
 	function switchSubjectBinding(value:AstExpression, expected:CompilerType, scope:Scope):Null<String> {
 		return switch value {
-			case Variable(name, span):
-				var capture = patternBindingName(name, span, expected, scope);
+			case Variable(name, span, reference):
+				var capture = patternBindingName(name, span, reference, expected, scope);
 				capture == null ? null : declarePatternName(capture, expected, span, scope).id;
 			// A temporary the typer put in the pattern binds, whatever its name.
 			case TemporaryVariable(local, span):
@@ -1656,9 +1656,10 @@ class BodyTyper implements BodyTyping {
 	}
 
 	/** Bare lowercase names bind unless the matcher finds a constructor or a compile-time constant. */
-	function patternBindingName(name:String, span:SourceSpan, expected:CompilerType, scope:Scope):Null<String> {
-		var capture = AstPredicates.patternCaptureName(name, span);
-		if (capture == null || patternConstructor(name, span, expected, scope) != null
+	function patternBindingName(name:String, span:SourceSpan, reference:Null<AstReference>, expected:CompilerType,
+			scope:Scope):Null<String> {
+		var capture = AstPredicates.patternCaptureName(name, reference);
+		if (capture == null || patternConstructor(name, span, reference, expected, scope) != null
 			|| expectedEnumAbstractDeclaresValue(expected, capture))
 			return null;
 		if (!scope.hasVisibleLocal(capture)) {
@@ -1683,8 +1684,8 @@ class BodyTyper implements BodyTyping {
 			return typeExpression(value, scope, expected)
 		catch (error:CompileError) {
 			switch value {
-				case Variable(name,
-					span) if (name.indexOf(".") < 0 && AstPredicates.patternCaptureName(name, span) == null
+				case Variable(name, span,
+					reference) if (name.indexOf(".") < 0 && AstPredicates.patternCaptureName(name, reference) == null
 					&& error.diagnostic.message == 'Unknown variable "$name"'):
 					fail(error.diagnostic.code,
 						'Unknown identifier : $name, pattern variables must be lower-case or with `var ` prefix', span);
@@ -1713,11 +1714,11 @@ class BodyTyper implements BodyTyping {
 	 * Null when the name is no enum constructor. A constructor whose enum the subject cannot hold is an error, as in
 	 * Haxe, rather than a pattern matching by constructor index.
 	 */
-	function patternConstructor(name:String, span:SourceSpan, expected:CompilerType,
+	function patternConstructor(name:String, span:SourceSpan, reference:Null<AstReference>, expected:CompilerType,
 			scope:Scope):Null<EnumConstructorInfo> {
 		var expectedEnum = enumName(expected);
-		if (span.isBareReference) {
-			var sourceName = span.referenceName ?? name;
+		if (reference != null && reference.isBare) {
+			var sourceName = reference.written ?? name;
 			if (expectedEnum != null) {
 				var own = enumCaseInfo(expectedEnum + "." + lastPathSegment(sourceName));
 				if (own != null)
@@ -1884,8 +1885,7 @@ class BodyTyper implements BodyTyping {
 		var size = span.file.utf8LengthAt(span.start, name);
 		if (size < 0 || span.start + size > span.end)
 			return span;
-		return span.start + size == span.end ? span : SourceSpan.reference(span.file, span.start, span.start + size,
-			span.isBareReference, span.referenceName);
+		return span.start + size == span.end ? span : new SourceSpan(span.file, span.start, span.start + size);
 	}
 
 	/**
@@ -1922,7 +1922,7 @@ class BodyTyper implements BodyTyping {
 			span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
 		if (binding == null)
 			throw new InternalError('Generated syntax reads "$name" before its declaration', span);
-		return typeVariableExpression(name, span, scope, expectedType, binding);
+		return typeVariableExpression(name, span, null, scope, expectedType, binding);
 	}
 
 	/**
@@ -1931,7 +1931,8 @@ class BodyTyper implements BodyTyping {
 	 */
 	public function typeReceiver(object:AstExpression, scope:Scope):TypedExpression
 		return switch object {
-			case Variable(name, span): typeVariableExpression(name, span, scope, null, null, false, true);
+			case Variable(name, span, reference): typeVariableExpression(name, span, reference, scope, null, null,
+				false, true);
 			default: typeExpression(object, scope);
 		};
 
@@ -1939,12 +1940,12 @@ class BodyTyper implements BodyTyping {
 	 * `name` written as an expression. A class, interface or enum name is its type value (`TypeValues`); an abstract's name is
 	 * only a `receiver` of its statics, as an abstract has no runtime type to be a value of.
 	 */
-	public function typeVariableExpression(name:String, span:SourceSpan, scope:Scope,
+	public function typeVariableExpression(name:String, span:SourceSpan, reference:Null<AstReference>, scope:Scope,
 			expectedType:Null<CompilerType>, ?bound:compiler.types.analysis.Scope.LocalBinding,
 			rawGeneric:Bool = false, receiver:Bool = false):TypedExpression {
 		var referenceName = name, referenceSpan = span;
 		// Canonical module names are fallbacks: a source-level member takes precedence, including an inherited one.
-		var sourceName = span.isBareReference ? span.referenceName : null,
+		var sourceName = AstReference.bareName(reference),
 			owner = context.lexicalOwner,
 			thisType = scope.receiverType();
 		// In an abstract's instance method `abstract` is `this` as a value of the abstract, as in Haxe.
@@ -2031,12 +2032,13 @@ class BodyTyper implements BodyTyping {
 					&& (findFieldType(thisType, name) != null || enumConstantOwner(thisType, name) != null))
 					return typedMemberWithFlow(implicitReceiver(span, scope), name, span, scope);
 			}
-			var enumLiteral = sourceIsBareReference(span) ? expectedEnumLiteral(name, expectedType, span) : null;
+			var isBare = reference != null && reference.isBare,
+				enumLiteral = isBare ? expectedEnumLiteral(name, expectedType, span) : null;
 			if (enumLiteral != null)
 				return enumLiteral;
 			// A value of the enum abstract that is expected here outranks a class of the same name, as a
 			// value of an expected enum does above; the class stays reachable wherever no value is expected.
-			var abstractValue = sourceIsBareReference(span) ? expectedEnumAbstractValue(name, expectedType,
+			var abstractValue = isBare ? expectedEnumAbstractValue(name, expectedType,
 				span) : null;
 			if (abstractValue != null)
 				return abstractValue;
@@ -2156,7 +2158,7 @@ class BodyTyper implements BodyTyping {
 					var payloadCase = namedPayloadCase(name, expectedType, span);
 					if (payloadCase != null)
 						return enumConstructorFunction(payloadCase.enumName, payloadCase.enumName, payloadCase.index,
-							expectedType, span, scope);
+							expectedType, span, reference, scope);
 					var thisType = scope.receiverType(),
 						field = thisType == null ? null : findFieldType(thisType, name);
 					if (field == null && session.declarations.aliases.exists(name))
@@ -2206,7 +2208,7 @@ class BodyTyper implements BodyTyping {
 							fail(DiagnosticCode.NAME_OR_MEMBER, 'Unknown enum case "$name"', span);
 						if (enumDecl.cases[index].params.length > 0)
 							return enumConstructorFunction(isEnumAlias ? qualifierName : enumName, enumName, index,
-								expectedType, span, scope);
+								expectedType, span, reference, scope);
 						var literalType:CompilerType = isEnumAlias ? qualifiedEnum : enumLiteralType(enumDecl,
 							expectedType,
 							span);
@@ -2223,7 +2225,7 @@ class BodyTyper implements BodyTyping {
 						if (caseEnum != null && enumDeclaresCase(caseEnum, caseName)) {
 							var caseReference = leadingParts(name, parts, caseEnd),
 								value = typeExpression(Variable(caseReference,
-									referencePrefixSpan(caseReference, span)), scope);
+									referencePrefixSpan(caseReference, span), reference), scope);
 							for (index in caseEnd...parts.length)
 								value = typedMemberWithFlow(value, parts[index],
 									referencePrefixSpan(leadingParts(name, parts, index + 1), span), scope);
@@ -2254,7 +2256,7 @@ class BodyTyper implements BodyTyping {
 								referencePrefixSpan(leadingParts(name, parts, classEnd), span));
 						classEnd--;
 					}
-					var object = typeReceiver(Variable(objectName, span), scope);
+					var object = typeReceiver(Variable(objectName, span, reference), scope);
 					for (index in 1...parts.length)
 						object = memberOrExtension(object, parts[index],
 							referencePrefixSpan(leadingParts(name, parts, index + 1), span), scope);
@@ -3239,7 +3241,7 @@ class BodyTyper implements BodyTyping {
 	 * names it (an alias, or the enum itself), through which the lambda's body constructs the case.
 	 */
 	function enumConstructorFunction(written:String, enumName:String, index:Int, expectedType:Null<CompilerType>,
-			span:SourceSpan, scope:Scope):TypedExpression {
+			span:SourceSpan, reference:Null<AstReference>, scope:Scope):TypedExpression {
 		var declaration = session.enumDecls.required(enumName),
 			enumCase = declaration.cases[index],
 			arguments:Array<AstArgument> = [],
@@ -3269,7 +3271,7 @@ class BodyTyper implements BodyTyping {
 					enumParameterType(declaration.typeParameters, parameter, instance)
 			], instance, FunctionTypes.ofArguments(arguments));
 		}
-		var call = Call(written + "." + enumCase.name, passed, span);
+		var call = Call(written + "." + enumCase.name, passed, span, reference);
 		return typeExpression(Lambda(arguments, [Return(call, span)],
 			LambdaName.declared(DeclaredLambda.Case, '$enumName.${enumCase.name}', span.start), span), scope, expected);
 	}
@@ -3309,15 +3311,13 @@ class BodyTyper implements BodyTyping {
 		};
 	}
 
-	static function sourceIsBareReference(span:SourceSpan):Bool
-		return span.isBareReference;
-
-	public function resolveReceiver(name:String, span:SourceSpan, scope:Scope):Null<TypedExpression> {
-		if (localAt(Variable(name, span), scope) != null)
-			return typeExpression(Variable(name, span), scope);
+	public function resolveReceiver(name:String, span:SourceSpan, reference:Null<AstReference>,
+			scope:Scope):Null<TypedExpression> {
+		if (localAt(Variable(name, span, reference), scope) != null)
+			return typeExpression(Variable(name, span, reference), scope);
 		var thisType = scope.receiverType();
 		if (thisType != null && findFieldType(thisType, name) != null)
-			return typeExpression(Variable(name, span), scope);
+			return typeExpression(Variable(name, span, reference), scope);
 		var owner = context.lexicalOwner,
 			staticField:Null<{owner:String, type:CompilerType}> = null;
 		if (owner != null)

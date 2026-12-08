@@ -61,7 +61,8 @@ interface BodyTyping {
 	function exhaustiveSwitch(type:CompilerType, cases:Array<TypedSwitchCase>):Bool;
 
 	// Expression forms BodyTyper owns.
-	function typeVariableExpression(name:String, span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>,
+	function typeVariableExpression(name:String, span:SourceSpan, reference:Null<compiler.syntax.Ast.AstReference>,
+			scope:Scope, expectedType:Null<CompilerType>,
 			?bound:compiler.types.analysis.Scope.LocalBinding, rawGeneric:Bool = false,
 			receiver:Bool = false):TypedExpression;
 
@@ -104,7 +105,8 @@ interface BodyTyping {
 	function fieldType(type:CompilerType, name:String, span:SourceSpan):CompilerType;
 	function typedMember(typedObject:TypedExpression, name:String, span:SourceSpan):TypedExpression;
 	function typedMemberWithFlow(object:TypedExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression;
-	function resolveReceiver(name:String, span:SourceSpan, scope:Scope):Null<TypedExpression>;
+	function resolveReceiver(name:String, span:SourceSpan, reference:Null<compiler.syntax.Ast.AstReference>,
+			scope:Scope):Null<TypedExpression>;
 	function lexicalMethod(name:String):Null<SemanticMethodInfo>;
 	function findStaticFieldNullable(className:String, name:String):Null<{owner:String, type:CompilerType}>;
 	function findStaticField(className:String, name:String, span:SourceSpan):{owner:String, type:CompilerType};

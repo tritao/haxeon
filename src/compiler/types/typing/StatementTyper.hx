@@ -17,6 +17,7 @@ import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.runtime.PlatformAbi;
 import compiler.syntax.Ast.AstExpression;
+import compiler.syntax.Ast.AstReference;
 import compiler.syntax.Ast.AstCatch;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstSwitchCase;
@@ -436,9 +437,10 @@ class StatementTyper {
 				span);
 	}
 
-	public function typeIncrement(name:String, delta:Int, span:SourceSpan, scope:Scope):TypedStatement {
+	public function typeIncrement(name:String, delta:Int, span:SourceSpan, reference:Null<AstReference>,
+			scope:Scope):TypedStatement {
 		var written = name;
-		name = sourceTarget(name, span, scope);
+		name = sourceTarget(name, span, reference, scope);
 		var dot = name.indexOf("."),
 			binding = dot < 0 ? bodyTyper.referenceBinding(written, span, name, scope) : null,
 			rootBinding = dot < 0 ? null : bodyTyper.referenceBinding(BindingWalker.rootOf(written), span,
@@ -455,7 +457,7 @@ class StatementTyper {
 			|| (current == null && root != null && sameType(root, TDynamic))) {
 			// Adding keeps an Int an Int; subtracting would give a Float, as `target -= 1` does.
 			var step = delta > 0 ? IntegerLiteral(1, span) : Negate(IntegerLiteral(1, span), span);
-			return typeAssignment(name, Add(Variable(name, span), step, span), span, scope);
+			return typeAssignment(name, Add(Variable(name, span, reference), step, span), span, reference, scope);
 		}
 		if (binding != null && !scope.isAssignedBinding(binding))
 			fail(DiagnosticCode.DEFINITE_ASSIGNMENT, 'Local "$name" may be used before assignment', span);
@@ -471,7 +473,7 @@ class StatementTyper {
 				|| ClassProperties.staticAccessor(session, staticField.owner, fieldName, true) != null
 				|| ClassProperties.staticAccessor(session, staticField.owner, fieldName, false) != null)) {
 				var step = delta > 0 ? IntegerLiteral(1, span) : Negate(IntegerLiteral(1, span), span);
-				return typeAssignment(name, Add(Variable(name, span), step, span), span, scope);
+				return typeAssignment(name, Add(Variable(name, span, reference), step, span), span, reference, scope);
 			}
 			if (staticField == null || (!sameType(staticField.type, TInt) && !sameType(staticField.type, TFloat)))
 				fail(DiagnosticCode.INCREMENT_TARGET, 'Increment requires a numeric local or static field "$name"',
@@ -503,8 +505,8 @@ class StatementTyper {
 	 * ModuleCanonicalizer.targetSpan). As for a read, the source name wins when it names a local, a member of `this` or a static
 	 * of the enclosing class.
 	 */
-	function sourceTarget(name:String, span:SourceSpan, scope:Scope):String {
-		var source = span.isBareReference ? span.referenceName : null;
+	function sourceTarget(name:String, span:SourceSpan, reference:Null<AstReference>, scope:Scope):String {
+		var source = AstReference.bareName(reference);
 		if (source == null || source == name || source.indexOf(".") >= 0)
 			return name;
 		if (bodyTyper.referenceBinding(source, span, source, scope) != null)
@@ -528,11 +530,11 @@ class StatementTyper {
 			?assigned:AssignedValue):Null<TypedStatement>
 		return switch statement {
 			case TemporaryAssignment(local, value, span):
-				typeAssignment(local.name, value, span, scope, assigned,
+				typeAssignment(local.name, value, span, null, scope, assigned,
 					requiredBinding(scope.bindingOfTemporary(local),
 					local.name, span));
 			case DeclaredAssignment(name, declaration, value, span):
-				typeAssignment(name, value, span, scope, assigned,
+				typeAssignment(name, value, span, null, scope, assigned,
 					requiredBinding(scope.bindingOf(BindingWalker.keyOf(name, declaration)), name, span));
 			default: null;
 		};
@@ -556,7 +558,8 @@ class StatementTyper {
 		if (generated != null)
 			return assigned.value(generated);
 		var statement = switch assignment {
-			case Assignment(name, expression, storeSpan): typeAssignment(name, expression, storeSpan, scope, assigned);
+			case Assignment(name, expression, storeSpan, _,
+				reference): typeAssignment(name, expression, storeSpan, reference, scope, assigned);
 			case FieldAssignment(receiver, fieldName, expression, storeSpan):
 				typeFieldAssignment(receiver, fieldName, expression, storeSpan, scope, assigned);
 			case IndexAssignment(array, offset, expression, storeSpan):
@@ -578,13 +581,13 @@ class StatementTyper {
 	static inline function setterStore(assigned:Null<AssignedValue>, call:TypedExpression):TypedExpression
 		return assigned == null ? call : assigned.setter(call);
 
-	public function typeAssignment(name:String, expression:AstExpression, span:SourceSpan, scope:Scope,
-			?assigned:AssignedValue, ?bound:LocalBinding):TypedStatement {
+	public function typeAssignment(name:String, expression:AstExpression, span:SourceSpan,
+			reference:Null<AstReference>, scope:Scope, ?assigned:AssignedValue, ?bound:LocalBinding):TypedStatement {
 		// `_ = value;` evaluates the value and drops it on purpose: `_` names no variable there.
 		if (name == DISCARD && bound == null)
 			return TExpression(bodyTyper.typeExpression(expression, scope), span);
 		var written = name;
-		name = sourceTarget(name, span, scope);
+		name = sourceTarget(name, span, reference, scope);
 		var dot = name.lastIndexOf(".");
 		if (dot < 0) {
 			var binding = bound != null ? bound : bodyTyper.referenceBinding(written, span, name, scope);

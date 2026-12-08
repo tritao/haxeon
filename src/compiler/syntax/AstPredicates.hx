@@ -1,6 +1,5 @@
 package compiler.syntax;
 
-import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
@@ -50,8 +49,9 @@ class AstPredicates {
 		};
 
 	/** The written identifier of a potential capture, before module and import qualification. */
-	public static function patternCaptureName(name:String, span:SourceSpan):Null<String> {
-		var written = span.isBareReference ? span.referenceName ?? name : name;
+	public static function patternCaptureName(name:String,
+			reference:Null<compiler.syntax.Ast.AstReference>):Null<String> {
+		var written = compiler.syntax.Ast.AstReference.bareName(reference) ?? name;
 		if (written == "_" || written.indexOf(".") >= 0)
 			return null;
 		var first = written.charCodeAt(0);

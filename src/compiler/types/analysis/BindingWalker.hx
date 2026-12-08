@@ -467,8 +467,8 @@ class BindingWalker implements AstChildVisitor {
 	/** Every name in a case pattern may bind a variable; naming too many is the safe error. */
 	function bindPattern(pattern:AstExpression, span:SourceSpan):Void {
 		switch pattern {
-			case Variable(name, variableSpan):
-				var capture = compiler.syntax.AstPredicates.patternCaptureName(name, variableSpan);
+			case Variable(name, variableSpan, reference):
+				var capture = compiler.syntax.AstPredicates.patternCaptureName(name, reference);
 				if (capture != null)
 					declare(capture, variableSpan, Pattern, null, null, variableSpan);
 			case TemporaryVariable(local, variableSpan):

@@ -565,14 +565,13 @@ class ModuleCanonicalizer {
 	}
 
 	/**
-	 * The span of an assignment or increment whose bare target was qualified as a module-level variable, carrying the source name
-	 * as a read's does: a local, a member of `this` or a static of the enclosing class of that name takes precedence (typing).
+	 * The reference of an assignment or increment whose bare target was qualified as a module-level variable, carrying the source
+	 * name as a read's does: a local, a member of `this` or a static of the enclosing class of that name takes precedence (typing).
 	 */
-	static function targetSpan(name:String, module:String, locals:LocalScope,
-			span:compiler.core.Source.SourceSpan):compiler.core.Source.SourceSpan
+	static function targetReference(name:String, locals:LocalScope,
+			reference:Null<compiler.syntax.Ast.AstReference>):Null<compiler.syntax.Ast.AstReference>
 		return name.indexOf(".") >= 0
-			|| locals.get(name) != true ? span : compiler.core.Source.SourceSpan.reference(span.file,
-			span.start, span.end, true, name);
+			|| locals.get(name) != true ? reference : new compiler.syntax.Ast.AstReference(true, name);
 
 	public static function canonicalStatement(s:AstStatement, module:String, entry:String, locals:LocalScope,
 			?aliases:AliasTable):AstStatement
@@ -598,9 +597,10 @@ class ModuleCanonicalizer {
 				TemporaryAssignment(local, canonicalExpression(e, module, entry, locals, aliases), span);
 			case DeclaredAssignment(name, declaration, e, span):
 				DeclaredAssignment(name, declaration, canonicalExpression(e, module, entry, locals, aliases), span);
-			case Assignment(n, e,
-				span): Assignment(canonicalAssignmentTarget(n, module, entry, locals, aliases, span),
-				canonicalExpression(e, module, entry, locals, aliases), targetSpan(n, module, locals, span));
+			case Assignment(n, e, span, _,
+				reference): Assignment(canonicalAssignmentTarget(n, module, entry, locals, aliases, span),
+				canonicalExpression(e, module, entry, locals, aliases), span, null,
+				targetReference(n, locals, reference));
 			case IndexAssignment(array, offset, e,
 				span): IndexAssignment(canonicalExpression(array, module, entry, locals, aliases),
 				canonicalExpression(offset, module, entry, locals, aliases),
@@ -624,10 +624,9 @@ class ModuleCanonicalizer {
 			case ReturnVoid(span): ReturnVoid(span);
 			case Break(span): Break(span);
 			case Continue(span): Continue(span);
-			case Increment(name, delta,
-				span): Increment(canonicalAssignmentTarget(name, module, entry, locals, aliases, span),
-				delta,
-				targetSpan(name, module, locals, span));
+			case Increment(name, delta, span,
+				reference): Increment(canonicalAssignmentTarget(name, module, entry, locals, aliases, span),
+				delta, span, targetReference(name, locals, reference));
 			case If(c, y, n,
 				span): If(canonicalExpression(c, module, entry, locals, aliases),
 				canonicalBlock(y, module, entry, locals, aliases),
@@ -663,8 +662,8 @@ class ModuleCanonicalizer {
 		var names:Array<Null<String>> = [];
 		function collect(value:AstExpression):Void {
 			switch value {
-				case Variable(name, span):
-					var capture = AstPredicates.patternCaptureName(name, span);
+				case Variable(name, _, reference):
+					var capture = AstPredicates.patternCaptureName(name, reference);
 					if (capture != null && (aliases == null || !aliases.isPatternConstant(name)))
 						names.push(capture);
 				case Capture(name, inner, _):
@@ -694,13 +693,12 @@ class ModuleCanonicalizer {
 				NullLiteral(_),
 				Unreachable(_), EmptyExpression(_), BreakExpression(_), ContinueExpression(_),
 				ErrorExpression(_), TemporaryVariable(_, _), DeclaredVariable(_, _, _), DefaultArgument(_): e;
-			case Variable(name, span):
+			case Variable(name, span, reference):
 				var imported = importedReference(name, locals, aliases),
 					resolved = imported != null ? storedImport(name, imported, aliases,
 						span) : stored(moduleMemberPath(name, module, entry, locals), aliases);
-				resolved == name ? e : Variable(resolved,
-					compiler.core.Source.SourceSpan.reference(span.file, span.start, span.end, span.isBareReference,
-					span.referenceName == null ? name : span.referenceName));
+				resolved == name ? e : Variable(resolved, span,
+					compiler.syntax.Ast.AstReference.renamed(reference, name));
 			case Member(object, name, s):
 				var qualifiedName = expressionPath(e),
 					imported = qualifiedName == null ? null : importedReference(qualifiedName, locals, aliases),
@@ -827,15 +825,14 @@ class ModuleCanonicalizer {
 			case Range(start, rangeEnd,
 				s): Range(canonicalExpression(start, module, entry, locals, aliases),
 				canonicalExpression(rangeEnd, module, entry, locals, aliases), s);
-			case Call(name, args, s):
+			case Call(name, args, s, reference):
 				var local = locals.get(compiler.core.QualifiedName.first(name)) == false,
 					imported = local ? null : resolveOptionalExpressionAlias(name, aliases),
 					resolved = imported != null ? storedImport(name, imported, aliases,
 						s) : stored(moduleMemberPath(name, module, entry, locals), aliases);
 				Call(resolved, [for (argument in args) canonicalExpression(argument, module, entry, locals, aliases)],
-					resolved == name ? s : compiler.core.Source.SourceSpan.reference(s.file, s.start, s.end,
-					s.isBareReference,
-					s.referenceName == null ? name : s.referenceName));
+					s,
+					resolved == name ? reference : compiler.syntax.Ast.AstReference.renamed(reference, name));
 			case NativeLayoutQuery(kind, type, field, s): NativeLayoutQuery(kind, canonicalType(type, aliases), field,
 				s);
 			case KeyPathLiteral(root, fields, s):

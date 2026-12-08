@@ -101,9 +101,13 @@ class CanonicalComparison {
 	public static function aliases(left:AstTypeAlias, right:AstTypeAlias, positions:PositionsCount):Bool
 		return new CanonicalComparison(positions, null).astTypeAlias(left, right);
 
+	static function reference(left:Null<compiler.syntax.Ast.AstReference>,
+			right:Null<compiler.syntax.Ast.AstReference>):Bool
+		return left == right || left != null && right != null && left.isBare == right.isBare
+			&& left.written == right.written;
+
 	function span(left:SourceSpan, right:SourceSpan):Bool {
-		if (left.isBareReference != right.isBareReference || left.referenceName != right.referenceName
-			|| left.generatedReason != right.generatedReason)
+		if (left.generatedReason != right.generatedReason)
 			return false;
 		return switch positions {
 			case Ignored: true;
@@ -280,9 +284,10 @@ class CanonicalComparison {
 					case ErrorExpression(r0): span(l0, r0);
 					default: false;
 				};
-			case Variable(l0, l1): switch right {
-					case Variable(r0, r1): l0 == r0
-						&& span(l1, r1);
+			case Variable(l0, l1, l2): switch right {
+					case Variable(r0, r1, r2): l0 == r0
+						&& span(l1, r1)
+						&& reference(l2, r2);
 					default: false;
 				};
 			case TemporaryVariable(l0, l1): switch right {
@@ -550,10 +555,11 @@ class CanonicalComparison {
 						&& span(l2, r2);
 					default: false;
 				};
-			case Call(l0, l1, l2): switch right {
-					case Call(r0, r1, r2): l0 == r0
+			case Call(l0, l1, l2, l3): switch right {
+					case Call(r0, r1, r2, r3): l0 == r0
 						&& array(l1, r1, astExpression)
-						&& span(l2, r2);
+						&& span(l2, r2)
+						&& reference(l3, r3);
 					default: false;
 				};
 			case NativeLayoutQuery(l0, l1, l2, l3): switch right {
@@ -670,10 +676,11 @@ class CanonicalComparison {
 						&& span(l3, r3);
 					default: false;
 				};
-			case Assignment(l0, l1, l2): switch right {
-					case Assignment(r0, r1, r2): l0 == r0
+			case Assignment(l0, l1, l2, _, l4): switch right {
+					case Assignment(r0, r1, r2, _, r4): l0 == r0
 						&& astExpression(l1, r1)
-						&& span(l2, r2);
+						&& span(l2, r2)
+						&& reference(l4, r4);
 					default: false;
 				};
 			case TemporaryDeclaration(l0, l1, l2, l3): switch right {
@@ -778,10 +785,11 @@ class CanonicalComparison {
 						&& span(l4, r4);
 					default: false;
 				};
-			case Increment(l0, l1, l2): switch right {
-					case Increment(r0, r1, r2): l0 == r0
+			case Increment(l0, l1, l2, l3): switch right {
+					case Increment(r0, r1, r2, r3): l0 == r0
 						&& l1 == r1
-						&& span(l2, r2);
+						&& span(l2, r2)
+						&& reference(l3, r3);
 					default: false;
 				};
 			case Expression(l0, l1): switch right {

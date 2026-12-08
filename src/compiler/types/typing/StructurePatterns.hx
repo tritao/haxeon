@@ -163,8 +163,8 @@ class StructurePatterns {
 	static function matchesNull(value:AstExpression):Bool
 		return switch value {
 			case NullLiteral(_): true;
-			case Variable(name, span): name == "_"
-				|| compiler.syntax.AstPredicates.patternCaptureName(name, span) != null;
+			case Variable(name, _, reference): name == "_"
+				|| compiler.syntax.AstPredicates.patternCaptureName(name, reference) != null;
 			case Capture(_, inner, _): matchesNull(inner);
 			default: false;
 		};

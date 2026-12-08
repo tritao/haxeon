@@ -94,8 +94,8 @@ class ExtractorPatterns {
 			// A captured part becomes a named extractor, `name = _ => part`, which binds the part to the name.
 			case Capture(name, inner, span):
 				Capture(name, nestedPatterns(inner, parent), span);
-			case Call(name, arguments, span):
-				Call(name, [for (argument in arguments) nestedPatterns(argument, Payload)], span);
+			case Call(name, arguments, span, reference):
+				Call(name, [for (argument in arguments) nestedPatterns(argument, Payload)], span, reference);
 			case MethodCall(object, name, arguments, span):
 				MethodCall(object, name, [for (argument in arguments) nestedPatterns(argument, Payload)], span);
 			case ArrayLiteral(values, span):
@@ -460,8 +460,8 @@ class ExtractorPatterns {
 		if (span.start == hole.start && span.end == hole.end && extractorOf(pattern) != null)
 			return replacement;
 		return switch pattern {
-			case Call(name, arguments, callSpan):
-				Call(name, [for (argument in arguments) replaceHole(argument, hole, replacement)], callSpan);
+			case Call(name, arguments, callSpan, reference):
+				Call(name, [for (argument in arguments) replaceHole(argument, hole, replacement)], callSpan, reference);
 			case MethodCall(object, name, arguments, callSpan):
 				MethodCall(object, name, [for (argument in arguments) replaceHole(argument, hole, replacement)],
 					callSpan);
@@ -483,8 +483,8 @@ class ExtractorPatterns {
 	static function isIrrefutable(pattern:AstExpression):Bool
 		return switch pattern {
 			// A constructor the resolver qualified (`Direction.Out`) is no capture, whatever its first letter.
-			case Variable(name, span):
-				name == "_" || compiler.syntax.AstPredicates.patternCaptureName(name, span) != null;
+			case Variable(name, _, reference):
+				name == "_" || compiler.syntax.AstPredicates.patternCaptureName(name, reference) != null;
 			// A structure has the fields its type gives it, so one whose fields all match anything matches anything too.
 			case ObjectLiteral(fields, _):
 				var all = true;

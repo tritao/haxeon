@@ -21,6 +21,7 @@ import compiler.runtime.RuntimeType;
 import compiler.syntax.Ast.AstAbstract;
 import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstExpression;
+import compiler.syntax.Ast.AstReference;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstEnumParameter;
 import compiler.syntax.Ast.AstType;
@@ -1677,7 +1678,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	}
 
 	public function typeImplicitFunctionFieldCall(name:String, arguments:Array<AstExpression>, span:SourceSpan,
-			scope:Scope):Null<TypedExpression> {
+			reference:Null<AstReference>, scope:Scope):Null<TypedExpression> {
 		var thisType = scope.receiverType(),
 			callableFieldType = thisType == null ? null : bodyTyper.findFieldType(thisType, name);
 		if (callableFieldType == null) {
@@ -1688,9 +1689,9 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			if (staticField == null)
 				return null;
 			var qualified = staticField.owner + "." + name;
-			return typeClosureCall(Variable(qualified, span), arguments, span, scope, qualified);
+			return typeClosureCall(Variable(qualified, span, reference), arguments, span, scope, qualified);
 		}
-		var fieldCallable = typeExpressionValue(Variable(name, span), scope);
+		var fieldCallable = typeExpressionValue(Variable(name, span, reference), scope);
 		return switch fieldCallable.type {
 			case TFunction(argumentTypes, result, flags):
 				var typed = functionValueArguments(arguments, argumentTypes, flags, null, scope, span,
@@ -2159,7 +2160,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	}
 
 	public function resolveFunctionCall(name:String, arguments:Array<AstExpression>, span:SourceSpan,
-			scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
+			reference:Null<AstReference>, scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
 		name = session.staticReference(name);
 		// A static method of a class or abstract by its qualified name (`C.m()`, or `m()` inside C); module functions have no info.
 		var calledMethod = session.methodInfoOf(name);
@@ -2175,7 +2176,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		if (hasSignature && session.signatures.required(name).isDynamic == true) {
 			var method = session.signatures.required(name);
 			if (BodyTyper.functionTypeParameters(method).length == 0)
-				return typeClosureCall(Variable(name, span), arguments, span, scope, name);
+				return typeClosureCall(Variable(name, span, reference), arguments, span, scope, name);
 			if (calledMethod == null)
 				throw new InternalError("Dynamic method without a declaring type");
 			var owner = DynamicMethods.staticOwner(session, calledMethod.owner),
@@ -2268,7 +2269,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		return join(line, text("\n"));
 	}
 
-	public function resolveImplicitMethodCall(name:String, arguments:Array<AstExpression>, span:SourceSpan, scope:Scope,
+	public function resolveImplicitMethodCall(name:String, arguments:Array<AstExpression>, span:SourceSpan,
+			reference:Null<AstReference>, scope:Scope,
 			expectedType:Null<CompilerType>):Null<TypedExpression> {
 		var owner = session.currentContext.lexicalOwner;
 		if (name.indexOf(".") >= 0 || owner == null)
@@ -2303,7 +2305,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			return typeIntrinsicMember(methodKey, bodyTyper.implicitReceiver(span, scope), arguments, span, scope);
 		if (DynamicMethods.isDynamic(session, method, methodInfo.owner)) {
 			if (methodInfo.isStatic)
-				return resolveFunctionCall(methodKey, arguments, span, scope, expectedType);
+				return resolveFunctionCall(methodKey, arguments, span, reference, scope, expectedType);
 			return typeMethodCall(bodyTyper.implicitReceiver(span, scope), name, arguments, span, scope, expectedType);
 		}
 		if (BodyTyper.functionTypeParameters(method).length > 0) {
@@ -2351,8 +2353,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			methodInfo.owner, method), methodKey, scope);
 	}
 
-	public function typeNamedCall(name:String, arguments:Array<AstExpression>, span:SourceSpan, scope:Scope,
-			expectedType:Null<CompilerType>):TypedExpression {
+	public function typeNamedCall(name:String, arguments:Array<AstExpression>, span:SourceSpan,
+			reference:Null<AstReference>, scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
 		var rawOwnerEnd = name.lastIndexOf(".");
 		if (rawOwnerEnd > 0) {
 			var written = name.substring(0, rawOwnerEnd),
@@ -2389,34 +2391,34 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		if (StringTools.startsWith(name, "super.") && name.indexOf(".", 6) < 0)
 			return typeSuperMethodCall(name.substring(6), arguments, span, scope);
 		// A canonical module function is only the fallback for a bare source call; members still win.
-		var sourceName = span.isBareReference ? span.referenceName : null;
+		var sourceName = AstReference.bareName(reference);
 		if (sourceName != null && sourceName.indexOf(".") < 0 && sourceName != name) {
-			var fieldCall = typeImplicitFunctionFieldCall(sourceName, arguments, span, scope);
+			var fieldCall = typeImplicitFunctionFieldCall(sourceName, arguments, span, reference, scope);
 			if (fieldCall != null)
 				return fieldCall;
-			var methodCall = resolveImplicitMethodCall(sourceName, arguments, span, scope, expectedType);
+			var methodCall = resolveImplicitMethodCall(sourceName, arguments, span, reference, scope, expectedType);
 			if (methodCall != null)
 				return methodCall;
 		}
-		var calleeLocal = bodyTyper.localAt(Variable(name, span), scope);
+		var calleeLocal = bodyTyper.localAt(Variable(name, span, reference), scope);
 		if (calleeLocal != null) {
 			// A local function runs a known body, so a call through it only clears facts when that body might.
 			var local = calleeLocal.localFunction;
 			if (local != null && local.generic != null) {
-				var callee = bodyTyper.typeVariableExpression(name, span, scope, null, calleeLocal, true);
+				var callee = bodyTyper.typeVariableExpression(name, span, reference, scope, null, calleeLocal, true);
 				return typeLocalGenericCall(local.generic, callee, arguments, span, scope, expectedType);
 			}
 			if (local != null && local.isInline == true)
 				return typeInlineCall(name, local, arguments, span, scope, expectedType);
-			return typeClosureCall(Variable(name, span), arguments, span, scope, name,
+			return typeClosureCall(Variable(name, span, reference), arguments, span, scope, name,
 				local == null || !session.localFunctionIsPure(local,
 				session.currentContext.lexicalOwner));
 		}
 		if (name.indexOf(".") < 0) {
-			var fieldCall = typeImplicitFunctionFieldCall(name, arguments, span, scope);
+			var fieldCall = typeImplicitFunctionFieldCall(name, arguments, span, reference, scope);
 			if (fieldCall != null)
 				return fieldCall;
-			var methodCall = resolveImplicitMethodCall(name, arguments, span, scope, expectedType);
+			var methodCall = resolveImplicitMethodCall(name, arguments, span, reference, scope, expectedType);
 			if (methodCall != null)
 				return methodCall;
 		}
@@ -2431,12 +2433,12 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				// A value in scope wins; otherwise the longest dotted prefix that
 				// names a type is the receiver, so "pkg.Type.FIELD.method()"
 				// types FIELD as a static member of pkg.Type.
-				var source = span.referenceName == null ? name : span.referenceName,
+				var source = reference == null || reference.written == null ? name : reference.written,
 					firstDot = source.indexOf("."),
 					path = name,
 					firstMember = 1;
 				receiverName = firstDot < 0 ? source : source.substring(0, firstDot);
-				receiver = bodyTyper.resolveReceiver(receiverName, span, scope);
+				receiver = bodyTyper.resolveReceiver(receiverName, span, reference, scope);
 				// A type is no value: the resolved name's longest type prefix names the receiver, which can be a sub-type of the
 				// module the first part names (`Lib.Helper.no()`).
 				if (receiver != null && receiver.expression.match(TClassRef(_)))
@@ -2469,7 +2471,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		if (receiver != null)
 			receiver = bodyTyper.methodReceiver(receiver);
 		var expectedEnumName = enumName(expectedType);
-		var enumCase = expectedEnumName != null && sourceIsBareReference(span) ? enumCaseInfoOf(expectedEnumName,
+		var enumCase = expectedEnumName != null && reference != null
+			&& reference.isBare ? enumCaseInfoOf(expectedEnumName,
 			name.indexOf(".") < 0 ? name : compiler.core.QualifiedName.last(name)) : null;
 		if (enumCase == null) {
 			enumCase = enumCaseInfo(name);
@@ -2482,7 +2485,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			return typeEnumConstructor(name, arguments, expectedType, enumCase, span, scope);
 		if (receiver != null && methodName != null) {
 			if (isEnumMatch(receiver, methodName, arguments))
-				return typeEnumMatch(Variable(name.substring(0, name.lastIndexOf(".")), span), arguments[0], span,
+				return typeEnumMatch(Variable(name.substring(0, name.lastIndexOf(".")), span, reference), arguments[0],
+					span,
 					scope);
 			return typeMethodCall(receiver, methodName, arguments, span, scope, expectedType, false, false,
 				declaredReceiver == receiver ? null : declaredReceiver);
@@ -2497,7 +2501,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			if (constructor != null && constructor.params.length == 0) {
 				var value = typeEnumConstructor(prefix, [], null, constructor, span, scope);
 				if (isEnumMatch(value, methodName, arguments))
-					return typeEnumMatch(Variable(prefix, span), arguments[0], span, scope);
+					return typeEnumMatch(Variable(prefix, span, reference), arguments[0], span, scope);
 				return typeMethodCall(value, methodName, arguments, span, scope, expectedType, false, false);
 			}
 			var abstractValue = bodyTyper.enumAbstractValueReference(prefix,
@@ -2517,7 +2521,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			if (generated != null)
 				return generated;
 		}
-		return resolveFunctionCall(name, arguments, span, scope, expectedType);
+		return resolveFunctionCall(name, arguments, span, reference, scope, expectedType);
 	}
 
 	/**
@@ -2753,9 +2757,6 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		}
 		return found;
 	}
-
-	static function sourceIsBareReference(span:SourceSpan):Bool
-		return span.isBareReference;
 
 	function enumParameterType(typeParameters:Array<String>, parameter:AstEnumParameter,
 			instance:Null<CompilerType>):CompilerType {
@@ -4576,8 +4577,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	 */
 	function typeTestTarget(argument:AstExpression, scope:Scope):{type:Null<CompilerType>, held:Null<TypedExpression>} {
 		switch argument {
-			case Variable(name, span):
-				var written = span.referenceName ?? name;
+			case Variable(name, span, reference):
+				var written = reference == null ? name : reference.written ?? name;
 				if ((written != name || compiler.ffi.NativeLayout.scalarTag(written) != null
 					&& bodyTyper.localAt(argument, scope) == null)
 					&& RuntimeTypes.namesType(session, written))

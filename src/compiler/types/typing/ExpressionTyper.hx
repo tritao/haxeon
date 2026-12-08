@@ -114,7 +114,8 @@ class ExpressionTyper {
 				NullLiteral(_), Unreachable(_), EmptyExpression(_),
 				ErrorExpression(_):
 				typeLiteral(expression, expectedType);
-			case Variable(name, span): bodyTyper.typeVariableExpression(name, span, scope, expectedType);
+			case Variable(name, span, reference): bodyTyper.typeVariableExpression(name, span, reference, scope,
+				expectedType);
 			case TemporaryVariable(local, span):
 				bodyTyper.typeBoundVariable(scope.bindingOfTemporary(local), local.name, span, scope, expectedType);
 			case DeclaredVariable(name, declaration, span):
@@ -211,7 +212,7 @@ class ExpressionTyper {
 			case NewArray(element, length, span): typeNewArray(element, length, span, scope);
 			case NewMap(key, value, span): typeNewMap(key, value, span);
 			case Index(array, offset, span): typeIndex(array, offset, span, scope);
-			case Call(name, arguments, span):
+			case Call(name, arguments, span, reference):
 				var rawPointerCall = callResolver.typeRawPointerNullCall(name, arguments, span, expectedType);
 				if (rawPointerCall != null)
 					return rawPointerCall;
@@ -223,7 +224,7 @@ class ExpressionTyper {
 				var builtinCall = callResolver.typeBuiltinCall(name, arguments, span, scope, expectedType);
 				if (builtinCall != null)
 					return builtinCall;
-				callResolver.typeNamedCall(name, arguments, span, scope, expectedType);
+				callResolver.typeNamedCall(name, arguments, span, reference, scope, expectedType);
 			case ClosureCall(callee, arguments, span): callResolver.typeClosureCall(callee, arguments, span, scope,
 				null, true, expectedType);
 			case GenericCall(written, typeArguments, span):

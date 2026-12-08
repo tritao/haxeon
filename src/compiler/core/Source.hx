@@ -286,19 +286,13 @@ class SourceFile {
 }
 
 /**
- * Half-open UTF-8 byte range within a single {@link SourceFile}. Most spans are only that; the parser's reference spans
- * also carry what was written at the reference ({@link ReferenceSpan}).
+ * Half-open UTF-8 byte range within a single {@link SourceFile}. What was written at a reference is the AST node's
+ * (`AstReference`), not its span's.
  */
 class SourceSpan {
 	public final file:SourceFile;
 	public final start:Int;
 	public final end:Int;
-
-	/** Parser-recorded qualification for a variable or named call reference. */
-	public var isBareReference(get, never):Bool;
-
-	/** Original reference path before module or import expansion; introduced package roots are not value bindings. */
-	public var referenceName(get, never):Null<String>;
 
 	/** Compiler-owned syntax has no user source snapshot. */
 	public var generatedReason(get, never):Null<String>;
@@ -308,22 +302,6 @@ class SourceSpan {
 		this.start = start;
 		this.end = end;
 	}
-
-	/**
-	 * A span of a reference: a plain span unless the reference is bare or has a name recorded. Most references are bare
-	 * names with nothing recorded, so those get a span of their own class with no extra fields.
-	 */
-	public static function reference(file:SourceFile, start:Int, end:Int, isBareReference:Bool,
-			?referenceName:String):SourceSpan
-		return referenceName != null ? new ReferenceSpan(file, start, end, isBareReference,
-			referenceName) : isBareReference ? new BareReferenceSpan(file, start, end) : new SourceSpan(file, start,
-			end);
-
-	function get_isBareReference():Bool
-		return false;
-
-	function get_referenceName():Null<String>
-		return null;
 
 	function get_generatedReason():Null<String>
 		return null;
@@ -356,28 +334,4 @@ class GeneratedSpan extends SourceSpan {
 
 	override function get_generatedReason():Null<String>
 		return reason;
-}
-
-/** The span of a bare reference with no name recorded. */
-class BareReferenceSpan extends SourceSpan {
-	override function get_isBareReference():Bool
-		return true;
-}
-
-/** A reference's span, with the name the canonicalizer recorded and whether the parser saw it bare. */
-class ReferenceSpan extends SourceSpan {
-	final bare:Bool;
-	final written:String;
-
-	public function new(file:SourceFile, start:Int, end:Int, bare:Bool, written:String) {
-		super(file, start, end);
-		this.bare = bare;
-		this.written = written;
-	}
-
-	override function get_isBareReference():Bool
-		return bare;
-
-	override function get_referenceName():Null<String>
-		return written;
 }

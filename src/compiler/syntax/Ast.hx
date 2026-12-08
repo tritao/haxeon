@@ -14,6 +14,39 @@ class TemporaryLocal {
 		this.name = name;
 }
 
+/**
+ * What was written at a reference, which the name a node holds may no longer show: whether the parser saw it bare (no dot),
+ * and the name as written when module or import expansion replaced it. A node without one is syntax the typer built, which
+ * no source name reached, or a qualified reference left as written.
+ */
+class AstReference {
+	/** A bare reference whose name is as written. */
+	public static final BARE = new AstReference(true, null);
+
+	public final isBare:Bool;
+
+	/** The name as written, before module or import expansion; null when the node's name is it. */
+	public final written:Null<String>;
+
+	public function new(isBare:Bool, written:Null<String>) {
+		this.isBare = isBare;
+		this.written = written;
+	}
+
+	/** A reference written bare or not, with its written name when expansion replaced it; null for a plain qualified one. */
+	public static function of(isBare:Bool, ?written:String):Null<AstReference>
+		return written != null ? new AstReference(isBare, written) : isBare ? BARE : null;
+
+	/** `reference` with `written` recorded as its written name, unless it has one. */
+	public static function renamed(reference:Null<AstReference>, written:String):AstReference
+		return reference != null && reference.written != null ? reference : new AstReference(reference != null
+			&& reference.isBare, written);
+
+	/** The written name of a bare reference, else null. */
+	public static function bareName(reference:Null<AstReference>):Null<String>
+		return reference != null && reference.isBare ? reference.written : null;
+}
+
 /** Source-level type syntax before name resolution and semantic checking. */
 enum AstType {
 	IntType;
@@ -385,7 +418,7 @@ enum AstExpression {
 	/** Recovery-only placeholder for an incomplete or malformed expression. */
 	ErrorExpression(span:SourceSpan);
 
-	Variable(name:String, span:SourceSpan);
+	Variable(name:String, span:SourceSpan, ?reference:AstReference);
 
 	/** A read of a temporary the typer introduced. */
 	TemporaryVariable(local:TemporaryLocal, span:SourceSpan);
@@ -475,7 +508,7 @@ enum AstExpression {
 		key:AstExpression, value:AstExpression,
 		span:SourceSpan, ?keySpan:SourceSpan, ?valueSpan:SourceSpan);
 	Range(start:AstExpression, end:AstExpression, span:SourceSpan);
-	Call(name:String, arguments:Array<AstExpression>, span:SourceSpan);
+	Call(name:String, arguments:Array<AstExpression>, span:SourceSpan, ?reference:AstReference);
 	NativeLayoutQuery(kind:NativeLayoutQueryKind, type:AstType, field:Null<String>, span:SourceSpan);
 	/** An uninstantiated root may still contain the field suffix until name resolution. */
 	KeyPathLiteral(root:AstType, fields:Array<String>, span:SourceSpan);
@@ -557,7 +590,7 @@ enum AstStatement {
 	ScopedDeclaration(name:String, ?type:AstType, initializer:AstExpression, span:SourceSpan, ?nameSpan:SourceSpan);
 
 	/** `compound`: the parser read `name op= value`, so `expression` is `name op value` whose read of `name` only updates it. */
-	Assignment(name:String, expression:AstExpression, span:SourceSpan, ?compound:Bool);
+	Assignment(name:String, expression:AstExpression, span:SourceSpan, ?compound:Bool, ?reference:AstReference);
 
 	/** The declaration of a temporary the typer introduced. */
 	TemporaryDeclaration(local:TemporaryLocal, ?type:AstType, initializer:AstExpression, span:SourceSpan);
@@ -585,7 +618,7 @@ enum AstStatement {
 	Continue(span:SourceSpan);
 	Switch(expression:AstExpression, cases:Array<AstSwitchCase>, defaultBranch:Array<AstStatement>, hasDefault:Bool,
 		span:SourceSpan);
-	Increment(name:String, delta:Int, span:SourceSpan);
+	Increment(name:String, delta:Int, span:SourceSpan, ?reference:AstReference);
 	Expression(expression:AstExpression, span:SourceSpan);
 }
 
