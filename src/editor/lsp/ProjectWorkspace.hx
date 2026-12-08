@@ -18,7 +18,6 @@ import haxe.io.Path;
 import project.CompilerInputs;
 import project.PackageManifest;
 import project.PackageResolver;
-import project.PackageSource;
 import project.ProjectDiscovery;
 import project.ShaderInputs;
 import sys.FileSystem;
@@ -413,7 +412,7 @@ class ProjectWorkspace {
 		var directory = bundledPackages;
 		if (directory == null || !FileSystem.isDirectory(directory))
 			return null;
-		var dependencies:Map<String, PackageSource> = [],
+		var dependencies:Map<String, project.PackageSource> = [],
 			names = FileSystem.readDirectory(directory);
 		names.sort(Reflect.compare);
 		for (name in names) {
@@ -425,7 +424,7 @@ class ProjectWorkspace {
 				continue;
 			try {
 				var manifest = PackageManifest.parse(manifestPath, File.getContent(manifestPath));
-				dependencies.set(manifest.packageName, PackageSource.Path(packageDir));
+				dependencies.set(manifest.packageName, project.PackageSource.Path(packageDir));
 			} catch (_:Dynamic) {}
 		}
 		if (!dependencies.keys().hasNext())
