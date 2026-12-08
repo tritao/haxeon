@@ -3633,16 +3633,24 @@ class FrontendCompilation {
 					}
 				}
 		}
-		// A generic owner specialization is a unit like a helper: the last build's is kept while nothing it read changed since.
+		// A generic owner specialization is a unit like a helper: the last build's is kept while nothing it read changed since. It
+		// is typed as a whole, its methods with it, and each method keeps a record of its own: one of them invalidated (a function
+		// specialization it calls was) types the owner again, which asks again for what its methods call.
 		var specializations:Map<String, compiler.types.typing.RetainedFromPrevious.OwnerSpecialization> = [],
 			kept = context.state.ownerSpecializations;
+		function methodInvalidated(entry:compiler.types.TypedAst.TypedClass):Bool {
+			for (method in entry.methods)
+				if (invalidated.exists(method.name))
+					return true;
+			return false;
+		}
 		for (entry in previous.classes)
 			if (entry.specializationOrigin != null) {
 				var specialization = kept.kept(IrSymbol.of(entry.name).id),
 					record = facts.unitRecord(facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit,
 						entry.name));
 				if (specialization != null && specialization.typed == entry && record != null
-					&& !invalidated.exists(entry.name))
+					&& !invalidated.exists(entry.name) && !methodInvalidated(entry))
 					specializations.set(entry.name, specialization);
 			}
 		// A generated class is named as one (`ModuleFunctionEdges.generatedTypeName`): a source declaration removed by this edit is

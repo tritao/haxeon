@@ -1037,6 +1037,23 @@ class WarmEditCatalogueMain {
 					=> "class Asker { static var calls = 0; public static function ask():Int { calls++; return Gen.twice(1.5).length; } }"]
 			},
 			{
+				kind: "edit the body of a constrained generic method a generic class's unchanged constructor calls",
+				files: [
+					"Kind.hx"
+						=> "class Kind { public final name:String; public function new(name:String) this.name = name; }",
+					"Registry.hx"
+						=> "class Registry { public var count = 0; public function new() {} public function add<K:Kind>(kind:K):K { count++; return kind; } }",
+					"Box.hx"
+						=> "class Box<V> extends Kind { final registry:Registry; public final entry:{value:V}; "
+						+ "public function new(registry:Registry, value:V) { super(\"box\"); this.registry = registry; this.entry = {value: value}; registry.add(this); } }",
+					"Main.hx"
+						=> "class Main { static function main():Int { var registry = new Registry(); var box = new Box<Int>(registry, 3); "
+						+ "return box.entry.value + registry.count; } }"
+				],
+				edit: ["Registry.hx" => "class Registry { public var count = 0; public function new() {} "
+					+ "public function add<K:Kind>(kind:K):K { if (kind.name == \"\") throw \"unnamed\"; count++; return kind; } }"]
+			},
+			{
 				kind: "move the only call of a specialization from one module to another",
 				files: [
 					"Gen.hx" => twice,
