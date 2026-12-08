@@ -707,7 +707,7 @@ class ApiModelBuilder {
 			comments.set(file, scanned);
 		}
 		var doc = DocumentationTools.forSpan(file, scanned, span);
-		if (doc.lines.length == 0 && metadata != null && metadata.length > 0 && metadata[0].span.file == file)
+		if (doc.lines.length == 0 && metadata != null && metadata.length > 0 && metadata[0].span.file.origin == file)
 			doc = DocumentationTools.forSpan(file, scanned, metadata[0].span);
 		return doc;
 	}

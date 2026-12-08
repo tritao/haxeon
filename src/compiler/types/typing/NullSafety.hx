@@ -554,7 +554,7 @@ class NullSafety {
 	/** The span of `object.name` in `object.name(...)` at `span`, `object` at `objectSpan`: from the receiver to the name's end, as Haxe points. */
 	public static function memberSpan(objectSpan:SourceSpan, name:String, span:SourceSpan):SourceSpan {
 		var file = span.file, at = objectSpan.end;
-		if (objectSpan.file != file || at < span.start || at > span.end)
+		if (objectSpan.file.origin != file || at < span.start || at > span.end)
 			return span;
 		while (at < span.end && isSeparator(file.bytes.get(at)))
 			at++;

@@ -9,9 +9,21 @@ class SourceFile {
 	public final isStandardLibrarySource:Bool;
 	public final bytes:haxe.io.Bytes;
 
+	/**
+	 * Why the compiler-owned code a span in this file covers was made: set only on a view of a file (`generatedView`), which
+	 * spans of such code are in, one per file and reason.
+	 */
+	public final generatedReason:Null<String>;
+
+	/** The file this one is a view of; the file itself when it is no view. */
+	public final origin:SourceFile;
+
 	final lineStarts:Array<Int>;
 	final hash:Int;
 	final secondHash:Int;
+
+	/** This file's views, by reason (`generatedView`). */
+	var views:Null<Map<String, SourceFile>> = null;
 
 	/** `anchorIndex` of an anchor that is not this file's. */
 	public static inline final NO_ANCHOR = -2;
@@ -34,11 +46,23 @@ class SourceFile {
 
 	static final NO_DECLARATIONS:haxe.ds.ReadOnlyArray<Int> = [];
 
-	public function new(path:String, text:String, isStandardLibrarySource:Bool = false, ?physicalPath:String) {
+	/** A source file of `text`, or, given `viewOf`, that file's view for `generatedReason` (`generatedView`). */
+	public function new(path:String, text:String, isStandardLibrarySource:Bool = false, ?physicalPath:String,
+			?generatedReason:String, ?viewOf:SourceFile) {
 		this.path = path;
 		this.physicalPath = physicalPath ?? path;
 		this.text = text;
 		this.isStandardLibrarySource = isStandardLibrarySource;
+		this.generatedReason = generatedReason;
+		if (viewOf != null) {
+			origin = viewOf;
+			bytes = viewOf.bytes;
+			lineStarts = viewOf.lineStarts;
+			hash = viewOf.hash;
+			secondHash = viewOf.secondHash;
+			return;
+		}
+		origin = this;
 		bytes = haxe.io.Bytes.ofString(text);
 		lineStarts = [0];
 		var contentHash:Int = cast 0x811C9DC5;
@@ -58,10 +82,29 @@ class SourceFile {
 		return new SourceSpan(this, start, end);
 
 	/**
+	 * The view of this file that spans of compiler-owned code made for `reason` are in: the same text, path and declarations,
+	 * carrying the reason. One per file and reason.
+	 */
+	public function generatedView(reason:String):SourceFile {
+		var source = origin, views = source.views;
+		if (views == null)
+			source.views = views = [];
+		var view = views.get(reason);
+		if (view == null)
+			views.set(reason, view = new SourceFile(source.path, source.text, source.isStandardLibrarySource,
+				source.physicalPath, reason, source));
+		return view;
+	}
+
+	/**
 	 * Records the member declarations a parse of this text found, by range and name (`SourceAnchor.key`), once: every parse of
 	 * one text under one set of defines finds the same. A range inside one already taken is left out, so no two overlap.
 	 */
 	public function declareAnchors(starts:Array<Int>, ends:Array<Int>, keys:Array<String>):Void {
+		if (origin != this) {
+			origin.declareAnchors(starts, ends, keys);
+			return;
+		}
 		if (anchorIndices != null)
 			return;
 		var order = [for (index in 0...starts.length) index];
@@ -95,6 +138,8 @@ class SourceFile {
 
 	/** The declaration whose range holds `offset`, as an index for `anchorId` and the others, or `FILE_ANCHOR`. */
 	public function anchorAt(offset:Int):Int {
+		if (origin != this)
+			return origin.anchorAt(offset);
 		var low = 0, high = anchorStarts.length;
 		while (low < high) {
 			var middle = low + ((high - low) >> 1);
@@ -108,6 +153,8 @@ class SourceFile {
 
 	/** The index of anchor `id` in this file (`FILE_ANCHOR` for the whole file), or `NO_ANCHOR`. */
 	public function anchorIndex(id:Int):Int {
+		if (origin != this)
+			return origin.anchorIndex(id);
 		if (id == anchorId(FILE_ANCHOR))
 			return FILE_ANCHOR;
 		var indices = anchorIndices, index = indices == null ? null : indices.get(id);
@@ -116,6 +163,8 @@ class SourceFile {
 
 	/** The anchor id of declaration `index`. */
 	public function anchorId(index:Int):Int {
+		if (origin != this)
+			return origin.anchorId(index);
 		if (index != FILE_ANCHOR)
 			return anchorIds[index];
 		if (wholeFile < 0)
@@ -125,11 +174,11 @@ class SourceFile {
 
 	/** The byte offset declaration `index` starts at. */
 	public inline function anchorOffset(index:Int):Int
-		return index == FILE_ANCHOR ? 0 : anchorStarts[index];
+		return index == FILE_ANCHOR ? 0 : origin.anchorStarts[index];
 
 	/** The line declaration `index` starts on. */
 	public inline function anchorLine(index:Int):Int
-		return index == FILE_ANCHOR ? 1 : anchorLines[index];
+		return index == FILE_ANCHOR ? 1 : origin.anchorLines[index];
 
 	/**
 	 * The length in bytes of `text` when the source holds exactly it at byte `offset`, or -1 when it does not. Compares in place:
@@ -294,7 +343,7 @@ class SourceSpan {
 	public final start:Int;
 	public final end:Int;
 
-	/** Compiler-owned syntax has no user source snapshot. */
+	/** Why compiler-owned syntax was made, which its file says (`SourceFile.generatedView`); null for source syntax. */
 	public var generatedReason(get, never):Null<String>;
 
 	public function new(file:SourceFile, start:Int, end:Int) {
@@ -303,35 +352,21 @@ class SourceSpan {
 		this.end = end;
 	}
 
-	function get_generatedReason():Null<String>
-		return null;
+	inline function get_generatedReason():Null<String>
+		return file.generatedReason;
 
 	public static function generated(reason:String):SourceSpan
-		return new GeneratedSpan(new SourceFile("<generated:" + reason + ">", ""), 0, 0, reason);
+		return generatedIn(new SourceFile("<generated:" + reason + ">", ""), 0, 0, reason);
 
 	/** A span of compiler-owned code placed in `file`, made for `reason`. */
 	public static function generatedIn(file:SourceFile, start:Int, end:Int, reason:String):SourceSpan
-		return new GeneratedSpan(file, start, end, reason);
+		return new SourceSpan(file.generatedView(reason), start, end);
 
 	/** The range covering both spans, in this one's file; it stays generated only when both were, for the same reason. */
 	public function merge(other:SourceSpan):SourceSpan {
 		var start = this.start < other.start ? this.start : other.start,
 			end = this.end > other.end ? this.end : other.end,
 			reason = generatedReason;
-		return reason != null && reason == other.generatedReason ? new GeneratedSpan(file, start, end,
-			reason) : new SourceSpan(file, start, end);
+		return new SourceSpan(reason != null && reason == other.generatedReason ? file : file.origin, start, end);
 	}
-}
-
-/** A span of compiler-owned syntax, with the reason it was made. */
-class GeneratedSpan extends SourceSpan {
-	final reason:String;
-
-	public function new(file:SourceFile, start:Int, end:Int, reason:String) {
-		super(file, start, end);
-		this.reason = reason;
-	}
-
-	override function get_generatedReason():Null<String>
-		return reason;
 }

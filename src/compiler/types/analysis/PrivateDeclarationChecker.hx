@@ -85,7 +85,7 @@ class PrivateDeclarationChecker {
 
 	function candidate(what:String, name:String, metadata:Array<AstMetadata>, span:SourceSpan,
 			nameSpan:Null<SourceSpan>):Void {
-		if (span.file != file || StringTools.startsWith(name, "_"))
+		if (span.file.origin != file || StringTools.startsWith(name, "_"))
 			return;
 		for (entry in metadata)
 			if (entry.name != compiler.WarningRule.WarningSuppressions.METADATA)

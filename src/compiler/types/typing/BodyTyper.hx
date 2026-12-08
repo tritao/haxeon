@@ -1598,7 +1598,7 @@ class BodyTyper implements BodyTyping {
 	/** Fails when `span`, a name a pattern binds, is in the pattern of `value.match(pattern)`. */
 	public function rejectMatchPatternVariable(span:SourceSpan):Void {
 		for (pattern in context.postfixMatchPatterns)
-			if (pattern.file == span.file && pattern.start <= span.start && span.end <= pattern.end)
+			if (pattern.file.origin == span.file.origin && pattern.start <= span.start && span.end <= pattern.end)
 				fail(DiagnosticCode.PATTERN_OR_DEFER, "Pattern variables are not allowed in .match patterns", span);
 	}
 

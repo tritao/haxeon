@@ -578,7 +578,7 @@ class LanguageService {
 		var model = ApiModelBuilder.build(semantic, compiler.modules, [], [state.name], packages);
 		return [
 			for (diagnostic in DocumentationCoverage.missing(model))
-				if (diagnostic.span.file == state.source) diagnostic
+				if (diagnostic.span.file.origin == state.source) diagnostic
 		];
 	}
 

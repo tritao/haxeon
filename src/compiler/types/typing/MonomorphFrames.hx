@@ -184,7 +184,8 @@ class MonomorphFrames {
 	 * Nothing after that value is used can then fill it, so it is Dynamic already, as settling its frame would make it.
 	 */
 	public function carriedOnlyBy(cell:MonomorphCell, span:SourceSpan):Bool {
-		if (cell.mustBeFixed || cell.localName != null || cell.span.file != span.file || cell.span.start < span.start
+		if (cell.mustBeFixed || cell.localName != null || cell.span.file.origin != span.file.origin
+			|| cell.span.start < span.start
 			|| cell.span.end > span.end)
 			return false;
 		for (frame in frames)

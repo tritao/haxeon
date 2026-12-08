@@ -124,7 +124,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		var entry = null;
 		for (candidate in writtenTypeArguments)
 			if (candidate.span.start == span.start && candidate.span.end == span.end
-				&& candidate.span.file == span.file)
+				&& candidate.span.file.origin == span.file.origin)
 				entry = candidate;
 		if (entry == null || entry.taken)
 			return false;
@@ -1983,7 +1983,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			arguments:Array<AstExpression>, span:SourceSpan, scope:Scope,
 			expected:Null<CompilerType>):TypedExpression {
 		var name = local.signature.name, preset = local.enclosing.copy(), declaration = local.signature.span;
-		if (local.signature.isInline == true && span.file == declaration.file
+		if (local.signature.isInline == true && span.file.origin == declaration.file.origin
 			&& span.start >= declaration.start && span.end <= declaration.end)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, "Inline function cannot be recursive", declaration);
 		var written = bindTypeArguments(name, local.parameters, preset, span);
@@ -2021,7 +2021,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			arguments:Array<AstExpression>,
 			span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
 		var declared = local.span;
-		if (declared != null && declared.file == span.file && span.start >= declared.start && span.end <= declared.end)
+		if (declared != null && declared.file.origin == span.file.origin && span.start >= declared.start
+			&& span.end <= declared.end)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, "Inline function cannot be recursive", declared);
 		if (arguments.length != local.arguments.length)
 			fail(DiagnosticCode.CALL_FORM,

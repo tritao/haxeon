@@ -855,7 +855,7 @@ class FrontendCompilation {
 			if (state == null)
 				continue;
 			for (diagnostic in tolerated)
-				if (diagnostic.span.file == state.source) {
+				if (diagnostic.span.file.origin == state.source) {
 					var writable = context.state.writableState(name, build.rollbackModules), known = false;
 					for (existing in writable.diagnostics)
 						if (existing.message == diagnostic.message && existing.span.start == diagnostic.span.start)

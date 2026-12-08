@@ -938,7 +938,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			// The typed class holds a generic class's field types erased, not in its type parameters, so it is typed again.
 			if (declaration.typeParameters.length > 0 && inferred
 				|| selected != null
-				&& (owners.exists(cachedClass.name) || declaration.span.file != cachedClass.span.file))
+				&& (owners.exists(cachedClass.name) || declaration.span.file.origin != cachedClass.span.file.origin))
 				refreshing.set(cachedClass.name, true);
 			else if (inferred)
 				seedFieldTypes(declaration, cachedClass);

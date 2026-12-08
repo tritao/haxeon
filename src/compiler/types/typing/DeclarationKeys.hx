@@ -57,7 +57,7 @@ class ModuleDeclarationKeys {
 		walk((fn, owner, inferable, index) -> {
 			var leaves = inferable && AstFunctions.leavesSignatureToInference(fn);
 			inferred.push(leaves);
-			if (fn.span.file != file)
+			if (fn.span.file.origin != file)
 				elsewhere.push({fn: fn, key: keyOf(fn, owner, leaves)});
 			return false;
 		});
@@ -155,9 +155,9 @@ class ModuleDeclarationKeys {
 	function mostNamedFile():Null<SourceFile> {
 		var files:Array<SourceFile> = [], counts:Array<Int> = [];
 		walk((fn, _, _, _) -> {
-			var at = files.indexOf(fn.span.file);
+			var at = files.indexOf(fn.span.file.origin);
 			if (at < 0) {
-				files.push(fn.span.file);
+				files.push(fn.span.file.origin);
 				counts.push(1);
 			} else
 				counts[at]++;
@@ -212,13 +212,13 @@ class DeclarationKeys {
 				own.set(entry.fn, entry.key);
 		var program = semantic.program;
 		for (decl in program.classes) {
-			var module = modules.get(decl.span.file);
+			var module = modules.get(decl.span.file.origin);
 			if (module == null || !module.holdsClassMethods(decl.methods))
 				for (method in decl.methods)
 					addMissing(method, decl.name + "." + method.name, true);
 		}
 		for (decl in program.abstracts) {
-			var module = modules.get(decl.span.file),
+			var module = modules.get(decl.span.file.origin),
 				heldHere = module != null && module.holdsAbstractMethods(decl.methods);
 			for (method in decl.methods) {
 				var name = decl.name + "." + method.name;
@@ -231,13 +231,13 @@ class DeclarationKeys {
 			}
 		}
 		for (decl in program.enums) {
-			var module = modules.get(decl.span.file);
+			var module = modules.get(decl.span.file.origin);
 			if (decl.methods != null && (module == null || !module.holdsEnumMethods(decl.methods)))
 				for (method in decl.methods)
 					addMissing(method, decl.name + "." + method.name, false);
 		}
 		for (decl in program.interfaces) {
-			var module = modules.get(decl.span.file);
+			var module = modules.get(decl.span.file.origin);
 			if (module == null || !module.holdsInterfaceMethods(decl.methods))
 				for (method in decl.methods)
 					addMissing(method, decl.name + "." + method.name, false);
@@ -281,7 +281,7 @@ class DeclarationKeys {
 		known = own.get(fn);
 		if (known != null)
 			return known;
-		var module = modules.get(fn.span.file), found = module == null ? null : module.find(fn);
+		var module = modules.get(fn.span.file.origin), found = module == null ? null : module.find(fn);
 		known = found == null ? none : found;
 		lookedUp.set(fn, known);
 		return known;
