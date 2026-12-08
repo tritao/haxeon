@@ -31,16 +31,16 @@ class LiveClosureHostMain {
 		expect(rebuildThrew.indexOf("patched live module to revision 2") >= 0
 			&& rebuildThrew.indexOf("patched live module to revision 3") >= 0,
 			"a strict host must keep patching when the app's liveRebuild throws");
-		expect(rebuildThrew.indexOf("haxeon: warning: Main.liveRebuild() threw") >= 0,
-			"the host must report the throwing liveRebuild");
+		expect(rebuildThrew.indexOf("haxeon: warning: Main.liveRebuild() threw: rebuild failed") >= 0,
+			"the host must report the throwing liveRebuild with its exception message");
 		expect(rebuildThrew.indexOf("LIVE PATCH REFUSED") < 0, "a throwing liveRebuild must not refuse the patch");
 		// A `liveRelease` that throws after letting go: the patch applies, and `liveRebuild` still runs.
 		var releaseThrew = run(true, "throwingRelease");
 		expect(releaseThrew.indexOf("patched live module to revision 2") >= 0
 			&& releaseThrew.indexOf("patched live module to revision 3") >= 0,
 			"a strict host must patch when the app's liveRelease throws");
-		expect(releaseThrew.indexOf("haxeon: warning: Main.liveRelease() threw") >= 0,
-			"the host must report the throwing liveRelease");
+		expect(releaseThrew.indexOf("haxeon: warning: Main.liveRelease() threw: release failed") >= 0,
+			"the host must report the throwing liveRelease with its exception message");
 		expect(releaseThrew.indexOf("app: rebuilt 1 handler") >= 0,
 			"the host must run liveRebuild after a throwing liveRelease");
 		expect(releaseThrew.indexOf("LIVE PATCH REFUSED") < 0, "a throwing liveRelease must not refuse the patch");

@@ -1,8 +1,11 @@
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.animation.Animation;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Command;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Shortcut;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
@@ -61,9 +64,20 @@ import haxeon.ui.widgets.layout.Column;
 		context.submit(new KeyedRoot("buttons", build), frame);
 		check(builds == 1 || builds == 2, "a cached submit may reuse the tree");
 		var buildsBeforeRelease = builds;
+		var ticks = 0;
+		var animHandle = context.animations.track(new StubAnimation(() -> ticks++));
+		check(context.animations.activeCount == 1 && animHandle.active, "animation must be active before release");
+		context.commands.register(new Command("live.test", "Live Test", () -> {}));
+		context.commands.setShortcuts("live.test", [new Shortcut(UiKey.R, UiModifier.Control)]);
 
 		context.releaseRetained();
 		check(context.root == null, "release must drop the root");
+		check(context.animations.activeCount == 0 && !animHandle.active, "release must cancel active animations");
+		check(context.commands.get("live.test") != null, "release must preserve startup-registered commands");
+		context.commands.clear();
+		check(context.commands.get("live.test") == null, "commands.clear must drop registered commands");
+		check(context.commands.hasCustomShortcuts("live.test"),
+			"commands.clear must preserve custom shortcut bindings");
 		check(context.inspect().length == 0, "release must leave no inspectable tree");
 		check(context.events.hitTestPath(10, 10).length == 0, "release must leave nothing to hit");
 		check(context.focus.focusedNode() == null, "release must drop the focus order's nodes");
@@ -103,6 +117,18 @@ import haxeon.ui.widgets.layout.Column;
 		check(fresh.root == null, "a context that never built has no root");
 		context.dispose();
 		fresh.dispose();
+	}
+}
+
+private class StubAnimation implements Animation {
+	final step:Void->Void;
+
+	public function new(@:escaping step:Void->Void)
+		this.step = step;
+
+	public function advance(deltaSeconds:Float):Bool {
+		step();
+		return true;
 	}
 }
 

@@ -1,13 +1,37 @@
 #include "runtime.h"
 
-static HL_NO_RETURN( void realtime_raise_module_exception( void ) );
-static void realtime_raise_module_exception( void ) {
-	/* A module exception owns generation-specific type metadata. Never let that
-	   value escape into the host exception machinery after the call returns. */
+static HL_NO_RETURN( void realtime_raise_module_exception( vdynamic *exception ) );
+static void realtime_raise_module_exception( vdynamic *exception ) {
+	/* Format the exception into a plain host UTF-16 string while it is still intact,
+	   then clear the thread's exception state so no generation-specific type metadata
+	   escapes into the host exception machinery after the call returns. */
+	uchar *formatted = NULL;
+	if( exception != NULL ) {
+		hl_trap_ctx trap;
+		vdynamic *format_exc = NULL;
+		hl_trap(trap, format_exc, format_failed);
+		formatted = hl_to_string(exception);
+		hl_endtrap(trap);
+		goto format_done;
+	format_failed:
+		hl_endtrap(trap);
+		(void)format_exc;
+		formatted = NULL;
+	format_done:;
+	}
+	vdynamic *message = NULL;
+	if( formatted != NULL && formatted[0] != 0 ) {
+		int length = (int)ustrlen(formatted);
+		vbyte *copy = hl_copy_bytes((vbyte*)formatted, (length + 1) * (int)sizeof(uchar));
+		message = hl_alloc_dynamic(&hlt_bytes);
+		message->v.ptr = copy;
+	}
 	hl_thread_info *thread = hl_get_thread();
 	thread->exc_value = NULL;
 	thread->exc_stack_count = 0;
 	memset(thread->exc_stack_trace,0,sizeof(thread->exc_stack_trace));
+	if( message != NULL )
+		hl_throw_error(HL_ERROR_INVALID_STATE, message);
 	hl_error("Runtime module call raised an exception");
 }
 
@@ -27,7 +51,7 @@ HL_PRIM int HL_NAME(call_i32)( hl_runtime_module *runtime, int stable_id ) {
 	int result = 0;
 	vdynamic *exception = NULL;
 	hl_runtime_status status = hl_runtime_module_call_i32(runtime,stable_id,&result,&exception);
-	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception();
+	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception(exception);
 	if( status != HL_RUNTIME_OK ) hl_error("Invalid runtime function call (status %d, stable ID %d)",status,stable_id);
 	return result;
 }
@@ -36,7 +60,7 @@ DEFINE_PRIM(_I32,call_i32,_ABSTRACT(realtime_module) _I32);
 HL_PRIM void HL_NAME(call_void)( hl_runtime_module *runtime, int stable_id ) {
 	vdynamic *exception = NULL;
 	hl_runtime_status status = hl_runtime_module_call_void(runtime,stable_id,&exception);
-	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception();
+	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception(exception);
 	if( status != HL_RUNTIME_OK ) hl_error("Invalid runtime void function call (status %d)",status);
 }
 DEFINE_PRIM(_VOID,call_void,_ABSTRACT(realtime_module) _I32);
@@ -45,7 +69,7 @@ HL_PRIM vstring *HL_NAME(call_string)( hl_runtime_module *runtime, int stable_id
 	vstring *result = NULL;
 	vdynamic *exception = NULL;
 	hl_runtime_status status = hl_runtime_module_call_string(runtime,stable_id,&result,&exception);
-	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception();
+	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception(exception);
 	if( status != HL_RUNTIME_OK ) hl_error("Invalid runtime string function call (status %d)",status);
 	return result;
 }
@@ -55,7 +79,7 @@ HL_PRIM realtime_bytes *HL_NAME(call_managed_bytes)( hl_runtime_module *runtime,
 	realtime_bytes *source = NULL;
 	vdynamic *exception = NULL;
 	hl_runtime_status status = hl_runtime_module_call_abstract(runtime,stable_id,USTR("realtime_bytes"),(void**)&source,&exception);
-	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception();
+	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception(exception);
 	if( status != HL_RUNTIME_OK ) hl_error("Invalid runtime managed-bytes call (status %d, stable ID %d)",status,stable_id);
 	if( source == NULL ) return NULL;
 	realtime_bytes *result = realtime_bytes_make(source->length);
@@ -67,7 +91,7 @@ DEFINE_PRIM(_ABSTRACT(realtime_bytes),call_managed_bytes,_ABSTRACT(realtime_modu
 HL_PRIM void HL_NAME(call_string1)( hl_runtime_module *runtime, int stable_id, vstring *argument ) {
 	vdynamic *exception = NULL;
 	hl_runtime_status status = hl_runtime_module_call_string1(runtime,stable_id,argument,&exception);
-	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception();
+	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception(exception);
 	if( status != HL_RUNTIME_OK ) hl_error("Invalid runtime string argument function call (status %d)",status);
 }
 DEFINE_PRIM(_VOID,call_string1,_ABSTRACT(realtime_module) _I32 _STRING);
@@ -76,7 +100,7 @@ HL_PRIM vdynamic *HL_NAME(call_closure)( hl_runtime_module *runtime, int stable_
 	vclosure *result = NULL;
 	vdynamic *exception = NULL;
 	hl_runtime_status status = hl_runtime_module_call_closure(runtime,stable_id,&result,&exception);
-	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception();
+	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception(exception);
 	if( status != HL_RUNTIME_OK ) hl_error("Invalid runtime closure function call (status %d)",status);
 	return (vdynamic*)result;
 }
@@ -86,7 +110,7 @@ HL_PRIM int HL_NAME(call_closure_i32)( hl_runtime_module *runtime, vclosure *clo
 	int result = 0;
 	vdynamic *exception = NULL;
 	hl_runtime_status status = hl_runtime_module_call_retained_closure_i32(runtime,closure,&result,&exception);
-	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception();
+	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception(exception);
 	if( status != HL_RUNTIME_OK ) hl_error("Invalid retained runtime closure (status %d)",status);
 	return result;
 }
@@ -95,7 +119,7 @@ DEFINE_PRIM(_I32,call_closure_i32,_ABSTRACT(realtime_module) _DYN);
 HL_PRIM vdynamic *HL_NAME(call_object)( hl_runtime_module *runtime, int stable_id ) {
 	vdynamic *result = NULL, *exception = NULL;
 	hl_runtime_status status = hl_runtime_module_call_object(runtime,stable_id,&result,&exception);
-	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception();
+	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception(exception);
 	if( status != HL_RUNTIME_OK ) hl_error("Invalid runtime object function call (status %d)",status);
 	return result;
 }
@@ -105,7 +129,7 @@ HL_PRIM int HL_NAME(call_i32_object)( hl_runtime_module *runtime, int stable_id,
 	int result = 0;
 	vdynamic *exception = NULL;
 	hl_runtime_status status = hl_runtime_module_call_i32_object(runtime,stable_id,argument,&result,&exception);
-	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception();
+	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception(exception);
 	if( status != HL_RUNTIME_OK ) hl_error("Invalid runtime object argument call (status %d)",status);
 	return result;
 }

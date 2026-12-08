@@ -23,7 +23,7 @@ class LiveClosureGuardMain {
 		patchesDeletedHandlerNobodyStores();
 		patchesDeletedHandlerTheUiRebuilds();
 		rebuildsAfterAThrowingRelease();
-		rebuildsWithoutReleasingAfterAnUnguardedPatch();
+		releasesAndRebuildsOnAnUnguardedPatch();
 		refusesDeletingAHandlerAPatchStored();
 		refusesDeletingManyStoredHandlers();
 		refusesDeletingAHandlerANativeRootHolds();
@@ -195,8 +195,8 @@ class LiveClosureGuardMain {
 			if (error.status != RuntimeStatus.ClosuresHeld)
 				throw 'the patch was refused for another reason: ${error.message}';
 		}
-		if (hookErrors.length != 1 || hookErrors[0].indexOf("release: ") != 0)
-			throw 'the throwing release was not reported once as a hook error: $hookErrors';
+		if (hookErrors.length != 1 || hookErrors[0] != "release: release failed")
+			throw 'the throwing release was not reported once with its exception message: $hookErrors';
 		// The old code still runs, and `liveRebuild` ran once: the UI holds both handlers again.
 		expect(Runtime.callInt(session.live, session.mainId), (1 * 100 + 2) * 100 + 10,
 			"the UI after the refused patch");
@@ -204,10 +204,10 @@ class LiveClosureGuardMain {
 	}
 
 	/**
-	 * A patch that drops nothing (a handler's body edited) has no guards: the app is not asked to let go of its UI, but it
-	 * is asked to rebuild, so the new code shows without waiting for input.
+	 * A patch that drops nothing (a handler's or custom painter's body edited) has no guards, yet still calls both
+	 * `liveRelease` and `liveRebuild` so retained custom paint keys and caches are invalidated before the next frame.
 	 */
-	static function rebuildsWithoutReleasingAfterAnUnguardedPatch():Void {
+	static function releasesAndRebuildsOnAnUnguardedPatch():Void {
 		var ui = (body:String) -> "class Ui {
   public static var handlers:Array<Int->Int> = [];
 "
@@ -248,7 +248,8 @@ class LiveClosureGuardMain {
 			Runtime.requireFunctionId(session.live, "Main.liveRelease"),
 			Runtime.requireFunctionId(session.live, "Main.liveRebuild"),
 			(_, error) -> throw 'a rebuild hook threw: $error');
-		expect(Runtime.callInt(session.live, session.mainId), 100 + 6, "no release, one rebuild, and the new body");
+		expect(Runtime.callInt(session.live, session.mainId), 1000 + 100 + 6,
+			"one release, one rebuild, and the new body");
 		Runtime.dispose(session.live);
 	}
 

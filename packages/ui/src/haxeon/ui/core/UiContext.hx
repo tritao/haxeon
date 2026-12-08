@@ -929,11 +929,13 @@ class UiContext implements Disposable {
 	/**
 	 * Lets go of the retained render tree and everything that holds its nodes or their handler closures: what was kept
 	 * for the submitted tree (`SubmittedTree`: the root and root view, the node maps, the hit path, the accessibility
-	 * tree), hover paths, focus order, in-flight gestures and self-updating builders. Interaction
+	 * tree), hover paths, focus order, in-flight gestures, active animations and self-updating builders. Interaction
 	 * state that holds no code stays: focus by ID, pointer presses and captures by ID, widget state, the key caches and the
-	 * native paint lists (repainted, not reused, by the next frame). Until the next submit, input finds no target and the
-	 * context must not be rendered; the next submit builds the whole tree afresh. A live host calls this before a patch that
-	 * drops functions, so stored closures only the old tree held no longer reach them.
+	 * native paint lists (repainted, not reused, by the next frame). Application commands registered once at startup stay
+	 * registered (call `commands.clear()` if the app re-registers them on rebuild). Until the next submit, input finds no
+	 * target and the context must not be rendered; the next submit builds the whole tree afresh. A live host calls this
+	 * before a patch so stored closures only the old tree held no longer reach dropped functions and custom painters draw
+	 * with the new code.
 	 */
 	public function releaseRetained():Void {
 		ensureLive();
@@ -945,6 +947,7 @@ class UiContext implements Disposable {
 		events.releaseTree();
 		focus.releaseTree();
 		gestures.setRoot(null);
+		animations.cancelAll();
 		buildContext.releaseRetained();
 		// The painters may be new code: paint every node again instead of reusing its list by key.
 		customPaint.forgetKeys();

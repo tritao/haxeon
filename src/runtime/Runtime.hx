@@ -343,14 +343,14 @@ class Runtime {
 	 * patch's: `hookFailed` gets it (`rebuilding` false for `release`) and the patch goes on. Once `release` ran, `rebuild`
 	 * runs whatever `release` or the patch threw, so the app never stays released.
 	 *
-	 * Only a patch with guards (one that drops functions) calls `release`; every patch calls `rebuild`, so the app shows
-	 * the new code at once instead of at its next input.
+	 * Every patch calls `release` before applying and `rebuild` after, even when the patch carries no closure guards: an
+	 * edit that changes a custom painter or view body without dropping functions still needs retained paint keys and caches
+	 * invalidated before the rebuilt frame draws.
 	 */
 	public static function patchSetRebuilding(module:LoadedModule, patch:PatchSet, release:Null<Int>, rebuild:Null<Int>,
 			hookFailed:(rebuilding:Bool, error:String) -> Void):Void {
-		// Only a patch that drops functions checks for closures, so only it needs the app to let go of its UI first.
 		// Whatever `release` let go of before it threw stays let go; the guard check sees what the app still holds.
-		if (release != null && patch.hasGuards())
+		if (release != null)
 			try
 				callVoid(module, release)
 			catch (error:Dynamic)

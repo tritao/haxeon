@@ -68,6 +68,19 @@ class CommandRegistry implements Observable {
 		return true;
 	}
 
+	/**
+	 * Removes every registered command and resets active scopes to the global scope while keeping user custom
+	 * shortcut bindings for commands that will be registered again (for example across a live reload/rebuild).
+	 */
+	public function clear():Void {
+		if (commandOrder.length == 0 && activeScopeStack.length == 1)
+			return;
+		commands = new Map();
+		commandScopes = new Map();
+		commandOrder = [];
+		activeScopeStack = [GlobalScope];
+	}
+
 	/** The command `id`, or null. */
 	public function get(id:String):Null<Command>
 		return id == null ? null : commands.get(id);
