@@ -10,8 +10,8 @@ Proposed.
 
 A build types the whole program, then publishes it: `FrontendCompilation.publishFunctions` walks the typed functions, files
 each into its module's state and lowers it to IR (`IrGenerator.generateFunction`). IR generation waits for the end of
-typing because it reads `ProgramFacts`, which is derived once from the finished typed program (`ProgramFacts.of`), and the
-objects the program declares (`IrProgramAssembler.objectsFrom`).
+typing because it reads facts derived from the finished typed program (`ProgramFacts.of`) and the objects made from its
+classes (`IrProgramAssembler.objectsFrom`).
 
 So at the end of typing the typed body of every function is alive at once, and that is where a cold build's memory peaks. A
 heap census at each collection of the frozen self-compile (`HL_GC_CENSUS_AT=0`, after ADR 0034 and the allocation cuts of
@@ -28,44 +28,85 @@ heap census at each collection of the frozen self-compile (`HL_GC_CENSUS_AT=0`, 
 Resident memory peaks at collection 2. Of its live data, typed trees hold about 70 MB by nearest owner (expression kinds 34,
 expressions 28, statements 9), with their arrays and strings on top; by collection 3 they are gone. A collection runs after
 every gigabyte allocated, so peak is about the data live at a collection plus that gigabyte: the typed trees of the whole
-program are the largest part of the peak that no later phase needs.
+program are the largest part of the peak that no later phase needs. A session already lets go of package code's typed bodies
+once lowered (`releaseTypedBodies`), but only after publication, so its cold build peaks at the same point.
 
-What IR generation of one function reads is mostly settled before any body is typed: enum layouts, class bases, value
-classes, equatable and observable hierarchies and interface contracts come from declarations. Two kinds of fact are made
-while bodies are typed: the specialized owners of generic classes (`genericOwnerAliases`) and the objects closures need
-(closure environments and cells). A function's own typing makes the ones it uses, or the typing of something it called first
-(demand-driven typing types a callee before its caller reads its signature).
+Lowering is also where the compiler can later use more than one core. Parsing already runs on threads (`--parse-threads`),
+and the query engine plans to evaluate independent queries on several threads because its keys and values are immutable and
+its reads explicit (`QUERY_ENGINE.md`). Moving lowering next to typing must keep that open: a design where lowering reads
+tables typing is still writing would tie lowering to typing's single thread for good.
+
+### What lowering reads, and when it exists
+
+Audited 2026-12-08 (step 1).
+
+- **`ProgramFacts`**, by number of reads in `ir/gen`: `valueClasses` 17, `classBases` 6, `genericOwnerAlias` 3,
+  `observableStateOwner`, `nativeAbiTarget`, `genericClasses`, `enumConstructorCounts` 2 each, `typedInterfaceContracts`,
+  `observableFieldBits`, `equatableTypes`, `enumVoidPayloads`, `enumPayloadTypes`, `enumEquatableTypes` 1 each. All derive
+  from the program's enums, classes and interfaces.
+- **Objects** (`IrGenerator.withObjects`): field layouts for field access (`IrLocalsBuilder.fieldGet`) and flat records,
+  made from the typed classes after typing, plus the closure objects typing makes.
+- **Generator scratch**: `IrGenerator` holds working storage it reuses from one function to the next (`ssaScratch`,
+  `scratch`), so one generator lowers one function at a time.
+
+Most of the enums, classes and interfaces come from declarations and exist before any body is typed. These are made while
+bodies are typed and, today, completed only after every body (`ProgramTyper.drainRuntimeTypes`):
+
+- generic owner specializations (a class per specialized owner, typed when the drain reaches its request);
+- enum representations;
+- key-path helpers and their cache classes;
+- functions closure conversion generates;
+- then the generated helpers (hash, compare, equality, enum text, copy, codecs, adapters, flags, raw and enum methods,
+  dynamic structures) and reflection's requests, to a fixed point.
+
+So a body typed early can name a specialized owner whose class, facts and object do not exist until after the last body.
+
+What reads all typed functions after typing reads their signatures, not their bodies: typing warnings
+(`TypingWarnings.publish`), inferred signatures (`publishInferredSignatures`), structures by origin (`publishStructures`)
+and the `--check-reuse` closure-object check. The semantic index reads bodies, and keeps them, when the build indexes.
 
 ## Decision
 
-1. **A function is lowered when its body is typed.** Typing hands each finished function (with its lambdas) to publication
-   at once: the per-function part of `publishFunctions` (module state, edges, reuse of the IR a function had, regenerated
-   names) runs then, in typing order, not in a pass after typing. Generated helpers are lowered when they are typed, as now
-   at the end.
-2. **The facts IR generation reads grow as typing makes them.** `ProgramFacts` takes the declaration facts before bodies are
-   typed and adds a generic owner alias or a closure object when typing makes it. IR generation of a function may read only
-   facts that exist when it runs; a read of a fact that is not there yet is an internal error, so an ordering mistake fails
-   loudly instead of lowering against an incomplete table.
-3. **A typed body is released once lowered,** unless something keeps it: the compile session keeps typed functions for warm
-   reuse and for the semantic index exactly as it keeps them now (`keepSession`, `indexSemantics`). A one-shot build keeps
-   none.
-4. **The output does not change.** Same functions, same IR, same order of everything a build writes: the byte-identical
-   self-compile is the oracle for each step.
+1. **Lowering a function is a pure step.** Its inputs are the typed function with its lambdas, the program's declaration
+   facts and the record of each type it names; its output is the function's IR. It writes nothing another lowering reads,
+   and the working storage it uses belongs to the lowering, not to a generator shared across functions. Functions can then
+   be lowered in any order, and later on several threads, without changing anything they produce.
+2. **Facts are made once per type and never changed.** The facts of the declared types are made before bodies are typed.
+   A type typing makes (a generic owner specialization, an enum representation, a key-path cache class, a closure
+   environment) gets its record, facts and object layout together, when it is requested, not when the drain types its
+   methods; the record goes into a table where each type is written once, as interning does, so any reader sees it whole
+   or not at all. A read of a type with no record is an internal error: an ordering mistake fails loudly instead of
+   lowering against a partial table. Method bodies of a specialization are still typed later, as functions of their own.
+3. **A function is lowered when it and its lambdas are typed, then its body is released.** The typed function keeps its
+   signature, warnings and what later steps read; its statements go. What a session keeps stays as it is: helpers, and
+   bodies the semantic index needs.
+4. **The output never depends on the order functions are lowered in.** The program lists its functions, and everything
+   written follows, in the order it does now. Identities lowering interns (`IrSymbol`, type ids) must not decide the order
+   of anything written; a test option lowers in reverse order and the output must be byte-identical to the normal order.
+5. **The output does not change.** The byte-identical self-compile is the oracle for every step.
+
+Running typing or lowering on several threads is not part of this decision: it needs its own measurement and ADR. This one
+makes lowering ready for it and takes the memory now.
 
 ## Consequences
 
-- The typed trees of the whole program are never live at once in a one-shot build; the census at the end of typing should
-  lose most of the 70 MB they hold, and the peak with it. Warm and server builds that keep typed bodies gain nothing here.
-- Publication stops being a phase of its own for functions: what it does per function moves into typing's loop, and what
-  it does for the whole program (unit reads, structures, digests, inferred signatures) stays after typing.
-- `ProgramFacts` stops being immutable once built; `--check-reuse` compares the finished facts as now.
-- Anything else that reads all typed bodies after typing must be found first; each becomes a per-function step or is shown
-  not to need the bodies.
+- The typed trees of the whole program are never live at once; the census at the end of typing should lose most of the
+  70 MB they hold, in one-shot builds and in a session's cold build alike.
+- Lowering becomes a step that can run per function, in any order, on any thread; a later parallel lowering changes where
+  functions are lowered, not what lowering is.
+- `ProgramFacts` stops being derived from the finished program: it is the declared types' facts plus a write-once table
+  that grows by whole records. `--check-reuse` compares the finished facts as now.
+- A generic owner specialization's shape (alias, base, value class, interfaces, fields) is made at request time. If a field
+  type needs more typing than its declaration and type arguments give, that typing moves to the request too.
+- Publication stops being a phase of its own for functions: its per-function part moves next to typing; its whole-program
+  parts (unit reads, structures, digests, inferred signatures, warnings) stay after typing and read signatures only.
 
 ## Steps
 
-1. Audit what IR generation of a function reads that typing of other bodies makes, and what reads the typed program after
-   typing; record each with the step that settles it.
-2. `ProgramFacts` grows as typing makes facts, with the missing-fact error; output byte-identical.
-3. Publication per function in typing's loop; output byte-identical.
-4. Release typed bodies after lowering in one-shot builds; measure the census at each collection, the peak and allocation.
+1. Audit what lowering reads and what typing makes during bodies. Done: *What lowering reads, and when it exists* above.
+2. Records at request time: a specialization's, an enum representation's and a key-path cache class's facts and object
+   layout made when requested, into a write-once table, with the missing-record error. Byte-identical.
+3. Lowering as a pure step: working storage per lowering instead of per generator, and the reverse-order test option.
+   Byte-identical in both orders.
+4. Lower each function with its lambdas as it is typed and release its body. Census at each collection, peak and
+   allocation, measured against this ADR's table.
