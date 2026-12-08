@@ -5,6 +5,7 @@ import compiler.core.Source.SourceSpan;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.typing.HelperRequests.EqualityRequest;
@@ -87,7 +88,7 @@ class EnumTextGenerator {
 	static function textFunction(session:TypingSession, name:String, req:EqualityRequest):TypedFunction {
 		var type = req.type,
 			span = session.helperSpan(type, req.span),
-			value = new TypedExpression(TLocal("value"), type, span),
+			value = new TypedExpression(TLocal(new TypedLocal("value")), type, span),
 			statements:Array<TypedStatement> = [];
 		function text(content:String):TypedExpression
 			return new TypedExpression(TStringLiteral(content), TString, span);
