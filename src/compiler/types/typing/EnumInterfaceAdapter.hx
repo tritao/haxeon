@@ -59,7 +59,7 @@ class EnumInterfaceAdapter {
 		// One adapter serves every conversion of the enum to the interface: it carries the enum's declaration span, not the first use's.
 		var ownerType:CompilerType = TInstance(NominalKind.Class, DeclarationId.of(key), []),
 			span = session.helperSpan(request.type, request.span),
-			receiver = new TypedExpression(TLocal(new TypedLocal("this")), ownerType, span),
+			receiver = new TypedExpression(TLocal(TypedLocal.RECEIVER), ownerType, span),
 			payload = new TypedExpression(TField(receiver, "value"), request.type, span),
 			constructor:TypedFunction = {
 				name: key + ".new", role: OtherFunction, origin: request.origin, originKind: Helper, owner: key,

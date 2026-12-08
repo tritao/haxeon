@@ -188,25 +188,26 @@ class FlagsGenerator {
 						[], span));
 				statements.push(TIf(equal(bits, integer(0)), [TReturn(text(request.owner + "[]"), span)], [],
 					span));
-				statements.push(TVar(new TypedLocal("text"), text(request.owner + "["), span));
-				statements.push(TVar(new TypedLocal("first"), expression(TBoolLiteral(true), TBool), span));
+				var textLocal = new TypedLocal("text"), firstLocal = new TypedLocal("first");
+				statements.push(TVar(textLocal, text(request.owner + "["), span));
+				statements.push(TVar(firstLocal, expression(TBoolLiteral(true), TBool), span));
 				var seen:Map<Int, Bool> = [];
 				for (value in declaration.values) {
 					var bit = code(typer, declaration, value);
 					if (!single(bit) || seen.exists(bit))
 						continue;
 					seen.set(bit, true);
-					var separator = expression(TConditional(expression(TLocal(new TypedLocal("first")), TBool),
+					var separator = expression(TConditional(expression(TLocal(firstLocal), TBool),
 						text(""),
 						text(" | ")), TString),
-						combined = expression(TAdd(expression(TLocal(new TypedLocal("text")), TString),
+						combined = expression(TAdd(expression(TLocal(textLocal), TString),
 							expression(TAdd(separator, text(value.name)), TString)), TString);
 					statements.push(TIf(not(equal(binary(TBitAnd(bits, integer(bit))), integer(0))), [
-						TAssign(new TypedLocal("text"), combined, span),
-						TAssign(new TypedLocal("first"), expression(TBoolLiteral(false), TBool), span)
+						TAssign(textLocal, combined, span),
+						TAssign(firstLocal, expression(TBoolLiteral(false), TBool), span)
 					], [], span));
 				}
-				result = expression(TAdd(expression(TLocal(new TypedLocal("text")), TString), text("]")), TString);
+				result = expression(TAdd(expression(TLocal(textLocal), TString), text("]")), TString);
 			default:
 				throw new InternalError('Unknown Flags helper "$method"');
 		}

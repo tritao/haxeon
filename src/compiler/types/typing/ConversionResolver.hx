@@ -540,11 +540,12 @@ class ConversionResolver {
 				statements.push(TIf(new TypedExpression(TNot(matches), TBool, span),
 					[TThrow(coerce(message, TDynamic, "conversion error"), span)], [],
 					span));
-				var array = new TypedExpression(TLocal(new TypedLocal("items")), TArray(TDynamic), span);
-				var copied = new TypedExpression(TLocal(new TypedLocal("copied")), target, span);
-				statements.push(TVar(new TypedLocal("items"),
+				var itemsLocal = new TypedLocal("items"), copiedLocal = new TypedLocal("copied");
+				var array = new TypedExpression(TLocal(itemsLocal), TArray(TDynamic), span);
+				var copied = new TypedExpression(TLocal(copiedLocal), target, span);
+				statements.push(TVar(itemsLocal,
 					new TypedExpression(TCast(source), TArray(TDynamic), span), span));
-				statements.push(TVar(new TypedLocal("copied"), new TypedExpression(TArrayLiteral([]), target, span),
+				statements.push(TVar(copiedLocal, new TypedExpression(TArrayLiteral([]), target, span),
 					span));
 				var item = dynamicStructure(new TypedExpression(TLocal(new TypedLocal("item")), TDynamic, span),
 					element);

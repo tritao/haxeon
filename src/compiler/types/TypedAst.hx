@@ -16,6 +16,12 @@ final class TypedLocal {
 	/** The name the local has in the source, which a debugger shows; null for one the compiler made or named itself. */
 	public final sourceName:Null<String>;
 
+	/**
+	 * The receiver (`this`): one local for every function, as the keyword is, since a function has at most one. Code typed
+	 * apart and spliced into a function (a constructor's field initializers) and generated code read the same receiver.
+	 */
+	public static final RECEIVER = new TypedLocal("this");
+
 	public function new(text:String, ?sourceName:String) {
 		this.text = text;
 		this.sourceName = sourceName;

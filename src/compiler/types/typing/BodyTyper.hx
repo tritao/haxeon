@@ -620,7 +620,7 @@ class BodyTyper implements BodyTyping {
 		if (!body.isStatic && receiverOwner != null) {
 			// A generic owner's shared body takes its receiver as the erased class, as its method slot does.
 			var declaration = session.classDecls.get(requiredString(body.owner));
-			callArguments.push(new TypedExpression(TLocal(new TypedLocal("this")),
+			callArguments.push(new TypedExpression(TLocal(TypedLocal.RECEIVER),
 				declaration != null && declaration.typeParameters.length > 0 ? TInstance(NominalKind.Class,
 				DeclarationId.of(receiverOwner), []) : session.representation.receiverType(requiredString(body.owner),
 				context.typeSubstitutions), span));
@@ -2015,7 +2015,7 @@ class BodyTyper implements BodyTyping {
 			// A local or capture in a cell reads as its declared type, which is what the cell holds.
 			var captured = scope.isCaptured(binding);
 			var value = new TypedExpression(captured
-				? TCaptured(name) : TLocal(name == "this" ? new TypedLocal(name) : binding.local),
+				? TCaptured(name) : TLocal(name == "this" ? TypedLocal.RECEIVER : binding.local),
 				type, span, false, scope.mapKeySourceOf(binding), captured
 				|| context.storage.cell(binding.id) != null ? scope.declaredTypeOf(binding) : null);
 			// An abstract's implementation reads `this` as its underlying value.

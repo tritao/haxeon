@@ -70,6 +70,9 @@ class WireCodecGenerator {
 	/** Whether this generation makes the JSON codecs (`generateJson`) rather than the binary ones (`generate`). */
 	final jsonMode:Bool;
 
+	/** The locals of the function being made, by text (`localNamed`). */
+	var locals:Map<String, TypedLocal> = [];
+
 	function new(jsonMode:Bool)
 		this.jsonMode = jsonMode;
 
@@ -631,8 +634,8 @@ class WireCodecGenerator {
 	}
 
 	function intComparator(request:WireCodecRequest):TypedFunction {
-		var left = local(new TypedLocal("left"), TInt, request.span),
-			right = local(new TypedLocal("right"), TInt, request.span),
+		var left = local(localNamed("left"), TInt, request.span),
+			right = local(localNamed("right"), TInt, request.span),
 			result = new TypedExpression(TConditional(new TypedExpression(TLess(left, right), TBool, request.span),
 				intLiteral(-1, request.span),
 				new TypedExpression(TConditional(new TypedExpression(TLess(right, left), TBool, request.span),
@@ -651,8 +654,8 @@ class WireCodecGenerator {
 		return jsonMode ? "$json:map-string-compare" : STRING_COMPARE_NAME;
 
 	function stringComparator(request:WireCodecRequest):TypedFunction {
-		var left = local(new TypedLocal("left"), TString, request.span),
-			right = local(new TypedLocal("right"), TString, request.span),
+		var left = local(localNamed("left"), TString, request.span),
+			right = local(localNamed("right"), TString, request.span),
 			result = new TypedExpression(TCall(StdlibNames.MESSAGE_PACK_COMPARE_UTF8, [left, right]), TInt,
 				request.span);
 		return generatedFunction(stringCompareName(), [{name: "left", type: TString}, {name: "right", type: TString}],
@@ -678,8 +681,8 @@ class WireCodecGenerator {
 
 	function enumComparator(type:CompilerType, declaration:TypedEnum, request:WireCodecRequest):TypedFunction {
 		var cases = wireEnumCases(declaration, request.span),
-			left = local(new TypedLocal("left"), type, request.span),
-			right = local(new TypedLocal("right"), type, request.span),
+			left = local(localNamed("left"), type, request.span),
+			right = local(localNamed("right"), type, request.span),
 			leftKey = enumKeyExpression(left, cases, request.span),
 			rightKey = enumKeyExpression(right, cases, request.span),
 			result = leftKey.type == TString
@@ -713,8 +716,8 @@ class WireCodecGenerator {
 			request:WireCodecRequest):TypedFunction {
 		var writerType = classType(writerClassName()),
 			valueType = type,
-			writer = local(new TypedLocal("writer"), writerType, request.span),
-			value = local(new TypedLocal("value"), valueType, request.span),
+			writer = local(localNamed("writer"), writerType, request.span),
+			value = local(localNamed("value"), valueType, request.span),
 			statements = encodeValueStatements(session, classes, enums, writer, value, type, request.span);
 		return generatedFunction(valueEncodeName(type), [
 			{name: "writer", type: writerType},
@@ -745,7 +748,7 @@ class WireCodecGenerator {
 						encodeNestedValueStatements(writer, nonNullValue, element, span), span)
 				];
 			case TArray(element):
-				var indexName = new TypedLocal("__wire_array_index"),
+				var indexName = localNamed("__wire_array_index"),
 					arrayLength = new TypedExpression(TArrayLength(value), TInt, span),
 					index = local(indexName, TInt, span),
 					result:Array<TypedStatement> = [
@@ -764,9 +767,9 @@ class WireCodecGenerator {
 				result;
 			case TMap(keyType, valueType):
 				var keysType = TArray(keyType),
-					keysName = new TypedLocal("__wire_map_keys"),
-					keyName = new TypedLocal("__wire_map_key"),
-					indexName = new TypedLocal("__wire_map_index"),
+					keysName = localNamed("__wire_map_keys"),
+					keyName = localNamed("__wire_map_key"),
+					indexName = localNamed("__wire_map_index"),
 					keys = local(keysName, keysType, span),
 					key = local(keyName, keyType, span),
 					index = local(indexName, TInt, span),
@@ -875,7 +878,7 @@ class WireCodecGenerator {
 			enums:Map<String, TypedEnum>,
 			request:WireCodecRequest):TypedFunction {
 		var readerType = classType(readerClassName()),
-			reader = local(new TypedLocal("reader"), readerType, request.span),
+			reader = local(localNamed("reader"), readerType, request.span),
 			statements:Array<TypedStatement> = [];
 		switch type {
 			case TAbstract(_, _, representation):
@@ -971,7 +974,7 @@ class WireCodecGenerator {
 				statements.push(TReturn(new TypedExpression(TObjectLiteral(name, objectFields, false), type,
 					request.span), request.span));
 			case TArray(element):
-				var resultName = new TypedLocal("__wire_result"), resultType = TArray(element);
+				var resultName = localNamed("__wire_result"), resultType = TArray(element);
 				// The header's count (MessagePack's; 0 where the format writes none) is not trusted as a length: each element is
 				// pushed as it is decoded, so the array never holds one that was not.
 				statements.push(expressionStatement(method(reader, "readArrayHeader", [], TInt, request.span),
@@ -983,8 +986,8 @@ class WireCodecGenerator {
 					request.span));
 				statements.push(TReturn(local(resultName, resultType, request.span), request.span));
 			case TMap(keyType, valueType):
-				var keyName = new TypedLocal("__wire_key"),
-					resultName = new TypedLocal("__wire_result"),
+				var keyName = localNamed("__wire_key"),
+					resultName = localNamed("__wire_result"),
 					resultType = TMap(keyType, valueType);
 				statements.push(expressionStatement(method(reader, "readMapHeader", [], TInt, request.span),
 					request.span));
@@ -1054,8 +1057,8 @@ class WireCodecGenerator {
 
 	function encoder(type:CompilerType, request:WireCodecRequest):TypedFunction {
 		var writerType = classType(writerClassName()),
-			writerName = new TypedLocal("__wire_writer"),
-			value = local(new TypedLocal("value"), type, request.span),
+			writerName = localNamed("__wire_writer"),
+			value = local(localNamed("value"), type, request.span),
 			writer = local(writerName, writerType, request.span),
 			statements:Array<TypedStatement> = [
 				TVar(writerName, new TypedExpression(TNew(writerClassName(),
@@ -1076,9 +1079,9 @@ class WireCodecGenerator {
 
 	function decoder(type:CompilerType, request:WireCodecRequest):TypedFunction {
 		var readerType = classType(readerClassName()),
-			readerName = new TypedLocal("__wire_reader"),
-			resultName = new TypedLocal("__wire_result"),
-			bytes = local(new TypedLocal("bytes"), jsonMode ? TString : TBytes, request.span),
+			readerName = localNamed("__wire_reader"),
+			resultName = localNamed("__wire_result"),
+			bytes = local(localNamed("bytes"), jsonMode ? TString : TBytes, request.span),
 			reader = local(readerName, readerType, request.span),
 			statements:Array<TypedStatement> = [
 				TVar(readerName, new TypedExpression(TNew(readerClassName(), [
@@ -1121,7 +1124,7 @@ class WireCodecGenerator {
 			resultName:TypedLocal,
 			resultType:CompilerType, element:CompilerType, reader:TypedExpression,
 			span:SourceSpan):Array<TypedStatement> {
-		var itemName = new TypedLocal("__wire_item"),
+		var itemName = localNamed("__wire_item"),
 			item = local(itemName, element, span),
 			result:Array<TypedStatement> = [TDeclare(itemName, element, span)];
 		result = result.concat(decodeValueAssignment(session, classes, enums, item, element, reader, span));
@@ -1351,9 +1354,9 @@ class WireCodecGenerator {
 		if (!jsonMode || named)
 			return [expressionStatement(header, span)];
 		// In JSON the enclosing shape distinguishes a name from a numbered string key.
-		var isObject = local(new TypedLocal("__wire_object"), TBool, span);
+		var isObject = local(localNamed("__wire_object"), TBool, span);
 		return [
-			TVar(new TypedLocal("__wire_object"), method(reader, "isObject", [], TBool, span), span),
+			TVar(localNamed("__wire_object"), method(reader, "isObject", [], TBool, span), span),
 			expressionStatement(new TypedExpression(TConditional(isObject,
 				method(reader, "readObjectHeader", [], TInt, span), header), TInt, span), span)
 		];
@@ -1373,27 +1376,27 @@ class WireCodecGenerator {
 			jsonRecord:Bool):Array<TypedStatement> {
 		var readName = method(reader, "readString", [], TString, span);
 		if (named)
-			return [TVar(new TypedLocal("__wire_name"), readName, span)];
-		var isName = local(new TypedLocal("__wire_is_name"), TBool, span),
-			keyKind = jsonRecord ? local(new TypedLocal("__wire_object"), TBool, span) : method(reader, "isString", [],
+			return [TVar(localNamed("__wire_name"), readName, span)];
+		var isName = local(localNamed("__wire_is_name"), TBool, span),
+			keyKind = jsonRecord ? local(localNamed("__wire_object"), TBool, span) : method(reader, "isString", [],
 				TBool, span);
 		return [
-			TVar(new TypedLocal("__wire_is_name"), keyKind, span),
-			TVar(new TypedLocal("__wire_name"),
+			TVar(localNamed("__wire_is_name"), keyKind, span),
+			TVar(localNamed("__wire_name"),
 				new TypedExpression(TConditional(isName, readName, stringLiteral("", span)),
 				TString, span), span),
-			TVar(new TypedLocal("__wire_id"), new TypedExpression(TConditional(isName, intLiteral(0, span),
+			TVar(localNamed("__wire_id"), new TypedExpression(TConditional(isName, intLiteral(0, span),
 				method(reader, "readInt", [], TInt, span)), TInt, span), span)
 		];
 	}
 
 	function matchesMemberKey(id:Int, name:String, span:SourceSpan):TypedExpression {
-		var byName = new TypedExpression(TEqual(local(new TypedLocal("__wire_name"), TString, span),
+		var byName = new TypedExpression(TEqual(local(localNamed("__wire_name"), TString, span),
 			stringLiteral(name, span)),
 			TBool, span);
 		if (id == 0)
 			return byName;
-		var byId = new TypedExpression(TEqual(local(new TypedLocal("__wire_id"), TInt, span), intLiteral(id, span)),
+		var byId = new TypedExpression(TEqual(local(localNamed("__wire_id"), TInt, span), intLiteral(id, span)),
 			TBool, span);
 		return new TypedExpression(TOr(byId, byName), TBool, span);
 	}
@@ -1517,17 +1520,31 @@ class WireCodecGenerator {
 		return TExpression(expression, span);
 
 	function fieldLocal(index:Int):TypedLocal
-		return new TypedLocal("__wire_field_" + index);
+		return localNamed("__wire_field_" + index);
 
 	function fieldSeenLocal(index:Int):TypedLocal
-		return new TypedLocal("__wire_field_seen_" + index);
+		return localNamed("__wire_field_seen_" + index);
 
 	function enumParameterLocal(constructor:Int, field:Int):TypedLocal
-		return new TypedLocal('__wire_enum_${constructor}_$field');
+		return localNamed('__wire_enum_${constructor}_$field');
+
+	/**
+	 * The local named `text` in the function being made: the helpers name a local by its text, and every node about it
+	 * holds the one object made on the first. The functions are made one at a time; `generatedFunction` ends one.
+	 */
+	function localNamed(text:String):TypedLocal {
+		var local = locals.get(text);
+		if (local == null) {
+			local = new TypedLocal(text);
+			locals.set(text, local);
+		}
+		return local;
+	}
 
 	function generatedFunction(name:String, arguments:Array<{name:String, type:CompilerType}>, result:CompilerType,
 			statements:Array<TypedStatement>,
-			request:WireCodecRequest, kind:String, type:CompilerType):TypedFunction
+			request:WireCodecRequest, kind:String, type:CompilerType):TypedFunction {
+		locals = [];
 		return {
 			name: name, role: ProviderFunction(type,
 				ProviderOperations.detailed(jsonMode ? ProviderOperation.Json : ProviderOperation.Wire, kind)),
@@ -1544,4 +1561,5 @@ class WireCodecGenerator {
 			cellCaptures: [],
 			span: request.span
 		};
+	}
 }

@@ -240,7 +240,7 @@ class Scope {
 	 * in the lambda this scope is in.
 	 */
 	public function typedBinding(identity:String):Null<LocalBinding> {
-		// The receiver is read as `TLocal(new TypedLocal("this"))`.
+		// The receiver is read as `TLocal(TypedLocal.RECEIVER)`.
 		if (identity == "this")
 			return root.receiver;
 		var found = resolveById(identity);

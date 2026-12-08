@@ -246,24 +246,26 @@ class CompareGenerator {
 	/** Strings by their code units, in order; a prefix comes first. */
 	static function stringStatements(left:TypedExpression, right:TypedExpression,
 			span:SourceSpan):Array<TypedStatement> {
+		var indexLocal = new TypedLocal("$compare-index");
+		var limitLocal = new TypedLocal("$compare-limit");
 		inline function int(value:Int):TypedExpression
 			return new TypedExpression(TIntLiteral(value), TInt, span);
 		var leftLength = new TypedExpression(TStringLength(left), TInt, span),
 			rightLength = new TypedExpression(TStringLength(right), TInt, span),
-			index = new TypedExpression(TLocal(new TypedLocal("$compare-index")), TInt, span),
+			index = new TypedExpression(TLocal(indexLocal), TInt, span),
 			leftCode = new TypedExpression(TStringCharCodeAt(left, index), TInt, span),
 			rightCode = new TypedExpression(TStringCharCodeAt(right, index), TInt, span),
 			shorter = new TypedExpression(TConditional(new TypedExpression(TLess(leftLength, rightLength), TBool, span),
 				leftLength, rightLength), TInt, span),
-			limit = new TypedExpression(TLocal(new TypedLocal("$compare-limit")), TInt, span);
+			limit = new TypedExpression(TLocal(limitLocal), TInt, span);
 		var loop = [
 			TIf(new TypedExpression(TNot(new TypedExpression(TEqual(leftCode, rightCode), TBool, span)), TBool, span),
 				orderStatements(leftCode, rightCode, span), [], span),
-			TAssign(new TypedLocal("$compare-index"), new TypedExpression(TAdd(index, int(1)), TInt, span), span)
+			TAssign(indexLocal, new TypedExpression(TAdd(index, int(1)), TInt, span), span)
 		];
 		var statements:Array<TypedStatement> = [
-			TVar(new TypedLocal("$compare-limit"), shorter, span),
-			TVar(new TypedLocal("$compare-index"), int(0), span),
+			TVar(limitLocal, shorter, span),
+			TVar(indexLocal, int(0), span),
 			TWhile(new TypedExpression(TLess(index, limit), TBool, span), loop, span)
 		];
 		for (statement in orderStatements(leftLength, rightLength, span))

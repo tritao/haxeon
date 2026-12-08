@@ -254,10 +254,11 @@ class HashGenerator {
 		return new TypedExpression(TCall(hashName(type), [value]), TInt, span);
 
 	static function floatHashStatements(value:TypedExpression, span:SourceSpan):Array<TypedStatement> {
+		var bitsLocal = new TypedLocal("$float-hash-bits");
 		var same = new TypedExpression(TEqual(value, value), TBool, span),
 			zero = new TypedExpression(TFloatLiteral(0.0), TFloat, span),
 			isZero = new TypedExpression(TEqual(value, zero), TBool, span),
-			bits = new TypedExpression(TLocal(new TypedLocal("$float-hash-bits")), TInt64, span),
+			bits = new TypedExpression(TLocal(bitsLocal), TInt64, span),
 			shifted = new TypedExpression(TCall(StdlibNames.INT64_USHR, [
 				bits,
 				new TypedExpression(TIntLiteral(32), TInt, span)
@@ -268,7 +269,7 @@ class HashGenerator {
 			TIf(new TypedExpression(TNot(same), TBool, span),
 				[TReturn(new TypedExpression(TIntLiteral(0x7ff80000), TInt, span), span)], [], span),
 			TIf(isZero, [TReturn(new TypedExpression(TIntLiteral(0), TInt, span), span)], [], span),
-			TVar(new TypedLocal("$float-hash-bits"),
+			TVar(bitsLocal,
 				new TypedExpression(TCall(StdlibNames.FLOAT_BITS_TO_INT64, [value]), TInt64, span),
 				span),
 			TReturn(hash, span)
@@ -276,20 +277,22 @@ class HashGenerator {
 	}
 
 	static function stringHashStatements(value:TypedExpression, span:SourceSpan):Array<TypedStatement> {
+		var hashLocal = new TypedLocal("$string-hash");
+		var indexLocal = new TypedLocal("$string-index");
 		var length = new TypedExpression(TStringLength(value), TInt, span),
-			hash = new TypedExpression(TLocal(new TypedLocal("$string-hash")), TInt, span),
-			index = new TypedExpression(TLocal(new TypedLocal("$string-index")), TInt, span),
+			hash = new TypedExpression(TLocal(hashLocal), TInt, span),
+			index = new TypedExpression(TLocal(indexLocal), TInt, span),
 			char = new TypedExpression(TStringCharCodeAt(value, index), TInt, span),
 			nextHash = new TypedExpression(TAdd(new TypedExpression(TMul(hash,
 				new TypedExpression(TIntLiteral(31), TInt, span)), TInt, span), char), TInt,
 				span),
 			nextIndex = new TypedExpression(TAdd(index, new TypedExpression(TIntLiteral(1), TInt, span)), TInt, span);
 		return [
-			TVar(new TypedLocal("$string-hash"), length, span),
-			TVar(new TypedLocal("$string-index"), new TypedExpression(TIntLiteral(0), TInt, span), span),
+			TVar(hashLocal, length, span),
+			TVar(indexLocal, new TypedExpression(TIntLiteral(0), TInt, span), span),
 			TWhile(new TypedExpression(TLess(index, length), TBool, span), [
-				TAssign(new TypedLocal("$string-hash"), nextHash, span),
-				TAssign(new TypedLocal("$string-index"), nextIndex, span)
+				TAssign(hashLocal, nextHash, span),
+				TAssign(indexLocal, nextIndex, span)
 			], span),
 			TReturn(hash, span)
 		];

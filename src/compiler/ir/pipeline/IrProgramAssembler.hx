@@ -321,7 +321,7 @@ class IrProgramAssembler {
 				if (field.isStatic || initializer == null || !hasPhysicalStorage(field)
 					|| publishedField(classDecl.name, publishedName))
 					continue;
-				statements.push(TFieldAssign(new TypedExpression(TLocal(new TypedLocal("this")),
+				statements.push(TFieldAssign(new TypedExpression(TLocal(TypedLocal.RECEIVER),
 					TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), []), field.span), field.name,
 					initializer, field.span));
 			}
@@ -360,7 +360,7 @@ class IrProgramAssembler {
 	public static function anonymousString(generator:IrGenerator,
 			anonymous:compiler.types.TypedAst.TypedAnonymous):IrFunction {
 		var span = new compiler.core.Source.SourceSpan(new compiler.core.Source.SourceFile("<generated>", ""), 0, 0),
-			self = new TypedExpression(TLocal(new TypedLocal("this")), TAnonymous(anonymous.name, anonymous.fields),
+			self = new TypedExpression(TLocal(TypedLocal.RECEIVER), TAnonymous(anonymous.name, anonymous.fields),
 				span);
 		function text(value:String):TypedExpression
 			return new TypedExpression(TStringLiteral(value), TString, span);

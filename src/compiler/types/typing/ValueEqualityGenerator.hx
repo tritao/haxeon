@@ -206,7 +206,8 @@ class ValueEqualityGenerator {
 					rightAbsent = new TypedExpression(TEqual(right, nil), TBool, span),
 					leftLength = new TypedExpression(TArrayLength(left), TInt, span),
 					rightLength = new TypedExpression(TArrayLength(right), TInt, span),
-					index = new TypedExpression(TLocal(new TypedLocal("$array-equality-index")), TInt, span),
+					indexLocal = new TypedLocal("$array-equality-index"),
+					index = new TypedExpression(TLocal(indexLocal), TInt, span),
 					leftElement = new TypedExpression(TIndex(left, index), element, span),
 					rightElement = new TypedExpression(TIndex(right, index), element, span),
 					comparison = compareValue(session, leftElement, rightElement, span, compare);
@@ -216,12 +217,12 @@ class ValueEqualityGenerator {
 				statements.push(TIf(new TypedExpression(TNot(new TypedExpression(TEqual(leftLength, rightLength), TBool,
 					span)), TBool, span),
 					[TReturn(new TypedExpression(TBoolLiteral(false), TBool, span), span)], [], span));
-				statements.push(TVar(new TypedLocal("$array-equality-index"),
+				statements.push(TVar(indexLocal,
 					new TypedExpression(TIntLiteral(0), TInt, span), span));
 				statements.push(TWhile(new TypedExpression(TLess(index, leftLength), TBool, span), [
 					TIf(new TypedExpression(TNot(comparison), TBool, span),
 						[TReturn(new TypedExpression(TBoolLiteral(false), TBool, span), span)], [], span),
-					TAssign(new TypedLocal("$array-equality-index"), new TypedExpression(TAdd(index,
+					TAssign(indexLocal, new TypedExpression(TAdd(index,
 						new TypedExpression(TIntLiteral(1), TInt, span)), TInt, span), span)
 				], span));
 				statements.push(TReturn(new TypedExpression(TBoolLiteral(true), TBool, span), span));

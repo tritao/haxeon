@@ -38,10 +38,6 @@ class KeyPathComposition {
 			],
 			cp = new TypedExpression(TCaptured("left"), left.type, span),
 			cq = new TypedExpression(TCaptured("right"), right.type, span),
-			r = local("root", root, span),
-			v = local("value", value, span),
-			mid = get(cp, r, middle, span),
-			read = get(cq, mid, value, span),
 			getterType = TFunction([root], value, []),
 			setterType = TFunction([root, value], root, []);
 		for (pathType in [left.type, right.type, type]) new AnonymousTypeRegistry(session).register(pathType);
@@ -66,13 +62,21 @@ class KeyPathComposition {
 				span: span
 			});
 		}
-		add(":get", [{name: "root", type: root}], value, [TReturn(read, span)]);
+		// Each function names locals of its own: a local belongs to one function.
+		var getterRoot = local(new TypedLocal("root"), root, span);
+		add(":get", [{name: "root", type: root}], value, [
+			TReturn(get(cq, get(cp, getterRoot, middle, span), value, span), span)
+		]);
 		if (writable) {
-			var body:Array<TypedStatement> = [TVar(new TypedLocal("middle"), mid, span)],
-				m = local("middle", middle, span),
+			var r = local(new TypedLocal("root"), root, span),
+				v = local(new TypedLocal("value"), value, span),
+				middleLocal = new TypedLocal("middle"),
+				updatedLocal = new TypedLocal("updated"),
+				body:Array<TypedStatement> = [TVar(middleLocal, get(cp, r, middle, span), span)],
+				m = local(middleLocal, middle, span),
 				updated = set(cq, m, v, middle, span),
-				result = local("updated", middle, span);
-			body.push(TVar(new TypedLocal("updated"), updated, span));
+				result = local(updatedLocal, middle, span);
+			body.push(TVar(updatedLocal, updated, span));
 			if (session.relations.isValueClass(middle))
 				body.push(TIf(field(cq, "$writeback", TBool, span), [TReturn(set(cp, r, result, root, span), span)], [],
 					span));
@@ -108,8 +112,8 @@ class KeyPathComposition {
 			type, span);
 	}
 
-	static function local(name:String, type:CompilerType,
-			span:SourceSpan):TypedExpression return new TypedExpression(TLocal(new TypedLocal(name)), type, span);
+	static function local(name:TypedLocal, type:CompilerType,
+			span:SourceSpan):TypedExpression return new TypedExpression(TLocal(name), type, span);
 	static function field(path:TypedExpression, name:String, type:CompilerType,
 			span:SourceSpan):TypedExpression return new TypedExpression(TField(path, name), type, span);
 	static function get(path:TypedExpression, root:TypedExpression, value:CompilerType, span:SourceSpan):TypedExpression

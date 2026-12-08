@@ -131,12 +131,13 @@ class KeyPathRuntime {
 				TIf(missing, [TStaticFieldAssign(cacheName, fieldName, created, span)], [], span),
 				TReturn(cached, span)
 			]));
-			var root = new TypedExpression(TLocal(new TypedLocal("root")), definition.root, span), value = root;
+			var value = new TypedExpression(TLocal(new TypedLocal("root")), definition.root, span);
 			for (entry in definition.fields) value = field(value, entry.field.name, span);
 			result.push(fn(readName, definition, [{name: "root", type: definition.root}], definition.value,
 				[TReturn(value, span)]));
 			if (definition.writable) {
-				var target = root;
+				// The write function's own root: a local belongs to one function.
+				var root = new TypedExpression(TLocal(new TypedLocal("root")), definition.root, span), target = root;
 				for (index in 0...definition.fields.length - 1) target = field(target,
 					definition.fields[index].field.name, span);
 				var last = definition.fields[definition.fields.length - 1],

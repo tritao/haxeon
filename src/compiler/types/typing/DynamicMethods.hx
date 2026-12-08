@@ -69,7 +69,7 @@ class DynamicMethods {
 			arguments = session.declarations.types.argumentTypes(method, substitutions),
 			target = DefaultArguments.hasDispatchEntry(method.arguments, arguments, session.relations)
 				? DefaultArguments.dispatchName(key) : key,
-			receiver = new TypedExpression(TLocal(new TypedLocal("this")),
+			receiver = new TypedExpression(TLocal(TypedLocal.RECEIVER),
 				session.representation.receiverType(owner, substitutions), method.span);
 		return {
 			name: method.name,

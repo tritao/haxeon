@@ -2789,7 +2789,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			var initializer = field.initializer;
 			if (initializer == null)
 				throw new InternalError('Missing initializer for "$className.${field.name}"');
-			statements.push(TFieldAssign(new TypedExpression(TLocal(new TypedLocal("this")),
+			statements.push(TFieldAssign(new TypedExpression(TLocal(TypedLocal.RECEIVER),
 				receiverType == null ? TInstance(NominalKind.Class, DeclarationId.of(className), []) : receiverType,
 				field.span),
 				field.name, initializer, field.span));
