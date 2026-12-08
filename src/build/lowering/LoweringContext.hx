@@ -24,6 +24,7 @@ typedef LoweringOptions = {
 	final ?compilerHome:String;
 	final ?extraDefines:Array<String>;
 	final ?warnings:Array<compiler.WarningRule>;
+	final ?queryStore:Bool;
 	final ?selfHosted:Bool;
 	final ?sharedNative:Bool;
 	final ?live:Bool;
@@ -56,6 +57,9 @@ class LoweringContext {
 
 	/** The command line's warning rules (`haxeon build -W`), applied after the packages' own (`CompilerInputs.warnings`). */
 	public final warnings:Array<compiler.WarningRule>;
+
+	/** Whether the compile worker keeps a query store under the build directory (`CompilerClient.withQueryStore`). */
+	public final queryStore:Bool;
 	public final selfHosted:Bool;
 
 	/** Module metadata policy, independent of native optimization and debug information. */
@@ -110,6 +114,7 @@ class LoweringContext {
 			? HaxeonSdk.ofCheckout(environment.projectRoot) : given.compilerHome;
 		this.extraDefines = given.extraDefines == null ? [] : given.extraDefines.copy();
 		this.warnings = given.warnings == null ? [] : given.warnings.copy();
+		this.queryStore = given.queryStore != false;
 		this.selfHosted = given.selfHosted == true;
 		this.sharedNative = given.sharedNative == true;
 		this.live = given.live == true;

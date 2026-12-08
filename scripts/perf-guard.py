@@ -479,7 +479,11 @@ class CompileServer:
     the collector's mark threads, outside the main thread's counters."""
 
     def __init__(self, command, tree, arguments, log_path, reports=True, serial_mark=True):
-        # `arguments`: what each build asks for (cli_request).
+        # `arguments`: what each build asks for (cli_request), with the query store the CLI gives a build its worker serves
+        # (build.execution.CompilerClient.withQueryStore), empty at the start: a session measures from a cold build.
+        store = os.path.join(tree, "build", ".haxeon", "queries")
+        shutil.rmtree(store, ignore_errors=True)
+        arguments = arguments + [f"--query-store={store}"]
         self.tree, self.arguments, self.log_path, self.reports = tree, arguments, log_path, reports
         state = os.path.join(tree, "server.json")
         env = dict(os.environ, HAXEON_COMPILER_IDLE_SECONDS="900")

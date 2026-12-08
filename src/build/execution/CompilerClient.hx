@@ -197,7 +197,7 @@ class CompilerClient {
 				var socket = connection.socket;
 				socket.setTimeout(600);
 				CompilerServerProtocol.writeRequest(socket.output, connection.token,
-					background ? Background(arguments) : Compile(arguments));
+					background ? Background(arguments) : Compile(withQueryStore(arguments, buildRoot)));
 				if (release != null)
 					release();
 				release = null;
@@ -513,6 +513,18 @@ class CompilerClient {
 		return run(command, sources, arguments, buildRoot, projectRoot, output, target,
 			() -> runOneShot(command, sources, arguments, buildRoot, runtimeLibraryEnvironment(sources.home),
 			() -> interpret(sources.compilerSource, arguments, sources.home)), session);
+
+	/**
+	 * `arguments`, a build the worker serves, with the query store it keeps under the build root (ADR 0025, D1), so a worker that
+	 * starts again builds on the work of the one before: unless the request names a store mode (`--query-store=off` among them)
+	 * or is live, whose sessions keep their history otherwise. A build without a worker keeps none.
+	 */
+	public static function withQueryStore(arguments:Array<String>, buildRoot:String):Array<String> {
+		for (argument in arguments)
+			if (argument == "--live" || StringTools.startsWith(argument, "--query-store"))
+				return arguments;
+		return arguments.concat(["--query-store=" + Path.join([buildRoot, ".haxeon", "queries"])]);
+	}
 
 	/** The roots of the compiler's sources, none for a release. */
 	static function compilerRoots(compilerSource:Null<String>):Array<String>

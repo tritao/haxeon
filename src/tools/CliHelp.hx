@@ -30,6 +30,7 @@ class CliHelp {
 		"  --diagnostic-format FORMAT   full (default) or short, one line per diagnostic",
 		"  --jobs COUNT                 Run up to COUNT independent actions at once (default: a quarter of the processors, 4 to 8)",
 		"  --no-inline                  Compile without inlining, whatever the project says",
+		"  --query-store=off            Keep no query store: a compile worker that starts again builds from nothing",
 		"  --self-hosted                Compile with bootstrap/compiler.hl",
 	];
 

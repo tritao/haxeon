@@ -26,6 +26,9 @@ typedef ProjectBuildOptions = {
 	/** The command line's warning rules (`-W`), after the packages' own. */
 	final ?warnings:Array<compiler.WarningRule>;
 
+	/** Whether the compile worker keeps a query store under the build directory (`--query-store=off`); on by default. */
+	final ?queryStore:Bool;
+
 	/** Print the plan instead of building (`--plan`), with why each artifact is in it when `explain`. */
 	final ?planOnly:Bool;
 
@@ -130,6 +133,7 @@ class HaxeonProjectBuild {
 				compilerHome: home,
 				extraDefines: defines,
 				warnings: options.warnings,
+				queryStore: options.queryStore,
 				selfHosted: options.selfHosted,
 				live: options.live,
 				session: session,

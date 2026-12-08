@@ -94,6 +94,12 @@ private typedef BuildOptions = {
 	/** `--no-inline`: compile without inlining, whatever the project's `inline` says, as a check that code does not rely on it. */
 	final noInline:Bool;
 
+	/**
+	 * `--query-store=off`: the compile worker keeps no query store, which it otherwise keeps under the build directory so a worker
+	 * that starts again builds on the work of the one before (ADR 0025).
+	 */
+	final queryStore:Bool;
+
 	final gradleInputs:Null<String>;
 
 	/** `--standard-library` (`haxeon doc`): describe the standard library, not a project. */
@@ -1094,6 +1100,7 @@ class HaxeonCli {
 			var buildStatus = try HaxeonProjectBuild.build(project, home, output, {
 				defines: options.defines,
 				warnings: options.warnings,
+				queryStore: options.queryStore,
 				jobs: options.jobs,
 				planOnly: options.plan,
 				explain: options.explain,
@@ -1231,6 +1238,7 @@ class HaxeonCli {
 							var status = HaxeonProjectBuild.build(candidate, home, output, {
 								defines: options.defines,
 								warnings: options.warnings,
+								queryStore: options.queryStore,
 								jobs: options.jobs,
 								selfHosted: options.selfHosted,
 								scope: change.compilerOnly ? Edit : app != null ? BuildScope.Module : Full,
@@ -1283,6 +1291,7 @@ class HaxeonCli {
 			var buildStatus = try HaxeonProjectBuild.build(project, home, output, {
 				defines: options.defines,
 				warnings: options.warnings,
+				queryStore: options.queryStore,
 				jobs: options.jobs,
 				planOnly: options.plan,
 				explain: options.explain,
@@ -1331,6 +1340,7 @@ class HaxeonCli {
 		var buildStatus = try HaxeonProjectBuild.build(project, home, module, {
 			defines: options.defines,
 			warnings: options.warnings,
+			queryStore: options.queryStore,
 			jobs: options.jobs,
 			planOnly: options.plan,
 			explain: options.explain,
@@ -1433,6 +1443,7 @@ class HaxeonCli {
 			status = HaxeonProjectBuild.build(project, home, output, {
 				defines: options.defines,
 				warnings: options.warnings,
+				queryStore: options.queryStore,
 				jobs: options.jobs,
 				timings: options.timings,
 				resolutionMs: resolutionMs,
@@ -1857,6 +1868,7 @@ class HaxeonCli {
 			quiet = false,
 			compilerOnly = false,
 			noInline = false,
+			queryStore = true,
 			gradleInputs:Null<String> = null,
 			standardLibrary = false,
 			projectGiven = false,
@@ -1893,6 +1905,8 @@ class HaxeonCli {
 				compilerOnly = true;
 			else if (argument == "--no-inline")
 				noInline = true;
+			else if (argument == "--query-store=off" || argument == "--query-store=on")
+				queryStore = argument == "--query-store=on";
 			else if (argument == "--standard-library")
 				standardLibrary = true;
 			else if (argument == "--watch")
@@ -2057,6 +2071,7 @@ class HaxeonCli {
 			quiet: quiet,
 			compilerOnly: compilerOnly,
 			noInline: noInline,
+			queryStore: queryStore,
 			gradleInputs: gradleInputs,
 			standardLibrary: standardLibrary,
 			watch: watch,
@@ -2105,6 +2120,7 @@ class HaxeonCli {
 			quiet: quiet,
 			compilerOnly: false,
 			noInline: false,
+			queryStore: true,
 			gradleInputs: null,
 			standardLibrary: false,
 			watch: false,
