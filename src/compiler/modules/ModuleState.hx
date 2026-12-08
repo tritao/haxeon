@@ -8,6 +8,7 @@ import compiler.ir.model.IrFunction;
 import compiler.semantic.SemanticModel;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstProgram;
+import compiler.syntax.AstFunctions;
 import compiler.syntax.TokenTable;
 import compiler.types.DeclarationTypes.InferredSignature;
 import compiler.types.TypedAst.TypedFunction;
@@ -190,6 +191,20 @@ class ModuleState {
 	 * they are typed again, since a call may resolve to another extension.
 	 */
 	public var staticExtensionKey:String = "";
+
+	/**
+	 * Releases the bodies this module owns (docs/adr/0038): those of its parses and of its canonical declarations, which the
+	 * semantic assembly and the semantic program share. A later read of one is an internal error.
+	 */
+	public function releaseBodies():Void {
+		for (program in [ast, recoveredAst, lastGoodAst])
+			if (program != null)
+				AstFunctions.releaseBodies(program);
+		for (functions in [canonicalFunctions, canonicalAllFunctions, canonicalProgramFunctions])
+			for (fn in functions)
+				fn.body.release();
+		AstFunctions.releaseDeclared([], canonicalClasses, canonicalInterfaces, canonicalEnums, canonicalAbstracts);
+	}
 
 	public function new(name, source) {
 		this.name = name;

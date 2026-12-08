@@ -4,7 +4,7 @@ Date: 2026-12-08
 
 ## Status
 
-Proposed.
+Accepted, and built (*As built*, below).
 
 ## Context
 
@@ -57,7 +57,7 @@ Considered and not chosen:
    body's identity, written in the type, not by an array that happens to be shared.
 2. **Every body has one owner, which made it.** The parser's bodies belong to the module's parse; the canonicalizer's to
    the module's canonical declarations; a body the typer generates (helpers, conformances, accessors) to the build that
-   generated it. An owner registers each body it makes and releases them all at once.
+   generated it. An owner releases the bodies of the declarations it holds, all at once.
 3. **A released body fails loudly.** Releasing drops the statements and marks the body; reading a released body throws
    an internal error that names the function. Nothing reads an empty function by mistake.
 4. **A build that keeps no session releases bodies when typing ends**, before typing's collection, so the `syntax`
@@ -78,9 +78,27 @@ Considered and not chosen:
 
 ## Steps
 
-1. **`AstBody`.** The type, and every function built and read through it; owners register what they make. No release
-   yet. Byte-identical.
-2. **Audit after typing.** List what reads a body after typing in each mode (one-shot, `--check-reuse`, analysis,
-   session), with released bodies failing loudly under a test option that releases them in every mode.
-3. **Release when typing ends** in builds that keep no session, `--check-reuse` included. Measure: peak, live at the end
-   of typing, the `syntax` group's census, allocation, main-thread instructions.
+1. **`AstBody`.** The type, and every function built and read through it. No release yet. Byte-identical.
+2. **Release when typing ends** in builds that keep no session, `--check-reuse` included, with a late read failing
+   loudly. Measure: peak, live at the end of typing, the `syntax` group's census.
+
+## As built
+
+- `AstFunction.body` is an `AstBody` (`syntax/Ast.hx`); `release` drops its statements, and reading them after is an
+  internal error. `AstFunctions.releaseBodies` releases every body a program declares.
+- Owners: `ModuleState.releaseBodies` (its parses and canonical declarations), `SemanticAssembly.releaseBodies` (the
+  functions the assembly holds, its generated ones among them), and `SessionState.releaseBodies`, which calls the
+  modules', releases the semantic program's, and drops the tokens, parses and semantic models. The semantic program
+  itself stays: live patching reads its parameter defaults.
+- `FrontendCompilation` releases them after `typeProgram`, before typing's collection, when the build lowers to IR and
+  keeps no session. The self-compile, plain and with `--check-reuse`, reads no released body.
+- Not released: a session's bodies, which the next build compares (`CanonicalComparison`), and an analysis build's, which
+  the language service reads. No test option releases them in those modes: there they are read by design.
+- No registry of bodies: walking the declarations an owner holds reaches every body it made. A body copied into a new
+  `AstBody` elsewhere would escape the release and show in the census of the `syntax` group, never as a wrong read.
+
+Measured on the frozen self-compile, census of pages only, output byte-identical: peak 1226 → 1193 MB; live at the end
+of typing 352 → 266 MB; the `syntax` group's live data there 51 → 0.5 MB.
+
+The release must not leave the semantic program in a local of the frame that runs the rest of the build: a first
+version kept it there, the collection after the tables found it live, and the peak rose to 1246 MB.

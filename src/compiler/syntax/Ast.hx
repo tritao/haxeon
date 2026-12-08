@@ -695,6 +695,10 @@ final class AstBody {
 	public function new(statements:Array<AstStatement>)
 		list = statements;
 
+	/** Drops the statements: called by the body's owner once nothing reads them again. */
+	public function release():Void
+		list = null;
+
 	function get_statements():Array<AstStatement> {
 		var statements = list;
 		if (statements == null)

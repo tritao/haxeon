@@ -17,6 +17,7 @@ import compiler.semantic.GenericSpecializationRegistry;
 import compiler.semantic.ModuleCanonicalizer;
 import compiler.semantic.SemanticProgram;
 import compiler.semantic.SemanticWorkspace;
+import compiler.syntax.AstFunctions;
 import compiler.syntax.TokenTable;
 import compiler.types.TypeRegistry;
 import compiler.types.TypedAst.TypedField;
@@ -275,6 +276,38 @@ class SessionState {
 		irObjects.clear();
 		initializerInputs.clear();
 		staticReferences.clear();
+	}
+
+	/** Keeps the semantic program's lifetime groups, which the backend reads after the semantic program is gone. */
+	public function keepLifetimeGroups():Void {
+		var semantic = semanticProgram;
+		lifetimeGroups = semantic == null ? [] : semantic.lifetimeGroups;
+	}
+
+	/**
+	 * Releases what dies when typing ends, for a compile that keeps no session (docs/adr/0038): every module's bodies, then its
+	 * tokens, parses and semantic models, and the semantic program's bodies. The declarations stay, without bodies, for
+	 * publication, pruning and live patching's parameter defaults; `releaseSyntax` lets the modules' go after. Changes the
+	 * modules in place, as `releaseRetained` does.
+	 */
+	public function releaseBodies():Void {
+		moduleNames.clear();
+		programNames.clear();
+		var semantic = semanticProgram;
+		if (semantic != null)
+			AstFunctions.releaseBodies(semantic.program);
+		for (state in modules) {
+			state.releaseBodies();
+			state.tokens = TokenTable.empty;
+			state.ast = null;
+			state.recoveredAst = null;
+			state.recoveredTokens = TokenTable.empty;
+			state.recoveredSemanticModel = null;
+			state.semanticModel = null;
+			state.lastGoodTokens = TokenTable.empty;
+			state.lastGoodAst = null;
+			state.lastGoodSemanticModel = null;
+		}
 	}
 
 	/**

@@ -1,10 +1,15 @@
 package compiler.syntax;
 
 import compiler.core.Source.SourceSpan;
+import compiler.syntax.Ast.AstAbstract;
 import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstBody;
+import compiler.syntax.Ast.AstClass;
+import compiler.syntax.Ast.AstEnum;
 import compiler.syntax.Ast.AstFunction;
+import compiler.syntax.Ast.AstInterface;
 import compiler.syntax.Ast.AstMetadata;
+import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.Ast.AstTypeConstraint;
@@ -16,6 +21,30 @@ import compiler.syntax.Ast.AstTypeConstraint;
  * overrides, so a copy allocates only the new function.
  */
 class AstFunctions {
+	/** Releases the bodies of every function `program` declares (docs/adr/0038), for their owner once nothing reads them. */
+	public static function releaseBodies(program:AstProgram):Void
+		releaseDeclared(program.functions, program.classes, program.interfaces, program.enums, program.abstracts);
+
+	/** Releases the bodies of the given functions and of the given declarations' methods. */
+	public static function releaseDeclared(functions:Array<AstFunction>, classes:Array<AstClass>,
+			interfaces:Array<AstInterface>, enums:Array<AstEnum>, abstracts:Array<AstAbstract>):Void {
+		for (fn in functions)
+			fn.body.release();
+		for (classDecl in classes)
+			for (method in classDecl.methods)
+				method.body.release();
+		for (interfaceDecl in interfaces)
+			for (method in interfaceDecl.methods)
+				method.body.release();
+		for (enumDecl in enums)
+			if (enumDecl.methods != null)
+				for (method in enumDecl.methods)
+					method.body.release();
+		for (abstractDecl in abstracts)
+			for (method in abstractDecl.methods)
+				method.body.release();
+	}
+
 	/** `fn` with the given name, staticness, metadata, signature, body and span; its modifiers are `fn`'s. */
 	public static function copy(fn:AstFunction, name:String, isStatic:Bool, metadata:Null<Array<AstMetadata>>,
 			typeParameters:Null<Array<String>>,

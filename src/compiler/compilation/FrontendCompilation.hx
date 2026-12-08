@@ -477,6 +477,14 @@ class FrontendCompilation {
 		PeakProbe.mark("semantic-assembly-done");
 		typeProgram(build);
 		PeakProbe.mark("typing-done-analysis");
+		// A compile that keeps no session lowers the typed program alone: function bodies are dead once typing ends, so their
+		// owners release them before typing's collection, which then hands their pages back (docs/adr/0038).
+		context.state.keepLifetimeGroups();
+		if (lowerToIr && !context.options.keepSession) {
+			SemanticAssembly.releaseBodies(build.semanticAssembly);
+			context.state.releaseBodies();
+			context.moduleAnalyzer.releaseLookupParses();
+		}
 		// Typing ends here: its scopes, flow facts and resolutions are dead, and publication lowers the typed program it left.
 		PhaseCollections.end("typing", context.options.phaseCollections);
 		TypingWarnings.publish(context, entryModule, build.names, build.typed(), rollbackModules,
@@ -516,9 +524,6 @@ class FrontendCompilation {
 		collectCachedIr(build);
 		checkCancelled(token);
 		PeakProbe.mark("typing-done");
-		// The backend reads the groups after the semantic program is gone.
-		var semanticProgram = context.state.semanticProgram;
-		context.state.lifetimeGroups = semanticProgram == null ? [] : semanticProgram.lifetimeGroups;
 		// A compile that keeps no session assembles the IR from the typed program alone; the syntax is no longer needed.
 		if (!context.options.keepSession) {
 			context.state.releaseSyntax();

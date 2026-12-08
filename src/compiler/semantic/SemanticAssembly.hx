@@ -101,6 +101,16 @@ typedef SemanticAssemblyResult = {
 /** Canonicalizes reachable declarations and selects the units to type again: those that read a fact that changed. */
 class SemanticAssembly {
 	/** Lets the program's syntax go: what the assembly decided about it (owners, selection, invalidation) stays. */
+	/**
+	 * Releases the bodies of the functions the assembly holds (docs/adr/0038), its own generated ones among them, for a compile
+	 * that keeps no session once typing ends. The declarations stay for pruning.
+	 */
+	public static function releaseBodies(result:SemanticAssemblyResult):Void {
+		for (fn in result.functions)
+			fn.body.release();
+		AstFunctions.releaseBodies(result.canonicalProgram);
+	}
+
 	public static function releaseSyntax(result:SemanticAssemblyResult):Void {
 		result.functions = [];
 		result.canonicalProgram = {
