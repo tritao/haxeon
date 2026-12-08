@@ -1,19 +1,5 @@
 #include "runtime.h"
 
-HL_PRIM int64_t HL_NAME(__int64_parse)(vstring *value) {
-	if (value == NULL)
-		hl_error("Cannot parse a null Int64 string");
-	char *text = realtime_utf8_copy(value), *end = NULL;
-	errno = 0;
-	long long parsed = strtoll(text, &end, 10);
-	bool valid = errno != ERANGE && end != text && *end == 0;
-	free(text);
-	if (!valid)
-		hl_error("Invalid Int64 string");
-	return (int64_t)parsed;
-}
-DEFINE_PRIM(_I64,__int64_parse,_STRING);
-
 HL_PRIM vstring *HL_NAME(__int64_to_string)(int64_t value) {
 	char text[32];
 	snprintf(text, sizeof(text), "%lld", (long long)value);
