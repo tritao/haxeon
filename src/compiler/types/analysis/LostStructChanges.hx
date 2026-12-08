@@ -348,8 +348,8 @@ class LostStructChanges {
 			expression(item);
 
 	function capture(item:TypedCapture):Void {
-		read(item.bindingId);
-		excluded.set(item.bindingId, true);
+		read(item.local.text);
+		excluded.set(item.local.text, true);
 		switch item.source {
 			case CaptureLocal(local), CaptureCellLocal(local, _):
 				read(local.text);

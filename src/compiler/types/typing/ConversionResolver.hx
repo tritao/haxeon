@@ -604,7 +604,7 @@ class ConversionResolver {
 			var captures:Array<TypedCapture> = [
 				{
 					field: "source",
-					bindingId: localName.text,
+					local: localName,
 					type: value.type,
 					storageType: value.type,
 					source: CaptureExpression(local)
@@ -747,7 +747,7 @@ class ConversionResolver {
 			captures:Array<TypedCapture> = [
 				{
 					field: captureName,
-					bindingId: captureName,
+					local: new TypedLocal(captureName),
 					type: value.type,
 					storageType: value.type,
 					source: CaptureExpression(value)

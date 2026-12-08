@@ -24,14 +24,14 @@ class KeyPathComposition {
 			captures:Array<TypedCapture> = [
 				{
 					field: "left",
-					bindingId: "left",
+					local: new TypedLocal("left"),
 					type: left.type,
 					storageType: left.type,
 					source: CaptureExpression(p)
 				},
 				{
 					field: "right",
-					bindingId: "right",
+					local: new TypedLocal("right"),
 					type: right.type,
 					storageType: right.type,
 					source: CaptureExpression(q)

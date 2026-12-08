@@ -54,7 +54,7 @@ class TypedTypeMap {
 
 	public function capture(item:TypedCapture):TypedCapture
 		return {field: item.field,
-			bindingId: item.bindingId,
+			local: item.local,
 			type: map(item.type),
 			storageType: map(item.storageType),
 			source: switch item.source {

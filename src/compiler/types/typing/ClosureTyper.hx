@@ -4,7 +4,6 @@ import compiler.core.DiagnosticCode;
 import compiler.semantic.LambdaName;
 import compiler.core.InternalError;
 import compiler.types.TypedAst.TypedArgument;
-import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedFunctionRole;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
@@ -211,15 +210,14 @@ class ClosureTyper {
 					cellClass = outerContext.storage.requestBinding(binding.local, newCellClass, MutableCapture,
 						declaredCaptureType == null ? captureType : declaredCaptureType);
 				}
-				var bindingId = binding.id,
-					captureSource:TypedCaptureSource = if (scope.isCellCaptured(binding))
-						CaptureCellEnvironmentField(name,
-						requiredCell(capturedCell, name)) else if (scope.isCaptured(binding))
-						CaptureEnvironmentField(name) else if (cellClass != null) CaptureCellLocal(binding.local,
-						cellClass) else if (binding.receiver) CaptureReceiver else CaptureLocal(binding.local);
-				// The capture is a variable of the lambda, a function of its own: a local of its own, spelt as the binding.
-				lambdaScope.defineCapture(name, captureType, span, cellClass != null, cellClass,
-					new TypedLocal(bindingId),
+				var captureSource:TypedCaptureSource = if (scope.isCellCaptured(binding))
+					CaptureCellEnvironmentField(name,
+					requiredCell(capturedCell, name)) else if (scope.isCaptured(binding))
+					CaptureEnvironmentField(name) else if (cellClass != null) CaptureCellLocal(binding.local,
+					cellClass) else if (binding.receiver) CaptureReceiver else CaptureLocal(binding.local);
+				// The capture is the variable it captures: the lambda reads it through its environment (`TCaptured`), never as a
+				// local of its own, so its binding keeps the captured local, which flow facts and storage know it by.
+				lambdaScope.defineCapture(name, captureType, span, cellClass != null, cellClass, binding.local,
 					declaredCaptureType == null ? captureType : declaredCaptureType, binding.localFunction,
 					binding.declaration, binding.temporary);
 				if (cellClass != null)
@@ -227,7 +225,7 @@ class ClosureTyper {
 				captureTypes.set(name, captureType);
 				captures.push({
 					field: name,
-					bindingId: bindingId,
+					local: binding.local,
 					type: captureType,
 					storageType: declaredCaptureType == null ? captureType : declaredCaptureType,
 					source: captureSource
@@ -238,7 +236,8 @@ class ClosureTyper {
 		// each distinct set of captures is its own lambda, and the first keeps the name the position gives it.
 		var constantIdentity =
 			[for (name in freeNames) if (pathConstants.exists(name)) name + "=" + pathConstants.get(name)].join(",");
-		var variantKey = lambdaKey + "|" + [for (capture in captures) capture.field + "=" + capture.bindingId].join(",")
+		var variantKey = lambdaKey + "|"
+			+ [for (capture in captures) capture.field + "=" + capture.local.text].join(",")
 			+ "|" + constantIdentity;
 		var cached = generic == null
 			&& variantSubstitutions == null ? session.counters.lambdaCache.get(variantKey) : null;
@@ -259,7 +258,7 @@ class ClosureTyper {
 		for (capture in captures) {
 			var binding = freeBindings.get(capture.field);
 			typedBodyScope.defineCapture(capture.field, capture.type, span, captureCells.exists(capture.field),
-				captureCells.get(capture.field), new TypedLocal(capture.bindingId), capture.storageType,
+				captureCells.get(capture.field), capture.local, capture.storageType,
 				binding == null ? null : binding.localFunction, binding == null ? null : binding.declaration,
 				binding == null ? null : binding.temporary);
 		}
@@ -447,7 +446,7 @@ class ClosureTyper {
 		return switch cached.expression {
 			case TLambda(name, environment, captures):
 				new TypedExpression(TLambda(name, environment, [for (capture in captures) {field: capture.field,
-					bindingId: capture.bindingId,
+					local: capture.local,
 					type: capture.type,
 					storageType: capture.storageType,
 					source: switch capture.source {

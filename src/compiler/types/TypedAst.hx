@@ -746,7 +746,13 @@ typedef ValueCopyLayout = {
 /** A closure capture tied to its resolved lexical binding and storage source. */
 typedef TypedCapture = {
 	final field:String;
-	final bindingId:String;
+
+	/**
+	 * The variable captured: the local of the binding it captures, which the lambda's capture of it shares. A capture of a
+	 * value the closure computes, which no binding holds, has a local of its own.
+	 */
+	final local:TypedLocal;
+
 	final type:CompilerType;
 	final storageType:CompilerType;
 	final source:TypedCaptureSource;
