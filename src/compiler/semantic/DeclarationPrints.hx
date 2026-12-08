@@ -150,7 +150,7 @@ class DeclarationPrints {
 
 	var changedKinds = 0;
 
-	/** Whether a fact other than a body's changed. */
+	/** Whether a fact other than a body's or a file's text changed. */
 	var declarationsChanged = false;
 
 	function new(facts:DeclarationFacts, before:ModulePrints, sameScope:Bool) {
@@ -162,14 +162,19 @@ class DeclarationPrints {
 
 	/**
 	 * Moves the facts whose prints differ between `before` (null for a module whose declarations are all new) and the module's
-	 * declarations `after`, and gives the prints `after` has. `sameScope` says whether the module's canonicalization read the
+	 * declarations `after` with its file `source` (null for a module that left the program), and gives the prints they have. `sameScope` says whether the module's canonicalization read the
 	 * same names as when `before` was made. The update's `changed` says whether a fact other than a function's body changed: what a type
 	 * declares, a signature, an initializer, a declaration added or removed.
 	 */
 	public static function update(facts:DeclarationFacts, before:Null<ModulePrints>, after:CanonicalContribution,
-			sameScope:Bool):PrintsUpdate {
+			sameScope:Bool, source:Null<compiler.core.Source.SourceFile>):PrintsUpdate {
 		var prints = new DeclarationPrints(facts, before ?? ModulePrints.EMPTY, sameScope && before != null);
 		prints.declarations(after);
+		// A unit that copied syntax from the module's file (a default argument) names the file's text.
+		if (source != null) {
+			prints.digest.string(source.text);
+			prints.entry(facts.id(FactAspect.Snapshot, source.path), FACT, 0);
+		}
 		var current = prints.sorted();
 		prints.compare(current);
 		for (bit in 0...KINDS.length)
@@ -217,7 +222,7 @@ class DeclarationPrints {
 		if (slot != FACT)
 			return;
 		var aspect = facts.aspect(id);
-		if (aspect == FactAspect.Body)
+		if (aspect == FactAspect.Body || aspect == FactAspect.Snapshot)
 			facts.changed(id);
 		else
 			changedDeclaration(id);

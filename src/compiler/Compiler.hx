@@ -167,6 +167,9 @@ typedef CompileMetrics = {
 	/** How many functions the per-function IR stages made rather than took from a session's memo (`IrStageMemos.rewrites`). */
 	final stageRewrites:Int;
 
+	/** How many changes of declaration facts the build made (`DeclarationFacts.movedInBuild`): none for a no-op, restarted or not. */
+	final factsMoved:Int;
+
 	/** For a build of a session a query store loaded: how many of the bodies it held were decoded since, of how many. */
 	@:optional final storedBodiesDecoded:Null<String>;
 
@@ -977,6 +980,7 @@ class Compiler {
 						modules: cached.metrics.modules,
 						retypedFunctions: 0,
 						invalidatedArtifacts: 0,
+						factsMoved: 0,
 						invalidationReasons: 0,
 						regeneratedFunctions: 0,
 						changedFunctions: 0,

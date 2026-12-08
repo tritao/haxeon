@@ -70,8 +70,9 @@ and no edge between declarations is kept by hand.
   specialization, an inline constant).
 - **Prints.** When a module's canonical declarations are made again, each fact's print is compared with the one the
   module's last declarations gave it (`DeclarationPrints`, `CanonicalDigest`): a 128-bit digest of the canonical form,
-  where names are resolved, with positions as lines where code copied into a reader carries them. The module keeps its
-  prints (`ModuleState.declarationPrints`), not the trees they were made from. A body whose text, line and scope (the
+  where names are resolved, with positions as lines where code copied into a reader carries them. The facts keep each
+  module's prints, not the trees they were made from, and a query store keeps them with the facts, so a restarted build
+  compares its declarations with the last process's. A body whose text, line and scope (the
   names every module sees, the module's imports and declarations) are unchanged keeps its print without being walked. A fact also names the facts its
   meaning goes through: the shapes of the typedefs and abstracts its declaration names, which a type naming them expands. A
   class, interface or enum is named, not expanded: its readers read what they use of it themselves. So a typedef edit reaches

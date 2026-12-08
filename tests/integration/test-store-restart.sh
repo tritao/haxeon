@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# A compile restarted from its query store (ADR 0025) builds the compiler's own sources making nothing again in the IR stages, and
-# writes the bytes the cold build wrote. The cold build writes the store; the restart, another process, loads it. Both run the
+# A compile restarted from its query store (ADR 0025) builds the compiler's own sources moving no declaration fact and making
+# nothing again in the IR stages, and writes the bytes the cold build wrote. The cold build writes the store; the restart, another
+# process, loads it. Both run the
 # reuse checks (--check-reuse), which make every reused result again and fail on a difference. A memo whose value or fact holds a number
 # only one process gives (a function key, a version, a counter) does not hold after a restart, and its function is made again; a
 # stored result that is not what the restarted process makes (a body that loads with other value ids) fails the checks. The
@@ -39,8 +40,14 @@ if [[ $rewrites != 0 ]]; then
 	echo "FAIL: the restarted build made ${rewrites:-an unknown number of} functions again in the IR stages, where it makes none" >&2
 	exit 1
 fi
+# The facts keep the prints of every module's declarations: a restart compares its declarations with them and moves none.
+moved=$(grep -o 'facts moved: [0-9]*' "$work/restart.log" | grep -o '[0-9]*$' || true)
+if [[ $moved != 0 ]]; then
+	echo "FAIL: the restarted build moved ${moved:-an unknown number of} declaration facts, where it moves none" >&2
+	exit 1
+fi
 if ! cmp -s "$work/cold.hl" "$work/restart.hl"; then
 	echo "FAIL: the restarted build wrote other bytes than the cold build" >&2
 	exit 1
 fi
-echo "PASS: a restart from the query store makes nothing in the IR stages and writes the cold build's bytes ($((SECONDS - started)) s)"
+echo "PASS: a restart from the query store moves no fact, makes nothing in the IR stages and writes the cold build's bytes ($((SECONDS - started)) s)"

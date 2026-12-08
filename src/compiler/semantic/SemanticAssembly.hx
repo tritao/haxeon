@@ -264,13 +264,15 @@ class SemanticAssembly {
 					generatedByModule.set(name,
 						[for (functionName in state.canonicalGeneratedFunctions) functionName => true]);
 				if (arriving != null && arriving.exists(name))
-					DeclarationPrints.update(facts, null, canonicalContribution(state), false);
+					facts.setPrints(name,
+						DeclarationPrints.update(facts, null, canonicalContribution(state), false,
+						state.source).prints);
 				contributionReuseMs += Sys.time() * 1000.0 - contributionStartedAt;
 				continue;
 			}
 			// The facts of the module's declarations are moved by what changed since they were last made (`DeclarationPrints`), or,
 			// for a module entering the program, as declared anew.
-			var before = arriving == null || !arriving.exists(name) ? state.declarationPrints : null,
+			var before = arriving == null || !arriving.exists(name) ? facts.printsOf(name) : null,
 				scope = scopeKey(ast),
 				sameScope = state.canonicalScope == scope && state.canonicalAliasRevision == aliasRevision;
 			var importedTypes = followOtherNames(context.moduleAnalyzer.importAliases(ast.imports),
@@ -546,15 +548,11 @@ class SemanticAssembly {
 			var generated = generatedByModule.get(name);
 			state.canonicalGeneratedFunctions = generated == null
 				? [] : [for (functionName in generated.keys()) functionName];
-			var update = DeclarationPrints.update(facts, before, canonicalContribution(state), sameScope);
-			state.declarationPrints = update.prints;
+			var update = DeclarationPrints.update(facts, before, canonicalContribution(state), sameScope, state.source);
+			facts.setPrints(name, update.prints);
 			if (update.changed && before != null)
 				reachMayDrop = true;
 			state.canonicalScope = scope;
-			// A unit that copied syntax from this module's file (a default argument) names the file's text.
-			var snapshot = facts.existing(FactAspect.Snapshot, state.source.path);
-			if (snapshot >= 0 && (state.lastGoodSource == null || state.lastGoodSource.text != state.source.text))
-				facts.changed(snapshot);
 			contributionRebuildMs += Sys.time() * 1000.0 - contributionStartedAt;
 		}
 
@@ -1026,9 +1024,11 @@ class SemanticAssembly {
 			before.set(name, true);
 			if (now.exists(name))
 				continue;
-			var state = session.modules.get(name) ?? removed.get(name);
-			if (state != null && state.declarationPrints != null)
-				DeclarationPrints.update(facts, state.declarationPrints, none, false);
+			var prints = facts.printsOf(name);
+			if (prints != null) {
+				DeclarationPrints.update(facts, prints, none, false, null);
+				facts.removePrints(name);
+			}
 		}
 		return [for (name in current.moduleOrder) if (!before.exists(name)) name => true];
 	}

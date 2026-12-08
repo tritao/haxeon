@@ -436,6 +436,7 @@ class CompilerDriver {
 		var metrics = result.metrics;
 		return "compiler phases (reused: " + metrics.reuse + ", linked functions: " + metrics.linkedFunctions
 			+ ", of which re-indexed: " + metrics.movedFunctions + ", stage rewrites: " + metrics.stageRewrites
+			+ ", facts moved: " + metrics.factsMoved
 			+ (metrics.sectionsEncoded == null ? "" : ", sections encoded: " + metrics.sectionsEncoded)
 			+ (metrics.storedBodiesDecoded == null ? "" : ", stored bodies decoded: " + metrics.storedBodiesDecoded)
 			+ ") (ms): snapshot="

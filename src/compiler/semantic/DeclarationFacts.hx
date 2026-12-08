@@ -129,12 +129,57 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	var dependencies:Array<Null<Array<Int>>> = [];
 
+	/** By fact, the revision its print, kind, dependencies or expansion last changed at: what a store's next segment writes. */
+	var stateChangedAt:Array<Int> = [];
+
+	/** By module, the prints its declarations last gave their facts (`DeclarationPrints`), which move with the facts. */
+	final prints:Map<String, compiler.semantic.DeclarationPrints.ModulePrints> = [];
+
+	final printsChangedAt:Map<String, Int> = [];
+
+	/** The modules whose prints were dropped since the last segment, which the next writes as dropped. */
+	final printsRemoved:Map<String, Bool> = [];
+
+	/** The prints module `module`'s declarations last gave their facts, or null when it has none: its declarations are new. */
+	public inline function printsOf(module:String):Null<compiler.semantic.DeclarationPrints.ModulePrints>
+		return prints.get(module);
+
+	public function setPrints(module:String, modulePrints:compiler.semantic.DeclarationPrints.ModulePrints):Void {
+		prints.set(module, modulePrints);
+		printsChangedAt.set(module, revision);
+		printsRemoved.remove(module);
+	}
+
+	/** Drops the prints of a module that left the program: when it comes back, its declarations are new. */
+	public function removePrints(module:String):Void
+		if (prints.remove(module)) {
+			printsChangedAt.remove(module);
+			printsRemoved.set(module, true);
+		}
+
 	/** Registers the table as `database`'s first kind, so that a fact's id is its read. */
 	public function new(database:compiler.query.QueryDatabase) {
 		super("fact", database);
 		database.register(this);
 		if (index != 0)
 			throw new compiler.core.InternalError("the declaration facts must be their database's first kind");
+		keyIdentity = new compiler.query.QueryStore.QueryKeyIdentity(factName, factOf);
+	}
+
+	/** Divides a fact's aspect from its name in the name a store gives it: no declaration's name holds it. */
+	static inline final NAME_PART_END = "\n";
+
+	function factName(id:Int):String
+		return aspects[id] + NAME_PART_END + names[id];
+
+	function factOf(name:String):Int {
+		var end = name.indexOf(NAME_PART_END), parsed = end < 0 ? null : Std.parseInt(name.substr(0, end));
+		if (parsed == null)
+			return -1;
+		var aspect:Int = parsed;
+		if (aspect < 0 || aspect > (FactAspect.WireAliases:Int))
+			return -1;
+		return id(cast aspect, name.substr(end + 1));
 	}
 
 	/**
@@ -150,6 +195,10 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		kindChangedAt = [];
 		dependencies = [];
 		expanded = [];
+		stateChangedAt = [];
+		prints.clear();
+		printsChangedAt.clear();
+		printsRemoved.clear();
 		clearKeys();
 		logStart += changeLog.length + 1;
 		changeLog = [];
@@ -159,8 +208,13 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	}
 
 	/** Starts a build, which checks its reuse or not: facts changed from here on change at the new revision. */
-	public function beginBuild(checkReuse:Bool):Int
+	public function beginBuild(checkReuse:Bool):Int {
+		movedInBuild = 0;
 		return database.newRevision(checkReuse);
+	}
+
+	/** How many changes of facts' prints or kinds the build in progress made: none, for a no-op, live or restarted. */
+	public var movedInBuild(default, null) = 0;
 
 	/** The fact `aspect` of `name`, made the first time it is named. */
 	public function id(aspect:FactAspect, name:String):Int {
@@ -174,6 +228,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		printChangedAt.push(0);
 		kindChangedAt.push(0);
 		dependencies.push(null);
+		stateChangedAt.push(0);
 		return made;
 	}
 
@@ -211,6 +266,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	public function changed(id:Int):Void {
 		logChange(id);
 		printChangedAt[id] = revision;
+		stateChangedAt[id] = revision;
 		lastChange = revision;
 	}
 
@@ -218,6 +274,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	public function kindChanged(id:Int):Void {
 		logChange(id);
 		kindChangedAt[id] = revision;
+		stateChangedAt[id] = revision;
 		lastChange = revision;
 	}
 
@@ -229,6 +286,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	static inline final LOG_LIMIT = 4096;
 
 	function logChange(id:Int):Void {
+		movedInBuild++;
 		if (changeLog.length >= LOG_LIMIT) {
 			var dropped = LOG_LIMIT >> 1;
 			for (index in dropped...changeLog.length)
@@ -303,8 +361,22 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	 * the shapes of typedefs and abstracts count (`markExpanded`): a type of another kind is named, not expanded, by what names it,
 	 * and its readers read what they use of it themselves.
 	 */
-	public function setDependencies(id:Int, through:Null<Array<Int>>):Void
+	public function setDependencies(id:Int, through:Null<Array<Int>>):Void {
+		if (!sameIds(dependencies[id], through))
+			stateChangedAt[id] = revision;
 		dependencies[id] = through;
+	}
+
+	static function sameIds(left:Null<Array<Int>>, right:Null<Array<Int>>):Bool {
+		if (left == null || right == null)
+			return left == right;
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
+				return false;
+		return true;
+	}
 
 	/** The facts fact `id` goes through, as `setDependencies` gave them; null for none. */
 	public inline function dependenciesOf(id:Int):Null<Array<Int>>
@@ -314,6 +386,8 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	public function markExpanded(id:Int):Void {
 		while (expanded.length <= id)
 			expanded.push(false);
+		if (!expanded[id])
+			stateChangedAt[id] = revision;
 		expanded[id] = true;
 	}
 
@@ -464,6 +538,126 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 				through = fact;
 		return through;
 	}
+
+	override function changedSince(since:Int):Bool {
+		for (id in 0...stateChangedAt.length)
+			if (stateChangedAt[id] > since)
+				return true;
+		for (at in printsChangedAt)
+			if (at > since)
+				return true;
+		return printsRemoved.iterator().hasNext();
+	}
+
+	/**
+	 * Writes every fact's name, then each fact whose print, kind, dependencies or expansion changed after revision `since`, then
+	 * the prints of the modules whose declarations changed after it, and the modules whose prints were dropped. A unit's record is
+	 * not written: a restarted build types its units again, against facts that hold.
+	 */
+	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {
+		var identity = keyIdentity;
+		if (identity == null)
+			return;
+		output.int(names.length);
+		for (id in 0...names.length)
+			output.key(identity.stable(id));
+		var written = [for (id in 0...names.length) if (stateChangedAt[id] > since) id];
+		output.int(written.length);
+		for (id in written) {
+			output.int(id);
+			output.int(printChangedAt[id]);
+			output.int(kindChangedAt[id]);
+			output.int(stateChangedAt[id]);
+			output.int(isExpanded(id) ? 1 : 0);
+			var through = dependencies[id];
+			output.int(through == null ? -1 : through.length);
+			if (through != null)
+				output.ints(through, 0, through.length);
+		}
+		var modules = [for (module => at in printsChangedAt) if (at > since) module];
+		modules.sort(Reflect.compare);
+		output.int(modules.length);
+		for (module in modules) {
+			var modulePrints = prints.get(module);
+			if (modulePrints == null)
+				throw new compiler.core.InternalError("prints changed for a module without prints: " + module);
+			output.text(module);
+			output.int(printsChangedAt.get(module) ?? 0);
+			output.int(modulePrints.keys.length);
+			output.ints(modulePrints.keys, 0, modulePrints.keys.length);
+			output.ints(modulePrints.tags, 0, modulePrints.tags.length);
+			output.ints(modulePrints.lanes, 0, modulePrints.lanes.length);
+		}
+		var removed = [for (module in printsRemoved.keys()) module];
+		removed.sort(Reflect.compare);
+		output.int(removed.length);
+		for (module in removed)
+			output.text(module);
+		printsRemoved.clear();
+	}
+
+	/** By the fact the segment being loaded held, its id in this process. */
+	var loadedIds:Array<Int> = [];
+
+	override function loadKeys(input:compiler.query.QueryStore.QueryStoreReader):Void {
+		var identity = keyIdentity;
+		if (identity == null)
+			throw new compiler.core.InternalError("the declaration facts are not persisted");
+		var count = input.int();
+		if (count < 0 || count > compiler.query.QueryKind.QueryRead.KEY_MASK + 1)
+			throw new compiler.core.InternalError("invalid fact count in query store");
+		loadedIds = [for (_ in 0...count) identity.key(input.key())];
+		loadedMemosAt = input.tell();
+	}
+
+	override function loadedRead(saved:Int):Int
+		return saved >= 0 && saved < loadedIds.length ? loadedIds[saved] : -1;
+
+	override function loadMemos(input:compiler.query.QueryStore.QueryStoreReader,
+			load:compiler.query.QueryStore.QueryStoreLoad):Void {
+		input.seek(loadedMemosAt);
+		for (_ in 0...input.int()) {
+			var id = loadedFact(input.int());
+			printChangedAt[id] = input.int();
+			kindChangedAt[id] = input.int();
+			var at = input.int();
+			if (input.int() != 0)
+				markExpanded(id);
+			stateChangedAt[id] = at;
+			var count = input.int();
+			dependencies[id] = count < 0 ? null : [for (_ in 0...count) loadedFact(input.int())];
+		}
+		for (_ in 0...input.int()) {
+			var module = input.text(), at = input.int(), count = input.int();
+			var keys = [for (_ in 0...count) input.int()],
+				tags = [for (_ in 0...count) input.int()],
+				lanes = [for (_ in 0...count * 4) input.int()];
+			// The facts have other ids in this process: the keys are translated and sorted again.
+			var order = [for (entry in 0...count) entry],
+				translated = [for (key in keys) loadedFact(key >> 2) * 4 + (key & 3)];
+			order.sort((left, right) -> translated[left] - translated[right]);
+			var modulePrints =
+				new compiler.semantic.DeclarationPrints.ModulePrints([for (entry in order) translated[entry]],
+				[for (entry in order) tags[entry]], [for (entry in order) for (lane in 0...4) lanes[entry * 4 + lane]]);
+			prints.set(module, modulePrints);
+			printsChangedAt.set(module, at);
+		}
+		for (_ in 0...input.int()) {
+			var module = input.text();
+			prints.remove(module);
+			printsChangedAt.remove(module);
+		}
+	}
+
+	function loadedFact(saved:Int):Int {
+		var id = loadedRead(saved);
+		if (id < 0)
+			throw new compiler.core.InternalError("a fact the query store names is not loaded");
+		return id;
+	}
+
+	override function endSegment():Void
+		loadedIds = [];
 
 	/** Calls `each` with every fact of `aspect` named so far. */
 	public function forEach(aspect:FactAspect, each:(id:Int, name:String) -> Void):Void
