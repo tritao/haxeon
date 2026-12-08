@@ -39,14 +39,33 @@ class ProgramFacts {
 	public var observableStateOwners:Map<String, String> = [];
 	public var observableFieldBits:Map<String, Map<String, Int>> = [];
 
+	/** The classes and interfaces added, which their subclasses' facts read. */
+	final classesByName:Map<String, TypedClass> = [];
+
+	final interfaceBases:Map<String, Array<String>> = [];
+
 	/** The native ABI the program's C types take their widths from (`HxiAbi.forTarget`); "" for none. */
 	public var nativeAbiTarget = "";
 
 	/** Derived on every build, like the binding it replaces; keeping it on the identity of the typed program is the compiler-architecture M4 item. */
 	public static function of(typed:TypedProgram):ProgramFacts {
 		var facts = new ProgramFacts();
-		facts.bindEnumConstructors(typed.enums);
-		facts.bindClasses(typed.classes, typed.interfaces, typed.genericOwnerAliases);
+		for (enumDecl in typed.enums)
+			facts.addEnum(enumDecl);
+		for (interfaceDecl in typed.interfaces)
+			facts.addInterface(interfaceDecl);
+		var byName = [for (classDecl in typed.classes) classDecl.name => classDecl];
+		function add(classDecl:TypedClass):Void {
+			if (facts.classesByName.exists(classDecl.name))
+				return;
+			var base = classDecl.base == null ? null : byName.get(classDecl.base);
+			if (base != null)
+				add(base);
+			facts.addClass(classDecl);
+		}
+		for (classDecl in typed.classes)
+			add(classDecl);
+		facts.genericOwnerAliases = typed.genericOwnerAliases;
 		facts.nativeAbiTarget = typed.nativeAbiTarget;
 		return facts;
 	}
@@ -68,8 +87,8 @@ class ProgramFacts {
 	function new() {}
 
 	/**
-	 * Everything the IR passes read from this class, as one comparable text: the program state `bindEnumConstructors` and
-	 * `bindClasses` derive from the typed program, and the target flags. The state a build produces while generating (generated
+	 * Everything the IR passes read from this class, as one comparable text: the facts `addEnum`, `addInterface` and
+	 * `addClass` derive from the typed program, and the target flags. The state a build produces while generating (generated
 	 * objects, flat and inline value objects, serials) is not an input and is not part of it.
 	 */
 	public function inputState(profile:TargetProfile):String {
@@ -239,25 +258,21 @@ class ProgramFacts {
 		return count;
 	}
 
-	/** Supply enum layout information needed by compiler-generated key adapters. */
-	function bindEnumConstructors(enums:Array<TypedEnum>):Void {
-		enumConstructorCounts = [];
-		enumEquatableTypes = [];
-		enumPayloadTypes = [];
-		enumVoidPayloads = [];
-		for (enumDecl in enums) {
-			for (constructor in enumDecl.cases)
-				if (constructor.params.length > 0)
-					enumPayloadTypes.set(enumDecl.name, true);
-			if (Lambda.exists(enumDecl.cases, constructor -> Lambda.exists(constructor.params, isVoid)))
-				enumVoidPayloads.set(enumDecl.name, [
-					for (constructor in enumDecl.cases)
-						[for (param in constructor.params) isVoid(param)]
-				]);
-			if (enumDecl.equatable == true)
-				enumEquatableTypes.set(enumDecl.name, true);
-			enumConstructorCounts.set(enumDecl.name, enumDecl.cases.length);
-		}
+	/** Adds the facts of enum `enumDecl`: its layout, which compiler-generated key adapters and enum lowering read. */
+	public function addEnum(enumDecl:TypedEnum):Void {
+		if (enumConstructorCounts.exists(enumDecl.name))
+			throw new InternalError('Enum "${enumDecl.name}" already has its facts');
+		for (constructor in enumDecl.cases)
+			if (constructor.params.length > 0)
+				enumPayloadTypes.set(enumDecl.name, true);
+		if (Lambda.exists(enumDecl.cases, constructor -> Lambda.exists(constructor.params, isVoid)))
+			enumVoidPayloads.set(enumDecl.name, [
+				for (constructor in enumDecl.cases)
+					[for (param in constructor.params) isVoid(param)]
+			]);
+		if (enumDecl.equatable == true)
+			enumEquatableTypes.set(enumDecl.name, true);
+		enumConstructorCounts.set(enumDecl.name, enumDecl.cases.length);
 	}
 
 	static function isVoid(type:compiler.types.Type.CompilerType):Bool
@@ -271,147 +286,75 @@ class ProgramFacts {
 		return parts.join(".");
 	}
 
-	/** Native runtime dynamic objects for `{}` literals; otherwise they allocate `runtime.DynamicObject`. */
-	/** Supply the program's classes: which are value classes (see `isHeaderlessValueClass`) and what each extends (see `isUpcast`). */
-	function bindClasses(classes:Array<TypedClass>, ?interfaces:Array<TypedInterface>,
-			?ownerAliases:Map<String, String>):Void {
-		valueClasses = [];
-		genericOwnerAliases = ownerAliases == null ? [] : ownerAliases;
-		ownerAliasesByType.clear();
-		genericClasses = [];
-		genericOwnerOrigins = [];
-		classBases = [];
-		equatableTypes = [];
-		observableClasses = [];
-		observableStateOwners = [];
-		observableFieldBits = [];
-		typedInterfaceContracts = [];
-		var interfaceBases:Map<String, Array<String>> = [];
-		var classesByName:Map<String, TypedClass> = [];
-		if (interfaces != null)
-			for (interfaceDecl in interfaces) {
-				interfaceBases.set(interfaceDecl.name, interfaceDecl.bases);
-				typedInterfaceContracts.set(interfaceDecl.name, interfaceDecl);
-			}
-		for (classDecl in classes) {
-			classesByName.set(classDecl.name, classDecl);
-			if (classDecl.specializationOrigin != null)
-				genericOwnerOrigins.set(classDecl.name, classDecl.specializationOrigin);
-			if (classDecl.genericParameters != null && classDecl.genericParameters.length > 0)
-				genericClasses.set(classDecl.name, true);
-			if (classDecl.isValue)
-				valueClasses.set(Std.string(classDecl.name), true);
-			if (classDecl.base != null)
-				classBases.set(Std.string(classDecl.name), classDecl.base);
-		}
-		function extendsEquatable(name:String, visiting:Map<String, Bool>):Bool {
-			if (name == StdlibNames.EQUATABLE || name == StdlibNames.HASHABLE || name == StdlibNames.COMPARABLE)
-				return true;
-			if (visiting.exists(name))
-				return false;
-			visiting.set(name, true);
-			var bases = interfaceBases.get(name);
-			if (bases != null)
-				for (base in bases)
-					if (extendsEquatable(base, visiting))
-						return true;
+	/** Adds interface `interfaceDecl`: its contract, and the bases a class implementing it reaches through it. */
+	public function addInterface(interfaceDecl:TypedInterface):Void {
+		if (typedInterfaceContracts.exists(interfaceDecl.name))
+			throw new InternalError('Interface "${interfaceDecl.name}" already has its facts');
+		interfaceBases.set(interfaceDecl.name, interfaceDecl.bases);
+		typedInterfaceContracts.set(interfaceDecl.name, interfaceDecl);
+	}
+
+	/**
+	 * Adds the facts of class `classDecl`: whether it is a value class (see `isHeaderlessValueClass`), what it extends (see
+	 * `isUpcast`), and what it inherits: equality, observability and its observable fields' bits. Its interfaces and its base, when
+	 * the program has it, are added first; a base the program does not have adds nothing.
+	 */
+	public function addClass(classDecl:TypedClass):Void {
+		var name = classDecl.name;
+		if (classesByName.exists(name))
+			throw new InternalError('Class "$name" already has its facts');
+		classesByName.set(name, classDecl);
+		if (classDecl.specializationOrigin != null)
+			genericOwnerOrigins.set(name, classDecl.specializationOrigin);
+		if (classDecl.genericParameters != null && classDecl.genericParameters.length > 0)
+			genericClasses.set(name, true);
+		if (classDecl.isValue)
+			valueClasses.set(name, true);
+		var base = classDecl.base;
+		if (base != null)
+			classBases.set(name, base);
+		if (base != null && equatableTypes.exists(base) || Lambda.exists(classDecl.interfaces,
+			interfaceName -> extendsInterface(interfaceName, false, [])))
+			equatableTypes.set(name, true);
+		var baseObservable = base != null && observableClasses.exists(base);
+		if (!baseObservable && !Lambda.exists(classDecl.interfaces,
+			interfaceName -> extendsInterface(interfaceName, true, [])))
+			return;
+		observableClasses.set(name, true);
+		var fields = observedFields(name), byName:Map<String, Int> = [];
+		for (index in 0...fields.length)
+			byName.set(fields[index].name, index);
+		observableFieldBits.set(name, byName);
+		observableStateOwners.set(name, baseObservable ? observableStateOwners.get(base) : name);
+	}
+
+	/** Whether interface `name` is `Observable` (`observable`) or one of the equality interfaces, or extends one. */
+	function extendsInterface(name:String, observable:Bool, visiting:Map<String, Bool>):Bool {
+		if (observable ? name == StdlibNames.OBSERVABLE : name == StdlibNames.EQUATABLE || name == StdlibNames.HASHABLE
+			|| name == StdlibNames.COMPARABLE)
+			return true;
+		if (visiting.exists(name))
 			return false;
-		}
-		function classIsEquatable(name:String, visiting:Map<String, Bool>):Bool {
-			if (equatableTypes.exists(name))
-				return true;
-			if (visiting.exists(name))
-				return false;
-			visiting.set(name, true);
-			var declaration = classesByName.get(name);
-			if (declaration == null)
-				return false;
-			for (interfaceName in declaration.interfaces)
-				if (extendsEquatable(interfaceName, [])) {
-					equatableTypes.set(name, true);
+		visiting.set(name, true);
+		var bases = interfaceBases.get(name);
+		if (bases != null)
+			for (base in bases)
+				if (extendsInterface(base, observable, visiting))
 					return true;
-				}
-			if (declaration.base != null && classIsEquatable(declaration.base, visiting)) {
-				equatableTypes.set(name, true);
-				return true;
-			}
-			return false;
-		}
-		for (classDecl in classes)
-			classIsEquatable(classDecl.name, []);
-		function extendsObservable(name:String, visiting:Map<String, Bool>):Bool {
-			if (name == StdlibNames.OBSERVABLE)
-				return true;
-			if (visiting.exists(name))
-				return false;
-			visiting.set(name, true);
-			var bases = interfaceBases.get(name);
-			if (bases != null)
-				for (base in bases)
-					if (extendsObservable(base, visiting))
-						return true;
-			return false;
-		}
-		function classIsObservable(name:String, visiting:Map<String, Bool>):Bool {
-			if (observableClasses.exists(name))
-				return true;
-			if (visiting.exists(name))
-				return false;
-			visiting.set(name, true);
-			var declaration = classesByName.get(name);
-			if (declaration == null)
-				return false;
-			for (interfaceName in declaration.interfaces)
-				if (extendsObservable(interfaceName, [])) {
-					observableClasses.set(name, true);
-					return true;
-				}
-			if (declaration.base != null && classIsObservable(declaration.base, visiting)) {
-				observableClasses.set(name, true);
-				return true;
-			}
-			return false;
-		}
-		function orderedFields(name:String, visiting:Map<String, Bool>):Array<compiler.types.TypedAst.TypedField> {
-			if (visiting.exists(name))
-				return [];
-			visiting.set(name, true);
-			var declaration = classesByName.get(name),
-				result:Array<compiler.types.TypedAst.TypedField> = [];
-			if (declaration == null)
-				return result;
-			if (declaration.base != null)
-				result = orderedFields(declaration.base, visiting);
-			for (field in declaration.fields)
-				if (!field.isStatic && IrProgramAssembler.hasPhysicalStorage(field)
-					&& !hasUnobservableMetadata(field.metadata))
-					result.push(field);
-			return result;
-		}
-		function stateOwner(name:String, visiting:Map<String, Bool>):String {
-			var prior = observableStateOwners.get(name);
-			if (prior != null)
-				return prior;
-			if (visiting.exists(name))
-				return name;
-			visiting.set(name, true);
-			var declaration = classesByName.get(name);
-			if (declaration == null)
-				return name;
-			var owner = declaration.base != null
-				&& classIsObservable(declaration.base, []) ? stateOwner(declaration.base, visiting) : name;
-			observableStateOwners.set(name, owner);
-			return owner;
-		}
-		for (classDecl in classes)
-			if (classIsObservable(classDecl.name, [])) {
-				var fields = orderedFields(classDecl.name, []),
-					byName:Map<String, Int> = [];
-				for (index in 0...fields.length)
-					byName.set(fields[index].name, index);
-				observableFieldBits.set(classDecl.name, byName);
-				stateOwner(classDecl.name, []);
-			}
+		return false;
+	}
+
+	/** The observable fields of class `name` and its bases, bases' first, in declaration order. */
+	function observedFields(name:String):Array<compiler.types.TypedAst.TypedField> {
+		var declaration = classesByName.get(name);
+		if (declaration == null)
+			return [];
+		var result = declaration.base == null ? [] : observedFields(declaration.base);
+		for (field in declaration.fields)
+			if (!field.isStatic && IrProgramAssembler.hasPhysicalStorage(field)
+				&& !hasUnobservableMetadata(field.metadata))
+				result.push(field);
+		return result;
 	}
 
 	public function genericOwnerOrigin(name:String):String {
