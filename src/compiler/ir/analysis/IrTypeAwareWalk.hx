@@ -14,6 +14,7 @@ import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.TypeKey;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.passes.nullability.IrOptionalFieldStorage;
+import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 
 /** What a walk starts from: function names that are reached whatever calls them, and types that exist from the start. */
 typedef IrWalkRoots = {
@@ -112,7 +113,8 @@ class IrTypeAwareWalk {
 	 * program of `functions`, the walk is the session's walk `key` (`IrWalkMemo`), so a build whose functions make the same calls
 	 * takes its result; with `--check-reuse` a kept result is found again and compared. The result is the caller's.
 	 */
-	public static function referenced(key:compiler.ir.reuse.IrStageMemos.IrWalkKey<Map<String, Bool>>, program:Null<IrProgram>, functions:Array<IrFunction>,
+	public static function referenced(key:IrWalkKey<Map<String, Bool>>,
+			program:Null<IrProgram>, functions:Array<IrFunction>,
 			targets:Map<String, IrFunction>, roots:Array<String>, transitive:Bool,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):Map<String, Bool> {
 		var live:Map<String, Bool> = [];
@@ -188,7 +190,8 @@ class IrTypeAwareWalk {
 	 * result while the program gives the walk what it gave it last build, else walked again. With `--check-reuse` a kept result is
 	 * walked again and compared. The result is the caller's to change.
 	 */
-	public static function runKept(key:compiler.ir.reuse.IrStageMemos.IrWalkKey<IrWalkResult>, program:IrProgram, roots:IrWalkRoots, keepCreatedClassMethods:Bool,
+	public static function runKept(key:IrWalkKey<IrWalkResult>, program:IrProgram,
+			roots:IrWalkRoots, keepCreatedClassMethods:Bool,
 			classDependencies:Null<IrClassDependencies>,
 			stageMemos:compiler.ir.reuse.IrStageMemos):IrWalkResult {
 		// The settings and what the class dependencies read besides the program, then the roots.

@@ -16,6 +16,7 @@ import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageFacts;
+import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 import compiler.ir.verify.IrVerifier;
 import compiler.types.typing.EnumRuntimeType;
 
@@ -51,7 +52,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	/** The reflective equality helpers something reaches, a session's walk (`IrTypeAwareWalk.referenced`). */
 	@:processWide("a step's declaration, only ever read")
 	public static final DROPPED =
-		new compiler.ir.reuse.IrStageMemos.IrWalkKey<Map<String, Bool>>("enum-dispatch-dropped");
+		new IrWalkKey<Map<String, Bool>>("enum-dispatch-dropped");
 
 	public static inline final EQUAL = "$enum-dynamic-equal";
 	public static inline final REFLECT = "$enum-dynamic-reflect";

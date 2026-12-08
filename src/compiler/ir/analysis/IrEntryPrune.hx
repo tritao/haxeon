@@ -14,6 +14,7 @@ import compiler.ir.analysis.IrTypeAwareWalk.IrClassDependencies;
 import compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult;
 import compiler.ir.analysis.IrTypeAwareWalk.IrWalkRoots;
 import compiler.ir.model.Ir;
+import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 
 /**
  * The prune of ADR 0003 §13 at the 3a point of `IrProgramAssembler.assemble` (docs/design/REACHABILITY_WALK.md): after the enum providers are
@@ -67,17 +68,18 @@ class IrPruneWatch {
 class IrEntryPrune {
 	/** The walk of the dispatch decisions, a session's walk (`IrTypeAwareWalk.runKept`). */
 	@:processWide("a step's declaration, only ever read")
-	public static final DISPATCH_WALK = new compiler.ir.reuse.IrStageMemos.IrWalkKey<IrWalkResult>("dispatch-walk");
+	public static final DISPATCH_WALK = new IrWalkKey<IrWalkResult>("dispatch-walk");
 
 	/** The walk the prune removes by. */
 	@:processWide("a step's declaration, only ever read")
-	public static final PRUNE_WALK = new compiler.ir.reuse.IrStageMemos.IrWalkKey<IrWalkResult>("entry-prune-walk");
+	public static final PRUNE_WALK = new IrWalkKey<IrWalkResult>("entry-prune-walk");
 
 	/**
 	 * The walk `run` prunes by, without removing anything: what `roots` (and `@:keep`) reach in `program`. In a session the walk is
 	 * the session's walk `key`; the result is the caller's to change.
 	 */
-	public static function walk(program:IrProgram, roots:Array<String>, key:compiler.ir.reuse.IrStageMemos.IrWalkKey<IrWalkResult>,
+	public static function walk(program:IrProgram, roots:Array<String>,
+			key:IrWalkKey<IrWalkResult>,
 			?classDependencies:IrClassDependencies,
 			?stageMemos:compiler.ir.reuse.IrStageMemos):IrWalkResult {
 		var entries = roots.copy();

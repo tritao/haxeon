@@ -38,6 +38,7 @@ import compiler.ir.reuse.IrStageMemos;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind.QueryRead;
+import compiler.ir.reuse.IrStageMemos.IrStepKey;
 
 /** A function's inlined form as the inliner's kind keeps it (`IrInlineQueries.forms`): no body when no caller may splice it. */
 @:nullSafety(Strict)
@@ -419,8 +420,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 	/** The inliner's components of the call graph, a session's step whose summary of a function is its call edges. */
 	@:processWide("a step's declaration, only ever read")
-	public static final COMPONENTS = new compiler.ir.reuse.IrStageMemos
-		.IrStepKey<IrCallEdges, Array<Int>>("inliner-components", IrCallEdges.sameCalls);
+	public static final COMPONENTS = new IrStepKey<IrCallEdges, Array<Int>>("inliner-components",
+		IrCallEdges.sameCalls);
 
 	// The kinds of the stage's facts (`fact`), each keyed by a name. What a function's inlining reads of the program is these, what
 	// it read of the callees it looked at (`IrInlineQueries.callees`) and their forms, so its memo holds while its source is the same

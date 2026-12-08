@@ -183,7 +183,9 @@ class IrClassTypeTests extends IrFunctionPass {
 		if (made.exists(helper))
 			return;
 		made.set(helper, true);
-		var kept = plans, session = database, key = IrSymbol.of(helper).functionKey(),
+		var kept = plans,
+			session = database,
+			key = IrSymbol.of(helper).functionKey(),
 			plan = kept == null ? null : kept.kept(key);
 		if (plan == null || !holds(plan.ranges, kind, type)) {
 			var ranges = rangesOf(kind, type);

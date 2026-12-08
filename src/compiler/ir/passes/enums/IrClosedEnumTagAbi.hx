@@ -21,6 +21,8 @@ import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrWalkMemo;
 import compiler.ir.reuse.IrStageMemos.IrSummaryItems;
+import compiler.ir.reuse.IrStageMemos.IrStepKey;
+import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 
 /**
  * Project an unobserved nominal tag to its integer ABI, including ordinary integer arrays. On IR bodies
@@ -41,11 +43,13 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 
 	/** The escape reach of the closed tags' choice, a session's walk (`IrEnumEscapeReach.collectWalked`). */
 	@:processWide("a step's declaration, only ever read")
-	public static final REACH = new compiler.ir.reuse.IrStageMemos.IrWalkKey<compiler.ir.analysis.IrEnumEscapeReach.IrEscapeResults>("closed-tag-reach");
+	public static final REACH =
+		new IrWalkKey<compiler.ir.analysis.IrEnumEscapeReach.IrEscapeResults>("closed-tag-reach");
 
 	/** The closed tags, a session's step whose summary of a function is what it lets escape (`IrTagEscapeRecord`). */
 	@:processWide("a step's declaration, only ever read")
-	public static final CHOICE = new compiler.ir.reuse.IrStageMemos.IrStepKey<IrTagEscapeRecord, Map<String, Bool>>("closed-tag-choice",
+	public static final CHOICE =
+		new IrStepKey<IrTagEscapeRecord, Map<String, Bool>>("closed-tag-choice",
 		IrTagEscapeRecord.same);
 
 	/** The fact of an enum tag: 1 when it is closed. */

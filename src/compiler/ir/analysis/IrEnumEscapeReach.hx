@@ -1,13 +1,14 @@
 package compiler.ir.analysis;
 
+import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrTypeMap;
 import compiler.ir.model.IrTypeTools;
+import compiler.ir.reuse.IrStageMemos.IrStepKey;
+import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 import compiler.ir.reuse.IrStageMemos;
-
-import compiler.ir.model.Ir;
 import compiler.semantic.SemanticSignature;
 
 /** The shared transitive storage reach of Dynamic, reflection, descriptors and host boundaries.
@@ -81,7 +82,8 @@ class IrEnumEscapeReach {
 	 * step `key` (`IrWalkMemo`, `storesStep`), whose summary of a function is what it gives (`storesOf`): last build's result while the program
 	 * and the roots give it the same; else walked again. With `--check-reuse` a kept result is walked again and compared.
 	 */
-	public static function collectStores(key:compiler.ir.reuse.IrStageMemos.IrStepKey<Array<Array<Int>>, Map<String, Bool>>, program:IrProgram, roots:Array<IrType>,
+	public static function collectStores(key:IrStepKey<Array<Array<Int>>, Map<String, Bool>>, program:IrProgram,
+			roots:Array<IrType>,
 			stageMemos:Null<IrStageMemos>):Map<String, Bool> {
 		var reach = new IrEnumEscapeReach(program, _ -> false);
 		if (stageMemos == null) {
@@ -112,8 +114,8 @@ class IrEnumEscapeReach {
 	}
 
 	/** The declaration of a step that reaches by the closures and map stores of every function (`collectStores`). */
-	public static function storesStep(name:String):compiler.ir.reuse.IrStageMemos.IrStepKey<Array<Array<Int>>, Map<String, Bool>>
-		return new compiler.ir.reuse.IrStageMemos.IrStepKey<Array<Array<Int>>, Map<String, Bool>>(name, sameStores);
+	public static function storesStep(name:String):IrStepKey<Array<Array<Int>>, Map<String, Bool>>
+		return new IrStepKey<Array<Array<Int>>, Map<String, Bool>>(name, sameStores);
 
 	/** What `fn` gives the reach. */
 	static function storesOf(fn:IrFunction):Array<Array<Int>> {
@@ -258,7 +260,8 @@ class IrEnumEscapeReach {
 		return walkEach([roots], supportsCallableEscape)[0];
 
 	/** `collect` as the session's walk `key` (`collectEach`). */
-	public function collectWalked(key:compiler.ir.reuse.IrStageMemos.IrWalkKey<IrEscapeResults>, roots:Array<IrType>, supportsCallableEscape:IrType->Bool,
+	public function collectWalked(key:IrWalkKey<IrEscapeResults>, roots:Array<IrType>,
+			supportsCallableEscape:IrType->Bool,
 			stageMemos:Null<IrStageMemos>):Map<String, Bool>
 		return collectEach(key, [roots], supportsCallableEscape, stageMemos)[0];
 
@@ -271,7 +274,8 @@ class IrEnumEscapeReach {
 	 * Besides the program's tables, a reach reads the signature of the function each object method names, the closures and map
 	 * stores it was given in order, and the lists. It follows no function's edges.
 	 */
-	public function collectEach(key:compiler.ir.reuse.IrStageMemos.IrWalkKey<IrEscapeResults>, lists:Array<Array<IrType>>, supportsCallableEscape:IrType->Bool,
+	public function collectEach(key:IrWalkKey<IrEscapeResults>,
+			lists:Array<Array<IrType>>, supportsCallableEscape:IrType->Bool,
 			stageMemos:Null<IrStageMemos>):Array<Map<String, Bool>> {
 		if (stageMemos == null)
 			return walkEach(lists, supportsCallableEscape);

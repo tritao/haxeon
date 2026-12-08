@@ -12,6 +12,8 @@ import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.passes.objects.IrObjectReflection;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
+import compiler.ir.reuse.IrStageMemos.IrStepKey;
+import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 import compiler.semantic.SemanticSignature;
 import compiler.types.typing.EnumRuntimeType;
 
@@ -39,20 +41,21 @@ class IrInlineEnumEligibility {
 
 	/** The escape reach of the reflected layouts, a session's walk (`IrEnumEscapeReach.collectWalked`). */
 	@:processWide("a step's declaration, only ever read")
-	public static final REFLECTED = new compiler.ir.reuse.IrStageMemos.IrWalkKey<compiler.ir.analysis.IrEnumEscapeReach.IrEscapeResults>(
-		"inline-enum-reflected-reach");
+	public static final REFLECTED =
+		new IrWalkKey<compiler.ir.analysis.IrEnumEscapeReach.IrEscapeResults>("inline-enum-reflected-reach");
 
 	/** The escape reach of the escape reasons, a session's walk (`IrEnumEscapeReach.collectEach`). */
 	@:processWide("a step's declaration, only ever read")
-	public static final ESCAPES = new compiler.ir.reuse.IrStageMemos.IrWalkKey<compiler.ir.analysis.IrEnumEscapeReach.IrEscapeResults>(
-		"inline-enum-escape-reach");
+	public static final ESCAPES =
+		new IrWalkKey<compiler.ir.analysis.IrEnumEscapeReach.IrEscapeResults>("inline-enum-escape-reach");
 
 	/**
 	 * The eligibility, a session's step whose summary of a function is what it lets escape or keeps in value form
 	 * (`IrInlineEnumUses`).
 	 */
 	@:processWide("a step's declaration, only ever read")
-	public static final STEP = new compiler.ir.reuse.IrStageMemos.IrStepKey<IrInlineEnumUses, IrInlineEnumDecision>("inline-enum-eligibility",
+	public static final STEP =
+		new IrStepKey<IrInlineEnumUses, IrInlineEnumDecision>("inline-enum-eligibility",
 		IrInlineEnumUses.same);
 
 	public final allowed:Map<String, Bool> = [];

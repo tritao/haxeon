@@ -22,6 +22,7 @@ import compiler.ir.verify.IrVerifier;
 
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
+import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 
 /** Select nominal scalar storage independently of payload-enum escape eligibility. */
 @:nullSafety(Strict)
@@ -863,7 +864,8 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 
 	/** The tag equalities something calls, a session's walk (`IrTypeAwareWalk.referenced`). */
 	@:processWide("a step's declaration, only ever read")
-	public static final CALLED_EQUALITIES = new compiler.ir.reuse.IrStageMemos.IrWalkKey<Map<String, Bool>>("called-tag-equalities");
+	public static final CALLED_EQUALITIES =
+		new IrWalkKey<Map<String, Bool>>("called-tag-equalities");
 
 	// Facts, after the escapes' (`IrTagEscapeReader.FIRST_OWN`).
 	static inline final ELIGIBLE = 8;

@@ -22,6 +22,8 @@ import compiler.ir.passes.values.IrValuePhiScalarization;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
+import compiler.ir.reuse.IrStageMemos.IrStepCodec;
+import compiler.ir.reuse.IrStageMemos.IrStepKey;
 
 /** A direct call `rewriteCalls` replaces by one to a scalar clone, decided on the body before any row of it changes. */
 private typedef ScalarCallPlan = {
@@ -68,10 +70,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	 */
 	@:processWide("a step's declaration, only ever read")
 	public static final CHOICE =
-		new compiler.ir.reuse.IrStageMemos.IrStepKey<IrScalarChoiceRead, ScalarArgumentChoice>("scalar-argument-choice",
+		new IrStepKey<IrScalarChoiceRead, ScalarArgumentChoice>("scalar-argument-choice",
 		IrScalarChoiceRead.same,
-		new compiler.ir.reuse.IrStageMemos
-		.IrStepCodec<IrScalarChoiceRead, ScalarArgumentChoice>(IrScalarChoiceRead.write,
+		new IrStepCodec<IrScalarChoiceRead, ScalarArgumentChoice>(IrScalarChoiceRead.write,
 		IrScalarChoiceRead.read, writeChoice, readChoice));
 
 	static function writeChoice(choice:ScalarArgumentChoice, _:compiler.ir.codec.IrFunctionTable,
