@@ -22,8 +22,9 @@ class PatchSet {
 
 	/**
 	 * Whether the patch carries guards: functions it drops that stored closures may still reach (HLP 12, written by
-	 * `HlSectionPatch`). Only such a patch needs the app to let go of its UI first (`Runtime.patchSetRebuilding`). Steps over
-	 * the sections, removed paths and renames to the guard count; an artifact it cannot read counts as guarded, the safe answer.
+	 * `HlSectionPatch`). Every patch still runs `Runtime.patchSetRebuilding` around the update so retained caches and
+	 * custom paint keys are refreshed even when no function is dropped. Steps over the sections, removed paths and
+	 * renames to the guard count; an artifact it cannot read counts as guarded, the safe answer.
 	 */
 	public function hasGuards():Bool {
 		var length:Int = bytes.length;

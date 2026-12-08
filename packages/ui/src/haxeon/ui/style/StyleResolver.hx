@@ -97,6 +97,22 @@ internal class StyleResolver {
 		cacheEntryCount = 0;
 	}
 
+	/**
+	 * Completes in-flight style transitions immediately and clears their scheduler animations so a live
+	 * release neither retains transition closures nor leaves properties stuck mid-transition.
+	 */
+	public function finishTransitions():Void {
+		for (key => animation in activeAnimations) {
+			if (scheduler != null)
+				scheduler.remove(animation);
+			var animated = animatedValues.get(key);
+			var target = targets.get(key);
+			if (animated != null && target != null)
+				animated.value = target;
+		}
+		activeAnimations.clear();
+	}
+
 	public function resolve(target:StyleTarget, ?parent:ComputedStyle,
 			?theme:StyleSheet, ?application:StyleSheet, ?local:LayoutStyle,
 			?environment:StyleEnvironment, ?localTextColor:Color):ComputedStyle {

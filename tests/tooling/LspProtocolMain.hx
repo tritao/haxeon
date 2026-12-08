@@ -1,4 +1,5 @@
 import compiler.core.CancellationToken;
+import compiler.core.Paths;
 import compiler.service.LanguageService;
 import compiler.service.LanguageService.CompletionItem;
 import editor.lsp.DocumentStore;
@@ -84,6 +85,7 @@ class CountingDiagnosticLanguageService extends LanguageService {
 class LspProtocolMain {
 	static function main():Void {
 		fileUris();
+		pathsNormalization();
 		haxeonManifestWorkspace();
 		hxmlOutputDirectories();
 		offlineManifestDependency();
@@ -2223,6 +2225,37 @@ class LspProtocolMain {
 			|| FileUri.toPath(FileUri.fromPath(path)) != path)
 			throw 'path $path written as ${FileUri.fromPath(path)}';
 		Sys.println("PASS: file URIs decode percent escapes only and round-trip paths");
+	}
+
+	/** `Paths.normalize` preserves UNC/device prefixes and collapses drive-relative dots; `keyContains` rejects empty roots. */
+	static function pathsNormalization():Void {
+		for (check in [
+			{input: "\\\\server\\share\\src\\Main.hx", expected: "//server/share/src/Main.hx"},
+			{input: "//server/share/src/Main.hx", expected: "//server/share/src/Main.hx"},
+			{input: "\\\\server\\share\\a\\..\\b\\Main.hx", expected: "//server/share/b/Main.hx"},
+			{
+				input: "\\\\wsl.localhost\\Ubuntu\\home\\user\\Main.hx",
+				expected: "//wsl.localhost/Ubuntu/home/user/Main.hx"
+			},
+			{input: "\\\\?\\C:\\work\\a\\..\\Main.hx", expected: "//?/C:/work/Main.hx"},
+			{input: "\\\\.\\pipe\\haxeon", expected: "//./pipe/haxeon"},
+			{input: "\\\\.\\C:\\a\\..\\b", expected: "//./C:/b"},
+			{input: "///root/a//b/", expected: "/root/a/b"},
+			{input: "C:./foo", expected: "C:foo"},
+			{input: "C:.", expected: "C:"},
+			{input: "C:a/../foo", expected: "C:foo"},
+			{input: "C:a/./b", expected: "C:a/b"}
+		])
+			if (Paths.normalize(check.input) != check.expected)
+				throw 'Paths.normalize(${check.input}) returned ${Paths.normalize(check.input)}, expected ${check.expected}';
+		if (Paths.keyContains("", "/foo")
+			|| Paths.keyContains("", "foo")
+			|| !Paths.keyContains("", "")
+			|| !Paths.keyContains("/", "/foo")
+			|| !Paths.keyContains("//server/share", "//server/share/Main.hx")
+			|| Paths.keyContains("//server/share", "//server/share2/Main.hx"))
+			throw "Paths.keyContains failed boundary checks";
+		Sys.println("PASS: Paths normalizes UNC/device and drive-relative paths and rejects empty roots in keyContains");
 	}
 
 	/** Package discovery resolves symbolic links; a workspace opened through a link must still own its manifest sources. */

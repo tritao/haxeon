@@ -21,6 +21,8 @@ class SourceFile {
 	final lineStarts:Array<Int>;
 	final hash:Int;
 	final secondHash:Int;
+	var cachedPathKey:Null<String> = null;
+	var cachedPhysicalPathKey:Null<String> = null;
 
 	/** This file's views, by reason (`generatedView`). */
 	var views:Null<Map<String, SourceFile>> = null;
@@ -80,6 +82,22 @@ class SourceFile {
 
 	public function span(start:Int, end:Int):SourceSpan
 		return new SourceSpan(this, start, end);
+
+	/** Canonical lookup key for `path` (`Paths.key`), computed once on demand. */
+	public function pathKey():String {
+		var key = cachedPathKey;
+		if (key == null)
+			cachedPathKey = key = Paths.key(path);
+		return key;
+	}
+
+	/** Canonical lookup key for `physicalPath` (`Paths.key`), computed once on demand. */
+	public function physicalPathKey():String {
+		var key = cachedPhysicalPathKey;
+		if (key == null)
+			cachedPhysicalPathKey = key = physicalPath == path ? pathKey() : Paths.key(physicalPath);
+		return key;
+	}
 
 	/**
 	 * The view of this file that spans of compiler-owned code made for `reason` are in: the same text, path and declarations,

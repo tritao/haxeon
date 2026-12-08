@@ -11,14 +11,27 @@ class Paths {
 
 	/**
 	 * Normalizes separators to `/` and collapses `.`, `..`, and redundant slashes while preserving
-	 * original casing (for display, URIs, and source paths). Returns `path` unchanged without
-	 * allocating when it is already normalized.
+	 * original casing (for display, URIs, and source paths) and leading `//` UNC/device prefixes.
+	 * Returns `path` unchanged without allocating when it is already normalized.
 	 */
 	public static function normalize(path:String):String {
 		if (path.length == 0)
 			return path;
 		var cleaned = path.indexOf("\\") >= 0 ? StringTools.replace(path, "\\", "/") : path;
-		return needsPathNormalize(cleaned) ? Path.normalize(cleaned) : cleaned;
+		if (StringTools.startsWith(cleaned, "//./")) {
+			if (!needsPathNormalize(cleaned, 3))
+				return cleaned;
+			var rest = Path.normalize(cleaned.substr(3));
+			return StringTools.startsWith(rest, "/") ? "//." + rest : "//./" + rest;
+		}
+		var unc = isUnc(cleaned);
+		if (!needsPathNormalize(cleaned, unc ? 1 : 0))
+			return cleaned;
+		if (unc) {
+			var normalized = Path.normalize(cleaned.substr(1));
+			return StringTools.startsWith(normalized, "/") ? "/" + normalized : "//" + normalized;
+		}
+		return Path.normalize(cleaned);
 	}
 
 	/**
@@ -39,6 +52,8 @@ class Paths {
 	 * are already canonical keys from `Paths.key`. Allocates nothing.
 	 */
 	public static function keyContains(rootKey:String, candidateKey:String):Bool {
+		if (rootKey.length == 0)
+			return candidateKey.length == 0;
 		if (candidateKey == rootKey)
 			return true;
 		if (!StringTools.startsWith(candidateKey, rootKey))
@@ -47,18 +62,25 @@ class Paths {
 			|| (candidateKey.length > rootKey.length && candidateKey.charCodeAt(rootKey.length) == "/".code);
 	}
 
+	/** Whether `path` starts with a Windows UNC/extended prefix (`//host/...`, `//?/C:/...`) rather than `///...`. */
+	static inline function isUnc(path:String):Bool
+		return path.length >= 3 && path.charCodeAt(0) == "/".code && path.charCodeAt(1) == "/".code
+			&& path.charCodeAt(2) != "/".code;
+
 	/** Whether `path` has a `//`, trailing `/`, or `.` / `..` segment that `Path.normalize` would change. */
-	static function needsPathNormalize(path:String):Bool {
+	static function needsPathNormalize(path:String, startIndex:Int = 0):Bool {
 		var length = path.length;
 		if (length > 1 && path.charCodeAt(length - 1) == "/".code)
 			return true;
-		var index = 0;
+		var index = startIndex;
 		while (index < length) {
 			var code = path.charCodeAt(index);
 			if (code == "/".code) {
 				if (index + 1 < length && path.charCodeAt(index + 1) == "/".code)
 					return true;
-			} else if (code == ".".code && (index == 0 || path.charCodeAt(index - 1) == "/".code)) {
+			} else if (code == ".".code
+				&& (index == 0 || path.charCodeAt(index - 1) == "/".code
+				|| (index == 2 && path.charCodeAt(1) == ":".code))) {
 				var next = index + 1;
 				if (next == length || path.charCodeAt(next) == "/".code)
 					return true;

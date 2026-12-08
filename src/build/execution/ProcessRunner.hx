@@ -30,7 +30,13 @@ class ProcessRunner {
 	public static function environmentValue(name:String):Null<String> {
 		#if (target.threaded && !eval)
 		launchMutex.acquire();
-		var value = copyOf(Sys.getEnv(name));
+		var value:Null<String> = null;
+		try {
+			value = copyOf(Sys.getEnv(name));
+		} catch (error:Dynamic) {
+			launchMutex.release();
+			throw error;
+		}
 		launchMutex.release();
 		return value;
 		#else
@@ -75,16 +81,21 @@ class ProcessRunner {
 			forwardOutput:Bool = true):Int {
 		#if (target.threaded && !eval)
 		var oldEnvironment = new Map<String, Null<String>>(),
+			previousDirectory:Null<String> = null,
 			process:Process = null;
 		launchMutex.acquire();
-		// Read under the lock: another launch may have the process in its own working directory, and recording
-		// that one as "previous" would leave this process in a directory that is later deleted.
-		var previousDirectory = Sys.getCwd();
 		try {
-			if (cwd != null
-				&& cwd != ""
-				&& Path.normalize(FileSystem.fullPath(cwd)) != Path.normalize(FileSystem.fullPath(previousDirectory)))
-				Sys.setCwd(cwd);
+			// Read under the lock: another launch may have the process in its own working directory, and recording
+			// that one as "previous" would leave this process in a directory that is later deleted.
+			var currentDirectory = Sys.getCwd();
+			previousDirectory = currentDirectory;
+			if (cwd != null && cwd != "") {
+				var targetPath = FileSystem.fullPath(cwd),
+					previousPath = FileSystem.fullPath(currentDirectory);
+				if (targetPath == null || previousPath == null
+					|| Path.normalize(targetPath) != Path.normalize(previousPath))
+					Sys.setCwd(cwd);
+			}
 			if (environment != null)
 				for (key in environment.keys()) {
 					oldEnvironment.set(key, copyOf(Sys.getEnv(key)));
@@ -265,14 +276,19 @@ class ProcessRunner {
 				error:Null<String>
 			} {
 		#if (target.threaded && !eval)
-		var process:Null<Process> = null;
+		var process:Null<Process> = null,
+			previousDirectory:Null<String> = null;
 		launchMutex.acquire();
-		var previousDirectory = Sys.getCwd();
 		try {
-			if (cwd != null
-				&& cwd != ""
-				&& Path.normalize(FileSystem.fullPath(cwd)) != Path.normalize(FileSystem.fullPath(previousDirectory)))
-				Sys.setCwd(cwd);
+			var currentDirectory = Sys.getCwd();
+			previousDirectory = currentDirectory;
+			if (cwd != null && cwd != "") {
+				var targetPath = FileSystem.fullPath(cwd),
+					previousPath = FileSystem.fullPath(currentDirectory);
+				if (targetPath == null || previousPath == null
+					|| Path.normalize(targetPath) != Path.normalize(previousPath))
+					Sys.setCwd(cwd);
+			}
 			process = new Process(command, arguments);
 		} catch (error:Dynamic) {
 			restoreDirectory(previousDirectory);
@@ -302,19 +318,45 @@ class ProcessRunner {
 			timedOut = false,
 			status:Null<Int> = null;
 		var readers = new Lock();
-		Thread.create(function() {
-			runtime.CurrentThread.setName("haxeon.process.capture.stderr");
-			stderrBytes = readStream(child.stderr);
-			readers.release();
-		});
 		if (timeoutSeconds != null && timeoutSeconds > 0) {
+			var stateMutex = new Mutex(),
+				finishedCount = 0,
+				abandoned = false,
+				closed = false,
+				capturedStdout = emptyBytes,
+				capturedStderr = emptyBytes,
+				stdoutFinished = false,
+				stderrFinished = false;
+			function finishReader(isStderr:Bool, data:Bytes):Void {
+				var shouldClose = false;
+				stateMutex.acquire();
+				if (isStderr) {
+					capturedStderr = data;
+					stderrFinished = true;
+				} else {
+					capturedStdout = data;
+					stdoutFinished = true;
+				}
+				finishedCount++;
+				if (abandoned && finishedCount == 2 && !closed) {
+					closed = true;
+					shouldClose = true;
+				}
+				stateMutex.release();
+				readers.release();
+				if (shouldClose)
+					closeChild(child, true);
+			}
+			Thread.create(function() {
+				runtime.CurrentThread.setName("haxeon.process.capture.stderr");
+				finishReader(true, readStream(child.stderr));
+			});
 			Thread.create(function() {
 				runtime.CurrentThread.setName("haxeon.process.capture.stdout");
-				stdoutBytes = readStream(child.stdout);
-				readers.release();
+				finishReader(false, readStream(child.stdout));
 			});
-			var deadline = Sys.time() + timeoutSeconds, finished = 0;
-			while (finished < 2) {
+			var deadline = Sys.time() + timeoutSeconds, waited = 0;
+			while (waited < 2) {
 				var remaining = deadline - Sys.time();
 				if (remaining <= 0 || !readers.wait(remaining)) {
 					timedOut = true;
@@ -323,18 +365,20 @@ class ProcessRunner {
 					catch (_:Dynamic) {}
 					break;
 				}
-				finished++;
+				waited++;
 			}
 			if (timedOut) {
+				// Reap the killed direct child briefly so POSIX processes do not remain zombies while pipes drain.
+				reapChild(child, 0.15);
 				var drainDeadline = Sys.time() + 2.0;
-				while (finished < 2) {
+				while (waited < 2) {
 					var remaining = drainDeadline - Sys.time();
 					if (remaining <= 0 || !readers.wait(remaining))
 						break;
-					finished++;
+					waited++;
 				}
 			} else {
-				status = child.exitCode(false);
+				status = try child.exitCode(false) catch (_:Dynamic) null;
 				while (status == null) {
 					var remaining = deadline - Sys.time();
 					if (remaining <= 0) {
@@ -342,20 +386,43 @@ class ProcessRunner {
 						try
 							child.kill()
 						catch (_:Dynamic) {}
+						reapChild(child, 0.15);
 						break;
 					}
 					Sys.sleep(remaining < 0.01 ? remaining : 0.01);
-					status = child.exitCode(false);
+					status = try child.exitCode(false) catch (_:Dynamic) null;
 				}
 			}
+			var shouldCloseNow = false;
+			stateMutex.acquire();
+			if (finishedCount == 2) {
+				stdoutBytes = capturedStdout;
+				stderrBytes = capturedStderr;
+				if (!closed) {
+					closed = true;
+					shouldCloseNow = true;
+				}
+			} else {
+				abandoned = true;
+				stdoutBytes = stdoutFinished ? capturedStdout : emptyBytes;
+				stderrBytes = stderrFinished ? capturedStderr : emptyBytes;
+			}
+			stateMutex.release();
+			if (shouldCloseNow)
+				closeChild(child, status == null);
 		} else {
+			Thread.create(function() {
+				runtime.CurrentThread.setName("haxeon.process.capture.stderr");
+				stderrBytes = readStream(child.stderr);
+				readers.release();
+			});
 			stdoutBytes = readStream(child.stdout);
 			readers.wait();
 			status = child.exitCode();
+			try
+				child.close()
+			catch (_:Dynamic) {}
 		}
-		try
-			child.close()
-		catch (_:Dynamic) {}
 		return {
 			status: timedOut ? 124 : (status == null ? 1 : status),
 			stdout: stdoutBytes,
@@ -418,15 +485,49 @@ class ProcessRunner {
 	}
 
 	#if (target.threaded && !eval)
-	static function restoreDirectory(previousDirectory:String):Void {
-		if (Path.normalize(FileSystem.fullPath(Sys.getCwd())) != Path.normalize(FileSystem.fullPath(previousDirectory)))
-			Sys.setCwd(previousDirectory);
+	static function reapChild(child:Process, maxWaitSeconds:Float):Null<Int> {
+		var code:Null<Int> = try child.exitCode(false) catch (_:Dynamic) null;
+		if (code != null || maxWaitSeconds <= 0)
+			return code;
+		var deadline = Sys.time() + maxWaitSeconds;
+		while (code == null) {
+			var remaining = deadline - Sys.time();
+			if (remaining <= 0)
+				break;
+			Sys.sleep(remaining < 0.01 ? remaining : 0.01);
+			code = try child.exitCode(false) catch (_:Dynamic) null;
+		}
+		return code;
 	}
 
-	static function restore(previousDirectory:String, oldEnvironment:Map<String, Null<String>>):Void {
+	static function closeChild(child:Process, tryReap:Bool):Void {
+		if (tryReap)
+			try
+				child.exitCode(false)
+			catch (_:Dynamic) {}
+		try
+			child.close()
+		catch (_:Dynamic) {}
+	}
+
+	static function restoreDirectory(previousDirectory:Null<String>):Void {
+		if (previousDirectory == null || previousDirectory == "")
+			return;
+		try {
+			var currentPath = try FileSystem.fullPath(Sys.getCwd()) catch (_:Dynamic) null;
+			var previousPath = try FileSystem.fullPath(previousDirectory) catch (_:Dynamic) null;
+			if (currentPath == null || previousPath == null
+				|| Path.normalize(currentPath) != Path.normalize(previousPath))
+				Sys.setCwd(previousDirectory);
+		} catch (_:Dynamic) {}
+	}
+
+	static function restore(previousDirectory:Null<String>, oldEnvironment:Map<String, Null<String>>):Void {
 		for (key in oldEnvironment.keys()) {
 			var previous = oldEnvironment.get(key);
-			Sys.putEnv(key, previous == null ? "" : previous);
+			try
+				Sys.putEnv(key, previous == null ? "" : previous)
+			catch (_:Dynamic) {}
 		}
 		restoreDirectory(previousDirectory);
 	}

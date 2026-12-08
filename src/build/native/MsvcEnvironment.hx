@@ -18,6 +18,9 @@ import sys.FileSystem;
 class MsvcEnvironment {
 	/** Targets whose environment could not be loaded, so that a build does not search for Visual Studio again for each package. */
 	static final unavailable = new Map<String, Bool>();
+	#if (target.threaded && !eval)
+	static final ensureMutex = new sys.thread.Mutex();
+	#end
 
 	/** Whether MSVC's environment for `target` is in place, loading it when needed; false when Visual Studio cannot provide it. */
 	public static function ensure(target:TargetArch):Bool {
@@ -26,12 +29,34 @@ class MsvcEnvironment {
 			return false;
 		if (active(tools))
 			return true;
+		#if (target.threaded && !eval)
+		ensureMutex.acquire();
+		var result = false;
+		try {
+			if (active(tools))
+				result = true;
+			else if (unavailable.exists(tools.argument))
+				result = false;
+			else if (load(tools))
+				result = true;
+			else {
+				unavailable.set(tools.argument, true);
+				result = false;
+			}
+		} catch (error:Dynamic) {
+			ensureMutex.release();
+			throw error;
+		}
+		ensureMutex.release();
+		return result;
+		#else
 		if (unavailable.exists(tools.argument))
 			return false;
 		if (load(tools))
 			return true;
 		unavailable.set(tools.argument, true);
 		return false;
+		#end
 	}
 
 	/**

@@ -9,7 +9,15 @@ class AnimationController implements Animation {
 	public var value(default, null):Float;
 
 	/** Whether a tween is running. */
-	public var active(default, null):Bool;
+	public var active(get, never):Bool;
+	var running:Bool;
+
+	function get_active():Bool
+		return running && (scheduler == null || (registration != null && registration.active));
+
+	/** Whether this controller currently has an active registration with a scheduler. */
+	public function isScheduled():Bool
+		return running && registration != null && registration.active;
 
 	/** Called with each new value. */
 	public var onUpdate:Float->Void;
@@ -35,7 +43,7 @@ class AnimationController implements Animation {
 		hasUpdate = onUpdate != null;
 		hasComplete = onComplete != null;
 		value = 0.0;
-		active = false;
+		running = false;
 		tween = null;
 		elapsed = 0.0;
 	}
@@ -44,11 +52,13 @@ class AnimationController implements Animation {
 	public function attach(scheduler:AnimationScheduler):Void {
 		if (scheduler == null)
 			throw "Animation controller requires a scheduler";
+		var wasActive = active;
 		if (registration != null)
 			registration.cancel();
 		registration = null;
 		this.scheduler = scheduler;
-		if (active)
+		running = wasActive;
+		if (running)
 			track();
 	}
 
@@ -59,8 +69,8 @@ class AnimationController implements Animation {
 		value = from;
 		elapsed = 0.0;
 		tween = next;
-		active = duration > 0.0;
-		if (active) {
+		running = duration > 0.0;
+		if (running) {
 			track();
 		} else {
 			cancelRegistration();
@@ -74,7 +84,7 @@ class AnimationController implements Animation {
 
 	/** Stops the tween where it is, without completing it. */
 	public function stop():Void {
-		active = false;
+		running = false;
 		cancelRegistration();
 	}
 
@@ -87,7 +97,7 @@ class AnimationController implements Animation {
 		if (hasUpdate)
 			onUpdate(value);
 		if (completed) {
-			active = false;
+			running = false;
 			cancelRegistration();
 			if (hasComplete)
 				onComplete();
@@ -185,7 +195,15 @@ class SpringController implements Animation {
 	public var target(default, null):Float;
 
 	/** Whether it is still moving. */
-	public var active(default, null):Bool;
+	public var active(get, never):Bool;
+	var running:Bool;
+
+	function get_active():Bool
+		return running && (scheduler == null || (registration != null && registration.active));
+
+	/** Whether this spring currently has an active registration with a scheduler. */
+	public function isScheduled():Bool
+		return running && registration != null && registration.active;
 
 	/** How hard it pulls toward the target. */
 	public final stiffness:Float;
@@ -219,7 +237,7 @@ class SpringController implements Animation {
 		value = initial;
 		velocity = 0.0;
 		target = initial;
-		active = false;
+		running = false;
 		this.stiffness = stiffness;
 		this.damping = damping;
 		this.mass = mass;
@@ -237,7 +255,7 @@ class SpringController implements Animation {
 			throw "Spring target and velocity must be finite";
 		target = value;
 		velocity = initialVelocity;
-		active = true;
+		running = true;
 		track();
 	}
 
@@ -245,17 +263,19 @@ class SpringController implements Animation {
 	public function attach(scheduler:AnimationScheduler):Void {
 		if (scheduler == null)
 			throw "Spring controller requires a scheduler";
+		var wasActive = active;
 		if (registration != null)
 			registration.cancel();
 		registration = null;
 		this.scheduler = scheduler;
-		if (active)
+		running = wasActive;
+		if (running)
 			track();
 	}
 
 	/** Stops the spring where it is. */
 	public function stop():Void {
-		active = false;
+		running = false;
 		velocity = 0.0;
 		cancelRegistration();
 	}
@@ -276,12 +296,12 @@ class SpringController implements Animation {
 		if (lessThanAbsolute(value - target, tolerance) && lessThanAbsolute(velocity, tolerance)) {
 			value = target;
 			velocity = 0.0;
-			active = false;
+			running = false;
 			cancelRegistration();
 		}
 		if (hasUpdate)
 			onUpdate(value);
-		return active;
+		return running;
 	}
 
 	function track():Void {

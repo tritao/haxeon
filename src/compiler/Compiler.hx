@@ -748,11 +748,11 @@ class Compiler {
 			return direct;
 		var target = Paths.key(path);
 		for (module in modules) {
-			var sourcePath = module.source.path;
-			if (sourcePath == path || Paths.key(sourcePath) == target)
+			var source = module.source;
+			if (source.path == path || source.pathKey() == target)
 				return module;
-			var physical = module.source.physicalPath;
-			if (physical != sourcePath && (physical == path || Paths.key(physical) == target))
+			var physical = source.physicalPath;
+			if (physical != source.path && (physical == path || source.physicalPathKey() == target))
 				return module;
 		}
 		return null;

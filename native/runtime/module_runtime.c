@@ -3,9 +3,9 @@
 static HL_NO_RETURN( void realtime_raise_module_exception( vdynamic *exception ) );
 static void realtime_raise_module_exception( vdynamic *exception ) {
 	/* Format the exception into a plain host UTF-16 string while it is still intact,
-	   then clear the thread's exception state so no generation-specific type metadata
-	   escapes into the host exception machinery after the call returns. */
-	uchar *formatted = NULL;
+	   then clear the thread's exception state before any host allocation so no
+	   generation-specific type metadata or stale module JIT PCs escape if allocation fails. */
+	uchar *volatile formatted = NULL;
 	if( exception != NULL ) {
 		hl_trap_ctx trap;
 		vdynamic *format_exc = NULL;
@@ -19,17 +19,18 @@ static void realtime_raise_module_exception( vdynamic *exception ) {
 		formatted = NULL;
 	format_done:;
 	}
-	vdynamic *message = NULL;
-	if( formatted != NULL && formatted[0] != 0 ) {
-		int length = (int)ustrlen(formatted);
-		vbyte *copy = hl_copy_bytes((vbyte*)formatted, (length + 1) * (int)sizeof(uchar));
-		message = hl_alloc_dynamic(&hlt_bytes);
-		message->v.ptr = copy;
-	}
 	hl_thread_info *thread = hl_get_thread();
 	thread->exc_value = NULL;
 	thread->exc_stack_count = 0;
 	memset(thread->exc_stack_trace,0,sizeof(thread->exc_stack_trace));
+	uchar *text = formatted;
+	vdynamic *message = NULL;
+	if( text != NULL && text[0] != 0 ) {
+		int length = (int)ustrlen(text);
+		vbyte *copy = hl_copy_bytes((vbyte*)text, (length + 1) * (int)sizeof(uchar));
+		message = hl_alloc_dynamic(&hlt_bytes);
+		message->v.ptr = copy;
+	}
 	if( message != NULL )
 		hl_throw_error(HL_ERROR_INVALID_STATE, message);
 	hl_error("Runtime module call raised an exception");

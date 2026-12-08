@@ -2,6 +2,7 @@ package haxeon.ui.widgets.scroll;
 
 import haxeon.ui.animation.Animation;
 import haxeon.ui.animation.AnimationScheduler;
+import haxeon.ui.core.BuildCallbacks;
 import haxeon.ui.widgets.scroll.ScrollView;
 import std.reactive.ReactiveRuntime;
 import std.reactive.Signal;
@@ -11,7 +12,7 @@ import std.reactive.Signal;
  * input, bump `changes`, which the scrollbar's style bindings read: a fade frame restyles the track and thumb alone.
  * Whether it shows at all is `shown`, which the scrollbar's body reads for hit testing.
  */
-internal class ScrollbarVisibilityController implements DelayedAnimation implements Disposable {
+internal class ScrollbarVisibilityController implements DelayedAnimation implements Disposable implements BuildCallbacks {
 	static inline var FadeInSeconds:Float = 0.3;
 	static inline var IdleSeconds:Float = 0.5;
 	static inline var FadeOutSeconds:Float = 0.2;
@@ -28,6 +29,7 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	var targetOpacity:Float = 0.0;
 	var idleRemaining:Float = 0.0;
 	var scheduler:Null<AnimationScheduler>;
+	var handle:Null<AnimationHandle> = null;
 	/**
 	 * Bumped when its opacity or the scrollbar's styling changes; a change made during another scope's build is bumped once
 	 * that build is laid out, since bumping it there would invalidate that build.
@@ -53,6 +55,9 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 		bindSource(source);
 		configure(policy, reduceMotion);
 		setViewportHovered(viewportHovered);
+		// Recover cleanly if a live release cancelled active scheduler handles while a fade or idle grace was running.
+		if (animating() && (handle == null || !handle.active))
+			updateAnimation();
 	}
 
 	/** Where a change made inside another scope's build is signalled from: once that build is laid out. */
@@ -63,9 +68,18 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	public function attach(clock:AnimationScheduler):Void {
 		var previous = scheduler;
 		if (previous == clock) return;
+		cancelHandle();
 		if (previous != null) previous.remove(this);
 		scheduler = clock;
 		updateAnimation();
+	}
+
+	/** Releases build callbacks and scheduler registration on live reload while preserving fade state to resume. */
+	public function releaseBuild():Void {
+		afterBuild = null;
+		notifyQueued = false;
+		cancelHandle();
+		if (scheduler != null) scheduler.remove(this);
 	}
 
 	function notifyChanged():Void {
@@ -209,8 +223,19 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 
 	function updateAnimation():Void {
 		if (scheduler == null) return;
-		if (animating()) scheduler.track(this);
-		else scheduler.remove(this);
+		if (animating()) {
+			handle = scheduler.track(this);
+		} else {
+			cancelHandle();
+			scheduler.remove(this);
+		}
+	}
+
+	function cancelHandle():Void {
+		if (handle != null) {
+			handle.cancel();
+			handle = null;
+		}
 	}
 
 	function hide():Void {
@@ -254,7 +279,10 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	}
 
 	public function dispose():Void {
+		cancelHandle();
 		if (scheduler != null) scheduler.remove(this);
+		afterBuild = null;
+		notifyQueued = false;
 		scheduler = null;
 		source = null;
 	}

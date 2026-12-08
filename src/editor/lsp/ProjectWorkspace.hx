@@ -29,6 +29,7 @@ class HaxeProjectConfiguration {
 	public final scopeId:String;
 	public final file:String;
 	public final classPaths:ReadOnlyArray<String>;
+	@:allow(editor.lsp.ProjectWorkspace)
 	final classPathKeys:ReadOnlyArray<String>;
 	public final entries:ReadOnlyArray<String>;
 	public final defines:ReadOnlyArray<String>;
@@ -123,6 +124,7 @@ class ProjectWorkspace {
 	final compilerPathByDisk:Map<String, String> = [];
 	final diskPathByCompiler:Map<String, String> = [];
 	final sourceRoots:Array<String> = [];
+	final sourceRootKeys:Array<String> = [];
 	final unconfiguredSourceRoots:Array<String> = [];
 	final workspaceRootPaths:Array<String> = [];
 	final documentConfigurations:Map<String, Bool> = [];
@@ -186,6 +188,7 @@ class ProjectWorkspace {
 		configurations.truncate(0);
 		errors.truncate(0);
 		sourceRoots.truncate(0);
+		sourceRootKeys.truncate(0);
 		unconfiguredSourceRoots.truncate(0);
 		implicitConfiguration = null;
 		diskSources.clear();
@@ -316,7 +319,8 @@ class ProjectWorkspace {
 			return configurations.length == 1 ? configurations[0] : implicitConfiguration;
 		}
 		var normalized = normalize(path),
-			detached = detachedConfigurations.get(Paths.key(normalized));
+			normalizedKey = Paths.key(normalized),
+			detached = detachedConfigurations.get(normalizedKey);
 		if (detached != null)
 			return detached;
 		if (preferredConfigurationId != null)
@@ -332,8 +336,8 @@ class ProjectWorkspace {
 				if (configuration.owns(normalized)) configuration
 		];
 		matches.sort((left, right) -> {
-			var leftDepth = longestOwningPath(left, normalized),
-				rightDepth = longestOwningPath(right, normalized);
+			var leftDepth = longestOwningPath(left, normalizedKey),
+				rightDepth = longestOwningPath(right, normalizedKey);
 			return leftDepth == rightDepth ? Reflect.compare(left.id, right.id) : rightDepth - leftDepth;
 		});
 		if (matches.length > 0)
@@ -402,7 +406,7 @@ class ProjectWorkspace {
 		for (root in documentRoots.keys())
 			if (sourceRoots.indexOf(root) < 0)
 				sourceRoots.push(root);
-		sourceRoots.sort(Reflect.compare);
+		syncSourceRootKeys();
 		for (root in sourceRoots)
 			loadSources(root, service, isOpen);
 	}
@@ -484,9 +488,16 @@ class ProjectWorkspace {
 		for (root in roots)
 			if (sourceRoots.indexOf(root) < 0)
 				sourceRoots.push(root);
-		sourceRoots.sort(Reflect.compare);
+		syncSourceRootKeys();
 		for (root in roots)
 			loadSources(root, service, isOpen);
+	}
+
+	function syncSourceRootKeys():Void {
+		sourceRoots.sort(Reflect.compare);
+		sourceRootKeys.truncate(0);
+		for (root in sourceRoots)
+			sourceRootKeys.push(Paths.key(root));
 	}
 
 	/** Nearest directory with configuration wins; overlapping folders share its files. */
@@ -799,7 +810,7 @@ class ProjectWorkspace {
 				if (FileSystem.isDirectory(path))
 					pending.push(path);
 				else if (StringTools.endsWith(name, ".hx")) {
-					var preferred = preferredSourceRoot(path);
+					var preferred = preferredSourceRootByKey(pathKey);
 					if (preferred == null || !Paths.equals(preferred, root))
 						continue;
 					var source = FileVersion.readSource(path),
@@ -829,11 +840,16 @@ class ProjectWorkspace {
 			errors.push('Source scan limit reached below $root');
 	}
 
-	function preferredSourceRoot(path:String):Null<String> {
-		var result:Null<String> = null, candidate = Paths.key(path);
-		for (root in sourceRoots)
-			if (Paths.keyContains(Paths.key(root), candidate) && (result == null || root.length > result.length))
+	function preferredSourceRoot(path:String):Null<String>
+		return preferredSourceRootByKey(Paths.key(path));
+
+	function preferredSourceRootByKey(candidate:String):Null<String> {
+		var result:Null<String> = null;
+		for (index in 0...sourceRoots.length) {
+			var root = sourceRoots[index];
+			if (Paths.keyContains(sourceRootKeys[index], candidate) && (result == null || root.length > result.length))
 				result = root;
+		}
 		return result;
 	}
 
@@ -877,21 +893,23 @@ class ProjectWorkspace {
 		return Paths.keyContains(Paths.key(root), Paths.key(path));
 
 	static function relativePath(root:String, path:String):String {
-		var rootKey = Paths.key(root), pathKey = Paths.key(path);
+		var normalized = Paths.normalize(path),
+			rootKey = Paths.key(root),
+			pathKey = Paths.key(normalized);
 		if (StringTools.startsWith(pathKey, rootKey)) {
 			if (StringTools.endsWith(rootKey, "/"))
-				return path.substr(rootKey.length);
+				return normalized.substr(rootKey.length);
 			if (pathKey.length > rootKey.length && pathKey.charCodeAt(rootKey.length) == "/".code)
-				return path.substr(rootKey.length + 1);
+				return normalized.substr(rootKey.length + 1);
 		}
-		return path;
+		return normalized;
 	}
 
-	static function longestOwningPath(configuration:HaxeProjectConfiguration, path:String):Int {
-		var result = -1, candidate = Paths.key(path);
-		for (classPath in configuration.classPaths)
-			if (Paths.keyContains(Paths.key(classPath), candidate))
-				result = Std.int(Math.max(result, classPath.length));
+	static function longestOwningPath(configuration:HaxeProjectConfiguration, candidateKey:String):Int {
+		var result = -1;
+		for (index in 0...configuration.classPathKeys.length)
+			if (Paths.keyContains(configuration.classPathKeys[index], candidateKey))
+				result = Std.int(Math.max(result, configuration.classPaths[index].length));
 		return result;
 	}
 
@@ -930,12 +948,13 @@ private class LinkSpelling {
 	}
 
 	public function respell(path:String):String {
-		var pathKey = Paths.key(path);
+		var normalized = Paths.normalize(path),
+			pathKey = Paths.key(normalized);
 		for (ancestor in ancestors)
 			if (pathKey == ancestor.resolvedKey)
 				return ancestor.spelled;
 			else if (Paths.keyContains(ancestor.resolvedKey, pathKey))
-				return ancestor.spelled + path.substr(ancestor.resolved.length);
-		return path;
+				return ancestor.spelled + normalized.substr(ancestor.resolved.length);
+		return normalized;
 	}
 }

@@ -794,6 +794,7 @@ class BuildContext implements Disposable {
 	public function releaseRetained():Void {
 		clearRenderScopes();
 		clearCommandFlags();
+		styleResolver.finishTransitions();
 		retainedEditCaches.clear();
 		retainedEditCacheIds.truncate(0);
 		retainedEdits.truncate(0);
@@ -806,6 +807,7 @@ class BuildContext implements Disposable {
 	public function dispose():Void {
 		clearRenderScopes();
 		clearCommandFlags();
+		styleResolver.finishTransitions();
 		retainedEditCaches.clear();
 		retainedEditCacheIds.truncate(0);
 		rootDependencies.dispose();

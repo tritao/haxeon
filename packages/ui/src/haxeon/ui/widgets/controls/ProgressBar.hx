@@ -188,8 +188,15 @@ internal class ProgressPainter implements Disposable {
 				tween.play(next, next, 0.0);
 			return;
 		}
-		if (next == target && previousMode == ProgressMode.Determinate)
+		if (next == target && previousMode == ProgressMode.Determinate) {
+			if (tween.value != next && !tween.isScheduled()) {
+				if (duration <= 0.0)
+					tween.play(next, next, 0.0);
+				else
+					tween.play(tween.value, next, duration, Easing.EaseOut);
+			}
 			return;
+		}
 		target = next;
 		if (duration <= 0.0)
 			tween.play(next, next, 0.0);
