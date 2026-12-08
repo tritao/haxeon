@@ -134,6 +134,21 @@ slot lookup by name in `IrSsaVariables.variable` is 0.07% of CPU, and `Scope.def
 step 3 (about 400 `load`/`store` sites by number) and steps 4 and 5 would buy well under 1% of time and about 14 MiB, so
 they are not scheduled; they stay the design if locals are reworked for other reasons.
 
+Step 2 left two gaps, now closed, which step 3 needs before it can key by the object:
+
+- **One object per local.** Generated code made a fresh `TypedLocal` at each use and relied on the text matching, and
+  every read of the receiver made its own (68k on the self-compile). The receiver is now one local for every function,
+  `TypedLocal.RECEIVER`, as the keyword is: field initializers typed apart and spliced into a constructor read the same
+  one. The generators make each local once; the wire codec, whose helpers name locals by text, asks a table per function
+  (`localNamed`). No local is shared between two functions.
+- **Declarations carry the local.** Arguments (`TypedArgument`), catches, loop and comprehension bindings, switch-pattern
+  bindings and capture sources hold the `TypedLocal` their reads name, not text. `TypedCapture.bindingId` stays text: it
+  is `Scope`'s key, which step 4 replaces.
+
+Two locals may still share text when they are distinct: each field initializer is typed with a scope of its own, so two
+initializers' `for (_ in …)` both bind `$l0:_` once spliced into the constructor. IR generation merges them by text today,
+harmlessly as it types each declaration; by number they stay apart.
+
 ## Declarations in the typer (steps 3 and 6)
 
 Measured 2026-12-04 (the AOT compiler building `src`, sampled): string-keyed maps and string comparison are 19.3% of
