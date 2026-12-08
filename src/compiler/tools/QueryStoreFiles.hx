@@ -16,6 +16,14 @@ class QueryStoreFiles {
 	static inline final SUFFIX = ".segment";
 	static inline final LOCK = "store.lock";
 
+	/** A file whose time is when a process last read or wrote the store, which eviction goes by (`evict`). */
+	static inline final USED = "used";
+
+	/** How long a store nobody reads or writes is kept, and how large the stores of one directory grow (`evict`). */
+	static inline final KEPT_SECONDS = 14.0 * 24 * 3600;
+
+	static inline final KEPT_BYTES = 2.0 * 1024 * 1024 * 1024;
+
 	/** How long a process waits for another to finish reading or writing the store before it goes on without it. */
 	static inline final LOCK_WAIT_SECONDS = 60.0;
 
@@ -37,6 +45,7 @@ class QueryStoreFiles {
 				segments: [for (number in numbers) File.getBytes(path(directory, number))],
 				tip: numbers.length == 0 ? 0 : numbers[numbers.length - 1]
 			};
+			File.saveContent(haxe.io.Path.join([directory, USED]), "");
 			release();
 			return result;
 		} catch (error:haxe.Exception) {
@@ -74,6 +83,7 @@ class QueryStoreFiles {
 			CompilerDriver.replaceFile(temporary, target);
 			if (whole)
 				remove(directory, older);
+			File.saveContent(haxe.io.Path.join([directory, USED]), "");
 			release();
 			return last + 1;
 		} catch (error:haxe.Exception) {
@@ -91,6 +101,66 @@ class QueryStoreFiles {
 			remove(directory, numbers(directory));
 		} catch (_:haxe.Exception) {}
 		release();
+	}
+
+	/**
+	 * Removes the stores in `root` other than `current` that nobody read or wrote for `keptSeconds`, then the least recently used
+	 * of them while the stores there hold more than `keptBytes`. A store another process holds is left.
+	 */
+	public static function evict(root:String, current:String, keptSeconds:Float = KEPT_SECONDS,
+			keptBytes:Float = KEPT_BYTES):Void {
+		var now = Sys.time(), stores:Array<{directory:String, used:Float, bytes:Float}> = [], total = 0.0;
+		for (name in FileSystem.readDirectory(root)) {
+			var directory = haxe.io.Path.join([root, name]);
+			if (!FileSystem.isDirectory(directory))
+				continue;
+			var used = haxe.io.Path.join([directory, USED]),
+				bytes = 0.0;
+			for (number in numbers(directory))
+				bytes += FileSystem.stat(path(directory, number)).size;
+			total += bytes;
+			if (directory != current)
+				stores.push({
+					directory: directory,
+					used: FileSystem.exists(used) ? FileSystem.stat(used).mtime.getTime() / 1000 : 0.0,
+					bytes: bytes
+				});
+		}
+		stores.sort((left, right) -> left.used < right.used ? -1 : left.used > right.used ? 1 : 0);
+		for (store in stores)
+			if (now - store.used > keptSeconds || total > keptBytes) {
+				#if hl
+				var held = acquire(haxe.io.Path.join([store.directory, LOCK]));
+				if (held == null)
+					continue;
+				#end
+				try {
+					remove(store.directory, numbers(store.directory));
+					total -= store.bytes;
+				} catch (_:haxe.Exception) {}
+				#if hl
+				release(held);
+				#end
+				// The lock's file and the directory go once the lock is released, which Windows requires: a process that took
+				// the lock meanwhile finds an empty store.
+				try {
+					for (name in FileSystem.readDirectory(store.directory))
+						FileSystem.deleteFile(haxe.io.Path.join([store.directory, name]));
+					FileSystem.deleteDirectory(store.directory);
+				} catch (_:haxe.Exception) {}
+			}
+	}
+
+	/** The stores under `root`, one directory per store identity (`CompilerSession.storeDirectory`), by name. */
+	public static function stores(root:String):Array<String> {
+		if (!FileSystem.exists(root))
+			return [];
+		var names = [for (name in FileSystem.readDirectory(root)) if (FileSystem.isDirectory(haxe.io.Path.join([
+			root,
+			name
+		]))) name];
+		names.sort(Reflect.compare);
+		return [for (name in names) haxe.io.Path.join([root, name])];
 	}
 
 	/** How many segments the store has. */

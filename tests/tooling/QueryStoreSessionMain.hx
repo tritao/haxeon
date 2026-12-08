@@ -1,5 +1,6 @@
 import compiler.tools.CompilerArguments;
 import compiler.tools.CompilerDriver;
+import compiler.tools.CompilerRequest.QueryStoreMode;
 import compiler.tools.CompilerSession;
 import compiler.tools.QueryStoreFiles;
 import sys.FileSystem;
@@ -8,23 +9,23 @@ import sys.io.File;
 /**
  * A compile session's query store on disk (`--query-store`, ADR 0025): a session writes it after each build it answered, a segment of what
  * changed while it is in step with the store; a session that starts again loads it and goes on adding segments; a session of
- * another configuration does not load it and writes its own in its place.
+ * another configuration keeps a store of its own beside it. A store read only (`--query-store-read`) is loaded, never written.
  */
 class QueryStoreSessionMain {
 	static function main():Void {
 		var root = FileSystem.fullPath(".") + "/out/query-store-session-test-" + Std.random(0x3fffffff);
 		FileSystem.createDirectory(root);
-		var main = root + "/Main.hx", store = root + "/store";
-		// A build of `value`, which writes the store unless `stored` is false.
+		var main = root + "/Main.hx", stores = root + "/stores";
+		// A build of `value`, which writes the store unless `stored` is false, or only reads it when `readOnly`.
 		function build(session:CompilerSession, value:Int, ?define:String,
-				?stored:Bool):compiler.Compiler.CompileResult {
+				?stored:Bool, readOnly:Bool = false):compiler.Compiler.CompileResult {
 			File.saveContent(main, "class Main {\n"
 				+ "  static function scale(by:Int):Int return by * " + value + ";\n"
 				+ "  public static function main():Void Sys.println(scale(2));\n"
 				+ "}\n");
 			var arguments = ["--target=hl", "--entry=Main", "--root=" + root, "--output=" + root + "/main.hl"];
 			if (stored != false)
-				arguments.push("--query-store=" + store);
+				arguments.push((readOnly ? "--query-store-read=" : "--query-store=") + stores);
 			if (define != null)
 				arguments.push("--define=" + define);
 			var request = CompilerArguments.parse(arguments.concat([main]));
@@ -37,6 +38,8 @@ class QueryStoreSessionMain {
 
 		var first = new CompilerSession();
 		build(first, 1);
+		expect(QueryStoreFiles.stores(stores).length == 1, "the first build writes one store");
+		var store = QueryStoreFiles.stores(stores)[0];
 		expect(QueryStoreFiles.count(store) == 1, "the first build writes the store");
 		var whole = segmentSize(store, 0);
 		build(first, 1);
@@ -60,9 +63,15 @@ class QueryStoreSessionMain {
 		expect(File.getBytes(root + "/main.hl").compare(edited) == 0,
 			"an edit built after a restart writes another module than a fresh build of the same sources");
 
-		// Another configuration is another store: it does not load this one and replaces it.
+		// A store read only is loaded and never written: the edit lowers only what changed, and the store keeps its segments.
+		var count = QueryStoreFiles.count(store), read = build(new CompilerSession(), 4, null, true, true).metrics;
+		expect(read.linkedFunctions > 0, "a session that reads the store reuses its lowered functions");
+		expect(QueryStoreFiles.count(store) == count, "a session that reads the store does not write it");
+
+		// Another configuration is another store, beside this one.
 		build(new CompilerSession(), 3, "other");
-		expect(QueryStoreFiles.count(store) == 1, "a session of another configuration replaces the store");
+		expect(QueryStoreFiles.stores(stores).length == 2 && QueryStoreFiles.count(store) == count,
+			"a session of another configuration writes a store of its own and leaves this one");
 
 		// A store is the session kept on disk, so it keeps the session even where the compile would let it go.
 		expect(CompilerArguments.parse([
@@ -70,11 +79,14 @@ class QueryStoreSessionMain {
 			"--entry=Main",
 			"--root=" + root,
 			"--no-keep-session",
-			"--query-store=" + store,
+			"--query-store=" + stores,
 			main
 		])
 			.options.keepSession,
 			"a query store keeps the session");
+		expect(CompilerArguments.parse(["--target=hl", "--entry=Main", "--root=" + root, "--query-store=off",
+			main]).queryStore.match(Off),
+			"--query-store=off keeps no store");
 	}
 
 	/** The size of the store's segment at `index`, oldest first. */

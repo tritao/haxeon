@@ -5,6 +5,7 @@ import compiler.backend.BackendTargets;
 import compiler.core.UsageError;
 import compiler.tools.CompilerRequest.CompileSessionMode;
 import compiler.tools.CompilerRequest.PackageSourceRoot;
+import compiler.tools.CompilerRequest.QueryStoreMode;
 import compiler.tools.DiagnosticPrinter.DiagnosticFormat;
 import sys.io.File;
 
@@ -14,7 +15,7 @@ class CompilerArguments {
 	static final VALUED = [
 		"--output", "--api-json", "--api-source", "--target", "--build-mode", "--entry", "--ir-output",
 		"--inputs-output", "--baseline",
-		"--baseline-output", "--query-store",
+		"--baseline-output", "--query-store", "--query-store-read",
 		"--root", "--sources-file", "--package-root", "--dependency-root", "--ffi-header", "--ffi-library",
 		"--ffi-interface",
 		"--ffi-projection", "--define", "--dump-function", "--session", "--verbosity", "--diagnostic-format", "--color",
@@ -34,7 +35,7 @@ class CompilerArguments {
 			inputsOutput:Null<String> = null,
 			baseline:Null<String> = null,
 			baselineOutput:Null<String> = null,
-			queryStore:Null<String> = null,
+			queryStore:QueryStoreMode = Off,
 			entry = "compiler.tools.HaxeonCompiler",
 			entryGiven = false,
 			dumpFunction = -1,
@@ -94,8 +95,11 @@ class CompilerArguments {
 				baseline = value(argument, "--baseline=");
 			else if (StringTools.startsWith(argument, "--baseline-output="))
 				baselineOutput = value(argument, "--baseline-output=");
-			else if (StringTools.startsWith(argument, "--query-store="))
-				queryStore = value(argument, "--query-store=");
+			else if (StringTools.startsWith(argument, "--query-store=")) {
+				var directory = value(argument, "--query-store=");
+				queryStore = directory == "off" ? Off : ReadWrite(directory);
+			} else if (StringTools.startsWith(argument, "--query-store-read="))
+				queryStore = Read(value(argument, "--query-store-read="));
 			else if (StringTools.startsWith(argument, "--root="))
 				roots.push(value(argument, "--root="));
 			else if (StringTools.startsWith(argument, "--stdlib="))
@@ -247,7 +251,7 @@ class CompilerArguments {
 			optionFlags.push(compiler.CompileOptions.KEEP_IR);
 		// A query store is the session kept on disk, and it is written from a session that read whole declarations: one kept in
 		// memory. So a store keeps the session even where the compile would let it go (a one-shot compile).
-		if (queryStore != null)
+		if (!queryStore.match(Off))
 			while (optionFlags.remove(compiler.CompileOptions.NO_KEEP_SESSION)) {}
 		var options = compiler.CompileOptions.fromArguments(optionFlags);
 		return {

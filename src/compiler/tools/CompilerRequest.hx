@@ -14,6 +14,19 @@ enum abstract CompileSessionMode(String) to String {
 	var Fresh = "fresh";
 }
 
+/**
+ * Whether a session keeps a query store (`--query-store`), and where: under the directory given, one store per identity (the
+ * compiler build and the configuration, `CompilerSession.storeIdentity`), so builds of other configurations keep theirs.
+ */
+enum QueryStoreMode {
+	Off;
+
+	/** Loads the store under `directory` and never writes it, as a build that reads a store a cache restored. */
+	Read(directory:String);
+
+	ReadWrite(directory:String);
+}
+
 typedef CompilerRequest = {
 	final target:String;
 	/** Build mode controls metadata required by development tools. */
@@ -96,10 +109,10 @@ typedef CompilerRequest = {
 	final ?baselineOutput:String;
 
 	/**
-	 * The directory of a query store (ADR 0025): a new session loads what it holds, and the session writes it after a build, so a
-	 * compiler that starts again builds on the work of the one before. A store keeps the session (`CompileOptions.keepSession`).
+	 * The query store (ADR 0025) a new session loads, and the session writes after a build, so a compiler that starts again
+	 * builds on the work of the one before. A store keeps the session (`CompileOptions.keepSession`).
 	 */
-	final ?queryStore:String;
+	final queryStore:QueryStoreMode;
 
 	final exports:Array<String>;
 	final ffiHeader:Null<String>;

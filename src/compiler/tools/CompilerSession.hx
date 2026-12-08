@@ -19,6 +19,7 @@ import compiler.modules.CodeIdentityTable;
 import compiler.query.QueryStore.StoreUnreadable;
 import compiler.query.QueryStore.StoredQueries;
 import compiler.tools.CompilerRequest.CompileSessionMode;
+import compiler.tools.CompilerRequest.QueryStoreMode;
 import haxe.Json;
 import haxe.io.Bytes;
 import haxe.io.Path;
@@ -235,7 +236,7 @@ class CompilerSession {
 		if (existing == null) {
 			var resumed = baseline != null ? resumeBaseline(baseline, request.stdlib, interfaces, projections,
 				report) : request.live ? resumeLiveModule(request, identity, interfaces, projections, report) : null;
-			var store = request.queryStore;
+			var store = storeDirectory(request.queryStore, identity);
 			var created = resumed != null ? resumed : store != null ? storedCompiler(request, store, identity,
 				report) : new Compiler(request.stdlib);
 			compiler = created;
@@ -427,12 +428,16 @@ class CompilerSession {
 	}
 
 	/**
-	 * Writes the session's query store to `request.queryStore`, after a build of `request` succeeded: a segment of what changed,
+	 * Writes the session's query store (`request.queryStore`), after a build of `request` succeeded: a segment of what changed,
 	 * or the whole database when the directory holds no store the session is in step with, or too many segments to load quickly.
+	 * Then removes the stores of other identities past their age or the stores' size (`QueryStoreFiles.evict`).
 	 */
 	public function saveQueryStore(request:CompilerRequest):Void {
-		var store = request.queryStore, current = compiler, identity = configuration;
-		if (store == null || current == null || identity == null)
+		var current = compiler, identity = configuration;
+		if (current == null || identity == null || !request.queryStore.match(ReadWrite(_)))
+			return;
+		var store = storeDirectory(request.queryStore, identity);
+		if (store == null)
 			return;
 		var queries = current.state.queries;
 		current.state.storedModules.capture(current.state);
@@ -446,6 +451,26 @@ class CompilerSession {
 			return;
 		queryStore = store;
 		queryStoreTip = tip;
+		QueryStoreFiles.evict(haxe.io.Path.directory(store), store);
+	}
+
+	/**
+	 * The directory of the store a session of `configuration` keeps under `mode`'s: one per store identity, named by its digest.
+	 * Null without a store.
+	 */
+	function storeDirectory(mode:QueryStoreMode, configuration:String):Null<String> {
+		var root = switch mode {
+			case Off: null;
+			case Read(directory) | ReadWrite(directory): directory;
+		}
+		if (root == null)
+			return null;
+		var digest = new compiler.query.WideDigest();
+		digest.string(storeIdentity(configuration));
+		digest.finish();
+		var name = [for (lane in [digest.first, digest.second, digest.third, digest.fourth]) StringTools.hex(lane,
+			8)].join("");
+		return Path.join([FileSystem.absolutePath(root), name.toLowerCase()]);
 	}
 
 	/**
@@ -474,8 +499,7 @@ class CompilerSession {
 	 * loaded, which a build it answers never does.
 	 */
 	public function storedBuild(request:CompilerRequest):Null<StoredBuild> {
-		var store = request.queryStore;
-		if (store == null || compiler != null || !answerable(request))
+		if (request.queryStore.match(Off) || compiler != null || !answerable(request))
 			return null;
 		var host = hostInterfaces(BackendTargets.parse(request.target), request.stdlib);
 		var interfaces:Array<FfiInterfaceSource> = [
@@ -484,8 +508,10 @@ class CompilerSession {
 			projections:Array<FfiProjectionSource> = [
 				for (path in request.ffiProjections.concat(host.projections)) {path: path, text: read(path)}
 			];
-		return BuildResults.answer(storeIdentity(identityOf(request, interfaces, projections)),
-			QueryStoreFiles.newestFirst(store), request.entry, FileSystem.absolutePath(request.output));
+		var identity = identityOf(request, interfaces, projections),
+			store = storeDirectory(request.queryStore, identity);
+		return store == null ? null : BuildResults.answer(storeIdentity(identity), QueryStoreFiles.newestFirst(store),
+			request.entry, FileSystem.absolutePath(request.output));
 	}
 
 	/** What a session is a session of (`configuration`): what a build of `request` reads but its sources. */
@@ -515,7 +541,7 @@ class CompilerSession {
 	/** Keeps `result`, the build of `request`, for the query store to answer the same build with (`storedBuild`). */
 	public function recordBuild(request:CompilerRequest, result:compiler.Compiler.CompileResult):Void {
 		var current = compiler;
-		if (request.queryStore != null && current != null && answerable(request))
+		if (request.queryStore.match(ReadWrite(_)) && current != null && answerable(request))
 			current.state.buildResults.record(current.state, request.entry, result.moduleNames,
 				FileSystem.absolutePath(request.output));
 	}

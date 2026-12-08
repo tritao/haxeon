@@ -221,6 +221,22 @@ class QueryStoreMain {
 			sys.FileSystem.deleteFile(directory + "/" + name);
 		sys.FileSystem.deleteDirectory(directory);
 
+		// Stores of other identities go past their age, then while the stores are over their size; the current one stays.
+		var root = temp + "/query-stores-" + Std.random(0x7fffffff);
+		for (name in ["a", "b", "c"])
+			QueryStoreFiles.save(root + "/" + name, 0, 16, _ -> base);
+		QueryStoreFiles.evict(root, root + "/b", 1e9, base.length * 3);
+		expect(QueryStoreFiles.stores(root).length == 3, "stores within their age and size are kept");
+		QueryStoreFiles.evict(root, root + "/b", 1e9, base.length * 2);
+		expect(QueryStoreFiles.stores(root).length == 2, "the stores over their size lose one");
+		QueryStoreFiles.evict(root, root + "/b", -1, base.length * 3);
+		expect(QueryStoreFiles.stores(root).join(",") == root + "/b",
+			"the stores past their age go, the current one stays");
+		for (name in sys.FileSystem.readDirectory(root + "/b"))
+			sys.FileSystem.deleteFile(root + "/b/" + name);
+		sys.FileSystem.deleteDirectory(root + "/b");
+		sys.FileSystem.deleteDirectory(root);
+
 		// A database where a stage recorded only part of what it read is not written: a later build would trust those reads.
 		var partial = new Process(0, 0, false);
 		partial.build([1, 2]);

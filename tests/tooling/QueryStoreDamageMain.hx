@@ -15,12 +15,12 @@ class QueryStoreDamageMain {
 	static final MAIN = "class Main { public static function main():Int return Lib.value() + 1; }";
 
 	static function main():Void {
-		var root = FileSystem.fullPath(".") + "/out/query-store-damage-" + Std.random(0x3fffffff),
-			store = root + "/store";
+		var root = FileSystem.fullPath(".") + "/out/query-store-damage-" + Std.random(0x3fffffff);
 		FileSystem.createDirectory(root);
 		File.saveContent(root + "/Main.hx", MAIN);
 		File.saveContent(root + "/Lib.hx", "class Lib { public static function value():Int return 1; }");
 		expect(!build(root).answered, "the first build is built");
+		var store = QueryStoreFiles.stores(root + "/stores")[0];
 		var cold = File.getBytes(root + "/main.hl");
 		expect(build(root).answered, "the same build is answered by the store");
 
@@ -70,7 +70,7 @@ class QueryStoreDamageMain {
 			"--root=" + root,
 			"--root=stdlib",
 			"--verbosity=normal",
-			"--query-store=" + root + "/store",
+			"--query-store=" + root + "/stores",
 			"--output=" + root + "/main.hl",
 			root + "/Main.hx",
 			root + "/Lib.hx"
