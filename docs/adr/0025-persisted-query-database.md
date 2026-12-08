@@ -644,14 +644,34 @@ memory, replacing the per-module maps; (c) the unit records and `ModuleUnits` pe
 `build-result`.
 
 **Open for review: what a restart types against.** The warm typing path reads more than units. `retainedFromPrevious`
-returns nothing without the last build's `TypedProgram` (`SessionState.lastTypedProgram`), and hands the typer that
-program's class and enum entries: the generated ones (specialized owners and enums) are retained from it, not typed again.
-It also needs the previous `SemanticProgram`. "A body edit takes the existing declaration-edit path" therefore holds only
-once the typer can run with no previous typed program, which it cannot today. Two ways: store the typed class and enum
-entries a build keeps (a codec over `TypedClass` and `TypedEnum` with the type codec), or make the warm path take what it
-retains from per-unit products alone (a specialized owner as the unit `ownerSpecializations` already keeps), so that a
-restart and a live build differ only in where the products come from. The second removes `lastTypedProgram` from the warm
-path and is the cleaner end state; it is a change to the typer's retention, decided before F3 (c) is built.
+returns nothing without the last build's `TypedProgram` (`SessionState.lastTypedProgram`), and the typer reads that program
+in four places:
+
+- `cachedMetadata` (a body-only edit): every declared class's typed entry, whose unannotated fields keep the types they
+  were typed with (`classesToRefresh`, `seedFieldTypes`) and whose native layouts are bound again;
+- `takeFromPrevious`: the enum specializations (`enumRepresentations.restore`), the generic owner aliases, the specialized
+  owners asked for again, and the generated classes no source declares (key path caches, adapters), copied over;
+- `genericOwnerAliases` while specializing owners;
+- the previous `SemanticProgram`, only for the names of the classes it declared (a removed declaration is not a generated
+  class), and for `sameDeclarations` when deciding whether a body-only edit can keep the declarations.
+
+"A body edit takes the existing declaration-edit path" therefore holds only once these can be had without the previous
+program objects. The proposal: each of them becomes a per-unit product, kept where the unit's other products are and
+stored with them by the type codec (F3 a):
+
+- a declared class's and enum's typed entry, as the product of its Shape fact: a restart reads it where a live build reads
+  `lastTypedProgram.classes`, and a declaration whose Shape fact moved drops it;
+- a specialized owner, as `ownerSpecializations` already keeps it, with its alias;
+- an enum specialization and a generated class (key path cache, adapter), as a unit with a record like a helper's, kept
+  while nothing it read moved;
+- the previously declared names, from the declaration facts (a Shape fact that existed), and `sameDeclarations` from the
+  prints, which already answer it.
+
+`lastTypedProgram` and the previous `SemanticProgram` then leave the warm path: a live build and a restart differ only in
+where the per-unit products come from, and the typed program becomes something a build assembles, not something the next
+one reads. This is the second option of two: the first, storing the whole `TypedProgram`'s class and enum lists as they
+are, keeps a whole-program object as the input of a per-unit build and is not taken. It changes the typer's retention,
+before F3 (c) is built.
 
 #### Slices
 
