@@ -700,6 +700,23 @@ class WarmEditCatalogueMain {
 				edit: ["Limits.hx" => "class Limits { public static inline final step = 2; }"]
 			},
 			{
+				kind: "remove the function that first asked for an enum helper, which a kept function in another module still uses",
+				files: [
+					"Color.hx" => "enum Color { Red(level:Int); Green; }",
+					"First.hx" => "class First { public static function of(c:Color):Int return '$c'.length; }",
+					"Second.hx" => "class Second { public static function of(c:Color):Int return '$c'.length + 1; }",
+					"Main.hx" => "class Main { static function main():Int return First.of(Red(1)) + Second.of(Green); }"
+				],
+				edit: [
+					"First.hx" => null,
+					"Main.hx" => "class Main { static function main():Int return Second.of(Red(2)); }"
+				],
+				known: [
+					Plain => "a helper is held by its first requester's module, which the edit removes",
+					Live => "a helper is held by its first requester's module, which the edit removes"
+				]
+			},
+			{
 				kind: "edit a body in a program with an @:generic class",
 				files: ["Stack.hx" => stack, "StackUser.hx" => stackUser, "Main.hx" => stackMain],
 				edit: ["Main.hx" => "class Main { static function main():Int return StackUser.count() + 1; }"]
