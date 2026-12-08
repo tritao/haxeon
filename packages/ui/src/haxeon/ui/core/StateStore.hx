@@ -278,7 +278,7 @@ class StateStore implements Disposable {
 		var stale:Array<ResourceId> = nested ? [] : staleScratch;
 		stale.truncate(0);
 		sweeping = true;
-		var failure:Dynamic = null;
+		var failure:Null<CaughtFailure> = null;
 		if (sweepingDropped) {
 			// Releasing a dropped scope drops what it owned in turn.
 			while (dropped.length > 0) {
@@ -303,12 +303,12 @@ class StateStore implements Disposable {
 		frameUsed.clear();
 		frameUseCount = 0;
 		frameActive = false;
-		if (failure != null) throw failure;
+		if (failure != null) throw failure.error;
 	}
 
 	/** Disposes the states and scopes `stale` names, and forgets them; the first failure, after releasing them all. */
-	function release(stale:Array<ResourceId>):Dynamic {
-		var failure:Dynamic = null;
+	function release(stale:Array<ResourceId>):Null<CaughtFailure> {
+		var failure:Null<CaughtFailure> = null;
 		for (id in stale) {
 			try {
 				if (id.isScope()) {
@@ -319,7 +319,7 @@ class StateStore implements Disposable {
 					if (disposer != null) disposer();
 				}
 			} catch (error:Dynamic) {
-				if (failure == null) failure = error;
+				if (failure == null) failure = new CaughtFailure(error);
 			}
 			managed.remove(id.rawValue);
 			if (id.isScope()) scopes.remove(id.scopeId());
@@ -384,7 +384,7 @@ class StateStore implements Disposable {
 	public function dispose():Void {
 		var nested = sweeping;
 		sweeping = true;
-		var failure:Dynamic = null;
+		var failure:Null<CaughtFailure> = null;
 		// Disposing a scope takes it out of `managed`, so the walk is over a copy.
 		var ids:Array<Int> = [];
 		managed.copyTo(ids);
@@ -394,7 +394,7 @@ class StateStore implements Disposable {
 			try {
 				if (owner != null) owner.dispose();
 			} catch (error:Dynamic) {
-				if (failure == null) failure = error;
+				if (failure == null) failure = new CaughtFailure(error);
 			}
 		}
 		for (id in disposers.keys()) {
@@ -402,7 +402,7 @@ class StateStore implements Disposable {
 			try {
 				disposer();
 			} catch (error:Dynamic) {
-				if (failure == null) failure = error;
+				if (failure == null) failure = new CaughtFailure(error);
 			}
 		}
 		disposers.clear();
@@ -415,7 +415,7 @@ class StateStore implements Disposable {
 		paths.clear();
 		pathIds.truncate(0);
 		sweeping = nested;
-		if (failure != null) throw failure;
+		if (failure != null) throw failure.error;
 	}
 
 	/** Logical length is independent of capacity, including nested usage captures. */
@@ -430,4 +430,12 @@ class StateStore implements Disposable {
 		if (frameActive) frameUsed.add(id.rawValue);
 		if (frameActive || usageCaptures > 0) appendUsage(id);
 	}
+}
+
+/** A caught value, so that one that is null still reads as a failure. */
+private class CaughtFailure {
+	public final error:Dynamic;
+
+	public function new(error:Dynamic)
+		this.error = error;
 }

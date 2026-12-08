@@ -60,5 +60,14 @@ function main():Int {
 		case _:
 	});
 	done.complete();
-	return completions == 1 ? 42 : 6;
+	if (completions != 1)
+		return 6;
+
+	// A callback that throws null still fails the completion, after the other callbacks ran.
+	var failing = new Promise<Int>();
+	var later = 0, rethrown = false;
+	failing.future.onComplete(_ -> throw null);
+	failing.future.onComplete(_ -> later++);
+	try failing.complete(1) catch (_:Dynamic) rethrown = true;
+	return rethrown && later == 1 ? 42 : 7;
 }

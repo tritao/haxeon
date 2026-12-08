@@ -302,11 +302,14 @@ class SoundFontCache implements Disposable {
 		closeFonts(victims);
 	}
 	static function closeFonts(fonts:Array<SoundFont>):Void {
-		var failure:Dynamic = null;
+		var failure:Dynamic = null, failed = false;
 		for (font in fonts) try font.dispose() catch (error:Dynamic) {
-			if (failure == null) failure = error;
+			if (!failed) {
+				failed = true;
+				failure = error;
+			}
 		}
-		if (failure != null) throw failure;
+		if (failed) throw failure;
 	}
 }
 

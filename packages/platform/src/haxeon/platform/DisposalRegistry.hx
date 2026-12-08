@@ -29,14 +29,17 @@ class DisposalRegistry {
 	/** Runs every registered release, latest first; one that throws stays registered, and the first error is rethrown. */
 	public function releaseAll():Void {
 		var snapshot = entries.copy();
-		var failure:Dynamic = null;
+		var failure:Dynamic = null, failed = false;
 		for (index in 0...snapshot.length) {
 			var entry = snapshot[snapshot.length - 1 - index];
 			try entry.release() catch (error:Dynamic) {
-				if (failure == null) failure = error;
+				if (!failed) {
+					failed = true;
+					failure = error;
+				}
 			}
 		}
-		if (failure != null) throw failure;
+		if (failed) throw failure;
 	}
 
 	/** How many registrations are still held. */

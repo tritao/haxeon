@@ -97,7 +97,7 @@ class AudioPreparation<T> implements Disposable {
 		results.truncate(0);
 		outstanding -= ready.length;
 		condition.release();
-		var failure:Dynamic = null;
+		var failure:Dynamic = null, failed = false;
 		for (result in ready) {
 			try {
 				if (disposed) {
@@ -106,17 +106,23 @@ class AudioPreparation<T> implements Disposable {
 				else {
 					var value:T = cast result.value;
 					try result.job.ready(value) catch (error:Dynamic) {
-						var cleanup:Dynamic = null;
-						try result.job.discard(value) catch (discardError:Dynamic) cleanup = discardError;
+						var cleanup:Dynamic = null, cleanupFailed = false;
+						try result.job.discard(value) catch (discardError:Dynamic) {
+							cleanupFailed = true;
+							cleanup = discardError;
+						}
 						result.job.failed(error);
-						if (cleanup != null) throw cleanup;
+						if (cleanupFailed) throw cleanup;
 					}
 				}
 			} catch (error:Dynamic) {
-				if (failure == null) failure = error;
+				if (!failed) {
+					failed = true;
+					failure = error;
+				}
 			}
 		}
-		if (failure != null) throw failure;
+		if (failed) throw failure;
 	}
 	public function dispose():Void {
 		if (disposed) return;
@@ -134,12 +140,15 @@ class AudioPreparation<T> implements Disposable {
 		outstanding = 0;
 		condition.release();
 		disposed = true;
-		var failure:Dynamic = null;
+		var failure:Dynamic = null, failed = false;
 		for (result in abandoned) if (result.success) {
 			try result.job.discard(cast result.value) catch (error:Dynamic) {
-				if (failure == null) failure = error;
+				if (!failed) {
+					failed = true;
+					failure = error;
+				}
 			}
 		}
-		if (failure != null) throw failure;
+		if (failed) throw failure;
 	}
 }

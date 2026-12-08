@@ -237,11 +237,14 @@ class Requests {
 		disposed = true;
 		var pending = [for (entry in entries) entry];
 		entries.clear();
-		var failure:Dynamic = null;
+		var failure:Dynamic = null, failed = false;
 		for (entry in pending) try entry.shutdown() catch (error:Dynamic) {
-			if (failure == null) failure = error;
+			if (!failed) {
+				failed = true;
+				failure = error;
+			}
 		}
-		if (failure != null) throw failure;
+		if (failed) throw failure;
 	}
 
 	/** How many requests have not completed. */

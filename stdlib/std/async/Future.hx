@@ -68,14 +68,20 @@ class Future<T> {
 		detach = null;
 		var pending = callbacks.copy();
 		callbacks.truncate(0);
-		var failure:Dynamic = null;
+		var failure:Dynamic = null, failed = false;
 		if (beforeCallbacks != null)
-			try beforeCallbacks() catch (error:Dynamic) failure = error;
+			try beforeCallbacks() catch (error:Dynamic) {
+				failed = true;
+				failure = error;
+			}
 		for (callback in pending) {
 			try callback(value) catch (error:Dynamic) {
-				if (failure == null) failure = error;
+				if (!failed) {
+					failed = true;
+					failure = error;
+				}
 			}
 		}
-		if (failure != null) throw failure;
+		if (failed) throw failure;
 	}
 }
