@@ -93,9 +93,6 @@ class IrStageMemos {
 	/** The per-program type-descriptor helpers, contents and boot initializers of the last build (`IrTypeDescriptorsKept`). */
 	public final typeDescriptors = new compiler.ir.passes.objects.IrTypeDescriptors.IrTypeDescriptorsKept();
 
-	/** The interface dispatch entries' plans (`IrInterfaceDispatch.generate`), kept while what each is made of holds. */
-	public final interfaceDispatch = new compiler.ir.passes.objects.IrInterfaceDispatch.IrInterfaceDispatchKept();
-
 	/** The functions a query store holds, which the stages' kinds write their values and inputs by (ADR 0025). */
 	public final table:compiler.ir.codec.IrFunctionTable;
 
@@ -316,6 +313,7 @@ class IrStageMemos {
 		return [
 			compiler.abi.PositionalName.PRINTS,
 			compiler.ir.passes.objects.IrClassTypeTests.PLANS,
+			compiler.ir.passes.objects.IrInterfaceDispatch.PLANS,
 			compiler.ir.passes.enums.IrInlineEnumLowering.IrInlineEnumLoweringPass.WORD_NATIVES,
 			compiler.ir.analysis.IrEnumEscapeReach.STORES,
 			compiler.ir.analysis.IrInitializationCalls.CALLS,

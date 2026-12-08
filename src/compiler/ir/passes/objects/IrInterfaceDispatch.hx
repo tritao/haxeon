@@ -38,6 +38,12 @@ import compiler.ir.model.Ir;
  */
 @:nullSafety(Strict)
 class IrInterfaceDispatch {
+	/** The plan of each dispatch entry, by the entry's name, kept with the store (`IrInterfaceDispatchPlan`). */
+	@:processWide("a contribution's declaration, only ever read")
+	public static final PLANS =
+		new compiler.ir.reuse.IrStageMemos.IrKeptKey<IrInterfaceDispatchPlan>("ir-dispatch-plans",
+		(left, right) -> left == right, IrInterfaceDispatchPlan.write, IrInterfaceDispatchPlan.read);
+
 	public static inline final PREFIX = "$interface-call:";
 
 	public static inline final CLASS_PREFIX = "$class-call:";
@@ -233,13 +239,13 @@ class IrInterfaceDispatch {
 					positions = [];
 				positions.set(functions[index].name, index);
 			}
-		var kept = stageMemos == null ? null : stageMemos.interfaceDispatch,
-			build = stageMemos == null ? 0 : stageMemos.build,
+		var kept = stageMemos == null ? null : PLANS.of(stageMemos),
+			database = stageMemos == null ? null : stageMemos.database,
 			currentPlanText = "";
 		helpers.print = (_, _) -> currentPlanText;
 		for (name in asked) {
 			// Last build's plan, while what it is made of holds (`IrInterfaceDispatchPlan.holds`): a body edit plans nothing again.
-			var plan = kept == null ? null : kept.plans.get(name);
+			var key = IrSymbol.of(name).functionKey(), plan = kept == null ? null : kept.kept(key);
 			if (plan == null || !plan.holds(byInterface, declarations, byName, byFunction, classIds)) {
 				var parsed = parse(name),
 					signature = contractOf(parsed.owner, parsed.method, parsed.isClass, declarations, byInterface,
@@ -255,10 +261,10 @@ class IrInterfaceDispatch {
 					named = namedObjects(known, targets);
 				plan = new IrInterfaceDispatchPlan(parsed.owner, parsed.method, parsed.isClass, known, targets, named,
 					[for (object in named) kindOf(byName, object)], planText(known, targets, named, byName));
-				if (kept != null)
-					kept.plans.set(name, plan);
 			}
-			plan.build = build;
+			// A plan no build asks for goes with the kind's sweep.
+			if (kept != null && database != null)
+				plan = kept.put(database, key, plan);
 			var current:IrInterfaceDispatchPlan = plan;
 			currentPlanText = foreignObjects ? "foreign " + current.text : current.text;
 			var made = helpers.make(name, reader -> {
@@ -272,11 +278,6 @@ class IrInterfaceDispatch {
 			else
 				functions[position] = made;
 		}
-		// A plan no call asks for any more goes: the session keeps only what this build planned.
-		if (kept != null && Lambda.count(kept.plans) > asked.length)
-			for (name => plan in [for (name => plan in kept.plans) name => plan])
-				if (plan.build != build)
-					kept.plans.remove(name);
 	}
 
 	/** Whether `object` is undeclared (0), a value (1) or a reference (2) in `byName`: what a plan reads of each object it names. */
@@ -517,9 +518,9 @@ class IrInterfaceDispatch {
 }
 
 /**
- * The plan of one interface dispatch entry that a session keeps (`IrInterfaceDispatchKept`): what it was made of, and its text, the
- * fact the entry reads. `holds` checks what it was made of against this build's declarations without allocating, so an edit that
- * changes none of it neither plans the entry nor prints its text again.
+ * The plan of one interface dispatch entry that a session keeps with the store (`IrInterfaceDispatch.PLANS`): what it was made
+ * of, and its text, the fact the entry reads. `holds` checks what it was made of against this build's declarations without
+ * allocating, so an edit that changes none of it neither plans the entry nor prints its text again.
  */
 class IrInterfaceDispatchPlan {
 	/** The interface, or with `isClass` the class, whose method the entry calls. */
@@ -533,9 +534,6 @@ class IrInterfaceDispatchPlan {
 	public final named:Array<String>;
 	public final kinds:Array<Int>;
 	public final text:String;
-
-	/** The build that last asked for the entry. */
-	public var build = 0;
 
 	public function new(owner:String, method:String, isClass:Bool, signature:{arguments:Array<IrType>, result:IrType},
 			targets:Array<DispatchTarget>, named:Array<String>, kinds:Array<Int>, text:String) {
@@ -655,6 +653,61 @@ class IrInterfaceDispatchPlan {
 		return true;
 	}
 
+	/** Writes the plan, its types through `table` and its targets' implementations by function number. */
+	public static function write(plan:IrInterfaceDispatchPlan, table:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		output.text(plan.owner);
+		output.text(plan.method);
+		output.int(plan.isClass ? 1 : 0);
+		output.int(plan.signature.arguments.length);
+		for (type in plan.signature.arguments)
+			output.int(table.typeIndex(type));
+		output.int(table.typeIndex(plan.signature.result));
+		output.int(plan.targets.length);
+		for (target in plan.targets) {
+			output.text(target.object);
+			output.int(target.id);
+			var valueName = target.valueName;
+			output.int(valueName == null ? 0 : 1);
+			if (valueName != null)
+				output.text(valueName);
+			output.int(table.numberOf(target.implementation));
+		}
+		output.int(plan.named.length);
+		for (index in 0...plan.named.length) {
+			output.text(plan.named[index]);
+			output.int(plan.kinds[index]);
+		}
+		output.text(plan.text);
+	}
+
+	public static function read(table:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):IrInterfaceDispatchPlan {
+		var owner = input.text(),
+			method = input.text(),
+			isClass = input.int() == 1,
+			arguments = [for (_ in 0...input.int()) table.typeAt(input.int())],
+			result = table.typeAt(input.int()),
+			targets:Array<DispatchTarget> = [];
+		for (_ in 0...input.int()) {
+			var object = input.text(), id = input.int(), valueName = input.int() == 0 ? null : input.text();
+			targets.push({
+				object: object,
+				id: id,
+				valueName: valueName,
+				implementation: table.loadedAt(input.int())
+			});
+		}
+		var named:Array<String> = [], kinds:Array<Int> = [];
+		for (_ in 0...input.int()) {
+			named.push(input.text());
+			kinds.push(input.int());
+		}
+		return new IrInterfaceDispatchPlan(owner, method, isClass, {arguments: arguments, result: result}, targets,
+			named,
+			kinds, input.text());
+	}
+
 	/** Whether `types` are `expected` from index `from` on, one for one. */
 	static function sameTypes(types:Array<IrType>, expected:Array<IrType>, from:Int):Bool {
 		if (types.length != expected.length - from)
@@ -666,12 +719,6 @@ class IrInterfaceDispatchPlan {
 	}
 }
 
-/** The plans of the interface dispatch entries a session keeps, by entry name (`IrStageMemos.interfaceDispatch`). */
-class IrInterfaceDispatchKept {
-	public final plans:Map<String, IrInterfaceDispatchPlan> = [];
-
-	public function new() {}
-}
 
 /** A class an interface dispatch entry takes: its id, the box's value when it is a box, and the method its arm calls. */
 typedef DispatchTarget = {
