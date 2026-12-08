@@ -82,13 +82,13 @@ class BodyResolution {
 	public final positions:Array<Int> = [];
 
 	/** The method of a `MemberCall` or the operation of a `Receiver`, by reference. */
-	final details:Map<Int, String> = [];
+	var details:Null<Map<Int, String>> = null;
 
 	/** The receiver of a `PathSet` and the declaration it names (-1 for none), by reference. */
-	final pathTargets:Map<Int, {target:AstExpression, declaration:Int}> = [];
+	var pathTargets:Null<Map<Int, {target:AstExpression, declaration:Int}>> = null;
 
 	/** The position of the lambda each local function is, by the declaration of its name. */
-	final localFunctions:Map<Int, Int> = [];
+	var localFunctions:Null<Map<Int, Int>> = null;
 
 	static inline final KIND_MASK = 7;
 
@@ -162,15 +162,21 @@ class BodyResolution {
 		return codes[index] & flag != 0;
 
 	/** Of a `PathSet`. */
-	public function pathTargetAt(index:Int):Null<{target:AstExpression, declaration:Int}>
-		return pathTargets.get(index);
+	public function pathTargetAt(index:Int):Null<{target:AstExpression, declaration:Int}> {
+		var targets = pathTargets;
+		return targets == null ? null : targets.get(index);
+	}
 
 	/** The position of the lambda declaration `declaration` is a local function of, or null. */
-	public function localFunctionAt(declaration:Int):Null<Int>
-		return localFunctions.get(declaration);
+	public function localFunctionAt(declaration:Int):Null<Int> {
+		var functions = localFunctions;
+		return functions == null ? null : functions.get(declaration);
+	}
 
-	public inline function detailAt(index:Int):Null<String>
-		return details.get(index);
+	public function detailAt(index:Int):Null<String> {
+		var known = details;
+		return known == null ? null : known.get(index);
+	}
 
 	/** The declaration key (`BindingWalker.key`) of reference `index`'s declaration, or null when it names none. */
 	public inline function keyAt(index:Int):Null<String> {
@@ -190,37 +196,56 @@ class BodyResolution {
 	}
 
 	/** Called while recording (`of`): the `PathSet` just recorded has receiver `target`. */
-	public function recordPathTarget(target:AstExpression, declaration:Int):Void
-		pathTargets.set(codes.length - 1, {target: target, declaration: declaration});
+	public function recordPathTarget(target:AstExpression, declaration:Int):Void {
+		var targets = pathTargets;
+		if (targets == null)
+			pathTargets = targets = [];
+		targets.set(codes.length - 1, {target: target, declaration: declaration});
+	}
 
 	/** Called while recording (`of`). */
 	public function recordScoped():Void
 		declaresScoped = true;
 
 	/** Called while recording (`of`). */
-	public function recordLocalFunction(declaration:Int, lambdaPosition:Int):Void
-		localFunctions.set(declaration, lambdaPosition);
+	public function recordLocalFunction(declaration:Int, lambdaPosition:Int):Void {
+		var functions = localFunctions;
+		if (functions == null)
+			localFunctions = functions = [];
+		functions.set(declaration, lambdaPosition);
+	}
 
 	/** Called while recording (`of`). */
 	public function recordReference(kind:BodyReference, name:String, declaration:Int, position:Int, detail:Null<String>,
 			flags:Int, lambdaDepth:Int):Void {
-		if (detail != null)
-			details.set(codes.length, detail);
+		if (detail != null) {
+			var known = details;
+			if (known == null)
+				details = known = [];
+			known.set(codes.length, detail);
+		}
 		codes.push((kind:Int) | flags | (lambdaDepth << DEPTH_SHIFT));
 		names.push(name);
 		declarations.push(declaration);
 		positions.push(position);
 	}
 
-	/** Each loop's references, by the loop's position: `[first, end)` in the entries (`writesInLoop`). */
-	final loopFirst:Map<Int, Int> = [];
+	/**
+	 * Each loop's references, by the loop's position: `[first, end)` in the entries (`writesInLoop`), at `2 * index` and
+	 * `2 * index + 1` of `loopRanges` for the index this gives; null until the body has a loop.
+	 */
+	var loops:Null<Map<Int, Int>> = null;
 
-	final loopEnd:Map<Int, Int> = [];
+	final loopRanges:Array<Int> = [];
 
 	/** Called while recording (`of`): the loop at `position` holds the entries from `first` to the last added. */
 	public function recordLoop(position:Int, first:Int):Void {
-		loopFirst.set(position, first);
-		loopEnd.set(position, codes.length);
+		var known = loops;
+		if (known == null)
+			loops = known = [];
+		known.set(position, loopRanges.length >> 1);
+		loopRanges.push(first);
+		loopRanges.push(codes.length);
 	}
 
 	/**
@@ -228,9 +253,11 @@ class BodyResolution {
 	 * in it included; null when the body has no such loop (syntax the typer built).
 	 */
 	public function writesInLoop(position:Int):Null<Map<String, Bool>> {
-		var first = loopFirst.get(position), end = loopEnd.get(position);
-		if (first == null || end == null)
+		var known = loops;
+		var loop = known == null ? null : known.get(position);
+		if (loop == null)
 			return null;
+		var first = loopRanges[2 * loop], end = loopRanges[2 * loop + 1];
 		var written:Map<String, Bool> = [];
 		for (index in first...end)
 			if (referenceAt(index) == Write && declarations[index] >= 0 && names[index].indexOf(".") < 0)
@@ -239,21 +266,27 @@ class BodyResolution {
 	}
 
 	/** Each lambda's entries and declarations, by the lambda's position (`lambdaFacts`). */
-	final lambdas:Map<Int, BodyLambda> = [];
+	var lambdas:Null<Map<Int, BodyLambda>> = null;
 
 	/** The entries and declarations of the lambda at `position`, or null when the body has no such lambda. */
-	public function lambdaAt(position:Int):Null<BodyLambda>
-		return lambdas.get(position);
+	public function lambdaAt(position:Int):Null<BodyLambda> {
+		var known = lambdas;
+		return known == null ? null : known.get(position);
+	}
 
 	/** Called while recording (`of`): the lambda at `position` holds the entries and declarations made since. */
-	public function recordLambda(position:Int, first:Int, firstDeclaration:Int, depth:Int):Void
-		lambdas.set(position, {
+	public function recordLambda(position:Int, first:Int, firstDeclaration:Int, depth:Int):Void {
+		var known = lambdas;
+		if (known == null)
+			lambdas = known = [];
+		known.set(position, {
 			first: first,
 			end: codes.length,
 			firstDeclaration: firstDeclaration,
 			endDeclaration: declarationKeys.length,
 			depth: depth
 		});
+	}
 
 	/**
 	 * What the lambda at `position` sees of the names it does not declare (`free`: by the local a
@@ -261,7 +294,7 @@ class BodyResolution {
 	 * writes; null when the body has no such lambda.
 	 */
 	public function lambdaFacts(position:Int):Null<LambdaFacts> {
-		var lambda = lambdas.get(position);
+		var lambda = lambdaAt(position);
 		return lambda == null ? null : facts(lambda.first, lambda.end, lambda.firstDeclaration, lambda.endDeclaration);
 	}
 
