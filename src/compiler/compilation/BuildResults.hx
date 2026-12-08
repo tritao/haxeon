@@ -77,7 +77,7 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 		try {
 			for (path in segments) {
 				// Read without the store's lock: another process's compaction may have removed it since it was listed.
-				var bytes = try File.getBytes(path) catch (_:haxe.Exception) null;
+				var bytes = try compiler.tools.QueryStoreFiles.segment(path) catch (_:haxe.Exception) null;
 				if (bytes == null)
 					return null;
 				var input = compiler.query.QueryDatabase.storedSection(identity, bytes, KIND);

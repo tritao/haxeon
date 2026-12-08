@@ -518,6 +518,23 @@ class QueryStoreReader {
 		return value;
 	}
 
+	/**
+	 * Bytes written by `QueryStoreWriter.bytes`, where they lie in the store, for bytes read long after the load: a view, which
+	 * keeps the segment, compiled by Haxeon, where a segment is mapped (`QueryStoreFiles.segment`); a copy otherwise.
+	 */
+	public function bytesInPlace():Bytes {
+		#if haxeon
+		var size = int();
+		if (size < 0 || position + size > end)
+			throw new InternalError("truncated query store");
+		var value = Bytes.view(source, position, size);
+		position += (size + 3) & ~3;
+		return value;
+		#else
+		return bytes();
+		#end
+	}
+
 	inline function nameIndex():Int {
 		var index = int();
 		if (index < 0 || index >= nameStarts.length)

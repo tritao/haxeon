@@ -6,14 +6,18 @@ import sys.FileSystem;
 import sys.io.File;
 
 /**
- * A query store on disk (ADR 0025 decision 6): a directory of numbered segments (`QueryDatabase.save`), loaded oldest first. A
- * segment is never written in place: it is written to a temporary file and renamed to the next number, and a compaction writes
- * a whole segment under the next number before it removes the older ones. Processes that share a store take its lock to read
- * or write it, so none reads segments another is removing, and a segment of what changed goes only after the segment it was
- * made from: when another process wrote since, the store is written whole (`save`).
+ * A query store on disk (ADR 0025 decision 6): a directory of numbered segments (`QueryDatabase.save`), loaded oldest first from
+ * the newest whole one, which a compaction writes and whose name says so. A segment is never written in place: it is written to a
+ * temporary file and renamed to the next number. The segments before the newest whole one are no longer the store's, and go when
+ * a process holding the lock can remove them: a process that maps one (Windows) keeps it until it exits. Processes that share a
+ * store take its lock to read or write it, and a segment of what changed goes only after the segment it was made from: when
+ * another process wrote since, the store is written whole (`save`).
  */
 class QueryStoreFiles {
 	static inline final SUFFIX = ".segment";
+
+	/** What a whole segment's name ends with, before `SUFFIX`. */
+	static inline final WHOLE = ".whole";
 	static inline final LOCK = "store.lock";
 
 	/** A file whose time is when a process last read or wrote the store, which eviction goes by (`evict`). */
@@ -34,16 +38,17 @@ class QueryStoreFiles {
 	 */
 	public static function read(directory:String):StoreSegments {
 		var empty:StoreSegments = {segments: [], tip: 0};
-		if (numbers(directory).length == 0)
+		if (files(directory).length == 0)
 			return empty;
 		var release = lock(directory);
 		if (release == null)
 			return empty;
 		try {
-			var numbers = numbers(directory);
+			removeReplaced(directory);
+			var live = live(directory);
 			var result:StoreSegments = {
-				segments: [for (number in numbers) File.getBytes(path(directory, number))],
-				tip: numbers.length == 0 ? 0 : numbers[numbers.length - 1]
+				segments: [for (file in live) segment(file.path)],
+				tip: live.length == 0 ? 0 : live[live.length - 1].number
 			};
 			File.saveContent(haxe.io.Path.join([directory, USED]), "");
 			release();
@@ -56,10 +61,31 @@ class QueryStoreFiles {
 
 	/** The paths of the store's segments in `directory`, newest first, read without the lock: a reader checks each. */
 	public static function newestFirst(directory:String):Array<String> {
-		var paths = [for (number in numbers(directory)) path(directory, number)];
+		var paths = [for (file in live(directory)) file.path];
 		paths.reverse();
 		return paths;
 	}
+
+	/**
+	 * The bytes of the segment at `path`. Compiled by Haxeon they are the file mapped, read where they lie and held while the
+	 * process runs (a segment is never written in place); otherwise the file read whole. Throws when it cannot be read.
+	 */
+	public static function segment(path:String):Bytes {
+		#if (haxeon && hl)
+		var mapped = map(path);
+		if (mapped == null)
+			throw new StoreUnreadable("a query store segment could not be mapped: " + path);
+		return mapped;
+		#else
+		return File.getBytes(path);
+		#end
+	}
+
+	#if (haxeon && hl)
+	@:hlNative("haxeon_runtime", "__store_map")
+	static function map(path:String):Null<Bytes>
+		return null;
+	#end
 
 	/**
 	 * Writes the segment `write` makes after segment `tip`, the last this process loaded or wrote: one of what changed since
@@ -74,11 +100,11 @@ class QueryStoreFiles {
 		if (release == null)
 			return -1;
 		try {
-			var older = numbers(directory),
-				last = older.length == 0 ? 0 : older[older.length - 1];
-			var whole = tip == 0 || last != tip || older.length >= compactAt;
+			var older = files(directory),
+				last = older.length == 0 ? 0 : older[older.length - 1].number;
+			var whole = tip == 0 || last != tip || live(directory).length >= compactAt;
 			var segment = write(whole),
-				target = path(directory, last + 1),
+				target = path(directory, last + 1, whole),
 				temporary = target + ".tmp." + Std.string(Std.random(0x3fffffff));
 			var output = File.write(temporary, true);
 			try {
@@ -91,7 +117,7 @@ class QueryStoreFiles {
 			output.close();
 			CompilerDriver.replaceFile(temporary, target);
 			if (whole)
-				remove(directory, older);
+				removeReplaced(directory);
 			File.saveContent(haxe.io.Path.join([directory, USED]), "");
 			release();
 			return last + 1;
@@ -106,9 +132,7 @@ class QueryStoreFiles {
 		var release = lock(directory);
 		if (release == null)
 			return;
-		try {
-			remove(directory, numbers(directory));
-		} catch (_:haxe.Exception) {}
+		remove(directory, files(directory));
 		release();
 	}
 
@@ -125,8 +149,8 @@ class QueryStoreFiles {
 				continue;
 			var used = haxe.io.Path.join([directory, USED]),
 				bytes = 0.0;
-			for (number in numbers(directory))
-				bytes += FileSystem.stat(path(directory, number)).size;
+			for (file in files(directory))
+				bytes += FileSystem.stat(file.path).size;
 			total += bytes;
 			if (directory != current)
 				stores.push({
@@ -143,10 +167,8 @@ class QueryStoreFiles {
 				if (held == null)
 					continue;
 				#end
-				try {
-					remove(store.directory, numbers(store.directory));
-					total -= store.bytes;
-				} catch (_:haxe.Exception) {}
+				remove(store.directory, files(store.directory));
+				total -= store.bytes;
 				#if hl
 				release(held);
 				#end
@@ -172,16 +194,36 @@ class QueryStoreFiles {
 		return [for (name in names) haxe.io.Path.join([root, name])];
 	}
 
-	/** How many segments the store has. */
+	/** How many segments the store has: from its newest whole one. */
 	public static function count(directory:String):Int
-		return numbers(directory).length;
+		return live(directory).length;
 
-	static function remove(directory:String, numbers:Array<Int>):Void {
-		for (number in numbers)
-			FileSystem.deleteFile(path(directory, number));
+	/** Removes `files` and what a writer that stopped left, leaving what cannot be removed yet for a later process. */
+	static function remove(directory:String, files:Array<SegmentFile>):Void {
+		for (file in files)
+			try
+				FileSystem.deleteFile(file.path)
+			catch (_:haxe.Exception) {}
 		for (name in FileSystem.readDirectory(directory))
 			if (name.indexOf(SUFFIX + ".tmp.") >= 0)
-				FileSystem.deleteFile(haxe.io.Path.join([directory, name]));
+				try
+					FileSystem.deleteFile(haxe.io.Path.join([directory, name]))
+				catch (_:haxe.Exception) {}
+	}
+
+	/** Removes the segments before the newest whole one, which it replaced. */
+	static function removeReplaced(directory:String):Void {
+		var all = files(directory), live = live(directory);
+		if (live.length < all.length)
+			remove(directory, all.slice(0, all.length - live.length));
+	}
+
+	/** The store's segments: from its newest whole one on, oldest first; none when it has no whole one. */
+	static function live(directory:String):Array<SegmentFile> {
+		var all = files(directory), start = all.length;
+		while (start > 0 && !all[start - 1].whole)
+			start--;
+		return start == 0 ? [] : all.slice(start - 1);
 	}
 
 	/** Takes the store's lock, waiting while another process holds it; returns its release, or null after the wait. */
@@ -210,22 +252,34 @@ class QueryStoreFiles {
 	static function release(lock:hl.Abstract<"realtime_file_lock">):Void {}
 	#end
 
-	static function numbers(directory:String):Array<Int> {
+	/** Every segment file in `directory`, the store's and those it replaced, by number. */
+	static function files(directory:String):Array<SegmentFile> {
 		if (!FileSystem.exists(directory) || !FileSystem.isDirectory(directory))
 			return [];
-		var result:Array<Int> = [];
+		var result:Array<SegmentFile> = [];
 		for (name in FileSystem.readDirectory(directory))
 			if (StringTools.endsWith(name, SUFFIX)) {
-				var number = Std.parseInt(name.substr(0, name.length - SUFFIX.length)) ?? 0;
+				var stem = name.substr(0, name.length - SUFFIX.length), whole = StringTools.endsWith(stem, WHOLE);
+				var number = Std.parseInt(whole ? stem.substr(0, stem.length - WHOLE.length) : stem) ?? 0;
 				if (number > 0)
-					result.push(number);
+					result.push({number: number, whole: whole, path: haxe.io.Path.join([directory, name])});
 			}
-		result.sort((left, right) -> left - right);
+		result.sort((left, right) -> left.number - right.number);
 		return result;
 	}
 
-	static function path(directory:String, number:Int):String
-		return haxe.io.Path.join([directory, StringTools.lpad(Std.string(number), "0", 8) + SUFFIX]);
+	static function path(directory:String, number:Int, whole:Bool):String
+		return haxe.io.Path.join([
+			directory,
+			StringTools.lpad(Std.string(number), "0", 8) + (whole ? WHOLE : "") + SUFFIX
+		]);
+}
+
+/** A segment file: its number, whether it is whole (a compaction's, which the store starts from), and its path. */
+typedef SegmentFile = {
+	final number:Int;
+	final whole:Bool;
+	final path:String;
 }
 
 /** A store's segments as one read gives them, oldest first, and the number of the last. */

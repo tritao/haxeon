@@ -213,8 +213,14 @@ class QueryStoreMain {
 		expect(e.totalAt(1) == 8 && e.database.computations == eBefore, "the store on disk holds the last build");
 		QueryStoreFiles.save(directory, 0, 16, _ -> e.database.save(IDENTITY, true));
 		expect(QueryStoreFiles.count(directory) == 1, "a compaction leaves one segment");
+		// A segment the compaction replaced but could not remove (one a process maps, on Windows) is not the store's, and goes when
+		// a process holding the lock can remove it.
+		var replaced = directory + "/00000001.segment";
+		sys.io.File.saveBytes(replaced, haxe.io.Bytes.ofString("replaced"));
+		expect(QueryStoreFiles.count(directory) == 1, "a segment before the newest whole one is not the store's");
 		var f = new Process(80, 0, false);
 		expect(f.database.load(IDENTITY, QueryStoreFiles.read(directory).segments), "the compacted store loads");
+		expect(!sys.FileSystem.exists(replaced), "reading the store removes a segment it replaced");
 		f.build([1, 5, 3]);
 		var fBefore = f.database.computations;
 		expect(f.totalAt(0) == 6 && f.database.computations == fBefore, "the compacted store holds the last build");

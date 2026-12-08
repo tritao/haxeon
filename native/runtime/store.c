@@ -1,5 +1,12 @@
 #include "runtime.h"
 
+#ifndef HL_WIN
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
 /*
  * The checksum of a query store segment (compiler.query.QueryStore.SegmentChecksum, which mirrors it for runtimes without these
  * natives): eight lanes of 32-bit multiply-rotate rounds over little-endian words, folded into two words. It detects a damaged or
@@ -125,3 +132,53 @@ HL_PRIM bool HL_NAME(__store_file_checksum)(vstring *path, vbyte *output) {
 	return !failed;
 }
 DEFINE_PRIM(_BOOL,__store_file_checksum,_STRING _BYTES);
+
+/*
+ * The segment file at `path` mapped read-only, as Bytes over the mapping (compiler.tools.QueryStoreFiles.segment); NULL when it
+ * cannot be opened or mapped. A segment is never written in place, so the mapping is held for the process's life and never
+ * unmapped: what is read from it (a body, a section) can stay where it lies. On Windows the file is opened to let others delete
+ * it, which takes effect once no process maps it.
+ */
+HL_PRIM realtime_bytes *HL_NAME(__store_map)(vstring *path) {
+	if (path == NULL) hl_error("Invalid segment path");
+#ifdef HL_WIN
+	HANDLE file = CreateFileW((const wchar_t *)realtime_string_ustr(path), GENERIC_READ,
+		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (file == INVALID_HANDLE_VALUE) return NULL;
+	LARGE_INTEGER size;
+	if (!GetFileSizeEx(file, &size) || size.QuadPart > 0x7fffffff) {
+		CloseHandle(file);
+		return NULL;
+	}
+	if (size.QuadPart == 0) {
+		CloseHandle(file);
+		return realtime_bytes_make(0);
+	}
+	HANDLE mapping = CreateFileMappingW(file, NULL, PAGE_READONLY, 0, 0, NULL);
+	CloseHandle(file);
+	if (mapping == NULL) return NULL;
+	void *data = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+	CloseHandle(mapping);
+	if (data == NULL) return NULL;
+	return realtime_bytes_wrap((vbyte *)data, (int)size.QuadPart);
+#else
+	char *owned = realtime_utf8_copy(path);
+	int descriptor = open(owned, O_RDONLY);
+	free(owned);
+	if (descriptor < 0) return NULL;
+	struct stat status;
+	if (fstat(descriptor, &status) != 0 || status.st_size > 0x7fffffff) {
+		close(descriptor);
+		return NULL;
+	}
+	if (status.st_size == 0) {
+		close(descriptor);
+		return realtime_bytes_make(0);
+	}
+	void *data = mmap(NULL, (size_t)status.st_size, PROT_READ, MAP_PRIVATE, descriptor, 0);
+	close(descriptor);
+	if (data == MAP_FAILED) return NULL;
+	return realtime_bytes_wrap((vbyte *)data, (int)status.st_size);
+#endif
+}
+DEFINE_PRIM(_ABSTRACT(realtime_bytes),__store_map,_STRING);

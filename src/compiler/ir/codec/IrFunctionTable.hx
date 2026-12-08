@@ -191,7 +191,7 @@ class IrFunctionTable extends QueryObjectTable {
 		var firstBody = input.int(), bodyCount = input.int(), first = input.int(), count = input.int();
 		if (firstBody != loadedBodies.length || first != loaded.length || bodyCount < 0 || count < 0)
 			throw new InternalError("the functions of a query store segment do not follow the segment before");
-		var bodies = [for (_ in 0...bodyCount) input.bytes()], identities = IrIdentityReader.of(input.bytes());
+		var bodies = [for (_ in 0...bodyCount) input.bytesInPlace()], identities = IrIdentityReader.of(input.bytes());
 		reading = identities;
 		for (bytes in bodies)
 			loadedBodies.push(new IrStoredBody(this, loadedBodies.length, bytes, identities));
