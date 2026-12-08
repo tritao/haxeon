@@ -202,7 +202,8 @@ class IrProgramAssembler {
 			?generated:(String, Array<compiler.types.TypedAst.TypedField>,
 		() -> IrFunction) -> IrFunction,
 			?column:IrFunctionIndex.IrFunctionColumn, ?kept:StaticInitializationOrder.StaticInitializationKept,
-			checks:Bool = false):Array<IrFunction> {
+			checks:Bool = false,
+			?typeDescriptors:compiler.ir.passes.objects.IrTypeDescriptors.IrTypeDescriptorsKept):Array<IrFunction> {
 		function made(key:String, from:Array<compiler.types.TypedAst.TypedField>, make:() -> IrFunction):IrFunction
 			return generated == null ? make() : generated(key, from, make);
 		function assign(classDecl:compiler.types.TypedAst.TypedClass,
@@ -270,8 +271,11 @@ class IrProgramAssembler {
 					statements.push(assign(classDecl, field));
 				}
 		// The type descriptors the program reads come first: a static initializer can read one.
-		if (descriptors.length > 0)
-			functions = compiler.ir.passes.objects.IrTypeDescriptors.initializers(descriptors).concat(functions);
+		if (descriptors.length > 0) {
+			var descriptorInits = typeDescriptors != null ? typeDescriptors.initializersOf(descriptors,
+				checks) : compiler.ir.passes.objects.IrTypeDescriptors.initializers(descriptors);
+			functions = descriptorInits.concat(functions);
+		}
 		if (statements.length == 0 && inits.length == 0 && functions.length == 0)
 			return [];
 		var bindingCount = functions.length;

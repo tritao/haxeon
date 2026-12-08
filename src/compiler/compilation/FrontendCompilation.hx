@@ -2853,26 +2853,91 @@ class FrontendCompilation {
 			fn -> staticReferencesOf(state, fn));
 		build.cached = compiler.ir.passes.objects.IrTypeDescriptors.withoutUnreadParameters(build.irNatives,
 			build.cached);
-		// `Type.getClass`'s and `Type.getEnum`'s natives, when the program calls them: made every build.
-		var classOf = compiler.ir.passes.objects.IrTypeDescriptors.ofValues(build.irNatives, build.objects,
-			() -> IrProgramAssembler.classDeclarations(typedNew), () -> IrProgramAssembler.enumDeclarations(typedNew),
-			build.cached, () -> build.enums);
-		if (classOf != null) {
-			build.irNatives = classOf.natives;
-			// Made every build from the program's classes and enums: one made the same is last build's, so its stage memos hold.
-			for (fn in classOf.functions)
-				build.cached.push(generation.put(queries, fn.symbol.id, fn));
+		var keptDescriptors = context.options.keepSession ? state.stageMemos.typeDescriptors : null;
+		// `Type.getClass`'s and `Type.getEnum`'s natives, when the program calls them: kept while their inputs hold.
+		var classOf:Null<compiler.ir.passes.objects.IrTypeDescriptors.ClassOf>;
+		if (keptDescriptors != null
+			&& keptDescriptors.ofValuesHolds(build.irNatives, build.objects, typedNew, build.cached, build.enums)) {
+			if (context.options.checkReuse)
+				keptDescriptors.checkOfValues(compiler.ir.passes.objects.IrTypeDescriptors.ofValues(build.irNatives,
+					build.objects, () -> IrProgramAssembler.classDeclarations(typedNew),
+					() -> IrProgramAssembler.enumDeclarations(typedNew), build.cached, () -> build.enums));
+			classOf = keptDescriptors.ofValuesResult(build.irNatives);
+			if (classOf != null) {
+				build.irNatives = classOf.natives;
+				for (fn in classOf.functions)
+					build.cached.push(generation.put(queries, fn.symbol.id, fn));
+			}
+		} else {
+			var cachedBeforeClassOf = keptDescriptors == null ? null : build.cached.copy(),
+				nativesBeforeClassOf = build.irNatives;
+			classOf = compiler.ir.passes.objects.IrTypeDescriptors.ofValues(nativesBeforeClassOf, build.objects,
+				() -> IrProgramAssembler.classDeclarations(typedNew),
+				() -> IrProgramAssembler.enumDeclarations(typedNew),
+				build.cached, () -> build.enums);
+			if (classOf != null) {
+				build.irNatives = classOf.natives;
+				// Made from the program's classes and enums: one made the same is last build's, so its stage memos hold.
+				var keptFunctions = [for (fn in classOf.functions) generation.put(queries, fn.symbol.id, fn)];
+				for (fn in keptFunctions)
+					build.cached.push(fn);
+				classOf = {
+					natives: classOf.natives,
+					functions: keptFunctions,
+					declarations: classOf.declarations
+				};
+			}
+			if (keptDescriptors != null && cachedBeforeClassOf != null)
+				keptDescriptors.keepOfValues(nativesBeforeClassOf, build.objects, typedNew, cachedBeforeClassOf,
+					build.enums, classOf);
 		}
 		var declarations = semantic.declarations,
+			alsoDescribed = classOf == null ? null : classOf.declarations,
+			descriptors:Array<compiler.types.TypeDescriptorContents>;
+		if (keptDescriptors != null
+			&& keptDescriptors.describedHolds(declarations, build.cached, fn -> staticReferencesOf(state, fn),
+			alsoDescribed)) {
+			if (context.options.checkReuse)
+				keptDescriptors.checkDescribed(compiler.ir.passes.objects.IrTypeDescriptors.described(build.cached,
+					name -> compiler.types.TypeDescriptorContents.of(declarations, name),
+					fn -> staticReferencesOf(state, fn), alsoDescribed));
+			descriptors = keptDescriptors.descriptors;
+		} else {
 			descriptors = compiler.ir.passes.objects.IrTypeDescriptors.described(build.cached,
 				name -> compiler.types.TypeDescriptorContents.of(declarations, name),
-				fn -> staticReferencesOf(state, fn), classOf == null ? null : classOf.declarations);
-		// A held type's test has an arm per descriptor the program has: made after them, it reads only those.
-		var isInstance = compiler.ir.passes.objects.IrTypeDescriptors.isInstance(build.irNatives, descriptors,
-			name -> compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations, name), generator.typeTest);
-		if (isInstance != null) {
-			build.irNatives = isInstance.natives;
-			build.cached.push(generation.put(queries, isInstance.fn.symbol.id, isInstance.fn));
+				fn -> staticReferencesOf(state, fn), alsoDescribed);
+			if (keptDescriptors != null)
+				keptDescriptors.keepDescribed(declarations, build.cached, fn -> staticReferencesOf(state, fn),
+					alsoDescribed, descriptors);
+		}
+		// A held type's test has an arm per descriptor the program has: kept while its inputs hold.
+		var isInstance:Null<{natives:Array<compiler.ir.model.Ir.IrNative>, fn:IrFunction}>;
+		if (keptDescriptors != null
+			&& keptDescriptors.isInstanceHolds(build.irNatives, descriptors, declarations, generator.profile,
+			generator.facts)) {
+			if (context.options.checkReuse)
+				keptDescriptors.checkIsInstance(compiler.ir.passes.objects.IrTypeDescriptors.isInstance(build.irNatives,
+					descriptors, name -> compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations, name),
+					generator.typeTest));
+			isInstance = keptDescriptors.isInstanceResult(build.irNatives);
+			if (isInstance != null) {
+				build.irNatives = isInstance.natives;
+				build.cached.push(generation.put(queries, isInstance.fn.symbol.id, isInstance.fn));
+			}
+		} else {
+			var nativesBeforeIsInstance = build.irNatives;
+			isInstance = compiler.ir.passes.objects.IrTypeDescriptors.isInstance(nativesBeforeIsInstance, descriptors,
+				name -> compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations, name),
+				generator.typeTest);
+			if (isInstance != null) {
+				build.irNatives = isInstance.natives;
+				var keptFn = generation.put(queries, isInstance.fn.symbol.id, isInstance.fn);
+				build.cached.push(keptFn);
+				isInstance = {natives: isInstance.natives, fn: keptFn};
+			}
+			if (keptDescriptors != null)
+				keptDescriptors.keepIsInstance(nativesBeforeIsInstance, descriptors, declarations, generator.profile,
+					generator.facts, isInstance);
 		}
 		build.staticFields = IrProgramAssembler.staticFieldsFrom(generator, typedNew, descriptors);
 		var initializers = IrProgramAssembler.staticInitializersFrom(generator, typedNew, build.initializationClasses,
@@ -2880,7 +2945,7 @@ class FrontendCompilation {
 			(name, from, make) -> bootFunction(state, name, from, make),
 			context.options.keepSession ? state.stageMemos.functions : null,
 			context.options.keepSession ? state.stageMemos.staticInitialization : null,
-			context.options.checkReuse).concat(liveInitializers);
+			context.options.checkReuse, keptDescriptors).concat(liveInitializers);
 		// `__init`, made from names alone, and the live initializers are made every build: one made the same is last build's.
 		for (index in 0...initializers.length)
 			initializers[index] = generation.put(queries, initializers[index].symbol.id, initializers[index]);

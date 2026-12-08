@@ -1,22 +1,29 @@
 package compiler.ir.passes.objects;
 
+import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.StdlibNames;
+import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.model.Ir.IrEnum;
 import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.Ir.IrObject;
 import compiler.ir.model.Ir.IrStaticField;
+import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrProviders;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.names.IrReferenceIdentity;
+import compiler.ir.pipeline.ProgramFacts;
 import compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences;
+import compiler.ir.pipeline.TargetProfile;
+import compiler.types.DeclarationIndex;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypeDescriptorContents;
 import compiler.types.TypedAst.TypeTestKind;
+import compiler.types.TypedAst.TypedProgram;
 
 /**
  * Type descriptors (docs/design/TYPE_VALUES.md): `TypeDescriptor(declaration)` is the declaration's one runtime descriptor, a
@@ -418,4 +425,462 @@ typedef ClassOf = {
 
 	/** The declarations it reads the descriptors of. */
 	final declarations:Array<String>;
+}
+
+/**
+ * The per-program type-descriptor functions, contents and boot initializers of the last build (`FrontendCompilation.assembleTables`,
+ * `IrProgramAssembler.staticInitializersFrom`), kept in `IrStageMemos` while what each was made from holds: a no-op rebuild or a body
+ * edit that changes no declaration or descriptor reference reuses them instead of building the lookup trees and boot chunks again.
+ */
+class IrTypeDescriptorsKept {
+	// `ofValues` cache.
+	var ofValuesKept = false;
+	var hasClassNative = false;
+	var classNativeName = "";
+	var classNativeResult = "";
+	var hasEnumNative = false;
+	var enumNativeName = "";
+	var enumNativeResult = "";
+	var hasIndexNative = false;
+	var indexNativeName = "";
+	var indexNativeResult = "";
+	var hasParametersNative = false;
+	var parametersNativeName = "";
+	var parametersNativeResult = "";
+	var nonValueObjectNames:Array<String> = [];
+	var classNames:Array<String> = [];
+	var classOrigins:Array<String> = [];
+	var enumNames:Array<String> = [];
+	var enumOrigins:Array<String> = [];
+	var enumLayoutNames:Array<String> = [];
+	var enumLayoutHasParams:Array<Bool> = [];
+	var reflectParamFns:Array<IrFunction> = [];
+	var keptClassOfFunctions:Array<IrFunction> = [];
+	var keptClassOfDeclarations:Array<String> = [];
+	var keptClassOfPresent = false;
+
+	// `described` cache.
+	var describedKept = false;
+	var describedDeclarations:Null<DeclarationIndex> = null;
+	var describedAlso:Array<String> = [];
+	var describedFunctions:Array<IrFunction> = [];
+	var describedRoots:Map<String, Bool> = [];
+	var describedRootCount = 0;
+
+	public var descriptors(default, null):Array<TypeDescriptorContents> = [];
+
+	// `isInstance` cache.
+	var isInstanceKept = false;
+	var hasIsInstanceNative = false;
+	var isInstanceNativeName = "";
+	var isInstanceNativeResult = "";
+	var isInstanceDescriptors:Null<Array<TypeDescriptorContents>> = null;
+	var isInstanceDeclarations:Null<DeclarationIndex> = null;
+	var isInstanceProfile:Null<TargetProfile> = null;
+	var isInstanceGenericClasses:Array<String> = [];
+	var isInstanceValueClasses:Array<String> = [];
+	var isInstanceOwnerAliasKeys:Array<String> = [];
+	var isInstanceOwnerAliasValues:Array<String> = [];
+	var keptIsInstanceFn:Null<IrFunction> = null;
+
+	// `initializers` cache.
+	var initializersKept = false;
+	var initializersDescriptors:Null<Array<TypeDescriptorContents>> = null;
+	var keptInitializers:Array<IrFunction> = [];
+
+	public function new() {}
+
+	public function clear():Void {
+		ofValuesKept = false;
+		nonValueObjectNames = [];
+		classNames = [];
+		classOrigins = [];
+		enumNames = [];
+		enumOrigins = [];
+		enumLayoutNames = [];
+		enumLayoutHasParams = [];
+		reflectParamFns = [];
+		keptClassOfFunctions = [];
+		keptClassOfDeclarations = [];
+		keptClassOfPresent = false;
+		describedKept = false;
+		describedDeclarations = null;
+		describedAlso = [];
+		describedFunctions = [];
+		describedRoots = [];
+		describedRootCount = 0;
+		descriptors = [];
+		isInstanceKept = false;
+		isInstanceDescriptors = null;
+		isInstanceDeclarations = null;
+		isInstanceProfile = null;
+		isInstanceGenericClasses = [];
+		isInstanceValueClasses = [];
+		isInstanceOwnerAliasKeys = [];
+		isInstanceOwnerAliasValues = [];
+		keptIsInstanceFn = null;
+		initializersKept = false;
+		initializersDescriptors = null;
+		keptInitializers = [];
+	}
+
+	static function findNative(natives:Array<IrNative>, symbol:String):Null<IrNative> {
+		for (native in natives)
+			if (native.symbol == symbol)
+				return native;
+		return null;
+	}
+
+	static function sameNative(native:Null<IrNative>, had:Bool, name:String, result:String):Bool {
+		if (native == null)
+			return !had;
+		return had && native.name == name && IrTypeIdentity.text(native.result) == result;
+	}
+
+	static function sameStrings(left:Array<String>, right:Array<String>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
+				return false;
+		return true;
+	}
+
+	static function sameFunctions(left:Array<IrFunction>, right:Array<IrFunction>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
+				return false;
+		return true;
+	}
+
+	static function sameStringSet(keys:Array<String>, map:Map<String, Bool>):Bool {
+		var count = 0;
+		for (key in map.keys()) {
+			if (count >= keys.length || keys[count] != key)
+				return false;
+			count++;
+		}
+		return count == keys.length;
+	}
+
+	static function sameStringMap(keys:Array<String>, values:Array<String>, map:Map<String, String>):Bool {
+		var count = 0;
+		for (key => value in map) {
+			if (count >= keys.length || keys[count] != key || values[count] != value)
+				return false;
+			count++;
+		}
+		return count == keys.length;
+	}
+
+	public function ofValuesHolds(natives:Array<IrNative>, objects:Array<IrObject>, typed:TypedProgram,
+			programFunctions:Array<IrFunction>, layouts:Array<IrEnum>):Bool {
+		if (!ofValuesKept)
+			return false;
+		var classNative = findNative(natives, IrTypeDescriptors.CLASS_OF),
+			enumNative = findNative(natives, IrTypeDescriptors.ENUM_OF),
+			indexNative = findNative(natives, IrTypeDescriptors.ENUM_INDEX),
+			parametersNative = findNative(natives, IrTypeDescriptors.ENUM_PARAMETERS);
+		if (!sameNative(classNative, hasClassNative, classNativeName, classNativeResult)
+			|| !sameNative(enumNative, hasEnumNative, enumNativeName, enumNativeResult)
+			|| !sameNative(indexNative, hasIndexNative, indexNativeName, indexNativeResult)
+			|| !sameNative(parametersNative, hasParametersNative, parametersNativeName, parametersNativeResult))
+			return false;
+		if (classNative != null) {
+			var objectIndex = 0;
+			for (object in objects)
+				if (!object.isValue) {
+					if (objectIndex >= nonValueObjectNames.length || nonValueObjectNames[objectIndex] != object.name)
+						return false;
+					objectIndex++;
+				}
+			if (objectIndex != nonValueObjectNames.length)
+				return false;
+			var classIndex = 0;
+			for (classDecl in typed.classes) {
+				var origin = classDecl.specializationOrigin ?? classDecl.name;
+				if (!classDecl.isNativeValue && !classDecl.isValue && !StringTools.startsWith(origin, "runtime.")) {
+					if (classIndex >= classNames.length || classNames[classIndex] != classDecl.name
+						|| classOrigins[classIndex] != origin)
+						return false;
+					classIndex++;
+				}
+			}
+			if (classIndex != classNames.length)
+				return false;
+		}
+		if (enumNative != null || indexNative != null || parametersNative != null) {
+			if (typed.enums.length != enumNames.length)
+				return false;
+			for (index in 0...typed.enums.length) {
+				var enumDecl = typed.enums[index], origin = enumDecl.specializationOrigin ?? enumDecl.name;
+				if (enumNames[index] != enumDecl.name || enumOrigins[index] != origin)
+					return false;
+			}
+		}
+		if (parametersNative != null) {
+			if (layouts.length != enumLayoutNames.length)
+				return false;
+			for (index in 0...layouts.length) {
+				var layout = layouts[index];
+				if (enumLayoutNames[index] != layout.name)
+					return false;
+				var hasParams = false;
+				for (constructor in layout.cases)
+					if (constructor.params.length != 0) {
+						hasParams = true;
+						break;
+					}
+				if (enumLayoutHasParams[index] != hasParams)
+					return false;
+			}
+			var fnIndex = 0;
+			for (fn in programFunctions)
+				switch [fn.provides, fn.arguments.length == 1 ? fn.arguments[0].type : null] {
+					case [Serves(_, operation), Enum(_)] if (IrProviders.base(operation) == ReflectParameters):
+						if (fnIndex >= reflectParamFns.length || reflectParamFns[fnIndex] != fn)
+							return false;
+						fnIndex++;
+					default:
+				}
+			if (fnIndex != reflectParamFns.length)
+				return false;
+		}
+		return true;
+	}
+
+	public function ofValuesResult(natives:Array<IrNative>):Null<ClassOf> {
+		if (!keptClassOfPresent)
+			return null;
+		return {
+			natives: [
+				for (native in natives)
+					if (native.symbol != IrTypeDescriptors.CLASS_OF && native.symbol != IrTypeDescriptors.ENUM_OF
+					&& native.symbol != IrTypeDescriptors.ENUM_INDEX
+					&& native.symbol != IrTypeDescriptors.ENUM_PARAMETERS) native
+			],
+			functions: keptClassOfFunctions.copy(),
+			declarations: keptClassOfDeclarations
+		};
+	}
+
+	public function keepOfValues(natives:Array<IrNative>, objects:Array<IrObject>, typed:TypedProgram,
+			programFunctions:Array<IrFunction>, layouts:Array<IrEnum>, result:Null<ClassOf>):Void {
+		var classNative = findNative(natives, IrTypeDescriptors.CLASS_OF),
+			enumNative = findNative(natives, IrTypeDescriptors.ENUM_OF),
+			indexNative = findNative(natives, IrTypeDescriptors.ENUM_INDEX),
+			parametersNative = findNative(natives, IrTypeDescriptors.ENUM_PARAMETERS);
+		hasClassNative = classNative != null;
+		classNativeName = classNative == null ? "" : classNative.name;
+		classNativeResult = classNative == null ? "" : IrTypeIdentity.text(classNative.result);
+		hasEnumNative = enumNative != null;
+		enumNativeName = enumNative == null ? "" : enumNative.name;
+		enumNativeResult = enumNative == null ? "" : IrTypeIdentity.text(enumNative.result);
+		hasIndexNative = indexNative != null;
+		indexNativeName = indexNative == null ? "" : indexNative.name;
+		indexNativeResult = indexNative == null ? "" : IrTypeIdentity.text(indexNative.result);
+		hasParametersNative = parametersNative != null;
+		parametersNativeName = parametersNative == null ? "" : parametersNative.name;
+		parametersNativeResult = parametersNative == null ? "" : IrTypeIdentity.text(parametersNative.result);
+		nonValueObjectNames = classNative == null ? [] : [for (object in objects) if (!object.isValue) object.name];
+		classNames = [];
+		classOrigins = [];
+		if (classNative != null)
+			for (classDecl in typed.classes) {
+				var origin = classDecl.specializationOrigin ?? classDecl.name;
+				if (!classDecl.isNativeValue && !classDecl.isValue && !StringTools.startsWith(origin, "runtime.")) {
+					classNames.push(classDecl.name);
+					classOrigins.push(origin);
+				}
+			}
+		enumNames = [];
+		enumOrigins = [];
+		if (enumNative != null || indexNative != null || parametersNative != null)
+			for (enumDecl in typed.enums) {
+				enumNames.push(enumDecl.name);
+				enumOrigins.push(enumDecl.specializationOrigin ?? enumDecl.name);
+			}
+		enumLayoutNames = [];
+		enumLayoutHasParams = [];
+		reflectParamFns = [];
+		if (parametersNative != null) {
+			for (layout in layouts) {
+				enumLayoutNames.push(layout.name);
+				var hasParams = false;
+				for (constructor in layout.cases)
+					if (constructor.params.length != 0) {
+						hasParams = true;
+						break;
+					}
+				enumLayoutHasParams.push(hasParams);
+			}
+			for (fn in programFunctions)
+				switch [fn.provides, fn.arguments.length == 1 ? fn.arguments[0].type : null] {
+					case [Serves(_, operation), Enum(_)] if (IrProviders.base(operation) == ReflectParameters):
+						reflectParamFns.push(fn);
+					default:
+				}
+		}
+		keptClassOfPresent = result != null;
+		keptClassOfFunctions = result == null ? [] : result.functions.copy();
+		keptClassOfDeclarations = result == null ? [] : result.declarations;
+		ofValuesKept = true;
+	}
+
+	public function checkOfValues(fresh:Null<ClassOf>):Void {
+		if ((fresh != null) != keptClassOfPresent)
+			throw new InternalError("the kept type-descriptor value helpers do not match the fresh ones");
+		if (fresh == null)
+			return;
+		if (!sameStrings(keptClassOfDeclarations, fresh.declarations)
+			|| keptClassOfFunctions.length != fresh.functions.length)
+			throw new InternalError("the kept type-descriptor value helpers differ from the fresh ones");
+		for (index in 0...fresh.functions.length)
+			if (!IrFunctionStateEquality.same(keptClassOfFunctions[index], fresh.functions[index]))
+				throw new InternalError('the kept helper "${keptClassOfFunctions[index].name}" differs from the fresh one');
+	}
+
+	public function describedHolds(declarations:DeclarationIndex, functions:Array<IrFunction>,
+			references:IrFunction->IrStaticReferences, also:Null<Array<String>>):Bool {
+		if (!describedKept || describedDeclarations != declarations)
+			return false;
+		var alsoList = also ?? [];
+		if (alsoList != describedAlso && !sameStrings(alsoList, describedAlso))
+			return false;
+		if (sameFunctions(functions, describedFunctions))
+			return true;
+		// Slow path (e.g. a body edit): compare the set of `DESCRIBED` references across `functions`.
+		var seen:Map<String, Bool> = [], count = 0;
+		for (fn in functions) {
+			var made = references(fn);
+			for (index in 0...made.kinds.length)
+				if (made.kinds[index] == IrStaticReferences.DESCRIBED) {
+					var name = made.names[index];
+					if (!describedRoots.exists(name))
+						return false;
+					if (!seen.exists(name)) {
+						seen.set(name, true);
+						count++;
+					}
+				}
+		}
+		if (count != describedRootCount)
+			return false;
+		describedFunctions = functions.copy();
+		return true;
+	}
+
+	public function keepDescribed(declarations:DeclarationIndex, functions:Array<IrFunction>,
+			references:IrFunction->IrStaticReferences, also:Null<Array<String>>,
+			result:Array<TypeDescriptorContents>):Void {
+		describedDeclarations = declarations;
+		describedAlso = also ?? [];
+		describedFunctions = functions.copy();
+		describedRoots = [];
+		describedRootCount = 0;
+		for (fn in functions) {
+			var made = references(fn);
+			for (index in 0...made.kinds.length)
+				if (made.kinds[index] == IrStaticReferences.DESCRIBED) {
+					var name = made.names[index];
+					if (!describedRoots.exists(name)) {
+						describedRoots.set(name, true);
+						describedRootCount++;
+					}
+				}
+		}
+		descriptors = result;
+		describedKept = true;
+	}
+
+	public function checkDescribed(fresh:Array<TypeDescriptorContents>):Void {
+		if (descriptors.length != fresh.length)
+			throw new InternalError("the kept type descriptors differ in count from the fresh ones");
+		for (index in 0...fresh.length) {
+			var a = descriptors[index], b = fresh[index];
+			if (a.name != b.name || a.base != b.base || !sameStrings(a.ownInstanceFields, b.ownInstanceFields)
+				|| !sameStrings(a.classFields, b.classFields) || !sameStrings(a.cases, b.cases))
+				throw new InternalError('the kept type descriptor "${a.name}" differs from the fresh one');
+		}
+	}
+
+	public function isInstanceHolds(natives:Array<IrNative>, currentDescriptors:Array<TypeDescriptorContents>,
+			declarations:DeclarationIndex, profile:TargetProfile, facts:ProgramFacts):Bool {
+		if (!isInstanceKept || isInstanceDescriptors != currentDescriptors || isInstanceDeclarations != declarations
+			|| isInstanceProfile != profile)
+			return false;
+		var native = findNative(natives, IrTypeDescriptors.IS_INSTANCE);
+		if (!sameNative(native, hasIsInstanceNative, isInstanceNativeName, isInstanceNativeResult))
+			return false;
+		if (native != null) {
+			if (!sameStringSet(isInstanceGenericClasses, facts.genericClasses)
+				|| !sameStringSet(isInstanceValueClasses, facts.valueClasses)
+				|| !sameStringMap(isInstanceOwnerAliasKeys, isInstanceOwnerAliasValues, facts.genericOwnerAliases))
+				return false;
+		}
+		return true;
+	}
+
+	public function isInstanceResult(natives:Array<IrNative>):Null<{natives:Array<IrNative>, fn:IrFunction}> {
+		var fn = keptIsInstanceFn;
+		if (fn == null)
+			return null;
+		return {
+			natives: [for (native in natives) if (native.symbol != IrTypeDescriptors.IS_INSTANCE) native],
+			fn: fn
+		};
+	}
+
+	public function keepIsInstance(natives:Array<IrNative>, currentDescriptors:Array<TypeDescriptorContents>,
+			declarations:DeclarationIndex, profile:TargetProfile, facts:ProgramFacts,
+			result:Null<{natives:Array<IrNative>, fn:IrFunction}>):Void {
+		var native = findNative(natives, IrTypeDescriptors.IS_INSTANCE);
+		hasIsInstanceNative = native != null;
+		isInstanceNativeName = native == null ? "" : native.name;
+		isInstanceNativeResult = native == null ? "" : IrTypeIdentity.text(native.result);
+		isInstanceDescriptors = currentDescriptors;
+		isInstanceDeclarations = declarations;
+		isInstanceProfile = profile;
+		isInstanceGenericClasses = native == null ? [] : [for (key in facts.genericClasses.keys()) key];
+		isInstanceValueClasses = native == null ? [] : [for (key in facts.valueClasses.keys()) key];
+		isInstanceOwnerAliasKeys = [];
+		isInstanceOwnerAliasValues = [];
+		if (native != null)
+			for (key => value in facts.genericOwnerAliases) {
+				isInstanceOwnerAliasKeys.push(key);
+				isInstanceOwnerAliasValues.push(value);
+			}
+		keptIsInstanceFn = result == null ? null : result.fn;
+		isInstanceKept = true;
+	}
+
+	public function checkIsInstance(fresh:Null<{natives:Array<IrNative>, fn:IrFunction}>):Void {
+		var kept = keptIsInstanceFn;
+		if ((kept == null) != (fresh == null))
+			throw new InternalError("the kept __type_is_instance helper does not match the fresh one");
+		if (kept != null && fresh != null && !IrFunctionStateEquality.same(kept, fresh.fn))
+			throw new InternalError("the kept __type_is_instance helper differs from the fresh one");
+	}
+
+	public function initializersOf(currentDescriptors:Array<TypeDescriptorContents>,
+			checks:Bool = false):Array<IrFunction> {
+		if (initializersKept && initializersDescriptors == currentDescriptors) {
+			if (checks) {
+				var fresh = IrTypeDescriptors.initializers(currentDescriptors);
+				if (fresh.length != keptInitializers.length)
+					throw new InternalError("the kept type-descriptor initializers differ in count from the fresh ones");
+				for (index in 0...fresh.length)
+					if (!IrFunctionStateEquality.same(keptInitializers[index], fresh[index]))
+						throw new InternalError('the kept initializer "${keptInitializers[index].name}" differs from the fresh one');
+			}
+			return keptInitializers.copy();
+		}
+		var made = IrTypeDescriptors.initializers(currentDescriptors);
+		initializersDescriptors = currentDescriptors;
+		keptInitializers = made;
+		initializersKept = true;
+		return made.copy();
+	}
 }

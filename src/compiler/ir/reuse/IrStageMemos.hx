@@ -88,6 +88,9 @@ class IrStageMemos {
 	/** The last static initialization order, kept while what it was worked out from is the same (`StaticInitializationKept`). */
 	public final staticInitialization = new compiler.ir.pipeline.StaticInitializationOrder.StaticInitializationKept();
 
+	/** The per-program type-descriptor helpers, contents and boot initializers of the last build (`IrTypeDescriptorsKept`). */
+	public final typeDescriptors = new compiler.ir.passes.objects.IrTypeDescriptors.IrTypeDescriptorsKept();
+
 	/** The interface dispatch entries' plans (`IrInterfaceDispatch.generate`), kept while what each is made of holds. */
 	public final interfaceDispatch = new compiler.ir.passes.objects.IrInterfaceDispatch.IrInterfaceDispatchKept();
 
@@ -299,6 +302,7 @@ class IrStageMemos {
 		for (walk in walks)
 			walk.clear();
 		contributions.clear();
+		typeDescriptors.clear();
 	}
 }
 
