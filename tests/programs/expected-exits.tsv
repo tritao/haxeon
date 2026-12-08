@@ -853,3 +853,4 @@ enum-text	42
 dispatch-entry-null-receiver	42
 interface-view-allocations	42
 nested-array-views	42
+runtime-failure-messages	42
