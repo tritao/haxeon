@@ -26,22 +26,26 @@ class TypedExpression {
 	public final expression:TypedExpressionKind;
 	public final type:CompilerType;
 	public final span:SourceSpan;
-	public final stableFlowValue:Bool;
+
+	/** The fields below, which few expressions set: null when none is. */
+	final extra:Null<TypedExpressionExtra>;
+
+	public var stableFlowValue(get, never):Bool;
 
 	/** Source symbol retained when resolution erases it, such as a constant or typedef qualifier. */
-	public final semanticReference:Null<String>;
+	public var semanticReference(get, never):Null<String>;
 
 	/** Map whose keys are represented by this array, when the value originated from Map.keys(). */
-	public final mapKeySource:Null<TypedExpression>;
+	public var mapKeySource(get, never):Null<TypedExpression>;
 
 	/** Declared storage type for a captured value whose flow type may be narrowed. */
-	public final storageType:Null<CompilerType>;
+	public var storageType(get, never):Null<CompilerType>;
 
 	/**
 	 * On a boundary the elaboration pass made (`GenericElaboration`), the conversion it stands for in the body's own type
 	 * parameters; null on every other node.
 	 */
-	public final parameterSource:Null<TypedParameterSource>;
+	public var parameterSource(get, never):Null<TypedParameterSource>;
 
 	public function new(expression, type, span, stableFlowValue:Bool = false, ?mapKeySource:TypedExpression,
 			?storageType:CompilerType,
@@ -49,6 +53,47 @@ class TypedExpression {
 		this.expression = expression;
 		this.type = type;
 		this.span = span;
+		this.extra = stableFlowValue || mapKeySource != null || storageType != null || semanticReference != null
+			|| parameterSource != null ? new TypedExpressionExtra(stableFlowValue, mapKeySource, storageType,
+			semanticReference, parameterSource) : null;
+	}
+
+	inline function get_stableFlowValue():Bool {
+		var extra = this.extra;
+		return extra != null && extra.stableFlowValue;
+	}
+
+	inline function get_semanticReference():Null<String> {
+		var extra = this.extra;
+		return extra == null ? null : extra.semanticReference;
+	}
+
+	inline function get_mapKeySource():Null<TypedExpression> {
+		var extra = this.extra;
+		return extra == null ? null : extra.mapKeySource;
+	}
+
+	inline function get_storageType():Null<CompilerType> {
+		var extra = this.extra;
+		return extra == null ? null : extra.storageType;
+	}
+
+	inline function get_parameterSource():Null<TypedParameterSource> {
+		var extra = this.extra;
+		return extra == null ? null : extra.parameterSource;
+	}
+}
+
+/** What a `TypedExpression` holds beyond its kind, type and span, for the few that hold any of it. */
+private final class TypedExpressionExtra {
+	public final stableFlowValue:Bool;
+	public final mapKeySource:Null<TypedExpression>;
+	public final storageType:Null<CompilerType>;
+	public final semanticReference:Null<String>;
+	public final parameterSource:Null<TypedParameterSource>;
+
+	public function new(stableFlowValue:Bool, mapKeySource:Null<TypedExpression>, storageType:Null<CompilerType>,
+			semanticReference:Null<String>, parameterSource:Null<TypedParameterSource>) {
 		this.stableFlowValue = stableFlowValue;
 		this.mapKeySource = mapKeySource;
 		this.storageType = storageType;
