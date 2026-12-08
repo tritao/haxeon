@@ -38,16 +38,22 @@ class IrInlineEnumEligibility {
 		IrInlineEnumUses.write, IrInlineEnumUses.readStored);
 
 	/** The escape reach of the reflected layouts, a session's walk (`IrEnumEscapeReach.collectWalked`). */
-	static inline final REFLECTED = "inline-enum-reflected-reach";
+	@:processWide("a step's declaration, only ever read")
+	public static final REFLECTED = new compiler.ir.reuse.IrStageMemos.IrWalkKey<compiler.ir.analysis.IrEnumEscapeReach.IrEscapeResults>(
+		"inline-enum-reflected-reach");
 
 	/** The escape reach of the escape reasons, a session's walk (`IrEnumEscapeReach.collectEach`). */
-	static inline final ESCAPES = "inline-enum-escape-reach";
+	@:processWide("a step's declaration, only ever read")
+	public static final ESCAPES = new compiler.ir.reuse.IrStageMemos.IrWalkKey<compiler.ir.analysis.IrEnumEscapeReach.IrEscapeResults>(
+		"inline-enum-escape-reach");
 
 	/**
 	 * The eligibility, a session's step whose summary of a function is what it lets escape or keeps in value form
 	 * (`IrInlineEnumUses`).
 	 */
-	static inline final STEP = "inline-enum-eligibility";
+	@:processWide("a step's declaration, only ever read")
+	public static final STEP = new compiler.ir.reuse.IrStageMemos.IrStepKey<IrInlineEnumUses, IrInlineEnumDecision>("inline-enum-eligibility",
+		IrInlineEnumUses.same);
 
 	public final allowed:Map<String, Bool> = [];
 	public final reasons:Map<String, String> = [];
@@ -97,8 +103,7 @@ class IrInlineEnumEligibility {
 			return;
 		}
 		var uses = USES.of(stageMemos),
-			memo:compiler.ir.reuse.IrWalkMemo<IrInlineEnumUses, IrInlineEnumDecision> = stageMemos.step(STEP,
-				IrInlineEnumUses.same),
+			memo = STEP.of(stageMemos),
 			kept = memo.kept(stageMemos.database, program, program.functions, givenOf(program, reflectableObjects), [],
 				fn -> uses.made(fn, fn -> IrInlineEnumUses.read(fn.encodedBody())));
 		if (kept != null) {

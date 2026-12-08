@@ -69,8 +69,10 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	@:processWide("a step's declaration, only ever read")
 	public static final CHOICE =
 		new compiler.ir.reuse.IrStageMemos.IrStepKey<IrScalarChoiceRead, ScalarArgumentChoice>("scalar-argument-choice",
-		IrScalarChoiceRead.same, IrScalarChoiceRead.write, IrScalarChoiceRead.read, writeChoice,
-		readChoice);
+		IrScalarChoiceRead.same,
+		new compiler.ir.reuse.IrStageMemos
+		.IrStepCodec<IrScalarChoiceRead, ScalarArgumentChoice>(IrScalarChoiceRead.write,
+		IrScalarChoiceRead.read, writeChoice, readChoice));
 
 	static function writeChoice(choice:ScalarArgumentChoice, _:compiler.ir.codec.IrFunctionTable,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {

@@ -45,10 +45,13 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	/** Read-only: no type values in a function. */
 
 	/** The escape reach of the reflection decision, a session's step (`IrEnumEscapeReach.collectStores`). */
-	static inline final OBSERVED = "enum-dispatch-reach";
+	@:processWide("a step's declaration, only ever read")
+	public static final OBSERVED = compiler.ir.analysis.IrEnumEscapeReach.storesStep("enum-dispatch-reach");
 
 	/** The reflective equality helpers something reaches, a session's walk (`IrTypeAwareWalk.referenced`). */
-	static inline final DROPPED = "enum-dispatch-dropped";
+	@:processWide("a step's declaration, only ever read")
+	public static final DROPPED =
+		new compiler.ir.reuse.IrStageMemos.IrWalkKey<Map<String, Bool>>("enum-dispatch-dropped");
 
 	public static inline final EQUAL = "$enum-dynamic-equal";
 	public static inline final REFLECT = "$enum-dynamic-reflect";

@@ -118,8 +118,9 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	@:processWide("a step's declaration, only ever read")
 	public static final CHOICE =
 		new IrStepKey<IrOptionalCandidateRead, Map<String, Bool>>("optional-scalar-flow-choice",
-		IrOptionalCandidateRead.same, IrOptionalCandidateRead.write, IrOptionalCandidateRead.read, writeChoice,
-		readChoice);
+		IrOptionalCandidateRead.same,
+		new IrStepCodec<IrOptionalCandidateRead, Map<String, Bool>>(IrOptionalCandidateRead.write,
+		IrOptionalCandidateRead.read, writeChoice, readChoice));
 
 	static function writeChoice(choice:Map<String, Bool>, _:compiler.ir.codec.IrFunctionTable,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {

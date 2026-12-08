@@ -78,10 +78,10 @@ class IrEnumEscapeReach {
 
 	/**
 	 * The enums `roots` reach in `program`, given the closures and map stores of every function. In a session it is the session's
-	 * step `name` (`IrWalkMemo`), whose summary of a function is what it gives (`storesOf`): last build's result while the program
+	 * step `key` (`IrWalkMemo`, `storesStep`), whose summary of a function is what it gives (`storesOf`): last build's result while the program
 	 * and the roots give it the same; else walked again. With `--check-reuse` a kept result is walked again and compared.
 	 */
-	public static function collectStores(name:String, program:IrProgram, roots:Array<IrType>,
+	public static function collectStores(key:compiler.ir.reuse.IrStageMemos.IrStepKey<Array<Array<Int>>, Map<String, Bool>>, program:IrProgram, roots:Array<IrType>,
 			stageMemos:Null<IrStageMemos>):Map<String, Bool> {
 		var reach = new IrEnumEscapeReach(program, _ -> false);
 		if (stageMemos == null) {
@@ -91,14 +91,14 @@ class IrEnumEscapeReach {
 		}
 		var lists = [roots],
 			stores = STORES.of(stageMemos),
-			memo:compiler.ir.reuse.IrWalkMemo<Array<Array<Int>>, Map<String, Bool>> = stageMemos.step(name, sameStores),
+			memo = key.of(stageMemos),
 			kept = memo.kept(stageMemos.database, program, program.functions, reach.givenOf(lists),
 				reach.givenTypesOf(lists),
 				fn -> stores.made(fn, storesOf));
 		if (kept != null) {
-			if (stageMemos.checks && !sameResults([collectStores(name, program, roots, null)], [kept]))
+			if (stageMemos.checks && !sameResults([collectStores(key, program, roots, null)], [kept]))
 				throw new compiler.core
-					.InternalError('--check-reuse: the escape reach $name reused results that differ from walking it now');
+					.InternalError('--check-reuse: the escape reach ${key.name()} reused results that differ from walking it now');
 			return kept.copy();
 		}
 		memo.begin(stageMemos.database);
@@ -110,6 +110,10 @@ class IrEnumEscapeReach {
 		memo.end(stageMemos.database, result.copy());
 		return result;
 	}
+
+	/** The declaration of a step that reaches by the closures and map stores of every function (`collectStores`). */
+	public static function storesStep(name:String):compiler.ir.reuse.IrStageMemos.IrStepKey<Array<Array<Int>>, Map<String, Bool>>
+		return new compiler.ir.reuse.IrStageMemos.IrStepKey<Array<Array<Int>>, Map<String, Bool>>(name, sameStores);
 
 	/** What `fn` gives the reach. */
 	static function storesOf(fn:IrFunction):Array<Array<Int>> {
@@ -253,31 +257,31 @@ class IrEnumEscapeReach {
 	public function collect(roots:Array<IrType>, supportsCallableEscape:IrType->Bool):Map<String, Bool>
 		return walkEach([roots], supportsCallableEscape)[0];
 
-	/** `collect` as the session's walk `name` (`collectEach`). */
-	public function collectWalked(name:String, roots:Array<IrType>, supportsCallableEscape:IrType->Bool,
+	/** `collect` as the session's walk `key` (`collectEach`). */
+	public function collectWalked(key:compiler.ir.reuse.IrStageMemos.IrWalkKey<IrEscapeResults>, roots:Array<IrType>, supportsCallableEscape:IrType->Bool,
 			stageMemos:Null<IrStageMemos>):Map<String, Bool>
-		return collectEach(name, [roots], supportsCallableEscape, stageMemos)[0];
+		return collectEach(key, [roots], supportsCallableEscape, stageMemos)[0];
 
 	/**
 	 * The enums one walk reaches after each list of `lists` (`walkEach`), each a map of its own. In a session the walk is the session's
-	 * walk `name` (`IrWalkMemo`): last build's results while this reach reads what last build's did, the lists are the same and
+	 * walk `key` (`IrWalkMemo`): last build's results while this reach reads what last build's did, the lists are the same and
 	 * `supportsCallableEscape` answers what it answered then; else walked again. With `--check-reuse` kept results are walked again
 	 * and compared.
 	 *
 	 * Besides the program's tables, a reach reads the signature of the function each object method names, the closures and map
 	 * stores it was given in order, and the lists. It follows no function's edges.
 	 */
-	public function collectEach(name:String, lists:Array<Array<IrType>>, supportsCallableEscape:IrType->Bool,
+	public function collectEach(key:compiler.ir.reuse.IrStageMemos.IrWalkKey<IrEscapeResults>, lists:Array<Array<IrType>>, supportsCallableEscape:IrType->Bool,
 			stageMemos:Null<IrStageMemos>):Array<Map<String, Bool>> {
 		if (stageMemos == null)
 			return walkEach(lists, supportsCallableEscape);
-		var memo:compiler.ir.reuse.IrWalkMemo<IrTypeAwareWalk.IrWalkSummary, IrEscapeResults> = stageMemos.walk(name),
+		var memo = key.of(stageMemos),
 			kept = memo.kept(stageMemos.database, program, methodFunctionsOf(), givenOf(lists), givenTypesOf(lists),
 				null);
 		if (kept != null && sameAnswers(kept, supportsCallableEscape)) {
 			if (stageMemos.checks && !sameResults(walkEach(lists, supportsCallableEscape), kept.results))
 				throw new compiler.core
-					.InternalError('--check-reuse: the escape reach $name reused results that differ from walking it now');
+					.InternalError('--check-reuse: the escape reach ${key.name()} reused results that differ from walking it now');
 			return [for (result in kept.results) result.copy()];
 		}
 		memo.begin(stageMemos.database);

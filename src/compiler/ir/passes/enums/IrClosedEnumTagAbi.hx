@@ -40,10 +40,13 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 		IrTagEscapeRecord.write, IrTagEscapeRecord.readStored);
 
 	/** The escape reach of the closed tags' choice, a session's walk (`IrEnumEscapeReach.collectWalked`). */
-	static inline final REACH = "closed-tag-reach";
+	@:processWide("a step's declaration, only ever read")
+	public static final REACH = new compiler.ir.reuse.IrStageMemos.IrWalkKey<compiler.ir.analysis.IrEnumEscapeReach.IrEscapeResults>("closed-tag-reach");
 
 	/** The closed tags, a session's step whose summary of a function is what it lets escape (`IrTagEscapeRecord`). */
-	static inline final CHOICE = "closed-tag-choice";
+	@:processWide("a step's declaration, only ever read")
+	public static final CHOICE = new compiler.ir.reuse.IrStageMemos.IrStepKey<IrTagEscapeRecord, Map<String, Bool>>("closed-tag-choice",
+		IrTagEscapeRecord.same);
 
 	/** The fact of an enum tag: 1 when it is closed. */
 	static inline final CLOSED = 0;
@@ -199,7 +202,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			IrObjectReflection.usedByProgram(program) ? "reflection" : "",
 			(reflectableObjects ?? []).join(",")
 		],
-			memo:IrWalkMemo<IrTagEscapeRecord, Map<String, Bool>> = known.step(CHOICE, IrTagEscapeRecord.same),
+			memo = CHOICE.of(known),
 			records = ESCAPES.of(known),
 			kept = memo.kept(known.database, program, functions, given, [],
 				fn -> records.made(fn, fn -> IrTagEscapeRecord.of(fn, builder)));

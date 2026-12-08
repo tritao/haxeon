@@ -417,7 +417,10 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	/** The stage's name in the session's facts (its space), and its step of the call graph's components. */
 	static inline final STAGE = "inliner";
 
-	static inline final COMPONENTS = "inliner-components";
+	/** The inliner's components of the call graph, a session's step whose summary of a function is its call edges. */
+	@:processWide("a step's declaration, only ever read")
+	public static final COMPONENTS = new compiler.ir.reuse.IrStageMemos
+		.IrStepKey<IrCallEdges, Array<Int>>("inliner-components", IrCallEdges.sameCalls);
 
 	// The kinds of the stage's facts (`fact`), each keyed by a name. What a function's inlining reads of the program is these, what
 	// it read of the callees it looked at (`IrInlineQueries.callees`) and their forms, so its memo holds while its source is the same
@@ -694,7 +697,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			components = strongComponents();
 			return;
 		}
-		var step:compiler.ir.reuse.IrWalkMemo<IrCallEdges, Array<Int>> = memos.step(COMPONENTS, IrCallEdges.sameCalls),
+		var step = COMPONENTS.of(memos),
 			stored = CALL_EDGES.of(memos),
 			read = (fn:IrFunction) -> stored.made(fn, callEdges),
 			kept = step.kept(memos.database, program, functions, [], [], read);

@@ -88,8 +88,10 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	/** The choice of the candidates, a step kept with the store (`prepare`). */
 	@:processWide("a step's declaration, only ever read")
 	public static final CHOICE = new IrStepKey<IrNullableCandidateRead, NullableScalarChoice>("nullable-scalar-choice",
-		IrNullableCandidateRead.same, IrNullableCandidateRead.write, IrNullableCandidateRead.read, writeChoice,
-		readChoice);
+		IrNullableCandidateRead.same,
+		new IrStepCodec<IrNullableCandidateRead, NullableScalarChoice>(IrNullableCandidateRead.write,
+		IrNullableCandidateRead.read,
+		writeChoice, readChoice));
 
 	/** The summary of a function with a nullable scalar argument and another result, which may be a candidate. */
 	static inline final MAY_BE_CANDIDATE = 1;

@@ -862,7 +862,8 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 	public static inline final STAGE = "enum-tag-lowering";
 
 	/** The tag equalities something calls, a session's walk (`IrTypeAwareWalk.referenced`). */
-	static inline final CALLED_EQUALITIES = "called-tag-equalities";
+	@:processWide("a step's declaration, only ever read")
+	public static final CALLED_EQUALITIES = new compiler.ir.reuse.IrStageMemos.IrWalkKey<Map<String, Bool>>("called-tag-equalities");
 
 	// Facts, after the escapes' (`IrTagEscapeReader.FIRST_OWN`).
 	static inline final ELIGIBLE = 8;

@@ -66,16 +66,18 @@ class IrPruneWatch {
 @:nullSafety(Strict)
 class IrEntryPrune {
 	/** The walk of the dispatch decisions, a session's walk (`IrTypeAwareWalk.runKept`). */
-	public static inline final DISPATCH_WALK = "dispatch-walk";
+	@:processWide("a step's declaration, only ever read")
+	public static final DISPATCH_WALK = new compiler.ir.reuse.IrStageMemos.IrWalkKey<IrWalkResult>("dispatch-walk");
 
 	/** The walk the prune removes by. */
-	public static inline final PRUNE_WALK = "entry-prune-walk";
+	@:processWide("a step's declaration, only ever read")
+	public static final PRUNE_WALK = new compiler.ir.reuse.IrStageMemos.IrWalkKey<IrWalkResult>("entry-prune-walk");
 
 	/**
 	 * The walk `run` prunes by, without removing anything: what `roots` (and `@:keep`) reach in `program`. In a session the walk is
-	 * the session's walk `name`; the result is the caller's to change.
+	 * the session's walk `key`; the result is the caller's to change.
 	 */
-	public static function walk(program:IrProgram, roots:Array<String>, name:String,
+	public static function walk(program:IrProgram, roots:Array<String>, key:compiler.ir.reuse.IrStageMemos.IrWalkKey<IrWalkResult>,
 			?classDependencies:IrClassDependencies,
 			?stageMemos:compiler.ir.reuse.IrStageMemos):IrWalkResult {
 		var entries = roots.copy();
@@ -85,7 +87,7 @@ class IrEntryPrune {
 		var walkRoots:IrWalkRoots = {functions: entries, types: []};
 		if (stageMemos == null)
 			return IrTypeAwareWalk.run(program, walkRoots, null, false, true, classDependencies);
-		return IrTypeAwareWalk.runKept(name, program, walkRoots, true, classDependencies, stageMemos);
+		return IrTypeAwareWalk.runKept(key, program, walkRoots, true, classDependencies, stageMemos);
 	}
 
 	/**

@@ -109,10 +109,10 @@ class IrTypeAwareWalk {
 	 * The functions of `targets` that are referenced: named by `roots`, not only reachable, or called or closed over by a function
 	 * of `functions` that is not a target, and with `transitive` by a target referenced; without it, the targets count as any
 	 * other function. What a function calls and closes over is its walk summary (`IrWalkSummary`). In a session with `program`, the
-	 * program of `functions`, the walk is the session's walk `name` (`IrWalkMemo`), so a build whose functions make the same calls
+	 * program of `functions`, the walk is the session's walk `key` (`IrWalkMemo`), so a build whose functions make the same calls
 	 * takes its result; with `--check-reuse` a kept result is found again and compared. The result is the caller's.
 	 */
-	public static function referenced(name:String, program:Null<IrProgram>, functions:Array<IrFunction>,
+	public static function referenced(key:compiler.ir.reuse.IrStageMemos.IrWalkKey<Map<String, Bool>>, program:Null<IrProgram>, functions:Array<IrFunction>,
 			targets:Map<String, IrFunction>, roots:Array<String>, transitive:Bool,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):Map<String, Bool> {
 		var live:Map<String, Bool> = [];
@@ -120,15 +120,15 @@ class IrTypeAwareWalk {
 			return live;
 		var memo:Null<compiler.ir.reuse.IrWalkMemo<IrWalkSummary, Map<String, Bool>>> = null;
 		if (program != null && stageMemos != null) {
-			var session:compiler.ir.reuse.IrWalkMemo<IrWalkSummary, Map<String, Bool>> = stageMemos.walk(name),
+			var session:compiler.ir.reuse.IrWalkMemo<IrWalkSummary, Map<String, Bool>> = key.of(stageMemos),
 				kept = session.kept(stageMemos.database, program, functions,
 					[transitive ? "transitive" : ""].concat(roots),
 					[], stageMemos.walkSummary);
 			if (kept != null) {
 				if (stageMemos.checks
-					&& !sameNames(referenced(name, null, functions, targets, roots, transitive, null), kept))
+					&& !sameNames(referenced(key, null, functions, targets, roots, transitive, null), kept))
 					throw new compiler.core
-						.InternalError('--check-reuse: the walk $name reused references that differ from walking now');
+						.InternalError('--check-reuse: the walk ${key.name()} reused references that differ from walking now');
 				return kept.copy();
 			}
 			session.begin(stageMemos.database);
@@ -188,7 +188,7 @@ class IrTypeAwareWalk {
 	 * result while the program gives the walk what it gave it last build, else walked again. With `--check-reuse` a kept result is
 	 * walked again and compared. The result is the caller's to change.
 	 */
-	public static function runKept(name:String, program:IrProgram, roots:IrWalkRoots, keepCreatedClassMethods:Bool,
+	public static function runKept(key:compiler.ir.reuse.IrStageMemos.IrWalkKey<IrWalkResult>, program:IrProgram, roots:IrWalkRoots, keepCreatedClassMethods:Bool,
 			classDependencies:Null<IrClassDependencies>,
 			stageMemos:compiler.ir.reuse.IrStageMemos):IrWalkResult {
 		// The settings and what the class dependencies read besides the program, then the roots.
@@ -196,14 +196,14 @@ class IrTypeAwareWalk {
 			keepCreatedClassMethods ? "keep created class methods" : "",
 			classDependencies == null ? "" : classDependencies.symbols.join(" ") + "\n" + classDependencies.inputs
 		].concat(roots.functions),
-			memo:compiler.ir.reuse.IrWalkMemo<IrWalkSummary, IrWalkResult> = stageMemos.walk(name),
+			memo:compiler.ir.reuse.IrWalkMemo<IrWalkSummary, IrWalkResult> = key.of(stageMemos),
 			kept = memo.kept(stageMemos.database, program, program.functions, given,
 				[for (type in roots.types) IrTypeIds.id(type)], stageMemos.walkSummary);
 		if (kept != null) {
 			if (stageMemos.checks
 				&& !sameResult(run(program, roots, null, false, keepCreatedClassMethods, classDependencies), kept))
 				throw new compiler.core
-					.InternalError('--check-reuse: the walk $name reused a result that differs from walking the program now');
+					.InternalError('--check-reuse: the walk ${key.name()} reused a result that differs from walking the program now');
 			return kept;
 		}
 		memo.begin(stageMemos.database);
