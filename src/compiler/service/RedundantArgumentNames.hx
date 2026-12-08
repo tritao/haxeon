@@ -1,7 +1,8 @@
 package compiler.service;
 
+import compiler.formatter.FormatToken;
+import compiler.formatter.FormatToken.FormatTokenTools;
 import compiler.syntax.Token.TokenKind;
-import compiler.syntax.TokenTable;
 
 /** A named argument that passes the variable of its own name, `enabled: enabled`, which `enabled:` says. */
 typedef RedundantArgumentName = {
@@ -22,29 +23,30 @@ typedef RedundantArgumentName = {
  * `name: name + 1` passes something else. Parentheses are tracked, so an object literal's `{name: name}` is not an argument.
  */
 class RedundantArgumentNames {
-	public static function find(tokens:TokenTable):Array<RedundantArgumentName> {
+	/** `code` is a file's code tokens, every branch of its conditionals included (`FormatTokenTools.code`). */
+	public static function find(code:Array<FormatToken>):Array<RedundantArgumentName> {
 		var found:Array<RedundantArgumentName> = [], open:Array<TokenKind> = [];
-		for (index in 0...tokens.length) {
-			var kind = kindAt(tokens, index);
+		for (index in 0...code.length) {
+			var kind = kindAt(code, index);
 			switch kind {
 				case TokenKind.LeftParen | TokenKind.LeftBrace | TokenKind.LeftBracket:
 					open.push(kind);
 				case TokenKind.RightParen | TokenKind.RightBrace | TokenKind.RightBracket:
 					open.pop();
 				case TokenKind.Identifier if (open.length > 0 && open[open.length - 1] == TokenKind.LeftParen
-					&& index > 0 && index + 3 < tokens.length):
-					var before = kindAt(tokens, index - 1), after = kindAt(tokens, index + 3);
+					&& index > 0 && index + 3 < code.length):
+					var before = kindAt(code, index - 1), after = kindAt(code, index + 3);
 					if ((before == TokenKind.LeftParen || before == TokenKind.Comma)
-						&& kindAt(tokens, index + 1) == TokenKind.Colon
-						&& kindAt(tokens, index + 2) == TokenKind.Identifier
+						&& kindAt(code, index + 1) == TokenKind.Colon
+						&& kindAt(code, index + 2) == TokenKind.Identifier
 						&& (after == TokenKind.Comma || after == TokenKind.RightParen)) {
-						var name = tokens.text(TokenId.ofRow(index));
-						if (tokens.text(TokenId.ofRow(index + 2)) == name)
+						var name = code[index].text;
+						if (code[index + 2].text == name)
 							found.push({
 								name: name,
-								start: tokens.start(TokenId.ofRow(index)),
-								removeStart: tokens.end(TokenId.ofRow(index + 1)),
-								removeEnd: tokens.end(TokenId.ofRow(index + 2))
+								start: code[index].start,
+								removeStart: code[index + 1].end,
+								removeEnd: code[index + 2].end
 							});
 					}
 				default:
@@ -53,6 +55,6 @@ class RedundantArgumentNames {
 		return found;
 	}
 
-	static inline function kindAt(tokens:TokenTable, index:Int):TokenKind
-		return tokens.kind(TokenId.ofRow(index));
+	static inline function kindAt(code:Array<FormatToken>, index:Int):TokenKind
+		return FormatTokenTools.codeKind(code[index]);
 }

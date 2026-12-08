@@ -3,6 +3,7 @@ package tools;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import compiler.formatter.ProjectFormat;
+import compiler.formatter.FormatToken.FormatTokenTools;
 import compiler.formatter.Formatter;
 import compiler.modules.ModulePath;
 import compiler.service.FunctionLambdas;
@@ -27,7 +28,9 @@ import sys.io.File;
  * `redundant-argument-name`, see RedundantArgumentNames), lambdas written `function(...)` that an arrow can write (rule
  * `function-lambda`, see FunctionLambdas), and `resize(0)`, which `truncate(0)` says (rule `resize-to-empty`, see
  * ResizeToEmpty); `--only` checks one rule. All five read syntax only, though `--fix` hands the lambdas
- * whose syntax cannot show an arrow means the same to the typed tool, which converts those whose types show it does. A file turns a
+ * whose syntax cannot show an arrow means the same to the typed tool, which converts those whose types show it does. Argument
+ * names and `resize(0)` are read from the formatter's tokens (`FormatTokenTools.code`), which lex every branch of a conditional,
+ * so a file with `#if` is checked too; unused imports are not judged in such a file (see `run`). A file turns a
  * syntax rule off for itself with `// @lint:off RULE` (`rulesOff`). The opt-in rules
  * `unbound-local`, `module-namespace`, `throw-non-exception`, `integer-text`, `unreachable` and `missing-import` (TypedLint) need the
  * compiler's analysis, so each runs only when `--only` names it, through `typedRules`, which runs it in a tool that links the
@@ -148,12 +151,13 @@ class LintCommand {
 				&& tokens != null ? UnusedImports.find(compiler.syntax.TokenTable.ofTokens(tokens), resolve) : [];
 			var unordered = orderTokens != null && !off.exists("import-order") ? ImportOrder.find(source, orderTokens,
 				resolve).filter(block -> block.sorted != null) : [];
+			var code:Null<Array<compiler.formatter.FormatToken>> = (checkArguments || checkResize)
+				? (try FormatTokenTools.code(path, source) catch (_:Dynamic) null) : null;
 			var redundant = checkArguments && !off.exists("redundant-argument-name")
-				&& tokens != null ? RedundantArgumentNames.find(compiler.syntax.TokenTable.ofTokens(tokens)) : [];
+				&& code != null ? RedundantArgumentNames.find(code) : [];
 			var lambdas = checkLambdas && !off.exists("function-lambda")
 				? (try FunctionLambdas.find(path, source) catch (_:Dynamic)[]) : [];
-			var emptied = checkResize && !off.exists("resize-to-empty")
-				? (try ResizeToEmpty.find(path, source) catch (_:Dynamic)[]) : [];
+			var emptied = checkResize && !off.exists("resize-to-empty") && code != null ? ResizeToEmpty.find(code) : [];
 			if (unused.length == 0 && unordered.length == 0 && redundant.length == 0 && lambdas.length == 0
 				&& emptied.length == 0)
 				continue;

@@ -1,7 +1,5 @@
 package compiler.service;
 
-import compiler.core.Source.SourceFile;
-import compiler.formatter.FormatScanner;
 import compiler.formatter.FormatToken;
 import compiler.formatter.FormatToken.FormatTokenTools;
 import compiler.syntax.Token.TokenKind;
@@ -20,14 +18,12 @@ typedef ResizeToEmptyCall = {
  * element type's natural default, so an array is emptied one way, `truncate(0)`, whatever its element type. A `resize`
  * whose length is not the literal 0 may grow the array, and is left alone. `IrColumn` has the same `truncate`.
  *
- * It reads the formatter's lossless tokens (FormatScanner), which lex every branch of a conditional and keep `#if` as a token,
- * so a call inside `#if haxeon ... #else ... #end`, inline or not, is found; the compiler's lexer rejects such a file.
+ * A call inside `#if haxeon ... #else ... #end`, inline or not, is found: the tokens lex every branch.
  */
 class ResizeToEmpty {
-	public static function find(path:String, source:String):Array<ResizeToEmptyCall> {
-		var tokens = new FormatScanner(new SourceFile(path, source)).scan(),
-			code = [for (token in tokens) if (FormatTokenTools.isSyntax(token)) token],
-			found:Array<ResizeToEmptyCall> = [];
+	/** `code` is a file's code tokens, every branch of its conditionals included (`FormatTokenTools.code`). */
+	public static function find(code:Array<FormatToken>):Array<ResizeToEmptyCall> {
+		var found:Array<ResizeToEmptyCall> = [];
 		for (index in 1...code.length - 3) {
 			var name = code[index];
 			if (is(code[index - 1], TokenKind.Dot) && is(name, TokenKind.Identifier) && name.text == "resize"
@@ -39,5 +35,5 @@ class ResizeToEmpty {
 	}
 
 	static function is(token:FormatToken, kind:TokenKind):Bool
-		return FormatTokenTools.syntaxKind(token) == kind;
+		return FormatTokenTools.codeKind(token) == kind;
 }

@@ -39,10 +39,27 @@ class FormatTokenTools {
 		return next < tokens.length ? next : -1;
 	}
 
+	/**
+	 * A file's code tokens: comments, whitespace, line breaks and directives dropped. Every branch of a conditional is lexed,
+	 * so a syntax rule reading these sees code in an inactive branch and in a file the compiler's lexer rejects for its `#if`.
+	 */
+	public static function code(path:String, source:String):Array<FormatToken>
+		return [
+			for (token in new FormatScanner(new compiler.core.Source.SourceFile(path, source)).scan())
+				if (isSyntax(token)) token
+		];
+
 	public static function isSyntax(token:FormatToken):Bool
 		return switch token.kind {
 			case Syntax(_): true;
 			default: false;
+		};
+
+	/** The kind of a code token, one `code` returns. */
+	public static function codeKind(token:FormatToken):TokenKind
+		return switch token.kind {
+			case Syntax(kind): kind;
+			default: throw new compiler.core.InternalError('"${token.text}" is not a code token');
 		};
 
 	public static function syntaxKind(token:FormatToken):Null<TokenKind>
