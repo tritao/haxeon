@@ -140,7 +140,12 @@ class GenericInstantiation {
 			representationSubstitutions = genericRepresentation.substitutions,
 			specializationPolicies = genericRepresentation.policies.concat(constantPolicies),
 			representationResult = genericCall.result.physical,
-			representationArguments = genericCall.typeArguments.concat(concrete),
+			// The collections are named as the calling body represents them, as its type arguments are (`resolveGenericCall`):
+			// an elaborated `Map<K, V>.toString` passes `Iterator<K>` for `Iterator<String>`.
+			represent = session.currentContext.localTypeRepresentation,
+			representationArguments = genericCall.typeArguments.concat(represent == null ? concrete : [
+				for (collection in concrete) represent(collection)
+			]),
 			specialization = session.genericSpecializations.request(baseName, representationArguments,
 				specializationPolicies),
 			result = genericCall.result.semantic,

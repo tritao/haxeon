@@ -1,7 +1,6 @@
 # Programs whose build with --elaborate-generics still differs from the plain build, or fails, with what is left to do
 # (docs/design/GENERIC_TYPING_ONCE.md, stage 2). One per line: the program's name, a tab, the reason. The test driver's warm-edit
 # builds fail when a program not listed here differs, and when a listed one no longer does, so remove its line then.
-wasm-observable-tracking	nested generic call: a callee specialized at the body's own parameter (item 4)
 key-path-semantics	written key path: the elaborated writeGeneric (path.set on a WritableKeyPath<R, V>) is not emitted as a function of its own, as readGeneric is not in either build, where the retyped one is
 bounded-generic	constrained parameter: a member is reached through the bound, where a specialization reaches it on the class (the pass re-resolves it; queued with haxeon-e4)
 enum-interface-conformance	constrained parameter: a member is reached through the bound, where a specialization reaches it on the class (the pass re-resolves it; queued with haxeon-e4)
@@ -15,8 +14,4 @@ struct-value-semantics	constrained parameter: a member is reached through the bo
 generic-nullable-substitution	owner specialization: an optional field of a Null<T> owner argument
 generic-struct-class	owner specialization: a specialized subclass of a generic base class
 specialized-struct-map	owner specialization: a constrained owner's method result of a nullable struct
-key-value-iterable-collections	nested generic call: a callee specialized at the body's own parameter (item 4)
-map-to-string	nested generic call: a callee specialized at the body's own parameter (item 4; ValueText.ofEntries.K reaches lowering)
-declared-map-methods	nested generic call: a callee specialized at the body's own parameter (item 4; Map.toString through ValueText.ofEntries)
 std-channel	enum construction: Channel<T> constructs Result<T, ChannelError> at its own parameter, which keeps that specialization (item 5, as rpc-service-result)
-sized-scalar-maps	nested generic call: a callee specialized at the body's own parameter (item 4; Map.toString through ValueText.ofEntries)

@@ -87,10 +87,11 @@ Each step lands alone and passes the driver's elaborated comparison for every pr
 1. **Iteration and key-path arguments** are typed for their arguments (decision 2). Done: removes 11 programs and the
    self-compile's errors. `key-path-semantics` was listed as a key-path case, but its call passes no constant key path;
    what differs there is the elaborated `writeGeneric` (a `WritableKeyPath<R, V>` written), now listed as such.
-2. **Nested generic calls and lambda names** (the design note's item 4). A nested call keeps its semantic substitutions and
-   the pass requests the callee at the substituted arguments; lambda names hash semantic types. The naming contract in
-   the design note (`GeneratedNames`, structured lambda names) was agreed with the IR lane and is followed as written; a
-   change to it is agreed again first. Removes 5 and lets the UI showcase build with the option.
+2. **Nested generic calls** (the design note's item 4). Done: the five listed programs differed in one way, a collection
+   an elaborated body passes on to an iteration parameter (`Iterator<K>` in `Map<K, V>.toString`) named the callee's
+   specialization in the body's own parameters. It is named as the body represents it, as the call's type arguments
+   already were (`GenericInstantiation.specialize`). Lambda names no longer differ in any listed program; the naming
+   contract in the design note stays as agreed with the IR lane.
 3. **Constrained parameters, owner specializations, the enum construction.** Decided one group at a time under
    decision 4.
 4. **Enum methods** go through the same path: typed once with the enum's parameters as themselves, their code elaborated.
