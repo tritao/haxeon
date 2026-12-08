@@ -72,7 +72,7 @@ class QueryStoreFiles {
 	 */
 	public static function segment(path:String):Bytes {
 		#if (haxeon && hl)
-		var mapped = map(path);
+		var mapped = portable.StoreNatives.map(path);
 		if (mapped == null)
 			throw new StoreUnreadable("a query store segment could not be mapped: " + path);
 		return mapped;
@@ -81,11 +81,17 @@ class QueryStoreFiles {
 		#end
 	}
 
-	#if (haxeon && hl)
-	@:hlNative("haxeon_runtime", "__store_map")
-	static function map(path:String):Null<Bytes>
-		return null;
-	#end
+	/**
+	 * How many bytes of segments the process maps now: a segment is unmapped once nothing read from it in place is left, which the
+	 * collector finds. 0 where segments are read into memory instead.
+	 */
+	public static function mappedBytes():Float {
+		#if (haxeon && hl)
+		return portable.StoreNatives.mappedBytes();
+		#else
+		return 0;
+		#end
+	}
 
 	/**
 	 * Writes the segment `write` makes after segment `tip`, the last this process loaded or wrote: one of what changed since
@@ -162,16 +168,12 @@ class QueryStoreFiles {
 		stores.sort((left, right) -> left.used < right.used ? -1 : left.used > right.used ? 1 : 0);
 		for (store in stores)
 			if (now - store.used > keptSeconds || total > keptBytes) {
-				#if hl
-				var held = acquire(haxe.io.Path.join([store.directory, LOCK]));
-				if (held == null)
+				var releaseLock = portable.StoreNatives.tryLock(haxe.io.Path.join([store.directory, LOCK]));
+				if (releaseLock == null)
 					continue;
-				#end
 				remove(store.directory, files(store.directory));
 				total -= store.bytes;
-				#if hl
-				release(held);
-				#end
+				releaseLock();
 				// The lock's file and the directory go once the lock is released, which Windows requires: a process that took
 				// the lock meanwhile finds an empty store.
 				try {
@@ -228,29 +230,16 @@ class QueryStoreFiles {
 
 	/** Takes the store's lock, waiting while another process holds it; returns its release, or null after the wait. */
 	static function lock(directory:String):Null<Void->Void> {
-		#if hl
 		var file = haxe.io.Path.join([directory, LOCK]), deadline = Sys.time() + LOCK_WAIT_SECONDS;
 		while (true) {
-			var held = acquire(file);
-			if (held != null)
-				return () -> release(held);
+			var releaseLock = portable.StoreNatives.tryLock(file);
+			if (releaseLock != null)
+				return releaseLock;
 			if (Sys.time() >= deadline)
 				return null;
 			Sys.sleep(0.01);
 		}
-		#else
-		return () -> {};
-		#end
 	}
-
-	#if hl
-	@:hlNative("haxeon_runtime", "__host_file_lock_acquire")
-	static function acquire(path:String):Null<hl.Abstract<"realtime_file_lock">>
-		return null;
-
-	@:hlNative("haxeon_runtime", "__host_file_lock_release")
-	static function release(lock:hl.Abstract<"realtime_file_lock">):Void {}
-	#end
 
 	/** Every segment file in `directory`, the store's and those it replaced, by number. */
 	static function files(directory:String):Array<SegmentFile> {

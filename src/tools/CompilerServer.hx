@@ -11,6 +11,7 @@ import compiler.tools.CompilerServerProtocol;
 import compiler.tools.CompilerSession;
 import compiler.tools.DiagnosticPrinter;
 import compiler.tools.ProcessMemory;
+import compiler.tools.QueryStoreFiles;
 import compiler.tools.Verbosity;
 import compiler.tools.WholeNumber;
 import portable.Collector;
@@ -201,6 +202,10 @@ class CompilerServer {
 				if (compiled) {
 					// What the session keeps from one edit to the next: the build's result and its response are gone.
 					PeakProbe.mark("request-done");
+					// Beside the census, which does not see them: the store's segments, mapped outside the collector's heap.
+					if (PeakProbe.on())
+						Sys.stderr().writeString("store request-done mapped "
+							+ Std.string(Math.round(QueryStoreFiles.mappedBytes() / 1048576)) + " MB\n");
 					ProcessMemory.betweenRequests();
 				}
 				if (activity)

@@ -133,11 +133,53 @@ HL_PRIM bool HL_NAME(__store_file_checksum)(vstring *path, vbyte *output) {
 }
 DEFINE_PRIM(_BOOL,__store_file_checksum,_STRING _BYTES);
 
+/* A mapped segment: the collector finalizes it once no Bytes over it is left, which unmaps it. */
+typedef struct store_mapping {
+	void (*finalize)(void *);
+	void *data;
+	size_t size;
+} store_mapping;
+
+/* The bytes of every segment mapped now, for the compile server to report beside the collector's census. */
+static volatile int64 store_mapped = 0;
+
+static void store_unmap(void *value) {
+	store_mapping *mapping = value;
+	if (mapping->data == NULL) return;
+#ifdef HL_WIN
+	UnmapViewOfFile(mapping->data);
+#else
+	munmap(mapping->data, mapping->size);
+#endif
+	mapping->data = NULL;
+#ifdef HL_WIN
+	InterlockedAdd64((volatile LONG64 *)&store_mapped, -(LONG64)mapping->size);
+#else
+	__atomic_sub_fetch(&store_mapped, (int64)mapping->size, __ATOMIC_RELAXED);
+#endif
+}
+
+/* Bytes over `size` mapped bytes at `data`, which keep the mapping until the collector finds neither them nor a view of them. */
+static realtime_bytes *store_mapped_bytes(void *data, size_t size) {
+	store_mapping *mapping = (store_mapping *)hl_gc_alloc_finalizer(sizeof(store_mapping));
+	mapping->finalize = store_unmap;
+	mapping->data = data;
+	mapping->size = size;
+#ifdef HL_WIN
+	InterlockedAdd64((volatile LONG64 *)&store_mapped, (LONG64)size);
+#else
+	__atomic_add_fetch(&store_mapped, (int64)size, __ATOMIC_RELAXED);
+#endif
+	realtime_bytes *bytes = realtime_bytes_wrap((vbyte *)data, (int)size);
+	bytes->owner = mapping;
+	return bytes;
+}
+
 /*
  * The segment file at `path` mapped read-only, as Bytes over the mapping (compiler.tools.QueryStoreFiles.segment); NULL when it
- * cannot be opened or mapped. A segment is never written in place, so the mapping is held for the process's life and never
- * unmapped: what is read from it (a body, a section) can stay where it lies. On Windows the file is opened to let others delete
- * it, which takes effect once no process maps it.
+ * cannot be opened or mapped. A segment is never written in place, so what is read from it (a body, a section) can stay where it
+ * lies: the mapping is held while the Bytes or any view of them is, and unmapped by the collector after. On Windows the file is
+ * opened to let others delete it, which takes effect once no process maps it.
  */
 HL_PRIM realtime_bytes *HL_NAME(__store_map)(vstring *path) {
 	if (path == NULL) hl_error("Invalid segment path");
@@ -160,7 +202,7 @@ HL_PRIM realtime_bytes *HL_NAME(__store_map)(vstring *path) {
 	void *data = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
 	CloseHandle(mapping);
 	if (data == NULL) return NULL;
-	return realtime_bytes_wrap((vbyte *)data, (int)size.QuadPart);
+	return store_mapped_bytes(data, (size_t)size.QuadPart);
 #else
 	char *owned = realtime_utf8_copy(path);
 	int descriptor = open(owned, O_RDONLY);
@@ -178,7 +220,17 @@ HL_PRIM realtime_bytes *HL_NAME(__store_map)(vstring *path) {
 	void *data = mmap(NULL, (size_t)status.st_size, PROT_READ, MAP_PRIVATE, descriptor, 0);
 	close(descriptor);
 	if (data == MAP_FAILED) return NULL;
-	return realtime_bytes_wrap((vbyte *)data, (int)status.st_size);
+	return store_mapped_bytes(data, (size_t)status.st_size);
 #endif
 }
 DEFINE_PRIM(_ABSTRACT(realtime_bytes),__store_map,_STRING);
+
+/* How many bytes of segments are mapped now (`__store_map`), until the collector finalizes their mappings. */
+HL_PRIM double HL_NAME(__store_mapped_bytes)(void) {
+#ifdef HL_WIN
+	return (double)InterlockedAdd64((volatile LONG64 *)&store_mapped, 0);
+#else
+	return (double)__atomic_load_n(&store_mapped, __ATOMIC_RELAXED);
+#endif
+}
+DEFINE_PRIM(_F64,__store_mapped_bytes,_NO_ARG);

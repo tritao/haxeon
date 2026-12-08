@@ -109,7 +109,8 @@ REALTIME_INTERNAL vstring *realtime_string_of_ustr( const uchar *data );
 REALTIME_INTERNAL varray *realtime_string_array( varray *buffers );
 
 /* Bytes: a Haxe Bytes object. Its data is a block of the collector's without pointers, or views another Bytes' (`owner`),
-   or is memory it does not own (an FFI callback's argument). The UTF-8 copies that HXI structure fields point to are blocks
+   or is memory it does not own (an FFI callback's argument), or a mapped file's, which a finalized object it keeps (`owner`)
+   unmaps (store.c). The UTF-8 copies that HXI structure fields point to are blocks
    of the collector's too, listed in `owned_utf8`, as the data they are written into is not scanned. The object itself is a
    raw block, scanned conservatively, so its fields keep all of these alive: a Bytes needs no finalizer. */
 typedef struct {
@@ -125,7 +126,8 @@ typedef struct realtime_bytes {
 	realtime_bytes_owned_utf8 *owned_utf8;
 	int owned_utf8_count;
 	int owned_utf8_capacity;
-	struct realtime_bytes *owner;
+	// what keeps `data` alive, never read: the Bytes this one views, or the mapping its data lies in (store.c)
+	void *owner;
 	varray *roots;
 } realtime_bytes;
 

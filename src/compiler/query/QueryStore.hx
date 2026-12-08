@@ -672,7 +672,7 @@ class SegmentChecksum {
 	public static function ofFile(path:String):Null<{first:Int, second:Int}> {
 		#if hl
 		var output = Bytes.alloc(8);
-		if (!nativeFile(path, output.getData()))
+		if (!portable.StoreNatives.checksumFile(path, output))
 			return null;
 		return {first: output.getInt32(0), second: output.getInt32(4)};
 		#else
@@ -708,7 +708,7 @@ class SegmentChecksum {
 	public function finish():{first:Int, second:Int} {
 		#if hl
 		var output = Bytes.alloc(8);
-		nativeEnd(lanes.getData(), tail.getData(), held, total, output.getData());
+		portable.StoreNatives.checksumEnd(lanes, tail, held, total, output);
 		return {first: output.getInt32(0), second: output.getInt32(4)};
 		#else
 		var values = [for (lane in 0...8) lanes.getInt32(lane * 4)], index = 0, lane = 0;
@@ -733,7 +733,7 @@ class SegmentChecksum {
 	/** The rounds over `length` bytes of `bytes` from `from`, a multiple of 32. */
 	function rounds(bytes:Bytes, from:Int, length:Int):Void {
 		#if hl
-		nativeRounds(lanes.getData(), bytes.getData(), from, length);
+		portable.StoreNatives.checksumRounds(lanes, bytes, from, length);
 		#else
 		var values = [for (lane in 0...8) lanes.getInt32(lane * 4)], index = 0;
 		while (index < length) {
@@ -746,17 +746,7 @@ class SegmentChecksum {
 		#end
 	}
 
-	#if hl
-	@:hlNative("haxeon_runtime", "__store_checksum_rounds")
-	static function nativeRounds(lanes:hl.Bytes, input:hl.Bytes, offset:Int, length:Int):Void {}
-
-	@:hlNative("haxeon_runtime", "__store_checksum_end")
-	static function nativeEnd(lanes:hl.Bytes, tail:hl.Bytes, rest:Int, total:Int, output:hl.Bytes):Void {}
-
-	@:hlNative("haxeon_runtime", "__store_file_checksum")
-	static function nativeFile(path:String, output:hl.Bytes):Bool
-		return false;
-	#else
+	#if !hl
 	static inline function rotl(value:Int, bits:Int):Int
 		return (value << bits) | (value >>> (32 - bits));
 

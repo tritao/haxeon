@@ -97,6 +97,10 @@ private class Process {
 class QueryStoreMain {
 	static inline final IDENTITY = "compiler 1, configuration 1";
 
+	/** How many segments a read of the store at `directory` gives, holding none of them after. */
+	static function segmentsRead(directory:String):Int
+		return QueryStoreFiles.read(directory).segments.length;
+
 	static function expect(value:Bool, message:String):Void
 		if (!value)
 			throw message;
@@ -224,6 +228,13 @@ class QueryStoreMain {
 		f.build([1, 5, 3]);
 		var fBefore = f.database.computations;
 		expect(f.totalAt(0) == 6 && f.database.computations == fBefore, "the compacted store holds the last build");
+		#if (haxeon && hl)
+		// A segment is unmapped once nothing read from it in place is left: a server does not keep the segments it replaced.
+		var mappedBefore = QueryStoreFiles.mappedBytes();
+		expect(segmentsRead(directory) > 0 && QueryStoreFiles.mappedBytes() > mappedBefore, "a segment read is mapped");
+		hl.Gc.major();
+		expect(QueryStoreFiles.mappedBytes() <= mappedBefore, "a segment nothing holds is unmapped");
+		#end
 		for (name in sys.FileSystem.readDirectory(directory))
 			sys.FileSystem.deleteFile(directory + "/" + name);
 		sys.FileSystem.deleteDirectory(directory);

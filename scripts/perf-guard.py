@@ -1554,19 +1554,23 @@ def measure_live_growth(app, work, env, mode, owners=False):
     if len(found) != 1:
         raise SystemExit(f"perf-guard: no single server of the live {app.name} session logged a census for each of its "
                          f"{builds} builds; logs in {session}")
-    live, mapped = [], []
+    live, mapped, store = [], [], []
     for line in found[0]:
         # `census request-done total mapped M MB resident R MB live L MB ...`
         if line.startswith("census request-done total "):
             words = line.split()
             live.append(round(float(words[words.index("live") + 1]) * 1048576))
             mapped.append(float(words[words.index("mapped") + 1]))
+        # `store request-done mapped M MB`: query store segments, mapped outside the heap the census counts.
+        if line.startswith("store request-done mapped "):
+            store.append(float(line.split()[3]))
     # The first build and the edits that fill the session are left out: its caches, and the publications it keeps to take back
     # (CompilerPublication.RETRACTABLE), each with a snapshot of the session.
     settled = live[1 + LIVE_GROWTH_WARM_EDITS:]
     print(f"perf-guard: live {mode} {app.name:5} server live data after each edit "
           + " ".join(f"{value / 1048576.0:.1f}" for value in live[1:]) + " MB; mapped pages "
-          + " ".join(f"{value:.0f}" for value in mapped[1:]) + " MB (not compared)")
+          + " ".join(f"{value:.0f}" for value in mapped[1:]) + " MB; store segments mapped "
+          + " ".join(f"{value:.0f}" for value in store[1:]) + " MB (not compared)")
     if owners:
         # The owner lines that follow the last census's total.
         last = max(index for index, line in enumerate(found[0]) if line.startswith("census request-done total "))
