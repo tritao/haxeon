@@ -239,9 +239,13 @@ jobs:
           ui_thread --ui-scroll-measure
           # A seeded random walk of real input over the explorer (testing/ExplorerSoak.hx). After it the soak releases
           # the UI and prints a census of what is alive: a render or layout node there is kept for the released tree.
-          HL_GC_CENSUS_TOP=100000 showcase --ui-soak=1000 2>&1 | tee soak.log
+          # The census also records every path from the roots (shown only on failure): a path that starts at `stack >`
+          # is a stale slot of a live frame, which the conservative stack scan counts, not a field that holds the tree.
+          HL_GC_CENSUS_TOP=100000 HL_GC_CENSUS_DEPTH=10 HL_GC_CENSUS_PATH_MIN=0 showcase --ui-soak=1000 2>&1 \
+            | tee soak.log | grep -v '^census released path'
           if grep -E 'census released type .*  haxeon\.ui\.(core\.RenderNode|LayoutNode)$' soak.log; then
-            echo "the soak kept render or layout nodes of the released UI" >&2
+            echo "the soak kept render or layout nodes of the released UI; the paths that reach them:" >&2
+            grep '^census released path' soak.log | head -n 60 >&2
             exit 1
           fi
           # A retention check keeps its full build live, so checking every frame tests retained state one frame old.
