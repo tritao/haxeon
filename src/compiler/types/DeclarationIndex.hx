@@ -703,8 +703,13 @@ class DeclarationIndex {
 	function indexProgramTypeConstraints(program:AstProgram):Void {
 		for (alias in program.aliases)
 			indexTypeParameters(alias.name, alias.typeParameters, alias.typeConstraints);
-		for (enumDecl in program.enums)
+		for (enumDecl in program.enums) {
 			indexTypeParameters(enumDecl.name, enumDecl.typeParameters, enumDecl.typeConstraints);
+			if (enumDecl.methods != null)
+				for (method in enumDecl.methods)
+					indexTypeParameters(enumDecl.name + "." + method.name,
+						method.typeParameters == null ? [] : method.typeParameters, method.typeConstraints);
+		}
 		for (abstractDecl in program.abstracts) {
 			indexTypeParameters(abstractDecl.name, abstractDecl.typeParameters, abstractDecl.typeConstraints);
 			for (method in abstractDecl.methods)

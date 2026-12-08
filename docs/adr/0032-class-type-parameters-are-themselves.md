@@ -107,9 +107,21 @@ Each step lands alone and passes the driver's elaborated comparison for every pr
      wrong program the byte comparison caught and no run had. Whether the root is a struct, and its fields, are asked of
      the represented type (`TypingSession.represented`).
 
-   With the list empty, every program and the self-compile are byte-identical with and without the option, so an
-   elaborated program behaves as the retyped one does without being run.
-4. **Enum methods** go through the same path: typed once with the enum's parameters as themselves, their code elaborated.
+   With the list empty, every program is byte-identical with and without the option, so an elaborated program behaves as
+   the retyped one does without being run. The self-compile was not, which the list had no entry for: `found == null` on
+   a value of type `T` folded to `false` in the own-parameter typing, as for a type that cannot be null, and the pass kept
+   the fold. A comparison of a type parameter's value with null is now a parameter operation the pass makes for the
+   represented type: a test where it can be null, `false` where it cannot (`generic-null-comparison`).
+4. **Enum methods** go through the same path: typed once with the enum's parameters as themselves, their code elaborated
+   (done).
+   - Every enum method is checked once, as an abstract's member is, whether or not anything calls it. Until now one
+     nothing called was never typed, and an error an instance hides (a `T` returned as a `String` in an `Opt<String>`)
+     was never reported (`EnumUncalledMethodsMain`). The standard library and the packages had no such error.
+   - With the option, an instance's method is elaborated from that typing; one with a constraint is typed for its
+     arguments, as a constrained specialization is. An enum method's own type parameters are indexed with their
+     constraints, and a call to a sibling generic method is named for the represented type arguments.
+   - A specialization a checked body made first, whose check output is dropped, is merged where code typed into the
+     program (a generated helper) uses it next.
 5. **Measure the packages.** Build the standard library, `ui`, `platform`, `gpu`, `audio` and `animation` and their tests,
    the web examples (Wasm GC and wasm32) and the AOT programs with the option. List every error it adds and fix each site.
    This is the language change, so it is reviewed site by site, not fixed by a mechanical `cast`.

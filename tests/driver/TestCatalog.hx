@@ -149,6 +149,7 @@ class TestCatalog {
 		"FinalClassesMain",
 		"InterfacePropertiesMain",
 		"AbstractUncalledMembersMain",
+		"EnumUncalledMethodsMain",
 		"ModuleVariablesMain",
 		"SignatureMetadataMain",
 		"LspFileUriMain",

@@ -3218,6 +3218,16 @@ class ExpressionTyper {
 		return new TypedExpression(TEqual(left, right), TBool, span);
 	}
 
+	/** `left == right`, one of them null, as the elaboration pass makes it for a type parameter's value at its representation. */
+	public function nullComparison(left:TypedExpression, right:TypedExpression, span:SourceSpan):TypedExpression
+		return compareOperands(left, right, 2, span, false);
+
+	static function isTypeParameter(type:CompilerType):Bool
+		return switch compiler.types.Monomorphs.follow(type) {
+			case TTypeParameter(_, _): true;
+			default: false;
+		};
+
 	function compareOperands(left:TypedExpression, right:TypedExpression, operation:Int, span:SourceSpan,
 			reversed:Bool):TypedExpression {
 		if (operation == 2 && TypeRelations.equals(left.type, right.type)) {
@@ -3251,6 +3261,12 @@ class ExpressionTyper {
 			var original = left;
 			left = right;
 			right = original;
+		}
+		// Whether a type parameter's value can be null is its representation's: the elaboration pass compares it.
+		if (operation == 2) {
+			var tested = sameType(left.type, TNull) ? right : sameType(right.type, TNull) ? left : null;
+			if (tested != null && isTypeParameter(tested.type))
+				return new TypedExpression(TParameterOperation(NullComparison, [left, right]), TBool, span);
 		}
 		if (operation == 2 && ((sameType(left.type, TNull)
 			&& !isNullable(right.type)

@@ -1,13 +1,16 @@
 package compiler.types.typing;
 
 import compiler.core.InternalError;
+import compiler.core.Maps;
 import compiler.core.Provides;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.core.Source.SourceSpan;
 import compiler.core.TextDigest;
 import compiler.semantic.DeclarationFacts.FactAspect;
+import compiler.syntax.Ast.AstEnum;
 import compiler.syntax.Ast.AstFunction;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedFunction;
@@ -93,6 +96,33 @@ class EnumConformanceMethods {
 		return [for (key in keys) generated.get(key)];
 	}
 
+	/**
+	 * Whether an instance's method is made by the elaboration pass (`CompileOptions.elaborateGenerics`): one of a generic enum,
+	 * or a generic method, whose parameters no constraint reaches through a bound. A constrained one is typed for its
+	 * arguments, as a constrained specialization is (ADR 0032, decision 2).
+	 */
+	static function elaborated(typer:BodyTyper, declaration:AstEnum, method:AstFunction,
+			substitutions:Map<String, CompilerType>):Bool
+		return typer.genericInstantiation.elaborateGenerics && !Maps.isEmpty(substitutions)
+			&& (declaration.typeConstraints == null || declaration.typeConstraints.length == 0)
+			&& (method.typeConstraints == null || method.typeConstraints.length == 0);
+
+	/**
+	 * An instance's method made from its typing with the enum's and its own type parameters as themselves, elaborated for
+	 * `substitutions`, as a generic function's specialization is (`GenericInstantiation.elaboratedBody`).
+	 */
+	static function elaboratedMethod(typer:BodyTyper, declaration:AstEnum, method:AstFunction,
+			substitutions:Map<String, CompilerType>, name:String):TypedFunction {
+		var owner = DeclarationId.of(declaration.name),
+			key = declaration.name + "." + method.name,
+			own = BodyTyper.ownSubstitutions(declaration.name, declaration.typeParameters, key, method),
+			self = TInstance(NominalKind.Enum, owner, [
+				for (parameter in declaration.typeParameters) TTypeParameter(owner, parameter)
+			]);
+		return typer.typeFunction(method, declaration.name, true, own, name, method.isStatic ? null : self, null, null,
+			null, new GenericElaboration([declaration.name, key], substitutions, typer));
+	}
+
 	public static function typeMethod(session:TypingSession, typer:BodyTyper, type:CompilerType, method:AstFunction,
 			origin:String, ?typeArguments:Array<CompilerType>):TypedFunction {
 		return switch type {
@@ -113,7 +143,9 @@ class EnumConformanceMethods {
 				for (index in 0...parameters.length)
 					substitutions.set(parameters[index], given[index]);
 				// A static method has no value to take: it is typed like a class's static.
-				var typed = typer.typeFunction(method, owner.name, true, substitutions, name(type, method.name, given),
+				var typed = elaborated(typer, declaration, method, substitutions)
+					? elaboratedMethod(typer, declaration, method, substitutions, name(type, method.name, given))
+					: typer.typeFunction(method, owner.name, true, substitutions, name(type, method.name, given),
 					method.isStatic ? null : type);
 				{
 					name:typed.name, role:ProviderFunction(type, operation(method.name, given)), origin:origin,

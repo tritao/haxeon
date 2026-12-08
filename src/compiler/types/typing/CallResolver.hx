@@ -2593,6 +2593,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			];
 			typeArguments = [for (parameter in parameters) requiredMapValue(substitutions, parameter)];
 		}
+		// The instance is named for the types the body stands for, as its receiver's enum is (`TypingSession.helperType`).
+		typeArguments = [for (argument in typeArguments) session.helperType(argument)];
 		var result = session.declarations.types.resultType(method, substitutions),
 			keyed = EnumConformanceMethods.request(session, type, method.name, session.currentContext.name, span,
 				typeArguments);

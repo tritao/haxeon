@@ -297,8 +297,19 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		var recorder = reads();
 		if (recorder != null)
 			recorder.read(FactAspect.Unit, name);
-		if (output != programOutput)
+		if (output != programOutput) {
 			output.recordUse(name, bodyContexts.length < 2 ? null : anonymousUnit());
+			return;
+		}
+		// Code typed into the program's output (a helper) is the first user of a shared unit only a dropped unit used (a checked
+		// body's call): the unit is merged here.
+		var shared = mergedUnits.exists(name) ? null : sharedOutputs.get(name);
+		if (shared == null)
+			return;
+		mergedUnits.set(name, true);
+		shared.mergeInto(programOutput, sharedOutputs, mergedUnits, null);
+		for (uses in programOutput.takePendingStructures())
+			uses.registerStructures(this);
 	}
 
 	/** Where the reads of the units typed are recorded, or null where nothing records. */

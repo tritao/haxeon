@@ -150,6 +150,12 @@ enum ParameterOperation {
 	 */
 	EnumReflection(name:String);
 
+	/**
+	 * A type parameter's value compared to null, the operands in order: a test where the representation can be null, `false`
+	 * where it cannot (an `Int`), as comparing that type to null gives.
+	 */
+	NullComparison;
+
 	/** `sizeof`, `alignof`, `offsetof` or `typeInfo` of a type: its layout or descriptor. */
 	LayoutQuery(kind:compiler.syntax.Ast.NativeLayoutQueryKind, type:CompilerType, field:Null<String>);
 }

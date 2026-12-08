@@ -451,6 +451,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			abstractFunctions = typeAbstractFunctions(program.abstracts, selected, abstractUnits);
 		}
 		checkNativeBoundBodies(program, selected);
+		checkEnumMethods(program.enums, selected);
 		checkDefaults(defaults);
 		session.mergeUnits(classUnits.concat(functionUnits).concat(abstractUnits));
 		for (fn in moduleFunctions)
@@ -2116,6 +2117,28 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 						AstFunctions.withBody(method), key));
 			}
 	}
+
+	/**
+	 * Checks each enum method once, with its enum's type parameters and its own as themselves. Its code is typed for each
+	 * enum instance a call asks for (`EnumConformanceMethods`), so without this a method nothing calls was never typed, and
+	 * an error some instances hide (a `T` used as a `String`, fine in an `Opt<String>`) was never reported (ADR 0032).
+	 */
+	function checkEnumMethods(enums:Array<compiler.syntax.Ast.AstEnum>, selected:Null<Map<String, Bool>>):Void
+		for (index in typingOrder(enums.length)) {
+			var declaration = enums[index], owner = DeclarationId.of(declaration.name);
+			if (declaration.methods == null)
+				continue;
+			var self = TInstance(NominalKind.Enum, owner, [
+				for (parameter in declaration.typeParameters) TTypeParameter(owner, parameter)
+			]);
+			for (method in declaration.methods) {
+				var key = declaration.name + "." + method.name;
+				if (method.isExtern != true && (selected == null || selected.exists(key)))
+					checkBody(key, () -> bodyTyper.typeFunction(method, declaration.name, true,
+						BodyTyper.ownSubstitutions(declaration.name, declaration.typeParameters, key, method), key,
+						method.isStatic ? null : self));
+			}
+		}
 
 	/**
 	 * Types an unannotated function's body for its signature alone, in a unit the table drops: it is not the function's code, so it

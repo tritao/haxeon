@@ -347,9 +347,20 @@ class SemanticAssembly {
 			}
 			for (alias in ast.aliases)
 				typeAliases.push(ModuleCanonicalizer.canonicalAlias(alias, aliases, ast.packageName, name));
-			for (enumDecl in ast.enums)
-				enums.push(ModuleCanonicalizer.canonicalEnum(enumDecl, aliases, ast.packageName, name, entryModule,
-					locals));
+			for (enumDecl in ast.enums) {
+				var canonicalEnum = ModuleCanonicalizer.canonicalEnum(enumDecl, aliases, ast.packageName, name,
+					entryModule, locals);
+				enums.push(canonicalEnum);
+				// Its methods are typed, tracked and invalidated as an abstract's are: each is checked once
+				// (`ProgramTyper.checkEnumMethods`), and its code is typed per enum instance a call asks for.
+				if (canonicalEnum.methods != null)
+					for (method in canonicalEnum.methods) {
+						var qualified = canonicalEnum.name + "." + method.name;
+						functions.push(AstFunctions.withName(method, qualified));
+						owners.set(qualified, name);
+						LambdaCollector.collect(method.body.statements, qualified, name, generatedByModule);
+					}
+			}
 			for (abstractDecl in ast.abstracts) {
 				var canonicalAbstract = ModuleCanonicalizer.canonicalAbstract(abstractDecl, aliases, ast.packageName,
 					name, entryModule, locals);
