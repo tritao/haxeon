@@ -2542,9 +2542,9 @@ class HlLower {
 			anchors = scratch.locatedRunAnchors,
 			starts = scratch.locatedRunStarts,
 			index = locations.length - 1;
-		ends.resize(0);
-		anchors.resize(0);
-		starts.resize(0);
+		ends.truncate(0);
+		anchors.truncate(0);
+		starts.truncate(0);
 		while (index >= 0) {
 			var location = locations[index], end = index;
 			while (index > 0 && locations[index - 1] == location)
