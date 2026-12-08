@@ -2014,8 +2014,9 @@ class LspProtocolMain {
 
 	/** Loose unconfigured workspaces build their implicit SDK configuration purely in memory without touching TEMP. */
 	static function inMemoryImplicitSdkConfiguration():Void {
-		var base = haxe.io.Path.normalize(sys.FileSystem.fullPath("out")) + "/lsp-implicit-sdk-"
-			+ Std.random(0x7fffffff);
+		var tempRoot = Sys.getEnv("TEMP") ?? Sys.getEnv("TMP") ?? Sys.getEnv("TMPDIR") ?? "/tmp",
+			base = haxe.io.Path.normalize(sys.FileSystem.fullPath(tempRoot)) + "/lsp-implicit-sdk-"
+				+ Std.random(0x7fffffff);
 		try {
 			sys.FileSystem.createDirectory(base + "/loose");
 			sys.FileSystem.createDirectory(base + "/sdk/packages/demo/src/demo");

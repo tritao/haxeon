@@ -703,8 +703,10 @@ class TextEditorLayout implements Disposable {
 			var trailingRowIndex = -1;
 			if (localLimit > localLength && rows.length > 0) {
 				var sentinel = rows[rows.length - 1];
-				trailingRowIndex = rows.length >= 2 && sentinel.top < rows[rows.length - 2].bottom - 0.01
-					? rows.length - 2 : rows.length - 1;
+				var endsWithCr = record.end > record.start && offsets.sliceCodepoints(record.end - 1, record.end) == "\r";
+				var attachToPrevious = rows.length >= 2 && (sentinel.top < rows[rows.length - 2].bottom - 0.01
+					|| (endsWithCr && sentinel.start == localLength && sentinel.end == localLength));
+				trailingRowIndex = attachToPrevious ? rows.length - 2 : rows.length - 1;
 			}
 			for (rowIndex in 0...rows.length) {
 				var row = rows[rowIndex];

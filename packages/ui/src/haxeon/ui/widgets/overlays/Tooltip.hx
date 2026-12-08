@@ -364,8 +364,9 @@ class TooltipHoverDelay implements DelayedAnimation implements Disposable {
 		if (!pending || disposed)
 			return false;
 		remaining -= deltaSeconds;
-		if (remaining > 0)
+		if (remaining > 1e-6)
 			return true;
+		remaining = 0;
 		pending = false;
 		changed(true);
 		return false;
@@ -452,7 +453,8 @@ class TooltipHoverGroup implements Animation implements Disposable {
 
 	public function advance(deltaSeconds:Float):Bool {
 		remaining -= deltaSeconds;
-		if (remaining > 0) return true;
+		if (remaining > 1e-6) return true;
+		remaining = 0;
 		show(hovered);
 		return false;
 	}

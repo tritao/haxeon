@@ -501,6 +501,8 @@ class ProjectWorkspace {
 				return files;
 			}
 			var parent = Path.directory(directory);
+			if (parent.length == 2 && parent.charCodeAt(1) == ":".code)
+				parent += "/";
 			if (parent == directory)
 				break;
 			directory = parent;
@@ -894,6 +896,8 @@ private class LinkSpelling {
 					ancestors.push({spelled: directory, resolved: resolved});
 			}
 			var parent = Path.directory(directory);
+			if (parent.length == 2 && parent.charCodeAt(1) == ":".code)
+				parent += "/";
 			if (parent == directory)
 				break;
 			directory = parent;
