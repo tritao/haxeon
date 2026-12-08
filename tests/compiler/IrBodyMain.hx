@@ -628,9 +628,15 @@ class IrBodyMain {
 	 * it; neither form is read as the other.
 	 */
 	static function sharedTable(functions:Array<IrFunction>):Void {
-		var table = IrIdentityWriter.shared();
-		var written = [for (fn in functions) IrBodyCodec.encodeShared(fn.encodedBody(), table)];
-		var identities = IrIdentityReader.of(table.toBytes());
+		var table = IrIdentityWriter.shared(),
+			output = @:privateAccess new compiler.query.QueryStore.QueryStoreWriter();
+		for (fn in functions)
+			IrBodyCodec.writeShared(fn.encodedBody(), table, output);
+		var input =
+			@:privateAccess compiler.query.QueryStore.QueryStoreReader.open(@:privateAccess output.finish([]).bytes());
+		if (input == null)
+			throw "a store of shared bodies does not open";
+		var written = [for (_ in functions) input.bytes()], identities = IrIdentityReader.of(table.toBytes());
 		for (index in 0...functions.length) {
 			var difference = IrFunctionStateEquality.difference(functions[index],
 				IrFunction.ofBody(IrBodyCodec.decodeShared(written[index], identities)));

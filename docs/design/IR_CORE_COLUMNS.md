@@ -192,7 +192,7 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
    auxiliary fields, the pools the auxiliary fields index, a position index per row, and debug bindings. No process id is
    written: types, symbols, anchors, texts and positions (nine integers each) are indices into identity tables
    (`IrIdentityWriter`), which reading maps to this process's ids, each entry once and when first named. A body that
-   stands alone holds its tables; the bodies of a store file share one, written beside them (`encodeShared`).
+   stands alone holds its tables; the bodies of a store file share one, written beside them (`writeShared`).
    Which auxiliary fields name what is declared once, per opcode (`IrOpcode.aux`), for copying, writing and reading
    alike. A code fingerprint is the same layout without names, positions, bindings or lambda ordinals, hashed and never
    read back. Reading builds a new body for now; reading in place waits for bodies that can be backed by bytes

@@ -265,7 +265,7 @@ before it, which is what lets a restarted process find the stored IR.
 **What the database holds after a build** (self-compile with a kept session, origin 1bd81fa2f): IR generation 15,441
 functions; the per-function stage kinds about 15,000 memos each, but a stage returns an unchanged function as the same object,
 so all kinds together hold 21,367 distinct function objects: 1.39 M rows, 69 MB of bodies with one shared identity table of
-18 MB (`IrBodyCodec.encodeShared`). Other values: stage facts (31,089, interned print ids), static references (14,640), the
+18 MB (`IrBodyCodec.writeShared`). Other values: stage facts (31,089, interned print ids), static references (14,640), the
 ABI tables (15,657 and 3,628), shared calls (15,657), inliner forms and callees (15,657 each), helpers and derived bodies
 (1,076 functions). Walks, contribution summaries and steps keep their state outside the kinds' values. The frontend's kinds
 (`ir-objects`, `declaration-keys`, `module-names`, `program-names`, `owner-specializations`, `initializer-inputs`) hold typed
@@ -820,6 +820,13 @@ the mid-build case of `StoreUnreadable` waits for L3 and L4's lazy reads.
   store's identity in Haxe cost 40 ms. The self-compile server's live data is 876 MB, 2.8% above the baseline, within
   its tolerance. No baseline was raised: with the store off, this machine counts about 3% above the shared baselines,
   and CI counted main 2% below them.
+
+**Toward L3: the write.** A segment is written to its file piece by piece: the writer keeps its body in chunks that it
+never copies into one buffer, and the checksum is taken over the pieces. An IR body is counted, laid out and written in one
+pass where the writer keeps it, with no column per section and no buffer of its own; the segment's identity table follows
+its bodies, whose writing fills it (format 6). The same writing gives a body standing alone (`IrBodyCodec.encode`, which
+the IR digest reads), the same bytes as before. The self-compile's cold save went from 5.8-7.1 s and 1831 MB allocated to
+3.75 s and 723 MB. L3's read side, a body read as a copy and a pass instead of rebuilt row by row, is not done.
 
 #### Slices
 

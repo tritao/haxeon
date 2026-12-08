@@ -61,13 +61,13 @@ class QueryValueCodec<V> {
 /**
  * Writes a store: Ints, floats, names and keys into the body, every name and key once into the file's name table. The file is
  * the magic, the version, the checksum of what follows it (`SegmentChecksum`), the header's Ints, the name table, then what the
- * kinds wrote, each kind in a section of its own. The body is kept in chunks, each filled to its end, which the segment writes
- * one after the other (`QueryStoreSegment`): a store written whole is the size of the database, and is neither grown by copies
- * nor copied again into one buffer.
+ * kinds wrote, each kind in a section of its own. The body is kept in chunks, which the segment writes one after the other
+ * (`QueryStoreSegment`): a store written whole is the size of the database, and is neither grown by copies nor copied again into
+ * one buffer.
  */
 class QueryStoreWriter {
 	public static inline final MAGIC = 0x53514851; // "QHQS", little-endian
-	public static inline final VERSION = 5;
+	public static inline final VERSION = 6;
 
 	static inline final FIRST_CHUNK = 1 << 16;
 	static inline final LARGEST_CHUNK = 1 << 22;
@@ -78,10 +78,14 @@ class QueryStoreWriter {
 	/** How much of `body` is written. */
 	var length = 0;
 
-	/** The chunks before `body`, each written to its end, and where each starts in the body. */
+	/** The chunks before `body`, how much of each is written, and where each starts in the body. */
 	final chunks:Array<Bytes> = [];
 
+	final chunkLengths:Array<Int> = [];
 	final chunkStarts:Array<Int> = [];
+
+	/** The size of the next chunk. */
+	var chunkSize = FIRST_CHUNK;
 
 	/** How many bytes the chunks before `body` hold. */
 	var flushed = 0;
@@ -94,7 +98,7 @@ class QueryStoreWriter {
 
 	@:allow(compiler.query)
 	function new(keepsBytes = true)
-		body = keepsBytes ? Bytes.alloc(FIRST_CHUNK) : null;
+		body = keepsBytes ? nextChunkOf(FIRST_CHUNK) : null;
 
 	/** A writer that keeps nothing of what is written but its digest (`takeDigest`), to tell whether two writes write the same. */
 	public static function digesting():QueryStoreWriter {
@@ -132,7 +136,7 @@ class QueryStoreWriter {
 		var held = body;
 		if (held != null) {
 			if (length == held.length)
-				held = nextChunk(held);
+				held = startChunk(0);
 			held.setInt32(length, value);
 			length += 4;
 		}
@@ -205,7 +209,7 @@ class QueryStoreWriter {
 			if (held == null)
 				return;
 			if (length == held.length)
-				held = nextChunk(held);
+				held = startChunk(0);
 			var piece = padded - from < held.length - length ? padded - from : held.length - length,
 				copied = value.length - from < piece ? value.length - from : piece;
 			if (copied > 0)
@@ -215,6 +219,31 @@ class QueryStoreWriter {
 			length += piece;
 			from += piece;
 		}
+	}
+
+	/**
+	 * Bytes a table lays out itself, as `bytes` writes them: their length, then `length` bytes, a multiple of four, which `write`
+	 * puts in the buffer it is given from the position it is given, every byte of them. They are laid out where they are kept, not
+	 * copied there.
+	 */
+	public function laidOut(length:Int, write:(Bytes, Int) -> Void):Void {
+		if (length < 0 || length & 3 != 0)
+			throw new InternalError("bytes laid out in a query store are not whole Ints");
+		var held = body;
+		if (held == null || running != null) {
+			var apart = Bytes.alloc(length);
+			write(apart, 0);
+			bytes(apart);
+			return;
+		}
+		raw(length);
+		held = body;
+		if (held == null)
+			return;
+		if (held.length - this.length < length)
+			held = startChunk(length);
+		write(held, this.length);
+		this.length += length;
 	}
 
 	/**
@@ -247,7 +276,8 @@ class QueryStoreWriter {
 		var held = body;
 		if (held == null)
 			throw new InternalError("a query store segment finished from a writer that only digests");
-		return new QueryStoreSegment(header, names, chunks.concat([held.sub(0, length)]), flushed + length);
+		return new QueryStoreSegment(header, names, chunks.concat([held]), chunkLengths.concat([length]),
+			flushed + length);
 	}
 
 	function nameId(value:String):Int {
@@ -260,15 +290,27 @@ class QueryStoreWriter {
 		return id;
 	}
 
-	/** Puts `full` with the chunks before and starts the next, larger up to a limit; returns it. */
-	function nextChunk(full:Bytes):Bytes {
-		chunks.push(full);
+	/** Puts the chunk being written with those before and starts the next, of at least `room` bytes; returns it. */
+	function startChunk(room:Int):Bytes {
+		var held = body;
+		if (held == null)
+			throw new InternalError("a chunk started by a query store writer that only digests");
+		chunks.push(held);
+		chunkLengths.push(length);
 		chunkStarts.push(flushed);
-		flushed += full.length;
-		var next = Bytes.alloc(full.length < LARGEST_CHUNK ? full.length * 2 : full.length);
+		flushed += length;
+		var next = nextChunkOf(room);
 		body = next;
 		length = 0;
 		return next;
+	}
+
+	/** A new chunk of at least `room` bytes, each larger than the one before up to a limit. */
+	function nextChunkOf(room:Int):Bytes {
+		var size = chunkSize;
+		if (chunkSize < LARGEST_CHUNK)
+			chunkSize *= 2;
+		return Bytes.alloc(room > size ? room : size);
 	}
 }
 
@@ -281,11 +323,14 @@ class QueryStoreSegment {
 	final head:Bytes;
 	final pieces:Array<Bytes>;
 
+	/** How much of each piece the segment holds. */
+	final pieceLengths:Array<Int>;
+
 	/** The segment's size in bytes. */
 	public final length:Int;
 
 	@:allow(compiler.query)
-	function new(header:Array<Int>, names:Array<String>, pieces:Array<Bytes>, bodyLength:Int) {
+	function new(header:Array<Int>, names:Array<String>, pieces:Array<Bytes>, pieceLengths:Array<Int>, bodyLength:Int) {
 		var encoded = [for (name in names) Bytes.ofString(name)],
 			size = 4 * (7 + header.length + encoded.length);
 		for (name in encoded)
@@ -311,30 +356,31 @@ class QueryStoreSegment {
 		put(bodyLength);
 		var sum = new SegmentChecksum();
 		sum.add(head, SegmentChecksum.START, head.length - SegmentChecksum.START);
-		for (piece in pieces)
-			sum.add(piece, 0, piece.length);
+		for (index in 0...pieces.length)
+			sum.add(pieces[index], 0, pieceLengths[index]);
 		var lanes = sum.finish();
 		head.setInt32(8, lanes.first);
 		head.setInt32(12, lanes.second);
 		this.head = head;
 		this.pieces = pieces;
+		this.pieceLengths = pieceLengths;
 		length = head.length + bodyLength;
 	}
 
 	/** Writes the segment to `output`. */
 	public function writeTo(output:haxe.io.Output):Void {
 		output.writeFullBytes(head, 0, head.length);
-		for (piece in pieces)
-			output.writeFullBytes(piece, 0, piece.length);
+		for (index in 0...pieces.length)
+			output.writeFullBytes(pieces[index], 0, pieceLengths[index]);
 	}
 
 	/** The segment in one buffer. */
 	public function bytes():Bytes {
 		var result = Bytes.alloc(length), at = head.length;
 		result.blit(0, head, 0, head.length);
-		for (piece in pieces) {
-			result.blit(at, piece, 0, piece.length);
-			at += piece.length;
+		for (index in 0...pieces.length) {
+			result.blit(at, pieces[index], 0, pieceLengths[index]);
+			at += pieceLengths[index];
 		}
 		return result;
 	}

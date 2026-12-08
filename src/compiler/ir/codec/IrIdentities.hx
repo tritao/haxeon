@@ -11,7 +11,7 @@ import haxe.io.BytesOutput;
 /**
  * The identities IR bodies name, written as tables that rows index (ADR 0025, 3): strings by their text, types by their
  * structure, symbols and source anchors by their names, positions by their fields. No id of this process is written. A body
- * that stands alone holds its own tables (`IrBodyCodec.encode`); the bodies of one file share one (`IrBodyCodec.encodeShared`,
+ * that stands alone holds its own tables (`IrBodyCodec.encode`); the bodies of one file share one (`IrBodyCodec.writeShared`,
  * then `toBytes` for the table), so each identity is written once per file and read back once.
  */
 @:nullSafety(Strict)
@@ -45,20 +45,42 @@ class IrIdentityWriter {
 		positionIndices = new IdIndices(dense);
 	}
 
-	/** The table alone, for the bodies written with it (`IrIdentityReader.of`). */
+	/** The table alone, for the bodies written with it (`IrIdentityReader.of`). Ends the table. */
 	public function toBytes():Bytes {
-		var sections = [for (_ in 0...IrBodyCodec.SECTIONS)[]];
-		fill(sections);
-		return IrBodyCodec.layOut(IrBodyCodec.IDENTITIES, sections, stringBytes.getBytes(), typeBytes.getBytes(), []);
+		var lengths = [for (_ in 0...IrBodyCodec.SECTIONS) 0], offsets = lengths.copy();
+		measure(lengths);
+		var result = Bytes.alloc(IrBodyCodec.place(lengths, offsets));
+		IrBodyCodec.writeHead(result, 0, IrBodyCodec.IDENTITIES, lengths, offsets);
+		fill(result, 0, offsets);
+		return result;
 	}
 
-	/** Puts the tables in their sections of `sections`. */
-	function fill(sections:Array<Array<Int>>):Void {
-		sections[IrBodyCodec.STRING_ENDS] = stringEnds;
-		sections[IrBodyCodec.TYPE_ENDS] = typeEnds;
-		sections[IrBodyCodec.SYMBOLS] = symbols;
-		sections[IrBodyCodec.ANCHORS] = anchors;
-		sections[IrBodyCodec.POSITION_TABLE] = positions;
+	/** Puts the length of each table in its section of `lengths`. */
+	function measure(lengths:Array<Int>):Void {
+		lengths[IrBodyCodec.STRING_ENDS] = stringEnds.length;
+		lengths[IrBodyCodec.STRING_BYTES] = stringBytes.length;
+		lengths[IrBodyCodec.TYPE_ENDS] = typeEnds.length;
+		lengths[IrBodyCodec.TYPE_BYTES] = typeBytes.length;
+		lengths[IrBodyCodec.SYMBOLS] = symbols.length;
+		lengths[IrBodyCodec.ANCHORS] = anchors.length;
+		lengths[IrBodyCodec.POSITION_TABLE] = positions.length;
+	}
+
+	/** Writes the tables into `bytes` from `base`, each at its section's offset (`measure`, `IrBodyCodec.place`). Ends the table. */
+	function fill(bytes:Bytes, base:Int, offsets:Array<Int>):Void {
+		inline function column(section:Int, values:Array<Int>):Void {
+			var at = base + offsets[section];
+			for (index in 0...values.length)
+				bytes.setInt32(at + index * 4, values[index]);
+		}
+		column(IrBodyCodec.STRING_ENDS, stringEnds);
+		column(IrBodyCodec.TYPE_ENDS, typeEnds);
+		column(IrBodyCodec.SYMBOLS, symbols);
+		column(IrBodyCodec.ANCHORS, anchors);
+		column(IrBodyCodec.POSITION_TABLE, positions);
+		var texts = stringBytes.getBytes(), types = typeBytes.getBytes();
+		bytes.blit(base + offsets[IrBodyCodec.STRING_BYTES], texts, 0, texts.length);
+		bytes.blit(base + offsets[IrBodyCodec.TYPE_BYTES], types, 0, types.length);
 	}
 
 	/** The index of `text` among the strings, with lambda ordinals left out in a fingerprint. */

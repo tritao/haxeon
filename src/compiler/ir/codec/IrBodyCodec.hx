@@ -24,7 +24,7 @@ import haxe.io.Bytes;
  * No id of this process is written. What a row holds by id (a type, a symbol, a source anchor, a position) is an index into
  * identity tables (`IrIdentityWriter`), which hold the types, texts and fields themselves; reading gives each index this
  * process's id. A body that stands alone holds its tables in its identity sections; the bodies of one file share one table
- * written beside them (`encodeShared`), so each identity is written and resolved once per file (ADR 0025, 3).
+ * written beside them (`writeShared`), so each identity is written and resolved once per file (ADR 0025, 3).
  *
  * `fingerprint` writes what the function does and nothing of where it came from: no name, value names, positions or debug
  * bindings, and lambda ordinals left out of every name (`IrTypeCodec.withoutOrdinals`). Its bytes are hashed, never read back.
@@ -80,11 +80,17 @@ class IrBodyCodec {
 
 	/** The bytes of `fn`'s body, everything it holds. */
 	public static function encode(fn:IrFunction):Bytes
-		return new IrBodyCodec(new IrIdentityWriter(false, false), false).write(fn.encodedBody());
+		return new IrBodyCodec(new IrIdentityWriter(false, false), false).alone(fn.encodedBody());
 
-	/** The bytes of `body`, naming identities by their indices in `identities`, which is written once for every such body. */
-	public static function encodeShared(body:IrBody, identities:IrIdentityWriter):Bytes
-		return new IrBodyCodec(identities, true).write(body);
+	/**
+	 * Writes `body` to `output` as bytes (`QueryStoreWriter.bytes`), naming identities by their indices in `identities`, which is
+	 * written once for every such body. The body is laid out where `output` keeps it.
+	 */
+	public static function writeShared(body:IrBody, identities:IrIdentityWriter,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		var codec = new IrBodyCodec(identities, true);
+		output.laidOut(codec.measure(body), codec.fill);
+	}
 
 	/** The function these bytes (from `encode`) are, its body frozen. */
 	public static function decode(bytes:Bytes):IrFunction
@@ -94,12 +100,12 @@ class IrBodyCodec {
 	public static function decodeBody(bytes:Bytes):IrBody
 		return new IrBodyReader(bytes, null).read();
 
-	/** The frozen body these bytes (from `encodeShared`) are, naming identities in `identities` (`IrIdentityReader.of`). */
+	/** The frozen body these bytes (from `writeShared`) are, naming identities in `identities` (`IrIdentityReader.of`). */
 	public static function decodeShared(bytes:Bytes, identities:IrIdentityReader):IrBody
 		return new IrBodyReader(bytes, identities).read();
 
 	/**
-	 * The function these bytes (from `encodeShared`) are, made from what the body's header holds (its name, signature and kind)
+	 * The function these bytes (from `writeShared`) are, made from what the body's header holds (its name, signature and kind)
 	 * without decoding the body: `decode` gives the body at the first read of it (`IrFunction.ofStored`).
 	 */
 	public static function decodeSharedFunction(bytes:Bytes, identities:IrIdentityReader,
@@ -115,7 +121,7 @@ class IrBodyCodec {
 	public static function codeFingerprint(fn:IrFunction):String
 		return haxe.crypto.Base64
 			.encode(portable.ContentDigest.make(new IrBodyCodec(new IrIdentityWriter(true, false), false)
-			.write(fn.encodedBody())));
+			.alone(fn.encodedBody())));
 
 	final fingerprint:Bool;
 	final identities:IrIdentityWriter;
@@ -123,8 +129,31 @@ class IrBodyCodec {
 	/** Whether `identities` is a file's table, written apart, rather than this body's own. */
 	final shared:Bool;
 
-	final sections:Array<Array<Int>> = [for (_ in 0...SECTIONS)[]];
-	final floats:Array<Float> = [];
+	/** The body `measure` measured, which `fill` writes. */
+	var body:Null<IrBody> = null;
+
+	/** Each section's entries, and where it starts (`place`). */
+	final lengths:Array<Int> = [for (_ in 0...SECTIONS) 0];
+
+	final offsets:Array<Int> = [for (_ in 0...SECTIONS) 0];
+
+	/** Whether each value is written: those the linked rows, the arguments and the bindings name. */
+	var named:Array<Bool> = [];
+
+	/** The `META` and `KIND` sections, made by `measure`: they name identities first, as the order of the tables requires. */
+	final meta:Array<Int> = [];
+
+	final kind:Array<Int> = [];
+
+	/** While `fill` writes: its bytes, where the pools start in them, and how many entries each pool has. */
+	var target:Bytes = haxe.io.Bytes.alloc(0);
+
+	var intsAt = 0;
+	var floatsAt = 0;
+	var stringsAt = 0;
+	var ints = 0;
+	var floats = 0;
+	var strings = 0;
 
 	function new(identities:IrIdentityWriter, shared:Bool) {
 		this.identities = identities;
@@ -132,117 +161,199 @@ class IrBodyCodec {
 		fingerprint = identities.fingerprint;
 	}
 
-	function write(body:IrBody):Bytes {
-		// The rows in block order, and the values they, the arguments and the bindings name: the rest is not written.
-		var rows:Array<Int> = [], named:Array<Bool> = [for (_ in 0...body.valueLimit()) false];
+	/**
+	 * Counts what `body` writes and lays its sections out, the identity sections empty; gives the size. Only the rows in block order
+	 * are written, and only the values they, the arguments and the bindings name.
+	 */
+	function measure(body:IrBody):Int {
+		this.body = body;
+		var named = [for (_ in 0...body.valueLimit()) false];
+		this.named = named;
 		for (index in 0...body.argumentCount())
 			named[body.argument(index)] = true;
-		var blockIds = sections[BLOCK_IDS], blockRows = sections[BLOCK_ROWS];
+		var rows = 0, operands = 0, ints = 0, floats = 0, strings = 0;
 		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block), count = 0;
+			var row = body.firstRow(block);
 			while (row >= 0) {
-				rows.push(row);
-				count++;
+				rows++;
 				var output = body.output(row);
 				if (output.exists())
 					named[output] = true;
-				for (operand in 0...body.operandCount(row))
+				var count = body.operandCount(row);
+				operands += count;
+				for (operand in 0...count)
 					named[body.operand(row, operand)] = true;
+				switch body.opcode(row).aux() {
+					case FloatIndex: floats++;
+					case StringIndex: strings++;
+					case IntRun, SymbolRun: ints += body.runLength(row);
+					case Plain, TypeId, SymbolId, SymbolFlag:
+				}
 				row = body.nextRow(row);
 			}
-			blockIds.push(body.blockId(block));
-			blockRows.push(count);
 		}
 		if (!fingerprint)
 			for (index in 0...body.bindingCount())
 				named[body.bindingValue(index)] = true;
 
-		var meta = sections[META];
 		meta.push(fingerprint ? -1 : string(body.name));
 		meta.push(type(body.result));
 		meta.push(body.inlineHint ? 1 : 0);
 		meta.push(body.retention);
-		writeKind(sections[KIND], body.kind);
+		writeKind(kind, body.kind);
 
-		var valueTypes = sections[VALUE_TYPES], valueNames = sections[VALUE_NAMES];
+		lengths[META] = meta.length;
+		lengths[KIND] = kind.length;
+		lengths[VALUE_TYPES] = named.length;
+		lengths[VALUE_NAMES] = fingerprint ? 0 : named.length;
+		lengths[ARGUMENTS] = body.argumentCount();
+		lengths[BLOCK_IDS] = lengths[BLOCK_ROWS] = body.blockCount();
+		lengths[OPCODES] = lengths[OUTPUTS] = lengths[OPERAND_ENDS] = lengths[AUXES] = rows;
+		lengths[OPERANDS] = operands;
+		lengths[INTS] = ints;
+		lengths[FLOATS] = floats;
+		lengths[STRINGS] = strings;
+		lengths[POSITIONS] = fingerprint ? 0 : rows;
+		lengths[BINDINGS] = fingerprint ? 0 : body.bindingCount() * BINDING_STRIDE;
+		return place(lengths, offsets);
+	}
+
+	/** Writes the body `measure` measured into `bytes` from `base`, as `measure` laid it out (`QueryStoreWriter.laidOut`). */
+	function fill(bytes:Bytes, base:Int):Void {
+		var body = this.body;
+		if (body == null)
+			throw new InternalError("an IR body written before it was measured");
+		var named = this.named;
+		writeHead(bytes, base, shared ? SHARED : fingerprint ? FINGERPRINT : IDENTIFIED, lengths, offsets);
+		var at = base + offsets[META];
+		for (value in meta) {
+			bytes.setInt32(at, value);
+			at += 4;
+		}
+		at = base + offsets[KIND];
+		for (value in kind) {
+			bytes.setInt32(at, value);
+			at += 4;
+		}
+
+		var types = base + offsets[VALUE_TYPES], names = base + offsets[VALUE_NAMES];
 		for (id in 0...named.length) {
 			if (!named[id]) {
-				valueTypes.push(-1);
+				bytes.setInt32(types + id * 4, -1);
 				if (!fingerprint)
-					valueNames.push(-1);
+					bytes.setInt32(names + id * 4, -1);
 				continue;
 			}
 			var value = IrValueId.of(id), typeId = body.valueTypeId(value);
 			if (typeId < 0)
 				throw new InternalError('IR body ${body.name} names value $id, which has no type');
-			valueTypes.push(type(typeId));
+			bytes.setInt32(types + id * 4, type(typeId));
 			if (!fingerprint)
-				valueNames.push(string(body.valueName(value)));
+				bytes.setInt32(names + id * 4, string(body.valueName(value)));
 		}
+		at = base + offsets[ARGUMENTS];
 		for (index in 0...body.argumentCount())
-			sections[ARGUMENTS].push(body.argument(index));
+			bytes.setInt32(at + index * 4, body.argument(index));
 
-		var opcodes = sections[OPCODES],
-			outputs = sections[OUTPUTS],
-			operandEnds = sections[OPERAND_ENDS],
-			operands = sections[OPERANDS],
-			auxes = sections[AUXES];
-		for (row in rows) {
-			opcodes.push(body.opcode(row));
-			outputs.push(body.output(row));
-			for (operand in 0...body.operandCount(row))
-				operands.push(body.operand(row, operand));
-			operandEnds.push(operands.length);
-			auxes.push(aux(body, row));
+		var blockIds = base + offsets[BLOCK_IDS],
+			blockRows = base + offsets[BLOCK_ROWS],
+			opcodes = base + offsets[OPCODES],
+			outputs = base + offsets[OUTPUTS],
+			operandEnds = base + offsets[OPERAND_ENDS],
+			operands = base + offsets[OPERANDS],
+			auxes = base + offsets[AUXES];
+		target = bytes;
+		intsAt = base + offsets[INTS];
+		floatsAt = base + offsets[FLOATS];
+		stringsAt = base + offsets[STRINGS];
+		ints = floats = strings = 0;
+		var written = 0, operandCount = 0;
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block), first = written;
+			while (row >= 0) {
+				var at = written * 4;
+				bytes.setInt32(opcodes + at, body.opcode(row));
+				bytes.setInt32(outputs + at, body.output(row));
+				for (operand in 0...body.operandCount(row))
+					bytes.setInt32(operands + 4 * operandCount++, body.operand(row, operand));
+				bytes.setInt32(operandEnds + at, operandCount);
+				bytes.setInt32(auxes + at, aux(body, row));
+				written++;
+				row = body.nextRow(row);
+			}
+			bytes.setInt32(blockIds + block * 4, body.blockId(block));
+			bytes.setInt32(blockRows + block * 4, written - first);
 		}
 		if (!fingerprint) {
-			var positions = sections[POSITIONS];
-			for (row in rows)
-				positions.push(identities.position(body.position(row)));
-			var bindings = sections[BINDINGS];
+			var positions = base + offsets[POSITIONS], written = 0;
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					bytes.setInt32(positions + 4 * written++, identities.position(body.position(row)));
+					row = body.nextRow(row);
+				}
+			}
+			at = base + offsets[BINDINGS];
 			for (index in 0...body.bindingCount()) {
-				bindings.push(string(body.bindingIdentity(index)));
-				bindings.push(string(body.bindingName(index)));
-				bindings.push(body.bindingValue(index));
-				bindings.push(anchor(body.bindingAnchor(index)));
-				bindings.push(body.bindingScopeStart(index));
-				bindings.push(body.bindingScopeEnd(index));
+				bytes.setInt32(at, string(body.bindingIdentity(index)));
+				bytes.setInt32(at + 4, string(body.bindingName(index)));
+				bytes.setInt32(at + 8, body.bindingValue(index));
+				bytes.setInt32(at + 12, anchor(body.bindingAnchor(index)));
+				bytes.setInt32(at + 16, body.bindingScopeStart(index));
+				bytes.setInt32(at + 20, body.bindingScopeEnd(index));
+				at += 24;
 			}
 		}
-		if (shared)
-			return layOut(SHARED, sections, haxe.io.Bytes.alloc(0), haxe.io.Bytes.alloc(0), floats);
-		identities.fill(sections);
-		return layOut(fingerprint ? FINGERPRINT : IDENTIFIED, sections, identities.stringBytes.getBytes(),
-			identities.typeBytes.getBytes(), floats);
 	}
 
-	/** Row `row`'s auxiliary field, its ids made indices into the identity sections and its pool entries copied. */
+	/**
+	 * The bytes of `body` with its identity tables: the body is written as if they were empty, then moved after them once its
+	 * writing filled them. The sections after the tables start on 8-byte boundaries wherever they begin, so the move is one copy.
+	 */
+	function alone(body:IrBody):Bytes {
+		var size = measure(body), written = haxe.io.Bytes.alloc(size);
+		fill(written, 0);
+		var from = offsets[VALUE_TYPES];
+		identities.measure(lengths);
+		var total = place(lengths, offsets), result = haxe.io.Bytes.alloc(total);
+		writeHead(result, 0, fingerprint ? FINGERPRINT : IDENTIFIED, lengths, offsets);
+		result.blit(offsets[META], written, offsets[META], from - offsets[META]);
+		identities.fill(result, 0, offsets);
+		result.blit(offsets[VALUE_TYPES], written, from, size - from);
+		return result;
+	}
+
+	/** Row `row`'s auxiliary field, its ids made indices into the identity sections and its pool entries written to the pools. */
 	function aux(body:IrBody, row:Int):Int {
-		var value = body.aux(row), ints = sections[INTS];
+		var value = body.aux(row);
 		return switch body.opcode(row).aux() {
 			case Plain: value;
 			case FloatIndex:
-				floats.push(body.float(row));
-				floats.length - 1;
+				target.setDouble(floatsAt + floats * 8, body.float(row));
+				floats++;
 			case StringIndex:
-				var constants = sections[STRINGS];
-				constants.push(string(body.string(row)));
-				constants.length - 1;
+				target.setInt32(stringsAt + strings * 4, string(body.string(row)));
+				strings++;
 			case TypeId: type(value);
 			case SymbolId: symbol(value);
 			case SymbolFlag: symbol(value >> 1) << 1 | (value & 1);
 			case IntRun:
-				var start = ints.length;
+				var start = ints;
 				for (index in 0...body.runLength(row))
-					ints.push(body.auxInt(row, index));
+					poolInt(body.auxInt(row, index));
 				start;
 			case SymbolRun:
-				var start = ints.length;
-				ints.push(symbol(body.auxInt(row, 0)));
+				var start = ints;
+				poolInt(symbol(body.auxInt(row, 0)));
 				for (index in 1...body.runLength(row))
-					ints.push(body.auxInt(row, index));
+					poolInt(body.auxInt(row, index));
 				start;
 		};
+	}
+
+	inline function poolInt(value:Int):Void {
+		target.setInt32(intsAt + ints * 4, value);
+		ints++;
 	}
 
 	function writeKind(out:Array<Int>, kind:IrFunctionKind):Void
@@ -349,49 +460,36 @@ class IrBodyCodec {
 		return identities.anchor(id);
 
 	/**
-	 * The header (`mode` among them), the section table (an offset and a length per section) and the sections, each on an 8-byte
-	 * boundary: `texts` and `typeData` the byte sections, `floats` the float one, `sections` the others.
+	 * Lays out sections of `lengths` entries: each starts where the one before ends, on an 8-byte boundary, after the header and
+	 * the section table. Puts where each starts in `offsets`, and gives the size.
 	 */
 	@:allow(compiler.ir.codec)
-	static function layOut(mode:Int, sections:Array<Array<Int>>, texts:Bytes, typeData:Bytes,
-			floats:Array<Float>):Bytes {
-		var lengths:Array<Int> = [], offsets:Array<Int> = [], offset = align((HEADER_WORDS + 2 * SECTIONS) * 4);
+	static function place(lengths:Array<Int>, offsets:Array<Int>):Int {
+		var offset = align((HEADER_WORDS + 2 * SECTIONS) * 4);
 		for (section in 0...SECTIONS) {
-			var length = switch section {
-				case STRING_BYTES: texts.length;
-				case TYPE_BYTES: typeData.length;
-				case FLOATS: floats.length;
-				default: sections[section].length;
-			};
-			lengths.push(length);
-			offsets.push(offset);
-			offset = align(offset + length * elementSize(section));
+			offsets[section] = offset;
+			offset = align(offset + lengths[section] * elementSize(section));
 		}
-		var result = haxe.io.Bytes.alloc(offset);
-		result.fill(0, offset, 0);
-		result.setInt32(0, MAGIC);
-		result.setInt32(4, VERSION);
-		result.setInt32(8, mode);
-		result.setInt32(12, SECTIONS);
+		return offset;
+	}
+
+	/**
+	 * Writes the header (`mode` among it) and the section table at `base`, and zeroes the bytes between each section's end and the
+	 * next boundary, so equal contents are equal bytes.
+	 */
+	@:allow(compiler.ir.codec)
+	static function writeHead(bytes:Bytes, base:Int, mode:Int, lengths:Array<Int>, offsets:Array<Int>):Void {
+		bytes.setInt32(base, MAGIC);
+		bytes.setInt32(base + 4, VERSION);
+		bytes.setInt32(base + 8, mode);
+		bytes.setInt32(base + 12, SECTIONS);
 		for (section in 0...SECTIONS) {
-			result.setInt32((HEADER_WORDS + 2 * section) * 4, offsets[section]);
-			result.setInt32((HEADER_WORDS + 2 * section + 1) * 4, lengths[section]);
-			var at = offsets[section];
-			switch section {
-				case STRING_BYTES:
-					result.blit(at, texts, 0, texts.length);
-				case TYPE_BYTES:
-					result.blit(at, typeData, 0, typeData.length);
-				case FLOATS:
-					for (index in 0...floats.length)
-						result.setDouble(at + index * 8, floats[index]);
-				default:
-					var column = sections[section];
-					for (index in 0...column.length)
-						result.setInt32(at + index * 4, column[index]);
-			}
+			bytes.setInt32(base + (HEADER_WORDS + 2 * section) * 4, offsets[section]);
+			bytes.setInt32(base + (HEADER_WORDS + 2 * section + 1) * 4, lengths[section]);
+			var end = offsets[section] + lengths[section] * elementSize(section), boundary = align(end);
+			if (boundary > end)
+				bytes.fill(base + end, boundary - end, 0);
 		}
-		return result;
 	}
 
 	/**

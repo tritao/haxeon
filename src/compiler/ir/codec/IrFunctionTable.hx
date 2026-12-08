@@ -13,7 +13,8 @@ import compiler.query.QueryStore.QueryStoreWriter;
  * a kind's codec writes a function as its number (`numberOf`) and reads it back by number (`loadedAt`). A function is its body
  * (`IrFunction.ofBody`), and the bodies are numbered too, each written once however many functions and inlined forms hold it
  * (`numberOfBody`): a load gives two functions that shared a body one body again, as a stage that compares bodies by identity
- * expects. A segment's bodies are encoded by `IrBodyCodec` with one identity table for all of them, and loaded frozen.
+ * expects. A segment's bodies are encoded by `IrBodyCodec` with one identity table for all of them, written after them, and loaded
+ * frozen.
  */
 class IrFunctionTable extends QueryObjectTable {
 	public static inline final NAME = "ir-functions";
@@ -163,16 +164,15 @@ class IrFunctionTable extends QueryObjectTable {
 
 	function save(output:QueryStoreWriter):Void {
 		// The functions' bodies are numbered first: a function is written as the number of its body.
-		var functionBodies = [for (fn in pending) numberOfBody(fn.encodedBody())],
-			identities = identities(),
-			bodies = [for (body in pendingBodies) IrBodyCodec.encodeShared(body, identities)];
+		// The identities follow the bodies, whose writing names them.
+		var functionBodies = [for (fn in pending) numberOfBody(fn.encodedBody())], identities = identities();
 		output.int(nextBody - pendingBodies.length);
 		output.int(pendingBodies.length);
 		output.int(next - pending.length);
 		output.int(pending.length);
+		for (body in pendingBodies)
+			IrBodyCodec.writeShared(body, identities, output);
 		output.bytes(identities.toBytes());
-		for (body in bodies)
-			output.bytes(body);
 		for (number in functionBodies)
 			output.int(number);
 		var mapped = [for (version in versions) if (byVersion.exists(version)) version];
@@ -191,10 +191,10 @@ class IrFunctionTable extends QueryObjectTable {
 		var firstBody = input.int(), bodyCount = input.int(), first = input.int(), count = input.int();
 		if (firstBody != loadedBodies.length || first != loaded.length || bodyCount < 0 || count < 0)
 			throw new InternalError("the functions of a query store segment do not follow the segment before");
-		var identities = IrIdentityReader.of(input.bytes());
+		var bodies = [for (_ in 0...bodyCount) input.bytes()], identities = IrIdentityReader.of(input.bytes());
 		reading = identities;
-		for (_ in 0...bodyCount)
-			loadedBodies.push(new IrStoredBody(this, loadedBodies.length, input.bytes(), identities));
+		for (bytes in bodies)
+			loadedBodies.push(new IrStoredBody(this, loadedBodies.length, bytes, identities));
 		storedBodies += bodyCount;
 		nextBody = loadedBodies.length;
 		for (_ in 0...count) {
