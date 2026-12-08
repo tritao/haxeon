@@ -149,6 +149,8 @@ internal class HostedUiApp implements App {
 		if (assets != null && assets.length > 0) {
 			ui.transition(UiHostLifecycle.LoadingResources);
 			remaining = assets.length;
+			// The loads finish in any order and each keeps its bytes at its own index.
+			loaded.resize(assets.length);
 			for (i in 0...assets.length)
 				loadFont(runtime, assets, i);
 		}
