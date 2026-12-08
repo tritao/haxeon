@@ -232,7 +232,8 @@ class CompilerSession {
 				report) : request.live ? resumeLiveModule(request, identity, interfaces, projections, report) : null;
 			var store = request.queryStore;
 			var stored = resumed == null
-				&& store != null ? new StoredQueries(storeIdentity(identity), QueryStoreFiles.read(store)) : null;
+				&& store != null ? new StoredQueries(storeIdentity(identity), QueryStoreFiles.read(store),
+				request.options.shiftStoreIds) : null;
 			var created = resumed == null ? new Compiler(request.stdlib, null, null, stored) : resumed;
 			compiler = created;
 			queryStore = created.storeLoaded ? store : null;

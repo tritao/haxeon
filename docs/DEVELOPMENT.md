@@ -83,6 +83,11 @@ compile left in the process, which `CompilerStaticsMain` keeps out of compiler s
 `driver-isolated` suites run them. Program cases build in development mode unless `--release` is given, which makes their plain
 builds release builds (`driver-release`), the mode tools ship in.
 
+A restart from a query store (ADR 0025) is checked by `tests/integration/test-store-restart.sh` and
+`tests/integration/test-edit-replay.py --restart`. Their restarts pass `--shift-store-ids`, which numbers every identity table
+(symbols, types, anchors, positions, declaration ids, facts, modules) otherwise than the process that wrote the store. A fresh
+process otherwise numbers them as the writer did, which hides an id one process gave that the store holds.
+
 ### Performance guard
 
 The `perf-guard` suite (`scripts/perf-guard.py`) builds the compiler from the checkout in release mode and measures that build

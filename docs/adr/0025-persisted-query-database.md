@@ -764,6 +764,22 @@ On the self-compile, the restarted no-op takes 2.0 s and 0.66 GB, against 11.1 s
 modules. The answer takes 0.78 s, most of it reading the newest segment (here the whole store) for one section; the VM's start
 takes the rest.
 
+**L2 as landed: the shifted load only.** Measured on a compiling self-compile restart, the load translates ids lazily, once
+per entry a body names (`IrIdentityReader`): 93k strings, 21k symbols, 14k anchors and 4.7k types, 77 ms in all against a 9 s
+restart. Seeding would save under 1.5%, at the cost of a prefix check on every process-wide table and a second write path,
+so it is not built. The load's cost is elsewhere: the IR function table decodes every header eagerly and copies every body's
+bytes (340 ms, 234 MB), and the lowered-code, inliner and fact-name memos take most of the rest. That is L3's and L4's.
+
+The shifted load is built, as the exit asked. `--shift-store-ids` (`CompileOptions.shiftStoreIds`, left out of the session's
+key) takes ids in every identity table before a load:
+
+- the process-wide ones: symbols, types, anchors, positions, declaration ids;
+- the database's: facts, modules.
+
+Each table then numbers its entries otherwise than the writer did. A fresh process otherwise numbers them as the writer did,
+which hides an id one process gave that the store holds. The gate's restarts use it permanently: `test-store-restart.sh`,
+`test-edit-replay.py --restart` and `StoredModulesRestartMain`. All three pass with it; no leaked id was found.
+
 #### Slices
 
 | # | Slice | Exit |

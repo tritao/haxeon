@@ -389,8 +389,11 @@ class Compiler {
 				beginRehydration(assembler);
 			}
 		}
-		if (stored != null)
+		if (stored != null) {
+			if (stored.shifted)
+				shiftIdentityTables(state);
 			storeLoaded = state.queries.load(stored.identity, stored.segments);
+		}
 		state.inputs.setOptions(options.key());
 		ffi = new FfiRegistry(projectedFfiModule, removedFfiModule);
 		// In the order a new session registers them (`CompilerSession.prepare`): projections first, so each interface is
@@ -886,6 +889,26 @@ class Compiler {
 		if (errors.length > 0)
 			throw new CompileError(errors[0], errors.slice(1));
 	}
+
+	/**
+	 * Takes ids in every identity table a store's ids pass through, so that the load numbers each otherwise than the process that
+	 * wrote the store did (`CompileOptions.shiftStoreIds`): the process-wide ones (symbols, types, anchors, positions, declaration
+	 * ids) and the database's (facts, modules).
+	 */
+	static function shiftIdentityTables(state:compiler.compilation.SessionState):Void
+		for (index in 0...SHIFTED_IDS) {
+			var name = "$store-shift:" + index;
+			compiler.ir.model.IrSymbol.of(name);
+			compiler.ir.model.IrTypeIds.id(compiler.ir.model.Ir.IrType.Obj(name));
+			var anchor = compiler.core.SourceAnchor.of(name, name).id;
+			compiler.ir.model.IrPosition.make(true, anchor, index, index + 1, index, index, index, index + 1, false,
+				null);
+			compiler.types.DeclarationIndex.DeclarationId.of(name);
+			state.declarationFacts.id(compiler.semantic.DeclarationFacts.FactAspect.Shape, name);
+			state.inputs.moduleId(name);
+		}
+
+	static inline final SHIFTED_IDS = 7;
 
 	/** Sets what a build reads as its inputs now: the lists given a part at a time, and the embedded texts as their files hold them. */
 	function refreshInputs():Void {

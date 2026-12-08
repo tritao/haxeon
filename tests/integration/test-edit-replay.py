@@ -12,7 +12,8 @@ function table a fresh one-shot compile of the same tree writes, byte for byte. 
 both ways. The compile server and its protocol are scripts/perf-guard.py's; the builds use its arguments (release mode).
 
 With `--restart` the session keeps a query store (ADR 0025), and each edit is built by a new compile server that loads the store
-the last one wrote: what a restart takes from the store must build what a fresh compile builds, edit after edit.
+the last one wrote, its identity tables numbered otherwise (`--shift-store-ids`): what a restart takes from the store must build
+what a fresh compile builds, edit after edit.
 
 The compiler of the checkout builds every tree, so no tree older than a change of what the compiler and the standard library
 agree on (a runtime layout such as Span's) is replayed: such a commit carries the trailer `Edit-Replay-Base: <why>` in its
@@ -111,7 +112,8 @@ def main(arguments):
 
     warm_arguments = guard.compiler_arguments("sources.txt", "warm.hl") + ["--check-reuse"]
     if restart:
-        warm_arguments.append("--query-store=" + os.path.join(out, "store"))
+        # Each restart numbers the identity tables otherwise than the server that wrote the store: an id the store leaks fails.
+        warm_arguments += ["--query-store=" + os.path.join(out, "store"), "--shift-store-ids"]
 
     def start(step):
         # A stopped server's state file names its socket; the next server writes its own.

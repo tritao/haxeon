@@ -100,7 +100,8 @@ class StoredModulesRestartMain {
 	}
 
 	static function loaded(segments:Array<haxe.io.Bytes>):Compiler {
-		var result = new Compiler("stdlib", null, null, new StoredQueries(IDENTITY, segments));
+		// The tables numbered otherwise than the writer's (`CompileOptions.shiftStoreIds`): an id the store leaks fails.
+		var result = new Compiler("stdlib", null, null, new StoredQueries(IDENTITY, segments, true));
 		expect(result.storeLoaded, "the store loads");
 		return result;
 	}

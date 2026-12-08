@@ -10,6 +10,7 @@ typedef CompileOptionsInit = {
 	final ?loadStoreForwarding:Bool;
 	final ?strengthReduction:Bool;
 	final ?checkReuse:Bool;
+	final ?shiftStoreIds:Bool;
 	final ?wasmLegacyExceptions:Bool;
 	final ?wasmHostStacks:Bool;
 	final ?reverseTypingOrder:Bool;
@@ -49,6 +50,13 @@ class CompileOptions {
 	 * what a fresh build makes, and fail on a difference. Slow; for the test suites.
 	 */
 	public final checkReuse:Bool;
+
+	/**
+	 * Load a query store with every identity table numbered otherwise than the process that wrote it numbered it (ADR 0025, the
+	 * shifted load): an id one process gave that the store holds then names another entry, and the restart's checks fail. A
+	 * fresh process numbers its tables as the writer did, which hides such an id. For the test suites.
+	 */
+	public final shiftStoreIds:Bool;
 
 	/** Emit Wasm exception handling in the legacy try/catch encoding, for hosts without the standard one. */
 	public final wasmLegacyExceptions:Bool;
@@ -173,6 +181,7 @@ class CompileOptions {
 		loadStoreForwarding = init == null || init.loadStoreForwarding != false;
 		strengthReduction = init == null || init.strengthReduction != false;
 		checkReuse = init != null && init.checkReuse == true;
+		shiftStoreIds = init != null && init.shiftStoreIds == true;
 		wasmLegacyExceptions = init != null && init.wasmLegacyExceptions == true;
 		wasmHostStacks = init != null && init.wasmHostStacks == true;
 		reverseTypingOrder = init != null && init.reverseTypingOrder == true;
@@ -244,6 +253,7 @@ class CompileOptions {
 			loadStoreForwarding: loadStoreForwarding,
 			strengthReduction: strengthReduction,
 			checkReuse: checkReuse,
+			shiftStoreIds: shiftStoreIds,
 			wasmLegacyExceptions: wasmLegacyExceptions,
 			wasmHostStacks: wasmHostStacks,
 			reverseTypingOrder: reverseTypingOrder,
@@ -274,6 +284,8 @@ class CompileOptions {
 			flags.push("--no-strength-reduction");
 		if (checkReuse)
 			flags.push(CHECK_REUSE);
+		if (shiftStoreIds)
+			flags.push(SHIFT_STORE_IDS);
 		if (wasmLegacyExceptions)
 			flags.push("--wasm-legacy-exceptions");
 		if (wasmHostStacks)
@@ -354,6 +366,9 @@ class CompileOptions {
 
 	/** Makes every reused result again and fails the compile on a difference (`checkReuse`). */
 	public static inline final CHECK_REUSE = "--check-reuse";
+
+	/** Loads a query store with its identity tables numbered otherwise (`shiftStoreIds`). */
+	public static inline final SHIFT_STORE_IDS = "--shift-store-ids";
 	public static inline final NO_VERIFY_IR = "--no-verify-ir";
 
 	/** Verifies the IR even where the build mode would not (`verifyIr`). */
@@ -370,22 +385,23 @@ class CompileOptions {
 
 	/**
 	 * One spelling of the options that change what a compile makes, for a session's identity, a query store's and a cached result's
-	 * key: their flags, or "" for the defaults. How many threads parse, the warning rules and the reuse checks (`checkReuse`, which
-	 * fail a compile whose reused results differ from those made again, and change nothing it makes) are left out.
+	 * key: their flags, or "" for the defaults. How many threads parse, the warning rules, the reuse checks (`checkReuse`, which
+	 * fail a compile whose reused results differ from those made again, and change nothing it makes) and the shifted load
+	 * (`shiftStoreIds`, which loads the store it is the key of) are left out.
 	 */
 	public function key():String
 		return [
 			for (flag in arguments())
 				if (!StringTools.startsWith(flag, PARSE_THREADS) && !StringTools.startsWith(flag, WARNING)
 				&& flag != NO_KEEP_SESSION && flag != KEEP_IR && flag != PHASE_COLLECTIONS
-				&& flag != NO_PHASE_COLLECTIONS && flag != CHECK_REUSE) flag
+				&& flag != NO_PHASE_COLLECTIONS && flag != CHECK_REUSE && flag != SHIFT_STORE_IDS) flag
 		].join(" ");
 
 	/** Whether `argument` is one of the flags `arguments` writes. */
 	public static function isFlag(argument:String):Bool
 		return switch argument {
 			case "--no-inline", "--no-load-store-forwarding", "--no-strength-reduction",
-				CHECK_REUSE,
+				CHECK_REUSE, SHIFT_STORE_IDS,
 				"--wasm-legacy-exceptions", "--reverse-typing-order": true;
 			case NO_KEEP_SESSION, KEEP_IR, NO_VERIFY_IR, VERIFY_IR, CHECK_IR_BODY, PHASE_COLLECTIONS,
 				NO_PHASE_COLLECTIONS,
@@ -404,6 +420,7 @@ class CompileOptions {
 			loadStoreForwarding: arguments.indexOf("--no-load-store-forwarding") < 0,
 			strengthReduction: arguments.indexOf("--no-strength-reduction") < 0,
 			checkReuse: arguments.indexOf(CHECK_REUSE) >= 0,
+			shiftStoreIds: arguments.indexOf(SHIFT_STORE_IDS) >= 0,
 			wasmLegacyExceptions: arguments.indexOf("--wasm-legacy-exceptions") >= 0,
 			wasmHostStacks: arguments.indexOf(WASM_HOST_STACKS) >= 0,
 			reverseTypingOrder: arguments.indexOf("--reverse-typing-order") >= 0,

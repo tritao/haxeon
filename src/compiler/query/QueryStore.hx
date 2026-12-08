@@ -330,9 +330,13 @@ class StoredQueries {
 
 	public final segments:Array<Bytes>;
 
-	public function new(identity:String, segments:Array<Bytes>) {
+	/** Whether the load numbers the identity tables otherwise than the writer did (`CompileOptions.shiftStoreIds`). */
+	public final shifted:Bool;
+
+	public function new(identity:String, segments:Array<Bytes>, shifted = false) {
 		this.identity = identity;
 		this.segments = segments;
+		this.shifted = shifted;
 	}
 }
 

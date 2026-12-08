@@ -32,9 +32,10 @@ build() {
 }
 
 started=$SECONDS
-# Both with the reuse checks: they are part of the configuration a store is written for.
+# Both with the reuse checks: they are part of the configuration a store is written for. The restart numbers every identity table
+# otherwise than the cold build did (--shift-store-ids), so an id one process gave that the store holds names another entry.
 build cold --check-reuse
-build restart --check-reuse
+build restart --check-reuse --shift-store-ids
 rewrites=$(grep -o 'stage rewrites: [0-9]*' "$work/restart.log" | grep -o '[0-9]*$' || true)
 if [[ $rewrites != 0 ]]; then
 	echo "FAIL: the restarted build made ${rewrites:-an unknown number of} functions again in the IR stages, where it makes none" >&2
