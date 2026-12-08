@@ -311,6 +311,7 @@ class IrStageMemos {
 			compiler.ir.analysis.IrInitializationCalls.CALLS,
 			compiler.ir.analysis.IrInitializationCalls.STORES,
 			compiler.ir.passes.enums.IrClosedEnumTagAbi.ESCAPES,
+			compiler.ir.passes.enums.IrEnumDynamicDispatch.BOXES_OF,
 			compiler.ir.passes.enums.IrInlineEnumEligibility.USES,
 			compiler.ir.passes.inlining.IrInliner.CALL_EDGES,
 			compiler.ir.passes.scalars.IrScalarArguments.CLOSURE_NAMES,

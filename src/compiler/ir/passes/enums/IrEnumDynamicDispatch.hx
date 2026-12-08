@@ -36,6 +36,12 @@ private typedef EnumDynamicRequest = {
 class IrEnumDynamicDispatch extends IrFunctionPass {
 	public static inline final STAGE = "enum-dynamic-dispatch";
 
+	/** The enum types each function boxes as `Dyn` and views as `Array<Dyn>` (`boxesOf`). */
+	@:processWide("a contribution's declaration, only ever read")
+	public static final BOXES_OF =
+		new compiler.ir.reuse.IrStageMemos.IrContributionKey<Array<Int>>("ir-enum-dynamic-boxes",
+		compiler.ir.model.IrTypeIds.sameList, writeBoxes, readBoxes);
+
 	/** Read-only: no type values in a function. */
 
 	/** The escape reach of the reflection decision, a session's step (`IrEnumEscapeReach.collectStores`). */
@@ -191,6 +197,56 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		return IrVerifier.sameType(body.valueType(body.operand(row, 0)), Dyn)
 			&& isEnum(body.valueType(body.output(row)));
 
+	/**
+	 * What `fn` boxes and views of enums, pairs of 1 for a box or 0 for a view and the enum's type id, each instruction checked
+	 * against the signature it must have.
+	 */
+	static function boxesOf(fn:IrFunction):Array<Int> {
+		var body = fn.encodedBody(), found:Array<Int> = [];
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var opcode = body.opcode(row);
+				if (opcode == IrOpcode.EnumDynamicBox || opcode == IrOpcode.EnumDynamicView) {
+					var type = body.typeOperand(row),
+						box = opcode == IrOpcode.EnumDynamicBox,
+						carried = box ? type : Array(Dyn),
+						result = box ? Dyn : Array(Dyn);
+					if (!isEnum(type) || body.operandCount(row) != 1
+						|| !IrVerifier.sameType(body.valueType(body.operand(row, 0)), carried)
+						|| !IrVerifier.sameType(body.valueType(body.output(row)), result))
+						throw new InternalError(box
+							? "Invalid enum Dynamic box signature" : "Invalid enum Dynamic view signature");
+					found.push(box ? 1 : 0);
+					found.push(compiler.ir.model.IrTypeIds.id(type));
+				}
+				row = body.nextRow(row);
+			}
+		}
+		return found;
+	}
+
+	static function writeBoxes(found:Array<Int>, table:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		output.count(found.length);
+		var entry = 0;
+		while (entry < found.length) {
+			output.int(found[entry]);
+			output.int(table.typeIndex(compiler.ir.model.IrTypeIds.type(found[entry + 1])));
+			entry += 2;
+		}
+	}
+
+	static function readBoxes(table:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):Array<Int> {
+		var found:Array<Int> = [], count = input.count();
+		while (found.length < count) {
+			found.push(input.int());
+			found.push(compiler.ir.model.IrTypeIds.id(table.typeAt(input.int())));
+		}
+		return found;
+	}
+
 	function register(type:IrType):String {
 		var id = key(type);
 		requests.set(id, type);
@@ -214,25 +270,13 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			if (flags & CALLS_REFLECT != 0)
 				needsReflect = true;
 			if (flags & BOXES != 0) {
-				var body = fn.encodedBody();
-				for (block in 0...body.blockCount()) {
-					var row = body.firstRow(block);
-					while (row >= 0) {
-						var opcode = body.opcode(row);
-						if (opcode == IrOpcode.EnumDynamicBox || opcode == IrOpcode.EnumDynamicView) {
-							var type = body.typeOperand(row),
-								box = opcode == IrOpcode.EnumDynamicBox,
-								carried = box ? type : Array(Dyn),
-								result = box ? Dyn : Array(Dyn);
-							if (!isEnum(type) || body.operandCount(row) != 1
-								|| !IrVerifier.sameType(body.valueType(body.operand(row, 0)), carried)
-								|| !IrVerifier.sameType(body.valueType(body.output(row)), result))
-								throw new InternalError(box
-									? "Invalid enum Dynamic box signature" : "Invalid enum Dynamic view signature");
-							(box ? boxes : views).set(register(type), true);
-						}
-						row = body.nextRow(row);
-					}
+				var session = stageMemos,
+					found = session == null ? boxesOf(fn) : BOXES_OF.of(session).made(fn, boxesOf),
+					entry = 0;
+				while (entry < found.length) {
+					(found[entry] != 0
+						? boxes : views).set(register(compiler.ir.model.IrTypeIds.type(found[entry + 1])), true);
+					entry += 2;
 				}
 			}
 		}
