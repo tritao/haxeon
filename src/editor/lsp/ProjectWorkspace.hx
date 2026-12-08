@@ -17,6 +17,8 @@ import haxe.ds.ReadOnlyArray;
 import haxe.io.Path;
 import project.CompilerInputs;
 import project.PackageManifest;
+import project.PackageResolver;
+import project.PackageSource;
 import project.ProjectDiscovery;
 import project.ShaderInputs;
 import sys.FileSystem;
@@ -154,7 +156,7 @@ class ProjectWorkspace {
 	}
 
 	public function changeWorkspaceFolders(added:Array<String>, removed:Array<String>, service:LanguageService,
-			isOpen:String->Bool):Void {
+			isOpen:String->Bool, ?currentConfigurationId:String):Void {
 		for (uri in removed) {
 			var root = uriPath(uri);
 			while (workspaceRootPaths.remove(root)) {}
@@ -165,16 +167,16 @@ class ProjectWorkspace {
 				workspaceRootPaths.push(root);
 		}
 		workspaceRootPaths.sort(Reflect.compare);
-		reload(service, isOpen);
+		reload(service, isOpen, currentConfigurationId);
 	}
 
-	public function reload(service:LanguageService, isOpen:String->Bool):Void {
+	public function reload(service:LanguageService, isOpen:String->Bool, ?currentConfigurationId:String):Void {
 		var previous:Map<String, String> = [];
 		for (path => compilerPath in compilerPathByDisk)
 			previous.set(path, compilerPath);
 		for (path in previous.keys())
 			if (isOpen(path)) {
-				var configuration = configurationFor(path);
+				var configuration = configurationFor(path, currentConfigurationId);
 				if (configuration != null)
 					detachedConfigurations.set(path, configuration);
 			}
@@ -263,6 +265,30 @@ class ProjectWorkspace {
 		return owning;
 	}
 
+	/** Look up an active, implicit, or detached configuration by its `id`, or null if no longer present. */
+	public function configurationById(id:String):Null<HaxeProjectConfiguration> {
+		for (configuration in configurations)
+			if (configuration.id == id)
+				return configuration;
+		var implicit = implicitConfiguration;
+		if (implicit != null && implicit.id == id)
+			return implicit;
+		for (detached in detachedConfigurations)
+			if (detached.id == id)
+				return detached;
+		return null;
+	}
+
+	/** All physical source root directories belonging to `configuration`: its class paths plus any document roots attached to it. */
+	public function sourceScopeOf(configuration:HaxeProjectConfiguration):Array<String> {
+		var roots = [for (path in configuration.classPaths) path];
+		for (root => file in documentRoots)
+			if (file == configuration.file && roots.indexOf(root) < 0)
+				roots.push(root);
+		roots.sort(Reflect.compare);
+		return roots;
+	}
+
 	/**
 	 * The configuration that compiles the file at `path`: its detached one, the selected one, else `current` (a configuration
 	 * id) when that project owns the file too, else the owning project with the deepest class path. Keeping `current` for a
@@ -270,6 +296,21 @@ class ProjectWorkspace {
 	 * compiler, which holds the whole closure again.
 	 */
 	public function configurationFor(path:String, ?current:String):Null<HaxeProjectConfiguration> {
+		if (path.length == 0) {
+			if (preferredConfigurationId != null)
+				for (configuration in configurations)
+					if (configuration.id == preferredConfigurationId)
+						return configuration;
+			if (current != null) {
+				for (configuration in configurations)
+					if (configuration.id == current)
+						return configuration;
+				var implicit = implicitConfiguration;
+				if (implicit != null && implicit.id == current)
+					return implicit;
+			}
+			return configurations.length == 1 ? configurations[0] : implicitConfiguration;
+		}
 		var normalized = normalize(path),
 			detached = detachedConfigurations.get(normalized);
 		if (detached != null)
@@ -364,62 +405,39 @@ class ProjectWorkspace {
 	}
 
 	/**
-		The configuration of `roots` with every bundled package (`implicitConfiguration`): the configuration of a manifest that
-		depends on each of them by path, which this writes once to a directory of its own under the system's temporary directory,
-		with `roots` added as class paths. Null when the SDK bundles no package or they do not resolve; a failure is recorded in
-		`errors`.
+		The configuration of `roots` with every bundled package (`implicitConfiguration`), constructed purely in memory
+		without writing temporary manifests to disk or mutating global project outputs/errors. Null when the SDK bundles
+		no package or resolution fails.
 	**/
 	function bundledConfiguration(roots:ReadOnlyArray<String>):Null<HaxeProjectConfiguration> {
 		var directory = bundledPackages;
 		if (directory == null || !FileSystem.isDirectory(directory))
 			return null;
-		var dependencies:Dynamic = {}, names = FileSystem.readDirectory(directory);
+		var dependencies:Map<String, PackageSource> = [],
+			names = FileSystem.readDirectory(directory);
 		names.sort(Reflect.compare);
 		for (name in names) {
-			var manifest = Path.join([directory, name, "haxeon.json"]);
-			if (!FileSystem.exists(manifest))
+			var packageDir = normalize(Path.join([directory, name]));
+			if (!FileSystem.isDirectory(packageDir))
+				continue;
+			var manifestPath = try PackageManifest.find(packageDir) catch (_:Dynamic) null;
+			if (manifestPath == null)
 				continue;
 			try {
-				var raw:Dynamic = Json.parse(File.getContent(manifest)),
-					packageName:Dynamic = Reflect.field(Reflect.field(raw, "package"), "name");
-				if (packageName is String)
-					Reflect.setField(dependencies, packageName, {path: normalize(Path.join([directory, name]))});
+				var manifest = PackageManifest.parse(manifestPath, File.getContent(manifestPath));
+				dependencies.set(manifest.packageName, PackageSource.Path(packageDir));
 			} catch (_:Dynamic) {}
 		}
-		if (Reflect.fields(dependencies).length == 0)
+		if (!dependencies.keys().hasNext())
 			return null;
-		var text = Json.stringify({
-			version: 1,
-			"package": {name: "haxeon-language-server-implicit"},
-			sourceRoots: ["src"],
-			scopeSourceRoots: false,
-			dependencies: dependencies,
-			target: "host"
-		}, null, "\t");
-		var temporary = Sys.systemName() == "Windows"
-			? Sys.getEnv("TEMP") ?? Sys.getEnv("TMP") ?? Sys.getEnv("LOCALAPPDATA") ?? "."
-			: Sys.getEnv("TMPDIR") ?? "/tmp",
-			home = normalize(Path.join([temporary, "haxeon-lsp-implicit", TextDigest.sha256(text).substr(0, 16)])),
-			file = Path.join([home, "haxeon.json"]);
 		try {
-			if (!FileSystem.exists(Path.join([home, "src"])))
-				FileSystem.createDirectory(Path.join([home, "src"]));
-			if (!FileSystem.exists(file) || File.getContent(file) != text)
-				File.saveContent(file, text);
-			// The bundled packages' own notes (an FFI import not generated yet) are about the SDK, not about the files shown.
-			var noted = errors.length, parsed = parseJson(file);
-			errors.resize(noted);
-			var own = normalize(Path.join([home, "src"])),
-				classPaths = [for (path in parsed.classPaths) if (path != own) path];
-			for (root in roots)
-				if (classPaths.indexOf(root) < 0)
-					classPaths.push(root);
-			return new HaxeProjectConfiguration(file, classPaths, [], parsed.defines.copy(), [], parsed.ffi,
-				parsed.nullSafety.copy(), parsed.sourcePackages.copy(), null, parsed.warnings.copy(),
-				parsed.escapingClosures.copy());
-		} catch (failure:Dynamic) {
-			errors.push('The packages the SDK bundles ($directory) could not be configured for files outside every project: '
-				+ Std.string(failure));
+			var virtualFile = Path.join([normalize(directory), "haxeon-language-server-implicit.json"]),
+				program = PackageManifest.program("haxeon-language-server-implicit", null, [], [], false, [], null,
+					dependencies),
+				resolved = new PackageResolver(ProjectDiscovery.sourceAcquirer(true)).resolve(virtualFile, null, false,
+					null, program);
+			return configurationFromResolved(virtualFile, resolved, false, roots);
+		} catch (_:Dynamic) {
 			return null;
 		}
 	}
@@ -621,83 +639,8 @@ class ProjectWorkspace {
 		if (PackageManifest.isManifestName(Path.withoutDirectory(file))) {
 			// Resolved as the build resolves it, with haxeon.lock, but offline: a dependency missing from the source cache is an
 			// error to fix with `haxeon install`, never a download the editor starts. Native artifacts are not built here.
-			var resolved = ProjectDiscovery.resolve(file, null, true),
-				target = Target.parse(resolved.manifest.target),
-				inputs = CompilerInputs.of(resolved,
-					new TargetLayout(new BuildEnvironment(resolved.root,
-					HaxeonProjectBuild.outputDirectory(resolved, false),
-					BuildProfile.Debug, target))),
-				spelling = new LinkSpelling(Path.directory(file)),
-				roots:Array<String> = [],
-				interfaces:Map<String, String> = [],
-				projections:Map<String, String> = [],
-				sourceFolders:Map<String, Bool> = [];
-			// Discovery returns native separators and resolves symbolic links; ownership compares
-			// normalized paths in the spelling the editor opened the workspace by.
-			function local(path:String):String
-				return spelling.respell(normalize(path));
-			for (value in resolved.packages.packages) {
-				var packageRoot = local(value.root);
-				outputDirectories.set(resolve(packageRoot, value.manifest.outputDir), true);
-				for (source in value.sources) {
-					var directory = Path.directory(local(source));
-					while (directory.length > packageRoot.length) {
-						declaredSourceDirectories.set(directory, true);
-						directory = Path.directory(directory);
-					}
-				}
-				for (root in value.sourceRoots.map(local))
-					if (root != packageRoot)
-						sourceFolders.set(root, true);
-			}
-			for (root in inputs.roots.map(local))
-				if (roots.indexOf(root) < 0)
-					roots.push(root);
-			for (root in inputs.packageRoots)
-				packageRootNames.set(local(root.path), root.packageName);
-			for (path in inputs.ffiInterfaces)
-				interfaces.set(local(path), File.getContent(path));
-			for (path in inputs.ffiProjections)
-				projections.set(local(path), File.getContent(path));
-			// FFI imports are generated by a build; until one has run, their declarations are missing here.
-			var ungenerated = 0;
-			for (ffi in inputs.generatedFfi) {
-				var projectionRoot = ffi.projectionRoot;
-				if (!FileSystem.exists(ffi.interfacePath)
-					|| (projectionRoot != null && !FileSystem.exists(projectionRoot))) {
-					ungenerated++;
-					continue;
-				}
-				interfaces.set(local(ffi.interfacePath), File.getContent(ffi.interfacePath));
-				if (projectionRoot != null && roots.indexOf(local(projectionRoot)) < 0)
-					roots.push(local(projectionRoot));
-			}
-			var generatedShaders = ShaderInputs.output(HaxeonProjectBuild.outputDirectory(resolved, false), target);
-			if (ShaderInputs.roots(resolved).length > 0 && FileSystem.exists(ShaderInputs.sources(generatedShaders)))
-				roots.push(local(generatedShaders));
-			// The manifest names the outputs of its source folders exactly; elsewhere build and out are presumed outputs.
-			for (root in roots)
-				if (!sourceFolders.exists(root))
-					presumedOutputRoots.set(root, true);
-			if (ungenerated > 0)
-				errors.push('$file: $ungenerated FFI import(s) have not been generated yet; build the project once ("haxeon build")');
-			var interfacePaths = [for (path in interfaces.keys()) path],
-				projectionPaths = [for (path in projections.keys()) path];
-			interfacePaths.sort(Reflect.compare);
-			projectionPaths.sort(Reflect.compare);
-			var ffi = new compiler.ffi.FfiRegistry
-				.FfiConfiguration(compiler.ffi.HxiInterfaceOrder.dependenciesFirst([for (path in interfacePaths)
-				{
-					path: path,
-					text: interfaces.get(path)
-				}]), [for (path in projectionPaths) {
-					path: path, text: projections.get(path)
-				}]);
-			var defines = inputs.defines.concat(compiler.backend.BackendTargets.defines(inputs.target));
-			return new HaxeProjectConfiguration(file, roots, inputs.entry == null ? [] : [inputs.entry], defines, [],
-				ffi, inputs.nullSafety, inputs.sourcePackages,
-				resolved.manifest.documentationRequired ? resolved.rootPackage.name : null, inputs.warnings([]),
-				inputs.escapingClosures);
+			var resolved = ProjectDiscovery.resolve(file, null, true);
+			return configurationFromResolved(file, resolved, true);
 		}
 		var value:Dynamic = Json.parse(File.getContent(file)),
 			base = Path.directory(file),
@@ -715,6 +658,96 @@ class ProjectWorkspace {
 			classPaths.push(base);
 		presumeProjectDirectoryOutputs(base, classPaths);
 		return new HaxeProjectConfiguration(file, classPaths, entries, defines, libraries);
+	}
+
+	function configurationFromResolved(file:String, resolved:project.ResolvedProject, recordGlobalState:Bool,
+			?extraRoots:ReadOnlyArray<String>):HaxeProjectConfiguration {
+		var target = Target.parse(resolved.manifest.target),
+			inputs = CompilerInputs.of(resolved,
+				new TargetLayout(new BuildEnvironment(resolved.root,
+					HaxeonProjectBuild.outputDirectory(resolved, false),
+					BuildProfile.Debug, target))),
+			spelling = new LinkSpelling(Path.directory(file)),
+			roots:Array<String> = [],
+			interfaces:Map<String, String> = [],
+			projections:Map<String, String> = [],
+			sourceFolders:Map<String, Bool> = [];
+		// Discovery returns native separators and resolves symbolic links; ownership compares
+		// normalized paths in the spelling the editor opened the workspace by.
+		function local(path:String):String
+			return spelling.respell(normalize(path));
+		if (recordGlobalState) {
+			for (value in resolved.packages.packages) {
+				var packageRoot = local(value.root);
+				outputDirectories.set(resolve(packageRoot, value.manifest.outputDir), true);
+				for (source in value.sources) {
+					var directory = Path.directory(local(source));
+					while (directory.length > packageRoot.length) {
+						declaredSourceDirectories.set(directory, true);
+						directory = Path.directory(directory);
+					}
+				}
+				for (root in value.sourceRoots.map(local))
+					if (root != packageRoot)
+						sourceFolders.set(root, true);
+			}
+		}
+		for (root in inputs.roots.map(local))
+			if (roots.indexOf(root) < 0)
+				roots.push(root);
+		for (root in inputs.packageRoots)
+			packageRootNames.set(local(root.path), root.packageName);
+		for (path in inputs.ffiInterfaces)
+			interfaces.set(local(path), File.getContent(path));
+		for (path in inputs.ffiProjections)
+			projections.set(local(path), File.getContent(path));
+		// FFI imports are generated by a build; until one has run, their declarations are missing here.
+		var ungenerated = 0;
+		for (ffi in inputs.generatedFfi) {
+			var projectionRoot = ffi.projectionRoot;
+			if (!FileSystem.exists(ffi.interfacePath)
+				|| (projectionRoot != null && !FileSystem.exists(projectionRoot))) {
+				ungenerated++;
+				continue;
+			}
+			interfaces.set(local(ffi.interfacePath), File.getContent(ffi.interfacePath));
+			if (projectionRoot != null && roots.indexOf(local(projectionRoot)) < 0)
+				roots.push(local(projectionRoot));
+		}
+		var generatedShaders = ShaderInputs.output(HaxeonProjectBuild.outputDirectory(resolved, false), target);
+		if (ShaderInputs.roots(resolved).length > 0 && FileSystem.exists(ShaderInputs.sources(generatedShaders)))
+			roots.push(local(generatedShaders));
+		if (recordGlobalState) {
+			// The manifest names the outputs of its source folders exactly; elsewhere build and out are presumed outputs.
+			for (root in roots)
+				if (!sourceFolders.exists(root))
+					presumedOutputRoots.set(root, true);
+			if (ungenerated > 0)
+				errors.push('$file: $ungenerated FFI import(s) have not been generated yet; build the project once ("haxeon build")');
+		}
+		if (extraRoots != null)
+			for (root in extraRoots)
+				if (roots.indexOf(root) < 0)
+					roots.push(root);
+		var interfacePaths = [for (path in interfaces.keys()) path],
+			projectionPaths = [for (path in projections.keys()) path];
+		interfacePaths.sort(Reflect.compare);
+		projectionPaths.sort(Reflect.compare);
+		var ffi = new compiler.ffi.FfiRegistry
+			.FfiConfiguration(compiler.ffi.HxiInterfaceOrder.dependenciesFirst([for (path in interfacePaths)
+			{
+				path: path,
+				text: interfaces.get(path)
+			}]), [for (path in projectionPaths) {
+				path: path, text: projections.get(path)
+			}]);
+		var defines = inputs.defines.concat(compiler.backend.BackendTargets.defines(inputs.target)),
+			sourcePackages = recordGlobalState ? inputs.sourcePackages
+				: [for (entry in inputs.sourcePackages) if (entry.name != resolved.rootPackage.name) entry],
+			documentedPackage = recordGlobalState && resolved.manifest.documentationRequired ? resolved.rootPackage.name : null;
+		return new HaxeProjectConfiguration(file, roots, recordGlobalState && inputs.entry != null ? [inputs.entry] : [],
+			defines, [], ffi, inputs.nullSafety, sourcePackages, documentedPackage, inputs.warnings([]),
+			inputs.escapingClosures);
 	}
 
 	/** A class path that is its configuration's own directory is a project directory, where build and out are presumed outputs. */
@@ -769,7 +802,7 @@ class ProjectWorkspace {
 			}
 		}
 		if (PeakProbe.on())
-			PeakProbe.mark("lsp-loaded-sources root=" + root + " files=" + loaded);
+			PeakProbe.mark("lsp-loaded-sources", "root=" + root + " files=" + loaded);
 		if (loaded >= 10000)
 			errors.push('Source scan limit reached below $root');
 	}

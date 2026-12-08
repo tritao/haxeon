@@ -8,6 +8,9 @@ import sys.thread.Thread;
 
 private typedef LspDispatchTask = {
 	final message:String;
+	final ?parsed:Dynamic;
+	final ?method:Null<String>;
+	final ?requestId:Dynamic;
 	final diagnostics:Bool;
 	final workspaceIndex:Bool;
 	final stop:Bool;
@@ -57,36 +60,40 @@ class LspDispatcher {
 
 	/** Enqueue one message. Returns true when it is an exit notification. */
 	public function dispatch(message:String):Bool {
-		var method = messageMethod(message);
+		var parsed = parseMessage(message),
+			method = parsedMethod(parsed);
 		if (method == "$/cancelRequest") {
-			protocol.handle(message);
+			protocol.handleParsed(parsed);
 			return false;
 		}
-		var changesDocument = method == "textDocument/didOpen"
-			|| method == "textDocument/didChange"
-			|| method == "textDocument/didClose"
-			|| method == "workspace/didChangeWatchedFiles";
-		var requestId = messageId(message),
+		var unchangedOpen = method == "textDocument/didOpen" && protocol.opensUnchangedDocument(parsed),
+			changesDocument = method == "textDocument/didOpen"
+				|| method == "textDocument/didChange"
+				|| method == "textDocument/didClose"
+				|| method == "workspace/didChangeWatchedFiles",
+			requestId:Dynamic = parsed == null ? null : Reflect.field(parsed, "id"),
 			foregroundRequest = requestId != null
 				&& method != "textDocument/semanticTokens/full"
 				&& method != "textDocument/semanticTokens/full/delta",
 			resumeDiagnostics = changesDocument
-				|| (method == "initialized" || method == "workspace/didChangeConfiguration") && protocol.warmsConfigurations()
 				|| foregroundRequest && hasDiagnosticsPending(),
 			workspaceChanged = method == "initialize"
-				|| changesDocument
+				|| (changesDocument && !unchangedOpen)
 				|| method == "workspace/didChangeConfiguration"
 				|| method == "workspace/didChangeWorkspaceFolders";
-		// A request on the document the running background pass is currently analysing waits for it (bounded by
-		// LspProtocol.JOIN_LIMIT_SECONDS) instead of cancelling it and typing the same closure again
-		// (`LspProtocol.joinsBackgroundAnalysis`). An edit cancels the pass; a didOpen of text that already matches what
-		// the compiler holds in memory does not (`LspProtocol.opensUnchangedDocument`).
-		var joinedBackground = foregroundRequest && protocol.joinsBackgroundAnalysis(message),
-			cancels = changesDocument ? !protocol.opensUnchangedDocument(message) : !joinedBackground;
+		// A request on the document the running background pass is currently analysing waits for it instead of cancelling
+		// it and typing the same closure again (`LspProtocol.joinsBackgroundAnalysis`). An edit cancels the pass; a didOpen
+		// of text that already matches what the compiler holds in memory does not (`LspProtocol.opensUnchangedDocument`)
+		// and does not bump `debounceGeneration` when diagnostics are already pending.
+		var joinedBackground = foregroundRequest && protocol.joinsBackgroundAnalysis(parsed),
+			cancels = changesDocument ? !unchangedOpen : !joinedBackground;
 		if (resumeDiagnostics && cancels)
 			protocol.cancelPendingDiagnostics();
 		if (!enqueue({
 			message: message,
+			parsed: parsed,
+			method: method,
+			requestId: requestId,
 			submittedAt: Sys.time(),
 			diagnostics: false,
 			workspaceIndex: false,
@@ -94,7 +101,9 @@ class LspDispatcher {
 			generation: 0
 		}, method != "textDocument/semanticTokens/full" && method != "textDocument/semanticTokens/full/delta"))
 			return false;
-		if (resumeDiagnostics && !joinedBackground)
+		if (unchangedOpen)
+			scheduleDiagnosticsIfIdle();
+		else if (resumeDiagnostics && !joinedBackground)
 			scheduleDiagnostics();
 		if (workspaceChanged)
 			scheduleWorkspaceIndex();
@@ -171,17 +180,17 @@ class LspDispatcher {
 					available.release();
 				}
 			} else {
-				var started = Sys.time();
-				for (response in protocol.handle(task.message))
+				var started = Sys.time(),
+					responses = task.parsed != null ? protocol.handleParsed(task.parsed) : protocol.handle(task.message);
+				for (response in responses)
 					emit(response);
-				var method = messageMethod(task.message);
+				var method = task.method;
 				if (method == "textDocument/definition" || method == "textDocument/typeDefinition") {
-					var request:Dynamic = Json.parse(task.message);
 					emit(Json.stringify({
 						jsonrpc: "2.0",
 						method: "$/haxeon/requestTiming",
 						params: {
-							id: Reflect.field(request, "id"),
+							id: task.requestId,
 							method: method,
 							queueMs: task.submittedAt == null ? 0 : (started - task.submittedAt) * 1000,
 							analysisMs: protocol.lastForegroundAnalysisMs,
@@ -191,6 +200,8 @@ class LspDispatcher {
 				}
 				if (protocol.shouldExit())
 					break;
+				if (protocol.hasPendingDiagnostics())
+					scheduleDiagnosticsIfIdle();
 				if (protocol.workspaceSymbolsIndexNeedsWork())
 					scheduleWorkspaceIndexFromWorker();
 			}
@@ -208,6 +219,18 @@ class LspDispatcher {
 				background.splice(index, 1);
 			index--;
 		}
+		available.release();
+		debounceWake.release();
+	}
+
+	function scheduleDiagnosticsIfIdle():Void {
+		available.acquire();
+		if (finished || diagnosticsPending) {
+			available.release();
+			return;
+		}
+		debounceGeneration++;
+		diagnosticsPending = true;
 		available.release();
 		debounceWake.release();
 	}
@@ -376,21 +399,14 @@ class LspDispatcher {
 		return generation;
 	}
 
-	static function messageMethod(message:String):Null<String> {
-		try {
-			var parsed:Dynamic = Json.parse(message),
-				method:Dynamic = Reflect.field(parsed, "method");
-			return (method is String) ? cast method : null;
-		} catch (_:Dynamic) {
-			return null;
-		}
+	static function parseMessage(message:String):Dynamic {
+		return try Json.parse(message) catch (_:Dynamic) null;
 	}
 
-	static function messageId(message:String):Dynamic {
-		try {
-			return Reflect.field(Json.parse(message), "id");
-		} catch (_:Dynamic) {
+	static function parsedMethod(parsed:Dynamic):Null<String> {
+		if (parsed == null)
 			return null;
-		}
+		var method:Dynamic = Reflect.field(parsed, "method");
+		return (method is String) ? cast method : null;
 	}
 }

@@ -220,6 +220,12 @@ private typedef SemanticQueryContext = {
 	final stale:Bool;
 }
 
+/** Cached outcome of analysing a module at a given compiler `inputRevision`. */
+enum AnalysisOutcome {
+	Succeeded;
+	Failed(message:String);
+}
+
 /** Read-only editor queries backed by the persistent compiler state. */
 class LanguageService {
 	static inline final MAX_COMPLETION_ITEMS = 200;
@@ -228,43 +234,59 @@ class LanguageService {
 	public var compiler(default, null):Compiler;
 
 	final editorSources:Map<String, {text:String, physicalPath:Null<String>}> = [];
-	final loadedSourceByPath:Map<String, String> = [];
+	final compilerPathByPhysical:Map<String, String> = [];
+	final physicalPathByModule:Map<String, String> = [];
 	#if (target.threaded && !eval)
-	final loadedSourcesMutex = new sys.thread.Mutex();
+	final editorSourcesMutex = new sys.thread.Mutex();
 	#end
 	final configurationCompilers:Map<String, Compiler> = [];
+	final configurationScopes:Map<String, Null<Array<String>>> = [];
 	final configurationOrder:Array<String> = [];
 	var activeConfiguration:Null<String>;
+	var activeIdentity:Null<String>;
+	var activeDefines:Array<String> = [];
+	var activeNullSafety:Array<compiler.NullSafetyRule> = [];
+	var activeSourcePackages:Array<compiler.SourcePackages.SourcePackage> = [];
+	var activeWarnings:Array<compiler.WarningRule> = [];
+	var activeEscapingClosures:Array<String> = [];
+	var activeLambdaTrailingValues = false;
+	var activeSourceScope:Null<Array<String>> = null;
 
 	/**
-		How many project configurations keep their compiler, the active one included. Each typed compiler holds its own copy
-		of the closure it typed (about 0.4-0.8 GB for an Exosuit app), so the language server keeps one: going back to a
-		configuration it dropped types that configuration's closure again.
+		How many project configurations keep their compiler, the active one included. Keeping two avoids cold-compile
+		ping-pong in two-project workspaces while keeping memory bounded; going back to an evicted configuration types
+		that configuration's closure again.
 	**/
-	public var configurationCompilerLimit = 1;
+	public var configurationCompilerLimit = 2;
 
 	/**
-		The modules an analysis was asked for (`analyze`): only their typed bodies are indexed (`Compiler.indexedBodyModules`),
-		in a service that only analyses. The rest of a closure is typed and checked, and its declarations indexed, as before.
+		Recorded analysis outcomes per configuration key at the compiler's `inputRevision`: any source edit, removal,
+		embedded-input refresh, define or configuration change advances `inputRevision`, so stale entries miss automatically.
 	**/
-	final analysedEntries:Map<String, Bool> = [];
+	final analysisOutcomes:Map<String, {revision:Int, outcomes:Map<String, AnalysisOutcome>}> = [];
 
 	/**
-		The modules an analysis typed whole, successfully, since the last change to any source or the configuration: its entry
-		and the workspace modules of its closure. Analysing one again repeats what that analysis did (`isAnalysedUnchanged`).
+		The cached outcome of analysing `entryModule` in the active configuration at the compiler's current `inputRevision`,
+		or null when it has not been analysed since inputs last changed.
 	**/
-	final unchangedSinceAnalysis:Map<String, Bool> = [];
+	public function cachedAnalysisOutcome(entryModule:String):Null<AnalysisOutcome> {
+		var key = activeConfiguration ?? "default",
+			entry = analysisOutcomes.get(key);
+		if (entry == null || entry.revision != compiler.state.queries.inputRevision)
+			return null;
+		return entry.outcomes.get(entryModule);
+	}
 
-	/** The settings of the configuration last applied (`configure`), as JSON: a change clears `unchangedSinceAnalysis`. */
-	var configuredSettings:Null<String> = null;
-
-	/** Whether `module` was analysed as an entry since the last source or configuration change, so another analysis would repeat it. */
-	public function isAnalysedUnchanged(module:String):Bool
-		return unchangedSinceAnalysis.exists(module);
-
-	/** Stops prioritizing body indexing for `module` once its document is closed. */
-	public function forgetAnalysedEntry(module:String):Void
-		analysedEntries.remove(module);
+	function recordAnalysisOutcome(entryModule:String, outcome:AnalysisOutcome):Void {
+		var key = activeConfiguration ?? "default",
+			revision = compiler.state.queries.inputRevision,
+			entry = analysisOutcomes.get(key);
+		if (entry == null || entry.revision != revision) {
+			entry = {revision: revision, outcomes: []};
+			analysisOutcomes.set(key, entry);
+		}
+		entry.outcomes.set(entryModule, outcome);
+	}
 
 	/**
 	 * The source text currently loaded in the service for `physicalPath`, or null if not loaded.
@@ -273,13 +295,65 @@ class LanguageService {
 	public function loadedSource(physicalPath:String):Null<String> {
 		var key = comparablePhysicalPath(physicalPath);
 		#if (target.threaded && !eval)
-		loadedSourcesMutex.acquire();
+		editorSourcesMutex.acquire();
 		#end
-		var text = loadedSourceByPath.get(key);
+		var compilerPath = compilerPathByPhysical.get(key),
+			entry = compilerPath == null ? null : editorSources.get(compilerPath),
+			text = entry == null ? null : entry.text;
 		#if (target.threaded && !eval)
-		loadedSourcesMutex.release();
+		editorSourcesMutex.release();
 		#end
 		return text;
+	}
+
+	/** Whether `path` is already loaded with the exact same `source` and `physicalPath` in both the service and active compiler. */
+	public function hasUnchangedSource(path:String, source:String, ?physicalPath:String):Bool {
+		#if (target.threaded && !eval)
+		editorSourcesMutex.acquire();
+		#end
+		var known = editorSources.get(path);
+		#if (target.threaded && !eval)
+		editorSourcesMutex.release();
+		#end
+		if (known == null || known.text != source || known.physicalPath != physicalPath)
+			return false;
+		var state = compiler.modules.get(ModulePath.fromFile(path));
+		return state != null && state.source.path == path && state.loadedText == source
+			&& state.source.physicalPath == (physicalPath ?? path);
+	}
+
+	/** The physical path on disk recorded for `module`, or null if unknown. */
+	public function sourcePhysicalPath(module:String):Null<String> {
+		var state = compiler.modules.get(module);
+		if (state != null)
+			return state.source.physicalPath ?? state.source.path;
+		#if (target.threaded && !eval)
+		editorSourcesMutex.acquire();
+		#end
+		var found = physicalPathByModule.get(module);
+		#if (target.threaded && !eval)
+		editorSourcesMutex.release();
+		#end
+		return found;
+	}
+
+	/** All non-placeholder module names known across loaded editor sources and the active compiler. */
+	public function knownModules():Array<String> {
+		var seen:Map<String, Bool> = [];
+		#if (target.threaded && !eval)
+		editorSourcesMutex.acquire();
+		#end
+		for (module in physicalPathByModule.keys())
+			seen.set(module, true);
+		#if (target.threaded && !eval)
+		editorSourcesMutex.release();
+		#end
+		for (name => state in compiler.modules)
+			if (!ModuleReachability.isPlaceholder(state))
+				seen.set(name, true);
+		var result = [for (name in seen.keys()) name];
+		result.sort(Reflect.compare);
+		return result;
 	}
 
 	static function comparablePhysicalPath(path:String):String {
@@ -329,118 +403,253 @@ class LanguageService {
 	 * belongs to (`SourcePackages`): where its `internal` declarations may be used, and whether it requires documentation.
 	 */
 	public function update(path:String, source:String, ?physicalPath:String):ModuleState {
+		var moduleName = ModulePath.fromFile(path),
+			nextKey = comparablePhysicalPath(physicalPath ?? path);
+		#if (target.threaded && !eval)
+		editorSourcesMutex.acquire();
+		#end
 		var known = editorSources.get(path);
-		if (known == null || known.text != source || known.physicalPath != physicalPath)
-			unchangedSinceAnalysis.clear();
+		if (known != null) {
+			var previousKey = comparablePhysicalPath(known.physicalPath ?? path);
+			if (previousKey != nextKey && compilerPathByPhysical.get(previousKey) == path)
+				compilerPathByPhysical.remove(previousKey);
+		}
 		editorSources.set(path, {text: source, physicalPath: physicalPath});
-		var nextKey = comparablePhysicalPath(physicalPath ?? path),
-			previousKey = known == null ? null : comparablePhysicalPath(known.physicalPath ?? path);
+		compilerPathByPhysical.set(nextKey, path);
+		physicalPathByModule.set(moduleName, physicalPath ?? path);
 		#if (target.threaded && !eval)
-		loadedSourcesMutex.acquire();
+		editorSourcesMutex.release();
 		#end
-		if (previousKey != null && previousKey != nextKey)
-			loadedSourceByPath.remove(previousKey);
-		loadedSourceByPath.set(nextKey, source);
-		#if (target.threaded && !eval)
-		loadedSourcesMutex.release();
-		#end
-		for (candidate in configurationCompilers)
-			if (candidate != compiler)
-				candidate.update(path, source, null, physicalPath);
-		var previous = compiler.modules.get(ModulePath.fromFile(path)),
+		var previous = compiler.modules.get(moduleName),
 			previousRevision = previous == null ? 0 : previous.revision,
-			state = compiler.update(path, source, null, physicalPath);
-		if (state.revision != previousRevision)
+			activeState:Null<ModuleState> = null;
+		if (activeConfiguration == null) {
+			activeState = compiler.update(path, source, null, physicalPath);
+		} else {
+			for (key => candidate in configurationCompilers) {
+				if (inSourceScope(configurationScopes.get(key), physicalPath)) {
+					var updated = candidate.update(path, source, null, physicalPath);
+					if (candidate == compiler)
+						activeState = updated;
+				}
+			}
+		}
+		if (activeState != null && activeState.revision != previousRevision)
 			invalidateWorkspaceIndex();
-		return state;
+		return activeState != null ? activeState : new ModuleState(moduleName,
+			new SourceFile(path, source, false, physicalPath));
 	}
 
 	public function remove(path:String):Bool {
-		unchangedSinceAnalysis.clear();
+		var name = ModulePath.fromFile(path);
+		#if (target.threaded && !eval)
+		editorSourcesMutex.acquire();
+		#end
 		var known = editorSources.get(path);
 		editorSources.remove(path);
-		var physical = known == null ? null : known.physicalPath,
-			key = comparablePhysicalPath(physical ?? path);
+		if (known != null) {
+			var physical = known.physicalPath ?? path,
+				key = comparablePhysicalPath(physical);
+			if (compilerPathByPhysical.get(key) == path)
+				compilerPathByPhysical.remove(key);
+			if (physicalPathByModule.get(name) == physical)
+				physicalPathByModule.remove(name);
+		}
 		#if (target.threaded && !eval)
-		loadedSourcesMutex.acquire();
-		#end
-		loadedSourceByPath.remove(key);
-		#if (target.threaded && !eval)
-		loadedSourcesMutex.release();
+		editorSourcesMutex.release();
 		#end
 		for (candidate in configurationCompilers)
 			if (candidate != compiler)
 				candidate.remove(path);
-		var name = ModulePath.fromFile(path), removed = compiler.remove(path);
-		analysedEntries.remove(name);
+		var removed = compiler.remove(path);
 		if (removed) {
 			workspaceIndex.remove(name);
 			invalidateWorkspaceIndex();
 		}
-		return removed;
+		return removed || known != null;
 	}
 
 	/**
 	 * Selects the compiler of a project configuration and gives it the configuration's defines, null-safety rules and packages, the
 	 * ones the project's build passes (`project.CompilerInputs`), so the editor reports what a build reports.
+	 * When `sourceScope` is given, only editor sources under those physical paths (plus virtual sources with no physical path)
+	 * are loaded into this configuration's compiler.
 	 */
 	public function configure(identity:String, scopeIdentity:String, defines:Array<String>,
 			?ffi:compiler.ffi.FfiRegistry.FfiConfiguration,
 			ffiIdentity:String = "", ?nullSafety:Array<compiler.NullSafetyRule>,
 			?sourcePackages:Array<compiler.SourcePackages.SourcePackage>, ?documentedPackage:String,
-			?warnings:Array<compiler.WarningRule>, ?escapingClosures:Array<String>):Void {
-		this.documentedPackage = documentedPackage;
-		// Another define, rule or package typed differently: what was analysed under the old settings is not current.
-		var settings = haxe.Json.stringify({
-			identity: identity,
-			defines: defines,
-			nullSafety: nullSafety,
-			sourcePackages: sourcePackages,
-			documentedPackage: documentedPackage,
-			warnings: warnings,
-			escapingClosures: escapingClosures
-		});
-		if (settings != configuredSettings) {
-			unchangedSinceAnalysis.clear();
-			analysedEntries.clear();
-			configuredSettings = settings;
+			?warnings:Array<compiler.WarningRule>, ?escapingClosures:Array<String>,
+			?sourceScope:Array<String>):Void {
+		var key = scopeIdentity + "\n" + ffiIdentity,
+			nextNullSafety = nullSafety == null ? [] : nullSafety,
+			nextSourcePackages = sourcePackages == null ? [] : sourcePackages,
+			nextWarnings = warnings == null ? [] : warnings,
+			nextEscapingClosures = escapingClosures == null ? [] : escapingClosures,
+			nextScope = normalizeScope(sourceScope),
+			sameSettings = activeConfiguration == key
+				&& activeIdentity == identity
+				&& this.documentedPackage == documentedPackage
+				&& activeLambdaTrailingValues == recordsLambdaTrailingValues
+				&& sameStrings(activeDefines, defines)
+				&& sameNullSafety(activeNullSafety, nextNullSafety)
+				&& sameSourcePackages(activeSourcePackages, nextSourcePackages)
+				&& sameWarnings(activeWarnings, nextWarnings)
+				&& sameStrings(activeEscapingClosures, nextEscapingClosures),
+			sameScope = sameOptionalStrings(activeSourceScope, nextScope);
+		if (sameSettings && sameScope)
+			return;
+		if (sameSettings && !sameScope) {
+			configurationScopes.set(key, nextScope);
+			activeSourceScope = nextScope;
+			if (replayScopedSources(compiler, nextScope) > 0)
+				invalidateWorkspaceIndex();
+			return;
 		}
-		var key = haxe.Json.stringify({scope: scopeIdentity, ffi: ffiIdentity});
+		this.documentedPackage = documentedPackage;
 		if (activeConfiguration != key) {
-			unchangedSinceAnalysis.clear();
-			analysedEntries.clear();
 			// Typed declarations and frozen FFI models belong to one configuration.
-			// Keep at most configurationCompilerLimit of them; updates reach every cached scope.
+			// Keep at most configurationCompilerLimit of them; updates reach every cached scope that owns the path.
 			var selected = configurationCompilers.get(key);
 			if (selected == null) {
-				PeakProbe.mark("lsp-configure-new-compiler");
-				selected = new Compiler(stdlib, compiler.exportIdentityState(), ffi);
-				selected.analysisOnly = analysisOnly;
-				for (path => source in editorSources)
-					selected.update(path, source.text, null, source.physicalPath);
+				if (activeConfiguration == null && key == "default\n" && ffi == null && nextScope == null) {
+					selected = compiler;
+				} else {
+					PeakProbe.mark("lsp-configure-new-compiler");
+					selected = new Compiler(stdlib, compiler.exportIdentityState(), ffi);
+					selected.analysisOnly = analysisOnly;
+					var replayed = replayScopedSources(selected, nextScope);
+					if (PeakProbe.on())
+						PeakProbe.mark("lsp-configure-replayed", "sources=" + replayed);
+				}
 				configurationCompilers.set(key, selected);
-				if (PeakProbe.on())
-					PeakProbe.mark("lsp-configure-replayed sources=" + Lambda.count(editorSources));
+			} else if (!sameOptionalStrings(configurationScopes.get(key), nextScope)) {
+				replayScopedSources(selected, nextScope);
 			}
+			configurationScopes.set(key, nextScope);
 			compiler = selected;
-			compiler.indexedBodyModules = analysisOnly ? analysedEntries : null;
 			activeConfiguration = key;
 			configurationOrder.remove(key);
 			configurationOrder.push(key);
-			while (configurationOrder.length > (configurationCompilerLimit < 1 ? 1 : configurationCompilerLimit))
-				configurationCompilers.remove(configurationOrder.shift());
+			var limit = configurationCompilerLimit < 1 ? 1 : configurationCompilerLimit;
+			while (configurationOrder.length > limit) {
+				var evicted = configurationOrder.shift();
+				if (evicted != null) {
+					configurationCompilers.remove(evicted);
+					configurationScopes.remove(evicted);
+					analysisOutcomes.remove(evicted);
+				}
+			}
+		} else if (!sameScope) {
+			configurationScopes.set(key, nextScope);
+			replayScopedSources(compiler, nextScope);
 		}
+		activeIdentity = identity;
+		activeDefines = defines.copy();
+		activeNullSafety = nextNullSafety.copy();
+		activeSourcePackages = nextSourcePackages.copy();
+		activeWarnings = nextWarnings.copy();
+		activeEscapingClosures = nextEscapingClosures.copy();
+		activeLambdaTrailingValues = recordsLambdaTrailingValues;
+		activeSourceScope = nextScope;
 		editorDefines = [for (define in defines) define => "1"];
 		workspaceIndex.clear();
 		invalidateWorkspaceIndex();
 		documentationIndex.clear();
 		structuralIndex.clear();
 		compiler.configure(identity, scopeIdentity, defines);
-		compiler.options = compiler.options.withNullSafety(nullSafety == null ? [] : nullSafety)
-			.withSourcePackages(sourcePackages == null ? [] : sourcePackages)
+		compiler.options = compiler.options.withNullSafety(nextNullSafety)
+			.withSourcePackages(nextSourcePackages)
 			.withLambdaTrailingValues(recordsLambdaTrailingValues)
-			.withWarnings(warnings == null ? [] : warnings)
-			.withEscapingClosures(escapingClosures == null ? [] : escapingClosures);
+			.withWarnings(nextWarnings)
+			.withEscapingClosures(nextEscapingClosures);
+	}
+
+	function replayScopedSources(target:Compiler, scope:Null<Array<String>>):Int {
+		var replayed = 0;
+		#if (target.threaded && !eval)
+		editorSourcesMutex.acquire();
+		#end
+		var snapshot = [for (path => source in editorSources) {path: path, text: source.text, physicalPath: source.physicalPath}];
+		#if (target.threaded && !eval)
+		editorSourcesMutex.release();
+		#end
+		for (entry in snapshot)
+			if (inSourceScope(scope, entry.physicalPath)) {
+				var existing = target.modules.get(ModulePath.fromFile(entry.path));
+				if (existing == null || existing.source.path != entry.path || existing.loadedText != entry.text
+					|| existing.source.physicalPath != (entry.physicalPath ?? entry.path)) {
+					target.update(entry.path, entry.text, null, entry.physicalPath);
+					replayed++;
+				}
+			}
+		return replayed;
+	}
+
+	static function normalizeScope(scope:Null<Array<String>>):Null<Array<String>> {
+		if (scope == null)
+			return null;
+		var normalized = [for (root in scope) comparablePhysicalPath(root)];
+		normalized.sort(Reflect.compare);
+		return normalized;
+	}
+
+	static function inSourceScope(scope:Null<Array<String>>, physicalPath:Null<String>):Bool {
+		if (scope == null || physicalPath == null)
+			return true;
+		var candidate = comparablePhysicalPath(physicalPath);
+		for (root in scope) {
+			var prefix = StringTools.endsWith(root, "/") ? root : root + "/";
+			if (candidate == root || StringTools.startsWith(candidate, prefix))
+				return true;
+		}
+		return false;
+	}
+
+	static function sameStrings(left:Array<String>, right:Array<String>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
+				return false;
+		return true;
+	}
+
+	static function sameOptionalStrings(left:Null<Array<String>>, right:Null<Array<String>>):Bool {
+		if (left == null || right == null)
+			return left == right;
+		return sameStrings(left, right);
+	}
+
+	static function sameNullSafety(left:Array<compiler.NullSafetyRule>, right:Array<compiler.NullSafetyRule>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index].argument() != right[index].argument())
+				return false;
+		return true;
+	}
+
+	static function sameSourcePackages(left:Array<compiler.SourcePackages.SourcePackage>,
+			right:Array<compiler.SourcePackages.SourcePackage>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length) {
+			var leftEntry = left[index], rightEntry = right[index];
+			if (leftEntry.name != rightEntry.name || leftEntry.root != rightEntry.root
+				|| !sameStrings(leftEntry.friends, rightEntry.friends))
+				return false;
+		}
+		return true;
+	}
+
+	static function sameWarnings(left:Array<compiler.WarningRule>, right:Array<compiler.WarningRule>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index].argument() != right[index].argument())
+				return false;
+		return true;
 	}
 
 	public function compile(entryModule:String, ?token:CancellationToken):CompileResult
@@ -450,28 +659,46 @@ class LanguageService {
 			?roots:Array<String>):compiler.Compiler.AnalysisResult {
 		try {
 			if (PeakProbe.on())
-				PeakProbe.mark("lsp-analyze-start " + entryModule + " loaded=" + Lambda.count(compiler.modules));
+				PeakProbe.mark("lsp-analyze-start", entryModule + " loaded=" + Lambda.count(compiler.modules));
+			var indexedBodies:Null<Map<String, Bool>> = null;
 			if (analysisOnly) {
-				analysedEntries.set(entryModule, true);
+				indexedBodies = [entryModule => true];
 				if (roots != null)
 					for (root in roots)
-						analysedEntries.set(root, true);
-				compiler.indexedBodyModules = analysedEntries;
+						indexedBodies.set(root, true);
 			}
-			unchangedSinceAnalysis.remove(entryModule);
-			var result = compiler.analyze(entryModule, token, {roots: roots});
+			var result = if (roots != null && indexedBodies != null)
+				compiler.analyze(entryModule, token, {
+					roots: roots,
+					tolerateUnresolved: analysisOnly,
+					indexedBodyModules: indexedBodies
+				})
+			else if (roots != null)
+				compiler.analyze(entryModule, token, {
+					roots: roots,
+					tolerateUnresolved: analysisOnly
+				})
+			else if (indexedBodies != null)
+				compiler.analyze(entryModule, token, {
+					tolerateUnresolved: analysisOnly,
+					indexedBodyModules: indexedBodies
+				})
+			else
+				compiler.analyze(entryModule, token, {
+					tolerateUnresolved: analysisOnly
+				});
 			// The closure typed whole with it (the workspace's own modules, not package code) has its diagnostics too: a
 			// dependent queued for diagnostics after an edit is usually in it, and analysing each again cost 2-3 s apiece.
 			if (roots == null || roots.length == 0) {
-				unchangedSinceAnalysis.set(entryModule, true);
+				recordAnalysisOutcome(entryModule, Succeeded);
 				for (name in result.moduleNames) {
 					var state = compiler.modules.get(name);
 					if (state != null && !state.packageCode)
-						unchangedSinceAnalysis.set(name, true);
+						recordAnalysisOutcome(name, Succeeded);
 				}
 			}
 			if (PeakProbe.on())
-				PeakProbe.mark("lsp-analyze-done " + entryModule + " typed=" + result.moduleNames.length + " retyped="
+				PeakProbe.mark("lsp-analyze-done", entryModule + " typed=" + result.moduleNames.length + " retyped="
 					+ result.retyped.length + " ms=" + Math.round(result.elapsedMs));
 			if (workspaceIndexComplete) {
 				for (name in result.moduleNames) {
@@ -489,16 +716,23 @@ class LanguageService {
 						break;
 					}
 			return result;
+		} catch (cancelled:compiler.core.CancellationError) {
+			throw cancelled;
 		} catch (error:CompileError) {
-			// The entry's diagnostics are what its own failed analysis found: analysing it again, as the background pass does after
-			// a request analysed it, fails the same way (about 4 s for Exosuit's ExosuitApp.hx). The rest of its closure is not
-			// marked: a failure can stop before typing a module, which would keep errors of its own unreported.
+			// The entry's diagnostics are what its own failed analysis found: analysing it again at the same inputRevision
+			// fails the same way. The rest of its closure is not marked: a failure can stop before typing a module,
+			// which would keep errors of its own unreported.
 			if (roots == null || roots.length == 0)
-				unchangedSinceAnalysis.set(entryModule, true);
+				recordAnalysisOutcome(entryModule, Failed(error.diagnostic.format()));
 			if (PeakProbe.on())
-				PeakProbe.mark("lsp-analyze-failed " + entryModule);
+				PeakProbe.mark("lsp-analyze-failed", entryModule);
 			recoverCurrentSyntax(entryModule);
 			PeakProbe.mark("lsp-recover-done");
+			throw error;
+		} catch (error:Dynamic) {
+			var message = Std.string(error);
+			if ((roots == null || roots.length == 0) && message == "Stack overflow")
+				recordAnalysisOutcome(entryModule, Failed(message));
 			throw error;
 		}
 	}
@@ -528,7 +762,7 @@ class LanguageService {
 			}
 		enqueue(compiler.modules.get(entryModule));
 		for (state in compiler.modules)
-			if (attempted(state))
+			if (state.ast == null && attempted(state))
 				enqueue(state);
 		var cursor = 0;
 		while (cursor < pending.length) {
@@ -545,25 +779,43 @@ class LanguageService {
 		compiler.semanticWorkspace.invalidateResolutionCache();
 	}
 
-	/** Whether an analysis of this compiler read the module: it was parsed, or failed to parse, or typed before. */
+	/** Whether an analysis previously read or failed on this module (making it a candidate for syntax recovery when `ast == null`). */
 	static function attempted(state:ModuleState):Bool
-		return state.ast != null || state.parseVersion > 0 || state.diagnostics.length > 0 || state.lastGoodAst != null;
+		return state.parseVersion > 0 || state.diagnostics.length > 0 || state.lastGoodAst != null;
 
-	/** The modules an import path names: `pack.Module`, the module of `pack.Module.Type`, or a package's modules for `pack.*`. */
+	/**
+	 * The modules an import path names: `pack.Module`, the module of `pack.Module.Type` or `pack.Module.Type.member`,
+	 * or a package's modules for `pack.*`.
+	 */
 	function importedModules(path:String):Array<ModuleState> {
 		if (StringTools.endsWith(path, ".*")) {
-			var prefix = path.substr(0, path.length - 1);
+			var prefix = path.substr(0, path.length - 1),
+				base = path.substr(0, path.length - 2),
+				direct = compiler.modules.get(base);
+			if (direct != null)
+				return [direct];
+			var dot = base.lastIndexOf(".");
+			if (dot > 0) {
+				var owner = compiler.modules.get(base.substr(0, dot));
+				if (owner != null)
+					return [owner];
+			}
 			return [
 				for (name => state in compiler.modules)
 					if (StringTools.startsWith(name, prefix) && name.indexOf(".", prefix.length) < 0) state
 			];
 		}
-		var direct = compiler.modules.get(path);
-		if (direct != null)
-			return [direct];
-		var dot = path.lastIndexOf(".");
-		var owner = dot > 0 ? compiler.modules.get(path.substr(0, dot)) : null;
-		return owner == null ? [] : [owner];
+		var candidate = path;
+		while (candidate.length > 0) {
+			var found = compiler.modules.get(candidate);
+			if (found != null)
+				return [found];
+			var dot = candidate.lastIndexOf(".");
+			if (dot <= 0)
+				break;
+			candidate = candidate.substr(0, dot);
+		}
+		return [];
 	}
 
 	function recoverModuleSyntax(state:ModuleState):Void {
@@ -812,10 +1064,13 @@ class LanguageService {
 
 	public function inlayHints(path:String, start:Int, end:Int, ?token:CancellationToken):Array<InlayHint> {
 		var state = stateFor(path),
-			model = state == null ? null : effectiveSemanticModel(state),
-			tokens = state == null ? null : effectiveTokens(state),
 			result:Array<InlayHint> = [];
-		if (state == null || model == null || tokens == null)
+		if (state == null)
+			return result;
+		ensureBodiesIndexed(state, token);
+		var model = effectiveSemanticModel(state),
+			tokens = effectiveTokens(state);
+		if (model == null || tokens == null)
 			return result;
 		for (index in 0...tokens.length) {
 			if (token != null)
@@ -1214,6 +1469,7 @@ class LanguageService {
 			ast = state == null ? null : effectiveAst(state);
 		if (state == null || ast == null)
 			return completionResult(result);
+		ensureBodiesIndexed(state, token);
 		var prefix = identifierPrefix(state.source, position);
 		var qualifier = memberQualifier(state.source, position),
 			model = effectiveSemanticModel(state),
@@ -1395,11 +1651,14 @@ class LanguageService {
 
 	public function semanticTokens(path:String, ?token:CancellationToken):Array<SemanticToken> {
 		var state = stateFor(path),
-			result:Array<SemanticToken> = [],
-			tokens = state == null ? null : effectiveTokens(state),
-			model = state == null ? null : effectiveSemanticModel(state);
+			result:Array<SemanticToken> = [];
+		if (state == null)
+			return result;
+		ensureBodiesIndexed(state, token);
+		var tokens = effectiveTokens(state),
+			model = effectiveSemanticModel(state);
 		var semanticTypes:Map<String, String> = [];
-		if (state == null || tokens == null)
+		if (tokens == null)
 			return result;
 		for (index in 0...tokens.length) {
 			var lexical = TokenId.ofRow(index);
@@ -1448,6 +1707,7 @@ class LanguageService {
 			ast = state == null ? null : effectiveAst(state);
 		if (state == null || ast == null)
 			return null;
+		ensureBodiesIndexed(state);
 		var model = effectiveSemanticModel(state),
 			indexedId = model == null ? null : model.index.symbolIdAt(position),
 			described = indexedId == null ? null : apiEntry(indexedId);
@@ -1518,10 +1778,13 @@ class LanguageService {
 	}
 
 	public function signatureHelp(path:String, position:Int):Null<SignatureHelp> {
-		var state = stateFor(path),
-			tokens = state == null ? null : effectiveTokens(state),
-			model = state == null ? null : effectiveSemanticModel(state);
-		if (state == null || tokens == null || model == null)
+		var state = stateFor(path);
+		if (state == null)
+			return null;
+		ensureBodiesIndexed(state);
+		var tokens = effectiveTokens(state),
+			model = effectiveSemanticModel(state);
+		if (tokens == null || model == null)
 			return null;
 		var open = callOpenToken(tokens, position);
 		if (open < 1)
@@ -1685,6 +1948,280 @@ class LanguageService {
 		return indexedDefinition(path, position);
 	}
 
+	/**
+		Syntax-backed definition fallback for a name on an `import` or `using` line at byte offset `position`,
+		resolved against the compiler's loaded/stdlib modules and their parsed ASTs.
+	**/
+	public function importDefinition(path:String, position:Int):Null<SymbolLocation> {
+		var resolved = resolveImportTarget(path, position);
+		return resolved == null ? null : resolved.location;
+	}
+
+	/**
+		Syntax-backed hover fallback for a name on an `import` or `using` line at byte offset `position`,
+		resolved against the compiler's loaded/stdlib modules and their parsed ASTs.
+	**/
+	public function importHover(path:String, position:Int):Null<String> {
+		var resolved = resolveImportTarget(path, position);
+		return resolved == null ? null : resolved.detail;
+	}
+
+	function resolveImportTarget(path:String, position:Int):Null<{location:SymbolLocation, detail:String}> {
+		var state = stateFor(path);
+		if (state == null)
+			return null;
+		var tokens = effectiveTokens(state);
+		if (tokens.length == 0) {
+			try {
+				var conditional = ConditionalCompilation.process(state.source, editorDefines);
+				tokens = new Lexer(state.source, conditional.text).tokenizeTable();
+			} catch (_:CompileError) {
+				return null;
+			}
+		}
+		var index = 0, segments:Null<Array<String>> = null, hit = -1;
+		while (index < tokens.length) {
+			var tok = TokenId.ofRow(index),
+				kind = tokens.kind(tok);
+			if (kind != Import && !(kind == Identifier && tokens.text(tok) == "using")) {
+				index++;
+				continue;
+			}
+			index++;
+			if (index >= tokens.length || tokens.kind(TokenId.ofRow(index)) != Identifier)
+				continue;
+			var parts:Array<String> = [], matched = -1;
+			while (index < tokens.length && tokens.kind(TokenId.ofRow(index)) == Identifier) {
+				var partTok = TokenId.ofRow(index);
+				if (position >= tokens.start(partTok) && position <= tokens.end(partTok))
+					matched = parts.length;
+				parts.push(tokens.text(partTok));
+				index++;
+				if (index + 1 < tokens.length && tokens.kind(TokenId.ofRow(index)) == Dot
+					&& tokens.kind(TokenId.ofRow(index + 1)) == Identifier)
+					index++;
+				else
+					break;
+			}
+			// `import a.B as Alias` / `import a.B in Alias`: cursor on `Alias` navigates to `a.B`.
+			if (index + 1 < tokens.length
+				&& (tokens.kind(TokenId.ofRow(index)) == In
+					|| (tokens.kind(TokenId.ofRow(index)) == Identifier && tokens.text(TokenId.ofRow(index)) == "as"))
+				&& tokens.kind(TokenId.ofRow(index + 1)) == Identifier) {
+				var aliasTok = TokenId.ofRow(index + 1);
+				if (position >= tokens.start(aliasTok) && position <= tokens.end(aliasTok))
+					matched = parts.length - 1;
+				index += 2;
+			}
+			if (matched >= 0) {
+				segments = parts;
+				hit = matched;
+				break;
+			}
+		}
+		if (segments == null || hit < 0)
+			return null;
+		var parts = segments;
+		function moduleFor(count:Int):Null<ModuleState> {
+			if (count <= 0)
+				return null;
+			var name = parts.slice(0, count).join("."),
+				loaded = compiler.modules.get(name);
+			if (loaded != null)
+				return ModuleReachability.isPlaceholder(loaded) ? null : loaded;
+			return compiler.readModule(name);
+		}
+		var declaration = parts[hit],
+			target = moduleFor(hit + 1),
+			ownerType:Null<String> = null,
+			allowTopLevel = true,
+			allowMembers = false;
+		if (target == null) {
+			target = moduleFor(hit);
+			if (target != null) {
+				ownerType = sourceName(target.name);
+				allowMembers = true;
+			}
+		}
+		if (target == null && hit >= 2) {
+			target = moduleFor(hit - 1);
+			if (target != null) {
+				ownerType = parts[hit - 1];
+				allowTopLevel = false;
+				allowMembers = true;
+			}
+		}
+		if (target == null)
+			return null;
+		var found = findAstImportDeclaration(target, declaration, ownerType, allowTopLevel, allowMembers),
+			span = found != null ? found.span : target.source.span(0, 0),
+			detail = found != null ? found.detail : "module " + target.name,
+			symbolName = found != null ? found.symbolName : declaration,
+			origin = compiler.ffi.sourceOrigin(target.source.path, symbolName);
+		var location:SymbolLocation = origin == null ? {
+			path: target.source.path,
+			span: span,
+			revision: snapshotRevision(target),
+			stale: false
+		} : {
+			path: origin.file.path,
+			span: origin,
+			revision: 0,
+			stale: false
+		};
+		return {location: location, detail: detail};
+	}
+
+	function parsedAstFor(state:ModuleState):Null<compiler.syntax.Ast.AstProgram> {
+		var ast = effectiveAst(state);
+		if (ast != null)
+			return ast;
+		try {
+			var conditional = ConditionalCompilation.process(state.source, editorDefines),
+				tokens = new Lexer(state.source, conditional.text).tokenizeTable();
+			return try new Parser(tokens).parseProgram() catch (_:CompileError) new Parser(tokens)
+				.parseProgramRecovering()
+				.program;
+		} catch (_:CompileError) {
+			return null;
+		}
+	}
+
+	function findAstImportDeclaration(state:ModuleState, declaration:String, ownerType:Null<String>,
+			allowTopLevel:Bool,
+			allowMembers:Bool):Null<{span:SourceSpan, detail:String, symbolName:String}> {
+		var ast = parsedAstFor(state);
+		if (ast == null)
+			return null;
+		if (allowTopLevel) {
+			for (decl in ast.classes)
+				if (decl.name == declaration)
+					return {
+						span: decl.nameSpan ?? decl.span,
+						detail: (decl.isStruct == true ? "struct " : "class ") + decl.name,
+						symbolName: decl.name
+					};
+			for (decl in ast.interfaces)
+				if (decl.name == declaration)
+					return {
+						span: decl.nameSpan ?? decl.span,
+						detail: "interface " + decl.name,
+						symbolName: decl.name
+					};
+			for (decl in ast.enums)
+				if (decl.name == declaration)
+					return {
+						span: decl.nameSpan ?? decl.span,
+						detail: "enum " + decl.name,
+						symbolName: decl.name
+					};
+			for (decl in ast.abstracts)
+				if (decl.name == declaration)
+					return {
+						span: decl.nameSpan ?? decl.span,
+						detail: (decl.values == null ? "abstract " : "enum abstract ") + decl.name,
+						symbolName: decl.name
+					};
+			for (alias in ast.aliases)
+				if (alias.name == declaration)
+					return {
+						span: alias.nameSpan ?? alias.span,
+						detail: 'typedef ${alias.name}=${typeName(alias.type)}',
+						symbolName: alias.name
+					};
+			for (fn in ast.functions)
+				if (fn.name == declaration)
+					return {
+						span: fn.nameSpan ?? fn.span,
+						detail: '${fn.name}():${resultText(state, ast, null, fn)}',
+						symbolName: fn.name
+					};
+			var moduleFields = ast.fields;
+			if (moduleFields != null)
+				for (field in moduleFields)
+					if (field.name == declaration)
+						return {
+							span: field.nameSpan ?? field.span,
+							detail: '${field.name}:${typeName(field.type)}',
+							symbolName: field.name
+						};
+		}
+		if (allowMembers) {
+			for (decl in ast.classes)
+				if (ownerType == null || decl.name == ownerType) {
+					for (field in decl.fields)
+						if (field.isStatic && field.name == declaration)
+							return {
+								span: field.nameSpan ?? field.span,
+								detail: '${field.name}:${fieldTypeText(state, ast, decl.name, field)}',
+								symbolName: decl.name + "." + field.name
+							};
+					for (method in decl.methods)
+						if (method.isStatic && method.name == declaration)
+							return {
+								span: method.nameSpan ?? method.span,
+								detail: methodDetail(state, ast, decl.name, method),
+								symbolName: decl.name + "." + method.name
+							};
+				}
+			for (decl in ast.enums)
+				if (ownerType == null || decl.name == ownerType) {
+					for (item in decl.cases)
+						if (item.name == declaration)
+							return {
+								span: item.span,
+								detail: decl.name + "." + item.name,
+								symbolName: decl.name + "." + item.name
+							};
+					var enumFields = decl.fields;
+					if (enumFields != null)
+						for (field in enumFields)
+							if (field.isStatic && field.name == declaration)
+								return {
+									span: field.nameSpan ?? field.span,
+									detail: '${field.name}:${typeName(field.type)}',
+									symbolName: decl.name + "." + field.name
+								};
+					var enumMethods = decl.methods;
+					if (enumMethods != null)
+						for (method in enumMethods)
+							if (method.isStatic && !EnumConstants.isGetter(method.name) && method.name == declaration)
+								return {
+									span: method.nameSpan ?? method.span,
+									detail: methodDetail(state, ast, decl.name, method),
+									symbolName: decl.name + "." + method.name
+								};
+				}
+			for (decl in ast.abstracts)
+				if (ownerType == null || decl.name == ownerType) {
+					var values = decl.values;
+					if (values != null)
+						for (value in values)
+							if (value.name == declaration)
+								return {
+									span: value.span,
+									detail: decl.name + "." + value.name,
+									symbolName: decl.name + "." + value.name
+								};
+					for (field in decl.fields)
+						if (field.isStatic && field.name == declaration)
+							return {
+								span: field.nameSpan ?? field.span,
+								detail: '${field.name}:${typeName(field.type)}',
+								symbolName: decl.name + "." + field.name
+							};
+					for (method in decl.methods)
+						if (method.isStatic && method.name == declaration)
+							return {
+								span: method.nameSpan ?? method.span,
+								detail: methodDetail(state, ast, decl.name, method),
+								symbolName: decl.name + "." + method.name
+							};
+				}
+		}
+		return null;
+	}
+
 	public function typeDefinition(path:String, position:Int, ?token:CancellationToken):Null<SymbolLocation> {
 		if (token != null)
 			token.check();
@@ -1801,15 +2338,13 @@ class LanguageService {
 		return indexed == null ? [] : indexed;
 	}
 
-	/** Indexes the bodies left out of `path`'s module, typed as part of another document's closure, the first time a request reads it. */
-	public function indexBodiesOf(path:String):Void {
-		var state = stateFor(path);
-		if (state == null || !analysisOnly)
+	/** Indexes any typed bodies left out of `state` during analysis, once, before a single-document query reads its index. */
+	function ensureBodiesIndexed(state:ModuleState, ?token:CancellationToken):Void {
+		if (!analysisOnly)
 			return;
-		analysedEntries.set(state.name, true);
-		var indexed = state.unindexedBodies.keys().hasNext();
+		var indexed = false;
 		try {
-			indexModuleBodies(state);
+			indexed = indexModuleBodies(state, token);
 		} catch (error:haxe.Exception) {
 			compiler.semanticWorkspace.invalidateResolutionCache();
 			throw error;
@@ -1819,35 +2354,21 @@ class LanguageService {
 	}
 
 	/**
-		Indexes the typed bodies analyses left out (`Compiler.indexedBodyModules`), for a query that reads every module's index:
-		references, rename, implementations and the call hierarchy. The first such query pays what each analysis saved.
+		Indexes the typed bodies analyses left out (`AnalysisRequest.indexedBodyModules`), for a query that reads every
+		module's index: references, rename, implementations and the call hierarchy. The first such query pays what each
+		analysis saved.
 	**/
 	function indexLeftOutBodies(?token:CancellationToken):Void {
-		// Check cancellation between modules and functions rather than inside `indexTypedFunction`, so no function is ever
-		// half-indexed while cancellation interrupts promptly instead of waiting across every module.
 		var indexed = false;
 		try {
 			for (state in compiler.modules) {
 				if (token != null)
 					token.check();
-				var model = state.semanticModel;
-				if (model == null || !state.unindexedBodies.keys().hasNext())
-					continue;
-				for (name in [for (name in state.unindexedBodies.keys()) name]) {
-					if (token != null)
-						token.check();
-					var fn = state.typedFunctions.get(name);
-					state.unindexedBodies.remove(name);
-					if (fn != null) {
-						indexed = true;
-						model.index.indexTypedFunction(fn, compiler.semanticWorkspace.resolveSymbolId,
-							compiler.semanticWorkspace.resolveEnumCaseId);
-					}
-				}
+				if (indexModuleBodies(state, token))
+					indexed = true;
 			}
 		} catch (error:haxe.Exception) {
-			if (indexed)
-				compiler.semanticWorkspace.invalidateResolutionCache();
+			compiler.semanticWorkspace.invalidateResolutionCache();
 			throw error;
 		}
 		if (indexed)
@@ -1856,19 +2377,27 @@ class LanguageService {
 			token.check();
 	}
 
-	/** Indexes the bodies `state`'s analysis left out, each whole, and says whether there were any. */
-	function indexModuleBodies(state:ModuleState):Bool {
+	/**
+		Indexes the bodies `state`'s analysis left out, checking `token` between functions so no function is ever
+		half-indexed, and returns whether any body was indexed.
+	**/
+	function indexModuleBodies(state:ModuleState, ?token:CancellationToken):Bool {
 		var model = state.semanticModel;
 		if (model == null || !state.unindexedBodies.keys().hasNext())
 			return false;
+		var indexed = false;
 		for (name in [for (name in state.unindexedBodies.keys()) name]) {
+			if (token != null)
+				token.check();
 			var fn = state.typedFunctions.get(name);
 			state.unindexedBodies.remove(name);
-			if (fn != null)
+			if (fn != null) {
+				indexed = true;
 				model.index.indexTypedFunction(fn, compiler.semanticWorkspace.resolveSymbolId,
 					compiler.semanticWorkspace.resolveEnumCaseId);
+			}
 		}
-		return true;
+		return indexed;
 	}
 
 	function indexedReferences(path:String, position:Int, ?token:CancellationToken):Null<Array<SymbolLocation>> {
@@ -1893,15 +2422,15 @@ class LanguageService {
 		return result.length > MAX_REFERENCE_RESULTS ? result.slice(0, MAX_REFERENCE_RESULTS) : result;
 	}
 
-	public function rename(path:String, position:Int, replacement:String):Array<TextEdit> {
-		indexLeftOutBodies();
+	public function rename(path:String, position:Int, replacement:String, ?token:CancellationToken):Array<TextEdit> {
+		indexLeftOutBodies(token);
 		var context = semanticQuery(path, position),
 			indexedId = context == null ? null : context.symbol,
 			name = symbolAt(path, position),
 			result:Array<TextEdit> = [];
 		if (indexedId == null || name == null || !isIdentifier(replacement) || replacement == name)
 			return result;
-		var targetReferences = references(path, position);
+		var targetReferences = references(path, position, token);
 		if (indexedRenameCollides(indexedId, replacement, targetReferences))
 			return result;
 		for (reference in targetReferences)
@@ -1984,9 +2513,12 @@ class LanguageService {
 	}
 
 	function semanticQuery(path:String, position:Int, ?qualifier:String):Null<SemanticQueryContext> {
-		var state = stateFor(path),
-			model = state == null ? null : effectiveSemanticModel(state);
-		return state == null || model == null ? null : {
+		var state = stateFor(path);
+		if (state == null)
+			return null;
+		ensureBodiesIndexed(state);
+		var model = effectiveSemanticModel(state);
+		return model == null ? null : {
 			state: state,
 			model: model,
 			symbol: model.index.symbolIdAt(position),
@@ -2818,25 +3350,5 @@ class LanguageService {
 	}
 
 	static function compilerTypeName(type:CompilerType):String
-		return switch type {
-			case TDynamic: "Dynamic";
-			case TTypeParameter(_, name): name;
-			case TInt: "Int";
-			case TInt64: StdlibNames.INT64;
-			case TFloat: "Float";
-			case TBool: "Bool";
-			case TString: "String";
-			case TVoid: "Void";
-			case TArray(element): 'Array<${compilerTypeName(element)}>';
-			case TIterator(element): 'Iterator<${compilerTypeName(element)}>';
-			case TMap(key, value): 'Map<${compilerTypeName(key)},${compilerTypeName(value)}>';
-			case TNullable(element): 'Null<${compilerTypeName(element)}>';
-			case TInstance(_, name, arguments): arguments.length == 0 ? name.name : name
-				+ "<"
-				+ [for (argument in arguments) compilerTypeName(argument)].join(",") + ">";
-			case TFunction(arguments, result,
-				_): "(" + [for (argument in arguments) compilerTypeName(argument)].join(",")
-				+ ")->" + compilerTypeName(result);
-			default: compiler.semantic.SemanticSignature.display(type); // not Std.string: it prints the whole type graph (Type.hx)
-		};
+		return compiler.semantic.SemanticSignature.display(type);
 }
