@@ -56,6 +56,9 @@ class QueryDatabase {
 	@:allow(compiler.query)
 	final kinds:Array<QueryKindBase> = [];
 
+	/** The names of `kinds`, each a kind's own: a store keeps a kind's memos under its name. */
+	final kindNames:Map<String, Bool> = [];
+
 	/** The tables of objects the persisted kinds' values hold, each object written once per store (`QueryObjectTable`). */
 	final tables:Array<compiler.query.QueryStore.QueryObjectTable> = [];
 
@@ -81,6 +84,9 @@ class QueryDatabase {
 	public function new() {}
 
 	public function register<K:QueryKindBase>(kind:K):K {
+		if (kindNames.exists(kind.kindName))
+			throw new compiler.core.InternalError("two query kinds are named " + kind.kindName);
+		kindNames.set(kind.kindName, true);
 		kind.register(kinds.length);
 		kinds.push(kind);
 		return kind;
@@ -208,7 +214,6 @@ class QueryDatabase {
 				.InternalError("a query store is not written from a database whose reads are partial");
 		var output = new compiler.query.QueryStore.QueryStoreWriter(),
 			persisted = [for (kind in kinds) if (kind.persists()) kind],
-			names = new Map<String, Bool>(),
 			since = whole ? 0 : savedAt;
 		if (whole)
 			for (table in tables)
@@ -216,9 +221,6 @@ class QueryDatabase {
 		output.text(identity);
 		output.int(persisted.length);
 		for (kind in persisted) {
-			if (names.exists(kind.kindName))
-				throw new compiler.core.InternalError("two persisted query kinds are named " + kind.kindName);
-			names.set(kind.kindName, true);
 			output.text(kind.kindName);
 			output.text(kind.family);
 			output.int(kind.index);
