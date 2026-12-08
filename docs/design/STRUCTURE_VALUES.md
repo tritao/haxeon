@@ -1,6 +1,6 @@
 # Structure values: open anonymous types and width subtyping (design note)
 
-Status: in progress; decisions 1 to 5 taken by the user; slices 0, 5 (open literal structures) and 6 (`localExpectedTypes` deleted) have landed, see "As built".
+Status: in progress; decisions 1 to 5 taken by the user; slices 0, 5 (open literal structures) and 6 (`localExpectedTypes` deleted) have landed, see "As built". The representation slices are re-planned on INTERFACE_VALUES.md's class-id entries, proposed 2026-12-08 ("The representation slices on class-id entries").
 Architecture plan step 2.6 (`../reports/2026-11-architecture-review.md`), approved as a step by the user on 2026-11-18;
 this note is its design.
 Follows 2.3 (type variables) and runs beside 2.5 ([LAZY_DECLARATION_TYPING.md](LAZY_DECLARATION_TYPING.md)), with
@@ -514,6 +514,43 @@ Order and parallelism:
 - Slice 3 needs 2b only and is the one that pays back early on lru.
 - Slice 6 follows 5. Slice 7 follows 4.
 - Slice 8 needs 2b and [INTERFACE_VALUES.md](INTERFACE_VALUES.md) (an interface value is the object itself on HashLink). The exact-class arm (`IrExactTypeFacts`, `__object_has_exact_type`) deliberately fails for a value behind an HL virtual, because the cast after it would be unsound. So while interface values are virtuals, every interface-variable access would miss the fast arm. Unwrapping the virtual in each access is the cost the interface-values design removes, so it is a prerequisite, not part of this slice. It replaces the bridge 9f2db038d used for interface variables: one mechanism for structures, interface variables and erased generics, so a monomorphic access runs at direct-field speed.
+
+### The representation slices on class-id entries (proposed 2026-12-08)
+
+[INTERFACE_VALUES.md](INTERFACE_VALUES.md) is done: an interface value is its object on every backend, a call goes through a
+generated entry (`IrInterfaceDispatch`: the receiver's `ClassId`, a binary search over the implementing classes' ids, at each leaf an
+exact-class proof and a direct call), HashLink class types list their interfaces, and the runtime's type tests read class ids. That is
+the mechanism slices 2b, 3 and 8 describe for structures, erased owners and interface variables, built once. The proposal is to make
+it the only one, by giving its leaves two more kinds, and to re-slice the representation track on it:
+
+- **Leaves read and write fields.** A leaf today calls the class's implementation. A field leaf reads or writes the class's own
+  field inline after the same proof (split nullable scalars through `IrNullableScalarFlow`, as `IrGenericOwnerErasure.emitArm` does).
+  The entry's name says what it is for (`$interface-call:`, `$class-call:`, and a field form), its plan is a provider row like the
+  others, and the search, the id facts, the splice of small entries and the live call by name are shared. The miss path of a field
+  leaf in a live HashLink build is a read by name (`Reflect.field`'s runtime path), as a method's is `__interface_method`.
+- **Slice 3, erased generic owners.** The erased operations of `G<Dynamic>` (`get`, `set`, `call`) become entries over the classes
+  of `G`'s family. This replaces `IrGenericOwnerErasure`'s linear chain of exact tests (`dispatchOf`) and its own-class fast path
+  (`fastPathOf`): an entry of up to four classes is spliced into its caller already, in a build that is not live. The checked arms (`__std_is_of_type`) stay as the
+  miss path while a value can still reach the owner behind a structural virtual, and go with 2a. Gate: `benchmarks/structure-access`
+  and lru on HashLink and both Wasm targets, self-compile instructions, Wasm module sizes.
+- **Slice 8, interface variables.** A `default` side through an interface calls `$get_x`/`$set_x` today, so its entry's leaf calls a
+  hidden accessor each implementing class is given (`InterfaceFieldAccessors.add`). With field leaves the entry reads or writes the
+  class's variable inline, and the hidden accessors on classes are deleted; the interface keeps the names only as its entries' keys.
+  `get`/`set` sides are real methods and stay calls. Needs nothing from 2a.
+- **2a and 2b, structures.** `IrType.Structure(S)` is the object, physically `dyn` as an interface value is. A field access on a
+  structure value is an entry keyed by the structure's field (the classes whose layout has it, which the class-id plan already knows
+  per program); its miss path is the read by name, which is also what a `Dynamic` retyped to a structure without the field takes
+  (decision 2). The structures' HashLink virtuals then go: no `ToVirtual` of a structure is emitted, and the `HVIRTUAL` unwraps in
+  `native/runtime` that INTERFACE_VALUES.md's audit kept for structural views are deleted with them. Slice 4 (the typer's relations)
+  follows, unchanged.
+
+Order: field leaves with slice 8 first (smallest, measurable on its own: an interface variable read becomes a field read in the
+common case), then slice 3, then 2a with 2b. 3b of the order handed over on 2026-11-22 (stop erasing regular recursion in generic enums) is about enum payload
+layout, not dispatch: it stays a separate slice, unchanged, and can go before or after these. Each is a commit series that leaves the tree green with the gates above.
+
+Open, to decide from measurements: how many field entries a large program makes (the UI's structures by field) against the
+engine's no-net-memory-growth rule, and whether a structure field read with one class in the program should be a direct read
+with no entry at all (the closed-world case Wasm already exploits).
 
 ## Tests
 
