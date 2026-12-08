@@ -43,25 +43,46 @@ import compiler.query.QueryKind.QueryRead;
 @:nullSafety(Strict)
 class IrInlinedForm {
 	@:processWide("the form of every function no caller may splice, only ever read")
-	public static final NONE = new IrInlinedForm(null);
+	public static final NONE = new IrInlinedForm(null, null, false);
 
-	public final body:Null<IrBody>;
+	var known:Null<IrBody>;
 
-	/** Whether a caller may splice `body` (`IrInliner.spliceableForm`), worked out once for the form. */
+	/** How to decode the body of a form a store holds, until it is first read; null once read, or for a form made here. */
+	var stored:Null<() -> IrBody>;
+
+	/** Whether a caller may splice the body (`IrInliner.spliceableForm`), worked out once for the form and stored with it. */
 	public final splices:Bool;
 
-	public function new(body:Null<IrBody>) {
-		this.body = body;
-		splices = body != null && IrInliner.spliceableForm(body);
+	function new(known:Null<IrBody>, stored:Null<() -> IrBody>, splices:Bool) {
+		this.known = known;
+		this.stored = stored;
+		this.splices = splices;
+	}
+
+	public static function of(body:Null<IrBody>):IrInlinedForm
+		return new IrInlinedForm(body, null, body != null && IrInliner.spliceableForm(body));
+
+	/** A form a store holds: its body is decoded when first read (`body`), which a restarted build does only for what it splices. */
+	public static function ofStored(@:escaping stored:() -> IrBody, splices:Bool):IrInlinedForm
+		return new IrInlinedForm(null, stored, splices);
+
+	public function body():Null<IrBody> {
+		var decode = stored;
+		if (decode != null) {
+			known = decode();
+			stored = null;
+		}
+		return known;
 	}
 
 	/** Whether two forms give a caller the same: neither may be spliced, or both may and their bodies are the same. */
 	public static function same(left:IrInlinedForm, right:IrInlinedForm):Bool {
 		if (left.splices != right.splices)
 			return false;
-		var leftBody = left.body, rightBody = right.body;
-		return !left.splices || leftBody != null && rightBody != null
-			&& IrFunctionStateEquality.sameBodies(leftBody, rightBody);
+		if (!left.splices)
+			return true;
+		var leftBody = left.body(), rightBody = right.body();
+		return leftBody != null && rightBody != null && IrFunctionStateEquality.sameBodies(leftBody, rightBody);
 	}
 }
 
@@ -273,8 +294,9 @@ class IrInlineQueries {
 
 	function writeForm(table:compiler.ir.codec.IrFunctionTable, form:IrInlinedForm, slot:Int,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
-		var body = form.body;
+		var body = form.body();
 		output.int(body == null ? -1 : table.numberOfBody(body));
+		output.int(form.splices ? 1 : 0);
 		var input = slot < inputs.length ? inputs[slot] : 0;
 		output.int(input == 0 ? 0 : 1);
 		if (input != 0)
@@ -286,7 +308,8 @@ class IrInlineQueries {
 	function readForm(table:compiler.ir.codec.IrFunctionTable, input:compiler.query.QueryStore.QueryStoreReader,
 			slot:Int):IrInlinedForm {
 		var body = input.int(),
-			form = body < 0 ? IrInlinedForm.NONE : new IrInlinedForm(table.loadedBodyAt(body)),
+			splices = input.int() != 0,
+			form = body < 0 ? IrInlinedForm.NONE : IrInlinedForm.ofStored(table.loadedBodyLater(body), splices),
 			from = input.int() == 0 ? 0 : table.loadedVersion(input),
 			kept = input.int();
 		if (slot >= 0) {
@@ -349,7 +372,7 @@ class IrInlineQueries {
 			var fn = cleaned[slot];
 			if (fn != null && thawed(fn))
 				return 'cleaned ${fn.name}';
-			var form = fn == null || forms.verifiedIn(slot) == 0 ? null : forms.value(slot).body;
+			var form = fn == null || forms.verifiedIn(slot) == 0 ? null : forms.value(slot).body();
 			if (form != null && !form.frozen)
 				return 'inlined form ${form.name}';
 		}
@@ -451,6 +474,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 	/** By function id, its inlined form once inlined, null for one no caller may splice (`IrInlinedForm`); see `finished`. */
 	final done:Array<Null<IrBody>>;
+
+	/** By function id, the form its memo held, whose body `finishedForm` decodes into `done` when first read. */
+	final heldForms:Array<Null<IrInlinedForm>> = [];
 
 	/** By function id, whether it was inlined or its memo held in this compile. */
 	final finished:Array<Bool>;
@@ -617,6 +643,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		done.resize(count);
 		for (i in 0...count)
 			done[i] = null;
+		heldForms.resize(count);
 		IrPassScratch.filledBools(finished, count, false);
 		IrPassScratch.filledInts(splices, count, 0);
 		if (!memoizes)
@@ -1121,7 +1148,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	function splicesForm(id:Int):Bool {
 		var known = splices[id];
 		if (known == 0) {
-			var form = done[id];
+			var form = finishedForm(id);
 			known = form != null && spliceableForm(form) ? 1 : 2;
 			splices[id] = known;
 		}
@@ -1188,7 +1215,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	/** Takes the memo of function `id`, which holds, as its forms in this compile. */
 	function take(queries:IrInlineQueries, id:Int):Void {
 		var slot = slots[id], kept = queries.forms.value(slot);
-		done[id] = kept.body;
+		heldForms[id] = kept;
 		finished[id] = true;
 		splices[id] = kept.splices ? 1 : 2;
 		cleanedForms[id] = queries.cleanedOf(slot);
@@ -1201,21 +1228,31 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			queries.keepCleaned(slots[id], cleaned);
 	}
 
+	/** The inlined form of function `id`, which is finished: a held form's body is decoded here, when first read. */
+	function finishedForm(id:Int):Null<IrBody> {
+		var held = heldForms[id];
+		if (held != null) {
+			done[id] = held.body();
+			heldForms[id] = null;
+		}
+		return done[id];
+	}
+
 	/** Function `id`'s inlined form, null when no caller may splice it (`IrInlinedForm`). */
 	function inlinedVersion(id:Int):Null<IrBody> {
 		if (finished[id])
-			return done[id];
+			return finishedForm(id);
 		var queries = this.queries, memos = this.memos, original = functions[id], name = original.name;
 		var held = queries != null && holds(queries, id);
 		if (queries != null && held && !checkingMemo) {
 			take(queries, id);
-			return done[id];
+			return finishedForm(id);
 		}
 		var slot = queries == null ? -1 : slots[id];
 		// The cleaned form kept with a memo made from this source, which its inlining left as it was: when the inlining leaves it as it
 		// is again, the cleaned form is this compile's too.
 		var lastCleaned = queries == null || held || !queries.madeFrom(slot, original.version)
-			|| queries.forms.value(slot).body != sourceBody(original) ? null : queries.cleanedOf(slot);
+			|| queries.forms.value(slot).body() != sourceBody(original) ? null : queries.cleanedOf(slot);
 		visiting[id] = true;
 		depth++;
 		frameIds.push(id);
@@ -1273,7 +1310,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		}
 		objectFrames.pop();
 		table.consulted = objectFrames.length > 0 ? objectFrames[objectFrames.length - 1] : null;
-		var form = result == null ? IrInlinedForm.NONE : new IrInlinedForm(result);
+		var form = result == null ? IrInlinedForm.NONE : IrInlinedForm.of(result);
 		if (queries != null && memos != null) {
 			if (held) {
 				// What the memo holds is what callers read of the form and the function's cleaned form, which a function no caller
@@ -1288,7 +1325,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				if (kept == null || !IrFunctionStateEquality.same(kept, cleaned))
 					throw new InternalError('--check-reuse: the cleaned form of $name differs from the one its memo holds');
 				take(queries, id);
-				return done[id];
+				return finishedForm(id);
 			}
 			queries.end(memos.database, slot, original.version, form, isImpure);
 		}

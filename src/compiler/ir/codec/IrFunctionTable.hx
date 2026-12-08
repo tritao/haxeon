@@ -131,6 +131,10 @@ class IrFunctionTable extends QueryObjectTable {
 	public function loadedBodyAt(number:Int):compiler.ir.model.IrBody
 		return storedBodyAt(number).body();
 
+	/** How to read the body numbered `number` in the store being loaded, decoded when first called and then shared. */
+	public function loadedBodyLater(number:Int):() -> compiler.ir.model.IrBody
+		return storedBodyAt(number).body;
+
 	function storedBodyAt(number:Int):IrStoredBody {
 		if (number < 0 || number >= loadedBodies.length)
 			throw new InternalError('invalid body $number in query store');

@@ -70,7 +70,7 @@ class QueryValueCodec<V> {
  */
 class QueryStoreWriter {
 	public static inline final MAGIC = 0x53514851; // "QHQS", little-endian
-	public static inline final VERSION = 7;
+	public static inline final VERSION = 8;
 
 	static inline final FIRST_CHUNK = 1 << 16;
 	static inline final LARGEST_CHUNK = 1 << 22;
