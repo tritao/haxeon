@@ -201,6 +201,10 @@ for inline in 0 1; do
 			--output="$parity_output_dir/wasm-parity-$target-lane-policy-census-inline-$inline.wasm" \
 			--entry=struct-array-lane-policy --root=tests/programs tests/programs/struct-array-lane-policy.hx
 		haxeon_compile_async $( ((inline)) || echo --no-inline ) --target="$target" "${iterator_census_flags[@]}" \
+			--export=Mounts.prepare --export=Mounts.perform --export=Mounts.expected \
+			--output="$parity_output_dir/wasm-parity-$target-interface-view-census-inline-$inline.wasm" \
+			--entry=interface-view-allocations --root=tests/programs tests/programs/interface-view-allocations.hx
+		haxeon_compile_async $( ((inline)) || echo --no-inline ) --target="$target" "${iterator_census_flags[@]}" \
 			--export=CarrierCensus.prepare --export=CarrierCensus.pointers --export=CarrierCensus.pointerGetter --export=CarrierCensus.ints \
 			--export=CarrierCensus.floats --export=CarrierCensus.values --export=CarrierCensus.genericPointers \
 			--export=CarrierCensus.genericInts --export=CarrierCensus.genericFloats --export=CarrierCensus.genericValues \
@@ -1206,6 +1210,17 @@ async function run(name, target) {
 	    if (result !== n || allocations !== 0)
 	      failures.push(`lane policy census (${target}, inline=${inline}, n=${n}): result=${result}, allocations=${allocations}`);
 	    else console.log(`PASS: lane policy census on ${target}, inline=${inline}, n=${n}`);
+	  }
+	  const viewBytes = fs.readFileSync(path.join(outputDir, `wasm-parity-${target}-interface-view-census-inline-${inline}.wasm`));
+	  const view = (await WebAssembly.instantiate(viewBytes, {haxeon_runtime: runtime, std})).instance;
+	  const viewCount = target === "wasm32" ? view.exports["haxeon.memory.allocation_count"] : view.exports.__allocation_count;
+	  for (const n of [8, 1024]) {
+	    view.exports["Mounts.prepare"](n);
+	    const expected = view.exports["Mounts.expected"]();
+	    const before = viewCount(), result = view.exports["Mounts.perform"](), allocations = viewCount() - before;
+	    if (result !== expected || allocations !== 0)
+	      failures.push(`interface view census (${target}, inline=${inline}, n=${n}): result=${result}, expected=${expected}, allocations=${allocations}`);
+	    else console.log(`PASS: interface view census on ${target}, inline=${inline}, n=${n}`);
 	  }
 	  const wordBytes = fs.readFileSync(path.join(outputDir, `wasm-parity-${target}-word-access-census-inline-${inline}.wasm`));
 	  const word = (await WebAssembly.instantiate(wordBytes, {haxeon_runtime: runtime, std})).instance;

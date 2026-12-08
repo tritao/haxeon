@@ -588,6 +588,41 @@ class WarmEditCatalogueMain {
 				edit: ["Dog.hx" => swap(dog, "class Dog", "class Dog implements Labeled")]
 			},
 			{
+				kind: "add an implementor of an interface an unchanged module calls through",
+				files: [
+					"Named.hx" => named,
+					"Labeled.hx" => labeled,
+					"Cat.hx" => cat,
+					"Caller.hx"
+						=> "class Caller { public static function length(n:Named):Int return n.name().length; }",
+					"Main.hx" => "class Main { static function main():Int return Caller.length(new Cat()); }"
+				],
+				edit: [
+					"Dog.hx" => swap(dog, "class Dog", "class Dog implements Named"),
+					"Main.hx"
+						=> "class Main { static function main():Int return Caller.length(new Cat()) + Caller.length(new Dog()); }"
+				]
+			},
+			{
+				kind: "make a base class implement an interface its subclass declares, which an unchanged module tests for",
+				files: [
+					"Named.hx" => named,
+					"Labeled.hx" => labeled,
+					"Animal.hx" => animal,
+					"Puppy.hx"
+						=> "class Puppy extends Animal implements Named implements Labeled { public function new() super(); public function name():String return \"pup\"; }",
+					"Probe.hx" => probe,
+					"Main.hx"
+						=> "class Main { static function main():Int return Probe.of(new Puppy()) + Probe.of(new Animal()); }"
+				],
+				edit: [
+					"Animal.hx"
+						=> "class Animal implements Named { public function new() {} public function legs():Int return 4; public function name():String return \"any\"; }",
+					"Puppy.hx"
+						=> "class Puppy extends Animal implements Named implements Labeled { public function new() super(); override public function name():String return \"pup\"; }"
+				]
+			},
+			{
 				kind: "change a field's type, which an unchanged module reads",
 				files: [
 					"Stat.hx" => "class Stat { public var count:Int = 3; public function new() {} }",

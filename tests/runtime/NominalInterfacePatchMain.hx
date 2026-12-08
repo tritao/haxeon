@@ -17,13 +17,16 @@ class NominalInterfacePatchMain {
 			version:Int):String return "import Contract.Reader; import Contract.BaseReader; import Contract.Other; import Contract.contractVersion;\n"
 		+ "class Owner implements Reader { public var saved:Reader; public function new() { saved=this; } public function score():Int return 7; }\n"
 		+ (extra ? "class Added implements Reader { public function new() {} public function score():Int return 9; }\n"
-		: "") + "function make():Owner return new Owner();\n" + "function probe(value:Dynamic):Int {\n"
+		: "")
+		+ "function make():Owner return new Owner();\n" // Unchanged by every edit: a call through it reaches a class a patch adds through the dispatch entry the patch replaces.
+		+ "function scoreOf(reader:Reader):Int return reader.score();\n" + "function probe(value:Dynamic):Int {\n"
 		+ " if (!Std.isOfType(value, Reader) || !Std.isOfType(value, BaseReader)) return 1;\n"
 		+ " if (Std.isOfType(value, Other)) return 2;\n"
 		+ " var cached:Reader=cast Reflect.field(value,\"saved\"); if (!Std.isOfType(cached,Reader) || !Std.isOfType(cached,BaseReader) || Std.isOfType(cached,Other)) return 4;\n"
-		+ " var view:Reader=cast value;\n" + ' return view.score()==7 && contractVersion()==$version ? 42 : 3;\n}\n'
+		+ " var view:Reader=cast value;\n"
+		+ ' return view.score()==7 && scoreOf(view)==7 && contractVersion()==$version ? 42 : 3;\n}\n'
 		+ (extra
-		? "function added():Int { var value:Dynamic=new Added(); if (!Std.isOfType(value,Reader) || Std.isOfType(value,Other)) return 1; var view:Reader=cast value; return view.score()==9?42:2; }\n"
+		? "function added():Int { var value:Dynamic=new Added(); if (!Std.isOfType(value,Reader) || Std.isOfType(value,Other)) return 1; var view:Reader=cast value; return view.score()==9 && scoreOf(view)==9?42:2; }\n"
 		: "") + "function main():Int return probe(make())" + (extra ? "+(added()==42?0:10)" : "") + ";\n";
 	static function main():Void {
 		var compiler = configuredCompiler();

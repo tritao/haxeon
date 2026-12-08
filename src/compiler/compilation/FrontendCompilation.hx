@@ -2973,10 +2973,14 @@ class FrontendCompilation {
 	 * `--check-reuse` of a live build (docs/design/LIVE_PRUNING.md, "Live `--check-reuse`"): the same tree built from a fresh
 	 * state, with the same options and roots, reaches the same functions, each with the same final IR, and stubs the same methods,
 	 * whatever the session's memos held. A function first reached many edits after it was generated is then lowered from what a
-	 * fresh build makes of it; the backend checks the lowering (`HashLinkBackendSession`).
+	 * fresh build makes of it; the backend checks the lowering (`HashLinkBackendSession`). The fresh state starts from the session's
+	 * class ids: they are the running module's identity, as its stable function ids are, and the dispatch entries order their
+	 * arms by them, so a class added late in the session keeps the id it was given.
 	 */
 	static function checkLiveAfresh(build:FrontendBuild, ir:IrProgram):Void {
-		var fresh = build.context.over(build.context.state.freshFromSources()), freshBuild:Null<FrontendBuild> = null;
+		var state = build.context.state.freshFromSources();
+		state.classIds = build.context.state.classIds;
+		var fresh = build.context.over(state), freshBuild:Null<FrontendBuild> = null;
 		try
 			freshBuild = throughTables(fresh, build.entryModule, build.token, [], true, false, null, null, null).build
 		catch (error:CompileError)

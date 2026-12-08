@@ -1,10 +1,11 @@
 # Interface values: one model on every backend
 
 Status: plan step 0 (the call-cost measurements), the IR's `ClassId` with persistent class ids (`IrClassIds`, implementation log 1) and
-plan steps 1, 2 and 3 (implementation logs 2 to 5: every backend calls the same dispatch entries, and classes carry no interface cache
-fields) are done; steps 4 and 5 (the tests and the allocation gate) are left. Direction from dev-71: **an interface value is the object itself, and a call dispatches through the
+every plan step (implementation logs 2 to 6: every backend calls the same dispatch entries, classes carry no interface cache fields, and
+the tests and the allocation gate guard them) is done. Direction from dev-71: **an interface value is the object itself, and a call dispatches through the
 class**, as the Wasm backends already do. HashLink virtuals stay only for structural and anonymous types and for Dynamic views that need them.
-Target: `InterfaceMountRepro` allocates 0 bytes for the conversions on HashLink, Wasm32 and Wasm GC.
+Target: `InterfaceMountRepro` allocates 0 bytes for the conversions on HashLink, Wasm32 and Wasm GC. Met: its in-repo form,
+`tests/programs/interface-view-allocations.hx`, allocates nothing on all three (implementation log 6).
 
 ## What happens today
 
@@ -186,9 +187,9 @@ HashLink type metadata (implementation log 5).
    tests through class ids (a compiled test over the implementors' ids, as the entries do) leave only the reflective test with a runtime type
    value reading them, so this step waited for those.
 3. Done (implementation log 3): Wasm calls the same entries. Gate: Wasm module sizes and the wasm-parity corpus do not get worse.
-4. Tests: the reflection view (above), the native audit (the 11 `HVIRTUAL` sites in `native/runtime`), a warm-edit test that adds an implementor and
+4. Done (implementation log 6). Tests: the reflection view (above), the native audit (the 11 `HVIRTUAL` sites in `native/runtime`), a warm-edit test that adds an implementor and
    must equal a cold build under `--check-reuse`, the live patch of an added implementor, and the `hl_dyn_cast*` check above.
-5. Gate: `InterfaceMountRepro` allocates 0 bytes on HashLink, Wasm32 and Wasm GC; the driver passes in both prune modes; the live regression
+5. Done (implementation log 6). Gate: `InterfaceMountRepro` allocates 0 bytes on HashLink, Wasm32 and Wasm GC; the driver passes in both prune modes; the live regression
    (a retained object and its interface view through edits and added implementors) passes.
 
 ## Open decisions
@@ -254,3 +255,12 @@ HashLink type metadata (implementation log 5).
    matching a virtual by its nominal identity so an object an earlier generation made still answers, and the unnamed cache field per interface
    is gone (`HlLower.implementedInterfaces`, the compiler identity state is HCS 13). An object loses 8 bytes per interface its class
    declares: 2M objects of a class with three interfaces peak at 65.0 MB of RSS against 122.5 MB.
+6. **Tests and the allocation gate (plan steps 4 and 5).** `tests/programs/interface-view-allocations.hx` converts each instance to an
+   interface for the first time, stores, calls, tests and casts it, and allocates nothing: on HashLink and the C backend by the collector's
+   count, on Wasm32 and Wasm GC by the parity suite's census (`Mounts.perform`, inlining on and off). The warm-edit catalogue adds an
+   implementor an unchanged module calls through, and has a base class take over an interface its subclass declares, in plain and live
+   builds; the first found that a live build's `--check-reuse` built afresh without the session's class ids, so a class added late got
+   another id and the dispatch entry ordered its arms differently (`checkLiveAfresh` now starts from the session's ids).
+   `NominalInterfacePatchMain` calls through a function no edit changes, which reaches the class a patch adds only through the entry the
+   patch replaces. The native audit: every `HVIRTUAL` site in `native/runtime` (`arrays.c`, `reflection.c`, `strings.c`) unwraps a
+   virtual to the object it views, which structural views still need; none assumes an interface.

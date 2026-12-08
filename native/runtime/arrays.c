@@ -59,7 +59,7 @@ static bool realtime_is_number( hl_type *type ) {
 
 static bool realtime_is_of_type( vdynamic *value, hl_type *type ) {
 	if( value == NULL || type == NULL ) return false;
-	/* Interface values are HashLink virtual wrappers around the concrete object. */
+	/* A structural view (a HashLink virtual) of an object is tested as the object; an interface value is its object already. */
 	if( value->t->kind == HVIRTUAL ) {
 		vdynamic *concrete = ((vvirtual*)value)->value;
 		return concrete != NULL && realtime_is_of_type(concrete, type);
@@ -92,7 +92,7 @@ HL_PRIM bool HL_NAME(__std_is_of_type)(vdynamic *value, hl_type *type) {
 }
 DEFINE_PRIM(_BOOL,__std_is_of_type,_DYN _TYPE);
 
-/* The class id of `value` when it is an object of a class (an interface value is its object's), else -1: the key of the
+/* The class id of `value` when it is an object of a class (a structural view of one gives the object's), else -1: the key of the
    compiler's type tests through class ids, which take the test above for -1. A type's id is -1 unless the program numbered its
    class, and only an object's type is read: the runtime's static types are no class. */
 HL_PRIM int HL_NAME(__object_class_id)( vdynamic *value ) {
