@@ -34,6 +34,9 @@ class HlWriter {
 	public static inline final OPCODE_SOURCE_SPANS = 2;
 	public static inline final SOURCE_SNAPSHOTS = 3;
 
+	/** The lifetime groups of types (docs/adr/0037): a placement hint the VM reads at load, which other readers skip. */
+	public static inline final LIFETIME_GROUPS = 4;
+
 	/** A debug section flag: the payload is its decoded size (an unsigned index) followed by one LZ4 block (HlLz4). */
 	public static inline final COMPRESSED = 1;
 
@@ -355,6 +358,10 @@ class HlWriter {
 			sections = named
 				? [HlDebugSection.of(FUNCTION_IDENTITIES, 1, 0, encodeFunctionIdentities(code), HlLz4.HIGH)]
 				.concat(code.debugSections) : code.debugSections;
+		if (code.typeLifetimes.length > 0)
+			sections = sections.concat([
+				HlDebugSection.of(LIFETIME_GROUPS, 1, 0, encodeLifetimes(code.typeLifetimes, index -> index).flatten())
+			]);
 		writeUnsignedIndex(sections.length);
 		for (section in sections) {
 			if (section.kind <= 0 || section.version <= 0 || section.flags < 0)
@@ -482,6 +489,25 @@ class HlWriter {
 			output.writeInt32(location.generatedText ? 0 : hash);
 			writeUnsignedIndex(location.flags);
 		}
+	}
+
+	/**
+	 * Lifetime groups: their count, then each group's name (its UTF-8 length and bytes), its type count and its types'
+	 * indices as `index` maps them.
+	 */
+	public static function encodeLifetimes(groups:Array<compiler.hl.HlCode.HlTypeLifetimes>,
+			index:Int->Int):SegmentedBytes {
+		var writer = new HlWriter();
+		writer.writeUnsignedIndex(groups.length);
+		for (entry in groups) {
+			var name = HaxeBytes.ofString(entry.group);
+			writer.writeUnsignedIndex(name.length);
+			writer.writeShared(name);
+			writer.writeUnsignedIndex(entry.types.length);
+			for (type in entry.types)
+				writer.writeUnsignedIndex(index(type));
+		}
+		return writer.output.finish();
 	}
 
 	public static function encodeSourceSnapshots(snapshots:Array<compiler.hl.HlCode.HlSourceSnapshot>):SegmentedBytes {

@@ -39,6 +39,14 @@ class GeneratedNames {
 	public static inline function isOwnerSpecialization(name:String):Bool
 		return StringTools.startsWith(name, OWNER_SPECIALIZATION_PREFIX) && StringTools.endsWith(name, ">");
 
+	/** The generic class an owner specialization `name` (`$generic:$owner:Owner[...]<...>`) was made from, or null for another name. */
+	public static function ownerSpecializationDeclaration(name:String):Null<String> {
+		if (!isOwnerSpecialization(name))
+			return null;
+		var end = name.indexOf("[", OWNER_SPECIALIZATION_PREFIX.length);
+		return end < 0 ? null : name.substring(OWNER_SPECIALIZATION_PREFIX.length, end);
+	}
+
 	/**
 	 * The generic function a specialization `name` was made from (`Owner.method` for a method of a specialized owner), or `name`
 	 * when it is no specialization.

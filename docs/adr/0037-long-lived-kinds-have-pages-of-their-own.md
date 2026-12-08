@@ -4,7 +4,7 @@ Date: 2026-12-08
 
 ## Status
 
-Proposed.
+Accepted, and built (*As built*, below).
 
 ## Context
 
@@ -93,3 +93,30 @@ Considered and not chosen:
    setup.
 3. Mark the three groups' kinds; measure the peak (pages-only census), the census of groups, wall and instructions on
    the self-compile, and the AOT compiler's peak.
+
+## As built
+
+- **VM** (the fork): lifetime groups take 8 page classes after the overflow class, with allocation buffers of their own
+  (`GC_LIFETIME_FIRST`); a group's owner is a token whose address gives its class (`hl_gc_lifetime`). The loader reads
+  section kind 4 (`hl_code_read_lifetimes`: the dense reader, and the linker as a section's sub-section with local
+  indices) before `module_init_prepare`, which gives a type its group unless its module owns it. The census prints
+  `census gcN lifetime NAME mapped … live …`.
+- **Compiler**: the rules are checked when the semantic program is made (`LifetimeGroups.of`, on every target and in
+  analysis); the frontend hands the table to the session, as the semantic program is released before the backend.
+  A generic class's specialization finds its group by its name (`LifetimeGroups.groupOf`), so a warm build gives it the
+  same group as a cold one. `HlCode.assignLifetimes` names each object, struct and enum's group, and the dense writer,
+  the section writer and the C backend's image write the section (`docs/internals/HLB_DEBUG_SECTIONS.md`).
+- **Marked**: `AstExpression`, `AstStatement` (`syntax`); `TypedExpression`, `TypedExpressionKind`, `TypedStatement`,
+  `TypedLocal` (`typed`); `SourceSpan`, `CompilerType` (`shared`).
+
+Measured on the frozen self-compile, census of pages only, output byte-identical: peak 1278 → 1230 MB, as the experiment
+gave. Each group at collection 2, at the end of typing:
+
+| group | mapped | live |
+|---|---|---|
+| syntax | 82.9 MB | 51.4 MB |
+| typed | 75.9 MB | 59.6 MB |
+| shared | 59.1 MB | 23.2 MB |
+
+The syntax group's pages go back by collection 3 (9 MB mapped, none live). `shared` holds three times its live data:
+spans are also made as scratch, so its pages fragment as decision 7 foresaw; it is the group to look at next.

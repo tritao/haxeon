@@ -48,6 +48,8 @@ class HlcBackendSession implements BackendSession {
 		var assembledAt = Sys.time() * 1000.0, allocationAfterAssembly = AllocationMeter.sample();
 		if (token != null)
 			token.check();
+		assembly.module.assignLifetimes(name -> compiler.semantic.LifetimeGroups.groupOf(context.state.lifetimeGroups,
+			name));
 		var program = assembler.lastProgram;
 		if (program == null)
 			throw new compiler.core.InternalError("The HashLink assembly kept no program for the C backend");

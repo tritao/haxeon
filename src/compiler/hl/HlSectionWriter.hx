@@ -1522,6 +1522,22 @@ class HlSectionWriter {
 					payload: HlWriter.encodeOpcodeSourceSpanGroups(groups, code.sources).flatten()
 				});
 		}
+		// The groups of the types the section defines, by their local indices.
+		if (code.typeLifetimes.length > 0) {
+			var owned:Map<Int, Bool> = [for (type in tables.types) type => true],
+				groups:Array<compiler.hl.HlCode.HlTypeLifetimes> = [];
+			for (entry in code.typeLifetimes) {
+				var types = [for (type in entry.types) if (owned.exists(type)) type];
+				if (types.length > 0)
+					groups.push({group: entry.group, types: types});
+			}
+			if (groups.length > 0)
+				sections.push({
+					kind: HlWriter.LIFETIME_GROUPS,
+					version: 1,
+					payload: HlWriter.encodeLifetimes(groups, type -> local.types[type]).flatten()
+				});
+		}
 		if (snapshots.length > 0)
 			sections.push({
 				kind: HlWriter.SOURCE_SNAPSHOTS,

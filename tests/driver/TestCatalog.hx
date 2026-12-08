@@ -257,6 +257,7 @@ class TestCatalog {
 		"FunctionValueLanesMain",
 		"UnreachableTerminatorMain",
 		"ClassIdMain",
+		"LifetimeGroupsMain",
 		"UnusedModuleInvarianceMain",
 		"TrimTablesMain",
 		"HelperRequesterIndependenceMain",

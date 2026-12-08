@@ -51,6 +51,9 @@ class SessionState {
 	/** Last successfully assembled typed program; failed edits never replace it. */
 	public var lastTypedProgram:Null<TypedProgram> = null;
 
+	/** The lifetime group of each declaration that names one (`SemanticProgram.lifetimeGroups`), kept for the backend. */
+	public var lifetimeGroups:Map<String, String> = [];
+
 	public var semanticProgram:Null<SemanticProgram> = null;
 
 	/**
@@ -406,6 +409,7 @@ class SessionState {
 		for (name => state in modules)
 			result.modules.set(name, state);
 		result.lastTypedProgram = lastTypedProgram;
+		result.lifetimeGroups = lifetimeGroups;
 		result.semanticProgram = semanticProgram;
 		result.unitsCheckedAt = unitsCheckedAt;
 		result.unitsCheckedIn = unitsCheckedIn;

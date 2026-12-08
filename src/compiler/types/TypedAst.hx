@@ -9,6 +9,7 @@ import compiler.types.Type.CompilerType;
  * as text, which consumers still key by until they move to the object (docs/design/INTEGER_IDENTITIES.md, "Locals in the
  * typed tree").
  */
+@:lifetime(typed)
 final class TypedLocal {
 	public final text:String;
 
@@ -22,6 +23,7 @@ final class TypedLocal {
 }
 
 /** Expression paired with its resolved semantic type and original source span. */
+@:lifetime(typed)
 class TypedExpression {
 	public final expression:TypedExpressionKind;
 	public final type:CompilerType;
@@ -162,6 +164,7 @@ enum ParameterConversionKind {
 }
 
 /** Type-checked expression operations consumed by IR generation. */
+@:lifetime(typed)
 enum TypedExpressionKind {
 	TIntLiteral(value:Int);
 	TFloatLiteral(value:Float);
@@ -329,6 +332,7 @@ typedef TypedSwitchExpressionCase = {
 }
 
 /** Type-checked statements with explicit storage and dispatch decisions. */
+@:lifetime(typed)
 enum TypedStatement {
 	TDeclare(local:TypedLocal, type:CompilerType, span:SourceSpan);
 	TVar(local:TypedLocal, initializer:TypedExpression, span:SourceSpan);

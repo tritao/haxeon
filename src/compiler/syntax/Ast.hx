@@ -400,6 +400,7 @@ enum ScopeMetadata {
 }
 
 /** Parsed expression tree; each constructor retains its complete source span. */
+@:lifetime(syntax)
 enum AstExpression {
 	/** An expression with metadata that changes how it is checked (`@:privateAccess`, `@:nullSafety(Off)`). */
 	AnnotatedExpression(metadata:ScopeMetadata, expression:AstExpression, span:SourceSpan);
@@ -576,6 +577,7 @@ typedef AstSwitchExpressionCase = {
 }
 
 /** Parsed statement tree before binding resolution and type checking. */
+@:lifetime(syntax)
 enum AstStatement {
 	/** A statement with metadata that changes how it is checked (`@:privateAccess`, `@:nullSafety(Off)`). */
 	AnnotatedStatement(metadata:ScopeMetadata, statement:AstStatement, span:SourceSpan);

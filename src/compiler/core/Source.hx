@@ -338,6 +338,7 @@ class SourceFile {
  * Half-open UTF-8 byte range within a single {@link SourceFile}. What was written at a reference is the AST node's
  * (`AstReference`), not its span's.
  */
+@:lifetime(shared)
 class SourceSpan {
 	public final file:SourceFile;
 	public final start:Int;

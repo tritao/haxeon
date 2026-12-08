@@ -32,6 +32,12 @@ Section kinds are independently versioned:
   signed 32-bit source hash. Each entry stores the hash followed by the length
   and exact UTF-8 bytes of the compiled source. Hashes are unique and zero is
   reserved for debug locations whose source snapshot is unavailable.
+- `4:1` — lifetime groups (docs/adr/0037). A group count, then each group's
+  name (its UTF-8 length and bytes), its type count and its types' indices: in
+  a dense module the module's, in a module section the section's local ones,
+  where it lists only the types the section defines. Written whenever a type
+  names a group, in release builds too: the VM reads it at load to give each
+  group pages of its own. It is a placement hint, and other readers skip it.
 
 Opcode source-span flag bit 0 marks compiler-generated code. An unavailable
 range is encoded as start and end `-1`; a present range must satisfy

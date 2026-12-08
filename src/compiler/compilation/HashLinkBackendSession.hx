@@ -276,6 +276,8 @@ class HashLinkBackendSession implements BackendSession {
 		var allocationAfterAssembly = AllocationMeter.sample();
 		if (candidateAssembler.developmentMetadata)
 			attachSourceSnapshots(context, assembly.module);
+		assembly.module.assignLifetimes(name -> compiler.semantic.LifetimeGroups.groupOf(context.state.lifetimeGroups,
+			name));
 		notePlacedFiles(assembly.module);
 		// A build with functions kept from the last one must write the sections lowering every function gives: they are compared
 		// once written, since the dense tables are numbered as each build asked for their entries.
@@ -290,6 +292,8 @@ class HashLinkBackendSession implements BackendSession {
 				context.state.rehydrationBaseline);
 			if (fresh.developmentMetadata)
 				attachSourceSnapshots(context, freshAssembly.module);
+			freshAssembly.module
+				.assignLifetimes(name -> compiler.semantic.LifetimeGroups.groupOf(context.state.lifetimeGroups, name));
 			freshModule = freshAssembly.module;
 		}
 		var backendAssemblyDoneAt = Sys.time() * 1000.0;

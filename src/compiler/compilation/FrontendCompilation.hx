@@ -516,6 +516,9 @@ class FrontendCompilation {
 		collectCachedIr(build);
 		checkCancelled(token);
 		PeakProbe.mark("typing-done");
+		// The backend reads the groups after the semantic program is gone.
+		var semanticProgram = context.state.semanticProgram;
+		context.state.lifetimeGroups = semanticProgram == null ? [] : semanticProgram.lifetimeGroups;
 		// A compile that keeps no session assembles the IR from the typed program alone; the syntax is no longer needed.
 		if (!context.options.keepSession) {
 			context.state.releaseSyntax();

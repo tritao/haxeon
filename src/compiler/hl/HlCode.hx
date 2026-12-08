@@ -48,6 +48,9 @@ class HlCode {
 	public var globalNames:Array<Null<String>> = [];
 
 	public var debugSections:Array<HlDebugSection> = [];
+
+	/** The lifetime group of each type that names one (docs/adr/0037), written as an optional section (`HlWriter.LIFETIME_GROUPS`). */
+	public var typeLifetimes:Array<HlTypeLifetimes> = [];
 	public var sourceSnapshots:Array<HlSourceSnapshot> = [];
 	public var entryPoint:Int = 0;
 
@@ -55,6 +58,35 @@ class HlCode {
 	public var sources:compiler.core.SourceAnchor.SourceAnchors = new compiler.core.SourceAnchor.SourceAnchors([]);
 
 	public function new() {}
+
+	/** Sets `typeLifetimes` from `groupOf`, the group of a type by its name: of the objects, structs and enums named one. */
+	public function assignLifetimes(groupOf:String->Null<String>):Void {
+		var byGroup:Map<String, Array<Int>> = [], order:Array<String> = [];
+		for (index in 0...types.length) {
+			var group = switch types[index] {
+				case Object(name, _, _, _, _, _, _, _) | Structure(name, _, _, _, _) | Enum(name, _,
+					_): groupOf(strings[name]);
+				default: null;
+			}
+			if (group == null)
+				continue;
+			var members = byGroup.get(group);
+			if (members == null) {
+				members = [];
+				byGroup.set(group, members);
+				order.push(group);
+			}
+			members.push(index);
+		}
+		order.sort((a, b) -> a < b ? -1 : a > b ? 1 : 0);
+		typeLifetimes = [for (group in order) {group: group, types: byGroup.get(group) ?? []}];
+	}
+}
+
+/** One lifetime group: its name, and the indices of its types, ascending. */
+typedef HlTypeLifetimes = {
+	final group:String;
+	final types:Array<Int>;
 }
 
 /** A constant object: `fields` are table indices, in the object's field order (an int index, a string index, a type index or a global). */

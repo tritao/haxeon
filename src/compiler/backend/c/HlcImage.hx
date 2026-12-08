@@ -137,6 +137,7 @@ class HlcImage {
 		stubbed.globals = code.globals;
 		stubbed.natives = code.natives;
 		stubbed.constants = code.constants;
+		stubbed.typeLifetimes = code.typeLifetimes;
 		stubbed.entryPoint = code.entryPoint;
 		// The functions' names, which stack traces show as the JIT's do (`HlWriter.encode` writes them).
 		stubbed.functionNames = code.functionNames;

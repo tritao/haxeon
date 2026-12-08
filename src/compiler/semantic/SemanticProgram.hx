@@ -35,6 +35,9 @@ typedef SemanticMethodInfo = {
 /** Validated global semantic facts for one canonical, assembled program. */
 class SemanticProgram {
 	public final program:AstProgram;
+
+	/** The lifetime group of each declaration that names one (`LifetimeGroups`), checked when the program is made. */
+	public final lifetimeGroups:Map<String, String>;
 	public final declarations:DeclarationIndex;
 	public final relations:TypeRelations;
 	public final signatures:Map<String, AstFunction>;
@@ -376,6 +379,7 @@ class SemanticProgram {
 			?preparedMethodsByOwner:Map<String, Map<String, SemanticMethodInfo>>) {
 		this.program = program;
 		this.declarations = declarations;
+		lifetimeGroups = LifetimeGroups.of(program);
 		relations = preparedRelations == null ? new TypeRelations(declarations) : preparedRelations;
 		lifecycle = preparedLifecycle == null ? new DeclarationLifecycle(declarations,
 			SignatureTyped) : preparedLifecycle;
