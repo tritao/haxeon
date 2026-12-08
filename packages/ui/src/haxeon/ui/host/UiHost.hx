@@ -304,6 +304,8 @@ internal class HostedUiApp implements App {
 		if (nextInput != null) wake = wake.min(nextInput);
 		if (nextFrame >= 0.0) wake = wake.min((nextFrame - now).max(0.0));
 		#if !wasm
+		if (captureToken == null && (script == null || script.complete))
+			wake = wake.min(recorder.remainingCaptureSeconds());
 		if (nextFrame < 0.0 && nextInput == null && (frameLimit == null || !frameLimit.needsFrames())) frameGc.idle();
 		#end
 		return wake;

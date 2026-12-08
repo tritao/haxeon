@@ -701,9 +701,10 @@ class TextEditorLayout implements Disposable {
 			var localLimit = recordLimit - record.start;
 			var localFirst = first - record.start, localLast = last - record.start;
 			var trailingRowIndex = -1;
+			var endsWithCr = false;
 			if (localLimit > localLength && rows.length > 0) {
 				var sentinel = rows[rows.length - 1];
-				var endsWithCr = record.end > record.start && offsets.sliceCodepoints(record.end - 1, record.end) == "\r";
+				endsWithCr = record.end > record.start && offsets.sliceCodepoints(record.end - 1, record.end) == "\r";
 				var attachToPrevious = rows.length >= 2 && (sentinel.top < rows[rows.length - 2].bottom - 0.01
 					|| (endsWithCr && sentinel.start == localLength && sentinel.end == localLength));
 				trailingRowIndex = attachToPrevious ? rows.length - 2 : rows.length - 1;
@@ -715,7 +716,8 @@ class TextEditorLayout implements Disposable {
 				var b = localLast < rowEnd ? localLast : rowEnd;
 				if (b <= a || record.y + row.bottom <= minY || record.y + row.top >= maxY)
 					continue;
-				var startCaret = record.layout.caretAt(a, 0);
+				var startCaret = record.layout.caretAt(a >= localLength && endsWithCr
+					? record.layout.previousGrapheme(localLength) : a, 0);
 				if (startCaret.direction == haxeon.ui.TextStyle.TextDirection.Rtl)
 					return null;
 				var endCaret:TextCaret;
@@ -742,7 +744,7 @@ class TextEditorLayout implements Disposable {
 					endCaret = record.layout.caretAt(b, 0);
 					// A row ends after its line break, where the caret is at the start of the next row: end the part at the
 					// break's leading edge instead.
-					if (b == rowEnd && (endCaret.y - startCaret.y).abs() > 0.5) {
+					if ((b == rowEnd || b == row.end) && (endCaret.y - startCaret.y).abs() > 0.5) {
 						var before = record.layout.previousGrapheme(b);
 						if (before <= a)
 							lineBreakOnly = true;

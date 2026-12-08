@@ -21,8 +21,9 @@ class AnimationScheduler {
 
 	/**
 	 * Registers an animation and returns a stable handle for its lifetime. Re-tracking an already active animation
-	 * preserves its existing handle, marks it fresh so prior idle wall time is not subtracted on the next host frame,
-	 * and schedules a frame (or defers it to the host's wait scope).
+	 * preserves its existing handle, marks a waiting delayed animation fresh so prior idle wall time is not subtracted
+	 * on the next host frame (leaving continuous animations untouched), and schedules a frame (or defers it to the
+	 * host's wait scope).
 	 */
 	public function track(animation:Animation):AnimationHandle {
 		if (animation == null)
@@ -33,15 +34,17 @@ class AnimationScheduler {
 				existing = handle;
 				break;
 			}
+		var delayed = (animation is DelayedAnimation) && (cast animation : DelayedAnimation).delaySeconds() > 0.0;
 		var handle:AnimationHandle;
 		if (existing != null) {
-			existing.fresh = true;
+			if (delayed)
+				existing.fresh = true;
 			handle = existing;
 		} else {
 			handle = new AnimationHandle(this, animation);
 			active.push(handle);
 		}
-		if (!hostReadsWaitAfterFrame || !(animation is DelayedAnimation) || (cast animation : DelayedAnimation).delaySeconds() <= 0.0)
+		if (!hostReadsWaitAfterFrame || !delayed)
 			requestFrame();
 		else
 			skippedFrameRequest = true;
@@ -138,6 +141,14 @@ class AnimationScheduler {
 	internal function endHostFrame():Void {
 		deferFreshAnimations = false;
 		settleFresh();
+	}
+
+	/** Whether any active delayed animation is still waiting for a settling host frame before its deadline starts. */
+	internal function hasFreshDelayed():Bool {
+		for (handle in active)
+			if (handle.fresh && handle.delaySeconds() > 0.0)
+				return true;
+		return false;
 	}
 
 	/**

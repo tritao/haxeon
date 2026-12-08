@@ -293,6 +293,15 @@ internal class DesktopFrameRecorder {
 		}
 	}
 
+	/** Seconds remaining until a timed capture triggers, or `Math.POSITIVE_INFINITY` when not a timed capture. */
+	public function remainingCaptureSeconds():Float {
+		if (capture == null || startedAt < 0.0) return Math.POSITIVE_INFINITY;
+		return switch capture.trigger {
+			case After(seconds): (seconds - (PlatformClock.now() - startedAt)).max(0.0);
+			case Frames(_): Math.POSITIVE_INFINITY;
+		}
+	}
+
 	public function beginPoll(frames:Int):Void {
 		measuring = startedAt >= 0.0;
 		beginPhase(frames);

@@ -24,6 +24,7 @@ class EmbeddedUiHost implements Disposable {
 	final runtime:UiHostRuntime;
 	final surfaceEvents:EventSubscription;
 	final ownsEvents:Bool;
+	var animationAt:Float = Math.POSITIVE_INFINITY;
 	var caretAt:Float = -1.0;
 	var disposed:Bool = false;
 
@@ -152,11 +153,17 @@ class EmbeddedUiHost implements Disposable {
 			var pendingCaret = appContext.textInput.takeCaretFrameAt();
 			if (pendingCaret >= 0.0)
 				caretAt = pendingCaret;
-			if (appContext.needsAnimationFrame)
+			if (appContext.needsAnimationFrame || appContext.animations.hasFreshDelayed())
 				return 0.0;
 			var animationWait = appContext.animationWaitSeconds();
-			if (animationWait >= 0.0)
+			if (animationWait <= 0.0)
+				animationAt = Math.POSITIVE_INFINITY;
+			else if (!animationAt.isFinite())
 				wake = wake.min(animationWait);
+		}
+		if (animationAt.isFinite()) {
+			var animationWait = now.isFinite() ? (animationAt - now).max(0.0) : 0.0;
+			wake = wake.min(animationWait);
 		}
 		if (caretAt >= 0.0) {
 			var caretWait = now.isFinite() ? (caretAt - now).max(0.0) : 0.0;
@@ -192,7 +199,16 @@ class EmbeddedUiHost implements Disposable {
 		rethrow();
 		if (rendered) {
 			var application = runtime.app();
-			caretAt = application == null ? -1.0 : application.context().textInput.takeCaretFrameAt();
+			if (application == null) {
+				animationAt = Math.POSITIVE_INFINITY;
+				caretAt = -1.0;
+			} else {
+				var appContext = application.context();
+				var animationWait = appContext.animationWaitSeconds();
+				animationAt = animationWait > 0.0 && timeSeconds.isFinite() ? timeSeconds + animationWait
+					: Math.POSITIVE_INFINITY;
+				caretAt = appContext.textInput.takeCaretFrameAt();
+			}
 		}
 		return rendered;
 	}
@@ -208,6 +224,7 @@ class EmbeddedUiHost implements Disposable {
 	public function dispose():Void {
 		if (disposed) return;
 		disposed = true;
+		animationAt = Math.POSITIVE_INFINITY;
 		caretAt = -1.0;
 		surfaceEvents.dispose();
 		if (ownsEvents && !events.isDisposed()) {

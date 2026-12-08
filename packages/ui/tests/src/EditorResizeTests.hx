@@ -209,6 +209,18 @@ class EditorResizeTests {
 		var crlf63 = crlfDoc.paragraphRangeAtIndex(63);
 		checkEolMarker(crlfChunked.underlineRects(crlf63.end - 1, crlf63.end + 1, -1.0e30, 1.0e30), crlfChunked,
 			crlf63.end - 1, "chunk-boundary CRLF");
+		var crlf63Full = crlfChunked.underlineRects(crlf63.start, crlf63.end, -1.0e30, 1.0e30);
+		if (crlf63Full == null) throw "Chunk-boundary CRLF full-line underlineRects returned null";
+		checkRectsEqual(crlf63Full, mergedSelectionRects(crlfChunked, crlf63.start, crlf63.end - 1, -1.0e30, 1.0e30),
+			"chunk-boundary CRLF full line ending at CR");
+		var crlf63Slice = crlfChunked.underlineRects(crlf63.start + 2, crlf63.end, -1.0e30, 1.0e30);
+		if (crlf63Slice == null) throw "Chunk-boundary CRLF slice underlineRects returned null";
+		checkRectsEqual(crlf63Slice, mergedSelectionRects(crlfChunked, crlf63.start + 2, crlf63.end - 1, -1.0e30, 1.0e30),
+			"chunk-boundary CRLF slice ending at CR");
+		checkEolMarker(crlfChunked.underlineRects(crlf63.end - 1, crlf63.end, -1.0e30, 1.0e30), crlfChunked,
+			crlf63.end - 1, "chunk-boundary CRLF CR-only");
+		checkEolMarker(crlfChunked.underlineRects(crlf63.end, crlf63.end + 1, -1.0e30, 1.0e30), crlfChunked,
+			crlf63.end - 1, "chunk-boundary CRLF LF-only");
 
 		// RTL paragraph direction and RTL content fall back to selectionRangeRects.
 		var rtlStyle = new ParagraphStyle(TextWrap.None, TextAlignment.Start, null, TextDirection.Rtl);

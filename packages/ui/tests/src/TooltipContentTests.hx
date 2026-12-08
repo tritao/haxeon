@@ -5,6 +5,7 @@ import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.ResolvedLayoutItem;
+import haxeon.ui.animation.Animation;
 import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
@@ -35,6 +36,23 @@ class WidthBox implements View {
 			if (width.value != geometry.width) width.update(geometry.width);
 		});
 		return root;
+	}
+}
+
+/** Records frame deltas for testing continuous animations that implement DelayedAnimation with zero delay. */
+class ZeroDelayAnimation implements DelayedAnimation {
+	public var totalDelta:Float = 0.0;
+	public var lastDelta:Float = -1.0;
+
+	public function new() {}
+
+	public function delaySeconds():Float
+		return 0.0;
+
+	public function advance(deltaSeconds:Float):Bool {
+		lastDelta = deltaSeconds;
+		totalDelta += deltaSeconds;
+		return true;
 	}
 }
 
@@ -324,6 +342,34 @@ class TooltipContentTests {
 		runHostFrame(31.4);
 		check(current == null && scheduler.activeCount == 0,
 			"TooltipHoverGroup did not hide after its 0.4 s leave grace");
+
+		// 4. Re-tracking an active continuous animation (plain Animation or DelayedAnimation with delaySeconds() == 0)
+		//    between host frames must NOT reset freshness and must still advance by the full frame delta.
+		var continuous = new ZeroDelayAnimation();
+		var loop = new LoopAnimation(1.0);
+		var continuousHandle = scheduler.track(continuous);
+		var loopHandle = scheduler.track(loop);
+		defer continuousHandle.cancel();
+		defer loopHandle.cancel();
+		runHostFrame(40.0);
+		check(continuous.totalDelta == 0.0 && loop.phase == 0.0,
+			"first host frame should settle newly tracked continuous animations without subtracting prior idle time");
+		check(scheduler.track(continuous) == continuousHandle && scheduler.track(loop) == loopHandle,
+			"re-tracking active continuous animations must preserve their existing handles");
+		check(!scheduler.hasFreshDelayed(), "continuous animations must not register as fresh delayed animations");
+		runHostFrame(40.05);
+		check((continuous.lastDelta - 0.05).abs() < 0.001 && (continuous.totalDelta - 0.05).abs() < 0.001,
+			"re-tracked zero-delay animation must advance by full frame delta");
+		check((loop.phase - 0.05).abs() < 0.001,
+			"re-tracked plain continuous animation must advance by full frame delta");
+		// Steady repeated re-tracks on subsequent frames continue advancing smoothly.
+		scheduler.track(continuous);
+		scheduler.track(loop);
+		runHostFrame(40.10);
+		check((continuous.lastDelta - 0.05).abs() < 0.001 && (continuous.totalDelta - 0.10).abs() < 0.001,
+			"repeatedly re-tracked zero-delay animation must keep advancing smoothly");
+		check((loop.phase - 0.10).abs() < 0.001,
+			"repeatedly re-tracked plain continuous animation must keep advancing smoothly");
 	}
 }
 

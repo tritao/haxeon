@@ -148,12 +148,14 @@ class TextInputBridge implements Disposable {
 			cursorY *= coordinateScale;
 			cursorWidth *= coordinateScale;
 			cursorHeight *= coordinateScale;
-			selectionRects = scaleRects(selectionRects);
-			compositionRects = scaleRects(compositionRects);
 		}
 		if (!Math.isFinite(cursorX) || !Math.isFinite(cursorY) || !Math.isFinite(cursorWidth)
 			|| !Math.isFinite(cursorHeight))
 			return;
+		if (coordinateScale != 1.0) {
+			selectionRects = scaleRects(selectionRects);
+			compositionRects = scaleRects(compositionRects);
+		}
 		var windowStart:Int = window.start;
 		var inputTypeRaw:Int = cast inputType;
 		var stateChanged = publishedText != window.text || publishedState.length == 0 || publishedState[0]

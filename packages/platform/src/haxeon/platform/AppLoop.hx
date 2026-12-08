@@ -118,9 +118,12 @@ class AppLoop implements Disposable {
 	function afterPoll(hadEvent:Bool, wait:Bool):Float {
 		stopped = stopped || app.shouldQuit();
 		var wake = stopped || poll == null ? 0.1 : poll();
+		stopped = stopped || app.shouldQuit();
+		if (stopped)
+			return wait && !hadEvent && !frameRan && pending != null ? 0.1 : 0.0;
 		if (wake.isNaN() || wake < 0.0)
 			wake = 0.0;
-		return wait && !hadEvent && !frameRan && (!stopped || pending != null) ? wake : 0.0;
+		return wait && !hadEvent && !frameRan ? wake : 0.0;
 	}
 
 	function advance(wait:Bool):Bool {
