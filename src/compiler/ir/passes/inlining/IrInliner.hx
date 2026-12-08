@@ -935,16 +935,15 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				? null : [];
 		// Every function is inlined before any is cleaned up: a caller inlines a callee's form before its cleanup, which edits it.
 		for (id in 0...inliner.functions.length)
-			inliner.inlinedVersion(id);
+			inliner.finish(id);
 		for (index in 0...inputFunctions.length) {
 			var fn = inputFunctions[index],
 				key = fn.symbol.functionKey(),
 				id = unique ? index : inliner.idOfKey(key),
-				inlined = inliner.done[id],
 				result:IrFunction;
 			// Keep inlining decisions based on the original post-inline bodies. Removing dead values in a memoized callee
 			// would otherwise change the caller's budget and can introduce new allocations through a different expansion.
-			var early = inliner.cleanedForms[id];
+			var early = inliner.cleanedForms[id], inlined = early == null ? inliner.finishedForm(id) : null;
 			if (early != null)
 				result = early;
 			else if (inlined != null)
@@ -1213,7 +1212,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				ready = false;
 				break;
 			}
-			inlinedVersion(callee);
+			finish(callee);
 		}
 		visiting[id] = false;
 		return ready && kind.current(memos.database, slot);
@@ -1245,15 +1244,19 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		return done[id];
 	}
 
-	/** Function `id`'s inlined form, null when no caller may splice it (`IrInlinedForm`). */
-	function inlinedVersion(id:Int):Null<IrBody> {
+	/**
+	 * Inlines function `id`, or takes its memo when it holds: its inlined form (`finishedForm`, null when no caller may splice it,
+	 * `IrInlinedForm`) and its cleaned form are then this compile's. A held form is not read here, so a caller that splices nothing
+	 * of it never decodes it.
+	 */
+	function finish(id:Int):Void {
 		if (finished[id])
-			return finishedForm(id);
+			return;
 		var queries = this.queries, memos = this.memos, original = functions[id], name = original.name;
 		var held = queries != null && holds(queries, id);
 		if (queries != null && held && !checkingMemo) {
 			take(queries, id);
-			return finishedForm(id);
+			return;
 		}
 		var slot = queries == null ? -1 : slots[id];
 		// The cleaned form kept with a memo made from this source, which its inlining left as it was: when the inlining leaves it as it
@@ -1313,7 +1316,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			done[id] = result;
 			finished[id] = true;
 			sourceUnchanged[id] = unchanged;
-			return result;
+			return;
 		}
 		objectFrames.pop();
 		table.consulted = objectFrames.length > 0 ? objectFrames[objectFrames.length - 1] : null;
@@ -1332,7 +1335,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				if (kept == null || !IrFunctionStateEquality.same(kept, cleaned))
 					throw new InternalError('--check-reuse: the cleaned form of $name differs from the one its memo holds');
 				take(queries, id);
-				return finishedForm(id);
+				return;
 			}
 			queries.end(memos.database, slot, original.version, form, isImpure);
 		}
@@ -1345,7 +1348,6 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			cleanedForms[id] = result != null ? cleanUp(original, result, body) : cleanUp(original, body);
 		else if (lastCleaned != null)
 			cleanedForms[id] = lastCleaned;
-		return result;
 	}
 
 	/** Records that the inlining under way read what a caller reads of function `id` before its form (`IrInlineQueries.callees`). */
@@ -1420,10 +1422,11 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		for (index in 0...count)
 			if (!bindable(body.valueType(body.operand(row, index)), original.arguments[index].type))
 				return null;
-		var candidate = inlinedVersion(id), queries = this.queries, memos = this.memos;
+		finish(id);
+		var queries = this.queries, memos = this.memos;
 		if (recording() && queries != null && memos != null)
 			memos.database.record(queries.forms, slots[id]);
-		return candidate != null && splicesForm(id) ? candidate : null;
+		return splicesForm(id) ? finishedForm(id) : null;
 	}
 
 	/**
