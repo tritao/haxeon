@@ -451,7 +451,7 @@ same slice, so there is one mechanism.
 
 **`ModuleUnits`**: one record per module (kind `module-units`, an `ofState` Value). It replaces `typedFunctions`,
 `typedSourceRevisions`, `typedBodies`, `typedReaches`, `inferredSignatures`, `declarationTypeDigests`, `keyPathUses`,
-`structures`, `madeObjects`, `typingWarnings`, `irFunctions`, `irSourceRevisions` and `pendingIrFunctions`. Each unit
+`structures`, `madeObjects`, `typingWarnings`, `irFunctions` and `pendingIrFunctions`. Each unit
 holds:
 
 - a header: name, origin, flags, signature;

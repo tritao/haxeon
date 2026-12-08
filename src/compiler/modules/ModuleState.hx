@@ -147,7 +147,6 @@ class ModuleState {
 	public var pendingIrFunctions:Map<String, Bool> = [];
 
 	public var irFunctions:Map<String, IrFunction> = [];
-	public var irSourceRevisions:Map<String, Int> = [];
 
 	/**
 	 * The objects each function the module holds made when it was typed (its closures' environments, its captured locals' cells),
@@ -316,7 +315,6 @@ class ModuleState {
 		result.structures = structures == null ? null : structures.copy();
 		result.pendingIrFunctions = copyMap(pendingIrFunctions);
 		result.irFunctions = copyMap(irFunctions);
-		result.irSourceRevisions = copyMap(irSourceRevisions);
 		result.madeObjects = madeObjects == null ? null : copyMap(madeObjects);
 		result.functionEdges = functionEdges == null ? null : functionEdges.copy();
 		result.dirty = dirty;

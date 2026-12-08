@@ -1722,8 +1722,7 @@ class FrontendCompilation {
 				: current.keyPathUses.get(fn.name) == keyPathRecord)
 				&& !(indexSemantics && current.semanticModel != null && !defaultCopy(build, fn))
 				&& lowerToIr && !current.pendingIrFunctions.exists(fn.name)
-				&& current.irFunctions.get(fn.name) != null
-				&& current.irSourceRevisions.get(fn.name) == current.revision)
+				&& current.irFunctions.get(fn.name) != null)
 				continue;
 			touchedModules.set(module, true);
 			var state = context.state.writableState(module, rollbackModules),
@@ -1752,7 +1751,6 @@ class FrontendCompilation {
 			}
 			if (lowerToIr) {
 				var previous = state.pendingIrFunctions.exists(fn.name) ? null : state.irFunctions.get(fn.name);
-				state.irSourceRevisions.set(fn.name, state.revision);
 				// Typed to the very function the module holds (a helper kept as the last build made it): its IR is the one it has.
 				if (held == fn && previous != null)
 					continue;
@@ -2848,7 +2846,6 @@ class FrontendCompilation {
 					ModuleFunctionEdges.changed(state, functionName);
 					if (!state.typedSourceRevisions.exists(functionName))
 						throw new InternalError('Pending IR function "$functionName" has no typed source revision');
-					state.irSourceRevisions.set(functionName, state.typedSourceRevisions.get(functionName));
 					state.pendingIrFunctions.remove(functionName);
 					regenerated.push(functionName);
 				}
@@ -3496,7 +3493,6 @@ class FrontendCompilation {
 			ModuleStructures.set(state, cached, null);
 			state.pendingIrFunctions.remove(cached);
 			state.irFunctions.remove(cached);
-			state.irSourceRevisions.remove(cached);
 			keepMadeObjects(state, cached, null);
 			ModuleFunctionEdges.changed(state, cached);
 		}

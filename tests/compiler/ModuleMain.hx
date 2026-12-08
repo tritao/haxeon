@@ -77,9 +77,9 @@ class ModuleMain {
 			throw "Dependent module was reparsed";
 		if (moduleOf(compiler, "Main").typeVersion != 1)
 			throw "Body edit retyped dependent module";
-		if (moduleOf(compiler, "Main").irSourceRevisions.get("main") != 1
-			|| moduleOf(compiler, "Math").irSourceRevisions.get("Math.add") != 2)
-			throw "Cached IR was not tied to its source revision";
+		if (moduleOf(compiler, "Main").typedSourceRevisions.get("main") != 1
+			|| moduleOf(compiler, "Math").typedSourceRevisions.get("Math.add") != 2)
+			throw "Typed functions were not tied to their source revision";
 		if (moduleOf(compiler, "Math").irFunctions.get("Math.add") == addIr)
 			throw "Edited function IR was not regenerated";
 		// Typing and IR regeneration touch only the edited function, and the caller that inlined it.
