@@ -1,6 +1,5 @@
 package std.text;
 
-import haxe.Int64;
 import runtime.FloatBits;
 /*
  * Numbers written as text, called as `Numbers.fixed(2.5, 1)` after `import std.text.Numbers;`. Reading one is its type's:
@@ -20,28 +19,28 @@ function fixed(value:Float, digits:Int):String {
 		return '$value';
 	// The value is mantissa * 2^exponent exactly, with mantissa below 2^53 and, below 1e21, exponent at most 17.
 	var bits = FloatBits.toInt64(value);
-	var exponent = Int64.toInt(bits >>> 52) & 0x7ff;
-	var mantissa = bits & Int64.make(0xfffff, 0xffffffff);
+	var exponent = (bits >>> 52).toInt() & 0x7ff;
+	var mantissa = bits & 0xFFFFFFFFFFFFF;
 	if (exponent == 0)
 		exponent = 1;
 	else
-		mantissa = mantissa | Int64.make(0x100000, 0);
+		mantissa = mantissa | 0x10000000000000;
 	exponent -= 1075;
 	// The whole part in base-10^9 words, `low` last. A shift operator takes its count modulo 64, hence the guards.
-	var whole = exponent >= 0 ? mantissa : exponent > -64 ? mantissa >>> -exponent : Int64.ofInt(0);
-	var low = Int64.toInt(Int64.mod(whole, BILLION)), middle = Int64.toInt(Int64.div(whole, BILLION)), high = 0;
+	var whole:Int64 = exponent >= 0 ? mantissa : exponent > -64 ? mantissa >>> -exponent : 0;
+	var low = (whole % BILLION).toInt(), middle = (whole / BILLION).toInt(), high = 0;
 	if (exponent > 0) {
-		var product = Int64.ofInt(low) << exponent;
-		low = Int64.toInt(Int64.mod(product, BILLION));
-		product = (Int64.ofInt(middle) << exponent) + Int64.div(product, BILLION);
-		middle = Int64.toInt(Int64.mod(product, BILLION));
-		high = Int64.toInt(Int64.div(product, BILLION));
+		var product = (low:Int64) << exponent;
+		low = (product % BILLION).toInt();
+		product = ((middle:Int64) << exponent) + product / BILLION;
+		middle = (product % BILLION).toInt();
+		high = (product / BILLION).toInt();
 	}
 	// The fraction, exactly, as a 128-bit binary fraction in four 32-bit words, `word3` first. One that needs more than
 	// 128 bits is below 2^-75, under half the twentieth decimal: it rounds to zero, as these zero words do.
-	var word0 = Int64.ofInt(0), word1 = Int64.ofInt(0), word2 = Int64.ofInt(0), word3 = Int64.ofInt(0);
+	var word0:Int64 = 0, word1:Int64 = 0, word2:Int64 = 0, word3:Int64 = 0;
 	if (exponent < 0 && exponent >= -128) {
-		var fraction = exponent > -64 ? mantissa & ((Int64.ofInt(1) << -exponent) - 1) : mantissa,
+		var fraction = exponent > -64 ? mantissa & (((1:Int64) << -exponent) - 1) : mantissa,
 			offset = 128 + exponent;
 		word0 = fractionWord(fraction, offset);
 		word1 = fractionWord(fraction, offset - 32);
@@ -49,8 +48,8 @@ function fixed(value:Float, digits:Int):String {
 		word3 = fractionWord(fraction, offset - 96);
 	}
 	// Each decimal is the fraction times ten, past its top; the first ten go to `head`, the rest to `tail`.
-	var head = Int64.ofInt(0),
-		tail = Int64.ofInt(0),
+	var head:Int64 = 0,
+		tail:Int64 = 0,
 		headCount = digits < 10 ? digits : 10,
 		tailCount = digits - headCount;
 	for (position in 0...digits) {
@@ -69,7 +68,7 @@ function fixed(value:Float, digits:Int):String {
 			tail = tail * 10 + decimal;
 	}
 	// What is left is at least a half exactly when its top bit is set; a half rounds up, away from zero.
-	var up = Int64.toInt(word3 >>> 31) != 0;
+	var up = (word3 >>> 31).toInt() != 0;
 	if (up && tailCount > 0) {
 		tail = tail + 1;
 		up = tail == powerOfTen(tailCount);
@@ -82,9 +81,9 @@ function fixed(value:Float, digits:Int):String {
 		if (up)
 			head = 0;
 	}
-	if (up && ++low == BILLION_INT) {
+	if (up && ++low == BILLION) {
 		low = 0;
-		if (++middle == BILLION_INT) {
+		if (++middle == BILLION) {
 			middle = 0;
 			high++;
 		}
@@ -111,20 +110,20 @@ function fixed(value:Float, digits:Int):String {
 	return text.toString();
 }
 
-internal final BILLION_INT = 1000000000;
-internal final BILLION = Int64.ofInt(1000000000);
-internal final WORD = Int64.make(0, 0xffffffff);
+internal final BILLION = 1000000000;
+
+/** The low 32 bits, 2^32 - 1: written in decimal, since a hexadecimal literal of up to 32 bits is an `Int`'s bits. */
+internal final WORD:Int64 = 4294967295;
 
 /** Bits 0 to 31 of `fraction` times 2^`shift`, a shift that may be negative or past 64. */
 internal function fractionWord(fraction:Int64, shift:Int):Int64 {
-	var shifted = shift >= 0
-		? (shift < 64 ? fraction << shift : Int64.ofInt(0)) : (shift > -64 ? fraction >>> -shift : Int64.ofInt(0));
+	var shifted:Int64 = shift >= 0 ? (shift < 64 ? fraction << shift : 0) : (shift > -64 ? fraction >>> -shift : 0);
 	return shifted & WORD;
 }
 
 /** 10^`count`. */
 internal function powerOfTen(count:Int):Int64 {
-	var power = Int64.ofInt(1);
+	var power:Int64 = 1;
 	for (_ in 0...count)
 		power = power * 10;
 	return power;
@@ -132,8 +131,8 @@ internal function powerOfTen(count:Int):Int64 {
 
 /** The decimal digits of the non-negative `value`, padded with zeros to `width` of them. */
 internal function appendDigits(text:StringBuilder, value:Int64, width:Int):Void {
-	var count = 1, place = Int64.ofInt(1);
-	while (Int64.compare(Int64.div(value, place), Int64.ofInt(10)) >= 0) {
+	var count = 1, place:Int64 = 1;
+	while (value / place >= 10) {
 		place = place * 10;
 		count++;
 	}
@@ -142,8 +141,8 @@ internal function appendDigits(text:StringBuilder, value:Int64, width:Int):Void 
 		width--;
 	}
 	while (count-- > 0) {
-		text.appendChar("0".code + Int64.toInt(Int64.div(value, place)));
-		value = Int64.mod(value, place);
-		place = Int64.div(place, Int64.ofInt(10));
+		text.appendChar("0".code + (value / place).toInt());
+		value = value % place;
+		place = place / 10;
 	}
 }

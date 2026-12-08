@@ -4,7 +4,6 @@ package runtime;
 #error "runtime.FloatText is the Wasm backends' float text; HashLink's runtime has it in C (float_text.c)"
 #end
 
-import haxe.Int64;
 import runtime.FloatBits;
 import runtime.FloatTextTableData;
 import runtime.RuntimeData;
@@ -36,17 +35,17 @@ function format(value:Float):String {
 		return "NaN";
 	if (value == 0)
 		return "0";
-	var bits = FloatBits.toInt64(value), negative = bits < Int64.ofInt(0);
-	var field = Int64.toInt(bits >>> 52) & 0x7FF;
+	var bits = FloatBits.toInt64(value), negative = bits < 0;
+	var field = (bits >>> 52).toInt() & 0x7FF;
 	if (field == 0x7FF)
 		return negative ? "-Infinity" : "Infinity";
 	// value = m * 2^e with m left-justified to 64 bits.
-	var m = (bits & Int64.make(0xFFFFF, -1)) << 11;
+	var m = (bits & 0xFFFFFFFFFFFFF) << 11;
 	if (field == 0) {
 		var shift = 64 - bitLength(m);
 		return shortest(negative, m << shift, -1085 - shift);
 	}
-	return shortest(negative, m | Int64.make(0x80000000, 0), field - 1 - 1085);
+	return shortest(negative, m | 0x8000000000000000, field - 1 - 1085);
 }
 
 /**
@@ -71,14 +70,14 @@ function parse(text:String):Float {
 	if (hasWord(text, length, position, "nan"))
 		return Float.NaN;
 	// The first 19 significant digits go to d; `cut` says a later one is nonzero.
-	var start = position, d = Int64.ofInt(0), ten = Int64.ofInt(10), count = 0, seen = 0, exponent = 0, cut = false;
+	var start = position, d:Int64 = 0, count = 0, seen = 0, exponent = 0, cut = false;
 	while (position < length && isDigit(byteAt(text, position))) {
 		var digit = byteAt(text, position++) - "0".code;
 		seen++;
 		if (count == 0 && digit == 0)
 			continue;
 		if (count < 19)
-			d = d * ten + Int64.ofInt(digit);
+			d = d * 10 + digit;
 		else {
 			exponent++;
 			cut = cut || digit != 0;
@@ -95,7 +94,7 @@ function parse(text:String):Float {
 				continue;
 			}
 			if (count < 19) {
-				d = d * ten + Int64.ofInt(digit);
+				d = d * 10 + digit;
 				exponent--;
 			} else
 				cut = cut || digit != 0;
@@ -126,7 +125,7 @@ function parse(text:String):Float {
 	else {
 		result = parseScaled(d, exponent);
 		// A nonzero digit past the 19th puts the value strictly between d and d + 1; when those round apart, decide exactly.
-		if (cut && parseScaled(d + Int64.ofInt(1), exponent) != result)
+		if (cut && parseScaled(d + 1, exponent) != result)
 			result = parseExact(text, start, end, count, exponent, result);
 	}
 	return negative ? -result : result;
@@ -134,8 +133,8 @@ function parse(text:String):Float {
 
 /** The shortest decimal that reads back as m * 2^e, m left-justified, as `layout` writes it. */
 internal function shortest(negative:Bool, m:Int64, e:Int):String {
-	var one = Int64.ofInt(1), z = 11, p:Int, min:Int64;
-	if (m == Int64.make(0x80000000, 0) && e > -1085) {
+	var one:Int64 = 1, z = 11, p:Int, min:Int64;
+	if (m == 0x8000000000000000 && e > -1085) {
 		// A power of two: the gap below is half the gap above.
 		p = -(((e + z) * 631305 - 261663) >> 21);
 		min = m - (one << (z - 2));
@@ -145,28 +144,28 @@ internal function shortest(negative:Bool, m:Int64, e:Int):String {
 		p = -log10Pow2(e + z);
 		min = m - (one << (z - 1));
 	}
-	var max = m + (one << (z - 1)), odd = Int64.toInt(m >>> z) & 1, s = -(e + log2Pow10(p) + 3);
-	var low = ceil(uscale(min, p, s) + Int64.ofInt(odd)), high = floor(uscale(max, p, s) - Int64.ofInt(odd));
-	var ten = Int64.ofInt(10), d = high / ten;
-	if (Int64.ucompare(d * ten, low) >= 0) {
+	var max = m + (one << (z - 1)), odd = (m >>> z).toInt() & 1, s = -(e + log2Pow10(p) + 3);
+	var low = ceil(uscale(min, p, s) + odd), high = floor(uscale(max, p, s) - odd);
+	var d = high / 10;
+	if (!unsignedLess(d * 10, low)) {
 		var exponent = -(p - 1);
-		while (d % ten == Int64.ofInt(0)) {
-			d = d / ten;
+		while (d % 10 == 0) {
+			d = d / 10;
 			exponent++;
 		}
 		return layout(negative, d, exponent);
 	}
 	d = low;
-	if (Int64.ucompare(d, high) < 0)
+	if (unsignedLess(d, high))
 		d = roundHalfEven(uscale(m, p, s));
 	return layout(negative, d, -p);
 }
 
 /** negative ? -d * 10^exponent : d * 10^exponent, d at most 17 digits with no trailing zero, as `format` describes. */
 internal function layout(negative:Bool, d:Int64, exponent:Int):String {
-	var count = 1, power = Int64.ofInt(10);
-	while (count < 17 && Int64.ucompare(power, d) <= 0) {
-		power = power * Int64.ofInt(10);
+	var count = 1, power:Int64 = 10;
+	while (count < 17 && !unsignedLess(d, power)) {
+		power = power * 10;
 		count++;
 	}
 	var point = count + exponent, sign = negative ? 1 : 0, scientific = point > 21 || point <= -6;
@@ -178,7 +177,7 @@ internal function layout(negative:Bool, d:Int64, exponent:Int):String {
 	if (negative)
 		RuntimeData.setAscii(text, 0, "-".code);
 	// d below 10^17 splits into two Ints of at most 9 digits, so each digit takes Int arithmetic.
-	var billion = Int64.ofInt(1000000000), upper = Int64.toInt(d / billion), lower = Int64.toInt(d % billion);
+	var upper = (d / 1000000000).toInt(), lower = (d % 1000000000).toInt();
 	var index = count;
 	while (index-- > 0) {
 		var digit = lower % 10;
@@ -221,21 +220,21 @@ internal function parseScaled(d:Int64, p:Int):Float {
 		return 0.0;
 	if (p > FloatTextTableData.MAX_EXPONENT)
 		return Float.POSITIVE_INFINITY;
-	var one = Int64.ofInt(1), b = bitLength(d), lp = log2Pow10(p), e = 53 - b - lp;
+	var one:Int64 = 1, b = bitLength(d), lp = log2Pow10(p), e = 53 - b - lp;
 	if (e > 1074)
 		e = 1074;
 	var u = uscale(d << (64 - b), p, -(e - (64 - b) + lp + 3));
-	if (Int64.ucompare(u, (one << 55) - Int64.ofInt(2)) >= 0) {
+	if (!unsignedLess(u, (one << 55) - 2)) {
 		u = (u >>> 1) | (u & one);
 		e--;
 	}
 	var m = roundHalfEven(u), hidden = one << 52;
-	if ((m & hidden) == Int64.ofInt(0))
+	if ((m & hidden) == 0)
 		return FloatBits.fromInt64(m);
 	var biased = 1075 - e;
 	if (biased >= 2047)
 		return Float.POSITIVE_INFINITY;
-	return FloatBits.fromInt64((m - hidden) | (Int64.ofInt(biased) << 52));
+	return FloatBits.fromInt64((m - hidden) | ((biased:Int64) << 52));
 }
 
 /** Digits past this many only matter as a sticky bit: a halfway point between doubles has fewer significant digits. */
@@ -258,14 +257,14 @@ internal function parseExact(text:String, start:Int, end:Int, count:Int, exponen
 			more = more || code != "0".code;
 	}
 	var scale = exponent + 19 - taken;
-	var bits = FloatBits.toInt64(low), field = Int64.toInt(bits >>> 52);
-	var m = bits & Int64.make(0xFFFFF, -1), e = -1074;
+	var bits = FloatBits.toInt64(low), field = (bits >>> 52).toInt();
+	var m = bits & 0xFFFFFFFFFFFFF, e = -1074;
 	if (field != 0) {
-		m = m | Int64.make(0x100000, 0);
+		m = m | 0x10000000000000;
 		e = field - 1075;
 	}
-	m = m * Int64.ofInt(2) + Int64.ofInt(1);
-	var halfway = [for (shift in [0, 16, 32, 48]) Int64.toInt(m >>> shift) & 0xFFFF];
+	m = m * 2 + 1;
+	var halfway = [for (shift in [0, 16, 32, 48])(m >>> shift).toInt() & 0xFFFF];
 	// decimal * 10^scale against halfway * 2^(e - 1), each side's powers moved to where they are positive.
 	var twoDecimal = 0, twoHalfway = 0;
 	if (scale >= 0) {
@@ -283,31 +282,40 @@ internal function parseExact(text:String, start:Int, end:Int, count:Int, exponen
 	shiftLeft(decimal, twoDecimal - common);
 	shiftLeft(halfway, twoHalfway - common);
 	var order = compare(decimal, halfway);
-	if (order < 0 || order == 0 && !more && (Int64.toInt(bits) & 1) == 0)
+	if (order < 0 || order == 0 && !more && (bits.toInt() & 1) == 0)
 		return low;
-	return FloatBits.fromInt64(bits + Int64.ofInt(1));
+	return FloatBits.fromInt64(bits + 1);
 }
 
 /** unround(x * 2^e * 10^p) for left-justified x, where s = -(e + log2Pow10(p) + 3): the value over 4, with a sticky bit. */
 internal function uscale(x:Int64, p:Int, s:Int):Int64 {
 	var entry = FloatTextTableData.address() + (p - FloatTextTableData.MIN_EXPONENT) * 16;
-	var low = word(entry), high = word(entry + 8), one = Int64.ofInt(1), zero = Int64.ofInt(0);
+	var low = word(entry), high = word(entry + 8), one:Int64 = 1, zero:Int64 = 0;
 	var hi = multiplyHigh(x, high), mid = x * high, sticky = one;
 	if ((hi & ((one << (s & 63)) - one)) == zero) {
 		var mid2 = multiplyHigh(x, low);
-		sticky = Int64.ucompare(mid - mid2, one) > 0 ? one : zero;
-		if (Int64.ucompare(mid, mid2) < 0)
+		sticky = unsignedLess(one, mid - mid2) ? one : zero;
+		if (unsignedLess(mid, mid2))
 			hi = hi - one;
 	}
 	return (s < 64 ? hi >>> s : zero) | sticky;
 }
 
-internal inline function word(address:Int):Int64
-	return Int64.make(RuntimeData.loadI32(address + 4), RuntimeData.loadI32(address));
+internal inline function word(address:Int):Int64 {
+	var low:UInt32 = cast RuntimeData.loadI32(address);
+	return ((RuntimeData.loadI32(address + 4):Int64) << 32) | low;
+}
+
+/** Whether `left` is below `right`, both read as unsigned. */
+internal inline function unsignedLess(left:Int64, right:Int64):Bool {
+	var a:UInt64 = cast left, b:UInt64 = cast right;
+	return a < b;
+}
 
 /** The high 64 bits of the unsigned 128-bit product of x and y. */
 internal function multiplyHigh(x:Int64, y:Int64):Int64 {
-	var mask = Int64.make(0, -1);
+	// 2^32 - 1, in decimal: a hexadecimal literal of up to 32 bits is an `Int`'s bits.
+	var mask:Int64 = 4294967295;
 	var x0 = x & mask, x1 = x >>> 32, y0 = y & mask, y1 = y >>> 32;
 	var p00 = x0 * y0, p01 = x0 * y1, p10 = x1 * y0, p11 = x1 * y1;
 	var middle = p10 + (p00 >>> 32) + (p01 & mask);
@@ -315,7 +323,7 @@ internal function multiplyHigh(x:Int64, y:Int64):Int64 {
 }
 
 internal function bitLength(x:Int64):Int {
-	var high = Int64.toInt(x >>> 32), word = high != 0 ? high : Int64.toInt(x), length = high != 0 ? 32 : 0;
+	var high = (x >>> 32).toInt(), word = high != 0 ? high : x.toInt(), length = high != 0 ? 32 : 0;
 	while (word != 0) {
 		word >>>= 1;
 		length++;
@@ -327,10 +335,10 @@ internal inline function floor(u:Int64):Int64
 	return u >>> 2;
 
 internal inline function ceil(u:Int64):Int64
-	return (u + Int64.ofInt(3)) >>> 2;
+	return (u + 3) >>> 2;
 
 internal inline function roundHalfEven(u:Int64):Int64
-	return (u + Int64.ofInt(1) + ((u >>> 2) & Int64.ofInt(1))) >>> 2;
+	return (u + 1 + ((u >>> 2) & 1)) >>> 2;
 
 /** floor(x * log10(2)) and floor(x * log2(10)) */
 internal inline function log10Pow2(x:Int):Int

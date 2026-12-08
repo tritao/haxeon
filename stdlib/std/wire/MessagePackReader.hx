@@ -135,37 +135,45 @@ class MessagePackReader {
 		}
 	}
 
-	/** Reads signed MessagePack integers into a Haxe Int64. */
-	public function readInt64():haxe.Int64 {
+	/** Reads signed MessagePack integers into an Int64. */
+	public function readInt64():Int64 {
 		beginValue();
 		var marker = readByte();
 		if (marker <= 0x7f)
-			return haxe.Int64.ofInt(marker);
+			return marker;
 		if (marker >= 0xe0)
-			return haxe.Int64.ofInt(marker - 0x100);
+			return marker - 0x100;
 		switch marker {
 			case 0xcc:
-				return haxe.Int64.ofInt(readUInt8());
+				return readUInt8();
 			case 0xcd:
-				return haxe.Int64.ofInt(readUInt16());
+				return readUInt16();
 			case 0xce:
-				return haxe.Int64.make(0, readInt32());
+				var unsigned:UInt32 = cast readInt32();
+				return unsigned;
 			case 0xcf:
-				var high = readInt32(), low = readInt32();
+				var high = readInt32();
 				if (high < 0)
-					throw new WireFailure(Malformed("MessagePack uint64 does not fit in signed Haxe Int64"));
-				return haxe.Int64.make(high, low);
+					throw new WireFailure(Malformed("MessagePack uint64 does not fit in signed Int64"));
+				return halves(high, readInt32());
 			case 0xd0:
-				return haxe.Int64.ofInt(signedByte(readByte()));
+				return signedByte(readByte());
 			case 0xd1:
-				return haxe.Int64.ofInt(signed16(readUInt16()));
+				return signed16(readUInt16());
 			case 0xd2:
-				return haxe.Int64.ofInt(readInt32());
+				return readInt32();
 			case 0xd3:
-				return haxe.Int64.make(readInt32(), readInt32());
+				var high = readInt32();
+				return halves(high, readInt32());
 			default:
 				unexpected(marker, "integer");
 		}
+	}
+
+	/** The 64 bits of the 32-bit halves `high` and `low`, as the wire gives them, most significant first. */
+	static function halves(high:Int, low:Int):Int64 {
+		var unsigned:UInt32 = cast low;
+		return ((high:Int64) << 32) | unsigned;
 	}
 
 	/** Reads a float, 32- or 64-bit. Throws when what comes next is not one. */
@@ -174,8 +182,10 @@ class MessagePackReader {
 		var marker = readByte();
 		if (marker == 0xca)
 			return decodeFloat32(readInt32());
-		if (marker == 0xcb)
-			return FloatBits.fromInt64(haxe.Int64.make(readInt32(), readInt32()));
+		if (marker == 0xcb) {
+			var high = readInt32();
+			return FloatBits.fromInt64(halves(high, readInt32()));
+		}
 		throw new WireFailure(Malformed('Expected MessagePack float, got marker 0x${Format.hex(marker, 2)}'));
 	}
 

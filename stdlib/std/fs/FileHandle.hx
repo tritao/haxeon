@@ -1,6 +1,5 @@
 package std.fs;
 
-import haxe.Int64;
 import std.bytes.Bytes;
 import std.fs.FileError;
 import std.fs.FileNatives;
@@ -125,8 +124,8 @@ class FileHandle implements Reader implements Writer implements Disposable {
 			case Current: at;
 			case End: Memory.lengthOf(live());
 		};
-		var target = Int64.add(Int64.ofInt(base), offset);
-		if (target < 0 || target > Int64.ofInt(0x7fffffff))
+		var target = offset + base;
+		if (target < 0 || target > Int.MAX)
 			return Err(IoError.Io(22, "the position is outside what a file can hold here"));
 		at = target.low;
 		return Ok(target);
@@ -144,7 +143,7 @@ class FileHandle implements Reader implements Writer implements Disposable {
 	/** How long the file is, in bytes. */
 	public function size():Result<Int64, IoError> {
 		#if wasm
-		return Ok(Int64.ofInt(Memory.lengthOf(live())));
+		return Ok(Memory.lengthOf(live()));
 		#else
 		return streamSize(live(), scratch) ? Ok(scratch.getInt64(0)) : Err(FileNatives.lastStreamError());
 		#end
@@ -156,7 +155,7 @@ class FileHandle implements Reader implements Writer implements Disposable {
 		var full = live();
 		if (mode == Read)
 			return Err(IoError.Unsupported);
-		if (length < 0 || length > Int64.ofInt(0x7fffffff))
+		if (length < 0 || length > Int.MAX)
 			return Err(IoError.Io(22, "the length is outside what a file can hold here"));
 		Memory.resize(full, length.low);
 		return Ok();

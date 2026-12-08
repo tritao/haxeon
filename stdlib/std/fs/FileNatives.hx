@@ -284,7 +284,7 @@ internal function metadata(root:Null<RootHandle>, path:String, follow:Bool):Null
 	var values = Memory.stat(full);
 	if (values == null)
 		return fail(NotFound, null);
-	return new Metadata(Memory.isDirectory(full) ? Directory : File, haxe.Int64.ofInt(values[5]), values[3]);
+	return new Metadata(Memory.isDirectory(full) ? Directory : File, values[5], values[3]);
 }
 
 internal function list(root:Null<RootHandle>, path:String):Null<Array<Entry>> {

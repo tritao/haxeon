@@ -29,13 +29,14 @@ internal function setUInt16(bytes:Bytes, pos:Int, value:Int):Void {
 	bytes.set(pos + 1, value >> 8);
 }
 
-internal function getInt64(bytes:Bytes, pos:Int):haxe.Int64 {
+internal function getInt64(bytes:Bytes, pos:Int):Int64 {
 	if (pos < 0 || pos > bytes.length - 8)
 		outsideBounds();
-	return haxe.Int64.make(bytes.getInt32(pos + 4), bytes.getInt32(pos));
+	var low:UInt32 = cast bytes.getInt32(pos);
+	return ((bytes.getInt32(pos + 4):Int64) << 32) | low;
 }
 
-internal function setInt64(bytes:Bytes, pos:Int, value:haxe.Int64):Void {
+internal function setInt64(bytes:Bytes, pos:Int, value:Int64):Void {
 	if (pos < 0 || pos > bytes.length - 8)
 		outsideBounds();
 	bytes.setInt32(pos + 4, value.high);

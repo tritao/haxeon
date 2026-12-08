@@ -75,9 +75,9 @@ class BytesBuffer {
 	}
 
 	/** Adds `v` as 8 bytes, little-endian. */
-	public function addInt64(v:haxe.Int64):Void {
-		addInt32(haxe.Int64.toInt(v));
-		addInt32(haxe.Int64.toInt(haxe.Int64.shr(v, 32)));
+	public function addInt64(v:Int64):Void {
+		addInt32(v.toInt());
+		addInt32((v >> 32).toInt());
 	}
 
 	/** Adds `v` as a 32-bit IEEE float, little-endian. */

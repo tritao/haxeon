@@ -65,24 +65,22 @@ class MessagePackWriter {
 		}
 	}
 
-	/** Writes a signed Haxe Int64 using the smallest MessagePack integer shape. */
-	public function writeInt64(value:haxe.Int64):Void {
-		var minimum = haxe.Int64.ofInt(-2147483648),
-			maximum = haxe.Int64.ofInt(2147483647),
-			uint32Maximum = haxe.Int64.make(0, -1);
-		if (haxe.Int64.compare(value, minimum) >= 0 && haxe.Int64.compare(value, maximum) <= 0) {
-			writeInt(haxe.Int64.toInt(value));
+	/** Writes a signed Int64 using the smallest MessagePack integer shape. */
+	public function writeInt64(value:Int64):Void {
+		if (value >= Int.MIN && value <= Int.MAX) {
+			writeInt(value.toInt());
 			return;
 		}
-		if (haxe.Int64.compare(value, maximum) > 0 && haxe.Int64.compare(value, uint32Maximum) <= 0) {
+		// 2^32 - 1, the greatest uint32: in decimal, since a hexadecimal literal of up to 32 bits is an `Int`'s bits.
+		if (value > Int.MAX && value <= 4294967295) {
 			writeByte(0xce);
-			writeUInt32(haxe.Int64.toInt(value));
+			writeUInt32(value.toInt());
 			return;
 		}
 		writeByte(0xd3);
 		reserve(8);
-		putUInt32(haxe.Int64.toInt(haxe.Int64.ushr(value, 32)));
-		putUInt32(haxe.Int64.toInt(value));
+		putUInt32((value >>> 32).toInt());
+		putUInt32(value.toInt());
 	}
 
 	/** Writes a MessagePack float64 value. */
@@ -90,8 +88,8 @@ class MessagePackWriter {
 		writeByte(0xcb);
 		reserve(8);
 		var bits = FloatBits.toInt64(value);
-		putUInt32(haxe.Int64.toInt(haxe.Int64.ushr(bits, 32)));
-		putUInt32(haxe.Int64.toInt(bits));
+		putUInt32((bits >>> 32).toInt());
+		putUInt32(bits.toInt());
 	}
 
 	/** Writes `value`, as UTF-8. Throws for null: write `writeNil` instead. */

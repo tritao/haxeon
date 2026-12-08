@@ -158,8 +158,8 @@ class FloatMethods {
 		NaN gives 0, as `toInt` does.
 	**/
 	@:pure public static function toInt64(value:Float):Int64
-		return value != value ? 0 : value >= 9223372036854775807.0 ? haxe.Int64.make(0x7FFFFFFF, -1)
-			: value <= -9223372036854775808.0 ? haxe.Int64.make(0x80000000, 0)
+		return value != value ? 0 : value >= 9223372036854775807.0 ? Int64.MAX
+			: value <= -9223372036854775808.0 ? Int64.MIN
 			: haxe.Int64.fromFloat(value);
 
 	/** `value.sqrt()`: the square root; NaN below zero. */

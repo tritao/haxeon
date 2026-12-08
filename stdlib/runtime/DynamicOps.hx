@@ -108,7 +108,7 @@ class DynamicOps {
 		}
 		if (value is haxe.Int64) {
 			var wide:haxe.Int64 = value;
-			return haxe.Int64.toFloat(wide);
+			return wide.toFloat();
 		}
 		if (value is UInt64) {
 			// A cast converts a UInt64 to a Float as unsigned, which no implicit conversion does: it can round.
@@ -131,7 +131,7 @@ class DynamicOps {
 		// A UInt64's box reads as the Int64 of its bits.
 		if ((value is haxe.Int64) || (value is UInt64)) {
 			var wide:haxe.Int64 = value;
-			return haxe.Int64.toInt(wide);
+			return wide.toInt();
 		}
 		return Std.int(number(value));
 	}

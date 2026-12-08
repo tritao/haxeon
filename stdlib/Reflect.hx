@@ -52,8 +52,8 @@ function reflectCompare(left:Dynamic, right:Dynamic):Int {
 		var leftHigh = isHighUnsigned(left), rightHigh = isHighUnsigned(right);
 		if (leftHigh != rightHigh)
 			return leftHigh ? 1 : -1;
-		var order = haxe.Int64.compare(integerValue(left), integerValue(right));
-		return order == 0 ? 0 : order > 0 ? 1 : -1;
+		var a = integerValue(left), b = integerValue(right);
+		return a < b ? -1 : a > b ? 1 : 0;
 	}
 	var leftNumber = isInteger(left) || (left is Float),
 		rightNumber = isInteger(right) || (right is Float);
@@ -98,7 +98,7 @@ function numberValue(value:Dynamic):Float {
 		return number;
 	}
 	if (isInteger(value))
-		return haxe.Int64.toFloat(integerValue(value));
+		return integerValue(value).toFloat();
 	return value;
 }
 
