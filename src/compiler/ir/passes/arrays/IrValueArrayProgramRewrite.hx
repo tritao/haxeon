@@ -183,7 +183,6 @@ class IrValueArrayProgramRewrite {
 		if (scratch == null)
 			scratch = new IrPassScratch();
 		var builder = scratch.bodyBuilder;
-		encodeAll(program, builder);
 		var values:Map<String, Bool> = [for (object in program.objects) if (object.isValue) object.name => true],
 			inlineEnums:Map<String, Bool> =
 				[for (entry in program.enums) if (entry.inlineStorage != null) entry.name => true],
@@ -269,7 +268,6 @@ class IrValueArrayProgramRewrite {
 			ensureDynamicNatives(program, shared.nativeNames);
 		}
 		IrArrayFactory.lower(program, scratch, stageMemos, new IrValueArrayLanes(program));
-		encodeAll(program, builder);
 	}
 
 	/**
@@ -334,14 +332,6 @@ class IrValueArrayProgramRewrite {
 		rewriteIndexed(program, element, pointerBits, target, index, shared.nextSlotNamespace++, scratch, null, null,
 			shared);
 		ensureDynamicNatives(program, shared.nativeNames);
-		encodeAll(program, scratch.bodyBuilder);
-	}
-
-	/** Every function has its body, the helpers generated here included; a function that has one is not read. */
-	static function encodeAll(program:IrProgram, builder:IrBodyBuilder):Void {
-		for (fn in program.functions)
-			if (fn.body == null)
-				fn.encodedBody();
 	}
 
 	/** A fact's value naming `print()` in `stageMemos`'s session, computed when asked; 0 without a session. */

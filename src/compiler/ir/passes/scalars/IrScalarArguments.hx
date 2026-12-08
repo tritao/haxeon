@@ -597,10 +597,14 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	}
 
 	/** The functions `fn` takes as closures. */
-	function closureNames(fn:IrFunction):Array<String>
-		return readClosureNames(fn.encodedBody());
+	/** The functions `fn` takes as closures: in a session kept by the function with the store (`IrStageMemos.closureNames`). */
+	function closureNames(fn:IrFunction):haxe.ds.ReadOnlyArray<String> {
+		var known = stageMemos;
+		return known == null ? readClosureNames(fn) : known.closureNames.made(fn, readClosureNames);
+	}
 
-	static function readClosureNames(body:IrBody):Array<String> {
+	static function readClosureNames(fn:IrFunction):haxe.ds.ReadOnlyArray<String> {
+		var body = fn.encodedBody();
 		var names:Array<String> = [];
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);

@@ -111,6 +111,15 @@ class IrStageMemos {
 	/** What each function needs of the runtime surface, which the assembly reads (`IrRuntimeNeeds`). */
 	public final runtimeNeeds:IrFunctionValues<compiler.ir.pipeline.IrProgramAssembler.IrRuntimeNeeds>;
 
+	/** The functions each function takes as closures, which the scalar argument choice reads (`IrScalarArguments`). */
+	public final closureNames:IrFunctionValues<haxe.ds.ReadOnlyArray<String>>;
+
+	/** What each function's rows do with closures, which the scalar closure ABI reads (`IrClosureUses`). */
+	public final closureUses:IrFunctionValues<compiler.ir.passes.scalars.IrScalarClosures.IrClosureUses>;
+
+	/** What each function lets escape, which the closed enum tags read (`IrTagEscapeRecord`). */
+	public final tagEscapes:IrFunctionValues<compiler.ir.passes.enums.IrClosedEnumTagAbi.IrTagEscapeRecord>;
+
 	/** Each function's uses of enums, which the inline enum eligibility reads (`IrInlineEnumUses`). */
 	public final inlineEnumUses:IrFunctionValues<compiler.ir.passes.enums.IrInlineEnumEligibility.IrInlineEnumUses>;
 
@@ -142,6 +151,28 @@ class IrStageMemos {
 			.QueryValueCodec<compiler.ir.pipeline.IrProgramAssembler.IrRuntimeNeeds>((needs, _,
 			output) -> compiler.ir.pipeline.IrProgramAssembler.IrRuntimeNeeds.write(needs, output),
 			(input, _) -> compiler.ir.pipeline.IrProgramAssembler.IrRuntimeNeeds.readStored(input)));
+		closureNames = new IrFunctionValues<haxe.ds.ReadOnlyArray<String>>(database, "ir-closure-names",
+			compiler.ir.model.Ir.IrObjectTools.sameNames)
+			.persistAs(table,
+			new compiler.query.QueryStore.QueryValueCodec<haxe.ds.ReadOnlyArray<String>>((names, _, output) -> {
+				output.count(names.length);
+				for (name in names)
+					output.text(name);
+			}, (input, _) -> [for (_ in 0...input.count()) input.text()]));
+		closureUses = new IrFunctionValues<compiler.ir.passes.scalars.IrScalarClosures.IrClosureUses>(database,
+			"ir-closure-uses", compiler.ir.passes.scalars.IrScalarClosures.IrClosureUses.same)
+			.persistAs(table,
+			new compiler.query.QueryStore
+			.QueryValueCodec<compiler.ir.passes.scalars.IrScalarClosures.IrClosureUses>((uses, _,
+			output) -> compiler.ir.passes.scalars.IrScalarClosures.IrClosureUses.write(uses, table, output),
+			(input, _) -> compiler.ir.passes.scalars.IrScalarClosures.IrClosureUses.readStored(table, input)));
+		tagEscapes = new IrFunctionValues<compiler.ir.passes.enums.IrClosedEnumTagAbi.IrTagEscapeRecord>(database,
+			"ir-tag-escapes", compiler.ir.passes.enums.IrClosedEnumTagAbi.IrTagEscapeRecord.same)
+			.persistAs(table,
+			new compiler.query.QueryStore
+			.QueryValueCodec<compiler.ir.passes.enums.IrClosedEnumTagAbi.IrTagEscapeRecord>((record,
+			_, output) -> compiler.ir.passes.enums.IrClosedEnumTagAbi.IrTagEscapeRecord.write(record, table, output),
+			(input, _) -> compiler.ir.passes.enums.IrClosedEnumTagAbi.IrTagEscapeRecord.readStored(table, input)));
 		inlineEnumUses =
 			new IrFunctionValues<compiler.ir.passes.enums.IrInlineEnumEligibility.IrInlineEnumUses>(database,
 			"ir-inline-enum-uses", compiler.ir.passes.enums.IrInlineEnumEligibility.IrInlineEnumUses.same)

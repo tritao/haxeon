@@ -1781,7 +1781,7 @@ class FrontendCompilation {
 				state.units.setIrPending(fn.name, false);
 				// What the session keeps of the IR it had is its body alone: the new IR is compared as rows, encoded, and keeps that
 				// encoding as its body, which the encode point then takes as it is.
-				if (kept != null && kept.body != null)
+				if (kept != null)
 					ir.encodedBody();
 				// Typed again to the IR it already had (a helper every build types from the program's requests, an edit that changes
 				// nothing the function compiles to): the function keeps that IR, so nothing after it sees a change.

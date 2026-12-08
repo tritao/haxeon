@@ -100,6 +100,8 @@ class IrValueConstructors extends IrFunctionPass {
 			made:Map<String, IrFunction> = [];
 		valueObjects = [for (name => object in objects) if (object.isValue) name => object];
 		for (fn in functions) {
+			if (!mayBeAccessor(fn))
+				continue;
 			var body = fn.encodedBody();
 			if (isAccessor(body)) {
 				accessors.set(body.name, snapshot(body));
@@ -245,6 +247,17 @@ class IrValueConstructors extends IrFunctionPass {
 	 * `Type.method`) of one block ending in a return, within the budget the inliner gives an `inline` method, no row a call or a
 	 * handler.
 	 */
+	/** Whether `fn`'s signature lets it be an accessor (`isAccessor`): only then is its body read. */
+	function mayBeAccessor(fn:IrFunction):Bool {
+		if (!fn.inlineHint || fn.arguments.length == 0 || fn.arguments[0].name != "this")
+			return false;
+		return switch fn.arguments[0].type {
+			case Obj(owner) if (valueObjects.exists(owner)):
+				StringTools.startsWith(fn.name, owner + ".") && fn.name != owner + SUFFIX;
+			default: false;
+		};
+	}
+
 	function isAccessor(body:IrBody):Bool {
 		if (!body.inlineHint || body.argumentCount() == 0 || body.blockCount() != 1
 			|| body.valueName(body.argument(0)) != "this")

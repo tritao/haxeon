@@ -20,6 +20,7 @@ import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrWalkMemo;
+import compiler.ir.reuse.IrStageMemos.IrSummaryItems;
 
 /**
  * Project an unobserved nominal tag to its integer ABI, including ordinary integer arrays. On IR bodies
@@ -193,7 +194,9 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			(reflectableObjects ?? []).join(",")
 		],
 			memo:IrWalkMemo<IrTagEscapeRecord, Map<String, Bool>> = known.step(CHOICE, IrTagEscapeRecord.same),
-			kept = memo.kept(known.database, program, functions, given, [], fn -> IrTagEscapeRecord.of(fn, builder));
+			records = known.tagEscapes,
+			kept = memo.kept(known.database, program, functions, given, [],
+				fn -> records.made(fn, fn -> IrTagEscapeRecord.of(fn, builder)));
 		if (kept != null) {
 			closed = kept.copy();
 			if (known.checks && !sameNames(choose(functions, names, null), closed))
@@ -541,6 +544,38 @@ class IrTagEscapeRecord {
 		for (type in types)
 			own.kindTypes.push(type);
 		return own;
+	}
+
+	/** Writes `record` for the query store, each type through the segment's identities. */
+	public static function write(record:IrTagEscapeRecord, table:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		IrSummaryItems.writeTypeIds(record.escaped, table, output);
+		output.count(record.callees.length);
+		for (entry in 0...record.callees.length) {
+			output.text(record.callees[entry]);
+			output.int(record.arguments[entry * 2]);
+			output.int(table.typeIndex(IrTypeIds.type(record.arguments[entry * 2 + 1])));
+		}
+		IrSummaryItems.writeTypeIds(record.closures, table, output);
+		IrSummaryItems.writeTypeIds(record.mapStores, table, output);
+		IrSummaryItems.writeTypeIds(record.kindTypes, table, output);
+	}
+
+	public static function readStored(table:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):IrTagEscapeRecord {
+		var record = new IrTagEscapeRecord();
+		for (id in IrSummaryItems.readTypeIds(table, input))
+			record.escaped.push(id);
+		for (_ in 0...input.count()) {
+			record.callees.push(input.text());
+			record.arguments.push(input.int());
+			record.arguments.push(IrTypeIds.id(table.typeAt(input.int())));
+		}
+		for (list in [record.closures, record.mapStores, record.kindTypes])
+			for (id in IrSummaryItems.readTypeIds(table, input))
+				list.push(id);
+		return record.escaped.length + record.callees.length + record.closures.length + record.mapStores.length
+			+ record.kindTypes.length == 0 ? NONE : record;
 	}
 
 	public static function same(left:IrTagEscapeRecord, right:IrTagEscapeRecord):Bool

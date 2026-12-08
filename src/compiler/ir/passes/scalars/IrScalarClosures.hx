@@ -25,10 +25,6 @@ import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
 /** HashLink's scalar argument/result convention applied to typed, non-erased closures. */
 @:nullSafety(Strict)
 class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
-	/** What each function's rows do with closures (`IrClosureUses`). */
-	@:processWide("a contribution memo's key, only ever read")
-	public static final USES = new compiler.ir.reuse.IrStageMemos.IrContributionKey<IrClosureUses>("closure-uses");
-
 	static inline final STAGE = "scalar-closures";
 
 	/** The stages the adapters' interface boxes and checked casts are derived in. */
@@ -1106,8 +1102,8 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
  * What one function's rows do with closures, for the scalar closure ABI's choice (`IrScalarClosures.prepare`), by type ids: the
  * types it notes as candidates (`NOTE`: closures it calls, turns `Dyn` or takes back from `Dyn`), the types it
  * excludes with what they nest (`EXCLUDE`), and the closures it makes of functions by name (`STATIC`, `INSTANCE` with the
- * receiver's type), whose candidacy depends on the program. It depends on the body alone, so a session keeps it by the function's
- * version (`IrStageMemos.closureUses`).
+ * receiver's type), whose candidacy depends on the program. It depends on the body alone, so a session keeps it by the function,
+ * with the store (`IrStageMemos.closureUses`).
  */
 @:nullSafety(Strict)
 class IrClosureUses {
@@ -1129,19 +1125,50 @@ class IrClosureUses {
 
 	public static function of(fn:IrFunction, scratch:IrPassScratch, useCounts:Array<Int>,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):IrClosureUses {
-		var version = stageMemos == null ? 0 : fn.version;
-		if (stageMemos == null || version == 0)
+		if (stageMemos == null || fn.version == 0)
 			return read(fn.encodedBody(), useCounts);
-		var memo = stageMemos.contribution(IrScalarClosures.USES), known = memo.get(version);
-		if (known == null) {
-			known = read(fn.encodedBody(), useCounts);
-			memo.keep(version, known);
-		} else if (stageMemos.checks) {
-			var now = read(fn.encodedBody(), useCounts);
-			if (now.events.join(",") != known.events.join(",") || now.names.join(",") != known.names.join(","))
-				throw new InternalError('--check-reuse: the closure uses reused for ${fn.name} differ from its body');
+		return stageMemos.closureUses.made(fn, fn -> read(fn.encodedBody(), useCounts));
+	}
+
+	public static function same(left:IrClosureUses, right:IrClosureUses):Bool
+		return left == right || IrTypeIds.sameList(left.events, right.events)
+			&& left.names.join(",") == right.names.join(",");
+
+	/** Writes `uses` for the query store, each type through the segment's identities. */
+	public static function write(uses:IrClosureUses, table:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		var events = uses.events, index = 0;
+		output.count(events.length);
+		while (index < events.length) {
+			var kind = events[index];
+			output.int(kind);
+			output.int(table.typeIndex(IrTypeIds.type(events[index + 1])));
+			index += 2;
+			if (kind == STATIC || kind == INSTANCE)
+				output.int(events[index++]);
+			if (kind == INSTANCE)
+				output.int(table.typeIndex(IrTypeIds.type(events[index++])));
 		}
-		return known;
+		output.count(uses.names.length);
+		for (name in uses.names)
+			output.text(name);
+	}
+
+	public static function readStored(table:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):IrClosureUses {
+		var uses = new IrClosureUses(), events = uses.events, count = input.count();
+		while (events.length < count) {
+			var kind = input.int();
+			events.push(kind);
+			events.push(IrTypeIds.id(table.typeAt(input.int())));
+			if (kind == STATIC || kind == INSTANCE)
+				events.push(input.int());
+			if (kind == INSTANCE)
+				events.push(IrTypeIds.id(table.typeAt(input.int())));
+		}
+		for (_ in 0...input.count())
+			uses.names.push(input.text());
+		return events.length == 0 ? NONE : uses;
 	}
 
 	function event(kind:Int, type:Int):Void {
