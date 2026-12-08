@@ -6,40 +6,43 @@ import compiler.query.QueryKind.QueryRead;
 import haxe.io.Bytes;
 
 /**
- * A key as a store holds it: a name that denotes the same key in every process (ADR 0025 decision 3). Only a kind's
- * `QueryKeyIdentity` makes one, so a process-local id cannot be written where a key goes.
+ * How a kind's keys, dense ids of one process, are written to a store and found again in another (ADR 0025 decision 3): `write`
+ * writes what a key denotes, never its id, and `read` gives the key it denotes in this process (giving it an id when it has none),
+ * or -1 when it denotes nothing any more, whose memos are then dropped.
  */
-abstract StableKey(String) {
-	inline function new(name:String)
-		this = name;
+class QueryKeyIdentity {
+	public final write:(Int, QueryStoreWriter) -> Void;
+	public final read:QueryStoreReader->Int;
 
-	public inline function toString():String
-		return this;
+	public function new(@:escaping write:(Int, QueryStoreWriter) -> Void, @:escaping read:QueryStoreReader->Int) {
+		this.write = write;
+		this.read = read;
+	}
 
-	@:allow(compiler.query)
-	static inline function of(name:String):StableKey
-		return new StableKey(name);
+	/** Keys written as names: `nameOf` gives a key's name, `keyOf` the key a name denotes, asked once per name and segment. */
+	public static function byName(@:escaping nameOf:Int->String, @:escaping keyOf:String->Int):QueryKeyIdentity {
+		var names = new QueryNames(keyOf);
+		return byNames(nameOf, names);
+	}
+
+	/** Keys written as names that `names` resolves, which other kinds whose keys are the same names share. */
+	public static function byNames(@:escaping nameOf:Int->String, names:QueryNames):QueryKeyIdentity
+		return new QueryKeyIdentity((key, output) -> output.text(nameOf(key)), input -> input.named(names));
 }
 
 /**
- * How a kind's keys, dense ids of one process, are named in a store and found again in another: `nameOf` gives a key's name,
- * `keyOf` the key a name denotes in this process (giving it an id when it has none), or -1 when the name denotes nothing any
- * more, whose memos are then dropped.
+ * What names denote in this process (`QueryStoreReader.named`): a store's reader asks once per name, however many keys of however
+ * many kinds name it. `idOf` gives the same id for the same name while a store loads.
  */
-class QueryKeyIdentity {
-	final nameOf:Int->String;
-	final keyOf:String->Int;
+class QueryNames {
+	final idOf:String->Int;
 
-	public function new(@:escaping nameOf:Int->String, @:escaping keyOf:String->Int) {
-		this.nameOf = nameOf;
-		this.keyOf = keyOf;
-	}
+	public function new(@:escaping idOf:String->Int)
+		this.idOf = idOf;
 
-	public inline function stable(key:Int):StableKey
-		return StableKey.of(nameOf(key));
-
-	public inline function key(stable:StableKey):Int
-		return keyOf(stable.toString());
+	@:allow(compiler.query)
+	inline function resolve(name:String):Int
+		return idOf(name);
 }
 
 /**
@@ -67,7 +70,7 @@ class QueryValueCodec<V> {
  */
 class QueryStoreWriter {
 	public static inline final MAGIC = 0x53514851; // "QHQS", little-endian
-	public static inline final VERSION = 6;
+	public static inline final VERSION = 7;
 
 	static inline final FIRST_CHUNK = 1 << 16;
 	static inline final LARGEST_CHUNK = 1 << 22;
@@ -190,9 +193,6 @@ class QueryStoreWriter {
 		if (body != null)
 			raw(nameId(value));
 	}
-
-	public inline function key(value:StableKey):Void
-		text(value.toString());
 
 	/** Bytes a kind or table writes as they are, such as an encoding of its own: their length, then them, padded to four. */
 	public function bytes(value:Bytes):Void {
@@ -389,7 +389,13 @@ class QueryStoreSegment {
 /** Reads what `QueryStoreWriter` wrote; positions are in the body. */
 class QueryStoreReader {
 	final source:Bytes;
-	final names:Array<String>;
+	/** Where each name of the name table starts, after its size; each is made a string when first read (`decoded`). */
+	final nameStarts:Array<Int>;
+
+	final decoded:Array<Null<String>>;
+
+	/** By `QueryNames`, what each name denotes once asked (`named`), plus two (it may be -1); 0 until then. */
+	final resolved = new haxe.ds.ObjectMap<QueryNames, Array<Int>>();
 	final start:Int;
 	final end:Int;
 
@@ -398,9 +404,10 @@ class QueryStoreReader {
 
 	var position:Int;
 
-	function new(bytes:Bytes, names:Array<String>, header:Array<Int>, start:Int, end:Int) {
+	function new(bytes:Bytes, nameStarts:Array<Int>, header:Array<Int>, start:Int, end:Int) {
 		this.source = bytes;
-		this.names = names;
+		this.nameStarts = nameStarts;
+		decoded = [for (_ in 0...nameStarts.length) null];
 		this.header = header;
 		this.start = start;
 		this.end = end;
@@ -430,18 +437,18 @@ class QueryStoreReader {
 			return value;
 		}
 		var header = [for (_ in 0...next()) next()];
-		var count = next(), names = [];
+		var count = next(), nameStarts = [];
 		for (_ in 0...count) {
 			var size = next();
 			if (size < 0 || at + size > bytes.length)
 				throw new StoreUnreadable("a query store segment is cut short");
-			names.push(bytes.getString(at, size));
+			nameStarts.push(at);
 			at += size;
 		}
 		var size = next();
 		if (size < 0 || at + size != bytes.length)
 			throw new StoreUnreadable("a query store segment is cut short");
-		return new QueryStoreReader(bytes, names, header, at, at + size);
+		return new QueryStoreReader(bytes, nameStarts, header, at, at + size);
 	}
 
 	public inline function int():Int {
@@ -474,10 +481,32 @@ class QueryStoreReader {
 	}
 
 	public inline function text():String
-		return names[nameIndex()];
+		return name(nameIndex());
 
-	public inline function key():StableKey
-		return StableKey.of(names[nameIndex()]);
+	/** What the name read next denotes to `names`, asked of it once per name in this segment. */
+	public function named(names:QueryNames):Int {
+		var index = nameIndex(), ids = resolved.get(names);
+		if (ids == null) {
+			ids = [for (_ in 0...nameStarts.length) 0];
+			resolved.set(names, ids);
+		}
+		var known = ids[index];
+		if (known != 0)
+			return known - 2;
+		var id = names.resolve(name(index));
+		ids[index] = id + 2;
+		return id;
+	}
+
+	/** Name `index` of the name table, made a string the first time. */
+	function name(index:Int):String {
+		var known = decoded[index];
+		if (known != null)
+			return known;
+		var at = nameStarts[index], made = source.getString(at, source.getInt32(at - 4));
+		decoded[index] = made;
+		return made;
+	}
 
 	/** Bytes written by `QueryStoreWriter.bytes`, copied out of the store. */
 	public function bytes():Bytes {
@@ -491,7 +520,7 @@ class QueryStoreReader {
 
 	inline function nameIndex():Int {
 		var index = int();
-		if (index < 0 || index >= names.length)
+		if (index < 0 || index >= nameStarts.length)
 			throw new InternalError("invalid name in query store");
 		return index;
 	}

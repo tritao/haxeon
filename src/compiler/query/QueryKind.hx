@@ -315,7 +315,7 @@ class QueryKind<V> extends QueryKindBase {
 		output.int(kept.length);
 		for (key in kept) {
 			output.int(key);
-			output.key(identity.stable(key));
+			identity.write(key, output);
 		}
 		var written = [];
 		for (key in kept) {
@@ -345,7 +345,7 @@ class QueryKind<V> extends QueryKindBase {
 			throw new compiler.core.InternalError("query kind " + kindName + " is not persisted");
 		loadedKeys = [];
 		for (_ in 0...input.int()) {
-			var saved = input.int(), key = identity.key(input.key());
+			var saved = input.int(), key = identity.read(input);
 			if (saved < 0 || saved > QueryRead.KEY_MASK)
 				throw new compiler.core.InternalError("invalid key in query store");
 			while (loadedKeys.length <= saved)

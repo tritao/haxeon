@@ -443,7 +443,7 @@ class SessionState {
 			var generation = queries.register(new ComputedQueryKind<IrFunction>("ir-generation",
 				IrFunctionStateEquality.same, null,
 				symbolName)
-				.persistAs(new compiler.query.QueryStore.QueryKeyIdentity(symbolName, name -> IrSymbol.of(name).id),
+				.persistAs(compiler.query.QueryStore.QueryKeyIdentity.byName(symbolName, name -> IrSymbol.of(name).id),
 				new compiler.query.QueryStore.QueryValueCodec<IrFunction>((fn, _,
 				output) -> output.int(functions.numberOf(fn)),
 				(input, _) -> functions.loadedAt(input.int()))));
@@ -452,7 +452,7 @@ class SessionState {
 			// object a restarted build makes the same hold.
 			irObjects = queries.register(new ComputedQueryKind<KeptObject>("ir-objects", KeptObject.same, null,
 				symbolName)
-				.persistByFingerprint(new compiler.query.QueryStore.QueryKeyIdentity(symbolName,
+				.persistByFingerprint(compiler.query.QueryStore.QueryKeyIdentity.byName(symbolName,
 				name -> IrSymbol.of(name).id),
 				kept -> compiler.ir.codec.CanonicalIrCodec.encodeObject(kept.object)));
 			initializerInputs = queries.register(new ComputedQueryKind<Array<TypedField>>("initializer-inputs",

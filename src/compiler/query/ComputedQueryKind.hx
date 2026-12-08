@@ -149,7 +149,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 				output.int(0);
 			else {
 				output.int(1);
-				output.key(identity.stable(key));
+				identity.write(key, output);
 				if (computedAt[slot] > since)
 					written.push(slot);
 			}
@@ -194,7 +194,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 				loadedSlotOf.push(-1);
 				continue;
 			}
-			var key = identity.key(input.key());
+			var key = identity.read(input);
 			loadedSlotOf.push(key < 0 ? -1 : slotFor(key));
 		}
 		loadedMemosAt = input.tell();

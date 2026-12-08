@@ -99,7 +99,7 @@ class IrStageFacts extends QueryKindBase {
 		super("ir-stage-facts");
 		this.table = table;
 		if (table != null)
-			keyIdentity = new compiler.query.QueryStore.QueryKeyIdentity(factName, factOf);
+			keyIdentity = compiler.query.QueryStore.QueryKeyIdentity.byName(factName, factOf);
 	}
 
 	/** Divides a fact's space, kind and key in the name a store gives it: no stage's name holds it. */
@@ -369,7 +369,7 @@ class IrStageFacts extends QueryKindBase {
 				continue;
 			}
 			output.int(1);
-			output.key(identity.stable(id));
+			identity.write(id, output);
 			if (changes[id] > since)
 				written.push(id);
 		}
@@ -415,7 +415,7 @@ class IrStageFacts extends QueryKindBase {
 		var count = input.int();
 		if (count < 0 || count > QueryRead.KEY_MASK + 1)
 			throw new compiler.core.InternalError("invalid fact count in query store");
-		loadedIds = [for (_ in 0...count) input.int() == 0 ? -1 : identity.key(input.key())];
+		loadedIds = [for (_ in 0...count) input.int() == 0 ? -1 : identity.read(input)];
 		loadedMemosAt = input.tell();
 	}
 

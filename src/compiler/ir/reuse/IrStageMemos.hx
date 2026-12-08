@@ -168,6 +168,15 @@ class IrStageMemos {
 	public static function functionName(key:Int):String
 		return compiler.ir.model.IrSymbol.ofFunctionKey(key).name;
 
+	/** What a function's name denotes in this process: its name's number (`IrSymbol.functionKey`). */
+	public static final functionKeys =
+		new compiler.query.QueryStore.QueryNames(name -> compiler.ir.model.IrSymbol.of(name)
+		.functionKey());
+
+	/** The keys of a kind keyed by its functions' names' numbers, written as the names (`functionKeys`). */
+	public static final functionKeyIdentity = compiler.query.QueryStore.QueryKeyIdentity.byNames(functionName,
+		functionKeys);
+
 	/** The kind of what the stages without a memo made (`settle`), each stage a part of it: they make few functions. */
 	static inline final SETTLED = "ir-settled";
 
@@ -310,8 +319,7 @@ class IrStageMemos {
 		// A helper made again is kept as made: whether it is the same is the stage's to settle, not the memo's.
 		var made = database.register(new compiler.query.ComputedQueryKind<IrFunction>(HELPERS, sameObject, null,
 			functionName)
-			.persistAs(new compiler.query.QueryStore.QueryKeyIdentity(functionName,
-			name -> compiler.ir.model.IrSymbol.of(name).functionKey()),
+			.persistAs(functionKeyIdentity,
 			new compiler.query.QueryStore.QueryValueCodec<IrFunction>((fn, _,
 			output) -> output.int(functions.numberOf(fn)),
 			(input, _) -> functions.loadedAt(input.int())), HELPERS));
@@ -401,7 +409,7 @@ class IrStageQueries {
 	public static function family(settles:Bool, shared:Bool):String
 		return "ir-stage" + (settles ? " settled" : "") + (shared ? " shared" : "");
 
-	/** What divides a key's part from its function's name, in the name a store gives the key: no function name holds it. */
+	/** What divides a key's part from its function's name, in the name a report gives the key: no function name holds it. */
 	static inline final PART_END = "\n";
 
 	/**
@@ -420,22 +428,30 @@ class IrStageQueries {
 				? partOf(key, byKey[key], shared ? null : ownParts,
 				ownSharedParts) + PART_END + IrStageMemos.functionName(byKey[key])
 				: IrStageMemos.functionName(key);
+		// A store holds a key as its part, when the kind has parts, and its function's name (`readKey`).
+		function writeKey(key:Int, output:compiler.query.QueryStore.QueryStoreWriter):Void {
+			output.flag(byKey.length > 0);
+			if (byKey.length == 0) {
+				output.text(IrStageMemos.functionName(key));
+				return;
+			}
+			output.text(partOf(key, byKey[key], shared ? null : ownParts, ownSharedParts));
+			output.text(IrStageMemos.functionName(byKey[key]));
+		}
 		functions = database.register(new compiler.query.ComputedQueryKind<IrFunction>(name,
 			settles ? compiler.ir.codec.IrFunctionStateEquality.same : IrStageMemos.sameObject, null, keyName));
 		visits = new IrStageFacts.IrFactVisits<IrFunction>(functions);
-		functions.persistAs(new compiler.query.QueryStore.QueryKeyIdentity(keyName, keyOf),
+		functions.persistAs(new compiler.query.QueryStore.QueryKeyIdentity(writeKey, readKey),
 			new compiler.query.QueryStore.QueryValueCodec<IrFunction>((fn, slot, output) -> write(table, fn, slot,
 			output),
 			(input, slot) -> read(table, input, slot)), family(settles, shared));
 	}
 
-	/** The key a store's name for one denotes (`QueryKeyIdentity`). */
-	function keyOf(name:String):Int {
-		var end = name.indexOf(PART_END);
-		if (end < 0)
-			return compiler.ir.model.IrSymbol.of(name).functionKey();
-		var part = name.substr(0, end),
-			named = compiler.ir.model.IrSymbol.of(name.substr(end + PART_END.length)).functionKey();
+	/** The key a store holds as `writeKey` wrote it: its function's name is resolved once per segment (`functionKeys`). */
+	function readKey(input:compiler.query.QueryStore.QueryStoreReader):Int {
+		if (!input.flag())
+			return input.named(IrStageMemos.functionKeys);
+		var part = input.text(), named = input.named(IrStageMemos.functionKeys);
 		return shared ? sharedKey(part, named) : partKey(this.part(part), named);
 	}
 

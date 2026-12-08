@@ -93,6 +93,12 @@ A `StableKey` renders as the name today ("a name always denotes the same id", `d
 the structured identity after M3; that change bumps the format. So M3 does not have to come first, and the type can land
 kind by kind.
 
+As landed in L4, a kind's `QueryKeyIdentity` writes and reads its keys itself, as what they denote, and `StableKey` is
+gone: only the identity touches a key, so a kind cannot write a key's id by mistake. Most write a name. A store's reader
+asks a name's meaning once per segment (`QueryNames`, `QueryStoreReader.named`), however many keys of however many kinds
+name it, and makes a name a string only when it is first read. The IR stage kinds write a key as its part and its
+function's name, two names, so a function is resolved once per segment, not once per part.
+
 ### 4. Each kind declares how it persists
 
 At registration a kind declares one policy:

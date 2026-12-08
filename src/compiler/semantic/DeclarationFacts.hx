@@ -194,7 +194,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		database.register(this);
 		if (index != 0)
 			throw new compiler.core.InternalError("the declaration facts must be their database's first kind");
-		keyIdentity = new compiler.query.QueryStore.QueryKeyIdentity(factName, factOf);
+		keyIdentity = compiler.query.QueryStore.QueryKeyIdentity.byName(factName, factOf);
 	}
 
 	/** Divides a fact's aspect from its name in the name a store gives it: no declaration's name holds it. */
@@ -622,7 +622,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			return;
 		output.int(names.length);
 		for (id in 0...names.length)
-			output.key(identity.stable(id));
+			identity.write(id, output);
 		var written = [for (id in 0...names.length) if (stateChangedAt[id] > since) id];
 		output.int(written.length);
 		for (id in written) {
@@ -691,7 +691,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		var count = input.int();
 		if (count < 0 || count > compiler.query.QueryKind.QueryRead.KEY_MASK + 1)
 			throw new compiler.core.InternalError("invalid fact count in query store");
-		loadedIds = [for (_ in 0...count) identity.key(input.key())];
+		loadedIds = [for (_ in 0...count) identity.read(input)];
 		loadedMemosAt = input.tell();
 	}
 

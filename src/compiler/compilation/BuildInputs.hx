@@ -49,7 +49,7 @@ class BuildInputs {
 		this.database = database;
 		// A store keeps each input's digest (ADR 0025 decision 4, a fingerprint): a restarted session that sets an input to what the
 		// store's session had starts no revision, so what read it holds.
-		var byModule = new QueryKeyIdentity(moduleName, moduleId), single = new QueryKeyIdentity(_ -> "", _ -> 0);
+		var byModule = QueryKeyIdentity.byName(moduleName, moduleId), single = QueryKeyIdentity.byName(_ -> "", _ -> 0);
 		sources = database.register(QueryKind.input("source", digestSource, sameSource,
 			moduleName).persistAs(byModule));
 		embedded = database.register(QueryKind.input("embedded", digestString, sameString,

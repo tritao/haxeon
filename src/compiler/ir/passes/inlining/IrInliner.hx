@@ -258,7 +258,7 @@ class IrInlineQueries {
 	 */
 	public function new(database:QueryDatabase, table:compiler.ir.codec.IrFunctionTable) {
 		var name = (key:Int) -> IrSymbol.ofFunctionKey(key).name,
-			identity = new compiler.query.QueryStore.QueryKeyIdentity(name, text -> IrSymbol.of(text).functionKey());
+			identity = compiler.ir.reuse.IrStageMemos.functionKeyIdentity;
 		forms = database.register(new ComputedQueryKind<IrInlinedForm>("inliner", IrInlinedForm.same, null, name));
 		callees = database.register(new ComputedQueryKind<IrInlineCallee>("inliner-callees", IrInlineCallee.same, null,
 			name)

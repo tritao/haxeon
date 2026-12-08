@@ -35,7 +35,8 @@ private class Process {
 
 	public function new(offset:Int, padding:Int, reversed:Bool) {
 		this.offset = offset;
-		var identity = new QueryKeyIdentity(key -> "n" + (key - offset), name -> Std.parseInt(name.substr(1)) + offset),
+		var identity = QueryKeyIdentity.byName(key -> "n" + (key - offset),
+			name -> Std.parseInt(name.substr(1)) + offset),
 			codec = new QueryValueCodec<Total>((value, _, output) -> output.int(value.value),
 				(input, _) -> new Total(input.int()));
 		for (index in 0...padding)

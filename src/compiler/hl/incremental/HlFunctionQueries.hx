@@ -93,8 +93,7 @@ class HlFunctionQueries {
 		lowered = database.register(new ComputedQueryKind<HlLoweredFunction>("hl-lowered",
 			(left, right) -> left == right, null,
 			name)
-			.persistAs(new compiler.query.QueryStore.QueryKeyIdentity(name,
-			text -> compiler.ir.model.IrSymbol.of(text).functionKey()),
+			.persistAs(compiler.ir.reuse.IrStageMemos.functionKeyIdentity,
 			new compiler.query.QueryStore.QueryValueCodec<HlLoweredFunction>((entry, _, output) -> store.write(entry,
 			output),
 			(input, _) -> store.read(input))));

@@ -66,7 +66,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	public function new() {
 		super("module-units");
 		// The kind holds no memo another reads: its keys are never named.
-		keyIdentity = new compiler.query.QueryStore.QueryKeyIdentity(_ -> "", _ -> -1);
+		keyIdentity = compiler.query.QueryStore.QueryKeyIdentity.byName(_ -> "", _ -> -1);
 	}
 
 	/**
