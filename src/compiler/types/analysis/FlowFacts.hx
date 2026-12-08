@@ -4,17 +4,20 @@ import compiler.core.Maps;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
 
-/** The facts one branch records. */
+/**
+ * The facts one branch records. Refinements are the common fact; every other table is made with its first entry, since a
+ * branch's tables seldom hold more than one or two kinds, and is null until then.
+ */
 private class FactTables {
-	public final assignmentTypes:Map<String, Null<CompilerType>> = [];
 	public final refinedTypes:Map<String, CompilerType> = [];
-	public final stableRefinedTypes:Map<String, CompilerType> = [];
-	public final invalidated:Map<String, Bool> = [];
-	public final invalidatedPrefixes:Array<String> = [];
-	public final invalidatedNamespaces:Array<String> = [];
-	public final erasedNamespaces:Array<String> = [];
-	public final erasedMentions:Array<String> = [];
-	public final invalidatedFields:Array<String> = [];
+	public var assignmentTypes:Null<Map<String, Null<CompilerType>>> = null;
+	public var stableRefinedTypes:Null<Map<String, CompilerType>> = null;
+	public var invalidated:Null<Map<String, Bool>> = null;
+	public var invalidatedPrefixes:Null<Array<String>> = null;
+	public var invalidatedNamespaces:Null<Array<String>> = null;
+	public var erasedNamespaces:Null<Array<String>> = null;
+	public var erasedMentions:Null<Array<String>> = null;
+	public var invalidatedFields:Null<Array<String>> = null;
 
 	/** The keys whose refinement an invalidation removed from these tables, made with the first; for explaining a lost check. */
 	public var cleared:Null<Map<String, Bool>> = null;
@@ -26,6 +29,40 @@ private class FactTables {
 	public var callCleared:Null<Map<String, CompilerType>> = null;
 
 	public function new() {}
+
+	public function assignments():Map<String, Null<CompilerType>> {
+		var table = assignmentTypes;
+		if (table == null)
+			table = assignmentTypes = [];
+		return table;
+	}
+
+	public function stable():Map<String, CompilerType> {
+		var table = stableRefinedTypes;
+		if (table == null)
+			table = stableRefinedTypes = [];
+		return table;
+	}
+
+	public function invalidatedKeys():Map<String, Bool> {
+		var table = invalidated;
+		if (table == null)
+			table = invalidated = [];
+		return table;
+	}
+
+	/** `list` with `value` added, made when there is none yet. */
+	public static function added(list:Null<Array<String>>, value:String):Array<String> {
+		if (list == null)
+			return [value];
+		list.push(value);
+		return list;
+	}
+
+	/** Whether this branch forgot facts wholesale: by path prefix, namespace, field or mention. */
+	public function forgetsWholesale():Bool
+		return invalidatedPrefixes != null || invalidatedNamespaces != null || erasedNamespaces != null
+			|| erasedMentions != null || invalidatedFields != null;
 }
 
 /** Branch-local facts keyed by resolved binding identity. */
@@ -75,13 +112,14 @@ class FlowFacts {
 	/** Retain the type guaranteed by every assignment; null denotes an unknown write. */
 	function captureWrite(bindingId:String, type:Null<CompilerType>):Void {
 		var facts = own();
-		facts.invalidated.set(bindingId, true);
-		if (!facts.assignmentTypes.exists(bindingId))
-			facts.assignmentTypes.set(bindingId, type);
+		facts.invalidatedKeys().set(bindingId, true);
+		var assignments = facts.assignments();
+		if (!assignments.exists(bindingId))
+			assignments.set(bindingId, type);
 		else {
-			var previous = facts.assignmentTypes.get(bindingId);
+			var previous = assignments.get(bindingId);
 			if (previous == null || type == null || !TypeRelations.equals(previous, type))
-				facts.assignmentTypes.set(bindingId, null);
+				assignments.set(bindingId, null);
 		}
 		if (invalidationSink != null)
 			invalidationSink.captureWrite(bindingId, type);
@@ -96,33 +134,45 @@ class FlowFacts {
 		var recorded = summary.tables;
 		if (recorded == null)
 			return;
-		var preserved:Map<String, CompilerType> = [];
-		for (key in recorded.assignmentTypes.keys()) {
-			var assigned = recorded.assignmentTypes.get(key),
-				entry = resolve(key);
-			// Replacing a non-null local with another non-null value keeps its type, but not its field facts.
-			if (!StringTools.startsWith(key, "$expression:")
-				&& assigned != null
-				&& entry != null
-				&& TypeRelations.equals(entry, assigned))
-				preserved.set(key, entry);
-		}
+		var preserved:Map<String, CompilerType> = [], assignments = recorded.assignmentTypes;
+		if (assignments != null)
+			for (key in assignments.keys()) {
+				var assigned = assignments.get(key),
+					entry = resolve(key);
+				// Replacing a non-null local with another non-null value keeps its type, but not its field facts.
+				if (!StringTools.startsWith(key, "$expression:")
+					&& assigned != null
+					&& entry != null
+					&& TypeRelations.equals(entry, assigned))
+					preserved.set(key, entry);
+			}
 		// These effects were already recorded in enclosing tries; replaying them is not a new unknown write.
 		var outerSink = invalidationSink;
 		invalidationSink = null;
-		if (!Maps.isEmpty(recorded.invalidated))
-			for (key in recorded.invalidated.keys())
+		var invalidated = recorded.invalidated;
+		if (invalidated != null)
+			for (key in invalidated.keys())
 				invalidate(key);
-		for (prefix in recorded.invalidatedPrefixes)
-			invalidatePrefix(prefix);
-		for (prefix in recorded.invalidatedNamespaces)
-			invalidateNamespace(prefix);
-		for (prefix in recorded.erasedNamespaces)
-			invalidateNamespaceCompletely(prefix);
-		for (fragment in recorded.erasedMentions)
-			invalidateMentioning(fragment);
-		for (field in recorded.invalidatedFields)
-			invalidateField(field);
+		var prefixes = recorded.invalidatedPrefixes;
+		if (prefixes != null)
+			for (prefix in prefixes)
+				invalidatePrefix(prefix);
+		var namespaces = recorded.invalidatedNamespaces;
+		if (namespaces != null)
+			for (prefix in namespaces)
+				invalidateNamespace(prefix);
+		var erased = recorded.erasedNamespaces;
+		if (erased != null)
+			for (prefix in erased)
+				invalidateNamespaceCompletely(prefix);
+		var mentions = recorded.erasedMentions;
+		if (mentions != null)
+			for (fragment in mentions)
+				invalidateMentioning(fragment);
+		var fields = recorded.invalidatedFields;
+		if (fields != null)
+			for (field in fields)
+				invalidateField(field);
 		for (key => type in preserved)
 			refine(key, type);
 		invalidationSink = outerSink;
@@ -132,13 +182,17 @@ class FlowFacts {
 		var facts = own();
 		if (StringTools.startsWith(bindingId, EXPRESSION_PREFIX))
 			expressionRefinements++;
-		facts.invalidated.remove(bindingId);
+		var invalidated = facts.invalidated;
+		if (invalidated != null)
+			invalidated.remove(bindingId);
 		forgetCallCleared(facts, bindingId);
 		if (stable) {
 			facts.refinedTypes.remove(bindingId);
-			facts.stableRefinedTypes.set(bindingId, type);
+			facts.stable().set(bindingId, type);
 		} else {
-			facts.stableRefinedTypes.remove(bindingId);
+			var stableTypes = facts.stableRefinedTypes;
+			if (stableTypes != null)
+				stableTypes.remove(bindingId);
 			facts.refinedTypes.set(bindingId, type);
 		}
 	}
@@ -150,7 +204,7 @@ class FlowFacts {
 		forgetRefined(facts, bindingId);
 		forgetStable(facts, bindingId);
 		forgetCallCleared(facts, bindingId);
-		facts.invalidated.set(bindingId, true);
+		facts.invalidatedKeys().set(bindingId, true);
 	}
 
 	/** Whether an expression path may resolve here: false when no branch along the chain refined one, so callers skip spelling it. */
@@ -169,22 +223,12 @@ class FlowFacts {
 		if (facts != null) {
 			if (facts.refinedTypes.exists(bindingId))
 				return facts.refinedTypes.get(bindingId);
-			if (facts.stableRefinedTypes.exists(bindingId))
-				return facts.stableRefinedTypes.get(bindingId);
-			for (prefix in facts.invalidatedPrefixes)
-				if (isUnder(bindingId, prefix))
-					return null;
-			if (facts.invalidated.exists(bindingId))
+			var stableTypes = facts.stableRefinedTypes;
+			if (stableTypes != null && stableTypes.exists(bindingId))
+				return stableTypes.get(bindingId);
+			if (forgets(facts, bindingId))
 				return null;
-			for (prefix in facts.erasedNamespaces)
-				if (StringTools.startsWith(bindingId, prefix))
-					return null;
-			if (mentionsErased(facts, bindingId))
-				return null;
-			for (prefix in facts.invalidatedNamespaces)
-				if (StringTools.startsWith(bindingId, prefix))
-					return parent == null ? null : parent.resolveStable(bindingId);
-			if (mentionsInvalidatedField(facts, bindingId))
+			if (forgetsAcrossCalls(facts, bindingId))
 				return parent == null ? null : parent.resolveStable(bindingId);
 		}
 		var outer = parent;
@@ -203,17 +247,15 @@ class FlowFacts {
 		if (!Maps.isEmpty(facts.refinedTypes))
 			for (key in facts.refinedTypes.keys())
 				into.set(key, true);
-		if (!Maps.isEmpty(facts.stableRefinedTypes))
-			for (key in facts.stableRefinedTypes.keys())
+		var stableTypes = facts.stableRefinedTypes;
+		if (stableTypes != null)
+			for (key in stableTypes.keys())
 				into.set(key, true);
-		if (!Maps.isEmpty(facts.invalidated))
-			for (key in facts.invalidated.keys())
+		var invalidated = facts.invalidated;
+		if (invalidated != null)
+			for (key in invalidated.keys())
 				into.set(key, true);
-		return facts.invalidatedPrefixes.length > 0
-			|| facts.invalidatedNamespaces.length > 0
-			|| facts.erasedNamespaces.length > 0
-			|| facts.erasedMentions.length > 0
-			|| facts.invalidatedFields.length > 0;
+		return facts.forgetsWholesale();
 	}
 
 	/** Whether this branch recorded no fact of its own. */
@@ -239,14 +281,16 @@ class FlowFacts {
 					seen.set(key, true);
 					result.push(key);
 				}
-		if (!Maps.isEmpty(facts.stableRefinedTypes))
-			for (key in facts.stableRefinedTypes.keys())
+		var stableTypes = facts.stableRefinedTypes;
+		if (stableTypes != null)
+			for (key in stableTypes.keys())
 				if (!seen.exists(key)) {
 					seen.set(key, true);
 					result.push(key);
 				}
-		if (!Maps.isEmpty(facts.invalidated))
-			for (key in facts.invalidated.keys())
+		var invalidated = facts.invalidated;
+		if (invalidated != null)
+			for (key in invalidated.keys())
 				if (!seen.exists(key)) {
 					seen.set(key, true);
 					result.push(key);
@@ -256,18 +300,11 @@ class FlowFacts {
 	function resolveStable(bindingId:String):Null<CompilerType> {
 		var facts = tables;
 		if (facts != null) {
-			for (prefix in facts.invalidatedPrefixes)
-				if (isUnder(bindingId, prefix))
-					return null;
-			if (facts.invalidated.exists(bindingId))
+			if (forgets(facts, bindingId))
 				return null;
-			for (prefix in facts.erasedNamespaces)
-				if (StringTools.startsWith(bindingId, prefix))
-					return null;
-			if (mentionsErased(facts, bindingId))
-				return null;
-			if (facts.stableRefinedTypes.exists(bindingId))
-				return facts.stableRefinedTypes.get(bindingId);
+			var stableTypes = facts.stableRefinedTypes;
+			if (stableTypes != null && stableTypes.exists(bindingId))
+				return stableTypes.get(bindingId);
 		}
 		return parent == null ? null : parent.resolveStable(bindingId);
 	}
@@ -280,12 +317,10 @@ class FlowFacts {
 		if (facts != null) {
 			if (facts.refinedTypes.exists(bindingId))
 				return false;
-			if (facts.stableRefinedTypes.exists(bindingId))
+			var stableTypes = facts.stableRefinedTypes;
+			if (stableTypes != null && stableTypes.exists(bindingId))
 				return true;
-			for (prefix in facts.invalidatedNamespaces)
-				if (StringTools.startsWith(bindingId, prefix))
-					return parent != null && parent.resolveStable(bindingId) != null;
-			if (mentionsInvalidatedField(facts, bindingId))
+			if (forgetsAcrossCalls(facts, bindingId))
 				return parent != null && parent.resolveStable(bindingId) != null;
 		}
 		return parent != null && parent.isStable(bindingId);
@@ -299,8 +334,9 @@ class FlowFacts {
 			for (bindingId in facts.refinedTypes.keys())
 				if (isUnder(bindingId, prefix))
 					forgetRefined(facts, bindingId);
-		if (!Maps.isEmpty(facts.stableRefinedTypes))
-			for (bindingId in facts.stableRefinedTypes.keys())
+		var stableTypes = facts.stableRefinedTypes;
+		if (stableTypes != null)
+			for (bindingId in stableTypes.keys())
 				if (isUnder(bindingId, prefix))
 					forgetStable(facts, bindingId);
 		var callCleared = facts.callCleared;
@@ -308,7 +344,7 @@ class FlowFacts {
 			for (bindingId in [for (key in callCleared.keys()) key])
 				if (isUnder(bindingId, prefix))
 					callCleared.remove(bindingId);
-		facts.invalidatedPrefixes.push(prefix);
+		facts.invalidatedPrefixes = FactTables.added(facts.invalidatedPrefixes, prefix);
 	}
 
 	public function invalidateNamespace(prefix:String):Void {
@@ -325,8 +361,9 @@ class FlowFacts {
 				if (StringTools.startsWith(bindingId, prefix))
 					forgetRefinedByCall(facts, bindingId);
 		// Every unknown call forgets the same namespace again; once recorded, it is recorded.
-		if (facts.invalidatedNamespaces.indexOf(prefix) < 0)
-			facts.invalidatedNamespaces.push(prefix);
+		var namespaces = facts.invalidatedNamespaces;
+		if (namespaces == null || namespaces.indexOf(prefix) < 0)
+			facts.invalidatedNamespaces = FactTables.added(namespaces, prefix);
 	}
 
 	/** Forgets every fact under `prefix`, including stable ones, in this branch and the branches it extends. */
@@ -338,8 +375,9 @@ class FlowFacts {
 			for (bindingId in facts.refinedTypes.keys())
 				if (StringTools.startsWith(bindingId, prefix))
 					forgetRefined(facts, bindingId);
-		if (!Maps.isEmpty(facts.stableRefinedTypes))
-			for (bindingId in facts.stableRefinedTypes.keys())
+		var stableTypes = facts.stableRefinedTypes;
+		if (stableTypes != null)
+			for (bindingId in stableTypes.keys())
 				if (StringTools.startsWith(bindingId, prefix))
 					forgetStable(facts, bindingId);
 		var callCleared = facts.callCleared;
@@ -347,7 +385,7 @@ class FlowFacts {
 			for (bindingId in [for (key in callCleared.keys()) key])
 				if (StringTools.startsWith(bindingId, prefix))
 					callCleared.remove(bindingId);
-		facts.erasedNamespaces.push(prefix);
+		facts.erasedNamespaces = FactTables.added(facts.erasedNamespaces, prefix);
 	}
 
 	/** Forgets every expression fact whose path mentions `fragment`, such as a map entry keyed by a reassigned local. */
@@ -359,8 +397,9 @@ class FlowFacts {
 			for (bindingId in facts.refinedTypes.keys())
 				if (StringTools.startsWith(bindingId, expressionPrefix) && bindingId.indexOf(fragment) >= 0)
 					forgetRefined(facts, bindingId);
-		if (!Maps.isEmpty(facts.stableRefinedTypes))
-			for (bindingId in facts.stableRefinedTypes.keys())
+		var stableTypes = facts.stableRefinedTypes;
+		if (stableTypes != null)
+			for (bindingId in stableTypes.keys())
 				if (StringTools.startsWith(bindingId, expressionPrefix) && bindingId.indexOf(fragment) >= 0)
 					forgetStable(facts, bindingId);
 		var callCleared = facts.callCleared;
@@ -368,13 +407,45 @@ class FlowFacts {
 			for (bindingId in [for (key in callCleared.keys()) key])
 				if (bindingId.indexOf(fragment) >= 0)
 					callCleared.remove(bindingId);
-		facts.erasedMentions.push(fragment);
+		facts.erasedMentions = FactTables.added(facts.erasedMentions, fragment);
+	}
+
+	/**
+	 * Whether these tables forget `bindingId` outright: invalidated, under an invalidated prefix or erased namespace, or
+	 * mentioning an erased fragment.
+	 */
+	static function forgets(facts:FactTables, bindingId:String):Bool {
+		var prefixes = facts.invalidatedPrefixes;
+		if (prefixes != null)
+			for (prefix in prefixes)
+				if (isUnder(bindingId, prefix))
+					return true;
+		var invalidated = facts.invalidated;
+		if (invalidated != null && invalidated.exists(bindingId))
+			return true;
+		var erased = facts.erasedNamespaces;
+		if (erased != null)
+			for (prefix in erased)
+				if (StringTools.startsWith(bindingId, prefix))
+					return true;
+		return mentionsErased(facts, bindingId);
+	}
+
+	/** Whether these tables forget `bindingId` as a call does, keeping what calls cannot change: by namespace or field. */
+	static function forgetsAcrossCalls(facts:FactTables, bindingId:String):Bool {
+		var namespaces = facts.invalidatedNamespaces;
+		if (namespaces != null)
+			for (prefix in namespaces)
+				if (StringTools.startsWith(bindingId, prefix))
+					return true;
+		return mentionsInvalidatedField(facts, bindingId);
 	}
 
 	static function mentionsErased(facts:FactTables, bindingId:String):Bool {
-		if (facts.erasedMentions.length == 0 || !StringTools.startsWith(bindingId, EXPRESSION_PREFIX))
+		var mentions = facts.erasedMentions;
+		if (mentions == null || !StringTools.startsWith(bindingId, EXPRESSION_PREFIX))
 			return false;
-		for (fragment in facts.erasedMentions)
+		for (fragment in mentions)
 			if (bindingId.indexOf(fragment) >= 0)
 				return true;
 		return false;
@@ -397,7 +468,7 @@ class FlowFacts {
 			for (bindingId in facts.refinedTypes.keys())
 				if (mentionsField(bindingId, field))
 					forgetRefinedByCall(facts, bindingId);
-		facts.invalidatedFields.push(field);
+		facts.invalidatedFields = FactTables.added(facts.invalidatedFields, field);
 	}
 
 	/** Whether an expression fact's path has a `.field` segment, ending the path or followed by `.` or a map-entry `:`. */
@@ -449,20 +520,13 @@ class FlowFacts {
 		if (facts != null) {
 			if (facts.refinedTypes.exists(bindingId))
 				return facts.refinedTypes.get(bindingId);
-			if (facts.stableRefinedTypes.exists(bindingId))
-				return facts.stableRefinedTypes.get(bindingId);
+			var stableTypes = facts.stableRefinedTypes;
+			if (stableTypes != null && stableTypes.exists(bindingId))
+				return stableTypes.get(bindingId);
 			var callCleared = facts.callCleared;
 			if (callCleared != null && callCleared.exists(bindingId))
 				return callCleared.get(bindingId);
-			for (prefix in facts.invalidatedPrefixes)
-				if (isUnder(bindingId, prefix))
-					return null;
-			if (facts.invalidated.exists(bindingId))
-				return null;
-			for (prefix in facts.erasedNamespaces)
-				if (StringTools.startsWith(bindingId, prefix))
-					return null;
-			if (mentionsErased(facts, bindingId))
+			if (forgets(facts, bindingId))
 				return null;
 		}
 		var outer = parent;
@@ -474,9 +538,11 @@ class FlowFacts {
 		if (facts.refinedTypes.remove(bindingId))
 			markCleared(facts, bindingId);
 
-	static function forgetStable(facts:FactTables, bindingId:String):Void
-		if (facts.stableRefinedTypes.remove(bindingId))
+	static function forgetStable(facts:FactTables, bindingId:String):Void {
+		var stableTypes = facts.stableRefinedTypes;
+		if (stableTypes != null && stableTypes.remove(bindingId))
 			markCleared(facts, bindingId);
+	}
 
 	static function markCleared(facts:FactTables, bindingId:String):Void {
 		var cleared = facts.cleared;
@@ -498,7 +564,8 @@ class FlowFacts {
 				var cleared = facts.cleared;
 				if (cleared != null && cleared.exists(bindingId))
 					return true;
-				if (facts.refinedTypes.exists(bindingId) || facts.stableRefinedTypes.exists(bindingId))
+				var stableTypes = facts.stableRefinedTypes;
+				if (facts.refinedTypes.exists(bindingId) || stableTypes != null && stableTypes.exists(bindingId))
 					return true;
 			}
 			current = current.parent;
@@ -507,7 +574,10 @@ class FlowFacts {
 	}
 
 	static function mentionsInvalidatedField(facts:FactTables, bindingId:String):Bool {
-		for (field in facts.invalidatedFields)
+		var fields = facts.invalidatedFields;
+		if (fields == null)
+			return false;
+		for (field in fields)
 			if (mentionsField(bindingId, field))
 				return true;
 		return false;
