@@ -26,20 +26,32 @@ class IrFunctionValues<V> extends QueryKindBase {
 	/** Whether two values of one function read the same to the step (`--check-reuse`). */
 	public final same:(V, V) -> Bool;
 
-	/** By key: the value, the version of the function it was made from (0 for none), and the last revision it was asked for. */
+	/**
+	 * The values as entries, chained by key from `heads`: a function changed by a stage has a value for each version a step asked
+	 * about (a walk over the input and one over a later stage's output read different objects of one name). By entry: the value,
+	 * the version of the function it was made from (0 for a free entry), the last revision it was asked for, the revision it was
+	 * kept at (0 for one a store gave: a segment after the first writes only those kept since), its key and the next entry of the
+	 * key (each entry plus one, 0 for none, as in `heads`).
+	 */
 	var values:Array<Null<V>> = [];
 
 	var from:Array<Int> = [];
 	var askedIn:Array<Int> = [];
+	var keptAt:Array<Int> = [];
+	var keys:Array<Int> = [];
+	var next:Array<Int> = [];
+
+	/** By key, its first entry plus one, 0 for none. */
+	var heads:Array<Int> = [];
+
+	/** Entries a sweep freed, for the next values kept. */
+	var free:Array<Int> = [];
 
 	/** The last revision a value was asked for or kept: a sweep leaves a kind the build did not use alone. */
 	var usedAt = 0;
 
-	/** Whether a key gained a value since the last sweep: a kind that gained none holds no more values than the sweep left. */
+	/** Whether an entry was taken since the last sweep: a kind that took none holds no more values than the sweep left. */
 	var grown = false;
-
-	/** By key, the revision its value was kept at, 0 for one a store gave: a segment after the first writes only those kept since. */
-	var keptAt:Array<Int> = [];
 
 	/** How values are written to a store, and the table their functions are numbered in; null for a kind not persisted. */
 	var codec:Null<compiler.query.QueryStore.QueryValueCodec<V>> = null;
@@ -64,13 +76,25 @@ class IrFunctionValues<V> extends QueryKindBase {
 
 	/** The value made from `fn`; null when there is none, and the caller makes it (`keep`). */
 	public function of(fn:IrFunction):Null<V> {
-		var key = fn.symbol.functionKey();
-		if (key >= from.length || from[key] != fn.version)
+		var entry = entryOf(fn.symbol.functionKey(), fn.version);
+		if (entry < 0)
 			return null;
 		var revision = database.revision;
-		askedIn[key] = revision;
+		askedIn[entry] = revision;
 		usedAt = revision;
-		return values[key];
+		return values[entry];
+	}
+
+	/** The entry of `key` made from `version`, or -1. */
+	function entryOf(key:Int, version:Int):Int {
+		var link = key < heads.length ? heads[key] : 0;
+		while (link != 0) {
+			var entry = link - 1;
+			if (from[entry] == version)
+				return entry;
+			link = next[entry];
+		}
+		return -1;
 	}
 
 	/**
@@ -89,35 +113,49 @@ class IrFunctionValues<V> extends QueryKindBase {
 
 	/** Keeps `value`, made from `fn` alone, and returns it. */
 	public function keep(fn:IrFunction, value:V):V {
-		var key = fn.symbol.functionKey(), revision = database.revision;
-		set(key, fn.version, value, revision);
-		keptAt[key] = revision;
+		var revision = database.revision;
+		keptAt[set(fn.symbol.functionKey(), fn.version, value, revision)] = revision;
 		return value;
 	}
 
-	function set(key:Int, version:Int, value:V, revision:Int):Void {
-		if (key >= from.length) {
-			// As long as the names numbered, with a little room: half again would leave a third of each column empty.
-			var named = compiler.ir.model.IrSymbol.functionKeysGiven(), length = key + 1 > named ? key + 1 : named;
-			length += length >> 4;
-			values.resize(length);
-			QueryRead.extend(from, length);
-			QueryRead.extend(askedIn, length);
-			QueryRead.extend(keptAt, length);
-		}
-		if (from[key] == 0)
+	/** Sets the value of `key` made from `version`, in its entry or a new one, which it returns. */
+	function set(key:Int, version:Int, value:V, revision:Int):Int {
+		var entry = entryOf(key, version);
+		if (entry < 0) {
+			if (key >= heads.length) {
+				// As long as the names numbered, with a little room: half again would leave a third of the column empty.
+				var named = compiler.ir.model.IrSymbol.functionKeysGiven(), length = key + 1 > named ? key + 1 : named;
+				QueryRead.extend(heads, length + (length >> 4));
+			}
+			var freed = free.pop();
+			if (freed != null)
+				entry = freed;
+			else {
+				entry = from.length;
+				values.push(null);
+				from.push(0);
+				askedIn.push(0);
+				keptAt.push(0);
+				keys.push(0);
+				next.push(0);
+			}
+			from[entry] = version;
+			keys[entry] = key;
+			next[entry] = heads[key];
+			heads[key] = entry + 1;
 			grown = true;
-		values[key] = value;
-		from[key] = version;
-		askedIn[key] = revision;
+		}
+		values[entry] = value;
+		askedIn[entry] = revision;
 		usedAt = revision;
+		return entry;
 	}
 
 	override function changedSince(since:Int):Bool {
 		if (codec == null)
 			return false;
-		for (key in 0...from.length)
-			if (from[key] != 0 && keptAt[key] > since)
+		for (entry in 0...from.length)
+			if (from[entry] != 0 && keptAt[entry] > since)
 				return true;
 		return false;
 	}
@@ -127,12 +165,15 @@ class IrFunctionValues<V> extends QueryKindBase {
 		var codec = this.codec, table = this.table, identity = keyIdentity;
 		if (codec == null || table == null || identity == null)
 			return;
-		var written = [for (key in 0...from.length) if (from[key] != 0 && (since == 0 || keptAt[key] > since)) key];
+		var written = [
+			for (entry in 0...from.length) if (from[entry] != 0 && (since == 0 || keptAt[entry] > since)) entry
+		];
 		output.int(written.length);
-		for (key in written) {
+		for (entry in written) {
+			var key = keys[entry];
 			identity.write(key, output);
-			table.version(from[key], output);
-			codec.write(values[key], key, output);
+			table.version(from[entry], output);
+			codec.write(values[entry], key, output);
 		}
 	}
 
@@ -149,25 +190,37 @@ class IrFunctionValues<V> extends QueryKindBase {
 		var revision = database.revision;
 		for (_ in 0...input.int()) {
 			var key = identity.read(input), version = table.loadedVersion(input), value = codec.read(input, key);
-			if (key >= 0 && version > 0) {
-				set(key, version, value, revision);
-				keptAt[key] = 0;
-			}
+			if (key >= 0 && version > 0)
+				keptAt[set(key, version, value, revision)] = 0;
 		}
 	}
 
+	/** Frees the entries no build asked for since `since`, unlinking each from its key's chain. */
 	override public function sweep(since:Int):Int {
 		if (usedAt < since || !grown)
 			return 0;
 		grown = false;
 		var dropped = 0;
-		for (key in 0...from.length)
-			if (from[key] != 0 && askedIn[key] < since) {
-				from[key] = 0;
-				keptAt[key] = 0;
-				values[key] = null;
-				dropped++;
+		for (key in 0...heads.length) {
+			var link = heads[key], previous = -1;
+			while (link != 0) {
+				var entry = link - 1;
+				link = next[entry];
+				if (askedIn[entry] < since) {
+					if (previous < 0)
+						heads[key] = link;
+					else
+						next[previous] = link;
+					from[entry] = 0;
+					keptAt[entry] = 0;
+					values[entry] = null;
+					next[entry] = 0;
+					free.push(entry);
+					dropped++;
+				} else
+					previous = entry;
 			}
+		}
 		return dropped;
 	}
 }
