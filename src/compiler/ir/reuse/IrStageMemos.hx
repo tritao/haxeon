@@ -117,6 +117,9 @@ class IrStageMemos {
 	/** What each function's rows do with closures, which the scalar closure ABI reads (`IrClosureUses`). */
 	public final closureUses:IrFunctionValues<compiler.ir.passes.scalars.IrScalarClosures.IrClosureUses>;
 
+	/** What each function calls, which the inliner's call graph reads (`IrCallEdges`). */
+	public final callEdges:IrFunctionValues<compiler.ir.passes.inlining.IrInliner.IrCallEdges>;
+
 	/** What each function lets escape, which the closed enum tags read (`IrTagEscapeRecord`). */
 	public final tagEscapes:IrFunctionValues<compiler.ir.passes.enums.IrClosedEnumTagAbi.IrTagEscapeRecord>;
 
@@ -166,6 +169,12 @@ class IrStageMemos {
 			.QueryValueCodec<compiler.ir.passes.scalars.IrScalarClosures.IrClosureUses>((uses, _,
 			output) -> compiler.ir.passes.scalars.IrScalarClosures.IrClosureUses.write(uses, table, output),
 			(input, _) -> compiler.ir.passes.scalars.IrScalarClosures.IrClosureUses.readStored(table, input)));
+		callEdges = new IrFunctionValues<compiler.ir.passes.inlining.IrInliner.IrCallEdges>(database, "ir-call-edges",
+			compiler.ir.passes.inlining.IrInliner.IrCallEdges.same)
+			.persistAs(table,
+			new compiler.query.QueryStore.QueryValueCodec<compiler.ir.passes.inlining.IrInliner.IrCallEdges>((edges,
+			_, output) -> compiler.ir.passes.inlining.IrInliner.IrCallEdges.write(edges, table, output),
+			(input, _) -> compiler.ir.passes.inlining.IrInliner.IrCallEdges.readStored(table, input)));
 		tagEscapes = new IrFunctionValues<compiler.ir.passes.enums.IrClosedEnumTagAbi.IrTagEscapeRecord>(database,
 			"ir-tag-escapes", compiler.ir.passes.enums.IrClosedEnumTagAbi.IrTagEscapeRecord.same)
 			.persistAs(table,

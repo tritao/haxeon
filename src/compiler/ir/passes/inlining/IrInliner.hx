@@ -720,7 +720,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			return;
 		}
 		var step:compiler.ir.reuse.IrWalkMemo<IrCallEdges, Array<Int>> = memos.step(COMPONENTS, IrCallEdges.sameCalls),
-			read = callEdges,
+			stored = memos.callEdges,
+			read = (fn:IrFunction) -> stored.made(fn, callEdges),
 			kept = step.kept(memos.database, program, functions, [], [], read);
 		for (fn in functions) {
 			var record = step.settledSummary(fn.symbol.functionKey(), fn);
@@ -1703,6 +1704,48 @@ class IrCallEdges {
 			edges.methods = methods;
 		return edges;
 	}
+
+	/** Writes `edges` for the query store: a callee by its name, a receiver's type through the segment's identities. */
+	public static function write(edges:IrCallEdges, table:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		output.int(edges.size);
+		output.flag(edges.copies);
+		output.flag(edges.inlinable);
+		output.flag(edges.candidate);
+		output.count(edges.sites.length);
+		for (site in edges.sites) {
+			output.flag(site >= 0);
+			if (site >= 0)
+				output.text(IrSymbol.at(site).name);
+			else
+				output.int(-site - 1);
+		}
+		output.count(edges.methods.length);
+		for (index in 0...edges.methods.length) {
+			output.int(table.typeIndex(edges.receivers[index]));
+			output.text(edges.methods[index]);
+		}
+	}
+
+	public static function readStored(table:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):IrCallEdges {
+		var edges = new IrCallEdges();
+		edges.size = input.int();
+		edges.copies = input.flag();
+		edges.inlinable = input.flag();
+		edges.candidate = input.flag();
+		for (_ in 0...input.count())
+			edges.sites.push(input.flag() ? IrSymbol.of(input.text()).id : -input.int() - 1);
+		for (_ in 0...input.count()) {
+			edges.receivers.push(table.typeAt(input.int()));
+			edges.methods.push(input.text());
+		}
+		return edges;
+	}
+
+	public static function same(left:IrCallEdges, right:IrCallEdges):Bool
+		return sameCalls(left, right) && left.size == right.size && left.copies == right.copies
+			&& left.inlinable == right.inlinable && left.candidate == right.candidate;
 
 	/**
 	 * Whether `other` names the same calls, which is all the call graph's components are worked out from (the components' step
