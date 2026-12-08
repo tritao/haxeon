@@ -857,8 +857,20 @@ segment's names are decoded only when first read. On HashLink a segment is mappe
 stock-built compiler reads the file whole. A whole segment is named `NNNNNNNN.whole.segment`: a read starts at the newest
 one and removes the files it replaced, and a removal that fails is left for a later read, since Windows deletes a mapped
 file only once no process maps it. On the self-compile's restart the load went from 2.0 s to 1.65 s and allocation from
-2.93 GB to 2.53 GB. Left: the lowered-code and inliner memo values read lazily, function headers read on first use, and
-integrity checked on the header and directory at open and per block at first use, in place of the whole-file checksum.
+2.93 GB to 2.53 GB. An inlined form the store holds decodes its body when first read, with whether a caller may splice it
+stored beside it (format 8): the inliner's memo load fell from about 0.2 s to near nothing, and a restart decodes only the
+forms it splices into callers it rebuilds.
+
+Lowered HashLink code is not read lazily: a restarted build writes every function's section, so every lowered function is
+read in the same build and laziness would only move the cost. It pays once a restart reuses written sections from the store.
+Function headers are likewise read by the IR program's assembly for every function. Left: integrity checked on the header and
+directory at open and per block at first use, in place of the whole-file checksum (about 0.1 s of the load, and every page of
+a mapped segment touched).
+
+What a restart costs now is mostly not the load (about 1.7 s of a self-compile restart): parsing every reached module
+(about 1.8 s), the declaration typing and retained-state rebuild (about 1.2 s), declaration prints, canonicalization and
+purity (about 1.0 s), the IR program's assembly and stage list (about 1.9 s), and the HashLink assembly and section writing
+(about 2.1 s). Those are F3–F6's: results persisted so a restart neither parses nor reassembles what did not change.
 
 #### Slices
 
