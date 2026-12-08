@@ -105,7 +105,7 @@ class QueryStoreMain {
 		first.build([2, 3, 4]);
 		expect(first.totalAt(0) == 5 && first.totalAt(1) == 7, "first totals");
 		expect(first.viaHidden.get(first.database, 0).value == 4, "first via hidden");
-		var store = first.database.save(IDENTITY, true);
+		var store = first.database.save(IDENTITY, true).bytes();
 
 		// A restart with nothing changed computes nothing: the totals' values come from the store, their reads verify against the
 		// magnitudes' and sources' digests, and no magnitude is computed, as no reader needs its value.
@@ -162,7 +162,7 @@ class QueryStoreMain {
 			"bytes that are not a store load nothing");
 
 		// A store written after a restart reads the same: what was loaded is written again.
-		var again = edited.database.save(IDENTITY, true);
+		var again = edited.database.save(IDENTITY, true).bytes();
 		var third = new Process(7, 2, true);
 		expect(third.database.load(IDENTITY, [again]), "a store written after a restart loads");
 		third.build([-2, 3, 9]);
@@ -176,12 +176,12 @@ class QueryStoreMain {
 		a.build([1, 2, 3]);
 		a.totalAt(0);
 		a.totalAt(1);
-		var base = a.database.save(IDENTITY, true);
+		var baseSegment = a.database.save(IDENTITY, true), base = baseSegment.bytes();
 		var b = new Process(20, 1, true);
 		expect(b.database.load(IDENTITY, [base]), "the base segment loads");
 		b.build([1, 5, 3]);
 		expect(b.totalAt(0) == 6 && b.totalAt(1) == 8, "totals after the second build");
-		var delta = b.database.save(IDENTITY, false);
+		var deltaSegment = b.database.save(IDENTITY, false), delta = deltaSegment.bytes();
 		expect(delta.length < base.length, "a segment written after a build holds less than a whole store ("
 			+ delta.length + " against " + base.length + ")");
 		var c = new Process(40, 2, false);
@@ -199,12 +199,12 @@ class QueryStoreMain {
 		if (temp == null)
 			temp = "out";
 		var directory = temp + "/query-store-" + Std.random(0x7fffffff);
-		var tip = QueryStoreFiles.save(directory, 0, 16, _ -> base);
-		tip = QueryStoreFiles.save(directory, tip, 16, whole -> whole ? base : delta);
+		var tip = QueryStoreFiles.save(directory, 0, 16, _ -> baseSegment);
+		tip = QueryStoreFiles.save(directory, tip, 16, whole -> whole ? baseSegment : deltaSegment);
 		expect(QueryStoreFiles.count(directory) == 2, "two segments on disk");
-		expect(QueryStoreFiles.save(directory, tip - 1, 16, whole -> whole ? base : delta) == tip + 1
+		expect(QueryStoreFiles.save(directory, tip - 1, 16, whole -> whole ? baseSegment : deltaSegment) == tip + 1
 			&& QueryStoreFiles.count(directory) == 1, "a segment made after one that is not the last is written whole");
-		QueryStoreFiles.save(directory, tip + 1, 16, whole -> whole ? base : delta);
+		QueryStoreFiles.save(directory, tip + 1, 16, whole -> whole ? baseSegment : deltaSegment);
 		var e = new Process(60, 0, true);
 		expect(e.database.load(IDENTITY, QueryStoreFiles.read(directory).segments), "the segments on disk load");
 		e.build([1, 5, 3]);
@@ -224,7 +224,7 @@ class QueryStoreMain {
 		// Stores of other identities go past their age, then while the stores are over their size; the current one stays.
 		var root = temp + "/query-stores-" + Std.random(0x7fffffff);
 		for (name in ["a", "b", "c"])
-			QueryStoreFiles.save(root + "/" + name, 0, 16, _ -> base);
+			QueryStoreFiles.save(root + "/" + name, 0, 16, _ -> baseSegment);
 		QueryStoreFiles.evict(root, root + "/b", 1e9, base.length * 3);
 		expect(QueryStoreFiles.stores(root).length == 3, "stores within their age and size are kept");
 		QueryStoreFiles.evict(root, root + "/b", 1e9, base.length * 2);

@@ -66,7 +66,8 @@ class QueryStoreFiles {
 	 * (`write(false)`), or a whole one that replaces the store (`write(true)`) when the store's last segment is another, or the
 	 * store has `compactAt` segments. Returns the new tip, or -1, writing nothing, when another process held the store too long.
 	 */
-	public static function save(directory:String, tip:Int, compactAt:Int, write:Bool->Bytes):Int {
+	public static function save(directory:String, tip:Int, compactAt:Int,
+			write:Bool->compiler.query.QueryStore.QueryStoreSegment):Int {
 		if (!FileSystem.exists(directory))
 			FileSystem.createDirectory(directory);
 		var release = lock(directory);
@@ -79,7 +80,15 @@ class QueryStoreFiles {
 			var segment = write(whole),
 				target = path(directory, last + 1),
 				temporary = target + ".tmp." + Std.string(Std.random(0x3fffffff));
-			File.saveBytes(temporary, segment);
+			var output = File.write(temporary, true);
+			try {
+				segment.writeTo(output);
+			} catch (error:haxe.Exception) {
+				output.close();
+				FileSystem.deleteFile(temporary);
+				throw error;
+			}
+			output.close();
 			CompilerDriver.replaceFile(temporary, target);
 			if (whole)
 				remove(directory, older);

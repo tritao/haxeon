@@ -67,7 +67,7 @@ class CompilerTypeCodecMain {
 
 		var output = new QueryStoreWriter(), writer = new CompilerTypeWriter(output);
 		writer.types(types);
-		var input = QueryStoreReader.open(output.finish([]));
+		var input = QueryStoreReader.open(output.finish([]).bytes());
 		if (input == null)
 			throw new InternalError("the written segment does not open");
 		var read = new CompilerTypeReader(input).types();

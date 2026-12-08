@@ -200,7 +200,7 @@ class QueryDatabase {
 	 * a memo for and the memos computed or changed since the last segment, or all of them when `whole` (a store made of one
 	 * segment, which replaces the segments before it). Between builds only: a frame still open would leave reads no memo holds.
 	 */
-	public function save(identity:String, whole:Bool):haxe.io.Bytes {
+	public function save(identity:String, whole:Bool):compiler.query.QueryStore.QueryStoreSegment {
 		if (frames.length > 0)
 			throw new compiler.core.InternalError("a query store is written between builds");
 		if (!readsComplete)

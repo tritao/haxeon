@@ -104,7 +104,7 @@ class StoredModulesRestartMain {
 
 	static function save(target:Compiler, whole:Bool):haxe.io.Bytes {
 		target.state.storedModules.capture(target.state);
-		return target.state.queries.save(IDENTITY, whole);
+		return target.state.queries.save(IDENTITY, whole).bytes();
 	}
 
 	static function loaded(segments:Array<haxe.io.Bytes>):Compiler {

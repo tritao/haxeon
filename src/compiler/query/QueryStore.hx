@@ -59,18 +59,33 @@ class QueryValueCodec<V> {
 }
 
 /**
- * Writes a store: Ints, floats, names and keys into one buffer, every name and key once into the file's name table. The file
- * is the magic, the version, the checksum of what follows it (`SegmentChecksum`), the header's Ints, the name table, then what
- * the kinds wrote, each kind in a section of its own.
+ * Writes a store: Ints, floats, names and keys into the body, every name and key once into the file's name table. The file is
+ * the magic, the version, the checksum of what follows it (`SegmentChecksum`), the header's Ints, the name table, then what the
+ * kinds wrote, each kind in a section of its own. The body is kept in chunks, each filled to its end, which the segment writes
+ * one after the other (`QueryStoreSegment`): a store written whole is the size of the database, and is neither grown by copies
+ * nor copied again into one buffer.
  */
 class QueryStoreWriter {
 	public static inline final MAGIC = 0x53514851; // "QHQS", little-endian
 	public static inline final VERSION = 5;
 
-	/** The bytes written; null for a writer that only digests (`digesting`). */
+	static inline final FIRST_CHUNK = 1 << 16;
+	static inline final LARGEST_CHUNK = 1 << 22;
+
+	/** The chunk being written; null for a writer that only digests (`digesting`). */
 	var body:Null<Bytes>;
 
+	/** How much of `body` is written. */
 	var length = 0;
+
+	/** The chunks before `body`, each written to its end, and where each starts in the body. */
+	final chunks:Array<Bytes> = [];
+
+	final chunkStarts:Array<Int> = [];
+
+	/** How many bytes the chunks before `body` hold. */
+	var flushed = 0;
+
 	final nameIds:Map<String, Int> = [];
 	final names:Array<String> = [];
 
@@ -79,7 +94,7 @@ class QueryStoreWriter {
 
 	@:allow(compiler.query)
 	function new(keepsBytes = true)
-		body = keepsBytes ? Bytes.alloc(1 << 16) : null;
+		body = keepsBytes ? Bytes.alloc(FIRST_CHUNK) : null;
 
 	/** A writer that keeps nothing of what is written but its digest (`takeDigest`), to tell whether two writes write the same. */
 	public static function digesting():QueryStoreWriter {
@@ -112,11 +127,13 @@ class QueryStoreWriter {
 		raw(value);
 	}
 
+	/** Writes `value` to the body, digesting nothing: every write is a whole number of Ints, so one never straddles two chunks. */
 	inline function raw(value:Int):Void {
 		var held = body;
 		if (held != null) {
-			var target = ensure(held, 4);
-			target.setInt32(length, value);
+			if (length == held.length)
+				held = nextChunk(held);
+			held.setInt32(length, value);
 			length += 4;
 		}
 	}
@@ -144,29 +161,21 @@ class QueryStoreWriter {
 		if (digest != null)
 			for (index in from...from + count)
 				digest.int(values[index]);
-		var held = body;
-		if (held == null)
+		if (body == null)
 			return;
-		var target = ensure(held, count * 4);
-		for (index in from...from + count) {
-			target.setInt32(length, values[index]);
-			length += 4;
-		}
+		for (index in from...from + count)
+			raw(values[index]);
 	}
 
+	/** A float, as its two little-endian words: the bytes `Bytes.setDouble` writes. */
 	public function float(value:Float):Void {
-		var digest = running;
+		var bits = haxe.io.FPHelper.doubleToI64(value), digest = running;
 		if (digest != null) {
-			var bits = haxe.io.FPHelper.doubleToI64(value);
 			digest.int(bits.low);
 			digest.int(bits.high);
 		}
-		var held = body;
-		if (held != null) {
-			var target = ensure(held, 8);
-			target.setDouble(length, value);
-			length += 8;
-		}
+		raw(bits.low);
+		raw(bits.high);
 	}
 
 	/** Text a kind writes, such as a string in a value: an index into the name table. */
@@ -189,12 +198,23 @@ class QueryStoreWriter {
 		var held = body;
 		if (held == null)
 			return;
-		var padded = (value.length + 3) & ~3;
 		raw(value.length);
-		var target = ensure(held, padded);
-		target.blit(length, value, 0, value.length);
-		target.fill(length + value.length, padded - value.length, 0);
-		length += padded;
+		var from = 0, padded = (value.length + 3) & ~3;
+		while (from < padded) {
+			held = body;
+			if (held == null)
+				return;
+			if (length == held.length)
+				held = nextChunk(held);
+			var piece = padded - from < held.length - length ? padded - from : held.length - length,
+				copied = value.length - from < piece ? value.length - from : piece;
+			if (copied > 0)
+				held.blit(length, value, from, copied);
+			if (copied < piece)
+				held.fill(length + copied, piece - copied, 0);
+			length += piece;
+			from += piece;
+		}
 	}
 
 	/**
@@ -203,49 +223,31 @@ class QueryStoreWriter {
 	 */
 	public function beginSection():Int {
 		raw(0);
-		return length;
+		return flushed + length;
 	}
 
 	public function endSection(start:Int):Void {
 		var held = body;
-		if (held != null)
-			held.setInt32(start - 4, length - start);
+		if (held == null)
+			return;
+		var at = start - 4, value = flushed + length - start;
+		if (at >= flushed) {
+			held.setInt32(at - flushed, value);
+			return;
+		}
+		var index = chunks.length - 1;
+		while (chunkStarts[index] > at)
+			index--;
+		chunks[index].setInt32(at - chunkStarts[index], value);
 	}
 
+	/** The segment of what was written, with `header` before the name table. */
 	@:allow(compiler.query)
-	function finish(header:Array<Int>):Bytes {
+	function finish(header:Array<Int>):QueryStoreSegment {
 		var held = body;
 		if (held == null)
 			throw new InternalError("a query store segment finished from a writer that only digests");
-		var encoded = [for (name in names) Bytes.ofString(name)],
-			size = 4 * (7 + header.length + encoded.length) + length;
-		for (name in encoded)
-			size += name.length;
-		// One buffer of the segment's size: a store written whole is the size of the database, and is not copied again.
-		var segment = Bytes.alloc(size), at = 0;
-		function put(value:Int):Void {
-			segment.setInt32(at, value);
-			at += 4;
-		}
-		put(MAGIC);
-		put(VERSION);
-		put(0);
-		put(0);
-		put(header.length);
-		for (value in header)
-			put(value);
-		put(encoded.length);
-		for (name in encoded) {
-			put(name.length);
-			segment.blit(at, name, 0, name.length);
-			at += name.length;
-		}
-		put(length);
-		segment.blit(at, held, 0, length);
-		var sum = SegmentChecksum.of(segment, SegmentChecksum.START);
-		segment.setInt32(8, sum.first);
-		segment.setInt32(12, sum.second);
-		return segment;
+		return new QueryStoreSegment(header, names, chunks.concat([held.sub(0, length)]), flushed + length);
 	}
 
 	function nameId(value:String):Int {
@@ -258,18 +260,83 @@ class QueryStoreWriter {
 		return id;
 	}
 
-	/** The body, `held`, grown first when it cannot hold `extra` more bytes. */
-	inline function ensure(held:Bytes, extra:Int):Bytes
-		return length + extra <= held.length ? held : grow(held, extra);
+	/** Puts `full` with the chunks before and starts the next, larger up to a limit; returns it. */
+	function nextChunk(full:Bytes):Bytes {
+		chunks.push(full);
+		chunkStarts.push(flushed);
+		flushed += full.length;
+		var next = Bytes.alloc(full.length < LARGEST_CHUNK ? full.length * 2 : full.length);
+		body = next;
+		length = 0;
+		return next;
+	}
+}
 
-	function grow(held:Bytes, extra:Int):Bytes {
-		var size = held.length * 2;
-		while (size < length + extra)
-			size *= 2;
-		var grown = Bytes.alloc(size);
-		grown.blit(0, held, 0, length);
-		body = grown;
-		return grown;
+/**
+ * A segment as `QueryStoreWriter` made it: its head (the magic, the version, the checksum, the header, the name table and the
+ * body's length) and the body's chunks. It is written to a file piece by piece (`writeTo`), or laid out in one buffer (`bytes`)
+ * for a store kept in memory.
+ */
+class QueryStoreSegment {
+	final head:Bytes;
+	final pieces:Array<Bytes>;
+
+	/** The segment's size in bytes. */
+	public final length:Int;
+
+	@:allow(compiler.query)
+	function new(header:Array<Int>, names:Array<String>, pieces:Array<Bytes>, bodyLength:Int) {
+		var encoded = [for (name in names) Bytes.ofString(name)],
+			size = 4 * (7 + header.length + encoded.length);
+		for (name in encoded)
+			size += name.length;
+		var head = Bytes.alloc(size), at = 0;
+		function put(value:Int):Void {
+			head.setInt32(at, value);
+			at += 4;
+		}
+		put(QueryStoreWriter.MAGIC);
+		put(QueryStoreWriter.VERSION);
+		put(0);
+		put(0);
+		put(header.length);
+		for (value in header)
+			put(value);
+		put(encoded.length);
+		for (name in encoded) {
+			put(name.length);
+			head.blit(at, name, 0, name.length);
+			at += name.length;
+		}
+		put(bodyLength);
+		var sum = new SegmentChecksum();
+		sum.add(head, SegmentChecksum.START, head.length - SegmentChecksum.START);
+		for (piece in pieces)
+			sum.add(piece, 0, piece.length);
+		var lanes = sum.finish();
+		head.setInt32(8, lanes.first);
+		head.setInt32(12, lanes.second);
+		this.head = head;
+		this.pieces = pieces;
+		length = head.length + bodyLength;
+	}
+
+	/** Writes the segment to `output`. */
+	public function writeTo(output:haxe.io.Output):Void {
+		output.writeFullBytes(head, 0, head.length);
+		for (piece in pieces)
+			output.writeFullBytes(piece, 0, piece.length);
+	}
+
+	/** The segment in one buffer. */
+	public function bytes():Bytes {
+		var result = Bytes.alloc(length), at = head.length;
+		result.blit(0, head, 0, head.length);
+		for (piece in pieces) {
+			result.blit(at, piece, 0, piece.length);
+			at += piece.length;
+		}
+		return result;
 	}
 }
 
@@ -476,9 +543,10 @@ abstract class QueryObjectTable {
 class StoreUnreadable extends haxe.Exception {}
 
 /**
- * The checksum a segment holds of its bytes after it (`QueryStoreWriter.finish`): eight lanes of 32-bit multiply-rotate rounds
- * over little-endian words, folded into two Ints. It finds a damaged or truncated segment, not a change made on purpose. Under
- * HashLink the runtime computes it (`native/runtime/store.c`, which this mirrors).
+ * The checksum a segment holds of its bytes after it (`QueryStoreSegment`): eight lanes of 32-bit multiply-rotate rounds over
+ * little-endian words, folded into two Ints. It finds a damaged or truncated segment, not a change made on purpose. It is taken
+ * over pieces (`add`), as over their bytes laid end to end, so a segment written in chunks is checked without joining them. Under
+ * HashLink the runtime does the rounds (`native/runtime/store.c`, which this mirrors).
  */
 class SegmentChecksum {
 	/** Where the checksummed bytes start: after the magic, the version and the checksum. */
@@ -488,35 +556,24 @@ class SegmentChecksum {
 	static inline final P2 = 0x85EBCA77;
 	static inline final P3 = 0xC2B2AE3D;
 
+	/** The eight lanes, as little-endian words. */
+	final lanes = Bytes.alloc(32);
+
+	/** The bytes added past the last whole round, fewer than 32. */
+	final tail = Bytes.alloc(32);
+
+	var held = 0;
+	var total = 0;
+
+	public function new()
+		for (lane in 0...8)
+			lanes.setInt32(lane * 4, (lane + 1) * P1);
+
+	/** The checksum of `bytes` from `from` to its end. */
 	public static function of(bytes:Bytes, from:Int):{first:Int, second:Int} {
-		#if hl
-		var output = Bytes.alloc(8);
-		native(bytes.getData(), from, bytes.length - from, output.getData());
-		return {first: output.getInt32(0), second: output.getInt32(4)};
-		#else
-		var length = bytes.length - from, lanes = [for (lane in 0...8)(lane + 1) * P1], index = 0;
-		while (index + 32 <= length) {
-			for (lane in 0...8)
-				lanes[lane] = round(lanes[lane], bytes.getInt32(from + index + lane * 4));
-			index += 32;
-		}
-		var lane = 0;
-		while (index + 4 <= length) {
-			lanes[lane] = round(lanes[lane], bytes.getInt32(from + index));
-			index += 4;
-			lane++;
-		}
-		if (index < length) {
-			var word = 0, shift = 0;
-			while (index < length) {
-				word |= bytes.get(from + index) << shift;
-				index++;
-				shift += 8;
-			}
-			lanes[lane] = round(lanes[lane], word);
-		}
-		return {first: fold(lanes, 0, length), second: fold(lanes, 4, length)};
-		#end
+		var sum = new SegmentChecksum();
+		sum.add(bytes, from, bytes.length - from);
+		return sum.finish();
 	}
 
 	/** The checksum of the file at `path` as `of` gives it of the file's bytes, read in pieces; null when it cannot be read. */
@@ -532,9 +589,77 @@ class SegmentChecksum {
 		#end
 	}
 
+	/** Adds `length` bytes of `bytes` from `from`. */
+	public function add(bytes:Bytes, from:Int, length:Int):Void {
+		total += length;
+		if (held > 0) {
+			var taken = 32 - held < length ? 32 - held : length;
+			tail.blit(held, bytes, from, taken);
+			held += taken;
+			from += taken;
+			length -= taken;
+			if (held < 32)
+				return;
+			rounds(tail, 0, 32);
+			held = 0;
+		}
+		var whole = length & ~31;
+		if (whole > 0)
+			rounds(bytes, from, whole);
+		if (length > whole) {
+			tail.blit(0, bytes, from + whole, length - whole);
+			held = length - whole;
+		}
+	}
+
+	/** The checksum of what was added. */
+	public function finish():{first:Int, second:Int} {
+		#if hl
+		var output = Bytes.alloc(8);
+		nativeEnd(lanes.getData(), tail.getData(), held, total, output.getData());
+		return {first: output.getInt32(0), second: output.getInt32(4)};
+		#else
+		var values = [for (lane in 0...8) lanes.getInt32(lane * 4)], index = 0, lane = 0;
+		while (index + 4 <= held) {
+			values[lane] = round(values[lane], tail.getInt32(index));
+			index += 4;
+			lane++;
+		}
+		if (index < held) {
+			var word = 0, shift = 0;
+			while (index < held) {
+				word |= tail.get(index) << shift;
+				index++;
+				shift += 8;
+			}
+			values[lane] = round(values[lane], word);
+		}
+		return {first: fold(values, 0, total), second: fold(values, 4, total)};
+		#end
+	}
+
+	/** The rounds over `length` bytes of `bytes` from `from`, a multiple of 32. */
+	function rounds(bytes:Bytes, from:Int, length:Int):Void {
+		#if hl
+		nativeRounds(lanes.getData(), bytes.getData(), from, length);
+		#else
+		var values = [for (lane in 0...8) lanes.getInt32(lane * 4)], index = 0;
+		while (index < length) {
+			for (lane in 0...8)
+				values[lane] = round(values[lane], bytes.getInt32(from + index + lane * 4));
+			index += 32;
+		}
+		for (lane in 0...8)
+			lanes.setInt32(lane * 4, values[lane]);
+		#end
+	}
+
 	#if hl
-	@:hlNative("haxeon_runtime", "__store_checksum")
-	static function native(input:hl.Bytes, offset:Int, length:Int, output:hl.Bytes):Void {}
+	@:hlNative("haxeon_runtime", "__store_checksum_rounds")
+	static function nativeRounds(lanes:hl.Bytes, input:hl.Bytes, offset:Int, length:Int):Void {}
+
+	@:hlNative("haxeon_runtime", "__store_checksum_end")
+	static function nativeEnd(lanes:hl.Bytes, tail:hl.Bytes, rest:Int, total:Int, output:hl.Bytes):Void {}
 
 	@:hlNative("haxeon_runtime", "__store_file_checksum")
 	static function nativeFile(path:String, output:hl.Bytes):Bool

@@ -38,7 +38,7 @@ class IrStoreRestartMain {
 		var built = first.compile("Main");
 		expect(run(built) == 23, "the first build runs");
 		var names = [for (fn in built.ir.functions) fn.name];
-		var whole = first.state.queries.save(IDENTITY, true);
+		var whole = first.state.queries.save(IDENTITY, true).bytes();
 		// A rebuild of the same code in the session makes nothing in the stages: the file's text changes, its code does not, and what
 		// every build makes again (the entry point, the initializers) is last build's when made the same.
 		first.update("Pair.hx", SOURCES.get("Pair.hx") + "\n");
@@ -84,7 +84,7 @@ class IrStoreRestartMain {
 		// first segment holds; loading both gives the edited build its functions back.
 		first.update("Main.hx", EDITED_MAIN);
 		var editedNames = [for (fn in first.compile("Main").ir.functions) fn.name];
-		var segment = first.state.queries.save(IDENTITY, false);
+		var segment = first.state.queries.save(IDENTITY, false).bytes();
 		expect(segment.length < whole.length, "a segment holds what changed, not everything");
 		var twice = loaded([whole, segment]);
 		var both = storedFunctions(twice, editedNames);

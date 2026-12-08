@@ -3,7 +3,8 @@
 /*
  * The checksum of a query store segment (compiler.query.QueryStore.SegmentChecksum, which mirrors it for runtimes without these
  * natives): eight lanes of 32-bit multiply-rotate rounds over little-endian words, folded into two words. It detects a damaged or
- * truncated segment; it is not a digest of what the segment holds.
+ * truncated segment; it is not a digest of what the segment holds. It is taken over pieces: the caller holds the lanes and the
+ * bytes past the last whole round between them.
  */
 #define STORE_P1 2654435761u
 #define STORE_P2 2246822519u
@@ -58,18 +59,36 @@ static void store_start(uint32_t *lanes) {
 	for (int lane = 0; lane < 8; lane++) lanes[lane] = (uint32_t)(lane + 1) * STORE_P1;
 }
 
-HL_PRIM void HL_NAME(__store_checksum)(vbyte *input, int offset, int length, vbyte *output) {
-	if (offset < 0 || length < 0 || (input == NULL && length != 0) || output == NULL) hl_error("Invalid checksum buffer");
-	const unsigned char *at = (const unsigned char *)input + offset;
-	uint32_t lanes[8];
-	store_start(lanes);
-	size_t whole = (size_t)length & ~(size_t)31;
-	store_rounds(lanes, at, whole);
-	store_finish(lanes, at + whole, (size_t)length - whole, (uint32_t)length, output);
+static void store_load(uint32_t *lanes, const vbyte *from) {
+	for (int lane = 0; lane < 8; lane++) lanes[lane] = store_word((const unsigned char *)from + lane * 4);
 }
-DEFINE_PRIM(_VOID,__store_checksum,_BYTES _I32 _I32 _BYTES);
 
-/* The checksum of the file at `path`, read in pieces, as `__store_checksum` gives it of its bytes; false when it cannot be read. */
+static void store_save(const uint32_t *lanes, vbyte *to) {
+	for (int lane = 0; lane < 8; lane++)
+		for (int byte = 0; byte < 4; byte++) to[lane * 4 + byte] = (vbyte)(lanes[lane] >> (byte * 8));
+}
+
+/* The rounds over `length` bytes of `input` from `offset`, a multiple of 32, on the lanes held as little-endian words. */
+HL_PRIM void HL_NAME(__store_checksum_rounds)(vbyte *lanes, vbyte *input, int offset, int length) {
+	if (lanes == NULL || offset < 0 || length < 0 || (length & 31) != 0 || (input == NULL && length != 0))
+		hl_error("Invalid checksum buffer");
+	uint32_t state[8];
+	store_load(state, lanes);
+	store_rounds(state, (const unsigned char *)input + offset, (size_t)length);
+	store_save(state, lanes);
+}
+DEFINE_PRIM(_VOID,__store_checksum_rounds,_BYTES _BYTES _I32 _I32);
+
+/* Ends a checksum: the `rest` bytes of `tail` after the last whole round, of `total` bytes in all. */
+HL_PRIM void HL_NAME(__store_checksum_end)(vbyte *lanes, vbyte *tail, int rest, int total, vbyte *output) {
+	if (lanes == NULL || tail == NULL || output == NULL || rest < 0 || rest >= 32) hl_error("Invalid checksum buffer");
+	uint32_t state[8];
+	store_load(state, lanes);
+	store_finish(state, (const unsigned char *)tail, (size_t)rest, (uint32_t)total, output);
+}
+DEFINE_PRIM(_VOID,__store_checksum_end,_BYTES _BYTES _I32 _I32 _BYTES);
+
+/* The checksum of the file at `path`, read in pieces, as the rounds and the end give it of its bytes; false when it cannot be read. */
 HL_PRIM bool HL_NAME(__store_file_checksum)(vstring *path, vbyte *output) {
 	if (path == NULL || output == NULL) hl_error("Invalid checksum argument");
 #ifdef HL_WIN
