@@ -29,6 +29,7 @@ import compiler.types.Type.NominalKind;
 import compiler.types.analysis.AstScan;
 import compiler.types.analysis.ControlFlow;
 import compiler.types.analysis.FlowAnalysis;
+import compiler.types.analysis.FlowPlace.FlowRegion;
 import compiler.types.analysis.LocalInlineFunctions;
 import compiler.types.TypeRelations;
 import compiler.types.IterationProtocol;
@@ -487,7 +488,7 @@ class StatementTyper {
 					TFloat, span),
 				updated = delta > 0 ? new TypedExpression(TAdd(oldValue, one), staticField.type,
 					span) : new TypedExpression(TSub(oldValue, one), staticField.type, span);
-			scope.invalidateExpression('static:${staticField.owner}.$fieldName');
+			scope.invalidateExpression(scope.places.staticField(staticField.owner, fieldName, true));
 			return TStaticFieldAssign(staticField.owner, fieldName, updated, span);
 		}
 		if (!sameType(current, TInt) && !sameType(current, TFloat))
@@ -632,12 +633,12 @@ class StatementTyper {
 						return TExpression(setterStore(assigned, bodyTyper.propertySetterCall(receiver, propertySetter,
 							value, span)), span);
 					}
-					var receiverPath = FlowAnalysis.accessPath(receiver);
+					var receiverPlace = FlowAnalysis.accessPlace(receiver, scope.places, true);
 					scope.invalidateField(name);
-					if (receiverPath != null) {
-						var fieldPath = receiverPath + "." + name;
-						scope.invalidateExpression(fieldPath);
-						scope.refineExpression(fieldPath, assignmentFlowType(assignedValue.type, instanceField));
+					if (receiverPlace != null) {
+						var fieldPlace = receiverPlace.field(name, true);
+						scope.invalidateExpression(fieldPlace);
+						scope.refineExpression(fieldPlace, assignmentFlowType(assignedValue.type, instanceField));
 					}
 					return TFieldAssign(receiver, name, session.representation.boundaryCast(value,
 						session.representation.resolveField(thisType, name, span).physical),
@@ -740,11 +741,12 @@ class StatementTyper {
 				if (setter != null) session.invalidateUnknownCall(scope);
 				else if (propertySetter != null) session.invalidateSetterEffects(propertySetter, fieldName, scope);
 				scope.invalidateField(fieldName);
-				var objectPath = FlowAnalysis.accessPath(object);
-				if (objectPath != null && setter == null && propertySetter == null) {
-					var fieldPath = objectPath + "." + fieldName;
-					scope.invalidateExpression(fieldPath);
-					scope.refineExpression(fieldPath, assignmentFlowType(assignedValue.type, expected));
+				var objectPlace = setter == null
+					&& propertySetter == null ? FlowAnalysis.accessPlace(object, scope.places, true) : null;
+				if (objectPlace != null) {
+					var fieldPlace = objectPlace.field(fieldName, true);
+					scope.invalidateExpression(fieldPlace);
+					scope.refineExpression(fieldPlace, assignmentFlowType(assignedValue.type, expected));
 				}
 				statement;
 		};
@@ -768,7 +770,7 @@ class StatementTyper {
 					assignedValue = bodyTyper.typeExpression(expression, scope),
 					value = bodyTyper.coerce(stored(assigned, assignedValue, assignedValue), TDynamic, "array element",
 						DiagnosticCode.ASSIGNMENT_OR_BINDING);
-				scope.invalidateExpressionNamespace("array-entry:");
+				scope.invalidateRegion(FlowRegion.ARRAY_ENTRIES);
 				session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.DYNAMIC_OPS);
 				TExpression(new TypedExpression(TCall(StdlibNames.DYNAMIC_OPS_SET_INDEX, [typedArray, index, value]),
 					TVoid,
@@ -782,9 +784,9 @@ class StatementTyper {
 						bodyTyper.coerce(assignedValue, mapValue, "map value", DiagnosticCode.ASSIGNMENT_OR_BINDING,
 						ParameterOf("set", "v")),
 						assignedValue),
-					entryPath = FlowAnalysis.mapEntryPath(typedArray, typedIndex);
-				if (entryPath != null)
-					scope.refineExpression(entryPath, mapValue, FlowAnalysis.entryFactsSurviveCalls(scope, typedArray));
+					entry = FlowAnalysis.mapEntryPlace(typedArray, typedIndex, scope.places, true);
+				if (entry != null)
+					scope.refineExpression(entry, mapValue, FlowAnalysis.entryFactsSurviveCalls(scope, typedArray));
 				TMapAssign(typedArray, typedIndex, value, span);
 			default:
 				typedIndex = ConversionResolver.plainValue(typedIndex, bodyTyper, Index(accessSpan));
@@ -807,7 +809,7 @@ class StatementTyper {
 						Assignment(span)), assignedValue);
 				// A stored value can replace any literal-index element reached through an alias.
 				// Drop these transient refinements globally rather than retaining an unsound path fact.
-				scope.invalidateExpressionNamespace("array-entry:");
+				scope.invalidateRegion(FlowRegion.ARRAY_ENTRIES);
 				TIndexAssign(typedArray, typedIndex, value, span);
 		};
 	}
@@ -904,11 +906,12 @@ class StatementTyper {
 				if (setter != null) session.invalidateUnknownCall(scope);
 				else if (propertySetter != null) session.invalidateSetterEffects(propertySetter, fieldName, scope);
 				scope.invalidateField(fieldName);
-				var objectPath = FlowAnalysis.accessPath(object);
-				if (objectPath != null && setter == null && propertySetter == null) {
-					var fieldPath = objectPath + "." + fieldName;
-					scope.invalidateExpression(fieldPath);
-					scope.refineExpression(fieldPath, assignmentFlowType(assignedValue.type, expected));
+				var objectPlace = setter == null
+					&& propertySetter == null ? FlowAnalysis.accessPlace(object, scope.places, true) : null;
+				if (objectPlace != null) {
+					var fieldPlace = objectPlace.field(fieldName, true);
+					scope.invalidateExpression(fieldPlace);
+					scope.refineExpression(fieldPlace, assignmentFlowType(assignedValue.type, expected));
 				}
 				statement;
 		};
@@ -954,9 +957,9 @@ class StatementTyper {
 	/** A store to a static field replaces what earlier null checks said about it, and about anything reached through it. */
 	static function refineStaticStore(scope:Scope, owner:String, name:String, assigned:CompilerType,
 			stored:CompilerType):Void {
-		var path = 'static:$owner.$name';
-		scope.invalidateExpression(path);
-		scope.refineExpression(path, assignmentFlowType(assigned, stored));
+		var place = scope.places.staticField(owner, name, true);
+		scope.invalidateExpression(place);
+		scope.refineExpression(place, assignmentFlowType(assigned, stored));
 	}
 
 	static function assignmentFlowType(source:CompilerType, stored:CompilerType):CompilerType
@@ -1193,11 +1196,11 @@ class StatementTyper {
 				map = FlowAnalysis.mapKeySource(originalIterable, scope);
 			if (map != null) {
 				var key = new TypedExpression(TLocal(keyBinding.local), element, span),
-					entryPath = FlowAnalysis.mapEntryPath(map, key);
-				if (entryPath != null)
+					entry = FlowAnalysis.mapEntryPlace(map, key, scope.places, true);
+				if (entry != null)
 					switch map.type {
 						case TMap(_, value):
-							loopScope.refineExpression(entryPath, value,
+							loopScope.refineExpression(entry, value,
 								FlowAnalysis.entryFactsSurviveCalls(scope, map));
 						default:
 					}

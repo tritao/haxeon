@@ -147,7 +147,7 @@ class SwitchCaseTyper {
 	function sharedBindings(match:SwitchPatternMatch, names:Array<PatternName>, firstNames:Array<PatternName>,
 			scope:Scope,
 			caseScope:Scope):SwitchPatternMatch {
-		var locals:Map<String, TypedLocal> = [];
+		var locals:Map<TypedLocal, TypedLocal> = [];
 		for (bound in names) {
 			var first = named(firstNames, bound.name);
 			if (first == null)
@@ -159,14 +159,14 @@ class SwitchCaseTyper {
 					'${compiler.semantic.SemanticSignature.display(bound.type)} should be ${compiler.semantic.SemanticSignature.display(first.type)}',
 					first.span);
 			if (first != null)
-				locals.set(bound.binding.id, first.binding.local);
+				locals.set(bound.binding.local, first.binding.local);
 		}
 		for (first in firstNames)
 			if (named(names, first.name) == null)
 				fail(DiagnosticCode.PATTERN_OR_DEFER,
 					'Variable ${first.name} must appear exactly once in each sub-pattern', first.span);
 		function shared(own:TypedLocal):TypedLocal
-			return locals.get(own.text) ?? own;
+			return locals.get(own) ?? own;
 		function local(own:Null<TypedLocal>):Null<TypedLocal>
 			return own == null ? null : shared(own);
 		function bindings(list:Array<TypedSwitchBinding>):Array<TypedSwitchBinding>

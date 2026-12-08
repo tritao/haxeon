@@ -379,7 +379,7 @@ class BodyTyper implements BodyTyping {
 				default:
 			}
 			if (ClosureEscapes.isBorrowedParameter(type, FunctionTypes.ofArgument(argument)))
-				closureParameters.push({id: parameter.id, name: argument.name, span: argument.span});
+				closureParameters.push({id: parameter.local.text, name: argument.name, span: argument.span});
 			else if (owner != null && !isStatic && compiler.syntax.AstPredicates.escapesOnlyByDefault(argument)
 				&& ClosureEscapes.isBorrowedParameter(type, FunctionTypes.NONE)) {
 				// Kept by its package's default, but standing for a method whose callers may pass a closure that lives only as long
@@ -387,7 +387,7 @@ class BodyTyper implements BodyTyping {
 				var contract = session.declarations.contractBorrowed(owner, fn.name, index);
 				if (contract != null)
 					closureParameters.push({
-						id: parameter.id,
+						id: parameter.local.text,
 						name: argument.name,
 						span: argument.span,
 						contract: contract
@@ -1112,7 +1112,7 @@ class BodyTyper implements BodyTyping {
 						fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
 							'Scoped binding "$name" requires Disposable conformance', span);
 					bound.scoped = true;
-					context.scopedBindings.set(bound.id, name);
+					context.scopedBindings.set(bound.local.text, name);
 					// The cleanup reads the binding this statement declares, by its declaration.
 					var call = Expression(MethodCall(DeclaredVariable(name, span.start, span), "dispose", [], span),
 						span);
@@ -2542,7 +2542,7 @@ class BodyTyper implements BodyTyping {
 		}
 		var reason = switch unwrappedCast(object).expression {
 			case TLocal(_), TCaptured(_) if (session.closureWritableBindings(scope)
-				.indexOf(scope.typedBinding(FlowAnalysis.localText(unwrappedCast(object)))) >= 0):
+				.indexOf(scope.typedBinding(unwrappedCast(object))) >= 0):
 				var local = sourceName(FlowAnalysis.localText(unwrappedCast(object)));
 				'"$local" is assigned by a closure, so a call that may run an escaped closure clears its null check';
 			case TField(_, _):

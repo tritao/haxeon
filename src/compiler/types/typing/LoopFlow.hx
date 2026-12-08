@@ -5,6 +5,7 @@ import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
 import compiler.types.analysis.AstScan;
 import compiler.types.analysis.BodyResolution;
+import compiler.types.analysis.FlowPlace.FlowRegion;
 import compiler.types.analysis.Scope;
 
 /**
@@ -63,11 +64,11 @@ class LoopFlow {
 			for (field in stores.fields)
 				scope.invalidateField(field);
 			if (stores.indexed) {
-				scope.invalidateExpressionNamespace("map-entry:");
-				scope.invalidateExpressionNamespace("array-entry:");
+				scope.invalidateRegion(FlowRegion.MAP_ENTRIES);
+				scope.invalidateRegion(FlowRegion.ARRAY_ENTRIES);
 			}
 		}
 		if (AstScan.mayRemoveMapEntries(statements))
-			scope.invalidateExpressionNamespaceCompletely("map-entry:");
+			scope.eraseRegion(FlowRegion.MAP_ENTRIES);
 	}
 }

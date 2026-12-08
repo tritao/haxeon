@@ -235,7 +235,7 @@ class ClassProperties {
 		if (argumentTypes.length != 1)
 			return null;
 		session.invalidateCallEffects(setter, scope);
-		scope.invalidateExpression('static:$owner.$name');
+		scope.invalidateExpression(scope.places.staticField(owner, name, true));
 		return new TypedExpression(TCall(setter,
 			[bodyTyper.coerce(value, argumentTypes[0], 'property "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING,
 			Assignment(value.span))]),

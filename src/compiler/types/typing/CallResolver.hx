@@ -39,6 +39,7 @@ import compiler.types.Type.NominalKind;
 import compiler.types.analysis.Scope;
 import compiler.types.analysis.ClosureEffects;
 import compiler.types.analysis.FlowAnalysis;
+import compiler.types.analysis.FlowPlace.FlowRegion;
 import compiler.types.analysis.AbstractConstructorNormalizer;
 import compiler.types.TypedAst.TypeTestKind;
 import compiler.types.TypedAst.TypedExpression;
@@ -3679,7 +3680,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 
 	/** `result`, an operation that moves or removes the array's elements: what typing knew of its entries no longer holds. */
 	function movingEntries(call:BuiltinCall, result:TypedExpression):TypedExpression {
-		call.scope.invalidateExpressionNamespace("array-entry:");
+		call.scope.invalidateRegion(FlowRegion.ARRAY_ENTRIES);
 		return result;
 	}
 
@@ -4063,7 +4064,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			default: return iterable;
 		};
 		var binding = switch iterable.expression {
-			case TLocal(local): scope.typedBinding(local.text);
+			case TLocal(local): scope.localBinding(local);
 			default: null;
 		};
 		return binding != null && binding.iterationParameter ? new TypedExpression(TCollectionCall(iterable,
@@ -4148,15 +4149,15 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	 */
 	static final MAP_INTRINSICS:Map<String, (CallResolver, BuiltinCall, CompilerType,
 		CompilerType) -> TypedExpression> = ["set" => (resolver, call, key, value) -> {
-			var entryPath = FlowAnalysis.mapEntryPath(call.receiver, call.arguments[0]);
-			if (entryPath != null)
-				call.scope.refineExpression(entryPath, value, FlowAnalysis.entryFactsSurviveCalls(call.scope,
+			var entry = FlowAnalysis.mapEntryPlace(call.receiver, call.arguments[0], call.scope.places, true);
+			if (entry != null)
+				call.scope.refineExpression(entry, value, FlowAnalysis.entryFactsSurviveCalls(call.scope,
 					call.receiver));
 			new TypedExpression(TCollectionCall(call.receiver, "set", call.arguments), TVoid, call.span);
 		},
 			"get" => (resolver, call, key, value) -> {
-		var entryPath = FlowAnalysis.mapEntryPath(call.receiver, call.arguments[0]),
-			refined = entryPath == null ? null : call.scope.resolveExpression(entryPath);
+		var entry = FlowAnalysis.mapEntryPlace(call.receiver, call.arguments[0], call.scope.places, false),
+			refined = entry == null ? null : call.scope.resolveExpression(entry);
 		new TypedExpression(TMapGet(call.receiver, call.arguments[0]), refined ?? nullableMapValue(value), call.span);
 	},
 		"exists" => (resolver, call, key, value) -> new TypedExpression(TCollectionCall(call.receiver, "exists",
@@ -4188,9 +4189,10 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 
 	/** `result`, an operation that removes the map's entries: what typing knew of any entry no longer holds. */
 	function forgettingEntries(call:BuiltinCall, result:TypedExpression):TypedExpression {
-		var entriesPath = FlowAnalysis.mapEntriesPath(call.receiver);
-		if (entriesPath != null)
-			call.scope.invalidateExpressionNamespaceCompletely(entriesPath);
+		// A map never named has no entry facts, here or in any branch this one's effects are replayed into.
+		var map = FlowAnalysis.accessPlace(call.receiver, call.scope.places, false);
+		if (map != null)
+			call.scope.eraseRegion(FlowRegion.entriesOf(map));
 		return result;
 	}
 

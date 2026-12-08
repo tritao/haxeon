@@ -1428,7 +1428,7 @@ class ExpressionTyper {
 	/** `0...held.length`, the indices of the array a comprehension over `index => element` holds. */
 	/** Whether the capture `field` of the lambda `scope` is in is kept in a cell, so it can be written. */
 	public static function isCellCapture(scope:Scope, field:String):Bool {
-		var binding = scope.typedBinding(field);
+		var binding = scope.captureBinding(field);
 		return binding != null && scope.isCellCaptured(binding);
 	}
 
@@ -1588,11 +1588,11 @@ class ExpressionTyper {
 			keyName)) {
 			if (map != null) {
 				var key = new TypedExpression(TLocal(keyBinding.local), keyType, span),
-					entryPath = FlowAnalysis.mapEntryPath(map, key);
-				if (entryPath != null)
+					entry = FlowAnalysis.mapEntryPlace(map, key, scope.places, true);
+				if (entry != null)
 					switch map.type {
 						case TMap(_, value):
-							loopScope.refineExpression(entryPath, value,
+							loopScope.refineExpression(entry, value,
 								FlowAnalysis.entryFactsSurviveCalls(scope, map));
 						default:
 					}
@@ -1843,8 +1843,8 @@ class ExpressionTyper {
 				DeclaredConformance.requireMapRuntime(session, key, value, span);
 				var typedKey = bodyTyper.coerce(typedIndex, key, "map key", DiagnosticCode.ASSIGNMENT_OR_BINDING,
 					ParameterOf("get", "k")),
-					entryPath = FlowAnalysis.mapEntryPath(typedArray, typedKey),
-					refined = entryPath == null ? null : scope.resolveExpression(entryPath);
+					entry = FlowAnalysis.mapEntryPlace(typedArray, typedKey, scope.places, false),
+					refined = entry == null ? null : scope.resolveExpression(entry);
 				new TypedExpression(TMapGet(typedArray, typedKey),
 					refined == null ? CallResolver.nullableMapValue(value) : refined, span);
 			default: typedIndex = plain(typedIndex, Index(span));
@@ -3189,7 +3189,7 @@ class ExpressionTyper {
 		return switch expression.expression {
 			case TEnumLiteral(_, index): index;
 			case TEnumConstruct(_, index, arguments) if (arguments.length == 0): index;
-			case TLocal(local) if (scope != null): scope.knownConstructor(local.text);
+			case TLocal(local) if (scope != null): scope.knownConstructor(local);
 			case TStaticField(owner, field): callResolver.staticFinalConstructor(owner, field);
 			default: -1;
 		};
