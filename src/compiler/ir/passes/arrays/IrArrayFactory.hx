@@ -325,12 +325,8 @@ class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 					presentFields.set(globalName, true);
 				}
 				if (!presentFunctions.exists(helperName)) {
-					var helper = memos == null ? null : memos.helper(helperName);
-					if (helper == null)
-						helper = IrArrayFactory.buildEmptyHelper(helperName, arrayType);
-					if (memos != null)
-						memos.keepHelper(helper, builder);
-					result.push(helper);
+					var make = () -> IrArrayFactory.buildEmptyHelper(helperName, arrayType);
+					result.push(memos == null ? make() : memos.namedHelpers.take(helperName, make, builder));
 					presentFunctions.set(helperName, true);
 				}
 			}

@@ -350,17 +350,15 @@ class IrEntryPrune {
 	 * is made of its declaration's signature alone, so in a session last build's stands while the signature is the same.
 	 */
 	static function declarationStub(fn:IrFunction, stageMemos:Null<compiler.ir.reuse.IrStageMemos>):IrFunction {
-		var kept = stageMemos == null ? null : stageMemos.helper(fn.name);
-		if (kept != null && sameDeclaration(kept, fn))
-			return kept;
-		var builder = new IrBuilder();
-		for (argument in fn.arguments)
-			builder.argument(argument.name, argument.type);
-		builder.unreachable();
-		var stub = builder.finish(fn.name, fn.result, fn.kind);
-		if (stageMemos != null)
-			stageMemos.keepHelper(stub);
-		return stub;
+		function make():IrFunction {
+			var builder = new IrBuilder();
+			for (argument in fn.arguments)
+				builder.argument(argument.name, argument.type);
+			builder.unreachable();
+			return builder.finish(fn.name, fn.result, fn.kind);
+		}
+		return stageMemos == null ? make() : stageMemos.namedHelpers.take(fn.name, make,
+			kept -> sameDeclaration(kept, fn));
 	}
 
 	static function sameDeclaration(stub:IrFunction, fn:IrFunction):Bool {

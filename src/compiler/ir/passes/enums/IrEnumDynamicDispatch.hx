@@ -341,33 +341,31 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		for (helpers in named) {
 			var id = helpers.request.id;
 			if (boxes.exists(id)) {
-				var name = helpers.box, known = remembered(name);
-				if (known == null) {
-					var builder = new IrBuilder(), value = builder.argument("value", helpers.request.type);
+				var name = helpers.box, type = helpers.request.type;
+				made.push(namedHelper(name, () -> {
+					var builder = new IrBuilder(), value = builder.argument("value", type);
 					builder.returnValue(builder.toDyn(value));
-					known = builder.finish(name, Dyn, GeneratedHelper);
-				}
-				made.push(known);
+					builder.finish(name, Dyn, GeneratedHelper);
+				}));
 			}
 			if (views.exists(id)) {
-				var name = helpers.view, known = remembered(name);
-				if (known == null) {
+				var name = helpers.view;
+				made.push(namedHelper(name, () -> {
 					var builder = new IrBuilder(), array = builder.argument("array", Array(Dyn));
 					builder.returnValue(array);
-					known = builder.finish(name, Array(Dyn), GeneratedHelper);
-				}
-				made.push(known);
+					builder.finish(name, Array(Dyn), GeneratedHelper);
+				}));
 			}
 		}
 	}
 
 	/**
-	 * Last build's helper of `name`, when this session has one: a box, view or unbox helper is named by its kind and enum type, which
-	 * is all it is made of (`IrStageMemos.helpers`).
+	 * The helper `name`, which `make` makes: a box, view or unbox helper is named by its kind and enum type, which is all it is made
+	 * of, so in a session it is last build's (`IrNamedHelpers`).
 	 */
-	function remembered(name:String):Null<IrFunction> {
+	function namedHelper(name:String, make:() -> IrFunction):IrFunction {
 		var session = stageMemos;
-		return session == null ? null : session.helper(name);
+		return session == null ? make() : session.namedHelpers.take(name, make, null, builder);
 	}
 
 	override public function fact(kind:Int, key:String):Int
@@ -514,14 +512,9 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			name: name, type: type
 		}];
 		usedUnboxes.sort((a, b) -> Reflect.compare(a.name, b.name));
-		var session = stageMemos, kept = made.copy();
-		for (used in usedUnboxes) {
-			var known = remembered(used.name);
-			if (known == null)
-				known = unbox(used.name, used.type);
-			rewritten.push(known);
-			kept.push(known);
-		}
+		var session = stageMemos;
+		for (used in usedUnboxes)
+			rewritten.push(namedHelper(used.name, () -> unbox(used.name, used.type)));
 		var tests = [for (name => test in typeTests) {
 			name: name, test: test
 		}];
@@ -542,9 +535,6 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		if (needsReflect)
 			rewritten.push(derivedHelper(derived, inputs, REFLECT, dispatcherInput(requested, reflectiveEqualities),
 				() -> dispatcher(REFLECT, requested, reflectiveEqualities)));
-		if (session != null)
-			for (helper in kept)
-				session.keepHelper(helper, builder);
 		return rewritten;
 	}
 

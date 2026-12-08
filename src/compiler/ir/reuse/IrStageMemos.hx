@@ -46,11 +46,8 @@ class IrStageMemos {
 	/** The answers verification's facts were worked out from (`IrVerifyStage`). */
 	public final verifyAnswers:compiler.ir.verify.IrVerifyStage.IrVerifyAnswers;
 
-	/**
-	 * Generated helpers whose name says all they are made of (the enum dispatch's boxes, views and unboxes), by the symbol of the
-	 * name: a build that asks for one again takes last build's, without making it. What a build did not keep is swept with it.
-	 */
-	var helpers:Null<compiler.query.ComputedQueryKind<IrFunction>> = null;
+	/** The stages' helpers made of their name alone (`IrNamedHelpers`): enum boxes, views and unboxes, split fields', stubs. */
+	public final namedHelpers:IrNamedHelpers;
 
 	/** The whole-program walks and steps registered (`walk`, `step`), by name. */
 	final walks:Map<String, IrWalkMemo<Dynamic, Dynamic>> = [];
@@ -111,6 +108,7 @@ class IrStageMemos {
 		this.inputs = inputs;
 		this.table = table;
 		stageFacts = database.register(new IrStageFacts(table));
+		namedHelpers = new IrNamedHelpers(database, table, "ir-helpers");
 		walkSummaries = new IrFunctionValues<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary>(database,
 			"ir-walk-summaries",
 			compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.same)
@@ -131,7 +129,6 @@ class IrStageMemos {
 		database.makesKinds(IrStageQueries.family(false, false), name -> queriesOf(name, false, false));
 		for (settles in [false, true])
 			database.makesKinds(IrStageQueries.family(settles, true), name -> queriesOf(name, settles, true));
-		database.makesKinds(HELPERS, _ -> helperKind());
 		database.makesKinds(SUMMARIES, name -> {
 			var _:IrContributionSummary<Dynamic> = summary(name);
 		});
@@ -155,10 +152,6 @@ class IrStageMemos {
 				functions[index] = kept;
 		}
 	}
-
-	/** The input function last build gave the assembly under `name` (`startBuild`), or null. */
-	public function keptInput(name:String):Null<IrFunction>
-		return inputs.kept(compiler.ir.model.IrSymbol.of(name).id);
 
 	/**
 	 * The queries of the stage `name`: a memo holds while the stage is given the function it was made from, and what the stage makes
@@ -373,50 +366,12 @@ class IrStageMemos {
 		return known;
 	}
 
-	/** Last build's helper `name`, or null. */
-	public function helper(name:String):Null<IrFunction> {
-		var kind = helpers;
-		return kind == null ? null : kind.kept(compiler.ir.model.IrSymbol.of(name).functionKey());
-	}
-
-	/**
-	 * Keeps `fn` for the next build (`helper`), with its body frozen: the next build is handed this object, so no stage of this
-	 * one may edit its body in place.
-	 */
-	public function keepHelper(fn:IrFunction, ?builder:compiler.ir.model.IrBodyBuilder):Void {
-		// A body a store holds and nothing read yet is frozen when it is decoded.
-		if (fn.bodyDecoded())
-			fn.freezeBody(builder);
-		helperKind().put(database, fn.symbol.functionKey(), fn);
-	}
-
-	/** The name and family of the kind of the helpers (`keepHelper`). */
-	static inline final HELPERS = "ir-helpers";
-
-	function helperKind():compiler.query.ComputedQueryKind<IrFunction> {
-		var kind = helpers;
-		if (kind != null)
-			return kind;
-		var functions = table;
-		// A helper made again is kept as made: whether it is the same is the stage's to settle, not the memo's.
-		var made = database.register(new compiler.query.ComputedQueryKind<IrFunction>(HELPERS, sameObject, null,
-			functionName)
-			.persistAs(functionKeyIdentity,
-			new compiler.query.QueryStore.QueryValueCodec<IrFunction>((fn, _,
-			output) -> output.int(functions.numberOf(fn)),
-			(input, _) -> functions.loadedAt(input.int())), HELPERS));
-		helpers = made;
-		return made;
-	}
-
 	/** Lets go of every memo, for a compile that keeps no session: their values would keep the functions alive. */
 	public function clear():Void {
 		for (stage in queries)
 			stage.clear();
 		stageFacts.clearReaders();
-		var kind = helpers;
-		if (kind != null)
-			kind.clear();
+		namedHelpers.clear();
 		var encodings = typeEncodings;
 		if (encodings != null)
 			encodings.clear();

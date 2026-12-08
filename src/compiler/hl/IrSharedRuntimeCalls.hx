@@ -73,18 +73,15 @@ class IrSharedRuntimeCalls {
 				+ IrTypeIdentity.text(result);
 			bySignature.set(signature, key);
 			if (!helpers.exists(key)) {
-				// A helper is its key's alone, so the one made for it before is the same object: what is kept for it stays.
-				var symbol = IrSymbol.of(key).functionKey(),
-					fn = queries == null ? null : queries.sharedHelpers.kept(symbol);
-				if (fn == null) {
+				// A helper is its key's alone: in a session the one made for it before, so what is kept for it stays.
+				function make():IrFunction {
 					var builder = new IrBuilder(),
 						parameters = [for (index in 0...arguments.length) builder.argument("value" + index,
 							arguments[index])];
 					builder.returnValue(builder.call(name, parameters, result));
-					fn = builder.finish(key, result, GeneratedHelper);
+					return builder.finish(key, result, GeneratedHelper);
 				}
-				if (queries != null)
-					fn = queries.sharedHelpers.put(queries.database, symbol, fn);
+				var fn = queries == null ? make() : queries.sharedHelpers.take(key, make);
 				helpers.set(key, fn);
 				added.push(fn);
 			}
