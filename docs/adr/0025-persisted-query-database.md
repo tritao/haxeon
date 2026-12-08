@@ -378,8 +378,9 @@ build writing the store, then a restart of the same sources loading it):
 | Store | 244 MB | +14 MB | 66 MB | +8 MB |
 
 Both outputs are byte-identical to the cold build's, and a restart makes nothing in the stages, as a rebuild of the same code in
-the session does not. That took two fixes. A stage fact whose value is a function version says so (`IrFactSource.factIsVersion`),
-or the store writes a number of the old process, which is why the UI app made 360 functions again. And what a stage without a
+the session does not. That took two fixes. A stage fact whose value is a function is given as the function
+(`IrFactSource.functionValue`), so the store writes the function, not a version of the old process: written as a number, the UI
+app made 360 functions again. And what a stage without a
 memo makes every build (the entry point, the pruned initializer) or a stage's `finish` adds is frozen and kept as last build's
 when the same (`IrStageMemos.settle`, kinds the store keeps): only the inliner did that before, from a map of the process, so
 the stages before it made both again in every build, warm too. The encode point, past which the stages never compared what they

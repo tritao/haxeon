@@ -1081,10 +1081,6 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		return table.read(memos.database, table.id(space, kind, key));
 	}
 
-	/** A function's source is a fact whose value is its version (`SOURCE`). */
-	override public function factIsVersion(kind:Int):Bool
-		return kind == SOURCE;
-
 	/** The value of the stage's fact of `kind` about `key`, as the program stands in this compile (`IrStageFacts`). */
 	override public function fact(kind:Int, key:String):Int {
 		var table = facts, queries = this.queries;
@@ -1107,7 +1103,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		if (id < 0)
 			return IrStageFacts.UNKNOWN;
 		if (kind == SOURCE)
-			return functions[id].version;
+			return functionValue(functions[id]);
 		throw new InternalError('The inliner has no fact of kind $kind');
 	}
 

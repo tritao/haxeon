@@ -54,8 +54,11 @@ class IrValueConstructors extends IrFunctionPass {
 	/** By name, the struct objects of the program, for resolving a method call on one. */
 	var valueObjects:Map<String, IrObject> = [];
 
-	/** By constructor, the fact of its form (`CONSTRUCTOR`). */
-	final forms:Map<String, Int> = [];
+	/**
+	 * By constructor or accessor, the fact of its form (`CONSTRUCTOR`): the function it was made from, or null when its form is not
+	 * that function's body.
+	 */
+	final forms:Map<String, Null<IrFunction>> = [];
 
 	/**
 	 * Expands `program`'s value constructor calls, on bodies, without a memo. A function that changes becomes its edited body,
@@ -94,13 +97,13 @@ class IrValueConstructors extends IrFunctionPass {
 		// Callees are frozen, or copies: the functions they were made from are edited in place below.
 		var constructors:Map<String, IrBody> = [],
 			straight:Map<String, IrBody> = [],
-			versions:Map<String, Int> = [];
+			made:Map<String, IrFunction> = [];
 		valueObjects = [for (name => object in objects) if (object.isValue) name => object];
 		for (fn in functions) {
 			var body = fn.encodedBody();
 			if (isAccessor(body)) {
 				accessors.set(body.name, snapshot(body));
-				versions.set(body.name, fn.version);
+				made.set(body.name, fn);
 			}
 		}
 		for (fn in functions) {
@@ -130,7 +133,7 @@ class IrValueConstructors extends IrFunctionPass {
 				}
 			}
 			if (safe && count <= 64) {
-				versions.set(body.name, fn.version);
+				made.set(body.name, fn);
 				if (body.blockCount() == 1) {
 					var terminator = body.terminatorRow(0);
 					if (terminator >= 0 && body.opcode(terminator) == IrOpcode.Return)
@@ -147,20 +150,20 @@ class IrValueConstructors extends IrFunctionPass {
 		var known = stageMemos;
 		if (known != null) {
 			for (name => _ in accessors)
-				forms.set(name, versions.get(name) ?? 0);
+				forms.set(name, made.get(name));
 			for (name => body in prepared)
-				forms.set(name, body == straight.get(name) ? versions.get(name) ?? 0 : IrStageFacts.UNKNOWN);
+				forms.set(name, body == straight.get(name) ? made.get(name) : null);
 			for (name => body in branches)
-				forms.set(name, body == constructors.get(name) ? versions.get(name) ?? 0 : IrStageFacts.UNKNOWN);
+				forms.set(name, body == constructors.get(name) ? made.get(name) : null);
 		}
 	}
 
-	override public function fact(kind:Int, key:String):Int
-		return forms.get(key) ?? 0;
-
-	/** A constructor's or accessor's form is a fact whose value is the version of the function it was made from. */
-	override public function factIsVersion(kind:Int):Bool
-		return true;
+	override public function fact(kind:Int, key:String):Int {
+		if (!forms.exists(key))
+			return 0;
+		var fn = forms.get(key);
+		return fn == null ? IrStageFacts.UNKNOWN : functionValue(fn);
+	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (summary != CALLS_CONSTRUCTOR)

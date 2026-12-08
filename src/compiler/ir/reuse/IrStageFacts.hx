@@ -91,7 +91,7 @@ class IrStageFacts extends QueryKindBase {
 	/** The functions of the session's query store, which a fact whose value is a version is written by; null without a session. */
 	final table:Null<compiler.ir.codec.IrFunctionTable>;
 
-	/** By fact, whether its value is a function's version (`IrFactSource.factIsVersion`). */
+	/** By fact, whether its value is a function's version (`IrFactSource.functionValue`). */
 	final versionValued:Array<Bool> = [];
 
 	/** The facts of a session, persisted with its query store's `table`; without one, facts a compile reads once. */
@@ -224,10 +224,11 @@ class IrStageFacts extends QueryKindBase {
 		var space = spaceOf[id], source = sources[space];
 		if (source == null)
 			throw new compiler.core.InternalError("fact " + describe(id) + " is read before its stage ran");
-		var known = verifiedAt[id] != 0 || changes[id] != 0,
-			value = source.factOf(id, kinds[id], keys[id], known, values[id]);
+		var known = verifiedAt[id] != 0 || changes[id] != 0;
+		source.valueNamesFunction = false;
+		var value = source.factOf(id, kinds[id], keys[id], known, values[id]);
 		computedIn[id] = runs[space];
-		versionValued[id] = source.factIsVersion(kinds[id]);
+		versionValued[id] = source.valueNamesFunction;
 		if (!known || value != values[id] || value == UNKNOWN) {
 			values[id] = value;
 			changes[id] = revision;

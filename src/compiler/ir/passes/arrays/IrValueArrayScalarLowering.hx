@@ -26,13 +26,14 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 	final helpers:Map<String, IrBody>;
 	final scratch:IrPassScratch;
 	final stageMemos:Null<compiler.ir.reuse.IrStageMemos>;
-	final versions:Map<String, Int>;
+	/** By name, the helpers of the program, whose facts they are. */
+	final made:Map<String, IrFunction>;
 
-	function new(suffix:String, helpers:Map<String, IrBody>, versions:Map<String, Int>, scratch:IrPassScratch,
+	function new(suffix:String, helpers:Map<String, IrBody>, made:Map<String, IrFunction>, scratch:IrPassScratch,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>) {
 		this.suffix = suffix;
 		this.helpers = helpers;
-		this.versions = versions;
+		this.made = made;
 		this.scratch = scratch;
 		this.stageMemos = stageMemos;
 	}
@@ -46,7 +47,7 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 			scratch:IrPassScratch, ?stageMemos:compiler.ir.reuse.IrStageMemos):Void {
 		var builder = scratch.bodyBuilder;
 		// The helpers as they are before any expansion: a helper's own body may be expanded below.
-		var helpers:Map<String, IrBody> = [], versions:Map<String, Int> = [];
+		var helpers:Map<String, IrBody> = [], made:Map<String, IrFunction> = [];
 		var suffix = ":" + haxe.crypto.Base64.encode(compiler.ir.codec.IrTypeCodec.encode(element));
 		for (fn in generated)
 			if (StringTools.startsWith(fn.name, IrValueArrayElements.PREFIX)
@@ -57,12 +58,12 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 				var body = fn.encodedBody();
 				helpers.set(fn.name, body.frozen ? body : IrBodyBuilder.copy(body, builder));
 				if (stageMemos != null)
-					versions.set(fn.name, fn.version);
+					made.set(fn.name, fn);
 			}
 		if (Maps.isEmpty(helpers))
 			return;
 		program.functions = compiler.ir.pipeline.IrFunctionStages.run("value-array-scalar",
-			new IrValueArrayScalarLowering(suffix, helpers, versions, scratch, stageMemos), program.functions,
+			new IrValueArrayScalarLowering(suffix, helpers, made, scratch, stageMemos), program.functions,
 			stageMemos,
 			builder, compiler.ir.model.IrTypeIdentity.text(element));
 	}
@@ -87,12 +88,13 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>,
 			names:compiler.ir.pipeline.IrFunctionIndex):Void {}
 
-	override public function fact(kind:Int, key:String):Int
-		return helpers.exists(key) ? versions.get(key) ?? 0 : -1;
-
-	/** A helper's fact is the version of the helper, or -1 when the program has none. */
-	override public function factIsVersion(kind:Int):Bool
-		return true;
+	/** A helper's fact is the helper (0 outside a session), or -1 when the program has no helper of that name. */
+	override public function fact(kind:Int, key:String):Int {
+		if (!helpers.exists(key))
+			return -1;
+		var fn = made.get(key);
+		return fn == null ? 0 : functionValue(fn);
+	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:compiler.ir.reuse.IrFactReader):IrFunction {
 		if (summary != CALLS)
