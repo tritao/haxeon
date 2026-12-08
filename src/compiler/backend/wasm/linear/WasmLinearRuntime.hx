@@ -111,7 +111,7 @@ class WasmLinearRuntime {
 		if (map != null)
 			return map;
 		var typedArray = WasmLinearArrays.define(module, name, symbol, allocator,
-			() -> context.runtimeFunction("__string_equal"));
+			() -> context.runtimeFunction("__string_equal"), failure);
 		if (typedArray != null)
 			return typedArray;
 		var dynamicArray = WasmLinearDynamicArrays.define(context, symbol);
@@ -170,7 +170,7 @@ class WasmLinearRuntime {
 					I32FromF64,
 					Return
 				]));
-			case "__std_int_dynamic": addDynamicInt(module, name);
+			case "__std_int_dynamic": addDynamicInt(module, name, failure);
 			case "__box_sized_i8" | "__box_sized_u8" | "__box_sized_i16" | "__box_sized_u16" | "__box_sized_u32"
 				| "__box_sized_u64":
 				addSizedBox(module, IrInstructions.sizedBoxWidth(name), allocator);
@@ -370,17 +370,18 @@ class WasmLinearRuntime {
 			case "__int64_parse": addInt64Parse(module, name, failure);
 			case "__string_starts_with": addStringAffix(module, name, false);
 			case "__string_ends_with": addStringAffix(module, name, true);
-			case "__runtime_ascii_string": addAsciiString(module, name, allocator);
-			case "__runtime_set_ascii": addSetAscii(module, name);
+			case "__runtime_ascii_string": addAsciiString(module, name, allocator, failure);
+			case "__runtime_set_ascii": addSetAscii(module, name, failure);
 			case "__bytes_of_string": addBytesFromString(module, name, allocator);
-			case "__bytes_view": addBytesView(module, name, allocator);
-			case "__bytes_sub", "structSlice": addBytesSlice(module, name, allocator, bytesDataPointer(), false);
+			case "__bytes_view": addBytesView(module, name, allocator, failure);
+			case "__bytes_sub",
+				"structSlice": addBytesSlice(module, name, allocator, bytesDataPointer(), false, failure);
 			case "__bytes_length": addBytesLength(module, name);
 			// Strings are laid out as bytes are, and are UTF-8 already.
 			case "__string_utf8_length": addBytesLength(module, name);
 			case "__string_byte_at": addStringByteAt(module, name);
 			case "__string_byte_slice": addStringByteSlice(module, name, allocator);
-			case "__bytes_set_utf8": addBytesSetUtf8(module, name, bytesDataPointer());
+			case "__bytes_set_utf8": addBytesSetUtf8(module, name, bytesDataPointer(), failure);
 			case "__bytes_compare": addBytesCompare(module, name, bytesDataPointer());
 			// -1 outside the bytes, which no byte is: std.bytes.BytesBounds.get throws on it.
 			case "__bytes_get": addBytesLoad(module, name, I32, I32Load8U(0), bytesDataPointer(), null, 1, -1);
@@ -414,14 +415,14 @@ class WasmLinearRuntime {
 			case "setF64": addBytesStore(module, name, F64, F64Store(0), bytesDataPointer());
 			case "__bytes_get_data": addBytesData(module, name, bytesDataPointer());
 			case "__bytes_to_string": addBytesToString(module, name, allocator, bytesDataPointer());
-			case "__bytes_get_string": addBytesSlice(module, name, allocator, bytesDataPointer(), true);
+			case "__bytes_get_string": addBytesSlice(module, name, allocator, bytesDataPointer(), true, failure);
 			case "__string_from_bytes": addBytesPrefix(module, name, allocator, bytesDataPointer());
 			case "structCopy": addStructCopy(module, name, bytesDataPointer());
 			case "structCopyPointer": addStructCopyPointer(module, name, allocator, bytesDataPointer());
 			case "structSetBorrowedBytes": addStructSetBorrowedBytes(module, name, bytesDataPointer());
 			case "structStorage": addStructStorage(module, name, allocator);
 			case "structGetRoots": addStructGetRoots(module, name);
-			case "structSetRoots": addStructSetRoots(module, name);
+			case "structSetRoots": addStructSetRoots(module, name, failure);
 			case "structUtf8Copy": addStructUtf8Copy(module, name, allocator, bytesDataPointer());
 			case "structGetPointer": addStructGetPointer(module, name, bytesDataPointer());
 			case "structFromLinear": addStructFromLinear(module, name, allocator);
@@ -434,7 +435,7 @@ class WasmLinearRuntime {
 				]));
 			case "structSetPointer": addStructSetPointer(module, name, bytesDataPointer());
 			case "structGetUtf8": addStructGetUtf8(module, name, allocator, bytesDataPointer());
-			case "structSetUtf8": addStructSetUtf8(module, name, allocator, bytesDataPointer());
+			case "structSetUtf8": addStructSetUtf8(module, name, allocator, bytesDataPointer(), failure);
 			default: null;
 		};
 	}
@@ -612,14 +613,14 @@ class WasmLinearRuntime {
 	}
 
 	/** RuntimeData.asciiString: a string of `length` bytes, laid out as `__runtime_set_ascii` then fills it. */
-	static function addAsciiString(module:WasmModule, name:String, allocator:Int):Int {
+	static function addAsciiString(module:WasmModule, name:String, allocator:Int, failure:WasmLinearFailure):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [I32]}),
 			length = builder.parameter("length", 0),
 			result = builder.local("result", I32);
 		builder.localGet(length);
 		builder.i32Const(0);
 		builder.emit(I32LtS);
-		builder.ifElse(builder -> builder.emit(Unreachable), _ -> {});
+		builder.ifElse(failure.by(NegativeByteLength), _ -> {});
 		builder.localGet(length);
 		builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
 		builder.i32Add();
@@ -640,7 +641,7 @@ class WasmLinearRuntime {
 	}
 
 	/** RuntimeData.setAscii: one byte of a string `__runtime_ascii_string` made; an index outside it traps. */
-	static function addSetAscii(module:WasmModule, name:String):Int {
+	static function addSetAscii(module:WasmModule, name:String, failure:WasmLinearFailure):Int {
 		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32, I32, I32], results: []}, [],
 			[
 				LocalGet(1),
@@ -651,8 +652,8 @@ class WasmLinearRuntime {
 				LocalGet(1),
 				I32LeS,
 				I32Or,
-				If(null),
-				Unreachable,
+				If(null)
+			].concat(failure.instructions(BytesOutOfBounds, [])).concat([
 				End,
 				LocalGet(0),
 				LocalGet(1),
@@ -660,7 +661,7 @@ class WasmLinearRuntime {
 				LocalGet(2),
 				I32Store8(WasmLayout.STRING_DATA_OFFSET),
 				Return
-			]));
+			])));
 	}
 
 	static function addBytesFromString(module:WasmModule, name:String, allocator:Int):Int {
@@ -969,7 +970,8 @@ class WasmLinearRuntime {
 	}
 
 	/** Copies the UTF-8 of a string into `bytes` at `position`. */
-	static function addBytesSetUtf8(module:WasmModule, name:String, bytesDataPointer:Int):Int {
+	static function addBytesSetUtf8(module:WasmModule, name:String, bytesDataPointer:Int,
+			failure:WasmLinearFailure):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32, I32], results: []}),
 			bytes = builder.parameter("bytes", 0),
 			position = builder.parameter("position", 1),
@@ -978,7 +980,7 @@ class WasmLinearRuntime {
 		builder.localGet(text);
 		builder.emit(I32Load(WasmLayout.STRING_LENGTH_OFFSET));
 		builder.localSet(length);
-		bytesRangeCheck(builder, bytes, position, length);
+		bytesRangeCheck(builder, bytes, position, length, failure);
 		builder.localGet(bytes);
 		builder.call(builder.functionRef(bytesDataPointer));
 		builder.localGet(position);
@@ -993,13 +995,13 @@ class WasmLinearRuntime {
 	}
 
 	static function addBytesSlice(module:WasmModule, name:String, allocator:Int, bytesDataPointer:Int,
-			stringResult:Bool):Int {
+			stringResult:Bool, failure:WasmLinearFailure):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32, I32], results: [I32]}),
 			bytes = builder.parameter("bytes", 0),
 			offset = builder.parameter("offset", 1),
 			length = builder.parameter("length", 2),
 			result = builder.local("result", I32);
-		bytesRangeCheck(builder, bytes, offset, length);
+		bytesRangeCheck(builder, bytes, offset, length, failure);
 		builder.localGet(length);
 		builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
 		builder.i32Add();
@@ -1036,7 +1038,7 @@ class WasmLinearRuntime {
 		return module.addFunction(builder.finish());
 	}
 
-	static function addBytesView(module:WasmModule, name:String, allocator:Int):Int {
+	static function addBytesView(module:WasmModule, name:String, allocator:Int, failure:WasmLinearFailure):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32, I32], results: [I32]}),
 			bytes = builder.parameter("bytes", 0),
 			offset = builder.parameter("offset", 1),
@@ -1045,7 +1047,7 @@ class WasmLinearRuntime {
 			dataOffset = builder.local("dataOffset", I32),
 			roots = builder.local("roots", I32),
 			result = builder.local("result", I32);
-		bytesRangeCheck(builder, bytes, offset, length);
+		bytesRangeCheck(builder, bytes, offset, length, failure);
 		builder.localGet(bytes);
 		builder.emit(I32Load(WasmLayout.BYTES_VIEW_MARKER_OFFSET));
 		builder.i32Const(WasmLayout.BYTES_VIEW_MAGIC);
@@ -1132,27 +1134,27 @@ class WasmLinearRuntime {
 	}
 
 	static function bytesRangeCheck(builder:WasmFunctionBuilder, bytes:WasmLocalRef, offset:WasmLocalRef,
-			length:WasmLocalRef):Void {
+			length:WasmLocalRef, failure:WasmLinearFailure):Void {
 		builder.localGet(offset);
 		builder.i32Const(0);
 		builder.emit(I32LtS);
-		builder.if_(builder -> builder.emit(Unreachable));
+		builder.if_(failure.by(BytesOutOfBounds));
 		builder.localGet(length);
 		builder.i32Const(0);
 		builder.emit(I32LtS);
-		builder.if_(builder -> builder.emit(Unreachable));
+		builder.if_(failure.by(BytesOutOfBounds));
 		builder.localGet(bytes);
 		builder.emit(I32Load(WasmLayout.STRING_LENGTH_OFFSET));
 		builder.localGet(offset);
 		builder.emit(I32LtS);
-		builder.if_(builder -> builder.emit(Unreachable));
+		builder.if_(failure.by(BytesOutOfBounds));
 		builder.localGet(bytes);
 		builder.emit(I32Load(WasmLayout.STRING_LENGTH_OFFSET));
 		builder.localGet(offset);
 		builder.i32Sub();
 		builder.localGet(length);
 		builder.emit(I32LtS);
-		builder.if_(builder -> builder.emit(Unreachable));
+		builder.if_(failure.by(BytesOutOfBounds));
 	}
 
 	static function addBytesPrefix(module:WasmModule, name:String, allocator:Int, bytesDataPointer:Int):Int {
@@ -1277,7 +1279,7 @@ class WasmLinearRuntime {
 	}
 
 	/** Sets a structure's roots; its storage is a view (`addStructStorage`, or a slice of one). */
-	static function addStructSetRoots(module:WasmModule, name:String):Int {
+	static function addStructSetRoots(module:WasmModule, name:String, failure:WasmLinearFailure):Int {
 		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32, I32], results: []}, [],
 			[
 				LocalGet(0),
@@ -1285,13 +1287,13 @@ class WasmLinearRuntime {
 				I32Const(WasmLayout.BYTES_VIEW_MAGIC),
 				I32Eq,
 				I32Eqz,
-				If(null),
-				Unreachable,
+				If(null)
+			].concat(failure.instructions(InvalidRootStorage, [])).concat([
 				End,
 				LocalGet(0),
 				LocalGet(1),
 				I32Store(WasmLayout.BYTES_VIEW_ROOTS_OFFSET)
-			]));
+			])));
 	}
 
 	static function addStructUtf8Copy(module:WasmModule, name:String, allocator:Int, bytesDataPointer:Int):Int {
@@ -1407,7 +1409,8 @@ class WasmLinearRuntime {
 			]));
 	}
 
-	static function addStructSetUtf8(module:WasmModule, name:String, allocator:Int, bytesDataPointer:Int):Int {
+	static function addStructSetUtf8(module:WasmModule, name:String, allocator:Int, bytesDataPointer:Int,
+			failure:WasmLinearFailure):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32, I32, I32], results: []}),
 			bytes = builder.parameter("bytes", 0),
 			offset = builder.parameter("offset", 1),
@@ -1431,13 +1434,13 @@ class WasmLinearRuntime {
 		builder.emit(I32Load(WasmLayout.ARRAY_LENGTH_OFFSET));
 		builder.emit(I32LtS);
 		builder.i32Eqz();
-		builder.if_(builder -> builder.emit(Unreachable));
+		builder.if_(failure.by(InvalidRootStorage));
 		builder.localGet(input);
 		builder.i32Eqz();
 		builder.ifElse(builder -> {
 			builder.localGet(nullable);
 			builder.i32Eqz();
-			builder.if_(builder -> builder.emit(Unreachable));
+			builder.if_(failure.by(NullAccess));
 			builder.localGet(roots);
 			builder.emit(I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET));
 			builder.localGet(rootIndex);
@@ -1622,7 +1625,7 @@ class WasmLinearRuntime {
 			body.push(instruction);
 
 	/** `Std.int` of a Dynamic: a number by the box reader (`WasmNumberBoxes`), a Bool as its Int, null as zero. */
-	static function addDynamicInt(module:WasmModule, name:String):Int {
+	static function addDynamicInt(module:WasmModule, name:String, failure:WasmLinearFailure):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [I32]}),
 			value = builder.parameter("value", 0),
 			kind = builder.local("kind", I32),
@@ -1659,7 +1662,7 @@ class WasmLinearRuntime {
 			builder.emit(I32Load(WasmLayout.DYN_PAYLOAD_OFFSET));
 			builder.return_();
 		});
-		builder.emit(Unreachable);
+		failure.emit(builder, InvalidCast);
 		return module.addFunction(builder.finish());
 	}
 

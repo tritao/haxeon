@@ -3,6 +3,7 @@ package compiler.backend.wasm.linear;
 import compiler.ir.model.IrArrayNatives;
 import compiler.ir.model.Ir.IrType;
 import compiler.backend.wasm.WasmLayout;
+import compiler.backend.wasm.WasmRuntimeFailure;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
@@ -498,7 +499,7 @@ class WasmLinearArrays {
 		return module.addFunction(builder.finish());
 	}
 
-	public static function addArrayPop(module:WasmModule, name:String, element:IrType):Int {
+	public static function addArrayPop(module:WasmModule, name:String, element:IrType, failure:WasmLinearFailure):Int {
 		var stride = WasmLayout.arrayStride(element), elementType = elementValue(element);
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [elementType]}),
 			array = builder.parameter("array", 0),
@@ -527,7 +528,7 @@ class WasmLinearArrays {
 			builder.localGet(array);
 			builder.localGet(index);
 			builder.emit(I32Store(WasmLayout.ARRAY_LENGTH_OFFSET));
-		}, builder -> builder.emit(Unreachable));
+		}, failure.by(EmptyPop));
 		builder.localGet(value);
 		builder.return_();
 		return module.addFunction(builder.finish());
@@ -769,7 +770,8 @@ class WasmLinearArrays {
 		return module.addFunction(builder.finish());
 	}
 
-	public static function addArrayShift(module:WasmModule, name:String, element:IrType):Int {
+	public static function addArrayShift(module:WasmModule, name:String, element:IrType,
+			failure:WasmLinearFailure):Int {
 		var stride = WasmLayout.arrayStride(element), elementType = elementValue(element);
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [elementType]}),
 			array = builder.parameter("array", 0),
@@ -824,14 +826,14 @@ class WasmLinearArrays {
 			builder.i32Const(1);
 			builder.i32Sub();
 			builder.emit(I32Store(WasmLayout.ARRAY_LENGTH_OFFSET));
-		}, builder -> builder.emit(Unreachable));
+		}, failure.by(EmptyShift));
 		builder.localGet(value);
 		builder.return_();
 		return module.addFunction(builder.finish());
 	}
 
 	public static function addArrayResize(module:WasmModule, name:String, element:IrType,
-			allocator:Int):Int {
+			allocator:Int, failure:WasmLinearFailure):Int {
 		var stride = WasmLayout.arrayStride(element);
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32], results: []}),
 			array = builder.parameter("array", 0),
@@ -848,7 +850,7 @@ class WasmLinearArrays {
 		builder.i32Const(0);
 		builder.emit(I32LtS);
 		builder.ifElse(builder -> {
-			builder.emit(Unreachable);
+			failure.emit(builder, NegativeResize);
 		}, builder -> {
 			builder.localGet(newLength);
 			builder.localGet(array);
@@ -1329,7 +1331,7 @@ class WasmLinearArrays {
 	 * any other name. `stringEqual` gives String equality, which a search of String elements compares with.
 	 */
 	public static function define(module:WasmModule, name:String, symbol:String, allocator:Int,
-			stringEqual:() -> Int):Null<Int> {
+			stringEqual:() -> Int, failure:WasmLinearFailure):Null<Int> {
 		var parts = IrArrayNatives.parse(symbol);
 		if (parts == null)
 			return null;
@@ -1349,9 +1351,9 @@ class WasmLinearArrays {
 			case "push": addArrayPush(module, name, element, allocator);
 			case "unshift": addArrayUnshift(module, name, element, allocator);
 			case "insert": addArrayInsert(module, name, element, allocator);
-			case "resize": addArrayResize(module, name, element, allocator);
-			case "pop": addArrayPop(module, name, element);
-			case "shift": addArrayShift(module, name, element);
+			case "resize": addArrayResize(module, name, element, allocator, failure);
+			case "pop": addArrayPop(module, name, element, failure);
+			case "shift": addArrayShift(module, name, element, failure);
 			case "reverse": addArrayReverse(module, name, element);
 			default: null;
 		};

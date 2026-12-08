@@ -3,8 +3,11 @@ package compiler.backend.wasm.linear;
 import compiler.backend.wasm.WasmFunctionBuilder.WasmFunctionBuilder;
 import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.WasmRuntimeFailure;
+import compiler.backend.wasm.WasmTypes.WasmInstruction;
+import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir.IrProgram;
+import compiler.ir.model.IrArrayNatives;
 
 /**
  * How a wasm32 module's runtime checks fail: a catchable exception whose value is the failure's message when the program can
@@ -44,46 +47,64 @@ class WasmLinearFailure {
 	public static function messages(program:IrProgram, used:Map<String, Bool>):Array<String> {
 		if (!WasmModuleSupport.hasExceptions(program))
 			return [];
-		var result:Array<WasmRuntimeFailure> = [NullAccess, InvalidCast, IndexOutOfBounds, IteratorExhausted],
-			valueArrays = false,
-			int64 = false;
+		var result:Array<String> = [NullAccess, InvalidCast, IndexOutOfBounds, IteratorExhausted];
+		function add(failures:Array<WasmRuntimeFailure>):Void
+			for (failure in failures)
+				if (!result.contains(failure))
+					result.push(failure);
 		for (native in program.natives) {
-			if (StringTools.startsWith(native.name, compiler.ir.passes.values.IrValueLaneRuntime.PRIMITIVE)
-				|| (used.exists(native.name) && StringTools.startsWith(native.symbol, "__value_array_")))
-				valueArrays = true;
-			if (used.exists(native.name) && native.symbol == "__int64_parse")
-				int64 = true;
+			if (StringTools.startsWith(native.name, compiler.ir.passes.values.IrValueLaneRuntime.PRIMITIVE))
+				add(WasmRuntimeFailure.VALUE_ARRAY_FAILURES);
+			if (used.exists(native.name))
+				add(failuresOf(native.symbol));
 		}
-		if (valueArrays)
-			result = result.concat(WasmRuntimeFailure.VALUE_ARRAY_FAILURES);
-		if (int64)
-			result = result.concat([NullInt64Text, InvalidInt64Text]);
-		return [for (failure in result)(failure:String)];
+		return result;
+	}
+
+	/** The failures the runtime function for the native `symbol` raises, beyond those every module has. */
+	static function failuresOf(symbol:String):Array<WasmRuntimeFailure> {
+		if (StringTools.startsWith(symbol, "__value_array_"))
+			return WasmRuntimeFailure.VALUE_ARRAY_FAILURES;
+		var array = IrArrayNatives.parse(symbol);
+		if (array != null)
+			return switch array.operation {
+				case "pop": [EmptyPop];
+				case "shift": [EmptyShift];
+				case "resize": [NegativeResize];
+				default: [];
+			};
+		return switch symbol {
+			case "__int64_parse": [NullInt64Text, InvalidInt64Text];
+			case "__runtime_ascii_string": [NegativeByteLength];
+			case "__runtime_set_ascii", "__bytes_view", "__bytes_sub", "structSlice", "__bytes_set_utf8",
+				"__bytes_get_string":
+				[BytesOutOfBounds];
+			case "structSetRoots", "structSetUtf8": [InvalidRootStorage];
+			default: [];
+		};
 	}
 
 	/** Fails a runtime check with `failure` at this point of `builder`'s function. */
-	public function emit(builder:WasmFunctionBuilder, failure:WasmRuntimeFailure):Void {
-		if (throws) {
-			var message = strings.get(failure);
-			if (message == null)
-				throw new InternalError('The wasm32 failure "$failure" has no message in static data (WasmLinearFailure.messages)');
-			if (neutral) {
-				var flag = pendingFlag, value = pendingValue;
-				if (flag == null || value == null)
-					throw new InternalError("Runtime-neutral exception globals were not initialized");
-				builder.i32Const(message);
-				builder.emit(GlobalSet(value));
-				builder.i32Const(1);
-				builder.emit(GlobalSet(flag));
-				for (result in builder.type.results)
-					builder.emitAll(WasmLinearRuntime.zeroWasmResult(result));
-				builder.return_();
-			} else {
-				builder.i32Const(message);
-				builder.emit(Throw(0));
-			}
-		} else
-			builder.emit(Unreachable);
+	public function emit(builder:WasmFunctionBuilder, failure:WasmRuntimeFailure):Void
+		builder.emitAll(instructions(failure, builder.type.results));
+
+	/** The instructions that fail a runtime check with `failure` in a function whose results are `results`. */
+	public function instructions(failure:WasmRuntimeFailure, results:Array<WasmValueType>):Array<WasmInstruction> {
+		if (!throws)
+			return [Unreachable];
+		var message = strings.get(failure);
+		if (message == null)
+			throw new InternalError('The wasm32 failure "$failure" has no message in static data (WasmLinearFailure.messages)');
+		if (!neutral)
+			return [I32Const(message), Throw(0)];
+		var flag = pendingFlag, value = pendingValue;
+		if (flag == null || value == null)
+			throw new InternalError("Runtime-neutral exception globals were not initialized");
+		var body:Array<WasmInstruction> = [I32Const(message), GlobalSet(value), I32Const(1), GlobalSet(flag)];
+		for (result in results)
+			body = body.concat(WasmLinearRuntime.zeroWasmResult(result));
+		body.push(Return);
+		return body;
 	}
 
 	/** `emit` as a function of the builder alone, for `if_`. */

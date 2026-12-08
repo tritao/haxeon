@@ -38,5 +38,8 @@ function main():Int {
 		return 3;
 	if (failure(() -> haxe.Int64.parseString("4x")) != "Invalid Int64 string")
 		return 4;
+	var empty:Array<Int> = [];
+	if (failure(() -> empty.resize(-1)) != "Array.resize length must be non-negative")
+		return 5;
 	return 42;
 }
