@@ -64,11 +64,11 @@ class LoopFlow {
 			for (field in stores.fields)
 				scope.invalidateField(field);
 			if (stores.indexed) {
-				scope.invalidateRegion(FlowRegion.MAP_ENTRIES);
-				scope.invalidateRegion(FlowRegion.ARRAY_ENTRIES);
+				scope.invalidateRegion(FlowRegion.MapEntries);
+				scope.invalidateRegion(FlowRegion.ArrayEntries);
 			}
 		}
 		if (AstScan.mayRemoveMapEntries(statements))
-			scope.eraseRegion(FlowRegion.MAP_ENTRIES);
+			scope.eraseRegion(FlowRegion.MapEntries);
 	}
 }

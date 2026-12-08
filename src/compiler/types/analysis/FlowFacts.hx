@@ -5,6 +5,7 @@ import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.analysis.FlowPlace.FlowRegion;
+import compiler.types.analysis.FlowPlace.FlowRegions;
 
 /**
  * The facts one branch records. Refinements are the common fact; every other table is made with its first entry, since a
@@ -122,6 +123,10 @@ class FlowFacts {
 		if (invalidationSink != null)
 			invalidationSink.captureWrite(place, type);
 	}
+
+	/** Whether an enclosing try keeps this branch's writes (`trackInvalidations`): otherwise `recordAssignment` does nothing. */
+	public function recordsAssignments():Bool
+		return invalidationSink != null;
 
 	public function recordAssignment(place:FlowPlace, type:CompilerType):Void {
 		if (invalidationSink != null)
@@ -358,7 +363,7 @@ class FlowFacts {
 		var facts = own();
 		if (!Maps.isEmpty(facts.refinedTypes))
 			for (place in facts.refinedTypes.keys())
-				if (region.contains(place))
+				if (FlowRegions.contains(region, place))
 					forgetRefinedByCall(facts, place);
 		// Every unknown call forgets the same region again; once recorded, it is recorded.
 		var namespaces = facts.invalidatedNamespaces;
@@ -368,7 +373,7 @@ class FlowFacts {
 
 	static function containsRegion(regions:Array<FlowRegion>, region:FlowRegion):Bool {
 		for (each in regions)
-			if (each.same(region))
+			if (FlowRegions.same(each, region))
 				return true;
 		return false;
 	}
@@ -380,17 +385,17 @@ class FlowFacts {
 		var facts = own();
 		if (!Maps.isEmpty(facts.refinedTypes))
 			for (place in facts.refinedTypes.keys())
-				if (region.contains(place))
+				if (FlowRegions.contains(region, place))
 					forgetRefined(facts, place);
 		var stableTypes = facts.stableRefinedTypes;
 		if (stableTypes != null)
 			for (place in stableTypes.keys())
-				if (region.contains(place))
+				if (FlowRegions.contains(region, place))
 					forgetStable(facts, place);
 		var callCleared = facts.callCleared;
 		if (callCleared != null)
 			for (place in [for (key in callCleared.keys()) key])
-				if (region.contains(place))
+				if (FlowRegions.contains(region, place))
 					callCleared.remove(place);
 		facts.erasedNamespaces = FactTables.added(facts.erasedNamespaces, region);
 	}
@@ -433,7 +438,7 @@ class FlowFacts {
 		var erased = facts.erasedNamespaces;
 		if (erased != null)
 			for (region in erased)
-				if (region.contains(place))
+				if (FlowRegions.contains(region, place))
 					return true;
 		var mentions = facts.erasedMentions;
 		if (mentions != null)
@@ -448,7 +453,7 @@ class FlowFacts {
 		var namespaces = facts.invalidatedNamespaces;
 		if (namespaces != null)
 			for (region in namespaces)
-				if (region.contains(place))
+				if (FlowRegions.contains(region, place))
 					return true;
 		var fields = facts.invalidatedFields;
 		if (fields != null)
@@ -459,7 +464,7 @@ class FlowFacts {
 	}
 
 	public function invalidateAllExpressions():Void
-		invalidateRegion(FlowRegion.EXPRESSIONS);
+		invalidateRegion(FlowRegion.Expressions);
 
 	/**
 	 * Forgets the expression facts a store to any object's field `field` could falsify: every place read through a field of

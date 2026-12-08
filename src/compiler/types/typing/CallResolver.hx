@@ -3680,7 +3680,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 
 	/** `result`, an operation that moves or removes the array's elements: what typing knew of its entries no longer holds. */
 	function movingEntries(call:BuiltinCall, result:TypedExpression):TypedExpression {
-		call.scope.invalidateRegion(FlowRegion.ARRAY_ENTRIES);
+		call.scope.invalidateRegion(FlowRegion.ArrayEntries);
 		return result;
 	}
 
@@ -4192,7 +4192,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		// A map never named has no entry facts, here or in any branch this one's effects are replayed into.
 		var map = FlowAnalysis.accessPlace(call.receiver, call.scope.places, false);
 		if (map != null)
-			call.scope.eraseRegion(FlowRegion.entriesOf(map));
+			call.scope.eraseRegion(FlowRegion.EntriesOf(map));
 		return result;
 	}
 

@@ -271,41 +271,39 @@ final class FlowPlaces {
 }
 
 /** Which expression places a wholesale invalidation forgets (`FlowFacts.invalidateRegion`). */
-final class FlowRegion {
+enum FlowRegion {
 	/** Every expression place: what a call may change. */
-	public static final EXPRESSIONS = new FlowRegion(0, null);
+	Expressions;
 
 	/** Every map entry, and the fields read from one. */
-	public static final MAP_ENTRIES = new FlowRegion(1, null);
+	MapEntries;
 
 	/** Every array entry, and the fields read from one. */
-	public static final ARRAY_ENTRIES = new FlowRegion(2, null);
+	ArrayEntries;
 
 	/** Every entry of one map, and the fields read from one. */
-	public static function entriesOf(map:FlowPlace):FlowRegion
-		return new FlowRegion(3, map);
+	EntriesOf(map:FlowPlace);
+}
 
-	final kind:Int;
-	final map:Null<FlowPlace>;
+/** What a `FlowRegion` covers. */
+final class FlowRegions {
+	public static function same(a:FlowRegion, b:FlowRegion):Bool
+		return switch [a, b] {
+			case [Expressions, Expressions], [MapEntries, MapEntries], [ArrayEntries, ArrayEntries]: true;
+			case [EntriesOf(left), EntriesOf(right)]: left == right;
+			default: false;
+		};
 
-	function new(kind:Int, map:Null<FlowPlace>) {
-		this.kind = kind;
-		this.map = map;
-	}
-
-	public function same(other:FlowRegion):Bool
-		return kind == other.kind && map == other.map;
-
-	public function contains(place:FlowPlace):Bool {
+	/** Whether `region` covers `place`: an expression place in it, or a field read from one. */
+	public static function contains(region:FlowRegion, place:FlowPlace):Bool {
 		if (place.isBinding())
 			return false;
-		if (kind == 0)
-			return true;
 		var base = place.base();
-		return switch base.step {
-			case MapEntry(_): kind == 1 || kind == 3 && base.parent == map;
-			case ArrayEntry(_): kind == 2;
-			default: false;
+		return switch region {
+			case Expressions: true;
+			case MapEntries: base.step.match(MapEntry(_));
+			case ArrayEntries: base.step.match(ArrayEntry(_));
+			case EntriesOf(map): base.step.match(MapEntry(_)) && base.parent == map;
 		};
 	}
 }

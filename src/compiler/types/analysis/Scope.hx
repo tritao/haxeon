@@ -345,8 +345,10 @@ class Scope {
 			(mapKeySources == null ? mapKeySources = [] : mapKeySources).set(value.local, source);
 	}
 
-	public function recordAssignmentOf(value:LocalBinding, type:CompilerType):Void
-		facts.recordAssignment(places.binding(value.local, true), type);
+	public function recordAssignmentOf(value:LocalBinding,
+			type:CompilerType):Void // Outside a try nothing keeps the write, so the binding needs no place for it.
+		if (facts.recordsAssignments())
+			facts.recordAssignment(places.binding(value.local, true), type);
 
 	public function refineBinding(value:LocalBinding, type:CompilerType):Void
 		facts.refine(places.binding(value.local, true), type);

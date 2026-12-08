@@ -770,7 +770,7 @@ class StatementTyper {
 					assignedValue = bodyTyper.typeExpression(expression, scope),
 					value = bodyTyper.coerce(stored(assigned, assignedValue, assignedValue), TDynamic, "array element",
 						DiagnosticCode.ASSIGNMENT_OR_BINDING);
-				scope.invalidateRegion(FlowRegion.ARRAY_ENTRIES);
+				scope.invalidateRegion(FlowRegion.ArrayEntries);
 				session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.DYNAMIC_OPS);
 				TExpression(new TypedExpression(TCall(StdlibNames.DYNAMIC_OPS_SET_INDEX, [typedArray, index, value]),
 					TVoid,
@@ -809,7 +809,7 @@ class StatementTyper {
 						Assignment(span)), assignedValue);
 				// A stored value can replace any literal-index element reached through an alias.
 				// Drop these transient refinements globally rather than retaining an unsound path fact.
-				scope.invalidateRegion(FlowRegion.ARRAY_ENTRIES);
+				scope.invalidateRegion(FlowRegion.ArrayEntries);
 				TIndexAssign(typedArray, typedIndex, value, span);
 		};
 	}
