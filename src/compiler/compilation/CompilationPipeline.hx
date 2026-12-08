@@ -109,6 +109,7 @@ class CompilationPipeline {
 		var allocationBeforeFinalize = AllocationMeter.sample();
 		context.state.lastTypedProgram = typedNew;
 		context.state.lastProgramFacts = frontend.programFacts;
+		context.state.typedDeclarations = typedNew == null ? null : compiler.types.TypedDeclarations.of(typedNew);
 		context.state.publishedAbi = nextAbi;
 		context.state.rehydrationBaseline = null;
 		for (name in names) {

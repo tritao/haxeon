@@ -52,7 +52,7 @@ class SessionState {
 	/** The order of the functions the last assembly started from; every copy shares it, as it is a function of their names. */
 	public final assemblyOrder:FrontendCompilation.AssemblyOrder;
 
-	/** Last successfully assembled typed program; failed edits never replace it. */
+	/** Last successfully assembled typed program; failed edits never replace it. Only its observers read it, not the next build. */
 	public var lastTypedProgram:Null<TypedProgram> = null;
 
 	/** Immutable `ProgramFacts` derived from `lastTypedProgram`, reused while declarations hold. */
@@ -60,6 +60,9 @@ class SessionState {
 
 	/** The lifetime group of each declaration that names one (`SemanticProgram.lifetimeGroups`), kept for the backend. */
 	public var lifetimeGroups:Map<String, String> = [];
+
+	/** The declarations of `lastTypedProgram`, which the next build types against (`compiler.types.TypedDeclarations`). */
+	public var typedDeclarations:Null<compiler.types.TypedDeclarations> = null;
 
 	public var semanticProgram:Null<SemanticProgram> = null;
 
@@ -265,6 +268,7 @@ class SessionState {
 		}
 		lastTypedProgram = null;
 		lastProgramFacts = null;
+		typedDeclarations = null;
 		semanticProgram = null;
 		purity.clear();
 		inlineCache = new IrInlineCache();
@@ -501,6 +505,7 @@ class SessionState {
 		result.lastTypedProgram = lastTypedProgram;
 		result.lastProgramFacts = lastProgramFacts;
 		result.lifetimeGroups = lifetimeGroups;
+		result.typedDeclarations = typedDeclarations;
 		result.semanticProgram = semanticProgram;
 		result.semanticProgramAt = semanticProgramAt;
 		result.unitsCheckedAt = unitsCheckedAt;

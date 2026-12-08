@@ -1,7 +1,6 @@
 package compiler.types.typing;
 
 import compiler.types.TypedAst.TypedClass;
-import compiler.types.TypedAst.TypedProgram;
 
 /**
  * A generic owner's specialization as the unit a build typed it as (`TypingSession.typeOwnerSpecialization`): the class, and what
@@ -20,7 +19,8 @@ typedef OwnerSpecialization = {
 	program, so they are built from the current declarations and nothing else of the previous program is kept.
 **/
 typedef RetainedFromPrevious = {
-	final program:TypedProgram;
+	/** The last build's typed declarations, which the generated classes and enum specializations are taken from. */
+	final declarations:compiler.types.TypedDeclarations;
 	final classes:Map<String, Bool>;
 
 	/** The enum specializations retained code uses. */

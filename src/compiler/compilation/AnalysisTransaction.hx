@@ -6,6 +6,7 @@ import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
 import compiler.core.InternalError;
 import compiler.modules.ModuleState;
+import compiler.types.TypedDeclarations;
 import compiler.types.typing.TypingFailure;
 
 /** Runs compiler analysis transactionally without assembling or publishing a runtime artifact. */
@@ -77,6 +78,7 @@ class AnalysisTransaction {
 				throw new InternalError("An analysis keeps its typed program");
 			candidate.lastTypedProgram = typed;
 			candidate.lastProgramFacts = frontend.programFacts;
+			candidate.typedDeclarations = TypedDeclarations.of(typed);
 			for (name in frontend.moduleNames) {
 				var state:ModuleState = candidate.modules.get(name);
 				if (state.lastGoodRevision != state.revision) {

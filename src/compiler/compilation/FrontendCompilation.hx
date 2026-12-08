@@ -606,6 +606,7 @@ class FrontendCompilation {
 			build.typedNew = null;
 			context.state.lastTypedProgram = null;
 			context.state.lastProgramFacts = null;
+			context.state.typedDeclarations = null;
 			context.state.releaseIncrementalRecords();
 			context.state.staticReferences.clear();
 			context.state.initializerInputs.clear();
@@ -900,11 +901,10 @@ class FrontendCompilation {
 				requireMain: build.lowerToIr || context.requireEntry,
 				specializations: context.state.genericSpecializations,
 				nativeAbiTarget: context.nativeLayoutTarget(),
-				cachedMetadata: canReuseSemantic ? context.state.lastTypedProgram : null,
+				keptTyped: canReuseSemantic ? context.state.typedDeclarations : null,
 				facts: semanticAssembly.facts,
 				retained: retainedFromPrevious(context, names, selected, semanticAssembly.invalidated,
-					semanticAssembly.owners, build.lowerToIr,
-					[for (classDecl in canonicalProgram.classes) classDecl.name => true], previousSemantic),
+					semanticAssembly.owners, build.lowerToIr),
 				kept: keptDeclarations(context, names, semanticAssembly.owners, typeUses),
 				reverseTypingOrder: context.options.reverseTypingOrder,
 				nullSafety: context.options.nullSafety,
@@ -3609,11 +3609,10 @@ class FrontendCompilation {
 	 * generic owners and the other generated classes (no source declares them) they refer to, and the static fields they read.
 	 */
 	static function retainedFromPrevious(context:CompilationContext, modules:Array<String>, selected:Map<String, Bool>,
-			invalidated:Map<String, Bool>, owners:Map<String, String>, lowerToIr:Bool,
-			declared:Map<String, Bool>, previousSemantic:Null<SemanticProgram>):Null<RetainedFromPrevious> {
+			invalidated:Map<String, Bool>, owners:Map<String, String>, lowerToIr:Bool):Null<RetainedFromPrevious> {
 		var result:Map<String, Bool> = [],
 			retainedEnums:Map<String, Bool> = [],
-			previous = context.state.lastTypedProgram;
+			previous = context.state.typedDeclarations;
 		if (previous == null)
 			return null;
 		// As pruning keeps them (`pruneModule`): not typed again, and neither the helper nor its origin invalidated.
@@ -3645,27 +3644,20 @@ class FrontendCompilation {
 					&& !invalidated.exists(entry.name))
 					specializations.set(entry.name, specialization);
 			}
-		// A source declaration removed by this edit is not a generated class, even though it is absent from the new program.
-		if (previousSemantic == null)
-			throw new InternalError("Internal error: previous typed program has no semantic program");
-		var previouslyDeclared:Null<Map<String, Bool>> = null;
-		var known:Map<String, Bool> = [];
-		for (entry in previous.classes)
-			if (entry.specializationOrigin != null)
-				known.set(entry.name, true);
-			else if (!declared.exists(entry.name)) {
-				if (previouslyDeclared == null)
-					previouslyDeclared = [for (decl in previousSemantic.program.classes) decl.name => true];
-				if (!previouslyDeclared.exists(entry.name))
-					known.set(entry.name, true);
-			}
-		var knownEnums:Map<String, Bool> = [
-			for (entry in previous.enums)
-				if (entry.specializationOrigin != null) entry.name => true
-		];
+		// A generated class is named as one (`ModuleFunctionEdges.generatedTypeName`): a source declaration removed by this edit is
+		// absent from the new program too, and is not one.
+		var known:Map<String, Bool> = [
+			for (entry in previous.classes)
+				if (entry.specializationOrigin != null
+				|| ModuleFunctionEdges.generatedTypeName(entry.name)) entry.name => true
+		],
+			knownEnums:Map<String, Bool> = [
+				for (entry in previous.enums)
+					if (entry.specializationOrigin != null) entry.name => true
+			];
 		if (Maps.isEmpty(known) && Maps.isEmpty(knownEnums))
 			return {
-				program: previous,
+				declarations: previous,
 				classes: result,
 				enums: retainedEnums,
 				helpers: helpers,
@@ -3674,7 +3666,7 @@ class FrontendCompilation {
 		// A type-only request has no complete IR graph to inspect.
 		if (!lowerToIr)
 			return {
-				program: previous,
+				declarations: previous,
 				classes: known,
 				enums: knownEnums,
 				helpers: helpers,
@@ -3803,7 +3795,7 @@ class FrontendCompilation {
 					retainEnum(target);
 		}
 		return {
-			program: previous,
+			declarations: previous,
 			classes: result,
 			enums: retainedEnums,
 			helpers: helpers,

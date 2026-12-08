@@ -117,7 +117,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 */
 	var typesBodies = false;
 
-	/** Whether this build keeps the last one's declarations (`cachedMetadata`), from which the generators make their functions. */
+	/** Whether this build keeps the last one's declarations (`keptTyped`), from which the generators make their functions. */
 	var declarationsKept = false;
 
 	public function new(bodyTyper:BodyTyper, reverseTypingOrder:Bool = false,
@@ -148,18 +148,18 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		portablePath: ""
 	};
 
-	/** Previous build's declared classes, by name, for reusing unchanged field initializers when `cachedMetadata == null`. */
+	/** Previous build's declared classes, by name, for reusing unchanged field initializers when no declarations are kept. */
 	var previousClasses:Null<Map<String, TypedClass>> = null;
 
 	public function typeProgramMeasured(semantic:SemanticProgram, selected:Null<Map<String, Bool>>, requireMain:Bool,
 			entryPoint:Null<String>,
-			?cachedMetadata:TypedProgram, ?facts:compiler.semantic.ProgramFacts,
+			?keptTyped:compiler.types.TypedDeclarations, ?facts:compiler.semantic.ProgramFacts,
 			?retained:RetainedFromPrevious, ?kept:KeptDeclarations,
 			?entrySpan:SourceSpan, ?defaults:Array<SelectedDefault>,
 			keepCheckedBodies:Bool = false):MeasuredTypedProgram {
 		session.keepsCheckedBodies = keepCheckedBodies;
 		try {
-			var typed = typeProgramPhases(semantic, selected, requireMain, entryPoint, cachedMetadata, facts, retained,
+			var typed = typeProgramPhases(semantic, selected, requireMain, entryPoint, keptTyped, facts, retained,
 				kept, entrySpan, defaults ?? []);
 			session.failIfRecovered([]);
 			return typed;
@@ -177,7 +177,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	}
 
 	function typeProgramPhases(semantic:SemanticProgram, selected:Null<Map<String, Bool>>, requireMain:Bool,
-			entryPoint:Null<String>, cachedMetadata:Null<TypedProgram>, facts:Null<compiler.semantic.ProgramFacts>,
+			entryPoint:Null<String>, keptTyped:Null<compiler.types.TypedDeclarations>,
+			facts:Null<compiler.semantic.ProgramFacts>,
 			retained:Null<RetainedFromPrevious>, kept:Null<KeptDeclarations>,
 			entrySpan:Null<SourceSpan>,
 			defaults:Array<SelectedDefault>):MeasuredTypedProgram {
@@ -190,9 +191,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		keptSpecializationMethods.clear();
 		this.retained = retained;
 		typesBodies = selected != null && !Maps.isEmpty(selected);
-		declarationsKept = cachedMetadata != null;
-		previousClasses = cachedMetadata == null && retained != null && selected != null ? [
-			for (cached in retained.program.classes)
+		declarationsKept = keptTyped != null;
+		previousClasses = keptTyped == null && retained != null && selected != null ? [
+			for (cached in retained.declarations.classes)
 				if (cached.specializationOrigin == null) cached.name => cached
 		] : null;
 		session.keptHelpers = retained == null ? null : retained.helpers;
@@ -208,12 +209,12 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		// Only a program refreshed from an earlier build's asks which declarations the selected functions are members of.
 		var refreshing:Map<String, Bool> = [],
 			cachedClassDeclarations:Array<Null<AstClass>> = [],
-			owners:Map<String, Bool> = cachedMetadata != null
+			owners:Map<String, Bool> = keptTyped != null
 				|| semantic.replacedEnums != null ? selectedOwners(selected) : [];
-		if (cachedMetadata != null) {
-			bindCachedNativeLayouts(cachedMetadata.classes);
-			cachedClassDeclarations = cachedDeclarations(semantic.program.classes, cachedMetadata.classes);
-			refreshing = classesToRefresh(cachedClassDeclarations, cachedMetadata.classes, selected, owners);
+		if (keptTyped != null) {
+			bindCachedNativeLayouts(keptTyped.classes);
+			cachedClassDeclarations = cachedDeclarations(semantic.program.classes, keptTyped.classes);
+			refreshing = classesToRefresh(cachedClassDeclarations, keptTyped.classes, selected, owners);
 		}
 		var program = semantic.program;
 		// An enum abstract value may call a class's static, as a constant that is not one does before it is rejected.
@@ -235,9 +236,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		}
 		validateEnums(program.enums, semantic.replacedEnums, owners, kept != null && kept.check);
 		bodyTyper.expressionTyper.prepareNativeTypeAnnotations(program);
-		var typedNatives:Array<TypedNative> = cachedMetadata == null ? [] : cachedMetadata.natives;
+		var typedNatives:Array<TypedNative> = keptTyped == null ? [] : keptTyped.natives;
 		assembler.registerAliasTypes(program.aliases, typedNatives, bodyTyper.lowerType);
-		if (cachedMetadata == null)
+		if (keptTyped == null)
 			for (fn in program.functions) {
 				if (session.externals.exists(fn.name))
 					BodyTyper.fail(DiagnosticCode.DECLARATION_CONFLICT,
@@ -246,7 +247,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				if (fn.isExtern == true)
 					typedNatives.push(externTyper.typeExtern(fn));
 			}
-		if (cachedMetadata == null)
+		if (keptTyped == null)
 			for (classDecl in program.classes) {
 				var defaultLibrary = externTyper.nativeLibrary(classDecl.name, classDecl.metadata),
 					externClass = classDecl.isExtern == true || defaultLibrary != null;
@@ -269,7 +270,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 							defaultLibrary != null));
 					}
 			}
-		if (cachedMetadata == null)
+		if (keptTyped == null)
 			for (abstractDecl in program.abstracts) {
 				var defaultLibrary = abstractDecl.isExtern == true ? externTyper.nativeLibrary(abstractDecl.name,
 					abstractDecl.metadata) : null;
@@ -289,7 +290,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 							resultOverride));
 					}
 			}
-		if (cachedMetadata == null) {
+		if (keptTyped == null) {
 			// A C native binding replaces a function's body, so only an extern function can carry one; on any other function the
 			// body would silently run instead of the native. (`@:hlNative` with a body binds the native, as in Haxe.)
 			for (fn in program.functions)
@@ -325,7 +326,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var noReturnDoneAt = Sys.time() * 1000.0;
 		var allocationAfterNoReturn = AllocationMeter.sample();
 		// Body typing reads native layouts, and an unannotated declaration's body is typed as soon as its type is first needed.
-		if (cachedMetadata == null)
+		if (keptTyped == null)
 			prepareNativeLayouts(program.classes);
 		if (requireMain) {
 			var main:AstFunction;
@@ -351,7 +352,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					'Executable entry point "${entryPoint == null ? main.name : entryPoint}" must take no arguments and return Int or Void',
 					main.span));
 		}
-		var typedEnums:Array<TypedEnum> = cachedMetadata == null ? [for (enumDecl in program.enums)
+		var typedEnums:Array<TypedEnum> = keptTyped == null ? [for (enumDecl in program.enums)
 			{
 				name: enumDecl.name,
 				isRecursive: session.enumRepresentations.isRecursive(enumDecl.name),
@@ -375,10 +376,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					}],
 				span: enumDecl.span
 			}] : [
-				for (declaration in cachedMetadata.enums)
+				for (declaration in keptTyped.enums)
 					if (declaration.specializationOrigin == null) declaration
 			],
-			typedInterfaces:Array<TypedInterface> = cachedMetadata == null
+			typedInterfaces:Array<TypedInterface> = keptTyped == null
 				? [for (interfaceDecl in program.interfaces)
 				{
 					name: interfaceDecl.name,
@@ -401,23 +402,23 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 							],
 							result: erasureType(interfaceDecl, method.result, method.span)
 						}]
-				}] : cachedMetadata.interfaces,
-			typedClasses:Array<TypedClass> = cachedMetadata == null
+				}] : keptTyped.interfaces,
+			typedClasses:Array<TypedClass> = keptTyped == null
 				? typeDeclaredClasses(program.classes, selected) : refreshCachedClasses(cachedClassDeclarations,
-				cachedMetadata.classes, selected, refreshing),
+				keptTyped.classes, selected, refreshing),
 			typedFunctions:Array<TypedFunction> = [];
 		// Unchanged code keeps the generic owners and generated classes it uses, whether or not the declaration metadata of the
 		// previous program is reused. Owners are asked for again and typed from the current declarations, so a program that
 		// gained or changed declarations still has every owner its unchanged callers refer to. With reused metadata the
 		// generated classes are already among the cached ones.
 		if (retained != null) {
-			var carried = takeFromPrevious(retained, cachedMetadata == null);
-			if (cachedMetadata == null)
+			var carried = takeFromPrevious(retained, keptTyped == null);
+			if (keptTyped == null)
 				typedClasses = typedClasses.concat(carried);
 		}
-		if (cachedMetadata != null)
+		if (keptTyped != null)
 			typedClasses = [for (cached in typedClasses) if (cached.specializationOrigin == null) cached];
-		if (cachedMetadata == null)
+		if (keptTyped == null)
 			for (enumDecl in typedEnums)
 				for (caseDecl in enumDecl.cases)
 					for (parameter in caseDecl.params)
@@ -425,7 +426,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 							BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
 								'C types and native records cannot be stored in a Haxe enum',
 								caseDecl.span);
-		if (cachedMetadata == null)
+		if (keptTyped == null)
 			for (interfaceIndex in 0...typedInterfaces.length) {
 				var interfaceDecl = typedInterfaces[interfaceIndex],
 					parsedMethods = [for (method in program.interfaces[interfaceIndex].methods) if (method.isDynamic
@@ -444,7 +445,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 							parsedMethod.span);
 				}
 			}
-		if (cachedMetadata == null)
+		if (keptTyped == null)
 			typedClasses = layoutNativeClasses(typedClasses);
 		else
 			bindCachedNativeLayouts(typedClasses);
@@ -461,7 +462,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			abstractFunctions = typeAbstractFunctions(program.abstracts, selected, abstractUnits);
 			moduleFunctions = typeModuleFunctions(program.functions, selected, functionUnits);
 		}
-		if (cachedMetadata == null)
+		if (keptTyped == null)
 			typedClasses = typeClassBodies(program.classes, typedClasses, selected, classUnits);
 		var classBodiesDoneAt = Sys.time() * 1000.0;
 		var allocationAfterClassBodies = AllocationMeter.sample();
@@ -496,7 +497,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		// generated owner's fields and methods can request further owners, so drain to a fixed point.
 		assembler.registerProgramTypes(typedFunctions, typedClasses, typedInterfaces, typedEnums, typedNatives);
 		var ownerSpecializations:Array<RetainedFromPrevious.OwnerSpecialization> = [],
-			previousAliases = retained == null ? null : retained.program.genericOwnerAliases,
+			previousAliases = retained == null ? null : retained.declarations.genericOwnerAliases,
 			ownerIndex = 0,
 			generatedIndex = 0,
 			pathClassIndex = 0,
@@ -862,7 +863,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		does not collect fields for paths nothing uses any more.
 	**/
 	function takeFromPrevious(retained:RetainedFromPrevious, carryClasses:Bool):Array<TypedClass> {
-		var previous = retained.program,
+		var previous = retained.declarations,
 			carried:Array<TypedClass> = [],
 			keptSpecializations = retained.specializations;
 		session.enumRepresentations.restore(previous.enums, retained.enums);

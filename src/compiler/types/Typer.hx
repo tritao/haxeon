@@ -4,7 +4,6 @@ import compiler.semantic.GenericSpecializationRegistry;
 import compiler.semantic.ProgramFacts;
 import compiler.semantic.SemanticProgram;
 import compiler.types.Type.CompilerType;
-import compiler.types.TypedAst.TypedProgram;
 import compiler.types.typing.BodyTyper;
 import compiler.types.typing.ProgramTyper;
 import compiler.types.typing.ProgramTyper.KeptDeclarations;
@@ -37,8 +36,8 @@ typedef TypingRequest = {
 	/** The C ABI native layouts are computed for. */
 	final ?nativeAbiTarget:String;
 
-	/** The last build's typed program, whose declarations a warm build keeps (`ProgramTyper.declarationsKept`). */
-	final ?cachedMetadata:TypedProgram;
+	/** The last build's typed declarations, which a warm build keeps while none changed (`ProgramTyper.declarationsKept`). */
+	final ?keptTyped:compiler.types.TypedDeclarations;
 
 	/** What whole-program inference says of the functions (which are pure, which never return), read instead of inferred. */
 	final ?facts:ProgramFacts;
@@ -75,6 +74,6 @@ class Typer {
 		return new ProgramTyper(new BodyTyper(request.externals, request.specializations, request.nativeAbiTarget),
 			request.reverseTypingOrder == true, request.nullSafety,
 			request.lambdaTrailingValues == true).typeProgramMeasured(semantic, request.selected,
-			request.requireMain != false, request.entryPoint, request.cachedMetadata, request.facts, request.retained,
+			request.requireMain != false, request.entryPoint, request.keptTyped, request.facts, request.retained,
 			request.kept, request.entrySpan, request.defaults, request.keepCheckedBodies == true);
 }
