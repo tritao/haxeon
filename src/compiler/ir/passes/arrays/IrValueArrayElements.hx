@@ -76,105 +76,123 @@ class IrValueArrayElements {
 		return "$value-array:native-splice:" + haxe.crypto.Base64.encode(IrTypeCodec.encode(element));
 
 	public function functions():Array<IrFunction> {
-		var arrayType:IrType = Array(element),
-			get = new IrBuilder(),
-			array = get.argument("array", arrayType),
-			index = get.argument("index", I32);
-		get.call(helpers.checker([], false), [array, index], Void);
-		get.returnValue(bridge.readValue(get, array, index, storage, []));
-		var set = new IrBuilder(),
-			target = set.argument("array", arrayType),
-			position = set.argument("index", I32),
-			value = set.argument("value", storage);
-		set.call("__value_array_check_index", [target, position], Void);
-		bridge.writeValue(set, target, position, value, storage, []);
-		set.call("__value_array_mark", [target, position], Void);
-		set.returnValue(set.constVoid());
-		var push = new IrBuilder(),
-			pushArray = push.argument("array", arrayType),
-			pushValue = push.argument("value", storage),
-			length = push.freshValue("$array-length", I32);
-		push.setArraySize(length, pushArray, "value-array-push");
-		// A set stays inside the array (ADR 0031): a push is an insert at the end.
-		var appended = push.call("__value_array_insert_empty", [pushArray, length], I32);
-		push.call(setName(), [pushArray, appended, pushValue], Void);
-		push.returnValue(push.add(length, push.constInt(1)));
-		var insert = new IrBuilder(),
-			insertArray = insert.argument("array", arrayType),
-			insertPosition = insert.argument("position", I32),
-			insertValue = insert.argument("value", storage);
-		var inserted = insert.call("__value_array_insert_empty", [insertArray, insertPosition], I32);
-		insert.call(setName(), [insertArray, inserted, insertValue], Void);
-		insert.returnValue(insert.constVoid());
-		var unshift = new IrBuilder(),
-			unshiftArray = unshift.argument("array", arrayType),
-			unshiftValue = unshift.argument("value", storage),
-			unshiftLength = unshift.freshValue("$array-length", I32);
-		unshift.call(insertName(), [unshiftArray, unshift.constInt(0), unshiftValue], Void);
-		unshift.setArraySize(unshiftLength, unshiftArray, "value-array-unshift");
-		unshift.returnValue(unshiftLength);
-		var pop = new IrBuilder(),
-			popArray = pop.argument("array", arrayType),
-			popLength = pop.freshValue("$array-length", I32);
-		pop.setArraySize(popLength, popArray, "value-array-pop");
-		switch storage {
-			case EnumTag(_):
-				var absent = pop.createBlock(), present = pop.createBlock();
-				pop.branch(pop.equal(popLength, pop.constInt(0)), absent, present);
-				pop.select(absent);
-				pop.returnValue(pop.constNull(storage));
-				pop.select(present);
-			default:
-		}
-		var popIndex = pop.sub(popLength, pop.constInt(1)),
-			popValue = pop.call(getName(), [popArray, popIndex], storage);
-		pop.call("__value_array_remove_at", [popArray, popIndex], Void);
-		pop.returnValue(popValue);
-		var shift = new IrBuilder(),
-			shiftArray = shift.argument("array", arrayType),
-			shiftIndex = shift.constInt(0),
-			shiftValue:IrValue;
-		switch storage {
-			case EnumTag(_):
-				var length = shift.freshValue("$array-length", I32),
-					absent = shift.createBlock(),
-					present = shift.createBlock();
-				shift.setArraySize(length, shiftArray, "value-array-shift");
-				shift.branch(shift.equal(length, shift.constInt(0)), absent, present);
-				shift.select(absent);
-				shift.returnValue(shift.constNull(storage));
-				shift.select(present);
-			default:
-		}
-		shiftValue = shift.call(getName(), [shiftArray, shiftIndex], storage);
-		shift.call("__value_array_remove_at", [shiftArray, shiftIndex], Void);
-		shift.returnValue(shiftValue);
-		var result = [
-			get.finish(getName(), storage, Provider(TypeKey.of(element),
-				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, getName()))),
-			set.finish(setName(), Void, Provider(TypeKey.of(element),
-				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, setName()))),
-			push.finish(pushName(), I32, Provider(TypeKey.of(element),
-				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, pushName()))),
-			insert.finish(insertName(), Void, Provider(TypeKey.of(element),
-				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, insertName()))),
-			unshift.finish(unshiftName(), I32, Provider(TypeKey.of(element),
-				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, unshiftName()))),
-			pop.finish(popName(), storage, Provider(TypeKey.of(element),
-				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, popName()))),
-			shift.finish(shiftName(), storage, Provider(TypeKey.of(element),
-				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, shiftName())))
-		];
-		if (iteratorUsed) {
-			var next = new IrBuilder(),
-				iterator = next.argument("iterator", Iterator(element)),
-				iteratorArray = next.call(iteratorArrayName(), [iterator], arrayType),
-				iteratorIndex = next.call(iteratorAdvanceName(), [iterator], I32);
-			next.call(helpers.checker([], false), [iteratorArray, iteratorIndex], Void);
-			next.returnValue(bridge.readValue(next, iteratorArray, iteratorIndex, storage, []));
-			result.push(next.finish(iteratorNextName(), storage, Provider(TypeKey.of(element),
-				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, iteratorNextName()))));
-		}
+		var result:Array<IrFunction> = [];
+		emit((name, build) -> result.push(build()));
 		return result;
+	}
+
+	public function emit(add:(name:String, build:() -> IrFunction) -> Void):Void {
+		var arrayType:IrType = Array(element);
+		add(getName(), () -> {
+			var get = new IrBuilder(),
+				array = get.argument("array", arrayType),
+				index = get.argument("index", I32);
+			get.call(helpers.checker([], false), [array, index], Void);
+			get.returnValue(bridge.readValue(get, array, index, storage, []));
+			get.finish(getName(), storage, Provider(TypeKey.of(element),
+				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, getName())));
+		});
+		add(setName(), () -> {
+			var set = new IrBuilder(),
+				target = set.argument("array", arrayType),
+				position = set.argument("index", I32),
+				value = set.argument("value", storage);
+			set.call("__value_array_check_index", [target, position], Void);
+			bridge.writeValue(set, target, position, value, storage, []);
+			set.call("__value_array_mark", [target, position], Void);
+			set.returnValue(set.constVoid());
+			set.finish(setName(), Void, Provider(TypeKey.of(element),
+				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, setName())));
+		});
+		add(pushName(), () -> {
+			var push = new IrBuilder(),
+				pushArray = push.argument("array", arrayType),
+				pushValue = push.argument("value", storage),
+				length = push.freshValue("$array-length", I32);
+			push.setArraySize(length, pushArray, "value-array-push");
+			// A set stays inside the array (ADR 0031): a push is an insert at the end.
+			var appended = push.call("__value_array_insert_empty", [pushArray, length], I32);
+			push.call(setName(), [pushArray, appended, pushValue], Void);
+			push.returnValue(push.add(length, push.constInt(1)));
+			push.finish(pushName(), I32, Provider(TypeKey.of(element),
+				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, pushName())));
+		});
+		add(insertName(), () -> {
+			var insert = new IrBuilder(),
+				insertArray = insert.argument("array", arrayType),
+				insertPosition = insert.argument("position", I32),
+				insertValue = insert.argument("value", storage);
+			var inserted = insert.call("__value_array_insert_empty", [insertArray, insertPosition], I32);
+			insert.call(setName(), [insertArray, inserted, insertValue], Void);
+			insert.returnValue(insert.constVoid());
+			insert.finish(insertName(), Void, Provider(TypeKey.of(element),
+				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, insertName())));
+		});
+		add(unshiftName(), () -> {
+			var unshift = new IrBuilder(),
+				unshiftArray = unshift.argument("array", arrayType),
+				unshiftValue = unshift.argument("value", storage),
+				unshiftLength = unshift.freshValue("$array-length", I32);
+			unshift.call(insertName(), [unshiftArray, unshift.constInt(0), unshiftValue], Void);
+			unshift.setArraySize(unshiftLength, unshiftArray, "value-array-unshift");
+			unshift.returnValue(unshiftLength);
+			unshift.finish(unshiftName(), I32, Provider(TypeKey.of(element),
+				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, unshiftName())));
+		});
+		add(popName(), () -> {
+			var pop = new IrBuilder(),
+				popArray = pop.argument("array", arrayType),
+				popLength = pop.freshValue("$array-length", I32);
+			pop.setArraySize(popLength, popArray, "value-array-pop");
+			switch storage {
+				case EnumTag(_):
+					var absent = pop.createBlock(), present = pop.createBlock();
+					pop.branch(pop.equal(popLength, pop.constInt(0)), absent, present);
+					pop.select(absent);
+					pop.returnValue(pop.constNull(storage));
+					pop.select(present);
+				default:
+			}
+			var popIndex = pop.sub(popLength, pop.constInt(1)),
+				popValue = pop.call(getName(), [popArray, popIndex], storage);
+			pop.call("__value_array_remove_at", [popArray, popIndex], Void);
+			pop.returnValue(popValue);
+			pop.finish(popName(), storage, Provider(TypeKey.of(element),
+				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, popName())));
+		});
+		add(shiftName(), () -> {
+			var shift = new IrBuilder(),
+				shiftArray = shift.argument("array", arrayType),
+				shiftIndex = shift.constInt(0),
+				shiftValue:IrValue;
+			switch storage {
+				case EnumTag(_):
+					var length = shift.freshValue("$array-length", I32),
+						absent = shift.createBlock(),
+						present = shift.createBlock();
+					shift.setArraySize(length, shiftArray, "value-array-shift");
+					shift.branch(shift.equal(length, shift.constInt(0)), absent, present);
+					shift.select(absent);
+					shift.returnValue(shift.constNull(storage));
+					shift.select(present);
+				default:
+			}
+			shiftValue = shift.call(getName(), [shiftArray, shiftIndex], storage);
+			shift.call("__value_array_remove_at", [shiftArray, shiftIndex], Void);
+			shift.returnValue(shiftValue);
+			shift.finish(shiftName(), storage, Provider(TypeKey.of(element),
+				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, shiftName())));
+		});
+		if (iteratorUsed)
+			add(iteratorNextName(), () -> {
+				var next = new IrBuilder(),
+					iterator = next.argument("iterator", Iterator(element)),
+					iteratorArray = next.call(iteratorArrayName(), [iterator], arrayType),
+					iteratorIndex = next.call(iteratorAdvanceName(), [iterator], I32);
+				next.call(helpers.checker([], false), [iteratorArray, iteratorIndex], Void);
+				next.returnValue(bridge.readValue(next, iteratorArray, iteratorIndex, storage, []));
+				next.finish(iteratorNextName(), storage, Provider(TypeKey.of(element),
+					ProviderOperations.detailed(ProviderOperation.ValueArrayElement, iteratorNextName())));
+			});
 	}
 }

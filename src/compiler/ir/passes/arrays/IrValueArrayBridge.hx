@@ -63,85 +63,88 @@ class IrValueArrayBridge {
 		return name + ":accepts";
 
 	public function functions():Array<IrFunction> {
-		var arrayType:IrType = Array(element),
-			read = new IrBuilder(),
-			readArray = read.argument("array", arrayType),
-			readIndex = read.argument("index", I32);
-		if (!dynamicForm) {
-			// A struct holding an inline enum's packet has no Dynamic form, and the runtime calls these only for an
-			// array seen as Dynamic. Eligibility keeps every enum Dynamic can reach through an array boxed, so an
-			// array whose element holds a packet is never seen that way.
-			read.unreachable();
-			var write = new IrBuilder();
-			write.argument("array", arrayType);
-			write.argument("index", I32);
-			write.argument("value", Dyn);
-			write.argument("insert", Bool);
-			write.unreachable();
-			return [
-				provider(readName(), read, Dyn),
-				provider(writeName(), write, Void),
-				provider(acceptsName(), acceptsFunction(), Bool)
-			];
-		}
-		var loaded = readValue(read, readArray, readIndex, storage, []);
-		read.returnValue(switch valueType(element) {
-			case EnumTag(name): read.intrinsic(EnumTagBox(EnumTag(name)), [loaded], Dyn);
-			case Enum(name): read.intrinsic(InlineEnumBox(Enum(name)), [loaded], Dyn);
-			default: read.toDyn(loaded);
+		var result:Array<IrFunction> = [];
+		emit((name, build) -> result.push(build()));
+		return result;
+	}
+
+	public function emit(add:(name:String, build:() -> IrFunction) -> Void):Void {
+		var arrayType:IrType = Array(element);
+		add(readName(), () -> {
+			var read = new IrBuilder(),
+				readArray = read.argument("array", arrayType),
+				readIndex = read.argument("index", I32);
+			if (!dynamicForm) {
+				// A struct holding an inline enum's packet has no Dynamic form, and the runtime calls these only for an
+				// array seen as Dynamic. Eligibility keeps every enum Dynamic can reach through an array boxed, so an
+				// array whose element holds a packet is never seen that way.
+				read.unreachable();
+				return provider(readName(), read, Dyn);
+			}
+			var loaded = readValue(read, readArray, readIndex, storage, []);
+			read.returnValue(switch valueType(element) {
+				case EnumTag(name): read.intrinsic(EnumTagBox(EnumTag(name)), [loaded], Dyn);
+				case Enum(name): read.intrinsic(InlineEnumBox(Enum(name)), [loaded], Dyn);
+				default: read.toDyn(loaded);
+			});
+			provider(readName(), read, Dyn);
 		});
-		var write = new IrBuilder(),
-			writeArray = write.argument("array", arrayType),
-			writeIndex = write.argument("index", I32),
-			input = write.argument("value", Dyn),
-			inserting = write.argument("insert", Bool);
-		var converted = switch valueType(element) {
-			case EnumTag(name): write.intrinsic(EnumTagUnbox(EnumTag(name)), [input], storage);
-			case Enum(name): write.intrinsic(InlineEnumUnbox(Enum(name)), [input], storage);
-			default: write.safeCast(input, element);
-		};
-		var leaves = snapshot(write, converted, storage, []),
-			references = write.constBool(false);
-		for (leaf in leaves)
-			if (helpers.subtree([])[leaf.slot].slot.isReference) {
-				// Unpacking a carrier is a pointer move, not a Dynamic conversion. Only inspect nullness here.
-				var reference = IrValueLaneReference.isCarrier(leaf.value.type)
-					? write.call(IrValueLaneReference.UNPACK, [leaf.value], Dyn) : leaf.value;
-				var empty = write.createBlock(),
-					present = write.createBlock(),
-					join = write.createBlock();
-				write.branch(write.equal(reference, write.constNull(reference.type)), empty, present);
-				write.select(empty);
-				var no = write.currentBlock().id;
-				write.jump(join);
-				write.select(present);
-				var yesValue = write.constBool(true),
-					yes = write.currentBlock().id;
-				write.jump(join);
-				write.select(join);
-				references = write.phi(Bool, [{block: no, value: references}, {block: yes, value: yesValue}]);
+		add(writeName(), () -> {
+			var write = new IrBuilder(),
+				writeArray = write.argument("array", arrayType),
+				writeIndex = write.argument("index", I32),
+				input = write.argument("value", Dyn),
+				inserting = write.argument("insert", Bool);
+			if (!dynamicForm) {
+				write.unreachable();
+				return provider(writeName(), write, Void);
 			}
-		var position = write.call("__value_array_prepare_write", [writeArray, writeIndex, inserting, references], I32);
-		for (leaf in leaves) {
-			var active = leaf.active;
-			if (active == null)
-				write.call(helpers.setter(leaf.slot), [writeArray, position, leaf.value], Void);
-			else {
-				var live = write.createBlock(), next = write.createBlock();
-				write.branch(active, live, next);
-				write.select(live);
-				write.call(helpers.setter(leaf.slot), [writeArray, position, leaf.value], Void);
-				write.jump(next);
-				write.select(next);
+			var converted = switch valueType(element) {
+				case EnumTag(name): write.intrinsic(EnumTagUnbox(EnumTag(name)), [input], storage);
+				case Enum(name): write.intrinsic(InlineEnumUnbox(Enum(name)), [input], storage);
+				default: write.safeCast(input, element);
+			};
+			var leaves = snapshot(write, converted, storage, []),
+				references = write.constBool(false);
+			for (leaf in leaves)
+				if (helpers.subtree([])[leaf.slot].slot.isReference) {
+					// Unpacking a carrier is a pointer move, not a Dynamic conversion. Only inspect nullness here.
+					var reference = IrValueLaneReference.isCarrier(leaf.value.type)
+						? write.call(IrValueLaneReference.UNPACK, [leaf.value], Dyn) : leaf.value;
+					var empty = write.createBlock(),
+						present = write.createBlock(),
+						join = write.createBlock();
+					write.branch(write.equal(reference, write.constNull(reference.type)), empty, present);
+					write.select(empty);
+					var no = write.currentBlock().id;
+					write.jump(join);
+					write.select(present);
+					var yesValue = write.constBool(true),
+						yes = write.currentBlock().id;
+					write.jump(join);
+					write.select(join);
+					references = write.phi(Bool, [{block: no, value: references}, {block: yes, value: yesValue}]);
+				}
+			var position = write.call("__value_array_prepare_write", [writeArray, writeIndex, inserting, references],
+				I32);
+			for (leaf in leaves) {
+				var active = leaf.active;
+				if (active == null)
+					write.call(helpers.setter(leaf.slot), [writeArray, position, leaf.value], Void);
+				else {
+					var live = write.createBlock(), next = write.createBlock();
+					write.branch(active, live, next);
+					write.select(live);
+					write.call(helpers.setter(leaf.slot), [writeArray, position, leaf.value], Void);
+					write.jump(next);
+					write.select(next);
+				}
 			}
-		}
-		write.call("__value_array_mark", [writeArray, position], Void);
-		write.returnValue(write.constVoid());
-		return [
-			provider(readName(), read, Dyn),
-			provider(writeName(), write, Void),
-			provider(acceptsName(), acceptsFunction(), Bool)
-		];
+			write.call("__value_array_mark", [writeArray, position], Void);
+			write.returnValue(write.constVoid());
+			provider(writeName(), write, Void);
+		});
+		add(acceptsName(), () -> provider(acceptsName(), acceptsFunction(), Bool));
 	}
 
 	function provider(name:String, builder:IrBuilder, result:IrType):IrFunction

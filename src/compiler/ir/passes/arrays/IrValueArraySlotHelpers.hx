@@ -85,6 +85,9 @@ class IrValueArraySlotHelpers {
 
 	/** Store an optional scalar from already-evaluated presence and payload components. */
 	public function optionalSetter(path:Array<String>, type:IrType):String {
+		var observe = observer;
+		if (observe != null)
+			observe.optionalSetter(path, type);
 		var presence = slot(path, true), payload = slot(path, false, true);
 		if (!Type.enumEq(shape.slots[presence].type, Bool) || !Type.enumEq(shape.slots[payload].type, type))
 			throw new InternalError('Wrong optional scalar lane type for ${path.join(".")}');
@@ -99,6 +102,9 @@ class IrValueArraySlotHelpers {
 
 	/** Unwrap a saved optional scalar without rereading its array place after intervening calls. */
 	public function requireScalar(type:IrType):String {
+		var observe = observer;
+		if (observe != null)
+			observe.requireScalar(type);
 		switch type {
 			case I32, I64, F32, F64, Bool:
 			default: throw new InternalError('Invalid optional scalar payload $type');
@@ -171,97 +177,119 @@ class IrValueArraySlotHelpers {
 
 	/** Generate one typed read and write function per lane leaf. Neither function allocates a value box. */
 	public function functions():Array<IrFunction> {
-		built = true;
 		var result:Array<IrFunction> = [];
+		emit((name, build) -> result.push(build()));
+		return result;
+	}
+
+	/** Registers each lane helper by name with its lazy builder, declaring all native operations they need. */
+	public function emit(add:(name:String, build:() -> IrFunction) -> Void):Void {
+		built = true;
 		for (index in 0...shape.slots.length) {
 			var slot = shape.slots[index];
-			var read = new IrBuilder(),
-				readArray = read.argument("array", Array(element)),
-				readIndex = read.argument("index", I32);
-			read.returnValue(access.read(read, readArray, readIndex, slot));
-			result.push(read.finish(getter(index), slot.type, ValueArraySlot(namespace,
-				element, Read(index, slot.path.copy(), IrValueLaneReference.isCarrier(slot.type)))));
-			var write = new IrBuilder(),
-				writeArray = write.argument("array", Array(element)),
-				writeIndex = write.argument("index", I32),
-				value = write.argument("value", slot.type);
-			if (slot.isPresence) {
-				var present = write.createBlock(), absent = write.createBlock(), done = write.createBlock();
-				write.branch(value, present, absent);
-				write.select(present);
-				access.write(write, writeArray, writeIndex, slot, value);
-				write.jump(done);
-				write.select(absent);
-				for (other in 0...shape.slots.length) if (other != index
-					&& isPrefix(slot.path, shape.slots[other].path, true))
-					access.clear(write, writeArray, writeIndex, shape.slots[other]);
-				access.write(write, writeArray, writeIndex, slot, value);
-				write.jump(done);
-				write.select(done);
-			} else
-				access.write(write, writeArray, writeIndex, slot, value);
-			write.returnValue(write.constVoid());
-			result.push(write.finish(setter(index), Void, ValueArraySlot(namespace,
-				element, Write(index, slot.path.copy(), IrValueLaneReference.isCarrier(slot.type)))));
+			access.declareRead(slot);
+			access.declareWrite(slot);
+			if (slot.isPresence)
+				for (other in 0...shape.slots.length)
+					if (other != index && isPrefix(slot.path, shape.slots[other].path, true))
+						access.declareClear(shape.slots[other]);
+			add(getter(index), () -> {
+				var read = new IrBuilder(),
+					readArray = read.argument("array", Array(element)),
+					readIndex = read.argument("index", I32);
+				read.returnValue(access.read(read, readArray, readIndex, slot));
+				read.finish(getter(index), slot.type, ValueArraySlot(namespace, element,
+					Read(index, slot.path.copy(), IrValueLaneReference.isCarrier(slot.type))));
+			});
+			add(setter(index), () -> {
+				var write = new IrBuilder(),
+					writeArray = write.argument("array", Array(element)),
+					writeIndex = write.argument("index", I32),
+					value = write.argument("value", slot.type);
+				if (slot.isPresence) {
+					var present = write.createBlock(), absent = write.createBlock(), done = write.createBlock();
+					write.branch(value, present, absent);
+					write.select(present);
+					access.write(write, writeArray, writeIndex, slot, value);
+					write.jump(done);
+					write.select(absent);
+					for (other in 0...shape.slots.length)
+						if (other != index && isPrefix(slot.path, shape.slots[other].path, true))
+							access.clear(write, writeArray, writeIndex, shape.slots[other]);
+					access.write(write, writeArray, writeIndex, slot, value);
+					write.jump(done);
+					write.select(done);
+				} else
+					access.write(write, writeArray, writeIndex, slot, value);
+				write.returnValue(write.constVoid());
+				write.finish(setter(index), Void, ValueArraySlot(namespace, element,
+					Write(index, slot.path.copy(), IrValueLaneReference.isCarrier(slot.type))));
+			});
 		}
 		for (requestIndex in 0...checks.length) {
-			var request = checks[requestIndex],
-				builder = new IrBuilder(),
-				array = builder.argument("array", Array(element)),
-				index = builder.argument("index", I32);
-			builder.call("__value_array_validate", [array, index], Void);
-			for (slot in shape.slots) if (slot.isPresence && isPrefix(slot.path, request.path, request.includeSelf)) {
-				var present = access.read(builder, array, index, slot),
+			var request = checks[requestIndex];
+			add(request.name, () -> {
+				var builder = new IrBuilder(),
+					array = builder.argument("array", Array(element)),
+					index = builder.argument("index", I32);
+				builder.call("__value_array_validate", [array, index], Void);
+				for (slot in shape.slots)
+					if (slot.isPresence && isPrefix(slot.path, request.path, request.includeSelf)) {
+						var present = access.read(builder, array, index, slot),
+							yes = builder.createBlock(),
+							no = builder.createBlock();
+						builder.branch(present, yes, no);
+						builder.select(no);
+						builder.throwValue(builder.toDyn(builder.constString("Null access")));
+						builder.select(yes);
+					}
+				builder.returnValue(builder.constVoid());
+				builder.finish(request.name, Void,
+					ValueArraySlot(namespace, element, Check(request.path.copy(), request.includeSelf)));
+			});
+		}
+		for (requestIndex in 0...optionalWrites.length) {
+			var request = optionalWrites[requestIndex];
+			add(request.name, () -> {
+				var builder = new IrBuilder(),
+					array = builder.argument("array", Array(element)),
+					index = builder.argument("index", I32),
+					present = builder.argument("present", Bool),
+					payload = builder.argument("payload", request.type),
+					yes = builder.createBlock(),
+					no = builder.createBlock(),
+					done = builder.createBlock();
+				builder.branch(present, yes, no);
+				builder.select(yes);
+				builder.call(setter(slot(request.path, false, true)), [array, index, payload], Void);
+				builder.call(setter(slot(request.path, true)), [array, index, builder.constBool(true)], Void);
+				builder.jump(done);
+				builder.select(no);
+				builder.call(setter(slot(request.path, true)), [array, index, builder.constBool(false)], Void);
+				builder.jump(done);
+				builder.select(done);
+				builder.returnValue(builder.constVoid());
+				builder.finish(request.name, Void,
+					ValueArraySlot(namespace, element, OptionalWrite(request.path.copy(), request.type)));
+			});
+		}
+		for (requestIndex in 0...scalarChecks.length) {
+			var request = scalarChecks[requestIndex];
+			add(request.name, () -> {
+				var type = request.type,
+					builder = new IrBuilder(),
+					present = builder.argument("present", Bool),
+					payload = builder.argument("payload", type),
 					yes = builder.createBlock(),
 					no = builder.createBlock();
 				builder.branch(present, yes, no);
+				builder.select(yes);
+				builder.returnValue(payload);
 				builder.select(no);
 				builder.throwValue(builder.toDyn(builder.constString("Null access")));
-				builder.select(yes);
-			}
-			builder.returnValue(builder.constVoid());
-			result.push(builder.finish(request.name, Void,
-				ValueArraySlot(namespace, element, Check(request.path.copy(), request.includeSelf))));
+				builder.finish(request.name, type, ValueArraySlot(namespace, element, RequireScalar(type)));
+			});
 		}
-		for (requestIndex in 0...optionalWrites.length) {
-			var request = optionalWrites[requestIndex],
-				builder = new IrBuilder(),
-				array = builder.argument("array", Array(element)),
-				index = builder.argument("index", I32),
-				present = builder.argument("present", Bool),
-				payload = builder.argument("payload", request.type),
-				yes = builder.createBlock(),
-				no = builder.createBlock(),
-				done = builder.createBlock();
-			builder.branch(present, yes, no);
-			builder.select(yes);
-			builder.call(setter(slot(request.path, false, true)), [array, index, payload], Void);
-			builder.call(setter(slot(request.path, true)), [array, index, builder.constBool(true)], Void);
-			builder.jump(done);
-			builder.select(no);
-			builder.call(setter(slot(request.path, true)), [array, index, builder.constBool(false)], Void);
-			builder.jump(done);
-			builder.select(done);
-			builder.returnValue(builder.constVoid());
-			result.push(builder.finish(request.name, Void,
-				ValueArraySlot(namespace, element, OptionalWrite(request.path.copy(), request.type))));
-		}
-		for (requestIndex in 0...scalarChecks.length) {
-			var request = scalarChecks[requestIndex],
-				type = request.type,
-				builder = new IrBuilder(),
-				present = builder.argument("present", Bool),
-				payload = builder.argument("payload", type),
-				yes = builder.createBlock(),
-				no = builder.createBlock();
-			builder.branch(present, yes, no);
-			builder.select(yes);
-			builder.returnValue(payload);
-			builder.select(no);
-			builder.throwValue(builder.toDyn(builder.constString("Null access")));
-			result.push(builder.finish(request.name, type, ValueArraySlot(namespace, element, RequireScalar(type))));
-		}
-		return result;
 	}
 
 	/** Call after `functions()`, which collects precisely the native operations those functions use. */

@@ -49,25 +49,33 @@ class IrValueArrayFactory {
 
 	/** Generate these before requesting the slot helpers, which collect the access primitives they use. */
 	public function functions():Array<IrFunction> {
-		var arrayType:IrType = Array(element),
-			builder = new IrBuilder(),
-			length = builder.argument("length", I32);
-		var args = layoutArguments(builder),
-			array = builder.call(allocNative(), [length].concat(args), arrayType);
-		builder.call(setBridgeNative(), [array].concat(closures(builder)), Void);
-		builder.returnValue(array);
-		var allocate = builder.finish(allocateName(), arrayType, Provider(TypeKey.of(element),
-			ProviderOperations.detailed(ProviderOperation.ValueArrayAccess, allocateName())));
-		var retype = new IrBuilder(),
-			input = retype.argument("array", Array(Dyn));
-		var retyped = retype.call(retypeNative(), [input].concat(layoutArguments(retype)).concat(closures(retype)),
-			arrayType);
-		retype.returnValue(retyped);
-		return [
-			allocate,
+		var result:Array<IrFunction> = [];
+		emit((name, build) -> result.push(build()));
+		return result;
+	}
+
+	public function emit(add:(name:String, build:() -> IrFunction) -> Void):Void {
+		var arrayType:IrType = Array(element);
+		add(allocateName(), () -> {
+			var builder = new IrBuilder(),
+				length = builder.argument("length", I32),
+				args = layoutArguments(builder),
+				array = builder.call(allocNative(), [length].concat(args), arrayType);
+			builder.call(setBridgeNative(), [array].concat(closures(builder)), Void);
+			builder.returnValue(array);
+			builder.finish(allocateName(), arrayType, Provider(TypeKey.of(element),
+				ProviderOperations.detailed(ProviderOperation.ValueArrayAccess, allocateName())));
+		});
+		add(retypeName(), () -> {
+			var retype = new IrBuilder(),
+				input = retype.argument("array", Array(Dyn)),
+				retyped = retype.call(retypeNative(), [input].concat(layoutArguments(retype)).concat(closures(retype)),
+					arrayType);
+			retype.returnValue(retyped);
 			retype.finish(retypeName(), arrayType, Provider(TypeKey.of(element),
-				ProviderOperations.detailed(ProviderOperation.ValueArrayAccess, retypeName())))
-		].concat(bridge.functions());
+				ProviderOperations.detailed(ProviderOperation.ValueArrayAccess, retypeName())));
+		});
+		bridge.emit(add);
 	}
 
 	public function natives():Array<IrNative> {

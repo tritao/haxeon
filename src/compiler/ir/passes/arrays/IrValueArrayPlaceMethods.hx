@@ -18,6 +18,7 @@ import compiler.ir.model.IrValueId;
 import compiler.ir.model.TypeKey;
 import compiler.ir.passes.arrays.IrValueArrayProgramRewrite.IrValueArrayRequests;
 import compiler.ir.pipeline.IrFunctionIndex;
+import compiler.ir.pipeline.IrFunctionIndex.IrFunctionColumn;
 import compiler.ir.verify.IrVerifier;
 
 typedef IrValueArrayMethodRequest = {
@@ -82,9 +83,6 @@ class IrValueArrayPlaceMethods {
 	public function method(receiverType:IrType, method:String, path:Array<String>):String {
 		if (finished)
 			throw new InternalError("Array place methods have already been generated");
-		var observe = observer;
-		if (observe != null)
-			observe.method(receiverType, method, path);
 		return request(receiverType, method, path);
 	}
 
@@ -125,50 +123,70 @@ class IrValueArrayPlaceMethods {
 	}
 
 	/** The methods and accessors asked for, the methods specialized from `functions`, which are indexed only when one was. */
-	public function generate(functions:Array<IrFunction>):Array<IrFunction> {
+	public function generate(functions:Array<IrFunction>, ?column:IrFunctionColumn):Array<IrFunction> {
+		var result:Array<IrFunction> = [];
+		emit(functions, (name, origin, build) -> result.push(build()), column);
+		return result;
+	}
+
+	/** Registers each requested place method and accessor with its origin version (or null) and lazy builder. */
+	public function emit(functions:Array<IrFunction>,
+			add:(name:String, origin:Null<Int>, build:() -> IrFunction) -> Void, ?column:IrFunctionColumn):Void {
 		if (finished)
 			throw new InternalError("Array place methods have already been generated");
-		var result:Array<IrFunction> = [], index = 0, originals = new IrFunctionIndex("value-array-rewrite", functions);
-		while (index < requests.length) {
-			var entry = requests[index++],
-				originalName = resolveMethod(entry.receiverType, entry.method, originals),
-				original = originals.get(originalName);
-			if (original == null)
-				throw new InternalError('Missing array place method "$originalName"');
-			originVersions.set(entry.name, original.version);
-			result.push(specialize(Provider(TypeKey.of(element),
-				ProviderOperations.detailed(ProviderOperation.ValueArrayMethod, entry.name)), entry.name,
-				original, entry.path));
+		if (requests.length > 0) {
+			var index = 0, originals = new IrFunctionIndex("value-array-rewrite", functions, column);
+			while (index < requests.length) {
+				var entry = requests[index++],
+					originalName = resolveMethod(entry.receiverType, entry.method, originals),
+					original = originals.get(originalName);
+				if (original == null)
+					throw new InternalError('Missing array place method "$originalName"');
+				var source:IrFunction = original;
+				originVersions.set(entry.name, source.version);
+				add(entry.name, source.version, () -> specialize(Provider(TypeKey.of(element),
+					ProviderOperations.detailed(ProviderOperation.ValueArrayMethod, entry.name)), entry.name, source,
+					entry.path));
+			}
 		}
 		var writes = [for (request in valueWrites) request];
 		writes.sort(byName);
-		var bridge = new IrValueArrayBridge(element, element, objects, helpers);
 		var reads = [for (request in scalarReads) request];
 		reads.sort(byName);
-		for (request in reads) {
-			var name = request.name,
-				builder = new IrBuilder(),
-				array = builder.argument("array", Array(element)),
-				position = builder.argument("index", I32);
-			builder.call(helpers.checker(request.path, false), [array, position], Void);
-			builder.returnValue(bridge.readValue(builder, array, position, request.type, request.path));
-			result.push(builder.finish(name, request.type,
-				Provider(TypeKey.of(element), ProviderOperations.detailed(ProviderOperation.ValueArrayElement, name))));
+		var bridge:Null<IrValueArrayBridge> = null;
+		function bridgeFor():IrValueArrayBridge {
+			var known = bridge;
+			if (known == null)
+				bridge = known = new IrValueArrayBridge(element, element, objects, helpers);
+			return known;
 		}
-		for (request in writes) {
-			var name = request.name,
-				builder = new IrBuilder(),
-				array = builder.argument("array", Array(element)),
-				position = builder.argument("index", I32),
-				value = builder.argument("value", request.type);
-			builder.call(helpers.checker(request.path, false), [array, position], Void);
-			bridge.writeValue(builder, array, position, value, request.type, request.path);
-			builder.returnValue(builder.constVoid());
-			result.push(builder.finish(name, Void,
-				Provider(TypeKey.of(element), ProviderOperations.detailed(ProviderOperation.ValueArrayElement, name))));
-		}
+		for (request in reads)
+			add(request.name, null, () -> {
+				var name = request.name,
+					builder = new IrBuilder(),
+					array = builder.argument("array", Array(element)),
+					position = builder.argument("index", I32);
+				builder.call(helpers.checker(request.path, false), [array, position], Void);
+				builder.returnValue(bridgeFor().readValue(builder, array, position, request.type, request.path));
+				builder.finish(name, request.type,
+					Provider(TypeKey.of(element),
+					ProviderOperations.detailed(ProviderOperation.ValueArrayElement, name)));
+			});
+		for (request in writes)
+			add(request.name, null, () -> {
+				var name = request.name,
+					builder = new IrBuilder(),
+					array = builder.argument("array", Array(element)),
+					position = builder.argument("index", I32),
+					value = builder.argument("value", request.type);
+				builder.call(helpers.checker(request.path, false), [array, position], Void);
+				bridgeFor().writeValue(builder, array, position, value, request.type, request.path);
+				builder.returnValue(builder.constVoid());
+				builder.finish(name, Void,
+					Provider(TypeKey.of(element),
+					ProviderOperations.detailed(ProviderOperation.ValueArrayElement, name)));
+			});
 		finished = true;
-		return result;
 	}
 
 	static function byName(a:ArrayPlaceAccessor, b:ArrayPlaceAccessor):Int
@@ -710,6 +728,9 @@ class IrValueArrayPlaceMethods {
 	}
 
 	function request(receiverType:IrType, method:String, path:Array<String>):String {
+		var observe = observer;
+		if (observe != null)
+			observe.method(receiverType, method, path);
 		var encoded = haxe.crypto.Base64.encode(haxe.io.Bytes.ofString(haxe.Json.stringify([method, path]))),
 			name = PREFIX + haxe.crypto.Base64.encode(IrTypeCodec.encode(element)) + ":" + encoded;
 		if (!requested.exists(name)) {
@@ -724,7 +745,7 @@ class IrValueArrayPlaceMethods {
 		return name;
 	}
 
-	function resolveMethod(receiverType:IrType, method:String, originals:IrFunctionIndex):String {
+	public function resolveMethod(receiverType:IrType, method:String, originals:IrFunctionIndex):String {
 		if (originals.exists(method))
 			return method;
 		var name:Null<String> = switch receiverType {

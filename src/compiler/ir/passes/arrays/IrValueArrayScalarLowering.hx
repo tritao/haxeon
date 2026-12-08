@@ -26,12 +26,13 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 	final helpers:Map<String, IrBody>;
 	final scratch:IrPassScratch;
 	final stageMemos:Null<compiler.ir.reuse.IrStageMemos>;
-	final versions:Map<String, Int> = [];
+	final versions:Map<String, Int>;
 
-	function new(suffix:String, helpers:Map<String, IrBody>, scratch:IrPassScratch,
+	function new(suffix:String, helpers:Map<String, IrBody>, versions:Map<String, Int>, scratch:IrPassScratch,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>) {
 		this.suffix = suffix;
 		this.helpers = helpers;
+		this.versions = versions;
 		this.scratch = scratch;
 		this.stageMemos = stageMemos;
 	}
@@ -45,7 +46,7 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 			scratch:IrPassScratch, ?stageMemos:compiler.ir.reuse.IrStageMemos):Void {
 		var builder = scratch.bodyBuilder;
 		// The helpers as they are before any expansion: a helper's own body may be expanded below.
-		var helpers:Map<String, IrBody> = [];
+		var helpers:Map<String, IrBody> = [], versions:Map<String, Int> = [];
 		var suffix = ":" + haxe.crypto.Base64.encode(compiler.ir.codec.IrTypeCodec.encode(element));
 		for (fn in generated)
 			if (StringTools.startsWith(fn.name, IrValueArrayElements.PREFIX)
@@ -55,11 +56,14 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 				|| StringTools.startsWith(fn.name, IrValueArrayElements.PREFIX + "iterator-next:"))) {
 				var body = fn.encodedBody();
 				helpers.set(fn.name, body.frozen ? body : IrBodyBuilder.copy(body, builder));
+				if (stageMemos != null)
+					versions.set(fn.name, fn.version);
 			}
 		if (Maps.isEmpty(helpers))
 			return;
 		program.functions = compiler.ir.pipeline.IrFunctionStages.run("value-array-scalar",
-			new IrValueArrayScalarLowering(suffix, helpers, scratch, stageMemos), program.functions, stageMemos,
+			new IrValueArrayScalarLowering(suffix, helpers, versions, scratch, stageMemos), program.functions,
+			stageMemos,
 			builder, compiler.ir.model.IrTypeIdentity.text(element));
 	}
 
@@ -81,12 +85,7 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 	}
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>,
-			names:compiler.ir.pipeline.IrFunctionIndex):Void {
-		if (stageMemos != null)
-			for (fn in functions)
-				if (helpers.exists(fn.name))
-					versions.set(fn.name, fn.version);
-	}
+			names:compiler.ir.pipeline.IrFunctionIndex):Void {}
 
 	override public function fact(kind:Int, key:String):Int
 		return helpers.exists(key) ? versions.get(key) ?? 0 : -1;

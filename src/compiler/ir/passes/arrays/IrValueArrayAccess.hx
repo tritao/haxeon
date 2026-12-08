@@ -91,6 +91,50 @@ class IrValueArrayAccess {
 		builder.call(name, args, Void);
 	}
 
+	/** Declares the native operations that `read`, `write` and `clear` use for `slot` without building a body. */
+	public function declareRead(slot:IrValueLaneSlot):Void {
+		if (slot.isReference) {
+			declare(IrValueLaneReference.READ, [Array(Dyn), I32, I32], IrValueLaneReference.type());
+			return;
+		}
+		var suffix = scalarSuffix(slot.type), name = '__value_array_read_$suffix';
+		var types:Array<IrType> = [Array(Dyn), I32, I32];
+		if (suffix == "i32" || suffix == "i64" || suffix == "ptr" || suffix == "type")
+			types.push(I32);
+		if (suffix == "i32" || suffix == "i64")
+			types.push(Bool);
+		var physical = switch slot.type {
+			case EnumTag(_): I32;
+			default: slot.type;
+		};
+		declare(name, types, physical);
+	}
+
+	public function declareWrite(slot:IrValueLaneSlot):Void {
+		if (slot.isReference) {
+			declare(IrValueLaneReference.WRITE, [Array(Dyn), I32, I32, IrValueLaneReference.type()], Void);
+			return;
+		}
+		var suffix = scalarSuffix(slot.type), name = '__value_array_write_$suffix';
+		var types:Array<IrType> = [Array(Dyn), I32, I32];
+		if (suffix == "i32" || suffix == "i64" || suffix == "ptr" || suffix == "type")
+			types.push(I32);
+		var physical = switch slot.type {
+			case EnumTag(_): I32;
+			default: slot.type;
+		};
+		types.push(physical);
+		declare(name, types, Void);
+	}
+
+	public function declareClear(slot:IrValueLaneSlot):Void {
+		var name = slot.isReference ? "__value_array_clear_ref" : "__value_array_clear_scalar";
+		var types:Array<IrType> = [Array(Dyn), I32, I32];
+		if (!slot.isReference)
+			types.push(I32);
+		declare(name, types, Void);
+	}
+
 	public function natives():Array<IrNative> {
 		var natives = [for (native in declarations) native];
 		natives.sort((a, b) -> Reflect.compare(a.name, b.name));

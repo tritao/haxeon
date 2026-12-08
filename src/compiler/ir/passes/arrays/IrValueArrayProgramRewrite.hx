@@ -245,7 +245,7 @@ class IrValueArrayProgramRewrite {
 		}];
 		keyed.sort((a, b) -> Reflect.compare(a.key, b.key));
 		var index = new ValueArrayFunctionIndex([for (entry in keyed) entry.element], builder),
-			slotNamespace = nextSlotNamespace(program),
+			shared = ValueArrayProgramState.of(program),
 			declarations:Null<String> = null;
 		// What every element's rewrite reads of the value objects, printed once.
 		function valueDeclarations():String {
@@ -255,8 +255,10 @@ class IrValueArrayProgramRewrite {
 			return known;
 		}
 		for (entry in keyed)
-			rewriteIndexed(program, entry.element, pointerBits, target, index, slotNamespace++, scratch, stageMemos,
-				valueDeclarations);
+			rewriteIndexed(program, entry.element, pointerBits, target, index, shared.nextSlotNamespace++, scratch,
+				stageMemos, valueDeclarations, shared);
+		if (keyed.length > 0)
+			ensureDynamicNatives(program, shared.nativeNames);
 		IrArrayFactory.lower(program, scratch, stageMemos, new IrValueArrayLanes(program));
 		encodeAll(program, builder);
 	}
@@ -319,8 +321,11 @@ class IrValueArrayProgramRewrite {
 
 	public static function rewrite(program:IrProgram, element:IrType, pointerBits:Int, target:IrValueLaneTarget):Void {
 		var scratch = new IrPassScratch();
-		var index = new ValueArrayFunctionIndex([element], scratch.bodyBuilder);
-		rewriteIndexed(program, element, pointerBits, target, index, nextSlotNamespace(program), scratch);
+		var index = new ValueArrayFunctionIndex([element], scratch.bodyBuilder),
+			shared = ValueArrayProgramState.of(program);
+		rewriteIndexed(program, element, pointerBits, target, index, shared.nextSlotNamespace++, scratch, null, null,
+			shared);
+		ensureDynamicNatives(program, shared.nativeNames);
 		encodeAll(program, scratch.bodyBuilder);
 	}
 
@@ -329,18 +334,6 @@ class IrValueArrayProgramRewrite {
 		for (fn in program.functions)
 			if (fn.body == null)
 				fn.encodedBody();
-	}
-
-	static function nextSlotNamespace(program:IrProgram):Int {
-		var next = 0;
-		for (fn in program.functions)
-			switch fn.kind {
-				case ValueArraySlot(namespace, _, _):
-					if (namespace >= next)
-						next = namespace + 1;
-				default:
-			}
-		return next;
 	}
 
 	/** A fact's value naming `print()` in `stageMemos`'s session, computed when asked; 0 without a session. */
@@ -354,30 +347,35 @@ class IrValueArrayProgramRewrite {
 
 	static function rewriteIndexed(program:IrProgram, element:IrType, pointerBits:Int, target:IrValueLaneTarget,
 			index:ValueArrayFunctionIndex, slotNamespace:Int, scratch:IrPassScratch,
-			?stageMemos:compiler.ir.reuse.IrStageMemos, ?valueDeclarations:() -> String):Void {
+			?stageMemos:compiler.ir.reuse.IrStageMemos, ?valueDeclarations:() -> String,
+			?sharedState:ValueArrayProgramState):Void {
+		var shared = sharedState ?? ValueArrayProgramState.of(program);
 		switch element {
 			case EnumTag(name):
-				IrEnumTagStorage.request(program, name);
+				if ((shared.tagAdaptersPresent.get(name) ?? 0) != 3
+					|| !shared.nativeNames.exists("__std_is_exact_type")) {
+					var beforeFunctions = program.functions.length,
+						beforeNatives = program.natives.length;
+					IrEnumTagStorage.request(program, name);
+					for (i in beforeFunctions...program.functions.length)
+						shared.noteFunction(program.functions[i]);
+					for (i in beforeNatives...program.natives.length)
+						shared.nativeNames.set(program.natives[i].name, true);
+				}
 			default:
 		}
 		var declarations = IrProgramIndex.of(program).objectsByName(),
-			tagUnboxes:Map<String, IrType> = [],
-			objects = IrObjectTable.of(declarations),
-			factory = new IrValueArrayFactory(objects, element, pointerBits, target, slotNamespace, program.enums),
-			elements = new IrValueArrayElements(element, factory.helpers, factory.bridge),
-			methods = new IrValueArrayPlaceMethods(objects, element, factory.helpers),
-			builder = scratch.bodyBuilder,
-			uses = scratch.firstInts,
-			rewritten:Null<Array<IrFunction>> = null;
-		switch element {
-			case EnumTag(_):
-				for (fn in program.functions)
-					switch fn.kind {
-						case EnumTagAdapter(type, false): tagUnboxes.set(fn.name, type);
-						default:
-					}
-			default:
-		}
+			tagUnboxes:Map<String, IrType> = switch element {
+				case EnumTag(_): shared.tagUnboxes;
+				default: [];
+			},
+				objects = IrObjectTable.of(declarations),
+				factory = new IrValueArrayFactory(objects, element, pointerBits, target, slotNamespace, program.enums),
+				elements = new IrValueArrayElements(element, factory.helpers, factory.bridge),
+				methods = new IrValueArrayPlaceMethods(objects, element, factory.helpers),
+				builder = scratch.bodyBuilder,
+				uses = scratch.firstInts,
+				rewritten:Null<Array<IrFunction>> = null;
 		var optional:Null<IrValueArrayOptionalComponents> = switch element {
 			case Nullable(Obj(name)) if (declarations.exists(IrOptionalScalarFlow.wrapperName(name))):
 				new IrValueArrayOptionalComponents(objects, element, factory.helpers);
@@ -443,9 +441,18 @@ class IrValueArrayProgramRewrite {
 		// One stage for every element type, each element its part: the count of element types a program has is not limited.
 		var part = IrTypeIdentity.text(element),
 			requests = new IrValueArrayRequests(factory.helpers, methods, elements),
-			pass = new ValueArrayElementPass(fn -> index.has(fn, element) || index.needsDynamic(fn), rewriteOne,
-				requests,
-				elementFact(stageMemos, print)),
+			factFn = elementFact(stageMemos, print),
+			factCached = false,
+			factValue = 0;
+		function currentFact():Int {
+			if (!factCached) {
+				factValue = factFn();
+				factCached = true;
+			}
+			return factValue;
+		}
+		var pass = new ValueArrayElementPass(fn -> index.has(fn, element) || index.needsDynamic(fn), rewriteOne,
+			requests, currentFact),
 			output = compiler.ir.pipeline.IrFunctionStages.run(STAGE, pass, program.functions, stageMemos, builder,
 				part);
 		for (position in 0...output.length)
@@ -453,54 +460,61 @@ class IrValueArrayProgramRewrite {
 				rewritten = output;
 				break;
 			}
-		// The place methods are specialized from the functions as they were before the rewrite.
-		var generatedMethods = methods.generate(program.functions),
-			generatedFactories = factory.functions(),
-			generatedElements = elements.functions(),
-			generatedOptional = optional == null ? [] : optional.functions(),
-			generatedSlots = factory.helpers.functions();
-		if (rewritten != null)
-			program.functions = rewritten;
-		var generatedStart = program.functions.length,
-			generatedFunctions:Array<IrFunction> = [];
-		for (generated in [
-			generatedMethods,
-			generatedFactories,
-			generatedElements,
-			generatedOptional,
-			generatedSlots
-		])
-			for (fn in generated) {
-				program.functions.push(fn);
-				generatedFunctions.push(fn);
-			}
-		// Resolve only these late producers. Place methods can clone an existing body containing typed requests.
-		IrEnumTagLowering.resolveGenerated(program, generatedFunctions);
-		IrVerifier.verifyResolvedEnumOperations(program.functions.slice(generatedStart));
-		// In a session each helper is derived: last build's while what the element's rewrite reads holds, and for a place method
-		// while the function it specializes has the same version.
-		if (stageMemos != null)
-			for (position in generatedStart...program.functions.length) {
-				var fn = program.functions[position], origin = methods.originVersions.get(fn.name);
-				program.functions[position] = compiler.ir.pipeline.IrFunctionStages.derived(STAGE, fn.name, pass,
-					origin ?? compiler.ir.pipeline.IrFunctionStages.FROM_NAME, stageMemos, builder, reader -> {
-						reader.read(ValueArrayElementPass.ELEMENT, "");
-						fn;
-					}, part);
-			}
 		var nullableScalars = false;
 		for (slot in factory.layout.lanes.slots)
 			if (slot.nullablePayload)
 				nullableScalars = true;
-		IrValueArrayScalarLowering.rewrite(program, program.functions.slice(generatedStart), element,
-			target != HashLink || nullableScalars, scratch, stageMemos);
-		var nativeNames:Map<String, Bool> = [for (native in program.natives) native.name => true];
+		// The place methods are specialized from the functions as they were before the rewrite.
+		var preRewriteFunctions = program.functions,
+			generated:Array<IrFunction> = [];
+		if (rewritten != null)
+			program.functions = rewritten;
+		// Each helper is built lazily inside `derived` so a warm build reuses last build's helper unread, replaying any
+		// transitive helper requests recorded on its memo (`IrValueArrayRequests`).
+		function deriveHelper(name:String, origin:Null<Int>, build:() -> IrFunction):Void {
+			var fn = compiler.ir.pipeline.IrFunctionStages.derived(STAGE, name, pass,
+				origin ?? compiler.ir.pipeline.IrFunctionStages.FROM_NAME, stageMemos, builder, reader -> {
+					reader.read(ValueArrayElementPass.ELEMENT, "");
+					requests.reader = reader;
+					var made = build();
+					requests.reader = null;
+					var beforeAdapters = program.functions.length;
+					made = IrEnumTagLowering.resolveGeneratedFunction(program, made, builder);
+					for (i in beforeAdapters...program.functions.length) {
+						var adapter = program.functions[i];
+						if (stageMemos != null)
+							program.functions[i] = compiler.ir.pipeline.IrFunctionStages.derived(STAGE, adapter.name,
+								pass, compiler.ir.pipeline.IrFunctionStages.FROM_NAME, stageMemos, builder, r -> {
+									r.read(ValueArrayElementPass.ELEMENT, "");
+									adapter;
+								}, part);
+						shared.noteFunction(program.functions[i]);
+					}
+					IrVerifier.verifyResolvedEnumOperations([made]);
+					made;
+				}, part);
+			generated.push(fn);
+			shared.noteFunction(fn);
+		}
+		methods.emit(preRewriteFunctions, deriveHelper, stageMemos == null ? null : stageMemos.functions);
+		factory.emit((name, build) -> deriveHelper(name, null, build));
+		elements.emit((name, build) -> deriveHelper(name, null, build));
+		if (optional != null)
+			optional.emit((name, build) -> deriveHelper(name, null, build));
+		factory.helpers.emit((name, build) -> deriveHelper(name, null, build));
+		for (fn in generated)
+			program.functions.push(fn);
 		for (native in factory.natives().concat(factory.helpers.natives()).concat(elements.natives()))
-			if (!nativeNames.exists(native.name)) {
-				nativeNames.set(native.name, true);
+			if (!shared.nativeNames.exists(native.name)) {
+				shared.nativeNames.set(native.name, true);
 				program.natives.push(native);
 			}
-		// Dynamic views can be introduced after initial assembly; their Wasm dispatch also needs all concrete storage operations.
+		IrValueArrayScalarLowering.rewrite(program, generated, element, target != HashLink || nullableScalars, scratch,
+			stageMemos);
+	}
+
+	/** Dynamic views can be introduced after initial assembly; their Wasm dispatch also needs all concrete storage operations. */
+	static function ensureDynamicNatives(program:IrProgram, nativeNames:Map<String, Bool>):Void {
 		IrProgramAssembler.ensureArrayRuntime(program, false, false, false);
 		for (native in program.natives)
 			nativeNames.set(native.name, true);
@@ -764,6 +778,8 @@ class IrValueArrayRequests {
 	static inline final VALUE_SETTER = 3;
 	static inline final SCALAR_GETTER = 4;
 	static inline final ITERATOR = 5;
+	static inline final OPTIONAL_SETTER = 6;
+	static inline final REQUIRE_SCALAR = 7;
 
 	final helpers:IrValueArraySlotHelpers;
 	final methods:IrValueArrayPlaceMethods;
@@ -805,6 +821,12 @@ class IrValueArrayRequests {
 	public function iterator():Void
 		note(ITERATOR, Void, "");
 
+	public function optionalSetter(path:Array<String>, type:IrType):Void
+		note(OPTIONAL_SETTER, type, text(path));
+
+	public function requireScalar(type:IrType):Void
+		note(REQUIRE_SCALAR, type, "");
+
 	/** Asks the registries for what a request recorded (`note`). */
 	public function replay(kind:Int, type:IrType, name:String):Void {
 		replaying = true;
@@ -818,6 +840,10 @@ class IrValueArrayRequests {
 				methods.valueSetter(type, path(name));
 			case SCALAR_GETTER:
 				methods.scalarGetter(type, path(name));
+			case OPTIONAL_SETTER:
+				helpers.optionalSetter(path(name), type);
+			case REQUIRE_SCALAR:
+				helpers.requireScalar(type);
 			case _:
 				elements.useIterator();
 		}
@@ -830,4 +856,41 @@ class IrValueArrayRequests {
 
 	static function path(text:String):Array<String>
 		return text == "" ? [] : text.split("\u0001");
+}
+
+/** Per-build summary of program functions and natives shared across value-array elements, avoiding repeated O(N) scans. */
+@:nullSafety(Strict)
+private class ValueArrayProgramState {
+	public var nextSlotNamespace = 0;
+	public final tagUnboxes:Map<String, IrType> = [];
+	public final tagAdaptersPresent:Map<String, Int> = [];
+	public final nativeNames:Map<String, Bool> = [];
+
+	function new() {}
+
+	public static function of(program:IrProgram):ValueArrayProgramState {
+		var state = new ValueArrayProgramState();
+		for (fn in program.functions)
+			state.noteFunction(fn);
+		for (native in program.natives)
+			state.nativeNames.set(native.name, true);
+		return state;
+	}
+
+	public function noteFunction(fn:IrFunction):Void {
+		switch fn.kind {
+			case ValueArraySlot(namespace, _, _):
+				if (namespace >= nextSlotNamespace)
+					nextSlotNamespace = namespace + 1;
+			case EnumTagAdapter(type, isBox):
+				if (!isBox)
+					tagUnboxes.set(fn.name, type);
+				switch type {
+					case EnumTag(name):
+						tagAdaptersPresent.set(name, (tagAdaptersPresent.get(name) ?? 0) | (isBox ? 1 : 2));
+					default:
+				}
+			default:
+		}
+	}
 }

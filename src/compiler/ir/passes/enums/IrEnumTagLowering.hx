@@ -39,22 +39,33 @@ class IrEnumTagLowering {
 
 	/** Resolve only the operations a late producer has just added, without rescanning earlier functions. */
 	public static function resolveGenerated(program:IrProgram, generated:Array<IrFunction>):Void {
-		for (fn in generated) {
-			var body = fn.encodedBody();
-			for (block in 0...body.blockCount()) {
-				var row = body.firstRow(block);
-				while (row >= 0) {
-					switch body.opcode(row) {
-						case IrOpcode.InlineEnumBox | IrOpcode.InlineEnumUnbox | IrOpcode.EnumTagBox
-							| IrOpcode.EnumTagUnbox:
-							IrTagEscapesPass.rewriteProgram(program, generated);
-							return;
-						default:
-					}
-					row = body.nextRow(row);
+		for (fn in generated)
+			if (hasUnresolvedEnumOp(fn)) {
+				IrTagEscapesPass.rewriteProgram(program, generated);
+				return;
+			}
+	}
+
+	/** Resolves enum tag/inline-enum box & unbox ops in a single newly generated function, adding any needed adapters. */
+	public static function resolveGeneratedFunction(program:IrProgram, fn:IrFunction,
+			builder:IrBodyBuilder):IrFunction
+		return hasUnresolvedEnumOp(fn) ? IrTagEscapesPass.rewriteFunction(program, fn, builder) : fn;
+
+	static function hasUnresolvedEnumOp(fn:IrFunction):Bool {
+		var body = fn.encodedBody();
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				switch body.opcode(row) {
+					case IrOpcode.InlineEnumBox | IrOpcode.InlineEnumUnbox | IrOpcode.EnumTagBox
+						| IrOpcode.EnumTagUnbox:
+						return true;
+					default:
 				}
+				row = body.nextRow(row);
 			}
 		}
+		return false;
 	}
 
 	/**
@@ -415,6 +426,15 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 			for (fn in program.functions)
 				chosen == null || chosen.exists(fn.name) ? pass.rewriteEscapes(fn, builder) : fn
 		]);
+	}
+
+	/** Rewrites the requests and escapes of a single newly generated function, adding any adapters it needs to `program`. */
+	public static function rewriteFunction(program:IrProgram, fn:IrFunction, builder:IrBodyBuilder):IrFunction {
+		var pass = new IrTagEscapesPass(program, builder);
+		pass.prepare(program.functions, [], new IrFunctionIndex(IrEnumTagLoweringPass.STAGE, program.functions));
+		var rewritten = pass.rewriteEscapes(fn, builder);
+		pass.finish(program.functions);
+		return rewritten;
 	}
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
