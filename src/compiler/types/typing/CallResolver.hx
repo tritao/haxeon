@@ -2167,33 +2167,26 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		var calledMethod = session.methodInfoOf(name);
 		if (calledMethod != null)
 			MemberAccess.method(session, calledMethod.owner, name.substr(name.lastIndexOf(".") + 1), span);
-		var hasSignature = session.signatures.exists(name);
-		if (calledMethod == null && hasSignature) {
+		var signature = session.signatures.get(name),
+			hasSignature = signature != null;
+		if (calledMethod == null && signature != null) {
 			// A module-level function: written `internal`, it is called from its own package only.
-			var called = session.signatures.required(name);
-			if (called.visibility.isInternal())
-				compiler.types.InternalAccess.require(session.declarations.sourcePackages, name, called.span, span);
+			if (signature.visibility.isInternal())
+				compiler.types.InternalAccess.require(session.declarations.sourcePackages, name, signature.span, span);
 		}
-		if (hasSignature && session.signatures.required(name).isDynamic == true) {
-			var method = session.signatures.required(name);
-			if (BodyTyper.functionTypeParameters(method).length == 0)
+		if (signature != null && signature.isDynamic == true) {
+			if (BodyTyper.functionTypeParameters(signature).length == 0)
 				return typeClosureCall(Variable(name, span, reference), arguments, span, scope, name);
 			if (calledMethod == null)
 				throw new InternalError("Dynamic method without a declaring type");
 			var owner = DynamicMethods.staticOwner(session, calledMethod.owner),
-				type = DynamicMethods.functionType(session, method, DynamicMethods.eraseParameters(method, [])),
+				type = DynamicMethods.functionType(session, signature, DynamicMethods.eraseParameters(signature, [])),
 				callee = new TypedExpression(TStaticField(owner, compiler.core.QualifiedName.last(name)), type, span);
-			return callDynamicMethod(callee, name, arguments, span, scope, method, expectedType);
+			return callDynamicMethod(callee, name, arguments, span, scope, signature, expectedType);
 		}
-		if (hasSignature && BodyTyper.functionTypeParameters(session.signatures.required(name)).length > 0) {
-			var signature = session.signatures.required(name),
-				infoOwner:Null<String> = null,
-				infoStatic = true;
-			var resolvedInfo = session.methodInfoOf(name);
-			if (resolvedInfo != null) {
-				infoOwner = resolvedInfo.owner;
-				infoStatic = resolvedInfo.isStatic;
-			}
+		if (signature != null && BodyTyper.functionTypeParameters(signature).length > 0) {
+			var infoOwner:Null<String> = calledMethod == null ? null : calledMethod.owner,
+				infoStatic = calledMethod == null ? true : calledMethod.isStatic;
 			var preset:Map<String, CompilerType> = [];
 			var written = bindTypeArguments(name, BodyTyper.functionTypeParameters(signature), preset, span);
 			var prepared = typeGenericCallArguments(signature, arguments, scope, span, null, preset, written);
@@ -2202,8 +2195,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		}
 		var expectedArguments:Array<CompilerType> = [],
 			result:CompilerType = TVoid;
-		if (hasSignature) {
-			var signature = session.signatures.required(name);
+		if (signature != null) {
 			expectedArguments = bodyTyper.argumentTypesOf(signature);
 			result = bodyTyper.functionResultType(signature, signature.span);
 		} else if (session.externals.exists(name)) {
@@ -2237,7 +2229,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		// the line, which a host that prints by line needs to show it at once.
 		var printed = (name == "print" || name == "println") && !hasSignature;
 		var typed = traced ? [traceLine(arguments, scope, span)] : printed ? [printedText(name, arguments[0], scope,
-			span)] : hasSignature ? typeDeclaredCallArguments(arguments, session.signatures.required(name), scope, name,
+			span)] : signature != null ? typeDeclaredCallArguments(arguments, signature, scope, name,
 			span) : typeCallArguments(arguments, expectedArguments, scope, name, span);
 		var call = new TypedExpression(session.cNativeFunctions.exists(name) ? TCNativeCall(name, typed) : TCall(name,
 			typed), result, span);
@@ -4082,8 +4074,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		return switch type {
 			case TInstance(Class, className, []):
 				var found = false;
-				if (session.classDecls.exists(className.name)) {
-					var classDecl = session.classDecls.required(className.name);
+				var classDecl = session.classDecls.get(className.name);
+				if (classDecl != null) {
 					for (field in classDecl.fields)
 						if (field.name == name && !field.isStatic)
 							found = true;

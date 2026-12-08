@@ -107,8 +107,62 @@ class OpenStructure {
 		this.depth = depth;
 }
 
+/** Kind and declaration of a named type in `DeclarationIndex.typeEntries`, found in one lookup. */
+private enum ResolvedTypeKind {
+	AliasType(decl:AstTypeAlias);
+	AbstractType(decl:compiler.syntax.Ast.AstAbstract);
+	InterfaceType(decl:AstInterface);
+	EnumType(decl:AstEnum);
+	ClassType(decl:AstClass);
+}
+
+/**
+ * One type declaration in `DeclarationIndex`: its kind, visibility, lazily interned `DeclarationId`, cached bare `CompilerType`
+ * (for zero-arity nominals) and cached `FactAspect.Shape` fact id for the active `DeclarationFacts`.
+ */
+private class ResolvedTypeEntry {
+	public final kind:ResolvedTypeKind;
+	public final internalSpan:Null<SourceSpan>;
+	var cachedId:Null<DeclarationId> = null;
+	var cachedBareType:Null<CompilerType> = null;
+	var shapeFacts:Null<DeclarationFacts> = null;
+	var shapeFactId = -1;
+
+	public function new(kind:ResolvedTypeKind, internalSpan:Null<SourceSpan>) {
+		this.kind = kind;
+		this.internalSpan = internalSpan;
+	}
+
+	public inline function id(name:String):DeclarationId {
+		var known = cachedId;
+		if (known == null)
+			known = cachedId = DeclarationId.of(name);
+		return known;
+	}
+
+	public inline function bareNominal(name:String, nominal:NominalKind):CompilerType {
+		var known = cachedBareType;
+		if (known == null)
+			known = cachedBareType = TInstance(nominal, id(name), []);
+		return known;
+	}
+
+	public inline function recordShape(recorder:Null<DeclarationReads>, name:String):Void {
+		if (recorder != null && recorder.recording && !recorder.unitsOnly) {
+			var facts = recorder.facts;
+			if (shapeFacts != facts) {
+				shapeFacts = facts;
+				shapeFactId = facts.id(FactAspect.Shape, name);
+			}
+			recorder.record(shapeFactId);
+		}
+	}
+}
+
 /** Shared owner of source declarations and parsed-type resolution. */
 class DeclarationIndex {
+	/** All named types (aliases, abstracts, interfaces, enums, classes) in one map, so type resolution probes once. */
+	final typeEntries:Map<String, ResolvedTypeEntry> = [];
 	public final aliases = new DeclarationTable<AstTypeAlias>(FactAspect.Shape, FactAspect.Shape,
 		DeclarationFacts.KIND_ALIASES);
 	/** Every enum: `get` reads its constructors (`FactAspect.Members`), `exists` its shape; one constructor is read alone (`Case`). */
@@ -398,22 +452,28 @@ class DeclarationIndex {
 			declareType(alias.name, DeclarationKind.Alias, alias.span);
 			aliases.set(alias.name, alias);
 			aliasSpans.set(alias.name, alias.span);
-			if (alias.visibility.isInternal())
-				internalTypes.set(alias.name, alias.span);
+			var internalSpan = alias.visibility.isInternal() ? alias.span : null;
+			if (internalSpan != null)
+				internalTypes.set(alias.name, internalSpan);
+			typeEntries.set(alias.name, new ResolvedTypeEntry(AliasType(alias), internalSpan));
 		}
 		for (decl in program.enums) {
 			declareType(decl.name, DeclarationKind.Enum, decl.span);
 			enums.set(decl.name, decl);
-			if (decl.visibility.isInternal())
-				internalTypes.set(decl.name, decl.span);
+			var internalSpan = decl.visibility.isInternal() ? decl.span : null;
+			if (internalSpan != null)
+				internalTypes.set(decl.name, internalSpan);
+			typeEntries.set(decl.name, new ResolvedTypeEntry(EnumType(decl), internalSpan));
 			for (enumCase in decl.cases)
 				declare(DeclarationKind.EnumCase, decl.name + "." + enumCase.name, enumCase.span);
 		}
 		for (decl in program.abstracts) {
 			declareType(decl.name, DeclarationKind.Abstract, decl.span);
 			abstracts.set(decl.name, decl);
-			if (decl.visibility.isInternal())
-				internalTypes.set(decl.name, decl.span);
+			var internalSpan = decl.visibility.isInternal() ? decl.span : null;
+			if (internalSpan != null)
+				internalTypes.set(decl.name, internalSpan);
+			typeEntries.set(decl.name, new ResolvedTypeEntry(AbstractType(decl), internalSpan));
 			if (decl.values != null) {
 				enumAbstracts.set(decl.name, decl);
 				enumAbstractList.push(decl);
@@ -426,8 +486,10 @@ class DeclarationIndex {
 		for (decl in program.interfaces) {
 			declareType(decl.name, DeclarationKind.Interface, decl.span);
 			interfaces.set(decl.name, decl);
-			if (decl.visibility.isInternal())
-				internalTypes.set(decl.name, decl.span);
+			var internalSpan = decl.visibility.isInternal() ? decl.span : null;
+			if (internalSpan != null)
+				internalTypes.set(decl.name, internalSpan);
+			typeEntries.set(decl.name, new ResolvedTypeEntry(InterfaceType(decl), internalSpan));
 			for (field in decl.fields)
 				declare(DeclarationKind.Member, decl.name + "." + field.name, field.span);
 			for (method in decl.methods)
@@ -436,8 +498,10 @@ class DeclarationIndex {
 		for (decl in program.classes) {
 			declareType(decl.name, DeclarationKind.Class, decl.span);
 			classes.set(decl.name, decl);
-			if (decl.visibility.isInternal())
-				internalTypes.set(decl.name, decl.span);
+			var internalSpan = decl.visibility.isInternal() ? decl.span : null;
+			if (internalSpan != null)
+				internalTypes.set(decl.name, internalSpan);
+			typeEntries.set(decl.name, new ResolvedTypeEntry(ClassType(decl), internalSpan));
 			for (field in decl.fields)
 				declare(DeclarationKind.Member, decl.name + "." + field.name, field.span);
 			for (method in decl.methods)
@@ -491,28 +555,40 @@ class DeclarationIndex {
 
 	/** Resolve a constructor qualifier through typedefs, preserving bound enum arguments. */
 	public function enumQualifierType(name:String):Null<CompilerType> {
-		if (enums.exists(name))
-			return TInstance(NominalKind.Enum, DeclarationId.of(name), []);
-		var alias = aliases.get(name);
-		if (alias == null)
+		var entry = typeEntries.get(name);
+		if (entry == null) {
+			readShape(name);
 			return null;
-		var resolved = resolve(NamedType(name), alias.span);
-		return switch resolved {
-			case TInstance(Enum, _, _): resolved;
-			case _: null;
+		}
+		entry.recordShape(reads, name);
+		return switch entry.kind {
+			case EnumType(_): entry.bareNominal(name, NominalKind.Enum);
+			case AliasType(alias):
+				var resolved = resolve(NamedType(name), alias.span);
+				switch resolved {
+					case TInstance(Enum, _, _): resolved;
+					case _: null;
+				};
+			default: null;
 		};
 	}
 
 	/** The enum abstract `name` declares or, through typedefs, names; values are reached through either, as in Haxe. */
 	public function enumAbstractQualifier(name:String):Null<String> {
-		if (enumAbstracts.exists(name))
-			return name;
-		var alias = aliases.get(name);
-		if (alias == null)
+		var entry = typeEntries.get(name);
+		if (entry == null) {
+			readShape(name);
 			return null;
-		return switch resolve(NamedType(name), alias.span) {
-			case TAbstract(target, _, _) if (enumAbstracts.exists(target.name)): target.name;
-			case _: null;
+		}
+		entry.recordShape(reads, name);
+		return switch entry.kind {
+			case AbstractType(decl) if (decl.values != null): name;
+			case AliasType(alias):
+				switch resolve(NamedType(name), alias.span) {
+					case TAbstract(target, _, _) if (enumAbstracts.exists(target.name)): target.name;
+					case _: null;
+				};
+			default: null;
 		};
 	}
 
@@ -710,121 +786,122 @@ class DeclarationIndex {
 							syntheticSpan);
 				}
 			case AppliedType(name, arguments):
-				requireVisible(name, span);
 				if (name == "KeyPath" || name == "WritableKeyPath") {
+					requireVisible(name, span);
 					if (arguments.length != 2)
 						fail('Type "$name" expects 2 type arguments, got ${arguments.length}', span);
 					TKeyPath(resolveInner(arguments[0], span, resolving, substitutions, syntheticSpan),
 						resolveInner(arguments[1], span, resolving, substitutions, syntheticSpan),
 						name == "WritableKeyPath");
 				} else if (name == "List") {
+					requireVisible(name, span);
 					if (arguments.length != 1)
 						fail('Type "List" expects 1 type argument, got ${arguments.length}', span);
 					TArray(resolveInner(arguments[0], span, resolving, substitutions, syntheticSpan));
 				} else if (name == "Iterator" || name == "Iterable") {
+					requireVisible(name, span);
 					if (arguments.length != 1)
 						fail('Type "$name" expects 1 type argument, got ${arguments.length}', span);
 					IterationProtocol.contract(name,
 						resolveInner(arguments[0], span, resolving, substitutions, syntheticSpan));
 				} else if (name == "KeyValueIterator" || name == "KeyValueIterable") {
+					requireVisible(name, span);
 					if (arguments.length != 2)
 						fail('Type "$name" expects 2 type arguments, got ${arguments.length}', span);
 					IterationProtocol.keyValueContract(name,
 						resolveInner(arguments[0], span, resolving, substitutions, syntheticSpan),
 						resolveInner(arguments[1], span, resolving, substitutions, syntheticSpan));
-				} else if (aliases.exists(name)) {
-					var alias = aliases.get(name);
-					if (isPlaceholderAliasDecl(alias)) {
-						for (argument in arguments)
-							resolveInner(argument, span, resolving, substitutions, syntheticSpan);
-						TDynamic;
-					} else {
-						if (arguments.length != alias.typeParameters.length)
-							fail('Type "$name" expects ${alias.typeParameters.length} type arguments, got ${arguments.length}',
-								span);
-						var resolvedArguments = [
-							for (argument in arguments)
-								resolveInner(argument, span, resolving, substitutions, syntheticSpan)
-						];
-						var aliasSubstitutions = [for (parameter => value in substitutions) parameter => value];
-						for (i in 0...alias.typeParameters.length)
-							aliasSubstitutions.set(alias.typeParameters[i], resolvedArguments[i]);
-						validateTypeArguments(name, alias.typeConstraints, aliasSubstitutions, span);
-						resolveAlias(alias, resolving, aliasSubstitutions);
-					}
-				} else if (abstracts.exists(name)) {
-					var decl = abstracts.get(name);
-					if (arguments.length != decl.typeParameters.length)
-						fail('Type "$name" expects ${decl.typeParameters.length} type arguments, got ${arguments.length}',
-							span);
-					var abstractSubstitutions = [for (parameter => value in substitutions) parameter => value];
-					for (index in 0...arguments.length)
-						abstractSubstitutions.set(decl.typeParameters[index],
-							resolveInner(arguments[index], span, resolving, substitutions, syntheticSpan));
-					var resolvedArguments = [
-						for (argument in arguments)
-							resolveInner(argument, span, resolving, substitutions, syntheticSpan)
-					];
-					validateTypeArguments(name, decl.typeConstraints, abstractSubstitutions, span);
-					TAbstract(DeclarationId.of(name), resolvedArguments,
-						resolveAbstract(decl, span, resolving, abstractSubstitutions));
-				} else if (classes.exists(name) || interfaces.exists(name) || enums.exists(name)) {
-					var declaration:{
-						typeParameters:Array<String>,
-						typeConstraints:Null<Array<AstTypeConstraint>>,
-						kind:NominalKind
-					};
-					if (classes.exists(name)) {
-						var found = classes.entry(name);
-						declaration = {
-							typeParameters: found.typeParameters,
-							typeConstraints: found.typeConstraints,
-							kind: isNativeValueClass(found) ? NominalKind.NativeValue : NominalKind.Class
-						};
-					} else if (interfaces.exists(name)) {
-						var found = interfaces.get(name);
-						declaration = {
-							typeParameters: found.typeParameters,
-							typeConstraints: found.typeConstraints,
-							kind: NominalKind.Interface
-						};
-					} else {
-						if (!enums.exists(name))
-							throw new InternalError('Missing nominal declaration "$name"');
-						var found = enums.get(name);
-						declaration = {
-							typeParameters: found.typeParameters,
-							typeConstraints: found.typeConstraints,
-							kind: NominalKind.Enum
-						};
-					}
-					var parameters = declaration.typeParameters,
-						constraints = declaration.typeConstraints;
-					if (arguments.length != parameters.length)
-						fail('Type "$name" expects ${parameters.length} type arguments, got ${arguments.length}', span);
-					var resolvedArguments = [
-						for (argument in arguments)
-							resolveInner(argument, span, resolving, substitutions, syntheticSpan)
-					];
-					var applied = declarationSubstitutions(name, parameters);
-					for (index in 0...parameters.length)
-						applied.set(parameters[index], resolvedArguments[index]);
-					validateTypeArguments(name, constraints, applied, span);
-					TInstance(declaration.kind, DeclarationId.of(name), resolvedArguments);
 				} else {
-					rejectLeftOut(name, span);
-					if ((tolerated != null || tolerateUnresolvedReadOnly)
-						&& !isKnownNonGenericType(name, substitutions)) {
-						for (argument in arguments)
-							resolveInner(argument, span, resolving, substitutions, syntheticSpan);
-						var unknown = Diagnostic.unresolved(DiagnosticCode.LOOKUP_OR_DECLARATION,
-							UnresolvedNameKind.WantedType, name, span);
-						if (syntheticSpan || !tolerate(unknown))
-							throw new CompileError(unknown);
-						TDynamic;
+					var entry = typeEntries.get(name);
+					if (entry != null) {
+						if (entry.internalSpan != null && span != fallbackSpan)
+							InternalAccess.require(sourcePackages, name, entry.internalSpan, span);
+						entry.recordShape(reads, name);
+						switch entry.kind {
+							case AliasType(alias):
+								if (isPlaceholderAliasDecl(alias)) {
+									for (argument in arguments)
+										resolveInner(argument, span, resolving, substitutions, syntheticSpan);
+									TDynamic;
+								} else {
+									if (arguments.length != alias.typeParameters.length)
+										fail('Type "$name" expects ${alias.typeParameters.length} type arguments, got ${arguments.length}',
+											span);
+									var resolvedArguments = [
+										for (argument in arguments)
+											resolveInner(argument, span, resolving, substitutions, syntheticSpan)
+									];
+									var aliasSubstitutions =
+										[for (parameter => value in substitutions) parameter => value];
+									for (i in 0...alias.typeParameters.length)
+										aliasSubstitutions.set(alias.typeParameters[i], resolvedArguments[i]);
+									validateTypeArguments(name, alias.typeConstraints, aliasSubstitutions, span);
+									resolveAlias(alias, resolving, aliasSubstitutions);
+								}
+							case AbstractType(decl):
+								if (arguments.length != decl.typeParameters.length)
+									fail('Type "$name" expects ${decl.typeParameters.length} type arguments, got ${arguments.length}',
+										span);
+								var resolvedArguments = [
+									for (argument in arguments)
+										resolveInner(argument, span, resolving, substitutions, syntheticSpan)
+								];
+								var abstractSubstitutions =
+									[for (parameter => value in substitutions) parameter => value];
+								for (index in 0...arguments.length)
+									abstractSubstitutions.set(decl.typeParameters[index], resolvedArguments[index]);
+								validateTypeArguments(name, decl.typeConstraints, abstractSubstitutions, span);
+								TAbstract(entry.id(name), resolvedArguments,
+									resolveAbstract(decl, span, resolving, abstractSubstitutions));
+							case ClassType(_) | InterfaceType(_) | EnumType(_):
+								var parameters:Array<String>,
+									constraints:Null<Array<AstTypeConstraint>>,
+									kind:NominalKind;
+								switch entry.kind {
+									case ClassType(found):
+										parameters = found.typeParameters;
+										constraints = found.typeConstraints;
+										kind = isNativeValueClass(found) ? NominalKind.NativeValue : NominalKind.Class;
+									case InterfaceType(found):
+										parameters = found.typeParameters;
+										constraints = found.typeConstraints;
+										kind = NominalKind.Interface;
+									case EnumType(found):
+										parameters = found.typeParameters;
+										constraints = found.typeConstraints;
+										kind = NominalKind.Enum;
+									default:
+										throw new InternalError('Missing nominal declaration "$name"');
+								}
+								if (arguments.length != parameters.length)
+									fail('Type "$name" expects ${parameters.length} type arguments, got ${arguments.length}',
+										span);
+								var resolvedArguments = [
+									for (argument in arguments)
+										resolveInner(argument, span, resolving, substitutions, syntheticSpan)
+								];
+								var applied = declarationSubstitutions(name, parameters);
+								for (index in 0...parameters.length)
+									applied.set(parameters[index], resolvedArguments[index]);
+								validateTypeArguments(name, constraints, applied, span);
+								TInstance(kind, entry.id(name), resolvedArguments);
+						}
 					} else {
-						fail('Type "$name" does not accept type arguments', span);
-						TDynamic;
+						readShape(name);
+						rejectLeftOut(name, span);
+						if ((tolerated != null || tolerateUnresolvedReadOnly)
+							&& !isKnownNonGenericType(name, substitutions)) {
+							for (argument in arguments)
+								resolveInner(argument, span, resolving, substitutions, syntheticSpan);
+							var unknown = Diagnostic.unresolved(DiagnosticCode.LOOKUP_OR_DECLARATION,
+								UnresolvedNameKind.WantedType, name, span);
+							if (syntheticSpan || !tolerate(unknown))
+								throw new CompileError(unknown);
+							TDynamic;
+						} else {
+							fail('Type "$name" does not accept type arguments', span);
+							TDynamic;
+						}
 					}
 				}
 			case ArrayType(element): TArray(resolveInner(element, span, resolving, substitutions, syntheticSpan));
@@ -907,34 +984,41 @@ class DeclarationIndex {
 
 	function resolveNamedType(name:String, span:SourceSpan, resolving:Null<Map<String, Bool>>,
 			substitutions:compiler.core.ReadOnlyMap<String, CompilerType>, syntheticSpan:Bool = false):CompilerType {
-		var substituted = substitutions.get(name);
-		if (substituted != null)
-			return substituted;
-		requireVisible(name, span);
-		var alias = aliases.get(name);
-		if (alias != null) {
-			if (alias.typeParameters.length != 0)
-				fail('Type "$name" expects ${alias.typeParameters.length} type arguments, got 0', span);
-			return resolveAlias(alias, resolving, substitutions);
+		if (substitutions != noSubstitutions) {
+			var substituted = substitutions.get(name);
+			if (substituted != null)
+				return substituted;
 		}
-		var decl = abstracts.get(name);
-		if (decl != null) {
-			if (decl.typeParameters.length != 0)
-				fail('Type "$name" expects ${decl.typeParameters.length} type arguments, got 0', span);
-			return TAbstract(DeclarationId.of(name), [], resolveAbstract(decl, span, resolving, substitutions));
+		var entry = typeEntries.get(name);
+		if (entry != null) {
+			if (entry.internalSpan != null && span != fallbackSpan)
+				InternalAccess.require(sourcePackages, name, entry.internalSpan, span);
+			entry.recordShape(reads, name);
+			return switch entry.kind {
+				case AliasType(alias):
+					if (alias.typeParameters.length != 0)
+						fail('Type "$name" expects ${alias.typeParameters.length} type arguments, got 0', span);
+					resolveAlias(alias, resolving, substitutions);
+				case AbstractType(decl):
+					if (decl.typeParameters.length != 0)
+						fail('Type "$name" expects ${decl.typeParameters.length} type arguments, got 0', span);
+					TAbstract(entry.id(name), [], resolveAbstract(decl, span, resolving, substitutions));
+				case InterfaceType(interfaceDecl):
+					if (interfaceDecl.typeParameters.length != 0)
+						fail('Type "$name" expects ${interfaceDecl.typeParameters.length} type arguments, got 0', span);
+					entry.bareNominal(name, NominalKind.Interface);
+				case EnumType(enumDecl):
+					if (enumDecl.typeParameters.length != 0)
+						fail('Type "$name" expects ${enumDecl.typeParameters.length} type arguments, got 0', span);
+					entry.bareNominal(name, NominalKind.Enum);
+				case ClassType(classDecl):
+					if (classDecl.typeParameters.length != 0)
+						fail('Type "$name" expects ${classDecl.typeParameters.length} type arguments, got 0', span);
+					entry.bareNominal(name,
+						isNativeValueClass(classDecl) ? NominalKind.NativeValue : NominalKind.Class);
+			};
 		}
-		var interfaceDecl = interfaces.get(name);
-		if (interfaceDecl != null)
-			return resolveBareNominal(name, NominalKind.Interface, interfaceDecl.typeParameters.length, span);
-		var enumDecl = enums.get(name);
-		if (enumDecl != null)
-			return resolveBareNominal(name, NominalKind.Enum, enumDecl.typeParameters.length, span);
-		var classDecl = classes.entry(name);
-		if (classDecl != null)
-			readShape(name);
-		if (classDecl != null)
-			return resolveBareNominal(name, isNativeValueClass(classDecl) ? NominalKind.NativeValue : NominalKind.Class,
-				classDecl.typeParameters.length, span);
+		readShape(name);
 		if (PlatformAbi.isType(name))
 			return PlatformAbi.valueType(name);
 		rejectLeftOut(name, span);

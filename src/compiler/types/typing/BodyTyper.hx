@@ -2067,6 +2067,7 @@ class BodyTyper implements BodyTyping {
 				return typeMember(Variable("this", span), name, span, scope);
 			var functionName = localMethod == null ? name : localMethod.owner + "." + name;
 			var expectedFunction = expectedFunctionType(expectedType);
+			var fn:Null<AstFunction>, abstractName:Null<String>;
 			if (name == StdlibNames.REFLECT_COMPARE
 				&& expectedFunction != null
 				&& expectedFunction.arguments.length == 2
@@ -2075,9 +2076,8 @@ class BodyTyper implements BodyTyping {
 				&& sameType(expectedFunction.result, TInt))
 				new TypedExpression(TFunctionRef("__string_compare_full"), TFunction([TString, TString], TInt, []),
 					span);
-			else if (session.signatures.exists(functionName)) {
-				var fn = session.signatures.required(functionName),
-					methodInfo = session.methodInfoOf(functionName);
+			else if ((fn = session.signatures.get(functionName)) != null) {
+				var methodInfo = session.methodInfoOf(functionName);
 				if (fn.isExtern == true && CallResolver.expandsEachCall(functionName))
 					fail(DiagnosticCode.VALUE_CONVERSION,
 						'"$functionName" is expanded by the compiler at each call and has no function value; call it in a lambda',
@@ -2105,8 +2105,7 @@ class BodyTyper implements BodyTyping {
 				else if (session.externals.exists(name)) {
 				var external = session.externals.get(name);
 				new TypedExpression(TFunctionRef(name), TFunction(external.arguments, external.result, []), span);
-			} else if (session.enumAbstractName(name) != null) {
-				var abstractName = session.enumAbstractName(name);
+			} else if ((abstractName = session.enumAbstractName(name)) != null) {
 				if (!receiver)
 					RuntimeTypes.rejectAbstract(abstractName, span);
 				TypeValues.classReference(abstractName, span);
@@ -3372,8 +3371,8 @@ class BodyTyper implements BodyTyping {
 				found;
 			case TInstance(Class, className, _):
 				var found:Null<CompilerType> = null;
-				if (session.classDecls.exists(className.name)) {
-					var classDecl = session.classDecls.required(className.name);
+				var classDecl = session.classDecls.get(className.name);
+				if (classDecl != null) {
 					for (field in classDecl.fields)
 						if (field.name == name && !field.isStatic)
 							found = session.declarations.types.fieldType(className.name, field,
