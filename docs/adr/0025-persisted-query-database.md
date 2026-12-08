@@ -826,7 +826,24 @@ never copies into one buffer, and the checksum is taken over the pieces. An IR b
 pass where the writer keeps it, with no column per section and no buffer of its own; the segment's identity table follows
 its bodies, whose writing fills it (format 6). The same writing gives a body standing alone (`IrBodyCodec.encode`, which
 the IR digest reads), the same bytes as before. The self-compile's cold save went from 5.8-7.1 s and 1831 MB allocated to
-3.75 s and 723 MB. L3's read side, a body read as a copy and a pass instead of rebuilt row by row, is not done.
+3.75 s and 723 MB.
+
+**L3 as landed: write and read as copies, not packed.** A stored body is read as its columns: each section is copied
+into its column in one block copy, the columns that hold ids are translated in place, and the body derives its links,
+operand starts, block bounds, value rows and opcode set in one pass (`IrBody.ofColumns`), with no builder. Pool entries
+keep their stored indices. On the self-compile:
+
+- **Write.** The bodies take 1.3 s of a 3.75 s cold save, against the 1.0 s budget. Two thirds of that is identity
+  translation: about 3.2 million lookups of value and binding names by their text, about 0.45 s, then symbols and
+  positions. A marker for the generated `v<id>` names saved under 0.05 s (they are a fifth of the lookups), and a map by
+  string identity in front of the text map saved nothing; neither was kept.
+- **Read.** The bodies a restart decodes take 1.04 s, down from about 1.2 s, against the 0.43 s budget. A quarter of that
+  is interning their positions, nearly one per row; the column copies and the derived columns are about a quarter more.
+
+Packing a body's columns into one block is not built: it would replace about ten block copies with one on the read and
+change nothing on the write, where translation is the cost, so it cannot reach either budget. The budgets need ids that
+are not translated: positions and texts seeded from the store (L2's seeding, rejected when only the lazy table reads were
+measured, before the per-row position interning and name lookups were), or bodies read where they lie in a mapping (L4).
 
 #### Slices
 
