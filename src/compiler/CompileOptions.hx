@@ -62,8 +62,9 @@ class CompileOptions {
 	public final wasmHostStacks:Bool;
 
 	/**
-	 * Type the program's function bodies and field initializers in reverse declaration order. Output must not change: a body's
-	 * typing may depend only on the program and the body, never on which bodies were typed before it. For the tests that check so.
+	 * Type the program's function bodies and field initializers in reverse declaration order, and lower its functions to IR in
+	 * reverse order. Output must not change: a body's typing and a function's IR may depend only on the program and the body,
+	 * never on which were typed or lowered before it (ADR 0036). For the tests that check so.
 	 */
 	public final reverseTypingOrder:Bool;
 

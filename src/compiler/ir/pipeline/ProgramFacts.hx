@@ -28,9 +28,6 @@ class ProgramFacts {
 	public var classBases:Map<String, String> = [];
 	public var genericOwnerAliases:Map<String, String> = [];
 
-	/** `genericOwnerAliases` by type, "" for none: IR generation asks per map operation and per type it lowers. */
-	final ownerAliasesByType = new compiler.semantic.SemanticTypeMap<String>();
-
 	public var typedInterfaceContracts:Map<String, TypedInterface> = [];
 	public var genericClasses:Map<String, Bool> = [];
 	public var genericOwnerOrigins:Map<String, String> = [];
@@ -70,15 +67,9 @@ class ProgramFacts {
 		return facts;
 	}
 
-	/** The specialized owner `genericOwnerAliases` names for `type`, spelling each distinct type once. */
-	public function genericOwnerAlias(type:compiler.types.Type.CompilerType):Null<String> {
-		var known = ownerAliasesByType.get(type);
-		if (known == null) {
-			known = genericOwnerAliases.get(compiler.semantic.SemanticSignature.type(type)) ?? "";
-			ownerAliasesByType.set(type, known);
-		}
-		return known == "" ? null : known;
-	}
+	/** The specialized owner `genericOwnerAliases` names for `type`. */
+	public function genericOwnerAlias(type:compiler.types.Type.CompilerType):Null<String>
+		return genericOwnerAliases.get(compiler.semantic.SemanticSignature.type(type));
 
 	/** No classes, enums or interfaces: for code that lowers types or runs a pass on a program built by hand. */
 	public static function empty():ProgramFacts

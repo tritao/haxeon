@@ -125,6 +125,12 @@ class IrGenerator {
 
 	final flatValueObjects:Map<String, IrObject> = [];
 
+	/**
+	 * `facts.genericOwnerAlias` by type, "" for none: generation asks per map operation and per type it lowers. The generator's own,
+	 * so the facts stay read-only while functions are lowered (ADR 0036).
+	 */
+	final ownerAliases = new compiler.semantic.SemanticTypeMap<String>();
+
 	/** The state of the function being generated; a fresh one per function (see `generateBody`). */
 	var scratch = new FunctionScratch(false);
 
@@ -151,6 +157,16 @@ class IrGenerator {
 	public function withObjects(objects:Array<IrObject>):IrGenerator {
 		var result = new IrGenerator(facts, profile, objects);
 		return result;
+	}
+
+	/** The specialized owner the program's generic owner aliases name for `type`, spelling each distinct type once. */
+	function ownerAlias(type:CompilerType):Null<String> {
+		var known = ownerAliases.get(type);
+		if (known == null) {
+			known = facts.genericOwnerAlias(type) ?? "";
+			ownerAliases.set(type, known);
+		}
+		return known == "" ? null : known;
 	}
 
 	static inline final ObservableStateField:String = "$haxeonObservableState";
@@ -199,10 +215,10 @@ class IrGenerator {
 
 	/** Consume the source Map representation selected by the typer. */
 	function isSpecializedMap(key:CompilerType, value:CompilerType):Bool
-		return facts.genericOwnerAlias(TMap(key, value)) != null;
+		return ownerAlias(TMap(key, value)) != null;
 
 	function specializedMapOwner(key:CompilerType, value:CompilerType):String {
-		var owner = facts.genericOwnerAlias(TMap(key, value));
+		var owner = ownerAlias(TMap(key, value));
 		if (owner == null)
 			throw new InternalError('Missing specialized generic map owner for $key -> $value');
 		return owner;
@@ -5014,7 +5030,7 @@ class IrGenerator {
 					case NominalKind.Class:
 						// An owner alias is made only for a generic class with type arguments, so a class without any needs no signature string.
 						var physical = arguments.length == 0
-							? null : facts.genericOwnerAlias(type);
+							? null : ownerAlias(type);
 						physical == null
 							&& isErasedGenericOwner(type) ? Dyn : Obj(physical == null ? name.name : physical);
 					case NominalKind.Interface: Virtual(name.name);

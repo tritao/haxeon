@@ -1413,7 +1413,14 @@ class FrontendCompilation {
 			if (!owners.exists(fn.name))
 				generatedFunctions.set(fn.name, true);
 		}
-		for (fn in typedNew.functions) {
+		// Reversed with the typing order (`--reverse-typing-order`): what a function lowers to must not depend on the functions
+		// lowered before it (ADR 0036).
+		var publishOrder = typedNew.functions;
+		if (context.options.reverseTypingOrder) {
+			publishOrder = publishOrder.copy();
+			publishOrder.reverse();
+		}
+		for (fn in publishOrder) {
 			checkCancelled(token);
 			checkLambdaOrigin(fn);
 			var generated = generatedFunctions.exists(fn.name),
