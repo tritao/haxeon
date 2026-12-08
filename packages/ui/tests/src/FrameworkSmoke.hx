@@ -1273,7 +1273,7 @@ class FrameworkSmoke {
 				onSelectionChange: next -> {
 					if (controlledDocument.text == "ax" && !editDelivered) callbackOrdered = false;
 					controlledSelection.value = next;
-				}, onEditIntent: onEditIntent, selectionProvider: () -> controlledSelection.value);
+				}, onEditIntent:, selectionProvider: () -> controlledSelection.value);
 		var controlledField = controlled();
 		var controlledRoot = context.submit(controlledField, new LayoutFrame(256.0, 192.0));
 		var controlledState:State<TextEditorState> = context.buildContext.existingState(controlledRoot.id);
@@ -1487,7 +1487,7 @@ class FrameworkSmoke {
 		#end
 		for (readOnly in [false, true]) {
 			var pageText = [for (_ in 0...100) "abcdefghij"].join("\n");
-			var pageArea = new TextField("page-navigation-" + readOnly, pageText, multiline: true, readOnly: readOnly,
+			var pageArea = new TextField("page-navigation-" + readOnly, pageText, multiline: true, readOnly:,
 				pageHeightProvider: () -> 80.0);
 			var pageRoot = context.submit(pageArea, new LayoutFrame(256.0, 192.0));
 			var pageState:State<TextEditorState> = context.buildContext.existingState(pageRoot.id);
@@ -2635,7 +2635,7 @@ class FrameworkSmoke {
 				}, null, (nodeKey, expanded) -> {
 				treeExpansionKey = nodeKey;
 				treeExpansionValue = expanded;
-			}, onStateReady: onStateReady);
+			}, onStateReady:);
 		var tree = smokeTree();
 		var treeRoot = context.submit(tree, new LayoutFrame(256.0, 120.0));
 		var treeSemantics:Semantics = cast treeRoot.semantics;
@@ -4220,7 +4220,7 @@ class FrameworkSmoke {
 
 		function spinnerView(running:Bool):Spinner
 			return new Spinner("spinner-smoke", "Loading", null, SpinnerKind.Dots, Color.rgba(0.3, 0.7, 1.0, 1.0), 1.5,
-				running: running);
+				running:);
 		var spinner = spinnerView(true);
 		var spinnerFrame = new LayoutFrame(256.0, 192.0);
 		var animationRequests = 0;
@@ -5501,7 +5501,7 @@ class FrameworkSmoke {
 				[
 					new PropertyInspectorSection("physics", "Physics", [massProperty]),
 					new PropertyInspectorSection("display", "Display", [modeProperty, mixedProperty])
-				], scrollable: scrollable, onSectionExpanded: (id, expanded) -> {
+				], scrollable:, onSectionExpanded: (id, expanded) -> {
 					if (id == "display" && !expanded) sectionChanges++;
 				});
 		var composedInspector = composed(true);
@@ -7188,7 +7188,7 @@ private class SmokeVectorExtension implements PropertyEditorExtension {
 			context:BuildContext,
 			enabled:Bool,
 			@:escaping apply:PropertyValue->Void):View {
-		return new TextField(key, editableTextValue(value), _ -> {}, null, descriptor.label, enabled: enabled,
+		return new TextField(key, editableTextValue(value), _ -> {}, null, descriptor.label, enabled:,
 			onSubmit: text -> {
 				var parsed = parse(text);
 				if (parsed != null) apply(PropertyValue.Custom(typeId(), parsed));
