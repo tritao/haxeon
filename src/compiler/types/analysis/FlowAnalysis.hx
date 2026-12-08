@@ -59,7 +59,8 @@ class FlowAnalysis {
 	/** Conservative: only expression kinds known not to write state, and pure calls, are effect-free. */
 	public static function mayHaveEffect(expression:TypedExpression, isPureCall:String->Bool):Bool {
 		return switch expression.expression {
-			case TIntLiteral(_), TFloatLiteral(_), TStringLiteral(_), TRuntimeDataAddress(_), TBoolLiteral(_),
+			case TIntLiteral(_), TInt64Literal(_, _), TFloatLiteral(_), TStringLiteral(_), TRuntimeDataAddress(_),
+				TBoolLiteral(_),
 				TEnumLiteral(_, _), TNullLiteral, TVoidLiteral,
 				TLocal(_), TCaptured(_), TClassRef(_), TStaticField(_, _),
 				TFunctionRef(_), TLambda(_, _, _),

@@ -14,7 +14,7 @@ function int64High(value:haxe.Int64):Int
  */
 function int64FromUnsignedFloat(value:Float):haxe.Int64
 	return value >= 9223372036854775808.0 ? Int64.fromFloat(value - 9223372036854775808.0)
-		+ Int64.make(0x80000000, 0) : Int64.fromFloat(value);
+		+ 0x8000000000000000 : Int64.fromFloat(value);
 
 /**
  * A signed 64-bit integer, in two's complement: arithmetic wraps on overflow. The operators work on it as on `Int` (`a + b`,

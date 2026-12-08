@@ -1877,6 +1877,7 @@ class BodyTyper implements BodyTyping {
 	function constantPatternKey(value:TypedExpression):Null<String>
 		return switch value.expression {
 			case TIntLiteral(v): 'int:$v';
+			case TInt64Literal(high, low): 'int64:$high:$low';
 			case TFloatLiteral(v): 'float:$v';
 			case TIntToFloat(inner): switch inner.expression {
 					case TIntLiteral(v): 'float:$v';

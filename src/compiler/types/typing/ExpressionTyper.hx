@@ -2814,11 +2814,7 @@ class ExpressionTyper {
 			case TNativeScalar("u32") if (value.high == 0):
 				return new TypedExpression(TIntLiteral(value.low), expected, span);
 			case TNativeScalar("u64"):
-				session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.INT64);
-				var bits = new TypedExpression(TCall(StdlibNames.INT64_MAKE, [
-					new TypedExpression(TIntLiteral(value.high), TInt, span),
-					new TypedExpression(TIntLiteral(value.low), TInt, span)
-				]), TInt64, span);
+				var bits = new TypedExpression(TInt64Literal(value.high, value.low), TInt64, span);
 				return new TypedExpression(TCast(bits), expected, span);
 			case TInt | TNativeScalar(_):
 				throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
@@ -2826,10 +2822,7 @@ class ExpressionTyper {
 					span));
 			case _:
 		}
-		session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.INT64);
-		var high = new TypedExpression(TIntLiteral(value.high), TInt, span),
-			low = new TypedExpression(TIntLiteral(value.low), TInt, span);
-		return new TypedExpression(TCall(StdlibNames.INT64_MAKE, [high, low]), TInt64, span);
+		return new TypedExpression(TInt64Literal(value.high, value.low), TInt64, span);
 	}
 
 	/**

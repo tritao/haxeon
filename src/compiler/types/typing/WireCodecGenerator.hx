@@ -1242,7 +1242,8 @@ class WireCodecGenerator {
 
 	function isWireDefaultExpression(expression:TypedExpression):Bool
 		return switch expression.expression {
-			case TIntLiteral(_), TFloatLiteral(_), TStringLiteral(_), TBoolLiteral(_), TNullLiteral,
+			case TIntLiteral(_), TInt64Literal(_, _), TFloatLiteral(_), TStringLiteral(_), TBoolLiteral(_),
+				TNullLiteral,
 				TEnumLiteral(_, _): true;
 			case TNullableWrap(value), TCast(value), TAbiCast(value), TParameterConversion(value, _),
 				TIntToFloat(value), TIntToInt64(value),

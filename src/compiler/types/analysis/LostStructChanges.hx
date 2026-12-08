@@ -430,7 +430,8 @@ class LostStructChanges {
 		switch item.expression {
 			case TLocal(local):
 				read(local.text);
-			case TIntLiteral(_), TFloatLiteral(_), TStringLiteral(_), TRuntimeDataAddress(_), TBoolLiteral(_),
+			case TIntLiteral(_), TInt64Literal(_, _), TFloatLiteral(_), TStringLiteral(_), TRuntimeDataAddress(_),
+				TBoolLiteral(_),
 				TEnumLiteral(_, _), TNullLiteral, TUnreachable, TBreakExpression, TContinueExpression, TVoidLiteral,
 				TCaptured(_), TClassRef(_), TStaticField(_, _), TFunctionRef(_), TPostfixLocal(_, _),
 				TPostfixCaptured(_, _), TPostfixStaticField(_, _, _), TNewMap(_, _):

@@ -12,14 +12,25 @@ class BuiltinStaticsMain {
 		expectError("a call", "return Int.largest(1);", 'Int has no static "largest"',
 			"the statics of Int are MIN, MAX");
 		expectError("a type without statics", "return Float.MAX;", 'Float has no static "MAX"', "Float has no statics");
+		expectError("a Haxe helper of Int64", "return Int64.make(0, 1).toInt();", 'Int64 has no static "make"',
+			"Int64 has no statics", "haxe.Int64");
+		// A 64-bit literal is a constant of the built-in type, an inline one too, with no call into the compatibility package.
+		var program = Frontend.compile("class Limits { public static inline final MAX:Int64 = 0x7FFFFFFFFFFFFFFF; }"
+			+ " function main():Int { return (Limits.MAX >> 32).toInt(); }");
+		for (fn in program.functions)
+			if (fn.name == "main")
+				for (row in fn.body.rows())
+					if (fn.body.opcode(row) == compiler.ir.model.IrOpcode.Call && fn.body.operandCount(row) == 2)
+						throw 'main makes a 64-bit literal by a call to ${fn.body.symbol(row).name}';
 		Sys.println("PASS: built-in types' statics are named on the type, and a missing one lists those it has");
 	}
 
-	static function expectError(label:String, body:String, message:String, note:String):Void {
+	static function expectError(label:String, body:String, message:String, note:String, ?importCandidate:String):Void {
 		try {
 			Frontend.compile('function main():Int { $body }');
 		} catch (error:CompileError) {
-			if (error.diagnostic.message != message || error.diagnostic.notes.indexOf(note) < 0)
+			if (error.diagnostic.message != message || error.diagnostic.notes.indexOf(note) < 0
+				|| importCandidate != null && error.diagnostic.importCandidates.indexOf(importCandidate) < 0)
 				throw '$label: expected "$message" with the note "$note", got ${error.diagnostic.format()}${error.diagnostic.formatNotes()}';
 			return;
 		}

@@ -172,7 +172,8 @@ class TypedTypeMap {
 
 	function kind(item:TypedExpressionKind):TypedExpressionKind
 		return switch item {
-			case TIntLiteral(_), TFloatLiteral(_), TStringLiteral(_), TRuntimeDataAddress(_), TBoolLiteral(_),
+			case TIntLiteral(_), TInt64Literal(_, _), TFloatLiteral(_), TStringLiteral(_), TRuntimeDataAddress(_),
+				TBoolLiteral(_),
 				TEnumLiteral(_, _),
 				TNullLiteral, TUnreachable, TBreakExpression, TContinueExpression, TVoidLiteral, TLocal(_),
 				TCaptured(_),

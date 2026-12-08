@@ -35,6 +35,7 @@ inline_cases=(
 	array-read-out-of-range
 	runtime-failure-messages
 	builtin-statics
+	int64-literals-methods
 	q3-dynamic-equality-fallbacks
 	generic-map-read-view
 	map-null-string-keys

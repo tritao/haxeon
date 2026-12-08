@@ -5,6 +5,10 @@ import compiler.types.TypedAst.TypedExpression;
 
 private enum InlineConstantValue {
 	Integer(value:Int);
+
+	/** An `Int64` beyond Int's range, by its high and low 32 bits; no operation folds it. */
+	Long(high:Int, low:Int);
+
 	Floating(value:Float);
 	Text(value:String);
 	Boolean(value:Bool);
@@ -49,6 +53,7 @@ class InlineConstantEvaluator {
 	static function evaluateOperation(expression:TypedExpression):Null<InlineConstantValue> {
 		return switch expression.expression {
 			case TIntLiteral(number): InlineConstantValue.Integer(number);
+			case TInt64Literal(high, low): InlineConstantValue.Long(high, low);
 			case TFloatLiteral(number): InlineConstantValue.Floating(number);
 			case TStringLiteral(text): InlineConstantValue.Text(text);
 			case TBoolLiteral(flag): InlineConstantValue.Boolean(flag);
@@ -122,6 +127,7 @@ class InlineConstantEvaluator {
 					case TInt64: true;
 					default: false;
 				}) ? TInt64 : TInt, span);
+			case InlineConstantValue.Long(high, low): new TypedExpression(TInt64Literal(high, low), TInt64, span);
 			case InlineConstantValue.Floating(number): new TypedExpression(TFloatLiteral(number),
 				type.match(TNativeScalar("f32")) ? type : TFloat, span);
 			case InlineConstantValue.Text(text): new TypedExpression(TStringLiteral(text), TString, span);

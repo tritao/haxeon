@@ -2,6 +2,12 @@
 // toInt64 and Numbers has parseInt64.
 import std.text.Numbers;
 
+// A literal beyond 32 bits is a constant, so an inline one folds; the halves below make the low word's sign bit carry.
+class Limits {
+	public static inline final MAX:Int64 = 0x7FFFFFFFFFFFFFFF;
+	public static inline final LOW_ONES:Int64 = 0x1FFFFFFFF;
+}
+
 function main():Int {
 	var big:Int64 = 5000000000;
 	var inferred = 9000000000;
@@ -27,5 +33,10 @@ function main():Int {
 		|| '${Numbers.parseInt64("1x")}' != "Err(Invalid(1))"
 		|| '${Numbers.parseInt64("")}' != "Err(Empty)")
 		return 7;
+	if ('${Limits.MAX}' != "9223372036854775807" || Limits.MAX + 1 != minimum || '${0x8000000000000000}' != '$minimum')
+		return 8;
+	if ('${Limits.LOW_ONES}' != "8589934591" || '${0xFFFFFFFF00000000}' != "-4294967296"
+		|| '${0x100000000}' != "4294967296")
+		return 9;
 	return 42;
 }

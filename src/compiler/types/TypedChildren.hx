@@ -56,7 +56,8 @@ class TypedChildren {
 	public static function ofExpression(item:TypedExpressionKind, expression:TypedExpression->Void,
 			statements:Array<TypedStatement>->Void):Void
 		switch item {
-			case TIntLiteral(_), TFloatLiteral(_), TStringLiteral(_), TRuntimeDataAddress(_), TBoolLiteral(_),
+			case TIntLiteral(_), TInt64Literal(_, _), TFloatLiteral(_), TStringLiteral(_), TRuntimeDataAddress(_),
+				TBoolLiteral(_),
 				TEnumLiteral(_, _), TNullLiteral, TUnreachable, TBreakExpression, TContinueExpression, TVoidLiteral,
 				TLocal(_), TCaptured(_), TClassRef(_),
 				TStaticField(_, _), TFunctionRef(_), TPostfixLocal(_, _), TPostfixCaptured(_, _),

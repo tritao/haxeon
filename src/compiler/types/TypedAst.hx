@@ -173,6 +173,10 @@ enum ParameterConversionKind {
 @:lifetime(typed)
 enum TypedExpressionKind {
 	TIntLiteral(value:Int);
+
+	/** A 64-bit integer constant beyond Int's range, by its high and low 32 bits: `Int64` is built-in (ADR 0007 section 26). */
+	TInt64Literal(high:Int, low:Int);
+
 	TFloatLiteral(value:Float);
 	TStringLiteral(value:String);
 	TRuntimeDataAddress(bytes:Array<Int>);

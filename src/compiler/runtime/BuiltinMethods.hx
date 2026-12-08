@@ -13,7 +13,7 @@ class BuiltinMethods {
 	/** Each module, with the type it is for, the methods it gives the type, and the statics it gives it (`@:onType`). */
 	public static final MODULES:Array<{
 		module:String,
-		type:Null<String>,
+		type:String,
 		methods:Array<String>,
 		statics:Array<String>
 	}> = [
@@ -68,8 +68,7 @@ class BuiltinMethods {
 		},
 		{
 			module: StdlibNames.INT64_METHODS,
-			// `haxe.Int64` until it is a built-in name (ADR 0007 section 26, step 2).
-			type: null,
+			type: "Int64",
 			statics: [],
 			methods: ["abs", "min", "max", "clamp", "sign", "toInt", "toFloat"]
 		},
