@@ -3,7 +3,7 @@ import sys.io.File;
 
 /**
  * Every name in `StdlibNames` names a declaration of the standard library, so moving one without the table fails here; and
- * `BuiltinMethods` lists exactly the functions of each built-in type's module.
+ * `BuiltinMethods` lists exactly the methods and the statics (`@:onType`) of each built-in type's module.
  */
 class StdlibNamesMain {
 	static inline final TABLE = "src/compiler/core/StdlibNames.hx";
@@ -42,11 +42,18 @@ class StdlibNamesMain {
 			var source = typeSource(entry.module);
 			if (source == null)
 				fail('BuiltinMethods names ${entry.module}, which the standard library does not declare');
-			var functions = publicFunctions(source), listed = entry.methods.copy();
+			var statics = onTypeMembers(source),
+				functions = [for (name in publicFunctions(source)) if (statics.indexOf(name) < 0) name],
+				listed = entry.methods.copy(),
+				listedStatics = entry.statics.copy();
 			functions.sort(Reflect.compare);
 			listed.sort(Reflect.compare);
 			if (functions.join(",") != listed.join(","))
 				fail('BuiltinMethods lists ${listed.join(", ")} for ${entry.module}, which declares ${functions.join(", ")}');
+			statics.sort(Reflect.compare);
+			listedStatics.sort(Reflect.compare);
+			if (statics.join(",") != listedStatics.join(","))
+				fail('BuiltinMethods lists the statics ${listedStatics.join(", ")} for ${entry.module}, which marks ${statics.join(", ")} @:onType');
 			// Its extern functions are exactly the methods the compiler implements (ADR 0020).
 			var externs = [], externFunction = ~/public static extern function ([a-zA-Z0-9_]+)/, rest:String = source;
 			while (externFunction.match(rest)) {
@@ -54,11 +61,22 @@ class StdlibNamesMain {
 				rest = externFunction.matchedRight();
 			}
 			var implemented = compiler.types.typing.CallResolver.builtinIntrinsics(entry.module);
+			externs = [for (name in externs) if (statics.indexOf(name) < 0) name];
 			externs.sort(Reflect.compare);
 			implemented.sort(Reflect.compare);
 			if (externs.join(",") != implemented.join(","))
 				fail('${entry.module} declares the extern functions ${externs.join(", ")}, but the compiler implements ${implemented.join(", ")}');
 		}
+	}
+
+	/** The members `source` marks `@:onType`: its type's statics (ADR 0007 section 26). */
+	static function onTypeMembers(source:String):Array<String> {
+		var members = [], member = ~/@:onType public static (inline |extern )?(final|function) ([a-zA-Z0-9_]+)/;
+		while (member.match(source)) {
+			members.push(member.matched(3));
+			source = member.matchedRight();
+		}
+		return members;
 	}
 
 	static function publicFunctions(source:String):Array<String> {

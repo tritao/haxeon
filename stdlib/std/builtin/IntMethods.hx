@@ -2,10 +2,16 @@ package std.builtin;
 
 /**
 	Int methods written in Haxe. A call `value.name(arguments)` on an `Int` is typed as `IntMethods.name(value, arguments)`
-	(ADR 0007, section 24). They answer what the arithmetic answers, wrapping as 32-bit integers do: `(-2147483648).abs()`
-	is -2147483648.
+	(ADR 0007, section 24), and a static marked `@:onType` is named on the type: `Int.MAX` (section 26). The methods answer
+	what the arithmetic answers, wrapping as 32-bit integers do: `Int.MIN.abs()` is `Int.MIN`.
 **/
 class IntMethods {
+	/** `Int.MIN`: the least `Int`, -2147483648. */
+	@:onType public static inline final MIN:Int = 0x80000000;
+
+	/** `Int.MAX`: the greatest `Int`, 2147483647. */
+	@:onType public static inline final MAX:Int = 0x7FFFFFFF;
+
 	/** `value.abs()`: `value` without its sign. */
 	@:pure public static inline function abs(value:Int):Int
 		return value < 0 ? -value : value;

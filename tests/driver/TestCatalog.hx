@@ -143,6 +143,7 @@ class TestCatalog {
 		"FinalFieldMain",
 		"MemberInitializerAccessMain",
 		"AbstractPropertiesMain",
+		"BuiltinStaticsMain",
 		"ClassPropertiesMain",
 		"AbstractClassesMain",
 		"FinalClassesMain",

@@ -695,8 +695,11 @@ class ModuleCanonicalizer {
 				ErrorExpression(_), TemporaryVariable(_, _), DeclaredVariable(_, _, _), DefaultArgument(_): e;
 			case Variable(name, span, reference):
 				var imported = importedReference(name, locals, aliases),
+					builtin = imported != null || locals.exists(compiler.core.QualifiedName.first(name))
+						? null : compiler.runtime.BuiltinMethods.staticOfPath(name),
 					resolved = imported != null ? storedImport(name, imported, aliases,
-						span) : stored(moduleMemberPath(name, module, entry, locals), aliases);
+						span) : builtin != null ? builtin : stored(moduleMemberPath(name, module, entry, locals),
+						aliases);
 				resolved == name ? e : Variable(resolved, span,
 					compiler.syntax.Ast.AstReference.renamed(reference, name));
 			case Member(object, name, s):
@@ -704,7 +707,12 @@ class ModuleCanonicalizer {
 					imported = qualifiedName == null ? null : importedReference(qualifiedName, locals, aliases),
 					// A module-level variable named by its full path (`pack.Mod.x`) is read where it is stored.
 					storedPath = qualifiedName == null || imported != null ? null : stored(qualifiedName, aliases);
+				// A built-in type's static (`Int.MAX`) is its module's member, where no local or import has the type's name.
+				var builtin = qualifiedName == null || imported != null
+					|| locals.exists(compiler.core.QualifiedName.first(qualifiedName))
+					? null : compiler.runtime.BuiltinMethods.staticOfPath(qualifiedName);
 				if (imported != null) Variable(storedImport(qualifiedName, imported, aliases, s), s);
+				else if (builtin != null) Variable(builtin, s);
 				else if (storedPath != null && storedPath != qualifiedName) Variable(storedPath, s);
 				else Member(canonicalExpression(object, module, entry, locals, aliases), name, s);
 			case Add(a, b, s): Add(canonicalExpression(a, module, entry, locals, aliases),
@@ -825,11 +833,19 @@ class ModuleCanonicalizer {
 			case Range(start, rangeEnd,
 				s): Range(canonicalExpression(start, module, entry, locals, aliases),
 				canonicalExpression(rangeEnd, module, entry, locals, aliases), s);
+			// A method of a built-in type's static (`Int.MIN.abs()`) is called on the value.
+			case Call(name, args, s, _) if (!locals.exists(compiler.core.QualifiedName.first(name))
+				&& resolveOptionalExpressionAlias(name, aliases) == null
+				&& compiler.runtime.BuiltinMethods.staticReceiverOf(name) != null):
+				MethodCall(Variable(compiler.runtime.BuiltinMethods.staticReceiverOf(name), s),
+					name.substr(name.lastIndexOf(".") + 1),
+					[for (argument in args) canonicalExpression(argument, module, entry, locals, aliases)], s);
 			case Call(name, args, s, reference):
 				var local = locals.get(compiler.core.QualifiedName.first(name)) == false,
 					imported = local ? null : resolveOptionalExpressionAlias(name, aliases),
+					builtin = local || imported != null ? null : compiler.runtime.BuiltinMethods.staticOfPath(name),
 					resolved = imported != null ? storedImport(name, imported, aliases,
-						s) : stored(moduleMemberPath(name, module, entry, locals), aliases);
+						s) : builtin != null ? builtin : stored(moduleMemberPath(name, module, entry, locals), aliases);
 				Call(resolved, [for (argument in args) canonicalExpression(argument, module, entry, locals, aliases)],
 					s,
 					resolved == name ? reference : compiler.syntax.Ast.AstReference.renamed(reference, name));

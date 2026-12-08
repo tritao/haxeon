@@ -3,16 +3,24 @@ package compiler.runtime;
 import compiler.core.StdlibNames;
 
 /**
-	The methods of the built-in types, declared in `std.builtin` (ADR 0007, section 21; ADR 0020): the dependency scanner
-	loads a type's module when a source names one of its methods, and the typer types a call or a method value by the
-	module's function, with the receiver as its first argument. A compiler test checks each list against its module's
-	functions.
+	The methods and statics of the built-in types, declared in `std.builtin` (ADR 0007, sections 21 and 26; ADR 0020): the
+	dependency scanner loads a type's module when a source names one of its methods, and the typer types a call or a method
+	value by the module's function, with the receiver as its first argument. A static, marked `@:onType` in the module, is
+	named on the type (`Int.MAX`): the scanner loads the module, and the canonical program names the module's member
+	(`staticOf`). A compiler test checks each list against its module.
 **/
 class BuiltinMethods {
-	/** Each module, with the methods it gives its type. */
-	public static final MODULES:Array<{module:String, methods:Array<String>}> = [
+	/** Each module, with the type it is for, the methods it gives the type, and the statics it gives it (`@:onType`). */
+	public static final MODULES:Array<{
+		module:String,
+		type:Null<String>,
+		methods:Array<String>,
+		statics:Array<String>
+	}> = [
 		{
 			module: StdlibNames.STRING_METHODS,
+			type: "String",
+			statics: ["fromCharCode"],
 			methods: [
 				"startsWith", "endsWith", "removePrefix", "isEmpty", "trim", "trimStart", "trimEnd", "replace",
 				"padStart", "padEnd",
@@ -27,6 +35,8 @@ class BuiltinMethods {
 		},
 		{
 			module: StdlibNames.ARRAY_METHODS,
+			type: "Array",
+			statics: [],
 			methods: [
 				"push", "add", "unshift", "pop", "shift", "insert", "remove", "contains", "indexOf", "exists", "resize",
 				"truncate",
@@ -37,19 +47,36 @@ class BuiltinMethods {
 		},
 		{
 			module: StdlibNames.ITERATOR_METHODS,
+			type: "Iterator",
+			statics: [],
 			methods: ["map", "filter", "fold", "any", "all", "count", "find", "toArray"]
 		},
 		{
 			module: StdlibNames.MAP_METHODS,
+			type: "Map",
+			statics: [],
 			methods: [
 				"set", "get", "exists", "remove", "keys", "values", "iterator", "keyArray", "valueArray", "copy",
 				"clear", "size", "toString", "keyValueIterator"
 			]
 		},
-		{module: StdlibNames.INT_METHODS, methods: ["abs", "min", "max", "clamp", "sign"]},
-		{module: StdlibNames.INT64_METHODS, methods: ["abs", "min", "max", "clamp", "sign", "toInt", "toFloat"]},
+		{
+			module: StdlibNames.INT_METHODS,
+			type: "Int",
+			statics: ["MIN", "MAX"],
+			methods: ["abs", "min", "max", "clamp", "sign"]
+		},
+		{
+			module: StdlibNames.INT64_METHODS,
+			// `haxe.Int64` until it is a built-in name (ADR 0007 section 26, step 2).
+			type: null,
+			statics: [],
+			methods: ["abs", "min", "max", "clamp", "sign", "toInt", "toFloat"]
+		},
 		{
 			module: StdlibNames.FLOAT_METHODS,
+			type: "Float",
+			statics: [],
 			methods: [
 				"abs", "min", "max", "clamp", "floor", "ceil", "round", "truncate", "toInt", "toInt64", "sqrt", "pow",
 				"exp",
@@ -59,6 +86,45 @@ class BuiltinMethods {
 			]
 		}
 	];
+
+	/**
+	 * The member of a built-in type's module that `owner.member` names, when `owner` is a built-in type and `member` one of its
+	 * statics (`Int.MAX` is `std.builtin.IntMethods.MAX`); null otherwise.
+	 */
+	public static function staticOf(owner:String, member:String):Null<String> {
+		for (entry in MODULES)
+			if (entry.type == owner)
+				return entry.statics.indexOf(member) >= 0 ? entry.module + "." + member : null;
+		return null;
+	}
+
+	/** `staticOf` for the dotted name `path`, read as owner and member: `Int.MAX`. */
+	public static function staticOfPath(path:String):Null<String> {
+		var dot = path.lastIndexOf(".");
+		return dot <= 0 || path.indexOf(".") != dot ? null : staticOf(path.substr(0, dot), path.substr(dot + 1));
+	}
+
+	/** The statics of the built-in type `type`, or null when it is not one. */
+	public static function staticsOf(type:String):Null<Array<String>> {
+		for (entry in MODULES)
+			if (entry.type == type)
+				return entry.statics;
+		return null;
+	}
+
+	/** Whether `name` is a built-in type's, which names no module: a dotted name it starts names the type's members. */
+	public static function isType(name:String):Bool {
+		for (entry in MODULES)
+			if (entry.type == name)
+				return true;
+		return false;
+	}
+
+	/** The built-in static that the dotted call `name` calls a method of (`Int.MIN.abs`: `Int.MIN`), as `staticOf` names it. */
+	public static function staticReceiverOf(name:String):Null<String> {
+		var dot = name.lastIndexOf(".");
+		return dot <= 0 ? null : staticOfPath(name.substr(0, dot));
+	}
 
 	/** Whether `module` declares a built-in type's methods. */
 	public static function declares(module:String):Bool {

@@ -164,6 +164,7 @@ class StdlibNames {
 	public static inline final STRING_CODES = "haxe.StringCodes";
 
 	public static inline final STRING_CODES_FROM_CHAR_CODE = "haxe.StringCodes.fromCharCode";
+	public static inline final STRING_FROM_CHAR_CODE = "std.builtin.StringMethods.fromCharCode";
 
 	/** The module of Haxe's enum extensions, which a call of one of their names loads (`ENUM_VALUE_TOOL_NAMES`). */
 	public static inline final ENUM_TOOLS = "haxe.EnumTools";
@@ -433,6 +434,7 @@ class StdlibNames {
 		OBJECT_MAP,
 		STRING_CODES,
 		STRING_CODES_FROM_CHAR_CODE,
+		STRING_FROM_CHAR_CODE,
 		ENUM_TOOLS,
 		ENUM_VALUE_TOOLS,
 		HL_BYTES,

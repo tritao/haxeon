@@ -2201,6 +2201,10 @@ class BodyTyper implements BodyTyping {
 						_ = parts[1],
 						enumName = leadingParts(name, parts, parts.length - 1),
 						enumCaseName = parts[parts.length - 1];
+					// The canonical program names a built-in type's static by its module's member (`Int.MAX`).
+					if (parts.length == 2 && compiler.runtime.BuiltinMethods.isType(objectName)
+						&& !scope.hasVisibleLocal(objectName))
+						throw CallResolver.missingBuiltinStatic(objectName, enumCaseName, span);
 					var enumAbstractName = session.enumAbstractName(enumName);
 					if (enumAbstractName != null) {
 						var enumAbstract = session.enumAbstractDecls.required(enumAbstractName);
@@ -2456,6 +2460,12 @@ class BodyTyper implements BodyTyping {
 	}
 
 	public function typeMember(object:AstExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression {
+		// The canonical program names a built-in type's static by its module's member, so one left here is not a static.
+		switch object {
+			case Variable(owner, _) if (compiler.runtime.BuiltinMethods.isType(owner) && !scope.hasVisibleLocal(owner)):
+				throw CallResolver.missingBuiltinStatic(owner, name, span);
+			default:
+		}
 		return memberOrExtension(typeReceiver(object, scope), name, span, scope);
 	}
 

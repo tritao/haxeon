@@ -2211,6 +2211,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 					return extension;
 				throw missingStatic(name.substr(0, dot), name.substr(dot + 1), span);
 			}
+			if (dot > 0 && compiler.runtime.BuiltinMethods.isType(name.substr(0, dot)))
+				throw missingBuiltinStatic(name.substr(0, dot), name.substr(dot + 1), span);
 			throw new CompileError(Diagnostic.unresolved(DiagnosticCode.DECLARATION_OR_MODIFIER,
 				UnresolvedNameKind.WantedFunction, name, span));
 		}
@@ -2829,6 +2831,15 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	}
 
 	/** The error for a static member `owner` lacks: one `@:only` left out of this build names its targets. */
+	/** The error for `owner.member`, where `owner` is a built-in type with no static `member`; it lists the ones it has. */
+	public static function missingBuiltinStatic(owner:String, member:String, span:SourceSpan):CompileError {
+		var statics = compiler.runtime.BuiltinMethods.staticsOf(owner) ?? [],
+			diagnostic = new Diagnostic(DiagnosticCode.NAME_OR_MEMBER, '$owner has no static "$member"', span);
+		diagnostic.notes.push(statics.length == 0
+			? '$owner has no statics' : 'the statics of $owner are ${statics.join(", ")}');
+		return new CompileError(diagnostic);
+	}
+
 	function missingStatic(owner:String, name:String, span:SourceSpan):MissingMember {
 		var leftOut = session.declarations.leftOutDeclaration(owner) ?? session.declarations.leftOutDeclaration(owner,
 			name);
@@ -3296,7 +3307,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				fail(DiagnosticCode.VALUE_CONVERSION, "String.__alloc__ expects an Int length", length.span);
 			return new TypedExpression(TCall("__string_from_bytes", [bytes, length]), TString, span);
 		}
-		if (name == "String.fromCharCode") {
+		if (name == StdlibNames.STRING_FROM_CHAR_CODE) {
 			if (arguments.length != 1)
 				fail(DiagnosticCode.CALL_FORM,
 					'Function "String.fromCharCode" expects 1 argument, got ${arguments.length}', span);

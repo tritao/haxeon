@@ -26,6 +26,13 @@ internal extern function asciiUpperCase(text:String):String;
 	return.
 **/
 class StringMethods {
+	/**
+		`String.fromCharCode(code)`: the one-character String of code point `code` (ADR 0007 section 26). The compiler types
+		each call in place, this body's too; the body is what the function is as a value.
+	**/
+	@:onType public static function fromCharCode(code:Int):String
+		return String.fromCharCode(code);
+
 	/** `text.charAt(index)`: the code unit at `index` as a String, empty when `index` is outside `text`. */
 	public static extern function charAt(text:String, index:Int):String;
 

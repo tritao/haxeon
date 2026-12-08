@@ -34,6 +34,7 @@ inline_cases=(
 	q3-dynamic-array-boundaries
 	array-read-out-of-range
 	runtime-failure-messages
+	builtin-statics
 	q3-dynamic-equality-fallbacks
 	generic-map-read-view
 	map-null-string-keys
