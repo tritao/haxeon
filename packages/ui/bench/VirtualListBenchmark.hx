@@ -14,7 +14,6 @@ import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.text.Text;
 import std.process.Environment;
 import std.reactive.Signal;
-import std.text.Numbers;
 import std.time.Instant;
 
 /** Measures the Haxe virtual-list boundary without materializing the dataset. */
@@ -410,7 +409,7 @@ private class BenchmarkTreeModel implements TreeViewModel {
 
 	public function extentAt(key:String):Float {
 		extentCalls++;
-		var index = Numbers.parseInt(key.removePrefix("root:")).unwrap();
+		var index = Int.parse(key.removePrefix("root:")).unwrap();
 		return 24.0 + (index % 2) * 8.0;
 	}
 

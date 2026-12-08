@@ -1,7 +1,6 @@
 package haxeon.ui.core;
 
 import haxeon.ui.core.UiEvent;
-import std.text.Numbers;
 
 /** A normalized key/modifier chord used by application commands. */
 struct Shortcut implements Hashable {
@@ -116,7 +115,7 @@ struct Shortcut implements Hashable {
 		}
 		if (name.startsWith("f")) {
 			var digits = name.removePrefix("f");
-			switch Numbers.parseInt(digits) {
+			switch Int.parse(digits) {
 				case Ok(number) if (number >= 1 && number <= 25 && '$number' == digits): return 289 + number;
 				case _:
 			}
@@ -126,7 +125,7 @@ struct Shortcut implements Hashable {
 				return named.key.rawValue;
 		if (name.startsWith("key")) {
 			var digits = name.removePrefix("key");
-			switch Numbers.parseInt(digits) {
+			switch Int.parse(digits) {
 				case Ok(code) if (code > 0 && '$code' == digits): return code;
 				case _:
 			}

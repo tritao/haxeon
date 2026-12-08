@@ -6,7 +6,6 @@ import nativekit.ffi.NativeKitNetTypes.HttpMethod;
 import std.bytes.Bytes;
 import std.process.Command;
 import std.process.Redirect;
-import std.text.Numbers;
 
 /**
  * Loopback contract test for HttpClient: a buffered request's response and its copied headers, and a streaming one's
@@ -21,7 +20,7 @@ class NativeKitHttpEventTests {
 		};
 		var port = Bytes.alloc(16),
 			read = fixture.stdout.readWithin(10.0, port).unwrapOr(0),
-			fixturePort = Numbers.parseInt(StringTools.trim(port.getString(0, read))).unwrapOr(0);
+			fixturePort = Int.parse(StringTools.trim(port.getString(0, read))).unwrapOr(0);
 		if (fixturePort <= 0) {
 			fixture.kill();
 			trace("the HTTP fixture did not say its port");

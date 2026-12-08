@@ -21,7 +21,6 @@ import haxeon.audio.DspWavetable;
 import haxeon.platform.Runtime;
 import nativekit.ffi.NativeKitAudio;
 import nativekit.ffi.NativeKitAudioTypes;
-import std.math.Constants;
 
 /** Public DSP names expose the projected native enum types and raw values. */
 @:test function enumRawValues():Void {
@@ -58,7 +57,7 @@ import std.math.Constants;
 		engine = DspEngine.create(options);
 		var samples:Array<Float> = [];
 		for (index in 0...32)
-			samples.push((2.0 * Constants.PI * index / 32.0).sin());
+			samples.push((2.0 * Float.PI * index / 32.0).sin());
 		wavetable = DspWavetable.fromSamples(samples);
 		var builder = DspPatch.builder();
 		builder.oscillators[0].wavetable = wavetable;

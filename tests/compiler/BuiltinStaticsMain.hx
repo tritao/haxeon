@@ -8,12 +8,13 @@ import compiler.core.Diagnostic.CompileError;
 class BuiltinStaticsMain {
 	static function main():Void {
 		Frontend.compile("function main():Int { var f = String.fromCharCode; return Int.MAX + Int.MIN.abs() + f(65).length; }");
-		expectError("a read", "return Int.LARGEST;", 'Int has no static "LARGEST"', "the statics of Int are MIN, MAX");
+		expectError("a read", "return Int.LARGEST;", 'Int has no static "LARGEST"',
+			"the statics of Int are MIN, MAX, parse");
 		expectError("a call", "return Int.largest(1);", 'Int has no static "largest"',
-			"the statics of Int are MIN, MAX");
-		expectError("a type without statics", "return Float.MAX;", 'Float has no static "MAX"', "Float has no statics");
+			"the statics of Int are MIN, MAX, parse");
+		expectError("a type without statics", "return Array.MAX;", 'Array has no static "MAX"', "Array has no statics");
 		expectError("a Haxe helper of Int64", "return Int64.make(0, 1).toInt();", 'Int64 has no static "make"',
-			"Int64 has no statics", "haxe.Int64");
+			"the statics of Int64 are MIN, MAX, parse", "haxe.Int64");
 		// A 64-bit literal is a constant of the built-in type, an inline one too, with no call into the compatibility package.
 		var program = Frontend.compile("class Limits { public static inline final MAX:Int64 = 0x7FFFFFFFFFFFFFFF; }"
 			+ " function main():Int { return (Limits.MAX >> 32).toInt(); }");

@@ -5,7 +5,6 @@ import haxeon.ui.host.UiHostOptions;
 import nativekit.ffi.NativeKitGpu;
 import nativekit.ffi.NativeKitTypes.GraphicsApi;
 import std.process.Environment;
-import std.text.Numbers;
 import testing.ExplorerSoak;
 
 /**
@@ -67,7 +66,7 @@ class ShowcaseDesktop {
 
 	/** `argument`'s number after `prefix`, when it is at least `minimum`. */
 	static function number(argument:String, prefix:String, minimum:Int):Null<Int>
-		return switch Numbers.parseInt(argument.removePrefix(prefix)) {
+		return switch Int.parse(argument.removePrefix(prefix)) {
 			case Ok(parsed) if (parsed >= minimum): parsed;
 			case _: null;
 		};

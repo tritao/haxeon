@@ -17,7 +17,6 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.State;
 import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
-import std.math.Constants;
 
 /** Indeterminate progress indicator rendered from reusable procedural paths. */
 class Spinner implements View {
@@ -232,7 +231,7 @@ internal class SpinnerPainter implements Disposable {
 			if (distance < 0.0)
 				distance += 1.0;
 			var alpha = 0.18 + 0.82 * (1.0 - distance);
-			var angle = normalized * TwoPi - Constants.PI * 0.5;
+			var angle = normalized * TwoPi - Float.PI * 0.5;
 			canvas.withState(dot -> {
 				dot.translate(angle.cos() * 0.74, angle.sin() * 0.74);
 				dot.scale(0.11, 0.11);

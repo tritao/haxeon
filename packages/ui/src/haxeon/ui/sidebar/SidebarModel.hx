@@ -1,7 +1,6 @@
 package haxeon.ui.sidebar;
 
 import haxeon.ui.core.View;
-import std.text.Numbers;
 
 /** View-independent sidebar registration and validated persistent presentation. */
 class SidebarModel {
@@ -228,7 +227,7 @@ class SidebarModel {
 		var nextWidth = width;
 		if (!legacy) {
 			if (!widthPattern.match(parts[3])) return false;
-			nextWidth = switch Numbers.parseFloat(parts[3]) {
+			nextWidth = switch Float.parse(parts[3]) {
 				case Ok(parsed): parsed;
 				case Err(_): return false;
 			}
@@ -240,7 +239,7 @@ class SidebarModel {
 		if (legacy && rows != "") for (row in rows.split(";")) {
 			var fields = row.split(",");
 			if (!widthPattern.match(fields[1])) return false;
-			var oldWidth = switch Numbers.parseFloat(fields[1]) {
+			var oldWidth = switch Float.parse(fields[1]) {
 				case Ok(parsed): parsed;
 				case Err(_): return false;
 			}

@@ -63,19 +63,19 @@ class BuiltinMethods {
 		{
 			module: StdlibNames.INT_METHODS,
 			type: "Int",
-			statics: ["MIN", "MAX"],
+			statics: ["MIN", "MAX", "parse"],
 			methods: ["abs", "min", "max", "clamp", "sign"]
 		},
 		{
 			module: StdlibNames.INT64_METHODS,
 			type: "Int64",
-			statics: [],
+			statics: ["MIN", "MAX", "parse"],
 			methods: ["abs", "min", "max", "clamp", "sign", "toInt", "toFloat"]
 		},
 		{
 			module: StdlibNames.FLOAT_METHODS,
 			type: "Float",
-			statics: [],
+			statics: ["PI", "E", "POSITIVE_INFINITY", "NEGATIVE_INFINITY", "NaN", "parse"],
 			methods: [
 				"abs", "min", "max", "clamp", "floor", "ceil", "round", "truncate", "toInt", "toInt64", "sqrt", "pow",
 				"exp",

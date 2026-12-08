@@ -28,7 +28,7 @@ Look up Haxeon language features, commands, libraries and target behavior.
 - [Encodings](ENCODING.md) explains Base64 and URL components with `std.encoding`.
 - [JSON](JSON.md) explains how to read JSON text into values, a token at a time or as a tree, and write it with `std.json`.
 - [Logging](LOGGING.md) explains how to write records by level and logger name to a sink with `std.log`.
-- [Numbers](NUMBERS.md) explains the methods of an `Int` and a `Float` (rounding, conversion, powers, trigonometry) and `std.math.Constants`.
+- [Numbers](NUMBERS.md) explains the methods of an `Int` and a `Float` (rounding, conversion, powers, trigonometry) and their constants.
 - [Random numbers](RANDOM.md) explains the seeded generator of `std.random`, the same on every target.
 - [Streams](IO.md) explains how to read and write a source or sink of bytes a part at a time with `std.io`, the standard input, output and error included.
 - [Processes](PROCESSES.md) explains how to run programs and read what they write with `std.process`.

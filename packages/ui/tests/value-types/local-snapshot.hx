@@ -9,7 +9,6 @@ import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleResolver;
 import haxeon.ui.style.StyleTarget;
 import haxeon.ui.style.StyleValue;
-import std.math.Constants;
 
 function checkAnimationDeadlines():Int {
 	var scheduler = new haxeon.ui.animation.AnimationScheduler(), visible = false;
@@ -87,8 +86,8 @@ function main():Int {
 	var signs = new StyleResolver();
 	signs.resolve(new StyleTarget("sign", "positive"), null, null, null, positive);
 	var signed = signs.resolve(new StyleTarget("sign", "negative"), null, null, null, negative).toNodeStyle();
-	if (1.0 / signed.padding.left != Constants.NEGATIVE_INFINITY
-		|| 1.0 / signed.background.red != Constants.NEGATIVE_INFINITY
-		|| 1.0 / signed.transform.tx != Constants.NEGATIVE_INFINITY) return 3;
+	if (1.0 / signed.padding.left != Float.NEGATIVE_INFINITY
+		|| 1.0 / signed.background.red != Float.NEGATIVE_INFINITY
+		|| 1.0 / signed.transform.tx != Float.NEGATIVE_INFINITY) return 3;
 	return 42;
 }

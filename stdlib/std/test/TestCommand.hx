@@ -6,7 +6,6 @@ package std.test;
 import std.io.Stdio;
 import std.process.ArgumentParser;
 import std.process.Environment;
-import std.text.Numbers;
 
 /** The command line of a tests program: what the entry `haxeon test` writes runs its tests through. */
 class TestCommand {
@@ -25,7 +24,7 @@ class TestCommand {
 			'$DEFAULT_TIMEOUT_SECONDS');
 		return switch parser.parse(Environment.arguments()) {
 			case Ok(parsed):
-				switch Numbers.parseFloat(parsed.value("timeout") ?? "") {
+				switch Float.parse(parsed.value("timeout") ?? "") {
 					case Ok(seconds) if (seconds >= 0): TestRun.run(tests, parsed.value("filter") ?? "", seconds);
 					case _:
 						_ = Stdio.stderr()

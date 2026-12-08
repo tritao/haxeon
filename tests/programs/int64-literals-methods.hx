@@ -1,6 +1,5 @@
 // A literal beyond 32 bits is an Int64 (ADR 0019), a Float where one is expected; Int64 has methods by name, Float has
-// toInt64 and Numbers has parseInt64.
-import std.text.Numbers;
+// toInt64 and Int64 has parse.
 
 // A literal beyond 32 bits is a constant, so an inline one folds; the halves below make the low word's sign bit carry.
 class Limits {
@@ -25,13 +24,13 @@ function main():Int {
 	if ((2.5e12).toInt64() != 2500000000000 || '${(1e300).toInt64()}' != "9223372036854775807"
 		|| (-1e300).toInt64() != minimum || (0.0 / 0.0).toInt64() != 0)
 		return 5;
-	if (Numbers.parseInt64("-9223372036854775808").unwrap() != minimum
-		|| '${Numbers.parseInt64("9223372036854775807").unwrap()}' != "9223372036854775807"
-		|| Numbers.parseInt64("ff", 16).unwrap() != 255)
+	if (Int64.parse("-9223372036854775808").unwrap() != minimum
+		|| '${Int64.parse("9223372036854775807").unwrap()}' != "9223372036854775807"
+		|| Int64.parse("ff", 16).unwrap() != 255)
 		return 6;
-	if ('${Numbers.parseInt64("9223372036854775808")}' != "Err(OutOfRange)"
-		|| '${Numbers.parseInt64("1x")}' != "Err(Invalid(1))"
-		|| '${Numbers.parseInt64("")}' != "Err(Empty)")
+	if ('${Int64.parse("9223372036854775808")}' != "Err(OutOfRange)"
+		|| '${Int64.parse("1x")}' != "Err(Invalid(1))"
+		|| '${Int64.parse("")}' != "Err(Empty)")
 		return 7;
 	if ('${Limits.MAX}' != "9223372036854775807" || Limits.MAX + 1 != minimum || '${0x8000000000000000}' != '$minimum')
 		return 8;

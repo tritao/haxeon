@@ -16,7 +16,6 @@ import std.json.Json;
 import std.json.JsonField;
 import std.json.JsonObject;
 import std.json.JsonValue;
-import std.text.Numbers;
 
 /** Structured editor for `JsonValue` payloads. Nested lists expose individual items; each action
  * stages a new value, leaving the one it started from unchanged. Apply submits the entire value as one transaction.
@@ -186,12 +185,12 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 				inlineField:Bool = false):View {
 			var address = addressOf(path), draftKey = address;
 			var label = component == null ? descriptor.label + " " + (vector
-				&& path.length == 1 ? (Numbers.parseInt(path[0]).unwrapOr(4) < 4 ? [
+				&& path.length == 1 ? (Int.parse(path[0]).unwrapOr(4) < 4 ? [
 					"X",
 					"Y",
 					"Z",
 					"W"
-				][Numbers.parseInt(path[0]).unwrap()] : '${path[0]}')
+				][Int.parse(path[0]).unwrap()] : '${path[0]}')
 				: "item " + path.join(".")) : descriptor.label + (path.length == 1 ? "" : " item " + path.slice(0,
 				path.length - 1).join(".")) + " " + component;
 			switch item {
@@ -454,7 +453,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 		for (part in path) {
 			if (current == null) return null;
 			current = switch current {
-				case List(_): current.at(Numbers.parseInt(part).unwrapOr(-1));
+				case List(_): current.at(Int.parse(part).unwrapOr(-1));
 				case Object(fields): fields.field(part);
 				default: null;
 			}
@@ -471,7 +470,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 		var part = path[depth];
 		switch value {
 			case List(items):
-				var index = Numbers.parseInt(part).unwrapOr(-1);
+				var index = Int.parse(part).unwrapOr(-1);
 				if (index < 0 || index >= items.length) return null;
 				var child = put(items[index], path, next, depth + 1);
 				if (child == null) return null;

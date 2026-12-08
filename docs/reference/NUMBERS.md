@@ -1,14 +1,13 @@
 # Numbers
 
-An `Int` and a `Float` have methods for what Haxe's `Math` and `Std.int` did, and `std.math.Constants` holds the
-constants. The methods answer what arithmetic answers: an `Int`'s wrap as 32-bit integers do, a `Float`'s are NaN in and
+An `Int` and a `Float` have methods for what Haxe's `Math` and `Std.int` did, and the constants are the types' own:
+`Float.PI`, `Int.MAX`, `Int64.MIN`. The methods answer what arithmetic answers: an `Int`'s wrap as 32-bit integers do, a `Float`'s are NaN in and
 NaN out.
 
 ```haxe
-import std.math.Constants;
 
 function main():Int {
-	var angle = Constants.PI / 4;
+	var angle = Float.PI / 4;
 	var length = 3.0.pow(2).sqrt();
 	var steps = (length * 10).floor().toInt();
 	return steps.clamp(0, 100) == 30 && angle.sin().isFinite() ? 0 : 1;
@@ -36,11 +35,11 @@ zero, a value beyond the `Int` range giving the nearest bound and NaN giving 0. 
 `Int64` is a 64-bit integer with the same operators as `Int` (`/` divides whole numbers), wrapping on overflow. An `Int`
 becomes one where an `Int64` is expected, and a literal beyond the 32-bit range is one:
 `var big = 5000000000;`. The other way is said: `value.toInt()` keeps the low 32 bits, `value.toFloat()` is exact below
-2^53. `std.text.Numbers.parseInt64` reads one from text, as `parseInt` does an `Int`.
+2^53. `Int64.parse` reads one from text, as `Int.parse` does an `Int`.
 
 | Constant | Value |
 | --- | --- |
-| `Constants.PI` | π |
-| `Constants.E` | e, the base of the natural logarithm |
-| `Constants.POSITIVE_INFINITY`, `Constants.NEGATIVE_INFINITY` | the values beyond every finite one |
-| `Constants.NaN` | not a number, the one value not equal to itself |
+| `Float.PI` | π |
+| `Float.E` | e, the base of the natural logarithm |
+| `Float.POSITIVE_INFINITY`, `Float.NEGATIVE_INFINITY` | the values beyond every finite one |
+| `Float.NaN` | not a number, the one value not equal to itself |

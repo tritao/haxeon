@@ -5,7 +5,6 @@ import haxeon.ui.FontCollection;
 import std.bytes.Bytes;
 import std.json.JsonValue;
 import std.process.ArgumentError;
-import std.text.Numbers;
 
 /**
  * What `UiHost.run` opens an application with: the window's title and size, the application's identity, and hooks for
@@ -160,7 +159,7 @@ class HostDiagnostics {
 					if (value.isEmpty()) return Err(InvalidValue("--capture", value, "a directory"));
 					directory = value;
 				case "--capture-seconds":
-					seconds = switch Numbers.parseFloat(value) {
+					seconds = switch Float.parse(value) {
 						case Ok(parsed) if (parsed.isFinite() && parsed >= 0): parsed;
 						case _: return Err(InvalidValue("--capture-seconds", value, "a number of seconds, 0 or more"));
 					}

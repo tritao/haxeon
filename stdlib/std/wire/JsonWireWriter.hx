@@ -2,7 +2,6 @@ package std.wire;
 
 import std.bytes.Bytes;
 import std.encoding.Base64;
-import std.math.Constants;
 import std.text.Format;
 import std.text.TextCursor;
 
@@ -109,9 +108,9 @@ class JsonWireWriter {
 	public function writeFloat(value:Float):Void {
 		if (value.isNaN())
 			writeString("float:NaN");
-		else if (value == Constants.POSITIVE_INFINITY)
+		else if (value == Float.POSITIVE_INFINITY)
 			writeString("float:+Infinity");
-		else if (value == Constants.NEGATIVE_INFINITY)
+		else if (value == Float.NEGATIVE_INFINITY)
 			writeString("float:-Infinity");
 		else
 			writeLiteral('$value');

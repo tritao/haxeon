@@ -1,6 +1,5 @@
 package haxeon.ui.core;
 
-import std.text.Numbers;
 
 /**
 	The UI's own checks and cost reports, all off unless a host or a test turns them on with
@@ -36,7 +35,7 @@ class UiDiagnostics {
 	public static function parse(variable:String->Null<String>):UiDiagnostics {
 		var diagnostics = new UiDiagnostics();
 		diagnostics.verifyLayout = variable("HAXEON_UI_VERIFY_LAYOUT") == "1";
-		switch Numbers.parseInt(variable("HAXEON_UI_VERIFY_RETENTION") ?? "") {
+		switch Int.parse(variable("HAXEON_UI_VERIFY_RETENTION") ?? "") {
 			case Ok(every) if (every > 0): diagnostics.verifyRetentionEvery = every;
 			case _:
 		}

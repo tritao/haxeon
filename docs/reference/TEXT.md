@@ -1,6 +1,6 @@
 # Text
 
-`std.text` builds text a part at a time and reads numbers from text, strictly, saying why when a text is not one.
+`std.text` builds text a part at a time and writes numbers as text; a number type reads itself from text (`Int.parse`), strictly, saying why when a text is not one.
 
 ```haxe
 import std.text.Numbers;
@@ -11,7 +11,7 @@ function main():Int {
 	text.append("total: ");
 	text.append(Numbers.fixed(41.5, 1));
 	println(text.toString());
-	return switch Numbers.parseInt("42") {
+	return switch Int.parse("42") {
 		case Ok(value): value;
 		case Err(_): 1;
 	}
@@ -112,12 +112,13 @@ function main():Int {
 
 | Call | Answers |
 | --- | --- |
-| `Numbers.parseInt(text, radix = 10)` | the `Int` the whole text is: an optional sign, then digits of the radix (2 to 36, letters of either case past 9) |
-| `Numbers.parseFloat(text)` | the `Float` the whole text is: digits with an optional `.` and fraction, an optional exponent, or `inf`, `infinity` or `nan` |
+| `Int.parse(text, radix = 10)` | the `Int` the whole text is: an optional sign, then digits of the radix (2 to 36, letters of either case past 9) |
+| `Int64.parse(text, radix = 10)` | the `Int64` the whole text is, read as `Int.parse` reads an `Int` |
+| `Float.parse(text)` | the `Float` the whole text is: digits with an optional `.` and fraction, an optional exponent, or `inf`, `infinity` or `nan` |
 
 Each answers a `Result`. Its `ParseError` says why the text is not a number: `Empty`, `Invalid(at)` for the first
 character that cannot be where it is (a space, a trailing unit as in `"2.5px"`), or `OutOfRange` for a value beyond the
-32-bit range or too large to be finite. `at` is a `TextIndex` into the text read, as every position is:
+type's range or too large to be finite. `at` is a `TextIndex` into the text read, as every position is:
 `text.slice(text.startIndex(), at).codePointCount()` is its column. Haxe's `Std.parseInt` and `Std.parseFloat` stay lenient: they read the number a
 text starts with, after spaces, and answer null or NaN when there is none.
 

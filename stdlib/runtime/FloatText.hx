@@ -8,7 +8,6 @@ import haxe.Int64;
 import runtime.FloatBits;
 import runtime.FloatTextTableData;
 import runtime.RuntimeData;
-import std.math.Constants;
 
 /*
  * Float text by unrounded scaling (https://research.swtch.com/fp): the shortest digits that read back as the same double,
@@ -56,7 +55,7 @@ function format(value:Float):String {
  */
 function parse(text:String):Float {
 	if (text == null)
-		return Constants.NaN;
+		return Float.NaN;
 	var length = byteLength(text), position = 0;
 	while (position < length) {
 		var code = byteAt(text, position);
@@ -68,9 +67,9 @@ function parse(text:String):Float {
 	if (position < length && (byteAt(text, position) == "+".code || byteAt(text, position) == "-".code))
 		negative = byteAt(text, position++) == "-".code;
 	if (hasWord(text, length, position, "inf"))
-		return negative ? Constants.NEGATIVE_INFINITY : Constants.POSITIVE_INFINITY;
+		return negative ? Float.NEGATIVE_INFINITY : Float.POSITIVE_INFINITY;
 	if (hasWord(text, length, position, "nan"))
-		return Constants.NaN;
+		return Float.NaN;
 	// The first 19 significant digits go to d; `cut` says a later one is nonzero.
 	var start = position, d = Int64.ofInt(0), ten = Int64.ofInt(10), count = 0, seen = 0, exponent = 0, cut = false;
 	while (position < length && isDigit(byteAt(text, position))) {
@@ -104,7 +103,7 @@ function parse(text:String):Float {
 		}
 	}
 	if (seen == 0)
-		return Constants.NaN;
+		return Float.NaN;
 	var end = position;
 	if (position < length && (byteAt(text, position) == "e".code || byteAt(text, position) == "E".code)) {
 		var cursor = position + 1, exponentNegative = false, value = 0, exponentDigits = 0;
@@ -123,7 +122,7 @@ function parse(text:String):Float {
 		return negative ? -0.0 : 0.0;
 	var result:Float;
 	if ((count < 19 ? count : 19) - 1 + exponent >= 309)
-		result = Constants.POSITIVE_INFINITY;
+		result = Float.POSITIVE_INFINITY;
 	else {
 		result = parseScaled(d, exponent);
 		// A nonzero digit past the 19th puts the value strictly between d and d + 1; when those round apart, decide exactly.
@@ -221,7 +220,7 @@ internal function parseScaled(d:Int64, p:Int):Float {
 	if (p < FloatTextTableData.MIN_EXPONENT)
 		return 0.0;
 	if (p > FloatTextTableData.MAX_EXPONENT)
-		return Constants.POSITIVE_INFINITY;
+		return Float.POSITIVE_INFINITY;
 	var one = Int64.ofInt(1), b = bitLength(d), lp = log2Pow10(p), e = 53 - b - lp;
 	if (e > 1074)
 		e = 1074;
@@ -235,7 +234,7 @@ internal function parseScaled(d:Int64, p:Int):Float {
 		return FloatBits.fromInt64(m);
 	var biased = 1075 - e;
 	if (biased >= 2047)
-		return Constants.POSITIVE_INFINITY;
+		return Float.POSITIVE_INFINITY;
 	return FloatBits.fromInt64((m - hidden) | (Int64.ofInt(biased) << 52));
 }
 

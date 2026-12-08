@@ -1,5 +1,3 @@
-import std.text.Numbers;
-
 // Parsing a number allocates nothing: it reads its text in place, and its error is an inline value. HashLink counts the
 // allocations; the parsing itself is std-text's, on every target.
 
@@ -8,9 +6,9 @@ function parsesInPlace(ints:Array<String>, floats:Array<String>):Bool {
 	std.memory.Collector.startCensus(0);
 	var before = std.memory.Collector.allocatedBytes(), sum = 0.0;
 	for (index in 0...ints.length)
-		sum += Numbers.parseInt(ints[index], 16).unwrapOr(0);
+		sum += Int.parse(ints[index], 16).unwrapOr(0);
 	for (index in 0...floats.length)
-		sum += Numbers.parseFloat(floats[index]).unwrapOr(0);
+		sum += Float.parse(floats[index]).unwrapOr(0);
 	var allocated = std.memory.Collector.allocatedBytes() - before;
 	std.memory.Collector.stopCensus();
 	return allocated == 0 && sum != 0;

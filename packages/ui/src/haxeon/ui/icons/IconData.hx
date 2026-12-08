@@ -1,7 +1,6 @@
 package haxeon.ui.icons;
 
 import haxeon.ui.Path;
-import std.math.Constants;
 
 /** Generated 24×24 vector paths derived from the vendored Lucide SVG assets. */
 class IconData {
@@ -101,7 +100,7 @@ class IconData {
 	static function settings():Path {
 		var path = new PathBuilder();
 		for (index in 0...32) {
-			var angle = -Constants.PI / 2 + index * Constants.PI / 16;
+			var angle = -Float.PI / 2 + index * Float.PI / 16;
 			var radius = index % 4 == 0 || index % 4 == 3 ? 8 : 10;
 			var x = 12 + angle.cos() * radius, y = 12 + angle.sin() * radius;
 			if (index == 0) path.moveTo(x, y);

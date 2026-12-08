@@ -1,6 +1,6 @@
 package std.text;
 
-/** Why text is not a number (`Numbers.parseInt`, `Numbers.parseFloat`). */
+/** Why text is not a number (`Int.parse`, `Int64.parse`, `Float.parse`). */
 enum ParseError {
 	/** The text is empty. */
 	Empty;

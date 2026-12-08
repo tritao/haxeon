@@ -38,7 +38,7 @@ them.
   - `Type.of(...)` builds one from parts, checking them (`JsonObject.of(fields)`);
   - `Type.fromX(x)` and `value.toX()` convert between representations (`Random.fromEntropy()`, `bytes.toHex()`,
     `value.toInt()`);
-  - `parse` reads text and answers a `Result` (`Numbers.parseInt`, `Json.parse`); a lenient prefix reader is Haxe's,
+  - `parse` reads text and answers a `Result` (`Int.parse`, `Json.parse`); a lenient prefix reader is Haxe's,
     not std's.
 - **An iterator a method answers is a class of its own,** not a structure of closures (ADR 0007, section 22).
 

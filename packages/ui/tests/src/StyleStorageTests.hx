@@ -14,7 +14,6 @@ import haxeon.ui.style.StyleState;
 import haxeon.ui.style.StyleTarget;
 import haxeon.ui.style.StyleValue;
 import haxeon.ui.style.VisualEffect;
-import std.math.Constants;
 import std.test.Expect;
 
 /** Everything `style` holds, as text: each property's set state, value and source. */
@@ -68,7 +67,7 @@ function describeStyle(style:ComputedStyle):String {
 
 /** NaN is the same as NaN, so a NaN value is no change; 0 and -0 lay out and paint the same, so neither is a change. */
 @:test function numbersCompareAsValues():Void {
-	var nan = Constants.NaN, zero = 0.0, minusZero = zero * -1.0;
+	var nan = Float.NaN, zero = 0.0, minusZero = zero * -1.0;
 	var styles = [for (value in [nan, nan, zero, minusZero, 1.0]) {
 		var builder = new StyleBuilder();
 		builder.setNumber(StyleProperty.Opacity, value, null);
@@ -79,7 +78,7 @@ function describeStyle(style:ComputedStyle):String {
 	Expect.that(StyleDiff.compare(styles[0], styles[2]).changed, "NaN against 0");
 	Expect.that(StyleDiff.compare(styles[3], styles[4]).changed, "-0 against 1");
 	// The value itself keeps its sign.
-	Expect.equal(1.0 / styles[3].getNumber(StyleProperty.Opacity), Constants.NEGATIVE_INFINITY);
+	Expect.equal(1.0 / styles[3].getNumber(StyleProperty.Opacity), Float.NEGATIVE_INFINITY);
 }
 
 /** A style names each value's source whatever the number of distinct sources, past what a byte could count. */
@@ -135,7 +134,7 @@ function describeStyle(style:ComputedStyle):String {
 	var positive = resolver.resolve(new StyleTarget("label"), parents[0]);
 	var negative = resolver.resolve(new StyleTarget("label"), parents[1]);
 	Expect.that(positive != negative, "a parent with -0 does not hit the style resolved under 0");
-	Expect.that(1.0 / negative.getNumber(StyleProperty.LetterSpacing) == Constants.NEGATIVE_INFINITY,
+	Expect.that(1.0 / negative.getNumber(StyleProperty.LetterSpacing) == Float.NEGATIVE_INFINITY,
 		"the child keeps the sign it inherits");
 }
 

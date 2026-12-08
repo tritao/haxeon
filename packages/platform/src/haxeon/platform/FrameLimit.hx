@@ -1,6 +1,5 @@
 package haxeon.platform;
 
-import std.text.Numbers;
 
 /** Counts successful presentations toward a diagnostic stop. */
 class FrameLimit {
@@ -37,7 +36,7 @@ class FrameLimit {
 				continue;
 			var value = argument.substr("--frames=".length);
 			if (!~/[^0-9]/.match(value))
-				switch Numbers.parseInt(value) {
+				switch Int.parse(value) {
 					case Ok(number) if (number > 0):
 						count = number;
 						continue;

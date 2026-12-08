@@ -1,10 +1,52 @@
 package std.builtin;
 
+import std.builtin.NumberScan.afterSign;
+import std.builtin.NumberScan.checkRadix;
+import std.builtin.NumberScan.codeAt;
+import std.builtin.NumberScan.digitValue;
+import std.text.ParseError;
+import std.text.Storage;
+import std.text.TextIndex;
+
 /**
 	Int64 methods written in Haxe. A call `value.name(arguments)` on an `Int64` is typed as `Int64Methods.name(value,
-	arguments)` (ADR 0019). They answer what the arithmetic answers, wrapping as 64-bit integers do.
+	arguments)` (ADR 0019), and a static marked `@:onType` is named on the type: `Int64.MAX` (ADR 0007 section 26). The
+	methods answer what the arithmetic answers, wrapping as 64-bit integers do.
 **/
 class Int64Methods {
+	/** `Int64.MIN`: the least `Int64`, -9223372036854775808. */
+	@:onType public static inline final MIN:Int64 = 0x8000000000000000;
+
+	/** `Int64.MAX`: the greatest `Int64`, 9223372036854775807. */
+	@:onType public static inline final MAX:Int64 = 0x7FFFFFFFFFFFFFFF;
+
+	/**
+		`Int64.parse(text, radix)`: the `Int64` that `text` is, in base `radix` (2 to 36), read as `Int.parse` reads an `Int`.
+		`OutOfRange` beyond the 64-bit range.
+	**/
+	@:onType public static function parse(text:String, radix:Int = 10):Result<Int64, ParseError> {
+		checkRadix(radix);
+		if (text.isEmpty())
+			return Err(Empty);
+		var end = Storage.end(text), negative = codeAt(text, 0, end) == "-".code, offset = afterSign(text, 0, end);
+		if (offset >= end)
+			return Err(Invalid(new TextIndex(offset)));
+		// Accumulated below zero, where the range reaches one further, so the minimum parses; checked before each step.
+		var limit = negative ? MIN : -MAX, before = limit / radix, value:Int64 = 0;
+		while (offset < end) {
+			var at = offset, code = Storage.codePointAt(text, offset), digit = digitValue(code);
+			offset += Storage.width(code);
+			if (digit >= radix)
+				return Err(Invalid(new TextIndex(at)));
+			if (value < before)
+				return Err(OutOfRange);
+			value = value * radix;
+			if (value < limit + digit)
+				return Err(OutOfRange);
+			value = value - digit;
+		}
+		return Ok(negative ? value : -value);
+	}
 	/** `value.abs()`: `value` without its sign; the minimum stays the minimum. */
 	@:pure public static inline function abs(value:Int64):Int64
 		return value < 0 ? -value : value;

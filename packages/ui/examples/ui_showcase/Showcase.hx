@@ -27,7 +27,6 @@ import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitConstants;
 import nativekit.ffi.NativeKitTypes;
 import nativekit.ffi.NativeKitUI;
-import std.math.Constants;
 
 /**
  * NativeKit Graphics Lab.
@@ -759,7 +758,7 @@ class Showcase implements Disposable {
 		var b = new PathBuilder();
 		for (index in 0...(points * 2)) {
 			var radius = index % 2 == 0 ? outer : inner;
-			var angle = -Constants.PI * 0.5 + index * Constants.PI / points;
+			var angle = -Float.PI * 0.5 + index * Float.PI / points;
 			var x = cx + angle.cos() * radius;
 			var y = cy + angle.sin() * radius;
 			if (index == 0)

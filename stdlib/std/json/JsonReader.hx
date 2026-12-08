@@ -1,6 +1,5 @@
 package std.json;
 
-import std.text.Numbers;
 import std.text.StringBuilder;
 import std.text.TextCursor;
 import std.text.TextIndex;
@@ -285,11 +284,11 @@ class JsonReader {
 		}
 		var text = cursor.sliceFrom(start);
 		if (integer)
-			switch Numbers.parseInt64(text) {
+			switch Int64.parse(text) {
 				case Ok(value): return Integer(value);
 				case Err(_):
 			}
-		return switch Numbers.parseFloat(text) {
+		return switch Float.parse(text) {
 			case Ok(value) if (value.isFinite()): Number(value);
 			case _:
 				failure = NumberOutOfRange(start);

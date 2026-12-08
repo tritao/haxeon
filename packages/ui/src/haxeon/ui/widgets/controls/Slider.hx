@@ -2,7 +2,6 @@ package haxeon.ui.widgets.controls;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
-import std.text.Numbers;
 
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
@@ -209,7 +208,7 @@ class Slider implements View implements Observable {
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
 
 	static function parseNumericValue(value:String):Null<Float>
-		return switch Numbers.parseFloat(value.trim()) {
+		return switch Float.parse(value.trim()) {
 			case Ok(number) if (finite(number)): number;
 			case _: null;
 		}

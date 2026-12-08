@@ -1,6 +1,5 @@
 package haxeon.ui.properties;
 
-import std.text.Numbers;
 
 /** Value snapshot exchanged between property descriptors and editors. */
 enum PropertyValue {
@@ -81,11 +80,11 @@ enum PropertyValue {
 			case Custom(_): null;
 			case Bool: value == "true" ? PropertyValue.Bool(true) :
 				value == "false" ? PropertyValue.Bool(false) : null;
-			case Int: switch Numbers.parseInt(value) {
+			case Int: switch Int.parse(value) {
 					case Ok(number) if ('$number' == value): PropertyValue.Int(number);
 					case _: null;
 				}
-			case Float: switch Numbers.parseFloat(value) {
+			case Float: switch Float.parse(value) {
 					case Ok(number) if (finite(number)): PropertyValue.Float(number);
 					case _: null;
 				}

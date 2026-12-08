@@ -18,7 +18,6 @@ import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.TextStyle;
 import haxeon.ui.Transform2D;
-import std.math.Constants;
 import std.time.Instant;
 import haxeon.ui.FontCollection.FontFamily;
 import haxeon.ui.LayoutStyle.LayoutAlignmentX;
@@ -831,7 +830,7 @@ internal class LayoutSolver {
 		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_TEXT_Y_OFFSET, box == null ? 0.0 : box.outTextY);
 		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_TEXT_WIDTH_OFFSET, box == null ? 0.0 : box.textWidth);
 		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_BASELINE_OFFSET, box != null && box.ownBaseline ? box.y
-			+ box.outBaseline : Constants.NaN);
+			+ box.outBaseline : Float.NaN);
 		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_SCROLL_X_OFFSET, box == null ? 0.0 : box.scrollX);
 		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_SCROLL_Y_OFFSET, box == null ? 0.0 : box.scrollY);
 		inline function int(offset:Int, value:Int):Void output.setInt32(record + offset, value);

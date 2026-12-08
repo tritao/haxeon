@@ -4,8 +4,6 @@ import std.bytes.Bytes;
 import std.encoding.Base64;
 import std.json.JsonReader;
 import std.json.JsonToken;
-import std.math.Constants;
-import std.text.Numbers;
 
 /** What a container open in a `JsonWireReader` is written as. */
 private enum JsonWireFrameKind {
@@ -141,7 +139,7 @@ class JsonWireReader {
 			case Integer(value) if (value >= -2147483648 && value <= 2147483647): value.toInt();
 			case Text(key) | Name(key):
 				var colon = key.find(":");
-				switch Numbers.parseInt(colon == null ? key : key.slice(key.startIndex(), colon)) {
+				switch Int.parse(colon == null ? key : key.slice(key.startIndex(), colon)) {
 					case Ok(id): id;
 					case Err(_): throw new WireFailure(Malformed("Expected JSON wire integer key"));
 				}
@@ -156,7 +154,7 @@ class JsonWireReader {
 		return switch takeValue() {
 			case Integer(value): value;
 			case Text(encoded) if (encoded.startsWith("i64:")):
-				switch Numbers.parseInt64(encoded.removePrefix("i64:")) {
+				switch Int64.parse(encoded.removePrefix("i64:")) {
 					case Ok(value): value;
 					case Err(_): throw new WireFailure(Malformed("Expected JSON Int64"));
 				}
@@ -171,9 +169,9 @@ class JsonWireReader {
 		return switch takeValue() {
 			case Number(value): value;
 			case Integer(value): value.toFloat();
-			case Text("float:NaN"): Constants.NaN;
-			case Text("float:+Infinity"): Constants.POSITIVE_INFINITY;
-			case Text("float:-Infinity"): Constants.NEGATIVE_INFINITY;
+			case Text("float:NaN"): Float.NaN;
+			case Text("float:+Infinity"): Float.POSITIVE_INFINITY;
+			case Text("float:-Infinity"): Float.NEGATIVE_INFINITY;
 			case _: throw new WireFailure(Malformed("Expected JSON float"));
 		}
 

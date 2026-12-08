@@ -17,6 +17,7 @@ import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.host.UiOverlay;
 import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
+import std.builtin.FloatMethods;
 import std.test.Expect;
 
 import haxeon.ui.LayoutSession;
@@ -182,8 +183,6 @@ import haxeon.ui.host.UiSurfaceBinding;
 import haxeon.ui.host.UiApplication;
 import haxeon.platform.PlatformClock;
 import haxeon.ui.core.UiDiagnostics;
-import std.math.Constants;
-import std.text.Numbers;
 import std.time.Instant;
 
 @:access(haxeon.ui.core.TextInputBridge)
@@ -5040,7 +5039,7 @@ class FrameworkSmoke {
 		var fonts = FontCollection.create();
 		defer fonts.dispose();
 		var rejected = false;
-		try UiOverlay.attach(null, null, null, Constants.NaN, fonts) catch (error:BindingError) {
+		try UiOverlay.attach(null, null, null, FloatMethods.NaN, fonts) catch (error:BindingError) {
 			rejected = error.kind == BindingErrorKind.InvalidArgument && error.operation == "UiOverlay.attach";
 		}
 		if (!rejected) throw "UiOverlay did not reject an invalid logical width";
@@ -7181,9 +7180,10 @@ private class SmokeVectorExtension implements PropertyEditorExtension {
 	public function parse(text:String):Null<Dynamic> {
 		var parts = (text == null ? "" : text).trim().split(",");
 		if (parts.length != 3) return null;
-		var x = Numbers.parseFloat(parts[0].trim()).unwrapOr(Constants.NaN);
-		var y = Numbers.parseFloat(parts[1].trim()).unwrapOr(Constants.NaN);
-		var z = Numbers.parseFloat(parts[2].trim()).unwrapOr(Constants.NaN);
+		// `Float` here is EffectParameterType's case, from the CustomEffect import: Float's statics are named by their class.
+		var x = FloatMethods.parse(parts[0].trim()).unwrapOr(FloatMethods.NaN);
+		var y = FloatMethods.parse(parts[1].trim()).unwrapOr(FloatMethods.NaN);
+		var z = FloatMethods.parse(parts[2].trim()).unwrapOr(FloatMethods.NaN);
 		return !finite(x) || !finite(y) || !finite(z) ? null : new SmokeVector(x, y, z);
 	}
 

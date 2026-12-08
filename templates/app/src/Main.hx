@@ -24,7 +24,6 @@ import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.text.Text;
 import std.reactive.Signal;
-import std.text.Numbers;
 
 /** The window's content. Change `view` while `haxeon run --watch` runs: the window updates and keeps the count. */
 class App implements UiApplication implements UiDiagnosticsProvider {
@@ -119,7 +118,7 @@ class Main {
 		return '${count.value}';
 
 	public static function restoreState(state:String):Void
-		count.value = Numbers.parseInt(state).unwrapOr(0);
+		count.value = Int.parse(state).unwrapOr(0);
 
 	public static function liveRelease():Void
 		if (app != null)

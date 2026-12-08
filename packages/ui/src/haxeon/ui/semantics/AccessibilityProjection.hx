@@ -13,7 +13,6 @@ import haxeon.ui.semantics.Semantics.AccessibilityAction;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.semantics.Semantics.AccessibilityState;
 import nativekit.ffi.NativeKitConstants;
-import std.math.Constants;
 
 /**
  * The accessibility tree as NativeKit holds it, kept between frames and changed where a frame changed it (ADR 0011,
@@ -365,8 +364,8 @@ internal class AccessibilityProjection {
 	static function resolvedBounds(record:AccessibilitySnapshotNode, records:Map<Int, AccessibilitySnapshotNode>):Rect {
 		var space = spaceOf(record, records);
 		var spaceX = space.x, spaceY = space.y;
-		var left = Constants.NEGATIVE_INFINITY, top = Constants.NEGATIVE_INFINITY;
-		var right = Constants.POSITIVE_INFINITY, bottom = Constants.POSITIVE_INFINITY;
+		var left = Float.NEGATIVE_INFINITY, top = Float.NEGATIVE_INFINITY;
+		var right = Float.POSITIVE_INFINITY, bottom = Float.POSITIVE_INFINITY;
 		var at = record;
 		while (at.flags & RelativeBounds != 0) {
 			var parent = records.get(at.parentId);

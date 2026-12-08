@@ -1,5 +1,14 @@
 package std.builtin;
 
+import std.builtin.NumberScan.afterSign;
+import std.builtin.NumberScan.codeAt;
+import std.builtin.NumberScan.failure;
+import std.builtin.NumberScan.isWordAt;
+import std.builtin.NumberScan.skipDigits;
+import std.text.ParseError;
+import std.text.Storage;
+import std.text.TextIndex;
+
 @:pure @:hlNative("haxeon_runtime", "__math_is_nan")
 internal extern function isNaNNative(value:Float):Bool;
 
@@ -38,9 +47,61 @@ internal extern function logNative(value:Float):Float;
 	Float methods written in Haxe. A call `value.name(arguments)` on a `Float` is typed as `FloatMethods.name(value, arguments)`
 	(ADR 0007, section 24). They answer a `Float`, NaN in and NaN out, except `toInt` and `toInt64`, the conversions to the
 	integers, and the tests `isNaN` and `isFinite`: rounding is exact for every value however large, and an integer is asked
-	for where it is meant, as `value.floor().toInt()`.
+	for where it is meant, as `value.floor().toInt()`. A static marked `@:onType` is named on the type: `Float.PI` (section
+	26).
 **/
 class FloatMethods {
+	/** `Float.PI`: the ratio of a circle's circumference to its diameter. */
+	@:onType public static inline final PI:Float = 3.141592653589793;
+
+	/** `Float.E`: the base of the natural logarithm. */
+	@:onType public static inline final E:Float = 2.718281828459045;
+
+	/** `Float.POSITIVE_INFINITY`: greater than every finite `Float`. */
+	@:onType public static inline final POSITIVE_INFINITY:Float = 1.0 / 0.0;
+
+	/** `Float.NEGATIVE_INFINITY`: less than every finite `Float`. */
+	@:onType public static inline final NEGATIVE_INFINITY:Float = -1.0 / 0.0;
+
+	/** `Float.NaN`: not a number, unequal to every `Float`, itself too. */
+	@:onType public static inline final NaN:Float = 0.0 / 0.0;
+
+	/**
+		`Float.parse(text)`: the `Float` that `text` is: an optional sign, then digits with an optional `.` and fraction (`1.5`,
+		`.5`, `2.`) and an optional exponent (`1e-3`), or `inf`, `infinity` or `nan` in any case, and nothing else.
+		`OutOfRange` when the value is too large to be finite. Haxe's `Std.parseFloat` is the lenient form.
+	**/
+	@:onType public static function parse(text:String):Result<Float, ParseError> {
+		if (text.isEmpty())
+			return Err(Empty);
+		var end = Storage.end(text), offset = afterSign(text, 0, end);
+		if (isWordAt(text, offset, end, "inf") || isWordAt(text, offset, end, "infinity"))
+			return Ok(codeAt(text, 0, end) == "-".code ? NEGATIVE_INFINITY : POSITIVE_INFINITY);
+		if (isWordAt(text, offset, end, "nan"))
+			return Ok(NaN);
+		// A digit is one unit wide, so the units a run of them spans count them.
+		var start = offset;
+		offset = skipDigits(text, offset, end);
+		var digits = offset - start;
+		if (codeAt(text, offset, end) == ".".code) {
+			start = offset + 1;
+			offset = skipDigits(text, start, end);
+			digits += offset - start;
+		}
+		if (digits == 0)
+			return Err(Invalid(failure(text, offset, end)));
+		var exponent = codeAt(text, offset, end);
+		if (exponent == "e".code || exponent == "E".code) {
+			start = afterSign(text, offset + 1, end);
+			offset = skipDigits(text, start, end);
+			if (offset == start)
+				return Err(Invalid(failure(text, offset, end)));
+		}
+		if (offset < end)
+			return Err(Invalid(new TextIndex(offset)));
+		var value = runtime.NumberText.parseFloat(text);
+		return value.isFinite() ? Ok(value) : Err(OutOfRange);
+	}
 	/** `value.abs()`: `value` without its sign. */
 	@:pure public static inline function abs(value:Float):Float
 		return absNative(value);

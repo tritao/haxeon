@@ -19,7 +19,6 @@ import std.json.JsonObject;
 import std.json.JsonValue;
 import sys.FileSystem;
 import sys.io.File;
-import std.math.Constants;
 
 /** Settings core: definitions, defaults, validation, change events and saving. */
 class SettingsTests {
@@ -192,7 +191,7 @@ class SettingsTests {
 		var scale = new SettingDefinition("a/scale", PropertyType.Float, PropertyValue.Int(1));
 		check(PropertyValue.same(scale.defaultValue, PropertyValue.Float(1.0)),
 			"an Int default of a Float setting becomes a Float");
-		check(scale.validate(PropertyValue.Float(Constants.NaN)) != null, "NaN is refused");
+		check(scale.validate(PropertyValue.Float(Float.NaN)) != null, "NaN is refused");
 	}
 
 	public static function checkRegistry():Void {

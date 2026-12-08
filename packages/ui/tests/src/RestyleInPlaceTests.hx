@@ -35,7 +35,6 @@ import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.text.Text;
 import haxeon.ui.widgets.text.TextField;
-import std.math.Constants;
 import std.reactive.Signal;
 
 /** A control the way a container uses one: built, then given a listener, a style change and an overlay child by its caller. */
@@ -688,9 +687,9 @@ private class PopupHost implements View {
 		signs.resolve(new haxeon.ui.style.StyleTarget("sign", "positive"), null, null, null, positive);
 		var signed = signs.resolve(new haxeon.ui.style.StyleTarget("sign",
 			"negative"), null, null, null, negative).toNodeStyle();
-		check(1.0 / signed.padding.left == Constants.NEGATIVE_INFINITY
-			&& 1.0 / signed.background.red == Constants.NEGATIVE_INFINITY
-			&& 1.0 / signed.transform.tx == Constants.NEGATIVE_INFINITY,
+		check(1.0 / signed.padding.left == Float.NEGATIVE_INFINITY
+			&& 1.0 / signed.background.red == Float.NEGATIVE_INFINITY
+			&& 1.0 / signed.transform.tx == Float.NEGATIVE_INFINITY,
 			"A cached local snapshot changed a signed zero");
 	}
 	static function check(value:Bool, message:String):Void if (!value) throw message;
