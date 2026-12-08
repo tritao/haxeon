@@ -86,11 +86,11 @@ class InterfaceValueDispatchMain {
 		if (oldMethods != 3 || methods != 1 || calls != 2
 			|| closures != 2) throw "Wrong direct/bound value-interface normalization";
 		IrTypedDispatch.generate(rewritten,
-			compiler.ir.model.IrProgramIndex.ofTables([value, owner], interfaces), "test");
+			compiler.ir.model.IrProgramIndex.ofTables([value, owner], interfaces), IrTypedDispatch.AT_DISPATCH);
 		var length = rewritten.length;
 		if (length != original.length + 4) throw "Direct and bound calls did not share their dispatchers";
 		IrTypedDispatch.generate(rewritten,
-			compiler.ir.model.IrProgramIndex.ofTables([value, owner], interfaces), "test");
+			compiler.ir.model.IrProgramIndex.ofTables([value, owner], interfaces), IrTypedDispatch.AT_DISPATCH);
 		if (rewritten.length != length) throw "Repeated dispatcher generation duplicated definitions";
 		var p = new IrProgram("main");
 		p.objects = [value, owner];
@@ -159,7 +159,7 @@ class InterfaceValueDispatchMain {
 		if (!badRejected) throw "Unchecked typed method ABI was accepted";
 		// Candidate discovery must be fresh even when an existing dispatcher has the same signature.
 		IrTypedDispatch.generate(rewritten, compiler.ir.model.IrProgramIndex.ofTables([value], interfaces),
-			"test");
+			IrTypedDispatch.AT_DISPATCH);
 		for (fn in rewritten) if (StringTools.startsWith(fn.name, IrTypedDispatch.PREFIX))
 			if (IrRows.has(fn, IrOpcode.Call, (body, row) -> {
 				var name = body.symbol(row).name;
@@ -167,7 +167,7 @@ class InterfaceValueDispatchMain {
 			}))
 				throw "Regeneration retained a removed implementation";
 		IrTypedDispatch.generate(rewritten,
-			compiler.ir.model.IrProgramIndex.ofTables([value, owner], interfaces), "test");
+			compiler.ir.model.IrProgramIndex.ofTables([value, owner], interfaces), IrTypedDispatch.AT_DISPATCH);
 		var index = -1;
 		for (i in 0...rewritten.length) if (StringTools.startsWith(rewritten[i].name, IrTypedDispatch.PREFIX))
 			{
@@ -179,7 +179,8 @@ class InterfaceValueDispatchMain {
 		rewritten[index] = existing.copyAs(existing.name, Ordinary, Bool);
 		var rejected = false;
 		try IrTypedDispatch.generate(rewritten,
-			compiler.ir.model.IrProgramIndex.ofTables([value, owner], interfaces), "test") catch (error:Dynamic) {
+			compiler.ir.model.IrProgramIndex.ofTables([value, owner], interfaces),
+			IrTypedDispatch.AT_DISPATCH) catch (error:Dynamic) {
 			rejected = Std.string(error).indexOf("Conflicting typed dispatch") >= 0;
 		}
 		if (!rejected) throw "Stale dispatcher signature was accepted";

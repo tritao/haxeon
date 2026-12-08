@@ -318,7 +318,7 @@ class IrInlineEnumLowering {
 			for (fn in made)
 				result.functions.push(fn);
 		}
-		IrTypedDispatch.generate(result.functions, IrProgramIndex.of(result), "inline-enum-lowering",
+		IrTypedDispatch.generate(result.functions, IrProgramIndex.of(result), IrTypedDispatch.AT_LOWERING,
 			stageMemos);
 		var extraStart = dispatched + made.length;
 		if (result.functions.length > extraStart)

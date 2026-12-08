@@ -40,6 +40,12 @@ import compiler.ir.model.Ir;
 class IrInterfaceDispatch {
 	/** The plan of each dispatch entry, by the entry's name, kept with the store (`IrInterfaceDispatchPlan`). */
 	@:processWide("a contribution's declaration, only ever read")
+	/** The interface methods each function calls (`IrContributionSummary`). */
+	@:processWide("a step's declaration, only ever read")
+	public static final CALL_REQUESTS =
+		new compiler.ir.reuse.IrStageMemos.IrSummaryKey<String>("interface-call-requests",
+		compiler.ir.reuse.IrStageMemos.IrSummaryItems.texts());
+
 	public static final PLANS =
 		new compiler.ir.reuse.IrStageMemos.IrKeptKey<IrInterfaceDispatchPlan>("ir-dispatch-plans",
 		(left, right) -> left == right, IrInterfaceDispatchPlan.write, IrInterfaceDispatchPlan.read);
@@ -194,8 +200,7 @@ class IrInterfaceDispatch {
 		if (stageMemos == null)
 			listed = [for (fn in functions) for (name in readRequests(fn)) name];
 		else {
-			var summary:compiler.ir.reuse.IrStageMemos.IrContributionSummary<String> =
-				stageMemos.summary("interface-call-requests");
+			var summary = CALL_REQUESTS.of(stageMemos);
 			listed = summary.collect(stageMemos.database, functions, readRequests, name -> name, stageMemos.checks,
 				"interface call requests");
 		}

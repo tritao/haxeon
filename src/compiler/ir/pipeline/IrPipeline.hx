@@ -142,6 +142,70 @@ class IrPipeline {
 		new IrStage("verifier-check", verifierCheck).when(checksVerification)
 	]);
 
+	/** The enums each function names, read at the enum specializations (`IrEnumRuntimeSpecializations.mentionsAt`). */
+	@:processWide("a step's declaration, only ever read")
+	static final ENUM_MENTIONS = IrEnumRuntimeSpecializations.mentionsAt("enum-specializations");
+
+	/**
+	 * Everything the session's memos hold (`IrStageMemos`), each declared by the step that keeps it: the session registers it all
+	 * when it starts. A function, not a static: each declaration is a static of its step's class.
+	 */
+	public static function memoDeclarations():compiler.ir.reuse.IrStageMemos.IrMemoDeclarations {
+		var stages = [for (stage in assembly.stages) if (stage.memoizes) stage.name];
+		for (stage in target.stages)
+			if (stage.memoizes && stages.indexOf(stage.name) < 0)
+				stages.push(stage.name);
+		// The stages that run a pass with memos from within another stage.
+		for (name in [
+			compiler.ir.passes.enums.IrInlineEnumLowering.IrInlineEnumLoweringPass.STAGE,
+			compiler.ir.passes.arrays.IrArrayFactory.IrArrayFactoryPass.STAGE,
+			compiler.ir.passes.arrays.IrValueArrayScalarLowering.STAGE,
+			compiler.ir.passes.arrays.IrValueArrayProgramRewrite.STAGE
+		])
+			stages.push(name);
+		return new compiler.ir.reuse.IrStageMemos.IrMemoDeclarations([
+			compiler.abi.PositionalName.PRINTS,
+			IrClassTypeTests.PLANS,
+			IrEntryPrune.STUBS,
+			compiler.ir.passes.objects.IrInterfaceDispatch.PLANS,
+			compiler.ir.passes.enums.IrInlineEnumLowering.IrInlineEnumLoweringPass.WORD_NATIVES,
+			compiler.ir.analysis.IrEnumEscapeReach.STORES,
+			compiler.ir.analysis.IrInitializationCalls.CALLS,
+			compiler.ir.analysis.IrInitializationCalls.STORES,
+			IrClosedEnumTagAbi.ESCAPES,
+			IrEnumDynamicDispatch.BOXES_OF,
+			compiler.ir.passes.enums.IrInlineEnumEligibility.USES,
+			IrInliner.CALL_EDGES,
+			IrScalarArguments.CLOSURE_NAMES,
+			IrScalarClosures.USES,
+			IrProgramAssembler.RUNTIME_NEEDS
+		], [
+			IrEntryPrune.DISPATCH_WALK,
+			IrEntryPrune.PRUNE_WALK,
+			IrEnumTagLoweringPass.CALLED_EQUALITIES,
+			IrEnumDynamicDispatch.OBSERVED,
+			IrEnumDynamicDispatch.DROPPED,
+			compiler.ir.passes.enums.IrInlineEnumEligibility.REFLECTED,
+			compiler.ir.passes.enums.IrInlineEnumEligibility.ESCAPES,
+			compiler.ir.passes.enums.IrInlineEnumEligibility.STEP,
+			IrClosedEnumTagAbi.REACH,
+			IrClosedEnumTagAbi.CHOICE,
+			IrInliner.COMPONENTS,
+			IrNullableScalarFlow.CHOICE,
+			compiler.ir.passes.nullability.IrOptionalScalarFlow.CHOICE,
+			IrScalarArguments.CHOICE
+		], [
+			ENUM_MENTIONS,
+			IrProgramAssembler.RUNTIME_MENTIONS,
+			IrGenericOwnerErasure.REQUESTS,
+			IrMethodReferences.REQUESTS,
+			compiler.ir.passes.objects.IrTypedDispatch.AT_LOWERING.requests,
+			compiler.ir.passes.objects.IrTypedDispatch.AT_DISPATCH.requests,
+			compiler.ir.passes.objects.IrInterfaceDispatch.CALL_REQUESTS,
+			compiler.ir.passes.arrays.IrValueArrayProgramRewrite.ARRAY_TYPES
+		], stages, IrFunctionStages.sharedStages(), IrInlineEnumLayout.configurations());
+	}
+
 	/** The names the prune check of a stage reports when it covers more than the stage. */
 	static inline final REFLECTION = "object-reflection and nullable-scalar-fields";
 
@@ -409,7 +473,7 @@ class IrPipeline {
 		var functions = assembly.functions,
 			start = functions.length,
 			declarations = IrProgramIndex.ofAssembly(assembly);
-		IrTypedDispatch.generate(functions, declarations, "typed-interface-dispatch", context.stageMemos,
+		IrTypedDispatch.generate(functions, declarations, IrTypedDispatch.AT_DISPATCH, context.stageMemos,
 			context.passScratch.bodyBuilder);
 		if (functions.length > start) {
 			var existing = functions.slice(0, start), walk = assembly.dispatchWalk;
@@ -527,7 +591,7 @@ class IrPipeline {
 		enumInput.cNatives = cNatives == null ? [] : cNatives;
 		enumInput.enums = IrEnumRuntimeSpecializations.materialize(enums == null ? [] : enums, assembly.functions,
 			enumInput.objects, enumInput.staticFields, enumInput.natives, enumInput.interfaces, enumInput.cNatives,
-			"enum-specializations", context.stageMemos);
+			ENUM_MENTIONS, context.stageMemos);
 		IrProgramIndex.of(enumInput).adopt(assembly.index);
 		assembly.enumInput = enumInput;
 		return assembly;

@@ -32,10 +32,33 @@ typedef IrTypedDispatchRequest = {
 	final result:IrType;
 }
 
+/** A place in the pipeline the typed dispatchers are made at, with the summary of what each function asks for there. */
+@:nullSafety(Strict)
+class IrTypedDispatchSite {
+	/** The stage's name, which the helpers it derives are a part of (`IrDerivedHelpers`). */
+	public final name:String;
+
+	public final requests:compiler.ir.reuse.IrStageMemos.IrSummaryKey<IrTypedDispatchRequest>;
+
+	public function new(name:String) {
+		this.name = name;
+		requests = new compiler.ir.reuse.IrStageMemos.IrSummaryKey<IrTypedDispatchRequest>("interface-requests:" + name,
+			IrTypedDispatch.summaryItems());
+	}
+}
+
 /** Closed-world typed entry points for value interface calls and specialized generic contracts. */
 @:nullSafety(Strict)
 class IrTypedDispatch {
-	/** How a summary of requests is stored (`IrStageMemos.summary`). */
+	/** The dispatchers the inline enum lowering asks for. */
+	@:processWide("a step's declaration, only ever read")
+	public static final AT_LOWERING = new IrTypedDispatchSite("inline-enum-lowering");
+
+	/** The dispatchers the typed interface dispatch stage makes. */
+	@:processWide("a step's declaration, only ever read")
+	public static final AT_DISPATCH = new IrTypedDispatchSite("typed-interface-dispatch");
+
+	/** How a summary of requests is stored (`IrSummaryKey`). */
 	public static function summaryItems():compiler.ir.reuse.IrStageMemos.IrSummaryItems<IrTypedDispatchRequest>
 		return new compiler.ir.reuse.IrStageMemos.IrSummaryItems<IrTypedDispatchRequest>((request, table, output) -> {
 			output.text(request.name);
@@ -153,16 +176,15 @@ class IrTypedDispatch {
 	}
 
 	/**
-	 * The dispatchers `functions` call or take as a method value, each request of a name and signature once: in a session, a
+	 * The dispatchers `functions` call or take as a method value, each request of a name and signature once: in a session, the
 	 * summary of what each function asks for at `site` (`IrContributionSummary`), read again only of a function that changed;
 	 * else read now, in program order.
 	 */
 	static function requests(functions:Array<IrFunction>, stageMemos:Null<compiler.ir.reuse.IrStageMemos>,
-			site:String):Array<IrTypedDispatchRequest> {
+			site:IrTypedDispatchSite):Array<IrTypedDispatchRequest> {
 		if (stageMemos == null)
 			return [for (fn in functions) for (request in readRequests(fn)) request];
-		var summary:compiler.ir.reuse.IrStageMemos.IrContributionSummary<IrTypedDispatchRequest> =
-			stageMemos.summary("interface-requests:" + site);
+		var summary = site.requests.of(stageMemos);
 		return summary.collect(stageMemos.database, functions, readRequests, requestText, stageMemos.checks,
 			"typed dispatch requests");
 	}
@@ -210,10 +232,10 @@ class IrTypedDispatch {
 	}
 
 	/** The dispatchers `functions` ask for, and their entries; `site` names the place in the pipeline it runs at (`requests`). */
-	public static function generate(functions:Array<IrFunction>, declarations:IrProgramIndex, site:String,
+	public static function generate(functions:Array<IrFunction>, declarations:IrProgramIndex, site:IrTypedDispatchSite,
 			?stageMemos:compiler.ir.reuse.IrStageMemos, ?builder:IrBodyBuilder):Void {
 		// In a session each dispatcher and entry is last build's while what it is made of prints the same.
-		var helpers = new compiler.ir.pipeline.IrDerivedHelpers(site, stageMemos, builder);
+		var helpers = new compiler.ir.pipeline.IrDerivedHelpers(site.name, stageMemos, builder);
 		var objects = declarations.objects();
 		var requests:Map<String, {arguments:Array<IrType>, result:IrType}> = [];
 		function request(name:String, signature:{arguments:Array<IrType>, result:IrType}):Void {

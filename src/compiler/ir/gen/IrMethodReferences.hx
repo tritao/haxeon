@@ -55,6 +55,10 @@ class IrMethodReferences {
 
 	public static inline final STAGE = "method-references";
 
+	/** What each function asks the erasure for at this stage (`IrGenericOwnerErasure.requestsAt`). */
+	@:processWide("a step's declaration, only ever read")
+	public static final REQUESTS = IrGenericOwnerErasure.requestsAt(STAGE);
+
 	/** What a reference reads (`IrDerivedHelpers`): the method it calls and the conversions it makes, by its name. */
 	static inline final TARGET = 0;
 
@@ -65,7 +69,7 @@ class IrMethodReferences {
 	public static function generate(functions:Array<IrFunction>, declarations:IrProgramIndex,
 			?stageMemos:compiler.ir.reuse.IrStageMemos, ?helpers:IrDerivedHelpers):Void {
 		var requests:Map<String, {receiver:IrType, closure:IrType}> = [];
-		for (request in IrGenericOwnerErasure.requests(functions, stageMemos, STAGE))
+		for (request in IrGenericOwnerErasure.requests(functions, stageMemos, REQUESTS))
 			if (request.kind == IrGenericOwnerErasure.METHOD_REFERENCE) {
 				var name = request.name, receiver = request.arguments[0], previous = requests.get(name);
 				if (previous != null

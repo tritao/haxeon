@@ -390,7 +390,8 @@ Slice 3.3 as built (format version 3):
   and its helper requests. The input is written as a version, which the function table maps to a number once every kind has
   numbered its functions, so the order kinds are written in does not matter.
 - **Families.** Kinds an owner registers when first used (stage kinds, helpers) name a family, and a load asks the family's
-  maker for them (`QueryDatabase.makesKinds`).
+  maker for them. Since format 9 there are no families: the pipeline declares every IR kind (`IrPipeline.memoDeclarations`),
+  the session registers them all when it starts, before any load, and a load skips a kind this process does not have.
 - **Facts.** Stage facts persist by space, kind and key, with their values and the interned texts, so an interned value names
   the same text after a restart.
 - **`ir-objects`.** Its values hold typed declarations, so it persists by fingerprint: the object's canonical encoding,

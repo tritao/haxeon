@@ -61,6 +61,10 @@ enum abstract IrAssemblyMode(Int) {
 class IrProgramAssembler {
 	/** What each function needs of the runtime surface (`IrRuntimeNeeds`). */
 	@:processWide("a contribution's declaration, only ever read")
+	/** The enums each function names, read at the runtime surface (`IrEnumRuntimeSpecializations.mentionsAt`). */
+	@:processWide("a step's declaration, only ever read")
+	public static final RUNTIME_MENTIONS = IrEnumRuntimeSpecializations.mentionsAt("runtime-surface");
+
 	public static final RUNTIME_NEEDS =
 		new compiler.ir.reuse.IrStageMemos.IrContributionKey<IrRuntimeNeeds>("ir-runtime-needs",
 		IrRuntimeNeeds.same, IrRuntimeNeeds.write, IrRuntimeNeeds.readStored);
@@ -997,7 +1001,7 @@ class IrProgramAssembler {
 		program.enums = IrEnumRuntimeSpecializations.materialize(enums == null ? [] : enums, allFunctions,
 			objects == null ? [] : objects,
 			staticFields == null ? [] : staticFields, natives == null ? [] : natives,
-			interfaces == null ? [] : interfaces, cNatives == null ? [] : cNatives, "runtime-surface", stageMemos);
+			interfaces == null ? [] : interfaces, cNatives == null ? [] : cNatives, RUNTIME_MENTIONS, stageMemos);
 		program.staticFields = staticFields == null ? [] : staticFields;
 		program.natives.push({
 			name: "__exit",

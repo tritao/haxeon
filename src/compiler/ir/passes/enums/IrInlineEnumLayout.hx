@@ -75,7 +75,23 @@ class IrInlineEnumLayout {
 		this.eligible = eligible;
 		this.stageMemos = stageMemos;
 		this.decisionPlanner = sharedDecisionPlanner;
-		laneMemos = stageMemos == null ? null : stageMemos.inlineEnumLanes('$pointerBits $target $canonical');
+		laneMemos = stageMemos == null
+			? null : stageMemos.inlineEnumLanes(configuration(pointerBits, target, canonical));
+	}
+
+	/** The configuration lanes are laid out in, as text: the pointer width, the target, whether the layouts are canonical. */
+	static function configuration(pointerBits:Int, target:IrValueLaneTarget, canonical:Bool):String
+		return '$pointerBits $target $canonical';
+
+	/**
+	 * Every configuration a build lays lanes out in: each target's own, at its pointer width, and the canonical layouts the
+	 * eligibility decides by (HashLink's, at 64 bits).
+	 */
+	public static function configurations():Array<String> {
+		var all = [for (target in [HashLink, Wasm32, WasmGc]) configuration(target == HashLink ? 64 : 32, target,
+			false)];
+		all.push(configuration(64, HashLink, true));
+		return all;
 	}
 
 	/** The canonical decision planner built for this layout, reusable by a second pass over the same declarations. */
@@ -92,7 +108,7 @@ class IrInlineEnumLayout {
 	 * are canonical, and the classification objects' value layouts.
 	 */
 	public function inputs():String {
-		var parts = ['$pointerBits $target $canonical'];
+		var parts = [configuration(pointerBits, target, canonical)];
 		var classification = classificationObjects;
 		if (classification != null)
 			for (object in classification)

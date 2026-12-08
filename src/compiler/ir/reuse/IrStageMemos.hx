@@ -40,8 +40,8 @@ class IrStageMemos {
 
 	final queries:Map<String, IrStageQueries> = [];
 
-	/** The inliner's memo, registered the first time the stage runs (`inliner`). */
-	var inlineQueries:Null<compiler.ir.passes.inlining.IrInliner.IrInlineQueries> = null;
+	/** The inliner's memo (`IrInlineQueries`). */
+	final inlineQueries:compiler.ir.passes.inlining.IrInliner.IrInlineQueries;
 
 	/** The answers verification's facts were worked out from (`IrVerifyStage`). */
 	public final verifyAnswers:compiler.ir.verify.IrVerifyStage.IrVerifyAnswers;
@@ -49,13 +49,13 @@ class IrStageMemos {
 	/** The stages' helpers made of their name alone (`IrNamedHelpers`): enum boxes, views and unboxes, split fields', stubs. */
 	public final namedHelpers:IrNamedHelpers;
 
-	/** The whole-program walks and steps (`declaredSteps`), by name. */
+	/** The whole-program walks and steps (`IrMemoDeclarations.steps`), by name. */
 	final walks:Map<String, IrWalkMemo<Dynamic, Dynamic>> = [];
 
 	/** The walks that follow edges (`walk`), which share the summary of a function they are given as the same object. */
 	final edgeWalks:Array<IrWalkMemo<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary, Dynamic>> = [];
 
-	/** The contribution summaries the steps registered (`summary`), by name. */
+	/** The contribution summaries the steps declare (`IrSummaryKey`), by name. */
 	final summaries:Map<String, IrContributionSummary<Dynamic>> = [];
 
 	/**
@@ -99,8 +99,12 @@ class IrStageMemos {
 	/** Each function's walk summary, which every walk of the session reads (`walkSummary`). */
 	final walkSummaries:IrFunctionValues<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary>;
 
+	/**
+	 * The session's memos in `database`, every kind registered now, as `declarations` (the pipeline's) and the session's own say, so
+	 * that a store loaded before any step runs finds the kind of all it holds.
+	 */
 	public function new(database:compiler.query.QueryDatabase, inputs:compiler.query.ComputedQueryKind<IrFunction>,
-			table:compiler.ir.codec.IrFunctionTable) {
+			table:compiler.ir.codec.IrFunctionTable, declarations:IrMemoDeclarations) {
 		this.database = database;
 		this.inputs = inputs;
 		this.table = table;
@@ -114,22 +118,28 @@ class IrStageMemos {
 			_,
 			output) -> compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.write(summary, table, output),
 			(input, _) -> compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.readStored(table, input)));
-		for (key in declaredContributions())
+		for (key in declarations.contributions)
 			contributions.set(key.name(), key.register(database, table));
-		for (key in declaredSteps()) {
+		for (key in declarations.steps) {
 			var made = key.registerStep(database, table, edgeWalks);
 			contributions.set(key.name(), made);
 			walks.set(key.name(), made);
 		}
+		for (key in declarations.summaries)
+			summaries.set(key.name(), key.register(database, table));
+		inlineQueries = new compiler.ir.passes.inlining.IrInliner.IrInlineQueries(database, table);
+		typeEncodings = database.register(new compiler.query.ComputedQueryKind<String>("ir-type-encodings",
+			(left, right) -> left == right));
+		for (configuration in declarations.laneConfigurations)
+			laneKinds.set(configuration, database.register(new compiler.query
+				.ComputedQueryKind<compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumLanes>("ir-inline-enum-lanes "
+				+ configuration, (left, right) -> left == right)));
 		verifyAnswers = new compiler.ir.verify.IrVerifyStage.IrVerifyAnswers(stageFacts);
-		// A stage's kind is registered when the stage first runs; a store loaded before that registers the kinds it holds.
-		database.makesKinds(IrStageQueries.family(false, false), name -> queriesOf(name, false, false));
-		for (settles in [false, true])
-			database.makesKinds(IrStageQueries.family(settles, true), name -> queriesOf(name, settles, true));
-		database.makesKinds(SUMMARIES, name -> {
-			var _:IrContributionSummary<Dynamic> = summary(name);
-		});
-		database.makesKinds(compiler.ir.passes.inlining.IrInliner.IrInlineQueries.FAMILY, _ -> inliner());
+		for (name in declarations.stages)
+			declareStage(name, false, false);
+		for (shared in declarations.sharedStages)
+			declareStage(shared.name, shared.settles, true);
+		declareStage(SETTLED, true, true);
 	}
 
 	/**
@@ -164,12 +174,15 @@ class IrStageMemos {
 	public function sharedStage(name:String, settles:Bool):IrStageQueries
 		return queriesOf(name, settles, true);
 
+	function declareStage(name:String, settles:Bool, shared:Bool):Void
+		queries.set(name, new IrStageQueries(database, name, settles, shared, table));
+
 	function queriesOf(name:String, settles:Bool, shared:Bool):IrStageQueries {
 		var known = queries.get(name);
-		if (known == null) {
-			known = new IrStageQueries(database, name, settles, shared, table);
-			queries.set(name, known);
-		} else if (known.settles != settles || known.shared != shared)
+		if (known == null)
+			throw new compiler.core.InternalError("the IR stage " + name
+				+ " is not declared (IrPipeline.memoDeclarations)");
+		if (known.settles != settles || known.shared != shared)
 			throw new compiler.core.InternalError("the IR stage kind " + name + " is asked for as another kind");
 		return known;
 	}
@@ -212,13 +225,9 @@ class IrStageMemos {
 		}
 	}
 
-	/** The inliner's memo (`IrInlineQueries`), registered the first time the stage asks for it. */
-	public function inliner():compiler.ir.passes.inlining.IrInliner.IrInlineQueries {
-		var known = inlineQueries;
-		if (known == null)
-			inlineQueries = known = new compiler.ir.passes.inlining.IrInliner.IrInlineQueries(database, table);
-		return known;
-	}
+	/** The inliner's memo (`IrInlineQueries`). */
+	public inline function inliner():compiler.ir.passes.inlining.IrInliner.IrInlineQueries
+		return inlineQueries;
 
 	/**
 	 * The walk summary of `fn` (`IrWalkSummary`) the session's walks read, kept by the function with the store: read from its body
@@ -227,102 +236,33 @@ class IrStageMemos {
 	public inline function walkSummary(fn:IrFunction):compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary
 		return walkSummaries.made(fn, compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.read);
 
-	/**
-	 * The session's contribution summary `name` (`IrContributionSummary`), registered the first time a step asks for it or a store
-	 * loaded holds it, and kept with the store.
-	 */
-	public function summary<T>(name:String):IrContributionSummary<T> {
+	/** The summary named `name`, one of the declared (`IrSummaryKey.of`). */
+	public function summaryNamed(name:String):IrContributionSummary<Dynamic> {
 		var known = summaries.get(name);
-		if (known == null) {
-			known = new IrContributionSummary<Dynamic>(database.register(new compiler.query.QuerySummary(name)));
-			known.persist(table, summaryItems(name), SUMMARIES);
-			summaries.set(name, known);
-		}
-		return cast known;
+		if (known == null)
+			throw new compiler.core
+				.InternalError('contribution summary $name is not declared (IrPipeline.memoDeclarations)');
+		return known;
 	}
 
-	static inline final SUMMARIES = "ir-summaries";
-
-	/**
-	 * How the items of summary `name` are stored, by the step it is of (its name before the site): each step's summary is declared
-	 * here, so a store loaded before the step runs makes it with its codec.
-	 */
-	static function summaryItems(name:String):IrSummaryItems<Dynamic> {
-		var colon = name.indexOf(":"), step = colon < 0 ? name : name.substr(0, colon);
-		return switch step {
-			case "enum-mentions", "interface-call-requests": cast IrSummaryItems.texts();
-			case "array-types": cast IrSummaryItems.typeIds();
-			case "erasure-requests": cast compiler.ir.passes.objects.IrGenericOwnerErasure.summaryItems();
-			case "interface-requests": cast compiler.ir.passes.objects.IrTypedDispatch.summaryItems();
-			default: throw new compiler.core
-				.InternalError('contribution summary $name declares no way to store its items');
-		}
-	}
-
-	/** The kind of the contribution named `name`, one of `declaredContributions` (`IrContributionKey.of`). */
+	/** The kind of the contribution named `name`, one of the declared (`IrContributionKey.of`). */
 	public function contribution(name:String):compiler.query.QueryKind.QueryKindBase {
 		var kind = contributions.get(name);
 		if (kind == null)
 			throw new compiler.core
-				.InternalError('contribution $name is not declared in IrStageMemos.declaredContributions');
+				.InternalError('contribution $name is not declared (IrPipeline.memoDeclarations)');
 		return kind;
 	}
 
-	/** Every whole-program walk and step (`IrWalkKey`, `IrStepKey`), each declared by the step that runs it. */
-	static function declaredSteps():Array<IrStepDeclaration>
-		return [
-			compiler.ir.analysis.IrEntryPrune.DISPATCH_WALK,
-			compiler.ir.analysis.IrEntryPrune.PRUNE_WALK,
-			compiler.ir.passes.enums.IrEnumTagLowering.IrEnumTagLoweringPass.CALLED_EQUALITIES,
-			compiler.ir.passes.enums.IrEnumDynamicDispatch.OBSERVED,
-			compiler.ir.passes.enums.IrEnumDynamicDispatch.DROPPED,
-			compiler.ir.passes.enums.IrInlineEnumEligibility.REFLECTED,
-			compiler.ir.passes.enums.IrInlineEnumEligibility.ESCAPES,
-			compiler.ir.passes.enums.IrInlineEnumEligibility.STEP,
-			compiler.ir.passes.enums.IrClosedEnumTagAbi.REACH,
-			compiler.ir.passes.enums.IrClosedEnumTagAbi.CHOICE,
-			compiler.ir.passes.inlining.IrInliner.COMPONENTS,
-			compiler.ir.passes.nullability.IrNullableScalarFlow.CHOICE,
-			compiler.ir.passes.nullability.IrOptionalScalarFlow.CHOICE,
-			compiler.ir.passes.scalars.IrScalarArguments.CHOICE
-		];
-
-	/**
-	 * Every contribution a whole-program step declares, each owned by the step that reads it. A function, not a static list: each
-	 * key is a static of its step's class.
-	 */
-	static function declaredContributions():Array<IrContributionDeclaration>
-		return [
-			compiler.abi.PositionalName.PRINTS,
-			compiler.ir.passes.objects.IrClassTypeTests.PLANS,
-			compiler.ir.analysis.IrEntryPrune.STUBS,
-			compiler.ir.passes.objects.IrInterfaceDispatch.PLANS,
-			compiler.ir.passes.enums.IrInlineEnumLowering.IrInlineEnumLoweringPass.WORD_NATIVES,
-			compiler.ir.analysis.IrEnumEscapeReach.STORES,
-			compiler.ir.analysis.IrInitializationCalls.CALLS,
-			compiler.ir.analysis.IrInitializationCalls.STORES,
-			compiler.ir.passes.enums.IrClosedEnumTagAbi.ESCAPES,
-			compiler.ir.passes.enums.IrEnumDynamicDispatch.BOXES_OF,
-			compiler.ir.passes.enums.IrInlineEnumEligibility.USES,
-			compiler.ir.passes.inlining.IrInliner.CALL_EDGES,
-			compiler.ir.passes.scalars.IrScalarArguments.CLOSURE_NAMES,
-			compiler.ir.passes.scalars.IrScalarClosures.USES,
-			compiler.ir.pipeline.IrProgramAssembler.RUNTIME_NEEDS
-		];
-
 	/** What helpers are named by, by the id of the type they are made for (`typeEncoding`), swept with the build. */
-	var typeEncodings:Null<compiler.query.ComputedQueryKind<String>> = null;
+	final typeEncodings:compiler.query.ComputedQueryKind<String>;
 
 	/**
 	 * What `encode` makes of `type` for the helpers named by it (`IrEnumDynamicDispatch`): kept across builds by the type's id
 	 * (`IrTypeIds`), as it is worked out from the type alone.
 	 */
 	public function typeEncoding(type:compiler.ir.model.Ir.IrType, encode:compiler.ir.model.Ir.IrType->String):String {
-		var kind = typeEncodings;
-		if (kind == null)
-			typeEncodings = kind = database.register(new compiler.query.ComputedQueryKind<String>("ir-type-encodings",
-				(left, right) -> left == right));
-		var id = compiler.ir.model.IrTypeIds.id(type), known = kind.kept(id);
+		var kind = typeEncodings, id = compiler.ir.model.IrTypeIds.id(type), known = kind.kept(id);
 		return kind.put(database, id, known == null ? encode(type) : known);
 	}
 
@@ -338,12 +278,9 @@ class IrStageMemos {
 	public function inlineEnumLanes(name:String):compiler.query
 		.ComputedQueryKind<compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumLanes> {
 		var known = laneKinds.get(name);
-		if (known == null) {
-			known = database.register(new compiler.query
-				.ComputedQueryKind<compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumLanes>("ir-inline-enum-lanes "
-				+ name, (left, right) -> left == right));
-			laneKinds.set(name, known);
-		}
+		if (known == null)
+			throw new compiler.core
+				.InternalError('the inline enum lanes of $name are not declared (IrPipeline.memoDeclarations)');
 		return known;
 	}
 
@@ -353,16 +290,11 @@ class IrStageMemos {
 			stage.clear();
 		stageFacts.clearReaders();
 		namedHelpers.clear();
-		var encodings = typeEncodings;
-		if (encodings != null)
-			encodings.clear();
+		typeEncodings.clear();
 		for (lanes in laneKinds)
 			lanes.clear();
-		var inliner = inlineQueries;
-		if (inliner != null)
-			inliner.clear();
+		inlineQueries.clear();
 		verifyAnswers.clear();
-		summaries.clear();
 		for (walk in walks)
 			walk.clear();
 		typeDescriptors.clear();
@@ -422,10 +354,6 @@ class IrStageQueries {
 
 	public final shared:Bool;
 
-	/** The family of the stage kinds that settle or not, and shared or not (`QueryKindBase.family`). */
-	public static function family(settles:Bool, shared:Bool):String
-		return "ir-stage" + (settles ? " settled" : "") + (shared ? " shared" : "");
-
 	/** What divides a key's part from its function's name, in the name a report gives the key: no function name holds it. */
 	static inline final PART_END = "\n";
 
@@ -461,7 +389,7 @@ class IrStageQueries {
 		functions.persistAs(new compiler.query.QueryStore.QueryKeyIdentity(writeKey, readKey),
 			new compiler.query.QueryStore.QueryValueCodec<IrFunction>((fn, slot, output) -> write(table, fn, slot,
 			output),
-			(input, slot) -> read(table, input, slot)), family(settles, shared));
+			(input, slot) -> read(table, input, slot)));
 	}
 
 	/** The key a store holds as `writeKey` wrote it: its function's name is resolved once per segment (`functionKeys`). */
@@ -688,9 +616,9 @@ class IrContributionSummary<T> {
 
 	/**
 	 * Writes the summary to a store with the functions of `table`: a contributor by its function's key, what it was made from as
-	 * that function's version, and an item by its text and `codec` (ADR 0025 decision 9). `family` makes it again for a load.
+	 * that function's version, and an item by its text and `codec` (ADR 0025 decision 9).
 	 */
-	public function persist(table:compiler.ir.codec.IrFunctionTable, codec:IrSummaryItems<T>, family = ""):Void
+	public function persist(table:compiler.ir.codec.IrFunctionTable, codec:IrSummaryItems<T>):Void
 		keys.persistAs(IrStageMemos.functionKeyIdentity, (key, output) -> output.text(texts[key]), input -> {
 			// A key a store names takes its item when the segment's memos load, after its tables (`awaited`).
 			var text = input.text(), known = ids.get(text);
@@ -703,7 +631,7 @@ class IrContributionSummary<T> {
 			var item = codec.read(table, input, texts[key]);
 			if (awaited.remove(key))
 				items[key] = item;
-		}, (version, output) -> table.version(version, output), input -> table.loadedVersion(input), family);
+		}, (version, output) -> table.version(version, output), input -> table.loadedVersion(input));
 
 	/** The keys a store named that this process had not, until their items are read. */
 	final awaited:Map<Int, Bool> = [];
@@ -813,7 +741,7 @@ class IrSummaryItems<T> {
  * A value a step puts under a function's key in every build that needs it and finds again in the next (`ComputedQueryKind.put`,
  * `kept`), such as a helper with what it was made from, declared once by that step with how it is written to a query store and
  * read back. A value no build put since the last sweep goes with it. The session registers the kind
- * (`IrStageMemos.declaredContributions`); the step reaches it through `of`.
+ * (`IrMemoDeclarations`); the step reaches it through `of`.
  */
 @:generic
 @:nullSafety(Strict)
@@ -885,7 +813,7 @@ class IrStepCodec<S, R> {
 /**
  * A whole-program step, declared once by the step that runs it: its kind's name, when two summaries of a function read the same,
  * and, for a step whose memo is kept with the store, how it is written (`IrStepCodec`). The session registers every step
- * (`IrStageMemos.declaredSteps`); the step reads its memo through `of`.
+ * (`IrMemoDeclarations`); the step reads its memo through `of`.
  */
 @:nullSafety(Strict)
 class IrStepKey<S, R> implements IrStepDeclaration {
@@ -952,7 +880,7 @@ interface IrContributionDeclaration {
 /**
  * What a whole-program step reads of each function alone, declared once by that step: its kind's name, when two values of one
  * function read the same (`--check-reuse`), and how a value is written to a query store and read back, its functions and types
- * through the store's table (ADR 0025 decision 9). The session registers the kind (`IrStageMemos.declaredContributions`); the step
+ * through the store's table (ADR 0025 decision 9). The session registers the kind (`IrMemoDeclarations`); the step
  * reads its values through `of`.
  */
 @:generic
@@ -987,4 +915,81 @@ class IrContributionKey<T> implements IrContributionDeclaration {
 	/** The session's values of this contribution. */
 	public inline function of(memos:IrStageMemos):IrFunctionValues<T>
 		return cast memos.contribution(kindName);
+}
+
+interface IrSummaryDeclaration {
+	function name():String;
+	function register(database:compiler.query.QueryDatabase,
+			table:compiler.ir.codec.IrFunctionTable):IrContributionSummary<Dynamic>;
+}
+
+/**
+ * A contribution summary (`IrContributionSummary`), declared once by the step that reads it: its name and how its items are written
+ * to a store (`IrSummaryItems`). A step that runs at two places in the pipeline declares one for each.
+ */
+@:nullSafety(Strict)
+class IrSummaryKey<T> implements IrSummaryDeclaration {
+	final kindName:String;
+	final items:IrSummaryItems<T>;
+
+	public function new(kindName:String, items:IrSummaryItems<T>) {
+		this.kindName = kindName;
+		this.items = items;
+	}
+
+	public function name():String
+		return kindName;
+
+	public function register(database:compiler.query.QueryDatabase,
+			table:compiler.ir.codec.IrFunctionTable):IrContributionSummary<Dynamic> {
+		var made = new IrContributionSummary<T>(database.register(new compiler.query.QuerySummary(kindName)));
+		made.persist(table, items);
+		return cast made;
+	}
+
+	/** The session's summary. */
+	public inline function of(memos:IrStageMemos):IrContributionSummary<T>
+		return cast memos.summaryNamed(kindName);
+}
+
+/** A kind the stages share for the functions each derives or adds (`IrStageMemos.sharedStage`). */
+typedef IrSharedStage = {
+	final name:String;
+	final settles:Bool;
+}
+
+/**
+ * Everything the session's memos hold, as the pipeline that runs the steps declares it (`IrPipeline.memoDeclarations`): the session
+ * registers it all when it starts, and a step reads only what is declared.
+ */
+@:nullSafety(Strict)
+class IrMemoDeclarations {
+	/** What whole-program steps read of each function alone (`IrContributionKey`, `IrKeptKey`). */
+	public final contributions:Array<IrContributionDeclaration>;
+
+	/** The whole-program walks and steps (`IrWalkKey`, `IrStepKey`). */
+	public final steps:Array<IrStepDeclaration>;
+
+	/** The contribution summaries (`IrSummaryKey`). */
+	public final summaries:Array<IrSummaryDeclaration>;
+
+	/** The per-function stages that keep a memo, by name (`IrFunctionStages.run`). */
+	public final stages:Array<String>;
+
+	/** The kinds the stages share (`IrStageMemos.sharedStage`). */
+	public final sharedStages:Array<IrSharedStage>;
+
+	/** The configurations inline enum lanes are laid out in (`IrInlineEnumLayout.configurations`). */
+	public final laneConfigurations:Array<String>;
+
+	public function new(contributions:Array<IrContributionDeclaration>, steps:Array<IrStepDeclaration>,
+			summaries:Array<IrSummaryDeclaration>, stages:Array<String>, sharedStages:Array<IrSharedStage>,
+			laneConfigurations:Array<String>) {
+		this.contributions = contributions;
+		this.steps = steps;
+		this.summaries = summaries;
+		this.stages = stages;
+		this.sharedStages = sharedStages;
+		this.laneConfigurations = laneConfigurations;
+	}
 }

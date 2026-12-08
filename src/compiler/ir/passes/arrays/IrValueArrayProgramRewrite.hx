@@ -160,7 +160,12 @@ private class ValueArrayFunctionIndex {
 @:nullSafety(Strict)
 class IrValueArrayProgramRewrite {
 	/** The stage of each element's rewrite, which runs once per element type, each a part of it (`IrFunctionStages.run`). */
-	static inline final STAGE = "value-array-rewrite";
+	public static inline final STAGE = "value-array-rewrite";
+
+	/** The array types each function names (`IrContributionSummary`). */
+	@:processWide("a step's declaration, only ever read")
+	public static final ARRAY_TYPES = new compiler.ir.reuse.IrStageMemos.IrSummaryKey<Int>("array-types",
+		compiler.ir.reuse.IrStageMemos.IrSummaryItems.typeIds());
 
 	/**
 	 * Discover every concrete value array in the assembled program before generating any helpers. A function that changes becomes
@@ -288,7 +293,7 @@ class IrValueArrayProgramRewrite {
 					}
 			return found;
 		}
-		var summary:compiler.ir.reuse.IrStageMemos.IrContributionSummary<Int> = stageMemos.summary("array-types");
+		var summary = ARRAY_TYPES.of(stageMemos);
 		return summary.collect(stageMemos.database, functions, fn -> readArrayTypes(fn.encodedBody()),
 			id -> IrTypeIdentity.text(IrTypeIds.type(id)), stageMemos.checks, "array types");
 	}

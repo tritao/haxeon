@@ -57,17 +57,25 @@ class IrGenericOwnerErasure {
 	public static inline final ERASED = 1;
 	public static inline final TYPE_TEST = 2;
 
+	/** The summary of what each function asks for, read at the stage `site` (`requests`). */
+	public static function requestsAt(site:String):compiler.ir.reuse.IrStageMemos.IrSummaryKey<IrErasureRequest>
+		return new compiler.ir.reuse.IrStageMemos.IrSummaryKey<IrErasureRequest>("erasure-requests:" + site,
+			summaryItems());
+
+	/** What each function asks for at this stage (`requestsAt`). */
+	@:processWide("a step's declaration, only ever read")
+	public static final REQUESTS = requestsAt(STAGE);
+
 	/**
-	 * What `functions` ask for, each request once: in a session, a summary of what each function asks for at `site`, the step
+	 * What `functions` ask for, each request once: in a session, the summary `asked` of what each function asks for, the step
 	 * reading them (`IrContributionSummary`), read again only of a function that changed; else read now, in program order.
 	 */
 	public static function requests(functions:Array<IrFunction>,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>,
-			site:String):Array<IrErasureRequest> {
+			asked:compiler.ir.reuse.IrStageMemos.IrSummaryKey<IrErasureRequest>):Array<IrErasureRequest> {
 		if (stageMemos == null)
 			return [for (fn in functions) for (request in readRequests(fn)) request];
-		var summary:compiler.ir.reuse.IrStageMemos.IrContributionSummary<IrErasureRequest> =
-			stageMemos.summary("erasure-requests:" + site);
+		var summary = asked.of(stageMemos);
 		return summary.collect(stageMemos.database, functions, readRequests, requestText, stageMemos.checks,
 			"generic owner requests");
 	}
@@ -153,7 +161,7 @@ class IrGenericOwnerErasure {
 			case TESTED: (tested.get(key) ?? []).join("\n");
 			case _: "";
 		};
-		var asked = IrGenericOwnerErasure.requests(functions, stageMemos, STAGE);
+		var asked = IrGenericOwnerErasure.requests(functions, stageMemos, REQUESTS);
 		generateTypeTests(facts, functions, asked, objects, tested, derived);
 		var requests:Map<String, {arguments:Array<IrType>, result:IrType}> = [];
 		for (request in asked)

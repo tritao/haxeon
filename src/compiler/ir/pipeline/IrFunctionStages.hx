@@ -39,7 +39,7 @@ class IrFunctionStages {
 			var pass = make(program, context);
 			program.functions = run(name, pass, program.functions, context.stageMemos, context.passScratch.bodyBuilder);
 			return done != null ? done(program, pass) : program;
-		});
+		}).memoized();
 	}
 
 	/** `pass` on `functions` without a memo: every function is summarized and rewritten. */
@@ -219,6 +219,10 @@ class IrFunctionStages {
 	 * as a stage derives or adds a few functions where it rewrites them all.
 	 */
 	static inline final DERIVED = "ir-derived";
+
+	/** The kinds the stages share (`derived`, the functions a stage's `finish` adds). */
+	public static function sharedStages():Array<compiler.ir.reuse.IrStageMemos.IrSharedStage>
+		return [{name: DERIVED, settles: false}, {name: ADDED, settles: true}];
 
 	static inline final ADDED = "ir-added";
 

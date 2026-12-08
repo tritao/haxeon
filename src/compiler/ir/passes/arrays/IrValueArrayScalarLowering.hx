@@ -16,6 +16,8 @@ import compiler.ir.model.IrPassScratch;
  */
 @:nullSafety(Strict)
 class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
+	public static inline final STAGE = "value-array-scalar";
+
 	static inline final HELPER = 0;
 
 	/** A function's summary: it calls a function named as one of the element's helpers. */
@@ -62,9 +64,8 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 			}
 		if (Maps.isEmpty(helpers))
 			return;
-		program.functions = compiler.ir.pipeline.IrFunctionStages.run("value-array-scalar",
-			new IrValueArrayScalarLowering(suffix, helpers, made, scratch, stageMemos), program.functions,
-			stageMemos,
+		program.functions = compiler.ir.pipeline.IrFunctionStages.run(STAGE,
+			new IrValueArrayScalarLowering(suffix, helpers, made, scratch, stageMemos), program.functions, stageMemos,
 			builder, compiler.ir.model.IrTypeIdentity.text(element));
 	}
 

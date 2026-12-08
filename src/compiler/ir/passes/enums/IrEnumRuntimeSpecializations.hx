@@ -27,17 +27,22 @@ class IrEnumRuntimeSpecializations {
 			default:
 		}
 
+	/** The summary of the enums each function names, read at the stage `site` (`materialize`). */
+	public static function mentionsAt(site:String):compiler.ir.reuse.IrStageMemos.IrSummaryKey<String>
+		return new compiler.ir.reuse.IrStageMemos.IrSummaryKey<String>("enum-mentions:" + site,
+			compiler.ir.reuse.IrStageMemos.IrSummaryItems.texts());
+
 	/**
-	 * The specialized enums `functions` name in their signatures, values and type values: in a session, a summary of what each
-	 * names at `site` (`IrContributionSummary`), read again only of a function that changed; else read now.
+	 * The specialized enums `functions` name in their signatures, values and type values: in a session, the summary `mentions` of
+	 * what each names (`IrContributionSummary`), read again only of a function that changed; else read now.
 	 */
-	static function mentionsOf(functions:Array<IrFunction>, site:String,
+	static function mentionsOf(functions:Array<IrFunction>,
+			mentions:compiler.ir.reuse.IrStageMemos.IrSummaryKey<String>,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):Array<String> {
 		var marks:Array<Int> = [];
 		if (stageMemos == null)
 			return [for (fn in functions) for (name in readMentions(fn, marks, 1)) name];
-		var summary:compiler.ir.reuse.IrStageMemos.IrContributionSummary<String> =
-			stageMemos.summary("enum-mentions:" + site);
+		var summary = mentions.of(stageMemos);
 		var reads = 0;
 		return summary.collect(stageMemos.database, functions, fn -> readMentions(fn, marks, ++reads), name -> name,
 			stageMemos.checks,
@@ -81,7 +86,7 @@ class IrEnumRuntimeSpecializations {
 
 	public static function materialize(enums:Array<IrEnum>, functions:Array<IrFunction>, objects:Array<IrObject>,
 			staticFields:Array<IrStaticField>, natives:Array<IrNative>, interfaces:Array<IrInterface>,
-			cNatives:Array<IrCNative>, site:String,
+			cNatives:Array<IrCNative>, mentions:compiler.ir.reuse.IrStageMemos.IrSummaryKey<String>,
 			?stageMemos:compiler.ir.reuse.IrStageMemos):Array<IrEnum> {
 		var declarations:Map<String, IrEnum> = [for (item in enums) item.name => item],
 			required:Map<String, Bool> = [],
@@ -100,7 +105,7 @@ class IrEnumRuntimeSpecializations {
 				visit(result);
 			default:
 		}
-		for (name in mentionsOf(functions, site, stageMemos))
+		for (name in mentionsOf(functions, mentions, stageMemos))
 			require(name);
 		for (declaration in enums) if (EnumRuntimeType.declaration(declaration.name) == declaration.name)
 			for (constructor in declaration.cases) for (parameter in constructor.params) visit(parameter);

@@ -239,9 +239,6 @@ class IrInlineQueries {
 	 */
 	public final objectFacts:Map<String, IrObjectFact> = [];
 
-	/** The family of the inliner's kinds (`QueryKindBase.family`), which the session registers when the inliner first runs. */
-	public static inline final FAMILY = "ir-inliner";
-
 	/**
 	 * The inliner's kinds in `database`, persisted (ADR 0025, the step 3 plan's slice 3.4): a function's form as the number of its
 	 * body in `table`, with the function it was made from (as a version) and its cleaned form beside it; what a caller reads of a
@@ -255,11 +252,11 @@ class IrInlineQueries {
 			name)
 			.persistAs(identity, new compiler.query.QueryStore.QueryValueCodec<IrInlineCallee>((callee, _,
 			output) -> IrInlineCallee.write(table, callee, output),
-			(input, _) -> IrInlineCallee.read(table, input)), FAMILY));
+			(input, _) -> IrInlineCallee.read(table, input))));
 		forms.persistAs(identity,
 			new compiler.query.QueryStore.QueryValueCodec<IrInlinedForm>((form, slot, output) -> writeForm(table, form,
 			slot, output),
-			(input, slot) -> readForm(table, input, slot)), FAMILY);
+			(input, slot) -> readForm(table, input, slot)));
 	}
 
 	function writeForm(table:compiler.ir.codec.IrFunctionTable, form:IrInlinedForm, slot:Int,

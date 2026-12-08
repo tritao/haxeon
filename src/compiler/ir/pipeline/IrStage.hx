@@ -26,6 +26,14 @@ class IrStage extends IrStageHooks {
 		enabled = predicate;
 		return this;
 	}
+
+	/** The stage keeps memos of its own (`IrFunctionStages`), a kind of the session's under its name. */
+	public var memoizes(default, null) = false;
+
+	public function memoized():IrStage {
+		memoizes = true;
+		return this;
+	}
 }
 
 /** What every stage declares besides its pass: its name and the early prune's check hooks. */

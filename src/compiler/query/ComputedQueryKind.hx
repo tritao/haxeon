@@ -94,13 +94,11 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	/**
 	 * Writes the kind to a store, its keys named by `identity` and its values written by `codec` (ADR 0025 decision 4, the Value
 	 * policy): a stage reads a memo's value as soon as it finds it holds (`current`, `value`), so a memo cannot be loaded without it.
-	 * A loaded memo keeps its slot, which is what its readers recorded. A kind its owner registers only when first used names its
-	 * `family`, whose maker registers it at a load that finds it unregistered (`QueryDatabase.makesKinds`).
+	 * A loaded memo keeps its slot, which is what its readers recorded.
 	 */
 	public function persistAs(identity:compiler.query.QueryStore.QueryKeyIdentity,
-			codec:compiler.query.QueryStore.QueryValueCodec<V>, family = ""):ComputedQueryKind<V> {
+			codec:compiler.query.QueryStore.QueryValueCodec<V>):ComputedQueryKind<V> {
 		keyIdentity = identity;
-		this.family = family;
 		this.codec = codec;
 		return this;
 	}

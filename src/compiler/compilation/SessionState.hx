@@ -479,7 +479,8 @@ class SessionState {
 				(left, right) -> left == right, null, null, true));
 			ownerSpecializations = queries.register(new ComputedQueryKind<OwnerSpecialization>("owner-specializations",
 				(left, right) -> left == right, null, symbolName, true));
-			stageMemos = new compiler.ir.reuse.IrStageMemos(queries, generation, functions);
+			stageMemos = new compiler.ir.reuse.IrStageMemos(queries, generation, functions,
+				compiler.ir.pipeline.IrPipeline.memoDeclarations());
 			unitIrFacts = ModuleFunctionEdges.UnitIrFacts.kind(queries, functions);
 			storedModules = queries.register(new compiler.modules.StoredModules());
 			buildResults = queries.register(new BuildResults());

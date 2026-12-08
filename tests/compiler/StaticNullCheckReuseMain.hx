@@ -21,7 +21,8 @@ class StaticNullCheckReuseMain {
 
 	static final memos = new IrStageMemos(database,
 		database.register(new ComputedQueryKind<IrFunction>("ir-generation", IrFunctionStateEquality.same)),
-		database.registerTable(new compiler.ir.codec.IrFunctionTable()));
+		database.registerTable(new compiler.ir.codec.IrFunctionTable()),
+		compiler.ir.pipeline.IrPipeline.memoDeclarations());
 
 	/** One build of the stage in the session, past the encode point, with `--check-reuse`: a new object is computed again. */
 	static function build(functions:Array<IrFunction>, ?objects:Array<IrObject>):Array<IrFunction> {

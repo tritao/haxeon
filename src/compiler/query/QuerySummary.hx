@@ -97,9 +97,8 @@ class QuerySummary extends QueryKindBase {
 			@:escaping writeItem:(Int, compiler.query.QueryStore.QueryStoreWriter) -> Void,
 			@:escaping readItem:(Int, compiler.query.QueryStore.QueryStoreReader) -> Void,
 			@:escaping writeFrom:(Int, compiler.query.QueryStore.QueryStoreWriter) -> Void,
-			@:escaping readFrom:compiler.query.QueryStore.QueryStoreReader->Int, family = ""):QuerySummary {
+			@:escaping readFrom:compiler.query.QueryStore.QueryStoreReader->Int):QuerySummary {
 		keyIdentity = contributors;
-		this.family = family;
 		this.writeKey = writeKey;
 		this.readKey = readKey;
 		this.writeItem = writeItem;
