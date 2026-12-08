@@ -9,14 +9,14 @@ Proposed.
 ## Context
 
 The collector does not move objects: a page keeps a block until it dies, and a page goes back to the system only when
-every block on it has died. A cold build's resident memory peaks at a collection's survivors plus what is allocated before
-the next collection, with the pages the survivors keep mapped.
+every block on it has died. A cold build's resident memory peaks at a collection's survivors plus what is allocated
+before the next collection, with the pages the survivors keep mapped.
 
 Typing allocates its results (typed expressions and statements, the syntax nodes it reads, spans, types) into the same
 pages as its scratch, interleaved, as both come from the same size classes. When a collection frees the scratch, the
 survivors stay scattered over those pages: on the frozen self-compile after typing, the 32- and 40-byte classes hold
-about 330 MB of pages for 137 MB of live data. A later phase's allocations reuse that free space only when they need
-the same size class and kind; the IR's pointer-free blocks cannot, so publication maps new pages.
+about 330 MB of pages for 137 MB of live data. A later phase's allocations reuse that free space only when they need the
+same size class and kind; the IR's pointer-free blocks cannot, so publication maps new pages.
 
 Measured 2026-12-08 on the frozen self-compile, resident peak with the census of pages only
 (`HL_GC_CENSUS_PAGES_ONLY=1`; the per-type census's own tables inflate the peak):
@@ -31,7 +31,7 @@ Measured 2026-12-08 on the frozen self-compile, resident peak with the census of
 An experiment gave chosen types pages of their own through the fork's owner classes (a type's `gc_owner`, which today
 only hot-reloaded modules set), two runs each, the output byte-identical in every run:
 
-| homes | peak |
+| groups | peak |
 |---|---|
 | none | 1279 / 1278 MB |
 | eight, one per type | 1229 / 1228 MB |
@@ -47,47 +47,49 @@ Considered and not chosen:
 - **Giving back the free 4 KB pages inside pages in use** (`madvise` on runs no live block touches; 150–260 MB at each
   collection). It lowers resident memory only until allocation refills the runs, and leaves the scatter in place.
 - **A moving collector.** It solves this in general and is planned (`COLLECTOR_PLAN.md`, phase 5a, opportunistic
-  evacuation over the line heap of phase 3), behind phases 1 to 4 and a decision point. Homes do not compete with it:
-  the line heap keeps one owner class per block, and evacuation has less to move when lifetimes are already apart.
-- **Homes inferred from profiles.** Not deterministic, and not visible in the source. The census can suggest which kinds
-  to mark; the marks are written by hand.
-- **A home flag in the core `.hl` format.** A home is a placement hint, which a VM may ignore without changing what the
-  program does; it does not belong in the core format.
+  evacuation over the line heap of phase 3), behind phases 1 to 4 and a decision point. Lifetime groups do not compete
+  with it: the line heap keeps one owner class per block, and evacuation has less to move when lifetimes are already
+  apart.
+- **Groups inferred from profiles.** Not deterministic, and not visible in the source. The census can suggest which
+  kinds to mark; the marks are written by hand.
+- **A flag in the core `.hl` format.** A lifetime group is a placement hint, which a VM may ignore without changing what
+  the program does; it does not belong in the core format.
 
 ## Decision
 
-1. **A home is a named lifetime group.** A declaration marks its type with the home of its lifetime:
-   `@:home(syntax) enum AstExpression`, `@:home(typed) class TypedExpression`. Stock Haxe ignores the metadata. A type is
-   homed when its instances are small, numerous, and outlive the function that makes them; this ADR's three homes are
-   `syntax`, `typed` and `shared` (spans, types).
-2. **The rules are fixed.** A subclass does not inherit its parent's home: it is marked itself, or has none. A generic
-   type's instantiations share the declaration's home. A program has at most 8 homes; a ninth is a compile error, not a
-   silent shared class.
-3. **Only the object is homed.** The arrays, strings and closures a homed object holds stay in the general pages.
-4. **The output carries homes as an optional section** of the `.hl` file: home names and the types in each. A VM that does
-   not know the section ignores it; the core format does not change. Wasm has no use for it and writes none.
-5. **The VM gives homes their own page classes**, from a pool apart from the owner classes of hot-reloaded modules:
-   homes are never retired, and are not counted for a module's reclamation. When a type of a hot-reloaded module is
-   also homed, the module's owner class wins, as its retirement depends on its live blocks.
-6. **Both allocation paths honour homes.** The JIT bakes a type's slot when the module loads, after homes are read; the C
-   backend's inline allocation (`hlc_new`) writes the home into its type setup, so `haxeon-aot`, the compiler people run,
-   gets them too.
-7. **The census reports each home**: pages mapped and bytes live. A homed type also used as scratch fragments its home
-   again, and shows there.
+1. **A declaration names its lifetime group.** `@:lifetime(syntax) enum AstExpression`, `@:lifetime(typed) class
+   TypedExpression`: the instances of the type live about as long as the others in the group, so they are kept in pages
+   of the group's own. It is a placement hint, not a lifetime the compiler checks: a wrong one costs memory, never
+   correctness. Stock Haxe ignores the metadata. A type is given a group when its instances are small, numerous, and
+   outlive the function that makes them; this ADR's groups are `syntax`, `typed` and `shared` (spans, types).
+2. **The rules are fixed.** A subclass does not inherit its parent's group: it is marked itself, or has none. A generic
+   type's instantiations share the declaration's group. A program has at most 8 groups; a ninth is a compile error, not
+   a silent shared class.
+3. **Only the object is placed.** The arrays, strings and closures it holds stay in the general pages.
+4. **The output carries the groups as an optional section** of the `.hl` file: group names and the types in each. A VM
+   that does not know the section ignores it; the core format does not change. Wasm has no use for it and writes none.
+5. **The VM gives each group its own page class**, from a pool apart from the owner classes of hot-reloaded modules:
+   groups are never retired, and are not counted for a module's reclamation. When a type of a hot-reloaded module also
+   names a group, the module's owner class wins, as its retirement depends on its live blocks.
+6. **Both allocation paths honour the groups.** The JIT bakes a type's slot when the module loads, after the section is
+   read; the C backend's inline allocation (`hlc_new`) writes the group into its type setup, so `haxeon-aot`, the
+   compiler people run, gets them too.
+7. **The census reports each group**: pages mapped and bytes live. A type in a group that is also used as scratch
+   fragments the group's pages again, and shows there.
 
 ## Consequences
 
-- The typed and syntax trees no longer pin typing's scratch pages: those empty out at collections and go back whole,
-  so later phases reuse them in any size class and kind. Measured upper bound today: peak 1279 → about 1230 MB.
+- The typed and syntax trees no longer pin typing's scratch pages: those empty out at collections and go back whole, so
+  later phases reuse them in any size class and kind. Measured upper bound today: peak 1279 → about 1230 MB.
 - Three page classes more, each with its allocation buffers per thread and a partly filled page per size class.
-- A wrongly homed type (short-lived, or also used as scratch) costs pages, and the census of homes shows it.
+- A type in the wrong group (short-lived, or also used as scratch) costs pages, and the census of groups shows it.
 - `ARENAS.md` rule 6 ("long-lived kinds have type homes in the global arena") is met without arenas, whose runtime was
-  removed.
+  removed; this ADR calls those homes lifetime groups.
 
 ## Steps
 
-1. VM: home page classes, the optional section, the census of homes; hot-reload owners win.
-2. Compiler: `@:home` on declarations, checked (rules of decision 2), written into the section; the C backend's type
+1. VM: a page class per lifetime group, the optional section, the census of groups; hot-reload owners win.
+2. Compiler: `@:lifetime` on declarations, checked (rules of decision 2), written into the section; the C backend's type
    setup.
-3. Mark the three homes' kinds; measure the peak (pages-only census), the census of homes, wall and instructions on the
-   self-compile, and the AOT compiler's peak.
+3. Mark the three groups' kinds; measure the peak (pages-only census), the census of groups, wall and instructions on
+   the self-compile, and the AOT compiler's peak.
