@@ -482,8 +482,7 @@ class IrPipeline {
 		if (classIds == null)
 			throw new InternalError("Class type tests need the class ids");
 		var memos = context.stageMemos;
-		return new IrClassTypeTests(IrProgramIndex.ofAssembly(assembly), classIds,
-			memos == null ? null : memos.classTypeTests, memos == null ? 0 : memos.build,
+		return new IrClassTypeTests(IrProgramIndex.ofAssembly(assembly), classIds, memos,
 			context.passScratch.bodyBuilder);
 	}
 

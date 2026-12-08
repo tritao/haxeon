@@ -99,9 +99,6 @@ class IrStageMemos {
 	/** The interface dispatch entries' plans (`IrInterfaceDispatch.generate`), kept while what each is made of holds. */
 	public final interfaceDispatch = new compiler.ir.passes.objects.IrInterfaceDispatch.IrInterfaceDispatchKept();
 
-	/** The type test helpers and the ranges each was made from (`IrClassTypeTests`). */
-	public final classTypeTests = new compiler.ir.passes.objects.IrClassTypeTests.IrClassTypeTestsKept();
-
 	/** The functions a query store holds, which the stages' kinds write their values and inputs by (ADR 0025). */
 	public final table:compiler.ir.codec.IrFunctionTable;
 
@@ -321,6 +318,7 @@ class IrStageMemos {
 	static function declaredContributions():Array<IrContributionDeclaration>
 		return [
 			compiler.abi.PositionalName.PRINTS,
+			compiler.ir.passes.objects.IrClassTypeTests.PLANS,
 			compiler.ir.analysis.IrEnumEscapeReach.STORES,
 			compiler.ir.analysis.IrInitializationCalls.CALLS,
 			compiler.ir.analysis.IrInitializationCalls.STORES,
@@ -868,6 +866,47 @@ class IrSummaryItems<T> {
 }
 
 /** A contribution as `IrStageMemos` registers it, whatever its value's type. */
+/**
+ * A value a step puts under a function's key in every build that needs it and finds again in the next (`ComputedQueryKind.put`,
+ * `kept`), such as a helper with what it was made from, declared once by that step with how it is written to a query store and
+ * read back. A value no build put since the last sweep goes with it. The session registers the kind
+ * (`IrStageMemos.declaredContributions`); the step reaches it through `of`.
+ */
+@:generic
+@:nullSafety(Strict)
+class IrKeptKey<V> implements IrContributionDeclaration {
+	final kindName:String;
+	final same:(V, V) -> Bool;
+	final write:(V, compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreWriter) -> Void;
+	final read:(compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreReader) -> V;
+
+	public function new(kindName:String, @:escaping same:(V, V) -> Bool,
+			@:escaping write:(V, compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreWriter) -> Void,
+			@:escaping read:(compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreReader) -> V) {
+		this.kindName = kindName;
+		this.same = same;
+		this.write = write;
+		this.read = read;
+	}
+
+	public function name():String
+		return kindName;
+
+	public function register(database:compiler.query.QueryDatabase,
+			table:compiler.ir.codec.IrFunctionTable):compiler.query.QueryKind.QueryKindBase {
+		var write = this.write, read = this.read;
+		return database.register(new compiler.query.ComputedQueryKind<V>(kindName, same, null,
+			key -> compiler.ir.model.IrSymbol.ofFunctionKey(key).name))
+			.persistAs(IrStageMemos.functionKeyIdentity,
+			new compiler.query.QueryStore.QueryValueCodec<V>((value, _, output) -> write(value, table, output),
+			(input, _) -> read(table, input)));
+	}
+
+	/** The session's kind of these values. */
+	public inline function of(memos:IrStageMemos):compiler.query.ComputedQueryKind<V>
+		return cast memos.contribution(kindName);
+}
+
 interface IrStepDeclaration {
 	function name():String;
 	function registerStep(database:compiler.query.QueryDatabase,

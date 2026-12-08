@@ -29,11 +29,16 @@ import compiler.ir.model.Ir;
  * A value with no id (-1: null, a number, an enum, a closure, or an object of a class the build numbered none for, such as one made
  * by reflection) takes the runtime's test, so every answer is the runtime's. A live HashLink session keeps the runtime's test
  * throughout (`IrPipeline.numbersClasses`): a reload hands it objects whose ids an earlier build gave. A session keeps each helper
- * with the ranges it was made from (`IrClassTypeTestPlan`), so a build whose ranges hold makes none again.
+ * with the ranges it was made from (`PLANS`), with the store, so a build whose ranges hold makes none again, after a restart too.
  */
 @:nullSafety(Strict)
 class IrClassTypeTests extends IrFunctionPass {
 	public static inline final STAGE = "class-type-tests";
+	/** Each helper with the ranges it was made from, by the helper's name, kept with the store. */
+	@:processWide("a contribution's declaration, only ever read")
+	public static final PLANS = new compiler.ir.reuse.IrStageMemos.IrKeptKey<IrClassTypeTestPlan>("ir-type-test-plans",
+		IrClassTypeTestPlan.same, IrClassTypeTestPlan.write, IrClassTypeTestPlan.read);
+
 	public static inline final PREFIX = "$type-test:";
 
 	/** The class id of a value, or -1 when it is no object of a class (null, a number, an enum, a closure); each backend lowers it. */
@@ -61,17 +66,17 @@ class IrClassTypeTests extends IrFunctionPass {
 	final index:IrProgramIndex;
 	final classIds:Map<String, Int>;
 	final subtrees:Map<String, IrClassRange>;
-	final kept:IrClassTypeTestsKept;
-	final build:Int;
+	final plans:Null<compiler.query.ComputedQueryKind<IrClassTypeTestPlan>>;
+	final database:Null<compiler.query.QueryDatabase>;
 	final builder:Null<IrBodyBuilder>;
 	final made:Map<String, Bool> = [];
 	final helpers:Array<IrFunction> = [];
 
 	/**
-	 * With `kept` (the session's, `IrStageMemos.classTypeTests`) and this `build`'s number, a helper whose ranges hold is last build's
-	 * own; without, every run makes its helpers. `classIds` must be numbered from the tree (`IrClassIdState.subtrees`).
+	 * In a session (`memos`), a helper whose ranges hold is last build's own (`PLANS`); without, every run makes its helpers.
+	 * `classIds` must be numbered from the tree (`IrClassIdState.subtrees`).
 	 */
-	public function new(index:IrProgramIndex, classIds:IrClassIdState, ?kept:IrClassTypeTestsKept, build = 0,
+	public function new(index:IrProgramIndex, classIds:IrClassIdState, ?memos:compiler.ir.reuse.IrStageMemos,
 			?builder:IrBodyBuilder) {
 		this.index = index;
 		objects = index.objectsByName();
@@ -81,8 +86,8 @@ class IrClassTypeTests extends IrFunctionPass {
 		if (ranges == null)
 			throw new InternalError("Class type tests need the class ids of a numbered tree");
 		subtrees = ranges;
-		this.kept = kept ?? new IrClassTypeTestsKept();
-		this.build = build;
+		plans = memos == null ? null : PLANS.of(memos);
+		database = memos == null ? null : memos.database;
 		this.builder = builder;
 	}
 
@@ -178,30 +183,20 @@ class IrClassTypeTests extends IrFunctionPass {
 		if (made.exists(helper))
 			return;
 		made.set(helper, true);
-		var plan = kept.plans.get(helper);
+		var kept = plans, session = database, key = IrSymbol.of(helper).functionKey(),
+			plan = kept == null ? null : kept.kept(key);
 		if (plan == null || !holds(plan.ranges, kind, type)) {
 			var ranges = rangesOf(kind, type);
 			plan = new IrClassTypeTestPlan(ranges, helperOf(helper, kind, type, ranges));
-			kept.plans.set(helper, plan);
 		}
-		plan.build = build;
+		if (kept != null && session != null)
+			plan = kept.put(session, key, plan);
 		helpers.push(plan.helper);
 	}
 
-	/** The helpers asked for, after the functions; a plan no test asks for any more goes. */
-	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
-		var plans = kept.plans, gone:Null<Array<String>> = null;
-		for (name => plan in plans)
-			if (plan.build != build) {
-				if (gone == null)
-					gone = [];
-				gone.push(name);
-			}
-		if (gone != null)
-			for (name in gone)
-				plans.remove(name);
+	/** The helpers asked for, after the functions; a plan no build asks for goes with the kind's sweep. */
+	override public function finish(functions:Array<IrFunction>):Array<IrFunction>
 		return helpers.length == 0 ? functions : functions.concat(helpers);
-	}
 
 	static function provider(kind:Int, type:IrType):IrFunctionKind
 		return Provider(TypeKey.of(type), ProviderOperations.detailed(ProviderOperation.ClassTypeTest, TESTS[kind]));
@@ -343,22 +338,37 @@ class IrClassTypeTests extends IrFunctionPass {
 }
 
 /** A type test helper and the ranges it was made from (`IrClassTypeTests.holds`). */
+@:nullSafety(Strict)
 class IrClassTypeTestPlan {
 	public final ranges:Array<Int>;
 	public final helper:IrFunction;
-
-	/** The build that last asked for the helper. */
-	public var build = 0;
 
 	public function new(ranges:Array<Int>, helper:IrFunction) {
 		this.ranges = ranges;
 		this.helper = helper;
 	}
-}
 
-/** The type test helpers of a session, by name (`IrStageMemos.classTypeTests`). */
-class IrClassTypeTestsKept {
-	public final plans:Map<String, IrClassTypeTestPlan> = [];
+	public static function same(left:IrClassTypeTestPlan, right:IrClassTypeTestPlan):Bool {
+		if (left.helper != right.helper || left.ranges.length != right.ranges.length)
+			return false;
+		for (index in 0...left.ranges.length)
+			if (left.ranges[index] != right.ranges[index])
+				return false;
+		return true;
+	}
 
-	public function new() {}
+	/** Writes the ranges and the helper, which the store then holds. */
+	public static function write(plan:IrClassTypeTestPlan, table:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		output.int(plan.ranges.length);
+		for (bound in plan.ranges)
+			output.int(bound);
+		output.int(table.numberOf(plan.helper));
+	}
+
+	public static function read(table:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):IrClassTypeTestPlan {
+		var ranges = [for (_ in 0...input.int()) input.int()];
+		return new IrClassTypeTestPlan(ranges, table.loadedAt(input.int()));
+	}
 }
