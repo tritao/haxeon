@@ -314,10 +314,26 @@ class GenericInstantiation {
 		for (argument in representationArguments)
 			if (session.representation.containsTypeParameter(argument, []))
 				forParameters = true;
+		var elaborated = elaborateGenerics && !forParameters && !typedForArguments(name, substitutions);
 		session.typeSharedUnit(name,
-			() -> session.closureConversion.addFunction(elaborateGenerics && !forParameters ? elaboratedBody(name, fn,
-			owner, isStatic, receiver, substitutions) : bodyTyper.typeFunction(fn, owner, isStatic, substitutions, name,
-			receiver)), forParameters, unused);
+			() -> session.closureConversion.addFunction(elaborated ? elaboratedBody(name, fn, owner, isStatic, receiver,
+			substitutions) : bodyTyper.typeFunction(fn, owner, isStatic, substitutions, name, receiver)),
+			forParameters, unused);
+	}
+
+	/**
+	 * Whether the specialization `name` was made for an argument that changes how its body is typed, not only the types it
+	 * types: a concrete collection passed for an iteration parameter, whose loops take the collection's own form (an indexed
+	 * loop over an array, a direct `iterator()` call on a class), or a constant key path, whose reads are resolved against it.
+	 * Such a body is typed for its arguments: the elaboration pass substitutes types, and makes no loop or key path read
+	 * (ADR 0032). Its own-parameter typing is still the body's one check.
+	 */
+	function typedForArguments(name:String, substitutions:Map<String, CompilerType>):Bool {
+		for (parameter in substitutions.keys())
+			if (StringTools.startsWith(parameter, ITERATION_ARGUMENT))
+				return true;
+		var constants = session.keyPaths.constantsOf(name);
+		return constants != null && constants.iterator().hasNext();
 	}
 
 	/**
@@ -329,7 +345,8 @@ class GenericInstantiation {
 		var key = owner == null ? fn.name : owner + "." + fn.name,
 			ownerParameters = ownerTypeParameters(owner),
 			own = BodyTyper.ownSubstitutions(owner ?? key, ownerParameters, key, fn);
-		// The other substitutions are the specialization's own (an iteration argument's protocol type): the same in both typings.
+		// Any other substitution is the specialization's own, the same in both typings (an iteration argument's never reaches here,
+		// `typedForArguments`).
 		for (name => type in substitutions)
 			if (!own.exists(name) && ownerParameters.indexOf(name) < 0 && functionTypeParameters(fn).indexOf(name) < 0)
 				own.set(name, type);

@@ -4,7 +4,7 @@ Date: 2026-12-08
 
 ## Status
 
-Proposed. Finishes stage 2 of [GENERIC_TYPING_ONCE.md](../design/GENERIC_TYPING_ONCE.md) and closes the gap ADR 0030
+Accepted. Finishes stage 2 of [GENERIC_TYPING_ONCE.md](../design/GENERIC_TYPING_ONCE.md) and closes the gap ADR 0030
 decision 6 records.
 
 ## Context
@@ -61,6 +61,14 @@ What stops the switch was measured on this commit:
    makes all of its code from it: the erased class (path 7), each specialization (path 6) and each owner specialization
    (path 8). Typing a body again for a representation goes, and so do the check units that exist only because it did
    (`checkGeneric`, `checkAbstractMember`'s generic case, `typeSharedUnit(checkOnly)`, `TypingOutput.checkOnly`).
+
+   A specialization made for an argument that changes how the body is typed, not only the types it types, is the
+   exception: a concrete collection passed for an iteration parameter, whose loops take the collection's own form (an
+   indexed loop over an array, a direct `iterator()` call on a class, a copy of a map's values), and a constant key path,
+   whose reads are resolved against it. Its body is typed for its arguments (`GenericInstantiation.typedForArguments`).
+   Making those forms in the pass would mean typing each loop again inside it; the pass substitutes types and makes the
+   decisions the typer records for a type parameter, and nothing else. The own-parameter typing is still such a body's
+   one check.
 3. **`--elaborate-generics` is removed, not made the default.** Once the pass is the only path there is nothing to
    choose, and the comparison build, `CompileOptions.elaborateGenerics` and the known-differences file are deleted with
    the old path.
@@ -76,20 +84,20 @@ What stops the switch was measured on this commit:
 
 Each step lands alone and passes the driver's elaborated comparison for every program it removes from the list.
 
-1. **Iteration arguments.** The pass substitutes a specialization's concrete iteration argument into the body's own
-   element type (`GenericInstantiation`, the iteration protocol type). Removes 10 programs and the self-compile's errors.
-2. **Key-path arguments**, the same for a constant key path. Removes 2.
-3. **Nested generic calls and lambda names** (the design note's item 4). A nested call keeps its semantic substitutions and
+1. **Iteration and key-path arguments** are typed for their arguments (decision 2). Done: removes 11 programs and the
+   self-compile's errors. `key-path-semantics` was listed as a key-path case, but its call passes no constant key path;
+   what differs there is the elaborated `writeGeneric` (a `WritableKeyPath<R, V>` written), now listed as such.
+2. **Nested generic calls and lambda names** (the design note's item 4). A nested call keeps its semantic substitutions and
    the pass requests the callee at the substituted arguments; lambda names hash semantic types. The naming contract in
    the design note (`GeneratedNames`, structured lambda names) was agreed with the IR lane and is followed as written; a
    change to it is agreed again first. Removes 5 and lets the UI showcase build with the option.
-4. **Constrained parameters, owner specializations, the enum construction.** Decided one group at a time under
+3. **Constrained parameters, owner specializations, the enum construction.** Decided one group at a time under
    decision 4.
-5. **Enum methods** go through the same path: typed once with the enum's parameters as themselves, their code elaborated.
-6. **Measure the packages.** Build the standard library, `ui`, `platform`, `gpu`, `audio` and `animation` and their tests,
+4. **Enum methods** go through the same path: typed once with the enum's parameters as themselves, their code elaborated.
+5. **Measure the packages.** Build the standard library, `ui`, `platform`, `gpu`, `audio` and `animation` and their tests,
    the web examples (Wasm GC and wasm32) and the AOT programs with the option. List every error it adds and fix each site.
    This is the language change, so it is reviewed site by site, not fixed by a mechanical `cast`.
-7. **The switch.** Delete the erased typing, the check units, the option and the known-differences file. ADR 0030
+6. **The switch.** Delete the erased typing, the check units, the option and the known-differences file. ADR 0030
    decision 6 is amended: the rule holds in a generic class's body. `GENERIC_TYPING_ONCE.md` records stage 2 as done and
    becomes the pass's design note.
 
@@ -98,7 +106,7 @@ Each step lands alone and passes the driver's elaborated comparison for every pr
 - A generic class's errors are reported where they are written, once, in its own parameters, as a generic function's
   are and as Haxe reports them. Code relying on `T` being `Dynamic` inside a class stops compiling.
 - Each generic body is typed once. On generic-heavy code, the UI showcase, the dropped units and check units were the
-  larger part of the 18% of typing the design note measured; the change is measured at step 7, by main-thread
+  larger part of the 18% of typing the design note measured; the change is measured at step 6, by main-thread
   instructions and allocations on the self-compile, the showcase and the incremental perf guard, and recorded in the
   commit.
 - Warm builds: a body's unit is its own-parameter typing, invalidated by the same declaration edges as now. The elaborated
@@ -112,6 +120,6 @@ Each step lands alone and passes the driver's elaborated comparison for every pr
 - `TestMain` checks that in a generic class's method and in a generic enum's method a `T` assigned to `String`,
   `resize(length)` on an `Array<T>`, and a `T` passed where an `Int` is expected are errors, as in a generic function. A
   `T` stored as `Dynamic` and read back with a `cast` is accepted.
-- Until step 7, the driver's elaborated comparison with an empty known-differences list. After it, the driver, the
+- Until step 6, the driver's elaborated comparison with an empty known-differences list. After it, the driver, the
   self-compile (converging and byte-identical to its own rebuild), `--check-reuse`, the Wasm parity and package
   scripts, the UI and package `haxeon test` runs, and the incremental perf guard.

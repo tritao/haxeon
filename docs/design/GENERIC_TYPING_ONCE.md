@@ -260,3 +260,10 @@ output stays byte-identical. They go to the service lane.
   (`TypeRepresentation.representedOwner`), not the erased owner's, as typing the body again reaches it. Before, the pass cast
   the erased result to the substituted type, and `Set<Int>.iterator` failed IR generation on an `Array<Dynamic>` cast to
   `Array<Int>`. Eleven listed programs no longer differ (std-collections, and the lambda names of the RPC programs among them); 28 are still listed.
+
+### As built (stage 2, arguments that change the typing)
+
+- A specialization made for a concrete iteration argument or a constant key path is typed for its arguments, not
+  elaborated (`GenericInstantiation.typedForArguments`, ADR 0032 decision 2): its loops and key path reads take the
+  argument's own form, which the pass would have to type again to make. The self-compile builds with the option, and the
+  iteration-argument and key-path groups are gone from the list.
