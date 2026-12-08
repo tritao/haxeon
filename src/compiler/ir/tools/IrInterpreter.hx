@@ -156,6 +156,7 @@ class IrInterpreter {
 		return switch opcode {
 			case IrOpcode.ConstVoid: null;
 			case IrOpcode.ConstInt: outType == I64 ? haxe.Int64.ofInt(body.aux(row)) : (body.aux(row):Dynamic);
+			case IrOpcode.ConstInt64: haxe.Int64.make(body.auxInt(row, 0), body.auxInt(row, 1));
 			case IrOpcode.ConstFloat: body.float(row);
 			case IrOpcode.ConstString: body.string(row);
 			case IrOpcode.StaticDataAddress: throw "IR interpreter cannot execute target static data addresses";

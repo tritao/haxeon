@@ -349,7 +349,8 @@ private class IrBodyLoadStoreForwarding {
 	static function mayWriteMemory(body:IrBody, row:Int, checkSymbol:Int, identitySymbol:Int, resolved:Bool):Bool
 		return switch body.opcode(row) {
 			case IrOpcode.Call: body.aux(row) != checkSymbol && body.aux(row) != identitySymbol;
-			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstFloat, IrOpcode.ConstString,
+			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
+				IrOpcode.ConstString,
 				IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.TypeValue, IrOpcode.StaticDataAddress,
 				IrOpcode.PointerOffset,
 				IrOpcode.MemoryLoad, IrOpcode.SpanGet, IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.IntToFloat,

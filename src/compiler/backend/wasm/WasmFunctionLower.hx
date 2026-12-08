@@ -828,6 +828,12 @@ class WasmFunctionLower {
 					default:
 						false;
 				}) ? I64Const(value) : I32Const(value), LocalSet(requiredLocal(values, output.id))]);
+			case IrOpcode.ConstInt64:
+				var output = ir.value(ir.output(row));
+				emit(body, [
+					I64Const(haxe.Int64.make(ir.auxInt(row, 0), ir.auxInt(row, 1))),
+					LocalSet(requiredLocal(values, output.id))
+				]);
 			case IrOpcode.ConstBool:
 				var output = ir.value(ir.output(row)), value = ir.aux(row) != 0;
 				emit(body, [I32Const(value ? 1 : 0), LocalSet(requiredLocal(values, output.id))]);

@@ -2586,10 +2586,7 @@ class IrGenerator {
 					default: copyValue(builder, lowerExpression(value, builder, localTypes), layout, localTypes);
 				}
 			case TIntLiteral(value): builder.constInt(value, lowerType(expression.type));
-			// A constant takes 32 bits, sign-extended: the high half carries one more when the low half's sign bit is set.
-			case TInt64Literal(high, low):
-				builder.add(builder.shiftLeft(builder.constInt(low < 0 ? high + 1 : high, I64), builder.constInt(32)),
-					builder.constInt(low, I64));
+			case TInt64Literal(high, low): builder.constInt64(high, low);
 			case TFloatLiteral(value): builder.constFloat(value, lowerType(expression.type));
 			case TStringLiteral(value): builder.constString(value);
 			case TRuntimeDataAddress(bytes): builder.staticDataAddress(bytes);

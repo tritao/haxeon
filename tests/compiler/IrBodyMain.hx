@@ -46,6 +46,7 @@ class IrBodyMain {
 		var instructions:Array<RowWriter> = [
 			(rows, at) -> rows.plain(IrOpcode.ConstVoid, value("void", Void), 0, at),
 			(rows, at) -> rows.plain(IrOpcode.ConstInt, value("int", I32), -7, at),
+			(rows, at) -> rows.constInt64(value("long", I64), 0x7FFFFFFF, -1, at),
 			(rows, at) -> rows.constFloat(value("float", F64), 1.5, at),
 			(rows, at) -> rows.constFloat(value("negativeZero", F64), -0.0, at),
 			(rows, at) -> rows.constFloat(value("nan", F64), Math.NaN, at),
@@ -178,6 +179,11 @@ class IrBodyMain {
 		for (opcode in 0...IrOpcode.COUNT)
 			if (!opcodes.exists(opcode))
 				throw 'The test covers no row with opcode $opcode';
+		// A 64-bit constant is a run of its two halves, high first.
+		for (row in 0...body.rowLimit())
+			if (body.opcode(row) == IrOpcode.ConstInt64)
+				expect(body.runLength(row) == 2 && body.auxInt(row, 0) == 0x7FFFFFFF && body.auxInt(row, 1) == -1,
+					"64-bit constant halves");
 		expect(body.blockCount() == blockTotal, "block count");
 		expect(body.blockId(1) == 1 && body.terminatorRow(blockTotal - 2) == -1 && body.firstRow(blockTotal - 1) == -1
 			&& body.terminatorRow(blockTotal - 1) == -1, "blocks without terminators");

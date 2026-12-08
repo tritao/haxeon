@@ -32,7 +32,7 @@ import haxe.io.Bytes;
 @:nullSafety(Strict)
 class IrBodyCodec {
 	public static inline final MAGIC = 0x43425249; // "IRBC", little-endian
-	public static inline final VERSION = 4;
+	public static inline final VERSION = 5;
 	public static inline final HEADER_WORDS = 4;
 
 	// What a file holds: a body with its tables, a fingerprint, a body naming a shared table, or a shared table alone.
@@ -604,6 +604,9 @@ private class IrBodyReader {
 				builder.int(count);
 				for (index in 0...count)
 					builder.int(entry(ints, at + 1 + index));
+			case IrOpcode.ConstInt64:
+				builder.int(entry(ints, at));
+				builder.int(entry(ints, at + 1));
 			case IrOpcode.BeginTry:
 				builder.int(block(entry(ints, at)));
 				builder.int(block(entry(ints, at + 1)));

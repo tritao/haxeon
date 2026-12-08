@@ -1734,6 +1734,19 @@ class HlLower {
 			case IrOpcode.ConstInt:
 				instructions.push(HlInstruction.LoadInt(defineRegister(output, registers, registerTypes),
 					internInt(body.aux(row))));
+			// HashLink's constants are 32 bits, so a wider one is its high half shifted up plus its low half, sign-extended: the high
+			// half carries one more when the low half's sign bit is set.
+			case IrOpcode.ConstInt64:
+				var high = body.auxInt(row, 0),
+					low = body.auxInt(row, 1),
+					destination = defineRegister(output, registers, registerTypes),
+					shift = temporaryRegister(I32, registerTypes),
+					lowBits = temporaryRegister(I64, registerTypes);
+				instructions.push(HlInstruction.LoadInt(destination, internInt(low < 0 ? high + 1 : high)));
+				instructions.push(HlInstruction.LoadInt(shift, internInt(32)));
+				instructions.push(HlInstruction.ShiftLeft(destination, destination, shift));
+				instructions.push(HlInstruction.LoadInt(lowBits, internInt(low)));
+				instructions.push(HlInstruction.Add(destination, destination, lowBits));
 			case IrOpcode.ConstFloat:
 				instructions.push(HlInstruction.LoadFloat(defineRegister(output, registers, registerTypes),
 					internFloat(body.float(row))));

@@ -687,7 +687,8 @@ class WasmScalarAbi {
 				var target = resolveMethod(body.valueType(body.operand(row, 0)), body.symbol(row).name);
 				if (target == null || !candidates.exists(target))
 					return false;
-			case IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstFloat, IrOpcode.ConstString, IrOpcode.ConstBool,
+			case IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat, IrOpcode.ConstString,
+				IrOpcode.ConstBool,
 				IrOpcode.ConstNull, IrOpcode.ToDyn, IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.BitAnd,
 				IrOpcode.BitXor, IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight,
 				IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.Equal, IrOpcode.IntToFloat, IrOpcode.IntToInt64,

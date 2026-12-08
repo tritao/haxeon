@@ -15,14 +15,25 @@ class BuiltinStaticsMain {
 		expectError("a type without statics", "return Array.MAX;", 'Array has no static "MAX"', "Array has no statics");
 		expectError("a Haxe helper of Int64", "return Int64.make(0, 1).toInt();", 'Int64 has no static "make"',
 			"the statics of Int64 are MIN, MAX, parse", "haxe.Int64");
-		// A 64-bit literal is a constant of the built-in type, an inline one too, with no call into the compatibility package.
+		// A 64-bit literal is a constant of the built-in type, an inline one too: one ConstInt64 row, and no call into the
+		// compatibility package, which an Int64 once took its constants from.
 		var program = Frontend.compile("class Limits { public static inline final MAX:Int64 = 0x7FFFFFFFFFFFFFFF; }"
-			+ " function main():Int { return (Limits.MAX >> 32).toInt(); }");
+			+ " function main():Int { var limit = Limits.MAX; return (limit >> 32).toInt(); }"),
+			constants = 0;
 		for (fn in program.functions)
 			if (fn.name == "main")
 				for (row in fn.body.rows())
-					if (fn.body.opcode(row) == compiler.ir.model.IrOpcode.Call && fn.body.operandCount(row) == 2)
-						throw 'main makes a 64-bit literal by a call to ${fn.body.symbol(row).name}';
+					switch fn.body.opcode(row) {
+						case compiler.ir.model.IrOpcode.ConstInt64:
+							if (fn.body.auxInt(row, 0) != 0x7FFFFFFF || fn.body.auxInt(row, 1) != -1)
+								throw 'main holds the 64-bit constant ${fn.body.auxInt(row, 0)}:${fn.body.auxInt(row, 1)}';
+							constants++;
+						case compiler.ir.model.IrOpcode.Call if (fn.body.symbol(row).name == "haxe.Int64.make"):
+							throw "main makes a 64-bit literal by calling haxe.Int64.make";
+						default:
+					}
+		if (constants != 1)
+			throw 'main holds $constants 64-bit constants, not one';
 		Sys.println("PASS: built-in types' statics are named on the type, and a missing one lists those it has");
 	}
 

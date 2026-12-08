@@ -85,6 +85,13 @@ class IrBuilder implements IrInstructionBuilder {
 	public function constInt(value:Int, type:IrType = I32):IrValue
 		return plain(IrOpcode.ConstInt, type, value);
 
+	/** The 64-bit constant whose high and low 32 bits are `high` and `low`. */
+	public function constInt64(high:Int, low:Int):IrValue {
+		var out = temporary(I64);
+		writable().constInt64(out, high, low, position());
+		return out;
+	}
+
 	public function intToInt64(value:IrValue):IrValue
 		return unary(IrOpcode.IntToInt64, I64, value);
 

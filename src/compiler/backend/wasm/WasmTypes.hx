@@ -118,7 +118,7 @@ enum WasmInstruction {
 	F64Load(offset:Int);
 	F64Store(offset:Int);
 	I32Const(value:Int);
-	I64Const(value:Int);
+	I64Const(value:haxe.Int64);
 	/** A Float32 constant: `value` rounded to 32 bits, as it is stored. */
 	F32Const(value:Float);
 	F64Const(value:Float);

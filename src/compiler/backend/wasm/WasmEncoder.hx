@@ -847,8 +847,19 @@ class WasmEncoder {
 		}
 	}
 
-	static function writeS64(output:BytesOutput, value:Int):Void
-		writeS32(output, value);
+	/** `value` as a signed LEB128, seven bits a byte from the lowest, until the rest is the sign of the last byte written. */
+	static function writeS64(output:BytesOutput, value:haxe.Int64):Void {
+		var zero = haxe.Int64.ofInt(0), minusOne = haxe.Int64.ofInt(-1);
+		while (true) {
+			var byte = haxe.Int64.toInt(value) & 0x7f;
+			value = haxe.Int64.shr(value, 7);
+			var last = haxe.Int64.compare(value, zero) == 0 && byte & 0x40 == 0
+				|| haxe.Int64.compare(value, minusOne) == 0 && byte & 0x40 != 0;
+			output.writeByte(last ? byte : byte | 0x80);
+			if (last)
+				return;
+		}
+	}
 
 	static function writeF32(output:BytesOutput, value:Float):Void {
 		var bytes = Bytes.alloc(4);

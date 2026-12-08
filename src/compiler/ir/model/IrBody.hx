@@ -245,6 +245,7 @@ class IrBody {
 			case IrOpcode.Phi: operandCount(row);
 			case IrOpcode.StaticDataAddress: 1 + ints[auxes[row]];
 			case IrOpcode.BeginTry: 3;
+			case IrOpcode.ConstInt64: 2;
 			case IrOpcode.Switch: 2 + ints[auxes[row] + 1];
 			case IrOpcode.EndTry, IrOpcode.MakeEnum, IrOpcode.EnumField, IrOpcode.Branch: 2;
 			default: 0;
@@ -843,7 +844,7 @@ class IrBody {
 			case IrOpcode.ConstFloat: addFloat(source.floats[aux]);
 			case IrOpcode.ConstString: addString(source.strings[aux]);
 			case IrOpcode.StaticDataAddress: copyInts(source, aux, 1 + source.ints[aux]);
-			case IrOpcode.MakeEnum, IrOpcode.EnumField: copyInts(source, aux, 2);
+			case IrOpcode.MakeEnum, IrOpcode.EnumField, IrOpcode.ConstInt64: copyInts(source, aux, 2);
 			case IrOpcode.Phi:
 				var start = ints.length;
 				for (index in 0...source.operandCount(row))

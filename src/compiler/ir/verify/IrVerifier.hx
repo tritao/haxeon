@@ -1006,6 +1006,8 @@ class IrVerifier {
 					case I32, I64:
 					default: throw new InternalError('IR integer constant $out must produce I32 or I64');
 				}
+			case IrOpcode.ConstInt64:
+				expect(body, out, I64);
 			case IrOpcode.ConstFloat:
 				switch outType {
 					case F32, F64:

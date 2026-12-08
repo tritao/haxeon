@@ -142,7 +142,7 @@ class IrLoopBounds {
 				var definition = body.definingRow(input);
 				if (definition >= 0 && loops.contains(loop, homeOf(definition)))
 					switch body.opcode(definition) {
-						case IrOpcode.ConstInt, IrOpcode.ConstFloat, IrOpcode.ConstBool:
+						case IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat, IrOpcode.ConstBool:
 						default:
 							invariant = false;
 					}
@@ -416,7 +416,8 @@ class IrLoopBounds {
 	 */
 	public function keepsArrays(row:Int):Bool
 		return switch body.opcode(row) {
-			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstFloat, IrOpcode.ConstString,
+			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
+				IrOpcode.ConstString,
 				IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.TypeValue, IrOpcode.StaticDataAddress,
 				IrOpcode.PointerOffset,
 				IrOpcode.MemoryLoad, IrOpcode.SpanGet, IrOpcode.ToDyn, IrOpcode.IntToFloat, IrOpcode.IntToInt64,

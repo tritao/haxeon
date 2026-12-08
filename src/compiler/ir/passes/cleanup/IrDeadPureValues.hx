@@ -11,7 +11,8 @@ class IrDeadPureValues {
 	/** Whether a row with this opcode computes a value without observing memory, allocating, calling or throwing. */
 	public static function removableOpcode(opcode:IrOpcode):Bool
 		return switch opcode {
-			case IrOpcode.ValueInit, IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstFloat,
+			case IrOpcode.ValueInit, IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64,
+				IrOpcode.ConstFloat,
 				IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.BitAnd,
 				IrOpcode.BitOr, IrOpcode.BitXor, IrOpcode.ShiftLeft, IrOpcode.ShiftRight,
 				IrOpcode.UnsignedShiftRight, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,

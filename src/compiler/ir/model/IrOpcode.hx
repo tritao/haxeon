@@ -92,16 +92,22 @@ enum abstract IrOpcode(Int) from Int to Int {
 	 */
 	var SpanGet = 74;
 
-	var Unreachable = 75;
-	var Return = 76;
-	var Throw = 77;
-	var Rethrow = 78;
-	var Jump = 79;
-	var Branch = 80;
-	var Switch = 81;
+	/**
+	 * A 64-bit integer constant beyond Int's range (`TInt64Literal`): its high and low 32 bits, a run of two in the int pool.
+	 * A constant within the range is a `ConstInt` of type I64.
+	 */
+	var ConstInt64 = 75;
+
+	var Unreachable = 76;
+	var Return = 77;
+	var Throw = 78;
+	var Rethrow = 79;
+	var Jump = 80;
+	var Branch = 81;
+	var Switch = 82;
 
 	/** How many opcodes there are: every opcode is below it, so it sizes a table indexed by opcode. */
-	public static inline final COUNT = 82;
+	public static inline final COUNT = 83;
 
 	/**
 	 * This opcode's bit in an opcode set (`IrBody.mayContain`): one word, so opcodes 32 apart share a bit, and a set bit says only
@@ -190,6 +196,7 @@ enum abstract IrOpcode(Int) from Int to Int {
 		"UnsignedMod",
 		"UnsignedToFloat",
 		"SpanGet",
+		"ConstInt64",
 		"Unreachable",
 		"Return",
 		"Throw",
@@ -216,7 +223,8 @@ enum abstract IrOpcode(Int) from Int to Int {
 				IrOpcode.FieldSet: SymbolId;
 			case IrOpcode.MethodCall: SymbolFlag;
 			case IrOpcode.MakeEnum: SymbolRun;
-			case IrOpcode.Phi, IrOpcode.StaticDataAddress, IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.EnumField,
+			case IrOpcode.Phi, IrOpcode.StaticDataAddress, IrOpcode.ConstInt64, IrOpcode.BeginTry, IrOpcode.EndTry,
+				IrOpcode.EnumField,
 				IrOpcode.Branch, IrOpcode.Switch: IntRun;
 			default: Plain;
 		};

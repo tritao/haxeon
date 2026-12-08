@@ -537,7 +537,8 @@ class WasmGcModuleBuilder {
 	static function supportedRow(program:IrProgram, body:IrBody, row:Int, declaredFunctions:Map<String, Bool>,
 			declaredCNatives:Map<String, Bool>):Bool
 		return switch body.opcode(row) {
-			case IrOpcode.Phi | IrOpcode.ConstVoid | IrOpcode.ConstInt | IrOpcode.ConstFloat | IrOpcode.ConstBool
+			case IrOpcode.Phi | IrOpcode.ConstVoid | IrOpcode.ConstInt | IrOpcode.ConstInt64 | IrOpcode.ConstFloat
+				| IrOpcode.ConstBool
 				| IrOpcode.ConstNull | IrOpcode.TypeValue | IrOpcode.GlobalGet | IrOpcode.TypeDescriptor
 				| IrOpcode.GlobalSet
 				| IrOpcode.Add | IrOpcode.Sub | IrOpcode.Mul | IrOpcode.Div | IrOpcode.Mod | IrOpcode.BitAnd

@@ -645,6 +645,13 @@ class IrBodyBuilder {
 		row(IrOpcode.ConstFloat, value(output), floats.length - 1, where);
 	}
 
+	/** The 64-bit constant whose high and low 32 bits are `high` and `low` (`IrOpcode.ConstInt64`). */
+	public function constInt64(output:IrValue, high:Int, low:Int, where:IrPosition):Void {
+		var start = int(high);
+		ints.push(low);
+		row(IrOpcode.ConstInt64, value(output), start, where);
+	}
+
 	public function constString(output:IrValue, text:String, where:IrPosition):Void {
 		strings.push(text);
 		row(IrOpcode.ConstString, value(output), strings.length - 1, where);

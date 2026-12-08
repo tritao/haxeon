@@ -458,6 +458,13 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		return out;
 	}
 
+	/** The 64-bit constant whose high and low 32 bits are `high` and `low`. */
+	public function constInt64(high:Int, low:Int):IrValue {
+		var out = temporary(I64);
+		writable().constInt64(out, high, low, here());
+		return out;
+	}
+
 	public function constFloat(value:Float, type:IrType = F64):IrValue {
 		var out = temporary(type);
 		writable().constFloat(out, value, here());

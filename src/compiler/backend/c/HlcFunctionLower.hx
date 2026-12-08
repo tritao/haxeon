@@ -453,6 +453,9 @@ class HlcFunctionLower {
 			case IrOpcode.ConstInt:
 				var value = body.aux(row);
 				assign(row, value == -2147483648 ? "(-2147483647 - 1)" : Std.string(value), module.i32);
+			case IrOpcode.ConstInt64:
+				var high = StringTools.hex(body.auxInt(row, 0), 8), low = StringTools.hex(body.auxInt(row, 1), 8);
+				assign(row, '(int64)(((uint64)0x${high}u << 32) | 0x${low}u)', typeOf(output));
 			case IrOpcode.ConstFloat:
 				var bits = haxe.io.FPHelper.doubleToI64(body.float(row));
 				assign(row, 'hlc_f64(0x${StringTools.hex(bits.high, 8)}u,0x${StringTools.hex(bits.low, 8)}u)',

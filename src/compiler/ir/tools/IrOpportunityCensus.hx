@@ -361,7 +361,8 @@ class IrOpportunityCensus {
 	/** Conservative diagnostic subset: no memory, allocation, calls, comparisons or division. */
 	static function pureUnusedResult(opcode:IrOpcode):Bool
 		return switch opcode {
-			case IrOpcode.ValueInit, IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstFloat,
+			case IrOpcode.ValueInit, IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64,
+				IrOpcode.ConstFloat,
 				IrOpcode.ConstBool,
 				IrOpcode.ConstNull, IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.BitAnd, IrOpcode.BitOr,
 				IrOpcode.BitXor,
@@ -407,7 +408,8 @@ class IrOpportunityCensus {
 						writes++;
 						var stored = definitions.get(body.operand(current, 1));
 						switch stored == null ? null : body.opcode(stored) {
-							case IrOpcode.ConstInt, IrOpcode.ConstFloat, IrOpcode.ConstBool, IrOpcode.ConstString:
+							case IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat, IrOpcode.ConstBool,
+								IrOpcode.ConstString:
 								initialized = body.blockId(block);
 							default: return false;
 						}

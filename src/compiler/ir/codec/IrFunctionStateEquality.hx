@@ -84,6 +84,7 @@ class IrFunctionStateEquality {
 			case IrOpcode.Phi: count;
 			case IrOpcode.StaticDataAddress: 1 + left.auxInt(x, 0);
 			case IrOpcode.BeginTry: 3;
+			case IrOpcode.ConstInt64: 2;
 			case IrOpcode.EndTry, IrOpcode.MakeEnum, IrOpcode.EnumField, IrOpcode.Branch: 2;
 			case IrOpcode.Switch: 2 + left.auxInt(x, 1);
 			// A type operand (`typeOperand`) is a type id, so it is compared here too.
