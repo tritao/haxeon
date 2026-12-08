@@ -102,12 +102,23 @@ class IrStageMemos {
 	/** The functions a query store holds, which the stages' kinds write their values and inputs by (ADR 0025). */
 	public final table:compiler.ir.codec.IrFunctionTable;
 
+	/** Each function's walk summary, which every walk of the session reads (`walkSummary`). */
+	final walkSummaries:IrFunctionValues<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary>;
+
 	public function new(database:compiler.query.QueryDatabase, inputs:compiler.query.ComputedQueryKind<IrFunction>,
 			table:compiler.ir.codec.IrFunctionTable) {
 		this.database = database;
 		this.inputs = inputs;
 		this.table = table;
 		stageFacts = database.register(new IrStageFacts(table));
+		walkSummaries = new IrFunctionValues<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary>(database,
+			"ir-walk-summaries",
+			compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.same)
+			.persistAs(table,
+			new compiler.query.QueryStore.QueryValueCodec<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary>((summary,
+			_,
+			output) -> compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.write(summary, table, output),
+			(input, _) -> compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.readStored(table, input)));
 		verifyAnswers = new compiler.ir.verify.IrVerifyStage.IrVerifyAnswers(stageFacts);
 		// A stage's kind is registered when the stage first runs; a store loaded before that registers the kinds it holds.
 		database.makesKinds(IrStageQueries.family(false, false), name -> queriesOf(name, false, false));
@@ -214,6 +225,16 @@ class IrStageMemos {
 	 * The session's walk `name` (`IrWalkMemo`), which follows edges (`IrWalkSummary`) or reads no summary, registered the first time
 	 * a step asks for it.
 	 */
+	/**
+	 * The walk summary of `fn` (`IrWalkSummary`) the session's walks read, kept by the function with the store: read from its body
+	 * only when the session has none for it.
+	 */
+	public function walkSummary(fn:IrFunction):compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary {
+		var known = walkSummaries.of(fn);
+		return known != null ? known : walkSummaries.keep(fn,
+			compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.read(fn));
+	}
+
 	public function walk<R>(name:String):IrWalkMemo<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary, R> {
 		var known = walks.get(name);
 		if (known != null)

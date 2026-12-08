@@ -123,7 +123,7 @@ class IrTypeAwareWalk {
 			var session:compiler.ir.reuse.IrWalkMemo<IrWalkSummary, Map<String, Bool>> = stageMemos.walk(name),
 				kept = session.kept(stageMemos.database, program, functions,
 					[transitive ? "transitive" : ""].concat(roots),
-					[], IrWalkSummary.read);
+					[], stageMemos.walkSummary);
 			if (kept != null) {
 				if (stageMemos.checks
 					&& !sameNames(referenced(name, null, functions, targets, roots, transitive, null), kept))
@@ -198,7 +198,7 @@ class IrTypeAwareWalk {
 		].concat(roots.functions),
 			memo:compiler.ir.reuse.IrWalkMemo<IrWalkSummary, IrWalkResult> = stageMemos.walk(name),
 			kept = memo.kept(stageMemos.database, program, program.functions, given,
-				[for (type in roots.types) IrTypeIds.id(type)], IrWalkSummary.read);
+				[for (type in roots.types) IrTypeIds.id(type)], stageMemos.walkSummary);
 		if (kept != null) {
 			if (stageMemos.checks
 				&& !sameResult(run(program, roots, null, false, keepCreatedClassMethods, classDependencies), kept))
@@ -806,6 +806,60 @@ class IrWalkSummary {
 		siteTypes.push(typeName);
 		siteMethods.push(method);
 		siteInterfaces.push(isInterface);
+	}
+
+	/**
+	 * Writes `summary` to a store, types through the segment's identities: a session keeps each function's summary there
+	 * (`IrStageMemos.walkSummary`, ADR 0025 decision 9), so a restarted walk reads no body.
+	 */
+	public static function write(summary:IrWalkSummary, table:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		for (names in [
+			summary.outputObjects, summary.newObjects, summary.calls, summary.staticClosures, summary.instanceClosures,
+			summary.readGlobals, summary.siteTypes, summary.siteMethods
+		]) {
+			output.int(names.length);
+			for (name in names)
+				output.text(name);
+		}
+		output.int(summary.types.length);
+		for (type in summary.types)
+			output.int(table.typeIndex(IrTypeIds.type(type)));
+		for (isInterface in summary.siteInterfaces)
+			output.int(isInterface ? 1 : 0);
+		output.int(summary.intrinsics.length);
+		for (intrinsic in summary.intrinsics) {
+			output.int(Type.enumIndex(intrinsic));
+			output.int(table.typeIndex(intrinsicType(intrinsic)));
+		}
+	}
+
+	public static function readStored(table:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):IrWalkSummary {
+		var summary = new IrWalkSummary();
+		for (names in [
+			summary.outputObjects, summary.newObjects, summary.calls, summary.staticClosures, summary.instanceClosures,
+			summary.readGlobals, summary.siteTypes, summary.siteMethods
+		])
+			for (_ in 0...input.count())
+				names.push(input.text());
+		for (_ in 0...input.count())
+			summary.types.push(IrTypeIds.id(table.typeAt(input.int())));
+		for (_ in 0...summary.siteTypes.length)
+			summary.siteInterfaces.push(input.int() != 0);
+		for (_ in 0...input.count()) {
+			var index = input.int(), type = table.typeAt(input.int());
+			summary.intrinsics.push(switch index {
+				case 0: EnumDynamicBox(type);
+				case 1: EnumDynamicView(type);
+				case 2: EnumTagBox(type);
+				case 3: EnumTagUnbox(type);
+				case 4: InlineEnumBox(type);
+				case 5: InlineEnumUnbox(type);
+				default: throw new compiler.core.InternalError("invalid walk intrinsic in query store");
+			});
+		}
+		return summary;
 	}
 
 	/** Whether two summaries name the same edges, for `--check-reuse`. */

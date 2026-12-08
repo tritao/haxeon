@@ -103,7 +103,10 @@ class HlFunctionQueries {
 		loweredVisits = new compiler.ir.reuse.IrStageFacts.IrFactVisits<HlLoweredFunction>(lowered);
 		facts.printWith(compiler.hl.lower.HlLoweringView.SPACE, loweringAnswers);
 		abi = new compiler.abi.RuntimeAbi.RuntimeAbiTexts(database);
-		natives = new IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>(database, "hl-runtime-natives", sameNatives);
+		natives = new IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>(database, "hl-runtime-natives", sameNatives)
+			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<haxe.ds.ReadOnlyArray<IrNative>>((found, _,
+			output) -> writeNatives(found, table, output),
+			(input, _) -> readNatives(table, input)));
 		fieldStores = new IrFunctionValues<IrFieldStores>(database, "hl-field-stores",
 			(left, right) -> left.same(right));
 		sharedCalls = new IrFunctionValues<SharedCalls>(database, "hl-shared-calls", SharedCalls.same)
@@ -198,6 +201,50 @@ class HlFunctionQueries {
 	}
 
 	/** Whether two lists of natives name the same ones in the same order. */
+	/** Writes the runtime natives a function calls, types through the segment's identities (ADR 0025 decision 9). */
+	static function writeNatives(found:haxe.ds.ReadOnlyArray<IrNative>, table:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		output.int(found.length);
+		for (native in found) {
+			output.text(native.name);
+			output.text(native.library);
+			output.text(native.symbol);
+			compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypes(native.arguments, table, output);
+			output.int(table.typeIndex(native.result));
+			var dependencies = native.generatedFunctionDependencies;
+			output.int(dependencies == null ? -1 : dependencies.length);
+			if (dependencies != null)
+				for (name in dependencies)
+					output.text(name);
+		}
+	}
+
+	static function readNatives(table:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):haxe.ds.ReadOnlyArray<IrNative>
+		return [for (_ in 0...input.count()) {
+			var name = input.text(),
+				library = input.text(),
+				symbol = input.text(),
+				arguments = compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypes(table, input),
+				result = table.typeAt(input.int()),
+				count = input.int();
+			var native:IrNative = count < 0 ? {
+				name: name,
+				library: library,
+				symbol: symbol,
+				arguments: arguments,
+				result: result
+			} : {
+				name: name,
+				library: library,
+				symbol: symbol,
+				arguments: arguments,
+				result: result,
+				generatedFunctionDependencies: [for (_ in 0...count) input.text()]
+			};
+			native;
+		}];
+
 	static function sameNatives(left:haxe.ds.ReadOnlyArray<IrNative>, right:haxe.ds.ReadOnlyArray<IrNative>):Bool {
 		if (left.length != right.length)
 			return false;
