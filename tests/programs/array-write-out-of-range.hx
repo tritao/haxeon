@@ -15,11 +15,12 @@ class Shrinking {
 	}
 }
 
+/** Whether `write` throws a value: code that keeps the first failure and rethrows it while non-null must see it. */
 function throws(write:() -> Void):Bool {
 	try {
 		write();
-	} catch (_:Dynamic) {
-		return true;
+	} catch (error:Dynamic) {
+		return error != null;
 	}
 	return false;
 }

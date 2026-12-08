@@ -12,11 +12,9 @@ function throws(use:() -> Void):Int {
 	try {
 		use();
 	} catch (e:haxe.Exception) {
-		#if !wasm
-		// Wasm throws its null accesses without HashLink's message. Stock Haxe names the method in some ("Null access .resize").
+		// Stock Haxe names the method in some ("Null access .resize").
 		if (!StringTools.startsWith(e.message, "Null access"))
 			return 0;
-		#end
 		return 1;
 	}
 	return 0;

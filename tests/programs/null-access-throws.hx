@@ -19,11 +19,9 @@ function throwsBoth(read:() -> Dynamic, message:String):Int {
 	try {
 		read();
 	} catch (e:haxe.Exception) {
-		#if !wasm
-		// Wasm throws its null accesses without HashLink's message.
-		if (e.message != message)
+		// Wasm names no field: its message is the one HashLink gives a null Dynamic.
+		if (e.message != #if wasm "Null access" #else message #end)
 			return 0;
-		#end
 		caught++;
 	}
 	return caught == 2 ? 1 : 0;

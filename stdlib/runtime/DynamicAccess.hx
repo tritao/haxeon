@@ -55,6 +55,9 @@ internal function nativeField(object:Dynamic, name:String):Dynamic {
 }
 
 internal function nativeSetField(object:Dynamic, name:String, value:Dynamic):Void {
+	// As HashLink's field store: a null object is a null access, not an object without the field.
+	if (object == null)
+		throw "Null access";
 	var dynamicObject = DynamicObject.of(object);
 	if (dynamicObject != null)
 		dynamicObject.set(name, value);
