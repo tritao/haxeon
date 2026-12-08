@@ -422,6 +422,24 @@ class HlcFunctionLower {
 			line('if( !${v(receiver)} ) hl_null_access();');
 	}
 
+	/**
+	 * The runtime type `type` names as a value, as a C expression. The type of an array of arrays is the runtime's descriptor
+	 * for its element (ADR 0032, `HlLower.typeValue`).
+	 */
+	function typeValue(type:IrType):String {
+		var sizedNative = HlLoweringDecisions.sizedElementTypeNative(type);
+		if (sizedNative != null)
+			return '(hl_type*)${module.functionPointer(module.requireSlot(sizedNative))}()';
+		var nested = HlLoweringDecisions.nestedArrayElement(type);
+		if (nested != null)
+			return '(hl_type*)${module.functionPointer(module.requireSlot(HlLoweringDecisions.ARRAY_TYPE_OF))}(${typeValue(nested)})';
+		return typeAddress(switch type {
+			// An interface's own type, which type tests name; its values are objects (`HlSymbolTable.interfaceType`).
+			case Virtual(name): module.symbols.interfaceType(name);
+			default: module.typeIndex(type);
+		});
+	}
+
 	function typeAddress(type:Int):String
 		return module.typeDescriptor(type);
 
@@ -470,16 +488,7 @@ class HlcFunctionLower {
 				var global = module.stringConstant(body.string(row));
 				assign(row, '*${globalAddress(global)}', module.code.globals[global]);
 			case IrOpcode.TypeValue:
-				var type = body.typeOperand(row), sizedNative = HlLoweringDecisions.sizedElementTypeNative(type);
-				if (sizedNative != null)
-					assign(row, '(hl_type*)${module.functionPointer(module.requireSlot(sizedNative))}()',
-						module.typeRef);
-				else
-					assign(row, typeAddress(switch type {
-						// An interface's own type, which type tests name; its values are objects (`HlSymbolTable.interfaceType`).
-						case Virtual(name): module.symbols.interfaceType(name);
-						default: module.typeIndex(type);
-					}), module.typeRef);
+				assign(row, typeValue(body.typeOperand(row)), module.typeRef);
 			case IrOpcode.ToDyn:
 				var value = body.operand(row, 0), from = typeOf(value);
 				if (HlLoweringDecisions.isArrayRecast(body, row, uses))

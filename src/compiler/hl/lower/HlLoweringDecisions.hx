@@ -246,6 +246,20 @@ class HlLoweringDecisions {
 			default: null;
 		};
 
+	/**
+	 * The element of the arrays an array type holds when its storage records their element type (ADR 0032): every array of
+	 * arrays but one of `Array<Dynamic>`, whose storage holds arrays of any element type. Null for any other type.
+	 */
+	public static function nestedArrayElement(type:IrType):Null<IrType>
+		return switch type {
+			case Array(Dyn): null;
+			case Array(element): element;
+			default: null;
+		};
+
+	/** The runtime native giving the element type of storage that holds arrays of an element type (`arrays.c`). */
+	public static inline final ARRAY_TYPE_OF = "__array_type_of";
+
 	/** The runtime's type of a value array header, which a forwarding header does not have (`value_arrays.c`). */
 	public static inline final VALUE_ARRAY_HEADER_TYPE = "__value_array_header_type";
 

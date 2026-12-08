@@ -526,7 +526,13 @@ class HlLower {
 				ensureNative(runtimeNatives, "__hl_bytes_offset", [IrType.RawPtr, IrType.I32], IrType.RawPtr, "std",
 					"bytes_offset");
 			case IrOpcode.TypeValue:
-				var sizedNative = HlLoweringDecisions.sizedElementTypeNative(body.typeOperand(row));
+				var type = body.typeOperand(row), nested = HlLoweringDecisions.nestedArrayElement(type);
+				while (nested != null) {
+					ensureNative(runtimeNatives, HlLoweringDecisions.ARRAY_TYPE_OF, [IrType.TypeRef], IrType.TypeRef);
+					type = nested;
+					nested = HlLoweringDecisions.nestedArrayElement(type);
+				}
+				var sizedNative = HlLoweringDecisions.sizedElementTypeNative(type);
 				if (sizedNative != null)
 					ensureNative(runtimeNatives, sizedNative, [], IrType.TypeRef);
 			case IrOpcode.IteratorNew:
@@ -1159,6 +1165,38 @@ class HlLower {
 		instructions.push(HlInstruction.UnsafeCast(destination, type));
 	}
 
+	/**
+	 * Loads into `destination` the runtime type `type` names as a value. Storage of arrays records their element type (ADR
+	 * 0032), so the type of an array of arrays is the runtime's descriptor for it, asked for once and kept in a global.
+	 */
+	function typeValue(destination:Int, type:IrType, instructions:Array<HlInstruction>, registerTypes:Array<Int>):Void {
+		var sizedNative = HlLoweringDecisions.sizedElementTypeNative(type);
+		if (sizedNative != null) {
+			runtimeTypePointer(destination, sizedNative, instructions, registerTypes);
+			return;
+		}
+		var nested = HlLoweringDecisions.nestedArrayElement(type);
+		if (nested == null) {
+			instructions.push(HlInstruction.LoadType(destination, switch type {
+				case Virtual(name): interfaceType(name);
+				default: internType(type);
+			}));
+			return;
+		}
+		var cached = temporaryRegister(IrType.TypeRef, registerTypes),
+			global = internGlobalSlot(HlLoweringDecisions.ARRAY_TYPE_OF + ":" + IrTypeIdentity.text(nested),
+				IrType.TypeRef),
+			ready = freshLabel();
+		instructions.push(HlInstruction.GlobalGet(cached, global));
+		instructions.push(HlInstruction.JumpNotNull(cached, ready));
+		var element = temporaryRegister(IrType.TypeRef, registerTypes);
+		typeValue(element, nested, instructions, registerTypes);
+		instructions.push(HlInstruction.Call1(cached, requireFunction(HlLoweringDecisions.ARRAY_TYPE_OF), element));
+		instructions.push(HlInstruction.GlobalSet(global, cached));
+		instructions.push(HlInstruction.Label(ready));
+		instructions.push(HlInstruction.UnsafeCast(destination, cached));
+	}
+
 	/** The row a lowering error was raised in, with its opcode and output type, as text to put after the function's name. */
 	function failingRow():String {
 		var current = body, row = loweringRow;
@@ -1757,16 +1795,8 @@ class HlLower {
 				else
 					instructions.push(HlInstruction.LoadNull(defineRegister(output, registers, registerTypes)));
 			case IrOpcode.TypeValue:
-				var type = body.typeOperand(row), sizedNative = HlLoweringDecisions.sizedElementTypeNative(type);
-				if (sizedNative != null)
-					runtimeTypePointer(defineRegister(output, registers, registerTypes), sizedNative, instructions,
-						registerTypes);
-				else
-					instructions.push(HlInstruction.LoadType(defineRegister(output, registers, registerTypes),
-						switch type {
-							case Virtual(name): interfaceType(name);
-							default: internType(type);
-						}));
+				typeValue(defineRegister(output, registers, registerTypes), body.typeOperand(row), instructions,
+					registerTypes);
 			case IrOpcode.ToDyn:
 				if (!scratch.unboxedArrays.has(output) || firstBinding[output] >= 0) {
 					instructions.push(HlInstruction.ToDyn(defineRegister(output, registers, registerTypes),

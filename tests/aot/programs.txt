@@ -388,6 +388,7 @@ native-type-info-nonflat
 native-type-info-wide-integer-default
 NativeU32RuntimeValues
 negation
+nested-array-views
 nested-call-stack
 nested-mutable-capture
 nested-value-scalar-replace

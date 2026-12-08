@@ -316,6 +316,28 @@ static void realtime_array_retype_mismatch(varray *array, hl_type *elementType, 
 		realtime_array_type_name(elementType), index, value == NULL ? USTR("null") : realtime_array_type_name(value->t));
 }
 
+/* Storage whose elements are arrays records their element type (ADR 0032): an element type of kind HARRAY with a
+   `tparam` is "array of tparam", one descriptor per element type, made by `__array_type_of`. One without (the module's
+   own array type) or with a Dynamic `tparam` holds arrays of any storage. Such a descriptor is only ever an element
+   type (`varray.at`), never an array's own type, whose union slot holds `array_access` instead. */
+static hl_type *realtime_nested_element(hl_type *elementType) {
+	return elementType->kind == HARRAY && elementType->tparam != NULL && elementType->tparam->kind != HDYN
+		? elementType->tparam : NULL;
+}
+
+static bool realtime_array_same_storage(hl_type *left, hl_type *right);
+static bool realtime_array_accepts(hl_type *elementType, vdynamic *value);
+
+/* Whether `array` has storage of `elementType` or can take it: open storage whose every element is accepted. */
+static bool realtime_array_adoptable(varray *array, hl_type *elementType) {
+	if (realtime_array_same_storage(array->at, elementType)) return true;
+	if (array->at->kind != HDYN) return false;
+	vdynamic **values = hl_aptr(array, vdynamic *);
+	for (int i = 0; i < array->size; i++)
+		if (!realtime_array_accepts(elementType, values[i])) return false;
+	return true;
+}
+
 /* True when a dynamic value converts to the element type without changing its meaning. */
 static bool realtime_array_accepts(hl_type *elementType, vdynamic *value) {
 	switch (elementType->kind) {
@@ -338,7 +360,13 @@ static bool realtime_array_accepts(hl_type *elementType, vdynamic *value) {
 		if (hl_is_string_type(elementType))
 			return value == NULL || realtime_is_string(value);
 		return value == NULL || hl_safe_cast(value->t, elementType);
-	case HENUM: case HARRAY: case HFUN:
+	case HARRAY: {
+		if (value == NULL) return true;
+		if (value->t->kind != HARRAY) return false;
+		hl_type *nested = realtime_nested_element(elementType);
+		return nested == NULL || realtime_array_adoptable((varray *)value, nested);
+	}
+	case HENUM: case HFUN:
 		return value == NULL || hl_safe_cast(value->t, elementType);
 	default:
 		/* Virtuals and nullable boxes convert through HashLink's own cast. */
@@ -351,11 +379,22 @@ static bool realtime_array_accepts(hl_type *elementType, vdynamic *value) {
    Aliases stay valid: until then only Array<Dynamic> views exist, and those read through the
    current element type. Every element is converted into new storage before the array changes,
    so a rejected element leaves the array untouched. */
+static void realtime_array_adopt(varray *array, hl_type *elementType);
+
+/* Gives each array element of storage whose elements are arrays the element type `nested`; all were accepted already. */
+static void realtime_array_adopt_elements(varray *array, hl_type *nested) {
+	varray **values = hl_aptr(array, varray *);
+	for (int i = 0; i < array->size; i++)
+		if (values[i] != NULL)
+			realtime_array_adopt(values[i], nested);
+}
+
 static void realtime_array_retype(varray *array, hl_type *elementType) {
 	vdynamic **values = hl_aptr(array, vdynamic *);
 	for (int i = 0; i < array->size; i++)
 		if (!realtime_array_accepts(elementType, values[i]))
 			realtime_array_retype_mismatch(array, elementType, i, values[i]);
+	hl_type *nested = realtime_nested_element(elementType);
 	varray *storage = realtime_alloc_array(elementType, array->capacity > 0 ? array->capacity : 1);
 	int stride = hl_type_size(elementType);
 	for (int i = 0; i < array->size; i++) {
@@ -371,14 +410,57 @@ static void realtime_array_retype(varray *array, hl_type *elementType) {
 	array->at = elementType;
 	if (realtime_is_sized_integer(elementType))
 		array->t = &realtime_sized_array_type;
+	if (nested != NULL)
+		realtime_array_adopt_elements(array, nested);
+}
+
+/* `array`, accepted for `elementType` (`realtime_array_adoptable`), takes it if its storage is open. */
+static void realtime_array_adopt(varray *array, hl_type *elementType) {
+	if (!realtime_array_same_storage(array->at, elementType) && elementType->kind != HDYN)
+		realtime_array_retype(array, elementType);
 }
 
 /* String has one fixed runtime layout, but independently loaded modules have distinct
    descriptors. Native String producers use the host descriptor (hl_string_type).
    Keep nominal identity for every other object type; a subtype is not equal storage. */
 static bool realtime_array_same_storage(hl_type *left, hl_type *right) {
+	if (left == right) return true;
+	if (left->kind == HARRAY && right->kind == HARRAY) {
+		hl_type *leftNested = realtime_nested_element(left), *rightNested = realtime_nested_element(right);
+		if (leftNested == NULL || rightNested == NULL) return leftNested == rightNested;
+		return realtime_array_same_storage(leftNested, rightNested);
+	}
 	return hl_same_type(left, right) || (hl_is_string_type(left) && hl_is_string_type(right));
 }
+
+typedef struct realtime_nested_type { hl_type *element; hl_type *array; struct realtime_nested_type *next; } realtime_nested_type;
+static realtime_nested_type *realtime_nested_types = NULL;
+static atomic_flag realtime_nested_types_lock = ATOMIC_FLAG_INIT;
+
+/* The element type of storage that holds arrays of `element` (ADR 0032): one per element type for the process. */
+HL_PRIM hl_type *HL_NAME(__array_type_of)( hl_type *element ) {
+	if (element == NULL)
+		hl_error("Invalid array element type");
+	while (atomic_flag_test_and_set_explicit(&realtime_nested_types_lock, memory_order_acquire)) {}
+	realtime_nested_type *entry = realtime_nested_types;
+	while (entry != NULL && entry->element != element && !realtime_array_same_storage(entry->element, element))
+		entry = entry->next;
+	if (entry == NULL) {
+		entry = (realtime_nested_type *)malloc(sizeof(realtime_nested_type));
+		hl_type *type = (hl_type *)calloc(1, sizeof(hl_type));
+		if (entry == NULL || type == NULL)
+			hl_fatal("Out of memory for array types");
+		type->kind = HARRAY;
+		type->tparam = element;
+		entry->element = element;
+		entry->array = type;
+		entry->next = realtime_nested_types;
+		realtime_nested_types = entry;
+	}
+	atomic_flag_clear_explicit(&realtime_nested_types_lock, memory_order_release);
+	return entry->array;
+}
+DEFINE_PRIM(_TYPE,__array_type_of,_TYPE);
 
 /* Concrete array views require exact storage; dynamic storage is retyped on the first view. */
 HL_PRIM varray *HL_NAME(__array_check_cast)( varray *array, hl_type *elementType ) {
@@ -702,9 +784,18 @@ static realtime_any_element realtime_any_encode(varray *array, vdynamic *value) 
 	realtime_any_element element;
 	element.bits = 0;
 	hl_type *type = array->at;
+	hl_type *nested = realtime_nested_element(type);
 	if (type->kind == HDYN)
 		element.pointer = value;
-	else if (hl_is_ptr(type) && !hl_is_dynamic(type))
+	else if (nested != NULL) {
+		/* Storage of arrays of `nested` holds only such arrays: one still open takes the type, another is rejected. */
+		if (!realtime_array_accepts(type, value))
+			hl_error("Array element type mismatch: %s -> %s", value->t->kind == HARRAY ? realtime_array_type_name(((varray *)value)->at)
+				: realtime_array_type_name(value->t), realtime_array_type_name(nested));
+		if (value != NULL)
+			realtime_array_adopt((varray *)value, nested);
+		element.pointer = value;
+	} else if (hl_is_ptr(type) && !hl_is_dynamic(type))
 		/* Strings and other headerless pointers are boxed as vdynamic; store the unboxed pointer. */
 		element.pointer = hl_dyn_castp(&value, &hlt_dyn, type);
 	else

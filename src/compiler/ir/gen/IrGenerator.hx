@@ -5497,7 +5497,8 @@ class IrGenerator {
 		};
 
 	/** Reads one element. Array<Dynamic> views dispatch on the storage element type; a nested
-	 * array is checked because retyping the outer array cannot retype the arrays it holds.
+	 * array is checked unless the target's storage records the element type of the arrays it holds
+	 * (`TargetProfile.typedNestedArrayStorage`).
 	 */
 	function elementGet(builder:IrLocalsBuilder, array:IrValue, index:IrValue, type:IrType):IrValue {
 		var element = arrayElementType(array);
@@ -5512,7 +5513,8 @@ class IrGenerator {
 		}
 		var value = builder.arrayGet(array, index, type);
 		return switch type {
-			case Array(inner) if (!IrTypeTools.isDynamic(inner)): checkedCast(builder, builder.toDyn(value), type);
+			case Array(inner) if (!IrTypeTools.isDynamic(inner) && !profile.typedNestedArrayStorage):
+				checkedCast(builder, builder.toDyn(value), type);
 			default: value;
 		};
 	}
