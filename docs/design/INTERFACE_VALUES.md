@@ -196,6 +196,14 @@ HashLink type metadata (implementation log 5).
 
 - Dense class ids: the compiler keeps the numbering (`IrClassIds`, the session's state) and writes each object type's id into its section; a
   class reloaded under a new generation keeps its id, as the patch's type carries the same one.
+- **Live sessions keep the call by name (considered, not pursued).** The aim was one entry shape everywhere: ids that prove classes in a
+  live HashLink build too, and no call by name. The call by name cannot go: a reload hands the new program objects the old module made,
+  whose methods only the old module's code holds, so no arm of the new program can name their type and only a lookup by name reaches the
+  method (`NominalInterfacePatchMain`); dropping it would drop reloads that keep objects. Ids that prove classes would not speed the entries
+  either: a live leaf's exact test is HashLink's inline type compare, as cheap as the id compare. What they would bring is the class-id
+  type tests in live builds (13 to 16 ns against 10 ns a test, development builds only), which needs ids a foreign object cannot collide
+  with: a base per loaded module that every id read subtracts, a loader and ABI change for that gain. Revisit if live type tests show up
+  in a profile.
 - Whether an interface with many implementors (UI components) wants a packed selector table in its entry in place of the binary search; decide
   from a profile of the Materia app.
 
