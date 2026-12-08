@@ -226,7 +226,8 @@ class WasmRootFrame {
 			if (pending.length == 0)
 				continue;
 			while (pending.length > 0) {
-				var block = pending.pop();
+				var block = pending[pending.length - 1];
+				pending.truncate(pending.length - 1);
 				for (index in 0...graph.predecessorCount(block)) {
 					var source = graph.predecessor(block, index);
 					if (!body.exists(source) && graph.isReachable(source)) {
