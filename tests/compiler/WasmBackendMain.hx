@@ -269,10 +269,9 @@ class WasmBackendMain {
 		var pointFields = hlObjectFields(capabilityCode, "Point"),
 			recordFields = hlObjectFields(capabilityCode, "Record"),
 			readerFields = hlObjectFields(capabilityCode, "ReaderImpl");
-		if (pointFields.length != 1 || recordFields.length != 1)
-			throw "Compiler-known value capabilities must not add HashLink virtual-cache fields to structs or classes";
-		if (readerFields.length != 1 || readerFields[0] != "")
-			throw "Ordinary runtime interfaces must retain their HashLink virtual-cache field";
+		// An interface value is the object itself (docs/design/INTERFACE_VALUES.md): no class carries a cache field for one.
+		if (pointFields.length != 1 || recordFields.length != 1 || readerFields.length != 0)
+			throw "No class or struct carries a HashLink virtual-cache field: an interface value is the object itself";
 		var layout =
 			new WasmLayout(Frontend.compile("class Box { public var value:Int; public function new() {} } function main():Int return 0;"));
 		if (layout.object("Box").fields[0].offset != WasmLayout.HEADER_SIZE)
