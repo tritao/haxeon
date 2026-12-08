@@ -173,6 +173,9 @@ typedef CompileMetrics = {
 	/** For a build of a session a query store loaded: how many of the bodies it held were decoded since, of how many. */
 	@:optional final storedBodiesDecoded:Null<String>;
 
+	/** For a session a query store started: how many of the modules it held the session restored rather than typed, of how many. */
+	@:optional final storedModulesRestored:Null<String>;
+
 	/** For a module written as sections: how many of them the build encoded, of how many, and how many came out changed. */
 	@:optional final sectionsEncoded:Null<String>;
 }

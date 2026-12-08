@@ -1719,7 +1719,7 @@ class FrontendCompilation {
 			checkCancelled(token);
 			checkLambdaOrigin(fn);
 			var generated = generatedFunctions.exists(fn.name),
-				module = resolveFunctionModule(fn, owners, typedByName, null);
+				module = resolveFunctionModule(fn, owners, typedByName, null, typedNew.classes);
 			if (generated) {
 				var generatedNames:Map<String, Bool>;
 				if (generatedByModule.exists(module))
@@ -1979,7 +1979,7 @@ class FrontendCompilation {
 			return owner;
 		var typed = typedByName.get(unit);
 		if (typed != null)
-			return resolveFunctionModule(typed, owners, typedByName, []);
+			return resolveFunctionModule(typed, owners, typedByName, null);
 		if (StringTools.startsWith(unit, compiler.types.typing.TypingSession.INLINE_CONSTANT_PREFIX)) {
 			var field = unit.substr(compiler.types.typing.TypingSession.INLINE_CONSTANT_PREFIX.length);
 			return owners.get(compiler.core.QualifiedName.parentOrEmpty(field) + ".new");
@@ -4137,8 +4137,8 @@ class FrontendCompilation {
 	}
 
 	static function resolveFunctionModule(fn:compiler.types.TypedAst.TypedFunction, owners:Map<String, String>,
-			typedByName:Map<String, compiler.types.TypedAst.TypedFunction>,
-			visiting:Null<Map<String, Bool>>):String {
+			typedByName:Map<String, compiler.types.TypedAst.TypedFunction>, visiting:Null<Map<String, Bool>>,
+			?classes:Array<compiler.types.TypedAst.TypedClass>):String {
 		var existing = owners.get(fn.name);
 		if (existing != null)
 			return existing;
@@ -4152,22 +4152,35 @@ class FrontendCompilation {
 		if (originOwner != null)
 			module = originOwner;
 		else {
-			var initOwner = initializerModule(origin, owners);
+			var initOwner = initializerModule(origin, owners),
+				originFn = initOwner == null ? typedByName.get(origin) : null;
+			// A helper kept as it is can have been made for a method of a class no source declares that the build carries without
+			// typing it (an enum's interface adapter): its module is that method's.
+			if (initOwner == null && originFn == null && classes != null)
+				originFn = carriedMethod(classes, origin);
 			if (initOwner != null)
 				module = initOwner;
-			else {
-				var originFn = typedByName.get(origin);
-				if (originFn != null) {
-					var active = visiting ?? new Map<String, Bool>();
-					active.set(fn.name, true);
-					module = resolveFunctionModule(originFn, owners, typedByName, active);
-					active.remove(fn.name);
-				} else
-					throw new InternalError('No source module owns typed function "${fn.name}" (origin: ${fn.origin})');
-			}
+			else if (originFn != null) {
+				var active = visiting ?? new Map<String, Bool>();
+				active.set(fn.name, true);
+				module = resolveFunctionModule(originFn, owners, typedByName, active, classes);
+				active.remove(fn.name);
+			} else
+				throw new InternalError('No source module owns typed function "${fn.name}" (origin: ${fn.origin})');
 		}
 		owners.set(fn.name, module);
 		return module;
+	}
+
+	static function carriedMethod(classes:Array<compiler.types.TypedAst.TypedClass>,
+			name:String):Null<compiler.types.TypedAst.TypedFunction> {
+		var owner = compiler.core.QualifiedName.parentOrEmpty(name);
+		for (classDecl in classes)
+			if (classDecl.name == owner)
+				for (method in classDecl.methods)
+					if (method.name == name)
+						return method;
+		return null;
 	}
 
 	/** Field initializers are pseudo-bodies owned by the declaring class module. */

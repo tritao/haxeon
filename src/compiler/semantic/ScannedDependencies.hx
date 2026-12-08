@@ -45,6 +45,7 @@ class BodyReferences {
  * everything the program reaches follows them in place of scanning the body again, and an edit that leaves out one of them is
  * what can stop the program reaching a library body (docs/design/DEMAND_TYPING.md, "Incremental builds").
  */
+@:allow(compiler.modules.StoredModules)
 class StoredReferences {
 	static final EMPTY_VALUES:Array<String> = [];
 	public static final EMPTY = new StoredReferences(EMPTY_VALUES, 0, 0);

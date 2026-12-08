@@ -81,6 +81,13 @@ class RecordedQueryKind extends QueryKindBase {
 		}
 	}
 
+	/** Sets `key`'s result as a store held it, outside any build's transaction: no rollback undoes what a load restored. */
+	function restoreResult(key:Int, result:Null<RecordedResult>):Void {
+		while (results.length <= key)
+			results.push(null);
+		results[key] = result;
+	}
+
 	/** Sets `key`'s result, or removes it (null), in the transaction of the build in progress. */
 	public function write(key:Int, result:Null<RecordedResult>):Void {
 		while (results.length <= key)

@@ -1,0 +1,530 @@
+package compiler.modules;
+
+import compiler.compilation.ModuleStructures;
+import compiler.compilation.SessionState;
+import compiler.core.Diagnostic;
+import compiler.core.Source.SourceFile;
+import compiler.ir.model.Ir.IrObject;
+import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrSymbol;
+import compiler.modules.ModuleRecordCodec.ModuleRecordReader;
+import compiler.modules.ModuleRecordCodec.ModuleRecordWriter;
+import compiler.modules.ModuleRecordCodec.StaleRecord;
+import compiler.query.QueryStore.QueryStoreReader;
+import compiler.query.QueryStore.QueryStoreWriter;
+import compiler.semantic.DeclarationFacts.FactAspect;
+import compiler.semantic.ScannedDependencies.StoredReferences;
+import compiler.types.DeclarationTypes.InferredSignature;
+import compiler.types.TypedAst.TypedAnonymous;
+import compiler.types.TypedAst.TypedClass;
+import compiler.types.TypedAst.TypedFunction;
+import compiler.types.TypedDeclarations;
+
+/**
+ * What typing made of each module, kept in the query store (ADR 0025, F3 c): the module's units (`ModuleUnits`) as released
+ * functions, their IR being the store's (`ir-generation`, by name), and the module's other products (inferred signatures,
+ * declaration type digests, warnings, body references, structures), with the generated declarations retention takes from the last
+ * build (`TypedDeclarations`). A restarted session restores a module the first time a build reads it, when its file is the one the
+ * record was made from and every unit that had a record still has one (`DeclarationFacts.unitRecord`), so it types the unit again
+ * only when what it read changed, as the session it restarts from would have.
+ *
+ * What a store holds is the committed state when it was written (`capture`); a module is written again once its state is another
+ * object, which a build makes whenever it changes the module (`SessionState.writableState`).
+ */
+class StoredModules extends compiler.query.QueryKind.QueryKindBase {
+	/** The state to write at the next save (`capture`). */
+	var modules:Null<Map<String, ModuleState>> = null;
+
+	var declarations:Null<TypedDeclarations> = null;
+	var facts:Null<compiler.semantic.DeclarationFacts> = null;
+
+	/** By module, the state the store was last written from. */
+	var written:Map<String, ModuleState> = [];
+
+	var writtenDeclarations:Null<TypedDeclarations> = null;
+
+	/** By module, where the record a load found starts, until a build restores it. */
+	final pending:Map<String, StoredRecord> = [];
+
+	var pendingDeclarations:Null<StoredRecord> = null;
+
+	/** How many module records the loaded store held, and how many of them builds restored. */
+	var loadedRecords = 0;
+
+	var restoredRecords = 0;
+
+	/** "restored of loaded", or null for a session no store started. */
+	public function restoredReport():Null<String>
+		return loadedRecords == 0 ? null : restoredRecords + " of " + loadedRecords;
+
+	/** Whether the last build the store was written from had generated declarations this store cannot hold: then nothing is restored. */
+	var restorable = true;
+
+	public function new() {
+		super("module-units");
+		// The kind holds no memo another reads: its keys are never named.
+		keyIdentity = new compiler.query.QueryStore.QueryKeyIdentity(_ -> "", _ -> -1);
+	}
+
+	/** Gives the state the next save writes: the session's committed state. */
+	public function capture(state:SessionState):Void {
+		modules = state.modules;
+		declarations = state.typedDeclarations;
+		facts = state.declarationFacts;
+	}
+
+	override function changedSince(since:Int):Bool {
+		var current = modules;
+		if (current == null)
+			return false;
+		if (declarations != writtenDeclarations)
+			return true;
+		for (name => state in current)
+			if (written.get(name) != state)
+				return true;
+		for (name in written.keys())
+			if (!current.exists(name))
+				return true;
+		return false;
+	}
+
+	override function save(output:QueryStoreWriter, since:Int):Void {
+		var current = modules ?? new Map<String, ModuleState>();
+		if (since == 0)
+			written.clear();
+		var changed = [for (name => state in current) if (written.get(name) != state) name],
+			removed = [for (name in written.keys()) if (!current.exists(name)) name];
+		changed.sort(Reflect.compare);
+		removed.sort(Reflect.compare);
+		var sources:Map<String, SourceFile> = [for (state in current) state.source.path => state.source];
+		function held(path:String):Null<SourceFile>
+			return sources.get(path);
+		output.count(changed.length + removed.length);
+		for (name in changed) {
+			var state = current.get(name);
+			if (state == null)
+				continue;
+			output.text(name);
+			output.flag(true);
+			var start = output.beginSection();
+			writeModule(new ModuleRecordWriter(output, held), state, facts);
+			output.endSection(start);
+			written.set(name, state);
+		}
+		for (name in removed) {
+			output.text(name);
+			output.flag(false);
+			written.remove(name);
+		}
+		var declared = declarations;
+		output.flag(since == 0 || declared != writtenDeclarations);
+		if (since == 0 || declared != writtenDeclarations) {
+			var start = output.beginSection();
+			writeDeclarations(new ModuleRecordWriter(output, held), declared);
+			output.endSection(start);
+			writtenDeclarations = declared;
+		}
+	}
+
+	override function finishLoad():Void
+		for (_ in pending)
+			loadedRecords++;
+
+	override function loadMemos(input:QueryStoreReader, load:compiler.query.QueryStore.QueryStoreLoad):Void {
+		input.seek(loadedMemosAt);
+		for (_ in 0...input.count()) {
+			var name = input.text();
+			if (input.flag())
+				pending.set(name, new StoredRecord(input, input.skipSection()));
+			else
+				pending.remove(name);
+		}
+		if (input.flag())
+			pendingDeclarations = new StoredRecord(input, input.skipSection());
+	}
+
+	override function loadKeys(input:QueryStoreReader):Void
+		loadedMemosAt = input.tell();
+
+	/**
+	 * Restores, into the build's state, the stored modules among `names` that this process has not typed yet: their units, IR and
+	 * products. A module whose file changed since, or whose record names a file that did, or one of whose units lost what it read,
+	 * is left to be typed.
+	 */
+	public function restore(state:SessionState, names:Array<String>, rollback:Map<String, ModuleState>):Void {
+		var declared = pendingDeclarations;
+		if (declared == null && !pending.iterator().hasNext())
+			return;
+		var byPath:Map<String, SourceFile> = [for (module in state.modules) module.source.path => module.source];
+		function fileOf(path:String):Null<SourceFile>
+			return byPath.get(path);
+		if (declared != null) {
+			pendingDeclarations = null;
+			if (state.typedDeclarations == null) {
+				var input = declared.open();
+				restorable = input.flag();
+				if (restorable)
+					try {
+						state.typedDeclarations = readDeclarations(new ModuleRecordReader(input, fileOf));
+					} catch (_:StaleRecord) {
+						restorable = false;
+					}
+			}
+		}
+		if (!restorable || state.typedDeclarations == null) {
+			pending.clear();
+			return;
+		}
+		var facts = state.declarationFacts;
+		for (name in names) {
+			var record = pending.get(name), module = state.modules.get(name);
+			if (record == null || module == null)
+				continue;
+			pending.remove(name);
+			if (module.units.all.iterator().hasNext())
+				continue;
+			var input = record.open();
+			if (input.scalar() != module.source.contentHash() || input.scalar() != module.source.secondContentHash()
+				|| input.count() != module.source.bytes.length)
+				continue;
+			var stored:Null<RestoredModule> = null;
+			try {
+				stored = readModule(new ModuleRecordReader(input, fileOf));
+			} catch (_:StaleRecord) {}
+			if (stored == null || !complete(stored, state, facts))
+				continue;
+			apply(stored, state.writableState(name, rollback), state);
+			restoredRecords++;
+		}
+	}
+
+	static function complete(stored:RestoredModule, state:SessionState,
+			facts:compiler.semantic.DeclarationFacts):Bool {
+		for (unit in stored.units) {
+			if (unit.recorded && facts.unitRecord(facts.existing(FactAspect.Unit, unit.name)) == null)
+				return false;
+			if (unit.typed != null && state.irGeneration.kept(IrSymbol.of(unit.name).id) == null)
+				return false;
+		}
+		return true;
+	}
+
+	static function apply(stored:RestoredModule, module:ModuleState, state:SessionState):Void {
+		for (unit in stored.units) {
+			var typed = unit.typed;
+			if (typed != null) {
+				module.units.setTyped(unit.name, typed, module.revision, unit.keyPathUses);
+				module.units.setIr(unit.name, state.irGeneration.kept(IrSymbol.of(unit.name).id));
+				module.units.setMade(unit.name, unit.made);
+			}
+			if (unit.typedBody)
+				module.units.setTypedBody(unit.name, true);
+		}
+		// The module was built at this text in the session the store was written from, as if this one had built it.
+		module.lastGoodTokens = module.tokens;
+		module.lastGoodAst = module.ast;
+		module.lastGoodSemanticModel = module.semanticModel;
+		module.lastGoodSource = module.source;
+		module.lastGoodRevision = module.revision;
+		module.staticExtensionKey = stored.staticExtensionKey;
+		module.inferredSignatures = stored.inferredSignatures;
+		module.declarationTypeDigests = stored.declarationTypeDigests;
+		module.typingWarnings = stored.typingWarnings;
+		module.bodyReferences = stored.bodyReferences;
+		module.structures = stored.structures;
+		module.functionEdges = null;
+	}
+
+	/**
+	 * The units written are those with IR (a unit without, typed by a build that did not lower it, is typed again), and the bodies
+	 * typed and dropped since (`ModuleUnit.typedBody` alone).
+	 */
+	static function writeModule(writer:ModuleRecordWriter, state:ModuleState,
+			facts:Null<compiler.semantic.DeclarationFacts>):Void {
+		var output = writer.output;
+		output.scalar(state.source.contentHash());
+		output.scalar(state.source.secondContentHash());
+		output.count(state.source.bytes.length);
+		output.text(state.staticExtensionKey);
+		var names =
+			[for (name => unit in state.units.all) if (unit.ir != null && unit.typed != null || unit.typedBody) name];
+		names.sort(Reflect.compare);
+		output.count(names.length);
+		for (name in names) {
+			var unit = state.units.get(name);
+			if (unit == null)
+				continue;
+			output.text(name);
+			output.flag(unit.typedBody);
+			var typed = unit.ir == null || unit.irPending ? null : unit.typed;
+			output.flag(typed != null);
+			if (typed == null)
+				continue;
+			output.flag(facts != null && facts.unitRecord(facts.existing(FactAspect.Unit, name)) != null);
+			writer.header(typed);
+			var uses = unit.keyPathUses;
+			output.flag(uses != null);
+			if (uses != null) {
+				var keys = [for (key in uses.keys()) key];
+				keys.sort(Reflect.compare);
+				writer.texts(keys);
+			}
+			var made = unit.made ?? [];
+			output.count(made.length);
+			for (object in made)
+				output.bytes(compiler.ir.codec.CanonicalIrCodec.encodeObject(object));
+		}
+		var signatures = [for (key in state.inferredSignatures.keys()) key];
+		signatures.sort(Reflect.compare);
+		output.count(signatures.length);
+		for (key in signatures) {
+			var signature = state.inferredSignatures.get(key);
+			if (signature == null)
+				continue;
+			output.text(key);
+			output.count(signature.arguments.length);
+			for (argument in signature.arguments) {
+				output.flag(argument != null);
+				if (argument != null)
+					writer.types.type(argument);
+			}
+			var result = signature.result;
+			output.flag(result != null);
+			if (result != null)
+				writer.types.type(result);
+		}
+		var digests = [for (key in state.declarationTypeDigests.keys()) key];
+		digests.sort(Reflect.compare);
+		output.count(digests.length);
+		for (key in digests) {
+			output.text(key);
+			output.text(state.declarationTypeDigests.get(key) ?? "");
+		}
+		var warned = [for (key in state.typingWarnings.keys()) key];
+		warned.sort(Reflect.compare);
+		output.count(warned.length);
+		for (key in warned) {
+			output.text(key);
+			writer.diagnostics(state.typingWarnings.get(key));
+		}
+		var referencing = [for (key in state.bodyReferences.keys()) key];
+		referencing.sort(Reflect.compare);
+		output.count(referencing.length);
+		for (key in referencing) {
+			var references = state.bodyReferences.get(key);
+			if (references == null)
+				continue;
+			output.text(key);
+			writer.texts(references.values);
+			output.count(references.typesStart);
+			output.count(references.methodsStart);
+		}
+		var structures = state.structures;
+		output.flag(structures != null);
+		if (structures != null) {
+			writer.texts(structures.units);
+			for (types in structures.types) {
+				output.count(types.length);
+				for (entry in types) {
+					output.text(entry.name);
+					output.count(entry.fields.length);
+					for (field in entry.fields) {
+						output.text(field.name);
+						writer.types.type(field.type);
+						output.flag(field.optional);
+						output.flag(field.isFinal);
+					}
+				}
+			}
+		}
+	}
+
+	static function readModule(reader:ModuleRecordReader):RestoredModule {
+		var input = reader.input, staticExtensionKey = input.text();
+		var units:Array<RestoredUnit> = [];
+		for (_ in 0...input.count()) {
+			var name = input.text(), typedBody = input.flag();
+			if (!input.flag()) {
+				units.push(new RestoredUnit(name, typedBody, null, null, null));
+				continue;
+			}
+			var recorded = input.flag(), typed = reader.header();
+			var uses:Null<Map<String, Bool>> = input.flag() ? [for (key in reader.texts()) key => true] : null;
+			var made:Array<IrObject> = [
+				for (_ in 0...input.count()) compiler.ir.codec.CanonicalIrCodec.decodeObject(input.bytes())
+			];
+			var unit = new RestoredUnit(name, typedBody, typed, uses, made.length == 0 ? null : made);
+			unit.recorded = recorded;
+			units.push(unit);
+		}
+		var inferredSignatures:Map<String, InferredSignature> = [];
+		for (_ in 0...input.count()) {
+			var key = input.text();
+			var arguments:Array<Null<compiler.types.Type.CompilerType>> = [
+				for (_ in 0...input.count()) input.flag() ? reader.types.type() : null
+			];
+			var result = input.flag() ? reader.types.type() : null;
+			inferredSignatures.set(key, {arguments: arguments, result: result});
+		}
+		var declarationTypeDigests:Map<String, String> = [];
+		for (_ in 0...input.count()) {
+			var key = input.text();
+			declarationTypeDigests.set(key, input.text());
+		}
+		var typingWarnings:Map<String, Array<Diagnostic>> = [];
+		for (_ in 0...input.count()) {
+			var key = input.text();
+			typingWarnings.set(key, reader.diagnostics() ?? []);
+		}
+		var bodyReferences:Map<String, StoredReferences> = [];
+		for (_ in 0...input.count()) {
+			var key = input.text(), values = reader.texts(), typesStart = input.count();
+			bodyReferences.set(key, new StoredReferences(values, typesStart, input.count()));
+		}
+		var structures:Null<ModuleStructures> = null;
+		if (input.flag()) {
+			var structureUnits = reader.texts();
+			var types:Array<Array<TypedAnonymous>> = [for (_ in structureUnits)[for (_ in 0...input.count()) {
+				var structureName = input.text();
+				var fields:Array<compiler.types.Type.AnonymousField> = [for (_ in 0...input.count()) {
+					var fieldName = input.text(), type = reader.types.type(), optional = input.flag();
+					{
+						name:fieldName,
+							type:type,
+							optional:optional,
+							isFinal:input.flag()
+					};
+				}];
+				{
+					name:structureName, fields:fields
+				};
+			}]];
+			structures = new ModuleStructures(structureUnits, types);
+		}
+		return new RestoredModule(staticExtensionKey, units, inferredSignatures, declarationTypeDigests, typingWarnings,
+			bodyReferences, structures);
+	}
+
+	/**
+	 * The declarations retention takes from the last build (`FrontendCompilation.retainedFromPrevious`): the classes and enums no
+	 * source declares, and the generic instances mapped to their owners. A source declaration is typed again after a restart, which
+	 * the reuse of the last build's declarations (`ProgramTyper.declarationsKept`) never does, as the semantic program it needs is
+	 * not stored.
+	 */
+	static function writeDeclarations(writer:ModuleRecordWriter, declarations:Null<TypedDeclarations>):Void {
+		var output = writer.output;
+		var classes = declarations == null ? [] : [
+			for (entry in declarations.classes)
+				if (entry.specializationOrigin != null
+				|| compiler.compilation.ModuleFunctionEdges.generatedTypeName(entry.name)) entry
+		];
+		var storable = declarations != null;
+		for (entry in classes)
+			if (!ModuleRecordWriter.storable(entry))
+				storable = false;
+		output.flag(storable);
+		if (declarations == null || !storable)
+			return;
+		output.count(classes.length);
+		for (entry in classes)
+			writer.generatedClass(entry);
+		var enums = [for (entry in declarations.enums) if (entry.specializationOrigin != null) entry];
+		output.count(enums.length);
+		for (entry in enums) {
+			output.text(entry.name);
+			output.text(entry.specializationOrigin ?? "");
+			writer.types.types(entry.specializationArguments ?? []);
+		}
+		var aliases = [for (key in declarations.genericOwnerAliases.keys()) key];
+		aliases.sort(Reflect.compare);
+		output.count(aliases.length);
+		for (key in aliases) {
+			output.text(key);
+			output.text(declarations.genericOwnerAliases.get(key) ?? "");
+		}
+	}
+
+	static function readDeclarations(reader:ModuleRecordReader):TypedDeclarations {
+		var input = reader.input;
+		var classes:Array<TypedClass> = [for (_ in 0...input.count()) reader.generatedClass()];
+		var enums:Array<compiler.types.TypedAst.TypedEnum> = [for (_ in 0...input.count()) {
+			var name = input.text(), origin = input.text();
+			{
+				name:name,
+					specializationOrigin:origin,
+					specializationArguments:reader.types.types(),
+					isRecursive:false,
+					equatable:false,
+					hashable:false,
+					metadata:[],
+					cases:[],
+					span:compiler.core.Source.SourceSpan.generated("restored specialization")
+			};
+		}];
+		var aliases:Map<String, String> = [];
+		for (_ in 0...input.count()) {
+			var key = input.text();
+			aliases.set(key, input.text());
+		}
+		return new TypedDeclarations(classes, enums, [], [], aliases);
+	}
+}
+
+/** Where a stored record starts in the segment a load found it in. */
+private class StoredRecord {
+	final input:QueryStoreReader;
+	final at:Int;
+
+	public function new(input:QueryStoreReader, at:Int) {
+		this.input = input;
+		this.at = at;
+	}
+
+	public function open():QueryStoreReader {
+		input.seek(at);
+		return input;
+	}
+}
+
+private class RestoredUnit {
+	public final name:String;
+	public final typedBody:Bool;
+	public final typed:Null<TypedFunction>;
+	public final keyPathUses:Null<Map<String, Bool>>;
+	public final made:Null<Array<IrObject>>;
+
+	/** Whether the unit had a record of what it read when the store was written, which restoring it requires again. */
+	public var recorded = false;
+
+	public function new(name:String, typedBody:Bool, typed:Null<TypedFunction>, keyPathUses:Null<Map<String, Bool>>,
+			made:Null<Array<IrObject>>) {
+		this.name = name;
+		this.typedBody = typedBody;
+		this.typed = typed;
+		this.keyPathUses = keyPathUses;
+		this.made = made;
+	}
+}
+
+private class RestoredModule {
+	public final staticExtensionKey:String;
+	public final units:Array<RestoredUnit>;
+	public final inferredSignatures:Map<String, InferredSignature>;
+	public final declarationTypeDigests:Map<String, String>;
+	public final typingWarnings:Map<String, Array<Diagnostic>>;
+	public final bodyReferences:Map<String, StoredReferences>;
+	public final structures:Null<ModuleStructures>;
+
+	public function new(staticExtensionKey:String, units:Array<RestoredUnit>,
+			inferredSignatures:Map<String, InferredSignature>,
+			declarationTypeDigests:Map<String, String>, typingWarnings:Map<String, Array<Diagnostic>>,
+			bodyReferences:Map<String, StoredReferences>, structures:Null<ModuleStructures>) {
+		this.staticExtensionKey = staticExtensionKey;
+		this.units = units;
+		this.inferredSignatures = inferredSignatures;
+		this.declarationTypeDigests = declarationTypeDigests;
+		this.typingWarnings = typingWarnings;
+		this.bodyReferences = bodyReferences;
+		this.structures = structures;
+	}
+}

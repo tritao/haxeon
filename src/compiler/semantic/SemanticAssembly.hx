@@ -185,6 +185,8 @@ class SemanticAssembly {
 		var startedAt = Sys.time() * 1000.0;
 		var facts = context.state.declarationFacts;
 		facts.beginBuild(context.options.checkReuse);
+		// A session a query store started keeps what typing made of a module the store holds, as if it had typed it.
+		context.state.storedModules.restore(context.state, names, rollbackModules);
 		var allocatedAtStart = Collector.allocatedBytes();
 		var contributionReuseMs = 0.0, contributionRebuildMs = 0.0;
 		var modules = context.state.modules;

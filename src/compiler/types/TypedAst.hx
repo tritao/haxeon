@@ -650,6 +650,8 @@ typedef TypedFunction = {
  * What a typed function's body reaches (`ReachedBodies.reachesOf`): the names it notes, then the classes it creates, kept on the
  * function once its body is let go (`TypedFunction.releasedReaches`).
  */
+@:allow(compiler.modules.ModuleRecordWriter)
+@:allow(compiler.modules.ModuleRecordReader)
 class TypedReaches {
 	final values:Array<String>;
 	final createdStart:Int;

@@ -129,15 +129,16 @@ class QueryStoreWriter {
 		length += padded;
 	}
 
-	/** Starts a section whose length is written before it once it ends (`endSection`); returns where it starts. */
-	@:allow(compiler.query)
-	function beginSection():Int {
+	/**
+	 * Starts a section whose length is written before it once it ends (`endSection`); returns where it starts. A reader can step over
+	 * a section without reading it (`QueryStoreReader.skipSection`).
+	 */
+	public function beginSection():Int {
 		int(0);
 		return length;
 	}
 
-	@:allow(compiler.query)
-	function endSection(start:Int):Void
+	public function endSection(start:Int):Void
 		body.setInt32(start - 4, length - start);
 
 	@:allow(compiler.query)
@@ -281,6 +282,15 @@ class QueryStoreReader {
 		if (index < 0 || index >= names.length)
 			throw new InternalError("invalid name in query store");
 		return index;
+	}
+
+	/** Steps over a section (`QueryStoreWriter.beginSection`), and returns where it starts. */
+	public function skipSection():Int {
+		var length = int(), start = tell();
+		if (length < 0)
+			throw new compiler.core.InternalError("invalid section in query store");
+		seek(start + length);
+		return start;
 	}
 
 	/** Where the reader is, which `seek` returns to: a kind reads its memos after every kind's keys (`QueryKindBase.loadKeys`). */

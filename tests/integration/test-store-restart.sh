@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# A compile restarted from its query store (ADR 0025) builds the compiler's own sources moving no declaration fact and making
-# nothing again in the IR stages, and writes the bytes the cold build wrote. The cold build writes the store; the restart, another
-# process, loads it. Both run the
-# reuse checks (--check-reuse), which make every reused result again and fail on a difference. A memo whose value or fact holds a number
-# only one process gives (a function key, a version, a counter) does not hold after a restart, and its function is made again; a
-# stored result that is not what the restarted process makes (a body that loads with other value ids) fails the checks. The
+# A compile restarted from its query store (ADR 0025) builds the compiler's own sources moving no declaration fact, typing no
+# function again, restoring the modules the store holds and making nothing again in the IR stages, and writes the bytes the
+# cold build wrote. The cold build writes the store; the restart, another process, loads it. Both run the reuse checks
+# (--check-reuse), which make every reused result again and fail on a difference. A memo whose value or fact holds a number
+# only one process gives (a function key, a version, a counter) does not hold after a restart, and its function is made again;
+# a stored result that is not what the restarted process makes (a body that loads with other value ids) fails the checks. The
 # byte-identical self-compile never restarts, and a small program reaches few of the stages.
 set -euo pipefail
 source "$(dirname "$0")/../../scripts/lib/env.sh"
@@ -46,8 +46,16 @@ if [[ $moved != 0 ]]; then
 	echo "FAIL: the restarted build moved ${moved:-an unknown number of} declaration facts, where it moves none" >&2
 	exit 1
 fi
+# The store keeps what typing made of each module, which a restart takes instead of typing it (`StoredModules`): it types no unit
+# again, as nothing any read changed.
+retyped=$(grep -o 'retyped functions: [0-9]*' "$work/restart.log" | grep -o '[0-9]*$' || true)
+restored=$(grep -o 'stored modules restored: [0-9]*' "$work/restart.log" | grep -o '[0-9]*$' || true)
+if [[ $retyped != 0 || ${restored:-0} == 0 ]]; then
+	echo "FAIL: the restarted build typed ${retyped:-an unknown number of} functions again and restored ${restored:-no} modules, where it types none" >&2
+	exit 1
+fi
 if ! cmp -s "$work/cold.hl" "$work/restart.hl"; then
 	echo "FAIL: the restarted build wrote other bytes than the cold build" >&2
 	exit 1
 fi
-echo "PASS: a restart from the query store moves no fact, makes nothing in the IR stages and writes the cold build's bytes ($((SECONDS - started)) s)"
+echo "PASS: a restart from the query store moves no fact, types no function, makes nothing in the IR stages and writes the cold build's bytes ($((SECONDS - started)) s)"

@@ -129,6 +129,9 @@ class SessionState {
 	/** The facts typed units read (`DeclarationFacts`), the database's first kind. */
 	public var declarationFacts(default, null):compiler.semantic.DeclarationFacts;
 
+	/** What typing made of each module, as a query store keeps it for a restarted session (`compiler.modules.StoredModules`). */
+	public var storedModules(default, null):compiler.modules.StoredModules;
+
 	/** What the builds are made from, as the database's inputs (`BuildInputs`). */
 	public var inputs(default, null):BuildInputs;
 	public var publishedAbi:Null<RuntimeAbiDescriptor> = null;
@@ -466,9 +469,11 @@ class SessionState {
 			ownerSpecializations = queries.register(new ComputedQueryKind<OwnerSpecialization>("owner-specializations",
 				(left, right) -> left == right, null, symbolName, true));
 			stageMemos = new compiler.ir.reuse.IrStageMemos(queries, generation, functions);
+			storedModules = queries.register(new compiler.modules.StoredModules());
 		} else {
 			queries = sharing.queries;
 			declarationFacts = sharing.declarationFacts;
+			storedModules = sharing.storedModules;
 			purity = sharing.purity;
 			inputs = sharing.inputs;
 			irGeneration = sharing.irGeneration;

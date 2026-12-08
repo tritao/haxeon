@@ -221,7 +221,8 @@ class CompilationPipeline {
 				stageRewrites: reusedFrom == null
 					&& context.options.keepSession ? context.state.stageMemos.rewrites : 0,
 				sectionsEncoded: backend.sectionsEncoded,
-				storedBodiesDecoded: storedBodiesDecoded(context)
+				storedBodiesDecoded: storedBodiesDecoded(context),
+				storedModulesRestored: context.state.storedModules.restoredReport()
 			}
 		};
 	}

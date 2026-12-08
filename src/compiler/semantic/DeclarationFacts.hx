@@ -205,6 +205,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		unitReaders.clear();
 		unitGroups = [];
 		unitGroupCount = 0;
+		recordsWrittenAt = [];
 	}
 
 	/** Starts a build, which checks its reuse or not: facts changed from here on change at the new revision. */
@@ -427,6 +428,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		// read by an earlier build's units, so skip logging it (which on a cold build would overflow `changeLog`).
 		if (before != null && !sameReads(before.reads, reads.reads))
 			logChange(id);
+		recordWritten(id);
 	}
 
 	static function sameReads(left:Array<Int>, right:Array<Int>):Bool {
@@ -436,6 +438,15 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			if (left[index] != right[index])
 				return false;
 		return true;
+	}
+
+	/** By unit fact, the revision its record was last set or dropped at, so a store's segment writes the records that changed. */
+	var recordsWrittenAt:Array<Int> = [];
+
+	function recordWritten(id:Int):Void {
+		while (recordsWrittenAt.length <= id)
+			recordsWrittenAt.push(0);
+		recordsWrittenAt[id] = revision;
 	}
 
 	/** Which units may have read a fact, by the module whose state holds them (`unitGroups`). */
@@ -522,8 +533,10 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		});
 
 	/** Drops the record of unit fact `id`, whose unit is gone, in the build's transaction. */
-	public inline function removeUnit(id:Int):Void
+	public function removeUnit(id:Int):Void {
 		write(id, null);
+		recordWritten(id);
+	}
 
 	/** What unit fact `id` read when it was last typed, or null when no unit with a record has that fact. */
 	public inline function unitRecord(id:Int):Null<UnitReads>
@@ -566,13 +579,17 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		for (at in printsChangedAt)
 			if (at > since)
 				return true;
+		for (at in recordsWrittenAt)
+			if (at > since)
+				return true;
 		return printsRemoved.iterator().hasNext();
 	}
 
 	/**
 	 * Writes every fact's name, then each fact whose print, kind, dependencies or expansion changed after revision `since`, then
-	 * the prints of the modules whose declarations changed after it, and the modules whose prints were dropped. A unit's record is
-	 * not written: a restarted build types its units again, against facts that hold.
+	 * the prints of the modules whose declarations changed after it, and the modules whose prints were dropped, then the units'
+	 * records set or dropped after it (all of them for a whole store): a restarted session keeps a unit a store restores
+	 * (`compiler.modules.StoredModules`) until what its record read changes, as the session it restarts from would have.
 	 */
 	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {
 		var identity = keyIdentity;
@@ -614,6 +631,29 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		for (module in removed)
 			output.text(module);
 		printsRemoved.clear();
+		var records = [
+			for (id in 0...(since == 0 ? resultLimit : recordsWrittenAt.length))
+				if (since == 0 ? unitRecord(id) != null : recordsWrittenAt[id] > since) id
+		];
+		output.count(records.length);
+		for (id in records) {
+			output.int(id);
+			var record = unitRecord(id);
+			output.flag(record != null);
+			if (record == null)
+				continue;
+			output.int(record.revision);
+			output.text(record.module);
+			output.count(record.reads.length);
+			output.ints(record.reads, 0, record.reads.length);
+			var specializations = record.specializations;
+			output.flag(specializations != null);
+			if (specializations != null) {
+				output.count(specializations.length);
+				output.ints(specializations, 0, specializations.length);
+			}
+			output.flag(record.standalone);
+		}
 	}
 
 	/** By the fact the segment being loaded held, its id in this process. */
@@ -667,7 +707,35 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			prints.remove(module);
 			printsChangedAt.remove(module);
 		}
+		// A record one of whose reads this process does not have cannot say when the unit changes: the unit is typed again.
+		for (_ in 0...input.count()) {
+			var id = loadedFact(input.int());
+			if (!input.flag()) {
+				dropLoadedRecord(id);
+				continue;
+			}
+			var revision = input.int(), module = input.text(), known = true;
+			var reads = [for (_ in 0...input.count()) {
+				var read = load.read(input.int());
+				if (read < 0)
+					known = false;
+				read;
+			}];
+			var specializations = input.flag() ? [for (_ in 0...input.count()) loadedFact(input.int())] : null,
+				standalone = input.flag();
+			if (!known) {
+				dropLoadedRecord(id);
+				continue;
+			}
+			var record = new UnitReads(revision, reads, module, specializations, standalone);
+			unitReaders.add(unitGroup(module), id, reads, false);
+			restoreResult(id, record);
+		}
 	}
+
+	function dropLoadedRecord(id:Int):Void
+		if (unitRecord(id) != null)
+			restoreResult(id, null);
 
 	function loadedFact(saved:Int):Int {
 		var id = loadedRead(saved);

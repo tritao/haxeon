@@ -693,6 +693,43 @@ one reads. This is the second option of two: the first, storing the whole `Typed
 are, keeps a whole-program object as the input of a per-unit build and is not taken. It changes the typer's retention,
 before F3 (c) is built.
 
+**F3 (c) as landed.** The typer reads `TypedDeclarations`, the last build's classes, enums, interfaces, natives and
+owner aliases, where it read `lastTypedProgram`. Its kept declarations and `retainedFromPrevious` take only that, so a
+warm build reads no typed function body of the last build. A declaration retention keeps is one a specialization or a
+generated type name marks. The previous `SemanticProgram` and the declared parameters leave the warm path.
+`StoredModules` ("module-units") stores, for each module:
+
+- the source text's hashes;
+- the static-extension key;
+- the units, as released headers with their typed-body flag, key path uses and made objects;
+- the products kept beside the units: inferred signatures, declaration type digests, warnings, body references and
+  structures.
+
+The IR stays the `ir-generation` kind's, by symbol. One session record holds the generated declarations: generated classes
+whole, enum specializations by origin and arguments, and the owner aliases. If a generated class is not storable, nothing
+is restored. `DeclarationFacts` now stores each unit's record (what it read), so a restored unit is typed again only when
+something it read moves. This is the rule a live session follows. A record that names a read the process does not have is
+dropped.
+
+Restoring is lazy. A build restores a module the first time it reads it, after `beginBuild`, under four conditions:
+
+- the session has no units for that module;
+- the text hashes match;
+- every file a stored span names is the current file;
+- every unit that had a record still has one and has its IR.
+
+A span in an older snapshot of a file the session holds is written in the current text, clamped, because live warm edits
+leave such spans in carried key path caches. An adapter kept unchanged is owned through its carried class's method, which
+fixed a latent "no source module owns" error in live sessions too.
+
+On the self-compile, a restart restores 737 of 967 modules and types no function: 17.5 to 11.1 s, and peak 2.88 to
+2.37 GB. The output is byte-identical. Three things are left open:
+
+- The restart still decodes nearly every stored body (36,002 of 36,270), because the IR stages read them.
+- The first save after a restart writes the restored modules again (a 30 MB segment). Change detection is by object
+  identity, and restoring makes new objects.
+- F3 (d), the stored build result.
+
 #### Slices
 
 | # | Slice | Exit |

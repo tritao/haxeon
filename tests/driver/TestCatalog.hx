@@ -120,6 +120,7 @@ class TestCatalog {
 		"CompilerTypeCodecMain",
 		"DeclarationChangesMain",
 		"IrStoreRestartMain",
+		"StoredModulesRestartMain",
 		"IrFunctionDigestMain",
 		"WholeNumberMain",
 		"GenericDynamicArgumentMain",

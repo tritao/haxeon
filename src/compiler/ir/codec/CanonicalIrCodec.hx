@@ -45,6 +45,16 @@ class CanonicalIrCodec {
 		return output.getBytes();
 	}
 
+	/** The object `encodeObject` wrote. */
+	public static function decodeObject(bytes:Bytes):IrObject {
+		var input = new BytesInput(bytes);
+		input.bigEndian = false;
+		var objects = readObjects(input, bytes.length);
+		if (objects.length != 1 || input.position != bytes.length)
+			throw new InternalError("Invalid encoded IR object");
+		return objects[0];
+	}
+
 	/** One interface as the tables write it: two encode the same exactly when they are the same (`IrDeclarationEquality`). */
 	public static function encodeInterface(declaration:IrInterface):Bytes {
 		var output = new BytesOutput();

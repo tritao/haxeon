@@ -436,9 +436,11 @@ class CompilerDriver {
 		var metrics = result.metrics;
 		return "compiler phases (reused: " + metrics.reuse + ", linked functions: " + metrics.linkedFunctions
 			+ ", of which re-indexed: " + metrics.movedFunctions + ", stage rewrites: " + metrics.stageRewrites
-			+ ", facts moved: " + metrics.factsMoved
+			+ ", facts moved: " + metrics.factsMoved + ", retyped functions: " + metrics.retypedFunctions
 			+ (metrics.sectionsEncoded == null ? "" : ", sections encoded: " + metrics.sectionsEncoded)
 			+ (metrics.storedBodiesDecoded == null ? "" : ", stored bodies decoded: " + metrics.storedBodiesDecoded)
+			+ (metrics.storedModulesRestored == null
+			? "" : ", stored modules restored: " + metrics.storedModulesRestored)
 			+ ") (ms): snapshot="
 			+ milliseconds(metrics.transactionSnapshotMs) + " candidate="
 			+ milliseconds(metrics.candidateSetupMs) + " frontend=" + milliseconds(metrics.frontendMs)

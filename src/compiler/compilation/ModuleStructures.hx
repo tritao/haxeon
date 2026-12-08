@@ -19,6 +19,7 @@ import compiler.types.TypedAst.TypedAnonymous;
  * Every structure the module's units met, each once, is made the first time a build asks for it and kept until a unit's record
  * changes, for the declarations it was made under: a build that changes nothing of the module lists it without reading the units. A module has a few units with a record, so they are two arrays rather than a map.
  */
+@:allow(compiler.modules.StoredModules)
 class ModuleStructures {
 	final units:Array<String>;
 	final types:Array<Array<TypedAnonymous>>;

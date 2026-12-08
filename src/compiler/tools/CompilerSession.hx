@@ -448,6 +448,7 @@ class CompilerSession {
 		if (store == null || current == null || identity == null)
 			return;
 		var queries = current.state.queries;
+		current.state.storedModules.capture(current.state);
 		if (store == queryStore && !queries.changedSinceSave())
 			return;
 		var whole = store != queryStore || QueryStoreFiles.count(store) >= QUERY_STORE_SEGMENTS;

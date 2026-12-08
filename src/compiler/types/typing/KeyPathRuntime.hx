@@ -179,8 +179,19 @@ class KeyPathRuntime {
 	static function string(value:String, span:SourceSpan):TypedExpression
 		return new TypedExpression(TStringLiteral(value), TString, span);
 
-	static function nil(type:CompilerType, span:SourceSpan):TypedExpression
+	/** A cache field's initial value: no value yet. */
+	public static function nil(type:CompilerType, span:SourceSpan):TypedExpression
 		return new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), type, span);
+
+	/** Whether `value` is a cache field's initial value (`nil`). */
+	public static function isNil(value:TypedExpression):Bool
+		return switch value.expression {
+			case TNullableWrap(inner): switch inner.expression {
+					case TNullLiteral: true;
+					default: false;
+				};
+			default: false;
+		};
 
 	static function fn(name:String, definition:KeyPathDefinition, arguments:Array<TypedArgument>,
 			result:CompilerType,
