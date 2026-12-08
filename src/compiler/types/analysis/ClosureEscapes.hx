@@ -7,6 +7,7 @@ import compiler.core.Source.SourceSpan;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedCapture;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 
 /** Where a closure that should not outlive a call is kept, and how. */
@@ -16,15 +17,97 @@ typedef ClosureEscape = {
 }
 
 /**
- * A parameter `ClosureEscapes` checks: its local's id, its name as written, and where it is declared. `contract` names the
+ * A parameter `ClosureEscapes` checks: its local, its name as written, and where it is declared. `contract` names the
  * method it stands for when only that method forbids keeping it, its own package letting it escape by default
  * (`DeclarationIndex.contractBorrowed`).
  */
 typedef CheckedParameter = {
-	final id:String;
+	final local:TypedLocal;
 	final name:String;
 	final span:SourceSpan;
 	final ?contract:String;
+}
+
+/** A function value `ClosureEscapes` follows: a local, or a capture of the lambda the body is, by its environment field. */
+enum TrackedValue {
+	TrackedLocal(local:TypedLocal);
+	TrackedCapture(field:String);
+}
+
+/** Something recorded per tracked value: locals by their local, captures by their field. */
+final class Tracked<T> {
+	// Most bodies track no capture, and many no local, so each table is made with its first entry.
+	var locals:Null<Map<TypedLocal, T>> = null;
+	var captures:Null<Map<String, T>> = null;
+
+	public function new() {}
+
+	public function local(local:TypedLocal):Null<T> {
+		var table = locals;
+		return table == null ? null : table.get(local);
+	}
+
+	public function capture(field:String):Null<T> {
+		var table = captures;
+		return table == null ? null : table.get(field);
+	}
+
+	public function hasLocal(local:TypedLocal):Bool {
+		var table = locals;
+		return table != null && table.exists(local);
+	}
+
+	public function hasCapture(field:String):Bool {
+		var table = captures;
+		return table != null && table.exists(field);
+	}
+
+	public function setLocal(local:TypedLocal, item:T):Void {
+		var table = locals;
+		if (table == null)
+			table = locals = [];
+		table.set(local, item);
+	}
+
+	public function setCapture(field:String, item:T):Void {
+		var table = captures;
+		if (table == null)
+			table = captures = [];
+		table.set(field, item);
+	}
+
+	public function get(value:TrackedValue):Null<T>
+		return switch value {
+			case TrackedLocal(local): this.local(local);
+			case TrackedCapture(field): capture(field);
+		};
+
+	public function set(value:TrackedValue, item:T):Void
+		switch value {
+			case TrackedLocal(local): setLocal(local, item);
+			case TrackedCapture(field): setCapture(field, item);
+		}
+
+	public function exists(value:TrackedValue):Bool
+		return switch value {
+			case TrackedLocal(local): hasLocal(local);
+			case TrackedCapture(field): hasCapture(field);
+		};
+
+	public function isEmpty():Bool
+		return locals == null && captures == null;
+
+	/** The values recorded, locals first. */
+	public function keys():Array<TrackedValue> {
+		var result:Array<TrackedValue> = [], ownLocals = locals, ownCaptures = captures;
+		if (ownLocals != null)
+			for (local in ownLocals.keys())
+				result.push(TrackedLocal(local));
+		if (ownCaptures != null)
+			for (field in ownCaptures.keys())
+				result.push(TrackedCapture(field));
+		return result;
+	}
 }
 
 /**
@@ -40,12 +123,12 @@ typedef CheckedParameter = {
  * it keeps.
  */
 class ClosureEscapes {
-	final tracked:Map<String, Bool>;
+	final tracked:Tracked<Bool>;
 	final borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>;
 	final lambdaKeeps:Map<String, Map<String, ClosureEscape>>;
-	final found:Map<String, ClosureEscape> = [];
+	final found = new Tracked<ClosureEscape>();
 
-	function new(tracked:Map<String, Bool>, borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>,
+	function new(tracked:Tracked<Bool>, borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>,
 			lambdaKeeps:Map<String, Map<String, ClosureEscape>>) {
 		this.tracked = tracked;
 		this.borrowed = borrowed;
@@ -61,14 +144,14 @@ class ClosureEscapes {
 			&& Monomorphs.follow(type).match(TFunction(_, _, _));
 
 	/**
-	 * The first use that keeps each of the `tracked` names in `statements`, by name: a local (`TLocal`) or a capture
-	 * (`TCaptured`) of that name. A name the body does not keep is absent.
+	 * The first use that keeps each of the `tracked` values in `statements`: a local (`TLocal`) or a capture (`TCaptured`). A
+	 * value the body does not keep is absent.
 	 */
-	public static function uses(statements:Array<TypedStatement>, tracked:Map<String, Bool>,
+	static function uses(statements:Array<TypedStatement>, tracked:Tracked<Bool>,
 			borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>,
-			lambdaKeeps:Map<String, Map<String, ClosureEscape>>):Map<String, ClosureEscape> {
+			lambdaKeeps:Map<String, Map<String, ClosureEscape>>):Tracked<ClosureEscape> {
 		var locals = localFunctions(statements);
-		if (!locals.iterator().hasNext()) {
+		if (locals.isEmpty()) {
 			var analysis = new ClosureEscapes(tracked, borrowed, lambdaKeeps);
 			analysis.statements(statements);
 			return analysis.found;
@@ -77,63 +160,71 @@ class ClosureEscapes {
 		// to a parameter that does not keep it, so its lambda is borrowed too. Whether it is only called is found with every local
 		// function assumed so, dropping each that is kept until none is: a function that calls itself, or two that call each
 		// other, are only called if nothing else keeps them.
-		var assumed = new haxe.ds.ObjectMap<TypedExpression, Bool>(), all = tracked.copy();
+		var assumed = new haxe.ds.ObjectMap<TypedExpression, Bool>(),
+			all = new Tracked<Bool>(),
+			declared = locals.keys();
 		for (value in borrowed.keys())
 			assumed.set(value, true);
-		for (name => lambdas in locals) {
-			for (lambda in lambdas)
+		for (value in tracked.keys())
+			all.set(value, true);
+		for (value in declared) {
+			for (lambda in locals.get(value) ?? [])
 				assumed.set(lambda, true);
-			all.set(name, true);
+			all.set(value, true);
 		}
 		while (true) {
 			var analysis = new ClosureEscapes(all, assumed, lambdaKeeps), dropped = false;
 			analysis.statements(statements);
-			for (name => lambdas in locals)
-				if (analysis.found.exists(name))
-					for (lambda in lambdas)
+			for (value in declared)
+				if (analysis.found.exists(value))
+					for (lambda in locals.get(value) ?? [])
 						if (assumed.remove(lambda))
 							dropped = true;
 			if (!dropped) {
-				var found:Map<String, ClosureEscape> = [];
-				for (name => escape in analysis.found)
-					if (tracked.exists(name))
-						found.set(name, escape);
+				var found = new Tracked<ClosureEscape>();
+				for (value in analysis.found.keys())
+					if (tracked.exists(value)) {
+						var escape = analysis.found.get(value);
+						if (escape != null)
+							found.set(value, escape);
+					}
 				return found;
 			}
 		}
 	}
 
 	/**
-	 * The local functions a body declares, by name, with the lambdas bound to each: where it is declared, or assigned after,
+	 * The local functions a body declares, with the lambdas bound to each: where it is declared, or assigned after,
 	 * as a function that calls itself is.
 	 */
-	static function localFunctions(statements:Array<TypedStatement>):Map<String, Array<TypedExpression>> {
-		var locals:Map<String, Array<TypedExpression>> = [];
+	static function localFunctions(statements:Array<TypedStatement>):Tracked<Array<TypedExpression>> {
+		var locals = new Tracked<Array<TypedExpression>>();
 		declaredIn(statements, locals);
 		return locals;
 	}
 
-	static function declaredIn(items:Array<TypedStatement>, locals:Map<String, Array<TypedExpression>>):Void
+	static function declaredIn(items:Array<TypedStatement>, locals:Tracked<Array<TypedExpression>>):Void
 		for (item in items)
 			switch item {
 				case TVar(local, value, _),
 					TAssign(local, value, _) if (core(value).expression.match(TLambda(_, _, _))):
-					declareLambda(local.text, value, locals);
+					declareLambda(TrackedLocal(local), value, locals);
 				case TCapturedAssign(name, value, _) if (core(value).expression.match(TLambda(_, _, _))):
-					declareLambda(name, value, locals);
+					declareLambda(TrackedCapture(name), value, locals);
 				default:
 					TypedChildren.ofStatement(item, value -> declaredWithin(value, locals),
 						nested -> declaredIn(nested, locals));
 			}
 
-	static function declareLambda(name:String, value:TypedExpression, locals:Map<String, Array<TypedExpression>>):Void {
+	static function declareLambda(name:TrackedValue, value:TypedExpression,
+			locals:Tracked<Array<TypedExpression>>):Void {
 		var lambdas = locals.get(name);
 		if (lambdas == null)
 			locals.set(name, lambdas = []);
 		lambdas.push(core(value));
 	}
 
-	static function declaredWithin(value:TypedExpression, locals:Map<String, Array<TypedExpression>>):Void
+	static function declaredWithin(value:TypedExpression, locals:Tracked<Array<TypedExpression>>):Void
 		TypedChildren.ofExpression(value.expression, inner -> declaredWithin(inner, locals),
 			nested -> declaredIn(nested, locals));
 
@@ -147,17 +238,17 @@ class ClosureEscapes {
 			captured:Array<String>,
 			borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>, lambdaKeeps:Map<String, Map<String, ClosureEscape>>,
 			declared:Bool):Map<String, ClosureEscape> {
-		var tracked:Map<String, Bool> = [];
+		var tracked = new Tracked<Bool>();
 		for (parameter in parameters)
-			tracked.set(parameter.id, true);
-		for (name in captured)
-			tracked.set(name, true);
+			tracked.setLocal(parameter.local, true);
+		for (field in captured)
+			tracked.setCapture(field, true);
 		var keeps:Map<String, ClosureEscape> = [];
-		if (!tracked.iterator().hasNext())
+		if (tracked.isEmpty())
 			return keeps;
 		var found = uses(statements, tracked, borrowed, lambdaKeeps), kept:Array<Diagnostic> = [];
 		for (parameter in parameters) {
-			var escape = found.get(parameter.id);
+			var escape = found.local(parameter.local);
 			if (escape == null)
 				continue;
 			var at = new SourceSpan(parameter.span.file, parameter.span.start, parameter.span.start),
@@ -180,10 +271,10 @@ class ClosureEscapes {
 		}
 		if (kept.length > 0)
 			throw new CompileError(kept[0], kept.slice(1));
-		for (name in captured) {
-			var escape = found.get(name);
+		for (field in captured) {
+			var escape = found.capture(field);
 			if (escape != null)
-				keeps.set(name, escape);
+				keeps.set(field, escape);
 		}
 		return keeps;
 	}
@@ -215,14 +306,15 @@ class ClosureEscapes {
 		};
 	}
 
-	function keep(name:String, how:String, span:SourceSpan):Void
-		if (!found.exists(name))
-			found.set(name, {how: how, span: span});
+	function keep(value:TrackedValue, how:String, span:SourceSpan):Void
+		if (!found.exists(value))
+			found.set(value, {how: how, span: span});
 
-	function trackedName(value:TypedExpression):Null<String>
+	/** The tracked value `value` reads, or null. */
+	function trackedName(value:TypedExpression):Null<TrackedValue>
 		return switch core(value).expression {
-			case TLocal(local) if (tracked.exists(local.text)): local.text;
-			case TCaptured(name) if (tracked.exists(name)): name;
+			case TLocal(local) if (tracked.hasLocal(local)): TrackedLocal(local);
+			case TCaptured(field) if (tracked.hasCapture(field)): TrackedCapture(field);
 			default: null;
 		};
 
@@ -305,9 +397,10 @@ class ClosureEscapes {
 	function lambda(value:TypedExpression, name:String, captures:Array<TypedCapture>):Void
 		for (capture in captures) {
 			var source = switch capture.source {
-				case CaptureLocal(local), CaptureCellLocal(local, _): tracked.exists(local.text) ? local.text : null;
-				case CaptureEnvironmentField(binding), CaptureCellEnvironmentField(binding, _):
-					tracked.exists(binding) ? binding : null;
+				case CaptureLocal(local), CaptureCellLocal(local, _):
+					tracked.hasLocal(local) ? TrackedLocal(local) : null;
+				case CaptureEnvironmentField(field), CaptureCellEnvironmentField(field, _):
+					tracked.hasCapture(field) ? TrackedCapture(field) : null;
 				case CaptureExpression(inner):
 					var inside = trackedName(inner);
 					if (inside == null)

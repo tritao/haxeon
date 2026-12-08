@@ -40,7 +40,6 @@ import compiler.semantic.SemanticProgram.SemanticMethodInfo;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedArgument;
-import compiler.types.analysis.FlowAnalysis;
 import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedStatement;
@@ -379,7 +378,7 @@ class BodyTyper implements BodyTyping {
 				default:
 			}
 			if (ClosureEscapes.isBorrowedParameter(type, FunctionTypes.ofArgument(argument)))
-				closureParameters.push({id: parameter.local.text, name: argument.name, span: argument.span});
+				closureParameters.push({local: parameter.local, name: argument.name, span: argument.span});
 			else if (owner != null && !isStatic && compiler.syntax.AstPredicates.escapesOnlyByDefault(argument)
 				&& ClosureEscapes.isBorrowedParameter(type, FunctionTypes.NONE)) {
 				// Kept by its package's default, but standing for a method whose callers may pass a closure that lives only as long
@@ -387,7 +386,7 @@ class BodyTyper implements BodyTyping {
 				var contract = session.declarations.contractBorrowed(owner, fn.name, index);
 				if (contract != null)
 					closureParameters.push({
-						id: parameter.local.text,
+						local: parameter.local,
 						name: argument.name,
 						span: argument.span,
 						contract: contract
@@ -2543,7 +2542,7 @@ class BodyTyper implements BodyTyping {
 		var reason = switch unwrappedCast(object).expression {
 			case TLocal(_), TCaptured(_) if (session.closureWritableBindings(scope)
 				.indexOf(scope.typedBinding(unwrappedCast(object))) >= 0):
-				var local = sourceName(FlowAnalysis.localText(unwrappedCast(object)));
+				var local = writtenName(unwrappedCast(object));
 				'"$local" is assigned by a closure, so a call that may run an escaped closure clears its null check';
 			case TField(_, _):
 				var access = unwrappedCast(object), described = describeAccess(access);
@@ -2562,11 +2561,13 @@ class BodyTyper implements BodyTyping {
 				span);
 	}
 
-	/** A local's binding id reads "$l0:name"; the source name is what the reader wrote. */
-	function sourceName(id:String):String {
-		var colon = StringTools.startsWith(id, "$l") ? id.indexOf(":") : -1;
-		return colon < 0 ? id : id.substr(colon + 1);
-	}
+	/** The name the reader wrote for a local or a capture; a local the compiler made is known by its text. */
+	static function writtenName(expression:TypedExpression):String
+		return switch expression.expression {
+			case TLocal(local): local.sourceName ?? local.text;
+			case TCaptured(field): field;
+			default: throw new compiler.core.InternalError("Not a local or a capture");
+		};
 
 	function unwrappedCast(expression:TypedExpression):TypedExpression {
 		return switch expression.expression {
@@ -2577,7 +2578,7 @@ class BodyTyper implements BodyTyping {
 
 	function describeAccess(expression:TypedExpression):Null<String> {
 		return switch expression.expression {
-			case TLocal(_), TCaptured(_): sourceName(FlowAnalysis.localText(expression));
+			case TLocal(_), TCaptured(_): writtenName(expression);
 			case TField(object, field):
 				var parent = describeAccess(object);
 				parent == null ? null : parent + "." + field;

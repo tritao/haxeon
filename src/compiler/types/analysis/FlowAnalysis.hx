@@ -296,14 +296,6 @@ class FlowAnalysis {
 		};
 	}
 
-	/** The text a local or a capture is known by: a local's identity, a capture's field. */
-	public static function localText(expression:TypedExpression):String
-		return switch expression.expression {
-			case TLocal(local): local.text;
-			case TCaptured(name): name;
-			default: throw new compiler.core.InternalError("Not a local or a capture");
-		};
-
 	/**
 	 * The place `expression` reads, through casts and conversions: a local, a capture, a static field, or a field, a constant
 	 * array index or a map entry below one; null for anything else. With `create` false, also null for a place never named,

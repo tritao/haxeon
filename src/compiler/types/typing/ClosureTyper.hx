@@ -350,7 +350,7 @@ class ClosureTyper {
 				for (index in 0...arguments.length)
 					if (ClosureEscapes.isBorrowedParameter(lambdaArguments[index].type,
 					FunctionTypes.flag(flags, index)))
-					{id: lambdaArguments[index].local.text, name: arguments[index].name, span: arguments[index].span}
+					{local: lambdaArguments[index].local, name: arguments[index].name, span: arguments[index].span}
 			],
 			capturedClosures = [
 				for (capture in captures)
