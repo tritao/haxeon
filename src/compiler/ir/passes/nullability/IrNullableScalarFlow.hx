@@ -586,8 +586,11 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			builder.call(fieldHelperName(false, scalar), [value], scalar));
 	}
 
-	/** The make and payload helpers of each scalar a split field of `objects` holds, by the scalar's name. */
-	public static function fieldHelpers(objects:Array<IrObject>):Array<IrFunction> {
+	/**
+	 * The make and payload helpers of each scalar a split field of `objects` holds, by the scalar's name; in a session (`memos`) the
+	 * ones last build was given.
+	 */
+	public static function fieldHelpers(objects:Array<IrObject>, ?memos:IrStageMemos):Array<IrFunction> {
 		var scalars:Map<String, IrType> = [];
 		for (object in objects) {
 			var split:Map<String, IrType> = [];
@@ -601,8 +604,11 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		for (name in names) {
 			var scalar = scalars.get(name);
 			if (scalar != null)
-				for (make in [true, false])
-					helpers.push(fieldHelper(make, scalar));
+				for (make in [true, false]) {
+					// A helper is made of its name alone: in a session, the one last build was given stands.
+					var kept = memos == null ? null : memos.keptInput(fieldHelperName(make, scalar));
+					helpers.push(kept ?? fieldHelper(make, scalar));
+				}
 		}
 		return helpers;
 	}

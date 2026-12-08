@@ -811,7 +811,7 @@ class IrProgramAssembler {
 				allFunctions.push(builder.finish(object.name + ".$haxeonObservableFieldCount", I32, Ordinary));
 			}
 		if (objects != null) {
-			for (helper in IrNullableScalarFlow.fieldHelpers(objects))
+			for (helper in IrNullableScalarFlow.fieldHelpers(objects, stageMemos))
 				allFunctions.push(helper);
 			// Wasm returns a split nullable scalar result as a pair value (`IrNullableScalarFlow.ValuePair`), a value without a
 			// native layout: its own canonical layout.

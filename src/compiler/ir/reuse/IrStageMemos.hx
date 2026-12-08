@@ -156,6 +156,10 @@ class IrStageMemos {
 		}
 	}
 
+	/** The input function last build gave the assembly under `name` (`startBuild`), or null. */
+	public function keptInput(name:String):Null<IrFunction>
+		return inputs.kept(compiler.ir.model.IrSymbol.of(name).id);
+
 	/**
 	 * The queries of the stage `name`: a memo holds while the stage is given the function it was made from, and what the stage makes
 	 * is new, as it was made from another function.
