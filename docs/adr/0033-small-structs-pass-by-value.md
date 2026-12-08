@@ -57,9 +57,28 @@ Two ways out were considered.
 - Moving reference data off spans changes every reader of `isBareReference`, `referenceName` and `generatedReason` (62
   sites).
 
+## Findings after step 2
+
+- A scalar calling convention already exists (`IrScalarArguments`, `IrScalarClosures`, `IrResultAreaPromotion`): a direct
+  call or closure call passes a value-type argument as its fields, and returns a value through a result area, when the
+  callee only reads the value or forwards it to another such callee. A callee that keeps the value (stores, captures or
+  converts it) stays on boxes, on purpose: when the caller already holds a box, splitting it and boxing again inside the
+  callee allocates more. Step 1 extends that convention; it is not a new one.
+- With step 2 done, `SourceSpan` was made a struct in a scratch build (handwritten `equals`, a placeholder span where a
+  null one was passed). Its self-compile output was identical, and it allocated more, not less: 2,880 MB against
+  2,839 MB (+1.4%). Parsing allocated 4 MB less, semantic analysis 7 MB more and typing 38 MB more; span boxes came to
+  64 MB of allocation against 28 MB of span objects as a class.
+- The boxes come from two places. The AST's nodes are a recursive enum, and a struct in an enum payload is still held in
+  a box (inline payload lowering is unfinished, `docs/design/STRUCTS.md`). And the scalar-argument clones of the typer's
+  entry points (`typeVariableExpression`, `typeNamedCall`, `Scope.define`, `DeclarationIndex.declare`) box their span
+  again where they pass it to a callee that keeps it.
+- So step 3 needs, besides step 1 for calls, struct payloads held inline in enum cases. Both are prerequisites; neither is
+  started.
+
 ## Steps
 
 1. By-value small structs in IR and on HashLink, with tests for arguments, results, closures, `Dynamic` boundaries and
    debugging of split parameters; then wasm32, Wasm GC and the C lowering.
-2. Reference data onto AST reference nodes, and generated reasons onto file views, with spans still classes.
-3. `SourceSpan` becomes a struct; measure the self-compile's allocation, peak and instructions.
+2. Reference data onto AST reference nodes, and generated reasons onto file views, with spans still classes. Done.
+3. Struct payloads inline in enum cases.
+4. `SourceSpan` becomes a struct; measure the self-compile's allocation, peak and instructions.
