@@ -36,8 +36,14 @@ class ProgramFacts {
 	public var observableStateOwners:Map<String, String> = [];
 	public var observableFieldBits:Map<String, Map<String, Int>> = [];
 
-	/** The classes and interfaces added, which their subclasses' facts read. */
-	final classesByName:Map<String, TypedClass> = [];
+	/** The classes added. The facts keep no declaration: a declaration holds its methods' typed bodies, which die with typing. */
+	final addedClasses:Map<String, Bool> = [];
+
+	/**
+	 * The names of each added class's own observable fields (physical, not static, not `@:unobservable`), in declaration
+	 * order, for its subclasses' field bits; a class with none has no entry.
+	 */
+	final ownObservedFields:Map<String, Array<String>> = [];
 
 	final interfaceBases:Map<String, Array<String>> = [];
 
@@ -53,7 +59,7 @@ class ProgramFacts {
 			facts.addInterface(interfaceDecl);
 		var byName = [for (classDecl in typed.classes) classDecl.name => classDecl];
 		function add(classDecl:TypedClass):Void {
-			if (facts.classesByName.exists(classDecl.name))
+			if (facts.addedClasses.exists(classDecl.name))
 				return;
 			var base = classDecl.base == null ? null : byName.get(classDecl.base);
 			if (base != null)
@@ -292,9 +298,17 @@ class ProgramFacts {
 	 */
 	public function addClass(classDecl:TypedClass):Void {
 		var name = classDecl.name;
-		if (classesByName.exists(name))
+		if (addedClasses.exists(name))
 			throw new InternalError('Class "$name" already has its facts');
-		classesByName.set(name, classDecl);
+		addedClasses.set(name, true);
+		var own = [
+			for (field in classDecl.fields)
+				if (!field.isStatic && IrProgramAssembler.hasPhysicalStorage(field)
+				&& !hasUnobservableMetadata(field.metadata))
+				field.name
+		];
+		if (own.length > 0)
+			ownObservedFields.set(name, own);
 		if (classDecl.specializationOrigin != null)
 			genericOwnerOrigins.set(name, classDecl.specializationOrigin);
 		if (classDecl.genericParameters != null && classDecl.genericParameters.length > 0)
@@ -314,7 +328,7 @@ class ProgramFacts {
 		observableClasses.set(name, true);
 		var fields = observedFields(name), byName:Map<String, Int> = [];
 		for (index in 0...fields.length)
-			byName.set(fields[index].name, index);
+			byName.set(fields[index], index);
 		observableFieldBits.set(name, byName);
 		observableStateOwners.set(name, baseObservable ? observableStateOwners.get(base) : name);
 	}
@@ -335,15 +349,15 @@ class ProgramFacts {
 		return false;
 	}
 
-	/** The observable fields of class `name` and its bases, bases' first, in declaration order. */
-	function observedFields(name:String):Array<compiler.types.TypedAst.TypedField> {
-		var declaration = classesByName.get(name);
-		if (declaration == null)
+	/** The names of the observable fields of class `name` and its bases, bases' first, in declaration order. */
+	function observedFields(name:String):Array<String> {
+		if (!addedClasses.exists(name))
 			return [];
-		var result = declaration.base == null ? [] : observedFields(declaration.base);
-		for (field in declaration.fields)
-			if (!field.isStatic && IrProgramAssembler.hasPhysicalStorage(field)
-				&& !hasUnobservableMetadata(field.metadata))
+		var base = classBases.get(name),
+			result = base == null ? [] : observedFields(base),
+			own = ownObservedFields.get(name);
+		if (own != null)
+			for (field in own)
 				result.push(field);
 		return result;
 	}
