@@ -132,7 +132,22 @@ allocates 0.2 MB below where the track started. Measured then (allocation census
 frozen self-compile): the text left is the binding id (6.8 MiB) and declaration keys (7.3 MiB), 0.5% of 2.79 GiB; the
 slot lookup by name in `IrSsaVariables.variable` is 0.07% of CPU, and `Scope.define`'s string work 0.07%. The rest of
 step 3 (about 400 `load`/`store` sites by number) and steps 4 and 5 would buy well under 1% of time and about 14 MiB, so
-they are not scheduled; they stay the design if locals are reworked for other reasons.
+they were not scheduled on cost alone; they were then taken up as the clean form of the code.
+
+Step 3 landed (caaa4bb97): IR generation keys its locals by the `TypedLocal` object, `internalLocal` makes generated
+locals without text, and phi types come from the local. Step 4 landed by object rather than by number, which the
+`TypedLocal` already is: a function's cells, closure captures (`TypedCapture.local`), `Scope`'s tables, the scoped
+locals and `ClosureEscapes`' tracked values are keyed by the local, and `LocalBinding` has no id. Flow facts are keyed by
+`FlowPlace`, interned per function: a binding's value, or a place an expression reads (a local, a capture, a static
+field, and fields, constant array indices and map entries below them); forgetting under a place, by region
+(`FlowRegion`), by mentioned local and by field walks places instead of matching text. All byte-identical, the test
+programs with identical diagnostics. Keying by the object made the typer's map copies go through `ObjectMap.copy`, which
+now uses the VM's copy on HL; with it typing allocates less than before on the frozen self-compile.
+
+Left: the `$lN:name` text is still each `TypedLocal`'s text, the IR value name the output carries; step 5 is open. A
+`Map` keyed by a class is still a wrapper class (`haxe.ds.ObjectMap`) around the VM's table, where string and integer
+keys lower to the table directly: lowering class keys the same way, on HL and both Wasm backends, would remove the
+wrapper and its copy's spare table.
 
 Step 2 left two gaps, now closed, which step 3 needs before it can key by the object:
 
@@ -142,8 +157,7 @@ Step 2 left two gaps, now closed, which step 3 needs before it can key by the ob
   one. The generators make each local once; the wire codec, whose helpers name locals by text, asks a table per function
   (`localNamed`). No local is shared between two functions.
 - **Declarations carry the local.** Arguments (`TypedArgument`), catches, loop and comprehension bindings, switch-pattern
-  bindings and capture sources hold the `TypedLocal` their reads name, not text. `TypedCapture.bindingId` stays text: it
-  is `Scope`'s key, which step 4 replaces.
+  bindings and capture sources hold the `TypedLocal` their reads name, not text, as `TypedCapture.local` does since step 4.
 
 Two locals may still share text when they are distinct: each field initializer is typed with a scope of its own, so two
 initializers' `for (_ in …)` both bind `$l0:_` once spliced into the constructor. IR generation merges them by text today,
