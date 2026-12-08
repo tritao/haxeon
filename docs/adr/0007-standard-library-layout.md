@@ -107,7 +107,7 @@ rename.
 | `std.text` | `StringBuf`, regular expressions, character codes, number formatting | root, `haxe` |
 | `std.bytes` | `Bytes`, `BytesBuffer`, hex, encodings | `haxe.io` |
 | `std.io` | `Reader`, `Writer`, `IoError`, `BufferedReader`, `BufferedWriter`, the standard streams (`Stdio`) | `haxe.io`, `Sys` |
-| `std.math` | `Int64`, `Int32`, functions of `Math` that are not methods | root, `haxe` |
+| `std.math` | functions of `Math` with no receiver; the number types are built-in (section 26) | root |
 | `std.time` | `Date`, `Timer`, monotonic and CPU time | root, `haxe`, `Sys` |
 | `std.json`, `std.xml` | parsing and printing | `haxe` |
 | `std.crypto` | `Sha256`, `Base64` | `haxe.crypto` |
@@ -274,8 +274,8 @@ Decided 2026-11-30, for what programs did with `StringBuf` and `Std.parseInt`.
 - **`StringBuilder` builds text** (`append`, `appendChar`, `length`, `toString`). It is `StringBuf`'s implementation,
   moved; `StringBuf` is an abstract over it with Haxe's names, each call inlined, so the compiler's own use of it costs
   nothing more.
-- **Parsing is strict and says why.** `Numbers.parseInt(text, radix)` and `Numbers.parseFloat(text)` take the whole text
-  as the number, with no space around it, and answer `Result<_, ParseError>`: `Empty`, `Invalid(at)`, `OutOfRange`.
+- **Parsing is strict and says why.** `Int.parse(text, radix)` and `Float.parse(text)` (section 26; first written as
+  `Numbers.parseInt` and `Numbers.parseFloat`) take the whole text as the number, with no space around it, and answer `Result<_, ParseError>`: `Empty`, `Invalid(at)`, `OutOfRange`.
   Haxe's `Std.parseInt` and `Std.parseFloat`, which read a number's prefix and answer null or NaN, stay as Haxe has them.
 - **`Numbers.fixed(value, digits)`** writes a fixed count of decimals, which Haxe has no call for; interpolation keeps the
   shortest exact form for the rest.
@@ -433,7 +433,7 @@ Decided 2026-11-30, so that `std` stops calling `Math` and `Std.int`, which are 
 - **A number's operations are its methods,** in `std.builtin.IntMethods` and `FloatMethods`: `abs`, `min`, `max`,
   `clamp` and `sign` on an `Int`; on a `Float` those but `sign`, and `floor`, `ceil`, `round`, `truncate`, `sqrt`, `pow`,
   `exp`, `log`, `sin`, `cos`, `tan`, `atan2`, `isNaN` and `isFinite`. The constants (`PI`, `E`, the infinities, `NaN`)
-  are `std.math.Constants`, as a built-in type takes no statics of its own.
+  are `Float`'s own (section 26); they were first `std.math.Constants`, while a built-in type took no statics.
 - **Rounding keeps a `Float`:** `floor`, `ceil`, `round` and `truncate` answer a whole `Float`, exact for every value
   however large, and `toInt()` is the one conversion to an `Int`: toward zero, a value beyond the range giving the
   nearest bound and NaN giving 0, so every `Float` has one answer. `value.floor().toInt()` says both steps.
@@ -461,6 +461,35 @@ Decided 2026-12-01, so that `std` stops calling `Std.isOfType` and `Std.string`.
   `Std.parseInt` and `Std.parseFloat` stay there as well (section 13).
 - **`std.reflect` stays minimal.** It holds only what a program cannot write another way: reading and writing fields
   by name, for the wire formats. A `Type`-style registry of classes by name is not part of it.
+
+### 26. The number types are built-in, and own their parsing and constants
+
+Accepted 2026-12-08. Amends sections 4 (the `std.math` row), 13 and 24, which disagreed with section 7: section 7 has
+`Int.parse(s)`, section 13 put parsing in `std.text.Numbers`, and section 24 put the constants in `std.math.Constants`,
+both because a built-in type took no statics of its own. The row in section 4 predates ADR 0024, which made `Int32` be
+`Int`.
+
+- **Every number type is a built-in name, with no package:** `Int`, `Float`, `Int64`, and ADR 0024's sized scalars
+  (`Int8` to `UInt64`, `Float32`). `Int64` joins them. Haxe made it a library type for its targets without 64-bit
+  integers; every Haxeon target has them, and the typer and `std.builtin.Int64Methods` already treat it as built-in,
+  so only its name was a library's. `haxe.Int64` becomes the compatibility package's name for it (section 9), with
+  Haxe's static helpers (`make`, `ofInt`, `toInt`, `parseString`, ...) for ported code and for the compiler's own
+  stock-Haxe build.
+- **A built-in type has statics,** declared in its `std.builtin` class beside its methods and marked `@:onType`: a call
+  `Int64.parse(text)` is typed as `Int64Methods.parse(text)`, as `value.abs()` is typed as `Int64Methods.abs(value)`.
+  The compiler's table of built-in members (`BuiltinMethods`) lists them, checked against the modules as the methods
+  are.
+- **Parsing is the type's:** `Int.parse(text, radix = 10)`, `Int64.parse(text, radix = 10)` and `Float.parse(text)`
+  answer `Result<_, ParseError>` with section 13's rules. `std.text.Numbers` keeps the formatting (`fixed`), and its
+  `parseInt`, `parseInt64` and `parseFloat` go, with no aliases. Haxe's `Int64.parseString` throws `Exception` with the
+  parse error (ADR 0033 decision 4), through `Int64.parse`: one parser on every target, in place of a native on each
+  runtime.
+- **Constants are the type's:** `Float.PI`, `Float.E`, `Float.POSITIVE_INFINITY`, `Float.NEGATIVE_INFINITY`,
+  `Float.NaN`, and `MIN` and `MAX` on each integer type. `std.math.Constants` goes.
+- **`std.math` keeps only functions with no receiver** (section 7's `max(a, b)`); with none left, the package goes.
+
+Steps: built-in statics in the typer; `Int64` a built-in name and `haxe.Int64` the compatibility package's; parsing and
+constants moved, with their callers, and `std.math` deleted. Done; ADR 0033 step 4 builds on it.
 
 ## Migration
 
