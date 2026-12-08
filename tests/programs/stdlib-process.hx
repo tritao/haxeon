@@ -92,10 +92,10 @@ received $received
 	}
 	// Sys.command runs through cmd.exe too, and must hand the arguments over just as exactly.
 	var file = Sys.getCwd() + "stdlib-process-command-" + Std.random(1000000000) + ".txt";
+	defer if (sys.FileSystem.exists(file)) sys.FileSystem.deleteFile(file);
 	if (Sys.command(program, prefix.concat([ECHO_TO_FILE, file]).concat(sent)) != 0)
 		return 26;
 	var commandReceived = sys.io.File.getContent(file);
-	sys.FileSystem.deleteFile(file);
 	if (commandReceived != expected) {
 		Sys.stderr().writeString('expected $expected
 Sys.command gave $commandReceived

@@ -117,7 +117,12 @@ handling, snapshots and mutation reconciliation remain application responsibilit
 
 A rejected server handshake sends Refused and waits for peer close or its original
 bounded deadline before abrupt transport cleanup, preserving delivery of the
-accepted refusal. Handshake polling processes at most one send and one receive.
+accepted refusal. Handshake polling processes at most one send and one receive:
+each `poll()` attempts to flush any queued outgoing message before reading one
+incoming message. On the server side, the `poll()` that receives `Hello` queues
+`Welcome` (or `Refused`) rather than sending it in the same call, so the caller
+must continue polling — without waiting solely for further incoming data — until
+the queued reply is sent and `isFinished()` becomes true.
 
 A server accepting peers on its own transports runs the handshake itself:
 `RpcHandshake.server(transport, time, options, ?authorize)` answers a client's

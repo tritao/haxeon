@@ -12,6 +12,9 @@ import nativekit.ffi.NativeKitTypes.TextInputType;
 
 /** Synchronizes Haxe editor state with NativeKit's custom-surface IME API. */
 class TextInputBridge implements Disposable {
+	static final emptyWindow = new TextInputWindow("", 0, 0);
+	static final emptyRects:Array<TextRangeRect> = [];
+
 	/** Application layout to window logical coordinates for IME geometry. */
 	public var coordinateScale:Float = 1.0;
 	var surface:Null<Surface>;
@@ -113,52 +116,65 @@ class TextInputBridge implements Disposable {
 	/**
 		Publishes the caret of a focused text control that is not a `TextField` (a terminal, a canvas): `cursor`, in the
 		UI's layout coordinates like a `TextField`'s caret, is where the platform places the input method's candidate
-		window, and `inputType` is the keyboard it asks for. The input method sees an empty document, so it composes new
-		text rather than editing the control's. Only the control that activated the bridge (`activate(owner)`) publishes;
-		for any other owner this does nothing. An unchanged caret is not published again.
+		window, `inputType` is the keyboard it asks for, and `flags` are optional platform text-input flags. The input
+		method sees an empty document, so it composes new text rather than editing the control's. Only the control that
+		activated the bridge (`activate(owner)`) publishes; for any other owner this does nothing. An unchanged caret is
+		not published again.
 	**/
-	public function publishCaret(owner:WidgetId, cursor:Rect, inputType:TextInputType = TextInputType.Text):Void {
+	public function publishCaret(owner:WidgetId, cursor:Rect, inputType:TextInputType = TextInputType.Text,
+			?flags:TextInputFlags):Void {
 		ensureLive();
 		if (!isOwner(owner))
 			return;
-		update(new TextInputWindow("", 0, 0), 0, 0, 0, -1, -1, cast inputType, TextInputFlags.empty(), cursor, [], []);
+		update(emptyWindow, 0, 0, 0, -1, -1, inputType, flags == null ? TextInputFlags.empty() : flags, cursor,
+			emptyRects, emptyRects);
 	}
 
 	/** Publishes the active document, selection, composition and screen caret. */
 	internal function update(window:TextInputWindow, documentLength:Int, selectionStart:Int,
 			selectionEnd:Int, compositionStart:Int, compositionEnd:Int,
-			inputType:Int, flags:TextInputFlags, cursor:Rect,
+			inputType:TextInputType, flags:TextInputFlags, cursor:Rect,
 			selectionRects:Array<TextRangeRect>, compositionRects:Array<TextRangeRect>, action:Int = 0):Void {
 		ensureLive();
 		if (surface == null || surface.isDisposed() || !requestedActive || cursor == null
 			|| (platformChecked && !platformSupported))
 			return;
+		var cursorX = cursor.x;
+		var cursorY = cursor.y;
+		var cursorWidth = cursor.width;
+		var cursorHeight = cursor.height;
 		if (coordinateScale != 1.0) {
-			cursor = new Rect(cursor.x * coordinateScale, cursor.y * coordinateScale,
-				cursor.width * coordinateScale, cursor.height * coordinateScale);
+			cursorX *= coordinateScale;
+			cursorY *= coordinateScale;
+			cursorWidth *= coordinateScale;
+			cursorHeight *= coordinateScale;
 			selectionRects = scaleRects(selectionRects);
 			compositionRects = scaleRects(compositionRects);
 		}
+		if (!Math.isFinite(cursorX) || !Math.isFinite(cursorY) || !Math.isFinite(cursorWidth)
+			|| !Math.isFinite(cursorHeight))
+			return;
 		var windowStart:Int = window.start;
+		var inputTypeRaw:Int = cast inputType;
 		var stateChanged = publishedText != window.text || publishedState.length == 0 || publishedState[0]
 			!= windowStart || publishedState[1] != documentLength || publishedState[2] != selectionStart
 			|| publishedState[3] != selectionEnd || publishedState[4] != compositionStart
-			|| publishedState[5] != compositionEnd || publishedState[6] != inputType
-			|| publishedState[7] != flags.rawValue || publishedState[8] != cursor.x || publishedState[9] != cursor.y
-			|| publishedState[10] != cursor.width || publishedState[11] != cursor.height
+			|| publishedState[5] != compositionEnd || publishedState[6] != inputTypeRaw
+			|| publishedState[7] != flags.rawValue || publishedState[8] != cursorX || publishedState[9] != cursorY
+			|| publishedState[10] != cursorWidth || publishedState[11] != cursorHeight
 			|| publishedState[12] != action;
 		if (stateChanged) {
 			var state = new TextInputState(window.text, documentLength, selectionStart, selectionEnd);
 			state.textStart = window.start;
 			state.compositionStart = compositionStart;
 			state.compositionEnd = compositionEnd;
-			state.inputType = cast inputType;
+			state.inputType = inputType;
 			state.flags = flags;
 			state.action = cast action;
-			state.cursorX = cursor.x;
-			state.cursorY = cursor.y;
-			state.cursorWidth = cursor.width;
-			state.cursorHeight = cursor.height;
+			state.cursorX = cursorX;
+			state.cursorY = cursorY;
+			state.cursorWidth = cursorWidth;
+			state.cursorHeight = cursorHeight;
 			var result = TextInput.updateResult(surface, state);
 			if (!checkPlatformResult(result, "text-input update")) return;
 			publishedText = window.text;
@@ -168,12 +184,12 @@ class TextInputBridge implements Disposable {
 			publishedState[3] = selectionEnd;
 			publishedState[4] = compositionStart;
 			publishedState[5] = compositionEnd;
-			publishedState[6] = inputType;
+			publishedState[6] = inputTypeRaw;
 			publishedState[7] = flags.rawValue;
-			publishedState[8] = cursor.x;
-			publishedState[9] = cursor.y;
-			publishedState[10] = cursor.width;
-			publishedState[11] = cursor.height;
+			publishedState[8] = cursorX;
+			publishedState[9] = cursorY;
+			publishedState[10] = cursorWidth;
+			publishedState[11] = cursorHeight;
 			publishedState[12] = action;
 		}
 		if (!stateChanged && publishedGeometry && matchesRects(selectionRects, publishedSelection)
@@ -189,7 +205,11 @@ class TextInputBridge implements Disposable {
 	}
 
 	function scaleRects(rects:Array<TextRangeRect>):Array<TextRangeRect> {
-		return rects == null ? [] : [for (rect in rects) new TextRangeRect(rect.start, rect.end,
+		if (rects == null)
+			return emptyRects;
+		if (rects.length == 0)
+			return rects;
+		return [for (rect in rects) new TextRangeRect(rect.start, rect.end,
 			rect.x * coordinateScale, rect.y * coordinateScale,
 			rect.width * coordinateScale, rect.height * coordinateScale, rect.visualLeftIsStart)];
 	}

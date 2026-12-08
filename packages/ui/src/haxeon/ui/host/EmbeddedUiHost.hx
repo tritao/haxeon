@@ -5,6 +5,7 @@ import haxeon.platform.SurfaceFrame;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.event.EventSubscription;
 import haxeon.ui.FontCollection;
+import haxeon.ui.host.UiHostError.UiHostStage;
 import nativekit.ffi.NativeKitTypes;
 
 /**
@@ -23,6 +24,8 @@ class EmbeddedUiHost implements Disposable {
 	final runtime:UiHostRuntime;
 	final surfaceEvents:EventSubscription;
 	final ownsEvents:Bool;
+	var caretAt:Float = -1.0;
+	var disposed:Bool = false;
 
 	/**
 	 * Makes the application with `create` on `surface`, `width` by `height` logical pixels of `scale` framebuffer pixels
@@ -35,15 +38,16 @@ class EmbeddedUiHost implements Disposable {
 	 */
 	public static function attach(create:UiHostContext->UiApplication, surface:SurfaceHandle, ?events:EventPump,
 			fonts:FontCollection, width:Int, height:Int, scale:Float = 1.0, touchPrimary:Bool = false,
-			?requestFrame:Void->Void, ?close:Void->Void):EmbeddedUiHost {
-		if (create == null || !surface.isValid() || fonts == null || width <= 0 || height <= 0 || !scale.isFinite()
+			@:escaping ?requestFrame:Void->Void, @:escaping ?close:Void->Void):EmbeddedUiHost {
+		if (create == null || !surface.isValid() || fonts == null || fonts.isDisposed()
+			|| (events != null && events.isDisposed()) || width <= 0 || height <= 0 || !scale.isFinite()
 			|| scale <= 0.0)
 			throw BindingError.invalidArgument("EmbeddedUiHost.attach",
-				"A factory, a valid surface, fonts, a positive size and a positive scale are required");
+				"A factory, a valid surface, live fonts and event pump, a positive size and a positive scale are required");
 		var ownsEvents = events == null;
-		var pump = events ?? new EventPump();
+		var pump = events ?? EventPump.forExternalRuntime();
 		var started = false;
-		defer if (!started && ownsEvents) pump.runtimeShutdown();
+		defer if (!started && ownsEvents && !pump.isDisposed()) pump.shutdownExternal();
 		var runtime:Null<UiHostRuntime> = null;
 		var context = new UiHostContext(fonts, pump, close ?? () -> if (runtime != null) runtime.stop(),
 			requestFrame ?? () -> {});
@@ -56,11 +60,17 @@ class EmbeddedUiHost implements Disposable {
 		var source = new Handle(surface.rawValue);
 		var host = new EmbeddedUiHost(context, pump, ownsEvents, made, pump.listenSource(source, event -> {
 			switch event {
-				case SurfaceReady(_): made.setSurfaceReady(true);
-				case SurfaceLost(_): made.setSurfaceReady(false);
+				case SurfaceReady(_):
+					made.setSurfaceReady(true);
+					context.requestFrame();
+				case SurfaceLost(_):
+					made.setSurfaceReady(false);
 				case SurfaceResize(_, logicalWidth, logicalHeight, framebufferWidth, framebufferHeight):
-					if (logicalWidth > 0) made.setScale(framebufferWidth / logicalWidth);
-					made.resize(logicalWidth, logicalHeight, framebufferWidth, framebufferHeight);
+					if (logicalWidth > 0 && logicalHeight > 0 && framebufferWidth > 0 && framebufferHeight > 0) {
+						made.setScale(framebufferWidth / logicalWidth);
+						made.resize(logicalWidth, logicalHeight, framebufferWidth, framebufferHeight);
+						context.requestFrame();
+					}
 				case _:
 			}
 			return false;
@@ -92,6 +102,7 @@ class EmbeddedUiHost implements Disposable {
 	 * pixel framebuffer, `scale` pixels per logical pixel. The host also follows the surface's own resize events.
 	 */
 	public function resize(width:Float, height:Float, framebufferWidth:Int, framebufferHeight:Int, scale:Float):Void {
+		if (disposed) return;
 		if (!width.isFinite() || !height.isFinite() || width <= 0.0 || height <= 0.0 || framebufferWidth <= 0
 			|| framebufferHeight <= 0 || !scale.isFinite() || scale <= 0.0)
 			throw BindingError.invalidArgument("EmbeddedUiHost.resize", "A positive size and scale are required");
@@ -103,7 +114,10 @@ class EmbeddedUiHost implements Disposable {
 	 * Whether the surface can be drawn to, for an embedder that learns it before the surface's ready or lost event
 	 * arrives. Frames are skipped while it cannot.
 	 */
-	public function setSurfaceAvailable(available:Bool):Void runtime.setSurfaceReady(available);
+	public function setSurfaceAvailable(available:Bool):Void {
+		if (disposed) return;
+		runtime.setSurfaceReady(available);
+	}
 
 	/** Whether the surface can be drawn to now, as its events or `setSurfaceAvailable` last said. */
 	public function surfaceAvailable():Bool return runtime.surfaceReady;
@@ -112,11 +126,48 @@ class EmbeddedUiHost implements Disposable {
 	 * The insets in logical pixels that system bars, a display cutout and the software keyboard cover, from each edge;
 	 * `bottom` includes `keyboard`. The application lays out inside them (`UiHostContext.safeLeft` and the others).
 	 */
-	public function setSafeArea(left:Float, top:Float, right:Float, bottom:Float, keyboard:Float):Void
+	public function setSafeArea(left:Float, top:Float, right:Float, bottom:Float, keyboard:Float):Void {
+		if (disposed) return;
 		context.setSafeArea(left, top, right, bottom, keyboard);
+	}
 
 	/** Offers the system's Back request to the application: true when it consumed it, false when the embedder handles it. */
-	public function back():Bool return context.handleBack();
+	public function back():Bool {
+		if (disposed) return false;
+		return context.handleBack();
+	}
+
+	/**
+	 * Seconds until the embedder next needs to wake for an animation, caret blink, or `UiHostContext.onPoll` deadline,
+	 * relative to `now` (on the same monotonic clock as `frame`). Returns `0.0` when a frame is needed immediately and
+	 * `Math.POSITIVE_INFINITY` when only an external event needs to wake it.
+	 */
+	public function nextWakeSeconds(now:Float):Float {
+		if (disposed || !runtime.isActive())
+			return Math.POSITIVE_INFINITY;
+		var wake = Math.POSITIVE_INFINITY;
+		var application = runtime.app();
+		if (application != null) {
+			var appContext = application.context();
+			var pendingCaret = appContext.textInput.takeCaretFrameAt();
+			if (pendingCaret >= 0.0)
+				caretAt = pendingCaret;
+			if (appContext.needsAnimationFrame)
+				return 0.0;
+			var animationWait = appContext.animationWaitSeconds();
+			if (animationWait >= 0.0)
+				wake = wake.min(animationWait);
+		}
+		if (caretAt >= 0.0) {
+			var caretWait = now.isFinite() ? (caretAt - now).max(0.0) : 0.0;
+			wake = wake.min(caretWait);
+		}
+		if (context.onPoll != null) {
+			var interval = context.pollIntervalSeconds;
+			wake = wake.min(interval > 0.0 ? interval : 1.0 / 60.0);
+		}
+		return wake;
+	}
 
 	/**
 	 * Runs the application's background work (`UiHostContext.onPoll`), then renders a frame at `timeSeconds` if the
@@ -126,10 +177,23 @@ class EmbeddedUiHost implements Disposable {
 	 */
 	public function frame(timeSeconds:Float, ?acquired:SurfaceFrame):Bool {
 		rethrow();
+		if (disposed) return false;
 		var poll = context.onPoll;
-		if (poll != null && runtime.isActive()) poll();
+		if (poll != null && runtime.isActive()) {
+			try {
+				poll();
+			} catch (error:Exception) {
+				runtime.fail(UiHostStage.Frame, error);
+				rethrow();
+			}
+		}
+		if (disposed) return false;
 		var rendered = runtime.render(timeSeconds, false, acquired);
 		rethrow();
+		if (rendered) {
+			var application = runtime.app();
+			caretAt = application == null ? -1.0 : application.context().textInput.takeCaretFrameAt();
+		}
 		return rendered;
 	}
 
@@ -138,12 +202,25 @@ class EmbeddedUiHost implements Disposable {
 
 	/**
 	 * Disposes the application and its renderer, stops following the surface, and shuts down the pump the host made; the
-	 * surface, fonts and a pump the embedder gave stay.
+	 * surface, fonts and a pump the embedder gave stay. If called reentrantly during a host callback, pump shutdown is
+	 * deferred until the runtime finishes disposing.
 	 */
 	public function dispose():Void {
-		defer if (ownsEvents && !events.isDisposed()) events.runtimeShutdown();
-		defer runtime.dispose();
+		if (disposed) return;
+		disposed = true;
+		caretAt = -1.0;
 		surfaceEvents.dispose();
+		if (ownsEvents && !events.isDisposed()) {
+			if (runtime.isCallbackActive()) {
+				runtime.onDisposed = () -> {
+					if (!events.isDisposed()) events.shutdownExternal();
+				};
+				runtime.dispose();
+				return;
+			}
+			defer if (!events.isDisposed()) events.shutdownExternal();
+		}
+		runtime.dispose();
 	}
 
 	function rethrow():Void {

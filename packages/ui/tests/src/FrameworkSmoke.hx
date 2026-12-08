@@ -5154,6 +5154,14 @@ class FrameworkSmoke {
 		if (bridge.publishedText != "" || bridge.publishedState[1] != 0 || bridge.publishedState[8] != 10
 			|| bridge.publishedState[9] != 20 || bridge.publishedState[11] != 16)
 			throw "The owner's caret was not published as an empty document";
+		// Non-finite cursor coordinates are ignored so NaN never causes repeated native updates.
+		bridge.publishCaret(owner, new Rect(Math.NaN, 20, 1, 16));
+		if (bridge.publishedState[8] != 10)
+			throw "A NaN caret overwrote the published caret";
+		bridge.publishCaret(owner, new Rect(10, 20, 1, 16), nativekit.ffi.NativeKitTypes.TextInputType.Text,
+			nativekit.ffi.NativeKitTypes.TextInputFlags.Multiline);
+		if (bridge.publishedState[7] != nativekit.ffi.NativeKitTypes.TextInputFlags.Multiline.rawValue)
+			throw "publishCaret did not forward optional TextInputFlags";
 		bridge.deactivate(owner);
 		if (bridge.publishedText != null) throw "Deactivating the text input kept the published caret";
 	}

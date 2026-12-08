@@ -10,36 +10,37 @@ import haxeon.ui.animation.Animation;
 class AnimationScheduler {
 	final active:Array<AnimationHandle>;
 	internal var onFrameRequested:Null<Void->Void>;
-	/**
-	 * Set by a host while it renders a frame after which it reads `waitSeconds` again (the desktop UiHost): an animation
-	 * that starts by waiting, tracked during that frame, then needs no frame of its own to be scheduled.
-	 */
-	internal var hostReadsWaitAfterFrame = false;
-
-	/** Whether `track` skipped a frame request while `hostReadsWaitAfterFrame` was set; the host clears it. */
-	internal var skippedFrameRequest = false;
-
-	/**
-	 * Set by a host (`UiHostRuntime`) while advancing a frame whose delta covers wall time since the previous frame.
-	 * Animations tracked after that previous frame ended receive 0 on this frame so idle time before registration is
-	 * not subtracted from their delay or progress; direct `advance(dt)` callers leave this false.
-	 */
-	internal var deferFreshAnimations = false;
+	var hostReadsWaitAfterFrame = false;
+	var skippedFrameRequest = false;
+	var deferFreshAnimations = false;
 
 	internal function new() {
 		active = [];
 		onFrameRequested = null;
 	}
 
-	/** Registers an animation and returns a stable handle for its lifetime. */
+	/**
+	 * Registers an animation and returns a stable handle for its lifetime. Re-tracking an already active animation
+	 * preserves its existing handle, marks it fresh so prior idle wall time is not subtracted on the next host frame,
+	 * and schedules a frame (or defers it to the host's wait scope).
+	 */
 	public function track(animation:Animation):AnimationHandle {
 		if (animation == null)
 			throw "Cannot track a null animation";
+		var existing:Null<AnimationHandle> = null;
 		for (handle in active)
-			if (handle.matches(animation))
-				return handle;
-		var handle = new AnimationHandle(this, animation);
-		active.push(handle);
+			if (handle.matches(animation)) {
+				existing = handle;
+				break;
+			}
+		var handle:AnimationHandle;
+		if (existing != null) {
+			existing.fresh = true;
+			handle = existing;
+		} else {
+			handle = new AnimationHandle(this, animation);
+			active.push(handle);
+		}
 		if (!hostReadsWaitAfterFrame || !(animation is DelayedAnimation) || (cast animation : DelayedAnimation).delaySeconds() <= 0.0)
 			requestFrame();
 		else
@@ -124,10 +125,39 @@ class AnimationScheduler {
 	}
 
 	/**
-	 * Seconds until the earliest deadline among animations already active before this frame, or -1 when none were
-	 * active or one of them needed continuous frames.
+	 * Begins a host frame whose delta covers wall time since the previous frame. Returns the earliest wait among
+	 * animations already settled before this frame (or -1), while deferring newly tracked or re-tracked animations to
+	 * receive 0 on this frame so prior idle time is not subtracted from them. Pair with `endHostFrame`.
 	 */
-	internal function settledWaitSeconds():Float {
+	internal function beginHostFrame():Float {
+		deferFreshAnimations = true;
+		return settledWaitSeconds();
+	}
+
+	/** Ends a host frame started by `beginHostFrame`, marking every active animation settled as of this frame. */
+	internal function endHostFrame():Void {
+		deferFreshAnimations = false;
+		settleFresh();
+	}
+
+	/**
+	 * Marks a render scope after which the host reads `waitSeconds()` to schedule its next wake: a delayed animation
+	 * tracked during this scope skips its immediate frame request, reported by `endHostWaitScope`.
+	 */
+	internal function beginHostWaitScope():Void {
+		hostReadsWaitAfterFrame = true;
+		skippedFrameRequest = false;
+	}
+
+	/** Ends a scope started by `beginHostWaitScope`, returning whether any delayed animation skipped a frame request. */
+	internal function endHostWaitScope():Bool {
+		var skipped = skippedFrameRequest;
+		hostReadsWaitAfterFrame = false;
+		skippedFrameRequest = false;
+		return skipped;
+	}
+
+	function settledWaitSeconds():Float {
 		var earliest = -1.0;
 		for (handle in active) {
 			if (handle.fresh)
@@ -141,8 +171,7 @@ class AnimationScheduler {
 		return earliest;
 	}
 
-	/** Marks every active animation as alive as of the current host frame timestamp. */
-	internal function settleFresh():Void {
+	function settleFresh():Void {
 		for (handle in active)
 			handle.fresh = false;
 	}

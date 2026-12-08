@@ -349,7 +349,6 @@ class TooltipHoverDelay implements DelayedAnimation implements Disposable {
 		pending = true;
 		remaining = durationSeconds;
 		changed(false);
-		scheduler.remove(this);
 		scheduler.track(this);
 	}
 
@@ -421,7 +420,6 @@ class TooltipHoverGroup implements Animation implements Disposable {
 			show(key);
 		} else {
 			remaining = delaySeconds;
-			scheduler.remove(wait);
 			scheduler.track(wait);
 		}
 	}
@@ -435,7 +433,6 @@ class TooltipHoverGroup implements Animation implements Disposable {
 			scheduler.remove(wait);
 		} else {
 			remaining = 0.4;
-			scheduler.remove(wait);
 			scheduler.track(wait);
 		}
 	}

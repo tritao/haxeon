@@ -24,9 +24,15 @@ class Credentials {
 	/**
 	 * The secret for `service` and `account`, or null when there is none. The bytes are the caller's; clear them with
 	 * `fill` when the secret is no longer needed.
+	 *
+	 * When `allowPrompt` is `false`, the OS never shows the user a prompt: an item it would ask for (on macOS, a
+	 * keychain item whose access list does not name this program, or a locked keychain) is a `PermissionDenied` error
+	 * instead, and Linux returns `Unsupported` because its Secret Service cannot be told not to ask.
 	 */
-	public static function get(service:String, account:String):Result<Null<Bytes>, NativeKitError> {
-		var loaded = NativeKitCredentials.nk_credentials_get(service, account);
+	public static function get(service:String, account:String, allowPrompt:Bool = true):Result<Null<Bytes>, NativeKitError> {
+		var loaded = allowPrompt
+			? NativeKitCredentials.nk_credentials_get(service, account)
+			: NativeKitCredentials.nk_credentials_get_without_ui(service, account);
 		if (loaded.status == NativeResult.ErrorNotFound)
 			return Ok(null);
 		return NativeKitStatus.made(loaded.status, "credentials.get", NativeKitCredentials.nk_credentials_last_error(),
@@ -34,18 +40,10 @@ class Credentials {
 	}
 
 	/**
-	 * `get`, but the OS never shows the user a prompt: an item it would ask for (on macOS, a keychain item whose access
-	 * list does not name this program, or a locked keychain) is a `PermissionDenied` error instead. Unsupported (an
-	 * error) on Linux, whose Secret Service cannot be told not to ask.
+	 * `get(service, account, false)`: reads without showing the user an OS prompt.
 	 */
-	public static function getWithoutAsking(service:String, account:String):Result<Null<Bytes>, NativeKitError> {
-		var loaded = NativeKitCredentials.nk_credentials_get_without_ui(service, account);
-		if (loaded.status == NativeResult.ErrorNotFound)
-			return Ok(null);
-		return NativeKitStatus.made(loaded.status, "credentials.getWithoutAsking",
-			NativeKitCredentials.nk_credentials_last_error(),
-			() -> (loaded.secret:Null<Bytes>));
-	}
+	public static inline function getWithoutAsking(service:String, account:String):Result<Null<Bytes>, NativeKitError>
+		return get(service, account, false);
 
 	/** Deletes the secret for `service` and `account`; `NotFound` when there is none. */
 	public static function delete(service:String, account:String):Result<Void, NativeKitError>

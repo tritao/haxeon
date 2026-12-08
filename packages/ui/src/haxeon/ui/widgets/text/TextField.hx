@@ -1017,7 +1017,7 @@ class TextField implements View {
 			window.selectionEnd,
 			editor.compositionStart,
 			editor.compositionEnd,
-			0,
+			nativekit.ffi.NativeKitTypes.TextInputType.Text,
 			multiline
 			? nativekit.ffi.NativeKitTypes.TextInputFlags.Multiline
 			: nativekit.ffi.NativeKitTypes.TextInputFlags.empty(),

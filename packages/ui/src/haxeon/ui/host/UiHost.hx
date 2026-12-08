@@ -228,13 +228,9 @@ internal class HostedUiApp implements App {
 			// The frame reads the animations' wait below, so one that starts by waiting needs no frame request.
 			var app = ui.app();
 			var animations = app == null ? null : app.context().animations;
-			if (animations != null) {
-				animations.hostReadsWaitAfterFrame = true;
-				animations.skippedFrameRequest = false;
-			}
-			defer if (animations != null) animations.hostReadsWaitAfterFrame = false;
+			if (animations != null) animations.beginHostWaitScope();
+			defer if (animations != null) skippedFrameRequest = animations.endHostWaitScope();
 			rendered = ui.render(tick.timeSeconds, false, acquired);
-			skippedFrameRequest = animations != null && animations.skippedFrameRequest;
 		}
 		recorder.submitted(rendered);
 		recorder.endRender();

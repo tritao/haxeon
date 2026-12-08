@@ -38,7 +38,7 @@ class RpcHandshake {
 
 	private function new(transport:MessageTransport, time:TimeSource, options:RpcPeerOptions, initiator:Bool,
 			offered:Array<String>,
-			authorize:Null<(String, Array<String>) -> Result<Void, RpcError>>) {
+			@:escaping authorize:Null<(String, Array<String>) -> Result<Void, RpcError>>) {
 		this.transport = transport;
 		this.time = time;
 		this.options = options;
@@ -66,7 +66,7 @@ class RpcHandshake {
 	 * capabilities, and refuses with an error (usually `AuthorizationFailed(reason)`). Transport authentication must be
 	 * completed by the adapter before this handshake is constructed. */
 	public static function server(transport:MessageTransport, time:TimeSource, options:RpcPeerOptions,
-			?authorize:(String, Array<String>) -> Result<Void, RpcError>):RpcHandshake {
+			@:escaping ?authorize:(String, Array<String>) -> Result<Void, RpcError>):RpcHandshake {
 		return new RpcHandshake(transport, time, options, false, options.offered(), authorize);
 	}
 
