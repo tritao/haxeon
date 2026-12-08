@@ -623,6 +623,36 @@ fingerprint maps' classification then reads the moved facts. A collision at 128 
 fingerprints rest on the same width), and `--check-reuse` still rebuilds every reused result. The live cost is the digest of
 the edited module's declarations, which the comparison walked anyway.
 
+**F2 as landed.** Each fact's print is a 128-bit digest (`WideDigest`, MurmurHash3's x86 128-bit mixing) of its
+canonical form, made by `CanonicalDigest`, which is generated from the comparison it replaces; the comparison is deleted.
+The facts keep each module's prints (`ModulePrints`), not `ModuleState`, since prints move forward with the facts. A
+file's text is a print too, for the snapshot fact. The facts and the prints are a persisted kind; unit records are not
+(F3). A self-compile restarted from its store moves no fact (36,275 cold), which `test-store-restart.sh` requires. The
+fingerprint maps are not re-based yet: they decide only live reuse of the last build's semantic program and graph,
+which a restarted process does not have, so they move to after F3 as a cleanup of the live path.
+
+**F1 with F3's codecs.** The typed writer (`count`, `flag`, `scalar`, one method per identity) is made for the codecs F3
+adds, which are the first that write frontend values; the existing codecs convert as they are touched.
+
+**What F3 must store, measured.** A probe that kept every released function's header but replaced its argument and
+result types fails the edit replay under `--check-reuse`: the program's type uses (`ProgramTypeUses`) are made again from
+kept functions' types. A loaded unit therefore needs its header's types, and F3 starts with a codec for `CompilerType`
+by structure: a declaration by its name (`DeclarationId` is an interned name), an anonymous type through a per-segment
+table (a typedef's fields can name the typedef), a bound monomorph as what it is bound to, and an unbound one an error.
+F3's slices: (a) the type codec, round-tripped over every typed function of the self-compile; (b) `ModuleUnits` in
+memory, replacing the per-module maps; (c) the unit records and `ModuleUnits` persisted, a restart restoring them; (d)
+`build-result`.
+
+**Open for review: what a restart types against.** The warm typing path reads more than units. `retainedFromPrevious`
+returns nothing without the last build's `TypedProgram` (`SessionState.lastTypedProgram`), and hands the typer that
+program's class and enum entries: the generated ones (specialized owners and enums) are retained from it, not typed again.
+It also needs the previous `SemanticProgram`. "A body edit takes the existing declaration-edit path" therefore holds only
+once the typer can run with no previous typed program, which it cannot today. Two ways: store the typed class and enum
+entries a build keeps (a codec over `TypedClass` and `TypedEnum` with the type codec), or make the warm path take what it
+retains from per-unit products alone (a specialized owner as the unit `ownerSpecializations` already keeps), so that a
+restart and a live build differ only in where the products come from. The second removes `lastTypedProgram` from the warm
+path and is the cleaner end state; it is a change to the typer's retention, decided before F3 (c) is built.
+
 #### Slices
 
 | # | Slice | Exit |
