@@ -4,6 +4,7 @@ import compiler.backend.wasm.WasmFunctionBuilder;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModuleSupport;
+import compiler.backend.wasm.WasmRuntimeFailure;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.core.InternalError;
@@ -51,7 +52,7 @@ class WasmLinearLaneStorage {
 	static function requireArray(index:Int, type:WasmFunctionType, failure:WasmLinearFailure):Array<WasmInstruction> {
 		var b = new WasmFunctionBuilder("require-lane", type);
 		b.emitAll([LocalGet(index), I32Eqz, If(null)]);
-		failure.emit(b);
+		failure.emit(b, NullAccess);
 		b.emitAll([
 			End,
 			LocalGet(index),
@@ -61,7 +62,7 @@ class WasmLinearLaneStorage {
 			I32Eqz,
 			If(null)
 		]);
-		failure.emit(b);
+		failure.emit(b, NotValueArray);
 		b.emit(End);
 		return b.body;
 	}
@@ -90,7 +91,13 @@ class WasmLinearLaneStorage {
 					WasmLayout.VALUE_ARRAY_VALIDITY_OFFSET
 				])
 					b.emitAll([LocalGet(0), I32Load(offset), LocalGet(1), I32Load(offset), I32Eq, I32And]);
-			case "fail": failure.emit(b);
+			case "fail":
+				for (code in 0...WasmRuntimeFailure.LANE_FAILURES.length) {
+					b.emitAll([LocalGet(0), I32Const(code), I32Eq, If(null)]);
+					failure.emit(b, WasmRuntimeFailure.LANE_FAILURES[code]);
+					b.emit(End);
+				}
+				failure.emit(b, InvalidLaneFailure);
 			case "clear-scalars", "clear-references", "copy-scalars", "copy-references":
 				var scalar = StringTools.endsWith(operation, "scalars"),
 					copy = StringTools.startsWith(operation, "copy"),

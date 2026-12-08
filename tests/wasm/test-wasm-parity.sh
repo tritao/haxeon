@@ -33,6 +33,7 @@ inline_cases=(
 	q3-nullary-enum-string
 	q3-dynamic-array-boundaries
 	array-read-out-of-range
+	runtime-failure-messages
 	q3-dynamic-equality-fallbacks
 	generic-map-read-view
 	map-null-string-keys

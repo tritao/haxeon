@@ -6,19 +6,19 @@ import compiler.ir.passes.values.IrValueLaneRuntime;
 import compiler.backend.wasm.WasmFunctionBuilder;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmModule.WasmFunction;
-import compiler.backend.wasm.WasmModuleSupport;
+import compiler.backend.wasm.WasmRuntimeFailure;
+import compiler.backend.wasm.gc.WasmGcValueArrays.WasmGcFailure;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 
 /** GC storage operations underneath the shared structural lane policy. */
 class WasmGcLaneStorage {
 	public static function register(module:WasmModule, functions:Map<String, Int>, plan:WasmGcTypePlan,
-			program:IrProgram):Void {
+			program:IrProgram, fail:WasmGcFailure):Void {
 		var primitives =
 			[for (n in program.natives) if (StringTools.startsWith(n.name, IrValueLaneRuntime.PRIMITIVE)) n];
 		if (primitives.length == 0) return;
-		var throws = WasmModuleSupport.hasExceptions(program),
-			read = WasmGcScalarRange.byteHelpers(module, plan, false),
+		var read = WasmGcScalarRange.byteHelpers(module, plan, false),
 			write = WasmGcScalarRange.byteHelpers(module, plan, true),
 			alloc:IrNative = {
 				name: "$lane-storage-internal:allocate",
@@ -27,12 +27,12 @@ class WasmGcLaneStorage {
 				arguments: [I32, TypeRef, I32, I32, I32, Bool],
 				result: Array(Dyn)
 			},
-			allocator = module.addFunction(WasmGcValueArrays.allocate(plan, alloc, throws));
+			allocator = module.addFunction(WasmGcValueArrays.allocate(plan, alloc, fail));
 		for (native in primitives) {
 			var operation = native.name.substr(IrValueLaneRuntime.PRIMITIVE.length), fn = switch operation {
-				case "replace-capacity": WasmGcValueArrays.replaceCapacity(plan, native, throws);
+				case "replace-capacity": WasmGcValueArrays.replaceCapacity(plan, native, fail);
 				case "new-like": WasmGcValueArrays.newLike(plan, allocator, native.name);
-				default: build(plan, native, operation, throws, read, write);
+				default: build(plan, native, operation, fail, read, write);
 			};
 			var prefix:Array<WasmInstruction> = [];
 			for (i in 0...native.arguments.length) switch native.arguments[i] {
@@ -43,7 +43,7 @@ class WasmGcLaneStorage {
 							heap: Type(plan.valueArrayWrapperTypeIndex)
 						}), I32Eqz, If(null)
 					])
-						.concat(WasmGcValueArrays.failure(throws)).concat([End]);
+						.concat(fail(NotValueArray)).concat([End]);
 				default:
 			}
 			for (i in 0...prefix.length) fn.body.insert(i, prefix[i]);
@@ -67,7 +67,7 @@ class WasmGcLaneStorage {
 	}
 
 
-	static function build(plan:WasmGcTypePlan, native:IrNative, operation:String, throws:Bool, read:Array<Int>,
+	static function build(plan:WasmGcTypePlan, native:IrNative, operation:String, fail:WasmGcFailure, read:Array<Int>,
 			write:Array<Int>):WasmFunction {
 		var b = new WasmFunctionBuilder(native.name, plan.wasmFunctionType(native.arguments, native.result));
 		switch operation {
@@ -76,7 +76,12 @@ class WasmGcLaneStorage {
 					? WasmGcTypePlan.VALUE_ARRAY_CAPACITY_FIELD : WasmGcTypePlan.VALUE_ARRAY_VALIDITY_FIELD);
 			case "publish-length": setField(b, plan, WasmGcTypePlan.arrayLengthFieldIndex(), 1);
 				b.emitAll(WasmGcValueArrays.syncForwardLength(plan));
-			case "fail": b.emitAll(WasmGcValueArrays.failure(throws));
+			case "fail":
+				for (code in 0...WasmRuntimeFailure.LANE_FAILURES.length)
+					b.emitAll([LocalGet(0), I32Const(code), I32Eq,
+						If(null)].concat(fail(WasmRuntimeFailure.LANE_FAILURES[code]))
+						.concat([End]));
+				b.emitAll(fail(InvalidLaneFailure));
 			case "compatible":
 				b.emit(I32Const(1));
 				for (index in [

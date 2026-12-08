@@ -622,17 +622,17 @@ class WasmFunctionLower {
 		body.push(Return);
 	}
 
-	function trapOrThrow(extraIfs:Int = 0):Array<WasmInstruction> {
-		var tag = context.exceptionTag;
-		if (tag != null) return context.representation.values.zeroValue(Dyn).concat([Throw(tag)]);
+	/** Fails a runtime check with `failure`: throws its message, or traps in a module without exceptions. */
+	function trapOrThrow(failure:WasmRuntimeFailure, extraIfs:Int = 0):Array<WasmInstruction> {
+		var tag = context.exceptionTag, message = context.representation.values.failureMessage(failure);
+		if (tag != null) return message.concat([Throw(tag)]);
 		if (!context.runtimeNeutral || context.exceptionState == null) return [Unreachable];
-		return [
-			I32Const(0),
+		return message.concat([
 			GlobalSet(requiredPendingExceptionValue()),
 			I32Const(1),
 			GlobalSet(requiredPendingExceptionFlag()),
 			Br(context.exceptionDepth + extraIfs)
-		];
+		]);
 	}
 
 	/**
@@ -676,7 +676,7 @@ class WasmFunctionLower {
 			LocalGet(requiredLocal(values, value.id)),
 			context.representation.model.nullTest(value.type),
 			If(null)
-		].concat(trapOrThrow(1)).concat([End]);
+		].concat(trapOrThrow(NullAccess, 1)).concat([End]);
 
 	/** A Haxe throw: the module's exception tag when it has exceptions, otherwise a trap. */
 	function emitThrow(body:Array<WasmInstruction>, valueLocal:Int):Void {
@@ -927,7 +927,7 @@ class WasmFunctionLower {
 							I32Const(1),
 							I32And,
 							If(null)
-						].concat(trapOrThrow(2)).concat([
+						].concat(trapOrThrow(InvalidCast, 2)).concat([
 							End,
 							LocalGet(source),
 							I32Load(0),
@@ -938,7 +938,7 @@ class WasmFunctionLower {
 							I32Load(WasmLayout.DYN_PAYLOAD_OFFSET),
 							LocalSet(destination),
 							Else
-						]).concat(trapOrThrow(2)).concat([
+						]).concat(trapOrThrow(InvalidCast, 2)).concat([
 							End,
 							End
 						]));
@@ -1264,7 +1264,8 @@ class WasmFunctionLower {
 			case IrOpcode.EnumIndex if (ir.valueType(ir.operand(row, 0)).match(EnumTag(_))):
 				var output = ir.value(ir.output(row)), value = ir.value(ir.operand(row, 0));
 				emit(body,
-					[LocalGet(requiredLocal(values, value.id)), I32Eqz, If(null)].concat(trapOrThrow(1)).concat([
+					[LocalGet(requiredLocal(values, value.id)), I32Eqz,
+					If(null)].concat(trapOrThrow(NullAccess, 1)).concat([
 						End,
 						LocalGet(requiredLocal(values, value.id)),
 						I32Const(1),
@@ -1379,7 +1380,7 @@ class WasmFunctionLower {
 					context.representation.model.nullTest(object.type),
 					If(null)
 				];
-				check = check.concat(trapOrThrow(1)).concat([
+				check = check.concat(trapOrThrow(NullAccess, 1)).concat([
 					End,
 					I32Const(0),
 					LocalSet(requiredLocal(values, output.id))
@@ -1431,7 +1432,7 @@ class WasmFunctionLower {
 						LocalSet(requiredLocal(values, output.id)),
 						Else
 					];
-					arrayBody = arrayBody.concat(trapOrThrow(1));
+					arrayBody = arrayBody.concat(trapOrThrow(IndexOutOfBounds, 1));
 					arrayBody.push(End);
 					emit(body, arrayBody);
 				}
@@ -1464,7 +1465,7 @@ class WasmFunctionLower {
 						WasmLinearArrays.arrayStore(element, 0),
 						Else
 					];
-					arrayBody = arrayBody.concat(trapOrThrow(1));
+					arrayBody = arrayBody.concat(trapOrThrow(IndexOutOfBounds, 1));
 					arrayBody.push(End);
 					emit(body, arrayBody);
 				}
@@ -1535,7 +1536,7 @@ class WasmFunctionLower {
 							outputLocal = requiredLocal(values,
 							output.id);
 					var iteratorBody:Array<WasmInstruction> = [LocalGet(iteratorLocal), I32Eqz, If(null)];
-					iteratorBody = iteratorBody.concat(trapOrThrow(1));
+					iteratorBody = iteratorBody.concat(trapOrThrow(NullAccess, 1));
 					iteratorBody = iteratorBody.concat([
 						Else,
 						LocalGet(iteratorLocal),
@@ -1543,7 +1544,7 @@ class WasmFunctionLower {
 						I32Eqz,
 						If(null)
 					]);
-					iteratorBody = iteratorBody.concat(trapOrThrow(2));
+					iteratorBody = iteratorBody.concat(trapOrThrow(NullAccess, 2));
 					iteratorBody = iteratorBody.concat([
 						Else,
 						LocalGet(iteratorLocal),
@@ -1590,7 +1591,7 @@ class WasmFunctionLower {
 						I32Store(positionOffset),
 						Else
 					]);
-					iteratorBody = iteratorBody.concat(trapOrThrow(3));
+					iteratorBody = iteratorBody.concat(trapOrThrow(IteratorExhausted, 3));
 					iteratorBody = iteratorBody.concat([End, End, End]);
 					emit(body, iteratorBody);
 				}
@@ -1840,7 +1841,7 @@ class WasmFunctionLower {
 								I32Store(WasmLayout.ITERATOR_POSITION_OFFSET),
 								Else
 							];
-							sequence = sequence.concat(trapOrThrow(1));
+							sequence = sequence.concat(trapOrThrow(IteratorExhausted, 1));
 							sequence.push(End);
 							emit(body, sequence);
 						}

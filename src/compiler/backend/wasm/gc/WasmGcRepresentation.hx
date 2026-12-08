@@ -9,7 +9,6 @@ import compiler.ir.model.IrArrayNatives;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.analysis.IrReachability;
-import haxe.io.Bytes as HaxeBytes;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.Ir.IrObjectField;
@@ -17,6 +16,7 @@ import compiler.ir.model.IrFunction;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmModuleSupport;
+import compiler.backend.wasm.WasmRuntimeFailure;
 import compiler.backend.wasm.EnumStringDescriptors;
 import compiler.backend.wasm.WasmDynamicCalls;
 import compiler.backend.wasm.WasmRepresentation.WasmAggregateRepresentation;
@@ -105,32 +105,13 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			default: throw new InternalError('Wasm GC null value requires a reference type, got $type');
 		};
 
+	public function failureMessage(failure:WasmRuntimeFailure):Array<WasmInstruction>
+		return [Call(gc.failureMessage(failure))];
+
 	public function constantString(value:String, destination:Int, strings:Map<String, Int>):WasmLoweringResult {
 		if (value == "Reached compiler-generated unreachable block")
 			return [Unreachable];
-		return stringLiteral(value, destination);
-	}
-
-	// Allocate each immutable literal once, lazily, so repeated evaluations reuse its rooted value.
-	function stringLiteral(value:String, destination:Int):Array<WasmInstruction> {
-		var length = HaxeBytes.ofString(value).length,
-			global = gc.stringGlobal(value);
-		return [
-			GlobalGet(global),
-			LocalTee(destination),
-			RefIsNull,
-			If(null),
-			I32Const(0),
-			I32Const(length),
-			ArrayNewData(plan.byteArrayTypeIndex, gc.stringSegment(value)),
-			I32Const(0),
-			I32Const(length),
-			I32Const(value.length),
-			StructNew(plan.bytesTypeIndex),
-			LocalTee(destination),
-			GlobalSet(global),
-			End
-		];
+		return gc.stringLiteral(value, destination);
 	}
 
 	public function newObject(typeName:String, destination:Int):Array<WasmInstruction> {
@@ -915,7 +896,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 						RefTest({nullable: false, heap: Type(boxType)}),
 						I32Eqz,
 						If(null)
-					].concat(trapInstructions()).concat([End]).concat(unbox).concat([End]);
+					].concat(trapInstructions(InvalidCast)).concat([End]).concat(unbox).concat([End]);
 				default: unbox;
 			};
 		}
@@ -1520,7 +1501,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			RefIsNull,
 			If(null)
 		];
-		body = body.concat(stringLiteral("null", outputLocal));
+		body = body.concat(gc.stringLiteral("null", outputLocal));
 		body = body.concat([
 			Else,
 			LocalGet(valueLocal),
@@ -1533,7 +1514,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			LocalSet(outputLocal),
 			Else
 		]);
-		body = body.concat(stringLiteral("Object", outputLocal));
+		body = body.concat(gc.stringLiteral("Object", outputLocal));
 		body = body.concat(dynamicObjectString(valueLocal, outputLocal));
 		body = body.concat(dynamicNumberString(valueLocal, outputLocal));
 		body = body.concat(dynamicBooleanString(valueLocal, outputLocal));
@@ -1579,7 +1560,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			for (instruction in [LocalGet(outputLocal), LocalGet(part), Call(concat), LocalSet(outputLocal)])
 				body.push(instruction);
 		function appendLiteral(text:String):Void {
-			for (instruction in stringLiteral(text, part))
+			for (instruction in gc.stringLiteral(text, part))
 				body.push(instruction);
 			append();
 		}
@@ -1616,7 +1597,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				If(null)
 			])
 				body.push(instruction);
-			for (instruction in stringLiteral("[", outputLocal))
+			for (instruction in gc.stringLiteral("[", outputLocal))
 				body.push(instruction);
 			// Removed entries stay in place as tombstones: only live ones are shown.
 			for (instruction in [
@@ -1812,7 +1793,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				LocalGet(field),
 				If(null)
 			]);
-			body = body.concat(stringLiteral(",", part));
+			body = body.concat(gc.stringLiteral(",", part));
 			body = body.concat([
 				LocalGet(outputLocal),
 				LocalGet(part),
@@ -1833,7 +1814,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				I32Eq,
 				If(null)
 			]);
-			body = body.concat(stringLiteral("null", part));
+			body = body.concat(gc.stringLiteral("null", part));
 			body = body.concat([
 				LocalGet(dynamicValue),
 				RefCast({nullable: false, heap: Type(plan.boxedPrimitiveType(I32))}),
@@ -1886,7 +1867,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				End,
 				End
 			]);
-			body = body.concat(stringLiteral(")", part));
+			body = body.concat(gc.stringLiteral(")", part));
 			body = body.concat([LocalGet(outputLocal), LocalGet(part), Call(concat), LocalSet(outputLocal), End]);
 		}
 		return body.concat([End, End, End]);
@@ -1917,7 +1898,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			body.push(LocalGet(valueLocal));
 			body.push(RefTest({nullable: false, heap: Type(objectType)}));
 			body.push(If(null));
-			for (instruction in (methodIndex == null ? stringLiteral(name, outputLocal) : [
+			for (instruction in (methodIndex == null ? gc.stringLiteral(name, outputLocal) : [
 				LocalGet(valueLocal),
 				RefCast({nullable: false, heap: Type(objectType)}),
 				Call(methodIndex),
@@ -2029,7 +2010,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			value = allocateLocal(I64),
 			minimum = allocateLocal(I64),
 			limit = allocateLocal(I64),
-			fail = trapInstructions();
+			fail = trapInstructions(InvalidInt64Text);
 		function failWhen(condition:Array<WasmInstruction>):Array<WasmInstruction>
 			return condition.concat([If(null)]).concat(fail).concat([End]);
 		var loadCharacter:Array<WasmInstruction> = [
@@ -2069,7 +2050,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			I32Const(0),
 			LocalSet(negative)
 		];
-		body = body.concat(failWhen([LocalGet(textLocal), RefIsNull]));
+		body = body.concat([LocalGet(textLocal), RefIsNull,
+			If(null)]).concat(trapInstructions(NullInt64Text)).concat([End]);
 		body = body.concat([LocalGet(textLocal), StructGet(plan.bytesTypeIndex, 2), LocalSet(length)]);
 		// Skip ASCII whitespace: space and \t through \r.
 		body = body.concat([Block(null), Loop(null)])
@@ -2328,9 +2310,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			StructGet(boxType, 0),
 			If(null)
 		]);
-		body = body.concat(stringLiteral("true", outputLocal));
+		body = body.concat(gc.stringLiteral("true", outputLocal));
 		body = body.concat([Else]);
-		body = body.concat(stringLiteral("false", outputLocal));
+		body = body.concat(gc.stringLiteral("false", outputLocal));
 		body = body.concat([End, End]);
 		return body;
 	}
@@ -2556,7 +2538,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		if (global == null)
 			throw new InternalError("Wasm GC RuntimeData.loadI32 requires static data from RuntimeData.address");
 		var body:Array<WasmInstruction> = [LocalGet(addressLocal), I32Const(3), I32And, If(null)];
-		body = body.concat(trapInstructions());
+		body = body.concat(trapInstructions(MisalignedStaticData));
 		return body.concat([
 			End,
 			GlobalGet(global),
@@ -3694,7 +3676,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				I32Eqz,
 				If(null)
 			]);
-			body = body.concat(trapInstructions());
+			body = body.concat(trapInstructions(InvalidRootStorage));
 			body = body.concat([
 				End,
 				LocalGet(rootsLocal),
@@ -3707,7 +3689,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				I32Eqz,
 				If(null)
 			]);
-			body = body.concat(trapInstructions());
+			body = body.concat(trapInstructions(InvalidRootStorage));
 			body = body.concat([End, I32Const(-2147483648), LocalGet(indexLocal), I32Or, LocalSet(tokenLocal)]);
 			body.push(End);
 			body = body.concat(managedByteSetI32(argumentLocals[0], argumentLocals[1], tokenLocal));
@@ -3775,7 +3757,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 					I32Eqz,
 					If(null)
 				];
-			body = body.concat(trapInstructions());
+			body = body.concat(trapInstructions(InvalidRootStorage));
 			body = body.concat([
 				End,
 				LocalGet(rootsLocal),
@@ -3791,7 +3773,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				I32Eqz,
 				If(null)
 			]);
-			body = body.concat(trapInstructions());
+			body = body.concat(trapInstructions(InvalidRootStorage));
 			body = body.concat([End, I32Const(0), LocalSet(tokenLocal), Else]);
 			body = body.concat(managedBytesFromUtf8String(argumentLocals[2], utf8Local));
 			body = body.concat([
@@ -4573,7 +4555,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				I32Eqz,
 				If(null)
 			];
-		body = body.concat(trapInstructions());
+		body = body.concat(trapInstructions(EmptyPop));
 		body = body.concat([
 			End,
 			LocalGet(arrayLocal),
@@ -4877,7 +4859,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			})),
 			newStorage = allocateLocal(Ref({nullable: false, heap: Type(storageType)})),
 			body:Array<WasmInstruction> = [LocalGet(requestedLength), I32Const(0), I32LtS, If(null)];
-		body = body.concat(trapInstructions());
+		body = body.concat(trapInstructions(NegativeResize));
 		body = body.concat([
 			End,
 			LocalGet(arrayLocal),
@@ -4999,7 +4981,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				I32Eqz,
 				If(null)
 			];
-		body = body.concat(trapInstructions());
+		body = body.concat(trapInstructions(EmptyShift));
 		body = body.concat([
 			End,
 			LocalGet(arrayLocal),
@@ -5393,7 +5375,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			StructSet(iteratorType, position),
 			Else
 		];
-		body = body.concat(trapInstructions());
+		body = body.concat(trapInstructions(IteratorExhausted));
 		body.push(End);
 		return body;
 	}
@@ -5459,7 +5441,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			StructSet(iteratorType, WasmGcTypePlan.iteratorPositionFieldIndex()),
 			Else
 		]);
-		body = body.concat(trapInstructions());
+		body = body.concat(trapInstructions(IteratorExhausted));
 		body.push(End);
 		return body;
 	}
@@ -5613,19 +5595,18 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			I32Eqz,
 			If(null)
 		];
-		body = body.concat(trapInstructions());
+		body = body.concat(trapInstructions(IndexOutOfBounds));
 		body.push(End);
 		return body;
 	}
 
-	function trapInstructions():Array<WasmInstruction> {
-		var exceptionTag = functionState().exceptionTag;
-		return exceptionTag == null ? [Unreachable] : [RefNull(Any), Throw(exceptionTag)];
-	}
+	/** Fails a runtime check with `failure` (`WasmGcContext.failure`). */
+	function trapInstructions(failure:WasmRuntimeFailure):Array<WasmInstruction>
+		return gc.failure(failure, functionState().exceptionTag);
 
 	function bytesAlloc(lengthLocal:Int, destination:Int):Array<WasmInstruction> {
 		var body:Array<WasmInstruction> = [LocalGet(lengthLocal), I32Const(0), I32LtS, If(null)];
-		body = body.concat(trapInstructions());
+		body = body.concat(trapInstructions(NegativeByteLength));
 		body = body.concat([
 			End,
 			LocalGet(lengthLocal),
@@ -5901,7 +5882,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			body = managedByteGetI32(bytesLocal, pointerOffsetLocal, pointer);
 		body = body.concat(managedByteGetI32(bytesLocal, lengthOffsetLocal, length));
 		body = body.concat([LocalGet(length), I32Const(0), I32LtS, If(null)]);
-		body = body.concat(trapInstructions());
+		body = body.concat(trapInstructions(NegativeByteLength));
 		body = body.concat([
 			End,
 			LocalGet(length),
@@ -6069,7 +6050,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	/** A string of `length` zero bytes; an ASCII string counts as many UTF-16 units as bytes. */
 	function asciiString(lengthLocal:Int, destination:Int):Array<WasmInstruction> {
 		var body:Array<WasmInstruction> = [LocalGet(lengthLocal), I32Const(0), I32LtS, If(null)];
-		body = body.concat(trapInstructions());
+		body = body.concat(trapInstructions(NegativeByteLength));
 		return body.concat([
 			End,
 			LocalGet(lengthLocal),
@@ -6113,9 +6094,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	function checkedByteRange(wrapperType:Int, bytesLocal:Int, offsetLocal:Int,
 			lengthLocal:Int):Array<WasmInstruction> {
 		var body:Array<WasmInstruction> = [LocalGet(offsetLocal), I32Const(0), I32LtS, If(null)];
-		body = body.concat(trapInstructions());
+		body = body.concat(trapInstructions(BytesOutOfBounds));
 		body = body.concat([End, LocalGet(lengthLocal), I32Const(0), I32LtS, If(null)]);
-		body = body.concat(trapInstructions());
+		body = body.concat(trapInstructions(BytesOutOfBounds));
 		body = body.concat([
 			End,
 			LocalGet(bytesLocal),
@@ -6124,7 +6105,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			I32LtS,
 			If(null)
 		]);
-		body = body.concat(trapInstructions());
+		body = body.concat(trapInstructions(BytesOutOfBounds));
 		body = body.concat([
 			End,
 			LocalGet(bytesLocal),
@@ -6135,7 +6116,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			I32LtS,
 			If(null)
 		]);
-		body = body.concat(trapInstructions());
+		body = body.concat(trapInstructions(BytesOutOfBounds));
 		body.push(End);
 		return body;
 	}
@@ -6195,7 +6176,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 
 	function checkedByteIndex(wrapperType:Int, bytesLocal:Int, indexLocal:Int, width:Int):Array<WasmInstruction> {
 		var body:Array<WasmInstruction> = [LocalGet(indexLocal), I32Const(0), I32LtS, If(null)];
-		body = body.concat(trapInstructions());
+		body = body.concat(trapInstructions(BytesOutOfBounds));
 		body = body.concat([
 			End,
 			LocalGet(bytesLocal),
@@ -6204,7 +6185,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			I32LtS,
 			If(null)
 		]);
-		body = body.concat(trapInstructions());
+		body = body.concat(trapInstructions(BytesOutOfBounds));
 		body = body.concat([
 			End,
 			LocalGet(bytesLocal),
@@ -6215,7 +6196,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			I32LtS,
 			If(null)
 		]);
-		body = body.concat(trapInstructions());
+		body = body.concat(trapInstructions(BytesOutOfBounds));
 		body.push(End);
 		return body;
 	}
@@ -6416,7 +6397,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				RefIsNull,
 				If(null)
 			]);
-			operands = operands.concat(stringLiteral("null", pair.local));
+			operands = operands.concat(gc.stringLiteral("null", pair.local));
 			operands.push(End);
 		}
 		var leftLength = allocateLocal(I32),

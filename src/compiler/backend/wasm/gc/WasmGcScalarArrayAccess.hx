@@ -4,13 +4,15 @@ import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 import compiler.backend.wasm.WasmFunctionBuilder;
 import compiler.backend.wasm.WasmModule.WasmFunction;
+import compiler.backend.wasm.WasmRuntimeFailure;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.gc.WasmGcValueArrayAccessors.WasmGcValueArrayScalarAccess;
+import compiler.backend.wasm.gc.WasmGcValueArrays.WasmGcFailure;
 
 /** Word operations for typed scalar places and genuinely untyped native accesses. */
 class WasmGcScalarArrayAccess {
-	public static function build(plan:WasmGcTypePlan, native:IrNative, throws:Bool,
+	public static function build(plan:WasmGcTypePlan, native:IrNative, failures:WasmGcFailure,
 			spec:Null<WasmGcValueArrayScalarAccess>):WasmFunction {
 		var symbol = native.symbol,
 			clear = symbol == "__value_array_clear_scalar",
@@ -29,7 +31,7 @@ class WasmGcScalarArrayAccess {
 			width = b.local("width", I32),
 			bits = b.local("bits", I64);
 		b.emitAll([LocalGet(0), RefIsNull, If(null)]);
-		fail(b, throws);
+		b.emitAll(failures(NullAccess));
 		b.emitAll([
 			End,
 			LocalGet(0),
@@ -42,10 +44,13 @@ class WasmGcScalarArrayAccess {
 			StructGet(w, WasmGcTypePlan.arrayLengthFieldIndex()),
 			LocalGet(1),
 			I32LeS,
-			I32Or
+			I32Or,
+			If(null)
 		]);
+		b.emitAll(failures(IndexOutOfBounds));
+		b.emit(End);
 		if (spec == null) {
-			b.emitAll([LocalGet(2), I32Const(0), I32LtS, I32Or, LocalGet(2), I32Const(7), I32And, I32Or]);
+			b.emitAll([LocalGet(2), I32Const(0), I32LtS, LocalGet(2), I32Const(7), I32And, I32Or]);
 			b.emit(variableWidth
 				? LocalGet(3) : I32Const(suffix == "bool" ? 8 : suffix == "f32" || suffix == "callback" ? 32 : 64));
 			b.emit(LocalSet(width));
@@ -81,10 +86,10 @@ class WasmGcScalarArrayAccess {
 			]);
 			if (suffix == "i32") b.emitAll([LocalGet(width), I32Const(32), I32LeS, I32Eqz, I32Or]);
 			if (suffix == "ptr" || suffix == "type") b.emitAll([LocalGet(width), I32Const(32), I32Eq, I32Eqz, I32Or]);
+			b.emit(If(null));
+			b.emitAll(failures(InvalidValueArrayLayout));
+			b.emit(End);
 		} else b.emitAll([I32Const(spec.widthBits), LocalSet(width)]);
-		b.emit(If(null));
-		fail(b, throws);
-		b.emit(End);
 		if (write && !clear) {
 			b.emit(LocalGet(spec != null ? 2 : variableWidth ? 4 : 3));
 			b.emitAll(switch suffix {
@@ -112,7 +117,7 @@ class WasmGcScalarArrayAccess {
 				RefCast({nullable: false, heap: Type(lane)}),
 				LocalSet(data)
 			]);
-			if (!write) initialized(b, w, wrapper, lane, data, wordBits, spec, throws);
+			if (!write) initialized(b, w, wrapper, lane, data, wordBits, spec, failures);
 			if (spec == null) dynamicAccess(b, w, wrapper, lane, data, wordBits, width, bits, write);
 			else typedAccess(b, lane, data, spec, bits, write);
 			if (spec == null && wordBits == 32) b.emit(Else);
@@ -151,7 +156,6 @@ class WasmGcScalarArrayAccess {
 		return b.finish();
 	}
 
-	static function fail(b:WasmFunctionBuilder, throws:Bool):Void b.emitAll(WasmGcValueArrays.failure(throws));
 	static function logBits(bits:Int):Int return bits == 32 ? 5 : 6;
 	static function mask(bits:Int):Array<WasmInstruction> return bits == 64 ? [I64Const(-1)] : bits == 32 ? [
 		I64Const(-1),
@@ -167,7 +171,7 @@ class WasmGcScalarArrayAccess {
 	}
 
 	static function initialized(b:WasmFunctionBuilder, w:Int, wrapper:Int, lane:Int, data:Int, wordBits:Int,
-			spec:Null<WasmGcValueArrayScalarAccess>, throws:Bool):Void {
+			spec:Null<WasmGcValueArrayScalarAccess>, failures:WasmGcFailure):Void {
 		if (spec != null && !spec.hasValidity) return;
 		if (spec == null) b.emitAll([
 			LocalGet(wrapper),
@@ -212,7 +216,7 @@ class WasmGcScalarArrayAccess {
 			I64Eqz,
 			If(null)
 		]);
-		fail(b, throws);
+		b.emitAll(failures(NullAccess));
 		b.emit(End);
 		if (spec == null) b.emit(End);
 	}

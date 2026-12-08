@@ -5,6 +5,7 @@ import compiler.backend.wasm.WasmRepresentation.WasmInteropRepresentation;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringKind;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringResult;
 import compiler.backend.wasm.WasmCAbi;
+import compiler.backend.wasm.WasmRuntimeFailure;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmModule.WasmModule;
@@ -1321,7 +1322,7 @@ class WasmGcInterop implements WasmInteropRepresentation {
 
 	function checkedByteIndex(wrapperType:Int, bytesLocal:Int, indexLocal:Int, width:Int):Array<WasmInstruction> {
 		var body:Array<WasmInstruction> = [LocalGet(indexLocal), I32Const(0), I32LtS, If(null)];
-		body = body.concat(trapInstructions());
+		body = body.concat(trapInstructions(BytesOutOfBounds));
 		body = body.concat([
 			End,
 			LocalGet(bytesLocal),
@@ -1330,7 +1331,7 @@ class WasmGcInterop implements WasmInteropRepresentation {
 			I32LtS,
 			If(null)
 		]);
-		body = body.concat(trapInstructions());
+		body = body.concat(trapInstructions(BytesOutOfBounds));
 		body = body.concat([
 			End,
 			LocalGet(bytesLocal),
@@ -1341,13 +1342,12 @@ class WasmGcInterop implements WasmInteropRepresentation {
 			I32LtS,
 			If(null)
 		]);
-		body = body.concat(trapInstructions());
+		body = body.concat(trapInstructions(BytesOutOfBounds));
 		body.push(End);
 		return body;
 	}
 
-	function trapInstructions():Array<WasmInstruction> {
-		var exceptionTag = functionState().exceptionTag;
-		return exceptionTag == null ? [Unreachable] : [RefNull(Any), Throw(exceptionTag)];
-	}
+	/** Fails a runtime check with `failure` (`WasmGcContext.failure`). */
+	function trapInstructions(failure:WasmRuntimeFailure):Array<WasmInstruction>
+		return gc.failure(failure, functionState().exceptionTag);
 }

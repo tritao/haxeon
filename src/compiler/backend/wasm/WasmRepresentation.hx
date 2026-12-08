@@ -31,6 +31,9 @@ interface WasmValueRepresentation {
 	public function zeroValue(type:IrType):Array<WasmInstruction>;
 	public function nullValue(type:IrType, destination:Int):Array<WasmInstruction>;
 	public function constantString(value:String, destination:Int, strings:Map<String, Int>):WasmLoweringResult;
+
+	/** The message of `failure` as a Dynamic value on the stack, for a check that throws it. */
+	public function failureMessage(failure:WasmRuntimeFailure):Array<WasmInstruction>;
 	public function toDynamic(value:IrValue, destination:Int, valueLocal:Int):WasmLoweringResult;
 	public function safeCast(output:IrValue, value:IrValue, destination:Int, valueLocal:Int):WasmLoweringResult;
 	public function toVirtual(value:IrValue, destination:Int, valueLocal:Int):WasmLoweringResult;

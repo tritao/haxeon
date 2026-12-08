@@ -19,6 +19,7 @@ import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmCAbi;
 import compiler.backend.wasm.WasmModuleSupport;
+import compiler.backend.wasm.WasmRuntimeFailure;
 import compiler.backend.wasm.WasmRepresentation.WasmAggregateRepresentation;
 import compiler.backend.wasm.WasmRepresentation.WasmInteropRepresentation;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringKind;
@@ -232,6 +233,13 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 
 	public function constantString(value:String, destination:Int, strings:Map<String, Int>):WasmLoweringResult
 		return UseDefault;
+
+	public function failureMessage(failure:WasmRuntimeFailure):Array<WasmInstruction> {
+		var message = runtime.strings.get(failure);
+		if (message == null)
+			throw new InternalError('The wasm32 failure "$failure" has no message in static data (WasmLinearFailure.messages)');
+		return [I32Const(message)];
+	}
 
 	public function newObject(typeName:String, destination:Int):Array<WasmInstruction> {
 		var object = layout.object(typeName),

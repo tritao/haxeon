@@ -220,7 +220,7 @@ class WasmGcModuleBuilder {
 		addGcMapRuntimeFunctions(module, functions, plan, program, usedNatives);
 		compiler.backend.wasm.WasmValueLaneRuntime.declare(module, functions, program,
 			fn -> plan.wasmFunctionType([for (a in fn.arguments) a.type], fn.result));
-		WasmGcValueArrays.register(module, functions, plan, program, usedNatives, scalarAccessors);
+		WasmGcValueArrays.register(gcContext, module, functions, plan, program, usedNatives, scalarAccessors);
 		WasmGcDynamicArrays.register(module, functions, plan, gcRepresentation, program, usedNatives);
 		addGcMapProjectionFunctions(module, functions, plan, program, reachable);
 		var scratchAllocator = -1;

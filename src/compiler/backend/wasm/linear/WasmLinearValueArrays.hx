@@ -6,6 +6,7 @@ import compiler.ir.model.Ir.IrType;
 import compiler.backend.wasm.WasmFunctionBuilder.WasmFunctionBuilder;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModuleSupport;
+import compiler.backend.wasm.WasmRuntimeFailure;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 
@@ -118,11 +119,11 @@ class WasmLinearValueArrays {
 			{offset: WasmLayout.VALUE_ARRAY_VALIDITY_OFFSET, arg: 5}
 		]) {
 			b.emitAll([LocalGet(resolved), I32Load(pair.offset), LocalGet(pair.arg), I32Eq, I32Eqz, If(null)]);
-			failure.emit(b);
+			failure.emit(b, ElementTypeMismatch);
 			b.emit(End);
 		}
 		b.emitAll([LocalGet(4), I32Const(32), I32Eq, LocalGet(4), I32Const(64), I32Eq, I32Or, I32Eqz, If(null)]);
-		failure.emit(b);
+		failure.emit(b, InvalidValueArrayLayout);
 		b.emitAll([
 			End,
 			LocalGet(0),
@@ -140,11 +141,11 @@ class WasmLinearValueArrays {
 			I32Eqz,
 			If(null)
 		]);
-		failure.emit(b);
+		failure.emit(b, ElementTypeMismatch);
 		b.emit(End);
 		for (arg in [6, 7, 8]) {
 			b.emitAll([LocalGet(arg), I32Eqz, If(null)]);
-			failure.emit(b);
+			failure.emit(b, InvalidValueArrayLayout);
 			b.emit(End);
 		}
 		b.emitAll([
@@ -174,7 +175,7 @@ class WasmLinearValueArrays {
 			I32Eqz,
 			If(null)
 		]);
-		failure.emit(b);
+		failure.emit(b, ElementTypeMismatch);
 		b.emitAll([
 			End,
 			LocalGet(index),
@@ -280,7 +281,7 @@ class WasmLinearValueArrays {
 			bits = builder.local("bits", I64);
 		// Validate the array and logical element index before dereferencing the header.
 		builder.emitAll([LocalGet(0), I32Eqz, If(null)]);
-		failure.emit(builder);
+		failure.emit(builder, NullAccess);
 		builder.emit(End);
 		builder.emitAll([
 			LocalGet(0),
@@ -299,7 +300,7 @@ class WasmLinearValueArrays {
 			I32Or,
 			If(null)
 		]);
-		failure.emit(builder);
+		failure.emit(builder, IndexOutOfBounds);
 		builder.emit(End);
 		if (!write) appendValidityCheck(builder, failure);
 		if (reference) {
@@ -314,7 +315,7 @@ class WasmLinearValueArrays {
 				I32Or,
 				If(null)
 			]);
-			failure.emit(builder);
+			failure.emit(builder, InvalidValueArrayLayout);
 			builder.emit(End);
 			builder.emitAll([
 				LocalGet(0),
@@ -377,7 +378,7 @@ class WasmLinearValueArrays {
 		if (suffix == "i32") builder.emitAll([LocalGet(width), I32Const(32), I32LeS, I32Eqz, I32Or]);
 		if (suffix == "ptr" || suffix == "type") builder.emitAll([LocalGet(width), I32Const(32), I32Eq, I32Eqz, I32Or]);
 		builder.emit(If(null));
-		failure.emit(builder);
+		failure.emit(builder, InvalidValueArrayLayout);
 		builder.emit(End);
 		builder.emitAll([
 			LocalGet(0),
@@ -535,7 +536,7 @@ class WasmLinearValueArrays {
 				I32Eqz,
 				If(null)
 			]);
-			failure.emit(b);
+			failure.emit(b, ValueArrayTooLarge);
 			b.emitAll([End, LocalGet(total), I32WrapI64, LocalSet(pair.dest)]);
 		}
 		b.emitAll([
@@ -563,7 +564,7 @@ class WasmLinearValueArrays {
 			I32Eqz,
 			If(null)
 		]);
-		failure.emit(b);
+		failure.emit(b, ValueArrayTooLarge);
 		b.emitAll([
 			End,
 			LocalGet(total),
@@ -583,7 +584,7 @@ class WasmLinearValueArrays {
 			I32Eqz,
 			If(null)
 		]);
-		failure.emit(b);
+		failure.emit(b, ValueArrayTooLarge);
 		b.emitAll([
 			End,
 			LocalGet(total),
@@ -711,7 +712,7 @@ class WasmLinearValueArrays {
 			I32Or,
 			If(null)
 		]);
-		failure.emit(b);
+		failure.emit(b, InvalidValueArrayLayout);
 		b.emit(End);
 		b.emitAll([
 			LocalGet(0),
@@ -755,7 +756,7 @@ class WasmLinearValueArrays {
 			I32Eqz,
 			If(null)
 		]);
-		failure.emit(b);
+		failure.emit(b, ValueArrayTooLarge);
 		b.emitAll([
 			End,
 			LocalGet(total),
@@ -775,7 +776,7 @@ class WasmLinearValueArrays {
 			I32Eqz,
 			If(null)
 		]);
-		failure.emit(b);
+		failure.emit(b, ValueArrayTooLarge);
 		b.emitAll([
 			End,
 			LocalGet(total),
@@ -866,7 +867,7 @@ class WasmLinearValueArrays {
 			I32Or,
 			If(null)
 		]);
-		failure.emit(b);
+		failure.emit(b, InvalidValueArrayLayout);
 		b.emit(End);
 		b.emitAll([
 			LocalGet(0),
@@ -876,7 +877,7 @@ class WasmLinearValueArrays {
 			I32Eqz,
 			If(null)
 		]);
-		failure.emit(b);
+		failure.emit(b, NotValueArray);
 		b.emit(End);
 		for (pair in [
 			{offset: WasmLayout.VALUE_ARRAY_READ_BRIDGE_OFFSET, arg: 1},
@@ -901,7 +902,7 @@ class WasmLinearValueArrays {
 		}) ? [] : [I32]}),
 			address = builder.local("validity-address", I32), mask = builder.local("validity-mask", I32);
 		builder.emitAll([LocalGet(0), I32Eqz, If(null)]);
-		failure.emit(builder);
+		failure.emit(builder, NullAccess);
 		builder.emit(End);
 		builder.emitAll([
 			LocalGet(0),
@@ -920,7 +921,7 @@ class WasmLinearValueArrays {
 			I32Or,
 			If(null)
 		]);
-		failure.emit(builder);
+		failure.emit(builder, IndexOutOfBounds);
 		builder.emit(End);
 		if (native.symbol == "__value_array_check_index") {
 			builder.return_();
@@ -944,7 +945,7 @@ class WasmLinearValueArrays {
 			builder.emitAll([LocalGet(address), I32Load8U(0), LocalGet(mask), I32And, I32Eqz]);
 			if (native.symbol == "__value_array_validate") {
 				builder.emit(If(null));
-				failure.emit(builder);
+				failure.emit(builder, NullAccess);
 				builder.emit(End);
 			}
 				else builder.emit(I32Eqz);
@@ -985,7 +986,7 @@ class WasmLinearValueArrays {
 		appendValidityAddress(builder);
 		builder.emitAll([I32Load8U(0), LocalGet(1), I32Const(7), I32And, I32ShrU, I32Const(1), I32And, I32Eqz,
 			If(null)]);
-		failure.emit(builder);
+		failure.emit(builder, NullAccess);
 		builder.emitAll([End, End]);
 	}
 }

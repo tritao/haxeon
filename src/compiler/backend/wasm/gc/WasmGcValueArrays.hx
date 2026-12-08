@@ -8,9 +8,13 @@ import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmModuleSupport;
+import compiler.backend.wasm.WasmRuntimeFailure;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 
+
+/** Fails a runtime check with a failure: the instructions that throw its message, or a trap. */
+typedef WasmGcFailure = WasmRuntimeFailure->Array<WasmInstruction>;
 /** Runtime operations over the GC value-array wrapper and its scalar/reference lanes. */
 class WasmGcValueArrays {
 	public static function supports(symbol:String):Bool return switch symbol {
@@ -30,12 +34,13 @@ class WasmGcValueArrays {
 		default: false;
 	};
 
-	public static function register(module:WasmModule, functions:Map<String, Int>, plan:WasmGcTypePlan,
+	public static function register(gc:WasmGcContext, module:WasmModule, functions:Map<String, Int>,
+			plan:WasmGcTypePlan,
 			program:IrProgram, used:Map<String, Bool>,
 			?accessors:Map<String, WasmGcValueArrayAccessors.WasmGcValueArrayScalarAccess>):Void {
 		if (accessors == null) accessors = [];
-		var throws = WasmModuleSupport.hasExceptions(program), dynamicStore = false, dynamicInsert = false;
-		WasmGcLaneStorage.register(module, functions, plan, program);
+		var fail = failures(gc, WasmModuleSupport.hasExceptions(program)), dynamicStore = false, dynamicInsert = false;
+		WasmGcLaneStorage.register(module, functions, plan, program, fail);
 		for (native in program.natives) if (used.exists(native.name)
 			&& compiler.backend.wasm.WasmValueLaneRuntime.isLinked(functions)) {
 			if (native.name == "__array_set_any") dynamicStore = true;
@@ -46,9 +51,9 @@ class WasmGcValueArrays {
 		if (dynamicStore || dynamicInsert) {
 			var writeSignature = module.typeIndex(plan.wasmFunctionType([Array(Dyn), I32, Dyn, Bool], Void));
 			if (dynamicStore) functions.set("$value-array:runtime:store-value",
-				module.addFunction(dynamicWrite(plan, throws, false, writeSignature)));
+				module.addFunction(dynamicWrite(plan, fail, false, writeSignature)));
 			if (dynamicInsert) functions.set("$value-array:runtime:insert-value",
-				module.addFunction(dynamicWrite(plan, throws, true, writeSignature)));
+				module.addFunction(dynamicWrite(plan, fail, true, writeSignature)));
 		}
 		var retypeAllocator = -1;
 		for (native in program.natives) if (used.exists(native.name) && native.symbol == "__value_array_retype") {
@@ -59,21 +64,21 @@ class WasmGcValueArrays {
 				arguments: [I32, TypeRef, I32, I32, I32, Bool],
 				result: Array(Dyn)
 			};
-			retypeAllocator = module.addFunction(allocate(plan, allocator, throws));
+			retypeAllocator = module.addFunction(allocate(plan, allocator, fail));
 			break;
 		}
 		for (native in program.natives) if (used.exists(native.name) && supports(native.symbol)) {
 			if (compiler.backend.wasm.WasmValueLaneRuntime.bind(functions, native)) continue;
 			if (plan.valueArrayWrapperTypeIndex < 0) throw new InternalError("Missing Wasm GC value-array type plan");
 			var fn = switch native.symbol {
-				case "__value_array_alloc": allocate(plan, native, throws);
-				case "__value_array_set_bridge": setBridge(plan, native, throws);
-				case "__value_array_retype": retype(module, plan, native, throws, retypeAllocator);
-				case "__value_array_read_ref": referenceSlot(plan, native, throws, false, false);
-				case "__value_array_write_ref": referenceSlot(plan, native, throws, true, false);
-				case "__value_array_clear_ref": referenceSlot(plan, native, throws, true, true);
+				case "__value_array_alloc": allocate(plan, native, fail);
+				case "__value_array_set_bridge": setBridge(plan, native, fail);
+				case "__value_array_retype": retype(module, plan, native, fail, retypeAllocator);
+				case "__value_array_read_ref": referenceSlot(plan, native, fail, false, false);
+				case "__value_array_write_ref": referenceSlot(plan, native, fail, true, false);
+				case "__value_array_clear_ref": referenceSlot(plan, native, fail, true, true);
 				case "__value_array_is_initialized", "__value_array_validate", "__value_array_check_index",
-					"__value_array_mark": validityOperation(plan, native, throws);
+					"__value_array_mark": validityOperation(plan, native, fail);
 				case "__value_array_read_i32", "__value_array_read_i64", "__value_array_read_bool",
 					"__value_array_read_f32", "__value_array_read_f64",
 					"__value_array_write_i32", "__value_array_write_i64", "__value_array_write_bool",
@@ -81,7 +86,7 @@ class WasmGcValueArrays {
 					"__value_array_read_ptr", "__value_array_write_ptr", "__value_array_read_type",
 					"__value_array_write_type",
 					"__value_array_read_callback", "__value_array_write_callback",
-					"__value_array_clear_scalar": WasmGcScalarArrayAccess.build(plan, native, throws,
+					"__value_array_clear_scalar": WasmGcScalarArrayAccess.build(plan, native, fail,
 					accessors.get(native.name));
 				default: throw new InternalError('Unknown Wasm GC value-array native ${native.symbol}');
 			};
@@ -94,8 +99,9 @@ class WasmGcValueArrays {
 		}
 	}
 
-	public static function failure(throws:Bool):Array<WasmInstruction> return throws ? [RefNull(Any),
-		Throw(0)] : [Unreachable];
+	/** A module's failure of a runtime check: throws the failure's message or traps (`WasmGcContext.failure`). */
+	public static function failures(gc:WasmGcContext, throws:Bool):WasmGcFailure
+		return failure -> gc.failure(failure, throws ? 0 : null);
 
 	static function field(wrapper:Int, index:Int):Array<WasmInstruction>
 		return [LocalGet(0), RefCast({nullable: false, heap: Type(wrapper)}), StructGet(wrapper, index)];
@@ -147,7 +153,7 @@ class WasmGcValueArrays {
 	}
 
 	/** A checked view of an already-inline array retains the original wrapper and checks its complete layout. */
-	static function retype(module:WasmModule, plan:WasmGcTypePlan, native:IrNative, throws:Bool,
+	static function retype(module:WasmModule, plan:WasmGcTypePlan, native:IrNative, fail:WasmGcFailure,
 			allocator:Int):WasmFunction {
 		if (native.arguments.length != 9
 			|| allocator < 0) throw new InternalError("Invalid Wasm GC value-array retype");
@@ -187,7 +193,7 @@ class WasmGcValueArrays {
 				LocalSet(item)
 			])
 				: instructions.concat([RefTest({nullable: false, heap: Type(storageType)}), I32Eqz,
-				If(null)]).concat(failure(throws)).concat([End]);
+				If(null)]).concat(fail(ElementTypeMismatch)).concat([End]);
 		}
 		function sourceElement(read:Bool):Array<WasmInstruction> {
 			var instructions = backing(storage, read);
@@ -221,7 +227,7 @@ class WasmGcValueArrays {
 			{field: WasmGcTypePlan.VALUE_ARRAY_VALIDITY_FIELD, arg: 5}
 		])
 			body = body.concat(fieldAt(w, pair.field, resolved)).concat([LocalGet(pair.arg), I32Eq, I32Eqz,
-				If(null)]).concat(failure(throws)).concat([End]);
+				If(null)]).concat(fail(ElementTypeMismatch)).concat([End]);
 		body = body.concat([LocalGet(0), Return, End]);
 		// Native enum arrays already contain Dynamic-header-bearing values in enum-typed reference storage.
 		// Validate both the logical element and the actual GC array type before reading or changing either header.
@@ -254,10 +260,11 @@ class WasmGcValueArrays {
 				End
 			]);
 		}
-		body = body.concat([LocalGet(readKind), I32Const(0), I32LtS, If(null)]).concat(failure(throws)).concat([End])
+		body = body.concat([LocalGet(readKind), I32Const(0), I32LtS,
+			If(null)]).concat(fail(ElementTypeMismatch)).concat([End])
 			.concat(sourceElement(false));
 		for (i in [6, 7, 8]) body = body.concat([LocalGet(i), RefIsNull,
-			If(null)]).concat(failure(throws)).concat([End]);
+			If(null)]).concat(fail(InvalidValueArrayLayout)).concat([End]);
 		body = body.concat(fieldAt(base, WasmGcTypePlan.arrayLengthFieldIndex(), 0)).concat([
 			LocalSet(length),
 			Block(null),
@@ -276,7 +283,7 @@ class WasmGcValueArrays {
 			CallIndirect(acceptSignature),
 			I32Eqz,
 			If(null)
-		]).concat(failure(throws)).concat([
+		]).concat(fail(ElementTypeMismatch)).concat([
 			End,
 			LocalGet(index),
 			I32Const(1),
@@ -366,7 +373,8 @@ class WasmGcValueArrays {
 	}
 
 	/** The bridge snapshots the checked value before atomically preparing and committing its destination. */
-	static function dynamicWrite(plan:WasmGcTypePlan, throws:Bool, inserting:Bool, writeSignature:Int):WasmFunction {
+	static function dynamicWrite(plan:WasmGcTypePlan, fail:WasmGcFailure, inserting:Bool,
+			writeSignature:Int):WasmFunction {
 		var w = plan.valueArrayWrapperTypeIndex, closure = 3;
 		var body = field(w, WasmGcTypePlan.VALUE_ARRAY_WRITE_BRIDGE_FIELD).concat([
 			LocalSet(closure),
@@ -374,7 +382,7 @@ class WasmGcValueArrays {
 			RefIsNull,
 			If(null)
 		])
-			.concat(failure(throws)).concat([
+			.concat(fail(InvalidValueArrayLayout)).concat([
 				End,
 				LocalGet(0),
 				LocalGet(1),
@@ -425,7 +433,7 @@ class WasmGcValueArrays {
 	}
 
 	/** Grow both lanes before publishing either one so allocation failure leaves aliases unchanged. */
-	public static function replaceCapacity(plan:WasmGcTypePlan, native:IrNative, throws:Bool):WasmFunction {
+	public static function replaceCapacity(plan:WasmGcTypePlan, native:IrNative, fail:WasmGcFailure):WasmFunction {
 		if (native.arguments.length != 3) throw new InternalError("Invalid Wasm GC value-array capacity replacement");
 		var w = plan.valueArrayWrapperTypeIndex,
 			l32 = plan.valueArrayI32LaneTypeIndex,
@@ -481,7 +489,7 @@ class WasmGcValueArrays {
 				I64ExtendI32U
 			]).concat(field(w, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_STRIDE_FIELD))
 			.concat([I64ExtendI32U, I64Mul, LocalTee(total), I64Const(0x7fffffff), I64LeS, I32Eqz, If(null)])
-			.concat(failure(throws)).concat([
+			.concat(fail(ValueArrayTooLarge)).concat([
 				End,
 				LocalGet(0),
 				RefCast({nullable: false, heap: Type(w)}),
@@ -501,7 +509,7 @@ class WasmGcValueArrays {
 				.concat([I64ExtendI32U, I64Const(1), I64Sub, I64Add]).concat(field(w,
 				WasmGcTypePlan.VALUE_ARRAY_WORD_BITS_FIELD))
 				.concat([I64ExtendI32U, I64DivS, LocalTee(total), I64Const(0x7fffffff), I64LeS, I32Eqz, If(null)])
-				.concat(failure(throws)).concat([End, LocalGet(total), I32WrapI64, LocalSet(pair.out)]);
+				.concat(fail(ValueArrayTooLarge)).concat([End, LocalGet(total), I32WrapI64, LocalSet(pair.out)]);
 		}
 		body = body.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_VALIDITY_FIELD)).concat([
 			If(null),
@@ -531,13 +539,13 @@ class WasmGcValueArrays {
 				I64LeS,
 				I32Eqz,
 				If(null)
-			]).concat(failure(throws)).concat([
+			]).concat(fail(ValueArrayTooLarge)).concat([
 				End,
 				LocalGet(newCap),
 				I64ExtendI32U
 			]).concat(field(w, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_STRIDE_FIELD))
 			.concat([I64ExtendI32U, I64Mul, LocalTee(total), I64Const(0x7fffffff), I64LeS, I32Eqz, If(null)])
-			.concat(failure(throws)).concat([End, LocalGet(total), I32WrapI64, LocalSet(refCount)]);
+			.concat(fail(ValueArrayTooLarge)).concat([End, LocalGet(total), I32WrapI64, LocalSet(refCount)]);
 		body = body.concat(field(w, WasmGcTypePlan.arrayDataFieldIndex())).concat([LocalSet(oldData)])
 			.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_FIELD)).concat([LocalSet(oldRef)]);
 		// Reference-only arrays use the inherited data lane. Mixed arrays keep the reference lane lazy.
@@ -719,21 +727,21 @@ class WasmGcValueArrays {
 		]);
 	}
 
-	static function validityOperation(plan:WasmGcTypePlan, native:IrNative, throws:Bool):WasmFunction {
+	static function validityOperation(plan:WasmGcTypePlan, native:IrNative, fail:WasmGcFailure):WasmFunction {
 		if (native.arguments.length != 2)
 			throw new InternalError('Invalid Wasm GC value-array validity operation ${native.symbol}');
 		var wrapper = plan.valueArrayWrapperTypeIndex,
 			lane32 = plan.valueArrayI32LaneTypeIndex,
 			lane64 = plan.valueArrayI64LaneTypeIndex;
 		var body:Array<WasmInstruction> = [LocalGet(0), RefIsNull, If(null)];
-		body = body.concat(failure(throws)).concat([End, LocalGet(1), I32Const(0), I32LtS]);
+		body = body.concat(fail(NullAccess)).concat([End, LocalGet(1), I32Const(0), I32LtS]);
 		body = body.concat(field(wrapper, WasmGcTypePlan.arrayLengthFieldIndex())).concat([
 			LocalGet(1),
 			I32LeS,
 			I32Or,
 			If(null)
 		]);
-		body = body.concat(failure(throws)).concat([End]);
+		body = body.concat(fail(IndexOutOfBounds)).concat([End]);
 		if (native.symbol == "__value_array_mark") {
 			body = body.concat(field(wrapper, WasmGcTypePlan.VALUE_ARRAY_VALIDITY_FIELD)).concat([If(null)])
 				.concat(field(wrapper, WasmGcTypePlan.VALUE_ARRAY_WORD_BITS_FIELD)).concat([
@@ -762,15 +770,16 @@ class WasmGcValueArrays {
 		} else if (native.symbol != "__value_array_check_index") {
 			body = body.concat(initialized(plan));
 			if (native.symbol == "__value_array_validate") body = body.concat([I32Eqz,
-				If(null)]).concat(failure(throws)).concat([End]);
+				If(null)]).concat(fail(NullAccess)).concat([End]);
 		}
 		body.push(Return);
 		return new WasmFunction(native.name, plan.wasmFunctionType(native.arguments, native.result), [], body);
 	}
 
-	public static function allocate(plan:WasmGcTypePlan, native:IrNative, throws:Bool):WasmFunction {
+	public static function allocate(plan:WasmGcTypePlan, native:IrNative, fail:WasmGcFailure):WasmFunction {
 		if (native.arguments.length != 6) throw new InternalError("Invalid Wasm GC value-array allocator");
-		var error = failure(throws),
+		var layoutError = fail(InvalidValueArrayLayout),
+			sizeError = fail(ValueArrayTooLarge),
 			data = 9,
 			references = 10,
 			arrayReference:WasmValueType = Ref({nullable: true, heap: Array}),
@@ -810,7 +819,7 @@ class WasmGcValueArrays {
 			I32Or,
 			If(null)
 		]);
-		body = body.concat(error).concat([End]);
+		body = body.concat(layoutError).concat([End]);
 		// Capacity starts at four and otherwise equals the requested length.
 		body = body.concat([LocalGet(0), I32Const(4), I32LtS, If(I32), I32Const(4), Else, LocalGet(0), End,
 			LocalSet(6)]);
@@ -863,7 +872,7 @@ class WasmGcValueArrays {
 			I32Or,
 			If(null)
 		]);
-		body = body.concat(error).concat([End]);
+		body = body.concat(sizeError).concat([End]);
 		// The common data field is always non-null: it holds the scalar lane, or the reference lane when that is the only lane.
 		body = body.concat([
 			LocalGet(7),
@@ -928,7 +937,7 @@ class WasmGcValueArrays {
 		return new WasmFunction(native.name, plan.wasmFunctionType(native.arguments, native.result), locals, body);
 	}
 
-	static function setBridge(plan:WasmGcTypePlan, native:IrNative, throws:Bool):WasmFunction {
+	static function setBridge(plan:WasmGcTypePlan, native:IrNative, fail:WasmGcFailure):WasmFunction {
 		if (native.arguments.length != 4) throw new InternalError("Invalid Wasm GC value-array bridge");
 		var body:Array<WasmInstruction> = [
 			LocalGet(1),
@@ -941,7 +950,7 @@ class WasmGcValueArrays {
 			I32Or,
 			If(null)
 		];
-		body = body.concat(failure(throws)).concat([End]);
+		body = body.concat(fail(InvalidValueArrayLayout)).concat([End]);
 		for (field in 0...3) body = body.concat([
 			LocalGet(0),
 			RefCast({nullable: false, heap: Type(plan.valueArrayWrapperTypeIndex)}),
@@ -953,7 +962,7 @@ class WasmGcValueArrays {
 	}
 
 
-	static function referenceSlot(plan:WasmGcTypePlan, native:IrNative, throws:Bool, write:Bool,
+	static function referenceSlot(plan:WasmGcTypePlan, native:IrNative, fail:WasmGcFailure, write:Bool,
 			clear:Bool):WasmFunction {
 		if (native.arguments.length != (write && !clear ? 4 : 3))
 			throw new InternalError("Invalid Wasm GC value-array reference access");
@@ -962,7 +971,7 @@ class WasmGcValueArrays {
 			laneLocal = native.arguments.length,
 			laneType:WasmValueType = Ref({nullable: true, heap: Type(lane)}),
 			body:Array<WasmInstruction> = [LocalGet(0), RefIsNull, If(null)];
-		body = body.concat(failure(throws)).concat([End]);
+		body = body.concat(fail(NullAccess)).concat([End]);
 		// Check the logical element and field bounds before indexing either backing array.
 		body = body.concat([
 			LocalGet(1),
@@ -986,9 +995,9 @@ class WasmGcValueArrays {
 			I32Or,
 			If(null)
 		]);
-		body = body.concat(failure(throws)).concat([End]);
+		body = body.concat(fail(IndexOutOfBounds)).concat([End]);
 		if (!write) body = body.concat(initialized(plan)).concat([I32Eqz,
-			If(null)]).concat(failure(throws)).concat([End]);
+			If(null)]).concat(fail(NullAccess)).concat([End]);
 		// With no scalar payload or validity bitmap, the inherited data field holds the sole reference lane.
 		body = body.concat([
 			LocalGet(0),

@@ -114,8 +114,9 @@ class IrValueLaneRuntime {
 		var yes = b.createBlock(), no = b.createBlock();
 		b.branch(valid, yes, no);
 		b.select(no);
+		// The primitive throws the error's message on every target.
 		primitive(b, "fail", [b.constInt(error)], Void);
-		b.throwValue(b.constNull(Dyn));
+		b.unreachable();
 		b.select(yes);
 	}
 

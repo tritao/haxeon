@@ -10,6 +10,7 @@ import compiler.ir.model.Ir.IrType;
 import compiler.backend.wasm.WasmFmod;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmNumberBoxes;
+import compiler.backend.wasm.WasmRuntimeFailure;
 import compiler.ir.model.IrInstructionBuilder.IrInstructions;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
@@ -367,8 +368,8 @@ class WasmLinearRuntime {
 			case "__bytes_alloc": addBytesAlloc(module, name, allocator);
 			case "__int64_to_string": addInt64ToString(module, name, allocator, false);
 			case "__int64_parse": addInt64Parse(module, name, failure);
-			case "__string_starts_with": addStringAffix(module, name, false, failure);
-			case "__string_ends_with": addStringAffix(module, name, true, failure);
+			case "__string_starts_with": addStringAffix(module, name, false);
+			case "__string_ends_with": addStringAffix(module, name, true);
 			case "__runtime_ascii_string": addAsciiString(module, name, allocator);
 			case "__runtime_set_ascii": addSetAscii(module, name);
 			case "__bytes_of_string": addBytesFromString(module, name, allocator);
@@ -2896,7 +2897,7 @@ class WasmLinearRuntime {
 		}
 		builder.localGet(text);
 		builder.i32Eqz();
-		builder.if_(failure.emit);
+		builder.if_(failure.by(NullInt64Text));
 		builder.localGet(text);
 		builder.emit(I32Load(WasmLayout.STRING_LENGTH_OFFSET));
 		builder.localSet(length);
@@ -2952,7 +2953,7 @@ class WasmLinearRuntime {
 		// At least one digit is required.
 		whenIndexBelowLength(builder);
 		builder.i32Eqz();
-		builder.if_(failure.emit);
+		builder.if_(failure.by(InvalidInt64Text));
 		builder.block(builder -> {
 			builder.loop(builder -> {
 				whenIndexBelowLength(builder);
@@ -2971,7 +2972,7 @@ class WasmLinearRuntime {
 				builder.i32Eqz();
 				builder.emit(I32And);
 				builder.i32Eqz();
-				builder.if_(failure.emit);
+				builder.if_(failure.by(InvalidInt64Text));
 				builder.localGet(character);
 				builder.emit(I64ExtendI32S);
 				builder.localSet(digit);
@@ -2979,7 +2980,7 @@ class WasmLinearRuntime {
 				builder.localGet(value);
 				builder.localGet(limit);
 				builder.emit(I64LtS);
-				builder.if_(failure.emit);
+				builder.if_(failure.by(InvalidInt64Text));
 				builder.localGet(value);
 				builder.emit(I64Const(10));
 				builder.emit(I64Mul);
@@ -2988,7 +2989,7 @@ class WasmLinearRuntime {
 				builder.localGet(digit);
 				builder.emit(I64Add);
 				builder.emit(I64LtS);
-				builder.if_(failure.emit);
+				builder.if_(failure.by(InvalidInt64Text));
 				builder.localGet(value);
 				builder.localGet(digit);
 				builder.emit(I64Sub);
@@ -3005,7 +3006,7 @@ class WasmLinearRuntime {
 			builder.localGet(value);
 			builder.localGet(minimum);
 			builder.emit(I64Eq);
-			builder.if_(failure.emit);
+			builder.if_(failure.by(InvalidInt64Text));
 			builder.emit(I64Const(0));
 			builder.localGet(value);
 			builder.emit(I64Sub);
@@ -3015,7 +3016,7 @@ class WasmLinearRuntime {
 	}
 
 	/** String.startsWith / endsWith: a null string counts as empty, as in `native/runtime/strings.c`. */
-	static function addStringAffix(module:WasmModule, name:String, suffix:Bool, failure:WasmLinearFailure):Int {
+	static function addStringAffix(module:WasmModule, name:String, suffix:Bool):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32], results: [I32]}),
 			value = builder.parameter("value", 0),
 			affix = builder.parameter("affix", 1),

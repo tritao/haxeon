@@ -1,7 +1,9 @@
 package compiler.backend.wasm.gc;
 
 import compiler.backend.wasm.EnumStringDescriptors;
+import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmModule;
+import compiler.backend.wasm.WasmRuntimeFailure;
 import compiler.backend.wasm.WasmTypes.WasmHeapType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
@@ -36,6 +38,7 @@ class WasmGcContext {
 
 	final stringSegments:Map<String, Int> = [];
 	final stringGlobals:Map<String, Int> = [];
+	final failureMessages:Map<String, Int> = [];
 	final staticClosureGlobals:Map<String, Int> = [];
 	final enumCaseGlobals:Map<String, Int> = [];
 	var enumTagAdapters:Null<Map<String, {box:Null<String>, unbox:Null<String>}>>;
@@ -91,6 +94,53 @@ class WasmGcContext {
 	}
 
 	/** Literals are immutable, so every evaluation can share one rooted value per module. */
+	/**
+	 * The string literal `value` into local `destination` (of the bytes type): each literal is allocated once, lazily, so
+	 * repeated evaluations reuse its rooted value.
+	 */
+	public function stringLiteral(value:String, destination:Int):Array<WasmInstruction> {
+		var length = haxe.io.Bytes.ofString(value).length,
+			global = stringGlobal(value);
+		return [
+			GlobalGet(global),
+			LocalTee(destination),
+			RefIsNull,
+			If(null),
+			I32Const(0),
+			I32Const(length),
+			ArrayNewData(plan.byteArrayTypeIndex, stringSegment(value)),
+			I32Const(0),
+			I32Const(length),
+			I32Const(value.length),
+			StructNew(plan.bytesTypeIndex),
+			LocalTee(destination),
+			GlobalSet(global),
+			End
+		];
+	}
+
+	/**
+	 * Fails a runtime check with `failure`: throws its message with the exception tag `tag`, or traps when the function has
+	 * none. The message comes from a function made on first use, so each site costs a call.
+	 */
+	public function failure(failure:WasmRuntimeFailure, tag:Null<Int>):Array<WasmInstruction>
+		return tag == null ? [Unreachable] : [Call(failureMessage(failure)), Throw(tag)];
+
+	/** The function that returns `failure`'s message, made on first use. */
+	public function failureMessage(failure:WasmRuntimeFailure):Int {
+		var existing = failureMessages.get(failure);
+		if (existing != null)
+			return existing;
+		var bytes:WasmValueType = Ref({nullable: true, heap: Type(plan.bytesTypeIndex)}),
+			index = module.addFunction(new WasmFunction("$runtime-failure:" + failure, {
+				parameters: [],
+				results: [bytes]
+			},
+				[{type: bytes}], stringLiteral(failure, 0).concat([LocalGet(0)])));
+		failureMessages.set(failure, index);
+		return index;
+	}
+
 	public function stringGlobal(value:String):Int {
 		var existing = stringGlobals.get(value);
 		if (existing != null)

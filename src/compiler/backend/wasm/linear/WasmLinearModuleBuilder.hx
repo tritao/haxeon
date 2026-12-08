@@ -329,7 +329,8 @@ class WasmLinearModuleBuilder {
 		}
 		for (value in ["null", "true", "false",
 			"Object"].concat(WasmLinearRuntime.dynamicStringConstants(program, enumStringDescriptors))
-			.concat(WasmLinearDynamicArrays.runtimeStrings(program)))
+			.concat(WasmLinearDynamicArrays.runtimeStrings(program))
+			.concat(WasmLinearFailure.messages(program, usedNatives)))
 			if (!strings.exists(value)) {
 				var bytes = WasmModuleSupport.stringBytes(value, module.runtimeTypeIds),
 					offset = nextData;

@@ -244,7 +244,8 @@ class InlineValueLayoutMain {
 			var module = new compiler.backend.wasm.WasmModule.WasmModule("typed-scalar-access"),
 				plan = new compiler.backend.wasm.gc.WasmGcTypePlan(specialized.program);
 			plan.addTo(module);
-			var accessor = compiler.backend.wasm.gc.WasmGcScalarArrayAccess.build(plan, native, false, spec),
+			var accessor = compiler.backend.wasm.gc.WasmGcScalarArrayAccess.build(plan, native, _ -> [Unreachable],
+				spec),
 				laneCasts = 0;
 			for (instruction in accessor.body)
 				switch instruction {
