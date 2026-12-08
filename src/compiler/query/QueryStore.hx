@@ -25,6 +25,13 @@ class QueryKeyIdentity {
 		return byNames(nameOf, names);
 	}
 
+	/**
+	 * For a kind that is persisted but whose keys no memo of another kind reads (a single memo, or one it writes and loads by its own
+	 * means): a key is written as no name, and a read of one found in a store denotes no key (-1).
+	 */
+	public static function unnamed():QueryKeyIdentity
+		return byName(_ -> "", _ -> -1);
+
 	/** Keys written as names that `names` resolves, which other kinds whose keys are the same names share. */
 	public static function byNames(@:escaping nameOf:Int->String, names:QueryNames):QueryKeyIdentity
 		return new QueryKeyIdentity((key, output) -> output.text(nameOf(key)), input -> input.named(names));

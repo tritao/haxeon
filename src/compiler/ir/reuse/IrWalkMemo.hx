@@ -99,7 +99,8 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		compiler.query.QueryStore.QueryStoreWriter) -> Void,
 			@:escaping readResult:(compiler.ir.codec.IrFunctionTable,
 		compiler.query.QueryStore.QueryStoreReader) -> R):IrWalkMemo<S, R> {
-		keyIdentity = IrStageMemos.functionKeyIdentity;
+		// One memo, whose keys only it reads.
+		keyIdentity = compiler.query.QueryStore.QueryKeyIdentity.unnamed();
 		this.table = table;
 		this.writeSummary = writeSummary;
 		this.readSummary = readSummary;
