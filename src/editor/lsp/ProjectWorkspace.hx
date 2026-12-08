@@ -7,6 +7,7 @@ import build.Target;
 import build.TargetLayout;
 import compiler.core.FileVersion;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.PeakProbe;
 import compiler.core.TextDigest;
 import compiler.modules.ModulePath;
@@ -28,6 +29,7 @@ class HaxeProjectConfiguration {
 	public final scopeId:String;
 	public final file:String;
 	public final classPaths:ReadOnlyArray<String>;
+	final classPathKeys:ReadOnlyArray<String>;
 	public final entries:ReadOnlyArray<String>;
 	public final defines:ReadOnlyArray<String>;
 	public final libraries:ReadOnlyArray<String>;
@@ -63,6 +65,7 @@ class HaxeProjectConfiguration {
 		}));
 		this.file = file;
 		this.classPaths = sortedCopy(classPaths);
+		this.classPathKeys = [for (classPath in this.classPaths) Paths.key(classPath)];
 		this.entries = sortedCopy(entries);
 		this.defines = sortedCopy(defines);
 		this.libraries = sortedCopy(libraries);
@@ -85,11 +88,10 @@ class HaxeProjectConfiguration {
 	}
 
 	public function owns(path:String):Bool {
-		for (classPath in classPaths) {
-			var prefix = StringTools.endsWith(classPath, "/") ? classPath : classPath + "/";
-			if (path == classPath || StringTools.startsWith(path, prefix))
+		var candidate = Paths.key(path);
+		for (root in classPathKeys)
+			if (Paths.keyContains(root, candidate))
 				return true;
-		}
 		return false;
 	}
 
@@ -170,14 +172,16 @@ class ProjectWorkspace {
 	}
 
 	public function reload(service:LanguageService, isOpen:String->Bool, ?currentConfigurationId:String):Void {
-		var previous:Map<String, String> = [];
-		for (path => compilerPath in compilerPathByDisk)
-			previous.set(path, compilerPath);
-		for (path in previous.keys())
-			if (isOpen(path)) {
-				var configuration = configurationFor(path, currentConfigurationId);
+		var previous:Map<String, {disk:String, compiler:String}> = [];
+		for (pathKey => compilerPath in compilerPathByDisk) {
+			var disk = diskPathByCompiler.get(compilerPath) ?? pathKey;
+			previous.set(pathKey, {disk: disk, compiler: compilerPath});
+		}
+		for (pathKey => entry in previous)
+			if (isOpen(entry.disk)) {
+				var configuration = configurationFor(entry.disk, currentConfigurationId);
 				if (configuration != null)
-					detachedConfigurations.set(path, configuration);
+					detachedConfigurations.set(pathKey, configuration);
 			}
 		configurations.truncate(0);
 		errors.truncate(0);
@@ -191,15 +195,15 @@ class ProjectWorkspace {
 		packageRootNames.clear();
 		compilerPathByDisk.clear();
 		diskPathByCompiler.clear();
-		for (path => compilerPath in previous)
-			if (isOpen(path)) {
-				compilerPathByDisk.set(path, compilerPath);
-				diskPathByCompiler.set(compilerPath, path);
+		for (pathKey => entry in previous)
+			if (isOpen(entry.disk)) {
+				compilerPathByDisk.set(pathKey, entry.compiler);
+				diskPathByCompiler.set(entry.compiler, entry.disk);
 			}
 		discover(service, isOpen);
-		for (path in [for (path in detachedConfigurations.keys()) path])
-			if (workspaceOwns(path))
-				detachedConfigurations.remove(path);
+		for (pathKey in [for (path in detachedConfigurations.keys()) path])
+			if (workspaceOwns(pathKey))
+				detachedConfigurations.remove(pathKey);
 		if (preferredConfigurationId != null) {
 			var preferredExists = false;
 			for (configuration in configurations)
@@ -208,26 +212,27 @@ class ProjectWorkspace {
 			if (!preferredExists)
 				preferredConfigurationId = null;
 		}
-		for (path => compilerPath in previous)
-			if (!diskSources.exists(path) && !isOpen(path)) {
-				var replacement = diskPathByCompiler.get(compilerPath);
-				if (replacement == null || replacement == path)
-					service.remove(compilerPath);
+		for (pathKey => entry in previous)
+			if (!diskSources.exists(pathKey) && !isOpen(entry.disk)) {
+				var replacement = diskPathByCompiler.get(entry.compiler);
+				if (replacement == null || Paths.equals(replacement, entry.disk))
+					service.remove(entry.compiler);
 			}
 	}
 
 	public function refresh(path:String, service:LanguageService, open:Bool):Null<String> {
 		var normalized = normalize(path),
+			key = Paths.key(normalized),
 			compilerPath = compilerPath(normalized);
 		if (FileSystem.exists(normalized) && !FileSystem.isDirectory(normalized)) {
 			var source = FileVersion.readSource(normalized);
-			diskSources.set(normalized, source);
-			compilerPathByDisk.set(normalized, compilerPath);
+			diskSources.set(key, source);
+			compilerPathByDisk.set(key, compilerPath);
 			diskPathByCompiler.set(compilerPath, normalized);
 			if (!open)
 				service.update(compilerPath, source, normalized);
 		} else {
-			diskSources.remove(normalized);
+			diskSources.remove(key);
 			if (!open)
 				service.remove(compilerPath);
 		}
@@ -256,7 +261,7 @@ class ProjectWorkspace {
 
 	/** Every configuration that compiles the file at `path`: its detached one, or each project that owns it. */
 	public function configurationsOwning(path:String):Array<HaxeProjectConfiguration> {
-		var normalized = normalize(path), detached = detachedConfigurations.get(normalized);
+		var normalized = normalize(path), detached = detachedConfigurations.get(Paths.key(normalized));
 		if (detached != null)
 			return [detached];
 		var owning = [for (configuration in configurations) if (configuration.owns(normalized)) configuration];
@@ -311,7 +316,7 @@ class ProjectWorkspace {
 			return configurations.length == 1 ? configurations[0] : implicitConfiguration;
 		}
 		var normalized = normalize(path),
-			detached = detachedConfigurations.get(normalized);
+			detached = detachedConfigurations.get(Paths.key(normalized));
 		if (detached != null)
 			return detached;
 		if (preferredConfigurationId != null)
@@ -342,8 +347,7 @@ class ProjectWorkspace {
 				if (configuration.file == documentRoots.get(documentRoot))
 					return configuration;
 		for (root in unconfiguredSourceRoots)
-			if (normalized == root
-				|| StringTools.startsWith(normalized, (StringTools.endsWith(root, "/") ? root : root + "/")))
+			if (contains(root, normalized))
 				return implicitConfiguration;
 		if (implicitConfiguration != null && documentRoot == null && implicitConfiguration.owns(normalized))
 			return implicitConfiguration;
@@ -381,7 +385,7 @@ class ProjectWorkspace {
 			if (!configuredRoots.exists(root)) {
 				sourceRoots.push(root);
 				unconfiguredSourceRoots.push(root);
-				presumedOutputRoots.set(normalize(root), true);
+				presumedOutputRoots.set(Paths.key(normalize(root)), true);
 			}
 		// Only when no workspace folder is a project: the SDK's packages would otherwise be in its compiler, which would resolve
 		// haxeon.ui where its build does not. A project an open file is in (`documentConfigurations`) does not turn it off.
@@ -510,44 +514,51 @@ class ProjectWorkspace {
 	}
 
 	public function restore(path:String, service:LanguageService):Bool {
-		var normalized = normalize(path), source = diskSources.get(normalized);
+		var normalized = normalize(path),
+			key = Paths.key(normalized),
+			source = diskSources.get(key);
 		if (source != null) {
 			service.update(compilerPath(path), source, normalized);
 			return true;
-		} else if (compilerPathByDisk.exists(normalized)) {
+		} else if (compilerPathByDisk.exists(key)) {
 			service.remove(compilerPath(path));
-			detachedConfigurations.remove(normalized);
+			detachedConfigurations.remove(key);
 			return true;
 		}
 		return false;
 	}
 
 	public function hasDiskSource(path:String):Bool
-		return diskSources.exists(normalize(path));
+		return diskSources.exists(Paths.key(normalize(path)));
 
 	public function compilerPath(path:String):String {
 		var normalized = normalize(path),
-			known = compilerPathByDisk.get(normalized);
+			key = Paths.key(normalized),
+			known = compilerPathByDisk.get(key);
 		if (known != null)
 			return known;
 		var root = preferredSourceRoot(normalized);
 		if (root == null)
 			return path;
 		var modulePath = modulePath(root, normalized);
-		compilerPathByDisk.set(normalized, modulePath);
+		compilerPathByDisk.set(key, modulePath);
 		diskPathByCompiler.set(modulePath, normalized);
 		return modulePath;
 	}
 
 	/** The compiler's path of a file under a source root: relative to the root, under its package's directory for a package root. */
 	function modulePath(root:String, path:String):String {
-		var relative = relativePath(root, path), packageName = packageRootNames.get(root);
+		var relative = relativePath(root, path), packageName = packageRootNames.get(Paths.key(root));
 		return packageName == null ? relative : SourceManifestLoader.packagePath(relative, packageName);
 	}
 
 	public function diskPath(path:String):String {
 		var known = diskPathByCompiler.get(path);
-		return known == null ? path : known;
+		if (known != null)
+			return known;
+		var normalized = Paths.normalize(path);
+		known = diskPathByCompiler.get(normalized);
+		return known == null ? normalized : known;
 	}
 
 	function parseConfiguration(file:String):HaxeProjectConfiguration {
@@ -604,13 +615,13 @@ class ProjectWorkspace {
 					"--swf", "--jvm":
 					if (value != null) {
 						var directory = Path.directory(resolve(base, value));
-						if (directory != normalize(base))
-							outputDirectories.set(directory, true);
+						if (!Paths.equals(directory, normalize(base)))
+							outputDirectories.set(Paths.key(directory), true);
 						index++;
 					}
 				case "-cpp", "--cpp", "-cs", "--cs", "-java", "--java", "-php", "--php":
 					if (value != null) {
-						outputDirectories.set(resolve(base, value), true);
+						outputDirectories.set(Paths.key(resolve(base, value)), true);
 						index++;
 					}
 				default:
@@ -680,24 +691,24 @@ class ProjectWorkspace {
 		if (recordGlobalState) {
 			for (value in resolved.packages.packages) {
 				var packageRoot = local(value.root);
-				outputDirectories.set(resolve(packageRoot, value.manifest.outputDir), true);
+				outputDirectories.set(Paths.key(resolve(packageRoot, value.manifest.outputDir)), true);
 				for (source in value.sources) {
 					var directory = Path.directory(local(source));
 					while (directory.length > packageRoot.length) {
-						declaredSourceDirectories.set(directory, true);
+						declaredSourceDirectories.set(Paths.key(directory), true);
 						directory = Path.directory(directory);
 					}
 				}
 				for (root in value.sourceRoots.map(local))
-					if (root != packageRoot)
-						sourceFolders.set(root, true);
+					if (!Paths.equals(root, packageRoot))
+						sourceFolders.set(Paths.key(root), true);
 			}
 		}
 		for (root in inputs.roots.map(local))
 			if (roots.indexOf(root) < 0)
 				roots.push(root);
 		for (root in inputs.packageRoots)
-			packageRootNames.set(local(root.path), root.packageName);
+			packageRootNames.set(Paths.key(local(root.path)), root.packageName);
 		for (path in inputs.ffiInterfaces)
 			interfaces.set(local(path), File.getContent(path));
 		for (path in inputs.ffiProjections)
@@ -720,9 +731,11 @@ class ProjectWorkspace {
 			roots.push(local(generatedShaders));
 		if (recordGlobalState) {
 			// The manifest names the outputs of its source folders exactly; elsewhere build and out are presumed outputs.
-			for (root in roots)
-				if (!sourceFolders.exists(root))
-					presumedOutputRoots.set(root, true);
+			for (root in roots) {
+				var rootKey = Paths.key(root);
+				if (!sourceFolders.exists(rootKey))
+					presumedOutputRoots.set(rootKey, true);
+			}
 			if (ungenerated > 0)
 				errors.push('$file: $ungenerated FFI import(s) have not been generated yet; build the project once ("haxeon build")');
 		}
@@ -754,49 +767,55 @@ class ProjectWorkspace {
 	}
 
 	/** A class path that is its configuration's own directory is a project directory, where build and out are presumed outputs. */
-	function presumeProjectDirectoryOutputs(base:String, classPaths:Array<String>):Void
-		for (classPath in classPaths)
-			if (normalize(classPath) == normalize(base))
-				presumedOutputRoots.set(normalize(classPath), true);
+	function presumeProjectDirectoryOutputs(base:String, classPaths:Array<String>):Void {
+		var baseKey = Paths.key(normalize(base));
+		for (classPath in classPaths) {
+			var classPathKey = Paths.key(normalize(classPath));
+			if (classPathKey == baseKey)
+				presumedOutputRoots.set(classPathKey, true);
+		}
+	}
 
 	function loadSources(root:String, service:LanguageService, isOpen:String->Bool):Void {
 		if (!FileSystem.exists(root) || !FileSystem.isDirectory(root)) {
 			errors.push('Source root does not exist: $root');
 			return;
 		}
-		var pending = [root], loaded = 0, presumeOutputs = presumedOutputRoots.exists(normalize(root));
+		var pending = [root], loaded = 0, presumeOutputs = presumedOutputRoots.exists(Paths.key(normalize(root)));
 		while (pending.length > 0 && loaded < 10000) {
 			var directory = pending.pop(),
 				names = FileSystem.readDirectory(directory);
 			names.sort(Reflect.compare);
 			for (name in names) {
-				var path = normalize(Path.join([directory, name]));
+				var path = normalize(Path.join([directory, name])),
+					pathKey = Paths.key(path);
 				if (name == ".git"
 					|| name == "node_modules"
 					|| name == "vendor"
-					|| outputDirectories.exists(path)
+					|| outputDirectories.exists(pathKey)
 					|| (presumeOutputs && (name == "build" || name == "out")
-					&& !declaredSourceDirectories.exists(path)))
+					&& !declaredSourceDirectories.exists(pathKey)))
 					continue;
 				if (FileSystem.isDirectory(path))
 					pending.push(path);
 				else if (StringTools.endsWith(name, ".hx")) {
-					if (preferredSourceRoot(path) != root)
+					var preferred = preferredSourceRoot(path);
+					if (preferred == null || !Paths.equals(preferred, root))
 						continue;
 					var source = FileVersion.readSource(path),
 						compilerPath = modulePath(root, path);
 					var existing = diskPathByCompiler.get(compilerPath);
-					if (existing != null && existing != path) {
+					if (existing != null && !Paths.equals(existing, path)) {
 						errors.push('Conflicting module identity $compilerPath: $existing and $path');
 						continue;
 					}
-					var previous = compilerPathByDisk.get(path);
+					var previous = compilerPathByDisk.get(pathKey);
 					if (previous != null && previous != compilerPath) {
 						diskPathByCompiler.remove(previous);
 						service.remove(previous);
 					}
-					diskSources.set(path, source);
-					compilerPathByDisk.set(path, compilerPath);
+					diskSources.set(pathKey, source);
+					compilerPathByDisk.set(pathKey, compilerPath);
 					diskPathByCompiler.set(compilerPath, path);
 					if (!isOpen(path))
 						service.update(compilerPath, source, path);
@@ -811,17 +830,17 @@ class ProjectWorkspace {
 	}
 
 	function preferredSourceRoot(path:String):Null<String> {
-		var result:Null<String> = null;
+		var result:Null<String> = null, candidate = Paths.key(path);
 		for (root in sourceRoots)
-			if ((path == root || StringTools.startsWith(path, (StringTools.endsWith(root, "/") ? root : root + "/")))
-				&& (result == null || root.length > result.length))
+			if (Paths.keyContains(Paths.key(root), candidate) && (result == null || root.length > result.length))
 				result = root;
 		return result;
 	}
 
 	function workspaceOwns(path:String):Bool {
+		var candidate = Paths.key(path);
 		for (root in workspaceRootPaths)
-			if (path == root || StringTools.startsWith(path, (StringTools.endsWith(root, "/") ? root : root + "/")))
+			if (Paths.keyContains(Paths.key(root), candidate))
 				return true;
 		return false;
 	}
@@ -855,18 +874,23 @@ class ProjectWorkspace {
 		return normalize(Path.isAbsolute(path) ? path : Path.join([base, path]));
 
 	static function contains(root:String, path:String):Bool
-		return path == root || StringTools.startsWith(path, StringTools.endsWith(root, "/") ? root : root + "/");
+		return Paths.keyContains(Paths.key(root), Paths.key(path));
 
 	static function relativePath(root:String, path:String):String {
-		var prefix = StringTools.endsWith(root, "/") ? root : root + "/";
-		return StringTools.startsWith(path, prefix) ? path.substr(prefix.length) : path;
+		var rootKey = Paths.key(root), pathKey = Paths.key(path);
+		if (StringTools.startsWith(pathKey, rootKey)) {
+			if (StringTools.endsWith(rootKey, "/"))
+				return path.substr(rootKey.length);
+			if (pathKey.length > rootKey.length && pathKey.charCodeAt(rootKey.length) == "/".code)
+				return path.substr(rootKey.length + 1);
+		}
+		return path;
 	}
 
 	static function longestOwningPath(configuration:HaxeProjectConfiguration, path:String):Int {
-		var result = -1;
+		var result = -1, candidate = Paths.key(path);
 		for (classPath in configuration.classPaths)
-			if (path == classPath
-				|| StringTools.startsWith(path, (StringTools.endsWith(classPath, "/") ? classPath : classPath + "/")))
+			if (Paths.keyContains(Paths.key(classPath), candidate))
 				result = Std.int(Math.max(result, classPath.length));
 		return result;
 	}
@@ -875,7 +899,7 @@ class ProjectWorkspace {
 		return normalize(FileUri.toPath(uri));
 
 	static function normalize(path:String):String
-		return StringTools.replace(FileSystem.absolutePath(path), "\\", "/");
+		return Paths.normalize(FileSystem.absolutePath(path));
 }
 
 /**
@@ -884,7 +908,7 @@ class ProjectWorkspace {
 	its resolved form.
 **/
 private class LinkSpelling {
-	final ancestors:Array<{spelled:String, resolved:String}> = [];
+	final ancestors:Array<{spelled:String, resolved:String, resolvedKey:String}> = [];
 
 	public function new(anchor:String) {
 		var directory = anchor;
@@ -892,9 +916,9 @@ private class LinkSpelling {
 		// would map the drive to wherever the process happens to run.
 		while (directory.length > 0 && !~/^[A-Za-z]:\/?$/.match(directory)) {
 			if (FileSystem.exists(directory)) {
-				var resolved = StringTools.replace(FileSystem.fullPath(directory), "\\", "/");
+				var resolved = Paths.normalize(FileSystem.fullPath(directory));
 				if (resolved != directory)
-					ancestors.push({spelled: directory, resolved: resolved});
+					ancestors.push({spelled: directory, resolved: resolved, resolvedKey: Paths.key(resolved)});
 			}
 			var parent = Path.directory(directory);
 			if (parent.length == 2 && parent.charCodeAt(1) == ":".code)
@@ -906,10 +930,11 @@ private class LinkSpelling {
 	}
 
 	public function respell(path:String):String {
+		var pathKey = Paths.key(path);
 		for (ancestor in ancestors)
-			if (path == ancestor.resolved)
+			if (pathKey == ancestor.resolvedKey)
 				return ancestor.spelled;
-			else if (StringTools.startsWith(path, ancestor.resolved + "/"))
+			else if (Paths.keyContains(ancestor.resolvedKey, pathKey))
 				return ancestor.spelled + path.substr(ancestor.resolved.length);
 		return path;
 	}

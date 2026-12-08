@@ -1,6 +1,7 @@
 package editor.lsp;
 
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 
 /** One open LSP document with monotonically versioned text and position conversion. */
@@ -119,10 +120,10 @@ class DocumentStore {
 	public function open(uri:String, version:Int, source:String):LspDocument {
 		var path = FileUri.toPath(uri), previous = byUri.get(uri);
 		if (previous != null)
-			uriByPath.remove(previous.path);
+			uriByPath.remove(Paths.key(previous.path));
 		var document = new LspDocument(uri, path, version, source);
 		byUri.set(uri, document);
-		uriByPath.set(path, uri);
+		uriByPath.set(Paths.key(path), uri);
 		return document;
 	}
 
@@ -143,7 +144,7 @@ class DocumentStore {
 	public function close(uri:String):Void {
 		var document = byUri.get(uri);
 		if (document != null)
-			uriByPath.remove(document.path);
+			uriByPath.remove(Paths.key(document.path));
 		byUri.remove(uri);
 	}
 
@@ -155,12 +156,12 @@ class DocumentStore {
 	}
 
 	public function forPath(path:String):Null<LspDocument> {
-		var uri = uriByPath.get(path);
+		var uri = uriByPath.get(Paths.key(path));
 		return uri == null ? null : byUri.get(uri);
 	}
 
 	public function uri(path:String):String {
-		var known = uriByPath.get(path);
+		var known = uriByPath.get(Paths.key(path));
 		return known == null ? FileUri.fromPath(path) : known;
 	}
 }

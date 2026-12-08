@@ -3,6 +3,7 @@ package editor.lsp;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.modules.ModulePath;
 import compiler.core.CancellationError;
 import compiler.core.CancellationToken;
@@ -282,10 +283,8 @@ class LspProtocol {
 		return joins;
 	}
 
-	static function comparablePath(path:String):String {
-		var normalized = haxe.io.Path.normalize(StringTools.replace(path, "\\", "/"));
-		return Sys.systemName() == "Windows" ? normalized.toLowerCase() : normalized;
-	}
+	static inline function comparablePath(path:String):String
+		return Paths.key(path);
 
 	/**
 		Whether parsed notification `request` opens a document with the text the compiler already holds in memory for that file,
@@ -1604,7 +1603,9 @@ class LspProtocol {
 			open = documents.forPath(diskPath);
 		if (open != null)
 			return open;
-		var state = service.compiler.modules.get(ModulePath.fromFile(path));
+		var state = service.compiler.moduleForPath(path);
+		if (state == null && diskPath != path)
+			state = service.compiler.moduleForPath(diskPath);
 		if (state == null)
 			throw new InternalError('Unknown source path: $path');
 		return new LspDocument(documents.uri(diskPath), diskPath, state.revision, state.source.text);

@@ -2815,6 +2815,59 @@ class LspProtocolMain {
 			throw "FFI reload reused stale declaration provenance: " + Json.stringify(reloadedDefinition);
 
 		Sys.println("PASS: manifest FFI interfaces, projections and reload preserve unsaved overlays");
+
+		// Call hierarchy on a stdlib function loaded by ModuleSourceLoader must normalize Windows separators and resolve incoming calls.
+		var stdlibProtocol = new LspProtocol(new compiler.service.LanguageService("stdlib", null, true)),
+			stdlibCallerUri = "file:///workspace/StdlibCaller.hx",
+			stdlibCallerSource =
+				"import haxe.CallStack;\nclass StdlibCaller {\n  public static function main():Int {\n    var stack = CallStack.callStack();\n    return stack.length;\n  }\n}\n",
+			stdlibCallerDoc = new LspDocument(stdlibCallerUri, "/workspace/StdlibCaller.hx", 1, stdlibCallerSource);
+		request(stdlibProtocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 901,
+			method: "initialize",
+			params: {}
+		}));
+		stdlibProtocol.handle(Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {
+				textDocument: {
+					uri: stdlibCallerUri,
+					version: 1,
+					languageId: "haxe",
+					text: stdlibCallerSource
+				}
+			}
+		}));
+		var preparedStdlib = request(stdlibProtocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 902,
+			method: "textDocument/prepareCallHierarchy",
+			params: {
+				textDocument: {uri: stdlibCallerUri},
+				position: stdlibCallerDoc.position(stdlibCallerSource.indexOf("callStack") + 2)
+			}
+		}));
+		if (preparedStdlib.result == null || preparedStdlib.result.length != 1)
+			throw "LSP did not prepare call hierarchy item for stdlib haxe.CallStack.callStack";
+		var stdlibItemUri:String = preparedStdlib.result[0].uri;
+		if (stdlibItemUri.indexOf("\\") >= 0 || stdlibItemUri.indexOf("%5C") >= 0 || stdlibItemUri.indexOf("%5c") >= 0)
+			throw "stdlib call hierarchy URI contained unnormalized backslashes: " + stdlibItemUri;
+		var stdlibIncoming = request(stdlibProtocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 903,
+			method: "callHierarchy/incomingCalls",
+			params: {item: preparedStdlib.result[0]}
+		}));
+		var foundStdlibCaller = false;
+		for (entry in cast(stdlibIncoming.result, Array<Dynamic>))
+			if (entry.from.uri == stdlibCallerUri && entry.from.name == "main")
+				foundStdlibCaller = true;
+		if (!foundStdlibCaller)
+			throw "callHierarchy/incomingCalls on stdlib item did not return StdlibCaller.main: "
+				+ Json.stringify(stdlibIncoming.result);
+		Sys.println("PASS: stdlib call hierarchy normalizes Windows paths and resolves incoming calls");
 	}
 
 	static function request(protocol:LspProtocol, message:String):Dynamic {

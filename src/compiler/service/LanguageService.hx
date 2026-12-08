@@ -1,6 +1,7 @@
 package compiler.service;
 
 import compiler.core.Maps;
+import compiler.core.Paths;
 import compiler.core.PeakProbe;
 import compiler.modules.ModuleReachability;
 import compiler.types.DeclarationIndex.DeclarationId;
@@ -348,11 +349,11 @@ class LanguageService {
 		#if (target.threaded && !eval)
 		editorSourcesMutex.release();
 		#end
-		if (known == null || known.text != source || known.physicalPath != physicalPath)
+		if (known == null || known.text != source || !Paths.equals(known.physicalPath ?? path, physicalPath ?? path))
 			return false;
 		var state = compiler.modules.get(ModulePath.fromFile(path));
-		return state != null && state.source.path == path && state.loadedText == source
-			&& state.source.physicalPath == (physicalPath ?? path);
+		return state != null && Paths.equals(state.source.path, path) && state.loadedText == source
+			&& Paths.equals(state.source.physicalPath, physicalPath ?? path);
 	}
 
 	/** The physical path on disk recorded for `module`, or null if unknown. */
@@ -389,10 +390,8 @@ class LanguageService {
 		return result;
 	}
 
-	static function comparablePhysicalPath(path:String):String {
-		var normalized = haxe.io.Path.normalize(StringTools.replace(path, "\\", "/"));
-		return Sys.systemName() == "Windows" ? normalized.toLowerCase() : normalized;
-	}
+	static inline function comparablePhysicalPath(path:String):String
+		return Paths.key(path);
 
 	final workspaceIndex:Map<String, WorkspaceIndexEntry> = [];
 	var workspaceIndexOrder:Array<String> = [];
@@ -662,11 +661,9 @@ class LanguageService {
 		if (scope == null || physicalPath == null)
 			return true;
 		var candidate = comparablePhysicalPath(physicalPath);
-		for (root in scope) {
-			var prefix = StringTools.endsWith(root, "/") ? root : root + "/";
-			if (candidate == root || StringTools.startsWith(candidate, prefix))
+		for (root in scope)
+			if (Paths.keyContains(root, candidate))
 				return true;
-		}
 		return false;
 	}
 
@@ -3191,7 +3188,7 @@ class LanguageService {
 		return state.ast != null || state.recoveredSemanticModel != null ? state.revision : state.lastGoodRevision;
 
 	function stateFor(path:String):Null<ModuleState>
-		return compiler.modules.get(ModulePath.fromFile(path));
+		return compiler.moduleForPath(path);
 
 	static function effectiveAst(state:ModuleState):Null<compiler.syntax.Ast.AstProgram>
 		return state.ast != null ? state.ast : state.recoveredAst != null ? state.recoveredAst : state.lastGoodAst;

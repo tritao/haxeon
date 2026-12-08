@@ -6,6 +6,7 @@ import compiler.backend.BackendTargets;
 import compiler.compilation.BackendArtifact.HlArtifact;
 import compiler.core.FileVersion;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.StdlibNames;
 import compiler.ffi.FfiRegistry.FfiConfiguration;
 import compiler.ffi.FfiRegistry.FfiInterfaceSource;
@@ -385,18 +386,19 @@ class CompilerSession {
 
 	function read(path:String):String {
 		// fullPath is null for a path that does not exist (a source list that names a deleted file).
-		var key = FileSystem.fullPath(path);
-		if (key == null)
+		var resolved = FileSystem.fullPath(path);
+		if (resolved == null)
 			throw new InternalError('Source file does not exist: $path');
+		var key = Paths.key(resolved);
 		var cached = requestSources.get(key);
 		if (cached != null)
 			return cached;
 		var known = sourceReads.get(key), text:String;
-		var current = known != null && known.settled ? FileVersion.of(key) : null;
+		var current = known != null && known.settled ? FileVersion.of(resolved) : null;
 		if (known != null && current != null && current.compare(known.version) == 0)
 			text = known.text;
 		else {
-			var read = FileVersion.readVersionedSource(key);
+			var read = FileVersion.readVersionedSource(resolved);
 			// The same text keeps the String the modules hold, which they then find unchanged without reading it.
 			text = known != null && known.text == read.text ? known.text : read.text;
 			sourceReads.set(key, {

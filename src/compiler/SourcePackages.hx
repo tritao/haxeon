@@ -1,5 +1,6 @@
 package compiler;
 
+import compiler.core.Paths;
 import haxe.io.Path;
 
 /**
@@ -36,7 +37,7 @@ class SourcePackage {
  * API model gives each source relative to its package's directory.
  */
 class SourcePackages {
-	final entries:Array<{name:String, root:String}>;
+	final entries:Array<{name:String, root:String, rootKey:String}>;
 	final owners:Map<String, Null<{name:String, file:String}>> = [];
 	final friends:Map<String, Array<String>> = [];
 
@@ -45,22 +46,29 @@ class SourcePackages {
 			if (entry.friends.length > 0)
 				friends.set(entry.name, entry.friends);
 		entries = [for (entry in packages) {
-			name: entry.name, root: Path.addTrailingSlash(absolute(entry.root))
+			var root = Path.addTrailingSlash(absolute(entry.root)),
+				key = Paths.key(root);
+			{
+				name:entry.name, root:root, rootKey:StringTools.endsWith(key, "/") ? key : key + "/"
+			};
 		}];
 		entries.sort((left, right) -> right.root.length - left.root.length);
 	}
 
 	/** The package holding the source at `path`, with the source's path relative to the package's directory. */
 	public function locate(path:String):Null<{name:String, file:String}> {
-		if (owners.exists(path))
-			return owners.get(path);
-		var full = absolute(path), found:Null<{name:String, file:String}> = null;
+		var cacheKey = Paths.key(path);
+		if (owners.exists(cacheKey))
+			return owners.get(cacheKey);
+		var full = absolute(path),
+			fullKey = Paths.key(full),
+			found:Null<{name:String, file:String}> = null;
 		for (entry in entries)
-			if (StringTools.startsWith(full, entry.root)) {
+			if (StringTools.startsWith(fullKey, entry.rootKey)) {
 				found = {name: entry.name, file: full.substr(entry.root.length)};
 				break;
 			}
-		owners.set(path, found);
+		owners.set(cacheKey, found);
 		return found;
 	}
 
@@ -79,5 +87,5 @@ class SourcePackages {
 	}
 
 	public static function absolute(path:String):String
-		return Path.normalize(Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]));
+		return Paths.normalize(Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]));
 }

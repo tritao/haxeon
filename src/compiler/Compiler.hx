@@ -1,6 +1,7 @@
 package compiler;
 
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceFile;
@@ -609,8 +610,8 @@ class Compiler {
 		}
 		if (modules.exists(name)) {
 			var current:ModuleState = modules.get(name);
-			if (current.source.path == path) {
-				if (current.loadedText == source && current.source.physicalPath == (physicalPath ?? path))
+			if (Paths.equals(current.source.path, path)) {
+				if (current.loadedText == source && Paths.equals(current.source.physicalPath, physicalPath ?? path))
 					return current;
 				isStandardLibrarySource = current.source.isStandardLibrarySource;
 			}
@@ -740,12 +741,27 @@ class Compiler {
 			startedAt, startedAt, startedAt);
 	}
 
+	/** Looks up the loaded module for `path`, by compiler module path first and canonical source/physical path otherwise. */
+	public function moduleForPath(path:String):Null<ModuleState> {
+		var direct = modules.get(ModulePath.fromFile(path));
+		if (direct != null)
+			return direct;
+		var target = Paths.key(path);
+		for (module in modules) {
+			var sourcePath = module.source.path;
+			if (sourcePath == path || Paths.key(sourcePath) == target)
+				return module;
+			var physical = module.source.physicalPath;
+			if (physical != sourcePath && (physical == path || Paths.key(physical) == target))
+				return module;
+		}
+		return null;
+	}
+
 	/** The module a source file holds: the one loaded from it, under whatever name it was given, or the name its path gives. */
 	function moduleNameOf(path:String):String {
-		for (name => module in modules)
-			if (module.source.path == path)
-				return name;
-		return ModulePath.fromFile(path);
+		var found = moduleForPath(path);
+		return found != null ? found.name : ModulePath.fromFile(path);
 	}
 
 	/** A copy of the state (`SessionState.copyForCandidate`) in which module `name` is `source`, as `update` would make it. */

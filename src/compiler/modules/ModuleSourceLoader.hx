@@ -2,6 +2,7 @@ package compiler.modules;
 
 import compiler.core.FileVersion;
 import compiler.core.InternalError;
+import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.core.UsageError;
 import sys.FileSystem;
@@ -14,6 +15,7 @@ class ModuleSourceLoader {
 	 */
 	final roots:Array<{
 		path:String,
+		keyPath:String,
 		packagePrefix:Null<String>,
 		prefixNames:Array<String>,
 		isStandardLibrary:Bool,
@@ -65,14 +67,16 @@ class ModuleSourceLoader {
 	}
 
 	function addRootMapping(path:String, packagePrefix:Null<String>, isStandardLibrary:Bool, packageCode:Bool):Void {
+		var keyPath = Paths.key(path);
 		for (root in roots)
-			if (root.path == path && root.packagePrefix == packagePrefix) {
+			if (root.keyPath == keyPath && root.packagePrefix == packagePrefix) {
 				root.isStandardLibrary = root.isStandardLibrary || isStandardLibrary;
 				root.packageCode = root.packageCode || packageCode;
 				return;
 			}
 		roots.push({
 			path: path,
+			keyPath: keyPath,
 			packagePrefix: packagePrefix,
 			prefixNames: packagePrefix == null ? [] : packagePrefix.split("."),
 			isStandardLibrary: isStandardLibrary,
@@ -107,7 +111,7 @@ class ModuleSourceLoader {
 			if (declaresOther(text, packageOf(name)))
 				continue;
 			// The standard library overrides Haxe's std by design, so a second copy beside it is not a second root.
-			if (found != null && found.path != path && !found.standard && !root.isStandardLibrary)
+			if (found != null && !Paths.equals(found.path, path) && !found.standard && !root.isStandardLibrary)
 				throw new InternalError('Module "$name" is in two source roots: ${found.path} and $path');
 			if (found == null)
 				found = {path: path, text: text, standard: root.isStandardLibrary, packageCode: root.packageCode};
@@ -132,7 +136,7 @@ class ModuleSourceLoader {
 
 	function visitDirectory(directory:String, packageName:String, packageRoot:Null<String>, matches:String->Bool,
 			seen:Map<String, ModuleState>, visit:ModuleState->Void, ancestors:Array<String>):Void {
-		var real = FileSystem.fullPath(directory);
+		var real = Paths.key(FileSystem.fullPath(directory));
 		if (ancestors.indexOf(real) >= 0)
 			return;
 		var entries = listing(directory);
@@ -189,10 +193,9 @@ class ModuleSourceLoader {
 	public function isStandardLibraryFile(path:String):Bool {
 		if (!FileSystem.exists(path))
 			return false;
-		var file = FileSystem.fullPath(path);
+		var file = Paths.key(FileSystem.fullPath(path));
 		for (root in roots)
-			if (root.isStandardLibrary
-				&& (StringTools.startsWith(file, root.path + "/") || StringTools.startsWith(file, root.path + "\\")))
+			if (root.isStandardLibrary && Paths.keyContains(root.keyPath, file))
 				return true;
 		return false;
 	}
@@ -337,6 +340,7 @@ class ModuleSourceLoader {
 		for (root in roots)
 			result.roots.push({
 				path: root.path,
+				keyPath: root.keyPath,
 				packagePrefix: root.packagePrefix,
 				prefixNames: root.prefixNames,
 				isStandardLibrary: root.isStandardLibrary,
@@ -350,8 +354,8 @@ class ModuleSourceLoader {
 		// Checked first: the full path of a missing directory is null.
 		if (!FileSystem.exists(path) || !FileSystem.isDirectory(path))
 			throw new UsageError('$what "$path" is not a directory');
-		var result = FileSystem.fullPath(path);
-		while (result.length > 1 && (StringTools.endsWith(result, "/") || StringTools.endsWith(result, "\\")))
+		var result = Paths.normalize(FileSystem.fullPath(path));
+		while (result.length > 1 && StringTools.endsWith(result, "/"))
 			result = result.substring(0, result.length - 1);
 		return result;
 	}
