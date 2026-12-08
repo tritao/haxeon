@@ -52,6 +52,12 @@ class HashGenerator {
 				var requested = session.programOutput.requests.hashes.get(name);
 				if (requested == null)
 					throw new InternalError('Missing hash-generation request "$name"');
+				var kept = session.keptHelper(name, requested.origin,
+					session.helperSpan(requested.type, requested.span));
+				if (kept != null && EnumConformanceMethods.method(session, requested.type, "hash") == null) {
+					generated.set(name, kept);
+					continue;
+				}
 				var context = session.enterHelperBody(name, requested.origin, "$hash");
 				try {
 					generated.set(name, hashFunction(session, requested));

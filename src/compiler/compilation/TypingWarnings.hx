@@ -1,6 +1,7 @@
 package compiler.compilation;
 
 import compiler.core.Diagnostic;
+import compiler.core.Maps;
 import compiler.modules.ModuleState;
 import compiler.semantic.ModuleCanonicalizer;
 import compiler.types.TypedAst.TypedFunction;
@@ -50,20 +51,44 @@ class TypingWarnings {
 				for (warning in warnings)
 					entry.push(warning);
 		}
-		for (fn in typed.functions)
-			record(moduleByPath.get(fn.span.file.path), ownerKey(fn), fn.warnings);
+		for (fn in typed.functions) {
+			var module = moduleByPath.get(fn.span.file.path);
+			if (module == null)
+				continue;
+			if (fn.warnings == null || fn.warnings.length == 0) {
+				var state = context.state.modules.get(module);
+				if (state == null || Maps.isEmpty(state.typingWarnings))
+					continue;
+			}
+			record(module, ownerKey(fn), fn.warnings);
+		}
 		for (classDecl in typed.classes)
 			for (field in classDecl.fields)
-				if (field.initializer != null)
-					record(moduleByPath.get(field.span.file.path),
-						compiler.semantic.InitializerUnit.of(classDecl.name, field.name), field.warnings);
+				if (field.initializer != null) {
+					var module = moduleByPath.get(field.span.file.path);
+					if (module == null)
+						continue;
+					if (field.warnings == null || field.warnings.length == 0) {
+						var state = context.state.modules.get(module);
+						if (state == null || Maps.isEmpty(state.typingWarnings))
+							continue;
+					}
+					record(module, compiler.semantic.InitializerUnit.of(classDecl.name, field.name), field.warnings);
+				}
 		for (name in names) {
 			var state = context.state.modules.get(name);
 			if (state == null)
 				continue;
 			var stored = state.typingWarnings,
-				byKey = typedNow.get(name),
-				next:Map<String, Array<Diagnostic>> = [],
+				byKey = typedNow.get(name);
+			if (byKey == null && Maps.isEmpty(stored)) {
+				if (state.diagnostics.length == 0 && state.parseWarnings.length == 0
+					&& state.generationWarnings.length == 0)
+					continue;
+				if (listsWarnings(state.diagnostics, state.parseWarnings, [], state.generationWarnings))
+					continue;
+			}
+			var next:Map<String, Array<Diagnostic>> = [],
 				declared:Null<Map<String, Bool>> = null,
 				pruned = false;
 			for (key => warnings in stored) {

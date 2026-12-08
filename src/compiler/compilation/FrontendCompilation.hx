@@ -502,7 +502,7 @@ class FrontendCompilation {
 		PhaseCollections.end("typing", context.options.phaseCollections);
 		TypingWarnings.publish(context, entryModule, build.names, build.typed(), rollbackModules,
 			build.semanticAssembly.defaultCopies, build.semanticAssembly.defaultUnits);
-		rebuildSemanticIndex(build, typedFieldTypes(build));
+		rebuildSemanticIndex(build, build.indexSemantics ? typedFieldTypes(build) : null);
 		PeakProbe.mark("semantic-index-done");
 		if (lowerToIr || !context.analysisOnly)
 			publishObjects(build);
@@ -1233,10 +1233,10 @@ class FrontendCompilation {
 	 * New semantic models for the modules whose functions were selected, and for those whose model shows an unannotated field with
 	 * another type than `fieldTypes` (the types typing gave, by key), with their type references indexed.
 	 */
-	static function rebuildSemanticIndex(build:FrontendBuild, fieldTypes:Map<String, CompilerType>):Void {
+	static function rebuildSemanticIndex(build:FrontendBuild, fieldTypes:Null<Map<String, CompilerType>>):Void {
 		var context = build.context;
 		var reindexedModules = indexedModules(build);
-		if (build.indexSemantics) {
+		if (build.indexSemantics && fieldTypes != null) {
 			var classModules:Map<String, String> = [];
 			for (name in build.names) {
 				var state = context.state.modules.get(name), ast = state == null ? null : state.ast;
@@ -1600,6 +1600,25 @@ class FrontendCompilation {
 				}
 				generatedNames.set(fn.name, true);
 			}
+			var current:ModuleState = context.state.modules.get(module),
+				keyPathRecord = keyPathUses.get(fn.name),
+				semanticOrigin = fn.origin,
+				semanticallyInvalidated = invalidated.exists(fn.name) || semanticOrigin != null
+					&& invalidated.exists(semanticOrigin);
+			if (semanticallyInvalidated)
+				retyped.push(fn.name);
+			touchedModules.set(module, true);
+			// A function kept as the last build made it, already published at this module's current revision with its IR
+			// and key paths unchanged, needs no copy of the module state.
+			if (current != null && current.typedFunctions.get(fn.name) == fn
+				&& current.typedSourceRevisions.get(fn.name) == current.revision
+				&& (keyPathRecord == null ? !current.keyPathUses.exists(fn.name)
+				: current.keyPathUses.get(fn.name) == keyPathRecord)
+				&& !(indexSemantics && current.semanticModel != null && !defaultCopy(build, fn))
+				&& lowerToIr && !current.pendingIrFunctions.exists(fn.name)
+				&& current.irFunctions.get(fn.name) != null
+				&& current.irSourceRevisions.get(fn.name) == current.revision)
+				continue;
 			var state = context.state.writableState(module, rollbackModules),
 				held = state.typedFunctions.get(fn.name);
 			state.typedFunctions.set(fn.name, fn);
@@ -1609,7 +1628,6 @@ class FrontendCompilation {
 				keepMadeObjects(state, fn.name, objectsMadeBy(fn, closureObjects));
 			}
 			state.typedSourceRevisions.set(fn.name, state.revision);
-			var keyPathRecord = keyPathUses.get(fn.name);
 			if (keyPathRecord != null)
 				state.keyPathUses.set(fn.name, keyPathRecord);
 			else
@@ -1625,13 +1643,6 @@ class FrontendCompilation {
 					state.unindexedBodies.set(fn.name, true);
 				}
 			}
-			// A lambda names the function it is written in as its origin, so it is retyped with that function.
-			var semanticOrigin = fn.origin;
-			var semanticallyInvalidated = invalidated.exists(fn.name) || semanticOrigin != null
-				&& invalidated.exists(semanticOrigin);
-			if (semanticallyInvalidated)
-				retyped.push(fn.name);
-			touchedModules.set(module, true);
 			if (lowerToIr) {
 				var previous = state.pendingIrFunctions.exists(fn.name) ? null : state.irFunctions.get(fn.name);
 				state.irSourceRevisions.set(fn.name, state.revision);

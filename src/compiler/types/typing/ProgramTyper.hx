@@ -179,6 +179,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		typesBodies = selected != null && !Maps.isEmpty(selected);
 		declarationsKept = cachedMetadata != null;
 		session.keptHelpers = retained == null ? null : retained.helpers;
+		session.declaresFunction = declaresFunction;
 		assembler.bindKeptUses(kept == null ? null : kept.typeUses, kept == null ? null : kept.keepTypeUses,
 			kept != null && kept.check);
 		session.bindSemantic(semantic, bodyTyper.defaultValueType, this, kept == null ? null : kept.moduleKeys,

@@ -1251,8 +1251,14 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public function keptHelper(helper:String, origin:String,
 			span:SourceSpan):Null<compiler.types.TypedAst.TypedFunction> {
 		var kept = keptHelpers == null ? null : keptHelpers.get(helper);
-		return kept != null && kept.origin == origin && samePlace(kept.span, span) ? kept : null;
+		if (kept == null || !samePlace(kept.span, span))
+			return null;
+		return kept.origin == origin
+			|| kept.origin != null && declaresFunction != null && declaresFunction(kept.origin) ? kept : null;
 	}
+
+	/** Whether a function name is declared by a module in the current program (`KeptDeclarations.declares`). */
+	public var declaresFunction:Null<String->Bool> = null;
 
 	/** Whether two spans are the same place of the same parse, or the same compiler-owned place. */
 	static function samePlace(left:SourceSpan, right:SourceSpan):Bool {
