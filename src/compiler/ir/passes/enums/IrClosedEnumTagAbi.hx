@@ -328,27 +328,66 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			return functions;
 		}
 		var result = new IrProgram(program.entryPoint);
-		result.natives = [for (native in program.natives) projectNative(native)];
-		result.cNatives = [for (native in program.cNatives) projectCNative(native)];
+		result.natives = [for (native in program.natives) {
+			var changed = changes(native.result);
+			if (!changed)
+				for (argument in native.arguments)
+					if (changes(argument)) {
+						changed = true;
+						break;
+					}
+			changed ? projectNative(native) : native;
+		}];
+		result.cNatives = [for (native in program.cNatives) {
+			var changed = changes(native.result);
+			if (!changed)
+				for (argument in native.arguments)
+					if (changes(argument)) {
+						changed = true;
+						break;
+					}
+			changed ? projectCNative(native) : native;
+		}];
 		result.functions = functions;
 		// Only the selected tag carriers change; native placement and optional payload widths stay intact.
-		result.objects = [for (object in program.objects)
-			{
+		result.objects = [for (object in program.objects) {
+			var fields = object.fields, changed = false;
+			for (field in fields)
+				if (changes(field.type)) {
+					changed = true;
+					break;
+				}
+			!changed ? object : {
 				name: object.name,
 				isValue: object.isValue,
 				nativeLayout: object.nativeLayout,
 				base: object.base,
 				interfaces: object.interfaces,
-				fields: [for (field in object.fields)
-					{
+				fields: [for (field in fields)
+					!changes(field.type) ? field : {
 						name: field.name,
 						type: physical(field.type),
 						nativeLayout: field.nativeLayout
 					}],
 				methods: object.methods
-			}];
-		result.interfaces = [for (entry in program.interfaces)
-			{
+			};
+		}];
+		result.interfaces = [for (entry in program.interfaces) {
+			var changed = false;
+			for (method in entry.methods) {
+				if (changes(method.result)) {
+					changed = true;
+					break;
+				}
+				for (argument in method.arguments)
+					if (changes(argument)) {
+						changed = true;
+						break;
+					}
+				if (changed)
+					break;
+			}
+			!changed ? entry : {
 				name: entry.name,
 				bases: entry.bases,
 				methods: [for (method in entry.methods)
@@ -357,9 +396,20 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 						arguments: [for (argument in method.arguments) physical(argument)],
 						result: physical(method.result)
 					}]
-			}];
-		result.enums = [for (entry in program.enums)
-			{
+			};
+		}];
+		result.enums = [for (entry in program.enums) {
+			var changed = false;
+			for (enumCase in entry.cases) {
+				for (type in enumCase.params)
+					if (changes(type)) {
+						changed = true;
+						break;
+					}
+				if (changed)
+					break;
+			}
+			!changed ? entry : {
 				name: entry.name,
 				isRecursive: entry.isRecursive,
 				inlineStorage: entry.inlineStorage,
@@ -367,11 +417,15 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 					{
 						name: enumCase.name, params: [for (type in enumCase.params) physical(type)]
 					}]
-			}];
-		result.staticFields = [for (field in program.staticFields)
-			{
-				name: field.name, type: physical(IrTypeTools.valueType(field.type))
-			}];
+			};
+		}];
+		result.staticFields = [for (field in program.staticFields) {
+			var valueType = IrTypeTools.valueType(field.type);
+			!IrTypeTools.declaresWidth(field.type) && !changes(valueType) ? field : {
+				name: field.name,
+				type: physical(valueType)
+			};
+		}];
 		result.keepFacts(program);
 		projected = result;
 		return functions;

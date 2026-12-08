@@ -150,8 +150,11 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
 		var index = names;
-		if (needsEqual && requested.length > 0 && index != null)
-			functions.push(dispatcher(requested, index, declaredEquatable));
+		if (needsEqual && requested.length > 0 && index != null) {
+			var result = functions.copy();
+			result.push(dispatcher(requested, index, declaredEquatable));
+			return result;
+		}
 		return functions;
 	}
 

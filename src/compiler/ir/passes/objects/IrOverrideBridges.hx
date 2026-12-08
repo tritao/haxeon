@@ -179,9 +179,12 @@ class IrOverrideBridges extends IrFunctionPass {
 			name: name, adapter: adapter
 		}];
 		made.sort((a, b) -> Reflect.compare(a.name, b.name));
+		var result = functions.copy();
 		for (entry in made)
-			functions.push(entry.adapter);
-		return functions.concat(bridges);
+			result.push(entry.adapter);
+		for (bridge in bridges)
+			result.push(bridge);
+		return result;
 	}
 
 	/** One adapter per receiver class, method and caller signature. */

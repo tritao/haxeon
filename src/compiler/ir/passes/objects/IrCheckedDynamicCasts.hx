@@ -96,7 +96,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 		helperFor(type);
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction>
-		return functions.concat(generated);
+		return generated.length == 0 ? functions : functions.concat(generated);
 
 	/** The object whose declaration decides a cast to `type`; empty for a type that names none. */
 	static function castObject(type:IrType):String

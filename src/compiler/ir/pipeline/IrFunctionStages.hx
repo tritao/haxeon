@@ -106,7 +106,7 @@ class IrFunctionStages {
 		// it: the run brings the facts its memos read up to date first, and marks the readers of those that changed.
 		facts.markReaders(database, space, stage.visits);
 		var reader = new IrFactReader(pass, facts, database),
-			output:Array<IrFunction> = [],
+			output:Null<Array<IrFunction>> = null,
 			since = IrFunction.versionsGiven(),
 			previous = facts.previousRun(space),
 			run = facts.runOf(space);
@@ -117,7 +117,13 @@ class IrFunctionStages {
 			else if (!same || !kind.current(database, slot))
 				same = false;
 			if (same) {
-				output.push(kind.value(slot));
+				var kept = kind.value(slot);
+				if (kept != functions[index]) {
+					if (output == null)
+						output = functions.copy();
+					output[index] = kept;
+				} else if (output != null)
+					output[index] = kept;
 				stage.replay(slot, pass);
 				if (checks)
 					check(name, pass, reader, stage, slot, functions[index], summaries[index], database);
@@ -134,13 +140,20 @@ class IrFunctionStages {
 				rewritten.freezeBody(builder);
 			// Only what the stage makes again of the same input is compared with what it made before: of another input it is all
 			// but never the same.
-			output.push(made ? kind.end(database, slot, rewritten) : kind.endChanged(database, slot, rewritten));
+			var outFn = made ? kind.end(database, slot, rewritten) : kind.endChanged(database, slot, rewritten);
+			if (outFn != fn) {
+				if (output == null)
+					output = functions.copy();
+				output[index] = outFn;
+			} else if (output != null)
+				output[index] = outFn;
 			stage.made(slot, fn.version, summaries[index], reader.requests());
 			stage.visits.readersOf(slot, facts);
 		}
 		if (shared)
 			memos.columnsTaken = false;
-		var result = pass.finish(output);
+		var baseline = output ?? functions,
+			result = pass.finish(baseline);
 		// What `finish` added before the encode point (the helpers the rewrites asked for) is last build's when made the same. What
 		// the rewrites made is told apart by identity, not by place: `finish` may drop functions, which moves the rest.
 		if (!bodies && IrFunction.versionsGiven() > since) {
@@ -148,7 +161,7 @@ class IrFunctionStages {
 			for (index in 0...result.length) {
 				var fn = result[index];
 				// Compared by place first, so a function the stage handed on is not read.
-				if ((index >= count || output[index] != fn) && fn.version > since && !stage.keeps(partKeys, fn)) {
+				if ((index >= count || baseline[index] != fn) && fn.version > since && !stage.keeps(partKeys, fn)) {
 					if (added == null)
 						added = memos.stage(ADDED, false);
 					var key = added.sharedKey(partName(name, part), fn.symbol.functionKey());
