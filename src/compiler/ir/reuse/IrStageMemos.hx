@@ -124,6 +124,11 @@ class IrStageMemos {
 			(input, _) -> compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.readStored(table, input)));
 		for (key in declaredContributions())
 			contributions.set(key.name(), key.register(database, table));
+		for (key in declaredSteps()) {
+			var made = key.registerStep(database, table);
+			contributions.set(key.name(), made);
+			walks.set(key.name(), made);
+		}
 		verifyAnswers = new compiler.ir.verify.IrVerifyStage.IrVerifyAnswers(stageFacts);
 		// A stage's kind is registered when the stage first runs; a store loaded before that registers the kinds it holds.
 		database.makesKinds(IrStageQueries.family(false, false), name -> queriesOf(name, false, false));
@@ -300,6 +305,14 @@ class IrStageMemos {
 				.InternalError('contribution $name is not declared in IrStageMemos.declaredContributions');
 		return kind;
 	}
+
+	/** Every whole-program step whose memo is kept with the store (`IrStepKey`), each declared by the step. */
+	static function declaredSteps():Array<IrStepDeclaration>
+		return [
+			compiler.ir.passes.nullability.IrNullableScalarFlow.CHOICE,
+			compiler.ir.passes.nullability.IrOptionalScalarFlow.CHOICE,
+			compiler.ir.passes.scalars.IrScalarArguments.CHOICE
+		];
 
 	/**
 	 * Every contribution a whole-program step declares, each owned by the step that reads it. A function, not a static list: each
@@ -855,6 +868,56 @@ class IrSummaryItems<T> {
 }
 
 /** A contribution as `IrStageMemos` registers it, whatever its value's type. */
+interface IrStepDeclaration {
+	function name():String;
+	function registerStep(database:compiler.query.QueryDatabase,
+			table:compiler.ir.codec.IrFunctionTable):IrWalkMemo<Dynamic, Dynamic>;
+}
+
+/**
+ * A whole-program step whose memo is kept with the store, declared once by that step: its kind's name, when two summaries of a
+ * function read the same, and how a summary and the result are written to a query store and read back, their functions and types
+ * through the store's table (ADR 0025 decision 9). The session registers the step (`IrStageMemos.declaredSteps`); the step reads
+ * its memo through `of`.
+ */
+@:nullSafety(Strict)
+class IrStepKey<S, R> implements IrStepDeclaration {
+	final kindName:String;
+	final same:(S, S) -> Bool;
+	final writeSummary:(S, compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreWriter) -> Void;
+	final readSummary:(compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreReader) -> S;
+	final writeResult:(R, compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreWriter) -> Void;
+	final readResult:(compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreReader) -> R;
+
+	public function new(kindName:String, @:escaping same:(S, S) -> Bool,
+			@:escaping writeSummary:(S, compiler.ir.codec.IrFunctionTable,
+		compiler.query.QueryStore.QueryStoreWriter) -> Void,
+			@:escaping readSummary:(compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreReader) -> S,
+			@:escaping writeResult:(R, compiler.ir.codec.IrFunctionTable,
+		compiler.query.QueryStore.QueryStoreWriter) -> Void,
+			@:escaping readResult:(compiler.ir.codec.IrFunctionTable,
+		compiler.query.QueryStore.QueryStoreReader) -> R) {
+		this.kindName = kindName;
+		this.same = same;
+		this.writeSummary = writeSummary;
+		this.readSummary = readSummary;
+		this.writeResult = writeResult;
+		this.readResult = readResult;
+	}
+
+	public function name():String
+		return kindName;
+
+	public function registerStep(database:compiler.query.QueryDatabase,
+			table:compiler.ir.codec.IrFunctionTable):IrWalkMemo<Dynamic, Dynamic>
+		return cast database.register(new IrWalkMemo<S, R>(kindName, same, null))
+			.persistAs(table, writeSummary, readSummary, writeResult, readResult);
+
+	/** The session's memo of this step. */
+	public inline function of(memos:IrStageMemos):IrWalkMemo<S, R>
+		return cast memos.contribution(kindName);
+}
+
 interface IrContributionDeclaration {
 	function name():String;
 	function register(database:compiler.query.QueryDatabase,

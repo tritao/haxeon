@@ -78,7 +78,7 @@ fi
 # (ADR 0025 decision 9). The build reports the decodes by the reader that made them, a stage by its name or the phase around the
 # stages; the readers listed still decode, each until what it reads of a function is stored, and any other fails.
 still_decoding=(backend class-type-tests entry-prune enum-dynamic-dispatch frontend inline-enum-lowering ir-assembly
-	nullable-scalar-flow runtime-surface scalar-arguments)
+	runtime-surface)
 store=$work/plain-store
 build plain-cold
 build plain-restart

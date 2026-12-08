@@ -176,8 +176,10 @@ class PositionalPrint {
 	}
 
 	public static function read(_:compiler.ir.codec.IrFunctionTable,
-			input:compiler.query.QueryStore.QueryStoreReader):PositionalPrint
-		return new PositionalPrint(input.text(), input.text());
+			input:compiler.query.QueryStore.QueryStoreReader):PositionalPrint {
+		var natives = input.text();
+		return new PositionalPrint(natives, input.text());
+	}
 }
 
 /**

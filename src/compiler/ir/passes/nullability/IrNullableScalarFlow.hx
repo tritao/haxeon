@@ -85,7 +85,11 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	 * The candidates the stage chose, by name, and the helpers their analysis called for: a session's step that reads all of each
 	 * function that may be a candidate (its summary of a function is the function).
 	 */
-	static inline final CHOICE = "nullable-scalar-choice";
+	/** The choice of the candidates, a step kept with the store (`prepare`). */
+	@:processWide("a step's declaration, only ever read")
+	public static final CHOICE = new IrStepKey<IrNullableCandidateRead, NullableScalarChoice>("nullable-scalar-choice",
+		IrNullableCandidateRead.same, IrNullableCandidateRead.write, IrNullableCandidateRead.read, writeChoice,
+		readChoice);
 
 	/** The summary of a function with a nullable scalar argument and another result, which may be a candidate. */
 	static inline final MAY_BE_CANDIDATE = 1;
@@ -204,8 +208,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			memo:Null<compiler.ir.reuse.IrWalkMemo<IrNullableCandidateRead, NullableScalarChoice>> = null,
 			kept:Null<NullableScalarChoice> = null;
 		if (known != null) {
-			var step:compiler.ir.reuse.IrWalkMemo<IrNullableCandidateRead, NullableScalarChoice> = known.step(CHOICE,
-				IrNullableCandidateRead.same);
+			var step = CHOICE.of(known);
 			// The choice reads nothing of the program but the functions that may be candidates, so a changed one is chosen again.
 			kept = step.kept(known.database, program, functions, [], [], candidateRead);
 			memo = step;
@@ -244,6 +247,39 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		if (known != null)
 			for (name => fn in candidates)
 				inputs.set(name, fn.version);
+	}
+
+	static function writeChoice(choice:NullableScalarChoice, table:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		var candidates = [for (name in choice.candidates.keys()) name],
+			helpers = [for (name in choice.helpers.keys()) name];
+		output.int(candidates.length);
+		for (name in candidates) {
+			output.text(name);
+			output.int(choice.candidates.get(name) ?? 0);
+		}
+		output.int(helpers.length);
+		for (name in helpers) {
+			var type = choice.helpers.get(name);
+			if (type == null)
+				throw new InternalError('the nullable scalar choice lost its helper $name');
+			output.text(name);
+			output.int(table.typeIndex(type));
+		}
+	}
+
+	static function readChoice(table:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):NullableScalarChoice {
+		var candidates:Map<String, Int> = [], helpers:Map<String, IrType> = [];
+		for (_ in 0...input.int()) {
+			var name = input.text();
+			candidates.set(name, input.int());
+		}
+		for (_ in 0...input.int()) {
+			var name = input.text();
+			helpers.set(name, table.typeAt(input.int()));
+		}
+		return {candidates: candidates, helpers: helpers};
 	}
 
 	/** What the choice reads of `fn`: all of it when it may be a candidate (`summarize`), else nothing. */
@@ -1295,4 +1331,17 @@ class IrNullableCandidateRead {
 
 	public static function same(left:IrNullableCandidateRead, right:IrNullableCandidateRead):Bool
 		return left.candidate == right.candidate;
+
+	/** Writes the candidate by its version: the store's own function after a restart (`read`). */
+	public static function write(value:IrNullableCandidateRead, table:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		var candidate = value.candidate;
+		table.version(candidate == null ? 0 : candidate.version, output);
+	}
+
+	public static function read(table:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):IrNullableCandidateRead {
+		var candidate = table.loadedFunction(input);
+		return candidate == null ? NONE : new IrNullableCandidateRead(candidate);
+	}
 }

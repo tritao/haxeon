@@ -28,6 +28,19 @@ class IrWalkTables {
 		enums = program.enums.copy();
 	}
 
+	/**
+	 * A digest of the tables, which a walk loaded from a query store compares with the program's (`digestOf`) where it has no
+	 * tables to compare.
+	 */
+	public function digest():haxe.io.Bytes
+		return build.execution.ContentDigest.make(compiler.ir.codec.CanonicalIrCodec.encodeWalkTables(natives, cNatives,
+			objects, interfaces, enums, staticFields));
+
+	/** The digest of `program`'s tables (`digest`). */
+	public static function digestOf(program:IrProgram):haxe.io.Bytes
+		return build.execution.ContentDigest.make(compiler.ir.codec.CanonicalIrCodec.encodeWalkTables(program.natives,
+			program.cNatives, program.objects, program.interfaces, program.enums, program.staticFields));
+
 	/** Whether two functions of one name declare the same to a walk: provider row, retention and signature. */
 	public static function sameDeclaration(left:IrFunction, right:IrFunction):Bool
 		return sameRole(left, right) && sameSignature(left, right);

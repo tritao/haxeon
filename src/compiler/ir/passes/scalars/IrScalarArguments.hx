@@ -40,6 +40,9 @@ private typedef ScalarArgumentChoice = {
 	final freshOnly:Array<String>;
 	final terminalOnly:Array<String>;
 	final methodNames:Array<String>;
+
+	/** The text of the candidates' fact (`IrScalarArguments.candidatesText`), read of the candidates the choice read whole. */
+	final print:String;
 }
 
 /**
@@ -60,9 +63,54 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		}, (_, input) -> [for (_ in 0...input.count()) input.text()]);
 
 	/**
-	 * The choice of candidates, a session's step whose summary of a function is what the choice reads of it (`IrScalarChoiceRead`).
+	 * The choice of candidates, a step kept with the store whose summary of a function is what the choice reads of it
+	 * (`IrScalarChoiceRead`).
 	 */
-	static inline final CHOICE = "scalar-argument-choice";
+	@:processWide("a step's declaration, only ever read")
+	public static final CHOICE =
+		new compiler.ir.reuse.IrStageMemos.IrStepKey<IrScalarChoiceRead, ScalarArgumentChoice>("scalar-argument-choice",
+		IrScalarChoiceRead.same, IrScalarChoiceRead.write, IrScalarChoiceRead.read, writeChoice,
+		readChoice);
+
+	static function writeChoice(choice:ScalarArgumentChoice, _:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		for (names in [
+			choice.candidates,
+			choice.pinned,
+			choice.freshOnly,
+			choice.terminalOnly,
+			choice.methodNames
+		])
+			writeNames(names, output);
+		output.text(choice.print);
+	}
+
+	static function readChoice(_:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):ScalarArgumentChoice {
+		var candidates = readNames(input),
+			pinned = readNames(input),
+			freshOnly = readNames(input),
+			terminalOnly = readNames(input),
+			methodNames = readNames(input);
+		return {
+			candidates: candidates,
+			pinned: pinned,
+			freshOnly: freshOnly,
+			terminalOnly: terminalOnly,
+			methodNames: methodNames,
+			print: input.text()
+		};
+	}
+
+	static function writeNames(names:haxe.ds.ReadOnlyArray<String>,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		output.int(names.length);
+		for (name in names)
+			output.text(name);
+	}
+
+	static function readNames(input:compiler.query.QueryStore.QueryStoreReader):Array<String>
+		return [for (_ in 0...input.int()) input.text()];
 
 	public static inline final PREFIX = "$scalar-arguments:";
 
@@ -115,8 +163,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	final argumentsOnly:Bool;
 	/** The stage's input by name, given in `prepare`. */
 	var byName:Null<compiler.ir.pipeline.IrFunctionIndex> = null;
-	final candidates:Map<String, IrBody> = [];
-	final pinnedCandidates:Map<String, IrBody> = [];
+	final candidates:Map<String, IrFunction> = [];
+	final pinnedCandidates:Map<String, IrFunction> = [];
 	final freshOnly:Map<String, Bool> = [];
 	final terminalOnly:Map<String, Bool> = [];
 	final methodNames:Map<String, Bool> = [];
@@ -190,23 +238,18 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			anyCandidate = !Maps.isEmpty(candidates) || !Maps.isEmpty(pinnedCandidates);
 			return;
 		}
-		var memo:compiler.ir.reuse.IrWalkMemo<IrScalarChoiceRead, ScalarArgumentChoice> = known.step(CHOICE,
-			IrScalarChoiceRead.same),
+		var memo = CHOICE.of(known),
 			kept = memo.kept(known.database, program, functions, [argumentsOnly ? "arguments only" : ""], [],
 				choiceRead);
 		if (kept != null) {
 			for (name in kept.candidates) {
-				var fn = functionNamed(name);
-				if (fn == null)
-					throw new InternalError('Missing scalar ABI candidate "$name"');
-				candidates.set(name, fn.encodedBody());
+				var fn = candidateNamed(name);
+				candidates.set(name, fn);
 				inputs.set(name, fn.version);
 			}
 			for (name in kept.pinned) {
-				var fn = functionNamed(name);
-				if (fn == null)
-					throw new InternalError('Missing scalar ABI candidate "$name"');
-				pinnedCandidates.set(name, fn.encodedBody());
+				var fn = candidateNamed(name);
+				pinnedCandidates.set(name, fn);
 				inputs.set(name, fn.version);
 			}
 			for (name in kept.freshOnly)
@@ -217,31 +260,27 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				methodNames.set(name, true);
 			if (known.checks)
 				checkChoice(functions, summaries, kept);
+			candidatesPrint = known.stageFacts.intern(kept.print);
 		} else {
 			memo.begin(known.database);
 			choose(functions, summaries, memo);
-			memo.end(known.database, chosen());
-			for (name in candidates.keys()) {
-				var fn = functionNamed(name);
-				if (fn != null)
-					inputs.set(name, fn.version);
-			}
-			for (name in pinnedCandidates.keys()) {
-				var fn = functionNamed(name);
-				if (fn != null)
-					inputs.set(name, fn.version);
-			}
+			var made = chosen();
+			memo.end(known.database, made);
+			candidatesPrint = known.stageFacts.intern(made.print);
+			for (name => fn in candidates)
+				inputs.set(name, fn.version);
+			for (name => fn in pinnedCandidates)
+				inputs.set(name, fn.version);
 		}
-		candidatesPrint = printCandidates();
 		anyCandidate = !Maps.isEmpty(candidates) || !Maps.isEmpty(pinnedCandidates);
 	}
 
-	/** The body of the function `name` of the program. */
-	function bodyNamed(name:String):IrBody {
+	/** The function `name` of the program, a candidate. */
+	function candidateNamed(name:String):IrFunction {
 		var fn = functionNamed(name);
 		if (fn == null)
 			throw new InternalError('Missing scalar ABI candidate "$name"');
-		return fn.encodedBody();
+		return fn;
 	}
 
 	/** The function `name` of the stage's input, or null. */
@@ -264,7 +303,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			pinned: sorted(pinnedCandidates.keys()),
 			freshOnly: sorted(freshOnly.keys()),
 			terminalOnly: sorted(terminalOnly.keys()),
-			methodNames: sorted(methodNames.keys())
+			methodNames: sorted(methodNames.keys()),
+			print: candidatesText()
 		};
 	}
 
@@ -275,7 +315,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		var now = fresh.chosen();
 		if (!sameNames(now.candidates, kept.candidates) || !sameNames(now.pinned, kept.pinned)
 			|| !sameNames(now.freshOnly, kept.freshOnly) || !sameNames(now.terminalOnly, kept.terminalOnly)
-			|| !sameNames(now.methodNames, kept.methodNames))
+			|| !sameNames(now.methodNames, kept.methodNames) || now.print != kept.print)
 			throw new InternalError('--check-reuse: the scalar ABI reused a choice of candidates that differs from choosing now');
 	}
 
@@ -369,12 +409,12 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			if (argumentCount > MaxArguments)
 				eligible = false;
 			if (hasValue && eligible)
-				candidates.set(body.name, body);
+				candidates.set(fn.name, fn);
 			if (pinnedArgumentCount > MaxArguments || isValue(resultType) && !hasScalarLayout(resultType))
 				pinnedEligible = false;
 			if (pinnedEligible && pinnedHasValue && body.argumentCount() > 0
 				&& body.valueName(body.argument(0)) == "this" && isValue(body.valueType(body.argument(0))))
-				pinnedCandidates.set(body.name, body);
+				pinnedCandidates.set(fn.name, fn);
 		}
 		for (object in program.objects)
 			for (method in object.methods)
@@ -387,11 +427,12 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			changed = false;
 			clones = [];
 			pinnedClones = [];
-			var allCandidates = candidates.copy();
+			var candidateBodies = [for (name => candidate in candidates) name => candidate.encodedBody()],
+				allCandidates = candidateBodies.copy();
 			for (name => pinned in pinnedCandidates)
-				allCandidates.set(name, pinned);
+				allCandidates.set(name, pinned.encodedBody());
 			for (fn in functions) {
-				var body = candidates.get(fn.name);
+				var candidate = candidates.get(fn.name), body = candidate == null ? null : candidate.encodedBody();
 				if (body != null) {
 					var retainedValue = false;
 					for (index in 0...body.argumentCount()) {
@@ -401,7 +442,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 								retainedValue = true;
 							if (freshOnly.exists(body.name)
 								&& body.valueName(arg) == "this"
-								&& !receiverSnapshotOnly(body, arg, candidates, terminalOnly.exists(body.name)))
+								&& !receiverSnapshotOnly(body, arg, candidateBodies, terminalOnly.exists(body.name)))
 								retainedValue = true;
 						}
 					}
@@ -416,7 +457,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				}
 			}
 			for (fn in functions) {
-				var body = pinnedCandidates.get(fn.name);
+				var candidate = pinnedCandidates.get(fn.name),
+					body = candidate == null ? null : candidate.encodedBody();
 				if (body != null) {
 					var retainedValue = false;
 					for (index in 1...body.argumentCount()) {
@@ -471,33 +513,30 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		}
 	}
 
-	/** The number of the candidates' text in the session's facts (`CANDIDATES`), or 0 without a session. */
-	function printCandidates():Int {
-		var known = stageMemos;
-		if (known == null)
-			return 0;
+	/** The text of the candidates' fact (`CANDIDATES`): what a rewrite reads of the choice. */
+	function candidatesText():String {
 		function sorted(keys:Iterator<String>):String {
 			var names = [for (name in keys) name];
 			names.sort(Reflect.compare);
 			return names.join(",");
 		}
 		// A rewrite reads a candidate's arguments: their types and whether the first is the receiver.
-		function signatures(bodies:Map<String, IrBody>):String {
-			var names = [for (name in bodies.keys()) name];
+		function signatures(chosen:Map<String, IrFunction>):String {
+			var names = [for (name in chosen.keys()) name];
 			names.sort(Reflect.compare);
 			return [for (name in names) {
-				var body = bodies.get(name);
+				var fn = chosen.get(name), body = fn == null ? null : fn.encodedBody();
 				body == null ? "" : [
 					for (index in 0...body.argumentCount())
 						body.valueName(body.argument(index)) + ":" + IrTypeIdentity.text(argumentType(body, index))
 				].join(",");
 			}].join(";");
 		}
-		return known.stageFacts.intern([
+		return [
 			sorted(candidates.keys()), sorted(pinnedCandidates.keys()), sorted(freshOnly.keys()),
 			sorted(terminalOnly.keys()),
 			sorted(methodNames.keys()), signatures(candidates), signatures(pinnedCandidates)
-		].join(";"));
+		].join(";");
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:compiler.ir.reuse.IrFactReader):IrFunction {
@@ -725,10 +764,10 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	function cloneOf(name:String, pinned:Bool):IrBody {
 		var made = pinned ? pinnedClones : clones, known = made.get(name);
 		if (known == null) {
-			var body = (pinned ? pinnedCandidates : candidates).get(name);
-			if (body == null)
+			var candidate = (pinned ? pinnedCandidates : candidates).get(name);
+			if (candidate == null)
 				throw new InternalError('Missing scalar ABI candidate "$name"');
-			known = specialize(body, pinned);
+			known = specialize(candidate.encodedBody(), pinned);
 			made.set(name, known);
 		}
 		return known;
@@ -742,11 +781,10 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		var known = stageMemos, candidate = functionNamed(name);
 		if (candidate == null)
 			throw new InternalError('Missing scalar ABI candidate "$name"');
-		var source = candidate.encodedBody();
 		return compiler.ir.pipeline.IrFunctionStages.derived("scalar-arguments", cloneName(name, pinned), this,
 			inputs.get(name) ?? 0, known, scratch.bodyBuilder, reader -> {
 				reader.read(CANDIDATES, "");
-				readCandidateCalls(source, reader);
+				readCandidateCalls(candidate.encodedBody(), reader);
 				reader.read(REWRITE, "");
 				var clone = cloneOf(name, pinned);
 				requestPinnedCalls(clone, reader);
@@ -1024,7 +1062,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	/** Repeated calls are safe only when every receiver use is the same proven snapshot-only method. */
 	function freshForCandidate(body:IrBody, receiver:IrValueId, name:String):Bool {
-		var candidate = candidates.get(name);
+		var found = candidates.get(name), candidate = found == null ? null : found.encodedBody();
 		var safe = candidate != null && candidate.argumentCount() > 0
 			&& candidate.valueName(candidate.argument(0)) == "this" ? name : null;
 		return freshReceiver(body, receiver, safe);
@@ -1338,7 +1376,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				body.pushOperand(arguments[0]);
 				emit(IrOpcode.Call, checked, IrReceiverCheck.symbol());
 			}
-			var target = plan.pinned ? pinnedCandidates.get(plan.name) : candidates.get(plan.name),
+			var found = plan.pinned ? pinnedCandidates.get(plan.name) : candidates.get(plan.name),
+				target = found == null ? null : found.encodedBody(),
 				expanded:Array<IrValueId> = [];
 			if (target == null)
 				throw new InternalError('Missing scalar call target "${plan.name}"');
@@ -1499,4 +1538,20 @@ class IrScalarChoiceRead {
 
 	public static function same(left:IrScalarChoiceRead, right:IrScalarChoiceRead):Bool
 		return left.whole == right.whole && IrObjectTools.sameNames(left.closures, right.closures);
+
+	/** Writes the function the choice reads whole by its version: the store's own function after a restart (`read`). */
+	public static function write(value:IrScalarChoiceRead, table:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		var whole = value.whole;
+		table.version(whole == null ? 0 : whole.version, output);
+		output.int(value.closures.length);
+		for (name in value.closures)
+			output.text(name);
+	}
+
+	public static function read(table:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):IrScalarChoiceRead {
+		var whole = table.loadedFunction(input);
+		return new IrScalarChoiceRead(whole, [for (_ in 0...input.int()) input.text()]);
+	}
 }

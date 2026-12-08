@@ -37,6 +37,23 @@ class CanonicalIrCodec {
 	public static function encodeTables(program:IrProgram):Bytes
 		return write(program, false);
 
+	/**
+	 * The tables a whole-program walk reads (`IrWalkTables`) as the program's encoding writes them, without the entry point and the
+	 * class ids: two lists of each encode the same exactly when they are the same.
+	 */
+	public static function encodeWalkTables(natives:Array<IrNative>, cNatives:Array<IrCNative>, objects:Array<IrObject>,
+			interfaces:Array<IrInterface>, enums:Array<IrEnum>, staticFields:Array<IrStaticField>):Bytes {
+		var output = new BytesOutput();
+		output.bigEndian = false;
+		writeNatives(output, natives);
+		writeCNatives(output, cNatives);
+		writeObjects(output, objects);
+		writeInterfaces(output, interfaces);
+		writeEnums(output, enums);
+		writeStaticFields(output, staticFields);
+		return output.getBytes();
+	}
+
 	/** One object as the tables write it: two objects encode the same exactly when they are the same (`IrDeclarationEquality`). */
 	public static function encodeObject(object:IrObject):Bytes {
 		var output = new BytesOutput();

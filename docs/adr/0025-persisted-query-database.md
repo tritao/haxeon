@@ -341,8 +341,15 @@ or syntax objects. Cold self-compile, for scale: about 20 s, of which the fronte
 - **Facts by fingerprint.** A stage fact's value is an interned print, an id of one process. The store writes a digest of
   each print (decision 4, Fingerprint); after a restart a fact computed again keeps its revision when its print has the
   stored digest, so its readers hold.
-- **Walks, summaries and steps recompute** at first. They run once after a restart from functions that hold by identity, and a
-  result equal to the stored one leaves its readers alone. A Value codec is added only where measured worth it.
+- **Walks and summaries recompute** after a restart, from stored contributions rather than bodies (a walk follows each
+  function's stored summary), and a result equal to the stored one leaves its readers alone.
+- **A step that reads whole bodies is kept with the store** (amended in C1): the nullable scalar flow's and the scalar ABI's
+  choices read each candidate's body, so recomputing them decodes those bodies. Such a step is declared with codecs for its
+  summaries and its result (`IrStepKey`, registered with the session like a contribution) and writes its memo whole: a
+  digest of the program tables it read, what it was given, its functions by version through the function table, their
+  summaries, its reads and its result. A restarted process takes the memo while the program's tables have that digest and
+  the step is given those same loaded functions; any other function is compared as in a live build. `--check-reuse` chooses
+  again and compares, as for a live memo. Other walks get this form only where a measured restart cost asks for it.
 - **Other values get codecs kind by kind** (inliner forms and callees, static references, ABI tables, shared calls and helpers,
   `hl-lowered` in live builds), or Recompute where computing is cheaper than reading (decision 4). The frontend's kinds stay
   Recompute until the frontend is ported.

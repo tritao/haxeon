@@ -140,6 +140,15 @@ class IrFunctionTable extends QueryObjectTable {
 		return number == null ? 0 : loadedAt(number).version;
 	}
 
+	/** The loaded function `version` (written by `version`) names in the segment being loaded, or null when the store does not hold it. */
+	public function loadedFunction(input:QueryStoreReader):Null<IrFunction> {
+		var version = input.int();
+		if (version <= 0)
+			return null;
+		var number = loadedVersions.get(version);
+		return number == null ? null : loadedAt(number);
+	}
+
 	/** The function numbered `number` in the store being loaded, from this segment or an earlier one. */
 	public function loadedAt(number:Int):IrFunction {
 		if (number < 0 || number >= loaded.length)

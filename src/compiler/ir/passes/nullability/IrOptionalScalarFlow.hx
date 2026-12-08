@@ -114,8 +114,28 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	/** The functions in program order, for the candidates' scalar forms (`finish`). */
 	var originals:Array<IrFunction> = [];
 
-	/** The step that chooses the candidates, memoized in `stageMemos` while the candidate functions and tables hold. */
-	static inline final CHOICE = "optional-scalar-flow-choice";
+	/** The choice of the candidates, by name: a step kept with the store while the candidate functions and tables hold. */
+	@:processWide("a step's declaration, only ever read")
+	public static final CHOICE =
+		new IrStepKey<IrOptionalCandidateRead, Map<String, Bool>>("optional-scalar-flow-choice",
+		IrOptionalCandidateRead.same, IrOptionalCandidateRead.write, IrOptionalCandidateRead.read, writeChoice,
+		readChoice);
+
+	static function writeChoice(choice:Map<String, Bool>, _:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		var names = [for (name in choice.keys()) name];
+		output.int(names.length);
+		for (name in names)
+			output.text(name);
+	}
+
+	static function readChoice(_:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):Map<String, Bool> {
+		var choice:Map<String, Bool> = [];
+		for (_ in 0...input.int())
+			choice.set(input.text(), true);
+		return choice;
+	}
 
 	final program:Null<IrProgram>;
 	final stageMemos:Null<IrStageMemos>;
@@ -183,8 +203,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			memo:Null<compiler.ir.reuse.IrWalkMemo<IrOptionalCandidateRead, Map<String, Bool>>> = null,
 			kept:Null<Map<String, Bool>> = null;
 		if (known != null && tables != null) {
-			var step:compiler.ir.reuse.IrWalkMemo<IrOptionalCandidateRead, Map<String, Bool>> = known.step(CHOICE,
-				IrOptionalCandidateRead.same);
+			var step = CHOICE.of(known);
 			kept = step.kept(known.database, tables, functions, [], [], candidateRead);
 			memo = step;
 		}
@@ -1530,7 +1549,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 
 /** What the candidate choice of `IrOptionalScalarFlow` reads of one function: the function when its signature names an optional value, else nothing. */
 @:nullSafety(Strict)
-private class IrOptionalCandidateRead {
+class IrOptionalCandidateRead {
 	@:processWide("a shared immutable marker")
 	public static final NONE = new IrOptionalCandidateRead(null);
 
@@ -1541,4 +1560,17 @@ private class IrOptionalCandidateRead {
 
 	public static function same(left:IrOptionalCandidateRead, right:IrOptionalCandidateRead):Bool
 		return left.candidate == right.candidate;
+
+	/** Writes the candidate by its version: the store's own function after a restart (`read`). */
+	public static function write(value:IrOptionalCandidateRead, table:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		var candidate = value.candidate;
+		table.version(candidate == null ? 0 : candidate.version, output);
+	}
+
+	public static function read(table:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):IrOptionalCandidateRead {
+		var candidate = table.loadedFunction(input);
+		return candidate == null ? NONE : new IrOptionalCandidateRead(candidate);
+	}
 }

@@ -18,6 +18,11 @@ import compiler.query.QueryKind.QueryRead;
  * as the same object as last build is not looked at, one that is not is compared by its role, its signature and, when a walk
  * read its summary, its summary (`same`). The memo holds while none of its reads changed since it was verified, and a build then
  * takes its result without walking (`kept`): an edit of a signature only the walks that read it decide again.
+ *
+ * A step persisted (`persistAs`, ADR 0025 decision 9) writes its memo to a query store: a digest of the tables, what it was given,
+ * the functions it settled through the function table (the store's own objects after a restart), their summaries, its reads and
+ * its result. A restarted process takes the memo while the program's tables have that digest and it is given those functions, so
+ * the step is not run again from their bodies.
  */
 @:nullSafety(Strict)
 class IrWalkMemo<S, R> extends QueryKindBase {
@@ -55,6 +60,22 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 
 	var walks = 0;
 
+	/** How a persisted memo is written to a store and read back (`persistAs`); null for a memo a new process starts without. */
+	var table:Null<compiler.ir.codec.IrFunctionTable> = null;
+
+	var writeSummary:Null<(S, compiler.ir.codec.IrFunctionTable,
+		compiler.query.QueryStore.QueryStoreWriter) -> Void> = null;
+	var readSummary:Null<(compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreReader) -> S> = null;
+	var writeResult:Null<(R, compiler.ir.codec.IrFunctionTable,
+		compiler.query.QueryStore.QueryStoreWriter) -> Void> = null;
+	var readResult:Null<(compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreReader) -> R> = null;
+
+	/** The digest of the tables of a memo a store gave, until a build compares its program's tables with it (`settle`). */
+	var storedTables:Null<haxe.io.Bytes> = null;
+
+	/** The revision the memo last changed at (its tables, what it was given, a function settled, its result), for `save`. */
+	var changedIn = 0;
+
 	/**
 	 * The session's walks that read the same summaries, this one among them, which share the summary of a function they are given as
 	 * the same object; null for a walk whose summaries are its own.
@@ -69,6 +90,24 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		changes.push(0);
 	}
 
+	/** Writes the memo to query stores with these codecs, its functions and types through `table`. */
+	public function persistAs(table:compiler.ir.codec.IrFunctionTable,
+			@:escaping writeSummary:(S, compiler.ir.codec.IrFunctionTable,
+		compiler.query.QueryStore.QueryStoreWriter) -> Void,
+			@:escaping readSummary:(compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreReader) -> S,
+			@:escaping writeResult:(R, compiler.ir.codec.IrFunctionTable,
+		compiler.query.QueryStore.QueryStoreWriter) -> Void,
+			@:escaping readResult:(compiler.ir.codec.IrFunctionTable,
+		compiler.query.QueryStore.QueryStoreReader) -> R):IrWalkMemo<S, R> {
+		keyIdentity = IrStageMemos.functionKeyIdentity;
+		this.table = table;
+		this.writeSummary = writeSummary;
+		this.readSummary = readSummary;
+		this.writeResult = writeResult;
+		this.readResult = readResult;
+		return this;
+	}
+
 	/**
 	 * Brings each key up to date with `program`, the walk's `functions` in order, what its caller gives it as names and type ids, and,
 	 * with `read`, the functions' summaries.
@@ -81,12 +120,18 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			whole = false;
 		reader = read;
 		if (known == null || !known.holds(program)) {
-			tables = new IrWalkTables(program);
-			whole = true;
+			var made = new IrWalkTables(program), stored = storedTables;
+			tables = made;
+			storedTables = null;
+			changedIn = revision;
+			// A memo a store gave holds for tables with the digest it was written with.
+			if (known != null || !sameDigest(stored, made))
+				whole = true;
 		}
 		if (!IrObjectTools.sameNames(given, this.given) || !IrTypeIds.sameList(givenTypes, this.givenTypes)) {
 			this.given = given;
 			this.givenTypes = givenTypes;
+			changedIn = revision;
 			whole = true;
 		}
 		var order = this.order, kept = this.functions;
@@ -126,6 +171,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 				}
 			}
 			kept[key] = fn;
+			changedIn = revision;
 		}
 		if (!whole)
 			return;
@@ -169,6 +215,10 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		return known;
 	}
 
+	/** Whether `tables` have the digest `stored`. */
+	static function sameDigest(stored:Null<haxe.io.Bytes>, tables:IrWalkTables):Bool
+		return stored != null && stored.compare(tables.digest()) == 0;
+
 	/** Starts a walk: the keys read until `end` are the memo's. */
 	public function begin(database:QueryDatabase):Void {
 		checking = database.checkReuse;
@@ -182,6 +232,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	public function end(database:QueryDatabase, value:R):Void {
 		result = value;
 		verified = database.revision;
+		changedIn = verified;
 		recording = false;
 		reader = null;
 	}
@@ -244,7 +295,100 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		return kindName + "(" + (key == 0 ? "program" : (key & 1 == 1 ? "summary of " : "signature of ")
 			+ compiler.ir.model.IrSymbol.ofFunctionKey((key - 1) >> 1).name) + ")";
 
+	override function changedSince(since:Int):Bool
+		return table != null && changedIn > since;
+
+	/**
+	 * Writes the memo: whether there is one, then the digest of its tables, what it was given, its functions in order (each by its
+	 * version, with its summary when it has one), its reads by their places in that order, and its result.
+	 */
+	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {
+		var table = this.table, writeSummary = this.writeSummary, writeResult = this.writeResult, known = result;
+		if (table == null || writeSummary == null || writeResult == null)
+			return;
+		var tables = this.tables, digest = tables != null ? tables.digest() : storedTables;
+		if (known == null || digest == null) {
+			output.int(0);
+			return;
+		}
+		output.int(1);
+		output.bytes(digest);
+		output.int(given.length);
+		for (name in given)
+			output.text(name);
+		output.int(givenTypes.length);
+		for (id in givenTypes)
+			output.int(table.typeIndex(IrTypeIds.type(id)));
+		var places:Array<Int> = [];
+		QueryRead.extend(places, functions.length);
+		output.int(order.length);
+		for (index in 0...order.length) {
+			var key = order[index], fn = functions[key];
+			if (fn == null)
+				throw new InternalError('the walk $kindName writes a function it did not settle');
+			places[key] = index;
+			table.version(fn.version, output);
+			var summary = key < summaries.length ? summaries[key] : null;
+			output.int(summary == null ? 0 : 1);
+			if (summary != null)
+				writeSummary(summary, table, output);
+		}
+		output.int(reads.length);
+		for (read in reads)
+			output.int(read == 0 ? 0 : 2 * places[(read - 1) >> 1] + ((read - 1) & 1) + 1);
+		writeResult(known, table, output);
+	}
+
+	override function loadKeys(input:compiler.query.QueryStore.QueryStoreReader):Void
+		loadedMemosAt = input.tell();
+
+	/** Takes the memo a segment wrote; one naming a function the store does not hold is no memo. */
+	override function loadMemos(input:compiler.query.QueryStore.QueryStoreReader,
+			load:compiler.query.QueryStore.QueryStoreLoad):Void {
+		var table = this.table, readSummary = this.readSummary, readResult = this.readResult;
+		if (table == null || readSummary == null || readResult == null)
+			throw new InternalError('query kind $kindName is not persisted');
+		input.seek(loadedMemosAt);
+		clear();
+		if (input.int() == 0)
+			return;
+		var digest = input.bytes(),
+			given = [for (_ in 0...input.int()) input.text()],
+			givenTypes = [for (_ in 0...input.int()) IrTypeIds.id(table.typeAt(input.int()))],
+			count = input.int(),
+			loaded:Array<Null<IrFunction>> = [],
+			loadedSummaries:Array<Null<S>> = [];
+		for (_ in 0...count) {
+			loaded.push(table.loadedFunction(input));
+			loadedSummaries.push(input.int() == 0 ? null : readSummary(table, input));
+		}
+		var readPlaces = [for (_ in 0...input.int()) input.int()], value = readResult(table, input);
+		for (fn in loaded)
+			if (fn == null)
+				return;
+		var named = compiler.ir.model.IrSymbol.functionKeysGiven(), length = named + (named >> 4);
+		functions.resize(length);
+		summaries.resize(length);
+		QueryRead.extend(readMarks, length);
+		QueryRead.extend(changes, 2 * length + 1);
+		for (index in 0...count) {
+			var fn:IrFunction = cast loaded[index], key = fn.symbol.functionKey();
+			order.push(key);
+			functions[key] = fn;
+			summaries[key] = loadedSummaries[index];
+		}
+		for (place in readPlaces)
+			reads.push(place == 0 ? 0 : 2 * order[(place - 1) >> 1] + ((place - 1) & 1) + 1);
+		storedTables = digest;
+		this.given = given;
+		this.givenTypes = givenTypes;
+		// Its reads changed at revision 0, before every change a build stamps (`settle`), and it was verified then.
+		result = value;
+	}
+
 	public function clear():Void {
+		storedTables = null;
+		changedIn = 0;
 		tables = null;
 		given = [];
 		givenTypes = [];
