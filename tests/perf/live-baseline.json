@@ -1,6 +1,6 @@
 {
 	"about": "scripts/perf-guard.py, live part: haxeon run --watch, patching, on tests/perf/live-project (small) and on the app template over haxeon-ui (ui), made and built from the template and packages at ui_input_revision (the same for every checkout; move it only with a re-baseline of the ui metrics), from the save of an edit to the running app's patch-applied event, with the CLI and server built ahead of time (haxeon-aot, aot_). Measured on Linux x86-64. Tolerances are fractions of the value (tolerance) or counts (tolerance_abs).",
-	"ui_input_revision": "f07e83be31ac0316c94865a48b8f6e1712caebe5",
+	"ui_input_revision": "7bbb01be1f47cccfdb771dcc7ea150ecb12e8a62",
 	"metrics": {
 		"aot_small_body_edit_ms": {
 			"value": 113,
@@ -43,9 +43,10 @@
 			"why": "The edited function, its callers and the adapter: deterministic."
 		},
 		"aot_small_server_live_bytes": {
-			"value": 12373197,
+			"value": 12897485,
 			"tolerance_abs": 262144,
-			"why": "The server's live data after the growth session's last edit: what a live session keeps from one edit to the next. From the heap census after each build's request (`request-done`, once the build's result and response are gone, after a full collection): the bytes of the live blocks, which do not move with the collector's fragmentation or the machine (three runs agree to the census's 0.1 MB step; a run on four cores from a longer path too). The mapped pages beside them are printed, not compared. The slack is two and a half of those steps."
+			"why": "The server's live data after the growth session's last edit: what a live session keeps from one edit to the next. From the heap census after each build's request (`request-done`, once the build's result and response are gone, after a full collection): the bytes of the live blocks, which do not move with the collector's fragmentation or the machine (three runs agree to the census's 0.1 MB step; a run on four cores from a longer path too). The mapped pages beside them are printed, not compared. The slack is two and a half of those steps.",
+			"raise_reason": "number parsing and constants live on the number types' std.builtin modules (ADR 0007 section 26), which every program loads, so each carries parse and NumberScan; before the chain origin was already +2.86% on the generated edit"
 		},
 		"aot_small_server_live_growth_bytes": {
 			"value": 0,
@@ -53,7 +54,7 @@
 			"why": "Live data growth over the growth session's edits after those that fill the session, from the same census. A live session must keep about what a plain one keeps; growth here is history kept per revision. The slack is two and a half of the census's 0.1 MB steps."
 		},
 		"aot_ui_server_live_bytes": {
-			"value": 322751693,
+			"value": 317928243,
 			"tolerance": 0.001,
 			"why": "The server's live data after the growth session's last edit: what a live session keeps from one edit to the next. From the heap census after each build's request (`request-done`, once the build's result and response are gone, after a full collection): the bytes of the live blocks, which do not move with the collector's fragmentation or the machine (three runs agree to the census's 0.1 MB step; a run on four cores from a longer path too). The mapped pages beside them are printed, not compared. The publications kept to take back share the string and global tables with the current state, each seeing its own prefix. The slack is about five of the census's steps."
 		},
