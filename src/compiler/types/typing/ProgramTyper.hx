@@ -528,11 +528,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 						keptSpecializationMethods.set(method.name, true);
 				} else
 					specialization = session.typeOwnerSpecialization(request.name, declaration,
-						() -> typeClass(declaration, null, false, request));
-				var specialized = specialization.typed,
-					shape = requiredTypes().ownerShape(request.name);
-				if (shape != null && kept == null)
-					checkOwnerShape(shape, specialized);
+						() -> completeOwner(declaration, request));
+				var specialized = specialization.typed;
 				if (specialization.output != null)
 					ownerSpecializations.push(specialization);
 				typedClasses.push(specialized);
@@ -998,43 +995,70 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var declaration = session.classDecls.entry(request.origin);
 		if (declaration == null)
 			throw new InternalError('Missing generic owner declaration "${request.origin}"');
-		return session.typeOwnerShape(request.name, declaration,
-			() -> typeClass(declaration, null, true, request, null, true));
+		return session.typeOwnerShape(request.name, declaration, () -> typeClass(declaration, null, true, request));
 	}
 
-	/** Fails when the specialization the drain typed is not the shape made when it was requested (`typeOwnerShape`). */
-	static function checkOwnerShape(shape:TypedClass, typed:TypedClass):Void {
-		function differ(what:String):Void
-			throw new InternalError('Owner specialization "${typed.name}" differs from its shape in $what');
-		if (shape.name != typed.name || shape.base != typed.base || shape.isValue != typed.isValue
-			|| shape.isFlat != typed.isFlat || shape.isNativeValue != typed.isNativeValue
-			|| shape.interfaces.join(",") != typed.interfaces.join(","))
-			differ("its declaration");
-		if (shape.fields.length != typed.fields.length)
-			differ("its fields");
-		for (index in 0...shape.fields.length) {
-			var expected = shape.fields[index], actual = typed.fields[index];
-			if (expected.name != actual.name || expected.isStatic != actual.isStatic
-				|| expected.isFinal != actual.isFinal
-				|| expected.isDynamicMethod != actual.isDynamicMethod
-				|| !TypeRelations.equals(expected.type, actual.type))
-				differ('field "${actual.name}"');
+	/**
+	 * The owner specialization `request` as the drain types it: its shape (`typeOwnerShape`), made now if this build has not asked
+	 * for it, with its fields' initializers and its methods' bodies. A specialization's initializers fail the body that asked for
+	 * the owner.
+	 */
+	function completeOwner(declaration:AstClass,
+			request:compiler.types.typing.TypeRepresentation.GenericOwnerRepresentation):TypedClass {
+		requiredTypes().requestOwnerShape(request);
+		var shape = requiredTypes().ownerShape(request.name);
+		if (shape == null)
+			throw new InternalError('No shape was made for owner specialization "${request.name}"');
+		var substitutions = request.substitutions,
+			declaredFields = [for (field in declaration.fields) field.name => field],
+			fields:Array<TypedField> = [];
+		for (field in shape.fields) {
+			var declared = declaredFields.get(field.name),
+				parsedInitializer = declared == null ? null : declared.initializer;
+			if (declared == null || parsedInitializer == null || field.isDynamicMethod == true) {
+				fields.push(field);
+				continue;
+			}
+			var initializerContext = bodyTyper.enterBody(InitializerUnit.of(request.name, field.name), substitutions,
+				declaration.name),
+				scope = new Scope();
+			initializerContext.memberInitializer = !field.isStatic;
+			if (!field.isStatic)
+				scope.defineReceiver(session.representation.receiverType(declaration.name, substitutions), field.span);
+			var initializer = bodyTyper.typeFieldInitializer(declared, scope, field.type,
+				initializerLabel(declaration, declared));
+			bodyTyper.leaveBody(initializerContext);
+			fields.push({
+				name: field.name,
+				metadata: field.metadata,
+				type: field.type,
+				initializer: initializer,
+				inlineValue: field.inlineValue,
+				readAccess: field.readAccess,
+				writeAccess: field.writeAccess,
+				isStatic: field.isStatic,
+				isInline: field.isInline,
+				isFinal: field.isFinal,
+				span: field.span,
+				warnings: initializerContext.warnings
+			});
 		}
-		var expectedMethods = [for (method in shape.methods) if (!method.isConstructor) method],
-			actualMethods = [for (method in typed.methods) if (!method.isConstructor) method];
-		if (expectedMethods.length != actualMethods.length)
-			differ("its methods");
-		for (index in 0...expectedMethods.length) {
-			var expected = expectedMethods[index], actual = actualMethods[index];
-			if (expected.name != actual.name || expected.isStatic != actual.isStatic
-				|| expected.dispatchEntry != actual.dispatchEntry
-				|| expected.arguments.length != actual.arguments.length
-				|| !TypeRelations.equals(expected.result, actual.result))
-				differ('method "${actual.name}"');
-			for (argument in 0...expected.arguments.length)
-				if (!TypeRelations.equals(expected.arguments[argument].type, actual.arguments[argument].type))
-					differ('method "${actual.name}"');
-		}
+		return {
+			name: shape.name,
+			genericParameters: shape.genericParameters,
+			specializationOrigin: shape.specializationOrigin,
+			specializationArguments: shape.specializationArguments,
+			isValue: shape.isValue,
+			isFlat: shape.isFlat,
+			isPortable: shape.isPortable,
+			isNativeValue: shape.isNativeValue,
+			nativeLayouts: shape.nativeLayouts,
+			base: shape.base,
+			interfaces: shape.interfaces,
+			fields: fields,
+			methods: typeClassMethods(declaration, fields, null, false, substitutions, request),
+			span: shape.span
+		};
 	}
 
 	function requestBaseOwner(classDecl:AstClass, substitutions:Map<String, CompilerType>):Null<String> {
@@ -1078,12 +1102,12 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	/**
 	 * Types `classDecl`: its fields, their initializers and its method signatures, and its method bodies unless they are deferred. A
 	 * declared class's field initializers are units of their own, whose outputs are added to `fieldUnits` in declaration order, or
-	 * merged into the program's at once without it. With `shapeOnly`, a specialization is typed without its initializers and method
-	 * bodies: its shape, which `typeOwnerShape` makes when the owner is requested.
+	 * merged into the program's at once without it. A specialization is typed without its initializers and method bodies: its shape,
+	 * which `typeOwnerShape` makes when the owner is requested and `completeOwner` completes.
 	 */
 	function typeClass(classDecl:AstClass, selected:Null<Map<String, Bool>>, deferMethodBodies:Bool = false,
 			?specialization:compiler.types.typing.TypeRepresentation.GenericOwnerRepresentation,
-			?fieldUnits:Array<TypingOutput>, shapeOnly:Bool = false):TypedClass {
+			?fieldUnits:Array<TypingOutput>):TypedClass {
 		if (specialization == null && fieldUnits == null) {
 			var units:Array<TypingOutput> = [], typed = typeClass(classDecl, selected, deferMethodBodies, null, units);
 			session.mergeUnits(units);
@@ -1176,7 +1200,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				initializerContextWarnings:Null<Array<compiler.core.Diagnostic>> = null,
 				inlineValue:Null<TypedExpression> = null,
 				parsedInitializer = field.initializer;
-			if (parsedInitializer != null && !shapeOnly) {
+			if (parsedInitializer != null && specialization == null) {
 				if (field.isInline) {
 					var resolved = bodyTyper.resolveInlineConstant(classDecl.name, field.name, field.span);
 					if (resolved == null)
@@ -1185,7 +1209,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 							field.span);
 					initializer = resolved.initializer;
 					inlineValue = resolved.value;
-				} else if (specialization == null) {
+				} else {
 					// A declared class's initializer is a unit of its own, typed here or earlier, when its type was first needed. One
 					// that fails is recorded and the field is kept without it, so the next body is typed.
 					var unit = requiredTypes().fieldInitializer(classDecl, field, type);
@@ -1193,19 +1217,6 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					initializerContextWarnings = unit.warnings;
 					if (unit.output != null && fieldUnits != null)
 						fieldUnits.push(unit.output);
-				} else {
-					// A specialization's initializers are typed as its owner is requested, and fail the body that asked for it.
-					var initializerContext = bodyTyper.enterBody(InitializerUnit.of(specialization.name, field.name),
-						erasedSubstitutions, classDecl.name),
-						scope = new Scope();
-					initializerContext.memberInitializer = !field.isStatic;
-					if (!field.isStatic)
-						scope.defineReceiver(session.representation.receiverType(classDecl.name, erasedSubstitutions),
-							field.span);
-					initializer = bodyTyper.typeFieldInitializer(field, scope, type,
-						initializerLabel(classDecl, field));
-					bodyTyper.leaveBody(initializerContext);
-					initializerContextWarnings = initializerContext.warnings;
 				}
 			}
 			fieldNames.set(field.name, true);
