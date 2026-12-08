@@ -18,33 +18,46 @@ class EnumDynamicBox {
 	/** Reflection may expose enum values nested in any field container or generic owner. */
 	public static function requestReflectedTypes(session:TypingSession, type:CompilerType, origin:String,
 			span:SourceSpan,
-			?seen:Array<Array<compiler.types.Type.AnonymousField>>):Void {
+			?seen:Array<Array<compiler.types.Type.AnonymousField>>,
+			?seenEnums:Map<String, Bool>):Void {
 		switch type {
-			case TInstance(NominalKind.Enum, _, arguments):
-				if (!session.representation.containsTypeParameter(type, [])) {
+			case TInstance(NominalKind.Enum, id, arguments):
+				if (arguments.length == 0) {
+					if (seenEnums != null) {
+						if (seenEnums.exists(id.name))
+							return;
+						seenEnums.set(id.name, true);
+					}
 					EnumEqualityGenerator.requestReflective(session, type, origin, span);
 					if (DeclaredConformance.has(session, type, StdlibNames.EQUATABLE))
-						EnumEqualityGenerator.request(session,
-							type, origin, span);
+						EnumEqualityGenerator.request(session, type, origin, span);
+				} else {
+					if (!session.representation.containsTypeParameter(type, [])) {
+						EnumEqualityGenerator.requestReflective(session, type, origin, span);
+						if (DeclaredConformance.has(session, type, StdlibNames.EQUATABLE))
+							EnumEqualityGenerator.request(session,
+								type, origin, span);
+					}
+					for (argument in arguments) requestReflectedTypes(session, argument, origin, span, seen,
+						seenEnums);
 				}
-				for (argument in arguments) requestReflectedTypes(session, argument, origin, span, seen);
 			case TInstance(_, _, arguments): for (argument in arguments) requestReflectedTypes(session, argument,
-				origin, span, seen);
+				origin, span, seen, seenEnums);
 			case TAbstract(_, arguments, representation):
-				for (argument in arguments) requestReflectedTypes(session, argument, origin, span, seen);
-				requestReflectedTypes(session, representation, origin, span, seen);
+				for (argument in arguments) requestReflectedTypes(session, argument, origin, span, seen, seenEnums);
+				requestReflectedTypes(session, representation, origin, span, seen, seenEnums);
 			case TNullable(element), TArray(element),
-				TIterator(element): requestReflectedTypes(session, element, origin, span, seen);
-			case TMap(key, value): requestReflectedTypes(session, key, origin, span, seen);
-				requestReflectedTypes(session, value, origin, span, seen);
+				TIterator(element): requestReflectedTypes(session, element, origin, span, seen, seenEnums);
+			case TMap(key, value): requestReflectedTypes(session, key, origin, span, seen, seenEnums);
+				requestReflectedTypes(session, value, origin, span, seen, seenEnums);
 			case TFunction(arguments, result, _):
-				for (argument in arguments) requestReflectedTypes(session, argument, origin, span, seen);
-				requestReflectedTypes(session, result, origin, span, seen);
+				for (argument in arguments) requestReflectedTypes(session, argument, origin, span, seen, seenEnums);
+				requestReflectedTypes(session, result, origin, span, seen, seenEnums);
 			case TAnonymous(_, fields):
 				var visited = seen == null ? [] : seen;
 				if (visited.indexOf(fields) < 0) {
 					visited.push(fields);
-					for (field in fields) requestReflectedTypes(session, field.type, origin, span, visited);
+					for (field in fields) requestReflectedTypes(session, field.type, origin, span, visited, seenEnums);
 					visited.pop();
 				}
 			default:

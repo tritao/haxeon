@@ -1901,10 +1901,20 @@ class FrontendCompilation {
 			if (inferred.exists(fn.name))
 				publish(owners.get(fn.name), fn.name,
 					TFunction([for (argument in fn.arguments) argument.type], fn.result, []));
-		for (classDecl in build.typed().classes)
-			for (field in classDecl.fields)
-				if (inferred.exists(classDecl.name + "." + field.name))
-					publish(owners.get(classDecl.name + ".new"), classDecl.name + "." + field.name, field.type);
+		var previous = context.state.lastTypedProgram,
+			previousClasses = previous == null ? null : previous.classes,
+			classes = build.typed().classes;
+		for (index in 0...classes.length) {
+			var classDecl = classes[index];
+			// An unchanged TypedClass kept by identity from the last committed build already has its field digests published.
+			if (previousClasses != null && index < previousClasses.length && previousClasses[index] == classDecl)
+				continue;
+			for (field in classDecl.fields) {
+				var key = classDecl.name + "." + field.name;
+				if (inferred.exists(key))
+					publish(owners.get(classDecl.name + ".new"), key, field.type);
+			}
+		}
 		if (!context.options.checkReuse || changed.length == 0)
 			return;
 		var facts = context.state.declarationFacts, reads = build.reads;
@@ -2013,20 +2023,24 @@ class FrontendCompilation {
 		var context = build.context,
 			owners = build.semanticAssembly.owners,
 			selected = build.semanticAssembly.selected;
-		for (name in build.names) {
-			var state = context.state.modules.get(name);
-			if (state == null)
-				continue;
-			var stale = [
+		if (!Maps.isEmpty(selected))
+			for (name in build.names) {
+				var state = context.state.modules.get(name);
+				if (state == null || Maps.isEmpty(state.inferredSignatures))
+					continue;
+				var stale:Null<Array<String>> = null;
 				for (key in state.inferredSignatures.keys())
-					if (selected.exists(key) && !build.inferredSignatures.exists(key)) key
-			];
-			if (stale.length > 0) {
-				var writable = context.state.writableState(name, build.rollbackModules);
-				for (key in stale)
-					writable.inferredSignatures.remove(key);
+					if (selected.exists(key) && !build.inferredSignatures.exists(key)) {
+						if (stale == null)
+							stale = [];
+						stale.push(key);
+					}
+				if (stale != null) {
+					var writable = context.state.writableState(name, build.rollbackModules);
+					for (key in stale)
+						writable.inferredSignatures.remove(key);
+				}
 			}
-		}
 		for (key => signature in build.inferredSignatures) {
 			var module = owners.get(key);
 			if (module != null && context.state.modules.exists(module))

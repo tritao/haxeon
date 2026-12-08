@@ -397,7 +397,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		// gained or changed declarations still has every owner its unchanged callers refer to. With reused metadata the
 		// generated classes are already among the cached ones.
 		if (retained != null) {
-			var carried = takeFromPrevious(retained);
+			var carried = takeFromPrevious(retained, cachedMetadata == null);
 			if (cachedMetadata == null)
 				typedClasses = typedClasses.concat(carried);
 		}
@@ -545,13 +545,15 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		drainRuntimeTypes();
 		// Reflection can expose a field as Dynamic without a source-level enum conversion.
 		// Keep the concrete enum operations available for those raw runtime descriptors.
-		var reflectedClassIndex = 0;
+		var reflectedClassIndex = 0,
+			reflectedEnums:Map<String, Bool> = [];
 		function requestFieldReflection(classDecl:TypedClass):Void {
 			var origin = classDecl.methods.length > 0 ? classDecl.methods[0].name : typedFunctions.length > 0
 				? typedFunctions[0].name : null;
 			if (origin != null)
 				for (field in classDecl.fields)
-					EnumDynamicBox.requestReflectedTypes(session, field.type, origin, field.span);
+					EnumDynamicBox.requestReflectedTypes(session, field.type, origin, field.span, null,
+						reflectedEnums);
 		}
 		function reflectNewClasses():Void {
 			while (reflectedClassIndex < typedClasses.length)
@@ -562,8 +564,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			for (native in typedNatives) {
 				var owner = typedFunctions[0];
 				for (argument in native.arguments)
-					EnumDynamicBox.requestReflectedTypes(session, argument, owner.name, owner.span);
-				EnumDynamicBox.requestReflectedTypes(session, native.result, owner.name, owner.span);
+					EnumDynamicBox.requestReflectedTypes(session, argument, owner.name, owner.span, null,
+						reflectedEnums);
+				EnumDynamicBox.requestReflectedTypes(session, native.result, owner.name, owner.span, null,
+					reflectedEnums);
 			}
 		// Generated bodies can request owners, closures, paths and further helpers. Complete
 		// them together; a helper is not finished merely because its own request map is stable.
@@ -860,7 +864,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		classes. A class no source declares (a key path cache) keeps only the static fields retained code reads, so a cache
 		does not collect fields for paths nothing uses any more.
 	**/
-	function takeFromPrevious(retained:RetainedFromPrevious):Array<TypedClass> {
+	function takeFromPrevious(retained:RetainedFromPrevious, carryClasses:Bool):Array<TypedClass> {
 		var previous = retained.program, carried:Array<TypedClass> = [];
 		session.enumRepresentations.restore(previous.enums, retained.enums);
 		session.representation.restoreGenericOwnerAliases(previous.genericOwnerAliases, retained.classes);
@@ -874,7 +878,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					session.representation.genericOwner(TInstance(NominalKind.Class,
 						DeclarationId.of(cached.specializationOrigin),
 						cached.specializationArguments));
-			} else if (!session.classDecls.exists(cached.name)) {
+			} else if (carryClasses && !session.classDecls.exists(cached.name)) {
 				carried.push({
 					name: cached.name,
 					genericParameters: cached.genericParameters,
