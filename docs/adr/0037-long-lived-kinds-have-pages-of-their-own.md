@@ -1,0 +1,93 @@
+# 37. Long-lived kinds have pages of their own
+
+Date: 2026-12-08
+
+## Status
+
+Proposed.
+
+## Context
+
+The collector does not move objects: a page keeps a block until it dies, and a page goes back to the system only when
+every block on it has died. A cold build's resident memory peaks at a collection's survivors plus what is allocated before
+the next collection, with the pages the survivors keep mapped.
+
+Typing allocates its results (typed expressions and statements, the syntax nodes it reads, spans, types) into the same
+pages as its scratch, interleaved, as both come from the same size classes. When a collection frees the scratch, the
+survivors stay scattered over those pages: on the frozen self-compile after typing, the 32- and 40-byte classes hold
+about 330 MB of pages for 137 MB of live data. A later phase's allocations reuse that free space only when they need
+the same size class and kind; the IR's pointer-free blocks cannot, so publication maps new pages.
+
+Measured 2026-12-08 on the frozen self-compile, resident peak with the census of pages only
+(`HL_GC_CENSUS_PAGES_ONLY=1`; the per-type census's own tables inflate the peak):
+
+| survivors at a collection | after typing | after tables |
+|---|---|---|
+| live | 352 MB | 338 MB |
+| pointer-free blocks and bytes | 101 MB | 170 MB |
+| arrays | 75 MB | 50 MB |
+| typed classes, enums and records | 143 MB | 97 MB |
+
+An experiment gave chosen types pages of their own through the fork's owner classes (a type's `gc_owner`, which today
+only hot-reloaded modules set), two runs each, the output byte-identical in every run:
+
+| homes | peak |
+|---|---|
+| none | 1279 / 1278 MB |
+| eight, one per type | 1229 / 1228 MB |
+| two: syntax (`AstExpression`, `AstStatement`, `SourceSpan`) and typed tree (`TypedExpression`, `TypedExpressionKind`, `TypedStatement`, `TypedLocal`, `CompilerType`) | 1232 / 1231 MB |
+| three: syntax, typed tree, and spans with types | 1229 / 1230 MB |
+
+Resident memory after the backend fell from 1130 to 958 MB, and wall time did not rise. Pages come back whole when
+everything on them dies together, which is a property of a lifetime, not of a type: three lifetime groups do as well as
+eight types, with three page classes instead of eight.
+
+Considered and not chosen:
+
+- **Giving back the free 4 KB pages inside pages in use** (`madvise` on runs no live block touches; 150–260 MB at each
+  collection). It lowers resident memory only until allocation refills the runs, and leaves the scatter in place.
+- **A moving collector.** It solves this in general and is planned (`COLLECTOR_PLAN.md`, phase 5a, opportunistic
+  evacuation over the line heap of phase 3), behind phases 1 to 4 and a decision point. Homes do not compete with it:
+  the line heap keeps one owner class per block, and evacuation has less to move when lifetimes are already apart.
+- **Homes inferred from profiles.** Not deterministic, and not visible in the source. The census can suggest which kinds
+  to mark; the marks are written by hand.
+- **A home flag in the core `.hl` format.** A home is a placement hint, which a VM may ignore without changing what the
+  program does; it does not belong in the core format.
+
+## Decision
+
+1. **A home is a named lifetime group.** A declaration marks its type with the home of its lifetime:
+   `@:home(syntax) enum AstExpression`, `@:home(typed) class TypedExpression`. Stock Haxe ignores the metadata. A type is
+   homed when its instances are small, numerous, and outlive the function that makes them; this ADR's three homes are
+   `syntax`, `typed` and `shared` (spans, types).
+2. **The rules are fixed.** A subclass does not inherit its parent's home: it is marked itself, or has none. A generic
+   type's instantiations share the declaration's home. A program has at most 8 homes; a ninth is a compile error, not a
+   silent shared class.
+3. **Only the object is homed.** The arrays, strings and closures a homed object holds stay in the general pages.
+4. **The output carries homes as an optional section** of the `.hl` file: home names and the types in each. A VM that does
+   not know the section ignores it; the core format does not change. Wasm has no use for it and writes none.
+5. **The VM gives homes their own page classes**, from a pool apart from the owner classes of hot-reloaded modules:
+   homes are never retired, and are not counted for a module's reclamation. When a type of a hot-reloaded module is
+   also homed, the module's owner class wins, as its retirement depends on its live blocks.
+6. **Both allocation paths honour homes.** The JIT bakes a type's slot when the module loads, after homes are read; the C
+   backend's inline allocation (`hlc_new`) writes the home into its type setup, so `haxeon-aot`, the compiler people run,
+   gets them too.
+7. **The census reports each home**: pages mapped and bytes live. A homed type also used as scratch fragments its home
+   again, and shows there.
+
+## Consequences
+
+- The typed and syntax trees no longer pin typing's scratch pages: those empty out at collections and go back whole,
+  so later phases reuse them in any size class and kind. Measured upper bound today: peak 1279 → about 1230 MB.
+- Three page classes more, each with its allocation buffers per thread and a partly filled page per size class.
+- A wrongly homed type (short-lived, or also used as scratch) costs pages, and the census of homes shows it.
+- `ARENAS.md` rule 6 ("long-lived kinds have type homes in the global arena") is met without arenas, whose runtime was
+  removed.
+
+## Steps
+
+1. VM: home page classes, the optional section, the census of homes; hot-reload owners win.
+2. Compiler: `@:home` on declarations, checked (rules of decision 2), written into the section; the C backend's type
+   setup.
+3. Mark the three homes' kinds; measure the peak (pages-only census), the census of homes, wall and instructions on the
+   self-compile, and the AOT compiler's peak.
