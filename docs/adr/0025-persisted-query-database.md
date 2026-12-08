@@ -795,8 +795,31 @@ The checksum adds about 50 ms to the self-compile's answer. Two processes buildi
 wrote the bytes a build without a store writes, with no discard. Every byte is read and checked when the store opens, so
 the mid-build case of `StoreUnreadable` waits for L3 and L4's lazy reads.
 
-Left for D1: the typed mode with `--query-store=off`, the default location, eviction and `haxeon clean`, and the default
-on for server plain builds.
+**D1 as landed: the store on for compile-server builds.**
+
+- **Mode.** `CompilerRequest.queryStore` is a `QueryStoreMode`: `Off`, `Read(directory)` or `ReadWrite(directory)`, given
+  as `--query-store=DIR`, `--query-store-read=DIR` or `--query-store=off`. A `Read` session loads the store and never
+  writes it.
+- **Location.** The directory is a root. Each store identity has its own store in it, named by the identity's checksum,
+  so builds of another configuration or compiler build never replace each other's store. The CLI gives the compile
+  worker `--query-store=<build directory>/.haxeon/queries`, unless the command names a store or is live
+  (`CompilerClient.withQueryStore`). `haxeon build --query-store=off` opts out, as the self-hosted bootstrap does.
+  `haxeon clean` removes the build directory, the store with it. One-shot builds (D2) and live sessions (D3) stay off.
+- **Eviction.** After each write, the other stores under the root that were not read or written for 14 days (their
+  `used` stamp) are removed, then the least recently used past 2 GB, each under its lock.
+- **Only what changed is written.** A module record and the declarations record are stored with a digest of their
+  values, texts by their characters. A save compares a module the build replaced or restored against that digest. A unit
+  record set again to the same reads (compared as sets, since a restarted process numbers facts otherwise) keeps its
+  revision; so do module prints made again to the same entries. A no-op build writes nothing. A restarted no-op still
+  writes about 90 KB on a small console project: the IR of the `__init` units, which a restart types again (the
+  type-owned helpers work), and each kind's key list, which every segment carries until L4's mapping.
+- **Cost.** Measured as perf-guard measures `tests/perf/small-project` (performance cores, serial marking), with the
+  store on and off: the cold build on the VM takes 3.1% more instructions (10.33G against 10.02G), the check 0.5% more.
+  The build's cost is the save after the response, about 9 ms there. Half of that is encoding the IR bodies, which
+  L3's packed bodies remove. The worker's start checksums the compiler program in the runtime, since naming the
+  store's identity in Haxe cost 40 ms. The self-compile server's live data is 876 MB, 2.8% above the baseline, within
+  its tolerance. No baseline was raised: with the store off, this machine counts about 3% above the shared baselines,
+  and CI counted main 2% below them.
 
 #### Slices
 
@@ -808,7 +831,7 @@ on for server plain builds.
 | F2 | Fact digests, persisted build inputs, fingerprint maps re-based and deleted | restarted no-op moves 0 facts; a restarted edit moves the same facts as the live edit |
 | F3 | `ModuleUnits`, unit records persisted, IR generation verified by reads, `build-result` | restarted no-op types 0 bodies and generates 0 functions; edit counts equal live |
 | L2 | Seeding, shifted load in the gate | 0 ids translated when seeded; the shifted run passes the same oracle |
-| D1 | Default on: server plain builds | the gate |
+| D1 | Default on: server plain builds (landed) | the gate |
 | L3, L4 | Packed bodies, then the mapping | budgets of 7; live bytes at or below baseline |
 | D2 | Default on: one-shot builds | the gate, with the write off the wait path |
 | D3 | Live sessions | the gate, with resumed live history |
