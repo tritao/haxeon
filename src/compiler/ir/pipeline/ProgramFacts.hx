@@ -50,7 +50,7 @@ class ProgramFacts {
 	/** The native ABI the program's C types take their widths from (`HxiAbi.forTarget`); "" for none. */
 	public var nativeAbiTarget = "";
 
-	/** Derived on every build, like the binding it replaces; keeping it on the identity of the typed program is the compiler-architecture M4 item. */
+	/** Derived on every build when declarations changed; kept across builds while `matchesTyped` holds. */
 	public static function of(typed:TypedProgram):ProgramFacts {
 		var facts = new ProgramFacts();
 		for (enumDecl in typed.enums)
@@ -71,6 +71,88 @@ class ProgramFacts {
 		facts.genericOwnerAliases = typed.genericOwnerAliases;
 		facts.nativeAbiTarget = typed.nativeAbiTarget;
 		return facts;
+	}
+
+	/**
+	 * Whether `current` yields the same `ProgramFacts` as `previous`, fast-pathed on declaration identity and comparing only the
+	 * few fields `addEnum`/`addClass` read when a single class or specialized enum was refreshed.
+	 */
+	public static function matchesTyped(previous:TypedProgram, current:TypedProgram):Bool {
+		if (previous == current)
+			return true;
+		if (previous.nativeAbiTarget != current.nativeAbiTarget
+			|| previous.enums.length != current.enums.length
+			|| previous.interfaces.length != current.interfaces.length
+			|| previous.classes.length != current.classes.length)
+			return false;
+		if (previous.genericOwnerAliases != current.genericOwnerAliases
+			&& !sameTexts(previous.genericOwnerAliases, current.genericOwnerAliases))
+			return false;
+		for (index in 0...current.enums.length) {
+			var left = previous.enums[index], right = current.enums[index];
+			if (left != right && !sameEnumFacts(left, right))
+				return false;
+		}
+		for (index in 0...current.interfaces.length)
+			if (previous.interfaces[index] != current.interfaces[index])
+				return false;
+		for (index in 0...current.classes.length) {
+			var left = previous.classes[index], right = current.classes[index];
+			if (left != right && !sameClassFacts(left, right))
+				return false;
+		}
+		return true;
+	}
+
+	static function sameEnumFacts(left:TypedEnum, right:TypedEnum):Bool {
+		if (left.name != right.name || left.equatable != right.equatable || left.cases.length != right.cases.length)
+			return false;
+		for (i in 0...left.cases.length) {
+			var a = left.cases[i].params, b = right.cases[i].params;
+			if (a.length != b.length)
+				return false;
+			for (j in 0...a.length)
+				if (isVoid(a[j]) != isVoid(b[j]))
+					return false;
+		}
+		return true;
+	}
+
+	static function sameClassFacts(left:TypedClass, right:TypedClass):Bool {
+		if (left.name != right.name || left.base != right.base || left.isValue != right.isValue
+			|| left.specializationOrigin != right.specializationOrigin)
+			return false;
+		var leftGeneric = left.genericParameters != null && left.genericParameters.length > 0,
+			rightGeneric = right.genericParameters != null && right.genericParameters.length > 0;
+		if (leftGeneric != rightGeneric)
+			return false;
+		if (left.interfaces != right.interfaces) {
+			if (left.interfaces.length != right.interfaces.length)
+				return false;
+			for (i in 0...left.interfaces.length)
+				if (left.interfaces[i] != right.interfaces[i])
+					return false;
+		}
+		if (left.fields == right.fields)
+			return true;
+		var leftFields = left.fields, rightFields = right.fields, li = 0, ri = 0;
+		while (true) {
+			while (li < leftFields.length
+				&& (leftFields[li].isStatic || !IrProgramAssembler.hasPhysicalStorage(leftFields[li])
+				|| hasUnobservableMetadata(leftFields[li].metadata)))
+				li++;
+			while (ri < rightFields.length
+				&& (rightFields[ri].isStatic || !IrProgramAssembler.hasPhysicalStorage(rightFields[ri])
+				|| hasUnobservableMetadata(rightFields[ri].metadata)))
+				ri++;
+			var leftDone = li >= leftFields.length, rightDone = ri >= rightFields.length;
+			if (leftDone || rightDone)
+				return leftDone == rightDone;
+			if (leftFields[li].name != rightFields[ri].name)
+				return false;
+			li++;
+			ri++;
+		}
 	}
 
 	/** The specialized owner `genericOwnerAliases` names for `type`. */
@@ -367,7 +449,7 @@ class ProgramFacts {
 		return origin == null ? name : origin;
 	}
 
-	function hasUnobservableMetadata(metadata:Array<compiler.syntax.Ast.AstMetadata>):Bool {
+	static function hasUnobservableMetadata(metadata:Array<compiler.syntax.Ast.AstMetadata>):Bool {
 		for (entry in metadata)
 			if (entry.name == "unobservable")
 				return true;

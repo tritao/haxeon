@@ -77,6 +77,7 @@ class CompilerMemoryCensus {
 				{name: "last typed program and semantic program",
 				release: () -> {
 					compiler.state.lastTypedProgram = null;
+					compiler.state.lastProgramFacts = null;
 					compiler.state.semanticProgram = null;
 				}
 			},

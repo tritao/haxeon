@@ -76,6 +76,7 @@ class AnalysisTransaction {
 			if (typed == null)
 				throw new InternalError("An analysis keeps its typed program");
 			candidate.lastTypedProgram = typed;
+			candidate.lastProgramFacts = frontend.programFacts;
 			for (name in frontend.moduleNames) {
 				var state:ModuleState = candidate.modules.get(name);
 				if (state.lastGoodRevision != state.revision) {

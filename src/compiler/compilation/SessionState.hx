@@ -52,6 +52,9 @@ class SessionState {
 	/** Last successfully assembled typed program; failed edits never replace it. */
 	public var lastTypedProgram:Null<TypedProgram> = null;
 
+	/** Immutable `ProgramFacts` derived from `lastTypedProgram`, reused while declarations hold. */
+	public var lastProgramFacts:Null<compiler.ir.pipeline.ProgramFacts> = null;
+
 	/** The lifetime group of each declaration that names one (`SemanticProgram.lifetimeGroups`), kept for the backend. */
 	public var lifetimeGroups:Map<String, String> = [];
 
@@ -251,6 +254,7 @@ class SessionState {
 			state.functionEdges = null;
 		}
 		lastTypedProgram = null;
+		lastProgramFacts = null;
 		semanticProgram = null;
 		purity.clear();
 		inlineCache = new IrInlineCache();
@@ -442,6 +446,7 @@ class SessionState {
 		for (name => state in modules)
 			result.modules.set(name, state);
 		result.lastTypedProgram = lastTypedProgram;
+		result.lastProgramFacts = lastProgramFacts;
 		result.lifetimeGroups = lifetimeGroups;
 		result.semanticProgram = semanticProgram;
 		result.unitsCheckedAt = unitsCheckedAt;

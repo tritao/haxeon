@@ -68,6 +68,9 @@ typedef FrontendResult = {
 	 */
 	var typedProgram:Null<TypedProgram>;
 
+	/** Immutable facts derived from `typedProgram`, committed alongside `lastTypedProgram`. */
+	final programFacts:compiler.ir.pipeline.ProgramFacts;
+
 	/** The typed program's native type descriptors, which outlive it. */
 	final nativeTypeDescriptors:Array<compiler.types.NativeTypeDescriptor.NativeTypeDescriptorData>;
 
@@ -548,6 +551,7 @@ class FrontendCompilation {
 		if (!context.options.keepSession) {
 			build.typedNew = null;
 			context.state.lastTypedProgram = null;
+			context.state.lastProgramFacts = null;
 			context.state.releaseIncrementalRecords();
 			// The reads recorded while typing hold the facts they name; only a next build's invalidation reads them.
 			build.reads = null;
@@ -830,7 +834,21 @@ class FrontendCompilation {
 			build.typedNew = typedNew;
 			build.nativeTypeDescriptors = typedNew.nativeTypeDescriptors;
 			context.frontendTypedFunctions = typedNew.functions.length;
-			build.generator = new IrGenerator(compiler.ir.pipeline.ProgramFacts.of(typedNew), context.targetProfile());
+			var previousTyped = context.state.lastTypedProgram,
+				previousFacts = context.state.lastProgramFacts,
+				programFacts:compiler.ir.pipeline.ProgramFacts;
+			if (previousTyped != null && previousFacts != null
+				&& compiler.ir.pipeline.ProgramFacts.matchesTyped(previousTyped, typedNew)) {
+				if (context.options.checkReuse) {
+					var fresh = compiler.ir.pipeline.ProgramFacts.of(typedNew),
+						diff = previousFacts.difference(fresh);
+					if (diff != null)
+						throw new InternalError('--check-reuse: reused ProgramFacts differs in $diff');
+				}
+				programFacts = previousFacts;
+			} else
+				programFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew);
+			build.generator = new IrGenerator(programFacts, context.targetProfile());
 			build.typerMetrics = typedResult.metrics;
 			var runtimeDependencies = typedResult.runtimeDependencies;
 			build.runtimeDependencies = runtimeDependencies;
@@ -3124,6 +3142,7 @@ class FrontendCompilation {
 			ir: ir,
 			moduleNames: build.names,
 			typedProgram: build.typedNew,
+			programFacts: build.generator.facts,
 			nativeTypeDescriptors: build.nativeTypeDescriptors,
 			checkedBodies: build.checkedBodies,
 			retyped: build.retyped,
