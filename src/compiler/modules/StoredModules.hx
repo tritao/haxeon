@@ -570,11 +570,16 @@ private class StoredDeclarations {
 			aliases.push(key);
 			aliases.push(declarations.genericOwnerAliases.get(key) ?? "");
 		}
-		return new StoredDeclarations(true, [
+		// By name: a build makes specializations in the order they are asked for, which another build of the same program may not.
+		var classes = [
 			for (entry in declarations.classes)
 				if (entry.specializationOrigin != null
 				|| compiler.compilation.ModuleFunctionEdges.generatedTypeName(entry.name)) entry
-		], [for (entry in declarations.enums) if (entry.specializationOrigin != null) entry], aliases);
+		],
+			enums = [for (entry in declarations.enums) if (entry.specializationOrigin != null) entry];
+		classes.sort((left, right) -> Reflect.compare(left.name, right.name));
+		enums.sort((left, right) -> Reflect.compare(left.name, right.name));
+		return new StoredDeclarations(true, classes, enums, aliases);
 	}
 
 	public function same(other:Null<StoredDeclarations>):Bool {
