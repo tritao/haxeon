@@ -28,6 +28,9 @@ internal extern function objectMapValues(map:hl.Abstract<"hl_obj_map">):Array<Dy
 @:hlNative("std", "hoclear")
 internal extern function objectMapClear(map:hl.Abstract<"hl_obj_map">):Void;
 
+@:hlNative("std", "hocopy")
+internal extern function objectMapCopy(map:hl.Abstract<"hl_obj_map">):hl.Abstract<"hl_obj_map">;
+
 @:hlNative("std", "hosize")
 internal extern function objectMapSize(map:hl.Abstract<"hl_obj_map">):Int;
 
@@ -183,7 +186,8 @@ class ObjectMap<K, V> {
 	@:noCompletion public function walkValue(position:Int):V
 		return valueStorage[position];
 	#else
-	final handle:hl.Abstract<"hl_obj_map">;
+	// Replaced only by `copy`, on the map it has just made.
+	var handle:hl.Abstract<"hl_obj_map">;
 
 	/** An empty map. */
 	public function new()
@@ -272,8 +276,13 @@ class ObjectMap<K, V> {
 	/** A new map with the same keys and values. */
 	public function copy():ObjectMap<K, V> {
 		var result = new ObjectMap<K, V>();
+		#if wasm
 		for (key in keys())
 			result.set(key, cast get(key));
+		#else
+		// The VM copies the table as it is, in one step, instead of a key array and a store per entry.
+		result.handle = objectMapCopy(handle);
+		#end
 		return result;
 	}
 }

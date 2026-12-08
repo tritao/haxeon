@@ -91,5 +91,29 @@ function main():Int {
 	if (clearedCopy.get(3) != 9 || cleared.exists(3))
 		failures += 2048;
 
+	// Object keys, past the small-index limit with holes: the copy keeps every entry, in order, and is independent.
+	var keys = [for (i in 0...300) new Box(i)];
+	var byBox:Map<Box, Int> = new Map();
+	for (key in keys)
+		byBox.set(key, key.n * 2);
+	for (i in 0...300)
+		if (i % 3 == 0)
+			byBox.remove(keys[i]);
+	var boxKeyCopy = byBox.copy();
+	var order = [for (key in boxKeyCopy.keys()) key.n], expected = [for (i in 0...300) if (i % 3 != 0) i];
+	if (order.join(",") != expected.join(","))
+		failures += 4096;
+	boxKeyCopy.set(keys[0], 1);
+	boxKeyCopy.remove(keys[1]);
+	byBox.set(keys[3], 3);
+	if (byBox.exists(keys[0]) || byBox.get(keys[1]) != 2 || boxKeyCopy.exists(keys[3]) || boxKeyCopy.get(keys[0]) != 1
+		|| boxKeyCopy.exists(keys[1]) || boxKeyCopy.get(keys[299]) != 598)
+		failures += 8192;
+	var emptyByBox:Map<Box, Int> = new Map();
+	var emptyByBoxCopy = emptyByBox.copy();
+	emptyByBoxCopy.set(keys[0], 0);
+	if (emptyByBox.exists(keys[0]) || !emptyByBoxCopy.exists(keys[0]))
+		failures += 16384;
+
 	return failures == 0 ? 42 : failures;
 }
