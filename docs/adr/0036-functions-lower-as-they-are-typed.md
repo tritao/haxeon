@@ -4,7 +4,8 @@ Date: 2026-12-08
 
 ## Status
 
-Proposed.
+Accepted for steps 1 to 3, which are done. Step 4 was built, measured and not adopted (*Step 4, measured*, below): on
+HashLink it raises the cold build's peak.
 
 ## Context
 
@@ -90,8 +91,8 @@ makes lowering ready for it and takes the memory now.
 
 ## Consequences
 
-- The typed trees of the whole program are never live at once; the census at the end of typing should lose most of the
-  70 MB they hold, in one-shot builds and in a session's cold build alike.
+- Expected: the typed trees of the whole program are never live at once. Measured: true, but the peak rises; see
+  *Step 4, measured*.
 - Lowering becomes a step that can run per function, in any order, on any thread; a later parallel lowering changes where
   functions are lowered, not what lowering is.
 - `ProgramFacts` stops being derived from the finished program: it is the declared types' facts plus a write-once table
@@ -109,4 +110,39 @@ makes lowering ready for it and takes the memory now.
 3. Lowering as a pure step: working storage per lowering instead of per generator, and the reverse-order test option.
    Byte-identical in both orders.
 4. Lower each function with its lambdas as it is typed and release its body. Census at each collection, peak and
-   allocation, measured against this ADR's table.
+   allocation, measured against this ADR's table. Measured and not adopted (below).
+
+## Step 4, measured
+
+Built in three parts: typing fills lowering's facts as it makes each type (4a); objects are made from those facts (4b);
+each function and its lambdas are lowered as typing finishes them, and their typed statements are released (4c). Two
+problems had to be solved for the output to be byte-identical, with `--check-reuse` lowering every function again at
+publication and comparing:
+
+- Lowering asks typing for a type's generic owners when it finds no alias for the type, so the result does not
+  depend on which body asked first.
+- A cold build also types a selection, and demand typing walks finished bodies to find more bodies to type, so a
+  body records what it reaches before its statements are released.
+
+The frozen self-compile, against step 3 (4b's parent):
+
+| | step 3 | step 4 | step 4, syntax bodies released too |
+|---|---|---|---|
+| live at the end of typing (collection 2) | 358 MB | 378 MB | 348 MB |
+| mapped at collection 2 | 1071 MB | 1258 MB | 1258 MB |
+| peak resident | 1477 MB | 1606 MB | 1571 MB |
+
+- The typed trees go (about 70 MB by owner), but the IR of the same functions takes their place: about 71 MB, of which
+  39 MB is the row data itself (778,000 rows) and 10 MB the column objects. The IR is not padded; packing a body's
+  columns was already measured as no gain (`IR_CORE_COLUMNS.md`).
+- Releasing the syntax bodies of typed functions as well puts the live data below step 3's. Generic functions, methods
+  of generic classes and interface defaults keep theirs: they are typed again later, or share their statements.
+- The peak still rises, because it follows allocation between collections and HashLink keeps the pages it maps. A
+  one-shot compile collects after typing (`phaseCollections`), which separates typing's allocation from lowering's.
+  Lowering during typing moves its allocation into the window before that collection: pages of the 32- and 40-byte
+  size classes grow by about 100 MB while their live data falls.
+
+So on HashLink, lowering during typing trades live data for allocation in the same window, and loses. The cut to make
+is in allocation per window: less garbage made by typing and lowering, or pages handed back after a phase collection.
+Steps 1 to 3 stay: lowering is a pure step whose output does not depend on order, which a parallel lowering needs.
+Step 4 can come back once allocation per window, not live data, no longer sets the peak.
