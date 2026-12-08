@@ -584,6 +584,45 @@ through the same tables that L2 seeds.
 6. A soak with the default on for this repository's own builds, with zero discards and zero oracle failures, before the
    user-facing default flips.
 
+#### F0 measurements (self-compile, a loaded machine: ratios hold, milliseconds run high)
+
+- **Release-all.** Every typed body was released after IR assembly, as package code's is, helpers and lambdas included. The
+  results:
+  - a restart with `--check-reuse`, the edit replay, and 139 programs built live and plain and rebuilt warm (556 builds) all
+    pass;
+  - 46 of 48 warm-session mains pass. One of the two failures is not a reader: `InferredTypeWarmEditMain` fails the same
+    way without the change.
+
+  The one reader of a released body is a kept generated helper (`TypingSession.keptHelper`) published under a module whose
+  `typedFunctions` does not hold that object. Its IR is generated again from the emptied body. This is why package code keeps
+  helpers' bodies today. F3's product for it is the helper's `ir-generation` value, taken with the unit and never generated
+  from the typed body. `LanguageService.indexModuleBodies` reads unindexed typed bodies, but only in sessions that index
+  semantics; this waits for D3. The reach sweep, warnings, the semantic index, purity and the function edges read no body.
+- **Typing a restart.** Body typing is 89% of typing, and 98% of class bodies. Declarations, signatures and metadata are
+  0.2–0.4 s, so keeping units removes nearly all of typing. Parsing is about 60% bodies: function bodies are 70% of the
+  parser's time, plus the dependency scan over bodies. That is F5's lazy bodies.
+- **Products.** The per-unit maps F3 stores are about 10 MB on the self-compile: `typedReaches` 5.2, `bodyReferences` 3.3,
+  `structures` 0.8, `declarationTypeDigests` 0.4, the rest small. The typed bodies a restart no longer holds are 114 MB.
+  `irSourceRevisions` had no reader and is deleted. `typedSourceRevisions` answers only "typed at the current revision",
+  which a unit's record answers.
+- **Digests.** Walking every fact's canonical form once costs 0.2–0.3 s, 10–15% of semantic assembly; hashing all the source
+  text is 0.08 s.
+- **Identities.** Strings, types, symbols and anchors read in 0.09 s. The 515k positions take 0.56 s, because each is
+  interned. Positions must be read per body (lazily) for L1's budget.
+- **Order.** Purity's edges are computed from parsed bodies (`PurityInference` over `AstFunction`), never typed ones.
+  Specialization names are functions of content. Neither needs anything stored.
+- **L1 alone moves the decoding, it does not remove it.** A self-compile restart decodes 35,687 of its 35,958 stored bodies,
+  because IR generation compares each retyped function with its stored one. The decoding goes once F3 keeps units without
+  typing them.
+
+**F2's mechanism, revised.** `ModuleChangeAnalyzer` already classifies changes by text fingerprints, which hold across
+processes. `DeclarationPrints` compares canonical trees, which need the previous tree. Rather than two walks kept in step,
+F2 makes the canonical comparison a 128-bit digest of each fact's canonical form, used the same way live and after a
+restart. A changed module's facts are digested and compared with the stored digests, so no previous tree is needed. The
+fingerprint maps' classification then reads the moved facts. A collision at 128 bits is not a practical risk (rustc's
+fingerprints rest on the same width), and `--check-reuse` still rebuilds every reused result. The live cost is the digest of
+the edited module's declarations, which the comparison walked anyway.
+
 #### Slices
 
 | # | Slice | Exit |
