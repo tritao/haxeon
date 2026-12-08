@@ -97,9 +97,18 @@ Each step lands alone and passes the driver's elaborated comparison for every pr
    contract in the design note stays as agreed with the IR lane.
 3. **Constrained parameters** are typed for their arguments (decision 2). Done: removes the 9 constrained programs and
    2 listed as owner specializations, both of a constrained owner (`generic-struct-class`, `specialized-struct-map`).
-   Left, decided one at a time under decision 4: `generic-nullable-substitution` (an optional field of a `Null<T>` owner
-   argument; the elaborated build fails IR verification), `std-channel` (a generic enum constructed at the owner's own
-   parameter; the elaborated build fails) and `key-path-semantics`.
+   The last three were each a decision made from a type the body's representation substitutes, made for the body's own
+   parameter instead (done; the list is empty):
+   - `generic-nullable-substitution`: `Null<T>` at `T = Null<Item>` became `Null<Null<Item>>` in the pass, where
+     resolution gives `Null<Item>`. The substitution collapses it.
+   - `std-channel`: `answer.isOk()` on a `Result<T, ChannelError>` named its helper for `T`. Every generated helper is
+     named and keyed by the represented type (`TypingSession.helperType`), and enum uses are discovered for it.
+   - `key-path-semantics`: a key path write to a root of type `R` did not write the result back when `R` is a struct, a
+     wrong program the byte comparison caught and no run had. Whether the root is a struct, and its fields, are asked of
+     the represented type (`TypingSession.represented`).
+
+   With the list empty, every program and the self-compile are byte-identical with and without the option, so an
+   elaborated program behaves as the retyped one does without being run.
 4. **Enum methods** go through the same path: typed once with the enum's parameters as themselves, their code elaborated.
 5. **Measure the packages.** Build the standard library, `ui`, `platform`, `gpu`, `audio` and `animation` and their tests,
    the web examples (Wasm GC and wasm32) and the AOT programs with the option. List every error it adds and fix each site.

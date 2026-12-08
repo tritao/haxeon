@@ -22,8 +22,15 @@ class EnumRuntimeRepresentations {
 
 	public function count():Int return session.programOutput.enumCount();
 
-	/** Asks for the enum specializations `type` reaches (`ProgramTypeUses`). */
+	/**
+	 * Asks for the enum specializations `type` reaches (`ProgramTypeUses`), as the body being typed represents it: an
+	 * elaborated `Channel<Int>.receive`, typed with its own `T`, makes a `Result<Int, ChannelError>`
+	 * (`TypingContext.localTypeRepresentation`, as `AnonymousTypeRegistry` registers structures).
+	 */
 	public function discover(type:CompilerType):Void {
+		var representation = session.currentContext.localTypeRepresentation;
+		if (representation != null)
+			type = representation(type);
 		var uses = ProgramTypeUses.enumsOf(session, type);
 		if (uses != null)
 			uses.registerEnums(session);

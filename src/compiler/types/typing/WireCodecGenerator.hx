@@ -103,7 +103,7 @@ class WireCodecGenerator {
 
 	static function registerRequest(session:TypingSession, type:CompilerType, origin:String,
 			span:SourceSpan, json:Bool):CompilerType {
-		type = session.monomorphs.closeReached(type);
+		type = session.helperType(type);
 		if (!isRequestType(session, type)) {
 			var format = json ? "JSON" : "MessagePack";
 			BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,

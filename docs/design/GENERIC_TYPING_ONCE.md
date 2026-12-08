@@ -267,3 +267,7 @@ output stays byte-identical. They go to the service lane.
   elaborated (`GenericInstantiation.typedForArguments`, ADR 0032 decision 2): its loops and key path reads take the
   argument's own form, which the pass would have to type again to make. The self-compile builds with the option, and the
   iteration-argument and key-path groups are gone from the list.
+- A decision the typer makes from a type that mentions the body's own parameters (a helper's name, an enum use, whether a
+  key path root is a struct) is made for the type the body represents (`TypingSession.represented`, `helperType`), and the
+  pass collapses `Null<Null<T>>` as resolution does. The known-differences list is empty: every program and the
+  self-compile are byte-identical with the option (ADR 0032 step 3).

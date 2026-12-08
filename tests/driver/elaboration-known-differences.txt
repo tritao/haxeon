@@ -1,6 +1,3 @@
 # Programs whose build with --elaborate-generics still differs from the plain build, or fails, with what is left to do
 # (docs/design/GENERIC_TYPING_ONCE.md, stage 2). One per line: the program's name, a tab, the reason. The test driver's warm-edit
 # builds fail when a program not listed here differs, and when a listed one no longer does, so remove its line then.
-key-path-semantics	written key path: the elaborated writeGeneric (path.set on a WritableKeyPath<R, V>) is not emitted as a function of its own, as readGeneric is not in either build, where the retyped one is
-generic-nullable-substitution	owner specialization: an optional field of a Null<T> owner argument
-std-channel	enum construction: Channel<T> constructs Result<T, ChannelError> at its own parameter, which keeps that specialization (item 5, as rpc-service-result)

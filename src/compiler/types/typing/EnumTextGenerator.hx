@@ -45,7 +45,7 @@ class EnumTextGenerator {
 
 	/** Requests the helper printing values of `type`, and returns the type it is keyed by. */
 	static function request(session:TypingSession, type:CompilerType, origin:String, span:SourceSpan):CompilerType {
-		type = session.monomorphs.closeReached(type);
+		type = session.helperType(type);
 		session.requestHelper(EnumTextHelper(session.helperNames.named(PREFIX, type),
 			{type: type, origin: origin, span: span}));
 		return type;

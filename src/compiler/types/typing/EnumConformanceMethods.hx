@@ -57,7 +57,7 @@ class EnumConformanceMethods {
 	 */
 	public static function request(session:TypingSession, type:CompilerType, method:String, origin:String,
 			span:SourceSpan, ?typeArguments:Array<CompilerType>):CompilerType {
-		type = session.monomorphs.closeReached(type);
+		type = session.helperType(type);
 		var arguments = typeArguments == null ? [] : typeArguments,
 			key = name(type, method, arguments);
 		session.requestHelper(EnumMethodHelper(key, {

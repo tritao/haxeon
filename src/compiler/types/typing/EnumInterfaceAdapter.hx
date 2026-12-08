@@ -27,7 +27,7 @@ class EnumInterfaceAdapter {
 
 	public static function request(session:TypingSession, type:CompilerType, interfaceType:CompilerType,
 			span:SourceSpan):String {
-		type = session.monomorphs.closeReached(type);
+		type = session.helperType(type);
 		interfaceType = session.monomorphs.closeReached(interfaceType);
 		var key = name(type, interfaceType);
 		session.requestHelper(EnumInterfaceAdapterHelper(key, {

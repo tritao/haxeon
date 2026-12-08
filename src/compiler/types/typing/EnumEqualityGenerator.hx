@@ -35,7 +35,7 @@ class EnumEqualityGenerator {
 	/** Requests the helper comparing values of `type`, and returns the type it is keyed by (see `ValueEqualityGenerator.request`). */
 	public static function request(session:TypingSession, type:CompilerType, origin:String,
 			span:SourceSpan):CompilerType {
-		type = session.monomorphs.closeReached(type);
+		type = session.helperType(type);
 		requestNamed(session, session.helperNames.named(EQUALS_PREFIX, type), type, origin, span);
 		return type;
 	}
@@ -49,7 +49,7 @@ class EnumEqualityGenerator {
 	 */
 	public static function requestReflective(session:TypingSession, type:CompilerType, origin:String,
 			span:SourceSpan):CompilerType {
-		type = session.monomorphs.closeReached(type);
+		type = session.helperType(type);
 		// Asked for with the comparison, by the code that first asks for that: each build's program-wide requests repeat it.
 		if (requestNamed(session, session.helperNames.named(REFLECTIVE_PREFIX, type), type, origin, span)
 			&& hasArguments(session, type))

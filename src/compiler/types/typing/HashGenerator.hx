@@ -26,7 +26,7 @@ class HashGenerator {
 	/** Requests the helper hashing values of `type`, and returns the type it is keyed by (see `ValueEqualityGenerator.request`). */
 	public static function request(session:TypingSession, type:CompilerType, origin:String,
 			span:SourceSpan):CompilerType {
-		type = session.monomorphs.closeReached(type);
+		type = session.helperType(type);
 		var name = session.helperNames.named(HASH_PREFIX, type);
 		session.requestHelper(HashHelper(name, {type: type, origin: origin, span: span}));
 		return type;

@@ -1218,6 +1218,24 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		return enter(name, typeSubstitutions, ownerOverride, sourceFunctionName, true);
 
 	/**
+	 * The type a generated helper for values of `type` is named and keyed by: closed (`MonomorphFrames.closeReached`), and as
+	 * the body being typed represents it. An elaborated `Channel<Int>` body, typed with its own `T`, calls `isOk` of
+	 * `Result<Int, ChannelError>`, as typing it for `Int` does (`TypingContext.localTypeRepresentation`).
+	 */
+	public function helperType(type:CompilerType):CompilerType
+		return represented(monomorphs.closeReached(type));
+
+	/**
+	 * `type` as the body being typed represents it (`TypingContext.localTypeRepresentation`): an elaborated body typed with its
+	 * own `T` stands for its specialization, so what depends on the representation (whether a value is a struct, the name of a
+	 * helper) is decided for the representation's type. `type` itself elsewhere.
+	 */
+	public function represented(type:CompilerType):CompilerType {
+		var representation = currentContext.localTypeRepresentation;
+		return representation == null ? type : representation(type);
+	}
+
+	/**
 	 * Asks for a generated helper (`HelperRequests`). A helper is typed only from requests, so the code asking reads the helper's
 	 * unit: when what the helper read changes, the code is typed again and asks for it again, as a fresh build does.
 	 */

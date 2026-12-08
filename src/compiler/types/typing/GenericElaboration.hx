@@ -93,7 +93,11 @@ private class ParameterSubstitution {
 			case TTypeParameter(owner, name) if (owners.indexOf(owner.name) >= 0):
 				var replacement = substitutions.get(name);
 				replacement == null ? type : replacement;
-			case TNullable(element): TNullable(within(element));
+			// `Null<T>` at a nullable `T` is that type, as resolving `Null<Null<Item>>` gives `Null<Item>`.
+			case TNullable(element): switch within(element) {
+					case substituted = TNullable(_): substituted;
+					case substituted: TNullable(substituted);
+				}
 			case TArray(element): TArray(within(element));
 			case TIterator(element): TIterator(within(element));
 			case TMap(key, value): TMap(within(key), within(value));

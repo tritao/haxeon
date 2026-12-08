@@ -106,19 +106,21 @@ class KeyPathOperations {
 						new TypedExpression(TVoidLiteral, TVoid, span)), TVoid, span);
 				} else {
 					ValuePlaceRules.requireWritable(session, target, span);
-					var statements:Array<TypedStatement> = [],
+					// A root of a type parameter is written back when the body's representation of it is a struct.
+					var valueRoot = session.relations.isValueClass(session.represented(root)),
+						statements:Array<TypedStatement> = [],
 						path = hold(session, receiver, "path", span, statements),
-						place = session.relations.isValueClass(root) ? capturePlace(session, target, span, statements)
+						place = valueRoot ? capturePlace(session, target, span, statements)
 							: hold(session, target, "root", span, statements),
 						assigned = hold(session,
 							bodyTyper.coerce(bodyTyper.typeExpression(arguments[1], scope, value), value,
 							"key path value"), "value", span, statements),
-						rootValue = session.relations.isValueClass(root) ? hold(session,
+						rootValue = valueRoot ? hold(session,
 							ValueCopy.bind(session, place, root), "root", span, statements) : place;
 					new AnonymousTypeRegistry(session).register(receiver.type);
 					var setter = new TypedExpression(TField(path, "$set"), TFunction([root, value], root, []), span),
 						updated = new TypedExpression(TClosureCall(setter, [rootValue, assigned]), root, span);
-					if (session.relations.isValueClass(root)) {
+					if (valueRoot) {
 						var result = hold(session, updated, "updated", span, statements),
 							writesRoot = new TypedExpression(TField(path, "$writeback"), TBool, span);
 						statements.push(TIf(writesRoot, storePlace(session, place, result, span), [], span));
@@ -167,14 +169,14 @@ class KeyPathOperations {
 		return switch place.expression {
 			case TCall("$rawptr.ref.flat", [_]): copyFields(session, place, value, span);
 			// A value local in a cell is replaced whole, as the closures that share the cell see it.
-			case TLocal(local) if (session.relations.isValueClass(place.type)
+			case TLocal(local) if (session.relations.isValueClass(session.represented(place.type))
 				&& session.currentContext.storage.cell(local.text) == null): copyFields(session, place, value, span);
 			case TLocal(name): [TAssign(name, value, span)];
 			case TCaptured(name) if (ExpressionTyper.isCellCapture(session.currentContext.scope, name))
 				: [TCapturedAssign(name, value,
 				span)];
 			case TField(parent, name): [TFieldAssign(parent, name, value, span)];
-			case TStaticField(_, _) if (session.relations.isValueClass(place.type)):
+			case TStaticField(_, _) if (session.relations.isValueClass(session.represented(place.type))):
 				// Static value storage already owns its box. Copy lanes back into it instead
 				// of allocating a new object for the accessor's scalar result on every write.
 				copyFields(session, place, value, span);
@@ -191,9 +193,10 @@ class KeyPathOperations {
 
 	static function copyFields(session:TypingSession, place:TypedExpression, value:TypedExpression,
 			span:SourceSpan):Array<TypedStatement> {
-		var statements:Array<TypedStatement> = [];
-		for (entry in DiffIntrinsics.conformanceFields(session, place.type)) {
-			var physical = session.representation.resolveField(place.type, entry.field.name, span).physical;
+		// A place of a type parameter has the fields of the struct the body's representation makes it.
+		var statements:Array<TypedStatement> = [], type = session.represented(place.type);
+		for (entry in DiffIntrinsics.conformanceFields(session, type)) {
+			var physical = session.representation.resolveField(type, entry.field.name, span).physical;
 			var source = new TypedExpression(TField(value, entry.field.name), physical, span);
 			if (session.relations.isValueClass(entry.type)) {
 				var destination = new TypedExpression(TField(place, entry.field.name), physical, span);
