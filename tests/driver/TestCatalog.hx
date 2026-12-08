@@ -117,6 +117,7 @@ class TestCatalog {
 		"TypeAwareWalkMain",
 		"QueryEngineMain",
 		"QueryStoreMain",
+		"CompilerTypeCodecMain",
 		"IrStoreRestartMain",
 		"IrFunctionDigestMain",
 		"WholeNumberMain",

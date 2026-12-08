@@ -80,6 +80,23 @@ class QueryStoreWriter {
 		length += 4;
 	}
 
+	/** How many of something follow: never negative. */
+	public inline function count(value:Int):Void {
+		if (value < 0)
+			throw new InternalError("a negative count written to a query store");
+		int(value);
+	}
+
+	public inline function flag(value:Bool):Void
+		int(value ? 1 : 0);
+
+	/**
+	 * A number that means the same in every process: a revision, a digest's lane, a tag. An id one process gives (a fact's, a
+	 * symbol's, a declaration's) is not one: it is written by its identity (`key`, `text`).
+	 */
+	public inline function scalar(value:Int):Void
+		int(value);
+
 	/** `count` Ints of `values` from `from`. */
 	public function ints(values:Array<Int>, from:Int, count:Int):Void {
 		ensure(count * 4);
@@ -221,6 +238,19 @@ class QueryStoreReader {
 		position += 4;
 		return value;
 	}
+
+	public function count():Int {
+		var value = int();
+		if (value < 0)
+			throw new InternalError("invalid count in query store");
+		return value;
+	}
+
+	public inline function flag():Bool
+		return int() != 0;
+
+	public inline function scalar():Int
+		return int();
 
 	public inline function float():Float {
 		if (position + 8 > end)
