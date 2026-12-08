@@ -8,40 +8,40 @@ import compiler.modules.ModuleRecordCodec.StaleRecord;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.WideDigest;
-import haxe.io.Bytes;
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
 
 /**
  * The root result of the last build a query store's session wrote its output from (ADR 0025, F3 d, `build-result`): what it
- * read (the input revision, each module's file and the embedded texts its parse read), what it wrote (the files at its output,
- * by digest) and the warnings its modules gave, before the request's rules level them. A session the store starts answers a
- * build of the same entry with it, writing and typing nothing, while every one of those still holds (`answer`): the files at the
- * output are then the ones a build would write.
+ * read (every module file the session held, and the embedded texts their parses read), what it wrote (the files at its output,
+ * by digest) and the warnings its modules gave, before the request's rules level them. The rest of what a build reads (options,
+ * target, defines, roots, interfaces) is the store's identity. A later process answers a build of the same entry and output
+ * with it before it loads the store, writing and typing nothing, while every one of those still holds (`answer`).
  */
 class BuildResults extends compiler.query.QueryKind.QueryKindBase {
+	public static inline final KIND = "build-result";
+
 	/** The result the next save writes, and the one it last wrote. */
 	var recorded:Null<BuildRecord> = null;
 
 	var written:Null<BuildRecord> = null;
 
-	/** Where the record a load found starts. */
-	var stored:Null<{input:QueryStoreReader, at:Int}> = null;
-
 	public function new() {
-		super("build-result");
+		super(KIND);
 		// The kind holds no memo another reads: its keys are never named.
 		keyIdentity = new compiler.query.QueryStore.QueryKeyIdentity(_ -> "", _ -> -1);
 	}
 
 	/**
-	 * Records the build of `entry` that wrote the files at `output`: its modules as `state` holds them, with their warnings as
+	 * Records the build of `entry` that wrote the files at `output`: the modules `state` holds, the warnings of those it built as
 	 * the sources give them (a suppression is the source's, the levels are the request's).
 	 */
 	public function record(state:SessionState, entry:String, moduleNames:Array<String>, output:String):Void {
-		var modules:Array<BuiltModule> = [];
-		for (name in moduleNames) {
+		var built = [for (name in moduleNames) name => true], modules:Array<BuiltModule> = [];
+		var names = [for (name in state.modules.keys()) name];
+		names.sort(Reflect.compare);
+		for (name in names) {
 			var module = state.modules.get(name);
 			if (module == null)
 				continue;
@@ -50,7 +50,7 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 				name: name,
 				source: module.source,
 				embedded: [for (input in module.embeddedInputs) input],
-				warnings: [
+				warnings: !built.exists(name) ? null : [
 					for (diagnostic in module.diagnostics)
 						if (diagnostic.severity.match(Warning)
 						&& (suppressions == null || !suppressions.suppresses(diagnostic.code, diagnostic.span.start)))
@@ -61,26 +61,32 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 		recorded = {
 			entry: entry,
 			output: output,
-			inputRevision: state.queries.inputRevision,
 			modules: modules,
 			outputs: [for (path in filesAt(output)) {path: path, digest: fileDigest(path)}]
 		};
 	}
 
 	/**
-	 * The stored result of building `entry` to `output`, when this session has built nothing yet, its input revision is
-	 * `inputRevision`, and
-	 * every module file, embedded text and output file the build read or wrote is as it was; null otherwise.
+	 * The result the store in `segments` (paths, newest first), a store of `identity`, keeps of building `entry` to `output`, when
+	 * it is the last build's and every module file, embedded text and output file that build read or wrote is as it was; null
+	 * otherwise. Reads the newest segment that holds a result, not the store.
 	 */
-	public function answer(entry:String, output:String, inputRevision:Int):Null<StoredBuild> {
-		var found = stored;
-		if (found == null || recorded != null)
+	public static function answer(identity:String, segments:Array<String>, entry:String,
+			output:String):Null<StoredBuild> {
+		for (path in segments) {
+			var input = compiler.query.QueryDatabase.storedSection(identity, File.getBytes(path), KIND);
+			if (input == null)
+				return null;
+			if (input.flag())
+				return read(input, entry, output);
+		}
+		return null;
+	}
+
+	static function read(input:QueryStoreReader, entry:String, output:String):Null<StoredBuild> {
+		if (input.text() != entry || input.text() != output)
 			return null;
-		var input = found.input;
-		input.seek(found.at);
-		if (input.text() != entry || input.text() != output || input.int() != inputRevision)
-			return null;
-		var files:Map<String, SourceFile> = [], names:Array<String> = [];
+		var files:Map<String, SourceFile> = [], warned:Array<String> = [];
 		for (_ in 0...input.count()) {
 			var name = input.text(),
 				path = input.text(),
@@ -96,12 +102,13 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 			if (file.contentHash() != hash || file.secondContentHash() != second || file.bytes.length != length)
 				return null;
 			files.set(path, file);
-			names.push(name);
 			for (_ in 0...input.count()) {
 				var embedded = input.text();
 				if (compiler.core.EmbeddedText.currentDigest(embedded) != input.text())
 					return null;
 			}
+			if (input.flag())
+				warned.push(name);
 		}
 		for (_ in 0...input.count()) {
 			var path = input.text(), digest = [for (_ in 0...4) input.scalar()];
@@ -112,13 +119,13 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 		var reader = new ModuleRecordReader(input, path -> files.get(path)),
 			warnings:Array<{module:String, diagnostic:Diagnostic}> = [];
 		try {
-			for (name in names)
+			for (name in warned)
 				for (diagnostic in reader.diagnostics() ?? [])
 					warnings.push({module: name, diagnostic: diagnostic});
 		} catch (_:StaleRecord) {
 			return null;
 		}
-		return {moduleNames: names, warnings: warnings};
+		return {moduleNames: warned, warnings: warnings};
 	}
 
 	override function changedSince(since:Int):Bool
@@ -129,10 +136,8 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 		output.flag(result != null && (since == 0 || result != written));
 		if (result == null || (since != 0 && result == written))
 			return;
-		var start = output.beginSection();
 		output.text(result.entry);
 		output.text(result.output);
-		output.int(result.inputRevision);
 		output.count(result.modules.length);
 		for (module in result.modules) {
 			var source = module.source;
@@ -148,6 +153,7 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 				output.text(embedded.path);
 				output.text(embedded.digest);
 			}
+			output.flag(module.warnings != null);
 		}
 		output.count(result.outputs.length);
 		for (file in result.outputs) {
@@ -157,20 +163,18 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 		}
 		var sources:Map<String, SourceFile> = [for (module in result.modules) module.source.path => module.source],
 			writer = new ModuleRecordWriter(output, path -> sources.get(path));
-		for (module in result.modules)
-			writer.diagnostics(module.warnings);
-		output.endSection(start);
+		for (module in result.modules) {
+			var warnings = module.warnings;
+			if (warnings != null)
+				writer.diagnostics(warnings);
+		}
 		written = result;
 	}
 
-	override function loadKeys(input:QueryStoreReader):Void
-		loadedMemosAt = input.tell();
+	// A result is read on its own, before a load (`answer`): a load takes nothing from it.
+	override function loadKeys(input:QueryStoreReader):Void {}
 
-	override function loadMemos(input:QueryStoreReader, load:compiler.query.QueryStore.QueryStoreLoad):Void {
-		input.seek(loadedMemosAt);
-		if (input.flag())
-			stored = {input: input, at: input.skipSection()};
-	}
+	override function loadMemos(input:QueryStoreReader, load:compiler.query.QueryStore.QueryStoreLoad):Void {}
 
 	/** The files a build leaves at `output`: the output itself and those named after it (`<output>.<suffix>`). */
 	static function filesAt(output:String):Array<String> {
@@ -195,7 +199,7 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 	}
 }
 
-/** A build's result as a store gives it back: its modules and the warnings they gave, before the request's rules. */
+/** A build's result as a store gives it back: the modules it built and the warnings they gave, before the request's rules. */
 typedef StoredBuild = {
 	final moduleNames:Array<String>;
 	final warnings:Array<{module:String, diagnostic:Diagnostic}>;
@@ -205,13 +209,14 @@ private typedef BuiltModule = {
 	final name:String;
 	final source:SourceFile;
 	final embedded:Array<compiler.core.EmbeddedText.EmbeddedInput>;
-	final warnings:Array<Diagnostic>;
+
+	/** The warnings of a module the build built; null for one the session held that the build did not reach. */
+	final warnings:Null<Array<Diagnostic>>;
 }
 
 private typedef BuildRecord = {
 	final entry:String;
 	final output:String;
-	final inputRevision:Int;
 	final modules:Array<BuiltModule>;
 	final outputs:Array<{path:String, digest:Array<Int>}>;
 }

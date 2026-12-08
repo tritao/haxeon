@@ -831,12 +831,13 @@ class Compiler {
 		var suppressions = state.warningSuppressions;
 		if (suppressions != null && suppressions.suppresses(diagnostic.code, diagnostic.span.start))
 			return null;
-		return warningAtLevel(state.name, diagnostic);
+		return warningAtLevel(options.warnings, state.name, diagnostic);
 	}
 
-	/** `diagnostic`, a warning of module `module` its source does not suppress, at the level the rules give it, or null when it is off. */
-	public function warningAtLevel(module:String, diagnostic:Diagnostic):Null<Diagnostic> {
-		return switch compiler.WarningRule.levelOf(options.warnings, module, diagnostic.code) {
+	/** `diagnostic`, a warning of module `module` its source does not suppress, at the level `rules` give it, or null when it is off. */
+	public static function warningAtLevel(rules:Array<compiler.WarningRule>, module:String,
+			diagnostic:Diagnostic):Null<Diagnostic> {
+		return switch compiler.WarningRule.levelOf(rules, module, diagnostic.code) {
 			case Off: null;
 			case Warn: diagnostic;
 			case Error:
@@ -858,19 +859,22 @@ class Compiler {
 	public function reportWarnings(moduleNames:Array<String>, report:Array<Diagnostic>->Void):Void
 		reportLeveled(warnings(moduleNames), report);
 
-	/** Reports, as `reportWarnings` does, the warnings a stored build result gave (`BuildResults.answer`), at the rules' levels. */
-	public function reportStoredWarnings(stored:Array<{module:String, diagnostic:Diagnostic}>,
-			report:Array<Diagnostic>->Void):Void {
+	/**
+	 * Reports, as `reportWarnings` does, the warnings a stored build result gave (`BuildResults.answer`), at the levels `rules`
+	 * give them: a build the store answers has no compiler.
+	 */
+	public static function reportStoredWarnings(rules:Array<compiler.WarningRule>,
+			stored:Array<{module:String, diagnostic:Diagnostic}>, report:Array<Diagnostic>->Void):Void {
 		var leveled:Array<Diagnostic> = [];
 		for (warning in stored) {
-			var diagnostic = warningAtLevel(warning.module, warning.diagnostic);
+			var diagnostic = warningAtLevel(rules, warning.module, warning.diagnostic);
 			if (diagnostic != null)
 				leveled.push(diagnostic);
 		}
 		reportLeveled(leveled, report);
 	}
 
-	function reportLeveled(leveled:Array<Diagnostic>, report:Array<Diagnostic>->Void):Void {
+	static function reportLeveled(leveled:Array<Diagnostic>, report:Array<Diagnostic>->Void):Void {
 		var shown:Array<Diagnostic> = [], errors:Array<Diagnostic> = [];
 		for (warning in leveled)
 			if (warning.severity.match(Warning))
@@ -884,7 +888,7 @@ class Compiler {
 	}
 
 	/** Sets what a build reads as its inputs now: the lists given a part at a time, and the embedded texts as their files hold them. */
-	public function refreshInputs():Void {
+	function refreshInputs():Void {
 		state.inputs.settle();
 		for (module in modules) {
 			if (module.ast == null)

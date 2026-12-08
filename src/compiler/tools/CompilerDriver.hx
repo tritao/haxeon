@@ -45,20 +45,20 @@ class CompilerDriver {
 	public static function compileOnce(request:CompilerRequest, @:escaping progress:String->Void,
 			session:CompilerSession,
 			@:escaping diagnostics:String->Void):Void {
-		var run = prepare(request, progress, session);
-		var stored = session.storedBuild(request);
+		var startedAt = Sys.time() * 1000.0, stored = session.storedBuild(request);
 		if (stored == null) {
-			session.recordBuild(request, compilePrepared(run, null, null, diagnostics));
+			session.recordBuild(request, compilePrepared(prepare(request, progress, session), null, null, diagnostics));
 			return;
 		}
 		var printer = new DiagnosticPrinter(request, session.sourcePlaces);
-		run.compiler.reportStoredWarnings(stored.warnings, warnings -> diagnostics(printer.warnings(warnings)));
+		compiler.Compiler.reportStoredWarnings(request.options.warnings, stored.warnings,
+			warnings -> diagnostics(printer.warnings(warnings)));
 		if (request.verbosity.atLeast(Verbosity.Detailed))
-			run.report("driver phases (ms): prepare=" + milliseconds(run.preparedAt - run.requestStartedAt) + " answer="
-				+ milliseconds(Sys.time() * 1000.0 - run.preparedAt) + " (reused: stored result, modules: "
-				+ stored.moduleNames.length + ")");
-		run.progressReport("compiled " + Std.string(request.paths.length) + " source files -> " + request.output
-			+ " (stored result)");
+			progress("driver phases (ms): answer=" + milliseconds(Sys.time() * 1000.0 - startedAt)
+				+ " (reused: stored result, modules: " + stored.moduleNames.length + ")");
+		if (request.verbosity.atLeast(Verbosity.Normal))
+			progress("compiled " + Std.string(request.paths.length) + " source files -> " + request.output
+				+ " (stored result)");
 	}
 
 	static function prepare(request:CompilerRequest, @:escaping progress:Null<String->Void>,

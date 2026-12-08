@@ -16,6 +16,13 @@ class QueryStoreFiles {
 	public static function read(directory:String):Array<Bytes>
 		return [for (number in numbers(directory)) File.getBytes(path(directory, number))];
 
+	/** The paths of the store's segments in `directory`, newest first. */
+	public static function newestFirst(directory:String):Array<String> {
+		var paths = [for (number in numbers(directory)) path(directory, number)];
+		paths.reverse();
+		return paths;
+	}
+
 	/** Adds `segment` after the store's last. */
 	public static function append(directory:String, segment:Bytes):Void
 		write(directory, next(directory), segment);

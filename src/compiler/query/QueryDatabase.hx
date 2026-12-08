@@ -317,6 +317,29 @@ class QueryDatabase {
 		return true;
 	}
 
+	/**
+	 * The section persisted kind `name` wrote in `segment`, a segment of a store of `identity`, with the reader at its start; null
+	 * when the segment is not a store of this version or of `identity`, or holds no such section. For a kind read on its own,
+	 * without a load (`compiler.compilation.BuildResults.answer`).
+	 */
+	public static function storedSection(identity:String, segment:haxe.io.Bytes,
+			name:String):Null<compiler.query.QueryStore.QueryStoreReader> {
+		var input = compiler.query.QueryStore.QueryStoreReader.open(segment);
+		if (input == null || input.header.length != 2 || input.text() != identity)
+			return null;
+		for (_ in 0...input.int()) {
+			// A kind's name, its family's, its number in the segment, then its section's length.
+			var kind = input.text();
+			input.text();
+			input.int();
+			var length = input.int(), start = input.tell();
+			if (kind == name)
+				return input;
+			input.seek(start + length);
+		}
+		return null;
+	}
+
 	/** The kind `name` of `family`, which its family's maker registers (`makesKinds`); null when it makes no persisted kind so named. */
 	function made(family:String, name:String, byName:Map<String, QueryKindBase>):Null<QueryKindBase> {
 		var make = makers.get(family);

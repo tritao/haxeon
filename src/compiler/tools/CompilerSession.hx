@@ -4,6 +4,8 @@ import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.compilation.BackendArtifact.HlArtifact;
+import compiler.compilation.BuildResults;
+import compiler.compilation.BuildResults.StoredBuild;
 import compiler.core.FileVersion;
 import compiler.core.InternalError;
 import compiler.core.Paths;
@@ -188,26 +190,7 @@ class CompilerSession {
 			projections:Array<FfiProjectionSource> = [for (path in projectionPaths) {
 				path: path, text: read(path)
 			}],
-			identity = Json.stringify({
-				target: request.target,
-				buildMode: request.buildMode,
-				exports: request.exports,
-				live: request.live,
-				baselineOutput: request.baselineOutput != null,
-				importMemory: request.importMemory,
-				sharedMemory: request.sharedMemory == true,
-				entry: request.entry,
-				defines: request.defines,
-				// Another set of passes is another session: caches (inlining, pipeline, lowering) hold their results.
-				options: request.options.key(),
-				roots: request.roots,
-				stdlib: request.stdlib,
-				packageRoots: request.packageRoots,
-				dependencyRoots: request.dependencyRoots,
-				paths: request.paths,
-				interfaces: interfaces,
-				projections: projections
-			});
+			identity = identityOf(request, interfaces, projections);
 		if (configuration != identity || checksReuse != request.options.checkReuse)
 			reset();
 		if (compiler == null) {
@@ -461,17 +444,48 @@ class CompilerSession {
 	}
 
 	/**
-	 * The result the loaded query store keeps of a build of `request` (`BuildResults`), when the request writes only its output
-	 * and everything that build read and wrote holds; null otherwise.
+	 * The result the query store of `request` keeps of the same build (`BuildResults`), when this session has built nothing, the
+	 * request writes only its output, and everything that build read and wrote holds; null otherwise. Read before the store is
+	 * loaded, which a build it answers never does.
 	 */
-	public function storedBuild(request:CompilerRequest):Null<compiler.compilation.BuildResults.StoredBuild> {
-		var current = compiler;
-		if (queryStore == null || current == null || !answerable(request))
+	public function storedBuild(request:CompilerRequest):Null<StoredBuild> {
+		var store = request.queryStore;
+		if (store == null || compiler != null || !answerable(request))
 			return null;
-		current.refreshInputs();
-		return current.state.buildResults.answer(request.entry, FileSystem.absolutePath(request.output),
-			current.state.queries.inputRevision);
+		var host = hostInterfaces(BackendTargets.parse(request.target), request.stdlib);
+		var interfaces:Array<FfiInterfaceSource> = [
+			for (path in request.ffiInterfaces.concat(host.interfaces)) {path: path, text: read(path)}
+		],
+			projections:Array<FfiProjectionSource> = [
+				for (path in request.ffiProjections.concat(host.projections)) {path: path, text: read(path)}
+			];
+		return BuildResults.answer(storeIdentity(identityOf(request, interfaces, projections)),
+			QueryStoreFiles.newestFirst(store), request.entry, FileSystem.absolutePath(request.output));
 	}
+
+	/** What a session is a session of (`configuration`): what a build of `request` reads but its sources. */
+	static function identityOf(request:CompilerRequest, interfaces:Array<FfiInterfaceSource>,
+			projections:Array<FfiProjectionSource>):String
+		return Json.stringify({
+			target: request.target,
+			buildMode: request.buildMode,
+			exports: request.exports,
+			live: request.live,
+			baselineOutput: request.baselineOutput != null,
+			importMemory: request.importMemory,
+			sharedMemory: request.sharedMemory == true,
+			entry: request.entry,
+			defines: request.defines,
+			// Another set of passes is another session: caches (inlining, pipeline, lowering) hold their results.
+			options: request.options.key(),
+			roots: request.roots,
+			stdlib: request.stdlib,
+			packageRoots: request.packageRoots,
+			dependencyRoots: request.dependencyRoots,
+			paths: request.paths,
+			interfaces: interfaces,
+			projections: projections
+		});
 
 	/** Keeps `result`, the build of `request`, for the query store to answer the same build with (`storedBuild`). */
 	public function recordBuild(request:CompilerRequest, result:compiler.Compiler.CompileResult):Void {
