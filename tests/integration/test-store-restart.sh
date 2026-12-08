@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # A compile restarted from its query store (ADR 0025) builds the compiler's own sources making nothing again in the IR stages, and
-# writes the bytes the cold build wrote. The cold build writes the store; the restart, another process, loads it. A memo whose value
-# or fact holds a number only one process gives (a function key, a version, a counter) does not hold after a restart, and its
-# function is made again: the byte-identical self-compile never restarts, and a small program reaches few of the stages.
+# writes the bytes the cold build wrote. The cold build writes the store; the restart, another process, loads it. Both run the
+# reuse checks (--check-reuse), which make every reused result again and fail on a difference. A memo whose value or fact holds a number
+# only one process gives (a function key, a version, a counter) does not hold after a restart, and its function is made again; a
+# stored result that is not what the restarted process makes (a body that loads with other value ids) fails the checks. The
+# byte-identical self-compile never restarts, and a small program reaches few of the stages.
 set -euo pipefail
 source "$(dirname "$0")/../../scripts/lib/env.sh"
 haxeon_require_hashlink
@@ -18,9 +20,10 @@ roots=(src lib/portable stdlib)
 
 build() {
 	local run=$1
+	shift
 	if ! (cd "$haxeon_root" && "$("$haxeon_root/scripts/hashlink-path.sh")/hl" "$compiler" "--build-mode=$mode" \
 		--entry=tools.CompilerExecutable "${roots[@]/#/--root=}" "--sources-file=$work/sources.txt" \
-		"--query-store=$work/store" --verbosity=diagnostic "--output=$work/$run.hl") > "$work/$run.log" 2>&1; then
+		"--query-store=$work/store" --verbosity=diagnostic "--output=$work/$run.hl" "$@") > "$work/$run.log" 2>&1; then
 		tail -n 40 "$work/$run.log" >&2
 		echo "FAIL: the $run build of the compiler's own sources with a query store failed" >&2
 		exit 1
@@ -28,8 +31,9 @@ build() {
 }
 
 started=$SECONDS
-build cold
-build restart
+# Both with the reuse checks: they are part of the configuration a store is written for.
+build cold --check-reuse
+build restart --check-reuse
 rewrites=$(grep -o 'stage rewrites: [0-9]*' "$work/restart.log" | grep -o '[0-9]*$' || true)
 if [[ $rewrites != 0 ]]; then
 	echo "FAIL: the restarted build made ${rewrites:-an unknown number of} functions again in the IR stages, where it makes none" >&2

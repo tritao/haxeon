@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Replays the compiler's own recent history as edits in one compile server session, with the reuse checks.
 
-    tests/integration/test-edit-replay.py [EDITS]     the last EDITS commits that change src/compiler (default 4)
+    tests/integration/test-edit-replay.py [EDITS]             the last EDITS commits that change src/compiler (default 4)
+    tests/integration/test-edit-replay.py --restart [EDITS]   each edit built by a compile server restarted from the query store
 
 The byte-identical self-compile never builds warm, and the warm-edit tests build small programs with scripted edits. This takes
 real edits: a copy of the compiler's sources (src, lib/portable, stdlib) as they were before the oldest of those commits, built
@@ -9,6 +10,9 @@ cold in a compile server, then each commit's sources in turn, rebuilt warm in th
 assembles every reused result again and fails the build on a difference. Each warm build must also write the module and the
 function table a fresh one-shot compile of the same tree writes, byte for byte. A commit whose sources do not build must fail
 both ways. The compile server and its protocol are scripts/perf-guard.py's; the builds use its arguments (release mode).
+
+With `--restart` the session keeps a query store (ADR 0025), and each edit is built by a new compile server that loads the store
+the last one wrote: what a restart takes from the store must build what a fresh compile builds, edit after edit.
 
 The compiler of the checkout builds every tree, so no tree older than a change of what the compiler and the standard library
 agree on (a runtime layout such as Span's) is replayed: such a commit carries the trailer `Edit-Replay-Base: <why>` in its
@@ -87,6 +91,8 @@ def advance(tree, previous, revision):
 
 
 def main(arguments):
+    restart = "--restart" in arguments
+    arguments = [argument for argument in arguments if argument != "--restart"]
     count = int(arguments[0]) if arguments else 4
     hl = guard.hashlink()
 
@@ -94,7 +100,8 @@ def main(arguments):
         return os.environ.get(variable) or guard.run([os.path.join(ROOT, "scripts", "haxeon"), "dev", "tool-path", main]).strip()
 
     server, compiler = tool("HAXEON_COMPILER_SERVER_HL", guard.SERVER_ENTRY), tool("HAXEON_COMPILER_HL", guard.ENTRY)
-    out = os.path.join(os.environ.get("HAXEON_SUITE_OUT") or os.path.join(ROOT, "out"), "edit-replay")
+    out = os.path.join(os.environ.get("HAXEON_SUITE_OUT") or os.path.join(ROOT, "out"),
+                       "edit-replay-restart" if restart else "edit-replay")
     tree = os.path.join(out, "tree")
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(tree)
@@ -102,12 +109,28 @@ def main(arguments):
     extract(base, tree, None)
     guard.list_sources(tree, os.path.join(tree, "sources.txt"))
 
-    session = guard.CompileServer([hl, server], tree, guard.compiler_arguments("sources.txt", "warm.hl") + ["--check-reuse"],
-                                  os.path.join(out, "server.log"), reports=False)
+    warm_arguments = guard.compiler_arguments("sources.txt", "warm.hl") + ["--check-reuse"]
+    if restart:
+        warm_arguments.append("--query-store=" + os.path.join(out, "store"))
+
+    def start(step):
+        # A stopped server's state file names its socket; the next server writes its own.
+        state = os.path.join(tree, "server.json")
+        if os.path.exists(state):
+            os.remove(state)
+        return guard.CompileServer([hl, server], tree, warm_arguments, os.path.join(out, f"server-{step}.log" if restart
+                                                                                    else "server.log"), reports=False)
+
+    session = start(0)
     failures, previous = [], base
     try:
         for step, revision in enumerate([base] + edits):
             label = git("log", "-1", "--format=%h %s", revision, text=True).strip()
+            if restart and step:
+                # The server has written the store once it serves a ping (CompileServer.settle).
+                session.settle()
+                session.stop()
+                session = start(step)
             changed = advance(tree, previous, revision) if step else 0
             previous = revision
             started = time.monotonic()
@@ -121,7 +144,7 @@ def main(arguments):
             with open(os.path.join(out, f"warm-{step}.log"), "w") as log:
                 log.write("\n".join(messages) + "\n")
             warm_status = next((response["status"] for response in responses if "status" in response), None)
-            what = "cold" if step == 0 else f"edit {step}/{len(edits)} ({changed} files)"
+            what = "cold" if step == 0 else f"edit {step}/{len(edits)} ({changed} files{', restarted' if restart else ''})"
             print(f"edit-replay: {what}, {time.monotonic() - started:5.1f} s: {label}", flush=True)
             if warm_status != 0 and cold_status != 0:
                 print("edit-replay:   these sources do not build, warm or fresh")
@@ -142,7 +165,8 @@ def main(arguments):
         print("FAIL: " + failure, file=sys.stderr)
     if failures:
         return 1
-    print(f"PASS: {len(edits)} edits from the compiler's history rebuilt warm with the reuse checks, each as a fresh build")
+    how = "by a compile server restarted from the query store" if restart else "warm"
+    print(f"PASS: {len(edits)} edits from the compiler's history rebuilt {how} with the reuse checks, each as a fresh build")
     return 0
 
 

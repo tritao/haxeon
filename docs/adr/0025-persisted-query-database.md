@@ -388,7 +388,12 @@ made, is gone with it: it was the first assembly stage, so no stage ran before i
 
 Every leak of a process's numbers into a memo shows as functions made again after a restart, so the guard is the restart itself:
 `tests/integration/test-store-restart.sh` builds the compiler's own sources cold with a store and again from it in another
-process, and fails on any function made again in the stages or any byte that differs (`compiler-guards`, beside the edit replay).
+process with the reuse checks, and fails on any function made again in the stages, any reused result that differs from the one
+made again, or any byte that differs. The edit replay runs across restarts too (`test-edit-replay.py --restart`): each edit is
+built by a compile server restarted from the store the last one wrote, and must write what a fresh build writes. Both run in
+`compiler-guards`. The reuse checks are not part of a store's identity, as they change nothing a compile makes, so a store
+written without them is checked as it is. They found one more difference at once: a body read back from a store had dropped the
+value ids past its last named value, so an edit of it numbered the values it added otherwise; the decoder now keeps them.
 
 What is left is the frontend and the load. Typing is not stored yet, and on the UI app IR generation is slower on a restart than
 cold, as it compares each new function with the decoded one (the open question below). Loading is mostly decoding every stored

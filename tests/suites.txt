@@ -220,6 +220,8 @@ edit-replay-short                wave        -- python3 tests/integration/test-e
 # The compiler's own sources built cold with a query store, then by another process restarted from it: the restart makes nothing
 # in the IR stages and writes the same bytes (tests/integration/test-store-restart.sh).
 store-restart                    ci          unless-env=SKIP_COMPILER_GUARDS -- bash tests/integration/test-store-restart.sh
+# The edit replay with each edit built by a compile server restarted from the query store the last one wrote.
+edit-replay-restart              ci          unless-env=SKIP_COMPILER_GUARDS -- python3 tests/integration/test-edit-replay.py --restart
 fatal-stack-integration          ci          -- python3 tests/integration/test-fatal-stack.py
 jit-stack-probe                  ci          -- python3 tests/integration/test-jit-stack-probe.py
 jit-catch-registers              ci          -- python3 tests/integration/test-jit-catch-registers.py

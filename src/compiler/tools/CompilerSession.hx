@@ -28,6 +28,13 @@ import tools.LiveRefusal;
 class CompilerSession {
 	var compiler:Null<Compiler>;
 	var configuration:Null<String>;
+
+	/**
+	 * Whether the session's compiles run the reuse checks (`CompileOptions.checkReuse`): not part of its configuration, as they
+	 * change nothing a compile makes, but a compile without them lets go of what only they read, so turning them on or off starts the
+	 * session over.
+	 */
+	var checksReuse = false;
 	var unrecordedPublication:Null<{output:String, marker:String}>;
 	var requestSources:Map<String, String> = [];
 
@@ -191,7 +198,7 @@ class CompilerSession {
 				sharedMemory: request.sharedMemory == true,
 				entry: request.entry,
 				defines: request.defines,
-				// Another set of passes or checks is another session: caches (inlining, pipeline, lowering) hold their results.
+				// Another set of passes is another session: caches (inlining, pipeline, lowering) hold their results.
 				options: request.options.key(),
 				roots: request.roots,
 				stdlib: request.stdlib,
@@ -201,7 +208,7 @@ class CompilerSession {
 				interfaces: interfaces,
 				projections: projections
 			});
-		if (configuration != identity)
+		if (configuration != identity || checksReuse != request.options.checkReuse)
 			reset();
 		if (compiler == null) {
 			interfaces = [for (path in interfacePaths) {
@@ -270,6 +277,7 @@ class CompilerSession {
 				created.addPackageSourceRoot(root.packageName, root.path,
 					request.dependencyRoots.indexOf(root.path) >= 0);
 			configuration = identity;
+			checksReuse = request.options.checkReuse;
 		} else {
 			if (request.verbosity.atLeast(Verbosity.Normal))
 				report("reusing compiler session");

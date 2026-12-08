@@ -273,7 +273,7 @@ class CompileOptions {
 		if (!strengthReduction)
 			flags.push("--no-strength-reduction");
 		if (checkReuse)
-			flags.push("--check-reuse");
+			flags.push(CHECK_REUSE);
 		if (wasmLegacyExceptions)
 			flags.push("--wasm-legacy-exceptions");
 		if (wasmHostStacks)
@@ -351,6 +351,9 @@ class CompileOptions {
 
 	/** Keeps the final IR in the result of a compile that keeps no session (`keepIr`). */
 	public static inline final KEEP_IR = "--keep-ir";
+
+	/** Makes every reused result again and fails the compile on a difference (`checkReuse`). */
+	public static inline final CHECK_REUSE = "--check-reuse";
 	public static inline final NO_VERIFY_IR = "--no-verify-ir";
 
 	/** Verifies the IR even where the build mode would not (`verifyIr`). */
@@ -366,22 +369,23 @@ class CompileOptions {
 	public static inline final NO_PHASE_COLLECTIONS = "--no-phase-collections";
 
 	/**
-	 * One spelling of the options that change what a compile makes, for a session's identity and a cached result's key: their flags,
-	 * or "" for the defaults. How many threads parse and the warning rules are left out.
+	 * One spelling of the options that change what a compile makes, for a session's identity, a query store's and a cached result's
+	 * key: their flags, or "" for the defaults. How many threads parse, the warning rules and the reuse checks (`checkReuse`, which
+	 * fail a compile whose reused results differ from those made again, and change nothing it makes) are left out.
 	 */
 	public function key():String
 		return [
 			for (flag in arguments())
 				if (!StringTools.startsWith(flag, PARSE_THREADS) && !StringTools.startsWith(flag, WARNING)
 				&& flag != NO_KEEP_SESSION && flag != KEEP_IR && flag != PHASE_COLLECTIONS
-				&& flag != NO_PHASE_COLLECTIONS) flag
+				&& flag != NO_PHASE_COLLECTIONS && flag != CHECK_REUSE) flag
 		].join(" ");
 
 	/** Whether `argument` is one of the flags `arguments` writes. */
 	public static function isFlag(argument:String):Bool
 		return switch argument {
 			case "--no-inline", "--no-load-store-forwarding", "--no-strength-reduction",
-				"--check-reuse",
+				CHECK_REUSE,
 				"--wasm-legacy-exceptions", "--reverse-typing-order": true;
 			case NO_KEEP_SESSION, KEEP_IR, NO_VERIFY_IR, VERIFY_IR, CHECK_IR_BODY, PHASE_COLLECTIONS,
 				NO_PHASE_COLLECTIONS,
@@ -399,7 +403,7 @@ class CompileOptions {
 			inlining: arguments.indexOf("--no-inline") < 0,
 			loadStoreForwarding: arguments.indexOf("--no-load-store-forwarding") < 0,
 			strengthReduction: arguments.indexOf("--no-strength-reduction") < 0,
-			checkReuse: arguments.indexOf("--check-reuse") >= 0,
+			checkReuse: arguments.indexOf(CHECK_REUSE) >= 0,
 			wasmLegacyExceptions: arguments.indexOf("--wasm-legacy-exceptions") >= 0,
 			wasmHostStacks: arguments.indexOf(WASM_HOST_STACKS) >= 0,
 			reverseTypingOrder: arguments.indexOf("--reverse-typing-order") >= 0,

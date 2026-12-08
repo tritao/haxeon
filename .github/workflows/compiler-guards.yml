@@ -1,7 +1,7 @@
 name: compiler-guards
 
 # What a compile server's edit costs (scripts/perf-guard.py), whether its warm builds are fresh ones
-# (tests/integration/test-edit-replay.py) and whether a restart from the query store makes nothing again
+# (tests/integration/test-edit-replay.py, also across restarts) and whether a restart from the query store makes nothing again
 # (tests/integration/test-store-restart.sh), on a change to what the compiler is built from or measured with. ci.yml's platform jobs
 # skip them (SKIP_COMPILER_GUARDS): they need history a shallow clone lacks, perf allowed to count, and time those jobs do not have.
 on:
@@ -101,6 +101,8 @@ jobs:
     env:
       # A longer slice of history than the local suite's.
       REPLAYED_EDITS: 16
+      # Each restarted edit also loads the store.
+      RESTARTED_EDITS: 8
     steps:
       - uses: actions/checkout@v4
         with:
@@ -118,6 +120,9 @@ jobs:
 
       - name: Store restart
         run: bash tests/integration/test-store-restart.sh
+
+      - name: Edit replay across restarts
+        run: python3 tests/integration/test-edit-replay.py --restart "$RESTARTED_EDITS"
 
       - name: Upload the replay's logs
         if: failure()
