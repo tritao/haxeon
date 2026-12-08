@@ -99,6 +99,14 @@ class IrBodyCodec {
 		return new IrBodyReader(bytes, identities).read();
 
 	/**
+	 * The function these bytes (from `encodeShared`) are, made from what the body's header holds (its name, signature and kind)
+	 * without decoding the body: `decode` gives the body at the first read of it (`IrFunction.ofStored`).
+	 */
+	public static function decodeSharedFunction(bytes:Bytes, identities:IrIdentityReader,
+			@:escaping decode:() -> IrBody):IrFunction
+		return new IrBodyReader(bytes, identities).readFunction(decode);
+
+	/**
 	 * Identifies what a function does, leaving out its name and where its code came from: two functions with the same fingerprint
 	 * run the same code, wherever their source sits and whatever they are called. Lambda ordinals are left out of the names it
 	 * mentions, so a lambda that only moved among its siblings keeps its fingerprint even though its environment and nested
@@ -471,6 +479,20 @@ private class IrBodyReader {
 					throw new InternalError("IR body naming a shared identity table has tables of its own");
 			identities = shared;
 		}
+	}
+
+	public function readFunction(@:escaping decode:() -> IrBody):IrFunction {
+		var meta = column(IrBodyCodec.META);
+		if (meta.length != 4)
+			throw new InternalError("Invalid IR body metadata");
+		var valueTypes = column(IrBodyCodec.VALUE_TYPES), valueNames = column(IrBodyCodec.VALUE_NAMES);
+		var arguments = [for (id in column(IrBodyCodec.ARGUMENTS)) {
+			if (id < 0 || id >= valueTypes.length || id >= valueNames.length || valueTypes[id] < 0)
+				throw new InternalError('IR body names value $id, which it does not declare');
+			new compiler.ir.model.Ir.IrValue(id, text(valueNames[id]), IrTypeIds.type(type(valueTypes[id])));
+		}];
+		return IrFunction.ofStored(text(meta[0]), arguments, IrTypeIds.type(type(meta[1])), flag(meta[2]), meta[3],
+			new IrKindReader(this, column(IrBodyCodec.KIND)).read(), decode);
 	}
 
 	public function read():IrBody {

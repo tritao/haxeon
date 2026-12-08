@@ -142,6 +142,9 @@ class SessionState {
 	 */
 	public var irGeneration(default, null):ComputedQueryKind<IrFunction>;
 
+	/** The functions the query store holds (ADR 0025), each written once however many kinds hold it. */
+	public var storedFunctions(default, null):compiler.ir.codec.IrFunctionTable;
+
 	/**
 	 * The object of each class and structure of the typed program (`FrontendCompilation.publishObjects`) by its name's symbol, with
 	 * what it was made from: put every build the program has it, made again only when that changed, and one made again the same is
@@ -429,7 +432,7 @@ class SessionState {
 			var symbolName = (id:Int) -> IrSymbol.at(id).name;
 			// The IR of a typed function is what a store keeps first (ADR 0025, the step 3 plan): after a restart, typing makes each
 			// function's IR again, and the stored function comes back where it is the same, so what was made from it holds.
-			var functions = queries.registerTable(new compiler.ir.codec.IrFunctionTable());
+			var functions = storedFunctions = queries.registerTable(new compiler.ir.codec.IrFunctionTable());
 			var generation = queries.register(new ComputedQueryKind<IrFunction>("ir-generation",
 				IrFunctionStateEquality.same, null,
 				symbolName)
@@ -468,6 +471,7 @@ class SessionState {
 			purity = sharing.purity;
 			inputs = sharing.inputs;
 			irGeneration = sharing.irGeneration;
+			storedFunctions = sharing.storedFunctions;
 			irObjects = sharing.irObjects;
 			initializerInputs = sharing.initializerInputs;
 			staticReferences = sharing.staticReferences;

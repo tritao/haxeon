@@ -51,7 +51,12 @@ class IrFunctionTable extends QueryObjectTable {
 	/** While loading, the functions and bodies by number. */
 	var loaded:Array<IrFunction> = [];
 
-	var loadedBodies:Array<compiler.ir.model.IrBody> = [];
+	var loadedBodies:Array<IrStoredBody> = [];
+
+	/** How many bodies the store held when loaded, and how many of them were read since (`IrStoredBody`). */
+	public var storedBodies(default, null) = 0;
+
+	public var decodedBodies(default, null) = 0;
 
 	/**
 	 * The identities the segment being written names, its bodies' and those the kinds' codecs write (`typeIndex`); and, while a
@@ -121,11 +126,20 @@ class IrFunctionTable extends QueryObjectTable {
 		return loaded[number];
 	}
 
-	/** The body numbered `number` in the store being loaded (`numberOfBody`). */
-	public function loadedBodyAt(number:Int):compiler.ir.model.IrBody {
+	/** The body numbered `number` in the store being loaded (`numberOfBody`), decoded now. */
+	public function loadedBodyAt(number:Int):compiler.ir.model.IrBody
+		return storedBodyAt(number).body();
+
+	function storedBodyAt(number:Int):IrStoredBody {
 		if (number < 0 || number >= loadedBodies.length)
 			throw new InternalError('invalid body $number in query store');
 		return loadedBodies[number];
+	}
+
+	/** Numbers `body`, decoded from the store's body `number` at its first read (`IrStoredBody`), as the body the store holds. */
+	public function bodyDecoded(body:compiler.ir.model.IrBody, number:Int):Void {
+		decodedBodies++;
+		bodyNumbers.set(body, number);
 	}
 
 	/** The index of `type` in the identities of the segment being written, which `typeAt` reads back. */
@@ -179,14 +193,12 @@ class IrFunctionTable extends QueryObjectTable {
 			throw new InternalError("the functions of a query store segment do not follow the segment before");
 		var identities = IrIdentityReader.of(input.bytes());
 		reading = identities;
-		for (_ in 0...bodyCount) {
-			var body = IrBodyCodec.decodeShared(input.bytes(), identities);
-			bodyNumbers.set(body, loadedBodies.length);
-			loadedBodies.push(body);
-		}
+		for (_ in 0...bodyCount)
+			loadedBodies.push(new IrStoredBody(this, loadedBodies.length, input.bytes(), identities));
+		storedBodies += bodyCount;
 		nextBody = loadedBodies.length;
 		for (_ in 0...count) {
-			var fn = IrFunction.ofBody(loadedBodyAt(input.int()));
+			var stored = storedBodyAt(input.int()), fn = stored.loadFunction();
 			numbers.set(fn, loaded.length);
 			byVersion.set(fn.version, loaded.length);
 			loaded.push(fn);
@@ -218,5 +230,51 @@ class IrFunctionTable extends QueryObjectTable {
 		loadedBodies = [];
 		loadedVersions = new Map<Int, Int>();
 		reading = null;
+	}
+}
+
+/**
+ * A body a query store holds, as the store wrote it until it is first read: a restarted build decodes the bodies it works on, not
+ * every body it holds. The functions that share it share one decoded body, which the table numbers as the store's (`decoded`).
+ */
+@:nullSafety(Strict)
+private class IrStoredBody {
+	final table:IrFunctionTable;
+	final number:Int;
+	var bytes:Null<haxe.io.Bytes>;
+	var identities:Null<IrIdentityReader>;
+	var decoded:Null<compiler.ir.model.IrBody> = null;
+
+	public function new(table:IrFunctionTable, number:Int, bytes:haxe.io.Bytes, identities:IrIdentityReader) {
+		this.table = table;
+		this.number = number;
+		this.bytes = bytes;
+		this.identities = identities;
+	}
+
+	/** A function of this body, made from its header; reading its body decodes this one. */
+	public function loadFunction():IrFunction {
+		var bytes = this.bytes, identities = this.identities;
+		var known = decoded;
+		if (known != null)
+			return IrFunction.ofBody(known);
+		if (bytes == null || identities == null)
+			throw new InternalError('query store body $number has neither its bytes nor a decoded form');
+		return IrBodyCodec.decodeSharedFunction(bytes, identities, body);
+	}
+
+	public function body():compiler.ir.model.IrBody {
+		var known = decoded;
+		if (known != null)
+			return known;
+		var bytes = this.bytes, identities = this.identities;
+		if (bytes == null || identities == null)
+			throw new InternalError('query store body $number has neither its bytes nor a decoded form');
+		var made = IrBodyCodec.decodeShared(bytes, identities);
+		decoded = made;
+		this.bytes = null;
+		this.identities = null;
+		table.bodyDecoded(made, number);
+		return made;
 	}
 }

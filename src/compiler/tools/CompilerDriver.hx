@@ -437,6 +437,7 @@ class CompilerDriver {
 		return "compiler phases (reused: " + metrics.reuse + ", linked functions: " + metrics.linkedFunctions
 			+ ", of which re-indexed: " + metrics.movedFunctions + ", stage rewrites: " + metrics.stageRewrites
 			+ (metrics.sectionsEncoded == null ? "" : ", sections encoded: " + metrics.sectionsEncoded)
+			+ (metrics.storedBodiesDecoded == null ? "" : ", stored bodies decoded: " + metrics.storedBodiesDecoded)
 			+ ") (ms): snapshot="
 			+ milliseconds(metrics.transactionSnapshotMs) + " candidate="
 			+ milliseconds(metrics.candidateSetupMs) + " frontend=" + milliseconds(metrics.frontendMs)

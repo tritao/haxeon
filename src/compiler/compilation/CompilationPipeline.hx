@@ -37,6 +37,12 @@ class CompilationPipeline {
 				+ artifact.reasons[0].cause + "\n");
 	}
 
+	/** How many of the bodies a loaded query store held this session decoded, of how many; null when it loaded none. */
+	static function storedBodiesDecoded(context:CompilationContext):Null<String> {
+		var table = context.state.storedFunctions;
+		return table.storedBodies == 0 ? null : table.decodedBodies + " of " + table.storedBodies;
+	}
+
 	public static function compile(context:CompilationContext, entryModule:String, token:Null<CancellationToken>,
 			rollbackModules:Map<String, ModuleState>,
 			transactionStartedAt:Float, snapshotDoneAt:Float, frontendStartedAt:Float, ?indexSemantics = true,
@@ -212,7 +218,8 @@ class CompilationPipeline {
 				// A build that reused the last one's IR ran no stage.
 				stageRewrites: reusedFrom == null
 					&& context.options.keepSession ? context.state.stageMemos.rewrites : 0,
-				sectionsEncoded: backend.sectionsEncoded
+				sectionsEncoded: backend.sectionsEncoded,
+				storedBodiesDecoded: storedBodiesDecoded(context)
 			}
 		};
 	}

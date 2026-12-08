@@ -107,8 +107,34 @@ class IrFunction {
 	public final arguments:Array<IrValue>;
 	public final result:IrType;
 
-	/** The body this function is. */
-	public var body(default, null):IrBody;
+	/**
+	 * The body this function is. A function a query store loaded has its body as the store wrote it until the first read, which
+	 * decodes it (`ofStored`): a restarted build reads the bodies of the functions it works on, not of every function it holds.
+	 */
+	public var body(get, never):IrBody;
+
+	var knownBody:Null<IrBody>;
+
+	var storedBody:Null<() -> IrBody>;
+
+	inline function get_body():IrBody {
+		var known = knownBody;
+		return known != null ? known : decodeStored();
+	}
+
+	function decodeStored():IrBody {
+		var decode = storedBody;
+		if (decode == null)
+			throw new InternalError('IR function $name has no body');
+		var decoded = decode();
+		knownBody = decoded;
+		storedBody = null;
+		return decoded;
+	}
+
+	/** Whether the body is decoded: false for a function a query store loaded whose body nothing has read yet. */
+	public inline function bodyDecoded():Bool
+		return knownBody != null;
 
 	/**
 	 * The stage census's marks (`IrPassMeter.census`): `CENSUS_INPUT` while the function is in the input of the stage being
@@ -160,23 +186,40 @@ class IrFunction {
 	/** What this function is; required, so a function made without saying what it is does not compile. */
 	public final kind:IrFunctionKind;
 
-	function new(body:IrBody) {
-		this.body = body;
-		name = body.name;
-		arguments = body.decodeArguments();
-		result = IrTypeIds.type(body.result);
-		inlineHint = body.inlineHint;
-		retention = body.retention;
-		kind = body.kind;
+	function new(name:String, arguments:Array<IrValue>, result:IrType, inlineHint:Bool, retention:IrRetention,
+			kind:IrFunctionKind,
+			body:Null<IrBody>, stored:Null<() -> IrBody>) {
+		this.name = name;
+		this.arguments = arguments;
+		this.result = result;
+		this.inlineHint = inlineHint;
+		this.retention = retention;
+		this.kind = kind;
+		knownBody = body;
+		storedBody = stored;
 		version = ++lastVersion;
 	}
+
+	static function of(body:IrBody):IrFunction
+		return new IrFunction(body.name, body.decodeArguments(), IrTypeIds.type(body.result), body.inlineHint,
+			body.retention, body.kind,
+			body, null);
 
 	/** The function `body` is, which must be frozen. */
 	public static function ofBody(body:IrBody):IrFunction {
 		if (!body.frozen)
 			throw new InternalError('IR body ${body.name} is not frozen, so it is not a function yet');
-		return new IrFunction(body);
+		return of(body);
 	}
+
+	/**
+	 * A function a query store holds, made from its body's header (what `ofBody` reads of a body) without decoding the body:
+	 * `decode` gives the frozen body at the first read of `body`, with this name, signature and kind.
+	 */
+	public static function ofStored(name:String, arguments:Array<IrValue>, result:IrType, inlineHint:Bool,
+			retention:IrRetention,
+			kind:IrFunctionKind, @:escaping decode:() -> IrBody):IrFunction
+		return new IrFunction(name, arguments, result, inlineHint, retention, kind, null, decode);
 
 	/**
 	 * The bodies only one of `functions` holds: what a backend that consumes them may edit in place (`IrBody.claim`) and let go once
@@ -194,7 +237,7 @@ class IrFunction {
 
 	/** The function `body` is, which the stage after the one that made it owns and may edit in place (no cache holds it). */
 	public static function ofOwnedBody(body:IrBody):IrFunction
-		return new IrFunction(body);
+		return of(body);
 
 	/**
 	 * Whether a row of this function may have `opcode`: false only when none of its body's rows has it. A pass that looks only at
@@ -218,7 +261,7 @@ class IrFunction {
 		if (known.frozen)
 			return known;
 		var frozen = known.freeze(true, builder);
-		body = frozen;
+		knownBody = frozen;
 		return frozen;
 	}
 
