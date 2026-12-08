@@ -550,6 +550,21 @@ class UnitIrFacts {
 		return known != null ? known : kind.keep(ir, of(ir));
 	}
 
+	/**
+	 * Makes the facts of every unit's IR the session does not have yet, before its store is written: a unit's contribution is written
+	 * with it, so a restart reads it rather than the body, though the build that made the unit never asked for it (a cold build
+	 * retains nothing). The IR is still the one the build made then, so this reads no stored body.
+	 */
+	public static function complete(session:SessionState):Void {
+		var kind = session.unitIrFacts;
+		for (state in session.modules)
+			for (name in state.units.irNames()) {
+				var ir = state.units.ir(name);
+				if (ir != null)
+					within(kind, ir);
+			}
+	}
+
 	/** The session's kind of them, written to its store with the functions of `table`. */
 	public static function kind(database:compiler.query.QueryDatabase,
 			table:compiler.ir.codec.IrFunctionTable):IrFunctionValues<UnitIrFacts>

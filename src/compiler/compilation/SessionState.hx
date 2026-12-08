@@ -440,13 +440,15 @@ class SessionState {
 			purity = new compiler.semantic.ProgramPurity(declarationFacts);
 			inputs = new BuildInputs(queries);
 			var symbolName = (id:Int) -> IrSymbol.at(id).name;
+			var symbolKeys = compiler.query.QueryStore.QueryKeyIdentity.byName(symbolName,
+				name -> IrSymbol.of(name).id);
 			// The IR of a typed function is what a store keeps first (ADR 0025, the step 3 plan): after a restart, typing makes each
 			// function's IR again, and the stored function comes back where it is the same, so what was made from it holds.
 			var functions = storedFunctions = queries.registerTable(new compiler.ir.codec.IrFunctionTable());
 			var generation = queries.register(new ComputedQueryKind<IrFunction>("ir-generation",
 				IrFunctionStateEquality.same, null,
 				symbolName)
-				.persistAs(compiler.query.QueryStore.QueryKeyIdentity.byName(symbolName, name -> IrSymbol.of(name).id),
+				.persistAs(symbolKeys,
 				new compiler.query.QueryStore.QueryValueCodec<IrFunction>((fn, _,
 				output) -> output.int(functions.numberOf(fn)),
 				(input, _) -> functions.loadedAt(input.int()))));
@@ -455,15 +457,18 @@ class SessionState {
 			// object a restarted build makes the same hold.
 			irObjects = queries.register(new ComputedQueryKind<KeptObject>("ir-objects", KeptObject.same, null,
 				symbolName)
-				.persistByFingerprint(compiler.query.QueryStore.QueryKeyIdentity.byName(symbolName,
-				name -> IrSymbol.of(name).id),
+				.persistByFingerprint(symbolKeys,
 				kept -> compiler.ir.codec.CanonicalIrCodec.encodeObject(kept.object)));
 			initializerInputs = queries.register(new ComputedQueryKind<Array<TypedField>>("initializer-inputs",
 				sameFields, null,
 				symbolName));
 			staticReferences = queries.register(new ComputedQueryKind<IrStaticReferences>("static-references",
 				IrStaticReferences.same, (database, key) -> IrStaticReferences.of(generation.get(database, key)),
-				symbolName));
+				symbolName)
+				.persistAs(symbolKeys,
+				new compiler.query.QueryStore.QueryValueCodec<IrStaticReferences>((references, _,
+				output) -> IrStaticReferences.write(references, output),
+				(input, _) -> IrStaticReferences.read(input))));
 			var moduleInputs = inputs;
 			declarationKeys = queries.register(new ComputedQueryKind<ModuleDeclarationKeys>("declaration-keys",
 				(left, right) -> left == right, null, moduleInputs.moduleName, true));

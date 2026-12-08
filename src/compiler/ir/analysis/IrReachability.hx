@@ -414,6 +414,48 @@ class IrBodyEdges {
 		IrReachability.functionTypes(fn, (_, type) -> IrReachability.namedClasses(type, keep));
 	}
 
+	/**
+	 * Writes `edges` to a store, types through the segment's identities (`IrFunctionTable.typeIndex`): a session keeps each function's
+	 * edges there (`HlFunctionQueries.bodyEdges`, ADR 0025 decision 9), so a restarted walk reads no body.
+	 */
+	public static function write(edges:IrBodyEdges, table:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		output.int(edges.kinds.length);
+		for (index in 0...edges.kinds.length) {
+			output.int(edges.kinds[index]);
+			output.text(edges.names[index]);
+			var detail = edges.details[index];
+			output.int(detail == null ? -1 : table.typeIndex(detail));
+		}
+		output.int(edges.fatal ? 1 : 0);
+		output.int(edges.globals.length);
+		for (name in edges.globals)
+			output.text(name);
+		output.int(edges.classes.length);
+		for (name in edges.classes)
+			output.text(name);
+	}
+
+	public static function read(table:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):IrBodyEdges {
+		var edges = new IrBodyEdges();
+		for (_ in 0...input.count()) {
+			var kind = input.int();
+			if (kind < MENTION || kind > INTERFACE_DISPATCH)
+				throw new compiler.core.InternalError("invalid walk edge in query store");
+			edges.kinds.push(kind);
+			edges.names.push(input.text());
+			var detail = input.int();
+			edges.details.push(detail < 0 ? null : table.typeAt(detail));
+		}
+		edges.fatal = input.int() != 0;
+		for (_ in 0...input.count())
+			edges.globals.push(input.text());
+		for (_ in 0...input.count())
+			edges.classes.push(input.text());
+		return edges;
+	}
+
 	/** Whether two functions give the walk and the trim the same. */
 	public static function same(left:IrBodyEdges, right:IrBodyEdges):Bool {
 		if (left == right)

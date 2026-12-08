@@ -182,6 +182,35 @@ class SharedCalls {
 		this.calls = calls;
 	}
 
+	/**
+	 * Writes `form` to a store, its rewritten function by its number in `table` and each call's signature through the segment's
+	 * identities: a restart takes the form, and the function it rewrote to, without reading the body (ADR 0025 decision 9).
+	 */
+	public static function write(form:SharedCalls, table:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		var result = form.result;
+		output.int(result == null ? -1 : table.numberOf(result));
+		output.int(form.calls.length);
+		for (call in form.calls) {
+			output.text(call.name);
+			output.int(table.typeIndex(compiler.ir.model.IrTypeIds.type(call.signature)));
+		}
+	}
+
+	public static function read(table:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):SharedCalls {
+		var number = input.int(), count = input.count();
+		if (number < 0 && count == 0)
+			return NONE;
+		var calls:Array<SharedCall> = [for (_ in 0...count) {
+			var name = input.text();
+			{
+				name:name, signature:compiler.ir.model.IrTypeIds.id(table.typeAt(input.int()))
+			};
+		}];
+		return new SharedCalls(number < 0 ? null : table.loadedAt(number), calls);
+	}
+
 	/** Whether two forms of one function make the same calls and have the same IR (`--check-reuse`). */
 	public static function same(left:SharedCalls, right:SharedCalls):Bool {
 		if (left == right)

@@ -44,6 +44,9 @@ class HlFunctionQueries {
 	/** The plain build's walk from the entry and its trim of the tables (`HlPlainBuild.reachable`). */
 	public final plainReach:IrWalkMemo<IrBodyEdges, HlPlainBuild.HlPlainNames>;
 
+	/** Each function's edges, as `plainReach` reads them, kept with the store (`edgesOf`). */
+	final bodyEdges:IrFunctionValues<IrBodyEdges>;
+
 	/**
 	 * By the number of a function's name, what a plain build's lowering made of it: its code and requests, kept while the function is
 	 * its source or equal to it and every fact the lowering read (`HlLoweringView`) has the value it read. Nothing reads a memo through
@@ -103,13 +106,26 @@ class HlFunctionQueries {
 		natives = new IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>(database, "hl-runtime-natives", sameNatives);
 		fieldStores = new IrFunctionValues<IrFieldStores>(database, "hl-field-stores",
 			(left, right) -> left.same(right));
-		sharedCalls = new IrFunctionValues<SharedCalls>(database, "hl-shared-calls", SharedCalls.same);
+		sharedCalls = new IrFunctionValues<SharedCalls>(database, "hl-shared-calls", SharedCalls.same)
+			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<SharedCalls>((form, _,
+			output) -> SharedCalls.write(form, table, output),
+			(input, _) -> SharedCalls.read(table, input)));
 		sharedHelpers = database.register(new ComputedQueryKind<IrFunction>("hl-shared-helpers",
 			(left, right) -> left == right, null, key -> compiler.ir.model.IrSymbol.ofFunctionKey(key).name));
 		enumUses =
 			new IrContributionSummary<String>(database.register(new compiler.query.QuerySummary("hl-enum-uses")));
 		plainReach = database.register(new IrWalkMemo<IrBodyEdges, HlPlainBuild.HlPlainNames>("hl-plain-reach",
 			IrBodyEdges.same, null));
+		bodyEdges = new IrFunctionValues<IrBodyEdges>(database, "hl-body-edges", IrBodyEdges.same)
+			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<IrBodyEdges>((edges, _,
+			output) -> IrBodyEdges.write(edges, table, output),
+			(input, _) -> IrBodyEdges.read(table, input)));
+	}
+
+	/** The edges of `fn` for `plainReach`, kept by the function: read from its body only when the session has none for it. */
+	public function edgesOf(fn:IrFunction):IrBodyEdges {
+		var known = bodyEdges.of(fn);
+		return known != null ? known : bodyEdges.keep(fn, IrBodyEdges.of(fn));
 	}
 
 	/** A number for the tables a build's lowering makes, which no other tables of the session have. */

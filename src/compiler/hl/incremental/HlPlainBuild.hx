@@ -27,7 +27,7 @@ class HlPlainBuild {
 			return walk(program, null);
 		var step = queries.plainReach,
 			database = queries.database,
-			kept = step.kept(database, program, program.functions, [program.entryPoint], [], IrBodyEdges.of);
+			kept = step.kept(database, program, program.functions, [program.entryPoint], [], queries.edgesOf);
 		if (kept != null) {
 			var plain = apply(program, kept);
 			if (checkReuse) {

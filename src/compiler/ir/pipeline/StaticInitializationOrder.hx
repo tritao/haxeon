@@ -272,6 +272,27 @@ class IrStaticReferences {
 		kinds.push(kind);
 		names.push(name);
 	}
+
+	/** Writes `references` to a store (`static-references`, ADR 0025 decision 9), so a restart does not read the body again. */
+	public static function write(references:IrStaticReferences,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		output.int(references.kinds.length);
+		for (index in 0...references.kinds.length) {
+			output.int(references.kinds[index]);
+			output.text(references.names[index]);
+		}
+	}
+
+	public static function read(input:compiler.query.QueryStore.QueryStoreReader):IrStaticReferences {
+		var references = new IrStaticReferences();
+		for (_ in 0...input.count()) {
+			var kind = input.int();
+			if (kind < GLOBAL || kind > DESCRIBED)
+				throw new compiler.core.InternalError("invalid static reference in query store");
+			references.add(kind, input.text());
+		}
+		return references;
+	}
 }
 
 /**
