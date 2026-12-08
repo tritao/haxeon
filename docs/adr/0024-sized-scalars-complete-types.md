@@ -10,7 +10,8 @@ keep a `Float32` in an f32 local and in 4 bytes of linear memory, and widen it o
 `Float` is expected. Step 3 is implemented (arithmetic, comparison, bitwise operators, `++`, compound assignment,
 implicit widening, literals that must fit). `UInt32` and `UInt64` compare, divide, take remainders and shift right as
 unsigned, through IR operations of their own. A Float cast to one truncates as unsigned. A hexadecimal literal gives
-one its bits. Text prints the unsigned value, boxed or not.
+one its bits: `0xFFFFFFFF` is 4294967295 where a `UInt32`, `UInt64` or `Int64` takes it, declared or beside one as an
+operand, and -1 where an `Int` does. Text prints the unsigned value, boxed or not.
 Step 4 is implemented for every sized scalar: arguments, results, class fields and statics, interface methods, function
 types, captured variables and `Null<T>`; a boxed one compares by value with any other number on HashLink too. A class's
 sized field reads and writes as its value through reflection and `Dynamic` on every target: on HashLink its declared type

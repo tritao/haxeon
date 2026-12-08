@@ -112,8 +112,8 @@ function fixed(value:Float, digits:Int):String {
 
 internal final BILLION = 1000000000;
 
-/** The low 32 bits, 2^32 - 1: written in decimal, since a hexadecimal literal of up to 32 bits is an `Int`'s bits. */
-internal final WORD:Int64 = 4294967295;
+/** The low 32 bits. */
+internal final WORD:Int64 = 0xFFFFFFFF;
 
 /** Bits 0 to 31 of `fraction` times 2^`shift`, a shift that may be negative or past 64. */
 internal function fractionWord(fraction:Int64, shift:Int):Int64 {

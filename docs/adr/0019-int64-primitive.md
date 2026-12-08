@@ -23,6 +23,9 @@ on `haxe.Int64` (`Int64.toInt(value)`, `Int64.compare(a, b)`), written for targe
 1. **A literal beyond the 32-bit range is an `Int64`**, as in Kotlin: `var big = 5000000000;` infers `Int64`. Where a
    `Float` is expected it is that `Float`; where an `Int` or a narrower integer is expected it is an error that says the
    literal is an `Int64`. There is no suffix. Within the 32-bit range a literal is an `Int`, or the type expected of it.
+   A hexadecimal literal of `0x80000000` to `0xFFFFFFFF` is an `Int`'s bits where an `Int` takes it (`0xFFFFFFFF` is -1,
+   as in Haxe), and the value its digits write where an `Int64` takes it: expected there, or beside an `Int64` operand
+   (`bits & 0xFFFFFFFF` keeps the low 32 bits).
 2. **Methods by name, as `Int` has** (`std.builtin.Int64Methods`): `abs`, `min`, `max`, `clamp`, `sign`, `toInt` (the
    low 32 bits, wrapping as `Int` arithmetic wraps) and `toFloat` (exact below 2^53). `x.toInt64()` on a `Float`
    truncates toward zero and, like `toInt`, gives the nearest bound beyond the range and 0 for NaN.

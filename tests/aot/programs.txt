@@ -271,6 +271,7 @@ instance-class
 instance-field-init
 instance-field-init-constructor
 int32-ucompare
+hex-literal-contexts
 int64-literals-methods
 int64-low-high
 int64-mul-div

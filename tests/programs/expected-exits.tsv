@@ -857,3 +857,4 @@ runtime-failure-messages	42
 builtin-statics	42
 std-text-parse-allocations	42
 generic-null-comparison	42
+hex-literal-contexts	42

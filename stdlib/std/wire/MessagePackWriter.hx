@@ -71,8 +71,7 @@ class MessagePackWriter {
 			writeInt(value.toInt());
 			return;
 		}
-		// 2^32 - 1, the greatest uint32: in decimal, since a hexadecimal literal of up to 32 bits is an `Int`'s bits.
-		if (value > Int.MAX && value <= 4294967295) {
+		if (value > Int.MAX && value <= 0xFFFFFFFF) {
 			writeByte(0xce);
 			writeUInt32(value.toInt());
 			return;

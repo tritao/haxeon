@@ -314,8 +314,7 @@ internal inline function unsignedLess(left:Int64, right:Int64):Bool {
 
 /** The high 64 bits of the unsigned 128-bit product of x and y. */
 internal function multiplyHigh(x:Int64, y:Int64):Int64 {
-	// 2^32 - 1, in decimal: a hexadecimal literal of up to 32 bits is an `Int`'s bits.
-	var mask:Int64 = 4294967295;
+	var mask:Int64 = 0xFFFFFFFF;
 	var x0 = x & mask, x1 = x >>> 32, y0 = y & mask, y1 = y >>> 32;
 	var p00 = x0 * y0, p01 = x0 * y1, p10 = x1 * y0, p11 = x1 * y1;
 	var middle = p10 + (p00 >>> 32) + (p01 & mask);

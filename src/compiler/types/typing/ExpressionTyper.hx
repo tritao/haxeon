@@ -2739,9 +2739,9 @@ class ExpressionTyper {
 	}
 
 	public function typeLiteral(expression:AstExpression, expectedType:Null<CompilerType>):TypedExpression {
-		// A literal where a Null<T> is expected is a T: a sized T gives it its type.
+		// A literal where a Null<T> is expected is a T: a sized T or an Int64 gives it its type.
 		switch expectedType {
-			case TNullable(element = TNativeScalar(_)): expectedType = element;
+			case TNullable(element = TNativeScalar(_) | TInt64): expectedType = element;
 			default:
 		}
 		return switch expression {
@@ -2753,7 +2753,7 @@ class ExpressionTyper {
 					case TNativeScalar(name) if (name != "f32"): expectedType;
 					case _: TInt;
 				};
-				if (TypeRelations.isUnsignedInteger(type) && value < 0 && isHexadecimal(span))
+				if ((type == TInt64 || TypeRelations.isUnsignedInteger(type)) && value < 0 && isHexadecimal(span))
 					return unsignedHexLiteral(value, type, span);
 				requireFits(value, type, span);
 				new TypedExpression(TIntLiteral(value), type, span);
@@ -2775,13 +2775,10 @@ class ExpressionTyper {
 	}
 
 	/**
-	 * A literal beyond the 32-bit range (ADR 0019): a `Float` where one is expected, an error where an `Int` or a narrower
-	 * integer is, and an `Int64` otherwise, made from its halves as the IR has no 64-bit constant.
-	 */
-	/**
 	 * Whether the literal at `span` is written in hexadecimal. The parser reads `0x80000000` to `0xFFFFFFFF` as the Int they
-	 * are the bits of, negative, as Haxe does; where a UInt32 or UInt64 is expected those bits are the unsigned value, while
-	 * a negative decimal literal stays an error.
+	 * are the bits of, negative, as Haxe does, so `Int` code keeps that reading. A literal takes the type expected of it (ADR
+	 * 0024): where an Int64, UInt32 or UInt64 is expected, those digits are the value they write, 2^31 to 2^32 - 1, while a
+	 * negative decimal literal stays what it is.
 	 */
 	static function isHexadecimal(span:SourceSpan):Bool {
 		if (span.generatedReason != null || span.end - span.start < 2)
@@ -2790,7 +2787,7 @@ class ExpressionTyper {
 		return prefix == "0x" || prefix == "0X";
 	}
 
-	/** The hexadecimal Int literal `value`, negative, as the unsigned value of its 32 bits, of `type` (UInt32 or UInt64). */
+	/** The hexadecimal Int literal `value`, negative, as the unsigned value of its 32 bits, of `type` (Int64, UInt32 or UInt64). */
 	function unsignedHexLiteral(value:Int, type:CompilerType, span:SourceSpan):TypedExpression {
 		if (sameType(type, TNativeScalar("u32")))
 			return new TypedExpression(TIntLiteral(value), type, span);
@@ -2803,6 +2800,10 @@ class ExpressionTyper {
 		return value.high * 4294967296.0 + (low < 0 ? low + 4294967296.0 : low);
 	}
 
+	/**
+	 * A literal beyond the 32-bit range (ADR 0019): a `Float` where one is expected, an error where an `Int` or a narrower
+	 * integer is, and an `Int64` otherwise.
+	 */
 	function typeInt64Literal(value:haxe.Int64, expectedType:Null<CompilerType>, span:SourceSpan):TypedExpression {
 		var expected = expectedType == null ? null : compiler.types.Monomorphs.follow(expectedType);
 		switch expected {
@@ -3020,11 +3021,11 @@ class ExpressionTyper {
 
 		if (!isIntegerOperand(left.type) || !isIntegerOperand(right.type))
 			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Bitwise operators require integer operands", span);
-		var sizedLiteralOperand = isSizedInteger(left.type) ? sizedLiteral(right, left.type) : null;
+		var sizedLiteralOperand = givesLiteralType(left.type) ? sizedLiteral(right, left.type) : null;
 		if (sizedLiteralOperand != null)
 			right = sizedLiteralOperand;
 		else {
-			sizedLiteralOperand = isSizedInteger(right.type) ? sizedLiteral(left, right.type) : null;
+			sizedLiteralOperand = givesLiteralType(right.type) ? sizedLiteral(left, right.type) : null;
 			if (sizedLiteralOperand != null)
 				left = sizedLiteralOperand;
 		}
@@ -3528,16 +3529,27 @@ class ExpressionTyper {
 	}
 
 	/**
-	 * A numeric literal (or its negation) as a literal of the sized type `type`: a Float32, or a narrow integer that holds
-	 * its value. Null for any other expression or type.
+	 * A numeric literal (or its negation) as a literal of the type `type` beside it (ADR 0024): a Float32, a narrow integer
+	 * that holds its value, or, for a hexadecimal literal that `Int` reads as negative (`0xFFFFFFFF`), the value its digits
+	 * write where an Int64, UInt32 or UInt64 takes it. Null for any other expression or type.
 	 */
-	static function sizedLiteral(value:TypedExpression, type:CompilerType):Null<TypedExpression> {
+	function sizedLiteral(value:TypedExpression, type:CompilerType):Null<TypedExpression> {
 		if (type.match(TNativeScalar("f32")))
 			return float32Literal(value);
+		switch value.expression {
+			case TIntLiteral(number) if (number < 0 && (sameType(type, TInt64) || TypeRelations.isUnsignedInteger(type))
+				&& isHexadecimal(value.span)):
+				return unsignedHexLiteral(number, type, value.span);
+			default:
+		}
 		var number = integerLiteralValue(value);
 		return !isSizedInteger(type) || number == null
 			|| !literalFits(number, type) ? null : new TypedExpression(TIntLiteral(number), type, value.span);
 	}
+
+	/** Whether a bitwise operand of `type` gives its type to a literal on the other side: a sized integer or an Int64. */
+	static function givesLiteralType(type:CompilerType):Bool
+		return isSizedInteger(type) || sameType(type, TInt64);
 
 	/** Whether `type` is a sized integer type: Int8, UInt8, Int16, UInt16, UInt32 or UInt64, not Int or Int64. */
 	static function isSizedInteger(type:CompilerType):Bool
