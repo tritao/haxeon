@@ -14,6 +14,7 @@ class BuiltinMethods {
 	public static final MODULES:Array<{
 		module:String,
 		type:String,
+		?compat:String,
 		methods:Array<String>,
 		statics:Array<String>
 	}> = [
@@ -69,6 +70,8 @@ class BuiltinMethods {
 		{
 			module: StdlibNames.INT64_METHODS,
 			type: "Int64",
+			// Haxe's class of the name, whose helpers (`make`, `ofInt`) ported code imports (ADR 0007 section 26).
+			compat: StdlibNames.INT64,
 			statics: ["MIN", "MAX", "parse"],
 			methods: ["abs", "min", "max", "clamp", "sign", "toInt", "toFloat"]
 		},
@@ -91,38 +94,66 @@ class BuiltinMethods {
 	 * statics (`Int.MAX` is `std.builtin.IntMethods.MAX`); null otherwise.
 	 */
 	public static function staticOf(owner:String, member:String):Null<String> {
-		for (entry in MODULES)
-			if (entry.type == owner)
-				return entry.statics.indexOf(member) >= 0 ? entry.module + "." + member : null;
-		return null;
+		var entry = entryOf(owner);
+		return entry == null || entry.statics.indexOf(member) < 0 ? null : entry.module + "." + member;
 	}
 
 	/** `staticOf` for the dotted name `path`, read as owner and member: `Int.MAX`. */
-	public static function staticOfPath(path:String):Null<String> {
-		var dot = path.lastIndexOf(".");
-		return dot <= 0 || path.indexOf(".") != dot ? null : staticOf(path.substr(0, dot), path.substr(dot + 1));
+	public static inline function staticOfPath(path:String):Null<String>
+		return STATIC_PATHS.get(path);
+
+	/**
+	 * The built-in static that the dotted call `name` calls a method of (`Int.MIN.abs`: `Int.MIN`), as `staticOf` names it. A
+	 * name is cut only when it starts with a built-in type's, so a call of any other allocates nothing here.
+	 */
+	public static function staticReceiverOf(name:String):Null<String> {
+		var dot = name.lastIndexOf(".");
+		return dot <= 0 || !startsWithType(name) ? null : staticOfPath(name.substr(0, dot));
 	}
 
 	/** The statics of the built-in type `type`, or null when it is not one. */
 	public static function staticsOf(type:String):Null<Array<String>> {
-		for (entry in MODULES)
-			if (entry.type == type)
-				return entry.statics;
-		return null;
+		var entry = entryOf(type);
+		return entry == null ? null : entry.statics;
+	}
+
+	/** Haxe's class of the built-in type `type`'s name, which ported code imports for Haxe's helpers (`haxe.Int64`), if any. */
+	public static function compatOf(type:String):Null<String> {
+		var entry = entryOf(type);
+		return entry == null ? null : entry.compat;
 	}
 
 	/** Whether `name` is a built-in type's, which names no module: a dotted name it starts names the type's members. */
-	public static function isType(name:String):Bool {
+	public static inline function isType(name:String):Bool
+		return entryOf(name) != null;
+
+	/** Each static by the dotted name a source gives it (`Int.MAX`), to its module's member (`std.builtin.IntMethods.MAX`). */
+	static final STATIC_PATHS:Map<String, String> = staticPaths();
+
+	static function staticPaths():Map<String, String> {
+		var paths:Map<String, String> = [];
 		for (entry in MODULES)
-			if (entry.type == name)
-				return true;
-		return false;
+			for (name in entry.statics)
+				paths.set(entry.type + "." + name, entry.module + "." + name);
+		return paths;
 	}
 
-	/** The built-in static that the dotted call `name` calls a method of (`Int.MIN.abs`: `Int.MIN`), as `staticOf` names it. */
-	public static function staticReceiverOf(name:String):Null<String> {
-		var dot = name.lastIndexOf(".");
-		return dot <= 0 ? null : staticOfPath(name.substr(0, dot));
+	static function entryOf(type:String) {
+		for (entry in MODULES)
+			if (entry.type == type)
+				return entry;
+		return null;
+	}
+
+	/** Whether `name` starts with a built-in type's name and a dot, read in place. */
+	static function startsWithType(name:String):Bool {
+		for (entry in MODULES) {
+			var length = entry.type.length;
+			if (name.length > length && StringTools.fastCodeAt(name, length) == ".".code
+				&& StringTools.startsWith(name, entry.type))
+				return true;
+		}
+		return false;
 	}
 
 	/** Whether `module` declares a built-in type's methods. */

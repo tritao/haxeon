@@ -200,14 +200,17 @@ class DependencyScanner {
 			case Member(object, member, _):
 				scanEnumValueTool(member, dependencies);
 				scanOwner(object, member, dependencies, typeParameters);
-			case Variable(name, _) if (compiler.runtime.BuiltinMethods.staticOfPath(name) != null):
-				builtinStatic(compiler.runtime.BuiltinMethods.staticOfPath(name), dependencies);
 			case Variable(name, _):
-				referenced(name, dependencies);
-				scanQualifiedDependency(name, dependencies);
-				// A type named as a value (`Std.isOfType(x, Lonely)`, `var c = Lonely`) may be named nowhere else.
-				if (name.indexOf(".") < 0 && isTypeName(name))
-					scanAnnotation(NamedType(name), dependencies, typeParameters);
+				var builtin = compiler.runtime.BuiltinMethods.staticOfPath(name);
+				if (builtin != null) {
+					builtinStatic(builtin, dependencies);
+				} else {
+					referenced(name, dependencies);
+					scanQualifiedDependency(name, dependencies);
+					// A type named as a value (`Std.isOfType(x, Lonely)`, `var c = Lonely`) may be named nowhere else.
+					if (name.indexOf(".") < 0 && isTypeName(name))
+						scanAnnotation(NamedType(name), dependencies, typeParameters);
+				}
 			case MethodCall(object, name, args, _):
 				var references = dependencies.references;
 				if (references != null)
@@ -216,24 +219,25 @@ class DependencyScanner {
 				scanOwner(object, name, dependencies, typeParameters);
 				for (a in args)
 					scanExpression(a, dependencies, typeParameters);
-			// A method of a built-in type's static (`Int.MIN.abs()`), which the canonical program calls on the value.
-			case Call(name, args, _) if (compiler.runtime.BuiltinMethods.staticReceiverOf(name) != null):
-				builtinStatic(compiler.runtime.BuiltinMethods.staticReceiverOf(name), dependencies);
-				scanLibraryMethod(name.substr(name.lastIndexOf(".") + 1), dependencies);
-				for (a in args)
-					scanExpression(a, dependencies, typeParameters);
-			case Call(name, args, _) if (compiler.runtime.BuiltinMethods.staticOfPath(name) != null):
-				builtinStatic(compiler.runtime.BuiltinMethods.staticOfPath(name), dependencies);
-				for (a in args)
-					scanExpression(a, dependencies, typeParameters);
 			case Call(name, args, _):
-				for (module in compiler.runtime.BuiltinMethods.modulesGivingLastOf(name))
-					dependencies.optional.set(module, true);
-				var dot = name.lastIndexOf(".");
-				if (dot > 0)
-					scanEnumValueTool(name.substr(dot + 1), dependencies);
-				referenced(name, dependencies);
-				addQualifiedOwner(name, dependencies);
+				// A built-in type's static called (`Int.parse(text)`), or a method of one (`Int.MIN.abs()`), which the canonical
+				// program calls on the value.
+				var receiver = compiler.runtime.BuiltinMethods.staticReceiverOf(name),
+					builtin = receiver == null ? compiler.runtime.BuiltinMethods.staticOfPath(name) : null;
+				if (receiver != null) {
+					builtinStatic(receiver, dependencies);
+					scanLibraryMethod(name.substr(name.lastIndexOf(".") + 1), dependencies);
+				} else if (builtin != null) {
+					builtinStatic(builtin, dependencies);
+				} else {
+					for (module in compiler.runtime.BuiltinMethods.modulesGivingLastOf(name))
+						dependencies.optional.set(module, true);
+					var dot = name.lastIndexOf(".");
+					if (dot > 0)
+						scanEnumValueTool(name.substr(dot + 1), dependencies);
+					referenced(name, dependencies);
+					addQualifiedOwner(name, dependencies);
+				}
 				for (a in args)
 					scanExpression(a, dependencies, typeParameters);
 			case ClosureCall(callee, args, _):
@@ -301,14 +305,18 @@ class DependencyScanner {
 	static function scanOwner(object:AstExpression, member:String, dependencies:ScannedDependencies,
 			typeParameters:Null<Array<String>>):Void
 		switch object {
-			// A built-in type's static is a value whose member is read (`Int.MIN.abs()`).
-			case Variable(owner, _) if (compiler.runtime.BuiltinMethods.staticOfPath(owner) != null):
-				builtinStatic(compiler.runtime.BuiltinMethods.staticOfPath(owner), dependencies);
-			case Variable(owner, _) if (compiler.runtime.BuiltinMethods.staticOf(owner, member) != null):
-				builtinStatic(compiler.runtime.BuiltinMethods.staticOf(owner, member), dependencies);
-			case Variable(owner, _) if (owner.indexOf(".") > 0 || isTypeName(owner)):
-				referenced(owner + "." + member, dependencies);
-				scanQualifiedDependency(owner, dependencies);
+			case Variable(owner, _):
+				// A built-in type's static whose member is read (`Int.MIN.abs()`), or the static itself (`Int.MAX`).
+				var builtin = compiler.runtime.BuiltinMethods.staticOfPath(owner)
+					?? compiler.runtime.BuiltinMethods.staticOf(owner, member);
+				if (builtin != null) {
+					builtinStatic(builtin, dependencies);
+				} else if (owner.indexOf(".") > 0 || isTypeName(owner)) {
+					referenced(owner + "." + member, dependencies);
+					scanQualifiedDependency(owner, dependencies);
+				} else {
+					scanExpression(object, dependencies, typeParameters);
+				}
 			default:
 				scanExpression(object, dependencies, typeParameters);
 		}
@@ -317,9 +325,7 @@ class DependencyScanner {
 	 * A built-in type's static (`Int.MAX`), named by its module's member `path`: the module, which the canonical program names
 	 * in its place (`BuiltinMethods.staticOf`), and no module of the type's name.
 	 */
-	static function builtinStatic(path:Null<String>, dependencies:ScannedDependencies):Void {
-		if (path == null)
-			return;
+	static function builtinStatic(path:String, dependencies:ScannedDependencies):Void {
 		dependencies.required.set(compiler.core.QualifiedName.parentOrEmpty(path), true);
 		referenced(path, dependencies);
 		// The stdlib may implement it in Haxe (`haxe.StringCodes.fromCharCode`).

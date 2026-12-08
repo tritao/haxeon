@@ -2837,9 +2837,10 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			diagnostic = new Diagnostic(DiagnosticCode.NAME_OR_MEMBER, '$owner has no static "$member"', span);
 		diagnostic.notes.push(statics.length == 0
 			? '$owner has no statics' : 'the statics of $owner are ${statics.join(", ")}');
-		// Haxe's helpers (`Int64.make`, `Int64.ofInt`) are the compatibility package's (ADR 0007 section 26).
-		if (owner == "Int64")
-			diagnostic.importCandidates.push(StdlibNames.INT64);
+		// Haxe's helpers (`Int64.make`) are its class's, in the compatibility package (ADR 0007 section 26).
+		var compat = compiler.runtime.BuiltinMethods.compatOf(owner);
+		if (compat != null)
+			diagnostic.importCandidates.push(compat);
 		return new CompileError(diagnostic);
 	}
 
