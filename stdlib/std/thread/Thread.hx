@@ -55,10 +55,12 @@ class Thread<T> {
 		nativeThreadUrgency(urgencyLevel(urgency));
 
 	/**
-	 * After a stack overflow the calling thread caught as an exception, makes the next overflow an exception again instead of
-	 * the end of the process (Windows takes the stack's guard page away until then). Call it where the stack is shallow, such
-	 * as a worker's loop between tasks. Returns whether there was an overflow to recover from.
+	 * Internal Windows CRT guard-page recovery helper: after a stack overflow the calling thread caught as an
+	 * exception, restores the stack guard page so a subsequent overflow raises an exception again instead of
+	 * terminating the process. Call only from a shallow frame (such as a worker loop between tasks); returns false
+	 * when no guard page needed recovery.
 	 */
+	@:noCompletion
 	public static function recoverStackOverflow():Bool
 		return nativeRecoverStack();
 

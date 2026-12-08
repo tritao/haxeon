@@ -18,6 +18,16 @@ typedef DigestEntry = {
 	final hashedAt:Float;
 }
 
+private typedef PendingHash = {
+	final path:String;
+	final key:String;
+	final signature:String;
+	final modified:Float;
+	final changed:Float;
+	final hashedAt:Float;
+	final indices:Array<Int>;
+}
+
 /**
  * Content hashes keyed by path. A file is re-hashed whenever its stat signature differs from the one it was hashed with.
  *
@@ -57,15 +67,40 @@ class ContentDigestCache {
 	public function save():Void
 		store.save();
 
+	#if (target.threaded && !eval)
+	static inline final MAX_GLOBAL_PREFETCH_THREADS = 8;
+	static final prefetchSlotMutex = new Mutex();
+	static var activePrefetchThreads = 0;
+
+	static function reservePrefetchSlots(requested:Int):Int {
+		prefetchSlotMutex.acquire();
+		var available = MAX_GLOBAL_PREFETCH_THREADS - activePrefetchThreads,
+			granted = available <= 0 ? 0 : (requested < available ? requested : available);
+		activePrefetchThreads += granted;
+		prefetchSlotMutex.release();
+		return granted;
+	}
+
+	static function releasePrefetchSlots(count:Int):Void {
+		if (count <= 0)
+			return;
+		prefetchSlotMutex.acquire();
+		activePrefetchThreads -= count;
+		prefetchSlotMutex.release();
+	}
+	#end
+
 	/**
 	 * The lock covers the lookups and the bookkeeping, not the read and the hash: threads hashing different files (an action's
 	 * fingerprint and another action's outputs) run side by side. Two threads that miss on the same file both hash it, and
 	 * record the same digest.
 	 */
 	public function file(path:String):String {
-		// The path is the identity (Windows reports inode 0). A relative one is resolved against the current directory, which a
-		// long-lived process may change; absolute paths, the common case, skip that syscall.
-		var stat = FileSystem.stat(path),
+		// Capture the timestamp before `stat()` so a modification between `stat()` and reading the bytes cannot look settled.
+		var hashedAt = clock(),
+			// The path is the identity (Windows reports inode 0). A relative one is resolved against the current directory, which a
+			// long-lived process may change; absolute paths, the common case, skip that syscall.
+			stat = FileSystem.stat(path),
 			key = Path.isAbsolute(path) ? path : FileSystem.fullPath(path),
 			signature = stat.dev + ":" + stat.ino + ":" + stat.size + ":" + stat.mtime.getTime() + ":"
 				+ stat.ctime.getTime(),
@@ -81,19 +116,18 @@ class ContentDigestCache {
 				entries.set(key, stored);
 				return release(stored.digest);
 			}
-		} catch (error:haxe.Exception) {
+		} catch (error:Dynamic) {
 			unlock();
 			throw error;
 		}
 		unlock();
-		var hashedAt = clock(),
-			digest = ContentDigest.makeHex(File.getBytes(path));
+		var digest = ContentDigest.makeHex(File.getBytes(path));
 		acquire();
 		try {
 			hashes++;
 			entries.set(key, {signature: signature, digest: digest, hashedAt: hashedAt});
 			store.record(key, signature, modified, changed, digest, hashedAt, racyMarginSeconds);
-		} catch (error:haxe.Exception) {
+		} catch (error:Dynamic) {
 			unlock();
 			throw error;
 		}
@@ -101,35 +135,140 @@ class ContentDigestCache {
 	}
 
 	/**
-	 * Takes the digests of `paths` with up to `threads` files read at once, so that `file` finds them here afterwards. Files no
-	 * process has read yet cost several milliseconds each on Windows, where the virus scanner checks a file on its first read;
-	 * those waits overlap. A file that cannot be hashed is left for `file` to report. Without threads this does nothing.
+	 * Resolves the digests of `paths` in one `stat()` per file: cache and store hits return immediately without spawning
+	 * threads, and only uncached misses are hashed in parallel up to the process-wide `MAX_GLOBAL_PREFETCH_THREADS` cap.
+	 * Any path that cannot be stat'd or read is left `null` for the caller's `file()` call to report.
+	 */
+	public function resolveAll(paths:Array<String>, threads:Int = 8):Array<Null<String>> {
+		var resolved:Array<Null<String>> = [for (_ in 0...paths.length)(null:Null<String>)],
+			misses:Array<PendingHash> = [],
+			missByKey:Map<String, PendingHash> = [];
+		for (index in 0...paths.length) {
+			var path = paths[index];
+			try {
+				var hashedAt = clock(),
+					stat = FileSystem.stat(path),
+					key = Path.isAbsolute(path) ? path : FileSystem.fullPath(path),
+					signature = stat.dev + ":" + stat.ino + ":" + stat.size + ":" + stat.mtime.getTime() + ":"
+						+ stat.ctime.getTime(),
+					modified = stat.mtime.getTime(),
+					changed = stat.ctime.getTime(),
+					hit:Null<String> = null;
+				acquire();
+				try {
+					var entry = entries.get(key);
+					if (entry != null && entry.signature == signature && (!persistent || settled(stat, entry.hashedAt)))
+						hit = entry.digest;
+					else {
+						var stored = store.find(key, signature, modified, changed, racyMarginSeconds);
+						if (stored != null) {
+							entries.set(key, stored);
+							hit = stored.digest;
+						}
+					}
+				} catch (error:Dynamic) {
+					unlock();
+					throw error;
+				}
+				unlock();
+				if (hit != null)
+					resolved[index] = hit;
+				else {
+					var existing = missByKey.get(key);
+					if (existing != null)
+						existing.indices.push(index);
+					else {
+						var pending:PendingHash = {
+							path: path,
+							key: key,
+							signature: signature,
+							modified: modified,
+							changed: changed,
+							hashedAt: hashedAt,
+							indices: [index]
+						};
+						missByKey.set(key, pending);
+						misses.push(pending);
+					}
+				}
+			} catch (_:Dynamic) {}
+		}
+		if (misses.length == 0)
+			return resolved;
+		#if (target.threaded && !eval)
+		// A few misses are not worth spawning helper threads for.
+		var count = Std.int(misses.length / 16);
+		if (count > threads)
+			count = threads;
+		if (count >= 2) {
+			var granted = reservePrefetchSlots(count);
+			if (granted >= 2) {
+				var next = 0, claim = new Mutex(), finished = new sys.thread.Lock(), spawned = 0;
+				for (_ in 0...granted) {
+					try {
+						sys.thread.Thread.create(() -> {
+							try {
+								while (true) {
+									claim.acquire();
+									var item = next++;
+									claim.release();
+									if (item >= misses.length)
+										break;
+									try
+										hashMiss(misses[item], resolved)
+									catch (_:Dynamic) {}
+								}
+							} catch (_:Dynamic) {}
+							finished.release();
+						});
+						spawned++;
+					} catch (_:Dynamic) {
+						break;
+					}
+				}
+				if (spawned < granted)
+					releasePrefetchSlots(granted - spawned);
+				if (spawned > 0) {
+					for (_ in 0...spawned)
+						finished.wait();
+					releasePrefetchSlots(spawned);
+					return resolved;
+				}
+			} else if (granted > 0)
+				releasePrefetchSlots(granted);
+		}
+		#end
+		for (miss in misses)
+			try
+				hashMiss(miss, resolved)
+			catch (_:Dynamic) {}
+		return resolved;
+	}
+
+	function hashMiss(miss:PendingHash, resolved:Array<Null<String>>):Void {
+		var digest = ContentDigest.makeHex(File.getBytes(miss.path));
+		acquire();
+		try {
+			hashes++;
+			entries.set(miss.key, {signature: miss.signature, digest: digest, hashedAt: miss.hashedAt});
+			store.record(miss.key, miss.signature, miss.modified, miss.changed, digest, miss.hashedAt,
+				racyMarginSeconds);
+			for (index in miss.indices)
+				resolved[index] = digest;
+		} catch (error:Dynamic) {
+			unlock();
+			throw error;
+		}
+		unlock();
+	}
+
+	/**
+	 * Takes the digests of uncached `paths` with up to `threads` files read at once (bounded globally across the process), so
+	 * that `file` finds them here afterwards. Without threads this does nothing.
 	 */
 	public function prefetch(paths:Array<String>, threads:Int = 8):Void {
 		#if (target.threaded && !eval)
-		// A few files are not worth a thread each.
-		var count = Std.int(paths.length / 16);
-		if (count > threads)
-			count = threads;
-		if (count < 2)
-			return;
-		var next = 0, claim = new Mutex(), finished = new sys.thread.Lock();
-		for (_ in 0...count)
-			sys.thread.Thread.create(() -> {
-				while (true) {
-					claim.acquire();
-					var index = next++;
-					claim.release();
-					if (index >= paths.length)
-						break;
-					try
-						file(paths[index])
-					catch (_:Dynamic) {}
-				}
-				finished.release();
-			});
-		for (_ in 0...count)
-			finished.wait();
+		resolveAll(paths, threads);
 		#end
 	}
 

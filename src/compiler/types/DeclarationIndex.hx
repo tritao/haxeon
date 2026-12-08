@@ -300,20 +300,61 @@ class DeclarationIndex {
 	var leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration> = [];
 
 	/**
-		While an editor's analysis (`Compiler.analysisOnly`) resolves types, the types it named that there are not: each is
-		`Dynamic` instead of failing the analysis, so the rest of the module is typed, and each is reported here once. Null in a
-		build, where an unknown type fails it.
+		While an editor's analysis (`AnalysisRequest.tolerateUnresolved`) resolves types, the types it named that there are not:
+		each is `Dynamic` instead of failing the analysis, so the rest of the module is typed, and each is reported here once.
+		Null in a build, where an unknown type fails it.
 	**/
 	public var tolerated(default, null):Null<Array<Diagnostic>>;
 
 	/**
-		For each of `tolerated`, the function whose body it was found in (`BodyTyper.typeFunction`'s name for it, which is how
-		a later analysis selects the bodies it types again), or null for one in a declaration.
+		For each of `tolerated`, the unit whose body it was found in (`BodyTyper.typeFunction` or `InitializerUnit`, which is
+		how a later analysis selects the bodies it types again), or null for one in a declaration.
 	**/
 	public var toleratedIn(default, null):Null<Array<Null<String>>>;
 
-	/** The function `BodyTyper` is typing the body of, while it types one. */
+	/** The function or initializer unit `BodyTyper` is typing the body of, while it types one. */
 	public var typingFunction:Null<String> = null;
+
+	/**
+		Whether read-only queries (`ApiModelBuilder`, hover, signature help) on a committed tolerant program may resolve unknown
+		types as `Dynamic` without recording diagnostics after the typing pass unbinds its pass-1 `tolerated` arrays.
+	**/
+	public var tolerateUnresolvedReadOnly:Bool = false;
+
+	/** Binds the arrays `tolerate` records unknown names into for the active candidate typing pass. */
+	public function bindTolerated(tolerated:Null<Array<Diagnostic>>, toleratedIn:Null<Array<Null<String>>>):Void {
+		this.tolerated = tolerated;
+		this.toleratedIn = toleratedIn;
+	}
+
+	/** Whether `name` is an alias synthesized by a missing-module placeholder (`ModuleReachability.placeholderSource`). */
+	public function isPlaceholderAlias(name:String):Bool {
+		var alias = aliases.get(name);
+		return alias != null && isPlaceholderAliasDecl(alias);
+	}
+
+	/** Whether `alias` was synthesized by a missing-module placeholder (`ModuleReachability.placeholderSource`). */
+	public static inline function isPlaceholderAliasDecl(alias:AstTypeAlias):Bool
+		return compiler.modules.ModuleReachability.isPlaceholderPath(alias.span.file.path);
+
+	/**
+	 * Whether `resolved`, resolved from a class or interface supertype `type`, is `Dynamic` because tolerant analysis
+	 * stood in for a missing module placeholder or unknown type (never explicit `Dynamic`/`Any` or a user typedef of it).
+	 */
+	public function isToleratedSupertype(type:AstType, resolved:CompilerType):Bool {
+		if ((tolerated == null && !tolerateUnresolvedReadOnly) || !resolved.match(TDynamic))
+			return false;
+		var name = switch type {
+			case NamedType(value) | AppliedType(value, _): value;
+			case ErrorType(_): return true;
+			default: return false;
+		};
+		if (name == "Dynamic" || name == "Any")
+			return false;
+		if (aliases.exists(name))
+			return isPlaceholderAlias(name);
+		return true;
+	}
 
 	/** The type `type`, or its member `member`, when `@:only` left it out of this build: for the error that names its targets. */
 	public function leftOutDeclaration(type:String,
@@ -446,7 +487,7 @@ class DeclarationIndex {
 	public function resolve(type:AstType, ?span:SourceSpan,
 			?substitutions:compiler.core.ReadOnlyMap<String, CompilerType>):CompilerType
 		return resolveInner(type, span == null ? fallbackSpan : span, null,
-			substitutions == null ? noSubstitutions : substitutions);
+			substitutions == null ? noSubstitutions : substitutions, span == null);
 
 	/** Resolve a constructor qualifier through typedefs, preserving bound enum arguments. */
 	public function enumQualifierType(name:String):Null<CompilerType> {
@@ -638,7 +679,7 @@ class DeclarationIndex {
 	}
 
 	function resolveInner(type:AstType, span:SourceSpan, resolving:Null<Map<String, Bool>>,
-			substitutions:compiler.core.ReadOnlyMap<String, CompilerType>):CompilerType
+			substitutions:compiler.core.ReadOnlyMap<String, CompilerType>, syntheticSpan:Bool = false):CompilerType
 		return switch type {
 			case ErrorType(_): TDynamic;
 			case IntType: TInt;
@@ -665,43 +706,52 @@ class DeclarationIndex {
 					case "Portable": TInstance(NominalKind.Interface, DeclarationId.PORTABLE, []);
 					default:
 						var scalar = compiler.ffi.NativeLayout.scalarTag(name);
-						scalar != null ? TNativeScalar(scalar) : resolveNamedType(name, span, resolving, substitutions);
+						scalar != null ? TNativeScalar(scalar) : resolveNamedType(name, span, resolving, substitutions,
+							syntheticSpan);
 				}
 			case AppliedType(name, arguments):
 				requireVisible(name, span);
 				if (name == "KeyPath" || name == "WritableKeyPath") {
 					if (arguments.length != 2)
 						fail('Type "$name" expects 2 type arguments, got ${arguments.length}', span);
-					TKeyPath(resolveInner(arguments[0], span, resolving, substitutions),
-						resolveInner(arguments[1], span, resolving, substitutions),
+					TKeyPath(resolveInner(arguments[0], span, resolving, substitutions, syntheticSpan),
+						resolveInner(arguments[1], span, resolving, substitutions, syntheticSpan),
 						name == "WritableKeyPath");
 				} else if (name == "List") {
 					if (arguments.length != 1)
 						fail('Type "List" expects 1 type argument, got ${arguments.length}', span);
-					TArray(resolveInner(arguments[0], span, resolving, substitutions));
+					TArray(resolveInner(arguments[0], span, resolving, substitutions, syntheticSpan));
 				} else if (name == "Iterator" || name == "Iterable") {
 					if (arguments.length != 1)
 						fail('Type "$name" expects 1 type argument, got ${arguments.length}', span);
-					IterationProtocol.contract(name, resolveInner(arguments[0], span, resolving, substitutions));
+					IterationProtocol.contract(name,
+						resolveInner(arguments[0], span, resolving, substitutions, syntheticSpan));
 				} else if (name == "KeyValueIterator" || name == "KeyValueIterable") {
 					if (arguments.length != 2)
 						fail('Type "$name" expects 2 type arguments, got ${arguments.length}', span);
-					IterationProtocol.keyValueContract(name, resolveInner(arguments[0], span, resolving, substitutions),
-						resolveInner(arguments[1], span, resolving, substitutions));
+					IterationProtocol.keyValueContract(name,
+						resolveInner(arguments[0], span, resolving, substitutions, syntheticSpan),
+						resolveInner(arguments[1], span, resolving, substitutions, syntheticSpan));
 				} else if (aliases.exists(name)) {
 					var alias = aliases.get(name);
-					if (arguments.length != alias.typeParameters.length)
-						fail('Type "$name" expects ${alias.typeParameters.length} type arguments, got ${arguments.length}',
-							span);
-					var resolvedArguments = [
+					if (isPlaceholderAliasDecl(alias)) {
 						for (argument in arguments)
-							resolveInner(argument, span, resolving, substitutions)
-					];
-					var aliasSubstitutions = [for (parameter => value in substitutions) parameter => value];
-					for (i in 0...alias.typeParameters.length)
-						aliasSubstitutions.set(alias.typeParameters[i], resolvedArguments[i]);
-					validateTypeArguments(name, alias.typeConstraints, aliasSubstitutions, span);
-					resolveAlias(alias, resolving, aliasSubstitutions);
+							resolveInner(argument, span, resolving, substitutions, syntheticSpan);
+						TDynamic;
+					} else {
+						if (arguments.length != alias.typeParameters.length)
+							fail('Type "$name" expects ${alias.typeParameters.length} type arguments, got ${arguments.length}',
+								span);
+						var resolvedArguments = [
+							for (argument in arguments)
+								resolveInner(argument, span, resolving, substitutions, syntheticSpan)
+						];
+						var aliasSubstitutions = [for (parameter => value in substitutions) parameter => value];
+						for (i in 0...alias.typeParameters.length)
+							aliasSubstitutions.set(alias.typeParameters[i], resolvedArguments[i]);
+						validateTypeArguments(name, alias.typeConstraints, aliasSubstitutions, span);
+						resolveAlias(alias, resolving, aliasSubstitutions);
+					}
 				} else if (abstracts.exists(name)) {
 					var decl = abstracts.get(name);
 					if (arguments.length != decl.typeParameters.length)
@@ -710,10 +760,10 @@ class DeclarationIndex {
 					var abstractSubstitutions = [for (parameter => value in substitutions) parameter => value];
 					for (index in 0...arguments.length)
 						abstractSubstitutions.set(decl.typeParameters[index],
-							resolveInner(arguments[index], span, resolving, substitutions));
+							resolveInner(arguments[index], span, resolving, substitutions, syntheticSpan));
 					var resolvedArguments = [
 						for (argument in arguments)
-							resolveInner(argument, span, resolving, substitutions)
+							resolveInner(argument, span, resolving, substitutions, syntheticSpan)
 					];
 					validateTypeArguments(name, decl.typeConstraints, abstractSubstitutions, span);
 					TAbstract(DeclarationId.of(name), resolvedArguments,
@@ -754,7 +804,7 @@ class DeclarationIndex {
 						fail('Type "$name" expects ${parameters.length} type arguments, got ${arguments.length}', span);
 					var resolvedArguments = [
 						for (argument in arguments)
-							resolveInner(argument, span, resolving, substitutions)
+							resolveInner(argument, span, resolving, substitutions, syntheticSpan)
 					];
 					var applied = declarationSubstitutions(name, parameters);
 					for (index in 0...parameters.length)
@@ -763,14 +813,25 @@ class DeclarationIndex {
 					TInstance(declaration.kind, DeclarationId.of(name), resolvedArguments);
 				} else {
 					rejectLeftOut(name, span);
-					fail('Type "$name" does not accept type arguments', span);
-					TDynamic;
+					if ((tolerated != null || tolerateUnresolvedReadOnly)
+						&& !isKnownNonGenericType(name, substitutions)) {
+						for (argument in arguments)
+							resolveInner(argument, span, resolving, substitutions, syntheticSpan);
+						var unknown = Diagnostic.unresolved(DiagnosticCode.LOOKUP_OR_DECLARATION,
+							UnresolvedNameKind.WantedType, name, span);
+						if (syntheticSpan || !tolerate(unknown))
+							throw new CompileError(unknown);
+						TDynamic;
+					} else {
+						fail('Type "$name" does not accept type arguments', span);
+						TDynamic;
+					}
 				}
-			case ArrayType(element): TArray(resolveInner(element, span, resolving, substitutions));
-			case MapType(key, value): TMap(resolveInner(key, span, resolving, substitutions),
-				resolveInner(value, span, resolving, substitutions));
+			case ArrayType(element): TArray(resolveInner(element, span, resolving, substitutions, syntheticSpan));
+			case MapType(key, value): TMap(resolveInner(key, span, resolving, substitutions, syntheticSpan),
+				resolveInner(value, span, resolving, substitutions, syntheticSpan));
 			case NullableType(element):
-				var resolved = resolveInner(element, span, resolving, substitutions);
+				var resolved = resolveInner(element, span, resolving, substitutions, syntheticSpan);
 				switch resolved {
 					case TNullable(_): resolved;
 					default: TNullable(resolved);
@@ -778,13 +839,27 @@ class DeclarationIndex {
 			case FunctionType(arguments, result, flags):
 				TFunction([
 					for (argument in arguments)
-						resolveInner(argument, span, resolving, substitutions)
-				], resolveInner(result, span, resolving, substitutions), FunctionTypes.canonical(flags));
+						resolveInner(argument, span, resolving, substitutions, syntheticSpan)
+				], resolveInner(result, span, resolving, substitutions, syntheticSpan), FunctionTypes.canonical(flags));
 			case AnonymousType(parsedFields):
 				var fields:Array<AnonymousField> = [];
 				fillAnonymousFields(parsedFields, span, resolving, substitutions, fields);
 				TAnonymous(compiler.semantic.SemanticSignature.anonymousTypeName(fields), fields);
 		};
+
+	static function isKnownNonGenericType(name:String,
+			substitutions:compiler.core.ReadOnlyMap<String, CompilerType>):Bool
+		return substitutions.exists(name)
+			|| name == "Dynamic"
+			|| name == "Any"
+			|| name == StdlibNames.INT64
+			|| name == "Int64"
+			|| name == StdlibNames.BYTES
+			|| name == StdlibNames.HL_BYTES
+			|| name == "Flat"
+			|| name == "Portable"
+			|| PlatformAbi.isType(name)
+			|| compiler.ffi.NativeLayout.scalarTag(name) != null;
 
 	/**
 	 * Resolves declared fields into `target`, sorted by name. The fields are built aside and copied in at the end, so
@@ -831,7 +906,7 @@ class DeclarationIndex {
 	}
 
 	function resolveNamedType(name:String, span:SourceSpan, resolving:Null<Map<String, Bool>>,
-			substitutions:compiler.core.ReadOnlyMap<String, CompilerType>):CompilerType {
+			substitutions:compiler.core.ReadOnlyMap<String, CompilerType>, syntheticSpan:Bool = false):CompilerType {
 		var substituted = substitutions.get(name);
 		if (substituted != null)
 			return substituted;
@@ -865,7 +940,7 @@ class DeclarationIndex {
 		rejectLeftOut(name, span);
 		var unknown = Diagnostic.unresolved(DiagnosticCode.LOOKUP_OR_DECLARATION, UnresolvedNameKind.WantedType, name,
 			span);
-		if (span == fallbackSpan || !tolerate(unknown))
+		if (syntheticSpan || !tolerate(unknown))
 			throw new CompileError(unknown);
 		return TDynamic;
 	}
@@ -875,12 +950,9 @@ class DeclarationIndex {
 		the caller types the name as `Dynamic`. False in a build, where the caller fails with it.
 	**/
 	public function tolerate(unknown:Diagnostic):Bool {
-		var tolerated = this.tolerated;
-		if (tolerated == null)
-			return false;
-		// A placeholder's type (`typedef Helper = Dynamic`) used as a value: its module's diagnostic already says what is missing.
-		if (unknown.unresolvedName != null && unknown.unresolvedName.name == "Dynamic")
-			return true;
+		var tolerated = this.tolerated, toleratedIn = this.toleratedIn;
+		if (tolerated == null || toleratedIn == null)
+			return tolerateUnresolvedReadOnly;
 		for (known in tolerated)
 			if (known.message == unknown.message && known.span.file.path == unknown.span.file.path
 				&& known.span.start == unknown.span.start)
@@ -1233,12 +1305,16 @@ class DeclarationIndex {
 			for (parameter in decl.typeParameters)
 				substitutions.set(parameter, TTypeParameter(DeclarationId.of(decl.name), parameter));
 			for (interfaceType in decl.interfaces) {
-				var interfaceName = nominalName(resolve(interfaceType, decl.span, substitutions));
+				var resolvedInterface = resolve(interfaceType, decl.span, substitutions),
+					interfaceName = nominalName(resolvedInterface);
 				if (interfaceName == null
-					|| (!interfaces.exists(interfaceName) && !StructProperties.isConstraintName(interfaceName)))
+					|| (!interfaces.exists(interfaceName) && !StructProperties.isConstraintName(interfaceName))) {
+					if (isToleratedSupertype(interfaceType, resolvedInterface))
+						continue;
 					throw new CompileError(Diagnostic.unresolved(DiagnosticCode.LOOKUP_OR_DECLARATION,
 						UnresolvedNameKind.WantedInterface,
 						ModuleCanonicalizer.astTypeName(interfaceType), decl.span));
+				}
 			}
 		}
 		for (name in interfaces.withoutReads().keys())
@@ -1341,7 +1417,8 @@ class DeclarationIndex {
 		for (decl in program.classes) {
 			var own = declarationSubstitutions(decl.name, decl.typeParameters);
 			var overrides:Map<String, String> = [], dynamicOverrides:Map<String, Bool> = [];
-			var base = decl.base == null ? null : resolve(decl.base, decl.span, own);
+			var base = decl.base == null ? null : resolve(decl.base, decl.span, own),
+				hasToleratedBase = decl.base != null && base != null && isToleratedSupertype(decl.base, base);
 			while (base != null) {
 				var baseName = NominalInheritance.name(base);
 				if (baseName == null || !classes.exists(baseName))
@@ -1380,10 +1457,12 @@ class DeclarationIndex {
 					}
 				}
 				base = parent.base == null ? null : resolve(parent.base, parent.span, inherited);
+				if (parent.base != null && base != null && isToleratedSupertype(parent.base, base))
+					hasToleratedBase = true;
 			}
 			for (method in decl.methods) {
 				var overridden = overrides.get(method.name), dynamicBase = dynamicOverrides.exists(method.name);
-				if (method.isOverride == true && overridden == null)
+				if (method.isOverride == true && overridden == null && !hasToleratedBase)
 					fail('Method "${decl.name}.${method.name}" is declared override but has no inherited instance method',
 						method.span);
 				if (dynamicBase && method.isOverride != true)
@@ -1651,15 +1730,18 @@ class DeclarationIndex {
 		var base = decl.base;
 		if (base != null) {
 			var substitutions = declarationSubstitutions(decl.name, decl.typeParameters),
-				baseName = requiredNominalName(resolve(base, decl.span, substitutions)),
-				baseDecl = classes.get(baseName);
-			if (baseDecl == null && !PlatformAbi.isType(baseName))
-				throw new CompileError(Diagnostic.unresolved(DiagnosticCode.LOOKUP_OR_DECLARATION,
-					UnresolvedNameKind.WantedBaseClass, baseName, decl.span));
-			if (baseDecl != null && baseDecl.isFinal == true)
-				throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
-					'Class "${decl.name}" cannot extend "$baseName", which is a final class', decl.span));
-			visitClass(baseName, visiting);
+				resolvedBase = resolve(base, decl.span, substitutions);
+			if (!isToleratedSupertype(base, resolvedBase)) {
+				var baseName = requiredNominalName(resolvedBase),
+					baseDecl = classes.get(baseName);
+				if (baseDecl == null && !PlatformAbi.isType(baseName))
+					throw new CompileError(Diagnostic.unresolved(DiagnosticCode.LOOKUP_OR_DECLARATION,
+						UnresolvedNameKind.WantedBaseClass, baseName, decl.span));
+				if (baseDecl != null && baseDecl.isFinal == true)
+					throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+						'Class "${decl.name}" cannot extend "$baseName", which is a final class', decl.span));
+				visitClass(baseName, visiting);
+			}
 		}
 		visiting.remove(name);
 	}
@@ -1676,8 +1758,11 @@ class DeclarationIndex {
 			fail('Cyclic interface inheritance involving "$name"', decl.span);
 		visiting.set(name, true);
 		var substitutions = declarationSubstitutions(decl.name, decl.typeParameters);
-		for (base in decl.bases)
-			visitInterface(requiredNominalName(resolve(base, decl.span, substitutions)), visiting);
+		for (base in decl.bases) {
+			var resolvedBase = resolve(base, decl.span, substitutions);
+			if (!isToleratedSupertype(base, resolvedBase))
+				visitInterface(requiredNominalName(resolvedBase), visiting);
+		}
 		visiting.remove(name);
 	}
 

@@ -11,6 +11,11 @@ private typedef StoredFingerprint = {
 	final fingerprint:String;
 }
 
+private enum WalkToken {
+	Field(value:String);
+	FileDigest(path:String);
+}
+
 private class FingerprintFields {
 	final buffer:StringBuf = new StringBuf();
 
@@ -51,11 +56,21 @@ class ActionFingerprint {
 				appendCommand(fields, command, arguments, cwd, environment, digests);
 				appendCompilerInputs(fields, arguments, buildRoot, digests, compiledInputs);
 		}
-		digests.prefetch(inputFiles(action.inputs, buildRoot));
+		// Walk the inputs once, then resolve all discovered file digests in one pass (only hashing uncached misses in parallel).
+		var tokens:Array<WalkToken> = [], files:Array<String> = [];
 		for (input in action.inputs) {
-			fields.add('input:$input');
-			appendPath(fields, input, new Map(), buildRoot, digests);
+			tokens.push(Field('input:$input'));
+			collectInputWalk(input, new Map(), buildRoot, tokens, files);
 		}
+		var resolved = digests.resolveAll(files), fileIndex = 0;
+		for (token in tokens)
+			switch token {
+				case Field(value):
+					fields.add(value);
+				case FileDigest(path):
+					var digest = resolved[fileIndex++];
+					fields.push(digest != null ? digest : digests.file(path));
+			}
 		for (content in action.contentInputs)
 			fields.add('content:$content');
 		var orderedDependencies = action.fingerprintDependencies ? dependencies.copy() : [];
@@ -93,9 +108,12 @@ class ActionFingerprint {
 			case Compiler(command, arguments, cwd, environment, _):
 				appendCommandLine(fields, command, arguments, cwd, environment);
 		}
-		var seen = new Map<String, Bool>();
+		var seen = new Map<String, Bool>(), normalizedOthers = new Map<String, Bool>();
+		for (path in otherOutputs.keys())
+			if (otherOutputs.get(path) == true)
+				normalizedOthers.set(outputKey(path), true);
 		for (output in action.outputs) {
-			seen.set(Path.normalize(output), true);
+			seen.set(outputKey(output), true);
 			fields.add('output:$output');
 			var file = FileSystem.exists(output) && !FileSystem.isDirectory(output);
 			fields.add(file ? digests.file(output) : statSignature(output));
@@ -103,17 +121,18 @@ class ActionFingerprint {
 		for (output in action.outputs) {
 			if (action.directoryOutputs.indexOf(output) >= 0)
 				continue;
-			var directory = Path.directory(output), extension = Path.extension(output);
+			var directory = Path.directory(output), extension = producedExtension(output);
 			if (extension == "" || directory == "" || !FileSystem.exists(directory)
 				|| !FileSystem.isDirectory(directory))
 				continue;
 			var entries = FileSystem.readDirectory(directory);
 			entries.sort(Reflect.compare);
 			for (entry in entries) {
-				var sibling = Path.normalize(Path.join([directory, entry]));
-				if (Path.extension(entry) != extension || seen.exists(sibling) || otherOutputs.exists(sibling))
+				var sibling = Path.normalize(Path.join([directory, entry])), siblingKey = outputKey(sibling);
+				if (producedExtension(entry) != extension || seen.exists(siblingKey)
+					|| normalizedOthers.exists(siblingKey))
 					continue;
-				seen.set(sibling, true);
+				seen.set(siblingKey, true);
 				fields.add('beside:$sibling');
 				fields.add(statSignature(sibling));
 			}
@@ -123,6 +142,44 @@ class ActionFingerprint {
 		for (dependency in orderedDependencies)
 			fields.push('dependency:$dependency');
 		return fields.digest();
+	}
+
+	/** Whether `name` ends with `.so.<digits>(.<digits>)*` (Linux versioned shared libraries), without mutable shared EReg state. */
+	static function isVersionedSo(name:String):Bool {
+		var index = name.indexOf(".so.");
+		while (index >= 0) {
+			var position = index + 4, valid = position < name.length, sawDigit = false;
+			while (position < name.length) {
+				var code = StringTools.fastCodeAt(name, position);
+				if (code >= "0".code && code <= "9".code)
+					sawDigit = true;
+				else if (code == ".".code && sawDigit)
+					sawDigit = false;
+				else {
+					valid = false;
+					break;
+				}
+				position++;
+			}
+			if (valid && sawDigit)
+				return true;
+			index = name.indexOf(".so.", index + 1);
+		}
+		return false;
+	}
+
+	/** File extension for `computeProduced` sibling matching: treats Linux versioned `.so.*` libraries as `so`. */
+	static function producedExtension(path:String):String {
+		var name = Path.withoutDirectory(path);
+		if (isVersionedSo(name))
+			return "so";
+		var extension = Path.extension(name);
+		return Sys.systemName() == "Windows" ? extension.toLowerCase() : extension;
+	}
+
+	static function outputKey(path:String):String {
+		var normalized = Path.normalize(path);
+		return Sys.systemName() == "Windows" ? normalized.toLowerCase() : normalized;
 	}
 
 	static function appendCommandLine(fields:FingerprintFields, command:String, arguments:Array<String>, cwd:String,
@@ -284,36 +341,42 @@ class ActionFingerprint {
 	}
 
 	/**
-	 * The files `appendPath` hashes for `inputs`, by the same walk, so their digests can be taken side by side first
-	 * (`ContentDigestCache.prefetch`). A compile's inputs are its sources and the compiler's (thousands of files); read one at a
-	 * time, files no process has read yet cost several milliseconds each on Windows, where the virus scanner checks a file on
-	 * its first read, and that wait overlaps when several reads are in flight.
+	 * Walks `path` once, recording the exact sequence of fingerprint tokens and collecting all regular files to digest via
+	 * `ContentDigestCache.resolveAll`, so warm builds neither walk nor `stat()` the tree twice.
 	 */
-	static function inputFiles(inputs:Array<String>, buildRoot:String):Array<String> {
-		var files:Array<String> = [], visited = new Map<String, Bool>();
-		try {
-			for (input in inputs)
-				collectFiles(input, buildRoot, visited, files);
-		} catch (_:Dynamic) {}
-		return files;
-	}
-
-	static function collectFiles(path:String, buildRoot:String, visited:Map<String, Bool>, files:Array<String>):Void {
-		if (!FileSystem.exists(path))
-			return;
-		if (!FileSystem.isDirectory(path)) {
-			files.push(path);
+	static function collectInputWalk(path:String, visitedDirectories:Map<String, Bool>, buildRoot:String,
+			tokens:Array<WalkToken>, files:Array<String>):Void {
+		if (!FileSystem.exists(path)) {
+			tokens.push(Field('missing:$path'));
 			return;
 		}
-		var canonical = Path.normalize(FileSystem.fullPath(path));
-		if (visited.exists(canonical))
+		if (FileSystem.isDirectory(path)) {
+			tokens.push(Field('directory:$path'));
+			var canonicalDirectory = Path.normalize(FileSystem.fullPath(path));
+			if (visitedDirectories.exists(canonicalDirectory)) {
+				tokens.push(Field('directory-cycle:$canonicalDirectory'));
+				return;
+			}
+			visitedDirectories.set(canonicalDirectory, true);
+			var git = gitIdentity(path);
+			if (git != null)
+				tokens.push(Field('git:$git'));
+			var entries = FileSystem.readDirectory(path);
+			entries.sort(Reflect.compare);
+			for (entry in entries) {
+				var child = Path.join([path, entry]);
+				if (ignoredDirectoryEntry(entry, child, buildRoot)) {
+					tokens.push(Field('ignored:$entry'));
+					continue;
+				}
+				tokens.push(Field('entry:$child'));
+				collectInputWalk(child, visitedDirectories, buildRoot, tokens, files);
+			}
 			return;
-		visited.set(canonical, true);
-		for (entry in FileSystem.readDirectory(path)) {
-			var child = Path.join([path, entry]);
-			if (!ignoredDirectoryEntry(entry, child, buildRoot))
-				collectFiles(child, buildRoot, visited, files);
 		}
+		tokens.push(Field('file:$path'));
+		tokens.push(FileDigest(path));
+		files.push(path);
 	}
 
 	static function appendPortablePath(fields:FingerprintFields, path:String, relative:String,
@@ -414,15 +477,21 @@ class ActionFingerprint {
 	}
 
 	static function appendGitIdentity(fields:FingerprintFields, directory:String):Void {
+		var revision = gitIdentity(directory);
+		if (revision != null)
+			fields.add('git:$revision');
+	}
+
+	static function gitIdentity(directory:String):Null<String> {
 		var marker = Path.join([directory, ".git"]);
 		if (!FileSystem.exists(marker))
-			return;
+			return null;
 		try {
 			var gitDirectory = marker;
 			if (!FileSystem.isDirectory(marker)) {
 				var markerContent = StringTools.trim(File.getContent(marker));
 				if (!StringTools.startsWith(markerContent, "gitdir:"))
-					return;
+					return null;
 				var configured = StringTools.trim(markerContent.substr(7));
 				gitDirectory = Path.normalize(Path.isAbsolute(configured) ? configured : Path.join([
 					directory,
@@ -431,7 +500,7 @@ class ActionFingerprint {
 			}
 			var headPath = Path.join([gitDirectory, "HEAD"]);
 			if (!FileSystem.exists(headPath))
-				return;
+				return null;
 			var head = StringTools.trim(File.getContent(headPath)),
 				revision = head;
 			if (StringTools.startsWith(head, "ref:")) {
@@ -451,8 +520,10 @@ class ActionFingerprint {
 							}
 				}
 			}
-			fields.add('git:$revision');
-		} catch (_:Dynamic) {}
+			return revision;
+		} catch (_:Dynamic) {
+			return null;
+		}
 	}
 
 	static function portableArgument(argument:String, action:ExecutionAction):String {

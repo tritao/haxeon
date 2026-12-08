@@ -1,6 +1,7 @@
 package haxeon.ui.host;
 
 import haxe.Int64;
+import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitStatus;
 import haxeon.platform.Runtime;
 import haxeon.platform.Window;
@@ -61,12 +62,13 @@ class UiHostContext {
 	/** Runs background work during host iterations, independently of rendering. */
 	public var onPoll:Null<Void->Void> = null;
 	/**
-		The longest the host waits between `onPoll` calls when no event arrives, in seconds; 0 (the default) for one frame
-		of the host's target rate. Events (input, transport data, a wake) run `onPoll` at once whatever this is, so an
-		application whose background work is evented can raise it while idle and the process stops waking 60 times a
-		second for nothing.
+		The longest the host waits between `onPoll` calls when no event arrives, in seconds; `0.0` (the default) uses
+		one frame of `UiHostOptions.targetFps`, and `Math.POSITIVE_INFINITY` waits for events alone. Events (input,
+		transport data, a wake) run `onPoll` at once whatever this is, so an application whose background work is
+		evented can raise it while idle instead of waking at `targetFps` for nothing. Throws for negative or `NaN`
+		values.
 	**/
-	public var pollIntervalSeconds:Float = 0.0;
+	public var pollIntervalSeconds(default, set):Float = 0.0;
 	/** True only while delivering a frame requested exclusively for caret repaint. */
 	@:allow(haxeon.ui.host.UiHostRuntime)
 	public var repaintOnly(default, null):Bool = false;
@@ -80,6 +82,13 @@ class UiHostContext {
 		this.events = events;
 		this.close = close;
 		this.scheduleFrame = scheduleFrame;
+	}
+
+	function set_pollIntervalSeconds(value:Float):Float {
+		if (value.isNaN() || value < 0.0)
+			throw BindingError.invalidArgument("UiHostContext.pollIntervalSeconds",
+				"Poll interval must be non-negative (or Math.POSITIVE_INFINITY for event-only)");
+		return pollIntervalSeconds = value;
 	}
 
 	function get_zoom():Float return applicationZoom;
@@ -124,12 +133,6 @@ class UiHostContext {
 	public function rendererStats():Null<RendererStats> {
 		var current = renderer;
 		return current == null ? null : current.stats();
-	}
-
-	/** The cumulative frame-work counters of the renderer that draws the application; null before it starts. */
-	public function rendererWorkCounters():Null<haxeon.ui.Renderer.RendererWorkCounters> {
-		var current = renderer;
-		return current == null ? null : current.workCounters();
 	}
 
 	@:allow(haxeon.ui.host.UiHostRuntime)

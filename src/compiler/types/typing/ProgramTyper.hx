@@ -369,7 +369,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					name: interfaceDecl.name,
 					bases: [
 						for (base in interfaceDecl.bases)
-							if (!StructProperties.isConstraintSyntax(base)) BodyTyper.inheritanceName(base)
+							if (!StructProperties.isConstraintSyntax(base)
+							&& session.interfaceDecls.exists(BodyTyper.inheritanceName(base)))
+							BodyTyper.inheritanceName(base)
 					],
 					methods: [for (method in interfaceDecl.methods) if (method.isDynamic != true)
 						{
@@ -1065,8 +1067,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var parsedBase = classDecl.base;
 		if (parsedBase == null)
 			return null;
-		var baseType = session.declarations.resolve(parsedBase, classDecl.span, substitutions),
-			baseSpecialization = session.representation.genericOwner(baseType);
+		var baseType = session.declarations.resolve(parsedBase, classDecl.span, substitutions);
+		if (session.declarations.isToleratedSupertype(parsedBase, baseType))
+			return null;
+		var baseSpecialization = session.representation.genericOwner(baseType);
 		return baseSpecialization != null ? baseSpecialization.name : BodyTyper.inheritanceName(parsedBase);
 	}
 
@@ -1266,10 +1270,14 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			var interfaceInstance = session.declarations.resolve(interfaceType, classDecl.span,
 				classSemanticSubstitutions),
 				interfaceName = BodyTyper.inheritanceName(interfaceType);
-			if (!session.interfaceDecls.exists(interfaceName) && !StructProperties.isConstraintType(interfaceInstance))
+			if (!session.interfaceDecls.exists(interfaceName)
+				&& !StructProperties.isConstraintType(interfaceInstance)) {
+				if (session.declarations.isToleratedSupertype(interfaceType, interfaceInstance))
+					continue;
 				throw new CompileError(Diagnostic.unresolved(DiagnosticCode.DECLARATION_OR_MODIFIER,
 					UnresolvedNameKind.WantedInterface, interfaceName,
 					classDecl.span));
+			}
 			validateInterfaceImplementation(classDecl, interfaceInstance, classSemanticSubstitutions, classDecl.span);
 		}
 		var declaredType = TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), [
@@ -1294,7 +1302,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			base: baseName,
 			interfaces: [
 				for (interfaceType in classDecl.interfaces)
-					if (!StructProperties.isConstraintSyntax(interfaceType)) BodyTyper.inheritanceName(interfaceType)
+					if (!StructProperties.isConstraintSyntax(interfaceType)
+					&& session.interfaceDecls.exists(BodyTyper.inheritanceName(interfaceType)))
+					BodyTyper.inheritanceName(interfaceType)
 			],
 			fields: fields,
 			methods: typeClassMethods(classDecl, fields, selected, deferMethodBodies, erasedSubstitutions,

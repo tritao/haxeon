@@ -35,6 +35,13 @@ private typedef DiagnosticSnapshot = {
 	final resultId:String;
 }
 
+private typedef MultiConfigAnalysis = {
+	final states:Map<String, compiler.modules.ModuleState>;
+	final diagnostics:Map<String, Array<Diagnostic>>;
+	final remaining:Array<String>;
+	final cancelled:Bool;
+}
+
 /** Minimal standard LSP adapter over the compiler-owned language service. */
 class LspProtocol {
 	static final SEMANTIC_TOKEN_TYPES = [
@@ -81,6 +88,7 @@ class LspProtocol {
 	/** The id of the project configuration last given to the service: a file it shares with others stays with it. */
 	var activeConfigurationId:Null<String>;
 	final documents = new DocumentStore();
+	final openDocumentPaths:Map<String, Bool> = [];
 	final profiler = new ProfilerService();
 
 	public final project = new ProjectWorkspace();
@@ -105,27 +113,15 @@ class LspProtocol {
 	var diagnosticToken:Null<CancellationToken>;
 
 	/**
-		The files on disk of the modules the running background pass has still to analyse, compared as `comparablePath` gives
-		them (under `diagnosticMutex`), for `joinsBackgroundAnalysis`.
+		The file on disk of the module the running background pass is currently analysing, compared as `comparablePath` gives
+		it (under `diagnosticMutex`), for `joinsBackgroundAnalysis`. Only the actively running target is joined so a request
+		never waits behind unrelated queued modules.
 	**/
-	var backgroundPaths:Map<String, Bool> = [];
+	var activeBackgroundPath:Null<String> = null;
 
-	/** The background pass whose join deadline is running (under `diagnosticMutex`), so it gets one timer. */
-	var joinDeadlineToken:Null<CancellationToken> = null;
+	/** The background pass a foreground request joined (under `diagnosticMutex`), so it yields after the current target. */
+	var joinYieldToken:Null<CancellationToken> = null;
 
-
-	/**
-		The configurations whose entries were warmed, by id: those of the documents opened. Nothing is warmed while no document is
-		open, so an idle server holds no typed closure.
-	**/
-	final warmedConfigurations:Map<String, Bool> = [];
-
-	/**
-		Whether the client asked for warm starts (`initializationOptions.warmConfiguration`). Off by default: measured on Exosuit's
-		ExosuitApp.hx, warming the opened document's configuration typed the entry's wider closure too (+3.7 s of background work,
-		+280 MB) and the first request, which arrives with the didOpen, still had to type the document's own closure.
-	**/
-	var warmEnabled = false;
 	var deferDiagnostics = false;
 	var analysisGeneration = 0;
 	var completionSnippets = false;
@@ -133,16 +129,6 @@ class LspProtocol {
 	public var lastForegroundAnalysisMs(default, null):Float = 0.0;
 
 	var foregroundAnalysisFailure:Null<String>;
-
-	/**
-	 * The failures of foreground analyses since the workspace last changed (`analysisGeneration`), by compiler path. A request
-	 * on a file whose analysis failed answers that failure again instead of repeating the analysis, which would fail the same
-	 * way; any edit, watched-file change or configuration change analyses again. Only failures the sources decide are kept:
-	 * compile errors and a stack overflow, not a failure that may not recur, such as a file that could not be read.
-	 */
-	final failedAnalyses:Map<String, String> = [];
-
-	var failedAnalysesGeneration = -1;
 
 	public var lastBackgroundAnalysisMs(default, null):Float = 0.0;
 
@@ -171,6 +157,13 @@ class LspProtocol {
 		} catch (_:Dynamic) {
 			return [error(null, -32700, "Parse error")];
 		}
+		return handleParsed(request);
+	}
+
+	/** Handle an already-parsed JSON-RPC message and return zero or more JSON-RPC messages. */
+	public function handleParsed(request:Dynamic):Array<String> {
+		if (request == null)
+			return [error(null, -32600, "Invalid Request")];
 		var method:String = Reflect.field(request, "method"),
 			id:Dynamic = Reflect.field(request, "id");
 		if (method == null)
@@ -260,99 +253,64 @@ class LspProtocol {
 	public function enableDeferredDiagnostics():Void
 		deferDiagnostics = true;
 
-	/** How long a request waits for the background pass it joined before cancelling it (`joinsBackgroundAnalysis`). */
-	public static inline final JOIN_LIMIT_SECONDS = 30.0;
-
-	/** Whether the client asked for warm starts, so `initialized` and configuration changes start the background pass. */
-	public function warmsConfigurations():Bool
-		return warmEnabled;
-
 	/**
-		Whether request `message` should wait for the running background analysis instead of cancelling it: a module the pass
-		still has to analyse is the request's document, by its path on disk. Cancelling dropped all of the pass's work, and the
-		request then did it again from the start (for Exosuit's ExosuitApp.hx, 11 s of typing). The wait is bounded: after
-		`JOIN_LIMIT_SECONDS` the pass is cancelled, and the request analyses on its own.
+		Whether parsed request `request` should wait for the running background analysis instead of cancelling it: the pass is
+		currently analysing the request's own document, by its path on disk. Cancelling would drop all of the pass's work, and
+		the request would then repeat it from the start. Once the current target finishes, the pass yields to the joined
+		foreground request.
 	**/
-	public function joinsBackgroundAnalysis(message:String):Bool {
-		var uri:Null<String> = null;
-		try {
-			var params:Dynamic = Reflect.field(Json.parse(message), "params"),
-				textDocument:Dynamic = params == null ? null : Reflect.field(params, "textDocument");
-			uri = textDocument == null ? null : Reflect.field(textDocument, "uri");
-		} catch (_:Dynamic) {}
-		if (uri == null)
+	public function joinsBackgroundAnalysis(request:Dynamic):Bool {
+		if (request == null)
 			return false;
-		var path = comparablePath(FileUri.toPath(uri));
+		diagnosticMutex.acquire();
+		var active = activeBackgroundPath;
+		diagnosticMutex.release();
+		if (active == null)
+			return false;
+		var params:Dynamic = Reflect.field(request, "params"),
+			textDocument:Dynamic = params == null ? null : Reflect.field(params, "textDocument"),
+			rawUri:Dynamic = textDocument == null ? null : Reflect.field(textDocument, "uri");
+		if (!(rawUri is String))
+			return false;
+		var path = comparablePath(FileUri.toPath(cast rawUri));
 		diagnosticMutex.acquire();
 		var token = diagnosticToken,
-			joins = token != null && backgroundPaths.exists(path),
-			// One deadline per pass, from its first join: later requests joining it wait no longer and start no timer.
-			firstJoin = joins && joinDeadlineToken != token;
-		if (firstJoin)
-			joinDeadlineToken = token;
+			joins = token != null && activeBackgroundPath == path;
+		if (joins && token != null)
+			joinYieldToken = token;
 		diagnosticMutex.release();
-		if (firstJoin)
-			sys.thread.Thread.create(() -> {
-				Sys.sleep(JOIN_LIMIT_SECONDS);
-				diagnosticMutex.acquire();
-				if (diagnosticToken == token)
-					token.cancel();
-				diagnosticMutex.release();
-			});
 		return joins;
 	}
 
-	static function comparablePath(path:String):String
-		return StringTools.replace(path, "\\", "/").toLowerCase();
-
-	/**
-		Queues the active configuration's entries for a background analysis (warm start), so that a first request on any document of
-		their closure finds it typed. Called when the server initializes and when the configuration changes.
-	**/
-	function warmConfiguration():Void {
-		if (!deferDiagnostics || !warmEnabled || !warmedConfigurations.keys().hasNext())
-			return;
-		warmedConfigurations.clear();
-		var configuration = project.configurationFor("", activeConfigurationId);
-		if (configuration != null)
-			warmEntries(configuration);
-	}
-
-	/** Warms the configuration of a document being opened, once per configuration (`warmConfiguration`). */
-	function warmDocumentConfiguration(path:String):Void {
-		if (!deferDiagnostics || !warmEnabled)
-			return;
-		var configuration = project.configurationFor(path, activeConfigurationId);
-		if (configuration != null && !warmedConfigurations.exists(configuration.id))
-			warmEntries(configuration);
-	}
-
-	function warmEntries(configuration:editor.lsp.ProjectWorkspace.HaxeProjectConfiguration):Void {
-		warmedConfigurations.set(configuration.id, true);
-		for (entry in configuration.entries) {
-			pendingDiagnosticTargets.set(entry, true);
-		}
+	static function comparablePath(path:String):String {
+		var normalized = haxe.io.Path.normalize(StringTools.replace(path, "\\", "/"));
+		return Sys.systemName() == "Windows" ? normalized.toLowerCase() : normalized;
 	}
 
 	/**
-		Whether `message` opens a document with the text its file has on disk, as an editor reopening its last session does: the
-		sources the background pass types are the same, so it is not an edit, and does not cancel the pass.
+		Whether parsed notification `request` opens a document with the text the compiler already holds in memory for that file,
+		as an editor reopening its last session does: the sources the background pass types are the same, so it is not an edit,
+		and does not cancel the pass (without doing synchronous disk I/O on the stdin reader thread).
 	**/
-	public function opensUnchangedDocument(message:String):Bool {
-		if (message.indexOf('"textDocument/didOpen"') < 0)
+	public function opensUnchangedDocument(request:Dynamic):Bool {
+		if (request == null || Reflect.field(request, "method") != "textDocument/didOpen")
 			return false;
-		try {
-			var request:Dynamic = Json.parse(message);
-			if (Reflect.field(request, "method") != "textDocument/didOpen")
-				return false;
-			var textDocument:Dynamic = Reflect.field(Reflect.field(request, "params"), "textDocument"),
-				path = FileUri.toPath(Reflect.field(textDocument, "uri"));
-			return sys.FileSystem.exists(path)
-				&& compiler.core.FileVersion.readSource(path) == Reflect.field(textDocument, "text");
-		} catch (_:Dynamic) {
+		var params:Dynamic = Reflect.field(request, "params"),
+			textDocument:Dynamic = params == null ? null : Reflect.field(params, "textDocument");
+		if (textDocument == null)
 			return false;
-		}
+		var rawUri:Dynamic = Reflect.field(textDocument, "uri"),
+			rawText:Dynamic = Reflect.field(textDocument, "text");
+		if (!(rawUri is String) || !(rawText is String))
+			return false;
+		var path = FileUri.toPath(cast rawUri),
+			loaded = service.loadedSource(path);
+		return loaded != null && loaded == (cast rawText:String);
 	}
+
+	/** Whether deferred diagnostics still have queued targets waiting to be analysed. */
+	public function hasPendingDiagnostics():Bool
+		return pendingDiagnosticTargets.keys().hasNext();
 
 	public function cancelPendingDiagnostics():Void {
 		diagnosticMutex.acquire();
@@ -367,48 +325,23 @@ class LspProtocol {
 		var token = new CancellationToken();
 		diagnosticMutex.acquire();
 		diagnosticToken = token;
+		activeBackgroundPath = null;
+		joinYieldToken = null;
 		diagnosticMutex.release();
 		var generation = analysisGeneration,
 			targets = [for (target in pendingDiagnosticTargets.keys()) target];
 		for (target in targets)
 			pendingDiagnosticTargets.remove(target);
-		targets.sort(Reflect.compare);
-		var paths:Map<String, Bool> = [];
-		for (target in targets) {
-			var state = service.compiler.modules.get(target);
-			if (state != null)
-				paths.set(comparablePath(state.source.physicalPath ?? state.source.path), true);
-		}
-		diagnosticMutex.acquire();
-		backgroundPaths = paths;
-		diagnosticMutex.release();
-		var started = Sys.time();
-		try {
-			for (target in targets) {
-				// A document a request just analysed, with nothing changed since, has its diagnostics already.
-				if (!service.isAnalysedUnchanged(target))
-					try
-						service.analyze(target, token)
-					catch (cancelled:CancellationError)
-						throw cancelled
-					catch (_:CompileError) {} catch (_:Dynamic) {}
-				var state = service.compiler.modules.get(target);
-				if (state != null) {
-					diagnosticMutex.acquire();
-					backgroundPaths.remove(comparablePath(state.source.physicalPath ?? state.source.path));
-					diagnosticMutex.release();
-				}
-			}
-		} catch (_:CancellationError) {
-			for (target in targets)
-				pendingDiagnosticTargets.set(target, true);
-			clearDiagnosticToken(token);
-			lastBackgroundAnalysisMs = (Sys.time() - started) * 1000.0;
-			return [];
-		}
+		var started = Sys.time(),
+			analysed = analyzeTargetsByConfiguration(targets, token, true, true);
+		for (remaining in analysed.remaining)
+			pendingDiagnosticTargets.set(remaining, true);
 		clearDiagnosticToken(token);
 		lastBackgroundAnalysisMs = (Sys.time() - started) * 1000.0;
-		return generation == analysisGeneration ? diagnosticNotifications(generation) : [];
+		if (analysed.cancelled)
+			return [];
+		return generation == analysisGeneration ? diagnosticNotifications(generation, analysed.states,
+			analysed.diagnostics) : [];
 	}
 
 	function initialize(request:Dynamic, id:Dynamic):Array<String> {
@@ -417,8 +350,6 @@ class LspProtocol {
 		refreshSupported.set("semanticTokens", clientRefreshSupport(params, "semanticTokens"));
 		refreshSupported.set("diagnostic", clientRefreshSupport(params, "diagnostics"));
 		refreshSupported.set("inlayHint", clientRefreshSupport(params, "inlayHint"));
-		var options:Dynamic = Reflect.field(params, "initializationOptions");
-		warmEnabled = options != null && Reflect.field(options, "warmConfiguration") == true;
 		project.initialize(params, service);
 		if (project.configurations.length > 0)
 			configure(project.configurations[0]);
@@ -448,14 +379,16 @@ class LspProtocol {
 			return [
 				notification("window/showMessage", {type: 1, message: 'Unknown Haxe build configuration: $id'})
 			];
-		var configuration = project.configurationFor("");
+		var configuration = project.configurationFor(configurationSource ?? "");
 		if (configuration != null)
 			configure(configuration);
-		warmConfiguration();
+		else if (activeConfigurationId != null) {
+			activeConfigurationId = null;
+			service.configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
+		}
 		analysisGeneration++;
-		for (module => state in service.compiler.modules)
-			if (!compiler.modules.ModuleReachability.isPlaceholder(state))
-				pendingDiagnosticTargets.set(module, true);
+		for (module in service.knownModules())
+			pendingDiagnosticTargets.set(module, true);
 		clearAllSemanticTokenSnapshots();
 		clearAllPullDiagnosticSnapshots();
 		return refreshRequests();
@@ -560,12 +493,15 @@ class LspProtocol {
 		}
 		if (document == null)
 			return [];
-		if (opening)
+		if (opening) {
+			openDocumentPaths.set(document.path, true);
 			project.includeDocument(document.path, document.source, service, path -> documents.forPath(path) != null);
-		var generation = ++analysisGeneration;
+		}
 		var path = activateConfiguration(document.path);
 		if (opening)
-			warmDocumentConfiguration(document.path);
+			pruneUnusedConfigurations();
+		var changed = !opening || !service.hasUnchangedSource(path, document.source, document.path),
+			generation = changed ? ++analysisGeneration : analysisGeneration;
 		service.update(path, document.source, document.path);
 		var changedModule = ModulePath.fromFile(path),
 			targets = service.compiler.dependentModules(changedModule);
@@ -588,28 +524,34 @@ class LspProtocol {
 			document = documents.get(uri),
 			compilerPath = project.compilerPath(document.path),
 			module = ModulePath.fromFile(compilerPath),
-			targets = service.compiler.dependentModules(module);
+			targets = service.dependentModulesAcrossConfigurations(module);
 		clearSemanticTokenSnapshots(uri);
 		clearPullDiagnosticSnapshot(uri);
 		documents.close(uri);
+		openDocumentPaths.remove(document.path);
 		var restored = project.restore(document.path, service);
+		if (configurationSource == document.path)
+			configurationSource = null;
+		var currentId = activeConfigurationId;
+		if (currentId != null && project.configurationById(currentId) == null)
+			revalidateActiveConfiguration();
 		publishedDiagnostics.set(uri, "");
 		var result = [notification("textDocument/publishDiagnostics", {uri: uri, diagnostics: []})];
-		if (!restored)
+		if (!restored) {
+			pruneUnusedConfigurations();
 			return result;
+		}
 		var generation = ++analysisGeneration;
-		if (targets.length == 0 && service.compiler.modules.exists(module))
+		if (targets.length == 0 && service.sourcePhysicalPath(module) != null)
 			targets.push(module);
-		if (deferDiagnostics)
+		if (deferDiagnostics) {
 			for (target in targets)
 				pendingDiagnosticTargets.set(target, true);
-		else {
-			for (target in targets)
-				try
-					service.analyze(target)
-				catch (_:Dynamic) {}
+			pruneUnusedConfigurations();
+		} else {
+			var analysed = analyzeTargetsByConfiguration(targets);
 			if (generation == analysisGeneration)
-				for (message in diagnosticNotifications(generation))
+				for (message in diagnosticNotifications(generation, analysed.states, analysed.diagnostics))
 					result.push(message);
 		}
 		return result;
@@ -637,16 +579,14 @@ class LspProtocol {
 				mutated = true;
 			}
 			project.refresh(path, service, open);
-			if (!open && service.compiler.modules.exists(module))
+			if (!open && service.sourcePhysicalPath(module) != null)
 				targets.set(module, true);
 		}
 		if (configurationChanged) {
-			project.reload(service, path -> documents.forPath(path) != null);
-			if (configurationSource != null)
-				activateConfiguration(configurationSource);
-			for (module => state in service.compiler.modules)
-				if (!compiler.modules.ModuleReachability.isPlaceholder(state))
-					targets.set(module, true);
+			project.reload(service, path -> documents.forPath(path) != null, activeConfigurationId);
+			revalidateActiveConfiguration();
+			for (module in service.knownModules())
+				targets.set(module, true);
 			mutated = true;
 		}
 		if (!mutated)
@@ -657,11 +597,9 @@ class LspProtocol {
 				pendingDiagnosticTargets.set(target, true);
 			return refreshRequests();
 		}
-		for (target in targets.keys())
-			try
-				service.analyze(target)
-			catch (_:Dynamic) {}
-		var result = generation == analysisGeneration ? diagnosticNotifications(generation) : [];
+		var analysed = analyzeTargetsByConfiguration([for (target in targets.keys()) target]);
+		var result = generation == analysisGeneration ? diagnosticNotifications(generation, analysed.states,
+			analysed.diagnostics) : [];
 		for (message in refreshRequests())
 			result.push(message);
 		return result;
@@ -672,23 +610,30 @@ class LspProtocol {
 			added = workspaceFolderUris(required(event, "added")),
 			removed = workspaceFolderUris(required(event, "removed")),
 			previousUris:Map<String, Bool> = [];
-		for (state in service.compiler.modules)
-			previousUris.set(documents.uri(project.diskPath(state.source.path)), true);
-		project.changeWorkspaceFolders(added, removed, service, path -> documents.forPath(path) != null);
+		for (module in service.knownModules()) {
+			var physical = service.sourcePhysicalPath(module);
+			if (physical != null)
+				previousUris.set(documents.uri(project.diskPath(physical)), true);
+		}
+		project.changeWorkspaceFolders(added, removed, service, path -> documents.forPath(path) != null,
+			activeConfigurationId);
+		revalidateActiveConfiguration();
 		clearAllSemanticTokenSnapshots();
 		clearAllPullDiagnosticSnapshots();
-		var currentUris:Map<String, Bool> = [];
-		for (state in service.compiler.modules)
-			currentUris.set(documents.uri(project.diskPath(state.source.path)), true);
+		var currentUris:Map<String, Bool> = [],
+			targets = service.knownModules();
+		for (module in targets) {
+			var physical = service.sourcePhysicalPath(module);
+			if (physical != null)
+				currentUris.set(documents.uri(project.diskPath(physical)), true);
+		}
 		var result:Array<String> = [];
 		for (uri in previousUris.keys())
 			if (!currentUris.exists(uri)) {
 				publishedDiagnostics.set(uri, "");
 				result.push(notification("textDocument/publishDiagnostics", {uri: uri, diagnostics: []}));
 			}
-		var generation = ++analysisGeneration,
-			targets = [for (module => state in service.compiler.modules)
-				if (!compiler.modules.ModuleReachability.isPlaceholder(state)) module];
+		var generation = ++analysisGeneration;
 		pendingDiagnosticTargets.clear();
 		if (deferDiagnostics) {
 			for (target in targets)
@@ -697,66 +642,179 @@ class LspProtocol {
 				result.push(message);
 			return result;
 		}
-		var analysed = analyzeByConfiguration(targets);
+		var analysed = analyzeTargetsByConfiguration(targets);
 		if (generation == analysisGeneration)
-			for (message in diagnosticNotifications(generation, analysed))
+			for (message in diagnosticNotifications(generation, analysed.states, analysed.diagnostics))
 				result.push(message);
 		for (message in refreshRequests())
 			result.push(message);
 		return result;
 	}
 
+	function configurationForModule(module:String):Null<editor.lsp.ProjectWorkspace.HaxeProjectConfiguration> {
+		var state = service.compiler.modules.get(module);
+		if (state != null)
+			return project.configurationFor(project.diskPath(state.source.path), activeConfigurationId);
+		var physical = service.sourcePhysicalPath(module);
+		if (physical != null)
+			return project.configurationFor(project.diskPath(physical), activeConfigurationId);
+		return project.configurationFor("", activeConfigurationId);
+	}
+
 	/**
-	 * Analyses `targets` one configuration at a time: the modules the active configuration owns first, then each other
-	 * configuration's, so the service changes compilers once per configuration, not once per module (it keeps one compiler,
-	 * `LanguageService.configurationCompilerLimit`, and a change types the configuration's closure again). Returns each
-	 * module's state as the compiler of its configuration left it, so diagnostics read from it are that configuration's.
+	 * Analyses `targets` grouped one configuration at a time (the active configuration first), snapshots full closure
+	 * diagnostics before switching away from each configuration, recovers stack overflows per target, and restores the
+	 * user's `activeConfigurationId` afterward.
 	 */
-	function analyzeByConfiguration(targets:Array<String>,
-			?token:CancellationToken):Map<String, compiler.modules.ModuleState> {
-		var groups:Map<String, Array<String>> = [],
+	function analyzeTargetsByConfiguration(targets:Array<String>, ?token:CancellationToken,
+			trackBackground:Bool = false,
+			skipCached:Bool = false):MultiConfigAnalysis {
+		var savedConfigurationId = activeConfigurationId,
+			savedConfiguration = savedConfigurationId == null ? null : project.configurationById(savedConfigurationId),
+			groups:Map<String, Array<String>> = [],
 			configurations:Map<String, Null<editor.lsp.ProjectWorkspace.HaxeProjectConfiguration>> = [],
 			order:Array<String> = [],
 			sorted = targets.copy();
 		sorted.sort(Reflect.compare);
 		for (target in sorted) {
-			var state = service.compiler.modules.get(target);
-			if (state == null)
-				continue;
-			var configuration = project.configurationFor(project.diskPath(state.source.path), activeConfigurationId),
-				key = configuration == null ? "" : configuration.id;
-			if (!groups.exists(key)) {
-				groups.set(key, []);
+			var configuration = configurationForModule(target),
+				key = configuration == null ? "" : configuration.id,
+				group = groups.get(key);
+			if (group == null) {
+				group = [];
+				groups.set(key, group);
 				configurations.set(key, configuration);
 				order.push(key);
 			}
-			groups.get(key).push(target);
+			group.push(target);
 		}
-		var active = activeConfigurationId ?? "";
+		var active = savedConfigurationId ?? "";
 		order.sort((left, right) -> left == active ? -1 : right == active ? 1 : Reflect.compare(left, right));
-		var analysed:Map<String, compiler.modules.ModuleState> = [];
-		for (key in order) {
-			var configuration = configurations.get(key);
-			if (configuration != null)
-				configure(configuration);
+		var states:Map<String, compiler.modules.ModuleState> = [],
+			diagnosticsByModule:Map<String, Array<Diagnostic>> = [],
+			remaining:Array<String> = [],
+			cancelled = false;
+		function snapshotCurrent(groupTargets:Map<String, Bool>):Void {
+			for (name => state in service.compiler.modules) {
+				if (compiler.modules.ModuleReachability.isPlaceholder(state))
+					continue;
+				if (!states.exists(name) || groupTargets.exists(name)) {
+					states.set(name, state);
+					var diskPath = project.diskPath(state.source.path),
+						open = documents.forPath(diskPath);
+					diagnosticsByModule.set(name,
+						open == null ? (state.diagnostics.length == 0 ? EMPTY_DIAGNOSTICS : state.diagnostics.copy())
+						: service.moduleDiagnostics(state));
+				}
+			}
+		}
+		function restoreConfiguration():Void {
+			if (activeConfigurationId == savedConfigurationId)
+				return;
+			if (savedConfiguration != null)
+				configure(savedConfiguration);
 			else {
 				activeConfigurationId = null;
 				service.configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
 			}
-			for (target in groups.get(key)) {
-				if (token != null)
-					token.check();
-				try
-					service.analyze(target, token)
-				catch (cancelled:CancellationError)
-					if (token != null) throw cancelled
-				catch (_:CompileError) {} catch (_:Dynamic) {}
-				var state = service.compiler.modules.get(target);
-				if (state != null)
-					analysed.set(target, state);
+		}
+		function collectRemaining(groupIndex:Int, targetIndex:Int):Void {
+			for (gi in groupIndex...order.length) {
+				var group = groups.get(order[gi]);
+				if (group == null)
+					continue;
+				var start = gi == groupIndex ? targetIndex : 0;
+				for (ti in start...group.length)
+					remaining.push(group[ti]);
 			}
 		}
-		return analysed;
+		var groupIndex = 0, targetIndex = 0;
+		try {
+			while (groupIndex < order.length) {
+				var key = order[groupIndex],
+					configuration = configurations.get(key),
+					group = groups.get(key);
+				if (group == null || group.length == 0) {
+					groupIndex++;
+					continue;
+				}
+				if (configuration != null) {
+					if (activeConfigurationId != configuration.id)
+						configure(configuration);
+				} else if (activeConfigurationId != null) {
+					activeConfigurationId = null;
+					service.configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
+				}
+				var groupTargets:Map<String, Bool> = [], yielded = false;
+				targetIndex = 0;
+				while (targetIndex < group.length) {
+					if (token != null)
+						token.check();
+					var target = group[targetIndex];
+					groupTargets.set(target, true);
+					if (!skipCached || service.cachedAnalysisOutcome(target) == null) {
+						if (trackBackground) {
+							var state = service.compiler.modules.get(target),
+								targetPath = state == null
+									? null : comparablePath(state.source.physicalPath ?? state.source.path);
+							diagnosticMutex.acquire();
+							activeBackgroundPath = targetPath;
+							diagnosticMutex.release();
+						}
+						try
+							service.analyze(target, token)
+						catch (cancel:CancellationError) {
+							if (trackBackground) {
+								diagnosticMutex.acquire();
+								activeBackgroundPath = null;
+								diagnosticMutex.release();
+							}
+							throw cancel;
+						} catch (_:CompileError) {} catch (_:Dynamic) {
+							runtime.CurrentThread.recoverStackOverflow();
+						}
+						if (trackBackground) {
+							diagnosticMutex.acquire();
+							activeBackgroundPath = null;
+							diagnosticMutex.release();
+						}
+					}
+					targetIndex++;
+					if (trackBackground && token != null) {
+						diagnosticMutex.acquire();
+						var yieldNow = joinYieldToken == token;
+						diagnosticMutex.release();
+						if (yieldNow && (targetIndex < group.length || groupIndex + 1 < order.length)) {
+							collectRemaining(groupIndex, targetIndex);
+							yielded = true;
+							break;
+						}
+					}
+				}
+				snapshotCurrent(groupTargets);
+				if (yielded)
+					break;
+				groupIndex++;
+			}
+		} catch (cancel:CancellationError) {
+			restoreConfiguration();
+			pruneUnusedConfigurations();
+			if (!trackBackground)
+				throw cancel;
+			// Cancellation drops this pass without publishing, so re-queue every target;
+			// already-completed targets hit `cachedAnalysisOutcome` in O(1) on resume and still get snapshotted.
+			remaining = [];
+			collectRemaining(0, 0);
+			cancelled = true;
+		}
+		restoreConfiguration();
+		pruneUnusedConfigurations();
+		return {
+			states: states,
+			diagnostics: diagnosticsByModule,
+			remaining: remaining,
+			cancelled: cancelled
+		};
 	}
 
 	/** Each module's state from `analysed`, and the active compiler's for the modules analysis added (the standard library's). */
@@ -770,8 +828,8 @@ class LspProtocol {
 		return states;
 	}
 
-	function diagnosticNotifications(generation:Int,
-			?analysed:Map<String, compiler.modules.ModuleState>):Array<String> {
+	function diagnosticNotifications(generation:Int, ?analysed:Map<String, compiler.modules.ModuleState>,
+			?analysedDiagnostics:Map<String, Array<Diagnostic>>):Array<String> {
 		var pending:Array<{uri:String, fingerprint:String, message:String}> = [],
 			states = analysedStates(analysed);
 		states.sort((left, right) -> Reflect.compare(left.source.path, right.source.path));
@@ -785,7 +843,9 @@ class LspProtocol {
 				open = documents.forPath(diskPath),
 				// An open document also shows what its package requires documented; checking every module of a large
 				// package on each analysis would cost more than the editor can spend.
-				diagnostics = open == null ? state.diagnostics : service.moduleDiagnostics(state),
+				snapshotted = analysedDiagnostics == null ? null : analysedDiagnostics.get(state.name),
+				diagnostics = snapshotted != null ? snapshotted
+					: (open == null ? state.diagnostics : service.moduleDiagnostics(state)),
 				fingerprint = diagnosticFingerprint(diagnostics),
 				published = publishedDiagnostics.get(uri);
 			if (published == fingerprint)
@@ -850,9 +910,8 @@ class LspProtocol {
 			for (item in cast(rawPrevious, Array<Dynamic>))
 				previous.set(requiredString(item, "uri"), requiredString(item, "value"));
 		}
-		var analysed = analyzeByConfiguration([for (name => state in service.compiler.modules)
-			if (!compiler.modules.ModuleReachability.isPlaceholder(state)) name], token);
-		var states = analysedStates(analysed);
+		var analysed = analyzeTargetsByConfiguration(service.knownModules(), token, false, false),
+			states = analysedStates(analysed.states);
 		states.sort((left, right) -> Reflect.compare(project.diskPath(left.source.path),
 			project.diskPath(right.source.path)));
 		var items:Array<Dynamic> = [];
@@ -864,7 +923,8 @@ class LspProtocol {
 				uri = documents.uri(diskPath),
 				open = documents.forPath(diskPath),
 				version:Null<Int> = open == null ? null : open.version,
-				report:Dynamic = diagnosticReport(uri, version, diagnosticContext(diskPath), state.diagnostics,
+				diagnostics = analysed.diagnostics.get(state.name) ?? state.diagnostics,
+				report:Dynamic = diagnosticReport(uri, version, diagnosticContext(diskPath), diagnostics,
 					previous.get(uri));
 			Reflect.setField(report, "uri", uri);
 			Reflect.setField(report, "version", version);
@@ -1295,14 +1355,12 @@ class LspProtocol {
 	function hover(request:Dynamic, token:CancellationToken):Dynamic {
 		var document = document(request);
 		ensureAnalyzed(document, token);
-		var offset = positionOffset(document, position(request)),
-			value = service.hover(compilerPath(document), offset),
-			documentation = service.hoverDocumentation(compilerPath(document), offset);
-		// Without typed information, a name of an import line still shows the line that declares it.
-		if (value == null) {
-			var imported = importDefinition(document, position(request), true);
-			return imported == NO_IMPORT_TARGET ? null : imported;
-		}
+		var path = compilerPath(document),
+			offset = positionOffset(document, position(request)),
+			value = service.hover(path, offset),
+			documentation = service.hoverDocumentation(path, offset);
+		if (value == null)
+			value = service.importHover(path, offset);
 		return value == null ? null : documentation == null
 			|| documentation.markdown.length == 0 ? {
 				contents: {kind: "plaintext", value: value}
@@ -1339,105 +1397,27 @@ class LspProtocol {
 
 	function definition(request:Dynamic, token:CancellationToken):Dynamic {
 		lastForegroundAnalysisMs = 0;
-		var document = document(request);
-		var imported = importDefinition(document, position(request));
-		if (imported != null)
-			return imported == NO_IMPORT_TARGET ? null : imported;
-		// After the analysis, a module of an import line that is still not there is missing (its import has the diagnostic),
-		// also when the analysis failed elsewhere in the file.
+		var document = document(request),
+			path = compilerPath(document),
+			offset = positionOffset(document, position(request));
+		if (!service.isCurrent(path)) {
+			var fastImport = service.importDefinition(path, offset);
+			if (fastImport != null && fastImport.stale != true && !placeholderPath(fastImport.path))
+				return locationJson(fastImport.path, fastImport.span.start, fastImport.span.end, fastImport.span.file);
+		}
 		ensureAnalyzed(document, token);
-		imported = importDefinition(document, position(request), false, true);
-		if (imported != null)
-			return imported == NO_IMPORT_TARGET ? null : imported;
-		requireNavigationSyntax(document);
-		var location = service.definition(compilerPath(document), positionOffset(document, position(request)));
-		if (location == null && !service.isCurrent(compilerPath(document)) && foregroundAnalysisFailure != null)
-			throw new LspRequestError(-32801,
-				"Definition could not be resolved because analysis failed: " + foregroundAnalysisFailure);
-		return location == null || location.stale == true
-			|| StringTools.startsWith(location.path,
-			compiler.modules.ModuleReachability.PLACEHOLDER_PREFIX) ? null : locationJson(location.path,
-			location.span.start, location.span.end,
-			location.span.file);
-	}
-
-	/**
-		The declaration a name of an `import` or `using` line at `position` names, found from the module path alone: the module's
-		file on the class paths, at the type, or the static member, the name is. No typing is needed, so it works in a file whose
-		analysis fails. Null when the position is not on such a name, or the module is not known (a placeholder for a missing
-		module is not one: its import has a diagnostic instead).
-	**/
-	/** What `importDefinition` answers for a name of an import line that names no declaration it knows. */
-	static final NO_IMPORT_TARGET:Dynamic = {};
-
-	function importDefinition(document:LspDocument, position:Dynamic, forHover = false, analyzed = false):Dynamic {
-		// The document's own configuration decides which modules there are.
-		compilerPath(document);
-		var lineNumber = requiredInt(position, "line"),
-			character = requiredInt(position, "character"),
-			source = document.source,
-			lineStart = 0;
-		for (_ in 0...lineNumber) {
-			var next = source.indexOf("\n", lineStart);
-			if (next < 0)
-				return null;
-			lineStart = next + 1;
-		}
-		var lineEnd = source.indexOf("\n", lineStart),
-			line = source.substring(lineStart, lineEnd < 0 ? source.length : lineEnd),
-			pattern = ~/^(\s*(?:import|using)\s+)([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)/;
-		if (!pattern.match(line))
+		var location = service.definition(path, offset);
+		if (location == null || location.stale == true)
+			location = service.importDefinition(path, offset);
+		if (location == null) {
+			requireNavigationSyntax(document);
+			if (!service.isCurrent(path) && foregroundAnalysisFailure != null)
+				throw new LspRequestError(-32801,
+					"Definition could not be resolved because analysis failed: " + foregroundAnalysisFailure);
 			return null;
-		var pathStart = pattern.matched(1).length, path = pattern.matched(2);
-		if (character < pathStart || character > pathStart + path.length)
-			return null;
-		var segments = path.split("."), column = pathStart, index = -1;
-		for (i in 0...segments.length) {
-			if (character >= column && character <= column + segments[i].length) {
-				index = i;
-				break;
-			}
-			column += segments[i].length + 1;
 		}
-		if (index < 0)
-			return null;
-		var name = segments[index];
-		var placeholder = false;
-		function module(count:Int):Null<compiler.modules.ModuleState> {
-			if (count <= 0)
-				return null;
-			var state = service.compiler.modules.get(segments.slice(0, count).join("."));
-			if (state != null && compiler.modules.ModuleReachability.isPlaceholder(state)) {
-				placeholder = true;
-				return null;
-			}
-			return state;
-		}
-		var state = module(index + 1), declaration = name;
-		if (state == null)
-			state = module(index);
-		// A module there is not has its diagnostic on the import. One not loaded yet (a standard library module the analysis
-		// reads lazily) is the typed path's to find.
-		if (state == null)
-			return placeholder || analyzed ? NO_IMPORT_TARGET : null;
-		var text = state.source.text,
-			// A type is declared as one; a name in lower case is a static member (`import a.B.field`), never a local.
-			declared = new EReg(~/^[A-Z]/.match(declaration) ? "\\b(?:class|struct|interface|enum|abstract|typedef)\\s+"
-				+ declaration + "\\b" : "\\bstatic\\s+(?:[a-z]+\\s+)*(?:function|var|final)\\s+" + declaration + "\\b",
-				""),
-			start = 0,
-			end = 0,
-			summary = "module " + state.name;
-		if (declared.match(text)) {
-			var matched = declared.matchedPos(), nameAt = matched.pos + matched.len - declaration.length;
-			start = state.source.byteOffsetForStringOffset(nameAt);
-			end = state.source.byteOffsetForStringOffset(nameAt + declaration.length);
-			var from = text.lastIndexOf("\n", matched.pos) + 1, to = text.indexOf("\n", matched.pos);
-			summary = StringTools.trim(text.substring(from, to < 0 ? text.length : to));
-		}
-		// Hovering the name shows the line that declares it, which needs no typing either.
-		return forHover ? {contents: {kind: "plaintext", value: summary}} : locationJson(state.source.path, start, end,
-			state.source);
+		return location.stale == true || placeholderPath(location.path) ? null : locationJson(location.path,
+			location.span.start, location.span.end, location.span.file);
 	}
 
 	function typeDefinition(request:Dynamic, token:CancellationToken):Dynamic {
@@ -1483,53 +1463,31 @@ class LspProtocol {
 	function ensureAnalyzed(document:LspDocument, token:CancellationToken):Void {
 		foregroundAnalysisFailure = null;
 		lastForegroundAnalysisMs = 0;
-		var path = compilerPath(document);
-		if (service.isCurrent(path)) {
-			// Typed as part of another document's closure: its own bodies are indexed now, once.
-			service.indexBodiesOf(path);
+		var path = compilerPath(document),
+			module = ModulePath.fromFile(path);
+		if (service.isCurrent(path))
 			return;
+		switch service.cachedAnalysisOutcome(module) {
+			case Succeeded:
+				return;
+			case Failed(message):
+				foregroundAnalysisFailure = message;
+				return;
+			case null:
 		}
-		if (failedAnalysesGeneration != analysisGeneration) {
-			failedAnalyses.clear();
-			failedAnalysesGeneration = analysisGeneration;
-		}
-		// A file left with syntax but not types by a failed analysis keeps that failure as the cause of what its answers lack:
-		// the first request said "analysis failed", every later one a silent null.
-		var failed = failedAnalyses.get(path);
-		if (failed != null || deferDiagnostics && service.hasCurrentSyntax(path)) {
-			// A background analysis failed it: its first error is the cause.
-			foregroundAnalysisFailure = failed ?? firstError(path);
-			return;
-		}
-		var started = Sys.time(), repeatable = false;
+		var started = Sys.time();
 		if (deferDiagnostics)
 			token.check();
 		try
-			service.analyze(ModulePath.fromFile(path), token)
+			service.analyze(module, token)
 		catch (cancelled:CancellationError)
 			throw cancelled
 		catch (error:CompileError) {
-			repeatable = true;
-			if (foregroundAnalysisFailure == null)
-				foregroundAnalysisFailure = error.diagnostic.format();
+			foregroundAnalysisFailure = error.diagnostic.format();
 		} catch (error:Dynamic) {
-			var text = Std.string(error);
-			repeatable = text == "Stack overflow";
-			if (foregroundAnalysisFailure == null)
-				foregroundAnalysisFailure = text;
+			foregroundAnalysisFailure = Std.string(error);
 		}
 		lastForegroundAnalysisMs = (Sys.time() - started) * 1000.0;
-		if (repeatable && foregroundAnalysisFailure != null && failedAnalysesGeneration == analysisGeneration)
-			failedAnalyses.set(path, foregroundAnalysisFailure);
-	}
-
-	function firstError(path:String):Null<String> {
-		var state = service.compiler.modules.get(ModulePath.fromFile(path));
-		if (state != null)
-			for (diagnostic in state.diagnostics)
-				if (diagnostic.severity == compiler.core.Diagnostic.DiagnosticSeverity.Error)
-					return diagnostic.format();
-		return null;
 	}
 
 	public function indexWorkspaceSymbolsChunk(limit:Int):Bool
@@ -1574,7 +1532,8 @@ class LspProtocol {
 		diagnosticMutex.acquire();
 		if (diagnosticToken == token) {
 			diagnosticToken = null;
-			backgroundPaths = [];
+			activeBackgroundPath = null;
+			joinYieldToken = null;
 		}
 		diagnosticMutex.release();
 	}
@@ -1606,7 +1565,7 @@ class LspProtocol {
 		requireResolved(document);
 		var params:Dynamic = required(request, "params"),
 			edits = service.rename(compilerPath(document), positionOffset(document, position(request)),
-				requiredString(params, "newName")),
+				requiredString(params, "newName"), token),
 			grouped:Map<String, Array<Dynamic>> = [],
 			targets:Map<String, LspDocument> = [];
 		for (edit in edits) {
@@ -1669,16 +1628,56 @@ class LspProtocol {
 	}
 
 	/**
-		Requires that the file names only modules, types and variables there are: an editor's analysis types the others as
-		Dynamic and goes on, but what they would have named is not known, so a rename could miss its uses.
+		Requires that the document and the other loaded modules of its configuration name only modules, types and variables
+		that exist: an editor's analysis types unresolved names as Dynamic and goes on, so a rename could silently miss uses
+		in any module whose types or bindings fell back to Dynamic.
 	**/
 	function requireResolved(document:LspDocument):Void {
-		var state = service.compiler.modules.get(ModulePath.fromFile(compilerPath(document)));
-		if (state != null)
-			for (diagnostic in state.diagnostics)
+		var currentName = ModulePath.fromFile(compilerPath(document)),
+			current = service.compiler.modules.get(currentName);
+		if (current != null)
+			for (diagnostic in current.diagnostics)
 				if (diagnostic.unresolvedName != null)
 					throw new LspRequestError(-32801,
 						"Rename needs every name of this file resolved: " + diagnostic.format());
+		var others = [
+			for (name => state in service.compiler.modules)
+				if (name != currentName && !compiler.modules.ModuleReachability.isPlaceholder(state)) name
+		];
+		others.sort(Reflect.compare);
+		for (name in others) {
+			var state = service.compiler.modules.get(name);
+			if (state != null)
+				for (diagnostic in state.diagnostics)
+					if (diagnostic.unresolvedName != null)
+						throw new LspRequestError(-32801,
+							"Rename needs every name in the workspace resolved: " + diagnostic.format());
+		}
+	}
+
+	function revalidateActiveConfiguration():Void {
+		var configuration:Null<editor.lsp.ProjectWorkspace.HaxeProjectConfiguration> = null,
+			source = configurationSource;
+		if (source != null)
+			configuration = project.configurationFor(source, activeConfigurationId);
+		var currentId = activeConfigurationId;
+		if (configuration == null && currentId != null)
+			configuration = project.configurationById(currentId);
+		if (configuration == null) {
+			if (project.configurations.length > 0)
+				configuration = project.configurations[0];
+			else {
+				var implicit = project.implicitConfiguration;
+				if (implicit != null)
+					configuration = implicit;
+			}
+		}
+		if (configuration != null)
+			configure(configuration);
+		else {
+			activeConfigurationId = null;
+			service.configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
+		}
 	}
 
 	function compilerPath(document:LspDocument):String
@@ -1696,11 +1695,31 @@ class LspProtocol {
 		return project.compilerPath(path);
 	}
 
+	static final EMPTY_DIAGNOSTICS:Array<Diagnostic> = [];
+
+	function pruneUnusedConfigurations():Void {
+		var keep:Map<String, Bool> = [];
+		for (openPath in openDocumentPaths.keys()) {
+			var cfg = project.configurationFor(openPath, activeConfigurationId);
+			if (cfg != null)
+				keep.set(cfg.scopeId + "\n" + cfg.ffiIdentity, true);
+			else
+				keep.set("default\n", true);
+		}
+		service.pruneInactiveConfigurations(key -> keep.exists(key));
+	}
+
 	function configure(configuration:editor.lsp.ProjectWorkspace.HaxeProjectConfiguration):Void {
 		activeConfigurationId = configuration.id;
+		var scope = project.sourceScopeOf(configuration);
+		for (openPath in openDocumentPaths.keys())
+			if (project.configurationFor(openPath, configuration.id) == configuration && scope.indexOf(openPath) < 0)
+				scope.push(openPath);
+		scope.sort(Reflect.compare);
 		service.configure(configuration.id, configuration.scopeId, configuration.defines.copy(), configuration.ffi,
 			configuration.ffiIdentity, configuration.nullSafety.copy(), configuration.sourcePackages.copy(),
-			configuration.documentedPackage, configuration.warnings.copy(), configuration.escapingClosures.copy());
+			configuration.documentedPackage, configuration.warnings.copy(), configuration.escapingClosures.copy(),
+			scope);
 	}
 
 	static function documentUri(request:Dynamic):String
@@ -1831,7 +1850,7 @@ class LspProtocol {
 	}
 
 	function diagnosticContext(path:String):String {
-		var configuration = project.configurationFor(path);
+		var configuration = project.configurationFor(path, activeConfigurationId);
 		return configuration == null ? "default" : configuration.id;
 	}
 

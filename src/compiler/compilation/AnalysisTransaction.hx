@@ -26,12 +26,20 @@ class AnalysisTransaction {
 	/** The caller lowers the typed program (`Compiler.analyze`). */
 	final lowers:Bool;
 
+	/** Tolerate missing modules and unknown types or variables (`AnalysisRequest.tolerateUnresolved`). */
+	final tolerateUnresolved:Bool;
+
+	/** Modules whose typed bodies are indexed (`AnalysisRequest.indexedBodyModules`), or null for all. */
+	final indexedBodyModules:Null<Map<String, Bool>>;
+
 	public function new(compiler:Compiler, entryModule:String, token:Null<CancellationToken>,
 			request:Compiler.AnalysisRequest) {
 		this.requireEntry = request.requireEntry ?? false;
 		this.lowers = request.lowers ?? false;
 		this.indexSemantics = request.indexSemantics ?? true;
 		this.roots = request.roots ?? [];
+		this.tolerateUnresolved = request.tolerateUnresolved ?? false;
+		this.indexedBodyModules = request.indexedBodyModules;
 		this.compiler = compiler;
 		this.entryModule = entryModule;
 		this.token = token;
@@ -51,12 +59,14 @@ class AnalysisTransaction {
 				continue;
 			diagnosticSeen.set(name, true);
 			var state:ModuleState = candidate.modules.get(name);
-			state.diagnostics = [];
+			if (state.diagnostics.length > 0)
+				candidate.writableState(name, snapshot.modules).diagnostics = [];
 			for (dependency in state.dependencies)
 				diagnosticWork.push(dependency);
 		}
 		try {
-			var context = new CompilationContext(compiler, candidate, indexSemantics, requireEntry, lowers);
+			var context = new CompilationContext(compiler, candidate, indexSemantics, requireEntry, lowers,
+				tolerateUnresolved, indexedBodyModules);
 			for (root in roots)
 				if (context.rootModules.indexOf(root) < 0)
 					context.rootModules.push(root);
@@ -104,6 +114,8 @@ class AnalysisTransaction {
 				checkedBodies: [for (body in frontend.checkedBodies) body.typed]
 			};
 		} catch (error:haxe.Exception) {
+			if (error is compiler.core.CancellationError)
+				throw error;
 			var failedDiagnostics:Map<String, Array<Diagnostic>> = [];
 			for (name => state in candidate.modules)
 				failedDiagnostics.set(name, state.diagnostics.copy());

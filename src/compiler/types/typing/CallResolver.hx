@@ -2450,11 +2450,18 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				var prefixLength = dots(name), cut = lastDot;
 				while (receiver == null && prefixLength >= 1) {
 					var prefix = name.substring(0, cut);
-					var referenced = typeReference(prefix);
-					if (referenced != null) {
+					if (session.declarations.isPlaceholderAlias(prefix)) {
 						receiverName = prefix;
-						receiver = TypeValues.classReference(referenced, span);
+						receiver = new TypedExpression(TNullLiteral, TDynamic,
+							BodyTyper.referencePrefixSpan(prefix, span));
 						firstMember = prefixLength;
+					} else {
+						var referenced = typeReference(prefix);
+						if (referenced != null) {
+							receiverName = prefix;
+							receiver = TypeValues.classReference(referenced, span);
+							firstMember = prefixLength;
+						}
 					}
 					prefixLength--;
 					cut = name.lastIndexOf(".", cut - 1);
@@ -2869,16 +2876,21 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			baseType = session.classDecls.required(owner).base;
 		if (baseType == null)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, "super() requires a base-class constructor", span);
-		var baseInstance = session.declarations.resolve(baseType, span, session.currentContext.typeSubstitutions),
-			resolvedBase = switch baseInstance {
-				case TInstance(_, name, _): name;
-				default: DeclarationId.of("");
-			},
-				substitutions = session.representation.nominalSubstitutions(baseInstance),
-				constructorName = resolvedBase.name + ".new",
-				hasConstructor = session.signatures.exists(constructorName),
-				expected = PlatformAbi.constructorArguments(resolvedBase.name),
-				resolvedExpected:Array<CompilerType> = [];
+		var baseInstance = session.declarations.resolve(baseType, span, session.currentContext.typeSubstitutions);
+		if (session.declarations.isToleratedSupertype(baseType, baseInstance)) {
+			for (argument in arguments)
+				bodyTyper.typeExpression(argument, scope, TDynamic);
+			return new TypedExpression(TNullLiteral, TVoid, span);
+		}
+		var resolvedBase = switch baseInstance {
+			case TInstance(_, name, _): name;
+			default: DeclarationId.of("");
+		},
+			substitutions = session.representation.nominalSubstitutions(baseInstance),
+			constructorName = resolvedBase.name + ".new",
+			hasConstructor = session.signatures.exists(constructorName),
+			expected = PlatformAbi.constructorArguments(resolvedBase.name),
+			resolvedExpected:Array<CompilerType> = [];
 		if (expected != null)
 			resolvedExpected = expected;
 		if (!hasConstructor && arguments.length != resolvedExpected.length)
@@ -2908,11 +2920,22 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'super.$name() requires a base class', span);
 		if (scope.receiverType() == null)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'super.$name() requires an instance method', span);
-		var baseName = switch session.declarations.resolve(baseType, span, session.currentContext.typeSubstitutions) {
+		var baseInstance = session.declarations.resolve(baseType, span, session.currentContext.typeSubstitutions);
+		if (session.declarations.isToleratedSupertype(baseType, baseInstance)) {
+			for (argument in arguments)
+				bodyTyper.typeExpression(argument, scope, TDynamic);
+			return new TypedExpression(TNullLiteral, TDynamic, span);
+		}
+		var baseName = switch baseInstance {
 			case TInstance(_, value, _): value.name;
 			default: null;
 		};
 		var methodInfo = baseName == null ? null : findMethod(baseName, name);
+		if (methodInfo == null && hasToleratedSupertypeAncestor(baseInstance)) {
+			for (argument in arguments)
+				bodyTyper.typeExpression(argument, scope, TDynamic);
+			return new TypedExpression(TNullLiteral, TDynamic, span);
+		}
 		if (methodInfo == null || methodInfo.isStatic)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Base class has no instance method "$name"', span);
 		var methodKey = methodInfo.owner + "." + name,
@@ -2943,6 +2966,29 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				methodResult.physical, span);
 		return applyCallEffect(session.representation.memberResultBoundary(call, methodResult, methodOwnerType,
 			methodInfo.owner, method), methodKey, scope);
+	}
+
+	/** Whether walking up the superclass chain from `baseInstance` reaches a tolerated missing supertype. */
+	function hasToleratedSupertypeAncestor(baseInstance:CompilerType):Bool {
+		var current = baseInstance,
+			seen:Map<String, Bool> = [];
+		while (true) {
+			var currentName = switch current {
+				case TInstance(_, value, _): value.name;
+				default: null;
+			};
+			if (currentName == null || seen.exists(currentName) || !session.classDecls.exists(currentName))
+				return false;
+			seen.set(currentName, true);
+			var parent = session.classDecls.required(currentName);
+			if (parent.base == null)
+				return false;
+			var inherited = session.representation.nominalSubstitutions(current),
+				next = session.declarations.resolve(parent.base, parent.span, inherited);
+			if (session.declarations.isToleratedSupertype(parent.base, next))
+				return true;
+			current = next;
+		}
 	}
 
 	public function typeRuntimeDataCall(name:String, arguments:Array<AstExpression>, span:SourceSpan,
@@ -4236,9 +4282,15 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>, hasExplicitTypeArguments:Bool):TypedExpression {
 		var alias = session.declarations.aliases.get(typeName);
-		if (alias != null)
+		if (alias != null) {
+			if (compiler.types.DeclarationIndex.isPlaceholderAliasDecl(alias)) {
+				for (argument in arguments)
+					bodyTyper.typeExpression(argument, scope, TDynamic);
+				return new TypedExpression(TNullLiteral, TDynamic, span);
+			}
 			return typeAliasConstruction(alias, typeArguments, arguments, span, scope, expectedType,
 				hasExplicitTypeArguments);
+		}
 		MemberAccess.method(session, typeName, "new", span);
 		if (session.declarations.abstracts.exists(typeName))
 			return typeAbstractConstruction(typeName, typeArguments, arguments, span, scope, expectedType);

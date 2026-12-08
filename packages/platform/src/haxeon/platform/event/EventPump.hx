@@ -37,13 +37,22 @@ class EventPump {
 	/** The notifications showing, by request id. */
 	final notifications:Map<String, Notification> = [];
 	final sourceListeners:Map<Int, Array<SourceRoute>> = [];
+	final externalOwned:Bool;
 	var disposed:Bool = false;
 
-	@:allow(haxeon.platform.Runtime, haxeon.ui.host.EmbeddedUiHost)
-	private function new() {
+	@:allow(haxeon.platform.Runtime)
+	private function new(externalOwned:Bool = false) {
+		this.externalOwned = externalOwned;
 		requests = new Requests();
 		current = new NativeEvent(event);
 	}
+
+	/**
+	 * Creates an event pump for an externally initialized NativeKit runtime (one without a `Runtime` instance polling
+	 * its queue, such as an embedded mobile host). Call `shutdownExternal` when the embedder finishes with it.
+	 */
+	public static function forExternalRuntime():EventPump
+		return new EventPump(true);
 
 	/**
 	 * Polls and releases one native event, then routes its managed snapshot: a request's answer settles its future
@@ -126,10 +135,13 @@ class EventPump {
 		if (exchanges.get(exchange.key()) == exchange)
 			exchanges.remove(exchange.key());
 
-	/** Pumps native events and waits until input or the timeout expires. */
+	/** Pumps native events and waits until input or the timeout expires; `Math.POSITIVE_INFINITY` waits without a timeout. */
 	public function wait(timeoutSeconds:Float):Void {
 		ensureLive();
-		NativeKit.nk_wait_events_timeout_checked(timeoutSeconds);
+		if (timeoutSeconds == Math.POSITIVE_INFINITY)
+			NativeKit.nk_wait_events_checked();
+		else
+			NativeKit.nk_wait_events_timeout_checked(timeoutSeconds);
 	}
 
 	/** Adds an observer which receives decoded, fully managed events. */
@@ -173,8 +185,18 @@ class EventPump {
 	public function isDisposed():Bool
 		return disposed;
 
+	/** Shuts down an event pump created with `forExternalRuntime()`. Repeated calls are safe. */
+	public function shutdownExternal():Void {
+		if (!externalOwned)
+			throw BindingError.invalidState("EventPump.shutdownExternal",
+				"Only an event pump created with EventPump.forExternalRuntime can be shut down externally");
+		if (disposed)
+			return;
+		runtimeShutdown();
+	}
+
 	/** Stops the pump after its owning runtime shuts down. */
-	@:allow(haxeon.platform.Runtime, haxeon.ui.host.EmbeddedUiHost)
+	@:allow(haxeon.platform.Runtime)
 	private function runtimeShutdown():Void {
 		disposed = true;
 		listeners = [];

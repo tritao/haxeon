@@ -29,14 +29,23 @@ class NominalInheritance {
 			case TInstance(Class, name, _) if (declarations.classes.exists(name.name)):
 				var decl = declarations.classes.get(name.name);
 				var base = decl.base;
-				if (base != null)
-					result.push(declarations.resolve(base, decl.span, substitutions));
-				for (implemented in decl.interfaces)
-					result.push(declarations.resolve(implemented, decl.span, substitutions));
+				if (base != null) {
+					var resolved = declarations.resolve(base, decl.span, substitutions);
+					if (!resolved.match(TDynamic))
+						result.push(resolved);
+				}
+				for (implemented in decl.interfaces) {
+					var resolved = declarations.resolve(implemented, decl.span, substitutions);
+					if (!resolved.match(TDynamic))
+						result.push(resolved);
+				}
 			case TInstance(Interface, name, _) if (declarations.interfaces.exists(name.name)):
 				var decl = declarations.interfaces.get(name.name);
-				for (base in decl.bases)
-					result.push(declarations.resolve(base, decl.span, substitutions));
+				for (base in decl.bases) {
+					var resolved = declarations.resolve(base, decl.span, substitutions);
+					if (!resolved.match(TDynamic))
+						result.push(resolved);
+				}
 			default:
 		}
 		return result;

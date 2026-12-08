@@ -106,13 +106,13 @@ class CompilerClient {
 					prebuiltWorker = prebuilt == null && compilerSource != null && !FileSystem.exists(workerArtifact)
 						? build.CompilerSources.prebuiltWorker(home, compilerSource,
 						session == null ? null : session.digests) : null;
-				// Only one build starts this worker (`key`); builds of other workers wait for it only while it is published and
-				// launched (`lockSessions`), not while it boots.
-				releaseStart = lockSessions(directory, key);
+				// Serialize starts of this worker across a fixed pool of 64 lock files (`start-00.lock`..`start-3f.lock`);
+				// builds of other workers do not wait for this worker to compile or boot.
+				releaseStart = lockStart(directory, key);
 				// The live worker a watch already compiles with refuses to retire (CompilerServer), so reaching it needs only its
-				// own start lock: the machine-wide lock is held by any build that publishes and launches a worker, which compiling
-				// a new worker's bytecode makes tens of seconds (a live edit here waited 45 s for another project's).
-				var reached = session != null && session.liveCompiled && session.workerPings.exists(statePath)
+				// own start lock (disabled on retry so a worker that exited goes through normal startup).
+				var reached = !retried && session != null && session.liveCompiled
+					&& session.workerPings.exists(statePath)
 					? connect(statePath) : null;
 				if (reached == null) {
 					release = lockSessions(directory);
@@ -126,14 +126,32 @@ class CompilerClient {
 					if (prebuilt != null)
 						program = prebuilt.command.concat(["serve"]);
 					else {
-						ensureArtifact(compilerSource, workerArtifact, home, build.CompilerSources.WORKER_MAIN,
-							session == null ? null : session.digests, true, prebuiltWorker);
+						// Release the machine-wide session lock before building the worker's bytecode, which can take tens of
+						// seconds; a pooled build lock (`build-00.lock`..`build-3f.lock`) serializes concurrent builds of this
+						// version without stalling unrelated builds.
+						if (release != null) {
+							release();
+							release = null;
+						}
+						var releaseBuild = lockBuild(directory, version + "-worker");
+						try {
+							ensureArtifact(compilerSource, workerArtifact, home, build.CompilerSources.WORKER_MAIN,
+								session == null ? null : session.digests, true, prebuiltWorker);
+						} catch (error:Dynamic) {
+							releaseBuild();
+							throw error;
+						}
+						releaseBuild();
 						program = [build.HashLinkPath.executable(home)];
 						if (profilePort != null) {
 							program.push("--diagnostics");
 							program.push(profilePort);
 						}
 						program.push(workerArtifact);
+					}
+					if (release != null) {
+						release();
+						release = null;
 					}
 					if (Sys.systemName() == "Windows") {
 						if (startWindowsWorker(home, program.concat([statePath]), logPath) != 0)
@@ -164,9 +182,6 @@ class CompilerClient {
 						if (status != 0)
 							throw new InternalError("Could not start compiler worker");
 					}
-					if (release != null)
-						release();
-					release = null;
 					var deadline = Sys.time() + 30;
 					while (connection == null && Sys.time() < deadline) {
 						Sys.sleep(0.05);
@@ -174,7 +189,6 @@ class CompilerClient {
 					}
 					if (connection == null)
 						throw new InternalError("Compiler worker did not become ready; see " + logPath);
-					release = lockSessions(directory);
 				}
 				releaseStart();
 				releaseStart = null;
@@ -196,7 +210,6 @@ class CompilerClient {
 						case Diagnostics(text):
 							build.BuildOutput.error(text);
 						case Status(code):
-							tools.WatchEvents.mark("client-status");
 							socket.close();
 							connection = null;
 							if (release != null)
@@ -208,12 +221,12 @@ class CompilerClient {
 							// (a later build's replaces it), which keeps the pass short (`retireWhenIdle`); a build
 							// without a session retires before it returns.
 							var retiredVersion = version, retiredKey = key;
-							if (session != null)
-								session.whenIdle("retire-compiler-workers",
-									() -> retireWhenIdle(directory, retiredVersion, retiredKey));
-							else
+							if (session != null) {
+								var activeSession = session;
+								activeSession.whenIdle("retire-compiler-workers",
+									() -> retireWhenIdle(activeSession, directory, retiredVersion, retiredKey));
+							} else
 								retireOthers(directory, version, key);
-							tools.WatchEvents.mark("client-retired");
 							return code;
 					}
 				}
@@ -322,25 +335,58 @@ class CompilerClient {
 		return false;
 	#end
 
-	/**
-	 * One OS lock serializes startup and cleanup; with `key`, the lock of that one worker's start instead. Keep its file so
-	 * callers always lock the same inode.
-	 */
-	static function lockSessions(directory:String, ?key:String, waitSeconds:Float = 120):Void->Void {
+	static function hexDigit(code:Int):Int
+		return code >= "0".code && code <= "9".code ? code - "0".code : code - "a".code + 10;
+
+	static function pooledLockName(prefix:String, key:String):String {
+		var digest = TextDigest.sha256(key),
+			slot = ((hexDigit(StringTools.fastCodeAt(digest, 0)) << 4)
+				| hexDigit(StringTools.fastCodeAt(digest, 1))) & 0x3f;
+		return prefix + "-" + StringTools.hex(slot, 2).toLowerCase() + ".lock";
+	}
+
+	/** Maps a worker key onto a fixed pool of 64 start locks (`start-00.lock`..`start-3f.lock`) across all platforms. */
+	static function startLockName(key:String):String
+		return pooledLockName("start", key);
+
+	/** Maps a build version or digest onto a fixed pool of 64 build locks (`build-00.lock`..`build-3f.lock`) across all platforms. */
+	static function buildLockName(key:String):String
+		return pooledLockName("build", key);
+
+	/** One OS lock serializes session cleanup and worker reuse across processes. */
+	static function lockSessions(directory:String, waitSeconds:Float = 120):Void->Void
+		return lockFile(directory, "sessions.lock", waitSeconds);
+
+	/** Serializes starting a worker for `key` using the fixed 64-slot start lock pool. */
+	static function lockStart(directory:String, key:String, waitSeconds:Float = 120):Void->Void
+		return lockFile(directory, startLockName(key), waitSeconds);
+
+	/** Serializes compiling a worker or one-shot artifact for `key` using the fixed 64-slot build lock pool. */
+	static function lockBuild(directory:String, key:String, waitSeconds:Float = 120):Void->Void
+		return lockFile(directory, buildLockName(key), waitSeconds);
+
+	/** Acquires an OS file lock at `directory`/`fileName`. Keep lock files so callers always lock the same inode. */
+	static function lockFile(directory:String, fileName:String, waitSeconds:Float = 120):Void->Void {
 		#if hl
-		var path = Path.join([directory, key == null ? "sessions.lock" : key + ".lock"]),
+		var path = Path.join([directory, fileName]),
 			deadline = Sys.time() + waitSeconds,
 			failingSince = -1.0;
 		while (true) {
-			// Opening fails for a moment while `removeStaleFiles` deletes this lock file (Windows): retried for up to a second.
 			var lock = try {
 				var opened = acquireSessionLock(path);
 				failingSince = -1.0;
 				opened;
 			} catch (error:Dynamic) {
+				// Only retry transient Windows sharing conflicts (e.g. antivirus briefly holding the file), never past
+				// `deadline`; security, permission, and POSIX errors fail immediately.
+				var now = Sys.time(),
+					transientWindowsShare = Sys.systemName() == "Windows"
+						&& Std.string(error).indexOf("Could not open file lock: 32") >= 0;
+				if (!transientWindowsShare)
+					throw error;
 				if (failingSince < 0)
-					failingSince = Sys.time();
-				if (Sys.time() - failingSince >= 1)
+					failingSince = now;
+				if (now >= deadline || now - failingSince >= 1.0)
 					throw error;
 				null;
 			};
@@ -356,17 +402,44 @@ class CompilerClient {
 	}
 
 	/**
+	 * Refreshes the modification time of a reused bytecode artifact so `removeStaleFiles` (24 h cutoff) will not drop it
+	 * while in use. Returns false when the file vanished concurrently and must be built again.
+	 */
+	static function refreshArtifactTime(artifact:String):Bool {
+		try {
+			if (Sys.systemName() != "Windows") {
+				if (!FileSystem.exists(artifact))
+					return false;
+				Sys.command("touch", ["-c", artifact]);
+				return FileSystem.exists(artifact);
+			}
+			var stat = FileSystem.stat(artifact),
+				refreshCutoff = (Sys.time() - 12 * 60 * 60) * 1000;
+			if (stat.mtime.getTime() >= refreshCutoff)
+				return true;
+			// Replace atomically via a fresh copy so the new file gets a current mtime without modifying bytes in place.
+			var temporary = artifact + ".tmp." + Std.string(Std.random(0x3fffffff));
+			try {
+				File.copy(artifact, temporary);
+				publishFile(temporary, artifact);
+			} catch (_:Dynamic) {
+				removeTree(temporary);
+			}
+			return FileSystem.exists(artifact);
+		} catch (_:Dynamic) {
+			return FileSystem.exists(artifact);
+		}
+	}
+
+	/**
 	 * Publish complete bytecode while holding a lock that serializes builds of `artifact`. The worker the native build compiled
 	 * beside the VM is copied when it is current (`build.CompilerSources.prebuiltWorker`), so a first build does not compile it
 	 * again. A caller that checked that already passes `prebuiltChecked` and what it found.
 	 */
 	static function ensureArtifact(compilerSource:Null<String>, artifact:String, home:String, mainClass:String,
 			?digests:ContentDigestCache, prebuiltChecked:Bool = false, ?prebuiltWorker:String):Void {
-		if (FileSystem.exists(artifact)) {
-			if (Sys.systemName() != "Windows")
-				Sys.command("touch", ["-c", artifact]);
+		if (FileSystem.exists(artifact) && refreshArtifactTime(artifact))
 			return;
-		}
 		var sources = buildableSources(compilerSource, home),
 			// A directory: the self-hosted compiler writes files beside its output, of which only the bytecode is kept.
 			temporary = artifact + ".tmp." + Std.string(Std.random(0x3fffffff)),
@@ -400,7 +473,7 @@ class CompilerClient {
 				throw new InternalError("Could not compile " + mainClass);
 			publishFile(built, artifact);
 			removeTree(temporary);
-		} catch (error:haxe.Exception) {
+		} catch (error:Dynamic) {
 			removeTree(temporary);
 			throw error;
 		}
@@ -527,22 +600,22 @@ class CompilerClient {
 				directory,
 				ActionFingerprint.compute(identity, buildRoot, Sys.systemName(), []) + ".hl"
 			]);
-			// Built under a lock of its own, not the one every worker start takes: a first build compiles the compiler here
-			// for many seconds, and other builds starting their workers meanwhile must not wait for it.
-			var releaseBuild = lockSessions(directory,
+			// Built under a pooled build lock (`build-00.lock`..`build-3f.lock`), not the one every worker start takes: a first
+			// build compiles the compiler here for many seconds, and other builds starting their workers meanwhile must not wait
+			// for it.
+			var releaseBuild = lockBuild(directory,
 				Path.withoutExtension(Path.withoutDirectory(artifact)) + "-one-shot");
 			try {
 				ensureArtifact(compilerSource, artifact, home, "compiler.tools.HaxeonCompiler");
-			} catch (error:haxe.Exception) {
+			} catch (error:Dynamic) {
 				releaseBuild();
 				throw error;
 			}
 			releaseBuild();
 			var release = lockSessions(directory);
 			try {
-				// Windows does not refresh the mtime of a reused artifact, so a day-old one must be kept by name.
 				removeStaleFiles(directory, Path.withoutDirectory(artifact));
-			} catch (error:haxe.Exception) {
+			} catch (error:Dynamic) {
 				release();
 				throw error;
 			}
@@ -582,44 +655,54 @@ class CompilerClient {
 			values.push(launchArguments[index]);
 			launch.push('"%HAXEON_WORKER_$index%"');
 		}
-		var script = Path.join([Path.directory(logPath), "start-worker-" + launchArguments.length + ".cmd"]),
+		// Each invocation writes its own batch file and removes it once `cmd` finishes spawning the worker, avoiding
+		// concurrent overwrites of a shared launcher script.
+		var nonce = StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase() + "-"
+			+ StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase(),
+			script = Path.join([Path.directory(logPath), "start-worker-" + nonce + ".cmd"]),
 			content = '@start "" /b ${launch.join(" ")} > "%HAXEON_WORKER_LOG%" 2>&1 < nul\r\n';
-		if (!FileSystem.exists(script) || File.getContent(script) != content)
-			File.saveContent(script, content);
+		File.saveContent(script, content);
 		var shell = ProcessRunner.environmentValue("ComSpec");
 		if (shell == null || shell.length == 0)
 			shell = "cmd.exe";
 		#if hl
-		#if haxeon
-		var command = new std.process.Command(shell).args(["/d", "/c", script]).directory(home)
-			.stdin(Discard).stdout(Discard).stderr(Discard).detached();
-		for (index in 0...keys.length)
-			command.env(keys[index], values[index]);
-		var starter = switch command.spawn() {
-			case Ok(child): child;
-			case Err(error): throw new InternalError("Could not start the compiler worker: " + error.describe());
-		},
-			poll = () -> switch starter.exitStatus() {
-			case null: -1;
-			case Exited(code): code;
-			case Signaled(signal): 128 + signal;
-		},
-			close = () -> starter.close();
-		#else
-		var starter = spawnStarter(shell, nativeStrings(["/d", "/c", script]), home, nativeStrings(keys),
-			nativeStrings(values), 0x2A, 1),
-			poll = () -> pollStarter(starter),
-			close = () -> closeStarter(starter);
-		#end
-		// `start /b` returns as soon as the worker exists.
-		var deadline = Sys.time() + 30, status = poll();
-		while (status == -1 && Sys.time() < deadline) {
-			Sys.sleep(0.01);
-			status = poll();
+		try {
+			#if haxeon
+			var command = new std.process.Command(shell).args(["/d", "/c", script]).directory(home)
+				.stdin(Discard).stdout(Discard).stderr(Discard).detached();
+			for (index in 0...keys.length)
+				command.env(keys[index], values[index]);
+			var starter = switch command.spawn() {
+				case Ok(child): child;
+				case Err(error): throw new InternalError("Could not start the compiler worker: " + error.describe());
+			},
+				poll = () -> switch starter.exitStatus() {
+				case null: -1;
+				case Exited(code): code;
+				case Signaled(signal): 128 + signal;
+			},
+				close = () -> starter.close();
+			#else
+			var starter = spawnStarter(shell, nativeStrings(["/d", "/c", script]), home, nativeStrings(keys),
+				nativeStrings(values), 0x2A, 1),
+				poll = () -> pollStarter(starter),
+				close = () -> closeStarter(starter);
+			#end
+			// `start /b` returns as soon as the worker exists.
+			var deadline = Sys.time() + 30, status = poll();
+			while (status == -1 && Sys.time() < deadline) {
+				Sys.sleep(0.01);
+				status = poll();
+			}
+			close();
+			removeTree(script);
+			return status;
+		} catch (error:Dynamic) {
+			removeTree(script);
+			throw error;
 		}
-		close();
-		return status;
 		#else
+		removeTree(script);
 		// Interpreted (`eval`), `run` compiles one-shot on Windows, so nothing starts a worker here.
 		throw new InternalError("Only a HashLink build of the CLI starts a compiler worker on Windows");
 		#end
@@ -716,18 +799,20 @@ class CompilerClient {
 	 * the watch's thread, which notices no save meanwhile (a pass on a thread of its own stalled the watch for its whole
 	 * length, run t2-b3-c, so it is short instead): it waits at most `IDLE_LOCK_SECONDS` for the session lock, which the
 	 * next build also waits for to reach its worker, `IDLE_ANSWER_SECONDS` for each worker's answer, so a busy worker is
-	 * skipped, and stops after `IDLE_RETIRE_SECONDS`. Workers change rarely within a watch; what a pass skips, a later
-	 * pass retires.
+	 * skipped, and stops after `IDLE_RETIRE_SECONDS`. If throttled early or unable to acquire the lock, the task re-queues
+	 * itself for a later idle tick rather than being dropped.
 	 */
-	static function retireWhenIdle(directory:String, version:String, key:String):Void {
+	static function retireWhenIdle(session:build.BuildSession, directory:String, version:String, key:String):Void {
 		var now = Sys.time();
-		if (now < lastIdleRetire + IDLE_RETIRE_INTERVAL)
+		if (now < session.lastIdleRetire + IDLE_RETIRE_INTERVAL) {
+			session.whenIdle("retire-compiler-workers", () -> retireWhenIdle(session, directory, version, key));
 			return;
-		lastIdleRetire = now;
-		retireOthers(directory, version, key, IDLE_LOCK_SECONDS, IDLE_RETIRE_SECONDS, IDLE_ANSWER_SECONDS);
+		}
+		if (retireOthers(directory, version, key, IDLE_LOCK_SECONDS, IDLE_RETIRE_SECONDS, IDLE_ANSWER_SECONDS))
+			session.lastIdleRetire = Sys.time();
+		else
+			session.whenIdle("retire-compiler-workers", () -> retireWhenIdle(session, directory, version, key));
 	}
-
-	static var lastIdleRetire = Math.NEGATIVE_INFINITY;
 
 	static inline final IDLE_RETIRE_SECONDS = 0.3;
 	static inline final IDLE_ANSWER_SECONDS = 0.1;
@@ -736,25 +821,20 @@ class CompilerClient {
 	static inline final IDLE_RETIRE_INTERVAL = 30.0;
 
 	/**
-	 * `retireWorkers` under the session lock, waiting up to `lockSeconds` for it; never fails the build. A watch's idle pass
-	 * waits only briefly: another process may hold the lock for as long as a worker takes to start; a pass that could not
-	 * lock is left to a later one. Prints how long it took under
-	 * HAXEON_WATCH_TIMINGS=1.
+	 * `retireWorkers` under the session lock, waiting up to `lockSeconds` for it; never fails the build. Returns whether the
+	 * lock was acquired and the retirement pass ran.
 	 */
 	static function retireOthers(directory:String, version:String, key:String, lockSeconds:Float = 120,
-			retireSeconds:Float = RETIRE_SECONDS, answerSeconds:Float = 1):Void {
-		var release:Null<Void->Void> = null;
+			retireSeconds:Float = RETIRE_SECONDS, answerSeconds:Float = 1):Bool {
+		var release:Null<Void->Void> = null, ran = false;
 		try {
-			var asked = Sys.time();
-			release = lockSessions(directory, null, lockSeconds);
-			var locked = Sys.time();
+			release = lockSessions(directory, lockSeconds);
 			retireWorkers(directory, version, key, retireSeconds, answerSeconds);
-			if (Sys.getEnv("HAXEON_WATCH_TIMINGS") == "1")
-				Sys.stderr()
-					.writeString('haxeon: retiring workers: lock ${Math.round((locked - asked) * 1000)} ms, retire ${Math.round((Sys.time() - locked) * 1000)} ms\n');
+			ran = true;
 		} catch (_:Dynamic) {}
 		if (release != null)
 			release();
+		return ran;
 	}
 
 	/**
@@ -881,7 +961,8 @@ class CompilerClient {
 			stateName = stateFileName(),
 			programName = ~/^[0-9a-f]{64}\.hl$/,
 			logName = ~/^[0-9a-f]{64}-[0-9a-f]{16}\.log$/,
-			temporaryName = ~/^[0-9a-f]{64}(\.hl\.tmp\.[0-9]+|-[0-9a-f]{16}\.json\.([0-9a-f]{64}\.tmp|touch\.[0-9]+))$/,
+			temporaryName =
+				~/^([0-9a-f]{64}(\.hl\.tmp\.[0-9]+|-[0-9a-f]{16}\.json\.([0-9a-f]{64}\.tmp|touch\.[0-9]+))|start-worker-[0-9a-f-]+\.cmd)$/,
 			liveVersions:Map<String, Bool> = [],
 			cutoff = (Sys.time() - 24 * 60 * 60) * 1000;
 		for (entry in entries) {
@@ -907,24 +988,6 @@ class CompilerClient {
 					removeTree(path);
 			} catch (_:Dynamic) {}
 		}
-		// The start locks of workers (`<key>.lock`) and of one-shot compilers (`<digest>-one-shot.lock`), one per key, kept
-		// so callers lock the same file. Only on Windows: a lock file cannot be deleted there while any process has it
-		// open, so a deleted one was held by nobody and the next caller simply creates it again. On POSIX an unlinked
-		// file can still be locked by a process that opened it before, so they stay.
-		if (Sys.systemName() == "Windows") {
-			var startLockName = ~/^[0-9a-f]{64}-([0-9a-f]{16}|one-shot)\.lock$/;
-			for (entry in entries) {
-				if (!startLockName.match(entry))
-					continue;
-				var path = Path.join([directory, entry]);
-				try {
-					if (FileSystem.stat(path).mtime.getTime() < cutoff
-						&& (startLockName.matched(1) == "one-shot"
-						|| !FileSystem.exists(Path.withExtension(path, "json"))))
-						FileSystem.deleteFile(path);
-				} catch (_:Dynamic) {}
-			}
-		}
 	}
 
 	static function workerListening(statePath:String):Bool {
@@ -941,25 +1004,24 @@ class CompilerClient {
 	/** How long one build spends asking other workers to retire (`retireWorkers`). */
 	static inline final RETIRE_SECONDS = 2.0;
 
-	/** Asks the worker to retire: true when it did, or did not answer within `answerSeconds` (busy; it retires when done). */
+	/**
+	 * Asks the worker to retire: true only when it confirmed retirement (`Status(0)`). Live workers refuse (`Status(1)`),
+	 * and a worker busy compiling (batch or live) queues the request until its compile finishes and times out here rather
+	 * than being assumed to retire.
+	 */
 	static function requestRetirement(statePath:String, answerSeconds:Float = 1):Bool {
 		var connection = connect(statePath, true);
 		if (connection == null)
 			return false;
-		var retired = false, sent = false, asked = Sys.time();
+		var retired = false;
 		try {
 			CompilerServerProtocol.writeRequest(connection.socket.output, connection.token, Retire);
-			sent = true;
 			connection.socket.setTimeout(answerSeconds);
 			retired = switch CompilerServerProtocol.readResponse(connection.socket.input) {
 				case Status(0): true;
 				case _: false;
 			};
-		} catch (_:Dynamic) {
-			// No answer in time: the worker is busy, and it reads the request once its build is done and retires then (a live
-			// worker would have refused at once). Counted as retiring, so the pass does not also retire the next worker.
-			retired = sent && Sys.time() - asked >= answerSeconds * 0.9;
-		}
+		} catch (_:Dynamic) {}
 		connection.socket.close();
 		return retired;
 	}

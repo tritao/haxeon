@@ -407,15 +407,23 @@ class TextEditorLayout implements Disposable {
 	/** A paragraph's visual rows relative to its own start and top, followed by the row of a caret after its end. */
 	static function measureRows(record:TextEditorParagraphRecord):Array<TextEditorParagraphRow> {
 		var rows:Array<TextEditorParagraphRow> = [];
-		var records = record.layout.lineRectBuffer(0, record.end - record.start, -1.0e30, 1.0e30);
+		var length = record.end - record.start;
+		var records = record.layout.lineRectBuffer(0, length, -1.0e30, 1.0e30);
 		for (index in 0...(records.length / TextLayout.lineRectRecordBytes).toInt()) {
 			var rect = TextLayout.lineRectAt(records, index * TextLayout.lineRectRecordBytes);
 			var hit = record.layout.hitTest(rect.x + rect.width / 2, rect.y + rect.height / 2);
 			var range = record.layout.lineRangeAt(hit.offset);
 			rows.push(new TextEditorParagraphRow(range.start, range.end, rect.y, rect.y + rect.height));
 		}
-		var last = record.layout.caretAt(record.end - record.start, 0);
-		var length = record.end - record.start;
+		// Match visualRows()'s contiguity invariant: lineRangeAt stops before a trailing line break at the end of a
+		// layout's text, so normalize each row's end up to the next row's start (or `length` for the final row).
+		for (index in 0...rows.length) {
+			var nextStart = index + 1 < rows.length ? rows[index + 1].start : length;
+			if (rows[index].end < nextStart)
+				rows[index] = new TextEditorParagraphRow(rows[index].start, nextStart, rows[index].top,
+					rows[index].bottom);
+		}
+		var last = record.layout.caretAt(length, 0);
 		rows.push(new TextEditorParagraphRow(length, length, last.y + last.ascender.min(last.descender),
 			last.y + last.ascender.max(last.descender)));
 		return rows;
@@ -629,7 +637,8 @@ class TextEditorLayout implements Disposable {
 				continue;
 			if (record.y >= maxY)
 				break;
-			var values = provider(record.start, record.end);
+			var recordLimit = index + 1 < paragraphs.length ? paragraphs[index + 1].start : record.end;
+			var values = provider(record.start, recordLimit);
 			if (values == null)
 				throw "Text decoration provider returned null";
 			for (value in values) {
@@ -642,7 +651,7 @@ class TextEditorLayout implements Disposable {
 					if (value.start < record.start || value.start > record.end
 						|| (value.start == record.end && record.end < offsets.codepointCount))
 						continue;
-				} else if (value.end <= record.start || value.start >= record.end)
+				} else if (value.end <= record.start || value.start >= recordLimit)
 					continue;
 				var rects = value.rectangles(this, minY.max(record.y),
 					maxY.min(record.y + record.height));
@@ -655,14 +664,16 @@ class TextEditorLayout implements Disposable {
 		Where an underline from `start` to `end` (document code points) goes: one rectangle per visual row between
 		`minY` and `maxY`, from the carets at the ends of the row's part, as `selectionRangeRects` would merge its
 		grapheme rectangles. Two caret queries per row instead of two per grapheme: an edit drops the grapheme geometry
-		of its whole paragraph group, and every underline in the group then asked the layout again for each grapheme
-		(Exosuit typing with diagnostics in view: about half the keystroke frame's paint). Null where rows can be
-		ambiguous or not left to right (wrapping, right-to-left text) or a group is not shaped: use `selectionRangeRects`.
+		of its whole paragraph group, so underlines avoid re-querying every grapheme. Null where rows can be ambiguous
+		or not left to right (wrapping, right-to-left text) or a group is not shaped: callers fall back to
+		`selectionRangeRects`.
 	**/
-	public function underlineRects(start:Int, end:Int, minY:Float, maxY:Float):Null<Array<Rect>> {
+	@:allow(haxeon.ui.widgets.text.TextDecoration)
+	internal function underlineRects(start:Int, end:Int, minY:Float, maxY:Float):Null<Array<Rect>> {
 		ensureLive();
-		if (paragraphStyle.wrap != haxeon.ui.TextStyle.TextWrap.None || !minY.isFinite() || !maxY.isFinite()
-			|| maxY < minY)
+		if (paragraphStyle.wrap != haxeon.ui.TextStyle.TextWrap.None
+			|| paragraphStyle.direction == haxeon.ui.TextStyle.TextDirection.Rtl
+			|| !minY.isFinite() || !maxY.isFinite() || maxY < minY)
 			return null;
 		var first = clamp(start, 0, offsets.codepointCount), last = clamp(end, 0, offsets.codepointCount);
 		var result:Array<Rect> = [];
@@ -681,29 +692,82 @@ class TextEditorLayout implements Disposable {
 			var record = paragraphs[index];
 			if (record.y >= maxY || record.start >= last)
 				break;
-			if (record.end <= first)
+			var recordLimit = index + 1 < paragraphs.length ? paragraphs[index + 1].start : record.end;
+			if (recordLimit <= first)
 				continue;
 			if (!record.laidOut || record.hasRightToLeftText())
 				return null;
 			var rows = record.rows == null ? (record.rows = measureRows(record)) : record.rows;
+			var localLength = record.end - record.start;
+			var localLimit = recordLimit - record.start;
 			var localFirst = first - record.start, localLast = last - record.start;
-			for (row in rows) {
+			var trailingRowIndex = -1;
+			var endsWithCr = false;
+			if (localLimit > localLength && rows.length > 0) {
+				var sentinel = rows[rows.length - 1];
+				endsWithCr = record.endsWithCr;
+				var attachToPrevious = rows.length >= 2 && (sentinel.top < rows[rows.length - 2].bottom - 0.01
+					|| (endsWithCr && sentinel.start == localLength && sentinel.end == localLength));
+				trailingRowIndex = attachToPrevious ? rows.length - 2 : rows.length - 1;
+			}
+			for (rowIndex in 0...rows.length) {
+				var row = rows[rowIndex];
+				var rowEnd = rowIndex == trailingRowIndex ? localLimit : row.end;
 				var a = localFirst > row.start ? localFirst : row.start;
-				var b = localLast < row.end ? localLast : row.end;
+				var b = localLast < rowEnd ? localLast : rowEnd;
 				if (b <= a || record.y + row.bottom <= minY || record.y + row.top >= maxY)
 					continue;
-				var startCaret = record.layout.caretAt(a, 0);
-				var endCaret = record.layout.caretAt(b, 0);
-				// A row ends after its line break, where the caret is at the start of the next row: end the part at the
-				// break's leading edge instead.
-				if (b == row.end && (endCaret.y - startCaret.y).abs() > 0.5) {
-					var before = record.layout.previousGrapheme(b);
-					if (before <= a)
-						continue;
-					endCaret = record.layout.caretAt(before, 0);
+				var startCaret = record.layout.caretAt(a >= localLength && endsWithCr
+					? record.layout.previousGrapheme(localLength) : a, 0);
+				if (startCaret.direction == haxeon.ui.TextStyle.TextDirection.Rtl)
+					return null;
+				var endCaret:TextCaret;
+				var lineBreakOnly = false;
+				if (b > localLength) {
+					// The chunk-boundary line break sits between `record.end` and the next chunk's start.
+					if (a >= localLength) {
+						lineBreakOnly = true;
+						endCaret = startCaret;
+					} else {
+						endCaret = record.layout.caretAt(localLength, 0);
+						if ((endCaret.y - startCaret.y).abs() > 0.5) {
+							var before = record.layout.previousGrapheme(localLength);
+							if (before <= a)
+								lineBreakOnly = true;
+							else
+								endCaret = record.layout.caretAt(before, 0);
+						} else if ((endCaret.x - startCaret.x).abs() <= 0.01) {
+							// e.g. a zero-width CR immediately before the chunk-boundary LF.
+							lineBreakOnly = true;
+						}
+					}
+				} else {
+					endCaret = record.layout.caretAt(b, 0);
+					// A row ends after its line break, where the caret is at the start of the next row: end the part at the
+					// break's leading edge instead.
+					if ((b == rowEnd || b == row.end) && (endCaret.y - startCaret.y).abs() > 0.5) {
+						var before = record.layout.previousGrapheme(b);
+						if (before <= a)
+							lineBreakOnly = true;
+						else
+							endCaret = record.layout.caretAt(before, 0);
+					}
 				}
-				if (startCaret.direction == haxeon.ui.TextStyle.TextDirection.Rtl
-					|| endCaret.direction == haxeon.ui.TextStyle.TextDirection.Rtl)
+				if (lineBreakOnly) {
+					// A decoration covering only the row's line break has no text before it: emit a compact marker
+					// at the break's leading edge (matching native selection line-break markers) so EOL diagnostics show.
+					var startTopX = startCaret.x + startCaret.ascender * startCaret.slope;
+					var startBottomX = startCaret.x + startCaret.descender * startCaret.slope;
+					var left = startTopX.min(startBottomX);
+					var right = startTopX.max(startBottomX) + (textStyle.fontSize * 0.25).max(1.0);
+					var top = startCaret.y + startCaret.ascender;
+					var bottom = startCaret.y + startCaret.descender;
+					if (left.isFinite() && top.isFinite() && right.isFinite() && bottom.isFinite() && right > left
+						&& bottom > top)
+						result.push(new Rect(left, top + record.y, right - left, bottom - top));
+					continue;
+				}
+				if (endCaret.direction == haxeon.ui.TextStyle.TextDirection.Rtl)
 					return null;
 				var startTopX = startCaret.x + startCaret.ascender * startCaret.slope;
 				var startBottomX = startCaret.x + startCaret.descender * startCaret.slope;
@@ -1311,15 +1375,19 @@ internal class TextEditorParagraphRecord implements Disposable {
 		return value;
 	}
 
+	public var endsWithCr:Bool;
+
 	/** Replaces the text, reshaping now only if the group is already shaped. */
 	public function setText(next:String, width:Float, textStyle:TextStyle, paragraphStyle:ParagraphStyle):Void {
 		text = next;
+		endsWithCr = StringTools.endsWith(next, "\r");
 		if (value != null) value.update(next, width, textStyle, paragraphStyle);
 	}
 
 	/** Replaces `start...end` of the text with `replacement`, reshaping only that if the group is shaped. */
 	public function editText(start:Int, end:Int, replacement:String, next:String):Void {
 		text = next;
+		endsWithCr = StringTools.endsWith(next, "\r");
 		if (value != null) value.edit(start, end, replacement, next);
 	}
 
@@ -1331,6 +1399,7 @@ internal class TextEditorParagraphRecord implements Disposable {
 	public function new(text:String, owner:TextEditorLayout) {
 		this.text = text;
 		this.owner = owner;
+		endsWithCr = StringTools.endsWith(text, "\r");
 		start = 0;
 		end = 0;
 		y = 0.0;

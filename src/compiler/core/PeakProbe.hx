@@ -22,10 +22,11 @@ class PeakProbe {
 		return state == 1;
 	}
 
-	public static function mark(name:String):Void {
+	public static function mark(name:String, ?detail:String):Void {
 		if (!on())
 			return;
-		Sys.stderr().writeString("mark " + name + " " + Std.string(Sys.time()) + "\n");
+		Sys.stderr().writeString("mark " + name + " " + Std.string(Sys.time())
+			+ (detail == null ? "" : " " + detail) + "\n");
 		var at = censusAt;
 		if (at != null && (at == "all" || at.split(",").indexOf(name) >= 0))
 			census(name);

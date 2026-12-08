@@ -32,7 +32,8 @@ class ConsoleProgram {
 	 * the shared libraries that the actions of `executable`'s native dependencies produced beside it.
 	 */
 	public static function lower(executable:Artifact, module:String, buildDirectory:String, context:LoweringContext,
-			lowered:Array<ExecutionAction>, artifactActions:Map<String, Array<ActionId>>):Array<ExecutionAction> {
+			lowered:Array<ExecutionAction>, artifactActions:Map<String, Array<ActionId>>,
+			?pruneId:ActionId):Array<ExecutionAction> {
 		var project = context.project;
 		if (project == null)
 			throw new InternalError("A console program's release build needs its project");
@@ -103,8 +104,9 @@ class ConsoleProgram {
 				Process("cmake", ["--build", tree], context.environment.projectRoot, new Map()),
 				true, true, generator.length > 0, null, false),
 			// One publish for every library, so its record of what it copied covers them all: a library no longer needed is
-			// removed again.
-			ship = new ExecutionAction(shipId, libraryActions, libraries.concat([Path.join([
+			// removed again. Wait for `native-prune` when present so stale libraries are gone before shipping.
+			shipDependencies = pruneId == null ? libraryActions : libraryActions.concat([pruneId]),
+			ship = new ExecutionAction(shipId, shipDependencies, libraries.concat([Path.join([
 				cmake,
 				"haxeon-publish.cmake"
 			])]),

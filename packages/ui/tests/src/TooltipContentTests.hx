@@ -5,12 +5,15 @@ import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.ResolvedLayoutItem;
+import haxeon.ui.animation.Animation;
+import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.host.UiHostRuntime.UiHostFrameState;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
@@ -33,6 +36,23 @@ class WidthBox implements View {
 			if (width.value != geometry.width) width.update(geometry.width);
 		});
 		return root;
+	}
+}
+
+/** Records frame deltas for testing continuous animations that implement DelayedAnimation with zero delay. */
+class ZeroDelayAnimation implements DelayedAnimation {
+	public var totalDelta:Float = 0.0;
+	public var lastDelta:Float = -1.0;
+
+	public function new() {}
+
+	public function delaySeconds():Float
+		return 0.0;
+
+	public function advance(deltaSeconds:Float):Bool {
+		lastDelta = deltaSeconds;
+		totalDelta += deltaSeconds;
+		return true;
 	}
 }
 
@@ -231,7 +251,131 @@ class TooltipContentTests {
 		for (mode in ["signal", "feedback", "content"]) checkScopedTooltip(ui, frame, mode);
 		fonts.dispose();
 	}
+
+	/**
+	 * Host-frame scheduling for delayed tooltip timers: idle wall time before hover is not subtracted from a fresh
+	 * delay, re-triggering an active delay after idle preserves its handle and resets freshness without a manual
+	 * remove, and TooltipHoverGroup sleeps between deadlines instead of requesting continuous frames.
+	 */
+	@:access(haxeon.ui.animation.AnimationScheduler)
+	public static function checkTooltipDelayScheduling():Void {
+		var scheduler = new AnimationScheduler();
+		var frameRequests = 0;
+		scheduler.onFrameRequested = () -> frameRequests++;
+		var frameState = new UiHostFrameState(256, 192);
+		frameState.nextDelta(10.0);
+
+		function runHostFrame(timeSeconds:Float):Float {
+			var wait = scheduler.beginHostFrame();
+			defer scheduler.endHostFrame();
+			var delta = frameState.nextDelta(timeSeconds, wait >= 0.0 ? wait + 0.1 : 0.1);
+			scheduler.advance(delta);
+			return delta;
+		}
+
+		// 1. Idle-then-tooltip-delay: 5 seconds of idle wall time must not eat into a freshly started 0.5 s delay.
+		var shown = false;
+		var delay = new TooltipHoverDelay(scheduler, value -> shown = value, 0.5);
+		defer delay.dispose();
+		delay.start();
+		check(frameRequests == 1, "starting a tooltip delay outside a wait-aware frame should request one frame");
+		check(!scheduler.needsFrame && scheduler.waitSeconds() == 0.5, "fresh tooltip delay should sleep for 0.5 s");
+		runHostFrame(15.0);
+		check(!shown, "idle wall time before hover must not trigger the tooltip immediately");
+		check((delay.delaySeconds() - 0.5).abs() < 0.001,
+			"fresh delay should still have its full 0.5 s after the idle frame");
+		check(!scheduler.needsFrame && (scheduler.waitSeconds() - 0.5).abs() < 0.001,
+			"settled tooltip delay should report its remaining wait");
+		runHostFrame(15.5);
+		check(shown && scheduler.activeCount == 0, "tooltip delay did not fire after its 0.5 s wait elapsed");
+
+		// 2. Re-triggered delay after idle: re-tracking preserves handle identity and protects against prior idle time.
+		shown = false;
+		delay.start();
+		var handle = scheduler.track(delay);
+		runHostFrame(20.0);
+		check(handle.active && !shown && (delay.delaySeconds() - 0.5).abs() < 0.001,
+			"settling frame should leave the restarted delay intact");
+		var requestsBeforeRetrigger = frameRequests;
+		delay.start();
+		check(handle.active && scheduler.track(delay) == handle,
+			"re-tracking an active delay must preserve its existing AnimationHandle");
+		check(frameRequests > requestsBeforeRetrigger, "re-tracking outside a wait scope should request a frame");
+		runHostFrame(20.4);
+		check(!shown && (delay.delaySeconds() - 0.5).abs() < 0.001,
+			"idle time before a re-triggered delay must not be subtracted on the next host frame");
+		runHostFrame(20.9);
+		check(shown && !handle.active && scheduler.activeCount == 0,
+			"re-triggered tooltip delay did not fire after its full wait");
+
+		// 3. TooltipHoverGroup sleeping & wait-aware host frame suppression.
+		var current:Null<String> = null;
+		var group = new TooltipHoverGroup(scheduler, key -> current = key, 0.5);
+		defer group.dispose();
+		var requestsBeforeScope = frameRequests;
+		scheduler.beginHostWaitScope();
+		group.enter("first");
+		var skipped = scheduler.endHostWaitScope();
+		check(skipped && frameRequests == requestsBeforeScope,
+			"a delayed group wait started during a wait-aware host frame should defer its frame request");
+		check(current == null && !scheduler.needsFrame && (scheduler.waitSeconds() - 0.5).abs() < 0.001,
+			"TooltipHoverGroup should sleep until its hover delay expires");
+		runHostFrame(30.0);
+		check(current == null && (scheduler.waitSeconds() - 0.5).abs() < 0.001,
+			"idle wall time must not advance a fresh TooltipHoverGroup wait");
+		// Moving to another item before the delay expires resets the wait without losing sleep behavior.
+		group.enter("second");
+		runHostFrame(30.3);
+		check(current == null && (scheduler.waitSeconds() - 0.5).abs() < 0.001,
+			"re-entering another group item must reset freshness and keep sleeping");
+		runHostFrame(30.8);
+		check(current == "second" && scheduler.activeCount == 0,
+			"TooltipHoverGroup did not show the hovered item after its delay");
+		// Moving while visible switches immediately with no active timer.
+		group.enter("third");
+		check(current == "third" && scheduler.activeCount == 0 && group.waitSeconds() == 0.0,
+			"switching between items while visible should be immediate");
+		// Leaving starts the 0.4 s hide grace sleeping rather than drawing every frame.
+		group.leave("third");
+		check(current == "third" && !scheduler.needsFrame && (scheduler.waitSeconds() - 0.4).abs() < 0.001,
+			"TooltipHoverGroup hide grace should sleep for 0.4 s");
+		runHostFrame(31.0);
+		runHostFrame(31.4);
+		check(current == null && scheduler.activeCount == 0,
+			"TooltipHoverGroup did not hide after its 0.4 s leave grace");
+
+		// 4. Re-tracking an active continuous animation (plain Animation or DelayedAnimation with delaySeconds() == 0)
+		//    between host frames must NOT reset freshness and must still advance by the full frame delta.
+		var continuous = new ZeroDelayAnimation();
+		var loop = new LoopAnimation(1.0);
+		var continuousHandle = scheduler.track(continuous);
+		var loopHandle = scheduler.track(loop);
+		defer continuousHandle.cancel();
+		defer loopHandle.cancel();
+		runHostFrame(40.0);
+		check(continuous.totalDelta == 0.0 && loop.phase == 0.0,
+			"first host frame should settle newly tracked continuous animations without subtracting prior idle time");
+		check(scheduler.track(continuous) == continuousHandle && scheduler.track(loop) == loopHandle,
+			"re-tracking active continuous animations must preserve their existing handles");
+		check(!scheduler.hasFreshDelayed(), "continuous animations must not register as fresh delayed animations");
+		runHostFrame(40.05);
+		check((continuous.lastDelta - 0.05).abs() < 0.001 && (continuous.totalDelta - 0.05).abs() < 0.001,
+			"re-tracked zero-delay animation must advance by full frame delta");
+		check((loop.phase - 0.05).abs() < 0.001,
+			"re-tracked plain continuous animation must advance by full frame delta");
+		// Steady repeated re-tracks on subsequent frames continue advancing smoothly.
+		scheduler.track(continuous);
+		scheduler.track(loop);
+		runHostFrame(40.10);
+		check((continuous.lastDelta - 0.05).abs() < 0.001 && (continuous.totalDelta - 0.10).abs() < 0.001,
+			"repeatedly re-tracked zero-delay animation must keep advancing smoothly");
+		check((loop.phase - 0.10).abs() < 0.001,
+			"repeatedly re-tracked plain continuous animation must keep advancing smoothly");
+	}
 }
+
+@:test function tooltipDelayScheduling():Void
+	TooltipContentTests.checkTooltipDelayScheduling();
 
 // Starts a NativeKit runtime; a Wasm test run has no native libraries.
 #if !wasm

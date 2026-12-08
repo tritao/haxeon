@@ -233,28 +233,27 @@ class Sys {
 
 	/**
 	 * Runs `command` through the system's shell and waits for it, returning its exit code. Each of `args` reaches the
-	 * command as exactly one argument; without them, `command` is passed to the shell as written. On Windows, as in
-	 * Haxe's HashLink target, the program and each argument are quoted for the C runtime's parser and have cmd.exe's
-	 * meta characters escaped with "^", which cmd.exe removes again. `sys.io.Process` runs a program without a shell and
-	 * reads its output. Throws on Wasm, which has no shell.
+	 * command as one argument; without them, `command` is passed to the shell as written. On Unix, when `args` is
+	 * supplied (even when empty), `command` and each argument are quoted with `haxe.SysTools.quoteUnixArg`. On Windows,
+	 * as in Haxe's HashLink target, the program and each argument are quoted for the C runtime's parser and have
+	 * `cmd.exe`'s metacharacters escaped with `"^"`, which `cmd.exe` removes again. Note that `cmd.exe` cannot reliably
+	 * transport embedded `\r` or `\n` characters in arguments, and invoking `.bat`/`.cmd` scripts subjects arguments to
+	 * an extra shell parsing pass (including `%VAR%` expansion). Prefer `std.process.Command` (or `sys.io.Process`) to
+	 * start a program without a shell or to capture its output. Throws on Wasm, which has no shell.
 	 */
 	public static function command(command:String, ?args:Array<String>):Int {
 		if (args == null)
 			return sysCommand(command);
-		if (systemName() == "Windows")
-			return sysCommand([for (part in [command.split("/").join("\\")].concat(args))
-				haxe.SysTools.quoteWinArg(part, true)].join(" "));
-		if (args.length == 0)
-			return sysCommand(command);
-		var parts = [command];
+		if (systemName() == "Windows") {
+			var parts = [haxe.SysTools.quoteWinArg(command.split("/").join("\\"), true)];
+			for (argument in args)
+				parts.push(haxe.SysTools.quoteWinArg(argument == null ? "" : argument, true));
+			return sysCommand(parts.join(" "));
+		}
+		var parts = [haxe.SysTools.quoteUnixArg(command)];
 		for (argument in args)
-			parts.push(quoteCommandArgument(argument));
+			parts.push(haxe.SysTools.quoteUnixArg(argument == null ? "" : argument));
 		return sysCommand(parts.join(" "));
-	}
-
-	static function quoteCommandArgument(value:String):String {
-		var argument = value == null ? "" : value;
-		return "'" + argument.split("'").join("'\\''") + "'";
 	}
 
 	/** Suspends the calling thread for `seconds`. */

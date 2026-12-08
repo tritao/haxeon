@@ -80,12 +80,13 @@ class CompilerDriver {
 			compiler.reportWarnings(result.moduleNames, warnings -> warned(printer.warnings(warnings)));
 			// An output may go to a folder that does not exist yet; writing into it failed with only "Could not open output file".
 			var outputs:Array<Null<String>> = [
-				request.publishedOutput == null ? request.output : request.publishedOutput, request.output,
+				request.publishedOutput, request.output,
 				request.irOutput,
 				request.inputsOutput, request.ffiHeader, request.baselineOutput
 			];
+			var ensuredDirectories:Map<String, Bool> = [];
 			for (path in outputs)
-				ensureParentDirectory(path);
+				ensureParentDirectory(path, ensuredDirectories);
 			if (target == HashLinkC)
 				return writeC(compiler, compilerSession, result, request, report, preparedAt);
 			var compiledAt = Sys.time() * 1000.0;
@@ -478,12 +479,22 @@ class CompilerDriver {
 	}
 
 	/** Creates the folder an output file goes in when it is missing, so a compile can write to a new folder. */
-	static function ensureParentDirectory(path:Null<String>):Void {
+	static function ensureParentDirectory(path:Null<String>, ?seen:Map<String, Bool>):Void {
 		if (path == null)
 			return;
 		var directory = haxe.io.Path.directory(path);
-		if (directory == "" || FileSystem.exists(directory))
+		if (directory == "")
 			return;
+		if (seen != null) {
+			if (seen.exists(directory))
+				return;
+			seen.set(directory, true);
+		}
+		if (FileSystem.exists(directory)) {
+			if (!FileSystem.isDirectory(directory))
+				throw new InternalError('Output folder "$directory" exists and is not a directory');
+			return;
+		}
 		try
 			FileSystem.createDirectory(directory)
 		catch (error:haxe.Exception)

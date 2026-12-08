@@ -25,6 +25,7 @@ class Canvas {
 	// Rectangles drawn by the current update, and those kept from the previous one that it has not drawn yet.
 	var paintedRects:Null<Map<PaintedRect, {path:Path, paint:Paint}>>;
 	var retainedRects:Null<Map<PaintedRect, {path:Path, paint:Paint}>>;
+	var wavyCache:Null<WavyUnderlineCache> = null;
 
 	/** An empty canvas whose command buffer starts at `capacity` bytes. */
 	public function new(capacity:Int = 4096) {
@@ -265,10 +266,43 @@ class Canvas {
 		}
 	}
 
-	/** Disposes the paths and paints kept by `retainRectangles`. */
+	/**
+	 * Strokes a wavy underline of `width` at the current origin with `color`, built by `build`. When `retainRectangles`
+	 * and `retain` are both true and `width` is finite and at most 4096 logical pixels, paths (quantized to a quarter
+	 * pixel) and solid paints are kept in a bounded per-canvas LRU cache so moving or scrolling an underline reuses its
+	 * tessellated path without sharing native handles across windows. Evicted resources stay alive in
+	 * `transientResources` until the current update submits or resets.
+	 */
+	internal function strokeWavyUnderline(width:Float, color:Color, retain:Bool,
+			build:PathBuilder->Float->PathBuilder):Void {
+		if (!width.isFinite() || width <= 0.0)
+			return;
+		if (retainRectangles && retain && width <= WavyUnderlineCache.MAX_WIDTH) {
+			var key = Math.round(width * 4.0);
+			if (key > 0) {
+				var cache = wavyCache;
+				if (cache == null) {
+					cache = new WavyUnderlineCache();
+					wavyCache = cache;
+				}
+				var wave = cache.wave(key, build, rectanglePathBuilder, transientResources);
+				var paint = cache.paint(color, transientResources);
+				// Butt caps and miter joins: the wave's segments meet tangent, so round joins would add a vertex fan at
+				// every flattened point.
+				stroke(wave, paint, 1.0, LineCap.Butt, LineJoin.Miter);
+				return;
+			}
+		}
+		strokeTransient(build(rectanglePathBuilder.clear(), width).build(), color, 1.0, LineCap.Butt, LineJoin.Miter);
+	}
+
+	/** Disposes the paths and paints kept by `retainRectangles` (including cached wavy underlines). */
 	public function releaseRetained():Void {
 		disposeRects(paintedRects);
 		disposeRects(retainedRects);
+		var cache = wavyCache;
+		if (cache != null)
+			cache.dispose();
 	}
 
 	// Keeps what the last update drew for the next one, and disposes what it did not draw.
@@ -517,3 +551,178 @@ typedef LineCap = NativeKitUI.UiLineCap;
 
 /** Join styles used by Canvas.stroke. */
 typedef LineJoin = NativeKitUI.UiLineJoin;
+
+/**
+ * Per-canvas bounded LRU cache of wavy underline paths (by quarter-pixel width) and solid paints (by color).
+ * Evicted resources are appended to the canvas's `transientResources` so any command already recorded in the current
+ * update keeps a live native handle until `submitTo` or `reset`.
+ */
+private class WavyUnderlineCache {
+	public static inline final MAX_WIDTH = 4096.0;
+	static inline final MAX_WAVES = 512;
+	static inline final MAX_PAINTS = 64;
+
+	final waves:Map<Int, WavePathEntry> = [];
+	var waveHead:Null<WavePathEntry> = null;
+	var waveTail:Null<WavePathEntry> = null;
+	var waveCount = 0;
+
+	final paints:Map<Color, WavePaintEntry> = [];
+	var paintHead:Null<WavePaintEntry> = null;
+	var paintTail:Null<WavePaintEntry> = null;
+	var paintCount = 0;
+
+	public function new() {}
+
+	public function wave(key:Int, build:PathBuilder->Float->PathBuilder, builder:PathBuilder,
+			transient:Array<NativeKitUIResource>):Path {
+		var cached = waves.get(key);
+		if (cached != null) {
+			touchWave(cached);
+			return cached.path;
+		}
+		var created = build(builder.clear(), key / 4.0).build();
+		if (waveCount >= MAX_WAVES)
+			evictWave(transient);
+		var entry = new WavePathEntry(key, created);
+		var head = waveHead;
+		entry.next = head;
+		if (head != null) head.prev = entry;
+		else waveTail = entry;
+		waveHead = entry;
+		waves.set(key, entry);
+		waveCount++;
+		return created;
+	}
+
+	public function paint(color:Color, transient:Array<NativeKitUIResource>):Paint {
+		var cached = paints.get(color);
+		if (cached != null) {
+			touchPaint(cached);
+			return cached.paint;
+		}
+		var created:Paint = SolidPaint.create(color);
+		if (paintCount >= MAX_PAINTS)
+			evictPaint(transient);
+		var entry = new WavePaintEntry(color, created);
+		var head = paintHead;
+		entry.next = head;
+		if (head != null) head.prev = entry;
+		else paintTail = entry;
+		paintHead = entry;
+		paints.set(color, entry);
+		paintCount++;
+		return created;
+	}
+
+	public function dispose():Void {
+		var wave = waveHead;
+		waveHead = null;
+		waveTail = null;
+		waves.clear();
+		waveCount = 0;
+		while (wave != null) {
+			var next = wave.next;
+			wave.prev = null;
+			wave.next = null;
+			wave.path.dispose();
+			wave = next;
+		}
+		var paint = paintHead;
+		paintHead = null;
+		paintTail = null;
+		paints.clear();
+		paintCount = 0;
+		while (paint != null) {
+			var next = paint.next;
+			paint.prev = null;
+			paint.next = null;
+			paint.paint.dispose();
+			paint = next;
+		}
+	}
+
+	function touchWave(entry:WavePathEntry):Void {
+		if (waveHead == entry) return;
+		var prev = entry.prev;
+		var next = entry.next;
+		if (prev != null) prev.next = next;
+		if (next != null) next.prev = prev;
+		if (waveTail == entry) waveTail = prev;
+		var head = waveHead;
+		entry.prev = null;
+		entry.next = head;
+		if (head != null) head.prev = entry;
+		waveHead = entry;
+		if (waveTail == null) waveTail = entry;
+	}
+
+	function evictWave(transient:Array<NativeKitUIResource>):Void {
+		var victim = waveTail;
+		if (victim == null) return;
+		var prev = victim.prev;
+		waveTail = prev;
+		if (prev != null) prev.next = null;
+		else waveHead = null;
+		victim.prev = null;
+		victim.next = null;
+		waves.remove(victim.key);
+		waveCount--;
+		if (!victim.path.isDisposed())
+			transient.push(victim.path);
+	}
+
+	function touchPaint(entry:WavePaintEntry):Void {
+		if (paintHead == entry) return;
+		var prev = entry.prev;
+		var next = entry.next;
+		if (prev != null) prev.next = next;
+		if (next != null) next.prev = prev;
+		if (paintTail == entry) paintTail = prev;
+		var head = paintHead;
+		entry.prev = null;
+		entry.next = head;
+		if (head != null) head.prev = entry;
+		paintHead = entry;
+		if (paintTail == null) paintTail = entry;
+	}
+
+	function evictPaint(transient:Array<NativeKitUIResource>):Void {
+		var victim = paintTail;
+		if (victim == null) return;
+		var prev = victim.prev;
+		paintTail = prev;
+		if (prev != null) prev.next = null;
+		else paintHead = null;
+		victim.prev = null;
+		victim.next = null;
+		paints.remove(victim.key);
+		paintCount--;
+		if (!victim.paint.isDisposed())
+			transient.push(victim.paint);
+	}
+}
+
+private class WavePathEntry {
+	public final key:Int;
+	public final path:Path;
+	public var prev:Null<WavePathEntry> = null;
+	public var next:Null<WavePathEntry> = null;
+
+	public function new(key:Int, path:Path) {
+		this.key = key;
+		this.path = path;
+	}
+}
+
+private class WavePaintEntry {
+	public final key:Color;
+	public final paint:Paint;
+	public var prev:Null<WavePaintEntry> = null;
+	public var next:Null<WavePaintEntry> = null;
+
+	public function new(key:Color, paint:Paint) {
+		this.key = key;
+		this.paint = paint;
+	}
+}

@@ -41,6 +41,7 @@ class WatchRun {
 			throw new InternalError("haxeon run --watch currently requires Linux, macOS or Windows");
 		// Each edit's result goes to the events file too, and the app (and a live host) learns its path from the environment.
 		var events = WatchEvents.pathFor(output),
+			timings = WatchEvents.timingsEnabled(),
 			rebuilds = 0;
 		WatchEvents.reset(events);
 		Sys.putEnv(WatchEvents.ENVIRONMENT, events);
@@ -82,19 +83,19 @@ class WatchRun {
 					break;
 				}
 				// Scan once the save has finished, not halfway through it and then again.
-				var notifiedAt = Sys.time();
+				var notifiedAt = timings ? Sys.time() : 0.0;
 				if (notified)
 					coalesce(watcher);
-				var coalescedAt = Sys.time();
+				var coalescedAt = timings ? Sys.time() : 0.0;
 				// After a notification only the paths it named are compared again (`refresh`); a poll, or a notification that
 				// may have lost changes, compares everything.
-				var observed = notified ? refresh(project, baseline, watcher) : null;
+				var observed = notified ? refresh(project, baseline, watcher, instrument) : null;
 				if (observed == null) {
 					if (watcher != null)
 						watcher.clearChanges();
 					observed = snapshot(project, null, instrument);
 				}
-				var scannedAt = Sys.time();
+				var scannedAt = timings ? Sys.time() : 0.0;
 				if (same(baseline, observed)) {
 					// Writes that are not edits (the app's log, build output) also notify; do not scan again for them at once.
 					if (notified)
@@ -113,7 +114,7 @@ class WatchRun {
 						if (!watcher.wait(0))
 							break;
 						coalesce(watcher);
-						observed = refresh(project, baseline, watcher);
+						observed = refresh(project, baseline, watcher, instrument);
 						if (observed == null)
 							observed = snapshot(project, null, instrument);
 					} else {
@@ -125,7 +126,8 @@ class WatchRun {
 					baseline = observed;
 				}
 				// Under HAXEON_WATCH_TIMINGS=1: how the time from the notification to the build went (ms).
-				WatchEvents.mark('detect coalesce=${Math.round((coalescedAt - notifiedAt) * 1000)} scan=${Math.round((scannedAt - coalescedAt) * 1000)} settle=${Math.round((Sys.time() - scannedAt) * 1000)}');
+				if (timings)
+					WatchEvents.mark('detect coalesce=${Math.round((coalescedAt - notifiedAt) * 1000)} scan=${Math.round((scannedAt - coalescedAt) * 1000)} settle=${Math.round((Sys.time() - scannedAt) * 1000)}');
 				var change = classify(previous, baseline),
 					compilerOnly = change.compilerOnly;
 				Sys.println("haxeon: source changed; rebuilding" + (compilerOnly ? " Haxe code" : " project"));
@@ -144,9 +146,11 @@ class WatchRun {
 					throw error;
 				}
 				OutputCapture.end();
-				WatchEvents.mark("rebuild-returned");
+				if (timings)
+					WatchEvents.mark("rebuild-returned");
 				lines.close();
-				WatchEvents.mark("lines-closed");
+				if (timings)
+					WatchEvents.mark("lines-closed");
 				if (updated == null) {
 					Sys.stderr().writeString("haxeon: build failed; keeping the current app open\n");
 					WatchEvents.emit(events, "build-failed", build);
@@ -255,10 +259,10 @@ class WatchRun {
 	}
 
 	static function normalize(path:String):String {
-		var result = path.split("\\").join("/");
+		var result = Path.normalize(path);
 		while (result.length > 1 && StringTools.endsWith(result, "/"))
 			result = result.substr(0, result.length - 1);
-		return Sys.systemName() == "Windows" ? result.toLowerCase() : result;
+		return Sys.systemName() == "Windows" || Sys.systemName() == "Mac" ? result.toLowerCase() : result;
 	}
 
 	static function within(parent:String, child:String):Bool
@@ -434,7 +438,7 @@ class WatchRun {
 		A poll still compares everything whenever no notification arrives, which bounds what a missed notification costs.
 	**/
 	static function refresh(project:ResolvedProject, before:Map<String, String>,
-			watcher:Null<DirectoryWatcher>):Null<Map<String, String>> {
+			watcher:Null<DirectoryWatcher>, instrument:Bool):Null<Map<String, String>> {
 		var changed = watcher == null ? null : watcher.takeChanges();
 		if (changed == null)
 			return null;
@@ -449,8 +453,18 @@ class WatchRun {
 				for (path in list)
 					declared.set(normalize(path), true);
 		}
-		for (root in ShaderInputs.roots(project))
+		var shaderRoots = ShaderInputs.roots(project);
+		for (root in shaderRoots)
 			shaders.push(normalize(root));
+		if (shaderRoots.length > 0) {
+			var generated = ShaderInputs.output(HaxeonProjectBuild.outputDirectory(project, instrument),
+				Target.detectHost());
+			var dependencies = ShaderInputs.dependencies(generated);
+			if (FileSystem.exists(dependencies))
+				for (line in File.getContent(dependencies).split("\n"))
+					if (line != "")
+						declared.set(normalize(line), true);
+		}
 		var result = before.copy();
 		for (path in changed) {
 			var key = normalize(path), name = Path.withoutDirectory(key);
@@ -461,6 +475,9 @@ class WatchRun {
 			if (stat != null && isDirectory(stat))
 				return null;
 			if (existing != null) {
+				// A case-only rename on Windows/macOS changes the module's spelling and requires a full snapshot.
+				if (Path.normalize(path) != Path.normalize(existing))
+					return null;
 				if (stat == null)
 					result.remove(existing);
 				else
@@ -475,7 +492,8 @@ class WatchRun {
 						return null;
 				continue;
 			}
-			var extension = Path.extension(key), listed = declared.exists(key);
+			// Match `collect()`'s case-sensitive extension check against the actual path rather than lowercased `key`.
+			var extension = Path.extension(path), listed = declared.exists(key);
 			if (!listed && extension == "hx")
 				for (root in sources)
 					if (within(root, key))

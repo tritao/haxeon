@@ -65,6 +65,7 @@ internal class UiHostRuntime implements Disposable {
 	var started:Bool = false;
 	var callbackDepth:Int = 0;
 	var disposeRequested:Bool = false;
+	internal var onDisposed:Null<Void->Void> = null;
 
 	public function new(context:UiHostContext, window:WindowHandle, surface:SurfaceHandle, width:Int, height:Int,
 			?zoomChanged:Float->Void) {
@@ -146,8 +147,10 @@ internal class UiHostRuntime implements Disposable {
 		var allocatedAt = AllocationProbe.now(), allocationsAt = AllocationProbe.allocations();
 		try {
 			callbackDepth++;
-			// Include a whole animation wait when the frame ends it.
-			var animationWait = application.context().animationWaitSeconds();
+			var appAnimations = application.context().animations;
+			// Include a whole animation wait only when the frame ends one that was already waiting before this frame.
+			var animationWait = appAnimations.beginHostFrame();
+			defer appAnimations.endHostFrame();
 			var delta = frameState.nextDelta(timeSeconds, animationWait >= 0.0 ? animationWait + 0.1 : 0.1);
 			frame.configure(frameState.layoutWidth, frameState.layoutHeight, framebufferWidth, framebufferHeight,
 				frameState.renderScale, delta);
@@ -312,6 +315,9 @@ internal class UiHostRuntime implements Disposable {
 			try ownedSurface.releaseBorrowed() catch (error:Exception) cleanupFailed(UiHostStage.SurfaceRelease,
 				error);
 		if (state != UiHostLifecycle.Failed) state = UiHostLifecycle.Stopped;
+		var disposedCallback = onDisposed;
+		onDisposed = null;
+		if (disposedCallback != null) disposedCallback();
 	}
 }
 

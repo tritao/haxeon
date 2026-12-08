@@ -31,6 +31,9 @@ class BuildSession {
 	 */
 	public final workerPings:Map<String, Float> = [];
 
+	/** When this session last completed an idle worker-retirement pass (`CompilerClient.retireWhenIdle`). */
+	public var lastIdleRetire = Math.NEGATIVE_INFINITY;
+
 	/** Work builds left for when the watch is idle, by key: a later build's replaces an earlier one's still waiting. */
 	final idleWork:Map<String, Void -> Void> = [];
 

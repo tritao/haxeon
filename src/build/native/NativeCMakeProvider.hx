@@ -90,7 +90,7 @@ class NativeCMakeProvider {
 				.concat(dependencyTrees.length == 0 ? [] : [
 					"-DCMAKE_PREFIX_PATH=" + [for (dependency in dependencyTrees) dependency.buildDirectory].join(";")
 				])
-				.concat(generatorArguments(context.environment.target, context.compilerHome, home)),
+				.concat(generatorArguments(context.environment.target, context.compilerHome, home, false)),
 			windowsNinja = ninja && context.environment.target.os == TargetOs.Windows,
 			configureId = configureAction(identity, context),
 			buildId = buildAction(identity, context),
@@ -363,9 +363,12 @@ class NativeCMakeProvider {
 				for (dependency in cmakeDependencies(resolvedPackage, context))
 					tree(dependency, context).root
 			],
+				windowsNinja = ninjaAvailable(context.environment.target, context.compilerHome)
+					&& context.environment.target.os == TargetOs.Windows,
+				ccache = compilerLauncher(NativeCache.canonical(context.compilerHome), windowsNinja),
 				root = NativeCache.treeRoot(context.nativeCache, context.layout, context.environment, resolvedPackage,
 					source,
-					cmake.target, dependencies, initialCacheEntries(context));
+					cmake.target, dependencies, initialCacheEntries(context), ccache);
 			return {
 				identity: resolvedPackage.name,
 				source: source,
@@ -444,7 +447,7 @@ class NativeCMakeProvider {
 		if (context.sharedNative || context.nativeCache == null)
 			return null;
 		var root = Path.directory(context.layout.packageRoot("package"));
-		if (!sys.FileSystem.exists(root) || !sys.FileSystem.isDirectory(root))
+		if (root.indexOf(";") >= 0 || !sys.FileSystem.exists(root) || !sys.FileSystem.isDirectory(root))
 			return null;
 		var publishing = [for (action in actions) action.id.key() => true];
 		var stale:Array<String> = [], unpublished:Array<String> = [];
@@ -469,11 +472,19 @@ class NativeCMakeProvider {
 				.concat(unpublished.length == 0 ? [] : [
 					'the libraries no longer published to ${unpublished.join(", ")}'
 				]);
+		var windows = Sys.systemName() == "Windows";
+		function normalizedPath(path:String):String {
+			var normalized = Path.normalize(path);
+			return windows ? normalized.toLowerCase() : normalized;
+		}
+		var unpublishedPrefixes = [for (directory in unpublished) normalizedPath(directory) + "/"];
 		function writesUnpublished(action:ExecutionAction):Bool {
-			for (output in action.outputs)
-				for (directory in unpublished)
-					if (StringTools.startsWith(Path.normalize(output), Path.normalize(directory) + "/"))
+			for (output in action.outputs) {
+				var normalizedOutput = normalizedPath(output);
+				for (prefix in unpublishedPrefixes)
+					if (StringTools.startsWith(normalizedOutput, prefix))
 						return true;
+			}
 			return false;
 		}
 		for (index in 0...actions.length) {
@@ -482,7 +493,8 @@ class NativeCMakeProvider {
 				actions[index] = new ExecutionAction(action.id, action.dependencies.concat([id]), action.inputs,
 					action.outputs,
 					action.description, action.action, action.fingerprintDependencies, action.alwaysRun,
-					action.jobserverClient, action.directoryOutputs, action.shareable, action.sharedLock);
+					action.jobserverClient, action.directoryOutputs, action.shareable, action.sharedLock,
+					action.contentInputs);
 		}
 		return ExecutionAction.create(id, [], [], [], 'Remove ${removes.join("; and ")}', Process("cmake", [
 			"-DPRUNE=" + stale.join(";"),
@@ -643,12 +655,16 @@ class NativeCMakeProvider {
 	 * `programHome` (default `home`), and then MSVC as the compiler, as the Visual Studio generator would use, even when CC
 	 * or CXX names another; otherwise nothing, which leaves CMake's default.
 	 */
-	public static function generatorArguments(target:Target, home:String, ?programHome:String):Array<String> {
+	public static function generatorArguments(target:Target, home:String, ?programHome:String,
+			includeCompilers:Bool = true):Array<String> {
 		if (!ninjaAvailable(target, home))
 			return [];
 		var program = ninjaExecutable(programHome == null ? home : programHome);
 		return ["-G", "Ninja"].concat(Path.isAbsolute(program) ? ["-DCMAKE_MAKE_PROGRAM=" + program] : [])
-			.concat(target.os == TargetOs.Windows ? ["-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl"] : []);
+			.concat(includeCompilers && target.os == TargetOs.Windows ? [
+				"-DCMAKE_C_COMPILER=cl",
+				"-DCMAKE_CXX_COMPILER=cl"
+			] : []);
 	}
 
 	/**

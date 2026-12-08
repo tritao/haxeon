@@ -1,12 +1,8 @@
 package haxeon.ui.widgets.text;
 
 import haxeon.ui.Canvas;
-import haxeon.ui.Canvas.LineCap;
-import haxeon.ui.Canvas.LineJoin;
 import haxeon.ui.Color;
-import haxeon.ui.Paint;
-import haxeon.ui.Paint.SolidPaint;
-import haxeon.ui.Path;
+import haxeon.ui.Path.PathBuilder;
 import haxeon.ui.Rect;
 import haxeon.ui.TextLayout.TextPosition;
 
@@ -93,50 +89,19 @@ class TextDecoration {
 						right - left, 1.0), color);
 				case WavyUnderline:
 					var baseline = rect.y + rect.height - 2.0;
-					// Only a whole underline is kept: a clipped one changes width as the view scrolls sideways, and each
-					// width would stay in the cache.
+					// Only a whole underline is kept in the canvas cache: a clipped one changes width as the view scrolls
+					// sideways, which would churn cached widths.
 					var whole = left == rect.x && right == rect.x + rect.width;
-					var wave = whole ? WavyUnderlines.wave(right - left) : null;
-					var paint = wave == null ? null : WavyUnderlines.paint(color);
-					if (wave != null && paint != null) {
-						// The same wave, moved into place: the renderer tessellates a path once and caches it by its
-						// handle, so a wave that only moves (text typed before it, scrolling) is not tessellated again.
-						canvas.save();
-						canvas.translate(left, baseline);
-						// Butt caps and miter joins: the wave's segments meet tangent, so a round join only added a fan of
-						// vertices at every flattened point (about 1500 vertices per underline, uploaded every frame).
-						canvas.stroke(wave, paint, 1.0, LineCap.Butt, LineJoin.Miter);
-						canvas.restore();
-					} else {
-						canvas.save();
-						canvas.translate(left, baseline);
-						canvas.strokeTransient(WavyUnderlines.build(new PathBuilder(), right - left).build(), color,
-							1.0,
-							LineCap.Butt, LineJoin.Miter);
-						canvas.restore();
-					}
+					canvas.save();
+					canvas.translate(left, baseline);
+					canvas.strokeWavyUnderline(right - left, color, whole, buildWavyPath);
+					canvas.restore();
 			}
 		}
 	}
-}
-
-/**
-	Wavy underline paths by width (to a quarter pixel), starting at (0, 0), and their paints by color, kept for the
-	process: a diagnostic's underline is the same path every frame. Stroking a new path each frame tessellated every
-	visible underline again per frame (41 underlines: about 5 ms and 3.6 MB of vertex uploads per typed key in Exosuit).
-	Bounded: an underline the viewport clips, and any past the limits (many distinct widths, as after zooming), is built and
-	stroked transiently, as before. Kept paths are not evicted: a retained frame may still draw them.
-**/
-private class WavyUnderlines {
-	static inline final MAX_WAVES = 512;
-	static inline final MAX_PAINTS = 64;
-	static final waves:Map<Int, Path> = [];
-	static var waveCount = 0;
-	static final paints:Map<Color, Paint> = [];
-	static var paintCount = 0;
 
 	/** Segments of 3 px, alternately above and below the baseline, from x = 0 to `width`. */
-	public static function build(path:PathBuilder, width:Float):PathBuilder {
+	static function buildWavyPath(path:PathBuilder, width:Float):PathBuilder {
 		path.moveTo(0.0, 0.0);
 		var x = 0.0;
 		var direction = 1.0;
@@ -147,25 +112,6 @@ private class WavyUnderlines {
 			x = endX;
 		}
 		return path;
-	}
-
-	public static function wave(width:Float):Null<Path> {
-		var key = Math.round(width * 4.0);
-		var cached = waves.get(key);
-		if (cached != null || waveCount >= MAX_WAVES) return cached;
-		var created = build(new PathBuilder(), key / 4.0).build();
-		waves.set(key, created);
-		waveCount++;
-		return created;
-	}
-
-	public static function paint(color:Color):Null<Paint> {
-		var cached = paints.get(color);
-		if (cached != null || paintCount >= MAX_PAINTS) return cached;
-		var created:Paint = SolidPaint.create(color);
-		paints.set(color, created);
-		paintCount++;
-		return created;
 	}
 }
 

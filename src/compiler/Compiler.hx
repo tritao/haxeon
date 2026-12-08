@@ -218,6 +218,18 @@ typedef AnalysisRequest = {
 	 * (`DemandedBodies`). False by default.
 	 */
 	final ?lowers:Bool;
+
+	/**
+	 * Go on past missing modules and unknown types or variables, typing them as `Dynamic` and recording them as diagnostics
+	 * instead of failing the analysis. False by default.
+	 */
+	final ?tolerateUnresolved:Bool;
+
+	/**
+	 * The modules whose typed bodies this analysis indexes into their semantic models (`SemanticIndex.indexTypedFunction`), or
+	 * null for every module it types. Null by default.
+	 */
+	final ?indexedBodyModules:Map<String, Bool>;
 }
 
 /**
@@ -264,18 +276,19 @@ class Compiler {
 
 	/**
 	 * A session that only analyses (the language server's): its typings make no IR objects for classes, structures and
-	 * closures, which only a build lowers with, and which the session would keep. It cannot build (`compile` throws): a
-	 * build would take its typed functions as typed without the objects they made.
+	 * closures, which only a build lowers with, and which the session would keep. It cannot build (`compile` and
+	 * `compileExpressionInt` throw): a build would take its typed functions as typed without the objects they made. Locked once
+	 * the first transaction runs.
 	 */
-	public var analysisOnly = false;
+	public var analysisOnly(default, set):Bool = false;
 
-	/**
-		The modules whose typed bodies an analysis indexes into their semantic models (`SemanticIndex.indexTypedFunction`), or
-		null for every module it types. The language server names the documents it analysed: definition, hover and completion
-		read the bodies of the document they are asked in, and indexing every body of the closure (1626 modules for Exosuit's
-		ExosuitApp.hx) cost 5.5 s and about 365 MB of each first analysis.
-	**/
-	public var indexedBodyModules:Null<Map<String, Bool>> = null;
+	var sessionUsed = false;
+
+	function set_analysisOnly(value:Bool):Bool {
+		if (sessionUsed && value != analysisOnly)
+			throw new InternalError("Compiler.analysisOnly cannot change after the first compilation or analysis");
+		return analysisOnly = value;
+	}
 
 	/** Emit metadata used by development tooling in addition to runtime data. */
 	public var developmentMetadata = true;
@@ -362,7 +375,7 @@ class Compiler {
 			}
 		}
 		state.inputs.setOptions(options.key());
-		ffi = new FfiRegistry(projectedFfiModule);
+		ffi = new FfiRegistry(projectedFfiModule, removedFfiModule);
 		// In the order a new session registers them (`CompilerSession.prepare`): projections first, so each interface is
 		// projected once, with its profile.
 		if (ffiConfiguration != null) {
@@ -487,6 +500,9 @@ class Compiler {
 		if (source.length > 0)
 			update(path, source, null, null, true);
 
+	function removedFfiModule(path:String):Void
+		remove(path);
+
 	/** Modules compiled with every entry, whatever it imports: what a host calls into (haxeon.wasm.HostError). */
 	public final rootModules:Array<String> = [];
 
@@ -563,6 +579,9 @@ class Compiler {
 	}
 
 	public function compact(entryModule:String):CompileResult {
+		if (analysisOnly)
+			throw new InternalError("an analysis-only session (Compiler.analysisOnly) does not build");
+		sessionUsed = true;
 		refreshEmbeddedInputs();
 		var hashLink = state.backend.hashLink();
 		if (hashLink == null)
@@ -684,6 +703,7 @@ class Compiler {
 
 	/** Update semantic state without assembling or publishing a runtime artifact, as `request` asks (an editor's, by default). */
 	public function analyze(entryModule:String, ?token:CancellationToken, ?request:AnalysisRequest):AnalysisResult {
+		sessionUsed = true;
 		refreshEmbeddedInputs();
 		return new AnalysisTransaction(this, entryModule, token, request ?? {}).run();
 	}
@@ -697,6 +717,7 @@ class Compiler {
 	 */
 	public function validate(path:String, source:String, entryModule:String,
 			?token:CancellationToken):ValidationResult {
+		sessionUsed = true;
 		var candidate = candidateWithSource(path, source, moduleNameOf(path));
 		try {
 			FrontendCompilation.run(new CompilationContext(this, candidate), entryModule, token, state.modules,
@@ -708,6 +729,9 @@ class Compiler {
 
 	/** Compile a temporary Int-returning expression without changing this compiler. */
 	public function compileExpressionInt(expression:String):CompileResult {
+		if (analysisOnly)
+			throw new InternalError("an analysis-only session (Compiler.analysisOnly) does not build");
+		sessionUsed = true;
 		var candidate = candidateWithSource("__repl__.hx",
 			'function __repl_value():Int { return $expression; } function main():Int { return __repl_value(); }',
 			"__repl__"),
@@ -836,6 +860,7 @@ class Compiler {
 	public function compile(entryModule:String, ?token:CancellationToken, ?indexSemantics = true):CompileResult {
 		if (analysisOnly)
 			throw new InternalError("an analysis-only session (Compiler.analysisOnly) does not build");
+		sessionUsed = true;
 		refreshEmbeddedInputs();
 		var cached = cachedCompileResult, cachedEntry = cachedCompileEntry;
 		if (!publication.status().tracking

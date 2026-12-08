@@ -43,6 +43,8 @@ class CompilationTransaction {
 				compiler.publication.candidate(result.revision, abi, snapshot);
 			return result;
 		} catch (error:haxe.Exception) {
+			if (error is compiler.core.CancellationError)
+				throw error;
 			var failedDiagnostics:Map<String, Array<Diagnostic>> = [];
 			for (name => state in candidate.modules)
 				failedDiagnostics.set(name, state.diagnostics.copy());

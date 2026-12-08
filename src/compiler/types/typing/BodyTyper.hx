@@ -706,9 +706,9 @@ class BodyTyper implements BodyTyping {
 	 */
 	public function typeFieldInitializer(field:compiler.syntax.Ast.AstField, scope:Scope, type:CompilerType,
 			label:String):TypedExpression {
-		// What it tolerates is the initializer's, not the body's that read the field first; its line keeps it (`carryTolerated`).
+		// What it tolerates belongs to this initializer unit (`InitializerUnit`), not the body that read the field first.
 		var declarations = session.declarations, enclosingFunction = declarations.typingFunction;
-		declarations.typingFunction = null;
+		declarations.typingFunction = session.currentContext.functionName;
 		try {
 			var typed = typeFieldInitializerExpression(field, scope, type, label);
 			declarations.typingFunction = enclosingFunction;
@@ -743,6 +743,20 @@ class BodyTyper implements BodyTyping {
 	 * variable of this frame that the initializer's type then fills, as a self-reference reads its own field in Haxe.
 	 */
 	public function typeInferredFieldInitializer(declared:compiler.syntax.Ast.AstField, scope:Scope, owner:String,
+			provisional:CompilerType->Void):TypedExpression {
+		var declarations = session.declarations, enclosingFunction = declarations.typingFunction;
+		declarations.typingFunction = session.currentContext.functionName;
+		try {
+			var typed = typeInferredFieldInitializerExpression(declared, scope, owner, provisional);
+			declarations.typingFunction = enclosingFunction;
+			return typed;
+		} catch (error:Dynamic) {
+			declarations.typingFunction = enclosingFunction;
+			throw error;
+		}
+	}
+
+	function typeInferredFieldInitializerExpression(declared:compiler.syntax.Ast.AstField, scope:Scope, owner:String,
 			provisional:CompilerType->Void):TypedExpression {
 		var expression = requiredInitializer(declared),
 			name = declared.name,
@@ -2161,8 +2175,11 @@ class BodyTyper implements BodyTyping {
 							expectedType, span, reference, scope);
 					var thisType = scope.receiverType(),
 						field = thisType == null ? null : findFieldType(thisType, name);
-					if (field == null && session.declarations.aliases.exists(name))
+					if (field == null && session.declarations.aliases.exists(name)) {
+						if (session.declarations.isPlaceholderAlias(name))
+							return new TypedExpression(TNullLiteral, TDynamic, span);
 						return RuntimeTypes.aliasValue(session, name, span);
+					}
 					if (field == null) {
 						// A sized scalar names a type with no runtime type (ADR 0024), not a missing variable.
 						if (compiler.ffi.NativeLayout.scalarTag(name) != null)
@@ -2233,9 +2250,19 @@ class BodyTyper implements BodyTyping {
 						}
 						caseEnd--;
 					}
+					if (session.declarations.isPlaceholderAlias(name))
+						return new TypedExpression(TNullLiteral, TDynamic, span);
 					var classEnd = parts.length - 1;
 					while (classEnd > 0) {
 						var className = leadingParts(name, parts, classEnd);
+						if (session.declarations.isPlaceholderAlias(className)) {
+							var object = new TypedExpression(TNullLiteral, TDynamic,
+								referencePrefixSpan(className, span));
+							for (index in classEnd...parts.length)
+								object = memberOrExtension(object, parts[index],
+									referencePrefixSpan(leadingParts(name, parts, index + 1), span), scope);
+							return object;
+						}
 						var abstractName = session.enumAbstractName(className);
 						if (abstractName != null)
 							className = abstractName;

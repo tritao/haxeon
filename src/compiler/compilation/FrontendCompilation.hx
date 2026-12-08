@@ -285,6 +285,15 @@ typedef FreshPrune = {
 	final owners:Map<String, String>;
 }
 
+/** Pre-computed line starts, ends and texts of one `SourceFile`, built once per file during `carryTolerated`. */
+private typedef SourceLineIndex = {
+	final file:compiler.core.Source.SourceFile;
+	final starts:Array<Int>;
+	final ends:Array<Int>;
+	final texts:Array<String>;
+	final byText:Map<String, Array<Int>>;
+}
+
 /**
  * The names of the functions the last assembly started from, in name order (`FrontendCompilation.collectCachedIr`): a build whose
  * functions have the same names takes the order instead of sorting them, which was most of what collecting them cost. It is a
@@ -469,14 +478,15 @@ class FrontendCompilation {
 		checkCancelled(token);
 		resolveGraph(build, pendingBody, pendingSignatures, pendingStructural);
 		if (PeakProbe.on())
-			PeakProbe.mark("graph-done modules=" + build.names.length + " loaded=" + Lambda.count(context.state.modules)
+			PeakProbe.mark("graph-done",
+				"modules=" + build.names.length + " loaded=" + Lambda.count(context.state.modules)
 				+ " parses=" + (context.parseCount - build.parseCountAtStart) + " parseMs="
 				+ Math.round(context.parseMs - build.parseMsAtStart) + " parseBytes="
 				+ (context.parseBytes - build.parseBytesAtStart));
 		assembleSemantics(build);
 		PeakProbe.mark("semantic-assembly-done");
 		typeProgram(build);
-		PeakProbe.mark("typing-done-analysis");
+		PeakProbe.mark("type-program-done");
 		// A compile that keeps no session lowers the typed program alone: function bodies are dead once typing ends, so their
 		// owners release them before typing's collection, which then hands their pages back (docs/adr/0038).
 		context.state.keepLifetimeGroups();
@@ -598,9 +608,10 @@ class FrontendCompilation {
 		build.bodyChanged = bodyChanged;
 		build.signatureChanged = signatureChanged;
 		build.structuralChanged = structuralChanged;
-		// Placeholders go before names are resolved again for a changed set of modules, so none shadows a module that is now
-		// there; reachability makes them again for what is still missing.
-		if (context.analysisOnly && context.state.moduleSetChanges.length > 0)
+		// Placeholders go when this pass does not tolerate unresolved names (so strict checks like `validate` never see them)
+		// or before names are resolved again for a changed set of modules, so none shadows a module that is now there;
+		// reachability makes them again for what is still missing.
+		if (!context.tolerateUnresolved || context.state.moduleSetChanges.length > 0)
 			for (placeholder in ModuleReachability.removePlaceholders(modules))
 				releasePlaceholder(context, placeholder);
 		resolveAgainAfterModuleSetChanges(build);
@@ -633,20 +644,22 @@ class FrontendCompilation {
 		if (reuseGraph && cachedReachability != null) {
 			names = cachedReachability.names.copy();
 			initializationClasses = cachedReachability.initializationClasses.copy();
-			if (context.analysisOnly)
-				context.moduleAnalyzer.suggestImports(ModuleReachability.reportMissing(modules, names));
+			if (context.tolerateUnresolved)
+				context.moduleAnalyzer.suggestImports(ModuleReachability.reportMissing(modules, names,
+					name -> context.state.writableState(name, build.rollbackModules)));
 		} else {
-			var reachability = new ModuleReachability(modules, entryModule, graphRoots, context.analysisOnly);
+			var reachability = new ModuleReachability(modules, entryModule, graphRoots, context.tolerateUnresolved);
 			while (reachability.hasNext(token)) {
 				var reachableState = reachability.next();
 				if (reachableState.ast == null)
 					reachableState = parseReached(build, reachableState.name);
 				reachability.includeDependencies(reachableState);
 			}
-			try names = reachability.finish(token) catch (error:CompileError) {
-				context.moduleAnalyzer.suggestImports(error.diagnostics);
-				throw error;
-			}
+			try names = reachability.finish(token,
+				name -> context.state.writableState(name, build.rollbackModules)) catch (error:CompileError) {
+					context.moduleAnalyzer.suggestImports(error.diagnostics);
+					throw error;
+				}
 			// An editor's analysis went on past what is missing: its diagnostics offer imports as a failed build's would.
 			if (reachability.missing.length > 0)
 				context.moduleAnalyzer.suggestImports(reachability.missing);
@@ -752,20 +765,21 @@ class FrontendCompilation {
 			checkCancelled(build.token);
 			var previousSemantic = context.state.semanticProgram;
 			var canReuseSemantic = previousSemantic != null
+				&& (previousSemantic.tolerated != null) == context.tolerateUnresolved
 				&& CompilationContext.mapIsEmpty(build.signatureChanged)
 				&& CompilationContext.mapIsEmpty(build.structuralChanged)
 				&& sameDeclarations(previousSemantic.program, canonicalProgram);
 			var semantic:SemanticProgram, leftOut = leftOutDeclarations(context, names);
 			// Reused declarations are the same declarations, from the same modules, so what they left out is the same too.
 			if (canReuseSemantic && previousSemantic != null) {
-				carryTolerated(context, previousSemantic.declarations, selected);
 				semantic = previousSemantic.replaceBodies(canonicalProgram, selected);
+				carryTolerated(context, semantic, selected);
 			} else {
-				semantic = SemanticProgram.analyze(canonicalProgram, leftOut, context.analysisOnly);
+				semantic = SemanticProgram.analyze(canonicalProgram, leftOut, context.tolerateUnresolved);
 				// The new index records again what the declarations name that there is not; the bodies that had a name there is
 				// not are typed again with the selected ones, so what they still miss is recorded, and nothing else is kept.
-				if (previousSemantic != null && context.analysisOnly)
-					reselectTolerating(previousSemantic.declarations, semantic, canonicalProgram, selected);
+				if (previousSemantic != null && context.tolerateUnresolved)
+					reselectTolerating(previousSemantic, semantic, canonicalProgram, selected);
 			}
 			toleratedFrom = semantic;
 			semantic.staticExtensions = semanticAssembly.staticExtensions;
@@ -779,7 +793,9 @@ class FrontendCompilation {
 			semantic.declarations.bindSourcePackages(new compiler.SourcePackages(context.options.sourcePackages));
 			build.allocationAfterAnalysis = AllocationMeter.sample();
 			build.analysisDoneAt = now();
-			var typedResult = Typer.type(semantic, {
+			semantic.declarations.tolerateUnresolvedReadOnly = false;
+			semantic.declarations.bindTolerated(semantic.tolerated, semantic.toleratedIn);
+			var typedResult = try Typer.type(semantic, {
 				selected: selected,
 				externals: context.natives.signatures(),
 				entryPoint: semanticAssembly.entryPoint,
@@ -800,7 +816,14 @@ class FrontendCompilation {
 				defaults: selectedDefaults(build),
 				// The editor indexes the bodies checked alone, and lint reads them.
 				keepCheckedBodies: build.indexSemantics
-			});
+			}) catch (error:Dynamic) {
+				semantic.declarations.bindTolerated(null, null);
+				semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
+				semantic.declarations.bindReads(null);
+				throw error;
+			};
+			semantic.declarations.bindTolerated(null, null);
+			semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
 			build.allocationAfterProgramTyping = AllocationMeter.sample();
 			build.typingDoneAt = now();
 			var typedNew = typedResult.program;
@@ -853,7 +876,7 @@ class FrontendCompilation {
 	 * (`DeclarationIndex.tolerated`), once: the analysis goes on, and they are its diagnostics.
 	 */
 	static function reportTolerated(build:FrontendBuild, semantic:Null<SemanticProgram>, names:Array<String>):Void {
-		var tolerated = semantic == null ? null : semantic.declarations.tolerated;
+		var tolerated = semantic == null ? null : semantic.tolerated;
 		if (tolerated == null || tolerated.length == 0)
 			return;
 		var context = build.context;
@@ -883,20 +906,44 @@ class FrontendCompilation {
 		of them goes (typing it again records what is still unknown there), and the rest are moved to their module's current text,
 		found as the body is (`BodyFingerprint`: by its line's text, nearest where it was), so no older text is kept.
 	**/
-	static function carryTolerated(context:CompilationContext, declarations:compiler.types.DeclarationIndex,
+	static function carryTolerated(context:CompilationContext, semantic:SemanticProgram,
 			selected:Map<String, Bool>):Void {
-		var tolerated = declarations.tolerated, functions = declarations.toleratedIn;
-		if (tolerated == null || functions == null)
+		var tolerated = semantic.tolerated, functions = semantic.toleratedIn;
+		if (tolerated == null || functions == null || tolerated.length == 0)
 			return;
 		var byPath:Map<String, compiler.core.Source.SourceFile> = [];
 		for (state in context.state.modules)
 			byPath.set(state.source.path, state.source);
-		var index = tolerated.length;
+		var selectedOwners:Map<String, Bool> = [];
+		for (name in selected.keys()) {
+			var dot = name.indexOf(".");
+			while (dot >= 0) {
+				selectedOwners.set(name.substr(0, dot), true);
+				dot = name.indexOf(".", dot + 1);
+			}
+		}
+		var lineCache:Array<SourceLineIndex> = [],
+			index = tolerated.length;
 		while (index-- > 0) {
 			var fn = functions[index],
 				diagnostic = tolerated[index],
-				current = byPath.get(diagnostic.span.file.path);
-			var moved = fn != null && selected.exists(fn) || current == null ? null : relocated(diagnostic, current);
+				current = byPath.get(diagnostic.span.file.path),
+				drop = current == null;
+			if (!drop && fn != null) {
+				if (selected.exists(fn))
+					drop = true;
+				else {
+					var initOwner = compiler.semantic.InitializerUnit.ownerClass(fn);
+					if (initOwner != null) {
+						var classDecl = semantic.declarations.classes.header(initOwner);
+						if (classDecl == null || selectedOwners.exists(initOwner)
+							|| diagnostic.span.file.origin != current
+							|| (classDecl.typeParameters.length > 0 && hasInferredField(classDecl)))
+							drop = true;
+					}
+				}
+			}
+			var moved = drop || current == null ? null : relocated(diagnostic, current, lineCache);
 			if (moved == null) {
 				tolerated.splice(index, 1);
 				functions.splice(index, 1);
@@ -905,8 +952,15 @@ class FrontendCompilation {
 		}
 	}
 
-	static function reselectTolerating(previous:compiler.types.DeclarationIndex, semantic:SemanticProgram,
-			program:AstProgram,
+	/** Matches `ProgramTyper.hasInferredField`: only cached generic classes with inferred fields are refreshed. */
+	static function hasInferredField(declaration:compiler.syntax.Ast.AstClass):Bool {
+		for (field in declaration.fields)
+			if (field.type == null && !field.isInline)
+				return true;
+		return false;
+	}
+
+	static function reselectTolerating(previous:SemanticProgram, semantic:SemanticProgram, program:AstProgram,
 			selected:Map<String, Bool>):Void {
 		var functions = previous.toleratedIn;
 		if (functions == null)
@@ -914,6 +968,13 @@ class FrontendCompilation {
 		var moduleFunctions:Null<Map<String, Bool>> = null;
 		for (fn in functions)
 			if (fn != null && !selected.exists(fn)) {
+				var initOwner = compiler.semantic.InitializerUnit.ownerClass(fn);
+				if (initOwner != null) {
+					var constructor = initOwner + ".new";
+					if (semantic.methodInfo.exists(constructor))
+						selected.set(constructor, true);
+					continue;
+				}
 				if (semantic.methodInfo.exists(fn)) {
 					selected.set(fn, true);
 					continue;
@@ -932,18 +993,74 @@ class FrontendCompilation {
 		context.state.declarationOwners.release(placeholder.name);
 	}
 
-	/** The starts of the lines of `bytes` that are the `length` bytes of `line` at `lineStart`. */
-	static function sameLines(bytes:haxe.io.Bytes, line:haxe.io.Bytes, lineStart:Int, length:Int):Array<Int> {
-		var starts = [], start = 0;
-		while (start + length <= bytes.length) {
-			if ((start + length == bytes.length || bytes.get(start + length) == 10)
-				&& sameBytes(bytes, start, line, lineStart, length))
-				starts.push(start);
-			while (start < bytes.length && bytes.get(start) != 10)
-				start++;
-			start++;
+	static function buildLineIndex(file:compiler.core.Source.SourceFile):SourceLineIndex {
+		var bytes = file.bytes,
+			length = bytes.length,
+			starts:Array<Int> = [],
+			ends:Array<Int> = [],
+			texts:Array<String> = [],
+			byText:Map<String, Array<Int>> = [],
+			start = 0;
+		while (start <= length) {
+			var end = start;
+			while (end < length && bytes.get(end) != 10)
+				end++;
+			var text = bytes.getString(start, end - start);
+			starts.push(start);
+			ends.push(end);
+			texts.push(text);
+			var group = byText.get(text);
+			if (group == null) {
+				group = [];
+				byText.set(text, group);
+			}
+			group.push(start);
+			if (end == length)
+				break;
+			start = end + 1;
 		}
-		return starts;
+		return {
+			file: file,
+			starts: starts,
+			ends: ends,
+			texts: texts,
+			byText: byText
+		};
+	}
+
+	static function lineIndexFor(file:compiler.core.Source.SourceFile,
+			cache:Array<SourceLineIndex>):SourceLineIndex {
+		for (entry in cache)
+			if (entry.file == file)
+				return entry;
+		var built = buildLineIndex(file);
+		cache.push(built);
+		return built;
+	}
+
+	static function findLineRow(starts:Array<Int>, offset:Int):Int {
+		var low = 0, high = starts.length - 1;
+		while (low < high) {
+			var mid = low + ((high - low + 1) >> 1);
+			if (starts[mid] <= offset)
+				low = mid;
+			else
+				high = mid - 1;
+		}
+		return low;
+	}
+
+	static function matchingMultiLines(bytes:haxe.io.Bytes, candidates:Null<Array<Int>>, line:haxe.io.Bytes,
+			lineStart:Int, length:Int):Array<Int> {
+		var result:Array<Int> = [];
+		if (candidates == null)
+			return result;
+		for (start in candidates)
+			if (start + length <= bytes.length
+				&& (start + length == bytes.length || bytes.get(start + length) == 10)
+				&& sameBytes(bytes, start, line, lineStart, length))
+				result.push(start);
+		return result;
 	}
 
 	static function sameBytes(left:haxe.io.Bytes, leftStart:Int, right:haxe.io.Bytes, rightStart:Int, length:Int):Bool {
@@ -953,26 +1070,41 @@ class FrontendCompilation {
 		return true;
 	}
 
-	static function relocated(diagnostic:compiler.core.Diagnostic,
-			current:compiler.core.Source.SourceFile):Null<compiler.core.Diagnostic> {
+	static function relocated(diagnostic:compiler.core.Diagnostic, current:compiler.core.Source.SourceFile,
+			cache:Array<SourceLineIndex>):Null<compiler.core.Diagnostic> {
 		var span = diagnostic.span, old = span.file;
 		if (old == current)
 			return diagnostic;
-		var oldBytes = old.bytes, bytes = current.bytes, lineStart = span.start, lineEnd = span.end;
-		while (lineStart > 0 && oldBytes.get(lineStart - 1) != 10)
-			lineStart--;
-		while (lineEnd < oldBytes.length && oldBytes.get(lineEnd) != 10)
-			lineEnd++;
+		var oldIndex = lineIndexFor(old, cache),
+			currentIndex = lineIndexFor(current, cache),
+			row = findLineRow(oldIndex.starts, span.start),
+			lineStart = oldIndex.starts[row],
+			lineEnd = oldIndex.ends[row],
+			oldLines:Null<Array<Int>>,
+			lines:Null<Array<Int>>;
 		// The line is found again among the lines written the same: the same one of them when there are as many, else the
 		// nearest.
-		var oldLines = sameLines(oldBytes, oldBytes, lineStart, lineEnd - lineStart),
-			lines = sameLines(bytes, oldBytes, lineStart, lineEnd - lineStart),
-			best = -1;
-		if (lines.length == 0)
+		if (span.end <= lineEnd) {
+			var text = oldIndex.texts[row];
+			oldLines = oldIndex.byText.get(text);
+			lines = currentIndex.byText.get(text);
+		} else {
+			var endRow = findLineRow(oldIndex.starts, span.end),
+				spanLineEnd = oldIndex.ends[endRow],
+				spanLength = spanLineEnd - lineStart,
+				firstText = oldIndex.texts[row];
+			oldLines = matchingMultiLines(old.bytes, oldIndex.byText.get(firstText), old.bytes, lineStart, spanLength);
+			lines = matchingMultiLines(current.bytes, currentIndex.byText.get(firstText), old.bytes, lineStart,
+				spanLength);
+		}
+		if (lines == null || lines.length == 0)
 			return null;
-		if (lines.length == oldLines.length)
-			best = lines[oldLines.indexOf(lineStart)];
-		else
+		var best = -1;
+		if (oldLines != null && lines.length == oldLines.length) {
+			var position = oldLines.indexOf(lineStart);
+			best = position >= 0 ? lines[position] : -1;
+		}
+		if (best < 0)
 			for (start in lines)
 				if (best < 0 || Math.abs(start - lineStart) < Math.abs(best - lineStart))
 					best = start;
@@ -996,6 +1128,7 @@ class FrontendCompilation {
 			context = build.context,
 			owners = build.semanticAssembly.owners,
 			typedByName = [for (fn in typed) fn.name => fn],
+			indexedBodies = context.indexedBodyModules,
 			indexedSpans:Map<String, Map<Int, Bool>> = [];
 		for (fn in typed) {
 			var module = recoveredFunctionModule(fn, owners, typedByName, 0);
@@ -1005,17 +1138,22 @@ class FrontendCompilation {
 				model = state == null ? null : state.semanticModel;
 			if (model == null)
 				continue;
-			model.index.indexTypedFunction(fn, context.state.semanticWorkspace.resolveSymbolId,
-				context.state.semanticWorkspace.resolveEnumCaseId, build.token);
-			var spans = indexedSpans.get(module);
-			if (spans == null) {
-				spans = [];
-				indexedSpans.set(module, spans);
-			}
-			spans.set(fn.span.start, true);
+			if (indexedBodies == null || indexedBodies.exists(module)) {
+				model.index.indexTypedFunction(fn, context.state.semanticWorkspace.resolveSymbolId,
+					context.state.semanticWorkspace.resolveEnumCaseId, build.token);
+				var spans = indexedSpans.get(module);
+				if (spans == null) {
+					spans = [];
+					indexedSpans.set(module, spans);
+				}
+				spans.set(fn.span.start, true);
+			} else
+				model.index.indexTypedSignature(fn, context.state.semanticWorkspace.resolveSymbolId);
 		}
 		indexCheckedBodies(build, failure.checkedBodies);
 		for (module in build.reindexedModules.keys()) {
+			if (indexedBodies != null && !indexedBodies.exists(module))
+				continue;
 			var state = context.state.modules.get(module),
 				model = state == null ? null : state.semanticModel;
 			if (model != null && state != null) {
@@ -1106,6 +1244,7 @@ class FrontendCompilation {
 				var state = context.state.writableState(module, build.rollbackModules);
 				state.semanticModel = new compiler.semantic.SemanticModel(state.parsedAst(), state.source, state.name,
 					state.revision, state.keptTokens());
+				state.unindexedBodies.clear();
 			}
 			context.state.semanticWorkspace.invalidateResolutionCache();
 			for (module in reindexedModules.keys()) {
@@ -1156,11 +1295,6 @@ class FrontendCompilation {
 	}
 
 	/**
-	 * The objects of the typed program: those of its classes and structures, each made again only when what it is made from changed
-	 * (`KeptObject`) and otherwise the one the session keeps, with each structure's printer; and those its typing made for closures.
-	 * Also the generator that lowers against them.
-	 */
-	/**
 	 * What `publishObjects` leaves for the rest of the frontend, without the objects, for an analysis-only session
 	 * (`Compiler.analysisOnly`): nothing it analyses reads them, and making and keeping them was most of a language server's peak
 	 * (`SessionState.irObjects`, 460 MB of 1.16 GB live with six of Exosuit's files open).
@@ -1179,6 +1313,11 @@ class FrontendCompilation {
 		build.allocationAfterObjects = AllocationMeter.sample();
 	}
 
+	/**
+	 * The objects of the typed program: those of its classes and structures, each made again only when what it is made from changed
+	 * (`KeptObject`) and otherwise the one the session keeps, with each structure's printer; and those its typing made for closures.
+	 * Also the generator that lowers against them.
+	 */
 	static function publishObjects(build:FrontendBuild):Void {
 		var context = build.context,
 			state = context.state,
@@ -1892,15 +2031,21 @@ class FrontendCompilation {
 	/** Indexes the bodies this build checked alone (`FrontendBuild.checkedBodies`) in their modules. */
 	static function indexCheckedBodies(build:FrontendBuild,
 			bodies:Array<compiler.types.typing.TypingMetrics.CheckedBody>):Void {
-		var context = build.context, assembly = build.semanticAssembly;
+		var context = build.context,
+			assembly = build.semanticAssembly,
+			indexedBodies = context.indexedBodyModules;
 		for (body in bodies) {
 			var module = assembly.owners.get(body.unit) ?? assembly.defaultUnits.get(body.unit);
 			if (module == null || !build.reindexedModules.exists(module))
 				continue;
 			var state = context.state.modules.get(module), model = state == null ? null : state.semanticModel;
-			if (model != null)
-				model.index.indexTypedFunction(body.typed, context.state.semanticWorkspace.resolveSymbolId,
-					context.state.semanticWorkspace.resolveEnumCaseId, build.token, body.ownerKind);
+			if (model != null) {
+				if (indexedBodies == null || indexedBodies.exists(module))
+					model.index.indexTypedFunction(body.typed, context.state.semanticWorkspace.resolveSymbolId,
+						context.state.semanticWorkspace.resolveEnumCaseId, build.token, body.ownerKind);
+				else
+					model.index.indexTypedSignature(body.typed, context.state.semanticWorkspace.resolveSymbolId);
+			}
 		}
 	}
 
@@ -3073,6 +3218,7 @@ class FrontendCompilation {
 				for (structure in met)
 					dropped.set(structure.name, true);
 			state.typedFunctions.remove(cached);
+			state.unindexedBodies.remove(cached);
 			state.typedSourceRevisions.remove(cached);
 			state.bodyReferences.remove(cached);
 			state.typedReaches.remove(cached);

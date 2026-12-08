@@ -92,6 +92,12 @@ class LspProtocolMain {
 		linkedManifestWorkspace();
 		recoveredDefinitionNavigation();
 		recoveredTypeNavigation();
+		dependencyFixInvalidatesFailedCache();
+		astBackedImportNavigation();
+		scopedMultiConfigWorkspace();
+		inMemoryImplicitSdkConfiguration();
+		workspaceRenameRequiresResolved();
+		hoverOnToleratedUnresolvedTypes();
 		var positions = new LspDocument("file:///workspace/Lines.hx", "/workspace/Lines.hx", 1, "one\nthree");
 		var converted:Dynamic = positions.position(6);
 		if (positions.offset(1, 2) != 6 || converted.line != 1 || converted.character != 2)
@@ -1115,6 +1121,76 @@ class LspProtocolMain {
 			|| !interruptedCompletionHasAnswer)
 			throw "completion did not return locals after joining background diagnostics";
 		Sys.println("PASS: an edit cancels background diagnostics, a completion on the analysed document joins them");
+		var otherInterruptedService = new CancellableBlockingDiagnosticLanguageService("stdlib"),
+			otherInterruptedProtocol = new LspProtocol(otherInterruptedService),
+			otherInterruptedCompletion:Dynamic = null,
+			otherResumedDiagnostics = new sys.thread.Lock(),
+			otherInterruptedDone = new sys.thread.Lock(),
+			otherUri = "file:///workspace/Other.hx",
+			otherSource = "function other():Int return 1;";
+		otherInterruptedProtocol.handle(Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {
+				textDocument: {
+					uri: uri,
+					languageId: "haxe",
+					version: 1,
+					text: source
+				}
+			}
+		}));
+		otherInterruptedService.block = true;
+		var otherInterruptedDispatcher = new LspDispatcher(otherInterruptedProtocol, response -> {
+			var parsed:Dynamic = Json.parse(response);
+			if (parsed.id == 8831) {
+				otherInterruptedCompletion = parsed;
+				otherInterruptedDone.release();
+			}
+			if (parsed.method == "textDocument/publishDiagnostics" && parsed.params.uri == otherUri)
+				otherResumedDiagnostics.release();
+		}, 4, 20);
+		otherInterruptedDispatcher.dispatch(Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {
+				textDocument: {
+					uri: otherUri,
+					languageId: "haxe",
+					version: 1,
+					text: otherSource
+				}
+			}
+		}));
+		if (!otherInterruptedService.entered.wait(10))
+			throw "background analysis on another file did not start";
+		otherInterruptedDispatcher.dispatch(Json.stringify({
+			jsonrpc: "2.0",
+			id: 8831,
+			method: "textDocument/completion",
+			params: {
+				textDocument: {uri: uri},
+				position: {line: 0, character: source.lastIndexOf("answer") + 3}
+			}
+		}));
+		if (!otherInterruptedService.cancellationObserved.wait(10))
+			throw "completion did not cancel background diagnostics on another file";
+		if (!otherInterruptedDone.wait(10))
+			throw "completion did not finish after interrupting background diagnostics on another file";
+		if (!otherResumedDiagnostics.wait(10))
+			throw "completion interruption did not resume diagnostics on another file";
+		otherInterruptedDispatcher.finish();
+		var otherInterruptedCompletionHasAnswer = false;
+		if (otherInterruptedCompletion != null && otherInterruptedCompletion.result != null)
+			for (item in cast(otherInterruptedCompletion.result.items, Array<Dynamic>))
+				if (item.label == "answer")
+					otherInterruptedCompletionHasAnswer = true;
+		if (otherInterruptedCompletion == null
+			|| otherInterruptedCompletion.result == null
+			|| otherInterruptedCompletion.error != null
+			|| !otherInterruptedCompletionHasAnswer)
+			throw "completion did not return locals after interrupting background diagnostics";
+		Sys.println("PASS: foreground completion interrupts background diagnostics on another file and they resume afterward");
 		var syntaxTokenService = new CountingDiagnosticLanguageService("stdlib"),
 			syntaxTokenProtocol = new LspProtocol(syntaxTokenService),
 			syntaxTokenUri = "file:///workspace/SyntaxTokens.hx",
@@ -1873,6 +1949,261 @@ class LspProtocolMain {
 		if (rename.error == null || rename.error.code != -32801)
 			throw "navigation fallback weakened rename freshness protection";
 		Sys.println("PASS: current recovered this.member definitions, shadowing and edits with broken dependencies; rename remains protected");
+	}
+
+	/**
+	 * Fixing a dependency while diagnostics are deferred advances `inputRevision`, so a previously failed dependent
+	 * re-analyses on the next request instead of being skipped as having current syntax.
+	 */
+	static function dependencyFixInvalidatesFailedCache():Void {
+		var service = new LanguageService("stdlib", null, true),
+			protocol = new LspProtocol(service),
+			depUri = "file:///workspace/dep/Dep.hx",
+			mainUri = "file:///workspace/dep/UseDep.hx",
+			brokenDep = "package workspace.dep; class Dep { public static function value():String return \"bad\"; }",
+			fixedDep = "package workspace.dep; class Dep { public static function value():Int return 42; }",
+			mainSource =
+				"package workspace.dep; class UseDep { public static function read():Int { var n:Int = Dep.value(); return n; } }";
+		protocol.enableDeferredDiagnostics();
+		protocol.handle(Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {textDocument: {uri: depUri, languageId: "haxe", version: 1, text: brokenDep}}
+		}));
+		protocol.handle(Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {textDocument: {uri: mainUri, languageId: "haxe", version: 1, text: mainSource}}
+		}));
+		protocol.handle(Json.stringify({
+			jsonrpc: "2.0",
+			id: 9101,
+			method: "textDocument/hover",
+			params: {textDocument: {uri: mainUri}, position: {line: 0, character: mainSource.lastIndexOf("n;") + 1}}
+		}));
+		if (service.isCurrent("/workspace/dep/UseDep.hx"))
+			throw "broken dependency unexpectedly produced a current dependent snapshot";
+		protocol.handle(documentChangeMessage(depUri, 2, fixedDep));
+		var recovered = request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 9102,
+			method: "textDocument/hover",
+			params: {textDocument: {uri: mainUri}, position: {line: 0, character: mainSource.lastIndexOf("n;") + 1}}
+		}));
+		if (!service.isCurrent("/workspace/dep/UseDep.hx") || recovered.result == null)
+			throw "fixing a dependency did not invalidate the dependent's failed analysis cache";
+		Sys.println("PASS: fixing a dependency invalidates a previously failed dependent under deferred diagnostics");
+	}
+
+	/** Import and using lines resolve via the compiler's typed index and real-AST fallback without hand-rolled lexing. */
+	static function astBackedImportNavigation():Void {
+		var service = new LanguageService("stdlib", null, true),
+			protocol = new LspProtocol(service),
+			helperUri = "file:///workspace/imp/Helper.hx",
+			helperSource =
+				"package workspace.imp;\nclass Helper {\n\tpublic static function answer():Int return 42;\n}\n",
+			mainUri = "file:///workspace/imp/BrokenUser.hx",
+			brokenSource =
+				"package workspace.imp;\nimport workspace.imp.Helper as H;\nimport workspace.imp.Helper.answer;\nclass BrokenUser { function bad(:Int {} }\n",
+			brokenDoc = new LspDocument(mainUri, "/workspace/imp/BrokenUser.hx", 1, brokenSource);
+		protocol.handle(Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {textDocument: {uri: helperUri, languageId: "haxe", version: 1, text: helperSource}}
+		}));
+		protocol.handle(Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {textDocument: {uri: mainUri, languageId: "haxe", version: 1, text: brokenSource}}
+		}));
+		var aliasDef = request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 9110,
+			method: "textDocument/definition",
+			params: {textDocument: {uri: mainUri}, position: brokenDoc.position(brokenSource.indexOf("as H") + 3)}
+		}));
+		if (aliasDef.result == null || aliasDef.result.uri != helperUri || aliasDef.result.range.start.line != 1)
+			throw "AST-backed import alias definition failed: " + Json.stringify(aliasDef);
+		var memberDef = request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 9111,
+			method: "textDocument/definition",
+			params: {textDocument: {uri: mainUri}, position: brokenDoc.position(brokenSource.indexOf(".answer") + 2)}
+		}));
+		if (memberDef.result == null || memberDef.result.uri != helperUri || memberDef.result.range.start.line != 2)
+			throw "AST-backed static import member definition failed: " + Json.stringify(memberDef);
+		var memberHover = request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 9112,
+			method: "textDocument/hover",
+			params: {textDocument: {uri: mainUri}, position: brokenDoc.position(brokenSource.indexOf(".answer") + 2)}
+		}));
+		if (memberHover.result == null
+			|| (memberHover.result.contents.value:String).indexOf("answer") < 0)
+			throw "AST-backed import hover failed: " + Json.stringify(memberHover);
+		Sys.println("PASS: AST-backed import definition and hover resolve aliases and static members even in broken files");
+	}
+
+	/** Two-project workspaces keep both compilers cached and isolate each project's sources. */
+	static function scopedMultiConfigWorkspace():Void {
+		var base = haxe.io.Path.normalize(sys.FileSystem.fullPath("out")) + "/lsp-scoped-multi-"
+			+ Std.random(0x7fffffff);
+		try {
+			sys.FileSystem.createDirectory(base + "/proj-a/src");
+			sys.FileSystem.createDirectory(base + "/proj-b/src");
+			sys.io.File.saveContent(base + "/proj-a/build.hxml", "-cp src\n-main AppA\n");
+			sys.io.File.saveContent(base + "/proj-b/build.hxml", "-cp src\n-main AppB\n");
+			var pathA = base + "/proj-a/src/AppA.hx",
+				pathB = base + "/proj-b/src/AppB.hx",
+				sourceA = "class AppA { public static function main():Int return 1; }",
+				sourceB = "class AppB { public static function main():Int return 2; }";
+			sys.io.File.saveContent(pathA, sourceA);
+			sys.io.File.saveContent(pathB, sourceB);
+			var service = new LanguageService("stdlib", null, true),
+				protocol = new LspProtocol(service);
+			if (service.configurationCompilerLimit != 2)
+				throw 'expected configurationCompilerLimit == 2, got ${service.configurationCompilerLimit}';
+			request(protocol, Json.stringify({
+				jsonrpc: "2.0",
+				id: 9120,
+				method: "initialize",
+				params: {
+					workspaceFolders: [
+						{uri: FileUri.fromPath(base + "/proj-a"), name: "proj-a"},
+						{uri: FileUri.fromPath(base + "/proj-b"), name: "proj-b"}
+					]
+				}
+			}));
+			if (service.compiler.modules.exists("AppB"))
+				throw "proj-a compiler was polluted with proj-b sources";
+			if (protocol.project.configurationFor("") != null)
+				throw "empty-path configurationFor matched a project in a multi-config workspace";
+			var wsDiag = request(protocol, Json.stringify({
+				jsonrpc: "2.0",
+				id: 9121,
+				method: "workspace/diagnostic",
+				params: {previousResultIds: []}
+			}));
+			var uris = [for (item in cast(wsDiag.result.items, Array<Dynamic>)) Std.string(item.uri)];
+			if (uris.indexOf(FileUri.fromPath(pathA)) < 0 || uris.indexOf(FileUri.fromPath(pathB)) < 0)
+				throw "multi-config workspace/diagnostic omitted a project's module: " + uris;
+			if (!service.compiler.modules.exists("AppA") || service.compiler.modules.exists("AppB"))
+				throw "multi-config workspace/diagnostic did not restore the user's active configuration";
+		} catch (failure:Dynamic) {
+			FileTree.remove(base);
+			throw failure;
+		}
+		FileTree.remove(base);
+		Sys.println("PASS: two-project workspaces scope sources per configuration and restore active configuration");
+	}
+
+	/** Loose unconfigured workspaces build their implicit SDK configuration purely in memory without touching TEMP. */
+	static function inMemoryImplicitSdkConfiguration():Void {
+		var tempRoot = Sys.getEnv("TEMP") ?? Sys.getEnv("TMP") ?? Sys.getEnv("TMPDIR") ?? "/tmp",
+			base = haxe.io.Path.normalize(sys.FileSystem.fullPath(tempRoot)) + "/lsp-implicit-sdk-"
+				+ Std.random(0x7fffffff);
+		try {
+			sys.FileSystem.createDirectory(base + "/loose");
+			sys.FileSystem.createDirectory(base + "/sdk/packages/demo/src/demo");
+			sys.io.File.saveContent(base + "/sdk/packages/demo/haxeon.json",
+				'{"version":1,"package":{"name":"demo"},"sourceRoots":["src"],"scopeSourceRoots":false}');
+			sys.io.File.saveContent(base + "/sdk/packages/demo/src/demo/Thing.hx",
+				"package demo; class Thing { public static function ok():Int return 7; }");
+			var loosePath = base + "/loose/Main.hx",
+				looseUri = FileUri.fromPath(loosePath),
+				looseSource = "import demo.Thing; class Main { public static function main():Int return Thing.ok(); }";
+			sys.io.File.saveContent(loosePath, looseSource);
+			var service = new LanguageService("stdlib", null, true),
+				protocol = new LspProtocol(service);
+			protocol.project.bundledPackages = base + "/sdk/packages";
+			request(protocol, Json.stringify({
+				jsonrpc: "2.0",
+				id: 9130,
+				method: "initialize",
+				params: {rootUri: FileUri.fromPath(base + "/loose")}
+			}));
+			var implicit = protocol.project.implicitConfiguration;
+			if (implicit == null || implicit.file.indexOf("haxeon-lsp-implicit") >= 0
+				|| sys.FileSystem.exists(implicit.file))
+				throw "implicit SDK configuration was missing or wrote a manifest to disk";
+			protocol.handle(Json.stringify({
+				jsonrpc: "2.0",
+				method: "textDocument/didOpen",
+				params: {textDocument: {uri: looseUri, languageId: "haxe", version: 1, text: looseSource}}
+			}));
+			if (!service.isCurrent(protocol.project.compilerPath(loosePath)))
+				throw "in-memory implicit SDK configuration did not resolve bundled package";
+		} catch (failure:Dynamic) {
+			FileTree.remove(base);
+			throw failure;
+		}
+		FileTree.remove(base);
+		Sys.println("PASS: loose-file implicit SDK configuration resolves bundled packages purely in memory");
+	}
+
+	/** Rename refuses when another loaded workspace module has a tolerated unresolved name that could hide a use. */
+	static function workspaceRenameRequiresResolved():Void {
+		var service = new LanguageService("stdlib", null, true),
+			protocol = new LspProtocol(service),
+			cleanUri = "file:///workspace/ren/Clean.hx",
+			cleanSource = "package workspace.ren; class Clean { public static function target():Int return 1; }",
+			unresolvedUri = "file:///workspace/ren/Unresolved.hx",
+			unresolvedSource =
+				"package workspace.ren; import missing.Gone; class Unresolved { public static function call():Int return Clean.target(); }";
+		protocol.handle(Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {textDocument: {uri: cleanUri, languageId: "haxe", version: 1, text: cleanSource}}
+		}));
+		protocol.handle(Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {textDocument: {uri: unresolvedUri, languageId: "haxe", version: 1, text: unresolvedSource}}
+		}));
+		var renameResponses = protocol.handle(Json.stringify({
+			jsonrpc: "2.0",
+			id: 9140,
+			method: "textDocument/rename",
+			params: {
+				textDocument: {uri: cleanUri},
+				position: {line: 0, character: cleanSource.indexOf("target") + 2},
+				newName: "renamedTarget"
+			}
+		}));
+		var rename:Dynamic = Json.parse(renameResponses[0]);
+		if (rename.error == null || rename.error.code != -32801)
+			throw "rename proceeded despite an unresolved name in another workspace module: " + renameResponses[0];
+		Sys.println("PASS: rename refuses when another workspace module has a tolerated unresolved name");
+	}
+
+	static function hoverOnToleratedUnresolvedTypes():Void {
+		var service = new LanguageService("stdlib", null, true),
+			protocol = new LspProtocol(service),
+			uri = "file:///workspace/Foo.hx",
+			source = "class Foo extends MissingBase { public function bar(x:UnknownType):Int return 1; }";
+		protocol.handle(Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {textDocument: {uri: uri, languageId: "haxe", version: 1, text: source}}
+		}));
+		var classHover = request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 9150,
+			method: "textDocument/hover",
+			params: {textDocument: {uri: uri}, position: {line: 0, character: source.indexOf("Foo") + 1}}
+		}));
+		if (classHover.result == null)
+			throw "hover on class with tolerated missing supertype returned null: " + Json.stringify(classHover);
+		var methodHover = request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 9151,
+			method: "textDocument/hover",
+			params: {textDocument: {uri: uri}, position: {line: 0, character: source.indexOf("bar") + 1}}
+		}));
+		if (methodHover.result == null)
+			throw "hover on method with tolerated unresolved parameter type returned null: "
+				+ Json.stringify(methodHover);
+		Sys.println("PASS: hover on declarations with tolerated unresolved types succeeds without internal error");
 	}
 
 	/** `file:` URIs are percent-encoded, never form-encoded: a `+` in a path is a plus. */

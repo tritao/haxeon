@@ -10,31 +10,41 @@ import haxeon.ui.animation.Animation;
 class AnimationScheduler {
 	final active:Array<AnimationHandle>;
 	internal var onFrameRequested:Null<Void->Void>;
-	/**
-	 * Set by a host while it renders a frame after which it reads `waitSeconds` again (the desktop UiHost): an animation
-	 * that starts by waiting, tracked during that frame, then needs no frame of its own to be scheduled.
-	 */
-	internal var hostReadsWaitAfterFrame = false;
-
-	/** Whether `track` skipped a frame request while `hostReadsWaitAfterFrame` was set; the host clears it. */
-	internal var skippedFrameRequest = false;
+	var hostReadsWaitAfterFrame = false;
+	var skippedFrameRequest = false;
+	var deferFreshAnimations = false;
 
 	internal function new() {
 		active = [];
 		onFrameRequested = null;
 	}
 
-	/** Registers an animation and returns a stable handle for its lifetime. */
+	/**
+	 * Registers an animation and returns a stable handle for its lifetime. Re-tracking an already active animation
+	 * preserves its existing handle, marks a waiting delayed animation fresh so prior idle wall time is not subtracted
+	 * on the next host frame (leaving continuous animations untouched), and schedules a frame (or defers it to the
+	 * host's wait scope).
+	 */
 	public function track(animation:Animation):AnimationHandle {
 		if (animation == null)
 			throw "Cannot track a null animation";
+		var existing:Null<AnimationHandle> = null;
 		for (handle in active)
-			if (handle.matches(animation))
-				return handle;
-		var handle = new AnimationHandle(this, animation);
-		active.push(handle);
-		if (!hostReadsWaitAfterFrame || !(animation is DelayedAnimation)
-			|| (cast animation:DelayedAnimation).delaySeconds() <= 0.0)
+			if (handle.matches(animation)) {
+				existing = handle;
+				break;
+			}
+		var delayed = (animation is DelayedAnimation) && (cast animation:DelayedAnimation).delaySeconds() > 0.0;
+		var handle:AnimationHandle;
+		if (existing != null) {
+			if (delayed)
+				existing.fresh = true;
+			handle = existing;
+		} else {
+			handle = new AnimationHandle(this, animation);
+			active.push(handle);
+		}
+		if (!hostReadsWaitAfterFrame || !delayed)
 			requestFrame();
 		else
 			skippedFrameRequest = true;
@@ -67,10 +77,13 @@ class AnimationScheduler {
 		if (!finite(deltaSeconds) || deltaSeconds < 0.0)
 			throw "Animation time must be finite and non-negative";
 		if (active.length == 0) return;
+		var deferFresh = deferFreshAnimations;
 		var current = active.copy();
 		for (handle in current) {
 			if (active.indexOf(handle) < 0) continue;
-			if (!handle.advance(deltaSeconds)) removeHandle(handle);
+			var step = deferFresh && handle.fresh ? 0.0 : deltaSeconds;
+			handle.fresh = false;
+			if (!handle.advance(step)) removeHandle(handle);
 		}
 		if (needsFrame)
 			requestFrame();
@@ -114,6 +127,66 @@ class AnimationScheduler {
 		return earliest;
 	}
 
+	/**
+	 * Begins a host frame whose delta covers wall time since the previous frame. Returns the earliest wait among
+	 * animations already settled before this frame (or -1), while deferring newly tracked or re-tracked animations to
+	 * receive 0 on this frame so prior idle time is not subtracted from them. Pair with `endHostFrame`.
+	 */
+	internal function beginHostFrame():Float {
+		deferFreshAnimations = true;
+		return settledWaitSeconds();
+	}
+
+	/** Ends a host frame started by `beginHostFrame`, marking every active animation settled as of this frame. */
+	internal function endHostFrame():Void {
+		deferFreshAnimations = false;
+		settleFresh();
+	}
+
+	/** Whether any active delayed animation is still waiting for a settling host frame before its deadline starts. */
+	internal function hasFreshDelayed():Bool {
+		for (handle in active)
+			if (handle.fresh && handle.delaySeconds() > 0.0)
+				return true;
+		return false;
+	}
+
+	/**
+	 * Marks a render scope after which the host reads `waitSeconds()` to schedule its next wake: a delayed animation
+	 * tracked during this scope skips its immediate frame request, reported by `endHostWaitScope`.
+	 */
+	internal function beginHostWaitScope():Void {
+		hostReadsWaitAfterFrame = true;
+		skippedFrameRequest = false;
+	}
+
+	/** Ends a scope started by `beginHostWaitScope`, returning whether any delayed animation skipped a frame request. */
+	internal function endHostWaitScope():Bool {
+		var skipped = skippedFrameRequest;
+		hostReadsWaitAfterFrame = false;
+		skippedFrameRequest = false;
+		return skipped;
+	}
+
+	function settledWaitSeconds():Float {
+		var earliest = -1.0;
+		for (handle in active) {
+			if (handle.fresh)
+				continue;
+			var delay = handle.delaySeconds();
+			if (delay <= 0.0)
+				return -1.0;
+			if (earliest < 0.0 || delay < earliest)
+				earliest = delay;
+		}
+		return earliest;
+	}
+
+	function settleFresh():Void {
+		for (handle in active)
+			handle.fresh = false;
+	}
+
 	function requestFrame():Void {
 		if (onFrameRequested != null)
 			onFrameRequested();
@@ -132,10 +205,14 @@ class AnimationHandle {
 	public var active(default, null):Bool;
 
 	@:allow(haxeon.ui.animation.AnimationScheduler)
+	var fresh:Bool;
+
+	@:allow(haxeon.ui.animation.AnimationScheduler)
 	private function new(scheduler:AnimationScheduler, animation:Animation) {
 		this.scheduler = scheduler;
 		this.animation = animation;
 		active = true;
+		fresh = true;
 	}
 
 	/** Removes this animation from its scheduler. Repeated cancellation is safe. */

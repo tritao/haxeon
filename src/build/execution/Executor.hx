@@ -450,12 +450,17 @@ class Executor implements ExecutionBackend {
 		return result;
 	}
 
-	/** Milliseconds since the epoch as decimal digits; an Int would overflow and a Float could print with an exponent. */
+	/** Milliseconds since the epoch as decimal digits; avoids 32-bit Int overflow (Y2038) and Float scientific notation. */
 	static function millisecondsNow():String {
-		var now = Sys.time(), seconds = Math.ffloor(now), milliseconds = Std.int((now - seconds) * 1000.0);
-		if (milliseconds > 999)
-			milliseconds = 999;
-		return Std.string(Std.int(seconds)) + StringTools.lpad(Std.string(milliseconds), "0", 3);
+		var ms = Math.ffloor(Sys.time() * 1000.0);
+		if (ms <= 0.0)
+			return "0";
+		var chunk = 1000000000.0,
+			high = Math.ffloor(ms / chunk),
+			low = Std.int(ms - high * chunk);
+		if (high <= 0.0)
+			return Std.string(low);
+		return Std.string(Std.int(high)) + StringTools.lpad(Std.string(low), "0", 9);
 	}
 
 	/** Length of the longest chain of dependents below each action, counting itself. */
@@ -534,12 +539,10 @@ class Executor implements ExecutionBackend {
 				case Compiler(_, _, _, _, invoke):
 					invoke();
 			};
-			tools.WatchEvents.mark("action-invoked");
 			if (status == 0)
 				requireOutputs(action);
 			if (status == 0)
 				fingerprint = producedFingerprint(action, dependencyFingerprints, fingerprint);
-			tools.WatchEvents.mark("action-fingerprinted");
 			if (status == 0 && isCacheable(action)) {
 				// Compilation may discover a different set of source dependencies. Save their completed fingerprint.
 				if (isCompiler(action))

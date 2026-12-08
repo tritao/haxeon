@@ -72,6 +72,15 @@ class SemanticProgram {
 	 */
 	public var replacedEnums(default, null):Null<Map<String, Bool>> = null;
 
+	/**
+	 * The unknown names tolerated while this semantic program was analyzed and typed (`DeclarationIndex.tolerated`), and the
+	 * function whose body each came from (`DeclarationIndex.toleratedIn`). Each candidate built by `replaceBodies` gets its own
+	 * copies so a cancelled or failed analysis never mutates the committed snapshot.
+	 */
+	public var tolerated(default, null):Null<Array<compiler.core.Diagnostic>> = null;
+
+	public var toleratedIn(default, null):Null<Array<Null<String>>> = null;
+
 	public static function analyze(program:AstProgram,
 			?leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>,
 			tolerateUnknownTypes = false):SemanticProgram {
@@ -107,11 +116,14 @@ class SemanticProgram {
 			lifecycle.advanceAll(SignatureTyped);
 			signaturesAt = Sys.time() * 1000.0;
 		}
-		return new SemanticProgram(inferred, declarations, null, null, null, lifecycle, {
+		var result = new SemanticProgram(inferred, declarations, null, null, null, lifecycle, {
 			declarationMs: declaredAt - started,
 			shapeConnectionMs: shapesAt - declaredAt,
 			signatureTypingMs: signaturesAt - shapesAt
 		});
+		declarations.bindTolerated(null, null);
+		declarations.tolerateUnresolvedReadOnly = (result.tolerated != null);
+		return result;
 	}
 
 	/**
@@ -263,6 +275,9 @@ class SemanticProgram {
 		next.classSources = nextClassSources;
 		next.positions = positions;
 		next.replacedEnums = replacedEnums;
+		next.tolerated = tolerated == null ? null : tolerated.copy();
+		next.toleratedIn = toleratedIn == null ? null : toleratedIn.copy();
+		declarations.tolerateUnresolvedReadOnly = (next.tolerated != null);
 		return next;
 	}
 
@@ -380,6 +395,8 @@ class SemanticProgram {
 		this.program = program;
 		this.declarations = declarations;
 		lifetimeGroups = LifetimeGroups.of(program);
+		tolerated = declarations.tolerated;
+		toleratedIn = declarations.toleratedIn;
 		relations = preparedRelations == null ? new TypeRelations(declarations) : preparedRelations;
 		lifecycle = preparedLifecycle == null ? new DeclarationLifecycle(declarations,
 			SignatureTyped) : preparedLifecycle;

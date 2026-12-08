@@ -82,7 +82,7 @@ class CompilerSources {
 		if (digests == null)
 			digests = new ContentDigestCache();
 		return 'sources ${AotCompiler.sourcesDigest(home, source, digests)}\nbuilder ${digests.file(compiler)}\n'
-			+ 'arguments ${selfHostedFlags(WORKER_MAIN).join(" ")}\n';
+			+ 'arguments ${selfHostedFlags(WORKER_MAIN, source).join(" ")}\n';
 	}
 
 	/** What builds programs from these sources: the self-hosted compiler when there is one, else the pinned Haxe. */
@@ -98,12 +98,14 @@ class CompilerSources {
 	 */
 	public static function selfHostedArguments(source:String, mainClass:String, output:String,
 			sourcesFile:String):Array<String> {
-		var root = checkout(source), directories = ["src", "stdlib", "lib/portable"], files = [];
+		var root = checkout(source), directories = ["src", "stdlib"], files = [];
+		if (FileSystem.exists(Path.join([root, "lib", "portable"])))
+			directories.push("lib/portable");
 		for (directory in directories)
 			collect(root, directory, files);
 		files.sort((left, right) -> left < right ? -1 : (left > right ? 1 : 0));
 		sys.io.File.saveContent(sourcesFile, files.join("\n") + "\n");
-		return selfHostedFlags(mainClass).concat(["--sources-file=" + sourcesFile, "--output=" + output]);
+		return selfHostedFlags(mainClass, source).concat(["--sources-file=" + sourcesFile, "--output=" + output]);
 	}
 
 	/**
@@ -111,14 +113,17 @@ class CompilerSources {
 	 * (`WORKER_MAIN`) they are part of its stamp (`workerStamp`); CMakeLists.txt builds the prebuilt worker with the same
 	 * (HAXEON_WORKER_ARGUMENTS in cmake/haxeon-compiler-server.cmake).
 	 */
-	public static function selfHostedFlags(mainClass:String):Array<String>
-		return [
+	public static function selfHostedFlags(mainClass:String, ?source:String):Array<String> {
+		var flags = [
 			"--build-mode=" + tools.dev.ToolArtifacts.BUILD_MODE,
 			"--entry=" + mainClass,
 			"--root=src",
-			"--root=stdlib",
-			"--root=lib/portable"
+			"--root=stdlib"
 		];
+		if (source == null || FileSystem.exists(Path.join([checkout(source), "lib", "portable"])))
+			flags.push("--root=lib/portable");
+		return flags;
+	}
 
 	static function collect(root:String, relative:String, into:Array<String>):Void {
 		var path = Path.join([root, relative]);

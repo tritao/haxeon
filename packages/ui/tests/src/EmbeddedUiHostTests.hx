@@ -88,15 +88,35 @@ private class EmbeddedApp implements UiApplication {
 	Expect.that(failedStage == UiHostStage.ApplicationStart, "a failing factory is a UiHostError of the start");
 
 	var app:Null<EmbeddedApp> = null;
+	var frameRequests = 0;
 	var host = EmbeddedUiHost.attach(created -> {
 		var made = new EmbeddedApp(created);
 		app = made;
 		return made;
-	}, surface.nativeHandle(), runtime.events, fonts, 320, 192, 2.0, true);
+	}, surface.nativeHandle(), runtime.events, fonts, 320, 192, 2.0, true, () -> frameRequests++);
 	defer host.dispose();
 	var embedded:EmbeddedApp = cast app;
 	Expect.that(host.isActive() && host.app() == embedded, "the application runs once attached");
 	Expect.that(embedded.context().density == Density.Touch, "a touch-primary host makes a touch-density application");
+
+	// nextWakeSeconds reflects pollIntervalSeconds (default 1/60, finite, and event-only infinity), skips frame wakes
+	// while the surface is unavailable (avoiding a spin loop while backgrounded), and includes caret deadlines once ready.
+	var now = PlatformClock.now();
+	Expect.that((host.nextWakeSeconds(now) - 1.0 / 60.0).abs() < 0.001, "default onPoll wakes at 60 Hz");
+	host.context.pollIntervalSeconds = 0.75;
+	Expect.that((host.nextWakeSeconds(now) - 0.75).abs() < 0.001, "explicit pollIntervalSeconds controls wake");
+	host.context.pollIntervalSeconds = Math.POSITIVE_INFINITY;
+	Expect.that(host.nextWakeSeconds(now) == Math.POSITIVE_INFINITY, "event-only pollIntervalSeconds returns infinity");
+	embedded.context().textInput.activate();
+	embedded.context().textInput.requestCaretFrameAt(now + 0.25);
+	Expect.that(host.nextWakeSeconds(now) == Math.POSITIVE_INFINITY,
+		"caret wake is suppressed while the surface is unavailable");
+	host.setSurfaceAvailable(true);
+	Expect.that((host.nextWakeSeconds(now) - 0.25).abs() < 0.001, "nextWakeSeconds includes caret deadline");
+	Expect.that((host.nextWakeSeconds(now + 0.1) - 0.15).abs() < 0.001,
+		"repeated nextWakeSeconds calls retain the caret deadline until the next frame");
+	embedded.context().textInput.deactivate();
+	host.context.pollIntervalSeconds = 0.0;
 
 	// The host follows its surface's events: lost, then the platform's own ready event, which is still queued.
 	var source = new Handle(surface.nativeHandle().rawValue);
@@ -124,8 +144,10 @@ private class EmbeddedApp implements UiApplication {
 	Expect.that(host.back() && embedded.backs == 1, "the application consumes Back");
 
 	// A frame on the available surface builds the application's view, then draws or fails as a UiHostError.
+	var requestsBeforeSurface = frameRequests;
 	runtime.events.dispatch(SurfaceResize(source, 160, 96, 320, 192));
 	runtime.events.dispatch(SurfaceReady(source));
+	Expect.that(frameRequests >= requestsBeforeSurface + 2, "SurfaceResize and SurfaceReady request a frame");
 	var submits = embedded.submits;
 	var frameStage:Null<UiHostStage> = null;
 	try host.frame(PlatformClock.now()) catch (error:UiHostError) frameStage = error.stage;
@@ -144,6 +166,13 @@ private class EmbeddedApp implements UiApplication {
 	Expect.that(embedded.disposed == 1 && host.app() == null, "disposing disposes the application once");
 	host.dispose();
 	Expect.equal(embedded.disposed, 1);
+	// Disposed guards: post-dispose calls are safe no-ops rather than touching torn-down state.
+	host.resize(320, 192, 640, 384, 2.0);
+	host.setSurfaceAvailable(true);
+	host.setSafeArea(1.0, 2.0, 3.0, 4.0, 5.0);
+	Expect.that(!host.back(), "a disposed host does not consume Back");
+	Expect.that(host.nextWakeSeconds(PlatformClock.now()) == Math.POSITIVE_INFINITY,
+		"a disposed host needs no timed wake");
 }
 
 /**
@@ -200,5 +229,19 @@ private class EmbeddedApp implements UiApplication {
 		"disposing the host shuts down its pump and leaves the runtime's");
 	host.dispose();
 	Expect.equal(embedded.disposed, 1);
+
+	// An exception from onPoll is routed through UiHostRuntime.fail as a UiHostError and disposes the application.
+	var pollApp:Null<EmbeddedApp> = null;
+	var pollHost = EmbeddedUiHost.attach(created -> {
+		var made = new EmbeddedApp(created);
+		created.onPoll = () -> throw "poll failed";
+		pollApp = made;
+		return made;
+	}, surface.nativeHandle(), runtime.events, fonts, 320, 192);
+	defer pollHost.dispose();
+	var pollStage:Null<UiHostStage> = null;
+	try pollHost.frame(PlatformClock.now()) catch (error:UiHostError) pollStage = error.stage;
+	Expect.that(pollStage == UiHostStage.Frame && !pollHost.isActive() && pollApp != null && pollApp.disposed == 1,
+		"an onPoll exception fails the host with UiHostStage.Frame and disposes the application");
 }
 #end

@@ -12,6 +12,9 @@ import nativekit.ffi.NativeKitTypes.TextInputType;
 
 /** Synchronizes Haxe editor state with NativeKit's custom-surface IME API. */
 class TextInputBridge implements Disposable {
+	static final emptyWindow = new TextInputWindow("", 0, 0);
+	static final emptyRects:Array<TextRangeRect> = [];
+
 	/** Application layout to window logical coordinates for IME geometry. */
 	public var coordinateScale:Float = 1.0;
 	var surface:Null<Surface>;
@@ -113,29 +116,43 @@ class TextInputBridge implements Disposable {
 	/**
 		Publishes the caret of a focused text control that is not a `TextField` (a terminal, a canvas): `cursor`, in the
 		UI's layout coordinates like a `TextField`'s caret, is where the platform places the input method's candidate
-		window, and `inputType` is the keyboard it asks for. The input method sees an empty document, so it composes new
-		text rather than editing the control's. Only the control that activated the bridge (`activate(owner)`) publishes;
-		for any other owner this does nothing. An unchanged caret is not published again.
+		window, `inputType` is the keyboard it asks for, and `flags` are optional platform text-input flags. The input
+		method sees an empty document, so it composes new text rather than editing the control's. Only the control that
+		activated the bridge (`activate(owner)`) publishes; for any other owner this does nothing. An unchanged caret is
+		not published again.
 	**/
-	public function publishCaret(owner:WidgetId, cursor:Rect, inputType:TextInputType = TextInputType.Text):Void {
+	public function publishCaret(owner:WidgetId, cursor:Rect, inputType:TextInputType = TextInputType.Text,
+			?flags:TextInputFlags):Void {
 		ensureLive();
 		if (!isOwner(owner))
 			return;
-		update(new TextInputWindow("", 0, 0), 0, 0, 0, -1, -1, cast inputType, TextInputFlags.empty(), cursor, [], []);
+		update(emptyWindow, 0, 0, 0, -1, -1, inputType, flags == null ? TextInputFlags.empty() : flags, cursor,
+			emptyRects, emptyRects);
 	}
 
 	/** Publishes the active document, selection, composition and screen caret. */
 	internal function update(window:TextInputWindow, documentLength:Int, selectionStart:Int,
 			selectionEnd:Int, compositionStart:Int, compositionEnd:Int,
-			inputType:Int, flags:TextInputFlags, cursor:Rect,
+			inputType:TextInputType, flags:TextInputFlags, cursor:Rect,
 			selectionRects:Array<TextRangeRect>, compositionRects:Array<TextRangeRect>, action:Int = 0):Void {
 		ensureLive();
 		if (surface == null || surface.isDisposed() || !requestedActive || cursor == null
 			|| (platformChecked && !platformSupported))
 			return;
+		var cursorX = cursor.x;
+		var cursorY = cursor.y;
+		var cursorWidth = cursor.width;
+		var cursorHeight = cursor.height;
 		if (coordinateScale != 1.0) {
-			cursor = new Rect(cursor.x * coordinateScale, cursor.y * coordinateScale,
-				cursor.width * coordinateScale, cursor.height * coordinateScale);
+			cursorX *= coordinateScale;
+			cursorY *= coordinateScale;
+			cursorWidth *= coordinateScale;
+			cursorHeight *= coordinateScale;
+		}
+		if (!Math.isFinite(cursorX) || !Math.isFinite(cursorY) || !Math.isFinite(cursorWidth)
+			|| !Math.isFinite(cursorHeight))
+			return;
+		if (coordinateScale != 1.0) {
 			selectionRects = scaleRects(selectionRects);
 			compositionRects = scaleRects(compositionRects);
 		}
@@ -143,21 +160,21 @@ class TextInputBridge implements Disposable {
 		var stateChanged = last == null || last.text != window.text || last.textStart != window.start
 			|| last.documentLength != documentLength || last.selectionStart != selectionStart
 			|| last.selectionEnd != selectionEnd || last.compositionStart != compositionStart
-			|| last.compositionEnd != compositionEnd || (cast last.inputType:Int) != inputType
-			|| last.flags.rawValue != flags.rawValue || (cast last.action:Int) != action || last.cursorX != cursor.x
-			|| last.cursorY != cursor.y || last.cursorWidth != cursor.width || last.cursorHeight != cursor.height;
+			|| last.compositionEnd != compositionEnd || last.inputType != inputType
+			|| last.flags.rawValue != flags.rawValue || (cast last.action:Int) != action || last.cursorX != cursorX
+			|| last.cursorY != cursorY || last.cursorWidth != cursorWidth || last.cursorHeight != cursorHeight;
 		if (stateChanged) {
 			var state = new TextInputState(window.text, documentLength, selectionStart, selectionEnd);
 			state.textStart = window.start;
 			state.compositionStart = compositionStart;
 			state.compositionEnd = compositionEnd;
-			state.inputType = cast inputType;
+			state.inputType = inputType;
 			state.flags = flags;
 			state.action = cast action;
-			state.cursorX = cursor.x;
-			state.cursorY = cursor.y;
-			state.cursorWidth = cursor.width;
-			state.cursorHeight = cursor.height;
+			state.cursorX = cursorX;
+			state.cursorY = cursorY;
+			state.cursorWidth = cursorWidth;
+			state.cursorHeight = cursorHeight;
 			var result = TextInput.updateResult(surface, state);
 			if (!checkPlatformResult(result, "text-input update")) return;
 			published = state;
@@ -175,7 +192,11 @@ class TextInputBridge implements Disposable {
 	}
 
 	function scaleRects(rects:Array<TextRangeRect>):Array<TextRangeRect> {
-		return rects == null ? [] : [for (rect in rects) new TextRangeRect(rect.start, rect.end,
+		if (rects == null)
+			return emptyRects;
+		if (rects.length == 0)
+			return rects;
+		return [for (rect in rects) new TextRangeRect(rect.start, rect.end,
 			rect.x * coordinateScale, rect.y * coordinateScale,
 			rect.width * coordinateScale, rect.height * coordinateScale, rect.visualLeftIsStart)];
 	}

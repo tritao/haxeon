@@ -61,7 +61,9 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	var notifyQueued = false;
 
 	public function attach(clock:AnimationScheduler):Void {
-		if (scheduler != null && scheduler != clock) scheduler.remove(this);
+		var previous = scheduler;
+		if (previous == clock) return;
+		if (previous != null) previous.remove(this);
 		scheduler = clock;
 		updateAnimation();
 	}

@@ -66,14 +66,18 @@ class FfiRegistry {
 	final compositionCache:Map<String, FfiComposition> = [];
 	final abiCache:Map<String, HxiAbi> = [];
 	final projected:(path:String, source:String) -> Void;
+	final removed:Null<(path:String) -> Void>;
 
 	/** The profile portable interfaces are laid out for (`HxiInterface.resolve`). */
 	var portableProfile = "portable-abi64";
 
 	var hasPortableInterface = false;
 
-	public function new(@:escaping projected:(path:String, source:String) -> Void)
+	public function new(@:escaping projected:(path:String, source:String) -> Void,
+			@:escaping ?removed:(path:String) -> Void) {
 		this.projected = projected;
+		this.removed = removed;
+	}
 
 	/** Lay out portable interfaces for `profile`; the ones already registered keep theirs, so it cannot change after them. */
 	public function usePortableProfile(profile:String):Void {
@@ -127,8 +131,9 @@ class FfiRegistry {
 		projectionPaths.set(name, path);
 		projectionSources.push({path: path, text: source});
 		if (model != null) {
+			var previous = projectionCache.get(name);
 			projectionCache.remove(name);
-			refreshProjection(model);
+			refreshProjection(model, previous);
 		}
 	}
 
@@ -175,7 +180,7 @@ class FfiRegistry {
 		return member < 0 ? null : sourceOrigin(path, name.substr(0, member));
 	}
 
-	function refreshProjection(model:HxiInterface):Void {
+	function refreshProjection(model:HxiInterface, ?previous:Array<HxiProjectedModule>):Void {
 		var projections = projectionCache.get(model.name);
 		if (projections == null) {
 			var composition = compositionOf(model);
@@ -183,6 +188,21 @@ class FfiRegistry {
 				abiOf(model, composition),
 				projectionProfiles.get(model.name));
 			projectionCache.set(model.name, projections);
+		}
+		if (previous != null) {
+			var currentPaths:Map<String, Bool> = [
+				for (projection in projections)
+					if (projection.source.length > 0) projection.path + ".hx" => true
+			];
+			for (old in previous) {
+				var oldPath = old.path + ".hx";
+				if (!currentPaths.exists(oldPath)) {
+					sourceOrigins.remove(oldPath);
+					var onRemoved = removed;
+					if (onRemoved != null)
+						onRemoved(oldPath);
+				}
+			}
 		}
 		for (projection in projections) {
 			if (projection.source.length > 0)
