@@ -116,8 +116,12 @@ class HlFunctionQueries {
 			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<SharedCalls>((form, _,
 			output) -> SharedCalls.write(form, table, output),
 			(input, _) -> SharedCalls.read(table, input)));
+		// Kept with the store, so a restart is handed the helper its lowering was made from.
 		sharedHelpers = database.register(new ComputedQueryKind<IrFunction>("hl-shared-helpers",
-			(left, right) -> left == right, null, key -> compiler.ir.model.IrSymbol.ofFunctionKey(key).name));
+			(left, right) -> left == right, null, key -> compiler.ir.model.IrSymbol.ofFunctionKey(key).name))
+			.persistAs(compiler.ir.reuse.IrStageMemos.functionKeyIdentity,
+			new compiler.query.QueryStore.QueryValueCodec<IrFunction>((fn, _, output) -> output.int(table.numberOf(fn)),
+			(input, _) -> table.loadedAt(input.int())));
 		enumUses =
 			new IrContributionSummary<String>(database.register(new compiler.query.QuerySummary("hl-enum-uses")));
 		enumUses.persist(table, compiler.ir.reuse.IrStageMemos.IrSummaryItems.texts());
