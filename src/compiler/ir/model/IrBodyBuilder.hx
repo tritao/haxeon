@@ -184,21 +184,24 @@ class IrBodyBuilder {
 	 * Makes room for the values below `count`. One with no type yet (-1) is not declared: its name is never read, so it is empty
 	 * until it is.
 	 */
-	function growValues(count:Int):Void
-		while (valueTypes.length < count) {
+	/** Gives value `id` (a new one, or one of the source's, `startFrom`) a name and a type id. */
+	public function defineValue(value:IrValueId, name:String, typeId:Int):Void {
+		var id:Int = value;
+		valuesUpTo(id + 1);
+		valueTypes[id] = typeId;
+		valueNames[id] = name;
+	}
+
+	/**
+	 * Makes the value ids run to `limit` at least, an id defined by no `defineValue` naming no value: a decoded body numbers its
+	 * values as the body encoded did, so a value an edit adds has the id it had there.
+	 */
+	public function valuesUpTo(limit:Int):Void
+		while (valueTypes.length < limit) {
 			valueTypes.push(-1);
 			valueNames.push("");
 			valueRows.push(-1);
 		}
-
-	/** Gives value `id` (a new one, or one of the source's, `startFrom`) a name and a type id. */
-	public function defineValue(value:IrValueId, name:String, typeId:Int):Void {
-		var id:Int = value;
-		if (valueTypes.length <= id)
-			growValues(id + 1);
-		valueTypes[id] = typeId;
-		valueNames[id] = name;
-	}
 
 	/** Empties the arguments, for a body whose arguments differ from its source's (`startFrom`). */
 	public inline function clearArguments():Void
@@ -296,8 +299,7 @@ class IrBodyBuilder {
 		if (!value.exists())
 			throw new InternalError('IR body ${source.name} reads a value no path defines');
 		var id:Int = value;
-		if (valueTypes.length <= id)
-			growValues(id + 1);
+		valuesUpTo(id + 1);
 		if (valueTypes[id] < 0) {
 			valueTypes[id] = source.valueTypeId(value);
 			valueNames[id] = source.valueName(value);
@@ -466,8 +468,7 @@ class IrBodyBuilder {
 				return id;
 			throw new InternalError('IR body value ${value.name} has a negative id');
 		}
-		if (valueTypes.length <= id)
-			growValues(id + 1);
+		valuesUpTo(id + 1);
 		if (declaredBy.length <= id)
 			declaredBy.resize(id + 1);
 		var known = declaredBy[id];

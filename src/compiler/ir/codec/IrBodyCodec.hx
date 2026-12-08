@@ -495,6 +495,9 @@ private class IrBodyReader {
 			else if (valueNames[id] != -1)
 				throw new InternalError('IR body names value $id, which has no type');
 		}
+		// The ids past the last value named stay taken, so an edit of the loaded body numbers the values it adds as one of the body
+		// written would.
+		builder.valuesUpTo(valueCount);
 		inline function value(id:Int):IrValueId {
 			if (id < 0 || id >= valueCount || valueTypes[id] < 0)
 				throw new InternalError('IR body names value $id, which it does not declare');
