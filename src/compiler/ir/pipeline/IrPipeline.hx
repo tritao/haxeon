@@ -623,10 +623,8 @@ class IrPipeline {
 		if (!context.options.keepSession)
 			return;
 		var builder = context.passScratch.bodyBuilder;
-		// A body still in the query store is frozen as the store holds it: freezing it would only decode it.
 		for (fn in functions)
-			if (fn.bodyDecoded())
-				fn.freezeBody(builder);
+			fn.freeze(builder);
 	}
 
 	/**

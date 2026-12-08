@@ -576,7 +576,7 @@ class IrStageQueries {
 	 */
 	public function settle(database:compiler.query.QueryDatabase, name:String, fn:IrFunction,
 			builder:Null<compiler.ir.model.IrBodyBuilder>):IrFunction {
-		fn.freezeBody(builder);
+		fn.freeze(builder);
 		return functions.put(database, sharedKey(name, fn.symbol.functionKey()), fn);
 	}
 

@@ -39,7 +39,7 @@ class IrNamedHelpers {
 				throw new InternalError('--check-reuse: the helper $name taken from the last build differs from making it now');
 		} else {
 			kept = make();
-			kept.freezeBody(builder);
+			kept.freeze(builder);
 		}
 		return kind.put(database, key, kept);
 	}

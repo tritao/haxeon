@@ -253,6 +253,14 @@ class IrFunction {
 	}
 
 	/**
+	 * Freezes this function's body (`freezeBody`) for a cache that keeps the function past this compile. A body a query store holds
+	 * and nothing read yet is frozen as the store holds it, and stays undecoded.
+	 */
+	public function freeze(?builder:IrBodyBuilder):Void
+		if (knownBody != null)
+			freezeBody(builder);
+
+	/**
 	 * Freezes this function's body, compacted when edits left garbage, for a cache that keeps the function past this compile: a
 	 * stage that is given it then edits a copy (`IrBody.forEditing`).
 	 */

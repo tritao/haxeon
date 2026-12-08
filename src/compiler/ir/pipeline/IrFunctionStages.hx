@@ -180,7 +180,7 @@ class IrFunctionStages {
 			var rewritten = pass.transform(fn, summaries[index], reader);
 			memos.rewrote();
 			if (rewritten != fn)
-				rewritten.freezeBody(builder);
+				rewritten.freeze(builder);
 			// Only what the stage makes again of the same input is compared with what it made before: of another input it is all
 			// but never the same.
 			var outFn = made ? kind.end(database, slot, rewritten) : kind.endChanged(database, slot, rewritten);
