@@ -2872,8 +2872,13 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			baseType = session.classDecls.required(owner).base;
 		if (baseType == null)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, "super() requires a base-class constructor", span);
-		var baseInstance = session.declarations.resolve(baseType, span, session.currentContext.typeSubstitutions),
-			resolvedBase = switch baseInstance {
+		var baseInstance = session.declarations.resolve(baseType, span, session.currentContext.typeSubstitutions);
+		if (session.declarations.isToleratedSupertype(baseType, baseInstance)) {
+			for (argument in arguments)
+				bodyTyper.typeExpression(argument, scope, TDynamic);
+			return new TypedExpression(TNullLiteral, TVoid, span);
+		}
+		var resolvedBase = switch baseInstance {
 				case TInstance(_, name, _): name;
 				default: DeclarationId.of("");
 			},
@@ -2911,7 +2916,13 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'super.$name() requires a base class', span);
 		if (scope.receiverType() == null)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'super.$name() requires an instance method', span);
-		var baseName = switch session.declarations.resolve(baseType, span, session.currentContext.typeSubstitutions) {
+		var baseInstance = session.declarations.resolve(baseType, span, session.currentContext.typeSubstitutions);
+		if (session.declarations.isToleratedSupertype(baseType, baseInstance)) {
+			for (argument in arguments)
+				bodyTyper.typeExpression(argument, scope, TDynamic);
+			return new TypedExpression(TNullLiteral, TDynamic, span);
+		}
+		var baseName = switch baseInstance {
 			case TInstance(_, value, _): value.name;
 			default: null;
 		};
@@ -4072,7 +4083,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			expectedType:Null<CompilerType>, hasExplicitTypeArguments:Bool):TypedExpression {
 		var alias = session.declarations.aliases.get(typeName);
 		if (alias != null) {
-			if (StringTools.startsWith(alias.span.file.path, compiler.modules.ModuleReachability.PLACEHOLDER_PREFIX)) {
+			if (compiler.types.DeclarationIndex.isPlaceholderAliasDecl(alias)) {
 				for (argument in arguments)
 					bodyTyper.typeExpression(argument, scope, TDynamic);
 				return new TypedExpression(TNullLiteral, TDynamic, span);

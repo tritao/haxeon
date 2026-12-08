@@ -6,6 +6,10 @@ import compiler.core.UnresolvedNameKind;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.CancellationToken;
 import compiler.core.InternalError;
+import compiler.core.Source.SourceFile;
+import compiler.core.Source.SourceSpan;
+import compiler.syntax.Token.TokenKind;
+import compiler.syntax.TokenTable.TokenId;
 
 /** Incrementally discovers and validates the source-module closure rooted at an entry module. */
 class ModuleReachability {
@@ -15,12 +19,15 @@ class ModuleReachability {
 	final modules:Map<String, ModuleState>;
 	final pending:Array<String>;
 	final seen:Map<String, Bool> = [];
+	final placeholderPending:Array<String> = [];
 	var cursor = 0;
+	var placeholderCursor = 0;
+	var placeholdersSorted = false;
 	var current:ModuleState;
 
 	/**
 		Whether a module that names a module there is not only gets a diagnostic (`finish`), and the analysis goes on without it:
-		an editor's analysis (`Compiler.analysisOnly`) of a file whose imports do not all resolve still types the rest of it.
+		an editor's analysis (`AnalysisRequest.tolerateUnresolved`) of a file whose imports do not all resolve still types the rest of it.
 	**/
 	final tolerateMissing:Bool;
 
@@ -58,10 +65,38 @@ class ModuleReachability {
 			if (seen.exists(name))
 				continue;
 			seen.set(name, true);
-			if (!modules.exists(name) && tolerateMissing && placeholderName(name))
-				modules.set(name, placeholder(name, requesters.get(name) ?? []));
-			if (modules.exists(name)) {
-				current = modules.get(name);
+			var existing = modules.get(name);
+			if (existing != null && !isPlaceholder(existing)) {
+				current = existing;
+				return true;
+			}
+			if (tolerateMissing && placeholderName(name))
+				placeholderPending.push(name);
+		}
+		if (tolerateMissing && placeholderCursor < placeholderPending.length) {
+			if (!placeholdersSorted) {
+				placeholderPending.sort(Reflect.compare);
+				placeholdersSorted = true;
+			}
+			while (placeholderCursor < placeholderPending.length) {
+				if (token != null)
+					token.check();
+				var name = placeholderPending[placeholderCursor++];
+				var source = placeholderSource(name, requesters.get(name) ?? []);
+				var existing = modules.get(name);
+				if (existing != null && isPlaceholder(existing)) {
+					if (existing.source.text != source.text) {
+						var updated = existing.copy();
+						updated.update(source);
+						modules.set(name, updated);
+						current = updated;
+					} else
+						current = existing;
+				} else {
+					var created = new ModuleState(name, source);
+					modules.set(name, created);
+					current = created;
+				}
 				return true;
 			}
 		}
@@ -71,17 +106,23 @@ class ModuleReachability {
 	public function next():ModuleState
 		return current;
 
-	public function includeDependencies(state:ModuleState):Void
-		for (dependency in state.dependencies)
-			if (!seen.exists(dependency)) {
-				pending.push(dependency);
-				if (tolerateMissing && !modules.exists(dependency)) {
+	public function includeDependencies(state:ModuleState):Void {
+		if (isPlaceholder(state))
+			return;
+		for (dependency in state.dependencies) {
+			if (tolerateMissing) {
+				var target = modules.get(dependency);
+				if (target == null || isPlaceholder(target)) {
 					var list = requesters.get(dependency);
 					if (list == null)
 						requesters.set(dependency, list = []);
 					list.push(state);
 				}
 			}
+			if (!seen.exists(dependency))
+				pending.push(dependency);
+		}
+	}
 
 	public function finish(?token:CancellationToken, ?writable:String->ModuleState):Array<String> {
 		var names = [for (name in seen.keys()) if (modules.exists(name)) name];
@@ -116,9 +157,13 @@ class ModuleReachability {
 		return names;
 	}
 
-	/** Whether the module `state` is a placeholder for a module there is not (`placeholder`). */
+	/** Whether `path` is a placeholder module path (`PLACEHOLDER_PREFIX`). */
+	public static inline function isPlaceholderPath(path:String):Bool
+		return StringTools.startsWith(path, PLACEHOLDER_PREFIX);
+
+	/** Whether the module `state` is a placeholder for a module there is not (`placeholderSource`). */
 	public static function isPlaceholder(state:ModuleState):Bool
-		return StringTools.startsWith(state.source.path, PLACEHOLDER_PREFIX);
+		return isPlaceholderPath(state.source.path);
 
 	/**
 		Gives each module of `names` a diagnostic for each module it names that there is not, or only as a placeholder: at its
@@ -172,11 +217,11 @@ class ModuleReachability {
 		return ~/^([a-z_][A-Za-z0-9_]*\.)*[A-Z][A-Za-z0-9_]*$/.match(name);
 
 	/**
-		A module that stands for the module `name` there is not, so an editor's analysis of the modules naming it (`requesters`)
-		still types the rest of them: each type it is asked for (the module's own, and those the requesters import from it) is
-		`Dynamic`. Its path is below `PLACEHOLDER_PREFIX`; a file of that name added later replaces it as any edit does.
+		The synthetic source of a module that stands for `name` there is not, so an editor's analysis of the modules naming it
+		(`requesters`) still types the rest of them: each type it is asked for (the module's own, and those the requesters import
+		from it) is `Dynamic`. Its path is below `PLACEHOLDER_PREFIX`; a file of that name added later replaces it as any edit does.
 	**/
-	static function placeholder(name:String, requesters:Array<ModuleState>):ModuleState {
+	static function placeholderSource(name:String, requesters:Array<ModuleState>):SourceFile {
 		var dot = name.lastIndexOf("."), module = name.substr(dot + 1), types:Map<String, Bool> = [module => true];
 		for (state in requesters) {
 			var ast = state.ast;
@@ -190,27 +235,75 @@ class ModuleReachability {
 		}
 		var text = new StringBuf();
 		if (dot > 0)
-			text.add('package ${name.substr(0, dot)};
-');
+			text.add('package ${name.substr(0, dot)};\n');
 		var sorted = [for (type in types.keys()) type];
 		sorted.sort(Reflect.compare);
 		for (type in sorted)
-			text.add('typedef $type = Dynamic;
-');
-		return new ModuleState(name,
-			new compiler.core.Source.SourceFile(PLACEHOLDER_PREFIX + StringTools.replace(name, ".", "/") + ".hx", text.toString()));
+			text.add('typedef $type = Dynamic;\n');
+		return new SourceFile(PLACEHOLDER_PREFIX + StringTools.replace(name, ".", "/") + ".hx", text.toString());
 	}
 
 	/**
-		Where the module's text names the module `dependency`: the first whole occurrence of its dotted path (its import, for an
-		imported module), else of its last segment, else the whole file.
+		Where the module's text names the module `dependency`: the AST `import`/`using` span first, else the first token
+		sequence matching its dotted path (or last segment), else byte search, else the whole file.
 	**/
-	static function spanNaming(state:ModuleState, dependency:String):compiler.core.Source.SourceSpan {
-		var found = occurrence(state, dependency);
+	static function spanNaming(state:ModuleState, dependency:String):SourceSpan {
+		var ast = state.ast;
+		if (ast != null) {
+			for (imported in ast.imports) {
+				var span = imported.span;
+				if (span != null
+					&& (imported.path == dependency || StringTools.startsWith(imported.path, dependency + ".")))
+					return span;
+			}
+			var usings = ast.usings;
+			if (usings != null)
+				for (used in usings)
+					if (used.path == dependency || StringTools.startsWith(used.path, dependency + "."))
+						return used.span;
+		}
+		var found = tokenOccurrence(state, dependency);
 		// A name the module writes bare (a type of its own package) is found by its last segment.
 		if (found == null && dependency.indexOf(".") > 0)
-			found = occurrence(state, dependency.substr(dependency.lastIndexOf(".") + 1));
+			found = tokenOccurrence(state, dependency.substr(dependency.lastIndexOf(".") + 1));
+		if (found == null && state.tokens.length == 0) {
+			found = occurrence(state, dependency);
+			if (found == null && dependency.indexOf(".") > 0)
+				found = occurrence(state, dependency.substr(dependency.lastIndexOf(".") + 1));
+		}
 		return found ?? state.source.span(0, state.source.bytes.length);
+	}
+
+	static function tokenOccurrence(state:ModuleState, dependency:String):Null<SourceSpan> {
+		var tokens = state.tokens;
+		if (tokens.length == 0 || dependency.length == 0)
+			return null;
+		var parts = dependency.split("."),
+			needed = parts.length * 2 - 1;
+		if (tokens.length < needed)
+			return null;
+		for (index in 0...tokens.length - needed + 1) {
+			if (index > 0 && tokens.kind(TokenId.ofRow(index - 1)) == TokenKind.Dot)
+				continue;
+			var matched = true;
+			for (part in 0...parts.length) {
+				var id = TokenId.ofRow(index + part * 2);
+				if (tokens.kind(id) != TokenKind.Identifier || tokens.text(id) != parts[part]) {
+					matched = false;
+					break;
+				}
+				if (part + 1 < parts.length
+					&& tokens.kind(TokenId.ofRow(index + part * 2 + 1)) != TokenKind.Dot) {
+					matched = false;
+					break;
+				}
+			}
+			if (matched) {
+				var first = TokenId.ofRow(index), last = TokenId.ofRow(index + needed - 1);
+				return new SourceSpan(state.source, tokens.start(first), tokens.end(last));
+			}
+		}
+		return null;
 	}
 
 	static function occurrence(state:ModuleState, dependency:String):Null<compiler.core.Source.SourceSpan> {

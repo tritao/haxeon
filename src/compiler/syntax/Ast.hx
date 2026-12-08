@@ -668,6 +668,7 @@ typedef AstTypeConstraint = {
 typedef AstImport = {
 	final path:String;
 	final alias:Null<String>;
+	final ?span:SourceSpan;
 }
 
 /** One `using pack.Tools;` of a module: the static functions of what it names become extensions in the module (Haxe's order). */

@@ -110,11 +110,13 @@ class SemanticProgram {
 			lifecycle.advanceAll(SignatureTyped);
 			signaturesAt = Sys.time() * 1000.0;
 		}
-		return new SemanticProgram(inferred, declarations, null, null, null, lifecycle, {
+		var result = new SemanticProgram(inferred, declarations, null, null, null, lifecycle, {
 			declarationMs: declaredAt - started,
 			shapeConnectionMs: shapesAt - declaredAt,
 			signatureTypingMs: signaturesAt - shapesAt
 		});
+		declarations.bindTolerated(null, null);
+		return result;
 	}
 
 	/**

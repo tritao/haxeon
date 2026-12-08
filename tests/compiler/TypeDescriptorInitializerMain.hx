@@ -41,6 +41,31 @@ class TypeDescriptorInitializerMain {
 		}
 		if (made < count || bases < count - 1 || parts < 6)
 			throw 'Expected $count descriptors and ${count - 1} bases in at least 6 parts, found $made and $bases in $parts';
+		checkMemberlessClassDescriptors();
 		Sys.println("PASS: type descriptors are made 128 at a time, each live only while its own fields are set");
+	}
+
+	static function checkMemberlessClassDescriptors():Void {
+		var source = '
+class EmptyMarker {}
+class StaticOnly {
+	public static function tag():Int
+		return 1;
+}
+function main():Int {
+	var marker:Dynamic = Type.createEmptyInstance(EmptyMarker);
+	return Type.getClass(marker) == EmptyMarker ? StaticOnly.tag() : 0;
+}
+';
+		var typed = Frontend.type(source),
+			classes = compiler.ir.pipeline.IrProgramAssembler.classDeclarations(typed);
+		for (name in ["EmptyMarker", "StaticOnly"])
+			if (!classes.exists(name))
+				throw 'Expected "$name" in IrProgramAssembler.classDeclarations';
+		var program = Frontend.compile(source),
+			staticNames:Map<String, Bool> = [for (field in program.staticFields) field.name => true];
+		for (name in ["EmptyMarker", "StaticOnly"])
+			if (!staticNames.exists(IrTypeDescriptors.global(name)))
+				throw 'Expected type descriptor static field for "$name"';
 	}
 }

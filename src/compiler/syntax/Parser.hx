@@ -289,16 +289,17 @@ class Parser {
 		while (check(TokenKind.Import) || isUsingKeyword()) {
 			// `using pack.Tools;` imports what `import pack.Tools;` does and makes the static functions of its classes extensions.
 			if (isUsingKeyword()) {
-				var start = spanOf(advance()), path = parseImportPath();
+				var start = spanOf(advance()), pathStart = current(), path = parseImportPath();
 				if (StringTools.endsWith(path, ".*"))
 					fail(previous(), "A using names a module or type, not a package");
+				var pathSpan = spanBetween(pathStart, previous());
 				usings.push({path: path, span: new SourceSpan(start.file, start.start, endOf(previous()))});
-				imports.push({path: path, alias: null});
+				imports.push({path: path, alias: null, span: pathSpan});
 				consume(TokenKind.Semicolon);
 				continue;
 			}
 			advance();
-			var path = parseImportPath();
+			var pathStart = current(), path = parseImportPath(), pathSpan = spanBetween(pathStart, previous());
 			var alias:Null<String> = null;
 			if (check(TokenKind.Identifier) && textOf(current()) == "as") {
 				advance();
@@ -307,7 +308,7 @@ class Parser {
 					fail(previous(), 'Duplicate import alias "$alias"');
 				importNames.set(alias, true);
 			}
-			imports.push({path: path, alias: alias});
+			imports.push({path: path, alias: alias, span: pathSpan});
 			consume(TokenKind.Semicolon);
 		}
 		var functions = [],

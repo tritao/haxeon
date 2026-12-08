@@ -89,7 +89,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			return name;
 		// A placeholder alias (`typedef Missing = Dynamic`) must not rewrite to `"Dynamic.member"`, which would be
 		// indistinguishable from user-written `Dynamic`.
-		if (StringTools.startsWith(alias.span.file.path, compiler.modules.ModuleReachability.PLACEHOLDER_PREFIX))
+		if (compiler.types.DeclarationIndex.isPlaceholderAliasDecl(alias))
 			return name;
 		var target = switch alias.type {
 			case NamedType(type) | AppliedType(type, _): type;

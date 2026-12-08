@@ -116,6 +116,7 @@ class SemanticIndex {
 	final declaredFunctions:Map<String, AstFunction> = [];
 	final declarationSymbolsBySpan:Map<String, SemanticSymbolId> = [];
 	final recoveredMembers:Map<String, SemanticSymbolId> = [];
+	final recoveredStaticMembers:Map<String, Bool> = [];
 	final tokens:TokenTable;
 	/** The module's name, which a program has once: the prefix of the ids of its symbols. */
 	final module:String;
@@ -280,7 +281,7 @@ class SemanticIndex {
 
 	/**
 		Indexes what the typed function `fn` declares, without its body: its signature and result type, which call hierarchy,
-		semantic tokens and completion read of a function whose body was left out (`Compiler.indexedBodyModules`). Returns its
+		semantic tokens and completion read of a function whose body was left out (`AnalysisRequest.indexedBodyModules`). Returns its
 		symbol, if it has one.
 	**/
 	public function indexTypedSignature(fn:TypedFunction, resolve:String->Null<SemanticSymbolId>):Null<SemanticSymbolId> {
@@ -346,9 +347,9 @@ class SemanticIndex {
 	public function indexRecoveredSyntax(program:AstProgram, ?typed:Map<Int, Bool>):Void {
 		for (owner in program.classes) {
 			for (field in owner.fields)
-				rememberRecoveredMember(owner.name, field.name, field.span);
+				rememberRecoveredMember(owner.name, field.name, field.span, field.isStatic);
 			for (method in owner.methods)
-				rememberRecoveredMember(owner.name, method.name, method.span);
+				rememberRecoveredMember(owner.name, method.name, method.span, method.isStatic);
 		}
 		for (fn in program.functions)
 			if (typed == null || !typed.exists(fn.span.start))
@@ -364,11 +365,14 @@ class SemanticIndex {
 		bindings.sort((left, right) -> Reflect.compare(left.span.start, right.span.start));
 	}
 
-	function rememberRecoveredMember(owner:String, name:String, span:SourceSpan):Void
+	function rememberRecoveredMember(owner:String, name:String, span:SourceSpan, isStatic:Bool):Void
 		for (symbol in symbols)
 			if (sourceName(symbol.name) == name && symbol.declaration.start >= span.start
 				&& symbol.declaration.end <= span.end) {
-				recoveredMembers.set(owner + "." + name, symbol.id);
+				var key = owner + "." + name;
+				recoveredMembers.set(key, symbol.id);
+				if (isStatic)
+					recoveredStaticMembers.set(key, true);
 				return;
 			}
 
@@ -376,7 +380,7 @@ class SemanticIndex {
 		var functionKey = (owner == null ? "" : owner + ".") + fn.name;
 		for (argument in fn.arguments)
 			addRecoveredLocal(functionKey, argument.name, recoveredType(argument.type), argument.span, fn.span, 0);
-		if (owner != null)
+		if (owner != null && !fn.isStatic)
 			functionReceivers.push({
 				span: fn.span,
 				type: TInstance(compiler.types.Type.NominalKind.Class, DeclarationId.of(owner), [])
@@ -386,17 +390,119 @@ class SemanticIndex {
 		if (currentCaller != null)
 			declarationTypes.set(currentCaller, recoveredType(fn.result));
 		indexRecoveredStatementUses(fn.statements);
-		for (index in 0...tokens.length) {
+		var index = tokenIndexAtOrAfter(tokens, fn.span.start);
+		while (index < tokens.length) {
 			var token = TokenId.ofRow(index);
+			if (tokens.start(token) > fn.span.end)
+				break;
 			// Member names belong to the receiver, even when a parameter shares the name.
-			if (index > 0 && tokens.kind(TokenId.ofRow(index - 1)) == TokenKind.Dot)
-				continue;
-			if (tokens.kind(token) == TokenKind.Identifier && tokens.start(token) >= fn.span.start
-				&& tokens.end(token) <= fn.span.end
-				&& bindRecoveredLocal(tokens.text(token), tokens.span(token)) == null && owner != null)
-				bindRecoveredImplicitMember(owner, tokens.text(token), tokens.span(token));
+			var prevIsDot = index > 0 && tokens.kind(TokenId.ofRow(index - 1)) == TokenKind.Dot;
+			if (!prevIsDot && tokens.kind(token) == TokenKind.Identifier && tokens.end(token) <= fn.span.end) {
+				var name = tokens.text(token),
+					span = tokens.span(token);
+				if (bindRecoveredLocal(name, span) == null && owner != null
+					&& !isRecoveredNonMemberToken(index, fn.span.start))
+					bindRecoveredImplicitMember(owner, name, span, fn.isStatic);
+			}
+			index++;
 		}
 		currentCaller = null;
+	}
+
+	/**
+	 * Whether identifier token `index` sits in a non-value position where it must not bind to an implicit member of `this`:
+	 * a function name, an object-literal key / named argument (`{ field: 1 }`), or a type annotation (`var x:Foo`, `):Foo`),
+	 * while still allowing ternary expressions (`cond ? field : other`).
+	 */
+	function isRecoveredNonMemberToken(index:Int, limitStart:Int):Bool {
+		if (index > 0 && tokens.kind(TokenId.ofRow(index - 1)) == TokenKind.Function)
+			return true;
+		if (index + 1 < tokens.length && tokens.kind(TokenId.ofRow(index + 1)) == TokenKind.Colon
+			&& !hasTernaryQuestion(index - 1, limitStart))
+			return true;
+		if (index > 0 && tokens.kind(TokenId.ofRow(index - 1)) == TokenKind.Colon
+			&& isTypeAnnotationColon(index - 1, limitStart))
+			return true;
+		return false;
+	}
+
+	function hasTernaryQuestion(from:Int, limitStart:Int):Bool {
+		var depth = 0, pos = from;
+		while (pos >= 0 && tokens.start(TokenId.ofRow(pos)) >= limitStart) {
+			switch tokens.kind(TokenId.ofRow(pos)) {
+				case TokenKind.RightParen | TokenKind.RightBracket | TokenKind.RightBrace:
+					depth++;
+				case TokenKind.LeftParen | TokenKind.LeftBracket | TokenKind.LeftBrace:
+					if (depth == 0)
+						return false;
+					depth--;
+				case TokenKind.Semicolon | TokenKind.Colon | TokenKind.Assign:
+					if (depth == 0)
+						return false;
+				case TokenKind.Question if (depth == 0):
+					return true;
+				default:
+			}
+			pos--;
+		}
+		return false;
+	}
+
+	function isTypeAnnotationColon(colonIndex:Int, limitStart:Int):Bool {
+		var depth = 0, pos = colonIndex - 1;
+		while (pos >= 0 && tokens.start(TokenId.ofRow(pos)) >= limitStart) {
+			switch tokens.kind(TokenId.ofRow(pos)) {
+				case TokenKind.RightParen | TokenKind.RightBracket | TokenKind.RightBrace:
+					depth++;
+				case TokenKind.LeftParen | TokenKind.LeftBracket:
+					if (depth == 0)
+						return true;
+					depth--;
+				case TokenKind.LeftBrace:
+					if (depth == 0)
+						return !(pos == colonIndex - 2
+							&& tokens.kind(TokenId.ofRow(colonIndex - 1)) == TokenKind.Identifier);
+					depth--;
+				case TokenKind.Semicolon | TokenKind.Assign:
+					if (depth == 0)
+						return true;
+				case TokenKind.Comma:
+					if (depth == 0 && pos == colonIndex - 2
+						&& tokens.kind(TokenId.ofRow(colonIndex - 1)) == TokenKind.Identifier)
+						return isInsideParenBeforeBrace(pos - 1, limitStart);
+				case TokenKind.Question if (depth == 0):
+					if (pos == colonIndex - 2 && tokens.kind(TokenId.ofRow(colonIndex - 1)) == TokenKind.Identifier
+						&& pos > 0
+						&& (tokens.kind(TokenId.ofRow(pos - 1)) == TokenKind.LeftParen
+						|| tokens.kind(TokenId.ofRow(pos - 1)) == TokenKind.Comma))
+						return true;
+					return false;
+				default:
+			}
+			pos--;
+		}
+		return true;
+	}
+
+	function isInsideParenBeforeBrace(from:Int, limitStart:Int):Bool {
+		var depth = 0, pos = from;
+		while (pos >= 0 && tokens.start(TokenId.ofRow(pos)) >= limitStart) {
+			switch tokens.kind(TokenId.ofRow(pos)) {
+				case TokenKind.RightParen | TokenKind.RightBracket | TokenKind.RightBrace:
+					depth++;
+				case TokenKind.LeftParen:
+					if (depth == 0)
+						return true;
+					depth--;
+				case TokenKind.LeftBrace | TokenKind.LeftBracket:
+					if (depth == 0)
+						return false;
+					depth--;
+				default:
+			}
+			pos--;
+		}
+		return false;
 	}
 
 	function recoveredDeclaredSymbol(name:String):Null<SemanticSymbolId> {
@@ -635,10 +741,13 @@ class SemanticIndex {
 
 	/**
 		A name no local of a failed body declares, written bare where its class `owner` declares a member of that name (`makeDock()`
-		for `this.makeDock()`): the member, as a typed body binds it.
+		for `this.makeDock()`): the member, as a typed body binds it. Static functions only bind static members.
 	**/
-	function bindRecoveredImplicitMember(owner:String, name:String, span:SourceSpan):Void {
-		var id = recoveredMembers.get(owner + "." + name);
+	function bindRecoveredImplicitMember(owner:String, name:String, span:SourceSpan, isStaticFunction:Bool):Void {
+		var key = owner + "." + name;
+		if (isStaticFunction && !recoveredStaticMembers.exists(key))
+			return;
+		var id = recoveredMembers.get(key);
 		if (id == null)
 			return;
 		var token = referenceToken(tokens, span, name);
@@ -1466,28 +1575,8 @@ class SemanticIndex {
 		return separator < 0 ? name : name.substr(separator + 1);
 	}
 
-	static function displayType(type:CompilerType):String
-		return switch type {
-			case TDynamic: "Dynamic";
-			case TTypeParameter(_, name): name;
-			case TInt: "Int";
-			case TInt64: StdlibNames.INT64;
-			case TFloat: "Float";
-			case TBool: "Bool";
-			case TString: "String";
-			case TVoid: "Void";
-			case TArray(element): 'Array<${displayType(element)}>';
-			case TIterator(element): 'Iterator<${displayType(element)}>';
-			case TMap(key, value): 'Map<${displayType(key)},${displayType(value)}>';
-			case TNullable(element): 'Null<${displayType(element)}>';
-			case TInstance(_, name, arguments): arguments.length == 0 ? name.name : name
-				+ "<"
-				+ [for (argument in arguments) displayType(argument)].join(",") + ">";
-			case TFunction(arguments, result, _): "(" + [for (argument in arguments) displayType(argument)].join(",")
-				+ ")->" + displayType(result);
-			case TAnonymous(name, _) if (SemanticSignature.isRecursiveAnonymousName(name)): name;
-			default: compiler.semantic.SemanticSignature.display(type); // not Std.string: it prints the whole type graph (Type.hx)
-		};
+	static inline function displayType(type:CompilerType):String
+		return SemanticSignature.display(type);
 
 	static function displayAstType(type:AstType):String
 		return switch type {
@@ -1496,7 +1585,8 @@ class SemanticIndex {
 			case FloatType: "Float";
 			case StringType: "String";
 			case VoidType: "Void";
-			case InferredType: "_";
+			case InferredType | ErrorType(_): "_";
+			case NativeAbstractType(declaration, tag): '$declaration<"$tag">';
 			case NamedType(name): name;
 			case AppliedType(name,
 				arguments): name + "<" + [for (argument in arguments) displayAstType(argument)].join(",") + ">";
@@ -1506,6 +1596,9 @@ class SemanticIndex {
 			case FunctionType(arguments, result,
 				_): "(" + [for (argument in arguments) displayAstType(argument)].join(",")
 				+ ")->" + displayAstType(result);
-			default: Std.string(type);
+			case AnonymousType(fields): "{"
+				+ [for (field in fields) (field.optional ? "?" : "") + field.name + ":" + displayAstType(field.type)]
+					.join(",")
+				+ "}";
 		};
 }

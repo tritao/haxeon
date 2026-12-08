@@ -110,7 +110,7 @@ class ModuleState {
 	public var typedFunctions:Map<String, TypedFunction> = [];
 
 	/**
-		The typed functions of `typedFunctions` the analysis left out of the semantic model's index (`Compiler.indexedBodyModules`),
+		The typed functions of `typedFunctions` the analysis left out of the semantic model's index (`AnalysisRequest.indexedBodyModules`),
 		which a query over every module indexes first (`LanguageService.indexLeftOutBodies`).
 	**/
 	public var unindexedBodies:Map<String, Bool> = [];
