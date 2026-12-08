@@ -4,6 +4,7 @@ import compiler.core.DiagnosticCode;
 import compiler.semantic.LambdaName;
 import compiler.core.InternalError;
 import compiler.types.TypedAst.TypedArgument;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedFunctionRole;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
@@ -216,7 +217,9 @@ class ClosureTyper {
 						requiredCell(capturedCell, name)) else if (scope.isCaptured(binding))
 						CaptureEnvironmentField(name) else if (cellClass != null) CaptureCellLocal(binding.local,
 						cellClass) else if (binding.receiver) CaptureReceiver else CaptureLocal(binding.local);
-				lambdaScope.defineCapture(name, captureType, span, cellClass != null, cellClass, bindingId,
+				// The capture is a variable of the lambda, a function of its own: a local of its own, spelt as the binding.
+				lambdaScope.defineCapture(name, captureType, span, cellClass != null, cellClass,
+					new TypedLocal(bindingId),
 					declaredCaptureType == null ? captureType : declaredCaptureType, binding.localFunction,
 					binding.declaration, binding.temporary);
 				if (cellClass != null)
@@ -237,8 +240,10 @@ class ClosureTyper {
 			[for (name in freeNames) if (pathConstants.exists(name)) name + "=" + pathConstants.get(name)].join(",");
 		var variantKey = lambdaKey + "|" + [for (capture in captures) capture.field + "=" + capture.bindingId].join(",")
 			+ "|" + constantIdentity;
-		if (generic == null && variantSubstitutions == null && session.counters.lambdaCache.exists(variantKey))
-			return session.counters.lambdaCache.get(variantKey);
+		var cached = generic == null
+			&& variantSubstitutions == null ? session.counters.lambdaCache.get(variantKey) : null;
+		if (cached != null)
+			return reusedLambda(cached, captures);
 		var variant = session.counters.nextLambdaVariant(lambdaKey);
 		if (variant > 0)
 			identity = LambdaName.variant(identity, variant);
@@ -254,7 +259,7 @@ class ClosureTyper {
 		for (capture in captures) {
 			var binding = freeBindings.get(capture.field);
 			typedBodyScope.defineCapture(capture.field, capture.type, span, captureCells.exists(capture.field),
-				captureCells.get(capture.field), capture.bindingId, capture.storageType,
+				captureCells.get(capture.field), new TypedLocal(capture.bindingId), capture.storageType,
 				binding == null ? null : binding.localFunction, binding == null ? null : binding.declaration,
 				binding == null ? null : binding.temporary);
 		}
@@ -430,6 +435,28 @@ class ClosureTyper {
 			session.monomorphs.recordLambda(variantKey);
 		}
 		return lambdaResult;
+	}
+
+	/**
+	 * The lambda `cached` made for this position and captures, as a value of the body typing now: the function is shared, but
+	 * a capture that reads a local of the enclosing function reads this typing's local (`current`), not the one of the typing
+	 * that made the lambda, as a body can be typed more than once.
+	 */
+	static function reusedLambda(cached:TypedExpression, current:Array<TypedCapture>):TypedExpression {
+		var sources:Map<String, TypedCaptureSource> = [for (capture in current) capture.field => capture.source];
+		return switch cached.expression {
+			case TLambda(name, environment, captures):
+				new TypedExpression(TLambda(name, environment, [for (capture in captures) {field: capture.field,
+					bindingId: capture.bindingId,
+					type: capture.type,
+					storageType: capture.storageType,
+					source: switch capture.source {
+						case CaptureLocal(_), CaptureCellLocal(_, _): sources.get(capture.field) ?? capture.source;
+						default: capture.source;
+					}
+				}]), cached.type, cached.span);
+			default: throw new InternalError("A cached lambda is not a lambda");
+		};
 	}
 
 	/**

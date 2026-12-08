@@ -291,8 +291,8 @@ class Scope {
 		for (value in visibleValues()) {
 			var copy = if (isCaptured(value))
 				snapshot.defineCapture(value.source, typeOf(value), span, isCellCaptured(value), cellClassOf(value),
-				value.id, declaredTypeOf(value), value.localFunction, value.declaration, value.temporary)
-				else snapshot.define(value.source, declaredTypeOf(value), span, isAssignedBinding(value), value.id,
+				value.local, declaredTypeOf(value), value.localFunction, value.declaration, value.temporary)
+				else snapshot.define(value.source, declaredTypeOf(value), span, isAssignedBinding(value), value.local,
 				value.receiver, value.localFunction, value.declaration, value.temporary);
 			copy.keyPathConstant = value.keyPathConstant;
 			if (!isCaptured(value))
@@ -399,12 +399,14 @@ class Scope {
 		return table == null ? null : table.get(declaration);
 	}
 
-	public function define(name:String, type:CompilerType, span:SourceSpan, initialized:Bool = true, ?bindingId:String,
-			receiver:Bool = false,
+	/**
+	 * Defines `name` here. With `existing`, the binding is one already defined elsewhere (a snapshot's copy, or a capture
+	 * inside a lambda), which keeps that local and its spelling; otherwise it is a new local spelt `$lN:name`.
+	 */
+	public function define(name:String, type:CompilerType, span:SourceSpan, initialized:Bool = true,
+			?existing:TypedLocal, receiver:Bool = false,
 			?localFunction:LocalFunction, ?declaration:String, ?temporary:TemporaryLocal):LocalBinding {
-		var id = bindingId == null ? '$' + 'l${allocateLocalId()}:$name' : bindingId;
-		// A binding named here is spelt `$lN:name`, so its source name is `name`; one named by the caller keeps its own spelling.
-		var local = bindingId == null ? new TypedLocal(id, name) : new TypedLocal(id);
+		var local = existing ?? new TypedLocal('$' + 'l${allocateLocalId()}:$name', name), id = local.text;
 		var value:LocalBinding = {
 			source: name,
 			declaration: declaration == null ? BindingWalker.key(name, span) : declaration,
@@ -548,12 +550,12 @@ class Scope {
 	}
 
 	public function defineCapture(name:String, type:CompilerType, span:SourceSpan, cell:Bool = false, ?cellClass:String,
-			?bindingId:String,
+			?existing:TypedLocal,
 			?storageType:CompilerType, ?localFunction:LocalFunction, ?declaration:String,
 			?temporary:TemporaryLocal):LocalBinding {
 		// A capture is the same variable as the one it captures, so it keeps that declaration's identity, and a captured
 		// temporary is read by the same temporary inside the lambda.
-		var value = define(name, type, span, true, bindingId, false, localFunction, declaration, temporary);
+		var value = define(name, type, span, true, existing, false, localFunction, declaration, temporary);
 		var own = ownCaptured();
 		own.captures.set(value.id, true);
 		if (storageType != null)
