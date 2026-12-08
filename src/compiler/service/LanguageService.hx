@@ -566,7 +566,8 @@ class LanguageService {
 	}
 
 	function replayScopedSources(target:Compiler, scope:Null<Array<String>>):Int {
-		var replayed = 0;
+		var changed = 0,
+			inScopeModules:Map<String, Bool> = [];
 		#if (target.threaded && !eval)
 		editorSourcesMutex.acquire();
 		#end
@@ -576,14 +577,35 @@ class LanguageService {
 		#end
 		for (entry in snapshot)
 			if (inSourceScope(scope, entry.physicalPath)) {
-				var existing = target.modules.get(ModulePath.fromFile(entry.path));
+				var moduleName = ModulePath.fromFile(entry.path);
+				inScopeModules.set(moduleName, true);
+				var existing = target.modules.get(moduleName);
 				if (existing == null || existing.source.path != entry.path || existing.loadedText != entry.text
 					|| existing.source.physicalPath != (entry.physicalPath ?? entry.path)) {
 					target.update(entry.path, entry.text, null, entry.physicalPath);
-					replayed++;
+					changed++;
 				}
 			}
-		return replayed;
+		if (scope != null)
+			for (entry in snapshot) {
+				if (inSourceScope(scope, entry.physicalPath))
+					continue;
+				var moduleName = ModulePath.fromFile(entry.path);
+				if (inScopeModules.exists(moduleName))
+					continue;
+				var existing = target.modules.get(moduleName);
+				if (existing == null || existing.source.isStandardLibrarySource
+					|| ModuleReachability.isPlaceholder(existing))
+					continue;
+				if (existing.source.path == entry.path
+					&& existing.source.physicalPath == (entry.physicalPath ?? entry.path)
+					&& target.remove(entry.path)) {
+					if (target == compiler)
+						workspaceIndex.remove(moduleName);
+					changed++;
+				}
+			}
+		return changed;
 	}
 
 	static function normalizeScope(scope:Null<Array<String>>):Null<Array<String>> {

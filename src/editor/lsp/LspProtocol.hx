@@ -538,20 +538,15 @@ class LspProtocol {
 		if (!restored)
 			return result;
 		var generation = ++analysisGeneration;
-		if (targets.length == 0 && service.compiler.modules.exists(module))
+		if (targets.length == 0 && service.sourcePhysicalPath(module) != null)
 			targets.push(module);
 		if (deferDiagnostics)
 			for (target in targets)
 				pendingDiagnosticTargets.set(target, true);
 		else {
-			for (target in targets)
-				try
-					service.analyze(target)
-				catch (_:Dynamic) {
-					runtime.CurrentThread.recoverStackOverflow();
-				}
+			var analysed = analyzeTargetsByConfiguration(targets);
 			if (generation == analysisGeneration)
-				for (message in diagnosticNotifications(generation))
+				for (message in diagnosticNotifications(generation, analysed.states, analysed.diagnostics))
 					result.push(message);
 		}
 		return result;
@@ -797,7 +792,10 @@ class LspProtocol {
 			restoreConfiguration();
 			if (!trackBackground)
 				throw cancel;
-			collectRemaining(groupIndex, targetIndex);
+			// Cancellation drops this pass without publishing, so re-queue every target;
+			// already-completed targets hit `cachedAnalysisOutcome` in O(1) on resume and still get snapshotted.
+			remaining = [];
+			collectRemaining(0, 0);
 			cancelled = true;
 		}
 		restoreConfiguration();

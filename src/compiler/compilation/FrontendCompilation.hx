@@ -759,6 +759,7 @@ class FrontendCompilation {
 			semantic.declarations.bindSourcePackages(new compiler.SourcePackages(context.options.sourcePackages));
 			build.allocationAfterAnalysis = AllocationMeter.sample();
 			build.analysisDoneAt = now();
+			semantic.declarations.tolerateUnresolvedReadOnly = false;
 			semantic.declarations.bindTolerated(semantic.tolerated, semantic.toleratedIn);
 			var typedResult = try Typer.type(semantic, {
 				selected: selected,
@@ -783,10 +784,12 @@ class FrontendCompilation {
 				keepDefaults: build.indexSemantics
 			}) catch (error:Dynamic) {
 				semantic.declarations.bindTolerated(null, null);
+				semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
 				semantic.declarations.bindReads(null);
 				throw error;
 			};
 			semantic.declarations.bindTolerated(null, null);
+			semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
 			build.allocationAfterProgramTyping = AllocationMeter.sample();
 			build.typingDoneAt = now();
 			var typedNew = typedResult.program;
@@ -899,7 +902,8 @@ class FrontendCompilation {
 					if (initOwner != null) {
 						var classDecl = semantic.declarations.classes.header(initOwner);
 						if (classDecl == null || selectedOwners.exists(initOwner)
-							|| diagnostic.span.file != current || classDecl.typeParameters.length > 0)
+							|| diagnostic.span.file != current
+							|| (classDecl.typeParameters.length > 0 && hasInferredField(classDecl)))
 							drop = true;
 					}
 				}
@@ -911,6 +915,14 @@ class FrontendCompilation {
 			} else
 				tolerated[index] = moved;
 		}
+	}
+
+	/** Matches `ProgramTyper.hasInferredField`: only cached generic classes with inferred fields are refreshed. */
+	static function hasInferredField(declaration:compiler.syntax.Ast.AstClass):Bool {
+		for (field in declaration.fields)
+			if (field.type == null && !field.isInline)
+				return true;
+		return false;
 	}
 
 	static function reselectTolerating(previous:SemanticProgram, semantic:SemanticProgram, program:AstProgram,

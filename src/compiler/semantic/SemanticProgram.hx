@@ -116,6 +116,7 @@ class SemanticProgram {
 			signatureTypingMs: signaturesAt - shapesAt
 		});
 		declarations.bindTolerated(null, null);
+		declarations.tolerateUnresolvedReadOnly = (result.tolerated != null);
 		return result;
 	}
 
@@ -270,6 +271,7 @@ class SemanticProgram {
 		next.replacedEnums = replacedEnums;
 		next.tolerated = tolerated == null ? null : tolerated.copy();
 		next.toleratedIn = toleratedIn == null ? null : toleratedIn.copy();
+		declarations.tolerateUnresolvedReadOnly = (next.tolerated != null);
 		return next;
 	}
 

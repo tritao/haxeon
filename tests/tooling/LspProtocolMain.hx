@@ -89,6 +89,7 @@ class LspProtocolMain {
 		scopedMultiConfigWorkspace();
 		inMemoryImplicitSdkConfiguration();
 		workspaceRenameRequiresResolved();
+		hoverOnToleratedUnresolvedTypes();
 		var positions = new LspDocument("file:///workspace/Lines.hx", "/workspace/Lines.hx", 1, "one\nthree");
 		var converted:Dynamic = positions.position(6);
 		if (positions.offset(1, 2) != 6 || converted.line != 1 || converted.character != 2)
@@ -2089,6 +2090,36 @@ class LspProtocolMain {
 		if (rename.error == null || rename.error.code != -32801)
 			throw "rename proceeded despite an unresolved name in another workspace module: " + renameResponses[0];
 		Sys.println("PASS: rename refuses when another workspace module has a tolerated unresolved name");
+	}
+
+	static function hoverOnToleratedUnresolvedTypes():Void {
+		var service = new LanguageService("stdlib", null, true),
+			protocol = new LspProtocol(service),
+			uri = "file:///workspace/Foo.hx",
+			source = "class Foo extends MissingBase { public function bar(x:UnknownType):Int return 1; }";
+		protocol.handle(Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {textDocument: {uri: uri, languageId: "haxe", version: 1, text: source}}
+		}));
+		var classHover = request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 9150,
+			method: "textDocument/hover",
+			params: {textDocument: {uri: uri}, position: {line: 0, character: source.indexOf("Foo") + 1}}
+		}));
+		if (classHover.result == null)
+			throw "hover on class with tolerated missing supertype returned null: " + Json.stringify(classHover);
+		var methodHover = request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 9151,
+			method: "textDocument/hover",
+			params: {textDocument: {uri: uri}, position: {line: 0, character: source.indexOf("bar") + 1}}
+		}));
+		if (methodHover.result == null)
+			throw "hover on method with tolerated unresolved parameter type returned null: "
+				+ Json.stringify(methodHover);
+		Sys.println("PASS: hover on declarations with tolerated unresolved types succeeds without internal error");
 	}
 
 	/** `file:` URIs are percent-encoded, never form-encoded: a `+` in a path is a plus. */

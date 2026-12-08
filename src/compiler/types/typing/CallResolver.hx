@@ -2927,6 +2927,11 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			default: null;
 		};
 		var methodInfo = baseName == null ? null : findMethod(baseName, name);
+		if (methodInfo == null && hasToleratedSupertypeAncestor(baseInstance)) {
+			for (argument in arguments)
+				bodyTyper.typeExpression(argument, scope, TDynamic);
+			return new TypedExpression(TNullLiteral, TDynamic, span);
+		}
 		if (methodInfo == null || methodInfo.isStatic)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Base class has no instance method "$name"', span);
 		var methodKey = methodInfo.owner + "." + name,
@@ -2957,6 +2962,29 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				methodResult.physical, span);
 		return applyCallEffect(session.representation.memberResultBoundary(call, methodResult, methodOwnerType,
 			methodInfo.owner, method), methodKey, scope);
+	}
+
+	/** Whether walking up the superclass chain from `baseInstance` reaches a tolerated missing supertype. */
+	function hasToleratedSupertypeAncestor(baseInstance:CompilerType):Bool {
+		var current = baseInstance,
+			seen:Map<String, Bool> = [];
+		while (true) {
+			var currentName = switch current {
+				case TInstance(_, value, _): value.name;
+				default: null;
+			};
+			if (currentName == null || seen.exists(currentName) || !session.classDecls.exists(currentName))
+				return false;
+			seen.set(currentName, true);
+			var parent = session.classDecls.required(currentName);
+			if (parent.base == null)
+				return false;
+			var inherited = session.representation.nominalSubstitutions(current),
+				next = session.declarations.resolve(parent.base, parent.span, inherited);
+			if (session.declarations.isToleratedSupertype(parent.base, next))
+				return true;
+			current = next;
+		}
 	}
 
 	public function typeRuntimeDataCall(name:String, arguments:Array<AstExpression>, span:SourceSpan,

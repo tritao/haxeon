@@ -315,6 +315,12 @@ class DeclarationIndex {
 	/** The function or initializer unit `BodyTyper` is typing the body of, while it types one. */
 	public var typingFunction:Null<String> = null;
 
+	/**
+		Whether read-only queries (`ApiModelBuilder`, hover, signature help) on a committed tolerant program may resolve unknown
+		types as `Dynamic` without recording diagnostics after the typing pass unbinds its pass-1 `tolerated` arrays.
+	**/
+	public var tolerateUnresolvedReadOnly:Bool = false;
+
 	/** Binds the arrays `tolerate` records unknown names into for the active candidate typing pass. */
 	public function bindTolerated(tolerated:Null<Array<Diagnostic>>, toleratedIn:Null<Array<Null<String>>>):Void {
 		this.tolerated = tolerated;
@@ -336,7 +342,7 @@ class DeclarationIndex {
 	 * stood in for a missing module placeholder or unknown type (never explicit `Dynamic`/`Any` or a user typedef of it).
 	 */
 	public function isToleratedSupertype(type:AstType, resolved:CompilerType):Bool {
-		if (tolerated == null || !resolved.match(TDynamic))
+		if ((tolerated == null && !tolerateUnresolvedReadOnly) || !resolved.match(TDynamic))
 			return false;
 		var name = switch type {
 			case NamedType(value) | AppliedType(value, _): value;
@@ -806,7 +812,7 @@ class DeclarationIndex {
 					TInstance(declaration.kind, DeclarationId.of(name), resolvedArguments);
 				} else {
 					rejectLeftOut(name, span);
-					if (tolerated != null && !isKnownNonGenericType(name, substitutions)) {
+					if ((tolerated != null || tolerateUnresolvedReadOnly) && !isKnownNonGenericType(name, substitutions)) {
 						for (argument in arguments)
 							resolveInner(argument, span, resolving, substitutions, syntheticSpan);
 						var unknown = Diagnostic.unresolved(DiagnosticCode.LOOKUP_OR_DECLARATION,
@@ -943,7 +949,7 @@ class DeclarationIndex {
 	public function tolerate(unknown:Diagnostic):Bool {
 		var tolerated = this.tolerated, toleratedIn = this.toleratedIn;
 		if (tolerated == null || toleratedIn == null)
-			return false;
+			return tolerateUnresolvedReadOnly;
 		for (known in tolerated)
 			if (known.message == unknown.message && known.span.file.path == unknown.span.file.path
 				&& known.span.start == unknown.span.start)
