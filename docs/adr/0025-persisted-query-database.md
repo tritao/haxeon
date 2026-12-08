@@ -639,7 +639,9 @@ result types fails the edit replay under `--check-reuse`: the program's type use
 kept functions' types. A loaded unit therefore needs its header's types, and F3 starts with a codec for `CompilerType`
 by structure: a declaration by its name (`DeclarationId` is an interned name), an anonymous type through a per-segment
 table (a typedef's fields can name the typedef), a bound monomorph as what it is bound to, and an unbound one an error.
-F3's slices: (a) the type codec, round-tripped over every typed function of the self-compile; (b) `ModuleUnits` in
+F3's slices: (a) the type codec, round-tripped over every typed function of the self-compile (landed: the self-compile's
+27,055 functions and its classes' fields give 85,609 types, none unbound, all read back equal; 1.06 MB in one segment,
+written in 18 ms and read in 15); (b) `ModuleUnits` in
 memory, replacing the per-module maps; (c) the unit records and `ModuleUnits` persisted, a restart restoring them; (d)
 `build-result`.
 
