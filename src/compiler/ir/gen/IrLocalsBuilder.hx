@@ -18,6 +18,7 @@ import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrValueId;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
+import compiler.types.TypedAst.TypedLocal;
 
 /** Source-level identity and lexical range of a local the debugger shows. */
 private typedef IrDebugLocal = {
@@ -28,8 +29,9 @@ private typedef IrDebugLocal = {
 }
 
 /**
- * Builds a function's SSA blocks from code that reads and writes named locals, while tracking lexical trap scopes. Locals are read and written by name (`load`, `store`)
- * and never become instructions: `IrSsaVariables` gives each read the value that reaches it (`DIRECT_SSA.md`). A block
+ * Builds a function's SSA blocks from code that reads and writes locals, while tracking lexical trap scopes. A local is
+ * read and written by its `TypedLocal` (`load`, `store`), the one object that stands for it in the function, and never
+ * becomes an instruction: `IrSsaVariables` gives each read the value that reaches it (`DIRECT_SSA.md`). A block
  * is sealed when it is selected, so every edge into it must exist by then; a block that gets edges later, such as a loop
  * header, is made with `createOpenBlock` and sealed by `seal` or when the function is finished.
  */
@@ -64,11 +66,11 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	var internalNames = 0;
 
 	/**
-	 * A fresh name for a local the generator adds, `$kind:n`, numbered within the function: a name made from a source offset
+	 * A fresh local the generator adds, spelt `$kind:n`, numbered within the function: a name made from a source offset
 	 * would change the function's IR whenever text above it moved.
 	 */
-	public function internalName(kind:String):String
-		return '$' + kind + ':' + internalNames++;
+	public function internalLocal(kind:String):TypedLocal
+		return new TypedLocal('$' + kind + ':' + internalNames++);
 	/**
 	 * The position of what is emitted next (`here`) once `entered` is interned: a syntax node entered records its span, and its
 	 * position is interned when a row is emitted under it, so a node that emits none costs nothing.
@@ -80,7 +82,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	/** The program's objects: a nullable scalar field they store split is read and written as its flag and payload. */
 	final objects:Null<Map<String, IrObject>>;
 
-	public function new(scratch:IrSsaScratch, ?localTypes:Map<String, IrType>, ?objects:Map<String, IrObject>) {
+	public function new(scratch:IrSsaScratch, ?localTypes:IrLocalTypes, ?objects:Map<String, IrObject>) {
 		this.scratch = scratch;
 		this.objects = objects;
 		variables = new IrSsaVariables(scratch, localTypes);
@@ -124,8 +126,8 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		return current;
 
 	/** A function input, defined at entry. Arguments are declared before anything is emitted. */
-	public function argument(name:String, type:IrType):IrValue {
-		var value = new IrValue(variables.nextValue++, name, type), variable = variables.variable(name, type);
+	public function argument(local:TypedLocal, type:IrType):IrValue {
+		var value = new IrValue(variables.nextValue++, local.text, type), variable = variables.variable(local, type);
 		rows.addArgument(IrValueId.of(rows.value(value)));
 		variables.write(variable, 0, value);
 		argumentVariables.set(variable, true);
@@ -133,10 +135,12 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		return value;
 	}
 
-	public function debugLocal(identity:String, span:SourceSpan, scopeEnd:Int, ?sourceName:String):Void {
+	/** Records `local` for the debugger, named as the source names it, from `span` to `scopeEnd`; a generated local is not. */
+	public function debugLocal(local:TypedLocal, span:SourceSpan, scopeEnd:Int):Void {
+		var identity = local.text;
 		if (debugLocals.exists(identity))
 			return;
-		var name = sourceName ?? compiler.ir.gen.DebugNames.sourceLocal(identity);
+		var name = local.sourceName ?? compiler.ir.gen.DebugNames.sourceLocal(identity);
 		if (name == null)
 			return;
 		debugLocals.set(identity, {
@@ -353,18 +357,18 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		return out;
 	}
 
-	/** The value of local `name` here. */
-	public function load(name:String, type:IrType):IrValue {
+	/** The value of `local` here. */
+	public function load(local:TypedLocal, type:IrType):IrValue {
 		if (isTerminated())
 			throw new InternalError("Cannot emit after IR terminator");
-		return variables.read(variables.variable(name, type), current.id);
+		return variables.read(variables.variable(local, type), current.id);
 	}
 
-	/** Makes `value` the value of local `name` from here on. */
-	public function store(name:String, value:IrValue):Void {
+	/** Makes `value` the value of `local` from here on. */
+	public function store(local:TypedLocal, value:IrValue):Void {
 		if (isTerminated())
 			throw new InternalError("Cannot emit after IR terminator");
-		var variable = variables.variable(name, value.type);
+		var variable = variables.variable(local, value.type);
 		variables.write(variable, current.id, value);
 		noteStore(variable, value);
 		switch value.type {

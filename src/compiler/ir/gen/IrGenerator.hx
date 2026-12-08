@@ -39,6 +39,7 @@ import compiler.types.TypedAst.TypedSwitchPredicate;
 import compiler.types.TypedAst.TypedSwitchStep;
 import compiler.types.TypedAst.TypedSwitchArrayPattern;
 import compiler.types.TypedAst.TypedCaptureSource;
+import compiler.ir.gen.IrSsaVariables.IrLocalTypes;
 import compiler.ir.gen.IrSsaVariables.IrSsaScratch;
 import compiler.ir.model.IrBlockId;
 import compiler.ir.model.IrTypeIdentity;
@@ -83,7 +84,7 @@ private typedef CleanupRegion = {
 private class FunctionScratch {
 	public var cleanupRegions:Array<CleanupRegion> = [];
 	public var loweringScopedDisposal = false;
-	public var localOptionalPlaces:Map<String, OptionalFieldPlace> = [];
+	public final localOptionalPlaces = new haxe.ds.ObjectMap<TypedLocal, OptionalFieldPlace>();
 	public var arrayValuePlaceSerial = 0;
 
 	public var observableAccessSerial = 0;
@@ -95,8 +96,26 @@ private class FunctionScratch {
 
 	public var cellCaptures:Map<String, String> = [];
 
+	/** The locals derived from another local (its cell, a tuple subject's elements), one object per local and spelling. */
+	final derivedLocals = new haxe.ds.ObjectMap<TypedLocal, Map<String, TypedLocal>>();
+
 	public function new(isConstructor:Bool)
 		observableConstructorInitialization = isConstructor;
+
+	/** The local spelt `text` that `base` derives, the same object each time it is asked for. */
+	public function derivedLocal(base:TypedLocal, text:String):TypedLocal {
+		var derived = derivedLocals.get(base);
+		if (derived == null)
+			derivedLocals.set(base, derived = []);
+		var local = derived.get(text);
+		if (local == null)
+			derived.set(text, local = new TypedLocal(text));
+		return local;
+	}
+
+	/** The local holding `local`'s cell, when `local` is kept in one (`cells`). */
+	public inline function cellLocal(local:TypedLocal):TypedLocal
+		return derivedLocal(local, '$' + 'cell:${local.text}');
 }
 
 /**
@@ -252,7 +271,7 @@ class IrGenerator {
 	}
 
 	function lowerStringConcat(expression:TypedExpression, builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):IrValue {
+			localTypes:IrLocalTypes):IrValue {
 		var leaves:Array<TypedExpression> = [];
 		collectStringConcatOperands(expression, leaves);
 		if (leaves.length == 1)
@@ -367,51 +386,46 @@ class IrGenerator {
 
 	function generateFunctionBody(fn:TypedFunction, kind:compiler.ir.model.IrFunction.IrFunctionKind,
 			retention:compiler.ir.model.IrFunction.IrRetention):IrFunction {
-		var localTypes:Map<String, IrType> = [],
+		var localTypes:IrLocalTypes = new IrLocalTypes(),
 			builder = new IrLocalsBuilder(ssaScratch, localTypes, inlineValueObjects);
-		for (name => cellClass in fn.cells) {
-			var cellType:IrType = Obj(cellClass);
-			localTypes.set('__cell:$name', cellType);
-			localTypes.set('$' + 'cell:$name', cellType);
-		}
-		for (name => cellClass in fn.cellCaptures) {
-			var cellType:IrType = Obj(cellClass);
-			localTypes.set('__capturecell:$name', cellType);
-		}
 		// Arguments are defined at entry, before anything the body emits.
-		var arguments:Array<IrValue> = [for (argument in implicitArguments(fn)) {
-			localTypes.set(argument.name, argument.type);
-			builder.argument(argument.name, argument.type);
-		}];
-		var units:Array<String> = [];
+		var receiverType = implicitReceiverType(fn), passed:Array<TypedLocal> = [];
+		if (receiverType != null) {
+			localTypes.set(TypedLocal.RECEIVER, receiverType);
+			builder.argument(TypedLocal.RECEIVER, receiverType);
+		}
+		var units:Array<TypedLocal> = [];
 		for (argument in fn.arguments) {
-			var type = lowerType(argument.type), name = argument.local.text;
-			localTypes.set(name, type);
-			builder.debugLocal(name, fn.span, fn.span.end);
+			var type = lowerType(argument.type), local = argument.local;
+			localTypes.set(local, type);
+			builder.debugLocal(local, fn.span, fn.span.end);
 			// A `Void` parameter takes no argument (`VoidArguments`): the body reads it as the unit value.
 			if (type.match(Void))
-				units.push(name);
-			else
-				arguments.push(builder.argument(name, type));
+				units.push(local);
+			else {
+				builder.argument(local, type);
+				passed.push(local);
+			}
 		}
-		for (name in units)
-			builder.store(name, builder.constVoid());
+		for (local in units)
+			builder.store(local, builder.constVoid());
 		if (scratch.valueConstructor != null) {
 			var valueType:IrType = Obj(scratch.valueConstructor);
-			localTypes.set("this", valueType);
-			builder.store("this", builder.valueInit(scratch.valueConstructor));
+			localTypes.set(TypedLocal.RECEIVER, valueType);
+			builder.store(TypedLocal.RECEIVER, builder.valueInit(scratch.valueConstructor));
 		}
 		for (name => cellClass in fn.cells)
-			for (argument in arguments)
-				if (argument.name == name) {
+			for (local in passed)
+				if (local.text == name) {
 					var cell = builder.newObject(cellClass);
-					builder.fieldSet(cell, "value", builder.load(name, localTypes.get(name)));
-					builder.store('$' + 'cell:$name', cell);
+					localTypes.set(scratch.cellLocal(local), Obj(cellClass));
+					builder.fieldSet(cell, "value", builder.load(local, localTypes.get(local)));
+					builder.store(scratch.cellLocal(local), cell);
 				}
 		lowerStatements(fn.statements, builder, localTypes, fn.span.end);
 		if (!builder.isTerminated()) {
 			if (scratch.valueConstructor != null)
-				builder.returnValue(builder.load("this", Obj(scratch.valueConstructor)));
+				builder.returnValue(builder.load(TypedLocal.RECEIVER, Obj(scratch.valueConstructor)));
 			else if ((switch (lowerType(fn.result)) {
 				case Void: true;
 				default: false;
@@ -425,27 +439,24 @@ class IrGenerator {
 			kind, fn.isInline == true, retention);
 	}
 
-	function initializeLocal(name:String, value:IrValue, builder:IrLocalsBuilder, localTypes:Map<String, IrType>):Void {
-		localTypes.set(name, value.type);
+	function initializeLocal(local:TypedLocal, value:IrValue, builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void {
+		localTypes.set(local, value.type);
 		if (builder.isTerminated())
 			return;
-		builder.store(name, value);
-		var cellType = localTypes.get("__cell:" + name);
-		if (cellType != null)
-			switch cellType {
-				case Obj(cellClass):
-					var cell = builder.newObject(cellClass);
-					builder.fieldSet(cell, "value", value);
-					builder.store("$cell:" + name, cell);
-				default:
-					throw new InternalError('Invalid storage cell for "$name"');
-			}
+		builder.store(local, value);
+		var cellClass = scratch.cells.get(local.text);
+		if (cellClass != null) {
+			var cell = builder.newObject(cellClass);
+			builder.fieldSet(cell, "value", value);
+			localTypes.set(scratch.cellLocal(local), Obj(cellClass));
+			builder.store(scratch.cellLocal(local), cell);
+		}
 	}
 
 	/** Protect the remaining statements from the registration point through block exit. */
 	function lowerCleanupBody(body:Array<TypedStatement>, span:compiler.core.Source.SourceSpan, scopedDisposal:Bool,
 			builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):Void {
+			localTypes:IrLocalTypes):Void {
 		var previous = scratch.loweringScopedDisposal;
 		scratch.loweringScopedDisposal = scopedDisposal;
 		try
@@ -459,7 +470,7 @@ class IrGenerator {
 
 	function lowerCleanupRegion(body:Array<TypedStatement>, remainder:Array<TypedStatement>,
 			span:compiler.core.Source.SourceSpan, scopedDisposal:Bool,
-			builder:IrLocalsBuilder, localTypes:Map<String, IrType>, scopeEnd:Int):Void {
+			builder:IrLocalsBuilder, localTypes:IrLocalTypes, scopeEnd:Int):Void {
 		var handler = builder.createBlock(), after = builder.createBlock();
 		builder.beginTry(handler, after);
 		var region:CleanupRegion = {
@@ -485,7 +496,7 @@ class IrGenerator {
 		// Preserve the original exception even when cleanup itself throws. The nested handler deliberately discards
 		// that later failure and rethrows the original after every outer cleanup has had its turn.
 		builder.select(handler);
-		var primary = '$' + 'cleanup-exception:${handler.id}';
+		var primary = new TypedLocal('$' + 'cleanup-exception:${handler.id}');
 		localTypes.set(primary, Dyn);
 		builder.store(primary, builder.catchValue());
 		var suppressed = builder.createBlock(),
@@ -509,7 +520,7 @@ class IrGenerator {
 	}
 
 	/** Emit the applicable cleanups on a return or loop exit, closing only traps crossed by that exit. */
-	function emitExitCleanups(builder:IrLocalsBuilder, localTypes:Map<String, IrType>, loopDepth:Int,
+	function emitExitCleanups(builder:IrLocalsBuilder, localTypes:IrLocalTypes, loopDepth:Int,
 			destinationTrapDepth:Int):Void {
 		var original = scratch.cleanupRegions,
 			depth = builder.trapDepth(),
@@ -531,7 +542,7 @@ class IrGenerator {
 			builder.closeTrapsBetween(depth, destinationTrapDepth);
 	}
 
-	function lowerStatements(statements:Array<TypedStatement>, builder:IrLocalsBuilder, localTypes:Map<String, IrType>,
+	function lowerStatements(statements:Array<TypedStatement>, builder:IrLocalsBuilder, localTypes:IrLocalTypes,
 			scopeEnd:Int):Void {
 		var loops = builder.loopContexts;
 		for (statementIndex in 0...statements.length) {
@@ -545,18 +556,15 @@ class IrGenerator {
 						builder, localTypes, scopeEnd);
 					return;
 				case TDeclare(local, type, span):
-					var name = local.text;
-					localTypes.set(name, lowerType(type));
-					builder.debugLocal(name, span, scopeEnd, local.sourceName);
-					var cellType = localTypes.get("__cell:" + name);
-					if (cellType != null)
-						switch cellType {
-							case Obj(cellClass): builder.store("$cell:" + name, builder.newObject(cellClass));
-							default: throw new InternalError("Invalid exception cell type");
-						}
+					localTypes.set(local, lowerType(type));
+					builder.debugLocal(local, span, scopeEnd);
+					var cellClass = scratch.cells.get(local.text);
+					if (cellClass != null) {
+						localTypes.set(scratch.cellLocal(local), Obj(cellClass));
+						builder.store(scratch.cellLocal(local), builder.newObject(cellClass));
+					}
 				case TVar(local, initializer, span):
-					var name = local.text;
-					builder.debugLocal(name, span, scopeEnd, local.sourceName);
+					builder.debugLocal(local, span, scopeEnd);
 					var arrayPlace = switch initializer.expression {
 						case TCall("$value.place", [inner]): arrayValuePlace(inner);
 						default: null;
@@ -570,21 +578,21 @@ class IrGenerator {
 							case TCall(_, [value]): value;
 							default: throw new InternalError("Invalid array place binding");
 						};
-						initializeLocal(name, lowerArrayValueReceiver(inner, arrayPlace, builder, localTypes), builder,
+						initializeLocal(local, lowerArrayValueReceiver(inner, arrayPlace, builder, localTypes), builder,
 							localTypes);
 					} else if (place == null)
-						initializeLocal(name, lowerExpression(initializer, builder, localTypes), builder, localTypes);
+						initializeLocal(local, lowerExpression(initializer, builder, localTypes), builder, localTypes);
 					else {
 						var owner = prepareOptionalFieldPlace(place, builder, localTypes),
 							declaring = optionalFieldOwner(owner.type, place.field),
-							receiver = builder.load(owner.name, owner.type);
+							receiver = builder.load(owner.local, owner.type);
 						if (!sameIrType(owner.type, Obj(declaring)))
 							receiver = builder.upcast(receiver, Obj(declaring));
 						var getter = optionalPlaceGetter(place, declaring, lowerType(initializer.type));
-						initializeLocal(name, builder.call(getter, [receiver], lowerType(initializer.type)), builder,
+						initializeLocal(local, builder.call(getter, [receiver], lowerType(initializer.type)), builder,
 							localTypes);
-						scratch.localOptionalPlaces.set(name, {
-							owner: new TypedExpression(TLocal(new TypedLocal(owner.name)), place.owner.type,
+						scratch.localOptionalPlaces.set(local, {
+							owner: new TypedExpression(TLocal(owner.local), place.owner.type,
 								place.owner.span),
 							field: place.field,
 							path: place.path,
@@ -592,20 +600,20 @@ class IrGenerator {
 						});
 					}
 				case TAssign(local, value, _):
-					var name = local.text,
-						loweredValue = lowerExpression(value, builder, localTypes),
-						cellClass = scratch.cells.get(name);
+					var loweredValue = lowerExpression(value, builder, localTypes),
+						cellClass = scratch.cells.get(local.text);
 					if (!builder.isTerminated())
 						if (cellClass == null)
-							builder.store(name, loweredValue);
+							builder.store(local, loweredValue);
 						else
-							builder.fieldSet(builder.load('$' + 'cell:$name', Obj(cellClass)), "value", loweredValue);
+							builder.fieldSet(builder.load(scratch.cellLocal(local), Obj(cellClass)), "value",
+								loweredValue);
 				case TCapturedAssign(name, value, _):
 					var owner = environmentType(localTypes, "Captured assignment", name),
 						cellClass = captureCell(name);
 					var loweredValue = lowerExpression(value, builder, localTypes);
 					if (!builder.isTerminated()) {
-						var cell = builder.fieldGet(builder.load("this", owner), name, Obj(cellClass));
+						var cell = builder.fieldGet(builder.load(TypedLocal.RECEIVER, owner), name, Obj(cellClass));
 						builder.fieldSet(cell, "value", loweredValue);
 					}
 				case TFieldAssign(object, name, value, _):
@@ -640,10 +648,14 @@ class IrGenerator {
 							targetOwner = optionalStoredFieldOwner(lowerType(object.type), name);
 						if (arrayPlace != null && simpleArrayValuePath(arrayPlace)) {
 							var operands = lowerOperands([arrayPlace.array, arrayPlace.index], builder, localTypes),
-								arrayName = '$' + 'array-value-place-array:${scratch.arrayValuePlaceSerial}',
-								indexName = '$' + 'array-value-place-index:${scratch.arrayValuePlaceSerial}',
-								rootName = '$' + 'array-value-place-value:${scratch.arrayValuePlaceSerial}',
-								rootObjectName = '$' + 'array-value-place-object:${scratch.arrayValuePlaceSerial++}',
+								arrayLocal =
+									new TypedLocal('$' + 'array-value-place-array:${scratch.arrayValuePlaceSerial}'),
+								indexLocal =
+									new TypedLocal('$' + 'array-value-place-index:${scratch.arrayValuePlaceSerial}'),
+								rootLocal =
+									new TypedLocal('$' + 'array-value-place-value:${scratch.arrayValuePlaceSerial}'),
+								rootObjectLocal =
+									new TypedLocal('$' + 'array-value-place-object:${scratch.arrayValuePlaceSerial++}'),
 								rootType = lowerType(arrayPlace.elementType),
 								valueType = switch arrayPlace.elementType {
 									case TNullable(inner): inner;
@@ -655,47 +667,48 @@ class IrGenerator {
 							},
 								rootObjectType = Obj(rootClass.name),
 								rootCompilerType = valueType;
-							localTypes.set(arrayName, operands[0].type);
-							localTypes.set(indexName, operands[1].type);
-							localTypes.set(rootName, rootType);
-							localTypes.set(rootObjectName, rootObjectType);
-							builder.store(arrayName, operands[0]);
-							builder.store(indexName, operands[1]);
+							localTypes.set(arrayLocal, operands[0].type);
+							localTypes.set(indexLocal, operands[1].type);
+							localTypes.set(rootLocal, rootType);
+							localTypes.set(rootObjectLocal, rootObjectType);
+							builder.store(arrayLocal, operands[0]);
+							builder.store(indexLocal, operands[1]);
 							var placeOrigin = builder.beginGenerated(ArrayValuePlaceReason);
-							var rawRoot = elementGet(builder, builder.load(arrayName, operands[0].type),
-								builder.load(indexName, operands[1].type), rootType);
+							var rawRoot = elementGet(builder, builder.load(arrayLocal, operands[0].type),
+								builder.load(indexLocal, operands[1].type), rootType);
 							builder.restoreSource(placeOrigin);
-							builder.store(rootName, rawRoot);
+							builder.store(rootLocal, rawRoot);
 							switch rootType {
 								case Nullable(_):
 									var missing = builder.createBlock(),
 										present = builder.createBlock();
-									builder.branch(builder.equal(builder.load(rootName, rootType),
+									builder.branch(builder.equal(builder.load(rootLocal, rootType),
 										builder.constNull(rootType)), missing, present);
 									builder.select(missing);
 									builder.throwValue(builder.toDyn(builder.constString("Null access")));
 									builder.select(present);
-									builder.store(rootObjectName,
-										builder.safeCast(builder.load(rootName, rootType), rootObjectType));
+									builder.store(rootObjectLocal,
+										builder.safeCast(builder.load(rootLocal, rootType), rootObjectType));
 								default:
-									builder.store(rootObjectName, builder.load(rootName, rootType));
+									builder.store(rootObjectLocal, builder.load(rootLocal, rootType));
 							}
-							var replacement = new TypedExpression(TLocal(new TypedLocal(rootObjectName)),
+							var replacement = new TypedExpression(TLocal(rootObjectLocal),
 								rootCompilerType,
 								arrayPlace.root.span),
 								target = replaceArrayValueRoot(object, arrayPlace, replacement),
 								receiver = lowerExpression(target, builder, localTypes),
-								receiverName = '$' + 'array-value-place-receiver:${scratch.arrayValuePlaceSerial - 1}';
-							localTypes.set(receiverName, receiver.type);
-							builder.store(receiverName, receiver);
+								receiverLocal = new TypedLocal('$'
+									+ 'array-value-place-receiver:${scratch.arrayValuePlaceSerial - 1}');
+							localTypes.set(receiverLocal, receiver.type);
+							builder.store(receiverLocal, receiver);
 							var assigned = lowerExpression(value, builder, localTypes);
 							if (!builder.isTerminated()) {
-								builder.fieldSet(builder.load(receiverName, receiver.type), name, assigned);
-								elementSet(builder, builder.load(arrayName, operands[0].type),
-									builder.load(indexName, operands[1].type),
+								builder.fieldSet(builder.load(receiverLocal, receiver.type), name, assigned);
+								elementSet(builder, builder.load(arrayLocal, operands[0].type),
+									builder.load(indexLocal, operands[1].type),
 									sameIrType(rootType,
-									rootObjectType) ? builder.load(rootObjectName,
-									rootObjectType) : builder.toDyn(builder.load(rootObjectName, rootObjectType),
+									rootObjectType) ? builder.load(rootObjectLocal,
+									rootObjectType) : builder.toDyn(builder.load(rootObjectLocal, rootObjectType),
 									rootType));
 							}
 						} else if (projection == null
@@ -721,7 +734,7 @@ class IrGenerator {
 								assigned = lowerExpression(value, builder, localTypes);
 							if (!builder.isTerminated()) {
 								var path = optionalPlace.path.concat([name]),
-									target = builder.load(owner.name, owner.type);
+									target = builder.load(owner.local, owner.type);
 								if (isInlineAtomic(lowerType(value.type)))
 									builder.fieldSet(target,
 										IrInlineValueLayout.slotName(optionalPlace.field, path, false),
@@ -783,9 +796,9 @@ class IrGenerator {
 					var returnValue = lowerExpression(expression, builder, localTypes);
 					if (!builder.isTerminated()) {
 						// Cleanup can branch, so a CFG temporary from the return expression cannot be reused in its join block.
-						var savedReturn:Null<String> = null;
+						var savedReturn:Null<TypedLocal> = null;
 						if (scratch.cleanupRegions.length > 0) {
-							savedReturn = '$' + 'cleanup-return:${builder.currentBlock().id}';
+							savedReturn = new TypedLocal('$' + 'cleanup-return:${builder.currentBlock().id}');
 							localTypes.set(savedReturn, returnValue.type);
 							builder.store(savedReturn, returnValue);
 						}
@@ -800,7 +813,7 @@ class IrGenerator {
 						if (scratch.valueConstructor == null)
 							builder.returnVoid();
 						else
-							builder.returnValue(builder.load("this", Obj(scratch.valueConstructor)));
+							builder.returnValue(builder.load(TypedLocal.RECEIVER, Obj(scratch.valueConstructor)));
 					}
 				case TThrow(expression, _):
 					builder.throwValue(builder.toDyn(lowerExpression(expression, builder, localTypes)));
@@ -818,7 +831,7 @@ class IrGenerator {
 					}
 					builder.select(catchBlock);
 					var exception = builder.catchValue(),
-						exceptionLocal = '$' + 'exception:${catchBlock}',
+						exceptionLocal = new TypedLocal('$' + 'exception:${catchBlock}'),
 						catchActive = false,
 						catchesEveryValue = false;
 					var exceptionType:IrType = Dyn;
@@ -826,8 +839,8 @@ class IrGenerator {
 					builder.store(exceptionLocal, exception);
 					// What the catches test, made once from the thrown value: Exception.caught(thrown) for catches of
 					// exceptions, and the value it unwraps to for catches of other types (TypedCatchSubject).
-					var caughtLocal = '$' + 'exception-caught:${catchBlock}',
-						unwrappedLocal = '$' + 'exception-unwrapped:${catchBlock}',
+					var caughtLocal = new TypedLocal('$' + 'exception-caught:${catchBlock}'),
+						unwrappedLocal = new TypedLocal('$' + 'exception-unwrapped:${catchBlock}'),
 						madeCaught = false,
 						madeUnwrapped = false;
 					for (catchClause in catches)
@@ -875,10 +888,10 @@ class IrGenerator {
 							builder.select(handlerBlock);
 						} else
 							catchesEveryValue = true;
-						localTypes.set(catchClause.local.text, catchIrType);
-						builder.debugLocal(catchClause.local.text, catchClause.span, catchClause.span.end);
+						localTypes.set(catchClause.local, catchIrType);
+						builder.debugLocal(catchClause.local, catchClause.span, catchClause.span.end);
 						var caught = builder.load(subjectLocal, Dyn);
-						initializeLocal(catchClause.local.text, (switch (catchClause.type) {
+						initializeLocal(catchClause.local, (switch (catchClause.type) {
 							case TDynamic: true;
 							default: false;
 						}) ? caught : builder.safeCast(caught, catchIrType), builder, localTypes);
@@ -915,8 +928,7 @@ class IrGenerator {
 						break;
 					builder.jump(loop.continueBlock);
 				case TIncrement(local, valueType, delta, _) if (scratch.cells.exists(local.text)):
-					var name = local.text,
-						cell = builder.load('$' + 'cell:$name', Obj(scratch.cells.get(name) ?? "")),
+					var cell = builder.load(scratch.cellLocal(local), Obj(scratch.cells.get(local.text) ?? "")),
 						value = builder.fieldGet(cell, "value", lowerType(valueType)),
 						one = (switch (valueType) {
 							case TInt: true;
@@ -924,16 +936,16 @@ class IrGenerator {
 						}) ? builder.constInt(1) : builder.constFloat(1.0);
 					builder.fieldSet(cell, "value", delta > 0 ? builder.add(value, one) : builder.sub(value, one));
 				case TIncrement(local, _, delta, _):
-					var name = local.text, type = localType(localTypes, name, "Missing increment local");
+					var type = localType(localTypes, local, "Missing increment local");
 					var one = (switch (type) {
 						case I32: true;
 						default: false;
 					}) ? builder.constInt(1) : builder.constFloat(1.0);
-					builder.store(name, delta > 0 ? builder.add(builder.load(name, type),
-						one) : builder.sub(builder.load(name, type), one));
+					builder.store(local, delta > 0 ? builder.add(builder.load(local, type),
+						one) : builder.sub(builder.load(local, type), one));
 				case TCapturedIncrement(name, valueType, delta, _):
 					var owner = environmentType(localTypes, "Captured increment", name);
-					var cell = builder.fieldGet(builder.load("this", owner), name, Obj(captureCell(name))),
+					var cell = builder.fieldGet(builder.load(TypedLocal.RECEIVER, owner), name, Obj(captureCell(name))),
 						value = builder.fieldGet(cell, "value", lowerType(valueType)),
 						one = (switch (valueType) {
 							case TInt: true;
@@ -969,7 +981,7 @@ class IrGenerator {
 						builder.select(joinBlock);
 				case TWhile(condition, body, span):
 					var infinite = ControlFlow.isInfiniteLoop(condition, body);
-					var breakFlag = builder.internalName('while-break');
+					var breakFlag = builder.internalLocal('while-break');
 					localTypes.set(breakFlag, Bool);
 					builder.store(breakFlag, builder.constBool(false));
 					var conditionBlock = builder.createBlock(),
@@ -999,7 +1011,7 @@ class IrGenerator {
 				case TDoWhile(body, condition, span):
 					// One copy of the body, entered first: body, then the condition block, which loops back or leaves. `break` and
 					// `continue` jump to the condition block, as in the other loops, where the break flag is read first.
-					var breakFlag = builder.internalName('do-while-break');
+					var breakFlag = builder.internalLocal('do-while-break');
 					localTypes.set(breakFlag, Bool);
 					builder.store(breakFlag, builder.constBool(false));
 					var bodyBlock = builder.createOpenBlock(),
@@ -1025,14 +1037,14 @@ class IrGenerator {
 					lowerBranch(condition, bodyBlock, afterBlock, builder, localTypes);
 					builder.select(afterBlock);
 				case TForIn(keyLocal, valueLocal, map, body, span) if (mapWalk(map) != null):
-					lowerMapWalkLoop(localText(keyLocal), localText(valueLocal), mapWalk(map), body, span, builder,
+					lowerMapWalkLoop(keyLocal, valueLocal, mapWalk(map), body, span, builder,
 						localTypes);
 				case TForIn(itemLocal, _, sourceIterable, body, span):
-					var name = (itemLocal ?? throw new InternalError("A loop over items binds each item")).text;
+					var item = itemLocal ?? throw new InternalError("A loop over items binds each item");
 					var iterable = arrayIteratorSource(sourceIterable);
-					var arrayName = builder.internalName('for-array'),
-						indexName = builder.internalName('for-index'),
-						breakFlag = builder.internalName('for-break'),
+					var arrayLocal = builder.internalLocal('for-array'),
+						indexLocal = builder.internalLocal('for-index'),
+						breakFlag = builder.internalLocal('for-break'),
 						iterator = switch iterable.type {
 							case TIterator(_): true;
 							default: false;
@@ -1046,7 +1058,7 @@ class IrGenerator {
 					};
 					// `a...b` counts directly instead of materializing an Array<Int>.
 					var rangeEnd:Null<TypedExpression> = null,
-						rangeEndName = builder.internalName('for-end');
+						rangeEndLocal = builder.internalLocal('for-end');
 					var rangeStart:Null<TypedExpression> = null;
 					switch iterable.expression {
 						case TRange(start, end):
@@ -1056,20 +1068,20 @@ class IrGenerator {
 					}
 					var counted = rangeEnd != null;
 					if (!counted)
-						localTypes.set(arrayName, arrayType);
-					localTypes.set(indexName, I32);
+						localTypes.set(arrayLocal, arrayType);
+					localTypes.set(indexLocal, I32);
 					localTypes.set(breakFlag, Bool);
-					localTypes.set(name, elementType);
-					builder.debugLocal(name, span, statementsScopeEnd(body, span.end));
+					localTypes.set(item, elementType);
+					builder.debugLocal(item, span, statementsScopeEnd(body, span.end));
 					if (counted) {
-						localTypes.set(rangeEndName, I32);
-						builder.store(indexName,
+						localTypes.set(rangeEndLocal, I32);
+						builder.store(indexLocal,
 							builder.sub(lowerExpression(rangeStart, builder, localTypes), builder.constInt(1)));
-						builder.store(rangeEndName, lowerExpression(rangeEnd, builder, localTypes));
+						builder.store(rangeEndLocal, lowerExpression(rangeEnd, builder, localTypes));
 					} else
-						builder.store(arrayName, lowerExpression(iterable, builder, localTypes));
+						builder.store(arrayLocal, lowerExpression(iterable, builder, localTypes));
 					if (!iterator && !counted)
-						builder.store(indexName, builder.constInt(-1));
+						builder.store(indexLocal, builder.constInt(-1));
 					builder.store(breakFlag, builder.constBool(false));
 					var conditionBlock = builder.createBlock(),
 						checkBlock = builder.createOpenBlock(),
@@ -1078,29 +1090,29 @@ class IrGenerator {
 					builder.jump(conditionBlock);
 					builder.select(checkBlock);
 					if (counted) {
-						var indexValue = builder.add(builder.load(indexName, I32), builder.constInt(1));
-						builder.store(indexName, indexValue);
-						builder.branch(builder.less(indexValue, builder.load(rangeEndName, I32)), bodyBlock,
+						var indexValue = builder.add(builder.load(indexLocal, I32), builder.constInt(1));
+						builder.store(indexLocal, indexValue);
+						builder.branch(builder.less(indexValue, builder.load(rangeEndLocal, I32)), bodyBlock,
 							afterBlock);
 					} else if (iterator)
-						builder.branch(builder.iteratorHasNext(builder.load(arrayName, arrayType)), bodyBlock,
+						builder.branch(builder.iteratorHasNext(builder.load(arrayLocal, arrayType)), bodyBlock,
 							afterBlock);
 					else {
-						var indexValue = builder.add(builder.load(indexName, I32), builder.constInt(1));
-						builder.store(indexName, indexValue);
-						var arrayValue = builder.load(arrayName, arrayType);
+						var indexValue = builder.add(builder.load(indexLocal, I32), builder.constInt(1));
+						builder.store(indexLocal, indexValue);
+						var arrayValue = builder.load(arrayLocal, arrayType);
 						builder.branch(builder.less(indexValue, builder.arraySize(arrayValue)), bodyBlock, afterBlock);
 					}
 					builder.select(bodyBlock);
 					if (counted)
-						initializeLocal(name, builder.load(indexName, I32), builder, localTypes);
+						initializeLocal(item, builder.load(indexLocal, I32), builder, localTypes);
 					else if (iterator) {
-						var next = builder.iteratorNext(builder.load(arrayName, arrayType), elementType);
-						initializeLocal(name, next, builder, localTypes);
+						var next = builder.iteratorNext(builder.load(arrayLocal, arrayType), elementType);
+						initializeLocal(item, next, builder, localTypes);
 					} else {
-						var bodyArray = builder.load(arrayName, arrayType),
-							bodyIndex = builder.load(indexName, I32);
-						initializeLocal(name, elementGet(builder, bodyArray, bodyIndex, elementType), builder,
+						var bodyArray = builder.load(arrayLocal, arrayType),
+							bodyIndex = builder.load(indexLocal, I32);
+						initializeLocal(item, elementGet(builder, bodyArray, bodyIndex, elementType), builder,
 							localTypes);
 					}
 					var loop:IrLoopContext = {
@@ -1119,9 +1131,9 @@ class IrGenerator {
 					lowerLoopHeader(builder, span, conditionBlock, checkBlock, afterBlock, loop);
 					builder.select(afterBlock);
 				case TSwitch(expression, cases, defaultBranch, hasDefault, span):
-					var switchName = builder.internalName('switch'),
+					var switchLocal = builder.internalLocal('switch'),
 						switchType = lowerType(expression.type),
-						tuple = storeSwitchSubject(switchName, expression, builder, localTypes),
+						tuple = storeSwitchSubject(switchLocal, expression, builder, localTypes),
 						exits:Array<IrBlockId> = [];
 					// The arms of every case in order, one per pattern, and the case each belongs to.
 					var arms = [for (switchCase in cases) for (arm in switchCase.arms) arm],
@@ -1148,7 +1160,7 @@ class IrGenerator {
 					if (tablePlan != null) {
 						// Arms that name constructors or integer constants: one jump table (`lowerTableSwitch`).
 						var defaultBlock = builder.createBlock();
-						lowerTableSwitch(tablePlan, arms, switchName, switchType,
+						lowerTableSwitch(tablePlan, arms, switchLocal, switchType,
 							defaultBlock, true,
 							builder, localTypes, armIndex -> lowerCaseBody(caseOf[armIndex]));
 						builder.select(defaultBlock);
@@ -1179,7 +1191,7 @@ class IrGenerator {
 								bodyBlock = arm.guard == null ? matchBlock : builder.createBlock(),
 								nextBlock = builder.createBlock();
 							if (arm.arrayPattern != null)
-								lowerSwitchArrayPattern(arm.arrayPattern, switchName, switchType, tuple,
+								lowerSwitchArrayPattern(arm.arrayPattern, switchLocal, switchType, tuple,
 									armIndex,
 									checkBlock, matchBlock, nextBlock, builder,
 									localTypes);
@@ -1189,14 +1201,14 @@ class IrGenerator {
 								builder.jump(matchBlock);
 							} else {
 								builder.select(checkBlock);
-								var subjectValue = builder.load(switchName, switchType);
+								var subjectValue = builder.load(switchLocal, switchType);
 								if (isNullableEnumType(expression.type) && arm.constructorIndex >= 0) {
 									var nonNullBlock = builder.createBlock();
 									builder.branch(builder.equal(subjectValue, builder.constNull(switchType)),
 										nextBlock,
 										nonNullBlock);
 									builder.select(nonNullBlock);
-									subjectValue = builder.load(switchName, switchType);
+									subjectValue = builder.load(switchLocal, switchType);
 								}
 								var valueType = nullableSwitchValueType(expression.type),
 									predicateBlock = arm.predicates.length == 0 ? matchBlock : builder.createBlock(),
@@ -1209,7 +1221,7 @@ class IrGenerator {
 										nullAsFalse && boolPattern == false ? predicateBlock : nextBlock,
 										nonNullBlock);
 									builder.select(nonNullBlock);
-									subjectValue = abiBoundaryCast(builder, builder.load(switchName, switchType),
+									subjectValue = abiBoundaryCast(builder, builder.load(switchLocal, switchType),
 										lowerType(valueType));
 								}
 								if (arm.isCatchAll)
@@ -1235,30 +1247,30 @@ class IrGenerator {
 									builder.branch(matches, predicateBlock, nextBlock);
 								}
 								if (arm.predicates.length > 0)
-									lowerEnumPredicates(switchName, switchType, arm.constructorIndex,
+									lowerEnumPredicates(switchLocal, switchType, arm.constructorIndex,
 										arm.predicates, predicateBlock, matchBlock,
 										nextBlock, builder, localTypes);
 							}
 							builder.select(matchBlock);
-							var subjectBinding = localText(arm.subjectBinding);
-							if (subjectBinding != null && subjectBinding.length > 0) {
+							var subjectBinding = arm.subjectBinding;
+							if (subjectBinding != null) {
 								localTypes.set(subjectBinding, switchType);
-								initializeLocal(subjectBinding, builder.load(switchName, switchType), builder,
+								initializeLocal(subjectBinding, builder.load(switchLocal, switchType), builder,
 									localTypes);
 								builder.debugLocal(subjectBinding, arm.span, arm.span.end);
 							}
 							if (arm.arrayPattern != null)
-								lowerSwitchArrayPatternBindings(arm.arrayPattern, switchName, switchType, tuple,
+								lowerSwitchArrayPatternBindings(arm.arrayPattern, switchLocal, switchType, tuple,
 									arm.span, builder, localTypes);
 							else {
 								if (arm.constructorIndex >= 0)
 									for (binding in arm.bindings) {
-										localTypes.set(binding.local.text, lowerType(binding.type));
-										builder.debugLocal(binding.local.text, arm.span, arm.span.end);
+										localTypes.set(binding.local, lowerType(binding.type));
+										builder.debugLocal(binding.local, arm.span, arm.span.end);
 									}
 								for (binding in arm.bindings)
-									initializeLocal(binding.local.text,
-										lowerEnumBinding(builder, builder.load(switchName, switchType),
+									initializeLocal(binding.local,
+										lowerEnumBinding(builder, builder.load(switchLocal, switchType),
 										arm.constructorIndex, binding), builder, localTypes);
 							}
 							var guard = arm.guard;
@@ -1320,7 +1332,7 @@ class IrGenerator {
 	function statementsScopeEnd(statements:Array<TypedStatement>, fallback:Int):Int
 		return statements.length == 0 ? fallback : typedStatementSpan(statements[statements.length - 1]).end;
 
-	function lowerOperands(expressions:Array<TypedExpression>, builder:IrLocalsBuilder, localTypes:Map<String, IrType>,
+	function lowerOperands(expressions:Array<TypedExpression>, builder:IrLocalsBuilder, localTypes:IrLocalTypes,
 			firstOwner:Bool = false):Array<IrValue> {
 		// An SSA value stays usable in every block its own block dominates, so each operand is kept as it is while the
 		// next ones are lowered, whatever blocks they make.
@@ -1337,7 +1349,7 @@ class IrGenerator {
 		return values;
 	}
 
-	function lowerMapGet(builder:IrLocalsBuilder, localTypes:Map<String, IrType>, map:IrValue, key:IrValue,
+	function lowerMapGet(builder:IrLocalsBuilder, localTypes:IrLocalTypes, map:IrValue, key:IrValue,
 			keyType:CompilerType, valueType:CompilerType,
 			?resultType:CompilerType):IrValue {
 		if (isSpecializedMap(keyType, valueType)) {
@@ -1355,24 +1367,24 @@ class IrGenerator {
 		var box = mapValueBox(valueType);
 		if (box == null)
 			return abiBoundaryCast(builder, value, target);
-		var storedName = '$' + 'map-box:${value.id}',
-			resultName = '$' + 'map-box-value:${value.id}',
+		var storedLocal = new TypedLocal('$' + 'map-box:${value.id}'),
+			resultLocal = new TypedLocal('$' + 'map-box-value:${value.id}'),
 			presentBlock = builder.createBlock(),
 			missingBlock = builder.createBlock(),
 			afterBlock = builder.createBlock();
-		localTypes.set(storedName, Dyn);
-		localTypes.set(resultName, target);
-		builder.store(storedName, value);
-		builder.branch(builder.equal(builder.load(storedName, Dyn), builder.constNull(Dyn)), missingBlock,
+		localTypes.set(storedLocal, Dyn);
+		localTypes.set(resultLocal, target);
+		builder.store(storedLocal, value);
+		builder.branch(builder.equal(builder.load(storedLocal, Dyn), builder.constNull(Dyn)), missingBlock,
 			presentBlock);
 		builder.select(missingBlock);
-		builder.store(resultName, builder.constNull(target));
+		builder.store(resultLocal, builder.constNull(target));
 		builder.jump(afterBlock);
 		builder.select(presentBlock);
-		builder.store(resultName, unboxMapValue(builder, builder.load(storedName, Dyn), box, target));
+		builder.store(resultLocal, unboxMapValue(builder, builder.load(storedLocal, Dyn), box, target));
 		builder.jump(afterBlock);
 		builder.select(afterBlock);
-		return builder.load(resultName, target);
+		return builder.load(resultLocal, target);
 	}
 
 	/**
@@ -1380,28 +1392,28 @@ class IrGenerator {
 	 * gives null, or zero for a target that cannot hold null. The result joins the two as a nullable scalar, which stays in
 	 * presence/payload form where it does not escape (`IrNullableScalarFlow`).
 	 */
-	function lowerScalarMapGet(builder:IrLocalsBuilder, localTypes:Map<String, IrType>, name:String, map:IrValue,
+	function lowerScalarMapGet(builder:IrLocalsBuilder, localTypes:IrLocalTypes, name:String, map:IrValue,
 			key:IrValue, target:IrType):IrValue {
 		var index = builder.call('__${name}_index', [map, key], I32),
-			resultName = '$' + 'map-value:${index.id}',
+			resultLocal = new TypedLocal('$' + 'map-value:${index.id}'),
 			presentBlock = builder.createBlock(),
 			missingBlock = builder.createBlock(),
 			afterBlock = builder.createBlock();
-		localTypes.set(resultName, target);
+		localTypes.set(resultLocal, target);
 		builder.branch(builder.less(index, builder.constInt(0)), missingBlock, presentBlock);
 		builder.select(missingBlock);
-		builder.store(resultName, IrInstructions.zero(builder, target));
+		builder.store(resultLocal, IrInstructions.zero(builder, target));
 		builder.jump(afterBlock);
 		builder.select(presentBlock);
 		var payload = builder.call('__${name}_value', [map, index],
 			lowerType(RuntimeType.mapValueType(name)));
-		builder.store(resultName, abiBoundaryCast(builder, payload, target));
+		builder.store(resultLocal, abiBoundaryCast(builder, payload, target));
 		builder.jump(afterBlock);
 		builder.select(afterBlock);
-		return builder.load(resultName, target);
+		return builder.load(resultLocal, target);
 	}
 
-	function lowerMapSet(builder:IrLocalsBuilder, localTypes:Map<String, IrType>, map:IrValue, key:IrValue,
+	function lowerMapSet(builder:IrLocalsBuilder, localTypes:IrLocalTypes, map:IrValue, key:IrValue,
 			value:IrValue,
 			keyType:CompilerType,
 			valueType:CompilerType):IrValue {
@@ -1543,7 +1555,7 @@ class IrGenerator {
 	}
 
 	/** The key at an entry position of a walk, as the source sees it: an int-backed enum key becomes its constructor. */
-	function lowerMapWalkKey(builder:IrLocalsBuilder, localTypes:Map<String, IrType>, walk:MapWalk, map:IrValue,
+	function lowerMapWalkKey(builder:IrLocalsBuilder, localTypes:IrLocalTypes, walk:MapWalk, map:IrValue,
 			position:IrValue):IrValue {
 		var keyType = walk.key;
 		if (mapEnumName(keyType) == null || isPayloadEnumKey(keyType))
@@ -1555,25 +1567,25 @@ class IrGenerator {
 			throw new InternalError('Missing non-empty enum layout for map key "$enumName"');
 		var sourceKeyType = lowerType(keyType),
 			raw = lowerMapWalkCall(builder, walk, "key", [map, position], I32),
-			rawName = '$' + 'map-walk-key-raw:${raw.id}',
-			keyName = '$' + 'map-walk-key:${raw.id}',
+			rawLocal = new TypedLocal('$' + 'map-walk-key-raw:${raw.id}'),
+			keyLocal = new TypedLocal('$' + 'map-walk-key:${raw.id}'),
 			joinBlock = builder.createBlock();
-		localTypes.set(rawName, I32);
-		localTypes.set(keyName, sourceKeyType);
-		builder.store(rawName, raw);
+		localTypes.set(rawLocal, I32);
+		localTypes.set(keyLocal, sourceKeyType);
+		builder.store(rawLocal, raw);
 		for (constructor in 0...enumConstructorCount) {
 			var constructorBlock = builder.createBlock(),
 				nextBlock = builder.createBlock();
-			builder.branch(builder.equal(builder.load(rawName, I32), builder.constInt(constructor)), constructorBlock,
+			builder.branch(builder.equal(builder.load(rawLocal, I32), builder.constInt(constructor)), constructorBlock,
 				nextBlock);
 			builder.select(constructorBlock);
-			builder.store(keyName, builder.makeEnum(runtimeName, constructor, []));
+			builder.store(keyLocal, builder.makeEnum(runtimeName, constructor, []));
 			builder.jump(joinBlock);
 			builder.select(nextBlock);
 		}
 		builder.markUnreachable();
 		builder.select(joinBlock);
-		return builder.load(keyName, sourceKeyType);
+		return builder.load(keyLocal, sourceKeyType);
 	}
 
 	/** The value at an entry position of a walk. */
@@ -1597,8 +1609,8 @@ class IrGenerator {
 	 * Starts a walk over `walk.map`: stores the map, its walk record, the end of its entries and the first position to
 	 * look at.
 	 */
-	function startMapWalk(walk:MapWalk, names:MapWalkNames, builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):Void {
+	function startMapWalk(walk:MapWalk, names:MapWalkLocals, builder:IrLocalsBuilder,
+			localTypes:IrLocalTypes):Void {
 		var mapType = lowerType(walk.map.type);
 		localTypes.set(names.map, mapType);
 		localTypes.set(names.record, MAP_WALK_TYPE);
@@ -1617,7 +1629,7 @@ class IrGenerator {
 	 * is left. When the map moved its entries since the walk took its record, the position and the end are translated
 	 * through the record, the walk moves on to the record's successor, and the step looks again.
 	 */
-	function stepMapWalk(walk:MapWalk, names:MapWalkNames, body:IrBlockId, after:IrBlockId,
+	function stepMapWalk(walk:MapWalk, names:MapWalkLocals, body:IrBlockId, after:IrBlockId,
 			builder:IrLocalsBuilder):Void {
 		var mapType = lowerType(walk.map.type),
 			lookBlock = builder.createOpenBlock(),
@@ -1655,46 +1667,47 @@ class IrGenerator {
 	}
 
 	/** Binds the key and the value a walk's loop binds at the current entry. */
-	function bindMapWalkEntry(walk:MapWalk, names:MapWalkNames, keyName:Null<String>, valueName:Null<String>,
-			builder:IrLocalsBuilder, localTypes:Map<String, IrType>):Void {
+	function bindMapWalkEntry(walk:MapWalk, names:MapWalkLocals, keyLocal:Null<TypedLocal>, valueLocal:Null<TypedLocal>,
+			builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void {
 		var mapType = lowerType(walk.map.type);
-		if (keyName != null)
-			initializeLocal(keyName,
+		if (keyLocal != null)
+			initializeLocal(keyLocal,
 				lowerMapWalkKey(builder, localTypes, walk, builder.load(names.map, mapType),
 				builder.load(names.entry, I32)),
 				builder, localTypes);
-		if (valueName != null)
-			initializeLocal(valueName,
+		if (valueLocal != null)
+			initializeLocal(valueLocal,
 				lowerMapWalkValue(builder, walk, builder.load(names.map, mapType), builder.load(names.entry, I32)),
 				builder, localTypes);
 	}
 
-	function mapWalkNames(builder:IrLocalsBuilder):MapWalkNames
+	function mapWalkNames(builder:IrLocalsBuilder):MapWalkLocals
 		return {
-			map: builder.internalName('walk-map'),
-			record: builder.internalName('walk-record'),
-			end: builder.internalName('walk-end'),
-			position: builder.internalName('walk-position'),
-			entry: builder.internalName('walk-entry')
+			map: builder.internalLocal('walk-map'),
+			record: builder.internalLocal('walk-record'),
+			end: builder.internalLocal('walk-end'),
+			position: builder.internalLocal('walk-position'),
+			entry: builder.internalLocal('walk-entry')
 		};
 
 	/**
 	 * A loop over a map, walking its entries in place in insertion order (ADR 0029). The body may change the map: a key
 	 * removed before the loop reaches it is skipped, a key added is not visited, and a clear ends the loop.
 	 */
-	function lowerMapWalkLoop(keyName:Null<String>, valueName:Null<String>, walk:MapWalk, body:Array<TypedStatement>,
-			span:compiler.core.Source.SourceSpan, builder:IrLocalsBuilder, localTypes:Map<String, IrType>):Void {
+	function lowerMapWalkLoop(keyLocal:Null<TypedLocal>, valueLocal:Null<TypedLocal>, walk:MapWalk,
+			body:Array<TypedStatement>,
+			span:compiler.core.Source.SourceSpan, builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void {
 		var names = mapWalkNames(builder),
-			breakFlag = builder.internalName('for-break'),
+			breakFlag = builder.internalLocal('for-break'),
 			scopeEnd = statementsScopeEnd(body, span.end);
 		localTypes.set(breakFlag, Bool);
-		if (keyName != null) {
-			localTypes.set(keyName, lowerType(walk.key));
-			builder.debugLocal(keyName, span, scopeEnd);
+		if (keyLocal != null) {
+			localTypes.set(keyLocal, lowerType(walk.key));
+			builder.debugLocal(keyLocal, span, scopeEnd);
 		}
-		if (valueName != null) {
-			localTypes.set(valueName, lowerType(walk.value));
-			builder.debugLocal(valueName, span, scopeEnd);
+		if (valueLocal != null) {
+			localTypes.set(valueLocal, lowerType(walk.value));
+			builder.debugLocal(valueLocal, span, scopeEnd);
 		}
 		startMapWalk(walk, names, builder, localTypes);
 		builder.store(breakFlag, builder.constBool(false));
@@ -1706,7 +1719,7 @@ class IrGenerator {
 		builder.select(checkBlock);
 		stepMapWalk(walk, names, bodyBlock, afterBlock, builder);
 		builder.select(bodyBlock);
-		bindMapWalkEntry(walk, names, keyName, valueName, builder, localTypes);
+		bindMapWalkEntry(walk, names, keyLocal, valueLocal, builder, localTypes);
 		var loop:IrLoopContext = {
 			breakBlock: afterBlock,
 			continueBlock: conditionBlock,
@@ -1724,7 +1737,7 @@ class IrGenerator {
 	}
 
 	/** Convert an int-backed enum key array back to source-level enum values. */
-	function lowerMapKeys(builder:IrLocalsBuilder, localTypes:Map<String, IrType>, map:IrValue, keyType:CompilerType,
+	function lowerMapKeys(builder:IrLocalsBuilder, localTypes:IrLocalTypes, map:IrValue, keyType:CompilerType,
 			valueType:CompilerType):IrValue {
 		var specialized = isSpecializedMap(keyType, valueType),
 			nativeKeyArrayType:IrType = Array(I32),
@@ -1743,53 +1756,53 @@ class IrGenerator {
 			rawArray = specialized ? lowerSpecializedMapCall(builder, map, "keys", [], keyType, valueType,
 				nativeKeyArrayType) : builder.call(RuntimeType.mapNative(keyType, valueType, "keys"), [map],
 				nativeKeyArrayType),
-			rawName = '$' + 'map-enum-keys-raw:${rawArray.id}',
-			resultName = '$' + 'map-enum-keys-result:${rawArray.id}',
-			indexName = '$' + 'map-enum-keys-index:${rawArray.id}',
-			rawKeyName = '$' + 'map-enum-key-raw:${rawArray.id}';
-		localTypes.set(rawName, nativeKeyArrayType);
-		localTypes.set(resultName, sourceKeyArrayType);
-		localTypes.set(indexName, I32);
-		localTypes.set(rawKeyName, I32);
-		builder.store(rawName, rawArray);
-		builder.store(resultName,
-			lowerArrayAllocation(builder, keyType, builder.arraySize(builder.load(rawName, nativeKeyArrayType))));
-		builder.store(indexName, builder.constInt(0));
+			rawLocal = new TypedLocal('$' + 'map-enum-keys-raw:${rawArray.id}'),
+			resultLocal = new TypedLocal('$' + 'map-enum-keys-result:${rawArray.id}'),
+			indexLocal = new TypedLocal('$' + 'map-enum-keys-index:${rawArray.id}'),
+			rawKeyLocal = new TypedLocal('$' + 'map-enum-key-raw:${rawArray.id}');
+		localTypes.set(rawLocal, nativeKeyArrayType);
+		localTypes.set(resultLocal, sourceKeyArrayType);
+		localTypes.set(indexLocal, I32);
+		localTypes.set(rawKeyLocal, I32);
+		builder.store(rawLocal, rawArray);
+		builder.store(resultLocal,
+			lowerArrayAllocation(builder, keyType, builder.arraySize(builder.load(rawLocal, nativeKeyArrayType))));
+		builder.store(indexLocal, builder.constInt(0));
 		var conditionBlock = builder.createOpenBlock(),
 			bodyBlock = builder.createBlock(),
 			afterBlock = builder.createBlock();
 		builder.jump(conditionBlock);
 		builder.select(conditionBlock);
-		builder.branch(builder.less(builder.load(indexName, I32),
-			builder.arraySize(builder.load(rawName, nativeKeyArrayType))), bodyBlock, afterBlock);
+		builder.branch(builder.less(builder.load(indexLocal, I32),
+			builder.arraySize(builder.load(rawLocal, nativeKeyArrayType))), bodyBlock, afterBlock);
 		builder.select(bodyBlock);
-		var index = builder.load(indexName, I32),
-			enumKeyName = '$' + 'map-enum-key:${rawArray.id}',
+		var index = builder.load(indexLocal, I32),
+			enumKeyLocal = new TypedLocal('$' + 'map-enum-key:${rawArray.id}'),
 			enumJoinBlock = builder.createBlock(),
 			nextCheckBlock = bodyBlock;
-		localTypes.set(enumKeyName, sourceKeyType);
-		builder.store(rawKeyName, builder.arrayGet(builder.load(rawName, nativeKeyArrayType), index, I32));
+		localTypes.set(enumKeyLocal, sourceKeyType);
+		builder.store(rawKeyLocal, builder.arrayGet(builder.load(rawLocal, nativeKeyArrayType), index, I32));
 		for (constructor in 0...enumConstructorCount) {
 			builder.select(nextCheckBlock);
 			var constructorBlock = builder.createBlock(),
 				nextBlock = builder.createBlock();
-			builder.branch(builder.equal(builder.load(rawKeyName, I32), builder.constInt(constructor)),
+			builder.branch(builder.equal(builder.load(rawKeyLocal, I32), builder.constInt(constructor)),
 				constructorBlock, nextBlock);
 			builder.select(constructorBlock);
-			builder.store(enumKeyName, builder.makeEnum(runtimeName, constructor, []));
+			builder.store(enumKeyLocal, builder.makeEnum(runtimeName, constructor, []));
 			builder.jump(enumJoinBlock);
 			nextCheckBlock = nextBlock;
 		}
 		builder.select(nextCheckBlock);
 		builder.markUnreachable();
 		builder.select(enumJoinBlock);
-		var resultIndex = builder.load(indexName, I32);
-		builder.arraySet(builder.load(resultName, sourceKeyArrayType), resultIndex,
-			builder.load(enumKeyName, sourceKeyType));
-		builder.store(indexName, builder.add(resultIndex, builder.constInt(1)));
+		var resultIndex = builder.load(indexLocal, I32);
+		builder.arraySet(builder.load(resultLocal, sourceKeyArrayType), resultIndex,
+			builder.load(enumKeyLocal, sourceKeyType));
+		builder.store(indexLocal, builder.add(resultIndex, builder.constInt(1)));
 		builder.jump(conditionBlock);
 		builder.select(afterBlock);
-		return builder.load(resultName, sourceKeyArrayType);
+		return builder.load(resultLocal, sourceKeyArrayType);
 	}
 
 	/**
@@ -1828,8 +1841,8 @@ class IrGenerator {
 	 * 0024 decision 5). Its own box is its compute type's.
 	 */
 	function boxNullableSized(value:IrValue, width:IrType, builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):IrValue {
-		var result = builder.internalName('sized-box');
+			localTypes:IrLocalTypes):IrValue {
+		var result = builder.internalLocal('sized-box');
 		localTypes.set(result, Dyn);
 		builder.store(result, builder.constNull(Dyn));
 		var present = builder.createBlock(), after = builder.createBlock();
@@ -1953,21 +1966,21 @@ class IrGenerator {
 	/** Find a field place inside a nullable value field without materializing an independent value copy. */
 	function optionalFieldPlace(expression:TypedExpression):Null<OptionalFieldPlace> {
 		return switch expression.expression {
-			case TLocal(local) if (scratch.localOptionalPlaces.exists(local.text))
-				: scratch.localOptionalPlaces.get(local.text);
+			case TLocal(local) if (scratch.localOptionalPlaces.exists(local))
+				: scratch.localOptionalPlaces.get(local);
 			case TLocal(local) if (scratch.cells.exists(local.text) && expression.storageType != null
 				&& isNullableValueType(expression.storageType)):
-				optionalCellPlace(local.text, scratch.cells.get(local.text) ?? "", false, expression.span);
+				optionalCellPlace(local, scratch.cells.get(local.text) ?? "", false, expression.span);
 			case TCaptured(name) if (scratch.cellCaptures.exists(name) && expression.storageType != null
 				&& isNullableValueType(expression.storageType)):
-				optionalCellPlace(name, captureCell(name), true, expression.span);
+				optionalCellPlace(new TypedLocal(name), captureCell(name), true, expression.span);
 			case TCall("$value.place", [inner]): optionalFieldPlace(inner);
 			case TCast(inner), TAbiCast(inner):
 				switch inner.expression {
 					case TLocal(local) if (scratch.cells.exists(local.text) && isNullableValueType(inner.type)):
-						optionalCellPlace(local.text, scratch.cells.get(local.text) ?? "", false, inner.span);
+						optionalCellPlace(local, scratch.cells.get(local.text) ?? "", false, inner.span);
 					case TCaptured(name) if (scratch.cellCaptures.exists(name) && isNullableValueType(inner.type)):
-						optionalCellPlace(name, captureCell(name), true, inner.span);
+						optionalCellPlace(new TypedLocal(name), captureCell(name), true, inner.span);
 					case TField(owner, field) if (isNullableValueType(inner.type)):
 						var parent = optionalFieldPlace(owner);
 						parent == null ? {
@@ -2059,39 +2072,35 @@ class IrGenerator {
 
 	/** Evaluate an array-backed receiver once and keep its root marked as a writable place. */
 	function lowerArrayValueReceiver(expression:TypedExpression, place:ArrayValuePlace, builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):IrValue {
+			localTypes:IrLocalTypes):IrValue {
 		var operands = lowerOperands([place.array, place.index], builder, localTypes),
 			rootType = lowerType(place.elementType),
 			valueType = switch place.elementType {
 				case TNullable(inner): inner;
 				default: place.elementType;
 			},
-				rootName = '$' + 'array-place-binding:${scratch.arrayValuePlaceSerial++}';
+				rootLocal = new TypedLocal('$' + 'array-place-binding:${scratch.arrayValuePlaceSerial++}');
 		var previous = builder.beginGenerated(ArrayValuePlaceReason);
 		var root = elementGet(builder, operands[0], operands[1], rootType);
 		builder.restoreSource(previous);
 		if (!sameIrType(rootType, lowerType(valueType))) {
 			var missing = builder.createBlock(),
 				present = builder.createBlock(),
-				rawName = rootName + ":nullable";
-			localTypes.set(rawName, rootType);
-			builder.store(rawName, root);
-			builder.branch(builder.equal(builder.load(rawName, rootType), builder.constNull(rootType)), missing,
+				rawLocal = new TypedLocal(rootLocal.text + ":nullable");
+			localTypes.set(rawLocal, rootType);
+			builder.store(rawLocal, root);
+			builder.branch(builder.equal(builder.load(rawLocal, rootType), builder.constNull(rootType)), missing,
 				present);
 			builder.select(missing);
 			builder.throwValue(builder.toDyn(builder.constString("Null access")));
 			builder.select(present);
-			root = builder.safeCast(builder.load(rawName, rootType), lowerType(valueType));
+			root = builder.safeCast(builder.load(rawLocal, rootType), lowerType(valueType));
 		}
-		localTypes.set(rootName, root.type);
-		builder.store(rootName, root);
-		var replacement = new TypedExpression(TLocal(new TypedLocal(rootName)), valueType, place.root.span);
+		localTypes.set(rootLocal, root.type);
+		builder.store(rootLocal, root);
+		var replacement = new TypedExpression(TLocal(rootLocal), valueType, place.root.span);
 		return lowerExpression(replaceArrayValueRoot(expression, place, replacement), builder, localTypes);
 	}
-
-	/** The text IR generation keys a local by, or null for a binding a loop does not make. */
-	static function localText(local:Null<TypedLocal>):Null<String>
-		return local == null ? null : local.text;
 
 	/** The cell class of capture `name`, which the function's environment must hold in a cell. */
 	function captureCell(name:String):String {
@@ -2101,9 +2110,10 @@ class IrGenerator {
 		return cellClass;
 	}
 
-	function optionalCellPlace(name:String, cellClass:String, captured:Bool,
+	/** The place of a cell's value: of `local`'s cell, or with `captured` of the cell the environment's field `local` holds. */
+	function optionalCellPlace(local:TypedLocal, cellClass:String, captured:Bool,
 			span:compiler.core.Source.SourceSpan):OptionalFieldPlace {
-		var marker = new TypedExpression(TLocal(new TypedLocal(name)), TDynamic, span),
+		var marker = new TypedExpression(TLocal(local), TDynamic, span),
 			owner = new TypedExpression(TCall(captured ? "$optional-cell-captured" : "$optional-cell-local", [marker]),
 				TInstance(NominalKind.Class, DeclarationId.of(cellClass), []), span);
 		return {owner: owner, field: "value", path: []};
@@ -2239,14 +2249,14 @@ class IrGenerator {
 
 	/** Evaluate and validate the receiver before evaluating a write's right-hand side. */
 	function prepareOptionalFieldPlace(place:OptionalFieldPlace, builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):{
-				name:String,
+			localTypes:IrLocalTypes):{
+				local:TypedLocal,
 				type:IrType
 			} {
 		var owner = lowerExpression(place.owner, builder, localTypes),
-			ownerName = '$' + 'optional-place-owner:${owner.id}';
-		localTypes.set(ownerName, owner.type);
-		builder.store(ownerName, owner);
+			ownerLocal = new TypedLocal('$' + 'optional-place-owner:${owner.id}');
+		localTypes.set(ownerLocal, owner.type);
+		builder.store(ownerLocal, owner);
 		var declaring = inlineValueObjects.get(optionalFieldOwner(owner.type, place.field)),
 			fieldType:Null<IrType> = null;
 		if (declaring == null)
@@ -2261,7 +2271,7 @@ class IrGenerator {
 			switch fieldType {
 				case Nullable(Obj(name)) if (facts.valueClasses.exists(name)):
 					if (place.checkedDepth == null || index >= place.checkedDepth) {
-						var flag = builder.fieldGet(builder.load(ownerName, owner.type),
+						var flag = builder.fieldGet(builder.load(ownerLocal, owner.type),
 							IrInlineValueLayout.slotName(place.field, path, true), Bool),
 							present = builder.createBlock(),
 							missing = builder.createBlock();
@@ -2289,7 +2299,7 @@ class IrGenerator {
 				fieldType = next;
 			}
 		}
-		return {name: ownerName, type: owner.type};
+		return {local: ownerLocal, type: owner.type};
 	}
 
 	function flatFieldAtPath(recordName:String, path:Array<String>):{offset:Int, field:IrObjectField} {
@@ -2386,7 +2396,7 @@ class IrGenerator {
 	}
 
 	function lowerExpression(expression:TypedExpression, builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):IrValue {
+			localTypes:IrLocalTypes):IrValue {
 		var previous = builder.enterSource(expression.span);
 		try {
 			var result = lowerExpressionAt(expression, builder, localTypes);
@@ -2406,7 +2416,7 @@ class IrGenerator {
 	public static inline var ArrayValuePlaceReason = "array-value-place";
 
 	function copyValue(builder:IrLocalsBuilder, source:IrValue, layout:ValueCopyLayout,
-			localTypes:Map<String, IrType>):IrValue {
+			localTypes:IrLocalTypes):IrValue {
 		var previous = builder.beginGenerated(ValueCopyReason);
 		var copy = copyFields(builder, source, layout, localTypes);
 		builder.restoreSource(previous);
@@ -2414,7 +2424,7 @@ class IrGenerator {
 	}
 
 	function copyFields(builder:IrLocalsBuilder, source:IrValue, layout:ValueCopyLayout,
-			localTypes:Map<String, IrType>):IrValue {
+			localTypes:IrLocalTypes):IrValue {
 		if (!copyMayBranch(layout)) {
 			var direct = builder.valueInit(layout.name);
 			for (field in layout.fields) {
@@ -2426,16 +2436,16 @@ class IrGenerator {
 			return direct;
 		}
 		var copy = builder.valueInit(layout.name),
-			sourceName = '$' + 'copy-source:${source.id}',
-			copyName = '$' + 'copy-result:${copy.id}',
+			sourceLocal = new TypedLocal('$' + 'copy-source:${source.id}'),
+			copyLocal = new TypedLocal('$' + 'copy-result:${copy.id}'),
 			objectType:IrType = Obj(layout.name);
-		localTypes.set(sourceName, objectType);
-		localTypes.set(copyName, objectType);
-		builder.store(sourceName, source);
-		builder.store(copyName, copy);
+		localTypes.set(sourceLocal, objectType);
+		localTypes.set(copyLocal, objectType);
+		builder.store(sourceLocal, source);
+		builder.store(copyLocal, copy);
 		for (field in layout.fields) {
 			var fieldType = lowerType(field.type),
-				value = builder.fieldGet(builder.load(sourceName, objectType), field.name, fieldType),
+				value = builder.fieldGet(builder.load(sourceLocal, objectType), field.name, fieldType),
 				nested = field.nested;
 			if (nested != null) {
 				var nullable = switch field.type {
@@ -2443,20 +2453,20 @@ class IrGenerator {
 					default: false;
 				};
 				if (nullable) {
-					var valueName = '$' + 'copy-nullable:${value.id}',
+					var valueLocal = new TypedLocal('$' + 'copy-nullable:${value.id}'),
 						missing = builder.createBlock(),
 						present = builder.createBlock(),
 						done = builder.createBlock();
-					localTypes.set(valueName, fieldType);
-					builder.store(valueName, value);
+					localTypes.set(valueLocal, fieldType);
+					builder.store(valueLocal, value);
 					builder.branch(builder.equal(value, builder.constNull(fieldType)), missing, present);
 					builder.select(missing);
-					builder.fieldSet(builder.load(copyName, objectType), field.name, builder.constNull(fieldType));
+					builder.fieldSet(builder.load(copyLocal, objectType), field.name, builder.constNull(fieldType));
 					builder.jump(done);
 					builder.select(present);
-					var unwrapped = abiBoundaryCast(builder, builder.load(valueName, fieldType), Obj(nested.name)),
+					var unwrapped = abiBoundaryCast(builder, builder.load(valueLocal, fieldType), Obj(nested.name)),
 						copied = copyFields(builder, unwrapped, nested, localTypes);
-					builder.fieldSet(builder.load(copyName, objectType), field.name,
+					builder.fieldSet(builder.load(copyLocal, objectType), field.name,
 						abiBoundaryCast(builder, copied, fieldType));
 					builder.jump(done);
 					builder.select(done);
@@ -2464,9 +2474,9 @@ class IrGenerator {
 				}
 				value = copyFields(builder, value, nested, localTypes);
 			}
-			builder.fieldSet(builder.load(copyName, objectType), field.name, value);
+			builder.fieldSet(builder.load(copyLocal, objectType), field.name, value);
 		}
-		return builder.load(copyName, objectType);
+		return builder.load(copyLocal, objectType);
 	}
 
 	function copyMayBranch(layout:ValueCopyLayout):Bool {
@@ -2489,7 +2499,7 @@ class IrGenerator {
 	 * operand instead took a few large frames per operator, and a generated sum of a thousand terms overflowed the stack.
 	 */
 	function lowerArithmeticChain(expression:TypedExpression, builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):IrValue {
+			localTypes:IrLocalTypes):IrValue {
 		var chain:Array<TypedExpression> = [], leftmost = expression;
 		while (true) {
 			var operands = arithmeticOperands(leftmost);
@@ -2535,7 +2545,7 @@ class IrGenerator {
 
 	/** `node`, an arithmetic operator, applied to its lowered left operand and `right`, as `lowerOperands` keeps operands. */
 	function lowerArithmeticStep(node:TypedExpression, left:IrValue, right:TypedExpression, builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):IrValue {
+			localTypes:IrLocalTypes):IrValue {
 		var values:Array<IrValue> = [];
 		if (!builder.isTerminated()) {
 			var rightValue = lowerExpression(right, builder, localTypes);
@@ -2564,7 +2574,7 @@ class IrGenerator {
 	}
 
 	function lowerExpressionAt(expression:TypedExpression, builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):IrValue
+			localTypes:IrLocalTypes):IrValue
 		return switch expression.expression {
 			case TParameterConversion(_, _), TParameterOperation(_, _):
 				throw new InternalError("A type parameter's conversion or operation reached IR generation without being elaborated");
@@ -2647,11 +2657,10 @@ class IrGenerator {
 					[lowerExpression(array, builder, localTypes)],
 					lowerType(expression.type));
 			case TLocal(local) if (!scratch.cells.exists(local.text)):
-				var name = local.text, type = localType(localTypes, name, "Missing typed local");
-				abiBoundaryCast(builder, builder.load(name, type), lowerType(expression.type));
+				var type = localType(localTypes, local, "Missing typed local");
+				abiBoundaryCast(builder, builder.load(local, type), lowerType(expression.type));
 			case TLocal(local):
-				var name = local.text,
-					cell = builder.load('$' + 'cell:$name', Obj(scratch.cells.get(name) ?? ""));
+				var cell = builder.load(scratch.cellLocal(local), Obj(scratch.cells.get(local.text) ?? ""));
 				abiBoundaryCast(builder,
 					builder.fieldGet(cell, "value",
 					lowerType(expression.storageType == null ? expression.type : expression.storageType)),
@@ -2659,12 +2668,12 @@ class IrGenerator {
 			case TCaptured(name) if (!scratch.cellCaptures.exists(name)):
 				var owner = environmentType(localTypes, "Captured value", name);
 				abiBoundaryCast(builder,
-					builder.fieldGet(builder.load("this", owner), name,
+					builder.fieldGet(builder.load(TypedLocal.RECEIVER, owner), name,
 					lowerType(expression.storageType == null ? expression.type : expression.storageType)),
 					lowerType(expression.type));
 			case TCaptured(name):
 				var owner = environmentType(localTypes, "Captured value", name);
-				var cell = builder.fieldGet(builder.load("this", owner), name, Obj(captureCell(name)));
+				var cell = builder.fieldGet(builder.load(TypedLocal.RECEIVER, owner), name, Obj(captureCell(name)));
 				abiBoundaryCast(builder,
 					builder.fieldGet(cell, "value",
 					lowerType(expression.storageType == null ? expression.type : expression.storageType)),
@@ -2711,23 +2720,26 @@ class IrGenerator {
 								lowerExpression(expression, builder, localTypes), storageType);
 							case CaptureLocal(local):
 								abiBoundaryCast(builder,
-									builder.load(local.text,
-									localType(localTypes, local.text, "Missing captured binding")), storageType);
+									builder.load(local, localType(localTypes, local, "Missing captured binding")),
+									storageType);
 							case CaptureReceiver:
-								abiBoundaryCast(builder, builder.load("this",
-									requireLocalType(localTypes, "this", "Captured receiver has no ABI local")),
+								abiBoundaryCast(builder, builder.load(TypedLocal.RECEIVER,
+									requireLocalType(localTypes, TypedLocal.RECEIVER,
+									"Captured receiver has no ABI local")),
 									storageType);
 							case CaptureCellLocal(local, cellClass):
-								builder.load('$' + 'cell:${local.text}', Obj(cellClass));
+								builder.load(scratch.cellLocal(local), Obj(cellClass));
 							case CaptureEnvironmentField(field):
 								abiBoundaryCast(builder,
-									builder.fieldGet(builder.load("this",
-									requireLocalType(localTypes, "this", "Capture has no environment")), field,
+									builder.fieldGet(builder.load(TypedLocal.RECEIVER,
+									requireLocalType(localTypes, TypedLocal.RECEIVER, "Capture has no environment")),
+									field,
 									storageType),
 									lowerType(capture.type));
 							case CaptureCellEnvironmentField(field, cellClass):
-								builder.fieldGet(builder.load("this",
-									requireLocalType(localTypes, "this", "Capture has no environment")), field,
+								builder.fieldGet(builder.load(TypedLocal.RECEIVER,
+									requireLocalType(localTypes, TypedLocal.RECEIVER, "Capture has no environment")),
+									field,
 									Obj(cellClass));
 						};
 						builder.fieldSet(object, capture.field,
@@ -2776,7 +2788,7 @@ class IrGenerator {
 					present = builder.fieldGet(owner, IrInlineValueLayout.slotName(field.field, [], true), Bool);
 				} else {
 					var owner = prepareOptionalFieldPlace(place, builder, localTypes);
-					present = builder.fieldGet(builder.load(owner.name, owner.type),
+					present = builder.fieldGet(builder.load(owner.local, owner.type),
 						IrInlineValueLayout.slotName(place.field, place.path.concat([field.field]), true),
 						Bool);
 				}
@@ -2848,17 +2860,17 @@ class IrGenerator {
 				}, operands = lowerOperands([span, index], builder, localTypes);
 				builder.spanGet(operands[0], operands[1], lowerType(expression.type), width, isSigned);
 			case TCall("$optional-cell-local", [marker]):
-				var name = switch marker.expression {
-					case TLocal(value): value.text;
+				var local = switch marker.expression {
+					case TLocal(value): value;
 					default: throw new InternalError("Invalid local cell place");
 				}, type = lowerType(expression.type);
-				builder.load('$' + 'cell:$name', type);
+				builder.load(scratch.cellLocal(local), type);
 			case TCall("$optional-cell-captured", [marker]):
 				var name = switch marker.expression {
 					case TLocal(value): value.text;
 					default: throw new InternalError("Invalid captured cell place");
 				}, owner = environmentType(localTypes, "Captured cell", name);
-				builder.fieldGet(builder.load("this", owner), name, lowerType(expression.type));
+				builder.fieldGet(builder.load(TypedLocal.RECEIVER, owner), name, lowerType(expression.type));
 			case TCall("$value.place", [value]):
 				lowerExpression(value, builder, localTypes);
 			case TCall("$rawptr.load.flat", [pointer]), TCall("$rawptr.ref.flat", [pointer]):
@@ -2944,7 +2956,7 @@ class IrGenerator {
 				var owner = prepareOptionalFieldPlace(place, builder, localTypes),
 					arguments = lowerOperands(args.slice(1), builder, localTypes),
 					declaring = optionalFieldOwner(owner.type, place.field),
-					receiver = builder.load(owner.name, owner.type);
+					receiver = builder.load(owner.local, owner.type);
 				if (!sameIrType(owner.type, Obj(declaring)))
 					receiver = builder.upcast(receiver, Obj(declaring));
 				builder.call(IrOptionalFieldStorage.placeMethodName(declaring, place.field, place.path, name),
@@ -3015,24 +3027,24 @@ class IrGenerator {
 				var yesBlock = builder.createBlock(),
 					noBlock = builder.createBlock(),
 					afterBlock = builder.createBlock(),
-					localName = builder.internalName('conditional'),
+					conditionalLocal = builder.internalLocal('conditional'),
 					resultType = lowerType(expression.type);
-				localTypes.set(localName, resultType);
+				localTypes.set(conditionalLocal, resultType);
 				lowerBranch(condition, yesBlock, noBlock, builder, localTypes);
 				builder.select(yesBlock);
 				var yesValue = lowerExpression(whenTrue, builder, localTypes);
 				if (!builder.isTerminated()) {
-					builder.store(localName, yesValue);
+					builder.store(conditionalLocal, yesValue);
 					builder.jump(afterBlock);
 				}
 				builder.select(noBlock);
 				var noValue = lowerExpression(whenFalse, builder, localTypes);
 				if (!builder.isTerminated()) {
-					builder.store(localName, noValue);
+					builder.store(conditionalLocal, noValue);
 					builder.jump(afterBlock);
 				}
 				builder.select(afterBlock);
-				builder.load(localName, resultType);
+				builder.load(conditionalLocal, resultType);
 			case TBlockExpression(statements, result):
 				var placeholder = unreachableValue(lowerType(expression.type), builder);
 				lowerStatements(statements, builder, localTypes, expression.span.end);
@@ -3090,17 +3102,17 @@ class IrGenerator {
 					default: false;
 				};
 				if (unwrapValue) {
-					var sourceName = '$' + 'nullable-unwrapped:${source.id}',
+					var sourceLocal = new TypedLocal('$' + 'nullable-unwrapped:${source.id}'),
 						sourceType = source.type,
 						missing = builder.createBlock(),
 						present = builder.createBlock();
-					localTypes.set(sourceName, sourceType);
-					builder.store(sourceName, source);
+					localTypes.set(sourceLocal, sourceType);
+					builder.store(sourceLocal, source);
 					builder.branch(builder.equal(source, builder.constNull(source.type)), missing, present);
 					builder.select(missing);
 					builder.throwValue(builder.toDyn(builder.constString("Null access")));
 					builder.select(present);
-					source = builder.load(sourceName, sourceType);
+					source = builder.load(sourceLocal, sourceType);
 				}
 				if (sameIrType(source.type,
 					target)) source;
@@ -3185,12 +3197,12 @@ class IrGenerator {
 						span);
 				}
 			case TSwitchExpression(subject, cases, defaultExpression):
-				var subjectName = builder.internalName('switch-expression-subject'),
-					resultName = builder.internalName('switch-expression-result'),
+				var subjectLocal = builder.internalLocal('switch-expression-subject'),
+					resultLocal = builder.internalLocal('switch-expression-result'),
 					subjectType = lowerType(subject.type),
 					resultType = lowerType(expression.type);
-				localTypes.set(resultName, resultType);
-				var tuple = storeSwitchSubject(subjectName, subject, builder, localTypes);
+				localTypes.set(resultLocal, resultType);
+				var tuple = storeSwitchSubject(subjectLocal, subject, builder, localTypes);
 				// The arms of every case in order, one per pattern, and the case each belongs to.
 				var arms = [for (switchCase in cases) for (arm in switchCase.arms) arm],
 					caseOf = [for (index in 0...cases.length) for (_ in cases[index].arms) index];
@@ -3211,7 +3223,7 @@ class IrGenerator {
 					var caseResult = abiBoundaryCast(builder, lowerExpression(switchCase.result, builder, localTypes),
 						resultType);
 					if (!builder.isTerminated()) {
-						builder.store(resultName, caseResult);
+						builder.store(resultLocal, caseResult);
 						builder.jump(afterBlock);
 					}
 				}
@@ -3220,7 +3232,7 @@ class IrGenerator {
 					// Arms that name constructors or integer constants: one jump table (`lowerTableSwitch`). Without a default an enum
 					// switch's arms are exhaustive, and an integer one has a catch-all, so no value reaches the fallback.
 					var afterBlock = builder.createBlock(), fallbackBlock = builder.createBlock();
-					lowerTableSwitch(tablePlan, arms, subjectName, subjectType,
+					lowerTableSwitch(tablePlan, arms, subjectLocal, subjectType,
 						fallbackBlock, false,
 						builder, localTypes, armIndex -> lowerCaseResult(caseOf[armIndex], afterBlock));
 					var fallback = defaultExpression;
@@ -3233,12 +3245,12 @@ class IrGenerator {
 						var fallbackResult = abiBoundaryCast(builder, lowerExpression(fallback, builder, localTypes),
 							resultType);
 						if (!builder.isTerminated()) {
-							builder.store(resultName, fallbackResult);
+							builder.store(resultLocal, fallbackResult);
 							builder.jump(afterBlock);
 						}
 					}
 					builder.select(afterBlock);
-					builder.load(resultName, resultType);
+					builder.load(resultLocal, resultType);
 				} else {
 					var entryBlock = builder.currentBlock(),
 						nullAsFalse = readsNullAsFalse(subject.type, arms, defaultExpression != null),
@@ -3271,7 +3283,7 @@ class IrGenerator {
 								: (defaultExpression == null && !throwsAtFallback ? afterBlock : fallbackBlock);
 						var matchBlock = matchBlocks[armIndex];
 						if (arm.arrayPattern != null)
-							lowerSwitchArrayPattern(arm.arrayPattern, subjectName, subjectType, tuple, armIndex,
+							lowerSwitchArrayPattern(arm.arrayPattern, subjectLocal, subjectType, tuple, armIndex,
 								checkBlocks[armIndex], matchBlocks[armIndex],
 								nextBlock, builder, localTypes);
 						else if (tuple) {
@@ -3280,14 +3292,14 @@ class IrGenerator {
 							builder.jump(matchBlock);
 						} else {
 							builder.select(checkBlocks[armIndex]);
-							var subjectValue = builder.load(subjectName, subjectType);
+							var subjectValue = builder.load(subjectLocal, subjectType);
 							if (isNullableEnumType(subject.type) && arm.constructorIndex >= 0
 								&& !isExhaustiveFinalCase) {
 								var nonNullBlock = builder.createBlock();
 								builder.branch(builder.equal(subjectValue, builder.constNull(subjectType)), nextBlock,
 									nonNullBlock);
 								builder.select(nonNullBlock);
-								subjectValue = builder.load(subjectName, subjectType);
+								subjectValue = builder.load(subjectLocal, subjectType);
 							}
 							var valueType = nullableSwitchValueType(subject.type),
 								boolPattern = boolLiteral(arm.value);
@@ -3299,7 +3311,7 @@ class IrGenerator {
 									nullAsFalse && boolPattern == false ? matchBlock : nextBlock,
 									nonNullBlock);
 								builder.select(nonNullBlock);
-								subjectValue = abiBoundaryCast(builder, builder.load(subjectName, subjectType),
+								subjectValue = abiBoundaryCast(builder, builder.load(subjectLocal, subjectType),
 									lowerType(valueType));
 							}
 							// A catch-all binds and tests its guard in its match block, as every arm does.
@@ -3332,26 +3344,26 @@ class IrGenerator {
 								var predicateBlock = arm.predicates.length == 0 ? matchBlock : builder.createBlock();
 								builder.branch(matches, predicateBlock, nextBlock);
 								if (arm.predicates.length > 0)
-									lowerEnumPredicates(subjectName, subjectType, arm.constructorIndex,
+									lowerEnumPredicates(subjectLocal, subjectType, arm.constructorIndex,
 										arm.predicates, predicateBlock, matchBlock,
 										nextBlock, builder, localTypes);
 							}
 						}
 						builder.select(matchBlock);
-						var subjectBinding = localText(arm.subjectBinding);
-						if (subjectBinding != null && subjectBinding.length > 0) {
+						var subjectBinding = arm.subjectBinding;
+						if (subjectBinding != null) {
 							localTypes.set(subjectBinding, subjectType);
-							initializeLocal(subjectBinding, builder.load(subjectName, subjectType), builder,
+							initializeLocal(subjectBinding, builder.load(subjectLocal, subjectType), builder,
 								localTypes);
 						}
 						if (arm.arrayPattern != null)
-							lowerSwitchArrayPatternBindings(arm.arrayPattern, subjectName, subjectType, tuple,
+							lowerSwitchArrayPatternBindings(arm.arrayPattern, subjectLocal, subjectType, tuple,
 								arm.span, builder, localTypes);
 						else {
 							for (binding in arm.bindings) {
-								localTypes.set(binding.local.text, lowerType(binding.type));
-								initializeLocal(binding.local.text,
-									lowerEnumBinding(builder, builder.load(subjectName, subjectType),
+								localTypes.set(binding.local, lowerType(binding.type));
+								initializeLocal(binding.local,
+									lowerEnumBinding(builder, builder.load(subjectLocal, subjectType),
 									arm.constructorIndex, binding), builder, localTypes);
 							}
 						}
@@ -3371,12 +3383,12 @@ class IrGenerator {
 						var fallbackResult = abiBoundaryCast(builder, lowerExpression(fallback, builder, localTypes),
 							resultType);
 						if (!builder.isTerminated()) {
-							builder.store(resultName, fallbackResult);
+							builder.store(resultLocal, fallbackResult);
 							builder.jump(afterBlock);
 						}
 					}
 					builder.select(afterBlock);
-					builder.load(resultName, resultType);
+					builder.load(resultLocal, resultType);
 				}
 			case TClosureCall(callee, args):
 				var operands:Array<TypedExpression> = [callee];
@@ -3406,20 +3418,20 @@ class IrGenerator {
 				} else {
 					var object = builder.newObject(physicalName),
 						objectType:IrType = Obj(physicalName),
-						objectName = builder.internalName('new-object');
-					localTypes.set(objectName, objectType);
-					builder.store(objectName, object);
+						objectLocal = builder.internalLocal('new-object');
+					localTypes.set(objectLocal, objectType);
+					builder.store(objectLocal, object);
 					if (facts.observableStateOwner(physicalName) != null)
 						builder.call(StdlibNames.RECORD_OBSERVABLE_CREATION,
-							[builder.toDyn(builder.load(objectName, objectType))], Void);
+							[builder.toDyn(builder.load(objectLocal, objectType))], Void);
 					if (hasConstructor) {
 						var loweredArguments = lowerOperands(args, builder, localTypes),
-							constructorArgs:Array<IrValue> = [builder.load(objectName, objectType)];
+							constructorArgs:Array<IrValue> = [builder.load(objectLocal, objectType)];
 						for (argument in loweredArguments)
 							constructorArgs.push(argument);
 						builder.call('$physicalName.new', constructorArgs, Void);
 					}
-					var constructed = builder.load(objectName, objectType);
+					var constructed = builder.load(objectLocal, objectType);
 					(switch (resultType) {
 						case Dyn: true;
 						default: false;
@@ -3428,51 +3440,51 @@ class IrGenerator {
 			case TObjectLiteral(typeName, fields, isDynamic):
 				if (isDynamic && profile.dynamicObjectLiterals) {
 					var object = builder.call("__reflect_dynamic_object", [], IrType.Dyn),
-						objectName = builder.internalName('dynamic-object-literal');
-					localTypes.set(objectName, IrType.Dyn);
-					builder.store(objectName, object);
+						objectLocal = builder.internalLocal('dynamic-object-literal');
+					localTypes.set(objectLocal, IrType.Dyn);
+					builder.store(objectLocal, object);
 					for (field in fields) {
 						var fieldValue = lowerExpression(field.value, builder, localTypes);
 						builder.call("__reflect_set_field", [
-							builder.load(objectName, IrType.Dyn),
+							builder.load(objectLocal, IrType.Dyn),
 							builder.constString(field.name),
 							boxTyped(field.value.type, fieldValue, builder, localTypes)
 						], Void);
 					}
-					builder.load(objectName, IrType.Dyn);
+					builder.load(objectLocal, IrType.Dyn);
 				} else if (isDynamic) {
 					// Targets without native dynamic objects (Wasm) use the stdlib's runtime.DynamicObject.
 					var objectType:IrType = Obj(StdlibNames.DYNAMIC_OBJECT),
 						object = builder.call(StdlibNames.DYNAMIC_OBJECT_CREATE, [], objectType),
-						objectName = builder.internalName('dynamic-object-literal');
-					localTypes.set(objectName, objectType);
-					builder.store(objectName, object);
+						objectLocal = builder.internalLocal('dynamic-object-literal');
+					localTypes.set(objectLocal, objectType);
+					builder.store(objectLocal, object);
 					for (field in fields) {
 						var fieldValue = lowerExpression(field.value, builder, localTypes);
 						builder.call(StdlibNames.DYNAMIC_OBJECT_INITIALIZE, [
-							builder.load(objectName, objectType),
+							builder.load(objectLocal, objectType),
 							builder.constString(field.name),
 							boxTyped(field.value.type, fieldValue, builder, localTypes)
 						], Void);
 					}
-					builder.toDyn(builder.load(objectName, objectType));
+					builder.toDyn(builder.load(objectLocal, objectType));
 				} else {
 					var physicalName = switch expression.type {
 						case TAnonymous(name, _): name;
 						default: typeName;
 					}, object = facts.valueClasses.exists(physicalName) ? builder.valueInit(physicalName)
 						: builder.newObject(physicalName), objectType:IrType = Obj(physicalName),
-						objectName = builder.internalName('object-literal');
-					localTypes.set(objectName, objectType);
-					builder.store(objectName, object);
+						objectLocal = builder.internalLocal('object-literal');
+					localTypes.set(objectLocal, objectType);
+					builder.store(objectLocal, object);
 					for (field in fields) {
 						var fieldValue = lowerExpression(field.value, builder, localTypes);
-						builder.fieldSet(builder.load(objectName, objectType), field.name, fieldValue);
+						builder.fieldSet(builder.load(objectLocal, objectType), field.name, fieldValue);
 					}
 					if (facts.observableStateOwner(physicalName) != null)
 						builder.call(StdlibNames.RECORD_OBSERVABLE_CREATION,
-							[builder.toDyn(builder.load(objectName, objectType))], Void);
-					builder.load(objectName, objectType);
+							[builder.toDyn(builder.load(objectLocal, objectType))], Void);
+					builder.load(objectLocal, objectType);
 				}
 			case TTuple(_):
 				throw new InternalError('A tuple is only a switch subject, at ${expression.span.file.path}:${expression.span.start}');
@@ -3482,41 +3494,40 @@ class IrGenerator {
 					default: throw new InternalError("Array literal requires an array type");
 				}, arrayType:IrType = Array(lowerArrayElement(element)), array = lowerArrayAllocation(builder, element,
 					builder.constInt(values.length)),
-					arrayName = builder.internalName('array-literal');
-				localTypes.set(arrayName, arrayType);
-				builder.store(arrayName, array);
+					arrayLocal = builder.internalLocal('array-literal');
+				localTypes.set(arrayLocal, arrayType);
+				builder.store(arrayLocal, array);
 				for (index in 0...values.length) {
 					var elementValue = lowerExpression(values[index], builder, localTypes);
-					builder.arraySet(builder.load(arrayName, arrayType), builder.constInt(index), elementValue);
+					builder.arraySet(builder.load(arrayLocal, arrayType), builder.constInt(index), elementValue);
 				}
-				builder.load(arrayName, arrayType);
+				builder.load(arrayLocal, arrayType);
 			case TMapLiteral(entries):
 				var types = switch expression.type {
 					case TMap(key, value): {key: key, value: value};
 					default: throw new InternalError("Map literal requires a map type");
 				}, resultType = lowerType(expression.type), map = lowerMapAllocation(builder, types.key, types.value,
-					resultType), mapName = builder.internalName('map-literal');
-				localTypes.set(mapName, resultType);
-				builder.store(mapName, map);
+					resultType), mapLocal = builder.internalLocal('map-literal');
+				localTypes.set(mapLocal, resultType);
+				builder.store(mapLocal, map);
 				for (entry in entries) {
 					var entryValues = lowerOperands([entry.key, entry.value], builder, localTypes),
-						callArguments:Array<IrValue> = [builder.load(mapName, resultType)];
+						callArguments:Array<IrValue> = [builder.load(mapLocal, resultType)];
 					for (entryValue in entryValues)
 						callArguments.push(entryValue);
 					lowerMapSet(builder, localTypes, callArguments[0], callArguments[1], callArguments[2], types.key,
 						types.value);
 				}
-				builder.load(mapName, resultType);
+				builder.load(mapLocal, resultType);
 			case TArrayComprehension(keyLocal, valueLocal, sourceIterable, condition, value, _):
-				var keyName = localText(keyLocal), valueName = localText(valueLocal);
 				var iterable = arrayIteratorSource(sourceIterable);
 				var walk = mapWalk(iterable),
 					walkNames = mapWalkNames(builder),
 					// The item of a comprehension over anything but a map, which always binds it.
-					itemName = keyName ?? '$' + 'comprehension-item:${expression.span.start}';
-				var inputName = builder.internalName('comprehension-input'),
-					resultName = builder.internalName('comprehension-result'),
-					indexName = builder.internalName('comprehension-index'),
+					itemLocal = keyLocal ?? new TypedLocal('$' + 'comprehension-item:${expression.span.start}');
+				var inputLocal = builder.internalLocal('comprehension-input'),
+					resultLocal = builder.internalLocal('comprehension-result'),
+					indexLocal = builder.internalLocal('comprehension-index'),
 					iterator = switch iterable.type {
 						case TIterator(_): true;
 						default: false;
@@ -3533,11 +3544,11 @@ class IrGenerator {
 					default: throw new InternalError("Array comprehension requires an array result");
 				},
 					resultType:IrType = Array(lowerArrayElement(resultElement));
-				localTypes.set(inputName, inputType);
-				localTypes.set(resultName, resultType);
-				localTypes.set(indexName, I32);
+				localTypes.set(inputLocal, inputType);
+				localTypes.set(resultLocal, resultType);
+				localTypes.set(indexLocal, I32);
 				if (walk == null)
-					localTypes.set(itemName, lowerType(keyType));
+					localTypes.set(itemLocal, lowerType(keyType));
 				// `a...b` counts from the start value instead of materializing an Array<Int>.
 				var rangeBounds:Null<{start:TypedExpression, end:TypedExpression}> = null;
 				if (walk == null)
@@ -3545,31 +3556,31 @@ class IrGenerator {
 						case TRange(start, end): rangeBounds = {start: start, end: end};
 						default:
 					}
-				var rangeStartName = builder.internalName('comprehension-range-start'),
-					rangeLengthName = builder.internalName('comprehension-range-length');
+				var rangeStartLocal = builder.internalLocal('comprehension-range-start'),
+					rangeLengthLocal = builder.internalLocal('comprehension-range-length');
 				if (rangeBounds != null) {
-					var endName = builder.internalName('comprehension-range-end');
-					for (name in [rangeStartName, rangeLengthName, endName])
+					var endLocal = builder.internalLocal('comprehension-range-end');
+					for (name in [rangeStartLocal, rangeLengthLocal, endLocal])
 						localTypes.set(name, I32);
-					builder.store(rangeStartName, lowerExpression(rangeBounds.start, builder, localTypes));
-					builder.store(endName, lowerExpression(rangeBounds.end, builder, localTypes));
+					builder.store(rangeStartLocal, lowerExpression(rangeBounds.start, builder, localTypes));
+					builder.store(endLocal, lowerExpression(rangeBounds.end, builder, localTypes));
 					var positiveLength = builder.createBlock(),
 						emptyLength = builder.createBlock(),
 						lengthKnown = builder.createBlock();
-					var difference = builder.sub(builder.load(endName, I32), builder.load(rangeStartName, I32));
+					var difference = builder.sub(builder.load(endLocal, I32), builder.load(rangeStartLocal, I32));
 					builder.branch(builder.less(difference, builder.constInt(0)), emptyLength, positiveLength);
 					builder.select(emptyLength);
-					builder.store(rangeLengthName, builder.constInt(0));
+					builder.store(rangeLengthLocal, builder.constInt(0));
 					builder.jump(lengthKnown);
 					builder.select(positiveLength);
-					builder.store(rangeLengthName,
-						builder.sub(builder.load(endName, I32), builder.load(rangeStartName, I32)));
+					builder.store(rangeLengthLocal,
+						builder.sub(builder.load(endLocal, I32), builder.load(rangeStartLocal, I32)));
 					builder.jump(lengthKnown);
 					builder.select(lengthKnown);
 				} else if (walk != null)
 					startMapWalk(walk, walkNames, builder, localTypes);
 				else
-					builder.store(inputName, lowerExpression(iterable, builder, localTypes));
+					builder.store(inputLocal, lowerExpression(iterable, builder, localTypes));
 				var flattened = switch value.expression {
 					case TArrayComprehension(_, _, _, _, _, true): true;
 					case _: false;
@@ -3580,56 +3591,59 @@ class IrGenerator {
 				var capacity = !iterator
 					&& condition == null
 					&& !flattened
-					&& !jumps ? (rangeBounds != null ? builder.load(rangeLengthName,
+					&& !jumps ? (rangeBounds != null ? builder.load(rangeLengthLocal,
 					I32) : walk != null ? lowerMapWalkCall(builder, walk, "size",
 					[builder.load(walkNames.map, lowerType(walk.map.type))],
-					I32) : builder.arraySize(builder.load(inputName, inputType))) : builder.constInt(0);
-				builder.store(resultName, lowerArrayAllocation(builder, resultElement, capacity));
-				builder.store(indexName, builder.constInt(0));
+					I32) : builder.arraySize(builder.load(inputLocal, inputType))) : builder.constInt(0);
+				builder.store(resultLocal, lowerArrayAllocation(builder, resultElement, capacity));
+				builder.store(indexLocal, builder.constInt(0));
 				var conditionBlock = builder.createOpenBlock(),
 					bodyBlock = builder.createBlock(),
 					afterBlock = builder.createBlock();
-				var loop = jumps ? comprehensionLoop('$' + 'comprehension-break:${expression.span.start}', afterBlock,
+				var loop = jumps
+					? comprehensionLoop(new TypedLocal('$' + 'comprehension-break:${expression.span.start}'),
+					afterBlock,
 					builder, localTypes) : null;
 				builder.jump(conditionBlock);
 				builder.select(conditionBlock);
-				var index = builder.load(indexName, I32);
+				var index = builder.load(indexLocal, I32);
 				if (rangeBounds != null)
-					builder.branch(builder.less(index, builder.load(rangeLengthName, I32)), bodyBlock, afterBlock);
+					builder.branch(builder.less(index, builder.load(rangeLengthLocal, I32)), bodyBlock, afterBlock);
 				else if (walk != null)
 					stepMapWalk(walk, walkNames, bodyBlock, afterBlock, builder);
 				else if (iterator)
-					builder.branch(builder.iteratorHasNext(builder.load(inputName, inputType)), bodyBlock, afterBlock);
+					builder.branch(builder.iteratorHasNext(builder.load(inputLocal, inputType)), bodyBlock, afterBlock);
 				else
-					builder.branch(builder.less(index, builder.arraySize(builder.load(inputName, inputType))),
+					builder.branch(builder.less(index, builder.arraySize(builder.load(inputLocal, inputType))),
 						bodyBlock, afterBlock);
 				builder.select(bodyBlock);
 				if (rangeBounds != null)
-					builder.store(itemName,
-						builder.add(builder.load(rangeStartName, I32), builder.load(indexName, I32)));
+					builder.store(itemLocal,
+						builder.add(builder.load(rangeStartLocal, I32), builder.load(indexLocal, I32)));
 				else if (walk != null)
-					bindMapWalkEntry(walk, walkNames, keyName, valueName, builder, localTypes);
+					bindMapWalkEntry(walk, walkNames, keyLocal, valueLocal, builder, localTypes);
 				else if (iterator) {
-					var next = builder.iteratorNext(builder.load(inputName, inputType), lowerType(keyType));
-					builder.store(itemName, next);
+					var next = builder.iteratorNext(builder.load(inputLocal, inputType), lowerType(keyType));
+					builder.store(itemLocal, next);
 				} else
-					builder.store(itemName, elementGet(builder, builder.load(inputName, inputType),
-						builder.load(indexName, I32), lowerType(keyType)));
+					builder.store(itemLocal, elementGet(builder, builder.load(inputLocal, inputType),
+						builder.load(indexLocal, I32), lowerType(keyType)));
 				if (loop != null)
 					builder.loopContexts.push(loop);
 				var conditionValue = condition;
 				if (conditionValue == null) {
 					if (flattened)
-						appendFlattenedComprehension(value, resultName, resultType, resultElement, builder, localTypes);
+						appendFlattenedComprehension(value, resultLocal, resultType, resultElement, builder,
+							localTypes);
 					else if (jumps) {
 						var loweredValue = lowerExpression(value, builder, localTypes);
 						lowerArrayNativeCall(builder, resultElement, "push", [
-							builder.load(resultName, resultType),
+							builder.load(resultLocal, resultType),
 							loweredValue
 						], I32);
 					} else {
 						var loweredValue = lowerExpression(value, builder, localTypes);
-						builder.arraySet(builder.load(resultName, resultType), builder.load(indexName, I32),
+						builder.arraySet(builder.load(resultLocal, resultType), builder.load(indexLocal, I32),
 							loweredValue);
 					}
 				} else {
@@ -3641,11 +3655,12 @@ class IrGenerator {
 					builder.jump(nextBlock);
 					builder.select(includeBlock);
 					if (flattened)
-						appendFlattenedComprehension(value, resultName, resultType, resultElement, builder, localTypes);
+						appendFlattenedComprehension(value, resultLocal, resultType, resultElement, builder,
+							localTypes);
 					else {
 						var loweredValue = lowerExpression(value, builder, localTypes);
 						lowerArrayNativeCall(builder, resultElement, "push", [
-							builder.load(resultName, resultType),
+							builder.load(resultLocal, resultType),
 							loweredValue
 						], I32);
 					}
@@ -3654,20 +3669,19 @@ class IrGenerator {
 				}
 				if (loop != null)
 					endComprehensionLoop(loop, expression.span, builder);
-				builder.store(indexName, builder.add(builder.load(indexName, I32), builder.constInt(1)));
+				builder.store(indexLocal, builder.add(builder.load(indexLocal, I32), builder.constInt(1)));
 				builder.jump(conditionBlock);
 				builder.select(afterBlock);
-				builder.load(resultName, resultType);
+				builder.load(resultLocal, resultType);
 			case TMapComprehension(keyLocal, valueLocal, sourceIterable, condition, key, value):
-				var keyName = localText(keyLocal), valueName = localText(valueLocal);
 				var iterable = arrayIteratorSource(sourceIterable);
 				var walk = mapWalk(iterable),
 					walkNames = mapWalkNames(builder),
 					// The item of a comprehension over anything but a map, which always binds it.
-					itemName = keyName ?? '$' + 'map-comprehension-item:${expression.span.start}';
-				var inputName = builder.internalName('map-comprehension-input'),
-					resultName = builder.internalName('map-comprehension-result'),
-					indexName = builder.internalName('map-comprehension-index'),
+					itemLocal = keyLocal ?? new TypedLocal('$' + 'map-comprehension-item:${expression.span.start}');
+				var inputLocal = builder.internalLocal('map-comprehension-input'),
+					resultLocal = builder.internalLocal('map-comprehension-result'),
+					indexLocal = builder.internalLocal('map-comprehension-index'),
 					iterator = switch iterable.type {
 						case TIterator(_): true;
 						default: false;
@@ -3684,47 +3698,48 @@ class IrGenerator {
 					default: throw new InternalError("Map comprehension requires a map result");
 				},
 					resultType = lowerType(expression.type);
-				localTypes.set(inputName, inputType);
-				localTypes.set(resultName, resultType);
-				localTypes.set(indexName, I32);
+				localTypes.set(inputLocal, inputType);
+				localTypes.set(resultLocal, resultType);
+				localTypes.set(indexLocal, I32);
 				if (walk == null)
-					localTypes.set(itemName, lowerType(itemType));
+					localTypes.set(itemLocal, lowerType(itemType));
 				if (walk != null)
 					startMapWalk(walk, walkNames, builder, localTypes);
 				else
-					builder.store(inputName, lowerExpression(iterable, builder, localTypes));
-				builder.store(resultName, lowerMapAllocation(builder, resultTypes.key, resultTypes.value, resultType));
-				builder.store(indexName, builder.constInt(0));
+					builder.store(inputLocal, lowerExpression(iterable, builder, localTypes));
+				builder.store(resultLocal, lowerMapAllocation(builder, resultTypes.key, resultTypes.value, resultType));
+				builder.store(indexLocal, builder.constInt(0));
 				var conditionBlock = builder.createOpenBlock(),
 					bodyBlock = builder.createBlock(),
 					afterBlock = builder.createBlock();
 				var loop = ControlFlow.containsLoopJump(key) || ControlFlow.containsLoopJump(value)
 					|| (condition != null && ControlFlow.containsLoopJump(condition))
-					? comprehensionLoop('$' + 'map-comprehension-break:${expression.span.start}', afterBlock, builder,
+					? comprehensionLoop(new TypedLocal('$' + 'map-comprehension-break:${expression.span.start}'),
+					afterBlock, builder,
 					localTypes) : null;
 				builder.jump(conditionBlock);
 				builder.select(conditionBlock);
 				if (walk != null)
 					stepMapWalk(walk, walkNames, bodyBlock, afterBlock, builder);
 				else if (iterator)
-					builder.branch(builder.iteratorHasNext(builder.load(inputName, inputType)), bodyBlock, afterBlock);
+					builder.branch(builder.iteratorHasNext(builder.load(inputLocal, inputType)), bodyBlock, afterBlock);
 				else
-					builder.branch(builder.less(builder.load(indexName, I32),
-						builder.arraySize(builder.load(inputName, inputType))), bodyBlock, afterBlock);
+					builder.branch(builder.less(builder.load(indexLocal, I32),
+						builder.arraySize(builder.load(inputLocal, inputType))), bodyBlock, afterBlock);
 				builder.select(bodyBlock);
 				if (walk != null)
-					bindMapWalkEntry(walk, walkNames, keyName, valueName, builder, localTypes);
+					bindMapWalkEntry(walk, walkNames, keyLocal, valueLocal, builder, localTypes);
 				else if (iterator) {
-					var next = builder.iteratorNext(builder.load(inputName, inputType), lowerType(itemType));
-					builder.store(itemName, next);
+					var next = builder.iteratorNext(builder.load(inputLocal, inputType), lowerType(itemType));
+					builder.store(itemLocal, next);
 				} else
-					builder.store(itemName, elementGet(builder, builder.load(inputName, inputType),
-						builder.load(indexName, I32), lowerType(itemType)));
+					builder.store(itemLocal, elementGet(builder, builder.load(inputLocal, inputType),
+						builder.load(indexLocal, I32), lowerType(itemType)));
 				if (loop != null)
 					builder.loopContexts.push(loop);
 				var conditionValue = condition;
 				if (conditionValue == null) {
-					setComprehensionMapEntry(builder, localTypes, resultTypes, resultName, resultType, key, value);
+					setComprehensionMapEntry(builder, localTypes, resultTypes, resultLocal, resultType, key, value);
 				} else {
 					var includeBlock = builder.createBlock(),
 						excludeBlock = builder.createBlock(),
@@ -3733,58 +3748,58 @@ class IrGenerator {
 					builder.select(excludeBlock);
 					builder.jump(nextBlock);
 					builder.select(includeBlock);
-					setComprehensionMapEntry(builder, localTypes, resultTypes, resultName, resultType, key, value);
+					setComprehensionMapEntry(builder, localTypes, resultTypes, resultLocal, resultType, key, value);
 					builder.jump(nextBlock);
 					builder.select(nextBlock);
 				}
 				if (loop != null)
 					endComprehensionLoop(loop, expression.span, builder);
-				builder.store(indexName, builder.add(builder.load(indexName, I32), builder.constInt(1)));
+				builder.store(indexLocal, builder.add(builder.load(indexLocal, I32), builder.constInt(1)));
 				builder.jump(conditionBlock);
 				builder.select(afterBlock);
-				builder.load(resultName, resultType);
+				builder.load(resultLocal, resultType);
 			case TRange(start, end):
-				var startName = builder.internalName('range-start'),
-					endName = builder.internalName('range-end'),
-					differenceName = builder.internalName('range-difference'),
-					lengthName = builder.internalName('range-length'),
-					resultName = builder.internalName('range-result'),
-					indexName = builder.internalName('range-index'),
+				var startLocal = builder.internalLocal('range-start'),
+					endLocal = builder.internalLocal('range-end'),
+					differenceLocal = builder.internalLocal('range-difference'),
+					lengthLocal = builder.internalLocal('range-length'),
+					resultLocal = builder.internalLocal('range-result'),
+					indexLocal = builder.internalLocal('range-index'),
 					resultType:IrType = Array(I32);
-				for (name in [startName, endName, differenceName, lengthName, indexName])
+				for (name in [startLocal, endLocal, differenceLocal, lengthLocal, indexLocal])
 					localTypes.set(name, I32);
-				localTypes.set(resultName, resultType);
-				builder.store(startName, lowerExpression(start, builder, localTypes));
-				builder.store(endName, lowerExpression(end, builder, localTypes));
-				builder.store(differenceName, builder.sub(builder.load(endName, I32), builder.load(startName, I32)));
+				localTypes.set(resultLocal, resultType);
+				builder.store(startLocal, lowerExpression(start, builder, localTypes));
+				builder.store(endLocal, lowerExpression(end, builder, localTypes));
+				builder.store(differenceLocal, builder.sub(builder.load(endLocal, I32), builder.load(startLocal, I32)));
 				var positiveLength = builder.createBlock(),
 					emptyLength = builder.createBlock(),
 					allocateBlock = builder.createBlock();
-				builder.branch(builder.less(builder.load(differenceName, I32), builder.constInt(0)), emptyLength,
+				builder.branch(builder.less(builder.load(differenceLocal, I32), builder.constInt(0)), emptyLength,
 					positiveLength);
 				builder.select(emptyLength);
-				builder.store(lengthName, builder.constInt(0));
+				builder.store(lengthLocal, builder.constInt(0));
 				builder.jump(allocateBlock);
 				builder.select(positiveLength);
-				builder.store(lengthName, builder.load(differenceName, I32));
+				builder.store(lengthLocal, builder.load(differenceLocal, I32));
 				builder.jump(allocateBlock);
 				builder.select(allocateBlock);
-				builder.store(resultName, lowerArrayAllocation(builder, TInt, builder.load(lengthName, I32)));
-				builder.store(indexName, builder.constInt(0));
+				builder.store(resultLocal, lowerArrayAllocation(builder, TInt, builder.load(lengthLocal, I32)));
+				builder.store(indexLocal, builder.constInt(0));
 				var conditionBlock = builder.createOpenBlock(),
 					bodyBlock = builder.createBlock(),
 					afterBlock = builder.createBlock();
 				builder.jump(conditionBlock);
 				builder.select(conditionBlock);
-				builder.branch(builder.less(builder.load(indexName, I32), builder.load(lengthName, I32)), bodyBlock,
+				builder.branch(builder.less(builder.load(indexLocal, I32), builder.load(lengthLocal, I32)), bodyBlock,
 					afterBlock);
 				builder.select(bodyBlock);
-				builder.arraySet(builder.load(resultName, resultType), builder.load(indexName, I32),
-					builder.add(builder.load(startName, I32), builder.load(indexName, I32)));
-				builder.store(indexName, builder.add(builder.load(indexName, I32), builder.constInt(1)));
+				builder.arraySet(builder.load(resultLocal, resultType), builder.load(indexLocal, I32),
+					builder.add(builder.load(startLocal, I32), builder.load(indexLocal, I32)));
+				builder.store(indexLocal, builder.add(builder.load(indexLocal, I32), builder.constInt(1)));
 				builder.jump(conditionBlock);
 				builder.select(afterBlock);
-				builder.load(resultName, resultType);
+				builder.load(resultLocal, resultType);
 			case TNewArray(element, length):
 				lowerArrayAllocation(builder, element, lowerExpression(length, builder, localTypes));
 			case TNewMap(key, value):
@@ -3811,7 +3826,7 @@ class IrGenerator {
 					var owner = prepareOptionalFieldPlace(place, builder, localTypes),
 						arguments = lowerOperands(args, builder, localTypes),
 						declaring = optionalFieldOwner(owner.type, place.field),
-						receiver = builder.load(owner.name, owner.type);
+						receiver = builder.load(owner.local, owner.type);
 					if (!sameIrType(owner.type, Obj(declaring)))
 						receiver = builder.upcast(receiver, Obj(declaring));
 					builder.call(IrOptionalFieldStorage.placeMethodName(declaring, place.field, place.path, name),
@@ -3821,22 +3836,23 @@ class IrGenerator {
 					// Preserve the evaluated array and index as the receiver's place, before evaluating method arguments.
 					var operands = lowerOperands([arrayPlace.array, arrayPlace.index], builder, localTypes),
 						rootType = lowerType(arrayPlace.root.type),
-						rootName = '$' + 'array-method-place-root:${scratch.arrayValuePlaceSerial++}',
-						receiverName = '$' + 'array-method-place-receiver:${scratch.arrayValuePlaceSerial - 1}';
+						rootLocal = new TypedLocal('$' + 'array-method-place-root:${scratch.arrayValuePlaceSerial++}'),
+						receiverLocal =
+							new TypedLocal('$' + 'array-method-place-receiver:${scratch.arrayValuePlaceSerial - 1}');
 					var previous = builder.beginGenerated(ArrayValuePlaceReason);
 					var root = elementGet(builder, operands[0], operands[1], rootType);
 					builder.restoreSource(previous);
-					localTypes.set(rootName, rootType);
-					builder.store(rootName, root);
-					var replacement = new TypedExpression(TLocal(new TypedLocal(rootName)), arrayPlace.root.type,
+					localTypes.set(rootLocal, rootType);
+					builder.store(rootLocal, root);
+					var replacement = new TypedExpression(TLocal(rootLocal), arrayPlace.root.type,
 						arrayPlace.root.span),
 						receiver = lowerExpression(replaceArrayValueRoot(object, arrayPlace, replacement), builder,
 							localTypes);
-					localTypes.set(receiverName, receiver.type);
-					builder.store(receiverName, receiver);
+					localTypes.set(receiverLocal, receiver.type);
+					builder.store(receiverLocal, receiver);
 					var arguments = lowerOperands(args, builder, localTypes),
 						separator = IrGenerator.lastSeparator(name);
-					builder.methodCall(builder.load(receiverName, receiver.type),
+					builder.methodCall(builder.load(receiverLocal, receiver.type),
 						name.substring(separator + 1, name.length), arguments,
 						lowerType(expression.type));
 				} else {
@@ -3873,33 +3889,32 @@ class IrGenerator {
 			case TSuperCall(owner, args):
 				// Arguments may branch; load `this` in the block that performs the call.
 				var loweredArguments = lowerOperands(args, builder, localTypes);
-				var receiverType = localTypes.get("this"),
+				var receiverType = localTypes.get(TypedLocal.RECEIVER),
 					physicalBase = switch receiverType {
 						case Obj(name) if (facts.classBases.exists(name)): facts.classBases.get(name);
 						default: owner;
 					};
-				builder.call(physicalBase + ".new", [builder.load("this", receiverType)].concat(loweredArguments),
+				builder.call(physicalBase + ".new",
+					[builder.load(TypedLocal.RECEIVER, receiverType)].concat(loweredArguments),
 					Void);
 			case TIndex(array, index):
 				var operands = lowerOperands([array, index], builder, localTypes);
 				elementGet(builder, operands[0], operands[1], lowerType(expression.type));
 			case TPostfixLocal(local, delta) if (!scratch.cells.exists(local.text)):
-				var name = local.text,
-					type = lowerType(expression.type),
-					oldValue = builder.load(name, type),
+				var type = lowerType(expression.type),
+					oldValue = builder.load(local, type),
 					one = incrementOne(expression.type, builder);
-				builder.store(name, stepped(expression.type, oldValue, one, delta, builder));
+				builder.store(local, stepped(expression.type, oldValue, one, delta, builder));
 				oldValue;
 			case TPostfixLocal(local, delta):
-				var name = local.text,
-					cell = builder.load('$' + 'cell:$name', Obj(scratch.cells.get(name) ?? "")),
+				var cell = builder.load(scratch.cellLocal(local), Obj(scratch.cells.get(local.text) ?? "")),
 					oldValue = builder.fieldGet(cell, "value", lowerType(expression.type)),
 					one = incrementOne(expression.type, builder);
 				builder.fieldSet(cell, "value", stepped(expression.type, oldValue, one, delta, builder));
 				oldValue;
 			case TPostfixCaptured(name, delta):
 				var owner = environmentType(localTypes, "Captured increment", name);
-				var cell = builder.fieldGet(builder.load("this", owner), name, Obj(captureCell(name))),
+				var cell = builder.fieldGet(builder.load(TypedLocal.RECEIVER, owner), name, Obj(captureCell(name))),
 					oldValue = builder.fieldGet(cell, "value", lowerType(expression.type)),
 					one = incrementOne(expression.type, builder);
 				builder.fieldSet(cell, "value", stepped(expression.type, oldValue, one, delta, builder));
@@ -3944,10 +3959,10 @@ class IrGenerator {
 					var owner = prepareOptionalFieldPlace(optionalPlace, builder, localTypes),
 						field = IrInlineValueLayout.slotName(optionalPlace.field, optionalPlace.path.concat([name]),
 							false),
-						oldValue = builder.fieldGet(builder.load(owner.name, owner.type), field,
+						oldValue = builder.fieldGet(builder.load(owner.local, owner.type), field,
 							lowerType(expression.type)),
 						one = incrementOne(expression.type, builder);
-					builder.fieldSet(builder.load(owner.name, owner.type), field,
+					builder.fieldSet(builder.load(owner.local, owner.type), field,
 						stepped(expression.type, oldValue, one, delta, builder));
 					oldValue;
 				} else if (projection != null) {
@@ -4042,7 +4057,7 @@ class IrGenerator {
 	 */
 	function lowerArraySort(array:TypedExpression, comparator:TypedExpression, span:compiler.core.Source.SourceSpan,
 			builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):IrValue {
+			localTypes:IrLocalTypes):IrValue {
 		var element = switch array.type {
 			case TArray(value): value;
 			default: throw new InternalError("Array.sort requires an array");
@@ -4055,34 +4070,34 @@ class IrGenerator {
 			case Function(arguments, _): arguments;
 			default: throw new InternalError("Array.sort comparator must be a function");
 		};
-		function local(role:String, type:IrType):String {
-			var name = '$' + 'sort-$role:$suffix';
+		function local(role:String, type:IrType):TypedLocal {
+			var name = new TypedLocal('$' + 'sort-$role:$suffix');
 			localTypes.set(name, type);
 			return name;
 		}
-		var arrayName = local("array", arrayType),
-			comparatorName = local("comparator", comparatorType),
-			scratchName = local("scratch", arrayType),
-			lengthName = local("length", I32),
-			widthName = local("width", I32),
-			lowName = local("low", I32),
-			middleName = local("middle", I32),
-			highName = local("high", I32),
-			leftName = local("left", I32),
-			rightName = local("right", I32),
-			outName = local("out", I32),
-			keyName = local("key", elementType);
-		inline function int(name:String):IrValue
+		var arrayLocal = local("array", arrayType),
+			comparatorLocal = local("comparator", comparatorType),
+			scratchLocal = local("scratch", arrayType),
+			lengthLocal = local("length", I32),
+			widthLocal = local("width", I32),
+			lowLocal = local("low", I32),
+			middleLocal = local("middle", I32),
+			highLocal = local("high", I32),
+			leftLocal = local("left", I32),
+			rightLocal = local("right", I32),
+			outLocal = local("out", I32),
+			keyLocal = local("key", elementType);
+		inline function int(name:TypedLocal):IrValue
 			return builder.load(name, I32);
 		inline function sorted():IrValue
-			return builder.load(arrayName, arrayType);
+			return builder.load(arrayLocal, arrayType);
 		inline function scratch():IrValue
-			return builder.load(scratchName, arrayType);
-		inline function increment(name:String):Void
+			return builder.load(scratchLocal, arrayType);
+		inline function increment(name:TypedLocal):Void
 			builder.store(name, builder.add(int(name), builder.constInt(1)));
 		// Whether `cmp(a, b) > 0`, that is `a` sorts after `b`.
 		function after(a:IrValue, b:IrValue):IrValue {
-			var order = builder.callClosure(builder.load(comparatorName, comparatorType), [
+			var order = builder.callClosure(builder.load(comparatorLocal, comparatorType), [
 				abiBoundaryCast(builder, a, comparatorArguments[0]),
 				abiBoundaryCast(builder, b, comparatorArguments[1])
 			], I32);
@@ -4090,9 +4105,9 @@ class IrGenerator {
 		}
 		function at(array:IrValue, index:IrValue):IrValue
 			return elementGet(builder, array, index, elementType);
-		builder.store(arrayName, lowerExpression(array, builder, localTypes));
-		builder.store(comparatorName, lowerExpression(comparator, builder, localTypes));
-		builder.store(lengthName, builder.arraySize(sorted()));
+		builder.store(arrayLocal, lowerExpression(array, builder, localTypes));
+		builder.store(comparatorLocal, lowerExpression(comparator, builder, localTypes));
+		builder.store(lengthLocal, builder.arraySize(sorted()));
 
 		// Insertion sort over each run [low, high).
 		var runCondition = builder.createOpenBlock(),
@@ -4108,43 +4123,43 @@ class IrGenerator {
 			runNext = builder.createBlock(),
 			mergeEntry = builder.createBlock(),
 			done = builder.createBlock();
-		builder.store(lowName, builder.constInt(0));
+		builder.store(lowLocal, builder.constInt(0));
 		builder.jump(runCondition);
 		builder.select(runCondition);
-		builder.branch(builder.less(int(lowName), int(lengthName)), runBody, mergeEntry);
+		builder.branch(builder.less(int(lowLocal), int(lengthLocal)), runBody, mergeEntry);
 		builder.select(runBody);
-		builder.branch(builder.less(builder.constInt(arraySortRun), builder.sub(int(lengthName), int(lowName))),
+		builder.branch(builder.less(builder.constInt(arraySortRun), builder.sub(int(lengthLocal), int(lowLocal))),
 			runFullEnd, runShortEnd);
 		builder.select(runFullEnd);
-		builder.store(highName, builder.add(int(lowName), builder.constInt(arraySortRun)));
-		builder.store(leftName, builder.add(int(lowName), builder.constInt(1)));
+		builder.store(highLocal, builder.add(int(lowLocal), builder.constInt(arraySortRun)));
+		builder.store(leftLocal, builder.add(int(lowLocal), builder.constInt(1)));
 		builder.jump(insertCondition);
 		builder.select(runShortEnd);
-		builder.store(highName, int(lengthName));
-		builder.store(leftName, builder.add(int(lowName), builder.constInt(1)));
+		builder.store(highLocal, int(lengthLocal));
+		builder.store(leftLocal, builder.add(int(lowLocal), builder.constInt(1)));
 		builder.jump(insertCondition);
 		builder.select(insertCondition);
-		builder.branch(builder.less(int(leftName), int(highName)), insertBody, runNext);
+		builder.branch(builder.less(int(leftLocal), int(highLocal)), insertBody, runNext);
 		builder.select(insertBody);
-		builder.store(keyName, at(sorted(), int(leftName)));
-		builder.store(rightName, builder.sub(int(leftName), builder.constInt(1)));
+		builder.store(keyLocal, at(sorted(), int(leftLocal)));
+		builder.store(rightLocal, builder.sub(int(leftLocal), builder.constInt(1)));
 		builder.jump(scanCondition);
 		builder.select(scanCondition);
-		builder.branch(builder.lessEqual(int(lowName), int(rightName)), scanCompare, insert);
+		builder.branch(builder.lessEqual(int(lowLocal), int(rightLocal)), scanCompare, insert);
 		builder.select(scanCompare);
-		builder.branch(after(at(sorted(), int(rightName)), builder.load(keyName, elementType)), shift, insert);
+		builder.branch(after(at(sorted(), int(rightLocal)), builder.load(keyLocal, elementType)), shift, insert);
 		builder.select(shift);
-		var scan = int(rightName);
+		var scan = int(rightLocal);
 		elementSet(builder, sorted(), builder.add(scan, builder.constInt(1)), at(sorted(), scan));
-		builder.store(rightName, builder.sub(scan, builder.constInt(1)));
+		builder.store(rightLocal, builder.sub(scan, builder.constInt(1)));
 		builder.jump(scanCondition);
 		builder.select(insert);
-		elementSet(builder, sorted(), builder.add(int(rightName), builder.constInt(1)),
-			builder.load(keyName, elementType));
-		increment(leftName);
+		elementSet(builder, sorted(), builder.add(int(rightLocal), builder.constInt(1)),
+			builder.load(keyLocal, elementType));
+		increment(leftLocal);
 		builder.jump(insertCondition);
 		builder.select(runNext);
-		builder.store(lowName, int(highName));
+		builder.store(lowLocal, int(highLocal));
 		builder.jump(runCondition);
 
 		// Merge passes; the scratch array holds one left run, which is shorter than the array.
@@ -4167,144 +4182,146 @@ class IrGenerator {
 			pairNext = builder.createBlock(),
 			passNext = builder.createBlock();
 		builder.select(mergeEntry);
-		builder.branch(builder.less(builder.constInt(arraySortRun), int(lengthName)), mergeSetup, done);
+		builder.branch(builder.less(builder.constInt(arraySortRun), int(lengthLocal)), mergeSetup, done);
 		builder.select(mergeSetup);
-		builder.store(scratchName, lowerArrayAllocation(builder, element, int(lengthName)));
-		builder.store(widthName, builder.constInt(arraySortRun));
+		builder.store(scratchLocal, lowerArrayAllocation(builder, element, int(lengthLocal)));
+		builder.store(widthLocal, builder.constInt(arraySortRun));
 		builder.jump(passBody);
 		builder.select(passBody);
-		builder.store(lowName, builder.constInt(0));
+		builder.store(lowLocal, builder.constInt(0));
 		builder.jump(pairCondition);
 		// A pair exists while a right run starts before the end: width < length - low.
 		builder.select(pairCondition);
-		builder.branch(builder.less(int(widthName), builder.sub(int(lengthName), int(lowName))), pairBody, passNext);
+		builder.branch(builder.less(int(widthLocal), builder.sub(int(lengthLocal), int(lowLocal))), pairBody, passNext);
 		builder.select(pairBody);
-		builder.store(middleName, builder.add(int(lowName), int(widthName)));
-		builder.branch(builder.less(int(widthName), builder.sub(int(lengthName), int(middleName))), pairFullEnd,
+		builder.store(middleLocal, builder.add(int(lowLocal), int(widthLocal)));
+		builder.branch(builder.less(int(widthLocal), builder.sub(int(lengthLocal), int(middleLocal))), pairFullEnd,
 			pairShortEnd);
 		builder.select(pairFullEnd);
-		builder.store(highName, builder.add(int(middleName), int(widthName)));
+		builder.store(highLocal, builder.add(int(middleLocal), int(widthLocal)));
 		builder.jump(pairCheck);
 		builder.select(pairShortEnd);
-		builder.store(highName, int(lengthName));
+		builder.store(highLocal, int(lengthLocal));
 		builder.jump(pairCheck);
 		builder.select(pairCheck);
-		builder.branch(after(at(sorted(), builder.sub(int(middleName), builder.constInt(1))),
-			at(sorted(), int(middleName))), copyStart, pairNext);
+		builder.branch(after(at(sorted(), builder.sub(int(middleLocal), builder.constInt(1))),
+			at(sorted(), int(middleLocal))), copyStart, pairNext);
 		builder.select(copyStart);
-		builder.store(leftName, builder.constInt(0));
+		builder.store(leftLocal, builder.constInt(0));
 		builder.jump(copyCondition);
 		builder.select(copyCondition);
-		builder.branch(builder.less(builder.add(int(lowName), int(leftName)), int(middleName)), copyBody, mergeStart);
+		builder.branch(builder.less(builder.add(int(lowLocal), int(leftLocal)), int(middleLocal)), copyBody,
+			mergeStart);
 		builder.select(copyBody);
-		elementSet(builder, scratch(), int(leftName), at(sorted(), builder.add(int(lowName), int(leftName))));
-		increment(leftName);
+		elementSet(builder, scratch(), int(leftLocal), at(sorted(), builder.add(int(lowLocal), int(leftLocal))));
+		increment(leftLocal);
 		builder.jump(copyCondition);
 		builder.select(mergeStart);
-		builder.store(leftName, builder.constInt(0));
-		builder.store(rightName, int(middleName));
-		builder.store(outName, int(lowName));
+		builder.store(leftLocal, builder.constInt(0));
+		builder.store(rightLocal, int(middleLocal));
+		builder.store(outLocal, int(lowLocal));
 		builder.jump(mergeCondition);
 		// Once the left run is empty the rest of the right run is already in place.
 		builder.select(mergeCondition);
-		builder.branch(builder.less(int(leftName), int(widthName)), mergeRight, pairNext);
+		builder.branch(builder.less(int(leftLocal), int(widthLocal)), mergeRight, pairNext);
 		builder.select(mergeRight);
-		builder.branch(builder.less(int(rightName), int(highName)), mergeCompare, takeLeft);
+		builder.branch(builder.less(int(rightLocal), int(highLocal)), mergeCompare, takeLeft);
 		builder.select(mergeCompare);
-		builder.branch(after(at(scratch(), int(leftName)), at(sorted(), int(rightName))), takeRight, takeLeft);
+		builder.branch(after(at(scratch(), int(leftLocal)), at(sorted(), int(rightLocal))), takeRight, takeLeft);
 		builder.select(takeRight);
-		elementSet(builder, sorted(), int(outName), at(sorted(), int(rightName)));
-		increment(rightName);
-		increment(outName);
+		elementSet(builder, sorted(), int(outLocal), at(sorted(), int(rightLocal)));
+		increment(rightLocal);
+		increment(outLocal);
 		builder.jump(mergeCondition);
 		builder.select(takeLeft);
-		elementSet(builder, sorted(), int(outName), at(scratch(), int(leftName)));
-		increment(leftName);
-		increment(outName);
+		elementSet(builder, sorted(), int(outLocal), at(scratch(), int(leftLocal)));
+		increment(leftLocal);
+		increment(outLocal);
 		builder.jump(mergeCondition);
 		builder.select(pairNext);
-		builder.store(lowName, int(highName));
+		builder.store(lowLocal, int(highLocal));
 		builder.jump(pairCondition);
 		builder.select(passNext);
-		builder.store(widthName, builder.add(int(widthName), int(widthName)));
-		builder.branch(builder.less(int(widthName), int(lengthName)), passBody, done);
+		builder.store(widthLocal, builder.add(int(widthLocal), int(widthLocal)));
+		builder.branch(builder.less(int(widthLocal), int(lengthLocal)), passBody, done);
 		builder.select(done);
 		return builder.constVoid();
 	}
 
-	function implicitArguments(fn:TypedFunction):Array<{name:String, type:IrType}> {
+	/** The type of the receiver `fn` takes as its first argument, if it takes one. */
+	function implicitReceiverType(fn:TypedFunction):Null<IrType> {
 		var owner = fn.owner;
 		if (owner == null || fn.isStatic || scratch.valueConstructor != null)
-			return [];
-		return [{name: "this", type: Obj(fn.physicalOwner == null ? owner : fn.physicalOwner)}];
+			return null;
+		return Obj(fn.physicalOwner == null ? owner : fn.physicalOwner);
 	}
 
-	function requireLocalType(localTypes:Map<String, IrType>, name:String, message:String):IrType {
+	function requireLocalType(localTypes:IrLocalTypes, name:TypedLocal, message:String):IrType {
 		if (!localTypes.exists(name))
 			throw new InternalError(message);
 		return localTypes.get(name);
 	}
 
-	/** The type of local `name`. The error names it only when it is missing: these run for every local read. */
-	function localType(localTypes:Map<String, IrType>, name:String, missing:String):IrType {
-		var type = localTypes.get(name);
+	/** The type of `local`. The error names it only when it is missing: these run for every local read. */
+	function localType(localTypes:IrLocalTypes, local:TypedLocal, missing:String):IrType {
+		var type = localTypes.get(local);
 		if (type == null)
-			throw new InternalError('$missing "$name"');
+			throw new InternalError('$missing "${local.text}"');
 		return type;
 	}
 
 	/** The type of `this`, the environment a closure reads `captured` from (`use` says how). */
-	function environmentType(localTypes:Map<String, IrType>, use:String, captured:String):IrType {
-		var type = localTypes.get("this");
+	function environmentType(localTypes:IrLocalTypes, use:String, captured:String):IrType {
+		var type = localTypes.get(TypedLocal.RECEIVER);
 		if (type == null)
 			throw new InternalError('$use "$captured" has no environment');
 		return type;
 	}
 
-	function setComprehensionMapEntry(builder:IrLocalsBuilder, localTypes:Map<String, IrType>, types:MapTypes,
-			resultName:String, resultType:IrType,
+	function setComprehensionMapEntry(builder:IrLocalsBuilder, localTypes:IrLocalTypes, types:MapTypes,
+			resultLocal:TypedLocal, resultType:IrType,
 			key:TypedExpression, value:TypedExpression):Void {
 		var operands = lowerOperands([key, value], builder, localTypes);
-		lowerMapSet(builder, localTypes, builder.load(resultName, resultType), operands[0], operands[1], types.key,
+		lowerMapSet(builder, localTypes, builder.load(resultLocal, resultType), operands[0], operands[1], types.key,
 			types.value);
 	}
 
-	function appendFlattenedComprehension(value:TypedExpression, resultName:String, resultType:IrType,
+	function appendFlattenedComprehension(value:TypedExpression, resultLocal:TypedLocal, resultType:IrType,
 			resultElement:CompilerType, builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):Void {
+			localTypes:IrLocalTypes):Void {
 		var sourceType = lowerType(value.type),
-			sourceName = builder.internalName('flattened-comprehension'),
-			indexName = sourceName + ":index";
-		localTypes.set(sourceName, sourceType);
-		localTypes.set(indexName, I32);
-		builder.store(sourceName, lowerExpression(value, builder, localTypes));
-		builder.store(indexName, builder.constInt(0));
+			sourceLocal = builder.internalLocal('flattened-comprehension'),
+			indexLocal = new TypedLocal(sourceLocal.text + ":index");
+		localTypes.set(sourceLocal, sourceType);
+		localTypes.set(indexLocal, I32);
+		builder.store(sourceLocal, lowerExpression(value, builder, localTypes));
+		builder.store(indexLocal, builder.constInt(0));
 		var conditionBlock = builder.createOpenBlock(),
 			bodyBlock = builder.createBlock(),
 			afterBlock = builder.createBlock();
 		builder.jump(conditionBlock);
 		builder.select(conditionBlock);
-		builder.branch(builder.less(builder.load(indexName, I32),
-			builder.arraySize(builder.load(sourceName, sourceType))), bodyBlock, afterBlock);
+		builder.branch(builder.less(builder.load(indexLocal, I32),
+			builder.arraySize(builder.load(sourceLocal, sourceType))), bodyBlock, afterBlock);
 		builder.select(bodyBlock);
-		var element = elementGet(builder, builder.load(sourceName, sourceType), builder.load(indexName, I32),
+		var element = elementGet(builder, builder.load(sourceLocal, sourceType), builder.load(indexLocal, I32),
 			lowerType(resultElement));
-		lowerArrayNativeCall(builder, resultElement, "push", [builder.load(resultName, resultType), element], I32);
-		builder.store(indexName, builder.add(builder.load(indexName, I32), builder.constInt(1)));
+		lowerArrayNativeCall(builder, resultElement, "push", [builder.load(resultLocal, resultType), element], I32);
+		builder.store(indexLocal, builder.add(builder.load(indexLocal, I32), builder.constInt(1)));
 		builder.jump(conditionBlock);
 		builder.select(afterBlock);
 	}
 
-	function lowerSwitchArrayPattern(pattern:TypedSwitchArrayPattern, subjectName:String, subjectType:IrType,
+	function lowerSwitchArrayPattern(pattern:TypedSwitchArrayPattern, subjectLocal:TypedLocal, subjectType:IrType,
 			tuple:Bool, caseIndex:Int, checkBlock:IrBlockId,
-			matchBlock:IrBlockId, nextBlock:IrBlockId, builder:IrLocalsBuilder, localTypes:Map<String, IrType>):Void {
+			matchBlock:IrBlockId, nextBlock:IrBlockId, builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void {
 		builder.select(checkBlock);
 		var firstElement = pattern.elements.length == 0 ? matchBlock : builder.createBlock();
 		// A tuple pattern has the subject's length by typing, so only an array's length is tested.
 		if (tuple)
 			builder.jump(firstElement);
 		else
-			builder.branch(builder.equal(builder.arraySize(builder.load(subjectName, subjectType)),
+			builder.branch(builder.equal(builder.arraySize(builder.load(subjectLocal, subjectType)),
 				builder.constInt(pattern.elements.length)), firstElement,
 				nextBlock);
 		var elementCheck = firstElement;
@@ -4316,7 +4333,7 @@ class IrGenerator {
 				builder.jump(successBlock);
 			else {
 				var elementType = lowerType(elementPattern.type),
-					elementValue = switchElement(builder, subjectName, subjectType, tuple, index, elementType);
+					elementValue = switchElement(builder, subjectLocal, subjectType, tuple, index, elementType);
 				if (elementPattern.constructorIndex >= 0) {
 					// Include the subject local in the compiler-generated name.  Case and
 					// element indices restart for every switch, so using only those indices
@@ -4324,16 +4341,17 @@ class IrGenerator {
 					// local.  The final local type then depends on whichever switch was
 					// lowered last, and CFG verification quite correctly rejects an earlier
 					// store with the wrong type.
-					var elementName = '$' + 'switch-array-pattern:$subjectName:$caseIndex:$index';
-					localTypes.set(elementName, elementType);
-					builder.store(elementName, elementValue);
+					var elementLocal =
+						new TypedLocal('$' + 'switch-array-pattern:${subjectLocal.text}:$caseIndex:$index');
+					localTypes.set(elementLocal, elementType);
+					builder.store(elementLocal, elementValue);
 					// A constructor pattern does not match null, including inside a tuple/array.
 					if (isNullableEnumType(elementPattern.type)) {
 						var nonNullBlock = builder.createBlock();
 						builder.branch(builder.equal(elementValue, builder.constNull(elementType)), nextBlock,
 							nonNullBlock);
 						builder.select(nonNullBlock);
-						elementValue = builder.load(elementName, elementType);
+						elementValue = builder.load(elementLocal, elementType);
 					}
 					var matches = builder.equal(builder.enumIndex(elementValue),
 						builder.constInt(elementPattern.constructorIndex));
@@ -4342,7 +4360,7 @@ class IrGenerator {
 					else {
 						var predicateBlock = builder.createBlock();
 						builder.branch(matches, predicateBlock, nextBlock);
-						lowerEnumPredicates(elementName, elementType, elementPattern.constructorIndex,
+						lowerEnumPredicates(elementLocal, elementType, elementPattern.constructorIndex,
 							elementPattern.predicates, predicateBlock,
 							successBlock, nextBlock, builder, localTypes);
 					}
@@ -4366,16 +4384,16 @@ class IrGenerator {
 
 	/**
 	 * Stores a switch subject in `name` and says whether it is a tuple. A tuple subject (`switch [a, b]`) is never built:
-	 * its elements are evaluated in order, each into its own local (`tupleElementName`).
+	 * its elements are evaluated in order, each into its own local (`tupleElementLocal`).
 	 */
-	function storeSwitchSubject(name:String, subject:TypedExpression, builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):Bool {
+	function storeSwitchSubject(name:TypedLocal, subject:TypedExpression, builder:IrLocalsBuilder,
+			localTypes:IrLocalTypes):Bool {
 		switch subject.expression {
 			case TTuple(values):
 				for (index in 0...values.length) {
-					var elementName = tupleElementName(name, index);
-					localTypes.set(elementName, lowerType(values[index].type));
-					builder.store(elementName, lowerExpression(values[index], builder, localTypes));
+					var elementLocal = tupleElementLocal(name, index);
+					localTypes.set(elementLocal, lowerType(values[index].type));
+					builder.store(elementLocal, lowerExpression(values[index], builder, localTypes));
 				}
 				return true;
 			default:
@@ -4394,33 +4412,34 @@ class IrGenerator {
 	function throwUnmatchedNull(builder:IrLocalsBuilder):Void
 		builder.throwValue(builder.toDyn(builder.constString("Null access")));
 
-	static function tupleElementName(subjectName:String, index:Int):String
-		return '$subjectName:$index';
+	/** The local a tuple subject's element `index` is evaluated into. */
+	function tupleElementLocal(subject:TypedLocal, index:Int):TypedLocal
+		return scratch.derivedLocal(subject, '${subject.text}:$index');
 
 	/** Element `index` of an array pattern's subject: read from the array, or from its local for a tuple. */
-	function switchElement(builder:IrLocalsBuilder, subjectName:String, subjectType:IrType, tuple:Bool, index:Int,
+	function switchElement(builder:IrLocalsBuilder, subjectLocal:TypedLocal, subjectType:IrType, tuple:Bool, index:Int,
 			type:IrType):IrValue
-		return tuple ? builder.load(tupleElementName(subjectName, index), type) : elementGet(builder,
-			builder.load(subjectName, subjectType), builder.constInt(index), type);
+		return tuple ? builder.load(tupleElementLocal(subjectLocal, index), type) : elementGet(builder,
+			builder.load(subjectLocal, subjectType), builder.constInt(index), type);
 
-	function lowerSwitchArrayPatternBindings(pattern:TypedSwitchArrayPattern, subjectName:String, subjectType:IrType,
+	function lowerSwitchArrayPatternBindings(pattern:TypedSwitchArrayPattern, subjectLocal:TypedLocal,
+			subjectType:IrType,
 			tuple:Bool, caseSpan:compiler.core.Source.SourceSpan,
-			builder:IrLocalsBuilder, localTypes:Map<String, IrType>):Void {
+			builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void {
 		for (index in 0...pattern.elements.length) {
 			var elementPattern = pattern.elements[index],
-				elementValue = switchElement(builder, subjectName, subjectType, tuple, index,
+				elementValue = switchElement(builder, subjectLocal, subjectType, tuple, index,
 					lowerType(elementPattern.type));
 			var elementSubject = elementPattern.subjectBinding;
 			if (elementSubject != null) {
-				var name = elementSubject.text;
-				localTypes.set(name, elementValue.type);
-				builder.debugLocal(name, caseSpan, caseSpan.end);
-				initializeLocal(name, elementValue, builder, localTypes);
+				localTypes.set(elementSubject, elementValue.type);
+				builder.debugLocal(elementSubject, caseSpan, caseSpan.end);
+				initializeLocal(elementSubject, elementValue, builder, localTypes);
 			}
 			for (binding in elementPattern.bindings) {
-				localTypes.set(binding.local.text, lowerType(binding.type));
-				builder.debugLocal(binding.local.text, caseSpan, caseSpan.end);
-				initializeLocal(binding.local.text,
+				localTypes.set(binding.local, lowerType(binding.type));
+				builder.debugLocal(binding.local, caseSpan, caseSpan.end);
+				initializeLocal(binding.local,
 					lowerEnumBinding(builder, elementValue, elementPattern.constructorIndex,
 					binding), builder, localTypes);
 			}
@@ -4569,8 +4588,9 @@ class IrGenerator {
 	 * table names for its constructor; each arm tests its argument patterns, binds, tests its guard and runs `lowerArm`, and on a
 	 * failed pattern or guard goes to its fallback arm. A value no arm takes goes to `defaultBlock`.
 	 */
-	function lowerTableSwitch(plan:SwitchTablePlan, arms:Array<TypedSwitchArm>, subjectName:String, subjectType:IrType,
-			defaultBlock:IrBlockId, debugBindings:Bool, builder:IrLocalsBuilder, localTypes:Map<String, IrType>,
+	function lowerTableSwitch(plan:SwitchTablePlan, arms:Array<TypedSwitchArm>, subjectLocal:TypedLocal,
+			subjectType:IrType,
+			defaultBlock:IrBlockId, debugBindings:Bool, builder:IrLocalsBuilder, localTypes:IrLocalTypes,
 			lowerArm:Int->Void):Void {
 		var entryBlocks = [for (_ in arms) builder.createBlock()],
 			matchBlocks = [for (index in 0...arms.length) arms[index].predicates.length == 0
@@ -4580,7 +4600,7 @@ class IrGenerator {
 		var otherwise = blockOf(plan.catchAll);
 		if (plan.nullable) {
 			var tableBlock = builder.createBlock();
-			builder.branch(builder.equal(builder.load(subjectName, subjectType), builder.constNull(subjectType)),
+			builder.branch(builder.equal(builder.load(subjectLocal, subjectType), builder.constNull(subjectType)),
 				blockOf(plan.nullArm), tableBlock);
 			builder.select(tableBlock);
 		}
@@ -4588,7 +4608,7 @@ class IrGenerator {
 		if (plan.entries.filter(arm -> arm >= 0).length == 0)
 			builder.jump(otherwise);
 		else {
-			var subject = builder.load(subjectName, subjectType), offset = plan.offset;
+			var subject = builder.load(subjectLocal, subjectType), offset = plan.offset;
 			builder.switchOn(offset == null ? builder.enumIndex(subject) : offset == 0 ? subject : builder.sub(subject,
 				builder.constInt(offset)), [for (arm in plan.entries) arm >= 0 ? entryBlocks[arm] : otherwise],
 				otherwise);
@@ -4596,25 +4616,25 @@ class IrGenerator {
 		for (index in 0...arms.length) {
 			var arm = arms[index], failure = blockOf(plan.fallbacks[index]);
 			if (arm.predicates.length > 0)
-				lowerEnumPredicates(subjectName, subjectType, arm.constructorIndex, arm.predicates, entryBlocks[index],
+				lowerEnumPredicates(subjectLocal, subjectType, arm.constructorIndex, arm.predicates, entryBlocks[index],
 					matchBlocks[index], failure, builder, localTypes);
 			builder.select(matchBlocks[index]);
-			var subjectBinding = localText(arm.subjectBinding);
-			if (subjectBinding != null && subjectBinding.length > 0) {
+			var subjectBinding = arm.subjectBinding;
+			if (subjectBinding != null) {
 				localTypes.set(subjectBinding, subjectType);
-				initializeLocal(subjectBinding, builder.load(subjectName, subjectType), builder, localTypes);
+				initializeLocal(subjectBinding, builder.load(subjectLocal, subjectType), builder, localTypes);
 				if (debugBindings)
 					builder.debugLocal(subjectBinding, arm.span, arm.span.end);
 			}
 			if (arm.constructorIndex >= 0) {
 				for (binding in arm.bindings) {
-					localTypes.set(binding.local.text, lowerType(binding.type));
+					localTypes.set(binding.local, lowerType(binding.type));
 					if (debugBindings)
-						builder.debugLocal(binding.local.text, arm.span, arm.span.end);
+						builder.debugLocal(binding.local, arm.span, arm.span.end);
 				}
 				for (binding in arm.bindings)
-					initializeLocal(binding.local.text,
-						lowerEnumBinding(builder, builder.load(subjectName, subjectType), arm.constructorIndex,
+					initializeLocal(binding.local,
+						lowerEnumBinding(builder, builder.load(subjectLocal, subjectType), arm.constructorIndex,
 						binding),
 						builder, localTypes);
 			}
@@ -4628,29 +4648,29 @@ class IrGenerator {
 		}
 	}
 
-	function lowerEnumPredicates(subjectName:String, subjectType:IrType, constructorIndex:Int,
+	function lowerEnumPredicates(subjectLocal:TypedLocal, subjectType:IrType, constructorIndex:Int,
 			predicates:Array<TypedSwitchPredicate>, firstBlock:IrBlockId,
-			matchBlock:IrBlockId, nextBlock:IrBlockId, builder:IrLocalsBuilder, localTypes:Map<String, IrType>):Void {
+			matchBlock:IrBlockId, nextBlock:IrBlockId, builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void {
 		var checkBlock = firstBlock;
 		for (index in 0...predicates.length) {
 			var predicate = predicates[index];
 			builder.select(checkBlock);
 			var field = abiBoundaryCast(builder, switchStepsValue(builder,
-				enumPayload(builder, builder.load(subjectName, subjectType), constructorIndex, predicate.index,
+				enumPayload(builder, builder.load(subjectLocal, subjectType), constructorIndex, predicate.index,
 				lowerType(predicate.fieldStorageType)), predicate.path), lowerType(predicate.type));
 			var nestedConstructorIndex = predicate.nestedConstructorIndex,
 				patternValue = predicate.value;
 			// Nested payload constructors, enum constants and string constants need the same null rejection.
 			if ((isNullableEnumType(predicate.type) || isNullableStringType(predicate.type))
 				&& (nestedConstructorIndex != null || (patternValue != null && !isNullExpression(patternValue)))) {
-				var fieldName = '$' + 'enum-pattern-nonnull:${builder.currentBlock().id}:$index',
+				var nonNullLocal = new TypedLocal('$' + 'enum-pattern-nonnull:${builder.currentBlock().id}:$index'),
 					fieldType = field.type,
 					nonNullBlock = builder.createBlock();
-				localTypes.set(fieldName, fieldType);
-				builder.store(fieldName, field);
+				localTypes.set(nonNullLocal, fieldType);
+				builder.store(nonNullLocal, field);
 				builder.branch(builder.equal(field, builder.constNull(fieldType)), nextBlock, nonNullBlock);
 				builder.select(nonNullBlock);
-				field = builder.load(fieldName, fieldType);
+				field = builder.load(nonNullLocal, fieldType);
 			}
 			var matches = if (nestedConstructorIndex != null) builder.equal(builder.enumIndex(field),
 				builder.constInt(nestedConstructorIndex));
@@ -4820,10 +4840,10 @@ class IrGenerator {
 
 	function lowerNullableEnumEquality(a:TypedExpression, b:TypedExpression, left:IrValue, right:IrValue,
 			builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):IrValue {
-		var leftName = '$' + 'nullable-enum-left:${left.id}',
-			rightName = '$' + 'nullable-enum-right:${right.id}',
-			resultName = '$' + 'nullable-enum-equal:${left.id}',
+			localTypes:IrLocalTypes):IrValue {
+		var leftLocal = new TypedLocal('$' + 'nullable-enum-left:${left.id}'),
+			rightLocal = new TypedLocal('$' + 'nullable-enum-right:${right.id}'),
+			resultLocal = new TypedLocal('$' + 'nullable-enum-equal:${left.id}'),
 			leftNull = isNullableEnumExpression(a),
 			rightNull = isNullableEnumExpression(b),
 			nullBlock = builder.createBlock(),
@@ -4831,42 +4851,42 @@ class IrGenerator {
 		var otherNullBlock = leftNull && rightNull ? builder.createBlock() : null,
 			bothNonNullBlock = leftNull && rightNull ? builder.createBlock() : null,
 			joinBlock = builder.createBlock();
-		localTypes.set(leftName, left.type);
-		localTypes.set(rightName, right.type);
-		localTypes.set(resultName, Bool);
-		builder.store(leftName, left);
-		builder.store(rightName, right);
-		var nullableValue = leftNull ? builder.load(leftName, left.type) : builder.load(rightName, right.type);
+		localTypes.set(leftLocal, left.type);
+		localTypes.set(rightLocal, right.type);
+		localTypes.set(resultLocal, Bool);
+		builder.store(leftLocal, left);
+		builder.store(rightLocal, right);
+		var nullableValue = leftNull ? builder.load(leftLocal, left.type) : builder.load(rightLocal, right.type);
 		builder.branch(builder.equal(nullableValue, builder.constNull(nullableValue.type)), nullBlock, nonNullBlock);
 		builder.select(nullBlock);
 		var nullResult = if (leftNull && rightNull) {
-			var other = leftNull ? builder.load(rightName, right.type) : builder.load(leftName, left.type);
+			var other = leftNull ? builder.load(rightLocal, right.type) : builder.load(leftLocal, left.type);
 			builder.equal(other, builder.constNull(other.type));
 		} else builder.constBool(false);
-		builder.store(resultName, nullResult);
+		builder.store(resultLocal, nullResult);
 		builder.jump(joinBlock);
 		builder.select(nonNullBlock);
 		if (leftNull && rightNull) {
-			var other = builder.load(rightName, right.type),
+			var other = builder.load(rightLocal, right.type),
 				otherNull = otherNullBlock ?? throw new InternalError("No block for a null right side"),
 				bothNonNull = bothNonNullBlock ?? throw new InternalError("No block for two non-null sides");
 			builder.branch(builder.equal(other, builder.constNull(other.type)), otherNull, bothNonNull);
 			builder.select(otherNull);
-			builder.store(resultName, builder.constBool(false));
+			builder.store(resultLocal, builder.constBool(false));
 			builder.jump(joinBlock);
 			builder.select(bothNonNull);
-			builder.store(resultName,
-				builder.equal(builder.enumIndex(builder.load(leftName, left.type)),
-				builder.enumIndex(builder.load(rightName, right.type))));
+			builder.store(resultLocal,
+				builder.equal(builder.enumIndex(builder.load(leftLocal, left.type)),
+				builder.enumIndex(builder.load(rightLocal, right.type))));
 			builder.jump(joinBlock);
 		} else {
-			builder.store(resultName,
-				builder.equal(builder.enumIndex(builder.load(leftName, left.type)),
-				builder.enumIndex(builder.load(rightName, right.type))));
+			builder.store(resultLocal,
+				builder.equal(builder.enumIndex(builder.load(leftLocal, left.type)),
+				builder.enumIndex(builder.load(rightLocal, right.type))));
 			builder.jump(joinBlock);
 		}
 		builder.select(joinBlock);
-		return builder.load(resultName, Bool);
+		return builder.load(resultLocal, Bool);
 	}
 
 	/** A copy used directly as a receiver has no surviving place to receive its writes. */
@@ -4905,7 +4925,7 @@ class IrGenerator {
 	 * register's type (ADR 0024 step 6).
 	 */
 	function boxTyped(type:CompilerType, lowered:IrValue, builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):IrValue {
+			localTypes:IrLocalTypes):IrValue {
 		var nullable = nullableWidth(type);
 		return nullable != null ? boxNullableSized(lowered, nullable, builder,
 			localTypes) : IrInstructions.toDynSized(builder, lowered, lowerArrayElement(type));
@@ -5116,8 +5136,8 @@ class IrGenerator {
 			default: throw new InternalError("Erased generic operation requires a class owner");
 		};
 
-	function directBaseMethod(name:String, localTypes:Map<String, IrType>):Bool {
-		var current = switch localTypes.get("this") {
+	function directBaseMethod(name:String, localTypes:IrLocalTypes):Bool {
+		var current = switch localTypes.get(TypedLocal.RECEIVER) {
 			case Obj(value): value;
 			default: null;
 		};
@@ -5131,11 +5151,11 @@ class IrGenerator {
 
 	/** Instance bodies keep their concrete receiver even when their shared parameters are Dynamic. */
 	function lowerOwnerReceiver(expression:TypedExpression, builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):IrValue
+			localTypes:IrLocalTypes):IrValue
 		return switch expression.expression {
-			case TLocal(local) if (local.text == "this" && isErasedGenericOwner(expression.type)
-				&& localTypes.exists("this")):
-				builder.load("this", localTypes.get("this"));
+			case TLocal(local) if (local == TypedLocal.RECEIVER && isErasedGenericOwner(expression.type)
+				&& localTypes.exists(TypedLocal.RECEIVER)):
+				builder.load(TypedLocal.RECEIVER, localTypes.get(TypedLocal.RECEIVER));
 			default: lowerExpression(expression, builder, localTypes);
 		};
 
@@ -5209,52 +5229,52 @@ class IrGenerator {
 
 	function lowerObservableFieldRead(object:TypedExpression, field:String, fieldBit:Int, resultType:IrType,
 			builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):IrValue {
+			localTypes:IrLocalTypes):IrValue {
 		var serial = scratch.observableAccessSerial++,
 			receiverValue = lowerExpression(object, builder, localTypes),
-			receiverName = '$' + 'observable-read-owner:$serial',
-			sourceName = '$' + 'observable-read-source:$serial',
+			receiverLocal = new TypedLocal('$' + 'observable-read-owner:$serial'),
+			sourceLocal = new TypedLocal('$' + 'observable-read-source:$serial'),
 			sourceType:IrType = Obj(StdlibNames.OBSERVABLE_SOURCE);
-		localTypes.set(receiverName, receiverValue.type);
-		localTypes.set(sourceName, sourceType);
-		builder.store(receiverName, receiverValue);
+		localTypes.set(receiverLocal, receiverValue.type);
+		localTypes.set(sourceLocal, sourceType);
+		builder.store(receiverLocal, receiverValue);
 		var trackingBlock = builder.createBlock(),
 			readBlock = builder.createBlock();
 		builder.branch(builder.call(StdlibNames.IS_TRACKING, [], Bool), trackingBlock, readBlock);
 		builder.select(trackingBlock);
-		builder.store(sourceName,
-			builder.fieldGet(builder.load(receiverName, receiverValue.type), ObservableStateField, sourceType));
+		builder.store(sourceLocal,
+			builder.fieldGet(builder.load(receiverLocal, receiverValue.type), ObservableStateField, sourceType));
 		var initializeBlock = builder.createBlock(),
 			recordBlock = builder.createBlock();
-		builder.branch(builder.equal(builder.load(sourceName, sourceType), builder.constNull(sourceType)),
+		builder.branch(builder.equal(builder.load(sourceLocal, sourceType), builder.constNull(sourceType)),
 			initializeBlock, recordBlock);
 		builder.select(initializeBlock);
-		var count = builder.methodCall(builder.load(receiverName, receiverValue.type), "$haxeonObservableFieldCount",
+		var count = builder.methodCall(builder.load(receiverLocal, receiverValue.type), "$haxeonObservableFieldCount",
 			[], I32);
-		builder.store(sourceName,
+		builder.store(sourceLocal,
 			builder.call(StdlibNames.CREATE_OBSERVABLE_SOURCE, [count], sourceType));
-		builder.fieldSet(builder.load(receiverName, receiverValue.type), ObservableStateField,
-			builder.load(sourceName, sourceType));
+		builder.fieldSet(builder.load(receiverLocal, receiverValue.type), ObservableStateField,
+			builder.load(sourceLocal, sourceType));
 		builder.jump(recordBlock);
 		builder.select(recordBlock);
 		builder.call(StdlibNames.RECORD_OBSERVABLE_READ, [
-			builder.load(sourceName, sourceType),
+			builder.load(sourceLocal, sourceType),
 			builder.constInt(fieldBit)
 		], Void);
 		builder.jump(readBlock);
 		builder.select(readBlock);
-		return builder.fieldGet(builder.load(receiverName, receiverValue.type), field, resultType);
+		return builder.fieldGet(builder.load(receiverLocal, receiverValue.type), field, resultType);
 	}
 
 	function isCurrentObject(expression:TypedExpression):Bool
 		return switch expression.expression {
-			case TLocal(local) if (local.text == "this"): true;
+			case TLocal(local) if (local == TypedLocal.RECEIVER): true;
 			case TCast(inner), TAbiCast(inner): isCurrentObject(inner);
 			default: false;
 		};
 
 	function observableFieldChanged(type:CompilerType, before:IrValue, after:IrValue, builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):IrValue {
+			localTypes:IrLocalTypes):IrValue {
 		if (switch before.type {
 			case F32 | F64 | Nullable(F32 | F64): true;
 			default: false;
@@ -5288,44 +5308,44 @@ class IrGenerator {
 
 	function lowerObservableFieldWrite(receiver:IrValue, field:String, fieldBit:Int, fieldType:CompilerType,
 			before:IrValue, after:IrValue,
-			builder:IrLocalsBuilder, localTypes:Map<String, IrType>):IrValue {
+			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
 		var serial = scratch.observableAccessSerial++,
-			receiverName = '$' + 'observable-write-owner:$serial',
-			beforeName = '$' + 'observable-write-before:$serial',
-			afterName = '$' + 'observable-write-after:$serial',
+			receiverLocal = new TypedLocal('$' + 'observable-write-owner:$serial'),
+			beforeLocal = new TypedLocal('$' + 'observable-write-before:$serial'),
+			afterLocal = new TypedLocal('$' + 'observable-write-after:$serial'),
 			beforeType = before.type,
 			afterType = after.type;
-		localTypes.set(receiverName, receiver.type);
-		localTypes.set(beforeName, beforeType);
-		localTypes.set(afterName, afterType);
-		builder.store(receiverName, receiver);
-		builder.store(beforeName, before);
-		builder.store(afterName, after);
-		var changed = observableFieldChanged(fieldType, builder.load(beforeName, beforeType),
-			builder.load(afterName, afterType), builder, localTypes),
-			changedName = '$' + 'observable-write-changed:$serial',
+		localTypes.set(receiverLocal, receiver.type);
+		localTypes.set(beforeLocal, beforeType);
+		localTypes.set(afterLocal, afterType);
+		builder.store(receiverLocal, receiver);
+		builder.store(beforeLocal, before);
+		builder.store(afterLocal, after);
+		var changed = observableFieldChanged(fieldType, builder.load(beforeLocal, beforeType),
+			builder.load(afterLocal, afterType), builder, localTypes),
+			changedLocal = new TypedLocal('$' + 'observable-write-changed:$serial'),
 			doneBlock = builder.createBlock();
-		localTypes.set(changedName, Bool);
-		builder.store(changedName, changed);
+		localTypes.set(changedLocal, Bool);
+		builder.store(changedLocal, changed);
 		var sourceType:IrType = Obj(StdlibNames.OBSERVABLE_SOURCE),
-			sourceName = '$' + 'observable-write-source:$serial';
-		localTypes.set(sourceName, sourceType);
-		builder.store(sourceName,
-			builder.fieldGet(builder.load(receiverName, receiver.type), ObservableStateField, sourceType));
-		var statusName = '$' + 'observable-write-status:$serial';
-		localTypes.set(statusName, I32);
-		builder.store(statusName, builder.call(StdlibNames.OBSERVABLE_WRITE_STATUS, [
-			builder.load(sourceName, sourceType),
+			sourceLocal = new TypedLocal('$' + 'observable-write-source:$serial');
+		localTypes.set(sourceLocal, sourceType);
+		builder.store(sourceLocal,
+			builder.fieldGet(builder.load(receiverLocal, receiver.type), ObservableStateField, sourceType));
+		var statusLocal = new TypedLocal('$' + 'observable-write-status:$serial');
+		localTypes.set(statusLocal, I32);
+		builder.store(statusLocal, builder.call(StdlibNames.OBSERVABLE_WRITE_STATUS, [
+			builder.load(sourceLocal, sourceType),
 			builder.constInt(fieldBit),
-			builder.toDyn(builder.load(receiverName, receiver.type))
+			builder.toDyn(builder.load(receiverLocal, receiver.type))
 		], I32));
 		var blockedBlock = builder.createBlock(),
 			allowedBlock = builder.createBlock(),
 			wrongThreadBlock = builder.createBlock(),
 			trackingBlock = builder.createBlock();
-		builder.branch(builder.equal(builder.load(statusName, I32), builder.constInt(0)), allowedBlock, blockedBlock);
+		builder.branch(builder.equal(builder.load(statusLocal, I32), builder.constInt(0)), allowedBlock, blockedBlock);
 		builder.select(blockedBlock);
-		builder.branch(builder.equal(builder.load(statusName, I32), builder.constInt(2)), wrongThreadBlock,
+		builder.branch(builder.equal(builder.load(statusLocal, I32), builder.constInt(2)), wrongThreadBlock,
 			trackingBlock);
 		builder.select(wrongThreadBlock);
 		var sourceLabel = switch receiver.type {
@@ -5338,17 +5358,17 @@ class IrGenerator {
 		builder.throwValue(builder.toDyn(builder.constString("Cannot write Observable field " + field
 			+ " inside a reactive tracking scope")));
 		builder.select(allowedBlock);
-		builder.fieldSet(builder.load(receiverName, receiver.type), field, builder.load(afterName, afterType));
+		builder.fieldSet(builder.load(receiverLocal, receiver.type), field, builder.load(afterLocal, afterType));
 		var invalidateBlock = builder.createBlock();
-		builder.branch(builder.load(changedName, Bool), invalidateBlock, doneBlock);
+		builder.branch(builder.load(changedLocal, Bool), invalidateBlock, doneBlock);
 		builder.select(invalidateBlock);
 		builder.call(StdlibNames.INVALIDATE_OBSERVABLE, [
-			builder.load(sourceName, sourceType),
+			builder.load(sourceLocal, sourceType),
 			builder.constInt(fieldBit)
 		], Void);
 		builder.jump(doneBlock);
 		builder.select(doneBlock);
-		return builder.load(beforeName, beforeType);
+		return builder.load(beforeLocal, beforeType);
 	}
 
 	/**
@@ -5357,7 +5377,7 @@ class IrGenerator {
 	 * false when an operand diverged before the branch, so nothing after it is reachable.
 	 */
 	function lowerBranch(condition:TypedExpression, whenTrue:IrBlockId, whenFalse:IrBlockId, builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):Bool {
+			localTypes:IrLocalTypes):Bool {
 		switch condition.expression {
 			case TNot(value):
 				return lowerBranch(value, whenFalse, whenTrue, builder, localTypes);
@@ -5383,9 +5403,9 @@ class IrGenerator {
 	}
 
 	function lowerLogical(left:TypedExpression, right:TypedExpression, and:Bool, builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):IrValue {
-		var resultName = builder.internalName('logical');
-		localTypes.set(resultName, Bool);
+			localTypes:IrLocalTypes):IrValue {
+		var resultLocal = builder.internalLocal('logical');
+		localTypes.set(resultLocal, Bool);
 		var operands:Array<TypedExpression> = [],
 			pending:Array<TypedExpression> = [right, left];
 		while (pending.length > 0) {
@@ -5412,7 +5432,7 @@ class IrGenerator {
 			if (!valueActive)
 				break;
 			if (index == operands.length - 1)
-				builder.store(resultName, value);
+				builder.store(resultLocal, value);
 			else {
 				var nextBlock = builder.createBlock();
 				if (and)
@@ -5425,13 +5445,13 @@ class IrGenerator {
 		if (valueActive)
 			builder.jumpFrom(valueExit, joinBlock);
 		builder.select(shortBlock);
-		builder.store(resultName, builder.constBool(and ? false : true));
+		builder.store(resultLocal, builder.constBool(and ? false : true));
 		var shortActive = !builder.isTerminated(),
 			shortExit = builder.currentBlock();
 		if (shortActive)
 			builder.jumpFrom(shortExit, joinBlock);
 		builder.select(joinBlock);
-		return builder.load(resultName, Bool);
+		return builder.load(resultLocal, Bool);
 	}
 
 	function arrayAllocatorName(element:CompilerType):String
@@ -5458,7 +5478,7 @@ class IrGenerator {
 	 * around it lowered on in a block nothing reaches, with a value of its type standing for the one it never gives.
 	 */
 	function lowerJumpExpression(jump:TypedStatement, expression:TypedExpression, builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):IrValue {
+			localTypes:IrLocalTypes):IrValue {
 		lowerStatements([jump], builder, localTypes, expression.span.end);
 		builder.select(builder.createBlock());
 		return unreachableValue(lowerType(expression.type), builder);
@@ -5468,8 +5488,8 @@ class IrGenerator {
 	 * The loop a comprehension whose body can `break` or `continue` is to them: a round's end is a block of its own,
 	 * `continueBlock`, which `endComprehensionLoop` closes; the comprehension goes on with its step from there.
 	 */
-	function comprehensionLoop(breakFlag:String, afterBlock:IrBlockId, builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):IrLoopContext {
+	function comprehensionLoop(breakFlag:TypedLocal, afterBlock:IrBlockId, builder:IrLocalsBuilder,
+			localTypes:IrLocalTypes):IrLoopContext {
 		localTypes.set(breakFlag, Bool);
 		builder.store(breakFlag, builder.constBool(false));
 		return {
@@ -5574,11 +5594,11 @@ class IrGenerator {
 
 	/** Dynamic reactive values use ordinary dynamic equality, with a reflexive Float NaN case. */
 	function lowerDynamicChangeEquality(left:IrValue, right:IrValue, builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):IrValue {
+			localTypes:IrLocalTypes):IrValue {
 		var id = scratch.arrayValuePlaceSerial++,
-			leftName = '$' + 'change-left:$id',
-			rightName = '$' + 'change-right:$id',
-			resultName = '$' + 'change-result:$id',
+			leftLocal = new TypedLocal('$' + 'change-left:$id'),
+			rightLocal = new TypedLocal('$' + 'change-right:$id'),
+			resultLocal = new TypedLocal('$' + 'change-result:$id'),
 			equalBlock = builder.createBlock(),
 			leftTypeBlock = builder.createBlock(),
 			rightTypeBlock = builder.createBlock(),
@@ -5586,54 +5606,54 @@ class IrGenerator {
 			rightNanBlock = builder.createBlock(),
 			unequalBlock = builder.createBlock(),
 			done = builder.createBlock();
-		localTypes.set(leftName, left.type);
-		localTypes.set(rightName, right.type);
-		localTypes.set(resultName, Bool);
-		builder.store(leftName, left);
-		builder.store(rightName, right);
-		function eq(a:String, b:String):IrValue
+		localTypes.set(leftLocal, left.type);
+		localTypes.set(rightLocal, right.type);
+		localTypes.set(resultLocal, Bool);
+		builder.store(leftLocal, left);
+		builder.store(rightLocal, right);
+		function eq(a:TypedLocal, b:TypedLocal):IrValue
 			return builder.call("__dynamic_equal", [builder.load(a, left.type), builder.load(b, right.type)], Bool);
-		builder.branch(eq(leftName, rightName), equalBlock, leftTypeBlock);
+		builder.branch(eq(leftLocal, rightLocal), equalBlock, leftTypeBlock);
 		builder.select(leftTypeBlock);
-		builder.branch(builder.call("__std_is_of_type", [builder.load(leftName, left.type), builder.typeValue(F64)],
+		builder.branch(builder.call("__std_is_of_type", [builder.load(leftLocal, left.type), builder.typeValue(F64)],
 			Bool), rightTypeBlock, unequalBlock);
 		builder.select(rightTypeBlock);
-		builder.branch(builder.call("__std_is_of_type", [builder.load(rightName, right.type), builder.typeValue(F64)],
+		builder.branch(builder.call("__std_is_of_type", [builder.load(rightLocal, right.type), builder.typeValue(F64)],
 			Bool), leftNanBlock, unequalBlock);
 		builder.select(leftNanBlock);
-		var leftFloat = builder.safeCast(builder.load(leftName, left.type), F64);
+		var leftFloat = builder.safeCast(builder.load(leftLocal, left.type), F64);
 		builder.branch(builder.equal(leftFloat, leftFloat), unequalBlock, rightNanBlock);
 		builder.select(rightNanBlock);
-		var rightFloat = builder.safeCast(builder.load(rightName, right.type), F64);
+		var rightFloat = builder.safeCast(builder.load(rightLocal, right.type), F64);
 		builder.branch(builder.equal(rightFloat, rightFloat), unequalBlock, equalBlock);
 		builder.select(equalBlock);
-		builder.store(resultName, builder.constBool(true));
+		builder.store(resultLocal, builder.constBool(true));
 		builder.jump(done);
 		builder.select(unequalBlock);
-		builder.store(resultName, builder.constBool(false));
+		builder.store(resultLocal, builder.constBool(false));
 		builder.jump(done);
 		builder.select(done);
-		return builder.load(resultName, Bool);
+		return builder.load(resultLocal, Bool);
 	}
 
 	/** Map Float equivalence includes NaNs while preserving null and signed-zero behavior. */
 	function lowerFloatMapKeyEquality(left:IrValue, right:IrValue, builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):IrValue {
+			localTypes:IrLocalTypes):IrValue {
 		var id = scratch.arrayValuePlaceSerial++,
-			resultName = '$' + 'float-map-key-equality:$id',
-			leftName = '$' + 'float-map-key-left:$id',
-			rightName = '$' + 'float-map-key-right:$id',
+			resultLocal = new TypedLocal('$' + 'float-map-key-equality:$id'),
+			leftLocal = new TypedLocal('$' + 'float-map-key-left:$id'),
+			rightLocal = new TypedLocal('$' + 'float-map-key-right:$id'),
 			equalBlock = builder.createBlock(),
 			checkLeft = builder.createBlock(),
 			checkRight = builder.createBlock(),
 			unequalBlock = builder.createBlock(),
 			done = builder.createBlock();
-		localTypes.set(resultName, Bool);
-		localTypes.set(leftName, left.type);
-		localTypes.set(rightName, right.type);
-		builder.store(leftName, left);
-		builder.store(rightName, right);
-		function equal(a:String, b:String):IrValue {
+		localTypes.set(resultLocal, Bool);
+		localTypes.set(leftLocal, left.type);
+		localTypes.set(rightLocal, right.type);
+		builder.store(leftLocal, left);
+		builder.store(rightLocal, right);
+		function equal(a:TypedLocal, b:TypedLocal):IrValue {
 			var first = builder.load(a, left.type),
 				second = builder.load(b, right.type);
 			return switch first.type {
@@ -5641,53 +5661,54 @@ class IrGenerator {
 				default: builder.equal(first, second);
 			};
 		}
-		builder.branch(equal(leftName, rightName), equalBlock, checkLeft);
+		builder.branch(equal(leftLocal, rightLocal), equalBlock, checkLeft);
 		builder.select(checkLeft);
-		builder.branch(equal(leftName, leftName), unequalBlock, checkRight);
+		builder.branch(equal(leftLocal, leftLocal), unequalBlock, checkRight);
 		builder.select(checkRight);
-		builder.branch(equal(rightName, rightName), unequalBlock, equalBlock);
+		builder.branch(equal(rightLocal, rightLocal), unequalBlock, equalBlock);
 		builder.select(equalBlock);
-		builder.store(resultName, builder.constBool(true));
+		builder.store(resultLocal, builder.constBool(true));
 		builder.jump(done);
 		builder.select(unequalBlock);
-		builder.store(resultName, builder.constBool(false));
+		builder.store(resultLocal, builder.constBool(false));
 		builder.jump(done);
 		builder.select(done);
-		return builder.load(resultName, Bool);
+		return builder.load(resultLocal, Bool);
 	}
 
 	/** Typed nullable scalar equality compares payloads, preserving IEEE float equality and null semantics. */
 	function lowerNullableScalarEquality(left:IrValue, right:IrValue, builder:IrLocalsBuilder,
-			localTypes:Map<String, IrType>):IrValue {
+			localTypes:IrLocalTypes):IrValue {
 		var inner = switch left.type {
 			case Nullable(value): value;
 			default: throw new InternalError("Expected nullable scalar");
-		}, id = scratch.arrayValuePlaceSerial++, resultName = '$' + 'nullable-equality:$id',
-			leftName = '$' + 'nullable-equality-left:$id', rightName = '$'
-			+ 'nullable-equality-right:$id', absent = builder.createBlock(), present = builder.createBlock(),
+		}, id = scratch.arrayValuePlaceSerial++, resultLocal = new TypedLocal('$' + 'nullable-equality:$id'),
+			leftLocal = new TypedLocal('$' + 'nullable-equality-left:$id'), rightLocal = new TypedLocal('$'
+			+ 'nullable-equality-right:$id'), absent = builder.createBlock(), present = builder.createBlock(),
 			compare = builder.createBlock(), missing = builder.createBlock(), done = builder.createBlock();
-		localTypes.set(resultName, Bool);
-		localTypes.set(leftName, left.type);
-		localTypes.set(rightName, right.type);
-		builder.store(leftName, left);
-		builder.store(rightName, right);
-		builder.branch(builder.equal(builder.load(leftName, left.type), builder.constNull(left.type)), absent, present);
+		localTypes.set(resultLocal, Bool);
+		localTypes.set(leftLocal, left.type);
+		localTypes.set(rightLocal, right.type);
+		builder.store(leftLocal, left);
+		builder.store(rightLocal, right);
+		builder.branch(builder.equal(builder.load(leftLocal, left.type), builder.constNull(left.type)), absent,
+			present);
 		builder.select(absent);
-		builder.store(resultName, builder.equal(builder.load(rightName, right.type), builder.constNull(right.type)));
+		builder.store(resultLocal, builder.equal(builder.load(rightLocal, right.type), builder.constNull(right.type)));
 		builder.jump(done);
 		builder.select(present);
-		builder.branch(builder.equal(builder.load(rightName, right.type), builder.constNull(right.type)), missing,
+		builder.branch(builder.equal(builder.load(rightLocal, right.type), builder.constNull(right.type)), missing,
 			compare);
 		builder.select(missing);
-		builder.store(resultName, builder.constBool(false));
+		builder.store(resultLocal, builder.constBool(false));
 		builder.jump(done);
 		builder.select(compare);
-		builder.store(resultName,
-			builder.equal(builder.safeCast(builder.load(leftName, left.type), inner),
-			builder.safeCast(builder.load(rightName, right.type), inner)));
+		builder.store(resultLocal,
+			builder.equal(builder.safeCast(builder.load(leftLocal, left.type), inner),
+			builder.safeCast(builder.load(rightLocal, right.type), inner)));
 		builder.jump(done);
 		builder.select(done);
-		return builder.load(resultName, Bool);
+		return builder.load(resultLocal, Bool);
 	}
 
 	function usesArraySearchEquality(element:CompilerType):Bool {
@@ -5696,39 +5717,39 @@ class IrGenerator {
 	}
 
 	/** Use the element's equality when its storage does not support a direct comparison. */
-	function lowerValueArrayIndexOf(builder:IrLocalsBuilder, localTypes:Map<String, IrType>, element:CompilerType,
+	function lowerValueArrayIndexOf(builder:IrLocalsBuilder, localTypes:IrLocalTypes, element:CompilerType,
 			arguments:Array<IrValue>):IrValue {
 		var array = arguments[0],
 			needle = arguments[1],
 			id = scratch.arrayValuePlaceSerial++,
-			arrayName = '$' + 'value-index-array:$id',
-			needleName = '$' + 'value-index-needle:$id',
-			indexName = '$' + 'value-index-position:$id',
-			resultName = '$' + 'value-index-result:$id',
+			arrayLocal = new TypedLocal('$' + 'value-index-array:$id'),
+			needleLocal = new TypedLocal('$' + 'value-index-needle:$id'),
+			indexLocal = new TypedLocal('$' + 'value-index-position:$id'),
+			resultLocal = new TypedLocal('$' + 'value-index-result:$id'),
 			check = builder.createOpenBlock(),
 			body = builder.createBlock(),
 			found = builder.createBlock(),
 			next = builder.createBlock(),
 			done = builder.createBlock(),
 			valueType = lowerType(element);
-		localTypes.set(arrayName, array.type);
-		localTypes.set(needleName, needle.type);
-		localTypes.set(indexName, I32);
-		localTypes.set(resultName, I32);
-		builder.store(arrayName, array);
-		builder.store(needleName, needle);
-		builder.store(indexName, builder.constInt(0));
-		builder.store(resultName, builder.constInt(-1));
+		localTypes.set(arrayLocal, array.type);
+		localTypes.set(needleLocal, needle.type);
+		localTypes.set(indexLocal, I32);
+		localTypes.set(resultLocal, I32);
+		builder.store(arrayLocal, array);
+		builder.store(needleLocal, needle);
+		builder.store(indexLocal, builder.constInt(0));
+		builder.store(resultLocal, builder.constInt(-1));
 		builder.jump(check);
 		builder.select(check);
-		builder.branch(builder.less(builder.load(indexName, I32),
-			builder.arraySize(builder.load(arrayName, array.type))), body, done);
+		builder.branch(builder.less(builder.load(indexLocal, I32),
+			builder.arraySize(builder.load(arrayLocal, array.type))), body, done);
 		builder.select(body);
-		var source = builder.load(arrayName, array.type),
-			index = builder.load(indexName, I32),
+		var source = builder.load(arrayLocal, array.type),
+			index = builder.load(indexLocal, I32),
 			value = valueType.match(Dyn) ? builder.call("__array_get_any", [source, index],
 				Dyn) : elementGet(builder, source, index, valueType),
-			needleValue = builder.load(needleName, needle.type),
+			needleValue = builder.load(needleLocal, needle.type),
 			previous = builder.beginGenerated("value-array-index-equality"),
 			equal = switch valueType {
 				case Nullable(_) if (isNullableScalar(valueType)): lowerNullableScalarEquality(value, needleValue,
@@ -5741,59 +5762,62 @@ class IrGenerator {
 		builder.restoreSource(previous);
 		builder.branch(equal, found, next);
 		builder.select(found);
-		builder.store(resultName, builder.load(indexName, I32));
+		builder.store(resultLocal, builder.load(indexLocal, I32));
 		builder.jump(done);
 		builder.select(next);
-		builder.store(indexName, builder.add(builder.load(indexName, I32), builder.constInt(1)));
+		builder.store(indexLocal, builder.add(builder.load(indexLocal, I32), builder.constInt(1)));
 		builder.jump(check);
 		builder.select(done);
-		return builder.load(resultName, I32);
+		return builder.load(resultLocal, I32);
 	}
 
-	function lowerValueArrayRemove(builder:IrLocalsBuilder, localTypes:Map<String, IrType>, element:CompilerType,
+	function lowerValueArrayRemove(builder:IrLocalsBuilder, localTypes:IrLocalTypes, element:CompilerType,
 			arguments:Array<IrValue>):IrValue {
 		var array = arguments[0],
 			id = scratch.arrayValuePlaceSerial++,
-			arrayName = '$' + 'value-remove-array:$id',
-			foundName = '$' + 'value-remove-position:$id',
-			resultName = '$' + 'value-remove-result:$id',
+			arrayLocal = new TypedLocal('$' + 'value-remove-array:$id'),
+			foundLocal = new TypedLocal('$' + 'value-remove-position:$id'),
+			resultLocal = new TypedLocal('$' + 'value-remove-result:$id'),
 			found = builder.createBlock(),
 			inBounds = builder.createBlock(),
 			missing = builder.createBlock(),
 			done = builder.createBlock();
-		localTypes.set(arrayName, array.type);
-		localTypes.set(foundName, I32);
-		localTypes.set(resultName, Bool);
-		builder.store(arrayName, array);
-		builder.store(foundName, lowerValueArrayIndexOf(builder, localTypes, element, arguments));
-		builder.branch(builder.less(builder.constInt(-1), builder.load(foundName, I32)), found, missing);
+		localTypes.set(arrayLocal, array.type);
+		localTypes.set(foundLocal, I32);
+		localTypes.set(resultLocal, Bool);
+		builder.store(arrayLocal, array);
+		builder.store(foundLocal, lowerValueArrayIndexOf(builder, localTypes, element, arguments));
+		builder.branch(builder.less(builder.constInt(-1), builder.load(foundLocal, I32)), found, missing);
 		builder.select(found);
 		// User equality can change the array. Never pass a stale index to a lane
 		// operation after the matching comparison returns.
-		builder.branch(builder.less(builder.load(foundName, I32),
-			builder.arraySize(builder.load(arrayName, array.type))), inBounds, missing);
+		builder.branch(builder.less(builder.load(foundLocal, I32),
+			builder.arraySize(builder.load(arrayLocal, array.type))), inBounds, missing);
 		builder.select(inBounds);
 		var valueType = lowerType(element);
 		if (valueType.match(Dyn) || isNullableScalar(valueType)) {
 			// Keep the storage representation and uninitialized value-array slots intact.
-			builder.call("__array_remove_at_any", [builder.load(arrayName, array.type), builder.load(foundName, I32)],
+			builder.call("__array_remove_at_any", [builder.load(arrayLocal, array.type), builder.load(foundLocal, I32)],
 				Void);
 		} else if (isEnumType(element))
 			lowerArrayNativeCall(builder, element, "splice", [
-				builder.load(arrayName, array.type),
-				builder.load(foundName, I32),
+				builder.load(arrayLocal, array.type),
+				builder.load(foundLocal, I32),
 				builder.constInt(1)
 			], lowerType(TArray(element)));
 		else
-			builder.call("__value_array_remove_at", [builder.load(arrayName, array.type), builder.load(foundName, I32)],
+			builder.call("__value_array_remove_at", [
+				builder.load(arrayLocal, array.type),
+				builder.load(foundLocal, I32)
+			],
 				Void);
-		builder.store(resultName, builder.constBool(true));
+		builder.store(resultLocal, builder.constBool(true));
 		builder.jump(done);
 		builder.select(missing);
-		builder.store(resultName, builder.constBool(false));
+		builder.store(resultLocal, builder.constBool(false));
 		builder.jump(done);
 		builder.select(done);
-		return builder.load(resultName, Bool);
+		return builder.load(resultLocal, Bool);
 	}
 
 	function lowerArrayNativeCall(builder:IrLocalsBuilder, element:CompilerType, operation:String,
@@ -5849,10 +5873,10 @@ private typedef MapWalk = {
  * The locals of a walk over a map: the map, the walk record, the end of the entries the walk visits, the next position
  * to look at, and the current entry.
  */
-private typedef MapWalkNames = {
-	final map:String;
-	final record:String;
-	final end:String;
-	final position:String;
-	final entry:String;
+private typedef MapWalkLocals = {
+	final map:TypedLocal;
+	final record:TypedLocal;
+	final end:TypedLocal;
+	final position:TypedLocal;
+	final entry:TypedLocal;
 }

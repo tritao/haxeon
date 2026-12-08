@@ -8,6 +8,7 @@ import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrValueId;
+import compiler.types.TypedAst.TypedLocal;
 
 /** The two variables that replace an iterator variable: the array it walks and the position in it. */
 typedef IrIteratorSlots = {
@@ -168,8 +169,8 @@ class IrIteratorReplacement {
 		for (variable in replaced) {
 			var name = variables.variableName(variable), element = candidates.get(variable);
 			slots.set(variable, {
-				array: variables.variable(name + "$iterator-array", Array(element)),
-				position: variables.variable(name + "$iterator-position", I32)
+				array: variables.variable(new TypedLocal(name + "$iterator-array"), Array(element)),
+				position: variables.variable(new TypedLocal(name + "$iterator-position"), I32)
 			});
 		}
 		var storesAt:Map<Int, Array<IrIteratorStore>> = [];

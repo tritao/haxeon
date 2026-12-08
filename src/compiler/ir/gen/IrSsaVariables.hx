@@ -8,6 +8,7 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrValueId;
+import compiler.types.TypedAst.TypedLocal;
 
 /** A phi made while a function is built; placed at the start of its block when the function is finished. */
 class IrPendingPhi {
@@ -52,23 +53,24 @@ class IrSsaVariables {
 	/** Whether a phi already handed out was replaced, so its uses must be rewritten. */
 	var exposedReplaced = false;
 
-	/** The declared type of each local by name, which a phi of it takes; a local not in it has the type it was first used with. */
-	final localTypes:Null<Map<String, IrType>>;
+	/** The declared type of each local, which a phi of it takes; a local not in it has the type it was first used with. */
+	final localTypes:Null<IrLocalTypes>;
 
-	public function new(scratch:IrSsaScratch, ?localTypes:Map<String, IrType>) {
+	public function new(scratch:IrSsaScratch, ?localTypes:IrLocalTypes) {
 		this.scratch = scratch;
 		this.localTypes = localTypes;
 		scratch.reset();
 	}
 
-	/** The variable called `name`, numbered the first time it is seen. */
-	public function variable(name:String, type:IrType):Int {
-		var slots = scratch.slots, known = slots.get(name);
+	/** The variable of `local`, numbered the first time it is seen. */
+	public function variable(local:TypedLocal, type:IrType):Int {
+		var slots = scratch.slots, known = slots.get(local);
 		if (known != null)
 			return known;
 		var id = variableCount++;
-		slots.set(name, id);
-		scratch.variableNames.push(name);
+		slots.set(local, id);
+		scratch.variableLocals.push(local);
+		scratch.variableNames.push(local.text);
 		scratch.variableTypes.push(type);
 		scratch.undefinedValues.push(null);
 		return id;
@@ -300,7 +302,8 @@ class IrSsaVariables {
 	}
 
 	function newPhi(block:Int, variable:Int):IrPendingPhi {
-		var name = scratch.variableNames[variable], declared = localTypes == null ? null : localTypes.get(name);
+		var name = scratch.variableNames[variable],
+			declared = localTypes == null ? null : localTypes.get(scratch.variableLocals[variable]);
 		var phi = new IrPendingPhi(block, variable, new IrValue(nextValue++, name,
 			declared == null ? scratch.variableTypes[variable] : declared));
 		phis.push(phi);
@@ -583,7 +586,8 @@ class IrSsaVariables {
 
 /** The tables of `IrSsaVariables`, kept from one function to the next so building a function allocates little else. */
 class IrSsaScratch {
-	public final slots:Map<String, Int> = [];
+	public final slots = new haxe.ds.ObjectMap<TypedLocal, Int>();
+	public final variableLocals:Array<TypedLocal> = [];
 	public final variableNames:Array<String> = [];
 	public final variableTypes:Array<IrType> = [];
 	public final undefinedValues:Array<Null<IrValue>> = [];
@@ -636,6 +640,7 @@ class IrSsaScratch {
 	public function reset():Void {
 		slots.clear();
 		definitions.clear();
+		variableLocals.truncate(0);
 		variableNames.truncate(0);
 		variableTypes.truncate(0);
 		undefinedValues.truncate(0);
@@ -725,3 +730,6 @@ class IrBlockVariableTable {
 				set(oldBlocks[index], oldVariables[index], oldValues[index]);
 	}
 }
+
+/** The declared IR type of each local of a function being generated, by the local. */
+typedef IrLocalTypes = haxe.ds.ObjectMap<TypedLocal, IrType>;
