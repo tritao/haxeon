@@ -369,7 +369,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	 */
 	function namedHelper(name:String, make:() -> IrFunction):IrFunction {
 		var session = stageMemos;
-		return session == null ? make() : session.namedHelpers.take(name, make, null, builder);
+		return session == null ? make() : session.namedHelpers.take(name, make, builder);
 	}
 
 	override public function fact(kind:Int, key:String):Int

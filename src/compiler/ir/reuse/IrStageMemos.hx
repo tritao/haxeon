@@ -295,6 +295,7 @@ class IrStageMemos {
 		return [
 			compiler.abi.PositionalName.PRINTS,
 			compiler.ir.passes.objects.IrClassTypeTests.PLANS,
+			compiler.ir.analysis.IrEntryPrune.STUBS,
 			compiler.ir.passes.objects.IrInterfaceDispatch.PLANS,
 			compiler.ir.passes.enums.IrInlineEnumLowering.IrInlineEnumLoweringPass.WORD_NATIVES,
 			compiler.ir.analysis.IrEnumEscapeReach.STORES,

@@ -70,6 +70,15 @@ class IrEntryPrune {
 	@:processWide("a step's declaration, only ever read")
 	public static final DISPATCH_WALK = new IrWalkKey<IrWalkResult>("dispatch-walk");
 
+	/**
+	 * The stubs of declarations nothing can call (`declarationStub`), each under its declaration's function key: a stub is made of the
+	 * declaration's signature, so last build's stands while that is the same.
+	 */
+	@:processWide("a step's declaration, only ever read")
+	public static final STUBS = new compiler.ir.reuse.IrStageMemos.IrKeptKey<IrFunction>("ir-declaration-stubs",
+		(left, right) -> left == right, (stub, table, output) -> output.int(table.numberOf(stub)),
+		(table, input) -> table.loadedAt(input.int()));
+
 	/** The walk the prune removes by. */
 	@:processWide("a step's declaration, only ever read")
 	public static final PRUNE_WALK = new IrWalkKey<IrWalkResult>("entry-prune-walk");
@@ -350,8 +359,9 @@ class IrEntryPrune {
 	}
 
 	/**
-	 * The function with the same name and signature and a body that throws: the declaration of a method nothing can call. A stub
-	 * is made of its declaration's signature alone, so in a session last build's stands while the signature is the same.
+	 * The function with the same name and signature and a body that throws: the declaration of a method nothing can call. In a
+	 * session it is last build's (`STUBS`) while the signature is the same; with `--check-reuse` a kept stub is made again and
+	 * compared.
 	 */
 	static function declarationStub(fn:IrFunction, stageMemos:Null<compiler.ir.reuse.IrStageMemos>):IrFunction {
 		function make():IrFunction {
@@ -361,8 +371,20 @@ class IrEntryPrune {
 			builder.unreachable();
 			return builder.finish(fn.name, fn.result, fn.kind);
 		}
-		return stageMemos == null ? make() : stageMemos.namedHelpers.take(fn.name, make,
-			kept -> sameDeclaration(kept, fn));
+		if (stageMemos == null)
+			return make();
+		var stubs = STUBS.of(stageMemos),
+			key = compiler.ir.model.IrSymbol.of(fn.name).functionKey(),
+			kept = stubs.kept(key);
+		if (kept != null && sameDeclaration(kept, fn)) {
+			if (stageMemos.checks && !compiler.ir.codec.IrFunctionStateEquality.same(kept, make()))
+				throw new compiler.core
+					.InternalError('--check-reuse: the stub of ${fn.name} kept from the last build differs from making it now');
+		} else {
+			kept = make();
+			kept.freeze();
+		}
+		return stubs.put(stageMemos.database, key, kept);
 	}
 
 	static function sameDeclaration(stub:IrFunction, fn:IrFunction):Bool {

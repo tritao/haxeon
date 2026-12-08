@@ -28,13 +28,12 @@ class IrNamedHelpers {
 	}
 
 	/**
-	 * The helper `name`, which `make` makes: last build's when there is one and, for a helper also made of what its name does not
-	 * say (a declaration's signature), `holds` accepts it; else made now, its body frozen, as the next build is handed it.
+	 * The helper `name`, which `make` makes: last build's when there is one, else made now, its body frozen, as the next build is
+	 * handed it.
 	 */
-	public function take(name:String, make:() -> IrFunction, ?holds:IrFunction->Bool,
-			?builder:IrBodyBuilder):IrFunction {
+	public function take(name:String, make:() -> IrFunction, ?builder:IrBodyBuilder):IrFunction {
 		var key = IrSymbol.of(name).functionKey(), kept = kind.kept(key);
-		if (kept != null && (holds == null || holds(kept))) {
+		if (kept != null) {
 			if (database.checkReuse && !compiler.ir.codec.IrFunctionStateEquality.same(kept, make()))
 				throw new InternalError('--check-reuse: the helper $name taken from the last build differs from making it now');
 		} else {
