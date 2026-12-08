@@ -25,12 +25,6 @@ class IrStageMemos {
 	/** `--check-reuse` in the build under way: what a memo reuses is computed again and compared. */
 	public var checks(default, null) = false;
 
-	/**
-	 * Past the encode point: the stages read and edit bodies, so what they make is frozen, as the stages after them edit copies, and
-	 * never compared with last build's (`IrFunctionStages`).
-	 */
-	public var bodies = false;
-
 	/** The build the stages run for, counted by `startBuild`. */
 	public var build(default, null) = 0;
 
@@ -116,9 +110,9 @@ class IrStageMemos {
 		stageFacts = database.register(new IrStageFacts(table));
 		verifyAnswers = new compiler.ir.verify.IrVerifyStage.IrVerifyAnswers(stageFacts);
 		// A stage's kind is registered when the stage first runs; a store loaded before that registers the kinds it holds.
-		for (bodies in [false, true])
-			for (shared in [false, true])
-				database.makesKinds(IrStageQueries.family(bodies, shared), name -> queriesOf(name, bodies, shared));
+		database.makesKinds(IrStageQueries.family(false, false), name -> queriesOf(name, false, false));
+		for (settles in [false, true])
+			database.makesKinds(IrStageQueries.family(settles, true), name -> queriesOf(name, settles, true));
 		database.makesKinds(HELPERS, _ -> helperKind());
 		database.makesKinds(compiler.ir.passes.inlining.IrInliner.IrInlineQueries.FAMILY, _ -> inliner());
 	}
@@ -131,7 +125,6 @@ class IrStageMemos {
 	public function startBuild(functions:Array<IrFunction>, checks:Bool):Void {
 		build++;
 		rewrites = 0;
-		bodies = false;
 		columnsTaken = false;
 		releaseRunBuffers();
 		this.checks = checks;
@@ -145,25 +138,25 @@ class IrStageMemos {
 	}
 
 	/**
-	 * The queries of the stage `name`: before the encode point a function made again the same is the one kept (`same`), past it
-	 * every function a stage makes is new (`bodies`), as the stages there edit bodies.
+	 * The queries of the stage `name`: a memo holds while the stage is given the function it was made from, and what the stage makes
+	 * is new, as it was made from another function.
 	 */
-	public function stage(name:String, bodies:Bool):IrStageQueries
-		return queriesOf(name, bodies, false);
+	public function stage(name:String):IrStageQueries
+		return queriesOf(name, false, false);
 
 	/**
-	 * The queries of `name`, a kind the stages share for the few functions each derives or adds (`IrStageQueries.sharedKey`), as
-	 * `stage`'s otherwise.
+	 * The queries of `name`, a kind the stages share for the few functions each derives or adds (`IrStageQueries.sharedKey`); with
+	 * `settles`, a function made again the same is the one kept (`IrStageQueries.settles`).
 	 */
-	public function sharedStage(name:String, bodies:Bool):IrStageQueries
-		return queriesOf(name, bodies, true);
+	public function sharedStage(name:String, settles:Bool):IrStageQueries
+		return queriesOf(name, settles, true);
 
-	function queriesOf(name:String, bodies:Bool, shared:Bool):IrStageQueries {
+	function queriesOf(name:String, settles:Bool, shared:Bool):IrStageQueries {
 		var known = queries.get(name);
 		if (known == null) {
-			known = new IrStageQueries(database, name, bodies, shared, table);
+			known = new IrStageQueries(database, name, settles, shared, table);
 			queries.set(name, known);
-		} else if (known.bodies != bodies || known.shared != shared)
+		} else if (known.settles != settles || known.shared != shared)
 			throw new compiler.core.InternalError("the IR stage kind " + name + " is asked for as another kind");
 		return known;
 	}
@@ -179,22 +172,21 @@ class IrStageMemos {
 	static inline final SETTLED = "ir-settled";
 
 	/**
-	 * After `name`, a stage before the encode point that keeps no memo of its own: each function in `functions` made since
-	 * `since` (`IrFunction.versionsGiven`) becomes what the stage made of its name last build when that is the same, so the stages
-	 * after it find the object they made their memos from. `functions` is changed in place.
+	 * After `name`, a stage that keeps no memo of its own: each function in `functions` made since `since`
+	 * (`IrFunction.versionsGiven`), such as the entry point every build makes, becomes what the stage made of its name last build
+	 * when that is the same, so the stages after it find the object they made their memos from, after a restart too. What is kept
+	 * is frozen, as the stages after edit copies. `functions` is changed in place.
 	 */
-	public function settle(name:String, functions:Array<IrFunction>, since:Int):Void {
+	public function settle(name:String, functions:Array<IrFunction>, since:Int,
+			builder:Null<compiler.ir.model.IrBodyBuilder>):Void {
 		// A stage that made no function has nothing to settle.
 		if (IrFunction.versionsGiven() == since)
 			return;
-		var settled = sharedStage(SETTLED, false), kind = settled.functions;
+		var settled = sharedStage(SETTLED, true);
 		for (index in 0...functions.length) {
 			var fn = functions[index];
-			if (fn.version > since) {
-				var kept = kind.put(database, settled.sharedKey(name, fn.symbol.functionKey()), fn);
-				if (kept != fn)
-					functions[index] = kept;
-			}
+			if (fn.version > since)
+				functions[index] = settled.settle(database, name, fn, builder);
 		}
 	}
 
@@ -399,14 +391,18 @@ class IrStageQueries {
 	/** By key, the part it is of (`partKey`, `sharedKey`), when the kind keys its functions by part. */
 	final partsByKey:Array<String> = [];
 
-	/** Whether the kind is past the encode point (`IrStageMemos.stage`), and one the stages share (`IrStageMemos.sharedStage`). */
-	public final bodies:Bool;
+	/**
+	 * Whether a function put into the kind again the same is the one kept (`settle`): a kind of what the stages make afresh every
+	 * build, where a stage's own kind keeps what it made by the function it was made from. And whether the stages share the kind
+	 * (`IrStageMemos.sharedStage`).
+	 */
+	public final settles:Bool;
 
 	public final shared:Bool;
 
-	/** The family of the stage kinds past the encode point or not, and shared or not (`QueryKindBase.family`). */
-	public static function family(bodies:Bool, shared:Bool):String
-		return "ir-stage" + (bodies ? " bodies" : "") + (shared ? " shared" : "");
+	/** The family of the stage kinds that settle or not, and shared or not (`QueryKindBase.family`). */
+	public static function family(settles:Bool, shared:Bool):String
+		return "ir-stage" + (settles ? " settled" : "") + (shared ? " shared" : "");
 
 	/** What divides a key's part from its function's name, in the name a store gives the key: no function name holds it. */
 	static inline final PART_END = "\n";
@@ -416,9 +412,9 @@ class IrStageQueries {
 	 * and part, a value by its number in `table`, with what the memo was made from (`made`) beside it: a function by its version,
 	 * which the table maps to the function's number (`IrFunctionTable.version`).
 	 */
-	public function new(database:compiler.query.QueryDatabase, name:String, bodies:Bool, shared:Bool,
+	public function new(database:compiler.query.QueryDatabase, name:String, settles:Bool, shared:Bool,
 			table:compiler.ir.codec.IrFunctionTable) {
-		this.bodies = bodies;
+		this.settles = settles;
 		this.shared = shared;
 		// Locals, so that naming a key does not read the queries before they are made.
 		var byKey = functionsByKey, partOf = partsByKey;
@@ -426,12 +422,12 @@ class IrStageQueries {
 			return byKey.length > 0
 				? partOf[key] + PART_END + IrStageMemos.functionName(byKey[key]) : IrStageMemos.functionName(key);
 		functions = database.register(new compiler.query.ComputedQueryKind<IrFunction>(name,
-			bodies ? IrStageMemos.sameObject : compiler.ir.codec.IrFunctionStateEquality.same, null, keyName));
+			settles ? compiler.ir.codec.IrFunctionStateEquality.same : IrStageMemos.sameObject, null, keyName));
 		visits = new IrStageFacts.IrFactVisits<IrFunction>(functions);
 		functions.persistAs(new compiler.query.QueryStore.QueryKeyIdentity(keyName, keyOf),
 			new compiler.query.QueryStore.QueryValueCodec<IrFunction>((fn, slot, output) -> write(table, fn, slot,
 			output),
-			(input, slot) -> read(table, input, slot)), family(bodies, shared));
+			(input, slot) -> read(table, input, slot)), family(settles, shared));
 	}
 
 	/** The key a store's name for one denotes (`QueryKeyIdentity`). */
@@ -507,6 +503,16 @@ class IrStageQueries {
 			compiler.query.QueryKind.QueryRead.extend(keys, named + 1 + (named >> 1));
 		keys[named] = key + 1;
 		return key;
+	}
+
+	/**
+	 * In a kind that settles, `fn`, made by part `name` this build: last build's function of its name there when that is the same,
+	 * else `fn`, frozen.
+	 */
+	public function settle(database:compiler.query.QueryDatabase, name:String, fn:IrFunction,
+			builder:Null<compiler.ir.model.IrBodyBuilder>):IrFunction {
+		fn.freezeBody(builder);
+		return functions.put(database, sharedKey(name, fn.symbol.functionKey()), fn);
 	}
 
 	/** The key of the function whose name's number is `named` in part `name` of a kind the stages share. */

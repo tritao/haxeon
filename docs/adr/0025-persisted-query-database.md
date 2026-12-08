@@ -374,14 +374,20 @@ build writing the store, then a restart of the same sources loading it):
 | IR generation | 2.2 s | 2.25 s | 0.40 s | 0.66 s |
 | IR stages (`ir-assembly`) | 4.46 s | 1.64 s | 1.73 s | 0.58 s |
 | Backend | 2.48 s | 0.46 s | 0.30 s | 0.08 s |
-| Functions made in the stages | about 400,000 | 13 | 178,007 | 20 |
+| Functions made in the stages | about 400,000 | 0 | 178,007 | 0 |
 | Store | 244 MB | +14 MB | 66 MB | +8 MB |
 
-Both outputs are byte-identical to the cold build's. A restart makes no more in the stages than a rebuild of the same sources in
-the session does (`IrStoreRestartMain`), which took two fixes: a stage fact whose value is a function version must say so
-(`IrFactSource.factIsVersion`), or the store writes a number of the old process, which is why the UI app made 360 functions
-again; and a function every build makes again (the entry point, the initializers) is kept as last build's when the inliner makes
-it the same, compared with the memo's last cleaned form when the process has published none.
+Both outputs are byte-identical to the cold build's, and a restart makes nothing in the stages, as a rebuild of the same code in
+the session does not. That took two fixes. A stage fact whose value is a function version says so (`IrFactSource.factIsVersion`),
+or the store writes a number of the old process, which is why the UI app made 360 functions again. And what a stage without a
+memo makes every build (the entry point, the pruned initializer) or a stage's `finish` adds is frozen and kept as last build's
+when the same (`IrStageMemos.settle`, kinds the store keeps): only the inliner did that before, from a map of the process, so
+the stages before it made both again in every build, warm too. The encode point, past which the stages never compared what they
+made, is gone with it: it was the first assembly stage, so no stage ran before it.
+
+Every leak of a process's numbers into a memo shows as functions made again after a restart, so the guard is the restart itself:
+`tests/integration/test-store-restart.sh` builds the compiler's own sources cold with a store and again from it in another
+process, and fails on any function made again in the stages or any byte that differs (`compiler-guards`, beside the edit replay).
 
 What is left is the frontend and the load. Typing is not stored yet, and on the UI app IR generation is slower on a restart than
 cold, as it compares each new function with the decoded one (the open question below). Loading is mostly decoding every stored

@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# A compile restarted from its query store (ADR 0025) builds the compiler's own sources making nothing again in the IR stages, and
+# writes the bytes the cold build wrote. The cold build writes the store; the restart, another process, loads it. A memo whose value
+# or fact holds a number only one process gives (a function key, a version, a counter) does not hold after a restart, and its
+# function is made again: the byte-identical self-compile never restarts, and a small program reaches few of the stages.
+set -euo pipefail
+source "$(dirname "$0")/../../scripts/lib/env.sh"
+haxeon_require_hashlink
+haxeon_export_library_path
+
+mkdir -p "$haxeon_suite_out"
+work=$(mktemp -d "$haxeon_suite_out/store-restart.XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+compiler=${HAXEON_COMPILER_HL:-$("$haxeon_root/scripts/haxeon" dev tool-path compiler.tools.HaxeonCompiler)}
+mode=$("$haxeon_root/scripts/haxeon" dev tool-build-mode)
+roots=(src lib/portable stdlib)
+(cd "$haxeon_root" && find "${roots[@]}" -name '*.hx' | LC_ALL=C sort) > "$work/sources.txt"
+
+build() {
+	local run=$1
+	if ! (cd "$haxeon_root" && "$("$haxeon_root/scripts/hashlink-path.sh")/hl" "$compiler" "--build-mode=$mode" \
+		--entry=tools.CompilerExecutable "${roots[@]/#/--root=}" "--sources-file=$work/sources.txt" \
+		"--query-store=$work/store" --verbosity=diagnostic "--output=$work/$run.hl") > "$work/$run.log" 2>&1; then
+		tail -n 40 "$work/$run.log" >&2
+		echo "FAIL: the $run build of the compiler's own sources with a query store failed" >&2
+		exit 1
+	fi
+}
+
+started=$SECONDS
+build cold
+build restart
+rewrites=$(grep -o 'stage rewrites: [0-9]*' "$work/restart.log" | grep -o '[0-9]*$' || true)
+if [[ $rewrites != 0 ]]; then
+	echo "FAIL: the restarted build made ${rewrites:-an unknown number of} functions again in the IR stages, where it makes none" >&2
+	exit 1
+fi
+if ! cmp -s "$work/cold.hl" "$work/restart.hl"; then
+	echo "FAIL: the restarted build wrote other bytes than the cold build" >&2
+	exit 1
+fi
+echo "PASS: a restart from the query store makes nothing in the IR stages and writes the cold build's bytes ($((SECONDS - started)) s)"

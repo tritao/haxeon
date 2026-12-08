@@ -73,7 +73,7 @@ import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 class IrPipeline {
 	/** From the generated functions to the finished program (`IrProgramAssembler.assemble`). */
 	public static final assembly:IrAssemblyStageList = new IrAssemblyStageList("assembly", [
-		new IrAssemblyStage("encode-bodies", encodeBodies).encodes(),
+		new IrAssemblyStage("encode-bodies", encodeBodies),
 		IrFunctionStages.stage("constant-branches", constantBranches),
 		// Erased dispatch can reach a specialized body that the original callers do not name.
 		// Expose those targets before the walk filters typed enum/value conversions.
@@ -619,7 +619,7 @@ class IrPipeline {
 	static function derivedHelpers(stage:String, context:IrPipelineContext):IrDerivedHelpers
 		return new IrDerivedHelpers(stage, context.stageMemos, context.passScratch.bodyBuilder);
 
-	/** Freezes the bodies of `functions` in a session, where they are a cache's (the encode point's or a stage's). */
+	/** Freezes the bodies of `functions` in a session, where the database keeps them. */
 	static function freezeKept(functions:Array<IrFunction>, context:IrPipelineContext):Void {
 		if (!context.options.keepSession)
 			return;
@@ -654,9 +654,8 @@ class IrPipeline {
 		assembly.objects = cast(pass, IrOptionalFieldStorage).physicalObjects(assembly.objects);
 
 	/**
-	 * The conversion point (docs/design/IR_CORE_COLUMNS.md, migration): every function is encoded, and the stages from here on read
-	 * bodies. In a session the stage memos before it hand on last build's object for a function nothing changed (`IrStageMemos`),
-	 * which has its frozen body already, so only what this build made is encoded.
+	 * In a session, the functions the assembly starts from are frozen, as the database keeps them and the stages edit copies; last
+	 * build's object for a function nothing changed (`IrStageMemos.startBuild`) is frozen already.
 	 */
 	static function encodeBodies(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
 		freezeKept(assembly.functions, context);

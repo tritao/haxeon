@@ -32,7 +32,6 @@ class StaticNullCheckReuseMain {
 		var input = functions.copy();
 		database.newRevision(true);
 		memos.startBuild(input, true);
-		memos.bodies = true;
 		return IrFunctionStages.run(IrStaticNullChecks.STAGE, new IrStaticNullChecks(objects == null
 			? null : compiler.ir.model.IrProgramIndex.ofTables(objects), null, memos), input,
 			memos);

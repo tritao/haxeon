@@ -299,9 +299,10 @@ body to edit it reads `fn.body` again after a cache froze it. The inline cache f
 the inliner stage (`IrInlineCache.unfrozen`). Every body reads its types from the one process-wide table (`IrTypeIds`). Keys are
 function names; reuse is by object identity of the `IrFunction` an entry was made from.
 
-- **Encode point** (`IrInlineCache.bodySources`, name → `IrFunction`): last build's function before the encode point, which
-  has its objects (the stages before still read them) and its frozen encoding. A rebuilt function equal to it
-  (`IrFunctionStateEquality.same`) is replaced by it, so the stages after see the same object and reuse by identity.
+- **What every build makes again** (`IrStageMemos.settle`, the kinds `ir-settled` and `ir-added`): what a stage without a
+  memo of its own makes (the entry point, the pruned initializer) and what a per-function stage's `finish` adds is frozen and
+  replaced by last build's function of its name when equal (`IrFunctionStateEquality.same`), so the stages after see the same
+  object and reuse by identity; a store keeps these kinds, so a restart does too.
 - **Stages past the encode point with a memo** (`IrStageMemos`, docs/design/WARM_REBUILD_REUSE.md): the per-function stages
   (`IrFunctionStages.run`, the static null checks among them) and the helpers they derive from a name or from declarations
   (`IrFunctionStages.derived`, the reflection helpers among them) keep what they made, frozen, by input version and facts.
@@ -310,7 +311,7 @@ function names; reuse is by object identity of the `IrFunction` an entry was mad
   verifier (`IrVerifyMemo`): a number a stage computes, or an answer (an object, a signature, a type) compared per kind
   (`IrAnswerSource`). As a build starts, the session's table drops the facts the last build read none of, and the texts only
   they interned; a contribution memo is registered by the stage that keeps it (`IrStageMemos.contribution`).
-- **Stages between the encode point and the inliner**: no cache of their own, but for the array factory's lowering in the
+- **Stages between the assembly and the inliner without a memo**: no cache of their own, but for the array factory's lowering in the
   value-array rewrite (`IrInlineCache.arrayFactories`, name → {source function, lowered function}): it edits every function
   that allocates an array, and reads only the function, so a function given as the same object is last build's result. A
   function a stage changes is its edited body, owned by the next stage (a copy when the stage was given a frozen one); one it

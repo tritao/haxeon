@@ -1,8 +1,9 @@
 name: compiler-guards
 
-# What a compile server's edit costs (scripts/perf-guard.py) and whether its warm builds are fresh ones
-# (tests/integration/test-edit-replay.py), on a change to what the compiler is built from or measured with. ci.yml's platform jobs
-# skip both (SKIP_COMPILER_GUARDS): they need history a shallow clone lacks, perf allowed to count, and time those jobs do not have.
+# What a compile server's edit costs (scripts/perf-guard.py), whether its warm builds are fresh ones
+# (tests/integration/test-edit-replay.py) and whether a restart from the query store makes nothing again
+# (tests/integration/test-store-restart.sh), on a change to what the compiler is built from or measured with. ci.yml's platform jobs
+# skip them (SKIP_COMPILER_GUARDS): they need history a shallow clone lacks, perf allowed to count, and time those jobs do not have.
 on:
   push:
     branches: [main]
@@ -17,6 +18,7 @@ on:
       - 'scripts/perf-guard.py'
       - 'tests/perf/**'
       - 'tests/integration/test-edit-replay.py'
+      - 'tests/integration/test-store-restart.sh'
       - '.github/workflows/compiler-guards.yml'
   pull_request:
     paths:
@@ -30,6 +32,7 @@ on:
       - 'scripts/perf-guard.py'
       - 'tests/perf/**'
       - 'tests/integration/test-edit-replay.py'
+      - 'tests/integration/test-store-restart.sh'
       - '.github/workflows/compiler-guards.yml'
   workflow_dispatch:
 
@@ -112,6 +115,9 @@ jobs:
 
       - name: Edit replay
         run: python3 tests/integration/test-edit-replay.py "$REPLAYED_EDITS"
+
+      - name: Store restart
+        run: bash tests/integration/test-store-restart.sh
 
       - name: Upload the replay's logs
         if: failure()

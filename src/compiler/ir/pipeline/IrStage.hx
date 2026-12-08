@@ -131,29 +131,21 @@ class IrAssemblyStage extends IrStageHooks {
 	/** The stage keeps memos of its own (`IrFunctionStages`), so the list does not settle after it. */
 	public var memoizes(default, null) = false;
 
-	/** The encode point: the stages after this one edit bodies, so what they make is never compared with last build's. */
-	public var encodePoint(default, null) = false;
-
 	public function memoized():IrAssemblyStage {
 		memoizes = true;
 		return this;
 	}
 
-	public function encodes():IrAssemblyStage {
-		encodePoint = true;
-		return this;
-	}
-
 	/**
-	 * Runs the stage; before the encode point of a session, what it made of each function is last build's when made the same
+	 * Runs the stage; in a session, what a stage without memos of its own made is last build's when made the same
 	 * (`IrStageMemos.settle`).
 	 */
 	public function runSettled(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
 		var memos = context.stageMemos;
-		if (memos == null || memoizes || memos.bodies)
+		if (memos == null || memoizes)
 			return run(assembly, context);
 		var since = IrFunction.versionsGiven(), result = run(assembly, context);
-		memos.settle(name, result.functions, since);
+		memos.settle(name, result.functions, since, context.passScratch.bodyBuilder);
 		return result;
 	}
 }
@@ -230,8 +222,6 @@ class IrAssemblyStageList {
 						assembly = stage.runSettled(assembly, context);
 					IrStageHooks.mark(stage.name);
 				}
-				if (stage.encodePoint && memos != null)
-					memos.bodies = true;
 				IrStageHooks.after(stage, assembly.functions, context);
 				watches = watches || stage.prunePoint;
 			}

@@ -50,8 +50,8 @@ class IrFunctionStages {
 	 * `pass` on `functions`. With `memos`, each function is a key of the stage's kind (`IrStageQueries`), by its name's number
 	 * (`IrSymbol.functionKey`):
 	 * one whose memo was made from the same function object and whose facts are unchanged is not read, and its memo's summary,
-	 * output and helper requests are this build's; one made again the same is the memo's object (early cutoff), before the encode
-	 * point. Past it (`IrStageMemos.bodies`) what a stage makes is frozen, as the stages after it edit copies, and never compared. With
+	 * output and helper requests are this build's. What a stage makes is frozen, as the stages after it edit copies; what its
+	 * `finish` adds besides the rewrites, which it makes every build, is last build's when made the same. With
 	 * `--check-reuse` (`IrStageMemos.checks`) each reused memo is computed again and compared. A stage that runs once per part of
 	 * the program (an element type) names the `part`: its runs share the stage's kind, each with keys of its own.
 	 */
@@ -82,8 +82,7 @@ class IrFunctionStages {
 			return pass.finish(output == null ? functions : output);
 		}
 		var database = memos.database,
-			bodies = memos.bodies,
-			stage = memos.stage(name, bodies),
+			stage = memos.stage(name),
 			kind = stage.functions,
 			checks = memos.checks,
 			partKeys = part == null ? null : stage.part(part),
@@ -180,7 +179,7 @@ class IrFunctionStages {
 			reader.begin(false);
 			var rewritten = pass.transform(fn, summaries[index], reader);
 			memos.rewrote();
-			if (rewritten != fn && bodies && rewritten.body != null)
+			if (rewritten != fn && rewritten.body != null)
 				rewritten.freezeBody(builder);
 			// Only what the stage makes again of the same input is compared with what it made before: of another input it is all
 			// but never the same.
@@ -198,18 +197,17 @@ class IrFunctionStages {
 			memos.columnsTaken = false;
 		var baseline = output ?? functions,
 			result = pass.finish(baseline);
-		// What `finish` added before the encode point (the helpers the rewrites asked for) is last build's when made the same. What
-		// the rewrites made is told apart by identity, not by place: `finish` may drop functions, which moves the rest.
-		if (!bodies && IrFunction.versionsGiven() > since) {
+		// What `finish` added (the helpers the rewrites asked for) is last build's when made the same. What the rewrites made is told
+		// apart by identity, not by place: `finish` may drop functions, which moves the rest.
+		if (IrFunction.versionsGiven() > since) {
 			var added:Null<IrStageQueries> = null;
 			for (index in 0...result.length) {
 				var fn = result[index];
 				// Compared by place first, so a function the stage handed on is not read.
 				if ((index >= count || baseline[index] != fn) && fn.version > since && !stage.keeps(partKeys, fn)) {
 					if (added == null)
-						added = memos.sharedStage(ADDED, false);
-					var key = added.sharedKey(partName(name, part), fn.symbol.functionKey());
-					result[index] = added.functions.put(database, key, fn);
+						added = memos.sharedStage(ADDED, true);
+					result[index] = added.settle(database, partName(name, part), fn, builder);
 				}
 			}
 		}
@@ -217,12 +215,11 @@ class IrFunctionStages {
 	}
 
 	/**
-	 * The kinds of the functions the stages derive (`derived`), before the encode point and past it, and of those their `finish`
-	 * adds: one each, every stage a part of it, as a stage derives or adds a few functions where it rewrites them all.
+	 * The kinds of the functions the stages derive (`derived`) and of those their `finish` adds: one each, every stage a part of it,
+	 * as a stage derives or adds a few functions where it rewrites them all.
 	 */
 	static inline final DERIVED = "ir-derived";
 
-	static inline final DERIVED_BODIES = "ir-derived-bodies";
 	static inline final ADDED = "ir-added";
 
 	/** The input of a function `derived` makes from nothing but its name, such as a helper its name describes. */
@@ -233,7 +230,7 @@ class IrFunctionStages {
 	 * version `input` (`IrFunction.version`; `make` returns that function to keep it), or a helper made from its name alone
 	 * (`FROM_NAME`). With `memos`, last build's when it was made from the same input and the facts it read are unchanged (its requests are asked for again); else `make` makes it with
 	 * a reader that records what it reads and asks for, of the facts of `pass`'s run (`IrStageFacts.run`, which the caller starts),
-	 * and past the encode point (`IrStageMemos.bodies`) it is encoded and frozen. Call it while the stage runs, after `prepare`; `part` as `run`'s.
+	 * and frozen. Call it while the stage runs, after `prepare`; `part` as `run`'s.
 	 */
 	public static function derived(stage:String, name:String, pass:IrFunctionPass, input:Int,
 			memos:Null<IrStageMemos>, builder:Null<compiler.ir.model.IrBodyBuilder>,
@@ -244,8 +241,7 @@ class IrFunctionStages {
 			return make(reader);
 		}
 		var database = memos.database,
-			bodies = memos.bodies,
-			queries = memos.sharedStage(bodies ? DERIVED_BODIES : DERIVED, bodies),
+			queries = memos.sharedStage(DERIVED, false),
 			kind = queries.functions,
 			slot = kind.slotFor(queries.sharedKey(partName(stage, part), IrSymbol.of(name).functionKey()));
 		var same = queries.madeFrom(slot, input);
@@ -270,7 +266,7 @@ class IrFunctionStages {
 		var made = make(reader);
 		memos.rewrote();
 		// What the memo keeps is frozen, so the stages after this one edit copies.
-		if (bodies && made.version != input) {
+		if (made.version != input) {
 			made.encodedBody();
 			made.freezeBody(builder);
 		}

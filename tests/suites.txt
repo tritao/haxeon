@@ -217,6 +217,9 @@ perf-guard                       ci          unless-env=SKIP_COMPILER_GUARDS -- 
 edit-replay                      ci          unless-env=SKIP_COMPILER_GUARDS -- python3 tests/integration/test-edit-replay.py
 # The same with the last two commits, in the wave: a warm build that differs from a fresh one shows before CI.
 edit-replay-short                wave        -- python3 tests/integration/test-edit-replay.py 2
+# The compiler's own sources built cold with a query store, then by another process restarted from it: the restart makes nothing
+# in the IR stages and writes the same bytes (tests/integration/test-store-restart.sh).
+store-restart                    ci          unless-env=SKIP_COMPILER_GUARDS -- bash tests/integration/test-store-restart.sh
 fatal-stack-integration          ci          -- python3 tests/integration/test-fatal-stack.py
 jit-stack-probe                  ci          -- python3 tests/integration/test-jit-stack-probe.py
 jit-catch-registers              ci          -- python3 tests/integration/test-jit-catch-registers.py

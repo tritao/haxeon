@@ -59,10 +59,9 @@ class IrVerifyStageMain {
 		program.functions = functions.copy();
 		program.enums = enums ?? [];
 		database.newRevision(false);
-		memos.bodies = true;
 		IrFunctionStages.run("verifier", new IrVerifyStage(program, memos.verifyAnswers, false), program.functions,
 			memos);
-		var kind = memos.stage("verifier", true).functions;
+		var kind = memos.stage("verifier").functions;
 		return [
 			for (fn in functions)
 				if (kind.computedIn(kind.slotOf(fn.symbol.functionKey())) == database.revision) fn.name

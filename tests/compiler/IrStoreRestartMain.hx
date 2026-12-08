@@ -7,7 +7,7 @@ import compiler.query.QueryStore.StoredQueries;
 /**
  * A compile server's restart from its query store (ADR 0025, the step 3 plan's slices 3.1 and 3.3): a fresh compiler that loads
  * the store and builds the same sources gets back the stored IR of every typed function, as the very objects loaded, and the IR
- * stages take their stored memos, so a restart makes no more in them than a rebuild of the same sources in the session does; an
+ * stages take their stored memos, so a restart makes nothing in them, as a rebuild of the same code in the session does not; an
  * edited function is made again, and the store's later segments refer to the functions earlier ones hold. A value type's
  * constructor and accessors are among them: the stages' facts about them are function versions, which a store maps.
  */
@@ -39,9 +39,11 @@ class IrStoreRestartMain {
 		expect(run(built) == 23, "the first build runs");
 		var names = [for (fn in built.ir.functions) fn.name];
 		var whole = first.state.queries.save(IDENTITY, true);
-		// What a rebuild of the same sources makes in the session: the file's text changes, its code does not.
+		// A rebuild of the same code in the session makes nothing in the stages: the file's text changes, its code does not, and what
+		// every build makes again (the entry point, the initializers) is last build's when made the same.
 		first.update("Pair.hx", SOURCES.get("Pair.hx") + "\n");
 		var warmRewrites = first.compile("Main").metrics.stageRewrites;
+		expect(warmRewrites == 0, 'a rebuild of the same code made $warmRewrites functions in the IR stages');
 		first.update("Pair.hx", SOURCES.get("Pair.hx") ?? "");
 		first.compile("Main");
 
@@ -52,11 +54,10 @@ class IrStoreRestartMain {
 		update(restarted, SOURCES);
 		var rebuilt = restarted.compile("Main");
 		expect(run(rebuilt) == 23, "the restarted build runs");
-		// The stages' memos were made from the stored functions, so the restarted build takes them: it makes no more than a rebuild
-		// in the session, which makes the generated functions (the entry point, the initializers) again.
-		var firstRewrites = built.metrics.stageRewrites, restartRewrites = rebuilt.metrics.stageRewrites;
-		expect(restartRewrites <= warmRewrites,
-			'the restarted build made $restartRewrites functions in the IR stages, a rebuild in the session $warmRewrites (of $firstRewrites in the first build)');
+		// The stages' memos were made from the stored functions, so the restarted build takes them all.
+		var restartRewrites = rebuilt.metrics.stageRewrites;
+		expect(restartRewrites == 0,
+			'the restarted build made $restartRewrites functions in the IR stages, of ${built.metrics.stageRewrites} in the first build');
 		var kept = 0;
 		for (name => fn in stored) {
 			expect(restarted.state.irGeneration.kept(IrSymbol.of(name).id) == fn,
