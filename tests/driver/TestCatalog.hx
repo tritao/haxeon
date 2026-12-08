@@ -406,6 +406,7 @@ class TestCatalog {
 		"SharedEqualityHelperEditMain",
 		"SharedWireHelperEditMain",
 		"StoredBuildResultMain",
+		"QueryStoreDamageMain",
 		"CompilerSessionMain",
 		"AndroidBaselineMain",
 		"CompilerInputsMain",

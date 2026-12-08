@@ -69,17 +69,24 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 	/**
 	 * The result the store in `segments` (paths, newest first), a store of `identity`, keeps of building `entry` to `output`, when
 	 * it is the last build's and every module file, embedded text and output file that build read or wrote is as it was; null
-	 * otherwise. Reads the newest segment that holds a result, not the store.
+	 * otherwise. Reads the newest segment that holds a result, not the store; a segment that cannot be read answers nothing, and
+	 * the load after it discards the store.
 	 */
 	public static function answer(identity:String, segments:Array<String>, entry:String,
 			output:String):Null<StoredBuild> {
-		for (path in segments) {
-			var input = compiler.query.QueryDatabase.storedSection(identity, File.getBytes(path), KIND);
-			if (input == null)
-				return null;
-			if (input.flag())
-				return read(input, entry, output);
-		}
+		try {
+			for (path in segments) {
+				// Read without the store's lock: another process's compaction may have removed it since it was listed.
+				var bytes = try File.getBytes(path) catch (_:haxe.Exception) null;
+				if (bytes == null)
+					return null;
+				var input = compiler.query.QueryDatabase.storedSection(identity, bytes, KIND);
+				if (input == null)
+					return null;
+				if (input.flag())
+					return read(input, entry, output);
+			}
+		} catch (_:compiler.query.QueryStore.StoreUnreadable) {}
 		return null;
 	}
 

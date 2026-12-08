@@ -1,0 +1,90 @@
+import compiler.tools.CompilerArguments;
+import compiler.tools.CompilerDriver;
+import compiler.tools.CompilerSession;
+import compiler.tools.QueryStoreFiles;
+import haxe.io.Bytes;
+import sys.FileSystem;
+import sys.io.File;
+
+/**
+ * A query store that cannot be read never fails a build (ADR 0025, D1): a segment with a flipped byte, one cut short or one of
+ * another format is discarded or passed over, the build runs as with no store and writes the bytes it writes cold, and the
+ * store it writes then answers the next build again.
+ */
+class QueryStoreDamageMain {
+	static final MAIN = "class Main { public static function main():Int return Lib.value() + 1; }";
+
+	static function main():Void {
+		var root = FileSystem.fullPath(".") + "/out/query-store-damage-" + Std.random(0x3fffffff),
+			store = root + "/store";
+		FileSystem.createDirectory(root);
+		File.saveContent(root + "/Main.hx", MAIN);
+		File.saveContent(root + "/Lib.hx", "class Lib { public static function value():Int return 1; }");
+		expect(!build(root).answered, "the first build is built");
+		var cold = File.getBytes(root + "/main.hl");
+		expect(build(root).answered, "the same build is answered by the store");
+
+		damage(store, bytes -> {
+			bytes.set(bytes.length >> 1, bytes.get(bytes.length >> 1) ^ 0x40);
+			return bytes;
+		});
+		after(root, cold, "a segment with a flipped byte");
+
+		damage(store, bytes -> bytes.sub(0, bytes.length - 100));
+		after(root, cold, "a segment cut short");
+
+		damage(store, bytes -> bytes.sub(0, 12));
+		after(root, cold, "a segment cut inside its header");
+
+		// A file of another format is not a store of this compiler: passed over, then replaced by a whole segment.
+		File.saveContent(store + "/00000099.segment", "not a segment");
+		File.saveContent(store + "/00000100.segment.tmp.7", "what a writer that stopped left");
+		var other = build(root);
+		expect(!other.answered && !other.discarded, "a segment of another format is passed over, not discarded");
+		expect(File.getBytes(root + "/main.hl").compare(cold) == 0,
+			"a build past another format writes the cold bytes");
+		expect(QueryStoreFiles.count(store) == 1 && !FileSystem.exists(store + "/00000100.segment.tmp.7"),
+			"the store is written whole, without what was there");
+		expect(build(root).answered, "the store written whole answers the next build");
+		Sys.println("PASS: a damaged query store is discarded and the build writes the bytes it writes cold");
+	}
+
+	/** Builds after the newest segment of `store` was damaged: built, not answered, the store discarded, and written again. */
+	static function after(root:String, cold:Bytes, what:String):Void {
+		var damaged = build(root);
+		expect(!damaged.answered && damaged.discarded, what + " is discarded");
+		expect(File.getBytes(root + "/main.hl").compare(cold) == 0, "a build after " + what + " writes the cold bytes");
+		expect(build(root).answered, "the store written after " + what + " answers the next build");
+	}
+
+	static function damage(store:String, change:Bytes->Bytes):Void {
+		var path = QueryStoreFiles.newestFirst(store)[0];
+		File.saveBytes(path, change(File.getBytes(path)));
+	}
+
+	/** One build in a session of its own, as a process of its own runs it, with the store in `root`. */
+	static function build(root:String):{answered:Bool, discarded:Bool} {
+		var request = CompilerArguments.parse([
+			"--target=hl",
+			"--entry=Main",
+			"--root=" + root,
+			"--root=stdlib",
+			"--verbosity=normal",
+			"--query-store=" + root + "/store",
+			"--output=" + root + "/main.hl",
+			root + "/Main.hx",
+			root + "/Lib.hx"
+		]);
+		var lines:Array<String> = [], session = new CompilerSession();
+		CompilerDriver.compileOnce(request, line -> lines.push(line), session, _ -> {});
+		session.saveQueryStore(request);
+		return {
+			answered: [for (line in lines) if (StringTools.endsWith(line, "(stored result)")) line].length > 0,
+			discarded: [for (line in lines) if (StringTools.startsWith(line, "query store discarded")) line].length > 0
+		};
+	}
+
+	static function expect(value:Bool, message:String):Void
+		if (!value)
+			throw "QueryStoreDamageMain: " + message;
+}

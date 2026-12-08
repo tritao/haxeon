@@ -16,6 +16,7 @@ import compiler.ffi.FfiRegistry.FfiProjectionSource;
 import compiler.ffi.HxiInterfaceOrder;
 import compiler.hl.HlWriter;
 import compiler.modules.CodeIdentityTable;
+import compiler.query.QueryStore.StoreUnreadable;
 import compiler.query.QueryStore.StoredQueries;
 import compiler.tools.CompilerRequest.CompileSessionMode;
 import haxe.Json;
@@ -89,9 +90,13 @@ class CompilerSession {
 	 */
 	var queryStore:Null<String>;
 
+	/** The number of the segment of `queryStore` the session loaded or last wrote (`QueryStoreFiles.save`). */
+	var queryStoreTip = 0;
+
 	public function reset():Void {
 		compiler = null;
 		queryStore = null;
+		queryStoreTip = 0;
 		writtenBaseline = null;
 		unrecordedPublication = null;
 		configuration = null;
@@ -231,10 +236,8 @@ class CompilerSession {
 			var resumed = baseline != null ? resumeBaseline(baseline, request.stdlib, interfaces, projections,
 				report) : request.live ? resumeLiveModule(request, identity, interfaces, projections, report) : null;
 			var store = request.queryStore;
-			var stored = resumed == null
-				&& store != null ? new StoredQueries(storeIdentity(identity), QueryStoreFiles.read(store),
-				request.options.shiftStoreIds) : null;
-			var created = resumed == null ? new Compiler(request.stdlib, null, null, stored) : resumed;
+			var created = resumed != null ? resumed : store != null ? storedCompiler(request, store, identity,
+				report) : new Compiler(request.stdlib);
 			compiler = created;
 			queryStore = created.storeLoaded ? store : null;
 			if (resumed == null && (request.live || request.baselineOutput != null)) {
@@ -435,13 +438,34 @@ class CompilerSession {
 		current.state.storedModules.capture(current.state);
 		if (store == queryStore && !queries.changedSinceSave())
 			return;
-		var whole = store != queryStore || QueryStoreFiles.count(store) >= QUERY_STORE_SEGMENTS;
-		var segment = queries.save(storeIdentity(identity), whole);
-		if (whole)
-			QueryStoreFiles.replace(store, segment);
-		else
-			QueryStoreFiles.append(store, segment);
+		var named = storeIdentity(identity);
+		var tip = QueryStoreFiles.save(store, store == queryStore ? queryStoreTip : 0, QUERY_STORE_SEGMENTS,
+			whole -> queries.save(named, whole));
+		// Another process held the store: the next save writes what this one would have.
+		if (tip < 0)
+			return;
 		queryStore = store;
+		queryStoreTip = tip;
+	}
+
+	/**
+	 * A new compiler whose database starts from the query store in `store`, a session's of `identity`. A store that cannot be read
+	 * (`StoreUnreadable`: damaged, cut short, gone under the reader) is discarded, and the compiler starts empty. An error over
+	 * data that read whole is the compiler's, and is not hidden.
+	 */
+	function storedCompiler(request:CompilerRequest, store:String, identity:String, report:String->Void):Compiler {
+		try {
+			var read = QueryStoreFiles.read(store);
+			var created = new Compiler(request.stdlib, null, null,
+				new StoredQueries(storeIdentity(identity), read.segments, request.options.shiftStoreIds));
+			queryStoreTip = created.storeLoaded ? read.tip : 0;
+			return created;
+		} catch (error:StoreUnreadable) {
+			report("query store discarded: " + error.message);
+			QueryStoreFiles.discard(store);
+			queryStoreTip = 0;
+			return new Compiler(request.stdlib);
+		}
 	}
 
 	/**

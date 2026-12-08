@@ -780,6 +780,24 @@ Each table then numbers its entries otherwise than the writer did. A fresh proce
 which hides an id one process gave that the store holds. The gate's restarts use it permanently: `test-store-restart.sh`,
 `test-edit-replay.py --restart` and `StoredModulesRestartMain`. All three pass with it; no leaked id was found.
 
+**D1 as landed so far: integrity and sharing.** Each segment holds a checksum of its bytes after the version
+(`SegmentChecksum`, eight 32-bit lanes; native in the runtime, mirrored in Haxe for the interpreter). Opening a segment
+that fails it, or one cut short, throws `StoreUnreadable`. A session then reports `query store discarded`, removes the
+store and builds without it. A one-shot answer over such a segment answers nothing. Other errors over a segment that read
+whole are the compiler's and are not caught. A segment of another format or version is passed over, as before.
+
+Processes share a store through its lock (`store.lock`, the runtime's `flock`/`LockFileEx` lock), held only to read the
+segments and to write one. The manifest of Part C is not built, because each segment carries its own checksum and its
+rename is the commit point. The segment number is the generation: a session keeps the number of the last segment it
+loaded or wrote, and writes a segment of what changed only when that is still the store's last. Otherwise, as at the
+compaction limit, it writes the store whole. A store held past a minute is passed over, and the build runs without it.
+The checksum adds about 50 ms to the self-compile's answer. Two processes building into one store in turn, twelve rounds,
+wrote the bytes a build without a store writes, with no discard. Every byte is read and checked when the store opens, so
+the mid-build case of `StoreUnreadable` waits for L3 and L4's lazy reads.
+
+Left for D1: the typed mode with `--query-store=off`, the default location, eviction and `haxeon clean`, and the default
+on for server plain builds.
+
 #### Slices
 
 | # | Slice | Exit |

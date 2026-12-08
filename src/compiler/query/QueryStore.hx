@@ -60,11 +60,12 @@ class QueryValueCodec<V> {
 
 /**
  * Writes a store: Ints, floats, names and keys into one buffer, every name and key once into the file's name table. The file
- * is the magic, the version, the header's Ints, the name table, then what the kinds wrote, each kind in a section of its own.
+ * is the magic, the version, the checksum of what follows it (`SegmentChecksum`), the header's Ints, the name table, then what
+ * the kinds wrote, each kind in a section of its own.
  */
 class QueryStoreWriter {
 	public static inline final MAGIC = 0x53514851; // "QHQS", little-endian
-	public static inline final VERSION = 3;
+	public static inline final VERSION = 4;
 
 	var body:Bytes = Bytes.alloc(1 << 16);
 	var length = 0;
@@ -147,6 +148,8 @@ class QueryStoreWriter {
 		table.bigEndian = false;
 		table.writeInt32(MAGIC);
 		table.writeInt32(VERSION);
+		table.writeInt32(0);
+		table.writeInt32(0);
 		table.writeInt32(header.length);
 		for (value in header)
 			table.writeInt32(value);
@@ -158,7 +161,10 @@ class QueryStoreWriter {
 		}
 		table.writeInt32(length);
 		table.writeFullBytes(body, 0, length);
-		return table.getBytes();
+		var segment = table.getBytes(), sum = SegmentChecksum.of(segment, SegmentChecksum.START);
+		segment.setInt32(8, sum.first);
+		segment.setInt32(12, sum.second);
+		return segment;
 	}
 
 	function nameId(value:String):Int {
@@ -203,16 +209,24 @@ class QueryStoreReader {
 		position = start;
 	}
 
-	/** A reader of `bytes`, or null when they are not a store of this version: a store another build wrote is not read. */
+	/**
+	 * A reader of `bytes`, or null when they are not a store of this version: a store another build wrote is not read. Throws
+	 * `StoreUnreadable` when they are one damaged or cut short.
+	 */
 	@:allow(compiler.query)
 	static function open(bytes:Bytes):Null<QueryStoreReader> {
-		if (bytes.length < 12 || bytes.getInt32(0) != QueryStoreWriter.MAGIC
+		if (bytes.length < 8 || bytes.getInt32(0) != QueryStoreWriter.MAGIC
 			|| bytes.getInt32(4) != QueryStoreWriter.VERSION)
 			return null;
-		var at = 8;
+		if (bytes.length < SegmentChecksum.START)
+			throw new StoreUnreadable("a query store segment is cut short");
+		var sum = SegmentChecksum.of(bytes, SegmentChecksum.START);
+		if (bytes.getInt32(8) != sum.first || bytes.getInt32(12) != sum.second)
+			throw new StoreUnreadable("a query store segment does not match its checksum");
+		var at = SegmentChecksum.START;
 		function next():Int {
 			if (at + 4 > bytes.length)
-				throw new InternalError("truncated query store");
+				throw new StoreUnreadable("a query store segment is cut short");
 			var value = bytes.getInt32(at);
 			at += 4;
 			return value;
@@ -222,13 +236,13 @@ class QueryStoreReader {
 		for (_ in 0...count) {
 			var size = next();
 			if (size < 0 || at + size > bytes.length)
-				throw new InternalError("truncated query store");
+				throw new StoreUnreadable("a query store segment is cut short");
 			names.push(bytes.getString(at, size));
 			at += size;
 		}
 		var size = next();
 		if (size < 0 || at + size != bytes.length)
-			throw new InternalError("truncated query store");
+			throw new StoreUnreadable("a query store segment is cut short");
 		return new QueryStoreReader(bytes, names, header, at, at + size);
 	}
 
@@ -368,4 +382,84 @@ abstract class QueryObjectTable {
 	/** Ends a load: the objects by number are no longer needed, only the numbers of the objects. */
 	@:allow(compiler.query)
 	abstract function finishLoad():Void;
+}
+
+/**
+ * A store on disk that cannot be read: a segment damaged or cut short (its checksum says so), or one whose files went away under
+ * the reader. A build then discards the store and builds without it (`compiler.tools.CompilerSession`).
+ */
+class StoreUnreadable extends haxe.Exception {}
+
+/**
+ * The checksum a segment holds of its bytes after it (`QueryStoreWriter.finish`): eight lanes of 32-bit multiply-rotate rounds
+ * over little-endian words, folded into two Ints. It finds a damaged or truncated segment, not a change made on purpose. Under
+ * HashLink the runtime computes it (`native/runtime/store.c`, which this mirrors).
+ */
+class SegmentChecksum {
+	/** Where the checksummed bytes start: after the magic, the version and the checksum. */
+	public static inline final START = 16;
+
+	static inline final P1 = 0x9E3779B1;
+	static inline final P2 = 0x85EBCA77;
+	static inline final P3 = 0xC2B2AE3D;
+
+	public static function of(bytes:Bytes, from:Int):{first:Int, second:Int} {
+		#if hl
+		var output = Bytes.alloc(8);
+		native(bytes.getData(), from, bytes.length - from, output.getData());
+		return {first: output.getInt32(0), second: output.getInt32(4)};
+		#else
+		var length = bytes.length - from, lanes = [for (lane in 0...8)(lane + 1) * P1], index = 0;
+		while (index + 32 <= length) {
+			for (lane in 0...8)
+				lanes[lane] = round(lanes[lane], bytes.getInt32(from + index + lane * 4));
+			index += 32;
+		}
+		var lane = 0;
+		while (index + 4 <= length) {
+			lanes[lane] = round(lanes[lane], bytes.getInt32(from + index));
+			index += 4;
+			lane++;
+		}
+		if (index < length) {
+			var word = 0, shift = 0;
+			while (index < length) {
+				word |= bytes.get(from + index) << shift;
+				index++;
+				shift += 8;
+			}
+			lanes[lane] = round(lanes[lane], word);
+		}
+		return {first: fold(lanes, 0, length), second: fold(lanes, 4, length)};
+		#end
+	}
+
+	#if hl
+	@:hlNative("haxeon_runtime", "__store_checksum")
+	static function native(input:hl.Bytes, offset:Int, length:Int, output:hl.Bytes):Void {}
+	#else
+	static inline function rotl(value:Int, bits:Int):Int
+		return (value << bits) | (value >>> (32 - bits));
+
+	static function round(lane:Int, word:Int):Int {
+		var mixed:haxe.Int32 = word;
+		mixed *= P2;
+		mixed += lane;
+		var rotated:haxe.Int32 = rotl(mixed, 13);
+		rotated *= P1;
+		return rotated;
+	}
+
+	static function fold(lanes:Array<Int>, at:Int, length:Int):Int {
+		var value:haxe.Int32 = rotl(lanes[at], 1) + rotl(lanes[at + 1], 7) + rotl(lanes[at + 2],
+			12) + rotl(lanes[at + 3], 18);
+		value ^= length;
+		value ^= value >>> 15;
+		value *= P2;
+		value ^= value >>> 13;
+		value *= P3;
+		value ^= value >>> 16;
+		return value;
+	}
+	#end
 }

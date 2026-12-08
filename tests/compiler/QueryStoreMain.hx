@@ -199,18 +199,21 @@ class QueryStoreMain {
 		if (temp == null)
 			temp = "out";
 		var directory = temp + "/query-store-" + Std.random(0x7fffffff);
-		QueryStoreFiles.append(directory, base);
-		QueryStoreFiles.append(directory, delta);
+		var tip = QueryStoreFiles.save(directory, 0, 16, _ -> base);
+		tip = QueryStoreFiles.save(directory, tip, 16, whole -> whole ? base : delta);
 		expect(QueryStoreFiles.count(directory) == 2, "two segments on disk");
+		expect(QueryStoreFiles.save(directory, tip - 1, 16, whole -> whole ? base : delta) == tip + 1
+			&& QueryStoreFiles.count(directory) == 1, "a segment made after one that is not the last is written whole");
+		QueryStoreFiles.save(directory, tip + 1, 16, whole -> whole ? base : delta);
 		var e = new Process(60, 0, true);
-		expect(e.database.load(IDENTITY, QueryStoreFiles.read(directory)), "the segments on disk load");
+		expect(e.database.load(IDENTITY, QueryStoreFiles.read(directory).segments), "the segments on disk load");
 		e.build([1, 5, 3]);
 		var eBefore = e.database.computations;
 		expect(e.totalAt(1) == 8 && e.database.computations == eBefore, "the store on disk holds the last build");
-		QueryStoreFiles.replace(directory, e.database.save(IDENTITY, true));
+		QueryStoreFiles.save(directory, 0, 16, _ -> e.database.save(IDENTITY, true));
 		expect(QueryStoreFiles.count(directory) == 1, "a compaction leaves one segment");
 		var f = new Process(80, 0, false);
-		expect(f.database.load(IDENTITY, QueryStoreFiles.read(directory)), "the compacted store loads");
+		expect(f.database.load(IDENTITY, QueryStoreFiles.read(directory).segments), "the compacted store loads");
 		f.build([1, 5, 3]);
 		var fBefore = f.database.computations;
 		expect(f.totalAt(0) == 6 && f.database.computations == fBefore, "the compacted store holds the last build");
