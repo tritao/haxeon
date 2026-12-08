@@ -170,6 +170,9 @@ class ModuleState {
 	public var canonicalAbstracts:Array<compiler.syntax.Ast.AstAbstract> = [];
 	public var canonicalInterfaces:Array<compiler.syntax.Ast.AstInterface> = [];
 	public var canonicalClasses:Array<compiler.syntax.Ast.AstClass> = [];
+
+	/** The constructor functions of the module's classes, `Class.new`, of the classes that have one: a declaration fact that outlives the syntax. */
+	public var canonicalConstructors:Array<String> = [];
 	public var canonicalGeneratedFunctions:Array<String> = [];
 	public var canonicalRevision:Int = 0;
 	public var canonicalEntry:String = "";
@@ -299,6 +302,7 @@ class ModuleState {
 		result.canonicalAbstracts = canonicalAbstracts;
 		result.canonicalInterfaces = canonicalInterfaces;
 		result.canonicalClasses = canonicalClasses;
+		result.canonicalConstructors = canonicalConstructors;
 		result.canonicalGeneratedFunctions = canonicalGeneratedFunctions;
 		result.canonicalRevision = canonicalRevision;
 		result.canonicalEntry = canonicalEntry;

@@ -312,7 +312,8 @@ class SemanticAssembly {
 				interfaceStart = interfaces.length,
 				classStart = classes.length,
 				functionStart = functions.length,
-				programFunctionStart = programFunctions.length;
+				programFunctionStart = programFunctions.length,
+				constructors:Array<String> = [];
 			// The module's functions and variables are named before any of its declarations is, so an abstract's or enum's
 			// methods reach them as a class's do. Module-level variables (static fields of the module's class, see
 			// ModuleFields) are named as the functions are.
@@ -445,6 +446,16 @@ class SemanticAssembly {
 					span: classDecl.span
 				});
 				owners.set(className + ".new", name);
+				// A class has a constructor function when it declares one or initializes an instance field.
+				var constructed = false;
+				for (method in classDecl.methods)
+					if (method.name == "new")
+						constructed = true;
+				for (field in classDecl.fields)
+					if (!field.isStatic && field.initializer != null)
+						constructed = true;
+				if (constructed)
+					constructors.push(className + ".new");
 			}
 			state = context.state.writableState(name, rollbackModules);
 			state.canonicalAliases = typeAliases.slice(aliasStart);
@@ -452,6 +463,7 @@ class SemanticAssembly {
 			state.canonicalAbstracts = abstracts.slice(abstractStart);
 			state.canonicalInterfaces = interfaces.slice(interfaceStart);
 			state.canonicalClasses = classes.slice(classStart);
+			state.canonicalConstructors = constructors;
 			state.canonicalAllFunctions = functions.slice(functionStart);
 			state.canonicalNamespaceUses = namespaceUses;
 			state.canonicalProgramFunctions = programFunctions.slice(programFunctionStart);

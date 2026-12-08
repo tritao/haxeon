@@ -2383,8 +2383,7 @@ class FrontendCompilation {
 			invalidated = build.semanticAssembly.invalidated,
 			typedByName = build.typedByName,
 			currentSpecializedOwners = build.currentSpecializedOwners;
-		var ast = state.parsedAst(),
-			valid:Map<String, Bool> = [],
+		var valid:Map<String, Bool> = [],
 			kept:Array<String> = [];
 		var selected = build.semanticAssembly.selected;
 		// A declaration typed again that gave no function of its own name keeps none from an earlier build: one made generic is
@@ -2488,21 +2487,11 @@ class FrontendCompilation {
 		if (build.lowerToIr)
 			for (pending in state.pendingIrFunctions.keys())
 				valid.set(pending, true);
-		for (classDecl in ast.classes) {
-			var className = ModuleCanonicalizer.typePath(name, ast.packageName, classDecl.name, classDecl.visibility),
-				hasInstanceInitializer = false,
-				hasConstructor = false;
-			for (field in classDecl.fields)
-				if (!field.isStatic && field.initializer != null)
-					hasInstanceInitializer = true;
-			for (method in classDecl.methods)
-				if (method.name == "new")
-					hasConstructor = true;
-			// Kept by the assembly's owners, as the module's other functions are: a module that joins the program only for the
-			// helpers it holds (`ProgramUnits`) was not assembled, and keeps none of its constructors.
-			if ((hasInstanceInitializer || hasConstructor) && owners.get(className + ".new") == name)
-				valid.set(className + ".new", true);
-		}
+		// Kept by the assembly's owners, as the module's other functions are: a module that joins the program only for the helpers
+		// it holds (`ProgramUnits`) was not assembled, and keeps none of its constructors.
+		for (constructor in state.canonicalConstructors)
+			if (owners.get(constructor) == name)
+				valid.set(constructor, true);
 		// A specialization cannot survive the removal of its physical owner. Its nested generated
 		// functions belong to that same retired body, even when its generic source method is unchanged.
 		var retired:Map<String, Bool> = [];
