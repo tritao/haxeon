@@ -19,7 +19,6 @@ class EnumDynamicBox {
 	public static function requestReflectedTypes(session:TypingSession, type:CompilerType, origin:String,
 			span:SourceSpan,
 			?seen:Array<Array<compiler.types.Type.AnonymousField>>):Void {
-		if (seen == null) seen = [];
 		switch type {
 			case TInstance(NominalKind.Enum, _, arguments):
 				if (!session.representation.containsTypeParameter(type, [])) {
@@ -42,10 +41,11 @@ class EnumDynamicBox {
 				for (argument in arguments) requestReflectedTypes(session, argument, origin, span, seen);
 				requestReflectedTypes(session, result, origin, span, seen);
 			case TAnonymous(_, fields):
-				if (seen.indexOf(fields) < 0) {
-					seen.push(fields);
-					for (field in fields) requestReflectedTypes(session, field.type, origin, span, seen);
-					seen.pop();
+				var visited = seen == null ? [] : seen;
+				if (visited.indexOf(fields) < 0) {
+					visited.push(fields);
+					for (field in fields) requestReflectedTypes(session, field.type, origin, span, visited);
+					visited.pop();
 				}
 			default:
 		}

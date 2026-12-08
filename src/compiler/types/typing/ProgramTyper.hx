@@ -482,7 +482,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var ownerSpecializations:Array<RetainedFromPrevious.OwnerSpecialization> = [],
 			keptSpecializations = retained == null ? null : retained.specializations,
 			previousAliases = retained == null ? null : retained.program.genericOwnerAliases,
-			ownerDeclarations = [for (declaration in program.classes) declaration.name => declaration],
+			ownerDeclarations:Null<Map<String, AstClass>> = null,
 			ownerIndex = 0,
 			generatedIndex = 0,
 			pathClassIndex = 0,
@@ -514,6 +514,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					continue;
 				if (ownerIndex >= session.representation.genericOwnerRequestCount())
 					break;
+				if (ownerDeclarations == null)
+					ownerDeclarations = [for (declaration in program.classes) declaration.name => declaration];
 				var request = session.representation.genericOwnerRequest(ownerIndex++),
 					declaration = ownerDeclarations.get(request.origin);
 				if (declaration == null)

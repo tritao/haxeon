@@ -39,8 +39,31 @@ class NoReturnDeclarations {
 				method:AstFunction,
 				base:String
 			}> {
+		var declared:Map<String, Array<{name:String, key:String}>> = [], any = false;
+		for (name => declaration in interfaces)
+			for (method in declaration.methods)
+				if (has(method)) {
+					var list = declared.get(name);
+					if (list == null)
+						declared.set(name, list = []);
+					list.push({name: method.name, key: name + "." + method.name});
+					any = true;
+				}
+		for (name => declaration in classes)
+			for (method in declaration.methods)
+				if (!method.isStatic && has(method)) {
+					var list = declared.get(name);
+					if (list == null)
+						declared.set(name, list = []);
+					list.push({name: method.name, key: name + "." + method.name});
+					any = true;
+				}
+		if (!any)
+			return null;
 		for (_ => classDecl in classes) {
-			var bases = declaringBases(classes, interfaces, classDecl);
+			if (classDecl.base == null && classDecl.interfaces.length == 0)
+				continue;
+			var bases = declaringBases(classes, interfaces, declared, classDecl);
 			if (bases.length == 0)
 				continue;
 			for (method in classDecl.methods) {
@@ -56,22 +79,26 @@ class NoReturnDeclarations {
 
 	/** The `@:noReturn` methods of what `classDecl` inherits from or implements, as their keys by method name. */
 	static function declaringBases(classes:Map<String, AstClass>, interfaces:Map<String, AstInterface>,
-			classDecl:AstClass):Array<{
+			declared:Map<String, Array<{name:String, key:String}>>, classDecl:AstClass):Array<{
 				name:String,
 				key:String
 			}> {
 		var found:Array<{name:String, key:String}> = [],
 			seen:Map<String, Bool> = [];
+		function addDeclared(name:String):Void {
+			var list = declared.get(name);
+			if (list != null)
+				for (entry in list)
+					found.push(entry);
+		}
 		function visitInterface(name:String):Void {
 			if (seen.exists(name))
 				return;
 			seen.set(name, true);
+			addDeclared(name);
 			var declaration = interfaces.get(name);
 			if (declaration == null)
 				return;
-			for (method in declaration.methods)
-				if (has(method))
-					found.push({name: method.name, key: name + "." + method.name});
 			for (base in declaration.bases) {
 				var baseName = typeName(base);
 				if (baseName != null)
@@ -80,12 +107,8 @@ class NoReturnDeclarations {
 		}
 		var current:Null<AstClass> = classDecl, first = true;
 		while (current != null) {
-			if (!first) {
-				var currentName = current.name;
-				for (method in current.methods)
-					if (!method.isStatic && has(method))
-						found.push({name: method.name, key: currentName + "." + method.name});
-			}
+			if (!first)
+				addDeclared(current.name);
 			for (implemented in current.interfaces) {
 				var implementedName = typeName(implemented);
 				if (implementedName != null)
