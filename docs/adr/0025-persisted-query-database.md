@@ -730,6 +730,39 @@ On the self-compile, a restart restores 737 of 967 modules and types no function
   identity, and restoring makes new objects.
 - F3 (d), the stored build result.
 
+**F3 (d) as landed.** `BuildResults` ("build-result") keeps one record per store: the last one-shot build's result. The
+record holds:
+
+- the entry and the absolute output path;
+- the input revision;
+- each module's file by path and content hashes, with the embedded texts its parse read;
+- the digest of every file named after the output (`<output>` and `<output>.<suffix>`);
+- each module's warnings after its suppressions and before the request's rules.
+
+A restarted one-shot build (`CompilerDriver.compileOnce`) is answered from the record, and compiles and writes nothing, when
+all of these hold:
+
+- the request writes only its output (not live, no IR, inputs report, FFI header, baseline or HL/C output);
+- the input revision is the stored one;
+- every module file, embedded text and output file holds.
+
+The stored warnings are then reported at the rules' levels (`Compiler.reportStoredWarnings`). The server keeps compiling its
+first build, since it needs that build's state for the next edit (D1).
+
+For the input revision to mean anything across a restart, the input kinds now persist as fingerprints (decision 4). Before,
+a restart set every input as new. The session-wide inputs (options, target, configuration, exports, source roots, FFI
+sources) are set as a whole when a build starts (`BuildInputs.settle`). A session that gives them in another order, or gives
+a default first, then starts no revision for a value the build reads unchanged.
+
+A no-op build no longer writes a store segment:
+
+- the stored declarations compare by what the store holds of them, because a build makes its enum specializations' entries
+  again;
+- `publishFunctions` no longer copies a module's state for a function the module holds unchanged.
+
+On the self-compile, the restarted no-op takes 3.9 s and 1.2 GB, against 11.1 s and 2.4 GB for a restart that restores the
+modules. The answer takes 0.14 s; most of the rest is the store's load (2.0 s) and the VM's start.
+
 #### Slices
 
 | # | Slice | Exit |

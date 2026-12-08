@@ -132,6 +132,9 @@ class SessionState {
 	/** What typing made of each module, as a query store keeps it for a restarted session (`compiler.modules.StoredModules`). */
 	public var storedModules(default, null):compiler.modules.StoredModules;
 
+	/** The last build's root result, as a query store keeps it to answer the same build after a restart (`BuildResults`). */
+	public var buildResults(default, null):BuildResults;
+
 	/** What the builds are made from, as the database's inputs (`BuildInputs`). */
 	public var inputs(default, null):BuildInputs;
 	public var publishedAbi:Null<RuntimeAbiDescriptor> = null;
@@ -470,10 +473,12 @@ class SessionState {
 				(left, right) -> left == right, null, symbolName, true));
 			stageMemos = new compiler.ir.reuse.IrStageMemos(queries, generation, functions);
 			storedModules = queries.register(new compiler.modules.StoredModules());
+			buildResults = queries.register(new BuildResults());
 		} else {
 			queries = sharing.queries;
 			declarationFacts = sharing.declarationFacts;
 			storedModules = sharing.storedModules;
+			buildResults = sharing.buildResults;
 			purity = sharing.purity;
 			inputs = sharing.inputs;
 			irGeneration = sharing.irGeneration;

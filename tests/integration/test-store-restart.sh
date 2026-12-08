@@ -58,4 +58,10 @@ if ! cmp -s "$work/cold.hl" "$work/restart.hl"; then
 	echo "FAIL: the restarted build wrote other bytes than the cold build" >&2
 	exit 1
 fi
-echo "PASS: a restart from the query store moves no fact, types no function, makes nothing in the IR stages and writes the cold build's bytes ($((SECONDS - started)) s)"
+# The store keeps the last build's result (`BuildResults`): the same build again is answered by it and writes nothing.
+build restart --check-reuse
+if ! grep -q 'reused: stored result' "$work/restart.log" || ! cmp -s "$work/cold.hl" "$work/restart.hl"; then
+	echo "FAIL: the same build after the restart was not answered by the stored result, or changed the output" >&2
+	exit 1
+fi
+echo "PASS: a restart from the query store moves no fact, types no function, makes nothing in the IR stages and writes the cold build's bytes, and the same build again is answered by the store ($((SECONDS - started)) s)"

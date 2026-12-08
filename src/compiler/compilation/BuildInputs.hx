@@ -4,6 +4,7 @@ import compiler.core.Source.SourceFile;
 import compiler.query.Digest;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind;
+import compiler.query.QueryStore.QueryKeyIdentity;
 
 /**
  * What a session's builds are made from, as inputs of its query database (`docs/design/QUERY_ENGINE.md`, Model): each module's
@@ -42,17 +43,23 @@ class BuildInputs {
 	final moduleNames:Array<String> = [];
 	final roots:Array<String> = [];
 	final ffiSources:Array<String> = [];
+	var listsChanged = false;
 
 	public function new(database:QueryDatabase) {
 		this.database = database;
-		sources = database.register(QueryKind.input("source", digestSource, sameSource, moduleName));
-		embedded = database.register(QueryKind.input("embedded", digestString, sameString, moduleName));
-		options = database.register(QueryKind.input("options", digestString, sameString));
-		target = database.register(QueryKind.input("target", digestProfile, sameProfile));
-		configuration = database.register(QueryKind.input("configuration", digestString, sameString));
-		sourceRoots = database.register(QueryKind.input("source-roots", digestString, sameString));
-		exports = database.register(QueryKind.input("exports", digestString, sameString));
-		ffi = database.register(QueryKind.input("ffi", digestString, sameString));
+		// A store keeps each input's digest (ADR 0025 decision 4, a fingerprint): a restarted session that sets an input to what the
+		// store's session had starts no revision, so what read it holds.
+		var byModule = new QueryKeyIdentity(moduleName, moduleId), single = new QueryKeyIdentity(_ -> "", _ -> 0);
+		sources = database.register(QueryKind.input("source", digestSource, sameSource,
+			moduleName).persistAs(byModule));
+		embedded = database.register(QueryKind.input("embedded", digestString, sameString,
+			moduleName).persistAs(byModule));
+		options = database.register(QueryKind.input("options", digestString, sameString).persistAs(single));
+		target = database.register(QueryKind.input("target", digestProfile, sameProfile).persistAs(single));
+		configuration = database.register(QueryKind.input("configuration", digestString, sameString).persistAs(single));
+		sourceRoots = database.register(QueryKind.input("source-roots", digestString, sameString).persistAs(single));
+		exports = database.register(QueryKind.input("exports", digestString, sameString).persistAs(single));
+		ffi = database.register(QueryKind.input("ffi", digestString, sameString).persistAs(single));
 	}
 
 	/** The id of module `name`, interned the first time it is named. */
@@ -79,27 +86,58 @@ class BuildInputs {
 	public function setEmbedded(module:String, digests:String):Void
 		database.set(embedded, moduleId(module), digests);
 
+	/** The options, target and configuration given since the last build started, which the next sets (`settle`). */
+	var nextOptions:Null<String> = null;
+
+	var nextTarget:Null<compiler.ir.pipeline.TargetProfile> = null;
+	var nextConfiguration:Null<String> = null;
+	var nextExports:Null<String> = null;
+
 	public function setOptions(key:String):Void
-		database.set(options, 0, key);
+		nextOptions = key;
 
 	public function setTarget(profile:compiler.ir.pipeline.TargetProfile):Void
-		database.set(target, 0, profile);
+		nextTarget = profile;
 
 	public function setConfiguration(identity:String, scopeIdentity:String):Void
-		database.set(configuration, 0, identity + "\n" + scopeIdentity);
+		nextConfiguration = identity + "\n" + scopeIdentity;
 
 	/** A source root, given as its kind and path: one added again is a change, as the loader looks in it again. */
 	public function addSourceRoot(root:String):Void {
 		roots.push(root);
-		database.set(sourceRoots, 0, roots.join("\n"));
+		listsChanged = true;
 	}
 
 	public function setExports(sorted:Array<String>):Void
-		database.set(exports, 0, sorted.join("\n"));
+		nextExports = sorted.join("\n");
 
 	public function addFfiSource(kind:String, path:String, text:String):Void {
 		var digest = new Digest().string(text);
 		ffiSources.push(kind + ":" + path + ":" + StringTools.hex(digest.first, 8) + StringTools.hex(digest.second, 8));
+		listsChanged = true;
+	}
+
+	/**
+	 * Sets the session-wide inputs as they now are, as a build starts: the last options, target, configuration and exports
+	 * given, and the lists given a part at a time (source roots, FFI sources). Only a build reads them, so a session that gives
+	 * them in another order, or gives a default first, starts no revision for a value the build reads as it was.
+	 */
+	public function settle():Void {
+		var options = nextOptions, target = nextTarget, configuration = nextConfiguration, exports = nextExports;
+		nextOptions = nextConfiguration = nextExports = null;
+		nextTarget = null;
+		if (options != null)
+			database.set(this.options, 0, options);
+		if (target != null)
+			database.set(this.target, 0, target);
+		if (configuration != null)
+			database.set(this.configuration, 0, configuration);
+		if (exports != null)
+			database.set(this.exports, 0, exports);
+		if (!listsChanged)
+			return;
+		listsChanged = false;
+		database.set(sourceRoots, 0, roots.join("\n"));
 		database.set(ffi, 0, ffiSources.join("\n"));
 	}
 

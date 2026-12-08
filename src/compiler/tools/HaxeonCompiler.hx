@@ -85,7 +85,7 @@ class HaxeonCompiler {
 			if (request.noOutput)
 				CompilerDriver.check(request, printLine, session, null, printed);
 			else
-				CompilerDriver.compile(request, printLine, session, null, null, printed);
+				CompilerDriver.compileOnce(request, printLine, session, printed);
 			session.saveQueryStore(request);
 		} catch (failure:CompileError) {
 			// The diagnostics are the whole report: a failed compile is not a crash, so it gets no exception trace.

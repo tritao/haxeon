@@ -83,6 +83,23 @@ class WideDigest {
 			int(StringTools.fastCodeAt(value, index));
 	}
 
+	/** The bytes of `value`, with their count first, four to a word. */
+	public function bytes(value:haxe.io.Bytes):Void {
+		var length = value.length, index = 0;
+		int(length);
+		while (index + 4 <= length) {
+			int(value.getInt32(index));
+			index += 4;
+		}
+		var rest = 0, shift = 0;
+		while (index < length) {
+			rest |= value.get(index++) << shift;
+			shift += 8;
+		}
+		if (shift > 0)
+			int(rest);
+	}
+
 	/** Another 128-bit digest, such as a part's. */
 	public function digest(first:Int, second:Int, third:Int, fourth:Int):Void {
 		int(first);

@@ -460,6 +460,33 @@ class CompilerSession {
 		queryStore = store;
 	}
 
+	/**
+	 * The result the loaded query store keeps of a build of `request` (`BuildResults`), when the request writes only its output
+	 * and everything that build read and wrote holds; null otherwise.
+	 */
+	public function storedBuild(request:CompilerRequest):Null<compiler.compilation.BuildResults.StoredBuild> {
+		var current = compiler;
+		if (queryStore == null || current == null || !answerable(request))
+			return null;
+		current.refreshInputs();
+		return current.state.buildResults.answer(request.entry, FileSystem.absolutePath(request.output),
+			current.state.queries.inputRevision);
+	}
+
+	/** Keeps `result`, the build of `request`, for the query store to answer the same build with (`storedBuild`). */
+	public function recordBuild(request:CompilerRequest, result:compiler.Compiler.CompileResult):Void {
+		var current = compiler;
+		if (request.queryStore != null && current != null && answerable(request))
+			current.state.buildResults.record(current.state, request.entry, result.moduleNames,
+				FileSystem.absolutePath(request.output));
+	}
+
+	/** Whether a build of `request` writes only its output and the files named after it, which a stored result vouches for. */
+	static function answerable(request:CompilerRequest):Bool
+		return !request.live && request.baseline == null && request.publishedOutput == null && request.irOutput == null
+			&& request.inputsOutput == null && request.ffiHeader == null && request.baselineOutput == null
+			&& request.dumpFunction < 0 && !BackendTargets.parse(request.target).match(HashLinkC);
+
 	/** The identity of the query store of a session of `configuration`: what it holds is the work of this compiler's build. */
 	function storeIdentity(configuration:String):String
 		return program() + "\n" + configuration;

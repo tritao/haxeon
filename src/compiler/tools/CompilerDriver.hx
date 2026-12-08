@@ -29,21 +29,72 @@ import sys.io.File;
 
 /** Executes one compiler request and writes its deterministic artifacts. */
 class CompilerDriver {
-	public static function compile(request:CompilerRequest, ?progress:String->Void, ?session:CompilerSession,
+	public static function compile(request:CompilerRequest, @:escaping ?progress:String->Void, ?session:CompilerSession,
 			?cancellation:CancellationToken,
 			?published:() -> Void, ?diagnostics:String->Void):CompileResult {
 		if (cancellation != null)
 			cancellation.check();
-		var report = progress == null ? (message:String) -> {} : progress,
-			verbosity = request.verbosity;
+		return compilePrepared(prepare(request, progress, session), cancellation, published, diagnostics);
+	}
+
+	/**
+	 * A build no later one in the process follows (`HaxeonCompiler`): one a query store's result answers, writing and typing
+	 * nothing, when everything the build it stands for read and wrote holds (`BuildResults`), and otherwise `compile`'s, whose
+	 * result the store keeps for the next.
+	 */
+	public static function compileOnce(request:CompilerRequest, @:escaping progress:String->Void,
+			session:CompilerSession,
+			@:escaping diagnostics:String->Void):Void {
+		var run = prepare(request, progress, session);
+		var stored = session.storedBuild(request);
+		if (stored == null) {
+			session.recordBuild(request, compilePrepared(run, null, null, diagnostics));
+			return;
+		}
+		var printer = new DiagnosticPrinter(request, session.sourcePlaces);
+		run.compiler.reportStoredWarnings(stored.warnings, warnings -> diagnostics(printer.warnings(warnings)));
+		if (request.verbosity.atLeast(Verbosity.Detailed))
+			run.report("driver phases (ms): prepare=" + milliseconds(run.preparedAt - run.requestStartedAt) + " answer="
+				+ milliseconds(Sys.time() * 1000.0 - run.preparedAt) + " (reused: stored result, modules: "
+				+ stored.moduleNames.length + ")");
+		run.progressReport("compiled " + Std.string(request.paths.length) + " source files -> " + request.output
+			+ " (stored result)");
+	}
+
+	static function prepare(request:CompilerRequest, @:escaping progress:Null<String->Void>,
+			session:Null<CompilerSession>):DriverRun {
+		var report = progress == null ? (message:String) -> {} : progress;
 		// Progress at `normal`; the phase and allocation reports, which tools parse, at `detailed`; the pass reports at `diagnostic`.
-		var progressReport = verbosity.atLeast(Verbosity.Normal) ? report : (message:String) -> {};
+		var progressReport = request.verbosity.atLeast(Verbosity.Normal) ? report : (message:String) -> {};
 		var requestStartedAt = Sys.time() * 1000.0;
 		var allocationAtStart = AllocationMeter.sample();
-		var memoryContract = request.memoryContract == null ? null : MemoryContractCodec.load(request.memoryContract);
 		progressReport("loading " + Std.string(request.paths.length) + " sources");
-		var compilerSession = session == null ? new CompilerSession() : session,
-			compiler = compilerSession.prepare(request, report);
+		var compilerSession = session == null ? new CompilerSession() : session;
+		return {
+			request: request,
+			report: report,
+			progressReport: progressReport,
+			requestStartedAt: requestStartedAt,
+			allocationAtStart: allocationAtStart,
+			session: session,
+			compilerSession: compilerSession,
+			compiler: compilerSession.prepare(request, report),
+			preparedAt: Sys.time() * 1000.0
+		};
+	}
+
+	static function compilePrepared(run:DriverRun, cancellation:Null<CancellationToken>, published:Null<() -> Void>,
+			diagnostics:Null<String->Void>):CompileResult {
+		var request = run.request,
+			report = run.report,
+			verbosity = request.verbosity,
+			progressReport = run.progressReport,
+			requestStartedAt = run.requestStartedAt,
+			allocationAtStart = run.allocationAtStart,
+			session = run.session,
+			compilerSession = run.compilerSession,
+			compiler = run.compiler;
+		var memoryContract = request.memoryContract == null ? null : MemoryContractCodec.load(request.memoryContract);
 		// A persistent session serves interactive and batch requests alike, so the mode is set per request.
 		compiler.livePatching = request.live;
 		compiler.developmentMetadata = request.buildMode == "development";
@@ -68,7 +119,7 @@ class CompilerDriver {
 			exports: request.exports,
 			standardLibrary: request.stdlib
 		} : null;
-		var preparedAt = Sys.time() * 1000.0;
+		var preparedAt = run.preparedAt;
 		var allocationAfterPrepare = AllocationMeter.sample();
 		progressReport("compiling entry " + request.entry);
 		var result = compiler.compile(request.entry, cancellation, false);
@@ -568,4 +619,17 @@ class CompilerDriver {
 		}
 		return lines.join("\n") + (lines.length == 0 ? "" : "\n");
 	}
+}
+
+/** A request the driver prepared the session for (`CompilerDriver.prepare`), with what its reports count from. */
+private typedef DriverRun = {
+	final request:CompilerRequest;
+	final report:String->Void;
+	final progressReport:String->Void;
+	final requestStartedAt:Float;
+	final allocationAtStart:compiler.core.AllocationMeter.AllocationSnapshot;
+	final session:Null<CompilerSession>;
+	final compilerSession:CompilerSession;
+	final compiler:compiler.Compiler;
+	final preparedAt:Float;
 }

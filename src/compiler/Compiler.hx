@@ -599,7 +599,7 @@ class Compiler {
 		if (analysisOnly)
 			throw new InternalError("an analysis-only session (Compiler.analysisOnly) does not build");
 		sessionUsed = true;
-		refreshEmbeddedInputs();
+		refreshInputs();
 		var hashLink = state.backend.hashLink();
 		if (hashLink == null)
 			throw new InternalError("Compacting a module is a HashLink operation");
@@ -721,7 +721,7 @@ class Compiler {
 	/** Update semantic state without assembling or publishing a runtime artifact, as `request` asks (an editor's, by default). */
 	public function analyze(entryModule:String, ?token:CancellationToken, ?request:AnalysisRequest):AnalysisResult {
 		sessionUsed = true;
-		refreshEmbeddedInputs();
+		refreshInputs();
 		return new AnalysisTransaction(this, entryModule, token, request ?? {}).run();
 	}
 
@@ -831,7 +831,12 @@ class Compiler {
 		var suppressions = state.warningSuppressions;
 		if (suppressions != null && suppressions.suppresses(diagnostic.code, diagnostic.span.start))
 			return null;
-		return switch compiler.WarningRule.levelOf(options.warnings, state.name, diagnostic.code) {
+		return warningAtLevel(state.name, diagnostic);
+	}
+
+	/** `diagnostic`, a warning of module `module` its source does not suppress, at the level the rules give it, or null when it is off. */
+	public function warningAtLevel(module:String, diagnostic:Diagnostic):Null<Diagnostic> {
+		return switch compiler.WarningRule.levelOf(options.warnings, module, diagnostic.code) {
 			case Off: null;
 			case Warn: diagnostic;
 			case Error:
@@ -850,9 +855,24 @@ class Compiler {
 	 * Reports the given modules' warnings (`warnings`) through `report`, all at once and only when there are some, and throws the
 	 * ones the rules raise to errors, which fail the compile as any error does.
 	 */
-	public function reportWarnings(moduleNames:Array<String>, report:Array<Diagnostic>->Void):Void {
+	public function reportWarnings(moduleNames:Array<String>, report:Array<Diagnostic>->Void):Void
+		reportLeveled(warnings(moduleNames), report);
+
+	/** Reports, as `reportWarnings` does, the warnings a stored build result gave (`BuildResults.answer`), at the rules' levels. */
+	public function reportStoredWarnings(stored:Array<{module:String, diagnostic:Diagnostic}>,
+			report:Array<Diagnostic>->Void):Void {
+		var leveled:Array<Diagnostic> = [];
+		for (warning in stored) {
+			var diagnostic = warningAtLevel(warning.module, warning.diagnostic);
+			if (diagnostic != null)
+				leveled.push(diagnostic);
+		}
+		reportLeveled(leveled, report);
+	}
+
+	function reportLeveled(leveled:Array<Diagnostic>, report:Array<Diagnostic>->Void):Void {
 		var shown:Array<Diagnostic> = [], errors:Array<Diagnostic> = [];
-		for (warning in warnings(moduleNames))
+		for (warning in leveled)
 			if (warning.severity.match(Warning))
 				shown.push(warning);
 			else
@@ -863,7 +883,9 @@ class Compiler {
 			throw new CompileError(errors[0], errors.slice(1));
 	}
 
-	function refreshEmbeddedInputs():Void {
+	/** Sets what a build reads as its inputs now: the lists given a part at a time, and the embedded texts as their files hold them. */
+	public function refreshInputs():Void {
+		state.inputs.settle();
 		for (module in modules) {
 			if (module.ast == null)
 				continue;
@@ -893,7 +915,7 @@ class Compiler {
 		if (analysisOnly)
 			throw new InternalError("an analysis-only session (Compiler.analysisOnly) does not build");
 		sessionUsed = true;
-		refreshEmbeddedInputs();
+		refreshInputs();
 		var cached = cachedCompileResult, cachedEntry = cachedCompileEntry;
 		if (!publication.status().tracking
 			&& !options.checkReuse
