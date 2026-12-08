@@ -184,6 +184,9 @@ class SessionState {
 	 */
 	public var stageMemos(default, null):compiler.ir.reuse.IrStageMemos;
 
+	/** What the prune and retention read of each function's IR (`UnitIrFacts`), kept with the store; every copy shares it. */
+	public var unitIrFacts(default, null):compiler.ir.reuse.IrFunctionValues<ModuleFunctionEdges.UnitIrFacts>;
+
 	/**
 	 * What the HashLink backend's steps over the final IR work out from each function (`HlFunctionQueries`), in the session's
 	 * database; every copy shares it, as `stageMemos`.
@@ -472,6 +475,7 @@ class SessionState {
 			ownerSpecializations = queries.register(new ComputedQueryKind<OwnerSpecialization>("owner-specializations",
 				(left, right) -> left == right, null, symbolName, true));
 			stageMemos = new compiler.ir.reuse.IrStageMemos(queries, generation, functions);
+			unitIrFacts = ModuleFunctionEdges.UnitIrFacts.kind(queries, functions);
 			storedModules = queries.register(new compiler.modules.StoredModules());
 			buildResults = queries.register(new BuildResults());
 		} else {
@@ -491,6 +495,7 @@ class SessionState {
 			programNames = sharing.programNames;
 			ownerSpecializations = sharing.ownerSpecializations;
 			stageMemos = sharing.stageMemos;
+			unitIrFacts = sharing.unitIrFacts;
 		}
 		assemblyOrder = sharing == null ? new FrontendCompilation.AssemblyOrder() : sharing.assemblyOrder;
 		hlFunctions = sharing == null ? new compiler.hl.incremental.HlFunctionQueries(queries,

@@ -2373,7 +2373,7 @@ class FrontendCompilation {
 			var fn = holder.units.typed(name);
 			if (fn == null)
 				continue;
-			var edge = ModuleFunctionEdges.helperEdges(holder, facts).get(name),
+			var edge = ModuleFunctionEdges.helperEdges(holder, facts, context.state.unitIrFacts).get(name),
 				helpers = edge == null ? null : edge.uses;
 			if (helpers != null)
 				for (helper in helpers)
@@ -3708,7 +3708,7 @@ class FrontendCompilation {
 		for (module in modules) {
 			var state = context.state.modules.get(module);
 			if (state != null)
-				for (name => entry in ModuleFunctionEdges.retention(state)) {
+				for (name => entry in ModuleFunctionEdges.retention(state, context.state.unitIrFacts)) {
 					if (anySelected && typedAgainIn(state, selected, name))
 						continue;
 					var helperOf = entry.enumHash == null ? null : enumsByHash.get(entry.enumHash);
@@ -3841,7 +3841,8 @@ class FrontendCompilation {
 		}
 		if (!Maps.isEmpty(result)) {
 			var called = ModuleFunctionEdges.stillCalled(session.modules, modules.copy(),
-				(holder, name) -> typedAgainIn(holder, selected, name), owners, invalidated, session.declarationFacts);
+				(holder, name) -> typedAgainIn(holder, selected, name), owners, invalidated, session.declarationFacts,
+				session.unitIrFacts);
 			for (name in called.keys())
 				if (result.exists(name))
 					result.set(name, true);

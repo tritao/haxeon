@@ -2,6 +2,8 @@ package compiler.compilation;
 
 import compiler.core.InternalError;
 import compiler.core.Maps;
+import compiler.ir.model.IrFunction;
+import compiler.ir.reuse.IrFunctionValues;
 import compiler.modules.ModuleState;
 import compiler.types.TypedAst.FunctionOriginKind;
 import compiler.types.TypedAst.TypedFunction;
@@ -41,8 +43,10 @@ typedef RetentionEntry = {
  * asked for; a function changed or removed since is marked (`changed`) and read again the next time its part is asked for, so a
  * kept function is not read at all, and each part reads a changed function in the build that asks, as reading every body did.
  * A function with nothing to contribute has no entry. A module's copy has its own edges, so a build that is not taken leaves those
- * of the state it copied.
+ * of the state it copied. What a part reads of a function's IR is that function's `UnitIrFacts`, which the session's database keeps,
+ * so a part made again (after a restart, every part is) reads no body.
  */
+@:allow(compiler.compilation.UnitIrFacts)
 class ModuleFunctionEdges {
 	var helpers:Null<Map<String, HelperEdge>> = null;
 	var helperChanges:Null<Map<String, Bool>> = null;
@@ -185,16 +189,16 @@ class ModuleFunctionEdges {
 			|| name.indexOf(compiler.types.typing.KeyPathRuntime.CACHE_SEPARATOR) >= 0;
 
 	/** The prune's part of the module's edges, brought up to date with its functions. */
-	public static function helperEdges(state:ModuleState,
-			facts:compiler.semantic.DeclarationFacts):compiler.core.ReadOnlyMap<String, HelperEdge> {
+	public static function helperEdges(state:ModuleState, facts:compiler.semantic.DeclarationFacts,
+			irFacts:IrFunctionValues<UnitIrFacts>):compiler.core.ReadOnlyMap<String, HelperEdge> {
 		var edges = edgesOf(state), part = edges.helpers;
 		if (part == null) {
 			var made:Map<String, HelperEdge> = [];
 			for (name in state.units.typedNames())
 				if (!state.units.hasIr(name))
-					update(made, name, helperEdge(state, name, facts));
+					update(made, name, helperEdge(state, name, facts, irFacts));
 			for (name in state.units.irNames())
-				update(made, name, helperEdge(state, name, facts));
+				update(made, name, helperEdge(state, name, facts, irFacts));
 			part = !Maps.isEmpty(made) ? made : noHelperEdges;
 			edges.helpers = part;
 			return part;
@@ -203,7 +207,7 @@ class ModuleFunctionEdges {
 		if (changes != null) {
 			edges.helperChanges = null;
 			for (name in changes.keys()) {
-				var edge = helperEdge(state, name, facts);
+				var edge = helperEdge(state, name, facts, irFacts);
 				if (part == noHelperEdges) {
 					if (edge == null)
 						continue;
@@ -217,12 +221,13 @@ class ModuleFunctionEdges {
 	}
 
 	/** Retention's part of the module's edges, brought up to date with its functions: one entry per IR function that has one. */
-	public static function retention(state:ModuleState):compiler.core.ReadOnlyMap<String, RetentionEntry> {
+	public static function retention(state:ModuleState,
+			irFacts:IrFunctionValues<UnitIrFacts>):compiler.core.ReadOnlyMap<String, RetentionEntry> {
 		var edges = edgesOf(state), part = edges.retained;
 		if (part == null) {
 			var made:Map<String, RetentionEntry> = [];
 			for (name in state.units.irNames())
-				update(made, name, retentionEntry(state, name));
+				update(made, name, retentionEntry(state, name, irFacts));
 			part = !Maps.isEmpty(made) ? made : noRetention;
 			edges.retained = part;
 			return part;
@@ -231,7 +236,7 @@ class ModuleFunctionEdges {
 		if (changes != null) {
 			edges.retainedChanges = null;
 			for (name in changes.keys()) {
-				var entry = retentionEntry(state, name);
+				var entry = retentionEntry(state, name, irFacts);
 				if (part == noRetention) {
 					if (entry == null)
 						continue;
@@ -303,17 +308,16 @@ class ModuleFunctionEdges {
 		else
 			part.remove(name);
 
-	static function helperEdge(state:ModuleState, name:String,
-			facts:compiler.semantic.DeclarationFacts):Null<HelperEdge> {
+	/** The prune's part of function `name`; with no `irFacts`, its IR's facts are made afresh (`check`). */
+	static function helperEdge(state:ModuleState, name:String, facts:compiler.semantic.DeclarationFacts,
+			irFacts:Null<IrFunctionValues<UnitIrFacts>>):Null<HelperEdge> {
 		var fn = state.units.typed(name), ir = state.units.ir(name);
 		var isShared = fn != null && shared(fn), uses:Null<Array<String>> = null;
-		if (ir != null)
-			for (callee in FrontendCompilation.callsIn(ir))
-				if (sharedName(callee)) {
-					if (uses == null)
-						uses = [];
-					uses.push(callee);
-				}
+		if (ir != null) {
+			var calls = UnitIrFacts.within(irFacts, ir).sharedCalls;
+			if (calls != null)
+				uses = calls.copy();
+		}
 		var record = fn == null
 			? null : facts.unitRecord(facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit,
 			name));
@@ -330,7 +334,9 @@ class ModuleFunctionEdges {
 		return !isShared && uses == null ? null : {shared: isShared, uses: uses};
 	}
 
-	static function retentionEntry(state:ModuleState, name:String):Null<RetentionEntry> {
+	/** Retention's part of function `name`; with no `irFacts`, its IR's facts are made afresh (`check`). */
+	static function retentionEntry(state:ModuleState, name:String,
+			irFacts:Null<IrFunctionValues<UnitIrFacts>>):Null<RetentionEntry> {
 		var ir = state.units.ir(name);
 		if (ir == null)
 			return null;
@@ -342,8 +348,7 @@ class ModuleFunctionEdges {
 		var owner = root == null ? null : root.physicalOwner,
 			enumHash = compiler.types.typing.EnumRuntimeType.helperHash(name),
 			specialization = FrontendCompilation.functionSpecializationOf(state, name),
-			named = FrontendCompilation.typeMentions(ir),
-			mentions = namesGenerated(named) ? named : null;
+			mentions = UnitIrFacts.within(irFacts, ir).mentions;
 		if (owner == null && enumHash == null && specialization == null && mentions == null)
 			return null;
 		return {
@@ -373,14 +378,15 @@ class ModuleFunctionEdges {
 	 */
 	public static function stillCalled(modules:Map<String, ModuleState>, names:Array<String>,
 			typedAgain:(ModuleState, String) -> Bool, owners:Map<String, String>,
-			invalidated:Map<String, Bool>, facts:compiler.semantic.DeclarationFacts):Map<String, Bool> {
+			invalidated:Map<String, Bool>, facts:compiler.semantic.DeclarationFacts,
+			irFacts:IrFunctionValues<UnitIrFacts>):Map<String, Bool> {
 		var reachable = [for (name in names) name => true];
 		var holders:Map<String, ModuleState> = [],
 			kept:Map<String, Bool> = [],
 			pending:Array<String> = [];
 		for (name => state in modules) {
 			var inProgram = reachable.exists(name);
-			for (helper => edge in helperEdges(state, facts)) {
+			for (helper => edge in helperEdges(state, facts, irFacts)) {
 				if (!edge.shared)
 					continue;
 				if (!holders.exists(helper) || inProgram)
@@ -410,7 +416,7 @@ class ModuleFunctionEdges {
 		for (name in names.copy()) {
 			var state = modules.get(name);
 			if (state != null)
-				for (caller => edge in helperEdges(state, facts)) {
+				for (caller => edge in helperEdges(state, facts, irFacts)) {
 					var called = edge.uses;
 					if (called != null && owners.exists(caller) && !typedAgain(state, caller))
 						for (callee in called) {
@@ -425,7 +431,7 @@ class ModuleFunctionEdges {
 			if (helper == null)
 				break;
 			var holder = holders.get(helper),
-				edge = holder == null ? null : helperEdges(holder, facts).get(helper),
+				edge = holder == null ? null : helperEdges(holder, facts, irFacts).get(helper),
 				called = edge == null ? null : edge.uses;
 			if (called != null)
 				for (callee in called) {
@@ -454,19 +460,26 @@ class ModuleFunctionEdges {
 				if (shared(fn) && !sharedName(helper))
 					throw new InternalError('shared helper "$helper" is not named as a shared helper');
 			}
-			var facts = session.declarationFacts, kept = helperEdges(state, facts);
+			var facts = session.declarationFacts,
+				irFacts = session.unitIrFacts,
+				kept = helperEdges(state, facts, irFacts);
+			for (fnName in state.units.irNames()) {
+				var ir = state.units.ir(fnName), stored = ir == null ? null : irFacts.of(ir);
+				if (ir != null && stored != null && !UnitIrFacts.same(stored, UnitIrFacts.of(ir)))
+					throw new InternalError('--check-reuse: the IR facts kept for "$fnName" differ from its IR');
+			}
 			for (fnName in state.units.typedNames())
-				if (!sameHelper(helperEdge(state, fnName, facts), kept.get(fnName)))
+				if (!sameHelper(helperEdge(state, fnName, facts, null), kept.get(fnName)))
 					throw new InternalError('module "$name" keeps another helper edge of "$fnName" than the function gives');
 			for (fnName in state.units.irNames())
-				if (!sameHelper(helperEdge(state, fnName, facts), kept.get(fnName)))
+				if (!sameHelper(helperEdge(state, fnName, facts, null), kept.get(fnName)))
 					throw new InternalError('module "$name" keeps another helper edge of "$fnName" than the function gives');
 			for (fnName in kept.keys())
 				if (!state.units.hasTyped(fnName) && !state.units.hasIr(fnName))
 					throw new InternalError('module "$name" keeps a helper edge of "$fnName", which it does not hold');
-			var retained = retention(state);
+			var retained = retention(state, irFacts);
 			for (fnName in state.units.irNames())
-				if (!sameEntry(retentionEntry(state, fnName), retained.get(fnName)))
+				if (!sameEntry(retentionEntry(state, fnName, null), retained.get(fnName)))
 					throw new InternalError('module "$name" keeps another retention entry of "$fnName" than the function gives');
 			for (fnName in retained.keys())
 				if (!state.units.hasIr(fnName))
@@ -497,4 +510,86 @@ class ModuleFunctionEdges {
 	static function sameNames(left:Null<Array<String>>, right:Null<Array<String>>):Bool
 		return left == null ? right == null : right != null
 			&& compiler.ir.model.Ir.IrObjectTools.sameNames(left, right);
+}
+
+/**
+ * What the prune and retention read of a function's IR (`ModuleFunctionEdges`): the shared helpers it calls, each once in the order
+ * its body calls them, and the types it names when one of them is a generated type retention may keep. Made from the IR alone and
+ * kept in the session's database by the function (`IrFunctionValues`, ADR 0025 decision 9), so a restarted build takes it from the
+ * store rather than decoding the body.
+ */
+class UnitIrFacts {
+	public static inline final KIND = "unit-ir-facts";
+
+	public final sharedCalls:Null<Array<String>>;
+	public final mentions:Null<FrontendCompilation.TypeMentions>;
+
+	function new(sharedCalls:Null<Array<String>>, mentions:Null<FrontendCompilation.TypeMentions>) {
+		this.sharedCalls = sharedCalls;
+		this.mentions = mentions;
+	}
+
+	/** The facts of `ir`, read from its body. */
+	public static function of(ir:IrFunction):UnitIrFacts {
+		var calls:Null<Array<String>> = null;
+		for (callee in FrontendCompilation.callsIn(ir))
+			if (ModuleFunctionEdges.sharedName(callee)) {
+				if (calls == null)
+					calls = [];
+				calls.push(callee);
+			}
+		var named = FrontendCompilation.typeMentions(ir);
+		return new UnitIrFacts(calls, ModuleFunctionEdges.namesGenerated(named) ? named : null);
+	}
+
+	/** The facts of `ir` as `kind` keeps them, made and kept when it has none; made afresh with no kind. */
+	public static function within(kind:Null<IrFunctionValues<UnitIrFacts>>, ir:IrFunction):UnitIrFacts {
+		if (kind == null)
+			return of(ir);
+		var known = kind.of(ir);
+		return known != null ? known : kind.keep(ir, of(ir));
+	}
+
+	/** The session's kind of them, written to its store with the functions of `table`. */
+	public static function kind(database:compiler.query.QueryDatabase,
+			table:compiler.ir.codec.IrFunctionTable):IrFunctionValues<UnitIrFacts>
+		return new IrFunctionValues<UnitIrFacts>(database, KIND, same)
+			.persistAs(table,
+			new compiler.query.QueryStore.QueryValueCodec<UnitIrFacts>((facts, _, output) -> write(facts, output),
+			(input, _) -> read(input)));
+
+	public static function same(left:UnitIrFacts, right:UnitIrFacts):Bool {
+		var leftMentions = left.mentions, rightMentions = right.mentions;
+		return ModuleFunctionEdges.sameNames(left.sharedCalls, right.sharedCalls)
+			&& (leftMentions == null ? rightMentions == null : rightMentions != null
+			&& FrontendCompilation.sameTypeMentions(leftMentions, rightMentions));
+	}
+
+	static function write(facts:UnitIrFacts, output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		writeNames(facts.sharedCalls, output);
+		var mentions = facts.mentions;
+		writeNames(mentions == null ? null : mentions.classes, output);
+		writeNames(mentions == null ? null : mentions.enums, output);
+	}
+
+	static function read(input:compiler.query.QueryStore.QueryStoreReader):UnitIrFacts {
+		var calls = readNames(input), classes = readNames(input), enums = readNames(input);
+		return new UnitIrFacts(calls, classes == null || enums == null ? null : {classes: classes, enums: enums});
+	}
+
+	/** A list of names, or null for none: -1 is null, so an empty list stays one. */
+	static function writeNames(names:Null<Array<String>>, output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		if (names == null) {
+			output.int(-1);
+			return;
+		}
+		output.int(names.length);
+		for (name in names)
+			output.text(name);
+	}
+
+	static function readNames(input:compiler.query.QueryStore.QueryStoreReader):Null<Array<String>> {
+		var count = input.int();
+		return count < 0 ? null : [for (_ in 0...count) input.text()];
+	}
 }
