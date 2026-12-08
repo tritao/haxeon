@@ -128,9 +128,12 @@ class IrEntryPrune {
 		for (fn in program.functions)
 			if (!reachable.exists(fn.name))
 				removed.set(fn.name, true);
+		// Only methods whose function was present and pruned belong in `removedMethods`: demand typing leaves an unconstructed
+		// library class's methods untyped (never in `program.functions`), so `IrReachability.prune` merely drops their dangling
+		// table entries as `IrProgramAssembler.generate` does for unpruned programs.
 		for (object in program.objects)
 			for (method in object.methods)
-				if (!reachable.exists(method.functionName.name))
+				if (removed.exists(method.functionName.name))
 					removedMethods.set(object.name + "\u0001" + method.name, true);
 		IrReachability.prune(program, reachable);
 		var uninitialized:Map<String, Bool> = [];
