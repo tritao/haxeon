@@ -41,7 +41,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	/** By module, the state the store was last written from. */
 	var written:Map<String, ModuleState> = [];
 
-	var writtenDeclarations:Null<TypedDeclarations> = null;
+	/** What the store was last written from of the declarations: what it holds of them (`StoredDeclarations`). */
+	var writtenDeclarations:Null<StoredDeclarations> = null;
 
 	/** By module, where the record a load found starts, until a build restores it. */
 	final pending:Map<String, StoredRecord> = [];
@@ -77,7 +78,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		var current = modules;
 		if (current == null)
 			return false;
-		if (declarations != writtenDeclarations)
+		if (!StoredDeclarations.of(declarations).same(writtenDeclarations))
 			return true;
 		for (name => state in current)
 			if (written.get(name) != state)
@@ -116,9 +117,9 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			output.flag(false);
 			written.remove(name);
 		}
-		var declared = declarations;
-		output.flag(since == 0 || declared != writtenDeclarations);
-		if (since == 0 || declared != writtenDeclarations) {
+		var declared = StoredDeclarations.of(declarations);
+		output.flag(since == 0 || !declared.same(writtenDeclarations));
+		if (since == 0 || !declared.same(writtenDeclarations)) {
 			var start = output.beginSection();
 			writeDeclarations(new ModuleRecordWriter(output, held), declared);
 			output.endSection(start);
@@ -411,36 +412,29 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	 * the reuse of the last build's declarations (`ProgramTyper.declarationsKept`) never does, as the semantic program it needs is
 	 * not stored.
 	 */
-	static function writeDeclarations(writer:ModuleRecordWriter, declarations:Null<TypedDeclarations>):Void {
+	static function writeDeclarations(writer:ModuleRecordWriter, declarations:StoredDeclarations):Void {
 		var output = writer.output;
-		var classes = declarations == null ? [] : [
-			for (entry in declarations.classes)
-				if (entry.specializationOrigin != null
-				|| compiler.compilation.ModuleFunctionEdges.generatedTypeName(entry.name)) entry
-		];
-		var storable = declarations != null;
-		for (entry in classes)
+		var storable = declarations.present;
+		for (entry in declarations.classes)
 			if (!ModuleRecordWriter.storable(entry))
 				storable = false;
 		output.flag(storable);
-		if (declarations == null || !storable)
+		if (!storable)
 			return;
-		output.count(classes.length);
-		for (entry in classes)
+		output.count(declarations.classes.length);
+		for (entry in declarations.classes)
 			writer.generatedClass(entry);
-		var enums = [for (entry in declarations.enums) if (entry.specializationOrigin != null) entry];
-		output.count(enums.length);
-		for (entry in enums) {
+		output.count(declarations.enums.length);
+		for (entry in declarations.enums) {
 			output.text(entry.name);
 			output.text(entry.specializationOrigin ?? "");
 			writer.types.types(entry.specializationArguments ?? []);
 		}
-		var aliases = [for (key in declarations.genericOwnerAliases.keys()) key];
-		aliases.sort(Reflect.compare);
-		output.count(aliases.length);
-		for (key in aliases) {
-			output.text(key);
-			output.text(declarations.genericOwnerAliases.get(key) ?? "");
+		var pairs = declarations.aliases.length >> 1;
+		output.count(pairs);
+		for (index in 0...pairs) {
+			output.text(declarations.aliases[index * 2]);
+			output.text(declarations.aliases[index * 2 + 1]);
 		}
 	}
 
@@ -467,6 +461,63 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			aliases.set(key, input.text());
 		}
 		return new TypedDeclarations(classes, enums, [], [], aliases);
+	}
+}
+
+/**
+ * What a store holds of a build's declarations (`StoredModules.writeDeclarations`): the classes no source declares, the enum
+ * specializations and the owner aliases. A build makes its enum specializations' entries again, so two builds hold the same when
+ * those have the same names (a specialization's name is its origin and arguments), the classes are the same entries, and the
+ * aliases the same pairs.
+ */
+private class StoredDeclarations {
+	/** Whether a build had declarations at all. */
+	public final present:Bool;
+
+	public final classes:Array<TypedClass>;
+	public final enums:Array<compiler.types.TypedAst.TypedEnum>;
+
+	/** The aliases as key, owner pairs, by key. */
+	public final aliases:Array<String>;
+
+	function new(present:Bool, classes:Array<TypedClass>, enums:Array<compiler.types.TypedAst.TypedEnum>,
+			aliases:Array<String>) {
+		this.present = present;
+		this.classes = classes;
+		this.enums = enums;
+		this.aliases = aliases;
+	}
+
+	public static function of(declarations:Null<TypedDeclarations>):StoredDeclarations {
+		if (declarations == null)
+			return new StoredDeclarations(false, [], [], []);
+		var keys = [for (key in declarations.genericOwnerAliases.keys()) key], aliases:Array<String> = [];
+		keys.sort(Reflect.compare);
+		for (key in keys) {
+			aliases.push(key);
+			aliases.push(declarations.genericOwnerAliases.get(key) ?? "");
+		}
+		return new StoredDeclarations(true, [
+			for (entry in declarations.classes)
+				if (entry.specializationOrigin != null
+				|| compiler.compilation.ModuleFunctionEdges.generatedTypeName(entry.name)) entry
+		], [for (entry in declarations.enums) if (entry.specializationOrigin != null) entry], aliases);
+	}
+
+	public function same(other:Null<StoredDeclarations>):Bool {
+		if (other == null || other.present != present || other.classes.length != classes.length
+			|| other.enums.length != enums.length || other.aliases.length != aliases.length)
+			return false;
+		for (index in 0...classes.length)
+			if (other.classes[index] != classes[index])
+				return false;
+		for (index in 0...enums.length)
+			if (other.enums[index].name != enums[index].name)
+				return false;
+		for (index in 0...aliases.length)
+			if (other.aliases[index] != aliases[index])
+				return false;
+		return true;
 	}
 }
 
