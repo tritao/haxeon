@@ -100,7 +100,7 @@ class IrFunctionStages {
 		for (index in 0...count) {
 			var fn = functions[index],
 				key = fn.symbol.functionKey(),
-				slot = kind.slotFor(partKeys == null ? key : stage.partKey(part, partKeys, key));
+				slot = kind.slotFor(partKeys == null ? key : stage.partKey(partKeys, key));
 			if (stage.madeFrom(slot, fn.version)) {
 				slots[index] = slot;
 				summaries[index] = readSummaries ? stage.keptSummary(slot, fn, pass, checks, name) : 0;

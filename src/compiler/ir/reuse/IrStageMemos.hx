@@ -388,9 +388,6 @@ class IrStageQueries {
 
 	final functionsByKey:Array<Int> = [];
 
-	/** By key, the part it is of (`partKey`, `sharedKey`), when the kind keys its functions by part. */
-	final partsByKey:Array<String> = [];
-
 	/**
 	 * Whether a function put into the kind again the same is the one kept (`settle`): a kind of what the stages make afresh every
 	 * build, where a stage's own kind keeps what it made by the function it was made from. And whether the stages share the kind
@@ -417,10 +414,12 @@ class IrStageQueries {
 		this.settles = settles;
 		this.shared = shared;
 		// Locals, so that naming a key does not read the queries before they are made.
-		var byKey = functionsByKey, partOf = partsByKey;
+		var byKey = functionsByKey, ownParts = parts, ownSharedParts = sharedParts;
 		function keyName(key:Int):String
 			return byKey.length > 0
-				? partOf[key] + PART_END + IrStageMemos.functionName(byKey[key]) : IrStageMemos.functionName(key);
+				? partOf(key, byKey[key], shared ? null : ownParts,
+				ownSharedParts) + PART_END + IrStageMemos.functionName(byKey[key])
+				: IrStageMemos.functionName(key);
 		functions = database.register(new compiler.query.ComputedQueryKind<IrFunction>(name,
 			settles ? compiler.ir.codec.IrFunctionStateEquality.same : IrStageMemos.sameObject, null, keyName));
 		visits = new IrStageFacts.IrFactVisits<IrFunction>(functions);
@@ -437,7 +436,24 @@ class IrStageQueries {
 			return compiler.ir.model.IrSymbol.of(name).functionKey();
 		var part = name.substr(0, end),
 			named = compiler.ir.model.IrSymbol.of(name.substr(end + PART_END.length)).functionKey();
-		return shared ? sharedKey(part, named) : partKey(part, this.part(part), named);
+		return shared ? sharedKey(part, named) : partKey(this.part(part), named);
+	}
+
+	/**
+	 * The part `key`, of the function whose name's number is `named`, is of: among `parts` (`partKey`), or `sharedParts` for a kind
+	 * the stages share (`sharedKey`). Found by looking, as only a store asks, when it names the key.
+	 */
+	static function partOf(key:Int, named:Int, parts:Null<Map<String, Array<Int>>>,
+			sharedParts:Map<String, Map<Int, Int>>):String {
+		if (parts == null) {
+			for (name => keys in sharedParts)
+				if (keys.get(named) == key)
+					return name;
+		} else
+			for (name => keys in parts)
+				if (named < keys.length && keys[named] == key + 1)
+					return name;
+		throw new compiler.core.InternalError('the IR stage key $key is of no part');
 	}
 
 	/** What a memo was made from, besides a function: its name, or nothing it keeps. */
@@ -492,13 +508,12 @@ class IrStageQueries {
 	}
 
 	/** The key of the function whose name's number is `named` in the part `name`, whose keys are `keys` (`part`). */
-	public inline function partKey(name:String, keys:Array<Int>, named:Int):Int
-		return named < keys.length && keys[named] != 0 ? keys[named] - 1 : givePartKey(name, keys, named);
+	public inline function partKey(keys:Array<Int>, named:Int):Int
+		return named < keys.length && keys[named] != 0 ? keys[named] - 1 : givePartKey(keys, named);
 
-	function givePartKey(name:String, keys:Array<Int>, named:Int):Int {
+	function givePartKey(keys:Array<Int>, named:Int):Int {
 		var key = functionsByKey.length;
 		functionsByKey.push(named);
-		partsByKey.push(name);
 		if (named >= keys.length)
 			compiler.query.QueryKind.QueryRead.extend(keys, named + 1 + (named >> 1));
 		keys[named] = key + 1;
@@ -525,7 +540,6 @@ class IrStageQueries {
 			return known;
 		var key = functionsByKey.length;
 		functionsByKey.push(named);
-		partsByKey.push(name);
 		keys.set(named, key);
 		return key;
 	}
@@ -613,7 +627,6 @@ class IrStageQueries {
 		parts.clear();
 		sharedParts.clear();
 		functionsByKey.truncate(0);
-		partsByKey.truncate(0);
 	}
 }
 
