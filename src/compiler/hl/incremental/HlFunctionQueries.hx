@@ -108,7 +108,10 @@ class HlFunctionQueries {
 			output) -> writeNatives(found, table, output),
 			(input, _) -> readNatives(table, input)));
 		fieldStores = new IrFunctionValues<IrFieldStores>(database, "hl-field-stores",
-			(left, right) -> left.same(right));
+			(left, right) -> left.same(right))
+			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<IrFieldStores>((stores, _,
+			output) -> IrFieldStores.write(stores, fieldKeys, output),
+			(input, _) -> IrFieldStores.read(fieldKeys, input)));
 		sharedCalls = new IrFunctionValues<SharedCalls>(database, "hl-shared-calls", SharedCalls.same)
 			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<SharedCalls>((form, _,
 			output) -> SharedCalls.write(form, table, output),
@@ -127,10 +130,8 @@ class HlFunctionQueries {
 	}
 
 	/** The edges of `fn` for `plainReach`, kept by the function: read from its body only when the session has none for it. */
-	public function edgesOf(fn:IrFunction):IrBodyEdges {
-		var known = bodyEdges.of(fn);
-		return known != null ? known : bodyEdges.keep(fn, IrBodyEdges.of(fn));
-	}
+	public inline function edgesOf(fn:IrFunction):IrBodyEdges
+		return bodyEdges.made(fn, IrBodyEdges.of);
 
 	/** A number for the tables a build's lowering makes, which no other tables of the session have. */
 	public function numberTables():Int

@@ -90,10 +90,11 @@ class IrInlineEnumEligibility {
 			decide(program, reflectableObjects, builder, null);
 			return;
 		}
-		var memo:compiler.ir.reuse.IrWalkMemo<IrInlineEnumUses, IrInlineEnumDecision> = stageMemos.step(STEP,
-			IrInlineEnumUses.same),
+		var uses = stageMemos.inlineEnumUses,
+			memo:compiler.ir.reuse.IrWalkMemo<IrInlineEnumUses, IrInlineEnumDecision> = stageMemos.step(STEP,
+				IrInlineEnumUses.same),
 			kept = memo.kept(stageMemos.database, program, program.functions, givenOf(program, reflectableObjects), [],
-				fn -> IrInlineEnumUses.read(fn.encodedBody()));
+				fn -> uses.made(fn, fn -> IrInlineEnumUses.read(fn.encodedBody())));
 		if (kept != null) {
 			take(kept);
 			if (stageMemos.checks
@@ -692,6 +693,59 @@ class IrInlineEnumUses {
 		return left == right
 			|| IrTypeIds.sameList(left.events, right.events) && IrTypeIds.sameList(left.descriptors, right.descriptors)
 			&& IrTypeIds.sameList(left.closures, right.closures) && IrTypeIds.sameList(left.mapStores, right.mapStores);
+
+	/** Writes `uses` for the query store, each type through the segment's identities. */
+	public static function write(uses:IrInlineEnumUses, table:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		var events = uses.events, index = 0;
+		output.count(events.length);
+		while (index < events.length) {
+			var kind = events[index];
+			output.int(kind);
+			output.int(table.typeIndex(IrTypeIds.type(events[index + 1])));
+			output.int(events[index + 2]);
+			if (kind == CAST)
+				output.int(table.typeIndex(IrTypeIds.type(events[index + 3])));
+			index += kind == CAST ? 4 : 3;
+		}
+		var descriptors = uses.descriptors;
+		output.count(descriptors.length);
+		index = 0;
+		while (index < descriptors.length) {
+			output.int(descriptors[index]);
+			output.int(table.typeIndex(IrTypeIds.type(descriptors[index + 1])));
+			output.ints(descriptors, index + 2, DESCRIPTOR - 2);
+			index += DESCRIPTOR;
+		}
+		compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypeIds(uses.closures, table, output);
+		compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypeIds(uses.mapStores, table, output);
+	}
+
+	public static function readStored(table:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):IrInlineEnumUses {
+		var uses = new IrInlineEnumUses(), events = uses.events, count = input.count();
+		while (events.length < count) {
+			var kind = input.int();
+			events.push(kind);
+			events.push(IrTypeIds.id(table.typeAt(input.int())));
+			events.push(input.int());
+			if (kind == CAST)
+				events.push(IrTypeIds.id(table.typeAt(input.int())));
+		}
+		var descriptors = uses.descriptors;
+		count = input.count();
+		while (descriptors.length < count) {
+			descriptors.push(input.int());
+			descriptors.push(IrTypeIds.id(table.typeAt(input.int())));
+			for (_ in 2...DESCRIPTOR)
+				descriptors.push(input.int());
+		}
+		for (id in compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input))
+			uses.closures.push(id);
+		for (id in compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input))
+			uses.mapStores.push(id);
+		return uses;
+	}
 
 	/** Gives `reach` the closures and map stores of the function. */
 	public function follow(reach:IrEnumEscapeReach):Void {

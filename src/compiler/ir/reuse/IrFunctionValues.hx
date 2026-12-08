@@ -73,6 +73,20 @@ class IrFunctionValues<V> extends QueryKindBase {
 		return values[key];
 	}
 
+	/**
+	 * The value made from `fn`: the one kept, else made by `make` from `fn` alone and kept. With `--check-reuse` a kept value is made
+	 * again and compared.
+	 */
+	public function made(fn:IrFunction, make:IrFunction->V):V {
+		var known = of(fn);
+		if (known == null)
+			return keep(fn, make(fn));
+		if (database.checkReuse && !same(known, make(fn)))
+			throw new compiler.core
+				.InternalError('--check-reuse: $kindName kept a value of ${fn.name} that differs from its instructions');
+		return known;
+	}
+
 	/** Keeps `value`, made from `fn` alone, and returns it. */
 	public function keep(fn:IrFunction, value:V):V {
 		var key = fn.symbol.functionKey(), revision = database.revision;

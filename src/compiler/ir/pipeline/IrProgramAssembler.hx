@@ -59,11 +59,6 @@ enum abstract IrAssemblyMode(Int) {
 
 /** Builds complete IR programs and selects their required runtime surface. */
 class IrProgramAssembler {
-	/** What each function needs of the runtime surface (`IrRuntimeNeeds`). */
-	@:processWide("a contribution memo's key, only ever read")
-	public static final RUNTIME_NEEDS =
-		new compiler.ir.reuse.IrStageMemos.IrContributionKey<IrRuntimeNeeds>("runtime-needs");
-
 	/** The function a live build adds to initialize an object's added fields on existing instances. */
 	public static inline final LIVE_INITIALIZER:String = "__liveinit";
 
@@ -1525,7 +1520,7 @@ class IrProgramAssembler {
 /**
  * What one function needs of the runtime surface (`IrProgramAssembler.finish`): which runtime natives its calls and instructions
  * need, the string fast paths and map runtimes it names, and whether it calls a C native, which `finish` rewrites. It depends on
- * the function's body and the program's C natives, so a session keeps it by the function's version (`IrStageMemos.runtimeNeeds`).
+ * the function's body and the program's C natives, so a session keeps it by the function, with the store (`IrStageMemos.runtimeNeeds`).
  */
 class IrRuntimeNeeds {
 	public static inline final EXCEPTION = 2;
@@ -1568,17 +1563,37 @@ class IrRuntimeNeeds {
 		var version = stageMemos == null ? 0 : fn.version;
 		if (stageMemos == null || version == 0)
 			return read(fn.encodedBody(), cNativeNames, runtimeSymbols, key);
-		var memo = stageMemos.contribution(IrProgramAssembler.RUNTIME_NEEDS), known = memo.get(version);
-		if (known == null || known.key != key) {
-			known = read(fn.encodedBody(), cNativeNames, runtimeSymbols, key);
-			memo.keep(version, known);
-		} else if (stageMemos.checks) {
-			var now = read(fn.encodedBody(), cNativeNames, runtimeSymbols, key);
-			if (now.flags != known.flags || now.fastPaths.join(",") != known.fastPaths.join(",")
-				|| now.maps.join(",") != known.maps.join(","))
-				throw new InternalError('--check-reuse: the runtime needs reused for ${fn.name} differ from its body');
+		// Kept needs read against other natives are read again.
+		var kept = stageMemos.runtimeNeeds,
+			known = kept.of(fn),
+			make = (fn:IrFunction) -> read(fn.encodedBody(), cNativeNames,
+				runtimeSymbols, key);
+		return known != null && known.key == key ? kept.made(fn, make) : kept.keep(fn, make(fn));
+	}
+
+	public static function same(left:IrRuntimeNeeds, right:IrRuntimeNeeds):Bool
+		return left.key == right.key && left.flags == right.flags
+			&& left.fastPaths.join(",") == right.fastPaths.join(",")
+			&& left.maps.join(",") == right.maps.join(",");
+
+	/** Writes `needs` for the query store; its key is a number the session's interned texts keep (`IrStageFacts.intern`). */
+	public static function write(needs:IrRuntimeNeeds, output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		output.int(needs.key);
+		output.int(needs.flags);
+		for (names in [needs.fastPaths, needs.maps]) {
+			output.count(names.length);
+			for (name in names)
+				output.text(name);
 		}
-		return known;
+	}
+
+	public static function readStored(input:compiler.query.QueryStore.QueryStoreReader):IrRuntimeNeeds {
+		var needs = new IrRuntimeNeeds(input.int());
+		needs.flags = input.int();
+		for (names in [needs.fastPaths, needs.maps])
+			for (_ in 0...input.count())
+				names.push(input.text());
+		return needs;
 	}
 
 	static function once(list:Array<String>, name:String):Void

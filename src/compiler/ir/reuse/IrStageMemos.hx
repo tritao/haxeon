@@ -105,6 +105,15 @@ class IrStageMemos {
 	/** Each function's walk summary, which every walk of the session reads (`walkSummary`). */
 	final walkSummaries:IrFunctionValues<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary>;
 
+	/** Each function's closures and map stores, which the enum escape reach reads (`IrEnumEscapeReach.storesOf`). */
+	public final escapeStores:IrFunctionValues<Array<Array<Int>>>;
+
+	/** What each function needs of the runtime surface, which the assembly reads (`IrRuntimeNeeds`). */
+	public final runtimeNeeds:IrFunctionValues<compiler.ir.pipeline.IrProgramAssembler.IrRuntimeNeeds>;
+
+	/** Each function's uses of enums, which the inline enum eligibility reads (`IrInlineEnumUses`). */
+	public final inlineEnumUses:IrFunctionValues<compiler.ir.passes.enums.IrInlineEnumEligibility.IrInlineEnumUses>;
+
 	public function new(database:compiler.query.QueryDatabase, inputs:compiler.query.ComputedQueryKind<IrFunction>,
 			table:compiler.ir.codec.IrFunctionTable) {
 		this.database = database;
@@ -119,6 +128,28 @@ class IrStageMemos {
 			_,
 			output) -> compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.write(summary, table, output),
 			(input, _) -> compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.readStored(table, input)));
+		escapeStores = new IrFunctionValues<Array<Array<Int>>>(database, "ir-escape-stores",
+			compiler.ir.analysis.IrEnumEscapeReach.sameStores)
+			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<Array<Array<Int>>>((lists, _, output) -> {
+				IrSummaryItems.writeTypeIds(lists[0], table, output);
+				IrSummaryItems.writeTypeIds(lists[1], table, output);
+			}, (input, _) -> [IrSummaryItems.readTypeIds(table, input), IrSummaryItems.readTypeIds(table, input)]));
+		runtimeNeeds = new IrFunctionValues<compiler.ir.pipeline.IrProgramAssembler.IrRuntimeNeeds>(database,
+			"ir-runtime-needs",
+			compiler.ir.pipeline.IrProgramAssembler.IrRuntimeNeeds.same)
+			.persistAs(table,
+			new compiler.query.QueryStore
+			.QueryValueCodec<compiler.ir.pipeline.IrProgramAssembler.IrRuntimeNeeds>((needs, _,
+			output) -> compiler.ir.pipeline.IrProgramAssembler.IrRuntimeNeeds.write(needs, output),
+			(input, _) -> compiler.ir.pipeline.IrProgramAssembler.IrRuntimeNeeds.readStored(input)));
+		inlineEnumUses =
+			new IrFunctionValues<compiler.ir.passes.enums.IrInlineEnumEligibility.IrInlineEnumUses>(database,
+			"ir-inline-enum-uses", compiler.ir.passes.enums.IrInlineEnumEligibility.IrInlineEnumUses.same)
+			.persistAs(table,
+			new compiler.query.QueryStore
+			.QueryValueCodec<compiler.ir.passes.enums.IrInlineEnumEligibility.IrInlineEnumUses>((uses,
+			_, output) -> compiler.ir.passes.enums.IrInlineEnumEligibility.IrInlineEnumUses.write(uses, table, output),
+			(input, _) -> compiler.ir.passes.enums.IrInlineEnumEligibility.IrInlineEnumUses.readStored(table, input)));
 		verifyAnswers = new compiler.ir.verify.IrVerifyStage.IrVerifyAnswers(stageFacts);
 		// A stage's kind is registered when the stage first runs; a store loaded before that registers the kinds it holds.
 		database.makesKinds(IrStageQueries.family(false, false), name -> queriesOf(name, false, false));
@@ -222,18 +253,16 @@ class IrStageMemos {
 	}
 
 	/**
-	 * The session's walk `name` (`IrWalkMemo`), which follows edges (`IrWalkSummary`) or reads no summary, registered the first time
-	 * a step asks for it.
-	 */
-	/**
 	 * The walk summary of `fn` (`IrWalkSummary`) the session's walks read, kept by the function with the store: read from its body
 	 * only when the session has none for it.
 	 */
-	public function walkSummary(fn:IrFunction):compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary {
-		var known = walkSummaries.of(fn);
-		return known != null ? known : walkSummaries.keep(fn,
-			compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.read(fn));
-	}
+	public inline function walkSummary(fn:IrFunction):compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary
+		return walkSummaries.made(fn, compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.read);
+
+	/**
+	 * The session's walk `name` (`IrWalkMemo`), which follows edges (`IrWalkSummary`) or reads no summary, registered the first time
+	 * a step asks for it.
+	 */
 
 	public function walk<R>(name:String):IrWalkMemo<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary, R> {
 		var known = walks.get(name);
@@ -811,6 +840,18 @@ class IrSummaryItems<T> {
 		return new IrSummaryItems<Int>((id, table,
 			output) -> output.int(table.typeIndex(compiler.ir.model.IrTypeIds.type(id))),
 			(table, input, _) -> compiler.ir.model.IrTypeIds.id(table.typeAt(input.int())));
+
+	/** Writes type ids (`IrTypeIds`) through the segment's identities. */
+	public static function writeTypeIds(ids:Array<Int>, table:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		output.count(ids.length);
+		for (id in ids)
+			output.int(table.typeIndex(compiler.ir.model.IrTypeIds.type(id)));
+	}
+
+	public static function readTypeIds(table:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):Array<Int>
+		return [for (_ in 0...input.count()) compiler.ir.model.IrTypeIds.id(table.typeAt(input.int()))];
 
 	/** Writes `types` through the segment's identities. */
 	public static function writeTypes(types:Array<compiler.ir.model.Ir.IrType>, table:compiler.ir.codec.IrFunctionTable,

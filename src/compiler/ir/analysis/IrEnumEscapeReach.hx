@@ -62,7 +62,7 @@ class IrEnumEscapeReach {
 			mapLog.push(type);
 	}
 
-	static function sameStores(left:Array<Array<Int>>, right:Array<Array<Int>>):Bool
+	public static function sameStores(left:Array<Array<Int>>, right:Array<Array<Int>>):Bool
 		return IrTypeIds.sameList(left[0], right[0]) && IrTypeIds.sameList(left[1], right[1]);
 
 	/**
@@ -79,10 +79,11 @@ class IrEnumEscapeReach {
 			return reach.collect(roots, _ -> false);
 		}
 		var lists = [roots],
+			stores = stageMemos.escapeStores,
 			memo:compiler.ir.reuse.IrWalkMemo<Array<Array<Int>>, Map<String, Bool>> = stageMemos.step(name, sameStores),
 			kept = memo.kept(stageMemos.database, program, program.functions, reach.givenOf(lists),
 				reach.givenTypesOf(lists),
-				storesOf);
+				fn -> stores.made(fn, storesOf));
 		if (kept != null) {
 			if (stageMemos.checks && !sameResults([collectStores(name, program, roots, null)], [kept]))
 				throw new compiler.core

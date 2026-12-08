@@ -108,6 +108,81 @@ class IrFieldStores {
 		return true;
 	}
 
+	/** Writes `stores` for the query store, each field key as its class and field, which a later session numbers again. */
+	public static function write(stores:IrFieldStores, keys:IrFieldKeys,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		output.flag(stores == NONE);
+		if (stores == NONE)
+			return;
+		writeKeys(stores.nullable, keys, output);
+		writeKeys(stores.copied, keys, output);
+		writeTexts(stores.anyOwner, output);
+		writeTexts(stores.dynamicCalls, output);
+		output.count(stores.inits.length);
+		for (init in stores.inits) {
+			output.text(init.type);
+			output.flag(init.constructor);
+			writeTexts(init.names, output);
+			writeKeys(init.sources, keys, output);
+			output.int(init.after);
+			output.flag(init.called != null);
+			if (init.called != null)
+				output.text(init.called);
+			output.flag(init.contained);
+		}
+	}
+
+	/** Reads what `write` wrote, numbering its field keys in `keys`. */
+	public static function read(keys:IrFieldKeys, input:compiler.query.QueryStore.QueryStoreReader):IrFieldStores {
+		if (input.flag())
+			return NONE;
+		var stores = new IrFieldStores();
+		readKeys(stores.nullable, keys, input);
+		readKeys(stores.copied, keys, input);
+		readTexts(stores.anyOwner, input);
+		readTexts(stores.dynamicCalls, input);
+		for (_ in 0...input.count()) {
+			var init = new IrObjectInit(input.text(), input.flag());
+			readTexts(init.names, input);
+			readKeys(init.sources, keys, input);
+			init.after = input.int();
+			if (input.flag())
+				init.called = input.text();
+			init.contained = input.flag();
+			stores.inits.push(init);
+		}
+		return stores;
+	}
+
+	/** A key as its class and field; `IrObjectInit.FRESH` as an empty class. */
+	static function writeKeys(values:Array<Int>, keys:IrFieldKeys,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		output.count(values.length);
+		for (value in values)
+			if (value == IrObjectInit.FRESH)
+				output.text("");
+			else {
+				output.text(keys.owners[value]);
+				output.text(keys.fields[value]);
+			}
+	}
+
+	static function readKeys(into:Array<Int>, keys:IrFieldKeys, input:compiler.query.QueryStore.QueryStoreReader):Void
+		for (_ in 0...input.count()) {
+			var owner = input.text();
+			into.push(owner == "" ? IrObjectInit.FRESH : keys.key(owner, input.text()));
+		}
+
+	static function writeTexts(values:Array<String>, output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		output.count(values.length);
+		for (value in values)
+			output.text(value);
+	}
+
+	static function readTexts(into:Array<String>, input:compiler.query.QueryStore.QueryStoreReader):Void
+		for (_ in 0...input.count())
+			into.push(input.text());
+
 	public static function sameInts(a:Array<Int>, b:Array<Int>):Bool {
 		if (a.length != b.length)
 			return false;
@@ -302,7 +377,7 @@ class IrNonNullFields {
 		objects = program.objects;
 		this.keys = keys;
 		var byName = compiler.ir.model.IrProgramIndex.of(program).objectsByName(),
-			contributions = [for (fn in functions) storesOf(fn, byName, kept, keys, checks)],
+			contributions = [for (fn in functions) storesOf(fn, byName, kept, keys)],
 			now = kept == null ? null : new IrNonNullInputs(contributions, objects, program.natives, program.cNatives),
 			lastRead = last == null ? null : last.inputs;
 		inputs = now;
@@ -575,22 +650,10 @@ class IrNonNullFields {
 		return false;
 	}
 
-	/**
-	 * The contribution of `fn`: the one `stores` keeps for it, or one read now and kept. With `checks`, one kept is read again
-	 * and must be the same.
-	 */
+	/** The contribution of `fn`: the one `stores` keeps for it, or one read now and kept (`IrFunctionValues.made`). */
 	static function storesOf(fn:IrFunction, objects:Map<String, IrObject>, stores:Null<IrFunctionValues<IrFieldStores>>,
-			keys:IrFieldKeys, checks:Bool):IrFieldStores {
-		if (stores == null)
-			return read(fn, objects, keys);
-		var known = stores.of(fn);
-		if (known != null) {
-			if (checks && !read(fn, objects, keys).same(known))
-				throw new InternalError('--check-reuse: the field stores kept for ${fn.name} differ from its body');
-			return known;
-		}
-		return stores.keep(fn, read(fn, objects, keys));
-	}
+			keys:IrFieldKeys):IrFieldStores
+		return stores == null ? read(fn, objects, keys) : stores.made(fn, fn -> read(fn, objects, keys));
 
 	static function read(fn:IrFunction, objects:Map<String, IrObject>, keys:IrFieldKeys):IrFieldStores {
 		var made = new IrFieldStores(),
