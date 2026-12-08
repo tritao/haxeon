@@ -379,7 +379,9 @@ class IrStageMemos {
 	 * one may edit its body in place.
 	 */
 	public function keepHelper(fn:IrFunction, ?builder:compiler.ir.model.IrBodyBuilder):Void {
-		fn.freezeBody(builder);
+		// A body a store holds and nothing read yet is frozen when it is decoded.
+		if (fn.bodyDecoded())
+			fn.freezeBody(builder);
 		helperKind().put(database, fn.symbol.functionKey(), fn);
 	}
 
