@@ -1890,7 +1890,12 @@ class FrontendCompilation {
 							specializations = [];
 						specializations.push(fact);
 					}
-			facts.recordUnit(facts.id(compiler.semantic.DeclarationFacts.FactAspect.Unit, unit),
+			var id = facts.id(compiler.semantic.DeclarationFacts.FactAspect.Unit, unit), before = facts.unitRecord(id);
+			// A function's edges read its unit's record (`ModuleFunctionEdges.helperEdge`): the module a record moves away from (a
+			// helper another module asked for first this time) holds edges made from it, which no longer hold.
+			if (before != null && before.module != module && context.state.modules.exists(before.module))
+				ModuleFunctionEdges.changed(context.state.writableState(before.module, build.rollbackModules), unit);
+			facts.recordUnit(id,
 				new compiler.semantic.DeclarationFacts.UnitReads(facts.revision, read, module, specializations,
 				reads.standalone.exists(unit)));
 		}
