@@ -529,7 +529,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				} else
 					specialization = session.typeOwnerSpecialization(request.name, declaration,
 						() -> typeClass(declaration, null, false, request));
-				var specialized = specialization.typed;
+				var specialized = specialization.typed,
+					shape = requiredTypes().ownerShape(request.name);
+				if (shape != null && kept == null)
+					checkOwnerShape(shape, specialized);
 				if (specialization.output != null)
 					ownerSpecializations.push(specialization);
 				typedClasses.push(specialized);
@@ -986,6 +989,54 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 * The name of the class `classDecl` extends, asked for as a generic owner specialization when its base is one (`class
 	 * Stream extends Source<Failure>`), so its inherited methods are built at those arguments; null without a base.
 	 */
+	/**
+	 * The shape of the owner specialization `request`, typed when the owner is first requested: its fields' types, base, interfaces
+	 * and method signatures, without initializers or bodies, which the drain types later (ADR 0036).
+	 */
+	public function typeOwnerShape(request:compiler.types.typing.TypeRepresentation
+		.GenericOwnerRepresentation):TypedClass {
+		var declaration = session.classDecls.entry(request.origin);
+		if (declaration == null)
+			throw new InternalError('Missing generic owner declaration "${request.origin}"');
+		return session.typeOwnerShape(request.name, declaration,
+			() -> typeClass(declaration, null, true, request, null, true));
+	}
+
+	/** Fails when the specialization the drain typed is not the shape made when it was requested (`typeOwnerShape`). */
+	static function checkOwnerShape(shape:TypedClass, typed:TypedClass):Void {
+		function differ(what:String):Void
+			throw new InternalError('Owner specialization "${typed.name}" differs from its shape in $what');
+		if (shape.name != typed.name || shape.base != typed.base || shape.isValue != typed.isValue
+			|| shape.isFlat != typed.isFlat || shape.isNativeValue != typed.isNativeValue
+			|| shape.interfaces.join(",") != typed.interfaces.join(","))
+			differ("its declaration");
+		if (shape.fields.length != typed.fields.length)
+			differ("its fields");
+		for (index in 0...shape.fields.length) {
+			var expected = shape.fields[index], actual = typed.fields[index];
+			if (expected.name != actual.name || expected.isStatic != actual.isStatic
+				|| expected.isFinal != actual.isFinal
+				|| expected.isDynamicMethod != actual.isDynamicMethod
+				|| !TypeRelations.equals(expected.type, actual.type))
+				differ('field "${actual.name}"');
+		}
+		var expectedMethods = [for (method in shape.methods) if (!method.isConstructor) method],
+			actualMethods = [for (method in typed.methods) if (!method.isConstructor) method];
+		if (expectedMethods.length != actualMethods.length)
+			differ("its methods");
+		for (index in 0...expectedMethods.length) {
+			var expected = expectedMethods[index], actual = actualMethods[index];
+			if (expected.name != actual.name || expected.isStatic != actual.isStatic
+				|| expected.dispatchEntry != actual.dispatchEntry
+				|| expected.arguments.length != actual.arguments.length
+				|| !TypeRelations.equals(expected.result, actual.result))
+				differ('method "${actual.name}"');
+			for (argument in 0...expected.arguments.length)
+				if (!TypeRelations.equals(expected.arguments[argument].type, actual.arguments[argument].type))
+					differ('method "${actual.name}"');
+		}
+	}
+
 	function requestBaseOwner(classDecl:AstClass, substitutions:Map<String, CompilerType>):Null<String> {
 		var parsedBase = classDecl.base;
 		if (parsedBase == null)
@@ -1027,11 +1078,12 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	/**
 	 * Types `classDecl`: its fields, their initializers and its method signatures, and its method bodies unless they are deferred. A
 	 * declared class's field initializers are units of their own, whose outputs are added to `fieldUnits` in declaration order, or
-	 * merged into the program's at once without it.
+	 * merged into the program's at once without it. With `shapeOnly`, a specialization is typed without its initializers and method
+	 * bodies: its shape, which `typeOwnerShape` makes when the owner is requested.
 	 */
 	function typeClass(classDecl:AstClass, selected:Null<Map<String, Bool>>, deferMethodBodies:Bool = false,
 			?specialization:compiler.types.typing.TypeRepresentation.GenericOwnerRepresentation,
-			?fieldUnits:Array<TypingOutput>):TypedClass {
+			?fieldUnits:Array<TypingOutput>, shapeOnly:Bool = false):TypedClass {
 		if (specialization == null && fieldUnits == null) {
 			var units:Array<TypingOutput> = [], typed = typeClass(classDecl, selected, deferMethodBodies, null, units);
 			session.mergeUnits(units);
@@ -1124,7 +1176,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				initializerContextWarnings:Null<Array<compiler.core.Diagnostic>> = null,
 				inlineValue:Null<TypedExpression> = null,
 				parsedInitializer = field.initializer;
-			if (parsedInitializer != null) {
+			if (parsedInitializer != null && !shapeOnly) {
 				if (field.isInline) {
 					var resolved = bodyTyper.resolveInlineConstant(classDecl.name, field.name, field.span);
 					if (resolved == null)
@@ -2255,7 +2307,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			try {
 				var physical = genericDynamic ? DynamicMethods.eraseParameters(method, substitutions) : substitutions,
 					typedMethod = if (!typeBody)
-						methodSignature(method, classDecl.name, physical);
+						methodSignature(method, classDecl.name, physical,
+						specialization == null ? null : specialization.name);
 				// A generic struct's body is always typed with its own type parameters, so their bounds hold inside it, then
 				// elaborated to its one representation (docs/design/STRUCTS.md).
 				else if (genericDynamic
@@ -2642,7 +2695,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		return hasRepresentation;
 	}
 
-	function methodSignature(method:AstFunction, owner:String, ?substitutions:Map<String, CompilerType>):TypedFunction {
+	/** The signature of `method` of `owner`, named after `physicalOwner` when it is a specialization's. */
+	function methodSignature(method:AstFunction, owner:String, ?substitutions:Map<String, CompilerType>,
+			?physicalOwner:String):TypedFunction {
+		var named = physicalOwner ?? owner;
 		var argumentTypes = bodyTyper.argumentTypesOf(method, substitutions),
 			arguments = [for (index in 0...method.arguments.length)
 				{
@@ -2660,7 +2716,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				'C types and native records cannot be returned by value from function "${owner}.${method.name}"',
 				method.span);
 		return {
-			name: owner + "." + method.name,
+			name: named + "." + method.name,
 			role: UserFunction,
 			owner: owner,
 			isStatic: method.isStatic,
@@ -2669,7 +2725,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			result: result,
 			dispatchEntry: method.name == "new" || !DefaultArguments.hasDispatchEntry(method.arguments,
 				[for (argument in arguments) argument.type], session.relations)
-				? null : DefaultArguments.dispatchName(owner
+				? null : DefaultArguments.dispatchName(named
 				+ "." + method.name),
 			statements: [],
 			cells: [],

@@ -16,6 +16,7 @@ import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.typing.DeclarationKeys.ModuleDeclarationKeys;
+import compiler.types.typing.TypeRepresentation.GenericOwnerRepresentation;
 
 /** A field's initializer typed in its own unit (`InitializerUnit`), as `DeclarationTypeTable.fieldInitializer` gives it to its slot. */
 typedef FieldInitializerUnit = {
@@ -95,6 +96,9 @@ interface DeclarationTyping {
 	 * method, or one this build does not type again and no earlier build gave a signature).
 	 */
 	function typeInferredFunction(fn:AstFunction, key:String, inference:FunctionInference):InferredFunction;
+
+	/** The shape of owner specialization `request`: its fields' types and method signatures, without bodies (`ownerShape`). */
+	function typeOwnerShape(request:GenericOwnerRepresentation):compiler.types.TypedAst.TypedClass;
 }
 
 /** Where an unannotated function's signature stands; see `FieldState`. */
@@ -178,6 +182,12 @@ class DeclarationTypeTable implements DeclarationTypes {
 	/** The unannotated functions being typed, by key, for the span of a cycle diagnostic. */
 	final forcedFunctions:Map<String, AstFunction> = [];
 
+	/** The shapes of the owner specializations requested in this build, by name (`requestOwnerShape`). */
+	final ownerShapes:Map<String, compiler.types.TypedAst.TypedClass> = [];
+
+	/** The owner specializations whose shape is being made. */
+	final shaping:Map<String, Bool> = [];
+
 	/** The signature an earlier build gave an unannotated function this build does not type again (`seedFunctions`). */
 	var previousSignature:Null<String->Null<InferredSignature>> = null;
 
@@ -208,6 +218,28 @@ class DeclarationTypeTable implements DeclarationTypes {
 		if (check)
 			keys.check(semantic);
 	}
+
+	/**
+	 * Makes the shape of owner specialization `request` once, when it is first requested in this build, and keeps it (ADR 0036): a
+	 * function naming the owner can be lowered before the drain types the owner's bodies. A shape is written once and never
+	 * changed; one being made is not asked for again by the owners it names (a field of its own type).
+	 */
+	public function requestOwnerShape(request:GenericOwnerRepresentation):Void {
+		var typing = this.typing;
+		if (typing == null || ownerShapes.exists(request.name) || shaping.exists(request.name))
+			return;
+		shaping.set(request.name, true);
+		var shape = try typing.typeOwnerShape(request) catch (error:haxe.Exception) {
+			shaping.remove(request.name);
+			throw error;
+		}
+		shaping.remove(request.name);
+		ownerShapes.set(request.name, shape);
+	}
+
+	/** The shape `requestOwnerShape` made for owner specialization `name`, or null when it was not requested in this build. */
+	public function ownerShape(name:String):Null<compiler.types.TypedAst.TypedClass>
+		return ownerShapes.get(name);
 
 	/**
 	 * Records that the unit being typed read the signature of `fn`: a class's members name its methods but leave their signatures

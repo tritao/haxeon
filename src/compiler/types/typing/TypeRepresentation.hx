@@ -349,6 +349,7 @@ class TypeRepresentation {
 		ownerAliases.set(SemanticSignature.type(type), specialization.name);
 		if (existing != null) {
 			session.output.requestOwner(existing);
+			requestShape(existing);
 			return existing;
 		}
 		var result:GenericOwnerRepresentation = {
@@ -360,7 +361,15 @@ class TypeRepresentation {
 		};
 		ownerRequests.set(result.name, result);
 		session.output.requestOwner(result);
+		requestShape(result);
 		return result;
+	}
+
+	/** Makes the shape of `owner` when this build first requests it (`DeclarationTypeTable.requestOwnerShape`). */
+	function requestShape(owner:GenericOwnerRepresentation):Void {
+		var types = session.types;
+		if (types != null)
+			types.requestOwnerShape(owner);
 	}
 
 	/**

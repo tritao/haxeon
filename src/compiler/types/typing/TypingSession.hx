@@ -453,6 +453,34 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	}
 
 	/**
+	 * Types the shape of owner specialization `name` (`ProgramTyper.typeOwnerShape`) in a unit of its own, merged at once: what it
+	 * reads is the specialization's, as when the drain types it, and what it asks for is the program's, not the requesting body's.
+	 */
+	public function typeOwnerShape(name:String, origin:compiler.syntax.Ast.AstClass,
+			type:() -> compiler.types.TypedAst.TypedClass):compiler.types.TypedAst.TypedClass {
+		var unit = beginUnit(), recorder = reads();
+		if (recorder != null) {
+			recorder.begin(name, false);
+			recorder.read(FactAspect.Shape, origin.name);
+			recorder.read(FactAspect.Members, origin.name);
+			for (method in origin.methods)
+				if (!method.isStatic)
+					recorder.readMember(FactAspect.Signature, origin.name, method.name);
+		}
+		var typed = try type() catch (error:haxe.Exception) {
+			if (recorder != null)
+				recorder.end();
+			endUnit(unit);
+			throw error;
+		}
+		if (recorder != null)
+			recorder.end();
+		endUnit(unit);
+		mergeUnits([unit]);
+		return typed;
+	}
+
+	/**
 	 * Keeps the specialization an earlier build typed (`typeOwnerSpecialization`), whose `output` is merged into the program's as
 	 * typing it again would merge it: what it asked for is asked for again, the structures it met are the program's, and the
 	 * owners it asked for keep the aliases they had in that build's program (`aliases`).
