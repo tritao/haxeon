@@ -10,6 +10,7 @@ import compiler.ir.passes.cleanup.IrJumpThreading;
 import compiler.ir.passes.cleanup.IrLoadStoreForwarding;
 import compiler.ir.analysis.IrMethodResolution;
 import compiler.ir.model.IrObjectTable;
+import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.tools.IrOpportunityCensus;
 import compiler.ir.model.IrPassScratch;
@@ -123,10 +124,10 @@ class IrObjectFact {
  */
 @:nullSafety(Strict)
 class IrInlineCache {
-	public var published:Map<String, IrFunction> = [];
+	public var published:Array<Null<IrFunction>> = [];
 
 	/** Each function's instrumented form, kept while its inlined form and the scope are unchanged. */
-	public var instrumented:Map<String, {source:IrFunction, scope:String, result:IrFunction}> = [];
+	public var instrumented:Null<Map<String, {source:IrFunction, scope:String, result:IrFunction}>> = null;
 
 	/**
 	 * Code fingerprints of the positionally named functions (lambdas), by the function they were taken from: an unchanged
@@ -162,19 +163,20 @@ class IrInlineCache {
 	/** Where the cache keeps a function that is not frozen, or null when everything it keeps is (`--check-reuse`). */
 	public function unfrozen():Null<String> {
 		for (f in published)
-			if (IrInlineQueries.thawed(f))
+			if (f != null && IrInlineQueries.thawed(f))
 				return 'published ${f.name}';
-		for (entry in instrumented) {
-			if (IrInlineQueries.thawed(entry.source))
-				return 'instrumented source ${entry.source.name}';
-			if (IrInlineQueries.thawed(entry.result))
-				return 'instrumented ${entry.result.name}';
-		}
+		if (instrumented != null)
+			for (entry in instrumented) {
+				if (IrInlineQueries.thawed(entry.source))
+					return 'instrumented source ${entry.source.name}';
+				if (IrInlineQueries.thawed(entry.result))
+					return 'instrumented ${entry.result.name}';
+			}
 		return null;
 	}
 
 	public function copy():IrInlineCache {
-		// Each map is replaced as a whole by the run that changes it, never changed in place, so the copy shares them.
+		// Each array/map is replaced as a whole by the run that changes it, never changed in place, so the copy shares them.
 		var result = new IrInlineCache();
 		result.published = published;
 		result.instrumented = instrumented;
@@ -331,12 +333,14 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	static inline final IMPURE = 3;
 
 	final profile:TargetProfile;
+	final program:IrProgram;
+	final programIndex:IrProgramIndex;
 
 	/**
 	 * Every function has a number, its place in the program's functions (a name has one function, the last given), and the
-	 * per-function state below is indexed by it: by `IrSymbol.id`, the number of each function, -1 for a symbol that names none.
+	 * per-function state below is indexed by it: by `IrSymbol.functionKey`, the number of each function, -1 for a key that names none.
 	 */
-	final idsBySymbol:Array<Int> = [];
+	final idsByKey:Array<Int>;
 
 	final functions:Array<IrFunction> = [];
 
@@ -357,8 +361,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	final voidType:Int;
 	final receiverCheckSymbol:Int;
 
-	/** By function id, its inlined form when that is its source's encoding, unchanged, else null. */
-	final sourceBodies:Array<Null<IrBody>> = [];
+	/** By function id, whether its inlined form is its source's encoding, unchanged. */
+	final sourceUnchanged:Array<Bool> = [];
 
 	/** By function id, its source body as copy elision reads it, in a compile that keeps no session (else the source's own). */
 	final pristine:Array<Null<IrBody>> = [];
@@ -388,7 +392,6 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	/** The rows a splice puts in place of the call. */
 	final madeRows:Array<Int> = [];
 
-	final impure:Array<Bool> = [];
 	final visiting:Array<Bool> = [];
 	final entryPoint:String;
 
@@ -401,18 +404,18 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	/** The tables the cleanup passes reuse across functions. */
 	final passScratch = new IrPassScratch();
 
-	/** Which function each class and method resolve to, shared with the other passes that resolve calls. */
-	final resolution:IrMethodResolution;
+	/** Which function each class and method resolve to, shared with the other passes that resolve calls; obtained on first use. */
+	var resolution:Null<IrMethodResolution> = null;
 
 	/** The program's objects by name, and the direct subclasses of each: what an object fact describes (`OBJECT`). */
-	final objects:Map<String, IrObject> = [];
+	final objects:Map<String, IrObject>;
 
-	/** The value layouts and the inline enums' packet objects, which phi scalarization reads of an expanded call's value phi. */
-	final phiLayouts:IrInlineValueLayout;
+	/** The value layouts and the inline enums' packet objects, which phi scalarization reads of an expanded call's value phi; obtained on first expansion. */
+	var phiLayouts:Null<IrInlineValueLayout> = null;
 
-	final packets:Map<String, Bool> = [];
+	var packets:Null<Map<String, Bool>> = null;
 
-	final subclasses:Map<String, Array<String>> = [];
+	final subclasses:Map<String, Array<String>>;
 
 	final cache:IrInlineCache;
 	final allowInline:Bool;
@@ -472,35 +475,39 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		this.queries = queries;
 		facts = memos == null ? null : memos.stageFacts;
 		this.profile = profile;
+		this.program = program;
+		this.programIndex = IrProgramIndex.of(program);
 		entryPoint = program.entryPoint;
 		this.cache = cache;
 		voidType = IrTypeIds.id(Void);
 		receiverCheckSymbol = IrReceiverCheck.symbol();
+		for (fn in program.functions)
+			fn.symbol.functionKey();
+		idsByKey = IrPassScratch.filledInts([], IrSymbol.functionKeysGiven(), -1);
 		for (fn in program.functions) {
-			var symbol = fn.symbol;
-			while (idsBySymbol.length <= symbol.id)
-				idsBySymbol.push(-1);
-			var known = idsBySymbol[symbol.id];
+			var key = fn.symbol.functionKey(), known = idsByKey[key];
 			if (known >= 0) {
 				functions[known] = fn;
 				continue;
 			}
-			idsBySymbol[symbol.id] = functions.length;
+			idsByKey[key] = functions.length;
 			functions.push(fn);
-			done.push(null);
-			finished.push(false);
-			splices.push(0);
-			pristine.push(null);
-			cleanedForms.push(null);
-			sourceBodies.push(null);
-			impure.push(false);
-			visiting.push(false);
 		}
+		var count = functions.length;
+		done.resize(count);
+		IrPassScratch.filledBools(finished, count, false);
+		QueryRead.extend(splices, count);
+		if (!memoizes)
+			pristine.resize(count);
+		cleanedForms.resize(count);
+		IrPassScratch.filledBools(sourceUnchanged, count, false);
+		IrPassScratch.filledBools(visiting, count, false);
 		if (queries != null) {
 			var kind = queries.forms;
-			kind.reserve(functions.length, IrSymbol.functionKeysGiven());
-			for (fn in functions)
-				slots.push(kind.slotFor(fn.symbol.functionKey()));
+			kind.reserve(count, IrSymbol.functionKeysGiven());
+			slots.resize(count);
+			for (id in 0...count)
+				slots[id] = kind.slotFor(functions[id].symbol.functionKey());
 		}
 		// What every function's inlining depends on whatever it looks at. Each object's own description is not here: a memo records
 		// the objects it consulted (`OBJECT`), so a change to one object does not invalidate the rest.
@@ -511,23 +518,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			"loadstore=" + loadStoreForwarding,
 			"strength=" + strengthReduction
 		].join(";");
-		for (object in program.objects) {
-			objects.set(object.name, object);
-			if (object.base != null) {
-				var base = Std.string(object.base), children = subclasses.get(base);
-				if (children == null)
-					subclasses.set(base, children = []);
-				children.push(object.name);
-			}
-		}
+		objects = programIndex.objectsByName();
+		subclasses = programIndex.subclasses();
 		table = new IrObjectTable(objects, subclasses);
-		phiLayouts = new IrInlineValueLayout(table);
-		for (declaration in program.enums) {
-			var storage = declaration.inlineStorage;
-			if (storage != null)
-				packets.set(storage, true);
-		}
-		resolution = IrMethodResolution.ofProgram(program);
 		computeComponents(program);
 		var known = facts;
 		if (memos != null && known != null && queries != null) {
@@ -538,16 +531,23 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 	/** Puts what a caller reads of each function before its form (`IrInlineQueries.callees`), as this compile has it. */
 	function putCallees(database:QueryDatabase, kind:ComputedQueryKind<IrInlineCallee>, table:IrStageFacts):Void {
-		kind.reserve(functions.length, IrSymbol.functionKeysGiven());
-		for (id in 0...functions.length) {
+		var count = functions.length;
+		kind.reserve(count, IrSymbol.functionKeysGiven());
+		calleeSlots.resize(count);
+		for (id in 0...count) {
 			var key = functions[id].symbol.functionKey(),
 				component = components[id],
 				candidate = isCandidate(id) ? parametersValue(id, table) : 0,
-				kept = kind.kept(key);
-			calleeSlots.push(kind.slotFor(key));
-			kind.put(database, key, kept != null && kept.component == component
-				&& kept.candidate == candidate ? kept : new IrInlineCallee(component,
-				candidate));
+				slot = kind.slotFor(key);
+			calleeSlots[id] = slot;
+			if (kind.verifiedIn(slot) != 0) {
+				var kept = kind.value(slot);
+				if (kept.component == component && kept.candidate == candidate) {
+					kind.hold(database, slot);
+					continue;
+				}
+			}
+			kind.put(database, key, new IrInlineCallee(component, candidate));
 		}
 	}
 
@@ -731,14 +731,19 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var inliner = new IrInliner(program, cache, profile, settings, stageMemos),
 			functions:Array<IrFunction> = [],
 			changed:Array<String> = [];
-		var published:Map<String, IrFunction> = [],
-			instrumented:Map<String, {source:IrFunction, scope:String, result:IrFunction}> = [];
+		var published:Array<Null<IrFunction>> = [];
+		published.resize(IrSymbol.functionKeysGiven());
+		var prevPublished = cache.published,
+			prevInstrumented = cache.instrumented,
+			instrumented:Null<Map<String, {source:IrFunction, scope:String, result:IrFunction}>> = instrument == null
+				? null : [];
 		// Every function is inlined before any is cleaned up: a caller inlines a callee's form before its cleanup, which edits it.
-		var inlinedForms = [for (fn in program.functions) inliner.inlinedVersion(inliner.functionId(fn.symbol.id))];
-		for (index in 0...program.functions.length) {
-			var fn = program.functions[index],
-				inlined = inlinedForms[index],
-				id = inliner.functionId(fn.symbol.id),
+		for (fn in program.functions)
+			inliner.inlinedVersion(inliner.idOfKey(fn.symbol.functionKey()));
+		for (fn in program.functions) {
+			var key = fn.symbol.functionKey(),
+				id = inliner.idOfKey(key),
+				inlined = inliner.done[id],
 				result:IrFunction;
 			// Keep inlining decisions based on the original post-inline bodies. Removing dead values in a memoized callee
 			// would otherwise change the caller's budget and can introduce new allocations through a different expansion.
@@ -752,15 +757,15 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			var cleaned = result;
 			// Probes go in after inlining, into the published form only: a caller that inlines this function inlines it
 			// without them.
-			if (instrument != null) {
-				var known = cache.instrumented.get(fn.name),
-					key = instrument.key();
-				if (known == null || known.source != result || known.scope != key)
-					known = {source: result, scope: key, result: IrInstrumentation.apply(result, instrument)};
+			if (instrument != null && instrumented != null) {
+				var known = prevInstrumented == null ? null : prevInstrumented.get(fn.name),
+					scopeKey = instrument.key();
+				if (known == null || known.source != result || known.scope != scopeKey)
+					known = {source: result, scope: scopeKey, result: IrInstrumentation.apply(result, instrument)};
 				instrumented.set(fn.name, known);
 				result = known.result;
 			}
-			var previous = cache.published.get(fn.name);
+			var previous = key < prevPublished.length ? prevPublished[key] : null;
 			if (previous != null && previous != result) {
 				// Generated functions (initializers, the entry) are rebuilt on every compile; only different code counts.
 				if (IrFunctionStateEquality.same(previous, result)) {
@@ -774,8 +779,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				changed.push(fn.name);
 			inliner.keepCleaned(id, cleaned);
 			functions.push(result);
-			published.set(fn.name, result);
-			var instrumentedEntry = instrument == null ? null : instrumented.get(fn.name);
+			published[key] = result;
+			var instrumentedEntry = instrumented == null ? null : instrumented.get(fn.name);
 			if (instrumentedEntry != null)
 				instrumentedEntry.result = result;
 		}
@@ -788,17 +793,45 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 	/** The number of the function whose symbol is `symbol`, or -1. */
 	inline function functionId(symbol:Int):Int
-		return symbol < idsBySymbol.length ? idsBySymbol[symbol] : -1;
+		return idOfKey(IrSymbol.at(symbol).givenFunctionKey());
 
 	/** The number of the function named `name`, or -1 for a name no function of the program has. */
 	function idOfName(name:String):Int {
 		var symbol = IrSymbol.known(name);
-		return symbol == null ? -1 : functionId(symbol.id);
+		return symbol == null ? -1 : idOfKey(symbol.givenFunctionKey());
 	}
 
 	/** The number of the function whose name's number is `key` (`IrSymbol.functionKey`), or -1. */
 	inline function idOfKey(key:Int):Int
-		return functionId(IrSymbol.ofFunctionKey(key).id);
+		return key >= 0 && key < idsByKey.length ? idsByKey[key] : -1;
+
+	inline function methodResolution():IrMethodResolution {
+		var known = resolution;
+		if (known == null)
+			resolution = known = IrMethodResolution.of(programIndex);
+		return known;
+	}
+
+	function phiLayout():IrInlineValueLayout {
+		var known = phiLayouts;
+		if (known == null)
+			phiLayouts = known = new IrInlineValueLayout(table);
+		return known;
+	}
+
+	function packetNames():Map<String, Bool> {
+		var known = packets;
+		if (known == null) {
+			known = [];
+			for (declaration in program.enums) {
+				var storage = declaration.inlineStorage;
+				if (storage != null)
+					known.set(storage, true);
+			}
+			packets = known;
+		}
+		return known;
+	}
 
 	/**
 	 * The final cleanup of `fn`'s inlined form: in place when no caller may still inline the form as it is, else on a copy, or on
@@ -816,8 +849,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		IrJumpThreading.runBody(body, passScratch);
 		if (working != null && body.edits == before)
 			return IrFunction.ofBody(inlined);
-		var id = functionId(fn.symbol.id);
-		if (id >= 0 && sourceBodies[id] == inlined && body.edits == before) {
+		var id = idOfKey(fn.symbol.givenFunctionKey());
+		if (id >= 0 && sourceUnchanged[id] && body.edits == before) {
 			var own = fn.body;
 			if (!own.frozen)
 				own.freeze(false);
@@ -1052,7 +1085,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		if (!memoizes) {
 			done[id] = result;
 			finished[id] = true;
-			sourceBodies[id] = unchanged ? result : null;
+			sourceUnchanged[id] = unchanged;
 			return result;
 		}
 		objectFrames.pop();
@@ -1079,14 +1112,12 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		done[id] = result;
 		finished[id] = true;
 		splices[id] = form.splices ? 1 : 2;
-		sourceBodies[id] = result != null && result == sourceBody(original) ? result : null;
+		sourceUnchanged[id] = result != null && result == sourceBody(original);
 		// A form no caller splices is cleaned up now, in place: the memo keeps no copy of it.
 		if (!unchanged)
 			cleanedForms[id] = result != null ? cleanUp(original, result, body) : cleanUp(original, body);
 		else if (lastCleaned != null)
 			cleanedForms[id] = lastCleaned;
-		if (isImpure)
-			impure[id] = true;
 		return result;
 	}
 
@@ -1159,6 +1190,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		};
 		// The answer comes from the shared table; what the walk used to read is recorded for the memo's dependencies: the class
 		// and its bases, and every class that extends it.
+		var resolved = methodResolution();
 		var consulted = table.consulted;
 		if (consulted != null) {
 			var name:Null<String> = typeName;
@@ -1166,14 +1198,14 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				var descriptor = table.get(name);
 				name = descriptor == null || descriptor.base == null ? null : Std.string(descriptor.base);
 			}
-			for (name in resolution.subtreeOf(typeName))
+			for (name in resolved.subtreeOf(typeName))
 				consulted.set(name, true);
 		}
 		// A call on a class with more than MaxSubclassWalk classes below it stays unresolved, as it did when this walked the subclasses
 		// itself and gave up after that many. Lifting the limit resolves calls on very wide hierarchies (MachineComponent in the app),
 		// which changes the output, so it is a separate measured step.
-		return resolution.subtreeOf(typeName).length > MaxSubclassWalk
-			? null : resolution.uniqueImplementation(typeName, method);
+		return resolved.subtreeOf(typeName).length > MaxSubclassWalk
+			? null : resolved.uniqueImplementation(typeName, method);
 	}
 
 	/** Cheap syntactic screen on function `id`'s original body, before the callee's own calls are inlined. */
@@ -1290,7 +1322,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		}
 		body.sweepAliases();
 		if (expanded)
-			body = IrValuePhiScalarization.runBody(body, objects, table, phiLayouts, packets, passScratch);
+			body = IrValuePhiScalarization.runBody(body, objects, table, phiLayout(), packetNames(), passScratch);
 		IrScalarReplacement.runBody(body, table, passScratch, false, profile.packedValueFields);
 		IrCopyElision.runBody(body, this, passScratch);
 		return body;
