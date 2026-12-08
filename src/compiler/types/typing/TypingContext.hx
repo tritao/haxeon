@@ -72,8 +72,8 @@ class TypingContext {
 
 	/** The type a block expression's result local (a try expression's) has: the type the block is expected to have. */
 	public final resultLocalTypes:Map<String, CompilerType> = [];
-	/** Scoped binding identities, used to reject conversions that erase their lifetime. */
-	public final scopedBindings:Map<String, String> = [];
+	/** The `scoped` locals, with their names, used to reject conversions that erase their lifetime. */
+	public final scopedBindings:Map<compiler.types.TypedAst.TypedLocal, String> = [];
 	public var enumInterfaceTemporary:Int = 0;
 	public var nullableAbstractTemporary:Int = 0;
 	public var nullableDefaultTemporary:Int = 0;

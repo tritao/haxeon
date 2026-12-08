@@ -1112,7 +1112,7 @@ class BodyTyper implements BodyTyping {
 						fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
 							'Scoped binding "$name" requires Disposable conformance', span);
 					bound.scoped = true;
-					context.scopedBindings.set(bound.local.text, name);
+					context.scopedBindings.set(bound.local, name);
 					// The cleanup reads the binding this statement declares, by its declaration.
 					var call = Expression(MethodCall(DeclaredVariable(name, span.start, span), "dispose", [], span),
 						span);
@@ -3081,7 +3081,8 @@ class BodyTyper implements BodyTyping {
 
 	function scopedSource(value:TypedExpression):Null<String> {
 		return switch value.expression {
-			case TLocal(_), TCaptured(_): this.context.scopedBindings.get(FlowAnalysis.localText(value));
+			// Only a local: a scoped local read through a lambda's capture is not tracked.
+			case TLocal(local): this.context.scopedBindings.get(local);
 			case TCopy(inner, _), TNullableWrap(inner), TCast(inner), TAbiCast(inner),
 				TParameterConversion(inner, _): scopedSource(inner);
 			default: null;
