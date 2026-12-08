@@ -32,25 +32,77 @@ static uint32_t store_fold(const uint32_t *lanes, uint32_t length) {
 	return value;
 }
 
-HL_PRIM void HL_NAME(__store_checksum)(vbyte *input, int offset, int length, vbyte *output) {
-	if (offset < 0 || length < 0 || (input == NULL && length != 0) || output == NULL) hl_error("Invalid checksum buffer");
-	const unsigned char *at = (const unsigned char *)input + offset;
-	uint32_t lanes[8];
-	for (int lane = 0; lane < 8; lane++) lanes[lane] = (uint32_t)(lane + 1) * STORE_P1;
-	int index = 0;
-	for (; index + 32 <= length; index += 32)
+/* Whole 32-byte rounds of `at`; the rest, fewer than 32 bytes, is the tail's. */
+static void store_rounds(uint32_t *lanes, const unsigned char *at, size_t length) {
+	for (size_t index = 0; index + 32 <= length; index += 32)
 		for (int lane = 0; lane < 8; lane++) lanes[lane] = store_round(lanes[lane], store_word(at + index + lane * 4));
+}
+
+static void store_finish(uint32_t *lanes, const unsigned char *tail, size_t rest, uint32_t length, vbyte *output) {
+	size_t index = 0;
 	int lane = 0;
-	for (; index + 4 <= length; index += 4, lane++) lanes[lane] = store_round(lanes[lane], store_word(at + index));
-	if (index < length) {
+	for (; index + 4 <= rest; index += 4, lane++) lanes[lane] = store_round(lanes[lane], store_word(tail + index));
+	if (index < rest) {
 		uint32_t word = 0;
-		for (int shift = 0; index < length; index++, shift += 8) word |= (uint32_t)at[index] << shift;
+		for (int shift = 0; index < rest; index++, shift += 8) word |= (uint32_t)tail[index] << shift;
 		lanes[lane] = store_round(lanes[lane], word);
 	}
-	uint32_t first = store_fold(lanes, (uint32_t)length), second = store_fold(lanes + 4, (uint32_t)length);
+	uint32_t first = store_fold(lanes, length), second = store_fold(lanes + 4, length);
 	for (int byte = 0; byte < 4; byte++) {
 		output[byte] = (vbyte)(first >> (byte * 8));
 		output[4 + byte] = (vbyte)(second >> (byte * 8));
 	}
 }
+
+static void store_start(uint32_t *lanes) {
+	for (int lane = 0; lane < 8; lane++) lanes[lane] = (uint32_t)(lane + 1) * STORE_P1;
+}
+
+HL_PRIM void HL_NAME(__store_checksum)(vbyte *input, int offset, int length, vbyte *output) {
+	if (offset < 0 || length < 0 || (input == NULL && length != 0) || output == NULL) hl_error("Invalid checksum buffer");
+	const unsigned char *at = (const unsigned char *)input + offset;
+	uint32_t lanes[8];
+	store_start(lanes);
+	size_t whole = (size_t)length & ~(size_t)31;
+	store_rounds(lanes, at, whole);
+	store_finish(lanes, at + whole, (size_t)length - whole, (uint32_t)length, output);
+}
 DEFINE_PRIM(_VOID,__store_checksum,_BYTES _I32 _I32 _BYTES);
+
+/* The checksum of the file at `path`, read in pieces, as `__store_checksum` gives it of its bytes; false when it cannot be read. */
+HL_PRIM bool HL_NAME(__store_file_checksum)(vstring *path, vbyte *output) {
+	if (path == NULL || output == NULL) hl_error("Invalid checksum argument");
+#ifdef HL_WIN
+	FILE *file = _wfopen((const wchar_t *)realtime_string_ustr(path), L"rb");
+#else
+	char *owned = realtime_utf8_copy(path);
+	FILE *file = fopen(owned, "rb");
+	free(owned);
+#endif
+	if (file == NULL) return false;
+	static const size_t piece = 1 << 16;
+	unsigned char *buffer = malloc(piece);
+	if (buffer == NULL) { fclose(file); hl_error("Out of memory"); }
+	uint32_t lanes[8];
+	store_start(lanes);
+	size_t held = 0, total = 0;
+	bool failed = false;
+	for (;;) {
+		size_t count = fread(buffer + held, 1, piece - held, file);
+		held += count;
+		total += count;
+		size_t whole = held & ~(size_t)31;
+		if (count == 0) {
+			failed = ferror(file) != 0;
+			break;
+		}
+		store_rounds(lanes, buffer, whole);
+		memmove(buffer, buffer + whole, held - whole);
+		held -= whole;
+	}
+	fclose(file);
+	if (!failed) store_finish(lanes, buffer, held, (uint32_t)total, output);
+	free(buffer);
+	return !failed;
+}
+DEFINE_PRIM(_BOOL,__store_file_checksum,_STRING _BYTES);

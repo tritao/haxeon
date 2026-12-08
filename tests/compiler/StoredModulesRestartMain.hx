@@ -7,8 +7,8 @@ import compiler.query.QueryStore.StoredQueries;
  * A session restarted from its query store keeps what typing made of each module (`StoredModules`, ADR 0025 F3 c): a restart of an
  * unchanged program types no function, and builds the bytes and warnings the session it restarted from built, for programs that
  * make the generated declarations retention keeps (key path caches, enum interface adapters, generic and enum specializations) and
- * closures. An edit after a restart types what the edit reaches, as the live session would, and builds what a fresh compiler
- * builds from the edited sources; so does a restart from a store of two segments.
+ * closures; and it leaves the store's modules and facts as they are. An edit after a restart types what the edit reaches, as the live session
+ * would, and builds what a fresh compiler builds from the edited sources; so does a restart from a store of two segments.
  */
 class StoredModulesRestartMain {
 	static inline final IDENTITY = "stored modules test";
@@ -50,6 +50,12 @@ class StoredModulesRestartMain {
 		expect(restoredModules(rebuilt) > 0, '$name: the restarted build restored no module');
 		expect(sameBytes(built, rebuilt), '$name: the restarted build wrote other bytes');
 		expect(warnings(first, built) == warnings(restarted, rebuilt), '$name: the restarted build warned otherwise');
+		// The modules, declarations and facts the restarted build restored and verified are what the store holds: the next segment
+		// writes none of them again.
+		restarted.state.storedModules.capture(restarted.state);
+		var changed = restarted.state.queries.changedKinds();
+		for (kind in ["module-units", "fact"])
+			expect(!changed.contains(kind), '$name: the restarted build left $kind to write again');
 	}
 
 	static function editsAfterRestart():Void {

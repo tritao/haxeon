@@ -187,12 +187,12 @@ class QueryDatabase {
 	 * Whether a segment written now (`save`, not `whole`) would hold a memo the store lacks: a build that only verified what the
 	 * store holds, though it moved the revision, leaves nothing to write.
 	 */
-	public function changedSinceSave():Bool {
-		for (kind in kinds)
-			if (kind.persists() && kind.changedSince(savedAt))
-				return true;
-		return false;
-	}
+	public function changedSinceSave():Bool
+		return changedKinds().length > 0;
+
+	/** The persisted kinds a segment written now would hold memos of (`changedSinceSave`). */
+	public function changedKinds():Array<String>
+		return [for (kind in kinds) if (kind.persists() && kind.changedSince(savedAt)) kind.kindName];
 
 	/**
 	 * Writes a segment of the store (ADR 0025): the revisions, the store's identity (`identity`, what a store is a store of: the

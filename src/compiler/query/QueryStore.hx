@@ -65,20 +65,60 @@ class QueryValueCodec<V> {
  */
 class QueryStoreWriter {
 	public static inline final MAGIC = 0x53514851; // "QHQS", little-endian
-	public static inline final VERSION = 4;
+	public static inline final VERSION = 5;
 
-	var body:Bytes = Bytes.alloc(1 << 16);
+	/** The bytes written; null for a writer that only digests (`digesting`). */
+	var body:Null<Bytes>;
+
 	var length = 0;
 	final nameIds:Map<String, Int> = [];
 	final names:Array<String> = [];
 
+	/** The digest of what was written since `startDigest`, texts by their characters: null when none is being taken. */
+	var running:Null<WideDigest> = null;
+
 	@:allow(compiler.query)
-	function new() {}
+	function new(keepsBytes = true)
+		body = keepsBytes ? Bytes.alloc(1 << 16) : null;
+
+	/** A writer that keeps nothing of what is written but its digest (`takeDigest`), to tell whether two writes write the same. */
+	public static function digesting():QueryStoreWriter {
+		var writer = new QueryStoreWriter(false);
+		writer.startDigest();
+		return writer;
+	}
+
+	/**
+	 * Starts digesting what is written: the same values give the same digest in any segment, whatever ids its name table gives
+	 * their texts.
+	 */
+	public function startDigest():Void
+		running = new WideDigest();
+
+	/** The digest of what was written since `startDigest`, which ends. */
+	public function takeDigest():WideDigest {
+		var digest = running;
+		if (digest == null)
+			throw new InternalError("a query store digest taken without one started");
+		running = null;
+		digest.finish();
+		return digest;
+	}
 
 	public inline function int(value:Int):Void {
-		ensure(4);
-		body.setInt32(length, value);
-		length += 4;
+		var digest = running;
+		if (digest != null)
+			digest.int(value);
+		raw(value);
+	}
+
+	inline function raw(value:Int):Void {
+		var held = body;
+		if (held != null) {
+			var target = ensure(held, 4);
+			target.setInt32(length, value);
+			length += 4;
+		}
 	}
 
 	/** How many of something follow: never negative. */
@@ -100,33 +140,60 @@ class QueryStoreWriter {
 
 	/** `count` Ints of `values` from `from`. */
 	public function ints(values:Array<Int>, from:Int, count:Int):Void {
-		ensure(count * 4);
+		var digest = running;
+		if (digest != null)
+			for (index in from...from + count)
+				digest.int(values[index]);
+		var held = body;
+		if (held == null)
+			return;
+		var target = ensure(held, count * 4);
 		for (index in from...from + count) {
-			body.setInt32(length, values[index]);
+			target.setInt32(length, values[index]);
 			length += 4;
 		}
 	}
 
-	public inline function float(value:Float):Void {
-		ensure(8);
-		body.setDouble(length, value);
-		length += 8;
+	public function float(value:Float):Void {
+		var digest = running;
+		if (digest != null) {
+			var bits = haxe.io.FPHelper.doubleToI64(value);
+			digest.int(bits.low);
+			digest.int(bits.high);
+		}
+		var held = body;
+		if (held != null) {
+			var target = ensure(held, 8);
+			target.setDouble(length, value);
+			length += 8;
+		}
 	}
 
 	/** Text a kind writes, such as a string in a value: an index into the name table. */
-	public inline function text(value:String):Void
-		int(nameId(value));
+	public function text(value:String):Void {
+		var digest = running;
+		if (digest != null)
+			digest.string(value);
+		if (body != null)
+			raw(nameId(value));
+	}
 
 	public inline function key(value:StableKey):Void
-		int(nameId(value.toString()));
+		text(value.toString());
 
 	/** Bytes a kind or table writes as they are, such as an encoding of its own: their length, then them, padded to four. */
 	public function bytes(value:Bytes):Void {
+		var digest = running;
+		if (digest != null)
+			digest.bytes(value);
+		var held = body;
+		if (held == null)
+			return;
 		var padded = (value.length + 3) & ~3;
-		int(value.length);
-		ensure(padded);
-		body.blit(length, value, 0, value.length);
-		body.fill(length + value.length, padded - value.length, 0);
+		raw(value.length);
+		var target = ensure(held, padded);
+		target.blit(length, value, 0, value.length);
+		target.fill(length + value.length, padded - value.length, 0);
 		length += padded;
 	}
 
@@ -135,33 +202,47 @@ class QueryStoreWriter {
 	 * a section without reading it (`QueryStoreReader.skipSection`).
 	 */
 	public function beginSection():Int {
-		int(0);
+		raw(0);
 		return length;
 	}
 
-	public function endSection(start:Int):Void
-		body.setInt32(start - 4, length - start);
+	public function endSection(start:Int):Void {
+		var held = body;
+		if (held != null)
+			held.setInt32(start - 4, length - start);
+	}
 
 	@:allow(compiler.query)
 	function finish(header:Array<Int>):Bytes {
-		var table = new haxe.io.BytesOutput();
-		table.bigEndian = false;
-		table.writeInt32(MAGIC);
-		table.writeInt32(VERSION);
-		table.writeInt32(0);
-		table.writeInt32(0);
-		table.writeInt32(header.length);
-		for (value in header)
-			table.writeInt32(value);
-		table.writeInt32(names.length);
-		for (name in names) {
-			var bytes = Bytes.ofString(name);
-			table.writeInt32(bytes.length);
-			table.write(bytes);
+		var held = body;
+		if (held == null)
+			throw new InternalError("a query store segment finished from a writer that only digests");
+		var encoded = [for (name in names) Bytes.ofString(name)],
+			size = 4 * (7 + header.length + encoded.length) + length;
+		for (name in encoded)
+			size += name.length;
+		// One buffer of the segment's size: a store written whole is the size of the database, and is not copied again.
+		var segment = Bytes.alloc(size), at = 0;
+		function put(value:Int):Void {
+			segment.setInt32(at, value);
+			at += 4;
 		}
-		table.writeInt32(length);
-		table.writeFullBytes(body, 0, length);
-		var segment = table.getBytes(), sum = SegmentChecksum.of(segment, SegmentChecksum.START);
+		put(MAGIC);
+		put(VERSION);
+		put(0);
+		put(0);
+		put(header.length);
+		for (value in header)
+			put(value);
+		put(encoded.length);
+		for (name in encoded) {
+			put(name.length);
+			segment.blit(at, name, 0, name.length);
+			at += name.length;
+		}
+		put(length);
+		segment.blit(at, held, 0, length);
+		var sum = SegmentChecksum.of(segment, SegmentChecksum.START);
 		segment.setInt32(8, sum.first);
 		segment.setInt32(12, sum.second);
 		return segment;
@@ -177,15 +258,19 @@ class QueryStoreWriter {
 		return id;
 	}
 
-	inline function ensure(extra:Int):Void
-		if (length + extra > body.length) {
-			var size = body.length * 2;
-			while (size < length + extra)
-				size *= 2;
-			var grown = Bytes.alloc(size);
-			grown.blit(0, body, 0, length);
-			body = grown;
-		}
+	/** The body, `held`, grown first when it cannot hold `extra` more bytes. */
+	inline function ensure(held:Bytes, extra:Int):Bytes
+		return length + extra <= held.length ? held : grow(held, extra);
+
+	function grow(held:Bytes, extra:Int):Bytes {
+		var size = held.length * 2;
+		while (size < length + extra)
+			size *= 2;
+		var grown = Bytes.alloc(size);
+		grown.blit(0, held, 0, length);
+		body = grown;
+		return grown;
+	}
 }
 
 /** Reads what `QueryStoreWriter` wrote; positions are in the body. */
@@ -434,9 +519,26 @@ class SegmentChecksum {
 		#end
 	}
 
+	/** The checksum of the file at `path` as `of` gives it of the file's bytes, read in pieces; null when it cannot be read. */
+	public static function ofFile(path:String):Null<{first:Int, second:Int}> {
+		#if hl
+		var output = Bytes.alloc(8);
+		if (!nativeFile(path, output.getData()))
+			return null;
+		return {first: output.getInt32(0), second: output.getInt32(4)};
+		#else
+		var bytes = try sys.io.File.getBytes(path) catch (_:haxe.Exception) null;
+		return bytes == null ? null : of(bytes, 0);
+		#end
+	}
+
 	#if hl
 	@:hlNative("haxeon_runtime", "__store_checksum")
 	static function native(input:hl.Bytes, offset:Int, length:Int, output:hl.Bytes):Void {}
+
+	@:hlNative("haxeon_runtime", "__store_file_checksum")
+	static function nativeFile(path:String, output:hl.Bytes):Bool
+		return false;
 	#else
 	static inline function rotl(value:Int, bits:Int):Int
 		return (value << bits) | (value >>> (32 - bits));

@@ -16,6 +16,7 @@ import compiler.ffi.FfiRegistry.FfiProjectionSource;
 import compiler.ffi.HxiInterfaceOrder;
 import compiler.hl.HlWriter;
 import compiler.modules.CodeIdentityTable;
+import compiler.query.QueryStore.SegmentChecksum;
 import compiler.query.QueryStore.StoreUnreadable;
 import compiler.query.QueryStore.StoredQueries;
 import compiler.tools.CompilerRequest.CompileSessionMode;
@@ -455,8 +456,8 @@ class CompilerSession {
 	}
 
 	/**
-	 * The directory of the store a session of `configuration` keeps under `mode`'s: one per store identity, named by its digest.
-	 * Null without a store.
+	 * The directory of the store a session of `configuration` keeps under `mode`'s: one per store identity, named by its checksum
+	 * (the store itself holds the identity, which a load compares). Null without a store.
 	 */
 	function storeDirectory(mode:QueryStoreMode, configuration:String):Null<String> {
 		var root = switch mode {
@@ -465,13 +466,20 @@ class CompilerSession {
 		}
 		if (root == null)
 			return null;
-		var digest = new compiler.query.WideDigest();
-		digest.string(storeIdentity(configuration));
-		digest.finish();
-		var name = [for (lane in [digest.first, digest.second, digest.third, digest.fourth]) StringTools.hex(lane,
-			8)].join("");
-		return Path.join([FileSystem.absolutePath(root), name.toLowerCase()]);
+		// The identity holds the FFI interfaces' text: it is named once per configuration, not at every build.
+		var named = storeName;
+		if (named == null || named.configuration != configuration) {
+			var sum = SegmentChecksum.of(Bytes.ofString(storeIdentity(configuration)), 0);
+			named = storeName = {
+				configuration: configuration,
+				name: (StringTools.hex(sum.first, 8) + StringTools.hex(sum.second, 8)).toLowerCase()
+			};
+		}
+		return Path.join([FileSystem.absolutePath(root), named.name]);
 	}
+
+	/** The name of the last configuration's store (`storeDirectory`). */
+	var storeName:Null<{configuration:String, name:String}> = null;
 
 	/**
 	 * A new compiler whose database starts from the query store in `store`, a session's of `identity`. A store that cannot be read

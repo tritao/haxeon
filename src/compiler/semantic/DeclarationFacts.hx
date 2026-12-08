@@ -75,6 +75,34 @@ class UnitReads extends compiler.query.RecordedQueryKind.RecordedResult {
 		this.specializations = specializations;
 		this.standalone = standalone;
 	}
+
+	/**
+	 * Whether `other` records what this does but its revision: the same reads, module, specializations and kind. Reads and
+	 * specializations are sets: a process that numbers the facts otherwise lists them in another order.
+	 */
+	public function sameReads(other:UnitReads):Bool
+		return module == other.module && standalone == other.standalone && sameSet(reads, other.reads)
+			&& sameSet(specializations ?? [], other.specializations ?? []);
+
+	static function sameSet(left:Array<Int>, right:Array<Int>):Bool {
+		if (left.length != right.length)
+			return false;
+		var index = 0;
+		while (index < left.length && left[index] == right[index])
+			index++;
+		if (index == left.length)
+			return true;
+		var sortedLeft = left.slice(index), sortedRight = right.slice(index);
+		sortedLeft.sort(compareInts);
+		sortedRight.sort(compareInts);
+		for (at in 0...sortedLeft.length)
+			if (sortedLeft[at] != sortedRight[at])
+				return false;
+		return true;
+	}
+
+	static function compareInts(left:Int, right:Int):Int
+		return left < right ? -1 : left > right ? 1 : 0;
 }
 
 /**
@@ -145,8 +173,11 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		return prints.get(module);
 
 	public function setPrints(module:String, modulePrints:compiler.semantic.DeclarationPrints.ModulePrints):Void {
+		var before = prints.get(module);
 		prints.set(module, modulePrints);
-		printsChangedAt.set(module, revision);
+		// Prints made again to what they were leave the store's as they are.
+		if (before == null || !before.same(modulePrints))
+			printsChangedAt.set(module, revision);
 		printsRemoved.remove(module);
 	}
 
@@ -425,19 +456,13 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		// A unit typed again can now read a fact that changed before this build's unit check (for instance a new enum in the same
 		// module scanned during unqualified lookup), raising `latestChange(id)` without moving `printChangedAt[id]`. Logging `id`
 		// lets the next `unitsReading` visit units that read `id`. A unit with no prior record (`before == null`) cannot have been
-		// read by an earlier build's units, so skip logging it (which on a cold build would overflow `changeLog`).
-		if (before != null && !sameReads(before.reads, reads.reads))
+		// read by an earlier build's units, so skip logging it (which on a cold build would overflow `changeLog`). One typed again
+		// to the record it had also leaves the store's as it is: an older revision holds while a newer one would.
+		var same = before != null && before.sameReads(reads);
+		if (before != null && !same)
 			logChange(id);
-		recordWritten(id);
-	}
-
-	static function sameReads(left:Array<Int>, right:Array<Int>):Bool {
-		if (left.length != right.length)
-			return false;
-		for (index in 0...left.length)
-			if (left[index] != right[index])
-				return false;
-		return true;
+		if (!same)
+			recordWritten(id);
 	}
 
 	/** By unit fact, the revision its record was last set or dropped at, so a store's segment writes the records that changed. */

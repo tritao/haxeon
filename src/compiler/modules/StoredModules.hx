@@ -12,6 +12,7 @@ import compiler.modules.ModuleRecordCodec.ModuleRecordWriter;
 import compiler.modules.ModuleRecordCodec.StaleRecord;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
+import compiler.query.WideDigest;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.ScannedDependencies.StoredReferences;
 import compiler.types.DeclarationTypes.InferredSignature;
@@ -29,7 +30,8 @@ import compiler.types.TypedDeclarations;
  * only when what it read changed, as the session it restarts from would have.
  *
  * What a store holds is the committed state when it was written (`capture`); a module is written again once its state is another
- * object, which a build makes whenever it changes the module (`SessionState.writableState`).
+ * object, which a build makes whenever it changes the module (`SessionState.writableState`), whose record differs from the one the
+ * store holds (each record is stored with its digest).
  */
 class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	/** The state to write at the next save (`capture`). */
@@ -38,13 +40,13 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	var declarations:Null<TypedDeclarations> = null;
 	var facts:Null<compiler.semantic.DeclarationFacts> = null;
 
-	/** By module, the state the store was last written from. */
-	var written:Map<String, ModuleState> = [];
+	/** By module, what the store holds of it: the digest of its record, and the state it was written from. */
+	var written:Map<String, WrittenRecord<ModuleState>> = [];
 
-	/** What the store was last written from of the declarations: what it holds of them (`StoredDeclarations`). */
-	var writtenDeclarations:Null<StoredDeclarations> = null;
+	/** What the store holds of the declarations: the digest of their record, and what it was written from. */
+	var writtenDeclarations:Null<WrittenRecord<StoredDeclarations>> = null;
 
-	/** By module, where the record a load found starts, until a build restores it. */
+	/** By module, the record a load found, until a build restores it. */
 	final pending:Map<String, StoredRecord> = [];
 
 	var pendingDeclarations:Null<StoredRecord> = null;
@@ -67,21 +69,92 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		keyIdentity = new compiler.query.QueryStore.QueryKeyIdentity(_ -> "", _ -> -1);
 	}
 
-	/** Gives the state the next save writes: the session's committed state. */
+	/**
+	 * Gives the state the next save writes: the session's committed state. A module whose state is another object than the one the
+	 * store was written from, or one restored from the store, whose record is the one the store holds (a build typed its units again
+	 * to what they were, or left them as restored) is kept as written.
+	 */
 	public function capture(state:SessionState):Void {
-		modules = state.modules;
+		var current = state.modules;
+		modules = current;
 		declarations = state.typedDeclarations;
 		facts = state.declarationFacts;
+		var sources:Null<Map<String, SourceFile>> = null;
+		function held():Map<String, SourceFile> {
+			var known = sources;
+			if (known == null)
+				sources = known = [for (other in current) other.source.path => other.source];
+			return known;
+		}
+		for (name => module in current) {
+			var stored = written.get(name);
+			if (stored == null || stored.state == module)
+				continue;
+			var files = held();
+			if (digestOf(output -> writeModule(new ModuleRecordWriter(output, path -> files.get(path)), module, facts))
+				.same(stored.digest))
+				stored.state = module;
+		}
+		var declared = StoredDeclarations.of(declarations), stored = writtenDeclarations;
+		if (stored != null && !declarationsWritten(declared)) {
+			var files = held();
+			if (digestOf(output -> writeDeclarations(new ModuleRecordWriter(output, path -> files.get(path)), declared))
+				.same(stored.digest))
+				stored.state = declared;
+		}
+	}
+
+	/** The digest of what `write` writes (`QueryStoreWriter.digesting`). */
+	static function digestOf(write:QueryStoreWriter->Void):RecordDigest {
+		var output = QueryStoreWriter.digesting();
+		write(output);
+		return RecordDigest.of(output.takeDigest());
+	}
+
+	/** Writes a record in a section of its own, then its digest, which a later session compares without reading the record. */
+	static function writeRecord(output:QueryStoreWriter, write:Void->Void):RecordDigest {
+		var start = output.beginSection();
+		output.startDigest();
+		write();
+		var digest = RecordDigest.of(output.takeDigest());
+		output.endSection(start);
+		output.scalar(digest.first);
+		output.scalar(digest.second);
+		output.scalar(digest.third);
+		output.scalar(digest.fourth);
+		return digest;
+	}
+
+	/** The record `writeRecord` wrote at the reader's position, which steps over it. */
+	static function readRecord(input:QueryStoreReader):StoredRecord {
+		var at = input.skipSection();
+		var first = input.scalar(), second = input.scalar(), third = input.scalar(), fourth = input.scalar();
+		return new StoredRecord(input, at, new RecordDigest(first, second, third, fourth));
+	}
+
+	/** Whether the store holds the declarations `declared` as they are. */
+	function declarationsWritten(declared:StoredDeclarations):Bool {
+		var stored = writtenDeclarations;
+		if (stored == null)
+			return false;
+		var state = stored.state;
+		return state != null && declared.same(state);
+	}
+
+	/** The state the store's record of module `name` was written from: null for none, or for one restored. */
+	function writtenState(name:String):Null<ModuleState> {
+		var stored = written.get(name);
+		return stored == null ? null : stored.state;
 	}
 
 	override function changedSince(since:Int):Bool {
 		var current = modules;
 		if (current == null)
 			return false;
-		if (!StoredDeclarations.of(declarations).same(writtenDeclarations))
+		if (!declarationsWritten(StoredDeclarations.of(declarations)))
 			return true;
 		for (name => state in current)
-			if (written.get(name) != state)
+			if (writtenState(name) != state)
 				return true;
 		for (name in written.keys())
 			if (!current.exists(name))
@@ -93,7 +166,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		var current = modules ?? new Map<String, ModuleState>();
 		if (since == 0)
 			written.clear();
-		var changed = [for (name => state in current) if (written.get(name) != state) name],
+		var changed = [for (name => state in current) if (writtenState(name) != state) name],
 			removed = [for (name in written.keys()) if (!current.exists(name)) name];
 		changed.sort(Reflect.compare);
 		removed.sort(Reflect.compare);
@@ -107,24 +180,19 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				continue;
 			output.text(name);
 			output.flag(true);
-			var start = output.beginSection();
-			writeModule(new ModuleRecordWriter(output, held), state, facts);
-			output.endSection(start);
-			written.set(name, state);
+			var digest = writeRecord(output, () -> writeModule(new ModuleRecordWriter(output, held), state, facts));
+			written.set(name, new WrittenRecord(state, digest));
 		}
 		for (name in removed) {
 			output.text(name);
 			output.flag(false);
 			written.remove(name);
 		}
-		var declared = StoredDeclarations.of(declarations);
-		output.flag(since == 0 || !declared.same(writtenDeclarations));
-		if (since == 0 || !declared.same(writtenDeclarations)) {
-			var start = output.beginSection();
-			writeDeclarations(new ModuleRecordWriter(output, held), declared);
-			output.endSection(start);
-			writtenDeclarations = declared;
-		}
+		var declared = StoredDeclarations.of(declarations), writes = since == 0 || !declarationsWritten(declared);
+		output.flag(writes);
+		if (writes)
+			writtenDeclarations = new WrittenRecord(declared,
+				writeRecord(output, () -> writeDeclarations(new ModuleRecordWriter(output, held), declared)));
 	}
 
 	override function finishLoad():Void
@@ -136,12 +204,12 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		for (_ in 0...input.count()) {
 			var name = input.text();
 			if (input.flag())
-				pending.set(name, new StoredRecord(input, input.skipSection()));
+				pending.set(name, readRecord(input));
 			else
 				pending.remove(name);
 		}
 		if (input.flag())
-			pendingDeclarations = new StoredRecord(input, input.skipSection());
+			pendingDeclarations = readRecord(input);
 	}
 
 	override function loadKeys(input:QueryStoreReader):Void
@@ -161,6 +229,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			return byPath.get(path);
 		if (declared != null) {
 			pendingDeclarations = null;
+			// The store holds the record, restored or not: a save compares the build's declarations with its digest (`capture`).
+			writtenDeclarations = new WrittenRecord(null, declared.digest);
 			if (state.typedDeclarations == null) {
 				var input = declared.open();
 				restorable = input.flag();
@@ -195,6 +265,9 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			if (stored == null || !complete(stored, state, facts))
 				continue;
 			apply(stored, state.writableState(name, rollback), state);
+			// The store holds the record as restored. The build may still change the module it goes on with, so the state is not
+			// taken as written: a save compares the module's record with this digest (`capture`).
+			written.set(name, new WrittenRecord(null, record.digest));
 			restoredRecords++;
 		}
 	}
@@ -526,15 +599,54 @@ private class StoredRecord {
 	final input:QueryStoreReader;
 	final at:Int;
 
-	public function new(input:QueryStoreReader, at:Int) {
+	/** The digest of the record as written (`writeRecord`). */
+	public final digest:RecordDigest;
+
+	public function new(input:QueryStoreReader, at:Int, digest:RecordDigest) {
 		this.input = input;
 		this.at = at;
+		this.digest = digest;
 	}
 
 	public function open():QueryStoreReader {
 		input.seek(at);
 		return input;
 	}
+}
+
+/**
+ * What a store holds of a module or the declarations: their record's digest, and what it was written from, or what a build made that
+ * writes the same record; null for a record restored, which the build may still change.
+ */
+private class WrittenRecord<T> {
+	public var state:Null<T>;
+	public final digest:RecordDigest;
+
+	public function new(state:Null<T>, digest:RecordDigest) {
+		this.state = state;
+		this.digest = digest;
+	}
+}
+
+/** The four lanes of a record's digest (`QueryStoreWriter.takeDigest`). */
+private class RecordDigest {
+	public final first:Int;
+	public final second:Int;
+	public final third:Int;
+	public final fourth:Int;
+
+	public function new(first:Int, second:Int, third:Int, fourth:Int) {
+		this.first = first;
+		this.second = second;
+		this.third = third;
+		this.fourth = fourth;
+	}
+
+	public static function of(digest:WideDigest):RecordDigest
+		return new RecordDigest(digest.first, digest.second, digest.third, digest.fourth);
+
+	public function same(other:RecordDigest):Bool
+		return first == other.first && second == other.second && third == other.third && fourth == other.fourth;
 }
 
 private class RestoredUnit {

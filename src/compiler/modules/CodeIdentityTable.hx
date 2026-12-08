@@ -230,8 +230,13 @@ class CodeIdentityTable {
 				while (root.length > 1 && haxe.io.Path.withoutDirectory(root) != "compiler")
 					root = haxe.io.Path.directory(root);
 				hashTree(root, hashes);
-			} else
-				hashes.push(SourceFile.hashBytes(File.getBytes(program)));
+			} else {
+				// A program built ahead of time is tens of megabytes, which a hash in Haxe would read at every start: the runtime's
+				// checksum reads it in pieces.
+				var sum = compiler.query.QueryStore.SegmentChecksum.ofFile(program);
+				hashes.push(sum == null ? "unreadable:" + program : FileSystem.stat(program).size + ":"
+					+ StringTools.hex(sum.first, 8) + StringTools.hex(sum.second, 8));
+			}
 		} catch (_:Dynamic) {
 			hashes.push("unreadable:" + program);
 		}

@@ -47,6 +47,19 @@ class ModulePrints {
 		this.lanes = lanes;
 	}
 
+	/** Whether `other` holds the same entries. */
+	public function same(other:ModulePrints):Bool
+		return sameInts(keys, other.keys) && sameInts(tags, other.tags) && sameInts(lanes, other.lanes);
+
+	static function sameInts(left:Array<Int>, right:Array<Int>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
+				return false;
+		return true;
+	}
+
 	/** The entry of `key`, or -1 for none. */
 	public function find(key:Int):Int {
 		var low = 0, high = keys.length - 1;
