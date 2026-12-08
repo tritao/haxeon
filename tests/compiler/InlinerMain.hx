@@ -302,25 +302,16 @@ class InlinerMain {
 		var columnEdit =
 			editCache.run(Frontend.compile(StringTools.replace(shiftedSource, "function stay", "function  stay")));
 		expect(columnEdit.indexOf(named("stay")) >= 0, "a function whose own text changed is reported as changed");
-		// A lambda's code fingerprint is remembered by its IR function, also in the copy a compile runs on, and taken again
-		// for a new function object or a different set of C natives.
+		// A lambda's code fingerprint is its code's: different code has another.
 		var printProgram =
 			Frontend.compile("function first(x:Int):Int return x * 3 + 1; function second(x:Int):Int return x * 5 - 2; "
 			+ "function main():Int return first(1) + second(2);"),
 			first = programFunction(printProgram, named("first")),
 			second = programFunction(printProgram, named("second")),
-			printCache = new IrInlineCache(),
 			firstPrint = IrBodyCodec.codeFingerprint(first);
-		expect(printCache.positionalFingerprint(first, "") == firstPrint,
-			"a remembered fingerprint is the function's fingerprint");
-		printCache.finishPositionalFingerprints();
-		var warmCache = printCache.copy();
+		expect(compiler.abi.PositionalName.fingerprint(first, "", null) == firstPrint,
+			"without a session the fingerprint is the function's own");
 		expect(IrBodyCodec.codeFingerprint(second) != firstPrint, "different code has a different fingerprint");
-		expect(warmCache.positionalFingerprint(first, "") == firstPrint,
-			"the compile's copy of the cache remembers the fingerprint");
-		var renamed = second.copyAs(first.name, Ordinary);
-		expect(warmCache.positionalFingerprint(renamed, "native") == IrBodyCodec.codeFingerprint(second),
-			"a new function under the same name gets its own fingerprint");
 		// A virtual call resolves when the receiver's class and all its subclasses share one implementation.
 		var hierarchy =
 			Frontend.compile("class Base { public var n:Int; public function new(n:Int) this.n = n; public function get():Int return n; "

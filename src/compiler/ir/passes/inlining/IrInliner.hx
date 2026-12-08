@@ -180,35 +180,6 @@ class IrInlineCache {
 	/** Each function's instrumented form, kept while its inlined form and the scope are unchanged. */
 	public var instrumented:Null<Map<String, {source:IrFunction, scope:String, result:IrFunction}>> = null;
 
-	/**
-	 * Code fingerprints of the positionally named functions (lambdas), by the function they were taken from: an unchanged
-	 * module keeps its IR functions between compiles, so its ~100 ms of re-encoding and hashing per compile is skipped.
-	 * Assembly rewrites calls to C natives inside the functions, so a different set of C natives starts over.
-	 */
-	var positionalPrints:Map<String, {fn:IrFunction, print:String}> = [];
-
-	var nextPositionalPrints:Map<String, {fn:IrFunction, print:String}> = [];
-	var positionalNatives:Null<String> = null;
-
-	/** `IrBodyCodec.codeFingerprint(fn)`, remembered while `fn` and the program's C natives stay the same. */
-	public function positionalFingerprint(fn:IrFunction, cNatives:String):String {
-		if (positionalNatives != cNatives) {
-			positionalPrints = [];
-			positionalNatives = cNatives;
-		}
-		var known = positionalPrints.get(fn.name);
-		if (known == null || known.fn != fn)
-			known = {fn: fn, print: compiler.ir.codec.IrBodyCodec.codeFingerprint(fn)};
-		nextPositionalPrints.set(fn.name, known);
-		return known.print;
-	}
-
-	/** Keeps only the fingerprints this compile asked for, so a removed function's entry does not stay alive. */
-	public function finishPositionalFingerprints():Void {
-		positionalPrints = nextPositionalPrints;
-		nextPositionalPrints = [];
-	}
-
 	public function new() {}
 
 	/** Where the cache keeps a function that is not frozen, or null when everything it keeps is (`--check-reuse`). */
@@ -231,8 +202,6 @@ class IrInlineCache {
 		var result = new IrInlineCache();
 		result.published = published;
 		result.instrumented = instrumented;
-		result.positionalPrints = positionalPrints;
-		result.positionalNatives = positionalNatives;
 		return result;
 	}
 }

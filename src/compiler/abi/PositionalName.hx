@@ -9,6 +9,27 @@ import compiler.semantic.LambdaName;
  * group of siblings for that (see `PatchPlanner.renumberedGroups`).
  */
 class PositionalName {
+	/** Each lambda's code fingerprint, with the C natives it was taken against (`fingerprint`). */
+	@:processWide("a contribution's declaration, only ever read")
+	public static final PRINTS =
+		new compiler.ir.reuse.IrStageMemos.IrContributionKey<PositionalPrint>("ir-positional-prints",
+		PositionalPrint.same, PositionalPrint.write, PositionalPrint.read);
+
+	/**
+	 * The code fingerprint of `fn` (`IrBodyCodec.codeFingerprint`), in a program whose C natives are `cNatives`: in a session kept
+	 * by the function, with the store (`PRINTS`), and taken again under other C natives, as the assembly rewrites the calls to them
+	 * in a body it owns.
+	 */
+	public static function fingerprint(fn:compiler.ir.model.IrFunction, cNatives:String,
+			memos:Null<compiler.ir.reuse.IrStageMemos>):String {
+		if (memos == null || fn.version == 0)
+			return compiler.ir.codec.IrBodyCodec.codeFingerprint(fn);
+		var kept = PRINTS.of(memos),
+			known = kept.of(fn),
+			take = (fn:compiler.ir.model.IrFunction) -> new PositionalPrint(cNatives,
+				compiler.ir.codec.IrBodyCodec.codeFingerprint(fn));
+		return (known != null && known.natives == cNatives ? kept.made(fn, take) : kept.keep(fn, take(fn))).print;
+	}
 	static inline final ADAPTER_PREFIX = "$function-adapter:";
 
 	public static function is(name:String):Bool
@@ -132,6 +153,31 @@ class PositionalName {
 			fold(name);
 		return result;
 	}
+}
+
+/** A lambda's code fingerprint and the C natives of the program it was taken in (`PositionalName.fingerprint`). */
+@:nullSafety(Strict)
+class PositionalPrint {
+	public final natives:String;
+	public final print:String;
+
+	public function new(natives:String, print:String) {
+		this.natives = natives;
+		this.print = print;
+	}
+
+	public static function same(left:PositionalPrint, right:PositionalPrint):Bool
+		return left.natives == right.natives && left.print == right.print;
+
+	public static function write(value:PositionalPrint, _:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		output.text(value.natives);
+		output.text(value.print);
+	}
+
+	public static function read(_:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):PositionalPrint
+		return new PositionalPrint(input.text(), input.text());
 }
 
 /**

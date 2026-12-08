@@ -307,6 +307,7 @@ class IrStageMemos {
 	 */
 	static function declaredContributions():Array<IrContributionDeclaration>
 		return [
+			compiler.abi.PositionalName.PRINTS,
 			compiler.ir.analysis.IrEnumEscapeReach.STORES,
 			compiler.ir.analysis.IrInitializationCalls.CALLS,
 			compiler.ir.analysis.IrInitializationCalls.STORES,

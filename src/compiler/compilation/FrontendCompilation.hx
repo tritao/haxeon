@@ -3254,10 +3254,10 @@ class FrontendCompilation {
 			if (context.describesRuntimeAbi()) {
 				var cNativeNames = [for (native in irCNatives) native.name].join(","),
 					ownPrints:Map<String, String> = [];
+				var memos = context.options.keepSession ? context.state.stageMemos : null;
 				for (fn in cached)
 					if (PositionalName.is(fn.name))
-						ownPrints.set(fn.name, context.state.inlineCache.positionalFingerprint(fn, cNativeNames));
-				context.state.inlineCache.finishPositionalFingerprints();
+						ownPrints.set(fn.name, PositionalName.fingerprint(fn, cNativeNames, memos));
 				ir.positionalFingerprints = PositionalName.nested(ownPrints);
 			}
 			if (context.livePatching) {
