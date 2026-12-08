@@ -3,6 +3,7 @@ import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.CellStorageKind;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.analysis.BindingStoragePlan;
 import compiler.types.analysis.BodyResolution;
 import compiler.types.analysis.StorageRequirements;
@@ -83,12 +84,12 @@ class CaptureAnalysisMain {
 		plan.request("value@1", "$cell:test:value", ExceptionEdge);
 		plan.request("value@1", "$cell:test:value", MutableCapture);
 		plan.request("value@2", "$cell:test:value", ExceptionEdge);
-		var outer = plan.bind("value@1", "$l0:value", CompilerType.TInt),
-			inner = plan.bind("value@2", "$l1:value", CompilerType.TInt);
+		var outerLocal = new TypedLocal("$l0:value", "value"), innerLocal = new TypedLocal("$l1:value", "value");
+		var outer = plan.bind("value@1", outerLocal, CompilerType.TInt),
+			inner = plan.bind("value@2", innerLocal, CompilerType.TInt);
 		expect(outer != inner, "shadowed bindings must receive distinct cells");
-		expect(plan.kinds.get("$l0:value") == MutableCapture,
+		expect(plan.kinds.get(outerLocal) == MutableCapture,
 			"mutable capture storage must take precedence over exception storage");
-		expect(!plan.cells.exists("value"), "source names must not escape into resolved cell maps");
 
 		Sys.println("PASS: capture and exception-edge storage analysis");
 	}

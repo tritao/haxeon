@@ -113,6 +113,7 @@ class BodyTyper implements BodyTyping {
 	}
 
 	static final EMPTY_STRING_MAP:Map<String, String> = [];
+	static final EMPTY_CELLS:Map<compiler.types.TypedAst.TypedLocal, String> = [];
 	static final EMPTY_WARNINGS:Array<compiler.core.Diagnostic> = [];
 
 	static function declarationTypeSubstitutions(owner:String, parameters:Array<String>):Map<String, CompilerType> {
@@ -491,17 +492,16 @@ class BodyTyper implements BodyTyping {
 				&& DefaultArguments.hasDispatchEntryForTyped(fn.arguments, arguments,
 				session.relations) ? DefaultArguments.dispatchName(functionName) : null,
 			statements: statements,
-			cells: compiler.core.Maps.isEmpty(context.storage.cells)
-				? EMPTY_STRING_MAP : copyMap(context.storage.cells),
+			cells: compiler.core.Maps.isEmpty(context.storage.cells) ? EMPTY_CELLS : context.storage.cells.copy(),
 			cellCaptures: EMPTY_STRING_MAP,
 			span: fn.span,
 			warnings: functionContext.warnings.length == 0 ? EMPTY_WARNINGS : functionContext.warnings.copy()
 		};
-		for (name in context.storage.cells.keys()) {
-			if (context.storage.types.exists(name) && context.storage.kinds.exists(name))
-				session.closureConversion.addCell(requiredMapValue(context.storage.cells, name),
-					elaborated(elaboration, session.monomorphs.settled(requiredMapValue(context.storage.types, name))),
-					requiredMapValue(context.storage.kinds, name));
+		for (local => cellClass in context.storage.cells) {
+			var type = context.storage.types.get(local), kind = context.storage.kinds.get(local);
+			if (type != null && kind != null)
+				session.closureConversion.addCell(cellClass, elaborated(elaboration, session.monomorphs.settled(type)),
+					kind);
 		}
 		if (resultFunction.dispatchEntry != null) {
 			var entry = dispatchEntry(resultFunction, fn, physicalOwner == null ? owner : physicalOwner, substitutions);
@@ -843,7 +843,7 @@ class BodyTyper implements BodyTyping {
 
 
 	public function bindCell(binding:compiler.types.analysis.Scope.LocalBinding, type:CompilerType):Void {
-		var id = binding.id, declaration = binding.declaration;
+		var declaration = binding.declaration;
 		// Refine conservative receiver writes once their type is known. Whole assignments keep their storage and flow effects.
 		if (context.storage.candidateKind(declaration) == MutableCapture
 			&& !context.assignedDeclarations.exists(declaration)) {
@@ -854,7 +854,7 @@ class BodyTyper implements BodyTyping {
 			if (valueCapture(type))
 				context.storage.removeClosureWrite(declaration);
 		}
-		context.storage.bind(declaration, id, type);
+		context.storage.bind(declaration, binding.local, type);
 	}
 
 	function referenceCapture(type:CompilerType):Bool
@@ -2028,7 +2028,7 @@ class BodyTyper implements BodyTyping {
 			var value = new TypedExpression(captured
 				? TCaptured(name) : TLocal(name == "this" ? TypedLocal.RECEIVER : binding.local),
 				type, span, false, scope.mapKeySourceOf(binding), captured
-				|| context.storage.cell(binding.id) != null ? scope.declaredTypeOf(binding) : null);
+				|| context.storage.cell(binding.local) != null ? scope.declaredTypeOf(binding) : null);
 			// An abstract's implementation reads `this` as its underlying value.
 			// Keep the nominal receiver in scope for calls to its own methods.
 			// A raw-value enum's `this` is the enum value, as in any enum; rawValue reaches the code.
@@ -3698,13 +3698,6 @@ class BodyTyper implements BodyTyping {
 
 	public function lowerType(type:AstType, span:SourceSpan):CompilerType
 		return session.representation.semanticType(type, span, context.typeSubstitutions);
-
-	static function copyMap<T>(source:Map<String, T>):Map<String, T> {
-		var result:Map<String, T> = [];
-		for (name => value in source)
-			result.set(name, value);
-		return result;
-	}
 
 	static function requiredMapValue<T>(source:Map<String, T>, name:String):T {
 		if (!source.exists(name))

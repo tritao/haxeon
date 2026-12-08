@@ -200,7 +200,7 @@ class ClosureTyper {
 					fail(DiagnosticCode.DEFINITE_ASSIGNMENT, 'Local "$name" may be used before assignment', span);
 				var captureType:CompilerType = scope.typeOf(binding);
 				var declaredCaptureType = scope.declaredTypeOf(binding);
-				var cellClass:Null<String> = session.currentContext.storage.cell(binding.id),
+				var cellClass:Null<String> = session.currentContext.storage.cell(binding.local),
 					capturedCell = scope.cellClassOf(binding);
 				if (cellClass == null && scope.isCellCaptured(binding))
 					cellClass = capturedCell;
@@ -208,7 +208,7 @@ class ClosureTyper {
 				if (cellClass == null
 					&& (outerContext.assignedDeclarations.exists(captured) || lambdaAssignments.exists(captured))) {
 					var newCellClass = '$' + 'cell:' + outerContext.name + ':' + name;
-					cellClass = outerContext.storage.requestBinding(binding.id, newCellClass, MutableCapture,
+					cellClass = outerContext.storage.requestBinding(binding.local, newCellClass, MutableCapture,
 						declaredCaptureType == null ? captureType : declaredCaptureType);
 				}
 				var bindingId = binding.id,
@@ -390,9 +390,9 @@ class ClosureTyper {
 		}) && !ControlFlow.returnsOnEveryPath(typedBody,
 			(type, cases) -> bodyTyper.exhaustiveSwitch(type, cases)))
 			fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function $lambdaName does not return on every path', span);
-		var lambdaCells = copyMap(context.storage.cells),
-			lambdaCellTypes = copyMap(context.storage.types),
-			lambdaCellKinds = copyMap(context.storage.kinds),
+		var lambdaCells = context.storage.cells.copy(),
+			lambdaCellTypes = context.storage.types.copy(),
+			lambdaCellKinds = context.storage.kinds.copy(),
 			environment:Null<String> = null;
 		if (captures.length > 0)
 			environment = LambdaName.ENVIRONMENT_PREFIX
@@ -414,11 +414,11 @@ class ClosureTyper {
 			cellCaptures: copyMap(captureCells),
 			span: span
 		});
-		for (name in lambdaCells.keys())
-			if (lambdaCellTypes.exists(name) && lambdaCellKinds.exists(name))
-				session.closureConversion.addCell(requiredMapValue(lambdaCells, name),
-					requiredMapValue(lambdaCellTypes, name),
-					requiredMapValue(lambdaCellKinds, name));
+		for (local => cellClass in lambdaCells) {
+			var type = lambdaCellTypes.get(local), kind = lambdaCellKinds.get(local);
+			if (type != null && kind != null)
+				session.closureConversion.addCell(cellClass, type, kind);
+		}
 		var lambdaResult = new TypedExpression(TLambda(lambdaName, environment, captures),
 			TFunction([for (argument in lambdaArguments) argument.type], inferredResult, flags),
 			span);

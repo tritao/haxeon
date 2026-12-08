@@ -83,6 +83,7 @@ private typedef CleanupRegion = {
 /** What generating one function keeps while it goes: the open cleanup regions, the optional places its locals name, and the counters that keep its temporaries apart. */
 private class FunctionScratch {
 	static final EMPTY_STRINGS:Map<String, String> = [];
+	static final EMPTY_CELLS:Map<TypedLocal, String> = [];
 
 	public var cleanupRegions:Array<CleanupRegion> = [];
 	public var loweringScopedDisposal = false;
@@ -95,7 +96,7 @@ private class FunctionScratch {
 	public var valueConstructor:Null<String>;
 
 	/** The function's locals kept in a cell, and its captures that are cells, with the cell's class (`TypedFunction`). */
-	public var cells:Map<String, String> = EMPTY_STRINGS;
+	public var cells:Map<TypedLocal, String> = EMPTY_CELLS;
 
 	public var cellCaptures:Map<String, String> = EMPTY_STRINGS;
 
@@ -118,7 +119,7 @@ private class FunctionScratch {
 		observableAccessSerial = 0;
 		observableConstructorInitialization = isConstructor;
 		valueConstructor = null;
-		cells = EMPTY_STRINGS;
+		cells = EMPTY_CELLS;
 		cellCaptures = EMPTY_STRINGS;
 		if (hasDerivedLocals) {
 			derivedLocals.clear();
@@ -130,7 +131,7 @@ private class FunctionScratch {
 	public function release():Void {
 		cleanupRegions.truncate(0);
 		valueConstructor = null;
-		cells = EMPTY_STRINGS;
+		cells = EMPTY_CELLS;
 		cellCaptures = EMPTY_STRINGS;
 		if (hasOptionalPlaces) {
 			localOptionalPlaces.clear();
@@ -481,14 +482,13 @@ class IrGenerator {
 			builder.store(TypedLocal.RECEIVER, builder.valueInit(scratch.valueConstructor));
 		}
 		if (passed != null)
-			for (name => cellClass in fn.cells)
-				for (local in passed)
-					if (local.text == name) {
-						var cell = builder.newObject(cellClass);
-						localTypes.set(scratch.cellLocal(local), Obj(cellClass));
-						builder.fieldSet(cell, "value", builder.load(local, localTypes.get(local)));
-						builder.store(scratch.cellLocal(local), cell);
-					}
+			for (local => cellClass in fn.cells)
+				if (passed.contains(local)) {
+					var cell = builder.newObject(cellClass);
+					localTypes.set(scratch.cellLocal(local), Obj(cellClass));
+					builder.fieldSet(cell, "value", builder.load(local, localTypes.get(local)));
+					builder.store(scratch.cellLocal(local), cell);
+				}
 		lowerStatements(fn.statements, builder, localTypes, fn.span.end);
 		if (!builder.isTerminated()) {
 			if (scratch.valueConstructor != null)
@@ -511,7 +511,7 @@ class IrGenerator {
 		if (builder.isTerminated())
 			return;
 		builder.store(local, value);
-		var cellClass = scratch.cells.get(local.text);
+		var cellClass = scratch.cells.get(local);
 		if (cellClass != null) {
 			var cell = builder.newObject(cellClass);
 			builder.fieldSet(cell, "value", value);
@@ -625,7 +625,7 @@ class IrGenerator {
 				case TDeclare(local, type, span):
 					localTypes.set(local, lowerType(type));
 					builder.debugLocal(local, span, scopeEnd);
-					var cellClass = scratch.cells.get(local.text);
+					var cellClass = scratch.cells.get(local);
 					if (cellClass != null) {
 						localTypes.set(scratch.cellLocal(local), Obj(cellClass));
 						builder.store(scratch.cellLocal(local), builder.newObject(cellClass));
@@ -669,7 +669,7 @@ class IrGenerator {
 					}
 				case TAssign(local, value, _):
 					var loweredValue = lowerExpression(value, builder, localTypes),
-						cellClass = scratch.cells.get(local.text);
+						cellClass = scratch.cells.get(local);
 					if (!builder.isTerminated())
 						if (cellClass == null)
 							builder.store(local, loweredValue);
@@ -995,8 +995,8 @@ class IrGenerator {
 					if (builder.isTerminated())
 						break;
 					builder.jump(loop.continueBlock);
-				case TIncrement(local, valueType, delta, _) if (scratch.cells.exists(local.text)):
-					var cell = builder.load(scratch.cellLocal(local), Obj(scratch.cells.get(local.text) ?? "")),
+				case TIncrement(local, valueType, delta, _) if (scratch.cells.exists(local)):
+					var cell = builder.load(scratch.cellLocal(local), Obj(scratch.cells.get(local) ?? "")),
 						value = builder.fieldGet(cell, "value", lowerType(valueType)),
 						one = (switch (valueType) {
 							case TInt: true;
@@ -2036,17 +2036,17 @@ class IrGenerator {
 		return switch expression.expression {
 			case TLocal(local) if (scratch.localOptionalPlaces.exists(local))
 				: scratch.localOptionalPlaces.get(local);
-			case TLocal(local) if (scratch.cells.exists(local.text) && expression.storageType != null
+			case TLocal(local) if (scratch.cells.exists(local) && expression.storageType != null
 				&& isNullableValueType(expression.storageType)):
-				optionalCellPlace(local, scratch.cells.get(local.text) ?? "", false, expression.span);
+				optionalCellPlace(local, scratch.cells.get(local) ?? "", false, expression.span);
 			case TCaptured(name) if (scratch.cellCaptures.exists(name) && expression.storageType != null
 				&& isNullableValueType(expression.storageType)):
 				optionalCellPlace(new TypedLocal(name), captureCell(name), true, expression.span);
 			case TCall("$value.place", [inner]): optionalFieldPlace(inner);
 			case TCast(inner), TAbiCast(inner):
 				switch inner.expression {
-					case TLocal(local) if (scratch.cells.exists(local.text) && isNullableValueType(inner.type)):
-						optionalCellPlace(local, scratch.cells.get(local.text) ?? "", false, inner.span);
+					case TLocal(local) if (scratch.cells.exists(local) && isNullableValueType(inner.type)):
+						optionalCellPlace(local, scratch.cells.get(local) ?? "", false, inner.span);
 					case TCaptured(name) if (scratch.cellCaptures.exists(name) && isNullableValueType(inner.type)):
 						optionalCellPlace(new TypedLocal(name), captureCell(name), true, inner.span);
 					case TField(owner, field) if (isNullableValueType(inner.type)):
@@ -2725,11 +2725,11 @@ class IrGenerator {
 				builder.intrinsic(compiler.ir.model.Ir.IrIntrinsic.EnumDynamicView(lowerType(enumType)),
 					[lowerExpression(array, builder, localTypes)],
 					lowerType(expression.type));
-			case TLocal(local) if (!scratch.cells.exists(local.text)):
+			case TLocal(local) if (!scratch.cells.exists(local)):
 				var type = localType(localTypes, local, "Missing typed local");
 				abiBoundaryCast(builder, builder.load(local, type), lowerType(expression.type));
 			case TLocal(local):
-				var cell = builder.load(scratch.cellLocal(local), Obj(scratch.cells.get(local.text) ?? ""));
+				var cell = builder.load(scratch.cellLocal(local), Obj(scratch.cells.get(local) ?? ""));
 				abiBoundaryCast(builder,
 					builder.fieldGet(cell, "value",
 					lowerType(expression.storageType == null ? expression.type : expression.storageType)),
@@ -3982,14 +3982,14 @@ class IrGenerator {
 			case TIndex(array, index):
 				var operands = lowerOperands([array, index], builder, localTypes);
 				elementGet(builder, operands[0], operands[1], lowerType(expression.type));
-			case TPostfixLocal(local, delta) if (!scratch.cells.exists(local.text)):
+			case TPostfixLocal(local, delta) if (!scratch.cells.exists(local)):
 				var type = lowerType(expression.type),
 					oldValue = builder.load(local, type),
 					one = incrementOne(expression.type, builder);
 				builder.store(local, stepped(expression.type, oldValue, one, delta, builder));
 				oldValue;
 			case TPostfixLocal(local, delta):
-				var cell = builder.load(scratch.cellLocal(local), Obj(scratch.cells.get(local.text) ?? "")),
+				var cell = builder.load(scratch.cellLocal(local), Obj(scratch.cells.get(local) ?? "")),
 					oldValue = builder.fieldGet(cell, "value", lowerType(expression.type)),
 					one = incrementOne(expression.type, builder);
 				builder.fieldSet(cell, "value", stepped(expression.type, oldValue, one, delta, builder));

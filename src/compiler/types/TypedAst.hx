@@ -628,7 +628,11 @@ typedef TypedFunction = {
 	final ?dispatchEntry:String;
 
 	final statements:Array<TypedStatement>;
-	final cells:Map<String, String>;
+
+	/** The locals the function keeps in a cell, with the cell's class. */
+	final cells:Map<TypedLocal, String>;
+
+	/** The captures, by environment field, that the function's environment holds in a cell, with the cell's class. */
 	final cellCaptures:Map<String, String>;
 	final span:SourceSpan;
 

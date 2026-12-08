@@ -141,7 +141,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 * bodies (a declaration, a generated helper) stops typing where it is met, with the errors recorded before it.
 	 */
 	static final EMPTY_STATEMENTS:Array<TypedStatement> = [];
-	static final EMPTY_CELLS:Map<String, String> = [];
+	static final EMPTY_CELLS:Map<TypedLocal, String> = [];
 	static final EMPTY_CAPTURES:Map<String, String> = [];
 	static final NON_VALUE_FACTS:StructProperties.StructPropertyFacts = {
 		flat: false,

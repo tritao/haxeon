@@ -170,7 +170,7 @@ class KeyPathOperations {
 			case TCall("$rawptr.ref.flat", [_]): copyFields(session, place, value, span);
 			// A value local in a cell is replaced whole, as the closures that share the cell see it.
 			case TLocal(local) if (session.relations.isValueClass(session.represented(place.type))
-				&& session.currentContext.storage.cell(local.text) == null): copyFields(session, place, value, span);
+				&& session.currentContext.storage.cell(local) == null): copyFields(session, place, value, span);
 			case TLocal(name): [TAssign(name, value, span)];
 			case TCaptured(name) if (ExpressionTyper.isCellCapture(session.currentContext.scope, name))
 				: [TCapturedAssign(name, value,

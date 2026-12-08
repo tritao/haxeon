@@ -2,19 +2,20 @@ package compiler.types.analysis;
 
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.CellStorageKind;
+import compiler.types.TypedAst.TypedLocal;
 
 private typedef StorageCandidate = {
 	final cellPrefix:String;
 	final kind:CellStorageKind;
 }
 
-/** Resolves declaration-site storage requests to typed lexical binding IDs. */
+/** Resolves declaration-site storage requests to the typed locals they bind. */
 class BindingStoragePlan {
 	final candidates:Map<String, StorageCandidate> = [];
 
-	public final cells:Map<String, String> = [];
-	public final types:Map<String, CompilerType> = [];
-	public final kinds:Map<String, CellStorageKind> = [];
+	public final cells:Map<TypedLocal, String> = [];
+	public final types:Map<TypedLocal, CompilerType> = [];
+	public final kinds:Map<TypedLocal, CellStorageKind> = [];
 
 	/** Declarations a closure can write, distinct from cells needed only for parent writes or exception edges. */
 	final closureWrites:Map<String, Bool> = [];
@@ -66,32 +67,32 @@ class BindingStoragePlan {
 		return [for (name in result.keys()) name];
 	}
 
-	public function bind(declarationKey:String, bindingId:String, type:CompilerType):Null<String> {
+	public function bind(declarationKey:String, local:TypedLocal, type:CompilerType):Null<String> {
 		var candidate = candidates.get(declarationKey);
 		if (candidate == null)
 			return null;
-		if (!cells.exists(bindingId)) {
-			cells.set(bindingId, cellName(candidate.cellPrefix));
-			types.set(bindingId, type);
-			kinds.set(bindingId, candidate.kind);
+		if (!cells.exists(local)) {
+			cells.set(local, cellName(candidate.cellPrefix));
+			types.set(local, type);
+			kinds.set(local, candidate.kind);
 		}
-		return cells.get(bindingId);
+		return cells.get(local);
 	}
 
-	public function requestBinding(bindingId:String, cellPrefix:String, kind:CellStorageKind,
+	public function requestBinding(local:TypedLocal, cellPrefix:String, kind:CellStorageKind,
 			type:CompilerType):String {
-		if (!cells.exists(bindingId)) {
-			cells.set(bindingId, cellName(cellPrefix));
-			types.set(bindingId, type);
-			kinds.set(bindingId, kind);
-		} else if (kinds.get(bindingId) == ExceptionEdge && kind == MutableCapture)
-			kinds.set(bindingId, kind);
-		return cells.get(bindingId);
+		if (!cells.exists(local)) {
+			cells.set(local, cellName(cellPrefix));
+			types.set(local, type);
+			kinds.set(local, kind);
+		} else if (kinds.get(local) == ExceptionEdge && kind == MutableCapture)
+			kinds.set(local, kind);
+		return cells.get(local);
 	}
 
 	/**
 	 * A cell class is named by its prefix (`$cell:<function>:<local>`) and the order the function declares cells under it, not by
-	 * the binding ID, which counts every local declared before it: a new local above a captured one would rename its cell, change
+	 * the binding's spelling, which counts every local declared before it: a new local above a captured one would rename its cell, change
 	 * the layout of every closure environment holding it, and turn a patchable edit into a reload.
 	 */
 	function cellName(prefix:String):String {
@@ -100,6 +101,6 @@ class BindingStoragePlan {
 		return prefix + "#" + ordinal;
 	}
 
-	public function cell(bindingId:String):Null<String>
-		return cells.get(bindingId);
+	public function cell(local:TypedLocal):Null<String>
+		return cells.get(local);
 }

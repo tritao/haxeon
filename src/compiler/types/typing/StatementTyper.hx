@@ -264,7 +264,7 @@ class StatementTyper {
 					predeclared = binding;
 					// A recursive local function reads itself through a cell bound before its closure exists.
 					bodyTyper.bindCell(binding, declaredType);
-					recursiveCell = context.storage.cell(binding.id);
+					recursiveCell = context.storage.cell(binding.local);
 				default:
 			}
 		var value = bodyTyper.typeExpression(initializer, scope, declaredType);
