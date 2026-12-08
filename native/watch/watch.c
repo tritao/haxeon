@@ -353,25 +353,38 @@ realtime_watch_result realtime_watch_wait(realtime_watch *watch, int timeout_ms)
 	HANDLE events[REALTIME_WATCH_MAX + 1];
 	for (int index = 0; index < watch->count; index++) events[index] = watch->entries[index]->event;
 	events[watch->count] = watch->wake;
-	DWORD waited = WaitForMultipleObjects((DWORD)watch->count + 1, events, FALSE,
-		timeout_ms < 0 ? INFINITE : (DWORD)timeout_ms);
-	if (waited == WAIT_TIMEOUT || waited == WAIT_OBJECT_0 + (DWORD)watch->count) return REALTIME_WATCH_NONE;
-	if (waited > WAIT_OBJECT_0 + (DWORD)watch->count) return REALTIME_WATCH_RESCAN;
-	int rescan = 0;
-	/* Every signalled entry is consumed and armed again, so one wait reports all that changed since the last. */
-	for (int index = 0; index < watch->count; index++) {
-		realtime_watch_entry *entry = watch->entries[index];
-		if (WaitForSingleObject(entry->event, 0) != WAIT_OBJECT_0) continue;
-		DWORD bytes = 0;
-		/* No bytes: the buffer overflowed and the changes were dropped. A failure: the directory went away. */
-		if (!GetOverlappedResult(entry->directory, &entry->overlapped, &bytes, FALSE) || bytes == 0)
-			rescan = 1;
-		else
-			realtime_watch_collect(watch, entry, bytes);
-		if (!realtime_watch_issue(entry)) rescan = 1;
+	ULONGLONG deadline = timeout_ms > 0 ? GetTickCount64() + (ULONGLONG)timeout_ms : 0;
+	for (;;) {
+		DWORD remaining;
+		if (timeout_ms < 0)
+			remaining = INFINITE;
+		else if (timeout_ms == 0)
+			remaining = 0;
+		else {
+			ULONGLONG now = GetTickCount64();
+			remaining = now >= deadline ? 0 : (DWORD)(deadline - now);
+		}
+		DWORD waited = WaitForMultipleObjects((DWORD)watch->count + 1, events, FALSE, remaining);
+		if (waited == WAIT_TIMEOUT || waited == WAIT_OBJECT_0 + (DWORD)watch->count) return REALTIME_WATCH_NONE;
+		if (waited > WAIT_OBJECT_0 + (DWORD)watch->count) return REALTIME_WATCH_RESCAN;
+		int rescan = 0;
+		/* Every signalled entry is consumed and armed again, so one wait reports all that changed since the last. */
+		for (int index = 0; index < watch->count; index++) {
+			realtime_watch_entry *entry = watch->entries[index];
+			if (WaitForSingleObject(entry->event, 0) != WAIT_OBJECT_0) continue;
+			DWORD bytes = 0;
+			/* No bytes: the buffer overflowed and the changes were dropped. A failure: the directory went away. */
+			if (!GetOverlappedResult(entry->directory, &entry->overlapped, &bytes, FALSE) || bytes == 0)
+				rescan = 1;
+			else
+				realtime_watch_collect(watch, entry, bytes);
+			if (!realtime_watch_issue(entry)) rescan = 1;
+		}
+		if (rescan || watch->changes.overflowed) return REALTIME_WATCH_RESCAN;
+		if (watch->changes.count > 0) return REALTIME_WATCH_CHANGED;
+		/* All received events were under excluded paths: keep waiting for the remaining timeout rather than waking early. */
+		if (timeout_ms == 0 || (timeout_ms > 0 && GetTickCount64() >= deadline)) return REALTIME_WATCH_NONE;
 	}
-	if (rescan || watch->changes.overflowed) return REALTIME_WATCH_RESCAN;
-	return watch->changes.count > 0 ? REALTIME_WATCH_CHANGED : REALTIME_WATCH_NONE;
 }
 
 void realtime_watch_wake(realtime_watch *watch) {
@@ -390,10 +403,12 @@ void realtime_watch_destroy(realtime_watch *watch) {
 #elif defined(__linux__)
 #include <dirent.h>
 #include <errno.h>
+#include <limits.h>
 #include <poll.h>
 #include <sys/eventfd.h>
 #include <sys/inotify.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 /* inotify watches one directory, not what is under it: a recursive root gets a watch for each directory below it, and one
@@ -606,35 +621,58 @@ static int realtime_watch_event(realtime_watch *watch, const struct inotify_even
 	return lost;
 }
 
+static long long realtime_watch_now_ms(void) {
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (long long)now.tv_sec * 1000LL + (long long)(now.tv_nsec / 1000000L);
+}
+
 realtime_watch_result realtime_watch_wait(realtime_watch *watch, int timeout_ms) {
 	if (watch == NULL) return REALTIME_WATCH_RESCAN;
 	realtime_watch_clear(&watch->changes);
-	struct pollfd ready[2] = { { watch->fd, POLLIN, 0 }, { watch->wake, POLLIN, 0 } };
-	int polled = poll(ready, 2, timeout_ms < 0 ? -1 : timeout_ms);
-	if (polled == 0 || (polled < 0 && errno == EINTR)) return REALTIME_WATCH_NONE;
-	if (polled < 0) return REALTIME_WATCH_RESCAN;
-	if (ready[1].revents & POLLIN) {
-		unsigned long long woken;
-		ssize_t drained = read(watch->wake, &woken, sizeof(woken));
-		(void)drained;
-	}
-	int lost = 0;
-	char buffer[16384] __attribute__((aligned(__alignof__(struct inotify_event))));
-	/* Everything queued is consumed, so one wait reports all that changed since the last. */
+	long long deadline = timeout_ms > 0 ? realtime_watch_now_ms() + (long long)timeout_ms : 0;
 	for (;;) {
-		ssize_t length = read(watch->fd, buffer, sizeof(buffer));
-		if (length <= 0) {
-			if (length < 0 && errno != EAGAIN && errno != EINTR) lost = 1;
-			break;
+		int remaining;
+		if (timeout_ms < 0)
+			remaining = -1;
+		else if (timeout_ms == 0)
+			remaining = 0;
+		else {
+			long long left = deadline - realtime_watch_now_ms();
+			remaining = left <= 0 ? 0 : (left > INT_MAX ? INT_MAX : (int)left);
 		}
-		for (char *at = buffer; at < buffer + length;) {
-			const struct inotify_event *event = (const struct inotify_event *)at;
-			at += sizeof(struct inotify_event) + event->len;
-			lost |= realtime_watch_event(watch, event);
+		struct pollfd ready[2] = { { watch->fd, POLLIN, 0 }, { watch->wake, POLLIN, 0 } };
+		int polled = poll(ready, 2, remaining);
+		if (polled == 0 || (polled < 0 && errno == EINTR)) return REALTIME_WATCH_NONE;
+		if (polled < 0) return REALTIME_WATCH_RESCAN;
+		int woken_flag = 0;
+		if (ready[1].revents & POLLIN) {
+			unsigned long long woken;
+			ssize_t drained = read(watch->wake, &woken, sizeof(woken));
+			(void)drained;
+			woken_flag = 1;
 		}
+		int lost = 0;
+		char buffer[16384] __attribute__((aligned(__alignof__(struct inotify_event))));
+		/* Everything queued is consumed, so one wait reports all that changed since the last. */
+		for (;;) {
+			ssize_t length = read(watch->fd, buffer, sizeof(buffer));
+			if (length <= 0) {
+				if (length < 0 && errno != EAGAIN && errno != EINTR) lost = 1;
+				break;
+			}
+			for (char *at = buffer; at < buffer + length;) {
+				const struct inotify_event *event = (const struct inotify_event *)at;
+				at += sizeof(struct inotify_event) + event->len;
+				lost |= realtime_watch_event(watch, event);
+			}
+		}
+		if (lost || watch->changes.overflowed) return REALTIME_WATCH_RESCAN;
+		if (watch->changes.count > 0) return REALTIME_WATCH_CHANGED;
+		/* All received events were under excluded paths or ignored: wait out the remaining timeout unless explicitly woken. */
+		if (woken_flag || timeout_ms == 0 || (timeout_ms > 0 && realtime_watch_now_ms() >= deadline))
+			return REALTIME_WATCH_NONE;
 	}
-	if (lost || watch->changes.overflowed) return REALTIME_WATCH_RESCAN;
-	return watch->changes.count > 0 ? REALTIME_WATCH_CHANGED : REALTIME_WATCH_NONE;
 }
 
 void realtime_watch_wake(realtime_watch *watch) {
@@ -796,7 +834,8 @@ static void realtime_watch_callback(ConstFSEventStreamRef stream, void *info, si
 		else
 			free(path);
 	}
-	pthread_cond_signal(&watch->signal);
+	if (watch->pending.count > 0 || watch->pending_rescan || watch->pending.overflowed)
+		pthread_cond_signal(&watch->signal);
 	pthread_mutex_unlock(&watch->lock);
 }
 
@@ -925,8 +964,11 @@ realtime_watch_result realtime_watch_wait(realtime_watch *watch, int timeout_ms)
 		while (watch->pending.count == 0 && !watch->pending_rescan && !watch->pending.overflowed && !watch->woken) {
 			if (timeout_ms < 0)
 				pthread_cond_wait(&watch->signal, &watch->lock);
-			else if (pthread_cond_timedwait(&watch->signal, &watch->lock, &deadline) != 0)
-				break;
+			else {
+				int err = pthread_cond_timedwait(&watch->signal, &watch->lock, &deadline);
+				if (err != 0 && err != EINTR)
+					break;
+			}
 		}
 	}
 	/* The pending changes become the wait's, and the list the wait held, cleared, collects the next ones. */

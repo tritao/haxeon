@@ -3,9 +3,8 @@ cmake_minimum_required(VERSION 3.24)
 # Installs Haxeon's toolchain and builds the native preset: `cmake -P cmake/Bootstrap.cmake`.
 #
 # Fetching the pinned Haxe, fetching Ninja (Linux and macOS), fetching ccache (Windows) and updating the submodules (then
-# building libffi, off Windows) are independent, so they run at once, each in a process of this script given
-# HAXEON_BOOTSTRAP_STEP. The download steps' standard output is a pipe nobody reads (execute_process chains its commands'
-# streams), so they report on standard error. The native preset's configure and build follow.
+# building libffi, off Windows) run as individual steps (callable singly via HAXEON_BOOTSTRAP_STEP), with clean inherited
+# stdio so git submodule update never runs behind a piped stdin. The native preset's configure and build follow.
 #
 # On Windows the default build needs no stock Haxe: the CLI is built with the checked-in compiler and the compiler worker
 # is built the same way (build.CompilerSources), so the pinned Haxe is fetched only with -DHAXEON_BOOTSTRAP_HAXE=ON (or that
@@ -223,16 +222,8 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Windows")
     set(steps haxe ccache sources)
   endif()
 endif()
-set(pipeline)
 foreach(step IN LISTS steps)
-  list(APPEND pipeline COMMAND "${CMAKE_COMMAND}" "-DHAXEON_BOOTSTRAP_STEP=${step}" -P "${CMAKE_CURRENT_LIST_FILE}")
-endforeach()
-# `sources` is last: its output (the submodules', and the libffi build's off Windows) is this script's.
-execute_process(${pipeline} WORKING_DIRECTORY "${HAXEON_ROOT}" RESULTS_VARIABLE step_statuses)
-foreach(step status IN ZIP_LISTS steps step_statuses)
-  if(NOT status EQUAL 0)
-    message(FATAL_ERROR "Bootstrap step ${step} failed (${status})")
-  endif()
+  cmake_language(CALL "bootstrap_${step}")
 endforeach()
 
 # The checkout-built VM is in the bin of the checkout's SDK, where scripts/hashlink-path.sh and build.HashLinkPath find it. The

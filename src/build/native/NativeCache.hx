@@ -126,6 +126,17 @@ class NativeCache {
 		return real;
 	}
 
+	static final toolchainEnvVars = [
+		"CC",
+		"CXX",
+		"VCToolsVersion",
+		"VisualStudioVersion",
+		"WindowsSDKVersion",
+		"VSCMD_ARG_TGT_ARCH",
+		"INCLUDE",
+		"LIB"
+	];
+
 	/**
 	 * Where the native toolchain is detected once for every shared tree of a build target (see `toolchainProbe` in
 	 * `cmake/haxeon-locked.cmake`), named by what decides the detection: the target, the toolchain's cache entries, the
@@ -141,16 +152,7 @@ class NativeCache {
 				marker:String
 			} {
 		var identity = [environment.target.toString(), ninja].concat(entries).concat([
-			for (name in [
-				"CC",
-				"CXX",
-				"VCToolsVersion",
-				"VisualStudioVersion",
-				"WindowsSDKVersion",
-				"VSCMD_ARG_TGT_ARCH",
-				"INCLUDE",
-				"LIB"
-			])
+			for (name in toolchainEnvVars)
 				name + "=" + Std.string(Sys.getEnv(name))
 		]).join("\n");
 		if (Sys.systemName() == "Windows" || Sys.systemName() == "Mac")
@@ -158,7 +160,7 @@ class NativeCache {
 		var key = TextDigest.sha256(identity).substr(0, 10),
 			directory = Path.join([root, layout.targetDirectory(), "toolchain-" + key]),
 			marker = Path.join([directory, "probed"]);
-		forgetUnusableProbe(marker);
+		forgetUnusableProbe(marker, directory + ".lock");
 		return {
 			key: key,
 			root: directory,
@@ -175,11 +177,11 @@ class NativeCache {
 	 * scanner holding a file, an incomplete developer environment) would leave every later tree detecting for itself, and a
 	 * CMake upgrade would leave the trees without a seed, with nothing reporting why.
 	 *
-	 * This runs while lowering, outside the tree lock, so another build's probe may replace the mark between the read and
-	 * the delete. The mark is therefore moved aside first (one rename) and judged again as moved: a good mark that arrived
-	 * in between is put back, unless a newer one is already there; only what was judged unusable is deleted.
+	 * Fast-paths without spawning anything when the mark is absent or already usable. When an unusable mark is found, it
+	 * removes it under the probe's own lock (`lockPath`) via `haxeon-locked.cmake -DFORGET_PROBE=...` so concurrent
+	 * configures and probes never observe a mid-read rename or race with a probe writing a fresh mark.
 	 */
-	static function forgetUnusableProbe(marker:String):Void {
+	static function forgetUnusableProbe(marker:String, lockPath:String):Void {
 		if (!FileSystem.exists(marker))
 			return;
 		var expected = cmakeVersion == null ? null : "0 " + cmakeVersion;
@@ -187,10 +189,26 @@ class NativeCache {
 			var recorded = StringTools.trim(sys.io.File.getContent(path));
 			return recorded == expected || (expected == null && StringTools.startsWith(recorded, "0 "));
 		}
-		var aside = marker + ".unusable-" + Std.random(0x7fffffff);
 		try {
 			if (usable(marker))
 				return;
+		} catch (_:Dynamic) {
+			return;
+		}
+		var home = scriptHome;
+		if (home != null) {
+			var ran = HostCommand.text("cmake", [
+				"-DLOCK=" + lockPath,
+				"-DPROBE_MARK=" + marker,
+				"-DFORGET_PROBE=" + (cmakeVersion == null ? "" : cmakeVersion),
+				"-P",
+				Path.join([build.HaxeonSdk.cmakeDirectory(home), "haxeon-locked.cmake"])
+			]);
+			if (ran != null)
+				return;
+		}
+		var aside = marker + ".unusable-" + Std.random(0x7fffffff);
+		try {
 			FileSystem.rename(marker, aside);
 			if (usable(aside) && !FileSystem.exists(marker))
 				FileSystem.rename(aside, marker);
@@ -207,16 +225,18 @@ class NativeCache {
 	 */
 	public static function treeRoot(root:String, layout:TargetLayout, environment:BuildEnvironment,
 			resolvedPackage:ResolvedPackage, source:String,
-			target:String, dependencies:Array<String>, ?initialCache:Array<String>):String {
+			target:String, dependencies:Array<String>, ?initialCache:Array<String>, ?ccache:String):String {
 		// What decides a tree's configuration: the source, the target and profile, the SDK (CMAKE_PROJECT_INCLUDE and the pinned
-		// tools come from it), the compilers and the trees it builds on. The configure arguments are the same for every project
-		// that reaches a package (NativeKit modules are chosen by the packages' own CMakeLists, not by arguments), so nothing
-		// else of a project belongs here. A tree configured from the toolchain probe's initial cache (`initialCache`, its
-		// `NAME=value` entries) keeps the values of its first configure, so those and `initialCacheLayout` are part of it too.
+		// tools come from it), the compilers/environment/ccache and the trees it builds on. The configure arguments are the same
+		// for every project that reaches a package (NativeKit modules are chosen by the packages' own CMakeLists, not by
+		// arguments), so nothing else of a project belongs here. A tree configured from the toolchain probe's initial cache
+		// (`initialCache`, its `NAME=value` entries) keeps the values of its first configure, so those and `initialCacheLayout`
+		// are part of it too.
 		var fullSource = canonical(source),
 			home = scriptHome == null ? "" : canonical(scriptHome),
-			compilers = [for (name in ["CC", "CXX", "VCToolsVersion", "VisualStudioVersion"]) name + "="
-				+ Std.string(Sys.getEnv(name))].join(",");
+			compilers = [for (name in toolchainEnvVars) name + "=" + Std.string(Sys.getEnv(name))].concat([
+				"ccache=" + Std.string(ccache)
+			]).join(",");
 		var identity = [
 			fullSource,
 			target,

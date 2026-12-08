@@ -67,11 +67,12 @@ class PlanLowerer {
 						artifactActions.set(key, lowered.artifactActions.get(key));
 					nativePackages.set(resolvedPackage.name, true);
 				}
-			if (context.webHost == null) {
+			var prune:Null<ExecutionAction> = null;
+			if (!context.nativesFromHost) {
 				for (artifact in plan.artifacts)
 					if (artifact.id.kind == ArtifactKind.FfiInterface)
 						nativePackages.set(artifact.id.packageId, true);
-				var prune = NativeCMakeProvider.pruneAction(context, nativePackages, actions);
+				prune = NativeCMakeProvider.pruneAction(context, nativePackages, actions);
 				if (prune != null)
 					actions.push(prune);
 			}
@@ -116,7 +117,7 @@ class PlanLowerer {
 					if (module == null)
 						throw new InternalError("A console program's executable needs the path of its C module");
 					actions = actions.concat(ConsoleProgram.lower(artifact, module, buildDirectory, context, actions,
-						artifactActions));
+						artifactActions, prune == null ? null : prune.id));
 				}
 		} else if (actions.length == 0)
 			throw new InternalError('No build provider is registered for artifacts in this plan');

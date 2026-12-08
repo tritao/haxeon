@@ -110,7 +110,7 @@ class CompilerServer {
 			CompilerDriver.replaceFile(temporaryState, statePath);
 		}
 		publishState();
-		var shutdown:Null<Socket> = null, live = false;
+		var startedAt = Sys.time(), hadClient = false, shutdown:Null<Socket> = null, live = false;
 		try {
 			var running = true;
 			var idleDeadline = Sys.time() + idleSeconds;
@@ -133,8 +133,9 @@ class CompilerServer {
 					var incoming = CompilerServerProtocol.readRequest(client.input, token);
 					activity = true;
 					switch incoming {
-						case Retire if (live):
-							// A budget sweep must not shorten the idle window of a live editing session.
+						case Retire if (live || (!hadClient && Sys.time() - startedAt < STARTUP_GRACE_SECONDS)):
+							// A budget sweep must not shorten the idle window of a live editing session, nor retire a
+							// newly booted worker before its starter sends its first request.
 							activity = false;
 							send(client, Status(1));
 							client.close();
@@ -144,11 +145,13 @@ class CompilerServer {
 							answered = true;
 							running = false;
 						case Ping:
+							hadClient = true;
 							// A watch session is still running; the request only counts as activity. The pinger does not wait for
 							// an answer, so none is sent.
 							answered = true;
 							client.close();
 						case Background(arguments):
+							hadClient = true;
 							// The requester only warms the session (a live run that starts from a module it built before), so it is
 							// answered at once and the compile runs to completion with nobody waiting; later requests queue behind
 							// it.
@@ -161,6 +164,7 @@ class CompilerServer {
 							recordLiveState(session);
 							Sys.println('background compile: ${Math.round((Sys.time() - started) * 1000)} ms, $retyped functions retyped');
 						case Compile(arguments):
+							hadClient = true;
 							compiled = true;
 							var started = Sys.time();
 							#if hl
@@ -188,6 +192,7 @@ class CompilerServer {
 					if (!answered)
 						send(client, Status(0));
 				} catch (error:Dynamic) {
+					hadClient = true;
 					// A failed compile rolled back its own transaction (`CompilationTransaction`), so the session keeps the last good
 					// build and its live history: the edit that fixes the error patches the module the host runs.
 					if (answered)
@@ -396,6 +401,12 @@ class CompilerServer {
 		}
 		return retyped;
 	}
+
+	/**
+	 * Grace window after publishing the rendezvous before a worker that has not yet accepted a client request can be retired
+	 * by another build's budget sweep: gives its starter time to connect and send its first request without holding `sessions.lock`.
+	 */
+	static inline final STARTUP_GRACE_SECONDS = 0.75;
 
 	/**
 		How long a live publication waits for a following request before its history is recorded. Encoding an app's history takes

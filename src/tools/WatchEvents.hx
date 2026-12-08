@@ -38,9 +38,13 @@ class WatchEvents {
 		return path == null || path.length == 0 ? null : path;
 	}
 
+	/** Whether timing events are enabled (`HAXEON_WATCH_TIMINGS=1`), checked before measuring or formatting on the hot path. */
+	public static function timingsEnabled():Bool
+		return Sys.getEnv("HAXEON_WATCH_TIMINGS") == "1";
+
 	/** A `timing` event naming a point an edit's rebuild reached, when HAXEON_WATCH_TIMINGS=1 (for timing a live edit's stages). */
 	public static function mark(label:String):Void {
-		if (Sys.getEnv("HAXEON_WATCH_TIMINGS") == "1")
+		if (timingsEnabled())
 			emit(current(), "timing", null, null, null, null, null, label);
 	}
 

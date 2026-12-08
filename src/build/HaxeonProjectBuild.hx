@@ -123,7 +123,6 @@ class HaxeonProjectBuild {
 				nativesFromHost ? NativeArtifactDemand.None : NativeArtifactDemand.Shared,
 				options.aheadOfTime == true, nativesFromHost, options.consoleProgram == true),
 			lowerStarted = Sys.time() * 1000.0;
-		tools.WatchEvents.mark("plan");
 		var execution = PlanLowerer.lower(plan,
 			new LoweringContext(environment, {
 				project: project,
@@ -192,10 +191,8 @@ class HaxeonProjectBuild {
 				action.action,
 				false, true)
 		]);
-		tools.WatchEvents.mark("edit-execute");
 		var result = ExecutionBackendFactory.create(environment, jobs, null, session, verbosity,
 			false).execute(unchecked);
-		tools.WatchEvents.mark("edit-executed");
 		if (result.exitCode == 0)
 			for (action in plan.actions)
 				// From the inputs the compiler reported reading, so an edit saved since the compile is not taken as compiled.

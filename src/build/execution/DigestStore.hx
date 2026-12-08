@@ -89,15 +89,20 @@ class DigestStore {
 	public function find(key:String, signature:String, modified:Float, changed:Float,
 			marginSeconds:Float):Null<DigestEntry> {
 		lock();
-		var entry = loaded().get(key);
-		if (entry == null || entry.signature != signature
-			|| !settled(modified, changed, entry.hashedAt, marginSeconds)) {
+		try {
+			var entry = loaded().get(key);
+			if (entry == null || entry.signature != signature
+				|| !settled(modified, changed, entry.hashedAt, marginSeconds)) {
+				unlock();
+				return null;
+			}
+			used.set(key, true);
 			unlock();
-			return null;
+			return entry;
+		} catch (error:Dynamic) {
+			unlock();
+			throw error;
 		}
-		used.set(key, true);
-		unlock();
-		return entry;
 	}
 
 	/** Keeps a digest this process made, when the file had settled before the hash began (`hashedAt`, in seconds). */
@@ -107,9 +112,14 @@ class DigestStore {
 		if (!settled(modified, changed, hashedAt, marginSeconds) || key.indexOf("\n") >= 0)
 			return;
 		lock();
-		loaded().set(key, {signature: signature, digest: digest, hashedAt: hashedAt});
-		used.set(key, true);
-		dirty = true;
+		try {
+			loaded().set(key, {signature: signature, digest: digest, hashedAt: hashedAt});
+			used.set(key, true);
+			dirty = true;
+		} catch (error:Dynamic) {
+			unlock();
+			throw error;
+		}
 		unlock();
 	}
 
@@ -132,25 +142,31 @@ class DigestStore {
 	/** Writes the store back when this process added to it; a failure leaves the file as it was. */
 	public function save():Void {
 		lock();
-		var current = entries;
-		if (!dirty || current == null) {
-			unlock();
-			return;
-		}
-		dirty = false;
-		var text = new StringBuf(), oldest = clock() - RETAIN_SECONDS;
-		text.add(HEADER);
-		text.add("\n");
-		for (kept in keptEntries(current, oldest)) {
-			var entry = kept.entry, key = kept.key;
-			text.add(entry.digest);
-			text.add("\t");
-			text.add(Std.string(Math.fround(entry.hashedAt * 1000.0)));
-			text.add("\t");
-			text.add(entry.signature);
-			text.add("\t");
-			text.add(key);
+		var text = new StringBuf();
+		try {
+			var current = entries;
+			if (!dirty || current == null) {
+				unlock();
+				return;
+			}
+			dirty = false;
+			var oldest = clock() - RETAIN_SECONDS;
+			text.add(HEADER);
 			text.add("\n");
+			for (kept in keptEntries(current, oldest)) {
+				var entry = kept.entry, key = kept.key;
+				text.add(entry.digest);
+				text.add("\t");
+				text.add(Std.string(Math.fround(entry.hashedAt * 1000.0)));
+				text.add("\t");
+				text.add(entry.signature);
+				text.add("\t");
+				text.add(key);
+				text.add("\n");
+			}
+		} catch (error:Dynamic) {
+			unlock();
+			throw error;
 		}
 		unlock();
 		var temporary = path + ".tmp." + Std.random(1000000000);

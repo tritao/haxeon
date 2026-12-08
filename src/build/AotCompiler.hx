@@ -140,12 +140,19 @@ class AotCompiler {
 			paths.push(null);
 			listTree(roots[index], "", lines, paths);
 		}
-		digests.prefetch([for (path in paths) if (path != null) path]);
+		var filePaths = [for (path in paths) if (path != null) path],
+			resolved = digests.resolveAll(filePaths),
+			fileIndex = 0;
 		var text = new StringBuf();
 		text.add('format $FORMAT\n');
 		for (index in 0...lines.length) {
 			var path = paths[index];
-			text.add(path == null ? lines[index] + "\n" : '${lines[index]} ${digests.file(path)}\n');
+			if (path == null)
+				text.add(lines[index] + "\n");
+			else {
+				var digest = resolved[fileIndex++];
+				text.add('${lines[index]} ${digest != null ? digest : digests.file(path)}\n');
+			}
 		}
 		return TextDigest.sha256(text.toString());
 	}

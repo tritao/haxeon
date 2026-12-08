@@ -5,8 +5,12 @@
 # file is only included for builds without a Debug configuration (CMake's Debug flags carry /RTC1, which libffi's hand-built
 # call frames must not get).
 
-if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
-  message(FATAL_ERROR "cmake/libffi-msvc.cmake builds libffi for MSVC x64 only")
+string(TOLOWER "${CMAKE_C_COMPILER_ARCHITECTURE_ID}" _libffi_arch)
+if(NOT _libffi_arch)
+  string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _libffi_arch)
+endif()
+if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT _libffi_arch MATCHES "^(x64|x86_64|amd64)$")
+  message(FATAL_ERROR "cmake/libffi-msvc.cmake builds libffi for MSVC x64 only (got ${_libffi_arch})")
 endif()
 
 set(_libffi_build_dir "${CMAKE_CURRENT_LIST_DIR}/libffi")
