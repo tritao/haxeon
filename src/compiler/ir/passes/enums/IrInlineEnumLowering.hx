@@ -333,7 +333,8 @@ class IrInlineEnumLowering {
 		}
 		// The word access natives the functions call: the lowered functions' as their rewrite asked for them, the rest read here.
 		for (fn in made.concat(escapes))
-			lowered.scanNatives(fn.encodedBody(), null);
+			for (name in lowered.nativesOf(fn))
+				lowered.called.set(name, true);
 		var existing = [for (native in result.natives) native.name => true];
 		for (native in IrInlineEnumWordAccess.natives())
 			if (lowered.called.exists(native.name) && !existing.exists(native.name))
@@ -776,7 +777,20 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 
 	/** By name, the helpers asked for: the enum, the constructor and the field. */
 	final wanted:Map<String, {enumName:String, constructor:Int, field:Int}> = [];
-	final natives:Array<String> = [for (native in IrInlineEnumWordAccess.natives()) native.name];
+	final natives:Array<String> = WORD_NATIVE_NAMES;
+
+	@:processWide("names of a fixed list, only ever read")
+	static final WORD_NATIVE_NAMES:Array<String> = [for (native in IrInlineEnumWordAccess.natives()) native.name];
+
+	/** The word access natives a function calls (`nativesOf`), by name, kept with the store. */
+	@:processWide("a contribution's declaration, only ever read")
+	public static final WORD_NATIVES =
+		new compiler.ir.reuse.IrStageMemos.IrContributionKey<haxe.ds.ReadOnlyArray<String>>("ir-word-natives",
+		IrObjectTools.sameNames, (names, _, output) -> {
+			output.int(names.length);
+			for (name in names)
+				output.text(name);
+		}, (_, input) -> [for (_ in 0...input.int()) input.text()]);
 
 	/** By type id, the enums the type names where the lowering looks, or null when not known yet. */
 	final enumNames:Array<Null<Array<String>>> = [];
@@ -896,6 +910,28 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 	}
 
 	/** The word access natives `body` calls: asked for through `reader` when given, else noted. */
+	/** The word access natives `fn` calls: in a session, kept by the function with the store (`WORD_NATIVES`). */
+	public function nativesOf(fn:IrFunction):haxe.ds.ReadOnlyArray<String> {
+		var session = stageMemos;
+		return session == null ? nativesIn(fn) : WORD_NATIVES.of(session).made(fn, nativesIn);
+	}
+
+	static function nativesIn(fn:IrFunction):haxe.ds.ReadOnlyArray<String> {
+		var body = fn.encodedBody(), found:Array<String> = [];
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (body.opcode(row) == IrOpcode.Call) {
+					var name = body.symbol(row).name;
+					if (WORD_NATIVE_NAMES.indexOf(name) >= 0 && found.indexOf(name) < 0)
+						found.push(name);
+				}
+				row = body.nextRow(row);
+			}
+		}
+		return found;
+	}
+
 	public function scanNatives(body:IrBody, reader:Null<IrFactReader>):Void
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
