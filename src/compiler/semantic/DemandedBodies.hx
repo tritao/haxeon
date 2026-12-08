@@ -24,7 +24,7 @@ import compiler.syntax.Ast.AstType;
  *
  * It over-approximates, never under: a body typed and never called is pruned after lowering, as before.
  *
- * A settled body, one an earlier build typed (`ModuleState.typedBodies`) that has not changed since, is reached and not
+ * A settled body, one an earlier build typed (`ModuleUnit.typedBody`) that has not changed since, is reached and not
  * scanned: what it reaches was typed with it. A build walks what changed, and a build where nothing did walks nothing. A
  * settled module is one whose last good revision is its current one, and whose static initializers are settled too.
  *
@@ -103,7 +103,7 @@ class DemandedBodies {
 
 	function settled(name:String):Bool {
 		var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
-		return state != null && state.typedBodies.exists(name) && !invalid.exists(name);
+		return state != null && state.units.typedBody(name) && !invalid.exists(name);
 	}
 
 	function settledModule(name:String):Bool {
@@ -188,7 +188,7 @@ class DemandedBodies {
 			reach(name);
 		for (fn in functionList) {
 			var name = fn.name, module = owners.get(name), state = module == null ? null : modules.get(module);
-			if (!whole && state != null && state.typedBodies.exists(name) && !invalid.exists(name))
+			if (!whole && state != null && state.units.typedBody(name) && !invalid.exists(name))
 				continue;
 			if (state == null || !state.packageCode || rootModules.exists(module) || kept(fn.metadata))
 				reach(name);

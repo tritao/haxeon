@@ -645,6 +645,17 @@ written in 18 ms and read in 15); (b) `ModuleUnits` in
 memory, replacing the per-module maps; (c) the unit records and `ModuleUnits` persisted, a restart restoring them; (d)
 `build-result`.
 
+**F3 (b) as landed.** `ModuleUnits` holds one record per function a module holds (`ModuleUnit`): the typed function, the
+revision it was typed at, whether its body was typed, its key path uses, its IR, whether it waits for its IR, and the
+objects it made. It replaces the seven maps keyed by function name (`typedFunctions`, `typedSourceRevisions`,
+`typedBodies`, `keyPathUses`, `irFunctions`, `pendingIrFunctions`, `madeObjects`); the revision and the two flags share
+one word. The products keyed otherwise (`inferredSignatures` by function key, `declarationTypeDigests` by declaration,
+`typingWarnings` by source function or field initializer, `structures` per module) stay where they are, as F3 (c) stores
+them beside the units. Loops read the unit map in place: an iterator over one part of each unit allocated an entry per
+unit and cost 13% of a no-op rebuild. The UI server's live data falls 1.6 MB (`ModuleState` 13.55 to 11.98 MB). It stays
+0.23% over the live baseline, through F2's stored prints. Re-basing the fingerprint maps onto the facts takes back what
+those prints cost.
+
 **Open for review: what a restart types against.** The warm typing path reads more than units. `retainedFromPrevious`
 returns nothing without the last build's `TypedProgram` (`SessionState.lastTypedProgram`), and the typer reads that program
 in four places:

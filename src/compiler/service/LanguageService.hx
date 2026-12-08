@@ -2454,7 +2454,7 @@ class LanguageService {
 		for (name in [for (name in state.unindexedBodies.keys()) name]) {
 			if (token != null)
 				token.check();
-			var fn = state.typedFunctions.get(name);
+			var fn = state.units.typed(name);
 			state.unindexedBodies.remove(name);
 			if (fn != null) {
 				indexed = true;

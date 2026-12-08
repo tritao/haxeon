@@ -322,7 +322,7 @@ resolve), and `--check-reuse` compared only the objects a fresh build made, whic
 Now every object has an owner, and is the program's while its owner is (`FrontendCompilation.programObjects`). A class or
 structure of the typed program gives its object, made each build (`publishObjects`, as before). A function gives the objects its
 typing made, the environment it runs in (its `owner`) and its locals' cells (`cells`), kept with it in its module
-(`ModuleState.madeObjects`): set when the function is typed, kept with a function kept as the last build made it, and dropped with
+(`ModuleUnit.made`): set when the function is typed, kept with a function kept as the last build made it, and dropped with
 it (`removeCachedFunctions`), so a candidate build's copy and a rejected build's rollback follow the module, as its functions do.
 The program's objects are the declared ones and those of the functions its modules hold. `SessionState.objects`, the removal
 rules, the name rules and the resolution fixpoint are gone; the generator lowers against the objects this build made, as it reads

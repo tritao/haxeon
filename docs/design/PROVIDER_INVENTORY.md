@@ -103,4 +103,4 @@ functions does the dispatcher cover", which the table iterates by operation.
 under "Typing time" and "IR generation and passes" at creation, with a check-mode assertion that every function whose name starts with `$` is either
 in the table, a clone/lambda/adapter, or listed as exempt. Nothing reads the table in this commit except the assertion, so output is byte-identical;
 the assertion finds any generator this inventory missed. Persisting it: the table is part of the pipeline snapshot, and `generatedHelpersStillCalled`
-already reads per-module typed functions, so the typing-time rows are stored in `ModuleState.typedFunctions` beside the function.
+already reads per-module typed functions, so the typing-time rows are stored in the module's units (`ModuleUnits`) beside the function.

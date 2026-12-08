@@ -190,10 +190,10 @@ class ModuleFunctionEdges {
 		var edges = edgesOf(state), part = edges.helpers;
 		if (part == null) {
 			var made:Map<String, HelperEdge> = [];
-			for (name in state.typedFunctions.keys())
-				if (!state.irFunctions.exists(name))
+			for (name in state.units.typedNames())
+				if (!state.units.hasIr(name))
 					update(made, name, helperEdge(state, name, facts));
-			for (name in state.irFunctions.keys())
+			for (name in state.units.irNames())
 				update(made, name, helperEdge(state, name, facts));
 			part = !Maps.isEmpty(made) ? made : noHelperEdges;
 			edges.helpers = part;
@@ -221,7 +221,7 @@ class ModuleFunctionEdges {
 		var edges = edgesOf(state), part = edges.retained;
 		if (part == null) {
 			var made:Map<String, RetentionEntry> = [];
-			for (name in state.irFunctions.keys())
+			for (name in state.units.irNames())
 				update(made, name, retentionEntry(state, name));
 			part = !Maps.isEmpty(made) ? made : noRetention;
 			edges.retained = part;
@@ -252,9 +252,13 @@ class ModuleFunctionEdges {
 		var edges = edgesOf(state), part = edges.made;
 		if (part == null) {
 			part = [];
-			for (name => fn in state.typedFunctions)
+			for (name => unit in state.units.all) {
+				var fn = unit.typed;
+				if (fn == null)
+					continue;
 				if (fn.originKind == FunctionOriginKind.Helper)
 					part.set(name, true);
+			}
 			part = !Maps.isEmpty(part) ? part : noHelpers;
 			edges.made = part;
 			return part;
@@ -289,7 +293,7 @@ class ModuleFunctionEdges {
 	static final noHelpers:Map<String, Bool> = [];
 
 	static function madeHelper(state:ModuleState, name:String):Null<Bool> {
-		var fn = state.typedFunctions.get(name);
+		var fn = state.units.typed(name);
 		return fn != null && fn.originKind == FunctionOriginKind.Helper ? true : null;
 	}
 
@@ -301,7 +305,7 @@ class ModuleFunctionEdges {
 
 	static function helperEdge(state:ModuleState, name:String,
 			facts:compiler.semantic.DeclarationFacts):Null<HelperEdge> {
-		var fn = state.typedFunctions.get(name), ir = state.irFunctions.get(name);
+		var fn = state.units.typed(name), ir = state.units.ir(name);
 		var isShared = fn != null && shared(fn), uses:Null<Array<String>> = null;
 		if (ir != null)
 			for (callee in FrontendCompilation.callsIn(ir))
@@ -327,14 +331,14 @@ class ModuleFunctionEdges {
 	}
 
 	static function retentionEntry(state:ModuleState, name:String):Null<RetentionEntry> {
-		var ir = state.irFunctions.get(name);
+		var ir = state.units.ir(name);
 		if (ir == null)
 			return null;
 		// A lambda belongs to the method it is written in: one in a generated class's method names that class as the method does.
-		var root = state.typedFunctions.get(name);
+		var root = state.units.typed(name);
 		while (root != null && root.physicalOwner == null && root.originKind == FunctionOriginKind.Lambda
 			&& root.origin != null)
-			root = state.typedFunctions.get(root.origin);
+			root = state.units.typed(root.origin);
 		var owner = root == null ? null : root.physicalOwner,
 			enumHash = compiler.types.typing.EnumRuntimeType.helperHash(name),
 			specialization = FrontendCompilation.functionSpecializationOf(state, name),
@@ -383,7 +387,7 @@ class ModuleFunctionEdges {
 					holders.set(helper, state);
 				if (!inProgram)
 					continue;
-				var fn = state.typedFunctions.get(helper), origin = fn == null ? null : fn.origin;
+				var fn = state.units.typed(helper), origin = fn == null ? null : fn.origin;
 				if (typedAgain(state, helper) || origin != null && owners.exists(origin)
 					&& !invalidated.exists(origin)) {
 					kept.set(helper, true);
@@ -443,32 +447,36 @@ class ModuleFunctionEdges {
 			var state = session.modules.get(name);
 			if (state == null)
 				continue;
-			for (helper => fn in state.typedFunctions)
+			for (helper => unit in state.units.all) {
+				var fn = unit.typed;
+				if (fn == null)
+					continue;
 				if (shared(fn) && !sharedName(helper))
 					throw new InternalError('shared helper "$helper" is not named as a shared helper');
+			}
 			var facts = session.declarationFacts, kept = helperEdges(state, facts);
-			for (fnName in state.typedFunctions.keys())
+			for (fnName in state.units.typedNames())
 				if (!sameHelper(helperEdge(state, fnName, facts), kept.get(fnName)))
 					throw new InternalError('module "$name" keeps another helper edge of "$fnName" than the function gives');
-			for (fnName in state.irFunctions.keys())
+			for (fnName in state.units.irNames())
 				if (!sameHelper(helperEdge(state, fnName, facts), kept.get(fnName)))
 					throw new InternalError('module "$name" keeps another helper edge of "$fnName" than the function gives');
 			for (fnName in kept.keys())
-				if (!state.typedFunctions.exists(fnName) && !state.irFunctions.exists(fnName))
+				if (!state.units.hasTyped(fnName) && !state.units.hasIr(fnName))
 					throw new InternalError('module "$name" keeps a helper edge of "$fnName", which it does not hold');
 			var retained = retention(state);
-			for (fnName in state.irFunctions.keys())
+			for (fnName in state.units.irNames())
 				if (!sameEntry(retentionEntry(state, fnName), retained.get(fnName)))
 					throw new InternalError('module "$name" keeps another retention entry of "$fnName" than the function gives');
 			for (fnName in retained.keys())
-				if (!state.irFunctions.exists(fnName))
+				if (!state.units.hasIr(fnName))
 					throw new InternalError('module "$name" keeps a retention entry of "$fnName", which it does not hold');
 			var made = madeHelpers(state);
-			for (fnName in state.typedFunctions.keys())
+			for (fnName in state.units.typedNames())
 				if (madeHelper(state, fnName) != made.get(fnName))
 					throw new InternalError('module "$name" keeps another list of its generated helpers than its functions give');
 			for (fnName in made.keys())
-				if (!state.typedFunctions.exists(fnName))
+				if (!state.units.hasTyped(fnName))
 					throw new InternalError('module "$name" lists generated helper "$fnName", which it does not hold');
 		}
 

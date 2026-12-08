@@ -1,0 +1,288 @@
+package compiler.modules;
+
+import compiler.ir.model.Ir.IrObject;
+import compiler.ir.model.IrFunction;
+import compiler.types.TypedAst.TypedFunction;
+
+/**
+ * A function a module holds, and what typing and IR generation made of it. A module keeps one of these per unit
+ * (`ModuleUnits`) in place of one map per product, so that what a unit is can be kept, copied and stored as one record.
+ */
+@:allow(compiler.modules.ModuleUnits)
+class ModuleUnit {
+	/** The typed function, while the module holds it. */
+	public var typed(default, null):Null<TypedFunction> = null;
+
+	/** The module's revision when `typed` was typed; 0 while the module holds no typed function of this name. */
+	public var typedAt(get, never):Int;
+
+	/**
+	 * Whether a build typed the body since it last changed, whether the program kept it or pruned it: demand typing selects it
+	 * again only once it changes, and walks past it (docs/design/DEMAND_TYPING.md).
+	 */
+	public var typedBody(get, never):Bool;
+
+	/** The key path literals the typed function uses, or null for none: a literal's helpers stay only while one is used. */
+	public var keyPathUses(default, null):Null<Map<String, Bool>> = null;
+
+	/** The IR the function was lowered to. A build that typed it again without lowering leaves the old one, `irPending`. */
+	public var ir(default, null):Null<IrFunction> = null;
+
+	/** Typed by a build that did not lower it: the next build that lowers generates its IR. */
+	public var irPending(get, never):Bool;
+
+	/**
+	 * The objects the function made when it was typed (its closures' environments, its captured locals' cells), or null for
+	 * none: they are the program's while the function is, and go with it (`FrontendCompilation.programObjects`).
+	 */
+	public var made(default, null):Null<Array<IrObject>> = null;
+
+	/** `typedAt` above the two flags, `typedBody` and `irPending`: one word for the three, as every module holds a unit per function. */
+	var bits = 0;
+
+	function new() {}
+
+	inline function get_typedAt():Int
+		return bits >>> 2;
+
+	inline function get_typedBody():Bool
+		return (bits & TYPED_BODY) != 0;
+
+	inline function get_irPending():Bool
+		return (bits & IR_PENDING) != 0;
+
+	inline function setTypedAt(revision:Int):Void
+		bits = (revision << 2) | (bits & (TYPED_BODY | IR_PENDING));
+
+	inline function setTypedBody(typed:Bool):Void
+		bits = typed ? bits | TYPED_BODY : bits & ~TYPED_BODY;
+
+	inline function setIrPending(pending:Bool):Void
+		bits = pending ? bits | IR_PENDING : bits & ~IR_PENDING;
+
+	static inline final TYPED_BODY = 1;
+	static inline final IR_PENDING = 2;
+
+	function empty():Bool
+		return typed == null && (bits & (TYPED_BODY | IR_PENDING)) == 0 && ir == null && made == null
+			&& keyPathUses == null;
+
+	function copy():ModuleUnit {
+		var result = new ModuleUnit();
+		result.typed = typed;
+		result.bits = bits;
+		result.keyPathUses = keyPathUses == null ? null : keyPathUses.copy();
+		result.ir = ir;
+		result.made = made;
+		return result;
+	}
+}
+
+/**
+ * The units of a module, by name: each the record of a function the module holds (`ModuleUnit`). A unit is listed while any of
+ * its parts is set, and every change goes through here, so that a copy of a module's state (`ModuleState.copy`) is a copy of
+ * its units.
+ */
+class ModuleUnits {
+	final units:Map<String, ModuleUnit>;
+
+	/** How many units wait for their IR (`ModuleUnit.irPending`). */
+	var pendingCount = 0;
+
+	public function new()
+		units = [];
+
+	public inline function get(name:String):Null<ModuleUnit>
+		return units.get(name);
+
+	/** Every unit, by name, to read: a unit changes only through the methods here. */
+	public var all(get, never):compiler.core.ReadOnlyMap<String, ModuleUnit>;
+
+	inline function get_all():compiler.core.ReadOnlyMap<String, ModuleUnit>
+		return units;
+
+	public function typed(name:String):Null<TypedFunction> {
+		var unit = units.get(name);
+		return unit == null ? null : unit.typed;
+	}
+
+	public function hasTyped(name:String):Bool {
+		var unit = units.get(name);
+		return unit != null && unit.typed != null;
+	}
+
+	/** The module revision the unit's function was typed at, or 0 when the module holds none of its name. */
+	public function typedAt(name:String):Int {
+		var unit = units.get(name);
+		return unit == null ? 0 : unit.typedAt;
+	}
+
+	public function ir(name:String):Null<IrFunction> {
+		var unit = units.get(name);
+		return unit == null ? null : unit.ir;
+	}
+
+	public function hasIr(name:String):Bool {
+		var unit = units.get(name);
+		return unit != null && unit.ir != null;
+	}
+
+	public function irPending(name:String):Bool {
+		var unit = units.get(name);
+		return unit != null && unit.irPending;
+	}
+
+	public function typedBody(name:String):Bool {
+		var unit = units.get(name);
+		return unit != null && unit.typedBody;
+	}
+
+	/** Whether a unit waits for its IR. */
+	public inline function anyPending():Bool
+		return pendingCount > 0;
+
+	/** The names of the units that wait for their IR, sorted. */
+	public function pendingNames():Array<String> {
+		var result:Array<String> = [];
+		if (pendingCount > 0)
+			for (name => unit in units)
+				if (unit.irPending)
+					result.push(name);
+		result.sort(Reflect.compare);
+		return result;
+	}
+
+	/** The names of the units with a typed function. */
+	public function typedNames():Array<String>
+		return [for (name => unit in units) if (unit.typed != null) name];
+
+	/** The names of the units with IR. */
+	public function irNames():Array<String>
+		return [for (name => unit in units) if (unit.ir != null) name];
+
+	/** The typed function of `name`, typed at module revision `revision`, with the key path literals it uses. */
+	public function setTyped(name:String, fn:TypedFunction, revision:Int, keyPathUses:Null<Map<String, Bool>>):Void {
+		var unit = writable(name);
+		unit.typed = fn;
+		unit.setTypedAt(revision);
+		unit.keyPathUses = keyPathUses;
+	}
+
+	/** Gives the unit its IR, or none when null. */
+	public function setIr(name:String, ir:Null<IrFunction>):Void {
+		var unit = ir != null ? writable(name) : units.get(name);
+		if (unit == null)
+			return;
+		unit.ir = ir;
+		if (ir == null)
+			release(name, unit);
+	}
+
+	public function setIrPending(name:String, pending:Bool):Void {
+		var unit = pending ? writable(name) : units.get(name);
+		if (unit == null || unit.irPending == pending)
+			return;
+		unit.setIrPending(pending);
+		pendingCount += pending ? 1 : -1;
+		if (!pending)
+			release(name, unit);
+	}
+
+	public function setTypedBody(name:String, typed:Bool):Void {
+		var unit = typed ? writable(name) : units.get(name);
+		if (unit == null)
+			return;
+		unit.setTypedBody(typed);
+		if (!typed)
+			release(name, unit);
+	}
+
+	public function setMade(name:String, made:Null<Array<IrObject>>):Void {
+		var unit = made != null ? writable(name) : units.get(name);
+		if (unit == null)
+			return;
+		unit.made = made;
+		if (made == null)
+			release(name, unit);
+	}
+
+	/** Drops the function `name` with what it was typed and lowered to and the objects it made; whether its body was typed stays. */
+	public function removeFunction(name:String):Void {
+		var unit = units.get(name);
+		if (unit == null)
+			return;
+		unit.typed = null;
+		unit.setTypedAt(0);
+		unit.keyPathUses = null;
+		unit.ir = null;
+		if (unit.irPending) {
+			unit.setIrPending(false);
+			pendingCount--;
+		}
+		unit.made = null;
+		release(name, unit);
+	}
+
+	/**
+	 * Lets go of every unit's typed function and the objects it made, for a compile that keeps no session: what the module
+	 * records of its units (typed bodies, revisions, key path uses) stays.
+	 */
+	public function releaseTyped():Void
+		each(unit -> {
+			unit.typed = null;
+			unit.made = null;
+		});
+
+	/** Lets go of the objects every unit made. */
+	public function releaseMade():Void
+		each(unit -> unit.made = null);
+
+	/** Forgets which bodies were typed: the next build types every body it reaches. */
+	public function clearTypedBodies():Void
+		each(unit -> unit.setTypedBody(false));
+
+	public function clearKeyPathUses():Void
+		each(unit -> unit.keyPathUses = null);
+
+	/** Lets go of every unit's IR. Which units wait for theirs stays. */
+	public function releaseIr():Void
+		each(unit -> unit.ir = null);
+
+	public function clearPending():Void {
+		each(unit -> unit.setIrPending(false));
+		pendingCount = 0;
+	}
+
+	/** Applies `change` to every unit, then drops the units it left empty. */
+	function each(change:ModuleUnit->Void):Void {
+		var emptied:Array<String> = [];
+		for (name => unit in units) {
+			change(unit);
+			if (unit.empty())
+				emptied.push(name);
+		}
+		for (name in emptied)
+			units.remove(name);
+	}
+
+	public function copy():ModuleUnits {
+		var result = new ModuleUnits();
+		for (name => unit in units)
+			result.units.set(name, unit.copy());
+		result.pendingCount = pendingCount;
+		return result;
+	}
+
+	function writable(name:String):ModuleUnit {
+		var unit = units.get(name);
+		if (unit == null) {
+			unit = new ModuleUnit();
+			units.set(name, unit);
+		}
+		return unit;
+	}
+
+	inline function release(name:String, unit:ModuleUnit):Void
+		if (unit.empty())
+			units.remove(name);
+}

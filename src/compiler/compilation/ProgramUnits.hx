@@ -195,9 +195,13 @@ class ProgramUnits {
 			for (module in build.names) {
 				var state = marker.modules.get(module);
 				if (state != null)
-					for (name => fn in state.typedFunctions)
+					for (name => unit in state.units.all) {
+						var fn = unit.typed;
+						if (fn == null)
+							continue;
 						if (fn.physicalOwner != null && owners.exists(fn.physicalOwner))
 							marker.live(name, state);
+					}
 			}
 		marker.run();
 		return marker.made();
@@ -237,9 +241,13 @@ class ProgramUnits {
 				return last.hasId(id);
 			if (state == null)
 				return true;
-			for (fn in state.typedFunctions)
+			for (_ => unit in state.units.all) {
+				var fn = unit.typed;
+				if (fn == null)
+					continue;
 				if (fn.origin == name)
 					return true;
+			}
 			return false;
 		}
 		function holder(name:String):Null<ModuleState> {
@@ -274,7 +282,10 @@ class ProgramUnits {
 			if (state == null || read.exists(state.name))
 				continue;
 			read.set(state.name, true);
-			for (child => fn in state.typedFunctions) {
+			for (child => unit in state.units.all) {
+				var fn = unit.typed;
+				if (fn == null)
+					continue;
 				var origin = fn.origin;
 				if (origin != null && typedByName.exists(origin) && !typedByName.exists(child)
 					&& fn.originKind != FunctionOriginKind.Specialization && counts(child, state))
@@ -357,7 +368,7 @@ class ProgramUnits {
 	 * its record stays.
 	 */
 	static function root(build:ProgramUnitsBuild, name:String, state:Null<ModuleState>):Bool {
-		var fn = state == null ? null : state.typedFunctions.get(name);
+		var fn = state == null ? null : state.units.typed(name);
 		if (fn == null)
 			return compiler.semantic.GeneratedNames.isOwnerSpecialization(name) ? build.currentSpecializedOwners
 				.exists(name) : compiler.semantic.InitializerUnit.ownerClass(name) != null;
@@ -394,7 +405,7 @@ class ProgramUnits {
 			var holder = holderOf(name, record);
 			if (holder == null)
 				continue;
-			var fn = holder.typedFunctions.get(name);
+			var fn = holder.units.typed(name);
 			if (fn == null)
 				continue;
 			if (!inBuild.exists(holder.name) && ModuleFunctionEdges.shared(fn)) {
@@ -415,11 +426,11 @@ class ProgramUnits {
 	function holderOf(name:String, record:Null<compiler.semantic.DeclarationFacts.UnitReads>):Null<ModuleState> {
 		if (record != null) {
 			var state = modules.get(record.module);
-			if (state != null && state.typedFunctions.exists(name))
+			if (state != null && state.units.hasTyped(name))
 				return state;
 		}
 		var owner = build.owners.get(name), state = owner == null ? null : modules.get(owner);
-		if (state != null && state.typedFunctions.exists(name))
+		if (state != null && state.units.hasTyped(name))
 			return state;
 		return holderHints.get(name);
 	}
@@ -428,7 +439,10 @@ class ProgramUnits {
 		var index = madeIn.get(state.name);
 		if (index == null) {
 			var result:Map<String, Array<String>> = [];
-			for (name => fn in state.typedFunctions) {
+			for (name => unit in state.units.all) {
+				var fn = unit.typed;
+				if (fn == null)
+					continue;
 				var origin = fn.origin;
 				if (origin != null && fn.originKind != FunctionOriginKind.Specialization) {
 					var made = result.get(origin);

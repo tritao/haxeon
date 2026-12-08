@@ -72,7 +72,7 @@ class CompilerMemoryCensus {
 				{name: "objects",
 				release: () -> {
 					for (state in compiler.modules)
-						state.madeObjects = null;
+						state.units.releaseMade();
 					compiler.state.irObjects.clear();
 				}
 			},
@@ -85,10 +85,10 @@ class CompilerMemoryCensus {
 			},
 				{name: "typed functions of modules",
 				release: () -> for (state in compiler.modules) {
-					state.typedFunctions = [];
-					state.typedBodies = [];
+					state.units.releaseTyped();
+					state.units.clearTypedBodies();
 					state.bodyReferences = [];
-					state.keyPathUses = [];
+					state.units.clearKeyPathUses();
 					state.structures = null;
 					state.functionEdges = null;
 				}
@@ -96,8 +96,8 @@ class CompilerMemoryCensus {
 				{name: "IR functions of modules",
 				release: () -> {
 					for (state in compiler.modules) {
-						state.irFunctions = [];
-						state.pendingIrFunctions = [];
+						state.units.releaseIr();
+						state.units.clearPending();
 						state.functionEdges = null;
 					}
 					compiler.state.irGeneration.clear();

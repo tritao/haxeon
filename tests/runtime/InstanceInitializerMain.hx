@@ -12,7 +12,7 @@ class InstanceInitializerMain {
 		var main = compiler.modules.get("Main");
 		if (main == null)
 			throw "Main is not in the compilation";
-		main.irFunctions.remove("Box.new");
+		main.units.setIr("Box.new", null);
 		compiler.update("Main.hx",
 			"class Box { public var value:Int = 40; } function main():Int { var box = new Box(); return box.value; }");
 		var recovered = compiler.compile("Main");

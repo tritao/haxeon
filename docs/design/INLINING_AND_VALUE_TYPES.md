@@ -72,7 +72,7 @@ Four stages, each with a measurable checkpoint. Each stage must keep the full dr
 ## Where the pass goes
 
 The IR is SSA per function (`IrFunction`: an `IrBody` of rows in blocks, value ids are function-local).
-Functions are generated independently and cached per module (`ModuleState.irFunctions`, and by name in the session's query
+Functions are generated independently and cached per module (`ModuleUnit.ir`, and by name in the session's query
 database, `SessionState.irGeneration`).
 The only point where every function and the object tables coexist, before both backends, is between
 `IrGenerator.assemble` (`compilation/FrontendCompilation.hx`, the call at about line 473) and

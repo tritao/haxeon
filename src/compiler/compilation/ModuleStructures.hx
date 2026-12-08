@@ -103,7 +103,8 @@ class ModuleStructures {
 	 * the module holds (a generated one stays while a build keeps it). Read only of the module's declarations and functions.
 	 */
 	static function exists(state:ModuleState, unit:String, owners:Map<String, String>):Bool
-		return declared(state, unit, owners) || state.typedFunctions.exists(unit);
+		return declared(state, unit, owners) || state.units.hasTyped(unit);
+
 
 	static function declared(state:ModuleState, unit:String, owners:Map<String, String>):Bool {
 		if (owners.exists(unit))

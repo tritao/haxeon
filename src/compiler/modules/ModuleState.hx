@@ -3,15 +3,12 @@ package compiler.modules;
 import compiler.core.Diagnostic;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
-import compiler.ir.model.Ir.IrObject;
-import compiler.ir.model.IrFunction;
 import compiler.semantic.SemanticModel;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.AstFunctions;
 import compiler.syntax.TokenTable;
 import compiler.types.DeclarationTypes.InferredSignature;
-import compiler.types.TypedAst.TypedFunction;
 
 /**
  * Incremental artifacts and last-known-good state owned by one source module.
@@ -112,20 +109,14 @@ class ModuleState {
 
 	/** The declarations that say `@:noWarning`, read each time the module is parsed; null for none. */
 	public var warningSuppressions:Null<compiler.WarningRule.WarningSuppressions> = null;
-	public var typedFunctions:Map<String, TypedFunction> = [];
+	/** The functions the module holds, each with what typing and IR generation made of it. */
+	public var units = new ModuleUnits();
 
 	/**
-		The typed functions of `typedFunctions` the analysis left out of the semantic model's index (`AnalysisRequest.indexedBodyModules`),
+		The typed functions of `units` the analysis left out of the semantic model's index (`AnalysisRequest.indexedBodyModules`),
 		which a query over every module indexes first (`LanguageService.indexLeftOutBodies`).
 	**/
 	public var unindexedBodies:Map<String, Bool> = [];
-	public var typedSourceRevisions:Map<String, Int> = [];
-
-	/**
-	 * The module's bodies a build typed since they last changed, whether the program kept them or pruned them: demand typing
-	 * selects one again only once it changes, and walks past it (docs/design/DEMAND_TYPING.md).
-	 */
-	public var typedBodies:Map<String, Bool> = [];
 
 	/**
 	 * What each body the demand walk scanned references, as that scan found it: a walk that has to know all the program reaches
@@ -135,25 +126,13 @@ class ModuleState {
 	public var bodyReferences:Map<String, compiler.semantic.ScannedDependencies.StoredReferences> = [];
 
 
-	/** The key path literals each typed function uses; a literal's helpers stay only while one is used. */
-	public var keyPathUses:Map<String, Map<String, Bool>> = [];
 
 	/** The structures each unit the module holds met (`ModuleStructures`), or null for none. */
 	public var structures:Null<compiler.compilation.ModuleStructures> = null;
 
-	/** Typed functions changed by analysis and awaiting build-time IR lowering. */
-	public var pendingIrFunctions:Map<String, Bool> = [];
-
-	public var irFunctions:Map<String, IrFunction> = [];
 
 	/**
-	 * The objects each function the module holds made when it was typed (its closures' environments, its captured locals' cells),
-	 * by function, or null for none: they are the program's while the function is, and go with it (`FrontendCompilation.programObjects`).
-	 */
-	public var madeObjects:Null<Map<String, Array<IrObject>>> = null;
-
-	/**
-	 * What the publication's whole-program questions read of `typedFunctions` and `irFunctions` (`ModuleFunctionEdges`), or null
+	 * What the publication's whole-program questions read of the units' typed functions and IR (`ModuleFunctionEdges`), or null
 	 * until they are asked: whoever changes a function of either marks it (`ModuleFunctionEdges.changed`).
 	 */
 	public var functionEdges:Null<compiler.compilation.ModuleFunctionEdges> = null;
@@ -303,16 +282,10 @@ class ModuleState {
 		result.bodyFingerprints = copyMap(bodyFingerprints);
 		result.declarationTypeDigests = copyMap(declarationTypeDigests);
 		result.inferredSignatures = copyMap(inferredSignatures);
-		result.typedFunctions = copyMap(typedFunctions);
+		result.units = units.copy();
 		result.unindexedBodies = copyMap(unindexedBodies);
-		result.typedSourceRevisions = copyMap(typedSourceRevisions);
-		result.typedBodies = copyMap(typedBodies);
 		result.bodyReferences = copyMap(bodyReferences);
-		result.keyPathUses = copyNestedMap(keyPathUses);
 		result.structures = structures == null ? null : structures.copy();
-		result.pendingIrFunctions = copyMap(pendingIrFunctions);
-		result.irFunctions = copyMap(irFunctions);
-		result.madeObjects = madeObjects == null ? null : copyMap(madeObjects);
 		result.functionEdges = functionEdges == null ? null : functionEdges.copy();
 		result.dirty = dirty;
 		result.canonicalFunctions = canonicalFunctions;
@@ -339,13 +312,6 @@ class ModuleState {
 		var result:Map<String, T> = [];
 		for (name => value in source)
 			result.set(name, value);
-		return result;
-	}
-
-	static function copyNestedMap<T>(source:Map<String, Map<String, T>>):Map<String, Map<String, T>> {
-		var result:Map<String, Map<String, T>> = [];
-		for (name => record in source)
-			result.set(name, copyMap(record));
 		return result;
 	}
 }

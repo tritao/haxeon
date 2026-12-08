@@ -234,7 +234,7 @@ Each step is byte-identical on the self-compile and the program suites, and keep
    - **3e: the typer's per-build state as results** (accepted, [TYPER_STATE.md](TYPER_STATE.md)): the registries and key
      maps `TypingSession` rebuilds every build as summaries over per-unit contributions; the no-op floor's typer part.
 4. **Every other reuse mechanism, in pipeline order from the front** (below). A stage gets reuse only if its input is the
-   same memo as last build, so the chain starts at IR generation's per-function cache (`ModuleState.irFunctions`) and each
+   same memo as last build, so the chain starts at IR generation's per-function cache (`ModuleUnit.ir`) and each
    stage moves after the ones before it, deleting its own mechanism in the same change: per-function rewrites as computed
    queries, whole-program stages as summaries over per-function contributions, the fixpoints and the inliner where the
    chain reaches them, then lowering (M4b). The front-end caches follow with 3c and 3d (M4c).

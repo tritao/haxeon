@@ -728,7 +728,7 @@ class SemanticAssembly {
 			for (name in derived) {
 				var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
 				if (state != null && !state.packageCode && !hasUnitRecord(facts, name, owner)
-					&& !state.typedFunctions.exists(name) && !invalid.exists(name))
+					&& !state.units.hasTyped(name) && !invalid.exists(name))
 					invalidate(invalid, invalidationReasons, name, SourceRevision, owner, null, "new");
 			}
 		}
@@ -747,7 +747,7 @@ class SemanticAssembly {
 			var constructorName = classDecl.name + ".new";
 			var owner = owners.get(constructorName);
 			var state = owner == null ? null : modules.get(owner);
-			if (state == null || state.irFunctions.exists(constructorName))
+			if (state == null || state.units.hasIr(constructorName))
 				continue;
 			invalidate(invalid, invalidationReasons, constructorName, SourceRevision, owner);
 		}
@@ -807,16 +807,16 @@ class SemanticAssembly {
 			functions: programFunctions
 		};
 		// A library's body is typed when the program reaches it (docs/design/DEMAND_TYPING.md): one is selected when it is
-		// reached and no build typed it since it last changed (`ModuleState.typedBodies`), and left out when nothing reaches it.
+		// reached and no build typed it since it last changed (`ModuleUnit.typedBody`), and left out when nothing reaches it.
 		// One the program keeps is typed again when it changes, as every body was before; one a build typed and the prune
 		// dropped is typed again when typed code reaches it (`ProgramTyper.typeReachedBodies`).
 		function kept(name:String):Bool {
 			var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
-			return state != null && state.typedFunctions.exists(name);
+			return state != null && state.units.hasTyped(name);
 		}
 		function typedBody(name:String):Bool {
 			var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
-			return state != null && state.typedBodies.exists(name);
+			return state != null && state.units.typedBody(name);
 		}
 		var changedKept = [for (name in invalid.keys()) if (kept(name)) name],
 			walk = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners, modules,
@@ -1083,7 +1083,7 @@ class SemanticAssembly {
 
 	static function unitExists(unit:String, owners:Map<String, String>, state:ModuleState):Bool {
 		// A generic owner's specialization stays while the program asks for it; its record goes with its methods.
-		if (owners.exists(unit) || state.typedFunctions.exists(unit) || GeneratedNames.isOwnerSpecialization(unit))
+		if (owners.exists(unit) || state.units.hasTyped(unit) || GeneratedNames.isOwnerSpecialization(unit))
 			return true;
 		if (StringTools.startsWith(unit, compiler.types.typing.TypingSession.INLINE_CONSTANT_PREFIX))
 			return owners.exists(QualifiedName.parentOrEmpty(unit.substr(compiler.types.typing.TypingSession
@@ -1124,9 +1124,9 @@ class SemanticAssembly {
 
 	static function typedAtCurrentRevision(state:Null<ModuleState>, name:String):Bool
 		return state != null
-			&& state.typedFunctions.exists(name)
-			&& state.typedSourceRevisions.get(name) == state.revision
-			&& (state.irFunctions.exists(name) || state.pendingIrFunctions.exists(name));
+			&& state.units.hasTyped(name)
+			&& state.units.typedAt(name) == state.revision
+			&& (state.units.hasIr(name) || state.units.irPending(name));
 
 	static function invalidate(invalid:Map<String, Bool>, reasons:Map<String, Array<InvalidationReason>>,
 			artifact:String, kind:InvalidationKind,

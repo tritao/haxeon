@@ -249,10 +249,9 @@ class SessionState {
 		releaseSyntax();
 		releaseGeneratedIr();
 		for (state in modules) {
-			state.typedFunctions = [];
-			state.typedBodies = [];
+			state.units.releaseTyped();
+			state.units.clearTypedBodies();
 			state.bodyReferences = [];
-			state.madeObjects = null;
 			state.functionEdges = null;
 		}
 		lastTypedProgram = null;
@@ -275,7 +274,7 @@ class SessionState {
 	 */
 	public function releaseGeneratedIr():Void {
 		for (state in modules) {
-			state.irFunctions = [];
+			state.units.releaseIr();
 			state.functionEdges = null;
 		}
 		irGeneration.clear();
@@ -403,7 +402,7 @@ class SessionState {
 			state.bodyReferences = [];
 			state.declarationTypeDigests = [];
 			state.inferredSignatures = [];
-			state.keyPathUses = [];
+			state.units.clearKeyPathUses();
 			state.structures = null;
 			state.resolutionReads = [];
 			state.releaseLoadedText();

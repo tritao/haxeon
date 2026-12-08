@@ -64,7 +64,7 @@ method as a stub ([LIVE_PRUNING.md](LIVE_PRUNING.md)), so reaching a body later 
 A build pays for what changed, not for the program:
 
 - **Typed bodies are recorded.** Each module keeps the bodies a build typed since they last changed, whether the prune
-  kept them or dropped them (`ModuleState.typedBodies`). A reached body is selected only when it is not among them: one
+  kept them or dropped them (`ModuleUnit.typedBody`). A reached body is selected only when it is not among them: one
   typed and pruned is not typed again on every build that reaches it the same way. If an edit makes typed code call it,
   the closure types it.
 - **Settled bodies are not walked.** A recorded body that did not change had what it reaches typed with it, so the walk

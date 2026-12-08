@@ -66,7 +66,7 @@ class ModuleMain {
 			throw "Adding a constant renumbered an existing constant";
 		var firstBytes = HlWriter.encodeFunction(functionNamed(added.artifact.hashLink().module, "Math.add")),
 			unchangedMain = moduleOf(compiler, "Main"),
-			addIr = moduleOf(compiler, "Math").irFunctions.get("Math.add");
+			addIr = moduleOf(compiler, "Math").units.ir("Math.add");
 		compiler.update("Math.hx", "function add(a:Int, b:Int):Int { var sum = a + b; return sum; }");
 		var result = compiler.compile("Main");
 		if (moduleOf(compiler, "Main") != unchangedMain)
@@ -77,10 +77,10 @@ class ModuleMain {
 			throw "Dependent module was reparsed";
 		if (moduleOf(compiler, "Main").typeVersion != 1)
 			throw "Body edit retyped dependent module";
-		if (moduleOf(compiler, "Main").typedSourceRevisions.get("main") != 1
-			|| moduleOf(compiler, "Math").typedSourceRevisions.get("Math.add") != 2)
+		if (moduleOf(compiler, "Main").units.typedAt("main") != 1
+			|| moduleOf(compiler, "Math").units.typedAt("Math.add") != 2)
 			throw "Typed functions were not tied to their source revision";
-		if (moduleOf(compiler, "Math").irFunctions.get("Math.add") == addIr)
+		if (moduleOf(compiler, "Math").units.ir("Math.add") == addIr)
 			throw "Edited function IR was not regenerated";
 		// Typing and IR regeneration touch only the edited function, and the caller that inlined it.
 		var expectedChanged = 2;
@@ -105,7 +105,7 @@ class ModuleMain {
 		if (firstBytes.compare(secondBytes) != 0)
 			throw "Equivalent incremental builds were not deterministic";
 		var committedIdentity = compiler.exportIdentityState(),
-			committedMathIr = moduleOf(compiler, "Math").irFunctions.get("Math.add"),
+			committedMathIr = moduleOf(compiler, "Math").units.ir("Math.add"),
 			committedMathTypeVersion = moduleOf(compiler, "Math").typeVersion;
 		compiler.update("Math.hx", "function add(a:Int, b:Int):Bool { return a < b; }");
 		try {
@@ -116,7 +116,7 @@ class ModuleMain {
 				throw error;
 		}
 		if (compiler.exportIdentityState().compare(committedIdentity) != 0
-			|| moduleOf(compiler, "Math").irFunctions.get("Math.add") != committedMathIr
+			|| moduleOf(compiler, "Math").units.ir("Math.add") != committedMathIr
 			|| moduleOf(compiler, "Math").typeVersion != committedMathTypeVersion)
 			throw "Failed compilation changed committed compiler state";
 		var failedDiagnosticCount = 0;
@@ -128,14 +128,14 @@ class ModuleMain {
 		var restored = compiler.compile("Main");
 		if (restored.requiresReload || restored.revision != result.revision + 1)
 			throw "Restoring an unpublished invalid signature required reload";
-		var mainIr = moduleOf(compiler, "Main").irFunctions.get("main");
-		var mathIr = moduleOf(compiler, "Math").irFunctions.get("Math.add");
+		var mainIr = moduleOf(compiler, "Main").units.ir("main");
+		var mathIr = moduleOf(compiler, "Math").units.ir("Math.add");
 		compiler.update("Unused.hx", "function identity(x:Int):Int { var copy = x; return copy; }");
 		var unrelated = compiler.compile("Main");
 		if (unrelated.regenerated.length != 0)
 			throw 'Unrelated edit regenerated ${unrelated.regenerated}';
-		if (moduleOf(compiler, "Main").irFunctions.get("main") != mainIr
-			|| moduleOf(compiler, "Math").irFunctions.get("Math.add") != mathIr)
+		if (moduleOf(compiler, "Main").units.ir("main") != mainIr
+			|| moduleOf(compiler, "Math").units.ir("Math.add") != mathIr)
 			throw "Unrelated edit replaced cached IR objects";
 		compiler.update("Temp.hx", "function oldValue():Int { return 3; }");
 		compiler.update("Main.hx",
@@ -183,7 +183,7 @@ class ModuleMain {
 		functionValueCompiler.update("Main.hx",
 			"function twice(value:Int):Int { return value * 2; } function main():Int { var f = twice; return f(21); }");
 		var functionValueFirst = functionValueCompiler.compile("Main"),
-			functionValueMain = moduleOf(functionValueCompiler, "Main").irFunctions.get("main");
+			functionValueMain = moduleOf(functionValueCompiler, "Main").units.ir("main");
 		functionValueCompiler.update("Main.hx",
 			"function twice(value:Int):Int { return value + value; } function main():Int { var f = twice; return f(21); }");
 		var functionValueBody = functionValueCompiler.compile("Main");

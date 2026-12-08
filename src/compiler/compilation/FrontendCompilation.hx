@@ -642,8 +642,7 @@ class FrontendCompilation {
 			// What the objects were made from holds the typed program.
 			context.state.irObjects.clear();
 			for (state in context.state.modules) {
-				state.typedFunctions = [];
-				state.madeObjects = null;
+				state.units.releaseTyped();
 				state.functionEdges = null;
 				if (!context.livePatching && state.diagnostics.length == 0)
 					state.source.releaseText(!context.developmentMetadata);
@@ -1728,28 +1727,20 @@ class FrontendCompilation {
 				retyped.push(fn.name);
 			// A function kept as the last build made it, already published at this module's current revision with its IR
 			// and key paths unchanged, needs no copy of the module state.
-			if (current != null && current.typedFunctions.get(fn.name) == fn
-				&& current.typedSourceRevisions.get(fn.name) == current.revision
-				&& (keyPathRecord == null ? !current.keyPathUses.exists(fn.name)
-				: current.keyPathUses.get(fn.name) == keyPathRecord)
+			var unit = current == null ? null : current.units.get(fn.name);
+			if (unit != null && unit.typed == fn && unit.typedAt == current.revision && unit.keyPathUses == keyPathRecord
 				&& !(indexSemantics && current.semanticModel != null && !defaultCopy(build, fn))
-				&& lowerToIr && !current.pendingIrFunctions.exists(fn.name)
-				&& current.irFunctions.get(fn.name) != null)
+				&& lowerToIr && !unit.irPending && unit.ir != null)
 				continue;
 			touchedModules.set(module, true);
 			var state = context.state.writableState(module, rollbackModules),
-				held = state.typedFunctions.get(fn.name);
-			state.typedFunctions.set(fn.name, fn);
+				held = state.units.typed(fn.name);
+			state.units.setTyped(fn.name, fn, state.revision, keyPathRecord);
 			// A function kept as the last build made it keeps the objects it made then.
 			if (held != fn) {
 				ModuleFunctionEdges.changed(state, fn.name);
 				keepMadeObjects(state, fn.name, objectsMadeBy(fn, closureObjects));
 			}
-			state.typedSourceRevisions.set(fn.name, state.revision);
-			if (keyPathRecord != null)
-				state.keyPathUses.set(fn.name, keyPathRecord);
-			else
-				state.keyPathUses.remove(fn.name);
 			var model = state.semanticModel;
 			if (indexSemantics && model != null && !defaultCopy(build, fn)) {
 				if (indexedBodies == null || indexedBodies.exists(module)) {
@@ -1762,7 +1753,7 @@ class FrontendCompilation {
 				}
 			}
 			if (lowerToIr) {
-				var previous = state.pendingIrFunctions.exists(fn.name) ? null : state.irFunctions.get(fn.name);
+				var previous = state.units.irPending(fn.name) ? null : state.units.ir(fn.name);
 				// Typed to the very function the module holds (a helper kept as the last build made it): its IR is the one it has.
 				if (held == fn && previous != null)
 					continue;
@@ -1775,7 +1766,7 @@ class FrontendCompilation {
 				// the IR it had is the database's, under its name.
 				if (previous == null && generated)
 					previous = kept;
-				state.pendingIrFunctions.remove(fn.name);
+				state.units.setIrPending(fn.name, false);
 				// What the session keeps of the IR it had is its body alone: the new IR is compared as rows, encoded, and keeps that
 				// encoding as its body, which the encode point then takes as it is.
 				if (kept != null && kept.body != null)
@@ -1783,13 +1774,13 @@ class FrontendCompilation {
 				// Typed again to the IR it already had (a helper every build types from the program's requests, an edit that changes
 				// nothing the function compiles to): the function keeps that IR, so nothing after it sees a change.
 				var made = generation.put(context.state.queries, key, ir);
-				if (state.irFunctions.get(fn.name) != made)
+				if (state.units.ir(fn.name) != made)
 					ModuleFunctionEdges.changed(state, fn.name);
-				state.irFunctions.set(fn.name, made);
+				state.units.setIr(fn.name, made);
 				if (made != previous)
 					regenerated.push(fn.name);
 			} else
-				state.pendingIrFunctions.set(fn.name, true);
+				state.units.setIrPending(fn.name, true);
 		}
 		if (context.options.checkReuse)
 			checkClosureObjectsOwned(typedNew.functions, closureObjects);
@@ -1822,21 +1813,13 @@ class FrontendCompilation {
 	 * again the same is the one the function had, so what compares objects downstream finds the same object.
 	 */
 	static function keepMadeObjects(state:ModuleState, name:String, objects:Null<Array<IrObject>>):Void {
-		var made = state.madeObjects;
-		if (objects != null) {
-			var previous = made == null ? null : made.get(name);
-			if (previous != null)
-				for (index in 0...objects.length)
-					for (object in previous)
-						if (compiler.ir.model.IrDeclarationEquality.sameObject(object, objects[index]))
-							objects[index] = object;
-			if (made == null) {
-				made = [];
-				state.madeObjects = made;
-			}
-			made.set(name, objects);
-		} else if (made != null && made.remove(name) && Maps.isEmpty(made))
-			state.madeObjects = null;
+		var unit = state.units.get(name), previous = unit == null ? null : unit.made;
+		if (objects != null && previous != null)
+			for (index in 0...objects.length)
+				for (object in previous)
+					if (compiler.ir.model.IrDeclarationEquality.sameObject(object, objects[index]))
+						objects[index] = object;
+		state.units.setMade(name, objects);
 	}
 
 	/** Check mode: every object this build's typing made for closures has a function that made it, which keeps it. */
@@ -2123,7 +2106,7 @@ class FrontendCompilation {
 			keepTypeUses: keepsSession ? (name, uses) -> typeUses.set(name, uses) : null,
 			keptFunction: name -> {
 				var owner = owners.get(name), module = owner == null ? null : modules.get(owner);
-				module == null ? null : module.typedFunctions.get(name);
+				module == null ? null : module.units.typed(name);
 			},
 				declares: name -> owners.exists(name)};
 	}
@@ -2169,19 +2152,16 @@ class FrontendCompilation {
 
 	/**
 	 * Records in each module the bodies this build typed, kept or pruned, and forgets those that changed and that it did not
-	 * type: the next build selects and walks by them (`ModuleState.typedBodies`).
+	 * type: the next build selects and walks by them (`ModuleUnit.typedBody`).
 	 */
 	static function publishTypedBodies(build:FrontendBuild):Void {
 		var context = build.context, owners = build.semanticAssembly.owners, selected = build.semanticAssembly.selected;
 		function record(name:String, typed:Bool):Void {
 			var module = owners.get(name), state = module == null ? null : context.state.modules.get(module);
-			if (state == null || state.typedBodies.exists(name) == typed)
+			if (state == null || state.units.typedBody(name) == typed)
 				return;
 			var writable = context.state.writableState(module, build.rollbackModules);
-			if (typed)
-				writable.typedBodies.set(name, true);
-			else
-				writable.typedBodies.remove(name);
+			writable.units.setTypedBody(name, typed);
 		}
 		for (name in selected.keys())
 			record(name, true);
@@ -2232,7 +2212,7 @@ class FrontendCompilation {
 	 * A body stays while the walk reaches it, or while typed code of a function that stays reaches it, by the rule typing's closure
 	 * follows (`ReachedBodies.reachesOf`): the mark starts from what the walk reached and follows typed code, and a function
 	 * marked keeps its origin and the lambdas and helpers made for it. A function made for a body dropped goes with it. A body
-	 * dropped is forgotten as typed too (`ModuleState.typedBodies`), so the program reaching it again types it again.
+	 * dropped is forgotten as typed too (`ModuleUnit.typedBody`), so the program reaching it again types it again.
 	 */
 	static function sweepUnreachedBodies(build:FrontendBuild):Void {
 		var whole = build.semanticAssembly.wholeReach, checked = build.semanticAssembly.checkedReach;
@@ -2241,7 +2221,7 @@ class FrontendCompilation {
 				var state = build.context.state.writableState(module, build.rollbackModules);
 				removeCachedFunctions(build.context.state, state, list);
 				for (name in list)
-					state.typedBodies.remove(name);
+					state.units.setTypedBody(name, false);
 				build.touchedModules.set(module, true);
 			}
 		} else if (checked != null) {
@@ -2260,10 +2240,14 @@ class FrontendCompilation {
 		var hasLibraryBodies = false;
 		for (module in build.names) {
 			var state = modules.get(module);
-			if (state != null && state.packageCode && !Maps.isEmpty(state.typedFunctions)) {
-				hasLibraryBodies = true;
+			if (state != null && state.packageCode)
+				for (unit in state.units.all)
+					if (unit.typed != null) {
+						hasLibraryBodies = true;
+						break;
+					}
+			if (hasLibraryBodies)
 				break;
-			}
 		}
 		if (!hasLibraryBodies)
 			return [];
@@ -2271,7 +2255,10 @@ class FrontendCompilation {
 		for (module in build.names) {
 			var state = modules.get(module);
 			if (state != null) {
-				for (name => fn in state.typedFunctions) {
+				for (name => unit in state.units.all) {
+					var fn = unit.typed;
+					if (fn == null)
+						continue;
 					holders.set(name, state);
 					var origin = fn.origin;
 					// What was made for a function lives with it, as the prune keeps it: its parts (lambdas, its dispatch entry)
@@ -2337,7 +2324,7 @@ class FrontendCompilation {
 		// A member of a specialized owner the program has is kept with it, as the prune keeps it (`keepsPrune`).
 		var currentSpecializedOwners = build.currentSpecializedOwners;
 		for (name => holder in holders) {
-			var fn = holder.typedFunctions.get(name);
+			var fn = holder.units.typed(name);
 			if (fn == null)
 				continue;
 			var physicalOwner = fn.physicalOwner;
@@ -2371,7 +2358,7 @@ class FrontendCompilation {
 			var holder = holders.get(name);
 			if (holder == null)
 				continue;
-			var fn = holder.typedFunctions.get(name);
+			var fn = holder.units.typed(name);
 			if (fn == null)
 				continue;
 			var edge = ModuleFunctionEdges.helperEdges(holder, facts).get(name),
@@ -2399,7 +2386,7 @@ class FrontendCompilation {
 				var holder = holders.get(current);
 				if (holder == null)
 					return false;
-				var fn = holder.typedFunctions.get(current);
+				var fn = holder.units.typed(current);
 				if (fn == null)
 					return false;
 				var origin = fn.origin;
@@ -2449,9 +2436,13 @@ class FrontendCompilation {
 		for (module in names) {
 			var state = modules.get(module);
 			if (state != null)
-				for (name => fn in state.typedFunctions)
+				for (name => unit in state.units.all) {
+					var fn = unit.typed;
+					if (fn == null)
+						continue;
 					if (ModuleFunctionEdges.shared(fn) && reached.has(name))
 						called.set(name, true);
+				}
 		}
 		var count = ++context.state.prunes;
 		var fresh = context.options.checkReuse ? freshPrune(build, called, reached) : null;
@@ -2519,13 +2510,13 @@ class FrontendCompilation {
 	static function keepsPrune(build:FrontendBuild, state:ModuleState, count:Int, called:Map<String, Bool>,
 			reached:ProgramUnits.ProgramUnitsMark):Bool {
 		var kept = ModuleFunctionEdges.keptPrune(state, count);
-		if (kept == null || !Maps.isEmpty(state.pendingIrFunctions))
+		if (kept == null || state.units.anyPending())
 			return false;
 		var typedByName = build.typedByName,
 			invalidated = build.semanticAssembly.invalidated,
 			currentSpecializedOwners = build.currentSpecializedOwners;
 		for (name in kept) {
-			var fn = state.typedFunctions.get(name);
+			var fn = state.units.typed(name);
 			if (fn == null)
 				return false;
 			var origin = fn.origin;
@@ -2592,7 +2583,7 @@ class FrontendCompilation {
 			typedByName = build.typedByName,
 			removed = verdict.removed;
 		for (cached in removed) {
-			var fn = state.typedFunctions.get(cached);
+			var fn = state.units.typed(cached);
 			if (fn == null)
 				continue;
 			// A specialization the program no longer has keeps no record.
@@ -2618,12 +2609,20 @@ class FrontendCompilation {
 		}
 		if (count < 0)
 			return;
-		var kept = [for (functionName => fn in state.typedFunctions) if (fn.origin != null) functionName];
+		var kept:Array<String> = [];
+		for (functionName => unit in state.units.all) {
+			var fn = unit.typed;
+			if (fn != null && fn.origin != null)
+				kept.push(functionName);
+		}
 		// What `keepsPrune` takes as it is: a prune of a module the build did not change keeps every generated function it holds and
 		// gives it the module as owner, and a member of a specialized owner is one.
 		if (build.context.options.checkReuse) {
 			var given:Map<String, Bool> = [for (functionName in verdict.kept) functionName => true];
-			for (functionName => fn in state.typedFunctions) {
+			for (functionName => unit in state.units.all) {
+				var fn = unit.typed;
+				if (fn == null)
+					continue;
 				if ((fn.origin != null) != given.exists(functionName))
 					throw new InternalError('--check-reuse: the prune of module "$name" '
 						+ (given.exists(functionName) ? "gave" : "did not give") + ' "$functionName" an owner, which '
@@ -2663,7 +2662,7 @@ class FrontendCompilation {
 				continue;
 			var verdict = pruneModule(build, name, state, owners, functionNamesByModule.get(name), called, reached),
 				removed:Map<String, Bool> = [for (cached in verdict.removed) cached => true];
-			kept.set(name, [for (cached in state.typedFunctions.keys()) if (!removed.exists(cached)) cached]);
+			kept.set(name, [for (cached in state.units.typedNames()) if (!removed.exists(cached)) cached]);
 		}
 		return {kept: kept, owners: owners};
 	}
@@ -2675,12 +2674,12 @@ class FrontendCompilation {
 			var state = modules.get(name);
 			if (state == null)
 				throw new InternalError('--check-reuse: the prune lost module "$name"');
-			var held = state.typedFunctions,
+			var held = state.units,
 				wanted:Map<String, Bool> = [for (cached in expected) cached => true];
 			for (cached in expected)
-				if (!held.exists(cached))
+				if (!held.hasTyped(cached))
 					throw new InternalError('--check-reuse: the prune dropped "$cached" from module "$name", which a fresh prune keeps');
-			for (cached in held.keys())
+			for (cached in held.typedNames())
 				if (!wanted.exists(cached))
 					throw new InternalError('--check-reuse: the prune kept "$cached" in module "$name", which a fresh prune drops');
 		}
@@ -2716,7 +2715,7 @@ class FrontendCompilation {
 				if (!selected.exists(functionName) || typedByName.exists(functionName))
 					valid.set(functionName, true);
 		// A helper typed again this build is the copy of the module that asked for it now: an earlier owner's copy is stale.
-		for (cached in state.typedFunctions.keys())
+		for (cached in state.units.typedNames())
 			if (calledGeneratedHelpers.exists(cached) && !(typedByName.exists(cached) && owners.get(cached) != name)) {
 				valid.set(cached, true);
 				owners.set(cached, name);
@@ -2740,7 +2739,10 @@ class FrontendCompilation {
 		// never request its specializations again, so the cached bodies must stay.
 		var retainedSpecializations:Map<String, Bool> = [];
 		var hasRetainedSpecializations = false;
-		for (cached => fn in state.typedFunctions) {
+		for (cached => unit in state.units.all) {
+			var fn = unit.typed;
+			if (fn == null)
+				continue;
 			var origin = fn.origin;
 			// A lambda or adapter made inside a specialization names that specialization as its origin. When the
 			// specialization was typed again in this request, its old lambdas that were not made again belong to the
@@ -2784,7 +2786,10 @@ class FrontendCompilation {
 				}
 				return list;
 			}
-			for (nested => fn in state.typedFunctions) {
+			for (nested => unit in state.units.all) {
+				var fn = unit.typed;
+				if (fn == null)
+					continue;
 				if (fn.origin != null)
 					ownedFor(fn.origin).push(nested);
 				var enclosing = LambdaName.is(nested) ? LambdaName.enclosing(nested) : null;
@@ -2808,7 +2813,7 @@ class FrontendCompilation {
 			}
 		}
 		if (build.lowerToIr)
-			for (pending in state.pendingIrFunctions.keys())
+			for (pending in state.units.pendingNames())
 				valid.set(pending, true);
 		// Kept by the assembly's owners, as the module's other functions are: a module that joins the program only for the helpers
 		// it holds (`ProgramUnits`) was not assembled, and keeps none of its constructors.
@@ -2818,21 +2823,29 @@ class FrontendCompilation {
 		// A specialization cannot survive the removal of its physical owner. Its nested generated
 		// functions belong to that same retired body, even when its generic source method is unchanged.
 		var retired:Map<String, Bool> = [];
-		for (cached => fn in state.typedFunctions)
+		for (cached => unit in state.units.all) {
+			var fn = unit.typed;
+			if (fn == null)
+				continue;
 			if (fn.physicalOwner != null && !currentSpecializedOwners.exists(fn.physicalOwner))
 				retired.set(cached, true);
+		}
 		var foundRetired = true;
 		while (foundRetired) {
 			foundRetired = false;
-			for (cached => fn in state.typedFunctions)
+			for (cached => unit in state.units.all) {
+				var fn = unit.typed;
+				if (fn == null)
+					continue;
 				if (!retired.exists(cached) && fn.origin != null && retired.exists(fn.origin)) {
 					retired.set(cached, true);
 					foundRetired = true;
 				}
+			}
 		}
 		for (cached in retired.keys())
 			valid.remove(cached);
-		return {removed: [for (cached in state.typedFunctions.keys()) if (!valid.exists(cached)) cached], kept: kept};
+		return {removed: [for (cached in state.units.typedNames()) if (!valid.exists(cached)) cached], kept: kept};
 	}
 
 	/** Lowers the functions an earlier check-only build typed but did not lower, when this build lowers. */
@@ -2846,22 +2859,21 @@ class FrontendCompilation {
 				if (!modules.exists(name))
 					continue;
 				var state = modules.get(name),
-					pending = [for (functionName in state.pendingIrFunctions.keys()) functionName];
-				pending.sort(Reflect.compare);
+					pending = state.units.pendingNames();
 				if (pending.length > 0)
 					state = context.state.writableState(name, build.rollbackModules);
 				for (functionName in pending) {
 					checkCancelled(build.token);
-					var fn = state.typedFunctions.get(functionName);
+					var fn = state.units.typed(functionName);
 					if (fn == null)
 						throw new InternalError('Pending IR function "$functionName" has no typed function');
 					var ir = generator.generateFunction(fn);
 					ir = context.state.irGeneration.put(context.state.queries, ir.symbol.id, ir);
-					state.irFunctions.set(functionName, ir);
+					state.units.setIr(functionName, ir);
 					ModuleFunctionEdges.changed(state, functionName);
-					if (!state.typedSourceRevisions.exists(functionName))
+					if (state.units.typedAt(functionName) == 0)
 						throw new InternalError('Pending IR function "$functionName" has no typed source revision');
-					state.pendingIrFunctions.remove(functionName);
+					state.units.setIrPending(functionName, false);
 					regenerated.push(functionName);
 				}
 			}
@@ -2938,8 +2950,12 @@ class FrontendCompilation {
 		for (moduleName in names) {
 			var state = modules.get(moduleName);
 			if (state != null)
-				for (fn in state.irFunctions)
+				for (_ => unit in state.units.all) {
+					var fn = unit.ir;
+					if (fn == null)
+						continue;
 					held.push(fn);
+				}
 		}
 		var arranged = order.arranged(held, name -> ownedFunction(build, name));
 		if (arranged != null) {
@@ -2966,7 +2982,7 @@ class FrontendCompilation {
 		var state = build.context.state.modules.get(owner);
 		if (state == null)
 			throw new InternalError('Cached function "$name" has no source module');
-		var fn = state.irFunctions.get(name);
+		var fn = state.units.ir(name);
 		if (fn == null)
 			throw new InternalError('Cached function "$name" has no IR body');
 		return fn;
@@ -3494,20 +3510,15 @@ class FrontendCompilation {
 	 */
 	static function removeCachedFunctions(session:SessionState, state:ModuleState, names:Array<String>):Void
 		for (cached in names) {
-			state.typedFunctions.remove(cached);
+			state.units.removeFunction(cached);
 			state.unindexedBodies.remove(cached);
-			state.typedSourceRevisions.remove(cached);
 			state.bodyReferences.remove(cached);
 			var facts = session.declarationFacts,
 				unit = facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, cached),
 				record = facts.unitRecord(unit);
 			if (record != null && record.module == state.name)
 				facts.removeUnit(unit);
-			state.keyPathUses.remove(cached);
 			ModuleStructures.set(state, cached, null);
-			state.pendingIrFunctions.remove(cached);
-			state.irFunctions.remove(cached);
-			keepMadeObjects(state, cached, null);
 			ModuleFunctionEdges.changed(state, cached);
 		}
 
@@ -3522,17 +3533,21 @@ class FrontendCompilation {
 		for (name in names) {
 			var state = context.state.modules.get(name);
 			if (state != null)
-				for (literals in state.keyPathUses)
-					for (literal in literals.keys())
-						used.set(literal, true);
+				for (_ => unit in state.units.all) {
+					var literals = unit.keyPathUses;
+					if (literals != null)
+						for (literal in literals.keys())
+							used.set(literal, true);
+				}
 		}
 		for (name in names) {
 			var state = context.state.modules.get(name);
 			if (state == null)
 				continue;
 			var unused = [
-				for (cached in state.typedFunctions.keys())
-					if (StringTools.startsWith(cached, compiler.types.typing.KeyPathTyping.LITERAL_PREFIX)
+				for (cached => unit in state.units.all)
+					if (unit.typed != null
+					&& StringTools.startsWith(cached, compiler.types.typing.KeyPathTyping.LITERAL_PREFIX)
 					&& !used.exists(keyPathLiteralOf(cached))) cached
 			];
 			if (unused.length > 0)
@@ -3565,7 +3580,7 @@ class FrontendCompilation {
 	public static function functionSpecializationOf(state:ModuleState, name:String):Null<String> {
 		var current = name;
 		while (true) {
-			var fn = state.typedFunctions.get(current);
+			var fn = state.units.typed(current);
 			if (fn == null || fn.physicalOwner != null)
 				return null;
 			if (fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization)
@@ -3596,7 +3611,7 @@ class FrontendCompilation {
 			var state = context.state.modules.get(module);
 			if (state != null)
 				for (name in ModuleFunctionEdges.madeHelpers(state).keys()) {
-					var fn = state.typedFunctions.get(name);
+					var fn = state.units.typed(name);
 					if (fn != null && !selected.exists(name) && !invalidated.exists(name)
 						&& (fn.origin == null || !invalidated.exists(fn.origin))) {
 						var record = facts.unitRecord(facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit,
@@ -3731,7 +3746,7 @@ class FrontendCompilation {
 				continue;
 			var unit = facts.name(id),
 				holder = context.state.modules.get(record.module),
-				fn = holder == null ? null : holder.typedFunctions.get(unit);
+				fn = holder == null ? null : holder.units.typed(unit);
 			if (selected.exists(unit) || invalidated.exists(unit)
 				|| compiler.semantic.GeneratedNames.isOwnerSpecialization(unit)
 				|| fn != null && (fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization
@@ -3809,12 +3824,16 @@ class FrontendCompilation {
 					return false;
 				if (typedAgainIn(state, selected, origin))
 					return true;
-				var parent = state.typedFunctions.get(origin);
+				var parent = state.units.typed(origin);
 				return parent != null && madeAgain(parent);
 			}
-			for (name => fn in state.typedFunctions)
+			for (name => unit in state.units.all) {
+				var fn = unit.typed;
+				if (fn == null)
+					continue;
 				if (madeAgain(fn))
 					result.set(name, false);
+			}
 		}
 		if (!Maps.isEmpty(result)) {
 			var called = ModuleFunctionEdges.stillCalled(session.modules, modules.copy(),
@@ -3836,7 +3855,7 @@ class FrontendCompilation {
 		var target = compiler.types.typing.DefaultArguments.dispatchTarget(name);
 		if (target != null)
 			return typedAgainIn(state, selected, target);
-		var fn = state.typedFunctions.get(name);
+		var fn = state.units.typed(name);
 		return fn != null && fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Lambda && fn.origin != null
 			&& typedAgainIn(state, selected, fn.origin);
 	}
@@ -3978,19 +3997,21 @@ class FrontendCompilation {
 			var state = modules.get(name);
 			if (state != null) {
 				// An analysis (no IR) holds typed functions only; a build holds both.
-				for (cached in state.typedFunctions.keys())
-					held.set(cached, true);
-				for (cached in state.irFunctions.keys())
-					held.set(cached, true);
+				for (cached => unit in state.units.all)
+					if (unit.typed != null || unit.ir != null)
+						held.set(cached, true);
 			}
 		}
 		for (name in names) {
 			var state = modules.get(name);
 			if (state == null)
 				continue;
-			for (cached => body in state.irFunctions) {
+			for (cached => unit in state.units.all) {
+				var body = unit.ir;
+				if (body == null)
+					continue;
 				// An analysis retypes a function without lowering it again: until it is, the body kept is the old one, which is not the program.
-				if (state.pendingIrFunctions.exists(cached))
+				if (state.units.irPending(cached))
 					continue;
 				var rows = body.encodedBody();
 				for (row in rows.rows()) {
@@ -4057,18 +4078,21 @@ class FrontendCompilation {
 	 * The program's objects, by name: every object has an owner, and is the program's while its owner is. A class or structure of
 	 * the typed program gives its own, made this build (`publishObjects`), and so does a structure a kept unit met
 	 * (`publishKeptStructures`); a function of the program's modules gives those its typing
-	 * made, kept with it in its module while it is held (`ModuleState.madeObjects`), and gone with it.
+	 * made, kept with it in its module while it is held (`ModuleUnit.made`), and gone with it.
 	 */
 	static function programObjects(build:FrontendBuild):Array<IrObject> {
 		var byName:Map<String, IrObject> = [for (object in build.declaredObjects) object.name => object],
 			modules = build.context.state.modules;
 		build.declaredObjects = null;
 		for (name in build.names) {
-			var state = modules.get(name), made = state == null ? null : state.madeObjects;
-			if (made != null)
-				for (objects in made)
-					for (object in objects)
-						byName.set(object.name, object);
+			var state = modules.get(name);
+			if (state != null)
+				for (_ => unit in state.units.all) {
+					var made = unit.made;
+					if (made != null)
+						for (object in made)
+							byName.set(object.name, object);
+				}
 		}
 		var names = [for (name in byName.keys()) name];
 		names.sort(Reflect.compare);
