@@ -26,17 +26,25 @@ class Credentials {
 	 * `fill` when the secret is no longer needed.
 	 *
 	 * When `allowPrompt` is `false`, the OS never shows the user a prompt: an item it would ask for (on macOS, a
-	 * keychain item whose access list does not name this program, or a locked keychain) is a `PermissionDenied` error
-	 * instead, and Linux returns `Unsupported` because its Secret Service cannot be told not to ask.
+	 * keychain item whose access list does not name this program, or a locked keychain; on Linux, a locked Secret
+	 * Service item) is a `PermissionDenied` error instead.
 	 */
 	public static function get(service:String, account:String, allowPrompt:Bool = true):Result<Null<Bytes>, NativeKitError> {
-		var loaded = allowPrompt
-			? NativeKitCredentials.nk_credentials_get(service, account)
-			: NativeKitCredentials.nk_credentials_get_without_ui(service, account);
-		if (loaded.status == NativeResult.ErrorNotFound)
+		var status:NativeResult;
+		var secret:Null<Bytes>;
+		if (allowPrompt) {
+			var loaded = NativeKitCredentials.nk_credentials_get(service, account);
+			status = loaded.status;
+			secret = loaded.secret;
+		} else {
+			var loaded = NativeKitCredentials.nk_credentials_get_without_ui(service, account);
+			status = loaded.status;
+			secret = loaded.secret;
+		}
+		if (status == NativeResult.ErrorNotFound)
 			return Ok(null);
-		return NativeKitStatus.made(loaded.status, "credentials.get", NativeKitCredentials.nk_credentials_last_error(),
-			() -> (loaded.secret:Null<Bytes>));
+		return NativeKitStatus.made(status, "credentials.get", NativeKitCredentials.nk_credentials_last_error(),
+			() -> (secret:Null<Bytes>));
 	}
 
 	/**
