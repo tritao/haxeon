@@ -212,7 +212,7 @@ class WasmLinearDynamicArrays {
 	}
 
 	/**
-	 * The element of the arrays storage of `type` holds, when that storage records it (ADR 0032): every array of arrays but
+	 * The element of the arrays storage of `type` holds, when that storage records it (ADR 0034): every array of arrays but
 	 * one of `Array<Dynamic>`, which holds arrays of any storage. Null for any other type.
 	 */
 	static function nestedElement(type:IrType):Null<IrType>

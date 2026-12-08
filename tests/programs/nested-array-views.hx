@@ -1,6 +1,6 @@
 import haxe.Json;
 
-// Arrays of arrays across Dynamic (ADR 0032): an inner array made for dynamic values takes its element type, a mismatched
+// Arrays of arrays across Dynamic (ADR 0034): an inner array made for dynamic values takes its element type, a mismatched
 // one is rejected before any typed read, and every typed read of a nested array sees storage of its element type.
 
 function fails(action:() -> Void, fragment:String):Bool {

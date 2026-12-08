@@ -424,7 +424,7 @@ class HlcFunctionLower {
 
 	/**
 	 * The runtime type `type` names as a value, as a C expression. The type of an array of arrays is the runtime's descriptor
-	 * for its element (ADR 0032, `HlLower.typeValue`).
+	 * for its element (ADR 0034, `HlLower.typeValue`).
 	 */
 	function typeValue(type:IrType):String {
 		var sizedNative = HlLoweringDecisions.sizedElementTypeNative(type);

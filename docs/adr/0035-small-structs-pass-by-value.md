@@ -1,4 +1,4 @@
-# 33. Small structs pass by value, and a source span is one
+# 35. Small structs pass by value, and a source span is one
 
 Date: 2026-12-08
 

@@ -316,7 +316,7 @@ static void realtime_array_retype_mismatch(varray *array, hl_type *elementType, 
 		realtime_array_type_name(elementType), index, value == NULL ? USTR("null") : realtime_array_type_name(value->t));
 }
 
-/* Storage whose elements are arrays records their element type (ADR 0032): an element type of kind HARRAY with a
+/* Storage whose elements are arrays records their element type (ADR 0034): an element type of kind HARRAY with a
    `tparam` is "array of tparam", one descriptor per element type, made by `__array_type_of`. One without (the module's
    own array type) or with a Dynamic `tparam` holds arrays of any storage. Such a descriptor is only ever an element
    type (`varray.at`), never an array's own type, whose union slot holds `array_access` instead. */
@@ -437,7 +437,7 @@ typedef struct realtime_nested_type { hl_type *element; hl_type *array; struct r
 static realtime_nested_type *realtime_nested_types = NULL;
 static atomic_flag realtime_nested_types_lock = ATOMIC_FLAG_INIT;
 
-/* The element type of storage that holds arrays of `element` (ADR 0032): one per element type for the process. */
+/* The element type of storage that holds arrays of `element` (ADR 0034): one per element type for the process. */
 HL_PRIM hl_type *HL_NAME(__array_type_of)( hl_type *element ) {
 	if (element == NULL)
 		hl_error("Invalid array element type");

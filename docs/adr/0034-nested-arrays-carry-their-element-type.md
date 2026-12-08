@@ -1,4 +1,4 @@
-# 32. A nested array's storage records its element's element type
+# 34. A nested array's storage records its element's element type
 
 Date: 2026-12-08
 

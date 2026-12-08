@@ -86,7 +86,7 @@ class WasmGcDynamicArrays {
 					result;
 				}, Dyn);
 		}
-		// Arrays held in storage of arrays of one element type take that type (ADR 0032): each such element type gets
+		// Arrays held in storage of arrays of one element type take that type (ADR 0034): each such element type gets
 		// functions that test and give it, which retype its arrays, so those are made even without a concrete view.
 		var adopted:Map<Int, Bool> = [];
 		for (element in ordinaryElements(plan)) {
@@ -182,7 +182,7 @@ class WasmGcDynamicArrays {
 	}
 
 	/**
-	 * The element of the arrays storage of `type` holds, when that storage records it (ADR 0032): every array of arrays but
+	 * The element of the arrays storage of `type` holds, when that storage records it (ADR 0034): every array of arrays but
 	 * one of `Array<Dynamic>`, which holds arrays of any storage. Null for any other type.
 	 */
 	static function nestedElement(type:IrType):Null<IrType>

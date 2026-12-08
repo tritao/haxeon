@@ -1167,7 +1167,7 @@ class HlLower {
 
 	/**
 	 * Loads into `destination` the runtime type `type` names as a value. Storage of arrays records their element type (ADR
-	 * 0032), so the type of an array of arrays is the runtime's descriptor for it, asked for once and kept in a global.
+	 * 0034), so the type of an array of arrays is the runtime's descriptor for it, asked for once and kept in a global.
 	 */
 	function typeValue(destination:Int, type:IrType, instructions:Array<HlInstruction>, registerTypes:Array<Int>):Void {
 		var sizedNative = HlLoweringDecisions.sizedElementTypeNative(type);

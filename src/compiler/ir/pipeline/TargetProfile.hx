@@ -36,7 +36,7 @@ class TargetProfile {
 
 	/**
 	 * Storage of arrays of arrays records their element type, and keeps it true when retyped or written through a view (ADR
-	 * 0032), so a read of a nested array needs no check.
+	 * 0034), so a read of a nested array needs no check.
 	 */
 	public final typedNestedArrayStorage:Bool;
 

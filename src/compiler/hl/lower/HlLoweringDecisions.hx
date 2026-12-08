@@ -247,7 +247,7 @@ class HlLoweringDecisions {
 		};
 
 	/**
-	 * The element of the arrays an array type holds when its storage records their element type (ADR 0032): every array of
+	 * The element of the arrays an array type holds when its storage records their element type (ADR 0034): every array of
 	 * arrays but one of `Array<Dynamic>`, whose storage holds arrays of any element type. Null for any other type.
 	 */
 	public static function nestedArrayElement(type:IrType):Null<IrType>
