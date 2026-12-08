@@ -36,8 +36,6 @@ function main():Int {
 	// HashLink's JIT also names the field (`Null access .value`); Wasm keeps one message for every null check.
 	if (!StringTools.startsWith(failure(() -> box.value = 2), "Null access"))
 		return 3;
-	if (failure(() -> haxe.Int64.parseString("4x")) != "Invalid Int64 string")
-		return 4;
 	var empty:Array<Int> = [];
 	if (failure(() -> empty.resize(-1)) != "Array.resize length must be non-negative")
 		return 5;

@@ -74,7 +74,6 @@ class WasmLinearFailure {
 				default: [];
 			};
 		return switch symbol {
-			case "__int64_parse": [NullInt64Text, InvalidInt64Text];
 			case "__runtime_ascii_string": [NegativeByteLength];
 			case "__runtime_set_ascii", "__bytes_view", "__bytes_sub", "structSlice", "__bytes_set_utf8",
 				"__bytes_get_string":

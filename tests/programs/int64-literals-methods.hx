@@ -37,5 +37,21 @@ function main():Int {
 	if ('${Limits.LOW_ONES}' != "8589934591" || '${0xFFFFFFFF00000000}' != "-4294967296"
 		|| '${0x100000000}' != "4294967296")
 		return 9;
+	// Haxe's parseString throws what Int64.parse answers as an error, the same on every target.
+	if (haxe.Int64.parseString("-9223372036854775808") != minimum || haxe.Int64.parseString("+17") != 17)
+		return 10;
+	if (parseFailure("4x") != 'Invalid Int64 string "4x": Invalid(1)'
+		|| parseFailure("9223372036854775808") != 'Invalid Int64 string "9223372036854775808": OutOfRange'
+		|| parseFailure(null) != "Cannot parse a null Int64 string")
+		return 11;
 	return 42;
+}
+
+function parseFailure(text:Null<String>):String {
+	try {
+		haxe.Int64.parseString(text);
+	} catch (error:Exception) {
+		return error.message;
+	}
+	return "parsed";
 }

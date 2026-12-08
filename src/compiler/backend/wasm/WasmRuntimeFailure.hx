@@ -19,8 +19,6 @@ enum abstract WasmRuntimeFailure(String) to String {
 	var NegativeResize = "Array.resize length must be non-negative";
 	var IncompatibleValueArrays = "Incompatible inline value arrays";
 	var InvalidLaneFailure = "Invalid lane runtime failure";
-	var NullInt64Text = "Cannot parse a null Int64 string";
-	var InvalidInt64Text = "Invalid Int64 string";
 	var EmptyPop = "Array.pop on an empty array";
 	var EmptyShift = "Array.shift on an empty array";
 	var IteratorExhausted = "Iterator has no next value";
