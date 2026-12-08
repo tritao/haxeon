@@ -183,8 +183,9 @@ class GenericElaborationMain {
 	}
 
 	static function sourceOf(value:TypedExpression):Null<CompilerType> {
-		if (value.parameterSource != null)
-			return value.parameterSource.source;
+		var parameterSource = value.parameterSource;
+		if (parameterSource != null)
+			return parameterSource.source;
 		return switch value.expression {
 			case TCast(inner), TAbiCast(inner), TNullableWrap(inner), TCopy(inner, _),
 				TToDynamic(inner): sourceOf(inner);
