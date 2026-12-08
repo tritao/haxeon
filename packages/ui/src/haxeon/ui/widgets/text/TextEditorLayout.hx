@@ -704,7 +704,7 @@ class TextEditorLayout implements Disposable {
 			var endsWithCr = false;
 			if (localLimit > localLength && rows.length > 0) {
 				var sentinel = rows[rows.length - 1];
-				endsWithCr = record.end > record.start && offsets.sliceCodepoints(record.end - 1, record.end) == "\r";
+				endsWithCr = record.endsWithCr;
 				var attachToPrevious = rows.length >= 2 && (sentinel.top < rows[rows.length - 2].bottom - 0.01
 					|| (endsWithCr && sentinel.start == localLength && sentinel.end == localLength));
 				trailingRowIndex = attachToPrevious ? rows.length - 2 : rows.length - 1;
@@ -1374,15 +1374,19 @@ internal class TextEditorParagraphRecord implements Disposable {
 		return value;
 	}
 
+	public var endsWithCr:Bool;
+
 	/** Replaces the text, reshaping now only if the group is already shaped. */
 	public function setText(next:String, width:Float, textStyle:TextStyle, paragraphStyle:ParagraphStyle):Void {
 		text = next;
+		endsWithCr = StringTools.endsWith(next, "\r");
 		if (value != null) value.update(next, width, textStyle, paragraphStyle);
 	}
 
 	/** Replaces `start...end` of the text with `replacement`, reshaping only that if the group is shaped. */
 	public function editText(start:Int, end:Int, replacement:String, next:String):Void {
 		text = next;
+		endsWithCr = StringTools.endsWith(next, "\r");
 		if (value != null) value.edit(start, end, replacement, next);
 	}
 
@@ -1394,6 +1398,7 @@ internal class TextEditorParagraphRecord implements Disposable {
 	public function new(text:String, owner:TextEditorLayout) {
 		this.text = text;
 		this.owner = owner;
+		endsWithCr = StringTools.endsWith(text, "\r");
 		start = 0;
 		end = 0;
 		y = 0.0;

@@ -874,7 +874,7 @@ class FrontendCompilation {
 	static function carryTolerated(context:CompilationContext, semantic:SemanticProgram,
 			selected:Map<String, Bool>):Void {
 		var tolerated = semantic.tolerated, functions = semantic.toleratedIn;
-		if (tolerated == null || functions == null)
+		if (tolerated == null || functions == null || tolerated.length == 0)
 			return;
 		var byPath:Map<String, compiler.core.Source.SourceFile> = [];
 		for (state in context.state.modules)

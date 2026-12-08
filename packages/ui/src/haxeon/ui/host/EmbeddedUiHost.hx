@@ -147,27 +147,29 @@ class EmbeddedUiHost implements Disposable {
 		if (disposed || !runtime.isActive())
 			return Math.POSITIVE_INFINITY;
 		var wake = Math.POSITIVE_INFINITY;
-		var application = runtime.app();
-		if (application != null) {
-			var appContext = application.context();
-			var pendingCaret = appContext.textInput.takeCaretFrameAt();
-			if (pendingCaret >= 0.0)
-				caretAt = pendingCaret;
-			if (appContext.needsAnimationFrame || appContext.animations.hasFreshDelayed())
-				return 0.0;
-			var animationWait = appContext.animationWaitSeconds();
-			if (animationWait <= 0.0)
-				animationAt = Math.POSITIVE_INFINITY;
-			else if (!animationAt.isFinite())
+		if (runtime.surfaceReady) {
+			var application = runtime.app();
+			if (application != null) {
+				var appContext = application.context();
+				var pendingCaret = appContext.textInput.takeCaretFrameAt();
+				if (pendingCaret >= 0.0)
+					caretAt = pendingCaret;
+				if (appContext.needsAnimationFrame || appContext.animations.hasFreshDelayed())
+					return 0.0;
+				var animationWait = appContext.animationWaitSeconds();
+				if (animationWait <= 0.0)
+					animationAt = Math.POSITIVE_INFINITY;
+				else if (!animationAt.isFinite())
+					wake = wake.min(animationWait);
+			}
+			if (animationAt.isFinite()) {
+				var animationWait = now.isFinite() ? (animationAt - now).max(0.0) : 0.0;
 				wake = wake.min(animationWait);
-		}
-		if (animationAt.isFinite()) {
-			var animationWait = now.isFinite() ? (animationAt - now).max(0.0) : 0.0;
-			wake = wake.min(animationWait);
-		}
-		if (caretAt >= 0.0) {
-			var caretWait = now.isFinite() ? (caretAt - now).max(0.0) : 0.0;
-			wake = wake.min(caretWait);
+			}
+			if (caretAt >= 0.0) {
+				var caretWait = now.isFinite() ? (caretAt - now).max(0.0) : 0.0;
+				wake = wake.min(caretWait);
+			}
 		}
 		if (context.onPoll != null) {
 			var interval = context.pollIntervalSeconds;

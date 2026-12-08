@@ -259,6 +259,38 @@ class LanguageService {
 	**/
 	public var configurationCompilerLimit = 2;
 
+	/** Evicts inactive cached configuration compilers whose keys fail `keep`, keeping the active compiler. */
+	public function pruneInactiveConfigurations(keep:String->Bool):Void {
+		var index = configurationOrder.length;
+		while (index-- > 0) {
+			var key = configurationOrder[index];
+			if (key == activeConfiguration || keep(key))
+				continue;
+			configurationOrder.splice(index, 1);
+			configurationCompilers.remove(key);
+			configurationScopes.remove(key);
+			analysisOutcomes.remove(key);
+		}
+	}
+
+	/** Collects modules depending on `module` across the active and cached configuration compilers. */
+	public function dependentModulesAcrossConfigurations(module:String):Array<String> {
+		var seen:Map<String, Bool> = [],
+			result:Array<String> = [];
+		function addFrom(target:Compiler):Void {
+			for (dependent in target.dependentModules(module))
+				if (!seen.exists(dependent)) {
+					seen.set(dependent, true);
+					result.push(dependent);
+				}
+		}
+		addFrom(compiler);
+		for (candidate in configurationCompilers)
+			if (candidate != compiler)
+				addFrom(candidate);
+		return result;
+	}
+
 	/**
 		Recorded analysis outcomes per configuration key at the compiler's `inputRevision`: any source edit, removal,
 		embedded-input refresh, define or configuration change advances `inputRevision`, so stale entries miss automatically.
@@ -464,6 +496,8 @@ class LanguageService {
 		var removed = compiler.remove(path);
 		if (removed) {
 			workspaceIndex.remove(name);
+			documentationIndex.remove(name);
+			structuralIndex.remove(name);
 			invalidateWorkspaceIndex();
 		}
 		return removed || known != null;
@@ -600,8 +634,11 @@ class LanguageService {
 				if (existing.source.path == entry.path
 					&& existing.source.physicalPath == (entry.physicalPath ?? entry.path)
 					&& target.remove(entry.path)) {
-					if (target == compiler)
+					if (target == compiler) {
 						workspaceIndex.remove(moduleName);
+						documentationIndex.remove(moduleName);
+						structuralIndex.remove(moduleName);
+					}
 					changed++;
 				}
 			}

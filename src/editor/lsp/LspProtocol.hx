@@ -497,8 +497,10 @@ class LspProtocol {
 			openDocumentPaths.set(document.path, true);
 			project.includeDocument(document.path, document.source, service, path -> documents.forPath(path) != null);
 		}
-		var path = activateConfiguration(document.path),
-			changed = !opening || !service.hasUnchangedSource(path, document.source, document.path),
+		var path = activateConfiguration(document.path);
+		if (opening)
+			pruneUnusedConfigurations();
+		var changed = !opening || !service.hasUnchangedSource(path, document.source, document.path),
 			generation = changed ? ++analysisGeneration : analysisGeneration;
 		service.update(path, document.source, document.path);
 		var changedModule = ModulePath.fromFile(path),
@@ -522,7 +524,7 @@ class LspProtocol {
 			document = documents.get(uri),
 			compilerPath = project.compilerPath(document.path),
 			module = ModulePath.fromFile(compilerPath),
-			targets = service.compiler.dependentModules(module);
+			targets = service.dependentModulesAcrossConfigurations(module);
 		clearSemanticTokenSnapshots(uri);
 		clearPullDiagnosticSnapshot(uri);
 		documents.close(uri);
@@ -535,15 +537,18 @@ class LspProtocol {
 			revalidateActiveConfiguration();
 		publishedDiagnostics.set(uri, "");
 		var result = [notification("textDocument/publishDiagnostics", {uri: uri, diagnostics: []})];
-		if (!restored)
+		if (!restored) {
+			pruneUnusedConfigurations();
 			return result;
+		}
 		var generation = ++analysisGeneration;
 		if (targets.length == 0 && service.sourcePhysicalPath(module) != null)
 			targets.push(module);
-		if (deferDiagnostics)
+		if (deferDiagnostics) {
 			for (target in targets)
 				pendingDiagnosticTargets.set(target, true);
-		else {
+			pruneUnusedConfigurations();
+		} else {
 			var analysed = analyzeTargetsByConfiguration(targets);
 			if (generation == analysisGeneration)
 				for (message in diagnosticNotifications(generation, analysed.states, analysed.diagnostics))
@@ -697,7 +702,8 @@ class LspProtocol {
 					var diskPath = project.diskPath(state.source.path),
 						open = documents.forPath(diskPath);
 					diagnosticsByModule.set(name,
-						open == null ? state.diagnostics.copy() : service.moduleDiagnostics(state));
+						open == null ? (state.diagnostics.length == 0 ? EMPTY_DIAGNOSTICS : state.diagnostics.copy())
+							: service.moduleDiagnostics(state));
 				}
 			}
 		}
@@ -790,6 +796,7 @@ class LspProtocol {
 			}
 		} catch (cancel:CancellationError) {
 			restoreConfiguration();
+			pruneUnusedConfigurations();
 			if (!trackBackground)
 				throw cancel;
 			// Cancellation drops this pass without publishing, so re-queue every target;
@@ -799,6 +806,7 @@ class LspProtocol {
 			cancelled = true;
 		}
 		restoreConfiguration();
+		pruneUnusedConfigurations();
 		return {
 			states: states,
 			diagnostics: diagnosticsByModule,
@@ -1387,11 +1395,16 @@ class LspProtocol {
 
 	function definition(request:Dynamic, token:CancellationToken):Dynamic {
 		lastForegroundAnalysisMs = 0;
-		var document = document(request);
+		var document = document(request),
+			path = compilerPath(document),
+			offset = positionOffset(document, position(request));
+		if (!service.isCurrent(path)) {
+			var fastImport = service.importDefinition(path, offset);
+			if (fastImport != null && fastImport.stale != true && !placeholderPath(fastImport.path))
+				return locationJson(fastImport.path, fastImport.span.start, fastImport.span.end, fastImport.span.file);
+		}
 		ensureAnalyzed(document, token);
-		var path = compilerPath(document),
-			offset = positionOffset(document, position(request)),
-			location = service.definition(path, offset);
+		var location = service.definition(path, offset);
 		if (location == null || location.stale == true)
 			location = service.importDefinition(path, offset);
 		if (location == null) {
@@ -1677,6 +1690,20 @@ class LspProtocol {
 			service.configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
 		}
 		return project.compilerPath(path);
+	}
+
+	static final EMPTY_DIAGNOSTICS:Array<Diagnostic> = [];
+
+	function pruneUnusedConfigurations():Void {
+		var keep:Map<String, Bool> = [];
+		for (openPath in openDocumentPaths.keys()) {
+			var cfg = project.configurationFor(openPath, activeConfigurationId);
+			if (cfg != null)
+				keep.set(cfg.scopeId + "\n" + cfg.ffiIdentity, true);
+			else
+				keep.set("default\n", true);
+		}
+		service.pruneInactiveConfigurations(key -> keep.exists(key));
 	}
 
 	function configure(configuration:editor.lsp.ProjectWorkspace.HaxeProjectConfiguration):Void {
