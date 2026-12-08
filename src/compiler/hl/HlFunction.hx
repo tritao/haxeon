@@ -1,44 +1,73 @@
 package compiler.hl;
 
+import compiler.ir.model.IrPosition;
+
 /**
  * HashLink debugger location corresponding exactly to one encoded opcode, counted from its anchor as an IR location is
  * (`SourceLocation`): the writer finds the file, offsets and lines in the module's sources (`HlCode.sources`), so a lowered
- * function stays valid wherever its declarations moved. Immutable and shared by the opcodes of one source position; a class,
- * because a typedef record costs a virtual object with its own field table, about three times the size, for every one of them.
- * `start` and `end` are -1 when the location has no byte range.
+ * function stays valid wherever its declarations moved. It is an interned position (`IrPosition`), so an opcode's location
+ * is one integer; why the compiler generated a row is no part of it, so positions that differ only in that share one. `flags`
+ * is 1 for a generated row. `start` and `end` are -1 when the location has no byte range.
  */
-class HlDebugLocation {
-	public final anchor:Int;
-	public final line:Int;
-	public final column:Int;
-	public final endLine:Int;
-	public final endColumn:Int;
-	public final start:Int;
-	public final end:Int;
-	public final flags:Int;
+abstract HlDebugLocation(Int) {
+	/** The reason every generated location is interned with: the format records only that a row was generated. */
+	static inline final GENERATED = "debug location";
+
+	inline function new(id:Int)
+		this = id;
+
+	inline function position():IrPosition
+		return IrPosition.ofInt(this);
+
+	/** The location of `position`, which must be located. */
+	public static function of(position:IrPosition):HlDebugLocation
+		return new HlDebugLocation((position.isGenerated() ? position.asGenerated(GENERATED) : position).toInt());
+
+	public var anchor(get, never):Int;
+	public var line(get, never):Int;
+	public var column(get, never):Int;
+	public var endLine(get, never):Int;
+	public var endColumn(get, never):Int;
+	public var start(get, never):Int;
+	public var end(get, never):Int;
+	public var flags(get, never):Int;
 
 	/** Whether the location is text the compiler wrote, which no snapshot holds: its source hash is 0. */
-	public final generatedText:Bool;
+	public var generatedText(get, never):Bool;
 
-	public function new(anchor:Int, line:Int, column:Int, endLine:Int, endColumn:Int, start:Int, end:Int, flags:Int,
-			generatedText:Bool) {
-		this.anchor = anchor;
-		this.line = line;
-		this.column = column;
-		this.endLine = endLine;
-		this.endColumn = endColumn;
-		this.start = start;
-		this.end = end;
-		this.flags = flags;
-		this.generatedText = generatedText;
-	}
+	inline function get_anchor():Int
+		return position().anchor();
+
+	inline function get_line():Int
+		return position().line();
+
+	inline function get_column():Int
+		return position().column();
+
+	inline function get_endLine():Int
+		return position().endLine();
+
+	inline function get_endColumn():Int
+		return position().endColumn();
+
+	inline function get_start():Int
+		return position().start();
+
+	inline function get_end():Int
+		return position().end();
+
+	inline function get_flags():Int
+		return position().isGenerated() ? 1 : 0;
+
+	inline function get_generatedText():Bool
+		return position().generatedText();
 
 	/** A location in a file with no declarations, by its lines as they are: what a module made without sources holds. */
 	public static function inFile(path:String, line:Int, column:Int, endLine:Int, endColumn:Int, start:Int, end:Int,
 			flags:Int):HlDebugLocation
-		return new HlDebugLocation(compiler.core.SourceAnchor.file(path), line - 1, column, endLine - 1, endColumn,
-			start,
-			end, flags, true);
+		return new HlDebugLocation(IrPosition.make(true, compiler.core.SourceAnchor.file(path), start, end, line - 1,
+			column,
+			endLine - 1, endColumn, true, flags == 1 ? GENERATED : null).toInt());
 }
 
 /** HashLink debugger binding at an encoded opcode, or -1 for an argument. */

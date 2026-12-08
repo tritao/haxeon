@@ -61,6 +61,15 @@ class HlLowerScratch {
 	public final assignmentBindings:Array<Int> = [];
 	public final scopeEnds:Array<Int> = [];
 
+	/**
+	 * The function's located byte ranges, one per run of opcodes sharing a debug location, for finding where a binding's scope
+	 * ends: the run's last opcode, its anchor and its start.
+	 */
+	public final locatedRunEnds:Array<Int> = [];
+
+	public final locatedRunAnchors:Array<Int> = [];
+	public final locatedRunStarts:Array<Int> = [];
+
 	/** A switch's stubs: the label of each and the block it jumps to. */
 	public final stubLabels:Array<Int> = [];
 

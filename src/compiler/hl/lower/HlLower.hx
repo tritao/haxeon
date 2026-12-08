@@ -1573,13 +1573,16 @@ class HlLower {
 
 		var scopedAssignments:Array<HlDebugAssignment> = [],
 			scopeEnds = compiler.ir.model.IrPassScratch.filledInts(scratch.scopeEnds, body.bindingCount(), -2);
+		if (debugAssignments.length > 0)
+			collectLocatedRuns(debugLocations);
 		for (index in 0...debugAssignments.length) {
 			var assignment = debugAssignments[index];
 			scopedAssignments.push({
 				name: assignment.name,
 				position: assignment.position,
-				scopeEnd: assignment.position < 0 ? -1 : scopeEndPosition(assignmentBindings[index], debugLocations,
-					assignment.position, instructions.length, scopeEnds)
+				scopeEnd: assignment.position < 0 ? -1 : scopeEndPosition(assignmentBindings[index],
+					assignment.position,
+					instructions.length, scopeEnds)
 			});
 		}
 		var name = body.name, argumentCount = body.argumentCount(), result = IrTypeIds.type(body.result);
@@ -2487,31 +2490,43 @@ class HlLower {
 
 	static final generatedDebugLocation:HlDebugLocation = HlDebugLocation.inFile("<generated>", 1, 1, 1, 1, -1, -1, 1);
 
-	// The last location made, and the position it was made from: consecutive instructions mostly share their source.
+	// The position the last location was made from, and that location: consecutive instructions mostly share their source.
 	var lastPosition = -1;
-	var lastLocation:Null<HlDebugLocation> = null;
+	var lastLocation = generatedDebugLocation;
+
+	function debugLocation(position:IrPosition):HlDebugLocation {
+		if (position.toInt() == lastPosition)
+			return lastLocation;
+		var location = position.located() ? HlDebugLocation.of(position) : generatedDebugLocation;
+		lastPosition = position.toInt();
+		lastLocation = location;
+		return location;
+	}
 
 	/**
-	 * Locations are immutable, so opcodes from one position share a single one, as do consecutive positions that differ only in
-	 * why the compiler generated them.
+	 * Fills the scratch's located runs from `locations`: each run of opcodes sharing a location with a byte range, last first,
+	 * so a binding's scope end is found by reading integers and each location is read once.
 	 */
-	function debugLocation(position:IrPosition):HlDebugLocation {
-		var last = lastLocation;
-		if (last != null && position.toInt() == lastPosition)
-			return last;
-		if (!position.located())
-			return generatedDebugLocation;
-		var flags = position.isGenerated() ? 1 : 0;
-		lastPosition = position.toInt();
-		if (last != null && last.anchor == position.anchor() && last.line == position.line()
-			&& last.column == position.column() && last.endLine == position.endLine()
-			&& last.endColumn == position.endColumn() && last.start == position.start() && last.end == position.end()
-			&& last.flags == flags && last.generatedText == position.generatedText())
-			return last;
-		var result = new HlDebugLocation(position.anchor(), position.line(), position.column(), position.endLine(),
-			position.endColumn(), position.start(), position.end(), flags, position.generatedText());
-		lastLocation = result;
-		return result;
+	function collectLocatedRuns(locations:Array<HlDebugLocation>):Void {
+		var ends = scratch.locatedRunEnds,
+			anchors = scratch.locatedRunAnchors,
+			starts = scratch.locatedRunStarts,
+			index = locations.length - 1;
+		ends.resize(0);
+		anchors.resize(0);
+		starts.resize(0);
+		while (index >= 0) {
+			var location = locations[index], end = index;
+			while (index > 0 && locations[index - 1] == location)
+				index--;
+			index--;
+			var start = location.start;
+			if (start >= 0) {
+				ends.push(end);
+				anchors.push(location.anchor);
+				starts.push(start);
+			}
+		}
 	}
 
 	/**
@@ -2520,8 +2535,7 @@ class HlLower {
 		it falls at or after `position`, so it is found once per scope, not once per
 		assignment.
 	**/
-	function scopeEndPosition(binding:Int, locations:Array<HlDebugLocation>, position:Int, instructionCount:Int,
-			lastByScope:Array<Int>):Int {
+	function scopeEndPosition(binding:Int, position:Int, instructionCount:Int, lastByScope:Array<Int>):Int {
 		var body = requireBody();
 		// Per binding, as a function's assignments of a variable share it: -2 until it is found.
 		var lastInScope = lastByScope[binding];
@@ -2531,15 +2545,14 @@ class HlLower {
 			var start = body.bindingScopeStart(binding),
 				end = body.bindingScopeEnd(binding),
 				anchor = body.bindingAnchor(binding),
-				index = locations.length - 1;
-			while (index >= 0) {
-				var location = locations[index];
-				if (location.start >= 0 && location.anchor == anchor && location.start >= start
-					&& location.start < end) {
-					lastInScope = index;
+				anchors = scratch.locatedRunAnchors,
+				starts = scratch.locatedRunStarts;
+			for (run in 0...starts.length) {
+				var at = starts[run];
+				if (anchors[run] == anchor && at >= start && at < end) {
+					lastInScope = scratch.locatedRunEnds[run];
 					break;
 				}
-				index--;
 			}
 			lastByScope[binding] = lastInScope;
 		}
