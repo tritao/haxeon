@@ -4269,49 +4269,58 @@ class Parser {
 	 */
 	function integerLiteral(token:TokenId, negative:Bool, span:SourceSpan):AstExpression {
 		var hexadecimal = isHexIntegerToken(token),
-			limit = hexadecimal && !negative ? Int64.parseString("4294967295")
-				: Int64.parseString(negative ? "2147483648" : "2147483647"),
+			limit = hexadecimal && !negative ? UINT32_MAX : negative ? INT32_MAGNITUDE_MIN : INT32_MAX,
 			magnitude = parseIntegerMagnitude(token),
-			signed = negative ? Int64.sub(Int64.ofInt(0), magnitude) : magnitude;
-		if (Int64.compare(magnitude, Int64.ofInt(0)) < 0) {
+			signed = negative ? Int64.neg(magnitude) : magnitude;
+		if (Int64.compare(magnitude, ZERO) < 0) {
 			if (negative)
 				fail(token, 'Integer literal "-${textOf(token)}" is outside the supported range');
 			return Int64Literal(magnitude, span);
 		}
 		if (Int64.compare(magnitude, limit) > 0)
 			return Int64Literal(signed, span);
-		if (hexadecimal && !negative && Int64.compare(signed, Int64.parseString("2147483647")) > 0)
-			signed = Int64.sub(signed, Int64.parseString("4294967296"));
+		if (hexadecimal && !negative && Int64.compare(signed, INT32_MAX) > 0)
+			signed = Int64.sub(signed, UINT32_RANGE);
 		return IntegerLiteral(Int64.toInt(signed), span);
 	}
+
+	static final ZERO = Int64.ofInt(0);
+	static final INT32_MAX = Int64.ofInt(0x7FFFFFFF);
+	static final INT32_MAGNITUDE_MIN = Int64.make(0, 0x80000000);
+	static final UINT32_MAX = Int64.make(0, 0xFFFFFFFF);
+	static final UINT32_RANGE = Int64.make(1, 0);
+
+	/** The greatest value a decimal literal's digits may reach before one more, which keeps the next within 64 bits. */
+	static final DECIMAL_STEP_LIMIT = Int64.make(0x0CCCCCCC, 0xCCCCCCCC);
 
 	function isHexIntegerToken(token:TokenId):Bool
 		return StringTools.startsWith(textOf(token), "0x") || StringTools.startsWith(textOf(token), "0X");
 
+	/**
+	 * The value of the digits of `token`, decimal or hexadecimal, read in place. A hexadecimal literal of up to 64 bits is
+	 * those bits, so its magnitude may be negative; a decimal one beyond the signed 64-bit range is outside it.
+	 */
 	function parseIntegerMagnitude(token:TokenId):Int64 {
-		if (isHexIntegerToken(token)) {
-			var value = Int64.ofInt(0);
-			var normalized = normalizeNumericLiteral(textOf(token));
-			for (index in 2...normalized.length) {
-				if (Int64.compare(Int64.ushr(value, 60), Int64.ofInt(0)) != 0)
+		var hexadecimal = isHexIntegerToken(token), normalized = normalizeNumericLiteral(textOf(token)), value = ZERO;
+		for (index in (hexadecimal ? 2 : 0)...normalized.length) {
+			var code = normalized.charCodeAt(index),
+				digit = code >= "0".code
+					&& code <= "9".code ? code - "0".code : code >= "A".code
+					&& code <= "F".code ? code - "A".code + 10 : code - "a".code + 10;
+			if (hexadecimal) {
+				if (Int64.compare(Int64.ushr(value, 60), ZERO) != 0)
 					fail(token, 'Integer literal "${textOf(token)}" is outside the supported range');
-				var code = normalized.charCodeAt(index),
-					digit = code >= "0".code
-						&& code <= "9".code ? code - "0".code : code >= "A".code
-						&& code <= "F".code ? code - "A".code + 10 : code - "a".code + 10;
 				value = Int64.or(Int64.shl(value, 4), Int64.ofInt(digit));
+			} else {
+				if (Int64.compare(value, DECIMAL_STEP_LIMIT) > 0)
+					fail(token, 'Integer literal "${textOf(token)}" is outside the supported range');
+				value = Int64.add(Int64.mul(value, Int64.ofInt(10)), Int64.ofInt(digit));
+				// Past the limit's last step only 9223372036854775808 and 9223372036854775809 wrap, to below zero.
+				if (Int64.compare(value, ZERO) < 0)
+					fail(token, 'Integer literal "${textOf(token)}" is outside the supported range');
 			}
-			return value;
 		}
-		try {
-			var value = Int64.parseString(normalizeNumericLiteral(textOf(token)));
-			if (Int64.compare(value, Int64.ofInt(0)) < 0)
-				fail(token, 'Integer literal "${textOf(token)}" is outside the supported range');
-			return value;
-		} catch (_:Dynamic) {
-			throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR,
-				'Integer literal "${textOf(token)}" is outside the supported range', spanOf(token)));
-		}
+		return value;
 	}
 
 	static inline function normalizeNumericLiteral(value:String):String
