@@ -71,10 +71,45 @@ class WideDigest {
 	public function string(value:String):Void
 		substring(value, 0, value.length);
 
-	/** The characters of `value` from `start` to `end`, with their count first. */
+	/**
+	 * The characters of `value` from `start` to `end`, with their count first. Two characters make a word; whole blocks of four
+	 * words are mixed in place, which is the digest `int` gives each word in turn.
+	 */
 	public function substring(value:String, start:Int, end:Int):Void {
 		int(end - start);
 		var index = start;
+		while (pending != 0 && index + 1 < end) {
+			int(StringTools.fastCodeAt(value, index) | (StringTools.fastCodeAt(value, index + 1) << 16));
+			index += 2;
+		}
+		if (index + 7 < end) {
+			var h1 = first, h2 = second, h3 = third, h4 = fourth, blocks = 0;
+			while (index + 7 < end) {
+				var w1 = StringTools.fastCodeAt(value, index) | (StringTools.fastCodeAt(value, index + 1) << 16),
+					w2 = StringTools.fastCodeAt(value, index + 2) | (StringTools.fastCodeAt(value, index + 3) << 16),
+					w3 = StringTools.fastCodeAt(value, index + 4) | (StringTools.fastCodeAt(value, index + 5) << 16),
+					w4 = StringTools.fastCodeAt(value, index + 6) | (StringTools.fastCodeAt(value, index + 7) << 16);
+				h1 ^= rotate(w1 * C1, 15) * C2;
+				h1 = rotate(h1, 19) + h2;
+				h1 = h1 * 5 + 0x561CCD1B;
+				h2 ^= rotate(w2 * C2, 16) * C3;
+				h2 = rotate(h2, 17) + h3;
+				h2 = h2 * 5 + 0x0BCAA747;
+				h3 ^= rotate(w3 * C3, 17) * C4;
+				h3 = rotate(h3, 15) + h4;
+				h3 = h3 * 5 + (cast 0x96CD1C35:Int);
+				h4 ^= rotate(w4 * C4, 18) * C1;
+				h4 = rotate(h4, 13) + h1;
+				h4 = h4 * 5 + 0x32AC3B17;
+				index += 8;
+				blocks++;
+			}
+			first = h1;
+			second = h2;
+			third = h3;
+			fourth = h4;
+			words += blocks << 2;
+		}
 		while (index + 1 < end) {
 			int(StringTools.fastCodeAt(value, index) | (StringTools.fastCodeAt(value, index + 1) << 16));
 			index += 2;
@@ -151,7 +186,7 @@ class WideDigest {
 		finished = true;
 	}
 
-	function block():Void {
+	inline function block():Void {
 		var h1 = first, h2 = second, h3 = third, h4 = fourth;
 		h1 ^= rotate(k1 * C1, 15) * C2;
 		h1 = rotate(h1, 19) + h2;

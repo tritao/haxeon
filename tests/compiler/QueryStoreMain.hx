@@ -5,6 +5,7 @@ import compiler.query.QueryDatabase;
 import compiler.query.QueryKind;
 import compiler.query.QueryStore.QueryKeyIdentity;
 import compiler.query.QueryStore.QueryValueCodec;
+import compiler.query.WideDigest;
 import compiler.tools.QueryStoreFiles;
 
 /** A boxed value: identity tells a value kept by early cutoff from an equal one computed again. */
@@ -105,7 +106,39 @@ class QueryStoreMain {
 		if (!value)
 			throw message;
 
+	/**
+	 * `WideDigest.substring` mixes whole blocks of characters in place: it must give the digest of its count and then its
+	 * characters two to a word, fed one word at a time, wherever the part starts and whatever was fed before it.
+	 */
+	static function checkSubstringDigest():Void {
+		var text = [for (index in 0...61) String.fromCharCode(32 + index * 37 % 90)].join("") + "\u00e9\u4e2d";
+		for (lead in 0...5)
+			for (start in 0...9)
+				for (end in start...text.length + 1) {
+					var fast = new WideDigest(), plain = new WideDigest();
+					for (word in 0...lead) {
+						fast.int(word * 7);
+						plain.int(word * 7);
+					}
+					fast.substring(text, start, end);
+					plain.int(end - start);
+					var index = start;
+					while (index + 1 < end) {
+						plain.int(StringTools.fastCodeAt(text,
+							index) | (StringTools.fastCodeAt(text, index + 1) << 16));
+						index += 2;
+					}
+					if (index < end)
+						plain.int(StringTools.fastCodeAt(text, index));
+					fast.finish();
+					plain.finish();
+					expect(fast.first == plain.first && fast.second == plain.second && fast.third == plain.third
+						&& fast.fourth == plain.fourth, 'the digest of characters $start to $end after $lead words');
+				}
+	}
+
 	static function main():Void {
+		checkSubstringDigest();
 		var first = new Process(0, 0, false);
 		first.build([2, 3, 4]);
 		expect(first.totalAt(0) == 5 && first.totalAt(1) == 7, "first totals");
