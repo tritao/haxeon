@@ -409,6 +409,210 @@ after the build's response, while the server is idle, not on the build's own pat
 decoding values nothing else reads); when the store is written in a one-shot build, which has no idle time; the store's size
 per configuration.
 
+### Step 4 plan (proposed, for review): the frontend, the load, and the store on by default
+
+Step 3 is done: a restart makes nothing in the IR stages, inliner, lowering or verifier, and the output is byte-identical.
+`test-store-restart.sh` and `test-edit-replay.py --restart` guard this. What a self-compile restart (14.9 s; 17.4 s cold)
+still spends:
+
+- loading: 2.9 s, decoding every stored body;
+- the frontend: 2.4 s (graph 1.44, semantic 0.96);
+- typing and IR generation: 6.8 s (class bodies 3.7, IR generation 2.28);
+- the whole-program steps: about 2.7 s (assembly 1.7, ABI 0.24, backend 0.45, patch 0.53).
+
+Decision 8's gate is met for `--check-reuse` and the replay. It is not met for the frontend, which is not stored, or for the
+warm-versus-fresh mains, which are not run across restarts. Three parts follow. They were designed twice independently
+(once in this session, once by a second model reading the code) and the two designs agree.
+
+#### Part A: the frontend persists results, never trees
+
+**A loaded unit is a released unit.** A kept session already releases the typed bodies of package code
+(`FrontendCompilation.releaseTypedBodies`). It keeps the unit's read record, its IR, and what typing gave the rest of the
+build. That state works live, under `--check-reuse`. A restart loads exactly that state for every unit. Never stored: the
+AST, the typed AST, `SemanticProgram`, `TypedProgram`, the editor's copies (`lastGood*`, `recovered*`), and process
+counters. Syntax is parsed again from source. A typed tree would need a codec over every typed expression and the type
+graph, for a form nothing reads once the IR exists; decoding a tree costs about what parsing does.
+
+**What a restart gets.** The no-op is answered by a stored root result (`build-result`: the artifact's digest, its
+diagnostics, and reads on every input). A body edit takes the existing declaration-edit path
+(`SemanticProgram.analyze`, no `cachedMetadata`) with a body edit's selection. It types only the units whose records do not
+hold, and generates IR only for those. A kept unit's IR is the stored `ir-generation` value, verified through its unit's
+read, not generated again and compared. This settles step 3's open question (decode or digest): an unchanged unit takes
+neither.
+
+**Facts carry digests.** `DeclarationPrints.update` moves a fact by comparing the previous canonical form with the new one.
+After a restart there is no previous form. Each fact therefore gets a digest of the canonical form it stands for. The
+digest is made by the same walk that compares, as a second sink (`CanonicalWalk`), so "equal by comparison" and "equal by
+digest" cannot drift apart. A `Body` digest includes the module's scope key. The digests are made when the store is
+written, not on the build path, as `IrFactPrints` are. A module whose source digest, scope key and extension key are all
+unchanged keeps its facts without being digested. The fingerprint maps of `ModuleState` say the same thing by other means.
+Their readers are `ModuleChangeAnalyzer` (58 sites) and `SessionState`. They are re-based onto the facts and deleted in the
+same slice, so there is one mechanism.
+
+**`ModuleUnits`**: one record per module (kind `module-units`, an `ofState` Value). It replaces `typedFunctions`,
+`typedSourceRevisions`, `typedBodies`, `typedReaches`, `inferredSignatures`, `declarationTypeDigests`, `keyPathUses`,
+`structures`, `madeObjects`, `typingWarnings`, `irFunctions`, `irSourceRevisions` and `pendingIrFunctions`. Each unit
+holds:
+
+- a header: name, origin, flags, signature;
+- `Null<TypedFunction>` in memory only (null is the released form, now a type rather than an emptied statement list);
+- its reaches, products and warnings;
+- its IR, through the function table.
+
+`TypedReaches.of` holds a `TypedFunction` object; it becomes the unit itself. Warnings are output: a kept unit's warnings
+are stored, and the oracles compare diagnostics as well as bytes.
+
+**Process numbers.** Audit of the frontend state:
+
+- Safe as they are:
+  - `resolutionReads` (FNV hashes of names);
+  - lambda, generated and structure names (functions of content);
+  - database revisions (the store is the database).
+- Written through tables:
+  - fact ids, module ids, `DeclarationId` (inside every `CompilerType`), and IR symbols, types and positions.
+  - Types are written by structure: a declaration by name, an anonymous type through a per-segment table, a bound
+    monomorph as what it is bound to. The writer raises on an unbound one.
+  - Spans are written as anchor plus relative range, never as `SourceFile` plus offsets.
+- Not written; reset at load by a stated rule: the change counter, `unitsCheckedAt`, `aliasUniverseRevision`, and the
+  `ModuleState` revision counters. The per-unit revision maps are deleted, since a unit's record states what they
+  approximate.
+- Never hold across a restart: identity keeps (`ObjectInputs`, `ProgramTypeUses`, `KeptObject`). They miss once and are
+  compared by content.
+- Prevention by construction:
+  - Ids that reach a persisted codec become abstract types that do not unify with `Int`.
+  - A persisted value's writer has no untyped `int`: it has `count`, `flag`, `scalar`, `text`, and one method per identity.
+  - Each stored record declares one shape, from which write, read, compare and digest come.
+  - The IR's existing columns keep their codec and convert as they are touched, not in one sweep.
+
+**Declarations later (F4–F6).** Parsing, canonical forms and declaration typing still run once per restart until:
+
+- module outlines exist (F4: graph and names without a parse);
+- declarations are typed on demand per module, and bodies are parsed lazily (F5);
+- whole-program declaration loops become per-declaration results (F6).
+
+These are engine slices 3c, 3d and M4c. They lower the live edit floors too, so they are scheduled as latency work that
+persistence inherits, not as persistence work.
+
+**Expected.** Self-compile restart about 7 s, against 14.9 (estimate: start-up 1, load 0.4 after L1, declarations 2.4,
+declaration typing and publication about 1, assembly and backend 2.2). On a restarted no-op the counters are 0 bodies typed
+and 0 functions generated.
+
+#### Part B: seeding and a mapped store
+
+The load is spent converting bodies, not reading files: the identity tables alone (60k strings, 4.3k types, 24k symbols)
+read in 0.06 s. The slices remove the cost in order:
+
+- **L1, a directory and lazy values.** The segment gets a section directory on 8-byte boundaries. A load reads the
+  directory, the identities and the memo metadata. A value is decoded at its first `value`, a function at the first
+  `loadedAt`, a body at the first read of it. Validation reads revisions only. A report counts the bodies decoded per build,
+  which names the floors that walk every body.
+- **L2, seeding.** One `QueryIdentityTable` interface with `saveSuffix`, `seed` and `remap`. There are two populations:
+  - Per-database tables (fact ids, module ids, key ids, the stage facts' texts, function numbers): a database is new when
+    it loads, so these always seed. Frontend reads never need translating.
+  - Process-wide tables (symbols, types, positions, anchors, declaration ids, strings): seeded by the first store a process
+    loads, after a check that the static-initializer prefix matches. Otherwise they are remapped, and the fallback is
+    counted.
+
+  A process seeded from segments 1..k writes segment k+1 as each table's suffix, with ids as they are. Only a seeded
+  process appends; a remapped one writes the store whole. **The shifted load stays in the gate permanently.** A loader mode
+  numbers every table differently on purpose, because seeding would otherwise hide a leaked id until ADR 0005.
+- **L3, one block per frozen body.** This is `IR_CORE_COLUMNS` 7(b, c): columns are `Span`s into one owned block, and
+  writing and reading are copies. Text pools and the function declaration get fixed offsets into the segment's string
+  section, made into `String`s on first use. Exit: the budgets of 7 (write ≤ 1.0 s, read ≤ 0.43 s).
+- **L4, the mapping.**
+  - `MappedFile` (HashLink: `mmap`, `MapViewOfFile`) behind a `StoreBytes` with two implementations, chosen where the
+    storage is declared. The stock-built bootstrap compiler reads the file whole and copies, and stays correct.
+  - Loaded bodies are spans with a null owner into the mapping, which is held until the process exits, since bodies outlive
+    memos. An edit thaws them as it thaws any frozen body.
+  - Lowered HashLink code gets the same per-function lazy treatment.
+  - Integrity: a checksum on the header and directory at open, and bounds on every entry. Each value and block carries a
+    checksum verified at first use. A failure raises a typed `StoreUnreadable`.
+
+Order: L1 first, since every later measurement includes the 2.9 s; then F1–F3, then L2, then L3 and L4. The design
+decision that joins A and B: the frontend tables are per-database, so they always seed, and part A's codecs write ids
+through the same tables that L2 seeds.
+
+#### Part C: the store on by default
+
+- **Where.** `<build root>/.haxeon/queries/<identity digest>/`, beside `.haxeon/actions`. Not in the user cache: anchors
+  name files by path, and sharing between checkouts is ADR 0005's units. Each directory holds:
+  - a manifest (format, full identity, generation, segments with lengths and checksums), replaced by rename as each write's
+    commit point;
+  - immutable segment files;
+  - `lock`;
+  - `used`, for eviction.
+- **When written.**
+  - Server: after the response, as built; compaction only when no request waits; at idle exit if unsaved.
+  - One-shot: the compiler answers first, then writes the store. The CLI stops waiting at the response, not at process
+    exit, so a one-shot compiler is a server that serves one request.
+  - Never written from a failed or rolled-back build.
+- **Concurrency.**
+  - One writer, holding an advisory lock (`flock` or `LockFileEx`). The runtime has none yet, so a binding is part of this
+    part.
+  - A process without the lock reads only.
+  - A writer appends only at the manifest generation it loaded.
+- **Failure.**
+  - A version or identity mismatch is ignored and the build runs cold, with no compatibility code.
+  - `StoreUnreadable` at open discards the store and builds cold. Mid-build, it abandons the build and builds once more
+    cold.
+  - An `InternalError` over loaded data is a bug, reported as one; the fallback must not hide it.
+  - A discard counter is in the build's report.
+- **Eviction.** Other compiler builds first, then least recently used, past a cap or an age. `haxeon clean` removes all.
+- **Option.** A typed mode on `CompilerRequest`: `Off`, `Read`, `ReadWrite` with a directory. The CLI chooses the default
+  per command; `--query-store=off` opts out.
+- **Stages.** D1 is server plain builds (after F3, L1, L2). D2 is one-shot builds (after the write is off the wait path).
+  D3 is live sessions (`haxeon dev`), with the hot-reload suites run as build, publish, exit, resume, edit, patch.
+
+**The gate, at each stage** (compiler-guards):
+
+1. `test-store-restart.sh` on the self-compile and the UI app, development and release, seeded and shifted. It requires:
+   - 0 queries on the no-op;
+   - with the root memo disabled, 0 bodies typed, 0 functions generated, made or lowered;
+   - identical bytes and diagnostics;
+   - `--check-reuse` clean.
+2. The varied-edit run of decision 8. The warm-edit catalogue and the edit-mutation harness, several hundred edits, are
+   each built fresh, live and restarted from the previous edit's store, then compared in bytes and diagnostics. Restarts
+   come at every edit and at random gaps, seeded and shifted, with `--check-reuse`. The compiler tests' warm-versus-fresh
+   mains join with a restart between their builds.
+3. Counters: a restarted build's bodies typed, functions generated, and functions made and lowered are at most the live
+   session's for the same edit.
+4. perf-guard, all parts: the cold build with the store on within noise of off on the wait path (the write measured
+   separately, ≤ 5%); new metrics `restart_noop` and `restart_body_edit`; `aot_*_server_live_bytes` not raised without a
+   reason.
+5. Failure injection (truncate, flip, delete, kill the writer at each step) builds cold to identical bytes with exactly
+   one discard. Two processes (a reader during an append and a compaction; two writers) on Linux, macOS and Windows.
+6. A soak with the default on for this repository's own builds, with zero discards and zero oracle failures, before the
+   user-facing default flips.
+
+#### Slices
+
+| # | Slice | Exit |
+|---|---|---|
+| F0 | Measure: release every body (and helper) in a scratch copy and run the warm-edit catalogue, replay and programs under `--check-reuse`; split declaration and body typing; digest cost; `ModuleUnits` size | each failure is a reader F3 must give a product to |
+| L1 | Directory and lazy values | load under 0.4 s (estimate), restart oracle unchanged |
+| F1 | Id types at the codec boundary, typed value writer, one declared shape per record | an id passed as a scalar does not compile |
+| F2 | Fact digests, persisted build inputs, fingerprint maps re-based and deleted | restarted no-op moves 0 facts; a restarted edit moves the same facts as the live edit |
+| F3 | `ModuleUnits`, unit records persisted, IR generation verified by reads, `build-result` | restarted no-op types 0 bodies and generates 0 functions; edit counts equal live |
+| L2 | Seeding, shifted load in the gate | 0 ids translated when seeded; the shifted run passes the same oracle |
+| D1 | Default on: server plain builds | the gate |
+| L3, L4 | Packed bodies, then the mapping | budgets of 7; live bytes at or below baseline |
+| D2 | Default on: one-shot builds | the gate, with the write off the wait path |
+| D3 | Live sessions | the gate, with resumed live history |
+| F4–F6 | Outlines, declarations on demand, per-declaration results (latency work) | a restarted edit's cost approaches the live edit's |
+
+#### Recommendations on the open decisions
+
+1. Decision 8 at D1: units must equal live (bodies typed, functions generated). Declarations recomputed once per restart
+   are allowed until F5, and their counters are reported. Holding the default until F4–F6 land would put months before
+   any gain.
+2. One-shot builds in CI: `Off` unless a cache step restored a store (then `Read`). The CLI returns at the response.
+3. `haxeon check` gets a store (it is a build). The language server waits for D3.
+4. Eviction: 2 GB per build root, 14 days.
+5. Positions after seeding: build the interning hash at the first new position and measure, before adding a stored hash
+   section.
+6. Per-value checksums verified in every build. A wrong build costs more than a few percent of the lazy reads.
+7. The stock-built compiler copies instead of mapping, permanently: it is the bootstrap, not what ships.
+
 ## Consequences
 
 - An idle server exit, a crash and a one-shot build all start from the last build's results instead of from sources.
