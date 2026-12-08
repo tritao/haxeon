@@ -106,10 +106,10 @@ class IrBody {
 	/**
 	 * Copies the builder's columns at their exact size, or takes them as they are when `borrow` (`IrBodyBuilder.draft`); or, given
 	 * a frozen body `shared`, takes its columns as they are but for a copy of the auxiliary column: frozen bodies are never
-	 * edited, so they can share what they have in common.
+	 * edited, so they can share what they have in common; or takes the columns a store held (`ofColumns`).
 	 */
 	function new(builder:Null<IrBodyBuilder>, name:String, kind:IrFunctionKind, result:Int, inlineHint:Bool,
-			retention:IrRetention, ?shared:IrBody, borrow = false) {
+			retention:IrRetention, ?shared:IrBody, borrow = false, ?stored:IrBodyColumns) {
 		this.name = name;
 		this.kind = kind;
 		this.result = result;
@@ -144,6 +144,59 @@ class IrBody {
 			bindingStarts = shared.bindingStarts;
 			bindingEnds = shared.bindingEnds;
 			bindingValues = shared.bindingValues;
+		} else if (stored != null) {
+			opcodes = stored.opcodes;
+			outputs = stored.outputs;
+			auxes = stored.auxes;
+			positions = stored.positions;
+			operandEnds = stored.operandEnds;
+			operandPool = stored.operands;
+			ints = stored.ints;
+			floats = stored.floats;
+			strings = stored.strings;
+			blockIds = stored.blockIds;
+			valueTypes = stored.valueTypes;
+			valueNames = stored.valueNames;
+			argumentIds = stored.argumentIds;
+			bindingIdentities = stored.bindingIdentities;
+			bindingNames = stored.bindingNames;
+			bindingAnchors = stored.bindingAnchors;
+			bindingStarts = stored.bindingStarts;
+			bindingEnds = stored.bindingEnds;
+			bindingValues = stored.bindingValues;
+			var rows = opcodes.length, blocks = blockIds.length;
+			operandStarts = new IrColumn();
+			previousRows = new IrColumn();
+			nextRows = new IrColumn();
+			blockFirstRows = new IrColumn();
+			blockLastRows = new IrColumn();
+			valueRows = new IrColumn();
+			operandStarts.resize(rows);
+			previousRows.resize(rows);
+			nextRows.resize(rows);
+			blockFirstRows.resize(blocks);
+			blockLastRows.resize(blocks);
+			valueRows.resize(valueTypes.length);
+			for (value in 0...valueTypes.length)
+				valueRows[value] = -1;
+			var row = 0, set = 0;
+			for (block in 0...blocks) {
+				var first = row, end = row + stored.blockRows[block];
+				blockFirstRows[block] = first < end ? first : -1;
+				blockLastRows[block] = first < end ? end - 1 : -1;
+				while (row < end) {
+					previousRows[row] = row > first ? row - 1 : -1;
+					nextRows[row] = row + 1 < end ? row + 1 : -1;
+					operandStarts[row] = row == 0 ? 0 : operandEnds[row - 1];
+					var output = outputs[row];
+					if (output >= 0 && valueRows[output] < 0)
+						valueRows[output] = row;
+					var opcode:IrOpcode = opcodes[row];
+					set |= opcode.setBit();
+					row++;
+				}
+			}
+			opcodeSet = set;
 		} else {
 			if (builder == null)
 				throw new InternalError('IR body $name has neither a builder nor a body to share');
@@ -183,6 +236,19 @@ class IrBody {
 
 	static inline function byteColumn(from:IrByteColumn, borrow:Bool):IrByteColumn
 		return borrow ? from : from.copy();
+
+	/**
+	 * A frozen body over the columns a store held (`IrBodyCodec`), taken as they are. Its rows are in block order, each linked to
+	 * the next in its block, and each row's operands start where the row before's end: the links, operand starts, block bounds,
+	 * value rows and opcode set are made from them.
+	 */
+	public static function ofColumns(name:String, kind:IrFunctionKind, result:Int, inlineHint:Bool,
+			retention:IrRetention,
+			stored:IrBodyColumns):IrBody {
+		var body = new IrBody(null, name, kind, result, inlineHint, retention, null, false, stored);
+		body.frozen = true;
+		return body;
+	}
 
 	static inline function column(from:IrColumn, borrow:Bool):IrColumn
 		return borrow ? from : from.copy();
@@ -1269,4 +1335,34 @@ class IrBodyTrial {
 		for (index in 0...from.length)
 			into[index] = from[index];
 	}
+}
+
+/**
+ * The columns of a body as a store holds them (`IrBodyCodec`), for `IrBody.ofColumns`: rows in block order, `blockRows` rows to
+ * each block, each row's operands by where they end, values, arguments and bindings by id. The reader sets every field.
+ */
+@:nullSafety(Off)
+class IrBodyColumns {
+	public var opcodes:IrByteColumn;
+	public var outputs:IrColumn;
+	public var auxes:IrColumn;
+	public var positions:IrColumn;
+	public var operandEnds:IrColumn;
+	public var operands:IrColumn;
+	public var ints:IrColumn;
+	public var floats:Array<Float>;
+	public var strings:Array<String>;
+	public var blockIds:IrColumn;
+	public var blockRows:IrColumn;
+	public var valueTypes:IrColumn;
+	public var valueNames:Array<String>;
+	public var argumentIds:IrColumn;
+	public var bindingIdentities:Array<String>;
+	public var bindingNames:Array<String>;
+	public var bindingAnchors:IrColumn;
+	public var bindingStarts:IrColumn;
+	public var bindingEnds:IrColumn;
+	public var bindingValues:IrColumn;
+
+	public function new() {}
 }

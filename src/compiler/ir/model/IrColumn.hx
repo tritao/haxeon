@@ -77,6 +77,26 @@ abstract IrColumn(IrColumnStorage) {
 		return new IrColumnIterator(cast this);
 
 	/** A column holding `values`. */
+	/**
+	 * A column of the `count` little-endian 32-bit integers of `bytes` from byte `at`, which must hold them: a stored column
+	 * read as it lies, in one copy.
+	 */
+	public static function ofBytes(bytes:haxe.io.Bytes, at:Int, count:Int):IrColumn {
+		if (at < 0 || count < 0 || at + count * 4 > bytes.length)
+			throw new InternalError('An IR column of $count entries from $at is outside its ${bytes.length} bytes');
+		#if haxeon
+		var storage = new IrColumnStorage();
+		storage.take(bytes, at, count);
+		return cast storage;
+		#else
+		var column = new IrColumn();
+		column.resize(count);
+		for (index in 0...count)
+			column[index] = bytes.getInt32(at + index * 4);
+		return column;
+		#end
+	}
+
 	public static function of(values:Array<Int>):IrColumn {
 		var column = new IrColumn();
 		column.resize(values.length);
@@ -164,6 +184,14 @@ private class IrColumnStorage extends Span<Int> {
 		if (from.length > 0)
 			CollectedBlocks.copy(base, 0, from.base, 0, from.length * 4);
 		length = from.length;
+	}
+
+	/** Holds the `count` entries of `bytes` from byte `at`, in a block of their size. */
+	public function take(bytes:haxe.io.Bytes, at:Int, count:Int):Void {
+		reserve(count);
+		if (count > 0)
+			CollectedBlocks.copy(base, 0, (bytes.getData():RawPtr<Int>), at, count * 4);
+		length = count;
 	}
 
 	public function copy():IrColumnStorage {

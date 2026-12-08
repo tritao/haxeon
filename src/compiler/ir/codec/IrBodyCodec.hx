@@ -5,7 +5,9 @@ import compiler.ir.model.Ir.IrType;
 import compiler.ir.codec.IrIdentities.IrIdentityReader;
 import compiler.ir.codec.IrIdentities.IrIdentityWriter;
 import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
+import compiler.ir.model.IrBody.IrBodyColumns;
+import compiler.ir.model.IrByteColumn;
+import compiler.ir.model.IrColumn;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrFunction.IrFunctionKind;
 import compiler.ir.model.IrFunction.IrRetention;
@@ -32,7 +34,7 @@ import haxe.io.Bytes;
 @:nullSafety(Strict)
 class IrBodyCodec {
 	public static inline final MAGIC = 0x43425249; // "IRBC", little-endian
-	public static inline final VERSION = 5;
+	public static inline final VERSION = 6;
 	public static inline final HEADER_WORDS = 4;
 
 	// What a file holds: a body with its tables, a fingerprint, a body naming a shared table, or a shared table alone.
@@ -272,7 +274,7 @@ class IrBodyCodec {
 			var row = body.firstRow(block), first = written;
 			while (row >= 0) {
 				var at = written * 4;
-				bytes.setInt32(opcodes + at, body.opcode(row));
+				bytes.set(opcodes + written, body.opcode(row));
 				bytes.setInt32(outputs + at, body.output(row));
 				for (operand in 0...body.operandCount(row))
 					bytes.setInt32(operands + 4 * operandCount++, body.operand(row, operand));
@@ -538,7 +540,7 @@ class IrBodyCodec {
 
 	public static inline function elementSize(section:Int):Int
 		return switch section {
-			case STRING_BYTES, TYPE_BYTES: 1;
+			case STRING_BYTES, TYPE_BYTES, OPCODES: 1;
 			case FLOATS: 8;
 			default: 4;
 		};
@@ -561,6 +563,13 @@ private class IrBodyReader {
 
 	/** The ids of the body's blocks. */
 	final blocks:Map<Int, Bool> = [];
+
+	/** While `read` reads: the int pool, how much of it the rows read, and the float and string pools made. */
+	var ints = new IrColumn();
+
+	var intsRead = 0;
+	final floats:Array<Float> = [];
+	final strings:Array<String> = [];
 
 	public function new(bytes:Bytes, shared:Null<IrIdentityReader>) {
 		this.bytes = bytes;
@@ -600,33 +609,36 @@ private class IrBodyReader {
 		var name = text(meta[0]), result = type(meta[1]), inlineHint = flag(meta[2]), retention:IrRetention = meta[3];
 		var kind = new IrKindReader(this, column(IrBodyCodec.KIND)).read();
 
-		var builder = new IrBodyBuilder();
-		builder.reserve(lengths[IrBodyCodec.OPCODES], lengths[IrBodyCodec.OPERANDS], lengths[IrBodyCodec.VALUE_TYPES],
-			lengths[IrBodyCodec.BLOCK_IDS]);
-		var valueTypes = column(IrBodyCodec.VALUE_TYPES),
-			valueNames = column(IrBodyCodec.VALUE_NAMES),
-			valueCount = valueTypes.length;
-		if (valueNames.length != valueCount)
+		// The columns are copied as they lie, then their ids made this process's in place.
+		var stored = new IrBodyColumns();
+		var valueTypes = section(IrBodyCodec.VALUE_TYPES),
+			valueCount = valueTypes.length,
+			names = offsets[IrBodyCodec.VALUE_NAMES],
+			valueNames:Array<String> = [];
+		if (lengths[IrBodyCodec.VALUE_NAMES] != valueCount)
 			throw new InternalError("IR body value columns differ in length");
 		for (id in 0...valueCount) {
-			var typeIndex = valueTypes[id];
-			if (typeIndex >= 0)
-				builder.defineValue(IrValueId.of(id), text(valueNames[id]), type(typeIndex));
-			else if (valueNames[id] != -1)
+			var typeIndex = valueTypes[id], nameIndex = bytes.getInt32(names + id * 4);
+			if (typeIndex >= 0) {
+				valueNames.push(text(nameIndex));
+				valueTypes[id] = type(typeIndex);
+			} else if (nameIndex != -1)
 				throw new InternalError('IR body names value $id, which has no type');
+			else
+				valueNames.push("");
 		}
 		// The ids past the last value named stay taken, so an edit of the loaded body numbers the values it adds as one of the body
 		// written would.
-		builder.valuesUpTo(valueCount);
-		inline function value(id:Int):IrValueId {
+		inline function value(id:Int):Int {
 			if (id < 0 || id >= valueCount || valueTypes[id] < 0)
 				throw new InternalError('IR body names value $id, which it does not declare');
-			return IrValueId.of(id);
+			return id;
 		}
-		for (id in column(IrBodyCodec.ARGUMENTS))
-			builder.addArgument(value(id));
+		var argumentIds = section(IrBodyCodec.ARGUMENTS);
+		for (index in 0...argumentIds.length)
+			value(argumentIds[index]);
 
-		var blockIds = column(IrBodyCodec.BLOCK_IDS), blockRows = column(IrBodyCodec.BLOCK_ROWS), rowCount = 0;
+		var blockIds = section(IrBodyCodec.BLOCK_IDS), blockRows = section(IrBodyCodec.BLOCK_ROWS), rowCount = 0;
 		if (blockRows.length != blockIds.length)
 			throw new InternalError("IR body block columns differ in length");
 		for (index in 0...blockIds.length) {
@@ -638,55 +650,83 @@ private class IrBodyReader {
 				throw new InternalError("Invalid IR body block row count");
 			rowCount += blockRows[index];
 		}
-		var ints = column(IrBodyCodec.INTS),
-			constants = column(IrBodyCodec.STRINGS),
-			operandCount = lengths[IrBodyCodec.OPERANDS];
 		if (lengths[IrBodyCodec.OPCODES] != rowCount || lengths[IrBodyCodec.OUTPUTS] != rowCount
 			|| lengths[IrBodyCodec.OPERAND_ENDS] != rowCount || lengths[IrBodyCodec.AUXES] != rowCount
 			|| lengths[IrBodyCodec.POSITIONS] != rowCount)
 			throw new InternalError("IR body row columns differ in length");
-		// The row sections are read where they lie: rows are many, and a copy of each section would be one more pass and block.
-		var opcodes = offsets[IrBodyCodec.OPCODES],
-			outputs = offsets[IrBodyCodec.OUTPUTS],
-			operandEnds = offsets[IrBodyCodec.OPERAND_ENDS],
-			operands = offsets[IrBodyCodec.OPERANDS],
-			auxes = offsets[IrBodyCodec.AUXES],
-			positions = offsets[IrBodyCodec.POSITIONS];
-		var row = 0, operandStart = 0;
-		for (index in 0...blockIds.length) {
-			builder.beginBlock(blockIds[index]);
-			for (_ in 0...blockRows[index]) {
-				var at = row * 4, code = bytes.getInt32(opcodes + at);
-				if (code < 0 || code >= IrOpcode.COUNT)
-					throw new InternalError('Invalid IR opcode $code');
-				var opcode:IrOpcode = code, operandEnd = bytes.getInt32(operandEnds + at);
-				if (operandEnd < operandStart || operandEnd > operandCount)
-					throw new InternalError("Invalid IR body operand range");
-				for (operand in operandStart...operandEnd)
-					builder.operandId(value(bytes.getInt32(operands + operand * 4)));
-				var output = bytes.getInt32(outputs + at);
-				if (output != -1)
-					value(output);
-				var aux = auxOf(builder, opcode, bytes.getInt32(auxes + at), operandEnd - operandStart, ints,
-					constants);
-				builder.row(opcode, output, aux, identities.position(bytes.getInt32(positions + at)));
-				operandStart = operandEnd;
-				row++;
-			}
+		var opcodes = IrByteColumn.ofBytes(bytes, offsets[IrBodyCodec.OPCODES], lengths[IrBodyCodec.OPCODES]),
+			outputs = section(IrBodyCodec.OUTPUTS),
+			operandEnds = section(IrBodyCodec.OPERAND_ENDS),
+			operands = section(IrBodyCodec.OPERANDS),
+			auxes = section(IrBodyCodec.AUXES),
+			positions = section(IrBodyCodec.POSITIONS);
+		ints = section(IrBodyCodec.INTS);
+		var operandStart = 0, operandCount = operands.length;
+		for (row in 0...rowCount) {
+			var code = opcodes[row];
+			if (code < 0 || code >= IrOpcode.COUNT)
+				throw new InternalError('Invalid IR opcode $code');
+			var opcode:IrOpcode = code, operandEnd = operandEnds[row];
+			if (operandEnd < operandStart || operandEnd > operandCount)
+				throw new InternalError("Invalid IR body operand range");
+			for (operand in operandStart...operandEnd)
+				value(operands[operand]);
+			var output = outputs[row];
+			if (output != -1)
+				value(output);
+			auxes[row] = auxOf(opcode, auxes[row], operandEnd - operandStart);
+			positions[row] = identities.position(positions[row]).toInt();
+			operandStart = operandEnd;
 		}
 		if (operandStart != operandCount)
 			throw new InternalError("IR body has operands no row reads");
-		var bindings = column(IrBodyCodec.BINDINGS);
-		if (bindings.length % IrBodyCodec.BINDING_STRIDE != 0)
+		if (intsRead != ints.length || floats.length != lengths[IrBodyCodec.FLOATS]
+			|| strings.length != lengths[IrBodyCodec.STRINGS])
+			throw new InternalError("IR body has pool entries no row reads");
+
+		var bindings = offsets[IrBodyCodec.BINDINGS], bindingLength = lengths[IrBodyCodec.BINDINGS];
+		if (bindingLength % IrBodyCodec.BINDING_STRIDE != 0)
 			throw new InternalError("Invalid IR body binding column");
+		var bindingIdentities:Array<String> = [],
+			bindingNames:Array<String> = [],
+			bindingValues = new IrColumn(),
+			bindingAnchors = new IrColumn(),
+			bindingStarts = new IrColumn(),
+			bindingEnds = new IrColumn();
 		var at = 0;
-		while (at < bindings.length) {
-			builder.bindingOf(text(bindings[at]), text(bindings[at + 1]), value(bindings[at + 2]),
-				anchor(bindings[at + 3]),
-				bindings[at + 4], bindings[at + 5]);
+		while (at < bindingLength) {
+			inline function field(offset:Int):Int
+				return bytes.getInt32(bindings + (at + offset) * 4);
+			bindingIdentities.push(text(field(0)));
+			bindingNames.push(text(field(1)));
+			bindingValues.push(value(field(2)));
+			bindingAnchors.push(anchor(field(3)));
+			bindingStarts.push(field(4));
+			bindingEnds.push(field(5));
 			at += IrBodyCodec.BINDING_STRIDE;
 		}
-		return builder.finishOwned(name, kind, result, inlineHint, retention).freeze(false);
+
+		stored.opcodes = opcodes;
+		stored.outputs = outputs;
+		stored.auxes = auxes;
+		stored.positions = positions;
+		stored.operandEnds = operandEnds;
+		stored.operands = operands;
+		stored.ints = ints;
+		stored.floats = floats;
+		stored.strings = strings;
+		stored.blockIds = blockIds;
+		stored.blockRows = blockRows;
+		stored.valueTypes = valueTypes;
+		stored.valueNames = valueNames;
+		stored.argumentIds = argumentIds;
+		stored.bindingIdentities = bindingIdentities;
+		stored.bindingNames = bindingNames;
+		stored.bindingAnchors = bindingAnchors;
+		stored.bindingStarts = bindingStarts;
+		stored.bindingEnds = bindingEnds;
+		stored.bindingValues = bindingValues;
+		return IrBody.ofColumns(name, kind, result, inlineHint, retention, stored);
 	}
 
 	/** Section `section`'s 32-bit integers. */
@@ -695,78 +735,88 @@ private class IrBodyReader {
 		return [for (index in 0...lengths[section]) bytes.getInt32(at + index * 4)];
 	}
 
-	/** Row `row`'s auxiliary field, its indices made this process's ids and its pool entries made the builder's. */
-	function auxOf(builder:IrBodyBuilder, opcode:IrOpcode, aux:Int, operandCount:Int, ints:Array<Int>,
-			constants:Array<Int>):Int
+	/** Section `section`'s 32-bit integers as a column, copied as they lie. */
+	inline function section(section:Int):IrColumn
+		return IrColumn.ofBytes(bytes, offsets[section], lengths[section]);
+
+	/**
+	 * Row `row`'s auxiliary field, its indices made this process's ids. The pools hold each row's entries after the row before's,
+	 * as the writer wrote them: an entry is read where it lies, its ids made this process's in place.
+	 */
+	function auxOf(opcode:IrOpcode, aux:Int, operandCount:Int):Int
 		return switch opcode.aux() {
 			case Plain: opcode == IrOpcode.Jump ? block(aux) : aux;
 			case FloatIndex:
-				if (aux < 0 || aux >= lengths[IrBodyCodec.FLOATS])
+				if (aux != floats.length || aux >= lengths[IrBodyCodec.FLOATS])
 					throw new InternalError("Invalid IR body float");
-				builder.float(bytes.getDouble(offsets[IrBodyCodec.FLOATS] + aux * 8));
+				floats.push(bytes.getDouble(offsets[IrBodyCodec.FLOATS] + aux * 8));
+				aux;
 			case StringIndex:
-				if (aux < 0 || aux >= constants.length)
+				if (aux != strings.length || aux >= lengths[IrBodyCodec.STRINGS])
 					throw new InternalError("Invalid IR body string constant");
-				builder.string(text(constants[aux]));
+				strings.push(text(bytes.getInt32(offsets[IrBodyCodec.STRINGS] + aux * 4)));
+				aux;
 			case TypeId: type(aux);
 			case SymbolId: symbol(aux);
 			case SymbolFlag: symbol(aux >> 1) << 1 | (aux & 1);
 			case SymbolRun:
-				var start = builder.poolStart();
-				builder.int(symbol(entry(ints, aux)));
-				builder.int(entry(ints, aux + 1));
-				start;
-			case IntRun: copyRun(builder, opcode, aux, operandCount, ints);
+				run(aux, 2);
+				ints[aux] = symbol(ints[aux]);
+				aux;
+			case IntRun: checkRun(opcode, aux, operandCount);
 		};
 
-	/** A run of `opcode`'s shape (`IrBody.runLength`) from `ints` at `at`, its blocks and flags checked; gives where it starts. */
-	function copyRun(builder:IrBodyBuilder, opcode:IrOpcode, at:Int, operandCount:Int, ints:Array<Int>):Int {
-		var start = builder.poolStart();
+	/** Takes the run of `length` entries at `at`, the next in the int pool; gives where it starts. */
+	function run(at:Int, length:Int):Int {
+		if (at != intsRead || length < 0 || length > ints.length - at)
+			throw new InternalError("IR body run is out of range");
+		intsRead += length;
+		return at;
+	}
+
+	/** Takes the run of `opcode`'s shape (`IrBody.runLength`) at `at`, its blocks and flags checked; gives where it starts. */
+	function checkRun(opcode:IrOpcode, at:Int, operandCount:Int):Int {
 		switch opcode {
 			case IrOpcode.Phi:
+				run(at, operandCount);
 				for (index in 0...operandCount)
-					builder.int(block(entry(ints, at + index)));
+					block(ints[at + index]);
 			case IrOpcode.StaticDataAddress:
-				var count = entry(ints, at);
+				run(at, 1);
+				var count = ints[at];
 				if (count < 0 || count > MAX_COUNT)
 					throw new InternalError("Invalid IR static data length");
-				builder.int(count);
-				for (index in 0...count)
-					builder.int(entry(ints, at + 1 + index));
+				run(at + 1, count);
 			case IrOpcode.ConstInt64:
-				builder.int(entry(ints, at));
-				builder.int(entry(ints, at + 1));
+				run(at, 2);
 			case IrOpcode.BeginTry:
-				builder.int(block(entry(ints, at)));
-				builder.int(block(entry(ints, at + 1)));
-				builder.int(flag(entry(ints, at + 2)) ? 1 : 0);
+				run(at, 3);
+				block(ints[at]);
+				block(ints[at + 1]);
+				flag(ints[at + 2]);
 			case IrOpcode.EndTry:
-				builder.int(block(entry(ints, at)));
-				builder.int(flag(entry(ints, at + 1)) ? 1 : 0);
+				run(at, 2);
+				block(ints[at]);
+				flag(ints[at + 1]);
 			case IrOpcode.Branch:
-				builder.int(block(entry(ints, at)));
-				builder.int(block(entry(ints, at + 1)));
+				run(at, 2);
+				block(ints[at]);
+				block(ints[at + 1]);
 			case IrOpcode.Switch:
-				builder.int(block(entry(ints, at)));
-				var count = entry(ints, at + 1);
+				run(at, 2);
+				block(ints[at]);
+				var count = ints[at + 1];
 				if (count < 0 || count > MAX_COUNT)
 					throw new InternalError("Invalid IR switch target count");
-				builder.int(count);
+				run(at + 2, count);
 				for (index in 0...count)
-					builder.int(block(entry(ints, at + 2 + index)));
+					block(ints[at + 2 + index]);
 			case IrOpcode.EnumField:
-				builder.int(entry(ints, at));
-				builder.int(entry(ints, at + 1));
+				run(at, 2);
 			default:
 				throw new InternalError('IR opcode $opcode has no run');
 		}
-		return start;
-	}
-
-	static function entry(ints:Array<Int>, index:Int):Int {
-		if (index < 0 || index >= ints.length)
-			throw new InternalError("IR body run is out of range");
-		return ints[index];
+		return at;
 	}
 
 	public function block(id:Int):Int {
