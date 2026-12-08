@@ -11,6 +11,7 @@ import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
+import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmFunctionBuilder.WasmFunctionBuilder;
 import compiler.backend.wasm.WasmFunctionBuilder.WasmLocalRef;
@@ -155,9 +156,11 @@ class WasmLinearDynamicArrays {
 					if (target != "__array_check_cast" && target != "__array_alloc_typed_ref")
 						continue;
 					var type = typeValues.get(body.operand(row, 1));
-					if (type != null && !seen.exists(IrTypeIdentity.text(type))) {
+					// Storage of arrays of arrays adopts the arrays it holds (`nestedElement`), so their element types are viewed too.
+					while (type != null && !seen.exists(IrTypeIdentity.text(type))) {
 						seen.set(IrTypeIdentity.text(type), true);
 						result.push(type);
+						type = nestedElement(type);
 					}
 				}
 		}
@@ -207,6 +210,139 @@ class WasmLinearDynamicArrays {
 		}
 		return index;
 	}
+
+	/**
+	 * The element of the arrays storage of `type` holds, when that storage records it (ADR 0032): every array of arrays but
+	 * one of `Array<Dynamic>`, which holds arrays of any storage. Null for any other type.
+	 */
+	static function nestedElement(type:IrType):Null<IrType>
+		return switch type {
+			case Array(Dyn): null;
+			case Array(element): element;
+			default: null;
+		};
+
+	/** The nested array types among the viewed element types, with their element. */
+	function nestedTypes():Array<{array:IrType, element:IrType}> {
+		var result:Array<{array:IrType, element:IrType}> = [];
+		for (type in elementTypes) {
+			var element = nestedElement(type);
+			if (element != null)
+				result.push({array: type, element: element});
+		}
+		return result;
+	}
+
+	/** Like `helper`, for a helper that may call itself through others: its index is known before its body is built. */
+	function recursiveHelper(name:String, type:WasmFunctionType, build:WasmFunctionBuilder->Void):Int {
+		var index = helpers.get(name);
+		if (index == null) {
+			var builder = new WasmFunctionBuilder(name, type);
+			index = builder.register(module);
+			helpers.set(name, index);
+			build(builder);
+			module.setFunction(index, builder.finish());
+		}
+		return index;
+	}
+
+	/**
+	 * Whether `array` has storage of the element type `target`, or dynamic storage whose every element it accepts
+	 * (`realtime_array_adoptable`).
+	 */
+	function adoptable():Int
+		return recursiveHelper("__haxeon_array_adoptable", {parameters: [I32, I32], results: [I32]}, builder -> {
+			var array = builder.parameter("array", 0),
+				target = builder.parameter("target", 1),
+				elementType = builder.local("elementType", I32),
+				length = builder.local("length", I32),
+				index = builder.local("index", I32),
+				source = builder.local("source", I32),
+				check = accepts();
+			loadElementType(builder, array);
+			builder.localTee(elementType);
+			builder.localGet(target);
+			builder.emit(I32Eq);
+			builder.if_(builder -> {
+				builder.i32Const(1);
+				builder.return_();
+			});
+			isOneOf(builder, elementType, [Dyn]);
+			builder.i32Eqz();
+			builder.if_(builder -> {
+				builder.i32Const(0);
+				builder.return_();
+			});
+			builder.localGet(array);
+			builder.emit(I32Load(WasmLayout.ARRAY_LENGTH_OFFSET));
+			builder.localSet(length);
+			builder.localGet(array);
+			builder.emit(I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET));
+			builder.localSet(source);
+			builder.i32Const(0);
+			builder.localSet(index);
+			builder.block(builder -> {
+				builder.loop(builder -> {
+					builder.localGet(index);
+					builder.localGet(length);
+					builder.emit(I32LtS);
+					builder.i32Eqz();
+					builder.emit(BrIf(1));
+					builder.localGet(target);
+					builder.localGet(source);
+					builder.localGet(index);
+					builder.i32Const(4);
+					builder.emit(I32Mul);
+					builder.i32Add();
+					builder.emit(I32Load(0));
+					builder.call(builder.functionRef(check));
+					builder.i32Eqz();
+					builder.if_(builder -> {
+						builder.i32Const(0);
+						builder.return_();
+					});
+					builder.localGet(index);
+					builder.i32Const(1);
+					builder.i32Add();
+					builder.localSet(index);
+					builder.emit(Br(0));
+				});
+			});
+			builder.i32Const(1);
+			builder.return_();
+		});
+
+	/** Gives `array`, which `adoptable` accepted for `target`, that element type if its storage is dynamic. */
+	function adopt():Int
+		return recursiveHelper("__haxeon_array_adopt", {parameters: [I32, I32], results: []}, builder -> {
+			var array = builder.parameter("array", 0),
+				target = builder.parameter("target", 1),
+				elementType = builder.local("elementType", I32);
+			builder.localGet(array);
+			builder.i32Eqz();
+			builder.if_(builder -> builder.return_());
+			loadElementType(builder, array);
+			builder.localTee(elementType);
+			builder.localGet(target);
+			builder.emit(I32Eq);
+			isOneOf(builder, target, [Dyn]);
+			builder.emit(I32Or);
+			builder.if_(builder -> builder.return_());
+			builder.localGet(array);
+			builder.localGet(target);
+			builder.call(builder.functionRef(retype()));
+		});
+
+	/** For storage of a nested array type in `elementType`, adopts `value` for the element type that storage records. */
+	function adoptNested(builder:WasmFunctionBuilder, elementType:WasmLocalRef, value:WasmLocalRef):Void
+		for (nested in nestedTypes()) {
+			isOneOf(builder, elementType, [nested.array]);
+			builder.if_(builder -> {
+				builder.localGet(value);
+				builder.i32Const(typeId(nested.element));
+				builder.call(builder.functionRef(adopt()));
+			});
+		}
 
 	function emit(name:String):Int
 		return switch name {
@@ -532,9 +668,8 @@ class WasmLinearDynamicArrays {
 	 * and class, enum and array storage require a matching runtime type.
 	 */
 	function accepts():Int
-		return helper("__haxeon_array_accepts", name -> {
-			var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32], results: [I32]}),
-				target = builder.parameter("target", 0),
+		return recursiveHelper("__haxeon_array_accepts", {parameters: [I32, I32], results: [I32]}, builder -> {
+			var target = builder.parameter("target", 0),
 				value = builder.parameter("value", 1),
 				valueType = builder.local("valueType", I32),
 				test = typeTest();
@@ -585,14 +720,22 @@ class WasmLinearDynamicArrays {
 						when([type], builder -> returnNullOr(builder,
 							builder -> boxIsOneOf(builder, valueType, [type])));
 					case Array(_):
-						when([type], builder -> returnNullOr(builder,
-							builder -> boxIsOneOf(builder, valueType, [Array(Dyn)])));
+						var nested = nestedElement(type);
+						when([type], builder -> returnNullOr(builder, builder -> {
+							boxIsOneOf(builder, valueType, [Array(Dyn)]);
+							if (nested != null)
+								// An array held where arrays of `nested` are stored must have, or be able to take, that storage.
+								builder.ifElse(builder -> {
+									builder.localGet(value);
+									builder.i32Const(typeId(nested));
+									builder.call(builder.functionRef(adoptable()));
+								}, builder -> builder.i32Const(0), I32);
+						}));
 					default:
 				}
 			// Dynamic, structural and function storage converts through the ordinary dynamic cast.
 			builder.i32Const(1);
 			builder.return_();
-			return module.addFunction(builder.finish());
 		});
 
 	/** Classes and interfaces carry a runtime type test; structural types convert unchecked. */
@@ -633,13 +776,48 @@ class WasmLinearDynamicArrays {
 			loadElementType(builder, array);
 			builder.localSet(elementType);
 			if (reference) {
-				var check = accepts();
+				var check = accepts(),
+					valueElementType = builder.local("valueElementType", I32),
+					nestedType = builder.local("nestedType", I32);
+				// An array of another element type stored where arrays of one are: the mismatch a concrete view reports.
+				for (nested in nestedTypes()) {
+					isOneOf(builder, elementType, [nested.array]);
+					builder.if_(builder -> {
+						builder.localGet(value);
+						builder.if_(builder -> {
+							builder.localGet(value);
+							builder.emit(I32Load(0));
+							builder.localSet(valueType);
+							boxIsOneOf(builder, valueType, [Array(Dyn)]);
+							builder.if_(builder -> {
+								builder.localGet(value);
+								builder.i32Const(typeId(nested.element));
+								builder.call(builder.functionRef(adoptable()));
+								builder.i32Eqz();
+								builder.if_(builder -> {
+									loadElementType(builder, value);
+									builder.localSet(valueElementType);
+									builder.i32Const(typeId(nested.element));
+									builder.localSet(nestedType);
+									concatenate(builder, [
+										literal("Array element type mismatch: "),
+										typeNameOf(valueElementType),
+										literal(" -> "),
+										typeNameOf(nestedType)
+									]);
+									raise(builder);
+								});
+							});
+						});
+					});
+				}
 				isOneOf(builder, elementType, [Dyn]);
 				builder.localGet(elementType);
 				builder.localGet(value);
 				builder.call(builder.functionRef(check));
 				builder.emit(I32Or);
 				builder.if_(builder -> {
+					adoptNested(builder, elementType, value);
 					builder.localGet(value);
 					builder.return_();
 				});
@@ -835,9 +1013,8 @@ class WasmLinearDynamicArrays {
 	 * is validated before the array changes; primitive storage is converted into a new block.
 	 */
 	function retype():Int
-		return helper("__haxeon_array_retype", name -> {
-			var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32], results: []}),
-				array = builder.parameter("array", 0),
+		return recursiveHelper("__haxeon_array_retype", {parameters: [I32, I32], results: []}, builder -> {
+			var array = builder.parameter("array", 0),
 				target = builder.parameter("target", 1),
 				length = builder.local("length", I32),
 				index = builder.local("index", I32),
@@ -1003,7 +1180,12 @@ class WasmLinearDynamicArrays {
 			builder.localGet(array);
 			builder.localGet(target);
 			builder.emit(I32Store(WasmLayout.ARRAY_ELEMENT_TYPE_OFFSET));
-			return module.addFunction(builder.finish());
+			// Arrays held as arrays of one element type take it, as validated above (`realtime_array_adopt_elements`).
+			var nested = nestedTypes();
+			if (nested.length > 0) {
+				isOneOf(builder, target, [for (entry in nested) entry.array]);
+				builder.if_(builder -> forEachElement(builder, builder -> adoptNested(builder, target, value)));
+			}
 		});
 
 	function addGet(name:String):Int {

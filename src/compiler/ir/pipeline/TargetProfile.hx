@@ -56,7 +56,7 @@ class TargetProfile {
 	public static final hashLink:TargetProfile = new TargetProfile(TargetKind.HashLink, true, true, true, true, true,
 		false, true);
 	public static final wasm:TargetProfile = new TargetProfile(TargetKind.Wasm, false, false, false, true, false, true,
-		false);
+		true);
 
 	/** The portable IR `Frontend.compile` builds for tests that run no backend: HashLink's layout, with the runtime-specific fast paths off. */
 	public static final portable:TargetProfile = hashLink.withNativeArrayChecks(false).withNativeStringFastPaths(false);

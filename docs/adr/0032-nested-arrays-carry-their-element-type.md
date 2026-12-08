@@ -31,8 +31,8 @@ main-thread instructions, and the calls around them more.
    type, with that type in `tparam`, and its storage comparison compares it; the fork is unchanged. A type value of an
    array of arrays lowers to that descriptor, asked for once and kept in a global, so the typed allocation the compiler
    already makes (`__array_alloc_typed_ref`) and the boundary casts receive it. On wasm32 and Wasm GC the element-type
-   field names the nested type the same way. An `Array<Array<Dynamic>>` keeps storage that holds arrays of any element
-   type, as before.
+   field already held a type id per full type, `Array(I32)` apart from `Array(Bytes)`, so it records the nested type
+   without change. An `Array<Array<Dynamic>>` keeps storage that holds arrays of any element type, as before.
 2. **Retyping goes all the way down.** The first concrete view of dynamic storage retypes the arrays it holds to the
    element type the view names, checking every element before any storage is replaced, as today's single level does. An
    array that cannot be retyped fails the outer cast, not a later read. Only dynamic storage is retyped: the storage of an
@@ -53,7 +53,8 @@ main-thread instructions, and the calls around them more.
   still a catchable "Array element type mismatch". Stock Haxe has no check at all, so no Haxe program changes behavior
   unless it relied on reading an array it could not have read safely.
 - Arrays of arrays viewed across `Dynamic` must match exactly, as arrays of any other element do: `Array<Array<Int>>`
-  storage cannot be cast to `Array<Array<Dynamic>>` or back, where before the cast passed and reads were checked.
+  storage cannot be cast to `Array<Array<Dynamic>>` or back. Wasm already behaved so; on HashLink the cast passed before
+  and reads were checked.
 - Dropping the read check on HashLink cut a self-compile's main-thread instructions by 1.9%.
 - Retyping an outer array costs a walk over its nested arrays once, at the boundary from `Dynamic`, instead of a check on
   every later read. JSON decoded straight into `Array<Array<T>>` is the case that pays it.
@@ -68,4 +69,5 @@ main-thread instructions, and the calls around them more.
    levels of nesting.
 2. HashLink and the C backend: interned nested descriptors, deep retype, checked view writes; then drop the read check
    (`TargetProfile.typedNestedArrayStorage`). Measure the self-compile.
-3. wasm32, then Wasm GC, each dropping its read check when its runtime has 1-3.
+3. wasm32 and Wasm GC: deep retype and checked view writes (on Wasm GC through one test-and-adopt function pair per
+   element type, made innermost first); then drop the read check for Wasm, whose two targets share one profile.

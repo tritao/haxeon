@@ -85,5 +85,12 @@ function main():Int {
 			throw "read an Int as String";
 	}, "Array element type mismatch"))
 		return 12;
+
+	// Arrays of arrays match exactly across Dynamic, as arrays of any other element do.
+	if (!fails(() -> {
+		var anyRows:Array<Array<Dynamic>> = rowsAsDynamic;
+		anyRows.push(["z"]);
+	}, "Array element type mismatch"))
+		return 13;
 	return 42;
 }

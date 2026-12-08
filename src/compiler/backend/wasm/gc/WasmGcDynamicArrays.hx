@@ -86,7 +86,16 @@ class WasmGcDynamicArrays {
 					result;
 				}, Dyn);
 		}
-		if (Lambda.exists(operations, native -> native.name == "__array_check_cast"))
+		// Arrays held in storage of arrays of one element type take that type (ADR 0032): each such element type gets
+		// functions that test and give it, which retype its arrays, so those are made even without a concrete view.
+		var adopted:Map<Int, Bool> = [];
+		for (element in ordinaryElements(plan)) {
+			var nested = nestedElement(element);
+			if (nested != null)
+				adopted.set(plan.runtimeTypeIds.id(nested), true);
+		}
+		var checksCasts = Lambda.exists(operations, native -> native.name == "__array_check_cast");
+		if (checksCasts || adopted.keys().hasNext())
 			shared("__haxeon_array_index_string", [I32], helper -> {
 				var result = helper.allocateLocal(plan.valueType(Bytes));
 				helper.push(helper.representation.integerValueString(0, result));
@@ -94,14 +103,25 @@ class WasmGcDynamicArrays {
 			});
 		// Retyping dynamic storage converts every element, so each element type gets its own function and
 		// __array_check_cast only dispatches to them; inline, its arms made one function too large to optimize.
-		for (native in operations)
-			if (native.name == "__array_check_cast")
-				for (element in ordinaryElements(plan))
-					if (plan.runtimeTypeIds.id(element) != plan.runtimeTypeIds.id(Dyn))
-						shared(retypeName(element, plan), native.arguments, helper -> {
-							helper.retypeTo(element, 0, 1);
-							-1;
-						}, Void);
+		// Innermost element types first: retyping to an array of arrays adopts its arrays through the inner type's functions.
+		var elements = ordinaryElements(plan);
+		elements.sort((left, right) -> depth(left) - depth(right));
+		for (element in elements) {
+			var id = plan.runtimeTypeIds.id(element);
+			if (id == plan.runtimeTypeIds.id(Dyn) || !checksCasts && !adopted.exists(id))
+				continue;
+			shared(retypeName(element, plan), [Array(Dyn), TypeRef], helper -> {
+				helper.retypeTo(element, 0, 1);
+				-1;
+			}, Void);
+			if (adopted.exists(id)) {
+				shared(adoptableName(element, plan), [Array(Dyn)], helper -> helper.adoptableAs(element, 0), Bool);
+				shared(adoptName(element, plan), [Array(Dyn)], helper -> {
+					helper.adoptAs(element, 0);
+					-1;
+				}, Void);
+			}
+		}
 		for (native in operations)
 			functions.set(native.name, new WasmGcDynamicArrays(module, plan, program, representation,
 				native.arguments.length, functions).emit(module, native));
@@ -159,6 +179,66 @@ class WasmGcDynamicArrays {
 				throw new InternalError('Unknown Wasm GC array diagnostic "$name"');
 		}
 		return addShared(module, plan, program, sharedRepresentation, functions, name, arguments, build, Bytes);
+	}
+
+	/**
+	 * The element of the arrays storage of `type` holds, when that storage records it (ADR 0032): every array of arrays but
+	 * one of `Array<Dynamic>`, which holds arrays of any storage. Null for any other type.
+	 */
+	static function nestedElement(type:IrType):Null<IrType>
+		return switch type {
+			case Array(Dyn): null;
+			case Array(element): element;
+			default: null;
+		};
+
+	static function depth(type:IrType):Int
+		return switch type {
+			case Array(element): 1 + depth(element);
+			default: 0;
+		};
+
+	static function adoptableName(element:IrType, plan:WasmGcTypePlan):String
+		return "__haxeon_array_adoptable_" + plan.runtimeTypeIds.id(element);
+
+	static function adoptName(element:IrType, plan:WasmGcTypePlan):String
+		return "__haxeon_array_adopt_" + plan.runtimeTypeIds.id(element);
+
+	/**
+	 * Whether `array` has storage of `element`, or dynamic storage whose every element it accepts
+	 * (`realtime_array_adoptable`); the result's local.
+	 */
+	function adoptableAs(element:IrType, array:Int):Int {
+		var result = allocateLocal(I32),
+			current = elementType(array),
+			length = allocateLocal(I32),
+			index = allocateLocal(I32),
+			valueLocal = allocateLocal(plan.valueType(Dyn)),
+			ok = allocateLocal(I32),
+			source = allocateLocal(storageReference(Dyn));
+		push([I32Const(1), LocalSet(result), LocalGet(current), I32Const(typeId(element)), I32Eq, I32Eqz, If(null)]);
+		push([LocalGet(current), I32Const(typeId(Dyn)), I32Eq, LocalSet(result), LocalGet(result), If(null)]);
+		push(loadField(array, WasmGcTypePlan.arrayLengthFieldIndex()).concat([LocalSet(length)]));
+		push(loadStorage(array, Dyn).concat([LocalSet(source)]));
+		forEach(index, length, () -> {
+			push([LocalGet(source), LocalGet(index), ArrayGet(plan.arrayStorageType(Dyn)), LocalSet(valueLocal)]);
+			accepts(element, valueLocal, ok);
+			push([LocalGet(ok), LocalGet(result), I32And, LocalSet(result)]);
+		});
+		push([End, End]);
+		return result;
+	}
+
+	/** Gives `array`, which `adoptableAs` accepted for `element`, that element type if its storage is dynamic. */
+	function adoptAs(element:IrType, array:Int):Void {
+		var current = elementType(array);
+		push([LocalGet(current), I32Const(typeId(Dyn)), I32Eq, If(null)]);
+		push([
+			LocalGet(array),
+			I32Const(typeId(element)),
+			Call(WasmModuleSupport.requiredFunctionIndex(functions, retypeName(element, plan))),
+			End
+		]);
 	}
 
 	/** Nominal scalar enums always use lane bridges, never the ordinary primitive boxing arms. */
@@ -565,7 +645,31 @@ class WasmGcDynamicArrays {
 					Else
 				]);
 				push([LocalGet(valueLocal), RefTest({nullable: false, heap: reference.heap}), If(null)]);
-				push([LocalGet(valueLocal), RefCast(reference), LocalSet(result), Else]);
+				push([LocalGet(valueLocal), RefCast(reference), LocalSet(result)]);
+				var nested = nestedElement(element);
+				if (nested != null) {
+					// Storage of arrays of `nested` holds only such arrays: one still dynamic takes the type, another is rejected.
+					push([
+						LocalGet(result),
+						Call(WasmModuleSupport.requiredFunctionIndex(functions, adoptableName(nested, plan))),
+						I32Eqz,
+						If(null)
+					]);
+					var nestedType = allocateLocal(I32);
+					push([I32Const(typeId(nested)), LocalSet(nestedType)]);
+					raise(concatenate([
+						literal("Array element type mismatch: "),
+						typeName(elementType(result)),
+						literal(" -> "),
+						typeName(nestedType)
+					]));
+					push([
+						End,
+						LocalGet(result),
+						Call(WasmModuleSupport.requiredFunctionIndex(functions, adoptName(nested, plan)))
+					]);
+				}
+				body.push(Else);
 				raiseCast(valueLocal, typeLocal);
 				push([End, End]);
 			default:
@@ -604,6 +708,22 @@ class WasmGcDynamicArrays {
 					I32Or,
 					LocalSet(result)
 				]);
+				var nested = nestedElement(element);
+				if (nested != null)
+					// An array held where arrays of `nested` are stored must have, or be able to take, that storage.
+					push([
+						LocalGet(valueLocal),
+						RefIsNull,
+						I32Eqz,
+						LocalGet(result),
+						I32And,
+						If(null),
+						LocalGet(valueLocal),
+						RefCast(reference),
+						Call(WasmModuleSupport.requiredFunctionIndex(functions, adoptableName(nested, plan))),
+						LocalSet(result),
+						End
+					]);
 			default:
 				var boxes:Array<IrType> = switch element {
 					case Bool: [Bool];
