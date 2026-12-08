@@ -35,6 +35,17 @@ typedef IrTypedDispatchRequest = {
 /** Closed-world typed entry points for value interface calls and specialized generic contracts. */
 @:nullSafety(Strict)
 class IrTypedDispatch {
+	/** How a summary of requests is stored (`IrStageMemos.summary`). */
+	public static function summaryItems():compiler.ir.reuse.IrStageMemos.IrSummaryItems<IrTypedDispatchRequest>
+		return new compiler.ir.reuse.IrStageMemos.IrSummaryItems<IrTypedDispatchRequest>((request, table, output) -> {
+			output.text(request.name);
+			compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypes(request.arguments, table, output);
+			output.int(table.typeIndex(request.result));
+		}, (table, input, _) -> {
+			var name = input.text(), arguments = compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypes(table, input);
+			({name: name, arguments: arguments, result: table.typeAt(input.int())}:IrTypedDispatchRequest);
+		});
+
 	public static inline final PREFIX = "$typed-dispatch:";
 	public static inline final ADAPTER_PREFIX = "$typed-dispatch-entry:";
 

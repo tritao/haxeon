@@ -114,6 +114,9 @@ class IrStageMemos {
 		for (settles in [false, true])
 			database.makesKinds(IrStageQueries.family(settles, true), name -> queriesOf(name, settles, true));
 		database.makesKinds(HELPERS, _ -> helperKind());
+		database.makesKinds(SUMMARIES, name -> {
+			var _:IrContributionSummary<Dynamic> = summary(name);
+		});
 		database.makesKinds(compiler.ir.passes.inlining.IrInliner.IrInlineQueries.FAMILY, _ -> inliner());
 	}
 
@@ -235,14 +238,36 @@ class IrStageMemos {
 		return cast made;
 	}
 
-	/** The session's contribution summary `name` (`IrContributionSummary`), registered the first time a step asks for it. */
+	/**
+	 * The session's contribution summary `name` (`IrContributionSummary`), registered the first time a step asks for it or a store
+	 * loaded holds it, and kept with the store.
+	 */
 	public function summary<T>(name:String):IrContributionSummary<T> {
 		var known = summaries.get(name);
 		if (known == null) {
 			known = new IrContributionSummary<Dynamic>(database.register(new compiler.query.QuerySummary(name)));
+			known.persist(table, summaryItems(name), SUMMARIES);
 			summaries.set(name, known);
 		}
 		return cast known;
+	}
+
+	static inline final SUMMARIES = "ir-summaries";
+
+	/**
+	 * How the items of summary `name` are stored, by the step it is of (its name before the site): each step's summary is declared
+	 * here, so a store loaded before the step runs makes it with its codec.
+	 */
+	static function summaryItems(name:String):IrSummaryItems<Dynamic> {
+		var colon = name.indexOf(":"), step = colon < 0 ? name : name.substr(0, colon);
+		return switch step {
+			case "enum-mentions", "interface-call-requests": cast IrSummaryItems.texts();
+			case "array-types": cast IrSummaryItems.typeIds();
+			case "erasure-requests": cast compiler.ir.passes.objects.IrGenericOwnerErasure.summaryItems();
+			case "interface-requests": cast compiler.ir.passes.objects.IrTypedDispatch.summaryItems();
+			default: throw new compiler.core
+				.InternalError('contribution summary $name declares no way to store its items');
+		}
 	}
 
 	/** The session's memo of `key`, registered the first time a stage asks for it. */
@@ -657,16 +682,47 @@ class IrStageQueries {
 class IrContributionSummary<T> {
 	final keys:compiler.query.QuerySummary;
 
-	/** The items' keys by text, and the items by key: a key is never given to another item. */
+	/** The items' keys by text, and the items and their texts by key: a key is never given to another item. */
 	final ids:Map<String, Int> = [];
 
 	final items:Array<T> = [];
+	final texts:Array<String> = [];
 
 	/** The contribution of every function that names nothing, most of them: one array, not one each. */
 	final none:Array<Int> = [];
 
 	public function new(keys:compiler.query.QuerySummary)
 		this.keys = keys;
+
+	/**
+	 * Writes the summary to a store with the functions of `table`: a contributor by its function's key, what it was made from as
+	 * that function's version, and an item by its text and `codec` (ADR 0025 decision 9). `family` makes it again for a load.
+	 */
+	public function persist(table:compiler.ir.codec.IrFunctionTable, codec:IrSummaryItems<T>, family = ""):Void
+		keys.persistAs(IrStageMemos.functionKeyIdentity, (key, output) -> output.text(texts[key]), input -> {
+			// A key a store names takes its item when the segment's memos load, after its tables (`awaited`).
+			var text = input.text(), known = ids.get(text);
+			if (known != null)
+				return known;
+			var key = intern(text, cast null);
+			awaited.set(key, true);
+			return key;
+		}, (key, output) -> codec.write(items[key], table, output), (key, input) -> {
+			var item = codec.read(table, input, texts[key]);
+			if (awaited.remove(key))
+				items[key] = item;
+		}, (version, output) -> table.version(version, output), input -> table.loadedVersion(input), family);
+
+	/** The keys a store named that this process had not, until their items are read. */
+	final awaited:Map<Int, Bool> = [];
+
+	function intern(text:String, item:T):Int {
+		var key = items.length;
+		items.push(item);
+		texts.push(text);
+		ids.set(text, key);
+		return key;
+	}
 
 	/**
 	 * The items some function of `functions` names, each once, in the order of their keys: `read` gives what one function names, in
@@ -695,12 +751,7 @@ class IrContributionSummary<T> {
 	function keysOf(named:haxe.ds.ReadOnlyArray<T>, text:T->String):Array<Int>
 		return named.length == 0 ? none : [for (item in named) {
 			var identity = text(item), known = ids.get(identity);
-			if (known == null) {
-				known = items.length;
-				items.push(item);
-				ids.set(identity, known);
-			}
-			known;
+			known != null ? known : intern(identity, item);
 		}];
 
 	static function sameKeys(left:Null<Array<Int>>, right:Array<Int>):Bool {
@@ -711,6 +762,46 @@ class IrContributionSummary<T> {
 				return false;
 		return true;
 	}
+}
+
+/**
+ * How a summary's items are written to a store and read back (`IrContributionSummary.persist`), each beside its text, which is its
+ * identity: types through the segment's identities (`IrFunctionTable.typeIndex`).
+ */
+@:nullSafety(Strict)
+class IrSummaryItems<T> {
+	public final write:(T, compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreWriter) -> Void;
+	public final read:(compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreReader, String) -> T;
+
+	public function new(@:escaping write:(T, compiler.ir.codec.IrFunctionTable,
+		compiler.query.QueryStore.QueryStoreWriter) -> Void,
+			@:escaping read:(compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreReader,
+		String) -> T) {
+		this.write = write;
+		this.read = read;
+	}
+
+	/** Items that are their text. */
+	public static function texts():IrSummaryItems<String>
+		return new IrSummaryItems<String>((_, _, _) -> {}, (_, _, text) -> text);
+
+	/** Items that are type ids (`IrTypeIds`). */
+	public static function typeIds():IrSummaryItems<Int>
+		return new IrSummaryItems<Int>((id, table,
+			output) -> output.int(table.typeIndex(compiler.ir.model.IrTypeIds.type(id))),
+			(table, input, _) -> compiler.ir.model.IrTypeIds.id(table.typeAt(input.int())));
+
+	/** Writes `types` through the segment's identities. */
+	public static function writeTypes(types:Array<compiler.ir.model.Ir.IrType>, table:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		output.int(types.length);
+		for (type in types)
+			output.int(table.typeIndex(type));
+	}
+
+	public static function readTypes(table:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):Array<compiler.ir.model.Ir.IrType>
+		return [for (_ in 0...input.count()) table.typeAt(input.int())];
 }
 
 /**

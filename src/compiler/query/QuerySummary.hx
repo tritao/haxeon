@@ -18,6 +18,10 @@ import compiler.query.QueryKind.QueryRead;
  *
  * As a read, key `k` is `k + 1`, and 0 is the whole set. Between runs the summary is settled (`QueryKindBase.changeIfVerified`):
  * the revision each read last changed at is in `changes`, which a verification reads without a call.
+ *
+ * A summary persisted (`persistAs`, ADR 0025 decision 9) writes its keys, each with the revision it last changed at, so the reads
+ * of a loaded memo find theirs, and the contributions given or retracted since the last segment, each with what it was made from:
+ * a restarted build holds a contribution while its function is the one the store holds, without reading the function again.
  */
 class QuerySummary extends QueryKindBase {
 	final keyName:Null<Int->String>;
@@ -47,6 +51,30 @@ class QuerySummary extends QueryKindBase {
 
 	var replacement = 0;
 
+	/** By contributor, the revision its contribution was retracted at, 0 while it has one: a segment writes a retraction. */
+	final retractedAt:Array<Int> = [];
+
+	/** One more than the largest key a contribution named: the keys a segment writes. */
+	var keyLimit = 0;
+
+	/**
+	 * How a store names contributors (the kind's key identity), keys and their items, and what a contribution was made from; null
+	 * when not persisted.
+	 */
+	var writeKey:Null<(Int, compiler.query.QueryStore.QueryStoreWriter) -> Void> = null;
+
+	var readKey:Null<compiler.query.QueryStore.QueryStoreReader->Int> = null;
+	var writeItem:Null<(Int, compiler.query.QueryStore.QueryStoreWriter) -> Void> = null;
+	var readItem:Null<(Int, compiler.query.QueryStore.QueryStoreReader) -> Void> = null;
+	var writeFrom:Null<(Int, compiler.query.QueryStore.QueryStoreWriter) -> Void> = null;
+	var readFrom:Null<compiler.query.QueryStore.QueryStoreReader->Int> = null;
+
+	/** While a segment loads: by the key it wrote, this process's key, and the revision the key changed at. */
+	var loadedKeys:Array<Int> = [];
+
+	var loadedChanges:Array<Int> = [];
+	var loadedWhole = 0;
+
 	/** How many contributions were applied key by key since the summary was made: those that were not the ones kept. */
 	public var replaced(default, null) = 0;
 
@@ -55,6 +83,30 @@ class QuerySummary extends QueryKindBase {
 		this.keyName = keyName;
 		changes.push(0);
 		settled = true;
+	}
+
+	/**
+	 * Writes the summary to a store: contributors by `contributors`; a key by `writeKey`, read back as this process's key by `readKey`
+	 * while the segment's keys load; what the key stands for by `writeItem`, read back by `readItem` with the memos, once the
+	 * segment's tables are loaded; and what a contribution was made from by `writeFrom`, read back by `readFrom` (0 for what this
+	 * process lacks).
+	 */
+	public function persistAs(contributors:compiler.query.QueryStore.QueryKeyIdentity,
+			@:escaping writeKey:(Int, compiler.query.QueryStore.QueryStoreWriter) -> Void,
+			@:escaping readKey:compiler.query.QueryStore.QueryStoreReader->Int,
+			@:escaping writeItem:(Int, compiler.query.QueryStore.QueryStoreWriter) -> Void,
+			@:escaping readItem:(Int, compiler.query.QueryStore.QueryStoreReader) -> Void,
+			@:escaping writeFrom:(Int, compiler.query.QueryStore.QueryStoreWriter) -> Void,
+			@:escaping readFrom:compiler.query.QueryStore.QueryStoreReader->Int, family = ""):QuerySummary {
+		keyIdentity = contributors;
+		this.family = family;
+		this.writeKey = writeKey;
+		this.readKey = readKey;
+		this.writeItem = writeItem;
+		this.readItem = readItem;
+		this.writeFrom = writeFrom;
+		this.readFrom = readFrom;
+		return this;
 	}
 
 	/** Starts a run of contributions. A run left open by a build that stopped is started again: what it gave stays given. */
@@ -77,6 +129,7 @@ class QuerySummary extends QueryKindBase {
 			QueryRead.extend(givenIn, length);
 			QueryRead.extend(givenAt, length);
 			QueryRead.extend(givenFrom, length);
+			QueryRead.extend(retractedAt, length);
 			contributions.resize(length);
 		}
 		markGiven(contributor);
@@ -152,6 +205,7 @@ class QuerySummary extends QueryKindBase {
 					contributions[contributor] = null;
 					givenAt[contributor] = 0;
 					givenFrom[contributor] = 0;
+					retractedAt[contributor] = database.revision;
 					contributors--;
 					replace(database.revision, old, null);
 				}
@@ -202,6 +256,8 @@ class QuerySummary extends QueryKindBase {
 			}
 		if (keys != null)
 			for (key in keys) {
+				if (key >= keyLimit)
+					keyLimit = key + 1;
 				if (key >= counts.length) {
 					var length = key + 1 + (key >> 1);
 					QueryRead.extend(counts, length);
@@ -215,6 +271,134 @@ class QuerySummary extends QueryKindBase {
 			for (key in old)
 				if (counts[key] == 0)
 					changed(key, revision);
+	}
+
+	override function changedSince(since:Int):Bool {
+		if (writeKey == null)
+			return false;
+		for (contributor in 0...givenAt.length)
+			if (givenAt[contributor] > since || retractedAt[contributor] > since)
+				return true;
+		return false;
+	}
+
+	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {
+		var identity = keyIdentity, writeKey = this.writeKey, writeItem = this.writeItem, writeFrom = this.writeFrom;
+		if (identity == null || writeKey == null || writeItem == null || writeFrom == null)
+			return;
+		// Every key, with the revision it changed at: the reads of the memos a segment holds name keys by these places.
+		output.int(keyLimit);
+		for (key in 0...keyLimit) {
+			writeKey(key, output);
+			output.int(changes[key + 1]);
+		}
+		output.int(changes[0]);
+		for (key in 0...keyLimit)
+			writeItem(key, output);
+		var written = [
+			for (contributor in 0...givenAt.length)
+				if (givenAt[contributor] > since || since == 0 && contributions[contributor] != null
+				|| retractedAt[contributor] > since && contributions[contributor] == null) contributor
+		];
+		output.int(written.length);
+		for (contributor in written) {
+			identity.write(contributor, output);
+			var keys = contributions[contributor];
+			if (keys == null) {
+				output.int(-1);
+				continue;
+			}
+			output.int(keys.length);
+			output.ints(keys, 0, keys.length);
+			output.int(givenAt[contributor]);
+			writeFrom(givenFrom[contributor], output);
+		}
+	}
+
+	override function loadKeys(input:compiler.query.QueryStore.QueryStoreReader):Void {
+		var readKey = this.readKey;
+		if (readKey == null)
+			throw new InternalError("summary " + kindName + " is not persisted");
+		loadedKeys = [];
+		loadedChanges = [];
+		for (_ in 0...input.count()) {
+			loadedKeys.push(readKey(input));
+			loadedChanges.push(input.int());
+		}
+		loadedWhole = input.int();
+		loadedMemosAt = input.tell();
+	}
+
+	override function loadedRead(saved:Int):Int {
+		if (saved == 0)
+			return 0;
+		var at = saved - 1;
+		return at < loadedKeys.length ? loadedKeys[at] + 1 : -1;
+	}
+
+	/** Takes the segment's contributions, in place of what an earlier segment gave for the same contributors, then its revisions. */
+	override function loadMemos(input:compiler.query.QueryStore.QueryStoreReader,
+			load:compiler.query.QueryStore.QueryStoreLoad):Void {
+		var identity = keyIdentity, readItem = this.readItem, readFrom = this.readFrom;
+		if (identity == null || readItem == null || readFrom == null)
+			throw new InternalError("summary " + kindName + " is not persisted");
+		input.seek(loadedMemosAt);
+		for (key in loadedKeys)
+			readItem(key, input);
+		// The revisions a contribution changes keys at here are replaced by those the segment holds, below.
+		var revision = 0;
+		for (_ in 0...input.int()) {
+			var contributor = identity.read(input), count = input.int();
+			var keys:Null<Array<Int>> = null, at = 0, from = 0;
+			if (count >= 0) {
+				keys = [for (_ in 0...count) {
+					var saved = input.int();
+					if (saved < 0 || saved >= loadedKeys.length)
+						throw new InternalError("summary " + kindName + " names a key its segment does not hold");
+					loadedKeys[saved];
+				}];
+				at = input.int();
+				from = readFrom(input);
+			}
+			if (contributor < 0)
+				continue;
+			if (contributor >= givenIn.length) {
+				var length = contributor + 1 + (contributor >> 1);
+				QueryRead.extend(givenIn, length);
+				QueryRead.extend(givenAt, length);
+				QueryRead.extend(givenFrom, length);
+				QueryRead.extend(retractedAt, length);
+				contributions.resize(length);
+			}
+			var old = contributions[contributor];
+			if (old == null && keys == null)
+				continue;
+			if (old == null)
+				contributors++;
+			else if (keys == null)
+				contributors--;
+			contributions[contributor] = keys;
+			givenAt[contributor] = keys == null ? 0 : at;
+			givenFrom[contributor] = keys == null ? 0 : from;
+			retractedAt[contributor] = 0;
+			replace(revision, old, keys);
+		}
+		// The revisions the keys changed at in the process that wrote the segment, which the readers it holds were verified against.
+		for (index in 0...loadedKeys.length) {
+			var key = loadedKeys[index];
+			if (key + 1 >= changes.length) {
+				QueryRead.extend(counts, key + 1);
+				QueryRead.extend(changes, key + 2);
+				QueryRead.extend(inOld, key + 1);
+			}
+			changes[key + 1] = loadedChanges[index];
+		}
+		changes[0] = loadedWhole;
+	}
+
+	override function endSegment():Void {
+		loadedKeys = [];
+		loadedChanges = [];
 	}
 
 	inline function changed(key:Int, revision:Int):Void {

@@ -34,6 +34,25 @@ typedef IrErasureRequest = {
 /** Operations through G<Dynamic> dispatch to the physical owner without changing object identity. */
 @:nullSafety(Strict)
 class IrGenericOwnerErasure {
+	/** How a summary of requests is stored (`IrStageMemos.summary`). */
+	public static function summaryItems():compiler.ir.reuse.IrStageMemos.IrSummaryItems<IrErasureRequest>
+		return new compiler.ir.reuse.IrStageMemos.IrSummaryItems<IrErasureRequest>((request, table, output) -> {
+			output.int(request.kind);
+			output.text(request.name);
+			compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypes(request.arguments, table, output);
+			output.int(table.typeIndex(request.result));
+		}, (table, input, _) -> {
+			var kind = input.int(),
+				name = input.text(),
+				arguments = compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypes(table, input);
+			({
+				kind: kind,
+				name: name,
+				arguments: arguments,
+				result: table.typeAt(input.int())
+			}:IrErasureRequest);
+		});
+
 	public static inline final METHOD_REFERENCE = 0;
 	public static inline final ERASED = 1;
 	public static inline final TYPE_TEST = 2;

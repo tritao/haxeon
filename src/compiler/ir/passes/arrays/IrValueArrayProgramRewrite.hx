@@ -292,7 +292,7 @@ class IrValueArrayProgramRewrite {
 		}
 		var summary:compiler.ir.reuse.IrStageMemos.IrContributionSummary<Int> = stageMemos.summary("array-types");
 		return summary.collect(stageMemos.database, functions, fn -> readArrayTypes(fn.encodedBody()),
-			id -> Std.string(id), stageMemos.checks, "array types");
+			id -> IrTypeIdentity.text(IrTypeIds.type(id)), stageMemos.checks, "array types");
 	}
 
 	static function namesArray(type:IrType):Bool

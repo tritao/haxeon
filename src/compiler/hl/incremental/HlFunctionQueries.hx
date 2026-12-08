@@ -114,6 +114,7 @@ class HlFunctionQueries {
 			(left, right) -> left == right, null, key -> compiler.ir.model.IrSymbol.ofFunctionKey(key).name));
 		enumUses =
 			new IrContributionSummary<String>(database.register(new compiler.query.QuerySummary("hl-enum-uses")));
+		enumUses.persist(table, compiler.ir.reuse.IrStageMemos.IrSummaryItems.texts());
 		plainReach = database.register(new IrWalkMemo<IrBodyEdges, HlPlainBuild.HlPlainNames>("hl-plain-reach",
 			IrBodyEdges.same, null));
 		bodyEdges = new IrFunctionValues<IrBodyEdges>(database, "hl-body-edges", IrBodyEdges.same)
