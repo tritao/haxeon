@@ -3178,6 +3178,7 @@ class FrontendCompilation {
 	 * `PipelineSnapshot`).
 	 */
 	static function runIrPipeline(build:FrontendBuild):Void {
+		build.context.state.storedFunctions.readBy("ir-assembly");
 		var context = build.context,
 			generator = build.generator,
 			cached = build.cached,

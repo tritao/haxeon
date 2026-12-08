@@ -40,17 +40,23 @@ class CompilationPipeline {
 	/** How many of the bodies a loaded query store held this session decoded, of how many; null when it loaded none. */
 	static function storedBodiesDecoded(context:CompilationContext):Null<String> {
 		var table = context.state.storedFunctions;
-		return table.storedBodies == 0 ? null : table.decodedBodies + " of " + table.storedBodies;
+		if (table.storedBodies == 0)
+			return null;
+		var by = table.decodedByReader();
+		return table.decodedBodies + " of " + table.storedBodies + (by == "" ? "" : " [" + by + "]");
 	}
 
 	public static function compile(context:CompilationContext, entryModule:String, token:Null<CancellationToken>,
 			rollbackModules:Map<String, ModuleState>,
 			transactionStartedAt:Float, snapshotDoneAt:Float, frontendStartedAt:Float, ?indexSemantics = true,
 			?publicationBaseline:compiler.compilation.CompilerPublication.PublishedBaseline):CompileResult {
-		var parsedBefore = context.modulesParsed;
+		var parsedBefore = context.modulesParsed, functions = context.state.storedFunctions;
+		// Each stored body decoded is counted by what read it first (`IrFunctionTable.readBy`): the IR stages name themselves.
+		functions.readBy("frontend");
 		var frontend = FrontendCompilation.run(context, entryModule, token, rollbackModules, frontendStartedAt, true,
 			indexSemantics);
 		var modules = context.state.modules;
+		functions.readBy("backend");
 		var ir = frontend.ir,
 			names = frontend.moduleNames,
 			typedNew = frontend.typedProgram;

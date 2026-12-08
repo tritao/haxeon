@@ -52,6 +52,15 @@ class IrStageHooks {
 		prunePoint = true;
 
 	/**
+	 * Counts the stored bodies decoded from here on as read by `name` (`IrFunctionTable.readBy`), in a session; returns the reader
+	 * before it, which the caller restores. A stage that throws leaves its name, which only the next build's labels replace.
+	 */
+	public static function reading(context:IrPipelineContext, name:String):String {
+		var memos = context.stageMemos;
+		return memos == null ? "" : memos.table.readBy(name);
+	}
+
+	/**
 	 * The stage census: marks every function of a stage's input as input and not read (`IrFunction.census`) before the stage runs;
 	 * returns how many there are.
 	 */
@@ -164,6 +173,7 @@ class IrStageList {
 		for (stage in stages) {
 			var enabled = stage.enabled;
 			if (enabled == null || enabled(program, context)) {
+				var reader = IrStageHooks.reading(context, stage.name);
 				if (context.meter != null) {
 					var meter:compiler.core.IrPassMeter = context.meter,
 						input = IrStageHooks.censusStart(program.functions),
@@ -173,6 +183,7 @@ class IrStageList {
 					IrStageHooks.census(stage.name, input, program.functions, meter);
 				} else
 					program = stage.run(program, context);
+				IrStageHooks.reading(context, reader);
 				IrStageHooks.mark(stage.name);
 			}
 		}
@@ -211,6 +222,7 @@ class IrAssemblyStageList {
 			for (stage in stages) {
 				var enabled = stage.enabled;
 				if (enabled == null || enabled(assembly, context)) {
+					var reader = IrStageHooks.reading(context, stage.name);
 					if (context.meter != null) {
 						var meter:compiler.core.IrPassMeter = context.meter,
 							input = IrStageHooks.censusStart(assembly.functions),
@@ -220,6 +232,7 @@ class IrAssemblyStageList {
 						IrStageHooks.census(stage.name, input, assembly.functions, meter);
 					} else
 						assembly = stage.runSettled(assembly, context);
+					IrStageHooks.reading(context, reader);
 					IrStageHooks.mark(stage.name);
 				}
 				IrStageHooks.after(stage, assembly.functions, context);

@@ -19,12 +19,13 @@ mode=$("$haxeon_root/scripts/haxeon" dev tool-build-mode)
 roots=(src lib/portable stdlib)
 (cd "$haxeon_root" && find "${roots[@]}" -name '*.hx' | LC_ALL=C sort) > "$work/sources.txt"
 
+store=$work/store
 build() {
 	local run=$1
 	shift
 	if ! (cd "$haxeon_root" && "$("$haxeon_root/scripts/hashlink-path.sh")/hl" "$compiler" "--build-mode=$mode" \
 		--entry=tools.CompilerExecutable "${roots[@]/#/--root=}" "--sources-file=$work/sources.txt" \
-		"--query-store=$work/store" --verbosity=diagnostic "--output=$work/$run.hl" "$@") > "$work/$run.log" 2>&1; then
+		"--query-store=$store" --verbosity=diagnostic "--output=$work/$run.hl" "$@") > "$work/$run.log" 2>&1; then
 		tail -n 40 "$work/$run.log" >&2
 		echo "FAIL: the $run build of the compiler's own sources with a query store failed" >&2
 		exit 1
@@ -73,4 +74,29 @@ if ! grep -q 'reused: stored result' "$work/restart.log" || ! cmp -s "$work/cold
 	echo "FAIL: the same build after the restart was not answered by the stored result, or changed the output" >&2
 	exit 1
 fi
-echo "PASS: a restart from the query store moves no fact, types no function, makes nothing in the IR stages and writes the cold build's bytes, and the same build again is answered by the store; it parsed $parsed modules and decoded $decoded stored bodies ($((SECONDS - started)) s)"
+# Without the reuse checks a restart decodes a stored body only where a step reads the body rather than what the store keeps of it
+# (ADR 0025 decision 9). The build reports the decodes by the reader that made them, a stage by its name or the phase around the
+# stages; the readers listed still decode, each until what it reads of a function is stored, and any other fails.
+still_decoding=(backend class-type-tests entry-prune enum-dynamic-dispatch frontend inline-enum-lowering inliner ir-assembly
+	nullable-scalar-flow runtime-surface scalar-arguments)
+store=$work/plain-store
+build plain-cold
+build plain-restart
+if ! cmp -s "$work/plain-cold.hl" "$work/plain-restart.hl"; then
+	echo "FAIL: the restarted build without the reuse checks wrote other bytes than its cold build" >&2
+	exit 1
+fi
+plain=$(grep -o 'stored bodies decoded: [0-9]* of [0-9]*' "$work/plain-restart.log" | sed 's/stored bodies decoded: //' || true)
+readers=$(grep -o 'stored bodies decoded: [0-9]* of [0-9]* \[[^]]*\]' "$work/plain-restart.log" | sed 's/.*\[//; s/\]$//' || true)
+if [[ -z $plain ]]; then
+	echo "FAIL: the restarted build without the reuse checks did not report the stored bodies it decoded" >&2
+	exit 1
+fi
+for entry in ${readers//,/}; do
+	name=${entry%=*}
+	if [[ " ${still_decoding[*]} " != *" $name "* ]]; then
+		echo "FAIL: $name decoded ${entry#*=} stored bodies in a restart without the reuse checks, where it reads what the store keeps ($readers)" >&2
+		exit 1
+	fi
+done
+echo "PASS: a restart from the query store moves no fact, types no function, makes nothing in the IR stages and writes the cold build's bytes, and the same build again is answered by the store; it parsed $parsed modules and decoded $decoded stored bodies, $plain without the reuse checks${readers:+ ($readers)} ($((SECONDS - started)) s)"

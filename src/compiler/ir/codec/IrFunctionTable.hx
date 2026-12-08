@@ -59,6 +59,26 @@ class IrFunctionTable extends QueryObjectTable {
 
 	public var decodedBodies(default, null) = 0;
 
+	/** What is reading now, which a decode is counted by (`decodedBy`): the stage running, else the phase of the build. */
+	var reader = "";
+
+	/** By reader, how many stored bodies it was the first to read. */
+	final decodedBy:Map<String, Int> = [];
+
+	/** Counts the decodes from here on by `name`, and returns the reader before it, for the caller to restore. */
+	public function readBy(name:String):String {
+		var before = reader;
+		reader = name;
+		return before;
+	}
+
+	/** The readers that decoded stored bodies, `name=count` by name, comma separated; empty when none did. */
+	public function decodedByReader():String {
+		var names = [for (name in decodedBy.keys()) name];
+		names.sort(Reflect.compare);
+		return [for (name in names) name + "=" + decodedBy.get(name)].join(", ");
+	}
+
 	/**
 	 * The identities the segment being written names, its bodies' and those the kinds' codecs write (`typeIndex`); and, while a
 	 * segment is loaded, the segment's.
@@ -144,6 +164,7 @@ class IrFunctionTable extends QueryObjectTable {
 	/** Numbers `body`, decoded from the store's body `number` at its first read (`IrStoredBody`), as the body the store holds. */
 	public function bodyDecoded(body:compiler.ir.model.IrBody, number:Int):Void {
 		decodedBodies++;
+		decodedBy.set(reader, (decodedBy.get(reader) ?? 0) + 1);
 		bodyNumbers.set(body, number);
 	}
 
