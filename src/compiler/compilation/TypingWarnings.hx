@@ -166,11 +166,22 @@ class TypingWarnings {
 
 	/** The canonical names of the functions, methods and classes the module declares now. */
 	static function declarations(state:ModuleState, entryModule:String):Map<String, Bool> {
-		var declared:Map<String, Bool> = [];
-		for (local in state.signatureFingerprints.keys())
+		var declared:Map<String, Bool> = [], ast = state.parsedAst();
+		function add(local:String):Void
 			declared.set(ModuleCanonicalizer.canonicalName(state.name, entryModule, local), true);
-		for (className in state.wireFieldFingerprints.keys())
+		for (fn in ast.functions)
+			add(fn.name);
+		for (decl in ast.classes) {
+			var className = ModuleCanonicalizer.typePath(state.name, ast.packageName, decl.name, decl.visibility);
 			declared.set(className, true);
+			for (method in decl.methods)
+				add(className + "." + method.name);
+		}
+		for (decl in ast.abstracts) {
+			var abstractName = ModuleCanonicalizer.typePath(state.name, ast.packageName, decl.name, decl.visibility);
+			for (method in decl.methods)
+				add(abstractName + "." + method.name);
+		}
 		return declared;
 	}
 

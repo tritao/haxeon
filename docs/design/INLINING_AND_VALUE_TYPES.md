@@ -132,7 +132,7 @@ So a caller that inlined a callee would keep the old body after the callee is ed
   `IrObjectReflection`.
 - `inline function` becomes a stronger hint (larger budget). The parser currently drops it for methods and functions
   (`syntax/Parser.hx:212, 538-596, 778`); `AstFunction` and `TypedFunction` need an optional flag, and
-  `ModuleChangeAnalyzer` must treat a change of it as a signature-level change.
+  the function's canonical signature (`CanonicalDigest`) must include it, so that a change of it moves its `Signature` fact.
 
 ### Mechanics
 

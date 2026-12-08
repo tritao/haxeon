@@ -89,6 +89,11 @@ class ModuleUnits {
 	/** How many units wait for their IR (`ModuleUnit.irPending`). */
 	var pendingCount = 0;
 
+	/** How many units made objects (`ModuleUnit.made`), and how many use key path literals: few do, and a build reads them all. */
+	var madeCount = 0;
+
+	var keyPathCount = 0;
+
 	public function new()
 		units = [];
 
@@ -137,6 +142,14 @@ class ModuleUnits {
 		return unit != null && unit.typedBody;
 	}
 
+	/** Whether a unit made objects. */
+	public inline function anyMade():Bool
+		return madeCount > 0;
+
+	/** Whether a unit uses key path literals. */
+	public inline function anyKeyPathUses():Bool
+		return keyPathCount > 0;
+
 	/** Whether a unit waits for its IR. */
 	public inline function anyPending():Bool
 		return pendingCount > 0;
@@ -165,6 +178,7 @@ class ModuleUnits {
 		var unit = writable(name);
 		unit.typed = fn;
 		unit.setTypedAt(revision);
+		keyPathCount += (keyPathUses != null ? 1 : 0) - (unit.keyPathUses != null ? 1 : 0);
 		unit.keyPathUses = keyPathUses;
 	}
 
@@ -201,6 +215,7 @@ class ModuleUnits {
 		var unit = made != null ? writable(name) : units.get(name);
 		if (unit == null)
 			return;
+		madeCount += (made != null ? 1 : 0) - (unit.made != null ? 1 : 0);
 		unit.made = made;
 		if (made == null)
 			release(name, unit);
@@ -213,12 +228,16 @@ class ModuleUnits {
 			return;
 		unit.typed = null;
 		unit.setTypedAt(0);
+		if (unit.keyPathUses != null)
+			keyPathCount--;
 		unit.keyPathUses = null;
 		unit.ir = null;
 		if (unit.irPending) {
 			unit.setIrPending(false);
 			pendingCount--;
 		}
+		if (unit.made != null)
+			madeCount--;
 		unit.made = null;
 		release(name, unit);
 	}
@@ -248,21 +267,33 @@ class ModuleUnits {
 	public function releaseIr():Void
 		each(unit -> unit.ir = null);
 
-	public function clearPending():Void {
+	public function clearPending():Void
 		each(unit -> unit.setIrPending(false));
-		pendingCount = 0;
-	}
 
-	/** Applies `change` to every unit, then drops the units it left empty. */
+	/** Applies `change` to every unit, then drops the units it left empty and counts the parts again. */
 	function each(change:ModuleUnit->Void):Void {
 		var emptied:Array<String> = [];
+		pendingCount = 0;
+		madeCount = 0;
+		keyPathCount = 0;
 		for (name => unit in units) {
 			change(unit);
 			if (unit.empty())
 				emptied.push(name);
+			else
+				count(unit);
 		}
 		for (name in emptied)
 			units.remove(name);
+	}
+
+	function count(unit:ModuleUnit):Void {
+		if (unit.irPending)
+			pendingCount++;
+		if (unit.made != null)
+			madeCount++;
+		if (unit.keyPathUses != null)
+			keyPathCount++;
 	}
 
 	public function copy():ModuleUnits {
@@ -270,6 +301,8 @@ class ModuleUnits {
 		for (name => unit in units)
 			result.units.set(name, unit.copy());
 		result.pendingCount = pendingCount;
+		result.madeCount = madeCount;
+		result.keyPathCount = keyPathCount;
 		return result;
 	}
 

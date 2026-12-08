@@ -24,9 +24,8 @@ class CodeIdentityTable {
 	static inline final END = "/*IDENTITY-END*/";
 
 	/** Refreshes the generated table if the program reaches it (a program that never reads identities pays nothing). */
-	public static function refresh(context:CompilationContext, names:Array<String>, rollback:Map<String, ModuleState>,
-			entry:String,
-			body:Map<String, Bool>, signatures:Map<String, Bool>, structural:Map<String, Bool>):Void {
+	public static function refresh(context:CompilationContext, names:Array<String>,
+			rollback:Map<String, ModuleState>):Void {
 		if (names.indexOf(StdlibNames.CODE_IDENTITY_TABLE) < 0)
 			return;
 		var modules = context.state.modules;
@@ -42,7 +41,7 @@ class CodeIdentityTable {
 		state = context.state.writableState(StdlibNames.CODE_IDENTITY_TABLE, rollback);
 		state.render(new SourceFile(state.source.path, text, state.source.isStandardLibrarySource,
 			state.source.physicalPath));
-		context.parse(state, entry, body, signatures, structural);
+		context.parse(state);
 		context.moduleAnalyzer.addTypeDependencies(state);
 	}
 

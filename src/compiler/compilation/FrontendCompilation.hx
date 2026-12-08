@@ -134,9 +134,6 @@ private class FrontendBuild {
 	public var parseCountAtStart:Float;
 
 	// The module graph.
-	public var bodyChanged:Map<String, Bool>;
-	public var signatureChanged:Map<String, Bool>;
-	public var structuralChanged:Map<String, Bool>;
 	public var names:Array<String>;
 	public var initializationClasses:Array<String>;
 	public var graphParseMs = 0.0;
@@ -453,11 +450,8 @@ class FrontendCompilation {
 	 */
 	public static function run(context:CompilationContext, entryModule:String, token:Null<CancellationToken>,
 			rollbackModules:Map<String, ModuleState>,
-			snapshotDoneAt:Float, ?lowerToIr = true, ?indexSemantics = true, ?pendingBody:Map<String, Bool>,
-			?pendingSignatures:Map<String, Bool>,
-			?pendingStructural:Map<String, Bool>):FrontendResult {
-		var tables = throughTables(context, entryModule, token, rollbackModules, lowerToIr, indexSemantics, pendingBody,
-			pendingSignatures, pendingStructural);
+			snapshotDoneAt:Float, ?lowerToIr = true, ?indexSemantics = true):FrontendResult {
+		var tables = throughTables(context, entryModule, token, rollbackModules, lowerToIr, indexSemantics);
 		if (tables.result != null)
 			return tables.result;
 		var build = tables.build;
@@ -519,9 +513,7 @@ class FrontendCompilation {
 	 * compile that keeps no session releases the typed program here, and a dead slot of a longer-lived frame would keep it alive.
 	 */
 	static function throughTables(context:CompilationContext, entryModule:String, token:Null<CancellationToken>,
-			rollbackModules:Map<String, ModuleState>, lowerToIr:Bool, indexSemantics:Bool,
-			pendingBody:Null<Map<String, Bool>>, pendingSignatures:Null<Map<String, Bool>>,
-			pendingStructural:Null<Map<String, Bool>>):{
+			rollbackModules:Map<String, ModuleState>, lowerToIr:Bool, indexSemantics:Bool):{
 				result:Null<FrontendResult>,
 				build:Null<FrontendBuild>
 			} {
@@ -530,7 +522,7 @@ class FrontendCompilation {
 		var build = new FrontendBuild(context, entryModule, token, rollbackModules, lowerToIr, indexSemantics);
 		startPass(build);
 		checkCancelled(token);
-		resolveGraph(build, pendingBody, pendingSignatures, pendingStructural);
+		resolveGraph(build);
 		if (PeakProbe.on())
 			PeakProbe.mark("graph-done",
 				"modules=" + build.names.length + " loaded=" + Lambda.count(context.state.modules)
@@ -681,19 +673,12 @@ class FrontendCompilation {
 		return names;
 	}
 
-	static function resolveGraph(build:FrontendBuild, pendingBody:Null<Map<String, Bool>>,
-			pendingSignatures:Null<Map<String, Bool>>, pendingStructural:Null<Map<String, Bool>>):Void {
+	static function resolveGraph(build:FrontendBuild):Void {
 		var context = build.context,
 			entryModule = build.entryModule,
 			token = build.token,
 			modules = context.state.modules,
 			graph = context.graph;
-		var bodyChanged:Map<String, Bool> = pendingBody == null ? [] : pendingBody,
-			signatureChanged:Map<String, Bool> = pendingSignatures == null ? [] : pendingSignatures,
-			structuralChanged:Map<String, Bool> = pendingStructural == null ? [] : pendingStructural;
-		build.bodyChanged = bodyChanged;
-		build.signatureChanged = signatureChanged;
-		build.structuralChanged = structuralChanged;
 		// Placeholders go when this pass does not tolerate unresolved names (so strict checks like `validate` never see them)
 		// or before names are resolved again for a changed set of modules, so none shadows a module that is now there;
 		// reachability makes them again for what is still missing.
@@ -712,7 +697,10 @@ class FrontendCompilation {
 			names:Array<String> = [],
 			initializationClasses:Array<String> = [],
 			cachedReachability = context.state.cachedReachability(reachabilityKey),
-			reuseGraph = cachedReachability != null;
+			reuseGraph = cachedReachability != null,
+			// A module analyzed again since the graph was cached has dependencies of its own (`cacheReachability`), and may
+			// declare other classes.
+			analyzedAgain:Array<String> = [];
 		if (cachedReachability != null)
 			for (name in cachedReachability.names) {
 				var state = modules.get(name);
@@ -722,14 +710,27 @@ class FrontendCompilation {
 				}
 				if (state.ast == null)
 					state = parseReached(build, name);
-				if (!SessionState.sameDependencies(cachedReachability.dependencies.get(name), state.dependencies))
+				var cached = cachedReachability.dependencies.get(name);
+				if (cached != state.dependencies)
+					analyzedAgain.push(name);
+				if (!SessionState.sameDependencies(cached, state.dependencies))
 					reuseGraph = false;
 			}
-		if (!CompilationContext.mapIsEmpty(structuralChanged))
-			reuseGraph = false;
 		if (reuseGraph && cachedReachability != null) {
 			names = cachedReachability.names.copy();
-			initializationClasses = cachedReachability.initializationClasses.copy();
+			var classes = cachedReachability.classes, sameClasses = true;
+			for (name in analyzedAgain)
+				if (!SessionState.sameDependencies(classes.get(name), classesOf(modules, name)))
+					sameClasses = false;
+			if (sameClasses) {
+				initializationClasses = cachedReachability.initializationClasses.copy();
+				if (analyzedAgain.length > 0)
+					context.state.cacheReachability(reachabilityKey, names, initializationClasses, classes);
+			} else {
+				classes = [for (name in names) name => classesOf(modules, name)];
+				initializationClasses = initializationOrder(names, classes);
+				context.state.cacheReachability(reachabilityKey, names, initializationClasses, classes);
+			}
 			if (context.tolerateUnresolved)
 				context.moduleAnalyzer.suggestImports(ModuleReachability.reportMissing(modules, names,
 					name -> context.state.writableState(name, build.rollbackModules)));
@@ -753,22 +754,14 @@ class FrontendCompilation {
 				releasePlaceholder(context, placeholder);
 			var initializationStartedAt = now();
 			graph.rebuild(modules);
-			// Haxe's type order: modules by path, each module's classes as it declares them (`StaticInitializationOrder`).
-			var initializationNames = names.copy();
-			initializationNames.sort(compiler.ir.pipeline.StaticInitializationOrder.compareModules);
-			for (name in initializationNames) {
-				var state = modules.get(name), ast = state.parsedAst();
-				for (classDecl in ast.classes)
-					initializationClasses.push(ModuleCanonicalizer.typePath(name, ast.packageName, classDecl.name,
-						classDecl.visibility));
-			}
-			context.state.cacheReachability(reachabilityKey, names, initializationClasses);
+			var classes = [for (name in names) name => classesOf(modules, name)];
+			initializationClasses = initializationOrder(names, classes);
+			context.state.cacheReachability(reachabilityKey, names, initializationClasses, classes);
 			build.graphInitializationMs = now() - initializationStartedAt;
 		}
 		build.names = names;
 		build.initializationClasses = initializationClasses;
-		compiler.modules.CodeIdentityTable.refresh(context, names, build.rollbackModules, entryModule, bodyChanged,
-			signatureChanged, structuralChanged);
+		compiler.modules.CodeIdentityTable.refresh(context, names, build.rollbackModules);
 		build.frontendGraphDoneAt = now();
 		build.allocationAfterGraph = AllocationMeter.sample();
 	}
@@ -810,12 +803,31 @@ class FrontendCompilation {
 		return false;
 	}
 
+	/** Haxe's type order: modules by path, each module's classes as it declares them (`StaticInitializationOrder`). */
+	static function initializationOrder(names:Array<String>, classes:Map<String, Array<String>>):Array<String> {
+		var ordered = names.copy(), result:Array<String> = [];
+		ordered.sort(compiler.ir.pipeline.StaticInitializationOrder.compareModules);
+		for (name in ordered)
+			for (path in classes.get(name) ?? [])
+				result.push(path);
+		return result;
+	}
+
+	/** The classes module `name` declares, by path, in order. */
+	static function classesOf(modules:Map<String, ModuleState>, name:String):Array<String> {
+		var ast = modules.get(name).parsedAst();
+		return [
+			for (classDecl in ast.classes)
+				ModuleCanonicalizer.typePath(name, ast.packageName, classDecl.name, classDecl.visibility)
+		];
+	}
+
 	/** Parses a module the graph reached without a syntax tree and records its type dependencies, timing each. */
 	static function parseReached(build:FrontendBuild, name:String):ModuleState {
 		var context = build.context;
 		var phaseStarted = now();
 		var state = context.state.writableState(name, build.rollbackModules);
-		context.parse(state, build.entryModule, build.bodyChanged, build.signatureChanged, build.structuralChanged);
+		context.parse(state);
 		build.graphParseMs += now() - phaseStarted;
 		phaseStarted = now();
 		context.moduleAnalyzer.addTypeDependencies(state);
@@ -852,8 +864,7 @@ class FrontendCompilation {
 			var previousSemantic = context.state.semanticProgram;
 			var canReuseSemantic = previousSemantic != null
 				&& (previousSemantic.tolerated != null) == context.tolerateUnresolved
-				&& CompilationContext.mapIsEmpty(build.signatureChanged)
-				&& CompilationContext.mapIsEmpty(build.structuralChanged)
+				&& context.state.declarationFacts.declarationsChangedAt <= context.state.semanticProgramAt
 				&& sameDeclarations(previousSemantic.program, canonicalProgram);
 			var semantic:SemanticProgram, leftOut = leftOutDeclarations(context, names);
 			// Reused declarations are the same declarations, from the same modules, so what they left out is the same too.
@@ -946,6 +957,7 @@ class FrontendCompilation {
 			build.checkedBodies = typedResult.checkedBodies;
 			checkTypedRuntimeDependencies(context, runtimeDependencies, names);
 			context.state.semanticProgram = semantic;
+			context.state.semanticProgramAt = context.state.declarationFacts.revision;
 			semantic.declarations.bindReads(null);
 			reportTolerated(build, toleratedFrom, names);
 		} catch (error:CompileError) {
@@ -1002,7 +1014,7 @@ class FrontendCompilation {
 	/**
 		Before an analysis types the `selected` bodies again over the kept declarations: what an earlier typing tolerated in one
 		of them goes (typing it again records what is still unknown there), and the rest are moved to their module's current text,
-		found as the body is (`BodyFingerprint`: by its line's text, nearest where it was), so no older text is kept.
+		found as the body is (by its line's text, nearest where it was), so no older text is kept.
 	**/
 	static function carryTolerated(context:CompilationContext, semantic:SemanticProgram,
 			selected:Map<String, Bool>):Void {
@@ -3402,7 +3414,7 @@ class FrontendCompilation {
 	static function checkFrontendReuse(build:FrontendBuild, inputs:PipelineInputs):Void {
 		var fresh = build.context.over(build.context.state.freshFromSources()), freshBuild:Null<FrontendBuild> = null;
 		try
-			freshBuild = throughTables(fresh, build.entryModule, build.token, [], true, false, null, null, null).build
+			freshBuild = throughTables(fresh, build.entryModule, build.token, [], true, false).build
 		catch (error:CompileError)
 			throw new InternalError('--check-reuse: the frontend run afresh fails where the warm build passed (${error.message})');
 		if (freshBuild == null)
@@ -3428,7 +3440,7 @@ class FrontendCompilation {
 		state.classIds = build.context.state.classIds;
 		var fresh = build.context.over(state), freshBuild:Null<FrontendBuild> = null;
 		try
-			freshBuild = throughTables(fresh, build.entryModule, build.token, [], true, false, null, null, null).build
+			freshBuild = throughTables(fresh, build.entryModule, build.token, [], true, false).build
 		catch (error:CompileError)
 			throw new InternalError('--check-reuse: the live build run afresh fails where the warm build passed (${error.message})');
 		if (freshBuild == null)
@@ -3532,7 +3544,7 @@ class FrontendCompilation {
 		var used:Map<String, Bool> = [];
 		for (name in names) {
 			var state = context.state.modules.get(name);
-			if (state != null)
+			if (state != null && state.units.anyKeyPathUses())
 				for (_ => unit in state.units.all) {
 					var literals = unit.keyPathUses;
 					if (literals != null)
@@ -4086,7 +4098,7 @@ class FrontendCompilation {
 		build.declaredObjects = null;
 		for (name in build.names) {
 			var state = modules.get(name);
-			if (state != null)
+			if (state != null && state.units.anyMade())
 				for (_ => unit in state.units.all) {
 					var made = unit.made;
 					if (made != null)

@@ -24,7 +24,6 @@ class ModuleAnalyzer {
 	final modules:Map<String, ModuleState>;
 	final types:TypeRegistry;
 	final natives:NativeRegistry;
-	final compiledOnce:Bool;
 	final buildSemanticModels:Bool;
 	/**
 	 * Whether a module keeps its tokens after its parse: a kept session reads them again (`lastGoodTokens`, semantic models), but for
@@ -53,7 +52,7 @@ class ModuleAnalyzer {
 	 */
 	var resolutionReads:Null<Map<Int, Bool>> = null;
 
-	public function new(modules:Map<String, ModuleState>, types:TypeRegistry, natives:NativeRegistry, compiledOnce:Bool,
+	public function new(modules:Map<String, ModuleState>, types:TypeRegistry, natives:NativeRegistry,
 			defines:Map<String, String>, target:compiler.backend.Backend.BackendTarget,
 			sourceLoader:ModuleSourceLoader, ?buildSemanticModels = true, ?declarationOwners:DeclarationOwners,
 			?keepsTokens = true, ?scriptModule:String, ?options:compiler.CompileOptions) {
@@ -62,7 +61,6 @@ class ModuleAnalyzer {
 		this.modules = modules;
 		this.types = types;
 		this.natives = natives;
-		this.compiledOnce = compiledOnce;
 		this.buildSemanticModels = buildSemanticModels;
 		this.keepsTokens = keepsTokens || buildSemanticModels;
 		this.defines = defines;
@@ -156,9 +154,7 @@ class ModuleAnalyzer {
 		}
 	}
 
-	public function parse(state:ModuleState, entry:String, bodyChanged:Map<String, Bool>,
-			signatureChanged:Map<String, Bool>,
-			structuralChanged:Map<String, Bool>):Void {
+	public function parse(state:ModuleState):Void {
 		if (state.ast != null) {
 			if (buildSemanticModels && state.semanticModel == null)
 				state.semanticModel = new compiler.semantic.SemanticModel(state.parsedAst(), state.source, state.name,
@@ -192,13 +188,7 @@ class ModuleAnalyzer {
 			throw error;
 		}
 		resolveSourceDependencies(state);
-		var ast = state.parsedAst(), typeAliases = AliasTable.of(importAliases(ast.imports));
-		ModuleCanonicalizer.addDeclaredTypeAliases(typeAliases, ast, state.name);
-		var changes = ModuleChangeAnalyzer.analyze(state, entry, typeAliases, types, compiledOnce);
-		mergeChanges(bodyChanged, changes.bodyChanged);
-		mergeChanges(signatureChanged, changes.signatureChanged);
-		mergeChanges(structuralChanged, changes.structuralChanged);
-		ModuleChangeAnalyzer.publish(state, changes);
+		declareClasses(state);
 		state.dirty = false;
 	}
 
@@ -1022,9 +1012,36 @@ class ModuleAnalyzer {
 			|| root == StdlibNames.STD || root == StdlibNames.STRING_TOOLS || root == "Type";
 	}
 
-	static function mergeChanges(target:Map<String, Bool>, source:Map<String, Bool>):Void
-		for (name in source.keys())
-			target.set(name, true);
+	/** Declares the module's classes, with their fields and methods, in the session's registry of runtime types. */
+	function declareClasses(state:ModuleState):Void {
+		var ast = state.parsedAst();
+		for (classDecl in ast.classes) {
+			var className = ModuleCanonicalizer.typePath(state.name, ast.packageName, classDecl.name,
+				classDecl.visibility),
+				base = classDecl.base;
+			var fields:Array<compiler.types.TypeRegistry.DeclaredField> = [for (field in classDecl.fields)
+				{
+					name: field.name,
+					type: SemanticSignature.parsed(field.type ?? compiler.syntax.Ast.AstType.InferredType, ast.aliases)
+				}],
+				methods:Array<compiler.types.TypeRegistry.DeclaredMethod> = [for (method in classDecl.methods)
+					{
+						name: method.name, signature: SemanticSignature.parsedFunction(method, ast.aliases)
+					}];
+			var isValue = classDecl.isStruct == true, isNativeValue = false;
+			for (metadata in classDecl.metadata)
+				if (metadata.name == "value")
+					isValue = true;
+				else if (metadata.name == "repr" && metadata.arguments.length == 1)
+					switch metadata.arguments[0] {
+						case compiler.syntax.Ast.AstExpression.StringLiteral("C", _):
+							isNativeValue = true;
+						case _:
+					}
+			types.declareClass(className, base == null ? null : SemanticSignature.parsed(base, ast.aliases), fields,
+				methods, isValue && !isNativeValue);
+		}
+	}
 }
 
 /** A module's source parsed ahead of its own parse, for an import lookup. */

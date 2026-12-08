@@ -117,7 +117,7 @@ class CompilationContext {
 		liveFieldReserve = owner.liveFieldReserve;
 		// A copy: the loader remembers the names no root holds, and each build probes again for those.
 		// Only builds that construct semantic models (IDE/language service) read retained token tables after parsing.
-		moduleAnalyzer = new ModuleAnalyzer(state.modules, state.types, natives, state.compiledOnce, defines,
+		moduleAnalyzer = new ModuleAnalyzer(state.modules, state.types, natives, defines,
 			owner.backendTarget, owner.sourceLoader.copy(), buildSemanticModels,
 			state.declarationOwners, buildSemanticModels, options.scriptModule, options);
 	}
@@ -127,10 +127,9 @@ class CompilationContext {
 		return new CompilationContext(owner, state, buildSemanticModels, requireEntry, lowers, tolerateUnresolved,
 			indexedBodyModules);
 
-	public function parse(module:ModuleState, entry:String, body:Map<String, Bool>, signatures:Map<String, Bool>,
-			structural:Map<String, Bool>):Void {
+	public function parse(module:ModuleState):Void {
 		var startedAt = Sys.time() * 1000.0, before = AllocationMeter.sample();
-		moduleAnalyzer.parse(module, entry, body, signatures, structural);
+		moduleAnalyzer.parse(module);
 		var after = AllocationMeter.sample();
 		parseMs += Sys.time() * 1000.0 - startedAt;
 		parseBytes += after.bytes - before.bytes;

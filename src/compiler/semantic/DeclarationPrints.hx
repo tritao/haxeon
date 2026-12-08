@@ -117,6 +117,12 @@ class DeclarationPrints {
 	static inline final FUNCTIONS = 256;
 	static inline final KIND_MASK = 511;
 
+	/**
+	 * A body entry's tag bit: the function leaves its signature, in part, to its body (`AstFunctions.leavesSignatureToInference`),
+	 * so a change of the body is one of a declaration too (`DeclarationFacts.declarationsChangedAt`).
+	 */
+	static inline final SIGNATURE_SOURCE = 512;
+
 	/** A type's shape entry names the kind of declaration it is from this bit on, as one of the kind bits above. */
 	static inline final DECLARATION_SHIFT = 12;
 
@@ -222,9 +228,11 @@ class DeclarationPrints {
 		if (slot != FACT)
 			return;
 		var aspect = facts.aspect(id);
-		if (aspect == FactAspect.Body || aspect == FactAspect.Snapshot)
+		if (aspect == FactAspect.Body || aspect == FactAspect.Snapshot) {
 			facts.changed(id);
-		else
+			if ((tag & SIGNATURE_SOURCE) != 0)
+				facts.signatureSourceChanged();
+		} else
 			changedDeclaration(id);
 		if (aspect == FactAspect.Shape && presence)
 			facts.kindChanged(id);
@@ -427,7 +435,7 @@ class DeclarationPrints {
 		for (field in decl.fields) {
 			var initializer = field.initializer;
 			if (initializer != null)
-				printOrWalk(facts.id(FactAspect.Initializer, name + "." + field.name), field.span, false,
+				printOrWalk(facts.id(FactAspect.Initializer, name + "." + field.name), field.span, false, 0,
 					() -> canonical.expression(initializer, PositionsCount.Lines));
 		}
 	}
@@ -475,6 +483,7 @@ class DeclarationPrints {
 	function body(id:Int, fn:AstFunction):Void {
 		var generic = fn.typeParameters != null && fn.typeParameters.length > 0;
 		printOrWalk(id, fn.span, generic,
+			compiler.syntax.AstFunctions.leavesSignatureToInference(fn) ? SIGNATURE_SOURCE : 0,
 			() -> canonical.statements(fn.body.statements, generic ? PositionsCount.Offsets : PositionsCount.Lines));
 	}
 
@@ -483,7 +492,7 @@ class DeclarationPrints {
 	 * offset, for `generic`) in the same scope, since its canonical form is then the same, and otherwise the digest of the form
 	 * `walk` feeds. Records the text's own print too, for the next build.
 	 */
-	function printOrWalk(id:Int, span:compiler.core.Source.SourceSpan, generic:Bool, walk:() -> Void):Void {
+	function printOrWalk(id:Int, span:compiler.core.Source.SourceSpan, generic:Bool, tag:Int, walk:() -> Void):Void {
 		var file = span.file;
 		if (file.text.length > 0) {
 			digest.string(file.path);
@@ -495,12 +504,13 @@ class DeclarationPrints {
 				kept = text >= 0 ? before.find(id * 4 + FACT) : -1;
 			if (kept >= 0 && before.sameLanes(text, lanes, lanes.length - 4)) {
 				var at = kept * 4;
-				record(id, FACT, 0, before.lanes[at], before.lanes[at + 1], before.lanes[at + 2], before.lanes[at + 3]);
+				record(id, FACT, tag, before.lanes[at], before.lanes[at + 1], before.lanes[at + 2],
+					before.lanes[at + 3]);
 				return;
 			}
 		}
 		walk();
-		entry(id, FACT, 0);
+		entry(id, FACT, tag);
 	}
 
 	static function isValueClass(decl:AstClass):Bool {

@@ -43,14 +43,12 @@ class UnreachableFunctions {
 			var state = compiler.modules.get(moduleName);
 			if (state == null || state.ast == null || state.source.isStandardLibrarySource)
 				continue;
-			var ast = state.parsedAst(), declared = state.signatureFingerprints;
+			var ast = state.parsedAst();
 			function check(owner:Null<String>, fn:AstFunction):Void {
 				if (fn.isExtern == true)
 					return;
-				var key = keyOf(declared, owner, fn.name);
-				if (key == null)
-					return;
-				var name = ModuleCanonicalizer.canonicalName(moduleName, entryModule, key);
+				var name = ModuleCanonicalizer.canonicalName(moduleName, entryModule,
+					owner == null ? fn.name : owner + "." + fn.name);
 				if (!reached.exists(name))
 					found.push({name: name, module: moduleName, span: fn.nameSpan ?? fn.span});
 			}
@@ -59,30 +57,16 @@ class UnreachableFunctions {
 			for (decl in ast.classes)
 				if (decl.isExtern != true)
 					for (method in decl.methods)
-						check(decl.name, method);
+						check(ModuleCanonicalizer.typePath(moduleName, ast.packageName, decl.name, decl.visibility),
+							method);
 			for (decl in ast.abstracts)
 				for (method in decl.methods)
-					check(decl.name, method);
+					check(ModuleCanonicalizer.typePath(moduleName, ast.packageName, decl.name, decl.visibility),
+						method);
 		}
 		found.sort((left, right) -> left.span.file.path == right.span.file.path ? left.span.start
 			- right.span.start : Reflect.compare(left.span.file.path, right.span.file.path));
 		return found;
-	}
-
-	/**
-	 * The key a module's declared functions (`ModuleState.signatureFingerprints`) give the function `name` of type `owner`, or
-	 * of the module when `owner` is null: the owner's name is qualified by its package when the type is named like its module.
-	 */
-	static function keyOf(declared:Map<String, String>, owner:Null<String>, name:String):Null<String> {
-		if (owner == null)
-			return declared.exists(name) ? name : null;
-		var local = owner + "." + name;
-		if (declared.exists(local))
-			return local;
-		for (key in declared.keys())
-			if (StringTools.endsWith(key, "." + local))
-				return key;
-		return null;
 	}
 
 	/**

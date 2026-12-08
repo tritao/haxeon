@@ -31,6 +31,9 @@ typedef ReachabilityCache = {
 	final names:Array<String>;
 	final dependencies:Map<String, Array<String>>;
 	final initializationClasses:Array<String>;
+
+	/** Each module's part of `initializationClasses`: the classes it declares, in order. */
+	final classes:Map<String, Array<String>>;
 }
 
 /**
@@ -59,6 +62,12 @@ class SessionState {
 	public var lifetimeGroups:Map<String, String> = [];
 
 	public var semanticProgram:Null<SemanticProgram> = null;
+
+	/**
+	 * The facts' revision `semanticProgram` was made at: a build reuses it while no declaration changed since
+	 * (`DeclarationFacts.declarationsChangedAt`).
+	 */
+	public var semanticProgramAt = 0;
 
 	/**
 	 * The purity and never-returns answers over the last canonical program (`SemanticAssembly`). Every copy shares them: they are
@@ -380,7 +389,7 @@ class SessionState {
 	}
 
 	/**
-	 * Releases the records only a next build reads to decide what to redo (dependency edges, fingerprints, the answers typed bodies
+	 * Releases the records only a next build reads to decide what to redo (dependency edges, the answers typed bodies
 	 * relied on, the inferred signatures and declaration types), for a compile that keeps no session once its frontend has assembled
 	 * the IR tables, with the facts the typed units' reads name. Changes the modules in place, as `releaseRetained` does.
 	 */
@@ -389,16 +398,6 @@ class SessionState {
 		programUnits = null;
 		purity.clear();
 		for (state in modules) {
-			state.signatureFingerprints = [];
-			state.interfaceFingerprints = [];
-			state.aliasFingerprints = [];
-			state.enumFingerprints = [];
-			state.wireFieldFingerprints = [];
-			state.abstractFingerprints = [];
-			state.ownerConstraintFingerprints = [];
-			state.staticFieldFingerprints = [];
-			state.instanceInitializerFingerprints = [];
-			state.bodyFingerprints = [];
 			state.bodyReferences = [];
 			state.declarationTypeDigests = [];
 			state.inferredSignatures = [];
@@ -503,6 +502,7 @@ class SessionState {
 		result.lastProgramFacts = lastProgramFacts;
 		result.lifetimeGroups = lifetimeGroups;
 		result.semanticProgram = semanticProgram;
+		result.semanticProgramAt = semanticProgramAt;
 		result.unitsCheckedAt = unitsCheckedAt;
 		result.unitsCheckedIn = unitsCheckedIn;
 		result.unitsPending = unitsPending;
@@ -613,7 +613,7 @@ class SessionState {
 	public function cachedReachability(key:String):Null<ReachabilityCache>
 		return reachabilityCache.get(key);
 
-	/** Whether a module depends on what `cached` recorded of it: compared name by name, so a build that reuses the graph makes nothing. */
+	/** Whether two lists of names are the same, in order: a module's dependencies as `cached` recorded them, or its classes. */
 	public static function sameDependencies(cached:Null<Array<String>>, dependencies:Array<String>):Bool {
 		if (cached == dependencies)
 			return true;
@@ -625,7 +625,8 @@ class SessionState {
 		return true;
 	}
 
-	public function cacheReachability(key:String, names:Array<String>, initializationClasses:Array<String>):Void {
+	public function cacheReachability(key:String, names:Array<String>, initializationClasses:Array<String>,
+			classes:Map<String, Array<String>>):Void {
 		var dependencies:Map<String, Array<String>> = [];
 		for (name in names) {
 			var state = modules.get(name);
@@ -636,7 +637,8 @@ class SessionState {
 		reachabilityCache.set(key, {
 			names: names.copy(),
 			dependencies: dependencies,
-			initializationClasses: initializationClasses.copy()
+			initializationClasses: initializationClasses.copy(),
+			classes: classes
 		});
 	}
 }

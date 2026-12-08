@@ -213,6 +213,23 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		return database.newRevision(checkReuse);
 	}
 
+	/**
+	 * The revision a declaration last changed at: a fact other than a body, a file's text or what inference and typing answer, or
+	 * a body a signature is left to.
+	 * What was made from the declarations at a later revision is made from these (`SessionState.semanticProgramAt`).
+	 */
+	public var declarationsChangedAt(default, null) = 0;
+
+	/** A body a signature is left to changed (`DeclarationPrints.SIGNATURE_SOURCE`): that signature may be another now. */
+	public function signatureSourceChanged():Void
+		declarationsChangedAt = revision;
+
+	static function declares(aspect:FactAspect):Bool
+		return switch aspect {
+			case Body | Snapshot | Purity | NoReturn | Unit: false;
+			case _: true;
+		};
+
 	/** How many changes of facts' prints or kinds the build in progress made: none, for a no-op, live or restarted. */
 	public var movedInBuild(default, null) = 0;
 
@@ -265,6 +282,8 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	/** Records that fact `id`'s print changed in this build. */
 	public function changed(id:Int):Void {
 		logChange(id);
+		if (declares(cast aspects[id]))
+			declarationsChangedAt = revision;
 		printChangedAt[id] = revision;
 		stateChangedAt[id] = revision;
 		lastChange = revision;
@@ -273,6 +292,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	/** Records that the type whose `Shape` fact is `id` may be of another kind from this build on (`kindChangedAt`). */
 	public function kindChanged(id:Int):Void {
 		logChange(id);
+		declarationsChangedAt = revision;
 		kindChangedAt[id] = revision;
 		stateChangedAt[id] = revision;
 		lastChange = revision;

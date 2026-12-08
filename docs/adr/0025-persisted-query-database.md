@@ -446,8 +446,8 @@ digest is made by the same walk that compares, as a second sink (`CanonicalWalk`
 digest" cannot drift apart. A `Body` digest includes the module's scope key. The digests are made when the store is
 written, not on the build path, as `IrFactPrints` are. A module whose source digest, scope key and extension key are all
 unchanged keeps its facts without being digested. The fingerprint maps of `ModuleState` say the same thing by other means.
-Their readers are `ModuleChangeAnalyzer` (58 sites) and `SessionState`. They are re-based onto the facts and deleted in the
-same slice, so there is one mechanism.
+Their readers were `ModuleChangeAnalyzer` (58 sites) and `SessionState`; they are re-based onto the facts and deleted
+(below), so there is one mechanism.
 
 **`ModuleUnits`**: one record per module (kind `module-units`, an `ofState` Value). It replaces `typedFunctions`,
 `typedSourceRevisions`, `typedBodies`, `typedReaches`, `inferredSignatures`, `declarationTypeDigests`, `keyPathUses`,
@@ -627,9 +627,16 @@ the edited module's declarations, which the comparison walked anyway.
 canonical form, made by `CanonicalDigest`, which is generated from the comparison it replaces; the comparison is deleted.
 The facts keep each module's prints (`ModulePrints`), not `ModuleState`, since prints move forward with the facts. A
 file's text is a print too, for the snapshot fact. The facts and the prints are a persisted kind; unit records are not
-(F3). A self-compile restarted from its store moves no fact (36,275 cold), which `test-store-restart.sh` requires. The
-fingerprint maps are not re-based yet: they decide only live reuse of the last build's semantic program and graph,
-which a restarted process does not have, so they move to after F3 as a cleanup of the live path.
+(F3). A self-compile restarted from its store moves no fact (36,275 cold), which `test-store-restart.sh` requires.
+
+**The fingerprint maps, re-based.** `ModuleChangeAnalyzer` and the ten fingerprint maps of `ModuleState` are deleted. Of
+what they classified, two answers had readers. The last build's semantic program is reused while no declaration changed
+since it was made: `DeclarationFacts.declarationsChangedAt`, set by a move of any fact but a body, a file's text or an
+inferred answer, and by a move of a body its function leaves its signature to, which `DeclarationPrints` tags
+(`SIGNATURE_SOURCE`), as the fingerprint of such a signature read the body's text. The graph is reused while the reached
+modules' dependencies are the same, as before; a module analyzed again since has new dependency lists, and only its
+classes are compared for the initialization order. The registry of runtime types is declared from `ModuleAnalyzer`.
+The self-compile writes the same bytes; the UI server's live data falls 5.2 MB (1.6%), which takes back the prints' cost.
 
 **F1 with F3's codecs.** The typed writer (`count`, `flag`, `scalar`, one method per identity) is made for the codecs F3
 adds, which are the first that write frontend values; the existing codecs convert as they are touched.

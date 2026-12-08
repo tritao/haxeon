@@ -64,16 +64,6 @@ class ModuleState {
 	public var conditionalDefines:Array<String> = [];
 	public var embeddedInputs:Array<compiler.core.EmbeddedText.EmbeddedInput> = [];
 	public var diagnostics:Array<Diagnostic> = [];
-	public var signatureFingerprints:Map<String, String> = [];
-	public var interfaceFingerprints:Map<String, String> = [];
-	public var aliasFingerprints:Map<String, String> = [];
-	public var enumFingerprints:Map<String, String> = [];
-	public var wireFieldFingerprints:Map<String, String> = [];
-	public var abstractFingerprints:Map<String, String> = [];
-	public var ownerConstraintFingerprints:Map<String, String> = [];
-	public var staticFieldFingerprints:Map<String, String> = [];
-	public var instanceInitializerFingerprints:Map<String, String> = [];
-	public var bodyFingerprints:Map<String, compiler.semantic.BodyFingerprint> = [];
 
 	/**
 	 * The type each unannotated declaration of the module was typed with when it was last typed, spelled by `SemanticSignature`: the
@@ -270,16 +260,6 @@ class ModuleState {
 		result.parseWarnings = parseWarnings;
 		result.leftOut = leftOut;
 		result.warningSuppressions = warningSuppressions;
-		result.signatureFingerprints = copyMap(signatureFingerprints);
-		result.interfaceFingerprints = copyMap(interfaceFingerprints);
-		result.aliasFingerprints = copyMap(aliasFingerprints);
-		result.enumFingerprints = copyMap(enumFingerprints);
-		result.wireFieldFingerprints = copyMap(wireFieldFingerprints);
-		result.abstractFingerprints = copyMap(abstractFingerprints);
-		result.ownerConstraintFingerprints = copyMap(ownerConstraintFingerprints);
-		result.staticFieldFingerprints = copyMap(staticFieldFingerprints);
-		result.instanceInitializerFingerprints = copyMap(instanceInitializerFingerprints);
-		result.bodyFingerprints = copyMap(bodyFingerprints);
 		result.declarationTypeDigests = copyMap(declarationTypeDigests);
 		result.inferredSignatures = copyMap(inferredSignatures);
 		result.units = units.copy();
