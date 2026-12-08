@@ -64,11 +64,14 @@ What stops the switch was measured on this commit:
 
    A specialization made for an argument that changes how the body is typed, not only the types it types, is the
    exception: a concrete collection passed for an iteration parameter, whose loops take the collection's own form (an
-   indexed loop over an array, a direct `iterator()` call on a class, a copy of a map's values), and a constant key path,
-   whose reads are resolved against it. Its body is typed for its arguments (`GenericInstantiation.typedForArguments`).
-   Making those forms in the pass would mean typing each loop again inside it; the pass substitutes types and makes the
-   decisions the typer records for a type parameter, and nothing else. The own-parameter typing is still such a body's
-   one check.
+   indexed loop over an array, a direct `iterator()` call on a class, a copy of a map's values), a constant key path,
+   whose reads are resolved against it, and a type argument for a constrained parameter, whose members are the
+   argument's own (`Value.read`, a direct call the inliner can fold) where the body reaches them through the bound
+   (`Readable.read`, a checked interface cast and call). Its body is typed for its arguments
+   (`GenericInstantiation.typedForArguments`, and a constrained class owner's specialization in `ProgramTyper`). Making
+   those forms in the pass would mean typing each loop and member call again inside it; the pass substitutes types and
+   makes the decisions the typer records for a type parameter, and nothing else. The own-parameter typing is still such a
+   body's one check. A generic struct is the exception to the exception: its one body is elaborated, by its design.
 3. **`--elaborate-generics` is removed, not made the default.** Once the pass is the only path there is nothing to
    choose, and the comparison build, `CompileOptions.elaborateGenerics` and the known-differences file are deleted with
    the old path.
@@ -92,8 +95,11 @@ Each step lands alone and passes the driver's elaborated comparison for every pr
    specialization in the body's own parameters. It is named as the body represents it, as the call's type arguments
    already were (`GenericInstantiation.specialize`). Lambda names no longer differ in any listed program; the naming
    contract in the design note stays as agreed with the IR lane.
-3. **Constrained parameters, owner specializations, the enum construction.** Decided one group at a time under
-   decision 4.
+3. **Constrained parameters** are typed for their arguments (decision 2). Done: removes the 9 constrained programs and
+   2 listed as owner specializations, both of a constrained owner (`generic-struct-class`, `specialized-struct-map`).
+   Left, decided one at a time under decision 4: `generic-nullable-substitution` (an optional field of a `Null<T>` owner
+   argument; the elaborated build fails IR verification), `std-channel` (a generic enum constructed at the owner's own
+   parameter; the elaborated build fails) and `key-path-semantics`.
 4. **Enum methods** go through the same path: typed once with the enum's parameters as themselves, their code elaborated.
 5. **Measure the packages.** Build the standard library, `ui`, `platform`, `gpu`, `audio` and `animation` and their tests,
    the web examples (Wasm GC and wasm32) and the AOT programs with the option. List every error it adds and fix each site.

@@ -14,6 +14,12 @@ typedef SpecializationDecision = {
 
 /** Chooses stable concrete or shape-shared representations for generic bodies. */
 class GenericSpecializationPolicy {
+	/**
+	 * The policy of a parameter with a constraint: specialized exactly, since its members are reached through the bound in
+	 * the body and on the type argument in a specialization.
+	 */
+	public static inline final CONSTRAINED = "constrained";
+
 	/** Select an owner parameter's representation for a value-specialized class. */
 	public static function decideOwner(owner:AstClass, parameter:String, semantic:CompilerType,
 			requiresLayoutSpecialization:CompilerType->Bool):SpecializationDecision {
@@ -22,7 +28,7 @@ class GenericSpecializationPolicy {
 		if (owner.typeConstraints != null)
 			for (constraint in owner.typeConstraints)
 				if (constraint.parameter == parameter)
-					return {representation: semantic, policy: "constrained"};
+					return {representation: semantic, policy: CONSTRAINED};
 		if (requiresLayoutSpecialization(semantic))
 			return {representation: semantic, policy: "layout"};
 		if (owner.base != null && containsNested(owner.base, parameter, false))
@@ -71,7 +77,7 @@ class GenericSpecializationPolicy {
 		if (constraints != null)
 			for (constraint in constraints)
 				if (constraint.parameter == parameter)
-					return {representation: semantic, policy: "constrained"};
+					return {representation: semantic, policy: CONSTRAINED};
 		// Native scalars and records have no runtime shape of their own: a shared body would read
 		// `RawPtr<T>` or `sizeof<T>()` with another type's size, so they specialize exactly.
 		if (requiresLayoutSpecialization == null

@@ -8,6 +8,7 @@ import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
+import compiler.semantic.GenericSpecializationPolicy;
 import compiler.semantic.SemanticSignature;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstType;
@@ -161,7 +162,8 @@ class GenericInstantiation {
 				representationSubstitutions) : ownerLayout ?? receiver.type;
 		session.useSharedUnit(specialization.name);
 		typeSpecializationBody(specialization.name, fn, owner, receiver == null ? isStatic : true,
-			representationReceiver, representationSubstitutions, representationArguments, false);
+			representationReceiver, representationSubstitutions, representationArguments, specializationPolicies,
+			false);
 		if (receiver != null) {
 			var receiverType = representationReceiver;
 			if (receiverType == null)
@@ -311,7 +313,7 @@ class GenericInstantiation {
 	 */
 	function typeSpecializationBody(name:String, fn:AstFunction, owner:Null<String>, isStatic:Bool,
 			receiver:Null<CompilerType>, substitutions:Map<String, CompilerType>,
-			representationArguments:Array<CompilerType>, unused:Bool):Void {
+			representationArguments:Array<CompilerType>, policies:Array<String>, unused:Bool):Void {
 		if (session.emittedGenericBodies.exists(name))
 			return;
 		session.emittedGenericBodies.set(name, true);
@@ -319,7 +321,7 @@ class GenericInstantiation {
 		for (argument in representationArguments)
 			if (session.representation.containsTypeParameter(argument, []))
 				forParameters = true;
-		var elaborated = elaborateGenerics && !forParameters && !typedForArguments(name, substitutions);
+		var elaborated = elaborateGenerics && !forParameters && !typedForArguments(name, substitutions, policies);
 		session.typeSharedUnit(name,
 			() -> session.closureConversion.addFunction(elaborated ? elaboratedBody(name, fn, owner, isStatic, receiver,
 			substitutions) : bodyTyper.typeFunction(fn, owner, isStatic, substitutions, name, receiver)),
@@ -329,11 +331,15 @@ class GenericInstantiation {
 	/**
 	 * Whether the specialization `name` was made for an argument that changes how its body is typed, not only the types it
 	 * types: a concrete collection passed for an iteration parameter, whose loops take the collection's own form (an indexed
-	 * loop over an array, a direct `iterator()` call on a class), or a constant key path, whose reads are resolved against it.
-	 * Such a body is typed for its arguments: the elaboration pass substitutes types, and makes no loop or key path read
-	 * (ADR 0032). Its own-parameter typing is still the body's one check.
+	 * loop over an array, a direct `iterator()` call on a class), a constant key path, whose reads are resolved against it,
+	 * or a type argument for a constrained parameter (`policies` has `constrained`), whose members are the argument's own
+	 * (`Value.read`) where the parameter reaches them through its bound (`Readable.read`, an interface call). Such a body is
+	 * typed for its arguments: the elaboration pass substitutes types, and resolves no loop, key path or member (ADR 0032).
+	 * Its own-parameter typing is still the body's one check.
 	 */
-	function typedForArguments(name:String, substitutions:Map<String, CompilerType>):Bool {
+	function typedForArguments(name:String, substitutions:Map<String, CompilerType>, policies:Array<String>):Bool {
+		if (policies.indexOf(GenericSpecializationPolicy.CONSTRAINED) >= 0)
+			return true;
 		for (parameter in substitutions.keys())
 			if (StringTools.startsWith(parameter, ITERATION_ARGUMENT))
 				return true;
@@ -388,7 +394,7 @@ class GenericInstantiation {
 		session.keyPaths.setConstants(specialization.name, constants);
 		typeSpecializationBody(specialization.name, fn, owner, true,
 			instanceMember ? abstractReceiverType(owner, representation.substitutions) : null,
-			representation.substitutions, [], true);
+			representation.substitutions, [], representation.policies, true);
 		session.recordMemberBody(baseName, specialization.name);
 	}
 

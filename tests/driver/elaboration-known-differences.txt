@@ -2,16 +2,5 @@
 # (docs/design/GENERIC_TYPING_ONCE.md, stage 2). One per line: the program's name, a tab, the reason. The test driver's warm-edit
 # builds fail when a program not listed here differs, and when a listed one no longer does, so remove its line then.
 key-path-semantics	written key path: the elaborated writeGeneric (path.set on a WritableKeyPath<R, V>) is not emitted as a function of its own, as readGeneric is not in either build, where the retyped one is
-bounded-generic	constrained parameter: a member is reached through the bound, where a specialization reaches it on the class (the pass re-resolves it; queued with haxeon-e4)
-enum-interface-conformance	constrained parameter: a member is reached through the bound, where a specialization reaches it on the class (the pass re-resolves it; queued with haxeon-e4)
-generic-constrained-owner-hash	constrained parameter: a member is reached through the bound, where a specialization reaches it on the class (the pass re-resolves it; queued with haxeon-e4)
-generic-constrained-owner-lookup-allocations	constrained parameter: a member is reached through the bound, where a specialization reaches it on the class (the pass re-resolves it; queued with haxeon-e4)
-generic-struct-functions	constrained parameter: a member is reached through the bound, where a specialization reaches it on the class (the pass re-resolves it; queued with haxeon-e4)
-generic-struct-owner-allocations	constrained parameter: a member is reached through the bound, where a specialization reaches it on the class (the pass re-resolves it; queued with haxeon-e4)
-helper-ownership-enum-equality	constrained parameter: a member is reached through the bound, where a specialization reaches it on the class (the pass re-resolves it; queued with haxeon-e4)
-scoped-cleanup	constrained parameter: a member is reached through the bound, where a specialization reaches it on the class (the pass re-resolves it; queued with haxeon-e4)
-struct-value-semantics	constrained parameter: a member is reached through the bound, where a specialization reaches it on the class (the pass re-resolves it; queued with haxeon-e4)
 generic-nullable-substitution	owner specialization: an optional field of a Null<T> owner argument
-generic-struct-class	owner specialization: a specialized subclass of a generic base class
-specialized-struct-map	owner specialization: a constrained owner's method result of a nullable struct
 std-channel	enum construction: Channel<T> constructs Result<T, ChannelError> at its own parameter, which keeps that specialization (item 5, as rpc-service-result)

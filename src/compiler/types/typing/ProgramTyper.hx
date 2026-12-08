@@ -2331,9 +2331,12 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 						methodSignature(method, classDecl.name, physical,
 						specialization == null ? null : specialization.name);
 				// A generic struct's body is always typed with its own type parameters, so their bounds hold inside it, then
-				// elaborated to its one representation (docs/design/STRUCTS.md).
-				else if (genericDynamic
-					|| (elaborateGenerics || classDecl.isStruct == true) && classDecl.typeParameters.length > 0)
+				// elaborated to its one representation (docs/design/STRUCTS.md). A class's specialization for a constrained
+				// parameter is typed for its arguments, which reach their members on the argument (ADR 0032).
+				else if (genericDynamic || classDecl.isStruct == true && classDecl.typeParameters.length > 0
+					|| elaborateGenerics && classDecl.typeParameters.length > 0
+					&& (specialization == null
+					|| specialization.policies.indexOf(compiler.semantic.GenericSpecializationPolicy.CONSTRAINED) < 0))
 					elaboratedMethod(classDecl.name, classDecl.typeParameters, method, physical, specialization);
 				else
 					bodyTyper.typeFunction(method, classDecl.name, method.isStatic, physical,
