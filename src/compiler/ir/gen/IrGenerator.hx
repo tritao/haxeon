@@ -3159,6 +3159,13 @@ class IrGenerator {
 			// A sized value cast to Dynamic boxes from its width, as an implicit conversion does.
 			case TCast(value) if (lowerType(expression.type).match(Dyn) && boxesByWidth(value.type)):
 				boxTyped(value.type, lowerExpression(value, builder, localTypes), builder, localTypes);
+			// An empty `[]` literal coerced to `haxe.ds.ReadOnlyArray<T>` lowers to a lazy-initialized singleton per element type
+			// (`IrArrayFactory`), avoiding heap allocation on every evaluation while preserving exact runtime element types.
+			case TCast(value), TAbiCast(value) if (emptyReadOnlyArrayElement(value, expression.type) != null):
+				var element = emptyReadOnlyArrayElement(value, expression.type);
+				if (element == null)
+					throw new InternalError("Empty ReadOnlyArray element was unexpectedly null");
+				lowerEmptyReadOnlyArray(builder, element);
 			case TCast(value), TAbiCast(value):
 				var source = lowerExpression(value, builder, localTypes),
 					target = lowerType(expression.type);
@@ -3561,16 +3568,22 @@ class IrGenerator {
 				var element = switch expression.type {
 					case TArray(element): element;
 					default: throw new InternalError("Array literal requires an array type");
-				}, arrayType:IrType = Array(lowerArrayElement(element)), array = lowerArrayAllocation(builder, element,
-					builder.constInt(values.length)),
-					arrayLocal = builder.internalLocal('array-literal');
-				localTypes.set(arrayLocal, arrayType);
-				builder.store(arrayLocal, array);
-				for (index in 0...values.length) {
-					var elementValue = lowerExpression(values[index], builder, localTypes);
-					builder.arraySet(builder.load(arrayLocal, arrayType), builder.constInt(index), elementValue);
+				};
+				if (values.length == 0)
+					lowerArrayAllocation(builder, element, builder.constInt(0));
+				else {
+					var arrayType:IrType = Array(lowerArrayElement(element)),
+						array = lowerArrayAllocation(builder,
+							element, builder.constInt(values.length)),
+						arrayLocal = builder.internalLocal('array-literal');
+					localTypes.set(arrayLocal, arrayType);
+					builder.store(arrayLocal, array);
+					for (index in 0...values.length) {
+						var elementValue = lowerExpression(values[index], builder, localTypes);
+						builder.arraySet(builder.load(arrayLocal, arrayType), builder.constInt(index), elementValue);
+					}
+					builder.load(arrayLocal, arrayType);
 				}
-				builder.load(arrayLocal, arrayType);
 			case TMapLiteral(entries):
 				var types = switch expression.type {
 					case TMap(key, value): {key: key, value: value};
@@ -5532,6 +5545,28 @@ class IrGenerator {
 			var object = inlineValueObjects.get(name);
 			object != null && object.isValue;
 		});
+
+	function emptyReadOnlyArrayElement(value:TypedExpression, target:CompilerType):Null<CompilerType> {
+		switch value.expression {
+			case TArrayLiteral(values) if (values.length == 0):
+			default:
+				return null;
+		}
+		var element = switch target {
+			case TAbstract(id, _, TArray(element)) if (id.name == "haxe.ds.ReadOnlyArray"): element;
+			default: return null;
+		};
+		return arrayValueElement(lowerArrayElement(element)) ? null : element;
+	}
+
+	function lowerEmptyReadOnlyArray(builder:IrLocalsBuilder, element:CompilerType):IrValue {
+		var elementType = lowerType(element),
+			elementIr = lowerArrayElement(element),
+			arrayType:IrType = Array(elementIr),
+			allocator = profile.nativeArrayChecks && RuntimeType.requireArrayName(element) == "ref"
+				&& !IrTypeTools.isDynamic(elementType) ? IrArrayFactory.NAME : arrayAllocatorName(element);
+		return builder.call(IrArrayFactory.emptyHelperName(allocator, elementIr), [], arrayType);
+	}
 
 	function lowerArrayAllocation(builder:IrLocalsBuilder, element:CompilerType, length:IrValue):IrValue {
 		var elementType = lowerType(element),

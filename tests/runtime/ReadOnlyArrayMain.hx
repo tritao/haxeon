@@ -15,6 +15,11 @@ class ReadOnlyArrayMain {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'import haxe.ds.ReadOnlyArray;
+class Box { public final v:Int; public function new(v:Int) this.v = v; }
+function emptyInts():ReadOnlyArray<Int> return [];
+function emptyStrings():ReadOnlyArray<String> return [];
+function emptyFloats():ReadOnlyArray<Float> return [];
+function emptyBoxes():ReadOnlyArray<Box> return [];
 function main():Int {
   var source:Array<Int> = [10, 20, 30];
   var values:ReadOnlyArray<Int> = source;
@@ -22,6 +27,17 @@ function main():Int {
   var total = 0;
   for (value in values) total += value;
   if (total != 60 || values.join(",") != "10,20,30") return 2;
+  var intsA = emptyInts(), intsB = emptyInts();
+  if (intsA.length != 0 || intsA != intsB) return 3;
+  var strsA = emptyStrings(), strsB = emptyStrings();
+  if (strsA.length != 0 || strsA != strsB || strsA.join(",") != "") return 4;
+  var fltsA = emptyFloats(), fltsB = emptyFloats();
+  if (fltsA.length != 0 || fltsA != fltsB) return 5;
+  var boxA = emptyBoxes(), boxB = emptyBoxes();
+  if (boxA.length != 0 || boxA != boxB) return 6;
+  var copied = intsA.copy();
+  copied.push(99);
+  if (intsA.length != 0 || copied.length != 1) return 7;
   return 42;
 }');
 		File.saveBytes(Sys.args()[0], compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten());
