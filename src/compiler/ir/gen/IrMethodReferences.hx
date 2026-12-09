@@ -74,6 +74,8 @@ class IrMethodReferences {
 					throw new InternalError('Conflicting method reference "$name"');
 				requests.set(name, {receiver: receiver, closure: request.result});
 			}
+		if (compiler.core.Maps.isEmpty(requests))
+			return;
 		var derived = helpers ?? new IrDerivedHelpers(STAGE),
 			byName = declarations.objectsByName(),
 			byFunction = new IrFunctionIndex(STAGE, functions, stageMemos == null ? null : stageMemos.functions),

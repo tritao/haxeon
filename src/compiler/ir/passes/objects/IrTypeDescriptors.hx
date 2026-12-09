@@ -242,11 +242,20 @@ class IrTypeDescriptors {
 			functions:Array<IrFunction>):Array<IrFunction> {
 		if (nativeOf(natives, ENUM_PARAMETERS) != null)
 			return functions;
-		return [for (fn in functions)
-			switch fn.provides {
-				case Serves(_, operation) if (IrProviders.base(operation) == ReflectParameters): continue;
-				default: fn;
-			}];
+		var filtered:Null<Array<IrFunction>> = null;
+		for (index in 0...functions.length) {
+			var fn = functions[index],
+				drop = switch fn.provides {
+					case Serves(_, operation) if (IrProviders.base(operation) == ReflectParameters): true;
+					default: false;
+				};
+			if (drop) {
+				if (filtered == null)
+					filtered = functions.slice(0, index);
+			} else if (filtered != null)
+				filtered.push(fn);
+		}
+		return filtered == null ? functions : filtered;
 	}
 
 	static function nativeOf(natives:Array<IrNative>, symbol:String):Null<IrNative> {

@@ -244,21 +244,30 @@ class IrValueArrayProgramRewrite {
 			key: key, element: element
 		}];
 		keyed.sort((a, b) -> Reflect.compare(a.key, b.key));
-		var index = new ValueArrayFunctionIndex([for (entry in keyed) entry.element], builder),
-			shared = ValueArrayProgramState.of(program),
-			declarations:Null<String> = null;
-		// What every element's rewrite reads of the value objects, printed once.
-		function valueDeclarations():String {
-			var known = declarations;
-			if (known == null)
-				declarations = known = compiler.ir.passes.values.IrInlineValueLayout.valueDeclarations(program.objects);
-			return known;
-		}
-		for (entry in keyed)
-			rewriteIndexed(program, entry.element, pointerBits, target, index, shared.nextSlotNamespace++, scratch,
-				stageMemos, valueDeclarations, shared);
-		if (keyed.length > 0)
+		if (keyed.length > 0) {
+			var index = new ValueArrayFunctionIndex([for (entry in keyed) entry.element], builder),
+				shared = ValueArrayProgramState.of(program),
+				declarations:Null<String> = null,
+				cachedObjectCount = -1,
+				cachedObjectTable:Null<IrObjectTable> = null;
+			// What every element's rewrite reads of the value objects, printed once.
+			function valueDeclarations():String {
+				var known = declarations;
+				if (known == null)
+					declarations = known =
+						compiler.ir.passes.values.IrInlineValueLayout.valueDeclarations(program.objects);
+				return known;
+			}
+			for (entry in keyed) {
+				if (cachedObjectTable == null || program.objects.length != cachedObjectCount) {
+					cachedObjectCount = program.objects.length;
+					cachedObjectTable = IrObjectTable.of(IrProgramIndex.of(program).objectsByName());
+				}
+				rewriteIndexed(program, entry.element, pointerBits, target, index, shared.nextSlotNamespace++, scratch,
+					stageMemos, valueDeclarations, shared, cachedObjectTable);
+			}
 			ensureDynamicNatives(program, shared.nativeNames);
+		}
 		IrArrayFactory.lower(program, scratch, stageMemos, new IrValueArrayLanes(program));
 		encodeAll(program, builder);
 	}
@@ -348,8 +357,9 @@ class IrValueArrayProgramRewrite {
 	static function rewriteIndexed(program:IrProgram, element:IrType, pointerBits:Int, target:IrValueLaneTarget,
 			index:ValueArrayFunctionIndex, slotNamespace:Int, scratch:IrPassScratch,
 			?stageMemos:compiler.ir.reuse.IrStageMemos, ?valueDeclarations:() -> String,
-			?sharedState:ValueArrayProgramState):Void {
-		var shared = sharedState ?? ValueArrayProgramState.of(program);
+			?sharedState:ValueArrayProgramState, ?cachedObjects:IrObjectTable):Void {
+		var shared = sharedState ?? ValueArrayProgramState.of(program),
+			beforeObjects = program.objects.length;
 		switch element {
 			case EnumTag(name):
 				if ((shared.tagAdaptersPresent.get(name) ?? 0) != 3
@@ -369,7 +379,8 @@ class IrValueArrayProgramRewrite {
 				case EnumTag(_): shared.tagUnboxes;
 				default: [];
 			},
-				objects = IrObjectTable.of(declarations),
+				objects:IrObjectTable = cachedObjects != null && program.objects.length == beforeObjects
+				? cachedObjects : IrObjectTable.of(declarations),
 				factory = new IrValueArrayFactory(objects, element, pointerBits, target, slotNamespace, program.enums),
 				elements = new IrValueArrayElements(element, factory.helpers, factory.bridge),
 				methods = new IrValueArrayPlaceMethods(objects, element, factory.helpers),

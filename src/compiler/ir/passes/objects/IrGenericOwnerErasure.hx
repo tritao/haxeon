@@ -147,6 +147,8 @@ class IrGenericOwnerErasure {
 					throw new InternalError('Conflicting erased generic operation "$name"');
 				requests.set(name, signature);
 			}
+		if (compiler.core.Maps.isEmpty(requests))
+			return;
 		var byFunction = new IrFunctionIndex(STAGE, functions, stageMemos == null ? null : stageMemos.functions);
 		var sorted = [for (name => signature in requests) {
 			name: name, signature: signature
