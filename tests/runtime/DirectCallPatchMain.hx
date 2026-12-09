@@ -2,8 +2,8 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.ir.passes.inlining.IrInliner;
-import runtime.PatchSet;
-import runtime.Runtime;
+import std.code.LoadedModule;
+import std.code.Patch;
 
 /**
  * A patchable module's own bytecode calls its functions directly, as a normal module does, and the first patch of a function
@@ -59,11 +59,11 @@ class DirectCallPatchMain {
 		compiler.options = new CompileOptions({inlining: false});
 		compiler.update("Main.hx", program(1, false));
 		var build = compiler.compile("Main"),
-			live = Runtime.load(build.artifact.hashLink().hashLinkBytes().flatten(),
-				build.artifact.hashLink().runtimeIdentity);
+			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+				build.artifact.hashLink().runtimeIdentity).unwrap();
 		var check = (label:String, v:Int, extra:Bool) -> {
 			for (name => want in expected(v, extra)) {
-				var got = Runtime.callInt(live, Runtime.requireFunctionId(live, name));
+				var got = live.callInt(live.requireFunctionId(name));
 				if (got != want)
 					throw 'After $label $name returned $got instead of $want';
 			}
@@ -73,8 +73,8 @@ class DirectCallPatchMain {
 		// The callers reach their callees with a call to the callee's own entry, not through the stub table. x86-64 and AArch64
 		// call a patchable function directly (HL_JIT_DIRECT_PATCHABLE_CALLS); elsewhere the hooks answer -1, every call goes
 		// through the function's stub, and only the results below are checked.
-		var directCalls = Runtime.callsDirectly(live, Runtime.requireFunctionId(live, "Main.callLeaf"),
-			Runtime.requireFunctionId(live, "Calc.leaf")) >= 0;
+		var directCalls = live.callsDirectly(live.requireFunctionId("Main.callLeaf"),
+			live.requireFunctionId("Calc.leaf")) >= 0;
 		var direct = [
 			"Main.callLeaf" => "Calc.leaf",
 			"Main.callTiny" => "Calc.tiny",
@@ -84,15 +84,15 @@ class DirectCallPatchMain {
 		];
 		for (caller => callee in direct)
 			if (directCalls
-				&& Runtime.callsDirectly(live, Runtime.requireFunctionId(live, caller),
-				Runtime.requireFunctionId(live, callee)) != 1)
+				&& live.callsDirectly(live.requireFunctionId(caller),
+				live.requireFunctionId(callee)) != 1)
 				throw '$caller does not call $callee directly';
 		if (directCalls
-			&& Runtime.callsDirectly(live, Runtime.requireFunctionId(live, "Calc.fact"),
-			Runtime.requireFunctionId(live, "Calc.fact")) != 1)
+			&& live.callsDirectly(live.requireFunctionId("Calc.fact"),
+			live.requireFunctionId("Calc.fact")) != 1)
 			throw "A recursive function does not call itself directly";
 		for (name in ["Calc.leaf", "Calc.tiny", "Calc.fact", "Calc.fail"])
-			if (directCalls && Runtime.entryState(live, Runtime.requireFunctionId(live, name)) != 0)
+			if (directCalls && live.entryState(live.requireFunctionId(name)) != 0)
 				throw 'The entry of $name was rewritten before any patch';
 
 		var edits = [
@@ -106,24 +106,23 @@ class DirectCallPatchMain {
 			var changed = compiler.compile("Main");
 			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 				throw 'The edit for ${edit.label} required a reload: ${[for (reason in changed.reloadReasons) Std.string(reason)].join(", ")}';
-			Runtime.patchSet(live,
-				new PatchSet(build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
-				changed.changedFunctions));
+			live.apply(new Patch(build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+				changed.changedFunctions)).unwrap();
 			build = changed;
 			check(edit.label, edit.v, edit.extra);
 			// Every patched function's original entry now jumps to its stub with one atomic store.
 			for (name in ["Calc.leaf", "Calc.tiny", "Calc.fact", "Calc.fail"])
-				if (directCalls && Runtime.entryState(live, Runtime.requireFunctionId(live, name)) != 2)
-					throw 'After ${edit.label} the entry of $name is in state ${Runtime.entryState(live, Runtime.requireFunctionId(live, name))}, not the atomic jump';
+				if (directCalls && live.entryState(live.requireFunctionId(name)) != 2)
+					throw 'After ${edit.label} the entry of $name is in state ${live.entryState(live.requireFunctionId(name))}, not the atomic jump';
 		}
 		// A full module built from the last source runs the same, so the patched run was not special.
-		var fresh = Runtime.load(build.artifact.hashLink().hashLinkBytes().flatten(),
-			build.artifact.hashLink().runtimeIdentity);
-		var reloaded = Runtime.callInt(fresh, Runtime.requireFunctionId(fresh, "Main.callLeaf"));
-		Runtime.dispose(fresh);
+		var fresh = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+			build.artifact.hashLink().runtimeIdentity).unwrap();
+		var reloaded = fresh.callInt(fresh.requireFunctionId("Main.callLeaf"));
+		fresh.dispose();
 		if (reloaded != expected(1, true).get("Main.callLeaf"))
 			throw 'The full module returned $reloaded';
-		Runtime.dispose(live);
+		live.dispose();
 		Sys.println("PASS: direct calls in a patchable module follow patches of their callees");
 	}
 }

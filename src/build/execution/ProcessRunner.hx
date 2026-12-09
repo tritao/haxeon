@@ -116,12 +116,12 @@ class ProcessRunner {
 			keptError = new haxe.io.BytesOutput();
 		var readers = new Lock();
 		Thread.create(function() {
-			runtime.CurrentThread.setName("haxeon.process.stdout");
+			portable.CurrentThread.setName("haxeon.process.stdout");
 			copyOutput(process.stdout, keep ? keptOutput : forwardOutput ? Sys.stdout() : null, !keep);
 			readers.release();
 		});
 		Thread.create(function() {
-			runtime.CurrentThread.setName("haxeon.process.stderr");
+			portable.CurrentThread.setName("haxeon.process.stderr");
 			copyOutput(process.stderr, keep ? keptError : forwardOutput ? Sys.stderr() : null, !keep);
 			readers.release();
 		});
@@ -348,11 +348,11 @@ class ProcessRunner {
 					closeChild(child, true);
 			}
 			Thread.create(function() {
-				runtime.CurrentThread.setName("haxeon.process.capture.stderr");
+				portable.CurrentThread.setName("haxeon.process.capture.stderr");
 				finishReader(true, readStream(child.stderr));
 			});
 			Thread.create(function() {
-				runtime.CurrentThread.setName("haxeon.process.capture.stdout");
+				portable.CurrentThread.setName("haxeon.process.capture.stdout");
 				finishReader(false, readStream(child.stdout));
 			});
 			var deadline = Sys.time() + timeoutSeconds, waited = 0;
@@ -412,7 +412,7 @@ class ProcessRunner {
 				closeChild(child, status == null);
 		} else {
 			Thread.create(function() {
-				runtime.CurrentThread.setName("haxeon.process.capture.stderr");
+				portable.CurrentThread.setName("haxeon.process.capture.stderr");
 				stderrBytes = readStream(child.stderr);
 				readers.release();
 			});

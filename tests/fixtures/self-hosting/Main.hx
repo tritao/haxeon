@@ -1,7 +1,7 @@
 import compiler.Compiler;
 import compiler.Compiler.CompileResult;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
-import runtime.Runtime;
+import std.code.LoadedModule;
 import sys.thread.Mutex;
 import sys.thread.Thread;
 
@@ -20,12 +20,12 @@ function main():Int {
 	compiler.update("Probe.hx",
 		"class Box { public static function answer():Int return 42; } function main():Int return Box.answer() + Helper.answer(0);");
 	var build = compiler.compile("Probe");
-	var module = Runtime.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(build.artifact)).flatten(),
-		BackendArtifacts.hashLink(build.artifact).runtimeIdentity);
-	var id = Runtime.functionId(module, "main");
+	var module = LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(build.artifact)).flatten(),
+		BackendArtifacts.hashLink(build.artifact).runtimeIdentity).unwrap();
+	var id = module.functionId("main");
 	if (id == null) throw "compiled entry has no stable function ID";
-	var answer = Runtime.callInt(module, id);
-	Runtime.dispose(module);
+	var answer = module.callInt(id);
+	module.dispose();
 	compiler.acknowledgePublication(build.revision);
 	if (answer != 42) throw "embedded compiler/runtime returned the wrong answer";
 	compiler.update("Probe.hx",
@@ -55,12 +55,13 @@ function main():Int {
 	if (completion.error != null) throw completion.error;
 	var next = completion.build;
 	if (next == null) throw "incremental thread produced no compile result";
-	var replacement = Runtime.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(next.artifact)).flatten(),
-		BackendArtifacts.hashLink(next.artifact).runtimeIdentity);
-	var nextId = Runtime.functionId(replacement, "main");
+	var replacement =
+		LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(next.artifact)).flatten(),
+		BackendArtifacts.hashLink(next.artifact).runtimeIdentity).unwrap();
+	var nextId = replacement.functionId("main");
 	if (nextId == null) throw "incremental entry lost its function ID";
-	var updated = Runtime.callInt(replacement, nextId);
-	Runtime.dispose(replacement);
+	var updated = replacement.callInt(nextId);
+	replacement.dispose();
 	if (updated != 43) throw "incremental guest code did not update";
 	Sys.println("PASS: package embeds compiler and executes incremental generated code");
 	return 0;

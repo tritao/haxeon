@@ -22,9 +22,9 @@ module generation.
 | Constant and string append storage | HashLink patch transaction | `hl_module` | Patched code and appended type metadata | Runtime-module release |
 | Globals storage | HashLink module allocator | Loaded module generation | Generated code and rooted heap values | Runtime-module release after plugin deactivation |
 | Managed objects, closures, and array storage | HashLink GC with an explicit allocation owner | `hl_module` whose type or callable produced the value | Host roots, globals, other managed values | GC sweep removes ownership records when values become unreachable |
-| Plugin state envelope | Host Haxe heap | `RuntimeDomain` transition | Candidate restore call | End of transition; payload is copied serialized text and contains no generation pointers |
-| Candidate module | Host loader | `RuntimeDomain` transition | Candidate plugin before publication | Dispose on pre-publication failure, or transfer ownership to the domain at publication |
-| Retired module | `RuntimeDomain` | Domain retirement backlog | Permitted in-flight calls only | Disposal after deactivation/publication; failed disposal remains tracked for retry |
+| Plugin state envelope | Host Haxe heap | `PluginSlot` transition | Candidate restore call | End of transition; payload is copied serialized text and contains no generation pointers |
+| Candidate module | Host loader | `PluginSlot` transition | Candidate plugin before publication | Dispose on pre-publication failure, or transfer ownership to the domain at publication |
+| Retired module | `PluginSlot` | Slot retirement backlog | Permitted in-flight calls only | Disposal after deactivation/publication; failed disposal remains tracked for retry |
 
 Logical declaration identity is the compiler's qualified name and stable function
 ID. Layout identity is the ABI descriptor for one module generation. A layout
@@ -110,5 +110,5 @@ which may be synthetic.
 
 When a module exception crosses the native call boundary, the bridge discards
 the generation-owned exception object and captured JIT return addresses before
-raising the host-facing `RuntimeError`. Caught module failures therefore do not
+raising a host error that carries its text. Caught module failures therefore do not
 leave hidden borrowers in the current thread's exception state.

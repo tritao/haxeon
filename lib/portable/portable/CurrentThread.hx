@@ -1,4 +1,4 @@
-package runtime;
+package portable;
 
 /** What the calling thread says about itself, whichever compiler built the program. */
 class CurrentThread {

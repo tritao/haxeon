@@ -309,7 +309,7 @@ class Executor implements ExecutionBackend {
 					dependencyFingerprints =
 						[for (dependency in action.dependencies) fingerprints.get(dependency.key())];
 				Thread.create(function() {
-					runtime.CurrentThread.setName("haxeon.build.action");
+					portable.CurrentThread.setName("haxeon.build.action");
 					// Always report and release: an exception escaping this thread would leave the
 					// scheduler waiting on the lock forever.
 					var server = jobServer,

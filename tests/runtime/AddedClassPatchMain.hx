@@ -1,8 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.hl.HlCode.HlTypeDef;
-import runtime.PatchSet;
-import runtime.Runtime;
+import std.code.LoadedModule;
+import std.code.Patch;
 
 /**
  * An edit that adds classes and closure environments patches the running module: the patch appends their types to the module's
@@ -35,11 +35,11 @@ class AddedClassPatchMain {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", program("", "keys.length", "(x:Int) -> x + offset", ""));
 		var build = compiler.compile("Main"),
-			live = Runtime.load(build.artifact.hashLink().hashLinkBytes().flatten(),
-				build.artifact.hashLink().runtimeIdentity),
-			mainId = Runtime.requireFunctionId(live, "main");
+			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+				build.artifact.hashLink().runtimeIdentity).unwrap(),
+			mainId = live.requireFunctionId("main");
 		// 3 * 1000 + 15 * 10 + 6
-		var before = Runtime.callInt(live, mainId);
+		var before = live.callInt(mainId);
 		if (before != 3156)
 			throw 'The program returned $before instead of 3156 before the edit';
 		compiler.update("Main.hx", program("class Counter {\n"
@@ -76,13 +76,12 @@ class AddedClassPatchMain {
 		// Counter, Wide, Fixed, Heavy and the new lambda's environment; Weighted.
 		if (objects < 5 || virtuals < 1)
 			throw 'The patch appends $objects object and $virtuals virtual types instead of at least 5 and 1';
-		Runtime.patchSet(live,
-			new PatchSet(build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
-			changed.changedFunctions));
+		live.apply(new Patch(build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+			changed.changedFunctions)).unwrap();
 		// Panel: Counter(3).bump() = 13. The stored closure is the one made before the edit: 10 + 5. The new f: 1 * 2 + 5.
 		// Wide: Counter(4).bump() + 100 = 114. Fixed: 7. Heavy, through the new interface Weighted: 9.
 		var expected = 13 * 1000 + 15 * 10 + 7 + 114 * 100000 + 7 * 10000000 + 9;
-		var after = Runtime.callInt(live, mainId);
+		var after = live.callInt(mainId);
 		if (after != expected)
 			throw 'The patched module returned $after instead of $expected';
 		// A later edit of a new class patches too: its type is the module's own now.
@@ -109,21 +108,20 @@ class AddedClassPatchMain {
 		if (edited.requiresReload || edited.artifact.hashLink().patchBytes == null)
 			throw 'Editing an added class required a reload: '
 				+ [for (reason in edited.reloadReasons) Std.string(reason)].join(", ");
-		Runtime.patchSet(live,
-			new PatchSet(changed.revision, edited.revision, edited.artifact.hashLink().patchBytes,
-			edited.changedFunctions));
+		live.apply(new Patch(changed.revision, edited.revision, edited.artifact.hashLink().patchBytes,
+			edited.changedFunctions)).unwrap();
 		expected = 23 * 1000 + 15 * 10 + 7 + 124 * 100000 + 7 * 10000000 + 9;
-		after = Runtime.callInt(live, mainId);
+		after = live.callInt(mainId);
 		if (after != expected)
 			throw 'After editing an added class the patched module returned $after instead of $expected';
-		var fresh = Runtime.load(edited.artifact.hashLink().hashLinkBytes().flatten(),
-			edited.artifact.hashLink().runtimeIdentity);
-		var clean = Runtime.callInt(fresh, Runtime.requireFunctionId(fresh, "main"));
-		Runtime.dispose(fresh);
+		var fresh = LoadedModule.load(edited.artifact.hashLink().hashLinkBytes().flatten(),
+			edited.artifact.hashLink().runtimeIdentity).unwrap();
+		var clean = fresh.callInt(fresh.requireFunctionId("main"));
+		fresh.dispose();
 		// A fresh module runs the same code: the stored lambda did not change.
 		if (clean != expected)
 			throw 'The full module returned $clean instead of $expected';
-		Runtime.dispose(live);
+		live.dispose();
 		Sys.println("PASS: adding classes and closure environments patches the running module");
 	}
 }

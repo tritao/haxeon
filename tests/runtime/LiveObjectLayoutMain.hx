@@ -1,11 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.abi.PatchPlanner.AbiChange;
-import runtime.LoadedModule;
-import runtime.PatchSet;
-import runtime.Runtime;
-import runtime.RuntimeError;
-import runtime.RuntimeStatus;
+import std.code.LoadedModule;
+import std.code.Patch;
 
 /**
  * Edits that add fields to running classes patch the module: objects made before the patch get the fields, with their
@@ -152,43 +149,43 @@ class LiveObjectLayoutMain {
 		var compiler = compiler();
 		compiler.update("Main.hx", original());
 		var build = compiler.compile("Main"),
-			live = Runtime.load(build.artifact.hashLink().hashLinkBytes().flatten(),
-				build.artifact.hashLink().runtimeIdentity),
-			main = Runtime.requireFunctionId(live, "main"),
-			fresh = Runtime.requireFunctionId(live, "Main.fresh"),
-			reflected = Runtime.requireFunctionId(live, "Main.reflected");
-		expect("the first tick", Runtime.callInt(live, main), 106);
-		expect("the second tick", Runtime.callInt(live, main), 107);
-		expect("the field before it exists", Runtime.callInt(live, reflected), -1);
+			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+				build.artifact.hashLink().runtimeIdentity).unwrap(),
+			main = live.requireFunctionId("main"),
+			fresh = live.requireFunctionId("Main.fresh"),
+			reflected = live.requireFunctionId("Main.reflected");
+		expect("the first tick", live.callInt(main), 106);
+		expect("the second tick", live.callInt(main), 107);
+		expect("the field before it exists", live.callInt(reflected), -1);
 
 		var revision = patch(compiler, live, build.revision, edited(), "adding fields");
 		// Model: count 3, saved initialized to two names and doubled by order, bonus 0 + 10: 3 + 4 + 10. Widget 1: 100 + 3 + 4.
 		// Base 2: 2 + 4. App: ticks initialized to 100, then 101.
-		expect("the tick after fields were added", Runtime.callInt(live, main), 17 + 107 + 6 + 101);
-		expect("the next tick", Runtime.callInt(live, main), 28 + 113 + 102);
-		expect("the added field read by reflection", Runtime.callInt(live, reflected), 102);
+		expect("the tick after fields were added", live.callInt(main), 17 + 107 + 6 + 101);
+		expect("the next tick", live.callInt(main), 28 + 113 + 102);
+		expect("the added field read by reflection", live.callInt(reflected), 102);
 		// A new App runs the patched constructors: 1 + 4 + 10, the same widgets, ticks 101.
-		expect("a tick of an object made after the patch", Runtime.callInt(live, fresh), 15 + 113 + 101);
+		expect("a tick of an object made after the patch", live.callInt(fresh), 15 + 113 + 101);
 
 		var removed = edited().split("  var bonus:Int;\n").join("")
 			.split("order(saved.length) + bonus;").join("order(saved.length);")
 			.split("    bonus += 10;\n").join("");
 		revision = patch(compiler, live, revision, removed, "removing a field");
-		expect("the tick after a field was removed", Runtime.callInt(live, main), 5 + 4 + 113 + 103);
+		expect("the tick after a field was removed", live.callInt(main), 5 + 4 + 113 + 103);
 
 		// The field comes back in the slot it had, with the value it had there.
 		revision = patch(compiler, live, revision, edited(), "adding the field back");
-		expect("the tick after the field came back", Runtime.callInt(live, main), 6 + 4 + 30 + 113 + 104);
+		expect("the tick after the field came back", live.callInt(main), 6 + 4 + 30 + 113 + 104);
 
 		// A patch adds a class and a field of it, whose initializer makes one for the running App.
 		revision = patch(compiler, live, revision, counted(""), "adding a class and a field holding one");
-		expect("the tick with the added class", Runtime.callInt(live, main), 7 + 4 + 40 + 113 + 105 + 1);
+		expect("the tick with the added class", live.callInt(main), 7 + 4 + 40 + 113 + 105 + 1);
 		// The class the last patch appended has reserved slots too.
 		revision = patch(compiler, live, revision, counted("  var step:Int = 5;\n"),
 			"adding a field to an appended class");
-		expect("the tick after the appended class gained a field", Runtime.callInt(live, main),
+		expect("the tick after the appended class gained a field", live.callInt(main),
 			8 + 4 + 50 + 113 + 106 + 6);
-		Runtime.dispose(live);
+		live.dispose();
 	}
 
 	/** The program of `readdsFields`: `Box.items` and `Box.bad` are what its edits remove and add. */
@@ -219,37 +216,32 @@ class LiveObjectLayoutMain {
 		var compiler = compiler();
 		compiler.update("Main.hx", boxes(true, false, withItems, "  return 0;\n"));
 		var build = compiler.compile("Main"),
-			live = Runtime.load(build.artifact.hashLink().hashLinkBytes().flatten(),
-				build.artifact.hashLink().runtimeIdentity),
-			main = Runtime.requireFunctionId(live, "main"),
-			later = Runtime.requireFunctionId(live, "Main.later");
-		expect("the first push", Runtime.callInt(live, main), 2);
-		expect("the second push", Runtime.callInt(live, main), 3);
+			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+				build.artifact.hashLink().runtimeIdentity).unwrap(),
+			main = live.requireFunctionId("main"),
+			later = live.requireFunctionId("Main.later");
+		expect("the first push", live.callInt(main), 2);
+		expect("the second push", live.callInt(main), 3);
 		var revision = patch(compiler, live, build.revision,
 			boxes(false, false, "  return 0;\n",
 			"  if (Boxes.second == null) Boxes.second = new Box();\n  return 0;\n"), "removing a field");
-		expect("making a box without the field", Runtime.callInt(live, later), 0);
+		expect("making a box without the field", live.callInt(later), 0);
 		revision = patch(compiler, live, revision, boxes(true, false, withItems, reading), "adding the field back");
-		expect("the old box after its field came back", Runtime.callInt(live, main), 2);
-		expect("the box made while the field was gone", Runtime.callInt(live, later), 1);
+		expect("the old box after its field came back", live.callInt(main), 2);
+		expect("the box made while the field was gone", live.callInt(later), 1);
 		compiler.update("Main.hx", boxes(true, true, withItems, reading));
-		var failing = compiler.compile("Main"), status:Null<RuntimeStatus> = null, message = "";
+		var failing = compiler.compile("Main");
 		if (failing.requiresReload || failing.artifact.hashLink().patchBytes == null)
 			throw "adding a field whose initializer throws required a reload";
-		try
-			Runtime.patchSet(live,
-				new PatchSet(revision, failing.revision, failing.artifact.hashLink().patchBytes,
-				failing.changedFunctions))
-		catch (error:RuntimeError) {
-			status = error.status;
-			message = error.message;
-		}
-		if (status != RuntimeStatus.MigrationFailed)
-			throw 'a throwing initializer must report MigrationFailed, not $status';
+		var message = switch live.apply(new Patch(revision, failing.revision, failing.artifact.hashLink().patchBytes,
+			failing.changedFunctions)) {
+				case Err(MigrationFailed(message)): message;
+				case other: throw 'a throwing initializer must report MigrationFailed, not $other';
+			}
 		if (message.indexOf("Box") < 0 || message.indexOf("no value for bad") < 0 || message.indexOf("2 of 2") < 0)
 			throw 'the failure must name the class, the exception and the instances: $message';
-		expect("the module after the failed initializer", Runtime.liveRevision(live), failing.revision);
-		Runtime.dispose(live);
+		expect("the module after the failed initializer", live.revision, failing.revision);
+		live.dispose();
 	}
 
 	/**
@@ -289,39 +281,38 @@ class LiveObjectLayoutMain {
 		var compiler = compiler();
 		compiler.update("Main.hx", without);
 		var build = compiler.compile("Main"),
-			live = Runtime.load(build.artifact.hashLink().hashLinkBytes().flatten(),
-				build.artifact.hashLink().runtimeIdentity),
-			rounds = Runtime.requireFunctionId(live, "Main.rounds");
-		expect("starting the worker", Runtime.callInt(live, Runtime.requireFunctionId(live, "Main.start")),
+			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+				build.artifact.hashLink().runtimeIdentity).unwrap(),
+			rounds = live.requireFunctionId("Main.rounds");
+		expect("starting the worker", live.callInt(live.requireFunctionId("Main.start")),
 			0);
 		var revision = build.revision;
 		for (cycle in 0...5) {
-			var before = Runtime.callInt(live, rounds);
+			var before = live.callInt(rounds);
 			revision = patch(compiler, live, revision, with, 'adding a field while a thread runs (cycle $cycle)');
 			// Let the worker check objects the migration reached and ones the new constructor made.
 			waitForRounds(live, before + 20);
 			revision = patch(compiler, live, revision, without,
 				'removing the field while a thread runs (cycle $cycle)');
 		}
-		var unsetMade = Runtime.callInt(live, Runtime.requireFunctionId(live, "Main.unsetMade"));
+		var unsetMade = live.callInt(live.requireFunctionId("Main.unsetMade"));
 		expect("checks of objects made before a patch that found the added field unset",
-			Runtime.callInt(live, Runtime.requireFunctionId(live, "Main.finish")),
+			live.callInt(live.requireFunctionId("Main.finish")),
 			0);
 		// A thread stopped inside old code finishes it after the commit: a construction it was in the middle of makes an object
 		// without the added field, one per patch at most for this worker (see docs/internals/LIVE_PATCHING.md, "Threads").
 		if (unsetMade > 5)
 			throw '$unsetMade objects made while the patches applied lack the added field; at most one per patch may';
-		Runtime.dispose(live);
+		live.dispose();
 	}
 
 	/** Waits until the worker of `migratesWhileThreadsRun` has done `count` rounds, failing if it stops or takes over 10 s. */
 	static function waitForRounds(live:LoadedModule, count:Int):Void {
 		var startedAt = Sys.time();
 		while (true) {
-			var done = Runtime.callInt(live, Runtime.requireFunctionId(live, "Main.rounds"));
+			var done = live.callInt(live.requireFunctionId("Main.rounds"));
 			if (done < 0)
-				throw 'the worker stopped: ' + Runtime.callString(live,
-					Runtime.requireFunctionId(live, "Main.failure"));
+				throw 'the worker stopped: ' + live.callString(live.requireFunctionId("Main.failure"));
 			if (done >= count)
 				return;
 			if (Sys.time() - startedAt > 10)
@@ -337,8 +328,8 @@ class LiveObjectLayoutMain {
 			throw '$label required a reload (requiresReload ${changed.requiresReload}, patch ${changed.artifact.hashLink().patchBytes != null}): '
 				+ [for (reason in changed.reloadReasons) Std.string(reason)].join(", ")
 				+ ' revision ${changed.revision} base ${changed.baseRevision} changed ${changed.changedFunctions.length} regenerated ${changed.regenerated.length}';
-		Runtime.patchSet(live,
-			new PatchSet(revision, changed.revision, changed.artifact.hashLink().patchBytes, changed.changedFunctions));
+		live.apply(new Patch(revision, changed.revision, changed.artifact.hashLink().patchBytes,
+			changed.changedFunctions)).unwrap();
 		return changed.revision;
 	}
 

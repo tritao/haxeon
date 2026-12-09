@@ -3,6 +3,7 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
+import std.code.LoadedModule;
 
 class NullStringMapMain {
 	static function main():Void {
@@ -34,10 +35,11 @@ class NullStringMapMain {
 			if (target == "hl") {
 				var status = Sys.command(TestHashLink.vm(), [path]);
 				if (status != 42) throw "HL null map returned " + status;
-				var live = runtime.Runtime.load(sys.io.File.getBytes(path), result.artifact.hashLink().runtimeIdentity);
-				if (runtime.Runtime.callInt(live, runtime.Runtime.requireFunctionId(live, "Main.census")) != 42)
+				var live = LoadedModule.load(sys.io.File.getBytes(path),
+					result.artifact.hashLink().runtimeIdentity).unwrap();
+				if (live.callInt(live.requireFunctionId("Main.census")) != 42)
 					throw "HL null map query allocated";
-				runtime.Runtime.dispose(live);
+				live.dispose();
 			} else {
 				var js =
 					'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;const result=e.main();if(result!==42)throw Error("result "+result);const c=e.__allocation_count||e["haxeon.memory.allocation_count"];e["NullStringMapCensus.prepare"]();for(const n of [8,1024]){const before=c();if(e["NullStringMapCensus.perform"](n)!==n||c()!==before)throw Error("null query allocated");}';

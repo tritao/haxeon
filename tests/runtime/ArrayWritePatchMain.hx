@@ -1,7 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import runtime.PatchSet;
-import runtime.Runtime;
+import std.code.LoadedModule;
+import std.code.Patch;
 
 /** An array write lowers to the array's data pointer and a memory store (ORefData, OSetMem), which a patch must accept as
 	the module load does. */
@@ -14,42 +14,40 @@ class ArrayWritePatchMain {
 			+ "; return slots[1] + slots.length; } } function main():Int { return Slots.run(); }";
 		compiler.update("Main.hx", program(9));
 		var first = compiler.compile("Main"),
-			live = Runtime.load(first.artifact.hashLink().hashLinkBytes().flatten(),
-				first.artifact.hashLink().runtimeIdentity),
-			mainId = Runtime.requireFunctionId(live, "main");
-		if (Runtime.callInt(live, mainId) != 12)
+			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+				first.artifact.hashLink().runtimeIdentity).unwrap(),
+			mainId = live.requireFunctionId("main");
+		if (live.callInt(mainId) != 12)
 			throw "The array-write program did not run correctly before the edit";
 		compiler.update("Main.hx", program(20));
 		var changed = compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw "A body edit did not produce a compatible patch";
-		Runtime.patchSet(live,
-			new PatchSet(first.revision, changed.revision, changed.artifact.hashLink().patchBytes,
-			changed.changedFunctions));
-		if (Runtime.callInt(live, mainId) != 23)
+		live.apply(new Patch(first.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+			changed.changedFunctions)).unwrap();
+		if (live.callInt(mainId) != 23)
 			throw "The patched function kept its old body";
-		Runtime.dispose(live);
+		live.dispose();
 		// The runtime fast paths also introduce Ref/Unref/Setref/RefOffset instructions and Ref types in patches.
 		var fastCompiler = new Compiler("stdlib");
 		var fastProgram =
 			(value:Int) -> 'import haxe.io.Bytes; function main():Int {var a=[0,0,0];a.resize(0);var b=Bytes.alloc(1);a.push($value);b.set(0,a[0]);return b.get(0);}';
 		fastCompiler.update("Main.hx", fastProgram(9));
 		var initialFast = fastCompiler.compile("Main");
-		var fastLive = Runtime.load(initialFast.artifact.hashLink().hashLinkBytes().flatten(),
-			initialFast.artifact.hashLink().runtimeIdentity);
-		var fastMain = Runtime.requireFunctionId(fastLive, "main");
-		if (Runtime.callInt(fastLive, fastMain) != 9)
+		var fastLive = LoadedModule.load(initialFast.artifact.hashLink().hashLinkBytes().flatten(),
+			initialFast.artifact.hashLink().runtimeIdentity).unwrap();
+		var fastMain = fastLive.requireFunctionId("main");
+		if (fastLive.callInt(fastMain) != 9)
 			throw "Initial inline runtime operations failed";
 		fastCompiler.update("Main.hx", fastProgram(42));
 		var editedFast = fastCompiler.compile("Main");
 		if (editedFast.requiresReload || editedFast.artifact.hashLink().patchBytes == null)
 			throw "Inline runtime operations did not produce a patch";
-		Runtime.patchSet(fastLive,
-			new PatchSet(initialFast.revision, editedFast.revision, editedFast.artifact.hashLink().patchBytes,
-			editedFast.changedFunctions));
-		if (Runtime.callInt(fastLive, fastMain) != 42)
+		fastLive.apply(new Patch(initialFast.revision, editedFast.revision, editedFast.artifact.hashLink().patchBytes,
+			editedFast.changedFunctions)).unwrap();
+		if (fastLive.callInt(fastMain) != 42)
 			throw "Patched inline runtime operations failed";
-		Runtime.dispose(fastLive);
+		fastLive.dispose();
 		Sys.println("PASS: array writes and inline array/byte operations are patchable");
 	}
 }

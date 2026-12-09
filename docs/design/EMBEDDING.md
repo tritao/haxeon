@@ -38,7 +38,7 @@ marked *published* or *estimate*. The load average was about 7 throughout, so ti
 |---|---|---|
 | HashLink VM with JIT | `vendor/hashlink`, `out/sdk/bin/hl` | 1.85 MB of text with the JIT, statically linked: 1.9 MB stripped. |
 | HashLink without JIT | `libhl-aot.a` (2.6 MB archive) | Used by `--target=hlc`. A hello-world AOT executable is 1.65 MB stripped (AOT_BACKEND.md, milestone 4). |
-| Runtime module load | `hl_runtime_module_load`, `hl_runtime_module_apply_hlp`, `hl_runtime_module_call_*` (`hlmodule.h`) | Loads several HLB modules into one VM, patches them atomically, unloads them (`runtime.RuntimeDomain`, `LoadedPlugin`). |
+| Runtime module load | `hl_runtime_module_load`, `hl_runtime_module_apply_hlp`, `hl_runtime_module_call_*` (`hlmodule.h`) | Loads several HLB modules into one VM, patches them atomically, unloads them (`std.code.PluginSlot`, `LoadedPlugin`). |
 | Live patching | `--live`, HLP ([LIVE_PATCHING.md](../internals/LIVE_PATCHING.md)) | Function-level patches with stable IDs, added types, signature adapters and guards for stored closures. |
 | AOT C backend | `--target=hlc` ([AOT_BACKEND.md](AOT_BACKEND.md)) | All 645 test programs pass. The output links against `libhl`. |
 | Wasm backends | `--target=wasm32`, `--target=wasm-gc` ([targets](../reference/WASM_BACKEND.md), [backend internals](../internals/WASM_BACKEND.md)) | Both are executable targets. wasm-gc is tested on Wasmtime 47 (`tests/wasm/test-wasm-gc-wasmtime.sh`). |
@@ -430,7 +430,7 @@ host.
 
 1. **Module reload with state handoff.** Before the swap, the old instance's `saveState()` export serializes what the
    script wants to keep. The new instance starts, and `restoreState(bytes)` reads it back. This is the same contract as
-   `runtime.LoadedPlugin`. Script modules are tens of KB, so compiling and instantiating takes milliseconds in an
+   `std.code.LoadedPlugin`. Script modules are tens of KB, so compiling and instantiating takes milliseconds in an
    interpreter. It works in every engine and every target, and it is what mods get.
 2. **Function patches** (later, if module reload is not enough). `WasmBackend.compilePatch` already produces
    replacement functions with stable identities and ABI checks. A host must give the base and patch modules a shared

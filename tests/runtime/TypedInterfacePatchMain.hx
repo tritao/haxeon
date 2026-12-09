@@ -1,7 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import runtime.PatchSet;
-import runtime.Runtime;
+import std.code.LoadedModule;
+import std.code.Patch;
 
 /** Private class entries survive appended classes and subsequent redirects of their implementations. */
 class TypedInterfacePatchMain {
@@ -18,36 +18,34 @@ class TypedInterfacePatchMain {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", source(false, 0));
 		var first = compiler.compile("Main"),
-			live = Runtime.load(first.artifact.hashLink().hashLinkBytes().flatten(),
-				first.artifact.hashLink().runtimeIdentity),
-			main = Runtime.requireFunctionId(live, "main");
-		if (Runtime.callInt(live, main) != 2) throw "Initial typed class entry failed";
+			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+				first.artifact.hashLink().runtimeIdentity).unwrap(),
+			main = live.requireFunctionId("main");
+		if (live.callInt(main) != 2) throw "Initial typed class entry failed";
 		compiler.update("Main.hx", source(true, 9));
 		var appended = compiler.compile("Main");
 		if (appended.requiresReload || appended.artifact.hashLink().patchBytes == null)
 			throw "Adding a typed interface implementation required a reload: " + Std.string(appended.reloadReasons);
-		Runtime.patchSet(live,
-			new PatchSet(first.revision, appended.revision, appended.artifact.hashLink().patchBytes,
-			appended.changedFunctions));
-		if (Runtime.callInt(live, main) != 11) throw "Appended typed class entry failed";
+		live.apply(new Patch(first.revision, appended.revision, appended.artifact.hashLink().patchBytes,
+			appended.changedFunctions)).unwrap();
+		if (live.callInt(main) != 11) throw "Appended typed class entry failed";
 		compiler.update("Main.hx", source(true, 10));
 		var edited = compiler.compile("Main");
 		if (edited.requiresReload
 			|| edited.artifact.hashLink().patchBytes == null) throw "Editing a typed implementation required a reload";
-		Runtime.patchSet(live,
-			new PatchSet(appended.revision, edited.revision, edited.artifact.hashLink().patchBytes,
-			edited.changedFunctions));
-		if (Runtime.callInt(live, main) != 12) throw "Cached typed class entry ignored a patched implementation";
-		Runtime.dispose(live);
+		live.apply(new Patch(appended.revision, edited.revision, edited.artifact.hashLink().patchBytes,
+			edited.changedFunctions)).unwrap();
+		if (live.callInt(main) != 12) throw "Cached typed class entry ignored a patched implementation";
+		live.dispose();
 	}
 	static function main():Void {
 		exercise();
 		// Cached entry closures belong to the class arena; the slot registry must not retain their module.
 		for (_ in 0...3) {
 			hl.Gc.major();
-			Runtime.retryRetirements();
+			LoadedModule.retryRetirements();
 		}
-		if (Runtime.retryRetirements() != 0) throw "Typed method metadata retained a disposed module";
+		if (LoadedModule.retryRetirements() != 0) throw "Typed method metadata retained a disposed module";
 		Sys.println("PASS: appended typed method tables and cached entries remain patchable and retire");
 	}
 }

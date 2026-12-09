@@ -1,7 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import runtime.PatchSet;
-import runtime.Runtime;
+import std.code.LoadedModule;
+import std.code.Patch;
 
 /**
  * Lambdas and function adapters are named by their position among their siblings. A patch replaces the code under each name,
@@ -85,19 +85,19 @@ class GeneratedFunctionRenumberingMain {
 	static function start(source:String):{
 		compiler:Compiler,
 		build:Dynamic,
-		live:runtime.LoadedModule,
+		live:std.code.LoadedModule,
 		mainId:Int
 	} {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", source);
 		var build = compiler.compile("Main");
-		var live = Runtime.load(build.artifact.hashLink().hashLinkBytes().flatten(),
-			build.artifact.hashLink().runtimeIdentity);
+		var live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+			build.artifact.hashLink().runtimeIdentity).unwrap();
 		return {
 			compiler: compiler,
 			build: build,
 			live: live,
-			mainId: Runtime.requireFunctionId(live, "main")
+			mainId: live.requireFunctionId("main")
 		};
 	}
 
@@ -107,21 +107,21 @@ class GeneratedFunctionRenumberingMain {
 	 */
 	static function expectStoredBehaviour(label:String, before:String, after:String, stored:Int):Void {
 		var session = start(before);
-		if (Runtime.callInt(session.live, session.mainId) != stored)
+		if (session.live.callInt(session.mainId) != stored)
 			throw '$label: the program did not run correctly before the edit';
 		session.compiler.update("Main.hx", after);
 		var changed = session.compiler.compile("Main");
 		if (!changed.requiresReload && changed.artifact.hashLink().patchBytes != null) {
 			var refusal:Null<String> = null;
-			try
-				Runtime.patchSet(session.live, new PatchSet(session.build.revision, changed.revision,
-					changed.artifact.hashLink().patchBytes, changed.changedFunctions))
-			catch (error:runtime.RuntimeError) {
-				if (error.status != runtime.RuntimeStatus.ClosuresHeld)
-					throw error;
-				refusal = error.message;
+			switch session.live.apply(new Patch(session.build.revision, changed.revision,
+				changed.artifact.hashLink().patchBytes, changed.changedFunctions)) {
+				case Ok(_):
+				case Err(ClosuresHeld(message)):
+					refusal = message;
+				case Err(error):
+					throw error.describe();
 			}
-			var now = Runtime.callInt(session.live, session.mainId);
+			var now = session.live.callInt(session.mainId);
 			if (now != stored)
 				throw '$label: the edit was offered as a patch, and stored handlers now return $now instead of $stored';
 			Sys.println(refusal == null
@@ -132,21 +132,20 @@ class GeneratedFunctionRenumberingMain {
 				throw '$label: reloaded, but not because generated functions were renumbered: ${reasons.join(", ")}';
 			Sys.println('$label: reloaded because generated functions were renumbered');
 		}
-		Runtime.dispose(session.live);
+		session.live.dispose();
 	}
 
 	static function expectPatch(label:String, before:String, after:String, expected:Int):Void {
 		var session = start(before);
-		Runtime.callInt(session.live, session.mainId);
+		session.live.callInt(session.mainId);
 		session.compiler.update("Main.hx", after);
 		var changed = session.compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw '$label: required a reload: ${[for (reason in changed.reloadReasons) Std.string(reason)].join(", ")}';
-		Runtime.patchSet(session.live,
-			new PatchSet(session.build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
-			changed.changedFunctions));
-		if (Runtime.callInt(session.live, session.mainId) != expected)
+		session.live.apply(new Patch(session.build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+			changed.changedFunctions)).unwrap();
+		if (session.live.callInt(session.mainId) != expected)
 			throw '$label: stored handlers did not run the edited code';
-		Runtime.dispose(session.live);
+		session.live.dispose();
 	}
 }

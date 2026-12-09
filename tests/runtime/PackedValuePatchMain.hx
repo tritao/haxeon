@@ -3,8 +3,8 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
 import compiler.hl.HlType;
-import runtime.PatchSet;
-import runtime.Runtime;
+import std.code.LoadedModule;
+import std.code.Patch;
 
 /** A value embedded in an object gives HashLink a packed parameterized type in the loaded prefix. */
 class PackedValuePatchMain {
@@ -36,25 +36,25 @@ class PackedValuePatchMain {
 			}
 		if (!packed)
 			throw 'the fixture has no packed type';
-		var live = Runtime.load(first.artifact.hashLink().hashLinkBytes().flatten(),
-			first.artifact.hashLink().runtimeIdentity);
+		var live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+			first.artifact.hashLink().runtimeIdentity).unwrap();
 		try {
-			var id = Runtime.requireFunctionId(live, 'Main.main');
-			if (Runtime.callInt(live, id) != 40)
+			var id = live.requireFunctionId('Main.main');
+			if (live.callInt(id) != 40)
 				throw 'wrong initial value';
 			compiler.update('Point.hx', StringTools.replace(point, 'this.value=value;', 'this.value=value+2;'));
 			compiler.addSourceRoot('stdlib');
 			var next = compiler.compile('Main');
 			if (next.requiresReload || next.artifact.hashLink().patchBytes == null)
 				throw 'body edit did not produce a patch';
-			Runtime.patchSet(live, new PatchSet(first.revision, next.revision, next.artifact.hashLink().patchBytes,
-				next.changedFunctions));
-			if (Runtime.callInt(live, id) != 42)
+			live.apply(new Patch(first.revision, next.revision, next.artifact.hashLink().patchBytes,
+				next.changedFunctions)).unwrap();
+			if (live.callInt(id) != 42)
 				throw 'wrong patched value';
 		} catch (error:Dynamic) {
-			Runtime.dispose(live);
+			live.dispose();
 			throw error;
 		}
-		Runtime.dispose(live);
+		live.dispose();
 	}
 }

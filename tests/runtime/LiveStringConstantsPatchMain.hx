@@ -2,8 +2,8 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.abi.PatchPlanner.AbiChange;
 import compiler.types.Type.CompilerType;
-import runtime.PatchSet;
-import runtime.Runtime;
+import std.code.LoadedModule;
+import std.code.Patch;
 
 /**
  * A literal in a live module is a global holding one String, as in any other build, so evaluating it allocates nothing.
@@ -34,10 +34,10 @@ class LiveStringConstantsPatchMain {
 		var build = compiler.compile("Main");
 		if (build.artifact.hashLink().module.constants.length < 2)
 			throw 'A live module should hold its literals as constants, got ${build.artifact.hashLink().module.constants.length}';
-		var live = Runtime.load(build.artifact.hashLink().hashLinkBytes().flatten(),
-			build.artifact.hashLink().runtimeIdentity),
-			mainId = Runtime.requireFunctionId(live, "main");
-		expect(Runtime.callInt(live, mainId) == 2000,
+		var live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+			build.artifact.hashLink().runtimeIdentity).unwrap(),
+			mainId = live.requireFunctionId("main");
+		expect(live.callInt(mainId) == 2000,
 			"The live module allocated while evaluating its literals, or computed the wrong total");
 		var edits = [
 			{
@@ -76,17 +76,16 @@ class LiveStringConstantsPatchMain {
 			var globals = changed.artifact.hashLink().module.globals.length
 				- build.artifact.hashLink().module.globals.length;
 			expect(globals == edit.newGlobals, '${edit.label} should add ${edit.newGlobals} globals, not $globals');
-			Runtime.patchSet(live,
-				new PatchSet(build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
-				changed.changedFunctions));
-			var result = Runtime.callInt(live, mainId);
+			live.apply(new Patch(build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+				changed.changedFunctions)).unwrap();
+			var result = live.callInt(mainId);
 			expect(result == edit.expected,
 				'After ${edit.label} the patched module returned $result instead of ${edit.expected}');
 			// A rejected patch falls back to loading the same build's full module, which must run on its own.
-			var fresh = Runtime.load(changed.artifact.hashLink().hashLinkBytes().flatten(),
-				changed.artifact.hashLink().runtimeIdentity),
-				reloaded = Runtime.callInt(fresh, Runtime.requireFunctionId(fresh, "main"));
-			Runtime.dispose(fresh);
+			var fresh = LoadedModule.load(changed.artifact.hashLink().hashLinkBytes().flatten(),
+				changed.artifact.hashLink().runtimeIdentity).unwrap(),
+				reloaded = fresh.callInt(fresh.requireFunctionId("main"));
+			fresh.dispose();
 			expect(reloaded == edit.expected,
 				'After ${edit.label} the full module returned $reloaded instead of ${edit.expected}');
 			build = changed;
@@ -109,7 +108,7 @@ class LiveStringConstantsPatchMain {
 				default:
 			}
 		expect(layoutChanged, "A new static variable should be reported as a global layout change");
-		Runtime.dispose(live);
+		live.dispose();
 		Sys.println("PASS: literals in live modules are constants, and patches add the ones they introduce");
 	}
 

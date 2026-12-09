@@ -489,7 +489,7 @@ In 4a a patch that adds a native is refused by the patch linker, as the planner 
   (`tests/DenseRuntimeIdentity.hx`) until 4d. Then (4b step 3) the rest went to names: the Android host finds `main` by name
   after each load (`haxeon_jni.c`), so `--entry-id-output`, the `.entry` sidecar and the `app.entry` asset went and HXR 2 is
   the module and its identity alone (`AndroidWatch.reloadBundle`); the REPL names its entry (`ReplProgram.entry`); and the
-  tests that call a loaded module find each function by name in it (`Runtime.requireFunctionId`) and load what a build writes
+  tests that call a loaded module find each function by name in it (`LoadedModule.requireFunctionId`) and load what a build writes
   (`BackendArtifacts.hashLinkBytes`), so they hold for modules of sections. `functionIds` stays the compiler's ids, by which
   it reports changed functions, until 4d.
 - A function's runtime index is the loader's (`HlSectionOutput.linkedIndices`), not the live layout's: the `.functions`
@@ -524,7 +524,7 @@ In 4a a patch that adds a native is refused by the patch linker, as the planner 
   `HlPatchFormat` and `HlPatch`; the assembler's base counts, `changedSlots` and `addedFunctions`; `HlObjectLayout.previousTypes`
   and the added fields' string and type indices (a layout names its fields `Class.field`); `HlFunctionCache`'s stable ids,
   `HlArtifact.functionIds`, the persistent identity's id map and the id carry-over of `compacting` and of a fresh layout. A
-  build reports the functions it changed by name (`changedFunctions`, `PatchSet`, `.live.json`).
+  build reports the functions it changed by name (`changedFunctions`, `Patch`, `.live.json`).
 - **Deleted, fork** (−453 lines): `hl_patch_read`'s HLP 11 sections, the prefix hashes and their checks, relocations, the
   stable ids of a patch's functions, guards, migrations and added functions (a linked patch has slots, which are the stable
   ids), the lookup of an HLP 11 patch's debug files, and HLI 2 and 3.
@@ -567,7 +567,7 @@ In 4a a patch that adds a native is refused by the patch linker, as the planner 
   several steps before one build compose into one per name (`HlModuleAssembler.recordRenames`), since the runtime applies
   a patch's renames all at once. The fork renames a function, a type or a global key (`apply_renames`). Reserved-slot
   fills need nothing: the section's class names the slot.
-- **Identity.** `HlRuntimeIdentity.VERSION` is 10, so a session's state from before reloads. `PatchSet.hasGuards` reads
+- **Identity.** `HlRuntimeIdentity.VERSION` is 10, so a session's state from before reloads. `Patch.hasGuards` reads
   HLP 12.
 - **Tests** load what a build writes and find functions by name; those that read HLP 11 from the compiler read
   `HlSectionPatch.decode` or the module instead (the replaced sections, the module's types and globals), and InlinePatchMain
@@ -579,7 +579,7 @@ always has sections, so its fallback, the session's `writerCache` and `HashLinkB
 `HlPatchFormat` and the HLP 11 tests that build patches by hand (with `tests/DenseRuntimeIdentity.hx`); the assembler's
 patch bookkeeping that only HLP 11 read (`baseInts`..`baseGlobals`, `changedSlots`, `addedFunctions`,
 `HlObjectLayout.previousTypes` and the fields' string and type indices, `HlPatchWriter.isObjectValueGlobal` in
-`addsOnlyPatchableGlobals`); `HlFunctionCache`'s stable ids once `changedFunctions` is reported by name (the PatchSet and
+`addsOnlyPatchableGlobals`); `HlFunctionCache`'s stable ids once `changedFunctions` is reported by name (the Patch and
 `.live.json` contract), and with them `functionIds`, `HlRuntimeIdentity`'s id maps in the persistent state and
 `compacting`'s id carry-over; the published-prefix counts of `HlSymbolTable` where only the patch hashes read them; in the
 fork, HLP 11 (`hl_patch_read` past version 12, the prefix hashes, the symbols section, relocations and added functions)

@@ -1,7 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import runtime.PatchSet;
-import runtime.Runtime;
+import std.code.LoadedModule;
+import std.code.Patch;
 
 /** An edit adding a static function that existing methods of the same class start calling patches the module. */
 class AddedStaticCallerMain {
@@ -22,10 +22,10 @@ class AddedStaticCallerMain {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", program("", "plural(keys.length, \"Item\")"));
 		var build = compiler.compile("Main"),
-			live = Runtime.load(build.artifact.hashLink().hashLinkBytes().flatten(),
-				build.artifact.hashLink().runtimeIdentity),
-			mainId = Runtime.requireFunctionId(live, "main");
-		if (Runtime.callInt(live, mainId) != 14)
+			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+				build.artifact.hashLink().runtimeIdentity).unwrap(),
+			mainId = live.requireFunctionId("main");
+		if (live.callInt(mainId) != 14)
 			throw "The program did not run correctly before the edit";
 		compiler.update("Main.hx", program("  static function closeLabel(keys:Array<String>):String {\n"
 			+ "    var terminals = keys.filter(function(key) return StringTools.startsWith(key, \"t:\")).length;\n"
@@ -35,11 +35,10 @@ class AddedStaticCallerMain {
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw 'The edit required a reload (requiresReload ${changed.requiresReload}, patch ${changed.artifact.hashLink().patchBytes != null}): '
 				+ [for (reason in changed.reloadReasons) Std.string(reason)].join(", ");
-		Runtime.patchSet(live,
-			new PatchSet(build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
-			changed.changedFunctions));
+		live.apply(new Patch(build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+			changed.changedFunctions)).unwrap();
 		// "Close 3 Items (2)" twice.
-		var result = Runtime.callInt(live, mainId);
+		var result = live.callInt(mainId);
 		if (result != 34)
 			throw 'The patched module returned $result instead of 34';
 		// Undoing the edit removes the function again, which patches too.
@@ -48,19 +47,18 @@ class AddedStaticCallerMain {
 		if (undone.requiresReload || undone.artifact.hashLink().patchBytes == null)
 			throw 'Removing the function required a reload: '
 				+ [for (reason in undone.reloadReasons) Std.string(reason)].join(", ");
-		Runtime.patchSet(live,
-			new PatchSet(changed.revision, undone.revision, undone.artifact.hashLink().patchBytes,
-			undone.changedFunctions));
-		result = Runtime.callInt(live, mainId);
+		live.apply(new Patch(changed.revision, undone.revision, undone.artifact.hashLink().patchBytes,
+			undone.changedFunctions)).unwrap();
+		result = live.callInt(mainId);
 		if (result != 14)
 			throw 'After removing the function the patched module returned $result instead of 14';
-		var fresh = Runtime.load(undone.artifact.hashLink().hashLinkBytes().flatten(),
-			undone.artifact.hashLink().runtimeIdentity);
-		result = Runtime.callInt(fresh, Runtime.requireFunctionId(fresh, "main"));
-		Runtime.dispose(fresh);
+		var fresh = LoadedModule.load(undone.artifact.hashLink().hashLinkBytes().flatten(),
+			undone.artifact.hashLink().runtimeIdentity).unwrap();
+		result = fresh.callInt(fresh.requireFunctionId("main"));
+		fresh.dispose();
 		if (result != 14)
 			throw 'After removing the function the full module returned $result instead of 14';
-		Runtime.dispose(live);
+		live.dispose();
 		Sys.println("PASS: adding a static function that existing methods call, and removing it again, patch the running module");
 	}
 }

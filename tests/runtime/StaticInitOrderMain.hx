@@ -5,7 +5,7 @@ import compiler.backend.Backend.BackendTarget;
 import compiler.backend.wasm.WasmBackend;
 import compiler.hl.HlWriter;
 import compiler.hl.lower.HlLower;
-import runtime.Runtime;
+import std.code.LoadedModule;
 import sys.io.File;
 
 class StaticInitOrderMain {
@@ -15,12 +15,12 @@ class StaticInitOrderMain {
 		compiler.update("Consumer.hx",
 			"import Provider; class Consumer { public static var value:Int = Provider.value + 2; } function main():Int { return Consumer.value; }");
 		var result = compiler.compile("Consumer"),
-			live = Runtime.load(result.artifact.hashLink().hashLinkBytes().flatten(),
-				result.artifact.hashLink().runtimeIdentity);
-		var value = Runtime.callInt(live, Runtime.requireFunctionId(live, "main"));
+			live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().flatten(),
+				result.artifact.hashLink().runtimeIdentity).unwrap();
+		var value = live.callInt(live.requireFunctionId("main"));
 		if (value != 42)
 			throw "Static initializers did not run a provider before its consumer";
-		Runtime.dispose(live);
+		live.dispose();
 		var fields:Array<String> = [];
 		for (index in 0...80)
 			fields.push('public static var value$index:Int = ' + (index == 0 ? '1' : 'value${index - 1} + 1') + ';');
@@ -38,11 +38,11 @@ class StaticInitOrderMain {
 		];
 		if (helpers.length < 10)
 			throw "Static initialization was not split into bounded functions";
-		live = Runtime.load(chunked.artifact.hashLink().hashLinkBytes().flatten(),
-			chunked.artifact.hashLink().runtimeIdentity);
-		if (Runtime.callInt(live, Runtime.requireFunctionId(live, "main")) != 82)
+		live = LoadedModule.load(chunked.artifact.hashLink().hashLinkBytes().flatten(),
+			chunked.artifact.hashLink().runtimeIdentity).unwrap();
+		if (live.callInt(live.requireFunctionId("main")) != 82)
 			throw "Static initializer order changed across chunks";
-		Runtime.dispose(live);
+		live.dispose();
 		// A class runs after the classes its static initialization reaches, as in Haxe (StaticInitializationOrder); within a
 		// class, initializers run in declaration order. tests/differential/static-init-order*.hx check the order against Haxe.
 		var forward = ["a class declared later" => {
@@ -71,12 +71,12 @@ class StaticInitOrderMain {
 			compiler = new Compiler("stdlib");
 			compiler.update("Main.hx", test.source);
 			var ordered = compiler.compile("Main");
-			live = Runtime.load(ordered.artifact.hashLink().hashLinkBytes().flatten(),
-				ordered.artifact.hashLink().runtimeIdentity);
-			var value = Runtime.callInt(live, Runtime.requireFunctionId(live, "main"));
+			live = LoadedModule.load(ordered.artifact.hashLink().hashLinkBytes().flatten(),
+				ordered.artifact.hashLink().runtimeIdentity).unwrap();
+			var value = live.callInt(live.requireFunctionId("main"));
 			if (value != test.expected)
 				throw 'Static initialization order differs from Haxe ($description): $value, expected ${test.expected}';
-			Runtime.dispose(live);
+			live.dispose();
 		}
 		// The stateless frontend uses the same assembler without the incremental function cache.
 		var fullIr =
@@ -109,11 +109,11 @@ class StaticInitOrderMain {
 				|| writes.indexOf("browser.Browser.categories") < 0
 				|| writes.indexOf("catalog.Catalog.categories") > writes.indexOf("browser.Browser.categories"))
 				throw 'Cross-module comprehension initialized before its provider (incremental=$incremental): $writes';
-			live = Runtime.load(result.artifact.hashLink().hashLinkBytes().flatten(),
-				result.artifact.hashLink().runtimeIdentity);
-			if (Runtime.callInt(live, Runtime.requireFunctionId(live, "main")) != (incremental ? 3 : 2))
+			live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().flatten(),
+				result.artifact.hashLink().runtimeIdentity).unwrap();
+			if (live.callInt(live.requireFunctionId("main")) != (incremental ? 3 : 2))
 				throw "Cross-module comprehension produced the wrong categories";
-			Runtime.dispose(live);
+			live.dispose();
 			for (target in [Wasm32, WasmGc]) {
 				var bytes = new WasmBackend().compile(result.ir, {target: target, debugNames: true}).bytes;
 				File.saveBytes(SuiteOutput.path('static-init-$target-' + (incremental ? "incremental" : "clean")

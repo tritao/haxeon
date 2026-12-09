@@ -2,8 +2,8 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.abi.PatchPlanner.PatchDecision;
 import compiler.hl.HlFunction;
-import runtime.PatchSet;
-import runtime.Runtime;
+import std.code.LoadedModule;
+import std.code.Patch;
 
 /**
  * A function whose signature changes takes a new slot. Every caller that called its old slot is compiled again in the same
@@ -23,24 +23,23 @@ class LiveCallerPatchMain {
 			"class Other {\n  public static function twice(v:Int):Int return Main.scale(v) + Main.scale(v);\n}\n");
 		compiler.update("Main.hx", source(0));
 		var build = compiler.compile("Main"),
-			live = Runtime.load(build.artifact.hashLink().hashLinkBytes().flatten(),
-				build.artifact.hashLink().runtimeIdentity),
-			mainId = Runtime.requireFunctionId(live, "main");
+			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+				build.artifact.hashLink().runtimeIdentity).unwrap(),
+			mainId = live.requireFunctionId("main");
 		// twice(5) = 10 + 10, scale(1) = 2.
-		expect(Runtime.callInt(live, mainId), 20 * 1000 + 2, "before the edits");
+		expect(live.callInt(mainId), 20 * 1000 + 2, "before the edits");
 		for (version in 1...callee.length) {
 			compiler.update("Main.hx", source(version));
 			var changed = compiler.compile("Main");
 			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 				throw 'version $version: required a reload: ${[for (reason in changed.reloadReasons) Std.string(reason)].join(", ")}';
-			Runtime.patchSet(live,
-				new PatchSet(build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
-				changed.changedFunctions));
+			live.apply(new Patch(build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+				changed.changedFunctions)).unwrap();
 			build = changed;
 			var expected = fresh(changed);
-			expect(Runtime.callInt(live, mainId), expected, 'version $version, the patched module against a fresh one');
+			expect(live.callInt(mainId), expected, 'version $version, the patched module against a fresh one');
 		}
-		Runtime.dispose(live);
+		live.dispose();
 		assemblerRecompilesCallers();
 		Sys.println("PASS: callers of a function whose signature changed call its new code, from files the edit did not touch too");
 	}
@@ -88,10 +87,11 @@ class LiveCallerPatchMain {
 		return callee[version] + "function main():Int return Other.twice(5) * 1000 + scale(1);\n";
 
 	static function fresh(build:Dynamic):Int {
-		var module = Runtime.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(build.artifact)).flatten(),
-			BackendArtifacts.hashLink(build.artifact).runtimeIdentity);
-		var value = Runtime.callInt(module, Runtime.requireFunctionId(module, "main"));
-		Runtime.dispose(module);
+		var module =
+			LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(build.artifact)).flatten(),
+			BackendArtifacts.hashLink(build.artifact).runtimeIdentity).unwrap();
+		var value = module.callInt(module.requireFunctionId("main"));
+		module.dispose();
 		return value;
 	}
 

@@ -1,7 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import runtime.PatchSet;
-import runtime.Runtime;
+import std.code.LoadedModule;
+import std.code.Patch;
 
 /**
  * Lambdas are named by where they are written, not by their position among the lambdas of their function, so an edit that adds
@@ -36,10 +36,10 @@ class AddedLambdaPatchMain {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", program("", "x * scale"));
 		var build = compiler.compile("Main"),
-			live = Runtime.load(build.artifact.hashLink().hashLinkBytes().flatten(),
-				build.artifact.hashLink().runtimeIdentity),
-			mainId = Runtime.requireFunctionId(live, "main");
-		var before = Runtime.callInt(live, mainId);
+			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+				build.artifact.hashLink().runtimeIdentity).unwrap(),
+			mainId = live.requireFunctionId("main");
+		var before = live.callInt(mainId);
 		if (before != 4141)
 			throw 'The program returned $before instead of 4141 before the edit';
 		compiler.update("Main.hx",
@@ -48,20 +48,19 @@ class AddedLambdaPatchMain {
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw 'Adding a lambda required a reload (requiresReload ${changed.requiresReload}, patch ${changed.artifact.hashLink().patchBytes != null}): '
 				+ [for (reason in changed.reloadReasons) Std.string(reason)].join(", ");
-		Runtime.patchSet(live,
-			new PatchSet(build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
-			changed.changedFunctions));
+		live.apply(new Patch(build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+			changed.changedFunctions)).unwrap();
 		// The kept panel's two closures: 11, and the edited 31. A new panel: 11 + 6 + 31.
-		var after = Runtime.callInt(live, mainId);
+		var after = live.callInt(mainId);
 		if (after != 4248)
 			throw 'The patched module returned $after instead of 4248';
-		var fresh = Runtime.load(changed.artifact.hashLink().hashLinkBytes().flatten(),
-			changed.artifact.hashLink().runtimeIdentity);
-		var clean = Runtime.callInt(fresh, Runtime.requireFunctionId(fresh, "main"));
-		Runtime.dispose(fresh);
+		var fresh = LoadedModule.load(changed.artifact.hashLink().hashLinkBytes().flatten(),
+			changed.artifact.hashLink().runtimeIdentity).unwrap();
+		var clean = fresh.callInt(fresh.requireFunctionId("main"));
+		fresh.dispose();
 		if (clean != 4848)
 			throw 'The full module returned $clean instead of 4848';
-		Runtime.dispose(live);
+		live.dispose();
 		Sys.println("PASS: adding a lambda beside others patches the running module and keeps stored closures");
 	}
 }

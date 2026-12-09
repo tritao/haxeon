@@ -1,6 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import runtime.Runtime;
+import std.code.LoadedModule;
 
 /**
  * Two enum abstracts over Int can declare the same value name. Where the other side of the expression is declared
@@ -36,10 +36,10 @@ class EnumAbstractDeclaredTypeMain {
 			+ "function callNotEqualRight():Int return notEqualRight(20);\n"
 			+ "function main():Int return callSwitchLeft() + callSwitchRight() + callEqualLeft() + callNotEqualRight() + passLeft() + passRight() + localLeft() + localRight() + returned() + switchCall() + fields() + switchField() + switchMember();");
 		var result = compiler.compile("Main"),
-			live = Runtime.load(result.artifact.hashLink().hashLinkBytes().flatten(),
-				result.artifact.hashLink().runtimeIdentity);
+			live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().flatten(),
+				result.artifact.hashLink().runtimeIdentity).unwrap();
 		function call(name:String, expected:Int):Void {
-			var actual = Runtime.callInt(live, Runtime.requireFunctionId(live, "Main." + name));
+			var actual = live.callInt(live.requireFunctionId("Main." + name));
 			if (actual != expected)
 				throw '$name returned $actual, expected $expected';
 		}
@@ -56,7 +56,7 @@ class EnumAbstractDeclaredTypeMain {
 		call("fields", 1020);
 		call("switchField", 5);
 		call("switchMember", 9);
-		Runtime.dispose(live);
+		live.dispose();
 
 		// Declared as Int, the expected type no longer says which abstract, and neither is visible from Main: an error.
 		compiler = new Compiler("stdlib");

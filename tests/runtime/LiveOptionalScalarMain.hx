@@ -1,8 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
-import runtime.PatchSet;
-import runtime.Runtime;
+import std.code.LoadedModule;
+import std.code.Patch;
 
 /** Scalar optional call clones must be refreshed when their source function changes. */
 class LiveOptionalScalarMain {
@@ -17,19 +17,19 @@ class LiveOptionalScalarMain {
 			compiler.options = new CompileOptions({inlining: inlining});
 			compiler.update("Main.hx", source(1));
 			var first = compiler.compile("Main"),
-				live = Runtime.load(first.artifact.hashLink().hashLinkBytes().flatten(),
-					first.artifact.hashLink().runtimeIdentity),
-				id = Runtime.requireFunctionId(live, "main");
-			if (Runtime.callInt(live, id) != 41) throw "initial optional scalar call failed";
+				live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+					first.artifact.hashLink().runtimeIdentity).unwrap(),
+				id = live.requireFunctionId("main");
+			if (live.callInt(id) != 41) throw "initial optional scalar call failed";
 			compiler.update("Main.hx", source(2));
 			var next = compiler.compile("Main");
 			if (next.requiresReload
 				|| next.artifact.hashLink().patchBytes == null)
 				throw "editing an optional scalar call unexpectedly required a reload";
-			Runtime.patchSet(live, new PatchSet(first.revision, next.revision, next.artifact.hashLink().patchBytes,
-				next.changedFunctions));
-			if (Runtime.callInt(live, id) != 42) throw "live optional scalar clone retained its old body";
-			Runtime.dispose(live);
+			live.apply(new Patch(first.revision, next.revision, next.artifact.hashLink().patchBytes,
+				next.changedFunctions)).unwrap();
+			if (live.callInt(id) != 42) throw "live optional scalar clone retained its old body";
+			live.dispose();
 		}
 		Sys.println("PASS: live scalar optional calls follow their edited functions with and without inlining");
 	}

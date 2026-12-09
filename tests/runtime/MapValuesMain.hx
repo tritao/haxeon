@@ -1,6 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import runtime.Runtime;
+import std.code.LoadedModule;
 
 /** Exercises string map value iteration and a nested capture that depends on it. */
 class MapValuesMain {
@@ -18,10 +18,10 @@ class MapValuesMain {
 			+ 'var action = function() return options[selectedIndex]; return action(); }; '
 			+ 'return choose() == "One" ? 0 : 2; } }');
 		var result = compiler.compile("Main");
-		var live = Runtime.load(result.artifact.hashLink().hashLinkBytes().flatten(),
-			result.artifact.hashLink().runtimeIdentity);
-		var code = Runtime.callInt(live, Runtime.requireFunctionId(live, "Main.main"));
-		Runtime.dispose(live);
+		var live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().flatten(),
+			result.artifact.hashLink().runtimeIdentity).unwrap();
+		var code = live.callInt(live.requireFunctionId("Main.main"));
+		live.dispose();
 		if (code != 0)
 			throw 'Map value iteration or nested capture failed: $code';
 		Sys.println("PASS: map value iteration and nested capture");

@@ -236,7 +236,7 @@ Say in the commit message what moved and why. A tolerance is changed by editing 
 ### The compiler guards in CI
 
 `.github/workflows/compiler-guards.yml` runs the perf guard and the edit replay on a push to main or a pull request that changes
-what the compiler is built from or measured with: `src/compiler`, `src/build`, `src/project`, `src/runtime`, `src/tools`, `lib`,
+what the compiler is built from or measured with: `src/compiler`, `src/build`, `src/project`, `src/tools`, `lib`,
 `stdlib`, the `vendor/hashlink` pin, `tests/perf`, and the two scripts. ci.yml's platform jobs skip both suites
 (`SKIP_COMPILER_GUARDS=1`): they need history a shallow clone lacks and perf allowed to count, and those jobs are long already.
 Each guard is a job of its own on `ubuntu-24.04`; the two run side by side, about ten minutes each with the runner's setup.

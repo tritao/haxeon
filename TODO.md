@@ -306,7 +306,7 @@ Design debt and levers left once the peak work lands:
   `Null` reworked, and `IrLoopBounds` keeps state set by `reset()`.
 - **One scripted reorganization commit** at a quiet point: `ir/model` into the
   `ir` root, `compiler.hl` to `compiler.backend.hl`, `compiler.tools` to
-  `compiler.driver`, `src/tools` to `src/cli`, `src/runtime` to `src/live`
+  `compiler.driver`, `src/tools` to `src/cli`
   (`scripts/apply-ir-layout.py`, removed after
   6d86e80de, did the `compiler.ir` moves and can be restored for these). `IrGenerator.hx` is a better
   split candidate than any folder merge.

@@ -1012,19 +1012,20 @@ hides the C++ symbols for its internal `nkui::DisplayList` class.
 ## Native call runtime
 
 The runtime has a separate ordinary-C call bridge built on libffi. This is not
-the HashLink `@:hlNative` ABI. `runtime.NativeLibrary` explicitly opens and
-closes a dynamic library, resolves a `runtime.NativeFunction` with a fixed
-signature, and invokes it through native-endian eight-byte value slots.
+the HashLink `@:hlNative` ABI. `std.ffi.Library` explicitly opens and
+closes a dynamic library, resolves a `std.ffi.Function` with a fixed
+signature (`std.ffi.AbiType`), and invokes it through native-endian eight-byte value slots.
 
 The runtime accepts `void`, signed and unsigned 8/16/32/64-bit integers,
 `float`, `double`, pointers, and recursively described C structures. Aggregate
 arguments use fixed-size managed buffers and aggregate results return new owned
 typed buffers. Invalid signatures, layouts, and buffer sizes are rejected.
 Variadic calls remain unsupported. Prepared functions retain the underlying
-library safely even if the `NativeLibrary` wrapper is closed.
+library safely even if the `Library` wrapper is closed.
 
 The pinned libffi is linked statically into the runtime library, so programs have no separate libffi dependency.
 
 The implementation uses `LoadLibraryW`/`GetProcAddress` on Windows and
-`dlopen`/`dlsym` on Unix platforms. Loader and invocation failures are copied
-into Haxe-owned exceptions; native loader pointers never cross the public API.
+`dlopen`/`dlsym` on Unix platforms. A library that does not open or a symbol that does not resolve is an
+`Err` of `std.ffi.FfiError` with the loader's message; a call that does not match its signature throws. Native loader
+pointers never cross the public API.

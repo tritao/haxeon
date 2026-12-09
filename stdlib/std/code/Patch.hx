@@ -1,28 +1,55 @@
-package runtime;
+package std.code;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
+import std.code.CodeNatives;
 
-/** Validated patch artifact and the functions it is expected to replace, by name. */
-class PatchSet {
+/** What the header of a patch says: the revision it applies to, the one it makes, and how many functions it carries. */
+typedef PatchSummary = {
+	final baseRevision:Int;
+	final revision:Int;
+	final functionCount:Int;
+}
+
+/**
+ * A patch (HLP) that moves a loaded module from `baseRevision` to `revision`, with the functions it replaces, by name. Apply
+ * it with `LoadedModule.apply`.
+ */
+class Patch {
+	/** The revision the module must run for the patch to apply. */
 	public final baseRevision:Int;
+
+	/** The revision the module runs once the patch applied. */
 	public final revision:Int;
+
+	/** The patch as the compiler wrote it. */
 	public final bytes:Bytes;
+
+	/** The functions the patch replaces, by name. */
 	public final changedFunctions:Array<String>;
 
+	/** A patch from `baseRevision` to the later `revision`; throws for revisions that do not advance or an empty patch. */
 	public function new(baseRevision:Int, revision:Int, bytes:Bytes, changedFunctions:Array<String>) {
 		if (baseRevision < 0 || revision <= baseRevision)
-			throw new RuntimeError(RuntimeStatus.BadArgument, "Patch revisions must advance from a non-negative base");
-		if (bytes == null || bytes.length == 0 || changedFunctions == null || changedFunctions.length == 0)
-			throw new RuntimeError(RuntimeStatus.BadArgument, "Patch artifact and changed functions are required");
+			throw new Exception("patch revisions must advance from a non-negative base");
+		if (bytes.length == 0 || changedFunctions.length == 0)
+			throw new Exception("a patch needs its bytes and the functions it changes");
 		this.baseRevision = baseRevision;
 		this.revision = revision;
 		this.bytes = bytes;
 		this.changedFunctions = changedFunctions.copy();
 	}
 
+	/** The header of the patch in `bytes`, as the runtime reads it, or `BadFormat` when it is not a patch. */
+	public static function inspect(bytes:Bytes):Result<PatchSummary, CodeError> {
+		var summary = CodeNatives.inspectPatch(bytes.getData(), bytes.length);
+		if (summary < 0)
+			return Err(BadFormat("the runtime rejected the patch bytes"));
+		return Ok({baseRevision: summary >>> 22, revision: (summary >>> 12) & 0x3FF, functionCount: summary & 0xFFF});
+	}
+
 	/**
 	 * Whether the patch carries guards: functions it drops that stored closures may still reach (HLP 12, written by
-	 * `HlSectionPatch`). Every patch still runs `Runtime.patchSetRebuilding` around the update so retained caches and
+	 * `HlSectionPatch`). Every patch still runs `LoadedModule.applyRebuilding` around the update so retained caches and
 	 * custom paint keys are refreshed even when no function is dropped. Steps over the sections, removed paths and
 	 * renames to the guard count; an artifact it cannot read counts as guarded, the safe answer.
 	 */

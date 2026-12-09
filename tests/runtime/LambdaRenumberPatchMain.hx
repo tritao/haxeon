@@ -1,7 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import runtime.PatchSet;
-import runtime.Runtime;
+import std.code.LoadedModule;
+import std.code.Patch;
 
 /**
  * A lambda is named by its position among the lambdas written at the same place, so inserting one before a sibling, deleting
@@ -53,7 +53,7 @@ class LambdaRenumberPatchMain {
 			patch('$label: a renamed one edited afterwards', session, source(["plusForty", "plusOne", "timesTwenty"]),
 				plusOne * 100 + timesTwenty,
 				plusForty * 10000 + plusOne * 100 + timesTwenty);
-			Runtime.dispose(session.live);
+			session.live.dispose();
 			session = start(source(["plusOne", "timesTen"]), plusOne * 100 + timesTen);
 			patch('$label: one inserted before its siblings while a later one is edited', session, source([
 				"plusForty",
@@ -61,34 +61,34 @@ class LambdaRenumberPatchMain {
 				"timesTwenty"
 			]),
 				plusOne * 100 + timesTwenty, plusForty * 10000 + plusOne * 100 + timesTwenty);
-			Runtime.dispose(session.live);
+			session.live.dispose();
 			session = start(source(["plusOne", "timesTen"]), plusOne * 100 + timesTen);
 			// A deleted lambda the program stored: the patch would strand that closure, so the runtime refuses it.
 			stranded('$label: the first one deleted', session, source(["timesTen"]));
-			Runtime.dispose(session.live);
+			session.live.dispose();
 			session = start(source(["plusOne", "timesTen"]), plusOne * 100 + timesTen);
 			patch('$label: two swapped', session, source(["timesTen", "plusOne"]), plusOne * 100 + timesTen,
 				timesTen * 100 + plusOne);
-			Runtime.dispose(session.live);
+			session.live.dispose();
 			session = start(source(["plusOne", "timesTen"]), plusOne * 100 + timesTen);
 			stranded('$label: one inserted, one deleted', session, source(["plusForty", "plusOne"]));
-			Runtime.dispose(session.live);
+			session.live.dispose();
 			// Both siblings changed. Their code tells nothing, but the text diff shows each line edited in place.
 			session = start(source(["plusOne", "timesTen"]), plusOne * 100 + timesTen);
 			patch('$label: both edited', session, source(["plusForty", "timesTwenty"]), plusForty * 100 + timesTwenty,
 				plusForty * 100 + timesTwenty);
-			Runtime.dispose(session.live);
+			session.live.dispose();
 			// One inserted before a sibling that was left alone, beside one edited: the diff pairs the edited line with the
 			// inserted line most like it.
 			session = start(source(["plusOne", "timesTen"]), plusOne * 100 + timesTen);
 			patch('$label: one inserted beside an edited one', session,
 				source(["plusForty", "timesTwenty", "timesTen"]), plusForty * 100 + timesTen,
 				plusForty * 10000 + timesTwenty * 100 + timesTen);
-			Runtime.dispose(session.live);
+			session.live.dispose();
 			// Both edited into the same code: the diff pairs them, but either could be a copy of the other, so nothing is matched.
 			session = start(source(["plusOne", "timesTen"]), plusOne * 100 + timesTen);
 			refuse('$label: both edited into copies of one another', session, source(["timesTwenty", "timesTwenty"]));
-			Runtime.dispose(session.live);
+			session.live.dispose();
 		}
 		// A lambda with a lambda in it: the inner one and its environment are named after the outer one, and move with it.
 		var source = (handlers:Array<String>) -> program(capturing, handlers);
@@ -106,7 +106,7 @@ class LambdaRenumberPatchMain {
 			"timesTen"
 		]), 8 * 100 + 30,
 			44 * 10000 + 8 * 100 + 30);
-		Runtime.dispose(session.live);
+		session.live.dispose();
 		// Every sibling edited, and one inserted before the second, which moves to the third place: the text diff follows each
 		// edited line, and the stored closures run their edited code.
 		session = start(program(plain, ["plusOne", "timesTen", "plusForty"]), (2 * 100 + 10) * 100 + 41);
@@ -117,7 +117,7 @@ class LambdaRenumberPatchMain {
 			"plusFortyOne"
 		]),
 			(3 * 100 + 11) * 100 + 42, ((3 * 100 + 36) * 100 + 11) * 100 + 42);
-		Runtime.dispose(session.live);
+		session.live.dispose();
 		// Two lambdas whose own code is the same and whose nested lambdas differ: swapping them must swap their names too,
 		// so the fingerprint that matches them covers the lambdas written in them.
 		source = (handlers:Array<String>) -> program(plain, handlers);
@@ -126,7 +126,7 @@ class LambdaRenumberPatchMain {
 			"nestedTwo",
 			"nestedOne"
 		]), 102, 201);
-		Runtime.dispose(session.live);
+		session.live.dispose();
 		Sys.println("PASS: inserting, deleting and reordering lambdas at one anchor patches, and stored closures keep their functions");
 	}
 
@@ -153,21 +153,21 @@ class LambdaRenumberPatchMain {
 	static function start(source:String, expected:Int):{
 		compiler:Compiler,
 		build:Dynamic,
-		live:runtime.LoadedModule,
+		live:std.code.LoadedModule,
 		mainId:Int
 	} {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", source);
 		var build = compiler.compile("Main");
-		var live = Runtime.load(build.artifact.hashLink().hashLinkBytes().flatten(),
-			build.artifact.hashLink().runtimeIdentity);
+		var live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+			build.artifact.hashLink().runtimeIdentity).unwrap();
 		var session = {
 			compiler: compiler,
 			build: (build: Dynamic),
 			live: live,
-			mainId: Runtime.requireFunctionId(live, "main")
+			mainId: live.requireFunctionId("main")
 		};
-		var value = Runtime.callInt(session.live, session.mainId);
+		var value = session.live.callInt(session.mainId);
 		if (value != expected)
 			throw 'The program returned $value instead of $expected before the edit';
 		return session;
@@ -177,7 +177,7 @@ class LambdaRenumberPatchMain {
 	static function patch(label:String, session:{
 		compiler:Compiler,
 		build:Dynamic,
-		live:runtime.LoadedModule,
+		live:std.code.LoadedModule,
 		mainId:Int
 	}, after:String, stored:Int,
 			fresh:Int):Void {
@@ -185,16 +185,15 @@ class LambdaRenumberPatchMain {
 		var changed = session.compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw '$label: required a reload: ${[for (reason in changed.reloadReasons) Std.string(reason)].join(", ")}';
-		Runtime.patchSet(session.live,
-			new PatchSet(session.build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
-			changed.changedFunctions));
-		var now = Runtime.callInt(session.live, session.mainId);
+		session.live.apply(new Patch(session.build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+			changed.changedFunctions)).unwrap();
+		var now = session.live.callInt(session.mainId);
 		if (now != stored)
 			throw '$label: stored handlers return $now instead of $stored';
-		var clean = Runtime.load(changed.artifact.hashLink().hashLinkBytes().flatten(),
-			changed.artifact.hashLink().runtimeIdentity);
-		var value = Runtime.callInt(clean, Runtime.requireFunctionId(clean, "main"));
-		Runtime.dispose(clean);
+		var clean = LoadedModule.load(changed.artifact.hashLink().hashLinkBytes().flatten(),
+			changed.artifact.hashLink().runtimeIdentity).unwrap();
+		var value = clean.callInt(clean.requireFunctionId("main"));
+		clean.dispose();
 		if (value != fresh)
 			throw '$label: the full module returned $value instead of $fresh';
 		session.build = changed;
@@ -205,22 +204,22 @@ class LambdaRenumberPatchMain {
 	static function stranded(label:String, session:{
 		compiler:Compiler,
 		build:Dynamic,
-		live:runtime.LoadedModule,
+		live:std.code.LoadedModule,
 		mainId:Int
 	}, after:String):Void {
 		session.compiler.update("Main.hx", after);
 		var changed = session.compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw '$label: required a reload: ${[for (reason in changed.reloadReasons) Std.string(reason)].join(", ")}';
-		try {
-			Runtime.patchSet(session.live,
-				new PatchSet(session.build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
-				changed.changedFunctions));
-		} catch (error:runtime.RuntimeError) {
-			if (error.status != runtime.RuntimeStatus.ClosuresHeld || error.message.indexOf("Ui.stored[") < 0)
-				throw '$label: refused, but not for the stored closure: ${error.message}';
-			Sys.println('$label: refused, ${error.message}');
-			return;
+		switch session.live.apply(new Patch(session.build.revision, changed.revision,
+			changed.artifact.hashLink().patchBytes,
+			changed.changedFunctions)) {
+			case Ok(_):
+			case Err(ClosuresHeld(message)) if (message.indexOf("Ui.stored[") >= 0):
+				Sys.println('$label: refused, $message');
+				return;
+			case Err(error):
+				throw '$label: refused, but not for the stored closure: ${error.describe()}';
 		}
 		throw '$label: patched, stranding a stored closure to a deleted lambda';
 	}
@@ -228,7 +227,7 @@ class LambdaRenumberPatchMain {
 	static function refuse(label:String, session:{
 		compiler:Compiler,
 		build:Dynamic,
-		live:runtime.LoadedModule,
+		live:std.code.LoadedModule,
 		mainId:Int
 	}, after:String):Void {
 		session.compiler.update("Main.hx", after);

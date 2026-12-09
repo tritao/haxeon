@@ -1,9 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import runtime.PatchSet;
-import runtime.Runtime;
-import runtime.RuntimeError;
-import runtime.RuntimeStatus;
+import std.code.CodeError;
+import std.code.LoadedModule;
+import std.code.Patch;
 
 /**
  * Closures the running program stored outlive the edit that changes or deletes their function:
@@ -41,19 +40,19 @@ class LiveClosureGuardMain {
 		// Once `scale` has optional parameters it is no `Int->Int`: the edited source stores a lambda instead, but the closure
 		// stored at the start is the one that keeps running.
 		var session = start(storedScale(versions[0]));
-		expect(Runtime.callInt(session.live, session.mainId), 8, "the stored closure before the edits");
+		expect(session.live.callInt(session.mainId), 8, "the stored closure before the edits");
 		patch(session, storedScale(versions[1], "v -> scale(v)"), "a defaulted parameter added");
-		expect(Runtime.callInt(session.live, session.mainId), 12,
+		expect(session.live.callInt(session.mainId), 12,
 			"the stored closure after a defaulted parameter was added");
 		patch(session, storedScale(versions[2], "v -> scale(v)"), "a second defaulted parameter added");
-		expect(Runtime.callInt(session.live, session.mainId), 1012,
+		expect(session.live.callInt(session.mainId), 1012,
 			"the stored closure after two edits, through one adapter");
-		Runtime.dispose(session.live);
+		session.live.dispose();
 	}
 
 	static function refusesIncompatibleSignatureWithStoredClosure():Void {
 		var session = start(storedScale("function scale(v:Int):Int return v * 2;\n"));
-		expect(Runtime.callInt(session.live, session.mainId), 8, "the stored closure before the edit");
+		expect(session.live.callInt(session.mainId), 8, "the stored closure before the edit");
 		var message = refused(session,
 			storedScale("function scale(v:Int, by:Int):Int return v * by;\n", "v -> scale(v, 2)"),
 			"a required parameter added");
@@ -61,38 +60,38 @@ class LiveClosureGuardMain {
 		mention(message, "1 stored closure still references it", "the refusal");
 		mention(message, "Holder.scaler", "the refusal");
 		// Nothing applied: the stored closure still runs the code it had.
-		expect(Runtime.callInt(session.live, session.mainId), 8, "the stored closure after the refused patch");
-		Runtime.dispose(session.live);
+		expect(session.live.callInt(session.mainId), 8, "the stored closure after the refused patch");
+		session.live.dispose();
 	}
 
 	static function patchesIncompatibleSignatureWithoutStoredClosure():Void {
 		var program = (scale:String, call:String) -> scale + "function main():Int return " + call + ";\n";
 		var session = start(program("function scale(v:Int):Int return v * 2;\n", "scale(4)"));
-		expect(Runtime.callInt(session.live, session.mainId), 8, "before the edit");
+		expect(session.live.callInt(session.mainId), 8, "before the edit");
 		patch(session, program("function scale(v:Int, by:Int):Int return v * by;\n", "scale(4, 5)"),
 			"a required parameter added, nothing stored");
-		expect(Runtime.callInt(session.live, session.mainId), 20, "after a required parameter was added");
-		Runtime.dispose(session.live);
+		expect(session.live.callInt(session.mainId), 20, "after a required parameter was added");
+		session.live.dispose();
 	}
 
 	static function refusesDeletedStoredHandler():Void {
 		var session = start(handlers(["x -> x + 1", "x -> x * 10"], true));
-		expect(Runtime.callInt(session.live, session.mainId), 2 * 100 + 10, "the stored handlers before the edit");
+		expect(session.live.callInt(session.mainId), 2 * 100 + 10, "the stored handlers before the edit");
 		var message = refused(session, handlers(["x -> x * 10"], true), "the first stored handler deleted");
 		mention(message, "a deleted lambda at Main.hx:", "the refusal");
 		mention(message, "Ui.handlers[0]", "the refusal");
-		expect(Runtime.callInt(session.live, session.mainId), 2 * 100 + 10,
+		expect(session.live.callInt(session.mainId), 2 * 100 + 10,
 			"the stored handlers after the refused patch");
-		Runtime.dispose(session.live);
+		session.live.dispose();
 	}
 
 	static function patchesDeletedHandlerNobodyStores():Void {
 		var session = start(handlers(["x -> x + 1", "x -> x * 10"], false));
-		expect(Runtime.callInt(session.live, session.mainId), 2 * 100 + 10, "the handlers before the edit");
+		expect(session.live.callInt(session.mainId), 2 * 100 + 10, "the handlers before the edit");
 		patch(session, handlers(["x -> x * 10"], false), "a handler nobody stores deleted");
-		expect(Runtime.callInt(session.live, session.mainId), 10, "the handlers after the edit");
+		expect(session.live.callInt(session.mainId), 10, "the handlers after the edit");
 		keepsOnlyTheSlotsOfDropped(session);
-		Runtime.dispose(session.live);
+		session.live.dispose();
 	}
 
 	/**
@@ -102,7 +101,7 @@ class LiveClosureGuardMain {
 	static function keepsOnlyTheSlotsOfDropped(session:{
 		compiler:Compiler,
 		build:Dynamic,
-		live:runtime.LoadedModule,
+		live:std.code.LoadedModule,
 		mainId:Int
 	}):Void {
 		var backend = session.compiler.state.backend.hashLink();
@@ -143,26 +142,20 @@ class LiveClosureGuardMain {
 			+ "  for (handler in Ui.handlers) value = value * 100 + handler(1);\n"
 			+ "  return value;\n}\n";
 		var session = start(ui(["x -> x + 1", "x -> x * 10"]));
-		expect(Runtime.callInt(session.live, session.mainId), 2 * 100 + 10, "the UI's handlers before the edit");
+		expect(session.live.callInt(session.mainId), 2 * 100 + 10, "the UI's handlers before the edit");
 		var changed = compileEdit(session, ui(["x -> x * 10"]), "a handler the UI holds deleted");
-		var patch = new PatchSet(session.build.revision, changed.revision,
+		var patch = new Patch(session.build.revision, changed.revision,
 			BackendArtifacts.hashLink(changed.artifact).patchBytes,
 			changed.changedFunctions);
 		// Without letting go first, the UI's closure strands the patch.
-		try {
-			Runtime.patchSet(session.live, patch);
-			throw 'the patch applied though the UI still held the deleted handler';
-		} catch (error:RuntimeError) {
-			if (error.status != RuntimeStatus.ClosuresHeld)
-				throw 'the patch was refused for another reason: ${error.message}';
-			mention(error.message, "Ui.handlers[0]", "the refusal without the rebuild hooks");
-		}
-		Runtime.patchSetRebuilding(session.live, patch,
-			Runtime.requireFunctionId(session.live, "Main.liveRelease"),
-			Runtime.requireFunctionId(session.live, "Main.liveRebuild"),
-			(_, error) -> throw 'a rebuild hook threw: $error');
-		expect(Runtime.callInt(session.live, session.mainId), 10, "the rebuilt UI's handlers after the edit");
-		Runtime.dispose(session.live);
+		mention(closuresHeld(session.live.apply(patch), "the UI still held the deleted handler"), "Ui.handlers[0]",
+			"the refusal without the rebuild hooks");
+		session.live.applyRebuilding(patch,
+			session.live.requireFunctionId("Main.liveRelease"),
+			session.live.requireFunctionId("Main.liveRebuild"),
+			(_, error) -> throw 'a rebuild hook threw: $error').unwrap();
+		expect(session.live.callInt(session.mainId), 10, "the rebuilt UI's handlers after the edit");
+		session.live.dispose();
 	}
 
 	/**
@@ -180,27 +173,21 @@ class LiveClosureGuardMain {
 			+ "  if (Ui.handlers.length == 0) Ui.build();\n" + "  var value = Ui.rebuilds;\n"
 			+ "  for (handler in Ui.handlers) value = value * 100 + handler(1);\n" + "  return value;\n}\n";
 		var session = start(ui(["x -> x + 1", "x -> x * 10"]));
-		expect(Runtime.callInt(session.live, session.mainId), 2 * 100 + 10, "the UI's handlers before the edit");
+		expect(session.live.callInt(session.mainId), 2 * 100 + 10, "the UI's handlers before the edit");
 		var changed = compileEdit(session, ui(["x -> x * 10"]), "a handler the UI holds deleted");
 		var hookErrors:Array<String> = [];
-		try {
-			Runtime.patchSetRebuilding(session.live,
-				new PatchSet(session.build.revision, changed.revision,
-				BackendArtifacts.hashLink(changed.artifact).patchBytes, changed.changedFunctions),
-				Runtime.requireFunctionId(session.live, "Main.liveRelease"),
-				Runtime.requireFunctionId(session.live, "Main.liveRebuild"),
-				(rebuilding, error) -> hookErrors.push((rebuilding ? "rebuild: " : "release: ") + error));
-			throw 'the patch applied though the UI still held the deleted handler';
-		} catch (error:RuntimeError) {
-			if (error.status != RuntimeStatus.ClosuresHeld)
-				throw 'the patch was refused for another reason: ${error.message}';
-		}
+		_ = closuresHeld(session.live.applyRebuilding(new Patch(session.build.revision, changed.revision,
+			BackendArtifacts.hashLink(changed.artifact).patchBytes, changed.changedFunctions),
+			session.live.requireFunctionId("Main.liveRelease"),
+			session.live.requireFunctionId("Main.liveRebuild"),
+			(rebuilding, error) -> hookErrors.push((rebuilding ? "rebuild: " : "release: ") + error)),
+			"the UI still held the deleted handler");
 		if (hookErrors.length != 1 || hookErrors[0] != "release: release failed")
 			throw 'the throwing release was not reported once with its exception message: $hookErrors';
 		// The old code still runs, and `liveRebuild` ran once: the UI holds both handlers again.
-		expect(Runtime.callInt(session.live, session.mainId), (1 * 100 + 2) * 100 + 10,
+		expect(session.live.callInt(session.mainId), (1 * 100 + 2) * 100 + 10,
 			"the UI after the refused patch");
-		Runtime.dispose(session.live);
+		session.live.dispose();
 	}
 
 	/**
@@ -237,20 +224,20 @@ class LiveClosureGuardMain {
 }
 ";
 		var session = start(ui("x -> x + 1"));
-		expect(Runtime.callInt(session.live, session.mainId), 2, "the UI before the edit");
+		expect(session.live.callInt(session.mainId), 2, "the UI before the edit");
 		var changed = compileEdit(session, ui("x -> x + 5"), "a handler's body edited");
-		var patch = new PatchSet(session.build.revision, changed.revision,
+		var patch = new Patch(session.build.revision, changed.revision,
 			BackendArtifacts.hashLink(changed.artifact).patchBytes,
 			changed.changedFunctions);
 		if (patch.hasGuards())
 			throw 'editing a handler body produced a patch with guards';
-		Runtime.patchSetRebuilding(session.live, patch,
-			Runtime.requireFunctionId(session.live, "Main.liveRelease"),
-			Runtime.requireFunctionId(session.live, "Main.liveRebuild"),
-			(_, error) -> throw 'a rebuild hook threw: $error');
-		expect(Runtime.callInt(session.live, session.mainId), 1000 + 100 + 6,
+		session.live.applyRebuilding(patch,
+			session.live.requireFunctionId("Main.liveRelease"),
+			session.live.requireFunctionId("Main.liveRebuild"),
+			(_, error) -> throw 'a rebuild hook threw: $error').unwrap();
+		expect(session.live.callInt(session.mainId), 1000 + 100 + 6,
 			"one release, one rebuild, and the new body");
-		Runtime.dispose(session.live);
+		session.live.dispose();
 	}
 
 	/**
@@ -262,17 +249,17 @@ class LiveClosureGuardMain {
 			click =
 				"function click():Int {\n  var handler = Button.onClick;\n  return handler == null ? -1 : handler(1);\n}\n";
 		var session = start(button + click + "function main():Int return click();\n");
-		expect(Runtime.callInt(session.live, session.mainId), -1, "before any handler");
+		expect(session.live.callInt(session.mainId), -1, "before any handler");
 		patch(session, button + click + "function handleClick(x:Int):Int return x + 41;\n"
 			+ "function main():Int {\n  if (Button.onClick == null) Button.onClick = handleClick;\n  return click();\n}\n",
 			"a stored handler added");
-		expect(Runtime.callInt(session.live, session.mainId), 42, "the handler the patch stored");
+		expect(session.live.callInt(session.mainId), 42, "the handler the patch stored");
 		var message = refused(session, button + click + "function main():Int return click();\n",
 			"the stored handler deleted");
 		mention(message, "handleClick", "the refusal");
 		mention(message, "Button.onClick", "the refusal");
-		expect(Runtime.callInt(session.live, session.mainId), 42, "the stored handler after the refused patch");
-		Runtime.dispose(session.live);
+		expect(session.live.callInt(session.mainId), 42, "the stored handler after the refused patch");
+		session.live.dispose();
 	}
 
 	/**
@@ -335,25 +322,25 @@ class LiveClosureGuardMain {
 			return total;
 		}
 		// A refused edit stays the compiler's last build, so each refusal gets a session of its own.
-		function stored():{compiler:Compiler, build:Dynamic, live:runtime.LoadedModule, mainId:Int} {
+		function stored():{compiler:Compiler, build:Dynamic, live:std.code.LoadedModule, mainId:Int} {
 			var session = start(program(70, -1, true));
-			expect(Runtime.callInt(session.live, session.mainId), sum(70), "the 70 handlers the module stores");
+			expect(session.live.callInt(session.mainId), sum(70), "the 70 handlers the module stores");
 			patch(session, program(110, -1, true), "40 stored handlers added");
-			expect(Runtime.callInt(session.live, session.mainId), sum(110), "the 110 stored handlers");
+			expect(session.live.callInt(session.mainId), sum(110), "the 110 stored handlers");
 			return session;
 		}
 		var session = stored();
 		var message = refused(session, program(110, 69, true), "the last handler the module stored deleted");
 		mention(message, "h69", "the refusal");
 		mention(message, "Ui.handlers[69]", "the refusal");
-		Runtime.dispose(session.live);
+		session.live.dispose();
 		session = stored();
 		patch(session, program(110, -1, false), "a handler nobody stores deleted");
-		expect(Runtime.callInt(session.live, session.mainId), sum(110), "the stored handlers after the edit");
+		expect(session.live.callInt(session.mainId), sum(110), "the stored handlers after the edit");
 		message = refused(session, program(110, 109, false), "the last handler the patch stored deleted");
 		mention(message, "h109", "the refusal");
 		mention(message, "Ui.extra[39]", "the refusal");
-		Runtime.dispose(session.live);
+		session.live.dispose();
 	}
 
 	/**
@@ -369,13 +356,13 @@ class LiveClosureGuardMain {
 		var session = start(holder + "function handleKey(x:Int):Int return x * 3;\n" + "function main():Int {\n"
 			+ "  if (tlsGet(Holder.local) == null) tlsSet(Holder.local, handleKey);\n  var handler:Int->Int = tlsGet(Holder.local);\n"
 			+ "  return handler(2);\n}\n");
-		expect(Runtime.callInt(session.live, session.mainId), 6, "the handler thread-local storage holds");
+		expect(session.live.callInt(session.mainId), 6, "the handler thread-local storage holds");
 		var message = refused(session, holder + "function main():Int return tlsGet(Holder.local) == null ? -1 : 0;\n",
 			"the handler deleted");
 		mention(message, "handleKey", "the refusal");
 		mention(message, "held by a native root", "the refusal");
-		expect(Runtime.callInt(session.live, session.mainId), 6, "the handler after the refused patch");
-		Runtime.dispose(session.live);
+		expect(session.live.callInt(session.mainId), 6, "the handler after the refused patch");
+		session.live.dispose();
 	}
 
 	/** A handler only a waiting thread's local holds: deleting it is refused while the thread runs, and patches once it ended. */
@@ -393,27 +380,20 @@ class LiveClosureGuardMain {
 				+ "function finish():Int {\n  Work.stop = true;\n  while (!Work.finished) Sys.sleep(0.001);\n  return Work.result;\n}\n"
 				+ "function main():Int return 0;\n";
 		var session = start(program(true), true);
-		var finish:Int = Runtime.requireFunctionId(session.live, "Main.finish");
-		expect(Runtime.callInt(session.live,
-			Runtime.requireFunctionId(session.live, "Main.start")), 0, "starting the thread");
+		var finish:Int = session.live.requireFunctionId("Main.finish");
+		expect(session.live.callInt(session.live.requireFunctionId("Main.start")), 0, "starting the thread");
 		var changed = compileEdit(session, program(false), "the handler a thread holds deleted");
-		var edit = new PatchSet(session.build.revision, changed.revision,
+		var edit = new Patch(session.build.revision, changed.revision,
 			BackendArtifacts.hashLink(changed.artifact).patchBytes, changed.changedFunctions);
-		try {
-			Runtime.patchSet(session.live, edit);
-			throw 'the patch applied though a running thread held the deleted handler';
-		} catch (error:RuntimeError) {
-			if (error.status != RuntimeStatus.ClosuresHeld)
-				throw 'the patch was refused for another reason: ${error.message}';
-			mention(error.message, "handleTick", "the refusal");
-			mention(error.message, "held by a running thread", "the refusal");
+		var refusal = closuresHeld(session.live.apply(edit), "a running thread held the deleted handler");
+		mention(refusal, "handleTick", "the refusal");
+		mention(refusal, "held by a running thread", "the refusal");
+		expect(session.live.callInt(finish), 6, "the thread's handler after the refused patch");
+		switch session.live.apply(edit) {
+			case Ok(_):
+			case Err(error): throw 'the patch was refused once the thread ended: ${error.describe()}';
 		}
-		expect(Runtime.callInt(session.live, finish), 6, "the thread's handler after the refused patch");
-		try
-			Runtime.patchSet(session.live, edit)
-		catch (error:RuntimeError)
-			throw 'the patch was refused once the thread ended: ${error.message}';
-		Runtime.dispose(session.live);
+		session.live.dispose();
 	}
 
 	/** A program that stores `store`, a closure to `scale` by default, once and calls it with 4. */
@@ -440,7 +420,7 @@ class LiveClosureGuardMain {
 	static function start(source:String, stdlib:Bool = false):{
 		compiler:Compiler,
 		build:Dynamic,
-		live:runtime.LoadedModule,
+		live:std.code.LoadedModule,
 		mainId:Int
 	} {
 		var compiler = new Compiler("stdlib");
@@ -449,17 +429,17 @@ class LiveClosureGuardMain {
 		if (stdlib) {}
 		compiler.update("Main.hx", source);
 		var build = compiler.compile("Main");
-		var live = Runtime.load(build.artifact.hashLink().hashLinkBytes().flatten(),
-			build.artifact.hashLink().runtimeIdentity);
+		var live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+			build.artifact.hashLink().runtimeIdentity).unwrap();
 		return {
 			compiler: compiler,
 			build: build,
 			live: live,
-			mainId: Runtime.requireFunctionId(live, "main")
+			mainId: live.requireFunctionId("main")
 		};
 	}
 
-	static function compileEdit(session:{compiler:Compiler, build:Dynamic, live:runtime.LoadedModule, mainId:Int},
+	static function compileEdit(session:{compiler:Compiler, build:Dynamic, live:std.code.LoadedModule, mainId:Int},
 			source:String, label:String):Dynamic {
 		session.compiler.update("Main.hx", source);
 		var changed = session.compiler.compile("Main");
@@ -468,33 +448,33 @@ class LiveClosureGuardMain {
 		return changed;
 	}
 
-	static function patch(session:{compiler:Compiler, build:Dynamic, live:runtime.LoadedModule, mainId:Int},
+	static function patch(session:{compiler:Compiler, build:Dynamic, live:std.code.LoadedModule, mainId:Int},
 			source:String, label:String):Void {
 		var changed = compileEdit(session, source, label);
-		try
-			Runtime.patchSet(session.live,
-				new PatchSet(session.build.revision, changed.revision,
-				BackendArtifacts.hashLink(changed.artifact).patchBytes, changed.changedFunctions))
-		catch (error:RuntimeError)
-			throw '$label: the runtime refused the patch: ${error.message}';
+		switch session.live.apply(new Patch(session.build.revision, changed.revision,
+			BackendArtifacts.hashLink(changed.artifact).patchBytes, changed.changedFunctions)) {
+			case Ok(_):
+			case Err(error): throw '$label: the runtime refused the patch: ${error.describe()}';
+		}
 		session.build = changed;
 	}
 
 	/** The edit compiles to a patch, which the runtime refuses because stored closures reach what it drops; its message. */
-	static function refused(session:{compiler:Compiler, build:Dynamic, live:runtime.LoadedModule, mainId:Int},
+	static function refused(session:{compiler:Compiler, build:Dynamic, live:std.code.LoadedModule, mainId:Int},
 			source:String, label:String):String {
 		var changed = compileEdit(session, source, label);
-		try {
-			Runtime.patchSet(session.live,
-				new PatchSet(session.build.revision, changed.revision,
-				BackendArtifacts.hashLink(changed.artifact).patchBytes, changed.changedFunctions));
-		} catch (error:RuntimeError) {
-			if (error.status != RuntimeStatus.ClosuresHeld)
-				throw '$label: the runtime refused the patch for another reason: ${error.message}';
-			return error.message;
-		}
-		throw '$label: the patch applied though a stored closure reaches what it drops';
+		return closuresHeld(session.live.apply(new Patch(session.build.revision, changed.revision,
+			BackendArtifacts.hashLink(changed.artifact).patchBytes, changed.changedFunctions)),
+			'$label: a stored closure reaches what it drops');
 	}
+
+	/** The message of a patch refused because stored closures reach what it drops; throws for any other outcome. */
+	static function closuresHeld(result:Result<Void, CodeError>, holder:String):String
+		return switch result {
+			case Err(ClosuresHeld(message)): message;
+			case Ok(_): throw 'the patch applied though $holder';
+			case Err(error): throw 'the patch was refused for another reason: ${error.describe()}';
+		}
 
 	static function mention(text:String, part:String, label:String):Void
 		if (text.indexOf(part) < 0)

@@ -2,7 +2,7 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.Frontend;
 import compiler.core.Diagnostic.CompileError;
-import runtime.Runtime;
+import std.code.LoadedModule;
 
 /**
  * Module-level `var` and `final` (tests/programs/module-level-variables.hx runs the rest): a final is never assigned, from its
@@ -47,9 +47,9 @@ class ModuleVariablesMain {
 		var result = try compiled(sources).compile("Main") catch (error:CompileError)
 			throw '$label failed to compile: ${error.diagnostic.format()}',
 			build = result.artifact.hashLink(),
-			live = Runtime.load(BackendArtifacts.hashLinkBytes(build).flatten(), build.runtimeIdentity),
-			value = Runtime.callInt(live, Runtime.requireFunctionId(live, "main"));
-		Runtime.dispose(live);
+			live = LoadedModule.load(BackendArtifacts.hashLinkBytes(build).flatten(), build.runtimeIdentity).unwrap(),
+			value = live.callInt(live.requireFunctionId("main"));
+		live.dispose();
 		if (value != expected)
 			throw '$label: main returned $value instead of $expected';
 	}

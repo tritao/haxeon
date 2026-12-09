@@ -16,7 +16,7 @@ class LiveEntryPoints {
 	public static inline final CLOSE:String = "close";
 
 	/**
-	 * Optional ones the host calls around every patch (`Runtime.patchSetRebuilding`): `liveRelease()`, before the patch,
+	 * Optional ones the host calls around every patch (`LoadedModule.applyRebuilding`): `liveRelease()`, before the patch,
 	 * lets go of what the app rebuilds from its code (its UI, callbacks, animations, and custom paint keys);
 	 * `liveRebuild()`, after the patch, builds it again, from the patched code when the patch applied.
 	 */

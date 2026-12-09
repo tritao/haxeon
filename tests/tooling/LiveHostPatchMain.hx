@@ -41,10 +41,7 @@ class LiveHostPatchMain {
 				_ -> {}, live ? session : new CompilerSession());
 		write(1);
 		build(output, "Main", root, [main], true);
-		build(host, "tools.LiveHost", "src", ["src/tools/LiveHost.hx"].concat([
-			for (name in FileSystem.readDirectory("src/runtime"))
-				if (StringTools.endsWith(name, ".hx")) "src/runtime/" + name
-		]), false);
+		build(host, "tools.LiveHost", "src", ["src/tools/LiveHost.hx"], false);
 		var hl = FileSystem.fullPath(Sys.getEnv("HAXEON_SDK") + "/bin/hl"
 			+ (Sys.systemName() == "Windows" ? ".exe" : ""));
 		var process = new Process(hl, [host, output, "Main", "[]"]);

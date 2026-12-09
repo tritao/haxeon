@@ -1,8 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
-import runtime.PatchSet;
-import runtime.Runtime;
+import std.code.LoadedModule;
+import std.code.Patch;
 
 /**
  * An edit that changes a function's signature, a parameter added to a constructor say, patches: the function takes a new slot
@@ -66,18 +66,18 @@ class LiveSignaturePatchMain {
 		compiler.update("Main.hx", program(1));
 		var first = compiler.compile("Main");
 		var build:Dynamic = first,
-			live = Runtime.load(first.artifact.hashLink().hashLinkBytes().flatten(),
-				first.artifact.hashLink().runtimeIdentity),
-			mainId = Runtime.requireFunctionId(live, "main");
+			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+				first.artifact.hashLink().runtimeIdentity).unwrap(),
+			mainId = live.requireFunctionId("main");
 		// The kept point sums 3, a new one 5, the stored scaler doubles 4, and scale(1) is 2.
-		expect(Runtime.callInt(live, mainId), 305082, "before the edits");
+		expect(live.callInt(mainId), 305082, "before the edits");
 
 		// Constructors of a class and its base, and a static function, each take a parameter more.
 		compiler.update("Main.hx", program(2));
 		var second = compiler.compile("Main");
 		build = apply(live, build, second, "parameters added");
 		// The kept point is the one made before (3); a new one is (5 + 1) + 7; the stored closure runs the new scale, by 2.
-		expect(Runtime.callInt(live, mainId), 313083, "after the parameters were added");
+		expect(live.callInt(mainId), 313083, "after the parameters were added");
 		expect(runFresh(second), 413083, "the full module after the parameters were added");
 
 		// And back: the signatures change again, to the ones they first had.
@@ -85,9 +85,9 @@ class LiveSignaturePatchMain {
 		var third = compiler.compile("Main");
 		build = apply(live, build, third, "parameters removed again");
 		// The closure stored at the start reaches the latest scale, times 5, through the adapter its slot took.
-		expect(Runtime.callInt(live, mainId), 308205, "after the parameters were removed again");
+		expect(live.callInt(mainId), 308205, "after the parameters were removed again");
 		expect(runFresh(third), 608205, "the full module after the parameters were removed again");
-		Runtime.dispose(live);
+		live.dispose();
 
 		// A reload lays the module out afresh, and the functions the moves above retired go with the old module.
 		compiler.update("Main.hx",
@@ -120,20 +120,20 @@ class LiveSignaturePatchMain {
 		Sys.println("PASS: changed constructor and function signatures patch, and a changed method signature reloads");
 	}
 
-	static function apply(live:runtime.LoadedModule, build:Dynamic, changed:Dynamic, label:String):Dynamic {
+	static function apply(live:std.code.LoadedModule, build:Dynamic, changed:Dynamic, label:String):Dynamic {
 		if (changed.requiresReload || BackendArtifacts.hashLink(changed.artifact).patchBytes == null)
 			throw '$label: required a reload: ${[for (reason in (changed.reloadReasons : Array<Dynamic>)) Std.string(reason)].join(", ")}';
-		Runtime.patchSet(live,
-			new PatchSet(build.revision, changed.revision, BackendArtifacts.hashLink(changed.artifact).patchBytes,
-			changed.changedFunctions));
+		live.apply(new Patch(build.revision, changed.revision, BackendArtifacts.hashLink(changed.artifact).patchBytes,
+			changed.changedFunctions)).unwrap();
 		return changed;
 	}
 
 	static function runFresh(build:Dynamic):Int {
-		var fresh = Runtime.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(build.artifact)).flatten(),
-			BackendArtifacts.hashLink(build.artifact).runtimeIdentity);
-		var value = Runtime.callInt(fresh, Runtime.requireFunctionId(fresh, "main"));
-		Runtime.dispose(fresh);
+		var fresh =
+			LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(build.artifact)).flatten(),
+			BackendArtifacts.hashLink(build.artifact).runtimeIdentity).unwrap();
+		var value = fresh.callInt(fresh.requireFunctionId("main"));
+		fresh.dispose();
 		return value;
 	}
 

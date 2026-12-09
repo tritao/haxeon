@@ -1,7 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import runtime.PatchSet;
-import runtime.Runtime;
+import std.code.LoadedModule;
+import std.code.Patch;
 
 /**
  * Windows walks exception stacks with the unwind tables the JIT registers, so patched code needs its own table and must
@@ -19,23 +19,22 @@ class PatchUnwindMain {
 			+ "function main():Int { return probe(); }\n";
 		compiler.update("Main.hx", program("boom"));
 		var first = compiler.compile("Main"),
-			live = Runtime.load(first.artifact.hashLink().hashLinkBytes().flatten(),
-				first.artifact.hashLink().runtimeIdentity),
-			mainId = Runtime.requireFunctionId(live, "main");
-		var before = Runtime.callInt(live, mainId);
+			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+				first.artifact.hashLink().runtimeIdentity).unwrap(),
+			mainId = live.requireFunctionId("main");
+		var before = live.callInt(mainId);
 		if (before != 7)
 			throw 'The exception stack is incomplete before any patch: $before';
 		compiler.update("Main.hx", program("bang"));
 		var changed = compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw "Editing the thrown message did not produce a patch";
-		Runtime.patchSet(live,
-			new PatchSet(first.revision, changed.revision, changed.artifact.hashLink().patchBytes,
-			changed.changedFunctions));
-		var after = Runtime.callInt(live, mainId);
+		live.apply(new Patch(first.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+			changed.changedFunctions)).unwrap();
+		var after = live.callInt(mainId);
 		if (after != 7)
 			throw 'The exception stack lost frames after a patch: $after';
-		Runtime.dispose(live);
+		live.dispose();
 		Sys.println("PASS: exception stacks walk through patched code and the frames below it");
 	}
 }

@@ -1,6 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import runtime.Runtime;
+import std.code.LoadedModule;
 import sys.io.File;
 
 /** Native arrays and module-local arrays must agree on String storage without copying. */
@@ -23,9 +23,9 @@ class LoadedArrayCastMain {
 				throw 'Standalone array cast returned $code: $output';
 			// Repeated loads exercise independent module descriptors in one host.
 			for (_ in 0...2) {
-				var live = Runtime.load(bytes, result.artifact.hashLink().runtimeIdentity);
-				var code = Runtime.callInt(live, Runtime.requireFunctionId(live, "main"));
-				Runtime.dispose(live);
+				var live = LoadedModule.load(bytes, result.artifact.hashLink().runtimeIdentity).unwrap();
+				var code = live.callInt(live.requireFunctionId("main"));
+				live.dispose();
 				if (code != expected)
 					throw 'Loaded array cast returned $code (incremental=$incremental)';
 			}

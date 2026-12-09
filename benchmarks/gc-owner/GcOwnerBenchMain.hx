@@ -1,6 +1,6 @@
 import compiler.Compiler;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
-import runtime.Runtime;
+import std.code.LoadedModule;
 
 private extern class GcStats {
 	@:hlNative("std", "gc_collections") static function collections():Float;
@@ -96,17 +96,17 @@ function main():Int { return 0; }";
 			compiler.update("Main.hx", StringTools.replace(StringTools.replace(moduleSource, "ITER",
 				Std.string(iterations)), "LIVE", Std.string(liveNodes)));
 			var compiled = compiler.compile("Main");
-			var module = Runtime.load(BackendArtifacts.hashLink(compiled.artifact).sections.flatten(),
-				BackendArtifacts.hashLink(compiled.artifact).runtimeIdentity);
-			var run = Runtime.requireFunctionId(module, "Main.run");
+			var module = LoadedModule.load(BackendArtifacts.hashLink(compiled.artifact).sections.flatten(),
+				BackendArtifacts.hashLink(compiled.artifact).runtimeIdentity).unwrap();
+			var run = module.requireFunctionId("Main.run");
 			var c0 = GcStats.collections(),
 				m0 = GcStats.markMicros(),
 				a0 = GcStats.totalAllocated();
 			var t0 = haxe.Timer.stamp();
-			var result = Runtime.callInt(module, run);
+			var result = module.callInt(run);
 			report("owned (patchable module)", haxe.Timer.stamp() - t0, iterations, c0, m0, a0);
 			Sys.println('  result $result');
-			Runtime.dispose(module);
+			module.dispose();
 		}
 	}
 }

@@ -18,9 +18,9 @@ import compiler.tools.CompilerRequest.CompileSessionMode;
 import haxe.Json;
 import haxe.io.Bytes;
 import haxe.io.Path;
-import runtime.LiveRefusal;
 import sys.FileSystem;
 import sys.io.File;
+import tools.LiveRefusal;
 
 /** One reusable semantic compiler, reset whenever its source/FFI configuration changes. */
 class CompilerSession {
@@ -272,7 +272,7 @@ class CompilerSession {
 	}
 
 	/**
-	 * The live host writes `<output>.live.refused` (`runtime.LiveRefusal`) when `--strict-live` refuses a revision. The app
+	 * The live host writes `<output>.live.refused` (`tools.LiveRefusal`) when `--strict-live` refuses a revision. The app
 	 * keeps running the older revision, so a patch built on the refused one could never apply, and neither could any after
 	 * it. The compiler takes the refused revisions back before it reads the sources, and this build patches the revision
 	 * the app runs, with the refused edits in it again.

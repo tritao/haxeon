@@ -2,10 +2,10 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.compilation.CompilerPublication.ReconnectDecision;
 import compiler.core.Diagnostic.CompileError;
-import runtime.LoadedPlugin;
-import runtime.PatchSet;
-import runtime.Runtime;
-import runtime.RuntimeDomain;
+import std.code.LoadedModule;
+import std.code.LoadedPlugin;
+import std.code.Patch;
+import std.code.PluginSlot;
 import sys.io.File;
 
 class PluginMain {
@@ -35,14 +35,14 @@ class PluginMain {
 		if (first.metrics.modules <= 6 || first.requiresReload || first.artifact.hashLink().patchBytes != null)
 			throw "Initial plugin workload did not compile as a stable module";
 		var disposedModules = 0,
-			live = Runtime.load(first.artifact.hashLink().hashLinkBytes().flatten(),
-				first.artifact.hashLink().runtimeIdentity),
-			domain = new RuntimeDomain("search", function(module:Dynamic):Void {
+			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+				first.artifact.hashLink().runtimeIdentity).unwrap(),
+			domain = new PluginSlot("search", function(module:Dynamic):Void {
 				disposedModules++;
-				Runtime.dispose(cast module);
+				(cast module).dispose();
 			}),
 				firstPlugin = loadedPlugin(live);
-		domain.activateWithModule(firstPlugin, live);
+		domain.activate(firstPlugin, live);
 		compiler.acknowledgePublication(first.revision);
 		if (call(live, "Main.documentCount") != 1
 			|| call(live, "Main.callbackCount") != 1
@@ -67,23 +67,16 @@ class PluginMain {
 			else if (!StringTools.startsWith(name, pluginPrefix)
 				&& !StringTools.startsWith(name, "$lambda:" + pluginPrefix))
 				throw 'Plugin body edit invalidated another module function "$name"';
-		Runtime.patchSet(live,
-			new PatchSet(first.revision, bodyEdit.revision, bodyEdit.artifact.hashLink().patchBytes,
-			bodyEdit.changedFunctions));
+		live.apply(new Patch(first.revision, bodyEdit.revision, bodyEdit.artifact.hashLink().patchBytes,
+			bodyEdit.changedFunctions)).unwrap();
 		compiler.acknowledgePublication(bodyEdit.revision);
 		var patchedCommand = call(live, "Main.runCommand"),
 			patchedCursor = call(live, "Main.cursor");
 		if (patchedCommand != 7 || patchedCursor != 7)
 			throw 'Body patch did not preserve plugin state or update callback behavior ($patchedCommand/$patchedCursor)';
-		try {
-			Runtime.patchSet(live,
-				new PatchSet(first.revision, bodyEdit.revision, bodyEdit.artifact.hashLink().patchBytes,
-				bodyEdit.changedFunctions));
+		if (!live.apply(new Patch(first.revision, bodyEdit.revision, bodyEdit.artifact.hashLink().patchBytes,
+			bodyEdit.changedFunctions)).match(Err(StalePatch(_))))
 			throw "Stale plugin patch unexpectedly succeeded";
-		} catch (error:runtime.RuntimeError) {
-			if (error.status != runtime.RuntimeStatus.StalePatch)
-				throw error;
-		}
 
 		var resumed = new Compiler("stdlib", compiler.exportIdentityState());
 		resumed.setExportedFunctions(hostFunctions);
@@ -123,10 +116,10 @@ class PluginMain {
 			"throw \"activation failed\";");
 		compiler.update("Main.hx", activationFailureSource);
 		var activationFailure = compiler.compile("Main"),
-			activationCandidate = Runtime.load(activationFailure.artifact.hashLink().hashLinkBytes().flatten(),
-				activationFailure.artifact.hashLink().runtimeIdentity);
+			activationCandidate = LoadedModule.load(activationFailure.artifact.hashLink().hashLinkBytes().flatten(),
+				activationFailure.artifact.hashLink().runtimeIdentity).unwrap();
 		try {
-			domain.reloadWithModule(loadedPlugin(activationCandidate),
+			domain.reload(loadedPlugin(activationCandidate),
 				activationCandidate);
 			throw "Plugin activation failure unexpectedly published";
 		} catch (_:Dynamic) {}
@@ -139,10 +132,10 @@ class PluginMain {
 			"throw \"restore failed\";");
 		compiler.update("Main.hx", restoreFailureSource);
 		var restoreFailure = compiler.compile("Main"),
-			restoreCandidate = Runtime.load(restoreFailure.artifact.hashLink().hashLinkBytes().flatten(),
-				restoreFailure.artifact.hashLink().runtimeIdentity);
+			restoreCandidate = LoadedModule.load(restoreFailure.artifact.hashLink().hashLinkBytes().flatten(),
+				restoreFailure.artifact.hashLink().runtimeIdentity).unwrap();
 		try {
-			domain.reloadWithModule(loadedPlugin(restoreCandidate),
+			domain.reload(loadedPlugin(restoreCandidate),
 				restoreCandidate);
 			throw "Plugin restore failure unexpectedly published";
 		} catch (_:Dynamic) {}
@@ -154,13 +147,12 @@ class PluginMain {
 		var structural = compiler.compile("Main");
 		if (!structural.requiresReload || structural.artifact.hashLink().patchBytes != null)
 			throw "Plugin editor-layout edit did not require a domain reload";
-		var replacement = Runtime.load(structural.artifact.hashLink().hashLinkBytes().flatten(),
-			structural.artifact.hashLink().runtimeIdentity),
+		var replacement = LoadedModule.load(structural.artifact.hashLink().hashLinkBytes().flatten(),
+			structural.artifact.hashLink().runtimeIdentity).unwrap(),
 			replacementPlugin = loadedPlugin(replacement);
-		domain.reloadWithModule(replacementPlugin, replacement);
+		domain.reload(replacementPlugin, replacement);
 		compiler.acknowledgePublication(structural.revision);
 		if (domain.generation != 2
-			|| replacementPlugin.restoredState != "cursor:7"
 			|| call(replacement, "Main.cursor") != 7
 			|| call(replacement, "Main.documentCount") != 1
 			|| call(replacement, "Main.callbackCount") != 1
@@ -172,10 +164,9 @@ class PluginMain {
 		var afterReloadPatch = compiler.compile("Main");
 		if (afterReloadPatch.requiresReload || afterReloadPatch.artifact.hashLink().patchBytes == null)
 			throw "Post-reload plugin body edit did not produce a patch";
-		Runtime.patchSet(replacement,
-			new PatchSet(structural.revision, afterReloadPatch.revision,
+		replacement.apply(new Patch(structural.revision, afterReloadPatch.revision,
 			afterReloadPatch.artifact.hashLink().patchBytes,
-			afterReloadPatch.changedFunctions));
+			afterReloadPatch.changedFunctions)).unwrap();
 		compiler.acknowledgePublication(afterReloadPatch.revision);
 		if (call(replacement, "Main.runCommand") != 10)
 			throw "Post-reload patch did not retain restored state";
@@ -191,11 +182,11 @@ class PluginMain {
 		return source;
 	}
 
-	static function loadedPlugin(module:Dynamic):LoadedPlugin
-		return new LoadedPlugin(cast module, Runtime.functionId(cast module, "Main.activate"),
-			Runtime.functionId(cast module, "Main.deactivate"), Runtime.functionId(cast module, "Main.saveState"),
-			Runtime.functionId(cast module, "Main.restoreState"));
+	static function loadedPlugin(module:LoadedModule):LoadedPlugin
+		return new LoadedPlugin(module, module.requireFunctionId("Main.activate"),
+			module.requireFunctionId("Main.deactivate"), module.requireFunctionId("Main.saveState"),
+			module.requireFunctionId("Main.restoreState"));
 
-	static function call(module:Dynamic, name:String):Int
-		return Runtime.callInt(cast module, Runtime.requireFunctionId(cast module, name));
+	static function call(module:LoadedModule, name:String):Int
+		return module.callInt(module.requireFunctionId(name));
 }

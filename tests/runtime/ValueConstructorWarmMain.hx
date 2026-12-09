@@ -2,6 +2,7 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
+import std.code.LoadedModule;
 
 class ValueConstructorWarmMain {
 	static final five =
@@ -58,14 +59,14 @@ class ValueConstructorWarmMain {
 		checking = true;
 		var live = compiler(six, true);
 		var initial = live.compile('Main');
-		var module = runtime.Runtime.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
-			initial.artifact.hashLink().runtimeIdentity);
-		var id = runtime.Runtime.functionId(module, 'Main.main');
+		var module = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
+			initial.artifact.hashLink().runtimeIdentity).unwrap();
+		var id = module.functionId('Main.main');
 		if (id == null)
-			id = runtime.Runtime.functionId(module, 'main');
+			id = module.functionId('main');
 		if (id == null)
 			throw 'missing live entry';
-		var initialResult = runtime.Runtime.callInt(module, id);
+		var initialResult = module.callInt(id);
 		if (initialResult != 42)
 			throw 'initial live result: ' + initialResult;
 		live.update('Point.hx', five);
@@ -73,10 +74,9 @@ class ValueConstructorWarmMain {
 		var patch = live.compile('Main');
 		if (patch.requiresReload || patch.artifact.hashLink().patchBytes == null)
 			throw 'constructor body edit did not yield a patch';
-		runtime.Runtime.patchSet(module,
-			new runtime.PatchSet(initial.revision, patch.revision, patch.artifact.hashLink().patchBytes,
-			patch.changedFunctions));
-		if (runtime.Runtime.callInt(module, id) != 42)
+		module.apply(new std.code.Patch(initial.revision, patch.revision, patch.artifact.hashLink().patchBytes,
+			patch.changedFunctions)).unwrap();
+		if (module.callInt(id) != 42)
 			throw 'patched live result differs';
 		live.update('Point.hx', changed);
 		live.addSourceRoot('stdlib');
@@ -86,8 +86,8 @@ class ValueConstructorWarmMain {
 		var reasons = [for (reason in result.reloadReasons) Std.string(reason)].join(',');
 		if (reasons.indexOf('Point') < 0)
 			throw 'layout reload did not name Point: ' + reasons;
-		if (runtime.Runtime.callInt(module, id) != 42)
+		if (module.callInt(id) != 42)
 			throw 'old live domain changed after incompatible layout';
-		runtime.Runtime.dispose(module);
+		module.dispose();
 	}
 }

@@ -1,7 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import runtime.PatchSet;
-import runtime.Runtime;
+import std.code.LoadedModule;
+import std.code.Patch;
 
 /**
  * A live session that resumes the published module (`CompilerSession.resumeLiveModule`: a new compiler made from the published
@@ -43,10 +43,10 @@ class ResumedCaptureChangePatchMain {
 		compiler.update("Main.hx", capturing("return x + firstStyle.value;"));
 		var build = compiler.compile("Main");
 		compiler.acknowledgePublication(build.revision);
-		var live = Runtime.load(build.artifact.hashLink().hashLinkBytes().flatten(),
-			build.artifact.hashLink().runtimeIdentity),
-			mainId = Runtime.requireFunctionId(live, "main");
-		var before = Runtime.callInt(live, mainId);
+		var live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+			build.artifact.hashLink().runtimeIdentity).unwrap(),
+			mainId = live.requireFunctionId("main");
+		var before = live.callInt(mainId);
 		if (before != 15)
 			throw 'The program returned $before instead of 15 before the edit';
 		// The live session stops, and the next one resumes from the history it left beside the module.
@@ -60,22 +60,22 @@ class ResumedCaptureChangePatchMain {
 		again.update("Main.hx", program(""));
 		patch(again, live, changed.revision, "deletion");
 		check(live, mainId, -1, "deletion");
-		Runtime.dispose(live);
+		live.dispose();
 		Sys.println("PASS: a resumed live compiler patches a lambda whose captures changed, and its deletion");
 	}
 
-	static function patch(compiler:Compiler, live:runtime.LoadedModule, baseRevision:Int, label:String) {
+	static function patch(compiler:Compiler, live:std.code.LoadedModule, baseRevision:Int, label:String) {
 		var result = compiler.compile("Main");
 		var patchBytes = result.artifact.hashLink().patchBytes;
 		if (result.requiresReload || patchBytes == null)
 			throw 'The resumed $label did not patch (requiresReload ${result.requiresReload}, patch ${patchBytes != null}): '
 				+ [for (reason in result.reloadReasons) Std.string(reason)].join(", ");
-		Runtime.patchSet(live, new PatchSet(baseRevision, result.revision, patchBytes, result.changedFunctions));
+		live.apply(new Patch(baseRevision, result.revision, patchBytes, result.changedFunctions)).unwrap();
 		return result;
 	}
 
-	static function check(live:runtime.LoadedModule, mainId:Int, expected:Int, label:String):Void {
-		var actual = Runtime.callInt(live, mainId);
+	static function check(live:std.code.LoadedModule, mainId:Int, expected:Int, label:String):Void {
+		var actual = live.callInt(mainId);
 		if (actual != expected)
 			throw 'After the resumed $label the patched module returned $actual instead of $expected';
 	}

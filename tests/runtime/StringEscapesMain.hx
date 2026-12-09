@@ -1,6 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import runtime.Runtime;
+import std.code.LoadedModule;
 
 /**
  * Both string decode paths, plain literals and single-quoted literals with interpolation, read \xHH, \uHHHH,
@@ -121,14 +121,14 @@ class StringEscapesMain {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", source);
 		var result = compiler.compile("Main"),
-			live = Runtime.load(result.artifact.hashLink().hashLinkBytes().flatten(),
-				result.artifact.hashLink().runtimeIdentity);
+			live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().flatten(),
+				result.artifact.hashLink().runtimeIdentity).unwrap();
 		for (index in 0...cases.length) {
-			var actual = Runtime.callInt(live, Runtime.requireFunctionId(live, 'Main.case$index'));
+			var actual = live.callInt(live.requireFunctionId('Main.case$index'));
 			if (actual != cases[index].expected)
 				throw '${cases[index].body} produced $actual, expected ${cases[index].expected}';
 		}
-		Runtime.dispose(live);
+		live.dispose();
 
 		var malformed = [
 			'"\\x4"',

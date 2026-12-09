@@ -408,7 +408,7 @@ class TestCatalog {
 	static final runtimeMains = [
 		"EnumTagPatchMain",
 		"WorkerNullAccessMain",
-		"RuntimeDomainMain",
+		"PluginSlotMain",
 		"GcAllocationPathsMain",
 		"GcCensusMain",
 		"GcEmptyPagesMain",

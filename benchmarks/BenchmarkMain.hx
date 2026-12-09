@@ -5,9 +5,8 @@ import compiler.Compiler.CompileMetrics;
 import compiler.hl.HlWriter;
 import haxe.Json;
 import haxe.io.Bytes;
-import runtime.LoadedModule;
-import runtime.PatchSet;
-import runtime.Runtime;
+import std.code.LoadedModule;
+import std.code.Patch;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
@@ -134,8 +133,8 @@ class BenchmarkMain {
 			build = compiler.compile("Main"),
 			compileDone = stamp(),
 			bytes = HlWriter.encode(build.module).flatten(),
-			module = Runtime.load(bytes, build.runtimeIdentity);
-		Runtime.dispose(module);
+			module = LoadedModule.load(bytes, build.runtimeIdentity).unwrap();
+		module.dispose();
 		return sample(started, compileDone, stamp(), bytes.length, build.metrics.retypedFunctions,
 			build.metrics.regeneratedFunctions, build.metrics);
 	}
@@ -151,17 +150,16 @@ class BenchmarkMain {
 	static function bodyEditPatch():Sample {
 		var compiler = fixtureCompiler(),
 			initial = compiler.compile("Main"),
-			module = Runtime.load(HlWriter.encode(initial.module).flatten(), initial.runtimeIdentity),
+			module = LoadedModule.load(HlWriter.encode(initial.module).flatten(), initial.runtimeIdentity).unwrap(),
 			source = fixture("pragtical/plugins/SearchPlugin.hx");
 		compiler.update("pragtical/plugins/SearchPlugin.hx",
 			StringTools.replace(source, "state.cursor + 1", "state.cursor + 2"));
 		var started = stamp(),
 			build = compiler.compile("Main"),
 			compileDone = stamp();
-		Runtime.patchSet(module,
-			new PatchSet(initial.revision, build.revision, build.patchBytes, build.changedFunctions));
+		module.apply(new Patch(initial.revision, build.revision, build.patchBytes, build.changedFunctions)).unwrap();
 		var done = stamp();
-		Runtime.dispose(module);
+		module.dispose();
 		return sample(started, compileDone, done, build.patchBytes.length, build.metrics.retypedFunctions,
 			build.metrics.regeneratedFunctions, build.metrics);
 	}
@@ -169,7 +167,7 @@ class BenchmarkMain {
 	static function signatureEditReload():Sample {
 		var compiler = fixtureCompiler(),
 			initial = compiler.compile("Main"),
-			module = Runtime.load(HlWriter.encode(initial.module).flatten(), initial.runtimeIdentity),
+			module = LoadedModule.load(HlWriter.encode(initial.module).flatten(), initial.runtimeIdentity).unwrap(),
 			plugin = fixture("pragtical/plugins/SearchPlugin.hx");
 		plugin = StringTools.replace(plugin, "public function find():Int", "public function find(step:Int):Int");
 		plugin = StringTools.replace(plugin, "state.cursor + 1", "state.cursor + step");
@@ -181,7 +179,7 @@ class BenchmarkMain {
 	static function structuralEditReload():Sample {
 		var compiler = fixtureCompiler(),
 			initial = compiler.compile("Main"),
-			module = Runtime.load(HlWriter.encode(initial.module).flatten(), initial.runtimeIdentity),
+			module = LoadedModule.load(HlWriter.encode(initial.module).flatten(), initial.runtimeIdentity).unwrap(),
 			editor = fixture("pragtical/api/Editor.hx");
 		compiler.update("pragtical/api/Editor.hx",
 			StringTools.replace(editor, "public var documents:Array<Document>;",
@@ -194,10 +192,10 @@ class BenchmarkMain {
 			build = compiler.compile("Main"),
 			compileDone = stamp(),
 			bytes = HlWriter.encode(build.module).flatten(),
-			module = Runtime.load(bytes, build.runtimeIdentity),
+			module = LoadedModule.load(bytes, build.runtimeIdentity).unwrap(),
 			done = stamp();
-		Runtime.dispose(oldModule);
-		Runtime.dispose(module);
+		oldModule.dispose();
+		module.dispose();
 		return sample(started, compileDone, done, bytes.length, build.metrics.retypedFunctions,
 			build.metrics.regeneratedFunctions, build.metrics);
 	}
@@ -205,7 +203,7 @@ class BenchmarkMain {
 	static function patchSoak(iterations:Int, mode:String):Dynamic {
 		var compiler = fixtureCompiler(),
 			initial = compiler.compile("Main"),
-			module = Runtime.load(HlWriter.encode(initial.module).flatten(), initial.runtimeIdentity),
+			module = LoadedModule.load(HlWriter.encode(initial.module).flatten(), initial.runtimeIdentity).unwrap(),
 			source = fixture("pragtical/plugins/SearchPlugin.hx"),
 			revision = initial.revision,
 			samples:Array<Sample> = [];
@@ -236,7 +234,7 @@ class BenchmarkMain {
 			heapBefore = hl.Gc.stats().currentMemory;
 			for (patch in patches) {
 				var started = stamp();
-				Runtime.patchSet(module, new PatchSet(patch.base, patch.revision, patch.bytes, patch.functions));
+				module.apply(new Patch(patch.base, patch.revision, patch.bytes, patch.functions)).unwrap();
 				samples.push(sample(started, started, stamp(), patch.bytes.length, 0, 0));
 			}
 			return finishSoak(samples, module, rssBefore, heapBefore);
@@ -249,8 +247,7 @@ class BenchmarkMain {
 				build = compiler.compile("Main"),
 				compileDone = stamp();
 			if (mode == "combined")
-				Runtime.patchSet(module,
-					new PatchSet(revision, build.revision, build.patchBytes, build.changedFunctions));
+				module.apply(new Patch(revision, build.revision, build.patchBytes, build.changedFunctions)).unwrap();
 			samples.push(sample(started, compileDone, stamp(), build.patchBytes.length, build.metrics.retypedFunctions,
 				build.metrics.regeneratedFunctions,
 				build.metrics));
@@ -268,10 +265,10 @@ class BenchmarkMain {
 		Reflect.setField(result, "heapBeforeBytes", heapBefore);
 		Reflect.setField(result, "heapAfterBytes", hl.Gc.stats().currentMemory);
 		Reflect.setField(result, "heapGrowthBytes", hl.Gc.stats().currentMemory - heapBefore);
-		Reflect.setField(result, "patchJitCount", Runtime.patchJitCount(module));
-		Reflect.setField(result, "liveCodeAllocations", Runtime.liveAllocationCount(module));
-		Reflect.setField(result, "retiredCodeAllocations", Runtime.retiredCodeAllocationCount(module));
-		Runtime.dispose(module);
+		Reflect.setField(result, "patchJitCount", module.stats().patchJits);
+		Reflect.setField(result, "liveCodeAllocations", module.stats().liveAllocations);
+		Reflect.setField(result, "retiredCodeAllocations", module.stats().retiredCodeAllocations);
+		module.dispose();
 		return result;
 	}
 

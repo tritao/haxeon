@@ -7,8 +7,8 @@ import compiler.hl.persistence.HlSymbolStateCodec;
 import compiler.hl.persistence.HlTypeDefStateCodec;
 import compiler.ir.model.Ir.IrEnum;
 import compiler.ir.model.Ir.IrType;
-import runtime.PatchSet;
-import runtime.Runtime;
+import std.code.LoadedModule;
+import std.code.Patch;
 
 /** Scalar enum metadata survives symbol persistence and live body patches. */
 @:access(compiler.hl.HlWriter)
@@ -95,28 +95,27 @@ class EnumTagPatchMain {
 		sys.FileSystem.deleteFile(invalidPath);
 		if (status == 0 || (output + error).indexOf("Invalid scalar enum cache global") < 0)
 			throw "VM did not reject a forged scalar enum cache global: " + output + error;
-		var live = Runtime.load(first.artifact.hashLink().hashLinkBytes().flatten(),
-			first.artifact.hashLink().runtimeIdentity);
-		var retained = Runtime.retainObject(live, Runtime.requireFunctionId(live, "Main.make"));
-		if (Runtime.callIntObject(live, Runtime.requireFunctionId(live, "Main.probe"), retained) != 41)
+		var live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+			first.artifact.hashLink().runtimeIdentity).unwrap();
+		var retained = live.retainObject(live.requireFunctionId("Main.make"));
+		if (live.callIntObject(live.requireFunctionId("Main.probe"), retained) != 41)
 			throw "Initial enum tag metadata failed";
 		compiler.update("Main.hx", source(42));
 		var changed = compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw "A body patch changed scalar enum layout";
-		Runtime.patchSet(live,
-			new PatchSet(first.revision, changed.revision, changed.artifact.hashLink().patchBytes,
-			changed.changedFunctions));
+		live.apply(new Patch(first.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+			changed.changedFunctions)).unwrap();
 		hl.Gc.major();
-		if (Runtime.callIntObject(live, Runtime.requireFunctionId(live, "Main.probe"), retained) != 42)
+		if (live.callIntObject(live.requireFunctionId("Main.probe"), retained) != 42)
 			throw "A retained object lost scalar enum metadata after patching";
-		var fresh = Runtime.load(changed.artifact.hashLink().hashLinkBytes().flatten(),
-			changed.artifact.hashLink().runtimeIdentity);
-		if (Runtime.callInt(fresh, Runtime.requireFunctionId(fresh, "main")) != 42)
+		var fresh = LoadedModule.load(changed.artifact.hashLink().hashLinkBytes().flatten(),
+			changed.artifact.hashLink().runtimeIdentity).unwrap();
+		if (fresh.callInt(fresh.requireFunctionId("main")) != 42)
 			throw "Reloaded enum tag metadata failed";
 		retained.release();
-		Runtime.dispose(live);
-		Runtime.dispose(fresh);
+		live.dispose();
+		fresh.dispose();
 		Sys.println("PASS: scalar enum metadata, cached boxes and retained fields survive persistence, patching and reload");
 	}
 }

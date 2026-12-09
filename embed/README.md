@@ -9,10 +9,10 @@ Haxeon source inside a host application:
 }
 ```
 
-The package exposes the existing `compiler` and `runtime` APIs from `src`.
-It has no entry point and leaves their package names unchanged. Its explicit
-source manifest seeds the compiler and runtime APIs; their remaining modules
-resolve on demand from the source root. Compiler command-line entry modules
+The package exposes the `compiler` API from `src`; loading and running what it
+builds is the standard library's `std.code`. It has no entry point and leaves
+the package names unchanged. Its explicit source manifest seeds the compiler
+API; its remaining modules resolve on demand from the source root. Compiler command-line entry modules
 are excluded, so the package does not replace a host application's `Main`.
 The host CLI supplies the matching standard library and native runtime; this is currently a
 HashLink host package.
@@ -24,8 +24,8 @@ libraries used by generated programs; the compiler does not automatically
 inherit the host application's sources.
 
 Load the build's module sections (`BackendArtifacts.hashLinkBytes`) with its
-`runtimeIdentity` through `Runtime.load`, find each function's id by name
-(`Runtime.requireFunctionId`) and call it, and dispose the loaded module when
+`runtimeIdentity` through `std.code.LoadedModule.load`, find each function's id by
+name (`requireFunctionId`) and call it, and dispose the loaded module when
 finished. Module-level functions use unqualified export
 names; class methods use their qualified names. Live updates require publication
 tracking and acknowledgement/rejection of the compiler's proposed revisions.

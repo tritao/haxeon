@@ -57,6 +57,8 @@ under `#if wasm`, shared by both targets:
   importing it is a compile error. `Sys.getEnv` returns
   null, `Sys.systemName` is `"Web"`, and `Sys.executablePath` is empty.
 
+- `std.code`'s module loading and `std.ffi` are not available: they load HashLink modules and shared libraries, and
+  importing them is a compile error. `std.code`'s plugin slot, which takes any `Plugin`, is.
 - `std.thread` is not available: importing it is a compile error. Haxe's
   `sys.thread` keeps single-threaded stand-ins instead. `Thread.create` runs its
   closure to completion before it returns, so the program sees the effects the

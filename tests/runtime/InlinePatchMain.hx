@@ -1,8 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.ir.passes.inlining.IrInliner;
-import runtime.PatchSet;
-import runtime.Runtime;
+import std.code.LoadedModule;
+import std.code.Patch;
 
 /** A callee edit must reach the live module in every function that inlined it, and only those. */
 class InlinePatchMain {
@@ -16,10 +16,10 @@ class InlinePatchMain {
 			+ "function main():Int { return Counter.bump() + other(); }";
 		compiler.update("Main.hx", program("value++;", ""));
 		var first = compiler.compile("Main"),
-			live = Runtime.load(first.artifact.hashLink().hashLinkBytes().flatten(),
-				first.artifact.hashLink().runtimeIdentity),
-			mainId = Runtime.requireFunctionId(live, "main");
-		if (Runtime.callInt(live, mainId) != 46)
+			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+				first.artifact.hashLink().runtimeIdentity).unwrap(),
+			mainId = live.requireFunctionId("main");
+		if (live.callInt(mainId) != 46)
 			throw "Inlined program did not run correctly before the edit";
 		compiler.update("Main.hx", program("value++; value++;", ""));
 		var changed = compiler.compile("Main");
@@ -31,17 +31,16 @@ class InlinePatchMain {
 			throw "The edited callee was not patched";
 		if (patched.indexOf("main") < 0)
 			throw "The caller that inlined the edited callee was not patched";
-		var compiled = Runtime.patchJitCount(live);
-		Runtime.patchSet(live,
-			new PatchSet(first.revision, changed.revision, changed.artifact.hashLink().patchBytes,
-			changed.changedFunctions));
+		var compiled = live.stats().patchJits;
+		live.apply(new Patch(first.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+			changed.changedFunctions)).unwrap();
 		// The runtime compiles only the functions whose linked code changed: other is lowered again to the same code.
-		if (Runtime.patchJitCount(live) - compiled != 2)
-			throw 'The patch compiled ${Runtime.patchJitCount(live) - compiled} functions, not the callee and its inlining caller';
+		if (live.stats().patchJits - compiled != 2)
+			throw 'The patch compiled ${live.stats().patchJits - compiled} functions, not the callee and its inlining caller';
 		// bump ran once before the edit (41); now twice per call: 41 -> 43, plus other().
-		if (Runtime.callInt(live, mainId) != 48)
+		if (live.callInt(mainId) != 48)
 			throw "The inlined caller kept the old callee body after the patch";
-		Runtime.dispose(live);
+		live.dispose();
 		Sys.println("PASS: a callee edit patches every function that inlined it");
 	}
 }

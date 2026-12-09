@@ -355,8 +355,8 @@ class CompilerServer {
 		}
 		try {
 			Thread.create(() -> {
-				runtime.CurrentThread.setName("haxeon.compile");
-				runtime.CurrentThread.setInteractive();
+				portable.CurrentThread.setName("haxeon.compile");
+				portable.CurrentThread.setInteractive();
 				run();
 				done.release();
 			});

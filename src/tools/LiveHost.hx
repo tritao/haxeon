@@ -3,12 +3,9 @@ package tools;
 import compiler.core.InternalError;
 import haxe.Json;
 import haxeon.ProfileSpan;
-import runtime.LiveRefusal;
-import runtime.LoadedModule;
-import runtime.PatchSet;
-import runtime.Runtime;
-import runtime.RuntimeError;
-import runtime.RuntimeStatus;
+import std.code.CodeError;
+import std.code.LoadedModule;
+import std.code.Patch;
 import sys.FileSystem;
 import sys.io.File;
 import tools.LivePublication.LiveDescription;
@@ -47,7 +44,7 @@ class LiveHost {
 			description = readDescription(path);
 			loadedBytes = readFullModule(path, description, Sys.time() - waitingSince > 1.0);
 		}
-		var module = Runtime.load(loadedBytes.module, loadedBytes.identity);
+		var module = LoadedModule.load(loadedBytes.module, loadedBytes.identity).unwrap();
 		var revision = description.revision;
 		var rejectedPublication = "";
 		// Strict mode: why the compiler no longer has the running module's history, once a build showed it. No build of that
@@ -56,10 +53,10 @@ class LiveHost {
 		// A reload whose full module is not published yet waits here while the current module keeps running.
 		var pendingReload:Null<LiveDescription> = null, pendingSince = 0.0;
 		try {
-			Runtime.callStringArg(module, entryPoint(module, entry + "." + LiveEntryPoints.START), arguments);
+			module.callStringArg(entryPoint(module, entry + "." + LiveEntryPoints.START), arguments);
 			var running = true;
 			while (running) {
-				running = Runtime.callInt(module, entryPoint(module, entry + "." + LiveEntryPoints.TICK)) != 0;
+				running = module.callInt(entryPoint(module, entry + "." + LiveEntryPoints.TICK)) != 0;
 				var published = readStamp(path);
 				var seenAt = Sys.time();
 				var candidate = published == null || published != stamp ? tryDescription(path) : null;
@@ -94,19 +91,21 @@ class LiveHost {
 						try {
 							var patchBytes = File.getBytes(path + ".hlp");
 							readAt = Sys.time();
-							// An app that rebuilds its UI from its code lets go of it around the patch (`Runtime.patchSetRebuilding`).
-							Runtime.patchSetRebuilding(module,
-								new PatchSet(revision, candidate.revision, patchBytes, candidate.changedFunctions),
-								Runtime.functionId(module, entry + "." + LiveEntryPoints.RELEASE),
-								Runtime.functionId(module, entry + "." + LiveEntryPoints.REBUILD),
+							// An app that rebuilds its UI from its code lets go of it around the patch (`LoadedModule.applyRebuilding`).
+							switch module.applyRebuilding(new Patch(revision, candidate.revision, patchBytes,
+								candidate.changedFunctions),
+								module.functionId(entry + "." + LiveEntryPoints.RELEASE),
+								module.functionId(entry + "." + LiveEntryPoints.REBUILD),
 								(rebuilding,
-								error) -> hookErrors.push('$entry.${rebuilding ? LiveEntryPoints.REBUILD : LiveEntryPoints.RELEASE}() threw: $error'));
-							applied = true;
-						} catch (error:RuntimeError) {
-							failure = error.message;
-							applied = error.status == RuntimeStatus.MigrationFailed;
-							// Closures the app stored still reach a function the edit drops; the message names it and what holds them.
-							held = error.status == RuntimeStatus.ClosuresHeld;
+								error) -> hookErrors.push('$entry.${rebuilding ? LiveEntryPoints.REBUILD : LiveEntryPoints.RELEASE}() threw: $error')) {
+								case Ok(_):
+									applied = true;
+								case Err(error):
+									failure = error.describe();
+									applied = error.match(MigrationFailed(_));
+									// Closures the app stored still reach a function the edit drops; the message names it and what holds them.
+									held = error.match(ClosuresHeld(_));
+							}
 						} catch (error:Dynamic) {
 							failure = Std.string(error);
 						}
@@ -186,17 +185,17 @@ class LiveHost {
 					}
 				}
 			}
-			var status = Runtime.callInt(module, entryPoint(module, entry + "." + LiveEntryPoints.CLOSE));
+			var status = module.callInt(entryPoint(module, entry + "." + LiveEntryPoints.CLOSE));
 			if (status != 0)
 				Sys.exit(status);
 		} catch (error:haxe.Exception) {
 			try
-				Runtime.callInt(module, entryPoint(module, entry + "." + LiveEntryPoints.CLOSE))
+				module.callInt(entryPoint(module, entry + "." + LiveEntryPoints.CLOSE))
 			catch (_:Dynamic) {}
-			Runtime.dispose(module);
+			module.dispose();
 			throw error;
 		}
-		Runtime.dispose(module);
+		module.dispose();
 	}
 
 	static function reload(current:LoadedModule, previous:LiveDescription, next:LiveDescription, bytes:FullModule,
@@ -217,14 +216,14 @@ class LiveHost {
 			arguments:String):Null<LoadedModule> {
 		var state:String;
 		try
-			state = Runtime.callString(current, entryPoint(current, entry + "." + LiveEntryPoints.SAVE_STATE))
+			state = current.callString(entryPoint(current, entry + "." + LiveEntryPoints.SAVE_STATE))
 		catch (error:Dynamic) {
 			report('haxeon: could not save live state; keeping revision ${previous.revision}: ${Std.string(error)}');
 			return null;
 		}
 		var replacement:LoadedModule;
 		try {
-			replacement = Runtime.load(bytes.module, bytes.identity);
+			replacement = LoadedModule.load(bytes.module, bytes.identity).unwrap();
 		} catch (error:Dynamic) {
 			report('haxeon: could not load replacement; keeping revision ${previous.revision}: ${Std.string(error)}');
 			return null;
@@ -232,26 +231,26 @@ class LiveHost {
 		var oldClosed = false;
 		try {
 			oldClosed = true;
-			Runtime.callInt(current, entryPoint(current, entry + "." + LiveEntryPoints.CLOSE));
-			Runtime.callStringArg(replacement, entryPoint(replacement, entry + "." + LiveEntryPoints.START), arguments);
-			Runtime.callStringArg(replacement, entryPoint(replacement, entry + "." + LiveEntryPoints.RESTORE_STATE),
+			current.callInt(entryPoint(current, entry + "." + LiveEntryPoints.CLOSE));
+			replacement.callStringArg(entryPoint(replacement, entry + "." + LiveEntryPoints.START), arguments);
+			replacement.callStringArg(entryPoint(replacement, entry + "." + LiveEntryPoints.RESTORE_STATE),
 				state);
 			try
-				Runtime.dispose(current)
+				current.dispose()
 			catch (error:Dynamic)
 				report('haxeon: previous module retirement is pending: ${Std.string(error)}');
 			report('haxeon: reloaded live module to revision ${next.revision}');
 			return replacement;
 		} catch (error:Dynamic) {
 			try
-				Runtime.callInt(replacement, entryPoint(replacement, entry + "." + LiveEntryPoints.CLOSE))
+				replacement.callInt(entryPoint(replacement, entry + "." + LiveEntryPoints.CLOSE))
 			catch (_:Dynamic) {}
 			try
-				Runtime.dispose(replacement)
+				replacement.dispose()
 			catch (_:Dynamic) {}
 			if (oldClosed) {
-				Runtime.callStringArg(current, entryPoint(current, entry + "." + LiveEntryPoints.START), arguments);
-				Runtime.callStringArg(current, entryPoint(current, entry + "." + LiveEntryPoints.RESTORE_STATE),
+				current.callStringArg(entryPoint(current, entry + "." + LiveEntryPoints.START), arguments);
+				current.callStringArg(entryPoint(current, entry + "." + LiveEntryPoints.RESTORE_STATE),
 					state);
 			}
 			report('haxeon: reload failed; restored revision ${previous.revision}: ${Std.string(error)}');
@@ -390,7 +389,7 @@ class LiveHost {
 
 	/** A live entry point of the running module, found by its name as the module names it. */
 	static function entryPoint(module:LoadedModule, name:String):Int {
-		var id = Runtime.functionId(module, name);
+		var id = module.functionId(name);
 		if (id == null)
 			throw new InternalError('Missing live entry point "$name"');
 		return id;

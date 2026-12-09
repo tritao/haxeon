@@ -1,7 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import runtime.PatchSet;
-import runtime.Runtime;
+import std.code.LoadedModule;
+import std.code.Patch;
 
 /**
  * Lambdas, and the cells of the locals they capture, keep their names when code around them moves, so edits that add lines
@@ -28,10 +28,10 @@ class StableLambdaPatchMain {
 			+ "function main():Int { return Ui.first() * 100 + Ui.second(); }\n";
 		compiler.update("Main.hx", program("", "", 2));
 		var build = compiler.compile("Main"),
-			live = Runtime.load(build.artifact.hashLink().hashLinkBytes().flatten(),
-				build.artifact.hashLink().runtimeIdentity),
-			mainId = Runtime.requireFunctionId(live, "main");
-		if (Runtime.callInt(live, mainId) != 209)
+			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+				build.artifact.hashLink().runtimeIdentity).unwrap(),
+			mainId = live.requireFunctionId("main");
+		if (live.callInt(mainId) != 209)
 			throw "The program did not run correctly before the edits";
 		var edits = [
 			{
@@ -50,14 +50,13 @@ class StableLambdaPatchMain {
 			var changed = compiler.compile("Main");
 			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 				throw 'Adding ${edit.label} required a reload: ${[for (reason in changed.reloadReasons) Std.string(reason)].join(", ")}';
-			Runtime.patchSet(live,
-				new PatchSet(build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
-				changed.changedFunctions));
-			if (Runtime.callInt(live, mainId) != edit.expected)
+			live.apply(new Patch(build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+				changed.changedFunctions)).unwrap();
+			if (live.callInt(mainId) != edit.expected)
 				throw 'After ${edit.label} the patched module did not run the edited code';
 			build = changed;
 		}
-		Runtime.dispose(live);
+		live.dispose();
 		Sys.println("PASS: lambdas keep their names when code around them moves");
 	}
 }

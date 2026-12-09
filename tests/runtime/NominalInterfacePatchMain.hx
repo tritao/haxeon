@@ -1,7 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import runtime.PatchSet;
-import runtime.Runtime;
+import std.code.LoadedModule;
+import std.code.Patch;
 
 class NominalInterfacePatchMain {
 	static function configuredCompiler():Compiler {
@@ -33,41 +33,39 @@ class NominalInterfacePatchMain {
 		compiler.update("Contract.hx", contract(1));
 		compiler.update("Main.hx", source(false, 1));
 		var first = compiler.compile("Main"),
-			live = Runtime.load(first.artifact.hashLink().hashLinkBytes().flatten(),
-				first.artifact.hashLink().runtimeIdentity);
-		var retained = Runtime.retainObject(live, Runtime.requireFunctionId(live, "Main.make"));
-		if (Runtime.callIntObject(live, Runtime.requireFunctionId(live, "Main.probe"), retained) != 42)
+			live = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+				first.artifact.hashLink().runtimeIdentity).unwrap();
+		var retained = live.retainObject(live.requireFunctionId("Main.make"));
+		if (live.callIntObject(live.requireFunctionId("Main.probe"), retained) != 42)
 			throw "Initial conformance failed";
 		compiler.update("Contract.hx", contract(2));
 		compiler.update("Main.hx", source(false, 2));
 		var changed = compiler.compile("Main");
 		if (changed.requiresReload
 			|| changed.artifact.hashLink().patchBytes == null) throw "Re-emitting the interface module required reload";
-		Runtime.patchSet(live,
-			new PatchSet(first.revision, changed.revision, changed.artifact.hashLink().patchBytes,
-			changed.changedFunctions));
-		if (Runtime.callIntObject(live, Runtime.requireFunctionId(live, "Main.probe"), retained) != 42)
+		live.apply(new Patch(first.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+			changed.changedFunctions)).unwrap();
+		if (live.callIntObject(live.requireFunctionId("Main.probe"), retained) != 42)
 			throw "Pre-patch object lost conformance";
 		compiler.update("Main.hx", source(true, 2));
 		var appended = compiler.compile("Main");
 		if (appended.requiresReload
 			|| appended.artifact.hashLink().patchBytes == null) throw "Added implementation required reload";
-		Runtime.patchSet(live,
-			new PatchSet(changed.revision, appended.revision, appended.artifact.hashLink().patchBytes,
-			appended.changedFunctions));
-		if (Runtime.callIntObject(live, Runtime.requireFunctionId(live, "Main.probe"), retained) != 42
-			|| Runtime.callInt(live, Runtime.requireFunctionId(live, "main")) != 42)
+		live.apply(new Patch(changed.revision, appended.revision, appended.artifact.hashLink().patchBytes,
+			appended.changedFunctions)).unwrap();
+		if (live.callIntObject(live.requireFunctionId("Main.probe"), retained) != 42
+			|| live.callInt(live.requireFunctionId("main")) != 42)
 			throw "Appending an implementation changed interface identity";
-		Runtime.dispose(live);
+		live.dispose();
 		var freshCompiler = configuredCompiler();
 		freshCompiler.update("Contract.hx", contract(3));
 		freshCompiler.update("Main.hx", source(true, 3));
 		var fresh = freshCompiler.compile("Main"),
-			reloaded = Runtime.load(fresh.artifact.hashLink().hashLinkBytes().flatten(),
-				fresh.artifact.hashLink().runtimeIdentity);
+			reloaded = LoadedModule.load(fresh.artifact.hashLink().hashLinkBytes().flatten(),
+				fresh.artifact.hashLink().runtimeIdentity).unwrap();
 		hl.Gc.major();
-		Runtime.retryRetirements();
-		var result = Runtime.callIntObject(reloaded, Runtime.requireFunctionId(reloaded, "Main.probe"), retained);
+		LoadedModule.retryRetirements();
+		var result = reloaded.callIntObject(reloaded.requireFunctionId("Main.probe"), retained);
 		if (result != 42) throw "Old object lost conformance after reload: " + result;
 		var changedCompiler = configuredCompiler();
 		changedCompiler.update("Contract.hx", contract(4).split("score():Int").join("score(extra:Int):Int"));
@@ -75,19 +73,19 @@ class NominalInterfacePatchMain {
 			source(true, 4).split("score():Int").join("score(extra:Int):Int").split(".score()").join(".score(0)")
 			+ "function reject(value:Dynamic):Int return Std.isOfType(value,Reader)?1:42;\n");
 		var incompatible = changedCompiler.compile("Main"),
-			replacement = Runtime.load(incompatible.artifact.hashLink().hashLinkBytes().flatten(),
-				incompatible.artifact.hashLink().runtimeIdentity);
-		if (Runtime.callIntObject(replacement, Runtime.requireFunctionId(replacement, "Main.reject"),
+			replacement = LoadedModule.load(incompatible.artifact.hashLink().hashLinkBytes().flatten(),
+				incompatible.artifact.hashLink().runtimeIdentity).unwrap();
+		if (replacement.callIntObject(replacement.requireFunctionId("Main.reject"),
 			retained) != 42)
 			throw "An incompatible reloaded interface accepted the old object";
 		retained.release();
-		Runtime.dispose(reloaded);
-		Runtime.dispose(replacement);
+		reloaded.dispose();
+		replacement.dispose();
 		for (_ in 0...3) {
 			hl.Gc.major();
-			Runtime.retryRetirements();
+			LoadedModule.retryRetirements();
 		}
-		if (Runtime.retryRetirements() != 0) throw "Interface identity retained a retired module";
+		if (LoadedModule.retryRetirements() != 0) throw "Interface identity retained a retired module";
 		Sys.println("PASS: interface identity survives patches, appended implementations and reloads");
 	}
 }

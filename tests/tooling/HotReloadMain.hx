@@ -16,12 +16,9 @@ import compiler.hl.persistence.HlAssemblerStateCodec;
 import compiler.hl.persistence.HlFunctionCacheStateCodec;
 import compiler.hl.persistence.HlSymbolStateCodec;
 import compiler.ir.codec.IrBodyCodec;
-import runtime.LoadedModule;
-import runtime.ModuleRetirementStatus.ModuleRetirementFlag;
-import runtime.PatchSet;
-import runtime.Runtime;
-import runtime.RuntimeError;
-import runtime.RuntimeStatus;
+import std.code.LoadedModule;
+import std.code.Patch;
+import std.code.RetirementStatus.RetirementFlag;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -37,10 +34,10 @@ class HotReloadMain {
 		testLiveReachability();
 		testLivePrunedReach();
 		testRetainedPatchedClosure();
-		if (Runtime.retryRetirements() != 0)
+		if (LoadedModule.retryRetirements() != 0)
 			throw "released closure kept module retirement blocked after its frame unwound";
 		testRetainedObject();
-		if (Runtime.retryRetirements() != 0)
+		if (LoadedModule.retryRetirements() != 0)
 			throw "released object kept module retirement blocked after its frame unwound";
 		testPhysicalModuleReclamation();
 		testFailedInitializerRetirement();
@@ -59,23 +56,23 @@ class HotReloadMain {
 		var initial = compiler.compile("Main");
 		var liveRevision = initial.revision;
 
-		var loaded = Runtime.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
-			initial.artifact.hashLink().runtimeIdentity);
-		var valueIndex = Runtime.requireFunctionId(loaded, "Value.value"),
-			readIndex = Runtime.requireFunctionId(loaded, "Probe.read"),
-			exceptionIndex = Runtime.requireFunctionId(loaded, "ExceptionProbe.probe"),
-			workIndex = Runtime.requireFunctionId(loaded, "Worker.run");
-		if (Runtime.callInt(loaded, valueIndex) != 42)
+		var loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
+			initial.artifact.hashLink().runtimeIdentity).unwrap();
+		var valueIndex = loaded.requireFunctionId("Value.value"),
+			readIndex = loaded.requireFunctionId("Probe.read"),
+			exceptionIndex = loaded.requireFunctionId("ExceptionProbe.probe"),
+			workIndex = loaded.requireFunctionId("Worker.run");
+		if (loaded.callInt(valueIndex) != 42)
 			throw "initial generation did not return 42";
-		var initialLocation = Runtime.jitLocation(loaded, valueIndex);
+		var initialLocation = loaded.jitLocation(valueIndex);
 		if (initialLocation == null
 			|| initialLocation.indexOf("Value.value") < 0
 			|| initialLocation.indexOf("function=") < 0
 			|| initialLocation.indexOf(" opcode=") < 0)
 			throw 'initial JIT target did not resolve to a function/opcode location: $initialLocation';
-		if (Runtime.callInt(loaded, readIndex) != 42)
+		if (loaded.callInt(readIndex) != 42)
 			throw "initial internal call did not return 42";
-		if (Runtime.callInt(loaded, exceptionIndex) != 41)
+		if (loaded.callInt(exceptionIndex) != 41)
 			throw "initial exception handler returned the wrong value";
 
 		compiler.update("Value.hx",
@@ -91,17 +88,12 @@ class HotReloadMain {
 		var replaced = [for (section in decoded.content.replaced) section.path];
 		if (replaced.join(",") != "Probe,Value,$shared" || decoded.content.removed.length != 0)
 			throw 'HLP did not replace exactly the sections of the edited function and its inlining callers: $replaced';
-		var nativeDecoded = Runtime.inspectPatch(patch);
+		var nativeDecoded = Patch.inspect(patch).unwrap();
 		if (nativeDecoded.baseRevision != decoded.baseRevision || nativeDecoded.revision != decoded.revision)
 			throw 'native and Haxe HLP decoders disagree: ${nativeDecoded.baseRevision}/${nativeDecoded.revision} vs ${decoded.baseRevision}/${decoded.revision}';
-		try {
-			Runtime.inspectPatch(patch.sub(0,
-				patch.length - 1));
+		if (!Patch.inspect(patch.sub(0,
+			patch.length - 1)).match(Err(BadFormat(_))))
 			throw "native decoder accepted truncated HLP";
-		} catch (error:RuntimeError) {
-			if (error.status != RuntimeStatus.BadFormat)
-				throw error;
-		}
 		// Inlined callers also need regeneration when Value.value changes.
 		if (changed.changedFunctions.join(",") != "Probe.read,Value.value,main")
 			throw 'compiler reported unexpected changed functions: ${changed.changedFunctions}';
@@ -115,32 +107,27 @@ class HotReloadMain {
 			guards: [],
 			migrations: []
 		});
-		try {
-			Runtime.patchSet(loaded, new PatchSet(liveRevision, changed.revision, corrupt, changed.changedFunctions));
+		if (!loaded.apply(new Patch(liveRevision, changed.revision, corrupt,
+			changed.changedFunctions)).match(Err(Incompatible(_))))
 			throw "a patch with an unreadable section unexpectedly succeeded";
-		} catch (error:RuntimeError) {
-			if (error.status != RuntimeStatus.Incompatible)
-				throw error;
-		}
-		Runtime.patchSet(loaded,
-			new PatchSet(liveRevision, changed.revision, patch,
-			changed.changedFunctions));
+		loaded.apply(new Patch(liveRevision, changed.revision, patch,
+			changed.changedFunctions)).unwrap();
 		liveRevision = changed.revision;
-		if (Runtime.patchJitCount(loaded) != changed.changedFunctions.length)
+		if (loaded.stats().patchJits != changed.changedFunctions.length)
 			throw "one-function patch did not JIT exactly one function";
-		if (Runtime.callInt(loaded, valueIndex) != 43)
+		if (loaded.callInt(valueIndex) != 43)
 			throw "patched generation did not return 43";
-		var patchedLocation = Runtime.jitLocation(loaded, valueIndex);
+		var patchedLocation = loaded.jitLocation(valueIndex);
 		if (patchedLocation == null
 			|| patchedLocation.indexOf("Value.value") < 0
 			|| patchedLocation.indexOf("function=") < 0
 			|| patchedLocation.indexOf(" opcode=") < 0)
 			throw 'patched JIT target did not resolve to a function/opcode location: $patchedLocation';
-		if (Runtime.debugRegionCount(loaded) != 1)
+		if (loaded.stats().debugRegions != 1)
 			throw "HLD3 registry did not publish the active patch JIT region";
-		if (Runtime.callInt(loaded, readIndex) != 43)
+		if (loaded.callInt(readIndex) != 43)
 			throw "existing caller did not dispatch through the patched slot";
-		if (Runtime.retainedCodeAllocationCount(loaded) != 2)
+		if (loaded.stats().codeAllocations != 2)
 			throw "initial patch retained an unexpected number of code allocations";
 
 		compiler.update("ExceptionProbe.hx",
@@ -168,62 +155,59 @@ class HotReloadMain {
 			}
 		if (!hasTrap || !hasThrow || !hasSafeCast || !hasRethrow || !hasType)
 			throw "typed exception HLP omitted trap, throw, type, cast, or rethrow opcodes";
-		Runtime.patchSet(loaded,
-			new PatchSet(liveRevision, exceptionPatch.revision, exceptionPatch.artifact.hashLink().patchBytes,
-			exceptionPatch.changedFunctions));
+		loaded.apply(new Patch(liveRevision, exceptionPatch.revision, exceptionPatch.artifact.hashLink().patchBytes,
+			exceptionPatch.changedFunctions)).unwrap();
 		liveRevision = exceptionPatch.revision;
-		if (Runtime.callInt(loaded, exceptionIndex) != 42)
+		if (loaded.callInt(exceptionIndex) != 42)
 			throw "hot-patched exception handler did not execute";
-		var retainedAllocations = Runtime.retainedCodeAllocationCount(loaded);
+		var retainedAllocations = loaded.stats().codeAllocations;
 
 		for (i in 0...100) {
 			var expected = 44 + (i & 1);
 			compiler.update("Value.hx", 'function value():Int { return $expected; }');
 			var iteration = compiler.compile("Main");
-			Runtime.patchSet(loaded,
-				new PatchSet(liveRevision, iteration.revision, iteration.artifact.hashLink().patchBytes,
-				iteration.changedFunctions));
+			loaded.apply(new Patch(liveRevision, iteration.revision, iteration.artifact.hashLink().patchBytes,
+				iteration.changedFunctions)).unwrap();
 			liveRevision = iteration.revision;
-			if (Runtime.callInt(loaded, readIndex) != expected)
+			if (loaded.callInt(readIndex) != expected)
 				throw 'stress patch $i returned the wrong value';
-			if (Runtime.retainedCodeAllocationCount(loaded) != retainedAllocations)
+			if (loaded.stats().codeAllocations != retainedAllocations)
 				throw 'stress patch $i leaked a code allocation';
-			if (Runtime.retiredCodeAllocationCount(loaded) != 0)
+			if (loaded.stats().retiredCodeAllocations != 0)
 				throw 'stress patch $i retained superseded JIT code';
 		}
 
-		var beforePair = Runtime.patchJitCount(loaded);
+		var beforePair = loaded.stats().patchJits;
 		compiler.update("Value.hx", "function value():Int { return 46; }");
 		compiler.update("Probe.hx", "function read():Int { var result = Value.value(); return result; }");
 		var pair = compiler.compile("Main");
 		if (pair.changedFunctions.join(",") != "Probe.read,Value.value,main")
 			throw "two-function edit did not produce an atomic pair";
-		Runtime.patchSet(loaded,
-			new PatchSet(liveRevision, pair.revision, pair.artifact.hashLink().patchBytes, pair.changedFunctions));
+		loaded.apply(new Patch(liveRevision, pair.revision, pair.artifact.hashLink().patchBytes,
+			pair.changedFunctions)).unwrap();
 		liveRevision = pair.revision;
-		if (Runtime.patchJitCount(loaded) - beforePair != pair.changedFunctions.length)
+		if (loaded.stats().patchJits - beforePair != pair.changedFunctions.length)
 			throw "patch did not JIT exactly the edited functions and their inlined caller";
-		if (Runtime.callInt(loaded, readIndex) != 46)
+		if (loaded.callInt(readIndex) != 46)
 			throw "two-function patch was not committed together";
 
 		var started = new sys.thread.Lock(), finished = new sys.thread.Lock();
 		var workerResult = 0;
 		sys.thread.Thread.create(() -> {
 			started.release();
-			workerResult = Runtime.callInt(loaded, workIndex);
+			workerResult = loaded.callInt(workIndex);
 			finished.release();
 		});
 		started.wait();
 		Sys.sleep(0.01);
 		compiler.update("Value.hx", "function value():Int { return 47; }");
 		var concurrentPatch = compiler.compile("Main");
-		Runtime.patchSet(loaded,
-			new PatchSet(liveRevision, concurrentPatch.revision, concurrentPatch.artifact.hashLink().patchBytes,
-			concurrentPatch.changedFunctions));
+		loaded.apply(new Patch(liveRevision, concurrentPatch.revision, concurrentPatch.artifact.hashLink().patchBytes,
+			concurrentPatch.changedFunctions)).unwrap();
 		liveRevision = concurrentPatch.revision;
 		if (!finished.wait(5.0) || workerResult != 39088169)
 			throw "concurrent call did not finish safely";
-		if (Runtime.callInt(loaded, readIndex) != 47)
+		if (loaded.callInt(readIndex) != 47)
 			throw "concurrent patch was not committed";
 
 		compiler.update("Value.hx", "function value():Int { return 48; }");
@@ -255,37 +239,31 @@ class HotReloadMain {
 		if (!((outcomeA == "ok" && outcomeB == "stale") || (outcomeA == "stale" && outcomeB == "ok")))
 			throw 'competing patches produced incoherent outcomes: $outcomeA/$outcomeB';
 		liveRevision = competingPatch.revision;
-		if (Runtime.liveRevision(loaded) != liveRevision || Runtime.callInt(loaded, readIndex) != 48)
+		if (loaded.revision != liveRevision || loaded.callInt(readIndex) != 48)
 			throw "competing patch publication was not atomic";
 
 		compiler.update("Value.hx", "function value():Int { return 49; }");
 		var failurePatch = compiler.compile("Main"),
-			beforeFailureTypes = Runtime.metadataTypeCount(loaded),
-			beforeFailureCapacity = Runtime.metadataTypeCapacity(loaded),
-			beforeFailureAllocations = Runtime.retainedCodeAllocationCount(loaded);
+			beforeFailureTypes = loaded.stats().types,
+			beforeFailureCapacity = loaded.stats().typeCapacity,
+			beforeFailureAllocations = loaded.stats().codeAllocations;
 		for (stage in 1...4) {
-			Runtime.injectPatchFailure(loaded, stage);
-			try {
-				Runtime.patchSet(loaded,
-					new PatchSet(liveRevision, failurePatch.revision, failurePatch.artifact.hashLink().patchBytes,
-					failurePatch.changedFunctions));
+			loaded.injectPatchFailure(stage);
+			if (!loaded.apply(new Patch(liveRevision, failurePatch.revision,
+				failurePatch.artifact.hashLink().patchBytes,
+				failurePatch.changedFunctions)).match(Err(Incompatible(_))))
 				throw 'injected patch failure $stage unexpectedly succeeded';
-			} catch (error:RuntimeError) {
-				if (error.status != RuntimeStatus.Incompatible)
-					throw error;
-			}
-			if (Runtime.liveRevision(loaded) != liveRevision
-				|| Runtime.metadataTypeCount(loaded) != beforeFailureTypes
-				|| Runtime.metadataTypeCapacity(loaded) != beforeFailureCapacity
-				|| Runtime.retainedCodeAllocationCount(loaded) != beforeFailureAllocations
-				|| Runtime.callInt(loaded, readIndex) != 48)
+			if (loaded.revision != liveRevision
+				|| loaded.stats().types != beforeFailureTypes
+				|| loaded.stats().typeCapacity != beforeFailureCapacity
+				|| loaded.stats().codeAllocations != beforeFailureAllocations
+				|| loaded.callInt(readIndex) != 48)
 				throw 'injected patch failure $stage changed published state';
 		}
-		Runtime.patchSet(loaded,
-			new PatchSet(liveRevision, failurePatch.revision, failurePatch.artifact.hashLink().patchBytes,
-			failurePatch.changedFunctions));
+		loaded.apply(new Patch(liveRevision, failurePatch.revision, failurePatch.artifact.hashLink().patchBytes,
+			failurePatch.changedFunctions)).unwrap();
 		liveRevision = failurePatch.revision;
-		if (Runtime.liveRevision(loaded) != liveRevision || Runtime.callInt(loaded, readIndex) != 49)
+		if (loaded.revision != liveRevision || loaded.callInt(readIndex) != 49)
 			throw "patch did not recover after injected staging failures";
 
 		compiler.update("Value.hx", 'function value():Bool { return true; }');
@@ -293,30 +271,19 @@ class HotReloadMain {
 			compiler.compile("Main");
 			throw "incompatible source unexpectedly compiled";
 		} catch (_:CompileError) {}
-		if (Runtime.callInt(loaded, valueIndex) != 49)
+		if (loaded.callInt(valueIndex) != 49)
 			throw "compile failure damaged the live generation";
 
-		try {
-			Runtime.patchSet(loaded,
-				new PatchSet(liveRevision, liveRevision + 1, haxe.io.Bytes.ofString("not HLP"), ["Value.value"]));
+		if (!loaded.apply(new Patch(liveRevision, liveRevision + 1, haxe.io.Bytes.ofString("not HLP"),
+			["Value.value"])).match(Err(BadFormat(_))))
 			throw "malformed patch unexpectedly succeeded";
-		} catch (error:RuntimeError) {
-			if (error.status != RuntimeStatus.BadFormat)
-				throw error;
-		}
-		if (Runtime.callInt(loaded, valueIndex) != 49)
+		if (loaded.callInt(valueIndex) != 49)
 			throw "rejected patch damaged the live generation";
 
-		try {
-			Runtime.patchSet(loaded,
-				new PatchSet(liveRevision - 1, liveRevision, failurePatch.artifact.hashLink().patchBytes,
-				failurePatch.changedFunctions));
+		if (!loaded.apply(new Patch(liveRevision - 1, liveRevision, failurePatch.artifact.hashLink().patchBytes,
+			failurePatch.changedFunctions)).match(Err(StalePatch(_))))
 			throw "stale patch unexpectedly succeeded";
-		} catch (error:RuntimeError) {
-			if (error.status != RuntimeStatus.StalePatch)
-				throw error;
-		}
-		if (Runtime.callInt(loaded, valueIndex) != 49)
+		if (loaded.callInt(valueIndex) != 49)
 			throw "stale patch damaged the live generation";
 
 		var foreign = new Compiler(stdlib);
@@ -326,40 +293,34 @@ class HotReloadMain {
 		foreign.compile("Main");
 		foreign.update("Value.hx", "function value():Int { return 99; }");
 		var foreignPatch = foreign.compile("Main");
-		try {
-			Runtime.patchSet(loaded,
-				new PatchSet(liveRevision, liveRevision + 1, foreignPatch.artifact.hashLink().patchBytes,
-				foreignPatch.changedFunctions));
+		if (!loaded.apply(new Patch(liveRevision, liveRevision + 1, foreignPatch.artifact.hashLink().patchBytes,
+			foreignPatch.changedFunctions)).match(Err(Incompatible(_))))
 			throw "foreign-module patch unexpectedly succeeded";
-		} catch (error:RuntimeError) {
-			if (error.status != RuntimeStatus.Incompatible)
-				throw error;
-		}
-		if (Runtime.callInt(loaded, valueIndex) != 49)
+		if (loaded.callInt(valueIndex) != 49)
 			throw "foreign patch damaged the live generation";
-		try {
-			Runtime.callString(loaded, valueIndex);
+		var threw = false;
+		try
+			loaded.callString(valueIndex)
+		catch (_:Exception)
+			threw = true;
+		if (!threw)
 			throw "runtime accepted a call with the wrong result shape";
-		} catch (error:RuntimeError) {
-			if (error.status != RuntimeStatus.BadFunction)
-				throw error;
-		}
-		try {
-			Runtime.callInt(loaded, 0x6FFFFFFF);
+		var threw = false;
+		try
+			loaded.callInt(0x6FFFFFFF)
+		catch (_:Exception)
+			threw = true;
+		if (!threw)
 			throw "runtime accepted an unknown stable function ID";
-		} catch (error:RuntimeError) {
-			if (error.status != RuntimeStatus.BadFunction)
-				throw error;
-		}
-		Runtime.dispose(loaded);
-		Runtime.dispose(loaded);
-		try {
-			Runtime.liveRevision(loaded);
+		loaded.dispose();
+		loaded.dispose();
+		var threw = false;
+		try
+			loaded.revision
+		catch (_:Exception)
+			threw = true;
+		if (!threw)
 			throw "disposed runtime module remained callable";
-		} catch (error:RuntimeError) {
-			if (error.status != RuntimeStatus.BadArgument)
-				throw error;
-		}
 		testAppendedFloatAndStringSymbols();
 		testNonMovingTypeArena();
 		Sys.println("PASS: selective HLP patches are atomic and retain bounded JIT code");
@@ -367,17 +328,17 @@ class HotReloadMain {
 
 	static function applyCompetingPatch(loaded:LoadedModule, patch:CompileResult, baseRevision:Int):String {
 		try {
-			Runtime.patchSet(loaded,
-				new PatchSet(baseRevision, patch.revision, patch.artifact.hashLink().patchBytes,
-				patch.changedFunctions));
-			return "ok";
-		} catch (error:RuntimeError) {
-			return error.status == RuntimeStatus.StalePatch ? "stale" : 'runtime-${error.status}';
+			return switch loaded.apply(new Patch(baseRevision, patch.revision, patch.artifact.hashLink().patchBytes,
+				patch.changedFunctions)) {
+					case Ok(_): "ok";
+					case Err(StalePatch(_)): "stale";
+					case Err(error): 'runtime-$error';
+				}
 		} catch (error:Dynamic) {
 			return 'error-$error';
 		}
-		Runtime.drainRetirements();
-		if (Runtime.pendingRetirementCount != 0)
+		LoadedModule.drainRetirements().unwrap();
+		if (LoadedModule.pendingRetirementCount != 0)
 			throw "retirement backlog metric remained nonzero after drain";
 	}
 
@@ -388,10 +349,10 @@ class HotReloadMain {
 		compiler.update("Main.hx",
 			"class Box { public var value:Int; public function new(value:Int):Void { this.value = value; } } function make():Box { return new Box(40); } function read(box:Box):Int { return box.value; } function fail():Int { throw new Box(1); } function main():Int { return read(make()); }");
 		var initial = compiler.compile("Main"),
-			loaded = Runtime.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
-				initial.artifact.hashLink().runtimeIdentity);
-		var retained = Runtime.retainObject(loaded, Runtime.requireFunctionId(loaded, "Main.make"));
-		var retirement = Runtime.retirementStatus(loaded);
+			loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
+				initial.artifact.hashLink().runtimeIdentity).unwrap();
+		var retained = loaded.retainObject(loaded.requireFunctionId("Main.make"));
+		var retirement = loaded.retirementStatus();
 		if (retirement.ownedNativeRoots == 0 || !retirement.has(OwnedNativeRoots))
 			throw "loaded module globals were not attributed to their native owner";
 		if (retirement.liveManagedAllocations == 0 || !retirement.has(LiveManagedAllocations))
@@ -400,23 +361,22 @@ class HotReloadMain {
 			throw "retirement status did not report the retained object borrower";
 		if (retirement.registryReaders != 0 || retirement.has(RegistryReaders))
 			throw "retirement status leaked an inactive registry reader";
-		try {
-			Runtime.callInt(loaded, Runtime.requireFunctionId(loaded, "Main.fail"));
+		var threw = false;
+		try
+			loaded.callInt(loaded.requireFunctionId("Main.fail"))
+		catch (_:Dynamic)
+			threw = true;
+		if (!threw)
 			throw "module exception unexpectedly returned";
-		} catch (error:RuntimeError) {
-			if (error.status != RuntimeStatus.Exception)
-				throw error;
-		}
 		compiler.update("Main.hx",
 			"class Box { public var value:Int; public function new(value:Int):Void { this.value = value; } } function make():Box { return new Box(40); } function read(box:Box):Int { return box.value + 2; } function fail():Int { throw new Box(1); } function main():Int { return read(make()); }");
 		var changed = compiler.compile("Main");
-		Runtime.patchSet(loaded,
-			new PatchSet(initial.revision, changed.revision, changed.artifact.hashLink().patchBytes,
-			changed.changedFunctions));
-		if (Runtime.callIntObject(loaded, Runtime.requireFunctionId(loaded, "Main.read"), retained) != 42)
+		loaded.apply(new Patch(initial.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+			changed.changedFunctions)).unwrap();
+		if (loaded.callIntObject(loaded.requireFunctionId("Main.read"), retained) != 42)
 			throw "patched code could not consume a retained object with the same layout";
 		retained.release();
-		Runtime.dispose(loaded);
+		loaded.dispose();
 	}
 
 	static function testRetainedPatchedClosure():Void {
@@ -426,41 +386,39 @@ class HotReloadMain {
 		compiler.update("Main.hx",
 			"function value():Int { return 40; } function make():() -> Int { return value; } function main():Int { return value(); }");
 		var initial = compiler.compile("Main"),
-			loaded = Runtime.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
-				initial.artifact.hashLink().runtimeIdentity);
-		var makeId = Runtime.requireFunctionId(loaded, "Main.make");
-		var initialClosure = Runtime.retainClosure(loaded, makeId);
-		if (Runtime.callRetainedClosureInt(initialClosure) != 40)
+			loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
+				initial.artifact.hashLink().runtimeIdentity).unwrap();
+		var makeId = loaded.requireFunctionId("Main.make");
+		var initialClosure = loaded.retainClosure(makeId);
+		if (initialClosure.callInt() != 40)
 			throw "initial static closure returned the wrong value";
 		compiler.update("Main.hx",
 			"function value():Int { return 41; } function make():() -> Int { var marker = 1; return value; } function main():Int { return value(); }");
 		var first = compiler.compile("Main");
-		Runtime.patchSet(loaded,
-			new PatchSet(initial.revision, first.revision, first.artifact.hashLink().patchBytes,
-			first.changedFunctions));
-		if (Runtime.callRetainedClosureInt(initialClosure) != 41)
+		loaded.apply(new Patch(initial.revision, first.revision, first.artifact.hashLink().patchBytes,
+			first.changedFunctions)).unwrap();
+		if (initialClosure.callInt() != 41)
 			throw "initial static closure did not follow its stable function slot";
-		var retained = Runtime.retainClosure(loaded, makeId);
-		if (Runtime.liveAllocationCount(loaded) == 0)
+		var retained = loaded.retainClosure(makeId);
+		if (loaded.stats().liveAllocations == 0)
 			throw "retained closure was not attributed to its module";
-		if (Runtime.callRetainedClosureInt(retained) != 41)
+		if (retained.callInt() != 41)
 			throw "patched closure did not capture the published function";
 		compiler.update("Main.hx",
 			"function value():Int { return 42; } function make():() -> Int { var marker = 2; return value; } function main():Int { return value(); }");
 		var second = compiler.compile("Main");
-		Runtime.patchSet(loaded,
-			new PatchSet(first.revision, second.revision, second.artifact.hashLink().patchBytes,
-			second.changedFunctions));
-		if (Runtime.callRetainedClosureInt(initialClosure) != 42 || Runtime.callRetainedClosureInt(retained) != 42)
+		loaded.apply(new Patch(first.revision, second.revision, second.artifact.hashLink().patchBytes,
+			second.changedFunctions)).unwrap();
+		if (initialClosure.callInt() != 42 || retained.callInt() != 42)
 			throw "retained closure did not follow its stable function slot";
-		if (Runtime.retiredCodeAllocationCount(loaded) != 0)
+		if (loaded.stats().retiredCodeAllocations != 0)
 			throw "stable closure dispatch retained superseded JIT code";
-		Runtime.dispose(loaded);
-		if (Runtime.callRetainedClosureInt(initialClosure) != 42 || Runtime.callRetainedClosureInt(retained) != 42)
+		loaded.dispose();
+		if (initialClosure.callInt() != 42 || retained.callInt() != 42)
 			throw "module disposal invalidated a retained closure";
 		initialClosure.release();
 		retained.release();
-		Runtime.dispose(loaded);
+		loaded.dispose();
 	}
 
 	static function testJitSupportModuleRetirement():Void {
@@ -502,22 +460,22 @@ class HotReloadMain {
 			identity = result.artifact.hashLink().runtimeIdentity;
 		for (i in 0...100) {
 			runDisposableGeneration(bytes, identity);
-			if (Runtime.retryRetirements() != 0)
+			if (LoadedModule.retryRetirements() != 0)
 				throw 'physical module retirement remained blocked at iteration $i';
 		}
 	}
 
 	static function runDisposableGeneration(bytes:haxe.io.Bytes, identity:haxe.io.Bytes):Void {
-		var loaded = Runtime.load(bytes, identity);
-		if (Runtime.callInt(loaded, Runtime.requireFunctionId(loaded, "main")) != 42)
+		var loaded = LoadedModule.load(bytes, identity).unwrap();
+		if (loaded.callInt(loaded.requireFunctionId("main")) != 42)
 			throw "disposable generation returned the wrong value";
-		Runtime.dispose(loaded);
+		loaded.dispose();
 	}
 
 	static function testFailedInitializerRetirement():Void {
 		produceFailedInitializer();
-		Runtime.drainRetirements();
-		if (Runtime.pendingRetirementCount != 0)
+		LoadedModule.drainRetirements().unwrap();
+		if (LoadedModule.pendingRetirementCount != 0)
 			throw "failed initializer lost or retained its internally owned module";
 	}
 
@@ -530,36 +488,26 @@ class HotReloadMain {
 		// The identity names the initializer `__init`.
 		var identity = compiler.hl.persistence.HlRuntimeIdentity.encode(moduleId, 1, true);
 		code.functionNames = ["other"];
-		try {
-			Runtime.load(HlWriter.encode(code).flatten(), identity);
+		if (!LoadedModule.load(HlWriter.encode(code).flatten(), identity).match(Err(BadFormat(_))))
 			throw "runtime identity accepted an initializer the module does not have";
-		} catch (error:RuntimeError) {
-			if (error.status != RuntimeStatus.BadFormat)
-				throw error;
-		}
 		// A module whose initializer throws does not load: the runtime retires it once the initializer's frames are gone.
 		code.functionNames = ["__init"];
-		try {
-			Runtime.load(HlWriter.encode(code).flatten(), identity);
+		if (!LoadedModule.load(HlWriter.encode(code).flatten(), identity).match(Err(BadFormat(_))))
 			throw "throwing module initializer unexpectedly loaded";
-		} catch (error:RuntimeError) {
-			if (error.status != RuntimeStatus.BadFormat)
-				throw error;
-		}
 	}
 
 	static function testPatchContract():Void {
-		var names = ["main"], patch = new PatchSet(1, 2, haxe.io.Bytes.ofString("HLP"), names);
+		var names = ["main"], patch = new Patch(1, 2, haxe.io.Bytes.ofString("HLP"), names);
 		names[0] = "other";
 		if (patch.changedFunctions[0] != "main")
 			throw "patch contract retained caller-owned function identities";
-		try {
-			new PatchSet(2, 2, haxe.io.Bytes.ofString("HLP"), ["main"]);
+		var threw = false;
+		try
+			new Patch(2, 2, haxe.io.Bytes.ofString("HLP"), ["main"])
+		catch (_:Exception)
+			threw = true;
+		if (!threw)
 			throw "patch contract accepted a non-advancing revision";
-		} catch (error:RuntimeError) {
-			if (error.status != RuntimeStatus.BadArgument)
-				throw error;
-		}
 	}
 
 	/**
@@ -576,8 +524,8 @@ class HotReloadMain {
 		var compiler = new Compiler(stdlib);
 		compiler.update("Main.hx", unused);
 		var first = compiler.compile("Main");
-		var loaded = Runtime.load(first.artifact.hashLink().hashLinkBytes().flatten(),
-			first.artifact.hashLink().runtimeIdentity);
+		var loaded = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+			first.artifact.hashLink().runtimeIdentity).unwrap();
 		if (!first.artifact.hashLink().functionIndices.exists("Spare.read")
 			|| !first.artifact.hashLink().functionIndices.exists("Spare.more"))
 			throw "a live module must keep the methods of a class nothing uses";
@@ -588,14 +536,13 @@ class HotReloadMain {
 			var changed = compiler.compile("Main");
 			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 				throw 'step $step: making a class used or unused must patch, not reload: ${[for (reason in changed.reloadReasons) Std.string(reason)]}';
-			Runtime.patchSet(loaded,
-				new PatchSet(baseRevision, changed.revision, changed.artifact.hashLink().patchBytes,
-				changed.changedFunctions));
+			loaded.apply(new Patch(baseRevision, changed.revision, changed.artifact.hashLink().patchBytes,
+				changed.changedFunctions)).unwrap();
 			baseRevision = changed.revision;
-			if (Runtime.callInt(loaded, Runtime.requireFunctionId(loaded, "main")) != 42)
+			if (loaded.callInt(loaded.requireFunctionId("main")) != 42)
 				throw 'step $step: the patched module does not run the edited program';
 		}
-		Runtime.dispose(loaded);
+		loaded.dispose();
 	}
 
 	/**
@@ -618,14 +565,14 @@ class HotReloadMain {
 			program("if (Keep.shape == null) Keep.shape = new Shape(); return Keep.shape.area();"));
 		var first = compiler.compile("Main"),
 			hashLink = first.artifact.hashLink(),
-			loaded = Runtime.load(hashLink.hashLinkBytes().flatten(), hashLink.runtimeIdentity),
-			main = Runtime.requireFunctionId(loaded, "main"),
+			loaded = LoadedModule.load(hashLink.hashLinkBytes().flatten(), hashLink.runtimeIdentity).unwrap(),
+			main = loaded.requireFunctionId("main"),
 			areaSlot = hashLink.functionIndices.get("Shape.area");
 		if (hashLink.functionIndices.exists("StringTools.hex"))
 			throw "a live build kept a standard-library function nothing calls";
 		if (!hashLink.functionIndices.exists("Square.area") || !first.ir.stubbedFunctions.exists("Square.area"))
 			throw "a live layout must keep the override of a class nothing creates, as a stub";
-		if (Runtime.callInt(loaded, main) != 1)
+		if (loaded.callInt(main) != 1)
 			throw "the pruned live module does not run";
 		var revision = first.revision;
 		for (step in [
@@ -651,15 +598,14 @@ class HotReloadMain {
 				throw '${step.label}: a reach change must patch, not reload: ${[for (reason in changed.reloadReasons) Std.string(reason)]}';
 			if (changed.artifact.hashLink().functionIndices.get("Shape.area") != areaSlot)
 				throw '${step.label}: Shape.area moved';
-			Runtime.patchSet(loaded,
-				new PatchSet(revision, changed.revision, changed.artifact.hashLink().patchBytes,
-				changed.changedFunctions));
+			loaded.apply(new Patch(revision, changed.revision, changed.artifact.hashLink().patchBytes,
+				changed.changedFunctions)).unwrap();
 			revision = changed.revision;
-			var actual = Runtime.callInt(loaded, main);
+			var actual = loaded.callInt(main);
 			if (actual != step.expected)
 				throw '${step.label}: the patched module returned $actual, not ${step.expected}';
 		}
-		Runtime.dispose(loaded);
+		loaded.dispose();
 	}
 
 	static function testLiveAbiPatchMatrix():Void {
@@ -719,20 +665,19 @@ class HotReloadMain {
 			var compiler = new Compiler(stdlib);
 			compiler.update("Main.hx", fixture.before);
 			var initial = compiler.compile("Main");
-			var loaded = Runtime.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
-				initial.artifact.hashLink().runtimeIdentity),
-				mainId = Runtime.requireFunctionId(loaded, "main");
+			var loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
+				initial.artifact.hashLink().runtimeIdentity).unwrap(),
+				mainId = loaded.requireFunctionId("main");
 			compiler.update("Main.hx", fixture.after);
 			var changed = compiler.compile("Main");
 			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null
 				|| changed.changedFunctions.length == 0)
 				throw '${fixture.name}: compiler did not emit a body patch';
-			Runtime.patchSet(loaded,
-				new PatchSet(initial.revision, changed.revision, changed.artifact.hashLink().patchBytes,
-				changed.changedFunctions));
-			if (Runtime.callInt(loaded, mainId) != 42)
+			loaded.apply(new Patch(initial.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+				changed.changedFunctions)).unwrap();
+			if (loaded.callInt(mainId) != 42)
 				throw '${fixture.name}: live runtime did not execute the patched behavior';
-			Runtime.dispose(loaded);
+			loaded.dispose();
 		}
 	}
 
@@ -742,9 +687,9 @@ class HotReloadMain {
 		compiler.update("Main.hx",
 			"function helper():Int { return 1; } function main():Int { return 40 + helper() - 1; }");
 		var initial = compiler.compile("Main"),
-			loaded = Runtime.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
-				initial.artifact.hashLink().runtimeIdentity),
-			runningMain = Runtime.requireFunctionId(loaded, "main");
+			loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
+				initial.artifact.hashLink().runtimeIdentity).unwrap(),
+			runningMain = loaded.requireFunctionId("main");
 		compiler.acknowledgePublication(initial.revision);
 		var state = compiler.exportIdentityState();
 		if (state.compare(compiler.exportIdentityState()) != 0)
@@ -765,13 +710,12 @@ class HotReloadMain {
 			|| changed.changedFunctions.indexOf("Main.helper") >= 0
 			|| changed.artifact.hashLink().patchBytes == null)
 			throw 'Restarted compiler did not emit the revision-2 patch of main alone: ${changed.changedFunctions}';
-		Runtime.patchSet(loaded,
-			new PatchSet(initial.revision, changed.revision, changed.artifact.hashLink().patchBytes,
-			changed.changedFunctions));
+		loaded.apply(new Patch(initial.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+			changed.changedFunctions)).unwrap();
 		resumed.acknowledgePublication(changed.revision);
-		if (Runtime.callInt(loaded, runningMain) != 42)
+		if (loaded.callInt(runningMain) != 42)
 			throw "Surviving runtime did not execute the restarted compiler patch";
-		Runtime.dispose(loaded);
+		loaded.dispose();
 	}
 
 	static function testBackendStateLifetime():Void {
@@ -863,11 +807,11 @@ class HotReloadMain {
 		}
 		compiler.update("Main.hx", source(0));
 		var initial = compiler.compile("Main"),
-			loaded = Runtime.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
-				initial.artifact.hashLink().runtimeIdentity),
-			mainId = Runtime.requireFunctionId(loaded, "main"),
-			capacity = Runtime.metadataTypeCapacity(loaded),
-			types = Runtime.metadataTypeCount(loaded);
+			loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
+				initial.artifact.hashLink().runtimeIdentity).unwrap(),
+			mainId = loaded.requireFunctionId("main"),
+			capacity = loaded.stats().typeCapacity,
+			types = loaded.stats().types;
 		// At least the reserve: a sectioned load sizes the table before it merges the types its sections share.
 		if (capacity - types < 65536)
 			throw "type arena did not expose its fixed append reserve";
@@ -877,16 +821,15 @@ class HotReloadMain {
 			var changed = compiler.compile("Main");
 			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 				throw 'arity $arity: a new function type must patch, not reload';
-			Runtime.patchSet(loaded,
-				new PatchSet(revision, changed.revision, changed.artifact.hashLink().patchBytes,
-				changed.changedFunctions));
+			loaded.apply(new Patch(revision, changed.revision, changed.artifact.hashLink().patchBytes,
+				changed.changedFunctions)).unwrap();
 			revision = changed.revision;
-			if (Runtime.callInt(loaded, mainId) != 42)
+			if (loaded.callInt(mainId) != 42)
 				throw 'arity $arity: the type arena patch damaged the live function';
 		}
-		if (Runtime.metadataTypeCapacity(loaded) != capacity || Runtime.metadataTypeCount(loaded) <= types)
+		if (loaded.stats().typeCapacity != capacity || loaded.stats().types <= types)
 			throw "patches did not append their types into the fixed reserve";
-		Runtime.dispose(loaded);
+		loaded.dispose();
 	}
 
 	/** Patches that add Int, Float and String constants extend the running module's tables, edit after edit. */
@@ -896,22 +839,21 @@ class HotReloadMain {
 			return 'function main():Int { var f:Float = ${step}.25; var s = "symbol-$step"; return (f > $step ? $step : 0) + s.length + ${1000 + step}; }';
 		compiler.update("Main.hx", source(0));
 		var initial = compiler.compile("Main"),
-			loaded = Runtime.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
-				initial.artifact.hashLink().runtimeIdentity),
-			mainId = Runtime.requireFunctionId(loaded, "main"),
+			loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
+				initial.artifact.hashLink().runtimeIdentity).unwrap(),
+			mainId = loaded.requireFunctionId("main"),
 			revision = initial.revision;
 		for (step in 1...21) {
 			compiler.update("Main.hx", source(step));
 			var changed = compiler.compile("Main");
 			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 				throw 'step $step: new constants must patch, not reload';
-			Runtime.patchSet(loaded,
-				new PatchSet(revision, changed.revision, changed.artifact.hashLink().patchBytes,
-				changed.changedFunctions));
+			loaded.apply(new Patch(revision, changed.revision, changed.artifact.hashLink().patchBytes,
+				changed.changedFunctions)).unwrap();
 			revision = changed.revision;
-			if (Runtime.callInt(loaded, mainId) != step + 'symbol-$step'.length + 1000 + step)
+			if (loaded.callInt(mainId) != step + 'symbol-$step'.length + 1000 + step)
 				throw 'step $step: a patch using appended constants returned the wrong value';
 		}
-		Runtime.dispose(loaded);
+		loaded.dispose();
 	}
 }

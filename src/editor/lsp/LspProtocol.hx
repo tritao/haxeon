@@ -770,7 +770,7 @@ class LspProtocol {
 							}
 							throw cancel;
 						} catch (_:CompileError) {} catch (_:Dynamic) {
-							runtime.CurrentThread.recoverStackOverflow();
+							portable.CurrentThread.recoverStackOverflow();
 						}
 						if (trackBackground) {
 							diagnosticMutex.acquire();

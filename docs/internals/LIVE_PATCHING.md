@@ -127,7 +127,7 @@ patch never does that silently:
 
 Apps rebuild some of what holds their callbacks, their UI above all, from their code. Nothing in Haxeon or exosuit did
 that after a patch, so a handler only the UI held would have stopped every patch that deleted it. A live host now calls
-two optional functions of the app's entry class (`Runtime.patchSetRebuilding`): `liveRelease()` before a patch that carries
+two optional functions of the app's entry class (`LoadedModule.applyRebuilding`): `liveRelease()` before a patch that carries
 guards, to let go of what the app rebuilds, and `liveRebuild()` after every patch, applied or refused, to build it again
 (after a patch without guards, it only makes the new code show without waiting for the app's next input). The guard
 check then sees only what the app still holds. Nothing ever has to be rolled back: a refused patch changed nothing, and
@@ -283,7 +283,7 @@ The compiler generates `Class.__liveinit` for each published class with initiali
 commit, and before any other code runs, the runtime collects the live instances of the class and its subclasses with
 one full mark (`hl_gc_live_instances`) and calls the function on each (`migrate_patch_instances` in hlpatch.c). Bases
 migrate before subclasses. An initializer that throws leaves its instance's field at the zero value; the patch stays
-applied, and `Runtime.patchSet` throws `RuntimeError(MigrationFailed)` with the runtime's message (strict mode: see
+applied, and `LoadedModule.apply` answers `Err(MigrationFailed)` with the runtime's message (strict mode: see
 "Strict mode"). Instances made after the patch run the initializers in their constructor as usual.
 
 A field removed and added back with the same type returns to the slot it had (with the value it kept); a field removed

@@ -3,7 +3,7 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
-import runtime.Runtime;
+import std.code.LoadedModule;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -53,11 +53,11 @@ class ValueConstructorDestinationMain {
 		if (target == 'hl') {
 			var census = dir + '/census-' + inlining + '.json';
 			Sys.putEnv('VALUE_CONSTRUCTOR_CENSUS', census);
-			var live = Runtime.load(result.artifact.hashLink().hashLinkBytes().flatten(),
-				result.artifact.hashLink().runtimeIdentity);
-			var id = Runtime.requireFunctionId(live, 'ValueConstructorDestination.main');
-			var status = Runtime.callInt(live, id);
-			Runtime.dispose(live);
+			var live = LoadedModule.load(result.artifact.hashLink().hashLinkBytes().flatten(),
+				result.artifact.hashLink().runtimeIdentity).unwrap();
+			var id = live.requireFunctionId('ValueConstructorDestination.main');
+			var status = live.callInt(id);
+			live.dispose();
 			if (status != 42)
 				throw 'HL constructor test returned ' + status;
 			var data:Dynamic = haxe.Json.parse(File.getContent(census));

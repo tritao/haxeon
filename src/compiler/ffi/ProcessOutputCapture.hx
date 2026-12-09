@@ -45,7 +45,7 @@ class ProcessOutputCapture {
 			stderrError:Dynamic = null;
 
 		Thread.create(() -> {
-			runtime.CurrentThread.setName("haxeon.capture.stdout");
+			portable.CurrentThread.setName("haxeon.capture.stdout");
 			try
 				stdoutBytes = process.stdout.readAll()
 			catch (error:Dynamic) {
@@ -55,7 +55,7 @@ class ProcessOutputCapture {
 			stdoutDone.release();
 		});
 		Thread.create(() -> {
-			runtime.CurrentThread.setName("haxeon.capture.stderr");
+			portable.CurrentThread.setName("haxeon.capture.stderr");
 			try
 				stderrResult = read(process.stderr, stderrLimit)
 			catch (error:Dynamic) {

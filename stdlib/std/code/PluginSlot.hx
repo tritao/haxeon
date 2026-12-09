@@ -1,11 +1,16 @@
-package runtime;
+package std.code;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
-/** Externally visible lifecycle state of a reload domain. */
-enum RuntimeDomainStatus {
+/** Where a plugin slot is in its lifecycle. */
+enum PluginSlotStatus {
+	/** No generation runs. */
 	Inactive;
+
+	/** A generation runs. */
 	Active;
+
+	/** A lifecycle step failed and left the slot needing `deactivate`; the message says which. */
 	Failed(message:String);
 }
 
@@ -29,25 +34,40 @@ private class OwnedGeneration {
 	}
 }
 
-/** Owns plugin and native-module generations through explicit lifecycle stages. */
-class RuntimeDomain {
+/**
+ * Runs one generation of a plugin at a time and replaces it (`reload`), handing state from the old generation to the new one
+ * when it is a `ReloadablePlugin` and going back to the old one when the new one fails to start. A generation may own a
+ * module, which the slot gives to its `disposeModule` once the generation is retired.
+ */
+class PluginSlot {
+	/** The name the slot reports in its errors. */
 	public final name:String;
+
+	/** How many generations have started: 1 after the first `activate`, one more each `reload`. */
 	public var generation(default, null):Int = 0;
-	public var status(default, null):RuntimeDomainStatus = Inactive;
+
+	/** Where the slot is in its lifecycle. */
+	public var status(default, null):PluginSlotStatus = Inactive;
+
+	/** Why retiring a generation last failed, or null. */
 	public var lastCleanupError(default, null):Null<String>;
 
 	var current:Null<OwnedGeneration>;
 	final retirementBacklog:Array<OwnedGeneration> = [];
 	final disposeModule:Null<Dynamic->Void>;
 
+	/** A slot named `name`; `disposeModule` retires the modules the generations own. */
 	public function new(name:String, ?disposeModule:Dynamic->Void) {
-		if (name.length == 0)
-			throw new RuntimeError(RuntimeStatus.BadArgument, "Runtime domain name cannot be empty");
+		if (name == "")
+			throw new Exception("a plugin slot needs a name");
 		this.name = name;
 		this.disposeModule = disposeModule;
 	}
 
+	/** Whether a generation runs. */
 	public var active(get, never):Bool;
+
+	/** Retired generations whose modules could not be disposed yet. */
 	public var retainedModuleCount(get, never):Int;
 
 	function get_active():Bool
@@ -56,18 +76,16 @@ class RuntimeDomain {
 	function get_retainedModuleCount():Int
 		return retirementBacklog.length;
 
-	public function activate(plugin:Plugin):Void
-		activateWithModule(plugin, null);
-
-	public function activateWithModule(plugin:Plugin, module:Dynamic):Void {
+	/** Starts `plugin`, which owns `module` when one is given, as the first generation. */
+	public function activate(plugin:Plugin, ?module:Dynamic):Void {
 		validateCandidate(plugin, module);
 		if (status != Inactive || current != null)
-			throw new RuntimeError(RuntimeStatus.Incompatible, 'Runtime domain "$name" is not inactive');
+			throw new Exception('plugin slot "$name" is not inactive');
 		var candidate = new OwnedGeneration(plugin, module);
 		try {
 			plugin.activate();
 			candidate.activation = GenerationActive;
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			if (!tryDisposeInactive(candidate))
 				fail('Initial candidate disposal failed after ${Std.string(error)}: $lastCleanupError');
 			throw error;
@@ -77,25 +95,26 @@ class RuntimeDomain {
 		generation++;
 	}
 
-	public function reload(plugin:Plugin):Void
-		reloadWithModule(plugin, null);
-
-	public function reloadWithModule(plugin:Plugin, module:Dynamic):Void {
+	/**
+	 * Replaces the running generation with `plugin`, which owns `module` when one is given: saves the old state, deactivates the
+	 * old generation, activates the new one and restores the state into it. When the new one fails, the old one runs again and
+	 * its error is thrown. Activates `plugin` when nothing runs.
+	 */
+	public function reload(plugin:Plugin, ?module:Dynamic):Void {
 		validateCandidate(plugin, module);
 		if (status == Inactive) {
-			activateWithModule(plugin, module);
+			activate(plugin, module);
 			return;
 		}
 		var previous = current;
 		if (!active || previous == null)
-			throw new RuntimeError(RuntimeStatus.Incompatible,
-				'Runtime domain "$name" requires explicit shutdown after failure');
+			throw new Exception('plugin slot "$name" needs deactivate after a failure');
 		var candidate = new OwnedGeneration(plugin, module),
 			state:Null<Bytes> = null;
 		try {
 			if (previous.plugin is ReloadablePlugin)
 				state = copyState(cast(previous.plugin, ReloadablePlugin).saveState());
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			tryDisposeInactive(candidate);
 			throw error;
 		}
@@ -112,7 +131,7 @@ class RuntimeDomain {
 			candidate.activation = GenerationActive;
 			if (state != null && (plugin is ReloadablePlugin))
 				cast(plugin, ReloadablePlugin).restoreState(state);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			if (!deactivateForRetirement(candidate)) {
 				retirementBacklog.push(candidate);
 				fail('Candidate cleanup failed after ${Std.string(error)}: $lastCleanupError');
@@ -131,17 +150,17 @@ class RuntimeDomain {
 		catch (error:Dynamic) {
 			retirementBacklog.push(previous);
 			lastCleanupError = Std.string(error);
-			throw new RuntimeError(RuntimeStatus.Exception,
-				'Runtime domain "$name" published generation $generation but retirement failed: $lastCleanupError');
+			throw new Exception('plugin slot "$name" started generation $generation but retiring the previous one failed: $lastCleanupError');
 		}
 	}
 
 	static function copyState(state:Bytes):Bytes {
 		if (state == null)
-			throw new RuntimeError(RuntimeStatus.BadFormat, "Reloadable plugin returned null state");
+			throw new Exception("a reloadable plugin saved null state");
 		return state.sub(0, state.length);
 	}
 
+	/** Stops the running generation and retires every generation the slot holds. */
 	public function deactivate():Void {
 		if (status == Inactive)
 			return;
@@ -211,21 +230,21 @@ class RuntimeDomain {
 
 	function fail(message:String):Dynamic {
 		status = Failed(message);
-		throw new RuntimeError(RuntimeStatus.Exception, 'Runtime domain "$name": $message');
+		throw new Exception('plugin slot "$name": $message');
 	}
 
 	function validateCandidate(plugin:Plugin, module:Dynamic):Void {
 		if (plugin == null)
-			throw new RuntimeError(RuntimeStatus.BadArgument, "Cannot activate a null plugin");
+			throw new Exception("cannot activate a null plugin");
 		if (module != null && disposeModule == null)
-			throw new RuntimeError(RuntimeStatus.BadArgument, 'Runtime domain "$name" has no module disposer');
+			throw new Exception('plugin slot "$name" has no module disposer');
 	}
 
 	function dispose(module:Dynamic):Void {
 		if (module == null)
 			return;
 		if (disposeModule == null)
-			throw new RuntimeError(RuntimeStatus.BadArgument, 'Runtime domain "$name" has no module disposer');
+			throw new Exception('plugin slot "$name" has no module disposer');
 		disposeModule(module);
 	}
 }

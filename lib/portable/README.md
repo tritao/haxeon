@@ -5,6 +5,8 @@ one) and the Haxeon build (this directory is registered with the standard librar
 them as standard library too). The packages contain no `haxe.*` types of their own, so they can sit beside the standard library of
 either compiler:
 
+- `portable.CurrentThread`: names the calling thread, and asks the system to run it as interactive work, under either
+  compiler.
 - `portable.io`: byte sinks, segmented bytes and file trees.
 - `portable.toml`: a TOML 1.0 reader (`TomlParser.parse`, giving the values `haxe.Json.parse` gives for JSON, with `TomlDateTime` for dates
   and `TomlError` with the line and column) and writer (`TomlPrinter.print`). Project manifests (`haxeon.toml`) are read with it.

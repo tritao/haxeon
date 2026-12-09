@@ -1,7 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import runtime.PatchSet;
-import runtime.Runtime;
+import std.code.LoadedModule;
+import std.code.Patch;
 
 /** An edit that adds functions patches the running module, and the added functions can be patched again later. */
 class AddedFunctionPatchMain {
@@ -20,10 +20,10 @@ class AddedFunctionPatchMain {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", program("", ""));
 		var build = compiler.compile("Main"),
-			live = Runtime.load(build.artifact.hashLink().hashLinkBytes().flatten(),
-				build.artifact.hashLink().runtimeIdentity),
-			mainId = Runtime.requireFunctionId(live, "main");
-		if (Runtime.callInt(live, mainId) != 2)
+			live = LoadedModule.load(build.artifact.hashLink().hashLinkBytes().flatten(),
+				build.artifact.hashLink().runtimeIdentity).unwrap(),
+			mainId = live.requireFunctionId("main");
+		if (live.callInt(mainId) != 2)
 			throw "The program did not run correctly before the edits";
 		var edits = [
 			{
@@ -45,22 +45,21 @@ class AddedFunctionPatchMain {
 			var changed = compiler.compile("Main");
 			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 				throw '${edit.label} required a reload: ${[for (reason in changed.reloadReasons) Std.string(reason)].join(", ")}';
-			Runtime.patchSet(live,
-				new PatchSet(build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
-				changed.changedFunctions));
-			var result = Runtime.callInt(live, mainId);
+			live.apply(new Patch(build.revision, changed.revision, changed.artifact.hashLink().patchBytes,
+				changed.changedFunctions)).unwrap();
+			var result = live.callInt(mainId);
 			if (result != edit.expected)
 				throw 'After ${edit.label} the patched module returned $result instead of ${edit.expected}';
 			// A rejected patch falls back to loading the same build's full module, which must run on its own.
-			var fresh = Runtime.load(changed.artifact.hashLink().hashLinkBytes().flatten(),
-				changed.artifact.hashLink().runtimeIdentity),
-				reloaded = Runtime.callInt(fresh, Runtime.requireFunctionId(fresh, "main"));
-			Runtime.dispose(fresh);
+			var fresh = LoadedModule.load(changed.artifact.hashLink().hashLinkBytes().flatten(),
+				changed.artifact.hashLink().runtimeIdentity).unwrap(),
+				reloaded = fresh.callInt(fresh.requireFunctionId("main"));
+			fresh.dispose();
 			if (reloaded != edit.expected)
 				throw 'After ${edit.label} the full module returned $reloaded instead of ${edit.expected}';
 			build = changed;
 		}
-		Runtime.dispose(live);
+		live.dispose();
 		Sys.println("PASS: edits that add functions patch the running module");
 	}
 }

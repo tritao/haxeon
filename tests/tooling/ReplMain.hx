@@ -1,6 +1,6 @@
 import compiler.Compiler;
 import compiler.service.Repl;
-import runtime.Runtime;
+import std.code.LoadedModule;
 
 class ReplMain {
 	static function main():Void {
@@ -9,10 +9,10 @@ class ReplMain {
 		compiler.update("Main.hx", "function main():Int { return 0; }");
 		compiler.compile("Main");
 		var program = new Repl(compiler).compileInt("Math.add(20, 22)"),
-			loaded = Runtime.load(program.bytes, program.identity);
-		if (Runtime.callInt(loaded, Runtime.requireFunctionId(loaded, program.entry)) != 42)
+			loaded = LoadedModule.load(program.bytes, program.identity).unwrap();
+		if (loaded.callInt(loaded.requireFunctionId(program.entry)) != 42)
 			throw "REPL expression returned the wrong result";
-		Runtime.dispose(loaded);
+		loaded.dispose();
 		if (compiler.modules.exists("__repl__"))
 			throw "REPL compilation mutated the live compiler modules";
 		Sys.println("PASS: compiler-backed integer REPL expression executed");
