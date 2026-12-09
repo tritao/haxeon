@@ -1218,6 +1218,7 @@ class Parser {
 					name: textOf(argumentToken),
 					type: argumentType,
 					span: spanBetween(argumentToken, previous()),
+					nameSpan: spanOf(argumentToken),
 					optional: optional,
 					defaultValue: defaultValue,
 					defaultValueSpan: hasDefault ? spanBetween(defaultStart, previous()) : null,
@@ -1826,7 +1827,8 @@ class Parser {
 					var metadata = parseArgumentMetadata(),
 						rest = matchEllipsis(),
 						optional = match(TokenKind.Question),
-						argumentName = textOf(consume(TokenKind.Identifier));
+						nameToken = consume(TokenKind.Identifier),
+						argumentName = textOf(nameToken);
 					consume(TokenKind.Colon);
 					var type = restType(rest, parseType()),
 						span = spanOf(previous()),
@@ -1837,6 +1839,7 @@ class Parser {
 						name: argumentName,
 						type: type,
 						span: span,
+						nameSpan: spanOf(nameToken),
 						optional: optional,
 						defaultValue: defaultValue,
 						defaultValueSpan: hasDefault ? spanBetween(defaultStart, previous()) : null,
@@ -1961,6 +1964,7 @@ class Parser {
 						name: textOf(argument),
 						type: type,
 						span: spanBetween(argument, previous()),
+						nameSpan: spanOf(argument),
 						optional: optional,
 						defaultValue: defaultValue,
 						metadata: metadata,
@@ -2810,6 +2814,7 @@ class Parser {
 						name: textOf(argument),
 						type: type,
 						span: spanBetween(argument, previous()),
+						nameSpan: spanOf(argument),
 						optional: optional,
 						defaultValue: defaultValue,
 						metadata: metadata,
@@ -2842,6 +2847,7 @@ class Parser {
 					name: textOf(argument),
 					type: InferredType,
 					span: spanOf(argument),
+					nameSpan: spanOf(argument),
 					optional: false,
 					defaultValue: null,
 					escapesByDefault: escapingByDefault ? true : null
@@ -3071,13 +3077,15 @@ class Parser {
 				do {
 					var optional = match(TokenKind.Question),
 						argumentStart = spanOf(current()),
-						argumentName = textOf(consume(TokenKind.Identifier));
+						nameToken = consume(TokenKind.Identifier),
+						argumentName = textOf(nameToken);
 					var argumentType = match(TokenKind.Colon) ? parseType() : InferredType,
 						defaultValue = match(TokenKind.Assign) ? parseExpression() : null;
 					arguments.push({
 						name: argumentName,
 						type: argumentType,
 						span: spanTo(argumentStart, previous()),
+						nameSpan: spanOf(nameToken),
 						optional: optional,
 						defaultValue: defaultValue,
 						escapesByDefault: escapingByDefault ? true : null

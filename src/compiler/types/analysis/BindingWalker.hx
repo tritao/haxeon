@@ -239,7 +239,7 @@ class BindingWalker implements AstChildVisitor {
 	/** Walks a function: its parameters are declared first, and the body shares their scope. */
 	function walkFunction(arguments:Array<AstArgument>, body:Array<AstStatement>):Void {
 		for (argument in arguments)
-			declareAs(argument.name, parameterIdentity(argument), Parameter, argument.type, null, argument.span);
+			declareAs(argument.name, parameterIdentity(argument), Parameter, argument.type, null, argument.nameSpan);
 		for (argument in arguments)
 			if (argument.defaultValue != null)
 				expression(argument.defaultValue);

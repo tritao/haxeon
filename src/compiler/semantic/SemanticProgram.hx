@@ -382,6 +382,7 @@ class SemanticProgram {
 					type:argument.type,
 					optional:argument.optional,
 					defaultValueSpan:current.defaultValueSpan,
+					nameSpan:current.nameSpan,
 					defaultValue:current.defaultValue,
 					span:current.span,
 					metadata:argument.metadata,

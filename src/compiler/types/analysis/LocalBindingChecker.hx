@@ -268,13 +268,9 @@ class LocalBindingChecker extends BindingWalker {
 			if (statics == null || statics.length == 0)
 				continue;
 			var what = local.kind == Parameter ? "parameter" : local.isFunction ? "local function" : "local";
-			// A parameter is known by its whole argument (`Int64:Int`); the warning marks its name.
-			var span = local.span, at = wordAt(span.file.bytes, local.name, span.start, span.end);
-			if (at >= 0)
-				span = new SourceSpan(span.file, at, at + local.name.length);
 			warnings.push(new Diagnostic(DiagnosticCode.HIDDEN_BUILTIN_TYPE,
 				'The $what ${local.name} hides the built-in type ${local.name}: ${local.name}.${statics[0]} here names the $what',
-				span, Warning));
+				local.span, Warning));
 		}
 	}
 

@@ -361,6 +361,7 @@ class ImplicitConstructors {
 				span: span,
 				optional: argument.optional,
 				defaultValueSpan: argument.defaultValueSpan,
+				nameSpan: argument.nameSpan,
 				defaultValue: argument.defaultValue,
 				metadata: argument.metadata,
 				escapesByDefault: argument.escapesByDefault,

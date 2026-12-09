@@ -116,6 +116,9 @@ typedef AstArgument = {
 	final type:AstType;
 	final span:SourceSpan;
 
+	/** Where the source writes the argument's name; none for an argument the compiler makes. */
+	final ?nameSpan:SourceSpan;
+
 	/** Written `?x`. A default value makes the argument optional too: see `AstPredicates.isOptionalArgument`. */
 	final optional:Bool;
 	var ?defaultValue:AstExpression;
