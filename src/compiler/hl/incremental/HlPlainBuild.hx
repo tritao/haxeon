@@ -68,11 +68,18 @@ class HlPlainBuild {
 
 	/** The plain program a walk that kept `names` makes of `program`, which gives it what it read. */
 	static function apply(program:IrProgram, names:HlPlainNames):{program:IrProgram, reachable:Map<String, Bool>} {
-		var pruned = program.copy();
-		IrReachability.prune(pruned, names.reachable);
-		pruned.natives = [for (native in pruned.natives) if (names.natives.exists(native.name)) native];
-		pruned.staticFields = [for (field in pruned.staticFields) if (names.globals.exists(field.name)) field];
-		pruned.objects = [for (object in pruned.objects) if (names.classes.exists(object.name)) object];
+		var pruned = new IrProgram(program.entryPoint);
+		pruned.cNatives = program.cNatives;
+		pruned.interfaces = program.interfaces;
+		pruned.enums = program.enums;
+		pruned.keepFacts(program);
+		pruned.functions = [for (fn in program.functions) if (names.reachable.exists(fn.name)) fn];
+		pruned.natives = [for (native in program.natives) if (names.natives.exists(native.name)) native];
+		pruned.staticFields = [for (field in program.staticFields) if (names.globals.exists(field.name)) field];
+		pruned.objects = [for (object in program.objects) if (names.classes.exists(object.name)) {
+			var methods = [for (method in object.methods) if (names.reachable.exists(method.functionName.name)) method];
+			methods.length == object.methods.length ? object : IrObjectTools.withMethods(object, methods);
+		}];
 		return {program: pruned, reachable: names.reachable};
 	}
 

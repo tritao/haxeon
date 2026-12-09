@@ -185,7 +185,7 @@ class CompilationContext {
 	 * with it, and a Wasm build records it in its state. A plain HashLink build that keeps no session has no reader for it.
 	 */
 	public function describesRuntimeAbi():Bool
-		return livePatching || options.keepSession || isWasmTarget();
+		return livePatching || isWasmTarget();
 
 	public function targetProfile():compiler.ir.pipeline.TargetProfile
 		return isWasmTarget() ? compiler.ir.pipeline.TargetProfile.wasm : compiler.ir.pipeline.TargetProfile.hashLink;
