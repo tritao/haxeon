@@ -550,10 +550,14 @@ class SemanticAssembly {
 			var generated = generatedByModule.get(name);
 			state.canonicalGeneratedFunctions = generated == null
 				? [] : [for (functionName in generated.keys()) functionName];
-			var update = DeclarationPrints.update(facts, before, canonicalContribution(state), sameScope, state.source);
-			facts.setPrints(name, update.prints);
-			if (update.changed && before != null)
-				reachMayDrop = true;
+			// Prints are what a next build compares with: a compile that keeps no session has none.
+			if (context.options.keepSession) {
+				var update = DeclarationPrints.update(facts, before, canonicalContribution(state), sameScope,
+					state.source);
+				facts.setPrints(name, update.prints);
+				if (update.changed && before != null)
+					reachMayDrop = true;
+			}
 			state.canonicalScope = scope;
 			contributionRebuildMs += Sys.time() * 1000.0 - contributionStartedAt;
 		}
