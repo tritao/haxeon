@@ -980,7 +980,8 @@ class HlcFunctionLower {
 				if (!HlLoweringDecisions.scalarReadFollows(body, row))
 					lowerPlainCall(row, name);
 			case Plain:
-				lowerPlainCall(row, name);
+				if (!lowerDirectBytesCall(row, name))
+					lowerPlainCall(row, name);
 		}
 	}
 
@@ -1066,6 +1067,60 @@ class HlcFunctionLower {
 		else
 			line('((vbyte*)b$id->$data)[$index] = (vbyte)${v(body.operand(row, 2))}; ${out}true;');
 		line('} else ${out}$slow; }');
+	}
+
+	/**
+	 * Direct C memory reads and writes for `std.bytes.Bytes` intrinsics besides single-byte get/set (`lowerBytesAccess`):
+	 * `__bytes_length`, `__bytes_get_data`, and the little-endian 32/64-bit integer and float accessors, matching
+	 * `native/runtime/bytes.c` with `memcpy` so clang/gcc emit single load/store instructions without strict-aliasing UB.
+	 */
+	function lowerDirectBytesCall(row:Int, name:String):Bool {
+		switch name {
+			case "__bytes_length", "__bytes_get_data", "__bytes_get_i32", "__bytes_get_float", "__bytes_get_double",
+				"__bytes_try_set_i32", "__bytes_try_set_float", "__bytes_try_set_double":
+			default:
+				return false;
+		}
+		var header = module.runtimeHeader(BytesHeader),
+			headerStruct = types.structName(header),
+			data = "",
+			length = "";
+		for (field in types.fields(header))
+			if (field.name == "data")
+				data = 'f${field.index}';
+			else if (field.name == "length")
+				length = 'f${field.index}';
+		var receiver = v(body.operand(row, 0)), out = target(row), id = temporaries++;
+		switch name {
+			case "__bytes_length":
+				line('{ $headerStruct *b$id = ($headerStruct*)$receiver; ${out}(b$id ? b$id->$length : 0); }');
+				return true;
+			case "__bytes_get_data":
+				line('{ $headerStruct *b$id = ($headerStruct*)$receiver; ${out}(b$id ? (vbyte*)b$id->$data : NULL); }');
+				return true;
+			default:
+		}
+		var native = module.requireSlot(name), slow = callOf(row, native), index = v(body.operand(row, 1));
+		switch name {
+			case "__bytes_get_i32":
+				line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( b$id && $index >= 0 && $index <= b$id->$length - 4 ) { int bv$id; memcpy(&bv$id, ((vbyte*)b$id->$data) + $index, 4); ${out}bv$id; } else ${out}$slow; }');
+			case "__bytes_get_float":
+				line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( b$id && $index >= 0 && $index <= b$id->$length - 4 ) { float bv$id; memcpy(&bv$id, ((vbyte*)b$id->$data) + $index, 4); ${out}(double)bv$id; } else ${out}$slow; }');
+			case "__bytes_get_double":
+				line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( b$id && $index >= 0 && $index <= b$id->$length - 8 ) { double bv$id; memcpy(&bv$id, ((vbyte*)b$id->$data) + $index, 8); ${out}bv$id; } else ${out}$slow; }');
+			case "__bytes_try_set_i32":
+				var val = v(body.operand(row, 2));
+				line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( b$id && $index >= 0 && $index <= b$id->$length - 4 ) { int bv$id = $val; memcpy(((vbyte*)b$id->$data) + $index, &bv$id, 4); ${out}true; } else ${out}$slow; }');
+			case "__bytes_try_set_float":
+				var val = v(body.operand(row, 2));
+				line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( b$id && $index >= 0 && $index <= b$id->$length - 4 ) { float bv$id = (float)$val; memcpy(((vbyte*)b$id->$data) + $index, &bv$id, 4); ${out}true; } else ${out}$slow; }');
+			case "__bytes_try_set_double":
+				var val = v(body.operand(row, 2));
+				line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( b$id && $index >= 0 && $index <= b$id->$length - 8 ) { double bv$id = $val; memcpy(((vbyte*)b$id->$data) + $index, &bv$id, 8); ${out}true; } else ${out}$slow; }');
+			default:
+				return false;
+		}
+		return true;
 	}
 
 	/** An ordinary C function's call, direct or through the runtime's dispatch as `HlLower.lowerCNativeCall` makes it. */
