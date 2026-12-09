@@ -29,7 +29,7 @@ private typedef HlStoredSection = {
 }
 
 /** Serializes the in-memory HashLink model using canonical HLB encodings. */
-@:allow(compiler.hl.HlSectionWriter)
+@:allow(compiler.hl)
 class HlWriter {
 	public static inline final FUNCTION_IDENTITIES = 1;
 	public static inline final OPCODE_SOURCE_SPANS = 2;

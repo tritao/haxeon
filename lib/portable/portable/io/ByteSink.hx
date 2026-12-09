@@ -13,7 +13,6 @@ class ByteSink {
 	static inline final MAX_CHUNK = 262144;
 	static inline final SHARED_MINIMUM = 4096;
 	static final NONE:Bytes = Bytes.alloc(0);
-	static final scratch:Bytes = Bytes.alloc(8);
 
 	var segments:Array<Bytes> = [];
 	var lengths:Array<Int> = [];
@@ -108,17 +107,30 @@ class ByteSink {
 
 	/** Writes `value` as 4 bytes, little-endian. */
 	public function writeInt32(value:Int):Void {
-		scratch.set(0, value & 0xFF);
-		scratch.set(1, (value >> 8) & 0xFF);
-		scratch.set(2, (value >> 16) & 0xFF);
-		scratch.set(3, (value >>> 24) & 0xFF);
-		writeBytes(scratch, 0, 4);
+		if (chunk.length - used >= 4) {
+			chunk.set(used, value & 0xFF);
+			chunk.set(used + 1, (value >> 8) & 0xFF);
+			chunk.set(used + 2, (value >> 16) & 0xFF);
+			chunk.set(used + 3, (value >>> 24) & 0xFF);
+			used += 4;
+			return;
+		}
+		writeByte(value & 0xFF);
+		writeByte((value >> 8) & 0xFF);
+		writeByte((value >> 16) & 0xFF);
+		writeByte((value >>> 24) & 0xFF);
 	}
 
 	/** Writes `value` as a 64-bit IEEE float, little-endian. */
 	public function writeDouble(value:Float):Void {
-		scratch.setDouble(0, value);
-		writeBytes(scratch, 0, 8);
+		if (chunk.length - used >= 8) {
+			chunk.setDouble(used, value);
+			used += 8;
+			return;
+		}
+		var encoded = Bytes.alloc(8);
+		encoded.setDouble(0, value);
+		writeBytes(encoded, 0, 8);
 	}
 
 	/** The UTF-8 bytes of `text`. */

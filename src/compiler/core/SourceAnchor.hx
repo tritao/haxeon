@@ -98,6 +98,7 @@ class SourceAnchor {
 class SourceAnchors {
 	final files:Map<String, SourceFile>;
 	final history:Null<SourceAnchorHistory>;
+	final lock = new Mutex();
 
 	/** By anchor id, what is known of it: its offset, its line and its file's hash; -1 offsets for an anchor not looked up yet. */
 	final offsets:Array<Int> = [];
@@ -150,6 +151,12 @@ class SourceAnchors {
 	}
 
 	function find(anchor:Int):Int {
+		lock.acquire();
+		if (anchor < offsets.length && offsets[anchor] >= 0) {
+			var cached = offsets[anchor];
+			lock.release();
+			return cached;
+		}
 		var entry = SourceAnchor.at(anchor), file = files.get(entry.path), offset = 0, line = 1, hash = 0;
 		var index = file == null ? SourceFile.NO_ANCHOR : file.anchorIndex(anchor), known = history;
 		if (file != null && index != SourceFile.NO_ANCHOR) {
@@ -162,16 +169,19 @@ class SourceAnchors {
 			offset = known.offset(anchor);
 			line = known.line(anchor);
 			hash = known.hash(anchor);
-		} else if (!sourceless && (file != null || entry.key != ""))
+		} else if (!sourceless && (file != null || entry.key != "")) {
+			lock.release();
 			throw new InternalError('Source anchor "${entry.key}" is not a declaration of ${entry.path}');
+		}
 		while (offsets.length <= anchor) {
 			offsets.push(-1);
 			lines.push(0);
 			hashes.push(0);
 		}
-		offsets[anchor] = offset;
 		lines[anchor] = line;
 		hashes[anchor] = hash;
+		offsets[anchor] = offset;
+		lock.release();
 		return offset;
 	}
 }

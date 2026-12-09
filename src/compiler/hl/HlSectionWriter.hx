@@ -2,6 +2,7 @@ package compiler.hl;
 
 import portable.Lz4;
 import compiler.core.InternalError;
+import compiler.core.Parallel;
 import compiler.hl.HlCode.HlTypeDef;
 import compiler.hl.HlFunction.HlInstruction;
 import compiler.hl.HlWriter.HlSectionIndices;
@@ -15,6 +16,7 @@ import compiler.semantic.DeclarationOwners.DeclarationLineage;
 import haxe.io.Bytes;
 import portable.io.ByteSink;
 import portable.io.SegmentedBytes;
+import sys.thread.Mutex;
 
 /** An HLB 9 module (`HlSectionWriter.write`) and the function indices the loader gives it. */
 typedef HlSectionOutput = {
@@ -85,8 +87,12 @@ typedef HlWrittenSection = {
  * that build's indices, and the writer finds what they name in this build's tables. Its section-local tables never depend on
  * how the dense tables are numbered: each is in order of first use, and an entry is its content.
  */
+@:allow(compiler.hl)
 class HlSectionWriter {
 	public static inline final VERSION = 9;
+
+	/** Default worker count for parallel per-section encoding when 2 or more sections need encoding. */
+	static inline final DEFAULT_SECTION_THREADS = 4;
 
 	/** The section that holds what no module owns. Not a module path, so no module's section can take it. */
 	public static inline final SHARED_SECTION = "$shared";
@@ -198,13 +204,6 @@ class HlSectionWriter {
 
 	final code:HlCode;
 	final relocations:HlRelocations;
-
-	/** Where this build's tables hold what the function being collected names. */
-	final remap = new HlRemap();
-
-	/** By index of a function's code, the section's index of what it names: the indices the function is written with. */
-	final functionLocal = new HlSectionIndices();
-
 	final compression:Null<Int>;
 
 	/** The String object's type, which a patchable module's shared section defines (`write`), or -1. */
@@ -245,9 +244,6 @@ class HlSectionWriter {
 	/** By path, the section's position in `paths`. */
 	var sectionIds:Map<String, Int> = [];
 
-	/** By index in the dense string table, its bytes once a section wrote it (`encodedString`). */
-	final encodedStrings:Array<Null<Bytes>> = [];
-
 	/** The files of every section of a module without lines, or of a write that lays out none (`filesOf`). */
 	final noFiles:Array<Int> = [];
 
@@ -256,23 +252,6 @@ class HlSectionWriter {
 
 	var ownedTypes:Array<Array<Int>> = [];
 	var ownedGlobals:Array<Array<Int>> = [];
-
-
-	/** The section being written. */
-	var section = 0;
-
-	/** By function index of a native: its position in the section's natives. */
-	final nativeSlots:Array<Int> = [];
-
-	/**
-	 * By anchor id, the index of its file in the section being written (`placeAnchor`): `collect` sets it for every anchor the
-	 * section's functions name, so what another section left is never read. One array for all sections, as a writer's own would
-	 * be as long as the anchors of the whole program.
-	 */
-	final anchorFiles:Array<Int> = [];
-
-	final local = new HlSectionIndices();
-	var tables:HlSectionTables = new HlSectionTables();
 
 	function new(code:HlCode, compression:Null<Int>, patchable:Bool) {
 		this.code = code;
@@ -332,12 +311,16 @@ class HlSectionWriter {
 					valueOfGlobal[global - 1] = index;
 				default:
 			}
-		fill(local.ints, code.ints.length);
-		fill(local.floats, code.floats.length);
-		fill(local.strings, code.strings.length);
-		fill(local.types, code.types.length);
-		fill(local.globals, code.globals.length);
-		fill(local.functions, functionPositions.length);
+	}
+
+	static function sectionThreads():Int {
+		var configured = Sys.getEnv("HAXEON_SECTION_THREADS");
+		if (configured != null) {
+			var parsed = Std.parseInt(configured);
+			if (parsed != null && parsed >= 1)
+				return parsed;
+		}
+		return DEFAULT_SECTION_THREADS;
 	}
 
 	/** What sections are encoded with besides their content: a section of another format is never kept. */
@@ -691,13 +674,383 @@ class HlSectionWriter {
 			case EnumTag(_, _): HlType.EnumTag;
 		};
 
+	// ---- encoding
+
+	function encode(cache:HlSectionCache, modules:Map<String, Int>, declarations:DeclarationOwners,
+			checkReuse:Bool, memoize:Bool):HlSectionOutput {
+		var last = cache.layout;
+		if (last != null && !continues(last, cache))
+			last = null;
+		HlValidator.validate(code, cache.validation, checkReuse, last == null ? null : {
+			types: last.types,
+			globals: last.globals,
+			changed: relocations.changed
+		});
+		var marks = last == null ? null : continueHomes(last, cache, modules, declarations);
+		if (marks == null)
+			assignHomes(cache, modules, declarations);
+		// Most sections carry no snapshot, and share one empty list.
+		var none:Array<compiler.hl.HlCode.HlSourceSnapshot> = [],
+			snapshots = [for (_ in paths) none];
+		for (snapshot in code.sourceSnapshots) {
+			var home = snapshotHomes.get(snapshot.sourceHash);
+			if (home != null) {
+				if (snapshots[home] == none)
+					snapshots[home] = [];
+				snapshots[home].push(snapshot);
+			}
+		}
+		// Only a session's build of numbered tables is laid out for the next write to continue.
+		var laidOut = memoize && relocations.serial != 0,
+			entries:Map<String, HlSectionEntry> = [],
+			written:Array<HlSectionEntry> = [],
+			encoded = 0,
+			changed = 0,
+			relinked = marks == null,
+			sameHomes = cache.sameHomes;
+		var keptBySection:Array<Null<HlSectionEntry>> = [],
+			heldBySection:Array<Bool> = [],
+			results:Array<Null<EncodedSectionResult>> = [],
+			pending:Array<Int> = [];
+		keptBySection.resize(paths.length);
+		heldBySection.resize(paths.length);
+		results.resize(paths.length);
+		for (id in 0...paths.length) {
+			var kept = marks != null && last != null ? last.sections[id] : cache.kept(paths[id]),
+				held = marks != null && !marks[id];
+			keptBySection[id] = kept;
+			heldBySection[id] = held;
+			// A section no change marks is held as it is; one marked, or any when nothing says what changed, is checked.
+			if (kept != null && held && !checkReuse) {
+				results[id] = {
+					entry: kept,
+					encoded: false,
+					changed: false,
+					relinked: false
+				};
+			} else {
+				results[id] = null;
+				pending.push(id);
+			}
+		}
+		if (pending.length == 1) {
+			var id = pending[0], encoder = new SectionEncoder(this);
+			results[id] = encoder.encodeSection(id, keptBySection[id], heldBySection[id], sameHomes, snapshots[id],
+				checkReuse, memoize, laidOut);
+		} else if (pending.length > 1) {
+			var threads = sectionThreads();
+			if (threads <= 1) {
+				var encoder = new SectionEncoder(this);
+				for (id in pending)
+					results[id] = encoder.encodeSection(id, keptBySection[id], heldBySection[id], sameHomes,
+						snapshots[id], checkReuse, memoize, laidOut);
+			} else {
+				// Pre-warm anchors so workers perform lock-free read-only lookups on `code.sources`.
+				warmAnchors(pending);
+				// Schedule larger sections first to reduce tail latency; results are written by section id
+				// and merged in 0...paths.length order so output bytes are byte-for-byte deterministic.
+				pending.sort((a, b) -> {
+					var weightA = ownedFunctions[a].length + ownedTypes[a].length,
+						weightB = ownedFunctions[b].length + ownedTypes[b].length;
+					return weightA != weightB ? weightB - weightA : a - b;
+				});
+				var pool:Array<SectionEncoder> = [], poolLock = new Mutex();
+				function borrow():SectionEncoder {
+					poolLock.acquire();
+					var encoder = pool.pop();
+					poolLock.release();
+					return encoder != null ? encoder : new SectionEncoder(this);
+				}
+				function release(encoder:SectionEncoder):Void {
+					poolLock.acquire();
+					pool.push(encoder);
+					poolLock.release();
+				}
+				Parallel.forEach(pending.length, threads, index -> {
+					var id = pending[index], encoder = borrow();
+					try {
+						results[id] = encoder.encodeSection(id, keptBySection[id], heldBySection[id], sameHomes,
+							snapshots[id], checkReuse, memoize, laidOut);
+					} catch (error:haxe.Exception) {
+						release(encoder);
+						throw error;
+					}
+					release(encoder);
+				});
+			}
+		}
+		for (id in 0...paths.length) {
+			var result = results[id];
+			if (result == null)
+				throw new InternalError('HashLink sections: missing encoded result for ${paths[id]}');
+			if (result.encoded)
+				encoded++;
+			if (result.changed)
+				changed++;
+			if (result.relinked)
+				relinked = true;
+			if (memoize && !laidOut)
+				entries.set(paths[id], result.entry);
+			written.push(result.entry);
+		}
+		var linked = !relinked && last != null ? last.linked : link(written);
+		var entry = functionPositions[code.entryPoint];
+		if (entry < 0)
+			throw new InternalError("The entry of a module of sections is a native");
+		var head = new HlWriter();
+		head.output.writeString("HLB");
+		head.output.writeByte(VERSION);
+		head.writeUnsignedIndex(hasDebug ? FILE_DEBUG : 0);
+		head.writeUnsignedIndex(paths.length);
+		var offset = 0;
+		for (id in 0...paths.length) {
+			var section = written[id];
+			head.writeSizedString(paths[id]);
+			head.output.writeInt32(offset);
+			head.output.writeInt32(section.bytes.length);
+			head.output.writeInt32(section.digestLow);
+			head.output.writeInt32(section.digestHigh);
+			offset += section.bytes.length;
+		}
+		head.writeSizedString(paths[functionHomes[entry]]);
+		head.writeSizedString(functionKey(entry));
+		var prefix = head.bytes(), module = new ByteSink();
+		module.appendShared(prefix);
+		for (section in written)
+			module.appendShared(section.bytes);
+		var layout = laidOut ? new HlSectionLayout(relocations.serial, relocations.functionIndices, paths, sectionIds,
+			typeHomes, globalHomes, code.types.length, code.globals.length, code.natives.length,
+			ownedFunctions, ownedTypes, ownedGlobals, snapshotHomes, code.sourceSnapshots, modules, written,
+			linked) : null;
+		return {
+			bytes: module.finish(),
+			buildId: portable.ContentDigest.makeHex(prefix),
+			linkedIndices: linked,
+			relinked: relinked,
+			cache: cache.next(entries, layout),
+			written: [for (id in 0...paths.length) {
+				path: paths[id],
+				bytes: written[id].bytes,
+				digest: written[id].digest
+			}],
+			sections: paths.length,
+			encoded: encoded,
+			changed: changed
+		};
+	}
+
+	/** Populates `code.sources` for every anchor referenced by `pending` before parallel workers read it. */
+	function warmAnchors(pending:Array<Int>):Void {
+		if (!hasDebug)
+			return;
+		var sources = code.sources;
+		sources.offset(HlWriter.generatedLocation.anchor);
+		for (id in pending)
+			for (position in ownedFunctions[id])
+				for (anchor in code.functions[position].anchors())
+					sources.offset(anchor);
+	}
+
+	/**
+	 * By function index, the index the loader's link gives it (`HlSectionOutput.linkedIndices`) when the sections are `written`:
+	 * functions in section order, then the natives in order of first use.
+	 */
+	function link(written:Array<HlSectionEntry>):Array<Int> {
+		var linked = [for (_ in 0...functionPositions.length) -1], natives:Map<String, Int> = [], count = 0, next = 0;
+		for (id in 0...written.length) {
+			for (position in ownedFunctions[id])
+				linked[relocations.functionIndices[position]] = next++;
+			for (key in written[id].collected.nativeOrder)
+				if (!natives.exists(key))
+					natives.set(key, count++);
+		}
+		for (native in code.natives) {
+			var slot = natives.get(code.strings[native.library] + "\n" + code.strings[native.name]);
+			if (slot != null)
+				linked[native.functionIndex] = next + slot;
+		}
+		return linked;
+	}
+
+	/** The content hashes of the files the lines of the functions at `owned` are in (`HlSectionEntry.files`). */
+	function filesOf(owned:Array<Int>):Array<Int> {
+		if (!hasDebug)
+			return noFiles;
+		var files:Array<Int> = [], sources = code.sources;
+		for (position in owned)
+			for (anchor in code.functions[position].anchors()) {
+				var hash = sources.fileHash(anchor);
+				if (hash != 0 && files.indexOf(hash) < 0)
+					files.push(hash);
+			}
+		return files;
+	}
+
+	static function sameInts(left:Array<Int>, right:Array<Int>):Bool {
+		if (left == right)
+			return true;
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
+				return false;
+		return true;
+	}
+
+	static function sameStrings(left:Array<String>, right:Array<String>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
+				return false;
+		return true;
+	}
+}
+
+private typedef EncodedSectionResult = {
+	final entry:HlSectionEntry;
+	final encoded:Bool;
+	final changed:Bool;
+	final relinked:Bool;
+}
+
+/**
+ * Per-worker encoder holding all mutable scratch state needed to check, collect, and encode one section at a time so
+ * `HlSectionWriter.encode` can process disjoint section ids concurrently.
+ */
+private class SectionEncoder {
+	/** In `local`, an entry the section names, whose index `settleIndices` gives. */
+	static inline final NAMED = -2;
+
+	final writer:HlSectionWriter;
+	final code:HlCode;
+	final relocations:HlRelocations;
+
+	/** Where this build's tables hold what the function being collected names. */
+	final remap = new HlRemap();
+
+	/** By index of a function's code, the section's index of what it names: the indices the function is written with. */
+	final functionLocal = new HlSectionIndices();
+
+	/** The section being written. */
+	var section = 0;
+
+	/** By function index of a native: its position in the section's natives. */
+	final nativeSlots:Array<Int> = [];
+
+	/**
+	 * By anchor id, the index of its file in the section being written (`placeAnchor`): `collect` sets it for every anchor the
+	 * section's functions name, so what another section left is never read.
+	 */
+	final anchorFiles:Array<Int> = [];
+
+	final local = new HlSectionIndices();
+	final tables = new HlSectionTables();
+
+	/** By index in the dense string table, its bytes once this worker wrote it (`encodedString`). */
+	final encodedStrings:Array<Null<Bytes>> = [];
+
+	public function new(writer:HlSectionWriter) {
+		this.writer = writer;
+		code = writer.code;
+		relocations = writer.relocations;
+		HlSectionWriter.fill(local.ints, code.ints.length);
+		HlSectionWriter.fill(local.floats, code.floats.length);
+		HlSectionWriter.fill(local.strings, code.strings.length);
+		HlSectionWriter.fill(local.types, code.types.length);
+		HlSectionWriter.fill(local.globals, code.globals.length);
+		HlSectionWriter.fill(local.functions, writer.functionPositions.length);
+	}
+
+	public function encodeSection(id:Int, kept:Null<HlSectionEntry>, held:Bool, sameHomes:Bool,
+			snapshots:Array<compiler.hl.HlCode.HlSourceSnapshot>, checkReuse:Bool, memoize:Bool,
+			laidOut:Bool):EncodedSectionResult {
+		var owned = writer.ownedFunctions[id],
+			ownedTypes = writer.ownedTypes[id],
+			ownedGlobals = writer.ownedGlobals[id];
+		if (kept != null && (held || unchanged(kept, sameHomes, owned, ownedTypes, ownedGlobals, snapshots))) {
+			var known:HlSectionEntry = kept;
+			var entry = held || !laidOut ? known : known.placed(writer.filesOf(owned));
+			if (checkReuse) {
+				if (held && !unchanged(kept, sameHomes, owned, ownedTypes, ownedGlobals, snapshots, true))
+					throw new InternalError('--check-reuse: section ${writer.paths[id]} was held, but what its encoding reads changed');
+				collect(id, owned, ownedGlobals, ownedTypes);
+				settleIndices();
+				if (sectionBytes(snapshots).compare(kept.bytes) != 0)
+					throw new InternalError('--check-reuse: section ${writer.paths[id]} kept from the last build differs from one encoded afresh');
+			}
+			return {
+				entry: entry,
+				encoded: false,
+				changed: false,
+				relinked: false
+			};
+		}
+		collect(id, owned, ownedGlobals, ownedTypes);
+		settleIndices();
+		var own:HlSectionReads, named:HlSectionReads, bytes:Null<Bytes>;
+		var matchedKept = false;
+		if (memoize && kept != null) {
+			kept.own.check();
+			if (readOwn(kept.own, owned, snapshots) && kept.own.complete()) {
+				kept.named.check();
+				if (readNamed(kept.named) && kept.named.complete())
+					matchedKept = true;
+			}
+		}
+		var wasEncoded = false;
+		if (matchedKept) {
+			var known:HlSectionEntry = kept;
+			if (known.own.exactObjects)
+				own = known.own;
+			else {
+				own = new HlSectionReads();
+				readOwn(own, owned, snapshots);
+			}
+			named = known.named;
+			bytes = known.bytes;
+			if (checkReuse && sectionBytes(snapshots).compare(bytes) != 0)
+				throw new InternalError('--check-reuse: section ${writer.paths[id]} kept from the last build differs from one encoded afresh');
+		} else {
+			own = new HlSectionReads();
+			named = new HlSectionReads();
+			if (memoize) {
+				readOwn(own, owned, snapshots);
+				readNamed(named);
+			}
+			bytes = sectionBytes(snapshots);
+			wasEncoded = true;
+		}
+		var same = kept != null && (bytes == kept.bytes || bytes.compare(kept.bytes) == 0);
+		var sameNativeOrder = kept != null
+			&& HlSectionWriter.sameStrings(tables.nativeOrder, kept.collected.nativeOrder),
+			imports = kept != null && HlSectionWriter.sameInts(tables.functionImports, kept.collected.imports)
+				? kept.collected.imports : tables.functionImports.copy(),
+			nativeOrder = sameNativeOrder && kept != null ? kept.collected.nativeOrder
+				: tables.nativeOrder.copy();
+		var entry = HlSectionEntry.of(own, named, {
+			chain: relocations.chain,
+			ownedTypes: ownedTypes,
+			// A live build can redefine a type it published (`unchanged`); otherwise a run of tables never does.
+			ownedDefinitions: laidOut && !writer.patchable ? null : [for (type in ownedTypes) code.types[type]],
+			ownedGlobals: ownedGlobals,
+			imports: imports,
+			importTypes: [for (functionIndex in tables.functionImports)
+				writer.functionType(writer.functionPositions[functionIndex])],
+			nativeOrder: nativeOrder
+		}, laidOut ? writer.filesOf(owned) : writer.noFiles, bytes, same ? kept : null);
+		return {
+			entry: entry,
+			encoded: wasEncoded,
+			changed: !same,
+			relinked: !sameNativeOrder
+		};
+	}
+
 	// ---- what a section names
 
 	// What the section being written names has its index in `local` once named: an int, float or string at once, a type, global
 	// or function `NAMED` until `settleIndices` gives it one. Every other entry is -1 (`forget`).
-
-	/** In `local`, an entry the section names, whose index `settleIndices` gives. */
-	static inline final NAMED = -2;
 
 	function useInt(index:Int):Void
 		if (local.ints[index] < 0) {
@@ -721,8 +1074,8 @@ class HlSectionWriter {
 	function useType(index:Int):Void {
 		if (local.types[index] != -1)
 			return;
-		var home = typeHomes[index];
-		if (home == STRUCTURAL) {
+		var home = writer.typeHomes[index];
+		if (home == HlSectionWriter.STRUCTURAL) {
 			switch code.types[index] {
 				case Parameterized(_, parameter):
 					useType(parameter);
@@ -739,7 +1092,7 @@ class HlSectionWriter {
 			return;
 		}
 		local.types[index] = NAMED;
-		if (home == section || home == SHARED_DEFINITION) {
+		if (home == section || home == HlSectionWriter.SHARED_DEFINITION) {
 			tables.types.push(index);
 			tables.definitions.push(index);
 		} else
@@ -749,7 +1102,7 @@ class HlSectionWriter {
 	function useGlobal(index:Int):Void {
 		if (local.globals[index] != -1)
 			return;
-		var constant = constantOfGlobal[index];
+		var constant = writer.constantOfGlobal[index];
 		if (constant >= 0) {
 			useConstant(constant);
 			local.globals[index] = NAMED;
@@ -758,7 +1111,7 @@ class HlSectionWriter {
 		}
 		local.globals[index] = NAMED;
 		useType(code.globals[index]);
-		if (globalHomes[index] == section)
+		if (writer.globalHomes[index] == section)
 			tables.globals.push(index);
 		else
 			tables.globalImports.push(index);
@@ -788,70 +1141,70 @@ class HlSectionWriter {
 		};
 
 	function fieldKind(type:Int):Int
-		return kindOf(code.types[type]);
+		return HlSectionWriter.kindOf(code.types[type]);
 
 	function useFunction(functionIndex:Int):Void {
 		if (local.functions[functionIndex] != -1)
 			return;
 		local.functions[functionIndex] = NAMED;
-		var position = functionPositions[functionIndex];
+		var position = writer.functionPositions[functionIndex];
 		if (position < 0) {
-			var native = code.natives[nativePositions[functionIndex]],
+			var native = code.natives[writer.nativePositions[functionIndex]],
 				key = code.strings[native.library] + "\n" + code.strings[native.name],
 				known = tables.nativeKeys.get(key);
 			if (known == null) {
 				known = tables.natives.length;
 				tables.nativeKeys.set(key, known);
-				tables.natives.push(nativePositions[functionIndex]);
+				tables.natives.push(writer.nativePositions[functionIndex]);
 				tables.nativeOrder.push(key);
 				useType(native.type);
 			}
 			tables.nativeFunctions.push(functionIndex);
-			setAt(nativeSlots, functionIndex, known);
+			HlSectionWriter.setAt(nativeSlots, functionIndex, known);
 			return;
 		}
-		useType(functionType(position));
+		useType(writer.functionType(position));
 		tables.functionImports.push(functionIndex);
 	}
 
 	/** What `fn`'s code names, in the order the encoding meets it: its type, its registers', its instructions', its debug names. */
 	static function usesOf(fn:HlFunction):Array<Int> {
-		var uses = [USE_TYPE, fn.type];
+		var uses = [HlSectionWriter.USE_TYPE, fn.type];
 		for (register in fn.registers) {
-			uses.push(USE_TYPE);
+			uses.push(HlSectionWriter.USE_TYPE);
 			uses.push(register);
 		}
 		var body = fn.body;
 		for (index in 0...body.length)
 			switch body.opcode(index) {
 				case HlOp.LoadInt:
-					uses.push(USE_INT);
+					uses.push(HlSectionWriter.USE_INT);
 					uses.push(body.argB(index));
 				case HlOp.LoadFloat:
-					uses.push(USE_FLOAT);
+					uses.push(HlSectionWriter.USE_FLOAT);
 					uses.push(body.argB(index));
 				case HlOp.LoadString:
-					uses.push(USE_STRING);
+					uses.push(HlSectionWriter.USE_STRING);
 					uses.push(body.argB(index));
 				case HlOp.LoadType:
-					uses.push(USE_TYPE);
+					uses.push(HlSectionWriter.USE_TYPE);
 					uses.push(body.argB(index));
 				case HlOp.GlobalGet:
-					uses.push(USE_GLOBAL);
+					uses.push(HlSectionWriter.USE_GLOBAL);
 					uses.push(body.argB(index));
 				case HlOp.GlobalSet:
-					uses.push(USE_GLOBAL);
+					uses.push(HlSectionWriter.USE_GLOBAL);
 					uses.push(body.argA(index));
 				case HlOp.Call0 | HlOp.Call1 | HlOp.Call2 | HlOp.CallN | HlOp.StaticClosure | HlOp.InstanceClosure:
-					uses.push(USE_FUNCTION);
+					uses.push(HlSectionWriter.USE_FUNCTION);
 					uses.push(body.argB(index));
 				case HlOp.New:
-					uses.push(USE_TYPE);
+					uses.push(HlSectionWriter.USE_TYPE);
 					uses.push(body.argB(index));
 				default:
 			}
 		for (assignment in fn.debugAssignments) {
-			uses.push(USE_DEBUG_NAME);
+			uses.push(HlSectionWriter.USE_DEBUG_NAME);
 			uses.push(assignment.name);
 		}
 		return uses;
@@ -938,9 +1291,9 @@ class HlSectionWriter {
 		}
 		for (type in ownedTypes)
 			useType(type);
-		if (patchable && paths[id] == SHARED_SECTION) {
-			if (definedString >= 0)
-				useType(definedString);
+		if (writer.patchable && writer.paths[id] == HlSectionWriter.SHARED_SECTION) {
+			if (writer.definedString >= 0)
+				useType(writer.definedString);
 			for (native in code.natives)
 				useFunction(native.functionIndex);
 		}
@@ -961,22 +1314,24 @@ class HlSectionWriter {
 			tables.useStarts.push(count);
 			while (at < uses.length) {
 				var kind = uses[at],
-					index = moves ? remap.get(kind == USE_DEBUG_NAME ? USE_STRING : kind, uses[at + 1]) : uses[at + 1];
+					index = moves
+						? remap.get(kind == HlSectionWriter.USE_DEBUG_NAME ? HlSectionWriter.USE_STRING : kind,
+						uses[at + 1]) : uses[at + 1];
 				at += 2;
 				if (index < 0)
 					throw new InternalError('HashLink sections: ${code.functionNames[position]} names an entry its requests did not ask for');
 				found[count++] = index;
 				switch kind {
-					case USE_INT: useInt(index);
-					case USE_FLOAT: useFloat(index);
-					case USE_STRING: useString(index);
-					case USE_TYPE: useType(index);
-					case USE_GLOBAL: useGlobal(index);
-					case USE_FUNCTION: useFunction(index);
+					case HlSectionWriter.USE_INT: useInt(index);
+					case HlSectionWriter.USE_FLOAT: useFloat(index);
+					case HlSectionWriter.USE_STRING: useString(index);
+					case HlSectionWriter.USE_TYPE: useType(index);
+					case HlSectionWriter.USE_GLOBAL: useGlobal(index);
+					case HlSectionWriter.USE_FUNCTION: useFunction(index);
 					default:
 				}
 			}
-			if (hasDebug) {
+			if (writer.hasDebug) {
 				var fn = code.functions[position];
 				if (fn.debugLocations.length == 0)
 					placeAnchor(HlWriter.generatedLocation.anchor);
@@ -987,7 +1342,7 @@ class HlSectionWriter {
 				at = 0;
 				var start = tables.useStarts[tables.useStarts.length - 1];
 				while (at < uses.length) {
-					if (uses[at] == USE_DEBUG_NAME)
+					if (uses[at] == HlSectionWriter.USE_DEBUG_NAME)
 						useString(found[start + (at >> 1)]);
 					at += 2;
 				}
@@ -1000,7 +1355,7 @@ class HlSectionWriter {
 
 	/** Gives `anchor` the section's index of its file, which is added to the section's files when new. */
 	function placeAnchor(anchor:Int):Void
-		setAt(anchorFiles, anchor, tables.file(code.sources.path(anchor)));
+		HlSectionWriter.setAt(anchorFiles, anchor, tables.file(code.sources.path(anchor)));
 
 	/** Takes back the indices in `local` of what the last section collected named: every entry is -1 again. */
 	function forget():Void {
@@ -1032,11 +1387,11 @@ class HlSectionWriter {
 	/** The section's index of entry `index` of the dense table `kind` names, once `settleIndices` gave them. */
 	inline function localIndex(kind:Int, index:Int):Int
 		return switch kind {
-			case USE_INT: local.ints[index];
-			case USE_FLOAT: local.floats[index];
-			case USE_TYPE: local.types[index];
-			case USE_GLOBAL: local.globals[index];
-			case USE_FUNCTION: local.functions[index];
+			case HlSectionWriter.USE_INT: local.ints[index];
+			case HlSectionWriter.USE_FLOAT: local.floats[index];
+			case HlSectionWriter.USE_TYPE: local.types[index];
+			case HlSectionWriter.USE_GLOBAL: local.globals[index];
+			case HlSectionWriter.USE_FUNCTION: local.functions[index];
 			default: local.strings[index];
 		};
 
@@ -1046,12 +1401,12 @@ class HlSectionWriter {
 		while (at < uses.length) {
 			var kind = uses[at], from = uses[at + 1], to = localIndex(kind, t.uses[start + (at >> 1)]);
 			at += 2;
-			setAt(switch kind {
-				case USE_INT: target.ints;
-				case USE_FLOAT: target.floats;
-				case USE_TYPE: target.types;
-				case USE_GLOBAL: target.globals;
-				case USE_FUNCTION: target.functions;
+			HlSectionWriter.setAt(switch kind {
+				case HlSectionWriter.USE_INT: target.ints;
+				case HlSectionWriter.USE_FLOAT: target.floats;
+				case HlSectionWriter.USE_TYPE: target.types;
+				case HlSectionWriter.USE_GLOBAL: target.globals;
+				case HlSectionWriter.USE_FUNCTION: target.functions;
 				default: target.strings;
 			}, from, to);
 		}
@@ -1070,14 +1425,14 @@ class HlSectionWriter {
 		reads.int(owned.length);
 		for (position in owned) {
 			var fn = code.functions[position];
-			reads.object(fn, spans);
+			reads.object(fn, writer.spans);
 			reads.string(code.functionNames[position]);
 			// Lines count from their anchor's line in its file; opcode spans add its offset and its file's hash.
-			if (hasDebug)
+			if (writer.hasDebug)
 				for (anchor in fn.anchors()) {
 					reads.int(sources.line(anchor));
 					reads.string(sources.path(anchor));
-					if (spans) {
+					if (writer.spans) {
 						reads.int(sources.offset(anchor));
 						reads.int(sources.hash(anchor));
 					}
@@ -1140,10 +1495,11 @@ class HlSectionWriter {
 			return false;
 		var defined = reads.isChecking() ? null : sectionTypes();
 		for (position in 0...t.types.length) {
-			var index = t.types[position], home = typeHomes[index];
-			reads.int(home == STRUCTURAL ? ROLE_STRUCTURAL : home == SHARED_DEFINITION ? ROLE_SHARED : ROLE_OWNED);
-			if (home != STRUCTURAL)
-				reads.string(typeKey(index));
+			var index = t.types[position], home = writer.typeHomes[index];
+			reads.int(home == HlSectionWriter.STRUCTURAL ? HlSectionWriter.ROLE_STRUCTURAL
+				: home == HlSectionWriter.SHARED_DEFINITION ? HlSectionWriter.ROLE_SHARED : HlSectionWriter.ROLE_OWNED);
+			if (home != HlSectionWriter.STRUCTURAL)
+				reads.string(writer.typeKey(index));
 			if (defined != null)
 				reads.type(defined[position]);
 			else
@@ -1152,22 +1508,22 @@ class HlSectionWriter {
 				return false;
 		}
 		for (index in t.typeImports) {
-			reads.int(kindOf(types[index]));
-			reads.string(typeKey(index));
-			reads.string(paths[typeHomes[index]]);
+			reads.int(HlSectionWriter.kindOf(types[index]));
+			reads.string(writer.typeKey(index));
+			reads.string(writer.paths[writer.typeHomes[index]]);
 			if (!reads.same)
 				return false;
 		}
 		for (global in t.globals) {
 			reads.int(local.types[globals[global]]);
-			reads.string(globalKey(global));
+			reads.string(writer.globalKey(global));
 			if (!reads.same)
 				return false;
 		}
 		for (global in t.globalImports) {
 			reads.int(local.types[globals[global]]);
-			reads.string(globalKey(global));
-			reads.string(paths[globalHomes[global]]);
+			reads.string(writer.globalKey(global));
+			reads.string(writer.paths[writer.globalHomes[global]]);
 			if (!reads.same)
 				return false;
 		}
@@ -1181,10 +1537,10 @@ class HlSectionWriter {
 				return false;
 		}
 		for (functionIndex in t.functionImports) {
-			var position = functionPositions[functionIndex];
-			reads.int(local.types[functionType(position)]);
+			var position = writer.functionPositions[functionIndex];
+			reads.int(local.types[writer.functionType(position)]);
 			reads.string(code.functionNames[position]);
-			reads.string(paths[functionHomes[position]]);
+			reads.string(writer.paths[writer.functionHomes[position]]);
 			if (!reads.same)
 				return false;
 		}
@@ -1210,185 +1566,6 @@ class HlSectionWriter {
 			default: local.globals[value];
 		};
 
-	// ---- encoding
-
-	function encode(cache:HlSectionCache, modules:Map<String, Int>, declarations:DeclarationOwners,
-			checkReuse:Bool, memoize:Bool):HlSectionOutput {
-		var last = cache.layout;
-		if (last != null && !continues(last, cache))
-			last = null;
-		HlValidator.validate(code, cache.validation, checkReuse, last == null ? null : {
-			types: last.types,
-			globals: last.globals,
-			changed: relocations.changed
-		});
-		var marks = last == null ? null : continueHomes(last, cache, modules, declarations);
-		if (marks == null)
-			assignHomes(cache, modules, declarations);
-		// Most sections carry no snapshot, and share one empty list.
-		var none:Array<compiler.hl.HlCode.HlSourceSnapshot> = [],
-			snapshots = [for (_ in paths) none];
-		for (snapshot in code.sourceSnapshots) {
-			var home = snapshotHomes.get(snapshot.sourceHash);
-			if (home != null) {
-				if (snapshots[home] == none)
-					snapshots[home] = [];
-				snapshots[home].push(snapshot);
-			}
-		}
-		// Only a session's build of numbered tables is laid out for the next write to continue.
-		var laidOut = memoize && relocations.serial != 0,
-			entries:Map<String, HlSectionEntry> = [],
-			written:Array<HlSectionEntry> = [],
-			encoded = 0,
-			changed = 0,
-			relinked = marks == null;
-		for (id in 0...paths.length) {
-			var owned = ownedFunctions[id],
-				kept = marks != null && last != null ? last.sections[id] : cache.kept(paths[id]),
-				entry:HlSectionEntry;
-			// A section no change marks is held as it is; one marked, or any when nothing says what changed, is checked.
-			var held = marks != null && !marks[id];
-			if (kept != null
-				&& (held || unchanged(kept, cache, owned, ownedTypes[id], ownedGlobals[id], snapshots[id]))) {
-				var known:HlSectionEntry = kept;
-				entry = held || !laidOut ? known : known.placed(filesOf(owned));
-				if (checkReuse) {
-					if (held && !unchanged(kept, cache, owned, ownedTypes[id], ownedGlobals[id], snapshots[id], true))
-						throw new InternalError('--check-reuse: section ${paths[id]} was held, but what its encoding reads changed');
-					collect(id, owned, ownedGlobals[id], ownedTypes[id]);
-					settleIndices();
-					if (sectionBytes(snapshots[id]).compare(kept.bytes) != 0)
-						throw new InternalError('--check-reuse: section ${paths[id]} kept from the last build differs from one encoded afresh');
-				}
-			} else {
-				collect(id, owned, ownedGlobals[id], ownedTypes[id]);
-				settleIndices();
-				var own:HlSectionReads, named:HlSectionReads, bytes:Null<Bytes>;
-				var matchedKept = false;
-				if (memoize && kept != null) {
-					kept.own.check();
-					if (readOwn(kept.own, owned, snapshots[id]) && kept.own.complete()) {
-						kept.named.check();
-						if (readNamed(kept.named) && kept.named.complete())
-							matchedKept = true;
-					}
-				}
-				if (matchedKept) {
-					var known:HlSectionEntry = kept;
-					if (known.own.exactObjects)
-						own = known.own;
-					else {
-						own = new HlSectionReads();
-						readOwn(own, owned, snapshots[id]);
-					}
-					named = known.named;
-					bytes = known.bytes;
-					if (checkReuse && sectionBytes(snapshots[id]).compare(bytes) != 0)
-						throw new InternalError('--check-reuse: section ${paths[id]} kept from the last build differs from one encoded afresh');
-				} else {
-					own = new HlSectionReads();
-					named = new HlSectionReads();
-					if (memoize) {
-						readOwn(own, owned, snapshots[id]);
-						readNamed(named);
-					}
-					bytes = sectionBytes(snapshots[id]);
-					encoded++;
-				}
-				var same = kept != null && (bytes == kept.bytes || bytes.compare(kept.bytes) == 0);
-				if (!same)
-					changed++;
-				var sameNativeOrder = kept != null && sameStrings(tables.nativeOrder, kept.collected.nativeOrder),
-					imports = kept != null && sameInts(tables.functionImports, kept.collected.imports)
-						? kept.collected.imports : tables.functionImports.copy(),
-					nativeOrder = sameNativeOrder && kept != null ? kept.collected.nativeOrder
-						: tables.nativeOrder.copy();
-				entry = HlSectionEntry.of(own, named, {
-					chain: relocations.chain,
-					ownedTypes: ownedTypes[id],
-					// A live build can redefine a type it published (`unchanged`); otherwise a run of tables never does.
-					ownedDefinitions: laidOut && !patchable ? null : [for (type in ownedTypes[id]) code.types[type]],
-					ownedGlobals: ownedGlobals[id],
-					imports: imports,
-					importTypes: [for (functionIndex in tables.functionImports)
-						functionType(functionPositions[functionIndex])],
-					nativeOrder: nativeOrder
-				}, laidOut ? filesOf(owned) : noFiles, bytes, same ? kept : null);
-				if (!sameNativeOrder)
-					relinked = true;
-			}
-			if (memoize && !laidOut)
-				entries.set(paths[id], entry);
-			written.push(entry);
-		}
-		var linked = !relinked && last != null ? last.linked : link(written);
-		var entry = functionPositions[code.entryPoint];
-		if (entry < 0)
-			throw new InternalError("The entry of a module of sections is a native");
-		var head = new HlWriter();
-		head.output.writeString("HLB");
-		head.output.writeByte(VERSION);
-		head.writeUnsignedIndex(hasDebug ? FILE_DEBUG : 0);
-		head.writeUnsignedIndex(paths.length);
-		var offset = 0;
-		for (id in 0...paths.length) {
-			var section = written[id];
-			head.writeSizedString(paths[id]);
-			head.output.writeInt32(offset);
-			head.output.writeInt32(section.bytes.length);
-			head.output.writeInt32(section.digestLow);
-			head.output.writeInt32(section.digestHigh);
-			offset += section.bytes.length;
-		}
-		head.writeSizedString(paths[functionHomes[entry]]);
-		head.writeSizedString(functionKey(entry));
-		var prefix = head.bytes(), module = new ByteSink();
-		module.appendShared(prefix);
-		for (section in written)
-			module.appendShared(section.bytes);
-		var layout = laidOut ? new HlSectionLayout(relocations.serial, relocations.functionIndices, paths, sectionIds,
-			typeHomes, globalHomes, code.types.length, code.globals.length, code.natives.length,
-			ownedFunctions, ownedTypes, ownedGlobals, snapshotHomes, code.sourceSnapshots, modules, written,
-			linked) : null;
-		return {
-			bytes: module.finish(),
-			buildId: portable.ContentDigest.makeHex(prefix),
-			linkedIndices: linked,
-			relinked: relinked,
-			cache: cache.next(entries, layout),
-			written: [for (id in 0...paths.length) {
-				path: paths[id],
-				bytes: written[id].bytes,
-				digest: written[id].digest
-			}],
-			sections: paths.length,
-			encoded: encoded,
-			changed: changed
-		};
-	}
-
-	/**
-	 * By function index, the index the loader's link gives it (`HlSectionOutput.linkedIndices`) when the sections are `written`:
-	 * functions in section order, then the natives in order of first use.
-	 */
-	function link(written:Array<HlSectionEntry>):Array<Int> {
-		var linked = [for (_ in 0...functionPositions.length) -1], natives:Map<String, Int> = [], count = 0, next = 0;
-		for (id in 0...written.length) {
-			for (position in ownedFunctions[id])
-				linked[relocations.functionIndices[position]] = next++;
-			for (key in written[id].collected.nativeOrder)
-				if (!natives.exists(key))
-					natives.set(key, count++);
-		}
-		for (native in code.natives) {
-			var slot = natives.get(code.strings[native.library] + "\n" + code.strings[native.name]);
-			if (slot != null)
-				linked[native.functionIndex] = next + slot;
-		}
-		return linked;
-	}
-
 	/**
 	 * Whether the section owning the functions at `owned` is `kept` without collecting it: this build's tables extend the ones it
 	 * was collected from (`HlRelocations.chain`), so every index it named names the same entry, its functions are the same
@@ -1397,12 +1574,13 @@ class HlSectionWriter {
 	 * functions and snapshots read the same (`readOwn`). A function whose indices move is relocated afresh, so it keeps the section
 	 * only with `relocatedAlike`: when its lowering says it relocates as it did (`HlRelocations.changed`).
 	 */
-	function unchanged(kept:HlSectionEntry, cache:HlSectionCache, owned:Array<Int>, ownedTypes:Array<Int>,
+	function unchanged(kept:HlSectionEntry, sameHomes:Bool, owned:Array<Int>, ownedTypes:Array<Int>,
 			ownedGlobals:Array<Int>, snapshots:Array<compiler.hl.HlCode.HlSourceSnapshot>,
 			relocatedAlike = false):Bool {
 		var collected = kept.collected, own = kept.own;
-		if (collected.chain != relocations.chain || !cache.sameHomes || own.functions() != owned.length
-			|| !sameInts(collected.ownedTypes, ownedTypes) || !sameInts(collected.ownedGlobals, ownedGlobals))
+		if (collected.chain != relocations.chain || !sameHomes || own.functions() != owned.length
+			|| !HlSectionWriter.sameInts(collected.ownedTypes, ownedTypes)
+			|| !HlSectionWriter.sameInts(collected.ownedGlobals, ownedGlobals))
 			return false;
 		for (index in 0...owned.length) {
 			var position = owned[index];
@@ -1416,46 +1594,12 @@ class HlSectionWriter {
 				if (!HlSymbolTable.sameType(code.types[ownedTypes[index]], definitions[index]))
 					return false;
 		for (index in 0...collected.imports.length) {
-			var position = functionPositions[collected.imports[index]];
-			if (position < 0 || functionType(position) != collected.importTypes[index])
+			var position = writer.functionPositions[collected.imports[index]];
+			if (position < 0 || writer.functionType(position) != collected.importTypes[index])
 				return false;
 		}
 		own.check();
 		return readOwn(own, owned, snapshots) && own.complete();
-	}
-
-	/** The content hashes of the files the lines of the functions at `owned` are in (`HlSectionEntry.files`). */
-	function filesOf(owned:Array<Int>):Array<Int> {
-		if (!hasDebug)
-			return noFiles;
-		var files:Array<Int> = [], sources = code.sources;
-		for (position in owned)
-			for (anchor in code.functions[position].anchors()) {
-				var hash = sources.fileHash(anchor);
-				if (hash != 0 && files.indexOf(hash) < 0)
-					files.push(hash);
-			}
-		return files;
-	}
-
-	static function sameInts(left:Array<Int>, right:Array<Int>):Bool {
-		if (left == right)
-			return true;
-		if (left.length != right.length)
-			return false;
-		for (index in 0...left.length)
-			if (left[index] != right[index])
-				return false;
-		return true;
-	}
-
-	static function sameStrings(left:Array<String>, right:Array<String>):Bool {
-		if (left.length != right.length)
-			return false;
-		for (index in 0...left.length)
-			if (left[index] != right[index])
-				return false;
-		return true;
 	}
 
 	/** The section's index of each entry it names: in every index space the imports come first. */
@@ -1483,8 +1627,8 @@ class HlSectionWriter {
 	}
 
 	function sectionBytes(snapshots:Array<compiler.hl.HlCode.HlSourceSnapshot>):Bytes {
-		var t = tables, w = new HlWriter(), out = w.output, path = paths[section];
-		w.hasDebug = hasDebug;
+		var t = tables, w = new HlWriter(), out = w.output, path = writer.paths[section];
+		w.hasDebug = writer.hasDebug;
 		w.sources = code.sources;
 		w.debugFileIndices = t.fileIndices;
 		w.anchorFiles = anchorFiles;
@@ -1492,20 +1636,20 @@ class HlSectionWriter {
 		// The names are known once the heads are: the heads are written aside first, then the counts and the pool before them.
 		var heads = new HlWriter();
 		for (functionIndex in t.functionImports) {
-			var position = functionPositions[functionIndex];
-			heads.writeUnsignedIndex(t.name(paths[functionHomes[position]]));
-			heads.writeUnsignedIndex(t.name(functionKey(position)));
-			heads.writeUnsignedIndex(local.types[functionType(position)]);
+			var position = writer.functionPositions[functionIndex];
+			heads.writeUnsignedIndex(t.name(writer.paths[writer.functionHomes[position]]));
+			heads.writeUnsignedIndex(t.name(writer.functionKey(position)));
+			heads.writeUnsignedIndex(local.types[writer.functionType(position)]);
 		}
 		for (global in t.globalImports) {
-			heads.writeUnsignedIndex(t.name(paths[globalHomes[global]]));
-			heads.writeUnsignedIndex(t.name(globalKey(global)));
+			heads.writeUnsignedIndex(t.name(writer.paths[writer.globalHomes[global]]));
+			heads.writeUnsignedIndex(t.name(writer.globalKey(global)));
 			heads.writeUnsignedIndex(local.types[code.globals[global]]);
 		}
 		for (type in t.typeImports) {
-			heads.writeUnsignedIndex(t.name(paths[typeHomes[type]]));
-			heads.writeUnsignedIndex(t.name(typeKey(type)));
-			heads.output.writeByte(kindOf(code.types[type]));
+			heads.writeUnsignedIndex(t.name(writer.paths[writer.typeHomes[type]]));
+			heads.writeUnsignedIndex(t.name(writer.typeKey(type)));
+			heads.output.writeByte(HlSectionWriter.kindOf(code.types[type]));
 		}
 		for (position in t.natives) {
 			var native = code.natives[position];
@@ -1514,20 +1658,20 @@ class HlSectionWriter {
 			heads.writeUnsignedIndex(local.types[native.type]);
 		}
 		for (type in t.types) {
-			var home = typeHomes[type];
-			heads.output.writeByte(home == STRUCTURAL ? ROLE_STRUCTURAL : home == SHARED_DEFINITION
-				? ROLE_SHARED : ROLE_OWNED);
-			heads.output.writeByte(kindOf(code.types[type]));
-			if (home != STRUCTURAL)
-				heads.writeUnsignedIndex(t.name(typeKey(type)));
+			var home = writer.typeHomes[type];
+			heads.output.writeByte(home == HlSectionWriter.STRUCTURAL ? HlSectionWriter.ROLE_STRUCTURAL
+				: home == HlSectionWriter.SHARED_DEFINITION ? HlSectionWriter.ROLE_SHARED : HlSectionWriter.ROLE_OWNED);
+			heads.output.writeByte(HlSectionWriter.kindOf(code.types[type]));
+			if (home != HlSectionWriter.STRUCTURAL)
+				heads.writeUnsignedIndex(t.name(writer.typeKey(type)));
 		}
 		for (global in t.globals) {
-			heads.writeUnsignedIndex(t.name(globalKey(global)));
+			heads.writeUnsignedIndex(t.name(writer.globalKey(global)));
 			heads.writeUnsignedIndex(local.types[code.globals[global]]);
 		}
 		for (position in t.functions) {
-			heads.writeUnsignedIndex(t.name(functionKey(position)));
-			heads.writeUnsignedIndex(local.types[functionType(position)]);
+			heads.writeUnsignedIndex(t.name(writer.functionKey(position)));
+			heads.writeUnsignedIndex(local.types[writer.functionType(position)]);
 		}
 		for (count in [
 			t.names.length, t.functionImports.length, t.globalImports.length, t.typeImports.length, t.natives.length,
@@ -1562,14 +1706,14 @@ class HlSectionWriter {
 		writeDebugSections(w, snapshots);
 		var payload = out.finish().flatten();
 		var section = new HlWriter();
-		section.writeUnsignedIndex(SECTION_CODE);
-		section.writeUnsignedIndex(SECTION_CODE_VERSION);
-		var block = compression == null ? null : Lz4.compress(payload, compression);
+		section.writeUnsignedIndex(HlSectionWriter.SECTION_CODE);
+		section.writeUnsignedIndex(HlSectionWriter.SECTION_CODE_VERSION);
+		var block = writer.compression == null ? null : Lz4.compress(payload, writer.compression);
 		if (block == null) {
 			section.writeUnsignedIndex(0);
 			section.writeShared(payload);
 		} else {
-			section.writeUnsignedIndex(SECTION_LZ4);
+			section.writeUnsignedIndex(HlSectionWriter.SECTION_LZ4);
 			section.writeUnsignedIndex(payload.length);
 			section.writeShared(block);
 		}
@@ -1581,7 +1725,7 @@ class HlSectionWriter {
 	/** The section's opcode source spans, by its function index, and the snapshots it carries. */
 	function writeDebugSections(w:HlWriter, snapshots:Array<compiler.hl.HlCode.HlSourceSnapshot>):Void {
 		var sections:Array<{kind:Int, version:Int, payload:Bytes}> = [];
-		if (spans) {
+		if (writer.spans) {
 			var groups:Array<compiler.hl.HlWriter.HlOpcodeSourceSpanGroup> = [];
 			for (position in 0...tables.functions.length) {
 				var fn = code.functions[tables.functions[position]];
@@ -1627,7 +1771,7 @@ class HlSectionWriter {
 		}
 	}
 
-	/** The bytes of string `index` of the dense table, encoded once for every section that names it. */
+	/** The bytes of string `index` of the dense table, encoded once per worker for every section that names it. */
 	function encodedString(index:Int):Bytes {
 		var known = index < encodedStrings.length ? encodedStrings[index] : null;
 		if (known == null) {
