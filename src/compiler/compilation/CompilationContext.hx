@@ -116,9 +116,10 @@ class CompilationContext {
 		options = owner.options;
 		liveFieldReserve = owner.liveFieldReserve;
 		// A copy: the loader remembers the names no root holds, and each build probes again for those.
+		// Only builds that construct semantic models (IDE/language service) read retained token tables after parsing.
 		moduleAnalyzer = new ModuleAnalyzer(state.modules, state.types, natives, state.compiledOnce, defines,
 			owner.backendTarget, owner.sourceLoader.copy(), buildSemanticModels,
-			state.declarationOwners, options.keepSession, options.scriptModule, options);
+			state.declarationOwners, buildSemanticModels, options.scriptModule, options);
 	}
 
 	/** A context with this one's configuration over `state`. */
