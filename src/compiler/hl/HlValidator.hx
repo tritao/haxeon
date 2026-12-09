@@ -152,7 +152,7 @@ class HlValidator {
 		if (cache != null && kept.validated)
 			return;
 		var fn = relocations == null || remap == null ? kept : relocations.materialize(position, remap);
-		if (fn.debugLocations.length != 0 && fn.debugLocations.length != fn.opcodes.length)
+		if (fn.debugLocations.length != 0 && fn.debugLocations.length != fn.body.length)
 			throw new InternalError('Debug location count does not match opcodes in function ${fn.functionIndex}');
 		for (location in fn.debugLocations)
 			if (location.anchor < 0 || location.line < 0)
@@ -227,208 +227,137 @@ class HlValidator {
 		return index >= 0 && index < indices.length && indices[index];
 
 	static function validateInstructions(code:HlCode, fn:HlFunction, functionIndices:Array<Bool>):Void {
-		var labels = collectLabels(fn);
-		for (position in 0...fn.opcodes.length) {
-			var instruction = fn.opcodes[position];
-			switch instruction {
-				case Move(destination, source):
-					requireRegister(fn, destination);
-					requireRegister(fn, source);
-				case LoadInt(destination, constant):
-					requireRegister(fn, destination);
-					if (constant < 0 || constant >= code.ints.length)
-						throw new InternalError('Invalid integer constant $constant in function ${fn.functionIndex}');
-				case LoadFloat(destination, constant):
-					requireRegister(fn, destination);
-					if (constant < 0 || constant >= code.floats.length)
-						throw new InternalError('Invalid float constant $constant in function ${fn.functionIndex}');
-				case LoadString(destination, constant):
-					requireRegister(fn, destination);
-					requireString(code, constant, 'function', fn.functionIndex);
-				case LoadBool(destination, _):
-					requireRegister(fn, destination);
-				case LoadNull(destination):
-					requireRegister(fn, destination);
-				case LoadType(destination, type):
-					requireRegister(fn, destination);
-					requireType(code, type, 'type literal in function', fn.functionIndex);
-				case ToDyn(destination, source), GetType(destination, source), GetTID(destination, source):
-					requireRegister(fn, destination);
-					requireRegister(fn, source);
-				case ToSFloat(destination, source), ToUFloat(destination, source):
-					requireRegister(fn, destination);
-					requireRegister(fn, source);
-				case ToInt(destination, source):
-					requireRegister(fn, destination);
-					requireRegister(fn, source);
-				case StackArea(destination, size):
-					requireRegister(fn, destination);
-					if (size <= 0)
-						throw new InternalError('Invalid stack area size $size');
-				case SafeCast(destination, source), UnsafeCast(destination, source), Ref(destination, source),
-					Unref(destination, source),
-					Setref(destination, source):
-					requireRegister(fn, destination);
-					requireRegister(fn, source);
-				case RefOffset(destination, source, index):
-					requireRegister(fn, destination);
-					requireRegister(fn, source);
-					requireRegister(fn, index);
-				case Trap(destination, target, _):
-					requireRegister(fn, destination);
-					if (!labels.exists(target))
-						throw new InternalError('Unknown label $target in function ${fn.functionIndex}');
-				case EndTrap(destination, _):
-					requireRegister(fn, destination);
-				case GlobalGet(destination, global):
-					requireRegister(fn, destination);
-					requireGlobal(code, global, 'function', fn.functionIndex);
-				case GlobalSet(global, source):
-					requireGlobal(code, global, 'function', fn.functionIndex);
-					requireRegister(fn, source);
-				case Add(destination, left, right):
-					requireRegister(fn, destination);
-					requireRegister(fn, left);
-					requireRegister(fn, right);
-				case Sub(destination, left, right):
-					requireRegister(fn, destination);
-					requireRegister(fn, left);
-					requireRegister(fn, right);
-				case Mul(destination, left, right), Div(destination, left, right):
-					requireRegister(fn, destination);
-					requireRegister(fn, left);
-					requireRegister(fn, right);
-				case Mod(destination, left, right), BitAnd(destination, left, right), BitXor(destination, left, right),
-					BitOr(destination, left, right),
-					ShiftLeft(destination, left, right), ShiftRight(destination, left, right),
-					UnsignedShiftRight(destination, left, right), UnsignedDiv(destination, left, right),
-					UnsignedMod(destination, left, right):
-					requireRegister(fn, destination);
-					requireRegister(fn, left);
-					requireRegister(fn, right);
-				case Call0(destination, functionIndex):
-					requireRegister(fn, destination);
-					requireCallable(functionIndices, functionIndex, fn.functionIndex);
-				case Call1(destination, functionIndex, argument):
-					requireRegister(fn, destination);
-					requireRegister(fn, argument);
-					requireCallable(functionIndices, functionIndex, fn.functionIndex);
-				case Call2(destination, functionIndex, argument1, argument2):
-					requireRegister(fn, destination);
-					requireRegister(fn, argument1);
-					requireRegister(fn, argument2);
-					requireCallable(functionIndices, functionIndex, fn.functionIndex);
-				case CallN(destination, functionIndex, arguments):
-					requireRegister(fn, destination);
-					requireCallable(functionIndices, functionIndex, fn.functionIndex);
-					for (argument in arguments)
-						requireRegister(fn, argument);
-				case StaticClosure(destination, functionIndex):
-					requireRegister(fn, destination);
-					requireCallable(functionIndices, functionIndex, fn.functionIndex);
-				case InstanceClosure(destination, functionIndex, receiver):
-					requireRegister(fn, destination);
-					requireRegister(fn, receiver);
-					requireCallable(functionIndices, functionIndex, fn.functionIndex);
-				case CallClosure(destination, closure, arguments):
-					requireRegister(fn, destination);
-					requireRegister(fn, closure);
-					for (argument in arguments)
-						requireRegister(fn, argument);
-				case ToVirtual(destination, source):
-					requireRegister(fn, destination);
-					requireRegister(fn, source);
-				case CallMethod(destination, method, arguments):
-					requireRegister(fn, destination);
-					if (method < 0)
-						throw new InternalError('Invalid object method $method in function ${fn.functionIndex}');
-					for (argument in arguments)
-						requireRegister(fn, argument);
-				case New(destination, type, _):
-					requireRegister(fn, destination);
-					requireType(code, type, 'object allocation in function', fn.functionIndex);
-				case FieldGet(destination, object, field):
-					requireRegister(fn, destination);
-					requireRegister(fn, object);
-					if (field < 0)
-						throw new InternalError('Invalid object field $field in function ${fn.functionIndex}');
-				case FieldSet(object, field, source):
-					requireRegister(fn, object);
-					requireRegister(fn, source);
-					if (field < 0)
-						throw new InternalError('Invalid object field $field in function ${fn.functionIndex}');
-				case ArrayGet(destination, array, index):
-					requireRegister(fn, destination);
-					requireRegister(fn, array);
-					requireRegister(fn, index);
-				case ArraySet(array, index, source):
-					requireRegister(fn, array);
-					requireRegister(fn, index);
-					requireRegister(fn, source);
-				case GetI8(destination, pointer, offset), GetI16(destination, pointer, offset),
-					GetMem(destination, pointer, offset):
-					requireRegister(fn, destination);
-					requireRegister(fn, pointer);
-					requireRegister(fn, offset);
-				case SetI8(pointer, offset, source), SetI16(pointer, offset, source), SetMem(pointer, offset, source):
-					requireRegister(fn, pointer);
-					requireRegister(fn, offset);
-					requireRegister(fn, source);
-				case ArraySize(destination, array), RefData(destination, array):
-					requireRegister(fn, destination);
-					requireRegister(fn, array);
-				case MakeEnum(destination, constructor, arguments):
-					requireRegister(fn, destination);
-					if (constructor < 0)
-						throw new InternalError('Invalid enum constructor $constructor in function ${fn.functionIndex}');
-					for (argument in arguments)
-						requireRegister(fn, argument);
-				case EnumIndex(destination, value):
-					requireRegister(fn, destination);
-					requireRegister(fn, value);
-				case EnumField(destination, value, constructor, field):
-					requireRegister(fn, destination);
-					requireRegister(fn, value);
-					if (constructor < 0 || field < 0)
-						throw new InternalError('Invalid enum field ${constructor}.${field} in function ${fn.functionIndex}');
-				case JumpSignedLessOrEqual(left, right, target):
-					requireRegister(fn, left);
-					requireRegister(fn, right);
-					if (!labels.exists(target))
-						throw new InternalError('Unknown label $target in function ${fn.functionIndex}');
-				case JumpSignedLess(left, right, target), JumpUnsignedLess(left, right, target),
-					JumpEqual(left, right, target), JumpNotEqual(left, right, target), JumpNotLess(left, right, target),
-					JumpNotGreaterOrEqual(left, right, target), JumpSignedGreaterOrEqual(left, right, target),
-					JumpSignedGreater(left, right, target), JumpUnsignedGreaterOrEqual(left, right, target):
-					requireRegister(fn, left);
-					requireRegister(fn, right);
-					if (!labels.exists(target))
-						throw new InternalError('Unknown label $target in function ${fn.functionIndex}');
-				case JumpNull(value, target), JumpNotNull(value, target):
-					requireRegister(fn, value);
-					if (!labels.exists(target))
-						throw new InternalError('Unknown label $target in function ${fn.functionIndex}');
-				case JumpTrue(condition, target), JumpFalse(condition, target):
-					requireRegister(fn, condition);
-					if (!labels.exists(target))
-						throw new InternalError('Unknown label $target in function ${fn.functionIndex}');
-				case Jump(target):
-					if (!labels.exists(target))
-						throw new InternalError('Unknown label $target in function ${fn.functionIndex}');
-				case Switch(value, targets):
-					requireRegister(fn, value);
-					if (targets.length == 0)
+		var labels = collectLabels(fn), body = fn.body;
+		for (position in 0...body.length) {
+			var op = body.opcode(position),
+				f0 = body.argA(position),
+				f1 = body.argB(position),
+				f2 = body.argC(position),
+				f3 = body.argD(position);
+			switch op {
+				case HlOp.Move | HlOp.ToDyn | HlOp.GetType | HlOp.GetTID | HlOp.ToSFloat | HlOp.ToUFloat | HlOp.ToInt
+					| HlOp.SafeCast | HlOp.UnsafeCast | HlOp.Ref | HlOp.Unref | HlOp.Setref | HlOp.ToVirtual
+					| HlOp.ArraySize | HlOp.RefData | HlOp.EnumIndex:
+					requireRegister(fn, f0);
+					requireRegister(fn, f1);
+				case HlOp.LoadInt:
+					requireRegister(fn, f0);
+					if (f1 < 0 || f1 >= code.ints.length)
+						throw new InternalError('Invalid integer constant $f1 in function ${fn.functionIndex}');
+				case HlOp.LoadFloat:
+					requireRegister(fn, f0);
+					if (f1 < 0 || f1 >= code.floats.length)
+						throw new InternalError('Invalid float constant $f1 in function ${fn.functionIndex}');
+				case HlOp.LoadString:
+					requireRegister(fn, f0);
+					requireString(code, f1, 'function', fn.functionIndex);
+				case HlOp.LoadBool | HlOp.LoadNull | HlOp.EndTrap | HlOp.Return | HlOp.NullCheck | HlOp.Throw
+					| HlOp.Rethrow:
+					requireRegister(fn, f0);
+				case HlOp.LoadType:
+					requireRegister(fn, f0);
+					requireType(code, f1, 'type literal in function', fn.functionIndex);
+				case HlOp.StackArea:
+					requireRegister(fn, f0);
+					if (f1 <= 0)
+						throw new InternalError('Invalid stack area size $f1');
+				case HlOp.RefOffset | HlOp.Add | HlOp.Sub | HlOp.Mul | HlOp.Div | HlOp.Mod | HlOp.BitAnd | HlOp.BitXor
+					| HlOp.BitOr | HlOp.ShiftLeft | HlOp.ShiftRight | HlOp.UnsignedShiftRight | HlOp.UnsignedDiv
+					| HlOp.UnsignedMod | HlOp.ArrayGet | HlOp.ArraySet | HlOp.GetI8 | HlOp.GetI16 | HlOp.GetMem
+					| HlOp.SetI8 | HlOp.SetI16 | HlOp.SetMem:
+					requireRegister(fn, f0);
+					requireRegister(fn, f1);
+					requireRegister(fn, f2);
+				case HlOp.Trap:
+					requireRegister(fn, f0);
+					if (!labels.exists(f1))
+						throw new InternalError('Unknown label $f1 in function ${fn.functionIndex}');
+				case HlOp.GlobalGet:
+					requireRegister(fn, f0);
+					requireGlobal(code, f1, 'function', fn.functionIndex);
+				case HlOp.GlobalSet:
+					requireGlobal(code, f0, 'function', fn.functionIndex);
+					requireRegister(fn, f1);
+				case HlOp.Call0 | HlOp.StaticClosure:
+					requireRegister(fn, f0);
+					requireCallable(functionIndices, f1, fn.functionIndex);
+				case HlOp.Call1 | HlOp.InstanceClosure:
+					requireRegister(fn, f0);
+					requireRegister(fn, f2);
+					requireCallable(functionIndices, f1, fn.functionIndex);
+				case HlOp.Call2:
+					requireRegister(fn, f0);
+					requireRegister(fn, f2);
+					requireRegister(fn, f3);
+					requireCallable(functionIndices, f1, fn.functionIndex);
+				case HlOp.CallN:
+					requireRegister(fn, f0);
+					requireCallable(functionIndices, f1, fn.functionIndex);
+					for (offset in 0...f3)
+						requireRegister(fn, body.pool[f2 + offset]);
+				case HlOp.CallClosure:
+					requireRegister(fn, f0);
+					requireRegister(fn, f1);
+					for (offset in 0...f3)
+						requireRegister(fn, body.pool[f2 + offset]);
+				case HlOp.CallMethod:
+					requireRegister(fn, f0);
+					if (f1 < 0)
+						throw new InternalError('Invalid object method $f1 in function ${fn.functionIndex}');
+					for (offset in 0...f3)
+						requireRegister(fn, body.pool[f2 + offset]);
+				case HlOp.New:
+					requireRegister(fn, f0);
+					requireType(code, f1, 'object allocation in function', fn.functionIndex);
+				case HlOp.FieldGet:
+					requireRegister(fn, f0);
+					requireRegister(fn, f1);
+					if (f2 < 0)
+						throw new InternalError('Invalid object field $f2 in function ${fn.functionIndex}');
+				case HlOp.FieldSet:
+					requireRegister(fn, f0);
+					requireRegister(fn, f2);
+					if (f1 < 0)
+						throw new InternalError('Invalid object field $f1 in function ${fn.functionIndex}');
+				case HlOp.MakeEnum:
+					requireRegister(fn, f0);
+					if (f1 < 0)
+						throw new InternalError('Invalid enum constructor $f1 in function ${fn.functionIndex}');
+					for (offset in 0...f3)
+						requireRegister(fn, body.pool[f2 + offset]);
+				case HlOp.EnumField:
+					requireRegister(fn, f0);
+					requireRegister(fn, f1);
+					if (f2 < 0 || f3 < 0)
+						throw new InternalError('Invalid enum field $f2.$f3 in function ${fn.functionIndex}');
+				case HlOp.JumpSignedLessOrEqual | HlOp.JumpSignedLess | HlOp.JumpUnsignedLess | HlOp.JumpEqual
+					| HlOp.JumpNotEqual | HlOp.JumpNotLess | HlOp.JumpNotGreaterOrEqual | HlOp.JumpSignedGreaterOrEqual
+					| HlOp.JumpSignedGreater | HlOp.JumpUnsignedGreaterOrEqual:
+					requireRegister(fn, f0);
+					requireRegister(fn, f1);
+					if (!labels.exists(f2))
+						throw new InternalError('Unknown label $f2 in function ${fn.functionIndex}');
+				case HlOp.JumpNull | HlOp.JumpNotNull | HlOp.JumpTrue | HlOp.JumpFalse:
+					requireRegister(fn, f0);
+					if (!labels.exists(f1))
+						throw new InternalError('Unknown label $f1 in function ${fn.functionIndex}');
+				case HlOp.Jump:
+					if (!labels.exists(f0))
+						throw new InternalError('Unknown label $f0 in function ${fn.functionIndex}');
+				case HlOp.Switch:
+					requireRegister(fn, f0);
+					if (f3 == 0)
 						throw new InternalError('Empty switch in function ${fn.functionIndex}');
-					for (target in targets)
+					for (offset in 0...f3) {
+						var target = body.pool[f2 + offset];
 						if (!labels.exists(target))
 							throw new InternalError('Unknown label $target in function ${fn.functionIndex}');
 						else if (labels.get(target) <= position)
 							throw new InternalError('Switch target $target is not after the switch in function ${fn.functionIndex}');
-				case Label(_):
-				case Return(register):
-					requireRegister(fn, register);
-				case NullCheck(register), Throw(register), Rethrow(register):
-					requireRegister(fn, register);
+					}
+				case HlOp.Label:
+				default:
+					throw new InternalError('Unknown HlOp $op in function ${fn.functionIndex}');
 			}
 		}
 		validateTrapRegions(fn, labels);
@@ -442,63 +371,64 @@ class HlValidator {
 	 * same (`hl_validate_trap_regions` in vendor/hashlink/src/code.c).
 	 */
 	static function validateTrapRegions(fn:HlFunction, labels:Map<Int, Int>):Void {
-		for (position in 0...fn.opcodes.length)
-			switch fn.opcodes[position] {
-				case Trap(_, target, _):
-					function label(target:Int):Int
-						return labels.get(target)
-							?? throw new InternalError('Unknown label $target in function ${fn.functionIndex}');
-					var handler = label(target);
-					if (handler <= position)
-						throw new InternalError('Trap handler $target is not after its trap in function ${fn.functionIndex}');
-					var depthAt:Map<Int, Int> = [], work:Array<Int> = [], depths:Array<Int> = [];
-					function reach(at:Int, depth:Int):Void {
-						if (at <= position || at >= handler)
-							throw new InternalError('Instruction $at runs inside the trap at $position but is not between it and its handler $target '
-								+ 'in function ${fn.functionIndex}');
-						if (!depthAt.exists(at)) {
-							depthAt.set(at, depth);
-							work.push(at);
-							depths.push(depth);
-						}
+		var body = fn.body;
+		for (position in 0...body.length)
+			if (body.opcode(position) == HlOp.Trap) {
+				var target = body.argB(position);
+				function label(target:Int):Int
+					return labels.get(target)
+						?? throw new InternalError('Unknown label $target in function ${fn.functionIndex}');
+				var handler = label(target);
+				if (handler <= position)
+					throw new InternalError('Trap handler $target is not after its trap in function ${fn.functionIndex}');
+				var depthAt:Map<Int, Int> = [], work:Array<Int> = [], depths:Array<Int> = [];
+				function reach(at:Int, depth:Int):Void {
+					if (at <= position || at >= handler)
+						throw new InternalError('Instruction $at runs inside the trap at $position but is not between it and its handler $target '
+							+ 'in function ${fn.functionIndex}');
+					if (!depthAt.exists(at)) {
+						depthAt.set(at, depth);
+						work.push(at);
+						depths.push(depth);
 					}
-					reach(position + 1, 0);
-					while (true) {
-						var at = work.pop() ?? break, depth = depths.pop() ?? break, instruction = fn.opcodes[at];
-						switch instruction {
-							case Return(_), Throw(_), Rethrow(_):
-							case Jump(next):
+				}
+				reach(position + 1, 0);
+				while (true) {
+					var at = work.pop() ?? break, depth = depths.pop() ?? break;
+					switch body.opcode(at) {
+						case HlOp.Return | HlOp.Throw | HlOp.Rethrow:
+						case HlOp.Jump:
+							reach(label(body.argA(at)), depth);
+						case HlOp.Trap:
+							reach(label(body.argB(at)), depth);
+							reach(at + 1, depth + 1);
+						case HlOp.EndTrap:
+							if (depth > 0)
+								reach(at + 1, depth - 1);
+						case HlOp.Switch:
+							var start = body.poolStart(at), count = body.poolCount(at);
+							for (offset in 0...count)
+								reach(label(body.pool[start + offset]), depth);
+							reach(at + 1, depth);
+						default:
+							var next = HlWriter.jumpTargetAt(body, at);
+							if (next >= 0)
 								reach(label(next), depth);
-							case Trap(_, inner, _):
-								reach(label(inner), depth);
-								reach(at + 1, depth + 1);
-							case EndTrap(_, _):
-								if (depth > 0)
-									reach(at + 1, depth - 1);
-							default:
-								for (next in HlWriter.jumpTargets(instruction))
-									reach(label(next), depth);
-								reach(at + 1, depth);
-						}
+							reach(at + 1, depth);
 					}
-				default:
+				}
 			}
 	}
 
 	public static function collectLabels(fn:HlFunction):Map<Int, Int> {
-		var labels = new Map<Int, Int>();
-		var position = 0;
-		for (instruction in fn.opcodes) {
-			switch instruction {
-				case Label(id):
-					if (labels.exists(id))
-						throw new InternalError('Duplicate label $id in function ${fn.functionIndex}');
-					labels.set(id, position);
-					position++;
-				default:
-					position++;
+		var labels = new Map<Int, Int>(), body = fn.body;
+		for (position in 0...body.length)
+			if (body.opcode(position) == HlOp.Label) {
+				var id = body.argA(position);
+				if (labels.exists(id))
+					throw new InternalError('Duplicate label $id in function ${fn.functionIndex}');
+				labels.set(id, position);
 			}
-		}
 		return labels;
 	}
 

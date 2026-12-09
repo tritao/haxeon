@@ -17,8 +17,8 @@ typedef HlOpcodeSourceSpanGroup = {
 	final index:Int;
 	final locations:haxe.ds.ReadOnlyArray<HlDebugLocation>;
 
-	/** The function's instructions, which say which of them are written (`HlWriter.layout`). */
-	final opcodes:Array<HlInstruction>;
+	/** The function's instructions, which say which of them are written (`HlWriter.layoutBody`). */
+	final body:HlBody;
 }
 
 /** A debug section's header flags and payload as a module stores them. */
@@ -172,13 +172,14 @@ class HlWriter {
 				+ '}'
 		];
 		var uses:Map<Int, Int> = [];
-		for (fn in code.functions)
-			for (opcode in fn.opcodes)
-				switch opcode {
-					case LoadString(_, index):
-						uses.set(index, (uses.exists(index) ? uses.get(index) : 0) + 1);
-					default:
+		for (fn in code.functions) {
+			var body = fn.body;
+			for (i in 0...body.length)
+				if (body.opcode(i) == HlOp.LoadString) {
+					var index = body.argB(i);
+					uses.set(index, (uses.exists(index) ? uses.get(index) : 0) + 1);
 				}
+		}
 		var stringUses = [for (index => count in uses) {
 			index: index, count: count
 		}];
@@ -463,9 +464,9 @@ class HlWriter {
 
 	function writeSpanGroup(group:HlOpcodeSourceSpanGroup, fileIndices:Map<String, Int>):Void {
 		var positions = scratch().positions;
-		layoutInto(group.opcodes, positions, scratch().labelIndices, scratch().loopHeads);
+		layoutBodyInto(group.body, positions, scratch().labelIndices, scratch().loopHeads);
 		writeUnsignedIndex(group.index);
-		writeUnsignedIndex(positions[group.opcodes.length]);
+		writeUnsignedIndex(positions[group.body.length]);
 		var previousAnchor = -1, previousFileIndex = -1, offset = 0, line = 0, hash = 0;
 		for (index in 0...group.locations.length) {
 			if (positions[index + 1] == positions[index])
@@ -662,27 +663,29 @@ class HlWriter {
 	 * from the jump. Everything that names an instruction by position (jumps, debug lines, assignments, opcode spans, patch
 	 * relocations) uses these positions.
 	 */
-	public static function layout(opcodes:Array<HlInstruction>):Array<Int> {
+	public static function layout(opcodes:Array<HlInstruction>):Array<Int>
+		return layoutBody(HlBody.encode(opcodes));
+
+	public static function layoutBody(body:HlBody):Array<Int> {
 		var positions:Array<Int> = [];
-		layoutInto(opcodes, positions, [], []);
+		layoutBodyInto(body, positions, [], []);
 		return positions;
 	}
 
 	/**
-	 * `layout` into `positions`, leaving in `labelIndices` the instruction index of each label by id (-1 for an id no label has);
+	 * `layoutBody` into `positions`, leaving in `labelIndices` the instruction index of each label by id (-1 for an id no label has);
 	 * all three arrays are overwritten, so a writer reuses them for every function.
 	 */
-	static function layoutInto(opcodes:Array<HlInstruction>, positions:Array<Int>, labelIndices:Array<Int>,
+	static function layoutBodyInto(body:HlBody, positions:Array<Int>, labelIndices:Array<Int>,
 			loopHeads:Array<Bool>):Void {
-		var labelCount = 0;
-		for (instruction in opcodes)
-			switch instruction {
-				case Label(id):
-					if (id < 0)
-						throw new InternalError('Negative HashLink label $id');
-					if (id >= labelCount)
-						labelCount = id + 1;
-				default:
+		var count = body.length, labelCount = 0;
+		for (index in 0...count)
+			if (body.opcode(index) == HlOp.Label) {
+				var id = body.argA(index);
+				if (id < 0)
+					throw new InternalError('Negative HashLink label $id');
+				if (id >= labelCount)
+					labelCount = id + 1;
 			}
 		labelIndices.resize(labelCount);
 		loopHeads.resize(labelCount);
@@ -690,32 +693,44 @@ class HlWriter {
 			labelIndices[id] = -1;
 			loopHeads[id] = false;
 		}
-		for (index in 0...opcodes.length)
-			switch opcodes[index] {
-				case Label(id):
-					labelIndices[id] = index;
-				default:
-			}
-		for (index in 0...opcodes.length) {
-			var target = jumpTarget(opcodes[index]);
+		for (index in 0...count)
+			if (body.opcode(index) == HlOp.Label)
+				labelIndices[body.argA(index)] = index;
+		for (index in 0...count) {
+			var target = jumpTargetAt(body, index);
 			if (target >= 0 && target < labelCount) {
 				var label = labelIndices[target];
 				if (label >= 0 && label <= index)
 					loopHeads[target] = true;
 			}
 		}
-		positions.resize(opcodes.length + 1);
+		positions.resize(count + 1);
 		var written = 0;
-		for (index in 0...opcodes.length) {
+		for (index in 0...count) {
 			positions[index] = written;
-			switch opcodes[index] {
-				case Label(id) if (!loopHeads[id]):
-				default:
-					written++;
-			}
+			if (body.opcode(index) != HlOp.Label || loopHeads[body.argA(index)])
+				written++;
 		}
-		positions[opcodes.length] = written;
+		positions[count] = written;
 	}
+
+	/** The label a jump or trap at `index` in `body` names, or -1 for any other instruction. */
+	public static function jumpTargetAt(body:HlBody, index:Int):Int
+		return switch body.opcode(index) {
+			case HlOp.JumpSignedLessOrEqual | HlOp.JumpSignedLess | HlOp.JumpUnsignedLess | HlOp.JumpEqual
+				| HlOp.JumpNotEqual | HlOp.JumpNotLess | HlOp.JumpNotGreaterOrEqual | HlOp.JumpSignedGreaterOrEqual
+				| HlOp.JumpSignedGreater | HlOp.JumpUnsignedGreaterOrEqual:
+				body.argC(index);
+			case HlOp.JumpNull | HlOp.JumpTrue | HlOp.JumpFalse | HlOp.JumpNotNull | HlOp.Trap:
+				body.argB(index);
+			case HlOp.Jump:
+				body.argA(index);
+			default: -1;
+		};
+
+	/** Whether instruction `index` in `body` can transfer control to a label. */
+	public static function jumpsAt(body:HlBody, index:Int):Bool
+		return body.opcode(index) == HlOp.Switch ? body.poolCount(index) > 0 : jumpTargetAt(body, index) >= 0;
 
 	/** Every label `instruction` can transfer to: a jump's or trap's one, each of a switch's. */
 	public static function jumpTargets(instruction:HlInstruction):Array<Int>
@@ -752,9 +767,9 @@ class HlWriter {
 	}
 
 	function writeFunction(fn:HlFunction):Void {
-		var scratch = scratch(), positions = scratch.positions;
-		layoutInto(fn.opcodes, positions, scratch.labelIndices, scratch.loopHeads);
-		var count = fn.opcodes.length, local = this.local;
+		var scratch = scratch(), positions = scratch.positions, body = fn.body;
+		layoutBodyInto(body, positions, scratch.labelIndices, scratch.loopHeads);
+		var count = body.length, local = this.local;
 		// A section's function is named by its head, not by its body.
 		if (local == null) {
 			writeIndex(fn.type);
@@ -767,7 +782,7 @@ class HlWriter {
 		for (index in 0...count) {
 			if (positions[index + 1] == positions[index])
 				continue;
-			var opcode = lowerInstruction(fn.opcodes[index], positions[index], scratch);
+			var opcode = lowerBodyAt(body, index, positions[index], scratch);
 			HlOpcodeSchema.validate(opcode, operands);
 			writeOpcode(opcode, operands);
 		}
@@ -829,7 +844,7 @@ class HlWriter {
 
 	function writeDebugLocations(fn:HlFunction, positions:Array<Int>, located:Array<HlDebugLocation>):Void {
 		located.truncate(0);
-		for (index in 0...fn.opcodes.length)
+		for (index in 0...fn.body.length)
 			if (positions[index + 1] != positions[index])
 				located.push(fn.debugLocations.length == 0 ? generatedLocation : fn.debugLocations[index]);
 		var currentFile = -1, currentLine = 0, index = 0;
@@ -897,439 +912,278 @@ class HlWriter {
 	}
 
 	/** `destination, target, arguments.length, ...arguments` */
-	function putCall(destination:Int, target:Int, arguments:Array<Int>):Void {
-		put3(destination, target, arguments.length);
-		for (argument in arguments)
-			operands.push(argument);
+	function putCallPool(destination:Int, target:Int, body:HlBody, start:Int, count:Int):Void {
+		put3(destination, target, count);
+		for (offset in 0...count)
+			operands.push(body.pool[start + offset]);
 	}
 
-	/** Lowers the instruction at `position` into `opcode` and the operands left in `operands`; nothing is allocated per instruction. */
-	function lowerInstruction(instruction:HlInstruction, position:Int, scratch:HlFunctionScratch):HlOpcode {
-		var local = this.local;
-		return switch instruction {
-			case Move(destination, source): {
-				put2(destination, source);
+	/** Lowers the instruction at `index` in `body` into `opcode` and the operands left in `operands`; nothing is allocated per instruction. */
+	function lowerBodyAt(body:HlBody, index:Int, position:Int, scratch:HlFunctionScratch):HlOpcode {
+		var local = this.local,
+			op = body.opcode(index),
+			f0 = body.argA(index),
+			f1 = body.argB(index),
+			f2 = body.argC(index),
+			f3 = body.argD(index);
+		return switch op {
+			case HlOp.Move:
+				put2(f0, f1);
 				HlOpcode.Mov;
-			}
-			case LoadInt(destination, constant):
-				{
-					put2(destination, local == null ? constant : local.ints[constant]);
-					HlOpcode.Int;
-				}
-			case LoadFloat(destination, constant):
-				{
-					put2(destination, local == null ? constant : local.floats[constant]);
-					HlOpcode.Float;
-				}
-			case LoadString(destination, constant):
-				{
-					put2(destination, local == null ? constant : local.strings[constant]);
-					HlOpcode.String;
-				}
-			case LoadBool(destination, value):
-				{
-					put2(destination, value ? 1 : 0);
-					HlOpcode.Bool;
-				}
-			case LoadNull(destination):
-				{
-					put1(destination);
-					HlOpcode.Null;
-				}
-			case LoadType(destination, type):
-				{
-					put2(destination, local == null ? type : local.types[type]);
-					HlOpcode.Type;
-				}
-			case ToDyn(destination, source):
-				{
-					put2(destination, source);
-					HlOpcode.ToDyn;
-				}
-			case GetType(destination, source):
-				{
-					put2(destination, source);
-					HlOpcode.GetType;
-				}
-			case GetTID(destination, source):
-				{
-					put2(destination, source);
-					HlOpcode.GetTID;
-				}
-			case ToSFloat(destination, source):
-				{
-					put2(destination, source);
-					HlOpcode.ToSFloat;
-				}
-			case ToInt(destination, source):
-				{
-					put2(destination, source);
-					HlOpcode.ToInt;
-				}
-			case UnsafeCast(destination, source):
-				{
-					put2(destination, source);
-					HlOpcode.UnsafeCast;
-				}
-			case Ref(destination, source):
-				{
-					put2(destination, source);
-					HlOpcode.Ref;
-				}
-			case StackArea(destination, size):
-				{
-					put2(destination, size);
-					HlOpcode.StackArea;
-				}
-			case Unref(destination, source):
-				{
-					put2(destination, source);
-					HlOpcode.Unref;
-				}
-			case Setref(destination, source):
-				{
-					put2(destination, source);
-					HlOpcode.Setref;
-				}
-			case RefOffset(destination, source, index):
-				{
-					put3(destination, source, index);
-					HlOpcode.RefOffset;
-				}
-			case SafeCast(destination, source):
-				{
-					put2(destination, source);
-					HlOpcode.SafeCast;
-				}
-			case GlobalGet(destination, global):
-				{
-					put2(destination, local == null ? global : local.globals[global]);
-					HlOpcode.GetGlobal;
-				}
-			case GlobalSet(global, source):
-				{
-					put2(local == null ? global : local.globals[global], source);
-					HlOpcode.SetGlobal;
-				}
-			case Add(destination, left, right):
-				{
-					put3(destination, left, right);
-					HlOpcode.Add;
-				}
-			case Sub(destination, left, right):
-				{
-					put3(destination, left, right);
-					HlOpcode.Sub;
-				}
-			case Mul(destination, left, right): {
-				put3(destination, left, right);
+			case HlOp.LoadInt:
+				put2(f0, local == null ? f1 : local.ints[f1]);
+				HlOpcode.Int;
+			case HlOp.LoadFloat:
+				put2(f0, local == null ? f1 : local.floats[f1]);
+				HlOpcode.Float;
+			case HlOp.LoadString:
+				put2(f0, local == null ? f1 : local.strings[f1]);
+				HlOpcode.String;
+			case HlOp.LoadBool:
+				put2(f0, f1);
+				HlOpcode.Bool;
+			case HlOp.LoadNull:
+				put1(f0);
+				HlOpcode.Null;
+			case HlOp.LoadType:
+				put2(f0, local == null ? f1 : local.types[f1]);
+				HlOpcode.Type;
+			case HlOp.ToDyn:
+				put2(f0, f1);
+				HlOpcode.ToDyn;
+			case HlOp.GetType:
+				put2(f0, f1);
+				HlOpcode.GetType;
+			case HlOp.GetTID:
+				put2(f0, f1);
+				HlOpcode.GetTID;
+			case HlOp.ToSFloat:
+				put2(f0, f1);
+				HlOpcode.ToSFloat;
+			case HlOp.ToInt:
+				put2(f0, f1);
+				HlOpcode.ToInt;
+			case HlOp.UnsafeCast:
+				put2(f0, f1);
+				HlOpcode.UnsafeCast;
+			case HlOp.Ref:
+				put2(f0, f1);
+				HlOpcode.Ref;
+			case HlOp.StackArea:
+				put2(f0, f1);
+				HlOpcode.StackArea;
+			case HlOp.Unref:
+				put2(f0, f1);
+				HlOpcode.Unref;
+			case HlOp.Setref:
+				put2(f0, f1);
+				HlOpcode.Setref;
+			case HlOp.RefOffset:
+				put3(f0, f1, f2);
+				HlOpcode.RefOffset;
+			case HlOp.SafeCast:
+				put2(f0, f1);
+				HlOpcode.SafeCast;
+			case HlOp.GlobalGet:
+				put2(f0, local == null ? f1 : local.globals[f1]);
+				HlOpcode.GetGlobal;
+			case HlOp.GlobalSet:
+				put2(local == null ? f0 : local.globals[f0], f1);
+				HlOpcode.SetGlobal;
+			case HlOp.Add:
+				put3(f0, f1, f2);
+				HlOpcode.Add;
+			case HlOp.Sub:
+				put3(f0, f1, f2);
+				HlOpcode.Sub;
+			case HlOp.Mul:
+				put3(f0, f1, f2);
 				HlOpcode.Mul;
-			}
-			case Div(destination, left, right): {
-				put3(destination, left, right);
+			case HlOp.Div:
+				put3(f0, f1, f2);
 				HlOpcode.SDiv;
-			}
-			case Mod(destination, left, right): {
-				put3(destination, left, right);
+			case HlOp.Mod:
+				put3(f0, f1, f2);
 				HlOpcode.SMod;
-			}
-			case BitAnd(destination, left, right): {
-				put3(destination, left, right);
+			case HlOp.BitAnd:
+				put3(f0, f1, f2);
 				HlOpcode.And;
-			}
-			case BitXor(destination, left, right): {
-				put3(destination, left, right);
+			case HlOp.BitXor:
+				put3(f0, f1, f2);
 				HlOpcode.Xor;
-			}
-			case BitOr(destination, left, right): {
-				put3(destination, left, right);
+			case HlOp.BitOr:
+				put3(f0, f1, f2);
 				HlOpcode.Or;
-			}
-			case ShiftLeft(destination, left, right): {
-				put3(destination, left, right);
+			case HlOp.ShiftLeft:
+				put3(f0, f1, f2);
 				HlOpcode.Shl;
-			}
-			case ShiftRight(destination, left, right): {
-				put3(destination, left, right);
+			case HlOp.ShiftRight:
+				put3(f0, f1, f2);
 				HlOpcode.SShr;
-			}
-			case UnsignedShiftRight(destination, left, right): {
-				put3(destination, left, right);
+			case HlOp.UnsignedShiftRight:
+				put3(f0, f1, f2);
 				HlOpcode.UShr;
-			}
-			case UnsignedDiv(destination, left, right): {
-				put3(destination, left, right);
+			case HlOp.UnsignedDiv:
+				put3(f0, f1, f2);
 				HlOpcode.UDiv;
-			}
-			case UnsignedMod(destination, left, right): {
-				put3(destination, left, right);
+			case HlOp.UnsignedMod:
+				put3(f0, f1, f2);
 				HlOpcode.UMod;
-			}
-			case ToUFloat(destination, source): {
-				put2(destination, source);
+			case HlOp.ToUFloat:
+				put2(f0, f1);
 				HlOpcode.ToUFloat;
-			}
-			case Call0(destination, functionIndex):
-				{
-					put2(destination, local == null ? functionIndex : local.functions[functionIndex]);
-					HlOpcode.Call0;
-				}
-			case Call1(destination, functionIndex, argument):
-				{
-					put3(destination, local == null ? functionIndex : local.functions[functionIndex], argument);
-					HlOpcode.Call1;
-				}
-			case Call2(destination, functionIndex, argument1, argument2):
-				{
-					put4(destination, local == null ? functionIndex : local.functions[functionIndex], argument1,
-						argument2);
-					HlOpcode.Call2;
-				}
-			case CallN(destination, functionIndex, arguments):
-				{
-					putCall(destination, local == null ? functionIndex : local.functions[functionIndex], arguments);
-					HlOpcode.CallN;
-				}
-			case StaticClosure(destination, functionIndex):
-				{
-					put2(destination, local == null ? functionIndex : local.functions[functionIndex]);
-					HlOpcode.StaticClosure;
-				}
-			case InstanceClosure(destination, functionIndex, receiver):
-				{
-					put3(destination, local == null ? functionIndex : local.functions[functionIndex], receiver);
-					HlOpcode.InstanceClosure;
-				}
-			case NullCheck(register):
-				{
-					put1(register);
-					HlOpcode.NullCheck;
-				}
-			case CallClosure(destination, closure, arguments):
-				{
-					putCall(destination, closure, arguments);
-					HlOpcode.CallClosure;
-				}
-			case ToVirtual(destination, source):
-				{
-					put2(destination, source);
-					HlOpcode.ToVirtual;
-				}
-			case CallMethod(destination, method, arguments):
-				{
-					putCall(destination, method, arguments);
-					HlOpcode.CallMethod;
-				}
-			case New(destination, _, _):
-				// ONew has no encoded type operand. HashLink derives the
-				// allocation type from the destination register's type.
-				{
-					put1(destination);
-					HlOpcode.New;
-				}
-			case FieldGet(destination, object, field):
-				{
-					put3(destination, object, field);
-					HlOpcode.Field;
-				}
-			case FieldSet(object, field, source):
-				{
-					put3(object, field, source);
-					HlOpcode.SetField;
-				}
-			case ArrayGet(destination, array, index):
-				{
-					put3(destination, array, index);
-					HlOpcode.GetArray;
-				}
-			case ArraySet(array, index, source):
-				{
-					put3(array, index, source);
-					HlOpcode.SetArray;
-				}
-			case GetI8(destination, pointer, offset):
-				{
-					put3(destination, pointer, offset);
-					HlOpcode.GetI8;
-				}
-			case GetI16(destination, pointer, offset):
-				{
-					put3(destination, pointer, offset);
-					HlOpcode.GetI16;
-				}
-			case GetMem(destination, pointer, offset):
-				{
-					put3(destination, pointer, offset);
-					HlOpcode.GetMem;
-				}
-			case SetI8(pointer, offset, source):
-				{
-					put3(pointer, offset, source);
-					HlOpcode.SetI8;
-				}
-			case SetI16(pointer, offset, source):
-				{
-					put3(pointer, offset, source);
-					HlOpcode.SetI16;
-				}
-			case SetMem(pointer, offset, source):
-				{
-					put3(pointer, offset, source);
-					HlOpcode.SetMem;
-				}
-			case ArraySize(destination, array):
-				{
-					put2(destination, array);
-					HlOpcode.ArraySize;
-				}
-			case RefData(destination, array):
-				{
-					put2(destination, array);
-					HlOpcode.RefData;
-				}
-			case MakeEnum(destination, constructor, arguments):
-				{
-					putCall(destination, constructor, arguments);
-					HlOpcode.MakeEnum;
-				}
-			case EnumIndex(destination, value):
-				{
-					put2(destination, value);
-					HlOpcode.EnumIndex;
-				}
-			case EnumField(destination, value, constructor, field):
-				{
-					put4(destination, value, constructor, field);
-					HlOpcode.EnumField;
-				}
-			case JumpSignedLessOrEqual(left, right, target):
-				var targetPosition = scratch.labelPosition(target);
-				{
-					put3(left, right, targetPosition - (position + 1));
-					HlOpcode.JSLte;
-				}
-			case JumpSignedLess(left, right, target):
-				var targetPosition = scratch.labelPosition(target);
-				{
-					put3(left, right, targetPosition - (position + 1));
-					HlOpcode.JSLt;
-				}
-			case JumpUnsignedLess(left, right, target):
-				var targetPosition = scratch.labelPosition(target);
-				{
-					put3(left, right, targetPosition - (position + 1));
-					HlOpcode.JULt;
-				}
-			case JumpNull(value, target):
-				var targetPosition = scratch.labelPosition(target);
-				{
-					put2(value, targetPosition - (position + 1));
-					HlOpcode.JNull;
-				}
-			case JumpEqual(left, right, target):
-				var targetPosition = scratch.labelPosition(target);
-				{
-					put3(left, right, targetPosition - (position + 1));
-					HlOpcode.JEq;
-				}
-			case JumpTrue(condition, target):
-				var targetPosition = scratch.labelPosition(target);
-				{
-					put2(condition, targetPosition - (position + 1));
-					HlOpcode.JTrue;
-				}
-			case JumpFalse(condition, target):
-				var targetPosition = scratch.labelPosition(target);
-				{
-					put2(condition, targetPosition - (position + 1));
-					HlOpcode.JFalse;
-				}
-			case JumpNotNull(value, target):
-				var targetPosition = scratch.labelPosition(target);
-				{
-					put2(value, targetPosition - (position + 1));
-					HlOpcode.JNotNull;
-				}
-			case JumpNotEqual(left, right, target):
-				var targetPosition = scratch.labelPosition(target);
-				{
-					put3(left, right, targetPosition - (position + 1));
-					HlOpcode.JNotEq;
-				}
-			case JumpNotLess(left, right, target):
-				var targetPosition = scratch.labelPosition(target);
-				{
-					put3(left, right, targetPosition - (position + 1));
-					HlOpcode.JNotLt;
-				}
-			case JumpNotGreaterOrEqual(left, right, target):
-				var targetPosition = scratch.labelPosition(target);
-				{
-					put3(left, right, targetPosition - (position + 1));
-					HlOpcode.JNotGte;
-				}
-			case JumpSignedGreaterOrEqual(left, right, target):
-				var targetPosition = scratch.labelPosition(target);
-				{
-					put3(left, right, targetPosition - (position + 1));
-					HlOpcode.JSGte;
-				}
-			case JumpUnsignedGreaterOrEqual(left, right, target):
-				var targetPosition = scratch.labelPosition(target);
-				{
-					put3(left, right, targetPosition - (position + 1));
-					HlOpcode.JUGte;
-				}
-			case JumpSignedGreater(left, right, target):
-				var targetPosition = scratch.labelPosition(target);
-				{
-					put3(left, right, targetPosition - (position + 1));
-					HlOpcode.JSGt;
-				}
-			case Switch(value, targets):
+			case HlOp.Call0:
+				put2(f0, local == null ? f1 : local.functions[f1]);
+				HlOpcode.Call0;
+			case HlOp.Call1:
+				put3(f0, local == null ? f1 : local.functions[f1], f2);
+				HlOpcode.Call1;
+			case HlOp.Call2:
+				put4(f0, local == null ? f1 : local.functions[f1], f2, f3);
+				HlOpcode.Call2;
+			case HlOp.CallN:
+				putCallPool(f0, local == null ? f1 : local.functions[f1], body, f2, f3);
+				HlOpcode.CallN;
+			case HlOp.StaticClosure:
+				put2(f0, local == null ? f1 : local.functions[f1]);
+				HlOpcode.StaticClosure;
+			case HlOp.InstanceClosure:
+				put3(f0, local == null ? f1 : local.functions[f1], f2);
+				HlOpcode.InstanceClosure;
+			case HlOp.NullCheck:
+				put1(f0);
+				HlOpcode.NullCheck;
+			case HlOp.CallClosure:
+				putCallPool(f0, f1, body, f2, f3);
+				HlOpcode.CallClosure;
+			case HlOp.ToVirtual:
+				put2(f0, f1);
+				HlOpcode.ToVirtual;
+			case HlOp.CallMethod:
+				putCallPool(f0, f1, body, f2, f3);
+				HlOpcode.CallMethod;
+			case HlOp.New:
+				// ONew has no encoded type operand. HashLink derives the allocation type from the destination register's type.
+				put1(f0);
+				HlOpcode.New;
+			case HlOp.FieldGet:
+				put3(f0, f1, f2);
+				HlOpcode.Field;
+			case HlOp.FieldSet:
+				put3(f0, f1, f2);
+				HlOpcode.SetField;
+			case HlOp.ArrayGet:
+				put3(f0, f1, f2);
+				HlOpcode.GetArray;
+			case HlOp.ArraySet:
+				put3(f0, f1, f2);
+				HlOpcode.SetArray;
+			case HlOp.GetI8:
+				put3(f0, f1, f2);
+				HlOpcode.GetI8;
+			case HlOp.GetI16:
+				put3(f0, f1, f2);
+				HlOpcode.GetI16;
+			case HlOp.GetMem:
+				put3(f0, f1, f2);
+				HlOpcode.GetMem;
+			case HlOp.SetI8:
+				put3(f0, f1, f2);
+				HlOpcode.SetI8;
+			case HlOp.SetI16:
+				put3(f0, f1, f2);
+				HlOpcode.SetI16;
+			case HlOp.SetMem:
+				put3(f0, f1, f2);
+				HlOpcode.SetMem;
+			case HlOp.ArraySize:
+				put2(f0, f1);
+				HlOpcode.ArraySize;
+			case HlOp.RefData:
+				put2(f0, f1);
+				HlOpcode.RefData;
+			case HlOp.MakeEnum:
+				putCallPool(f0, f1, body, f2, f3);
+				HlOpcode.MakeEnum;
+			case HlOp.EnumIndex:
+				put2(f0, f1);
+				HlOpcode.EnumIndex;
+			case HlOp.EnumField:
+				put4(f0, f1, f2, f3);
+				HlOpcode.EnumField;
+			case HlOp.JumpSignedLessOrEqual:
+				put3(f0, f1, scratch.labelPosition(f2) - (position + 1));
+				HlOpcode.JSLte;
+			case HlOp.JumpSignedLess:
+				put3(f0, f1, scratch.labelPosition(f2) - (position + 1));
+				HlOpcode.JSLt;
+			case HlOp.JumpUnsignedLess:
+				put3(f0, f1, scratch.labelPosition(f2) - (position + 1));
+				HlOpcode.JULt;
+			case HlOp.JumpNull:
+				put2(f0, scratch.labelPosition(f1) - (position + 1));
+				HlOpcode.JNull;
+			case HlOp.JumpEqual:
+				put3(f0, f1, scratch.labelPosition(f2) - (position + 1));
+				HlOpcode.JEq;
+			case HlOp.JumpTrue:
+				put2(f0, scratch.labelPosition(f1) - (position + 1));
+				HlOpcode.JTrue;
+			case HlOp.JumpFalse:
+				put2(f0, scratch.labelPosition(f1) - (position + 1));
+				HlOpcode.JFalse;
+			case HlOp.JumpNotNull:
+				put2(f0, scratch.labelPosition(f1) - (position + 1));
+				HlOpcode.JNotNull;
+			case HlOp.JumpNotEqual:
+				put3(f0, f1, scratch.labelPosition(f2) - (position + 1));
+				HlOpcode.JNotEq;
+			case HlOp.JumpNotLess:
+				put3(f0, f1, scratch.labelPosition(f2) - (position + 1));
+				HlOpcode.JNotLt;
+			case HlOp.JumpNotGreaterOrEqual:
+				put3(f0, f1, scratch.labelPosition(f2) - (position + 1));
+				HlOpcode.JNotGte;
+			case HlOp.JumpSignedGreaterOrEqual:
+				put3(f0, f1, scratch.labelPosition(f2) - (position + 1));
+				HlOpcode.JSGte;
+			case HlOp.JumpUnsignedGreaterOrEqual:
+				put3(f0, f1, scratch.labelPosition(f2) - (position + 1));
+				HlOpcode.JUGte;
+			case HlOp.JumpSignedGreater:
+				put3(f0, f1, scratch.labelPosition(f2) - (position + 1));
+				HlOpcode.JSGt;
+			case HlOp.Switch:
 				operands.truncate(0);
-				operands.push(value);
-				operands.push(targets.length);
-				for (target in targets)
-					operands.push(scratch.labelPosition(target) - (position + 1));
+				operands.push(f0);
+				operands.push(f3);
+				for (offset in 0...f3)
+					operands.push(scratch.labelPosition(body.pool[f2 + offset]) - (position + 1));
 				operands.push(0);
 				HlOpcode.Switch;
-			case Jump(target):
-				var targetPosition = scratch.labelPosition(target);
-				{
-					put1(targetPosition - (position + 1));
-					HlOpcode.JAlways;
-				}
-			case Trap(destination, target, preserveExceptionStack):
-				var targetPosition = scratch.labelPosition(target);
-				{
-					put2(destination, targetPosition - (position + 1));
-					preserveExceptionStack == true ? HlOpcode.CleanupTrap : HlOpcode.Trap;
-				}
-			case EndTrap(destination, preserveExceptionStack):
-				{
-					put1(destination);
-					preserveExceptionStack == true ? HlOpcode.EndCleanupTrap : HlOpcode.EndTrap;
-				}
-			case Label(_): {
+			case HlOp.Jump:
+				put1(scratch.labelPosition(f0) - (position + 1));
+				HlOpcode.JAlways;
+			case HlOp.Trap:
+				put2(f0, scratch.labelPosition(f1) - (position + 1));
+				f2 != 0 ? HlOpcode.CleanupTrap : HlOpcode.Trap;
+			case HlOp.EndTrap:
+				put1(f0);
+				f1 != 0 ? HlOpcode.EndCleanupTrap : HlOpcode.EndTrap;
+			case HlOp.Label:
 				put0();
 				HlOpcode.Label;
-			}
-			case Return(register):
-				{
-					put1(register);
-					HlOpcode.Ret;
-				}
-			case Throw(register):
-				{
-					put1(register);
-					HlOpcode.Throw;
-				}
-			case Rethrow(register):
-				{
-					put1(register);
-					HlOpcode.Rethrow;
-				}
+			case HlOp.Return:
+				put1(f0);
+				HlOpcode.Ret;
+			case HlOp.Throw:
+				put1(f0);
+				HlOpcode.Throw;
+			case HlOp.Rethrow:
+				put1(f0);
+				HlOpcode.Rethrow;
+			default:
+				throw new InternalError('Unknown HlOp $op');
 		};
 	}
 

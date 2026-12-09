@@ -820,30 +820,33 @@ class HlSectionWriter {
 			uses.push(USE_TYPE);
 			uses.push(register);
 		}
-		for (instruction in fn.opcodes)
-			switch instruction {
-				case LoadInt(_, constant):
+		var body = fn.body;
+		for (index in 0...body.length)
+			switch body.opcode(index) {
+				case HlOp.LoadInt:
 					uses.push(USE_INT);
-					uses.push(constant);
-				case LoadFloat(_, constant):
+					uses.push(body.argB(index));
+				case HlOp.LoadFloat:
 					uses.push(USE_FLOAT);
-					uses.push(constant);
-				case LoadString(_, constant):
+					uses.push(body.argB(index));
+				case HlOp.LoadString:
 					uses.push(USE_STRING);
-					uses.push(constant);
-				case LoadType(_, type):
+					uses.push(body.argB(index));
+				case HlOp.LoadType:
 					uses.push(USE_TYPE);
-					uses.push(type);
-				case GlobalGet(_, global) | GlobalSet(global, _):
+					uses.push(body.argB(index));
+				case HlOp.GlobalGet:
 					uses.push(USE_GLOBAL);
-					uses.push(global);
-				case Call0(_, functionIndex) | Call1(_, functionIndex, _) | Call2(_, functionIndex, _, _) | CallN(_,
-					functionIndex, _) | StaticClosure(_, functionIndex) | InstanceClosure(_, functionIndex, _):
+					uses.push(body.argB(index));
+				case HlOp.GlobalSet:
+					uses.push(USE_GLOBAL);
+					uses.push(body.argA(index));
+				case HlOp.Call0 | HlOp.Call1 | HlOp.Call2 | HlOp.CallN | HlOp.StaticClosure | HlOp.InstanceClosure:
 					uses.push(USE_FUNCTION);
-					uses.push(functionIndex);
-				case New(_, type, _):
+					uses.push(body.argB(index));
+				case HlOp.New:
 					uses.push(USE_TYPE);
-					uses.push(type);
+					uses.push(body.argB(index));
 				default:
 			}
 		for (assignment in fn.debugAssignments) {
@@ -1582,7 +1585,7 @@ class HlSectionWriter {
 			for (position in 0...tables.functions.length) {
 				var fn = code.functions[tables.functions[position]];
 				if (fn.debugLocations.length > 0)
-					groups.push({index: position, locations: fn.debugLocations, opcodes: fn.opcodes});
+					groups.push({index: position, locations: fn.debugLocations, body: fn.body});
 			}
 			if (groups.length > 0)
 				sections.push({

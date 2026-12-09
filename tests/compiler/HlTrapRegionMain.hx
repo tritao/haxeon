@@ -47,28 +47,32 @@ class HlTrapRegionMain {
 						moved = index;
 					default:
 				}
-			var instruction = fn.opcodes[moved], back = 0;
-			for (opcode in fn.opcodes)
+			var opcodes = fn.opcodes,
+				instruction = opcodes[moved],
+				back = 0;
+			for (opcode in opcodes)
 				switch opcode {
 					case Label(id) if (id >= back):
 						back = id + 1;
 					default:
 				}
 			var out = back + 1;
-			fn.opcodes[moved] = HlInstruction.Jump(out);
-			fn.opcodes.insert(moved + 1, HlInstruction.Label(back));
-			fn.opcodes.push(HlInstruction.Label(out));
-			fn.opcodes.push(instruction);
-			fn.opcodes.push(HlInstruction.Jump(back));
+			opcodes[moved] = HlInstruction.Jump(out);
+			opcodes.insert(moved + 1, HlInstruction.Label(back));
+			opcodes.push(HlInstruction.Label(out));
+			opcodes.push(instruction);
+			opcodes.push(HlInstruction.Jump(back));
 			// One debug location per instruction: the moved one keeps its own.
-			if (fn.debugLocations.length > 0) {
-				var locations = fn.debugLocations.copy(), location = locations[moved];
-				locations.insert(moved + 1, location);
+			var locations = fn.debugLocations;
+			if (locations.length > 0) {
+				var edited = locations.copy(), location = edited[moved];
+				edited.insert(moved + 1, location);
 				for (_ in 0...3)
-					locations.push(location);
-				code.functions[fnIndex] = new compiler.hl.HlFunction(fn.type, fn.functionIndex, fn.registers,
-					fn.opcodes, locations, fn.debugAssignments);
+					edited.push(location);
+				locations = edited;
 			}
+			code.functions[fnIndex] = new compiler.hl.HlFunction(fn.type, fn.functionIndex, fn.registers, opcodes,
+				locations, fn.debugAssignments);
 			tampered = true;
 			break;
 		}

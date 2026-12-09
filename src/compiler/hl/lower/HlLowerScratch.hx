@@ -1,8 +1,8 @@
 package compiler.hl.lower;
 
+import compiler.hl.HlBody.HlBodyBuilder;
 import compiler.hl.HlFunction.HlDebugAssignment;
 import compiler.hl.HlFunction.HlDebugLocation;
-import compiler.hl.HlFunction.HlInstruction;
 import compiler.ir.analysis.IrExactTypeFacts;
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.cfg.PhiEdges;
@@ -79,7 +79,7 @@ class HlLowerScratch {
 	public final registerTypes:Array<Int> = [];
 
 	/** The function's instructions and their debug locations. */
-	public final instructions:Array<HlInstruction> = [];
+	public final hlBody = new HlBodyBuilder();
 
 	public final debugLocations:Array<HlDebugLocation> = [];
 	public final registerAllocation = new HlRegisterAllocation();

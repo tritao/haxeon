@@ -1,6 +1,8 @@
 package compiler.hl.lower;
 
-import compiler.hl.HlFunction.HlInstruction;
+import compiler.hl.HlBody;
+import compiler.hl.HlBody.HlBodyBuilder;
+import compiler.hl.HlOp;
 
 /**
  * Register allocation for a lowered HashLink function. The lowering gives every value a register of its own; here values of the same
@@ -53,40 +55,34 @@ class HlRegisterAllocation {
 		byFirst = (a, b) -> first[a] != first[b] ? first[a] - first[b] : a - b;
 	}
 
-	/** Renames the registers of `instructions` in place and returns the types of the registers that remain. */
-	public function run(instructions:Array<HlInstruction>, registerTypes:Array<Int>, argumentCount:Int):Array<Int> {
+	/** Renames the registers of `body` in place and returns the types of the registers that remain. */
+	public function run(body:HlBodyBuilder, registerTypes:Array<Int>, argumentCount:Int):Array<Int> {
 		var count = registerTypes.length;
 		if (count <= argumentCount + 1)
 			return registerTypes;
 		fillFalse(pinned, count);
 		for (index in 0...argumentCount)
 			pinned[index] = true;
-		for (instruction in instructions)
-			switch instruction {
-				case Ref(_, source):
-					pinned[source] = true;
-				default:
-			}
-		var length = instructions.length;
+		var length = body.length;
+		for (index in 0...length)
+			if (body.opcodes[index] == HlOp.Ref)
+				pinned[body.b[index]] = true;
 		// Blocks: a block starts at the first instruction, at a label and after any jump or exit.
 		labels.truncate(0);
 		for (index in 0...length)
-			switch instructions[index] {
-				case Label(id):
-					while (labels.length <= id)
-						labels.push(-1);
-					labels[id] = index;
-				default:
+			if (body.opcodes[index] == HlOp.Label) {
+				var id = body.a[index];
+				while (labels.length <= id)
+					labels.push(-1);
+				labels[id] = index;
 			}
 		fillFalse(starts, length + 1);
 		starts[0] = true;
 		for (index in 0...length) {
-			switch instructions[index] {
-				case Label(_):
-					starts[index] = true;
-				default:
-			}
-			if (HlWriter.jumps(instructions[index]) || exits(instructions[index]))
+			var op:HlOp = body.opcodes[index];
+			if (op == HlOp.Label)
+				starts[index] = true;
+			if (HlBody.jumpsOp(op) || exits(op))
 				starts[index + 1] = true;
 		}
 		blockStarts.truncate(0);
@@ -102,35 +98,30 @@ class HlRegisterAllocation {
 		successorStart.truncate(0);
 		successors.truncate(0);
 		for (block in 0...blocks) {
-			var end = blockEnd(block) - 1, instruction = instructions[end];
+			var end = blockEnd(block) - 1, op:HlOp = body.opcodes[end];
 			successorStart.push(successors.length);
-			switch instruction {
-				case Switch(_, targets):
-					for (target in targets)
-						addSuccessor(block, blockOf[labels[target]]);
-				default:
-					var target = HlWriter.jumpTarget(instruction);
-					if (target >= 0)
-						addSuccessor(block, blockOf[labels[target]]);
+			if (op == HlOp.Switch) {
+				var start = body.c[end], targetCount = body.d[end];
+				for (i in 0...targetCount)
+					addSuccessor(block, blockOf[labels[body.pool[start + i]]]);
+			} else {
+				var target = HlBody.jumpTargetOf(op, body.a[end], body.b[end], body.c[end]);
+				if (target >= 0)
+					addSuccessor(block, blockOf[labels[target]]);
 			}
-			var falls = switch instruction {
-				case Jump(_): false;
-				default: !exits(instruction);
-			};
+			var falls = op != HlOp.Jump && !exits(op);
 			if (falls && block + 1 < blocks)
 				successors.push(block + 1);
 		}
 		successorStart.push(successors.length);
 		// Most functions have no trap; only those need the handlers each block is protected by.
 		var handlers:Null<Array<Array<Int>>> = null;
-		for (instruction in instructions)
-			switch instruction {
-				case Trap(_, _, _):
-					handlers = activeHandlers(instructions, blocks, blockEnd);
-					if (handlers == null)
-						return registerTypes;
-					break;
-				default:
+		for (index in 0...length)
+			if (body.opcodes[index] == HlOp.Trap) {
+				handlers = activeHandlers(body, blocks, blockEnd);
+				if (handlers == null)
+					return registerTypes;
+				break;
 			}
 		// Uses before definitions per block, then the live sets to a fixed point. Each set is a row of `words` words in one
 		// array per kind, block after block.
@@ -151,7 +142,7 @@ class HlRegisterAllocation {
 		for (block in 0...blocks) {
 			row = block * words;
 			for (index in blockStarts[block]...blockEnd(block))
-				HlRegisters.each(instructions[index], note);
+				HlRegisters.each(body, index, note);
 		}
 		var changed = true;
 		while (changed) {
@@ -214,7 +205,7 @@ class HlRegisterAllocation {
 			}
 			for (index in start...end + 1) {
 				position = index;
-				HlRegisters.each(instructions[index], coverAt);
+				HlRegisters.each(body, index, coverAt);
 			}
 		}
 		// Linear scan per type: a slot is free again after the last instruction of the register that held it.
@@ -269,10 +260,8 @@ class HlRegisterAllocation {
 		if (types.length == count)
 			return registerTypes;
 		// A register no instruction names keeps no slot; nothing refers to it.
-		function rename(register:Int):Int
-			return mapping[register];
 		for (index in 0...length)
-			instructions[index] = HlRegisters.map(instructions[index], rename);
+			HlRegisters.renameInPlace(body, index, mapping);
 		return types.copy();
 	}
 
@@ -302,7 +291,7 @@ class HlRegisterAllocation {
 	 * `EndTrap` that closes it, along every path, and its handler is entered with the traps that were active before it. Null when
 	 * two paths reach a block with different traps active, which the lowering does not produce; the function is then left as it is.
 	 */
-	function activeHandlers(instructions:Array<HlInstruction>, blocks:Int, blockEnd:Int->Int):Null<Array<Array<Int>>> {
+	function activeHandlers(body:HlBodyBuilder, blocks:Int, blockEnd:Int->Int):Null<Array<Array<Int>>> {
 		var handlers:Array<Array<Int>> = [for (_ in 0...blocks)[]],
 			entry:Array<Null<Array<Int>>> = [for (_ in 0...blocks) null],
 			work = [0],
@@ -334,16 +323,15 @@ class HlRegisterAllocation {
 				for (handler in stack)
 					if (active.indexOf(handler) < 0)
 						active.push(handler);
-				switch instructions[index] {
-					case Trap(_, target, _):
-						handlerEdge = blockOf[labels[target]];
-						reach(handlerEdge, stack);
-						stack.push(handlerEdge);
-					case EndTrap(_, _):
-						if (stack.length == 0)
-							return null;
-						stack.pop();
-					default:
+				var op:HlOp = body.opcodes[index];
+				if (op == HlOp.Trap) {
+					handlerEdge = blockOf[labels[body.b[index]]];
+					reach(handlerEdge, stack);
+					stack.push(handlerEdge);
+				} else if (op == HlOp.EndTrap) {
+					if (stack.length == 0)
+						return null;
+					stack.pop();
 				}
 			}
 			for (edge in successorStart[block]...successorStart[block + 1])
@@ -353,9 +341,6 @@ class HlRegisterAllocation {
 		return consistent ? handlers : null;
 	}
 
-	static function exits(instruction:HlInstruction):Bool
-		return switch instruction {
-			case Return(_), Throw(_), Rethrow(_): true;
-			default: false;
-		};
+	static function exits(op:HlOp):Bool
+		return op == HlOp.Return || op == HlOp.Throw || op == HlOp.Rethrow;
 }

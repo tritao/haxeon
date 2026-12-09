@@ -82,20 +82,35 @@ class HlFunction {
 	public final type:Int;
 	public final functionIndex:Int;
 	public final registers:Array<Int>;
-	public final opcodes:Array<HlInstruction>;
+
+	/** Flat, pointer-free columnar instruction stream (`HlBody`). */
+	public final body:HlBody;
+
+	/** Decoded symbolic instructions (for tests and diagnostics; compiler passes read `body` directly). */
+	public var opcodes(get, never):Array<HlInstruction>;
+
 	public final debugLocations:haxe.ds.ReadOnlyArray<HlDebugLocation>;
 	public final debugAssignments:haxe.ds.ReadOnlyArray<HlDebugAssignment>;
 
-	public function new(type:Int, functionIndex:Int, registers:Array<Int>, opcodes:Array<HlInstruction>,
+	public function new(type:Int, functionIndex:Int, registers:Array<Int>, opcodes:Null<Array<HlInstruction>>,
 			?debugLocations:haxe.ds.ReadOnlyArray<HlDebugLocation>,
-			?debugAssignments:haxe.ds.ReadOnlyArray<HlDebugAssignment>) {
+			?debugAssignments:haxe.ds.ReadOnlyArray<HlDebugAssignment>, ?body:HlBody) {
 		this.type = type;
 		this.functionIndex = functionIndex;
 		this.registers = registers;
-		this.opcodes = opcodes;
+		this.body = body != null ? body : opcodes == null ? HlBody.EMPTY : HlBody.encode(opcodes);
 		this.debugLocations = if (debugLocations == null || debugLocations.length == 0)[] else debugLocations;
 		this.debugAssignments = if (debugAssignments == null || debugAssignments.length == 0)[] else debugAssignments;
 	}
+
+	/** Constructs a function directly from a flat `HlBody` without allocating `HlInstruction` objects. */
+	public static inline function ofBody(type:Int, functionIndex:Int, registers:Array<Int>, body:HlBody,
+			?debugLocations:haxe.ds.ReadOnlyArray<HlDebugLocation>,
+			?debugAssignments:haxe.ds.ReadOnlyArray<HlDebugAssignment>):HlFunction
+		return new HlFunction(type, functionIndex, registers, null, debugLocations, debugAssignments, body);
+
+	function get_opcodes():Array<HlInstruction>
+		return body.decode();
 
 	/**
 	 * Whether a validation that keeps its marks (`HlValidator.validate` with marks) checked this function: a function never changes,

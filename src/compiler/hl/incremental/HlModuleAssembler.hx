@@ -663,11 +663,11 @@ class HlModuleAssembler {
 	}
 
 	static function referencesAny(fn:HlFunction, slots:Map<Int, Bool>):Bool {
-		for (opcode in fn.opcodes)
-			switch opcode {
-				case Call0(_, target) | Call1(_, target, _) | Call2(_, target, _, _) | CallN(_, target,
-					_) | StaticClosure(_, target) | InstanceClosure(_, target, _):
-					if (slots.exists(target))
+		var body = fn.body;
+		for (index in 0...body.length)
+			switch body.opcode(index) {
+				case HlOp.Call0 | HlOp.Call1 | HlOp.Call2 | HlOp.CallN | HlOp.StaticClosure | HlOp.InstanceClosure:
+					if (slots.exists(body.argB(index)))
 						return true;
 				default:
 			}

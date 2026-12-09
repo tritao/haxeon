@@ -18,8 +18,10 @@ import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrValueId;
 import compiler.hl.HlCode;
 import compiler.hl.HlCode.HlTypeDef;
+import compiler.hl.HlBody;
+import compiler.hl.HlBody.HlBodyBuilder;
 import compiler.hl.HlFunction;
-import compiler.hl.HlFunction.HlInstruction;
+import compiler.hl.HlOp;
 import compiler.hl.HlFunction.HlDebugLocation;
 import compiler.hl.HlCode.HlDebugSection;
 import compiler.hl.HlFunction.HlDebugAssignment;
@@ -822,7 +824,7 @@ class HlLower {
 				var spanGroups:Array<compiler.hl.HlWriter.HlOpcodeSourceSpanGroup> = [for (fn in functions) {
 					index: fn.functionIndex,
 					locations: fn.debugLocations,
-					opcodes: fn.opcodes
+					body: fn.body
 				}];
 				HlWriter.encodeOpcodeSourceSpanGroups(spanGroups, sources);
 			}, HlLz4.FAST));
@@ -1019,7 +1021,7 @@ class HlLower {
 	 * before.
 	 */
 	function lowerValueArrayRead(row:Int, output:IrValueId, slot:InlineValueSlot, block:Int,
-			instructions:Array<HlInstruction>, registers:Array<Int>, registerTypes:Array<Int>):Void {
+			instructions:HlBodyBuilder, registers:Array<Int>, registerTypes:Array<Int>):Void {
 		var body = requireBody();
 		var arrayValue = body.operand(row, 0),
 			indexValue = body.operand(row, 1),
@@ -1032,12 +1034,12 @@ class HlLower {
 			size = temporaryRegister(IrType.I32, registerTypes),
 			data = temporaryRegister(IrType.Bytes, registerTypes),
 			position = temporaryRegister(IrType.I32, registerTypes);
-		instructions.push(HlInstruction.JumpNull(view.array, slow));
+		instructions.emit(HlOp.JumpNull, view.array, slow);
 		// A loop that runs the index up to the array's length, and resizes nothing, proved it in range.
 		if (!arrayBounds.provenByLoop(arrayValue, indexValue, block)) {
-			instructions.push(HlInstruction.GetMem(size, view.array,
-				constantRegister(HlLoweringDecisions.ARRAY_SIZE_OFFSET, instructions, registerTypes)));
-			instructions.push(HlInstruction.JumpUnsignedGreaterOrEqual(index, size, slow));
+			instructions.emit(HlOp.GetMem, size, view.array,
+				constantRegister(HlLoweringDecisions.ARRAY_SIZE_OFFSET, instructions, registerTypes));
+			instructions.emit(HlOp.JumpUnsignedGreaterOrEqual, index, size, slow);
 		}
 		// An element of an array with validity bits is read only once it was written; else the native raises its error.
 		if (HlLoweringDecisions.hasValidity(body.valueType(arrayValue))) {
@@ -1045,45 +1047,45 @@ class HlLower {
 				byte = temporaryRegister(IrType.I32, registerTypes),
 				byteIndex = temporaryRegister(IrType.I32, registerTypes),
 				bit = temporaryRegister(IrType.I32, registerTypes);
-			instructions.push(HlInstruction.GetMem(bits, view.array,
-				constantRegister(HlLoweringDecisions.VALUE_ARRAY_VALIDITY_OFFSET, instructions, registerTypes)));
-			instructions.push(HlInstruction.UnsignedShiftRight(byteIndex, index,
-				constantRegister(3, instructions, registerTypes)));
-			instructions.push(HlInstruction.Add(byteIndex, byteIndex,
-				constantRegister(HlLoweringDecisions.LANE_HEADER_BYTES, instructions, registerTypes)));
-			instructions.push(HlInstruction.GetI8(byte, bits, byteIndex));
-			instructions.push(HlInstruction.BitAnd(bit, index, constantRegister(7, instructions, registerTypes)));
-			instructions.push(HlInstruction.UnsignedShiftRight(byte, byte, bit));
-			instructions.push(HlInstruction.BitAnd(byte, byte, constantRegister(1, instructions, registerTypes)));
-			instructions.push(HlInstruction.JumpEqual(byte, constantRegister(0, instructions, registerTypes), slow));
+			instructions.emit(HlOp.GetMem, bits, view.array,
+				constantRegister(HlLoweringDecisions.VALUE_ARRAY_VALIDITY_OFFSET, instructions, registerTypes));
+			instructions.emit(HlOp.UnsignedShiftRight, byteIndex, index,
+				constantRegister(3, instructions, registerTypes));
+			instructions.emit(HlOp.Add, byteIndex, byteIndex,
+				constantRegister(HlLoweringDecisions.LANE_HEADER_BYTES, instructions, registerTypes));
+			instructions.emit(HlOp.GetI8, byte, bits, byteIndex);
+			instructions.emit(HlOp.BitAnd, bit, index, constantRegister(7, instructions, registerTypes));
+			instructions.emit(HlOp.UnsignedShiftRight, byte, byte, bit);
+			instructions.emit(HlOp.BitAnd, byte, byte, constantRegister(1, instructions, registerTypes));
+			instructions.emit(HlOp.JumpEqual, byte, constantRegister(0, instructions, registerTypes), slow);
 		}
-		instructions.push(HlInstruction.GetMem(data, view.array,
-			constantRegister(HlLoweringDecisions.ARRAY_DATA_OFFSET, instructions, registerTypes)));
-		instructions.push(HlInstruction.Mul(position, index, view.strideBytes));
+		instructions.emit(HlOp.GetMem, data, view.array,
+			constantRegister(HlLoweringDecisions.ARRAY_DATA_OFFSET, instructions, registerTypes));
+		instructions.emit(HlOp.Mul, position, index, view.strideBytes);
 		// The lane starts with a type word; the payload follows it.
-		instructions.push(HlInstruction.Add(position, position,
-			constantRegister(HlLoweringDecisions.LANE_HEADER_BYTES + (slot.offset >> 3), instructions, registerTypes)));
+		instructions.emit(HlOp.Add, position, position,
+			constantRegister(HlLoweringDecisions.LANE_HEADER_BYTES + (slot.offset >> 3), instructions, registerTypes));
 		switch slot.width {
-			case 8: instructions.push(HlInstruction.GetI8(destination, data, position));
-			case 16: instructions.push(HlInstruction.GetI16(destination, data, position));
-			default: instructions.push(HlInstruction.GetMem(destination, data, position));
+			case 8: instructions.emit(HlOp.GetI8, destination, data, position);
+			case 16: instructions.emit(HlOp.GetI16, destination, data, position);
+			default: instructions.emit(HlOp.GetMem, destination, data, position);
 		}
 		if (slot.signed && slot.width < 32) {
 			var shift = constantRegister(32 - slot.width, instructions, registerTypes);
-			instructions.push(HlInstruction.ShiftLeft(destination, destination, shift));
-			instructions.push(HlInstruction.ShiftRight(destination, destination, shift));
+			instructions.emit(HlOp.ShiftLeft, destination, destination, shift);
+			instructions.emit(HlOp.ShiftRight, destination, destination, shift);
 		}
-		instructions.push(HlInstruction.Jump(done));
-		instructions.push(HlInstruction.Label(slow));
-		instructions.push(HlInstruction.CallN(destination, requireFunction(HlLoweringDecisions.VALUE_ARRAY_READ_I32),
-			operandRegisters(row, 0, registers)));
-		instructions.push(HlInstruction.Label(done));
+		instructions.emit(HlOp.Jump, done);
+		instructions.emit(HlOp.Label, slow);
+		instructions.emitPool(HlOp.CallN, destination, requireFunction(HlLoweringDecisions.VALUE_ARRAY_READ_I32),
+			operandRegisters(row, 0, registers));
+		instructions.emit(HlOp.Label, done);
 	}
 
 	/** A register holding `value`, loaded where it is asked for. */
-	function constantRegister(value:Int, instructions:Array<HlInstruction>, registerTypes:Array<Int>):Int {
+	function constantRegister(value:Int, instructions:HlBodyBuilder, registerTypes:Array<Int>):Int {
 		var register = temporaryRegister(IrType.I32, registerTypes);
-		instructions.push(HlInstruction.LoadInt(register, internInt(value)));
+		instructions.emit(HlOp.LoadInt, register, internInt(value));
 		return register;
 	}
 
@@ -1093,7 +1095,7 @@ class HlLower {
 	 * resolved once per array value within a block (`valueArrayViews`): the value array itself, or a forwarding header's
 	 * data (`__value_array_retype`).
 	 */
-	function valueArrayView(array:IrValueId, instructions:Array<HlInstruction>, registers:Array<Int>,
+	function valueArrayView(array:IrValueId, instructions:HlBodyBuilder, registers:Array<Int>,
 			registerTypes:Array<Int>):ValueArrayView {
 		var known = definedViews.get(array) ?? valueArrayViews.get(array);
 		if (known != null)
@@ -1107,12 +1109,12 @@ class HlLower {
 	 * Resolves `array`'s view where the array value is defined (an argument or phi at its block's start, any other value
 	 * right after its instruction), so it dominates every read of the value (`definedViews`).
 	 */
-	function defineValueArrayView(array:IrValueId, instructions:Array<HlInstruction>, registers:Array<Int>,
+	function defineValueArrayView(array:IrValueId, instructions:HlBodyBuilder, registers:Array<Int>,
 			registerTypes:Array<Int>):Void
 		if (hasViewedArrays && viewedArrays.exists(array) && !definedViews.exists(array))
 			definedViews.set(array, resolveValueArrayView(array, instructions, registers, registerTypes));
 
-	function resolveValueArrayView(array:IrValueId, instructions:Array<HlInstruction>, registers:Array<Int>,
+	function resolveValueArrayView(array:IrValueId, instructions:HlBodyBuilder, registers:Array<Int>,
 			registerTypes:Array<Int>):ValueArrayView {
 		var header = requireRegister(array, registers),
 			view:ValueArrayView = {
@@ -1126,53 +1128,53 @@ class HlLower {
 			absent = freshLabel(),
 			resolved = freshLabel(),
 			strided = freshLabel();
-		instructions.push(HlInstruction.GetType(actual, header));
-		instructions.push(HlInstruction.UnsafeCast(actualPointer, actual));
+		instructions.emit(HlOp.GetType, actual, header);
+		instructions.emit(HlOp.UnsafeCast, actualPointer, actual);
 		// As pointers: the VM compares type registers structurally, and every array header type is an array type.
 		runtimeTypePointer(expectedPointer, HlLoweringDecisions.VALUE_ARRAY_HEADER_TYPE, instructions, registerTypes);
-		instructions.push(HlInstruction.JumpNotEqual(actualPointer, expectedPointer, forwarded));
-		instructions.push(HlInstruction.UnsafeCast(view.array, header));
-		instructions.push(HlInstruction.Jump(resolved));
-		instructions.push(HlInstruction.Label(forwarded));
+		instructions.emit(HlOp.JumpNotEqual, actualPointer, expectedPointer, forwarded);
+		instructions.emit(HlOp.UnsafeCast, view.array, header);
+		instructions.emit(HlOp.Jump, resolved);
+		instructions.emit(HlOp.Label, forwarded);
 		runtimeTypePointer(expectedPointer, HlLoweringDecisions.VALUE_ARRAY_FORWARD_TYPE, instructions, registerTypes);
-		instructions.push(HlInstruction.JumpNotEqual(actualPointer, expectedPointer, absent));
+		instructions.emit(HlOp.JumpNotEqual, actualPointer, expectedPointer, absent);
 		var raw = temporaryRegister(IrType.Bytes, registerTypes);
-		instructions.push(HlInstruction.UnsafeCast(raw, header));
-		instructions.push(HlInstruction.GetMem(view.array, raw,
-			constantRegister(HlLoweringDecisions.ARRAY_DATA_OFFSET, instructions, registerTypes)));
-		instructions.push(HlInstruction.Jump(resolved));
-		instructions.push(HlInstruction.Label(absent));
-		instructions.push(HlInstruction.LoadNull(view.array));
-		instructions.push(HlInstruction.Label(resolved));
-		instructions.push(HlInstruction.JumpNull(view.array, strided));
+		instructions.emit(HlOp.UnsafeCast, raw, header);
+		instructions.emit(HlOp.GetMem, view.array, raw,
+			constantRegister(HlLoweringDecisions.ARRAY_DATA_OFFSET, instructions, registerTypes));
+		instructions.emit(HlOp.Jump, resolved);
+		instructions.emit(HlOp.Label, absent);
+		instructions.emit(HlOp.LoadNull, view.array);
+		instructions.emit(HlOp.Label, resolved);
+		instructions.emit(HlOp.JumpNull, view.array, strided);
 		var strideBits = temporaryRegister(IrType.I32, registerTypes);
-		instructions.push(HlInstruction.GetMem(strideBits, view.array,
-			constantRegister(HlLoweringDecisions.VALUE_ARRAY_STRIDE_OFFSET, instructions, registerTypes)));
-		instructions.push(HlInstruction.UnsignedShiftRight(view.strideBytes, strideBits,
-			constantRegister(3, instructions, registerTypes)));
-		instructions.push(HlInstruction.Label(strided));
+		instructions.emit(HlOp.GetMem, strideBits, view.array,
+			constantRegister(HlLoweringDecisions.VALUE_ARRAY_STRIDE_OFFSET, instructions, registerTypes));
+		instructions.emit(HlOp.UnsignedShiftRight, view.strideBytes, strideBits,
+			constantRegister(3, instructions, registerTypes));
+		instructions.emit(HlOp.Label, strided);
 		return view;
 	}
 
 	/** `destination` becomes the runtime type a native names, as a pointer, kept in a global made on first use. */
-	function runtimeTypePointer(destination:Int, native:String, instructions:Array<HlInstruction>,
+	function runtimeTypePointer(destination:Int, native:String, instructions:HlBodyBuilder,
 			registerTypes:Array<Int>):Void {
 		var type = temporaryRegister(IrType.TypeRef, registerTypes),
 			global = internGlobalSlot(native, IrType.TypeRef),
 			ready = freshLabel();
-		instructions.push(HlInstruction.GlobalGet(type, global));
-		instructions.push(HlInstruction.JumpNotNull(type, ready));
-		instructions.push(HlInstruction.Call0(type, requireFunction(native)));
-		instructions.push(HlInstruction.GlobalSet(global, type));
-		instructions.push(HlInstruction.Label(ready));
-		instructions.push(HlInstruction.UnsafeCast(destination, type));
+		instructions.emit(HlOp.GlobalGet, type, global);
+		instructions.emit(HlOp.JumpNotNull, type, ready);
+		instructions.emit(HlOp.Call0, type, requireFunction(native));
+		instructions.emit(HlOp.GlobalSet, global, type);
+		instructions.emit(HlOp.Label, ready);
+		instructions.emit(HlOp.UnsafeCast, destination, type);
 	}
 
 	/**
 	 * Loads into `destination` the runtime type `type` names as a value. Storage of arrays records their element type (ADR
 	 * 0034), so the type of an array of arrays is the runtime's descriptor for it, asked for once and kept in a global.
 	 */
-	function typeValue(destination:Int, type:IrType, instructions:Array<HlInstruction>, registerTypes:Array<Int>):Void {
+	function typeValue(destination:Int, type:IrType, instructions:HlBodyBuilder, registerTypes:Array<Int>):Void {
 		var sizedNative = HlLoweringDecisions.sizedElementTypeNative(type);
 		if (sizedNative != null) {
 			runtimeTypePointer(destination, sizedNative, instructions, registerTypes);
@@ -1180,24 +1182,24 @@ class HlLower {
 		}
 		var nested = HlLoweringDecisions.nestedArrayElement(type);
 		if (nested == null) {
-			instructions.push(HlInstruction.LoadType(destination, switch type {
+			instructions.emit(HlOp.LoadType, destination, switch type {
 				case Virtual(name): interfaceType(name);
 				default: internType(type);
-			}));
+			});
 			return;
 		}
 		var cached = temporaryRegister(IrType.TypeRef, registerTypes),
 			global = internGlobalSlot(HlLoweringDecisions.ARRAY_TYPE_OF + ":" + IrTypeIdentity.text(nested),
 				IrType.TypeRef),
 			ready = freshLabel();
-		instructions.push(HlInstruction.GlobalGet(cached, global));
-		instructions.push(HlInstruction.JumpNotNull(cached, ready));
+		instructions.emit(HlOp.GlobalGet, cached, global);
+		instructions.emit(HlOp.JumpNotNull, cached, ready);
 		var element = temporaryRegister(IrType.TypeRef, registerTypes);
 		typeValue(element, nested, instructions, registerTypes);
-		instructions.push(HlInstruction.Call1(cached, requireFunction(HlLoweringDecisions.ARRAY_TYPE_OF), element));
-		instructions.push(HlInstruction.GlobalSet(global, cached));
-		instructions.push(HlInstruction.Label(ready));
-		instructions.push(HlInstruction.UnsafeCast(destination, cached));
+		instructions.emit(HlOp.Call1, cached, requireFunction(HlLoweringDecisions.ARRAY_TYPE_OF), element);
+		instructions.emit(HlOp.GlobalSet, global, cached);
+		instructions.emit(HlOp.Label, ready);
+		instructions.emit(HlOp.UnsafeCast, destination, cached);
 	}
 
 	/** The row a lowering error was raised in, with its opcode and output type, as text to put after the function's name. */
@@ -1461,8 +1463,8 @@ class HlLower {
 				}
 			}
 		}
-		var instructions = scratch.instructions, debugLocations = scratch.debugLocations;
-		instructions.truncate(0);
+		var instructions = scratch.hlBody, debugLocations = scratch.debugLocations;
+		instructions.reset();
 		debugLocations.truncate(0);
 		// A jump to the block written next is left out: control falls through to it.
 		var emitted = layOut(), layoutPositions = scratch.layoutPositions;
@@ -1474,7 +1476,7 @@ class HlLower {
 				last = body.lastRow(block);
 			if (last == terminator)
 				last = terminator >= 0 ? body.previousRow(terminator) : -1;
-			instructions.push(HlInstruction.Label(id));
+			instructions.emit(HlOp.Label, id);
 			debugLocations.push(debugLocation(blockPosition(body, block)));
 			// Arguments and phis are defined when the block starts: their value array views are resolved here.
 			if (hasViewedArrays) {
@@ -1493,7 +1495,9 @@ class HlLower {
 			// A comparison that ends its block and feeds only that block's branch becomes the branch itself, with
 			// no Bool in between: the loop test then costs one compare-and-jump instead of a compare, two moves and a test.
 			var fusedCondition = -1,
-				fusedComparison:Null<HlInstruction> = null,
+				fusedOp = -1,
+				fusedA = 0,
+				fusedB = 0,
 				fusedFloat = false;
 			if (terminator >= 0 && last >= 0 && body.opcode(terminator) == IrOpcode.Branch) {
 				var condition = body.operand(terminator, 0);
@@ -1517,14 +1521,16 @@ class HlLower {
 				arrayBounds.step(row);
 				var output = body.output(row), receiver = HlLoweringDecisions.receiverOf(body, row);
 				if (receiver.exists() && scalarOptionals.get(receiver) == null && !nonNull.has(row))
-					instructions.push(HlInstruction.NullCheck(requireRegister(receiver, registers)));
+					instructions.emit(HlOp.NullCheck, requireRegister(receiver, registers));
 				loweringRow = row;
 				lowerRow(row, opcode, output, id, fusedCondition, registers, registerTypes, instructions, uses,
 					nonNull, exactTypes, firstBinding, arrayRecasts, catchValues);
-				if (fusedCondition >= 0 && (output:Int) == fusedCondition && fusedPending != null) {
-					fusedComparison = fusedPending;
+				if (fusedCondition >= 0 && (output:Int) == fusedCondition && fusedPendingOp >= 0) {
+					fusedOp = fusedPendingOp;
+					fusedA = fusedPendingA;
+					fusedB = fusedPendingB;
 					fusedFloat = fusedPendingFloat;
-					fusedPending = null;
+					fusedPendingOp = -1;
 				}
 				if (output.exists())
 					defineValueArrayView(output, instructions, registers, registerTypes);
@@ -1540,17 +1546,17 @@ class HlLower {
 				case IrOpcode.Unreachable:
 					// The fatal runtime native aborts the process and is not an exception, so no Haxe code can catch it. The block still needs an
 					// ending the bytecode accepts: a throw of null that is never reached.
-					instructions.push(HlInstruction.Call0(temporaryRegister(IrType.Void, registerTypes),
-						requireFunction("__unreachable")));
+					instructions.emit(HlOp.Call0, temporaryRegister(IrType.Void, registerTypes),
+						requireFunction("__unreachable"));
 					var neverThrown = temporaryRegister(IrType.Dyn, registerTypes);
-					instructions.push(HlInstruction.LoadNull(neverThrown));
-					instructions.push(HlInstruction.Throw(neverThrown));
+					instructions.emit(HlOp.LoadNull, neverThrown);
+					instructions.emit(HlOp.Throw, neverThrown);
 				case IrOpcode.Return:
-					instructions.push(HlInstruction.Return(requireRegister(body.operand(terminator, 0), registers)));
+					instructions.emit(HlOp.Return, requireRegister(body.operand(terminator, 0), registers));
 				case IrOpcode.Throw:
-					instructions.push(HlInstruction.Throw(requireRegister(body.operand(terminator, 0), registers)));
+					instructions.emit(HlOp.Throw, requireRegister(body.operand(terminator, 0), registers));
 				case IrOpcode.Rethrow:
-					instructions.push(HlInstruction.Rethrow(requireRegister(body.operand(terminator, 0), registers)));
+					instructions.emit(HlOp.Rethrow, requireRegister(body.operand(terminator, 0), registers));
 				case IrOpcode.Jump:
 					var target = body.aux(terminator);
 					if (hasPhiMoves(id, target)) {
@@ -1560,24 +1566,26 @@ class HlLower {
 								scratch.writtenPositions[write]);
 					}
 					if (target != fallsThroughTo)
-						instructions.push(HlInstruction.Jump(target));
+						instructions.emit(HlOp.Jump, target);
 				case IrOpcode.Branch:
 					var condition = body.operand(terminator, 0),
 						yes = body.auxInt(terminator, 0),
 						no = body.auxInt(terminator, 1);
 					if (hasPhiMoves(id, yes) || hasPhiMoves(id, no))
 						throw new InternalError("Phi elimination requires split critical edges");
-					if (yes == fallsThroughTo && no != fallsThroughTo)
+					if (yes == fallsThroughTo && no != fallsThroughTo) {
 						// The taken side is written next: jump to the other side on the complement, and fall through.
-						instructions.push(fusedComparison != null ? complementJump(fusedComparison, no,
-							fusedFloat) : HlInstruction.JumpFalse(requireRegister(condition, registers), no));
-					else {
-						if (fusedComparison != null)
-							instructions.push(withJumpTarget(fusedComparison, yes));
+						if (fusedOp >= 0)
+							emitComplementJump(instructions, cast fusedOp, fusedA, fusedB, no, fusedFloat);
 						else
-							instructions.push(HlInstruction.JumpTrue(requireRegister(condition, registers), yes));
+							instructions.emit(HlOp.JumpFalse, requireRegister(condition, registers), no);
+					} else {
+						if (fusedOp >= 0)
+							emitFusedJump(instructions, cast fusedOp, fusedA, fusedB, yes);
+						else
+							instructions.emit(HlOp.JumpTrue, requireRegister(condition, registers), yes);
 						if (no != fallsThroughTo)
-							instructions.push(HlInstruction.Jump(no));
+							instructions.emit(HlOp.Jump, no);
 					}
 				case IrOpcode.Switch:
 					var count = body.successorCount(terminator), otherwise = body.auxInt(terminator, 0);
@@ -1606,13 +1614,13 @@ class HlLower {
 							entries.push(stub);
 						}
 					}
-					instructions.push(HlInstruction.Switch(requireRegister(body.operand(terminator, 0), registers),
-						entries));
+					instructions.emitPool(HlOp.Switch, requireRegister(body.operand(terminator, 0), registers), 0,
+						entries);
 					if (otherwise != fallsThroughTo || stubLabels.length > 0)
-						instructions.push(HlInstruction.Jump(otherwise));
+						instructions.emit(HlOp.Jump, otherwise);
 					for (stub in 0...stubLabels.length) {
-						instructions.push(HlInstruction.Label(stubLabels[stub]));
-						instructions.push(HlInstruction.Jump(stubTargets[stub]));
+						instructions.emit(HlOp.Label, stubLabels[stub]);
+						instructions.emit(HlOp.Jump, stubTargets[stub]);
 					}
 				default:
 					throw new InternalError('IR body row $terminator is not a terminator');
@@ -1650,34 +1658,34 @@ class HlLower {
 				fallback = freshLabel(),
 				initialize = freshLabel(),
 				ready = freshLabel();
-			var fast:Array<HlInstruction> = [
-				HlInstruction.GlobalGet(handle, global),
-				HlInstruction.JumpNull(handle, initialize),
-				HlInstruction.Jump(ready),
-				HlInstruction.Label(initialize),
-				HlInstruction.LoadType(keyRegister, internType(IrType.Abstract(key))),
-				HlInstruction.Call1(handle, requireFunction(HlTypedMethodTables.SLOT_NATIVE), keyRegister),
-				HlInstruction.GlobalSet(global, handle),
-				HlInstruction.Label(ready),
-				HlInstruction.ToDyn(receiver, 0),
-				HlInstruction.Call2(entry, requireFunction(HlTypedMethodTables.ENTRY_NATIVE), receiver, handle),
-				HlInstruction.JumpNull(entry, fallback),
-				HlInstruction.UnsafeCast(callable, entry),
-				HlInstruction.CallClosure(resultRegister, callable,
-					[receiver].concat([for (i in 1...argumentCount) i])),
-				HlInstruction.Return(resultRegister),
-				HlInstruction.Label(fallback)
-			];
+			var fast = new HlBodyBuilder();
+			fast.emit(HlOp.GlobalGet, handle, global);
+			fast.emit(HlOp.JumpNull, handle, initialize);
+			fast.emit(HlOp.Jump, ready);
+			fast.emit(HlOp.Label, initialize);
+			fast.emit(HlOp.LoadType, keyRegister, internType(IrType.Abstract(key)));
+			fast.emit(HlOp.Call1, handle, requireFunction(HlTypedMethodTables.SLOT_NATIVE), keyRegister);
+			fast.emit(HlOp.GlobalSet, global, handle);
+			fast.emit(HlOp.Label, ready);
+			fast.emit(HlOp.ToDyn, receiver, 0);
+			fast.emit(HlOp.Call2, entry, requireFunction(HlTypedMethodTables.ENTRY_NATIVE), receiver, handle);
+			fast.emit(HlOp.JumpNull, entry, fallback);
+			fast.emit(HlOp.UnsafeCast, callable, entry);
+			fast.emitPool(HlOp.CallClosure, resultRegister, callable,
+				[receiver].concat([for (i in 1...argumentCount) i]));
+			fast.emit(HlOp.Return, resultRegister);
+			fast.emit(HlOp.Label, fallback);
+			var fastLen = fast.length;
 			var first = debugLocations.length == 0
 				? debugLocation(IrPosition.generated("typed interface method table")) : debugLocations[0];
-			debugLocations = [for (_ in fast) first].concat(debugLocations);
-			instructions = fast.concat(instructions);
+			debugLocations = [for (_ in 0...fastLen) first].concat(debugLocations);
+			instructions.prepend(fast);
 			for (i in 0...scopedAssignments.length) {
 				var assignment = scopedAssignments[i];
 				scopedAssignments[i] = {
 					name: assignment.name,
-					position: assignment.position < 0 ? assignment.position : assignment.position + fast.length,
-					scopeEnd: assignment.scopeEnd < 0 ? assignment.scopeEnd : assignment.scopeEnd + fast.length
+					position: assignment.position < 0 ? assignment.position : assignment.position + fastLen,
+					scopeEnd: assignment.scopeEnd < 0 ? assignment.scopeEnd : assignment.scopeEnd + fastLen
 				};
 			}
 		}
@@ -1688,8 +1696,8 @@ class HlLower {
 			registerTypes, argumentCount);
 		var argTypes = argumentCount == 0
 			? EMPTY_IR_TYPES : [for (i in 0...argumentCount) body.valueType(body.argument(i))],
-			lowered = new HlFunction(internFunctionType(argTypes, result), requireFunction(name),
-				allocated == scratch.registerTypes ? allocated.copy() : allocated, instructions.copy(),
+			lowered = HlFunction.ofBody(internFunctionType(argTypes, result), requireFunction(name),
+				allocated == scratch.registerTypes ? allocated.copy() : allocated, instructions.finish(),
 				debugLocations.length == 0 ? null : debugLocations.copy(),
 				scopedAssignments.length == 0 ? null : scopedAssignments);
 		scratch.release();
@@ -1697,8 +1705,10 @@ class HlLower {
 	}
 
 	/** The comparison `lowerRow` made of the row that ends its block and feeds its branch, and whether it compares floats. */
-	var fusedPending:Null<HlInstruction> = null;
+	var fusedPendingOp = -1;
 
+	var fusedPendingA = 0;
+	var fusedPendingB = 0;
 	var fusedPendingFloat = false;
 
 	/**
@@ -1732,7 +1742,7 @@ class HlLower {
 
 	/** Lowers instruction row `row` of block `block`, which has opcode `opcode` and defines `output`. */
 	function lowerRow(row:Int, opcode:IrOpcode, output:IrValueId, block:Int, fusedCondition:Int, registers:Array<Int>,
-			registerTypes:Array<Int>, instructions:Array<HlInstruction>, uses:Array<Int>,
+			registerTypes:Array<Int>, instructions:HlBodyBuilder, uses:Array<Int>,
 			nonNull:compiler.ir.model.IrPassScratch.IrValueMarks, exactTypes:compiler.ir.analysis.IrExactTypeFacts,
 			firstBinding:Array<Int>, arrayRecasts:Array<Int>, catchValues:Array<Int>):Void {
 		var body = requireBody();
@@ -1741,13 +1751,13 @@ class HlLower {
 			case IrOpcode.Phi:
 			case IrOpcode.ClassId:
 				// The fork's `std.class_id`, which the JIT inlines as two loads and the C backend as a field read.
-				instructions.push(HlInstruction.Call1(defineRegister(output, registers, registerTypes),
-					requireFunction(HlLoweringDecisions.CLASS_ID), requireRegister(body.operand(row, 0), registers)));
+				instructions.emit(HlOp.Call1, defineRegister(output, registers, registerTypes),
+					requireFunction(HlLoweringDecisions.CLASS_ID), requireRegister(body.operand(row, 0), registers));
 			case IrOpcode.ConstVoid:
 				defineRegister(output, registers, registerTypes);
 			case IrOpcode.ConstInt:
-				instructions.push(HlInstruction.LoadInt(defineRegister(output, registers, registerTypes),
-					internInt(body.aux(row))));
+				instructions.emit(HlOp.LoadInt, defineRegister(output, registers, registerTypes),
+					internInt(body.aux(row)));
 			// HashLink's constants are 32 bits, so a wider one is its high half shifted up plus its low half, sign-extended: the high
 			// half carries one more when the low half's sign bit is set.
 			case IrOpcode.ConstInt64:
@@ -1756,90 +1766,89 @@ class HlLower {
 					destination = defineRegister(output, registers, registerTypes),
 					shift = temporaryRegister(I32, registerTypes),
 					lowBits = temporaryRegister(I64, registerTypes);
-				instructions.push(HlInstruction.LoadInt(destination, internInt(low < 0 ? high + 1 : high)));
-				instructions.push(HlInstruction.LoadInt(shift, internInt(32)));
-				instructions.push(HlInstruction.ShiftLeft(destination, destination, shift));
-				instructions.push(HlInstruction.LoadInt(lowBits, internInt(low)));
-				instructions.push(HlInstruction.Add(destination, destination, lowBits));
+				instructions.emit(HlOp.LoadInt, destination, internInt(low < 0 ? high + 1 : high));
+				instructions.emit(HlOp.LoadInt, shift, internInt(32));
+				instructions.emit(HlOp.ShiftLeft, destination, destination, shift);
+				instructions.emit(HlOp.LoadInt, lowBits, internInt(low));
+				instructions.emit(HlOp.Add, destination, destination, lowBits);
 			case IrOpcode.ConstFloat:
-				instructions.push(HlInstruction.LoadFloat(defineRegister(output, registers, registerTypes),
-					internFloat(body.float(row))));
+				instructions.emit(HlOp.LoadFloat, defineRegister(output, registers, registerTypes),
+					internFloat(body.float(row)));
 			case IrOpcode.ConstString:
 				lowerStringLiteral(defineRegister(output, registers, registerTypes), body.string(row), registerTypes,
 					instructions);
 			case IrOpcode.StaticDataAddress:
 				// RuntimeData is a Wasm-only intrinsic. The HashLink shadow module is
 				// still assembled for a Wasm compilation, but never executes this path.
-				instructions.push(HlInstruction.LoadInt(defineRegister(output, registers, registerTypes),
-					internInt(0)));
+				instructions.emit(HlOp.LoadInt, defineRegister(output, registers, registerTypes), internInt(0));
 			case IrOpcode.PointerOffset:
 				if (!folded(output))
-					instructions.push(HlInstruction.Call2(defineRegister(output, registers, registerTypes),
+					instructions.emit(HlOp.Call2, defineRegister(output, registers, registerTypes),
 						requireFunction("__hl_bytes_offset"), requireRegister(body.operand(row, 0), registers),
-						requireRegister(body.operand(row, 1), registers)));
+						requireRegister(body.operand(row, 1), registers));
 			case IrOpcode.MemoryLoad:
 				var size = body.aux(row) >> 1,
 					destination = defineRegister(output, registers, registerTypes),
 					offset = memoryAddress(body.operand(row, 0), instructions, registers, registerTypes),
 					base = memoryBase;
 				if (size == 1)
-					instructions.push(HlInstruction.GetI8(destination, base, offset));
+					instructions.emit(HlOp.GetI8, destination, base, offset);
 				else if (size == 2)
-					instructions.push(HlInstruction.GetI16(destination, base, offset));
+					instructions.emit(HlOp.GetI16, destination, base, offset);
 				else
-					instructions.push(HlInstruction.GetMem(destination, base, offset));
+					instructions.emit(HlOp.GetMem, destination, base, offset);
 				if (body.aux(row) & 1 == 1 && size < 4) {
 					var shift = temporaryRegister(IrType.I32, registerTypes),
 						shiftCount = internInt(size == 1 ? 24 : 16);
-					instructions.push(HlInstruction.LoadInt(shift, shiftCount));
-					instructions.push(HlInstruction.ShiftLeft(destination, destination, shift));
-					instructions.push(HlInstruction.ShiftRight(destination, destination, shift));
+					instructions.emit(HlOp.LoadInt, shift, shiftCount);
+					instructions.emit(HlOp.ShiftLeft, destination, destination, shift);
+					instructions.emit(HlOp.ShiftRight, destination, destination, shift);
 				}
 			case IrOpcode.SpanGet:
 				var span = temporaryRegister(IrType.RawPtr, registerTypes);
-				instructions.push(HlInstruction.UnsafeCast(span, requireRegister(body.operand(row, 0), registers)));
-				instructions.push(HlInstruction.Call2(defineRegister(output, registers, registerTypes),
+				instructions.emit(HlOp.UnsafeCast, span, requireRegister(body.operand(row, 0), registers));
+				instructions.emit(HlOp.Call2, defineRegister(output, registers, registerTypes),
 					requireFunction('__hl_${spanNative(body, row).symbol}'), span,
-					requireRegister(body.operand(row, 1), registers)));
+					requireRegister(body.operand(row, 1), registers));
 			case IrOpcode.MemoryStore:
 				var size = body.aux(row),
 					offset = memoryAddress(body.operand(row, 0), instructions, registers, registerTypes),
 					base = memoryBase,
 					value = body.operand(row, 1);
 				if (size == 1)
-					instructions.push(HlInstruction.SetI8(base, offset, requireRegister(value, registers)));
+					instructions.emit(HlOp.SetI8, base, offset, requireRegister(value, registers));
 				else if (size == 2)
-					instructions.push(HlInstruction.SetI16(base, offset, requireRegister(value, registers)));
+					instructions.emit(HlOp.SetI16, base, offset, requireRegister(value, registers));
 				else
-					instructions.push(HlInstruction.SetMem(base, offset, requireRegister(value, registers)));
+					instructions.emit(HlOp.SetMem, base, offset, requireRegister(value, registers));
 			case IrOpcode.ConstBool:
-				instructions.push(HlInstruction.LoadBool(defineRegister(output, registers, registerTypes),
-					body.aux(row) == 1));
+				instructions.emit(HlOp.LoadBool, defineRegister(output, registers, registerTypes),
+					(body.aux(row) == 1 ? 1 : 0));
 			case IrOpcode.ConstNull:
 				if (HlLoweringDecisions.isEnumTag(body.valueType(output)))
-					instructions.push(HlInstruction.LoadInt(defineRegister(output, registers, registerTypes),
-						internInt(HlLoweringDecisions.NULL_ENUM_TAG)));
+					instructions.emit(HlOp.LoadInt, defineRegister(output, registers, registerTypes),
+						internInt(HlLoweringDecisions.NULL_ENUM_TAG));
 				else
-					instructions.push(HlInstruction.LoadNull(defineRegister(output, registers, registerTypes)));
+					instructions.emit(HlOp.LoadNull, defineRegister(output, registers, registerTypes));
 			case IrOpcode.TypeValue:
 				typeValue(defineRegister(output, registers, registerTypes), body.typeOperand(row), instructions,
 					registerTypes);
 			case IrOpcode.ToDyn:
 				if (!scratch.unboxedArrays.has(output) || firstBinding[output] >= 0) {
-					instructions.push(HlInstruction.ToDyn(defineRegister(output, registers, registerTypes),
-						requireRegister(body.operand(row, 0), registers)));
+					instructions.emit(HlOp.ToDyn, defineRegister(output, registers, registerTypes),
+						requireRegister(body.operand(row, 0), registers));
 				}
 			case IrOpcode.IntToFloat, IrOpcode.Int64ToFloat, IrOpcode.FloatToFloat:
-				instructions.push(HlInstruction.ToSFloat(defineRegister(output, registers, registerTypes),
-					requireRegister(body.operand(row, 0), registers)));
+				instructions.emit(HlOp.ToSFloat, defineRegister(output, registers, registerTypes),
+					requireRegister(body.operand(row, 0), registers));
 			case IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.FloatToInt:
-				instructions.push(HlInstruction.ToInt(defineRegister(output, registers, registerTypes),
-					requireRegister(body.operand(row, 0), registers)));
+				instructions.emit(HlOp.ToInt, defineRegister(output, registers, registerTypes),
+					requireRegister(body.operand(row, 0), registers));
 			case IrOpcode.SafeCast:
 				var value = body.operand(row, 0), array = arrayRecasts[output];
 				if (array >= 0 && firstBinding[value] < 0)
-					instructions.push(HlInstruction.UnsafeCast(defineRegister(output, registers, registerTypes),
-						requireRegister(IrValueId.of(array), registers)));
+					instructions.emit(HlOp.UnsafeCast, defineRegister(output, registers, registerTypes),
+						requireRegister(IrValueId.of(array), registers));
 				else if (switch body.valueType(output) {
 					case Obj(name): exactTypes.exactType(block, value) == name;
 					// A cast to an interface was checked before it (`IrCheckedDynamicCasts`), and its value is the object.
@@ -1847,53 +1856,53 @@ class HlLower {
 					default: false;
 				})
 					// A dominating exact-class test proved the value an object of exactly this class.
-					instructions.push(HlInstruction.UnsafeCast(defineRegister(output, registers, registerTypes),
-					requireRegister(value, registers)));
+					instructions.emit(HlOp.UnsafeCast, defineRegister(output, registers, registerTypes),
+					requireRegister(value, registers));
 				else
-					instructions.push(HlInstruction.SafeCast(defineRegister(output, registers, registerTypes),
-						requireRegister(value, registers)));
+					instructions.emit(HlOp.SafeCast, defineRegister(output, registers, registerTypes),
+						requireRegister(value, registers));
 			case IrOpcode.BeginTry:
 				var catchBlock = body.auxInt(row, 0),
 					handlerValue = catchBlock < catchValues.length ? catchValues[catchBlock] : -1;
 				if (handlerValue < 0)
 					throw new InternalError('Try block $block has no catch value in block $catchBlock');
-				instructions.push(HlInstruction.Trap(requireRegister(IrValueId.of(handlerValue), registers), catchBlock,
-					body.auxInt(row, 2) == 1));
+				instructions.emit(HlOp.Trap, requireRegister(IrValueId.of(handlerValue), registers), catchBlock,
+					(body.auxInt(row, 2) == 1 ? 1 : 0));
 			case IrOpcode.EndTry:
 				var catchBlock = body.auxInt(row, 0),
 					handlerValue = catchBlock < catchValues.length ? catchValues[catchBlock] : -1;
 				if (handlerValue < 0)
 					throw new InternalError('Try block $block ends with unknown handler block $catchBlock');
-				instructions.push(HlInstruction.EndTrap(requireRegister(IrValueId.of(handlerValue), registers),
-					body.auxInt(row, 1) == 1));
+				instructions.emit(HlOp.EndTrap, requireRegister(IrValueId.of(handlerValue), registers),
+					(body.auxInt(row, 1) == 1 ? 1 : 0));
 			case IrOpcode.Catch:
 			case IrOpcode.GlobalGet:
 				var global = requireGlobal(body.symbol(row).name);
-				instructions.push(HlInstruction.GlobalGet(defineRegister(output, registers, registerTypes), global));
+				instructions.emit(HlOp.GlobalGet, defineRegister(output, registers, registerTypes), global);
 			case IrOpcode.TypeDescriptor:
 				var global = requireGlobal(compiler.ir.passes.objects.IrTypeDescriptors.global(body.symbol(row).name));
-				instructions.push(HlInstruction.GlobalGet(defineRegister(output, registers, registerTypes), global));
+				instructions.emit(HlOp.GlobalGet, defineRegister(output, registers, registerTypes), global);
 			case IrOpcode.GlobalSet:
 				var global = requireGlobal(body.symbol(row).name);
-				instructions.push(HlInstruction.GlobalSet(global, requireRegister(body.operand(row, 0), registers)));
+				instructions.emit(HlOp.GlobalSet, global, requireRegister(body.operand(row, 0), registers));
 			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor,
 				IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight:
 				var destination = defineRegister(output, registers, registerTypes),
 					left = requireRegister(body.operand(row, 0), registers),
 					right = requireRegister(body.operand(row, 1), registers);
-				instructions.push(switch opcode {
-					case IrOpcode.Add: HlInstruction.Add(destination, left, right);
-					case IrOpcode.Sub: HlInstruction.Sub(destination, left, right);
-					case IrOpcode.Mul: HlInstruction.Mul(destination, left, right);
-					case IrOpcode.Div: HlInstruction.Div(destination, left, right);
-					case IrOpcode.Mod: HlInstruction.Mod(destination, left, right);
-					case IrOpcode.BitAnd: HlInstruction.BitAnd(destination, left, right);
-					case IrOpcode.BitXor: HlInstruction.BitXor(destination, left, right);
-					case IrOpcode.BitOr: HlInstruction.BitOr(destination, left, right);
-					case IrOpcode.ShiftLeft: HlInstruction.ShiftLeft(destination, left, right);
-					case IrOpcode.ShiftRight: HlInstruction.ShiftRight(destination, left, right);
-					default: HlInstruction.UnsignedShiftRight(destination, left, right);
-				});
+				instructions.emit(switch opcode {
+					case IrOpcode.Add: HlOp.Add;
+					case IrOpcode.Sub: HlOp.Sub;
+					case IrOpcode.Mul: HlOp.Mul;
+					case IrOpcode.Div: HlOp.Div;
+					case IrOpcode.Mod: HlOp.Mod;
+					case IrOpcode.BitAnd: HlOp.BitAnd;
+					case IrOpcode.BitXor: HlOp.BitXor;
+					case IrOpcode.BitOr: HlOp.BitOr;
+					case IrOpcode.ShiftLeft: HlOp.ShiftLeft;
+					case IrOpcode.ShiftRight: HlOp.ShiftRight;
+					default: HlOp.UnsignedShiftRight;
+				}, destination, left, right);
 			case IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual:
 				// a <= b unsigned is b >= a, the jump the VM has.
 				var left = requireRegister(body.operand(row, 0), registers),
@@ -1901,19 +1910,21 @@ class HlLower {
 					destination = defineRegister(output, registers, registerTypes),
 					trueLabel = freshLabel(),
 					endLabel = freshLabel();
-				instructions.push(opcode == IrOpcode.UnsignedLess ? HlInstruction.JumpUnsignedLess(left, right,
-					trueLabel) : HlInstruction.JumpUnsignedGreaterOrEqual(right, left, trueLabel));
-				instructions.push(HlInstruction.LoadBool(destination, false));
-				instructions.push(HlInstruction.Jump(endLabel));
-				instructions.push(HlInstruction.Label(trueLabel));
-				instructions.push(HlInstruction.LoadBool(destination, true));
-				instructions.push(HlInstruction.Label(endLabel));
+				if (opcode == IrOpcode.UnsignedLess)
+					instructions.emit(HlOp.JumpUnsignedLess, left, right, trueLabel);
+				else
+					instructions.emit(HlOp.JumpUnsignedGreaterOrEqual, right, left, trueLabel);
+				instructions.emit(HlOp.LoadBool, destination, 0);
+				instructions.emit(HlOp.Jump, endLabel);
+				instructions.emit(HlOp.Label, trueLabel);
+				instructions.emit(HlOp.LoadBool, destination, 1);
+				instructions.emit(HlOp.Label, endLabel);
 			case IrOpcode.UnsignedDiv, IrOpcode.UnsignedMod:
 				var destination = defineRegister(output, registers, registerTypes),
 					left = requireRegister(body.operand(row, 0), registers),
 					right = requireRegister(body.operand(row, 1), registers);
-				instructions.push(opcode == IrOpcode.UnsignedDiv ? HlInstruction.UnsignedDiv(destination, left,
-					right) : HlInstruction.UnsignedMod(destination, left, right));
+				instructions.emit(opcode == IrOpcode.UnsignedDiv ? HlOp.UnsignedDiv : HlOp.UnsignedMod, destination,
+					left, right);
 			case IrOpcode.UnsignedToFloat:
 				lowerUnsignedToFloat(output, body.operand(row, 0), registers, registerTypes, instructions);
 			case IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.Equal:
@@ -1923,10 +1934,9 @@ class HlLower {
 					leftNull = operation == 2 && scratch.nullValues[left],
 					rightNull = operation == 2 && scratch.nullValues[right];
 				if ((output:Int) == fusedCondition) {
-					fusedPendingFloat = operation < 2
-						&& (isFloat(body.valueType(left)) || isFloat(body.valueType(right)));
-					fusedPending = comparisonJump(operation, leftNull, rightNull, requireRegister(left, registers),
-						requireRegister(right, registers), -1);
+					setFusedComparison(operation, leftNull, rightNull, requireRegister(left, registers),
+						requireRegister(right, registers),
+						operation < 2 && (isFloat(body.valueType(left)) || isFloat(body.valueType(right))));
 				} else
 					lowerComparison(output, left, right, operation, leftNull, rightNull, registers, registerTypes,
 						instructions);
@@ -1939,11 +1949,11 @@ class HlLower {
 			case IrOpcode.IteratorNew:
 				var destination = defineRegister(output, registers, registerTypes),
 					boxedArray = temporaryRegister(IrType.Dyn, registerTypes);
-				instructions.push(HlInstruction.ToDyn(boxedArray, requireRegister(body.operand(row, 0), registers)));
-				instructions.push(HlInstruction.Call1(destination, requireFunction("__iterator_new"), boxedArray));
+				instructions.emit(HlOp.ToDyn, boxedArray, requireRegister(body.operand(row, 0), registers));
+				instructions.emit(HlOp.Call1, destination, requireFunction("__iterator_new"), boxedArray);
 			case IrOpcode.IteratorHasNext:
-				instructions.push(HlInstruction.Call1(defineRegister(output, registers, registerTypes),
-					requireFunction("__iterator_has_next"), requireRegister(body.operand(row, 0), registers)));
+				instructions.emit(HlOp.Call1, defineRegister(output, registers, registerTypes),
+					requireFunction("__iterator_has_next"), requireRegister(body.operand(row, 0), registers));
 			case IrOpcode.IteratorNext:
 				var destination = defineRegister(output, registers, registerTypes),
 					nextNative = HlLoweringDecisions.iteratorNextNative(body.valueType(output));
@@ -1952,24 +1962,24 @@ class HlLower {
 					default: false;
 				})) {
 					var dynamicResult = temporaryRegister(IrType.Dyn, registerTypes);
-					instructions.push(HlInstruction.Call1(dynamicResult, requireFunction(nextNative.name),
-						requireRegister(body.operand(row, 0), registers)));
-					instructions.push(HlInstruction.SafeCast(destination, dynamicResult));
+					instructions.emit(HlOp.Call1, dynamicResult, requireFunction(nextNative.name),
+						requireRegister(body.operand(row, 0), registers));
+					instructions.emit(HlOp.SafeCast, destination, dynamicResult);
 				} else
-					instructions.push(HlInstruction.Call1(destination, requireFunction(nextNative.name),
-						requireRegister(body.operand(row, 0), registers)));
+					instructions.emit(HlOp.Call1, destination, requireFunction(nextNative.name),
+						requireRegister(body.operand(row, 0), registers));
 			case IrOpcode.CNativeCall:
 				lowerCNativeCall(row, output, registers, registerTypes, instructions);
 			case IrOpcode.StaticClosure:
 				requireFunctionValue(body.symbol(row).name);
-				instructions.push(HlInstruction.StaticClosure(defineRegister(output, registers, registerTypes),
-					requireFunction(body.symbol(row).name)));
+				instructions.emit(HlOp.StaticClosure, defineRegister(output, registers, registerTypes),
+					requireFunction(body.symbol(row).name));
 			case IrOpcode.InstanceClosure:
-				instructions.push(HlInstruction.InstanceClosure(defineRegister(output, registers, registerTypes),
-					requireFunction(body.symbol(row).name), requireRegister(body.operand(row, 0), registers)));
+				instructions.emit(HlOp.InstanceClosure, defineRegister(output, registers, registerTypes),
+					requireFunction(body.symbol(row).name), requireRegister(body.operand(row, 0), registers));
 			case IrOpcode.CallClosure:
 				var closure = body.operand(row, 0);
-				instructions.push(HlInstruction.NullCheck(requireRegister(closure, registers)));
+				instructions.emit(HlOp.NullCheck, requireRegister(closure, registers));
 				if ((switch (body.valueType(closure)) {
 					case IrType.Dyn: true;
 					default: false;
@@ -1977,27 +1987,27 @@ class HlLower {
 					var callable = temporaryRegister(IrType.Bool, registerTypes),
 						error = temporaryRegister(IrType.Bytes, registerTypes),
 						valid = freshLabel();
-					instructions.push(HlInstruction.Call1(callable, requireFunction("__reflect_is_function"),
-						requireRegister(closure, registers)));
-					instructions.push(HlInstruction.JumpTrue(callable, valid));
+					instructions.emit(HlOp.Call1, callable, requireFunction("__reflect_is_function"),
+						requireRegister(closure, registers));
+					instructions.emit(HlOp.JumpTrue, callable, valid);
 					lowerStringLiteral(error, HlLoweringDecisions.CALL_ERROR, registerTypes, instructions);
-					instructions.push(HlInstruction.Throw(error));
-					instructions.push(HlInstruction.Label(valid));
+					instructions.emit(HlOp.Throw, error);
+					instructions.emit(HlOp.Label, valid);
 				}
-				instructions.push(HlInstruction.CallClosure(defineRegister(output, registers, registerTypes),
-					requireRegister(closure, registers), operandRegisters(row, 1, registers)));
+				instructions.emitPool(HlOp.CallClosure, defineRegister(output, registers, registerTypes),
+					requireRegister(closure, registers), operandRegisters(row, 1, registers));
 			case IrOpcode.ExactCast:
 				// The verifier requires a dominating exact-class test, so the cast cannot fail.
-				instructions.push(HlInstruction.UnsafeCast(defineRegister(output, registers, registerTypes),
-					requireRegister(body.operand(row, 0), registers)));
+				instructions.emit(HlOp.UnsafeCast, defineRegister(output, registers, registerTypes),
+					requireRegister(body.operand(row, 0), registers));
 			case IrOpcode.Upcast:
 				// HashLink accepts a subclass register wherever its base class is expected.
-				instructions.push(HlInstruction.Move(defineRegister(output, registers, registerTypes),
-					requireRegister(body.operand(row, 0), registers)));
+				instructions.emit(HlOp.Move, defineRegister(output, registers, registerTypes),
+					requireRegister(body.operand(row, 0), registers));
 			case IrOpcode.ToVirtual:
 				// An interface value is its object, in a Dyn register (docs/design/INTERFACE_VALUES.md).
-				instructions.push(HlInstruction.ToDyn(defineRegister(output, registers, registerTypes),
-					requireRegister(body.operand(row, 0), registers)));
+				instructions.emit(HlOp.ToDyn, defineRegister(output, registers, registerTypes),
+					requireRegister(body.operand(row, 0), registers));
 			case IrOpcode.MethodCall:
 				var object = body.operand(row, 0),
 					objectType = body.valueType(object),
@@ -2012,32 +2022,32 @@ class HlLower {
 					var destination = defineRegister(output, registers, registerTypes),
 						functionIndex = requireFunction(valueMethod);
 					switch methodArguments.length {
-						case 1: instructions.push(HlInstruction.Call1(destination, functionIndex, methodArguments[0]));
-						case 2: instructions.push(HlInstruction.Call2(destination, functionIndex, methodArguments[0],
-							methodArguments[1]));
-						default: instructions.push(HlInstruction.CallN(destination, functionIndex, methodArguments));
+						case 1: instructions.emit(HlOp.Call1, destination, functionIndex, methodArguments[0]);
+						case 2: instructions.emit(HlOp.Call2, destination, functionIndex, methodArguments[0],
+							methodArguments[1]);
+						default: instructions.emitPool(HlOp.CallN, destination, functionIndex, methodArguments);
 					}
 				} else
-					instructions.push(HlInstruction.CallMethod(defineRegister(output, registers, registerTypes),
-						requireObjectMethod(objectType, object, methodName), methodArguments));
+					instructions.emitPool(HlOp.CallMethod, defineRegister(output, registers, registerTypes),
+						requireObjectMethod(objectType, object, methodName), methodArguments);
 			case IrOpcode.ValueInit:
 				var local = scalarOptionals.get(output);
 				if (local != null) {
 					for (field in local.declarations) {
 						var target:Int = cast local.fields.get(field.name);
 						switch IrTypeTools.valueType(field.type) {
-							case Bool: instructions.push(HlInstruction.LoadBool(target, false));
-							case I32, I64: instructions.push(HlInstruction.LoadInt(target, internInt(0)));
-							case F32, F64: instructions.push(HlInstruction.LoadFloat(target, internFloat(0.0)));
-							default: instructions.push(HlInstruction.LoadNull(target));
+							case Bool: instructions.emit(HlOp.LoadBool, target, 0);
+							case I32, I64: instructions.emit(HlOp.LoadInt, target, internInt(0));
+							case F32, F64: instructions.emit(HlOp.LoadFloat, target, internFloat(0.0));
+							default: instructions.emit(HlOp.LoadNull, target);
 						}
 					}
 				} else
-					instructions.push(HlInstruction.New(defineRegister(output, registers, registerTypes),
-						requireObjectType(compiler.ir.model.IrTypeTools.valueObjectName(body.valueType(output))), 0));
+					instructions.emit(HlOp.New, defineRegister(output, registers, registerTypes),
+						requireObjectType(compiler.ir.model.IrTypeTools.valueObjectName(body.valueType(output))), 0);
 			case IrOpcode.NewObject:
-				instructions.push(HlInstruction.New(defineRegister(output, registers, registerTypes),
-					requireObjectType(body.symbol(row).name), 0));
+				instructions.emit(HlOp.New, defineRegister(output, registers, registerTypes),
+					requireObjectType(body.symbol(row).name), 0);
 			case IrOpcode.FieldGet:
 				lowerFieldGet(row, output, registers, registerTypes, instructions);
 			case IrOpcode.FieldSet:
@@ -2047,7 +2057,7 @@ class HlLower {
 					local = scalarOptionals.get(object);
 				if (local != null) {
 					var destination:Int = cast local.fields.get(fieldName);
-					instructions.push(HlInstruction.Move(destination, requireRegister(value, registers)));
+					instructions.emit(HlOp.Move, destination, requireRegister(value, registers));
 				} else {
 					var objectType = body.valueType(object),
 						receiver = requireRegister(object, registers),
@@ -2057,10 +2067,10 @@ class HlLower {
 						nativeStorageType = internNativeStorage(body.valueType(value), nativeLayout);
 					if (nativeStorageType != null && narrowerThanRegister(body.valueType(value), nativeLayout)) {
 						var storageSource = temporaryRegisterType(nativeStorageType, registerTypes);
-						instructions.push(HlInstruction.ToInt(storageSource, source));
+						instructions.emit(HlOp.ToInt, storageSource, source);
 						source = storageSource;
 					}
-					instructions.push(HlInstruction.FieldSet(receiver, field, source));
+					instructions.emit(HlOp.FieldSet, receiver, field, source);
 				}
 			case IrOpcode.ArrayGet:
 				var array = body.operand(row, 0),
@@ -2068,21 +2078,21 @@ class HlLower {
 					destination = defineRegister(output, registers, registerTypes),
 					narrow = narrowArrayStorage(body.valueType(array));
 				if (narrow == null)
-					instructions.push(HlInstruction.ArrayGet(destination, requireRegister(array, registers),
-						requireRegister(index, registers)));
+					instructions.emit(HlOp.ArrayGet, destination, requireRegister(array, registers),
+						requireRegister(index, registers));
 				else {
 					// HashLink reads an element at the register's width: read it narrow, then extend it as its type says.
 					var stored = temporaryRegisterType(narrow, registerTypes),
 						element = arrayStorageElement(body.valueType(array));
-					instructions.push(HlInstruction.ArrayGet(stored, requireRegister(array, registers),
-						requireRegister(index, registers)));
-					instructions.push(HlInstruction.ToInt(destination, stored));
+					instructions.emit(HlOp.ArrayGet, stored, requireRegister(array, registers),
+						requireRegister(index, registers));
+					instructions.emit(HlOp.ToInt, destination, stored);
 					if (compiler.ir.model.IrTypeTools.storageSigned(element)) {
 						var shift = temporaryRegister(IrType.I32, registerTypes);
-						instructions.push(HlInstruction.LoadInt(shift,
-							internInt(32 - compiler.ir.model.IrTypeTools.storageBytes(element) * 8)));
-						instructions.push(HlInstruction.ShiftLeft(destination, destination, shift));
-						instructions.push(HlInstruction.ShiftRight(destination, destination, shift));
+						instructions.emit(HlOp.LoadInt, shift,
+							internInt(32 - compiler.ir.model.IrTypeTools.storageBytes(element) * 8));
+						instructions.emit(HlOp.ShiftLeft, destination, destination, shift);
+						instructions.emit(HlOp.ShiftRight, destination, destination, shift);
 					}
 				}
 				if (rawArrayShift(body.valueType(array)) != null)
@@ -2093,23 +2103,23 @@ class HlLower {
 				if (narrow != null) {
 					// A value is in its element's range already; the write keeps its low bytes.
 					var stored = temporaryRegisterType(narrow, registerTypes);
-					instructions.push(HlInstruction.ToInt(stored, requireRegister(value, registers)));
-					instructions.push(HlInstruction.ArraySet(requireRegister(array, registers),
-						requireRegister(index, registers), stored));
+					instructions.emit(HlOp.ToInt, stored, requireRegister(value, registers));
+					instructions.emit(HlOp.ArraySet, requireRegister(array, registers),
+						requireRegister(index, registers), stored);
 				} else if (rawArrayShift(body.valueType(array)) != null)
 					lowerRawArrayWrite(array, index, requireRegister(value, registers), instructions, registers,
 						registerTypes);
 				else
-					instructions.push(HlInstruction.ArraySet(requireRegister(array, registers),
-						requireRegister(index, registers), requireRegister(value, registers)));
+					instructions.emit(HlOp.ArraySet, requireRegister(array, registers),
+						requireRegister(index, registers), requireRegister(value, registers));
 			case IrOpcode.ArraySize:
-				instructions.push(HlInstruction.ArraySize(defineRegister(output, registers, registerTypes),
-					requireRegister(body.operand(row, 0), registers)));
+				instructions.emit(HlOp.ArraySize, defineRegister(output, registers, registerTypes),
+					requireRegister(body.operand(row, 0), registers));
 			case IrOpcode.MakeEnum:
 				var constructor = body.auxInt(row, 1), outputType = body.valueType(output);
 				if (HlLoweringDecisions.isEnumTag(outputType))
-					instructions.push(HlInstruction.LoadInt(defineRegister(output, registers, registerTypes),
-						internInt(constructor + HlLoweringDecisions.ENUM_TAG_BIAS)));
+					instructions.emit(HlOp.LoadInt, defineRegister(output, registers, registerTypes),
+						internInt(constructor + HlLoweringDecisions.ENUM_TAG_BIAS));
 				else {
 					var typeName = body.symbol(row).name,
 						destination = defineRegister(output, registers, registerTypes),
@@ -2118,21 +2128,21 @@ class HlLower {
 					if (HlLoweringDecisions.isEnumConstant(body, row))
 						lowerEnumConstant(destination, typeName, enumConstructor, instructions);
 					else
-						instructions.push(HlInstruction.MakeEnum(destination, enumConstructor, args));
+						instructions.emitPool(HlOp.MakeEnum, destination, enumConstructor, args);
 				}
 			case IrOpcode.EnumIndex:
 				var value = body.operand(row, 0);
 				if (HlLoweringDecisions.isEnumTag(body.valueType(value))) {
 					var bias = temporaryRegister(IrType.I32, registerTypes);
-					instructions.push(HlInstruction.LoadInt(bias, internInt(HlLoweringDecisions.ENUM_TAG_BIAS)));
-					instructions.push(HlInstruction.Sub(defineRegister(output, registers, registerTypes),
-						requireRegister(value, registers), bias));
+					instructions.emit(HlOp.LoadInt, bias, internInt(HlLoweringDecisions.ENUM_TAG_BIAS));
+					instructions.emit(HlOp.Sub, defineRegister(output, registers, registerTypes),
+						requireRegister(value, registers), bias);
 				} else
-					instructions.push(HlInstruction.EnumIndex(defineRegister(output, registers, registerTypes),
-						requireRegister(value, registers)));
+					instructions.emit(HlOp.EnumIndex, defineRegister(output, registers, registerTypes),
+						requireRegister(value, registers));
 			case IrOpcode.EnumField:
-				instructions.push(HlInstruction.EnumField(defineRegister(output, registers, registerTypes),
-					requireRegister(body.operand(row, 0), registers), body.auxInt(row, 0), body.auxInt(row, 1)));
+				instructions.emit(HlOp.EnumField, defineRegister(output, registers, registerTypes),
+					requireRegister(body.operand(row, 0), registers), body.auxInt(row, 0), body.auxInt(row, 1));
 			default:
 				throw new InternalError('IR body row $row is not an instruction');
 		}
@@ -2145,7 +2155,7 @@ class HlLower {
 	}
 
 	function lowerCall(row:Int, output:IrValueId, block:Int, fusedCondition:Int, registers:Array<Int>,
-			registerTypes:Array<Int>, instructions:Array<HlInstruction>, uses:Array<Int>,
+			registerTypes:Array<Int>, instructions:HlBodyBuilder, uses:Array<Int>,
 			nonNull:compiler.ir.model.IrPassScratch.IrValueMarks, firstBinding:Array<Int>):Void {
 		var body = requireBody();
 		var functionName = body.symbol(row).name, kind = HlLoweringDecisions.classifyCall(functionName);
@@ -2154,32 +2164,31 @@ class HlLower {
 				case ReferenceIdentity:
 					// A reference-identity test ending its block: compare the two pointers and jump, with no Bool.
 					var pointers = identityPointers(row, instructions, registers, registerTypes);
-					fusedPending = comparisonJump(2, false, false, pointers[0], pointers[1], -1);
+					setFusedComparison(2, false, false, pointers[0], pointers[1], false);
 				case ExactTypeTest:
 					// The exact-class test ending its block: compare the object's type pointer and jump, with no Bool.
 					var actual = temporaryRegister(IrType.TypeRef, registerTypes);
-					instructions.push(HlInstruction.GetType(actual, requireRegister(body.operand(row, 0), registers)));
+					instructions.emit(HlOp.GetType, actual, requireRegister(body.operand(row, 0), registers));
 					var expected = requireRegister(body.operand(row, 1), registers);
-					fusedPending = comparisonJump(2, false, false, actual, expected, -1);
+					setFusedComparison(2, false, false, actual, expected, false);
 				default:
 					throw new InternalError('Call of $functionName fused into a branch');
 			}
-			fusedPendingFloat = false;
 			return;
 		}
 		switch kind {
 			case ReceiverCheck:
 				// A previous successful dereference or check may already have proved this SSA receiver non-null.
 				if (!nonNull.has(row))
-					instructions.push(HlInstruction.NullCheck(requireRegister(body.operand(row, 0), registers)));
+					instructions.emit(HlOp.NullCheck, requireRegister(body.operand(row, 0), registers));
 			case StringLength:
 				// The string's `length` read in place, as HashLink reads the field: a null string fails the check, which names
 				// the field, unless a dereference before it already proved the string.
 				var header = temporaryRegisterType(internRuntimeHeader(BytesHeader), registerTypes);
-				instructions.push(HlInstruction.UnsafeCast(header, requireRegister(body.operand(row, 0), registers)));
+				instructions.emit(HlOp.UnsafeCast, header, requireRegister(body.operand(row, 0), registers));
 				if (!nonNull.has(row))
-					instructions.push(HlInstruction.NullCheck(header));
-				instructions.push(HlInstruction.FieldGet(defineRegister(output, registers, registerTypes), header, 1));
+					instructions.emit(HlOp.NullCheck, header);
+				instructions.emit(HlOp.FieldGet, defineRegister(output, registers, registerTypes), header, 1);
 			case ReferenceIdentity:
 				var pointers = identityPointers(row, instructions, registers, registerTypes);
 				lowerEqualityBool(pointers[0], pointers[1], output, instructions, registers, registerTypes);
@@ -2192,23 +2201,23 @@ class HlLower {
 					kind = temporaryRegister(IrType.I32, registerTypes),
 					notObject = freshLabel(),
 					done = freshLabel();
-				instructions.push(HlInstruction.LoadInt(result, internInt(-1)));
-				instructions.push(HlInstruction.GetType(type, value));
-				instructions.push(HlInstruction.GetTID(kind, type));
-				instructions.push(HlInstruction.JumpNotEqual(kind,
-					constantRegister(compiler.hl.HlType.Obj, instructions, registerTypes), notObject));
-				instructions.push(HlInstruction.Call1(result, requireFunction(HlLoweringDecisions.CLASS_ID), value));
-				instructions.push(HlInstruction.Jump(done));
-				instructions.push(HlInstruction.Label(notObject));
-				instructions.push(HlInstruction.JumpNotEqual(kind,
-					constantRegister(compiler.hl.HlType.Virtual, instructions, registerTypes), done));
-				instructions.push(HlInstruction.Call1(result, requireFunction(functionName), value));
-				instructions.push(HlInstruction.Label(done));
+				instructions.emit(HlOp.LoadInt, result, internInt(-1));
+				instructions.emit(HlOp.GetType, type, value);
+				instructions.emit(HlOp.GetTID, kind, type);
+				instructions.emit(HlOp.JumpNotEqual, kind,
+					constantRegister(compiler.hl.HlType.Obj, instructions, registerTypes), notObject);
+				instructions.emit(HlOp.Call1, result, requireFunction(HlLoweringDecisions.CLASS_ID), value);
+				instructions.emit(HlOp.Jump, done);
+				instructions.emit(HlOp.Label, notObject);
+				instructions.emit(HlOp.JumpNotEqual, kind,
+					constantRegister(compiler.hl.HlType.Virtual, instructions, registerTypes), done);
+				instructions.emit(HlOp.Call1, result, requireFunction(functionName), value);
+				instructions.emit(HlOp.Label, done);
 			case ExactTypeTest:
 				// A plain object of exactly the class: its type pointer equals the class's. Null reads as `void`, a virtual as its own
 				// virtual type and a boxed value as its scalar type, so none of them matches an object class.
 				var actual = temporaryRegister(IrType.TypeRef, registerTypes);
-				instructions.push(HlInstruction.GetType(actual, requireRegister(body.operand(row, 0), registers)));
+				instructions.emit(HlOp.GetType, actual, requireRegister(body.operand(row, 0), registers));
 				lowerEqualityBool(actual, requireRegister(body.operand(row, 1), registers), output, instructions,
 					registers,
 					registerTypes);
@@ -2220,22 +2229,20 @@ class HlLower {
 					? body.valueType(body.operand(row, 0)) : body.valueType(output);
 				if (compiler.ir.verify.IrVerifier.sameType(scalar, IrType.Abstract("native_callback")))
 					throw new InternalError("HashLink callbacks belong in the reference lane");
-				instructions.push(HlInstruction.UnsafeCast(defineRegister(output, registers, registerTypes),
-					requireRegister(body.operand(row, 0), registers)));
+				instructions.emit(HlOp.UnsafeCast, defineRegister(output, registers, registerTypes),
+					requireRegister(body.operand(row, 0), registers));
 			case LaneReference:
-				instructions.push(HlInstruction.UnsafeCast(defineRegister(output, registers, registerTypes),
-					requireRegister(body.operand(row, 0), registers)));
+				instructions.emit(HlOp.UnsafeCast, defineRegister(output, registers, registerTypes),
+					requireRegister(body.operand(row, 0), registers));
 			case ResultArea:
-				instructions.push(HlInstruction.StackArea(defineRegister(output, registers, registerTypes),
-					HlLoweringDecisions.resultAreaSize(body, row)));
+				instructions.emit(HlOp.StackArea, defineRegister(output, registers, registerTypes),
+					HlLoweringDecisions.resultAreaSize(body, row));
 			case AreaStore:
-				instructions.push(HlInstruction.SetMem(requireRegister(body.operand(row, 0), registers),
-					requireRegister(body.operand(row, 1), registers),
-					requireRegister(body.operand(row, 2), registers)));
+				instructions.emit(HlOp.SetMem, requireRegister(body.operand(row, 0), registers),
+					requireRegister(body.operand(row, 1), registers), requireRegister(body.operand(row, 2), registers));
 			case AreaLoad:
-				instructions.push(HlInstruction.GetMem(defineRegister(output, registers, registerTypes),
-					requireRegister(body.operand(row, 0), registers),
-					requireRegister(body.operand(row, 1), registers)));
+				instructions.emit(HlOp.GetMem, defineRegister(output, registers, registerTypes),
+					requireRegister(body.operand(row, 0), registers), requireRegister(body.operand(row, 1), registers));
 			case ArrayPush, BytesGet, BytesSet:
 				lowerRuntimeFastPath(row, output, functionName, kind, instructions, registers, registerTypes);
 			case ValueArrayRead:
@@ -2265,19 +2272,19 @@ class HlLower {
 		};
 
 	/** Bool `output`: whether registers `left` and `right` are equal. */
-	function lowerEqualityBool(left:Int, right:Int, output:IrValueId, instructions:Array<HlInstruction>,
+	function lowerEqualityBool(left:Int, right:Int, output:IrValueId, instructions:HlBodyBuilder,
 			registers:Array<Int>, registerTypes:Array<Int>):Void {
 		var result = defineRegister(output, registers, registerTypes), yes = freshLabel(), done = freshLabel();
-		instructions.push(HlInstruction.JumpEqual(left, right, yes));
-		instructions.push(HlInstruction.LoadBool(result, false));
-		instructions.push(HlInstruction.Jump(done));
-		instructions.push(HlInstruction.Label(yes));
-		instructions.push(HlInstruction.LoadBool(result, true));
-		instructions.push(HlInstruction.Label(done));
+		instructions.emit(HlOp.JumpEqual, left, right, yes);
+		instructions.emit(HlOp.LoadBool, result, 0);
+		instructions.emit(HlOp.Jump, done);
+		instructions.emit(HlOp.Label, yes);
+		instructions.emit(HlOp.LoadBool, result, 1);
+		instructions.emit(HlOp.Label, done);
 	}
 
 	/** A call of function `functionName` with `row`'s operands. */
-	function lowerPlainCall(row:Int, output:IrValueId, functionName:String, instructions:Array<HlInstruction>,
+	function lowerPlainCall(row:Int, output:IrValueId, functionName:String, instructions:HlBodyBuilder,
 			registers:Array<Int>, registerTypes:Array<Int>):Void {
 		var body = requireBody();
 		var destination = defineRegister(output, registers, registerTypes);
@@ -2288,20 +2295,20 @@ class HlLower {
 				switch body.valueType(body.operand(row, index)) {
 					case Function(_, _):
 						var dynamicClosure = temporaryRegister(IrType.Dyn, registerTypes);
-						instructions.push(HlInstruction.ToDyn(dynamicClosure, args[index]));
+						instructions.emit(HlOp.ToDyn, dynamicClosure, args[index]);
 						args[index] = dynamicClosure;
 					default:
 				}
 		switch args.length {
-			case 0: instructions.push(HlInstruction.Call0(destination, functionIndex));
-			case 1: instructions.push(HlInstruction.Call1(destination, functionIndex, args[0]));
-			case 2: instructions.push(HlInstruction.Call2(destination, functionIndex, args[0], args[1]));
-			default: instructions.push(HlInstruction.CallN(destination, functionIndex, args));
+			case 0: instructions.emit(HlOp.Call0, destination, functionIndex);
+			case 1: instructions.emit(HlOp.Call1, destination, functionIndex, args[0]);
+			case 2: instructions.emit(HlOp.Call2, destination, functionIndex, args[0], args[1]);
+			default: instructions.emitPool(HlOp.CallN, destination, functionIndex, args);
 		}
 	}
 
 	function lowerCNativeCall(row:Int, output:IrValueId, registers:Array<Int>, registerTypes:Array<Int>,
-			instructions:Array<HlInstruction>):Void {
+			instructions:HlBodyBuilder):Void {
 		var body = requireBody();
 		var functionName = body.symbol(row).name, argumentCount = body.operandCount(row);
 		var native = cNatives.get(functionName);
@@ -2315,20 +2322,20 @@ class HlLower {
 		var invocation = HlLoweringDecisions.cNativeInvocation(native, argumentCount);
 		var callArguments = [for (_ in 0...3) temporaryRegister(IrType.RawPtr, registerTypes)];
 		for (index in 0...3)
-			instructions.push(HlInstruction.LoadString(callArguments[index], internString(invocation.strings[index])));
+			instructions.emit(HlOp.LoadString, callArguments[index], internString(invocation.strings[index]));
 		var resultNullable = invocation.nullable;
 		if (resultNullable != null) {
 			var ownership = temporaryRegister(IrType.RawPtr, registerTypes),
 				release = temporaryRegister(IrType.RawPtr, registerTypes),
 				nullable = temporaryRegister(IrType.Bool, registerTypes);
-			instructions.push(HlInstruction.LoadString(ownership, internString(invocation.strings[3])));
-			instructions.push(HlInstruction.LoadString(release, internString(invocation.strings[4])));
-			instructions.push(HlInstruction.LoadBool(nullable, resultNullable));
+			instructions.emit(HlOp.LoadString, ownership, internString(invocation.strings[3]));
+			instructions.emit(HlOp.LoadString, release, internString(invocation.strings[4]));
+			instructions.emit(HlOp.LoadBool, nullable, (resultNullable ? 1 : 0));
 			callArguments.push(ownership);
 			callArguments.push(release);
 			if (invocation.strings.length > 5) {
 				var length = temporaryRegister(IrType.RawPtr, registerTypes);
-				instructions.push(HlInstruction.LoadString(length, internString(invocation.strings[5])));
+				instructions.emit(HlOp.LoadString, length, internString(invocation.strings[5]));
 				callArguments.push(length);
 			}
 			callArguments.push(nullable);
@@ -2336,19 +2343,19 @@ class HlLower {
 		for (index in 0...argumentCount) {
 			var argument = body.operand(row, index), boxed = temporaryRegister(IrType.Dyn, registerTypes);
 			if (scratch.nullValues[argument])
-				instructions.push(HlInstruction.LoadNull(boxed));
+				instructions.emit(HlOp.LoadNull, boxed);
 			else
-				instructions.push(HlInstruction.ToDyn(boxed, requireRegister(argument, registers)));
+				instructions.emit(HlOp.ToDyn, boxed, requireRegister(argument, registers));
 			callArguments.push(boxed);
 		}
 		var dynamicResult = temporaryRegister(invocation.result, registerTypes);
-		instructions.push(HlInstruction.CallN(dynamicResult, requireFunction(invocation.invoker), callArguments));
+		instructions.emitPool(HlOp.CallN, dynamicResult, requireFunction(invocation.invoker), callArguments);
 		if (invocation.isVoid)
 			defineRegister(output, registers, registerTypes);
 		else if (!invocation.castsResult)
-			instructions.push(HlInstruction.Move(defineRegister(output, registers, registerTypes), dynamicResult));
+			instructions.emit(HlOp.Move, defineRegister(output, registers, registerTypes), dynamicResult);
 		else
-			instructions.push(HlInstruction.SafeCast(defineRegister(output, registers, registerTypes), dynamicResult));
+			instructions.emit(HlOp.SafeCast, defineRegister(output, registers, registerTypes), dynamicResult);
 	}
 
 	/**
@@ -2361,13 +2368,13 @@ class HlLower {
 	 */
 	function lowerDirectCNativeCall(row:Int, output:IrValueId, native:IrCNative, direct:DirectCNative,
 			registers:Array<Int>,
-			registerTypes:Array<Int>, instructions:Array<HlInstruction>):Void {
+			registerTypes:Array<Int>, instructions:HlBodyBuilder):Void {
 		var body = requireBody(), arguments:Array<Int> = [];
 		for (index in 0...direct.arguments.length) {
 			var code = direct.arguments[index], value = body.operand(row, index), type = native.arguments[index];
 			if (scratch.nullValues[value]) {
 				var empty = temporaryRegister(IrType.RawPtr, registerTypes);
-				instructions.push(HlInstruction.LoadNull(empty));
+				instructions.emit(HlOp.LoadNull, empty);
 				arguments.push(empty);
 				continue;
 			}
@@ -2375,14 +2382,14 @@ class HlLower {
 			arguments.push(switch [code, type] {
 				case [_, IrType.Bool]:
 					var converted = temporaryRegister(IrType.I32, registerTypes), done = freshLabel();
-					instructions.push(HlInstruction.LoadInt(converted, internInt(0)));
-					instructions.push(HlInstruction.JumpFalse(source, done));
-					instructions.push(HlInstruction.LoadInt(converted, internInt(1)));
-					instructions.push(HlInstruction.Label(done));
+					instructions.emit(HlOp.LoadInt, converted, internInt(0));
+					instructions.emit(HlOp.JumpFalse, source, done);
+					instructions.emit(HlOp.LoadInt, converted, internInt(1));
+					instructions.emit(HlOp.Label, done);
 					converted;
 				case [CValueCode.F32, IrType.F64]:
 					var converted = temporaryRegister(IrType.F32, registerTypes);
-					instructions.push(HlInstruction.ToSFloat(converted, source));
+					instructions.emit(HlOp.ToSFloat, converted, source);
 					converted;
 				case [CValueCode.I8 | CValueCode.U8 | CValueCode.I16 | CValueCode.U16, _]:
 					var converted = temporaryRegister(IrType.I32, registerTypes);
@@ -2392,12 +2399,12 @@ class HlLower {
 					var object = temporaryRegister(IrType.Bytes, registerTypes),
 						data = temporaryRegister(IrType.RawPtr, registerTypes),
 						done = freshLabel();
-					instructions.push(HlInstruction.LoadNull(data));
-					instructions.push(HlInstruction.JumpNull(source, done));
-					instructions.push(HlInstruction.UnsafeCast(object, source));
-					instructions.push(HlInstruction.GetMem(data, object,
-						constantRegister(HlLoweringDecisions.BYTES_DATA_OFFSET, instructions, registerTypes)));
-					instructions.push(HlInstruction.Label(done));
+					instructions.emit(HlOp.LoadNull, data);
+					instructions.emit(HlOp.JumpNull, source, done);
+					instructions.emit(HlOp.UnsafeCast, object, source);
+					instructions.emit(HlOp.GetMem, data, object,
+						constantRegister(HlLoweringDecisions.BYTES_DATA_OFFSET, instructions, registerTypes));
+					instructions.emit(HlOp.Label, done);
 					data;
 				case _: source;
 			});
@@ -2406,14 +2413,14 @@ class HlLower {
 			if (!native.blocking)
 				return;
 			var flag = temporaryRegister(IrType.Bool, registerTypes);
-			instructions.push(HlInstruction.LoadBool(flag, enabled));
-			instructions.push(HlInstruction.Call1(temporaryRegister(IrType.Void, registerTypes),
-				requireFunction(HlLoweringDecisions.BLOCKING_NATIVE), flag));
+			instructions.emit(HlOp.LoadBool, flag, (enabled ? 1 : 0));
+			instructions.emit(HlOp.Call1, temporaryRegister(IrType.Void, registerTypes),
+				requireFunction(HlLoweringDecisions.BLOCKING_NATIVE), flag);
 		}
 		setBlocking(true);
 		var resultType = HlLoweringDecisions.directCType(direct.result),
 			result = temporaryRegister(resultType, registerTypes);
-		instructions.push(HlInstruction.CallN(result, requireFunction(native.name), arguments));
+		instructions.emitPool(HlOp.CallN, result, requireFunction(native.name), arguments);
 		setBlocking(false);
 		if (direct.result == CValueCode.Void) {
 			defineRegister(output, registers, registerTypes);
@@ -2423,17 +2430,16 @@ class HlLower {
 		switch [direct.result, native.result] {
 			case [_, IrType.Bool]:
 				var done = freshLabel();
-				instructions.push(HlInstruction.LoadBool(destination, true));
-				instructions.push(HlInstruction.JumpNotEqual(result, constantRegister(0, instructions, registerTypes),
-					done));
-				instructions.push(HlInstruction.LoadBool(destination, false));
-				instructions.push(HlInstruction.Label(done));
+				instructions.emit(HlOp.LoadBool, destination, 1);
+				instructions.emit(HlOp.JumpNotEqual, result, constantRegister(0, instructions, registerTypes), done);
+				instructions.emit(HlOp.LoadBool, destination, 0);
+				instructions.emit(HlOp.Label, done);
 			case [CValueCode.F32, IrType.F64]:
-				instructions.push(HlInstruction.ToSFloat(destination, result));
+				instructions.emit(HlOp.ToSFloat, destination, result);
 			case [CValueCode.I8 | CValueCode.U8 | CValueCode.I16 | CValueCode.U16, _]:
 				narrowInteger(destination, result, direct.result, registerTypes, instructions);
 			case _:
-				instructions.push(HlInstruction.Move(destination, result));
+				instructions.emit(HlOp.Move, destination, result);
 		}
 	}
 
@@ -2446,25 +2452,25 @@ class HlLower {
 
 	/** `destination` set to `source` converted to narrow C integer `code` and back to I32: sign- or zero-extended. */
 	function narrowInteger(destination:Int, source:Int, code:CValueCode, registerTypes:Array<Int>,
-			instructions:Array<HlInstruction>):Void {
+			instructions:HlBodyBuilder):Void {
 		var bits = code == CValueCode.I8 || code == CValueCode.U8 ? 8 : 16;
 		if (code == CValueCode.U8 || code == CValueCode.U16) {
-			instructions.push(HlInstruction.BitAnd(destination, source,
-				constantRegister((1 << bits) - 1, instructions, registerTypes)));
+			instructions.emit(HlOp.BitAnd, destination, source,
+				constantRegister((1 << bits) - 1, instructions, registerTypes));
 			return;
 		}
 		var shift = constantRegister(32 - bits, instructions, registerTypes);
-		instructions.push(HlInstruction.ShiftLeft(destination, source, shift));
-		instructions.push(HlInstruction.ShiftRight(destination, destination, shift));
+		instructions.emit(HlOp.ShiftLeft, destination, source, shift);
+		instructions.emit(HlOp.ShiftRight, destination, destination, shift);
 	}
 
 	function lowerFieldGet(row:Int, output:IrValueId, registers:Array<Int>, registerTypes:Array<Int>,
-			instructions:Array<HlInstruction>):Void {
+			instructions:HlBodyBuilder):Void {
 		var body = requireBody();
 		var object = body.operand(row, 0), fieldName = body.symbol(row).name, local = scratch.scalarLocals.get(object);
 		if (local != null) {
 			var source:Int = cast local.fields.get(fieldName);
-			instructions.push(HlInstruction.Move(defineRegister(output, registers, registerTypes), source));
+			instructions.emit(HlOp.Move, defineRegister(output, registers, registerTypes), source);
 			return;
 		}
 		var objectType = body.valueType(object),
@@ -2474,18 +2480,18 @@ class HlLower {
 			storageType = internNativeStorage(outputType, nativeLayout);
 		if (outputType.match(I64) && storageType != null && narrowerThanRegister(outputType, nativeLayout)) {
 			var stored = temporaryRegisterType(storageType, registerTypes);
-			instructions.push(HlInstruction.FieldGet(stored, requireRegister(object, registers),
-				requireObjectField(objectType, object, fieldName)));
-			instructions.push(HlInstruction.ToInt(destination, stored));
+			instructions.emit(HlOp.FieldGet, stored, requireRegister(object, registers),
+				requireObjectField(objectType, object, fieldName));
+			instructions.emit(HlOp.ToInt, destination, stored);
 			if (nativeLayout != null && !nativeLayout.signed) {
 				var shift = temporaryRegister(IrType.I32, registerTypes);
-				instructions.push(HlInstruction.LoadInt(shift, internInt(32)));
-				instructions.push(HlInstruction.ShiftLeft(destination, destination, shift));
-				instructions.push(HlInstruction.UnsignedShiftRight(destination, destination, shift));
+				instructions.emit(HlOp.LoadInt, shift, internInt(32));
+				instructions.emit(HlOp.ShiftLeft, destination, destination, shift);
+				instructions.emit(HlOp.UnsignedShiftRight, destination, destination, shift);
 			}
 		} else
-			instructions.push(HlInstruction.FieldGet(destination, requireRegister(object, registers),
-				requireObjectField(objectType, object, fieldName)));
+			instructions.emit(HlOp.FieldGet, destination, requireRegister(object, registers),
+				requireObjectField(objectType, object, fieldName));
 		// A byte or short field reads at its width, sign-extended when its type is flavored signed: the runtime widens it.
 	}
 
@@ -2494,38 +2500,37 @@ class HlLower {
 	 * instruction the VM compiles at load; a block reached by falling through needs none. Debug locations and the positions of
 	 * debug assignments follow the instructions that stay.
 	 */
-	function dropUnreferencedLabels(instructions:Array<HlInstruction>, debugLocations:Array<HlDebugLocation>,
+	function dropUnreferencedLabels(instructions:HlBodyBuilder, debugLocations:Array<HlDebugLocation>,
 			assignments:Array<HlDebugAssignment>):Void {
 		var referenced = scratch.referencedLabels;
 		referenced.clear();
-		for (instruction in instructions)
-			switch instruction {
-				case JumpSignedLessOrEqual(_, _, target), JumpSignedLess(_, _, target), JumpUnsignedLess(_, _, target),
-					JumpNull(_, target), JumpEqual(_, _, target), JumpTrue(_, target), Jump(target), Trap(_, target, _),
-					JumpFalse(_, target), JumpNotNull(_, target), JumpNotEqual(_, _, target), JumpNotLess(_, _, target),
-					JumpNotGreaterOrEqual(_, _, target), JumpSignedGreaterOrEqual(_, _, target),
-					JumpSignedGreater(_, _, target),
-					JumpUnsignedGreaterOrEqual(_, _, target):
+		var length = instructions.length;
+		for (index in 0...length) {
+			var op:HlOp = instructions.opcodes[index];
+			if (op == HlOp.Switch) {
+				var start = instructions.c[index], count = instructions.d[index];
+				for (i in 0...count)
+					referenced.add(instructions.pool[start + i]);
+			} else {
+				var target = HlBody.jumpTargetOf(op, instructions.a[index], instructions.b[index],
+					instructions.c[index]);
+				if (target >= 0)
 					referenced.add(target);
-				case Switch(_, targets):
-					for (target in targets)
-						referenced.add(target);
-				default:
-			}
-		var located = debugLocations.length == instructions.length, kept = 0, positions = scratch.keptPositions;
-		positions.truncate(0);
-		for (index in 0...instructions.length) {
-			positions.push(kept);
-			switch instructions[index] {
-				case Label(id) if (!referenced.has(id)):
-				default:
-					instructions[kept] = instructions[index];
-					if (located)
-						debugLocations[kept] = debugLocations[index];
-					kept++;
 			}
 		}
-		if (kept == instructions.length)
+		var located = debugLocations.length == length, kept = 0, positions = scratch.keptPositions;
+		positions.truncate(0);
+		for (index in 0...length) {
+			positions.push(kept);
+			if (instructions.opcodes[index] == HlOp.Label && !referenced.has(instructions.a[index]))
+				continue;
+			if (kept != index)
+				instructions.copyRow(kept, index);
+			if (located)
+				debugLocations[kept] = debugLocations[index];
+			kept++;
+		}
+		if (kept == length)
 			return;
 		positions.push(kept);
 		instructions.truncate(kept);
@@ -2827,7 +2832,7 @@ class HlLower {
 	 * then the values written and where.
 	 */
 	function emitPhiMoves(from:Int, registers:Array<Int>, registerTypes:Array<Int>,
-			instructions:Array<HlInstruction>):Void {
+			instructions:HlBodyBuilder):Void {
 		if (scratch.moveTarget[from] == -2)
 			throw new InternalError("Phi elimination requires split critical edges");
 		var writtenValues = scratch.writtenValues,
@@ -2844,7 +2849,7 @@ class HlLower {
 			if (destination != source) {
 				writtenValues.push(destinations[start]);
 				writtenPositions.push(instructions.length);
-				instructions.push(HlInstruction.Move(destination, source));
+				instructions.emit(HlOp.Move, destination, source);
 			}
 			return;
 		}
@@ -2882,7 +2887,7 @@ class HlLower {
 			if (ready < 0) {
 				var saved = pendingDestinations[0],
 					temporary = temporaryRegisterType(registerTypes[saved], registerTypes);
-				instructions.push(HlInstruction.Move(temporary, saved));
+				instructions.emit(HlOp.Move, temporary, saved);
 				for (index in 0...pendingSources.length)
 					if (pendingSources[index] == saved)
 						pendingSources[index] = temporary;
@@ -2891,7 +2896,7 @@ class HlLower {
 			var destination = pendingDestinations[ready], source = pendingSources[ready];
 			writtenValues.push(pendingValues[ready]);
 			writtenPositions.push(instructions.length);
-			instructions.push(HlInstruction.Move(destination, source));
+			instructions.emit(HlOp.Move, destination, source);
 			for (index in ready...pendingDestinations.length - 1) {
 				pendingDestinations[index] = pendingDestinations[index + 1];
 				pendingSources[index] = pendingSources[index + 1];
@@ -2903,34 +2908,62 @@ class HlLower {
 		}
 	}
 
-	/** The jump taken when a comparison holds; `target` may be filled in later with `withJumpTarget`. */
-	static function comparisonJump(operation:Int, leftNull:Bool, rightNull:Bool, leftReg:Int, rightReg:Int,
-			target:Int):HlInstruction {
-		var label = target;
-		if (operation == 2 && (leftNull || rightNull))
-			return HlInstruction.JumpNull(leftNull ? rightReg : leftReg, label);
-		return switch operation {
-			case 0: HlInstruction.JumpSignedLess(leftReg, rightReg, label);
-			case 1: HlInstruction.JumpSignedLessOrEqual(leftReg, rightReg, label);
-			default: HlInstruction.JumpEqual(leftReg, rightReg, label);
+	/** Records the pending fused comparison jump (without a target yet). */
+	function setFusedComparison(operation:Int, leftNull:Bool, rightNull:Bool, leftReg:Int, rightReg:Int,
+			float:Bool):Void {
+		fusedPendingFloat = float;
+		if (operation == 2 && (leftNull || rightNull)) {
+			fusedPendingOp = HlOp.JumpNull;
+			fusedPendingA = leftNull ? rightReg : leftReg;
+			fusedPendingB = 0;
+		} else {
+			fusedPendingOp = switch operation {
+				case 0: HlOp.JumpSignedLess;
+				case 1: HlOp.JumpSignedLessOrEqual;
+				default: HlOp.JumpEqual;
+			};
+			fusedPendingA = leftReg;
+			fusedPendingB = rightReg;
+		}
+	}
+
+	/** Emits the jump taken when a comparison holds to `target`. */
+	static function emitComparisonJump(instructions:HlBodyBuilder, operation:Int, leftNull:Bool, rightNull:Bool,
+			leftReg:Int, rightReg:Int, target:Int):Void {
+		if (operation == 2 && (leftNull || rightNull)) {
+			instructions.emit(HlOp.JumpNull, leftNull ? rightReg : leftReg, target);
+			return;
+		}
+		var op:HlOp = switch operation {
+			case 0: HlOp.JumpSignedLess;
+			case 1: HlOp.JumpSignedLessOrEqual;
+			default: HlOp.JumpEqual;
 		};
+		instructions.emit(op, leftReg, rightReg, target);
 	}
 
 	/**
-	 * The jump taken exactly when the comparison `jump` is not, to `target`. Floats (`float`) use the VM's "not" jumps, taken on NaN too;
-	 * the VM compares those as floats only, so integers use the signed complements.
+	 * Emits the jump taken exactly when the fused comparison is not, to `target`. Floats (`float`) use the VM's "not" jumps,
+	 * taken on NaN too; the VM compares those as floats only, so integers use the signed complements.
 	 */
-	static function complementJump(jump:HlInstruction, target:Int, float:Bool):HlInstruction
-		return switch jump {
-			case JumpSignedLess(left, right, _): float ? HlInstruction.JumpNotLess(left, right,
-				target) : HlInstruction.JumpSignedGreaterOrEqual(left, right, target);
+	static function emitComplementJump(instructions:HlBodyBuilder, op:HlOp, left:Int, right:Int, target:Int,
+			float:Bool):Void
+		switch op {
+			case HlOp.JumpSignedLess:
+				instructions.emit(float ? HlOp.JumpNotLess : HlOp.JumpSignedGreaterOrEqual, left, right, target);
 			// !(left <= right) is !(right >= left), and for integers left > right
-			case JumpSignedLessOrEqual(left, right, _): float ? HlInstruction.JumpNotGreaterOrEqual(right, left,
-				target) : HlInstruction.JumpSignedGreater(left, right, target);
-			case JumpNull(value, _): HlInstruction.JumpNotNull(value, target);
-			case JumpEqual(left, right, _): HlInstruction.JumpNotEqual(left, right, target);
-			default: throw new InternalError("Not a comparison jump");
-		};
+			case HlOp.JumpSignedLessOrEqual:
+				if (float)
+					instructions.emit(HlOp.JumpNotGreaterOrEqual, right, left, target);
+				else
+					instructions.emit(HlOp.JumpSignedGreater, left, right, target);
+			case HlOp.JumpNull:
+				instructions.emit(HlOp.JumpNotNull, left, target);
+			case HlOp.JumpEqual:
+				instructions.emit(HlOp.JumpNotEqual, left, right, target);
+			default:
+				throw new InternalError("Not a comparison jump");
+		}
 
 	static function isFloat(type:IrType):Bool
 		return switch type {
@@ -2938,28 +2971,29 @@ class HlLower {
 			default: false;
 		};
 
-	static function withJumpTarget(jump:HlInstruction, target:Int):HlInstruction
-		return switch jump {
-			case JumpSignedLess(left, right, _): HlInstruction.JumpSignedLess(left, right, target);
-			case JumpSignedLessOrEqual(left, right, _): HlInstruction.JumpSignedLessOrEqual(left, right, target);
-			case JumpNull(value, _): HlInstruction.JumpNull(value, target);
-			case JumpEqual(left, right, _): HlInstruction.JumpEqual(left, right, target);
-			default: throw new InternalError("Not a comparison jump");
-		};
+	static function emitFusedJump(instructions:HlBodyBuilder, op:HlOp, left:Int, right:Int, target:Int):Void
+		switch op {
+			case HlOp.JumpSignedLess, HlOp.JumpSignedLessOrEqual, HlOp.JumpEqual:
+				instructions.emit(op, left, right, target);
+			case HlOp.JumpNull:
+				instructions.emit(HlOp.JumpNull, left, target);
+			default:
+				throw new InternalError("Not a comparison jump");
+		}
 
 	function lowerComparison(output:IrValueId, left:IrValueId, right:IrValueId, operation:Int, leftNull:Bool,
-			rightNull:Bool, registers:Array<Int>, registerTypes:Array<Int>, instructions:Array<HlInstruction>):Void {
+			rightNull:Bool, registers:Array<Int>, registerTypes:Array<Int>, instructions:HlBodyBuilder):Void {
 		var destination = defineRegister(output, registers, registerTypes);
 		var leftReg = requireRegister(left, registers),
 			rightReg = requireRegister(right, registers);
 		var trueLabel = freshLabel(),
 			endLabel = freshLabel();
-		instructions.push(comparisonJump(operation, leftNull, rightNull, leftReg, rightReg, trueLabel));
-		instructions.push(HlInstruction.LoadBool(destination, false));
-		instructions.push(HlInstruction.Jump(endLabel));
-		instructions.push(HlInstruction.Label(trueLabel));
-		instructions.push(HlInstruction.LoadBool(destination, true));
-		instructions.push(HlInstruction.Label(endLabel));
+		emitComparisonJump(instructions, operation, leftNull, rightNull, leftReg, rightReg, trueLabel);
+		instructions.emit(HlOp.LoadBool, destination, 0);
+		instructions.emit(HlOp.Jump, endLabel);
+		instructions.emit(HlOp.Label, trueLabel);
+		instructions.emit(HlOp.LoadBool, destination, 1);
+		instructions.emit(HlOp.Label, endLabel);
 	}
 
 	/**
@@ -2967,10 +3001,10 @@ class HlLower {
 	 * converts its two halves, each exactly, and adds them: one rounding, as a native unsigned conversion makes.
 	 */
 	function lowerUnsignedToFloat(output:IrValueId, value:IrValueId, registers:Array<Int>, registerTypes:Array<Int>,
-			instructions:Array<HlInstruction>):Void {
+			instructions:HlBodyBuilder):Void {
 		var body = requireBody(), source = requireRegister(value, registers);
 		if (!body.valueType(value).match(I64)) {
-			instructions.push(HlInstruction.ToUFloat(defineRegister(output, registers, registerTypes), source));
+			instructions.emit(HlOp.ToUFloat, defineRegister(output, registers, registerTypes), source);
 			return;
 		}
 		var count = temporaryRegister(IrType.I64, registerTypes),
@@ -2980,15 +3014,15 @@ class HlLower {
 			highFloat = temporaryRegister(IrType.F64, registerTypes),
 			lowFloat = temporaryRegister(IrType.F64, registerTypes),
 			scale = temporaryRegister(IrType.F64, registerTypes);
-		instructions.push(HlInstruction.LoadInt(count, internInt(32)));
-		instructions.push(HlInstruction.UnsignedShiftRight(highWide, source, count));
-		instructions.push(HlInstruction.ToInt(high, highWide));
-		instructions.push(HlInstruction.ToInt(low, source));
-		instructions.push(HlInstruction.ToUFloat(highFloat, high));
-		instructions.push(HlInstruction.ToUFloat(lowFloat, low));
-		instructions.push(HlInstruction.LoadFloat(scale, internFloat(4294967296.0)));
-		instructions.push(HlInstruction.Mul(highFloat, highFloat, scale));
-		instructions.push(HlInstruction.Add(defineRegister(output, registers, registerTypes), highFloat, lowFloat));
+		instructions.emit(HlOp.LoadInt, count, internInt(32));
+		instructions.emit(HlOp.UnsignedShiftRight, highWide, source, count);
+		instructions.emit(HlOp.ToInt, high, highWide);
+		instructions.emit(HlOp.ToInt, low, source);
+		instructions.emit(HlOp.ToUFloat, highFloat, high);
+		instructions.emit(HlOp.ToUFloat, lowFloat, low);
+		instructions.emit(HlOp.LoadFloat, scale, internFloat(4294967296.0));
+		instructions.emit(HlOp.Mul, highFloat, highFloat, scale);
+		instructions.emit(HlOp.Add, defineRegister(output, registers, registerTypes), highFloat, lowFloat);
 	}
 
 	/** A label of the function being lowered that no block has: block `b` is label `b`. */
@@ -3041,14 +3075,14 @@ class HlLower {
 	 * The byte offset register of the address `pointer` for a memory access, with its base register in `memoryBase`: a folded
 	 * offset's pointer and byte offset, or `pointer` itself at a zero offset.
 	 */
-	function memoryAddress(pointer:IrValueId, instructions:Array<HlInstruction>, registers:Array<Int>,
+	function memoryAddress(pointer:IrValueId, instructions:HlBodyBuilder, registers:Array<Int>,
 			registerTypes:Array<Int>):Int {
 		if (folded(pointer)) {
 			memoryBase = requireRegister(IrValueId.of(scratch.foldedPointers[pointer]), registers);
 			return requireRegister(IrValueId.of(scratch.foldedOffsets[pointer]), registers);
 		}
 		var zeroOffset = temporaryRegister(IrType.I32, registerTypes);
-		instructions.push(HlInstruction.LoadInt(zeroOffset, internInt(0)));
+		instructions.emit(HlOp.LoadInt, zeroOffset, internInt(0));
 		memoryBase = requireRegister(pointer, registers);
 		return zeroOffset;
 	}
@@ -3074,8 +3108,8 @@ class HlLower {
 	 * allocates nothing.
 	 */
 	function lowerStringLiteral(destination:Int, value:String, registerTypes:Array<Int>,
-			instructions:Array<HlInstruction>):Void
-		instructions.push(HlInstruction.GlobalGet(destination, internStringLiteral(value)));
+			instructions:HlBodyBuilder):Void
+		instructions.emit(HlOp.GlobalGet, destination, internStringLiteral(value));
 
 	/**
 	 * A constructor without fields denotes one value, so it is made the first time it is evaluated and kept in a global;
@@ -3083,17 +3117,17 @@ class HlLower {
 	 * adds simply starts out null.
 	 */
 	function lowerEnumConstant(destination:Int, typeName:String, constructor:Int,
-			instructions:Array<HlInstruction>):Void {
+			instructions:HlBodyBuilder):Void {
 		var global = internEnumValue(typeName, constructor),
 			make = freshLabel(),
 			done = freshLabel();
-		instructions.push(HlInstruction.GlobalGet(destination, global));
-		instructions.push(HlInstruction.JumpNull(destination, make));
-		instructions.push(HlInstruction.Jump(done));
-		instructions.push(HlInstruction.Label(make));
-		instructions.push(HlInstruction.MakeEnum(destination, constructor, []));
-		instructions.push(HlInstruction.GlobalSet(global, destination));
-		instructions.push(HlInstruction.Label(done));
+		instructions.emit(HlOp.GlobalGet, destination, global);
+		instructions.emit(HlOp.JumpNull, destination, make);
+		instructions.emit(HlOp.Jump, done);
+		instructions.emit(HlOp.Label, make);
+		instructions.emitPool(HlOp.MakeEnum, destination, constructor, []);
+		instructions.emit(HlOp.GlobalSet, global, destination);
+		instructions.emit(HlOp.Label, done);
 	}
 
 	/** The array bounds proved and validated in the block being lowered, and the loops' proofs of the function. */
@@ -3141,7 +3175,7 @@ class HlLower {
 	 * A pair proven in range with nothing but arithmetic in between skips the test. A call in between may shrink the array,
 	 * so `a[i] += f(x)` tests again after `f`, and raises if `f` removed the element.
 	 */
-	function lowerRawArrayWrite(array:IrValueId, index:IrValueId, source:Int, instructions:Array<HlInstruction>,
+	function lowerRawArrayWrite(array:IrValueId, index:IrValueId, source:Int, instructions:HlBodyBuilder,
 			registers:Array<Int>, registerTypes:Array<Int>):Void {
 		var body = requireBody();
 		var arrayType = body.valueType(array), elementShift = rawArrayShift(arrayType);
@@ -3154,36 +3188,36 @@ class HlLower {
 				inRange = freshLabel(),
 				size = temporaryRegister(IrType.I32, registerTypes),
 				unused = temporaryRegister(IrType.Void, registerTypes);
-			instructions.push(HlInstruction.ArraySize(size, arrayRegister));
-			instructions.push(HlInstruction.JumpUnsignedLess(indexRegister, size, inRange));
-			instructions.push(HlInstruction.Label(outOfRange));
-			instructions.push(HlInstruction.Call2(unused, requireFunction(rawArrayCheckName(arrayType)), arrayRegister,
-				indexRegister));
-			instructions.push(HlInstruction.Label(inRange));
+			instructions.emit(HlOp.ArraySize, size, arrayRegister);
+			instructions.emit(HlOp.JumpUnsignedLess, indexRegister, size, inRange);
+			instructions.emit(HlOp.Label, outOfRange);
+			instructions.emit(HlOp.Call2, unused, requireFunction(rawArrayCheckName(arrayType)), arrayRegister,
+				indexRegister);
+			instructions.emit(HlOp.Label, inRange);
 			arrayBounds.prove(array, index);
 		}
 		var key = arrayBounds.pair(array, index), offset = elementOffsets.get(key);
 		if (offset == null) {
 			var shift = temporaryRegister(IrType.I32, registerTypes);
 			offset = temporaryRegister(IrType.I32, registerTypes);
-			instructions.push(HlInstruction.LoadInt(shift, internInt(elementShift)));
-			instructions.push(HlInstruction.ShiftLeft(offset, indexRegister, shift));
+			instructions.emit(HlOp.LoadInt, shift, internInt(elementShift));
+			instructions.emit(HlOp.ShiftLeft, offset, indexRegister, shift);
 			elementOffsets.set(key, offset);
 		}
 		var data = temporaryRegister(IrType.Bytes, registerTypes);
-		instructions.push(HlInstruction.RefData(data, arrayRegister));
-		instructions.push(HlInstruction.SetMem(data, offset, source));
+		instructions.emit(HlOp.RefData, data, arrayRegister);
+		instructions.emit(HlOp.SetMem, data, offset, source);
 	}
 
 	/** The two references a reference-identity test compares, as raw pointers. */
-	function identityPointers(row:Int, instructions:Array<HlInstruction>, registers:Array<Int>,
+	function identityPointers(row:Int, instructions:HlBodyBuilder, registers:Array<Int>,
 			registerTypes:Array<Int>):Array<Int> {
 		var body = requireBody();
 		var pointers:Array<Int> = [];
 		for (index in 0...body.operandCount(row)) {
 			var source = requireRegister(body.operand(row, index), registers);
 			var pointer = temporaryRegister(IrType.RawPtr, registerTypes);
-			instructions.push(HlInstruction.UnsafeCast(pointer, source));
+			instructions.emit(HlOp.UnsafeCast, pointer, source);
 			pointers.push(pointer);
 		}
 		return pointers;
@@ -3191,7 +3225,7 @@ class HlLower {
 
 	/** An array push or byte read or write: the common case inline, the native on the slow path. */
 	function lowerRuntimeFastPath(row:Int, output:IrValueId, name:String, kind:HlCallKind,
-			instructions:Array<HlInstruction>, registers:Array<Int>, registerTypes:Array<Int>):Void {
+			instructions:HlBodyBuilder, registers:Array<Int>, registerTypes:Array<Int>):Void {
 		var body = requireBody();
 		var push = kind == ArrayPush, get = kind == BytesGet;
 		var destination = defineRegister(output, registers, registerTypes);
@@ -3201,58 +3235,58 @@ class HlLower {
 		var size = temporaryRegister(IrType.I32, registerTypes);
 		// The array was checked before the row (`HlLoweringDecisions.receiverOf`); null bytes take the native.
 		if (!push)
-			instructions.push(HlInstruction.JumpNull(args[0], slow));
+			instructions.emit(HlOp.JumpNull, args[0], slow);
 		// The header is read through an object type laid out like it: one field access per header field. The fast path falls
 		// through; the slow path is the native, which keeps allocation and error behavior.
 		var header = temporaryRegisterType(internRuntimeHeader(push ? ArrayHeader : BytesHeader), registerTypes);
-		instructions.push(HlInstruction.UnsafeCast(header, args[0]));
+		instructions.emit(HlOp.UnsafeCast, header, args[0]);
 		if (push) {
 			var capacity = temporaryRegister(IrType.I32, registerTypes);
 			var one = temporaryRegister(IrType.I32, registerTypes);
-			instructions.push(HlInstruction.FieldGet(size, header, 1));
-			instructions.push(HlInstruction.FieldGet(capacity, header, 2));
-			instructions.push(HlInstruction.JumpUnsignedGreaterOrEqual(size, capacity, slow));
-			instructions.push(HlInstruction.LoadInt(one, internInt(1)));
-			instructions.push(HlInstruction.Add(destination, size, one));
-			instructions.push(HlInstruction.FieldSet(header, 1, destination));
+			instructions.emit(HlOp.FieldGet, size, header, 1);
+			instructions.emit(HlOp.FieldGet, capacity, header, 2);
+			instructions.emit(HlOp.JumpUnsignedGreaterOrEqual, size, capacity, slow);
+			instructions.emit(HlOp.LoadInt, one, internInt(1));
+			instructions.emit(HlOp.Add, destination, size, one);
+			instructions.emit(HlOp.FieldSet, header, 1, destination);
 			var data = temporaryRegister(IrType.RawPtr, registerTypes);
-			instructions.push(HlInstruction.RefData(data, args[0]));
+			instructions.emit(HlOp.RefData, data, args[0]);
 			var parts = IrArrayNatives.parse(name);
 			switch parts == null ? null : parts.element {
 				// An 8- or 16-bit element is written at its byte offset; it holds no reference to record.
 				case I8 | U8:
-					instructions.push(HlInstruction.SetI8(data, size, args[1]));
+					instructions.emit(HlOp.SetI8, data, size, args[1]);
 				case I16 | U16:
 					var offset = temporaryRegister(IrType.I32, registerTypes);
-					instructions.push(HlInstruction.Add(offset, size, size));
-					instructions.push(HlInstruction.SetI16(data, offset, args[1]));
+					instructions.emit(HlOp.Add, offset, size, size);
+					instructions.emit(HlOp.SetI16, data, offset, args[1]);
 				default:
 					// OSetref performs the managed store/write barrier without OSetArray's native bounds helper.
 					var slot = temporaryRegisterType(internReference(body.valueType(body.operand(row, 1))),
 						registerTypes);
-					instructions.push(HlInstruction.UnsafeCast(slot, data));
-					instructions.push(HlInstruction.RefOffset(slot, slot, size));
-					instructions.push(HlInstruction.Setref(slot, args[1]));
+					instructions.emit(HlOp.UnsafeCast, slot, data);
+					instructions.emit(HlOp.RefOffset, slot, slot, size);
+					instructions.emit(HlOp.Setref, slot, args[1]);
 			}
 		} else {
 			var data = temporaryRegister(IrType.RawPtr, registerTypes);
-			instructions.push(HlInstruction.FieldGet(size, header, 1));
-			instructions.push(HlInstruction.JumpUnsignedGreaterOrEqual(args[1], size, slow));
-			instructions.push(HlInstruction.FieldGet(data, header, 0));
+			instructions.emit(HlOp.FieldGet, size, header, 1);
+			instructions.emit(HlOp.JumpUnsignedGreaterOrEqual, args[1], size, slow);
+			instructions.emit(HlOp.FieldGet, data, header, 0);
 			if (get)
-				instructions.push(HlInstruction.GetI8(destination, data, args[1]));
+				instructions.emit(HlOp.GetI8, destination, data, args[1]);
 			else {
-				instructions.push(HlInstruction.SetI8(data, args[1], args[2]));
-				instructions.push(HlInstruction.LoadBool(destination, true));
+				instructions.emit(HlOp.SetI8, data, args[1], args[2]);
+				instructions.emit(HlOp.LoadBool, destination, 1);
 			}
 		}
-		instructions.push(HlInstruction.Jump(done));
-		instructions.push(HlInstruction.Label(slow));
+		instructions.emit(HlOp.Jump, done);
+		instructions.emit(HlOp.Label, slow);
 		if (args.length == 2)
-			instructions.push(HlInstruction.Call2(destination, requireFunction(name), args[0], args[1]));
+			instructions.emit(HlOp.Call2, destination, requireFunction(name), args[0], args[1]);
 		else
-			instructions.push(HlInstruction.CallN(destination, requireFunction(name), args));
-		instructions.push(HlInstruction.Label(done));
+			instructions.emitPool(HlOp.CallN, destination, requireFunction(name), args);
+		instructions.emit(HlOp.Label, done);
 	}
 
 	function temporaryRegister(type:IrType, types:Array<Int>):Int {

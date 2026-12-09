@@ -1,8 +1,9 @@
 package compiler.hl.incremental;
 
 import compiler.core.InternalError;
+import compiler.hl.HlBody;
 import compiler.hl.HlFunction;
-import compiler.hl.HlFunction.HlInstruction;
+import compiler.hl.HlOp;
 import compiler.hl.incremental.HlSymbolRequest.HlRemap;
 
 /**
@@ -57,9 +58,9 @@ class HlLink {
 
 	/** `fn` with the indices `remap` gives it, as function `own`. */
 	public static function rewritten(fn:HlFunction, own:Int, remap:HlRemap):HlFunction
-		return new HlFunction(index(remap, HlRequestKeys.TYPES, fn.type, "function type"), own,
+		return HlFunction.ofBody(index(remap, HlRequestKeys.TYPES, fn.type, "function type"), own,
 			[for (register in fn.registers) index(remap, HlRequestKeys.TYPES, register, "register type")],
-			[for (instruction in fn.opcodes) rewrite(instruction, remap)], fn.debugLocations,
+			rewriteBody(fn.body, remap), fn.debugLocations,
 			[for (assignment in fn.debugAssignments)
 			{
 				name: index(remap, HlRequestKeys.STRINGS, assignment.name, "debug name"), position: assignment.position,
@@ -84,34 +85,31 @@ class HlLink {
 		return to;
 	}
 
-	static function rewrite(instruction:HlInstruction, remap:HlRemap):HlInstruction
-		return switch instruction {
-			case LoadInt(destination, constant): LoadInt(destination,
-				index(remap, HlRequestKeys.INTS, constant, "integer constant"));
-			case LoadFloat(destination, constant): LoadFloat(destination,
-				index(remap, HlRequestKeys.FLOATS, constant, "float constant"));
-			case LoadString(destination, constant): LoadString(destination,
-				index(remap, HlRequestKeys.STRINGS, constant, "string"));
-			case LoadType(destination, type): LoadType(destination, index(remap, HlRequestKeys.TYPES, type, "type"));
-			case GlobalGet(destination, global): GlobalGet(destination,
-				index(remap, HlRequestKeys.GLOBALS, global, "global"));
-			case GlobalSet(global, source): GlobalSet(index(remap, HlRequestKeys.GLOBALS, global, "global"), source);
-			case Call0(destination, callee): Call0(destination,
-				index(remap, HlRequestKeys.FUNCTIONS, callee, "function"));
-			case Call1(destination, callee, argument): Call1(destination,
-				index(remap, HlRequestKeys.FUNCTIONS, callee, "function"),
-				argument);
-			case Call2(destination, callee, first, second): Call2(destination,
-				index(remap, HlRequestKeys.FUNCTIONS, callee, "function"), first, second);
-			case CallN(destination, callee, arguments): CallN(destination,
-				index(remap, HlRequestKeys.FUNCTIONS, callee, "function"),
-				arguments);
-			case StaticClosure(destination, callee): StaticClosure(destination,
-				index(remap, HlRequestKeys.FUNCTIONS, callee, "function"));
-			case InstanceClosure(destination, callee, receiver): InstanceClosure(destination,
-				index(remap, HlRequestKeys.FUNCTIONS, callee, "function"), receiver);
-			case New(destination, type, extra): New(destination,
-				index(remap, HlRequestKeys.TYPES, type, "allocated type"), extra);
-			default: instruction;
-		};
+	static function rewriteBody(body:HlBody, remap:HlRemap):HlBody {
+		var count = body.length;
+		if (count == 0)
+			return HlBody.EMPTY;
+		var a = body.a.copy(), b = body.b.copy();
+		for (i in 0...count)
+			switch body.opcode(i) {
+				case HlOp.LoadInt:
+					b[i] = index(remap, HlRequestKeys.INTS, b[i], "integer constant");
+				case HlOp.LoadFloat:
+					b[i] = index(remap, HlRequestKeys.FLOATS, b[i], "float constant");
+				case HlOp.LoadString:
+					b[i] = index(remap, HlRequestKeys.STRINGS, b[i], "string");
+				case HlOp.LoadType:
+					b[i] = index(remap, HlRequestKeys.TYPES, b[i], "type");
+				case HlOp.GlobalGet:
+					b[i] = index(remap, HlRequestKeys.GLOBALS, b[i], "global");
+				case HlOp.GlobalSet:
+					a[i] = index(remap, HlRequestKeys.GLOBALS, a[i], "global");
+				case HlOp.Call0 | HlOp.Call1 | HlOp.Call2 | HlOp.CallN | HlOp.StaticClosure | HlOp.InstanceClosure:
+					b[i] = index(remap, HlRequestKeys.FUNCTIONS, b[i], "function");
+				case HlOp.New:
+					b[i] = index(remap, HlRequestKeys.TYPES, b[i], "allocated type");
+				default:
+			}
+		return new HlBody(body.opcodes, a, b, body.c, body.d, body.pool);
+	}
 }
