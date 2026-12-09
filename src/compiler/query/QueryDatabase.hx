@@ -197,13 +197,26 @@ class QueryDatabase {
 	 * segment, which replaces the segments before it). Between builds only: a frame still open would leave reads no memo holds.
 	 */
 	public function save(identity:String, whole:Bool):compiler.query.QueryStore.QueryStoreSegment {
+		var output = new compiler.query.QueryStore.QueryStoreWriter();
+		write(output, identity, whole);
+		return output.finish([revision, inputRevision]);
+	}
+
+	/** Writes a segment as `save` does, to `output` as it is written, so that the segment is never held whole. */
+	public function stream(identity:String, whole:Bool, output:compiler.query.QueryStore.QueryStoreOutput):Void {
+		var writer = compiler.query.QueryStore.QueryStoreWriter.streaming(output);
+		write(writer, identity, whole);
+		writer.finishStream([revision, inputRevision]);
+	}
+
+	/** The body of a segment (`save`), and its revision recorded as the last saved. */
+	function write(output:compiler.query.QueryStore.QueryStoreWriter, identity:String, whole:Bool):Void {
 		if (frames.length > 0)
 			throw new compiler.core.InternalError("a query store is written between builds");
 		if (!readsComplete)
 			throw new compiler.core
 				.InternalError("a query store is not written from a database whose reads are partial");
-		var output = new compiler.query.QueryStore.QueryStoreWriter(),
-			persisted = [for (kind in kinds) if (kind.persists()) kind],
+		var persisted = [for (kind in kinds) if (kind.persists()) kind],
 			since = whole ? 0 : savedAt;
 		if (whole)
 			for (table in tables)
@@ -224,7 +237,6 @@ class QueryDatabase {
 			table.save(output);
 		}
 		savedAt = revision;
-		return output.finish([revision, inputRevision]);
 	}
 
 	/**

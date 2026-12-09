@@ -102,6 +102,14 @@ class QueryStoreMain {
 	static function segmentsRead(directory:String):Int
 		return QueryStoreFiles.read(directory).segments.length;
 
+	/** Writes the segment `segment` gives, made before, as `QueryStoreFiles.save` streams one. */
+	static function held(@:escaping segment:Bool->compiler.query.QueryStore.QueryStoreSegment):(Bool,
+		compiler.query.QueryStore.QueryStoreOutput) -> Void
+		return (whole, output) -> {
+			var bytes = segment(whole).bytes();
+			output.append(bytes, 0, bytes.length);
+		};
+
 	static function expect(value:Bool, message:String):Void
 		if (!value)
 			throw message;
@@ -237,19 +245,27 @@ class QueryStoreMain {
 		if (temp == null)
 			temp = "out";
 		var directory = temp + "/query-store-" + Std.random(0x7fffffff);
-		var tip = QueryStoreFiles.save(directory, 0, 16, _ -> baseSegment);
-		tip = QueryStoreFiles.save(directory, tip, 16, whole -> whole ? baseSegment : deltaSegment);
+		var tip = QueryStoreFiles.save(directory, 0, 16, held(_ -> baseSegment));
+		tip = QueryStoreFiles.save(directory, tip, 16, held(whole -> whole ? baseSegment : deltaSegment));
 		expect(QueryStoreFiles.count(directory) == 2, "two segments on disk");
-		expect(QueryStoreFiles.save(directory, tip - 1, 16, whole -> whole ? baseSegment : deltaSegment) == tip + 1
+		expect(QueryStoreFiles.save(directory, tip - 1, 16, held(whole -> whole ? baseSegment : deltaSegment))
+			== tip + 1
 			&& QueryStoreFiles.count(directory) == 1, "a segment made after one that is not the last is written whole");
-		QueryStoreFiles.save(directory, tip + 1, 16, whole -> whole ? baseSegment : deltaSegment);
+		QueryStoreFiles.save(directory, tip + 1, 16, held(whole -> whole ? baseSegment : deltaSegment));
 		var e = new Process(60, 0, true);
 		expect(e.database.load(IDENTITY, QueryStoreFiles.read(directory).segments), "the segments on disk load");
 		e.build([1, 5, 3]);
 		var eBefore = e.database.computations;
 		expect(e.totalAt(1) == 8 && e.database.computations == eBefore, "the store on disk holds the last build");
-		QueryStoreFiles.save(directory, 0, 16, _ -> e.database.save(IDENTITY, true));
+		var laidOut = e.database.save(IDENTITY, true).bytes();
+		QueryStoreFiles.save(directory, 0, 16, (_, output) -> e.database.stream(IDENTITY, true, output));
 		expect(QueryStoreFiles.count(directory) == 1, "a compaction leaves one segment");
+		// A segment streamed to its file, its section lengths written back and its checksum taken over the file, is the one laid
+		// out in memory.
+		var written =
+			[for (name in sys.FileSystem.readDirectory(directory)) if (StringTools.endsWith(name, ".segment")) name];
+		expect(written.length == 1 && sys.io.File.getBytes(directory + "/" + written[0]).compare(laidOut) == 0,
+			"a streamed segment is the segment laid out in memory, byte for byte");
 		// A segment the compaction replaced but could not remove (one a process maps, on Windows) is not the store's, and goes when
 		// a process holding the lock can remove it.
 		var replaced = directory + "/00000001.segment";
@@ -275,7 +291,7 @@ class QueryStoreMain {
 		// Stores of other identities go past their age, then while the stores are over their size; the current one stays.
 		var root = temp + "/query-stores-" + Std.random(0x7fffffff);
 		for (name in ["a", "b", "c"])
-			QueryStoreFiles.save(root + "/" + name, 0, 16, _ -> baseSegment);
+			QueryStoreFiles.save(root + "/" + name, 0, 16, held(_ -> baseSegment));
 		QueryStoreFiles.evict(root, root + "/b", 1e9, base.length * 3);
 		expect(QueryStoreFiles.stores(root).length == 3, "stores within their age and size are kept");
 		QueryStoreFiles.evict(root, root + "/b", 1e9, base.length * 2);

@@ -94,12 +94,14 @@ class QueryStoreFiles {
 	}
 
 	/**
-	 * Writes the segment `write` makes after segment `tip`, the last this process loaded or wrote: one of what changed since
-	 * (`write(false)`), or a whole one that replaces the store (`write(true)`) when the store's last segment is another, or the
-	 * store has `compactAt` segments. Returns the new tip, or -1, writing nothing, when another process held the store too long.
+	 * Writes the segment `write` streams to the output it is given (`QueryDatabase.stream`) after segment `tip`, the last this
+	 * process loaded or wrote: one of what changed since (`write(false, _)`), or a whole one that replaces the store
+	 * (`write(true, _)`) when the store's last segment is another, or the store has `compactAt` segments. The segment is written
+	 * to a file of its own as it is made, its checksum then taken over the file and put in its prologue, and the file is named
+	 * only then. Returns the new tip, or -1, writing nothing, when another process held the store too long.
 	 */
 	public static function save(directory:String, tip:Int, compactAt:Int,
-			write:Bool->compiler.query.QueryStore.QueryStoreSegment):Int {
+			write:(Bool, compiler.query.QueryStore.QueryStoreOutput) -> Void):Int {
 		if (!FileSystem.exists(directory))
 			FileSystem.createDirectory(directory);
 		var release = lock(directory);
@@ -109,18 +111,18 @@ class QueryStoreFiles {
 			var older = files(directory),
 				last = older.length == 0 ? 0 : older[older.length - 1].number;
 			var whole = tip == 0 || last != tip || live(directory).length >= compactAt;
-			var segment = write(whole),
-				target = path(directory, last + 1, whole),
+			var target = path(directory, last + 1, whole),
 				temporary = target + ".tmp." + Std.string(Std.random(0x3fffffff));
-			var output = File.write(temporary, true);
+			var output = new StreamedSegment(temporary);
 			try {
-				segment.writeTo(output);
+				write(whole, output);
+				output.close();
+				StreamedSegment.sign(temporary);
 			} catch (error:haxe.Exception) {
 				output.close();
 				FileSystem.deleteFile(temporary);
 				throw error;
 			}
-			output.close();
 			CompilerDriver.replaceFile(temporary, target);
 			if (whole)
 				removeReplaced(directory);
@@ -275,4 +277,50 @@ typedef SegmentFile = {
 typedef StoreSegments = {
 	final segments:Array<Bytes>;
 	final tip:Int;
+}
+
+/** A segment streamed to a file (`QueryStoreFiles.save`): appended as it is written, its section lengths written back in place. */
+private class StreamedSegment implements compiler.query.QueryStore.QueryStoreOutput {
+	final output:sys.io.FileOutput;
+	var open = true;
+
+	public function new(path:String)
+		output = File.write(path, true);
+
+	public function append(bytes:Bytes, from:Int, length:Int):Void
+		output.writeFullBytes(bytes, from, length);
+
+	public function patch(at:Int, value:Int):Void {
+		output.seek(at, sys.io.FileSeek.SeekBegin);
+		output.writeInt32(value);
+		output.seek(0, sys.io.FileSeek.SeekEnd);
+	}
+
+	public function close():Void
+		if (open) {
+			open = false;
+			output.close();
+		}
+
+	/** Puts the checksum of the segment written at `path` (`SegmentChecksum`, over its bytes after the checksum) in its prologue. */
+	public static function sign(path:String):Void {
+		var input = File.read(path, true),
+			sum = new compiler.query.QueryStore.SegmentChecksum(),
+			piece = Bytes.alloc(1 << 22);
+		try {
+			input.seek(compiler.query.QueryStore.SegmentChecksum.START, sys.io.FileSeek.SeekBegin);
+			while (true) {
+				var read = input.readBytes(piece, 0, piece.length);
+				if (read <= 0)
+					break;
+				sum.add(piece, 0, read);
+			}
+		} catch (_:haxe.io.Eof) {}
+		input.close();
+		var lanes = sum.finish(), update = File.update(path, true);
+		update.seek(8, sys.io.FileSeek.SeekBegin);
+		update.writeInt32(lanes.first);
+		update.writeInt32(lanes.second);
+		update.close();
+	}
 }

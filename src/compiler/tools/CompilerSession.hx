@@ -458,7 +458,7 @@ class CompilerSession {
 			return;
 		var named = storeIdentity(identity);
 		var tip = QueryStoreFiles.save(store, store == queryStore ? queryStoreTip : 0, QUERY_STORE_SEGMENTS,
-			whole -> queries.save(named, whole));
+			(whole, output) -> queries.stream(named, whole, output));
 		// Another process held the store: the next save writes what this one would have.
 		if (tip < 0)
 			return;

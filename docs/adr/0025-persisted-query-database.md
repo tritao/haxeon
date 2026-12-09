@@ -857,7 +857,10 @@ Processes share a store through its lock (`store.lock`, the runtime's `flock`/`L
 segments and to write one. The manifest of Part C is not built, because each segment carries its own checksum and its
 rename is the commit point. The segment number is the generation: a session keeps the number of the last segment it
 loaded or wrote, and writes a segment of what changed only when that is still the store's last. Otherwise, as at the
-compaction limit, it writes the store whole. A store held past a minute is passed over, and the build runs without it.
+compaction limit, it writes the store whole. Since format 10 a segment is streamed to its file as it is written: a prologue (the magic, the version, the
+checksum and where the trailer starts), the body, then a trailer with the header and the name table, which are known only at
+the end. A section's length is written back into the file, and the checksum is taken over the file before its rename, so a
+whole store is never held in memory. A store held past a minute is passed over, and the build runs without it.
 The checksum adds about 50 ms to the self-compile's answer. Two processes building into one store in turn, twelve rounds,
 wrote the bytes a build without a store writes, with no discard. Every byte is read and checked when the store opens, so
 the mid-build case of `StoreUnreadable` waits for L3 and L4's lazy reads.

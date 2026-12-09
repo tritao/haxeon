@@ -69,15 +69,31 @@ class QueryValueCodec<V> {
 }
 
 /**
+ * Where a streamed segment goes (`QueryStoreWriter.streaming`): bytes appended in order, and an Int written over four bytes
+ * appended before, at their offset from the segment's start.
+ */
+interface QueryStoreOutput {
+	function append(bytes:Bytes, from:Int, length:Int):Void;
+	function patch(at:Int, value:Int):Void;
+}
+
+/**
  * Writes a store: Ints, floats, names and keys into the body, every name and key once into the file's name table. The file is
- * the magic, the version, the checksum of what follows it (`SegmentChecksum`), the header's Ints, the name table, then what the
- * kinds wrote, each kind in a section of its own. The body is kept in chunks, which the segment writes one after the other
- * (`QueryStoreSegment`): a store written whole is the size of the database, and is neither grown by copies nor copied again into
- * one buffer.
+ * its prologue (the magic, the version, the checksum of what follows it, `SegmentChecksum`, and where the trailer starts), the
+ * body, what the kinds wrote, each kind in a section of its own, then the trailer: the header's Ints and the name table, which
+ * are known only once the body is. The body is kept in chunks, which the segment writes one after the other
+ * (`QueryStoreSegment`), or each written to the output as it fills (`streaming`): a store written whole is the size of the
+ * database, and is neither grown by copies nor copied again into one buffer, and a streamed one is not held at all.
  */
 class QueryStoreWriter {
 	public static inline final MAGIC = 0x53514851; // "QHQS", little-endian
-	public static inline final VERSION = 9;
+	public static inline final VERSION = 10;
+
+	/** The prologue's size: the magic, the version, the checksum's two Ints and where the trailer starts. */
+	public static inline final PROLOGUE = 20;
+
+	/** Where the prologue says the trailer starts. */
+	public static inline final TRAILER_AT = 16;
 
 	static inline final FIRST_CHUNK = 1 << 16;
 	static inline final LARGEST_CHUNK = 1 << 22;
@@ -106,9 +122,26 @@ class QueryStoreWriter {
 	/** The digest of what was written since `startDigest`, texts by their characters: null when none is being taken. */
 	var running:Null<WideDigest> = null;
 
+	/** Where each chunk goes once full, when the segment is streamed (`streaming`): its chunks are not kept. */
+	final output:Null<QueryStoreOutput>;
+
 	@:allow(compiler.query)
-	function new(keepsBytes = true)
+	function new(keepsBytes = true, ?output:QueryStoreOutput) {
 		body = keepsBytes ? nextChunkOf(FIRST_CHUNK) : null;
+		this.output = output;
+		if (output != null) {
+			// The checksum and where the trailer starts are written once known (`finishStream`).
+			var prologue = Bytes.alloc(PROLOGUE);
+			prologue.setInt32(0, MAGIC);
+			prologue.setInt32(4, VERSION);
+			output.append(prologue, 0, PROLOGUE);
+		}
+	}
+
+	/** A writer that writes its segment to `output` as it goes, and its trailer and prologue at the end (`finishStream`). */
+	@:allow(compiler.query)
+	static function streaming(output:QueryStoreOutput):QueryStoreWriter
+		return new QueryStoreWriter(true, output);
 
 	/** A writer that keeps nothing of what is written but its digest (`takeDigest`), to tell whether two writes write the same. */
 	public static function digesting():QueryStoreWriter {
@@ -271,6 +304,11 @@ class QueryStoreWriter {
 			held.setInt32(at - flushed, value);
 			return;
 		}
+		var streamed = output;
+		if (streamed != null) {
+			streamed.patch(PROLOGUE + at, value);
+			return;
+		}
 		var index = chunks.length - 1;
 		while (chunkStarts[index] > at)
 			index--;
@@ -287,6 +325,23 @@ class QueryStoreWriter {
 			flushed + length);
 	}
 
+	/**
+	 * Ends a streamed segment: the rest of the body, the trailer, and where it starts. The checksum is the output's to take, over
+	 * the bytes as they ended (`SegmentChecksum.START` on).
+	 */
+	@:allow(compiler.query)
+	function finishStream(header:Array<Int>):Void {
+		var held = body, streamed = output;
+		if (held == null || streamed == null)
+			throw new InternalError("a query store segment streamed from a writer that keeps it or only digests");
+		streamed.append(held, 0, length);
+		flushed += length;
+		length = 0;
+		var trailer = QueryStoreSegment.trailer(header, names);
+		streamed.append(trailer, 0, trailer.length);
+		streamed.patch(TRAILER_AT, PROLOGUE + flushed);
+	}
+
 	function nameId(value:String):Int {
 		var id = nameIds.get(value);
 		if (id == null) {
@@ -297,11 +352,23 @@ class QueryStoreWriter {
 		return id;
 	}
 
-	/** Puts the chunk being written with those before and starts the next, of at least `room` bytes; returns it. */
+	/**
+	 * Puts the chunk being written with those before, or writes it to the output, and starts the next, of at least `room` bytes;
+	 * returns it. A streamed writer writes the next chunk into the same buffer when it has the room.
+	 */
 	function startChunk(room:Int):Bytes {
 		var held = body;
 		if (held == null)
 			throw new InternalError("a chunk started by a query store writer that only digests");
+		var streamed = output;
+		if (streamed != null) {
+			streamed.append(held, 0, length);
+			flushed += length;
+			length = 0;
+			if (held.length < room)
+				body = held = nextChunkOf(room);
+			return held;
+		}
 		chunks.push(held);
 		chunkLengths.push(length);
 		chunkStarts.push(flushed);
@@ -322,73 +389,83 @@ class QueryStoreWriter {
 }
 
 /**
- * A segment as `QueryStoreWriter` made it: its head (the magic, the version, the checksum, the header, the name table and the
- * body's length) and the body's chunks. It is written to a file piece by piece (`writeTo`), or laid out in one buffer (`bytes`)
- * for a store kept in memory.
+ * A segment as `QueryStoreWriter` made it, kept in memory: its prologue, the body's chunks and its trailer (the header and the name
+ * table). It is written to a file piece by piece (`writeTo`), or laid out in one buffer (`bytes`) for a store kept in memory.
  */
 class QueryStoreSegment {
-	final head:Bytes;
+	final prologue:Bytes;
 	final pieces:Array<Bytes>;
 
 	/** How much of each piece the segment holds. */
 	final pieceLengths:Array<Int>;
+
+	final tail:Bytes;
 
 	/** The segment's size in bytes. */
 	public final length:Int;
 
 	@:allow(compiler.query)
 	function new(header:Array<Int>, names:Array<String>, pieces:Array<Bytes>, pieceLengths:Array<Int>, bodyLength:Int) {
+		var prologue = Bytes.alloc(QueryStoreWriter.PROLOGUE), tail = trailer(header, names);
+		prologue.setInt32(0, QueryStoreWriter.MAGIC);
+		prologue.setInt32(4, QueryStoreWriter.VERSION);
+		prologue.setInt32(QueryStoreWriter.TRAILER_AT, QueryStoreWriter.PROLOGUE + bodyLength);
+		var sum = new SegmentChecksum();
+		sum.add(prologue, SegmentChecksum.START, QueryStoreWriter.PROLOGUE - SegmentChecksum.START);
+		for (index in 0...pieces.length)
+			sum.add(pieces[index], 0, pieceLengths[index]);
+		sum.add(tail, 0, tail.length);
+		var lanes = sum.finish();
+		prologue.setInt32(8, lanes.first);
+		prologue.setInt32(12, lanes.second);
+		this.prologue = prologue;
+		this.pieces = pieces;
+		this.pieceLengths = pieceLengths;
+		this.tail = tail;
+		length = QueryStoreWriter.PROLOGUE + bodyLength + tail.length;
+	}
+
+	/** The trailer of a segment: the header's Ints, then the name table, each name its size and its UTF-8 bytes. */
+	@:allow(compiler.query)
+	static function trailer(header:Array<Int>, names:Array<String>):Bytes {
 		var encoded = [for (name in names) Bytes.ofString(name)],
-			size = 4 * (7 + header.length + encoded.length);
+			size = 4 * (2 + header.length + encoded.length);
 		for (name in encoded)
 			size += name.length;
-		var head = Bytes.alloc(size), at = 0;
+		var result = Bytes.alloc(size), at = 0;
 		function put(value:Int):Void {
-			head.setInt32(at, value);
+			result.setInt32(at, value);
 			at += 4;
 		}
-		put(QueryStoreWriter.MAGIC);
-		put(QueryStoreWriter.VERSION);
-		put(0);
-		put(0);
 		put(header.length);
 		for (value in header)
 			put(value);
 		put(encoded.length);
 		for (name in encoded) {
 			put(name.length);
-			head.blit(at, name, 0, name.length);
+			result.blit(at, name, 0, name.length);
 			at += name.length;
 		}
-		put(bodyLength);
-		var sum = new SegmentChecksum();
-		sum.add(head, SegmentChecksum.START, head.length - SegmentChecksum.START);
-		for (index in 0...pieces.length)
-			sum.add(pieces[index], 0, pieceLengths[index]);
-		var lanes = sum.finish();
-		head.setInt32(8, lanes.first);
-		head.setInt32(12, lanes.second);
-		this.head = head;
-		this.pieces = pieces;
-		this.pieceLengths = pieceLengths;
-		length = head.length + bodyLength;
+		return result;
 	}
 
 	/** Writes the segment to `output`. */
 	public function writeTo(output:haxe.io.Output):Void {
-		output.writeFullBytes(head, 0, head.length);
+		output.writeFullBytes(prologue, 0, prologue.length);
 		for (index in 0...pieces.length)
 			output.writeFullBytes(pieces[index], 0, pieceLengths[index]);
+		output.writeFullBytes(tail, 0, tail.length);
 	}
 
 	/** The segment in one buffer. */
 	public function bytes():Bytes {
-		var result = Bytes.alloc(length), at = head.length;
-		result.blit(0, head, 0, head.length);
+		var result = Bytes.alloc(length), at = prologue.length;
+		result.blit(0, prologue, 0, prologue.length);
 		for (index in 0...pieces.length) {
 			result.blit(at, pieces[index], 0, pieceLengths[index]);
 			at += pieceLengths[index];
 		}
+		result.blit(at, tail, 0, tail.length);
 		return result;
 	}
 }
@@ -430,12 +507,15 @@ class QueryStoreReader {
 		if (bytes.length < 8 || bytes.getInt32(0) != QueryStoreWriter.MAGIC
 			|| bytes.getInt32(4) != QueryStoreWriter.VERSION)
 			return null;
-		if (bytes.length < SegmentChecksum.START)
+		if (bytes.length < QueryStoreWriter.PROLOGUE)
 			throw new StoreUnreadable("a query store segment is cut short");
 		var sum = SegmentChecksum.of(bytes, SegmentChecksum.START);
 		if (bytes.getInt32(8) != sum.first || bytes.getInt32(12) != sum.second)
 			throw new StoreUnreadable("a query store segment does not match its checksum");
-		var at = SegmentChecksum.START;
+		var trailerAt = bytes.getInt32(QueryStoreWriter.TRAILER_AT);
+		if (trailerAt < QueryStoreWriter.PROLOGUE || trailerAt > bytes.length)
+			throw new StoreUnreadable("a query store segment is cut short");
+		var at = trailerAt;
 		function next():Int {
 			if (at + 4 > bytes.length)
 				throw new StoreUnreadable("a query store segment is cut short");
@@ -452,10 +532,9 @@ class QueryStoreReader {
 			nameStarts.push(at);
 			at += size;
 		}
-		var size = next();
-		if (size < 0 || at + size != bytes.length)
+		if (at != bytes.length)
 			throw new StoreUnreadable("a query store segment is cut short");
-		return new QueryStoreReader(bytes, nameStarts, header, at, at + size);
+		return new QueryStoreReader(bytes, nameStarts, header, QueryStoreWriter.PROLOGUE, trailerAt);
 	}
 
 	public inline function int():Int {
