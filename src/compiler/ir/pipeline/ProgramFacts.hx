@@ -50,7 +50,7 @@ class ProgramFacts {
 	/** The native ABI the program's C types take their widths from (`HxiAbi.forTarget`); "" for none. */
 	public var nativeAbiTarget = "";
 
-	/** Derived on every build when declarations changed; kept across builds while `matchesTyped` holds. */
+	/** Derived on every build when declarations changed; kept across builds while `holdsFor` holds. */
 	public static function of(typed:TypedProgram):ProgramFacts {
 		var facts = new ProgramFacts();
 		for (enumDecl in typed.enums)
@@ -74,14 +74,17 @@ class ProgramFacts {
 	}
 
 	/**
-	 * Whether `current` yields the same `ProgramFacts` as `previous`, fast-pathed on declaration identity and comparing only the
-	 * few fields `addEnum`/`addClass` read when a single class or specialized enum was refreshed.
+	 * Whether these facts, derived from the program whose declarations are `previous`, are those of `current`: fast-pathed on
+	 * declaration identity, comparing only the few fields `addEnum`/`addClass` read when a single class or specialized enum was
+	 * refreshed. It reads the declarations alone, which a session keeps without the last program's function bodies.
 	 */
-	public static function matchesTyped(previous:TypedProgram, current:TypedProgram):Bool {
-		if (previous == current)
+	public function holdsFor(previous:compiler.types.TypedDeclarations, current:TypedProgram):Bool {
+		if (nativeAbiTarget != current.nativeAbiTarget)
+			return false;
+		if (previous.enums == current.enums && previous.interfaces == current.interfaces
+			&& previous.classes == current.classes && previous.genericOwnerAliases == current.genericOwnerAliases)
 			return true;
-		if (previous.nativeAbiTarget != current.nativeAbiTarget
-			|| previous.enums.length != current.enums.length
+		if (previous.enums.length != current.enums.length
 			|| previous.interfaces.length != current.interfaces.length
 			|| previous.classes.length != current.classes.length)
 			return false;

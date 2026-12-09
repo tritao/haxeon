@@ -926,11 +926,11 @@ class FrontendCompilation {
 			build.typedNew = typedNew;
 			build.nativeTypeDescriptors = typedNew.nativeTypeDescriptors;
 			context.frontendTypedFunctions = typedNew.functions.length;
-			var previousTyped = context.state.lastTypedProgram,
+			var previousDeclarations = context.state.typedDeclarations,
 				previousFacts = context.state.lastProgramFacts,
 				programFacts:compiler.ir.pipeline.ProgramFacts;
-			if (previousTyped != null && previousFacts != null
-				&& compiler.ir.pipeline.ProgramFacts.matchesTyped(previousTyped, typedNew)) {
+			if (previousDeclarations != null && previousFacts != null
+				&& previousFacts.holdsFor(previousDeclarations, typedNew)) {
 				if (context.options.checkReuse) {
 					var fresh = compiler.ir.pipeline.ProgramFacts.of(typedNew),
 						diff = previousFacts.difference(fresh);
@@ -1740,7 +1740,8 @@ class FrontendCompilation {
 			// A function kept as the last build made it, already published at this module's current revision with its IR
 			// and key paths unchanged, needs no copy of the module state.
 			var unit = current == null ? null : current.units.get(fn.name);
-			if (unit != null && unit.typed == fn && unit.typedAt == current.revision && unit.keyPathUses == keyPathRecord
+			if (unit != null && unit.typed == fn && unit.typedAt == current.revision
+				&& unit.keyPathUses == keyPathRecord
 				&& !(indexSemantics && current.semanticModel != null && !defaultCopy(build, fn))
 				&& lowerToIr && !unit.irPending && unit.ir != null)
 				continue;
@@ -2015,7 +2016,7 @@ class FrontendCompilation {
 			if (inferred.exists(fn.name))
 				publish(owners.get(fn.name), fn.name,
 					TFunction([for (argument in fn.arguments) argument.type], fn.result, []));
-		var previous = context.state.lastTypedProgram,
+		var previous = context.state.typedDeclarations,
 			previousClasses = previous == null ? null : previous.classes,
 			classes = build.typed().classes;
 		for (index in 0...classes.length) {

@@ -55,7 +55,7 @@ class SessionState {
 	/** Last successfully assembled typed program; failed edits never replace it. Only its observers read it, not the next build. */
 	public var lastTypedProgram:Null<TypedProgram> = null;
 
-	/** Immutable `ProgramFacts` derived from `lastTypedProgram`, reused while declarations hold. */
+	/** Immutable `ProgramFacts` derived from the program of `typedDeclarations`, reused while they hold (`ProgramFacts.holdsFor`). */
 	public var lastProgramFacts:Null<compiler.ir.pipeline.ProgramFacts> = null;
 
 	/** The lifetime group of each declaration that names one (`SemanticProgram.lifetimeGroups`), kept for the backend. */
