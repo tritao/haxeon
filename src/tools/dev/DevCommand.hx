@@ -49,8 +49,8 @@ import tools.dev.ToolArtifacts.ToolRequest;
  *       Fail on a test file under tests/ that no suite, test driver case or workflow runs (TestRegistration).
  *
  *   haxeon dev check-host-bindings
- *       Fail on a native binding or a HashLink type under src/: the host is reached through std or lib/portable
- *       (HostBindings).
+ *       Fail on a native binding or a HashLink type outside stdlib/ and lib/portable/ (and the tests of the VM and the
+ *       bindings themselves): the host is reached through std or lib/portable (HostBindings).
  */
 class DevCommand {
 	/** Runs the command in `arguments` on the checkout the SDK at `sdk` was built from: every command but hl-stat needs one. */
@@ -243,7 +243,7 @@ class DevCommand {
 		},
 		{
 			usage: "check-host-bindings",
-			summary: "Fail on a native binding or a HashLink type under src/, which reaches the host through std or lib/portable"
+			summary: "Fail on a native binding or a HashLink type outside stdlib/ and lib/portable/ (and the tests of the VM and bindings)"
 		},
 	];
 

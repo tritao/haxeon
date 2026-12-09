@@ -39,13 +39,14 @@ class CompileWorker {
 		process = new Process(command[0], command.slice(1).concat([rendezvous, '--owner=${driverProcessId()}']));
 	}
 
-	#if hl
-	@:hlNative("std", "sys_getpid") static function driverProcessId():Int
-		return 0;
-	#else
-	static function driverProcessId():Int
-		throw new haxe.Exception("The test driver runs on HashLink");
-	#end
+	// Stock Haxe type-checks the driver with the build tool it runs in, but only Haxeon builds it to run.
+	static function driverProcessId():Int {
+		#if haxeon
+		return std.process.Environment.id();
+		#else
+		throw new haxe.Exception("The test driver runs only as Haxeon built it");
+		#end
+	}
 
 	/** Waits until the server has published how to reach it, and returns its port. */
 	function ready():Int {

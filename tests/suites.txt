@@ -54,7 +54,8 @@ no-nul-literals                  quick,ci    -- bash tests/integration/test-no-n
 # Every test script, hxml entry file and test main under tests/ is run by a suite, the driver or a workflow, or is listed with its
 # reason in tests/unregistered.txt (src/tools/dev/TestRegistration.hx).
 test-registration                quick,ci    -- scripts/haxeon dev check-tests
-# src/ binds no natives and names no hl.* types: the host is reached through std or lib/portable (src/tools/dev/HostBindings.hx).
+# Only stdlib/ and lib/portable/ bind natives or name hl.* types, but the tests of the VM and the bindings themselves and
+# third-party sources (src/tools/dev/HostBindings.hx lists them with why).
 host-bindings                    quick,ci    -- scripts/haxeon dev check-host-bindings
 hashlink-replace                 ci          -- bash tests/integration/test-hashlink-replace.sh
 # haxeon script.hx: a script runs with its arguments, status and neighbours; a compile error fails it quietly.

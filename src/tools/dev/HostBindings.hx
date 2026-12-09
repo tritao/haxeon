@@ -1,31 +1,45 @@
 package tools.dev;
 
+import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Token;
 import haxe.io.Path;
-import sys.FileSystem;
 import sys.io.File;
+import sys.io.Process;
 
 /**
- * `haxeon dev check-host-bindings`: fails when code under src/ binds a native (`@:hlNative`) or names a HashLink type
- * (`hl.*`). The compiler and its tools reach the host through the standard library, in code only Haxeon builds, or through
- * `lib/portable`, in the code stock Haxe builds too (ADR 0006, its 2026-12-09 amendment): each binding has one home there.
- * Strings and comments do not count, and every branch of a file's conditional compilation does, read once for each
- * combination of the defines the file tests.
+ * `haxeon dev check-host-bindings`: fails when a Haxe file of the checkout binds a native (`@:hlNative`) or names a
+ * HashLink type (`hl.*`) outside the places that own them. The compiler, its tools, the packages and the scripts reach the
+ * host through the standard library, in code only Haxeon builds, or through `lib/portable`, in the code stock Haxe builds
+ * too (ADR 0006, its 2026-12-09 amendment): each binding has one home there. The files are those git tracks; strings and
+ * comments do not count, and every branch of a file's conditional compilation does, read once for each combination of
+ * the defines the file tests.
  */
 class HostBindings {
-	static inline final ROOT = "src";
+	/** The places a binding may be, by path prefix, and why. */
+	static final EXEMPT = [
+		"stdlib/" => "the standard library, where bindings live",
+		"lib/portable/" => "the bridges the compiler core takes under both compilers",
+		"vendor/" => "third-party sources",
+		"tests/compiler/" => "tests of the compiler, natives and their rules among them",
+		"tests/differential/" => "programs compared across targets, the HashLink-only parts included",
+		"tests/ffi/" => "tests of the native bindings",
+		"tests/fixtures/" => "fixture programs and native libraries the tests bind",
+		"tests/formatter/" => "formatter inputs that spell HashLink types",
+		"tests/native/" => "tests of native libraries",
+		"tests/programs/" => "test programs, which exercise the VM and the collector directly",
+		"tests/runtime/" => "tests of the VM and the collector",
+		"tests/TestMain.hx" => "the compiler's tests, natives and their rules among them"
+	];
 
 	public static function run(arguments:Array<String>, home:String):Int {
 		if (arguments.length != 0) {
 			Sys.stderr().writeString("Usage: haxeon dev check-host-bindings\n");
 			return 2;
 		}
-		var files = [], problems = [];
-		collect(Path.join([home, ROOT]), ROOT, files);
-		files.sort(Reflect.compare);
+		var files = [for (path in tracked(home)) if (!exempt(path)) path], problems = [];
 		for (relative in files)
 			for (problem in check(relative, File.getContent(Path.join([home, relative]))))
 				problems.push(problem);
@@ -36,8 +50,27 @@ class HostBindings {
 				.writeString('FAIL: reach the host through std.* (Haxeon-only code) or lib/portable (the compiler core)\n');
 			return 1;
 		}
-		Sys.println('PASS: the ${files.length} files under $ROOT/ bind no natives and name no hl.* types');
+		Sys.println('PASS: the ${files.length} checked Haxe files bind no natives and name no hl.* types');
 		return 0;
+	}
+
+	static function exempt(path:String):Bool {
+		for (prefix in EXEMPT.keys())
+			if (StringTools.startsWith(path, prefix))
+				return true;
+		return false;
+	}
+
+	/** The Haxe files git tracks in the checkout at `home`, relative to it and sorted. */
+	static function tracked(home:String):Array<String> {
+		var process = new Process("git", ["-C", home, "ls-files", "--", "*.hx"]);
+		var output = process.stdout.readAll().toString(), status = process.exitCode();
+		process.close();
+		if (status != 0)
+			throw new InternalError('git ls-files failed in $home (status $status)');
+		var files = output.split("\n").filter(path -> path != "");
+		files.sort(Reflect.compare);
+		return files;
 	}
 
 	/** The bindings in the file `path` holding `text`, under any combination of the defines it tests. */
@@ -73,13 +106,4 @@ class HostBindings {
 		var code = StringTools.fastCodeAt(name, 0);
 		return code >= "A".code && code <= "Z".code;
 	}
-
-	static function collect(directory:String, relative:String, into:Array<String>):Void
-		for (name in FileSystem.readDirectory(directory)) {
-			var path = Path.join([directory, name]), child = '$relative/$name';
-			if (FileSystem.isDirectory(path))
-				collect(path, child, into);
-			else if (StringTools.endsWith(name, ".hx"))
-				into.push(child);
-		}
 }

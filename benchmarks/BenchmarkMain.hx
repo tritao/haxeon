@@ -1,5 +1,3 @@
-package;
-
 import compiler.Compiler;
 import compiler.Compiler.CompileMetrics;
 import compiler.hl.HlWriter;
@@ -7,6 +5,7 @@ import haxe.Json;
 import haxe.io.Bytes;
 import std.code.LoadedModule;
 import std.code.Patch;
+import std.memory.Collector;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
@@ -207,8 +206,8 @@ class BenchmarkMain {
 			source = fixture("pragtical/plugins/SearchPlugin.hx"),
 			revision = initial.revision,
 			samples:Array<Sample> = [];
-		hl.Gc.major();
-		var rssBefore = residentKb(), heapBefore = hl.Gc.stats().currentMemory;
+		Collector.collectFully();
+		var rssBefore = residentKb(), heapBefore = Collector.heapBytes().toFloat();
 		if (mode == "runtime") {
 			var patches:Array<{
 				base:Int,
@@ -229,9 +228,9 @@ class BenchmarkMain {
 				});
 				revision = build.revision;
 			}
-			hl.Gc.major();
+			Collector.collectFully();
 			rssBefore = residentKb();
-			heapBefore = hl.Gc.stats().currentMemory;
+			heapBefore = Collector.heapBytes().toFloat();
 			for (patch in patches) {
 				var started = stamp();
 				module.apply(new Patch(patch.base, patch.revision, patch.bytes, patch.functions)).unwrap();
@@ -257,14 +256,14 @@ class BenchmarkMain {
 	}
 
 	static function finishSoak(samples:Array<Sample>, module:LoadedModule, rssBefore:Int, heapBefore:Float):Dynamic {
-		hl.Gc.major();
+		Collector.collectFully();
 		var rssAfter = residentKb(), result:Dynamic = summarize(samples);
 		Reflect.setField(result, "rssBeforeKb", rssBefore);
 		Reflect.setField(result, "rssAfterKb", rssAfter);
 		Reflect.setField(result, "rssGrowthKb", rssAfter - rssBefore);
 		Reflect.setField(result, "heapBeforeBytes", heapBefore);
-		Reflect.setField(result, "heapAfterBytes", hl.Gc.stats().currentMemory);
-		Reflect.setField(result, "heapGrowthBytes", hl.Gc.stats().currentMemory - heapBefore);
+		Reflect.setField(result, "heapAfterBytes", Collector.heapBytes().toFloat());
+		Reflect.setField(result, "heapGrowthBytes", Collector.heapBytes().toFloat() - heapBefore);
 		Reflect.setField(result, "patchJitCount", module.stats().patchJits);
 		Reflect.setField(result, "liveCodeAllocations", module.stats().liveAllocations);
 		Reflect.setField(result, "retiredCodeAllocations", module.stats().retiredCodeAllocations);
@@ -296,13 +295,13 @@ class BenchmarkMain {
 	}
 
 	static function scaleMemory(size:Int):Dynamic {
-		hl.Gc.major();
+		Collector.collectFully();
 		var rssBefore = residentKb(),
-			heapBefore = hl.Gc.stats().currentMemory,
+			heapBefore = Collector.heapBytes().toFloat(),
 			compiler = generatedCompiler(size);
 		compiler.compile("Main");
-		hl.Gc.major();
-		var rssAfter = residentKb(), heapAfter = hl.Gc.stats().currentMemory;
+		Collector.collectFully();
+		var rssAfter = residentKb(), heapAfter = Collector.heapBytes().toFloat();
 		return {
 			rssBeforeKb: rssBefore,
 			rssAfterKb: rssAfter,
