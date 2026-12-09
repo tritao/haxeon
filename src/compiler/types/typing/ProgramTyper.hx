@@ -140,6 +140,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 * typed; the program then fails with every recorded error, before anything is generated from the bodies. An error outside the
 	 * bodies (a declaration, a generated helper) stops typing where it is met, with the errors recorded before it.
 	 */
+	/** Previous build's declared classes, by name, for reusing unchanged field initializers when `cachedMetadata == null`. */
+	var previousClasses:Null<Map<String, TypedClass>> = null;
+
 	public function typeProgramMeasured(semantic:SemanticProgram, selected:Null<Map<String, Bool>>, requireMain:Bool,
 			entryPoint:Null<String>,
 			?cachedMetadata:TypedProgram, ?facts:compiler.semantic.ProgramFacts,
@@ -153,6 +156,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			session.failIfRecovered([]);
 			return typed;
 		} catch (error:CompileError) {
+			previousClasses = null;
 			// The declarations the table belongs to are shared with the programs kept before, which would keep it.
 			var types = session.types;
 			if (types != null)
@@ -178,6 +182,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		keptSpecializationMethods.clear();
 		typesBodies = selected != null && !Maps.isEmpty(selected);
 		declarationsKept = cachedMetadata != null;
+		previousClasses = cachedMetadata == null && retained != null && selected != null ? [
+			for (cached in retained.program.classes)
+				if (cached.specializationOrigin == null) cached.name => cached
+		] : null;
 		session.keptHelpers = retained == null ? null : retained.helpers;
 		session.declaresFunction = declaresFunction;
 		assembler.bindKeptUses(kept == null ? null : kept.typeUses, kept == null ? null : kept.keepTypeUses,
@@ -186,6 +194,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			kept != null && kept.check);
 		if (kept != null && selected != null)
 			requiredTypes().seedFunctions(kept.signature, selected, kept.check);
+		if (previousClasses != null && selected != null)
+			seedUnchangedFields(semantic.program.classes, previousClasses, selected);
 		// Only a program refreshed from an earlier build's asks which declarations the selected functions are members of.
 		var refreshing:Map<String, Bool> = [],
 			cachedClassDeclarations:Array<Null<AstClass>> = [],
@@ -729,6 +739,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var allocationAfterFinalize = AllocationMeter.sample();
 		var inferredSignatures = requiredTypes().typedSignatures();
 		requiredTypes().endTyping();
+		previousClasses = null;
 		return {
 			program: result,
 			runtimeDependencies: typedRuntimeDependencies,
@@ -1187,6 +1198,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		}
 		var fields:Array<TypedField> = [],
 			fieldNames:Map<String, Bool> = [],
+			previousClass = specialization == null
+				&& previousClasses != null ? previousClasses.get(classDecl.name) : null,
 			erasedSubstitutions = specialization == null
 				? session.representation.erasedNominalSubstitutions(classDecl.name) : specialization.substitutions;
 		for (field in classDecl.fields) {
@@ -1217,6 +1230,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				initializerContextWarnings:Null<Array<compiler.core.Diagnostic>> = null,
 				inlineValue:Null<TypedExpression> = null,
 				parsedInitializer = field.initializer;
+			var reusedField:Null<TypedField> = null;
 			if (parsedInitializer != null && specialization == null) {
 				if (field.isInline) {
 					var resolved = bodyTyper.resolveInlineConstant(classDecl.name, field.name, field.span);
@@ -1227,17 +1241,40 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					initializer = resolved.initializer;
 					inlineValue = resolved.value;
 				} else {
-					// A declared class's initializer is a unit of its own, typed here or earlier, when its type was first needed. One
-					// that fails is recorded and the field is kept without it, so the next body is typed.
-					var unit = requiredTypes().fieldInitializer(classDecl, field, type);
-					initializer = unit.initializer;
-					initializerContextWarnings = unit.warnings;
-					if (unit.output != null && fieldUnits != null)
-						fieldUnits.push(unit.output);
+					if (previousClass != null && field.type != null && selected != null) {
+						var initUnit = InitializerUnit.of(classDecl.name, field.name);
+						if (!selected.exists(initUnit)) {
+							for (candidate in previousClass.fields)
+								if (candidate.name == field.name) {
+									if (candidate.initializer != null && candidate.isStatic == field.isStatic
+										&& candidate.isInline == field.isInline && candidate.isFinal == field.isFinal
+										&& candidate.readAccess == field.readAccess
+										&& candidate.writeAccess == field.writeAccess
+										&& candidate.span.file.origin == field.span.file.origin
+										&& candidate.span.start == field.span.start
+										&& candidate.span.end == field.span.end
+										&& TypeRelations.equals(candidate.type, type))
+										reusedField = candidate;
+									break;
+								}
+						}
+					}
+					if (reusedField != null) {
+						initializer = reusedField.initializer;
+						initializerContextWarnings = reusedField.warnings;
+					} else {
+						// A declared class's initializer is a unit of its own, typed here or earlier, when its type was first needed. One
+						// that fails is recorded and the field is kept without it, so the next body is typed.
+						var unit = requiredTypes().fieldInitializer(classDecl, field, type);
+						initializer = unit.initializer;
+						initializerContextWarnings = unit.warnings;
+						if (unit.output != null && fieldUnits != null)
+							fieldUnits.push(unit.output);
+					}
 				}
 			}
 			fieldNames.set(field.name, true);
-			fields.push({
+			fields.push(reusedField != null && reusedField.metadata == field.metadata ? reusedField : {
 				name: field.name,
 				metadata: field.metadata,
 				type: type,
@@ -1821,6 +1858,42 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		}
 		session.mergeUnits([for (classUnits in units) for (unit in classUnits) unit]);
 		return [for (typedClass in typed) if (typedClass != null) typedClass];
+	}
+
+	/** Seeds unannotated, unchanged non-generic class field initializers from the previous build so signature edits skip re-typing them. */
+	function seedUnchangedFields(declarations:Array<AstClass>, previous:Map<String, TypedClass>,
+			selected:Map<String, Bool>):Void {
+		var types = requiredTypes();
+		for (classDecl in declarations) {
+			if (classDecl.isExtern == true || classDecl.typeParameters.length > 0)
+				continue;
+			var prevClass = previous.get(classDecl.name);
+			if (prevClass == null)
+				continue;
+			for (field in classDecl.fields) {
+				if (field.type != null || field.isInline || field.initializer == null)
+					continue;
+				if (selected.exists(InitializerUnit.of(classDecl.name, field.name)))
+					continue;
+				for (candidate in prevClass.fields)
+					if (candidate.name == field.name) {
+						if (candidate.initializer != null && candidate.isStatic == field.isStatic
+							&& !candidate.isInline && candidate.isFinal == field.isFinal
+							&& candidate.readAccess == field.readAccess
+							&& candidate.writeAccess == field.writeAccess
+							&& candidate.span.file.origin == field.span.file.origin
+							&& candidate.span.start == field.span.start
+							&& candidate.span.end == field.span.end)
+							types.seedFieldUnit(classDecl.name, field, {
+								type: candidate.type,
+								initializer: candidate.initializer,
+								warnings: candidate.warnings,
+								output: null
+							});
+						break;
+					}
+			}
+		}
 	}
 
 	/** The label of `field`'s initializer in an error that its value does not fit the field. */

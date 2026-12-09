@@ -350,6 +350,13 @@ class DeclarationTypeTable implements DeclarationTypes {
 		checkingSeeds = check;
 	}
 
+	/** Seeds an unannotated, unchanged field with its previously typed initializer unit. */
+	public function seedFieldUnit(owner:String, field:AstField, unit:FieldInitializerUnit):Void {
+		var key = fieldKey(owner, field);
+		if (!fields.exists(key))
+			fields.set(key, Typed(unit));
+	}
+
 	/**
 	 * Lets go of what only typing the program needs, once it is typed: what gives the seeded signatures (the build's module owners)
 	 * and the keys looked up, which the semantic program would keep with the table.

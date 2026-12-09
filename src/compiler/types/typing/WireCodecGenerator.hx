@@ -123,14 +123,18 @@ class WireCodecGenerator {
 
 	/** Generate wrappers and value codecs requested while typing source bodies. */
 	public static function generate(session:TypingSession, classes:Array<TypedClass>,
-			enums:Array<TypedEnum>):Array<TypedFunction>
-		return new WireCodecGenerator(false).generateRequested(session, classes, enums,
-			session.programOutput.requests.wireCodecs);
+			enums:Array<TypedEnum>):Array<TypedFunction> {
+		var requested = session.programOutput.requests.wireCodecs;
+		return compiler.core.Maps.isEmpty(requested) ? [] : new WireCodecGenerator(false).generateRequested(session,
+			classes, enums, requested);
+	}
 
 	public static function generateJson(session:TypingSession, classes:Array<TypedClass>,
-			enums:Array<TypedEnum>):Array<TypedFunction>
-		return new WireCodecGenerator(true).generateRequested(session, classes, enums,
-			session.programOutput.requests.jsonCodecs);
+			enums:Array<TypedEnum>):Array<TypedFunction> {
+		var requested = session.programOutput.requests.jsonCodecs;
+		return compiler.core.Maps.isEmpty(requested) ? [] : new WireCodecGenerator(true).generateRequested(session,
+			classes, enums, requested);
+	}
 
 	function generateRequested(session:TypingSession, classes:Array<TypedClass>, enums:Array<TypedEnum>,
 			requested:Map<String, WireCodecRequest>):Array<TypedFunction> {
