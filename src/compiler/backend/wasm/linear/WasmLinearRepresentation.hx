@@ -933,17 +933,6 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 
 	public function lowerRuntimeCall(name:String, output:IrValue, arguments:Array<IrValue>, outputLocal:Int,
 			argumentLocals:Array<Int>):WasmLoweringResult {
-		if (name == "__int64_to_float") {
-			if ((switch (output.type) {
-				case F64: false;
-				default: true;
-			}) || arguments.length != 1 || (switch (arguments[0].type) {
-				case I64: false;
-				default: true;
-			}) || argumentLocals.length != 1)
-				throw new InternalError("Invalid Wasm Int64.toFloat signature");
-			return [LocalGet(argumentLocals[0]), F64ConvertI64S, LocalSet(outputLocal)];
-		}
 		if (name == "__wasm_memory_load_i32") {
 			if ((switch (output.type) {
 				case I32: false;

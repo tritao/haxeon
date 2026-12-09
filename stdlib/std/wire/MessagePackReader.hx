@@ -149,13 +149,12 @@ class MessagePackReader {
 			case 0xcd:
 				return readUInt16();
 			case 0xce:
-				var unsigned:UInt32 = cast readInt32();
-				return unsigned;
+				return Int64.fromHalves(0, readInt32());
 			case 0xcf:
 				var high = readInt32();
 				if (high < 0)
 					throw new WireFailure(Malformed("MessagePack uint64 does not fit in signed Int64"));
-				return halves(high, readInt32());
+				return Int64.fromHalves(high, readInt32());
 			case 0xd0:
 				return signedByte(readByte());
 			case 0xd1:
@@ -164,16 +163,10 @@ class MessagePackReader {
 				return readInt32();
 			case 0xd3:
 				var high = readInt32();
-				return halves(high, readInt32());
+				return Int64.fromHalves(high, readInt32());
 			default:
 				unexpected(marker, "integer");
 		}
-	}
-
-	/** The 64 bits of the 32-bit halves `high` and `low`, as the wire gives them, most significant first. */
-	static function halves(high:Int, low:Int):Int64 {
-		var unsigned:UInt32 = cast low;
-		return ((high:Int64) << 32) | unsigned;
 	}
 
 	/** Reads a float, 32- or 64-bit. Throws when what comes next is not one. */
@@ -184,7 +177,7 @@ class MessagePackReader {
 			return decodeFloat32(readInt32());
 		if (marker == 0xcb) {
 			var high = readInt32();
-			return FloatBits.fromInt64(halves(high, readInt32()));
+			return FloatBits.fromInt64(Int64.fromHalves(high, readInt32()));
 		}
 		throw new WireFailure(Malformed('Expected MessagePack float, got marker 0x${Format.hex(marker, 2)}'));
 	}

@@ -301,10 +301,8 @@ internal function uscale(x:Int64, p:Int, s:Int):Int64 {
 	return (s < 64 ? hi >>> s : zero) | sticky;
 }
 
-internal inline function word(address:Int):Int64 {
-	var low:UInt32 = cast RuntimeData.loadI32(address);
-	return ((RuntimeData.loadI32(address + 4):Int64) << 32) | low;
-}
+internal inline function word(address:Int):Int64
+	return Int64.fromHalves(RuntimeData.loadI32(address + 4), RuntimeData.loadI32(address));
 
 /** Whether `left` is below `right`, both read as unsigned. */
 internal inline function unsignedLess(left:Int64, right:Int64):Bool {

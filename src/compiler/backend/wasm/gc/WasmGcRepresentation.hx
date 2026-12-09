@@ -3777,17 +3777,6 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				throw new InternalError("Invalid Wasm GC Int64.toStr signature");
 			return int64String(argumentLocals[0], outputLocal);
 		}
-		if (name == "__int64_to_float") {
-			if ((switch (output.type) {
-				case F64: false;
-				default: true;
-			}) || arguments.length != 1 || (switch (arguments[0].type) {
-				case I64: false;
-				default: true;
-			}) || argumentLocals.length != 1)
-				throw new InternalError("Invalid Wasm GC Int64.toFloat signature");
-			return [LocalGet(argumentLocals[0]), F64ConvertI64S, LocalSet(outputLocal)];
-		}
 		if (name == "__string_starts_with" || name == "__string_ends_with") {
 			if ((switch (output.type) {
 				case Bool: false;

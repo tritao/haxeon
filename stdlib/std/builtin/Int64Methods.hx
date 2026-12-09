@@ -77,11 +77,12 @@ class Int64Methods {
 	@:pure public static inline function sign(value:Int64):Int
 		return value < 0 ? -1 : value > 0 ? 1 : 0;
 
-	/** `value.toInt()`: the low 32 bits, so a value outside the `Int` range wraps, as `Int` arithmetic does. */
-	@:pure public static inline function toInt(value:Int64):Int
-		return haxe.Int64.toInt(value);
+	/**
+		`value.toInt()`: the low 32 bits, so a value outside the `Int` range wraps, as `Int` arithmetic does. The compiler
+		expands it to the target's own conversion.
+	**/
+	@:pure public static extern function toInt(value:Int64):Int;
 
-	/** `value.toFloat()`: the nearest `Float`, exact below 2^53. */
-	@:pure public static inline function toFloat(value:Int64):Float
-		return haxe.Int64.toFloat(value);
+	/** `value.toFloat()`: the nearest `Float`, exact below 2^53. The compiler expands it to the target's own conversion. */
+	@:pure public static extern function toFloat(value:Int64):Float;
 }

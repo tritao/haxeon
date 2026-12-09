@@ -7,9 +7,6 @@ HL_PRIM vstring *HL_NAME(__int64_to_string)(int64_t value) {
 }
 DEFINE_PRIM(_STRING,__int64_to_string,_I64);
 
-HL_PRIM double HL_NAME(__int64_to_float)(int64_t value) { return (double)value; }
-DEFINE_PRIM(_F64,__int64_to_float,_I64);
-
 HL_PRIM int64_t HL_NAME(__f64_to_i64_bits)(double value) {
 	int64_t bits;
 	memcpy(&bits, &value, sizeof(bits));
@@ -61,8 +58,6 @@ HL_PRIM int64_t HL_NAME(__int64_from_float)(double value) { return float_to_int6
 DEFINE_PRIM(_I64,__int64_from_float,_F64);
 HL_PRIM int64_t HL_NAME(__int64_make)(int high, int low) { return (int64_t)(((uint64_t)(uint32_t)high << 32) | (uint32_t)low); }
 DEFINE_PRIM(_I64,__int64_make,_I32 _I32);
-HL_PRIM int HL_NAME(__int64_to_int)(int64_t value) { return (int)value; }
-DEFINE_PRIM(_I32,__int64_to_int,_I64);
 HL_PRIM int64_t HL_NAME(__int64_add)(int64_t left, int64_t right) { return left + right; }
 DEFINE_PRIM(_I64,__int64_add,_I64 _I64);
 HL_PRIM int64_t HL_NAME(__int64_sub)(int64_t left, int64_t right) { return left - right; }

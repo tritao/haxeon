@@ -33,8 +33,8 @@ class Int64 {
 	public static extern function toStr(value:haxe.Int64):String;
 
 	/** Converts to a Float; every integer with |value| < 2^53 is exact. */
-	@:hlNative("haxeon_runtime", "__int64_to_float")
-	public static extern function toFloat(value:haxe.Int64):Float;
+	public static inline function toFloat(value:haxe.Int64):Float
+		return value.toFloat();
 
 	/** `value`, sign-extended. */
 	@:hlNative("haxeon_runtime", "__int64_of_int")
@@ -49,8 +49,8 @@ class Int64 {
 	public static extern function make(high:Int, low:Int):haxe.Int64;
 
 	/** The low 32 bits of `value`, as an `Int`: `value` itself when it fits. */
-	@:hlNative("haxeon_runtime", "__int64_to_int")
-	public static extern function toInt(value:haxe.Int64):Int;
+	public static inline function toInt(value:haxe.Int64):Int
+		return value.toInt();
 
 	/** `left + right`, wrapping on overflow. */
 	@:hlNative("haxeon_runtime", "__int64_add")

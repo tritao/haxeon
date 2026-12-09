@@ -1996,7 +1996,7 @@ class WasmFunctionLower {
 		return switch symbol {
 			case "__int64_add", "__int64_and", "__int64_compare", "__int64_div", "__int64_from_float", "__int64_make",
 				"__int64_mod", "__int64_mul", "__int64_neg", "__int64_of_int", "__int64_or", "__int64_shl",
-				"__int64_shr", "__int64_sub", "__int64_to_int", "__int64_unsigned_compare", "__int64_ushr",
+				"__int64_shr", "__int64_sub", "__int64_unsigned_compare", "__int64_ushr",
 				"__int64_xor": true;
 			default: false;
 		};
@@ -2038,18 +2038,6 @@ class WasmFunctionLower {
 			})) throw new InternalError("Invalid haxe.Int64.fromFloat Wasm native signature");
 			body.push(LocalGet(requiredLocal(values, arguments[0].id)));
 			body.push(I64FromF64);
-			body.push(LocalSet(requiredLocal(values, output.id)));
-			return true;
-		}
-		if (symbol == "__int64_to_int") {
-			if (arguments.length != 1 || (switch (output.type) {
-				case I32:
-					false;
-				default:
-					true;
-			})) throw new InternalError("Invalid haxe.Int64.toInt Wasm native signature");
-			body.push(LocalGet(requiredLocal(values, arguments[0].id)));
-			body.push(I32WrapI64);
 			body.push(LocalSet(requiredLocal(values, output.id)));
 			return true;
 		}

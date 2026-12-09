@@ -32,8 +32,7 @@ internal function setUInt16(bytes:Bytes, pos:Int, value:Int):Void {
 internal function getInt64(bytes:Bytes, pos:Int):Int64 {
 	if (pos < 0 || pos > bytes.length - 8)
 		outsideBounds();
-	var low:UInt32 = cast bytes.getInt32(pos);
-	return ((bytes.getInt32(pos + 4):Int64) << 32) | low;
+	return Int64.fromHalves(bytes.getInt32(pos + 4), bytes.getInt32(pos));
 }
 
 internal function setInt64(bytes:Bytes, pos:Int, value:Int64):Void {

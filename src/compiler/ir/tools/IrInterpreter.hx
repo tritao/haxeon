@@ -639,9 +639,6 @@ class IrInterpreter {
 			case "__int64_mod": haxe.Int64.mod(cast arguments[0], cast arguments[1]);
 			case "__int64_and": haxe.Int64.and(cast arguments[0], cast arguments[1]);
 			case "__int64_compare": haxe.Int64.compare(cast arguments[0], cast arguments[1]);
-			case "__int64_to_int":
-				var bits:haxe.Int64 = cast arguments[0];
-				haxe.Int64.toInt(haxe.Int64.shr(haxe.Int64.shl(bits, 32), 32));
 			case "__std_int_f64": Std.int(arguments[0]);
 			case "__std_int_dynamic": Std.int(arguments[0]);
 			case "__math_ceil": Std.int(Math.ceil(arguments[0]));
