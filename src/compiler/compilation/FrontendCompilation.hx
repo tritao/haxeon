@@ -1790,6 +1790,7 @@ class FrontendCompilation {
 				if (state.units.ir(fn.name) != made)
 					ModuleFunctionEdges.changed(state, fn.name);
 				state.units.setIr(fn.name, made);
+				keepIrFacts(context, made);
 				if (made != previous)
 					regenerated.push(fn.name);
 			} else
@@ -1836,6 +1837,14 @@ class FrontendCompilation {
 	}
 
 	/** Check mode: every object this build's typing made for closures has a function that made it, which keeps it. */
+	/**
+	 * Makes the facts retention reads of a unit's IR while the IR is at hand, in a compile that keeps its session: the next build
+	 * retains from them rather than reading every body again, and the query store writes them with the unit.
+	 */
+	static inline function keepIrFacts(context:CompilationContext, ir:IrFunction):Void
+		if (context.options.keepSession)
+			ModuleFunctionEdges.UnitIrFacts.within(context.state.unitIrFacts, ir);
+
 	static function checkClosureObjectsOwned(functions:Array<compiler.types.TypedAst.TypedFunction>,
 			made:Map<String, IrObject>):Void {
 		var owned:Map<String, Bool> = [];
@@ -2883,6 +2892,7 @@ class FrontendCompilation {
 					var ir = generator.generateFunction(fn);
 					ir = context.state.irGeneration.put(context.state.queries, ir.symbol.id, ir);
 					state.units.setIr(functionName, ir);
+					keepIrFacts(context, ir);
 					ModuleFunctionEdges.changed(state, functionName);
 					if (state.units.typedAt(functionName) == 0)
 						throw new InternalError('Pending IR function "$functionName" has no typed source revision');

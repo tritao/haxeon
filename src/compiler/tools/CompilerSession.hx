@@ -1,6 +1,5 @@
 package compiler.tools;
 
-import compiler.compilation.ModuleFunctionEdges.UnitIrFacts;
 import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
 import compiler.backend.BackendTargets;
@@ -453,7 +452,6 @@ class CompilerSession {
 			return;
 		var queries = current.state.queries;
 		current.state.storedModules.capture(current.state);
-		UnitIrFacts.complete(current.state);
 		if (store == queryStore && !queries.changedSinceSave())
 			return;
 		var named = storeIdentity(identity);
