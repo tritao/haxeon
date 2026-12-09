@@ -121,6 +121,14 @@ class SemanticProgram {
 			shapeConnectionMs: shapesAt - declaredAt,
 			signatureTypingMs: signaturesAt - shapesAt
 		});
+		if (program.classes.length == inferred.classes.length) {
+			var sources:Array<Null<AstClass>> = [];
+			for (index in 0...program.classes.length) {
+				var source = program.classes[index];
+				sources.push(source.name == inferred.classes[index].name ? source : null);
+			}
+			result.classSources = sources;
+		}
 		declarations.bindTolerated(null, null);
 		declarations.tolerateUnresolvedReadOnly = (result.tolerated != null);
 		return result;

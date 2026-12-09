@@ -880,12 +880,15 @@ class Compiler {
 		refreshEmbeddedInputs();
 		var cached = cachedCompileResult, cachedEntry = cachedCompileEntry;
 		if (!publication.status().tracking
+			&& !options.checkReuse
 			&& cached != null
 			&& cachedCompileRevision == state.queries.inputRevision
 			&& cachedEntry != null
 			&& cachedEntry == entryModule) {
 			if (token != null)
 				token.check();
+			if (Sys.getEnv("HAXEON_EXPLAIN_INVALIDATION") != null)
+				CompilationPipeline.explainInvalidation([], [], []);
 			return {ir: cached.ir,
 				// The module is the one the last build delivered; there is nothing to patch.
 				artifact: switch cached.artifact {

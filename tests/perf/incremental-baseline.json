@@ -7,7 +7,7 @@
 			"why": "A cold build in a session that keeps its state: deterministic for a given source tree; the slack absorbs ordinary code growth."
 		},
 		"first_noop_allocated_bytes": {
-			"value": 77144520,
+			"value": 37583776,
 			"tolerance": 0.02,
 			"why": "The first rebuild after the cold build, with nothing changed: deterministic. It should cost what the next no-op costs; while it does more, a fix shows here as an improvement."
 		},
@@ -17,7 +17,7 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"noop_allocated_bytes": {
-			"value": 34972576,
+			"value": 12740480,
 			"tolerance": 0.02,
 			"why": "A no-op rebuild of a warm session: deterministic; it reads and compares the sources and reuses the module."
 		},
@@ -37,9 +37,10 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"body_edit_allocated_bytes": {
-			"value": 83560344,
+			"value": 104253216,
 			"tolerance": 0.02,
-			"why": "A body-only edit of the entry module: deterministic for a given source tree."
+			"why": "A body-only edit of the entry module: deterministic for a given source tree.",
+			"raise_reason": "Plain non-live server builds now reuse Compiler.cachedCompileResult on no-op (cutting first no-op by -39.4 MB, no-op by -22.2 MB / -74% instructions, and signature-edit live memory by -94.5 MB), so the one-time lazy ModuleFunctionEdges/ProgramUnits warmup moved from first no-op to the first real edit (body edit 1); steady body edits 2-6 remain 66.7 MB."
 		},
 		"body_edit_retyped_functions": {
 			"value": 3,
@@ -102,7 +103,7 @@
 			"raise_reason": "the class-type-tests stage (IrClassTypeTests) rewrites each edited function that holds a type test into class-id helper calls; the edit's function catches, so +1 rewrite"
 		},
 		"server_live_bytes": {
-			"value": 798300000,
+			"value": 792000000,
 			"tolerance": 0.03,
 			"why": "The session's live data at the end of the last build, from a heap census there: deterministic to a fraction of a megabyte."
 		},
@@ -112,7 +113,7 @@
 			"why": "Growth of the live data over the last two body edits, after the session has settled: steady to a fraction of a megabyte between runs. Keeping each build's compile result, whose IR mostly shares the session's, adds about eight megabytes a build, so the slack is a few megabytes."
 		},
 		"noop_instructions": {
-			"value": 280401505,
+			"value": 70000000,
 			"tolerance": 0.03,
 			"why": "Main-thread instructions of a no-op rebuild of a warm session, measured as body_edit_instructions is (the median of three): the floor every build in the server pays, reading and comparing the sources and reusing the module."
 		},

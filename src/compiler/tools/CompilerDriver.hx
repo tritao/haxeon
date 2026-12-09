@@ -161,7 +161,8 @@ class CompilerDriver {
 				if (published != null)
 					published();
 				// An unchanged build kept its revision and left nothing pending.
-				if (!result.unchanged)
+				var status = compiler.publicationStatus();
+				if (!result.unchanged && status.hasPendingRevision && status.pendingRevision == result.revision)
 					compiler.acknowledgePublication(result.revision);
 			};
 			if (publishes && deferFullModule) {

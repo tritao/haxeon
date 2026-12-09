@@ -136,6 +136,7 @@ class CompilerSession {
 				buildMode: request.buildMode,
 				exports: request.exports,
 				live: request.live,
+				baselineOutput: request.baselineOutput != null,
 				importMemory: request.importMemory,
 				sharedMemory: request.sharedMemory == true,
 				entry: request.entry,
@@ -191,7 +192,7 @@ class CompilerSession {
 				report) : request.live ? resumeLiveModule(request, identity, interfaces, projections, report) : null;
 			var created = resumed == null ? new Compiler(request.stdlib) : resumed;
 			compiler = created;
-			if (resumed == null) {
+			if (resumed == null && (request.live || request.baselineOutput != null)) {
 				created.enablePublicationTracking();
 			}
 			var defines = request.defines.concat(BackendTargets.defines(request.target));

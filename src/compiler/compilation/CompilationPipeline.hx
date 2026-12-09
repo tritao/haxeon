@@ -18,7 +18,7 @@ class CompilationPipeline {
 	 * retypes far more than it should shows up here as one kind of invalidation with a large count. Enabled by
 	 * `HAXEON_EXPLAIN_INVALIDATION`; see docs/internals/BENCHMARKS.md.
 	 */
-	static function explainInvalidation(invalidations:Array<compiler.semantic.Invalidation.InvalidatedArtifact>,
+	public static function explainInvalidation(invalidations:Array<compiler.semantic.Invalidation.InvalidatedArtifact>,
 			retyped:Array<String>,
 			regenerated:Array<String>):Void {
 		var counts:Map<String, Int> = [];
