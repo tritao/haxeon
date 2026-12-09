@@ -499,7 +499,6 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var ownerSpecializations:Array<RetainedFromPrevious.OwnerSpecialization> = [],
 			keptSpecializations = retained == null ? null : retained.specializations,
 			previousAliases = retained == null ? null : retained.program.genericOwnerAliases,
-			ownerDeclarations:Null<Map<String, AstClass>> = null,
 			ownerIndex = 0,
 			generatedIndex = 0,
 			pathClassIndex = 0,
@@ -510,31 +509,30 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				while (enumIndex < session.enumRepresentations.count()) {
 					var declaration = session.enumRepresentations.declaration(enumIndex++);
 					typedEnums.push(declaration);
-					assembler.registerProgramTypes([], [], [], [declaration], []);
+					assembler.registerEnum(declaration);
 				}
 				var pathHelpers = keyPaths.drain();
-				for (helper in pathHelpers)
+				for (helper in pathHelpers) {
 					typedFunctions.push(helper);
-				if (pathHelpers.length > 0)
-					assembler.registerProgramTypes(pathHelpers, [], [], [], []);
+					assembler.registerFunction(helper);
+				}
 				while (pathClassIndex < keyPaths.newClasses.length) {
 					var cache = keyPaths.newClasses[pathClassIndex++];
 					typedClasses.push(cache);
-					assembler.registerProgramTypes([], [cache], [], [], []);
+					assembler.registerClass(cache);
 				}
 				while (generatedIndex < session.programOutput.closureConversion.generatedFunctionCount()) {
 					var fn = session.programOutput.closureConversion.generatedFunction(generatedIndex++);
 					typedFunctions.push(fn);
-					assembler.registerProgramTypes([fn], [], [], [], []);
+					assembler.registerFunction(fn);
 				}
 				if (enumIndex < session.enumRepresentations.count())
 					continue;
 				if (ownerIndex >= session.representation.genericOwnerRequestCount())
 					break;
-				if (ownerDeclarations == null)
-					ownerDeclarations = [for (declaration in program.classes) declaration.name => declaration];
 				var request = session.representation.genericOwnerRequest(ownerIndex++),
-					declaration = ownerDeclarations.get(request.origin);
+					declaration = session.classDecls.exists(request.origin)
+						? session.classDecls.get(request.origin) : null;
 				if (declaration == null)
 					throw new InternalError('Missing generic owner declaration "${request.origin}"');
 				// A specialization the last build typed, nothing it read changed since, is kept with what typing it asked for.
@@ -554,9 +552,12 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				if (specialization.output != null)
 					ownerSpecializations.push(specialization);
 				typedClasses.push(specialized);
-				for (method in specialized.methods)
+				for (method in specialized.methods) {
 					typedFunctions.push(method);
-				assembler.registerProgramTypes(specialized.methods, [specialized], [], [], []);
+					assembler.registerFunction(method);
+				}
+				assembler.registerClass(specialized,
+					specialized.methods.length > 0 ? specialized.methods[0].name : null);
 			}
 		drainRuntimeTypes();
 		// Reflection can expose a field as Dynamic without a source-level enum conversion.
@@ -634,45 +635,47 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			drainRuntimeTypes();
 			var before = requestCount();
 			for (method in FlagsGenerator.generate(session, bodyTyper, flagMethods))
-				assembler.registerProgramTypes([method], [], [], [], []);
+				assembler.registerFunction(method);
 			for (method in RawEnumGenerator.generate(session, bodyTyper, rawMethods))
-				assembler.registerProgramTypes([method], [], [], [], []);
+				assembler.registerFunction(method);
 			for (codec in WireCodecGenerator.generate(session, typedClasses, typedEnums)
 				.concat(WireCodecGenerator.generateJson(session, typedClasses, typedEnums))) {
 				codecs.set(codec.name, codec);
-				assembler.registerProgramTypes([codec], [], [], [], []);
+				assembler.registerFunction(codec);
 			}
 			for (adapter in EnumInterfaceAdapter.generate(session)) {
 				enumAdapters.set(adapter.name, adapter);
 				requestFieldReflection(adapter);
-				assembler.registerProgramTypes(adapter.methods, [adapter], [], [], []);
+				for (method in adapter.methods)
+					assembler.registerFunction(method);
+				assembler.registerClass(adapter, adapter.methods.length > 0 ? adapter.methods[0].name : null);
 			}
 			for (hash in HashGenerator.generate(session, bodyTyper)) {
 				hashes.set(hash.name, hash);
-				assembler.registerProgramTypes([hash], [], [], [], []);
+				assembler.registerFunction(hash);
 			}
 			for (compare in CompareGenerator.generate(session, bodyTyper)) {
 				compares.set(compare.name, compare);
-				assembler.registerProgramTypes([compare], [], [], [], []);
+				assembler.registerFunction(compare);
 			}
 			for (equality in ValueEqualityGenerator.generate(session, bodyTyper.expressionTyper.compareKnownValues)) {
 				equalities.set(equality.name, equality);
-				assembler.registerProgramTypes([equality], [], [], [], []);
+				assembler.registerFunction(equality);
 			}
 			for (equality in EnumEqualityGenerator.generate(session, bodyTyper)) {
 				equalities.set(equality.name, equality);
-				assembler.registerProgramTypes([equality], [], [], [], []);
+				assembler.registerFunction(equality);
 			}
 			for (text in EnumTextGenerator.generate(session)) {
 				enumTexts.set(text.name, text);
-				assembler.registerProgramTypes([text], [], [], [], []);
+				assembler.registerFunction(text);
 			}
 			for (method in EnumConformanceMethods.generate(session, bodyTyper)) {
 				enumMethods.set(method.name, method);
-				assembler.registerProgramTypes([method], [], [], [], []);
+				assembler.registerFunction(method);
 			}
 			for (copy in bodyTyper.generateDynamicStructures(dynamicStructures))
-				assembler.registerProgramTypes([copy], [], [], [], []);
+				assembler.registerFunction(copy);
 			drainRuntimeTypes();
 			reflectNewClasses();
 			if (before == requestCount()
@@ -3364,13 +3367,6 @@ class ReachedBodies {
 				for (method in adapter.methods)
 					statements(method.statements);
 			}
-		// A class constructed before this walk began still reaches the methods a later build left out.
-		for (name in created.keys()) {
-			var declaration = classOf(name);
-			if (declaration != null)
-				for (method in declaration.methods)
-					note(name + "." + method.name);
-		}
 		return result;
 	}
 }

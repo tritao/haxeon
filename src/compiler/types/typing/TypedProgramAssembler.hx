@@ -78,58 +78,77 @@ class TypedProgramAssembler {
 			uses.registerStructures(session);
 	}
 
+	public function registerFunction(fn:TypedFunction):Void {
+		// Only a generated class's method is registered again as the same function (a generic owner's specialization a build
+		// keeps); the uses of any other would be kept for nothing.
+		var keeps = fn.physicalOwner != null, kept = keeps ? kept(fn.name, fn) : null, uses = kept;
+		if (uses == null || checkUses) {
+			var made:Null<ProgramTypeUses> = null;
+			for (argument in fn.arguments)
+				made = ProgramTypeUses.add(session, made, argument.type);
+			made = ProgramTypeUses.add(session, made, fn.result);
+			uses = keptOrMade(fn.name, fn, kept, made, keeps);
+			var structures = made == null ? null : made.structures;
+			if (kept == null && structures != null)
+				for (structure in structures)
+					session.programOutput.records.recordAnonymousUse(structureUnit(fn.name), structure.name,
+						structure.fields);
+		}
+		if (uses != null)
+			uses.register(session, fn.name);
+	}
+
+	public function registerClass(classDecl:TypedClass, ?fallbackOrigin:String):Void {
+		// A struct can reach Dynamic through reflection or a shape-erased generic
+		// owner, without any source-level conversion naming its concrete type.
+		// Register its declared conformance with its runtime type, independently
+		// of which escape the source happened to use. Unused helpers are pruned.
+		var origin = classDecl.methods.length > 0 ? classDecl.methods[0].name : fallbackOrigin;
+		if (classDecl.isValue && !classDecl.isNativeValue && origin != null) {
+			// A generic struct's own declaration is of its own type parameters. All its instantiations share one
+			// erased layout, whose fields of a type parameter hold Dynamic values, and that is the runtime type a
+			// Dynamic comparison meets: so its equality is asked for at that erased instantiation, every type
+			// argument Dynamic, even when no source comparison names one.
+			var type = TInstance(NominalKind.Class,
+				DeclarationId.of(classDecl.specializationOrigin ?? classDecl.name),
+				classDecl.specializationArguments ?? [for (_ in classDecl.genericParameters) TDynamic]);
+			if (!session.representation.containsTypeParameter(type, [])
+				&& DeclaredConformance.has(session, type, StdlibNames.EQUATABLE))
+				ValueEqualityGenerator.request(session, type, origin, classDecl.span);
+		}
+		var kept = kept(classDecl.name, classDecl.fields), uses = kept;
+		if (uses == null || checkUses) {
+			var made:Null<ProgramTypeUses> = null;
+			for (field in classDecl.fields)
+				made = ProgramTypeUses.add(session, made, field.type);
+			uses = keptOrMade(classDecl.name, classDecl.fields, kept, made, true);
+		}
+		if (uses != null)
+			uses.register(session, RuntimeDependencyTracker.TYPE_ORIGIN_PREFIX
+				+ (classDecl.specializationOrigin == null ? classDecl.name : classDecl.specializationOrigin));
+	}
+
+	public function registerEnum(enumDecl:TypedEnum):Void {
+		var kept = kept(enumDecl.name, enumDecl.cases), uses = kept;
+		if (uses == null || checkUses) {
+			var made:Null<ProgramTypeUses> = null;
+			for (enumCase in enumDecl.cases)
+				for (parameter in enumCase.params)
+					made = ProgramTypeUses.add(session, made, parameter);
+			uses = keptOrMade(enumDecl.name, enumDecl.cases, kept, made, true);
+		}
+		if (uses != null)
+			uses.register(session, RuntimeDependencyTracker.TYPE_ORIGIN_PREFIX + enumDecl.name);
+	}
+
 	public function registerProgramTypes(functions:Array<TypedFunction>, classes:Array<TypedClass>,
 			interfaces:Array<TypedInterface>, enums:Array<TypedEnum>,
 			natives:Array<TypedNative>):Void {
-		for (fn in functions) {
-			// Only a generated class's method is registered again as the same function (a generic owner's specialization a build
-			// keeps); the uses of any other would be kept for nothing.
-			var keeps = fn.physicalOwner != null, kept = keeps ? kept(fn.name, fn) : null, uses = kept;
-			if (uses == null || checkUses) {
-				var made:Null<ProgramTypeUses> = null;
-				for (argument in fn.arguments)
-					made = ProgramTypeUses.add(session, made, argument.type);
-				made = ProgramTypeUses.add(session, made, fn.result);
-				uses = keptOrMade(fn.name, fn, kept, made, keeps);
-				var structures = made == null ? null : made.structures;
-				if (kept == null && structures != null)
-					for (structure in structures)
-						session.programOutput.records.recordAnonymousUse(structureUnit(fn.name), structure.name,
-							structure.fields);
-			}
-			if (uses != null)
-				uses.register(session, fn.name);
-		}
-		for (classDecl in classes) {
-			// A struct can reach Dynamic through reflection or a shape-erased generic
-			// owner, without any source-level conversion naming its concrete type.
-			// Register its declared conformance with its runtime type, independently
-			// of which escape the source happened to use. Unused helpers are pruned.
-			var origin = classDecl.methods.length > 0 ? classDecl.methods[0].name : functions.length > 0
-				? functions[0].name : null;
-			if (classDecl.isValue && !classDecl.isNativeValue && origin != null) {
-				// A generic struct's own declaration is of its own type parameters. All its instantiations share one
-				// erased layout, whose fields of a type parameter hold Dynamic values, and that is the runtime type a
-				// Dynamic comparison meets: so its equality is asked for at that erased instantiation, every type
-				// argument Dynamic, even when no source comparison names one.
-				var type = TInstance(NominalKind.Class,
-					DeclarationId.of(classDecl.specializationOrigin ?? classDecl.name),
-					classDecl.specializationArguments ?? [for (_ in classDecl.genericParameters) TDynamic]);
-				if (!session.representation.containsTypeParameter(type, [])
-					&& DeclaredConformance.has(session, type, StdlibNames.EQUATABLE))
-					ValueEqualityGenerator.request(session, type, origin, classDecl.span);
-			}
-			var kept = kept(classDecl.name, classDecl.fields), uses = kept;
-			if (uses == null || checkUses) {
-				var made:Null<ProgramTypeUses> = null;
-				for (field in classDecl.fields)
-					made = ProgramTypeUses.add(session, made, field.type);
-				uses = keptOrMade(classDecl.name, classDecl.fields, kept, made, true);
-			}
-			if (uses != null)
-				uses.register(session, RuntimeDependencyTracker.TYPE_ORIGIN_PREFIX
-					+ (classDecl.specializationOrigin == null ? classDecl.name : classDecl.specializationOrigin));
-		}
+		for (fn in functions)
+			registerFunction(fn);
+		var fallbackOrigin = functions.length > 0 ? functions[0].name : null;
+		for (classDecl in classes)
+			registerClass(classDecl, fallbackOrigin);
 		for (interfaceDecl in interfaces) {
 			var kept = kept(interfaceDecl.name, interfaceDecl.methods), uses = kept;
 			if (uses == null || checkUses) {
@@ -144,18 +163,8 @@ class TypedProgramAssembler {
 			if (uses != null)
 				uses.register(session, RuntimeDependencyTracker.TYPE_ORIGIN_PREFIX + interfaceDecl.name);
 		}
-		for (enumDecl in enums) {
-			var kept = kept(enumDecl.name, enumDecl.cases), uses = kept;
-			if (uses == null || checkUses) {
-				var made:Null<ProgramTypeUses> = null;
-				for (enumCase in enumDecl.cases)
-					for (parameter in enumCase.params)
-						made = ProgramTypeUses.add(session, made, parameter);
-				uses = keptOrMade(enumDecl.name, enumDecl.cases, kept, made, true);
-			}
-			if (uses != null)
-				uses.register(session, RuntimeDependencyTracker.TYPE_ORIGIN_PREFIX + enumDecl.name);
-		}
+		for (enumDecl in enums)
+			registerEnum(enumDecl);
 		if (natives.length > 0) {
 			var kept = kept(NATIVES, natives), uses = kept;
 			if (uses == null || checkUses) {
