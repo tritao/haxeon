@@ -198,23 +198,20 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		database.register(this);
 		if (index != 0)
 			throw new compiler.core.InternalError("the declaration facts must be their database's first kind");
-		keyIdentity = compiler.query.QueryStore.QueryKeyIdentity.byName(factName, factOf);
+		keyIdentity = new compiler.query.QueryStore.QueryKeyIdentity(writeFact, readFact);
 	}
 
-	/** Divides a fact's aspect from its name in the name a store gives it: no declaration's name holds it. */
-	static inline final NAME_PART_END = "\n";
+	/** A fact in a store: its aspect, then its name, which the facts of every aspect of one declaration share. */
+	function writeFact(id:Int, output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		output.int(aspects[id]);
+		output.text(names[id]);
+	}
 
-	function factName(id:Int):String
-		return aspects[id] + NAME_PART_END + names[id];
-
-	function factOf(name:String):Int {
-		var end = name.indexOf(NAME_PART_END), parsed = end < 0 ? null : Std.parseInt(name.substr(0, end));
-		if (parsed == null)
-			return -1;
-		var aspect:Int = parsed;
+	function readFact(input:compiler.query.QueryStore.QueryStoreReader):Int {
+		var aspect = input.int(), name = input.text();
 		if (aspect < 0 || aspect > (FactAspect.WireAliases:Int))
 			return -1;
-		return id(cast aspect, name.substr(end + 1));
+		return id(cast aspect, name);
 	}
 
 	/**
