@@ -9,10 +9,11 @@ class MutableIterationAliases extends BindingWalker {
 	final reads:Array<Map<String, Bool>> = [];
 	final dependencies:Map<String, Map<String, Bool>> = [];
 
-	public static function ofFunction(fn:AstFunction):Map<String, Bool> {
+	/** The parameters and locals of `fn` a concrete representation must not narrow; `resolution` is its body's. */
+	public static function ofFunction(fn:AstFunction, resolution:BodyResolution):Map<String, Bool> {
 		var walker = new MutableIterationAliases();
 		walker.walkFunction(fn.arguments, fn.body.statements);
-		var mutable = BodyResolution.of(fn.arguments, fn.body.statements).writes();
+		var mutable = resolution.writes();
 		// An inferred local can store the parameter inside an object/array, return it
 		// from a closure, or pass that storage to another function. Keep the declared
 		// protocol at these boundaries; only direct uses specialize concretely.

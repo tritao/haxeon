@@ -70,6 +70,12 @@ class TypingContext {
 	/** The body's names as its resolver resolves them (`BodyResolution`); a lambda's are its function's. */
 	public var resolution:Null<compiler.types.analysis.BodyResolution> = null;
 
+	/**
+	 * The parameters of the function `resolution` is read for, whose types are the copy's (`BodyResolution.declarationType`);
+	 * null where the resolution is of no function's body (an initializer).
+	 */
+	public var parameters:Null<Array<compiler.syntax.Ast.AstArgument>> = null;
+
 	/** The type a block expression's result local (a try expression's) has: the type the block is expected to have. */
 	public final resultLocalTypes:Map<String, CompilerType> = [];
 	/** The `scoped` locals, with their names, used to reject conversions that erase their lifetime. */

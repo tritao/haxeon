@@ -34,10 +34,13 @@ class MapEscapeAnalysis {
 
 
 	public static function analyze(arguments:Array<AstArgument>, body:Array<AstStatement>):MapPrivacy
-		return fromResolution(BodyResolution.of(arguments, body));
+		return fromResolution(BodyResolution.of(arguments, body), arguments);
 
-	/** The same, read from a body's resolved names (`BodyResolution`) instead of walking it. */
-	public static function fromResolution(resolution:BodyResolution):MapPrivacy {
+	/**
+	 * The same, read from a body's resolved names (`BodyResolution`) instead of walking it; `arguments` are the parameters of
+	 * the copy of the function being typed.
+	 */
+	public static function fromResolution(resolution:BodyResolution, arguments:Array<AstArgument>):MapPrivacy {
 		var count = resolution.declarationKeys.length,
 			fresh = [for (_ in 0...count) false],
 			escaped = [for (_ in 0...count) false],
@@ -45,7 +48,8 @@ class MapEscapeAnalysis {
 		for (id in 0...count) {
 			var initializer = resolution.declarationInitializers[id];
 			fresh[id] = resolution.declarationKinds[id] == BindingKind.Local && initializer != null
-				&& (createsMap(initializer) || isEmptyLiteralOfMap(resolution.declarationTypes[id], initializer));
+				&& (createsMap(initializer)
+				|| isEmptyLiteralOfMap(resolution.declarationType(id, arguments), initializer));
 		}
 		for (index in 0...resolution.length) {
 			var declaration = resolution.declarations[index];

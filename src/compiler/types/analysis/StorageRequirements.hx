@@ -1,5 +1,6 @@
 package compiler.types.analysis;
 
+import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstType;
 
@@ -16,6 +17,7 @@ class StorageRequirements {
 	public final closureWrites:Map<String, Bool> = [];
 
 	final resolution:BodyResolution;
+	final arguments:Null<Array<AstArgument>>;
 	final mayHoldValue:Null<(Null<AstType>, Null<AstExpression>) -> Bool>;
 	final mayBeKeyPath:Null<(Null<AstType>, Null<AstExpression>) -> Bool>;
 
@@ -24,32 +26,37 @@ class StorageRequirements {
 
 	final firstDeclaration:Int;
 
-	function new(resolution:BodyResolution, firstDeclaration:Int,
+	function new(resolution:BodyResolution, arguments:Null<Array<AstArgument>>, firstDeclaration:Int,
 			mayHoldValue:Null<(Null<AstType>, Null<AstExpression>) -> Bool>,
 			mayBeKeyPath:Null<(Null<AstType>, Null<AstExpression>) -> Bool>) {
 		this.resolution = resolution;
+		this.arguments = arguments;
 		this.firstDeclaration = firstDeclaration;
 		this.mayHoldValue = mayHoldValue;
 		this.mayBeKeyPath = mayBeKeyPath;
 	}
 
-	/** The requirements of the whole body of `resolution`. */
-	public static function ofBody(resolution:BodyResolution,
+	/**
+	 * The requirements of the whole body of `resolution`, for the copy of its function with parameters `arguments`
+	 * (`BodyResolution.declarationType`).
+	 */
+	public static function ofBody(resolution:BodyResolution, arguments:Null<Array<AstArgument>>,
 			mayHoldValue:Null<(Null<AstType>, Null<AstExpression>) -> Bool>,
 			mayBeKeyPath:Null<(Null<AstType>, Null<AstExpression>) -> Bool>):StorageRequirements {
-		var result = new StorageRequirements(resolution, 0, mayHoldValue, mayBeKeyPath);
+		var result = new StorageRequirements(resolution, arguments, 0, mayHoldValue, mayBeKeyPath);
 		result.collect(0, resolution.length, resolution.declarationKeys.length, 0);
 		return result;
 	}
 
 	/** The requirements of the lambda at `position` in `resolution`, or null when it has no such lambda. */
-	public static function ofLambda(resolution:BodyResolution, position:Int,
+	public static function ofLambda(resolution:BodyResolution, arguments:Null<Array<AstArgument>>, position:Int,
 			mayHoldValue:Null<(Null<AstType>, Null<AstExpression>) -> Bool>,
 			mayBeKeyPath:Null<(Null<AstType>, Null<AstExpression>) -> Bool>):Null<StorageRequirements> {
 		var lambda = resolution.lambdaAt(position);
 		if (lambda == null)
 			return null;
-		var result = new StorageRequirements(resolution, lambda.firstDeclaration, mayHoldValue, mayBeKeyPath);
+		var result = new StorageRequirements(resolution, arguments, lambda.firstDeclaration, mayHoldValue,
+			mayBeKeyPath);
 		result.collect(lambda.first, lambda.end, lambda.endDeclaration, lambda.depth);
 		return result;
 	}
@@ -122,7 +129,7 @@ class StorageRequirements {
 		return switch path.target {
 			case Variable(name, _) if (name.indexOf(".") < 0):
 				path.declaration < 0
-					|| mayBeKeyPath(resolution.declarationTypes[path.declaration],
+					|| mayBeKeyPath(resolution.declarationType(path.declaration, arguments),
 					resolution.declarationInitializers[path.declaration]);
 			default: mayBeKeyPath(null, path.target);
 		};
@@ -133,7 +140,7 @@ class StorageRequirements {
 			return false;
 		var known = values.get(declaration);
 		if (known == null) {
-			known = mayHoldValue(resolution.declarationTypes[declaration],
+			known = mayHoldValue(resolution.declarationType(declaration, arguments),
 				resolution.declarationInitializers[declaration]);
 			values.set(declaration, known);
 		}

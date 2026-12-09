@@ -199,6 +199,14 @@ fraction of a percent of time. The steps are taken as the clean form of the code
 removes work the key text does not account for. Each step: self-compile byte-identical, the test programs with identical
 diagnostics, the targeted typer tests, Wasm parity, allocation and instructions on the frozen input in the commit.
 
+**Status.** Step 1 landed. A function's body is resolved as declared, before its default-argument prologue, as a lambda's
+already was, with the prologue's writes added after; every copy of a function then shares its `AstBody`. A generic
+function's resolution is kept for the typing session by that body (`SyntaxResolutions.ofFunction`) and read by each of
+its specializations and by every instantiation, which resolved it again per call before; a function typed once keeps
+none. The resolution no longer holds the function's own parameter types, which differ between copies: they are read
+from the parameters of the copy being typed (`BodyResolution.declarationType`). The fallbacks for syntax the typer builds
+(`ClosureTyper`, `LoopFlow`) stay: they resolve what no body's resolution covers, and almost never run.
+
 ## Declarations in the typer (steps 3 and 6)
 
 Measured 2026-12-04 (the AOT compiler building `src`, sampled): string-keyed maps and string comparison are 19.3% of

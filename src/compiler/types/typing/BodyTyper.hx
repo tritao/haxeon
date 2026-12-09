@@ -332,17 +332,26 @@ class BodyTyper implements BodyTyping {
 		// Typed with its own type parameters, the body still stands for its specialization (`localTypeRepresentation`).
 		if (elaboration != null)
 			context.localTypeRepresentation = elaboration.type;
-		// The body's names, resolved once: the analyses below read them (docs/design/BODY_RESOLUTION.md).
-		var resolution = compiler.types.analysis.BodyResolution.of(fn.arguments, fn.body.statements);
+		// The body's names, resolved once: the analyses below read them (docs/design/BODY_RESOLUTION.md). As a lambda's, it is
+		// the body as declared, before the default-argument prologue, whose writes are added below; a generic function's is
+		// shared with its other specializations and with `GenericInstantiation`.
+		var generic = specializedName != null || elaboration != null
+			|| declaration.typeParameters != null && declaration.typeParameters.length > 0;
+		var resolution = generic
+			? session.syntaxResolutions.ofFunction(declaration)
+			: compiler.types.analysis.BodyResolution.of(declaration.arguments, declaration.body.statements);
 		context.resolution = resolution;
+		context.parameters = fn.arguments;
 		// Only a scoped binding can escape.
 		if (resolution.declaresScoped)
 			compiler.types.analysis.ScopedEscapeChecker.check(fn.arguments, fn.body.statements);
-		var lexicalStorage = compiler.types.analysis.StorageRequirements.ofBody(resolution, session.mayHoldValue,
-			session.mayBeKeyPath);
+		var lexicalStorage = compiler.types.analysis.StorageRequirements.ofBody(resolution, fn.arguments,
+			session.mayHoldValue, session.mayBeKeyPath);
 		for (binding in lexicalStorage.closureWrites.keys())
 			context.storage.addClosureWrite(binding);
 		for (declaration in resolution.writes().keys())
+			context.assignedDeclarations.set(declaration, true);
+		for (declaration in DefaultArguments.filledDeclarations(fn.arguments, argumentTypes, session.relations))
 			context.assignedDeclarations.set(declaration, true);
 		for (binding in lexicalStorage.mutableCaptures.keys()) {
 			context.storage.request(binding, '$' + 'cell:' + context.name + ':' + BindingWalker.nameOf(binding),
@@ -353,7 +362,7 @@ class BodyTyper implements BodyTyping {
 				ExceptionEdge);
 		}
 		var scope = new Scope();
-		scope.setMapPrivacy(MapEscapeAnalysis.fromResolution(resolution));
+		scope.setMapPrivacy(MapEscapeAnalysis.fromResolution(resolution, fn.arguments));
 		context.scope = scope;
 		var isConstructor = owner != null && session.classDecls.exists(owner) && fn.name == "new";
 		if (abstractReceiver != null) {

@@ -97,7 +97,8 @@ class CaptureAnalysisMain {
 	static function analyzeLexically(source:String):StorageRequirements {
 		var program = new Parser(new Lexer(new SourceFile("capture-analysis.hx", source)).tokenize()).parseProgram();
 		var fn = program.functions[0];
-		return StorageRequirements.ofBody(BodyResolution.of(fn.arguments, fn.body.statements), null, null);
+		return StorageRequirements.ofBody(BodyResolution.of(fn.arguments, fn.body.statements), fn.arguments, null,
+			null);
 	}
 
 	static function count(values:Map<String, Bool>):Int {

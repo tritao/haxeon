@@ -178,7 +178,8 @@ class BindingAnalysisMain {
 	}
 
 	static function storageOf(fn:AstFunction):StorageRequirements
-		return StorageRequirements.ofBody(BodyResolution.of(fn.arguments, fn.body.statements), null, null);
+		return StorageRequirements.ofBody(BodyResolution.of(fn.arguments, fn.body.statements), fn.arguments, null,
+			null);
 
 	static function expect(condition:Bool, message:String):Void {
 		if (!condition)

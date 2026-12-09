@@ -60,8 +60,9 @@ class GenericInstantiation {
 		for (expected in semanticExpected)
 			if (IterationProtocol.name(expected) != null)
 				hasIterationParameter = true;
+		var resolution = session.syntaxResolutions.ofFunction(fn);
 		var mutableAliases:Map<String, Bool> = hasIterationParameter
-			? compiler.types.analysis.MutableIterationAliases.ofFunction(fn) : [];
+			? compiler.types.analysis.MutableIterationAliases.ofFunction(fn, resolution) : [];
 		for (index in 0...arguments.length) {
 			var argument = arguments[index],
 				expected = semanticExpected[index];
@@ -120,7 +121,7 @@ class GenericInstantiation {
 		var constants:Map<String, String> = [],
 			constantIndices:Map<Int, Bool> = [],
 			constantPolicies:Array<String> = [],
-			assigned = compiler.types.analysis.BodyResolution.of(fn.arguments, fn.body.statements).writes();
+			assigned = resolution.writes();
 		for (index in 0...semanticArguments.length) {
 			var definition = KeyPathTyping.known(session, semanticArguments[index]),
 				parameter = fn.arguments[index];

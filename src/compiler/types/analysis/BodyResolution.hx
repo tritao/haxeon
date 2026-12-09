@@ -64,7 +64,8 @@ class BodyResolution {
 	// Declarations, by id.
 	public final declarationKeys:Array<String> = [];
 	public final declarationKinds:Array<BindingKind> = [];
-	public final declarationTypes:Array<Null<AstType>> = [];
+	/** Null for the function's own parameters, whose types belong to the copy being typed (`declarationType`). */
+	final declarationTypes:Array<Null<AstType>> = [];
 	public final declarationInitializers:Array<Null<AstExpression>> = [];
 
 	/** Whether the body, lambdas included, declares a scoped binding (`scoped var`), which `ScopedEscapeChecker` checks. */
@@ -138,6 +139,26 @@ class BodyResolution {
 	public function recordOuter():Void
 		outerCount = declarationKeys.length;
 
+	/** How many parameters the function has: its first declarations after the outer ones. */
+	public var parameterCount(default, null) = 0;
+
+	/** Called while recording (`of`): the next `count` declarations are the function's parameters. */
+	public function recordParameters(count:Int):Void
+		parameterCount = count;
+
+	/**
+	 * The type `declaration` is declared with. Copies of a function share its body, and so its resolution, but not their
+	 * parameters' types (`AstFunctions.withArguments`): a parameter's is read from `arguments`, those of the copy being typed.
+	 */
+	public function declarationType(declaration:Int, arguments:Null<Array<AstArgument>>):Null<AstType> {
+		var parameter = declaration - outerCount;
+		if (parameter < 0 || parameter >= parameterCount)
+			return declarationTypes[declaration];
+		if (arguments == null)
+			throw new compiler.core.InternalError("A parameter's type was read without the function's parameters");
+		return arguments[parameter].type;
+	}
+
 	/** The resolution of no syntax: where nothing declares a local, outside every body. */
 	public static function empty():BodyResolution
 		return new BodyResolution();
@@ -187,10 +208,11 @@ class BodyResolution {
 	/** Called while recording (`of`); returns the declaration's id. */
 	public function recordDeclaration(key:String, kind:BindingKind, type:Null<AstType>, initializer:Null<AstExpression>,
 			lambdaDepth:Int):Int {
+		var parameter = declarationKeys.length - outerCount;
 		declarationKeys.push(key);
 		declarationLambdaDepths.push(lambdaDepth);
 		declarationKinds.push(kind);
-		declarationTypes.push(type);
+		declarationTypes.push(parameter >= 0 && parameter < parameterCount ? null : type);
 		declarationInitializers.push(initializer);
 		return declarationKeys.length - 1;
 	}
@@ -430,6 +452,7 @@ private class BodyResolver extends BindingWalker {
 			}
 			bindings.recordOuter();
 		}
+		bindings.recordParameters(arguments.length);
 		walkFunction(arguments, body);
 	}
 

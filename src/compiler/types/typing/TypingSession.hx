@@ -1346,6 +1346,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			body.privateAccessDepth = currentContext.privateAccessDepth;
 			body.memberInitializer = currentContext.memberInitializer;
 			body.resolution = currentContext.resolution;
+			body.parameters = currentContext.parameters;
 		}
 		// A unit's outermost body: a top-level one, or a declaration's unit typed on demand inside another body.
 		if (unit && (bodyContexts.length == 1 || !output.shared && bodyContexts.length == output.baseDepth)) {

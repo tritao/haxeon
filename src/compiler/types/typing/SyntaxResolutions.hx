@@ -2,18 +2,23 @@ package compiler.types.typing;
 
 import compiler.core.InternalError;
 import compiler.syntax.Ast.AstArgument;
+import compiler.syntax.Ast.AstBody;
 import compiler.syntax.Ast.AstField;
+import compiler.syntax.Ast.AstFunction;
 import compiler.types.analysis.BodyResolution;
 import haxe.ds.ObjectMap;
 
 /**
- * The resolutions of the expressions a declaration holds outside a body: a field's or an inline constant's initializer,
- * and an argument's default value, which is typed at every call that omits it. Each is made once, the first time it is
- * typed, and kept with its declaration's syntax (docs/design/BODY_RESOLUTION.md).
+ * The resolutions of syntax that is typed more than once: a field's or an inline constant's initializer, an argument's
+ * default value, which is typed at every call that omits it, and a generic function's body, which each specialization types
+ * and each call instantiates (`GenericInstantiation`). Each is made once, the first time it is needed, and kept with its
+ * syntax for the typing session (docs/design/BODY_RESOLUTION.md). A body's is kept by its `AstBody`, which the function's
+ * copies share; a function typed once resolves its body without keeping it.
  */
 class SyntaxResolutions {
 	final initializers = new ObjectMap<AstField, BodyResolution>();
 	final defaults = new ObjectMap<AstArgument, BodyResolution>();
+	final bodies = new ObjectMap<AstBody, BodyResolution>();
 
 	public function new() {}
 
@@ -26,6 +31,16 @@ class SyntaxResolutions {
 				throw new InternalError('Field "${field.name}" has no initializer to resolve');
 			found = BodyResolution.ofExpression(initializer);
 			initializers.set(field, found);
+		}
+		return found;
+	}
+
+	/** The resolution of `fn`'s body, shared by the copies of `fn`: their parameters differ only in type. */
+	public function ofFunction(fn:AstFunction):BodyResolution {
+		var body = fn.body, found = bodies.get(body);
+		if (found == null) {
+			found = BodyResolution.of(fn.arguments, body.statements);
+			bodies.set(body, found);
 		}
 		return found;
 	}

@@ -317,11 +317,13 @@ class ClosureTyper {
 			context.assignedDeclarations.set(declaration, true);
 		var outerResolution = outerContext.resolution,
 			lambdaStorage = outerResolution == null
-				|| span.generatedReason != null ? null : StorageRequirements.ofLambda(outerResolution, span.start,
+				|| span.generatedReason != null ? null : StorageRequirements.ofLambda(outerResolution,
+				outerContext.parameters, span.start,
 				session.mayHoldValue, session.mayBeKeyPath);
 		// Syntax the typer built has no place in the body's resolution.
 		if (lambdaStorage == null)
-			lambdaStorage = StorageRequirements.ofBody(BodyResolution.of(arguments, body), session.mayHoldValue,
+			lambdaStorage = StorageRequirements.ofBody(BodyResolution.of(arguments, body), arguments,
+				session.mayHoldValue,
 				session.mayBeKeyPath);
 		for (binding in lambdaStorage.closureWrites.keys())
 			context.storage.addClosureWrite(binding);
