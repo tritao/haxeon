@@ -651,13 +651,23 @@ class ModuleAnalyzer {
 
 	/** The parse of `state`'s current source, including any declared embedded inputs. */
 	function parseText(state:ModuleState):LookupParse {
-		var conditional = ConditionalCompilation.process(state.source, defines),
-			tokens = new Lexer(state.source, conditional.text).tokenizeTable(),
+		var keepTokens = buildSemanticModels || keepsTokens && !state.packageCode,
+			conditional = ConditionalCompilation.process(state.source, defines),
+			tokens = new Lexer(state.source, conditional.text).tokenizeTable(!keepTokens),
 			embedded = new compiler.core.EmbeddedText(),
 			parser = new Parser(tokens, embedded, conditional.inactive);
 		parser.escapingByDefault = options != null
 			&& options.escapesByDefault(state.source.physicalPath, state.source.isStandardLibrarySource);
-		var program = state.name == scriptModule ? parser.parseScriptProgram() : parser.parseProgram();
+		var program = try {
+			var parsed = state.name == scriptModule ? parser.parseScriptProgram() : parser.parseProgram();
+			if (!keepTokens)
+				Lexer.releaseBorrowed();
+			parsed;
+		} catch (error:haxe.Exception) {
+			if (!keepTokens)
+				Lexer.releaseBorrowed();
+			throw error;
+		};
 		if (!state.source.isStandardLibrarySource)
 			compiler.types.analysis.PrivateDeclarationChecker.check(program, state.source, parser.warnings);
 		if (program.packageName == null) {
@@ -687,8 +697,8 @@ class ModuleAnalyzer {
 		}
 		program = ModuleFields.fold(TypeStatics.fold(EnumConstants.fold(program)), state.name);
 		declareAnchors(state.source, program);
-		return new LookupParse(state.source, testedDefines, tokens, program, embedded.inputs(), parser.warnings,
-			leftOut);
+		return new LookupParse(state.source, testedDefines, keepTokens ? tokens : TokenTable.empty, program,
+			embedded.inputs(), parser.warnings, leftOut);
 	}
 
 	/**

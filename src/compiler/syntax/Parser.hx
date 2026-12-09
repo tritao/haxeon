@@ -1072,38 +1072,40 @@ class Parser {
 	static function restType(rest:Bool, type:AstType):AstType
 		return rest ? AppliedType(StdlibNames.REST, [type]) : type;
 
+	static final EMPTY_EXPRESSIONS:Array<AstExpression> = [];
+
 	function parseCallArguments(callee:String):Array<AstExpression> {
+		if (check(TokenKind.RightParen))
+			return EMPTY_EXPRESSIONS;
 		var arguments:Array<AstExpression> = [];
-		if (!check(TokenKind.RightParen)) {
-			do {
-				// `name: value`: the argument of the parameter `name`. An identifier then a colon starts nothing else here: a
-				// type check `(value : T)` has its own parentheses and an object literal starts with a brace. `name:` alone,
-				// before a comma or the closing parenthesis, passes the variable of that name (`enabled:` is `enabled: enabled`).
-				if (check(TokenKind.Identifier) && peekKind(1) == TokenKind.Colon) {
-					var nameToken = current(), name = textOf(nameToken);
-					advance();
-					var colon = current();
-					advance();
-					if (check(TokenKind.Comma) || check(TokenKind.RightParen)) {
-						var nameSpan = spanOf(nameToken);
-						arguments.push(NamedArgument(name, Variable(name, nameSpan), spanFrom(colon, nameSpan)));
-						continue;
-					}
-					lambdaPath.pushArgument(callee, arguments.length);
-					var value = parseExpression();
-					lambdaPath.pop();
-					arguments.push(NamedArgument(name, value, spanFrom(nameToken, expressionSpan(value))));
-				} else {
-					// `...values`: an array whose elements a rest parameter receives.
-					var spreadStart = current(), spread = matchEllipsis();
-					lambdaPath.pushArgument(callee, arguments.length);
-					var argument = parseExpression();
-					lambdaPath.pop();
-					arguments.push(spread ? Spread(argument,
-						spanFrom(spreadStart, expressionSpan(argument))) : argument);
+		do {
+			// `name: value`: the argument of the parameter `name`. An identifier then a colon starts nothing else here: a
+			// type check `(value : T)` has its own parentheses and an object literal starts with a brace. `name:` alone,
+			// before a comma or the closing parenthesis, passes the variable of that name (`enabled:` is `enabled: enabled`).
+			if (check(TokenKind.Identifier) && peekKind(1) == TokenKind.Colon) {
+				var nameToken = current(), name = textOf(nameToken);
+				advance();
+				var colon = current();
+				advance();
+				if (check(TokenKind.Comma) || check(TokenKind.RightParen)) {
+					var nameSpan = spanOf(nameToken);
+					arguments.push(NamedArgument(name, Variable(name, nameSpan), spanFrom(colon, nameSpan)));
+					continue;
 				}
-			} while (match(TokenKind.Comma));
-		}
+				lambdaPath.pushArgument(callee, arguments.length);
+				var value = parseExpression();
+				lambdaPath.pop();
+				arguments.push(NamedArgument(name, value, spanFrom(nameToken, expressionSpan(value))));
+			} else {
+				// `...values`: an array whose elements a rest parameter receives.
+				var spreadStart = current(), spread = matchEllipsis();
+				lambdaPath.pushArgument(callee, arguments.length);
+				var argument = parseExpression();
+				lambdaPath.pop();
+				arguments.push(spread ? Spread(argument,
+					spanFrom(spreadStart, expressionSpan(argument))) : argument);
+			}
+		} while (match(TokenKind.Comma));
 		return arguments;
 	}
 

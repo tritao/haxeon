@@ -30,17 +30,30 @@ class Lexer {
 		this.source = source == null || source == file.text ? file.bytes : haxe.io.Bytes.ofString(source);
 	}
 
+	/** Releases the thread's borrowed scratch columns after a caller that passed `borrow = true` finishes parsing. */
+	public static function releaseBorrowed():Void {
+		var scratch = scratchColumns.value;
+		if (scratch != null)
+			scratch.borrowed = false;
+	}
+
 	/** The file's tokens as objects, for callers that keep them; `tokenizeTable` gives the same tokens as a table. */
 	public function tokenize():Array<Token>
 		return tokenizeTable().toTokens();
 
-	/** The file's tokens, lexed into this thread's scratch columns and copied out at their final length. */
-	public function tokenizeTable():TokenTable {
-		var tokens = scratchColumns.value;
-		if (tokens == null) {
-			tokens = new LexerColumns();
-			scratchColumns.value = tokens;
+	/**
+	 * The file's tokens, lexed into this thread's scratch columns and copied out at their final length. With `borrow`, the table
+	 * reads this thread's scratch columns directly until the next lex on this thread, for callers that parse and discard the table.
+	 */
+	public function tokenizeTable(borrow:Bool = false):TokenTable {
+		var scratch = scratchColumns.value;
+		if (scratch == null) {
+			scratch = new LexerColumns();
+			scratchColumns.value = scratch;
 		}
+		var tokens = scratch.borrowed ? new LexerColumns() : scratch;
+		if (borrow && tokens == scratch)
+			tokens.borrowed = true;
 		tokens.clear();
 		// A `#!` line at the very start of the file (only there, as in Haxe) names a script's interpreter.
 		if (position == 0 && source.length >= 2 && source.get(0) == "#".code && source.get(1) == "!".code)
@@ -291,7 +304,7 @@ class Lexer {
 			tokens.add(kind, operatorText(start, position), start, position);
 		}
 		tokens.add(TokenKind.Eof, "", position, position);
-		return tokens.table(file);
+		return borrow ? tokens.borrowedTable(file) : tokens.table(file);
 	}
 
 	/** Advances over a string body, including complete expressions embedded in single-quoted strings. */
@@ -487,6 +500,7 @@ class Lexer {
 
 /** The columns a file's tokens are lexed into, reused by the files lexed on one thread (`Lexer.tokenizeTable`). */
 private class LexerColumns {
+	public var borrowed = false;
 	final kinds:Array<TokenKind> = [];
 	final texts:Array<String> = [];
 	final starts:Array<Int> = [];
@@ -511,4 +525,8 @@ private class LexerColumns {
 	/** The rows as the table of `file`, each column copied at its length. */
 	public function table(file:SourceFile):TokenTable
 		return new TokenTable(file, kinds.copy(), texts.copy(), starts.copy(), ends.copy());
+
+	/** The rows as a transient table over these columns directly, valid until this thread lexes another file. */
+	public function borrowedTable(file:SourceFile):TokenTable
+		return new TokenTable(file, kinds, texts, starts, ends);
 }
