@@ -144,13 +144,13 @@ class InterfaceFieldAccessors {
 		method:AstFunction,
 		declaration:AstClass
 	}> {
+		if (!hasStorageAccessors(interfaces))
+			return [];
 		var indexOf:Map<String, Int> = [],
 			interfaceByName:Map<String, AstInterface> =
 				[for (declaration in interfaces) declaration.name => declaration];
 		for (index in 0...classes.length)
 			indexOf.set(classes[index].name, index);
-		if (!hasStorageAccessors(interfaces))
-			return [];
 		var added:Array<{owner:String, method:AstFunction, declaration:AstClass}> = [], done:Map<String, Bool> = [];
 		function hasMethod(className:Null<String>, name:String):Bool {
 			var seen:Map<String, Bool> = [];

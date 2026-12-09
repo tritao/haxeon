@@ -185,9 +185,11 @@ class DemandedBodies {
 		for (name in changed)
 			reach(name);
 		for (fn in functionList) {
-			var module = owners.get(fn.name), state = module == null ? null : modules.get(module);
+			var name = fn.name, module = owners.get(name), state = module == null ? null : modules.get(module);
+			if (!whole && state != null && state.typedBodies.exists(name) && !invalid.exists(name))
+				continue;
 			if (state == null || !state.packageCode || rootModules.exists(module) || kept(fn.metadata))
-				reach(fn.name);
+				reach(name);
 		}
 		if (entryPoint != null)
 			reach(entryPoint);

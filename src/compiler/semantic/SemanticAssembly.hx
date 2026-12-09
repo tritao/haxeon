@@ -716,17 +716,18 @@ class SemanticAssembly {
 			if (modules.exists(moduleName)
 				&& modules.get(moduleName).lastGoodRevision != modules.get(moduleName).revision)
 				invalidModules.set(moduleName, true);
-		for (fn in functions) {
-			var owner = owners.get(fn.name);
-			if (owner != null && invalidModules.exists(owner) && !invalid.exists(fn.name)) {
-				// The refresh exists to rebuild a module's semantic index, which only editor services read. Without one, a
-				// function that was typed and lowered from this revision of its module's source has nothing to redo: its
-				// body, spans and dependencies are unchanged (anything that did change is invalid by another reason).
-				if (!refreshUnchangedModules && typedAtCurrentRevision(modules.get(owner), fn.name))
-					continue;
-				invalidate(invalid, invalidationReasons, fn.name, ModuleSemanticSnapshot, owner);
+		if (!Maps.isEmpty(invalidModules))
+			for (fn in functions) {
+				var owner = owners.get(fn.name);
+				if (owner != null && invalidModules.exists(owner) && !invalid.exists(fn.name)) {
+					// The refresh exists to rebuild a module's semantic index, which only editor services read. Without one, a
+					// function that was typed and lowered from this revision of its module's source has nothing to redo: its
+					// body, spans and dependencies are unchanged (anything that did change is invalid by another reason).
+					if (!refreshUnchangedModules && typedAtCurrentRevision(modules.get(owner), fn.name))
+						continue;
+					invalidate(invalid, invalidationReasons, fn.name, ModuleSemanticSnapshot, owner);
+				}
 			}
-		}
 		var entryPoint = context.state.executableEntryPoint(entryModule);
 		var canonicalProgram:AstProgram = {
 			packageName: null,
@@ -796,10 +797,16 @@ class SemanticAssembly {
 		}
 		var demanded = walk.reached,
 			selected:Map<String, Bool> = [];
-		var declared:Map<String, Bool> = !Maps.isEmpty(invalid) ? [for (fn in functions) fn.name => true] : [];
+		var declared:Null<Map<String, Bool>> = null;
 		for (name in invalid.keys())
-			if (!declared.exists(name) || demanded.exists(name) || kept(name))
+			if (demanded.exists(name) || kept(name))
 				selected.set(name, true);
+			else {
+				if (declared == null)
+					declared = [for (fn in functions) fn.name => true];
+				if (!declared.exists(name))
+					selected.set(name, true);
+			}
 		for (name in demanded.keys())
 			if (!selected.exists(name) && !typedBody(name))
 				selected.set(name, true);
