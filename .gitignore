@@ -3,12 +3,13 @@ out/
 
 # Native integration package artifacts.
 /packages/ui/build*/
-# What haxeon writes for a package built, checked or described in its own directory (site/scripts/build-api.sh does).
-/packages/*/build/
+# What haxeon writes for a project built, checked, tested or described in its own directory: a package, its tests, its
+# examples and benchmarks (site/scripts/build-api.sh does it for packages).
+/packages/**/build/
 /packages/ui/out/
-# And for its tests project, which `haxeon test` builds and runs in its directory.
-/packages/*/tests/build/
-packages/ui/bench/build/
 
 # Build output of the guides' example projects (docs/guides/examples).
 docs/guides/examples/**/build/
+
+# Python's bytecode caches beside the scripts.
+__pycache__/
