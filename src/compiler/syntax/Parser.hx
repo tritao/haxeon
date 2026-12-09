@@ -256,9 +256,9 @@ class Parser {
 
 	/** Checks a parsed body's locals: rejects writes to finals and adds the body's unused locals to `warnings`. */
 	function checkLocals(arguments:Array<AstArgument>, statements:Array<AstStatement>):Void {
-		var file = recovering || tokens.length == 0 || tokens.file.isStandardLibrarySource ? null : tokens.file;
-		if (file == null)
-			compiler.types.analysis.LocalBindingChecker.check(arguments, statements, finalLocals);
+		var file = tokens.length == 0 ? null : tokens.file;
+		if (file == null || recovering || file.isStandardLibrarySource)
+			compiler.types.analysis.LocalBindingChecker.check(arguments, statements, finalLocals, file);
 		else
 			compiler.types.analysis.LocalBindingChecker.check(arguments, statements, finalLocals, file,
 				{ranges: inactive, end: spanOf(previous()).end}, warnings);

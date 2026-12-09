@@ -290,7 +290,7 @@ class Scope {
 	}
 
 	/** The bindings and capture state at the declaration of a deferred closure variant. */
-	public function captureSnapshot(span:SourceSpan):Scope {
+	public function captureSnapshot():Scope {
 		var snapshot = new Scope();
 		for (value in visibleValues()) {
 			var copy = if (isCaptured(value))

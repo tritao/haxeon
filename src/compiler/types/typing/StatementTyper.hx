@@ -202,7 +202,7 @@ class StatementTyper {
 		});
 		var closure = closureTyper.typeLambda(arguments, body, identity, lambdaSpan, scope, local.semantic, false,
 			context, local);
-		var declarationScope = scope.captureSnapshot(span);
+		var declarationScope = scope.captureSnapshot();
 		return local.initialize(binding.local, closure,
 			(substitutions, type, key) -> session.withLexicalContext(context,
 			() -> closureTyper.typeLambda(arguments, body, LambdaName.specialization(identity, key), lambdaSpan,

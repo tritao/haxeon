@@ -1485,6 +1485,8 @@ class ExpressionTyper {
 		var type = typedIterable.type;
 		if (!IterationProtocol.structuralIterator(type) && !type.match(TIterator(_)))
 			return null;
+		// The entry is the comprehension's own loop variable, which syntax names, so it is declared at the comprehension's
+		// start, where no source name is written, and read there (`DeclaredVariable`).
 		var held = session.temporary("__haxeon_key_value_iterator" + span.start),
 			entry = "__haxeon_key_value_entry" + span.start,
 			bindings:Array<AstStatement> = [

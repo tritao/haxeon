@@ -82,9 +82,9 @@ class LocalBindingChecker extends BindingWalker {
 	}
 
 	/**
-	 * Checks a body and adds its unused-local warnings to `warnings`; without `file` (the standard library, a recovering parse)
-	 * it only checks writes. `inactive` is the code `#if` left out, where a name written may read the local under another
-	 * configuration.
+	 * Checks a body and adds its unused-local warnings to `warnings`; without them (the standard library, a recovering parse)
+	 * it only checks writes and the declarations' identities. `inactive` is the code `#if` left out, where a name written may
+	 * read the local under another configuration.
 	 */
 	public static function check(arguments:Array<AstArgument>, statements:Array<AstStatement>, finals:Map<Int, Bool>,
 			?file:SourceFile, ?inactive:InactiveCode, ?warnings:Array<Diagnostic>):Void {
@@ -108,8 +108,17 @@ class LocalBindingChecker extends BindingWalker {
 					exempt.set(argument.span.start, true);
 			default:
 		}
+		var known = locals.get(declaration);
+		if (known != null) {
+			// Only the same binding is declared twice at one identity: an inline function's parameters at each call.
+			if (known.name != name)
+				throw new compiler.core
+					.InternalError('"${known.name}" and "$name" are declared with one identity, $declaration',
+					nameSpan);
+			return;
+		}
 		var source = file;
-		if (source == null || locals.exists(declaration))
+		if (source == null)
 			return;
 		var group = kind == Pattern && patternCase != null ? patternCase + ":" + name : null;
 		order.push(declaration);

@@ -100,7 +100,8 @@ class GenericInstantiation {
 					optional: parameter.optional,
 					defaultValue: parameter.defaultValue,
 					span: parameter.span,
-					metadata: parameter.metadata
+					metadata: parameter.metadata,
+					local: parameter.local
 				};
 				concrete.push(iterable);
 				semanticArguments.push(argument);

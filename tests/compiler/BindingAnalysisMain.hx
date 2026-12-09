@@ -1,3 +1,4 @@
+import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstExpression;
@@ -8,6 +9,7 @@ import compiler.syntax.AstChildren.AstChildVisitor;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 import compiler.types.analysis.BodyResolution;
+import compiler.types.analysis.LocalBindingChecker;
 import compiler.types.analysis.MapEscapeAnalysis;
 import compiler.types.analysis.StorageRequirements;
 
@@ -144,6 +146,21 @@ class BindingAnalysisMain {
 		expect(assigned.exists(declaration(fn, "x", 1)), "but it writes the inner one");
 		expect(assigned.exists(declaration(fn, "y", 0)), "an increment inside a lambda writes the captured local");
 		expect(!assigned.exists(declaration(fn, "box", 0)), "assigning a field of a local does not write the local");
+
+		// Two declarations get one identity only from syntax built wrongly: the check refuses it rather than merging them.
+		var file = new SourceFile("Identity.hx", "first second"), at = file.span(0, 5);
+		var merged = try {
+			LocalBindingChecker.check([], [
+				VarDeclaration("first", null, IntegerLiteral(1, at), at, at),
+				VarDeclaration("second", null, IntegerLiteral(2, at), at, at)
+			], [], file);
+			false;
+		} catch (_:InternalError) true;
+		expect(merged, "two names declared with one identity are an internal error");
+		LocalBindingChecker.check([], [
+			VarDeclaration("first", null, IntegerLiteral(1, at), at, at),
+			VarDeclaration("second", null, IntegerLiteral(2, at), at, file.span(6, 12))
+		], [], file);
 
 		Sys.println("PASS: binding-aware analyses");
 	}
