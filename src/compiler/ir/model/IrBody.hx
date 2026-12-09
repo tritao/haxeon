@@ -59,7 +59,7 @@ class IrBody {
 	var opcodeSet = 0;
 
 	// The columns. A thawed copy of a body no edit touched shares its source's until its first edit (`sharing`).
-	var opcodes:IrColumn;
+	var opcodes:IrByteColumn;
 	var outputs:IrColumn;
 	var auxes:IrColumn;
 	var positions:IrColumn;
@@ -148,7 +148,7 @@ class IrBody {
 			if (builder == null)
 				throw new InternalError('IR body $name has neither a builder nor a body to share');
 			opcodeSet = builder.opcodeSet;
-			opcodes = column(builder.opcodes, borrow);
+			opcodes = byteColumn(builder.opcodes, borrow);
 			outputs = column(builder.outputs, borrow);
 			auxes = column(builder.auxes, borrow);
 			positions = column(builder.positions, borrow);
@@ -176,9 +176,13 @@ class IrBody {
 		}
 	}
 
+	static final EMPTY_BYTES = new IrByteColumn();
 	static final EMPTY_COLUMN = new IrColumn();
 	static final EMPTY_FLOATS:Array<Float> = [];
 	static final EMPTY_STRINGS:Array<String> = [];
+
+	static inline function byteColumn(from:IrByteColumn, borrow:Bool):IrByteColumn
+		return borrow ? from : from.copy();
 
 	static inline function column(from:IrColumn, borrow:Bool):IrColumn
 		return borrow ? from : from.copy();
@@ -486,7 +490,8 @@ class IrBody {
 		var shared = lender != null || lends > 0;
 		stopSharing();
 		if (!shared) {
-			releaseColumn(opcodes);
+			if (opcodes.length > 0)
+				opcodes.release();
 			releaseColumn(outputs);
 			releaseColumn(auxes);
 			releaseColumn(positions);
@@ -508,7 +513,7 @@ class IrBody {
 			releaseColumn(bindingValues);
 		}
 		aliases = null;
-		opcodes = EMPTY_COLUMN;
+		opcodes = EMPTY_BYTES;
 		outputs = EMPTY_COLUMN;
 		auxes = EMPTY_COLUMN;
 		positions = EMPTY_COLUMN;
@@ -584,7 +589,10 @@ class IrBody {
 			}
 			return col;
 		}
-		opcodes = shareColumn(opcodes);
+		if (opcodes.length == 0 && opcodes != EMPTY_BYTES) {
+			opcodes = EMPTY_BYTES;
+			replaced = true;
+		}
 		outputs = shareColumn(outputs);
 		auxes = shareColumn(auxes);
 		positions = shareColumn(positions);

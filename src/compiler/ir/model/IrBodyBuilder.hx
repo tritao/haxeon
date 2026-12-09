@@ -12,7 +12,7 @@ import compiler.ir.model.IrFunction;
 @:allow(compiler.ir.model.IrBody)
 @:nullSafety(Strict)
 class IrBodyBuilder {
-	final opcodes = new IrColumn();
+	final opcodes = new IrByteColumn();
 
 	/** The opcodes of the rows made, as `IrBody`'s. */
 	var opcodeSet = 0;
