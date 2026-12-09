@@ -120,8 +120,8 @@ assignment and increment forms, the postfix forms, lambda captures, arguments, c
 4. **`Scope` and `FlowFacts` by number.** Assignment, captures, cells and map-key sources by binding number; flow facts
    about a binding by its number, and facts about expression paths keyed by a path table over (binding, field names),
    so invalidating a binding's paths walks its entries instead of matching text prefixes. The `$lN:name` text goes.
-5. **Declaration keys.** `name@offset` becomes the resolution's declaration number where one resolution covers the
-   body; the front end's checker and the parser's final locals keep a key only if no resolution exists yet there.
+5. **Declaration keys.** `name@offset` becomes a declaration number the parser gives, below ("Declaration keys
+   (step 5)").
 
 Each step: the self-compile byte-identical, allocation and main-thread instructions on the frozen input in the commit,
 the targeted typer tests, and Wasm parity for steps 2 to 4 (they change what the typer hands every backend).
@@ -144,7 +144,8 @@ field, and fields, constant array indices and map entries below them); forgettin
 programs with identical diagnostics. Keying by the object made the typer's map copies go through `ObjectMap.copy`, which
 now uses the VM's copy on HL; with it typing allocates less than before on the frozen self-compile.
 
-Left: the `$lN:name` text is still each `TypedLocal`'s text, the IR value name the output carries; step 5 is open. A
+Left: the `$lN:name` text is still each `TypedLocal`'s text, the IR value name the output carries; step 5 is open
+(below). A
 `Map` keyed by a class is still a wrapper class (`haxe.ds.ObjectMap`) around the VM's table, where string and integer
 keys lower to the table directly, and on Wasm it searches its keys one by one, as Wasm references have no identity hash.
 Lowering class keys like the others waits on that hash: ADR 0004's step R4 (maps, `identityHash` and the GC header
@@ -163,6 +164,40 @@ Step 2 left two gaps, now closed, which step 3 needs before it can key by the ob
 Two locals may still share text when they are distinct: each field initializer is typed with a scope of its own, so two
 initializers' `for (_ in …)` both bind `$l0:_` once spliced into the constructor. IR generation merges them by text today,
 harmlessly as it types each declaration; by number they stay apart.
+
+### Declaration keys (step 5)
+
+A local declaration is known by `BindingWalker.key(name, span)`, the text `name@offset`, at about forty sites: the
+parser's final locals, the front end's `LocalBindingChecker` and `ScopedEscapeChecker`, `MutableIterationAliases`,
+`MapPrivacy`, `GenericInstantiation`, `DefaultArguments`, the statement and body typers, `Scope.define`. The text is
+the only identity that survives what happens to a body before and during typing:
+
+- **Copies.** Canonicalization and generic specialization (`AstFunctions.withArguments`) rebuild declaration nodes, so
+  a node object is no identity; the span is kept, so the text is.
+- **Several resolutions.** `BodyResolution` numbers declarations in source order, but a number means something only
+  inside the resolution that made it, and one body is resolved several times: by `BodyTyper`, by
+  `GenericInstantiation` (writes, and `MutableIterationAliases.ofFunction`), and by the fallbacks in `ClosureTyper` and
+  `LoopFlow` for lambdas and loops the typer builds.
+- **Shared offsets.** A comprehension's key and value start at the same offset, so the name is part of the key.
+
+Replacing the text with the resolution's number therefore needs the resolutions to agree, and the front end's
+checkers, which run before any resolution, keep text. The clean form gives the number where the declaration is made:
+
+1. **One resolution per body.** `GenericInstantiation`, `MutableIterationAliases` and the typer-built lambdas and loops
+   read the body's resolution instead of resolving again; a body the typer builds is resolved once, when it is built,
+   and its resolution travels with it. Byte-identical, and it removes repeated walks whatever the keys are.
+2. **The parser numbers declarations.** Every declaration form (`VarDeclaration`, `ScopedDeclaration`, arguments,
+   catches, loop, comprehension and pattern bindings) carries an `Int` unique within its module, given in source order
+   by the parser. Copies keep it, as they keep the span; a declaration the typer or a canonicalization makes takes a
+   fresh one from the module's counter. `DeclaredVariable` and `DeclaredAssignment` carry it instead of the offset.
+3. **Keys by number.** Every table keyed by `name@offset` keys by the declaration number, the front end's checkers
+   included, since the number exists from parsing on. `BindingWalker.key` goes; a diagnostic that names a declaration
+   reads its name and span from the node.
+
+Measured with step 4: the key text is 7.3 MiB of the cold self-compile's allocation, under 1%, and its hashing a
+fraction of a percent of time. The steps are taken as the clean form of the code, as steps 3 and 4 were; step 1 also
+removes work the key text does not account for. Each step: self-compile byte-identical, the test programs with identical
+diagnostics, the targeted typer tests, Wasm parity, allocation and instructions on the frozen input in the commit.
 
 ## Declarations in the typer (steps 3 and 6)
 
