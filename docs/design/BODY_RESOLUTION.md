@@ -105,8 +105,8 @@ and structure patterns into nested switches. A resolution made before typing has
   Step 2's check mode answers whether a look-ahead is still needed.
 - **Narrowing and cells.** `BodyTyper` excludes some captured cells from narrowing (`TCellCaptured` with a
   closure-written name). After step 3 it decides from the recorded closure writes, not the node form.
-- **Binding id text.** The typer's ids (`$l<N>:name`) and the walkers' keys (`name@offset`) both exist and reach the
-  output (local and cell names). The resolver's ids are numbers; their text stays as today's until a step chooses to
+- **Binding id text.** The typer's ids (`$l<N>:name`) reach the output (local and cell names); the walkers' identities
+  are numbers (`INTEGER_IDENTITIES.md`, step 5). The resolver's ids are numbers; their text stays as today's until a step chooses to
   change the output.
 
 ## One binding model (2026-11-19)
@@ -220,14 +220,16 @@ expression. Syntax the typer builds names nothing by itself except the parameter
 values): these become `TemporaryLocal`s first. After that, a reference the resolution has not seen is an internal error.
 
 **A binding table per context.** `TypingContext` maps each binding it defines to its `Scope` record (made a class,
-`LocalBinding`): source locals by declaration key, temporaries by object, the receiver on its own. `Scope.define` takes
-the key or the temporary and enters it. A lambda's context enters each capture under the captured declaration's key. A
+`LocalBinding`): by declaration identity, a number: a source local's is where its name is written, a temporary's its own,
+and the receiver has one of its own. `Scope.define` takes the span or the temporary and enters it. A lambda's context
+enters each capture under the captured declaration's identity. A
 name lookup is then one map access, with no walk; what the binding is in a given scope (its refined type, whether it is
 assigned) is read from the scope chain by binding id, as now.
 
 **References.** `Variable(name, span)`: the resolution's declaration at `span` (null: not a local, so a field, a
-static or a type). `TemporaryVariable`: the temporary's binding. `DeclaredVariable`: the binding of its key. Writes,
-increments and captures the same way. The free names of a lambda (`lambdaFacts`) are given as declaration keys.
+static or a type). `TemporaryVariable`: the temporary's binding. `DeclaredVariable`: the binding of its identity. Writes,
+increments and captures the same way. The free names of a lambda (`lambdaFacts`) are given with their declarations'
+identities.
 
 **Names stay where they are names:** diagnostics, binding ids (unchanged, so the output is byte-identical; integer ids
 are the separate stage 3 of `INTEGER_IDENTITIES.md`), and enumerations of what is visible (`visibleValues`, for flow

@@ -80,8 +80,8 @@ class StringConversion {
 			local:TypedExpression,
 			temporary:TemporaryLocal
 		} {
-			var temporary = new TemporaryLocal(name + span.start),
-				binding = inner.define(temporary.name, held.type, span, true, null, false, null, null, temporary);
+			var temporary = session.temporary(name + span.start),
+				binding = inner.define(temporary.name, held.type, span, true, null, false, null, temporary);
 			bodyTyper.bindCell(binding, held.type);
 			return {
 				statement: TVar(binding.local, held, span),

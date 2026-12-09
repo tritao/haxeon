@@ -374,7 +374,7 @@ class DiffIntrinsics {
 
 	/** A temporary, named by its place and its ordinal in the function being typed, so the same source gives the same name in any session. */
 	static function hold(session:TypingSession, purpose:String, span:SourceSpan):TemporaryLocal
-		return new TemporaryLocal('$' + 'diff:$purpose:${span.start}:${session.currentContext.diffTemporary++}');
+		return session.temporary('$' + 'diff:$purpose:${span.start}:${session.currentContext.diffTemporary++}');
 
 	@:noReturn
 	static function fail(code:DiagnosticCode, message:String, span:SourceSpan):Void

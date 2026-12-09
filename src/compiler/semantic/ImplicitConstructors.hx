@@ -350,8 +350,10 @@ class ImplicitConstructors {
 						substitutions.set(base.typeParameters[index], typeArguments[index]);
 			default:
 		}
+		// Its parameters share the class's span, so they are temporaries, told apart by their own identities.
 		var arguments:Array<AstArgument> = [],
-			forwarded:Array<AstExpression> = [];
+			forwarded:Array<AstExpression> = [],
+			temporaries = new compiler.syntax.Ast.TemporaryNumbers(compiler.syntax.Ast.TemporaryNumbers.SYNTAX);
 		for (argument in base.arguments) {
 			arguments.push({
 				name: argument.name,
@@ -361,7 +363,8 @@ class ImplicitConstructors {
 				defaultValueSpan: argument.defaultValueSpan,
 				defaultValue: argument.defaultValue,
 				metadata: argument.metadata,
-				escapesByDefault: argument.escapesByDefault
+				escapesByDefault: argument.escapesByDefault,
+				local: temporaries.make(argument.name)
 			});
 			forwarded.push(Variable(argument.name, span));
 		}

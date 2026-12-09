@@ -11,7 +11,7 @@ import compiler.types.analysis.BindingWalker.BindingKind;
 
 /** Checks direct, lexical escapes of scoped bindings without treating calls as ownership contracts. */
 class ScopedEscapeChecker extends BindingWalker {
-	final scopedDepth:Map<String, Int> = [];
+	final scopedDepth:Map<Int, Int> = [];
 
 	public static function check(arguments:Array<AstArgument>, body:Array<AstStatement>):Void {
 		var checker = new ScopedEscapeChecker();
@@ -20,8 +20,7 @@ class ScopedEscapeChecker extends BindingWalker {
 
 	override function statement(value:AstStatement):Void {
 		switch value {
-			case ScopedDeclaration(name, _, _, _, nameSpan): scopedDepth.set(BindingWalker.key(name, nameSpan),
-				lambdaDepth);
+			case ScopedDeclaration(_, _, _, _, nameSpan): scopedDepth.set(nameSpan.start, lambdaDepth);
 			case VarDeclaration(_, _, initializer, _, _): rejectDirect(initializer, "stored in a local");
 			case Return(expression, _): rejectDirect(expression, "returned");
 			case Assignment(_, expression, _), FieldAssignment(_, _, expression, _),
@@ -40,16 +39,16 @@ class ScopedEscapeChecker extends BindingWalker {
 					rejectDirect(item.value, "stored in a map");
 				}
 			case ObjectLiteral(fields, _): for (field in fields) rejectDirect(field.value, "stored in an object");
-			case ArrayComprehension(keyName, valueName, _, _, item, _, span, _, _):
+			case ArrayComprehension(keyName, valueName, _, _, item, _, span, keySpan, valueSpan):
 				var scope = enterScope();
-				declare(keyName, span, Comprehension);
-				if (valueName != null) declare(valueName, span, Comprehension);
+				declare(keyName, keySpan, Comprehension);
+				if (valueName != null) declare(valueName, BindingWalker.valuePosition(valueSpan, span), Comprehension);
 				rejectDirect(item, "stored in an array");
 				leaveScope(scope);
-			case MapComprehension(keyName, valueName, _, _, key, item, span, _, _):
+			case MapComprehension(keyName, valueName, _, _, key, item, span, keySpan, valueSpan):
 				var scope = enterScope();
-				declare(keyName, span, Comprehension);
-				if (valueName != null) declare(valueName, span, Comprehension);
+				declare(keyName, keySpan, Comprehension);
+				if (valueName != null) declare(valueName, BindingWalker.valuePosition(valueSpan, span), Comprehension);
 				rejectDirect(key, "stored in a map");
 				rejectDirect(item, "stored in a map");
 				leaveScope(scope);
@@ -60,13 +59,13 @@ class ScopedEscapeChecker extends BindingWalker {
 		super.expression(value);
 	}
 
-	override function used(name:String, declaration:Null<String>, span:SourceSpan):Void {
-		if (declaration != null && scopedDepth.exists(declaration) && lambdaDepth > scopedDepth.get(declaration))
+	override function used(name:String, declaration:Int, span:SourceSpan):Void {
+		if (scopedDepth.exists(declaration) && lambdaDepth > scopedDepth.get(declaration))
 			reject(name, "captured by a closure", span);
 	}
 
-	override function written(name:String, declaration:Null<String>, span:SourceSpan):Void {
-		if (declaration != null && scopedDepth.exists(declaration) && name.indexOf(".") < 0)
+	override function written(name:String, declaration:Int, span:SourceSpan):Void {
+		if (scopedDepth.exists(declaration) && name.indexOf(".") < 0)
 			reject(name, "reassigned", span);
 	}
 
@@ -74,7 +73,7 @@ class ScopedEscapeChecker extends BindingWalker {
 		switch value {
 			case Variable(name, span):
 				var declaration = resolve(name);
-				if (declaration != null && scopedDepth.exists(declaration)) reject(name, operation, span);
+				if (scopedDepth.exists(declaration)) reject(name, operation, span);
 			case Conditional(_, yes, no, _):
 				rejectDirect(yes, operation);
 				rejectDirect(no, operation);

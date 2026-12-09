@@ -28,7 +28,7 @@ pattern binding (`case Some(x)`) and a `catch` variable.
 - **Where.** In the parser's per-function walk: `LocalBindingChecker` walks every body as a `BindingWalker` at parse time
   (`Parser.checkLocals`, after each body), rejects writes to finals and records the reads of each declaration, in one
   walk. `BindingWalker` resolves every use to its
-  declaration (`name@offset`), so shadowing and sibling blocks are already correct.
+  declaration (by the position of its name), so shadowing and sibling blocks are already correct.
 - **Why parse time.** The result depends only on the module's own text. It is the same for every entry point and every
   demand-typing order, and it changes only when the module is parsed again. So incremental compiles need nothing new, and
   functions that are never typed are still checked.

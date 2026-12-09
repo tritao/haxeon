@@ -219,23 +219,17 @@ comprehensions re-declare their bindings at the source's, and the cleanup of a s
 build that fails on two declarations at one position finds none on the self-compile and the test programs, apart from
 temporaries. Byte-identical, with identical diagnostics.
 
-**Open for step 3: numbering temporaries.** Every declaration that is not a temporary can be numbered by its position.
-A temporary (`TemporaryDeclaration`, a pattern's `TemporaryVariable`, a parameter of a function the typer built, which
-carries its `TemporaryLocal`) has no written name, and several share one span, told apart today by their generated
-names. Its number has to be the same in each resolution of a body and in cold and warm builds alike, as the order in
-which tables keyed by declaration are walked decides the order of cells and so the output; a process-wide counter fails
-that. The candidates:
-
-- **Numbered by their creator,** in ranges kept apart: the parser per file, the canonicalizer per module, the typer per
-  body. Every place that makes a `TemporaryLocal` passes its number; the most sites.
-- **Numbered per resolution,** in walk order, with the typer asking the body's resolution for a temporary's number and
-  numbering the ones it makes after the resolution's. Fewest sites, but the fallback resolutions of syntax the typer
-  builds would number the same temporary again, differently.
-- **Kept by the object,** in tables of their own beside the ones by number (`Scope` already has `byTemporary`). No
-  number to agree on, but every table keyed by declaration becomes two.
-
-A forwarding constructor's parameters (`ImplicitConstructors`) share the class's span and become temporaries too: their
-base's positions would move the constructor's debug positions into the base.
+Step 3 landed. A declaration's identity is an `Int`: a source declaration's is where its name is written, a
+temporary's its own (`TemporaryLocal.declaration`), numbered by whatever makes it (`TemporaryNumbers`) as it is made, so
+it is the same however often its syntax is resolved and in a warm build as in a cold one. The parser numbers a file's
+temporaries, the typer a body's with its lambdas', in ranges apart below every source position; a forwarding
+constructor's parameters, which share the class's span, are temporaries of their own (`ImplicitConstructors`): their
+base's positions would move the constructor's debug positions into the base. A parameter of a function the typer built
+is declared by its temporary (`BindingWalker.parameterIdentity`). Every table keyed by declaration keys by that number,
+the front end's checkers included; `Scope` keeps one table, a temporary's binding found by its number, and the receiver
+has an identity of its own. `BindingWalker.key` and `nameOf` are gone: a cell's name is read from the declaration
+(`BodyResolution.declarationNames`). Byte-identical; on the frozen self-compile 27 MiB less allocation (1.0%), 0.6% fewer
+instructions and a 16 MB lower peak, beyond the key text: the per-temporary table and the hashing of text keys went too.
 
 ## Declarations in the typer (steps 3 and 6)
 

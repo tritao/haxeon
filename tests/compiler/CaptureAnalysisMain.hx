@@ -19,7 +19,7 @@ class CaptureAnalysisMain {
 			analyzeLexically('function main():Int { var value = 0; var increment = () -> { value = value + 1; return value; }; return increment(); }');
 		expect(count(lexicalMutable.mutableCaptures) == 1,
 			"the resolver must identify exactly one mutable captured declaration");
-		expect(firstKey(lexicalMutable.mutableCaptures).indexOf("value@") == 0,
+		expect(firstName(lexicalMutable.mutableCaptures) == "value",
 			"storage identities must include the declaration site");
 
 		var receiver =
@@ -72,7 +72,7 @@ class CaptureAnalysisMain {
 
 		var exception =
 			analyzeLexically('function main():Int { var value = 0; try { value = 42; throw "stop"; } catch (error:Dynamic) { return value; } }');
-		expect(count(exception.exceptionCells) == 1 && firstKey(exception.exceptionCells).indexOf("value@") == 0,
+		expect(count(exception.exceptionCells) == 1 && firstName(exception.exceptionCells) == "value",
 			"local crossing a throwing edge should require stable storage");
 
 		var loopShadowing =
@@ -81,12 +81,12 @@ class CaptureAnalysisMain {
 			"separate loop keys and values must not alias across an exception edge");
 
 		var plan = new BindingStoragePlan();
-		plan.request("value@1", "$cell:test:value", ExceptionEdge);
-		plan.request("value@1", "$cell:test:value", MutableCapture);
-		plan.request("value@2", "$cell:test:value", ExceptionEdge);
+		plan.request(1, "$cell:test:value", ExceptionEdge);
+		plan.request(1, "$cell:test:value", MutableCapture);
+		plan.request(2, "$cell:test:value", ExceptionEdge);
 		var outerLocal = new TypedLocal("$l0:value", "value"), innerLocal = new TypedLocal("$l1:value", "value");
-		var outer = plan.bind("value@1", outerLocal, CompilerType.TInt),
-			inner = plan.bind("value@2", innerLocal, CompilerType.TInt);
+		var outer = plan.bind(1, outerLocal, CompilerType.TInt),
+			inner = plan.bind(2, innerLocal, CompilerType.TInt);
 		expect(outer != inner, "shadowed bindings must receive distinct cells");
 		expect(plan.kinds.get(outerLocal) == MutableCapture,
 			"mutable capture storage must take precedence over exception storage");
@@ -101,16 +101,17 @@ class CaptureAnalysisMain {
 			null);
 	}
 
-	static function count(values:Map<String, Bool>):Int {
+	static function count(values:Map<Int, String>):Int {
 		var result = 0;
 		for (_ in values)
 			result++;
 		return result;
 	}
 
-	static function firstKey(values:Map<String, Bool>):String {
-		for (key in values.keys())
-			return key;
+	/** The name of the first local in `values`, by identity. */
+	static function firstName(values:Map<Int, String>):String {
+		for (name in values)
+			return name;
 		return "";
 	}
 

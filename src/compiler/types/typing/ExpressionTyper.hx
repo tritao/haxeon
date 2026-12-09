@@ -120,8 +120,7 @@ class ExpressionTyper {
 			case TemporaryVariable(local, span):
 				bodyTyper.typeBoundVariable(scope.bindingOfTemporary(local), local.name, span, scope, expectedType);
 			case DeclaredVariable(name, declaration, span):
-				bodyTyper.typeBoundVariable(scope.bindingOf(BindingWalker.keyOf(name, declaration)), name, span, scope,
-					expectedType);
+				bodyTyper.typeBoundVariable(scope.bindingOf(declaration), name, span, scope, expectedType);
 			case Lambda(arguments, body, identity, span): closureTyper.typeLambda(arguments, body, identity, span,
 				scope,
 				expectedType, inferDynamicLambdaResult, session.currentContext);
@@ -1486,7 +1485,7 @@ class ExpressionTyper {
 		var type = typedIterable.type;
 		if (!IterationProtocol.structuralIterator(type) && !type.match(TIterator(_)))
 			return null;
-		var held = new TemporaryLocal("__haxeon_key_value_iterator" + span.start),
+		var held = session.temporary("__haxeon_key_value_iterator" + span.start),
 			entry = "__haxeon_key_value_entry" + span.start,
 			bindings:Array<AstStatement> = [
 				VarDeclaration(keyName, null, Member(DeclaredVariable(entry, span.start, span), "key", span), span,
@@ -1557,7 +1556,7 @@ class ExpressionTyper {
 			case TArray(element):
 				if (valueName != null) {
 					// `[for (index => element in array) ...]` loops over the indices and binds each element.
-					var held = new TemporaryLocal("__haxeon_array" + span.start);
+					var held = session.temporary("__haxeon_array" + span.start);
 					return bodyTyper.typeExpression(BlockExpression([TemporaryDeclaration(held, null, iterable, span)],
 						ArrayComprehension(keyName, null, indexRange(held, span),
 						bindOptional(valueName, BindingWalker.valuePosition(valueSpan, span), held, keyName, keySpan,
@@ -1730,7 +1729,7 @@ class ExpressionTyper {
 		} else switch typedIterable.type {
 			case TArray(element):
 				if (valueName != null) {
-					var held = new TemporaryLocal("__haxeon_array" + span.start);
+					var held = session.temporary("__haxeon_array" + span.start);
 					return bodyTyper.typeExpression(BlockExpression([TemporaryDeclaration(held, null, iterable, span)],
 						MapComprehension(keyName, null, indexRange(held, span),
 						bindOptional(valueName, BindingWalker.valuePosition(valueSpan, span), held, keyName, keySpan,
@@ -1920,13 +1919,14 @@ class ExpressionTyper {
 				bodyTyper.rejectMatchPatternVariable(capture);
 			return bodyTyper.typeExpression(ExtractorPatterns.rewriteExpression(expression,
 				compiler.syntax.SwitchCases.expressionPerPattern(cases), defaultExpression,
-				span),
+				span, session.currentContext.temporaries),
 				scope, expectedType);
 		}
 		// Structure patterns match as the tuple switch of the fields they name (`StructurePatterns`).
 		if (StructurePatterns.present(compiler.syntax.SwitchCases.expressionPatterns(cases))) {
 			var rewrite = StructurePatterns.rewriteExpression(expression,
-				compiler.syntax.SwitchCases.expressionPerPattern(cases), defaultExpression, span);
+				compiler.syntax.SwitchCases.expressionPerPattern(cases), defaultExpression, span,
+				session.currentContext.temporaries);
 			var typed:TypedExpression;
 			bodyTyper.enterStructureSwitch(span, rewrite.columns);
 			try
@@ -2407,8 +2407,8 @@ class ExpressionTyper {
 		if (declaration == null)
 			fail(DiagnosticCode.TYPE_CONSTRAINT, 'Cannot resolve enum "${StdlibNames.displayName(StdlibNames.RESULT)}"',
 				span);
-		var temporary = new TemporaryLocal("__haxeon_try" + span.start),
-			binding = new Scope(scope).define(temporary.name, heldType, span, true, null, false, null, null,
+		var temporary = session.temporary("__haxeon_try" + span.start),
+			binding = new Scope(scope).define(temporary.name, heldType, span, true, null, false, null,
 				temporary);
 		bodyTyper.bindCell(binding, heldType);
 		var local = new TypedExpression(TLocal(binding.local), heldType, span),
@@ -2663,11 +2663,11 @@ class ExpressionTyper {
 		var bindings:Array<AstStatement> = [];
 		// An element's array and index are evaluated once, as for `values[i] += 1`.
 		if (stabilize || target.match(Index(_, _, _))) {
-			var stable = AssignmentTarget.stabilize(target, span, _ -> span);
+			var stable = AssignmentTarget.stabilize(target, span, _ -> span, session.currentContext.temporaries);
 			target = stable.target;
 			bindings = stable.bindings;
 		}
-		var old = new TemporaryLocal("__haxeon_incremented"),
+		var old = session.temporary("__haxeon_incremented"),
 			// Adding keeps an Int an Int; subtracting would give a Float, as `target -= 1` does.
 			updated = Add(TemporaryVariable(old, span),
 				delta > 0 ? IntegerLiteral(1, span) : Negate(IntegerLiteral(1, span), span), span),

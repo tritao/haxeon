@@ -3,15 +3,45 @@ package compiler.syntax;
 import compiler.core.Source.SourceSpan;
 
 /**
- * A local the typer introduces while it types a body, in syntax it builds (docs/design/BODY_RESOLUTION.md): never named in
- * the source, so no source name can refer to it: the typer finds its binding by the object (`Scope.bindingOfTemporary`).
- * `name` is how diagnostics and generated code name it.
+ * A local the parser or the typer introduces, in syntax it builds (docs/design/BODY_RESOLUTION.md): never named in the
+ * source, so no source name can refer to it: the typer finds its binding by the object (`Scope.bindingOfTemporary`).
+ * `name` is how diagnostics and generated code name it. Made by a `TemporaryNumbers`.
  */
 class TemporaryLocal {
 	public final name:String;
 
-	public function new(name:String)
+	/**
+	 * Its declaration's identity (`BindingWalker`): negative, so apart from every source declaration's, which is where its name
+	 * is written.
+	 */
+	public final declaration:Int;
+
+	@:allow(compiler.syntax.TemporaryNumbers)
+	function new(name:String, declaration:Int) {
 		this.name = name;
+		this.declaration = declaration;
+	}
+}
+
+/**
+ * Numbers the temporaries of one walk of bindings in the order they are made, so a temporary's identity is the same however
+ * often its syntax is resolved, and in a warm build as in a cold one. The parser numbers a file's and the typer a body's, its
+ * lambdas' included, in ranges kept apart, as a body holds both.
+ */
+class TemporaryNumbers {
+	/** The parser's range, and that of a function the semantic stage builds, which holds no other temporaries. */
+	public static inline final SYNTAX = -1;
+
+	/** The typer's range, below every parsed file's. */
+	public static inline final TYPER = -0x40000000;
+
+	var next:Int;
+
+	public function new(first:Int)
+		next = first;
+
+	public function make(name:String):TemporaryLocal
+		return new TemporaryLocal(name, next--);
 }
 
 /**
@@ -432,8 +462,8 @@ enum AstExpression {
 	TemporaryVariable(local:TemporaryLocal, span:SourceSpan);
 
 	/**
-	 * A read of the source local `name` declared at offset `declaration` (its declaration's key, `BindingWalker.key`), in syntax
-	 * the typer built: generated code reaches a source local by its declaration, not by its name.
+	 * A read of the source local `name` whose declaration's identity (`BindingWalker`) is `declaration`, in syntax the typer
+	 * built: generated code reaches a source local by its declaration, not by its name.
 	 */
 	DeclaredVariable(name:String, declaration:Int, span:SourceSpan);
 
@@ -594,7 +624,7 @@ enum AstStatement {
 
 	/**
 	 * `nameSpan` (on these and the other binding forms: a loop's or comprehension's `keySpan` and `valueSpan`): where the
-	 * declared name is written. Its start is the declaration's identity (`BindingWalker.key`), so syntax that declares the same
+	 * declared name is written. Its start is the declaration's identity (`BindingWalker`), so syntax that declares the same
 	 * binding again passes it on.
 	 */
 	UninitializedDeclaration(name:String, type:AstType, span:SourceSpan, nameSpan:SourceSpan);

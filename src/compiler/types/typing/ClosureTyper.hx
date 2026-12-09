@@ -53,7 +53,7 @@ class ClosureTyper {
 	 */
 	function lambdaFacts(arguments:Array<AstArgument>, body:Array<AstStatement>, span:SourceSpan,
 			outerContext:TypingContext, scope:Scope,
-			filled:Array<String>):compiler.types.analysis.BodyResolution.LambdaFacts {
+			filled:Array<Int>):compiler.types.analysis.BodyResolution.LambdaFacts {
 		var resolution = outerContext.resolution,
 			resolved = resolution == null || span.generatedReason != null ? null : resolution.lambdaFacts(span.start);
 		if (resolved == null)
@@ -142,11 +142,13 @@ class ClosureTyper {
 		var facts = lambdaFacts(arguments, body, span, outerContext, scope,
 			DefaultArguments.filledDeclarations(arguments, argumentTypes, session.relations)),
 			freeVariables = facts.free,
-			lambdaAssignments:Map<String, Bool> = [];
+			lambdaAssignments:Map<Int, Bool> = [];
 		// The local a free name of the lambda refers to: its declaration's binding, or the receiver for `this`.
 		function freeBinding(name:String):Null<LocalBinding> {
-			var key = facts.freeDeclarations.get(name);
-			return name == "this" ? scope.receiverBinding() : key == null ? null : scope.bindingOf(key);
+			if (name == "this")
+				return scope.receiverBinding();
+			var declaration = facts.freeDeclarations.get(name);
+			return declaration == null ? null : scope.bindingOf(declaration);
 		}
 		for (name in facts.freeAssigned.keys()) {
 			var written = freeBinding(name);
@@ -217,9 +219,9 @@ class ClosureTyper {
 					cellClass) else if (binding.receiver) CaptureReceiver else CaptureLocal(binding.local);
 				// The capture is the variable it captures: the lambda reads it through its environment (`TCaptured`), never as a
 				// local of its own, so its binding keeps the captured local, which flow facts and storage know it by.
-				lambdaScope.defineCapture(name, captureType, span, cellClass != null, cellClass, binding.local,
-					declaredCaptureType == null ? captureType : declaredCaptureType, binding.localFunction,
-					binding.declaration, binding.temporary);
+				lambdaScope.defineCapture(name, captureType, binding.declaration, cellClass != null, cellClass,
+					binding.local, declaredCaptureType == null ? captureType : declaredCaptureType,
+					binding.localFunction);
 				if (cellClass != null)
 					captureCells.set(name, cellClass);
 				captureTypes.set(name, captureType);
@@ -250,32 +252,32 @@ class ClosureTyper {
 		for (i in 0...lambdaArguments.length) {
 			var localName = arguments[i].name == "_" ? '$' + 'discard:$i' : arguments[i].name;
 			var parameter = typedBodyScope.define(localName, lambdaArguments[i].type, arguments[i].span, true, null,
-				false,
-				null, null, arguments[i].local);
+				false, null, arguments[i].local);
 			parameters.push(parameter);
 			lambdaArguments[i] = {local: parameter.local, type: lambdaArguments[i].type};
 		}
 		for (capture in captures) {
 			var binding = freeBindings.get(capture.field);
-			typedBodyScope.defineCapture(capture.field, capture.type, span, captureCells.exists(capture.field),
-				captureCells.get(capture.field), capture.local, capture.storageType,
-				binding == null ? null : binding.localFunction, binding == null ? null : binding.declaration,
-				binding == null ? null : binding.temporary);
+			typedBodyScope.defineCapture(capture.field, capture.type,
+				binding == null ? span.start : binding.declaration,
+				captureCells.exists(capture.field), captureCells.get(capture.field), capture.local, capture.storageType,
+				binding == null ? null : binding.localFunction);
 		}
 		for (name in inlineFunctions) {
 			var outer = freeBindings.get(name);
 			if (outer == null)
 				throw new InternalError('Missing the binding of inline function "$name"');
-			typedBodyScope.define(name, scope.typeOf(outer), span, true, null, false, outer.localFunction,
-				outer.declaration, outer.temporary);
+			typedBodyScope.defineAs(outer.declaration, name, scope.typeOf(outer), true, null, false,
+				outer.localFunction);
 		}
 		for (name in freeNames) if (pathConstants.exists(name)) {
 			// Like a capture, the same local as the one outside, with that declaration's identity.
 			var outer = freeBindings.get(name);
 			if (outer == null)
 				throw new InternalError('Missing the binding of key path constant "$name"');
-			typedBodyScope.define(name, scope.typeOf(outer), span, true, null, false, null,
-				outer.declaration, outer.temporary).keyPathConstant = pathConstants.get(name);
+			typedBodyScope.defineAs(outer.declaration, name, scope.typeOf(outer), true, null, false,
+				null).keyPathConstant =
+				pathConstants.get(name);
 		}
 		// A lambda that captures is named after what it captures too, so an edit that changes its environment makes a new
 		// function with a new environment type: closures made before the edit keep the code that reads their environment. The
@@ -328,17 +330,14 @@ class ClosureTyper {
 		for (binding in lambdaStorage.closureWrites.keys())
 			context.storage.addClosureWrite(binding);
 		for (capture in captures) {
-			var captured = freeBindings.get(capture.field),
-				declaration = captured == null ? null : captured.declaration;
-			if (declaration != null && outerContext.storage.isClosureWrite(declaration))
-				context.storage.addClosureWrite(declaration);
+			var captured = freeBindings.get(capture.field);
+			if (captured != null && outerContext.storage.isClosureWrite(captured.declaration))
+				context.storage.addClosureWrite(captured.declaration);
 		}
-		for (binding in lambdaStorage.mutableCaptures.keys())
-			context.storage.request(binding, '$' + 'cell:' + lambdaName + ':' + BindingWalker.nameOf(binding),
-				MutableCapture);
-		for (binding in lambdaStorage.exceptionCells.keys())
-			context.storage.request(binding, "$cell:" + lambdaName + ":" + BindingWalker.nameOf(binding),
-				ExceptionEdge);
+		for (binding => name in lambdaStorage.mutableCaptures)
+			context.storage.request(binding, '$' + 'cell:' + lambdaName + ':' + name, MutableCapture);
+		for (binding => name in lambdaStorage.exceptionCells)
+			context.storage.request(binding, "$cell:" + lambdaName + ":" + name, ExceptionEdge);
 		for (i in 0...arguments.length)
 			bodyTyper.bindCell(parameters[i], lambdaArguments[i].type);
 		var variantFrame = variantSubstitutions == null && generic == null ? null

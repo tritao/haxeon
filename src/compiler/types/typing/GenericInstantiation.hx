@@ -61,7 +61,7 @@ class GenericInstantiation {
 			if (IterationProtocol.name(expected) != null)
 				hasIterationParameter = true;
 		var resolution = session.syntaxResolutions.ofFunction(fn);
-		var mutableAliases:Map<String, Bool> = hasIterationParameter
+		var mutableAliases:Map<Int, Bool> = hasIterationParameter
 			? compiler.types.analysis.MutableIterationAliases.ofFunction(fn, resolution) : [];
 		for (index in 0...arguments.length) {
 			var argument = arguments[index],
@@ -78,8 +78,8 @@ class GenericInstantiation {
 				case TNever: false;
 				default: true;
 			})
-				&& !mutableAliases.exists(compiler.types.analysis.BindingWalker.key(fn.arguments[index].name,
-				fn.arguments[index].span))) {
+				&& !mutableAliases.exists(compiler.types.analysis.BindingWalker.parameterIdentity(fn.arguments[index])))
+				{
 				// The value's element meets the parameter's, as a coerced argument's type does: `Lambda.has([], 3)` makes `[]` an
 				// Array<Int>.
 				var protocol = IterationProtocol.name(expected),
@@ -126,7 +126,7 @@ class GenericInstantiation {
 			var definition = KeyPathTyping.known(session, semanticArguments[index]),
 				parameter = fn.arguments[index];
 			if (definition != null
-				&& !assigned.exists(compiler.types.analysis.BindingWalker.key(parameter.name, parameter.span))) {
+				&& !assigned.exists(compiler.types.analysis.BindingWalker.parameterIdentity(parameter))) {
 				constants.set(parameter.name, definition.name);
 				constantIndices.set(index, true);
 				constantPolicies.push("keypath:" + index + "=" + definition.name);

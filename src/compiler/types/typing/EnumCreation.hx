@@ -64,7 +64,7 @@ class EnumCreation {
 					if (cases[index].params.length == 0) Variable(constructor(index), span)
 			], span));
 		function temporary(purpose:String):TemporaryLocal
-			return new TemporaryLocal('$'
+			return session.temporary('$'
 				+ 'enum-creation:$purpose:${span.start}:${session.currentContext.diffTemporary++}');
 		var index = temporary("index"), statements:Array<AstStatement> = [];
 		function thrown(message:AstExpression):AstExpression

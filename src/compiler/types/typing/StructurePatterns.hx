@@ -9,7 +9,7 @@ import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstSwitchCase;
 import compiler.syntax.Ast.AstSwitchExpressionCase;
 import compiler.syntax.Ast.ScopeMetadata;
-import compiler.syntax.Ast.TemporaryLocal;
+import compiler.syntax.Ast.TemporaryNumbers;
 
 /** A switch whose structure patterns were rewritten: `subject` is the tuple of the fields they read, `values` the cases' patterns. */
 typedef StructureSwitch = {
@@ -57,8 +57,9 @@ class StructurePatterns {
 
 	/** The switch statement of `subject` with `cases`, some of them structure patterns, as the switches that match it. */
 	public static function rewriteStatement(subject:AstExpression, cases:Array<AstSwitchCase>,
-			defaultBranch:Array<AstStatement>, hasDefault:Bool, span:SourceSpan):StructureRewrite<Array<AstStatement>> {
-		var held = hold(subject, span),
+			defaultBranch:Array<AstStatement>, hasDefault:Bool, span:SourceSpan,
+			temporaries:TemporaryNumbers):StructureRewrite<Array<AstStatement>> {
+		var held = hold(subject, span, temporaries),
 			fieldCases = [for (switchCase in cases)
 				if (!isNullPattern(compiler.syntax.SwitchCases.only(switchCase.patterns))) switchCase],
 			tuple = rewrite(held.value,
@@ -98,8 +99,9 @@ class StructurePatterns {
 
 	/** The switch expression of `subject` with `cases`, some of them structure patterns, as the switches that match it. */
 	public static function rewriteExpression(subject:AstExpression, cases:Array<AstSwitchExpressionCase>,
-			fallback:Null<AstExpression>, span:SourceSpan):StructureRewrite<AstExpression> {
-		var held = hold(subject, span),
+			fallback:Null<AstExpression>, span:SourceSpan,
+			temporaries:TemporaryNumbers):StructureRewrite<AstExpression> {
+		var held = hold(subject, span, temporaries),
 			fieldCases = [for (switchCase in cases)
 				if (!isNullPattern(compiler.syntax.SwitchCases.only(switchCase.patterns))) switchCase],
 			tuple = rewrite(held.value,
@@ -192,18 +194,20 @@ class StructurePatterns {
 	}
 
 	/** The subject as a variable: itself when it is a local, else one the rewritten switch declares. */
-	static function hold(subject:AstExpression, span:SourceSpan):{temporary:Null<AstStatement>,
-		value:AstExpression} return switch subject {
-			case Variable(name, _) if (name != "this"):
-				{temporary: null, value: subject};
-			case TemporaryVariable(_, _), DeclaredVariable(_, _, _):
-				{temporary: null, value: subject};
-			default:
-				var held = new TemporaryLocal("__haxeon_structure" + span.start);
-				{
-					temporary:TemporaryDeclaration(held, null, subject, span), value:TemporaryVariable(held, span)
-				};
-		};
+	static function hold(subject:AstExpression, span:SourceSpan, temporaries:TemporaryNumbers):{
+		temporary:Null<AstStatement>,
+		value:AstExpression
+	} return switch subject {
+		case Variable(name, _) if (name != "this"):
+			{temporary: null, value: subject};
+		case TemporaryVariable(_, _), DeclaredVariable(_, _, _):
+			{temporary: null, value: subject};
+		default:
+			var held = temporaries.make("__haxeon_structure" + span.start);
+			{
+				temporary:TemporaryDeclaration(held, null, subject, span), value:TemporaryVariable(held, span)
+			};
+	};
 
 	/** The tuple switch of a switch over `holder` (a variable) with the case patterns `values`, some of them structure patterns. */
 	static function rewrite(holder:AstExpression, values:Array<AstExpression>, span:SourceSpan):StructureSwitch {

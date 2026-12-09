@@ -1333,6 +1333,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		return true;
 	}
 
+	/** A new temporary of the body being typed. */
+	public function temporary(name:String):compiler.syntax.Ast.TemporaryLocal
+		return currentContext.temporaries.make(name);
+
 	function enter(name:String, typeSubstitutions:Null<Map<String, CompilerType>>, ownerOverride:Null<String>,
 			sourceFunctionName:Null<String>, unit:Bool):TypingContext {
 		var isLambda = LambdaName.is(name),
@@ -1346,6 +1350,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			body.privateAccessDepth = currentContext.privateAccessDepth;
 			body.memberInitializer = currentContext.memberInitializer;
 			body.resolution = currentContext.resolution;
+			body.temporaries = currentContext.temporaries;
 			body.parameters = currentContext.parameters;
 		}
 		// A unit's outermost body: a top-level one, or a declaration's unit typed on demand inside another body.

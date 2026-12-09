@@ -63,12 +63,12 @@ class RpcServiceTyping {
 			id;
 		}];
 
-		var connection = new TemporaryLocal("$rpc:connection"),
+		var connection = session.temporary("$rpc:connection"),
 			inner = new Scope(scope),
-			binding = inner.define(connection.name, receiver.type, span, true, null, false, null, null, connection);
+			binding = inner.define(connection.name, receiver.type, span, true, null, false, null, connection);
 		body.bindCell(binding, receiver.type);
 		var connectionValue = TemporaryVariable(connection, span),
-			argument = new TemporaryLocal(serving ? "$rpc:implementation" : "$rpc:timeout"),
+			argument = session.temporary(serving ? "$rpc:implementation" : "$rpc:timeout"),
 			argumentValue = TemporaryVariable(argument, span),
 			bindings:Array<AstStatement> = [
 				TemporaryDeclaration(argument, serving ? NamedType(owner) : IntType,
@@ -83,18 +83,18 @@ class RpcServiceTyping {
 				requestType = method.arguments[0].type,
 				asyncResponse = futurePayload(session, method.result),
 				responseType = asyncResponse ?? method.result,
-				descriptor = new TemporaryLocal("$rpc:method:" + method.name);
+				descriptor = session.temporary("$rpc:method:" + method.name);
 			bindings.push(TemporaryDeclaration(descriptor, AppliedType(StdlibNames.RPC_METHOD, [
 				requestType,
 				responseType
 			]),
 				Call("$rpc.method", [IntegerLiteral(methodIds[index], at), StringLiteral(name, at)], at), at));
 			var descriptorValue = TemporaryVariable(descriptor, at),
-				request = new TemporaryLocal("$rpc:request"),
+				request = session.temporary("$rpc:request"),
 				requestValue = TemporaryVariable(request, at),
 				identity = LambdaName.declared(DeclaredLambda.Rpc, name, span.start, span.end);
 			if (serving) {
-				var context = new TemporaryLocal("$rpc:context"),
+				var context = session.temporary("$rpc:context"),
 					response = MethodCall(argumentValue, method.name, [requestValue], at),
 					respond = MethodCall(TemporaryVariable(context, at),
 						asyncResponse == null ? "respond" : "respondFuture", [response], at),

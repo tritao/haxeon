@@ -21,9 +21,9 @@ enum BindingKind {
  * Walks a function body the way the typer scopes it and tells its subclass which declaration each name refers to.
  *
  * Analyses that look at source before typing must not decide by bare name: the same name can be declared again in a
- * sibling block, or shadowed by a loop, catch, lambda or pattern variable. Here every declaration has an identity,
- * `name@offset`, that the typer's own scopes reproduce from the declaration's name and span, and every use is resolved
- * to the innermost declaration visible at that point. Subclasses override the hooks and, to look at a construct in
+ * sibling block, or shadowed by a loop, catch, lambda or pattern variable. Here every declaration has an identity, a number
+ * the typer's own scopes reproduce: where its name is written, or a temporary's own (`TemporaryLocal.declaration`), which is
+ * negative. Every use is resolved to the innermost declaration visible at that point. Subclasses override the hooks and, to look at a construct in
  * context, `expression` and `statement`, calling the inherited version to keep walking.
  */
 class BindingWalker implements AstChildVisitor {
@@ -33,7 +33,7 @@ class BindingWalker implements AstChildVisitor {
 	 */
 	final bindingNames:Array<String> = [];
 
-	final bindingDeclarations:Array<String> = [];
+	final bindingDeclarations:Array<Int> = [];
 	var lambdaDepth:Int = 0;
 
 	/** How many `try` bodies of the innermost function or lambda enclose the walk; a lambda starts again from 0. */
@@ -46,24 +46,19 @@ class BindingWalker implements AstChildVisitor {
 	 * The declarations of local inline functions walked as ordinary local functions (`closureInline`), which their calls reach
 	 * through a closure; null for none.
 	 */
-	var closureInlines:Null<Map<String, Bool>> = null;
+	var closureInlines:Null<Map<Int, Bool>> = null;
+
+	/** What `resolve` and the hooks give for a name that is no local: no declaration has it. */
+	public static inline final NONE = -0x7FFFFFFF - 1;
+
+	/** The receiver's (`this`), which nothing declares in a body. */
+	public static inline final RECEIVER = NONE + 2;
 
 	function new() {}
 
-	/** The identity of the declaration of `name` at `span`. */
-	public static function key(name:String, span:SourceSpan):String
-		return keyOf(name, span.start);
-
-	/** `key` of a declaration at offset `start`. */
-	public static inline function keyOf(name:String, start:Int):String
-		return name + "@" + start;
-
-	/**
-	 * The local a declaration key (`key`) names. Names a running module sees, such as cell classes, use it rather than the key:
-	 * the key's source offset moves whenever code above it changes.
-	 */
-	public static function nameOf(key:String):String
-		return key.substring(0, key.lastIndexOf("@"));
+	/** A parameter's identity: where its name is written, or its temporary's, in a function the typer built. */
+	public static inline function parameterIdentity(argument:AstArgument):Int
+		return argument.local != null ? argument.local.declaration : argument.span.start;
 
 	/** `map.field` style names refer to the local before the first dot. */
 	public static function rootOf(name:String):String {
@@ -79,7 +74,7 @@ class BindingWalker implements AstChildVisitor {
 	 * The declaration a name refers to here, or null when it names something else (a field, function or type). A dotted name
 	 * refers to the binding of its root, which is matched in place rather than cut out.
 	 */
-	function resolve(name:String):Null<String> {
+	function resolve(name:String):Int {
 		var dot = name.indexOf("."),
 			rootLength = dot < 0 ? name.length : dot,
 			index = bindingNames.length,
@@ -97,7 +92,7 @@ class BindingWalker implements AstChildVisitor {
 			}
 		}
 		resolvedIndex = -1;
-		return null;
+		return NONE;
 	}
 
 	/**
@@ -122,14 +117,14 @@ class BindingWalker implements AstChildVisitor {
 	}
 
 	/** Reports a local inline function whose calls cannot all be walked in place (`checkShadowed`). */
-	function closureInline(declaration:String):Void {}
+	function closureInline(declaration:Int):Void {}
 
 	/**
 	 * Walks the body of the inline function `declaration` names, if it is one, where it is called with `values`: its parameters
 	 * are locals initialized with them, as the typer declares them (`LocalInlineFunctions.call`), and its names are the ones it
 	 * saw where it was declared. A call from its own body is not walked again; the typer rejects it.
 	 */
-	function inlineCall(declaration:String, values:Array<AstExpression>):Void {
+	function inlineCall(declaration:Int, values:Array<AstExpression>):Void {
 		var calls = inlining;
 		if (calls == null)
 			return;
@@ -166,12 +161,21 @@ class BindingWalker implements AstChildVisitor {
 	}
 
 	/**
-	 * Declares `name` at `span`, its identity: where the declaration's name is written, or a temporary's or a wildcard's own
+	 * Declares `name` at `span`, whose start is its identity: where the declaration's name is written, or a wildcard's own
 	 * span. `nameSpan` is where its name is written, when the syntax says.
 	 */
-	function declare(name:String, span:SourceSpan, kind:BindingKind, ?type:AstType, ?initializer:AstExpression,
-			?nameSpan:SourceSpan):String {
-		var declaration = key(name, span);
+	inline function declare(name:String, span:SourceSpan, kind:BindingKind, ?type:AstType, ?initializer:AstExpression,
+			?nameSpan:SourceSpan):Int
+		return declareAs(name, span.start, kind, type, initializer, nameSpan);
+
+	/** Declares a temporary, by its own identity. */
+	inline function declareTemporary(local:compiler.syntax.Ast.TemporaryLocal, kind:BindingKind, ?type:AstType,
+			?initializer:AstExpression):Int
+		return declareAs(local.name, local.declaration, kind, type, initializer, null);
+
+	function declareAs(name:String, declaration:Int, kind:BindingKind, type:Null<AstType>,
+			initializer:Null<AstExpression>,
+			nameSpan:Null<SourceSpan>):Int {
 		bindingNames.push(name);
 		bindingDeclarations.push(declaration);
 		declared(name, declaration, kind, type, initializer, nameSpan);
@@ -186,7 +190,7 @@ class BindingWalker implements AstChildVisitor {
 	}
 
 	/** Makes a name visible as the given declaration without reporting a declaration, for a scope entered from outside. */
-	function bind(name:String, declaration:String):Void {
+	function bind(name:String, declaration:Int):Void {
 		bindingNames.push(name);
 		bindingDeclarations.push(declaration);
 	}
@@ -206,24 +210,24 @@ class BindingWalker implements AstChildVisitor {
 
 	// Hooks.
 
-	function declared(name:String, declaration:String, kind:BindingKind, type:Null<AstType>,
+	function declared(name:String, declaration:Int, kind:BindingKind, type:Null<AstType>,
 			initializer:Null<AstExpression>, nameSpan:Null<SourceSpan>):Void {}
 
 	/** A bare read of a name, resolved to its declaration, or null when it is not a local. */
-	function used(name:String, declaration:Null<String>, span:SourceSpan):Void {}
+	function used(name:String, declaration:Int, span:SourceSpan):Void {}
 
 	/** An assignment or increment of a name (or of a field of it). */
-	function written(name:String, declaration:Null<String>, span:SourceSpan):Void {}
+	function written(name:String, declaration:Int, span:SourceSpan):Void {}
 
 	/** A call of a plain name, which is a local when it resolves to one. */
-	function callee(name:String, declaration:Null<String>, span:SourceSpan):Void
+	function callee(name:String, declaration:Int, span:SourceSpan):Void
 		used(name, declaration, span);
 
 	/**
 	 * A call of `local.method(...)` that the parser spelled as one dotted name, `name`, whose method follows the dot at `dot`.
 	 * The method is cut out only by the hooks that read it.
 	 */
-	function memberCall(local:String, declaration:Null<String>, name:String, dot:Int, span:SourceSpan):Void
+	function memberCall(local:String, declaration:Int, name:String, dot:Int, span:SourceSpan):Void
 		used(local, declaration, span);
 
 	/** An expression that is the target of a collection operation: a call receiver, an index, or a loop's iterable. */
@@ -235,7 +239,7 @@ class BindingWalker implements AstChildVisitor {
 	/** Walks a function: its parameters are declared first, and the body shares their scope. */
 	function walkFunction(arguments:Array<AstArgument>, body:Array<AstStatement>):Void {
 		for (argument in arguments)
-			declare(argument.name, argument.span, Parameter, argument.type, null, argument.span);
+			declareAs(argument.name, parameterIdentity(argument), Parameter, argument.type, null, argument.span);
 		for (argument in arguments)
 			if (argument.defaultValue != null)
 				expression(argument.defaultValue);
@@ -257,7 +261,7 @@ class BindingWalker implements AstChildVisitor {
 			case VarDeclaration(name, type, initializer, _, nameSpan):
 				switch initializer {
 					case Lambda(arguments, body, _, _, true) if (LocalInlineFunctions.expands(initializer)
-						&& (closureInlines == null || !closureInlines.exists(key(name, nameSpan)))):
+						&& (closureInlines == null || !closureInlines.exists(nameSpan.start))):
 						// Its body is walked at each call instead.
 						var declaration = declare(name, nameSpan, Local, type, initializer, nameSpan);
 						if (inlining == null)
@@ -282,9 +286,9 @@ class BindingWalker implements AstChildVisitor {
 			case UninitializedDeclaration(name, type, _, nameSpan):
 				declare(name, nameSpan, Local, type, null, nameSpan);
 			// A temporary the typer introduced is a local under its name, as the typer types it.
-			case TemporaryDeclaration(local, type, initializer, span):
+			case TemporaryDeclaration(local, type, initializer, _):
 				expression(initializer);
-				declare(local.name, span, Local, type, initializer);
+				declareTemporary(local, Local, type, initializer);
 			case TemporaryAssignment(local, expression, span):
 				this.expression(expression);
 				written(local.name, resolve(local.name), span);
@@ -369,11 +373,11 @@ class BindingWalker implements AstChildVisitor {
 			case DeclaredVariable(name, _, span):
 				used(name, resolve(name), span);
 			case Call(name, arguments, span):
-				var dot = name.indexOf("."), called:Null<String> = null;
+				var dot = name.indexOf("."), called = NONE;
 				if (dot > 0) {
 					// A local's root is its binding's name, already made.
 					var declaration = resolve(name);
-					memberCall(declaration == null ? name.substring(0, dot) : bindingNames[resolvedIndex], declaration,
+					memberCall(declaration == NONE ? name.substring(0, dot) : bindingNames[resolvedIndex], declaration,
 						name, dot, span);
 				} else {
 					called = resolve(name);
@@ -381,7 +385,7 @@ class BindingWalker implements AstChildVisitor {
 				}
 				for (argument in arguments)
 					expression(argument);
-				if (called != null && inlining != null)
+				if (called != NONE && inlining != null)
 					inlineCall(called, arguments);
 			case MethodCall(target, name, arguments, _):
 				receiver(target, name);
@@ -487,8 +491,8 @@ class BindingWalker implements AstChildVisitor {
 				var capture = compiler.syntax.AstPredicates.patternCaptureName(name, reference);
 				if (capture != null)
 					declare(capture, variableSpan, Pattern, null, null, variableSpan);
-			case TemporaryVariable(local, variableSpan):
-				declare(local.name, variableSpan, Pattern);
+			case TemporaryVariable(local, _):
+				declareTemporary(local, Pattern);
 			case Capture(name, inner, captureSpan):
 				declare(name, captureSpan, Pattern, null, null, captureSpan);
 				bindPattern(inner, span);
@@ -515,7 +519,7 @@ private class InlineCalls {
 	 * The functions declared so far, by declaration: their parameters and body, which each call walks where it is, how many
 	 * bindings were visible at the declaration, which are all the body sees, and how many lambdas enclose it.
 	 */
-	public final functions:Map<String, {
+	public final functions:Map<Int, {
 		arguments:Array<AstArgument>,
 		body:Array<AstStatement>,
 		height:Int,
@@ -523,7 +527,7 @@ private class InlineCalls {
 	}> = [];
 
 	/** The declarations of the functions whose bodies are being walked at a call, innermost last. */
-	public final expanding:Array<String> = [];
+	public final expanding:Array<Int> = [];
 
 	/**
 	 * Pairs `[start, end)` of visible bindings a body walked at a call does not see: those declared after its function and before

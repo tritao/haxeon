@@ -7,7 +7,6 @@ import compiler.syntax.AstChildren;
 import compiler.syntax.AstChildren.AstChildVisitor;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
-import compiler.types.analysis.BindingWalker;
 import compiler.types.analysis.BodyResolution;
 import compiler.types.analysis.MapEscapeAnalysis;
 import compiler.types.analysis.StorageRequirements;
@@ -153,12 +152,12 @@ class BindingAnalysisMain {
 		return new Parser(new Lexer(new SourceFile("Binding.hx", source)).tokenize()).parseProgram().functions[0];
 
 	/** The identity of the `index`th declaration of `name` in source order. */
-	static function declaration(fn:AstFunction, name:String, index:Int):String {
+	static function declaration(fn:AstFunction, name:String, index:Int):Int {
 		var found:Array<SourceSpan> = [];
 		collect(fn.body.statements, name, found);
 		if (index >= found.length)
 			throw 'no declaration ${index} of "$name"';
-		return BindingWalker.key(name, found[index]);
+		return found[index].start;
 	}
 
 	static function collect(statements:Array<AstStatement>, name:String, found:Array<SourceSpan>):Void {

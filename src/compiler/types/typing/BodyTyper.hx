@@ -353,14 +353,10 @@ class BodyTyper implements BodyTyping {
 			context.assignedDeclarations.set(declaration, true);
 		for (declaration in DefaultArguments.filledDeclarations(fn.arguments, argumentTypes, session.relations))
 			context.assignedDeclarations.set(declaration, true);
-		for (binding in lexicalStorage.mutableCaptures.keys()) {
-			context.storage.request(binding, '$' + 'cell:' + context.name + ':' + BindingWalker.nameOf(binding),
-				MutableCapture);
-		}
-		for (binding in lexicalStorage.exceptionCells.keys()) {
-			context.storage.request(binding, '$' + 'cell:' + context.name + ':' + BindingWalker.nameOf(binding),
-				ExceptionEdge);
-		}
+		for (binding => name in lexicalStorage.mutableCaptures)
+			context.storage.request(binding, '$' + 'cell:' + context.name + ':' + name, MutableCapture);
+		for (binding => name in lexicalStorage.exceptionCells)
+			context.storage.request(binding, '$' + 'cell:' + context.name + ':' + name, ExceptionEdge);
 		var scope = new Scope();
 		scope.setMapPrivacy(MapEscapeAnalysis.fromResolution(resolution, fn.arguments));
 		context.scope = scope;
@@ -380,7 +376,7 @@ class BodyTyper implements BodyTyping {
 			closureParameters:Array<CheckedParameter> = [];
 		for (index in 0...fn.arguments.length) {
 			var argument = fn.arguments[index], type = bodyArgumentTypes[index];
-			var parameter = scope.define(argument.name, type, argument.span);
+			var parameter = scope.define(argument.name, type, argument.span, true, null, false, null, argument.local);
 			switch argument.type {
 				case NamedType(name) if (StringTools.startsWith(name, GenericInstantiation.ITERATION_ARGUMENT)):
 					parameter.iterationParameter = true;
@@ -1045,16 +1041,14 @@ class BodyTyper implements BodyTyping {
 			default:
 				return;
 		}
-		if ((temporary != null
-			? scope.bindingOfTemporary(temporary) : scope.bindingOf(BindingWalker.key(name, declaredAt)))
-			!= null)
+		if (scope.bindingOf(temporary != null ? temporary.declaration : declaredAt.start) != null)
 			return;
 		var type:CompilerType = TDynamic;
 		if (declared != null && !declared.match(InferredType))
 			try
 				type = session.declarations.resolve(declared, span, context.typeSubstitutions)
 			catch (_:CompileError) {}
-		var binding = scope.define(name, type, declaredAt, initialized, null, false, null, null, temporary);
+		var binding = scope.define(name, type, declaredAt, initialized, null, false, null, temporary);
 		bindCell(binding, type);
 	}
 
@@ -1107,7 +1101,7 @@ class BodyTyper implements BodyTyping {
 						throw new InternalError("Scoped declaration was not typed");
 					for (item in typed)
 						output.push(item);
-					var bound = scope.bindingOf(BindingWalker.key(name, nameSpan));
+					var bound = scope.bindingOf(nameSpan.start);
 					if (bound == null)
 						throw new InternalError("Scoped binding was not declared");
 					var boundType = scope.declaredTypeOf(bound);
@@ -1178,14 +1172,14 @@ class BodyTyper implements BodyTyping {
 						rejectMatchPatternVariable(capture);
 					for (typed in typeStatements(ExtractorPatterns.rewriteStatement(expression,
 						compiler.syntax.SwitchCases.perPattern(cases), defaultBranch,
-						hasDefault, span), scope, result))
+						hasDefault, span, context.temporaries), scope, result))
 						output.push(typed);
 				case Switch(expression, cases, defaultBranch, hasDefault, span)
 					if (StructurePatterns.present(compiler.syntax.SwitchCases.patterns(cases))):
 					// Structure patterns match as the tuple switch of the fields they name (`StructurePatterns`).
 					var rewrite = StructurePatterns.rewriteStatement(expression,
 						compiler.syntax.SwitchCases.perPattern(cases), defaultBranch, hasDefault,
-						span);
+						span, context.temporaries);
 					var typedStatements:Array<TypedStatement>;
 					enterStructureSwitch(span, rewrite.columns);
 					try
@@ -1612,7 +1606,7 @@ class BodyTyper implements BodyTyping {
 		rejectMatchPatternVariable(span);
 		if (scope.definesHere(name))
 			fail(DiagnosticCode.PATTERN_OR_DEFER, 'Variable $name is bound multiple times', span);
-		var binding = scope.define(name, type, span, true, null, false, null, null, temporary);
+		var binding = scope.define(name, type, span, true, null, false, null, temporary);
 		var recorded = patternNames;
 		if (recorded != null)
 			recorded.push({name: name, type: type, span: span, binding: binding});
@@ -1945,8 +1939,9 @@ class BodyTyper implements BodyTyping {
 				referenceSpan);
 		// Every local the resolution has not seen is in syntax the typer built, which reads locals as temporaries or by their
 		// declaration: a name it has not seen is a function, field or type.
-		var key = resolution.declarationAt(referenceSpan.start, referenceName);
-		return key == null || key == compiler.types.analysis.BodyResolution.UNSEEN ? null : scope.bindingOf(key);
+		var declaration = resolution.declarationAt(referenceSpan.start, referenceName);
+		return declaration == BindingWalker.NONE || declaration == compiler.types.analysis.BodyResolution.UNSEEN ? null
+			: scope.bindingOf(declaration);
 	}
 
 	/** The local `expression` reads, when it is one: a variable the resolution resolves, a temporary or a declared local. */
@@ -1954,7 +1949,7 @@ class BodyTyper implements BodyTyping {
 		return switch expression {
 			case Variable(name, span): referenceBinding(name, span, name, scope);
 			case TemporaryVariable(local, _): scope.bindingOfTemporary(local);
-			case DeclaredVariable(name, declaration, _): scope.bindingOf(BindingWalker.keyOf(name, declaration));
+			case DeclaredVariable(_, declaration, _): scope.bindingOf(declaration);
 			default: null;
 		};
 
@@ -3313,7 +3308,7 @@ class BodyTyper implements BodyTyping {
 			arguments:Array<AstArgument> = [],
 			passed:Array<AstExpression> = [];
 		for (position in 0...enumCase.params.length) {
-			var local = new TemporaryLocal("__haxeon_payload" + position);
+			var local = session.temporary("__haxeon_payload" + position);
 			// The case keeps its payload, so the function may keep each argument.
 			arguments.push({
 				name: local.name,

@@ -50,7 +50,6 @@ import compiler.types.TypeRelations;
 import compiler.types.DeclarationIndex;
 import compiler.semantic.SemanticSignature;
 import compiler.semantic.StaticExtensionTable.StaticExtensionOwnerKind;
-import compiler.syntax.Ast.TemporaryLocal;
 import compiler.core.StdlibNames;
 
 typedef EnumConstructorInfo = {
@@ -281,7 +280,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	 */
 	public function typeEnumMatch(object:AstExpression, pattern:AstExpression, span:SourceSpan,
 			scope:Scope):TypedExpression {
-		var matched = new TemporaryLocal("__haxeon_match" + span.start),
+		var matched = session.temporary("__haxeon_match" + span.start),
 			patterns = session.currentContext.postfixMatchPatterns;
 		var cases:Array<AstSwitchExpressionCase> = [
 			{
@@ -386,9 +385,9 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				{name: argument.name, type: argument.type, span: argument.span, optional: true}
 		];
 		var bound = NamedArguments.bind(fields, arguments, 0, typeName + ".with"),
-			held = new TemporaryLocal("__haxeon_with" + span.start),
+			held = session.temporary("__haxeon_with" + span.start),
 			inner = new Scope(scope);
-		var heldBinding = inner.define(held.name, receiver.type, span, true, null, false, null, null, held);
+		var heldBinding = inner.define(held.name, receiver.type, span, true, null, false, null, held);
 		var passed:Array<AstExpression> = [
 			for (index in 0...fields.length)
 				index < bound.length
@@ -513,14 +512,14 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			result = parameters.length == 0 ? bodyTyper.functionResultType(fn,
 				fn.span) : session.declarations.types.resultType(fn,
 				substitutions),
-			held = new TemporaryLocal("__haxeon_bound" + span.start),
+			held = session.temporary("__haxeon_bound" + span.start),
 			inner = new Scope(scope),
 			arguments:Array<AstArgument> = [],
 			passed:Array<AstExpression> = [TemporaryVariable(held, span)];
-		var heldBinding = inner.define(held.name, value.type, span, true, null, false, null, null, held);
+		var heldBinding = inner.define(held.name, value.type, span, true, null, false, null, held);
 		bodyTyper.bindCell(heldBinding, value.type);
 		for (index in 1...fn.arguments.length) {
-			var argument = new TemporaryLocal("__haxeon_argument" + index);
+			var argument = session.temporary("__haxeon_argument" + index);
 			arguments.push({
 				name: argument.name,
 				type: InferredType,
@@ -3070,8 +3069,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		// The generated decoder throws a `WireFailure`, which `WireFailure.settle` returns as the `Err`.
 		var inner = new Scope(scope), statements:Array<TypedStatement> = [];
 		function hold(name:String, value:TypedExpression):AstExpression {
-			var temporary = new TemporaryLocal(name + span.start),
-				binding = inner.define(temporary.name, value.type, span, true, null, false, null, null, temporary);
+			var temporary = session.temporary(name + span.start),
+				binding = inner.define(temporary.name, value.type, span, true, null, false, null, temporary);
 			bodyTyper.bindCell(binding, value.type);
 			statements.push(TVar(binding.local, value, span));
 			return TemporaryVariable(temporary, span);
@@ -3112,10 +3111,10 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 						TFunction([keyed], TBytes, []), span));
 					// The generated decoder throws a `WireFailure`; the method's decoder returns it as the `Err`.
 					var decoder =
-						new TemporaryLocal("__haxeon_rpc_decoder" + constructorArguments.length + "_" + span.start),
+						session.temporary("__haxeon_rpc_decoder" + constructorArguments.length + "_" + span.start),
 						value = new TypedExpression(TFunctionRef(WireCodecGenerator.decodeName(keyed)),
 							TFunction([TBytes], keyed, []), span),
-						binding = inner.define(decoder.name, value.type, span, true, null, false, null, null, decoder);
+						binding = inner.define(decoder.name, value.type, span, true, null, false, null, decoder);
 					bodyTyper.bindCell(binding, value.type);
 					statements.push(TVar(binding.local, value, span));
 					constructorArguments.push(bodyTyper.typeExpression(AnnotatedExpression(PrivateAccess,

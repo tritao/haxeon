@@ -19,7 +19,7 @@ class ReceiverMutationInference extends BindingWalker {
 		super();
 		this.shape = shape;
 		this.visiting = visiting;
-		bind("this", "$receiver");
+		bind("this", BindingWalker.RECEIVER);
 	}
 
 	public static function isReadOnly(declaration:AstClass, fn:AstFunction, isScalar:AstType->Bool):Bool
@@ -41,19 +41,19 @@ class ReceiverMutationInference extends BindingWalker {
 		if (method == null || !proveReadOnly(shape, method, visiting)) mutates = true;
 	}
 
-	override function written(name:String, declaration:Null<String>, span:SourceSpan):Void {
+	override function written(name:String, declaration:Int, span:SourceSpan):Void {
 		var root = BindingWalker.rootOf(name);
-		if (root == "this" || (declaration == null && shape.fields.exists(root))) mutates = true;
+		if (root == "this" || (declaration == BindingWalker.NONE && shape.fields.exists(root))) mutates = true;
 	}
 
-	override function callee(name:String, declaration:Null<String>, span:SourceSpan):Void {
-		if (declaration == null && shape.methods.exists(name)) receiverCall(name);
+	override function callee(name:String, declaration:Int, span:SourceSpan):Void {
+		if (declaration == BindingWalker.NONE && shape.methods.exists(name)) receiverCall(name);
 		super.callee(name, declaration, span);
 	}
 
-	override function memberCall(local:String, declaration:Null<String>, name:String, dot:Int, span:SourceSpan):Void {
+	override function memberCall(local:String, declaration:Int, name:String, dot:Int, span:SourceSpan):Void {
 		if (local == "this") receiverCall(name.substring(dot + 1, name.length));
-		else if (declaration == null && shape.fields.exists(local)
+		else if (declaration == BindingWalker.NONE && shape.fields.exists(local)
 			&& !shape.finalScalarFields.exists(local)) mutates = true;
 		super.memberCall(local, declaration, name, dot, span);
 	}
@@ -78,7 +78,8 @@ class ReceiverMutationInference extends BindingWalker {
 			case Call(_, arguments, _), MethodCall(_, _, arguments, _):
 				for (argument in arguments) if (containsReceiver(argument)) mutates = true;
 			case Variable(name,
-				_) if (resolve(name) == null && shape.getters.exists(BindingWalker.rootOf(name))): mutates = true;
+				_) if (resolve(name) == BindingWalker.NONE
+				&& shape.getters.exists(BindingWalker.rootOf(name))): mutates = true;
 			case Variable(name,
 				_) if (StringTools.startsWith(name, "this.") && shape.getters.exists(name.substr(5))): mutates = true;
 			case Member(object, field, _) if (isReceiverPlace(object) && shape.getters.exists(field)): mutates = true;
@@ -91,7 +92,7 @@ class ReceiverMutationInference extends BindingWalker {
 		return switch value {
 			case Variable(name,
 				_) if (name == BindingWalker.rootOf(name)
-				&& resolve(name) == null): shape.finalScalarFields.exists(name);
+				&& resolve(name) == BindingWalker.NONE): shape.finalScalarFields.exists(name);
 			case Variable(name,
 				_) if (StringTools.startsWith(name, "this.")): shape.finalScalarFields.exists(name.substr(5));
 			case Member(Variable("this", _), name, _): shape.finalScalarFields.exists(name);
@@ -102,7 +103,7 @@ class ReceiverMutationInference extends BindingWalker {
 		return switch value {
 			case Variable(name, _):
 				var root = BindingWalker.rootOf(name);
-				root == "this" || (resolve(name) == null && shape.fields.exists(root));
+				root == "this" || (resolve(name) == BindingWalker.NONE && shape.fields.exists(root));
 			case Member(object, _, _), Index(object, _, _): isReceiverPlace(object);
 			default: false;
 		};
@@ -112,7 +113,8 @@ class ReceiverMutationInference extends BindingWalker {
 		// Keep the proof conservative for inferred and composite field types.
 		switch value {
 			case Variable(name,
-				_) if (name == BindingWalker.rootOf(name) && resolve(name) == null && shape.scalarFields.exists(name)):
+				_) if (name == BindingWalker.rootOf(name) && resolve(name) == BindingWalker.NONE
+				&& shape.scalarFields.exists(name)):
 				return false;
 			case Variable(name,
 				_) if (StringTools.startsWith(name, "this.") && shape.scalarFields.exists(name.substr(5))):

@@ -50,8 +50,8 @@ class TypingContext {
 	/** For each lambda written in this body, by name, the captures its own body keeps (`ClosureEscapes`). */
 	public final lambdaKeeps:Map<String, Map<String, compiler.types.analysis.ClosureEscapes.ClosureEscape>> = [];
 
-	/** Declarations (see `BindingWalker.key`) the body assigns, including from lambdas: they may need a cell to be captured. */
-	public final assignedDeclarations:Map<String, Bool> = [];
+	/** Declarations (by identity, `BindingWalker`) the body assigns, including from lambdas: they may need a cell to be captured. */
+	public final assignedDeclarations:Map<Int, Bool> = [];
 
 	/** The function's root lexical scope and resolved receiver, when it has one. */
 	public var scope:Null<Scope>;
@@ -80,6 +80,9 @@ class TypingContext {
 	public final resultLocalTypes:Map<String, CompilerType> = [];
 	/** The `scoped` locals, with their names, used to reject conversions that erase their lifetime. */
 	public final scopedBindings:Map<compiler.types.TypedAst.TypedLocal, String> = [];
+	/** Numbers the temporaries the body makes; its lambdas share it with it, as they share its resolution. */
+	public var temporaries = new compiler.syntax.Ast.TemporaryNumbers(compiler.syntax.Ast.TemporaryNumbers.TYPER);
+
 	public var enumInterfaceTemporary:Int = 0;
 	public var nullableAbstractTemporary:Int = 0;
 	public var nullableDefaultTemporary:Int = 0;

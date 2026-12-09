@@ -12,7 +12,6 @@ import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.analysis.FlowPlace.FlowPlaces;
 import compiler.types.analysis.FlowPlace.FlowRegion;
-import haxe.ds.ObjectMap;
 
 /** A local declared as a function that is never reassigned, so a call through it runs exactly this body. */
 typedef LocalFunction = {
@@ -41,8 +40,8 @@ typedef LocalFunction = {
 typedef LocalBinding = {
 	final source:String;
 
-	/** The declaration's identity, as `BindingWalker` names it; see `MapPrivacy`. */
-	final declaration:String;
+	/** The declaration's identity, as `BindingWalker` numbers it; see `MapPrivacy`. */
+	final declaration:Int;
 
 	final declared:CompilerType;
 
@@ -63,8 +62,6 @@ typedef LocalBinding = {
 	 */
 	var iterationParameter:Bool;
 
-	/** The temporary the typer declared this local as, which generated syntax reads it by; null for a source local. */
-	final temporary:Null<TemporaryLocal>;
 }
 
 /**
@@ -167,11 +164,11 @@ class Scope {
 	/** The outermost scope of the function or lambda, which holds its bindings by declaration (`bindingOf`). */
 	final root:Scope;
 
-	/** On the root: every binding defined in the function or lambda, by declaration key; the last definition wins. */
-	var byDeclaration:Null<Map<String, LocalBinding>> = null;
-
-	/** On the root: the binding of each temporary the typer introduced (`TemporaryLocal`), by the temporary itself. */
-	var byTemporary:Null<ObjectMap<TemporaryLocal, LocalBinding>> = null;
+	/**
+	 * On the root: every binding defined in the function or lambda, by its declaration's identity, a temporary's included;
+	 * the last definition wins.
+	 */
+	var byDeclaration:Null<Map<Int, LocalBinding>> = null;
 
 	/** On the root: the receiver (`this`), a method's or the one a lambda captures. */
 	var receiver:Null<LocalBinding> = null;
@@ -297,10 +294,10 @@ class Scope {
 		var snapshot = new Scope();
 		for (value in visibleValues()) {
 			var copy = if (isCaptured(value))
-				snapshot.defineCapture(value.source, typeOf(value), span, isCellCaptured(value), cellClassOf(value),
-				value.local, declaredTypeOf(value), value.localFunction, value.declaration, value.temporary)
-				else snapshot.define(value.source, declaredTypeOf(value), span, isAssignedBinding(value), value.local,
-				value.receiver, value.localFunction, value.declaration, value.temporary);
+				snapshot.defineCapture(value.source, typeOf(value), value.declaration, isCellCaptured(value),
+				cellClassOf(value), value.local, declaredTypeOf(value), value.localFunction)
+				else snapshot.defineAs(value.declaration, value.source, declaredTypeOf(value), isAssignedBinding(value),
+				value.local, value.receiver, value.localFunction);
 			copy.keyPathConstant = value.keyPathConstant;
 			if (!isCaptured(value))
 				snapshot.refineBinding(copy, typeOf(value));
@@ -400,13 +397,11 @@ class Scope {
 	}
 
 	/** The binding of `temporary`, or null before its declaration is typed. */
-	public function bindingOfTemporary(temporary:TemporaryLocal):Null<LocalBinding> {
-		var temporaries = root.byTemporary;
-		return temporaries == null ? null : temporaries.get(temporary);
-	}
+	public inline function bindingOfTemporary(temporary:TemporaryLocal):Null<LocalBinding>
+		return bindingOf(temporary.declaration);
 
-	/** The binding of the declaration with key `declaration` (`BindingWalker.key`), or null when none was defined. */
-	public function bindingOf(declaration:String):Null<LocalBinding> {
+	/** The binding of the declaration with identity `declaration` (`BindingWalker`), or null when none was defined. */
+	public function bindingOf(declaration:Int):Null<LocalBinding> {
 		var table = root.byDeclaration;
 		return table == null ? null : table.get(declaration);
 	}
@@ -416,12 +411,23 @@ class Scope {
 	 * inside a lambda), which keeps that local and its spelling; otherwise it is a new local spelt `$lN:name`.
 	 */
 	public function define(name:String, type:CompilerType, span:SourceSpan, initialized:Bool = true,
-			?existing:TypedLocal, receiver:Bool = false,
-			?localFunction:LocalFunction, ?declaration:String, ?temporary:TemporaryLocal):LocalBinding {
+			?existing:TypedLocal, receiver:Bool = false, ?localFunction:LocalFunction,
+			?temporary:TemporaryLocal):LocalBinding
+		return defineAs(temporary != null ? temporary.declaration : receiver ? BindingWalker.RECEIVER : span.start,
+			name,
+			type, initialized, existing, receiver, localFunction);
+
+	/**
+	 * `define` with the declaration's identity given (`BindingWalker`): a binding defined again elsewhere, as a snapshot's copy
+	 * or a capture is, keeps the identity of the one it copies.
+	 */
+	public function defineAs(declaration:Int, name:String, type:CompilerType, initialized:Bool,
+			existing:Null<TypedLocal>,
+			receiver:Bool, localFunction:Null<LocalFunction>):LocalBinding {
 		var local = existing ?? new TypedLocal('$' + 'l${allocateLocalId()}:$name', name);
 		var value:LocalBinding = {
 			source: name,
-			declaration: declaration == null ? BindingWalker.key(name, span) : declaration,
+			declaration: declaration,
 			declared: type,
 			local: local,
 			receiver: receiver,
@@ -429,8 +435,7 @@ class Scope {
 			scoped: false,
 			keyPathConstant: null,
 			knownConstructor: null,
-			iterationParameter: false,
-			temporary: temporary
+			iterationParameter: false
 		};
 		ownDefinitions().add(value);
 		ownAssigned().set(value.local, initialized);
@@ -441,12 +446,6 @@ class Scope {
 			if (table == null)
 				table = root.byDeclaration = [];
 			table.set(value.declaration, value);
-			if (temporary != null) {
-				var temporaries = root.byTemporary;
-				if (temporaries == null)
-					temporaries = root.byTemporary = new ObjectMap();
-				temporaries.set(temporary, value);
-			}
 		}
 		return value;
 	}
@@ -560,13 +559,11 @@ class Scope {
 			facts.invalidate(key);
 	}
 
-	public function defineCapture(name:String, type:CompilerType, span:SourceSpan, cell:Bool = false, ?cellClass:String,
-			?existing:TypedLocal,
-			?storageType:CompilerType, ?localFunction:LocalFunction, ?declaration:String,
-			?temporary:TemporaryLocal):LocalBinding {
-		// A capture is the same variable as the one it captures, so it keeps that declaration's identity, and a captured
-		// temporary is read by the same temporary inside the lambda.
-		var value = define(name, type, span, true, existing, false, localFunction, declaration, temporary);
+	public function defineCapture(name:String, type:CompilerType, declaration:Int, cell:Bool, cellClass:Null<String>,
+			existing:TypedLocal, storageType:Null<CompilerType>, localFunction:Null<LocalFunction>):LocalBinding {
+		// A capture is the same variable as the one it captures, so it keeps that declaration's identity, a captured
+		// temporary's too, so the lambda reads it by the same temporary.
+		var value = defineAs(declaration, name, type, true, existing, false, localFunction);
 		var own = ownCaptured();
 		own.captures.set(value.local, true);
 		if (storageType != null)
@@ -715,8 +712,8 @@ class Scope {
 	}
 
 	/** Every visible local's name with its declaration; where a name is declared more than once, the innermost wins. */
-	public function visibleDeclarations():Map<String, String> {
-		var result:Map<String, String> = [];
+	public function visibleDeclarations():Map<String, Int> {
+		var result:Map<String, Int> = [];
 		for (value in visibleValues())
 			result.set(value.source, value.declaration);
 		return result;

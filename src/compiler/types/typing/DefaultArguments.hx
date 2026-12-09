@@ -83,13 +83,13 @@ class DefaultArguments {
 			&& !AstPredicates.isNullExpression(argument.defaultValue)
 			&& holdsNull(type, relations);
 
-	/** The declaration keys of the parameters `withPrologue`'s prologue fills, `types` being the arguments'. */
+	/** The identities of the parameters `withPrologue`'s prologue fills, `types` being the arguments'. */
 	public static function filledDeclarations(arguments:Array<AstArgument>, types:Array<CompilerType>,
-			relations:TypeRelations):Array<String>
+			relations:TypeRelations):Array<Int>
 		return [
 			for (index in 0...arguments.length)
 				if (filledByCallee(arguments[index], types[index], relations))
-				compiler.types.analysis.BindingWalker.key(arguments[index].name, arguments[index].span)
+				compiler.types.analysis.BindingWalker.parameterIdentity(arguments[index])
 		];
 
 	/** `fn` with the prologue of `withPrologue`; `types` are its arguments'. */
@@ -111,10 +111,11 @@ class DefaultArguments {
 		for (index in 0...arguments.length) {
 			var argument = arguments[index];
 			if (filledByCallee(argument, types[index], relations)) {
-				var span = argument.span;
+				var span = argument.span,
+					declaration = compiler.types.analysis.BindingWalker.parameterIdentity(argument);
 				// The parameter, by its declaration: a lambda's prologue is built after its body was resolved.
-				prologue.push(If(Equal(DeclaredVariable(argument.name, span.start, span), NullLiteral(span), span), [
-					DeclaredAssignment(argument.name, span.start, argument.defaultValue, span)
+				prologue.push(If(Equal(DeclaredVariable(argument.name, declaration, span), NullLiteral(span), span), [
+					DeclaredAssignment(argument.name, declaration, argument.defaultValue, span)
 				], [], span));
 			}
 		}

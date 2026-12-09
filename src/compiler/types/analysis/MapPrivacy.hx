@@ -12,19 +12,25 @@ import compiler.core.Source.SourceSpan;
 class MapPrivacy {
 	public static final none = new MapPrivacy([], []);
 
-	final privateDeclarations:Map<String, Bool>;
+	final privateDeclarations:Map<Int, Bool>;
+
+	/** By `useKey`. */
 	final operandUses:Map<String, Bool>;
 
-	public function new(privateDeclarations:Map<String, Bool>, operandUses:Map<String, Bool>) {
+	public function new(privateDeclarations:Map<Int, Bool>, operandUses:Map<String, Bool>) {
 		this.privateDeclarations = privateDeclarations;
 		this.operandUses = operandUses;
 	}
 
-	/** Whether the declaration `key` (see `BindingWalker.key`) is a map only this function can reach. */
-	public function isPrivate(declaration:String):Bool
+	/** Whether the declaration with identity `declaration` (`BindingWalker`) is a map only this function can reach. */
+	public function isPrivate(declaration:Int):Bool
 		return privateDeclarations.exists(declaration);
 
 	/** Whether the analysis classified the use of `name` at `span` as a map operand. */
 	public function isOperandUse(name:String, span:SourceSpan):Bool
-		return operandUses.exists(BindingWalker.key(name, span));
+		return operandUses.exists(useKey(name, span.start));
+
+	/** A use of `name` at offset `position`: several names can be used at one position. */
+	public static inline function useKey(name:String, position:Int):String
+		return name + "@" + position;
 }

@@ -5,16 +5,17 @@ import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstType;
 
 /**
- * The locals of a function or lambda that need a cell, and those a closure can write, by declaration key, read from the
+ * The locals of a function or lambda that need a cell, and those a closure can write, by identity (`BindingWalker`) with their
+ * names, read from the
  * body's resolution. A local needs a cell when a lambda captures it and it is written somewhere (a field of a value local
  * counts), when a local function refers to itself, or when it is written inside a `try` it was declared outside of, so the
  * value survives the exception edge. Only the locals the function or lambda declares itself are its own: a nested lambda's
  * are decided when it is typed.
  */
 class StorageRequirements {
-	public final mutableCaptures:Map<String, Bool> = [];
-	public final exceptionCells:Map<String, Bool> = [];
-	public final closureWrites:Map<String, Bool> = [];
+	public final mutableCaptures:Map<Int, String> = [];
+	public final exceptionCells:Map<Int, String> = [];
+	public final closureWrites:Map<Int, Bool> = [];
 
 	final resolution:BodyResolution;
 	final arguments:Null<Array<AstArgument>>;
@@ -44,7 +45,7 @@ class StorageRequirements {
 			mayHoldValue:Null<(Null<AstType>, Null<AstExpression>) -> Bool>,
 			mayBeKeyPath:Null<(Null<AstType>, Null<AstExpression>) -> Bool>):StorageRequirements {
 		var result = new StorageRequirements(resolution, arguments, 0, mayHoldValue, mayBeKeyPath);
-		result.collect(0, resolution.length, resolution.declarationKeys.length, 0);
+		result.collect(0, resolution.length, resolution.declarationIdentities.length, 0);
 		return result;
 	}
 
@@ -76,28 +77,29 @@ class StorageRequirements {
 			var declaration = resolution.declarations[index];
 			if (!own(declaration))
 				continue;
-			var key = resolution.declarationKeys[declaration],
+			var identity = resolution.declarationIdentities[declaration],
+				name = resolution.declarationNames[declaration],
 				captured = resolution.hasFlag(index, BodyResolution.CAPTURED);
 			switch resolution.referenceAt(index) {
 				case Write if (resolution.names[index].indexOf(".") < 0):
 					if (captured) {
-						mutableCaptures.set(key, true);
-						closureWrites.set(key, true);
+						mutableCaptures.set(identity, name);
+						closureWrites.set(identity, true);
 					}
 					if (resolution.hasFlag(index, BodyResolution.DEEPER_TRY))
-						exceptionCells.set(key, true);
+						exceptionCells.set(identity, name);
 				case Use, Callee, Receiver, MemberCall:
 					if (refersToItself(index, declaration) || captured && written.exists(declaration))
-						mutableCaptures.set(key, true);
+						mutableCaptures.set(identity, name);
 					// `local.method()` may write a value local through its receiver.
 					if (resolution.referenceAt(index) == MemberCall && captured && isValue(declaration)) {
-						mutableCaptures.set(key, true);
-						closureWrites.set(key, true);
+						mutableCaptures.set(identity, name);
+						closureWrites.set(identity, true);
 					}
 				default:
 					if (captured && writes(index, declaration)) {
-						mutableCaptures.set(key, true);
-						closureWrites.set(key, true);
+						mutableCaptures.set(identity, name);
+						closureWrites.set(identity, true);
 					}
 			}
 		}

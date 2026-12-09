@@ -25,7 +25,7 @@ class GenericEnumUsage extends BindingWalker {
 		return found;
 	}
 
-	override function declared(name:String, declaration:String, kind:BindingKind, type:Null<AstType>,
+	override function declared(name:String, declaration:Int, kind:BindingKind, type:Null<AstType>,
 			initializer:Null<AstExpression>, nameSpan:Null<SourceSpan>):Void {
 		if (type != null && mentions(type)) found = true;
 	}

@@ -25,7 +25,7 @@ class LoopFlow {
 	 * the typer built, by resolving `statements` within the locals visible in `scope`.
 	 */
 	static function assignedIn(session:TypingSession, scope:Scope, statements:Array<AstStatement>,
-			loopSpan:Null<SourceSpan>):Map<String, Bool> {
+			loopSpan:Null<SourceSpan>):Map<Int, Bool> {
 		var resolution = session.currentContext.resolution,
 			resolved = resolution == null || loopSpan == null ? null : resolution.writesInLoop(loopSpan.start);
 		return resolved != null ? resolved : BodyResolution.of([], statements, scope.visibleDeclarations()).writes();

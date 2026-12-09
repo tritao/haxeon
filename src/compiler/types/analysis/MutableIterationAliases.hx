@@ -6,11 +6,11 @@ import compiler.syntax.Ast.AstStatement;
 
 /** A concrete iterable representation must not narrow mutable parameters or inferred local storage. */
 class MutableIterationAliases extends BindingWalker {
-	final reads:Array<Map<String, Bool>> = [];
-	final dependencies:Map<String, Map<String, Bool>> = [];
+	final reads:Array<Map<Int, Bool>> = [];
+	final dependencies:Map<Int, Map<Int, Bool>> = [];
 
 	/** The parameters and locals of `fn` a concrete representation must not narrow; `resolution` is its body's. */
-	public static function ofFunction(fn:AstFunction, resolution:BodyResolution):Map<String, Bool> {
+	public static function ofFunction(fn:AstFunction, resolution:BodyResolution):Map<Int, Bool> {
 		var walker = new MutableIterationAliases();
 		walker.walkFunction(fn.arguments, fn.body.statements);
 		var mutable = resolution.writes();
@@ -25,19 +25,19 @@ class MutableIterationAliases extends BindingWalker {
 
 	override function statement(statement:AstStatement):Void {
 		switch statement {
-			case VarDeclaration(name, null, _, _, nameSpan):
-				var sources:Map<String, Bool> = [];
+			case VarDeclaration(_, null, _, _, nameSpan):
+				var sources:Map<Int, Bool> = [];
 				reads.push(sources);
 				super.statement(statement);
 				reads.pop();
-				dependencies.set(BindingWalker.key(name, nameSpan), sources);
+				dependencies.set(nameSpan.start, sources);
 			default:
 				super.statement(statement);
 		}
 	}
 
-	override function used(name:String, declaration:Null<String>, span:SourceSpan):Void {
-		if (declaration != null)
+	override function used(name:String, declaration:Int, span:SourceSpan):Void {
+		if (declaration != BindingWalker.NONE)
 			for (sources in reads)
 				sources.set(declaration, true);
 	}

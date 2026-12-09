@@ -44,7 +44,7 @@ class ClosureEffects extends BindingWalker {
 	final scope:Scope;
 	final visited:Array<LocalFunction>;
 	final names:ClosureNames;
-	final lambdaDeclarations:Map<String, Bool> = [];
+	final lambdaDeclarations:Map<Int, Bool> = [];
 
 	/**
 	 * `scope` is where the closure's free names resolve: the scope it was created in. `visited` holds the local
@@ -65,7 +65,7 @@ class ClosureEffects extends BindingWalker {
 		this.visited = visited;
 	}
 
-	override function declared(name:String, declaration:String, kind:BindingKind, type:Null<AstType>,
+	override function declared(name:String, declaration:Int, kind:BindingKind, type:Null<AstType>,
 			initializer:Null<AstExpression>, nameSpan:Null<SourceSpan>):Void {
 		switch initializer {
 			case Lambda(_, _, _, _):
@@ -74,8 +74,8 @@ class ClosureEffects extends BindingWalker {
 		}
 	}
 
-	override function written(name:String, declaration:Null<String>, span:SourceSpan):Void {
-		if (declaration == null)
+	override function written(name:String, declaration:Int, span:SourceSpan):Void {
+		if (declaration == BindingWalker.NONE)
 			writes.set(BindingWalker.rootOf(name), true);
 		else if (lambdaDeclarations.exists(declaration))
 			// A local function assigned a different function value is no longer the lambda it was declared with.
@@ -83,8 +83,8 @@ class ClosureEffects extends BindingWalker {
 	}
 
 	/** A call of a plain name: a local function value, or a top-level function that may invoke an escaped closure. */
-	override function callee(name:String, declaration:Null<String>, span:SourceSpan):Void {
-		if (declaration != null) {
+	override function callee(name:String, declaration:Int, span:SourceSpan):Void {
+		if (declaration != BindingWalker.NONE) {
 			// Declared inside the closure: its own lambda body is walked where it is declared, and anything
 			// else (a parameter, a local holding a value) may be any function.
 			if (!lambdaDeclarations.exists(declaration))
@@ -99,14 +99,14 @@ class ClosureEffects extends BindingWalker {
 	}
 
 	/** `local.member(...)` is a method call or a call of a function stored in a field; either may run a closure. */
-	override function memberCall(root:String, declaration:Null<String>, name:String, dot:Int, span:SourceSpan):Void {
-		if (declaration != null || names.outerLocal(root, span, scope) != null || !names.isPureCall(name))
+	override function memberCall(root:String, declaration:Int, name:String, dot:Int, span:SourceSpan):Void {
+		if (declaration != BindingWalker.NONE || names.outerLocal(root, span, scope) != null || !names.isPureCall(name))
 			unknown = true;
 	}
 
 	/** A local function mentioned without being called can still be called by whatever receives it. */
-	override function used(name:String, declaration:Null<String>, span:SourceSpan):Void {
-		if (declaration != null || name.indexOf(".") >= 0)
+	override function used(name:String, declaration:Int, span:SourceSpan):Void {
+		if (declaration != BindingWalker.NONE || name.indexOf(".") >= 0)
 			return;
 		var outer = names.outerLocal(name, span, scope);
 		if (outer == null)

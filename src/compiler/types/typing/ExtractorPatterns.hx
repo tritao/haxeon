@@ -10,7 +10,7 @@ import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstSwitchCase;
 import compiler.syntax.Ast.AstSwitchExpressionCase;
 import compiler.syntax.Ast.ScopeMetadata;
-import compiler.syntax.Ast.TemporaryLocal;
+import compiler.syntax.Ast.TemporaryNumbers;
 
 /**
  * An extractor, `expression => pattern`, and the name that captures the value it reads (`name = expression => pattern`). The
@@ -128,8 +128,9 @@ class ExtractorPatterns {
 
 	/** The switch statement of `subject` with `cases`, its first run of extractor cases matched as nested switches. */
 	public static function rewriteStatement(subject:AstExpression, cases:Array<AstSwitchCase>,
-			defaultBranch:Array<AstStatement>, hasDefault:Bool, span:SourceSpan):Array<AstStatement> {
-		var step = plan(subject, compiler.syntax.SwitchCases.patterns(cases), span),
+			defaultBranch:Array<AstStatement>, hasDefault:Bool, span:SourceSpan,
+			temporaries:TemporaryNumbers):Array<AstStatement> {
+		var step = plan(subject, compiler.syntax.SwitchCases.patterns(cases), span, temporaries),
 			inner:Array<AstSwitchCase> = [],
 			open = true,
 			nullable = false;
@@ -182,8 +183,9 @@ class ExtractorPatterns {
 
 	/** The switch expression of `subject` with `cases`, its first run of extractor cases matched as nested switches. */
 	public static function rewriteExpression(subject:AstExpression, cases:Array<AstSwitchExpressionCase>,
-			fallback:Null<AstExpression>, span:SourceSpan):AstExpression {
-		var step = plan(subject, compiler.syntax.SwitchCases.expressionPatterns(cases), span),
+			fallback:Null<AstExpression>, span:SourceSpan,
+			temporaries:TemporaryNumbers):AstExpression {
+		var step = plan(subject, compiler.syntax.SwitchCases.expressionPatterns(cases), span, temporaries),
 			inner:Array<AstSwitchExpressionCase> = [],
 			open = true,
 			nullable = false;
@@ -237,10 +239,11 @@ class ExtractorPatterns {
 	}
 
 	/** The first run of cases that share an extractor, whole or nested, in a switch over `subject`. */
-	static function plan(subject:AstExpression, values:Array<AstExpression>, span:SourceSpan):ExtractorStep {
+	static function plan(subject:AstExpression, values:Array<AstExpression>, span:SourceSpan,
+			temporaries:TemporaryNumbers):ExtractorStep {
 		values = [for (value in values) nestedPatterns(value, Root)];
 		rejectTupleExtractors(subject, values);
-		var held = hold(subject, span), first = -1;
+		var held = hold(subject, span, temporaries), first = -1;
 		for (index in 0...values.length)
 			if (contains(values[index])) {
 				first = index;
@@ -272,7 +275,7 @@ class ExtractorPatterns {
 		}
 		var hole = requiredHole(values[first]), key = holeKey(values[first], hole);
 		// The part is the compiler's own binding, not a name the pattern writes (`.match` patterns may hold extractors).
-		var part = TemporaryVariable(new TemporaryLocal("__haxeon_part" + hole.span.start),
+		var part = TemporaryVariable(temporaries.make("__haxeon_part" + hole.span.start),
 			SourceSpan.generated("extractor part")),
 			end = first + 1,
 			inner = [hole.parts];
@@ -311,25 +314,28 @@ class ExtractorPatterns {
 	}
 
 	/** The subject as a variable: itself when it is a local, else one the rewritten switch declares; a tuple element by element. */
-	static function hold(subject:AstExpression, span:SourceSpan):{declarations:Array<AstStatement>,
-		value:AstExpression} {
+	static function hold(subject:AstExpression, span:SourceSpan, temporaries:TemporaryNumbers):{
+		declarations:Array<AstStatement>,
+		value:AstExpression
+	} {
 		var elements = TupleSwitch.subjectElements(subject);
 		if (elements != null) {
 			var declarations:Array<AstStatement> = [],
 				values:Array<AstExpression> = [];
 			for (index in 0...elements.length) {
-				var element = holdOne(elements[index], span, "__haxeon_extracted" + span.start + "_" + index);
+				var element = holdOne(elements[index], span, "__haxeon_extracted" + span.start + "_" + index,
+					temporaries);
 				if (element.declaration != null)
 					declarations.push(element.declaration);
 				values.push(element.value);
 			}
 			return {declarations: declarations, value: ArrayLiteral(values, patternSpan(subject))};
 		}
-		var held = holdOne(subject, span, "__haxeon_extracted" + span.start);
+		var held = holdOne(subject, span, "__haxeon_extracted" + span.start, temporaries);
 		return {declarations: held.declaration == null ? [] : [held.declaration], value: held.value};
 	}
 
-	static function holdOne(value:AstExpression, span:SourceSpan, name:String):{
+	static function holdOne(value:AstExpression, span:SourceSpan, name:String, temporaries:TemporaryNumbers):{
 		declaration:Null<AstStatement>,
 		value:AstExpression
 	} return switch value {
@@ -338,7 +344,7 @@ class ExtractorPatterns {
 		case TemporaryVariable(_, _), DeclaredVariable(_, _, _):
 			{declaration: null, value: value};
 		default:
-			var held = new TemporaryLocal(name);
+			var held = temporaries.make(name);
 			{
 				declaration:TemporaryDeclaration(held, null, value, span), value:TemporaryVariable(held, span)
 			};

@@ -41,7 +41,7 @@ class MapEscapeAnalysis {
 	 * the copy of the function being typed.
 	 */
 	public static function fromResolution(resolution:BodyResolution, arguments:Array<AstArgument>):MapPrivacy {
-		var count = resolution.declarationKeys.length,
+		var count = resolution.declarationIdentities.length,
 			fresh = [for (_ in 0...count) false],
 			escaped = [for (_ in 0...count) false],
 			operandUses:Map<String, Bool> = [];
@@ -65,26 +65,24 @@ class MapEscapeAnalysis {
 						|| (insideLambda && removesEntries(method)))
 						escaped[declaration] = true;
 					else
-						operandUses.set(BindingWalker.keyOf(resolution.names[index], resolution.positions[index]),
-							true);
+						operandUses.set(MapPrivacy.useKey(resolution.names[index], resolution.positions[index]), true);
 				case Receiver:
 					if (insideLambda && removesEntries(resolution.detailAt(index) ?? ""))
 						escaped[declaration] = true;
 					else
-						operandUses.set(BindingWalker.keyOf(resolution.names[index], resolution.positions[index]),
-							true);
+						operandUses.set(MapPrivacy.useKey(resolution.names[index], resolution.positions[index]), true);
 				case PlaceWrite, PathSet:
 			}
 		}
-		// By key, as the walk decided: declarations that share a key are one.
-		var freshKeys:Map<String, Bool> = [], escapedKeys:Map<String, Bool> = [];
+		// By identity, as the walk decided: declarations that share one are one.
+		var freshKeys:Map<Int, Bool> = [], escapedKeys:Map<Int, Bool> = [];
 		for (id in 0...count) {
 			if (fresh[id])
-				freshKeys.set(resolution.declarationKeys[id], true);
+				freshKeys.set(resolution.declarationIdentities[id], true);
 			if (escaped[id])
-				escapedKeys.set(resolution.declarationKeys[id], true);
+				escapedKeys.set(resolution.declarationIdentities[id], true);
 		}
-		var privateDeclarations:Map<String, Bool> = [];
+		var privateDeclarations:Map<Int, Bool> = [];
 		for (key in freshKeys.keys())
 			if (!escapedKeys.exists(key))
 				privateDeclarations.set(key, true);

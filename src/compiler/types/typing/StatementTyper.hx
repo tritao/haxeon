@@ -23,7 +23,6 @@ import compiler.syntax.Ast.AstCatch;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstSwitchCase;
 import compiler.syntax.Ast.AstType;
-import compiler.syntax.Ast.TemporaryLocal;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.analysis.AstScan;
@@ -70,7 +69,7 @@ class StatementTyper {
 	 * through it may omit the optional arguments and take the defaults, as calls to the function itself do. The
 	 * function type alone cannot say which arguments are optional.
 	 */
-	function aliasedFunction(name:String, at:SourceSpan, value:TypedExpression, statements:Array<AstStatement>,
+	function aliasedFunction(declaration:Int, value:TypedExpression, statements:Array<AstStatement>,
 			statementIndex:Int,
 			scope:Scope):Null<LocalFunction> {
 		var referenced = switch value.expression {
@@ -89,7 +88,7 @@ class StatementTyper {
 		if (!hasOptional)
 			return null;
 		// A local can only be written in its scope, which the body's assigned declarations already cover.
-		if (session.currentContext.assignedDeclarations.exists(BindingWalker.key(name, at)))
+		if (session.currentContext.assignedDeclarations.exists(declaration))
 			return null;
 		return {
 			arguments: signature.arguments,
@@ -99,10 +98,10 @@ class StatementTyper {
 		};
 	}
 
-	/** Whether the local inline function `name` declared at `span` is called through a closure (`BodyResolution`). */
-	function callsThroughClosure(name:String, span:SourceSpan):Bool {
+	/** Whether the local inline function with identity `declaration` is called through a closure (`BodyResolution`). */
+	function callsThroughClosure(declaration:Int):Bool {
 		var resolution = session.currentContext.resolution;
-		return resolution != null && resolution.callsThroughClosure(BindingWalker.key(name, span));
+		return resolution != null && resolution.callsThroughClosure(declaration);
 	}
 
 	/**
@@ -111,9 +110,8 @@ class StatementTyper {
 	 */
 	function declareInlineFunction(name:String, declared:Null<AstType>,
 			arguments:Array<AstArgument>,
-			body:Array<AstStatement>, lambdaSpan:SourceSpan, at:SourceSpan, scope:Scope,
-			temporary:Null<compiler.syntax.Ast.TemporaryLocal>):Array<TypedStatement> {
-		scope.define(name, TDynamic, at, true, null, false, {arguments: arguments,
+			body:Array<AstStatement>, lambdaSpan:SourceSpan, declaration:Int, scope:Scope):Array<TypedStatement> {
+		scope.defineAs(declaration, name, TDynamic, true, null, false, {arguments: arguments,
 			body: body,
 			outerLocals: scope.visibleLocalNames(),
 			declaredIn: scope,
@@ -123,7 +121,7 @@ class StatementTyper {
 				case FunctionType(_, result, _): result;
 				default: null;
 			}
-		}, null, temporary);
+		});
 		return [];
 	}
 
@@ -147,11 +145,11 @@ class StatementTyper {
 	}
 
 	/**
-	 * Whether the local function `name` declared at `span` refers to itself in its own body. Its storage then asks for a
+	 * Whether the local function with identity `declaration` refers to itself in its own body. Its storage then asks for a
 	 * cell (`StorageRequirements`); a local function never assigned has no other reason to.
 	 */
-	function refersToItself(name:String, span:SourceSpan):Bool {
-		var context = session.currentContext, declaration = BindingWalker.key(name, span);
+	function refersToItself(declaration:Int):Bool {
+		var context = session.currentContext;
 		return context.storage.candidateKind(declaration) == MutableCapture
 			&& !context.assignedDeclarations.exists(declaration);
 	}
@@ -183,7 +181,7 @@ class StatementTyper {
 	function declareGenericFunction(name:String, declared:Null<AstType>,
 			arguments:Array<AstArgument>,
 			body:Array<AstStatement>, identity:String, generic:AstLocalGenerics,
-			lambdaSpan:SourceSpan, span:SourceSpan, at:SourceSpan, scope:Scope, isInline:Bool):Array<TypedStatement> {
+			lambdaSpan:SourceSpan, span:SourceSpan, declaration:Int, scope:Scope, isInline:Bool):Array<TypedStatement> {
 		var context = session.currentContext,
 			resultSyntax = switch declared {
 				case FunctionType(_, result, _): result;
@@ -199,7 +197,7 @@ class StatementTyper {
 				},
 				local = new LocalGenericFunction(session, signature,
 				LambdaName.of(context.name, identity));
-		var binding = scope.define(name, TArray(TDynamic), at, true, null, false, {
+		var binding = scope.defineAs(declaration, name, TArray(TDynamic), true, null, false, {
 			arguments: arguments, body: body, outerLocals: scope.visibleLocalNames(), declaredIn: scope, generic: local
 		});
 		var closure = closureTyper.typeLambda(arguments, body, identity, lambdaSpan, scope, local.semantic, false,
@@ -212,34 +210,33 @@ class StatementTyper {
 	}
 
 	/**
-	 * A `var` declaration, or the declaration of `temporary`, a local the typer introduced under `name`; `at` is where it is
-	 * declared, its identity (`BindingWalker.key`): its name's position, or a temporary's span.
+	 * A `var` declaration, or that of a temporary the typer introduced under `name`; `declaration` is its identity
+	 * (`BindingWalker`): its name's position, or the temporary's own.
 	 */
 	function typeLocalDeclaration(name:String, declared:Null<AstType>, initializer:AstExpression, span:SourceSpan,
-			at:SourceSpan, scope:Scope, statements:Array<AstStatement>, statementIndex:Int,
-			?temporary:compiler.syntax.Ast.TemporaryLocal):Array<TypedStatement> {
+			declaration:Int, scope:Scope, statements:Array<AstStatement>, statementIndex:Int):Array<TypedStatement> {
 		var context = session.currentContext;
 		var localFunction:Null<LocalFunction> = null;
 		// A lambda with a declared result type is bound through a typed local; look through that wrapper.
 		var lambda = initializer;
 		switch initializer {
 			case Lambda(arguments, body, identity, lambdaSpan, isInline, _, generic) if (generic != null):
-				return declareGenericFunction(name, declared, arguments, body, identity, generic, lambdaSpan, span, at,
-					scope, isInline == true);
+				return declareGenericFunction(name, declared, arguments, body, identity, generic, lambdaSpan, span,
+					declaration, scope, isInline == true);
 			case BlockExpression(wrapper, Variable(_, _), _) if (wrapper.length == 1):
 				switch wrapper[0] {
 					case VarDeclaration(_, _, wrapped, _, _): lambda = wrapped;
 					default:
 				}
 			case Lambda(arguments, body, _, lambdaSpan, true) if (LocalInlineFunctions.expands(initializer)
-				&& !callsThroughClosure(name, at)):
-				return declareInlineFunction(name, declared, arguments, body, lambdaSpan, at, scope, temporary);
+				&& !callsThroughClosure(declaration)):
+				return declareInlineFunction(name, declared, arguments, body, lambdaSpan, declaration, scope);
 			default:
 		}
 		switch lambda {
 			case Lambda(arguments, body, _, _):
 				// Its writes, in its own body or after it, are in the body's assigned declarations.
-				if (!context.assignedDeclarations.exists(BindingWalker.key(name, at)))
+				if (!context.assignedDeclarations.exists(declaration))
 					localFunction = {
 						arguments: arguments,
 						body: body,
@@ -253,7 +250,7 @@ class StatementTyper {
 			context.typeSubstitutions);
 		if (declaredType == null)
 			switch initializer {
-				case Lambda(arguments, _, _, _, _, true) if (refersToItself(name, at)):
+				case Lambda(arguments, _, _, _, _, true) if (refersToItself(declaration)):
 					declaredType = selfReferenceType(name, arguments, span);
 				default:
 			}
@@ -263,8 +260,7 @@ class StatementTyper {
 		if (declaredType != null)
 			switch initializer {
 				case Lambda(_, _, _, _, _, true):
-					var binding = scope.define(name, declaredType, at, true, null, false, localFunction, null,
-						temporary);
+					var binding = scope.defineAs(declaration, name, declaredType, true, null, false, localFunction);
 					predeclared = binding;
 					// A recursive local function reads itself through a cell bound before its closure exists.
 					bodyTyper.bindCell(binding, declaredType);
@@ -293,9 +289,10 @@ class StatementTyper {
 			fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Null requires an explicit nullable type for local "$name"',
 				span);
 		if (localFunction == null && declared == null)
-			localFunction = aliasedFunction(name, at, value, statements, statementIndex, scope);
-		var binding = predeclared != null ? predeclared : scope.define(name, value.type, at, true, null, false,
-			localFunction, null, temporary);
+			localFunction = aliasedFunction(declaration, value, statements, statementIndex, scope);
+		var binding = predeclared != null ? predeclared : scope.defineAs(declaration, name, value.type, true, null,
+			false,
+			localFunction);
 		var pathConstant = KeyPathTyping.known(session, value);
 		if (pathConstant != null && !context.assignedDeclarations.exists(binding.declaration)) {
 			binding.keyPathConstant = pathConstant.name;
@@ -338,10 +335,11 @@ class StatementTyper {
 				bodyTyper.bindCell(binding, declaredType);
 				[TDeclare(binding.local, declaredType, span)];
 			case VarDeclaration(name, declared, initializer, span, nameSpan):
-				typeLocalDeclaration(name, declared, initializer, span, nameSpan, scope, statements, statementIndex);
+				typeLocalDeclaration(name, declared, initializer, span, nameSpan.start, scope, statements,
+					statementIndex);
 			case TemporaryDeclaration(local, declared, initializer, span):
-				typeLocalDeclaration(local.name, declared, initializer, span, span, scope, statements, statementIndex,
-					local);
+				typeLocalDeclaration(local.name, declared, initializer, span, local.declaration, scope, statements,
+					statementIndex);
 			case Return(expression, span):
 				var expected = result == null ? context.inferredResult : result;
 				var value = bodyTyper.typeExpression(expression, scope,
@@ -541,7 +539,7 @@ class StatementTyper {
 					local.name, span));
 			case DeclaredAssignment(name, declaration, value, span):
 				typeAssignment(name, value, span, null, scope, assigned,
-					requiredBinding(scope.bindingOf(BindingWalker.keyOf(name, declaration)), name, span));
+					requiredBinding(scope.bindingOf(declaration), name, span));
 			default: null;
 		};
 
@@ -1152,7 +1150,7 @@ class StatementTyper {
 		if (valueName != null)
 			switch typedIterable.type {
 				case TArray(_):
-					var array = new TemporaryLocal("__haxeon_array" + span.start),
+					var array = session.temporary("__haxeon_array" + span.start),
 						loopBody:Array<AstStatement> = [
 							VarDeclaration(valueName, null, Index(TemporaryVariable(array, span),
 								DeclaredVariable(name, keySpan.start, span), span), span,
@@ -1252,8 +1250,8 @@ class StatementTyper {
 	function typeKeyValueForIn(name:String, keySpan:SourceSpan, valueName:String, valueSpan:SourceSpan,
 			iterable:AstExpression, typedIterable:TypedExpression,
 			body:Array<AstStatement>, span:SourceSpan, scope:Scope, result:Null<CompilerType>):TypedStatement {
-		var iterator = new TemporaryLocal("__haxeon_key_value_iterator" + span.start),
-			entry = new TemporaryLocal("__haxeon_key_value_entry" + span.start),
+		var iterator = session.temporary("__haxeon_key_value_iterator" + span.start),
+			entry = session.temporary("__haxeon_key_value_entry" + span.start),
 			step:Array<AstStatement> = [
 				TemporaryDeclaration(entry, null, MethodCall(TemporaryVariable(iterator, span), "next", [], span),
 					span),

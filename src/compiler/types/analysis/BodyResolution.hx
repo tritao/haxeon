@@ -42,8 +42,8 @@ enum abstract BodyReference(Int) to Int {
 typedef LambdaFacts = {
 	free:Map<String, Bool>,
 	freeAssigned:Map<String, Bool>,
-	assigned:Map<String, Bool>,
-	freeDeclarations:Map<String, String>
+	assigned:Map<Int, Bool>,
+	freeDeclarations:Map<String, Int>
 }
 
 /** A lambda of a `BodyResolution`: its references `[first, end)`, its declarations, and how many lambdas enclose its body. */
@@ -62,7 +62,11 @@ typedef BodyLambda = {
  */
 class BodyResolution {
 	// Declarations, by id.
-	public final declarationKeys:Array<String> = [];
+
+	/** Each declaration's identity (`BindingWalker`), which the typer's scopes know it by. */
+	public final declarationIdentities:Array<Int> = [];
+
+	public final declarationNames:Array<String> = [];
 	public final declarationKinds:Array<BindingKind> = [];
 	/** Null for the function's own parameters, whose types belong to the copy being typed (`declarationType`). */
 	final declarationTypes:Array<Null<AstType>> = [];
@@ -105,8 +109,8 @@ class BodyResolution {
 
 	/** The resolution of a function with `arguments` and `body`. */
 	public static function of(arguments:Array<AstArgument>, body:Array<AstStatement>,
-			?outer:Map<String, String>):BodyResolution {
-		var closureInlines:Null<Map<String, Bool>> = null;
+			?outer:Map<String, Int>):BodyResolution {
+		var closureInlines:Null<Map<Int, Bool>> = null;
 		while (true) {
 			var result = new BodyResolution(), resolver = new BodyResolver(result, closureInlines);
 			resolver.record(arguments, body, outer);
@@ -123,10 +127,10 @@ class BodyResolution {
 	}
 
 	/** The local inline functions the body calls through a closure (`BindingWalker.checkShadowed`), by declaration; null for none. */
-	var closureInlines:Null<Map<String, Bool>> = null;
+	var closureInlines:Null<Map<Int, Bool>> = null;
 
 	/** Whether the local inline function declared as `declaration` is called through a closure rather than inlined. */
-	public function callsThroughClosure(declaration:String):Bool
+	public function callsThroughClosure(declaration:Int):Bool
 		return closureInlines != null && closureInlines.exists(declaration);
 
 	/**
@@ -137,7 +141,7 @@ class BodyResolution {
 
 	/** Called while recording (`of`): the declarations before this one are outer. */
 	public function recordOuter():Void
-		outerCount = declarationKeys.length;
+		outerCount = declarationIdentities.length;
 
 	/** How many parameters the function has: its first declarations after the outer ones. */
 	public var parameterCount(default, null) = 0;
@@ -199,22 +203,23 @@ class BodyResolution {
 		return known == null ? null : known.get(index);
 	}
 
-	/** The declaration key (`BindingWalker.key`) of reference `index`'s declaration, or null when it names none. */
-	public inline function keyAt(index:Int):Null<String> {
+	/** The identity of reference `index`'s declaration (`BindingWalker`), or `BindingWalker.NONE` when it names none. */
+	public inline function identityAt(index:Int):Int {
 		var declaration = declarations[index];
-		return declaration < 0 ? null : declarationKeys[declaration];
+		return declaration < 0 ? BindingWalker.NONE : declarationIdentities[declaration];
 	}
 
 	/** Called while recording (`of`); returns the declaration's id. */
-	public function recordDeclaration(key:String, kind:BindingKind, type:Null<AstType>, initializer:Null<AstExpression>,
-			lambdaDepth:Int):Int {
-		var parameter = declarationKeys.length - outerCount;
-		declarationKeys.push(key);
+	public function recordDeclaration(identity:Int, name:String, kind:BindingKind, type:Null<AstType>,
+			initializer:Null<AstExpression>, lambdaDepth:Int):Int {
+		var parameter = declarationIdentities.length - outerCount;
+		declarationIdentities.push(identity);
+		declarationNames.push(name);
 		declarationLambdaDepths.push(lambdaDepth);
 		declarationKinds.push(kind);
 		declarationTypes.push(parameter >= 0 && parameter < parameterCount ? null : type);
 		declarationInitializers.push(initializer);
-		return declarationKeys.length - 1;
+		return declarationIdentities.length - 1;
 	}
 
 	/** Called while recording (`of`): the `PathSet` just recorded has receiver `target`. */
@@ -271,19 +276,19 @@ class BodyResolution {
 	}
 
 	/**
-	 * The declarations the loop at `position` (a `while`, `do`, `for` or comprehension) writes, by declaration key, lambdas
-	 * in it included; null when the body has no such loop (syntax the typer built).
+	 * The declarations the loop at `position` (a `while`, `do`, `for` or comprehension) writes, by identity, lambdas in it
+	 * included; null when the body has no such loop (syntax the typer built).
 	 */
-	public function writesInLoop(position:Int):Null<Map<String, Bool>> {
+	public function writesInLoop(position:Int):Null<Map<Int, Bool>> {
 		var known = loops;
 		var loop = known == null ? null : known.get(position);
 		if (loop == null)
 			return null;
 		var first = loopRanges[2 * loop], end = loopRanges[2 * loop + 1];
-		var written:Map<String, Bool> = [];
+		var written:Map<Int, Bool> = [];
 		for (index in first...end)
 			if (referenceAt(index) == Write && declarations[index] >= 0 && names[index].indexOf(".") < 0)
-				written.set(declarationKeys[declarations[index]], true);
+				written.set(declarationIdentities[declarations[index]], true);
 		return written;
 	}
 
@@ -305,7 +310,7 @@ class BodyResolution {
 			first: first,
 			end: codes.length,
 			firstDeclaration: firstDeclaration,
-			endDeclaration: declarationKeys.length,
+			endDeclaration: declarationIdentities.length,
 			depth: depth
 		});
 	}
@@ -322,14 +327,14 @@ class BodyResolution {
 
 	/** `lambdaFacts` of the whole body, as a lambda the typer built and resolved within the locals around it is. */
 	public function bodyFacts():LambdaFacts
-		return facts(0, codes.length, outerCount, declarationKeys.length);
+		return facts(0, codes.length, outerCount, declarationIdentities.length);
 
 	/** The declarations the body assigns or increments, its own and the outer ones; a write to a field is no write of the local. */
-	public function writes():Map<String, Bool> {
-		var written:Map<String, Bool> = [];
+	public function writes():Map<Int, Bool> {
+		var written:Map<Int, Bool> = [];
 		for (index in 0...codes.length)
 			if (referenceAt(index) == Write && declarations[index] >= 0 && names[index].indexOf(".") < 0)
-				written.set(declarationKeys[declarations[index]], true);
+				written.set(declarationIdentities[declarations[index]], true);
 		return written;
 	}
 
@@ -342,8 +347,8 @@ class BodyResolution {
 		};
 		var free:Map<String, Bool> = [],
 			freeAssigned:Map<String, Bool> = [],
-			assigned:Map<String, Bool> = [],
-			freeDeclarations:Map<String, String> = [];
+			assigned:Map<Int, Bool> = [],
+			freeDeclarations:Map<String, Int> = [];
 		for (index in lambda.first...lambda.end) {
 			var event = referenceAt(index);
 			if (event == PlaceWrite || event == PathSet)
@@ -354,11 +359,11 @@ class BodyResolution {
 			if (!own) {
 				free.set(BindingWalker.rootOf(name), true);
 				if (declaration >= 0)
-					freeDeclarations.set(BindingWalker.rootOf(name), declarationKeys[declaration]);
+					freeDeclarations.set(BindingWalker.rootOf(name), declarationIdentities[declaration]);
 				if (event == Write && name.indexOf(".") < 0)
 					freeAssigned.set(name, true);
 			} else if (event == Write && name.indexOf(".") < 0)
-				assigned.set(declarationKeys[declaration], true);
+				assigned.set(declarationIdentities[declaration], true);
 		}
 		return {
 			free: free,
@@ -375,11 +380,11 @@ class BodyResolution {
 	var byPosition:Null<Array<Int>> = null;
 
 	/**
-	 * The declaration key (`BindingWalker.key`) the reference to `name` at `position` resolves to: null when it names no local,
-	 * and `UNSEEN` when the body has no such reference, as for syntax the typer builds itself. `a.b.c` is found by its root
+	 * The identity of the declaration (`BindingWalker`) the reference to `name` at `position` resolves to: `BindingWalker.NONE`
+	 * when it names no local, and `UNSEEN` when the body has no such reference, as for syntax the typer builds itself. `a.b.c` is found by its root
 	 * too, which is what a member chain's typing looks up; the latest reference at the position that matches wins.
 	 */
-	public function declarationAt(position:Int, name:String):Null<String> {
+	public function declarationAt(position:Int, name:String):Int {
 		var order = byPosition;
 		if (order == null) {
 			order = [];
@@ -406,13 +411,14 @@ class BodyResolution {
 			var entry = order[index], referenced = names[entry];
 			if (referenced == name || referenced.length > name.length && referenced.charCodeAt(name.length) == ".".code
 				&& StringTools.startsWith(referenced, name) && referenced.indexOf(".") == name.length)
-				return keyAt(entry);
+				return identityAt(entry);
 			index--;
 		}
 		return UNSEEN;
 	}
 
-	public static inline final UNSEEN = "$unseen";
+	/** What `declarationAt` gives for a reference the body does not have: no declaration has it. */
+	public static inline final UNSEEN = BindingWalker.NONE + 1;
 }
 
 /** Walks a body once and writes what `BindingWalker` tells it into a `BodyResolution`. */
@@ -426,27 +432,26 @@ private class BodyResolver extends BindingWalker {
 	final declarationTryDepths:Array<Int> = [];
 
 	/** The local inline functions this walk found that must be called through a closure, beyond the ones it was given. */
-	public var newClosureInlines:Null<Map<String, Bool>> = null;
+	public var newClosureInlines:Null<Map<Int, Bool>> = null;
 
-	public function new(bindings:BodyResolution, closureInlines:Null<Map<String, Bool>>) {
+	public function new(bindings:BodyResolution, closureInlines:Null<Map<Int, Bool>>) {
 		super();
 		this.bindings = bindings;
 		this.closureInlines = closureInlines;
 	}
 
-	override function closureInline(declaration:String):Void {
+	override function closureInline(declaration:Int):Void {
 		if (newClosureInlines == null)
 			newClosureInlines = [];
 		newClosureInlines.set(declaration, true);
 	}
 
 	public function record(arguments:Array<AstArgument>, body:Array<AstStatement>,
-			outer:Null<Map<String, String>>):Void {
+			outer:Null<Map<String, Int>>):Void {
 		if (outer != null) {
 			// Visible where the body is typed: declared before it, outside every lambda of it.
 			for (name => declaration in outer) {
-				bindings.recordDeclaration(declaration, Local, null, null, -1);
-				ids.push(bindings.declarationKeys.length - 1);
+				ids.push(bindings.recordDeclaration(declaration, name, Local, null, null, -1));
 				declarationTryDepths.push(0);
 				bind(name, declaration);
 			}
@@ -473,9 +478,9 @@ private class BodyResolver extends BindingWalker {
 		bindings.recordReference(kind, name, id, span.start, detail, flags, lambdaDepth);
 	}
 
-	override function declared(name:String, declaration:String, kind:BindingKind, type:Null<AstType>,
+	override function declared(name:String, declaration:Int, kind:BindingKind, type:Null<AstType>,
 			initializer:Null<AstExpression>, nameSpan:Null<SourceSpan>):Void {
-		ids.push(bindings.recordDeclaration(declaration, kind, type, initializer, lambdaDepth));
+		ids.push(bindings.recordDeclaration(declaration, name, kind, type, initializer, lambdaDepth));
 		declarationTryDepths.push(tryDepth);
 	}
 
@@ -484,18 +489,18 @@ private class BodyResolver extends BindingWalker {
 		ids.resize(height);
 	}
 
-	override function used(name:String, declaration:Null<String>, span:SourceSpan):Void
+	override function used(name:String, declaration:Int, span:SourceSpan):Void
 		add(Use, name, span);
 
-	override function written(name:String, declaration:Null<String>, span:SourceSpan):Void
+	override function written(name:String, declaration:Int, span:SourceSpan):Void
 		add(Write, name, span);
 
-	override function callee(name:String, declaration:Null<String>, span:SourceSpan):Void
+	override function callee(name:String, declaration:Int, span:SourceSpan):Void
 		add(Callee, name, span);
 
 	/** The method is kept only for a local's member call: what reads it (`MapEscapeAnalysis`) skips the others. */
-	override function memberCall(local:String, declaration:Null<String>, name:String, dot:Int, span:SourceSpan):Void
-		add(MemberCall, local, span, declaration == null ? null : name.substring(dot + 1, name.length));
+	override function memberCall(local:String, declaration:Int, name:String, dot:Int, span:SourceSpan):Void
+		add(MemberCall, local, span, declaration == BindingWalker.NONE ? null : name.substring(dot + 1, name.length));
 
 	override function statement(value:AstStatement):Void
 		switch value {
@@ -513,7 +518,7 @@ private class BodyResolver extends BindingWalker {
 				super.statement(value);
 				resolve(name);
 				var id = resolvedId();
-				if (id >= 0 && bindings.declarationKeys[id] == BindingWalker.key(name, nameSpan))
+				if (id >= 0 && bindings.declarationIdentities[id] == nameSpan.start)
 					bindings.recordLocalFunction(id, lambdaSpan.start);
 			default:
 				super.statement(value);
@@ -538,7 +543,7 @@ private class BodyResolver extends BindingWalker {
 				super.expression(value);
 				bindings.recordLoop(span.start, first);
 			case Lambda(_, _, _, span):
-				var first = bindings.length, firstDeclaration = bindings.declarationKeys.length;
+				var first = bindings.length, firstDeclaration = bindings.declarationIdentities.length;
 				super.expression(value);
 				bindings.recordLambda(span.start, first, firstDeclaration, lambdaDepth + 1);
 			default:
@@ -565,7 +570,7 @@ private class BodyResolver extends BindingWalker {
 
 	function placeWrite(place:AstExpression, span:SourceSpan):Void {
 		var root = placeRoot(place);
-		if (root != null && resolve(root) != null)
+		if (root != null && resolve(root) != BindingWalker.NONE)
 			add(PlaceWrite, root, span);
 	}
 
@@ -580,7 +585,7 @@ private class BodyResolver extends BindingWalker {
 				resolvedId();
 			default: -1;
 		};
-		if (resolve(root) == null)
+		if (resolve(root) == BindingWalker.NONE)
 			return;
 		add(PathSet, root, span);
 		bindings.recordPathTarget(target, targetId);

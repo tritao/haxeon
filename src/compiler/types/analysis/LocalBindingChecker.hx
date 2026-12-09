@@ -55,18 +55,18 @@ private class LocalUse {
  * module's text, so it is the same for every entry point and typing order.
  */
 class LocalBindingChecker extends BindingWalker {
-	final finals:Map<String, Bool>;
-	final functions:Map<String, Bool> = [];
+	final finals:Map<Int, Bool>;
+	final functions:Map<Int, Bool> = [];
 	final file:Null<SourceFile>;
 	final inactive:Null<InactiveCode>;
 
 	/** The locals declared, in declaration order, and by declaration. */
-	final order:Array<String> = [];
+	final order:Array<Int> = [];
 
-	final locals:Map<String, LocalUse> = [];
+	final locals:Map<Int, LocalUse> = [];
 
 	/** Declarations never reported: inline functions' parameters, `scoped` locals and the locals the parser generates. */
-	final exempt:Map<String, Bool> = [];
+	final exempt:Map<Int, Bool> = [];
 
 	/** The pattern groups something read, and, while reporting, those already reported. */
 	final readGroups:Map<String, Bool> = [];
@@ -74,7 +74,7 @@ class LocalBindingChecker extends BindingWalker {
 	/** The case whose patterns are being bound, for grouping their bindings by name. */
 	var patternCase:Null<String> = null;
 
-	function new(finals:Map<String, Bool>, file:Null<SourceFile>, inactive:Null<InactiveCode>) {
+	function new(finals:Map<Int, Bool>, file:Null<SourceFile>, inactive:Null<InactiveCode>) {
 		super();
 		this.finals = finals;
 		this.file = file;
@@ -86,7 +86,7 @@ class LocalBindingChecker extends BindingWalker {
 	 * it only checks writes. `inactive` is the code `#if` left out, where a name written may read the local under another
 	 * configuration.
 	 */
-	public static function check(arguments:Array<AstArgument>, statements:Array<AstStatement>, finals:Map<String, Bool>,
+	public static function check(arguments:Array<AstArgument>, statements:Array<AstStatement>, finals:Map<Int, Bool>,
 			?file:SourceFile, ?inactive:InactiveCode, ?warnings:Array<Diagnostic>):Void {
 		var checker = new LocalBindingChecker(finals, file, inactive);
 		checker.walkFunction(arguments, statements);
@@ -94,7 +94,7 @@ class LocalBindingChecker extends BindingWalker {
 			checker.report(warnings);
 	}
 
-	override function declared(name:String, declaration:String, kind:BindingKind, type:Null<AstType>,
+	override function declared(name:String, declaration:Int, kind:BindingKind, type:Null<AstType>,
 			initializer:Null<AstExpression>, nameSpan:Null<SourceSpan>):Void {
 		var isFunction = false;
 		switch initializer {
@@ -105,7 +105,7 @@ class LocalBindingChecker extends BindingWalker {
 				}
 				// An inline function's parameters are declared again as locals at each call (`BindingWalker.inlineCall`).
 				for (argument in arguments)
-					exempt.set(BindingWalker.key(argument.name, argument.span), true);
+					exempt.set(argument.span.start, true);
 			default:
 		}
 		var source = file;
@@ -118,11 +118,11 @@ class LocalBindingChecker extends BindingWalker {
 		locals.set(declaration, new LocalUse(name, kind, at, isFunction, group));
 	}
 
-	override function used(name:String, declaration:Null<String>, span:SourceSpan):Void
+	override function used(name:String, declaration:Int, span:SourceSpan):Void
 		markRead(declaration);
 
-	override function written(name:String, declaration:Null<String>, span:SourceSpan):Void {
-		if (declaration == null)
+	override function written(name:String, declaration:Int, span:SourceSpan):Void {
+		if (declaration == BindingWalker.NONE)
 			return;
 		// A write to a field or element of a local reads the local.
 		if (name.indexOf(".") >= 0) {
@@ -140,9 +140,7 @@ class LocalBindingChecker extends BindingWalker {
 			local.written = true;
 	}
 
-	function markRead(declaration:Null<String>):Void {
-		if (declaration == null)
-			return;
+	function markRead(declaration:Int):Void {
 		var local = locals.get(declaration);
 		if (local == null)
 			return;
@@ -154,12 +152,12 @@ class LocalBindingChecker extends BindingWalker {
 
 	override function statement(value:AstStatement):Void
 		switch value {
-			case TemporaryDeclaration(local, _, _, span):
-				exempt.set(BindingWalker.key(local.name, span), true);
+			case TemporaryDeclaration(local, _, _, _):
+				exempt.set(local.declaration, true);
 				super.statement(value);
 			// A scoped local is held for its cleanup at the end of the scope; it need not be read.
-			case ScopedDeclaration(name, _, _, _, nameSpan):
-				exempt.set(BindingWalker.key(name, nameSpan), true);
+			case ScopedDeclaration(_, _, _, _, nameSpan):
+				exempt.set(nameSpan.start, true);
 				super.statement(value);
 			// `x++;` writes `x`; nothing reads the value.
 			case Expression(PostfixIncrement(Variable(name, _), _, span), _):
@@ -193,8 +191,8 @@ class LocalBindingChecker extends BindingWalker {
 
 	override function bindPattern(pattern:AstExpression, span:SourceSpan):Void {
 		switch pattern {
-			case TemporaryVariable(local, variableSpan):
-				exempt.set(BindingWalker.key(local.name, variableSpan), true);
+			case TemporaryVariable(local, _):
+				exempt.set(local.declaration, true);
 			default:
 		}
 		super.bindPattern(pattern, span);
@@ -262,9 +260,9 @@ class LocalBindingChecker extends BindingWalker {
 		return code >= "a".code && code <= "z".code || code >= "A".code && code <= "Z".code
 			|| code >= "0".code && code <= "9".code || code == "_".code;
 
-	/** The start of the declaration a key names, as an empty span: for a declaration without the span of its name. */
-	static function declarationStart(source:SourceFile, declaration:String):SourceSpan {
-		var start = Std.parseInt(declaration.substring(declaration.lastIndexOf("@") + 1)) ?? 0;
+	/** The start of a declaration, as an empty span: for one without the span of its name. A temporary's is none. */
+	static function declarationStart(source:SourceFile, declaration:Int):SourceSpan {
+		var start = declaration < 0 ? 0 : declaration;
 		return new SourceSpan(source, start, start);
 	}
 

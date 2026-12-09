@@ -200,7 +200,7 @@ class Parser {
 
 	/** Tokens recovery inserted, which the source lacks; the table is never changed. */
 	final inserted:Array<Token> = [];
-	final finalLocals:Map<String, Bool> = [];
+	final finalLocals:Map<Int, Bool> = [];
 
 	/** The unused-local warnings of the bodies parsed (`LocalBindingChecker`): none for the standard library or a recovering parse. */
 	public final warnings:Array<Diagnostic> = [];
@@ -232,6 +232,9 @@ class Parser {
 	 * each enclosing lambda.
 	 */
 	var lambdaCounts:Array<Map<String, Int>> = [[]];
+
+	/** Numbers the file's temporaries; shared with the parsers of interpolated expressions. */
+	var temporaries = new compiler.syntax.Ast.TemporaryNumbers(compiler.syntax.Ast.TemporaryNumbers.SYNTAX);
 
 	/** Undoes lambda counts on a rewind; shared with the parsers of interpolated expressions, which share the counts. */
 	var lambdaUndo = new LambdaUndo();
@@ -1588,7 +1591,7 @@ class Parser {
 			else {
 				statements.push(VarDeclaration(name, type, initializer, span, nameSpan));
 				if (isFinal)
-					finalLocals.set(compiler.types.analysis.BindingWalker.key(name, nameSpan), true);
+					finalLocals.set(nameSpan.start, true);
 			}
 		} while (more);
 		applyStatementMetadata(statements, first, metadata);
@@ -2106,7 +2109,7 @@ class Parser {
 				var span = expressionSpan(target).merge(end),
 					bindings:Array<AstStatement> = [];
 				if (assignmentKind != 0) {
-					var stabilized = AssignmentTarget.stabilize(target, span, expressionSpan);
+					var stabilized = AssignmentTarget.stabilize(target, span, expressionSpan, temporaries);
 					target = stabilized.target;
 					bindings = stabilized.bindings;
 				}
@@ -2449,8 +2452,7 @@ class Parser {
 				var span = start.merge(expressionSpan(initializer));
 				declarations.push(VarDeclaration(textOf(nameToken), type, initializer, span, spanOf(nameToken)));
 				if (immutable)
-					finalLocals.set(compiler.types.analysis.BindingWalker.key(textOf(nameToken), spanOf(nameToken)),
-						true);
+					finalLocals.set(spanOf(nameToken).start, true);
 			} else {
 				if (immutable) fail(current(), "Local final declarations require an initializer");
 				// Without an annotation, the typer takes the type from the first assignment, as Haxe does.
@@ -2512,7 +2514,7 @@ class Parser {
 			advance();
 			var value = parseExpression(),
 				span = expressionSpan(expression).merge(expressionSpan(value)),
-				stable = AssignmentTarget.stabilize(expression, span, expressionSpan),
+				stable = AssignmentTarget.stabilize(expression, span, expressionSpan, temporaries),
 				target = stable.target;
 			var assigned = switch assignment {
 				case PlusAssign: Add(target, value, span);
@@ -2888,7 +2890,7 @@ class Parser {
 				delta = kindOf(previous()) == TokenKind.Increment ? 1 : -1,
 				target = parsePrimary(),
 				span = start.merge(expressionSpan(target)),
-				stabilized = AssignmentTarget.stabilize(target, span, expressionSpan),
+				stabilized = AssignmentTarget.stabilize(target, span, expressionSpan, temporaries),
 				bindings = stabilized.bindings;
 			target = stabilized.target;
 			return assignmentValue(bindings, storeTo(target, Add(target, IntegerLiteral(delta, start), span), span,
@@ -4593,6 +4595,7 @@ class Parser {
 		var parser = new Parser(lexed.moved(outer.file, outer.start + offset), embedded);
 		parser.lambdaMember = lambdaMember;
 		parser.lambdaCounts = lambdaCounts;
+		parser.temporaries = temporaries;
 		parser.lambdaUndo = lambdaUndo;
 		parser.lambdaPath = lambdaPath.copy();
 		parser.escapingByDefault = escapingByDefault;

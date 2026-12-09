@@ -9,16 +9,16 @@ private typedef StorageCandidate = {
 	final kind:CellStorageKind;
 }
 
-/** Resolves declaration-site storage requests to the typed locals they bind. */
+/** Resolves declaration-site storage requests, by declaration identity (`BindingWalker`), to the typed locals they bind. */
 class BindingStoragePlan {
-	final candidates:Map<String, StorageCandidate> = [];
+	final candidates:Map<Int, StorageCandidate> = [];
 
 	public final cells:Map<TypedLocal, String> = [];
 	public final types:Map<TypedLocal, CompilerType> = [];
 	public final kinds:Map<TypedLocal, CellStorageKind> = [];
 
 	/** Declarations a closure can write, distinct from cells needed only for parent writes or exception edges. */
-	final closureWrites:Map<String, Bool> = [];
+	final closureWrites:Map<Int, Bool> = [];
 
 	/** How many `closureWrites` holds: most functions have none, and an impure call asks after every visible local. */
 	var closureWriteCount = 0;
@@ -28,47 +28,35 @@ class BindingStoragePlan {
 
 	public function new() {}
 
-	public function addClosureWrite(declaration:String):Void
+	public function addClosureWrite(declaration:Int):Void
 		if (!closureWrites.exists(declaration)) {
 			closureWrites.set(declaration, true);
 			closureWriteCount++;
 		}
 
-	public function removeClosureWrite(declaration:String):Void
+	public function removeClosureWrite(declaration:Int):Void
 		if (closureWrites.remove(declaration))
 			closureWriteCount--;
 
-	public function isClosureWrite(declaration:String):Bool
+	public function isClosureWrite(declaration:Int):Bool
 		return closureWriteCount > 0 && closureWrites.exists(declaration);
 
 	public function hasClosureWrites():Bool
 		return closureWriteCount > 0;
 
-	public function request(declarationKey:String, cellPrefix:String, kind:CellStorageKind):Void {
-		var current = candidates.get(declarationKey);
+	public function request(declaration:Int, cellPrefix:String, kind:CellStorageKind):Void {
+		var current = candidates.get(declaration);
 		if (current == null || current.kind == ExceptionEdge && kind == MutableCapture)
-			candidates.set(declarationKey, {cellPrefix: cellPrefix, kind: kind});
+			candidates.set(declaration, {cellPrefix: cellPrefix, kind: kind});
 	}
 
-	public function hasCandidate(declarationKey:String):Bool
-		return candidates.exists(declarationKey);
-
-	public function candidateKind(declarationKey:String):Null<CellStorageKind> {
-		var candidate = candidates.get(declarationKey);
+	public function candidateKind(declaration:Int):Null<CellStorageKind> {
+		var candidate = candidates.get(declaration);
 		return candidate == null ? null : candidate.kind;
 	}
 
-	public function candidateSourceNames():Array<String> {
-		var result:Map<String, Bool> = [];
-		for (declarationKey in candidates.keys()) {
-			var separator = declarationKey.lastIndexOf("@");
-			result.set(separator < 0 ? declarationKey : declarationKey.substring(0, separator), true);
-		}
-		return [for (name in result.keys()) name];
-	}
-
-	public function bind(declarationKey:String, local:TypedLocal, type:CompilerType):Null<String> {
-		var candidate = candidates.get(declarationKey);
+	public function bind(declaration:Int, local:TypedLocal, type:CompilerType):Null<String> {
+		var candidate = candidates.get(declaration);
 		if (candidate == null)
 			return null;
 		if (!cells.exists(local)) {
