@@ -218,6 +218,7 @@ class LocalBindingChecker extends BindingWalker {
 		};
 
 	function report(warnings:Array<Diagnostic>):Void {
+		reportHiddenTypes(warnings);
 		for (declaration in order) {
 			var local = locals.get(declaration);
 			if (local == null || local.read || local.kind == Parameter || exempt.exists(declaration)
@@ -251,6 +252,34 @@ class LocalBindingChecker extends BindingWalker {
 				] : []));
 		}
 	}
+
+	/**
+	 * W1008: a local named as a built-in type with statics hides them where it is in scope, so `Int.MAX` there names the local
+	 * (`BuiltinMethods.staticOf`). Reported at each such local, parameters included.
+	 */
+	function reportHiddenTypes(warnings:Array<Diagnostic>):Void {
+		for (declaration in order) {
+			var local = locals.get(declaration);
+			// A built-in type's name starts with a capital, which few locals' do.
+			if (local == null || exempt.exists(declaration) || local.name.length == 0
+				|| !isCapital(StringTools.fastCodeAt(local.name, 0)))
+				continue;
+			var statics = compiler.runtime.BuiltinMethods.staticsOf(local.name);
+			if (statics == null || statics.length == 0)
+				continue;
+			var what = local.kind == Parameter ? "parameter" : local.isFunction ? "local function" : "local";
+			// A parameter is known by its whole argument (`Int64:Int`); the warning marks its name.
+			var span = local.span, at = wordAt(span.file.bytes, local.name, span.start, span.end);
+			if (at >= 0)
+				span = new SourceSpan(span.file, at, at + local.name.length);
+			warnings.push(new Diagnostic(DiagnosticCode.HIDDEN_BUILTIN_TYPE,
+				'The $what ${local.name} hides the built-in type ${local.name}: ${local.name}.${statics[0]} here names the $what',
+				span, Warning));
+		}
+	}
+
+	static inline function isCapital(code:Int):Bool
+		return code >= "A".code && code <= "Z".code;
 
 	/** Whether `name` is one a source can declare and does not opt out with `_`. Generated locals have other names. */
 	static function isSourceName(name:String):Bool {

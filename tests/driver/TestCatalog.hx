@@ -285,6 +285,7 @@ class TestCatalog {
 		"LostStructChangeMain",
 		"UnusedLocalsMain",
 		"UnusedPrivatesMain",
+		"HiddenBuiltinTypeMain",
 		"UnreachableFunctionsMain",
 		"UnreachableAfterTryMain",
 		"WarningRulesMain",

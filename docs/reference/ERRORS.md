@@ -391,6 +391,12 @@ Every branch of a `try` before the statement returns or throws, so it never runs
 and warns once, at the first such statement. Remove the dead code, or move it into the `try` or a `catch`. Code after any
 other statement that always leaves is `E1012`.
 
+## W1008: Local hides a built-in type
+
+A local, a parameter or a local function is named as a built-in type with statics (`Int64`, `UInt8` and the other sized
+integer types), so where it is in scope `Int64.MAX` names the local, not the type's constant. Rename the local. (`Int`,
+`Float` and `String` cannot be local names at all.)
+
 ## W4001: Shader compilation warning
 
 The shader tool reported a warning for this source location. Read its message and adjust the shader if needed.
