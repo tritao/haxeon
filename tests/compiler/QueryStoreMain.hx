@@ -145,8 +145,46 @@ class QueryStoreMain {
 				}
 	}
 
+	/**
+	 * `WideDigest.byteRange` mixes whole blocks of bytes in place: it must give the digest of its count and then its bytes four to
+	 * a word, the last word the bytes left over, fed one word at a time, wherever the part starts and whatever was fed before it.
+	 */
+	static function checkByteRangeDigest():Void {
+		var bytes = haxe.io.Bytes.alloc(83);
+		for (index in 0...bytes.length)
+			bytes.set(index, (index * 151 + 7) & 0xFF);
+		for (lead in 0...5)
+			for (start in 0...9)
+				for (end in start...bytes.length + 1) {
+					var fast = new WideDigest(), plain = new WideDigest();
+					for (word in 0...lead) {
+						fast.int(word * 7);
+						plain.int(word * 7);
+					}
+					fast.byteRange(bytes, start, end);
+					plain.int(end - start);
+					var index = start;
+					while (index + 4 <= end) {
+						plain.int(bytes.getInt32(index));
+						index += 4;
+					}
+					var rest = 0, shift = 0;
+					while (index < end) {
+						rest |= bytes.get(index++) << shift;
+						shift += 8;
+					}
+					if (shift > 0)
+						plain.int(rest);
+					fast.finish();
+					plain.finish();
+					expect(fast.first == plain.first && fast.second == plain.second && fast.third == plain.third
+						&& fast.fourth == plain.fourth, 'the digest of bytes $start to $end after $lead words');
+				}
+	}
+
 	static function main():Void {
 		checkSubstringDigest();
+		checkByteRangeDigest();
 		var first = new Process(0, 0, false);
 		first.build([2, 3, 4]);
 		expect(first.totalAt(0) == 5 && first.totalAt(1) == 7, "first totals");

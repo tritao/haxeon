@@ -119,15 +119,54 @@ class WideDigest {
 	}
 
 	/** The bytes of `value`, with their count first, four to a word. */
-	public function bytes(value:haxe.io.Bytes):Void {
-		var length = value.length, index = 0;
-		int(length);
-		while (index + 4 <= length) {
+	public function bytes(value:haxe.io.Bytes):Void
+		byteRange(value, 0, value.length);
+
+	/**
+	 * The bytes of `value` from `start` to `end`, with their count first, four to a word: whole blocks of four words are mixed in
+	 * place, as `substring` mixes them, which is the digest `int` gives each word in turn.
+	 */
+	public function byteRange(value:haxe.io.Bytes, start:Int, end:Int):Void {
+		int(end - start);
+		var index = start;
+		while (pending != 0 && index + 4 <= end) {
+			int(value.getInt32(index));
+			index += 4;
+		}
+		if (index + 16 <= end) {
+			var h1 = first, h2 = second, h3 = third, h4 = fourth, blocks = 0;
+			while (index + 16 <= end) {
+				var w1 = value.getInt32(index),
+					w2 = value.getInt32(index + 4),
+					w3 = value.getInt32(index + 8),
+					w4 = value.getInt32(index + 12);
+				h1 ^= rotate(w1 * C1, 15) * C2;
+				h1 = rotate(h1, 19) + h2;
+				h1 = h1 * 5 + 0x561CCD1B;
+				h2 ^= rotate(w2 * C2, 16) * C3;
+				h2 = rotate(h2, 17) + h3;
+				h2 = h2 * 5 + 0x0BCAA747;
+				h3 ^= rotate(w3 * C3, 17) * C4;
+				h3 = rotate(h3, 15) + h4;
+				h3 = h3 * 5 + (cast 0x96CD1C35:Int);
+				h4 ^= rotate(w4 * C4, 18) * C1;
+				h4 = rotate(h4, 13) + h1;
+				h4 = h4 * 5 + 0x32AC3B17;
+				index += 16;
+				blocks++;
+			}
+			first = h1;
+			second = h2;
+			third = h3;
+			fourth = h4;
+			words += blocks << 2;
+		}
+		while (index + 4 <= end) {
 			int(value.getInt32(index));
 			index += 4;
 		}
 		var rest = 0, shift = 0;
-		while (index < length) {
+		while (index < end) {
 			rest |= value.get(index++) << shift;
 			shift += 8;
 		}

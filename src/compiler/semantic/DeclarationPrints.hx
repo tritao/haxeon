@@ -189,9 +189,12 @@ class DeclarationPrints {
 			sameScope:Bool, source:Null<compiler.core.Source.SourceFile>):PrintsUpdate {
 		var prints = new DeclarationPrints(facts, before ?? ModulePrints.EMPTY, sameScope && before != null);
 		prints.declarations(after);
-		// A unit that copied syntax from the module's file (a default argument) names the file's text.
+		// A unit that copied syntax from the module's file (a default argument) names the file's text, by the identity the file
+		// already has of its bytes.
 		if (source != null) {
-			prints.digest.string(source.text);
+			prints.digest.int(source.contentHash());
+			prints.digest.int(source.secondContentHash());
+			prints.digest.int(source.bytes.length);
 			prints.entry(facts.id(FactAspect.Snapshot, source.path), FACT, 0);
 		}
 		var current = prints.sorted();
@@ -511,7 +514,7 @@ class DeclarationPrints {
 			digest.string(file.path);
 			digest.int(file.lineAt(span.start));
 			digest.int(generic ? span.start : -1);
-			digest.substring(file.text, span.start, span.end);
+			digest.byteRange(file.bytes, span.start, span.end);
 			entry(id, TEXT, 0);
 			var text = sameScope ? before.find(id * 4 + TEXT) : -1,
 				kept = text >= 0 ? before.find(id * 4 + FACT) : -1;
