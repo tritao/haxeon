@@ -3,7 +3,7 @@
 	"input_revision": "810a13ef9a3b776ea360395a462b6f13bb7bc4d3",
 	"metrics": {
 		"allocated_bytes": {
-			"value": 2743724528,
+			"value": 2628637560,
 			"tolerance": 0.02,
 			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates."
 		},
@@ -25,7 +25,7 @@
 			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth."
 		},
 		"live_bytes_backend": {
-			"value": 196503142,
+			"value": 193042842,
 			"tolerance": 0.03,
 			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth."
 		},

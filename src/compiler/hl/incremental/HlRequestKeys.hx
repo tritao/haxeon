@@ -19,11 +19,16 @@ class HlRequestKeys {
 	final tables:Array<Int> = [];
 
 	final ints:Map<Int, Int> = [];
-	final floats:Map<String, Int> = [];
+	final floats:Map<Int, Map<Int, Int>> = [];
 	final strings:Map<String, Int> = [];
 	final literals:Map<String, Int> = [];
 	final functions:Map<String, Int> = [];
 	final globals:Map<String, Int> = [];
+	final interfaceTypes:Map<String, Int> = [];
+	final fieldSlots:Map<String, Map<String, Int>> = [];
+	final methodSlots:Map<String, Map<String, Int>> = [];
+	final knownMethodSlots:Map<String, Map<String, Int>> = [];
+	final enumValues:Map<String, Map<Int, Int>> = [];
 
 	/**
 	 * By type id, the number of the type's request (`TypeOf`) and of its reference's (`RefTo`), or -1: lowering asks one for every
@@ -33,7 +38,7 @@ class HlRequestKeys {
 
 	final references:Array<Int> = [];
 
-	/** The rest, which lowering asks far less often, by a text key. */
+	/** The rare requests (`RuntimeHeader`, `NativeStorage`, `GlobalSlot`), by a text key. */
 	final others:Map<String, Int> = [];
 
 	/** By type id, the symbol table's key of the type (`HlSymbolTable.typeKey`), made when a type request first needs it. */
@@ -94,6 +99,71 @@ class HlRequestKeys {
 		recordKey(key >= 0 ? key : keyOf(TypeOf(type, index)), index, keys, answers);
 	}
 
+	public function recordRefTo(type:Int, index:Int, keys:Array<Int>, answers:Array<Int>):Void {
+		var key = byType(references, type);
+		recordKey(key >= 0 ? key : keyOf(RefTo(type, index)), index, keys, answers);
+	}
+
+	public function recordConstInt(value:Int, index:Int, keys:Array<Int>, answers:Array<Int>):Void {
+		var key = ints.get(value);
+		recordKey(key != null ? key : keyOf(ConstInt(value, index)), index, keys, answers);
+	}
+
+	public function recordConstFloat(value:Float, index:Int, keys:Array<Int>, answers:Array<Int>):Void {
+		var bits = haxe.io.FPHelper.doubleToI64(value), key = getIntPair(floats, bits.low, bits.high);
+		recordKey(key != null ? key : keyOf(ConstFloat(value, index)), index, keys, answers);
+	}
+
+	public function recordConstString(value:String, index:Int, keys:Array<Int>, answers:Array<Int>):Void {
+		var key = strings.get(value);
+		recordKey(key != null ? key : keyOf(ConstString(value, index)), index, keys, answers);
+	}
+
+	public function recordInterfaceType(name:String, index:Int, keys:Array<Int>, answers:Array<Int>):Void {
+		var key = interfaceTypes.get(name);
+		recordKey(key != null ? key : keyOf(InterfaceType(name, index)), index, keys, answers);
+	}
+
+	public function recordGlobalByName(name:String, index:Int, keys:Array<Int>, answers:Array<Int>):Void {
+		var key = globals.get(name);
+		recordKey(key != null ? key : keyOf(GlobalByName(name, index)), index, keys, answers);
+	}
+
+	public function recordStringLiteral(value:String, index:Int, keys:Array<Int>, answers:Array<Int>):Void {
+		var key = literals.get(value);
+		recordKey(key != null ? key : keyOf(StringLiteral(value, index)), index, keys, answers);
+	}
+
+	public function recordEnumValue(enumName:String, constructor:Int, index:Int, keys:Array<Int>,
+			answers:Array<Int>):Void {
+		var key = getStringIntPair(enumValues, enumName, constructor);
+		recordKey(key != null ? key : keyOf(EnumValue(enumName, constructor, index)), index, keys, answers);
+	}
+
+	public function recordFunctionRef(name:String, index:Int, keys:Array<Int>, answers:Array<Int>):Void {
+		var key = functions.get(name);
+		recordKey(key != null ? key : keyOf(FunctionRef(name, index)), index, keys, answers);
+	}
+
+	public function recordFieldSlot(owner:String, name:String, index:Null<Int>, keys:Array<Int>,
+			answers:Array<Int>):Void {
+		var key = getStringPair(fieldSlots, owner, name);
+		recordKey(key != null ? key : keyOf(FieldSlot(owner, name, index)),
+			index == null ? HlRequestAnswers.NONE : index, keys, answers);
+	}
+
+	public function recordMethodSlot(typeName:String, name:String, slot:Int, keys:Array<Int>,
+			answers:Array<Int>):Void {
+		var key = getStringPair(methodSlots, typeName, name);
+		recordKey(key != null ? key : keyOf(MethodSlot(typeName, name, slot)), slot, keys, answers);
+	}
+
+	public function recordMethodSlotKnown(typeName:String, name:String, answer:Int, keys:Array<Int>,
+			answers:Array<Int>):Void {
+		var key = getStringPair(knownMethodSlots, typeName, name);
+		recordKey(key != null ? key : keyOf(MethodSlotKnown(typeName, name, answer)), answer, keys, answers);
+	}
+
 	function recordKey(key:Int, answer:Int, keys:Array<Int>, answers:Array<Int>):Void {
 		if (seen[key] == recording)
 			return;
@@ -115,16 +185,26 @@ class HlRequestKeys {
 
 	/** The number of `request`, given the first time it is asked. */
 	public function keyOf(request:HlSymbolRequest):Int {
+		var fallbackKey:Null<String> = null;
 		var known:Null<Int> = switch request {
 			case ConstInt(value, _): ints.get(value);
-			case ConstFloat(value, _): floats.get(floatKey(value));
+			case ConstFloat(value, _):
+				var bits = haxe.io.FPHelper.doubleToI64(value);
+				getIntPair(floats, bits.low, bits.high);
 			case ConstString(value, _): strings.get(value);
 			case TypeOf(type, _): byType(types, type);
 			case RefTo(type, _): byType(references, type);
 			case StringLiteral(value, _): literals.get(value);
 			case GlobalByName(name, _): globals.get(name);
 			case FunctionRef(name, _): functions.get(name);
-			default: others.get(otherKey(request));
+			case InterfaceType(interfaceName, _): interfaceTypes.get(interfaceName);
+			case FieldSlot(owner, name, _): getStringPair(fieldSlots, owner, name);
+			case MethodSlot(typeName, name, _): getStringPair(methodSlots, typeName, name);
+			case MethodSlotKnown(typeName, name, _): getStringPair(knownMethodSlots, typeName, name);
+			case EnumValue(enumName, constructor, _): getStringIntPair(enumValues, enumName, constructor);
+			default:
+				fallbackKey = otherKey(request);
+				others.get(fallbackKey);
 		};
 		if (known != null && known >= 0)
 			return known;
@@ -133,14 +213,21 @@ class HlRequestKeys {
 		seen.push(0);
 		switch request {
 			case ConstInt(value, _): ints.set(value, key);
-			case ConstFloat(value, _): floats.set(floatKey(value), key);
+			case ConstFloat(value, _):
+				var bits = haxe.io.FPHelper.doubleToI64(value);
+				setIntPair(floats, bits.low, bits.high, key);
 			case ConstString(value, _): strings.set(value, key);
 			case TypeOf(type, _): setByType(types, type, key);
 			case RefTo(type, _): setByType(references, type, key);
 			case StringLiteral(value, _): literals.set(value, key);
 			case GlobalByName(name, _): globals.set(name, key);
 			case FunctionRef(name, _): functions.set(name, key);
-			default: others.set(otherKey(request), key);
+			case InterfaceType(interfaceName, _): interfaceTypes.set(interfaceName, key);
+			case FieldSlot(owner, name, _): setStringPair(fieldSlots, owner, name, key);
+			case MethodSlot(typeName, name, _): setStringPair(methodSlots, typeName, name, key);
+			case MethodSlotKnown(typeName, name, _): setStringPair(knownMethodSlots, typeName, name, key);
+			case EnumValue(enumName, constructor, _): setStringIntPair(enumValues, enumName, constructor, key);
+			default: others.set(fallbackKey, key);
 		}
 		tables.push(switch request {
 			case ConstInt(_, _): INTS;
@@ -163,11 +250,48 @@ class HlRequestKeys {
 		keys[type] = key;
 	}
 
-	/** Floats are told apart by their bits, as the symbol table pools them. */
-	static function floatKey(value:Float):String {
-		var bits = haxe.io.Bytes.alloc(8);
-		bits.setDouble(0, value);
-		return bits.getInt32(0) + ":" + bits.getInt32(4);
+	static inline function getStringPair(outer:Map<String, Map<String, Int>>, first:String,
+			second:String):Null<Int> {
+		var inner = outer.get(first);
+		return inner == null ? null : inner.get(second);
+	}
+
+	static function setStringPair(outer:Map<String, Map<String, Int>>, first:String, second:String, key:Int):Void {
+		var inner = outer.get(first);
+		if (inner == null) {
+			inner = [];
+			outer.set(first, inner);
+		}
+		inner.set(second, key);
+	}
+
+	static inline function getStringIntPair(outer:Map<String, Map<Int, Int>>, first:String,
+			second:Int):Null<Int> {
+		var inner = outer.get(first);
+		return inner == null ? null : inner.get(second);
+	}
+
+	static function setStringIntPair(outer:Map<String, Map<Int, Int>>, first:String, second:Int, key:Int):Void {
+		var inner = outer.get(first);
+		if (inner == null) {
+			inner = [];
+			outer.set(first, inner);
+		}
+		inner.set(second, key);
+	}
+
+	static inline function getIntPair(outer:Map<Int, Map<Int, Int>>, first:Int, second:Int):Null<Int> {
+		var inner = outer.get(first);
+		return inner == null ? null : inner.get(second);
+	}
+
+	static function setIntPair(outer:Map<Int, Map<Int, Int>>, first:Int, second:Int, key:Int):Void {
+		var inner = outer.get(first);
+		if (inner == null) {
+			inner = [];
+			outer.set(first, inner);
+		}
+		inner.set(second, key);
 	}
 
 	static function otherKey(request:HlSymbolRequest):String
@@ -177,11 +301,6 @@ class HlRequestKeys {
 				_): "storage\n" + compiler.ir.model.IrTypeIdentity.text(type) + "\n" + layout.size + "\n"
 				+ layout.signed;
 			case GlobalSlot(name, type, _): "global\n" + name + "\n" + compiler.ir.model.IrTypeIdentity.text(type);
-			case EnumValue(enumName, constructor, _): "enum\n" + enumName + "\n" + constructor;
-			case FieldSlot(owner, name, _): "field\n" + owner + "\n" + name;
-			case MethodSlot(typeName, name, _): "method\n" + typeName + "\n" + name;
-			case InterfaceType(interfaceName, _): "interface\n" + interfaceName;
-			case MethodSlotKnown(typeName, name, _): "known\n" + typeName + "\n" + name;
 			default: throw new InternalError('request ${Std.string(request)} has a key of its own');
 		};
 }

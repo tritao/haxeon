@@ -109,6 +109,9 @@ class HlLower {
 	/** `allocateTemporary`, made once: the scalar locals of each function take their registers through it. */
 	final allocateRegister:IrType->Int;
 
+	/** Reusable register list for `operandRegisters` (always consumed immediately by the caller). */
+	final operandRegisterScratch:Array<Int> = [];
+
 	/**
 	 * A lowering for an assembly that does not trust its cache records each function's requests and keeps the functions as
 	 * lowered (`HlCode.relocations`), for the sections to name what they use by key and a later build to keep them. A live
@@ -2148,10 +2151,13 @@ class HlLower {
 		}
 	}
 
-	/** The registers of operands `from` on of `row`, in order. */
+	/** The registers of operands `from` on of `row`, in order (returned in `operandRegisterScratch`). */
 	function operandRegisters(row:Int, from:Int, registers:Array<Int>):Array<Int> {
-		var body = requireBody();
-		return [for (index in from...body.operandCount(row)) requireRegister(body.operand(row, index), registers)];
+		var body = requireBody(), count = body.operandCount(row);
+		operandRegisterScratch.truncate(0);
+		for (index in from...count)
+			operandRegisterScratch.push(requireRegister(body.operand(row, index), registers));
+		return operandRegisterScratch;
 	}
 
 	function lowerCall(row:Int, output:IrValueId, block:Int, fusedCondition:Int, registers:Array<Int>,
@@ -3311,23 +3317,23 @@ class HlLower {
 	// Everything below that asks the symbol tables or the function layout for an index also notes the question and the answer, when
 	// the function being lowered is recorded: those requests are what lets another build give the function other indices.
 	function internInt(value:Int):Int {
-		var index = symbols.internInt(value);
-		if (recordedKeys != null)
-			record(ConstInt(value, index));
+		var index = symbols.internInt(value), keys = recordedKeys;
+		if (keys != null)
+			requestKeys.recordConstInt(value, index, keys, recordedAnswers);
 		return index;
 	}
 
 	function internFloat(value:Float):Int {
-		var index = symbols.internFloat(value);
-		if (recordedKeys != null)
-			record(ConstFloat(value, index));
+		var index = symbols.internFloat(value), keys = recordedKeys;
+		if (keys != null)
+			requestKeys.recordConstFloat(value, index, keys, recordedAnswers);
 		return index;
 	}
 
 	function internString(value:String):Int {
-		var index = symbols.internString(value);
-		if (recordedKeys != null)
-			record(ConstString(value, index));
+		var index = symbols.internString(value), keys = recordedKeys;
+		if (keys != null)
+			requestKeys.recordConstString(value, index, keys, recordedAnswers);
 		return index;
 	}
 
@@ -3347,9 +3353,9 @@ class HlLower {
 
 	/** The type of the interface `name`, which type tests name (`HlSymbolTable.interfaceType`). */
 	function interfaceType(name:String):Int {
-		var index = symbols.interfaceType(name);
-		if (recordedKeys != null)
-			record(InterfaceType(name, index));
+		var index = symbols.interfaceType(name), keys = recordedKeys;
+		if (keys != null)
+			requestKeys.recordInterfaceType(name, index, keys, recordedAnswers);
 		return index;
 	}
 
@@ -3357,9 +3363,9 @@ class HlLower {
 		return internType(IrType.Function(arguments, result));
 
 	function internReference(type:IrType):Int {
-		var id = IrTypeIds.id(type), index = symbols.internReferenceId(id);
-		if (recordedKeys != null)
-			record(RefTo(id, index));
+		var id = IrTypeIds.id(type), index = symbols.internReferenceId(id), keys = recordedKeys;
+		if (keys != null)
+			requestKeys.recordRefTo(id, index, keys, recordedAnswers);
 		return index;
 	}
 
@@ -3393,23 +3399,23 @@ class HlLower {
 	}
 
 	function requireGlobal(name:String):Int {
-		var index = symbols.requireGlobalIndex(name);
-		if (recordedKeys != null)
-			record(GlobalByName(name, index));
+		var index = symbols.requireGlobalIndex(name), keys = recordedKeys;
+		if (keys != null)
+			requestKeys.recordGlobalByName(name, index, keys, recordedAnswers);
 		return index;
 	}
 
 	function internStringLiteral(value:String):Int {
-		var index = symbols.internStringConstant(value);
-		if (recordedKeys != null)
-			record(StringLiteral(value, index));
+		var index = symbols.internStringConstant(value), keys = recordedKeys;
+		if (keys != null)
+			requestKeys.recordStringLiteral(value, index, keys, recordedAnswers);
 		return index;
 	}
 
 	function internEnumValue(enumName:String, constructor:Int):Int {
-		var index = symbols.internEnumConstant(enumName, constructor);
-		if (recordedKeys != null)
-			record(EnumValue(enumName, constructor, index));
+		var index = symbols.internEnumConstant(enumName, constructor), keys = recordedKeys;
+		if (keys != null)
+			requestKeys.recordEnumValue(enumName, constructor, index, keys, recordedAnswers);
 		return index;
 	}
 
@@ -3490,8 +3496,9 @@ class HlLower {
 		var byName = fieldSlots.get(typeName),
 			cached = byName == null ? null : byName.get(name);
 		if (cached != null) {
-			if (recordedKeys != null)
-				record(FieldSlot(cached.owner, name, cached.index));
+			var keys = recordedKeys;
+			if (keys != null)
+				requestKeys.recordFieldSlot(cached.owner, name, cached.index, keys, recordedAnswers);
 			return cached.index;
 		}
 		var owner = typeName;
@@ -3508,8 +3515,9 @@ class HlLower {
 						fieldSlots.set(typeName, byName);
 					}
 					byName.set(name, published);
-					if (recordedKeys != null)
-						record(FieldSlot(published.owner, name, published.index));
+					var keys = recordedKeys;
+					if (keys != null)
+						requestKeys.recordFieldSlot(published.owner, name, published.index, keys, recordedAnswers);
 					return published.index;
 				}
 				throw new HlMissingEntity('Unknown IR object "$owner"');
@@ -3533,8 +3541,9 @@ class HlLower {
 			fieldSlots.set(typeName, byName);
 		}
 		byName.set(name, {index: resolved, owner: owner});
-		if (recordedKeys != null)
-			record(FieldSlot(owner, name, resolved));
+		var keys = recordedKeys;
+		if (keys != null)
+			requestKeys.recordFieldSlot(owner, name, resolved, keys, recordedAnswers);
 		return resolved;
 	}
 
@@ -3639,9 +3648,10 @@ class HlLower {
 			case Obj(objectName): objectName;
 			default: return null;
 		};
-		var slots = symbols.objectMethodSlots(typeName);
-		if (recordedKeys != null)
-			record(MethodSlotKnown(typeName, name, HlRemap.methodSlotAnswer(symbols, typeName, name)));
+		var slots = symbols.objectMethodSlots(typeName), keys = recordedKeys;
+		if (keys != null)
+			requestKeys.recordMethodSlotKnown(typeName, name, HlRemap.methodSlotAnswer(symbols, typeName, name), keys,
+				recordedAnswers);
 		if (slots == null || slots.exists(name))
 			return null;
 		var owner:Null<String> = typeName;
@@ -3664,9 +3674,9 @@ class HlLower {
 				throw new InternalError('The interface call $interfaceName.$name reached HashLink: it calls its dispatch entry (IrInterfaceDispatch)');
 			default: throw new InternalError('IR value ${(value : Int)} is not an object');
 		};
-		var slot = symbols.requireObjectMethodIndex(typeName, name);
-		if (recordedKeys != null)
-			record(MethodSlot(typeName, name, slot));
+		var slot = symbols.requireObjectMethodIndex(typeName, name), keys = recordedKeys;
+		if (keys != null)
+			requestKeys.recordMethodSlot(typeName, name, slot, keys, recordedAnswers);
 		return slot;
 	}
 
@@ -3730,8 +3740,9 @@ class HlLower {
 		var index = functionIndices.get(name);
 		if (index == null)
 			throw new InternalError('Unknown IR function "$name"');
-		if (recordedKeys != null)
-			record(FunctionRef(name, index));
+		var keys = recordedKeys;
+		if (keys != null)
+			requestKeys.recordFunctionRef(name, index, keys, recordedAnswers);
 		return index;
 	}
 }

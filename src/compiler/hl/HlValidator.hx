@@ -126,7 +126,8 @@ class HlValidator {
 		}
 		// A sectioned build's functions keep the indices of the builds that lowered them: each is checked with this module's.
 		var relocations = code.relocations,
-			remap = relocations == null ? null : new compiler.hl.incremental.HlSymbolRequest.HlRemap();
+			remap = relocations == null ? null : new compiler.hl.incremental.HlSymbolRequest.HlRemap(),
+			labels = new HlLabelTable();
 		for (position in 0...code.functions.length) {
 			var fn = code.functions[position],
 				type = relocations == null ? fn.type : relocations.functionTypes[position],
@@ -136,10 +137,10 @@ class HlValidator {
 		}
 		if (positions != null) {
 			for (position in positions)
-				validateFunction(code, position, cache, functionIndices, remap);
+				validateFunction(code, position, cache, functionIndices, remap, labels);
 		} else {
 			for (position in 0...code.functions.length)
-				validateFunction(code, position, cache, functionIndices, remap);
+				validateFunction(code, position, cache, functionIndices, remap, labels);
 		}
 		if (!isFunctionIndex(functionIndices, code.entryPoint))
 			throw new InternalError('Entry point ${code.entryPoint} is not a function');
@@ -147,7 +148,8 @@ class HlValidator {
 
 	/** Validates the code of the function at `position`, unless `cache` marked it validated. */
 	static function validateFunction(code:HlCode, position:Int, cache:Null<HlValidationMarks>,
-			functionIndices:Array<Bool>, remap:Null<compiler.hl.incremental.HlSymbolRequest.HlRemap>):Void {
+			functionIndices:Array<Bool>, remap:Null<compiler.hl.incremental.HlSymbolRequest.HlRemap>,
+			labels:HlLabelTable):Void {
 		var kept = code.functions[position], relocations = code.relocations;
 		if (cache != null && kept.validated)
 			return;
@@ -159,7 +161,7 @@ class HlValidator {
 				throw new InternalError('Invalid debug location in function ${fn.functionIndex}');
 		for (registerType in fn.registers)
 			requireType(code, registerType, 'register in function', fn.functionIndex);
-		validateInstructions(code, fn, functionIndices);
+		validateInstructions(code, fn, functionIndices, labels);
 		if (cache != null)
 			kept.validated = true;
 	}
@@ -226,8 +228,10 @@ class HlValidator {
 	static inline function isFunctionIndex(indices:Array<Bool>, index:Int):Bool
 		return index >= 0 && index < indices.length && indices[index];
 
-	static function validateInstructions(code:HlCode, fn:HlFunction, functionIndices:Array<Bool>):Void {
-		var labels = collectLabels(fn), body = fn.body;
+	static function validateInstructions(code:HlCode, fn:HlFunction, functionIndices:Array<Bool>,
+			labels:HlLabelTable):Void {
+		labels.fill(fn);
+		var body = fn.body;
 		for (position in 0...body.length) {
 			var op = body.opcode(position),
 				f0 = body.argA(position),
@@ -370,14 +374,17 @@ class HlValidator {
 	 * closes it (inner traps counted; an inner handler runs with the outer trap still active). The fork's loader checks the
 	 * same (`hl_validate_trap_regions` in vendor/hashlink/src/code.c).
 	 */
-	static function validateTrapRegions(fn:HlFunction, labels:Map<Int, Int>):Void {
+	static function validateTrapRegions(fn:HlFunction, labels:HlLabelTable):Void {
 		var body = fn.body;
 		for (position in 0...body.length)
 			if (body.opcode(position) == HlOp.Trap) {
 				var target = body.argB(position);
-				function label(target:Int):Int
-					return labels.get(target)
-						?? throw new InternalError('Unknown label $target in function ${fn.functionIndex}');
+				function label(target:Int):Int {
+					var at = labels.get(target);
+					if (at < 0)
+						throw new InternalError('Unknown label $target in function ${fn.functionIndex}');
+					return at;
+				}
 				var handler = label(target);
 				if (handler <= position)
 					throw new InternalError('Trap handler $target is not after its trap in function ${fn.functionIndex}');
@@ -464,4 +471,49 @@ class HlValidator {
 		if (global < 0 || global >= code.globals.length)
 			throw new InternalError('Invalid global $global for ${index == -1 ? context : context + " " + index}');
 	}
+}
+
+/** Reusable dense label-id -> instruction-position table for `HlValidator.validateInstructions`. */
+private class HlLabelTable {
+	static inline final MAX_DENSE = 65536;
+
+	final positions:Array<Int> = [];
+	final stamps:Array<Int> = [];
+	var stamp = 0;
+	var overflow:Null<Map<Int, Int>> = null;
+
+	public function new() {}
+
+	public function fill(fn:HlFunction):Void {
+		stamp++;
+		if (overflow != null)
+			overflow = null;
+		var body = fn.body;
+		for (position in 0...body.length)
+			if (body.opcode(position) == HlOp.Label) {
+				var id = body.argA(position);
+				if (id >= 0 && id < MAX_DENSE) {
+					if (id >= stamps.length) {
+						stamps.resize(id + 1);
+						positions.resize(id + 1);
+					} else if (stamps[id] == stamp)
+						throw new InternalError('Duplicate label $id in function ${fn.functionIndex}');
+					stamps[id] = stamp;
+					positions[id] = position;
+				} else {
+					if (overflow == null)
+						overflow = [];
+					if (overflow.exists(id))
+						throw new InternalError('Duplicate label $id in function ${fn.functionIndex}');
+					overflow.set(id, position);
+				}
+			}
+	}
+
+	public inline function exists(id:Int):Bool
+		return id >= 0 && id < stamps.length ? stamps[id] == stamp : (overflow != null && overflow.exists(id));
+
+	public inline function get(id:Int):Int
+		return id >= 0 && id < stamps.length ? (stamps[id] == stamp ? positions[id] : -1)
+			: (overflow != null && overflow.exists(id) ? overflow.get(id) : -1);
 }

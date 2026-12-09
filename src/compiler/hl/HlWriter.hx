@@ -537,8 +537,49 @@ class HlWriter {
 		output.write(bytes);
 	}
 
-	function writeStrings(strings:Array<String>):Void
-		writeEncodedStrings([for (value in strings) encodeString(value)]);
+	function writeStrings(strings:Array<String>):Void {
+		var count = strings.length, total = 0;
+		var lengths:Array<Int> = [];
+		lengths.resize(count);
+		var nonAscii:Null<Array<Null<HaxeBytes>>> = null;
+		for (i in 0...count) {
+			var value = strings[i], len = value.length, ascii = true;
+			for (index in 0...len) {
+				var code = value.charCodeAt(index);
+				if (code == 0)
+					throw new InternalError("HashLink String cannot contain NUL; use Bytes for binary data");
+				if (code >= 0x80)
+					ascii = false;
+			}
+			if (ascii) {
+				lengths[i] = len;
+				total += len + 1;
+			} else {
+				var encoded = HaxeBytes.ofString(value);
+				if (nonAscii == null) {
+					nonAscii = [];
+					nonAscii.resize(count);
+				}
+				nonAscii[i] = encoded;
+				lengths[i] = encoded.length;
+				total += encoded.length + 1;
+			}
+		}
+		output.writeInt32(total);
+		for (i in 0...count) {
+			var encoded = nonAscii == null ? null : nonAscii[i];
+			if (encoded != null)
+				output.write(encoded);
+			else {
+				var value = strings[i];
+				for (index in 0...value.length)
+					output.writeByte(value.charCodeAt(index));
+			}
+			output.writeByte(0);
+		}
+		for (i in 0...count)
+			writeUnsignedIndex(lengths[i]);
+	}
 
 	/** A string's bytes as a string table holds them. */
 	static function encodeString(value:String):HaxeBytes {
