@@ -97,8 +97,8 @@ class IrBody {
 	/** Where the operands of the row being made (`beginRow`) start in the operand pool. */
 	var rowOperandsFrom = 0;
 
-	/** By value id, the value that replaces it (`alias`), or -1; empty when the body has no alias. */
-	final aliases:Array<Int> = [];
+	/** By value id, the value that replaces it (`alias`), or -1; null when the body has no alias. */
+	var aliases:Null<Array<Int>> = null;
 
 	/** The trial open on this body (`beginTrial`), or null. */
 	var trial:Null<IrBodyTrial> = null;
@@ -507,6 +507,7 @@ class IrBody {
 			releaseColumn(bindingEnds);
 			releaseColumn(bindingValues);
 		}
+		aliases = null;
 		opcodes = EMPTY_COLUMN;
 		outputs = EMPTY_COLUMN;
 		auxes = EMPTY_COLUMN;
@@ -623,6 +624,8 @@ class IrBody {
 			bindingNames = EMPTY_STRINGS;
 			replaced = true;
 		}
+		if (aliases != null && aliases.length == 0)
+			aliases = null;
 		if (replaced)
 			sharing = true;
 	}
@@ -1016,33 +1019,42 @@ class IrBody {
 	 */
 	public function alias(value:IrValueId, replacement:IrValueId):Void {
 		editing();
-		if (aliases.length < valueTypes.length) {
-			var from = aliases.length;
-			aliases.resize(valueTypes.length);
-			for (index in from...valueTypes.length)
-				aliases[index] = -1;
+		var map = aliases;
+		if (map == null) {
+			map = [];
+			aliases = map;
 		}
-		aliases[value] = replacement;
+		if (map.length < valueTypes.length) {
+			var from = map.length;
+			map.resize(valueTypes.length);
+			for (index in from...valueTypes.length)
+				map[index] = -1;
+		}
+		map[value] = replacement;
 	}
 
 	/** The value `value` stands for once the aliases are swept: itself, or the end of its chain of aliases. */
 	public function resolve(value:IrValueId):IrValueId {
+		var map = aliases;
+		if (map == null)
+			return value;
 		var current:Int = value;
-		while (current < aliases.length && aliases[current] >= 0)
-			current = aliases[current];
+		while (current < map.length && map[current] >= 0)
+			current = map[current];
 		return IrValueId.of(current);
 	}
 
 	/** Rewrites every operand and binding that reads an aliased value to what it stands for, and forgets the aliases. */
 	public function sweepAliases():Void {
-		if (aliases.length == 0)
+		var map = aliases;
+		if (map == null || map.length == 0)
 			return;
 		overwriting();
 		for (index in 0...operandPool.length)
 			operandPool[index] = resolve(IrValueId.of(operandPool[index]));
 		for (index in 0...bindingValues.length)
 			bindingValues[index] = resolve(IrValueId.of(bindingValues[index]));
-		aliases.truncate(0);
+		map.truncate(0);
 	}
 
 	/**
@@ -1070,7 +1082,10 @@ class IrBody {
 		into.blockFirstRows.assign(blockFirstRows);
 		into.blockLastRows.assign(blockLastRows);
 		into.valueRows.assign(valueRows);
-		IrBodyTrial.save(into.aliases, aliases);
+		if (aliases != null)
+			IrBodyTrial.save(into.aliases, aliases);
+		else
+			into.aliases.truncate(0);
 	}
 
 	/** Keeps what the open trial did. */
@@ -1105,7 +1120,15 @@ class IrBody {
 		blockFirstRows.assign(saved.blockFirstRows);
 		blockLastRows.assign(saved.blockLastRows);
 		valueRows.assign(saved.valueRows);
-		IrBodyTrial.save(aliases, saved.aliases);
+		if (saved.aliases.length > 0) {
+			var map = aliases;
+			if (map == null) {
+				map = [];
+				aliases = map;
+			}
+			IrBodyTrial.save(map, saved.aliases);
+		} else if (aliases != null)
+			aliases.truncate(0);
 		rowOperandsFrom = operandPool.length;
 		edited = saved.edited;
 		edits = saved.edits;
@@ -1127,7 +1150,7 @@ class IrBody {
 	 * none for an unlinked one, distinct block ids, no aliases left unswept.
 	 */
 	public function layoutDifference():Null<String> {
-		if (aliases.length > 0)
+		if (aliases != null && aliases.length > 0)
 			return 'aliases are left unswept';
 		var seen:Array<Bool> = [];
 		seen.resize(opcodes.length);

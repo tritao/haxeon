@@ -3,6 +3,7 @@ package compiler.hl;
 import compiler.core.InternalError;
 import compiler.hl.HlFunction.HlInstruction;
 import compiler.ir.model.IrColumn;
+import compiler.ir.model.IrColumn.IrColumnPacker;
 import haxe.io.Bytes;
 
 /**
@@ -487,7 +488,7 @@ class HlBodyBuilder {
 		}
 	}
 
-	/** Copies the built columns into an immutable `HlBody` (packing opcodes to bytes and sharing empty columns when all-zero). */
+	/** Copies the built columns into an immutable `HlBody` (packing opcodes to bytes, packing operand columns into one slab, and sharing empty columns when all-zero). */
 	public function finish():HlBody {
 		var count = opcodes.length;
 		if (count == 0)
@@ -495,8 +496,11 @@ class HlBodyBuilder {
 		var packed = Bytes.alloc(count);
 		for (i in 0...count)
 			packed.set(i, opcodes[i]);
-		return new HlBody(packed, a.copy(), b.copy(), anyNonZero(c) ? c.copy() : EMPTY_COLUMN,
-			anyNonZero(d) ? d.copy() : EMPTY_COLUMN, pool.length == 0 ? EMPTY_COLUMN : pool.copy());
+		var hasC = anyNonZero(c), hasD = anyNonZero(d), poolLen = pool.length;
+		var total = a.length + b.length + (hasC ? c.length : 0) + (hasD ? d.length : 0) + poolLen;
+		var packer = new IrColumnPacker(total);
+		return new HlBody(packed, packer.pack(a), packer.pack(b), hasC ? packer.pack(c) : EMPTY_COLUMN,
+			hasD ? packer.pack(d) : EMPTY_COLUMN, poolLen == 0 ? EMPTY_COLUMN : packer.pack(pool));
 	}
 
 	static function anyNonZero(column:IrColumn):Bool {

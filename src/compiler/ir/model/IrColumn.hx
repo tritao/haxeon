@@ -101,7 +101,7 @@ private class IrColumnStorage extends Span<Int> {
 	}
 
 	public inline function push(value:Int):Int {
-		if (length == capacity)
+		if (length >= capacity)
 			grow(length + 1);
 		base.offset(length).store(value);
 		return ++length;
@@ -114,8 +114,9 @@ private class IrColumnStorage extends Span<Int> {
 	function grow(required:Int):Void {
 		if (required <= capacity)
 			return;
-		var size = capacity < 4 ? 4 : capacity > MAX_ENTRIES - (capacity >> 1)
-			? MAX_ENTRIES : capacity + (capacity >> 1);
+		var current = capacity > length ? capacity : length;
+		var size = current < 4 ? 4 : current > MAX_ENTRIES - (current >> 1)
+			? MAX_ENTRIES : current + (current >> 1);
 		reserve(size < required ? required : size);
 	}
 
@@ -194,6 +195,53 @@ private class IrColumnStorage extends Span<Int> {
 		base.offset(at).store(value);
 		length++;
 	}
+
+	/** A slice of `slab` starting at `offset` entries with `count` entries copied from `source` (`capacity = 0`, owned by `slab`). */
+	public static function sliceFrom(slab:RawPtr<Int>, offset:Int, source:IrColumnStorage):IrColumnStorage {
+		var result = new IrColumnStorage();
+		var count = source.length;
+		result.owner = slab.castTo();
+		result.base = slab.offset(offset);
+		result.length = count;
+		if (count > 0)
+			GcBlocks.bytes_blit(result.base, 0, source.base, 0, count * 4);
+		return result;
+	}
+}
+
+/**
+ * Packs a group of `IrColumn`s into one contiguous pointer-free collector block (`Span` slices sharing one `owner`),
+ * eliminating per-column allocation overhead and GC size-class fragmentation.
+ */
+@:nullSafety(Strict)
+class IrColumnPacker {
+	var slab:RawPtr<Int>;
+	var cursor = 0;
+
+	public function new(totalEntries:Int) {
+		if (totalEntries > 0x1FFFFFFF)
+			throw new InternalError('Packed IR columns cannot hold $totalEntries entries');
+		slab = totalEntries > 0 ? GcBlocks.alloc_bytes(totalEntries * 4) : RawPtr.nullPtr();
+	}
+
+	public function pack(source:IrColumn):IrColumn {
+		var storage:IrColumnStorage = cast source;
+		var count = storage.length;
+		if (count == 0)
+			return new IrColumn();
+		var offset = cursor;
+		cursor += count;
+		return cast IrColumnStorage.sliceFrom(slab, offset, storage);
+	}
+
+	/** Gives the packed block back to the collector at once, for the sole owner of its slices. */
+	public function release():Void {
+		if (cursor > 0) {
+			GcBlocks.gc_free_block(slab);
+			slab = RawPtr.nullPtr();
+			cursor = 0;
+		}
+	}
 }
 
 /** Memory the collector owns and frees, holding no pointers, and copies within it (HashLink's standard library). */
@@ -254,6 +302,17 @@ private class IrColumnStorage {
 
 	public function insert(at:Int, value:Int):Void
 		values.insert(at, value);
+}
+
+/** Stock-Haxe fallback: copies each column individually. */
+@:nullSafety(Strict)
+class IrColumnPacker {
+	public function new(_:Int) {}
+
+	public inline function pack(source:IrColumn):IrColumn
+		return source.copy();
+
+	public inline function release():Void {}
 }
 #end
 
