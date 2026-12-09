@@ -16,7 +16,7 @@ typedef CensusFile = {
 
 /**
  * `haxeon heap allocations FILE [--top N]`: where a program allocates, read from an allocation census. A HashLink program writes
- * one with `hl.Gc.censusStart`/`censusStop`/`censusDump`; the compiler with HAXEON_COMPILER_ALLOC_CENSUS=FILE, a UI app with
+ * one with `std.memory.Collector.startCensus`/`stopCensus`/`writeCensus`; the compiler with HAXEON_COMPILER_ALLOC_CENSUS=FILE, a UI app with
  * the host's `--capture-allocations` (`allocations.json`).
  *
  * The census counts every allocation by type, exactly, and samples the call stack once per `every` allocated bytes. A site is
