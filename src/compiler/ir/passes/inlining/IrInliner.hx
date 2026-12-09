@@ -73,6 +73,9 @@ class IrInlinedForm {
  */
 @:nullSafety(Strict)
 class IrInlineCallee {
+	/** Sentinel for a call target absent from the program's IR functions (e.g. an `extern` function). */
+	public static final ABSENT = new IrInlineCallee(-1, 0);
+
 	public final component:Int;
 	public final candidate:Int;
 
@@ -991,9 +994,19 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		for (position in 0...kind.readsMade(slot)) {
 			var read = kind.readMade(slot, position), of = QueryRead.kind(read);
 			if (of == callees.index) {
-				// A function the program no longer has, whose key this compile did not put.
-				var key = callees.keyOf(QueryRead.key(read));
-				if (key < 0 || idOfKey(key) < 0) {
+				// A function the program does not have, whose key this compile did not put: if it was absent when
+				// recorded (`component < 0`, e.g. an extern call), it is still absent; otherwise it was removed.
+				var readSlot = QueryRead.key(read),
+					key = callees.keyOf(readSlot);
+				if (key < 0) {
+					ready = false;
+					break;
+				}
+				if (idOfKey(key) < 0) {
+					if (callees.verifiedIn(readSlot) != 0 && callees.value(readSlot).component < 0) {
+						callees.hold(memos.database, readSlot);
+						continue;
+					}
 					ready = false;
 					break;
 				}
@@ -1144,17 +1157,38 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		return components[caller] == components[callee];
 	}
 
+	/** Records that the inlining under way read an absent call target (e.g. an extern function) so it re-inlines if a body appears. */
+	function readAbsentCallee(symbol:IrSymbol):Void {
+		var queries = this.queries, memos = this.memos;
+		if (!recording() || queries == null || memos == null)
+			return;
+		var key = symbol.functionKey(),
+			callees = queries.callees,
+			slot = callees.slotFor(key);
+		if (callees.verifiedIn(slot) != 0 && callees.value(slot).component < 0)
+			callees.hold(memos.database, slot);
+		else
+			callees.put(memos.database, key, IrInlineCallee.ABSENT);
+		memos.database.record(callees, slot);
+	}
+
 	/** The inlined form of the function the call at `row` resolves to, when it can be inlined there, else null. */
 	function calleeOf(body:IrBody, row:Int):Null<IrBody> {
 		// A method call's actuals are its receiver, then its arguments: its operands, as a call's are its arguments.
 		var id = -1;
 		switch body.opcode(row) {
 			case IrOpcode.Call:
-				id = functionId(body.aux(row));
+				var symbolId = body.aux(row);
+				id = functionId(symbolId);
+				if (id < 0)
+					readAbsentCallee(IrSymbol.at(symbolId));
 			case IrOpcode.MethodCall:
 				var target = resolveMethod(body.valueType(body.operand(row, 0)), IrSymbol.at(body.aux(row) >> 1).name);
-				if (target != null)
+				if (target != null) {
 					id = idOfName(target);
+					if (id < 0)
+						readAbsentCallee(IrSymbol.of(target));
+				}
 			default:
 		}
 		if (id < 0)
