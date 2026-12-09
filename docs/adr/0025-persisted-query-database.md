@@ -48,8 +48,9 @@ Four designs were weighed:
 
 ### 1. One store, two modes
 
-The store is the database written to disk. A compile server loads it when it starts and writes to it after each build it
-takes, so an idle exit loses nothing. A one-shot build reads the same store and writes it back. There is no second
+The store is the database written to disk. A compile server loads it when it starts and writes to it once requests pause
+after a build, and before it exits, so an idle exit loses nothing and a burst of edits writes once. A one-shot build reads
+the same store and writes it back. There is no second
 persistence path: a running server is the store already in memory.
 
 ### 2. Everything a build reuses lives in the database
@@ -607,7 +608,8 @@ through the same tables that L2 seeds.
   - `lock`;
   - `used`, for eviction.
 - **When written.**
-  - Server: after the response, as built; compaction only when no request waits; at idle exit if unsaved.
+  - Server: once no request has followed a build for a pause (`CompilerServer.PAUSE_SECONDS`, the live history's), and
+    before it exits or its session drops its compiler; never on a build's path, and once for a burst of edits.
   - One-shot: the compiler answers first, then writes the store. The CLI stops waiting at the response, not at process
     exit, so a one-shot compiler is a server that serves one request.
   - Never written from a failed or rolled-back build.

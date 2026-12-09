@@ -96,7 +96,17 @@ class CompilerSession {
 	/** The number of the segment of `queryStore` the session loaded or last wrote (`QueryStoreFiles.save`). */
 	var queryStoreTip = 0;
 
+	/**
+	 * The last request that built and keeps a query store whose store is not written yet (`deferQueryStore`): the compile server
+	 * writes it once requests pause, and the session before its compiler goes.
+	 */
+	var unsavedStore:Null<CompilerRequest> = null;
+
 	public function reset():Void {
+		// What the compiler holds is written before it goes: the next compiler may load it.
+		var unwritten = saveDeferredQueryStore();
+		if (unwritten != null)
+			Sys.stderr().writeString("query store not written: " + unwritten + "\n");
 		compiler = null;
 		queryStore = null;
 		queryStoreTip = 0;
@@ -455,6 +465,29 @@ class CompilerSession {
 		queryStore = store;
 		queryStoreTip = tip;
 		QueryStoreFiles.evict(haxe.io.Path.directory(store), store);
+	}
+
+	/**
+	 * Notes that `request` built, so that its query store is written later, by `saveDeferredQueryStore`, rather than on the
+	 * request's path: a store holds what the session's compiler holds when it is written, the last good build's.
+	 */
+	public function deferQueryStore(request:CompilerRequest):Void
+		if (request.queryStore.match(ReadWrite(_)))
+			unsavedStore = request;
+
+	public function hasDeferredQueryStore():Bool
+		return unsavedStore != null;
+
+	/** Writes the query store `deferQueryStore` left unwritten, if any; gives why it could not be written, or null. */
+	public function saveDeferredQueryStore():Null<String> {
+		var request = unsavedStore;
+		unsavedStore = null;
+		if (request != null)
+			try
+				saveQueryStore(request)
+			catch (error:haxe.Exception)
+				return error.message;
+		return null;
 	}
 
 	/**

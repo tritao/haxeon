@@ -96,12 +96,14 @@ class CompilerServer {
 			var running = true;
 			var idleDeadline = Sys.time() + idleSeconds;
 			while (running) {
-				// A live publication's history is recorded once no request has followed it for a while, off the edit's path.
+				// A live publication's history and the query store are written once no request has followed the build for a while,
+				// off the edit's path.
 				var wait = Math.max(0, idleDeadline - Sys.time());
-				if (session.hasUnrecordedLiveState())
-					wait = Math.min(wait, LIVE_STATE_DELAY_SECONDS);
+				if (session.hasUnrecordedLiveState() || session.hasDeferredQueryStore())
+					wait = Math.min(wait, PAUSE_SECONDS);
 				if (Socket.select([listener], [], [], wait).read.length == 0) {
 					recordLiveState(session);
+					saveQueryStore(session);
 					if (Sys.time() >= idleDeadline)
 						break;
 					continue;
@@ -109,7 +111,7 @@ class CompilerServer {
 				var client = listener.accept(), answered = false, activity = false, compiled = false;
 				// The request being served, once its arguments parsed: its diagnostics are printed as it asks.
 				var request:Null<CompilerRequest> = null;
-				// A request whose compile succeeded: the session writes its query store once the requester has its answer.
+				// A request whose compile succeeded: its query store is written at the next pause (`saveQueryStore`).
 				var built:Null<CompilerRequest> = null;
 				client.setTimeout(600);
 				try {
@@ -194,10 +196,7 @@ class CompilerServer {
 					client.close();
 				}
 				if (built != null)
-					try
-						session.saveQueryStore(built)
-					catch (error:Dynamic)
-						Sys.println("query store not written: " + Std.string(error));
+					session.deferQueryStore(built);
 				// Only after a compile: a collection after pings would land on the next edit's path.
 				if (compiled) {
 					// What the session keeps from one edit to the next: the build's result and its response are gone.
@@ -215,7 +214,8 @@ class CompilerServer {
 			Sys.stderr().writeString("Compiler server stopped: " + Std.string(error) + "\n");
 		}
 		recordLiveState(session);
-		// Keep accepting connections in the kernel until the history is ready for a replacement.
+		saveQueryStore(session);
+		// Keep accepting connections in the kernel until the history and the store are ready for a replacement.
 		// Remove the rendezvous before closing, so a new worker can only publish after this deletion.
 		try {
 			if (File.getContent(statePath) == descriptor)
@@ -378,11 +378,22 @@ class CompilerServer {
 	static inline final STARTUP_GRACE_SECONDS = 0.75;
 
 	/**
-		How long a live publication waits for a following request before its history is recorded. Encoding an app's history takes
-		seconds and holds the server, so it waits out a pause in editing, not the gap between two saves; a server that exits
-		(idle, shut down) records it first, so only a crash loses what has not been recorded, and the next session reloads.
+		How long the server waits for a following request before it writes what a build left to write: a live publication's
+		history and the query store. Encoding them takes up to seconds and holds the server, so it waits out a pause in editing,
+		not the gap between two saves; a server that exits (idle, shut down) writes them first, so only a crash loses what was
+		not written, and the next session starts from what was.
 	**/
-	static inline final LIVE_STATE_DELAY_SECONDS = 10.0;
+	static inline final PAUSE_SECONDS = 10.0;
+
+	/** Writes the query store the last build left to write (`CompilerSession.deferQueryStore`). */
+	static function saveQueryStore(session:CompilerSession):Void {
+		if (!session.hasDeferredQueryStore())
+			return;
+		var started = Sys.time(), unwritten = session.saveDeferredQueryStore();
+		Sys.println(unwritten == null
+			? 'wrote the query store: ${Math.round((Sys.time() - started) * 1000)} ms' : "query store not written: "
+			+ unwritten);
+	}
 
 	static function recordLiveState(session:CompilerSession):Void {
 		if (!session.hasUnrecordedLiveState())

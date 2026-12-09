@@ -7,7 +7,8 @@ import sys.FileSystem;
 import sys.io.File;
 
 /**
- * A compile session's query store on disk (`--query-store`, ADR 0025): a session writes it after each build it answered, a segment of what
+ * A compile session's query store on disk (`--query-store`, ADR 0025): a session writes it after a build it answered (the compile
+ * server once requests pause, `deferQueryStore`), a segment of what
  * changed while it is in step with the store; a session that starts again loads it and goes on adding segments; a session of
  * another configuration keeps a store of its own beside it. A store read only (`--query-store-read`) is loaded, never written.
  */
@@ -18,7 +19,7 @@ class QueryStoreSessionMain {
 		var main = root + "/Main.hx", stores = root + "/stores";
 		// A build of `value`, which writes the store unless `stored` is false, or only reads it when `readOnly`.
 		function build(session:CompilerSession, value:Int, ?define:String,
-				?stored:Bool, readOnly:Bool = false):compiler.Compiler.CompileResult {
+				?stored:Bool, readOnly:Bool = false, deferred:Bool = false):compiler.Compiler.CompileResult {
 			File.saveContent(main, "class Main {\n"
 				+ "  static function scale(by:Int):Int return by * " + value + ";\n"
 				+ "  public static function main():Void Sys.println(scale(2));\n"
@@ -30,8 +31,10 @@ class QueryStoreSessionMain {
 				arguments.push("--define=" + define);
 			var request = CompilerArguments.parse(arguments.concat([main]));
 			var result = CompilerDriver.compile(request, _ -> {}, session);
-			// What the compile server and the one-shot compiler do once a build is answered.
-			if (stored != false)
+			// What the one-shot compiler does once a build is answered; the compile server defers it to a pause.
+			if (deferred)
+				session.deferQueryStore(request);
+			else if (stored != false)
 				session.saveQueryStore(request);
 			return result;
 		}
@@ -72,6 +75,24 @@ class QueryStoreSessionMain {
 		build(new CompilerSession(), 3, "other");
 		expect(QueryStoreFiles.stores(stores).length == 2 && QueryStoreFiles.count(store) == count,
 			"a session of another configuration writes a store of its own and leaves this one");
+
+		// The compile server leaves the write to a pause: a deferred store is written when the session is asked to, once for the
+		// builds before, and before the session drops its compiler.
+		var before = QueryStoreFiles.stores(stores), deferring = new CompilerSession();
+		build(deferring, 5, "deferred", true, false, true);
+		build(deferring, 6, "deferred", true, false, true);
+		expect(QueryStoreFiles.stores(stores).length == before.length && deferring.hasDeferredQueryStore(),
+			"a deferred store is not written by the build");
+		expect(deferring.saveDeferredQueryStore() == null && !deferring.hasDeferredQueryStore(),
+			"a deferred store writes");
+		var deferredStore =
+			[for (directory in QueryStoreFiles.stores(stores)) if (before.indexOf(directory) < 0) directory];
+		expect(deferredStore.length == 1 && QueryStoreFiles.count(deferredStore[0]) == 1,
+			"the deferred builds write one store, with one segment");
+		build(deferring, 7, "deferred", true, false, true);
+		deferring.reset();
+		expect(QueryStoreFiles.count(deferredStore[0]) == 2,
+			"a session writes a deferred store before it drops its compiler");
 
 		// A store is the session kept on disk, so it keeps the session even where the compile would let it go.
 		expect(CompilerArguments.parse([
