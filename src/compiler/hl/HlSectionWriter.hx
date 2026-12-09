@@ -1088,12 +1088,13 @@ class HlSectionWriter {
 	}
 
 	/**
-	 * Records into `reads` everything else the encoding of the section `collect` and `settleIndices` just made tables for
-	 * reads: the section's index of everything each of its functions names, then each entry of its tables with what it is, its
-	 * key and its home where the encoding writes them, in the section's indices. None of these depends on how the dense tables
-	 * are numbered; with `readOwn`, whatever reads the same encodes the same.
+	 * Records into `reads`, or checks against them, everything else the encoding of the section `collect` and `settleIndices`
+	 * just made tables for reads: the section's index of everything each of its functions names, then each entry of its tables
+	 * with what it is, its key and its home where the encoding writes them, in the section's indices. None of these depends on
+	 * how the dense tables are numbered; with `readOwn`, whatever reads the same encodes the same. Returns whether they still
+	 * read the same (always, when recording).
 	 */
-	function readNamed(reads:HlSectionReads):Void {
+	function readNamed(reads:HlSectionReads):Bool {
 		var t = tables, types = code.types, strings = code.strings, globals = code.globals;
 		for (index in 0...t.functions.length) {
 			var uses = usesAt(t.functions[index]), start = t.useStarts[index], at = 0;
@@ -1101,41 +1102,70 @@ class HlSectionWriter {
 				reads.int(localIndex(uses[at], t.uses[start + (at >> 1)]));
 				at += 2;
 			}
+			if (!reads.same)
+				return false;
 		}
-		for (count in [
-			t.ints.length, t.floats.length, t.strings.length, t.files.length, t.types.length, t.typeImports.length,
-			t.globals.length, t.globalImports.length, t.constants.length, t.functionImports.length, t.natives.length
-		])
-			reads.int(count);
+		reads.int(t.ints.length);
+		reads.int(t.floats.length);
+		reads.int(t.strings.length);
+		reads.int(t.files.length);
+		reads.int(t.types.length);
+		reads.int(t.typeImports.length);
+		reads.int(t.globals.length);
+		reads.int(t.globalImports.length);
+		reads.int(t.constants.length);
+		reads.int(t.functionImports.length);
+		reads.int(t.natives.length);
+		if (!reads.same)
+			return false;
 		for (index in t.ints)
 			reads.int(code.ints[index]);
+		if (!reads.same)
+			return false;
 		for (index in t.floats)
 			reads.float(code.floats[index]);
+		if (!reads.same)
+			return false;
 		for (index in t.strings)
 			reads.string(strings[index]);
+		if (!reads.same)
+			return false;
 		for (file in t.files)
 			reads.string(file);
-		var defined = sectionTypes();
+		if (!reads.same)
+			return false;
+		var defined = reads.isChecking() ? null : sectionTypes();
 		for (position in 0...t.types.length) {
 			var index = t.types[position], home = typeHomes[index];
 			reads.int(home == STRUCTURAL ? ROLE_STRUCTURAL : home == SHARED_DEFINITION ? ROLE_SHARED : ROLE_OWNED);
 			if (home != STRUCTURAL)
 				reads.string(typeKey(index));
-			reads.type(defined[position]);
+			if (defined != null)
+				reads.type(defined[position]);
+			else
+				reads.localType(types[index], local);
+			if (!reads.same)
+				return false;
 		}
 		for (index in t.typeImports) {
 			reads.int(kindOf(types[index]));
 			reads.string(typeKey(index));
 			reads.string(paths[typeHomes[index]]);
+			if (!reads.same)
+				return false;
 		}
 		for (global in t.globals) {
 			reads.int(local.types[globals[global]]);
 			reads.string(globalKey(global));
+			if (!reads.same)
+				return false;
 		}
 		for (global in t.globalImports) {
 			reads.int(local.types[globals[global]]);
 			reads.string(globalKey(global));
 			reads.string(paths[globalHomes[global]]);
+			if (!reads.same)
+				return false;
 		}
 		for (constant in t.constants) {
 			var entry = code.constants[constant], fields = constantFields(globals[entry.global]);
@@ -1143,19 +1173,26 @@ class HlSectionWriter {
 			reads.int(entry.fields.length);
 			for (index in 0...entry.fields.length)
 				reads.int(localField(fieldKind(fields[index].type), entry.fields[index]));
+			if (!reads.same)
+				return false;
 		}
 		for (functionIndex in t.functionImports) {
 			var position = functionPositions[functionIndex];
 			reads.int(local.types[functionType(position)]);
 			reads.string(code.functionNames[position]);
 			reads.string(paths[functionHomes[position]]);
+			if (!reads.same)
+				return false;
 		}
 		for (position in t.natives) {
 			var native = code.natives[position];
 			reads.string(strings[native.library]);
 			reads.string(strings[native.name]);
 			reads.int(local.types[native.type]);
+			if (!reads.same)
+				return false;
 		}
+		return reads.same;
 	}
 
 	/** A constant's field value in the section's indices, by the kind of the field. */
@@ -1223,20 +1260,38 @@ class HlSectionWriter {
 			} else {
 				collect(id, owned, ownedGlobals[id], ownedTypes[id]);
 				settleIndices();
-				var own = new HlSectionReads(), named = new HlSectionReads();
-				if (memoize) {
-					readOwn(own, owned, snapshots[id]);
-					readNamed(named);
+				var own:HlSectionReads, named:HlSectionReads, bytes:Null<Bytes>;
+				var matchedKept = false;
+				if (memoize && kept != null) {
+					kept.own.check();
+					if (readOwn(kept.own, owned, snapshots[id]) && kept.own.complete()) {
+						kept.named.check();
+						if (readNamed(kept.named) && kept.named.complete())
+							matchedKept = true;
+					}
 				}
-				// What reads the same encodes the same; encoded to the same bytes, it is the section kept all the same, so
-				// whatever holds it sees no change.
-				var bytes = memoize && kept != null && own.equals(kept.own, spans)
-					&& named.equals(kept.named, spans) ? kept.bytes : null;
-				if (bytes == null) {
+				if (matchedKept) {
+					var known:HlSectionEntry = kept;
+					if (known.own.exactObjects)
+						own = known.own;
+					else {
+						own = new HlSectionReads();
+						readOwn(own, owned, snapshots[id]);
+					}
+					named = known.named;
+					bytes = known.bytes;
+					if (checkReuse && sectionBytes(snapshots[id]).compare(bytes) != 0)
+						throw new InternalError('--check-reuse: section ${paths[id]} kept from the last build differs from one encoded afresh');
+				} else {
+					own = new HlSectionReads();
+					named = new HlSectionReads();
+					if (memoize) {
+						readOwn(own, owned, snapshots[id]);
+						readNamed(named);
+					}
 					bytes = sectionBytes(snapshots[id]);
 					encoded++;
-				} else if (checkReuse && sectionBytes(snapshots[id]).compare(bytes) != 0)
-					throw new InternalError('--check-reuse: section ${paths[id]} kept from the last build differs from one encoded afresh');
+				}
 				var same = kept != null && (bytes == kept.bytes || bytes.compare(kept.bytes) == 0);
 				if (!same)
 					changed++;
@@ -2013,13 +2068,18 @@ private class HlSectionReads {
 	var objectAt = 0;
 
 	public var same(default, null) = true;
+	public var exactObjects(default, null) = true;
 
 	public function new() {}
+
+	public inline function isChecking():Bool
+		return checking;
 
 	/** Starts checking the recorded values, from the first. */
 	public function check():Void {
 		checking = true;
 		same = true;
+		exactObjects = true;
 		intAt = floatAt = stringAt = typeAt = objectAt = 0;
 	}
 
@@ -2033,22 +2093,6 @@ private class HlSectionReads {
 	public function complete():Bool
 		return same && intAt == ints.length && floatAt == floats.length && stringAt == strings.length
 			&& typeAt == types.length && objectAt == objects.length;
-
-	/** Whether `other`, recorded by a later build, read the same values; its functions compare as `object` does. */
-	public function equals(other:HlSectionReads, spans:Bool):Bool {
-		other.check();
-		for (value in ints)
-			other.int(value);
-		for (value in floats)
-			other.float(value);
-		for (value in strings)
-			other.string(value);
-		for (value in types)
-			other.type(value);
-		for (value in objects)
-			other.object(value, spans);
-		return other.complete();
-	}
 
 	public function int(value:Int):Void
 		if (!checking)
@@ -2092,6 +2136,107 @@ private class HlSectionReads {
 			typeAt++;
 		}
 
+	/** Checks dense `value`, mapped through `local`, against the next recorded section-local type without allocating. */
+	public function localType(value:HlTypeDef, local:HlSectionIndices):Void {
+		if (typeAt >= types.length || !sameLocalType(types[typeAt], value, local))
+			same = false;
+		typeAt++;
+	}
+
+	static function sameLocalType(recorded:HlTypeDef, dense:HlTypeDef, local:HlSectionIndices):Bool {
+		var localTypes = local.types,
+			localStrings = local.strings,
+			localGlobals = local.globals,
+			localFunctions = local.functions;
+		return switch [recorded, dense] {
+			case [Simple(a), Simple(b)]: a == b;
+			case [Flavored(a, aValue), Flavored(b, bValue)]: a == b && aValue == bValue;
+			case [EnumTag(a, aGlobals), EnumTag(b, bGlobals)]:
+				a == localTypes[b] && sameMappedInts(aGlobals, bGlobals, localGlobals);
+			case [Parameterized(a, aParameter), Parameterized(b, bParameter)]:
+				a == b && aParameter == localTypes[bParameter];
+			case [Abstract(a), Abstract(b)]: a == localStrings[b];
+			case [Function(aArguments, a), Function(bArguments, b)] | [Method(aArguments, a), Method(bArguments, b)]:
+				a == localTypes[b] && sameMappedInts(aArguments, bArguments, localTypes);
+			case [
+				Object(aName, aBase, aGlobal, aFields, aMethods, aBindings, aClass, aInterfaces),
+				Object(bName, bBase, bGlobal, bFields, bMethods, bBindings, bClass, bInterfaces)
+			]:
+				aName == localStrings[bName] && aBase == (bBase < 0 ? -1 : localTypes[bBase])
+					&& aGlobal == (bGlobal > 0 ? localGlobals[bGlobal - 1] + 1 : 0) && aClass == bClass
+					&& sameMappedFields(aFields, bFields, localStrings, localTypes)
+					&& sameMappedMethods(aMethods, bMethods, localStrings, localFunctions)
+					&& sameMappedBindings(aBindings, bBindings, localFunctions)
+					&& sameMappedInts(aInterfaces, bInterfaces, localTypes);
+			case [
+				Structure(aName, aGlobal, aFields, aMethods, aBindings),
+				Structure(bName, bGlobal, bFields, bMethods, bBindings)
+			]:
+				aName == localStrings[bName] && aGlobal == (bGlobal > 0 ? localGlobals[bGlobal - 1] + 1 : 0)
+					&& sameMappedFields(aFields, bFields, localStrings, localTypes)
+					&& sameMappedMethods(aMethods, bMethods, localStrings, localFunctions)
+					&& sameMappedBindings(aBindings, bBindings, localFunctions);
+			case [Virtual(aName, aFields), Virtual(bName, bFields)]:
+				aName == localStrings[bName] && sameMappedFields(aFields, bFields, localStrings, localTypes);
+			case [Enum(aName, aGlobal, aConstructors), Enum(bName, bGlobal, bConstructors)]:
+				if (aName != localStrings[bName] || aGlobal != (bGlobal > 0 ? localGlobals[bGlobal - 1] + 1 : 0)
+					|| aConstructors.length != bConstructors.length)
+					false;
+				else {
+					var ok = true;
+					for (index in 0...aConstructors.length)
+						if (aConstructors[index].name != localStrings[bConstructors[index].name]
+							|| !sameMappedInts(aConstructors[index].params, bConstructors[index].params, localTypes)) {
+							ok = false;
+							break;
+						}
+					ok;
+				}
+			default: false;
+		};
+	}
+
+	static function sameMappedInts(recorded:Array<Int>, dense:Array<Int>, map:Array<Int>):Bool {
+		if (recorded.length != dense.length)
+			return false;
+		for (index in 0...recorded.length)
+			if (recorded[index] != map[dense[index]])
+				return false;
+		return true;
+	}
+
+	static function sameMappedFields(recorded:Array<compiler.hl.HlCode.HlObjectField>,
+			dense:Array<compiler.hl.HlCode.HlObjectField>, strings:Array<Int>, types:Array<Int>):Bool {
+		if (recorded.length != dense.length)
+			return false;
+		for (index in 0...recorded.length)
+			if (recorded[index].name != strings[dense[index].name]
+				|| recorded[index].type != types[dense[index].type])
+				return false;
+		return true;
+	}
+
+	static function sameMappedMethods(recorded:Array<compiler.hl.HlCode.HlObjectMethod>,
+			dense:Array<compiler.hl.HlCode.HlObjectMethod>, strings:Array<Int>, functions:Array<Int>):Bool {
+		if (recorded.length != dense.length)
+			return false;
+		for (index in 0...recorded.length)
+			if (recorded[index].name != strings[dense[index].name]
+				|| recorded[index].functionIndex != functions[dense[index].functionIndex]
+				|| recorded[index].prototype != dense[index].prototype)
+				return false;
+		return true;
+	}
+
+	static function sameMappedBindings(recorded:Array<Int>, dense:Array<Int>, functions:Array<Int>):Bool {
+		if (recorded.length != dense.length)
+			return false;
+		for (index in 0...recorded.length)
+			if (recorded[index] != (index % 2 == 1 ? functions[dense[index]] : dense[index]))
+				return false;
+		return true;
+	}
+
 	/**
 	 * A function: the same object is the same code, and so is one lowered again to the same code up to the indices of what it
 	 * names and the anchors its locations count from, which the reads after it compare (`HlSectionWriter.readNamed`). With
@@ -2101,8 +2246,13 @@ private class HlSectionReads {
 		if (!checking)
 			objects.push(value);
 		else {
-			if (objectAt >= objects.length || objects[objectAt] != value && !sameCode(objects[objectAt], value, spans))
+			if (objectAt >= objects.length)
 				same = false;
+			else if (objects[objectAt] != value) {
+				exactObjects = false;
+				if (!sameCode(objects[objectAt], value, spans))
+					same = false;
+			}
 			objectAt++;
 		}
 

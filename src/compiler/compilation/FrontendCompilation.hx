@@ -2138,21 +2138,22 @@ class FrontendCompilation {
 	/** The library bodies `whole` (what the walk reaches) and typed code no longer reach, and the functions made for them, by module. */
 	static function unreachedBodies(build:FrontendBuild, whole:Map<String, Bool>):Map<String, Array<String>> {
 		var context = build.context, modules = context.state.modules, owners = build.semanticAssembly.owners;
-		var typed:Map<String, compiler.types.TypedAst.TypedFunction> = [],
-			holders:Map<String, String> = [],
-			madeFor:Map<String, Array<String>> = [],
-			reaches:Map<String, compiler.types.typing.ProgramTyper.TypedReaches> = [];
-		var library:Map<String, Bool> = [];
+		var hasLibraryBodies = false;
+		for (module in build.names) {
+			var state = modules.get(module);
+			if (state != null && state.packageCode && !Maps.isEmpty(state.typedFunctions)) {
+				hasLibraryBodies = true;
+				break;
+			}
+		}
+		if (!hasLibraryBodies)
+			return [];
+		var holders:Map<String, ModuleState> = [], madeFor:Map<String, Array<String>> = [];
 		for (module in build.names) {
 			var state = modules.get(module);
 			if (state != null) {
-				if (state.packageCode)
-					library.set(module, true);
-				for (name => released in state.typedReaches)
-					reaches.set(name, released);
 				for (name => fn in state.typedFunctions) {
-					typed.set(name, fn);
-					holders.set(name, module);
+					holders.set(name, state);
 					var origin = fn.origin;
 					// What was made for a function lives with it, as the prune keeps it: its parts (lambdas, its dispatch entry)
 					// and the helpers it first asked for. A specialization lives only while something asks for it.
@@ -2216,9 +2217,12 @@ class FrontendCompilation {
 		}
 		// A member of a specialized owner the program has is kept with it, as the prune keeps it (`keepsPrune`).
 		var currentSpecializedOwners = build.currentSpecializedOwners;
-		for (name => fn in typed) {
+		for (name => holder in holders) {
+			var fn = holder.typedFunctions.get(name);
+			if (fn == null)
+				continue;
 			var physicalOwner = fn.physicalOwner;
-			if (whole.exists(name) || !library.exists(holders.get(name) ?? "") && fn.origin == null
+			if (whole.exists(name) || !holder.packageCode && fn.origin == null
 				|| physicalOwner != null && currentSpecializedOwners.exists(physicalOwner))
 				live(name);
 		}
@@ -2245,11 +2249,13 @@ class FrontendCompilation {
 			if (made != null)
 				for (child in made)
 					live(child);
-			var fn = typed.get(name);
+			var holder = holders.get(name);
+			if (holder == null)
+				continue;
+			var fn = holder.typedFunctions.get(name);
 			if (fn == null)
 				continue;
-			var holder = modules.get(holders.get(name) ?? ""),
-				edge = holder == null ? null : ModuleFunctionEdges.helperEdges(holder, facts).get(name),
+			var edge = ModuleFunctionEdges.helperEdges(holder, facts).get(name),
 				helpers = edge == null ? null : edge.uses;
 			if (helpers != null)
 				for (helper in helpers)
@@ -2257,7 +2263,7 @@ class FrontendCompilation {
 			var physicalOwner = fn.physicalOwner;
 			if (physicalOwner != null)
 				live(physicalOwner);
-			var released = reaches.get(name);
+			var released = holder.typedReaches.get(name);
 			if (released != null && released.of == fn)
 				released.follow(live, create);
 			else
@@ -2265,29 +2271,34 @@ class FrontendCompilation {
 		}
 		// What the sweep can drop: a library body nothing reaches, and a function made for one that nothing live asks for. A body the program no longer declares is not one: the prune drops it as it is no
 		// module's.
-		var declared:Map<String, Bool> = [for (fn in build.semanticAssembly.functions) fn.name => true];
+		var declared:Null<Map<String, Bool>> = null;
 		function dropped(name:String):Bool {
 			if (marked.exists(name))
 				return false;
 			var current:Null<String> = name, seen = 0;
 			while (current != null && seen++ < 64) {
-				var fn = typed.get(current);
+				var holder = holders.get(current);
+				if (holder == null)
+					return false;
+				var fn = holder.typedFunctions.get(current);
 				if (fn == null)
 					return false;
 				var origin = fn.origin;
 				if (origin == null) {
-					var module = holders.get(current);
-					return module != null && library.exists(module) && owners.get(current) == module
-						&& declared.exists(current);
+					if (!holder.packageCode || owners.get(current) != holder.name)
+						return false;
+					if (declared == null)
+						declared = [for (decl in build.semanticAssembly.functions) decl.name => true];
+					return declared.exists(current);
 				}
 				current = origin;
 			}
 			return false;
 		}
 		var byModule:Map<String, Array<String>> = [];
-		for (name in typed.keys())
+		for (name => holder in holders)
 			if (dropped(name)) {
-				var module = holders.get(name), list = byModule.get(module);
+				var module = holder.name, list = byModule.get(module);
 				if (list == null) {
 					list = [];
 					byModule.set(module, list);
