@@ -106,7 +106,7 @@ class IrBodyCodec {
 	 */
 	public static function codeFingerprint(fn:IrFunction):String
 		return haxe.crypto.Base64
-			.encode(build.execution.ContentDigest.make(new IrBodyCodec(new IrIdentityWriter(true, false), false)
+			.encode(portable.ContentDigest.make(new IrBodyCodec(new IrIdentityWriter(true, false), false)
 			.write(fn.encodedBody())));
 
 	final fingerprint:Bool;

@@ -243,7 +243,7 @@ class ModuleState {
 	public function loadedDigest():String {
 		var known = loadedTextDigest;
 		if (known == null)
-			loadedTextDigest = known = build.execution.ContentDigest.makeHex(haxe.io.Bytes.ofString(loadedText));
+			loadedTextDigest = known = portable.ContentDigest.makeHex(haxe.io.Bytes.ofString(loadedText));
 		return known;
 	}
 

@@ -4,6 +4,7 @@ import compiler.hl.HlType.HlValueKind;
 import haxe.Exception;
 import haxe.io.Bytes;
 import haxe.io.BytesBuffer;
+import portable.Lz4;
 
 /**
  * The loader's link of an HLB 9 module of sections (`hl_code_link`, vendor/hashlink/src/link.c), done ahead of time: the HLB 11
@@ -408,7 +409,7 @@ class HlStaticLink {
 			var size = uindex(), packed = end - pos;
 			if (Std.int(size / 255) > packed)
 				malformed("invalid compressed data");
-			var decoded = try decompress(data, pos, packed,
+			var decoded = try Lz4.decompress(data, pos, packed,
 				size) catch (_:Exception) malformed("invalid compressed data");
 			parts[1] += pos - s.start;
 			s.data = decoded;
@@ -1243,48 +1244,6 @@ class HlStaticLink {
 			out.raw(section.payload, 0, section.payload.length);
 		}
 		return out.bytes();
-	}
-
-	/** The `size` bytes the LZ4 block at `bytes[position, position + length)` decodes to (`HlLz4.decompress`). */
-	static function decompress(bytes:Bytes, position:Int, length:Int, size:Int):Bytes {
-		var output = Bytes.alloc(size), at = position, last = position + length, written = 0;
-		function next():Int {
-			if (at >= last)
-				throw new Exception("Truncated LZ4 block");
-			return bytes.get(at++);
-		}
-		function extended(n:Int):Int {
-			if (n == 15) {
-				var more = 255;
-				while (more == 255) {
-					more = next();
-					n += more;
-				}
-			}
-			return n;
-		}
-		while (true) {
-			var token = next(), literals = extended(token >>> 4);
-			if (literals > last - at || literals > size - written)
-				throw new Exception("Invalid LZ4 literals");
-			output.blit(written, bytes, at, literals);
-			at += literals;
-			written += literals;
-			if (at == last)
-				break;
-			var offset = next() | (next() << 8), match = extended(token & 15) + 4;
-			if (offset == 0 || offset > written || match > size - written)
-				throw new Exception("Invalid LZ4 match");
-			if (offset >= match)
-				output.blit(written, output, written - offset, match);
-			else
-				for (k in 0...match)
-					output.set(written + k, output.get(written - offset + k));
-			written += match;
-		}
-		if (written != size)
-			throw new Exception("LZ4 block does not decode to its size");
-		return output;
 	}
 }
 

@@ -18,6 +18,7 @@ import compiler.tools.CompilerRequest.CompileSessionMode;
 import haxe.Json;
 import haxe.io.Bytes;
 import haxe.io.Path;
+import portable.FileStamp;
 import sys.FileSystem;
 import sys.io.File;
 import tools.LiveRefusal;
@@ -83,20 +84,20 @@ class CompilerSession {
 	public function recordWrittenOutput(published:String, writtenPath:String, buildId:String):Void {
 		lastWrittenOutput = published;
 		lastWrittenBuildId = buildId;
-		lastWrittenVersion = FileVersion.of(writtenPath);
+		lastWrittenVersion = FileStamp.read(writtenPath);
 	}
 
 	/** Refreshes the recorded file version after a staged output is renamed to its published path (rename updates ctime). */
 	public function confirmPublishedOutput(published:Null<String>):Void {
 		if (published != null && lastWrittenOutput == published)
-			lastWrittenVersion = FileVersion.of(published);
+			lastWrittenVersion = FileStamp.read(published);
 	}
 
 	public function hasIntactOutput(published:String, buildId:String):Bool {
 		var known = lastWrittenVersion;
 		if (known == null || lastWrittenOutput != published || lastWrittenBuildId != buildId)
 			return false;
-		var current = FileVersion.of(published);
+		var current = FileStamp.read(published);
 		if (current == null || current.compare(known) != 0)
 			return false;
 		if (!FileSystem.exists(published + ".build-id") || File.getContent(published + ".build-id") != buildId)
@@ -322,7 +323,7 @@ class CompilerSession {
 	}
 
 	static function digest(bytes:Bytes):String
-		return build.execution.ContentDigest.makeHex(bytes);
+		return portable.ContentDigest.makeHex(bytes);
 
 	/** Notes a live publication whose history `recordLiveState` writes once the session is idle. */
 	public function recordLivePublication(output:String, marker:String):Void
@@ -416,7 +417,7 @@ class CompilerSession {
 		var program = compilerBuild;
 		if (program == null)
 			program = CodeIdentityTable.compilerVersion();
-		return marker + " " + build.execution.ContentDigest.makeHex(Bytes.ofString(configuration + "\n" + program));
+		return marker + " " + portable.ContentDigest.makeHex(Bytes.ofString(configuration + "\n" + program));
 	}
 
 	function read(path:String):String {
@@ -429,7 +430,7 @@ class CompilerSession {
 		if (cached != null)
 			return cached;
 		var known = sourceReads.get(key), text:String;
-		var current = known != null && known.settled ? FileVersion.of(resolved) : null;
+		var current = known != null && known.settled ? FileStamp.read(resolved) : null;
 		if (known != null && current != null && current.compare(known.version) == 0)
 			text = known.text;
 		else {

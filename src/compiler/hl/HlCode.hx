@@ -2,6 +2,7 @@ package compiler.hl;
 
 import compiler.core.InternalError;
 import compiler.hl.HlType.HlValueKind;
+import portable.Lz4;
 
 /** In-memory representation of one complete HashLink bytecode module. */
 class HlCode {
@@ -108,7 +109,7 @@ class HlDebugSection {
 	/** The header flags, less HlWriter.COMPRESSED, which the writer sets when it compresses the payload. */
 	public final flags:Int;
 
-	/** The LZ4 level the writer compresses the payload at (HlLz4.FAST or HC's 1 to 12), or null to store it as it is. */
+	/** The LZ4 level the writer compresses the payload at (Lz4.FAST or HC's 1 to 12), or null to store it as it is. */
 	public final compression:Null<Int>;
 
 	public var payload(get, never):portable.io.SegmentedBytes;

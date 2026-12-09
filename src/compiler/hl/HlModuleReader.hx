@@ -5,6 +5,7 @@ import compiler.hl.HlCode.HlFunctionIdentity;
 import compiler.hl.HlCode.HlTypeDef;
 import haxe.io.Bytes;
 import haxe.io.BytesInput;
+import portable.Lz4;
 
 /**
  * Decodes a HashLink module (HLB), in the order and with the version rules of the VM's loader (`hl_code_read` in
@@ -180,7 +181,7 @@ class HlModuleReader {
 	/** A COMPRESSED section's payload: its decoded size, then the LZ4 block. */
 	static function decompress(payload:Bytes):Bytes {
 		var input = new BytesInput(payload), size = unsigned(input);
-		return HlLz4.decompress(payload, input.position, payload.length - input.position, size);
+		return Lz4.decompress(payload, input.position, payload.length - input.position, size);
 	}
 
 	/** The function identities of a FUNCTION_IDENTITIES section, as HlWriter.encodeFunctionIdentities writes them. */

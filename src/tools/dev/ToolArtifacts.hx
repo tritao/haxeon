@@ -2,11 +2,11 @@ package tools.dev;
 
 import build.HashLinkPath;
 import build.HaxeonSdk;
-import build.execution.ContentDigest;
 import build.execution.ProcessStatus;
 import compiler.core.InternalError;
 import haxe.io.Bytes;
 import haxe.io.Path;
+import portable.ContentDigest;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;

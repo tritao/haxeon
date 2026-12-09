@@ -1,14 +1,14 @@
-package compiler.hl;
+package portable;
 
-import compiler.core.InternalError;
+import haxe.Exception;
 import haxe.io.Bytes;
 
 /**
- * LZ4 blocks, the encoding of a compressed HLB debug section (HlWriter.COMPRESSED). Compression is HashLink's native over the LZ4
- * the VM vendors, so the compiler writes the same bytes whichever compiler built it; decompression is plain Haxe, so every reader
- * decodes, the Haxe interpreter included.
+ * LZ4 blocks: a compressed HLB debug section's encoding and the profiler's data frames. Compression is HashLink's native over
+ * the LZ4 the VM vendors, so the compiler writes the same bytes whichever compiler built it; decompression is plain Haxe, so
+ * every reader decodes, the Haxe interpreter included.
  */
-class HlLz4 {
+class Lz4 {
 	/** LZ4 HC's default level: within a percent of its best ratio, at several times the speed. */
 	public static inline final HIGH = 9;
 
@@ -17,7 +17,7 @@ class HlLz4 {
 
 	/**
 	 * The block of `bytes` at `level` (FAST, or 1 to 12 for LZ4 HC), or null without the HashLink natives (under the Haxe
-	 * interpreter, which builds the bootstrap seed): the caller then stores the payload as it is.
+	 * interpreter, which runs the bootstrap driver): the caller then stores the payload as it is.
 	 */
 	public static function compress(bytes:Bytes, level:Int):Null<Bytes> {
 		#if hl
@@ -25,21 +25,22 @@ class HlLz4 {
 			block = Bytes.alloc(capacity),
 			size = compressNative(bytes.getData(), bytes.length, block.getData(), capacity, level);
 		if (size <= 0)
-			throw new InternalError("LZ4 compression failed");
+			throw new Exception("LZ4 compression failed");
 		return block.sub(0, size);
 		#else
 		return null;
 		#end
 	}
 
-	/** The `size` bytes that the block at `bytes[position, position + length)` decodes to. */
+	/** The `size` bytes that the block at `bytes[position, position + length)` decodes to; throws on a malformed block. */
 	public static function decompress(bytes:Bytes, position:Int, length:Int, size:Int):Bytes {
-		var output = Bytes.alloc(size), at = position, end = position + length, written = 0;
-		if (position < 0 || length < 0 || end > bytes.length)
-			throw new InternalError("Invalid LZ4 block");
+		var end = position + length;
+		if (position < 0 || length < 0 || size < 0 || end > bytes.length)
+			throw new Exception("Invalid LZ4 block");
+		var output = Bytes.alloc(size), at = position, written = 0;
 		function byte():Int {
 			if (at >= end)
-				throw new InternalError("Truncated LZ4 block");
+				throw new Exception("Truncated LZ4 block");
 			return bytes.get(at++);
 		}
 		function extended(count:Int):Int {
@@ -55,7 +56,7 @@ class HlLz4 {
 		while (true) {
 			var token = byte(), literals = extended(token >>> 4);
 			if (literals > end - at || literals > size - written)
-				throw new InternalError("Invalid LZ4 literals");
+				throw new Exception("Invalid LZ4 literals");
 			output.blit(written, bytes, at, literals);
 			at += literals;
 			written += literals;
@@ -63,7 +64,7 @@ class HlLz4 {
 				break;
 			var offset = byte() | (byte() << 8), match = extended(token & 15) + 4;
 			if (offset == 0 || offset > written || match > size - written)
-				throw new InternalError("Invalid LZ4 match");
+				throw new Exception("Invalid LZ4 match");
 			if (offset >= match)
 				output.blit(written, output, written - offset, match);
 			else
@@ -72,7 +73,7 @@ class HlLz4 {
 			written += match;
 		}
 		if (written != size)
-			throw new InternalError("LZ4 block does not decode to its size");
+			throw new Exception("LZ4 block does not decode to its size");
 		return output;
 	}
 

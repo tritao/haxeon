@@ -1,5 +1,6 @@
 package compiler.hl;
 
+import portable.Lz4;
 import compiler.core.InternalError;
 import compiler.hl.HlCode.HlTypeDef;
 import compiler.hl.HlFunction.HlInstruction;
@@ -126,7 +127,7 @@ class HlSectionWriter {
 	/**
 	 * Writes `code` as HLB 9. `modules` gives the content hash of each module's file by the module's path, and `declarations`
 	 * the module that declares each type: together they decide every home. `compression` is the LZ4 level of the sections
-	 * (HlLz4), or null to store them as they are; without the HashLink natives they are stored as they are. A section of
+	 * (Lz4), or null to store them as they are; without the HashLink natives they are stored as they are. A section of
 	 * `previous` (the last build's) whose encoding would read the same is kept. `checkReuse` encodes the kept sections again to
 	 * check they are the same, and links the result as the loader does (`HlStaticLink`). Without `memoize`, for a compile no
 	 * later build follows, the sections' reads are not taken and the cache returned keeps none. `patchable`, for a module a live
@@ -1352,7 +1353,7 @@ class HlSectionWriter {
 			linked) : null;
 		return {
 			bytes: module.finish(),
-			buildId: build.execution.ContentDigest.makeHex(prefix),
+			buildId: portable.ContentDigest.makeHex(prefix),
 			linkedIndices: linked,
 			relinked: relinked,
 			cache: cache.next(entries, layout),
@@ -1563,7 +1564,7 @@ class HlSectionWriter {
 		var section = new HlWriter();
 		section.writeUnsignedIndex(SECTION_CODE);
 		section.writeUnsignedIndex(SECTION_CODE_VERSION);
-		var block = compression == null ? null : HlLz4.compress(payload, compression);
+		var block = compression == null ? null : Lz4.compress(payload, compression);
 		if (block == null) {
 			section.writeUnsignedIndex(0);
 			section.writeShared(payload);

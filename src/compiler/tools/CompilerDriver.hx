@@ -206,7 +206,7 @@ class CompilerDriver {
 				compilerSession.writeBaseline(baselineOutput);
 			if (!intactOutput)
 				File.saveContent(request.output + ".build-id", isWasm
-					? build.execution.ContentDigest.makeHex(outputBytes)
+					? portable.ContentDigest.makeHex(outputBytes)
 					: BackendArtifacts.hashLink(result.artifact).buildId);
 			if (request.irOutput != null)
 				File.saveBytes(request.irOutput, CanonicalIrCodec.encode(result.ir));

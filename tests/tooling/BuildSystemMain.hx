@@ -654,10 +654,10 @@ class BuildSystemMain {
 	#end
 
 	static function testFingerprintsAndSkipping():Void {
-		expect(build.execution.ContentDigest.makeHex(haxe.io.Bytes.ofString(""))
+		expect(portable.ContentDigest.makeHex(haxe.io.Bytes.ofString(""))
 			== "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
 			"empty content digest must retain the canonical lowercase SHA-256 identity");
-		expect(build.execution.ContentDigest.makeHex(haxe.io.Bytes.ofString("abc"))
+		expect(portable.ContentDigest.makeHex(haxe.io.Bytes.ofString("abc"))
 			== "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
 			"content digest must preserve the published SHA-256 test vector");
 		var root = temporaryDirectory("fingerprints"),
@@ -741,7 +741,7 @@ class BuildSystemMain {
 				compilerInvocations++;
 				File.saveContent(compilerOutput, File.getContent(discovered));
 				File.saveContent(report, haxe.Json.stringify([
-					["Discovered", discovered, build.execution.ContentDigest.makeHex(File.getBytes(discovered))],
+					["Discovered", discovered, portable.ContentDigest.makeHex(File.getBytes(discovered))],
 					["Generated", "ffi/Generated.hx", "generated digest"]
 				]));
 				return 0;

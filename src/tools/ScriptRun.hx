@@ -1,10 +1,10 @@
 package tools;
 
-import build.execution.ContentDigest;
 import compiler.core.InternalError;
 import compiler.modules.ModulePath;
 import haxe.io.Bytes;
 import haxe.io.Path;
+import portable.ContentDigest;
 import project.PackageManifest;
 import sys.FileSystem;
 import sys.io.File;

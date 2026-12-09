@@ -308,7 +308,7 @@ class HashLinkBackendSession implements BackendSession {
 			declarations = context.state.declarationOwners,
 			previousSections = context.livePatching ? candidateAssembler.liveSections() : queries == null
 				? null : sections,
-			written = compiler.hl.HlSectionWriter.write(assembly.module, modules, declarations, compiler.hl.HlLz4.FAST,
+			written = compiler.hl.HlSectionWriter.write(assembly.module, modules, declarations, portable.Lz4.FAST,
 				context.options.checkReuse, previousSections, context.livePatching || context.options.keepSession,
 				context.livePatching);
 		if (plainBuild && queries != null) {
@@ -319,7 +319,7 @@ class HashLinkBackendSession implements BackendSession {
 		if (context.options.checkReuse)
 			checkBuildId(written.bytes, written.buildId);
 		if (freshModule != null) {
-			var afresh = compiler.hl.HlSectionWriter.write(freshModule, modules, declarations, compiler.hl.HlLz4.FAST,
+			var afresh = compiler.hl.HlSectionWriter.write(freshModule, modules, declarations, portable.Lz4.FAST,
 				false,
 				null, false);
 			if (!afresh.bytes.equals(written.bytes))
@@ -451,7 +451,7 @@ class HashLinkBackendSession implements BackendSession {
 	 * exactly when the module's bytes do, as their SHA-256 would.
 	 */
 	function checkBuildId(bytes:portable.io.SegmentedBytes, buildId:String):Void {
-		var content = build.execution.ContentDigest.makeHex(bytes.flatten()),
+		var content = portable.ContentDigest.makeHex(bytes.flatten()),
 			knownId = buildIdsByContent.get(content),
 			knownContent = contentsByBuildId.get(buildId);
 		if ((knownId != null && knownId != buildId) || (knownContent != null && knownContent != content))
@@ -519,6 +519,6 @@ class HashLinkBackendSession implements BackendSession {
 			> right.sourceHash ? 1 : 0);
 		if (code.sourceSnapshots.length > 0)
 			code.debugSections.push(compiler.hl.HlCode.HlDebugSection.lazy(HlWriter.SOURCE_SNAPSHOTS, 1, 0,
-				() -> HlWriter.encodeSourceSnapshots(code.sourceSnapshots), compiler.hl.HlLz4.FAST));
+				() -> HlWriter.encodeSourceSnapshots(code.sourceSnapshots), portable.Lz4.FAST));
 	}
 }

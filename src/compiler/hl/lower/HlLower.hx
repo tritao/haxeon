@@ -25,7 +25,7 @@ import compiler.hl.HlOp;
 import compiler.hl.HlFunction.HlDebugLocation;
 import compiler.hl.HlCode.HlDebugSection;
 import compiler.hl.HlFunction.HlDebugAssignment;
-import compiler.hl.HlLz4;
+import portable.Lz4;
 import compiler.hl.HlType;
 import compiler.hl.HlWriter;
 import compiler.hl.incremental.HlSymbolTable;
@@ -827,7 +827,7 @@ class HlLower {
 					body: fn.body
 				}];
 				HlWriter.encodeOpcodeSourceSpanGroups(spanGroups, sources);
-			}, HlLz4.FAST));
+			}, Lz4.FAST));
 			allocationAfterSpanGroups = AllocationMeter.sample();
 		}
 		var debugDoneAt = Sys.time() * 1000.0;

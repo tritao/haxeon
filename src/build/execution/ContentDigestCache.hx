@@ -1,6 +1,7 @@
 package build.execution;
 
 import haxe.io.Path;
+import portable.ContentDigest;
 import sys.FileSystem;
 import sys.io.File;
 #if (target.threaded && !eval)

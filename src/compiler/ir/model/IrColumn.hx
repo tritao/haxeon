@@ -2,6 +2,7 @@ package compiler.ir.model;
 
 import compiler.core.InternalError;
 #if haxeon
+import portable.GcBlocks;
 import runtime.memory.RawPtr;
 import runtime.memory.Span;
 #end
@@ -244,19 +245,6 @@ class IrColumnPacker {
 	}
 }
 
-/** Memory the collector owns and frees, holding no pointers, and copies within it (HashLink's standard library). */
-@:hlNative("std")
-private class GcBlocks {
-	public static function alloc_bytes(size:Int):RawPtr<Int>
-		return cast null;
-
-	public static function bytes_blit(destination:RawPtr<Int>, destinationAt:Int, source:RawPtr<Int>, sourceAt:Int,
-			length:Int):Void {}
-
-	public static function bytes_fill(destination:RawPtr<Int>, at:Int, length:Int, value:Int):Void {}
-
-	public static function gc_free_block(block:RawPtr<Int>):Void {}
-}
 #else
 
 /** What an `IrColumn` is on stock Haxe: an array. */

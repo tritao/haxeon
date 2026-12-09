@@ -4,6 +4,7 @@ import compiler.core.InternalError;
 import haxe.Int64;
 import haxe.io.Bytes;
 import haxe.io.FPHelper;
+import portable.Lz4;
 import profiler.HldiTypes.HldiClockPair;
 import profiler.HldiTypes.HldiDataFrame;
 import profiler.HldiTypes.HldiMetadata;
@@ -277,7 +278,7 @@ class HldiFrames {
 			throw new InternalError('Invalid HLDI data frame length $rawLength');
 		var records;
 		if (flags & DATA_COMPRESSED != 0)
-			records = Lz4.decompressBlock(payload, 16, payload.length - 16, rawLength);
+			records = Lz4.decompress(payload, 16, payload.length - 16, rawLength);
 		else {
 			if (payload.length - 16 != rawLength)
 				throw new InternalError("HLDI data frame length does not match its payload");

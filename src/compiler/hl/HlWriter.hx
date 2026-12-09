@@ -8,6 +8,7 @@ import compiler.hl.HlFunction.HlDebugLocation;
 import compiler.hl.HlFunction.HlInstruction;
 import compiler.hl.HlType.HlValueKind;
 import haxe.io.Bytes as HaxeBytes;
+import portable.Lz4;
 import portable.io.ByteSink;
 import portable.io.SegmentedBytes;
 import sys.io.File;
@@ -37,7 +38,7 @@ class HlWriter {
 	/** The lifetime groups of types (docs/adr/0037): a placement hint the VM reads at load, which other readers skip. */
 	public static inline final LIFETIME_GROUPS = 4;
 
-	/** A debug section flag: the payload is its decoded size (an unsigned index) followed by one LZ4 block (HlLz4). */
+	/** A debug section flag: the payload is its decoded size (an unsigned index) followed by one LZ4 block (Lz4). */
 	public static inline final COMPRESSED = 1;
 
 	final output:ByteSink = new ByteSink();
@@ -357,7 +358,7 @@ class HlWriter {
 	function writeDebugSections(code:HlCode):Void {
 		var named = code.functionNames.length == code.functions.length && code.functions.length > 0,
 			sections = named
-				? [HlDebugSection.of(FUNCTION_IDENTITIES, 1, 0, encodeFunctionIdentities(code), HlLz4.HIGH)]
+				? [HlDebugSection.of(FUNCTION_IDENTITIES, 1, 0, encodeFunctionIdentities(code), Lz4.HIGH)]
 				.concat(code.debugSections) : code.debugSections;
 		if (code.typeLifetimes.length > 0)
 			sections = sections.concat([
@@ -382,7 +383,7 @@ class HlWriter {
 		if (level == null)
 			return {flags: section.flags, payload: payload};
 		var decoded = payload.flatten();
-		var block = HlLz4.compress(decoded, level);
+		var block = Lz4.compress(decoded, level);
 		if (block == null)
 			return {flags: section.flags, payload: payload};
 		var writer = new HlWriter();

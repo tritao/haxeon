@@ -567,7 +567,7 @@ class WatchRun {
 
 	static function digestOrNull(path:String):Null<String> {
 		try {
-			return build.execution.ContentDigest.makeHex(File.getBytes(path));
+			return portable.ContentDigest.makeHex(File.getBytes(path));
 		} catch (_:Dynamic) {
 			return null;
 		}
