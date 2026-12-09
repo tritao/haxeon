@@ -111,6 +111,16 @@ class SemanticAssembly {
 		AstFunctions.releaseBodies(result.canonicalProgram);
 	}
 
+	/**
+	 * Releases the declaration-level expressions of the declarations the assembly holds once typing ends, so they do not pin the
+	 * `syntax` lifetime group's pages through publication.
+	 */
+	public static function releaseExpressions(result:SemanticAssemblyResult):Void {
+		for (fn in result.functions)
+			AstFunctions.releaseFunctionExpressions(fn);
+		AstFunctions.releaseExpressions(result.canonicalProgram);
+	}
+
 	public static function releaseSyntax(result:SemanticAssemblyResult):Void {
 		result.functions = [];
 		result.canonicalProgram = {

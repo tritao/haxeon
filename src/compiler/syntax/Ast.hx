@@ -118,7 +118,7 @@ typedef AstArgument = {
 
 	/** Written `?x`. A default value makes the argument optional too: see `AstPredicates.isOptionalArgument`. */
 	final optional:Bool;
-	final ?defaultValue:AstExpression;
+	var ?defaultValue:AstExpression;
 
 	/** Full source range of a declaration default, including grouping parentheses. */
 	final ?defaultValueSpan:SourceSpan;
@@ -193,7 +193,7 @@ typedef AstField = {
 	 */
 	final type:Null<AstType>;
 
-	final initializer:Null<AstExpression>;
+	var initializer:Null<AstExpression>;
 	final readAccess:Null<AstFieldAccess>;
 	final writeAccess:Null<AstFieldAccess>;
 	final isStatic:Bool;
@@ -242,7 +242,7 @@ typedef AstClass = {
 /** Metadata annotation attached to a source declaration. */
 typedef AstMetadata = {
 	final name:String;
-	final arguments:Array<AstExpression>;
+	var arguments:Array<AstExpression>;
 	final span:SourceSpan;
 }
 
@@ -302,7 +302,7 @@ typedef AstEnumCase = {
 	final params:Array<AstEnumParameter>;
 
 	/** The values it gives its enum's per-case constants (`Float {componentCount: 1}`), in the order written. */
-	final ?constants:Array<AstEnumCaseConstant>;
+	var ?constants:Array<AstEnumCaseConstant>;
 
 	final span:SourceSpan;
 }
@@ -315,7 +315,7 @@ typedef AstEnumConstant = {
 	final type:AstType;
 
 	/** The value of a case that does not set it; null when every case must. */
-	final defaultValue:Null<AstExpression>;
+	var defaultValue:Null<AstExpression>;
 
 	final span:SourceSpan;
 }

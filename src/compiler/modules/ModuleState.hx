@@ -206,6 +206,15 @@ class ModuleState {
 		AstFunctions.releaseDeclared([], canonicalClasses, canonicalInterfaces, canonicalEnums, canonicalAbstracts);
 	}
 
+	/** Releases the declaration-level expressions of this module's canonical declarations once typing no longer needs them. */
+	public function releaseExpressions():Void {
+		for (functions in [canonicalFunctions, canonicalAllFunctions, canonicalProgramFunctions])
+			for (fn in functions)
+				AstFunctions.releaseFunctionExpressions(fn);
+		AstFunctions.releaseDeclaredExpressions([], canonicalClasses, canonicalInterfaces, canonicalEnums,
+			canonicalAbstracts, canonicalAliases);
+	}
+
 	public function new(name, source) {
 		this.name = name;
 		this.source = source;

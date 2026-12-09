@@ -462,6 +462,20 @@ class FrontendCompilation {
 		for (fn in build.releasedBodies)
 			fn.statements.truncate(0);
 
+	/** Releases metadata argument expressions held on typed declarations, in its own frame so `throughTables` keeps no local to `typed`. */
+	static function releaseTypedMetadata(typed:Null<TypedProgram>):Void {
+		if (typed == null)
+			return;
+		for (classDecl in typed.classes)
+			for (field in classDecl.fields)
+				compiler.syntax.AstFunctions.releaseMetadataExpressions(field.metadata);
+		for (enumDecl in typed.enums) {
+			compiler.syntax.AstFunctions.releaseMetadataExpressions(enumDecl.metadata);
+			for (c in enumDecl.cases)
+				compiler.syntax.AstFunctions.releaseMetadataExpressions(c.metadata);
+		}
+	}
+
 	/**
 	 * The frontend up to the IR tables: a result when the compile ends there, else the build to run the IR pipeline on. It runs in
 	 * a frame of its own, which is gone by the time the IR passes run: a
@@ -488,6 +502,10 @@ class FrontendCompilation {
 				+ (context.parseBytes - build.parseBytesAtStart));
 		assembleSemantics(build);
 		PeakProbe.mark("semantic-assembly-done");
+		if (lowerToIr && !context.options.keepSession && !build.indexSemantics) {
+			context.state.releaseParses();
+			context.moduleAnalyzer.releaseLookupParses();
+		}
 		typeProgram(build);
 		PeakProbe.mark("type-program-done");
 		// A compile that keeps no session lowers the typed program alone: function bodies are dead once typing ends, so their
@@ -497,6 +515,11 @@ class FrontendCompilation {
 			SemanticAssembly.releaseBodies(build.semanticAssembly);
 			context.state.releaseBodies();
 			context.moduleAnalyzer.releaseLookupParses();
+			if (!context.livePatching && !context.options.checkReuse) {
+				SemanticAssembly.releaseExpressions(build.semanticAssembly);
+				context.state.releaseExpressions();
+				releaseTypedMetadata(build.typedNew);
+			}
 		}
 		// Typing ends here: its scopes, flow facts and resolutions are dead, and publication lowers the typed program it left.
 		PhaseCollections.end("typing", context.options.phaseCollections);

@@ -289,19 +289,15 @@ class SessionState {
 	}
 
 	/**
-	 * Releases what dies when typing ends, for a compile that keeps no session (docs/adr/0038): every module's bodies, then its
-	 * tokens, parses and semantic models, and the semantic program's bodies. The declarations stay, without bodies, for
-	 * publication, pruning and live patching's parameter defaults; `releaseSyntax` lets the modules' go after. Changes the
-	 * modules in place, as `releaseRetained` does.
+	 * Releases the modules' raw tokens, parses and semantic models once semantic assembly has canonicalized them, for a compile
+	 * that keeps no session and does not index semantics: typing reads the canonical program alone, and import suggestions on an
+	 * error re-parse on demand.
 	 */
-	public function releaseBodies():Void {
+	public function releaseParses():Void {
 		moduleNames.clear();
 		programNames.clear();
-		var semantic = semanticProgram;
-		if (semantic != null)
-			AstFunctions.releaseBodies(semantic.program);
+		purity.clear();
 		for (state in modules) {
-			state.releaseBodies();
 			state.tokens = TokenTable.empty;
 			state.ast = null;
 			state.recoveredAst = null;
@@ -312,6 +308,38 @@ class SessionState {
 			state.lastGoodAst = null;
 			state.lastGoodSemanticModel = null;
 		}
+	}
+
+	/**
+	 * Releases what dies when typing ends, for a compile that keeps no session (docs/adr/0038): every module's bodies, then its
+	 * tokens, parses and semantic models, and the semantic program's bodies. The declarations stay, without bodies, for
+	 * publication, pruning and live patching's parameter defaults; `releaseSyntax` lets the modules' go after. Changes the
+	 * modules in place, as `releaseRetained` does.
+	 */
+	public function releaseBodies():Void {
+		var semantic = semanticProgram;
+		if (semantic != null)
+			AstFunctions.releaseBodies(semantic.program);
+		for (state in modules)
+			state.releaseBodies();
+		releaseParses();
+	}
+
+	/**
+	 * Releases declaration-level expressions (`defaultValue`, `initializer`, metadata arguments) once typing ends, when nothing
+	 * later reads them (plain builds without live patching or `--check-reuse`), so the `syntax` lifetime group's pages empty out
+	 * before publication.
+	 */
+	public function releaseExpressions():Void {
+		declarationKeys.clear();
+		var semantic = semanticProgram;
+		if (semantic != null) {
+			AstFunctions.releaseExpressions(semantic.program);
+			for (fn in semantic.signatures)
+				AstFunctions.releaseFunctionExpressions(fn);
+		}
+		for (state in modules)
+			state.releaseExpressions();
 	}
 
 	/**

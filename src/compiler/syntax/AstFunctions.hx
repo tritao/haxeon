@@ -6,12 +6,15 @@ import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstBody;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstEnum;
+import compiler.syntax.Ast.AstExpression;
+import compiler.syntax.Ast.AstField;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstInterface;
 import compiler.syntax.Ast.AstMetadata;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
+import compiler.syntax.Ast.AstTypeAlias;
 import compiler.syntax.Ast.AstTypeConstraint;
 
 /**
@@ -21,9 +24,90 @@ import compiler.syntax.Ast.AstTypeConstraint;
  * overrides, so a copy allocates only the new function.
  */
 class AstFunctions {
+	static final EMPTY_EXPRESSIONS:Array<AstExpression> = [];
+
 	/** Releases the bodies of every function `program` declares (docs/adr/0038), for their owner once nothing reads them. */
 	public static function releaseBodies(program:AstProgram):Void
 		releaseDeclared(program.functions, program.classes, program.interfaces, program.enums, program.abstracts);
+
+	/**
+	 * Releases the declaration-level expressions (`defaultValue`, `initializer`, metadata arguments, enum constants and abstract
+	 * values) of `program`, once typing is done and nothing reads them: otherwise they pin the `syntax` lifetime group's pages
+	 * past typing's collection even after every function body is released.
+	 */
+	public static function releaseExpressions(program:AstProgram):Void
+		releaseDeclaredExpressions(program.functions, program.classes, program.interfaces, program.enums,
+			program.abstracts, program.aliases);
+
+	/** Releases the declaration-level expressions of a single function (its metadata arguments and parameter defaults). */
+	public static function releaseFunctionExpressions(fn:AstFunction):Void {
+		releaseMetadataExpressions(fn.metadata);
+		for (argument in fn.arguments) {
+			argument.defaultValue = null;
+			releaseMetadataExpressions(argument.metadata);
+		}
+	}
+
+	public static function releaseMetadataExpressions(metadata:Null<Array<AstMetadata>>):Void {
+		if (metadata != null)
+			for (entry in metadata)
+				if (entry.arguments.length > 0)
+					entry.arguments = EMPTY_EXPRESSIONS;
+	}
+
+	static function releaseFieldExpressions(fields:Null<Array<AstField>>):Void {
+		if (fields != null)
+			for (field in fields) {
+				field.initializer = null;
+				releaseMetadataExpressions(field.metadata);
+			}
+	}
+
+	/** Releases the declaration-level expressions of the given declarations. */
+	public static function releaseDeclaredExpressions(functions:Array<AstFunction>, classes:Array<AstClass>,
+			interfaces:Array<AstInterface>, enums:Array<AstEnum>, abstracts:Array<AstAbstract>,
+			aliases:Array<AstTypeAlias>):Void {
+		for (fn in functions)
+			releaseFunctionExpressions(fn);
+		for (classDecl in classes) {
+			releaseMetadataExpressions(classDecl.metadata);
+			releaseFieldExpressions(classDecl.fields);
+			for (method in classDecl.methods)
+				releaseFunctionExpressions(method);
+		}
+		for (interfaceDecl in interfaces) {
+			releaseMetadataExpressions(interfaceDecl.documentationMetadata);
+			releaseFieldExpressions(interfaceDecl.fields);
+			for (method in interfaceDecl.methods)
+				releaseFunctionExpressions(method);
+		}
+		for (enumDecl in enums) {
+			releaseMetadataExpressions(enumDecl.metadata);
+			releaseFieldExpressions(enumDecl.fields);
+			if (enumDecl.methods != null)
+				for (method in enumDecl.methods)
+					releaseFunctionExpressions(method);
+			if (enumDecl.constants != null)
+				for (constant in enumDecl.constants) {
+					constant.defaultValue = null;
+					releaseMetadataExpressions(constant.metadata);
+				}
+			for (c in enumDecl.cases) {
+				releaseMetadataExpressions(c.metadata);
+				c.constants = null;
+			}
+		}
+		for (abstractDecl in abstracts) {
+			releaseMetadataExpressions(abstractDecl.metadata);
+			releaseFieldExpressions(abstractDecl.fields);
+			for (method in abstractDecl.methods)
+				releaseFunctionExpressions(method);
+			if (abstractDecl.values != null && abstractDecl.values.length > 0)
+				abstractDecl.values.truncate(0);
+		}
+		for (aliasDecl in aliases)
+			releaseMetadataExpressions(aliasDecl.metadata);
+	}
 
 	/** Releases the bodies of the given functions and of the given declarations' methods. */
 	public static function releaseDeclared(functions:Array<AstFunction>, classes:Array<AstClass>,
