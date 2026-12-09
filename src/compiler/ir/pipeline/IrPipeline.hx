@@ -15,6 +15,7 @@ import compiler.ir.passes.enums.IrEnumRuntimeSpecializations;
 import compiler.ir.model.IrFunction;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.enums.IrInlineEnumLowering;
+import compiler.ir.passes.enums.IrInlineEnumPayloads;
 import compiler.ir.passes.inlining.IrInliner;
 import compiler.ir.gen.IrMethodReferences;
 import compiler.ir.passes.nullability.IrNullableScalarFields;
@@ -118,6 +119,8 @@ class IrPipeline {
 		IrFunctionStages.programStage("closed-enum-tag-abi", closedEnumTagAbi,
 			closedEnumTagProgram).when(closesEnumTags),
 		new IrStage("value-array-rewrite", valueArrayRewrite),
+		IrFunctionStages.programStage("inline-enum-payloads", inlineEnumPayloads,
+			inlineEnumPayloadsProgram).when(inlinesEnumPayloads),
 		IrFunctionStages.programStage("value-constructors", valueConstructors).when(wasmValueLanes),
 		IrFunctionStages.programStage("scalar-argument-joins", valuePhiScalarizationBodies).when(wasmValueLanes),
 		IrFunctionStages.programStage("scalar-arguments", scalarArgumentsOnly).when(wasmValueLanes),
@@ -177,6 +180,9 @@ class IrPipeline {
 
 	static function closesEnumTags(program:IrProgram, context:IrPipelineContext):Bool
 		return !context.developmentMetadata && !context.livePatching;
+
+	static function inlinesEnumPayloads(program:IrProgram, context:IrPipelineContext):Bool
+		return !context.livePatching;
 
 	static function wasm(program:IrProgram, context:IrPipelineContext):Bool
 		return context.isWasm();
@@ -694,6 +700,13 @@ class IrPipeline {
 			context.passScratch, context.stageMemos);
 		return program;
 	}
+
+	static function inlineEnumPayloads(program:IrProgram, context:IrPipelineContext):IrFunctionPass
+		return new IrInlineEnumPayloads(program, context.reflectable, context.passScratch.bodyBuilder,
+			context.stageMemos);
+
+	static function inlineEnumPayloadsProgram(program:IrProgram, pass:IrFunctionPass):IrProgram
+		return cast(pass, IrInlineEnumPayloads).result();
 
 	/**
 	 * Value joins are scalarized before `scalar-arguments` (`scalar-argument-joins`), before the scalar call ABI is chosen; its call rewrite can

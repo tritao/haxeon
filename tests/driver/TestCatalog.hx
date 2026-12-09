@@ -233,6 +233,7 @@ class TestCatalog {
 		"NullStringMapMain",
 		"SemanticTypeMapMain",
 		"EnumPayloadMetadataMain",
+		"InlineEnumPayloadsMain",
 		"ModuleChangeAnalyzerMain",
 		"SemanticModelMain",
 		"DeclarationAliasCacheMain",
