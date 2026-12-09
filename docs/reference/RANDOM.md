@@ -30,3 +30,6 @@ function main():Int {
 The generator is xoshiro128** (Blackman and Vigna), with its state filled from the seed by splitmix32. It is fast and
 passes the usual statistical tests, but it is not for cryptography: a few of its values predict the rest. Haxe's
 `Std.random(limit)` stays as Haxe has it, on the runtime's own generator, seeded once per run.
+
+For keys, tokens and anything an attacker must not guess, `std.random.SecureRandom.bytes(count)` reads the operating
+system's secure source (`/dev/urandom`, `BCryptGenRandom`). Not on Wasm yet.

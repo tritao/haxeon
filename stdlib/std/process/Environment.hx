@@ -34,6 +34,12 @@ internal extern function nativeId():Int;
 @:hlNative("std", "sys_exit")
 internal extern function nativeExit(code:Int):Void;
 
+@:hlNative("haxeon_runtime", "__process_leave_session")
+internal extern function nativeLeaveSession():Void;
+
+@:hlNative("haxeon_runtime", "__process_running")
+internal extern function nativeRunning(id:Int):Bool;
+
 /**
  * This process: the arguments it was started with, its environment variables (which the children it starts inherit),
  * its executable and its id. The working directory is `std.fs.Files.workingDirectory`.
@@ -112,6 +118,21 @@ class Environment {
 	/** The process's id. */
 	public static function id():Int
 		return nativeId();
+
+	/**
+	 * Whether a process with id `id` is running: true too when one exists that this process may not look at. An id is
+	 * reused once its process ends, so this says only that some process has it.
+	 */
+	public static function isRunning(id:Int):Bool
+		return nativeRunning(id);
+
+	/**
+	 * Makes the process leave the session and process group it was started in, so that stopping the program that started
+	 * it, such as a build that stops its whole group when it ends, does not stop it too: for a process meant to outlive its
+	 * starter. Nothing on Windows, where a detached child starts in a group of its own.
+	 */
+	public static function leaveSession():Void
+		nativeLeaveSession();
 
 	/** Ends the process with exit code `code`, without returning. */
 	public static function exit(code:Int):Void

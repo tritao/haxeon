@@ -65,7 +65,9 @@ group, and reaps it, so no process outlives its owner by accident. A `detached` 
 
 `Environment` answers for the program itself: `arguments()`, `variable(name)`, `variables()`, `setVariable` and
 `removeVariable` (which the children it starts afterwards inherit), `executablePath()`, `programPath()`, `id()` and
-`exit(code)`. The working directory is `std.fs.Files.workingDirectory()`, set with `Files.setWorkingDirectory(path)`.
+`exit(code)`. `isRunning(id)` says whether a process with that id runs (an id is reused once its process ends), and
+`leaveSession()` makes a process meant to outlive its starter leave the session and process group it started in, so
+stopping that group does not stop it. The working directory is `std.fs.Files.workingDirectory()`, set with `Files.setWorkingDirectory(path)`.
 
 `operatingSystem()` is the system the program runs on, an `OperatingSystem`: `Windows`, `MacOs`, `Ios`, `Linux`,
 `Android`, `Bsd` or `Unknown`. `temporaryDirectory()` is the directory for temporary files as the system names it: on

@@ -20,8 +20,7 @@ class LspMain {
 				stdlib = argument.substr("--stdlib=".length);
 			else
 				throw new InternalError('Unexpected lsp argument "$argument"');
-		if (Sys.systemName() == "Windows")
-			binaryStdio();
+		std.io.Stdio.setBinary();
 		var protocol = new LspProtocol(new compiler.service.LanguageService(stdlib, null, true)),
 			input = Sys.stdin(),
 			output = Sys.stdout(),
@@ -75,11 +74,4 @@ class LspMain {
 		escaped.addSub(json, start);
 		return escaped.toString();
 	}
-
-	#if hl
-	@:hlNative("haxeon_runtime", "__sys_binary_stdio")
-	static function binaryStdio():Void {}
-	#else
-	static function binaryStdio():Void {}
-	#end
 }

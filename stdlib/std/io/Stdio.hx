@@ -12,6 +12,9 @@ internal extern function standardWrite(stream:Int, buffer:Bytes, offset:Int, len
 
 @:hlNative("haxeon_runtime", "__fs_standard_flush")
 internal extern function standardFlush(stream:Int):Bool;
+
+@:hlNative("haxeon_runtime", "__fs_standard_binary")
+internal extern function standardBinary():Void;
 #end
 
 /**
@@ -55,6 +58,17 @@ class Stdio {
 			errorStream = stream;
 		}
 		return stream;
+	}
+
+	/**
+	 * Makes the standard input and output carry bytes unchanged, for a protocol framed by byte counts. On Windows they
+	 * otherwise translate line ends, writing "\n" as "\r\n" and reading "\r\n" as "\n"; elsewhere they always carry bytes
+	 * unchanged, as on Wasm, where they are the host's. Call it before the first read or write.
+	 */
+	public static function setBinary():Void {
+		#if !wasm
+		standardBinary();
+		#end
 	}
 }
 

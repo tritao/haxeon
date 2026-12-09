@@ -40,6 +40,10 @@ function child(mode:String, rest:Array<String>):Int {
 			Sys.print(rest.join(" "));
 			Sys.stderr().writeString("to stderr");
 			return 0;
+		case "leave-session":
+			Environment.leaveSession();
+			Sys.print("left");
+			return 0;
 		case "exit":
 			return Std.parseInt(rest[0]) ?? 99;
 		case "echo-input":
@@ -281,12 +285,30 @@ function stopping():Int {
 	return 0;
 }
 
+/** Whether a process runs, by its id, and a child that leaves its starter's session still runs and ends normally. */
+function liveness():Int {
+	if (!Environment.isRunning(Environment.id()))
+		return 100;
+	if (Environment.isRunning(0) || Environment.isRunning(-1))
+		return 101;
+	var child = self("exit").arg("0").spawn().unwrap(), id = child.pid;
+	child.wait().unwrap();
+	child.close();
+	// Waited for, so reaped: no zombie keeps the id. The systems hand ids out in turn, so it is not reused this soon.
+	if (Environment.isRunning(id))
+		return 102;
+	var left = self("leave-session").output().unwrap();
+	if (!left.succeeded() || left.stdoutText() != "left")
+		return 103;
+	return 0;
+}
+
 function main():Int {
 	var arguments = Environment.arguments();
 	if (arguments.length > 0)
 		return child(arguments[0], arguments.slice(1));
 	var failed = 0;
-	for (step in [running, input, environment, directories, failures, stopping])
+	for (step in [running, input, environment, directories, failures, stopping, liveness])
 		if (failed == 0)
 			failed = step();
 	return failed == 0 ? 42 : failed;

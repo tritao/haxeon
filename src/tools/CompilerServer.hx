@@ -14,11 +14,12 @@ import compiler.tools.ProcessMemory;
 import compiler.tools.Verbosity;
 import compiler.tools.WholeNumber;
 import portable.Collector;
+import std.process.Environment;
+import std.random.SecureRandom;
 import sys.FileSystem;
 import sys.io.File;
 import sys.net.Host;
 import sys.net.Socket;
-import sys.thread.Lock;
 import sys.thread.Thread;
 
 /**
@@ -28,47 +29,17 @@ import sys.thread.Thread;
  * does not cost the next edit a cold compile, and a session that ends or dies stops pinging and frees the worker.
  */
 class CompilerServer {
-	/** 32 random bytes as hex; Windows has no /dev/urandom, so it uses the runtime's BCryptGenRandom. */
-	static function secureToken():String {
-		if (Sys.systemName() == "Windows")
-			return windowsSecureToken();
-		var random = File.read("/dev/urandom", true),
-			token = random.read(32).toHex();
-		random.close();
-		return token;
-	}
-
 	/** Ends this process once `owner` is gone, checked every second from a thread of its own, whatever the server does. */
 	static function exitWithOwner(owner:Int):Void {
-		#if hl
-		sys.thread.Thread.create(() -> {
-			while (processAlive(owner, null))
+		Thread.create(() -> {
+			while (Environment.isRunning(owner))
 				Sys.sleep(1);
 			Sys.exit(OWNER_GONE_EXIT);
 		});
-		#end
 	}
 
 	/** The status an owned worker exits with when its owner is gone. */
 	static inline final OWNER_GONE_EXIT = 3;
-
-	#if hl
-	@:hlNative("haxeon_runtime", "__host_detach_session")
-	static function detachSession():Void {}
-
-	@:hlNative("haxeon_runtime", "__host_process_alive")
-	static function processAlive(pid:Int, executable:Null<String>):Bool
-		return true;
-
-	@:hlNative("haxeon_runtime", "__host_secure_random_token")
-	static function windowsSecureToken():String
-		return null;
-	#else
-	static function detachSession():Void {}
-
-	static function windowsSecureToken():String
-		throw new InternalError("A secure random token requires the Haxeon runtime");
-	#end
 
 	public static function main():Void
 		run(Sys.args());
@@ -96,11 +67,11 @@ class CompilerServer {
 		// A build's worker outlives the build that started it, so whatever stops that build's process group must not stop
 		// it. An owned worker is the opposite: it must not outlive its owner, even in a compile that never ends.
 		if (owner == null)
-			detachSession();
+			Environment.leaveSession();
 		else
 			exitWithOwner(owner);
 		ProcessMemory.compileServer();
-		var token = secureToken();
+		var token = SecureRandom.bytes(32).toHex();
 		var listener = new Socket(), session = new CompilerSession();
 		listener.bind(new Host("127.0.0.1"), 0);
 		listener.listen(32);
@@ -109,7 +80,7 @@ class CompilerServer {
 		var descriptor = CompilerServerProtocol.encodeState({
 			port: listener.host().port,
 			token: token,
-			pid: processId(),
+			pid: Environment.id(),
 			idleSeconds: idleSeconds,
 			canRetire: true
 		});
@@ -332,7 +303,6 @@ class CompilerServer {
 		}
 		// Everything this thread needs while the compile runs is made before it starts: an allocation here would take heap from
 		// among the compile's, at moments the clock picks, and two builds of the same sources would lay out their heap differently.
-		#if haxeon
 		var compile:Null<std.thread.Thread<Void>> = null;
 		function finished():Bool {
 			var running = compile;
@@ -349,26 +319,6 @@ class CompilerServer {
 		var started = compile;
 		if (started != null)
 			started.join();
-		#else
-		// A Lock's wait takes the release it sees, so whether it has is kept.
-		var done = new Lock(), ended = false;
-		function finished():Bool {
-			if (!ended)
-				ended = done.wait(REQUESTER_POLL_SECONDS);
-			return ended;
-		}
-		try {
-			Thread.create(() -> {
-				portable.CurrentThread.setName("haxeon.compile");
-				portable.CurrentThread.setInteractive();
-				run();
-				done.release();
-			});
-			watchRequester(client, finished, cancellation);
-		} catch (_:Dynamic)
-			cancellation.cancel();
-		while (!finished()) {}
-		#end
 		// A compile that finished committed its state, so its artifacts are published even when its requester left: the session's
 		// next build starts from them.
 		if (failure != null) {
@@ -437,32 +387,20 @@ class CompilerServer {
 		return parsed == null || parsed < 1 ? 90 : parsed;
 	}
 
-	/** Lets clients measure and liveness-check this worker without connecting to it. */
-	#if haxeon
-	static function processId():Null<Int>
-		return Sys.getPid();
-	#elseif hl
-	@:hlNative("std", "sys_getpid") static function processId():Int
-		return 0;
-	#else
-	static function processId():Null<Int>
-		return null;
-	#end
-
 	/** How often the server looks at a compile's requester while the compile runs. */
 	static inline final REQUESTER_POLL_SECONDS = 0.05;
 
 	/**
 		Waits until `finished` (which waits up to REQUESTER_POLL_SECONDS) says the compile is done, watching `client` meanwhile:
 		a requester that closes the connection or sends anything, which the protocol never does, cancels it, and the wait goes on
-		until the compile stops. A background compile has no requester. On Haxeon it allocates nothing until then
+		until the compile stops. A background compile has no requester. It allocates nothing until then
 		(`Socket.readable`); it throws what polling the connection throws.
 	**/
 	static function watchRequester(client:Null<Socket>, finished:Void->Bool, cancellation:CancellationToken):Void {
 		var watched = client;
 		if (watched != null)
 			while (!finished())
-				if (#if haxeon watched.readable(0) #else Socket.select([watched], [], [], 0).read.length > 0 #end) {
+				if (watched.readable(0)) {
 					cancellation.cancel();
 					try
 						watched.input.readByte()

@@ -5,7 +5,10 @@
    reason back (`__fs_error`, its system code and message) on the same thread before anything else runs on it. */
 
 #include "fs_system.h"
-#ifndef _WIN32
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#else
 #include <unistd.h>
 #endif
 
@@ -431,6 +434,16 @@ HL_PRIM int HL_NAME(__fs_standard_read)( realtime_bytes *buffer, int offset, int
 	return read;
 }
 DEFINE_PRIM(_I32,__fs_standard_read,_ABSTRACT(realtime_bytes) _I32 _I32);
+
+/* Makes standard input and output carry bytes unchanged: on Windows C's runtime otherwise writes "\n" as "\r\n" and reads
+ * "\r\n" as "\n". Elsewhere they always do. */
+HL_PRIM void HL_NAME(__fs_standard_binary)( void ) {
+#ifdef HL_WIN
+	if( _setmode(_fileno(stdin),_O_BINARY) == -1 || _setmode(_fileno(stdout),_O_BINARY) == -1 )
+		hl_error("Could not switch the standard streams to binary mode");
+#endif
+}
+DEFINE_PRIM(_VOID,__fs_standard_binary,_NO_ARG);
 
 /* Writes `length` bytes of `buffer` from `offset` to standard output (`stream` 1) or error (2), or answers false. */
 HL_PRIM bool HL_NAME(__fs_standard_write)( int stream, realtime_bytes *buffer, int offset, int length ) {

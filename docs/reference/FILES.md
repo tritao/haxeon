@@ -160,6 +160,18 @@ function follow(directory:String):Result<Void, std.fs.FileError> {
 - A watcher is used from one thread at a time, but `wake`: an app with an event loop waits on a thread of its own, as
   the platform package's `FileWatch` does. Close it when no wait is in progress.
 
+## Locks and private directories
+
+For state that one process among several owns, or that other users must not read or replace:
+
+- `FileLock.tryAcquire(path)` takes the exclusive lock of a file without waiting: `Ok` with the lock, `Ok(null)` when
+  another process holds it. A missing file is created private to this user, and one another user could reach fails
+  with `PermissionDenied`. The lock belongs to the process; `release()`, the process's end or the collector gives it
+  up, and a child process does not inherit it. Not on Wasm.
+- `Files.createPrivateDirectory(path)` makes sure the directory exists and only this user can reach it, making an
+  existing one of this user's so again (as `chmod 700`; on Windows, the user alone in its access list). Its parent must
+  exist; `PermissionDenied` when what is there belongs to another user, is a link, or cannot be made private.
+
 ## The working directory
 
 `Files.workingDirectory()` is the directory relative paths resolve against, and where a child process starts unless its

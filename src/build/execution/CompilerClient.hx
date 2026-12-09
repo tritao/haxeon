@@ -322,19 +322,6 @@ class CompilerClient {
 		}
 	}
 
-	#if hl
-	@:hlNative("haxeon_runtime", "__host_file_lock_acquire")
-	static function acquireSessionLock(path:String):Null<hl.Abstract<"realtime_file_lock">>
-		return null;
-
-	@:hlNative("haxeon_runtime", "__host_file_lock_release")
-	static function releaseSessionLock(lock:hl.Abstract<"realtime_file_lock">):Void {}
-
-	@:hlNative("haxeon_runtime", "__host_prepare_private_directory")
-	static function preparePrivateDirectory(path:String):Bool
-		return false;
-	#end
-
 	static function hexDigit(code:Int):Int
 		return code >= "0".code && code <= "9".code ? code - "0".code : code - "a".code + 10;
 
@@ -367,31 +354,16 @@ class CompilerClient {
 
 	/** Acquires an OS file lock at `directory`/`fileName`. Keep lock files so callers always lock the same inode. */
 	static function lockFile(directory:String, fileName:String, waitSeconds:Float = 120):Void->Void {
-		#if hl
-		var path = Path.join([directory, fileName]),
-			deadline = Sys.time() + waitSeconds,
-			failingSince = -1.0;
+		#if haxeon
+		var path = std.fs.Path.of(Path.join([directory, fileName])), deadline = Sys.time() + waitSeconds;
 		while (true) {
-			var lock = try {
-				var opened = acquireSessionLock(path);
-				failingSince = -1.0;
-				opened;
-			} catch (error:Dynamic) {
-				// Only retry transient Windows sharing conflicts (e.g. antivirus briefly holding the file), never past
-				// `deadline`; security, permission, and POSIX errors fail immediately.
-				var now = Sys.time(),
-					transientWindowsShare = Sys.systemName() == "Windows"
-						&& Std.string(error).indexOf("Could not open file lock: 32") >= 0;
-				if (!transientWindowsShare)
-					throw error;
-				if (failingSince < 0)
-					failingSince = now;
-				if (now >= deadline || now - failingSince >= 1.0)
-					throw error;
-				null;
-			};
-			if (lock != null)
-				return () -> releaseSessionLock(lock);
+			switch std.fs.FileLock.tryAcquire(path) {
+				case Ok(null):
+				case Ok(lock):
+					return () -> lock.release();
+				case Err(error):
+					throw new InternalError('Could not lock ${path.toString()}: ${error.describe()}');
+			}
 			if (Sys.time() >= deadline)
 				throw new InternalError("Timed out waiting for compiler session startup or cleanup");
 			Sys.sleep(0.05);
@@ -665,9 +637,8 @@ class CompilerClient {
 		var shell = ProcessRunner.environmentValue("ComSpec");
 		if (shell == null || shell.length == 0)
 			shell = "cmd.exe";
-		#if hl
+		#if haxeon
 		try {
-			#if haxeon
 			var command = new std.process.Command(shell).args(["/d", "/c", script]).directory(home)
 				.stdin(Discard).stdout(Discard).stderr(Discard).detached();
 			for (index in 0...keys.length)
@@ -682,12 +653,6 @@ class CompilerClient {
 				case Signaled(signal): 128 + signal;
 			},
 				close = () -> starter.close();
-			#else
-			var starter = spawnStarter(shell, nativeStrings(["/d", "/c", script]), home, nativeStrings(keys),
-				nativeStrings(values), 0x2A, 1),
-				poll = () -> pollStarter(starter),
-				close = () -> closeStarter(starter);
-			#end
 			// `start /b` returns as soon as the worker exists.
 			var deadline = Sys.time() + 30, status = poll();
 			while (status == -1 && Sys.time() < deadline) {
@@ -703,57 +668,11 @@ class CompilerClient {
 		}
 		#else
 		removeTree(script);
-		// Interpreted (`eval`), `run` compiles one-shot on Windows, so nothing starts a worker here.
+		// In stock Haxe's interpreter, which runs the bootstrap driver, `run` compiles one-shot, so nothing starts a worker here.
 		throw new InternalError("Only a HashLink build of the CLI starts a compiler worker on Windows");
 		#end
 	}
 
-	#if (hl && !haxeon)
-	// `std.process` is haxeon's standard library: a CLI built with stock Haxe (HAXEON_BOOTSTRAP_HAXE) declares the natives
-	// it calls here (std.process.ChildNatives). Stock Haxe passes a native array (`varray`) where haxeon passes an `Array`.
-	// The streams are all `Discard` (0x2A) and the flags `Detached` (1).
-	@:hlNative("haxeon_runtime", "__child_spawn")
-	static function spawnStarter(command:String, arguments:hl.NativeArray<String>, cwd:String,
-			environmentKeys:hl.NativeArray<String>, environmentValues:hl.NativeArray<String>, stdio:Int,
-			flags:Int):hl.Abstract<"realtime_child_process">
-		return null;
-
-	// The runtime's buffers are `realtime_bytes`, not HashLink's raw bytes: the status is written into one it allocates.
-	@:hlNative("haxeon_runtime", "__child_exit_status")
-	static function starterExitStatus(child:hl.Abstract<"realtime_child_process">,
-			out:hl.Abstract<"realtime_bytes">):Bool
-		return false;
-
-	@:hlNative("haxeon_runtime", "__bytes_alloc")
-	static function allocateStatus(length:Int):hl.Abstract<"realtime_bytes">
-		return null;
-
-	@:hlNative("haxeon_runtime", "__bytes_get_i32")
-	static function statusWord(bytes:hl.Abstract<"realtime_bytes">, position:Int):Int
-		return 0;
-
-	@:hlNative("haxeon_runtime", "__child_close")
-	static function closeStarter(child:hl.Abstract<"realtime_child_process">):Void {}
-
-	/** The starter's exit code, or -1 while it runs. */
-	static function pollStarter(child:hl.Abstract<"realtime_child_process">):Int {
-		if (child == null)
-			throw new InternalError("Could not start the compiler worker");
-		var out = allocateStatus(8);
-		if (!starterExitStatus(child, out))
-			return -1;
-		return statusWord(out, 0) == 1 ? 128 + statusWord(out, 4) : statusWord(out, 4);
-	}
-
-	static function nativeStrings(values:Array<String>):hl.NativeArray<String> {
-		var result = new hl.NativeArray<String>(values.length);
-		for (index in 0...values.length)
-			result[index] = values[index];
-		return result;
-	}
-	#end
-
-	/** The session directory, created private to this user. */
 	/**
 	 * The session directory, which only this user can reach: the lock and worker metadata in it are checked to be, so a
 	 * directory inheriting other entries (%LOCALAPPDATA%'s SYSTEM and Administrators on Windows) is made private as
@@ -762,9 +681,12 @@ class CompilerClient {
 	static function preparedSessionDirectory():String {
 		var directory = sessionDirectory();
 		Directories.ensure(Path.directory(directory));
-		#if hl
-		if (!preparePrivateDirectory(directory))
-			throw new InternalError('Could not make the compiler session directory $directory private');
+		#if haxeon
+		switch std.fs.Files.createPrivateDirectory(std.fs.Path.of(directory)) {
+			case Ok(_):
+			case Err(error):
+				throw new InternalError('Could not make the compiler session directory $directory private: ${error.describe()}');
+		}
 		#else
 		Directories.ensure(directory);
 		#end

@@ -68,6 +68,9 @@ function canonical(path:Path):Result<Path, FileError> {
 // Bound here rather than in FileNatives, which every program reading files through sys.FileSystem loads.
 @:hlNative("haxeon_runtime", "__fs_canonical")
 internal extern function nativeCanonical(path:String):Null<String>;
+
+@:hlNative("haxeon_runtime", "__fs_create_private_directory")
+internal extern function nativeCreatePrivateDirectory(path:String):Bool;
 #end
 
 /** The working directory: what a relative path is resolved against, and where a child process starts by default. */
@@ -105,6 +108,20 @@ function list(path:Path):Result<Array<Entry>, FileError>
  */
 function createDirectory(path:Path):Result<Void, FileError>
 	return Operations.createDirectory(null, path);
+
+/**
+ * Makes sure the directory `path` exists and only this user can reach it: creates it so, or makes an existing one of this
+ * user's so (as `chmod 700` does; on Windows, the user alone in its access list). For state other users must not read or
+ * replace. Its parent must exist. `PermissionDenied` when what is at `path` belongs to another user, is a link, or cannot
+ * be made private. On Wasm, whose filesystem is the session's own, `createDirectory`.
+ */
+function createPrivateDirectory(path:Path):Result<Void, FileError> {
+	#if wasm
+	return Operations.createDirectory(null, path);
+	#else
+	return nativeCreatePrivateDirectory(path.toString()) ? Ok() : Err(FileNatives.lastError());
+	#end
+}
 
 /**
  * Makes sure nothing is at `path`: deletes a file, a symbolic link (not what it points to) or an empty directory, and

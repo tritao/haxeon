@@ -109,6 +109,8 @@ function main() {
   The output holds bytes back until `flush`, a newline on a terminal, or the program's end; the error holds nothing
   back.
 - On Windows the C runtime writes the output and error in text mode, which writes `"\n"` as `"\r\n"`.
+  `Stdio.setBinary()`, called before the first read or write, makes the input and output carry bytes unchanged, for a
+  protocol framed by byte counts.
 - On Wasm the output and error go to the host, which hands them on a line at a time (`flush` hands on the rest), and a
   read of the input answers `Unsupported`.
 

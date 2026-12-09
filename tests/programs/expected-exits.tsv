@@ -749,8 +749,10 @@ std-fs-root	42
 typedef-class-constructor	42
 is-of-type-unnamed-interface	42
 std-fs-watch	42
+std-file-lock	42
 std-input-files	42
 std-process	42
+std-secure-random	42
 std-thread	42
 std-thread-stack-overflow	42
 std-io	42
