@@ -196,7 +196,14 @@ class SemanticAssembly {
 				}
 				for (value in state.canonicalClasses) {
 					classes.push(value);
-					owners.set(value.name + ".new", name);
+					var hasNew = false;
+					for (method in value.methods)
+						if (method.name == "new") {
+							hasNew = true;
+							break;
+						}
+					if (!hasNew)
+						owners.set(value.name + ".new", name);
 				}
 				for (fn in state.canonicalAllFunctions) {
 					functions.push(fn);
@@ -670,19 +677,20 @@ class SemanticAssembly {
 		// retaining the generated constructor body. Treat that missing body as
 		// invalidated so normal typing and publication rebuild it.
 		for (classDecl in classes) {
+			var declaredConstructor = false;
+			for (method in classDecl.methods)
+				if (method.name == "new") {
+					declaredConstructor = true;
+					break;
+				}
+			if (declaredConstructor || !ImplicitConstructors.hasInstanceInitializers(classDecl))
+				continue;
 			var constructorName = classDecl.name + ".new";
 			var owner = owners.get(constructorName);
 			var state = owner == null ? null : modules.get(owner);
 			if (state == null || state.irFunctions.exists(constructorName))
 				continue;
-			var declaredConstructor = false;
-			for (method in classDecl.methods)
-				if (method.name == "new")
-					declaredConstructor = true;
-			if (declaredConstructor)
-				continue;
-			if (ImplicitConstructors.hasInstanceInitializers(classDecl))
-				invalidate(invalid, invalidationReasons, constructorName, SourceRevision, owner);
+			invalidate(invalid, invalidationReasons, constructorName, SourceRevision, owner);
 		}
 		// A call may resolve to a static extension without its body naming it (`text.trim()` after `using StringTools`). When the
 		// extensions a module's code sees change, every body of the module is typed again.
