@@ -3082,7 +3082,7 @@ class BodyTyper implements BodyTyping {
 
 	function scopedSource(value:TypedExpression):Null<String> {
 		return switch value.expression {
-			// Only a local: a scoped local read through a lambda's capture is not tracked.
+			// Only a local: a scoped local is never captured (`ScopedEscapeChecker` rejects that before typing).
 			case TLocal(local): this.context.scopedBindings.get(local);
 			case TCopy(inner, _), TNullableWrap(inner), TCast(inner), TAbiCast(inner),
 				TParameterConversion(inner, _): scopedSource(inner);
