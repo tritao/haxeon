@@ -790,13 +790,24 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	var helperSpans:Map<String, SourceSpan> = [];
 	final builtinHelperSpan:SourceSpan = SourceSpan.generated("value-equality");
 
-	/** A shared generated implementation belongs to the type, independently of which caller requested it. */
+	/**
+	 * A shared generated implementation belongs to the type, independently of which caller requested it. A helper placed at a
+	 * declaration holds positions in that declaration's file, as a copied default argument does: the unit being typed reads the
+	 * file's text (`FactAspect.Snapshot`), so a helper kept from the last build is made again once that text moves it.
+	 */
 	public function helperSpan(type:CompilerType, fallback:SourceSpan):SourceSpan {
 		return switch type {
 			case TNullable(element): helperSpan(element, fallback);
 			case TInstance(_, name, _), TAbstract(name, _, _):
 				var span = helperSpans.get(name.name);
-				span == null ? builtinHelperSpan : span;
+				if (span == null)
+					builtinHelperSpan;
+				else {
+					var recorder = reads();
+					if (recorder != null && span.generatedReason == null)
+						recorder.read(FactAspect.Snapshot, span.file.path);
+					span;
+				}
 			// A structural type (an array, a map, an anonymous structure, a function) belongs to no declaration: its helper carries the
 			// generated span, never the span of whichever caller asked first.
 			case _: builtinHelperSpan;
@@ -1274,9 +1285,9 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	/**
 	 * Helper `helper` as the last build made it, for a request from `origin` placed at `span` (`helperSpan`), or null when it is
 	 * made again. A helper is a unit: the last build's is kept while nothing it read changed (`RetainedFromPrevious.helpers`), it
-	 * is asked for from the same code, its declaration is where it was in the same parse of its file (its place is no fact a
-	 * unit reads), and typing it made nothing but the function and the helpers it asked for (`UnitReads.standalone`), which the
-	 * prune keeps with it (`ProgramUnits`).
+	 * is asked for from the same code, its declaration is where it was in the same parse of its file (`helperSpan`), and typing it
+	 * made nothing but the function and the helpers it asked for (`UnitReads.standalone`), which the prune keeps with it
+	 * (`ProgramUnits`).
 	 */
 	public function keptHelper(helper:String, origin:String,
 			span:SourceSpan):Null<compiler.types.TypedAst.TypedFunction> {

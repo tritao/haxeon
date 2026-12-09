@@ -6,8 +6,8 @@ import compiler.Compiler;
 /**
  * An enum's text helper asks for the helpers of the enums it holds while it is made (`EnumTextGenerator`), not from the code
  * that prints. A warm build that keeps the outer helper keeps the inner one with it: after the printing module is edited,
- * after nothing prints the inner enum directly any more, and after either enum changes, the warm module is the fresh one's and
- * prints the same text, in a build as it is and in one checking its reuse.
+ * after nothing prints the inner enum directly any more, after either enum changes, and after an edit moves an enum's declaration
+ * in its file, the warm module is the fresh one's and prints the same text, in a build as it is and in one checking its reuse.
  */
 class EnumTextWarmEditMain {
 	static function main():Void {
@@ -30,8 +30,7 @@ class EnumTextWarmEditMain {
 				=> expect("Show.shape(Nested(Named('x', Red))) == 'Nested(Named(x,Red))' && Show.color(Green) == 'Green'")
 		];
 		var compiler = newCompiler(files, check, inlining);
-		var steps:Array<{label:String, changes:Map<String, String>}> = [
-			{label: "cold", changes: []},
+		var steps:Array<{label:String, changes:Map<String, String>}> = [{label: "cold", changes: []},
 			{
 				label: "printing module edited",
 				changes: [
@@ -62,8 +61,11 @@ class EnumTextWarmEditMain {
 					"Color.hx" => "enum Color { Red; Green; Blue(level:Int); }",
 					"Main.hx" => expect("Show.shape(Pair(Blue(3), Green)) == '[Pair(Blue(3),Green)]'")
 				]
-			}
-		];
+			},
+			{
+		// Neither the enum nor any printer changes, but the helper sits at the enum's declaration, which moved.
+		label: "inner enum's file edited before it",
+			changes: ["Color.hx" => "typedef Level = Int; enum Color { Red; Green; Blue(level:Int); }"]}];
 		for (step in steps) {
 			for (file => text in step.changes) {
 				files.set(file, text);
