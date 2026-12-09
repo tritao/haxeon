@@ -345,23 +345,30 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		};
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
+		var result = functions, builder = scratch.bodyBuilder;
+		if (orderedCandidates.length > 0) {
+			var flow = analysis();
+			result = functions.copy();
+			for (fn in orderedCandidates) {
+				var inputVersion = inputs.get(fn.name) ?? 0;
+				result.push(IrFunctionStages.derived(STAGE,
+					specializationOf(fn.name, shapes.get(fn.name) ?? 0), this, inputVersion, stageMemos,
+					builder, reader -> {
+						flow.reader = reader;
+						var made = rewritten(flow, fn, builder, true);
+						flow.reader = null;
+						made;
+					}));
+			}
+		}
+		// Listed only now: a specialization above requests the require and equality helpers its body calls. A split field's
+		// make and payload helpers are assembled with the program (`fieldHelpers`) when a field needs them.
 		var input = this.names,
 			names = [for (name in helpers.keys()) if (input == null || !input.exists(name)) name];
-		if (orderedCandidates.length == 0 && names.length == 0)
-			return functions;
-		var result = functions.copy(), flow = analysis(), builder = scratch.bodyBuilder;
-		for (fn in orderedCandidates) {
-			var inputVersion = inputs.get(fn.name) ?? 0;
-			result.push(IrFunctionStages.derived(STAGE,
-				specializationOf(fn.name, shapes.get(fn.name) ?? 0), this, inputVersion, stageMemos,
-				builder, reader -> {
-					flow.reader = reader;
-					var made = rewritten(flow, fn, builder, true);
-					flow.reader = null;
-					made;
-				}));
-		}
-		// A split field's make and payload helpers are assembled with the program (`fieldHelpers`) when a field needs them.
+		if (names.length == 0)
+			return result;
+		if (result == functions)
+			result = functions.copy();
 		names.sort(Reflect.compare);
 		for (name in names) {
 			var type = helpers.get(name);
