@@ -36,10 +36,9 @@
 			"why": "An outcome of the collection schedule, not a measure of the work: reported and gated loosely, while allocation and the live data at the phase boundaries gate tightly."
 		},
 		"main_thread_instructions": {
-			"value": 72964401301,
+			"value": 70764766402,
 			"tolerance": 0.03,
-			"why": "Stable to well under a percent with perf; compared only where perf is installed and allowed.",
-			"raise_reason": "frozen inputs moved to d06ec2a503c2: frozen inputs moved to the commit that imports types declared beside another module's own type, which the Haxe name rule needs"
+			"why": "Stable to well under a percent with perf; compared only where perf is installed and allowed."
 		}
 	}
 }

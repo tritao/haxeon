@@ -7,7 +7,7 @@
 			"why": "A cold build in a session that keeps its state: deterministic for a given source tree; the slack absorbs ordinary code growth."
 		},
 		"first_noop_allocated_bytes": {
-			"value": 97085952,
+			"value": 79857976,
 			"tolerance": 0.02,
 			"why": "The first rebuild after the cold build, with nothing changed: deterministic. It should cost what the next no-op costs; while it does more, a fix shows here as an improvement."
 		},
@@ -17,7 +17,7 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"noop_allocated_bytes": {
-			"value": 45481784,
+			"value": 38107808,
 			"tolerance": 0.02,
 			"why": "A no-op rebuild of a warm session: deterministic; it reads and compares the sources and reuses the module."
 		},
@@ -37,7 +37,7 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"body_edit_allocated_bytes": {
-			"value": 140431072,
+			"value": 99804568,
 			"tolerance": 0.02,
 			"why": "A body-only edit of the entry module: deterministic for a given source tree."
 		},
@@ -64,7 +64,7 @@
 			"raise_reason": "the class-type-tests stage (IrClassTypeTests) rewrites each edited function that holds a type test into class-id helper calls; the edit's function catches, so +1 rewrite"
 		},
 		"signature_edit_allocated_bytes": {
-			"value": 1047863248,
+			"value": 1015264952,
 			"tolerance": 0.03,
 			"why": "An optional argument added to InternalError's constructor, which most modules call: deterministic; the slack absorbs code growth."
 		},
@@ -86,7 +86,7 @@
 			"why": "What the retyped functions and their dependents make again through the stages: deterministic; the slack absorbs stages added or dropped."
 		},
 		"late_body_edit_allocated_bytes": {
-			"value": 122007696,
+			"value": 85772224,
 			"tolerance": 0.02,
 			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree."
 		},
@@ -112,15 +112,14 @@
 			"why": "Growth of the live data over the last two body edits, after the session has settled: steady to a fraction of a megabyte between runs. Keeping each build's compile result, whose IR mostly shares the session's, adds about eight megabytes a build, so the slack is a few megabytes."
 		},
 		"noop_instructions": {
-			"value": 356060704,
+			"value": 280401505,
 			"tolerance": 0.03,
 			"why": "Main-thread instructions of a no-op rebuild of a warm session, measured as body_edit_instructions is (the median of three): the floor every build in the server pays, reading and comparing the sources and reusing the module."
 		},
 		"body_edit_instructions": {
-			"value": 1199006269,
+			"value": 1000606902,
 			"tolerance": 0.03,
-			"why": "Main-thread instructions of the body edit, from perf, in a session of its own without the census and invalidation reports, from a server settled after the build before: what an edit costs before the user can run it. The median of three edits; compared only where perf is installed and allowed.",
-			"raise_reason": "frozen inputs moved to 2e54d594c6a6: Repinned to 2e54d594c so the UI app measures the live wake (pickup ~90 -> ~0 ms); the frozen sources moved by the commits since d06ec2a50"
+			"why": "Main-thread instructions of the body edit, from perf, in a session of its own without the census and invalidation reports, from a server settled after the build before: what an edit costs before the user can run it. The median of three edits; compared only where perf is installed and allowed."
 		},
 		"body_edit_collections": {
 			"value": 0.0,
@@ -138,22 +137,19 @@
 			"why": "Main-thread instructions of the signature edit, measured as body_edit_instructions is."
 		},
 		"generated_300_body_edit_instructions": {
-			"value": 298917312,
+			"value": 275824055,
 			"tolerance": 0.03,
-			"why": "Main-thread instructions of a body edit in a development-mode session (what `haxeon build` asks for, with the IR verifier) on the compile-speed benchmark's generated program at 300 units, the median of three, measured as body_edit_instructions is. The small end of the slope (generated_body_edit_per_unit_instructions).",
-			"raise_reason": "interface calls dispatch through class ids (INTERFACE_VALUES.md step 1): a call through an interface value is about 7x faster (interface-dispatch benchmark, 8 implementors: 44.6 -> 6.2 ns), for one generated entry per called interface method; the generated program declares an interface per unit, so its 2400 entries pay the per-function build floors (raised by this change's own measured share against its parent on the same machine, +8.4%)"
+			"why": "Main-thread instructions of a body edit in a development-mode session (what `haxeon build` asks for, with the IR verifier) on the compile-speed benchmark's generated program at 300 units, the median of three, measured as body_edit_instructions is. The small end of the slope (generated_body_edit_per_unit_instructions)."
 		},
 		"generated_1200_body_edit_instructions": {
-			"value": 1073519895,
+			"value": 958307493,
 			"tolerance": 0.03,
-			"why": "The same body edit on the generated program at 1,200 units: it retypes and regenerates the same few functions as at 300, so what it costs more is per-build work over the whole program. The large end of the slope.",
-			"raise_reason": "number parsing and constants live on the number types' std.builtin modules (ADR 0007 section 26), which every program loads, so each carries parse and NumberScan; before the chain origin was already +2.86% on the generated edit"
+			"why": "The same body edit on the generated program at 1,200 units: it retypes and regenerates the same few functions as at 300, so what it costs more is per-build work over the whole program. The large end of the slope."
 		},
 		"generated_body_edit_per_unit_instructions": {
-			"value": 832236,
+			"value": 758315,
 			"tolerance": 0.03,
-			"why": "The body edit's instructions per generated unit, (1,200-unit edit - 300-unit edit) / 900: the per-build whole-program floors, which a change that makes them follow what changed lowers. The target of the edit-latency work; the frozen input, one size, cannot show it. Runs repeat it within 0.2%; the slack is the other instruction metrics'.",
-			"raise_reason": "interface calls dispatch through class ids (INTERFACE_VALUES.md step 1): a call through an interface value is about 7x faster (interface-dispatch benchmark, 8 implementors: 44.6 -> 6.2 ns), for one generated entry per called interface method; the generated program declares an interface per unit, so its 2400 entries pay the per-function build floors (raised by this change's own measured share against its parent on the same machine, +9.5%)"
+			"why": "The body edit's instructions per generated unit, (1,200-unit edit - 300-unit edit) / 900: the per-build whole-program floors, which a change that makes them follow what changed lowers. The target of the edit-latency work; the frozen input, one size, cannot show it. Runs repeat it within 0.2%; the slack is the other instruction metrics'."
 		}
 	}
 }
