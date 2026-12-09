@@ -2,7 +2,7 @@ package compiler.ir.model;
 
 import compiler.core.InternalError;
 #if haxeon
-import portable.GcBlocks;
+import runtime.memory.CollectedBlocks;
 import runtime.memory.RawPtr;
 import runtime.memory.Span;
 #end
@@ -127,14 +127,14 @@ private class IrColumnStorage extends Span<Int> {
 			return;
 		if (required > MAX_ENTRIES)
 			throw new InternalError('An IR column cannot hold $required entries');
-		var grown = GcBlocks.alloc_bytes(required * 4), old = base;
+		var grown:RawPtr<Int> = CollectedBlocks.allocate(required * 4).castTo(), old = base;
 		if (length > 0)
-			GcBlocks.bytes_blit(grown, 0, base, 0, length * 4);
+			CollectedBlocks.copy(grown, 0, base, 0, length * 4);
 		base = grown;
 		owner = grown.castTo();
 		// A block the column made (it had room) is its alone, as `release` says: it goes back now, not at the next collection.
 		if (capacity > 0)
-			GcBlocks.gc_free_block(old);
+			CollectedBlocks.free(old);
 		capacity = required;
 	}
 
@@ -150,7 +150,7 @@ private class IrColumnStorage extends Span<Int> {
 			throw new InternalError('An IR column cannot be $required long');
 		if (required > length) {
 			grow(required);
-			GcBlocks.bytes_fill(base, length * 4, (required - length) * 4, 0);
+			CollectedBlocks.fill(base, length * 4, (required - length) * 4, 0);
 		}
 		length = required;
 	}
@@ -158,7 +158,7 @@ private class IrColumnStorage extends Span<Int> {
 	public function assign(from:IrColumnStorage):Void {
 		grow(from.length);
 		if (from.length > 0)
-			GcBlocks.bytes_blit(base, 0, from.base, 0, from.length * 4);
+			CollectedBlocks.copy(base, 0, from.base, 0, from.length * 4);
 		length = from.length;
 	}
 
@@ -166,7 +166,7 @@ private class IrColumnStorage extends Span<Int> {
 		var result = new IrColumnStorage();
 		if (length > 0) {
 			result.reserve(length);
-			GcBlocks.bytes_blit(result.base, 0, base, 0, length * 4);
+			CollectedBlocks.copy(result.base, 0, base, 0, length * 4);
 			result.length = length;
 		}
 		return result;
@@ -174,7 +174,7 @@ private class IrColumnStorage extends Span<Int> {
 
 	public function release():Void {
 		if (capacity > 0)
-			GcBlocks.gc_free_block(base);
+			CollectedBlocks.free(base);
 		base = RawPtr.nullPtr();
 		owner = RawPtr.nullPtr();
 		length = 0;
@@ -184,7 +184,7 @@ private class IrColumnStorage extends Span<Int> {
 	public function splice(start:Int, count:Int):Void {
 		if (start < 0 || count < 0 || start + count > length)
 			throw new InternalError('An IR column of $length entries has no entries $start...${start + count}');
-		GcBlocks.bytes_blit(base, start * 4, base, (start + count) * 4, (length - start - count) * 4);
+		CollectedBlocks.copy(base, start * 4, base, (start + count) * 4, (length - start - count) * 4);
 		length -= count;
 	}
 
@@ -192,7 +192,7 @@ private class IrColumnStorage extends Span<Int> {
 		if (at < 0 || at > length)
 			throw new InternalError('An IR column of $length entries cannot take an entry at $at');
 		grow(length + 1);
-		GcBlocks.bytes_blit(base, (at + 1) * 4, base, at * 4, (length - at) * 4);
+		CollectedBlocks.copy(base, (at + 1) * 4, base, at * 4, (length - at) * 4);
 		base.offset(at).store(value);
 		length++;
 	}
@@ -205,7 +205,7 @@ private class IrColumnStorage extends Span<Int> {
 		result.base = slab.offset(offset);
 		result.length = count;
 		if (count > 0)
-			GcBlocks.bytes_blit(result.base, 0, source.base, 0, count * 4);
+			CollectedBlocks.copy(result.base, 0, source.base, 0, count * 4);
 		return result;
 	}
 }
@@ -222,7 +222,7 @@ class IrColumnPacker {
 	public function new(totalEntries:Int) {
 		if (totalEntries > 0x1FFFFFFF)
 			throw new InternalError('Packed IR columns cannot hold $totalEntries entries');
-		slab = totalEntries > 0 ? GcBlocks.alloc_bytes(totalEntries * 4) : RawPtr.nullPtr();
+		slab = totalEntries > 0 ? CollectedBlocks.allocate(totalEntries * 4).castTo() : RawPtr.nullPtr();
 	}
 
 	public function pack(source:IrColumn):IrColumn {
@@ -238,7 +238,7 @@ class IrColumnPacker {
 	/** Gives the packed block back to the collector at once, for the sole owner of its slices. */
 	public function release():Void {
 		if (cursor > 0) {
-			GcBlocks.gc_free_block(slab);
+			CollectedBlocks.free(slab);
 			slab = RawPtr.nullPtr();
 			cursor = 0;
 		}

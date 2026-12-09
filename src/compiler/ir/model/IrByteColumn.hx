@@ -2,6 +2,7 @@ package compiler.ir.model;
 
 import compiler.core.InternalError;
 #if haxeon
+import runtime.memory.CollectedBlocks;
 import runtime.memory.RawPtr;
 import runtime.memory.Span;
 #end
@@ -87,13 +88,13 @@ private class IrByteColumnStorage extends Span<UInt8> {
 			return;
 		if (required > MAX_ENTRIES)
 			throw new InternalError('An IR byte column cannot hold $required entries');
-		var grown = ByteGcBlocks.alloc_bytes(required), old = base;
+		var grown = CollectedBlocks.allocate(required), old = base;
 		if (length > 0)
-			ByteGcBlocks.bytes_blit(grown, 0, base, 0, length);
+			CollectedBlocks.copy(grown, 0, base, 0, length);
 		base = grown;
 		owner = grown.castTo();
 		if (capacity > 0)
-			ByteGcBlocks.gc_free_block(old);
+			CollectedBlocks.free(old);
 		capacity = required;
 	}
 
@@ -108,7 +109,7 @@ private class IrByteColumnStorage extends Span<UInt8> {
 			throw new InternalError('An IR byte column cannot be $required long');
 		if (required > length) {
 			grow(required);
-			ByteGcBlocks.bytes_fill(base, length, required - length, 0);
+			CollectedBlocks.fill(base, length, required - length, 0);
 		}
 		length = required;
 	}
@@ -116,7 +117,7 @@ private class IrByteColumnStorage extends Span<UInt8> {
 	public function assign(from:IrByteColumnStorage):Void {
 		grow(from.length);
 		if (from.length > 0)
-			ByteGcBlocks.bytes_blit(base, 0, from.base, 0, from.length);
+			CollectedBlocks.copy(base, 0, from.base, 0, from.length);
 		length = from.length;
 	}
 
@@ -124,7 +125,7 @@ private class IrByteColumnStorage extends Span<UInt8> {
 		var result = new IrByteColumnStorage();
 		if (length > 0) {
 			result.reserve(length);
-			ByteGcBlocks.bytes_blit(result.base, 0, base, 0, length);
+			CollectedBlocks.copy(result.base, 0, base, 0, length);
 			result.length = length;
 		}
 		return result;
@@ -132,7 +133,7 @@ private class IrByteColumnStorage extends Span<UInt8> {
 
 	public function release():Void {
 		if (capacity > 0)
-			ByteGcBlocks.gc_free_block(base);
+			CollectedBlocks.free(base);
 		base = RawPtr.nullPtr();
 		owner = RawPtr.nullPtr();
 		length = 0;
@@ -140,18 +141,6 @@ private class IrByteColumnStorage extends Span<UInt8> {
 	}
 }
 
-@:hlNative("std")
-private class ByteGcBlocks {
-	public static function alloc_bytes(size:Int):RawPtr<UInt8>
-		return cast null;
-
-	public static function bytes_blit(destination:RawPtr<UInt8>, destinationAt:Int, source:RawPtr<UInt8>,
-			sourceAt:Int, length:Int):Void {}
-
-	public static function bytes_fill(destination:RawPtr<UInt8>, at:Int, length:Int, value:Int):Void {}
-
-	public static function gc_free_block(block:RawPtr<UInt8>):Void {}
-}
 #else
 private class IrByteColumnStorage {
 	final values:Array<Int> = [];
