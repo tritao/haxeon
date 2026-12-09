@@ -9,8 +9,8 @@ import std.fs.Watcher;
 final dir = "out/std-fs-watch-" + haxe.io.Path.withoutExtension(haxe.io.Path.withoutDirectory(Sys.programPath()));
 
 // std.fs.Watcher reports each path added, removed or modified under a watched directory, leaves an excluded subtree
-// out, watches a directory created under a recursive one, says why a directory cannot be watched, and wakes from
-// another thread. Where the system offers no watching (Wasm), open is Unsupported.
+// out, watches a directory created under a recursive one, reports a save by rename at once, says why a directory
+// cannot be watched, and wakes from another thread. Where the system offers no watching (Wasm), open is Unsupported.
 
 function failure<T>(result:Result<T, FileError>):String
 	return switch result {
@@ -76,6 +76,19 @@ function main():Int {
 		return 6;
 	if (seen.filter(changed('$base/skip/hidden.txt', Added)).length != 0)
 		return 7;
+
+	// An editor saving by rename: the saved path is reported within tens of milliseconds, not a polling interval.
+	while (watcher.wait(0.05).length > 0) {}
+	var saved:Array<WatchEvent> = [], saving = Sys.time();
+	Files.writeText('$base/sub/deep.txt.tmp', "saved").unwrap();
+	Files.rename('$base/sub/deep.txt.tmp', '$base/sub/deep.txt').unwrap();
+	if (!await(watcher, saved, event -> switch event {
+		case Changed(at, _): at.toString() == '$base/sub/deep.txt';
+		case Rescan: false;
+	}))
+		return 12;
+	if (Sys.time() - saving > 0.25)
+		return 13;
 
 	// A wake from another thread ends a wait that would last a minute.
 	var started = Sys.time();

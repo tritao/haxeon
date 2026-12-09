@@ -10,6 +10,9 @@ import haxe.io.Path;
 import project.PackageManifest;
 import project.ResolvedProject;
 import project.ShaderInputs;
+import std.fs.WatchEvent;
+import std.fs.Watcher;
+import std.process.Environment;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
@@ -37,7 +40,8 @@ class WatchRun {
 			liveHost:Null<String>, entry:String,
 			profiling:Null<WatchProfiling>, rebuild:WatchChange->Null<ResolvedProject>, verbosity:Verbosity,
 			?session:build.BuildSession, runner:Bool = false, instrument:Bool = false):Int {
-		if (Sys.systemName() != "Linux" && Sys.systemName() != "Mac" && Sys.systemName() != "Windows")
+		var backend = Watcher.backend();
+		if (backend == null)
 			throw new InternalError("haxeon run --watch currently requires Linux, macOS or Windows");
 		// Each edit's result goes to the events file too, and the app (and a live host) learns its path from the environment.
 		var events = WatchEvents.pathFor(output),
@@ -52,17 +56,20 @@ class WatchRun {
 			process = launch(runtime, output, arguments, project.root, logPath, liveHost, entry, profile, runner),
 			logOffset = 0,
 			result = 0;
-		var watcher = openWatcher(project, baseline);
+		var watched = watchedDirectories(project, baseline), watcher = openWatcher(watched, project);
 		if (verbosity.atLeast(Verbosity.Detailed))
 			Sys.println(watcher == null
-				? 'haxeon: polling every $POLL_SECONDS s' : 'haxeon: watching ${watcher.directories()} '
-				+ 'directories (${DirectoryWatcher.BACKEND})');
+				? 'haxeon: polling every $POLL_SECONDS s'
+				: 'haxeon: watching ${watched.length} directories ($backend)');
 		try {
 			while (true) {
 				// A notification wakes the loop at once; the timeout is the poll that backs it up, covering anything not watched.
-				var notified = watcher != null && watcher.wait(POLL_SECONDS);
-				if (watcher == null)
+				var saved:Array<WatchEvent> = [];
+				if (watcher != null)
+					saved = watcher.wait(POLL_SECONDS);
+				else
 					Sys.sleep(POLL_SECONDS);
+				var notified = saved.length > 0;
 				logOffset = printLog(logPath, logOffset);
 				// The compiler worker would otherwise exit during a long pause, and the next edit would compile cold.
 				if (session != null)
@@ -84,17 +91,14 @@ class WatchRun {
 				}
 				// Scan once the save has finished, not halfway through it and then again.
 				var notifiedAt = timings ? Sys.time() : 0.0;
-				if (notified)
-					coalesce(watcher);
+				if (watcher != null && notified)
+					saved = coalesce(watcher, saved);
 				var coalescedAt = timings ? Sys.time() : 0.0;
 				// After a notification only the paths it named are compared again (`refresh`); a poll, or a notification that
 				// may have lost changes, compares everything.
-				var observed = notified ? refresh(project, baseline, watcher, instrument) : null;
-				if (observed == null) {
-					if (watcher != null)
-						watcher.clearChanges();
+				var observed = notified ? refresh(project, baseline, saved, instrument) : null;
+				if (observed == null)
 					observed = snapshot(project, null, instrument);
-				}
 				var scannedAt = timings ? Sys.time() : 0.0;
 				if (same(baseline, observed)) {
 					// Writes that are not edits (the app's log, build output) also notify; do not scan again for them at once.
@@ -111,10 +115,10 @@ class WatchRun {
 					// With notifications the scan saw a finished save unless one arrived while it ran; otherwise wait out a polling
 					// interval and compare again.
 					if (watcher != null) {
-						if (!watcher.wait(0))
+						var more = watcher.wait(0);
+						if (more.length == 0)
 							break;
-						coalesce(watcher);
-						observed = refresh(project, baseline, watcher, instrument);
+						observed = refresh(project, baseline, coalesce(watcher, more), instrument);
 						if (observed == null)
 							observed = snapshot(project, null, instrument);
 					} else {
@@ -213,21 +217,54 @@ class WatchRun {
 
 	static inline final NOTIFIED_IDLE_SECONDS = 0.1;
 
-	/** Returns once no notification has arrived for a moment. Bounded, so a tree that never goes quiet (an app logging under the root) still compiles. */
-	public static function coalesce(watcher:DirectoryWatcher):Void {
+	/** A save's paths past this many are not compared one by one: the whole project is (a tree rewritten wholesale). */
+	static inline final MAX_CHANGES = 4096;
+
+	/**
+		`events` and those that follow them until no notification has arrived for a moment. Bounded, so a tree that never goes
+		quiet (an app logging under the root) still compiles.
+	**/
+	public static function coalesce(watcher:Watcher, events:Array<WatchEvent>):Array<WatchEvent> {
 		var quiet = Sys.time() + MAX_COALESCE_SECONDS;
-		while (watcher.wait(COALESCE_SECONDS) && Sys.time() < quiet) {}
+		while (Sys.time() < quiet) {
+			var more = watcher.wait(COALESCE_SECONDS);
+			if (more.length == 0)
+				break;
+			events = events.concat(more);
+		}
+		return events;
 	}
 
-	static function reopenWatcher(old:Null<DirectoryWatcher>, project:ResolvedProject,
-			instrument:Bool):Null<DirectoryWatcher> {
+	static function reopenWatcher(old:Null<Watcher>, project:ResolvedProject, instrument:Bool):Null<Watcher> {
 		if (old != null)
 			old.close();
-		return openWatcher(project, snapshot(project, null, instrument));
+		return openWatcher(watchedDirectories(project, snapshot(project, null, instrument)), project);
+	}
+
+	/**
+		A watcher of `directories` (a recursive one with everything under it) but the project's build output, which changes on
+		every build and is never an edit; null when they cannot all be watched, and the loop polls instead.
+	**/
+	public static function openWatcher(directories:Array<{path:String, recursive:Bool}>,
+			project:ResolvedProject):Null<Watcher> {
+		var watcher = switch Watcher.open() {
+			case Ok(opened): opened;
+			case Err(_): return null;
+		};
+		var refused = watcher.exclude(std.fs.Path.of(project.buildDirectory)).isErr();
+		for (directory in directories)
+			refused = refused || watcher.add(std.fs.Path.of(directory.path), directory.recursive).isErr();
+		if (refused)
+			watcher.close();
+		return refused ? null : watcher;
 	}
 
 	/** Package roots are watched recursively; watched files outside every root (native sources elsewhere) by their directory. */
-	public static function openWatcher(project:ResolvedProject, files:Map<String, String>):Null<DirectoryWatcher> {
+	public static function watchedDirectories(project:ResolvedProject,
+			files:Map<String, String>):Array<{
+				path:String,
+				recursive:Bool
+			}> {
 		var directories:Array<{path:String, recursive:Bool}> = [],
 			roots:Array<String> = [];
 		for (item in project.packages.packages) {
@@ -254,15 +291,17 @@ class WatchRun {
 				directories.push({path: directory, recursive: false});
 			}
 		}
-		// The build's own output changes on every build and is never an edit.
-		return DirectoryWatcher.create(directories, [project.buildDirectory]);
+		return directories;
 	}
 
 	static function normalize(path:String):String {
 		var result = Path.normalize(path);
 		while (result.length > 1 && StringTools.endsWith(result, "/"))
 			result = result.substr(0, result.length - 1);
-		return Sys.systemName() == "Windows" || Sys.systemName() == "Mac" ? result.toLowerCase() : result;
+		return switch Environment.operatingSystem() {
+			case Windows | MacOs: result.toLowerCase();
+			case _: result;
+		};
 	}
 
 	static function within(parent:String, child:String):Bool
@@ -430,7 +469,7 @@ class WatchRun {
 	}
 
 	/**
-		`before` (a snapshot) with the paths `watcher` reported since it last took them compared again, or null when the whole
+		`before` (a snapshot) with the paths `events` report compared again, or null when the whole
 		project must be scanned: changes were lost, a directory was added, removed or renamed, or a manifest changed, any of
 		which can change which files a snapshot lists. A reported path the snapshot has is recorded again (or dropped when it
 		is gone); a new file is added when a snapshot would list it (a Haxe source under a source root, a shader under a shader
@@ -438,10 +477,15 @@ class WatchRun {
 		A poll still compares everything whenever no notification arrives, which bounds what a missed notification costs.
 	**/
 	static function refresh(project:ResolvedProject, before:Map<String, String>,
-			watcher:Null<DirectoryWatcher>, instrument:Bool):Null<Map<String, String>> {
-		var changed = watcher == null ? null : watcher.takeChanges();
-		if (changed == null)
+			events:Array<WatchEvent>, instrument:Bool):Null<Map<String, String>> {
+		if (events.length > MAX_CHANGES)
 			return null;
+		var changed:Array<String> = [];
+		for (event in events)
+			switch event {
+				case Changed(path, _): changed.push(path.toString());
+				case Rescan: return null;
+			}
 		var known:Map<String, String> = [];
 		for (path in before.keys())
 			known.set(normalize(path), path);

@@ -41,15 +41,16 @@ class AndroidWatch {
 		var port = Std.string(PATCH_PORT);
 		if (Sys.command(adb, ["-s", device, "forward", 'tcp:$port', 'tcp:$port']) != 0)
 			throw new InternalError('Could not forward the patch port $port to $device');
-		var files = WatchRun.snapshot(project, target), watcher = WatchRun.openWatcher(project, files);
+		var files = WatchRun.snapshot(project, target),
+			watcher = WatchRun.openWatcher(WatchRun.watchedDirectories(project, files), project);
 		Sys.println('Watching ${project.rootPackage.name} for edits; each is sent to $device (Ctrl-C stops)');
 		while (true) {
 			if (watcher != null) {
-				var notified = watcher.wait(WatchRun.POLL_SECONDS);
+				var events = watcher.wait(WatchRun.POLL_SECONDS);
 				if (session != null)
 					session.keepWorkersAlive();
-				if (notified)
-					WatchRun.coalesce(watcher);
+				if (events.length > 0)
+					WatchRun.coalesce(watcher, events);
 				else if (ShaderInputs.roots(project).length == 0)
 					continue;
 			} else {

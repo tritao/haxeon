@@ -60,7 +60,6 @@ import project.RegistrySourceAcquirer;
 import project.SourceAcquirer;
 import sys.FileSystem;
 import sys.io.File;
-import tools.DirectoryWatcher;
 import tools.LiveHostBuild;
 import tools.WatchEventLines;
 import tools.WatchEvents;
@@ -107,7 +106,6 @@ class BuildSystemMain {
 		testWatchSnapshot();
 		testLiveEntryPoints();
 		testWatchEventsFile();
-		testDirectoryWatcher();
 		#if (target.threaded && !eval)
 		testWatchBuildsSavesMadeDuringABuild();
 		#end
@@ -1199,44 +1197,6 @@ class BuildSystemMain {
 		];
 		change = WatchRun.classify(before, native);
 		expect(!change.compilerOnly && change.structural, "a new native file forces a new resolution");
-	}
-
-	/** A save wakes the watch loop within tens of milliseconds, including editors that save by rename or replace. */
-	static function testDirectoryWatcher():Void {
-		var root = temporaryDirectory("directory-watcher");
-		FileSystem.createDirectory(Path.join([root, "src"]));
-		var target = Path.join([root, "src", "A.hx"]);
-		File.saveContent(target, "one");
-		FileSystem.createDirectory(Path.join([root, "build"]));
-		var watcher = DirectoryWatcher.create([{path: root, recursive: true}], [Path.join([root, "build"])]);
-		if (watcher == null) {
-			FileTree.remove(root);
-			return;
-		}
-		expect(!watcher.wait(0.05), "an idle tree reports no change");
-		var start = Sys.time();
-		File.saveContent(target, "two");
-		expect(watcher.wait(2.0), "a save is reported");
-		expect(Sys.time() - start < 0.25, "a save is reported within tens of milliseconds, not a polling interval");
-		while (watcher.wait(0.05)) {}
-		File.saveContent(target + ".tmp", "three");
-		FileSystem.deleteFile(target);
-		FileSystem.rename(target + ".tmp", target);
-		expect(watcher.wait(2.0), "a save by rename is reported");
-		while (watcher.wait(0.05)) {}
-		File.saveContent(Path.join([root, "src", "B.hx"]), "new");
-		expect(watcher.wait(2.0), "a new file is reported");
-		while (watcher.wait(0.05)) {}
-		FileSystem.createDirectory(Path.join([root, "src", "late", "deeper"]));
-		expect(watcher.wait(2.0), "a new directory is reported");
-		while (watcher.wait(0.05)) {}
-		File.saveContent(Path.join([root, "src", "late", "deeper", "C.hx"]), "nested");
-		expect(watcher.wait(2.0), "a file in a directory created after the watch started is reported");
-		while (watcher.wait(0.05)) {}
-		File.saveContent(Path.join([root, "build", "out.hl"]), "output");
-		expect(!watcher.wait(0.2), "a change in an excluded directory is not reported");
-		watcher.close();
-		FileTree.remove(root);
 	}
 
 	static function testDelegatedNativeInvalidation():Void {

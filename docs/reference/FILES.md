@@ -129,7 +129,7 @@ function header(path:String):Result<std.bytes.Bytes, String> {
 ## Watching directories
 
 A `Watcher` reports what changes under the directories it watches: inotify on Linux, ReadDirectoryChangesW on Windows,
-FSEvents on macOS. Elsewhere, and on Wasm, `Watcher.open()` is `Err(Unsupported)`.
+FSEvents on macOS (`Watcher.backend()` names it). Elsewhere, and on Wasm, `Watcher.open()` is `Err(Unsupported)`.
 
 ```haxe
 import std.fs.Watcher;

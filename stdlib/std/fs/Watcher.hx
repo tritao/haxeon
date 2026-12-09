@@ -57,6 +57,23 @@ class Watcher implements Disposable {
 	function new() {}
 	#end
 
+	/**
+	 * What reports the changes on this system, for a program to tell its user: `"inotify"`, `"ReadDirectoryChangesW"` or
+	 * `"FSEvents"`; null where `open` is `Unsupported`.
+	 */
+	public static function backend():Null<String> {
+		#if wasm
+		return null;
+		#else
+		return switch std.process.Environment.operatingSystem() {
+			case Linux | Android: "inotify";
+			case Windows: "ReadDirectoryChangesW";
+			case MacOs: "FSEvents";
+			case _: null;
+		};
+		#end
+	}
+
 	/** A watcher with nothing added yet; `Unsupported` where the system offers no watching. */
 	public static function open():Result<Watcher, FileError> {
 		#if wasm

@@ -20,8 +20,8 @@ Backends, one section of `native/watch/haxeon_watch.c` each:
   is one more section behind the same functions.
 
 The runtime's `__dir_watch_*` natives (`native/runtime/dir_watch.c`) are thin wrappers that take the path as a Haxe String
-and mark the wait as blocking for the collector; `tools.DirectoryWatcher` binds them the same way whether stock Haxe or
-Haxeon built the CLI. The watch loop excludes the project's output directory, whose writes are never edits, and at
+and mark the wait as blocking for the collector; `std.fs.Watcher` binds them, and the watch loop (`tools.WatchRun`) uses
+it, comparing again the paths each wait reports. The watch loop excludes the project's output directory, whose writes are never edits, and at
 `-v detailed` says which it does: `watching N directories (inotify)` or `polling every 0.35 s`.
 
 On Linux, with `haxeon-aot`, a save starts its rebuild about 35 ms later against about 550 ms when polling, a file in a
