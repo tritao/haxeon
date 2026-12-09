@@ -119,6 +119,11 @@ class HlLower {
 	 */
 	final relocatable:Bool;
 
+	/** Whether this lowering builds a sectioned module (`lowerStableMeasured`), which needs identity `HlRelocations`. */
+	final sectioned:Bool;
+
+	static final EMPTY_INTS:Array<Int> = [];
+
 	/**
 	 * The run of live builds this one belongs to (`HlRelocations.chain`): a live build's functions keep their slots and indices,
 	 * so they have identity relocations, and its sections are kept from the last build of the run.
@@ -232,9 +237,10 @@ class HlLower {
 		}
 		var verifiedAt = Sys.time() * 1000.0,
 			allocationAfterVerification = AllocationMeter.sample(),
+			relocatable = !trustCache && (queries != null || checkReuse),
 			lowerer = new HlLower(program, symbols, indices, affected, runtimeNatives, fieldReserve,
-				developmentMetadata, published, trustCache, frozen, checkReuse, sources, !trustCache,
-				liveChain, queries, previousTables);
+				developmentMetadata, published, trustCache, frozen, checkReuse, sources, relocatable,
+				liveChain, queries, previousTables, true);
 		lowerer.consumed = consumed;
 		var code = lowerer.lowerProgram(program);
 		return {
@@ -287,11 +293,12 @@ class HlLower {
 			trustCache:Bool = false,
 			?frozen:String->Bool, checkReuse:Bool = false, ?sources:compiler.core.SourceAnchor.SourceAnchors,
 			relocatable:Bool = false, liveChain:Int = 0, ?queries:compiler.hl.incremental.HlFunctionQueries,
-			?previousTables:compiler.hl.incremental.HlRelocations.HlLoweredTables) {
+			?previousTables:compiler.hl.incremental.HlRelocations.HlLoweredTables, sectioned:Bool = false) {
 		this.liveChain = liveChain;
 		this.queries = queries;
 		this.frozen = frozen;
 		this.relocatable = relocatable;
+		this.sectioned = sectioned;
 		this.symbols = symbols;
 		symbols.classIds = program.classIds.ids;
 		arrayBounds = new HlArrayBounds(compiler.ir.analysis.IrLoopBounds.pureNativeCalls(program.natives));
@@ -771,8 +778,12 @@ class HlLower {
 						relocatedTypes.push(lowered.type);
 						relocatedMoves.push(false);
 						code.functions.push(lowered);
-					} else
+					} else {
 						code.functions.push(lowered);
+						if (sectioned)
+							relocated.push(new compiler.hl.incremental.HlLoweredFunction(fn.name, null, lowered,
+								EMPTY_INTS, EMPTY_INTS));
+					}
 				} catch (error:InternalError) {
 					throw new InternalError('HashLink lowering failed for ${fn.name}${failingRow()}: ${error.message}',
 						error.span,
@@ -850,7 +861,7 @@ class HlLower {
 			code.relocations = new compiler.hl.incremental.HlRelocations(relocated,
 				[for (fn in program.functions) requireFunction(fn.name)], relocatedTypes, relocatedMoves, current,
 				chain, serial, extendedSerial, changed, retyped);
-		else if (trustCache)
+		else if (trustCache || sectioned)
 			code.relocations = compiler.hl.incremental.HlRelocations.identity(relocated, liveChain, serial,
 				extendedSerial, changed, retyped);
 		var finalizedAt = Sys.time() * 1000.0;

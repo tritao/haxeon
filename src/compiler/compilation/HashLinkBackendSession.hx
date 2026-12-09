@@ -209,12 +209,8 @@ class HashLinkBackendSession implements BackendSession {
 			assemblyIr = plain.program;
 			regenerated = [for (name in regenerated) if (reachable.exists(name)) name];
 			// A compile that keeps no IR reads none of a function the entry does not reach again.
-			if (!context.options.keepIr && !context.options.checkReuse) {
-				var sole = compiler.ir.model.IrFunction.soleBodies(ir.functions);
-				for (fn in ir.functions)
-					if (!reachable.exists(fn.name) && sole.get(fn.body) == true)
-						fn.body.release();
-			}
+			if (!context.options.keepIr && !context.options.checkReuse)
+				releaseUnreachedBodies(ir, reachable);
 		}
 		// Lambdas are named by their position among their siblings. When an edit moved those names onto other functions, give
 		// the running module's lambdas the names their functions have now (see `LambdaAlignment`), so the plan compares, and
@@ -266,6 +262,15 @@ class HashLinkBackendSession implements BackendSession {
 		var dispatched = nextAbi == null ? null : () -> PatchPlanner.dispatchedFunctions(previousAbi, nextAbi);
 		var assembly = candidateAssembler.assemble(assemblyIr, regenerated, decision,
 			context.livePatching ? dispatched : null, context.state.rehydrationBaseline);
+		if (plainBuild && !context.options.checkReuse) {
+			candidateAssembler.releaseAfterPlainAssembly(queries != null);
+			if (!context.options.keepIr) {
+				assemblyIr.functions = [];
+				assemblyIr.objects = [];
+				ir.functions = [];
+				ir.objects = [];
+			}
+		}
 		for (detail in assembly.layoutReasons)
 			reloadReasons.push(AssemblyLayoutChanged(detail));
 		for (reason in assembly.objectReasons)
@@ -520,5 +525,13 @@ class HashLinkBackendSession implements BackendSession {
 		if (code.sourceSnapshots.length > 0)
 			code.debugSections.push(compiler.hl.HlCode.HlDebugSection.lazy(HlWriter.SOURCE_SNAPSHOTS, 1, 0,
 				() -> HlWriter.encodeSourceSnapshots(code.sourceSnapshots), portable.Lz4.FAST));
+	}
+
+	/** Separate frame so `sole` (`ObjectMap<IrBody, Bool>`) is not pinned on `assemble`'s stack across backend assembly. */
+	static function releaseUnreachedBodies(ir:IrProgram, reachable:Map<String, Bool>):Void {
+		var sole = compiler.ir.model.IrFunction.soleBodies(ir.functions);
+		for (fn in ir.functions)
+			if (!reachable.exists(fn.name) && sole.get(fn.body) == true)
+				fn.body.release();
 	}
 }

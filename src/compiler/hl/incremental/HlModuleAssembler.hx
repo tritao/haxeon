@@ -119,6 +119,13 @@ typedef HlAssemblyResult = {
  */
 class HlModuleAssembler {
 	public var symbols(default, null) = new HlSymbolTable();
+
+	/** Releases the assembler's symbol dedup tables after a one-shot plain assembly has copied its tables into `HlCode`. */
+	public function releaseAfterPlainAssembly(keepLoweredTables:Bool):Void {
+		symbols = new HlSymbolTable();
+		if (!keepLoweredTables)
+			loweredTables = null;
+	}
 	public var cache(default, null):HlFunctionCache;
 
 	var initialized:Bool = false;

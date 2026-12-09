@@ -11,8 +11,8 @@ import compiler.ir.model.IrFunction;
 class HlLoweredFunction {
 	public final name:String;
 
-	/** The final IR the function was lowered from. */
-	public final source:IrFunction;
+	/** The final IR the function was lowered from; null on one-shot builds that never reuse lowered functions. */
+	public final source:Null<IrFunction>;
 
 	/** The code, with the indices of the build that lowered it. */
 	public final fn:HlFunction;
@@ -29,7 +29,7 @@ class HlLoweredFunction {
 	 */
 	public var uses:Null<Array<Int>> = null;
 
-	public function new(name:String, source:IrFunction, fn:HlFunction, keys:Array<Int>, answers:Array<Int>) {
+	public function new(name:String, source:Null<IrFunction>, fn:HlFunction, keys:Array<Int>, answers:Array<Int>) {
 		this.name = name;
 		this.source = source;
 		this.fn = fn;

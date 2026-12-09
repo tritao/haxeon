@@ -129,7 +129,7 @@ class HlFunctionQueries {
 		if (verified == 0)
 			return null;
 		var entry = lowered.value(slot), source = entry.source;
-		if (source != fn && !compiler.ir.codec.IrFunctionStateEquality.same(source, fn))
+		if (source == null || source != fn && !compiler.ir.codec.IrFunctionStateEquality.same(source, fn))
 			return null;
 		if (previousLowering != 0 && verified == previousLowering && loweredVisits.unchanged(slot, loweringRun)) {
 			if (database.checkReuse && !lowered.current(database, slot))
