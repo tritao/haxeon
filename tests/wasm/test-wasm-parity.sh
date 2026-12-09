@@ -37,6 +37,7 @@ inline_cases=(
 	builtin-statics
 	hex-literal-contexts
 	flags-int64
+	sized-bounds
 	int64-literals-methods
 	q3-dynamic-equality-fallbacks
 	generic-map-read-view

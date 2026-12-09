@@ -20,6 +20,9 @@ function main():Int {
 | `Int64` | `abs()`, `min(other)`, `max(other)`, `clamp(low, high)`, `sign()`, `toInt()`, `toFloat()`, and the fields `high` and `low` |
 | `Float` | `abs()`, `min(other)`, `max(other)`, `clamp(low, high)`, `floor()`, `ceil()`, `round()`, `truncate()`, `toInt()`, `toInt64()`, `sqrt()`, `pow(exponent)`, `exp()`, `log()`, `sin()`, `cos()`, `tan()`, `atan2(x)`, `isNaN()`, `isFinite()` |
 
+Each sized integer type names its bounds the same way: `Int8.MIN`, `UInt8.MAX`, and likewise for `Int16`, `UInt16`,
+`UInt32` and `UInt64`.
+
 `clamp` with its low bound above its high bound throws. A `Float`'s `min` and `max` answer NaN when either value is NaN,
 and put `-0.0` below `0.0`.
 

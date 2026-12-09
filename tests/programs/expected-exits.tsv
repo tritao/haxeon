@@ -613,6 +613,7 @@ enum-tag-storage	42
 raw-enum-conversions	42
 flags	42
 flags-int64	42
+sized-bounds	42
 enum-tag-interface-box	42
 generic-map-read-view	42
 abstract-int-float	42

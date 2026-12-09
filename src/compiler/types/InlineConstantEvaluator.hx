@@ -127,11 +127,11 @@ class InlineConstantEvaluator {
 			default:
 		}
 		return switch value {
-			case InlineConstantValue.Integer(number): new TypedExpression(TIntLiteral(number), (switch (type) {
-					case TInt64: true;
-					default: false;
-				}) ? TInt64 : TInt, span);
-			case InlineConstantValue.Long(high, low): new TypedExpression(TInt64Literal(high, low), TInt64, span);
+			// An integer constant keeps its integer type, a sized one included (ADR 0024), as a Float32 one does.
+			case InlineConstantValue.Integer(number): new TypedExpression(TIntLiteral(number),
+				TypeRelations.integerKind(type) != null ? type : TInt, span);
+			case InlineConstantValue.Long(high, low): new TypedExpression(TInt64Literal(high, low),
+				type.match(TNativeScalar("u64")) ? type : TInt64, span);
 			case InlineConstantValue.Floating(number): new TypedExpression(TFloatLiteral(number),
 				type.match(TNativeScalar("f32")) ? type : TFloat, span);
 			case InlineConstantValue.Text(text): new TypedExpression(TStringLiteral(text), TString, span);

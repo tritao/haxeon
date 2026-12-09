@@ -237,6 +237,12 @@ class StdlibNames {
 	public static inline final INT_METHODS = "std.builtin.IntMethods";
 	public static inline final FLOAT_METHODS = "std.builtin.FloatMethods";
 	public static inline final INT64_METHODS = "std.builtin.Int64Methods";
+	public static inline final INT8_METHODS = "std.builtin.Int8Methods";
+	public static inline final UINT8_METHODS = "std.builtin.UInt8Methods";
+	public static inline final INT16_METHODS = "std.builtin.Int16Methods";
+	public static inline final UINT16_METHODS = "std.builtin.UInt16Methods";
+	public static inline final UINT32_METHODS = "std.builtin.UInt32Methods";
+	public static inline final UINT64_METHODS = "std.builtin.UInt64Methods";
 	/** `value.toInt()` and `value.toFloat()` on an Int64: the targets' own conversions, which the compiler expands. */
 	public static inline final INT64_TO_INT = "std.builtin.Int64Methods.toInt";
 	public static inline final INT64_TO_FLOAT = "std.builtin.Int64Methods.toFloat";
@@ -479,6 +485,12 @@ class StdlibNames {
 		INT_METHODS,
 		FLOAT_METHODS,
 		INT64_METHODS,
+		INT8_METHODS,
+		UINT8_METHODS,
+		INT16_METHODS,
+		UINT16_METHODS,
+		UINT32_METHODS,
+		UINT64_METHODS,
 		MAP_METHODS,
 		HASH_MAP,
 		OBSERVABLE_SOURCE,

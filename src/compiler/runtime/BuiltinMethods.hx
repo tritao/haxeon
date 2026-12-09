@@ -75,6 +75,12 @@ class BuiltinMethods {
 			statics: ["MIN", "MAX", "parse", "fromHalves"],
 			methods: ["abs", "min", "max", "clamp", "sign", "toInt", "toFloat"]
 		},
+		{module: StdlibNames.INT8_METHODS, type: "Int8", statics: ["MIN", "MAX"], methods: []},
+		{module: StdlibNames.UINT8_METHODS, type: "UInt8", statics: ["MIN", "MAX"], methods: []},
+		{module: StdlibNames.INT16_METHODS, type: "Int16", statics: ["MIN", "MAX"], methods: []},
+		{module: StdlibNames.UINT16_METHODS, type: "UInt16", statics: ["MIN", "MAX"], methods: []},
+		{module: StdlibNames.UINT32_METHODS, type: "UInt32", statics: ["MIN", "MAX"], methods: []},
+		{module: StdlibNames.UINT64_METHODS, type: "UInt64", statics: ["MIN", "MAX"], methods: []},
 		{
 			module: StdlibNames.FLOAT_METHODS,
 			type: "Float",
