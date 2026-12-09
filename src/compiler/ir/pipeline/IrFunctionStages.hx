@@ -115,7 +115,7 @@ class IrFunctionStages {
 		// A held key whose memo was verified in the stage's last run and read no fact that changed since is taken without verifying
 		// it: the run brings the facts its memos read up to date first, and marks the readers of those that changed.
 		var anyMarked = facts.markReaders(database, space, stage.visits);
-		var reader = new IrFactReader(pass, facts, database),
+		var reader:Null<IrFactReader> = null,
 			output:Null<Array<IrFunction>> = null,
 			since = IrFunction.versionsGiven(),
 			previous = facts.previousRun(space),
@@ -164,13 +164,18 @@ class IrFunctionStages {
 					output[index] = kept;
 				if (hasRequests)
 					stage.replay(slot, pass);
-				if (checks)
+				if (checks) {
+					if (reader == null)
+						reader = new IrFactReader(pass, facts, database);
 					check(name, pass, reader, stage, slot, functions[index], summaries[index], database);
+				}
 				continue;
 			}
 			var fn = functions[index], made = slot >= 0;
 			if (!made)
 				slot = ~slot;
+			if (reader == null)
+				reader = new IrFactReader(pass, facts, database);
 			kind.begin(database, slot);
 			reader.begin(false);
 			var rewritten = pass.transform(fn, summaries[index], reader);
@@ -242,13 +247,13 @@ class IrFunctionStages {
 			bodies = memos.bodies,
 			queries = memos.stage(bodies ? DERIVED_BODIES : DERIVED, bodies),
 			kind = queries.functions,
-			reader = new IrFactReader(pass, memos.stageFacts, database),
 			slot = kind.slotFor(queries.sharedKey(partName(stage, part), IrSymbol.of(name).functionKey()));
 		var same = queries.madeFrom(slot, input);
 		if (same && kind.current(database, slot)) {
 			var kept = kind.value(slot);
 			queries.replay(slot, pass);
 			if (memos.checks) {
+				var reader = new IrFactReader(pass, memos.stageFacts, database);
 				kind.begin(database, slot);
 				reader.begin(true);
 				var now = make(reader);
@@ -259,6 +264,7 @@ class IrFunctionStages {
 			}
 			return kept;
 		}
+		var reader = new IrFactReader(pass, memos.stageFacts, database);
 		kind.begin(database, slot);
 		reader.begin(false);
 		var made = make(reader);

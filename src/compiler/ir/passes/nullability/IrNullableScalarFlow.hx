@@ -121,6 +121,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	final stageMemos:Null<IrStageMemos>;
 	final checks:Bool;
 	final candidates:Map<String, IrFunction> = [];
+	final orderedCandidates:Array<IrFunction> = [];
 
 	/** By candidate, what its specialization splits (`splitsArgument`, `splitsResult`). */
 	final shapes:Map<String, Int> = [];
@@ -213,10 +214,13 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		flow = made;
 		if (kept != null) {
 			for (index in 0...functions.length) {
-				var shape = kept.candidates.get(functions[index].name);
-				if (summaries[index] & MAY_BE_CANDIDATE != 0 && shape != null) {
-					candidates.set(functions[index].name, functions[index]);
-					shapes.set(functions[index].name, shape);
+				if (summaries[index] & MAY_BE_CANDIDATE == 0)
+					continue;
+				var fn = functions[index], shape = kept.candidates.get(fn.name);
+				if (shape != null) {
+					candidates.set(fn.name, fn);
+					orderedCandidates.push(fn);
+					shapes.set(fn.name, shape);
 				}
 			}
 			for (name => type in kept.helpers)
@@ -231,6 +235,9 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			if (memo != null && known != null)
 				memo.begin(known.database);
 			choose(functions, summaries, candidates, shapes, helpers, memo);
+			for (fn in functions)
+				if (candidates.exists(fn.name))
+					orderedCandidates.push(fn);
 			if (memo != null && known != null)
 				memo.end(known.database, {candidates: shapes.copy(), helpers: helpers.copy()});
 		}
@@ -338,22 +345,23 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		};
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
-		var result = functions.copy(), flow = analysis(), builder = scratch.bodyBuilder;
-		for (fn in originals)
-			if (candidates.exists(fn.name)) {
-				var input = inputs.get(fn.name) ?? 0;
-				result.push(IrFunctionStages.derived(STAGE,
-					specializationOf(fn.name, shapes.get(fn.name) ?? 0), this, input, stageMemos,
-					builder, reader -> {
-						flow.reader = reader;
-						var made = rewritten(flow, fn, builder, true);
-						flow.reader = null;
-						made;
-					}));
-			}
-		// A split field's make and payload helpers are assembled with the program (`fieldHelpers`) when a field needs them.
 		var input = this.names,
 			names = [for (name in helpers.keys()) if (input == null || !input.exists(name)) name];
+		if (orderedCandidates.length == 0 && names.length == 0)
+			return functions;
+		var result = functions.copy(), flow = analysis(), builder = scratch.bodyBuilder;
+		for (fn in orderedCandidates) {
+			var inputVersion = inputs.get(fn.name) ?? 0;
+			result.push(IrFunctionStages.derived(STAGE,
+				specializationOf(fn.name, shapes.get(fn.name) ?? 0), this, inputVersion, stageMemos,
+				builder, reader -> {
+					flow.reader = reader;
+					var made = rewritten(flow, fn, builder, true);
+					flow.reader = null;
+					made;
+				}));
+		}
+		// A split field's make and payload helpers are assembled with the program (`fieldHelpers`) when a field needs them.
 		names.sort(Reflect.compare);
 		for (name in names) {
 			var type = helpers.get(name);
