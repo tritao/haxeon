@@ -140,6 +140,17 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 * typed; the program then fails with every recorded error, before anything is generated from the bodies. An error outside the
 	 * bodies (a declaration, a generated helper) stops typing where it is met, with the errors recorded before it.
 	 */
+	static final EMPTY_STATEMENTS:Array<TypedStatement> = [];
+	static final EMPTY_CELLS:Map<String, String> = [];
+	static final EMPTY_CAPTURES:Map<String, String> = [];
+	static final EMPTY_NATIVE_LAYOUTS:Array<TypedNativeLayout> = [];
+	static final NON_VALUE_FACTS:StructProperties.StructPropertyFacts = {
+		flat: false,
+		portable: false,
+		flatPath: "",
+		portablePath: ""
+	};
+
 	/** Previous build's declared classes, by name, for reusing unchanged field initializers when `cachedMetadata == null`. */
 	var previousClasses:Null<Map<String, TypedClass>> = null;
 
@@ -1301,7 +1312,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			for (method in abstractDecl.methods)
 				if (method.isDynamic == true)
 					fields.push(DynamicMethods.field(session, classDecl.name, method, [], abstractOwner));
-		var propertyFacts = StructProperties.evaluate(session.declarations,
+		var propertyFacts = !isValue && !isNativeValue && classDecl.metadata.length == 0 ? NON_VALUE_FACTS
+			: StructProperties.evaluate(session.declarations,
 			TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), []));
 		for (metadata in classDecl.metadata) {
 			if (metadata.name == "flat" && !propertyFacts.flat)
@@ -1313,9 +1325,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					'Struct "${classDecl.name}" asserts @:portable but field "${propertyFacts.portablePath}" is not Portable',
 					metadata.span);
 		}
-		var classSemanticSubstitutions:Map<String, CompilerType> = [];
-		for (parameter in classDecl.typeParameters)
-			classSemanticSubstitutions.set(parameter, TTypeParameter(DeclarationId.of(classDecl.name), parameter));
+		var classSemanticSubstitutions:Map<String, CompilerType> = classDecl.typeParameters.length == 0
+			? TypingContext.EMPTY_SUBSTITUTIONS : [
+				for (parameter in classDecl.typeParameters)
+					parameter => TTypeParameter(DeclarationId.of(classDecl.name), parameter)
+			];
 		for (interfaceType in classDecl.interfaces) {
 			var interfaceInstance = session.declarations.resolve(interfaceType, classDecl.span,
 				classSemanticSubstitutions),
@@ -1348,7 +1362,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			isFlat: propertyFacts.flat,
 			isPortable: propertyFacts.portable,
 			isNativeValue: isNativeValue,
-			nativeLayouts: [],
+			nativeLayouts: EMPTY_NATIVE_LAYOUTS,
 			base: baseName,
 			interfaces: [
 				for (interfaceType in classDecl.interfaces)
@@ -2325,6 +2339,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		for (index in typingOrder(classes.length)) {
 			var declaration = byName.get(classes[index].name);
 			if (declaration != null) {
+				if (selected != null && !hasSelectedMethod(declaration, selected)) {
+					NullSafetyInitialization.check(session, declaration, classes[index].fields, null, false);
+					continue;
+				}
 				methods[index] = typeClassMethods(declaration, classes[index].fields, selected, false,
 					session.representation.erasedNominalSubstitutions(declaration.name), null, outputs[index],
 					classes[index].methods);
@@ -2363,6 +2381,16 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		}];
 	}
 
+	static function hasSelectedMethod(declaration:AstClass, selected:Map<String, Bool>):Bool {
+		var prefix = declaration.name + ".";
+		if (selected.exists(prefix + "new"))
+			return true;
+		for (method in declaration.methods)
+			if (selected.exists(prefix + method.name))
+				return true;
+		return false;
+	}
+
 	/**
 	 * The methods of `classDecl`, their bodies typed unless `deferBodies` or `selected` leaves them out. With `declared`, the
 	 * methods as the declaration pass typed them (`typeDeclaredClasses`), a method whose body is left out is that signature
@@ -2377,16 +2405,18 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			instanceInitializers:Array<TypedField> = [],
 			hasConstructor = false,
 			signatures:Null<Map<String, TypedFunction>> = null;
-		for (field in fields)
-			if (!field.isStatic && field.initializer != null)
-				instanceInitializers.push(field);
+		if (!deferBodies)
+			for (field in fields)
+				if (!field.isStatic && field.initializer != null)
+					instanceInitializers.push(field);
 		// With `units`, each method is a unit, typed into an output kept in declaration order.
 		var methodsTyped:Array<Null<TypedFunction>> = [for (_ in classDecl.methods) null],
-			methodUnits:Array<Null<TypingOutput>> = [for (_ in classDecl.methods) null];
+			methodUnits:Null<Array<Null<TypingOutput>>> = units == null ? null : [for (_ in classDecl.methods) null];
 		// A generic owner's methods are typed outside any unit, as its requests are drained, so always in declaration order.
-		var methodOrder = units == null
-			? [for (index in 0...classDecl.methods.length) index] : typingOrder(classDecl.methods.length);
-		for (methodIndex in methodOrder) {
+		var methodCount = classDecl.methods.length,
+			reverseMethods = units != null && reverseTypingOrder;
+		for (step in 0...methodCount) {
+			var methodIndex = reverseMethods ? methodCount - 1 - step : step;
 			var method = classDecl.methods[methodIndex];
 			if (specialization != null && method.isStatic)
 				continue;
@@ -2423,7 +2453,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					methodsTyped[methodIndex] = typedMethod;
 					var output = functionUnit.output;
 					if (output != null) {
-						if (units != null)
+						if (methodUnits != null)
 							methodUnits[methodIndex] = output;
 						else
 							session.mergeUnits([output]);
@@ -2461,7 +2491,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				methodsTyped[methodIndex] = typedMethod;
 				if (unit != null)
 					session.endUnit(unit);
-				methodUnits[methodIndex] = unit;
+				if (methodUnits != null)
+					methodUnits[methodIndex] = unit;
 			} catch (error:CompileError) {
 				if (specialization != null || !typeBody)
 					throw error;
@@ -2480,7 +2511,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					constructor = typedMethod;
 			}
 		}
-		if (units != null)
+		if (units != null && methodUnits != null)
 			for (unit in methodUnits)
 				if (unit != null)
 					units.push(unit);
@@ -2544,6 +2575,14 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	}
 
 	function layoutNativeClasses(classes:Array<TypedClass>):Array<TypedClass> {
+		var hasAny = false;
+		for (classDecl in classes)
+			if (classDecl.isNativeValue || classDecl.isFlat) {
+				hasAny = true;
+				break;
+			}
+		if (!hasAny)
+			return classes;
 		var byName:Map<String, TypedClass> = [],
 			layoutsByTarget:Map<String, Map<String, TypedNativeLayout>> = [],
 			targets = [
@@ -2565,26 +2604,28 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			layoutsByTarget.set(target, layouts);
 		}
 		return [for (classDecl in classes) {
-			var hasNativeLayout = classDecl.isNativeValue || classDecl.isFlat,
-				nativeLayouts:Array<TypedNativeLayout> = hasNativeLayout ? [
+			var hasNativeLayout = classDecl.isNativeValue || classDecl.isFlat;
+			if (!hasNativeLayout) classDecl else {
+				var nativeLayouts:Array<TypedNativeLayout> = [
 					for (target in targets)
 						requiredNativeLayout(layoutsByTarget, target, classDecl.name)
-				] : [];
-			if (hasNativeLayout) session.nativeLayoutsByName.set(classDecl.name,
-				requiredNativeLayout(layoutsByTarget, session.nativeAbiTarget, classDecl.name));
-			{
-				name:classDecl.name,
-					genericParameters:classDecl.genericParameters,
-					isValue:classDecl.isValue,
-					isFlat:classDecl.isFlat,
-					isPortable:classDecl.isPortable,
-					isNativeValue:classDecl.isNativeValue,
-					nativeLayouts:nativeLayouts,
-					base:classDecl.base,
-					interfaces:classDecl.interfaces,
-					fields:classDecl.fields,
-					methods:classDecl.methods,
-					span:classDecl.span
+				];
+				session.nativeLayoutsByName.set(classDecl.name,
+					requiredNativeLayout(layoutsByTarget, session.nativeAbiTarget, classDecl.name));
+				{
+					name:classDecl.name,
+						genericParameters:classDecl.genericParameters,
+						isValue:classDecl.isValue,
+						isFlat:classDecl.isFlat,
+						isPortable:classDecl.isPortable,
+						isNativeValue:classDecl.isNativeValue,
+						nativeLayouts:nativeLayouts,
+						base:classDecl.base,
+						interfaces:classDecl.interfaces,
+						fields:classDecl.fields,
+						methods:classDecl.methods,
+						span:classDecl.span
+				};
 			}
 		}];
 	}
@@ -2857,12 +2898,12 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			arguments: arguments,
 			result: result,
 			dispatchEntry: method.name == "new" || !DefaultArguments.hasDispatchEntry(method.arguments,
-				[for (argument in arguments) argument.type], session.relations)
+				argumentTypes, session.relations)
 				? null : DefaultArguments.dispatchName(named
 				+ "." + method.name),
-			statements: [],
-			cells: [],
-			cellCaptures: [],
+			statements: EMPTY_STATEMENTS,
+			cells: EMPTY_CELLS,
+			cellCaptures: EMPTY_CAPTURES,
 			span: method.span
 		};
 	}
