@@ -118,7 +118,7 @@ class SemanticSignature {
 	public static function display(semanticType:CompilerType):String
 		return switch semanticType {
 			case TInt: "Int";
-			case TInt64: StdlibNames.INT64;
+			case TInt64: "Int64";
 			case TBool: "Bool";
 			case TFloat: "Float";
 			case TString: "String";

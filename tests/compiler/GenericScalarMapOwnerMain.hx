@@ -32,7 +32,7 @@ class GenericScalarMapOwnerMain {
 		for (type in ["Bool", "Int", "Int64", "Float", "String"])
 			rejects(declaration
 				+ 'function main():Int { var map:Map<String,$type>=[]; var view=new ReadView<$type>(map); return 0; }',
-				'ReadView<${type == "Int64" ? "haxe.Int64" : type}>');
+				'ReadView<$type>');
 		rejects(declaration
 			+ 'function main():Int { var map:Map<String,Bool>=[]; var view=new ReadView(map); return 0; }',
 			'ReadView<Bool>');

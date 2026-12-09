@@ -602,7 +602,8 @@ class WireCodecGenerator {
 				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, '@:id requires exactly one integer argument',
 					annotation.span);
 			switch annotation.arguments[0] {
-				case compiler.syntax.Ast.AstExpression.IntegerLiteral(value, _):
+				case compiler.syntax.Ast.AstExpression.IntegerLiteral(value, _),
+					compiler.syntax.Ast.AstExpression.HexBitsLiteral(value, _):
 					id = value;
 				default:
 					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, '@:id requires an integer literal argument',
@@ -1223,7 +1224,7 @@ class WireCodecGenerator {
 	function defaultValue(type:CompilerType, span:SourceSpan):TypedExpression
 		return switch type {
 			case TInt: intLiteral(0, span);
-			case TInt64: new TypedExpression(TCall(StdlibNames.INT64_OF_INT, [intLiteral(0, span)]), TInt64, span);
+			case TInt64: new TypedExpression(TIntLiteral(0), TInt64, span);
 			case TFloat: new TypedExpression(TFloatLiteral(0.0), TFloat, span);
 			case TBool: new TypedExpression(TBoolLiteral(false), TBool, span);
 			case TString: stringLiteral("", span);

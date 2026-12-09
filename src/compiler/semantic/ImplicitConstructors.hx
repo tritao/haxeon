@@ -311,8 +311,9 @@ class ImplicitConstructors {
 	/** Whether `expression` is a literal, which a field's descriptor can hold as its default. */
 	static function isLiteral(expression:AstExpression):Bool
 		return switch expression {
-			case IntegerLiteral(_, _), FloatLiteral(_, _), StringLiteral(_, _), BoolLiteral(_, _), NullLiteral(_): true;
-			case Negate(IntegerLiteral(_, _), _), Negate(FloatLiteral(_, _), _): true;
+			case IntegerLiteral(_, _), HexBitsLiteral(_, _), FloatLiteral(_, _), StringLiteral(_, _), BoolLiteral(_, _),
+				NullLiteral(_): true;
+			case Negate(IntegerLiteral(_, _), _), Negate(HexBitsLiteral(_, _), _), Negate(FloatLiteral(_, _), _): true;
 			default: false;
 		};
 

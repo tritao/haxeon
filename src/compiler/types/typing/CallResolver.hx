@@ -753,6 +753,10 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			default: null;
 		};
 		if (numberMethods != null) {
+			var build = numberMethods.module == StdlibNames.INT64_METHODS ? INT64_INTRINSICS.get(name) : null;
+			if (build != null)
+				return build(declaredBuiltinCall(StdlibNames.INT64_METHODS, "Int64", name, receiver, arguments, span,
+					scope));
 			var library = typeBuiltinMethod(numberMethods.module, numberMethods.kind, receiver, name, arguments, span,
 				scope);
 			if (library != null)
@@ -825,7 +829,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		if (leftOut != null)
 			fail(DiagnosticCode.NAME_OR_MEMBER, compiler.semantic.TargetOnly.unavailable(leftOut), span);
 		var size = arguments.length == 1 ? (switch arguments[0] {
-			case IntegerLiteral(value, _): value;
+			case IntegerLiteral(value, _) | HexBitsLiteral(value, _): value;
 			case _: 0;
 		}) : 0;
 		if (size <= 0)
@@ -3661,7 +3665,17 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	public static function builtinIntrinsics(module:String):Array<String>
 		return module == StdlibNames.ARRAY_METHODS ? [for (name in ARRAY_INTRINSICS.keys()) name]
 			: module == StdlibNames.STRING_METHODS ? [for (name in STRING_INTRINSICS.keys()) name]
-			: module == StdlibNames.MAP_METHODS ? [for (name in MAP_INTRINSICS.keys()) name] : [];
+			: module == StdlibNames.MAP_METHODS ? [for (name in MAP_INTRINSICS.keys()) name]
+			: module == StdlibNames.INT64_METHODS ? [for (name in INT64_INTRINSICS.keys()) name] : [];
+
+	/**
+	 * The Int64 methods the compiler implements: the conversions, which each target does with an instruction of its own
+	 * (`IrOpcode.Int64ToInt`, `Int64ToFloat`). `std.builtin.Int64Methods` declares exactly these as `extern` functions.
+	 */
+	static final INT64_INTRINSICS:Map<String, BuiltinCall -> TypedExpression> = [
+		"toInt" => call -> new TypedExpression(TCall(StdlibNames.INT64_TO_INT, [call.receiver]), TInt, call.span),
+		"toFloat" => call -> new TypedExpression(TCall(StdlibNames.INT64_TO_FLOAT, [call.receiver]), TFloat, call.span)
+	];
 
 	/** `result`, an operation that moves or removes the array's elements: what typing knew of its entries no longer holds. */
 	function movingEntries(call:BuiltinCall, result:TypedExpression):TypedExpression {

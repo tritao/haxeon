@@ -72,7 +72,7 @@ class BuiltinMethods {
 			type: "Int64",
 			// Haxe's class of the name, whose helpers (`make`, `ofInt`) ported code imports (ADR 0007 section 26).
 			compat: StdlibNames.INT64,
-			statics: ["MIN", "MAX", "parse"],
+			statics: ["MIN", "MAX", "parse", "fromHalves"],
 			methods: ["abs", "min", "max", "clamp", "sign", "toInt", "toFloat"]
 		},
 		{

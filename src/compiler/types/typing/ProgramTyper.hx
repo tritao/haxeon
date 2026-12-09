@@ -1749,7 +1749,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	/** The type of a constant value, or null for a case of an enum (checked by `constantExpression`). */
 	function constantValueType(value:compiler.syntax.Ast.AstExpression):Null<CompilerType> {
 		return switch value {
-			case IntegerLiteral(_, _): TInt;
+			case IntegerLiteral(_, _), HexBitsLiteral(_, _): TInt;
 			case FloatLiteral(_, _): TFloat;
 			case StringLiteral(_, _): TString;
 			case BoolLiteral(_, _): TBool;
@@ -1773,7 +1773,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 
 	function constantExpression(value:compiler.syntax.Ast.AstExpression, type:CompilerType, nullable:Bool):Bool {
 		return switch value {
-			case IntegerLiteral(_, _), FloatLiteral(_, _), StringLiteral(_, _), BoolLiteral(_, _): true;
+			case IntegerLiteral(_, _), HexBitsLiteral(_, _), FloatLiteral(_, _), StringLiteral(_, _),
+				BoolLiteral(_, _): true;
 			case NullLiteral(_): nullable;
 			case Negate(inner, _), Not(inner, _): constantExpression(inner, type, false);
 			case Add(left, right, _), Sub(left, right, _), Mul(left, right, _), Div(left, right, _),

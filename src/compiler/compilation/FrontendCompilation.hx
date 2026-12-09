@@ -3974,7 +3974,7 @@ class FrontendCompilation {
 			var value = argument.defaultValue;
 			var literal:Null<compiler.ir.model.Ir.IrDefault> = value == null
 				? (argument.optional ? NullDefault : null) : switch value {
-					case IntegerLiteral(number, _): IntDefault(number);
+					case IntegerLiteral(number, _) | HexBitsLiteral(number, _): IntDefault(number);
 					case FloatLiteral(number, _): FloatDefault(number);
 					case BoolLiteral(flag, _): BoolDefault(flag);
 					case NullLiteral(_): NullDefault;

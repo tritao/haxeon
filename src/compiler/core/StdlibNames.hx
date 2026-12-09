@@ -57,12 +57,9 @@ class StdlibNames {
 	public static inline final INT64 = "haxe.Int64";
 	public static inline final INT64_MAKE = "haxe.Int64.make";
 	public static inline final INT64_OF_INT = "haxe.Int64.ofInt";
-	public static inline final INT64_TO_INT = "haxe.Int64.toInt";
-	public static inline final INT64_TO_FLOAT = "haxe.Int64.toFloat";
 	public static inline final INT64_FROM_FLOAT = "haxe.Int64.fromFloat";
 	public static inline final INT64_HIGH = "haxe.Int64.int64High";
 	public static inline final INT64_LOW = "haxe.Int64.int64Low";
-	public static inline final INT64_FROM_UNSIGNED_FLOAT = "haxe.Int64.int64FromUnsignedFloat";
 	public static inline final INT64_ADD = "haxe.Int64.add";
 	public static inline final INT64_SUB = "haxe.Int64.sub";
 	public static inline final INT64_MUL = "haxe.Int64.mul";
@@ -240,6 +237,11 @@ class StdlibNames {
 	public static inline final INT_METHODS = "std.builtin.IntMethods";
 	public static inline final FLOAT_METHODS = "std.builtin.FloatMethods";
 	public static inline final INT64_METHODS = "std.builtin.Int64Methods";
+	/** `value.toInt()` and `value.toFloat()` on an Int64: the targets' own conversions, which the compiler expands. */
+	public static inline final INT64_TO_INT = "std.builtin.Int64Methods.toInt";
+	public static inline final INT64_TO_FLOAT = "std.builtin.Int64Methods.toFloat";
+	/** A Float cast to a UInt32 or UInt64 (ADR 0024): its unsigned value truncated toward zero, as 64 bits. */
+	public static inline final FLOAT_TO_UNSIGNED_BITS = "std.builtin.FloatMethods.unsignedBits";
 	public static inline final HASH_MAP = "std.collections.HashMap";
 	public static inline final OBSERVABLE_SOURCE = "std.reactive.ObservableSource";
 	public static inline final REACTIVE_RUNTIME = "std.reactive.ReactiveRuntime";
@@ -393,7 +395,7 @@ class StdlibNames {
 		INT64_FROM_FLOAT,
 		INT64_HIGH,
 		INT64_LOW,
-		INT64_FROM_UNSIGNED_FLOAT,
+		FLOAT_TO_UNSIGNED_BITS,
 		INT64_ADD,
 		INT64_SUB,
 		INT64_MUL,

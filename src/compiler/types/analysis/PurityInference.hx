@@ -836,7 +836,7 @@ private class PurityWalker {
 	/** Syntactically numeric: numeric literals, locals, declared call results, and arithmetic over them. */
 	function isNumeric(value:AstExpression):Bool
 		return switch value {
-			case IntegerLiteral(_, _), Int64Literal(_, _), FloatLiteral(_, _): true;
+			case IntegerLiteral(_, _), HexBitsLiteral(_, _), Int64Literal(_, _), FloatLiteral(_, _): true;
 			case Variable(name, _): isNumericLocal(name);
 			case Add(left, right, _), Sub(left, right, _), Mul(left, right, _), Div(left, right, _),
 				Mod(left, right, _): isNumeric(left) && isNumeric(right);
@@ -992,7 +992,8 @@ private class PurityWalker {
 	function expression(value:AstExpression):Bool {
 		return switch value {
 			case AnnotatedExpression(_, inner, _): expression(inner);
-			case IntegerLiteral(_, _), Int64Literal(_, _), FloatLiteral(_, _), StringLiteral(_, _), BoolLiteral(_, _),
+			case IntegerLiteral(_, _), HexBitsLiteral(_, _), Int64Literal(_, _), FloatLiteral(_, _),
+				StringLiteral(_, _), BoolLiteral(_, _),
 				NullLiteral(_),
 				Unreachable(_), EmptyExpression(_), BreakExpression(_), ContinueExpression(_),
 				NativeLayoutQuery(_, _, _, _), KeyPathLiteral(_, _, _), NewMap(_, _, _), DefaultArgument(_):
@@ -1191,7 +1192,7 @@ private class PurityWalker {
 				var primitive = entries.length > 0;
 				for (entry in entries)
 					switch entry.key {
-						case StringLiteral(_, _), IntegerLiteral(_, _):
+						case StringLiteral(_, _), IntegerLiteral(_, _), HexBitsLiteral(_, _):
 						default: primitive = false;
 					}
 				primitive;

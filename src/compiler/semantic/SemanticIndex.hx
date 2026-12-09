@@ -788,7 +788,7 @@ class SemanticIndex {
 
 	static function recoveredExpressionType(expression:AstExpression):CompilerType
 		return switch expression {
-			case IntegerLiteral(_, _): TInt;
+			case IntegerLiteral(_, _), HexBitsLiteral(_, _): TInt;
 			case FloatLiteral(_, _): TFloat;
 			case StringLiteral(_, _): TString;
 			case BoolLiteral(_, _): TBool;

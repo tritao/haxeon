@@ -42,6 +42,22 @@ internal extern function expNative(value:Float):Float;
 @:pure @:hlNative("haxeon_runtime", "__math_log")
 internal extern function logNative(value:Float):Float;
 
+/**
+	`value` truncated toward zero, as an `Int64`, without `toInt64`'s bounds: a value outside the range, or NaN, gives an
+	unspecified result. Haxe's `Int64.fromFloat` is it.
+**/
+@:pure @:hlNative("haxeon_runtime", "__int64_from_float")
+extern function truncateToInt64(value:Float):Int64;
+
+/**
+	The bits of the unsigned integer `value` truncated toward zero, for a cast from a `Float` to a `UInt32` or `UInt64`
+	(ADR 0024), which the compiler makes a call of: from 2^63 on, the `Int64` the same 64 bits make. A value outside 0 to
+	2^64, or NaN, gives an unspecified result.
+**/
+function unsignedBits(value:Float):Int64
+	return value >= 9223372036854775808.0 ? truncateToInt64(value - 9223372036854775808.0)
+		+ 0x8000000000000000 : truncateToInt64(value);
+
 
 /**
 	Float methods written in Haxe. A call `value.name(arguments)` on a `Float` is typed as `FloatMethods.name(value, arguments)`
@@ -160,7 +176,7 @@ class FloatMethods {
 	@:pure public static function toInt64(value:Float):Int64
 		return value != value ? 0 : value >= 9223372036854775807.0 ? Int64.MAX
 			: value <= -9223372036854775808.0 ? Int64.MIN
-			: haxe.Int64.fromFloat(value);
+			: truncateToInt64(value);
 
 	/** `value.sqrt()`: the square root; NaN below zero. */
 	@:pure public static inline function sqrt(value:Float):Float

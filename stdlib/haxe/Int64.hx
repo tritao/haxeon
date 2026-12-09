@@ -9,14 +9,6 @@ function int64High(value:haxe.Int64):Int
 	return Int64.toInt(Int64.shr(value, 32));
 
 /**
- * The bits of the unsigned integer `value` truncated toward zero, for a cast from a Float to a UInt32 or UInt64 (ADR 0024):
- * from 2^63 on, the Int64 the same 64 bits make. A value outside 0 to 2^64, or NaN, gives an unspecified result.
- */
-function int64FromUnsignedFloat(value:Float):haxe.Int64
-	return value >= 9223372036854775808.0 ? Int64.fromFloat(value - 9223372036854775808.0)
-		+ 0x8000000000000000 : Int64.fromFloat(value);
-
-/**
  * A signed 64-bit integer, in two's complement: arithmetic wraps on overflow. The operators work on it as on `Int` (`a + b`,
  * `a << 3`, `a < b`), as do these functions. A shift operator takes its count modulo 64, as `Int`'s takes it modulo 32
  * (`a >>> 64` is `a`); `shl`, `shr` and `ushr` give 0, or -1, for a count outside 0 to 63.
@@ -49,8 +41,8 @@ class Int64 {
 	public static extern function ofInt(value:Int):haxe.Int64;
 
 	/** `value` truncated toward zero. A value outside the range, or NaN, gives an unspecified result. */
-	@:hlNative("haxeon_runtime", "__int64_from_float")
-	public static extern function fromFloat(value:Float):haxe.Int64;
+	public static inline function fromFloat(value:Float):haxe.Int64
+		return std.builtin.FloatMethods.truncateToInt64(value);
 
 	/** The integer whose high 32 bits are `high` and low 32 bits are `low`. */
 	@:hlNative("haxeon_runtime", "__int64_make")

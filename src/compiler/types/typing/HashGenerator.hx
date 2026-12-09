@@ -99,7 +99,6 @@ class HashGenerator {
 					span));
 			case TFloat:
 				session.runtimeDependencyTracker.record(req.origin, StdlibNames.FLOAT_BITS);
-				session.runtimeDependencyTracker.record(req.origin, StdlibNames.INT64);
 				statements = floatHashStatements(value, span);
 			case TString:
 				statements = stringHashStatements(value, span);
@@ -266,11 +265,10 @@ class HashGenerator {
 			zero = new TypedExpression(TFloatLiteral(0.0), TFloat, span),
 			isZero = new TypedExpression(TEqual(value, zero), TBool, span),
 			bits = new TypedExpression(TLocal(bitsLocal), TInt64, span),
-			shifted = new TypedExpression(TCall(StdlibNames.INT64_USHR, [
-				bits,
-				new TypedExpression(TIntLiteral(32), TInt, span)
-			]), TInt64, span),
-			folded = new TypedExpression(TCall(StdlibNames.INT64_XOR, [bits, shifted]), TInt64, span),
+			shifted = new TypedExpression(TUnsignedShiftRight(bits, new TypedExpression(TIntLiteral(32), TInt, span)),
+				TInt64,
+				span),
+			folded = new TypedExpression(TBitXor(bits, shifted), TInt64, span),
 			hash = new TypedExpression(TCall(StdlibNames.INT64_TO_INT, [folded]), TInt, span);
 		return [
 			TIf(new TypedExpression(TNot(same), TBool, span),

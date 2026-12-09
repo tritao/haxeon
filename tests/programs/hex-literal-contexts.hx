@@ -33,6 +33,15 @@ function main():Int {
 	var unsigned:UInt32 = 7;
 	if ((unsigned & 0xFFFFFFFF) != 7 || !(unsigned < 0xFFFFFFFF))
 		return 8;
+	if (!(0xFFFFFFFF >= declared) || 0x80000000 > declared)
+		return 10;
+	var compound:Int64 = wide;
+	compound &= 0xFFFFFFFF;
+	if (compound != (wide & 0xFFFFFFFF))
+		return 11;
+	var colors = [0xFF000000, 0x80000000];
+	if (colors[0] != color || colors[1] >= 0)
+		return 12;
 	// A decimal literal is what it writes everywhere; one beyond Int's range is an Int64.
 	if (4294967295 != declared)
 		return 9;

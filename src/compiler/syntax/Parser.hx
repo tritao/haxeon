@@ -629,7 +629,7 @@ class Parser {
 				|| isInternalMember || isExternMember || isDynamic)) {
 				var value = parseRawEnumCase(underlying, nextImplicitInt, methodMetadata);
 				nextImplicitInt = switch value.value {
-					case IntegerLiteral(literal, _): literal + 1;
+					case IntegerLiteral(literal, _) | HexBitsLiteral(literal, _): literal + 1;
 					default: null;
 				};
 				values.push(value);
@@ -638,7 +638,7 @@ class Parser {
 			if (values != null && !rawEnum && !isStatic && isEnumAbstractValue(isFinal)) {
 				var value = parseEnumAbstractValue(name, underlying, nextImplicitInt, methodMetadata, memberVisibility);
 				nextImplicitInt = switch value.value {
-					case IntegerLiteral(literal, _): literal + 1;
+					case IntegerLiteral(literal, _) | HexBitsLiteral(literal, _): literal + 1;
 					default: null;
 				};
 				values.push(value);
@@ -4280,7 +4280,7 @@ class Parser {
 		if (Int64.compare(magnitude, limit) > 0)
 			return Int64Literal(signed, span);
 		if (hexadecimal && !negative && Int64.compare(signed, INT32_MAX) > 0)
-			signed = Int64.sub(signed, UINT32_RANGE);
+			return HexBitsLiteral(Int64.toInt(Int64.sub(signed, UINT32_RANGE)), span);
 		return IntegerLiteral(Int64.toInt(signed), span);
 	}
 
@@ -4342,7 +4342,8 @@ class Parser {
 	public static function expressionSpan(expression:AstExpression):SourceSpan
 		return switch expression {
 			case AnnotatedExpression(_, _, span): span;
-			case IntegerLiteral(_, span), Int64Literal(_, span), FloatLiteral(_, span), StringLiteral(_, span),
+			case IntegerLiteral(_, span), HexBitsLiteral(_, span), Int64Literal(_, span), FloatLiteral(_, span),
+				StringLiteral(_, span),
 				BoolLiteral(_, span),
 				NullLiteral(span), Unreachable(span),
 				EmptyExpression(span), ErrorExpression(span), Variable(_, span), TemporaryVariable(_, span),

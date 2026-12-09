@@ -295,7 +295,7 @@ class ApiModelBuilder {
 				typeParameters: [],
 				// An omitted code is a literal the parser made at the case's name, so it prints from its value.
 				rawValue: switch value.value {
-					case IntegerLiteral(code, _): Std.string(code);
+					case IntegerLiteral(code, _) | HexBitsLiteral(code, _): Std.string(code);
 					case StringLiteral(code, _): haxe.Json.stringify(code);
 					default: expressionText(value.value);
 				}

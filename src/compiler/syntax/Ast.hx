@@ -407,6 +407,13 @@ enum AstExpression {
 
 	IntegerLiteral(value:Int, span:SourceSpan);
 
+	/**
+	 * A hexadecimal literal of `0x80000000` to `0xFFFFFFFF`, as the `Int` whose 32 bits it writes: negative where an `Int`
+	 * takes it, as Haxe reads it, and the value its digits write where an `Int64`, `UInt32` or `UInt64` does, expected there
+	 * or beside one as an operand (ADR 0019, ADR 0024). Everywhere else it is `IntegerLiteral(bits)`.
+	 */
+	HexBitsLiteral(bits:Int, span:SourceSpan);
+
 	/** An integer literal beyond the 32-bit range: an `Int64` (ADR 0019). */
 	Int64Literal(value:haxe.Int64, span:SourceSpan);
 	FloatLiteral(value:Float, span:SourceSpan);

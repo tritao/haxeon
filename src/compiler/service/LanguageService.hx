@@ -3274,7 +3274,7 @@ class LanguageService {
 	static function recoveredExpressionType(expression:compiler.syntax.Ast.AstExpression):CompilerType
 		return switch expression {
 			case StringLiteral(_, _): TString;
-			case IntegerLiteral(_, _): TInt;
+			case IntegerLiteral(_, _), HexBitsLiteral(_, _): TInt;
 			case FloatLiteral(_, _): TFloat;
 			case BoolLiteral(_, _): TBool;
 			case New(name, _, _),

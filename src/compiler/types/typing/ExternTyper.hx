@@ -120,9 +120,8 @@ class ExternTyper {
 
 	static function isLiteral(expression:compiler.syntax.Ast.AstExpression):Bool
 		return switch expression {
-			case IntegerLiteral(_, _) | Int64Literal(_, _) | FloatLiteral(_, _) | StringLiteral(_, _) | BoolLiteral(_,
-				_)
-				| NullLiteral(_): true;
+			case IntegerLiteral(_, _) | HexBitsLiteral(_, _) | Int64Literal(_, _) | FloatLiteral(_, _): true;
+			case StringLiteral(_, _) | BoolLiteral(_, _) | NullLiteral(_): true;
 			default: false;
 		};
 

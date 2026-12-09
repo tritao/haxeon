@@ -240,6 +240,11 @@ class CanonicalComparison {
 						&& span(l1, r1);
 					default: false;
 				};
+			case HexBitsLiteral(l0, l1): switch right {
+					case HexBitsLiteral(r0, r1): l0 == r0
+						&& span(l1, r1);
+					default: false;
+				};
 			case Int64Literal(l0, l1): switch right {
 					case Int64Literal(r0, r1): haxe.Int64.compare(l0, r0) == 0
 						&& span(l1, r1);

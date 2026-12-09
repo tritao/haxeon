@@ -14,7 +14,7 @@ class BuiltinStaticsMain {
 			"the statics of Int are MIN, MAX, parse");
 		expectError("a type without statics", "return Array.MAX;", 'Array has no static "MAX"', "Array has no statics");
 		expectError("a Haxe helper of Int64", "return Int64.make(0, 1).toInt();", 'Int64 has no static "make"',
-			"the statics of Int64 are MIN, MAX, parse", "haxe.Int64");
+			"the statics of Int64 are MIN, MAX, parse, fromHalves", "haxe.Int64");
 		// A 64-bit literal is a constant of the built-in type, an inline one too: one ConstInt64 row, and no call into the
 		// compatibility package, which an Int64 once took its constants from.
 		var program = Frontend.compile("class Limits { public static inline final MAX:Int64 = 0x7FFFFFFFFFFFFFFF; }"

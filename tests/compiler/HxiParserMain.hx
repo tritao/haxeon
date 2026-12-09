@@ -99,7 +99,7 @@ class HxiParserMain {
 		var minimumIntProgram = new Parser(new Lexer(new SourceFile("MinimumInt.hx",
 			"function main():Int return 0x80000000;")).tokenize()).parseProgram();
 		switch minimumIntProgram.functions[0].body.statements[0] {
-			case Return(IntegerLiteral(value, _), _):
+			case Return(HexBitsLiteral(value, _), _):
 				expect(value == -2147483648, "hexadecimal high-bit literals should preserve their Int bit pattern");
 			case _:
 				throw "expected a hexadecimal integer return";

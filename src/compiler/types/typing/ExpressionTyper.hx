@@ -110,7 +110,8 @@ class ExpressionTyper {
 				}
 				session.currentContext.scopeMetadata(metadata, -1);
 				value;
-			case IntegerLiteral(_, _), Int64Literal(_, _), FloatLiteral(_, _), StringLiteral(_, _), BoolLiteral(_, _),
+			case IntegerLiteral(_, _), HexBitsLiteral(_, _), Int64Literal(_, _), FloatLiteral(_, _),
+				StringLiteral(_, _), BoolLiteral(_, _),
 				NullLiteral(_), Unreachable(_), EmptyExpression(_),
 				ErrorExpression(_):
 				typeLiteral(expression, expectedType);
@@ -1069,8 +1070,8 @@ class ExpressionTyper {
 					integer) ? null : IntValue(integer);
 			case TInt:
 				switch initializer {
-					case IntegerLiteral(value, _): IntValue(value);
-					case Negate(IntegerLiteral(value, _), _): IntValue(-value);
+					case IntegerLiteral(value, _) | HexBitsLiteral(value, _): IntValue(value);
+					case Negate(IntegerLiteral(value, _) | HexBitsLiteral(value, _), _): IntValue(-value);
 					case _: null;
 				};
 			case TFloat: var value = floatDefaultLiteral(initializer);
@@ -1090,17 +1091,17 @@ class ExpressionTyper {
 
 	static function floatDefaultLiteral(initializer:AstExpression):Null<Float>
 		return switch initializer {
-			case IntegerLiteral(value, _): value;
+			case IntegerLiteral(value, _) | HexBitsLiteral(value, _): value;
 			case FloatLiteral(value, _): value;
-			case Negate(IntegerLiteral(value, _), _): -value;
+			case Negate(IntegerLiteral(value, _) | HexBitsLiteral(value, _), _): -value;
 			case Negate(FloatLiteral(value, _), _): -value;
 			case _: null;
 		};
 
 	static function integerDefaultLiteral(initializer:AstExpression):Null<Int>
 		return switch initializer {
-			case IntegerLiteral(value, _): value;
-			case Negate(IntegerLiteral(value, _), _): -value;
+			case IntegerLiteral(value, _) | HexBitsLiteral(value, _): value;
+			case Negate(IntegerLiteral(value, _) | HexBitsLiteral(value, _), _): -value;
 			case _: null;
 		};
 
@@ -2251,8 +2252,8 @@ class ExpressionTyper {
 		// A Float cast to a UInt32 or UInt64 truncates as unsigned: through the 64 bits that hold every such value.
 		if (TypeRelations.isUnsignedInteger(targetType) && TypeRelations.integerKind(typedValue.type) == null
 			&& (sameType(typedValue.type, TFloat) || typedValue.type.match(TNativeScalar("f32")))) {
-			session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.INT64);
-			var bits = new TypedExpression(TCall(StdlibNames.INT64_FROM_UNSIGNED_FLOAT, [
+			session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.FLOAT_METHODS);
+			var bits = new TypedExpression(TCall(StdlibNames.FLOAT_TO_UNSIGNED_BITS, [
 				bodyTyper.coerce(typedValue, TFloat, "cast", DiagnosticCode.TYPE_CONSTRAINT)
 			]), TInt64, span);
 			return new TypedExpression(TCast(bits), targetType, span);
@@ -2322,7 +2323,7 @@ class ExpressionTyper {
 		}
 		if (expectedType != null && isSizedInteger(expectedType))
 			switch value {
-				case IntegerLiteral(number, _):
+				case IntegerLiteral(number, _) | HexBitsLiteral(number, _):
 					requireFits(-number, expectedType, span);
 					return new TypedExpression(TIntLiteral(-number), expectedType, span);
 				default:
@@ -2753,10 +2754,12 @@ class ExpressionTyper {
 					case TNativeScalar(name) if (name != "f32"): expectedType;
 					case _: TInt;
 				};
-				if ((type == TInt64 || TypeRelations.isUnsignedInteger(type)) && value < 0 && isHexadecimal(span))
-					return unsignedHexLiteral(value, type, span);
 				requireFits(value, type, span);
 				new TypedExpression(TIntLiteral(value), type, span);
+			case HexBitsLiteral(bits, span):
+				var wide = expectedType == null ? null : takesHexValue(compiler.types.Monomorphs.follow(expectedType));
+				wide != null ? unsignedHexLiteral(bits, wide, span) : typeLiteral(IntegerLiteral(bits, span),
+					expectedType);
 			case Int64Literal(value, span): typeInt64Literal(value, expectedType, span);
 			case FloatLiteral(value, span):
 				var type = switch expectedType {
@@ -2775,16 +2778,29 @@ class ExpressionTyper {
 	}
 
 	/**
-	 * Whether the literal at `span` is written in hexadecimal. The parser reads `0x80000000` to `0xFFFFFFFF` as the Int they
-	 * are the bits of, negative, as Haxe does, so `Int` code keeps that reading. A literal takes the type expected of it (ADR
-	 * 0024): where an Int64, UInt32 or UInt64 is expected, those digits are the value they write, 2^31 to 2^32 - 1, while a
-	 * negative decimal literal stays what it is.
+	 * `type` when a `HexBitsLiteral` there is the value its digits write, 2^31 to 2^32 - 1 (ADR 0024): an Int64, UInt32 or
+	 * UInt64. Null where it stays the Int its bits are, as Haxe reads it.
 	 */
-	static function isHexadecimal(span:SourceSpan):Bool {
-		if (span.generatedReason != null || span.end - span.start < 2)
-			return false;
-		var prefix = span.file.slice(span.start, span.start + 2);
-		return prefix == "0x" || prefix == "0X";
+	static function takesHexValue(type:CompilerType):Null<CompilerType>
+		return sameType(type, TInt64) || TypeRelations.isUnsignedInteger(type) ? type : null;
+
+	/**
+	 * The operands of a binary operator, `a` typed first. A literal operand takes the other operand's type (ADR 0024), so a
+	 * `HexBitsLiteral` is typed after the other side, against its type: beside an Int64, UInt32 or UInt64 it is the value
+	 * its digits write (`bits & 0xFFFFFFFF`). A comparison (`againstLeft`) types the right operand against the left's type.
+	 */
+	function typeOperands(a:AstExpression, b:AstExpression, scope:Scope,
+			againstLeft:Bool = false):{
+				left:TypedExpression,
+				right:TypedExpression
+			} {
+		if (a.match(HexBitsLiteral(_, _)) && !b.match(HexBitsLiteral(_, _))) {
+			var right = bodyTyper.typeExpression(b, scope);
+			return {left: bodyTyper.typeExpression(a, scope, takesHexValue(right.type)), right: right};
+		}
+		var left = bodyTyper.typeExpression(a, scope);
+		var expected = againstLeft ? left.type : b.match(HexBitsLiteral(_, _)) ? takesHexValue(left.type) : null;
+		return {left: left, right: bodyTyper.typeExpression(b, scope, expected)};
 	}
 
 	/** The hexadecimal Int literal `value`, negative, as the unsigned value of its 32 bits, of `type` (Int64, UInt32 or UInt64). */
@@ -2851,8 +2867,7 @@ class ExpressionTyper {
 
 	public function arithmetic(a:AstExpression, b:AstExpression, scope:Scope, add:Bool, span:SourceSpan,
 			expected:Null<CompilerType>):TypedExpression {
-		var left = bodyTyper.typeExpression(a, scope),
-			right = bodyTyper.typeExpression(b, scope);
+		var operands = typeOperands(a, b, scope), left = operands.left, right = operands.right;
 		if (compiler.types.Monomorphs.isUnbound(left.type) || compiler.types.Monomorphs.isUnbound(right.type)) {
 			var fixed = fixUnknownOperands(left, right);
 			left = fixed.left;
@@ -2916,8 +2931,7 @@ class ExpressionTyper {
 
 	public function numeric(a:AstExpression, b:AstExpression, scope:Scope, operation:Int,
 			span:SourceSpan):TypedExpression {
-		var left = bodyTyper.typeExpression(a, scope),
-			right = bodyTyper.typeExpression(b, scope);
+		var operands = typeOperands(a, b, scope), left = operands.left, right = operands.right;
 		if (compiler.types.Monomorphs.isUnbound(left.type) || compiler.types.Monomorphs.isUnbound(right.type)) {
 			var fixed = fixUnknownOperands(left, right);
 			left = fixed.left;
@@ -2939,8 +2953,7 @@ class ExpressionTyper {
 	}
 
 	public function modulo(a:AstExpression, b:AstExpression, scope:Scope, span:SourceSpan):TypedExpression {
-		var left = bodyTyper.typeExpression(a, scope),
-			right = bodyTyper.typeExpression(b, scope);
+		var operands = typeOperands(a, b, scope), left = operands.left, right = operands.right;
 		if (compiler.types.Monomorphs.isUnbound(left.type) || compiler.types.Monomorphs.isUnbound(right.type)) {
 			var fixed = fixUnknownOperands(left, right);
 			left = fixed.left;
@@ -2969,8 +2982,7 @@ class ExpressionTyper {
 
 	public function bitwise(a:AstExpression, b:AstExpression, scope:Scope, operation:Int,
 			span:SourceSpan):TypedExpression {
-		var left = bodyTyper.typeExpression(a, scope),
-			right = bodyTyper.typeExpression(b, scope);
+		var operands = typeOperands(a, b, scope), left = operands.left, right = operands.right;
 		if (compiler.types.Monomorphs.isUnbound(left.type) || compiler.types.Monomorphs.isUnbound(right.type)) {
 			var fixed = fixUnknownOperands(left, right);
 			left = fixed.left;
@@ -3021,11 +3033,11 @@ class ExpressionTyper {
 
 		if (!isIntegerOperand(left.type) || !isIntegerOperand(right.type))
 			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Bitwise operators require integer operands", span);
-		var sizedLiteralOperand = givesLiteralType(left.type) ? sizedLiteral(right, left.type) : null;
+		var sizedLiteralOperand = isSizedInteger(left.type) ? sizedLiteral(right, left.type) : null;
 		if (sizedLiteralOperand != null)
 			right = sizedLiteralOperand;
 		else {
-			sizedLiteralOperand = givesLiteralType(right.type) ? sizedLiteral(left, right.type) : null;
+			sizedLiteralOperand = isSizedInteger(right.type) ? sizedLiteral(left, right.type) : null;
 			if (sizedLiteralOperand != null)
 				left = sizedLiteralOperand;
 		}
@@ -3044,8 +3056,7 @@ class ExpressionTyper {
 	public function comparison(a:AstExpression, b:AstExpression, scope:Scope, operation:Int, span:SourceSpan,
 			?symbol:String,
 			reversed:Bool = false):TypedExpression {
-		var left = bodyTyper.typeExpression(a, scope),
-			right = bodyTyper.typeExpression(b, scope, left.type);
+		var operands = typeOperands(a, b, scope, true), left = operands.left, right = operands.right;
 		// The operands meet as Haxe unifies them: `None == other` fixes the parameter of one from the other.
 		if (compiler.types.Monomorphs.containsUnbound(left.type)
 			|| compiler.types.Monomorphs.containsUnbound(right.type)) {
@@ -3450,8 +3461,7 @@ class ExpressionTyper {
 	}
 
 	function notEqual(a:AstExpression, b:AstExpression, scope:Scope, span:SourceSpan):TypedExpression {
-		var left = bodyTyper.typeExpression(a, scope),
-			right = bodyTyper.typeExpression(b, scope, left.type);
+		var operands = typeOperands(a, b, scope, true), left = operands.left, right = operands.right;
 		// The operands meet as Haxe unifies them: `None == other` fixes the parameter of one from the other.
 		if (compiler.types.Monomorphs.containsUnbound(left.type)
 			|| compiler.types.Monomorphs.containsUnbound(right.type)) {
@@ -3515,7 +3525,7 @@ class ExpressionTyper {
 		var hasFloat = sameType(leftNumeric, TFloat) || sameType(rightNumeric, TFloat);
 		if (wide != null && (hasFloat || hasFloat32))
 			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION,
-				'${numberName(wide)} and Float arithmetic requires an explicit conversion', span);
+				'${SemanticSignature.display(wide)} and Float arithmetic requires an explicit conversion', span);
 		var other = sameType(leftNumeric, single) ? rightInteger : leftInteger;
 		var type = if (leftInteger != null && rightInteger != null && (!forceFloat || wide != null))
 			integerOperationType(leftNumeric, rightNumeric, span) else if (hasFloat32 && !hasFloat
@@ -3529,27 +3539,16 @@ class ExpressionTyper {
 	}
 
 	/**
-	 * A numeric literal (or its negation) as a literal of the type `type` beside it (ADR 0024): a Float32, a narrow integer
-	 * that holds its value, or, for a hexadecimal literal that `Int` reads as negative (`0xFFFFFFFF`), the value its digits
-	 * write where an Int64, UInt32 or UInt64 takes it. Null for any other expression or type.
+	 * A numeric literal (or its negation) as a literal of the sized type `type`: a Float32, or a narrow integer that holds
+	 * its value. Null for any other expression or type.
 	 */
-	function sizedLiteral(value:TypedExpression, type:CompilerType):Null<TypedExpression> {
+	static function sizedLiteral(value:TypedExpression, type:CompilerType):Null<TypedExpression> {
 		if (type.match(TNativeScalar("f32")))
 			return float32Literal(value);
-		switch value.expression {
-			case TIntLiteral(number) if (number < 0 && (sameType(type, TInt64) || TypeRelations.isUnsignedInteger(type))
-				&& isHexadecimal(value.span)):
-				return unsignedHexLiteral(number, type, value.span);
-			default:
-		}
 		var number = integerLiteralValue(value);
 		return !isSizedInteger(type) || number == null
 			|| !literalFits(number, type) ? null : new TypedExpression(TIntLiteral(number), type, value.span);
 	}
-
-	/** Whether a bitwise operand of `type` gives its type to a literal on the other side: a sized integer or an Int64. */
-	static function givesLiteralType(type:CompilerType):Bool
-		return isSizedInteger(type) || sameType(type, TInt64);
 
 	/** Whether `type` is a sized integer type: Int8, UInt8, Int16, UInt16, UInt32 or UInt64, not Int or Int64. */
 	static function isSizedInteger(type:CompilerType):Bool
@@ -3568,13 +3567,9 @@ class ExpressionTyper {
 		if (type != null)
 			return type;
 		throw new CompileError(new Diagnostic(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION,
-			'${numberName(left)} and ${numberName(right)} have no integer type that holds both: convert one explicitly',
+			'${SemanticSignature.display(left)} and ${SemanticSignature.display(right)} have no integer type that holds both: convert one explicitly',
 			span));
 	}
-
-	/** A number type's name in a diagnostic: Int64 as code writes it. */
-	static function numberName(type:CompilerType):String
-		return sameType(type, TInt64) ? "Int64" : SemanticSignature.display(type);
 
 	/** Whether a bitwise operator takes `type`: an integer type. */
 	static function isIntegerOperand(type:CompilerType):Bool

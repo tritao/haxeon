@@ -21,6 +21,13 @@ class Int64Methods {
 	@:onType public static inline final MAX:Int64 = 0x7FFFFFFFFFFFFFFF;
 
 	/**
+		`Int64.fromHalves(high, low)`: the `Int64` whose high 32 bits are `high` and low 32 bits are `low`, as a wire or a
+		memory layout splits one.
+	**/
+	@:pure @:onType public static inline function fromHalves(high:Int, low:Int):Int64
+		return ((high:Int64) << 32) | ((low:Int64) & 0xFFFFFFFF);
+
+	/**
 		`Int64.parse(text, radix)`: the `Int64` that `text` is, in base `radix` (2 to 36), read as `Int.parse` reads an `Int`.
 		`OutOfRange` beyond the 64-bit range.
 	**/

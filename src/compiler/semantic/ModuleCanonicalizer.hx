@@ -689,7 +689,8 @@ class ModuleCanonicalizer {
 		return switch e {
 			case AnnotatedExpression(metadata, inner,
 				span): AnnotatedExpression(metadata, canonicalExpression(inner, module, entry, locals, aliases), span);
-			case IntegerLiteral(_, _), Int64Literal(_, _), FloatLiteral(_, _), StringLiteral(_, _), BoolLiteral(_, _),
+			case IntegerLiteral(_, _), HexBitsLiteral(_, _), Int64Literal(_, _), FloatLiteral(_, _),
+				StringLiteral(_, _), BoolLiteral(_, _),
 				NullLiteral(_),
 				Unreachable(_), EmptyExpression(_), BreakExpression(_), ContinueExpression(_),
 				ErrorExpression(_), TemporaryVariable(_, _), DeclaredVariable(_, _, _), DefaultArgument(_): e;
