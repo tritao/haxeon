@@ -2,7 +2,6 @@ package haxeon.audio;
 
 import haxeon.platform.BindingError;
 
-import haxe.Int64;
 import nativekit.ffi.NativeKitAudio;
 import nativekit.ffi.NativeKitAudioTypes;
 

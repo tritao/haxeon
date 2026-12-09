@@ -98,7 +98,7 @@ class CHeaderEmitter {
 			case Void: "Void";
 			case I32: "Int";
 			case EnumTag(name): 'EnumTag<$name>';
-			case I64: "haxe.Int64";
+			case I64: "Int64";
 			case Bool: "Bool";
 			case F32: "Float32";
 			case F64: "Float";

@@ -11,14 +11,14 @@ import nativekit.ffi.NativeKitTypes.Handle;
  * dialog `Cancelled` among them.
  */
 internal enum Completion {
-	ClipboardText(request:haxe.Int64, text:Result<String, NativeKitError>);
-	ClipboardFiles(request:haxe.Int64, paths:Result<Array<String>, NativeKitError>);
-	ClipboardResources(request:haxe.Int64, items:Result<Array<Resource>, NativeKitError>);
-	DialogResources(request:haxe.Int64, items:Result<Array<Resource>, NativeKitError>);
-	DialogMessage(request:haxe.Int64, answer:Result<MessageAnswer, NativeKitError>);
-	WebViewEvaluation(request:haxe.Int64, json:Result<String, NativeKitError>);
-	ResourceCommit(request:haxe.Int64, downloadInitiated:Result<Bool, NativeKitError>);
-	ResourceData(request:haxe.Int64, bytes:Result<std.bytes.Bytes, NativeKitError>);
+	ClipboardText(request:Int64, text:Result<String, NativeKitError>);
+	ClipboardFiles(request:Int64, paths:Result<Array<String>, NativeKitError>);
+	ClipboardResources(request:Int64, items:Result<Array<Resource>, NativeKitError>);
+	DialogResources(request:Int64, items:Result<Array<Resource>, NativeKitError>);
+	DialogMessage(request:Int64, answer:Result<MessageAnswer, NativeKitError>);
+	WebViewEvaluation(request:Int64, json:Result<String, NativeKitError>);
+	ResourceCommit(request:Int64, downloadInitiated:Result<Bool, NativeKitError>);
+	ResourceData(request:Int64, bytes:Result<std.bytes.Bytes, NativeKitError>);
 
 	/** A task reported progress; its request stays open. */
 	TaskProgress(task:Handle, data:std.bytes.Bytes);

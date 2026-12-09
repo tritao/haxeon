@@ -1,6 +1,5 @@
 package haxeon.ui.host;
 
-import haxe.Int64;
 import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitStatus;
 import haxeon.platform.Runtime;
@@ -103,9 +102,8 @@ class UiHostContext {
 	}
 
 	/** Whether the platform has `capability`, one of NativeKit's capability flags. */
-	public function supports(capability:Int64):Bool {
-		return Int64.compare(Int64.and(NativeKit.nk_get_capabilities(), capability),
-			Int64.ofInt(0)) != 0;
+	public function supports(capability:Capabilities):Bool {
+		return NativeKit.nk_get_capabilities().contains(capability);
 	}
 
 	/** Called by a host that has system bars or a software keyboard; `bottom` includes the keyboard. */

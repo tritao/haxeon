@@ -43,7 +43,7 @@ fixture_path=$(bash "$repo_dir/tests/integration/build-cxx-string-view-fixture.s
 test "$fixture_path" = "$library_path"
 grep -q 'std::string_view(arg0, arg0__length)' "$repo_dir/out/cxx_string_view_generated.cpp"
 grep -q 'public function count(value:String):Int' "$repo_dir/out/cxx_string_view_projection/Text.hx"
-grep -q 'haxe.Int64.ofInt(__cxx_value_bytes_0.length)' "$repo_dir/out/cxx_string_view_projection/Text.hx"
+grep -q 'value, __cxx_value_bytes_0.length)' "$repo_dir/out/cxx_string_view_projection/Text.hx"
 
 "$repo_dir/scripts/haxeon" dev run --cp tests/runtime CxxStringViewMain \
 	"$repo_dir/out/cxx-string-view-test.hl" "$repo_dir/out/cxx_string_view_fixture.hxi" "$repo_dir/out/cxx_string_view_projection/Text.hx" \

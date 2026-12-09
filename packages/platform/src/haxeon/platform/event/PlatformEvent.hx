@@ -44,12 +44,12 @@ enum PlatformEvent {
 	WebViewNavigationFailed(source:Handle, category:NavigationError, message:String);
 
 	/** A web view's page wants to load `url`; the host allows or blocks it. */
-	WebViewNavigationRequest(source:Handle, request:haxe.Int64, url:String);
+	WebViewNavigationRequest(source:Handle, request:Int64, url:String);
 
 
 
 	/** A native event with no typed case. */
-	Raw(kind:EventKind, source:Handle, request:haxe.Int64, result:NativeResult,
+	Raw(kind:EventKind, source:Handle, request:Int64, result:NativeResult,
 		flags:Int, dataCount:Int, data:std.bytes.Bytes);
 
 	/** The user asked to close a window. */
@@ -126,7 +126,7 @@ enum PlatformEvent {
 	SurfaceLost(source:Handle);
 
 	/** A submitted surface frame finished. */
-	SurfaceFrameComplete(source:Handle, frameToken:haxe.Int64, outcome:Result<Void, NativeKitError>);
+	SurfaceFrameComplete(source:Handle, frameToken:Int64, outcome:Result<Void, NativeKitError>);
 
 	/** The system opened resources with the app, as when the user opens a file with it. */
 	ResourcesOpened(items:Array<Resource>);
@@ -138,16 +138,16 @@ enum PlatformEvent {
 	ResourceDrop(source:Handle, x:Float, y:Float, text:Null<String>, items:Array<Resource>);
 
 	/** A resource cache asset loaded. */
-	ResourceAssetReady(source:Handle, request:haxe.Int64);
+	ResourceAssetReady(source:Handle, request:Int64);
 
 	/** A resource cache asset failed to load. */
-	ResourceAssetLoadFailed(source:Handle, request:haxe.Int64, error:NativeKitError);
+	ResourceAssetLoadFailed(source:Handle, request:Int64, error:NativeKitError);
 
 	/** An audio clip loaded. */
-	AudioClipReady(source:Handle, request:haxe.Int64);
+	AudioClipReady(source:Handle, request:Int64);
 
 	/** An audio clip failed to load. */
-	AudioClipLoadFailed(source:Handle, request:haxe.Int64, error:NativeKitError);
+	AudioClipLoadFailed(source:Handle, request:Int64, error:NativeKitError);
 
 	/** An audio voice finished loading. */
 	AudioVoiceReady(source:Handle);

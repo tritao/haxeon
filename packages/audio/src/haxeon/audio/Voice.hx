@@ -57,14 +57,14 @@ class Voice implements Disposable {
 	}
 
 	/** Schedules playback at an absolute process-wide audio time in PCM frames. */
-	public function scheduleStart(timeFrames:haxe.Int64):Void {
+	public function scheduleStart(timeFrames:Int64):Void {
 		ensureLive();
 		AudioResult.check(NativeKitAudio.nk_audio_voice_schedule_start(value, timeFrames),
 			"audio.voice.scheduleStart");
 	}
 
 	/** Schedules playback to stop at an absolute process-wide audio time in PCM frames. */
-	public function scheduleStop(timeFrames:haxe.Int64):Void {
+	public function scheduleStop(timeFrames:Int64):Void {
 		ensureLive();
 		AudioResult.check(NativeKitAudio.nk_audio_voice_schedule_stop(value, timeFrames),
 			"audio.voice.scheduleStop");
@@ -78,15 +78,15 @@ class Voice implements Disposable {
 	}
 
 	/** Fades between linear gains over a duration in PCM frames. */
-	public function fade(volumeBegin:Float, volumeEnd:Float, durationFrames:haxe.Int64):Void {
+	public function fade(volumeBegin:Float, volumeEnd:Float, durationFrames:Int64):Void {
 		ensureLive();
 		AudioResult.check(NativeKitAudio.nk_audio_voice_fade(value, volumeBegin, volumeEnd, durationFrames),
 			"audio.voice.fade");
 	}
 
 	/** Fades between linear gains at an absolute process-wide audio time in PCM frames. */
-	public function fadeAt(volumeBegin:Float, volumeEnd:Float, durationFrames:haxe.Int64,
-			timeFrames:haxe.Int64):Void {
+	public function fadeAt(volumeBegin:Float, volumeEnd:Float, durationFrames:Int64,
+			timeFrames:Int64):Void {
 		ensureLive();
 		AudioResult.check(NativeKitAudio.nk_audio_voice_fade_at(value, volumeBegin, volumeEnd, durationFrames,
 			timeFrames),

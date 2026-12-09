@@ -118,7 +118,7 @@ class HostIdleFrames {
 		options.width = 320;
 		options.height = 160;
 		options.onFrameRendered = () -> {
-			if (frames < counts.length) counts[frames] = haxe.Int64.toFloat(Collector.allocations());
+			if (frames < counts.length) counts[frames] = Collector.allocations().toFloat();
 			frames++;
 		};
 		UiHost.run(host -> new IdleApp(host), options);

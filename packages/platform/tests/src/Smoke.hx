@@ -34,9 +34,9 @@ class Smoke {
 		if (NativeKit.nk_api_version() != NativeKitConstants.NK_API_VERSION)
 			return 1;
 
-		var capabilityMask = Capabilities.window().with(Capabilities.accessibility());
-		if (!capabilityMask.contains(Capabilities.window()) || !capabilityMask.contains(Capabilities.accessibility())
-			|| capabilityMask.without(Capabilities.window()).contains(Capabilities.window()))
+		var capabilityMask = Capabilities.Window.insert(Capabilities.Accessibility);
+		if (!capabilityMask.contains(Capabilities.Window) || !capabilityMask.contains(Capabilities.Accessibility)
+			|| capabilityMask.remove(Capabilities.Window).contains(Capabilities.Window))
 			return 16;
 
 		var initOptions = new InitOptions();
@@ -58,7 +58,7 @@ class Smoke {
 			return 24;
 		// Mutable counted buffers derive capacity and copy native writes back on GC Wasm.
 		var receive = NativeKit.nk_transport_receive(TransportHandle.invalid(), std.bytes.Bytes.alloc(16));
-		if (receive.status != Result.ErrorInvalidHandle || haxe.Int64.toInt(receive.out_received) != 0)
+		if (receive.status != Result.ErrorInvalidHandle || receive.out_received.toInt() != 0)
 			return 25;
 		var resultErrorOk = false;
 		try
@@ -347,7 +347,7 @@ class Smoke {
 	var before = std.memory.Collector.allocations();
 	var event = new nativekit.ffi.NativeKitTypes.Event();
 	var made = std.memory.Collector.allocations() - before;
-	Expect.equal(haxe.Int64.toInt(made), 2);
+	Expect.equal(made.toInt(), 2);
 	Expect.equal(event.get_kind(), nativekit.ffi.NativeKitTypes.EventKind.None);
 	#end
 }

@@ -15,14 +15,14 @@ class Notification {
 	/** Whether the platform showed it. */
 	public final shown:Future<Result<Void, NativeKitError>>;
 
-	final request:haxe.Int64;
+	final request:Int64;
 	final events:EventPump;
 	final shownPromise = new Promise<Result<Void, NativeKitError>>();
 	var activated:Null<String->Void> = null;
 	var dismissed:Null<Void->Void> = null;
 	var ended = false;
 
-	function new(events:EventPump, request:haxe.Int64) {
+	function new(events:EventPump, request:Int64) {
 		this.events = events;
 		this.request = request;
 		shown = shownPromise.future;

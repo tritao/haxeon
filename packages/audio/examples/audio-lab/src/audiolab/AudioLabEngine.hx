@@ -73,7 +73,7 @@ class AudioLabEngine implements Disposable {
 	var stereoDelay:Null<BusEffect> = null;
 	var reverb:Null<BusEffect> = null;
 	var dynamics:Null<BusEffect> = null;
-	var nextLiveFrame:haxe.Int64 = haxe.Int64.ofInt(0);
+	var nextLiveFrame:Int64 = 0;
 	static inline var LOOKAHEAD:Int = 4800;
 
 	final target:DspRenderTarget;
@@ -162,7 +162,7 @@ class AudioLabEngine implements Disposable {
 			switch liveDsp.attachToDevice() {
 				case Ok():
 					liveDsp.setBus(musicBus);
-					nextLiveFrame = haxe.Int64.add(Mixer.timeFrames(), haxe.Int64.ofInt(LOOKAHEAD));
+					nextLiveFrame = Mixer.timeFrames() + LOOKAHEAD;
 					if (reverb != null) reverb.reset();
 					if (stereoDelay != null) stereoDelay.reset();
 				case Err(error):
@@ -243,9 +243,9 @@ class AudioLabEngine implements Disposable {
 			deltaSeconds = 0.0;
 		elapsed += deltaSeconds.min(0.1);
 		if (liveDsp != null) {
-			var minimumFrame = haxe.Int64.add(Mixer.timeFrames(), haxe.Int64.ofInt(BLOCK_SIZE * 2));
-			if (haxe.Int64.compare(nextLiveFrame, minimumFrame) < 0)
-				nextLiveFrame = haxe.Int64.add(Mixer.timeFrames(), haxe.Int64.ofInt(LOOKAHEAD));
+			var minimumFrame = Mixer.timeFrames() + BLOCK_SIZE * 2;
+			if (nextLiveFrame < minimumFrame)
+				nextLiveFrame = Mixer.timeFrames() + LOOKAHEAD;
 		}
 		var blockSeconds = BLOCK_SIZE / SAMPLE_RATE;
 		var guard = 0;
@@ -307,7 +307,7 @@ class AudioLabEngine implements Disposable {
 		if (liveDsp != null) {
 			liveEvents.sort((a, b) -> a.frameOffset - b.frameOffset);
 			if (liveEvents.length > 0) liveDsp.schedule(nextLiveFrame, liveEvents);
-			nextLiveFrame = haxe.Int64.add(nextLiveFrame, haxe.Int64.ofInt(BLOCK_SIZE));
+			nextLiveFrame = nextLiveFrame + BLOCK_SIZE;
 		}
 		var total:Float = 0.0;
 		var highest:Float = 0.0;

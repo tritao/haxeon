@@ -610,10 +610,9 @@ class HxiHaxeEmitter {
 						var layout = abi.layout(representation);
 						if (layout == null)
 							throw new InternalError("Missing native flags layout");
-						var wide = layout.size == 8,
-							rawType = wide ? "haxe.Int64" : "Int";
+						var rawType = layout.size == 8 ? "Int64" : "Int";
 						output.add('/** Native boundary: discard bits not declared by this interface; fromRaw remains strict. */\n');
-						output.add('@:pure inline function __hxi_flags_from_native_$name(value:$rawType):${projected.haxeType} return ${nativeFlagsRead(projected.haxeType, "value", mask, wide)};\n');
+						output.add('@:pure inline function __hxi_flags_from_native_$name(value:$rawType):${projected.haxeType} return ${nativeFlagsRead(projected.haxeType, "value", mask)};\n');
 					default:
 				}
 		var emittedEnumDecoders = false, enumDecoderModule = functionModule;
@@ -626,9 +625,10 @@ class HxiHaxeEmitter {
 						output.add('class ${upperFirst(enumDecoderModule)}EnumDecoders {\n');
 						emittedEnumDecoders = true;
 					}
-					var projected = projectedTypeReferenceName(declaration.name, profile);
-					var guard = nativeEnumCodeGuard([for (value in declaration.values) value.value]);
-					output.add('public static function decode${declaration.name}(value:Int):$projected {\n');
+					var projected = projectedTypeReferenceName(declaration.name, profile),
+						wide = abi.classify(Named(declaration.nativeName)).match(EnumerationValue(_, 64, _));
+					var guard = nativeEnumCodeGuard([for (value in declaration.values) value.value], wide);
+					output.add('public static function decode${declaration.name}(value:${wide ? "Int64" : "Int"}):$projected {\n');
 					output.add('if ($guard) return cast value;\n');
 					output.add('throw "Unknown native enum ${declaration.nativeName} value"; }\n');
 				}
@@ -850,44 +850,20 @@ class HxiHaxeEmitter {
 								case _: 0;
 							};
 						emitDocumentation(output, model, name);
-						if (flags && bits == 64) {
-							output.add('abstract $projectedName(haxe.Int64) from haxe.Int64 to haxe.Int64 {\n');
-							for (value in values) {
-								emitDocumentation(output, model, '$name.${value.name}', "\t");
-								var projectedValue = projectedEnumValueName(projectedEnum, value.name),
-									methodName = lowerFirst(projectedValue),
-									low = haxe.Int64.and(value.value, haxe.Int64.parseString("4294967295")),
-									high = haxe.Int64.ushr(value.value, 32),
-									highLiteral = int64PartAsInt(high),
-									lowLiteral = int64PartAsInt(low);
-								output.add('\tpublic static inline function $methodName():$projectedName return cast haxe.Int64.make($highLiteral, $lowLiteral);\n');
-							}
-							output.add('\tpublic inline function contains(flag:$projectedName):Bool return haxe.Int64.compare(haxe.Int64.and(this, flag), flag) == 0;\n');
-							output.add('\tpublic inline function with(flag:$projectedName):$projectedName return cast haxe.Int64.or(this, flag);\n');
-							output.add('\tpublic inline function without(flag:$projectedName):$projectedName return cast haxe.Int64.and(this, haxe.Int64.xor(flag, -1));\n');
-							output.add('\tpublic var rawValue(get, never):haxe.Int64;\n\tinline function get_rawValue():haxe.Int64 return this;\n');
-							output.add('}\n');
-						} else {
-							// A closed set of codes is a raw-value enum; combinable bits stay Flags.
-							var rawEnum = !flags && underlying.haxeType == "Int";
-							output.add(flags
-								? 'enum abstract $projectedName(${underlying.haxeType}) implements Flags {\n'
-								: rawEnum ? 'enum $projectedName:Int {\n'
-								: 'enum abstract $projectedName(${underlying.haxeType}) {\n');
-							for (value in values) {
-								emitDocumentation(output, model, '$name.${value.name}', "\t");
-								var projectedValue = projectedEnumValueName(projectedEnum, value.name),
-									literalValue = flags
-										&& bits == 32
-										&& haxe.Int64.compare(value.value,
-										haxe.Int64.parseString("2147483647")) > 0 ? haxe.Int64.sub(value.value,
-										haxe.Int64.parseString("4294967296")) : value.value,
-									literal = haxe.Int64.toStr(literalValue);
-								output.add(rawEnum
-									? '\t$projectedValue = $literal;\n' : '\tvar $projectedValue = $literal;\n');
-							}
-							output.add('}\n');
+						// A closed set of codes is a raw-value enum; combinable bits stay Flags.
+						var rawEnum = !flags && underlying.haxeType == "Int";
+						output.add(flags
+							? 'enum abstract $projectedName(${underlying.haxeType}) implements Flags {\n'
+							: rawEnum ? 'enum $projectedName:Int {\n'
+							: 'enum abstract $projectedName(${underlying.haxeType}) {\n');
+						for (value in values) {
+							emitDocumentation(output, model, '$name.${value.name}', "\t");
+							var projectedValue = projectedEnumValueName(projectedEnum, value.name),
+								literal = bits == 64 ? int64Literal(value.value) : int64PartAsInt(value.value);
+							output.add(rawEnum
+								? '\t$projectedValue = $literal;\n' : '\tvar $projectedValue = $literal;\n');
 						}
+						output.add('}\n');
 					case _:
 				}
 		if (emitTypes)
@@ -1010,16 +986,14 @@ class HxiHaxeEmitter {
 										case IntegerValue(_, _): "I32";
 										case _: throw new InternalError('Invalid length field "${lengthField.name}"');
 									},
-										lengthExpression = lengthAccess == "I64"
-										? "haxe.Int64.ofInt(values.length)" : "values.length",
+										lengthExpression = "values.length",
 										rootSlot = Std.int(fieldOffset / pointerSize) + 1;
 								emitDocumentation(output, model, '$name.${field.name}', "\t");
 								output.add('\tpublic function set_$fieldName(values:Array<$pointed>):Void { var bytes = $pointed.arrayOf(values); ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1})[$rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $lengthExpression); }\n');
 								var pointedStruct = Lambda.find(plan.structures, value -> value.name == pointed);
 								if (pointedStruct != null
 									&& pointerFreeValue(Named(pointedStruct.nativeName), declarations, [])) {
-									var packedLength = lengthAccess == "I64"
-										? "haxe.Int64.ofInt(values.length)" : "values.length";
+									var packedLength = "values.length";
 									output.add('\tpublic function set_${fieldName}_packed(values:${pointed}Buffer):Void { var bytes = values.__hxi_bytes(); ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1})[$rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $packedLength); }\n');
 								}
 								continue;
@@ -1038,10 +1012,9 @@ class HxiHaxeEmitter {
 								usesUtf8StringCopies = true;
 								usesPointerFields = true;
 								var lengthAccess = lengthBytes == 8 ? "I64" : "I32",
-									lengthExpression = lengthBytes == 8
-										? "haxe.Int64.ofInt(values.length)" : "values.length",
+									lengthExpression = "values.length",
 									countExpression = lengthBytes == 8
-										? 'haxe.Int64.toInt(${model.name}.__hxi_struct_getI64(this, ${abi.fieldOffset(name, lengthField.name)}))'
+										? '${model.name}.__hxi_struct_getI64(this, ${abi.fieldOffset(name, lengthField.name)}).toInt()'
 										: '${model.name}.__hxi_struct_getI32(this, ${abi.fieldOffset(name, lengthField.name)})',
 									rootSlot = Std.int(fieldOffset / pointerSize) + 1;
 								emitDocumentation(output, model, '$name.${field.name}', "\t");
@@ -1053,7 +1026,7 @@ class HxiHaxeEmitter {
 							usesPointerFields = true;
 							var lengthAccess = lengthBytes == 8 ? "I64" : "I32",
 								rootSlot = Std.int(fieldOffset / pointerSize) + 1,
-								lengthExpression = lengthBytes == 8 ? "haxe.Int64.ofInt(value.length)" : "value.length";
+								lengthExpression = "value.length";
 							emitDocumentation(output, model, '$name.${field.name}', "\t");
 							output.add('\tpublic inline function get_${fieldName}_bytes():std.bytes.Bytes return ${model.name}.__hxi_struct_copy_pointer(this, $fieldOffset, ${abi.fieldOffset(name, lengthField.name)}, $lengthBytes);\n');
 							output.add('\tpublic function set_${fieldName}_bytes(value:std.bytes.Bytes):Void { ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1})[$rootSlot] = value; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, value); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $lengthExpression); }\n');
@@ -1090,11 +1063,10 @@ class HxiHaxeEmitter {
 									? 'cast ${model.name}.__hxi_struct_get${arrayAccess}(this, $fieldOffset + index * $stride)'
 									: '${model.name}.__hxi_struct_get${arrayAccess}(this, $fieldOffset + index * $stride)',
 								arrayWrite = arrayIsHandle
-									|| abi.isEnumValue(abi.classify(array.element))
-									&& element.haxeType != "haxe.Int64" ? "value.rawValue" : "value";
+									|| abi.isEnumValue(abi.classify(array.element)) ? "value.rawValue" : "value";
 							var nativeMask = nativeFlagsMask(abi.classify(array.element), abi);
 							if (nativeMask != null)
-								arrayRead = nativeFlagsRead(element.haxeType, arrayRead, nativeMask, stride == 8);
+								arrayRead = nativeFlagsRead(element.haxeType, arrayRead, nativeMask);
 							var decoder = nativeEnumDecoder(abi.classify(array.element), abi, profile);
 							if (decoder != null)
 								arrayRead = '$decoder($arrayRead)';
@@ -1168,12 +1140,10 @@ class HxiHaxeEmitter {
 								? 'cast ${model.name}.__hxi_struct_get${access}(this, $fieldOffset)'
 								: '${model.name}.__hxi_struct_get${access}(this, $fieldOffset)',
 							writeExpression = isHandle
-								|| abi.isEnumValue(abi.classify(field.type))
-								&& value.haxeType != "haxe.Int64" ? "value.rawValue" : "value";
+								|| abi.isEnumValue(abi.classify(field.type)) ? "value.rawValue" : "value";
 						var nativeMask = nativeFlagsMask(abi.classify(field.type), abi);
 						if (nativeMask != null)
-							readExpression = nativeFlagsRead(value.haxeType, readExpression, nativeMask,
-								structSize(value.code) == 8);
+							readExpression = nativeFlagsRead(value.haxeType, readExpression, nativeMask);
 						var decoder = nativeEnumDecoder(abi.classify(field.type), abi, profile);
 						if (decoder != null)
 							readExpression = '$decoder($readExpression)';
@@ -1218,8 +1188,7 @@ class HxiHaxeEmitter {
 							if (access == null)
 								continue;
 							var write = value.code == 15 ? "value ? 1 : 0" : (isHandleAbi(abi.classify(field.type))
-								|| abi.isEnumValue(abi.classify(field.type))
-								&& value.haxeType != "haxe.Int64") ? "value.rawValue" : "value";
+								|| abi.isEnumValue(abi.classify(field.type))) ? "value.rawValue" : "value";
 							output.add('\tpublic function set_$fieldName(index:Int, value:${value.haxeType}):Void ${model.name}.__hxi_struct_set${access}(this.bytes, this.offset(index) + $fieldOffset, $write);\n');
 						}
 						output.add('}\n');
@@ -1451,7 +1420,7 @@ class HxiHaxeEmitter {
 								frame,
 								ownedHandleResult,
 								aggregateResult == null ? null : aggregateResult.name, nativeFlagsMask(fn.result, abi),
-								structSize(result.code) == 8, nativeEnumDecoder(fn.result, abi, profile));
+								nativeEnumDecoder(fn.result, abi, profile));
 						case NoOutputWrapper:
 							throw new InternalError('Output parameters were not normalized for "${fn.name}"');
 					}
@@ -1461,7 +1430,7 @@ class HxiHaxeEmitter {
 						mask = nativeFlagsMask(fn.result, abi);
 					if (mask == null)
 						throw new InternalError("Native result mask disappeared");
-					output.add('function $publicName(${arguments.join(", ")}):$resultType return ${nativeFlagsRead(resultType, (resultType == "haxe.Int64" ? '$rawName($callArguments)' : '$rawName($callArguments).rawValue'), mask, structSize(result.code) == 8)};\n');
+					output.add('function $publicName(${arguments.join(", ")}):$resultType return ${nativeFlagsRead(resultType, '$rawName($callArguments).rawValue', mask)};\n');
 				} else if (abi.isEnumValue(fn.result)) {
 					var arguments = [for (index in 0...argumentTypes.length) 'arg$index:${argumentTypes[index]}'],
 						callArguments = [for (index in 0...argumentTypes.length) 'arg$index'].join(", "),
@@ -1722,7 +1691,7 @@ class HxiHaxeEmitter {
 	/** The type a frame output's slot is viewed as: eight bytes, read at the output's width. */
 	static function frameView(code:Int):String
 		return switch code {
-			case 7 | 8: "haxe.Int64";
+			case 7 | 8: "Int64";
 			case 9: "Float32";
 			case 10: "Float";
 			case _: "Int";
@@ -2001,11 +1970,7 @@ class HxiHaxeEmitter {
 			mask = nativeFlagsMask(resultAbi, abi),
 			decoder = nativeEnumDecoder(resultAbi, abi, profile);
 		if (mask != null)
-			call = nativeFlagsRead(resultType, resultType == "haxe.Int64" ? call : '$call.rawValue', mask,
-				switch resultAbi {
-					case EnumerationValue(_, 64, _): true;
-					default: false;
-				});
+			call = nativeFlagsRead(resultType, '$call.rawValue', mask);
 		else if (decoder != null)
 			call = '$decoder($call.rawValue)';
 		output.add('\t${resultType == "Void" ? "" : "return "}$call;\n');
@@ -2024,8 +1989,8 @@ class HxiHaxeEmitter {
 		output.add('\tvar __data = $rawName($callArguments);\n');
 		if (pointerBits == 64) {
 			output.add('\tvar __count = $countName($callArguments);\n');
-			output.add('\tif (haxe.Int64.compare(__count, haxe.Int64.ofInt(0)) < 0 || haxe.Int64.compare(__count, haxe.Int64.ofInt(2147483647)) > 0) throw "HXI span count exceeds the Int range";\n');
-			output.add('\treturn new $spanType(__data, haxe.Int64.toInt(__count));\n');
+			output.add('\tif (__count < 0 || __count > 2147483647) throw "HXI span count exceeds the Int range";\n');
+			output.add('\treturn new $spanType(__data, __count.toInt());\n');
 		} else {
 			output.add('\tvar __count = $countName($callArguments);\n');
 			output.add('\tif (__count < 0) throw "HXI span count exceeds the Int range";\n');
@@ -2036,22 +2001,22 @@ class HxiHaxeEmitter {
 
 	/**
 		The Haxe type a NativeSpan holds a native value as, of the value's own
-		size: native scalar types below 32 bits, `Int`, `haxe.Int64`, `Float32`,
+		size: native scalar types below 32 bits, `Int`, `Int64`, `Float32`,
 		and `Float`. Null for values a span cannot hold. A `readable` span is
 		read element by element from Haxe, which native scalar types cannot be
-		returned to yet, so it holds only `Int`, `haxe.Int64`, and `Float`.
+		returned to yet, so it holds only `Int`, `Int64`, and `Float`.
 	**/
 	public static function spanElementType(value:HxiAbiValue, readable:Bool = false):Null<String>
 		return if (readable) switch value {
 			case IntegerValue(32, _) | EnumerationValue(_, 32, _): "Int";
-			case IntegerValue(64, _) | EnumerationValue(_, 64, _): "haxe.Int64";
+			case IntegerValue(64, _) | EnumerationValue(_, 64, _): "Int64";
 			case FloatValue(64): "Float";
 			case _: null;
 		} else switch value {
 			case IntegerValue(8, sign) | EnumerationValue(_, 8, sign): sign == Signed ? "Int8" : "UInt8";
 			case IntegerValue(16, sign) | EnumerationValue(_, 16, sign): sign == Signed ? "Int16" : "UInt16";
 			case IntegerValue(32, _) | EnumerationValue(_, 32, _): "Int";
-			case IntegerValue(64, _) | EnumerationValue(_, 64, _): "haxe.Int64";
+			case IntegerValue(64, _) | EnumerationValue(_, 64, _): "Int64";
 			case FloatValue(32): "Float32";
 			case FloatValue(64): "Float";
 			case _: null;
@@ -2106,7 +2071,7 @@ class HxiHaxeEmitter {
 			nativeSymbol:String,
 			signature:String, pointerOwnedSlotHelper:String, documentation:Null<HxiDocumentation>, moduleName:String,
 			frame:Array<Int>, ?ownedHandleResult:String,
-			?aggregateResultType:String, ?nativeResultMask:String, nativeResultWide:Bool = false,
+			?aggregateResultType:String, ?nativeResultMask:String,
 			?nativeResultDecoder:String):Void {
 		var arguments:Array<String> = [],
 			queryArguments:Array<String> = [],
@@ -2172,16 +2137,15 @@ class HxiHaxeEmitter {
 					var inOut = parameter.direction.match(InOut),
 						inFrame = frame.indexOf(index) >= 0;
 					var nativeValue = info.handle
-						|| (info.flagsMask != null || info.enumDecoder != null)
-						&& info.haxeType != "haxe.Int64" ? '${parameter.name}.rawValue' : info.code == 15
+						|| info.flagsMask != null
+						|| info.enumDecoder != null ? '${parameter.name}.rawValue' : info.code == 15
 						? '(${parameter.name} ? 1 : 0)' : parameter.name;
 					if (info.structure)
 						setup.push('var $local:${info.haxeType} = ${inOut ? parameter.name : "new " + info.haxeType + "()"};');
 					else if (inFrame) {
 						// Eight bytes in this frame, zeroed or seeded, of which C writes the output's width.
 						var view = frameView(info.code),
-							zero = view == "haxe.Int64" ? "haxe.Int64.make(0, 0)" : view == "Float"
-								|| view == "Float32" ? "0.0" : "0";
+							zero = view == "Float" || view == "Float32" ? "0.0" : "0";
 						setup.push('#if wasm');
 						setup.push('var $local = std.bytes.Bytes.alloc(${info.size});');
 						if (inOut)
@@ -2221,7 +2185,7 @@ class HxiHaxeEmitter {
 					} else if (info.opaquePointer)
 						expression = 'cast($expression, ${info.haxeType})';
 					else if (info.flagsMask != null)
-						expression = nativeFlagsRead(info.haxeType, expression, info.flagsMask, info.size == 8);
+						expression = nativeFlagsRead(info.haxeType, expression, info.flagsMask);
 					else if (info.enumDecoder != null)
 						expression = '${info.enumDecoder}($expression)';
 					values.push({
@@ -2275,7 +2239,7 @@ class HxiHaxeEmitter {
 					else
 						switch abi.classify(countParameter.type) {
 							case IntegerValue(64, _):
-								setup.push('if (haxe.Int64.compare($count, haxe.Int64.ofInt(0)) < 0 || haxe.Int64.compare($count, haxe.Int64.ofInt($maxCount)) > 0) throw "HXI output array count exceeds the 256 MiB safety limit"; var $capacity = haxe.Int64.toInt($count);');
+								setup.push('if ($count < 0 || $count > $maxCount) throw "HXI output array count exceeds the 256 MiB safety limit"; var $capacity = $count.toInt();');
 							case _:
 								setup.push('if ($count < 0 || $count > $maxCount) throw "HXI output array count exceeds the 256 MiB safety limit"; var $capacity = $count;');
 						}
@@ -2380,7 +2344,7 @@ class HxiHaxeEmitter {
 		else if (aggregateResultType != null)
 			output.add('\tvar __managed_result = $aggregateResultType.__hxi_attach(__status);\n');
 		else if (nativeResultMask != null)
-			output.add('\tvar __managed_result = ${nativeFlagsRead(resultType, resultType == "haxe.Int64" ? "__status" : "__status.rawValue", nativeResultMask, nativeResultWide)};\n');
+			output.add('\tvar __managed_result = ${nativeFlagsRead(resultType, "__status.rawValue", nativeResultMask)};\n');
 		else if (nativeResultDecoder != null)
 			output.add('\tvar __managed_result = $nativeResultDecoder(__status.rawValue);\n');
 		if (resultOnly) {
@@ -2601,8 +2565,8 @@ class HxiHaxeEmitter {
 			];
 		var access = structAccess(element.code),
 			value = element.code == 15
-				? '$name[__index] ? 1 : 0' : (element.flagsMask != null || element.enumDecoder != null)
-				&& element.haxeType != "haxe.Int64" ? '$name[__index].rawValue' : '$name[__index]';
+				? '$name[__index] ? 1 : 0' : element.flagsMask != null || element.enumDecoder != null
+				? '$name[__index].rawValue' : '$name[__index]';
 		return [
 			'if ($name.length > ${maxArrayCount(element.size)}) throw "HXI input array exceeds the 256 MiB safety limit"; var __array_$name = __hxi_struct_alloc($name.length * ${element.size}); for (__index in 0...$name.length) __hxi_struct_set$access(__array_$name, __index * ${element.size}, $value);'
 		];
@@ -2623,7 +2587,6 @@ class HxiHaxeEmitter {
 
 	static function arrayCountValue(countType:compiler.ffi.HxiModel.HxiType, length:String, abi:HxiAbi):String
 		return switch abi.classify(countType) {
-			case IntegerValue(64, _): 'haxe.Int64.ofInt($length)';
 			case _: length;
 		};
 
@@ -2645,11 +2608,11 @@ class HxiHaxeEmitter {
 		if (element.code == 15)
 			return '$read != 0';
 		if (element.flagsMask != null)
-			return nativeFlagsRead(element.haxeType, read, element.flagsMask, element.size == 8);
+			return nativeFlagsRead(element.haxeType, read, element.flagsMask);
 		if (element.enumDecoder != null)
 			return '${element.enumDecoder}($read)';
 		return element.haxeType == "Int" || element.haxeType == "Float"
-			|| element.haxeType == "haxe.Int64" ? read : 'cast $read';
+			|| element.haxeType == "Int64" ? read : 'cast $read';
 	}
 
 	static function isByteElement(type:compiler.ffi.HxiModel.HxiType):Bool
@@ -2658,6 +2621,14 @@ class HxiHaxeEmitter {
 			case Primitive("void" | "u8"): true;
 			case _: false;
 		};
+
+	/**
+		`value` as a literal of a 64-bit value: decimal, which reads as an `Int64` beyond the `Int` range and widens to one
+		within it, except the least value, whose magnitude no decimal literal reaches.
+	**/
+	static function int64Literal(value:haxe.Int64):String
+		return haxe.Int64.compare(value, haxe.Int64.make(0x80000000, 0)) == 0
+			? "0x8000000000000000" : haxe.Int64.toStr(value);
 
 	static function int64PartAsInt(value:haxe.Int64):String {
 		if (haxe.Int64.compare(value, haxe.Int64.parseString("2147483647")) > 0)
@@ -2895,7 +2866,7 @@ class HxiHaxeEmitter {
 				nullable: false
 			} : null;
 			case IntegerValue(64, sign): {
-				haxeType: "haxe.Int64",
+				haxeType: "Int64",
 				code: sign == Unsigned ? 8 : 7,
 				nativePointer: false,
 				nullable: false
@@ -2912,13 +2883,7 @@ class HxiHaxeEmitter {
 						default: unsigned ? 6 : 5;
 					}
 				};
-			case EnumerationValue(_, 64, sign): {
-				haxeType: "haxe.Int64",
-				nativePointer: false,
-				nullable: false,
-				code: sign == Unsigned ? 8 : 7
-			};
-			case EnumerationValue(name, bits, sign) if (bits <= 32):
+			case EnumerationValue(name, bits, sign) if (bits <= 32 || bits == 64):
 				var unsigned = sign == Unsigned || sign == PlainChar;
 				{
 					haxeType:projectedTypeReferenceName(enumTypeName(name, profile), profile),
@@ -2927,6 +2892,7 @@ class HxiHaxeEmitter {
 						code:switch bits {
 						case 8: unsigned ? 2 : 1;
 						case 16: unsigned ? 4 : 3;
+						case 64: sign == Unsigned ? 8 : 7;
 						default: unsigned ? 6 : 5;
 					}
 				};
@@ -3226,16 +3192,14 @@ class HxiHaxeEmitter {
 			var classified = abi.classify(parameters[index].type);
 			switch classified {
 				case IntegerValue(64, _) | EnumerationValue(_, 64, _):
-					rawParameters.push('$argument:haxe.Int64');
-					var decoder = nativeEnumDecoder(classified, abi, profile);
-					values.push(decoder == null ? argument : '$decoder($argument)');
+					rawParameters.push('$argument:Int64');
+					values.push(nativeIntegerRead(classified, argument, abi, profile));
 					integerRegisters++;
 				case IntegerValue(bits, sign) | EnumerationValue(_, bits, sign) if (bits <= 32):
 					rawParameters.push('$argument:Int');
 					var value = bits == 32 ? argument : sign == Unsigned || sign == PlainChar
 						? '($argument & ${(1 << bits) - 1})' : '(($argument << ${32 - bits}) >> ${32 - bits})';
-					var decoder = nativeEnumDecoder(classified, abi, profile);
-					values.push(decoder == null ? value : '$decoder($value)');
+					values.push(nativeIntegerRead(classified, value, abi, profile));
 					integerRegisters++;
 				case HandleValue(_):
 					var projected = project(classified, false, profile);
@@ -3335,9 +3299,9 @@ class HxiHaxeEmitter {
 				set: "setInt32"
 			};
 			case "7" | "8": {
-				type: "haxe.Int64",
+				type: "Int64",
 				letter: "j",
-				zero: "haxe.Int64.ofInt(0)",
+				zero: "0",
 				get: "getInt64",
 				set: "setInt64"
 			};
@@ -3409,13 +3373,8 @@ class HxiHaxeEmitter {
 			case AggregateValue(name, size, align): aggregateDescriptor(name, size, align, declarations, abi,
 				aggregateDescriptors);
 			case VoidValue: "0";
-			case IntegerValue(64, sign): sign == Unsigned ? "8" : "7";
-			case IntegerValue(bits, sign): Std.string(switch bits {
-					case 8: sign == Signed ? 1 : 2;
-					case 16: sign == Signed ? 3 : 4;
-					case _: sign == Signed ? 5 : 6;
-				});
-			case EnumerationValue(_, bits, sign): Std.string(switch bits {
+			case IntegerValue(64, sign) | EnumerationValue(_, 64, sign): sign == Unsigned ? "8" : "7";
+			case IntegerValue(bits, sign) | EnumerationValue(_, bits, sign): Std.string(switch bits {
 					case 8: sign == Signed ? 1 : 2;
 					case 16: sign == Signed ? 3 : 4;
 					case _: sign == Signed ? 5 : 6;
@@ -3524,28 +3483,39 @@ class HxiHaxeEmitter {
 
 	static function structAccessHaxeType(access:String):String
 		return switch access {
-			case "I64": "haxe.Int64";
+			case "I64": "Int64";
 			case "F32" | "F64": "Float";
 			case _: "Int";
 		};
 
-	/** Exact union of consecutive declared codes; gaps remain rejected. */
-	static function nativeEnumCodeGuard(values:Array<String>):String {
-		var codes:Array<Int> = [], seen:Map<Int, Bool> = [];
+	/**
+		Exact union of consecutive declared codes; gaps remain rejected. `wide` codes are 64-bit, tested against an `Int64`; the
+		others are the `Int` their low 32 bits make.
+	**/
+	static function nativeEnumCodeGuard(values:Array<String>, wide:Bool):String {
+		var codes:Array<haxe.Int64> = [], seen:Map<String, Bool> = [];
 		for (value in values) {
-			var code = haxe.Int64.toInt(haxe.Int64.parseString(value));
-			if (!seen.exists(code)) {
-				seen.set(code, true);
+			var parsed = haxe.Int64.parseString(value),
+				code = wide ? parsed : haxe.Int64.ofInt(haxe.Int64.toInt(parsed)),
+				key = haxe.Int64.toStr(code);
+			if (!seen.exists(key)) {
+				seen.set(key, true);
 				codes.push(code);
 			}
 		}
-		codes.sort((a, b) -> a < b ? -1 : (a > b ? 1 : 0));
+		codes.sort(haxe.Int64.compare);
+		var greatest = wide ? haxe.Int64.make(0x7FFFFFFF, 0xFFFFFFFF) : haxe.Int64.ofInt(0x7FFFFFFF),
+			one = haxe.Int64.ofInt(1);
+		function literal(code:haxe.Int64):String
+			return wide ? int64Literal(code) : haxe.Int64.toStr(code);
 		var ranges:Array<String> = [], index = 0;
 		while (index < codes.length) {
 			var first = codes[index++], last = first;
-			while (index < codes.length && last != 2147483647 && codes[index] == last + 1)
+			while (index < codes.length && haxe.Int64.compare(last, greatest) != 0
+				&& haxe.Int64.compare(codes[index], haxe.Int64.add(last, one)) == 0)
 				last = codes[index++];
-			ranges.push(first == last ? 'value == $first' : '(value >= $first && value <= $last)');
+			ranges.push(haxe.Int64.compare(first, last) == 0 ? 'value == ${literal(first)}'
+				: '(value >= ${literal(first)} && value <= ${literal(last)})');
 		}
 		return ranges.length == 0 ? "false" : ranges.join(" || ");
 	}
@@ -3566,19 +3536,33 @@ class HxiHaxeEmitter {
 			default: null;
 		};
 
+	/**
+		The native integer `raw` as the type `value` projects to: flags masked to their declared bits, a closed enum checked by
+		its decoder, a plain integer itself.
+	**/
+	static function nativeIntegerRead(value:HxiAbiValue, raw:String, abi:HxiAbi, profile:HxiProjectionProfile):String {
+		var mask = nativeFlagsMask(value, abi);
+		if (mask != null) {
+			var projected = project(value, false, profile);
+			if (projected == null)
+				throw new InternalError("Missing native flags projection");
+			return nativeFlagsRead(projected.haxeType, raw, mask);
+		}
+		var decoder = nativeEnumDecoder(value, abi, profile);
+		return decoder == null ? raw : '$decoder($raw)';
+	}
+
 	/** Native reads discard bits outside the imported schema; source fromRaw stays strict. */
-	static function nativeFlagsRead(type:String, value:String, mask:String, wide:Bool):String
-		return wide ? 'cast(haxe.Int64.and($value, $mask), $type)' : '$type.fromRaw(($value) & $mask)';
+	static function nativeFlagsRead(type:String, value:String, mask:String):String
+		return '$type.fromRaw(($value) & $mask)';
 
 	static function nativeFlagsMask(value:HxiAbiValue, abi:HxiAbi):Null<String> {
 		if (!abi.isFlagsValue(value))
 			return null;
 		return switch value {
 			case EnumerationValue(name, bits, _):
-				var mask = abi.flagsMask(name),
-					high = int64PartAsInt(haxe.Int64.ushr(mask, 32)),
-					low = int64PartAsInt(haxe.Int64.and(mask, haxe.Int64.parseString("4294967295")));
-				bits <= 32 ? int64PartAsInt(mask) : 'haxe.Int64.make($high, $low)';
+				var mask = abi.flagsMask(name);
+				bits <= 32 ? int64PartAsInt(mask) : int64Literal(mask);
 			default: throw new InternalError("Native flags ABI disappeared");
 		};
 	}

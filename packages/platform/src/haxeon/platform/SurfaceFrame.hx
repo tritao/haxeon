@@ -59,8 +59,8 @@ class SurfaceFrame {
 		return presented;
 
 	/** Identifies this transaction in SurfaceFrameComplete events, including after submission. */
-	public function token():haxe.Int64
-		return haxe.Int64.make(0, value.rawValue);
+	public function token():Int64
+		return Int64.fromHalves(0, value.rawValue);
 
 	/** Transfers the frame and ordered steps. Listen for SurfaceFrameComplete to get the result. */
 	public function submit(steps:Array<SurfaceFrameStep>):Void {

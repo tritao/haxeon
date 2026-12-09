@@ -310,10 +310,10 @@ class MixerTests {
 				throw "Haxe audio mix snapshot did not capture its bus";
 			duckSnapshot = MixSnapshot.create();
 			duckSnapshot.setBus(bus, 0.1, true);
-			duckSnapshot.apply(haxe.Int64.ofInt(0));
+			duckSnapshot.apply(0);
 			if ((bus.volume() - 0.1).abs() > 0.0001 || !bus.isMuted())
 				throw "Haxe audio mix snapshot did not apply its duck target";
-			baseSnapshot.apply(haxe.Int64.ofInt(0));
+			baseSnapshot.apply(0);
 			if (bus.volume() != 0.5 || bus.isMuted())
 				throw "Haxe audio mix snapshot did not restore its base target";
 			duckSnapshot.clear();
@@ -405,11 +405,11 @@ class MixerTests {
 			live.setBus(bus);
 			live.setBus(null);
 			live.dispose();
-			bus.fade(Bus.CURRENT_VOLUME, 0.75, haxe.Int64.ofInt(1));
-			bus.fadeAt(0.75, 0.5, haxe.Int64.ofInt(1),
-				haxe.Int64.add(nowFrames, haxe.Int64.ofInt(sampleRate)));
-			bus.scheduleStart(haxe.Int64.add(nowFrames, haxe.Int64.ofInt(sampleRate * 5)));
-			bus.scheduleStop(haxe.Int64.add(nowFrames, haxe.Int64.ofInt(sampleRate * 6)));
+			bus.fade(Bus.CURRENT_VOLUME, 0.75, 1);
+			bus.fadeAt(0.75, 0.5, 1,
+				nowFrames + sampleRate);
+			bus.scheduleStart(nowFrames + sampleRate * 5);
+			bus.scheduleStop(nowFrames + sampleRate * 6);
 			bus.clearSchedule();
 			verifyPcmClips();
 			verifyLoadErrors();
@@ -707,11 +707,11 @@ class MixerTests {
 			if (first.directionalAttenuationFactor() != 0.25)
 				throw "Haxe audio directional attenuation did not round-trip";
 			var fadeFrames = (sampleRate / 100).toInt();
-			first.fade(Voice.CURRENT_VOLUME, 0.25, haxe.Int64.ofInt(fadeFrames));
-			first.fadeAt(0.25, 0.5, haxe.Int64.ofInt(fadeFrames),
-				haxe.Int64.add(nowFrames, haxe.Int64.ofInt(sampleRate)));
+			first.fade(Voice.CURRENT_VOLUME, 0.25, fadeFrames);
+			first.fadeAt(0.25, 0.5, fadeFrames,
+				nowFrames + sampleRate);
 			first.scheduleStart(nowFrames);
-			first.scheduleStop(haxe.Int64.add(nowFrames, haxe.Int64.ofInt(sampleRate * 2)));
+			first.scheduleStop(nowFrames + sampleRate * 2);
 			first.clearSchedule();
 			first.start();
 			second.start();

@@ -11,7 +11,7 @@ class HttpResponse {
 	public final flags:Int;
 
 	/** The body's declared length, in bytes. */
-	public final contentLength:haxe.Int64;
+	public final contentLength:Int64;
 
 	/** Its headers. */
 	public final headers:Array<HttpHeader>;
@@ -20,7 +20,7 @@ class HttpResponse {
 	public final body:std.bytes.Bytes;
 
 	/** A response with `statusCode`. */
-	public function new(statusCode:Int, flags:Int, contentLength:haxe.Int64,
+	public function new(statusCode:Int, flags:Int, contentLength:Int64,
 			headers:Array<HttpHeader>, body:std.bytes.Bytes) {
 		this.statusCode = statusCode;
 		this.flags = flags;

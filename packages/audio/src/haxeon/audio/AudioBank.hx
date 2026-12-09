@@ -52,7 +52,7 @@ class AudioBank implements Disposable {
 		validateResource(resource);
 		ensureNameAvailable(name);
 		var asset = cache.load(resource);
-		var entry = new AudioBankEntry(name, resource, asset, haxe.Int64.ofInt(0));
+		var entry = new AudioBankEntry(name, resource, asset, 0);
 		entries.push(entry);
 		notifyState(entry);
 		return entry;
@@ -165,7 +165,7 @@ class AudioBank implements Disposable {
 		}
 	}
 
-	function notify(source:Handle, request:haxe.Int64):Void {
+	function notify(source:Handle, request:Int64):Void {
 		for (entry in entries) {
 			if (!entry.matches(source, request))
 				continue;

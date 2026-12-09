@@ -24,9 +24,9 @@ class HxiAbiMain {
 			case _:
 				throw "nullable UTF-8 ABI did not retain its contract";
 		}
-		expect(HxiProjection.source(linuxModel("x86_64-linux-gnu")).indexOf("haxe.Int64") >= 0,
-			"LP64 c_long should project as haxe.Int64");
-		expect(HxiProjection.source(linuxModel("x86_64-pc-windows-msvc")).indexOf("haxe.Int64") < 0,
+		expect(HxiProjection.source(linuxModel("x86_64-linux-gnu")).indexOf(":Int64") >= 0,
+			"LP64 c_long should project as Int64");
+		expect(HxiProjection.source(linuxModel("x86_64-pc-windows-msvc")).indexOf(":Int64") < 0,
 			"LLP64 c_long should remain a 32-bit Int");
 		var enumModel = HxiParser.parse("enum.hxi",
 			'interface sample @target("x86_64-linux-gnu") @library("sample") { enum result : i32 { OK = 0; ERROR = -1; } extern fn check(value: result) -> result; }'),

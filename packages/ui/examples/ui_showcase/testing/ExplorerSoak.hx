@@ -131,7 +131,7 @@ class ExplorerSoak {
 	 * type, owner and root path to stderr, with these counts.
 	 */
 	public static function measure(stats:RendererStats, label:String):SoakMemory {
-		inline function n(value:haxe.Int64):Float return haxe.Int64.toFloat(value);
+		inline function n(value:Int64):Float return value.toFloat();
 		var cached = n(stats.cacheResources);
 		var resources = n(stats.resourceCreations) - n(stats.resourceDestructions);
 		var reading = new SoakMemory(n(stats.surfaceTargetsLive), resources - cached, cached,
@@ -236,7 +236,7 @@ class ExplorerSoak {
  * built nothing read the first directly. It keeps sums, so taking a frame allocates nothing.
  */
 class SoakFrameCosts {
-	var lastAllocations:haxe.Int64;
+	var lastAllocations:Int64;
 	var lastNodes:Int;
 	var frames = 0;
 	var sumNodes = 0.0;
@@ -255,7 +255,7 @@ class SoakFrameCosts {
 	/** Takes the frame since the last one taken, or since this was made, by `nodes`, the nodes built so far. */
 	public function frame(nodes:Int):Void {
 		var allocations = Collector.allocations();
-		var allocated = haxe.Int64.toFloat(allocations - lastAllocations), built = (nodes - lastNodes:Float);
+		var allocated = (allocations - lastAllocations).toFloat(), built = (nodes - lastNodes:Float);
 		lastAllocations = allocations;
 		lastNodes = nodes;
 		frames++;

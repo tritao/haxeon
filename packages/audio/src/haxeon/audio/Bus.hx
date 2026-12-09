@@ -73,14 +73,14 @@ class Bus implements Disposable {
 	}
 
 	/** Schedules the bus to start at an absolute process-wide audio time in PCM frames. */
-	public function scheduleStart(timeFrames:haxe.Int64):Void {
+	public function scheduleStart(timeFrames:Int64):Void {
 		ensureLive();
 		AudioResult.check(NativeKitAudio.nk_audio_bus_schedule_start(value, timeFrames),
 			"audio.bus.scheduleStart");
 	}
 
 	/** Schedules the bus to stop at an absolute process-wide audio time in PCM frames. */
-	public function scheduleStop(timeFrames:haxe.Int64):Void {
+	public function scheduleStop(timeFrames:Int64):Void {
 		ensureLive();
 		AudioResult.check(NativeKitAudio.nk_audio_bus_schedule_stop(value, timeFrames),
 			"audio.bus.scheduleStop");
@@ -117,15 +117,15 @@ class Bus implements Disposable {
 	}
 
 	/** Fades the bus between linear gains over a duration in PCM frames. */
-	public function fade(volumeBegin:Float, volumeEnd:Float, durationFrames:haxe.Int64):Void {
+	public function fade(volumeBegin:Float, volumeEnd:Float, durationFrames:Int64):Void {
 		ensureLive();
 		AudioResult.check(NativeKitAudio.nk_audio_bus_fade(value, volumeBegin, volumeEnd, durationFrames),
 			"audio.bus.fade");
 	}
 
 	/** Fades the bus at an absolute process-wide audio time in PCM frames. */
-	public function fadeAt(volumeBegin:Float, volumeEnd:Float, durationFrames:haxe.Int64,
-			timeFrames:haxe.Int64):Void {
+	public function fadeAt(volumeBegin:Float, volumeEnd:Float, durationFrames:Int64,
+			timeFrames:Int64):Void {
 		ensureLive();
 		AudioResult.check(NativeKitAudio.nk_audio_bus_fade_at(value, volumeBegin, volumeEnd, durationFrames,
 			timeFrames),

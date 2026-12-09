@@ -158,7 +158,7 @@ class UiExplorer implements Disposable {
 	/** Gives the web view page the desktop window it opens its view in, where the platform has web views. */
 	public function attachWindow(window:Window):Void {
 		nativeWindow = window;
-		webViewSupported = supportsCapability(Capabilities.webview());
+		webViewSupported = supportsCapability(Capabilities.Webview);
 	}
 
 	/** Opens the separate desktop window used by the custom-chrome showcase page. */
@@ -198,9 +198,8 @@ class UiExplorer implements Disposable {
 	public function currentTheme():Theme
 		return makeTheme(state.lightTheme);
 
-	function supportsCapability(capability:haxe.Int64):Bool
-		return haxe.Int64.compare(haxe.Int64.and(NativeKit.nk_get_capabilities(), capability),
-			haxe.Int64.ofInt(0)) != 0;
+	function supportsCapability(capability:Capabilities):Bool
+		return NativeKit.nk_get_capabilities().contains(capability);
 
 	/** Selects a page/overlay sequence for deterministic desktop smoke coverage. */
 	public function setSmokeFrame(frame:Int):Void {

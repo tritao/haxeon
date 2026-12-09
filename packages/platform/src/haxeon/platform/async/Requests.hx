@@ -137,7 +137,7 @@ class Requests {
 	 * Explicit interop for a native request, whose `decode` gives its outcome. A decoder that throws has a bug: the future
 	 * settles as `Stopped` and the exception reaches the event pump.
 	 */
-	public function trackNative<T>(request:haxe.Int64, @:escaping decode:PlatformEvent->Outcome<T>,
+	public function trackNative<T>(request:Int64, @:escaping decode:PlatformEvent->Outcome<T>,
 			?cancelNative:Void->Void):Future<T> {
 		ensureLive();
 		if (decode == null) throw BindingError.invalidArgument("Requests.trackNative", "Decoder cannot be null");
@@ -161,16 +161,16 @@ class Requests {
 		}, task.cancel);
 	}
 
-	function resourceDialog(request:haxe.Int64):Future<Result<Array<Resource>, NativeKitError>> {
+	function resourceDialog(request:Int64):Future<Result<Array<Resource>, NativeKitError>> {
 		return registerRequest(request, (value, _) -> switch value {
 			case Answered(DialogResources(_, items)): settled(items);
 			case _: wrongEvent("resource dialog");
 		}, () -> NativeKit.nk_dialog_cancel_checked(request));
 	}
 
-	function registerRequest<T>(request:haxe.Int64, @:escaping decode:Delivery->Bool->Outcome<T>,
+	function registerRequest<T>(request:Int64, @:escaping decode:Delivery->Bool->Outcome<T>,
 			?cancelNative:Void->Void):Future<T> {
-		if (request == haxe.Int64.ofInt(0)) throw BindingError.invalidArgument("Requests.registerRequest",
+		if (request == 0) throw BindingError.invalidArgument("Requests.registerRequest",
 			"Request ID cannot be zero");
 		return register("request:" + request, decode, cancelNative);
 	}

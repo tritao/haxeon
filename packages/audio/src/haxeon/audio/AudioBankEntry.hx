@@ -24,13 +24,13 @@ class AudioBankEntry {
 	final asset:ResourceAsset;
 
 	/** The cache request loading it, which resource events name. */
-	public final request:haxe.Int64;
+	public final request:Int64;
 	var readyNotified:Bool = false;
 	var failedNotified:Bool = false;
 	var disposed:Bool = false;
 
 	@:allow(haxeon.audio.AudioBank)
-	private function new(name:String, resource:Resource, asset:ResourceAsset, request:haxe.Int64) {
+	private function new(name:String, resource:Resource, asset:ResourceAsset, request:Int64) {
 		this.name = name;
 		this.resource = resource;
 		this.asset = asset;
@@ -90,9 +90,9 @@ class AudioBankEntry {
 	}
 
 	@:allow(haxeon.audio.AudioBank)
-	private function matches(source:Handle, eventRequest:haxe.Int64):Bool {
+	private function matches(source:Handle, eventRequest:Int64):Bool {
 		return !disposed && !asset.isDisposed() && asset.nativeHandle().rawValue == source.rawValue
-			&& haxe.Int64.compare(request, eventRequest) == 0;
+			&& request == eventRequest;
 	}
 
 	@:allow(haxeon.audio.AudioBank)

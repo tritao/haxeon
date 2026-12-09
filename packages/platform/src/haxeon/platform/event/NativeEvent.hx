@@ -18,11 +18,11 @@ internal class NativeEvent {
 	final event:Event;
 	public var kind(default, null):EventKind = EventKind.None;
 	public var source(default, null):Handle;
-	public var request(default, null):haxe.Int64;
+	public var request(default, null):Int64;
 	public var result(default, null):Result = Result.Ok;
 	public var flags(default, null):Int = 0;
 	public var dataCount(default, null):Int = 0;
-	public var dataSize(default, null):haxe.Int64;
+	public var dataSize(default, null):Int64;
 	var held:Bool = false;
 
 	@:allow(haxeon.platform.event.EventPump)

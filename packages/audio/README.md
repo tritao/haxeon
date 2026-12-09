@@ -204,7 +204,7 @@ function playBank(engine:DspEngine, bytes:Bytes):Result<Int64, NativeKitError> {
     var instrument = definition.createInstrument(engine);
     bank.dispose(); // Existing instruments retain decoded sample data.
     try engine.attachToDevice(); // the device's answer, such as Unsupported where there is none
-    return Ok(engine.noteOn(instrument, 60, 0.8, Mixer.timeFrames() + Int64.ofInt(512), Int64.ofInt(24000)));
+    return Ok(engine.noteOn(instrument, 60, 0.8, Mixer.timeFrames() + 512, 24000));
     // Later: retire the instrument; engine.collect() reclaims it after voices finish.
 }
 ```

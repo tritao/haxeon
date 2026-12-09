@@ -102,9 +102,9 @@ class TimestampInfo {
 	public final state:TimestampState;
 
 	/** How long the scope took on the GPU. */
-	public final nanoseconds:haxe.Int64;
+	public final nanoseconds:Int64;
 
-	private function new(state:TimestampState, nanoseconds:haxe.Int64) {
+	private function new(state:TimestampState, nanoseconds:Int64) {
 		this.state = state;
 		this.nanoseconds = nanoseconds;
 	}

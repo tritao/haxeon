@@ -107,7 +107,7 @@ import nativekit.ffi.NativeKitTypes;
 	var renderer = Renderer.create();
 	var ready = false;
 	var rendered = 0;
-	var submitted:Null<haxe.Int64> = null;
+	var submitted:Null<Int64> = null;
 	var failure:Null<haxeon.platform.NativeKitError> = null;
 	var attempts = 0;
 	var readySubscription = surface.onReady(() -> ready = true);

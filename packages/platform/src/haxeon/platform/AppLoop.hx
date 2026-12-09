@@ -1,6 +1,5 @@
 package haxeon.platform;
 
-import haxe.Int64;
 import haxeon.platform.PlatformClock;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.event.EventSubscription;

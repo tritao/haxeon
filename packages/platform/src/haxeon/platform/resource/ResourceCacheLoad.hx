@@ -6,10 +6,10 @@ class ResourceCacheLoad {
 	public final asset:ResourceAsset;
 
 	/** The request id its events carry. */
-	public final request:haxe.Int64;
+	public final request:Int64;
 
 	@:allow(haxeon.platform.resource.ResourceCache)
-	private function new(asset:ResourceAsset, request:haxe.Int64) {
+	private function new(asset:ResourceAsset, request:Int64) {
 		this.asset = asset;
 		this.request = request;
 	}

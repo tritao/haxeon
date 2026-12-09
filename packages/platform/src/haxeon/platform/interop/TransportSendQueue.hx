@@ -1,6 +1,5 @@
 package haxeon.platform.interop;
 
-import haxe.Int64;
 
 /** How full a transport's send queue is. */
 class TransportSendQueue {

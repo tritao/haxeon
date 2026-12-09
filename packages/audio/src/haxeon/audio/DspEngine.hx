@@ -2,7 +2,6 @@ package haxeon.audio;
 
 import haxeon.platform.BindingError;
 
-import haxe.Int64;
 import haxeon.audio.DspTransport;
 import haxeon.platform.NativeKitError;
 import haxeon.platform.NativeKitException;
@@ -249,7 +248,7 @@ class DspEngine implements Disposable {
 	}
 
 	/** Queues block-local events against an absolute playback-device frame. */
-	public function schedule(startFrame:haxe.Int64, ?events:Array<DspEvent>):Void {
+	public function schedule(startFrame:Int64, ?events:Array<DspEvent>):Void {
 		ensureLive();
 		var nativeEvents:Array<NativeDspEvent> = [];
 		if (events != null) {

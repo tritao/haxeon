@@ -43,19 +43,19 @@ class HxiFlagsMain {
 		expect(projection.indexOf("enum abstract ByteFlags(Int)") >= 0
 			&& projection.indexOf("enum abstract WordFlags(Int)") >= 0
 			&& projection.indexOf("var High = -2147483648") >= 0
-			&& projection.indexOf("abstract WideFlags(haxe.Int64)") >= 0
-			&& projection.indexOf("haxe.Int64.make(-2147483648, 0)") >= 0
-			&& projection.indexOf("haxe.Int64.make(0, -2147483648)") >= 0
-			&& projection.indexOf("function high():WideFlags") >= 0
-			&& projection.indexOf("function contains(flag:WideFlags):Bool return haxe.Int64.compare(haxe.Int64.and(this, flag), flag) == 0")
-			>= 0
+			&& projection.indexOf("enum abstract WideFlags(Int64) implements Flags") >= 0
+			&& projection.indexOf("var High = 0x8000000000000000") >= 0
+			&& projection.indexOf("var Low = 2147483648") >= 0
+			&& projection.indexOf("var Both = -9223372036854775807") >= 0
+			&& projection.indexOf("function check_wide(arg0:WideFlags):WideFlags") >= 0
+			&& projection.indexOf('@:cNative("flag_widths", "check_wide", "8>8")') >= 0
 			&& nativeNames(natives) == expectedNatives,
 			"flags should project to nominal bitwise-friendly types without narrowing the ABI; natives="
 			+ nativeNames(natives));
 		var compiler = new Compiler("stdlib");
 		compiler.addFfiInterface("flag-widths.hxi", source);
 		compiler.update("FlagsMain.hx",
-			'import flag_widths.*; function main():Int { var first=read_word(); var updated=mutate_word(first.value); send_words([updated.value]); var values=read_words(2); return WideFlags.low().contains(WideFlags.low()) ? values[0].rawValue : 0; }');
+			'import flag_widths.*; function main():Int { var first=read_word(); var updated=mutate_word(first.value); send_words([updated.value]); var values=read_words(2); return WideFlags.Low.contains(WideFlags.Low) ? values[0].rawValue : 0; }');
 		compiler.compile("FlagsMain");
 
 		expectError('interface bad @target("x86_64-linux-gnu") { flags value : i32 { A = 1; } }',

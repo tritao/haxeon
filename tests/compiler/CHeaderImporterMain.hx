@@ -191,8 +191,7 @@ class CHeaderImporterMain {
 			&& projected.indexOf("structSetUtf8") >= 0,
 			"UTF-8 structure fields should project managed accessors");
 		expect(projected.indexOf("enum abstract SampleFlags(Int)") >= 0
-			&& projected.indexOf("abstract SampleWideFlags(haxe.Int64)") >= 0
-			&& projected.indexOf("function contains(flag:SampleWideFlags):Bool") >= 0,
+			&& projected.indexOf("enum abstract SampleWideFlags(Int64) implements Flags") >= 0,
 			"C header flags should project to nominal Haxe bitmasks at both integer widths");
 		expect(named.indexOf('interface Sample @target("x86_64-linux-gnu") @library("sample")') >= 0,
 			"callers should be able to select a stable projected interface name");

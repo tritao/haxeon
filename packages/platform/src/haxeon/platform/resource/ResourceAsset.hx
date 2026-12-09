@@ -51,7 +51,7 @@ class ResourceAsset implements Disposable {
 	}
 
 	/** Returns the complete byte count once the asset is ready. */
-	public function size():haxe.Int64 {
+	public function size():Int64 {
 		ensureLive();
 		return NativeKit.nk_resource_asset_get_size_checked(value);
 	}
@@ -60,10 +60,10 @@ class ResourceAsset implements Disposable {
 	public function copyData():Bytes {
 		ensureLive();
 		var byteCount = size();
-		if (haxe.Int64.compare(byteCount, haxe.Int64.ofInt(0x7fffffff)) > 0)
+		if (byteCount > 0x7fffffff)
 			throw BindingError.invalidArgument("ResourceAsset.copyData",
 				"NativeKit resource asset is too large for a Haxe byte buffer");
-		var bytes = Bytes.alloc(haxe.Int64.toInt(byteCount));
+		var bytes = Bytes.alloc(byteCount.toInt());
 		NativeKit.nk_resource_asset_copy_data_checked(value, bytes, byteCount);
 		return bytes;
 	}

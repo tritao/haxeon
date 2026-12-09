@@ -1,6 +1,5 @@
 package haxeon.ui.host;
 
-import haxe.Int64;
 import std.memory.Collector;
 
 /**
@@ -80,6 +79,6 @@ class FrameGcScheduler {
 
 	function pressure():Float {
 		var trigger = Collector.triggerBytes();
-		return trigger <= 0 ? 0.0 : Int64.toFloat(Collector.allocatedBytesSinceCollection()) / Int64.toFloat(trigger);
+		return trigger <= 0 ? 0.0 : Collector.allocatedBytesSinceCollection().toFloat() / trigger.toFloat();
 	}
 }

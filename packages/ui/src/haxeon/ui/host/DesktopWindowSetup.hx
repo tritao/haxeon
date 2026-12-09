@@ -36,8 +36,7 @@ internal class DesktopWindowSetup {
 		openWidth = host.width;
 		openHeight = host.height;
 		customChrome = options.customTitlebar
-			&& haxe.Int64.compare(haxe.Int64.and(NativeKit.nk_get_capabilities(),
-			Capabilities.windowCustomDecorations()), haxe.Int64.ofInt(0)) != 0;
+			&& NativeKit.nk_get_capabilities().contains(Capabilities.WindowCustomDecorations);
 		// Windows creates the taskbar button when the window shows, so the icons are set before that.
 		deferShow = options.icons != null && Environment.operatingSystem() == OperatingSystem.Windows;
 	}

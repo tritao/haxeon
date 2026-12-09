@@ -392,14 +392,13 @@ class CxxProjection {
 				lengthValue = HxiHaxeEmitter.project(nativeArguments[cursor + 1], false, profile);
 			if (stringValue == null || stringValue.haxeType != "String" || lengthValue == null
 				|| lengthValue.haxeType != "Int"
-				&& lengthValue.haxeType != "haxe.Int64")
+				&& lengthValue.haxeType != "Int64")
 				throw new InternalError('CXX201 unsupported Haxe std::string_view projection for $owner parameter ${index + 1}');
 			arguments.push('$argumentName:String');
 			var bytesName = '__cxx_${argumentName}_bytes_$index';
 			setup.push('var $bytesName = std.bytes.Bytes.ofString($argumentName);');
 			calls.push(argumentName);
-			calls.push(lengthValue.haxeType == "haxe.Int64"
-				? 'haxe.Int64.ofInt($bytesName.length)' : '$bytesName.length');
+			calls.push('$bytesName.length');
 			return cursor + 2;
 		}
 		if (CxxTypeTools.isByteSpan(parameter.type)) {
@@ -409,12 +408,11 @@ class CxxProjection {
 				|| spanValue.haxeType != "std.bytes.Bytes"
 				|| lengthValue == null
 				|| lengthValue.haxeType != "Int"
-				&& lengthValue.haxeType != "haxe.Int64")
+				&& lengthValue.haxeType != "Int64")
 				throw new InternalError('CXX201 unsupported Haxe std::span projection for $owner parameter ${index + 1}');
 			arguments.push('$argumentName:std.bytes.Bytes');
 			calls.push(argumentName);
-			calls.push(lengthValue.haxeType == "haxe.Int64"
-				? 'haxe.Int64.ofInt($argumentName.length)' : '$argumentName.length');
+			calls.push('$argumentName.length');
 			return cursor + 2;
 		}
 		var projected = HxiHaxeEmitter.project(nativeArguments[cursor], false, profile);

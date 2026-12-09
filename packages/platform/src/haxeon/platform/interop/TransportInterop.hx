@@ -1,6 +1,5 @@
 package haxeon.platform.interop;
 
-import haxe.Int64;
 import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitStatus;
 import haxeon.platform.interop.TransportSendQueue;
@@ -32,8 +31,8 @@ class TransportInterop {
 		value.port = port;
 		value.timeout_ms = 5000;
 		value.backlog = 8;
-		value.receive_buffer_size = Int64.ofInt(4 * 1024 * 1024);
-		value.send_buffer_size = Int64.ofInt(4 * 1024 * 1024);
+		value.receive_buffer_size = 4 * 1024 * 1024;
+		value.send_buffer_size = 4 * 1024 * 1024;
 		return value;
 	}
 
@@ -80,7 +79,7 @@ class TransportInterop {
 		if (result.status == Result.TransportWouldBlock)
 			return null;
 		if (result.status == Result.ErrorPayloadTooLarge) {
-			var needed = Int64.toInt(result.out_received);
+			var needed = result.out_received.toInt();
 			if (needed < 0 || needed > 4 * 1024 * 1024)
 				throw NativeKitStatus.failure(result.status, "TransportInterop.receiveMessage",
 					"NativeKit message exceeds receive limit");
@@ -89,7 +88,7 @@ class TransportInterop {
 		}
 		if (result.status != Result.Ok)
 			throw NativeKitStatus.failure(result.status, "TransportInterop.receiveMessage", NativeKit.nk_last_error());
-		return Bytes.view(buffer, 0, Int64.toInt(result.out_received));
+		return Bytes.view(buffer, 0, result.out_received.toInt());
 	}
 
 	/** Queues `bytes` for sending. Throws when the transport refuses them. */
@@ -121,7 +120,7 @@ class TransportInterop {
 	**/
 	public static function peerProcess(transport:TransportHandle):Int {
 		var result = NativeKit.nk_transport_get_peer_process(transport);
-		return result.status == Result.Ok ? Int64.toInt(result.out_process_id) : 0;
+		return result.status == Result.Ok ? result.out_process_id.toInt() : 0;
 	}
 
 	/** Reads up to `capacity` bytes received so far; empty when nothing is waiting. */
@@ -135,7 +134,7 @@ class TransportInterop {
 			return Bytes.alloc(0);
 		if (result.status != Result.Ok)
 			throw NativeKitStatus.failure(result.status, "TransportInterop.receive", NativeKit.nk_last_error());
-		var count = Int64.toInt(result.out_received);
+		var count = result.out_received.toInt();
 		return count == 0 ? Bytes.alloc(0) : Bytes.view(buffer, 0, count);
 	}
 

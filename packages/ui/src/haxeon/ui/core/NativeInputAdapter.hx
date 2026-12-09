@@ -375,8 +375,7 @@ internal class NativeCursorController {
 		if (capabilityChecked)
 			return available;
 		capabilityChecked = true;
-		var capabilities = NativeKit.nk_get_capabilities();
-		available = haxe.Int64.compare(haxe.Int64.and(capabilities, Capabilities.cursor()), haxe.Int64.ofInt(0)) != 0;
+		available = NativeKit.nk_get_capabilities().contains(Capabilities.Cursor);
 		return available;
 	}
 

@@ -146,12 +146,12 @@ internal class DesktopFrameRecorder {
 			scriptedFrameDeliveredAt:Float, scriptedFrameDispatch:Float):Void {
 		if (!enabled) return;
 		if (bytesAfterFrame >= 0.0) {
-			betweenFramesBytes = haxe.Int64.toFloat(Collector.allocatedBytes()) - bytesAfterFrame;
-			betweenFramesAllocations = haxe.Int64.toFloat(Collector.allocations()) - allocationsAfterFrame;
+			betweenFramesBytes = Collector.allocatedBytes().toFloat() - bytesAfterFrame;
+			betweenFramesAllocations = Collector.allocations().toFloat() - allocationsAfterFrame;
 		}
 		presentation = timingRecorder.begin(surface, callbackAt);
 		frameStartedAt = PlatformClock.now();
-		gcCountBefore = haxe.Int64.toFloat(Collector.collections());
+		gcCountBefore = Collector.collections().toFloat();
 		gcSecondsBefore = Collector.markingSeconds();
 		frame = {
 			scriptedFrameCount: scriptedFrameCount,
@@ -276,12 +276,12 @@ internal class DesktopFrameRecorder {
 			timingRecorder.track(presentation, seconds -> record.presentedMonotonicSeconds = seconds);
 		frameHistory.push(record);
 		record.bookkeepingSeconds = PlatformClock.now() - frameFinishedAt;
-		record.gcCollectionsTotal = haxe.Int64.toFloat(Collector.collections());
+		record.gcCollectionsTotal = Collector.collections().toFloat();
 		record.gcSecondsTotal = Collector.markingSeconds();
 		record.gcCollections = record.gcCollectionsTotal - gcCountBefore;
 		record.gcSeconds = record.gcSecondsTotal - gcSecondsBefore;
-		bytesAfterFrame = haxe.Int64.toFloat(Collector.allocatedBytes());
-		allocationsAfterFrame = haxe.Int64.toFloat(Collector.allocations());
+		bytesAfterFrame = Collector.allocatedBytes().toFloat();
+		allocationsAfterFrame = Collector.allocations().toFloat();
 	}
 
 	/** Whether a timed capture's time has passed. */

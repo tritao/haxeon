@@ -171,15 +171,15 @@ class HxiParserMain {
 			flagWidthsProjection = HxiProjection.source(flagWidths),
 			flagWidthsNatives = HxiProjection.cNatives(flagWidths);
 		expect(flagWidthsProjection.indexOf("enum abstract ByteFlags(Int)") >= 0
-			&& flagWidthsProjection.indexOf("abstract WideFlags(haxe.Int64)") >= 0
-			&& flagWidthsProjection.indexOf("haxe.Int64.make(-2147483648, 0)") >= 0
-			&& flagWidthsProjection.indexOf("function contains(flag:WideFlags):Bool") >= 0
+			&& flagWidthsProjection.indexOf("enum abstract WideFlags(Int64) implements Flags") >= 0
+			&& flagWidthsProjection.indexOf("var High = 0x8000000000000000") >= 0
+			&& flagWidthsProjection.indexOf("function check_wide(arg0:WideFlags):WideFlags") >= 0
 			&& flagWidthsNatives.length == 1,
 			"flags should project as bitwise-friendly nominal types for 8/16/32/64-bit ABI storage");
 		var flagsCompiler = newCompiler();
 		flagsCompiler.addFfiInterface("flag-widths.hxi", flagWidthsSource);
 		var flagsMainSource =
-			'import flag_widths.*; function main():Int { var combined:WordFlags = WordFlags.First | WordFlags.Second; var preserved:WordFlags = combined; var rejected = false; try { WordFlags.fromRaw(8); } catch (error:Dynamic) { rejected = true; } var wide:WideFlags = WideFlags.first().with(WideFlags.high()); return wide.contains(WideFlags.high()) && rejected && preserved.rawValue == 3 ? 42 : 0; }';
+			'import flag_widths.*; function main():Int { var combined:WordFlags = WordFlags.First | WordFlags.Second; var preserved:WordFlags = combined; var rejected = false; try { WordFlags.fromRaw(8); } catch (error:Dynamic) { rejected = true; } var wide:WideFlags = WideFlags.First.insert(WideFlags.High); return wide.contains(WideFlags.High) && rejected && preserved.rawValue == 3 ? 42 : 0; }';
 		flagsCompiler.update("FlagsMain.hx", flagsMainSource);
 		flagsCompiler.analyze("FlagsMain");
 		expectError('interface bad @target("x86_64-linux-gnu") { flags value : i32 { A = 1; } }',
@@ -603,7 +603,7 @@ class HxiParserMain {
 				'interface void_bytes @target("$target") @library("void_bytes") { extern fn send(data: ptr<const<void>> @in_array("size"), size: u64) -> i32; }');
 			var voidByteSource = HxiProjection.source(voidBytes);
 			expect(voidByteSource.indexOf("function send(data:std.bytes.Bytes)") >= 0
-				&& voidByteSource.indexOf("haxe.Int64.ofInt(data.length)") >= 0,
+				&& voidByteSource.indexOf("data.length") >= 0,
 				"counted void pointers should project as borrowed byte buffers with inferred counts");
 		}
 		expectError('interface bad @target("portable-abi64") { extern fn send(data: ptr<const<void>> @in_array("size"), size: i32) -> void; }',
@@ -618,7 +618,7 @@ class HxiParserMain {
 			'interface typed_arrays @target("portable-abi64") @library("typed_arrays") { struct point { x: i32; y: i32; } extern fn map_points(values: ptr<const<point>> @in_array("count"), count: u64, results: ptr<point> @out_array("count")) -> i32; extern fn map_values(values: ptr<const<i16>> @in_array("count"), count: u64, results: ptr<u16> @out_array("count")) -> i32; }');
 		var typedArraySource = HxiProjection.source(typedArrays);
 		expect(typedArraySource.indexOf("function map_points(values:Array<point>):Map_pointsOutResult") >= 0
-			&& typedArraySource.indexOf("haxe.Int64.ofInt(values.length)") >= 0
+			&& typedArraySource.indexOf("values.length") >= 0
 			&& typedArraySource.indexOf("Array<point>") >= 0
 			&& typedArraySource.indexOf("__hxi_struct_slice(__out_results") >= 0
 			&& typedArraySource.indexOf("function map_values(values:Array<Int>):Map_valuesOutResult") >= 0

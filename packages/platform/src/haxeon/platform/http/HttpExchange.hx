@@ -25,7 +25,7 @@ class HttpExchange {
 	/** The finished response; for a streaming request, its body has gone to `onData` instead. */
 	public final complete:Future<Result<HttpResponse, NativeKitError>>;
 
-	final request:haxe.Int64;
+	final request:Int64;
 	final responsePromise = new Promise<Result<HttpResponse, NativeKitError>>();
 	final completePromise = new Promise<Result<HttpResponse, NativeKitError>>();
 	final forget:HttpExchange->Void;
@@ -36,7 +36,7 @@ class HttpExchange {
 	var cancelRequested = false;
 
 	@:allow(haxeon.platform.http.HttpClient)
-	private function new(request:haxe.Int64, stream:Null<HttpStreamHandle>, @:escaping forget:HttpExchange->Void) {
+	private function new(request:Int64, stream:Null<HttpStreamHandle>, @:escaping forget:HttpExchange->Void) {
 		this.request = request;
 		this.stream = stream;
 		this.forget = forget;
@@ -114,7 +114,7 @@ class HttpExchange {
 				return Ok();
 			if (read.status != NativeResult.Ok)
 				return Err(NativeKitStatus.reported(read.status, NativeKit.nk_last_error()));
-			var count = haxe.Int64.toInt(read.out_read);
+			var count = read.out_read.toInt();
 			if (count <= 0)
 				return Ok();
 			if (dataHandler != null)

@@ -30,7 +30,7 @@ class NativeKitEventDecoderTests {
 	public static function run():Bool {
 		var zeroInt = 0;
 		// Request IDs are Int64; this also covers the core signed widening conversion.
-		var zero:haxe.Int64 = zeroInt, empty = std.bytes.Bytes.alloc(0);
+		var zero:Int64 = zeroInt, empty = std.bytes.Bytes.alloc(0);
 		var unknownRejected = throws(() -> {
 			NativeKitTypes.NativeKitTypesEnumDecoders.decodeEventKind(0x7ffffffe);
 		});
@@ -94,9 +94,9 @@ class NativeKitEventDecoderTests {
 		};
 		var resourceCacheEventsOk = switch [
 			happened(new EventSnapshot(EventKind.ResourceCacheReady,
-				handle(24), haxe.Int64.ofInt(25), Result.Ok, 0, 0, empty)),
+				handle(24), 25, Result.Ok, 0, 0, empty)),
 			happened(new EventSnapshot(EventKind.ResourceCacheLoadFailed,
-				handle(25), haxe.Int64.ofInt(26), Result.ErrorUnknown, 0, 0, empty))
+				handle(25), 26, Result.ErrorUnknown, 0, 0, empty))
 		] {
 			case [ResourceAssetReady(source, request), ResourceAssetLoadFailed(failedSource, failedRequest, error)]:
 				source.rawValue == 24 && '$request' == "25" && failedSource.rawValue == 25
@@ -216,7 +216,7 @@ class NativeKitEventDecoderTests {
 		var taskContext = new EventSnapshot(EventKind.TaskComplete, handle(21), zero, Result.Ok,
 			0, 1, taskPayload);
 		// A notification's events go to it alone, by request id: an activation with its action, a failure with its message.
-		var noted = haxe.Int64.ofInt(31);
+		var noted:Int64 = 31;
 		var notificationsOk = switch [
 			NativeEvent.decodeSnapshot(new EventSnapshot(EventKind.NotificationDelivered, handle(0), noted, Result.Ok,
 				0, 0,
@@ -275,14 +275,14 @@ class NativeKitEventDecoderTests {
 			case _: false;
 		};
 		var audioClipReadyContext = new EventSnapshot(EventKind.AudioClipReady,
-			handle(19), haxe.Int64.ofInt(19), Result.Ok, 0, 0, empty);
+			handle(19), 19, Result.Ok, 0, 0, empty);
 		var audioClipReadyOk = switch happened(audioClipReadyContext) {
 			case AudioClipReady(source, request):
 				source.rawValue == 19 && '$request' == "19";
 			case _: false;
 		};
 		var audioClipFailedContext = new EventSnapshot(EventKind.AudioClipLoadFailed,
-			handle(20), haxe.Int64.ofInt(20), Result.ErrorUnknown, 0, 0, empty);
+			handle(20), 20, Result.ErrorUnknown, 0, 0, empty);
 		var audioClipFailedOk = switch happened(audioClipFailedContext) {
 			case AudioClipLoadFailed(source, request, error):
 				source.rawValue == 20 && '$request' == "20" && isUnknown(error);

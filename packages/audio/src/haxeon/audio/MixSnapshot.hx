@@ -74,14 +74,14 @@ class MixSnapshot implements Disposable {
 	}
 
 	/** Applies all targets immediately or over a duration in PCM frames. */
-	public function apply(durationFrames:haxe.Int64):Void {
+	public function apply(durationFrames:Int64):Void {
 		ensureLive();
 		AudioResult.check(NativeKitAudio.nk_audio_mix_snapshot_apply(value, durationFrames),
 			"audio.mixSnapshot.apply");
 	}
 
 	/** Applies all targets at an absolute process-wide audio time. */
-	public function applyAt(durationFrames:haxe.Int64, timeFrames:haxe.Int64):Void {
+	public function applyAt(durationFrames:Int64, timeFrames:Int64):Void {
 		ensureLive();
 		AudioResult.check(NativeKitAudio.nk_audio_mix_snapshot_apply_at(value, durationFrames, timeFrames),
 			"audio.mixSnapshot.applyAt");

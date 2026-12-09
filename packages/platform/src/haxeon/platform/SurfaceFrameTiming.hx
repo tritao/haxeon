@@ -1,6 +1,5 @@
 package haxeon.platform;
 
-import haxe.Int64;
 import haxeon.platform.PlatformClock;
 
 /** Timing for one surface callback. All timestamps use monotonic seconds. */

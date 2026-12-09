@@ -24,10 +24,10 @@ class AudioTrackPlayer implements Disposable {
 	var currentVoiceValue:Null<Voice>;
 	var outgoingTrackValue:Null<AudioTrack>;
 	var outgoingVoiceValue:Null<Voice>;
-	var transitionStartFrames:Null<haxe.Int64>;
-	var transitionEndFrames:Null<haxe.Int64>;
+	var transitionStartFrames:Null<Int64>;
+	var transitionEndFrames:Null<Int64>;
 	var transitionActive:Bool = false;
-	var stopEndFrames:Null<haxe.Int64>;
+	var stopEndFrames:Null<Int64>;
 	var queuedTrackValue:Null<AudioTrack>;
 	var queuedOptionsValue:Null<AudioTransitionOptions>;
 	var disposed:Bool = false;
@@ -107,7 +107,7 @@ class AudioTrackPlayer implements Disposable {
 			stopEndFrames = null;
 		}
 		var now = Mixer.timeFrames();
-		var start = haxe.Int64.add(now, secondsToFrames(timing.delaySeconds));
+		var start = now + secondsToFrames(timing.delaySeconds);
 		var fadeInFrames = secondsToFrames(timing.fadeInSeconds);
 		var fadeOutFrames = secondsToFrames(timing.fadeOutSeconds);
 		var transitionFrames = fadeInFrames > fadeOutFrames ? fadeInFrames : fadeOutFrames;
@@ -117,7 +117,7 @@ class AudioTrackPlayer implements Disposable {
 				oldVoice.scheduleStop(start);
 			else {
 				oldVoice.fadeAt(Voice.CURRENT_VOLUME, 0.0, fadeOutFrames, start);
-				oldVoice.scheduleStop(haxe.Int64.add(start, fadeOutFrames));
+				oldVoice.scheduleStop(start + fadeOutFrames);
 			}
 		} catch (error:Dynamic) {
 			stopAndDispose(incoming);
@@ -129,7 +129,7 @@ class AudioTrackPlayer implements Disposable {
 		currentTrackValue = track;
 		currentVoiceValue = incoming;
 		transitionStartFrames = start;
-		transitionEndFrames = haxe.Int64.add(start, transitionFrames);
+		transitionEndFrames = start + transitionFrames;
 		transitionActive = true;
 		if (onTransitionStarted != null && oldTrack != null)
 			onTransitionStarted(oldTrack, track);
@@ -170,13 +170,13 @@ class AudioTrackPlayer implements Disposable {
 		}
 		var now = Mixer.timeFrames();
 		var frames = secondsToFrames(fadeOutSeconds);
-		if (haxe.Int64.compare(frames, haxe.Int64.ofInt(0)) == 0) {
+		if (frames == 0) {
 			stopCurrent(true);
 			return;
 		}
 		currentVoiceValue.clearSchedule();
 		currentVoiceValue.fadeAt(Voice.CURRENT_VOLUME, 0.0, frames, now);
-		stopEndFrames = haxe.Int64.add(now, frames);
+		stopEndFrames = now + frames;
 		currentVoiceValue.scheduleStop(stopEndFrames);
 	}
 
@@ -184,9 +184,9 @@ class AudioTrackPlayer implements Disposable {
 	public function update():Void {
 		ensureLive();
 		var now = Mixer.timeFrames();
-		if (stopEndFrames != null && haxe.Int64.compare(now, stopEndFrames) >= 0)
+		if (stopEndFrames != null && now >= stopEndFrames)
 			finishStop();
-		if (transitionActive && transitionEndFrames != null && haxe.Int64.compare(now, transitionEndFrames) >= 0)
+		if (transitionActive && transitionEndFrames != null && now >= transitionEndFrames)
 			finishTransition();
 	}
 
@@ -319,7 +319,7 @@ class AudioTrackPlayer implements Disposable {
 
 	function startCurrent(track:AudioTrack, options:AudioTransitionOptions):Voice {
 		var now = Mixer.timeFrames();
-		var start = haxe.Int64.add(now, secondsToFrames(options.delaySeconds));
+		var start = now + secondsToFrames(options.delaySeconds);
 		var voice = createScheduledVoice(track, start,
 			secondsToFrames(options.fadeInSeconds));
 		currentTrackValue = track;
@@ -329,15 +329,15 @@ class AudioTrackPlayer implements Disposable {
 		return voice;
 	}
 
-	function createScheduledVoice(track:AudioTrack, start:haxe.Int64, fadeInFrames:haxe.Int64):Voice {
+	function createScheduledVoice(track:AudioTrack, start:Int64, fadeInFrames:Int64):Voice {
 		var voice = track.createVoice();
 		try {
 			voice.setBus(bus);
 			voice.setPriority(track.priority);
 			voice.setPitch(track.pitch);
-			if (haxe.Int64.compare(start, Mixer.timeFrames()) > 0)
+			if (start > Mixer.timeFrames())
 				voice.scheduleStart(start);
-			if (haxe.Int64.compare(fadeInFrames, haxe.Int64.ofInt(0)) == 0)
+			if (fadeInFrames == 0)
 				voice.setVolume(track.volume);
 			else {
 				voice.setVolume(0.0);
@@ -483,8 +483,8 @@ class AudioTrackPlayer implements Disposable {
 				"Audio transition timing must be finite and non-negative");
 	}
 
-	static function secondsToFrames(seconds:Float):haxe.Int64 {
-		return haxe.Int64.fromFloat(seconds * Mixer.sampleRate());
+	static function secondsToFrames(seconds:Float):Int64 {
+		return (seconds * Mixer.sampleRate()).toInt64();
 	}
 
 	static inline function finite(value:Float):Bool

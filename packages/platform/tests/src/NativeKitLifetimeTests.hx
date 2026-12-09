@@ -20,7 +20,7 @@ import std.async.Promise;
 /** Synthetic task events test routing without installing a managed worker callback. */
 class NativeKitLifetimeTests {
 	/** A completion with no typed case, as `trackNative` follows, carrying `text`. */
-	static function rawAnswer(id:haxe.Int64, text:String):PlatformEvent
+	static function rawAnswer(id:Int64, text:String):PlatformEvent
 		return Raw(EventKind.PluginEvent, new Handle(0), id, Result.Ok, 0, 0, std.bytes.Bytes.ofString(text));
 
 	static var shutdownCompleted:Bool = false;
@@ -86,7 +86,7 @@ class NativeKitLifetimeTests {
 		if (requests.complete(TaskComplete(source, std.bytes.Bytes.alloc(1)))) return false;
 
 		// Request IDs and task handles occupy different namespaces in the same registry.
-		var id = haxe.Int64.ofInt(source.rawValue);
+		var id:Int64 = source.rawValue;
 		var rawValue = 0;
 		var raw = requests.trackNative(id, function(event):Outcome<Int> switch event {
 			case Raw(_, _, _, _, _, _, data): Success(data.length);
@@ -213,7 +213,7 @@ class NativeKitLifetimeTests {
 
 	public static function afterShutdown(requests:Requests):Bool {
 		var rejected = false;
-		try requests.trackNative(haxe.Int64.ofInt(99), function(_):Outcome<Int> return Success(1))
+		try requests.trackNative(99, function(_):Outcome<Int> return Success(1))
 		catch (error:haxeon.platform.BindingError) rejected = error.kind == haxeon.platform.BindingErrorKind.Disposed;
 		return shutdownCompleted && secondShutdownCompleted && requests.pending() == 0 && rejected;
 	}

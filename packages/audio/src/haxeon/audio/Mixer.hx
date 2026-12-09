@@ -74,7 +74,7 @@ class Mixer {
 	}
 
 	/** Returns the monotonic process-wide playback-device clock in PCM frames. */
-	public static function timeFrames():haxe.Int64 {
+	public static function timeFrames():Int64 {
 		var result = NativeKitAudio.nk_audio_get_time_pcm_frames();
 		AudioResult.check(result.status, "audio.mixer.timeFrames");
 		return result.out_time_pcm_frames;

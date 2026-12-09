@@ -97,7 +97,7 @@ internal class HostedUiApp implements App {
 	var capturePending = false;
 	var contentReady = false;
 	var frameLimit:Null<FrameLimit>;
-	var captureToken:Null<haxe.Int64>;
+	var captureToken:Null<Int64>;
 	var captureSubscription:EventSubscription;
 	var traceSubscription:EventSubscription;
 	var frameGc:FrameGcScheduler;

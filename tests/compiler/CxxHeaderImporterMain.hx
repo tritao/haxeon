@@ -135,7 +135,7 @@ class CxxHeaderImporterMain {
 			&& projections[0].file == "DisplayList.hx"
 			&& projection.indexOf("class DisplayList") >= 0
 			&& projection.indexOf("public function reset():Void") >= 0
-			&& projection.indexOf("public function size():haxe.Int64") >= 0
+			&& projection.indexOf("public function size():Int64") >= 0
 			&& projection.indexOf("public static function make(value:Int):Int") >= 0,
 			"C++ records should produce Haxe object wrappers over their lowered HXI methods");
 		var callbackImport = CxxHeaderImporter.importHeader("tests/ffi/cxx_runtime_fixture.hpp", "x86_64-linux-gnu",
@@ -489,7 +489,7 @@ class CxxHeaderImporterMain {
 			&& stringViewText.indexOf("value: utf8,\n\t\tvalue__length: usize") >= 0
 			&& stringViewSource.indexOf("std::string_view(arg0, arg0__length)") >= 0
 			&& stringViewProjection.indexOf("public function count(value:String):Int") >= 0
-			&& stringViewProjection.indexOf("haxe.Int64.ofInt(__cxx_value_bytes_0.length)") >= 0
+			&& stringViewProjection.indexOf("__cxx_value_bytes_0.length") >= 0
 			&& stringViewFunctions.indexOf("public static function count(value:String):Int") >= 0,
 			"std::string_view should lower to a thunked pointer/length ABI and a String projection");
 		if (viewMethodPlan != null)
@@ -543,7 +543,7 @@ class CxxHeaderImporterMain {
 			&& spanSource.indexOf("std::span<const std::byte>(arg0, arg0__length)") >= 0
 			&& spanSource.indexOf("std::span<const std::uint8_t>(arg0, arg0__length)") >= 0
 			&& spanProjection.indexOf("public function byteCount(value:std.bytes.Bytes):Int") >= 0
-			&& spanProjection.indexOf("haxe.Int64.ofInt(value.length)") >= 0
+			&& spanProjection.indexOf("value.length") >= 0
 			&& spanFunctions.indexOf("public static function byteCount(value:std.bytes.Bytes):Int") >= 0,
 			"read-only byte std::span should lower to a thunked pointer/length ABI and a Bytes projection");
 		if (spanMethodPlan != null)

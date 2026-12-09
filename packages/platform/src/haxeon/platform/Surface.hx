@@ -1,6 +1,5 @@
 package haxeon.platform;
 
-import haxe.Int64;
 import haxeon.platform.DisposalRegistration;
 import haxeon.platform.NativeKitError;
 import haxeon.platform.SurfaceFrameSubscription;
@@ -162,7 +161,7 @@ class Surface implements Disposable {
 	public function captureFrameTiming(?callbackSeconds:Float):SurfaceFrameTiming {
 		ensureLive();
 		var started = callbackSeconds == null ? PlatformClock.now() : callbackSeconds;
-		var feedback = NativeKit.nk_surface_get_presentation_feedback(value, Int64.ofInt(-1));
+		var feedback = NativeKit.nk_surface_get_presentation_feedback(value, -1);
 		if (feedback.status == NativeResult.ErrorUnsupported)
 			return new SurfaceFrameTiming(this, null, started);
 		if (feedback.status != NativeResult.Ok)

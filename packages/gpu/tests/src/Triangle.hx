@@ -64,7 +64,7 @@ class Triangle {
 		var redraws = 0;
 		loop.frameSubscription = surface.onFrame((_, _) -> redraws++);
 		var source = new Handle(surface.nativeHandle().rawValue);
-		var token = haxe.Int64.ofInt(17);
+		var token:Int64 = 17;
 		loop.pending = token;
 		runtime.events.dispatch(PlatformEvent.SurfaceFrameComplete(source, token, Err(Cancelled)));
 		if (loop.pending != null || loop.stopped || loop.failure != null || loop.firstFramePresented)
@@ -398,7 +398,7 @@ class Triangle {
 		var batchedMs = 0.0;
 		var commandBuffer:Null<CommandBuffer> = null;
 		var surfaceReady = false;
-		var queuedFrame:Null<haxe.Int64> = null;
+		var queuedFrame:Null<Int64> = null;
 		var queuedDone = false;
 		var queuedError:Null<NativeKitError> = null;
 		var closeSubscription = window.onClose(() -> running = false);
@@ -674,7 +674,7 @@ private class TriangleLoopApp implements App {
 	final surface:Surface;
 	var renderer:Renderer;
 	var batch:haxeon.gpu.Batch;
-	var token:haxe.Int64;
+	var token:Int64;
 	var frames = 0;
 	var afterFrames = 0;
 	var completions = 0;

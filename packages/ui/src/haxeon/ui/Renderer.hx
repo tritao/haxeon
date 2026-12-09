@@ -93,14 +93,14 @@ class Renderer implements Disposable {
 		var result = NativeKitUI.nkui_renderer_get_stats(value);
 		UiResult.check(result.status, "renderer.planReuse");
 		var stats = result.out_stats;
-		return new RenderPlanReuse(haxe.Int64.toFloat(stats.get_render_plan_compiles()),
-			haxe.Int64.toFloat(stats.get_render_plan_reuses()),
-			haxe.Int64.toFloat(stats.get_render_plan_miss_epoch()),
-			haxe.Int64.toFloat(stats.get_render_plan_miss_frame()),
-			haxe.Int64.toFloat(stats.get_render_plan_miss_lists()),
-			haxe.Int64.toFloat(stats.get_render_plan_miss_dependencies()),
-			haxe.Int64.toFloat(stats.get_render_plan_miss_atlas()),
-			haxe.Int64.toFloat(stats.get_render_plan_miss_unsettled()));
+		return new RenderPlanReuse(stats.get_render_plan_compiles().toFloat(),
+			stats.get_render_plan_reuses().toFloat(),
+			stats.get_render_plan_miss_epoch().toFloat(),
+			stats.get_render_plan_miss_frame().toFloat(),
+			stats.get_render_plan_miss_lists().toFloat(),
+			stats.get_render_plan_miss_dependencies().toFloat(),
+			stats.get_render_plan_miss_atlas().toFloat(),
+			stats.get_render_plan_miss_unsettled().toFloat());
 	}
 
 	var gpuFrameTiming = false;
@@ -118,7 +118,7 @@ class Renderer implements Disposable {
 	/** GPU time of the newest measured frame in nanoseconds, as of the last pollGpuFrameTime. */
 	public var gpuFrameNanoseconds(default, null):Float = 0;
 
-	var gpuTimedFrames:haxe.Int64 = 0;
+	var gpuTimedFrames:Int64 = 0;
 
 	/** Reads the newest GPU frame time while timing is enabled; true when a result arrived since the last poll. A result
 		belongs to a frame a few frames back. */
@@ -129,7 +129,7 @@ class Renderer implements Disposable {
 		if (result.out_timed_frames == gpuTimedFrames)
 			return false;
 		gpuTimedFrames = result.out_timed_frames;
-		gpuFrameNanoseconds = haxe.Int64.toFloat(result.out_nanoseconds);
+		gpuFrameNanoseconds = result.out_nanoseconds.toFloat();
 		return true;
 	}
 
@@ -195,100 +195,100 @@ internal class RenderPlanReuse {
  */
 class RendererStats {
 	/** How many paths were prepared for drawing. */
-	public final pathPreparations:haxe.Int64;
+	public final pathPreparations:Int64;
 
 	/** How many the path cache answered. */
-	public final pathCacheHits:haxe.Int64;
+	public final pathCacheHits:Int64;
 
 	/** How many it did not. */
-	public final pathCacheMisses:haxe.Int64;
+	public final pathCacheMisses:Int64;
 
 	/** How many vertices tessellation produced. */
-	public final pathVerticesGenerated:haxe.Int64;
+	public final pathVerticesGenerated:Int64;
 
 	/** How many bytes tessellated geometry allocated. */
-	public final pathGeometryBytesAllocated:haxe.Int64;
+	public final pathGeometryBytesAllocated:Int64;
 
 	/** The time tessellation took. */
-	public final pathTessellationNanoseconds:haxe.Int64;
+	public final pathTessellationNanoseconds:Int64;
 
 	/** How many bytes of geometry the cache keeps. */
-	public final pathGeometryBytesRetained:haxe.Int64;
+	public final pathGeometryBytesRetained:Int64;
 
 	/** How many drawings the raster cache answered. */
-	public final rasterCacheHits:haxe.Int64;
+	public final rasterCacheHits:Int64;
 
 	/** How many it did not. */
-	public final rasterCacheMisses:haxe.Int64;
+	public final rasterCacheMisses:Int64;
 
 	/** How many rasters it keeps. */
-	public final rasterCacheEntries:haxe.Int64;
+	public final rasterCacheEntries:Int64;
 
 	/** How many bytes they take. */
-	public final rasterCacheBytes:haxe.Int64;
+	public final rasterCacheBytes:Int64;
 
 	/** How many GPU resources it has created. */
-	public final resourceCreations:haxe.Int64;
+	public final resourceCreations:Int64;
 
 	/** How many it has destroyed: live resources are the creations less these. */
-	public final resourceDestructions:haxe.Int64;
+	public final resourceDestructions:Int64;
 
 	/**
 	 * How many of the live resources its bounded caches hold (cached and pooled targets, depth images, glyph atlas pages,
 	 * uploaded images); each keeps itself within its limits, so live resources beyond these are what a leak would grow.
 	 */
-	public final cacheResources:haxe.Int64;
+	public final cacheResources:Int64;
 
 	/** How many targets it keeps for surface producers, each released with its surface resource. */
-	public final surfaceTargetsLive:haxe.Int64;
+	public final surfaceTargetsLive:Int64;
 
 	/** The estimated bytes of its live GPU images, render targets apart. */
-	public final imageBytes:haxe.Int64;
+	public final imageBytes:Int64;
 
 	/** The estimated bytes of its render targets' color and depth storage. */
-	public final renderTargetBytes:haxe.Int64;
+	public final renderTargetBytes:Int64;
 
 	/** Completed GPU window and offscreen frames, cumulative. */
-	public final gpuFrames:haxe.Int64;
+	public final gpuFrames:Int64;
 
 	/** GPU draw calls, cumulative. */
-	public final drawCalls:haxe.Int64;
+	public final drawCalls:Int64;
 
 	/** Bytes uploaded into GPU resources (vertices, uniforms, images, atlas pages), cumulative. */
-	public final uploadBytes:haxe.Int64;
+	public final uploadBytes:Int64;
 
 	/** Glyphs rasterized into the text atlas, cumulative. */
-	public final glyphsRasterized:haxe.Int64;
+	public final glyphsRasterized:Int64;
 
 	/** Glyph uploads into atlas pages, cumulative. */
-	public final glyphUploads:haxe.Int64;
+	public final glyphUploads:Int64;
 
 	/** Whole atlas rebuilds, cumulative. */
-	public final atlasRebuilds:haxe.Int64;
+	public final atlasRebuilds:Int64;
 
 	/** Render plans compiled, cumulative. */
-	public final planCompiles:haxe.Int64;
+	public final planCompiles:Int64;
 
 	/** Render plans reused, cumulative. */
-	public final planReuses:haxe.Int64;
+	public final planReuses:Int64;
 
 	/** Display-list bytes processed, cumulative. */
-	public final displayListBytes:haxe.Int64;
+	public final displayListBytes:Int64;
 
 	/** Text layout cache misses, cumulative. */
-	public final textLayoutMisses:haxe.Int64;
+	public final textLayoutMisses:Int64;
 
-	internal function new(pathPreparations:haxe.Int64, pathCacheHits:haxe.Int64, pathCacheMisses:haxe.Int64,
-			pathVerticesGenerated:haxe.Int64,
-			pathGeometryBytesAllocated:haxe.Int64, pathTessellationNanoseconds:haxe.Int64,
-			pathGeometryBytesRetained:haxe.Int64,
-			rasterCacheHits:haxe.Int64, rasterCacheMisses:haxe.Int64, rasterCacheEntries:haxe.Int64,
-			rasterCacheBytes:haxe.Int64, resourceCreations:haxe.Int64, resourceDestructions:haxe.Int64,
-			cacheResources:haxe.Int64, surfaceTargetsLive:haxe.Int64, imageBytes:haxe.Int64,
-			renderTargetBytes:haxe.Int64, gpuFrames:haxe.Int64, drawCalls:haxe.Int64, uploadBytes:haxe.Int64,
-			glyphsRasterized:haxe.Int64, glyphUploads:haxe.Int64, atlasRebuilds:haxe.Int64,
-			planCompiles:haxe.Int64, planReuses:haxe.Int64, displayListBytes:haxe.Int64,
-			textLayoutMisses:haxe.Int64) {
+	internal function new(pathPreparations:Int64, pathCacheHits:Int64, pathCacheMisses:Int64,
+			pathVerticesGenerated:Int64,
+			pathGeometryBytesAllocated:Int64, pathTessellationNanoseconds:Int64,
+			pathGeometryBytesRetained:Int64,
+			rasterCacheHits:Int64, rasterCacheMisses:Int64, rasterCacheEntries:Int64,
+			rasterCacheBytes:Int64, resourceCreations:Int64, resourceDestructions:Int64,
+			cacheResources:Int64, surfaceTargetsLive:Int64, imageBytes:Int64,
+			renderTargetBytes:Int64, gpuFrames:Int64, drawCalls:Int64, uploadBytes:Int64,
+			glyphsRasterized:Int64, glyphUploads:Int64, atlasRebuilds:Int64,
+			planCompiles:Int64, planReuses:Int64, displayListBytes:Int64,
+			textLayoutMisses:Int64) {
 		this.pathPreparations = pathPreparations;
 		this.pathCacheHits = pathCacheHits;
 		this.pathCacheMisses = pathCacheMisses;

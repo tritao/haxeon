@@ -93,7 +93,7 @@ class FlagsMain {
 			'interface native_flags @target("portable-abi64") @library("native_flags") { flags Bits8 : u8 { LOW=1; HIGH=128; } flags Bits16 : u16 { LOW=1; HIGH=32768; } flags Bits32 : u32 { LOW=1; HIGH=0x80000000; } flags Bits64 : u64 { LOW=1; HIGH=1<<63; } }');
 		var source = sys.io.File.getContent("tests/programs/flags.hx"),
 			nativeChecks =
-				'if (native_flags.__hxi_flags_from_native_Bits8(-1).rawValue!=129 || native_flags.__hxi_flags_from_native_Bits16(-1).rawValue!=32769 || native_flags.__hxi_flags_from_native_Bits32(-1).rawValue!=-2147483647 || haxe.Int64.compare(native_flags.__hxi_flags_from_native_Bits64(haxe.Int64.ofInt(-1)),haxe.Int64.make(-2147483648,1))!=0) return -20;';
+				'if (native_flags.__hxi_flags_from_native_Bits8(-1).rawValue!=129 || native_flags.__hxi_flags_from_native_Bits16(-1).rawValue!=32769 || native_flags.__hxi_flags_from_native_Bits32(-1).rawValue!=-2147483647 || native_flags.__hxi_flags_from_native_Bits64(-1).rawValue!=-9223372036854775807) return -20;';
 		source = source.replace("var value=Access.fromRaw(index&7);",
 			nativeChecks + "var value=Access.fromRaw(index&7);");
 		source = "import native_flags.*;\n" + source;

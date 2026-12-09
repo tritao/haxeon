@@ -14,7 +14,7 @@ class ChangedNativeLayoutMain {
 			+ 'function main():Int { var count = Counts.collections(); return 42; }\n';
 		compiler.update("Main.hx", program("Float"));
 		compiler.compile("Main");
-		compiler.update("Main.hx", program("haxe.Int64"));
+		compiler.update("Main.hx", program("Int64"));
 		var after = compiler.compile("Main");
 		var reasons = [for (reason in after.reloadReasons) Std.string(reason)].join(", ");
 		if (!after.requiresReload || after.artifact.hashLink().patchBytes != null)

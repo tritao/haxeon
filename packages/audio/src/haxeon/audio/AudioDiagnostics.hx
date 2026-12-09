@@ -1,6 +1,5 @@
 package haxeon.audio;
 
-import haxe.Int64;
 import nativekit.ffi.NativeKitAudioTypes.NativeAudioDiagnostics;
 
 /** Callback timing observations, not hardware/backend XRUN counters. */

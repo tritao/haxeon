@@ -164,7 +164,7 @@ class SoundFontCache implements Disposable {
 		};
 		if (metadata.isDirectory())
 			return Err(File(IsADirectory));
-		if (metadata.size > haxe.Int64.ofInt(maxSourceBytes))
+		if (metadata.size > maxSourceBytes)
 			return Err(TooLarge);
 		switch admit(entry, metadata.size.low) {
 			case Ok(victims): closeFonts(victims);

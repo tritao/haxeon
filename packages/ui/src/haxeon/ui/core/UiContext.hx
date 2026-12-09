@@ -1644,9 +1644,7 @@ class UiContext implements Disposable {
 	function supportsWindowDecorations():Bool {
 		if (decorationCapabilityChecked) return decorationAvailable;
 		decorationCapabilityChecked = true;
-		var capabilities = NativeKit.nk_get_capabilities();
-		decorationAvailable = haxe.Int64.compare(haxe.Int64.and(capabilities, Capabilities.windowCustomDecorations()),
-			haxe.Int64.ofInt(0)) != 0;
+		decorationAvailable = NativeKit.nk_get_capabilities().contains(Capabilities.WindowCustomDecorations);
 		return decorationAvailable;
 	}
 
