@@ -486,6 +486,8 @@ class IrBodyCodec {
 		bytes.setInt32(base + 8, mode);
 		bytes.setInt32(base + 12, SECTIONS);
 		for (section in 0...SECTIONS) {
+			if (lengths[section] < 0 || lengths[section] > MAX_COUNT)
+				throw new InternalError('IR body section $section length ${lengths[section]} exceeds maximum $MAX_COUNT');
 			bytes.setInt32(base + (HEADER_WORDS + 2 * section) * 4, offsets[section]);
 			bytes.setInt32(base + (HEADER_WORDS + 2 * section + 1) * 4, lengths[section]);
 			var end = offsets[section] + lengths[section] * elementSize(section), boundary = align(end);

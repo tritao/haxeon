@@ -214,12 +214,33 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	override function loadKeys(input:QueryStoreReader):Void
 		loadedMemosAt = input.tell();
 
+	/** Loaded records of modules restored during the build in progress, dropped once the build commits (`commitWrites`). */
+	var restoredInBuild:Array<String> = [];
+
+	var restoredDeclarationsInBuild = false;
+
+	override function commitWrites(commit:Int):Void {
+		if (restoredDeclarationsInBuild) {
+			pendingDeclarations = null;
+			restoredDeclarationsInBuild = false;
+			if (!restorable)
+				pending.clear();
+		}
+		if (restoredInBuild.length > 0) {
+			for (name in restoredInBuild)
+				pending.remove(name);
+			restoredInBuild = [];
+		}
+	}
+
 	/**
 	 * Restores, into the build's state, the stored modules among `names` that this process has not typed yet: their units, IR and
 	 * products. A module whose file changed since, or whose record names a file that did, or one of whose units lost what it read,
 	 * is left to be typed.
 	 */
 	public function restore(state:SessionState, names:Array<String>, rollback:Map<String, ModuleState>):Void {
+		restoredInBuild = [];
+		restoredDeclarationsInBuild = false;
 		var declared = pendingDeclarations;
 		if (declared == null && !pending.iterator().hasNext())
 			return;
@@ -227,7 +248,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		function fileOf(path:String):Null<SourceFile>
 			return byPath.get(path);
 		if (declared != null) {
-			pendingDeclarations = null;
+			restoredDeclarationsInBuild = true;
 			// The store holds the record, restored or not: a save compares the build's declarations with its digest (`capture`).
 			writtenDeclarations = new WrittenRecord(null, declared.digest);
 			if (state.typedDeclarations == null) {
@@ -241,16 +262,14 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 					}
 			}
 		}
-		if (!restorable || state.typedDeclarations == null) {
-			pending.clear();
+		if (!restorable || state.typedDeclarations == null)
 			return;
-		}
 		var facts = state.declarationFacts;
 		for (name in names) {
 			var record = pending.get(name), module = state.modules.get(name);
 			if (record == null || module == null)
 				continue;
-			pending.remove(name);
+			restoredInBuild.push(name);
 			if (module.units.all.iterator().hasNext())
 				continue;
 			var input = record.open();

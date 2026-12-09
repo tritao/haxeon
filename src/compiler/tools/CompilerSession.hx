@@ -443,26 +443,27 @@ class CompilerSession {
 	 * or the whole database when the directory holds no store the session is in step with, or too many segments to load quickly.
 	 * Then removes the stores of other identities past their age or the stores' size (`QueryStoreFiles.evict`).
 	 */
-	public function saveQueryStore(request:CompilerRequest):Void {
+	public function saveQueryStore(request:CompilerRequest):Bool {
 		var current = compiler, identity = configuration;
 		if (current == null || identity == null || !request.queryStore.match(ReadWrite(_)))
-			return;
+			return true;
 		var store = storeDirectory(request.queryStore, identity);
 		if (store == null)
-			return;
+			return true;
 		var queries = current.state.queries;
 		current.state.storedModules.capture(current.state);
 		if (store == queryStore && !queries.changedSinceSave())
-			return;
+			return true;
 		var named = storeIdentity(identity);
 		var tip = QueryStoreFiles.save(store, store == queryStore ? queryStoreTip : 0, QUERY_STORE_SEGMENTS,
 			(whole, output) -> queries.stream(named, whole, output));
 		// Another process held the store: the next save writes what this one would have.
 		if (tip < 0)
-			return;
+			return false;
 		queryStore = store;
 		queryStoreTip = tip;
 		QueryStoreFiles.evict(haxe.io.Path.directory(store), store);
+		return true;
 	}
 
 	/**
@@ -480,9 +481,12 @@ class CompilerSession {
 		var request = unsavedStore;
 		unsavedStore = null;
 		if (request != null)
-			try
-				saveQueryStore(request)
-			catch (error:haxe.Exception)
+			try {
+				if (!saveQueryStore(request)) {
+					unsavedStore = request;
+					return "another process held the store lock";
+				}
+			} catch (error:haxe.Exception)
 				return error.message;
 		return null;
 	}
