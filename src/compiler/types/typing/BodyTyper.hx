@@ -133,7 +133,10 @@ class BodyTyper implements BodyTyping {
 	 */
 	public static function ownSubstitutions(owner:String, ownerParameters:Array<String>, key:String,
 			fn:AstFunction):Map<String, CompilerType> {
-		var substitutions = declarationTypeSubstitutions(owner, ownerParameters);
+		// A map of its own: `declarationTypeSubstitutions` shares one empty map between all owners without parameters.
+		var substitutions:Map<String, CompilerType> = [
+			for (parameter in ownerParameters) parameter => TTypeParameter(DeclarationId.of(owner), parameter)
+		];
 		for (parameter in functionTypeParameters(fn))
 			substitutions.set(parameter, TTypeParameter(DeclarationId.of(key), parameter));
 		return substitutions;
@@ -476,7 +479,8 @@ class BodyTyper implements BodyTyping {
 			for (parameter in typeParameters) {
 				if (!context.typeSubstitutions.exists(parameter))
 					throw new InternalError('Missing specialization for type parameter "$parameter"');
-				resolvedArguments.push(context.typeSubstitutions.get(parameter));
+				// An elaborated body is typed with its parameters as themselves: its type arguments are what they represent.
+				resolvedArguments.push(elaborated(elaboration, requiredMapValue(context.typeSubstitutions, parameter)));
 			}
 			typeArguments = resolvedArguments;
 		}

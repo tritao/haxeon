@@ -1,6 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 
-import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Compiler.CompileResult;
 import compiler.semantic.SemanticSignature;
@@ -10,10 +9,10 @@ import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedStatement;
 
 /**
- * A generic class's erased code made by the elaboration pass from its own-parameter typing (`--elaborate-generics`,
- * docs/design/GENERIC_TYPING_ONCE.md, stage 2) is the code typing it again gives, byte for byte, and each boundary the pass
- * makes says which conversion of a type parameter it stands for (`TypedExpression.parameterSource`). That survives a warm
- * rebuild that reuses the class's typed code and one that types it again.
+ * A generic class's erased code is made by the elaboration pass from its own-parameter typing (ADR 0032), and each boundary
+ * the pass makes says which conversion of a type parameter it stands for (`TypedExpression.parameterSource`). That survives
+ * a warm rebuild that reuses the class's typed code and one that types it again, and each gives the bytes a fresh build of
+ * the same text gives.
  */
 class GenericElaborationMain {
 	static final BOX = [
@@ -27,25 +26,27 @@ class GenericElaborationMain {
 	static function main():Void {
 		var main = ["class Main {", "	static function main():Int return new Box([4, 5]).first();", "}"],
 			edited = ["class Main {", "	static function main():Int return new Box([6, 5]).first() + 1;", "}"];
-		var elaborated = compiler(true), plain = compiler(false);
-		for (c in [elaborated, plain]) {
-			c.update("Box.hx", BOX.join("\n"));
-			c.update("Main.hx", main.join("\n"));
-		}
-		sameBytes("a fresh build", elaborated.compile("Main"), plain.compile("Main"));
-		expectSource("a fresh build", elaborated);
+		var warm = compiler();
+		warm.update("Box.hx", BOX.join("\n"));
+		warm.update("Main.hx", main.join("\n"));
+		warm.compile("Main");
+		expectSource("a fresh build", warm);
 		// The class is not typed again: its typed code is the previous build's.
-		elaborated.update("Main.hx", edited.join("\n"));
-		plain.update("Main.hx", edited.join("\n"));
-		sameBytes("a warm rebuild that edits the user", elaborated.compile("Main"), plain.compile("Main"));
-		expectSource("a warm rebuild that edits the user", elaborated);
+		warm.update("Main.hx", edited.join("\n"));
+		sameBytes("a warm rebuild that edits the user", warm.compile("Main"), fresh([
+			"Box.hx" => BOX,
+			"Main.hx" => edited
+		]));
+		expectSource("a warm rebuild that edits the user", warm);
 		// The class is typed again.
 		var box = BOX.copy();
 		box[3] = "	public function first():T { var first = values.shift(); return first; }";
-		elaborated.update("Box.hx", box.join("\n"));
-		plain.update("Box.hx", box.join("\n"));
-		sameBytes("a warm rebuild that edits the class", elaborated.compile("Main"), plain.compile("Main"));
-		expectSource("a warm rebuild that edits the class", elaborated);
+		warm.update("Box.hx", box.join("\n"));
+		sameBytes("a warm rebuild that edits the class", warm.compile("Main"), fresh([
+			"Box.hx" => box,
+			"Main.hx" => edited
+		]));
+		expectSource("a warm rebuild that edits the class", warm);
 		// A member whose type holds the parameter inside a structure (`Iterator<T>` is `{hasNext, next():T}`) is elaborated with the
 		// structure's fields substituted.
 		var items = [
@@ -64,13 +65,7 @@ class GenericElaborationMain {
 				"	}",
 				"}"
 			];
-		var structured = compiler(true), structuredPlain = compiler(false);
-		for (c in [structured, structuredPlain]) {
-			c.update("Items.hx", items.join("\n"));
-			c.update("Main.hx", loop.join("\n"));
-		}
-		sameBytes("a member that returns a structure of its parameter", structured.compile("Main"),
-			structuredPlain.compile("Main"));
+		fresh(["Items.hx" => items, "Main.hx" => loop]);
 		// A specialization's body builds a structure of its parameters and a lambda that captures one (as
 		// `ObjectMap.keyValueIterator` does), and casts a Dynamic value to one (as `ObjectMap.get` does): the program has the
 		// structure and the lambda name of the substituted types, not of the parameters, and the cast keeps the record a Dynamic
@@ -93,13 +88,7 @@ class GenericElaborationMain {
 				"	}",
 				"}"
 			];
-		var built = compiler(true), builtPlain = compiler(false);
-		for (c in [built, builtPlain]) {
-			c.update("Entries.hx", entries.join("\n"));
-			c.update("Main.hx", keyed.join("\n"));
-		}
-		sameBytes("a specialization that builds, captures and casts values of its parameters", built.compile("Main"),
-			builtPlain.compile("Main"));
+		fresh(["Entries.hx" => entries, "Main.hx" => keyed]);
 		// A constrained owner's member of another generic owner at its parameter (as `Set<T>` holds a `HashMap<T, Bool>`) is typed
 		// as that owner's specialization at the substituted types: its method results are the specialization's, not the erased
 		// owner's, so an iterator over them is one of the element type.
@@ -122,29 +111,30 @@ class GenericElaborationMain {
 				"	}",
 				"}"
 			];
-		var owned = compiler(true), ownedPlain = compiler(false);
-		for (c in [owned, ownedPlain]) {
-			c.update("Kept.hx", kept.join("\n"));
-			c.update("Main.hx", counted.join("\n"));
-		}
-		sameBytes("a constrained owner that iterates a generic owner's member at its parameter", owned.compile("Main"),
-			ownedPlain.compile("Main"));
-		Sys.println("PASS: a generic class's elaborated code is the code typed again, and its boundaries name their type parameter");
+		fresh(["Kept.hx" => kept, "Main.hx" => counted]);
+		Sys.println("PASS: a generic class's elaborated code survives warm rebuilds, and its boundaries name their type parameter");
 	}
 
-	static function compiler(elaborate:Bool):Compiler {
+	static function compiler():Compiler {
 		var c = new Compiler("stdlib");
 		c.livePatching = false;
-		c.options = new CompileOptions({elaborateGenerics: elaborate});
 		c.addSourceRoot("stdlib");
 		return c;
 	}
 
-	static function sameBytes(label:String, elaborated:CompileResult, plain:CompileResult):Void {
-		var left = elaborated.artifact.hashLink().hashLinkBytes().flatten(),
-			right = plain.artifact.hashLink().hashLinkBytes().flatten();
+	/** A build of `files` by a compiler that has built nothing before. */
+	static function fresh(files:Map<String, Array<String>>):CompileResult {
+		var c = compiler();
+		for (name => lines in files)
+			c.update(name, lines.join("\n"));
+		return c.compile("Main");
+	}
+
+	static function sameBytes(label:String, warm:CompileResult, fresh:CompileResult):Void {
+		var left = warm.artifact.hashLink().hashLinkBytes().flatten(),
+			right = fresh.artifact.hashLink().hashLinkBytes().flatten();
 		if (left.compare(right) != 0)
-			throw '$label: the elaborated build gives other bytes';
+			throw '$label: the warm rebuild gives other bytes than a fresh build';
 	}
 
 	/** `Box.first` reads `Null<T>` as `T`: erased, that is a cast from `Null<Dynamic>`, made for `T`. */

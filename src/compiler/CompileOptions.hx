@@ -16,7 +16,6 @@ typedef CompileOptionsInit = {
 	final ?parseThreads:Int;
 	final ?keepSession:Bool;
 	final ?keepIr:Bool;
-	final ?elaborateGenerics:Bool;
 	final ?verifyIr:Bool;
 	final ?checkIrBody:Bool;
 	final ?phaseCollections:Bool;
@@ -88,15 +87,6 @@ class CompileOptions {
 	 * session keeps its IR anyway. Changes no output, so `key` leaves it out.
 	 */
 	public final keepIr:Bool;
-
-	/**
-	 * Make generic code (a generic class's erased methods, each specialization of a generic function or abstract member, each
-	 * owner specialization's methods) from its own-parameter typing, passed through the elaboration pass (`GenericElaboration`),
-	 * instead of typing each body again for each representation. Output must not change: the test driver builds programs both
-	 * ways and compares the bytes (docs/design/GENERIC_TYPING_ONCE.md, stage 2). For the tests that check so, until the pass
-	 * replaces the second typing.
-	 */
-	public final elaborateGenerics:Bool;
 
 	/**
 	 * Check the final IR before lowering (`IrVerifier`). On by default and in tests; a release build turns it off (`CompilerArguments`), since a valid compiler only ever makes valid IR.
@@ -189,7 +179,6 @@ class CompileOptions {
 		parseThreads = init == null || init.parseThreads == null || init.parseThreads < 1 ? 1 : init.parseThreads;
 		keepSession = init == null || init.keepSession != false;
 		keepIr = keepSession || init != null && init.keepIr == true;
-		elaborateGenerics = init != null && init.elaborateGenerics == true;
 		checkIrBody = init != null && init.checkIrBody == true;
 		verifyIr = checkIrBody || init == null || init.verifyIr != false;
 		phaseCollections = init == null || init.phaseCollections == null ? !keepSession : init.phaseCollections;
@@ -261,7 +250,6 @@ class CompileOptions {
 			parseThreads: parseThreads,
 			keepSession: keepSession,
 			keepIr: keepIr,
-			elaborateGenerics: elaborateGenerics,
 			verifyIr: verifyIr,
 			checkIrBody: checkIrBody,
 			phaseCollections: phaseCollections,
@@ -298,8 +286,6 @@ class CompileOptions {
 			flags.push(NO_KEEP_SESSION);
 		if (keepIr && !keepSession)
 			flags.push(KEEP_IR);
-		if (elaborateGenerics)
-			flags.push("--elaborate-generics");
 		if (!verifyIr)
 			flags.push(NO_VERIFY_IR);
 		if (checkIrBody)
@@ -396,7 +382,7 @@ class CompileOptions {
 		return switch argument {
 			case "--no-inline", "--no-load-store-forwarding", "--no-strength-reduction",
 				"--check-reuse",
-				"--wasm-legacy-exceptions", "--reverse-typing-order", "--elaborate-generics": true;
+				"--wasm-legacy-exceptions", "--reverse-typing-order": true;
 			case NO_KEEP_SESSION, KEEP_IR, NO_VERIFY_IR, VERIFY_IR, CHECK_IR_BODY, PHASE_COLLECTIONS,
 				NO_PHASE_COLLECTIONS,
 				INLINE_ALLOCATION, REQUIRE_DOCS, LAMBDA_TRAILING_VALUES, WASM_HOST_STACKS: true;
@@ -420,7 +406,6 @@ class CompileOptions {
 			parseThreads: threadsFrom(arguments),
 			keepSession: arguments.indexOf(NO_KEEP_SESSION) < 0,
 			keepIr: arguments.indexOf(KEEP_IR) >= 0,
-			elaborateGenerics: arguments.indexOf("--elaborate-generics") >= 0,
 			verifyIr: arguments.indexOf(NO_VERIFY_IR) < 0 || arguments.indexOf(VERIFY_IR) >= 0,
 			checkIrBody: arguments.indexOf(CHECK_IR_BODY) >= 0,
 			phaseCollections: arguments.indexOf(PHASE_COLLECTIONS) >= 0 ? true : arguments.indexOf(NO_PHASE_COLLECTIONS)

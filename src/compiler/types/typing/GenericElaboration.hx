@@ -12,8 +12,8 @@ import compiler.types.TypedTypeMap;
  * with the substituted types makes it, carrying the conversion it stands for (`TypedExpression.parameterSource`).
  *
  * It runs inside the body's typing context, before the context is left, so what a conversion asks for (a helper, an adapter)
- * is named and recorded as the body's typing would. Its output is the code that typing the body again with the representation's
- * substitutions gives; the test driver checks so (`CompileOptions.elaborateGenerics`).
+ * is named and recorded as the body's typing would. A generic class's erased methods, each owner specialization's and each
+ * specialization of a generic function, abstract member or enum method are made by it (ADR 0032).
  */
 class GenericElaboration extends TypedTypeMap {
 	final owners:Array<String>;

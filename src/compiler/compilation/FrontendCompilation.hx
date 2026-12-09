@@ -837,7 +837,6 @@ class FrontendCompilation {
 					[for (classDecl in canonicalProgram.classes) classDecl.name => true], previousSemantic),
 				kept: keptDeclarations(context, names, semanticAssembly.owners, typeUses),
 				reverseTypingOrder: context.options.reverseTypingOrder,
-				elaborateGenerics: context.options.elaborateGenerics,
 				nullSafety: context.options.nullSafety,
 				lambdaTrailingValues: context.options.lambdaTrailingValues,
 				defaults: selectedDefaults(build),

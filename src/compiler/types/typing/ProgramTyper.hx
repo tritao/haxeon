@@ -117,18 +117,13 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	/** Whether this build keeps the last one's declarations (`cachedMetadata`), from which the generators make their functions. */
 	var declarationsKept = false;
 
-	/** Make a generic class's erased code by elaborating its own-parameter typing; see `CompileOptions.elaborateGenerics`. */
-	final elaborateGenerics:Bool;
-
-	public function new(bodyTyper:BodyTyper, reverseTypingOrder:Bool = false, elaborateGenerics:Bool = false,
+	public function new(bodyTyper:BodyTyper, reverseTypingOrder:Bool = false,
 			?nullSafety:Array<compiler.NullSafetyRule>, lambdaTrailingValues:Bool = false) {
 		this.bodyTyper = bodyTyper;
 		bodyTyper.session.recordsLambdaTrailingValues = lambdaTrailingValues;
 		if (nullSafety != null)
 			bodyTyper.session.nullSafety.rules = nullSafety;
 		this.reverseTypingOrder = reverseTypingOrder;
-		this.elaborateGenerics = elaborateGenerics;
-		bodyTyper.genericInstantiation.elaborateGenerics = elaborateGenerics;
 		this.session = bodyTyper.session;
 		this.externTyper = new ExternTyper(fn -> bodyTyper.argumentTypesOf(fn),
 			(type, span) -> bodyTyper.lowerType(type, span));
@@ -1059,15 +1054,29 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				fields.push(field);
 				continue;
 			}
-			var initializerContext = bodyTyper.enterBody(InitializerUnit.of(request.name, field.name), substitutions,
-				declaration.name),
-				scope = new Scope();
-			initializerContext.memberInitializer = !field.isStatic;
-			if (!field.isStatic)
-				scope.defineReceiver(session.representation.receiverType(declaration.name, substitutions), field.span);
-			var initializer = bodyTyper.typeFieldInitializer(declared, scope, field.type,
-				initializerLabel(declaration, declared));
-			bodyTyper.leaveBody(initializerContext);
+			var initializer:TypedExpression, warnings:Array<compiler.core.Diagnostic>;
+			// A specialization for a constrained parameter is typed for its arguments, as its methods are (ADR 0032).
+			if (!field.isStatic
+				&& request.policies.indexOf(compiler.semantic.GenericSpecializationPolicy.CONSTRAINED) < 0) {
+				var typed = elaboratedInitializer(declaration, declared, InitializerUnit.of(request.name, field.name),
+					substitutions, session.declarations.types.fieldType(declaration.name, declared,
+					BodyTyper.declarationTypeSubstitutions(declaration.name, declaration.typeParameters)), _ -> {});
+				initializer = typed.initializer;
+				warnings = typed.warnings;
+			} else {
+				var initializerContext = bodyTyper.enterBody(InitializerUnit.of(request.name, field.name),
+					substitutions,
+					declaration.name),
+					scope = new Scope();
+				initializerContext.memberInitializer = !field.isStatic;
+				if (!field.isStatic)
+					scope.defineReceiver(session.representation.receiverType(declaration.name, substitutions),
+						field.span);
+				initializer = bodyTyper.typeFieldInitializer(declared, scope, field.type,
+					initializerLabel(declaration, declared));
+				bodyTyper.leaveBody(initializerContext);
+				warnings = initializerContext.warnings;
+			}
 			fields.push({
 				name: field.name,
 				metadata: field.metadata,
@@ -1080,7 +1089,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				isInline: field.isInline,
 				isFinal: field.isFinal,
 				span: field.span,
-				warnings: initializerContext.warnings
+				warnings: warnings
 			});
 		}
 		return {
@@ -1941,65 +1950,61 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				warnings:Array<compiler.core.Diagnostic>,
 				type:CompilerType
 			} {
-		var substitutions = session.representation.erasedNominalSubstitutions(classDecl.name),
-			context = bodyTyper.enterBody(InitializerUnit.of(classDecl.name, field.name), substitutions,
-				classDecl.name),
-			scope = new Scope(),
-			expression = field.initializer;
+		var substitutions = session.representation.erasedNominalSubstitutions(classDecl.name);
+		if (!field.isStatic && classDecl.typeParameters.length > 0) {
+			var typed = elaboratedInitializer(classDecl, field, InitializerUnit.of(classDecl.name, field.name),
+				substitutions, type == null ? null : session.declarations.types.fieldType(classDecl.name, field,
+				BodyTyper.declarationTypeSubstitutions(classDecl.name, classDecl.typeParameters)), provisional);
+			// An annotated field's type is the one the class gives it; an unannotated one's is its initializer's, in the
+			// class's own parameters, as Haxe types it.
+			return {initializer: typed.initializer, warnings: typed.warnings, type: type == null ? typed.type : type};
+		}
+		var context = bodyTyper.enterBody(InitializerUnit.of(classDecl.name, field.name), substitutions,
+			classDecl.name),
+			scope = new Scope();
 		context.memberInitializer = !field.isStatic;
-		if (expression == null)
+		if (field.initializer == null)
 			throw new InternalError('Field "${classDecl.name}.${field.name}" has no initializer');
 		if (!field.isStatic)
 			scope.defineReceiver(session.representation.receiverType(classDecl.name, substitutions), field.span);
 		var initializer = type == null ? bodyTyper.typeInferredFieldInitializer(field, scope, classDecl.name,
-			provisional) : bodyTyper.typeFieldInitializer(field, scope,
-			type,
-			initializerLabel(classDecl, field));
-		var fieldType = type == null ? initializer.type : type;
-		// A generic class's initializers are code typed with its type parameters erased to Dynamic, as its methods are. An
-		// unannotated field's type is its initializer's typed with the class's own parameters, always.
-		if (type == null && classDecl.typeParameters.length > 0)
-			fieldType = ownParameterFieldType(classDecl, field, expression, fieldType);
+			provisional) : bodyTyper.typeFieldInitializer(field, scope, type, initializerLabel(classDecl, field));
 		bodyTyper.leaveBody(context);
-		return {initializer: initializer, warnings: context.warnings, type: fieldType};
+		return {initializer: initializer, warnings: context.warnings, type: type == null ? initializer.type : type};
 	}
 
 	/**
-	 * The type of unannotated `field` of generic `classDecl` in the class's own type parameters, as Haxe types it: its initializer
-	 * typed with them, in a unit whose output is dropped (the erased typing, `erased`, is the code until erasure is a pass after
-	 * typing, docs/design/GENERIC_TYPING_ONCE.md). The two must agree once the parameters are erased, and a structure cannot
-	 * mention them; otherwise the field needs an annotation.
+	 * The initializer of instance field `field` of generic class `classDecl`, unit `unit`, made into the code of `representation`:
+	 * typed with the class's type parameters as themselves, as its methods are, then elaborated (ADR 0032). `type` is the field's
+	 * type in those parameters, null for an unannotated field, whose type is then the initializer's. A structure that mentions a
+	 * type parameter cannot be inferred so: the field needs an annotation.
 	 */
-	function ownParameterFieldType(classDecl:AstClass, field:compiler.syntax.Ast.AstField,
-			expression:compiler.syntax.Ast.AstExpression, erased:CompilerType):CompilerType {
-		var substitutions = BodyTyper.declarationTypeSubstitutions(classDecl.name, classDecl.typeParameters),
-			mark = session.checkpoint(),
-			begun = session.beginDeclarationUnit(),
-			lifted:Null<CompilerType> = null;
-		try {
-			var context = bodyTyper.enterBody(InitializerUnit.of(classDecl.name, field.name), substitutions,
-				classDecl.name),
-				scope = new Scope();
-			context.memberInitializer = !field.isStatic;
-			if (!field.isStatic)
-				scope.defineReceiver(session.representation.receiverType(classDecl.name, substitutions), field.span);
-			lifted = bodyTyper.typeInferredFieldInitializer(field, scope, classDecl.name, _ -> {}).type;
-			bodyTyper.leaveBody(context);
-			session.endDeclarationUnit(begun);
-		} catch (error:CompileError) {
-			// The initializer is wrong in the class's own parameters (`Std.int(x)` of a `T`), as Haxe reports it, though erasing
-			// them hid it.
-			session.rewind(mark);
-			throw error;
-		}
-		var type = lifted;
-		if (type == null || structureMentionsParameter(type)
-			|| !TypeRelations.equals(DeclarationTypeTable.substitute(type,
-			session.representation.erasedNominalSubstitutions(classDecl.name)), erased))
+	function elaboratedInitializer(classDecl:AstClass, field:compiler.syntax.Ast.AstField, unit:String,
+			representation:Map<String, CompilerType>, type:Null<CompilerType>, provisional:CompilerType->Void):{
+				initializer:TypedExpression,
+				warnings:Array<compiler.core.Diagnostic>,
+				type:CompilerType
+			} {
+		if (field.initializer == null)
+			throw new InternalError('Field "${classDecl.name}.${field.name}" has no initializer');
+		var own = BodyTyper.declarationTypeSubstitutions(classDecl.name, classDecl.typeParameters),
+			elaboration = new GenericElaboration([classDecl.name], representation, bodyTyper),
+			mark = session.closureConversion.mark(),
+			context = bodyTyper.enterBody(unit, own, classDecl.name),
+			scope = new Scope();
+		context.memberInitializer = true;
+		context.localTypeRepresentation = elaboration.type;
+		scope.defineReceiver(session.representation.receiverType(classDecl.name, own), field.span);
+		var initializer = type == null ? bodyTyper.typeInferredFieldInitializer(field, scope, classDecl.name,
+			provisional) : bodyTyper.typeFieldInitializer(field, scope, type, initializerLabel(classDecl, field));
+		if (type == null && structureMentionsParameter(initializer.type))
 			BodyTyper.fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
 				'Cannot infer the type of field "${classDecl.name}.${field.name}" in generic class "${classDecl.name}" from its initializer; annotate it',
 				field.span);
-		return type;
+		var elaborated = elaboration.expression(initializer);
+		session.closureConversion.mapTypesSince(mark, elaboration);
+		bodyTyper.leaveBody(context);
+		return {initializer: elaborated, warnings: context.warnings, type: initializer.type};
 	}
 
 	/** Whether `type` has a structure that mentions a type parameter, which `DeclarationTypeTable.substitute` does not reach. */
@@ -2480,11 +2485,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					typedMethod = if (!typeBody)
 						methodSignature(method, classDecl.name, physical,
 						specialization == null ? null : specialization.name);
-				// A generic struct's body is always typed with its own type parameters, so their bounds hold inside it, then
-				// elaborated to its one representation (docs/design/STRUCTS.md). A class's specialization for a constrained
-				// parameter is typed for its arguments, which reach their members on the argument (ADR 0032).
-				else if (genericDynamic || classDecl.isStruct == true && classDecl.typeParameters.length > 0
-					|| elaborateGenerics && classDecl.typeParameters.length > 0
+				// A generic class's body is typed with its own type parameters, then elaborated to the representation: the erased
+				// class, an owner specialization, or a generic struct's one representation (docs/design/STRUCTS.md). A class's
+				// specialization for a constrained parameter is typed for its arguments, which reach their members on the
+				// argument (ADR 0032).
+				else if (genericDynamic || classDecl.typeParameters.length > 0
 					&& (specialization == null
 					|| specialization.policies.indexOf(compiler.semantic.GenericSpecializationPolicy.CONSTRAINED) < 0))
 					elaboratedMethod(classDecl.name, classDecl.typeParameters, method, physical, specialization);

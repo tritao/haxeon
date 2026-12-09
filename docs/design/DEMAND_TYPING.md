@@ -87,7 +87,7 @@ A build pays for what changed, not for the program:
 
 - Self-compile byte-identical before and after: the compiler is a project whose output already equals what the walk
   reaches, so typing less must change no byte.
-- The driver (plain and live), Wasm parity, the differential suite, `--check-reuse` and `--elaborate-generics`, and a
+- The driver (plain and live), Wasm parity, the differential suite and `--check-reuse`, and a
   whole-package check of the standard library and the first-party packages.
 - `scripts/perf-guard.py`: the small-project metrics return under their baseline without a raise. The self-compile
   barely moves, since the compiler reaches 93% of what it types.

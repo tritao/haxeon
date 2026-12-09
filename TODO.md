@@ -171,44 +171,23 @@ regular recursive generic enums are in the next section.
   the self-hosted compiler by marking a function inferred where the signature
   table holds it too. Why it failed is not fully understood; object identity
   across `SemanticProgram.replaceBodies` is the suspect.
-- **Generic code is typed twice** (plan step 2.7). A generic body is typed
-  once with its own type parameters (diagnostics, the declaration's type)
-  and again for each representation it is code for (erased, or per
-  specialization), because the typer elaborates the representation
-  (boxing, `TToDynamic`/`TAbiCast`, `TCopy`, layout constants, helper
-  choice) while it types. Stage 1 of
-  [GENERIC_TYPING_ONCE.md](docs/design/GENERIC_TYPING_ONCE.md) removed the
-  repeats that were the same typing and the `mentionsDynamic` heuristic.
-  Stage 2, elaboration as a pass after typing, is approved (2026-11-18)
-  under haxeon-e4's contract in that note. Service lane, in order:
-  1. Stage 2 items 1 to 3: boundaries, layout constants and helper choice
-     for a type parameter recorded by the typer and inserted by the pass,
-     byte-identical, with the equivalence test made permanent. Done for
-     paths 6, 7 and 8 under `--elaborate-generics`; the programs that still
-     differ are listed with their reasons in
-     `tests/driver/elaboration-known-differences.txt`. Besides item 4,
-     two groups there are representation decisions items 1 to 3 did not
-     name: a constrained type parameter's member reached through its bound,
-     and iteration and key-path arguments a specialization makes concrete.
-     The iteration-argument group now reaches the standard library: under
-     `--elaborate-generics`, `Lambda.exists(array, value -> ...)` fails to
-     type in `Lambda.hx` ("expected T, got String") with any element type,
-     and `std.process.Command` calls it, so every program that starts a
-     process (`std-process`, `stdlib-process`) is listed. A five-line
-     program with `Lambda.exists` over an `Array<String>` reproduces it.
-     A third group came with `std.thread`: a function over the body's own
-     type parameter, passed where an erased generic class takes one, is not
-     converted. `static function of<T>(run:Void->T) return new Box<T>(run);`
-     fails IR verification at any `T` ("got Function([],I32), expected
-     Function([],Dyn)"); `Thread.spawn` does this, so every program starting
-     a thread is listed.
-  2. Finish step 2.4: type the parser's repaired syntax with the real typer,
+- **Generic code is typed per representation** (plan step 2.7). Stage 2
+  of [GENERIC_TYPING_ONCE.md](docs/design/GENERIC_TYPING_ONCE.md) landed
+  with ADR 0032: every generic body is typed with its own type parameters
+  and its code is made by the elaboration pass. A called body is still
+  typed once per representation, the pass inside that typing, because the
+  typing makes three choices from the represented types
+  (`TypingContext.localTypeRepresentation`): a nested generic call's callee
+  specialization, a lambda's name and the structures it registers. Make
+  those decisions of the pass, keep one typing per body, elaborate it for
+  each representation, and delete the check units that are the only typing
+  of a body nothing calls (`checkGeneric`, `checkAbstractMember`'s generic
+  case, `checkEnumMethods`, `typeSharedUnit(checkOnly)`,
+  `TypingOutput.checkOnly`). Measure typing on the UI showcase, where the
+  check units were most of the repeated typing. Service lane, after it:
+  1. Finish step 2.4: type the parser's repaired syntax with the real typer,
      then delete the language service's approximate typer (the item below).
-  3. The Android reload crash (below).
-
-  Items 4 and 5 (nested generic calls and structured lambda names, then the
-  pass replacing paths 6 to 8) have the naming function (`GeneratedNames`,
-  `63914ff7d`) and wait for the boundary contract with haxeon-e4.
+  2. The Android reload crash (below).
 - **A Bytes read outside the bytes should throw, as a write does.** `std.bytes` moved with
   Haxe's HashLink reads kept: `get`, `getUInt16`, `getInt32`, `getInt64`, `getFloat` and
   `getDouble` answer 0 outside the bytes, where every write, `sub` and `getString` throw.

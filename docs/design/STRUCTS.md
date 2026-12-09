@@ -1627,10 +1627,10 @@ references, as an erased generic class's do (a number in one is boxed), and gene
   copy. So the value in such a field is only ever replaced, and copying the holder shares it safely: the copy layout
   takes these fields at their stored type, without a nested copy.
 - Its body is typed once with its type parameters as themselves, then elaborated to the shared representation
-  (GENERIC_TYPING_ONCE.md; `ProgramTyper` takes that path for every generic struct, where a generic class takes it only
-  under `--elaborate-generics`). So a struct may bound its type parameters (`struct Key<T:Equatable>`): the bound holds
-  inside the body (interface calls, constructing another instantiation, `==` on an `Equatable` parameter, which reaches
-  the value's own equality) and is checked where the struct is instantiated, as for a class.
+  (GENERIC_TYPING_ONCE.md; `ProgramTyper` takes that path for every generic struct and class, ADR 0032). So a struct may
+  bound its type parameters (`struct Key<T:Equatable>`): the bound holds inside the body (interface calls, constructing
+  another instantiation, `==` on an `Equatable` parameter, which reaches the value's own equality) and is checked where
+  the struct is instantiated, as for a class.
 
 Generic structs have no native type descriptor: their layout is not a native one. `generic-struct-values.hx` covers
 copies, inline fields, arrays, `Null<>`, methods returning another instantiation, presence equality over function types,
@@ -1653,8 +1653,6 @@ Limitations, each a TODO:
 
 - **Type-parameter fields are references.** A number or struct in one is boxed, one allocation per value stored. TODO:
   specialized layouts for scalar or struct arguments, only when a profile shows the boxing.
-- **Two typing rules for generic bodies.** Structs are always elaborated, classes only under `--elaborate-generics`.
-  TODO: one rule, once elaboration is the default for classes.
 
 ## Open questions
 

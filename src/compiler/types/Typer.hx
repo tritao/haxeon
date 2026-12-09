@@ -52,9 +52,6 @@ typedef TypingRequest = {
 	/** Type the bodies in reverse order: `CompileOptions.reverseTypingOrder`, which checks that typing is order-independent. */
 	final ?reverseTypingOrder:Bool;
 
-	/** `CompileOptions.elaborateGenerics`. */
-	final ?elaborateGenerics:Bool;
-
 	/** The null-safety rules the program is checked against. */
 	final ?nullSafety:Array<compiler.NullSafetyRule>;
 
@@ -76,7 +73,7 @@ class Typer {
 	/** `semantic` typed as `request` asks. */
 	public static function type(semantic:SemanticProgram, request:TypingRequest):MeasuredTypedProgram
 		return new ProgramTyper(new BodyTyper(request.externals, request.specializations, request.nativeAbiTarget),
-			request.reverseTypingOrder == true, request.elaborateGenerics == true, request.nullSafety,
+			request.reverseTypingOrder == true, request.nullSafety,
 			request.lambdaTrailingValues == true).typeProgramMeasured(semantic, request.selected,
 			request.requireMain != false, request.entryPoint, request.cachedMetadata, request.facts, request.retained,
 			request.kept, request.entrySpan, request.defaults, request.keepCheckedBodies == true);

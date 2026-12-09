@@ -1,8 +1,8 @@
 # Typing generic code once (design note)
 
-Status: stage 1 landed (2026-11-18); stage 2 approved by the user on 2026-11-18 (plan step 2.7), items 1 to 3 in
-progress. This is the TODO.md follow-up "generic code
-is typed twice". It belongs with step 2.5 ([LAZY_DECLARATION_TYPING.md](LAZY_DECLARATION_TYPING.md)) and step 2.6
+Status: stage 1 landed (2026-11-18); stage 2 landed with [ADR 0032](../adr/0032-class-type-parameters-are-themselves.md)
+(2026-12-09): the elaboration pass makes all generic code, and this note is its design note. Typing each body once is
+left: the TODO.md item "Generic code is typed per representation" (below, the switch). It belongs with step 2.5 ([LAZY_DECLARATION_TYPING.md](LAZY_DECLARATION_TYPING.md)) and step 2.6
 ([STRUCTURE_VALUES.md](STRUCTURE_VALUES.md)).
 
 ## Problem
@@ -271,3 +271,14 @@ output stays byte-identical. They go to the service lane.
   key path root is a struct) is made for the type the body represents (`TypingSession.represented`, `helperType`), and the
   pass collapses `Null<Null<T>>` as resolution does. The known-differences list is empty: every program and the
   self-compile are byte-identical with the option (ADR 0032 step 3).
+
+### As built (stage 2, the switch)
+
+- The option, its comparison build and the known-differences list are gone (ADR 0032 step 6). Paths 6 to 8 are the
+  pass for every build, but for a specialization typed for its arguments; path 4 is gone: a generic class's instance
+  initializer is typed with the class's own parameters and elaborated, and an unannotated field's type is that typing's.
+- Paths 1, 2 and 5 stay as the check of a body no call specializes. A called body is still typed once per
+  representation, with its own parameters and the pass inside that typing, because the typing makes three choices from
+  `localTypeRepresentation`: a nested generic call's callee specialization, a lambda's name, and the structures it
+  registers. Once the pass makes those, one typing per body can be kept and elaborated for each representation, and
+  paths 1, 2 and 5 go.

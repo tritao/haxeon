@@ -48,6 +48,7 @@ import compiler.types.TypeRegistry;
 import compiler.types.TypeRegistry.TypeCompatibility;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedExpressionKind;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.Typer;
 import compiler.types.typing.TypingSession;
@@ -648,6 +649,24 @@ class TestMain {
 		expectCompileError(growth
 			+ ' function main():Int { var names:Array<String> = []; names.resize(2, 5); return 0; }',
 			'Type mismatch for argument 2 to "Array.resize": expected String, got Int', true);
+		// A class's and an enum's type parameters are themselves in their methods and initializers, as a generic function's are
+		// (ADR 0032): misusing one is an error in the generic body, whatever the instances. A `cast` from `Dynamic` stays allowed.
+		var box = 'class Box<T> { var value:T; public function new(value:T) this.value = value; ';
+		expectCompileError(box + 'public function text():String return value; } function main():Int return 0;',
+			'Type mismatch for return: expected String, got T', true);
+		expectCompileError('class Box<T> { public function new() {} public function grow(values:Array<T>):Void values.resize(2); } '
+			+ 'function main():Int return 0;', noDefault("T"), true);
+		expectCompileError(box
+			+ 'public function twice():Int return double(value); } function double(x:Int):Int return x * 2; '
+			+ 'function main():Int return 0;',
+			'Type mismatch for argument 1 to "Main.double": expected Int, got T', true);
+		expectCompileError('class Box<T> { public var value:T = 0; public function new() {} } function main():Int return 0;',
+			'Type mismatch for field "Box.value": expected T, got Int', true);
+		expectCompileError('enum Opt<T> { Some(v:T); None; public function text():String return switch this { '
+			+ 'case Some(v): v; case None: ""; }; } function main():Int return 0;',
+			'Type mismatch for switch branch: expected String, got T', true);
+		Frontend.compile('class Box<T> { var kept:Dynamic; public function new(value:T) kept = value; '
+			+ 'public function get():T return cast kept; } function main():Int return new Box(42).get();');
 		// `new Array<T>(length)` makes `length` elements, so it follows the same rule unless the length is the literal 0.
 		var newArrayError =
 			'new Array<String>(length) would make elements no code wrote: start from [] and push, or use '
@@ -968,13 +987,14 @@ class TestMain {
 
 		// A local stored in the entry and read at the end of a long chain: the read looks through every block.
 		var deepBlockCount = 2048, deepBuilder = new IrLocalsBuilder(new IrSsaScratch());
-		deepBuilder.store("value", deepBuilder.constInt(42));
+		var deepValue = new TypedLocal("value");
+		deepBuilder.store(deepValue, deepBuilder.constInt(42));
 		for (_ in 1...deepBlockCount) {
 			var next = deepBuilder.createBlock();
 			deepBuilder.jump(next);
 			deepBuilder.select(next);
 		}
-		deepBuilder.returnValue(deepBuilder.load("value", I32));
+		deepBuilder.returnValue(deepBuilder.load(deepValue, I32));
 		var deepSsa = deepBuilder.finish("deep-chain", I32, Ordinary);
 		var deepGraph = new IrBodyGraph().reset(deepSsa.encodedBody());
 		if (deepSsa.encodedBody().blockCount() != deepBlockCount || deepGraph.order.length != deepBlockCount)
@@ -989,10 +1009,11 @@ class TestMain {
 		// An edge into a block that a read already looked through would change what the read saw.
 		expectBuilderError(builder -> {
 			var join = builder.createBlock();
-			builder.store("x", builder.constInt(1));
+			var x = new TypedLocal("x");
+			builder.store(x, builder.constInt(1));
 			builder.jump(join);
 			builder.select(join);
-			builder.load("x", I32);
+			builder.load(x, I32);
 			var late = builder.createBlock();
 			builder.branch(builder.constBool(true), late, late);
 			builder.select(late);
@@ -1000,25 +1021,27 @@ class TestMain {
 		}, "Edge from SSA block 2 into block 1, which was sealed and read through");
 		expectBuilderError(builder -> {
 			var join = builder.createBlock(), other = builder.createBlock();
-			builder.store("x", builder.constInt(1));
+			var x = new TypedLocal("x"), y = new TypedLocal("y");
+			builder.store(x, builder.constInt(1));
 			builder.branch(builder.constBool(true), join, other);
 			builder.select(other);
 			builder.jump(join);
 			builder.select(join);
-			builder.returnValue(builder.load("y", I32));
+			builder.returnValue(builder.load(y, I32));
 		}, 'Local "y" used before definition');
 		// A loop header made open gets its back edge after the body read the variable, and the phi closes the loop.
 		var loopBuilder = new IrLocalsBuilder(new IrSsaScratch());
-		loopBuilder.store("i", loopBuilder.constInt(0));
+		var counter = new TypedLocal("i");
+		loopBuilder.store(counter, loopBuilder.constInt(0));
 		var header = loopBuilder.createOpenBlock(), body = loopBuilder.createBlock(), done = loopBuilder.createBlock();
 		loopBuilder.jump(header);
 		loopBuilder.select(header);
-		loopBuilder.branch(loopBuilder.less(loopBuilder.load("i", I32), loopBuilder.constInt(10)), body, done);
+		loopBuilder.branch(loopBuilder.less(loopBuilder.load(counter, I32), loopBuilder.constInt(10)), body, done);
 		loopBuilder.select(body);
-		loopBuilder.store("i", loopBuilder.add(loopBuilder.load("i", I32), loopBuilder.constInt(1)));
+		loopBuilder.store(counter, loopBuilder.add(loopBuilder.load(counter, I32), loopBuilder.constInt(1)));
 		loopBuilder.jump(header);
 		loopBuilder.select(done);
-		loopBuilder.returnValue(loopBuilder.load("i", I32));
+		loopBuilder.returnValue(loopBuilder.load(counter, I32));
 		var loopFunction = loopBuilder.finish("loop", I32, Ordinary), loopPhis = 0;
 		for (row in IrRows.of(loopFunction, IrOpcode.Phi)) {
 			if (loopFunction.body.operandCount(row) != 2)

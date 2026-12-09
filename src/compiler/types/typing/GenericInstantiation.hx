@@ -33,12 +33,6 @@ class GenericInstantiation {
 	final session:TypingSession;
 	final bodyTyper:BodyTyping;
 
-	/**
-	 * Make each specialization's code from the body's own-parameter typing, through the elaboration pass
-	 * (`CompileOptions.elaborateGenerics`).
-	 */
-	public var elaborateGenerics = false;
-
 	public function new(session:TypingSession, bodyTyper:BodyTyping) {
 		this.session = session;
 		this.bodyTyper = bodyTyper;
@@ -323,7 +317,7 @@ class GenericInstantiation {
 		for (argument in representationArguments)
 			if (session.representation.containsTypeParameter(argument, []))
 				forParameters = true;
-		var elaborated = elaborateGenerics && !forParameters && !typedForArguments(name, substitutions, policies);
+		var elaborated = !forParameters && !typedForArguments(name, substitutions, policies);
 		session.typeSharedUnit(name,
 			() -> session.closureConversion.addFunction(elaborated ? elaboratedBody(name, fn, owner, isStatic, receiver,
 			substitutions) : bodyTyper.typeFunction(fn, owner, isStatic, substitutions, name, receiver)),
@@ -351,7 +345,7 @@ class GenericInstantiation {
 
 	/**
 	 * The specialization `name` of `fn` made by the elaboration pass: the body typed with its own and its owner's type parameters
-	 * as themselves, then elaborated for `substitutions` (`CompileOptions.elaborateGenerics`).
+	 * as themselves, then elaborated for `substitutions` (`GenericElaboration`).
 	 */
 	function elaboratedBody(name:String, fn:AstFunction, owner:Null<String>, isStatic:Bool, receiver:Null<CompilerType>,
 			substitutions:Map<String, CompilerType>):compiler.types.TypedAst.TypedFunction {

@@ -102,12 +102,6 @@ class TestRunner {
 		if (server == null || !FileSystem.exists(server))
 			throw 'HAXEON_COMPILER_SERVER_HL names no compile server build ($server); run the driver through `haxeon dev test-driver`';
 		serverCommand = [hl, server];
-		knownElaborationDifferences = readKnownDifferences(Path.join([
-			root,
-			"tests",
-			"driver",
-			"elaboration-known-differences.txt"
-		]));
 		configureRuntimeLibraryPath();
 	}
 
@@ -271,26 +265,6 @@ class TestRunner {
 					status: 1,
 					output: 'a build of $source that types its bodies in reverse order (--reverse-typing-order) differs from one in declaration order\n'
 				};
-			// A generic class's erased code made from its own-parameter typing by the elaboration pass must be the code typing it again
-			// with its parameters erased gives (docs/design/GENERIC_TYPING_ONCE.md, stage 2).
-			var elaborated = build(worker, original, Path.join([directory, "elaborated-0.hl"]), "fresh",
-				["--elaborate-generics"]);
-			log.add(elaborated.output);
-			var same = elaborated.status == 0
-				&& File.getBytes(Path.join([directory, "warm-0.hl"]))
-				.compare(File.getBytes(Path.join([directory, "elaborated-0.hl"]))) == 0,
-				note = knownElaborationDifferences.get(run.test.name);
-			if (!same && note == null)
-				return {
-					status: 1,
-					output: 'a build of $source whose generic code is elaborated (--elaborate-generics) '
-						+ (elaborated.status == 0 ? 'differs from one that types it again\n' : 'fails\n')
-				};
-			if (same && note != null)
-				return {
-					status: 1,
-					output: '$source is marked as differing when its generic code is elaborated ($note), but it no longer does: remove the marker\n'
-				};
 			File.saveBytes(output, File.getBytes(Path.join([directory, 'warm-${edits.length}.hl'])));
 			return {status: 0, output: 'compiled $source (warm edit rebuilds) -> $output\n'};
 		});
@@ -317,23 +291,6 @@ class TestRunner {
 	 * marker cannot outlive its cause. Nothing else is allowed to fail; do not add a name without a note that explains it.
 	 */
 	static final warmEditKnownFailures:Map<String, String> = [];
-
-	/**
-	 * Programs whose build with `--elaborate-generics` still differs from the plain build, or fails, by name, with what is left to
-	 * do for each (`tests/driver/elaboration-known-differences.txt`). A name there must still differ: the build fails once it does
-	 * not.
-	 */
-	final knownElaborationDifferences:Map<String, String>;
-
-	static function readKnownDifferences(path:String):Map<String, String> {
-		var known:Map<String, String> = [];
-		for (line in File.getContent(path).split("\n")) {
-			var tab = line.indexOf("\t");
-			if (!StringTools.startsWith(line, "#") && tab > 0)
-				known.set(line.substr(0, tab), line.substr(tab + 1));
-		}
-		return known;
-	}
 
 	/** The result for a warm edit build of a program that is marked as a known failure, or null when `run` is not such a build. */
 	static function knownWarmFailure(run:ProgramRun, compilation:CommandResult):Null<{passed:Bool, output:String}> {

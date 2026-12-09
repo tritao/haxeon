@@ -59,10 +59,9 @@ calls, the tests 58.
    default (`AssemblyOrder.arranged`).
 
 6. **Generic code follows the same rule.** A type parameter has no natural default, so `resize(length)` on an
-   `Array<T>` of a function's type parameter is an error in the generic body, not only in some of its specializations. A
-   class's type parameter is typed as `Dynamic` inside the class today, so there the rule holds for each specialization
-   the compiler makes of the class and not for an erased class; it reaches the class body once class type parameters are
-   typed as themselves.
+   `Array<T>` of a function's type parameter is an error in the generic body, not only in some of its specializations.
+   The same holds for a class's and an enum's type parameter in their methods and initializers (amended by
+   [ADR 0032](0032-class-type-parameters-are-themselves.md), which types them as themselves).
 
 7. **A built-in method may declare more than one form.** `resize`'s two forms are two signatures, not one with an
    optional `?fill:T`: an optional parameter is a `Null<T>`, null meaning "not given", which is right for `slice`'s end
@@ -94,7 +93,7 @@ calls, the tests 58.
 - Three ways of making holes remain. An `Array<Dynamic>` view of a value array can still grow it (the view is the
   escape hatch, and a read of the absent record through the typed array throws). An index write past the end
   (`values[10] = x` on a shorter array) still grows the array with the slots between, a gap in this rule that needs its
-  own decision. And `resize(length)` in an erased generic class is not checked (decision 6).
+  own decision.
 - Code ported from Haxe that grows an array of a non-nullable reference type with `resize(length)` no longer compiles.
   Haxe allows it; Haxeon picks the rule that keeps element types true and documents it here.
 - Stock Haxe still builds the compiler: `src/import.hx` gives its arrays `truncate` there (and `tests/import.hx` and

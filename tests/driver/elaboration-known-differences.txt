@@ -1,3 +1,0 @@
-# Programs whose build with --elaborate-generics still differs from the plain build, or fails, with what is left to do
-# (docs/design/GENERIC_TYPING_ONCE.md, stage 2). One per line: the program's name, a tab, the reason. The test driver's warm-edit
-# builds fail when a program not listed here differs, and when a listed one no longer does, so remove its line then.

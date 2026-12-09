@@ -97,13 +97,13 @@ class EnumConformanceMethods {
 	}
 
 	/**
-	 * Whether an instance's method is made by the elaboration pass (`CompileOptions.elaborateGenerics`): one of a generic enum,
+	 * Whether an instance's method is made by the elaboration pass (`GenericElaboration`): one of a generic enum,
 	 * or a generic method, whose parameters no constraint reaches through a bound. A constrained one is typed for its
 	 * arguments, as a constrained specialization is (ADR 0032, decision 2).
 	 */
 	static function elaborated(typer:BodyTyper, declaration:AstEnum, method:AstFunction,
 			substitutions:Map<String, CompilerType>):Bool
-		return typer.genericInstantiation.elaborateGenerics && !Maps.isEmpty(substitutions)
+		return !Maps.isEmpty(substitutions)
 			&& (declaration.typeConstraints == null || declaration.typeConstraints.length == 0)
 			&& (method.typeConstraints == null || method.typeConstraints.length == 0);
 

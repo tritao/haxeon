@@ -135,6 +135,28 @@ Each step lands alone and passes the driver's elaborated comparison for every pr
    decision 6 is amended: the rule holds in a generic class's body. `GENERIC_TYPING_ONCE.md` records stage 2 as done and
    becomes the pass's design note.
 
+   Done:
+   - `--elaborate-generics`, `CompileOptions.elaborateGenerics`, the driver's comparison build and the known-differences
+     file are gone. The pass makes every generic class's erased methods, every owner specialization's methods, and every
+     specialization of a generic function, abstract member or enum method, except where decision 2 types for arguments.
+   - A generic class's instance field initializers follow decision 1 too: each is typed with the class's parameters as
+     themselves and elaborated for the erased class and each owner specialization (`ProgramTyper.elaboratedInitializer`).
+     `public var value:T = 0` is an error. An unannotated field's type is that typing's, so the second typing that gave
+     it (`ownParameterFieldType`, the design note's path 4) is gone.
+   - `BodyTyper.ownSubstitutions` filled its function's own parameters into the one empty map every owner without type
+     parameters shares, so a generic module function's `T` leaked into other bodies' contexts. Elaborated bodies resolve
+     a call's written type arguments in those contexts, and `make<T>()` then named another function's `T`
+     (`call-type-arguments`). It makes a map of its own. An elaborated specialization records the types it represents as
+     its type arguments, not its own parameters.
+   - **The check units stay**, against decision 2. They are the one typing of a body no call specializes: a generic
+     function, method or abstract member nothing calls, and every enum method (step 4). Without them those bodies would go
+     unchecked. A called body is still typed once per representation, its own-parameter typing with the pass inside it,
+     because that typing makes three choices from the representation (`TypingContext.localTypeRepresentation`): a nested
+     generic call names its callee's specialization at the represented types, a lambda's name hashes them, and the
+     structures it registers are the represented ones. Typing a body once and elaborating the kept typing for each
+     representation needs those three made by the pass; the check units go then. That is TODO.md's "Generic code is
+     typed per representation".
+
 ## Consequences
 
 - A generic class's errors are reported where they are written, once, in its own parameters, as a generic function's
@@ -156,4 +178,5 @@ Each step lands alone and passes the driver's elaborated comparison for every pr
   `T` stored as `Dynamic` and read back with a `cast` is accepted.
 - Until step 6, the driver's elaborated comparison with an empty known-differences list. After it, the driver, the
   self-compile (converging and byte-identical to its own rebuild), `--check-reuse`, the Wasm parity and package
-  scripts, the UI and package `haxeon test` runs, and the incremental perf guard.
+  scripts, the UI and package `haxeon test` runs, and the incremental perf guard. At step 6 the self-compile was
+  byte-identical to the previous commit's, which the comparison had already shown for the elaborated build.
