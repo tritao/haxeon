@@ -92,8 +92,13 @@ class TextInputBridge implements Disposable {
 			return;
 		requestedActive = false;
 		activeOwner = null;
+		nextCaretFrameAt = -1.0;
 		deactivatePlatform();
 	}
+
+	/** Whether any text control currently has text input active. */
+	public function isActive():Bool
+		return requestedActive;
 
 	/** Returns whether this control owns the current active text-editor session. */
 	public function isOwner(owner:WidgetId):Bool
@@ -128,6 +133,11 @@ class TextInputBridge implements Disposable {
 			return;
 		update(emptyWindow, 0, 0, 0, -1, -1, inputType, flags == null ? TextInputFlags.empty() : flags, cursor,
 			emptyRects, emptyRects);
+	}
+
+	/** Clears the cached published state so the next publish sends a fresh update to the platform. */
+	public function resetPublished():Void {
+		published = null;
 	}
 
 	/** Publishes the active document, selection, composition and screen caret. */
@@ -206,6 +216,7 @@ class TextInputBridge implements Disposable {
 			return;
 		requestedActive = false;
 		activeOwner = null;
+		nextCaretFrameAt = -1.0;
 		deactivatePlatform();
 		surface = null;
 		disposed = true;

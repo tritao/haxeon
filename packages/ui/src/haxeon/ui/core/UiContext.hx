@@ -71,7 +71,15 @@ class UiContext implements Disposable {
 	/** Each widget's hovered, pressed and focused states, which styles select on. */
 	public final interactionStates:InteractionStateStore;
 	/** Control sizing for the input in use; the host sets Touch when touch is primary. */
-	public var density:Density = Density.Pointer;
+	public var density(default, set):Density = Density.Pointer;
+
+	function set_density(value:Density):Density {
+		if (density == value) return value;
+		density = value;
+		buildContext.density = value;
+		submitted.styleRevision = -1;
+		return value;
+	}
 
 	/** Application commands and shortcut scopes owned by this UI context. */
 	public final commands:CommandRegistry;

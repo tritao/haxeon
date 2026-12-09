@@ -21,6 +21,9 @@ import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.TextStyle;
 import haxeon.ui.Transform2D;
+import haxeon.ui.animation.Animation;
+import haxeon.ui.animation.AnimationScheduler;
+import haxeon.ui.core.BuildCallbacks;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RootModifier;
@@ -31,6 +34,7 @@ import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
+import haxeon.ui.gestures.GestureRecognizer.VelocityTracker;
 import haxeon.ui.semantics.AccessibilityRequest;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleProperty;
@@ -347,6 +351,10 @@ class TextField implements View {
 		var refresh = () -> editor.changed();
 		editor.layout.codeWordBoundaries = codeWordBoundaries;
 		editor.configureTail(followTail && readOnly);
+		if (readOnly && context.textInput.isOwner(id))
+			context.textInput.deactivate(id);
+		else if (!readOnly && enabled && editor.focused && !context.textInput.isOwner(id))
+			context.textInput.activate(id);
 		// A caller's value is adopted when it gives a new description; the body running again for its own state keeps
 		// what the user typed.
 		var documentChanged = document != null ? editor.syncDocument(document,
@@ -424,13 +432,13 @@ class TextField implements View {
 			backgroundNode.onPaint((canvas, geometry) -> {
 				if (!editor.isDisposed()) {
 					var visible = geometry.visibleLocalBounds();
-					canvas.translate(0.0, -editor.scrollOffsetY);
+					canvas.translate(-editor.scrollOffsetX, -editor.scrollOffsetY);
 					editor.layout.paintDecorations(canvas,
 						true,
 						editor.scrollOffsetY + visible.y,
 						editor.scrollOffsetY + visible.y + visible.height,
-						visible.x,
-						visible.x + visible.width);
+						editor.scrollOffsetX + visible.x,
+						editor.scrollOffsetX + visible.x + visible.width);
 				}
 			});
 			editorContent.add(backgroundNode);
@@ -488,7 +496,7 @@ class TextField implements View {
 				var background = selectionFill.compositeOver(editorBackground);
 				var selected = haxeon.ui.theme.Theme.contrastingDecoration(normal, background);
 				normal = haxeon.ui.theme.Theme.contrastingDecoration(normal, editorBackground);
-				canvas.translate(0, -editor.scrollOffsetY);
+				canvas.translate(-editor.scrollOffsetX, -editor.scrollOffsetY);
 				editor.layout.paintWhitespace(canvas,
 					renderWhitespace,
 					selections,
@@ -496,8 +504,8 @@ class TextField implements View {
 					selected,
 					editor.scrollOffsetY + visible.y,
 					editor.scrollOffsetY + visible.y + visible.height,
-					visible.x,
-					visible.x + visible.width);
+					editor.scrollOffsetX + visible.x,
+					editor.scrollOffsetX + visible.x + visible.width);
 			});
 			editorContent.add(whitespaceNode);
 		}
@@ -625,6 +633,7 @@ class TextField implements View {
 				editor.updateLayout(geometry.width);
 				if (readOnly) {
 					// A read-only view keeps what the user scrolled to instead of chasing the caret.
+					editor.setViewportWidth(geometry.width);
 					editor.setViewportHeight(geometry.height);
 					if (editor.tailFollowing && editor.scrollToEnd()) refresh();
 				} else if (editor.resolveCaretReveal(geometry.height)) refresh();
@@ -633,6 +642,10 @@ class TextField implements View {
 		var drag = context.resourceState(context.id("selection-drag"),
 			() -> new SelectionDragController(),
 			value -> value.dispose()).value;
+		var touchPan:Null<ReadOnlyTouchPanController> = readOnly && multiline
+			? context.resourceState(context.id("touch-pan"), () -> new ReadOnlyTouchPanController(),
+			value -> value.dispose()).value : null;
+		if (touchPan != null) touchPan.configure(context.animations, editor, refresh);
 		textNode.onResolved(geometry -> {
 			editor.updateLayout(geometry.width);
 			drag.layoutResolved();
@@ -649,7 +662,7 @@ class TextField implements View {
 			editor.resetCaretBlink(PlatformClock.now());
 			semantics.states |= AccessibilityState.Focused;
 			refresh();
-			context.textInput.activate(id);
+			if (!readOnly) context.textInput.activate(id);
 			if (textNode.resolved != null) latest().syncCursor(editor, context, id, cast textNode.resolved);
 			else latest().publishDiagnostics(editor, context, null);
 		});
@@ -674,7 +687,7 @@ class TextField implements View {
 			var clampedY = clip.y.max((clip.y + clip.height).min(y));
 			var point = geometry.viewportToLayout(x, clampedY);
 			var pointer = geometry.viewportToLayout(x, y);
-			var position = editor.hitTestSelectionDrag(point.x - geometry.x,
+			var position = editor.hitTestSelectionDrag(point.x - geometry.x + editor.scrollOffsetX,
 				pointer.y - geometry.y + editor.scrollOffsetY,
 				point.y - geometry.y + editor.scrollOffsetY);
 			if (editor.extendPointerSelection(position)) {
@@ -689,11 +702,13 @@ class TextField implements View {
 			return changed;
 		});
 		node.on(UiEventKind.PointerDown, event -> {
+			if (touchPan != null) touchPan.stopFling();
 			var pointerAction = latest().onTextPointerDown;
 			if (enabled && pointerAction != null && textNode.resolved != null) {
 				var geometry:ResolvedLayoutItem = cast textNode.resolved;
 				var point = geometry.viewportToLayout(event.x, event.y);
-				var hit = editor.hitTest(point.x - geometry.x, point.y - geometry.y + editor.scrollOffsetY);
+				var hit = editor.hitTest(point.x - geometry.x + editor.scrollOffsetX,
+					point.y - geometry.y + editor.scrollOffsetY);
 				if (pointerAction(hit.offset, event)) {
 					event.preventDefault();
 					event.stopPropagation();
@@ -701,10 +716,16 @@ class TextField implements View {
 				}
 			}
 			if (!enabled || event.button != 0 || textNode.resolved == null) return;
+			if (touchPan != null && (event.data is UiTouchData)) {
+				if (touchPan.tracking && touchPan.panning && touchPan.pointer != event.pointerId) return;
+				touchPan.begin(event.pointerId, event.x, event.y);
+				return;
+			}
 			event.capturePointer();
 			var geometry:ResolvedLayoutItem = cast textNode.resolved;
 			var point = geometry.viewportToLayout(event.x, event.y);
-			var position = editor.hitTest(point.x - geometry.x, point.y - geometry.y + editor.scrollOffsetY);
+			var position = editor.hitTest(point.x - geometry.x + editor.scrollOffsetX,
+				point.y - geometry.y + editor.scrollOffsetY);
 			editor.resetCaretBlink(PlatformClock.now());
 			var extend = event.modifiers.contains(UiModifier.Shift);
 			if (extend) editor.cancelPointerClick();
@@ -722,8 +743,49 @@ class TextField implements View {
 			if (enabled && pointerMove != null && textNode.resolved != null) {
 				var geometry:ResolvedLayoutItem = cast textNode.resolved;
 				var point = geometry.viewportToLayout(event.x, event.y);
-				var hit = editor.hitTest(point.x - geometry.x, point.y - geometry.y + editor.scrollOffsetY);
+				var hit = editor.hitTest(point.x - geometry.x + editor.scrollOffsetX,
+					point.y - geometry.y + editor.scrollOffsetY);
 				pointerMove(hit.offset, event);
+			}
+			if (enabled && touchPan != null && touchPan.tracking && touchPan.pointer == event.pointerId) {
+				var allowX = editor.paragraphStyle.wrap == TextWrap.None;
+				if (!touchPan.panning) {
+					if (event.defaultPrevented) {
+						touchPan.tracking = false;
+						return;
+					}
+					var movedX = event.x - touchPan.startX;
+					var movedY = event.y - touchPan.startY;
+					if (movedX * movedX + movedY * movedY < ReadOnlyTouchPanController.TouchSlop
+						* ReadOnlyTouchPanController.TouchSlop) return;
+					var canX = allowX && editor.maxScrollX() > 0.0;
+					var canY = editor.maxScrollY() > 0.0;
+					var absX = movedX.abs();
+					var absY = movedY.abs();
+					var claims = (canX && canY) || (canY && absY >= absX) || (canX && absX >= absY);
+					if (!claims) {
+						touchPan.tracking = false;
+						return;
+					}
+					touchPan.panning = true;
+					touchPan.lastX = event.x;
+					touchPan.lastY = event.y;
+					touchPan.velocity.reset();
+					touchPan.velocity.add(PlatformClock.now(), event.x, event.y);
+					event.capturePointer();
+					event.preventDefault();
+					return;
+				}
+				var deltaX = allowX ? touchPan.lastX - event.x : 0.0;
+				var deltaY = touchPan.lastY - event.y;
+				touchPan.lastX = event.x;
+				touchPan.lastY = event.y;
+				touchPan.velocity.add(PlatformClock.now(), event.x, event.y);
+				var movedX = deltaX != 0.0 && editor.scrollByX(deltaX);
+				var movedY = deltaY != 0.0 && scrollReadOnly(editor, deltaY);
+				if (movedX || movedY) refresh();
+				event.preventDefault();
+				return;
 			}
 			if (!enabled || !editor.draggingSelection || textNode.resolved == null) return;
 			editor.cancelPointerClickIfMoved(event.x, event.y);
@@ -731,11 +793,32 @@ class TextField implements View {
 			drag.update(event.x, event.y);
 		});
 		node.on(UiEventKind.PointerUp, event -> {
+			if (touchPan != null && touchPan.tracking && touchPan.pointer == event.pointerId) {
+				var wasPanning = touchPan.panning;
+				touchPan.tracking = false;
+				touchPan.panning = false;
+				if (wasPanning) {
+					var now = PlatformClock.now();
+					touchPan.velocity.add(now, event.x, event.y);
+					touchPan.velocity.compute(now);
+					var allowX = editor.paragraphStyle.wrap == TextWrap.None;
+					touchPan.startFling(allowX ? -touchPan.velocity.velocityX : 0.0, -touchPan.velocity.velocityY,
+						allowX,
+						true);
+					event.preventDefault();
+				}
+				return;
+			}
 			drag.stop();
 			editor.completePointerClick(event.x, event.y);
 			editor.draggingSelection = false;
 		});
-		node.on(UiEventKind.PointerCancel, _ -> {
+		node.on(UiEventKind.PointerCancel, event -> {
+			if (touchPan != null && touchPan.tracking && touchPan.pointer == event.pointerId) {
+				touchPan.tracking = false;
+				touchPan.panning = false;
+				return;
+			}
 			drag.stop();
 			editor.cancelPointerClick();
 			editor.draggingSelection = false;
@@ -904,7 +987,11 @@ class TextField implements View {
 		node.on(UiEventKind.KeyRepeat, handleKey);
 
 		if (multiline && readOnly) node.on(UiEventKind.Scroll, event -> {
-			if (scrollReadOnly(editor, event.deltaY)) {
+			if (touchPan != null) touchPan.stopFling();
+			var movedX = editor.paragraphStyle.wrap == TextWrap.None && event.deltaX != 0.0
+				&& editor.scrollByX(event.deltaX);
+			var movedY = scrollReadOnly(editor, event.deltaY);
+			if (movedX || movedY) {
 				refresh();
 				event.stopPropagation();
 			}
@@ -960,9 +1047,9 @@ class TextField implements View {
 		// Resolved callbacks run on every frame: without a focused editor or a listener, nobody uses the caret.
 		if (!editor.focused && onCaretRect == null && onDiagnostics == null) return;
 		var caret = editor.layout.caretAt(editor.selectionFocusLayoutOffset, editor.selectionFocusAffinity);
-		var topX = geometry.x + caret.x + caret.ascender * caret.slope;
+		var topX = geometry.x + caret.x + caret.ascender * caret.slope - editor.scrollOffsetX;
 		var topY = geometry.y + caret.y + caret.ascender - editor.scrollOffsetY;
-		var bottomX = geometry.x + caret.x + caret.descender * caret.slope;
+		var bottomX = geometry.x + caret.x + caret.descender * caret.slope - editor.scrollOffsetX;
 		var bottomY = geometry.y + caret.y + caret.descender - editor.scrollOffsetY;
 		var transform:Transform2D = cast geometry.transform;
 		var screenTopX = transform.a * topX + transform.c * topY + transform.tx;
@@ -1004,13 +1091,15 @@ class TextField implements View {
 				&& rect.end <= window.selectionEnd) selectionGeometry.push(transformTextRangeRect(rect,
 				geometry,
 				transform,
-				editor.scrollOffsetY));
+				editor.scrollOffsetY,
+				editor.scrollOffsetX));
 		var compositionGeometry:Array<TextRangeRect> = [];
 		for (rect in editor.compositionRangeRects(visibleTop,
 			visibleBottom)) compositionGeometry.push(transformTextRangeRect(rect,
 			geometry,
 			transform,
-			editor.scrollOffsetY));
+			editor.scrollOffsetY,
+			editor.scrollOffsetX));
 		context.textInput.update(window,
 			editor.documentLength(),
 			window.selectionStart,
@@ -1085,7 +1174,7 @@ class TextField implements View {
 	/** Applies a wheel delta and re-pins to the tail when the view reaches the end again. */
 	static function scrollReadOnly(editor:TextEditorState, deltaY:Float):Bool {
 		var changed = editor.scrollBy(deltaY);
-		if (changed) editor.tailFollowing = editor.isScrolledToEnd();
+		if (changed) editor.updateTailFollowing();
 		return changed;
 	}
 
@@ -1119,7 +1208,7 @@ class TextField implements View {
 			additional:Array<TextSelection>,
 			minY:Float,
 			maxY:Float):Void {
-		canvas.translate(0.0, -editor.scrollOffsetY);
+		canvas.translate(-editor.scrollOffsetX, -editor.scrollOffsetY);
 		for (selection in additional)
 			for (rect in editor.layout.selectionRects(new TextPosition(selection.anchor, selection.anchorAffinity),
 				new TextPosition(selection.focus, selection.focusAffinity),
@@ -1140,7 +1229,8 @@ class TextField implements View {
 			timeSeconds:Float,
 			showCaret:Bool = true,
 			?additional:Array<TextSelection>):Void {
-		if (editor.scrollOffsetY != 0.0) canvas.translate(0.0, -editor.scrollOffsetY);
+		if (editor.scrollOffsetX != 0.0 || editor.scrollOffsetY != 0.0)
+			canvas.translate(-editor.scrollOffsetX, -editor.scrollOffsetY);
 		if (active && editor.compositionStart >= 0 && editor.compositionStart != editor.compositionEnd) {
 			for (rect in editor.compositionRects()) canvas.fillRectIfPositive(new Rect(rect.x,
 				rect.y + rect.height - 1.0, rect.width, 1.0),
@@ -1176,8 +1266,9 @@ class TextField implements View {
 	static function transformTextRangeRect(rect:TextRangeRect,
 			geometry:ResolvedLayoutItem,
 			transform:Transform2D,
-			scrollOffsetY:Float):TextRangeRect {
-		var left = geometry.x + rect.x;
+			scrollOffsetY:Float,
+			scrollOffsetX:Float = 0.0):TextRangeRect {
+		var left = geometry.x + rect.x - scrollOffsetX;
 		var top = geometry.y + rect.y - scrollOffsetY;
 		var right = left + rect.width;
 		var bottom = top + rect.height;
@@ -1237,5 +1328,117 @@ class FieldControl implements View {
 		for (kind in STOPS)
 			modifier.on(kind, event -> event.stopPropagation());
 		return context.build(control, modifier);
+	}
+}
+
+/** Single-finger touch pan and exponential inertial fling for read-only multiline text fields. */
+private class ReadOnlyTouchPanController implements Animation implements Disposable implements BuildCallbacks {
+	public static inline var TouchSlop:Float = 8.0;
+	static inline var FlingFriction:Float = 0.135;
+	static inline var FlingMinVelocity:Float = 30.0;
+
+	public var tracking:Bool = false;
+	public var panning:Bool = false;
+	public var pointer:Int = 0;
+	public var startX:Float = 0.0;
+	public var startY:Float = 0.0;
+	public var lastX:Float = 0.0;
+	public var lastY:Float = 0.0;
+	public final velocity:VelocityTracker = new VelocityTracker();
+
+	var flingX:Float = 0.0;
+	var flingY:Float = 0.0;
+	var scheduler:Null<AnimationScheduler> = null;
+	var handle:Null<AnimationHandle> = null;
+	var editor:Null<TextEditorState> = null;
+	var onRefresh:Null<Void->Void> = null;
+
+	public function new() {}
+
+	public function configure(scheduler:AnimationScheduler, editor:TextEditorState,
+			@:escaping onRefresh:Void->Void):Void {
+		this.scheduler = scheduler;
+		this.editor = editor;
+		this.onRefresh = onRefresh;
+	}
+
+	public function begin(pointer:Int, x:Float, y:Float):Void {
+		stopFling();
+		this.pointer = pointer;
+		tracking = true;
+		panning = false;
+		startX = lastX = x;
+		startY = lastY = y;
+		velocity.reset();
+	}
+
+	public function startFling(velocityX:Float, velocityY:Float, allowX:Bool, allowY:Bool):Void {
+		stopFling();
+		var ed = editor;
+		var sched = scheduler;
+		if (ed == null || ed.isDisposed()) return;
+		flingX = allowX ? flingStart(velocityX, ed.scrollOffsetX, ed.maxScrollX()) : 0.0;
+		flingY = allowY ? flingStart(velocityY, ed.scrollOffsetY, ed.maxScrollY()) : 0.0;
+		if ((flingX != 0.0 || flingY != 0.0) && sched != null) handle = sched.track(this);
+	}
+
+	static function flingStart(velocity:Float, offset:Float, maxScroll:Float):Float {
+		if (!velocity.isFinite() || velocity.abs() < FlingMinVelocity || maxScroll <= 0.0) return 0.0;
+		if (velocity < 0.0 && offset <= 0.0) return 0.0;
+		if (velocity > 0.0 && offset >= maxScroll) return 0.0;
+		return velocity;
+	}
+
+	public function advance(deltaSeconds:Float):Bool {
+		var ed = editor;
+		if (ed == null || ed.isDisposed() || (flingX == 0.0 && flingY == 0.0)) {
+			handle = null;
+			return false;
+		}
+		if (deltaSeconds <= 0.0) return true;
+		var decay = FlingFriction.pow(deltaSeconds);
+		var travel = (1.0 - decay) / -FlingFriction.log();
+		var movedX = flingX != 0.0 && ed.scrollByX(flingX * travel);
+		var movedY = false;
+		if (flingY != 0.0) {
+			movedY = ed.scrollBy(flingY * travel);
+			if (movedY) ed.updateTailFollowing();
+		}
+		if (!movedX) flingX = 0.0;
+		else {
+			flingX *= decay;
+			if (flingX.abs() < FlingMinVelocity) flingX = 0.0;
+		}
+		if (!movedY) flingY = 0.0;
+		else {
+			flingY *= decay;
+			if (flingY.abs() < FlingMinVelocity) flingY = 0.0;
+		}
+		var cb = onRefresh;
+		if ((movedX || movedY) && cb != null) cb();
+		var active = flingX != 0.0 || flingY != 0.0;
+		if (!active) handle = null;
+		return active;
+	}
+
+	public function stopFling():Void {
+		flingX = 0.0;
+		flingY = 0.0;
+		var current = handle;
+		if (current != null) current.cancel();
+		handle = null;
+	}
+
+	public function releaseBuild():Void {
+		stopFling();
+		editor = null;
+		onRefresh = null;
+		scheduler = null;
+	}
+
+	public function dispose():Void {
+		tracking = false;
+		panning = false;
+		releaseBuild();
 	}
 }

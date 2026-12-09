@@ -71,6 +71,8 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	internal var selectionAnchorAffinity(default, null):Int;
 	internal var selectionFocusAffinity(default, null):Int;
 	internal var lastEditTransaction(default, null):Null<TextEditTransaction>;
+	/** Horizontal scroll offset in the editor's content coordinate space (used when wrapping is off). */
+	public var scrollOffsetX(default, null):Float;
 	/** Vertical scroll offset in the editor's content coordinate space. */
 	public var scrollOffsetY(default, null):Float;
 	/** Read-only logs keep the newest text in view until the user scrolls away from the end. */
@@ -107,6 +109,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	var lastLayoutWidth:Float;
 	var lastLayoutRevision:Int;
 	final pointerGesture = new haxeon.ui.widgets.text.TextEditorState.SelectionGesture();
+	var viewportWidth:Float;
 	var viewportHeight:Float;
 	var caretRevealPending:Bool = false;
 	var desiredVerticalX:Float;
@@ -224,6 +227,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		selectionAnchorAffinity = 0;
 		selectionFocusAffinity = 0;
 		lastEditTransaction = null;
+		scrollOffsetX = 0.0;
 		scrollOffsetY = 0.0;
 		compositionStart = -1;
 		compositionEnd = -1;
@@ -239,12 +243,14 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		});
 		renderContent = new LayoutRenderableContent(renderMeasurement, (canvas, geometry) -> {
 			var visible = geometry.visibleLocalBounds();
-			canvas.translate(0.0, -scrollOffsetY);
+			canvas.translate(-scrollOffsetX, -scrollOffsetY);
 			layout.paint(canvas, renderColor, scrollOffsetY + visible.y,
-				scrollOffsetY + visible.y + visible.height, visible.x, visible.x + visible.width, false);
+				scrollOffsetY + visible.y + visible.height, scrollOffsetX + visible.x,
+				scrollOffsetX + visible.x + visible.width, false);
 		});
 		lastLayoutWidth = initialLayoutWidth;
 		lastLayoutRevision = offsets.revision;
+		viewportWidth = 0.0;
 		viewportHeight = 0.0;
 		desiredVerticalX = 0.0;
 		hasDesiredVerticalX = false;
@@ -794,6 +800,12 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		tailFollowing = enabled;
 	}
 
+	/** Updates whether tail following stays pinned after a user scroll, only when tail following is enabled. */
+	public function updateTailFollowing():Void {
+		if (tailEnabled)
+			tailFollowing = isScrolledToEnd();
+	}
+
 	/** Records the viewport height without moving the scroll position to reveal the caret. */
 	public function setViewportHeight(height:Float):Void {
 		ensureLive();
@@ -802,6 +814,38 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		viewportHeight = height;
 		renderMeasurement.invalidate();
 		clampScrollOffset();
+	}
+
+	internal function setViewportWidth(width:Float):Void {
+		ensureLive();
+		if (!width.isFinite() || width <= 0.0 || viewportWidth == width)
+			return;
+		viewportWidth = width;
+		renderMeasurement.invalidate();
+		clampScrollOffset();
+	}
+
+	/** Largest vertical scroll offset for the current viewport and layout. */
+	internal function maxScrollY():Float
+		return viewportHeight <= 0.0 ? 0.0 : (layout.measure().height - viewportHeight).max(0.0);
+
+	/** Largest horizontal scroll offset when wrapping is disabled. */
+	internal function maxScrollX():Float
+		return (paragraphStyle.wrap != TextWrap.None || viewportWidth <= 0.0)
+			? 0.0 : (layout.measure().width - viewportWidth).max(0.0);
+
+	/** Scrolls the viewport horizontally when wrapping is off, without disturbing the selection. */
+	public function scrollByX(delta:Float):Bool {
+		ensureLive();
+		if (paragraphStyle.wrap != TextWrap.None || viewportWidth <= 0.0)
+			return false;
+		var maximum = (layout.measure().width - viewportWidth).max(0.0);
+		var next = clampFloat(scrollOffsetX + delta, 0.0, maximum);
+		if (next == scrollOffsetX)
+			return false;
+		scrollOffsetX = next;
+		renderMeasurement.invalidate();
+		return true;
 	}
 
 	/** Scrolls the viewport by a wheel delta, without disturbing the selection. */
@@ -1142,10 +1186,16 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		hasDesiredVerticalX = false;
 
 	function clampScrollOffset():Void {
-		if (viewportHeight <= 0.0)
-			return;
-		var maximum = (layout.measure().height - viewportHeight).max(0.0);
-		scrollOffsetY = clampFloat(scrollOffsetY, 0.0, maximum);
+		if (viewportHeight > 0.0) {
+			var maximumY = (layout.measure().height - viewportHeight).max(0.0);
+			scrollOffsetY = clampFloat(scrollOffsetY, 0.0, maximumY);
+		}
+		if (paragraphStyle.wrap != TextWrap.None) {
+			scrollOffsetX = 0.0;
+		} else if (viewportWidth > 0.0) {
+			var maximumX = (layout.measure().width - viewportWidth).max(0.0);
+			scrollOffsetX = clampFloat(scrollOffsetX, 0.0, maximumX);
+		}
 	}
 
 	function ensureLive():Void {

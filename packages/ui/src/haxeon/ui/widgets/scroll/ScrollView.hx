@@ -31,6 +31,8 @@ class ScrollView implements View {
 	static inline var ScrollbarInset:Float = 2.0;
 	/** Distance a touch must travel before it becomes a scroll rather than a tap. */
 	static inline var TouchSlop:Float = 8.0;
+	/** Downward touch pull distance at the top edge required to trigger `onPullRefresh`. */
+	static inline var PullRefreshThreshold:Float = 64.0;
 	final key:Key;
 	final child:View;
 	final axis:ScrollAxis;
@@ -62,6 +64,10 @@ class ScrollView implements View {
 	public final scrollbarVisibility:Null<ScrollbarVisibility>;
 	/** Optional non-scrolling ancestor with the same vertical extent. */
 	public final scrollbarOverlayHost:Null<RenderNode>;
+	/** Optional callback invoked when the user pulls down past the top edge (>= 64 dp) and releases. */
+	public final onPullRefresh:Null<Void->Void>;
+	/** Optional callback invoked once when a vertical touch drag passes scroll slop. */
+	public final onTouchScrollStart:Null<Void->Void>;
 
 	/** A viewport scrolling `child` along `axis`. Throws without a child or with an unknown axis. */
 	public function new(key:String,
@@ -76,7 +82,9 @@ class ScrollView implements View {
 			fillViewport:Bool = false,
 			?contentExtentProvider:(Float, Float) -> {width:Float, height:Float},
 			?scrollbarVisibility:ScrollbarVisibility,
-			?scrollbarOverlayHost:RenderNode) {
+			?scrollbarOverlayHost:RenderNode,
+			?onPullRefresh:Void->Void,
+			?onTouchScrollStart:Void->Void) {
 		if (child == null || (axis != ScrollAxis.Vertical && axis != ScrollAxis.Horizontal
 			&& axis != ScrollAxis.Both)) throw "ScrollView requires a child and a supported axis";
 		this.key = new Key(key);
@@ -93,6 +101,8 @@ class ScrollView implements View {
 		this.contentExtentProvider = contentExtentProvider;
 		this.scrollbarVisibility = scrollbarVisibility;
 		this.scrollbarOverlayHost = scrollbarOverlayHost;
+		this.onPullRefresh = onPullRefresh;
+		this.onTouchScrollStart = onTouchScrollStart;
 	}
 
 	public function body(context:BuildContext):ViewRoot {
@@ -227,13 +237,13 @@ class ScrollView implements View {
 				_ -> {}).value;
 			viewport.on(UiEventKind.PointerDown, event -> {
 				if (event.button != 0 || !(event.data is UiTouchData)) return;
-				if (touch.tracking && touch.scrolling && touch.pointer != event.pointerId) return;
+				if (touch.tracking && (touch.scrolling || touch.pulling) && touch.pointer != event.pointerId) return;
 				controller.stopFling();
-				touch.begin(event.pointerId, event.x, event.y);
+				touch.begin(event.pointerId, event.x, event.y, controller.offsetY <= 0.0);
 			});
 			viewport.on(UiEventKind.PointerMove, event -> {
 				if (!touch.tracking || touch.pointer != event.pointerId) return;
-				if (!touch.scrolling) {
+				if (!touch.scrolling && !touch.pulling) {
 					if (event.defaultPrevented) {
 						touch.tracking = false;
 						return;
@@ -243,6 +253,19 @@ class ScrollView implements View {
 					var absX = movedX.abs();
 					var absY = movedY.abs();
 					if (movedX * movedX + movedY * movedY < TouchSlop * TouchSlop) return;
+					var verticalDrag = axis != ScrollAxis.Horizontal && absY >= absX;
+					if (verticalDrag && onTouchScrollStart != null) onTouchScrollStart();
+					var canPull = onPullRefresh != null && verticalDrag && touch.startedAtTop
+						&& controller.offsetY <= 0.0 && movedY > 0.0;
+					if (canPull) {
+						touch.pulling = true;
+						touch.pullDistance = movedY;
+						touch.lastX = event.x;
+						touch.lastY = event.y;
+						event.capturePointer();
+						event.preventDefault();
+						return;
+					}
 					var canX = axis != ScrollAxis.Vertical && controller.maxScrollX > 0.0;
 					var canY = axis != ScrollAxis.Horizontal && controller.maxScrollY > 0.0;
 					var claims = axis == ScrollAxis.Both ? canX || canY : axis == ScrollAxis.Vertical ? canY
@@ -260,6 +283,24 @@ class ScrollView implements View {
 					event.preventDefault();
 					return;
 				}
+				if (touch.pulling) {
+					var pulled = event.y - touch.startY;
+					if (pulled < 0.0 && controller.maxScrollY > 0.0) {
+						touch.pulling = false;
+						touch.pullDistance = 0.0;
+						touch.scrolling = true;
+						touch.lastX = event.x;
+						touch.lastY = event.y;
+						touch.velocity.reset();
+						touch.velocity.add(PlatformClock.now(), event.x, event.y);
+					} else {
+						touch.pullDistance = pulled.max(0.0);
+						touch.lastX = event.x;
+						touch.lastY = event.y;
+						event.preventDefault();
+						return;
+					}
+				}
 				var deltaX = axis != ScrollAxis.Vertical ? touch.lastX - event.x : 0.0;
 				var deltaY = axis != ScrollAxis.Horizontal ? touch.lastY - event.y : 0.0;
 				touch.lastX = event.x;
@@ -271,8 +312,18 @@ class ScrollView implements View {
 			viewport.on(UiEventKind.PointerUp, event -> {
 				if (!touch.tracking || touch.pointer != event.pointerId) return;
 				var wasScrolling = touch.scrolling;
+				var wasPulling = touch.pulling;
+				var pullDistance = (event.y - touch.startY).max(0.0);
 				touch.tracking = false;
 				touch.scrolling = false;
+				touch.pulling = false;
+				touch.pullDistance = 0.0;
+				if (wasPulling) {
+					if (pullDistance >= PullRefreshThreshold && controller.offsetY <= 0.0 && onPullRefresh != null)
+						onPullRefresh();
+					event.preventDefault();
+					return;
+				}
 				if (!wasScrolling) return;
 				touch.velocity.add(PlatformClock.now(), event.x, event.y);
 				touch.velocity.compute(PlatformClock.now());
@@ -284,6 +335,8 @@ class ScrollView implements View {
 				if (!touch.tracking || touch.pointer != event.pointerId) return;
 				touch.tracking = false;
 				touch.scrolling = false;
+				touch.pulling = false;
+				touch.pullDistance = 0.0;
 			});
 			var handleKey = (event:UiEvent) -> {
 				if (event.defaultPrevented) return;
@@ -531,6 +584,9 @@ private class ScrollbarDragState {
 private class TouchScrollState {
 	public var tracking:Bool = false;
 	public var scrolling:Bool = false;
+	public var pulling:Bool = false;
+	public var startedAtTop:Bool = false;
+	public var pullDistance:Float = 0.0;
 	public var pointer:Int = 0;
 	public var startX:Float = 0.0;
 	public var startY:Float = 0.0;
@@ -539,10 +595,13 @@ private class TouchScrollState {
 	public final velocity:VelocityTracker = new VelocityTracker();
 	public function new() {}
 
-	public function begin(pointer:Int, x:Float, y:Float):Void {
+	public function begin(pointer:Int, x:Float, y:Float, atTop:Bool):Void {
 		this.pointer = pointer;
 		tracking = true;
 		scrolling = false;
+		pulling = false;
+		startedAtTop = atTop;
+		pullDistance = 0.0;
 		startX = lastX = x;
 		startY = lastY = y;
 		velocity.reset();

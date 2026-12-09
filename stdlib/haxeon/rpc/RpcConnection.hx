@@ -209,13 +209,26 @@ class RpcConnection {
 	function finish(state:RpcRequestState, bytes:Bytes, failure:Null<RpcError>):Bool {
 		if (!open || !state.isActive() || active.get(state.id) != state)
 			return false;
-		var encoded = RpcProtocol.encode(failure == null ? Response(state.id, bytes) : Failed(state.id,
-			RpcProtocol.errorToWire(failure)),
-			maxMessageBytes);
+		var encoded:Null<Bytes> = null;
+		try {
+			encoded = RpcProtocol.encode(failure == null ? Response(state.id, bytes) : Failed(state.id,
+				RpcProtocol.errorToWire(failure)),
+				maxMessageBytes);
+		} catch (_:Dynamic) {
+			var fallback = RpcError.Remote("response_too_large", "RPC response exceeds configured limit", true);
+			try {
+				encoded = RpcProtocol.encode(Failed(state.id, RpcProtocol.errorToWire(fallback)), maxMessageBytes);
+			} catch (_:Dynamic) {
+				active.remove(state.id);
+				activeCount--;
+				state.finish(false);
+				return false;
+			}
+		}
 		active.remove(state.id);
 		activeCount--;
 		state.finish(false);
-		return enqueueBytes(encoded);
+		return encoded != null && enqueueBytes(encoded);
 	}
 
 	function enqueue(message:RpcEnvelope):Bool {

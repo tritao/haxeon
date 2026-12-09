@@ -142,4 +142,7 @@ enum IconName implements Hashable {
 
 	/** The collapse all icon. */
 	CollapseAll;
+
+	/** The vertical more (overflow menu) icon. */
+	MoreVertical;
 }

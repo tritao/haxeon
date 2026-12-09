@@ -241,7 +241,10 @@ struct RendererSlot {
     nk_graphics_api backend_api = 0;
     nk_graphics_device backend_device{};
     uint64_t backend_native_device = 0;
+    uint64_t backend_native_context = 0;
+    uint32_t backend_context_generation = 0;
     bool active = false;
+    bool needs_full_atlas_upload = false;
     /* Frame steps registered and not yet run, which still use the backend: destroy waits for them. */
     uint32_t steps_to_run = 0;
     nkui::Compositor compositor;
@@ -401,7 +404,11 @@ void discard_stale_renderer(RendererSlot &slot, const nk_surface_frame_target &t
     const bool device_changed = slot.backend_native_device && target.native_device
                                     ? slot.backend_native_device != target.native_device
                                     : slot.backend_device.id != target.device.id;
-    if (!was_lost && !api_changed && !device_changed)
+    const bool context_changed =
+        (slot.backend_native_context && target.native_context &&
+         slot.backend_native_context != target.native_context) ||
+        slot.backend_context_generation != target.reserved[0];
+    if (!was_lost && !api_changed && !device_changed && !context_changed)
         return;
     const nkui::UiRendererStats old_stats = slot.renderer->stats();
     const nkui::UiGpuStats &old = old_stats.gpu;
@@ -409,9 +416,9 @@ void discard_stale_renderer(RendererSlot &slot, const nk_surface_frame_target &t
     slot.retired_gpu.resource_destructions += old.buffers_live + old.images_live +
                                               old.samplers_live + old.shaders_live +
                                               old.pipelines_live + old.render_targets_live;
-    if (old.device_losses == 0 && (was_lost || api_changed || device_changed))
+    if (old.device_losses == 0 && (was_lost || api_changed || device_changed || context_changed))
         ++slot.retired_gpu.device_losses;
-    if (old.surface_recreations == 0 && (api_changed || device_changed))
+    if (old.surface_recreations == 0 && (api_changed || device_changed || context_changed))
         ++slot.retired_gpu.surface_recreations;
     slot.stats.glyph_uploads += old_stats.glyph_uploads;
     slot.stats.atlas_rebuilds += old_stats.atlas_rebuilds;
@@ -427,6 +434,7 @@ void discard_stale_renderer(RendererSlot &slot, const nk_surface_frame_target &t
     slot.stats.raster_cache_misses += old_stats.raster_cache_misses;
     slot.renderer.reset();
     slot.registered_custom_effects = 0;
+    slot.needs_full_atlas_upload = true;
 }
 
 bool register_custom_effects(RendererSlot &slot) {
@@ -436,6 +444,7 @@ bool register_custom_effects(RendererSlot &slot) {
         if (!slot.renderer->registerCustomEffect(registration)) {
             slot.renderer.reset();
             slot.registered_custom_effects = 0;
+            slot.needs_full_atlas_upload = true;
             return false;
         }
         ++slot.registered_custom_effects;
@@ -644,6 +653,8 @@ bool render_sealed_submission(RenderSubmission &submission, bool target_bound = 
     render_cost.mark(0);
     nkui::UiRenderer *renderer_impl = nullptr;
     bool new_backend = false;
+    bool include_clean_atlases = false;
+    bool uploaded_atlases = false;
     nkgpu_frame_timing gpu_timing{};
     bool have_gpu_timing = false;
     if (bound) {
@@ -666,9 +677,14 @@ bool render_sealed_submission(RenderSubmission &submission, bool target_bound = 
                     slot->backend_api = submission.frame_target.api;
                     slot->backend_device = submission.frame_target.device;
                     slot->backend_native_device = submission.frame_target.native_device;
+                    slot->backend_native_context = submission.frame_target.native_context;
+                    slot->backend_context_generation = submission.frame_target.reserved[0];
+                    if (slot->renderer)
+                        slot->needs_full_atlas_upload = true;
                 }
                 if (slot->renderer) {
                     new_backend = !slot->renderer->valid();
+                    include_clean_atlases = new_backend || slot->needs_full_atlas_upload;
                     failed_stage = "initializing the backend";
                     success = !new_backend || slot->renderer->initialize();
                     if (success) {
@@ -690,13 +706,17 @@ bool render_sealed_submission(RenderSubmission &submission, bool target_bound = 
             if (submission.session_owner) {
                 std::scoped_lock upload_lock(resources_mutex, submission.session_owner->mutex);
                 for (auto *engine : submission.text_engines)
-                    if (success)
-                        success = renderer_impl->uploadAtlases(*engine, new_backend);
+                    if (success) {
+                        success = renderer_impl->uploadAtlases(*engine, include_clean_atlases);
+                        uploaded_atlases = true;
+                    }
             } else {
                 std::lock_guard<std::mutex> upload_lock(resources_mutex);
                 for (auto *engine : submission.text_engines)
-                    if (success)
-                        success = renderer_impl->uploadAtlases(*engine, new_backend);
+                    if (success) {
+                        success = renderer_impl->uploadAtlases(*engine, include_clean_atlases);
+                        uploaded_atlases = true;
+                    }
             }
             render_cost.mark(2);
             if (success) {
@@ -728,11 +748,16 @@ bool render_sealed_submission(RenderSubmission &submission, bool target_bound = 
         if (renderer_execution_lock.owns_lock())
             renderer_execution_lock.unlock();
     }
-    if (have_gpu_timing) {
+    const bool clear_atlas_upload = include_clean_atlases && uploaded_atlases && success;
+    if (have_gpu_timing || clear_atlas_upload) {
         std::lock_guard lock(renderers_mutex);
         if (auto *slot = resolve(submission.renderer)) {
-            slot->gpu_last_frame_ns = gpu_timing.last_frame_nanoseconds;
-            slot->gpu_timed_frames = gpu_timing.timed_frames;
+            if (have_gpu_timing) {
+                slot->gpu_last_frame_ns = gpu_timing.last_frame_nanoseconds;
+                slot->gpu_timed_frames = gpu_timing.timed_frames;
+            }
+            if (clear_atlas_upload && slot->renderer.get() == renderer_impl)
+                slot->needs_full_atlas_upload = false;
         }
     }
 
@@ -3234,8 +3259,11 @@ extern "C" nkui_result nkui_renderer_create(nkui_renderer *out_renderer) {
                 slot.backend_api = 0;
                 slot.backend_device = {};
                 slot.backend_native_device = 0;
+                slot.backend_native_context = 0;
+                slot.backend_context_generation = 0;
                 slot.custom_effects.clear();
                 slot.registered_custom_effects = 0;
+                slot.needs_full_atlas_upload = false;
                 slot.active = true;
                 slot.retired_gpu = {};
                 slot.stats = {};
@@ -3248,6 +3276,7 @@ extern "C" nkui_result nkui_renderer_create(nkui_renderer *out_renderer) {
         renderers.emplace_back();
         auto &slot = renderers.back();
         slot.active = true;
+        slot.needs_full_atlas_upload = false;
         slot.custom_effects.clear();
         slot.registered_custom_effects = 0;
         slot.retired_gpu = {};
@@ -3264,9 +3293,14 @@ extern "C" nkui_result nkui_renderer_prepare(nkui_renderer renderer, nk_surface 
         return NKUI_OK;
     nk_surface_frame_target target{};
     target.struct_size = sizeof(target);
-    if (nk_surface_make_current(surface) != NK_OK ||
-        nk_surface_get_frame_target(surface, &target) != NK_OK)
-        return NKUI_ERROR_RENDERING;
+    const nk_result current_status = nk_surface_make_current(surface);
+    if (current_status != NK_OK)
+        return current_status == NK_ERROR_SURFACE_LOST ? NKUI_ERROR_RESOURCE_LIMIT
+                                                       : NKUI_ERROR_RENDERING;
+    const nk_result target_status = nk_surface_get_frame_target(surface, &target);
+    if (target_status != NK_OK)
+        return target_status == NK_ERROR_SURFACE_LOST ? NKUI_ERROR_RESOURCE_LIMIT
+                                                      : NKUI_ERROR_RENDERING;
     std::lock_guard<std::mutex> lock(renderers_mutex);
     std::unique_lock<std::mutex> cpu_lock(renderer_cpu_mutex);
     auto *slot = resolve(renderer);
@@ -3280,6 +3314,9 @@ extern "C" nkui_result nkui_renderer_prepare(nkui_renderer renderer, nk_surface 
         slot->backend_api = target.api;
         slot->backend_device = target.device;
         slot->backend_native_device = target.native_device;
+        slot->backend_native_context = target.native_context;
+        slot->backend_context_generation = target.reserved[0];
+        slot->needs_full_atlas_upload = true;
     }
     if (!slot->renderer->valid() && !slot->renderer->initialize())
         return NKUI_ERROR_RENDERING;
@@ -3336,7 +3373,10 @@ extern "C" nkui_result nkui_renderer_destroy(nkui_renderer renderer) {
         slot->backend_api = 0;
         slot->backend_device = {};
         slot->backend_native_device = 0;
+        slot->backend_native_context = 0;
+        slot->backend_context_generation = 0;
         slot->active = false;
+        slot->needs_full_atlas_upload = false;
         slot->custom_effects.clear();
         slot->registered_custom_effects = 0;
         clear_path_cache(*slot);
@@ -3576,20 +3616,28 @@ static nkui_result renderer_render_frame_impl(nkui_renderer renderer, nkui_displ
         if (nk::core::surface_has_open_frame(surface))
             return NKUI_ERROR_RESOURCE_LIMIT;
 #endif
-        if (nk_surface_acquire_frame(surface, &frame, &frame_target) != NK_OK) {
+        const nk_result acquire_status = nk_surface_acquire_frame(surface, &frame, &frame_target);
+        if (acquire_status != NK_OK) {
             /* A completion can be retained concurrently after the initial
                platform turn. Drain once more before declaring the surface
                unavailable, so an orphaned prior ticket cannot strand it. */
             nk::core::drain_standalone_frame_completions();
-            if (nk_surface_acquire_frame(surface, &frame, &frame_target) != NK_OK)
-                return NKUI_ERROR_RENDERING;
+            const nk_result retry_status = nk_surface_acquire_frame(surface, &frame, &frame_target);
+            if (retry_status != NK_OK)
+                return retry_status == NK_ERROR_SURFACE_LOST ? NKUI_ERROR_RESOURCE_LIMIT
+                                                             : NKUI_ERROR_RENDERING;
         }
         frame_guard.frame = frame;
         frame_acquired_at_ns = nk_time_now_ns();
     } else {
-        if (nk_surface_make_current(surface) != NK_OK ||
-            nk_surface_get_frame_target(surface, &frame_target) != NK_OK)
-            return NKUI_ERROR_RENDERING;
+        const nk_result current_status = nk_surface_make_current(surface);
+        if (current_status != NK_OK)
+            return current_status == NK_ERROR_SURFACE_LOST ? NKUI_ERROR_RESOURCE_LIMIT
+                                                           : NKUI_ERROR_RENDERING;
+        const nk_result target_status = nk_surface_get_frame_target(surface, &frame_target);
+        if (target_status != NK_OK)
+            return target_status == NK_ERROR_SURFACE_LOST ? NKUI_ERROR_RESOURCE_LIMIT
+                                                          : NKUI_ERROR_RENDERING;
     }
     const uint64_t build_started_at_ns = nk_time_now_ns();
     std::unique_lock<std::mutex> renderer_lock(renderers_mutex, std::defer_lock);
@@ -3611,6 +3659,9 @@ static nkui_result renderer_render_frame_impl(nkui_renderer renderer, nkui_displ
         renderer_slot->backend_api = frame_target.api;
         renderer_slot->backend_device = frame_target.device;
         renderer_slot->backend_native_device = frame_target.native_device;
+        renderer_slot->backend_native_context = frame_target.native_context;
+        renderer_slot->backend_context_generation = frame_target.reserved[0];
+        renderer_slot->needs_full_atlas_upload = true;
     }
     const nkui::ResourceId main_target =
         nkui::make_resource_id(nkui::ResourceKind::RenderTarget, 1, 1);
@@ -4025,13 +4076,19 @@ static nkui_result renderer_render_frame_impl(nkui_renderer renderer, nkui_displ
         return NKUI_ERROR_RENDERING;
     if (!threaded) {
         const bool new_backend = !renderer_slot->renderer->valid();
+        const bool include_clean_atlases = new_backend || renderer_slot->needs_full_atlas_upload;
         if (new_backend && !renderer_slot->renderer->initialize())
             return NKUI_ERROR_RENDERING;
         if (new_backend && !register_custom_effects(*renderer_slot))
             return NKUI_ERROR_RENDERING;
-        for (auto *engine : text_engines)
-            if (!renderer_slot->renderer->uploadAtlases(*engine, new_backend))
+        bool uploaded_atlases = false;
+        for (auto *engine : text_engines) {
+            if (!renderer_slot->renderer->uploadAtlases(*engine, include_clean_atlases))
                 return NKUI_ERROR_RENDERING;
+            uploaded_atlases = true;
+        }
+        if (uploaded_atlases)
+            renderer_slot->needs_full_atlas_upload = false;
     }
     if (sealable) {
         nkui::RenderPlanSealError seal_error;
@@ -4068,8 +4125,9 @@ static nkui_result renderer_render_frame_impl(nkui_renderer renderer, nkui_displ
         }
         const bool sealed_executed = nkui::execute_render_plan(*renderer_slot->renderer, *sealed,
                                                                {main_target, frame_target});
-        return sealed_executed ? NKUI_OK : renderer_slot->renderer->resourceLimited()
-            ? NKUI_ERROR_RESOURCE_LIMIT : NKUI_ERROR_RENDERING;
+        return sealed_executed ? NKUI_OK
+            : (renderer_slot->renderer->resourceLimited() || renderer_slot->renderer->lost())
+                ? NKUI_ERROR_RESOURCE_LIMIT : NKUI_ERROR_RENDERING;
     }
     /* Frames that composite a live surface producer keep the borrowed path. */
     nkui::RenderExecutionError execution_error{};
@@ -4079,8 +4137,9 @@ static nkui_result renderer_render_frame_impl(nkui_renderer renderer, nkui_displ
         std::fprintf(stderr, "UIKit render execution failed: pass %u command %u: %s\n",
                      execution_error.pass_index, execution_error.command_index,
                      execution_error.message ? execution_error.message : "unknown renderer failure");
-    return executed ? NKUI_OK : renderer_slot->renderer->resourceLimited()
-        ? NKUI_ERROR_RESOURCE_LIMIT : NKUI_ERROR_RENDERING;
+    return executed ? NKUI_OK
+        : (renderer_slot->renderer->resourceLimited() || renderer_slot->renderer->lost())
+            ? NKUI_ERROR_RESOURCE_LIMIT : NKUI_ERROR_RENDERING;
 }
 
 extern "C" nkui_result nkui_renderer_render_frame(nkui_renderer renderer, nkui_display_list list,
@@ -4182,18 +4241,26 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
         if (nk::core::surface_has_open_frame(surface))
             return NKUI_ERROR_RESOURCE_LIMIT;
 #endif
-        if (nk_surface_acquire_frame(surface, &frame, &frame_target) != NK_OK) {
+        const nk_result acquire_status = nk_surface_acquire_frame(surface, &frame, &frame_target);
+        if (acquire_status != NK_OK) {
             nk::core::drain_standalone_frame_completions();
-            if (nk_surface_acquire_frame(surface, &frame, &frame_target) != NK_OK)
-                return NKUI_ERROR_RENDERING;
+            const nk_result retry_status = nk_surface_acquire_frame(surface, &frame, &frame_target);
+            if (retry_status != NK_OK)
+                return retry_status == NK_ERROR_SURFACE_LOST ? NKUI_ERROR_RESOURCE_LIMIT
+                                                             : NKUI_ERROR_RENDERING;
         }
         frame_guard.frame = frame;
         frame_acquired_at_ns = nk_time_now_ns();
         render_cost_frame.set(frame);
     } else {
-        if (nk_surface_make_current(surface) != NK_OK ||
-            nk_surface_get_frame_target(surface, &frame_target) != NK_OK)
-            return NKUI_ERROR_RENDERING;
+        const nk_result current_status = nk_surface_make_current(surface);
+        if (current_status != NK_OK)
+            return current_status == NK_ERROR_SURFACE_LOST ? NKUI_ERROR_RESOURCE_LIMIT
+                                                           : NKUI_ERROR_RENDERING;
+        const nk_result target_status = nk_surface_get_frame_target(surface, &frame_target);
+        if (target_status != NK_OK)
+            return target_status == NK_ERROR_SURFACE_LOST ? NKUI_ERROR_RESOURCE_LIMIT
+                                                          : NKUI_ERROR_RENDERING;
     }
     const uint64_t build_started_at_ns = nk_time_now_ns();
     std::unique_lock<std::mutex> renderer_lock(renderers_mutex, std::defer_lock);
@@ -4222,6 +4289,9 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
         renderer_slot->backend_api = frame_target.api;
         renderer_slot->backend_device = frame_target.device;
         renderer_slot->backend_native_device = frame_target.native_device;
+        renderer_slot->backend_native_context = frame_target.native_context;
+        renderer_slot->backend_context_generation = frame_target.reserved[0];
+        renderer_slot->needs_full_atlas_upload = true;
     }
     if (render_cost.enabled()) {
         render_cost.nodes = session_state->scene->size();
@@ -4351,12 +4421,20 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
     const auto execute_inline = [&](const nkui::RenderPlan &plan, const nkui::FrameResources &resources,
                                      const std::vector<nkui::TextEngine *> &text_engines) -> nkui_result {
         const bool new_backend = !renderer_slot->renderer->valid();
+        const bool include_clean_atlases = new_backend || renderer_slot->needs_full_atlas_upload;
         if (new_backend && (!renderer_slot->renderer->initialize() || !register_custom_effects(*renderer_slot)))
             return NKUI_ERROR_RENDERING;
-        if (auto *text = session_state->frame.text_engine())
-            if (!renderer_slot->renderer->uploadAtlases(*text, new_backend)) return NKUI_ERROR_RENDERING;
-        for (auto *text : text_engines)
-            if (!renderer_slot->renderer->uploadAtlases(*text, new_backend)) return NKUI_ERROR_RENDERING;
+        bool uploaded_atlases = false;
+        if (auto *text = session_state->frame.text_engine()) {
+            if (!renderer_slot->renderer->uploadAtlases(*text, include_clean_atlases)) return NKUI_ERROR_RENDERING;
+            uploaded_atlases = true;
+        }
+        for (auto *text : text_engines) {
+            if (!renderer_slot->renderer->uploadAtlases(*text, include_clean_atlases)) return NKUI_ERROR_RENDERING;
+            uploaded_atlases = true;
+        }
+        if (uploaded_atlases)
+            renderer_slot->needs_full_atlas_upload = false;
         render_cost.mark(5);
         render_cost.mark(6);
         nkui::RenderExecutionError error{};
@@ -4368,7 +4446,9 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
             std::fprintf(stderr, "UIKit render execution failed: pass %u command %u: %s\n",
                          error.pass_index, error.command_index, error.message ? error.message : "unknown renderer failure");
         }
-        return executed ? NKUI_OK : renderer_slot->renderer->resourceLimited() ? NKUI_ERROR_RESOURCE_LIMIT : NKUI_ERROR_RENDERING;
+        return executed ? NKUI_OK
+                        : (renderer_slot->renderer->resourceLimited() || renderer_slot->renderer->lost())
+                              ? NKUI_ERROR_RESOURCE_LIMIT : NKUI_ERROR_RENDERING;
     };
     /* A frame whose layout, display lists, text and targets are exactly those of the last one renders the same plan.
        Compiling it again and publishing every visible row's glyphs again only reproduces it. */

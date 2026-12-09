@@ -47,6 +47,9 @@ class RootModifier {
 	/** Replaces whether the root can take keyboard focus (`RenderNode.focusable`). */
 	public var focusable:Null<Bool> = null;
 
+	/** Replaces whether the root traps modal keyboard focus (`RenderNode.focusTrap`). */
+	public var focusTrap:Null<Bool> = null;
+
 	/** Replaces whether the root itself is hit by pointer input, not only its children (`RenderNode.hitTestSelf`). */
 	public var hitTestSelf:Null<Bool> = null;
 
@@ -137,6 +140,7 @@ class RootModifier {
 		if (semantics != null) root.semantics = semantics;
 		if (enabled != null) root.enabled = enabled;
 		if (focusable != null) root.focusable = focusable;
+		if (focusTrap != null) root.focusTrap = focusTrap;
 		if (hitTestSelf != null) root.hitTestSelf = hitTestSelf;
 		if (tabIndex != null) root.tabIndex = tabIndex;
 		if (commandScope != null) root.commandScope = commandScope;
@@ -167,6 +171,7 @@ class AppliedModifier {
 	final semantics:Null<Semantics>;
 	final enabled:Bool;
 	final focusable:Bool;
+	final focusTrap:Bool;
 	final hitTestSelf:Bool;
 	final tabIndex:Int;
 	final commandScope:Null<String>;
@@ -191,6 +196,7 @@ class AppliedModifier {
 		semantics = root.semantics;
 		enabled = root.enabled;
 		focusable = root.focusable;
+		focusTrap = root.focusTrap;
 		hitTestSelf = root.hitTestSelf;
 		tabIndex = root.tabIndex;
 		commandScope = root.commandScope;
@@ -214,6 +220,7 @@ class AppliedModifier {
 		if (modifier.semantics != null) root.semantics = semantics;
 		if (modifier.enabled != null) root.enabled = enabled;
 		if (modifier.focusable != null) root.focusable = focusable;
+		if (modifier.focusTrap != null) root.focusTrap = focusTrap;
 		if (modifier.hitTestSelf != null) root.hitTestSelf = hitTestSelf;
 		if (modifier.tabIndex != null) root.tabIndex = tabIndex;
 		if (modifier.commandScope != null) root.commandScope = commandScope;

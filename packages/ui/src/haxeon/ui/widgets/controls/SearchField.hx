@@ -14,6 +14,7 @@ import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
+import haxeon.ui.style.Density;
 import haxeon.ui.widgets.Icon;
 
 import haxeon.ui.widgets.controls.Button;
@@ -64,18 +65,22 @@ class SearchField implements View {
 	}
 
 	public function body(context:BuildContext):ViewRoot {
-		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
+		var touchDensity = context.density == Density.Touch;
+		var style = defaultStyle(context.theme.tokens, touchDensity).overriddenBy(this.style);
 		// The icon and the text centred in the row, whatever the caller's style says.
 		style.childAlignY = LayoutAlignmentY.Center;
+		var touchSized = touchDensity || (style.height.sizing == LayoutSizing.Fixed && style.height.value >= 40.0);
 		var value = this.value;
 		return context.withScope(new Key(key), () -> {
 			// What the user typed last, until the caller gives a different query.
 			var chosen = context.adopted("query", value);
 			value = chosen.value;
-			var icon = new Icon("search-icon", IconName.Search, 15.0, context.theme.tokens.textSecondary);
+			var iconSize = touchSized ? 18.0 : 15.0;
+			var leadingBox = touchSized ? 20.0 : 18.0;
+			var icon = new Icon("search-icon", IconName.Search, iconSize, context.theme.tokens.textSecondary);
 			var leadingStyle = new LayoutStyle();
-			leadingStyle.width = LayoutAxis.fixed(18.0);
-			leadingStyle.height = LayoutAxis.fixed(18.0);
+			leadingStyle.width = LayoutAxis.fixed(leadingBox);
+			leadingStyle.height = LayoutAxis.fixed(leadingBox);
 			var leading = new Align("leading", icon, LayoutAlignmentX.Center, LayoutAlignmentY.Center, leadingStyle);
 
 			var inputStyle = new LayoutStyle();
@@ -92,9 +97,17 @@ class SearchField implements View {
 			var children:Array<KeyedView> = [new KeyedView("icon", leading), new KeyedView("input", input)];
 			if (!value.isEmpty()) {
 				var clearStyle = new LayoutStyle();
-				clearStyle.width = LayoutAxis.fixed(24.0);
-				clearStyle.height = LayoutAxis.fixed(24.0);
-				clearStyle.padding = new Insets(2.0, 2.0, 2.0, 2.0);
+				var paddingY = style.padding.top + style.padding.bottom;
+				var clearHeight = touchSized
+					? (style.height.sizing == LayoutSizing.Fixed
+						? (style.height.value - paddingY).max(24.0).min(44.0)
+						: 24.0)
+					: 24.0;
+				clearStyle.width = LayoutAxis.fixed(touchSized ? 40.0 : 24.0);
+				clearStyle.height = LayoutAxis.fixed(clearHeight);
+				clearStyle.padding = touchSized ? new Insets(0.0, 0.0, 0.0, 0.0) : new Insets(2.0, 2.0, 2.0, 2.0);
+				clearStyle.childAlignX = LayoutAlignmentX.Center;
+				clearStyle.childAlignY = LayoutAlignmentY.Center;
 				clearStyle.childDistribution = LayoutDistribution.Center;
 				clearStyle.background = Color.rgba(0.0, 0.0, 0.0, 0.0);
 				var clear = new Button("", clearStyle, () -> {
@@ -110,10 +123,10 @@ class SearchField implements View {
 		});
 	}
 
-	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
+	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens, touchDensity:Bool):LayoutStyle {
 		var result = new LayoutStyle();
 		result.width = LayoutAxis.grow();
-		result.height = LayoutAxis.fixed(tokens.fieldHeight);
+		result.height = LayoutAxis.fixed(touchDensity ? tokens.fieldHeight.max(44.0) : tokens.fieldHeight);
 		result.padding = tokens.fieldPadding;
 		result.childGap = tokens.spacingMedium;
 		result.childAlignY = LayoutAlignmentY.Center;

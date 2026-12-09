@@ -26,6 +26,7 @@ class EmbeddedUiHost implements Disposable {
 	final ownsEvents:Bool;
 	var animationAt:Float = Math.POSITIVE_INFINITY;
 	var caretAt:Float = -1.0;
+	var frameRequested:Bool = true;
 	var disposed:Bool = false;
 
 	/**
@@ -50,8 +51,11 @@ class EmbeddedUiHost implements Disposable {
 		var started = false;
 		defer if (!started && ownsEvents && !pump.isDisposed()) pump.shutdownExternal();
 		var runtime:Null<UiHostRuntime> = null;
-		var context = new UiHostContext(fonts, pump, close ?? () -> if (runtime != null) runtime.stop(),
-			requestFrame ?? () -> {});
+		var host:Null<EmbeddedUiHost> = null;
+		var context = new UiHostContext(fonts, pump, close ?? () -> if (runtime != null) runtime.stop(), () -> {
+			if (host != null) host.markFrameRequested();
+			if (requestFrame != null) requestFrame();
+		});
 		context.touchPrimary = touchPrimary;
 		var made = new UiHostRuntime(context, WindowHandle.invalid(), surface, width, height);
 		runtime = made;
@@ -59,7 +63,7 @@ class EmbeddedUiHost implements Disposable {
 		made.setScale(scale);
 		made.resize(width, height, (width * scale).ceil().toInt(), (height * scale).ceil().toInt());
 		var source = new Handle(surface.rawValue);
-		var host = new EmbeddedUiHost(context, pump, ownsEvents, made, pump.listenSource(source, event -> {
+		host = new EmbeddedUiHost(context, pump, ownsEvents, made, pump.listenSource(source, event -> {
 			switch event {
 				case SurfaceReady(_):
 					made.setSurfaceReady(true);
@@ -109,6 +113,7 @@ class EmbeddedUiHost implements Disposable {
 			throw BindingError.invalidArgument("EmbeddedUiHost.resize", "A positive size and scale are required");
 		runtime.setScale(scale);
 		runtime.resize(width, height, framebufferWidth, framebufferHeight);
+		context.requestFrame();
 	}
 
 	/**
@@ -117,7 +122,9 @@ class EmbeddedUiHost implements Disposable {
 	 */
 	public function setSurfaceAvailable(available:Bool):Void {
 		if (disposed) return;
+		var wasReady = runtime.surfaceReady;
 		runtime.setSurfaceReady(available);
+		if (available && !wasReady) context.requestFrame();
 	}
 
 	/** Whether the surface can be drawn to now, as its events or `setSurfaceAvailable` last said. */
@@ -138,6 +145,23 @@ class EmbeddedUiHost implements Disposable {
 		return context.handleBack();
 	}
 
+	/** Whether a redraw is currently requested or driven by an active animation. */
+	public function needsFrame():Bool {
+		if (disposed || !runtime.isActive() || !runtime.surfaceReady)
+			return false;
+		if (frameRequested)
+			return true;
+		var application = runtime.app();
+		if (application == null)
+			return false;
+		var appContext = application.context();
+		return appContext.needsAnimationFrame || appContext.animations.hasFreshDelayed();
+	}
+
+	function markFrameRequested():Void {
+		if (!disposed) frameRequested = true;
+	}
+
 	/**
 	 * Seconds until the embedder next needs to wake for an animation, caret blink, or `UiHostContext.onPoll` deadline,
 	 * relative to `now` (on the same monotonic clock as `frame`). Returns `0.0` when a frame is needed immediately and
@@ -154,6 +178,8 @@ class EmbeddedUiHost implements Disposable {
 				var pendingCaret = appContext.textInput.takeCaretFrameAt();
 				if (pendingCaret >= 0.0)
 					caretAt = pendingCaret;
+				if (!appContext.textInput.isActive() && caretAt >= 0.0)
+					caretAt = -1.0;
 				if (appContext.needsAnimationFrame || appContext.animations.hasFreshDelayed())
 					return 0.0;
 				var animationWait = appContext.animationWaitSeconds();
@@ -197,9 +223,24 @@ class EmbeddedUiHost implements Disposable {
 			}
 		}
 		if (disposed) return false;
-		var rendered = runtime.render(timeSeconds, false, acquired);
+		var hadRequest = frameRequested;
+		frameRequested = false;
+		var skippedFrameRequest = false;
+		var rendered = false;
+		{
+			var app = runtime.app();
+			var animations = app == null ? null : app.context().animations;
+			if (animations != null) animations.beginHostWaitScope();
+			defer if (animations != null) skippedFrameRequest = animations.endHostWaitScope();
+			rendered = runtime.render(timeSeconds, false, acquired);
+		}
 		rethrow();
-		if (rendered) {
+		if (!rendered) {
+			if (hadRequest || skippedFrameRequest) {
+				if (!disposed && runtime.surfaceReady && runtime.isActive()) context.requestFrame();
+				else frameRequested = true;
+			}
+		} else {
 			var application = runtime.app();
 			if (application == null) {
 				animationAt = Math.POSITIVE_INFINITY;
@@ -228,6 +269,7 @@ class EmbeddedUiHost implements Disposable {
 		disposed = true;
 		animationAt = Math.POSITIVE_INFINITY;
 		caretAt = -1.0;
+		frameRequested = false;
 		surfaceEvents.dispose();
 		if (ownsEvents && !events.isDisposed()) {
 			if (runtime.isCallbackActive()) {

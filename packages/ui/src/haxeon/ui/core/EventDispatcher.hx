@@ -262,17 +262,19 @@ class EventDispatcher {
 			stageStarted = now;
 		}
 		var path = capturedPath(pointerId);
+		var pressedP = pressedPath(pointerId);
 		var pressed = pressedIds.get(pointerId);
 		var pressedButton = pressedButtons.get(pointerId);
 		var clickSuppressed = suppressedClicks.exists(pointerId);
-		if (path.length == 0) path = pressedPath(pointerId);
+		if (path.length == 0) path = pressedP;
 		clearPointerCapture(pointerId);
 		pressedIds.remove(pointerId);
 		pressedButtons.remove(pointerId);
 		suppressedClicks.remove(pointerId);
+		if (pressedP.length > 0) updatePathState(pressedP, StyleState.Pressed, false);
 		if (path.length > 0) {
 			var target = path[path.length - 1];
-			updatePathState(path, StyleState.Pressed, false);
+			if (path != pressedP) updatePathState(path, StyleState.Pressed, false);
 			dispatchPath(path,
 				new UiEvent(UiEventKind.PointerUp, target.id, x, y, 0.0, 0.0, button, UiKey.Unknown, modifiers, null,
 				data, 0,
@@ -305,13 +307,15 @@ class EventDispatcher {
 			modifiers:UiModifier = UiModifier.empty(),
 			data:Dynamic = null):Void {
 		var path = capturedPath(pointerId);
-		if (path.length == 0) path = pressedPath(pointerId);
+		var pressedP = pressedPath(pointerId);
+		if (path.length == 0) path = pressedP;
 		clearPointerCapture(pointerId);
 		pressedIds.remove(pointerId);
 		pressedButtons.remove(pointerId);
 		suppressedClicks.remove(pointerId);
+		if (pressedP.length > 0) updatePathState(pressedP, StyleState.Pressed, false);
 		if (path.length > 0) {
-			updatePathState(path, StyleState.Pressed, false);
+			if (path != pressedP) updatePathState(path, StyleState.Pressed, false);
 			dispatchPath(path,
 				new UiEvent(UiEventKind.PointerCancel,
 				path[path.length - 1].id,
@@ -628,10 +632,38 @@ class EventDispatcher {
 	}
 
 	function setPointerCapture(pointerId:Int, id:WidgetId, requestNativeCapture:Bool):Void {
+		var previous = capturedIds.get(pointerId);
 		capturedIds.set(pointerId, id);
 		if (requestNativeCapture) nativeCapturedIds.set(pointerId, true);
 		else nativeCapturedIds.remove(pointerId);
 		syncPlatformPointerCapture();
+		if (previous != null && !previous.equals(id))
+			notifyCaptureDisplaced(pointerId, previous);
+	}
+
+	function notifyCaptureDisplaced(pointerId:Int, previous:WidgetId):Void {
+		if (root == null) return;
+		var node = root.find(previous);
+		if (node == null) return;
+		var index = pointerLocationIndex(pointerId);
+		var x = index < 0 ? 0.0 : pointerLocations[index].x;
+		var y = index < 0 ? 0.0 : pointerLocations[index].y;
+		var event = new UiEvent(UiEventKind.PointerCancel,
+			previous,
+			x,
+			y,
+			0.0,
+			0.0,
+			0,
+			UiKey.Unknown,
+			UiModifier.empty(),
+			null,
+			null,
+			0,
+			pointerId);
+		event.phase = UiEventPhase.Target;
+		event.setCurrentTarget(node);
+		node.invoke(event);
 	}
 
 	function clearPointerCapture(pointerId:Int):Void {

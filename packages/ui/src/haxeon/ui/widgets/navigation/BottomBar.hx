@@ -2,6 +2,7 @@ package haxeon.ui.widgets.navigation;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 
+import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
@@ -105,12 +106,12 @@ class BottomBar implements View {
 	function buildItem(context:BuildContext, item:BottomBarItem, position:Int):RenderNode {
 		var active = item.id == selected;
 		var itemStyle = new LayoutStyle();
-		itemStyle.width = LayoutAxis.grow();
+		itemStyle.width = items.length > 0 ? LayoutAxis.percent(1.0 / items.length) : LayoutAxis.grow();
 		itemStyle.height = LayoutAxis.fixed(56.0);
 		itemStyle.direction = LayoutDirection.TopToBottom;
 		itemStyle.childAlignX = LayoutAlignmentX.Center;
 		itemStyle.childDistribution = LayoutDistribution.Center;
-		itemStyle.childGap = 4.0;
+		itemStyle.childGap = 3.0;
 		var node = NavUi.box(context, context.rootId("bottom-bar-item"), "bottom-bar-item", item.id, itemStyle,
 			["bottom-bar-item"]);
 		node.focusable = true;
@@ -126,33 +127,48 @@ class BottomBar implements View {
 			node.onActivate((_:UiEvent) -> onSelect(chosen));
 		}
 
-		var foreground = active ? context.theme.tokens.accent : context.theme.tokens.textSecondary;
-		node.add(context.withScope(new Key("icon"),
-			() -> new Icon("glyph", item.icon, 22.0, foreground).build(context)));
+		var accent = context.theme.tokens.accent;
+		var foreground = active ? accent : context.theme.tokens.textSecondary;
 
-		var labelRowStyle = new LayoutStyle();
-		labelRowStyle.direction = LayoutDirection.LeftToRight;
-		labelRowStyle.childAlignY = LayoutAlignmentY.Center;
-		labelRowStyle.childGap = 4.0;
-		var labelRow = NavUi.child(context, "caption", "bottom-bar-caption", labelRowStyle);
-		labelRow.add(NavUi.label(context, "label", item.label, 12.0, foreground));
+		var iconBoxStyle = new LayoutStyle();
+		iconBoxStyle.width = LayoutAxis.fixed(56.0);
+		iconBoxStyle.height = LayoutAxis.fixed(30.0);
+		iconBoxStyle.childAlignX = LayoutAlignmentX.Center;
+		iconBoxStyle.childDistribution = LayoutDistribution.Center;
+		iconBoxStyle.radiusTopLeft = 15.0;
+		iconBoxStyle.radiusTopRight = 15.0;
+		iconBoxStyle.radiusBottomLeft = 15.0;
+		iconBoxStyle.radiusBottomRight = 15.0;
+		iconBoxStyle.background = active ? Color.rgba(accent.red, accent.green, accent.blue, 0.14) : NavUi.transparent;
+		var iconBox = NavUi.child(context, "icon-box", "bottom-bar-icon-box", iconBoxStyle);
+		iconBox.add(context.withScope(new Key("icon"),
+			() -> new Icon("glyph", item.icon, 22.0, foreground).build(context)));
 		if (item.badge != null && item.badge > 0) {
+			var countText = item.badge > 99 ? "99+" : '${item.badge}';
 			var badgeStyle = new LayoutStyle();
+			badgeStyle.positioning = LayoutPositioning.Absolute;
+			badgeStyle.positionX = 33.0;
+			badgeStyle.positionY = -2.0;
+			badgeStyle.zIndex = 1;
+			badgeStyle.clipToParent = false;
+			badgeStyle.width = LayoutAxis.fit(16.0);
 			badgeStyle.height = LayoutAxis.fixed(16.0);
-			badgeStyle.padding = new Insets(5.0, 0.0, 5.0, 0.0);
+			badgeStyle.padding = new Insets(4.0, 0.0, 4.0, 0.0);
 			badgeStyle.childAlignY = LayoutAlignmentY.Center;
 			badgeStyle.childDistribution = LayoutDistribution.Center;
 			badgeStyle.direction = LayoutDirection.LeftToRight;
-			badgeStyle.background = context.theme.tokens.warning;
+			badgeStyle.background = context.theme.tokens.danger;
 			badgeStyle.radiusTopLeft = 8.0;
 			badgeStyle.radiusTopRight = 8.0;
 			badgeStyle.radiusBottomLeft = 8.0;
 			badgeStyle.radiusBottomRight = 8.0;
 			var badge = NavUi.child(context, "badge", "bottom-bar-badge", badgeStyle);
-			badge.add(NavUi.label(context, "count", '${item.badge}', 11.0, context.theme.tokens.textOnAccent));
-			labelRow.add(badge);
+			badge.hitTestSelf = false;
+			badge.add(NavUi.label(context, "count", countText, 10.0, NavUi.white));
+			iconBox.add(badge);
 		}
-		node.add(labelRow);
+		node.add(iconBox);
+		node.add(NavUi.label(context, "label", item.label, 12.0, foreground));
 		return node;
 	}
 }

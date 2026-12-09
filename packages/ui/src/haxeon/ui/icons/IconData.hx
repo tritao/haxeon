@@ -94,6 +94,7 @@ class IconData {
 				.moveTo(4, 12).lineTo(14, 12).cubicTo(18, 12, 20, 14, 20, 18).build();
 			case IconName.Redo: new PathBuilder().moveTo(15, 7).lineTo(20, 12).lineTo(15, 17)
 				.moveTo(20, 12).lineTo(10, 12).cubicTo(6, 12, 4, 14, 4, 18).build();
+			case IconName.MoreVertical: moreVertical();
 		};
 	}
 
@@ -234,4 +235,17 @@ class IconData {
 		return new PathBuilder()
 			.moveTo(3.0, 12.0).lineTo(7.0, 12.0).lineTo(10.0, 5.0).lineTo(14.0, 19.0)
 			.lineTo(17.0, 12.0).lineTo(21.0, 12.0).build();
+
+	static function moreVertical():Path {
+		var k = 0.55228475;
+		var path = new PathBuilder();
+		for (cy in [5.0, 12.0, 19.0]) {
+			path.moveTo(13.0, cy)
+				.cubicTo(13.0, cy + k, 12.0 + k, cy + 1.0, 12.0, cy + 1.0)
+				.cubicTo(12.0 - k, cy + 1.0, 11.0, cy + k, 11.0, cy)
+				.cubicTo(11.0, cy - k, 12.0 - k, cy - 1.0, 12.0, cy - 1.0)
+				.cubicTo(12.0 + k, cy - 1.0, 13.0, cy - k, 13.0, cy);
+		}
+		return path.build();
+	}
 }

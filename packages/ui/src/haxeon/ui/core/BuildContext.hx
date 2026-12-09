@@ -6,6 +6,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.gestures.GestureArena;
 import haxeon.ui.style.ComputedStyle;
+import haxeon.ui.style.Density;
 import haxeon.ui.style.StyleEnvironment;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleResolver;
@@ -72,6 +73,9 @@ class BuildContext implements Disposable {
 
 	/** What styles can depend on: the viewport's size, the pointer in use, reduced motion and the like. */
 	public final environment:StyleEnvironment;
+
+	/** Control sizing for the active input mode, synced from `UiContext.density`. */
+	public var density:Density = Density.Pointer;
 
 	/** Optional diagnostic sink for named view builds: name, preparation, build, nodes. */
 	public var buildProbe:Null<String->Float->Float->Int->Void> = null;
@@ -841,8 +845,10 @@ class BuildContext implements Disposable {
 			// A plain view that returned a component's root unchanged, such as a wrapper: the component applies the
 			// modifier after each body run, with its direct caller's.
 			var owner = renderScopeAt(node);
-			if (owner != null) owner.addModifier(modifier);
-			else modifier.apply(node);
+			if (owner != null) {
+				if (wasSubmitted(node)) recordPrior(node);
+				owner.addModifier(modifier);
+			} else modifier.apply(node);
 			return node;
 		}
 		// A component's build mounts it before building anything else, which takes the modifier.
