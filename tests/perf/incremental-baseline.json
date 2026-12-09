@@ -64,7 +64,7 @@
 			"raise_reason": "the class-type-tests stage (IrClassTypeTests) rewrites each edited function that holds a type test into class-id helper calls; the edit's function catches, so +1 rewrite"
 		},
 		"signature_edit_allocated_bytes": {
-			"value": 945722272,
+			"value": 914784272,
 			"tolerance": 0.03,
 			"why": "An optional argument added to InternalError's constructor, which most modules call: deterministic; the slack absorbs code growth."
 		},

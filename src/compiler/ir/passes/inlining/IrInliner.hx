@@ -284,6 +284,9 @@ class IrInlineQueries {
 		return null;
 	}
 
+	/** Reusable per-run scratch arrays for `IrInliner` (object-holding arrays are truncated at run end). */
+	public final scratch = new IrInlinerScratch();
+
 	/** Lets go of every memo (`IrStageMemos.clear`). */
 	public function clear():Void {
 		forms.clear();
@@ -291,6 +294,33 @@ class IrInlineQueries {
 		inputs = [];
 		cleaned = [];
 		objectFacts.clear();
+		scratch.release();
+	}
+}
+
+/** Per-run scratch arrays reused across warm `IrInliner.run` calls on a session's `IrInlineQueries`. */
+@:nullSafety(Strict)
+private class IrInlinerScratch {
+	public final idsByKey:Array<Int> = [];
+	public final functions:Array<IrFunction> = [];
+	public final done:Array<Null<IrBody>> = [];
+	public final finished:Array<Bool> = [];
+	public final splices:Array<Int> = [];
+	public final slots:Array<Int> = [];
+	public final calleeSlots:Array<Int> = [];
+	public final sourceUnchanged:Array<Bool> = [];
+	public final cleanedForms:Array<Null<IrFunction>> = [];
+	public final edges:Array<IrCallEdges> = [];
+	public final visiting:Array<Bool> = [];
+
+	public function new() {}
+
+	/** Empties object-holding arrays at the end of `IrInliner.run` so no `IrFunction`/`IrBody` stays reachable. */
+	public function release():Void {
+		functions.truncate(0);
+		done.truncate(0);
+		cleanedForms.truncate(0);
+		edges.truncate(0);
 	}
 }
 
@@ -345,27 +375,27 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 */
 	final idsByKey:Array<Int>;
 
-	final functions:Array<IrFunction> = [];
+	final functions:Array<IrFunction>;
 
 	/** By function id, its inlined form once inlined, null for one no caller may splice (`IrInlinedForm`); see `finished`. */
-	final done:Array<Null<IrBody>> = [];
+	final done:Array<Null<IrBody>>;
 
 	/** By function id, whether it was inlined or its memo held in this compile. */
-	final finished:Array<Bool> = [];
+	final finished:Array<Bool>;
 
 	/** By function id once finished, whether a caller may splice its form (`splicesForm`): 0 until worked out, 1 yes, 2 no. */
-	final splices:Array<Int> = [];
+	final splices:Array<Int>;
 
 	/** By function id, its slot in the session's kind of the stage (`IrInlineQueries.forms`), and in its kind of what a caller reads of it before its form (`callees`); only with a memo. */
-	final slots:Array<Int> = [];
+	final slots:Array<Int>;
 
-	final calleeSlots:Array<Int> = [];
+	final calleeSlots:Array<Int>;
 
 	final voidType:Int;
 	final receiverCheckSymbol:Int;
 
 	/** By function id, whether its inlined form is its source's encoding, unchanged. */
-	final sourceUnchanged:Array<Bool> = [];
+	final sourceUnchanged:Array<Bool>;
 
 	/** By function id, its source body as copy elision reads it, in a compile that keeps no session (else the source's own). */
 	final pristine:Array<Null<IrBody>> = [];
@@ -375,13 +405,13 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 * inlining left the source it was made from as it is again; else the cleanup of the body the inlining edited, which no memo holds
 	 * (the memo has its own compacted copy, or no copy when no caller may splice it).
 	 */
-	final cleanedForms:Array<Null<IrFunction>> = [];
+	final cleanedForms:Array<Null<IrFunction>>;
 
 	/**
 	 * By function id, what its source calls (`IrCallEdges`): the call graph's edges, and the instructions of its source body for the
 	 * screen of what may be inlined after the body is edited.
 	 */
-	var edges:Array<IrCallEdges> = [];
+	final edges:Array<IrCallEdges>;
 
 	/**
 	 * Whether the functions' inlining edits their source bodies in place: in a compile that keeps no session, when no source has a
@@ -395,7 +425,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	/** The rows a splice puts in place of the call. */
 	final madeRows:Array<Int> = [];
 
-	final visiting:Array<Bool> = [];
+	final visiting:Array<Bool>;
 	final entryPoint:String;
 
 	/** The most classes a method call's resolution looks at: the receiver's class and the classes that extend it. */
@@ -405,7 +435,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	final table:IrObjectTable;
 
 	/** The tables the cleanup passes reuse across functions. */
-	final passScratch = new IrPassScratch();
+	final passScratch:IrPassScratch;
 
 	/** Which function each class and method resolve to, shared with the other passes that resolve calls; obtained on first use. */
 	var resolution:Null<IrMethodResolution> = null;
@@ -466,7 +496,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	final strengthReduction:Bool;
 
 	function new(program:IrProgram, cache:IrInlineCache, profile:TargetProfile, options:compiler.CompileOptions,
-			stageMemos:Null<IrStageMemos>) {
+			stageMemos:Null<IrStageMemos>, ?passScratch:IrPassScratch) {
 		this.allowInline = options.inlining;
 		this.loadStoreForwarding = options.loadStoreForwarding;
 		this.strengthReduction = options.strengthReduction;
@@ -476,6 +506,20 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		this.memos = memos;
 		var queries = memos == null ? null : memos.inliner();
 		this.queries = queries;
+		var runScratch = queries != null ? queries.scratch : new IrInlinerScratch();
+		runScratch.release();
+		this.idsByKey = runScratch.idsByKey;
+		this.functions = runScratch.functions;
+		this.done = runScratch.done;
+		this.finished = runScratch.finished;
+		this.splices = runScratch.splices;
+		this.slots = runScratch.slots;
+		this.calleeSlots = runScratch.calleeSlots;
+		this.sourceUnchanged = runScratch.sourceUnchanged;
+		this.cleanedForms = runScratch.cleanedForms;
+		this.edges = runScratch.edges;
+		this.visiting = runScratch.visiting;
+		this.passScratch = passScratch != null ? passScratch : new IrPassScratch();
 		facts = memos == null ? null : memos.stageFacts;
 		this.profile = profile;
 		this.program = program;
@@ -486,7 +530,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		receiverCheckSymbol = IrReceiverCheck.symbol();
 		for (fn in program.functions)
 			fn.symbol.functionKey();
-		idsByKey = IrPassScratch.filledInts([], IrSymbol.functionKeysGiven(), -1);
+		IrPassScratch.filledInts(idsByKey, IrSymbol.functionKeysGiven(), -1);
 		for (fn in program.functions) {
 			var key = fn.symbol.functionKey(), known = idsByKey[key];
 			if (known >= 0) {
@@ -498,11 +542,15 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		}
 		var count = functions.length;
 		done.resize(count);
+		for (i in 0...count)
+			done[i] = null;
 		IrPassScratch.filledBools(finished, count, false);
-		QueryRead.extend(splices, count);
+		IrPassScratch.filledInts(splices, count, 0);
 		if (!memoizes)
 			pristine.resize(count);
 		cleanedForms.resize(count);
+		for (i in 0...count)
+			cleanedForms[i] = null;
 		IrPassScratch.filledBools(sourceUnchanged, count, false);
 		IrPassScratch.filledBools(visiting, count, false);
 		if (queries != null) {
@@ -729,9 +777,10 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 */
 	public static function run(program:IrProgram, cache:IrInlineCache, profile:TargetProfile,
 			?options:compiler.CompileOptions,
-			?instrument:IrInstrumentationScope, ?stageMemos:IrStageMemos):Array<String> {
+			?instrument:IrInstrumentationScope, ?stageMemos:IrStageMemos,
+			?passScratch:IrPassScratch):Array<String> {
 		var settings = options == null ? new compiler.CompileOptions() : options;
-		var inliner = new IrInliner(program, cache, profile, settings, stageMemos),
+		var inliner = new IrInliner(program, cache, profile, settings, stageMemos, passScratch),
 			inputFunctions = program.functions,
 			unique = inliner.functions.length == inputFunctions.length,
 			output:Null<Array<IrFunction>> = null,
@@ -797,6 +846,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		}
 		if (output != null)
 			program.functions = output;
+		if (inliner.queries != null)
+			inliner.queries.scratch.release();
 		IrOpportunityCensus.report(program, inliner.allowInline);
 		cache.published = published;
 		cache.instrumented = instrumented;
