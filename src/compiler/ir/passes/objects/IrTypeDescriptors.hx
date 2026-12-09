@@ -59,9 +59,15 @@ class IrTypeDescriptors {
 	/** The native a test against a held type value runs (`runtime.TypeTest`), made here per program. */
 	public static inline final IS_INSTANCE = "__type_is_instance";
 
+	static final GENERATED_SYMBOLS:Array<String> = [CLASS_OF, ENUM_OF, ENUM_INDEX, ENUM_PARAMETERS, IS_INSTANCE];
+
 	/** The natives std declares that the compiler makes per program, before any backend sees them. */
 	public static function generatedSymbols():Array<String>
-		return [CLASS_OF, ENUM_OF, ENUM_INDEX, ENUM_PARAMETERS, IS_INSTANCE];
+		return GENERATED_SYMBOLS;
+
+	static inline function isGeneratedSymbol(symbol:String):Bool
+		return symbol == CLASS_OF || symbol == ENUM_OF || symbol == ENUM_INDEX || symbol == ENUM_PARAMETERS
+			|| symbol == IS_INSTANCE;
 
 	/**
 	 * The function that implements `IS_INSTANCE` when `natives` declare it, with the natives left; null when no code tests
@@ -208,9 +214,9 @@ class IrTypeDescriptors {
 	 */
 	public static function withoutUncalled(natives:Array<IrNative>, functions:Array<IrFunction>,
 			?references:IrFunction->IrStaticReferences):Array<IrNative> {
-		var generated = generatedSymbols(), owners:Array<String> = [], called:Map<String, Bool> = [];
+		var owners:Array<String> = [], called:Map<String, Bool> = [];
 		for (native in natives)
-			if (generated.indexOf(native.symbol) >= 0) {
+			if (isGeneratedSymbol(native.symbol)) {
 				var owner = native.name.substr(0, native.name.lastIndexOf(".") + 1);
 				if (owners.indexOf(owner) < 0)
 					owners.push(owner);
@@ -227,9 +233,17 @@ class IrTypeDescriptors {
 							called.set(made.names[index], true);
 					break;
 				}
+		var dropped = false;
+		for (native in natives)
+			if (isGeneratedSymbol(native.symbol) && !called.exists(native.name)) {
+				dropped = true;
+				break;
+			}
+		if (!dropped)
+			return natives;
 		return [
 			for (native in natives)
-				if (generated.indexOf(native.symbol) < 0 || called.exists(native.name)) native
+				if (!isGeneratedSymbol(native.symbol) || called.exists(native.name)) native
 		];
 	}
 

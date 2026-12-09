@@ -1385,52 +1385,58 @@ class HlLower {
 		var arrayRecasts = compiler.ir.model.IrPassScratch.filledInts(scratch.arrayRecasts, valueLimit, -1),
 			unboxedArrays = scratch.unboxedArrays;
 		unboxedArrays.clear();
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block), terminator = body.terminatorRow(block);
-			while (row >= 0 && row != terminator) {
-				if (HlLoweringDecisions.isArrayRecast(body, row, uses)) {
-					arrayRecasts[body.output(body.nextRow(row))] = body.operand(row, 0);
-					unboxedArrays.add(body.output(row));
+		if (body.mayContain(IrOpcode.ToDyn) && body.mayContain(IrOpcode.SafeCast))
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block), terminator = body.terminatorRow(block);
+				while (row >= 0 && row != terminator) {
+					if (HlLoweringDecisions.isArrayRecast(body, row, uses)) {
+						arrayRecasts[body.output(body.nextRow(row))] = body.operand(row, 0);
+						unboxedArrays.add(body.output(row));
+					}
+					row = body.nextRow(row);
 				}
-				row = body.nextRow(row);
 			}
-		}
 		var catchValues = compiler.ir.model.IrPassScratch.filledInts(scratch.catchValues, nextLabel, -1);
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block), terminator = body.terminatorRow(block);
-			while (row >= 0 && row != terminator) {
-				switch body.opcode(row) {
-					case IrOpcode.Phi:
-						defineRegister(body.output(row), registers, registerTypes);
-					case IrOpcode.Catch:
-						catchValues[body.blockId(block)] = body.output(row);
-						defineRegister(body.output(row), registers, registerTypes);
-					default:
+		if (body.mayContain(IrOpcode.Phi) || body.mayContain(IrOpcode.Catch))
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block), terminator = body.terminatorRow(block);
+				while (row >= 0 && row != terminator) {
+					switch body.opcode(row) {
+						case IrOpcode.Phi:
+							defineRegister(body.output(row), registers, registerTypes);
+						case IrOpcode.Catch:
+							catchValues[body.blockId(block)] = body.output(row);
+							defineRegister(body.output(row), registers, registerTypes);
+						default:
+					}
+					row = body.nextRow(row);
 				}
-				row = body.nextRow(row);
 			}
-		}
 		groupPhiMoves();
 
 		// Each value's debug bindings, in the order the body has them: the first, and from each the next for the same value.
-		var firstBinding = compiler.ir.model.IrPassScratch.filledInts(scratch.firstBinding, valueLimit, -1),
-			nextBinding = compiler.ir.model.IrPassScratch.filledInts(scratch.nextBinding, body.bindingCount(), -1),
-			index = body.bindingCount();
-		while (index > 0) {
-			index--;
-			var value = body.bindingValue(index);
-			nextBinding[index] = firstBinding[value];
-			firstBinding[value] = index;
-		}
-		var debugAssignments = scratch.debugAssignments, assignmentBindings = scratch.assignmentBindings;
+		var bindingCount = body.bindingCount(),
+			firstBinding = compiler.ir.model.IrPassScratch.filledInts(scratch.firstBinding, valueLimit, -1),
+			nextBinding = compiler.ir.model.IrPassScratch.filledInts(scratch.nextBinding, bindingCount, -1),
+			debugAssignments = scratch.debugAssignments,
+			assignmentBindings = scratch.assignmentBindings;
 		debugAssignments.truncate(0);
 		assignmentBindings.truncate(0);
-		for (argument in 0...body.argumentCount()) {
-			var binding = firstBinding[body.argument(argument)];
-			while (binding >= 0) {
-				debugAssignments.push({name: internString(body.bindingName(binding)), position: -1, scopeEnd: -1});
-				assignmentBindings.push(binding);
-				binding = nextBinding[binding];
+		if (bindingCount > 0) {
+			var index = bindingCount;
+			while (index > 0) {
+				index--;
+				var value = body.bindingValue(index);
+				nextBinding[index] = firstBinding[value];
+				firstBinding[value] = index;
+			}
+			for (argument in 0...body.argumentCount()) {
+				var binding = firstBinding[body.argument(argument)];
+				while (binding >= 0) {
+					debugAssignments.push({name: internString(body.bindingName(binding)), position: -1, scopeEnd: -1});
+					assignmentBindings.push(binding);
+					binding = nextBinding[binding];
+				}
 			}
 		}
 		// The array values read inline get their value array view where they are defined (`defineValueArrayView`).
@@ -1438,16 +1444,18 @@ class HlLower {
 		definedViews.clear();
 		hasViewedArrays = false;
 		arrayBounds.startFunction(body, graph);
-		var valueArrayRead = compiler.ir.model.IrSymbol.of(HlLoweringDecisions.VALUE_ARRAY_READ_I32).id;
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Call && body.aux(row) == valueArrayRead
-					&& HlLoweringDecisions.inlineValueArraySlot(body, row) != null) {
-					viewedArrays.set(body.operand(row, 0), true);
-					hasViewedArrays = true;
+		if (body.mayContain(IrOpcode.Call)) {
+			var valueArrayRead = compiler.ir.model.IrSymbol.of(HlLoweringDecisions.VALUE_ARRAY_READ_I32).id;
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					if (body.opcode(row) == IrOpcode.Call && body.aux(row) == valueArrayRead
+						&& HlLoweringDecisions.inlineValueArraySlot(body, row) != null) {
+						viewedArrays.set(body.operand(row, 0), true);
+						hasViewedArrays = true;
+					}
+					row = body.nextRow(row);
 				}
-				row = body.nextRow(row);
 			}
 		}
 		var instructions = scratch.instructions, debugLocations = scratch.debugLocations;
@@ -2741,6 +2749,12 @@ class HlLower {
 	 */
 	function groupPhiMoves():Void {
 		var body = requireBody();
+		if (!body.mayContain(IrOpcode.Phi)) {
+			compiler.ir.model.IrPassScratch.filledInts(scratch.moveStart, nextLabel, 0);
+			compiler.ir.model.IrPassScratch.filledInts(scratch.moveCount, nextLabel, 0);
+			compiler.ir.model.IrPassScratch.filledInts(scratch.moveTarget, nextLabel, -1);
+			return;
+		}
 		var size = 0, total = 0;
 		for (block in 0...body.blockCount()) {
 			if (body.blockId(block) >= size)

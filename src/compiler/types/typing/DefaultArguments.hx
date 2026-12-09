@@ -62,6 +62,16 @@ class DefaultArguments {
 		return false;
 	}
 
+	/** Whether a function declared with `arguments` and typed parameters `typed` has a dispatch entry. */
+	public static function hasDispatchEntryForTyped(arguments:Array<AstArgument>,
+			typed:Array<compiler.types.TypedAst.TypedArgument>,
+			relations:TypeRelations):Bool {
+		for (index in 0...arguments.length)
+			if (valueDefault(arguments[index], typed[index].type, relations))
+				return true;
+		return false;
+	}
+
 	static function isTypeParameter(type:CompilerType):Bool
 		return switch type {
 			case TTypeParameter(_, _): true;

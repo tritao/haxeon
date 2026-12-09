@@ -112,6 +112,9 @@ class BodyTyper implements BodyTyping {
 		this.statementTyper = new StatementTyper(session, this, closureTyper);
 	}
 
+	static final EMPTY_STRING_MAP:Map<String, String> = [];
+	static final EMPTY_WARNINGS:Array<compiler.core.Diagnostic> = [];
+
 	static function declarationTypeSubstitutions(owner:String, parameters:Array<String>):Map<String, CompilerType> {
 		if (parameters.length == 0)
 			return TypingContext.EMPTY_SUBSTITUTIONS;
@@ -485,13 +488,14 @@ class BodyTyper implements BodyTyping {
 			arguments: arguments,
 			result: result,
 			dispatchEntry: !isConstructor && abstractReceiver == null && arguments.length == fn.arguments.length
-				&& DefaultArguments.hasDispatchEntry(fn.arguments, [for (argument in arguments) argument.type],
+				&& DefaultArguments.hasDispatchEntryForTyped(fn.arguments, arguments,
 				session.relations) ? DefaultArguments.dispatchName(functionName) : null,
 			statements: statements,
-			cells: copyMap(context.storage.cells),
-			cellCaptures: [],
+			cells: compiler.core.Maps.isEmpty(context.storage.cells)
+				? EMPTY_STRING_MAP : copyMap(context.storage.cells),
+			cellCaptures: EMPTY_STRING_MAP,
 			span: fn.span,
-			warnings: functionContext.warnings.copy()
+			warnings: functionContext.warnings.length == 0 ? EMPTY_WARNINGS : functionContext.warnings.copy()
 		};
 		for (name in context.storage.cells.keys()) {
 			if (context.storage.types.exists(name) && context.storage.kinds.exists(name))
