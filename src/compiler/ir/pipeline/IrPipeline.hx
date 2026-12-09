@@ -188,6 +188,8 @@ class IrPipeline {
 			compiler.ir.passes.enums.IrInlineEnumEligibility.REFLECTED,
 			compiler.ir.passes.enums.IrInlineEnumEligibility.ESCAPES,
 			compiler.ir.passes.enums.IrInlineEnumEligibility.STEP,
+			compiler.ir.passes.enums.IrInlineEnumPayloads.REACH,
+			compiler.ir.passes.enums.IrInlineEnumPayloads.CHOICE,
 			IrClosedEnumTagAbi.REACH,
 			IrClosedEnumTagAbi.CHOICE,
 			IrInliner.COMPONENTS,

@@ -25,6 +25,8 @@ import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
+import compiler.ir.reuse.IrStageMemos.IrStepKey;
+import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 import compiler.ir.reuse.IrWalkMemo;
 
 /** Flattened layout of one constructor case of a boxed enum whose struct payloads are held inline. */
@@ -53,10 +55,15 @@ private typedef EnumPayloadPlan = {
 @:nullSafety(Strict)
 class IrInlineEnumPayloads extends IrFunctionPass {
 	/** The escape reach of the inline-payload choice, a session's walk (`IrEnumEscapeReach.collectWalked`). */
-	static inline final REACH = "inline-enum-payloads-reach";
+	@:processWide("a step's declaration, only ever read")
+	public static final REACH =
+		new IrWalkKey<compiler.ir.analysis.IrEnumEscapeReach.IrEscapeResults>("inline-enum-payloads-reach");
 
 	/** The eligible boxed enums, a session's step whose summary of a function is what it lets escape. */
-	static inline final CHOICE = "inline-enum-payloads-choice";
+	@:processWide("a step's declaration, only ever read")
+	public static final CHOICE =
+		new IrStepKey<IrEnumPayloadEscapeRecord, Map<String, Bool>>("inline-enum-payloads-choice",
+		IrEnumPayloadEscapeRecord.same);
 
 	/** The fact of one enum's flattened layout (interned text), or 0 when the enum is not flattened. */
 	static inline final PLAN = 0;
@@ -203,8 +210,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 		if (known == null)
 			chosen = choose(candidatePlans, functions, names, null);
 		else {
-			var memo:IrWalkMemo<IrEnumPayloadEscapeRecord, Map<String, Bool>> = known.step(CHOICE,
-				IrEnumPayloadEscapeRecord.same),
+			var memo = CHOICE.of(known),
 				kept = memo.kept(known.database, program, functions, choiceInputs(), [],
 					fn -> IrEnumPayloadEscapeRecord.of(fn, builder));
 			if (kept != null) {
