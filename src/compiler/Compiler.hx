@@ -1007,7 +1007,10 @@ class Compiler {
 		// A computed memo the taken build did not use, of a kind it used, is of a function its program no longer has.
 		candidate.queries.sweep();
 		candidate.committed = candidate.queries.commit();
-		candidate.queries.keepRollbackTo(oldest == null ? state.committed : oldest.committed);
+		// Only live-patching publications roll back to an earlier snapshot; plain sessions only need rollback to the adopted commit.
+		var keepTo = oldest != null ? oldest.committed : publication.status().tracking
+			? state.committed : candidate.committed;
+		candidate.queries.keepRollbackTo(keepTo);
 		state = candidate;
 		graph.rebuild(modules);
 	}

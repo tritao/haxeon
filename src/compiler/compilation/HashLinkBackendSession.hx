@@ -346,7 +346,10 @@ class HashLinkBackendSession implements BackendSession {
 		if (patchBytes != null && context.options.checkReuse)
 			checkFirstReach(baseAssembler, candidateAssembler, written.written, declarations, modules);
 		var allocationAfterPatch = AllocationMeter.sample();
-		assembler = candidateAssembler;
+		// A plain build starts every assembly from a fresh HlModuleAssembler and keeps its reuse state in `loweredTables`,
+		// `sections`, and `queries.lowered`, so keeping `candidateAssembler` would only retain dead symbol/function tables.
+		var keptAssembler = plainBuild ? new HlModuleAssembler() : candidateAssembler;
+		assembler = keptAssembler;
 		compiler.hl.HlOpportunityCensus.report(assembly.module, assembly.functionIndices, sections);
 		return {
 			artifact: HashLinkBuild({
@@ -358,7 +361,7 @@ class HashLinkBackendSession implements BackendSession {
 				sections: sections,
 				buildId: written.buildId
 			}),
-			assembler: candidateAssembler,
+			assembler: keptAssembler,
 			abi: nextAbi,
 			reloadReasons: reloadReasons,
 			changedFunctions: assembly.changedFunctions,
