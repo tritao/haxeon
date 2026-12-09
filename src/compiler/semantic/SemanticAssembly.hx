@@ -131,6 +131,53 @@ class SemanticAssembly {
 		};
 	}
 
+	/**
+	 * Replaces `result` with a minimal summary once `throughTables` finishes on a build that keeps no session:
+	 * retains only `entryPoint`, the phase timing floats, and (when `keepInvalidations` is set) `invalidations`.
+	 */
+	public static function summaryOnly(result:SemanticAssemblyResult,
+			keepInvalidations:Bool):SemanticAssemblyResult
+		return {
+			canonicalProgram: {
+				packageName: null,
+				imports: [],
+				aliases: [],
+				enums: [],
+				abstracts: [],
+				interfaces: [],
+				classes: [],
+				functions: []
+			},
+			functions: [],
+			derived: [],
+			owners: [],
+			generatedByModule: [],
+			defaultCopies: [],
+			defaultUnits: [],
+			interfaceModules: [],
+			staleModules: [],
+			invalidated: [],
+			selected: [],
+			wholeReach: null,
+			checkedReach: null,
+			invalidations: keepInvalidations ? result.invalidations : [],
+			entryPoint: result.entryPoint,
+			entrySpan: null,
+			inferredDeclarations: [],
+			facts: {
+				pure: [],
+				noReturn: [],
+				inference: null
+			},
+			staticExtensions: new StaticExtensionTable([], [], [], "", null, null),
+			aliasSetupMs: result.aliasSetupMs,
+			canonicalizationMs: result.canonicalizationMs,
+			contributionReuseMs: result.contributionReuseMs,
+			contributionRebuildMs: result.contributionRebuildMs,
+			invalidationMs: result.invalidationMs,
+			allocatedBytes: result.allocatedBytes
+		};
+
 	/** `lowers`: the build lowers what it types, so what lowering calls is typed with it (`DemandedBodies`). */
 	public static function run(context:CompilationContext, entryModule:String, token:Null<CancellationToken>,
 			rollbackModules:Map<String, ModuleState>,

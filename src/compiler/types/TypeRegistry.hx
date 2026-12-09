@@ -119,6 +119,12 @@ class TypeRegistry {
 		return result;
 	}
 
+	public function clear():Void {
+		ids = [];
+		descriptors = [];
+		shared = false;
+	}
+
 	function own():Void
 		if (shared) {
 			ids = ids.copy();

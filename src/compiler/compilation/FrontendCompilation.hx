@@ -598,10 +598,13 @@ class FrontendCompilation {
 		PeakProbe.mark("tables-done");
 		// The IR is made from the tables from here on: a compile that keeps no session lets the typed program go.
 		if (!context.options.keepSession) {
+			build.generator.releaseScratch();
 			build.typedNew = null;
 			context.state.lastTypedProgram = null;
 			context.state.lastProgramFacts = null;
 			context.state.releaseIncrementalRecords();
+			context.state.staticReferences.clear();
+			context.state.initializerInputs.clear();
 			// The reads recorded while typing hold the facts they name; only a next build's invalidation reads them.
 			build.reads = null;
 			var semantic = context.state.semanticProgram;
@@ -609,6 +612,22 @@ class FrontendCompilation {
 				semantic.declarations.bindReads(null);
 			// Nothing reads the typed bodies past the tables; live patching still reads the semantic program's parameter defaults.
 			build.typedByName = [];
+			build.declaredObjects = [];
+			build.closureObjects = [];
+			build.typedUnits = [];
+			build.anonymousUnits = [];
+			build.keptStructures = [];
+			build.droppedStructures = [];
+			build.inferredSignatures = [];
+			build.reindexedModules = [];
+			build.currentSpecializedOwners = [];
+			build.touchedModules = [];
+			build.keyPathUses = [];
+			build.runtimeDependencies = [];
+			build.releasedBodies.truncate(0);
+			build.cachedNames = [];
+			build.semanticAssembly = SemanticAssembly.summaryOnly(build.semanticAssembly,
+				context.options.checkReuse || Sys.getEnv("HAXEON_EXPLAIN_INVALIDATION") != null);
 			// What the objects were made from holds the typed program.
 			context.state.irObjects.clear();
 			for (state in context.state.modules) {
@@ -616,8 +635,10 @@ class FrontendCompilation {
 				state.madeObjects = null;
 				state.functionEdges = null;
 			}
-			if (!context.livePatching)
+			if (!context.livePatching) {
 				context.state.semanticProgram = null;
+				context.state.types.clear();
+			}
 		}
 		PhaseCollections.end("tables", context.options.phaseCollections);
 		return {result: null, build: build};
@@ -3143,7 +3164,16 @@ class FrontendCompilation {
 		} else {
 			var canonicalObjects = build.canonicalObjects;
 			var meter = context.meterPasses ? new compiler.core.IrPassMeter() : null;
-			ir = IrProgramAssembler.assemble(generator, cached, irNatives, objects, build.interfaces,
+			var assembleInput = cached;
+			// On a one-shot plain build, nothing reads the pre-pipeline generated IR after `assemble` consumes it:
+			// release `build.cached`, `cached`, and `state.irFunctions` before running the 30 assembly stages so
+			// two full copies of the IR are never live at once.
+			if (!context.options.keepSession && !context.livePatching && !context.describesRuntimeAbi()) {
+				build.cached = [];
+				cached = [];
+				context.state.releaseGeneratedIr();
+			}
+			ir = IrProgramAssembler.assemble(generator, assembleInput, irNatives, objects, build.interfaces,
 				build.enums, build.staticFields,
 				build.initializers, entryPoint, irCNatives, build.reflectable,
 				context.state.inlineCache, context.valueArrayTarget(),
@@ -3157,6 +3187,21 @@ class FrontendCompilation {
 					} else object;
 				}], context.options, meter, context.options.keepSession ? context.state.stageMemos : null,
 					context.state.classIds);
+			assembleInput = [];
+			if (!context.options.keepSession && !context.livePatching) {
+				build.objects = [];
+				objects = [];
+				build.initializers = [];
+				build.canonicalObjects = [];
+				canonicalObjects = [];
+				build.interfaces = [];
+				build.enums = [];
+				build.staticFields = [];
+				build.irNatives = [];
+				irNatives = [];
+				build.irCNatives = [];
+				irCNatives = [];
+			}
 			// The fingerprints go into the runtime ABI only.
 			if (context.describesRuntimeAbi()) {
 				var cNativeNames = [for (native in irCNatives) native.name].join(","),

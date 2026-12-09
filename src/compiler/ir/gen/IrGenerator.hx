@@ -177,7 +177,7 @@ class IrGenerator {
 	public final profile:TargetProfile;
 
 	/** Working storage of the SSA construction, reused from one function to the next. */
-	final ssaScratch = new IrSsaScratch();
+	var ssaScratch = new IrSsaScratch();
 
 	/**
 	 * The program's objects by name, and those with a selected native layout (flat records copied as RawPtr aggregates); see
@@ -191,10 +191,17 @@ class IrGenerator {
 	 * `facts.genericOwnerAlias` by type, "" for none: generation asks per map operation and per type it lowers. The generator's own,
 	 * so the facts stay read-only while functions are lowered (ADR 0036).
 	 */
-	final ownerAliases = new compiler.semantic.SemanticTypeMap<String>();
+	var ownerAliases = new compiler.semantic.SemanticTypeMap<String>();
 
 	/** The state of the function being generated; a fresh one per function (see `generateBody`). */
 	var scratch = new FunctionScratch(false);
+
+	/** Releases ephemeral lowering scratch once all functions have been generated; `facts` and `profile` stay intact. */
+	public function releaseScratch():Void {
+		ssaScratch = new IrSsaScratch();
+		scratch = new FunctionScratch(false);
+		ownerAliases = new compiler.semantic.SemanticTypeMap<String>();
+	}
 
 	/** A generator for a typed program, for callers that need one outside a build (tests, tools). */
 	public static function forProgram(typed:TypedProgram, profile:TargetProfile):IrGenerator

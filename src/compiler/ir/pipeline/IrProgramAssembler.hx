@@ -853,9 +853,13 @@ class IrProgramAssembler {
 				pruneRoots.push(name);
 		context.pruneRoots = pruneRoots;
 		// The passes and their order are `IrPipeline.assembly`; its `runtime-surface` stage is `finish`.
-		var assembled = IrPipeline.assembly.run(new IrAssembly(generator, allFunctions, natives, objects, interfaces,
-			enums,
-			staticFields, cNatives, reflectableObjects), context).program;
+		var input = new IrAssembly(generator, allFunctions, natives, objects, interfaces, enums, staticFields, cNatives,
+			reflectableObjects);
+		// Clear local references so this frame does not pin the pre-assembly function list across all assembly stages.
+		allFunctions = [];
+		functions = [];
+		staticInitializers = null;
+		var assembled = IrPipeline.assembly.run(input, context).program;
 		if (assembled == null)
 			throw new InternalError("IR assembly did not finish the program");
 		return assembled;

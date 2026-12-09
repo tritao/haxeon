@@ -322,6 +322,9 @@ class IrPipeline {
 	}
 
 	static function valueDynamicDispatch(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass {
+		// `reflectionInput` is only read by `enum-dynamic-dispatch` and `reachability-report`; release it before the
+		// remaining assembly stages so it does not pin a pre-enum-dispatch copy of the IR.
+		assembly.reflectionInput = null;
 		var walk = assembly.dispatchWalk;
 		// The created set holds whenever the build walked from its entry, as for the interface boxes (IrProgram.createdClasses).
 		return new IrValueDynamicDispatch(IrProgramIndex.ofAssembly(assembly), assembly.unreached,
