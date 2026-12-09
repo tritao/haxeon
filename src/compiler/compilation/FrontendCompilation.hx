@@ -3124,6 +3124,12 @@ class FrontendCompilation {
 				context.state.releaseGeneratedIr();
 			}
 			ir = compiler.ir.pipeline.IrPipeline.target.run(ir, passes);
+			if (passes.stageMemos != null) {
+				var memos = passes.stageMemos;
+				if (ir.functions == memos.runOutputsA || ir.functions == memos.runOutputsB)
+					ir.functions = ir.functions.copy();
+				memos.releaseRunBuffers();
+			}
 			if (meter != null)
 				for (entry in meter.entries())
 					context.irPassCosts.push(entry);

@@ -122,6 +122,15 @@ class IrFunctionStages {
 			run = facts.runOf(space),
 			fastVisits = !anyMarked && !stage.visits.hasAlwaysVisited && previous != 0 && !checks,
 			hasRequests = stage.hasRequests;
+		function copyOutput():Array<IrFunction> {
+			if (!shared)
+				return functions.copy();
+			var buffer = functions == memos.runOutputsA ? memos.runOutputsB : memos.runOutputsA;
+			buffer.truncate(0);
+			for (i in 0...count)
+				buffer.push(functions[i]);
+			return buffer;
+		}
 		for (index in 0...count) {
 			var slot = slots[index], same = slot >= 0;
 			if (fastVisits) {
@@ -130,7 +139,7 @@ class IrFunctionStages {
 					var kept = kind.value(slot);
 					if (kept != functions[index]) {
 						if (output == null)
-							output = functions.copy();
+							output = copyOutput();
 						output[index] = kept;
 					} else if (output != null)
 						output[index] = kept;
@@ -149,7 +158,7 @@ class IrFunctionStages {
 				var kept = kind.value(slot);
 				if (kept != functions[index]) {
 					if (output == null)
-						output = functions.copy();
+						output = copyOutput();
 					output[index] = kept;
 				} else if (output != null)
 					output[index] = kept;
@@ -173,7 +182,7 @@ class IrFunctionStages {
 			var outFn = made ? kind.end(database, slot, rewritten) : kind.endChanged(database, slot, rewritten);
 			if (outFn != fn) {
 				if (output == null)
-					output = functions.copy();
+					output = copyOutput();
 				output[index] = outFn;
 			} else if (output != null)
 				output[index] = outFn;

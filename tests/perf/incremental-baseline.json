@@ -37,10 +37,9 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"body_edit_allocated_bytes": {
-			"value": 100215720,
+			"value": 96929952,
 			"tolerance": 0.02,
-			"why": "A body-only edit of the entry module: deterministic for a given source tree.",
-			"raise_reason": "frozen inputs moved to 810a13ef9a3b, whose UI sources use the generated Capabilities flags; the input, not the compiler: 74edb1ce4 measures the same on this pin (+0.01%)"
+			"why": "A body-only edit of the entry module: deterministic for a given source tree."
 		},
 		"body_edit_retyped_functions": {
 			"value": 3,
@@ -87,10 +86,9 @@
 			"why": "What the retyped functions and their dependents make again through the stages: deterministic; the slack absorbs stages added or dropped."
 		},
 		"late_body_edit_allocated_bytes": {
-			"value": 86096304,
+			"value": 82798256,
 			"tolerance": 0.02,
-			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree.",
-			"raise_reason": "frozen inputs moved to 810a13ef9a3b, whose UI sources use the generated Capabilities flags; the input, not the compiler: 74edb1ce4 measures the same on this pin (+0.01%)"
+			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree."
 		},
 		"late_body_edit_regenerated_functions": {
 			"value": 3,

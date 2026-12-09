@@ -77,7 +77,15 @@ class IrStageMemos {
 	public final runSlots:Array<Int> = [];
 
 	public final runSummaries:Array<Int> = [];
+	public final runOutputsA:Array<IrFunction> = [];
+	public final runOutputsB:Array<IrFunction> = [];
 	public var columnsTaken = false;
+
+	/** Empties the reusable stage-output buffers at the end of a pipeline run so no `IrFunction` stays reachable. */
+	public function releaseRunBuffers():Void {
+		runOutputsA.truncate(0);
+		runOutputsB.truncate(0);
+	}
 
 	/**
 	 * The program's functions by the number of each name, as the stage under way sees them: the column the stages' views of their
@@ -113,6 +121,7 @@ class IrStageMemos {
 		rewrites = 0;
 		bodies = false;
 		columnsTaken = false;
+		releaseRunBuffers();
 		this.checks = checks;
 		for (memo in contributions)
 			memo.begin(build);
