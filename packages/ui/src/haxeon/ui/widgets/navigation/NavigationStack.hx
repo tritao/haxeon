@@ -97,25 +97,30 @@ class NavigationStack implements View {
 		rootStyle.background = context.theme.tokens.surface;
 		var root = NavUi.box(context, id, "navigation-stack", key, rootStyle, ["navigation-stack"]);
 		root.semantics = new Semantics(AccessibilityRole.Group, "Screens");
+		root.onResolved(geometry -> {
+			slide.measuredWidth = geometry.width;
+		});
 
 		if (swipeBackEnabled) attachSwipeBack(context, root, slide, latest);
 
 		var from = controller.transitionFrom;
 		var kind = controller.transitionKind;
-		var width = context.viewportWidth;
+		var fallbackWidth = context.viewportWidth;
+		var width = slide.slideWidth(fallbackWidth);
 		var owner = controller;
 		if (kind != 0 && from != null && width > 0.0) {
 			if (kind > 0) {
 				root.add(layer(context, from, true, null));
 				root.add(layer(context, controller.top, true, node -> context.bindStyle(node, bound -> {
 					var progress = owner.transitionProgress;
-					bound.value.transform = Transform2D.translation((1.0 - progress) * width, 0.0);
+					bound.value.transform = Transform2D.translation((1.0 - progress) * slide.slideWidth(fallbackWidth),
+						0.0);
 				})));
 			} else {
 				root.add(layer(context, controller.top, true, null));
 				root.add(layer(context, from, true, node -> context.bindStyle(node, bound -> {
 					var progress = owner.transitionProgress;
-					bound.value.transform = Transform2D.translation(progress * width, 0.0);
+					bound.value.transform = Transform2D.translation(progress * slide.slideWidth(fallbackWidth), 0.0);
 				})));
 			}
 			return root;
@@ -140,13 +145,13 @@ class NavigationStack implements View {
 			if (event.button != 0 || owner.depth <= 1 || owner.transitionKind != 0) return;
 			if (slide.tracking && slide.dragging && slide.pointer != event.pointerId) return;
 			var localX = event.x;
-			var width = context.viewportWidth;
 			if (root.resolved != null) {
 				var geometry:ResolvedLayoutItem = cast root.resolved;
 				var point = geometry.viewportToLayout(event.x, event.y);
 				localX = point.x - geometry.x;
-				if (geometry.width > 0.0) width = geometry.width;
+				if (geometry.width > 0.0) slide.measuredWidth = geometry.width;
 			}
+			var width = slide.slideWidth(context.viewportWidth);
 			if (localX < 0.0 || localX > EdgeSwipeWidth) return;
 			slide.tracking = true;
 			slide.dragging = false;
@@ -199,7 +204,7 @@ class NavigationStack implements View {
 			var now = PlatformClock.now();
 			slide.velocity.add(now, event.x, event.y);
 			slide.velocity.compute(now);
-			var width = slide.width > 0.0 ? slide.width : context.viewportWidth;
+			var width = slide.width > 0.0 ? slide.width : slide.slideWidth(context.viewportWidth);
 			var dx = (event.x - slide.startX).max(0.0);
 			if (width > 0.0) dx = dx.min(width);
 			var shouldPop = (width > 0.0 && dx > width * EdgeSwipePopFraction)
@@ -302,10 +307,14 @@ private class StackSlide implements Disposable implements BuildCallbacks {
 	public var pointer:Int = 0;
 	public var startX:Float = 0.0;
 	public var startY:Float = 0.0;
+	public var measuredWidth:Float = 0.0;
 	public var width:Float = 0.0;
 	public final velocity:VelocityTracker = new VelocityTracker();
 
 	public function new() {}
+
+	public inline function slideWidth(fallback:Float):Float
+		return measuredWidth > 0.0 ? measuredWidth : fallback;
 
 	public function stopMotion():Void {
 		if (motion != null) motion.stop();

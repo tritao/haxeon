@@ -45,6 +45,7 @@ import haxeon.ui.theme.TextRole;
 import nativekit.ffi.NativeKitTypes.TextEditAction;
 
 import haxeon.platform.PlatformClock;
+import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.text.TextEditorState;
 #if !wasm
 import std.process.Environment;
@@ -1334,8 +1335,6 @@ class FieldControl implements View {
 /** Single-finger touch pan and exponential inertial fling for read-only multiline text fields. */
 private class ReadOnlyTouchPanController implements Animation implements Disposable implements BuildCallbacks {
 	public static inline var TouchSlop:Float = 8.0;
-	static inline var FlingFriction:Float = 0.135;
-	static inline var FlingMinVelocity:Float = 30.0;
 
 	public var tracking:Bool = false;
 	public var panning:Bool = false;
@@ -1377,16 +1376,9 @@ private class ReadOnlyTouchPanController implements Animation implements Disposa
 		var ed = editor;
 		var sched = scheduler;
 		if (ed == null || ed.isDisposed()) return;
-		flingX = allowX ? flingStart(velocityX, ed.scrollOffsetX, ed.maxScrollX()) : 0.0;
-		flingY = allowY ? flingStart(velocityY, ed.scrollOffsetY, ed.maxScrollY()) : 0.0;
+		flingX = allowX ? ScrollController.flingStartVelocity(velocityX, ed.scrollOffsetX, ed.maxScrollX()) : 0.0;
+		flingY = allowY ? ScrollController.flingStartVelocity(velocityY, ed.scrollOffsetY, ed.maxScrollY()) : 0.0;
 		if ((flingX != 0.0 || flingY != 0.0) && sched != null) handle = sched.track(this);
-	}
-
-	static function flingStart(velocity:Float, offset:Float, maxScroll:Float):Float {
-		if (!velocity.isFinite() || velocity.abs() < FlingMinVelocity || maxScroll <= 0.0) return 0.0;
-		if (velocity < 0.0 && offset <= 0.0) return 0.0;
-		if (velocity > 0.0 && offset >= maxScroll) return 0.0;
-		return velocity;
 	}
 
 	public function advance(deltaSeconds:Float):Bool {
@@ -1396,24 +1388,16 @@ private class ReadOnlyTouchPanController implements Animation implements Disposa
 			return false;
 		}
 		if (deltaSeconds <= 0.0) return true;
-		var decay = FlingFriction.pow(deltaSeconds);
-		var travel = (1.0 - decay) / -FlingFriction.log();
+		var decay = ScrollController.flingDecay(deltaSeconds);
+		var travel = ScrollController.flingTravel(decay);
 		var movedX = flingX != 0.0 && ed.scrollByX(flingX * travel);
 		var movedY = false;
 		if (flingY != 0.0) {
 			movedY = ed.scrollBy(flingY * travel);
 			if (movedY) ed.updateTailFollowing();
 		}
-		if (!movedX) flingX = 0.0;
-		else {
-			flingX *= decay;
-			if (flingX.abs() < FlingMinVelocity) flingX = 0.0;
-		}
-		if (!movedY) flingY = 0.0;
-		else {
-			flingY *= decay;
-			if (flingY.abs() < FlingMinVelocity) flingY = 0.0;
-		}
+		flingX = movedX ? ScrollController.flingNextVelocity(flingX, decay) : 0.0;
+		flingY = movedY ? ScrollController.flingNextVelocity(flingY, decay) : 0.0;
 		var cb = onRefresh;
 		if ((movedX || movedY) && cb != null) cb();
 		var active = flingX != 0.0 || flingY != 0.0;

@@ -77,8 +77,10 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	function followed():Bool
 		return revisionSignal.hasFieldReaders(0);
 	/** Fling decay: velocity is multiplied by this much per second, so about 2 s bring 4000 px/s to rest. */
+	@:allow(haxeon.ui.widgets.text)
 	static inline var FlingFriction:Float = 0.135;
 	/** A fling slower than this (px/s) is not started, and one that decays below it stops. */
+	@:allow(haxeon.ui.widgets.text)
 	static inline var FlingMinVelocity:Float = 30.0;
 	var flingX:Float = 0.0;
 	var flingY:Float = 0.0;
@@ -229,8 +231,8 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	public function fling(velocityX:Float, velocityY:Float):Void {
 		if (!velocityX.isFinite() || !velocityY.isFinite()) throw "Fling velocity must be finite";
 		cancelAnimation();
-		flingX = flingStart(velocityX, offsetX, maxScrollX);
-		flingY = flingStart(velocityY, offsetY, maxScrollY);
+		flingX = flingStartVelocity(velocityX, offsetX, maxScrollX, hasMetrics);
+		flingY = flingStartVelocity(velocityY, offsetY, maxScrollY, hasMetrics);
 		if (isFlinging && binding.scheduler != null) binding.scheduler.track(this);
 	}
 
@@ -240,31 +242,47 @@ class ScrollController implements haxeon.ui.animation.Animation {
 		flingY = 0.0;
 	}
 
-	/** The velocity an axis starts with: none when it is too slow, has no room to scroll, or already sits at the edge it heads for. */
-	function flingStart(velocity:Float, offset:Float, maxScroll:Float):Float {
-		if (velocity.abs() < FlingMinVelocity) return 0.0;
+	/** The velocity an axis starts with: none when non-finite, too slow, has no room to scroll, or already sits at the edge it heads for. */
+	@:allow(haxeon.ui.widgets.text)
+	static function flingStartVelocity(velocity:Float, offset:Float, maxScroll:Float, hasMetrics:Bool = true):Float {
+		if (!velocity.isFinite() || velocity.abs() < FlingMinVelocity) return 0.0;
 		if (hasMetrics && maxScroll <= 0.0) return 0.0;
 		if (velocity < 0.0 && offset <= 0.0) return 0.0;
 		if (velocity > 0.0 && hasMetrics && offset >= maxScroll) return 0.0;
 		return velocity;
 	}
 
+	/** Exponential velocity multiplier over `deltaSeconds`. */
+	@:allow(haxeon.ui.widgets.text)
+	static inline function flingDecay(deltaSeconds:Float):Float
+		return FlingFriction.pow(deltaSeconds);
+
+	/** Distance factor (`distance = velocity * factor`) covered while velocity decays exponentially by `decay`. */
+	@:allow(haxeon.ui.widgets.text)
+	static inline function flingTravel(decay:Float):Float
+		return (1.0 - decay) / -FlingFriction.log();
+
+	/** Velocity remaining after applying `decay`, clamped to zero below `FlingMinVelocity`. */
+	@:allow(haxeon.ui.widgets.text)
+	static inline function flingNextVelocity(velocity:Float, decay:Float):Float {
+		var next = velocity * decay;
+		return next.abs() < FlingMinVelocity ? 0.0 : next;
+	}
+
 	/** Moves the content by this frame's share of the fling; returns whether momentum remains. */
 	function advanceFling(deltaSeconds:Float):Bool {
 		if (!isFlinging || deltaSeconds <= 0.0) return isFlinging;
-		var decay = FlingFriction.pow(deltaSeconds);
+		var decay = flingDecay(deltaSeconds);
 		// The distance covered while v decays exponentially: v * (1 - decay) / -ln(friction).
-		var travel = (1.0 - decay) / -FlingFriction.log();
+		var travel = flingTravel(decay);
 		var nextX = clampX(offsetX + flingX * travel);
 		var nextY = clampY(offsetY + flingY * travel);
 		if (nextX == offsetX || (flingX < 0.0 && nextX <= 0.0)
 			|| (flingX > 0.0 && hasMetrics && nextX >= maxScrollX)) flingX = 0.0;
 		if (nextY == offsetY || (flingY < 0.0 && nextY <= 0.0)
 			|| (flingY > 0.0 && hasMetrics && nextY >= maxScrollY)) flingY = 0.0;
-		flingX *= decay;
-		flingY *= decay;
-		if (flingX.abs() < FlingMinVelocity) flingX = 0.0;
-		if (flingY.abs() < FlingMinVelocity) flingY = 0.0;
+		flingX = flingNextVelocity(flingX, decay);
+		flingY = flingNextVelocity(flingY, decay);
 		targetX = nextX;
 		targetY = nextY;
 		if (nextX != offsetX || nextY != offsetY) {
