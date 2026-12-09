@@ -102,7 +102,7 @@
 			"raise_reason": "the class-type-tests stage (IrClassTypeTests) rewrites each edited function that holds a type test into class-id helper calls; the edit's function catches, so +1 rewrite"
 		},
 		"server_live_bytes": {
-			"value": 966472499,
+			"value": 869164646,
 			"tolerance": 0.03,
 			"why": "The session's live data at the end of the last build, from a heap census there: deterministic to a fraction of a megabyte."
 		},

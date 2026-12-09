@@ -26,7 +26,7 @@
 			"raise_reason": "frozen inputs moved to 2e54d594c6a6: Repinned to 2e54d594c so the UI app measures the live wake (pickup ~90 -> ~0 ms); the frozen sources moved by the commits since d06ec2a50"
 		},
 		"live_bytes_backend": {
-			"value": 237397606,
+			"value": 216845517,
 			"tolerance": 0.03,
 			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth."
 		},

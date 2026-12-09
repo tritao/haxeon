@@ -1652,8 +1652,7 @@ class FrontendCompilation {
 				var ir = generator.generateFunction(fn),
 					key = ir.symbol.id,
 					kept = generation.kept(key);
-				if (releasesBodies && state.packageCode
-					&& fn.originKind != compiler.types.TypedAst.FunctionOriginKind.Helper) {
+				if (releasesBodies && fn.originKind != compiler.types.TypedAst.FunctionOriginKind.Helper) {
 					build.releasedBodies.push(fn);
 					state.typedReaches.set(fn.name, compiler.types.typing.ProgramTyper.TypedReaches.from(fn));
 				}

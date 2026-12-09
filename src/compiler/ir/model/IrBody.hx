@@ -158,17 +158,17 @@ class IrBody {
 			nextRows = column(builder.nextRows, borrow);
 			operandPool = column(builder.operands, borrow);
 			ints = column(builder.ints, borrow);
-			floats = list(builder.floats, borrow);
-			strings = list(builder.strings, borrow);
+			floats = floatsList(builder.floats, borrow);
+			strings = stringsList(builder.strings, borrow);
 			blockIds = column(builder.blockIds, borrow);
 			blockFirstRows = column(builder.blockFirstRows, borrow);
 			blockLastRows = column(builder.blockLastRows, borrow);
 			valueTypes = column(builder.valueTypes, borrow);
-			valueNames = list(builder.valueNames, borrow);
+			valueNames = stringsList(builder.valueNames, borrow);
 			valueRows = column(builder.valueRows, borrow);
 			argumentIds = column(builder.argumentIds, borrow);
-			bindingIdentities = list(builder.bindingIdentities, borrow);
-			bindingNames = list(builder.bindingNames, borrow);
+			bindingIdentities = stringsList(builder.bindingIdentities, borrow);
+			bindingNames = stringsList(builder.bindingNames, borrow);
 			bindingAnchors = column(builder.bindingAnchors, borrow);
 			bindingStarts = column(builder.bindingStarts, borrow);
 			bindingEnds = column(builder.bindingEnds, borrow);
@@ -176,11 +176,22 @@ class IrBody {
 		}
 	}
 
+	static final EMPTY_COLUMN = new IrColumn();
+	static final EMPTY_FLOATS:Array<Float> = [];
+	static final EMPTY_STRINGS:Array<String> = [];
+
 	static inline function column(from:IrColumn, borrow:Bool):IrColumn
 		return borrow ? from : from.copy();
 
-	static inline function list<T>(from:Array<T>, borrow:Bool):Array<T>
+	static inline function floatsList(from:Array<Float>, borrow:Bool):Array<Float>
 		return borrow ? from : from.copy();
+
+	static inline function stringsList(from:Array<String>, borrow:Bool):Array<String>
+		return borrow ? from : from.copy();
+
+	static inline function releaseColumn(column:IrColumn):Void
+		if (column.length > 0)
+			column.release();
 
 	/**
 	 * This frozen body with auxiliary field `values[i]` in row `rows[i]`, frozen: it shares every other column with this one.
@@ -475,53 +486,52 @@ class IrBody {
 		var shared = lender != null || lends > 0;
 		stopSharing();
 		if (!shared) {
-			opcodes.release();
-			outputs.release();
-			auxes.release();
-			positions.release();
-			operandStarts.release();
-			operandEnds.release();
-			previousRows.release();
-			nextRows.release();
-			operandPool.release();
-			ints.release();
-			blockIds.release();
-			blockFirstRows.release();
-			blockLastRows.release();
-			valueTypes.release();
-			valueRows.release();
-			argumentIds.release();
-			bindingAnchors.release();
-			bindingStarts.release();
-			bindingEnds.release();
-			bindingValues.release();
-		} else {
-			opcodes = new IrColumn();
-			outputs = new IrColumn();
-			auxes = new IrColumn();
-			positions = new IrColumn();
-			operandStarts = new IrColumn();
-			operandEnds = new IrColumn();
-			previousRows = new IrColumn();
-			nextRows = new IrColumn();
-			operandPool = new IrColumn();
-			ints = new IrColumn();
-			blockIds = new IrColumn();
-			blockFirstRows = new IrColumn();
-			blockLastRows = new IrColumn();
-			valueTypes = new IrColumn();
-			valueRows = new IrColumn();
-			argumentIds = new IrColumn();
-			bindingAnchors = new IrColumn();
-			bindingStarts = new IrColumn();
-			bindingEnds = new IrColumn();
-			bindingValues = new IrColumn();
+			releaseColumn(opcodes);
+			releaseColumn(outputs);
+			releaseColumn(auxes);
+			releaseColumn(positions);
+			releaseColumn(operandStarts);
+			releaseColumn(operandEnds);
+			releaseColumn(previousRows);
+			releaseColumn(nextRows);
+			releaseColumn(operandPool);
+			releaseColumn(ints);
+			releaseColumn(blockIds);
+			releaseColumn(blockFirstRows);
+			releaseColumn(blockLastRows);
+			releaseColumn(valueTypes);
+			releaseColumn(valueRows);
+			releaseColumn(argumentIds);
+			releaseColumn(bindingAnchors);
+			releaseColumn(bindingStarts);
+			releaseColumn(bindingEnds);
+			releaseColumn(bindingValues);
 		}
-		floats = [];
-		strings = [];
-		valueNames = [];
-		bindingIdentities = [];
-		bindingNames = [];
+		opcodes = EMPTY_COLUMN;
+		outputs = EMPTY_COLUMN;
+		auxes = EMPTY_COLUMN;
+		positions = EMPTY_COLUMN;
+		operandStarts = EMPTY_COLUMN;
+		operandEnds = EMPTY_COLUMN;
+		previousRows = EMPTY_COLUMN;
+		nextRows = EMPTY_COLUMN;
+		operandPool = EMPTY_COLUMN;
+		ints = EMPTY_COLUMN;
+		blockIds = EMPTY_COLUMN;
+		blockFirstRows = EMPTY_COLUMN;
+		blockLastRows = EMPTY_COLUMN;
+		valueTypes = EMPTY_COLUMN;
+		valueRows = EMPTY_COLUMN;
+		argumentIds = EMPTY_COLUMN;
+		bindingAnchors = EMPTY_COLUMN;
+		bindingStarts = EMPTY_COLUMN;
+		bindingEnds = EMPTY_COLUMN;
+		bindingValues = EMPTY_COLUMN;
+		floats = EMPTY_FLOATS;
+		strings = EMPTY_STRINGS;
+		valueNames = EMPTY_STRINGS;
+		bindingIdentities = EMPTY_STRINGS;
+		bindingNames = EMPTY_STRINGS;
 	}
 
 	/**
@@ -551,8 +561,70 @@ class IrBody {
 	 */
 	public function freeze(retained:Bool, ?builder:IrBodyBuilder):IrBody {
 		var result = edited && retained ? IrBodyBuilder.compact(this, builder) : this;
-		result.frozen = true;
+		if (!result.frozen) {
+			result.frozen = true;
+			result.shareEmptyColumns();
+		}
 		return result;
+	}
+
+	/** Replaces empty columns on a frozen body with shared empty singletons so retained bodies hold no idle backing arrays. */
+	function shareEmptyColumns():Void {
+		if (lender != null)
+			return;
+		var shared = lends > 0;
+		var replaced = false;
+		inline function shareColumn(col:IrColumn):IrColumn {
+			if (col.length == 0 && col != EMPTY_COLUMN) {
+				if (!shared)
+					col.release();
+				replaced = true;
+				return EMPTY_COLUMN;
+			}
+			return col;
+		}
+		opcodes = shareColumn(opcodes);
+		outputs = shareColumn(outputs);
+		auxes = shareColumn(auxes);
+		positions = shareColumn(positions);
+		operandStarts = shareColumn(operandStarts);
+		operandEnds = shareColumn(operandEnds);
+		previousRows = shareColumn(previousRows);
+		nextRows = shareColumn(nextRows);
+		operandPool = shareColumn(operandPool);
+		ints = shareColumn(ints);
+		blockIds = shareColumn(blockIds);
+		blockFirstRows = shareColumn(blockFirstRows);
+		blockLastRows = shareColumn(blockLastRows);
+		valueTypes = shareColumn(valueTypes);
+		valueRows = shareColumn(valueRows);
+		argumentIds = shareColumn(argumentIds);
+		bindingAnchors = shareColumn(bindingAnchors);
+		bindingStarts = shareColumn(bindingStarts);
+		bindingEnds = shareColumn(bindingEnds);
+		bindingValues = shareColumn(bindingValues);
+		if (floats.length == 0 && floats != EMPTY_FLOATS) {
+			floats = EMPTY_FLOATS;
+			replaced = true;
+		}
+		if (strings.length == 0 && strings != EMPTY_STRINGS) {
+			strings = EMPTY_STRINGS;
+			replaced = true;
+		}
+		if (valueNames.length == 0 && valueNames != EMPTY_STRINGS) {
+			valueNames = EMPTY_STRINGS;
+			replaced = true;
+		}
+		if (bindingIdentities.length == 0 && bindingIdentities != EMPTY_STRINGS) {
+			bindingIdentities = EMPTY_STRINGS;
+			replaced = true;
+		}
+		if (bindingNames.length == 0 && bindingNames != EMPTY_STRINGS) {
+			bindingNames = EMPTY_STRINGS;
+			replaced = true;
+		}
+		if (replaced)
+			sharing = true;
 	}
 
 	/** The body a pass edits for this one: this one when no cache holds it (it is not frozen), else a copy (`thaw`). */
