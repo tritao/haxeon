@@ -376,21 +376,24 @@ class DependencyScanner {
 	}
 
 	/** Records the types `type` names in `names`, and in `mentioned` too when a body's references are asked for. */
-	public static function scanType(type:AstType, names:Map<String, Bool>, companionOwners:Map<String, Bool>,
+	public static function scanType(type:AstType, names:Null<Map<String, Bool>>,
+			companionOwners:Null<Map<String, Bool>>,
 			?typeParameters:Array<String>, ?mentioned:Map<String, Bool>):Void
 		switch type {
 			case NamedType(name):
 				if (typeParameters == null || typeParameters.indexOf(name) < 0) {
-					names.set(name, true);
+					if (names != null)
+						names.set(name, true);
 					if (mentioned != null)
 						mentioned.set(name, true);
 				}
 			case AppliedType(name, arguments):
-				if (name == "KeyValueIterable")
+				if (name == "KeyValueIterable" && companionOwners != null)
 					companionOwners.set(name, true);
 				if (name != "KeyPath" && name != "WritableKeyPath"
 					&& (typeParameters == null || typeParameters.indexOf(name) < 0)) {
-					names.set(name, true);
+					if (names != null)
+						names.set(name, true);
 					if (mentioned != null)
 						mentioned.set(name, true);
 				}
@@ -399,7 +402,7 @@ class DependencyScanner {
 			case ArrayType(element) | NullableType(element):
 				scanType(element, names, companionOwners, typeParameters, mentioned);
 			case MapType(key, value):
-				if (mayUseObjectMap(key, typeParameters))
+				if (companionOwners != null && mayUseObjectMap(key, typeParameters))
 					companionOwners.set("Map", true);
 				scanType(key, names, companionOwners, typeParameters, mentioned);
 				scanType(value, names, companionOwners, typeParameters, mentioned);
@@ -409,7 +412,7 @@ class DependencyScanner {
 				scanType(result, names, companionOwners, typeParameters, mentioned);
 			case AnonymousType(fields):
 				for (field in fields) {
-					if (field.name == "keyValueIterator")
+					if (field.name == "keyValueIterator" && companionOwners != null)
 						companionOwners.set("KeyValueIterable", true);
 					scanType(field.type, names, companionOwners, typeParameters, mentioned);
 				}

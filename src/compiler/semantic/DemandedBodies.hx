@@ -74,6 +74,8 @@ class DemandedBodies {
 
 	final typeExtensions:Map<String, Bool> = [];
 
+	static final EMPTY_STRINGS:Array<String> = [];
+
 	/**
 	 * Scans and mention sets done with, cleared for the next: a scan's references are followed, which can scan again, so one
 	 * is taken for each and given back after.
@@ -263,8 +265,13 @@ class DemandedBodies {
 		for (owner in extensions.ofType(name))
 			if (!typeExtensions.exists(owner.name)) {
 				typeExtensions.set(owner.name, true);
-				for (method in calledMethods.keys())
-					reach(owner.name + "." + method);
+				var ext = typeLookup(owner.name);
+				if (ext != null)
+					for (method in calledMethods.keys()) {
+						var member = ext.member(owner.name, method);
+						if (member != null)
+							reach(member);
+					}
 			}
 		// A type an earlier build typed every member of, in a module unchanged since, had what it holds walked with them.
 		if (list != null && settledType(list))
@@ -292,7 +299,9 @@ class DemandedBodies {
 		var abstractDecl = found.abstracts.get(name);
 		if (abstractDecl != null) {
 			mentionType(abstractDecl.underlying, abstractDecl.typeParameters);
-			for (type in abstractDecl.fromTypes.concat(abstractDecl.toTypes))
+			for (type in abstractDecl.fromTypes)
+				mentionType(type, abstractDecl.typeParameters);
+			for (type in abstractDecl.toTypes)
 				mentionType(type, abstractDecl.typeParameters);
 			for (field in abstractDecl.fields)
 				scanField(field, abstractDecl.typeParameters, name);
@@ -322,7 +331,7 @@ class DemandedBodies {
 		if (type == null)
 			return;
 		var free = mentionSets.pop(), mentioned:Map<String, Bool> = free != null ? free : [];
-		DependencyScanner.scanType(type, [], [], typeParameters, mentioned);
+		DependencyScanner.scanType(type, null, null, typeParameters, mentioned);
 		for (name in mentioned.keys())
 			create(name);
 		mentioned.clear();
@@ -334,7 +343,7 @@ class DemandedBodies {
 		var dependencies = scanner(), references = required(dependencies);
 		var type = field.type;
 		if (type != null && typed)
-			DependencyScanner.scanType(type, [], [], typeParameters, references.types);
+			DependencyScanner.scanType(type, null, null, typeParameters, references.types);
 		var initializer = field.initializer;
 		if (initializer != null)
 			DependencyScanner.scanExpression(initializer, dependencies, typeParameters);
@@ -356,18 +365,18 @@ class DemandedBodies {
 	function scanFunction(fn:AstFunction):Void {
 		var dependencies = scanner(),
 			references = required(dependencies),
-			typeParameters = fn.typeParameters == null ? [] : fn.typeParameters;
+			typeParameters = fn.typeParameters == null ? EMPTY_STRINGS : fn.typeParameters;
 		for (argument in fn.arguments) {
 			var type = argument.type;
 			if (type != null)
-				DependencyScanner.scanType(type, [], [], typeParameters, references.types);
+				DependencyScanner.scanType(type, null, null, typeParameters, references.types);
 			var value = argument.defaultValue;
 			if (value != null)
 				DependencyScanner.scanExpression(value, dependencies, typeParameters);
 		}
 		var result = fn.result;
 		if (result != null)
-			DependencyScanner.scanType(result, [], [], typeParameters, references.types);
+			DependencyScanner.scanType(result, null, null, typeParameters, references.types);
 		for (statement in fn.body.statements)
 			DependencyScanner.scanStatement(statement, dependencies, typeParameters);
 		var stored = StoredReferences.of(references);
@@ -405,28 +414,43 @@ class DemandedBodies {
 				}
 				if (ownClass != null)
 					readStaticField(ownClass, name);
-			} else
+			} else if (!owners.exists(name))
 				readStatic(name);
 			// A type used as a value (`Sys`, a class passed as `Class<T>`) can be reached into by reflection.
-			var found = typeLookup(name);
-			if (found != null
-				&& (found.classes.exists(name) || found.enums.exists(name) || found.abstracts.exists(name)))
-				create(name);
+			if (!created.exists(name)) {
+				var found = typeLookup(name);
+				if (found != null
+					&& (found.classes.exists(name) || found.enums.exists(name) || found.abstracts.exists(name)))
+					create(name);
+			}
 		}
 		for (index in 0...references.typesCount())
 			create(references.type(index));
 		if (references.methodsCount() == 0)
 			return;
 		var state = module == null ? null : modules.get(module),
-			usings = state == null ? [] : extensions.ofModule(state.source.path);
+			usings = state == null ? null : extensions.ofModule(state.source.path);
 		for (index in 0...references.methodsCount()) {
 			var method = references.method(index);
-			for (owner in usings)
-				reach(owner.name + "." + method);
+			if (usings != null)
+				for (owner in usings) {
+					var ext = typeLookup(owner.name);
+					if (ext != null) {
+						var member = ext.member(owner.name, method);
+						if (member != null)
+							reach(member);
+					}
+				}
 			if (!calledMethods.exists(method)) {
 				calledMethods.set(method, true);
-				for (owner in typeExtensions.keys())
-					reach(owner + "." + method);
+				for (owner in typeExtensions.keys()) {
+					var ext = typeLookup(owner);
+					if (ext != null) {
+						var member = ext.member(owner, method);
+						if (member != null)
+							reach(member);
+					}
+				}
 			}
 		}
 	}
@@ -441,6 +465,7 @@ class DemandedBodies {
 			owner = found == null ? null : found.classes.get(className);
 		if (owner != null)
 			readStaticField(owner, name.substr(dot + 1));
+		readFields.set(name, true);
 	}
 
 	function readStaticField(owner:AstClass, field:String):Void {
