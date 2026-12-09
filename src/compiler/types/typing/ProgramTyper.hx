@@ -882,7 +882,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		does not collect fields for paths nothing uses any more.
 	**/
 	function takeFromPrevious(retained:RetainedFromPrevious, carryClasses:Bool):Array<TypedClass> {
-		var previous = retained.program, carried:Array<TypedClass> = [];
+		var previous = retained.program,
+			carried:Array<TypedClass> = [],
+			keptSpecializations = retained.specializations;
 		session.enumRepresentations.restore(previous.enums, retained.enums);
 		session.representation.restoreGenericOwnerAliases(previous.genericOwnerAliases, retained.classes);
 		for (cached in previous.classes) {
@@ -891,10 +893,17 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			if (cached.specializationOrigin != null) {
 				if (cached.specializationArguments != null
 					&& session.classDecls.exists(cached.specializationOrigin)
-					&& session.representation.typeNamesExist(cached.specializationArguments))
-					session.representation.genericOwner(TInstance(NominalKind.Class,
-						DeclarationId.of(cached.specializationOrigin),
-						cached.specializationArguments));
+					&& session.representation.typeNamesExist(cached.specializationArguments)) {
+					var kept = keptSpecializations.get(cached.name);
+					if (kept != null && kept.output != null
+						&& kept.typed.specializationOrigin == cached.specializationOrigin)
+						session.representation.restoreKeptGenericOwner(cached.name, cached.specializationOrigin,
+							cached.specializationArguments);
+					else
+						session.representation.genericOwner(TInstance(NominalKind.Class,
+							DeclarationId.of(cached.specializationOrigin),
+							cached.specializationArguments));
+				}
 			} else if (carryClasses && !session.classDecls.exists(cached.name)) {
 				carried.push({
 					name: cached.name,

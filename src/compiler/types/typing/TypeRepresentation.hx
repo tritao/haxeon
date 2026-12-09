@@ -365,6 +365,21 @@ class TypeRepresentation {
 		return result;
 	}
 
+	/**
+	 * Enqueues a generic owner specialization already kept from the previous build without re-running policy walks or
+	 * `requestShape`; if newly typed code references the same owner later in this build, `genericOwner` computes its full
+	 * representation and shape on demand.
+	 */
+	public function restoreKeptGenericOwner(name:String, origin:String, arguments:Array<CompilerType>):Void {
+		session.output.requestOwner({
+			origin: origin,
+			name: name,
+			typeArguments: arguments,
+			substitutions: [],
+			policies: []
+		});
+	}
+
 	/** Makes the shape of `owner` when this build first requests it (`DeclarationTypeTable.requestOwnerShape`). */
 	function requestShape(owner:GenericOwnerRepresentation):Void {
 		var types = session.types;
