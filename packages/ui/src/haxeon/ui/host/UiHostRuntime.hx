@@ -140,6 +140,7 @@ internal class UiHostRuntime implements Disposable {
 
 	/** Renders at most once for the adapter's scheduling callback. */
 	public function render(timeSeconds:Float, repaintOnly:Bool = false, ?acquired:SurfaceFrame):Bool {
+		lastRenderResourceError = null;
 		var frame = this.frame;
 		if (disposed || state != UiHostLifecycle.Running || !frameState.canRender() || application == null
 			|| renderer == null || frame == null)

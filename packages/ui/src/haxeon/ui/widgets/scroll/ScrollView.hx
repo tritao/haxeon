@@ -259,7 +259,6 @@ class ScrollView implements View {
 						&& controller.offsetY <= 0.0 && movedY > 0.0;
 					if (canPull) {
 						touch.pulling = true;
-						touch.pullDistance = movedY;
 						touch.lastX = event.x;
 						touch.lastY = event.y;
 						event.capturePointer();
@@ -287,14 +286,12 @@ class ScrollView implements View {
 					var pulled = event.y - touch.startY;
 					if (pulled < 0.0 && controller.maxScrollY > 0.0) {
 						touch.pulling = false;
-						touch.pullDistance = 0.0;
 						touch.scrolling = true;
 						touch.lastX = event.x;
 						touch.lastY = event.y;
 						touch.velocity.reset();
 						touch.velocity.add(PlatformClock.now(), event.x, event.y);
 					} else {
-						touch.pullDistance = pulled.max(0.0);
 						touch.lastX = event.x;
 						touch.lastY = event.y;
 						event.preventDefault();
@@ -317,7 +314,6 @@ class ScrollView implements View {
 				touch.tracking = false;
 				touch.scrolling = false;
 				touch.pulling = false;
-				touch.pullDistance = 0.0;
 				if (wasPulling) {
 					if (pullDistance >= PullRefreshThreshold && controller.offsetY <= 0.0 && onPullRefresh != null)
 						onPullRefresh();
@@ -336,7 +332,6 @@ class ScrollView implements View {
 				touch.tracking = false;
 				touch.scrolling = false;
 				touch.pulling = false;
-				touch.pullDistance = 0.0;
 			});
 			var handleKey = (event:UiEvent) -> {
 				if (event.defaultPrevented) return;
@@ -586,7 +581,6 @@ private class TouchScrollState {
 	public var scrolling:Bool = false;
 	public var pulling:Bool = false;
 	public var startedAtTop:Bool = false;
-	public var pullDistance:Float = 0.0;
 	public var pointer:Int = 0;
 	public var startX:Float = 0.0;
 	public var startY:Float = 0.0;
@@ -601,7 +595,6 @@ private class TouchScrollState {
 		scrolling = false;
 		pulling = false;
 		startedAtTop = atTop;
-		pullDistance = 0.0;
 		startX = lastX = x;
 		startY = lastY = y;
 		velocity.reset();

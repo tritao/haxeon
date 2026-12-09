@@ -190,6 +190,7 @@ class UiRenderer {
     /** Insets and aligns rectangular borders in final device space. */
     virtual bool drawRectBorder(float, float, float, float, const float[6], float,
                                 const RectBorderDescriptor &) = 0;
+    /** Uploads dirty atlas regions and any `(texture, generation)` pages missing from this renderer; `include_clean` forces re-uploading already-present clean pages. */
     virtual bool uploadAtlases(TextEngine &engine, bool include_clean = false) = 0;
     virtual bool drawGlyphs(const PreparedGlyphs &glyphs, float opacity = 1.0f) = 0;
     virtual bool drawGlyphs(const PreparedGlyphs &glyphs, const float transform[6], float origin_x,

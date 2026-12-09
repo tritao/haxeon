@@ -138,6 +138,7 @@ class TextInputBridge implements Disposable {
 	/** Clears the cached published state so the next publish sends a fresh update to the platform. */
 	public function resetPublished():Void {
 		published = null;
+		publishedGeometry = false;
 	}
 
 	/** Publishes the active document, selection, composition and screen caret. */

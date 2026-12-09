@@ -75,7 +75,7 @@ class BuildContext implements Disposable {
 	public final environment:StyleEnvironment;
 
 	/** Control sizing for the active input mode, synced from `UiContext.density`. */
-	public var density:Density = Density.Pointer;
+	public var density(default, null):Density = Density.Pointer;
 
 	/** Optional diagnostic sink for named view builds: name, preparation, build, nodes. */
 	public var buildProbe:Null<String->Float->Float->Int->Void> = null;
@@ -94,7 +94,7 @@ class BuildContext implements Disposable {
 
 	var styleParent:Null<ComputedStyle>;
 
-	/** Bumped when the theme or application sheet is replaced, so swaps never reuse a fingerprint. */
+	/** Bumped when the theme, application sheet, or density changes, so swaps never reuse a fingerprint. */
 	var styleEpoch:Int = 0;
 
 	var focusRequester:WidgetId->Bool;
@@ -219,6 +219,13 @@ class BuildContext implements Disposable {
 	public function setStyleSheet(styleSheet:StyleSheet):Void {
 		if (styleSheet == null) throw "Build context requires a stylesheet";
 		this.styleSheet = styleSheet;
+		styleEpoch++;
+	}
+
+	/** Replaces the input density used by subsequently built widgets. */
+	public function setDensity(value:Density):Void {
+		if (density == value) return;
+		density = value;
 		styleEpoch++;
 	}
 

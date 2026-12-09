@@ -172,6 +172,8 @@ class EmbeddedUiHost implements Disposable {
 			return Math.POSITIVE_INFINITY;
 		var wake = Math.POSITIVE_INFINITY;
 		if (runtime.surfaceReady) {
+			if (frameRequested)
+				return 0.0;
 			var application = runtime.app();
 			if (application != null) {
 				var appContext = application.context();
@@ -236,7 +238,7 @@ class EmbeddedUiHost implements Disposable {
 		}
 		rethrow();
 		if (!rendered) {
-			if (hadRequest || skippedFrameRequest) {
+			if (hadRequest || skippedFrameRequest || runtime.lastRenderResourceError != null) {
 				if (!disposed && runtime.surfaceReady && runtime.isActive()) context.requestFrame();
 				else frameRequested = true;
 			}

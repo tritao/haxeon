@@ -76,7 +76,7 @@ class UiContext implements Disposable {
 	function set_density(value:Density):Density {
 		if (density == value) return value;
 		density = value;
-		buildContext.density = value;
+		buildContext.setDensity(value);
 		submitted.styleRevision = -1;
 		return value;
 	}

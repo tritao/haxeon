@@ -22,7 +22,7 @@ internal class RpcProtocol {
 		validate(message);
 		var encoded = MessagePack.encode(message);
 		if (encoded.length > maxBytes)
-			throw new Exception("RPC message exceeds configured limit");
+			throw new RpcMessageTooLarge();
 		return encoded;
 	}
 
@@ -116,4 +116,11 @@ internal class RpcProtocol {
 	static function errorProblem(error:RpcErrorData):Null<String>
 		return error == null || error.code == null || error.code.length == 0 || error.code.length > 128
 			|| error.message == null || error.message.length > 4096 ? "Invalid RPC error" : null;
+}
+
+/** Raised by `RpcProtocol.encode` only when a valid encoded envelope exceeds `maxBytes`. */
+internal class RpcMessageTooLarge extends Exception {
+	public function new() {
+		super("RPC message exceeds configured limit");
+	}
 }

@@ -2893,11 +2893,13 @@ bool UiRendererImpl::uploadAtlases(TextEngine &engine, bool include_clean) {
         state_->resource_limited = true;
         return fail(*state_, "glyph atlas identity capacity exhausted");
     }
-    for (const auto &upload : engine.atlas_uploads(include_clean)) {
-        if (!valid_atlas_upload(upload))
-            return fail(*state_, "invalid atlas upload region");
+    for (const auto &upload : engine.atlas_uploads(true)) {
         const auto key = atlas_key(upload.texture, upload.generation);
         auto found = state_->atlases.find(key);
+        if (!include_clean && !upload.dirty && found != state_->atlases.end())
+            continue;
+        if (!valid_atlas_upload(upload))
+            return fail(*state_, "invalid atlas upload region");
         bool replacing_generation = false;
         if (found == state_->atlases.end()) {
             for (const auto &[existing_key, existing_atlas] : state_->atlases) {

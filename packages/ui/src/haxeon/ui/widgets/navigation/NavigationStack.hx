@@ -89,7 +89,7 @@ class NavigationStack implements View {
 		var slide = context.resourceState(context.id("slide"), () -> new StackSlide(),
 			value -> value.dispose()).value;
 		startTransition(context, slide);
-		var rootStyle = style;
+		var rootStyle = new LayoutStyle().overriddenBy(style);
 		rootStyle.width = LayoutAxis.grow();
 		rootStyle.height = LayoutAxis.grow();
 		rootStyle.clipHorizontal = true;
@@ -148,7 +148,6 @@ class NavigationStack implements View {
 				if (geometry.width > 0.0) width = geometry.width;
 			}
 			if (localX < 0.0 || localX > EdgeSwipeWidth) return;
-			slide.stopSpring();
 			slide.tracking = true;
 			slide.dragging = false;
 			slide.pointer = event.pointerId;
@@ -172,6 +171,7 @@ class NavigationStack implements View {
 					slide.tracking = false;
 					return;
 				}
+				slide.stopSpring();
 				slide.dragging = true;
 				slide.swipeActive.value = true;
 				var clamped = slide.width > 0.0 ? dx.min(slide.width) : dx;
@@ -208,16 +208,17 @@ class NavigationStack implements View {
 			event.stopPropagation();
 			if (shouldPop) {
 				var fraction = width > 0.0 ? (dx / width).clamp(0.0, 1.0) : 0.0;
-				slide.handoffProgress = fraction;
+				slide.handoffProgress = 0.0;
 				slide.swipeActive.value = false;
 				slide.swipeX.value = 0.0;
 				var prevRevision = owner.revision;
 				var back = latest().onBack;
 				if (back != null) back();
 				else owner.pop();
-				if (owner.revision != prevRevision && owner.transitionKind < 0 && fraction > 0.0)
+				if (owner.revision != prevRevision && owner.transitionKind < 0 && fraction > 0.0) {
+					slide.handoffProgress = fraction;
 					owner.transitionProgress = fraction;
-				else slide.handoffProgress = 0.0;
+				}
 			} else {
 				slide.springBack(context.animations, dx, SpringBackSeconds);
 			}

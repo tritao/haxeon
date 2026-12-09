@@ -351,7 +351,7 @@ class TextField implements View {
 		var refresh = () -> editor.changed();
 		editor.layout.codeWordBoundaries = codeWordBoundaries;
 		editor.configureTail(followTail && readOnly);
-		if (readOnly && context.textInput.isOwner(id))
+		if ((!enabled || readOnly) && context.textInput.isOwner(id))
 			context.textInput.deactivate(id);
 		else if (!readOnly && enabled && editor.focused && !context.textInput.isOwner(id))
 			context.textInput.activate(id);
@@ -1430,6 +1430,8 @@ private class ReadOnlyTouchPanController implements Animation implements Disposa
 	}
 
 	public function releaseBuild():Void {
+		tracking = false;
+		panning = false;
 		stopFling();
 		editor = null;
 		onRefresh = null;
@@ -1437,8 +1439,6 @@ private class ReadOnlyTouchPanController implements Animation implements Disposa
 	}
 
 	public function dispose():Void {
-		tracking = false;
-		panning = false;
 		releaseBuild();
 	}
 }

@@ -2,6 +2,7 @@ package haxeon.rpc;
 
 import haxe.io.Bytes;
 import haxeon.rpc.RpcMethod.RpcRoute;
+import haxeon.rpc.RpcProtocol.RpcMessageTooLarge;
 import std.async.Future;
 import std.async.Promise;
 import std.time.Instant;
@@ -210,15 +211,22 @@ class RpcConnection {
 		if (!open || !state.isActive() || active.get(state.id) != state)
 			return false;
 		var encoded:Null<Bytes> = null;
-		try {
-			encoded = RpcProtocol.encode(failure == null ? Response(state.id, bytes) : Failed(state.id,
-				RpcProtocol.errorToWire(failure)),
-				maxMessageBytes);
-		} catch (_:Dynamic) {
-			var fallback = RpcError.Remote("response_too_large", "RPC response exceeds configured limit", true);
+		var oversized = failure == null && bytes != null && bytes.length > maxMessageBytes;
+		if (!oversized) {
+			try {
+				encoded = RpcProtocol.encode(failure == null ? Response(state.id, bytes) : Failed(state.id,
+					RpcProtocol.errorToWire(failure)),
+					maxMessageBytes);
+			} catch (_:RpcMessageTooLarge) {
+				oversized = true;
+			}
+		}
+		if (oversized) {
+			var fallback = RpcError.Remote("response_too_large", "RPC response exceeds configured limit",
+				failure == null ? true : failure.mayHaveRun());
 			try {
 				encoded = RpcProtocol.encode(Failed(state.id, RpcProtocol.errorToWire(fallback)), maxMessageBytes);
-			} catch (_:Dynamic) {
+			} catch (_:RpcMessageTooLarge) {
 				active.remove(state.id);
 				activeCount--;
 				state.finish(false);

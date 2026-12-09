@@ -25,6 +25,9 @@ class RpcClient {
 	/** The application name the peer gave in the handshake, once connected. */
 	public var remoteApplication(default, null):Null<String>;
 
+	/** Whether reconnecting is paused while offline until `retryNow` resumes it. */
+	public var paused(default, null):Bool = false;
+
 	final connector:RpcConnector;
 	final time:TimeSource;
 	final random:Void->Float;
@@ -87,7 +90,7 @@ class RpcClient {
 	 */
 	public function nextWakeAt():Null<Instant> {
 		return switch state {
-			case Disconnected: retryAt;
+			case Disconnected: paused ? null : retryAt;
 			case Connecting: connectDeadline;
 			case Handshaking: handshake == null ? null : handshake.deadline;
 			case Connected: connection == null ? null : connection.nextDeadline();
@@ -96,14 +99,46 @@ class RpcClient {
 	}
 
 	/**
+		Suspends reconnecting while offline: drops any live connection, handshake, or pending dial and keeps `poll` from
+		redialing until `retryNow` resumes it. A closed client stays closed.
+	**/
+	public function pause():Void {
+		if (state == Closed)
+			return;
+		paused = true;
+		var wasActive = state != Disconnected;
+		state = Disconnected;
+		if (wasActive)
+			lastError = Disconnected(false);
+		var pending = attempt;
+		attempt = null;
+		var negotiating = handshake;
+		handshake = null;
+		var established = connection;
+		connection = null;
+		var transport = activeTransport;
+		activeTransport = null;
+		if (pending != null)
+			pending.cancel();
+		if (negotiating != null)
+			negotiating.close();
+		if (established != null)
+			established.close();
+		else if (negotiating == null && transport != null)
+			transport.close();
+	}
+
+	/**
 		Retries now instead of waiting out the backoff, for a host that learned the network is back or changed. A client that is
-		waiting to retry (Disconnected) dials at the next poll with the backoff reset. With `redial`, a client that is connecting,
-		handshaking or connected is dropped first, because its socket belongs to the old network and is dead; without it only a
-		client that is waiting is touched, so a healthy connection survives. A closed client stays closed (its error was terminal).
+		waiting to retry (Disconnected) or paused dials at the next poll with the backoff reset. With `redial`, a client that is
+		connecting, handshaking or connected is dropped first, because its socket belongs to the old network and is dead; without
+		it only a client that is waiting is touched, so a healthy connection survives. A closed client stays closed (its error was
+		terminal).
 	**/
 	public function retryNow(redial:Bool = false):Void {
 		if (state == Closed)
 			return;
+		paused = false;
 		if (state != Disconnected) {
 			if (!redial)
 				return;
@@ -119,6 +154,7 @@ class RpcClient {
 	public function close():Void {
 		if (state == Closed)
 			return;
+		paused = false;
 		state = Closed;
 		var pending = attempt;
 		attempt = null;
@@ -252,7 +288,7 @@ class RpcClient {
 	function pollInternal(messageBudget:Int, byteBudget:Int):Void {
 		switch state {
 			case Disconnected:
-				if (!time.now().isBefore(retryAt))
+				if (!paused && !time.now().isBefore(retryAt))
 					start();
 			case Connecting:
 				if (!time.now().isBefore(connectDeadline))
