@@ -329,8 +329,9 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		write(id, reads);
 		// A unit typed again can now read a fact that changed before this build's unit check (for instance a new enum in the same
 		// module scanned during unqualified lookup), raising `latestChange(id)` without moving `printChangedAt[id]`. Logging `id`
-		// lets the next `unitsReading` visit units that read `id`.
-		if (lastChange > 0 && (before != null ? !sameReads(before.reads, reads.reads) : hasChangedRead(reads.reads)))
+		// lets the next `unitsReading` visit units that read `id`. A unit with no prior record (`before == null`) cannot have been
+		// read by an earlier build's units, so skip logging it (which on a cold build would overflow `changeLog`).
+		if (before != null && !sameReads(before.reads, reads.reads))
 			logChange(id);
 	}
 
@@ -341,13 +342,6 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			if (left[index] != right[index])
 				return false;
 		return true;
-	}
-
-	function hasChangedRead(reads:Array<Int>):Bool {
-		for (fact in reads)
-			if (printChangedAt[fact] > 0 || kindChangedAt[fact] > 0 || aspects[fact] == (FactAspect.Unit:Int))
-				return true;
-		return false;
 	}
 
 	/** Which units may have read a fact, by the module whose state holds them (`unitGroups`). */
