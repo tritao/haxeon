@@ -3,7 +3,7 @@
 	"input_revision": "810a13ef9a3b776ea360395a462b6f13bb7bc4d3",
 	"metrics": {
 		"allocated_bytes": {
-			"value": 2628637560,
+			"value": 2591377416,
 			"tolerance": 0.02,
 			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates."
 		},
@@ -14,18 +14,18 @@
 			"raise_reason": "A compile that keeps no session collects at every phase boundary, typing's end included: peak RSS falls about a quarter for the two collections added"
 		},
 		"live_bytes_tables": {
-			"value": 189792256,
+			"value": 146905498,
 			"tolerance": 0.03,
 			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth.",
 			"raise_reason": "frozen inputs moved to 2e54d594c6a6: Repinned to 2e54d594c so the UI app measures the live wake (pickup ~90 -> ~0 ms); the frozen sources moved by the commits since d06ec2a50"
 		},
 		"live_bytes_ir": {
-			"value": 211602637,
+			"value": 168715878,
 			"tolerance": 0.03,
 			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth."
 		},
 		"live_bytes_backend": {
-			"value": 148897792,
+			"value": 105381888,
 			"tolerance": 0.03,
 			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth."
 		},

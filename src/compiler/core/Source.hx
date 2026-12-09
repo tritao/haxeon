@@ -4,10 +4,12 @@ package compiler.core;
 class SourceFile {
 	public final path:String;
 	public final physicalPath:String;
-	public final text:String;
+	public var text(default, null):String;
 	/** True only when the configured source loader resolved this file from its standard-library root. */
 	public final isStandardLibrarySource:Bool;
-	public final bytes:haxe.io.Bytes;
+	public var bytes(default, null):haxe.io.Bytes;
+
+	static final EMPTY_BYTES = haxe.io.Bytes.alloc(0);
 
 	/**
 	 * Why the compiler-owned code a span in this file covers was made: set only on a view of a file (`generatedView`), which
@@ -80,6 +82,20 @@ class SourceFile {
 
 	public function span(start:Int, end:Int):SourceSpan
 		return new SourceSpan(this, start, end);
+
+	/** Releases UTF-16 `text` (and optionally UTF-8 `bytes`) once parsing and typing no longer read source text. */
+	public function releaseText(releaseBytes:Bool = false):Void {
+		text = "";
+		if (releaseBytes)
+			bytes = EMPTY_BYTES;
+		var existingViews = views;
+		if (existingViews != null)
+			for (view in existingViews) {
+				view.text = "";
+				if (releaseBytes)
+					view.bytes = EMPTY_BYTES;
+			}
+	}
 
 	/** Canonical lookup key for `path` (`Paths.key`), computed once on demand. */
 	public function pathKey():String {

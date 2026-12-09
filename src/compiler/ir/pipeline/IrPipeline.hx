@@ -182,7 +182,7 @@ class IrPipeline {
 		return !context.developmentMetadata && !context.livePatching;
 
 	static function inlinesEnumPayloads(program:IrProgram, context:IrPipelineContext):Bool
-		return !context.livePatching;
+		return !context.livePatching && IrInlineEnumPayloads.hasCandidates(program);
 
 	static function wasm(program:IrProgram, context:IrPipelineContext):Bool
 		return context.isWasm();

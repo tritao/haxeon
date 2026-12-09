@@ -269,6 +269,11 @@ class CompilerSession {
 		for (name in hostModules(request))
 			compiler.addHostModule(name);
 		compiler.setExportedFunctions(request.exports);
+		// `requestSources` only deduplicates reads inside `prepare`; drop it immediately, and on a one-shot build
+		// drop `sourceReads` too so UTF-16 source text is not pinned on the driver's stack through compilation.
+		requestSources = [];
+		if (!request.options.keepSession)
+			sourceReads = [];
 		return compiler;
 	}
 

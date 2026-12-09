@@ -27,6 +27,10 @@ class ModuleState {
 	 */
 	public var loadedText(default, null):String;
 
+	/** Releases the caller-supplied UTF-16 text on one-shot builds that never compare against a future edit. */
+	public function releaseLoadedText():Void
+		loadedText = "";
+
 	/** The SHA-256 of `loadedText` once asked for (`loadedDigest`), kept until the caller supplies other text. */
 	var loadedTextDigest:Null<String> = null;
 	public var revision:Int = 1;

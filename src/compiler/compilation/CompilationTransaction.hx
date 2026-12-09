@@ -28,11 +28,13 @@ class CompilationTransaction {
 		compiler.publication.beforeCompile();
 		var snapshot = compiler.state;
 		var snapshotDoneAt = Sys.time() * 1000.0;
-		var candidate = snapshot.copyForCandidate(startingBackend);
+		var inPlace = !compiler.options.keepSession && !compiler.livePatching;
+		var candidate = inPlace ? snapshot : snapshot.copyForCandidate(startingBackend);
+		var rollback:Map<String, compiler.modules.ModuleState> = inPlace ? [] : snapshot.modules;
 		try {
 			var context = new CompilationContext(compiler, candidate, indexSemantics);
 			var frontendStartedAt = Sys.time() * 1000.0;
-			var result = CompilationPipeline.compile(context, entryModule, token, snapshot.modules,
+			var result = CompilationPipeline.compile(context, entryModule, token, rollback,
 				transactionStartedAt, snapshotDoneAt, frontendStartedAt,
 				indexSemantics, compiler.publication.baseline());
 			var abi = candidate.publishedAbi;

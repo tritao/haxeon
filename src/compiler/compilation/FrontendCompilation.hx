@@ -634,6 +634,8 @@ class FrontendCompilation {
 				state.typedFunctions = [];
 				state.madeObjects = null;
 				state.functionEdges = null;
+				if (!context.livePatching && state.diagnostics.length == 0)
+					state.source.releaseText(!context.developmentMetadata);
 			}
 			if (!context.livePatching) {
 				context.state.semanticProgram = null;

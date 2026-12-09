@@ -92,6 +92,33 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 		declarations = IrInlineValueLayout.declarationsFact(program.objects, stageMemos);
 	}
 
+	/** Fast O(enums) check: whether `program` has any boxed enum case with a value-struct parameter. */
+	public static function hasCandidates(program:IrProgram):Bool {
+		if (program.enums.length == 0 || program.objects.length == 0)
+			return false;
+		var values:Null<Map<String, Bool>> = null;
+		for (object in program.objects)
+			if (object.isValue && object.nativeLayout == null) {
+				if (values == null)
+					values = [];
+				values.set(object.name, true);
+			}
+		if (values == null)
+			return false;
+		for (entry in program.enums) {
+			if (entry.inlineStorage != null || IrEnumTagStorage.eligible(entry))
+				continue;
+			for (enumCase in entry.cases)
+				for (param in enumCase.params)
+					switch param {
+						case Obj(name) if (values.exists(name)):
+							return true;
+						default:
+					}
+		}
+		return false;
+	}
+
 	/** `program` with eligible boxed enum struct payloads flattened, without a session memo. */
 	public static function run(program:IrProgram, ?reflectableObjects:Array<String>, ?scratch:IrPassScratch):IrProgram {
 		var pass = new IrInlineEnumPayloads(program, reflectableObjects,
