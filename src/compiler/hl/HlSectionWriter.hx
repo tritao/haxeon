@@ -303,16 +303,25 @@ class HlSectionWriter {
 		spans = withSpans;
 		if (code.functionNames.length != code.functions.length)
 			throw new InternalError("A module of sections needs the name of every function");
+		var maxIndex = -1;
+		for (position in 0...code.functions.length) {
+			var idx = relocations.functionIndices[position];
+			if (idx > maxIndex)
+				maxIndex = idx;
+		}
+		for (position in 0...code.natives.length) {
+			var idx = code.natives[position].functionIndex;
+			if (idx > maxIndex)
+				maxIndex = idx;
+		}
+		var slotCount = maxIndex + 1;
+		fill(functionPositions, slotCount);
+		fill(nativePositions, slotCount);
 		for (position in 0...code.functions.length)
-			setAt(functionPositions, relocations.functionIndices[position], position);
+			functionPositions[relocations.functionIndices[position]] = position;
 		for (position in 0...code.natives.length)
-			setAt(nativePositions, code.natives[position].functionIndex, position);
-		while (nativePositions.length < functionPositions.length)
-			nativePositions.push(-1);
-		while (functionPositions.length < nativePositions.length)
-			functionPositions.push(-1);
-		for (_ in 0...code.globals.length)
-			constantOfGlobal.push(-1);
+			nativePositions[code.natives[position].functionIndex] = position;
+		fill(constantOfGlobal, code.globals.length);
 		for (index in 0...code.constants.length)
 			constantOfGlobal[code.constants[index].global] = index;
 		fill(valueOfGlobal, code.globals.length);

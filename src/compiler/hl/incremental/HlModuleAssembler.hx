@@ -999,17 +999,18 @@ class HlModuleAssembler {
 			case ReloadDomain(_): true;
 			case Reject(diagnostics): throw new InternalError(diagnostics.join("; "));
 		};
-		var live = livePatching && initialized && !reload,
+		var plain = !livePatching && !initialized,
+			live = livePatching && initialized && !reload,
 			retained = live ? retainedCode(program) : [];
 		if (retained.length > 0) {
 			var withheld:Map<String, Bool> = [for (fn in retained) fn.name => true];
 			program = program.copy();
 			program.functions = [for (fn in program.functions) if (!withheld.exists(fn.name)) fn];
 		}
-		var present:Map<String, Bool> = [for (fn in program.functions) fn.name => true];
+		var present:Null<Map<String, Bool>> = plain ? null : [for (fn in program.functions) fn.name => true];
 		// The cache holds each function as this rewrite left it, so a resumed function is compared in that form.
 		regenerated = resumed == null ? regenerated.copy() : changedSinceResumed(regenerated, program, resumed);
-		if (live) {
+		if (live && present != null) {
 			// A function the build does not reach keeps its slot and its code: it is not lowered again, whatever was regenerated.
 			regenerated = [for (name in regenerated) if (present.exists(name)) name];
 			var listedRegenerated:Map<String, Bool> = [for (name in regenerated) name => true];
@@ -1018,10 +1019,10 @@ class HlModuleAssembler {
 					regenerated.push(name);
 		}
 		for (name in shared.helpers)
-			if (!cache.userSlots.exists(name) && regenerated.indexOf(name) < 0)
+			if ((plain || !cache.userSlots.exists(name)) && regenerated.indexOf(name) < 0)
 				regenerated.push(name);
 		var guards:Array<{name:String, description:String}> = [], adapters:Array<String> = [];
-		if (initialized && !reload) {
+		if (initialized && !reload && present != null) {
 			var tag = Std.string(lastRevision() + 1);
 			var moves = moveChangedSignatures(program, tag,
 				dispatched != null ? dispatched : () -> PatchPlanner.dispatchedFunctions(null,
@@ -1053,8 +1054,10 @@ class HlModuleAssembler {
 		for (guard in guards)
 			vacate(guard.name);
 		var publishedSlots = cache.slots.length;
-		cache.update(program.functions);
-		noteStubs(program.functions, program.stubbedFunctions);
+		if (!plain) {
+			cache.update(program.functions);
+			noteStubs(program.functions, program.stubbedFunctions);
+		}
 		var ordered = new IrProgram(program.entryPoint);
 		ordered.natives = program.natives;
 		ordered.cNatives = program.cNatives;
@@ -1063,7 +1066,7 @@ class HlModuleAssembler {
 		ordered.enums = program.enums;
 		ordered.staticFields = program.staticFields;
 		ordered.classIds = program.classIds;
-		ordered.functions = cache.ordered();
+		ordered.functions = plain ? program.functions : cache.ordered();
 		// A fresh module needs no retired function (see `moveChangedSignatures` and `renameLambdas`), and no function this
 		// program dropped (`dropGuards`): only closures of the running module call them. Lowering their stale code again could
 		// fail, as it names functions whose signatures changed and objects this program no longer has (a dropped lambda's
@@ -1071,14 +1074,14 @@ class HlModuleAssembler {
 		function startFresh():Void {
 			discardPublishedSymbols();
 			// A fresh module keeps nothing of the running one's code: the stubs withheld for it are the functions' code again.
-			if (retained.length > 0) {
+			if (retained.length > 0 && present != null) {
 				cache.update(retained);
 				noteStubs(retained, program.stubbedFunctions);
 				for (fn in retained)
 					present.set(fn.name, true);
 				retained = [];
 			}
-			cache.dropRetired(name -> RetiredName.is(name) || !present.exists(name));
+			cache.dropRetired(name -> RetiredName.is(name) || present != null && !present.exists(name));
 			ordered.functions = cache.ordered();
 		}
 		var reuseLowered = initialized && !reload;
@@ -1129,8 +1132,12 @@ class HlModuleAssembler {
 				result.set(native.name, next++);
 			for (name in nextDispatch)
 				result.set(name, next++);
-			for (name in cache.slots)
-				result.set(name, next++);
+			if (plain)
+				for (fn in ordered.functions)
+					result.set(fn.name, next++);
+			else
+				for (name in cache.slots)
+					result.set(name, next++);
 			return result;
 		}
 		var layout = slotLayout();
@@ -1176,15 +1183,19 @@ class HlModuleAssembler {
 			published = new HlPublishedFunctions();
 			liveChain++;
 		}
-		var relowered = regenerated.copy(), listedForLowering = [for (name in regenerated) name => true];
-		for (name in afterRenames(present))
-			if (!listedForLowering.exists(name))
-				relowered.push(name);
+		var relowered = regenerated.copy();
+		if (present != null && pendingRenames.length > 0) {
+			var listedForLowering = [for (name in regenerated) name => true];
+			for (name in afterRenames(present))
+				if (!listedForLowering.exists(name))
+					relowered.push(name);
+		}
 		var lowered = HlLower.lowerStableMeasured(ordered, symbols, layout, relowered, runtimeNatives, fieldReserve,
 			developmentMetadata,
 			livePatching ? published : null, irVerified,
 			livePatching,
-			name -> RetiredName.is(name) || !present.exists(name), checkReuse, sources, liveChain,
+			present == null ? (_:String) -> false : name -> RetiredName.is(name) || !present.exists(name), checkReuse,
+			sources, liveChain,
 			queries, livePatching ? null : loweredTables, adapters,
 			consumes ? IrFunction.soleBodies(ordered.functions) : null),
 			module = lowered.code;
@@ -1214,7 +1225,8 @@ class HlModuleAssembler {
 		// can only reach a revision without a patch by reloading.
 		var baseRevision = revision;
 		// Nothing changes `present` from here on, and a later build makes a map of its own.
-		programNames = present;
+		if (present != null)
+			programNames = present;
 		var renames = reload ? [] : pendingRenames;
 		pendingRenames = [];
 		var unchanged = initialized && !reload && changed.length == 0 && !addsFunctions
@@ -1223,7 +1235,8 @@ class HlModuleAssembler {
 			&& baseGlobals == publishedGlobals;
 		if (!unchanged)
 			revision = lastRevision() + 1;
-		initialized = true;
+		if (!plain)
+			initialized = true;
 		return {
 			module: module,
 			unchanged: unchanged,
