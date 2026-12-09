@@ -46,6 +46,9 @@ class BodyReferences {
  * what can stop the program reaching a library body (docs/design/DEMAND_TYPING.md, "Incremental builds").
  */
 class StoredReferences {
+	static final EMPTY_VALUES:Array<String> = [];
+	public static final EMPTY = new StoredReferences(EMPTY_VALUES, 0, 0);
+
 	/** The names, then the types, then the methods, each part in its map's order. */
 	final values:Array<String>;
 
@@ -59,6 +62,9 @@ class StoredReferences {
 	}
 
 	public static function of(references:BodyReferences):StoredReferences {
+		if (compiler.core.Maps.isEmpty(references.names) && compiler.core.Maps.isEmpty(references.types)
+			&& compiler.core.Maps.isEmpty(references.methods))
+			return EMPTY;
 		var values = [for (name in references.names.keys()) name], typesStart = values.length;
 		for (type in references.types.keys())
 			values.push(type);
@@ -88,8 +94,10 @@ class StoredReferences {
 
 	/** Whether `later`, the same body's references after an edit, leaves out any of these. */
 	public function anyLeftOutOf(later:StoredReferences):Bool {
+		if (later == this || values.length == 0)
+			return false;
 		if (later.values.length == 0)
-			return values.length > 0;
+			return true;
 		if (later.typesStart == typesStart && later.methodsStart == methodsStart
 			&& later.values.length == values.length) {
 			var same = true;

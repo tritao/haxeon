@@ -111,20 +111,28 @@ class AliasTable {
 	 */
 	public function useModuleFieldStorage(storage:Map<String, String>, statics:Map<String, Bool>,
 			members:Map<String, Bool>):Void {
-		moduleFieldStorage = storage;
-		typeStatics = statics;
-		moduleMembers = members;
+		moduleFieldStorage = compiler.core.Maps.isEmpty(storage) ? null : storage;
+		typeStatics = compiler.core.Maps.isEmpty(statics) ? null : statics;
+		moduleMembers = compiler.core.Maps.isEmpty(members) ? null : members;
 	}
 
 	/** Whether `path` (`pack.Store.count`) is a static of the module's own class as well as a module-level variable. */
 	public function isTypeStatic(path:String):Bool {
-		var statics = nearest(table -> table.typeStatics);
+		var statics = typeStatics, table = parent;
+		while (statics == null && table != null) {
+			statics = table.typeStatics;
+			table = table.parent;
+		}
 		return statics != null && statics.exists(path);
 	}
 
 	/** Whether `path` (`pack.Settings.hits`) is a module-level variable or function, by its path as a module member. */
 	public function isModuleMember(path:String):Bool {
-		var members = nearest(table -> table.moduleMembers);
+		var members = moduleMembers, table = parent;
+		while (members == null && table != null) {
+			members = table.moduleMembers;
+			table = table.parent;
+		}
 		return members != null && members.exists(path);
 	}
 

@@ -307,6 +307,7 @@ class SessionState {
 			state.lastGoodTokens = TokenTable.empty;
 			state.lastGoodAst = null;
 			state.lastGoodSemanticModel = null;
+			state.bodyReferences = [];
 		}
 	}
 
@@ -397,6 +398,7 @@ class SessionState {
 			state.staticFieldFingerprints = [];
 			state.instanceInitializerFingerprints = [];
 			state.bodyFingerprints = [];
+			state.bodyReferences = [];
 			state.declarationTypeDigests = [];
 			state.inferredSignatures = [];
 			state.keyPathUses = [];

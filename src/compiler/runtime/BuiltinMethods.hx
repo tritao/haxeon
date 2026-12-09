@@ -177,8 +177,20 @@ class BuiltinMethods {
 		return [for (entry in MODULES) if (entry.methods.indexOf(name) >= 0) entry.module];
 
 	/** The modules that give a method named as the last part of the dotted `path`, read in place. */
-	public static function modulesGivingLastOf(path:String):Array<String>
-		return [for (entry in MODULES) if (endsWithMember(path, entry.methods)) entry.module];
+	static final EMPTY_MODULES:Array<String> = [];
+
+	public static function modulesGivingLastOf(path:String):Array<String> {
+		if (path.indexOf(".") < 0)
+			return EMPTY_MODULES;
+		var result:Null<Array<String>> = null;
+		for (entry in MODULES)
+			if (endsWithMember(path, entry.methods)) {
+				if (result == null)
+					result = [];
+				result.push(entry.module);
+			}
+		return result == null ? EMPTY_MODULES : result;
+	}
 
 	/** Whether the last part of the dotted `path` is one of `members`, read in place. */
 	static function endsWithMember(path:String, members:Array<String>):Bool {

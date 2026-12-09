@@ -441,7 +441,7 @@ class DependencyScanner {
 				if (cursor > segmentStart) {
 					var first = name.charCodeAt(segmentStart);
 					if (first >= 65 && first <= 90) {
-						dependencies.required.set(name.substring(0, cursor), true);
+						dependencies.required.set(cursor == length ? name : name.substring(0, cursor), true);
 						return;
 					}
 				}
