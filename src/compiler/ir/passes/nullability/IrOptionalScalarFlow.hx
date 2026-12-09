@@ -114,6 +114,10 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	/** The functions in program order, for the candidates' scalar forms (`finish`). */
 	var originals:Array<IrFunction> = [];
 
+	/** The step that chooses the candidates, memoized in `stageMemos` while the candidate functions and tables hold. */
+	static inline final CHOICE = "optional-scalar-flow-choice";
+
+	final program:Null<IrProgram>;
 	final stageMemos:Null<IrStageMemos>;
 
 	/** By candidate, the version of the function its scalar form is made from. */
@@ -126,10 +130,12 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	var askedNow:Map<String, Bool> = [];
 
 	/** With `stageMemos`, the session's memo derives the scalar forms and helpers (`IrFunctionStages.derived`). */
-	public function new(index:IrProgramIndex, ?builder:IrBodyBuilder, ?stageMemos:IrStageMemos) {
+	public function new(index:IrProgramIndex, ?builder:IrBodyBuilder, ?stageMemos:IrStageMemos,
+			?program:IrProgram) {
 		declarations = index.objects();
 		this.builder = builder;
 		this.stageMemos = stageMemos;
+		this.program = program;
 		objects = index.objectsByName();
 		resolution = IrMethodResolution.of(index);
 		layouts = new IrInlineValueLayout(IrObjectTable.of(objects));
@@ -172,30 +178,100 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		originals = functions;
+		var known = stageMemos,
+			tables = program,
+			memo:Null<compiler.ir.reuse.IrWalkMemo<IrOptionalCandidateRead, Map<String, Bool>>> = null,
+			kept:Null<Map<String, Bool>> = null;
+		if (known != null && tables != null) {
+			var step:compiler.ir.reuse.IrWalkMemo<IrOptionalCandidateRead, Map<String, Bool>> = known.step(CHOICE,
+				IrOptionalCandidateRead.same);
+			kept = step.kept(known.database, tables, functions, [], [], candidateRead);
+			memo = step;
+		}
+		if (kept != null) {
+			for (index in 0...functions.length) {
+				var fn = functions[index];
+				if (summaries[index] & NULLABLE_OBJECTS != 0 && kept.exists(fn.name))
+					candidates.set(fn.name, fn);
+			}
+			if (known != null && known.checks) {
+				var now:Map<String, IrFunction> = [];
+				chooseCandidates(functions, summaries, now, null);
+				if (!sameCandidateNames(now, candidates))
+					throw new InternalError('--check-reuse: the optional scalar flow reused a choice that differs from choosing now');
+			}
+		} else {
+			if (memo != null && known != null)
+				memo.begin(known.database);
+			chooseCandidates(functions, summaries, candidates, memo);
+			if (memo != null && known != null) {
+				var saved:Map<String, Bool> = [];
+				for (name in candidates.keys())
+					saved.set(name, true);
+				memo.end(known.database, saved);
+			}
+		}
+		if (known != null)
+			for (name => fn in candidates)
+				versions.set(name, fn.version);
+	}
+
+	function mayBeCandidate(fn:IrFunction):Bool {
+		if (StringTools.startsWith(fn.name, PREFIX))
+			return false;
+		if (optional(fn.result) != null)
+			return true;
+		for (arg in fn.arguments)
+			if (optional(arg.type) != null)
+				return true;
+		return false;
+	}
+
+	function candidateRead(fn:IrFunction):IrOptionalCandidateRead
+		return mayBeCandidate(fn) ? new IrOptionalCandidateRead(fn) : IrOptionalCandidateRead.NONE;
+
+	function chooseCandidates(functions:Array<IrFunction>, summaries:Array<Int>, chosen:Map<String, IrFunction>,
+			memo:Null<compiler.ir.reuse.IrWalkMemo<IrOptionalCandidateRead, Map<String, Bool>>>):Void {
 		for (index in 0...functions.length) {
 			var fn = functions[index];
-			if (summaries[index] & NULLABLE_OBJECTS == 0 || StringTools.startsWith(fn.name, PREFIX))
+			if (memo != null)
+				memo.summary(fn);
+			if (summaries[index] & NULLABLE_OBJECTS == 0 || !mayBeCandidate(fn))
 				continue;
-			var signature = optional(fn.result) != null;
-			for (arg in fn.arguments)
-				if (optional(arg.type) != null)
-					signature = true;
-			if (signature)
-				candidates.set(fn.name, fn);
+			chosen.set(fn.name, fn);
+		}
+		var saved = chosen == candidates ? null : candidates.copy();
+		if (saved != null) {
+			candidates.clear();
+			for (name => fn in chosen)
+				candidates.set(name, fn);
 		}
 		var changed = true;
 		while (changed) {
 			changed = false;
 			for (fn in functions)
-				if (candidates.exists(fn.name) && !eligible(fn)) {
-					candidates.remove(fn.name);
+				if (chosen.exists(fn.name) && !eligible(fn)) {
+					chosen.remove(fn.name);
+					if (saved != null)
+						candidates.remove(fn.name);
 					changed = true;
 				}
 		}
-		if (stageMemos != null)
-			for (fn in functions)
-				if (candidates.exists(fn.name))
-					versions.set(fn.name, fn.version);
+		if (saved != null) {
+			candidates.clear();
+			for (name => fn in saved)
+				candidates.set(name, fn);
+		}
+	}
+
+	static function sameCandidateNames(left:Map<String, IrFunction>, right:Map<String, IrFunction>):Bool {
+		for (name in left.keys())
+			if (!right.exists(name))
+				return false;
+		for (name in right.keys())
+			if (!left.exists(name))
+				return false;
+		return true;
 	}
 
 	override public function fact(kind:Int, key:String):Int {
@@ -1449,4 +1525,19 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 				body.removeBinding(binding);
 		return IrFunction.ofOwnedBody(body);
 	}
+}
+
+/** What the candidate choice of `IrOptionalScalarFlow` reads of one function: the function when its signature names an optional value, else nothing. */
+@:nullSafety(Strict)
+private class IrOptionalCandidateRead {
+	@:processWide("a shared immutable marker")
+	public static final NONE = new IrOptionalCandidateRead(null);
+
+	public final candidate:Null<IrFunction>;
+
+	public function new(candidate:Null<IrFunction>)
+		this.candidate = candidate;
+
+	public static function same(left:IrOptionalCandidateRead, right:IrOptionalCandidateRead):Bool
+		return left.candidate == right.candidate;
 }

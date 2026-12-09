@@ -547,9 +547,23 @@ class IrPipeline {
 		return assembly;
 	}
 
-	static function optionalScalarFlow(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
+	static function optionalScalarFlow(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass {
+		var view = new IrProgram(context.entryPoint);
+		if (assembly.objects != null)
+			view.objects = assembly.objects;
+		if (assembly.interfaces != null)
+			view.interfaces = assembly.interfaces;
+		if (assembly.enums != null)
+			view.enums = assembly.enums;
+		if (assembly.staticFields != null)
+			view.staticFields = assembly.staticFields;
+		if (assembly.natives != null)
+			view.natives = assembly.natives;
+		if (assembly.cNatives != null)
+			view.cNatives = assembly.cNatives;
 		return new IrOptionalScalarFlow(IrProgramIndex.ofAssembly(assembly), context.passScratch.bodyBuilder,
-			context.stageMemos);
+			context.stageMemos, view);
+	}
 
 	static function staticNullChecks(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
 		return new IrStaticNullChecks(IrProgramIndex.ofAssembly(assembly), context.passScratch.bodyBuilder,

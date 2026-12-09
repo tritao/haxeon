@@ -1071,47 +1071,107 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 			nativeWrapper(native.name, native.arguments, native.result, true);
 		generatedByName = [for (fn in generated) fn.name => fn];
 		// A declaration with no type to change is kept as it is, so what compares the tables compares it by identity.
-		program.objects = [for (object in program.objects)
-			if (!Lambda.exists(object.fields, field -> changes(IrTypeTools.valueType(field.type)))) object else {
-				name: object.name,
-				isValue: object.isValue,
-				nativeLayout: object.nativeLayout,
-				base: object.base,
-				interfaces: object.interfaces,
-				methods: object.methods,
-				fields: [for (field in object.fields)
-					{
-						name: field.name,
-						type: mapped(field.type),
-						nativeLayout: field.nativeLayout
-					}]
-			}];
-		program.staticFields = [for (field in program.staticFields)
-			if (!changes(IrTypeTools.valueType(field.type))) field else {
-				name: field.name, type: mapped(IrTypeTools.valueType(field.type))
-			}];
-		program.interfaces = [for (entry in program.interfaces)
-			if (!Lambda.exists(entry.methods,
-			method -> changes(method.result) || Lambda.exists(method.arguments, changes))) entry else {
-				name: entry.name,
-				bases: entry.bases,
-				methods: [for (method in entry.methods)
-					{
-						name: method.name,
-						arguments: [for (argument in method.arguments) mapped(argument)],
-						result: mapped(method.result)
-					}]
-			}];
-		program.enums = [for (entry in program.enums)
-			if (!Lambda.exists(entry.cases, constructor -> Lambda.exists(constructor.params, changes))) entry else {
-				name: entry.name,
-				isRecursive: entry.isRecursive,
-				inlineStorage: entry.inlineStorage,
-				cases: [for (constructor in entry.cases)
-					{
-						name: constructor.name, params: [for (parameter in constructor.params) mapped(parameter)]
-					}]
-			}];
+		var nextObjects:Null<Array<IrObject>> = null;
+		for (i in 0...program.objects.length) {
+			var object = program.objects[i], dirty = false;
+			for (field in object.fields)
+				if (changes(IrTypeTools.valueType(field.type))) {
+					dirty = true;
+					break;
+				}
+			if (dirty) {
+				if (nextObjects == null)
+					nextObjects = program.objects.copy();
+				nextObjects[i] = {
+					name: object.name,
+					isValue: object.isValue,
+					nativeLayout: object.nativeLayout,
+					base: object.base,
+					interfaces: object.interfaces,
+					methods: object.methods,
+					fields: [for (field in object.fields)
+						{
+							name: field.name,
+							type: mapped(field.type),
+							nativeLayout: field.nativeLayout
+						}]
+				};
+			}
+		}
+		if (nextObjects != null)
+			program.objects = nextObjects;
+		var nextStatics:Null<Array<IrStaticField>> = null;
+		for (i in 0...program.staticFields.length) {
+			var field = program.staticFields[i], valueType = IrTypeTools.valueType(field.type);
+			if (changes(valueType)) {
+				if (nextStatics == null)
+					nextStatics = program.staticFields.copy();
+				nextStatics[i] = {name: field.name, type: mapped(valueType)};
+			}
+		}
+		if (nextStatics != null)
+			program.staticFields = nextStatics;
+		var nextInterfaces:Null<Array<IrInterface>> = null;
+		for (i in 0...program.interfaces.length) {
+			var entry = program.interfaces[i], dirty = false;
+			for (method in entry.methods) {
+				if (changes(method.result)) {
+					dirty = true;
+					break;
+				}
+				for (argument in method.arguments)
+					if (changes(argument)) {
+						dirty = true;
+						break;
+					}
+				if (dirty)
+					break;
+			}
+			if (dirty) {
+				if (nextInterfaces == null)
+					nextInterfaces = program.interfaces.copy();
+				nextInterfaces[i] = {
+					name: entry.name,
+					bases: entry.bases,
+					methods: [for (method in entry.methods)
+						{
+							name: method.name,
+							arguments: [for (argument in method.arguments) mapped(argument)],
+							result: mapped(method.result)
+						}]
+				};
+			}
+		}
+		if (nextInterfaces != null)
+			program.interfaces = nextInterfaces;
+		var nextEnums:Null<Array<IrEnum>> = null;
+		for (i in 0...program.enums.length) {
+			var entry = program.enums[i], dirty = false;
+			for (constructor in entry.cases) {
+				for (parameter in constructor.params)
+					if (changes(parameter)) {
+						dirty = true;
+						break;
+					}
+				if (dirty)
+					break;
+			}
+			if (dirty) {
+				if (nextEnums == null)
+					nextEnums = program.enums.copy();
+				nextEnums[i] = {
+					name: entry.name,
+					isRecursive: entry.isRecursive,
+					inlineStorage: entry.inlineStorage,
+					cases: [for (constructor in entry.cases)
+						{
+							name: constructor.name, params: [for (parameter in constructor.params) mapped(parameter)]
+						}]
+				};
+			}
+		}
+		if (nextEnums != null)
+			program.enums = nextEnums;
 		// What the escapes read: the program's tables as lowered, and the functions' signatures as their rewrite makes them.
 		var view = new IrProgram(program.entryPoint);
 		view.enums = program.enums;
