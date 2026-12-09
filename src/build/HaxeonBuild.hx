@@ -128,7 +128,7 @@ class HaxeonBuild {
 		var artifacts = new ToolArtifacts(root()), prebuilt = Sys.getEnv("HAXEON_COMPILER_SERVER_HL");
 		if (prebuilt == null || prebuilt == "")
 			Sys.putEnv("HAXEON_COMPILER_SERVER_HL", artifacts.resolve({
-				main: "compiler.tools.CompilerServer",
+				main: "tools.CompilerServer",
 				classPaths: [],
 				defines: []
 			}));

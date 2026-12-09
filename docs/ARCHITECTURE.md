@@ -136,7 +136,7 @@ Packages of `src/compiler/`, bottom layer first:
 | `compilation` | One build: `CompilationPipeline`, `FrontendCompilation`, the backend sessions (`HashLinkBackendSession`, `WasmBackendSession`), and the candidate and publication transactions. |
 | root | `Compiler`, the session that holds the last successful build, and `Frontend`, a stateless path from source text to IR. |
 | `service` | The language service, the REPL, and the import lints. |
-| `tools` | The compiler CLI and driver, the compiler worker (`CompilerServer`, `CompilerSession`) and its wire format (`CompilerServerProtocol`, shared with its clients), the memory and allocation censuses, `BootstrapStatus`. |
+| `tools` | The one-shot compiler CLI and driver, the compile session (`CompilerSession`) and the compile server's wire format (`CompilerServerProtocol`, shared with its clients), `BootstrapStatus`. The compile server itself is host code, in the top-level `tools` package. |
 | `formatter`, `documentation` | The source formatter; documentation comments and the Haxe XML writer. |
 
 The rest of the repository:
@@ -144,7 +144,7 @@ The rest of the repository:
 | Path | Holds |
 |---|---|
 | `stdlib/` | The standard library the compiler builds programs against: Haxe's own files and the `haxeon.*` packages. |
-| `lib/portable/` | The `portable.io` and `portable.toml` classes, a class path of the compiler (`common.hxml`). |
+| `lib/portable/` | A class path of the compiler (`common.hxml`) that both builds compile: `portable.io`, `portable.toml`, and the bridges through which the compiler core reaches the host (`portable.Collector`), `std.*` under Haxeon and natives under stock Haxe. Only it and `stdlib/` declare natives. |
 | `native/` | C sources: the runtime compiled into the HashLink VM (`runtime/`), the runtime linked into every `wasm32` module (`wasm/`), and code both share. |
 | `vendor/` | Pinned dependencies: the HashLink fork with the patchable runtime and JIT, the HashLink debugger, libffi, NativeKit, utest, and the vendored `format` library. |
 | `bootstrap/` | The checked-in compiler, `compiler.hl`. |

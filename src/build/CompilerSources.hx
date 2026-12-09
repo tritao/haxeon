@@ -47,7 +47,7 @@ class CompilerSources {
 		return Path.join([checkout(source), ".tools", "haxe", "haxe" + (Sys.systemName() == "Windows" ? ".exe" : "")]);
 
 	/** The compiler worker's entry point (`CompilerClient` builds it to bytecode when nothing prebuilt is current). */
-	public static inline final WORKER_MAIN = "compiler.tools.CompilerServer";
+	public static inline final WORKER_MAIN = "tools.CompilerServer";
 
 	/** The worker's bytecode the native build compiles beside the VM (HAXEON_PREBUILT_WORKER in CMakeLists.txt). */
 	public static inline final PREBUILT_WORKER = "haxeon-compiler-server.hl";

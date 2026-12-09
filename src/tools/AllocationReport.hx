@@ -6,7 +6,7 @@ import sys.FileSystem;
 import sys.io.File;
 
 /** An allocation census as the runtime writes it (`std.memory.Collector.writeCensus`). */
-typedef AllocationCensus = {
+typedef CensusFile = {
 	/** The bytes allocated between two stack samples. */
 	var every:Float;
 
@@ -65,13 +65,13 @@ class AllocationReport {
 			throw new InternalError(USAGE);
 		if (!FileSystem.exists(path))
 			throw new InternalError('No allocation census at $path');
-		var census:AllocationCensus = Json.parse(File.getContent(path));
+		var census:CensusFile = Json.parse(File.getContent(path));
 		Sys.print(report(census, top));
 		return 0;
 	}
 
 	/** The report on `census`, the census's JSON, with the `top` entries of each ranking. */
-	public static function report(census:AllocationCensus, top:Int):String {
+	public static function report(census:CensusFile, top:Int):String {
 		var every = census.every,
 			types = census.types,
 			stacks = census.stacks,

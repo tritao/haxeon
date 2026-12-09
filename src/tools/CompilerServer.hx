@@ -1,10 +1,18 @@
-package compiler.tools;
+package tools;
 
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.PeakProbe;
+import compiler.tools.CompilerArguments;
+import compiler.tools.CompilerDriver;
+import compiler.tools.CompilerRequest;
 import compiler.tools.CompilerServerProtocol;
+import compiler.tools.CompilerSession;
+import compiler.tools.DiagnosticPrinter;
+import compiler.tools.ProcessMemory;
+import compiler.tools.Verbosity;
+import compiler.tools.WholeNumber;
 import portable.Collector;
 import sys.FileSystem;
 import sys.io.File;

@@ -1,6 +1,7 @@
-package compiler.tools;
+package tools;
 
 import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.tools.CompilerSession;
 import portable.Collector;
 import sys.io.File;
 

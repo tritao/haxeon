@@ -347,7 +347,7 @@ clang-cl is the compiler the Windows release uses.
 ## Shipping the compiler and the CLI
 
 The CLI (`haxeon`, the VM running `haxeon-cli.hl`) runs the compiler in three roles: one compile (`compiler.tools.HaxeonCompiler`,
-the one-shot fallback), a compile server per project (`compiler.tools.CompilerServer`, which `build.execution.CompilerClient`
+the one-shot fallback), a compile server per project (`tools.CompilerServer`, which `build.execution.CompilerClient`
 starts and reuses), and the tools that carry the compiler: the language server (`LspMain`, `haxeon lsp`), the typed lint rules
 (`LintMain`) and the FFI tools (`FfiImportMain`, `FfiAuditMain`). Under the JIT each is a bytecode build of its own, made from
 the checkout's sources with the pinned Haxe and cached (the session directory, `out/tools`), and every start of one JITs all of its

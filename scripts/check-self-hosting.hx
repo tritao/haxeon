@@ -19,7 +19,7 @@ function main() {
 	var buildingEntries = [
 		"compiler.tools.HaxeonCompiler", "Main", "FfiImportMain", "FfiAuditMain", "FfiCheckMain", "FfiProjectMain",
 		"EditorServiceMain",
-		"compiler.tools.CompilerServer", "build.HaxeonBuild", "tools.HaxeonCli", "LspMain", "LintMain"
+		"tools.CompilerServer", "build.HaxeonBuild", "tools.HaxeonCli", "LspMain", "LintMain"
 	];
 	var entryGaps:Map<String, String> = [];
 	var root = Path.directory(Script.directory()),
@@ -91,7 +91,7 @@ function main() {
 	],
 		{
 			cwd: root,
-			env: ["HAXEON_COMPILER_SERVER_HL" => '$work/entry-compiler.tools.CompilerServer.hl'],
+			env: ["HAXEON_COMPILER_SERVER_HL" => '$work/entry-tools.CompilerServer.hl'],
 			log: programsLog
 		}) != 0) {
 		var failures = [for (line in sys.io.File.getContent(programsLog).split("\n")) if (StringTools.startsWith(line,

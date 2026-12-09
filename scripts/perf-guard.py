@@ -127,7 +127,7 @@ SOURCE_ROOTS = ["src", "lib/portable", "stdlib"]
 # that couples the two.
 PROGRAM_DIRECTORIES = ["src", "lib"]
 ENTRY = "compiler.tools.HaxeonCompiler"
-SERVER_ENTRY = "compiler.tools.CompilerServer"
+SERVER_ENTRY = "tools.CompilerServer"
 # Where the measured programs and the trees they compile are written (measured_root), set by main. A compile's work follows the
 # length of the paths it reads and writes, so under the output directory, whose path is the checkout's, two checkouts would
 # measure differently with nothing else changed. The logs stay in the output directory.

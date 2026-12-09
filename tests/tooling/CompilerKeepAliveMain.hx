@@ -6,7 +6,7 @@ import sys.thread.Thread;
  * A watch session keeps its compiler worker however long it pauses: its keepalive pings count as activity. Once the
  * session stops pinging (it ended or died), the worker still exits within its idle timeout, as an unused one does.
  */
-@:access(compiler.tools.CompilerServer)
+@:access(tools.CompilerServer)
 class CompilerKeepAliveMain {
 	static final IDLE_SECONDS = 1;
 
@@ -42,7 +42,7 @@ class CompilerKeepAliveMain {
 	}
 
 	static function start(statePath:String):Void {
-		Thread.create(() -> compiler.tools.CompilerServer.serve(statePath));
+		Thread.create(() -> tools.CompilerServer.serve(statePath));
 		var deadline = Sys.time() + 30;
 		while (!FileSystem.exists(statePath) && Sys.time() < deadline)
 			Sys.sleep(0.01);

@@ -72,12 +72,10 @@ scripts/test-driver.sh 4 --suite compiler --test ParserRecovery
 scripts/test-driver.sh 1 --list
 ```
 
-It is `haxeon dev test-driver` after a native build. The driver compiles program cases with the prebuilt compiler;
-`HAXEON_TEST_INTERPRETED=1` makes it compile them with `haxe --run Main` instead, for debugging the compiler's sources under the
-Haxe interpreter. Running `haxe --run driver.TestDriver` by hand skips that setup: it needs the checkout's `hl` on `PATH` and
-`out` (the test libraries the driver's programs load) on the library path.
+It is `haxeon dev test-driver` after a native build. The driver compiles program cases in compile servers built to HashLink
+(`HAXEON_COMPILER_SERVER_HL`, which `haxeon dev test-driver` resolves from the tool cache).
 
-Programs compile in compile servers (`compiler.tools.CompilerServer`), one after another in each, every compile in a fresh session.
+Programs compile in compile servers (`tools.CompilerServer`), one after another in each, every compile in a fresh session.
 Two options check that a server's history cannot change a build. `--check-reuse` rebuilds each program warm after edits and
 compares it with a fresh build of the same text. `--check-isolation` also compiles each program's live build in a server started
 for it alone, which must write the same bytes as the shared server, whatever that compiled before; a difference is state a

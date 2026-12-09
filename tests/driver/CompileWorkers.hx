@@ -15,7 +15,7 @@ typedef CompileOutcome = {
 }
 
 /**
- * A compile server (`compiler.tools.CompilerServer`) this driver started, reached as any client reaches one: through the
+ * A compile server (`tools.CompilerServer`) this driver started, reached as any client reaches one: through the
  * rendezvous file it publishes, a port and a token. It serves one request at a time.
  */
 class CompileWorker {

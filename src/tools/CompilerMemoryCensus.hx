@@ -1,9 +1,10 @@
-package compiler.tools;
+package tools;
 
 import compiler.Compiler;
 import compiler.hl.incremental.HlModuleAssembler;
 import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
 import compiler.syntax.TokenTable;
+import compiler.tools.CompilerSession;
 import portable.Collector;
 import sys.FileSystem;
 import sys.io.File;

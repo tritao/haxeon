@@ -72,7 +72,6 @@ private typedef ActivePipeline = {
 
 class TestRunner {
 	final root:String;
-	final haxe:String;
 	final hl:String;
 
 	/** `--check-reuse`: programs are also rebuilt warm, and every compile checks what it reuses (`CompileOptions.checkReuse`). */
@@ -91,24 +90,18 @@ class TestRunner {
 
 	/**
 	 * The command that starts a compile server (the rendezvous path is appended): the server prebuilt to HashLink bytecode
-	 * (`HAXEON_COMPILER_SERVER_HL`, which `haxeon dev test-driver` provides), else `haxe --run compiler.tools.CompilerServer`.
+	 * (`HAXEON_COMPILER_SERVER_HL`, which `haxeon dev test-driver` provides).
 	 */
 	final serverCommand:Array<String>;
 
 	public function new(root:String) {
 		this.root = root;
 		var suffix = Sys.systemName() == "Windows" ? ".exe" : "";
-		haxe = Path.join([root, ".tools", "haxe", "haxe" + suffix]);
 		hl = Path.join([Sys.getEnv("HAXEON_SDK"), "bin", "hl" + suffix]);
 		var server = Sys.getEnv("HAXEON_COMPILER_SERVER_HL");
-		serverCommand = server != null && server != "" && FileSystem.exists(server) ? [hl, server] : [
-			haxe,
-			"--cwd",
-			root,
-			"common.hxml",
-			"--run",
-			"compiler.tools.CompilerServer"
-		];
+		if (server == null || !FileSystem.exists(server))
+			throw 'HAXEON_COMPILER_SERVER_HL names no compile server build ($server); run the driver through `haxeon dev test-driver`';
+		serverCommand = [hl, server];
 		knownElaborationDifferences = readKnownDifferences(Path.join([
 			root,
 			"tests",

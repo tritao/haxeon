@@ -9,7 +9,7 @@ import haxe.io.Path;
  * every role in which the CLI runs the compiler, chosen by the first argument.
  *
  *   haxeon-aot cli ARGUMENTS  the CLI (`tools.HaxeonCli`), which the `haxeon` launcher runs (native/haxeon_main.c)
- *   haxeon-aot serve STATE    a compile server (`compiler.tools.CompilerServer`), as `hl worker.hl STATE`
+ *   haxeon-aot serve STATE    a compile server (`tools.CompilerServer`), as `hl worker.hl STATE`
  *   haxeon-aot lsp            the language server on standard input and output (`LspMain`), as `haxeon lsp`
  *   haxeon-aot lint ...       the lint rules that need the compiler's analysis (`LintMain`), as `haxeon lint` runs them
  *   haxeon-aot ffi-import ... the C and C++ header importer (`FfiImportMain`), as `haxeon ffi import`
@@ -33,7 +33,7 @@ class CompilerExecutable {
 			case "cli":
 				cli(arguments.slice(1));
 			case "serve":
-				compiler.tools.CompilerServer.run(arguments.slice(1));
+				tools.CompilerServer.run(arguments.slice(1));
 			case "lsp":
 				Sys.exit(LspMain.run(arguments.slice(1)));
 			case "lint":

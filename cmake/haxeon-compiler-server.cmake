@@ -2,7 +2,7 @@
 # its compile arguments, its stamp, and its publication.
 #
 # Included (CMakeLists.txt), it only sets HAXEON_WORKER_ARGUMENTS: the arguments the self-hosted compiler builds the worker
-# with, as build.CompilerSources.selfHostedFlags gives them for compiler.tools.CompilerServer, before --sources-file and
+# with, as build.CompilerSources.selfHostedFlags gives them for tools.CompilerServer, before --sources-file and
 # --output. As a script it runs one step of the rule:
 #
 #   cmake -DMODE=warm -DLIST=<file of paths> -DDONE=<file> -P <this>
@@ -30,7 +30,7 @@
 # The old stamp is removed first and the new one written last, so no moment pairs a stamp with bytecode it does not
 # describe.
 
-set(HAXEON_WORKER_ARGUMENTS --build-mode=release --entry=compiler.tools.CompilerServer --root=src --root=stdlib)
+set(HAXEON_WORKER_ARGUMENTS --build-mode=release --entry=tools.CompilerServer --root=src --root=stdlib)
 if(DEFINED CHECKOUT)
   if(EXISTS "${CHECKOUT}/lib/portable")
     list(APPEND HAXEON_WORKER_ARGUMENTS --root=lib/portable)
