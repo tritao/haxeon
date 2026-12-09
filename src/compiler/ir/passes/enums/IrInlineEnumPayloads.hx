@@ -206,6 +206,16 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 		return inputs;
 	}
 
+	public static function isOpaqueStorageNative(name:String):Bool
+		return IrArrayRuntimeNatives.isStorage(name)
+			|| StringTools.startsWith(name, "__map_")
+			|| name == "__reference_equal";
+
+	static function isAnonymousReflectionHelper(name:String):Bool
+		return StringTools.startsWith(name, "$dynamic-structure:")
+			|| StringTools.endsWith(name, ".__string")
+			&& compiler.semantic.SemanticSignature.isAnonymousName(name.substr(0, name.length - 9));
+
 	static function sameMap(left:Map<String, Bool>, right:Map<String, Bool>):Bool {
 		for (name in left.keys())
 			if (!right.exists(name))
@@ -244,6 +254,10 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 			}
 		var reach = new IrEnumEscapeReach(program, _ -> false);
 		for (fn in functions) {
+			// Synthesized anonymous-record `__string` and `$dynamic-structure:` helpers are only reachable if the
+			// anonymous record itself escapes to Dynamic (which `reach` already traces from the escaping record).
+			if (isAnonymousReflectionHelper(fn.name))
+				continue;
 			var record = memo != null ? memo.summary(fn) : IrEnumPayloadEscapeRecord.of(fn, builder);
 			for (id in record.kindTypes)
 				escape(IrTypeIds.type(id));
@@ -261,7 +275,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 				var name = callees[index], position = arguments[index * 2], type = arguments[index * 2 + 1];
 				if (rooted.length > type && rooted[type])
 					continue;
-				if (natives.exists(name))
+				if (natives.exists(name) && !isOpaqueStorageNative(name))
 					escapeId(type);
 				else {
 					var target = names.get(name);
@@ -286,7 +300,8 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 				index += 3;
 			}
 		}
-		if (IrObjectReflection.usedByProgram(program)) {
+		var reflectionUsed = IrObjectReflection.usedByProgram(program);
+		if (reflectionUsed) {
 			var reflectable = reflectableObjects;
 			if (reflectable != null)
 				for (name in reflectable)
@@ -296,9 +311,45 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 					|| compiler.semantic.SemanticSignature.isAnonymousName(object.name)
 					|| StringTools.startsWith(object.name, IrValueInterfaceBoxes.BOX_PREFIX))
 					escape(Obj(object.name));
+			for (name in reach.collectWalked(REACH, roots, _ -> false, memo == null ? null : stageMemos).keys())
+				eligible.remove(name);
+		} else {
+			// Without object reflection (`Reflect.field`), passing an ordinary class instance through `Dynamic`
+			// (such as `ObjectMap` or a generic callback) cannot expose enums inside its fields to `Std.string` or
+			// `Type.enumParameters` — only `Enum`, `Array`, `Iterator`, `Nullable`, and anonymous records (whose
+			// synthesized `__string` prints their fields) transitively expose enum payloads.
+			var enumsByName = IrProgramIndex.of(program).enumsByName();
+			var seenEnums:Map<String, Bool> = [], seenAnons:Map<String, Bool> = [];
+			var pending:Array<IrType> = roots.copy();
+			while (pending.length > 0) {
+				var current = pending.pop();
+				if (current == null)
+					break;
+				switch current {
+					case Enum(name):
+						if (!seenEnums.exists(name)) {
+							seenEnums.set(name, true);
+							eligible.remove(name);
+							var decl = enumsByName.get(name);
+							if (decl != null)
+								for (c in decl.cases)
+									for (p in c.params)
+										pending.push(p);
+						}
+					case Array(inner) | Iterator(inner) | Nullable(inner):
+						pending.push(inner);
+					case Obj(name) if (compiler.semantic.SemanticSignature.isAnonymousName(name)):
+						if (!seenAnons.exists(name)) {
+							seenAnons.set(name, true);
+							var obj = objects.get(name);
+							if (obj != null)
+								for (f in obj.fields)
+									pending.push(f.type);
+						}
+					default:
+				}
+			}
 		}
-		for (name in reach.collectWalked(REACH, roots, _ -> false, memo == null ? null : stageMemos).keys())
-			eligible.remove(name);
 		return eligible;
 	}
 
@@ -568,32 +619,56 @@ private class IrEnumPayloadEscapeRecord {
 
 	static function read(body:IrBody):IrEnumPayloadEscapeRecord {
 		var record = new IrEnumPayloadEscapeRecord();
+		// A `ToDyn` or `TypeValue` whose only uses are typed array-storage natives or map setters (tracked separately
+		// via `mapStores`) is container transport/allocation, not a Dynamic/reflection escape that observes enum payloads.
+		var deferredSource:Null<Map<Int, Int>> = null;
+		var deferredEscaped:Null<Map<Int, Bool>> = null;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				switch body.opcode(row) {
+					case IrOpcode.ToDyn:
+						if (deferredSource == null)
+							deferredSource = [];
+						deferredSource.set((body.output(row):Int), body.valueTypeId(body.operand(row, 0)));
+					case IrOpcode.TypeValue:
+						if (deferredSource == null)
+							deferredSource = [];
+						deferredSource.set((body.output(row):Int), body.aux(row));
+					default:
+				}
+				row = body.nextRow(row);
+			}
+		}
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var op = body.opcode(row);
+				var storageTransport = false;
+				switch op {
 					case IrOpcode.EnumDynamicBox | IrOpcode.EnumDynamicView | IrOpcode.EnumTagBox
 						| IrOpcode.EnumTagUnbox
-						| IrOpcode.InlineEnumBox | IrOpcode.InlineEnumUnbox | IrOpcode.TypeValue:
+						| IrOpcode.InlineEnumBox | IrOpcode.InlineEnumUnbox:
 						record.escapeType(body.aux(row));
-					case IrOpcode.ToDyn | IrOpcode.ToVirtual | IrOpcode.Throw | IrOpcode.Rethrow:
-						record.escape(body, body.operand(row, 0));
-					case IrOpcode.SafeCast:
-						record.escape(body, body.output(row));
+					case IrOpcode.ToVirtual | IrOpcode.Throw | IrOpcode.Rethrow:
 						record.escape(body, body.operand(row, 0));
 					case IrOpcode.Call:
 						var name = body.symbol(row).name, count = body.operandCount(row);
-						for (index in 0...count) {
-							var type = body.valueTypeId(body.operand(row, index));
-							if (!leads(IrTypeIds.type(type)))
-								continue;
-							if (!record.hasArgument(name, index, type)) {
-								record.callees.push(name);
-								record.arguments.push(index);
-								record.arguments.push(type);
+						var isStorage = IrInlineEnumPayloads.isOpaqueStorageNative(name);
+						var isMapSet = count >= 3 && IrEnumEscapeReach.mapSetter(name);
+						storageTransport = isStorage || isMapSet;
+						if (!isStorage && !isMapSet)
+							for (index in 0...count) {
+								var type = body.valueTypeId(body.operand(row, index));
+								if (!leads(IrTypeIds.type(type)))
+									continue;
+								if (!record.hasArgument(name, index, type)) {
+									record.callees.push(name);
+									record.arguments.push(index);
+									record.arguments.push(type);
+								}
 							}
-						}
-						if (count >= 3 && IrEnumEscapeReach.mapSetter(name)) {
+						if (isMapSet) {
 							record.mapStores.push(body.valueTypeId(body.operand(row, 0)));
 							record.mapStores.push(body.valueTypeId(body.operand(row, 1)));
 							record.mapStores.push(body.valueTypeId(body.operand(row, count - 1)));
@@ -612,9 +687,25 @@ private class IrEnumPayloadEscapeRecord {
 						record.closures.push(body.valueTypeId(body.operand(row, 0)));
 					default:
 				}
+				if (deferredSource != null && !storageTransport && op != IrOpcode.SafeCast) {
+					for (index in 0...body.operandCount(row)) {
+						var opId:Int = body.operand(row, index);
+						if (deferredSource.exists(opId)) {
+							if (deferredEscaped == null)
+								deferredEscaped = [];
+							deferredEscaped.set(opId, true);
+						}
+					}
+				}
 				row = body.nextRow(row);
 			}
 		}
+		if (deferredSource != null && deferredEscaped != null)
+			for (id in deferredEscaped.keys()) {
+				var src = deferredSource.get(id);
+				if (src != null)
+					record.escapeType(src);
+			}
 		return record.escaped.length + record.callees.length + record.closures.length + record.mapStores.length == 0
 			? NONE : record;
 	}

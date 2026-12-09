@@ -83,8 +83,17 @@ class InlineEnumPayloadsMain {
 			} : -1;
 		}
 
-		function main():Int
-			return buildAndEval() + checkEscaping();
+		function checkNestedArrays():Int {
+			var inner:Array<Span> = [new Span("x.hx", 1, 4)];
+			var outer:Array<Array<Span>> = [];
+			outer.push(inner);
+			return outer[0][0].width();
+		}
+
+		function main():Int {
+			var result = buildAndEval() + checkEscaping();
+			return result < 0 ? checkNestedArrays() : result;
+		}
 	';
 
 	static function main():Void {

@@ -113,10 +113,12 @@ class RuntimeTypes {
 		return TypeValues.reference(Parser.widthAlias(name) ?? name, TypeValues.typeValueType(type), span);
 	}
 
+	static final CHECK_SPAN = SourceSpan.generated("runtime-type-check");
+
 	/** Whether `name` names a runtime type (`of` accepts it), without failing for one that does not. */
 	public static function namesType(session:TypingSession, name:String):Bool
 		return try {
-			of(session, name, null);
+			of(session, name, CHECK_SPAN);
 			true;
 		} catch (_:CompileError) false;
 

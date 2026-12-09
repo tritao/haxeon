@@ -1975,10 +1975,18 @@ class IrValueArrayLanes {
 						body.operand(row, 0));
 					case IrOpcode.Call:
 						var name = body.symbol(row).name, found = false;
-						if (ordinaryRef(name) || ordinaryRefNatives.exists(name))
-							for (index in 0...body.operandCount(row))
-								if (laneArray(body, body.operand(row, index)))
-									found = true;
+						if (ordinaryRef(name) || ordinaryRefNatives.exists(name)) {
+							if (body.output(row).exists() && laneArray(body, body.output(row))
+								&& (StringTools.startsWith(name, "__array_alloc_")
+								|| StringTools.startsWith(name, "__array_concat_")
+								|| StringTools.startsWith(name, "__array_splice_")))
+								found = true;
+							if (!found && body.operandCount(row) > 0 && laneArray(body, body.operand(row, 0)))
+								found = true;
+							if (!found && StringTools.startsWith(name, "__array_concat_")
+								&& body.operandCount(row) > 1 && laneArray(body, body.operand(row, 1)))
+								found = true;
+						}
 						found;
 					default: false;
 				};
