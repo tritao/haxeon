@@ -118,7 +118,8 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 		}
 		for (_ in 0...input.count()) {
 			var path = input.text(), digest = [for (_ in 0...4) input.scalar()];
-			var now = FileSystem.exists(path) ? fileDigest(path) : null;
+			var now = try (FileSystem.exists(path)
+				&& !FileSystem.isDirectory(path) ? fileDigest(path) : null) catch (_:haxe.Exception) null;
 			if (now == null || [for (index in 0...4) if (now[index] != digest[index]) index].length > 0)
 				return null;
 		}

@@ -470,8 +470,7 @@ class CompilerSession {
 	 * request's path: a store holds what the session's compiler holds when it is written, the last good build's.
 	 */
 	public function deferQueryStore(request:CompilerRequest):Void
-		if (request.queryStore.match(ReadWrite(_)))
-			unsavedStore = request;
+		unsavedStore = request.queryStore.match(ReadWrite(_)) ? request : null;
 
 	public function hasDeferredQueryStore():Bool
 		return unsavedStore != null;
@@ -540,7 +539,7 @@ class CompilerSession {
 	 * loaded, which a build it answers never does.
 	 */
 	public function storedBuild(request:CompilerRequest):Null<StoredBuild> {
-		if (request.queryStore.match(Off) || compiler != null || !answerable(request))
+		if (request.queryStore.match(Off) || request.session == Fresh || compiler != null || !answerable(request))
 			return null;
 		var host = hostInterfaces(BackendTargets.parse(request.target), request.stdlib);
 		var interfaces:Array<FfiInterfaceSource> = [
@@ -566,6 +565,12 @@ class CompilerSession {
 			baselineOutput: request.baselineOutput != null,
 			importMemory: request.importMemory,
 			sharedMemory: request.sharedMemory == true,
+			memoryBase: request.memoryBase,
+			memoryContract: request.memoryContract,
+			wasmMemoryStats: request.wasmMemoryStats,
+			wasmGcAllocationCount: request.wasmGcAllocationCount,
+			wasmGcStress: request.wasmGcStress,
+			wasmRuntimeNeutral: request.wasmRuntimeNeutral,
 			entry: request.entry,
 			defines: request.defines,
 			// Another set of passes is another session: caches (inlining, pipeline, lowering) hold their results.
@@ -590,8 +595,9 @@ class CompilerSession {
 	/** Whether a build of `request` writes only its output and the files named after it, which a stored result vouches for. */
 	static function answerable(request:CompilerRequest):Bool
 		return !request.live && request.baseline == null && request.publishedOutput == null && request.irOutput == null
-			&& request.inputsOutput == null && request.ffiHeader == null && request.baselineOutput == null
-			&& request.dumpFunction < 0 && !BackendTargets.parse(request.target).match(HashLinkC);
+			&& request.inputsOutput == null && request.apiJsonOutput == null && request.ffiHeader == null
+			&& request.baselineOutput == null && request.dumpFunction < 0
+			&& !BackendTargets.parse(request.target).match(HashLinkC);
 
 	/** The identity of the query store of a session of `configuration`: what it holds is the work of this compiler's build. */
 	function storeIdentity(configuration:String):String

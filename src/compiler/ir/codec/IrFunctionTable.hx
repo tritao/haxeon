@@ -43,6 +43,7 @@ class IrFunctionTable extends QueryObjectTable {
 
 	var next = 0;
 	var nextBody = 0;
+	var generation = 0;
 
 	/** The functions and bodies numbered since the last segment, which it writes. */
 	var pending:Array<IrFunction> = [];
@@ -171,10 +172,11 @@ class IrFunctionTable extends QueryObjectTable {
 	}
 
 	/** Numbers `body`, decoded from the store's body `number` at its first read (`IrStoredBody`), as the body the store holds. */
-	public function bodyDecoded(body:compiler.ir.model.IrBody, number:Int):Void {
+	public function bodyDecoded(body:compiler.ir.model.IrBody, number:Int, bodyGeneration:Int):Void {
 		decodedBodies++;
 		decodedBy.set(reader, (decodedBy.get(reader) ?? 0) + 1);
-		bodyNumbers.set(body, number);
+		if (bodyGeneration == generation)
+			bodyNumbers.set(body, number);
 	}
 
 	/** The index of `type` in the identities of the segment being written, which `typeAt` reads back. */
@@ -228,7 +230,7 @@ class IrFunctionTable extends QueryObjectTable {
 		var bodies = [for (_ in 0...bodyCount) input.bytesInPlace()], identities = IrIdentityReader.of(input.bytes());
 		reading = identities;
 		for (bytes in bodies)
-			loadedBodies.push(new IrStoredBody(this, loadedBodies.length, bytes, identities));
+			loadedBodies.push(new IrStoredBody(this, generation, loadedBodies.length, bytes, identities));
 		storedBodies += bodyCount;
 		nextBody = loadedBodies.length;
 		for (_ in 0...count) {
@@ -253,6 +255,7 @@ class IrFunctionTable extends QueryObjectTable {
 		byVersion.clear();
 		next = 0;
 		nextBody = 0;
+		generation++;
 		pending = [];
 		pendingBodies = [];
 		versions = [];
@@ -274,13 +277,16 @@ class IrFunctionTable extends QueryObjectTable {
 @:nullSafety(Strict)
 private class IrStoredBody {
 	final table:IrFunctionTable;
+	final generation:Int;
 	final number:Int;
 	var bytes:Null<haxe.io.Bytes>;
 	var identities:Null<IrIdentityReader>;
 	var decoded:Null<compiler.ir.model.IrBody> = null;
 
-	public function new(table:IrFunctionTable, number:Int, bytes:haxe.io.Bytes, identities:IrIdentityReader) {
+	public function new(table:IrFunctionTable, generation:Int, number:Int, bytes:haxe.io.Bytes,
+			identities:IrIdentityReader) {
 		this.table = table;
+		this.generation = generation;
 		this.number = number;
 		this.bytes = bytes;
 		this.identities = identities;
@@ -308,7 +314,7 @@ private class IrStoredBody {
 		decoded = made;
 		this.bytes = null;
 		this.identities = null;
-		table.bodyDecoded(made, number);
+		table.bodyDecoded(made, number, generation);
 		return made;
 	}
 }

@@ -367,15 +367,19 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		for (fn in loaded)
 			if (fn == null)
 				return;
+		var keys = [for (fn in loaded)(cast fn:IrFunction).symbol.functionKey()];
 		var named = compiler.ir.model.IrSymbol.functionKeysGiven(), length = named + (named >> 4);
+		for (key in keys)
+			if (key >= length)
+				length = key + 1;
 		functions.resize(length);
 		summaries.resize(length);
 		QueryRead.extend(readMarks, length);
 		QueryRead.extend(changes, 2 * length + 1);
 		for (index in 0...count) {
-			var fn:IrFunction = cast loaded[index], key = fn.symbol.functionKey();
+			var key = keys[index];
 			order.push(key);
-			functions[key] = fn;
+			functions[key] = cast loaded[index];
 			summaries[key] = loadedSummaries[index];
 		}
 		for (place in readPlaces)

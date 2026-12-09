@@ -218,6 +218,8 @@ class QuerySummary extends QueryKindBase {
 	/** Whether some contributor names `key`, recorded as a read of that key. */
 	public function has(database:QueryDatabase, key:Int):Bool {
 		readable();
+		if (key >= keyLimit)
+			keyLimit = key + 1;
 		database.record(this, key + 1);
 		return key < counts.length && counts[key] > 0;
 	}
@@ -385,6 +387,8 @@ class QuerySummary extends QueryKindBase {
 		// The revisions the keys changed at in the process that wrote the segment, which the readers it holds were verified against.
 		for (index in 0...loadedKeys.length) {
 			var key = loadedKeys[index];
+			if (key >= keyLimit)
+				keyLimit = key + 1;
 			if (key + 1 >= changes.length) {
 				QueryRead.extend(counts, key + 1);
 				QueryRead.extend(changes, key + 2);

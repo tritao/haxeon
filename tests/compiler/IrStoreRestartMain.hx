@@ -94,6 +94,13 @@ class IrStoreRestartMain {
 			expect(twice.state.irGeneration.kept(IrSymbol.of(name).id) == fn,
 				'the build from two segments made $name again');
 
+		// Compacting a restarted store (`whole = true`) while loaded bodies are still undecoded writes every kept body under the
+		// new segment's numbering: loading the compacted segment again runs the edited build without misbinding any body.
+		var compacted = edited.state.queries.save(IDENTITY, true).bytes();
+		var fromCompacted = loaded([compacted]);
+		update(fromCompacted, sources);
+		expect(run(fromCompacted.compile("Main")) == 27, "the build from a compacted restarted store runs");
+
 		// A store of another identity is not loaded.
 		expect(!new Compiler("stdlib", null, null, new StoredQueries("another configuration", [whole])).storeLoaded,
 			"a store of another identity loads");

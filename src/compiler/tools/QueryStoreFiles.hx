@@ -158,14 +158,22 @@ class QueryStoreFiles {
 			var used = haxe.io.Path.join([directory, USED]),
 				bytes = 0.0;
 			for (file in files(directory))
-				bytes += FileSystem.stat(file.path).size;
+				try
+					bytes += FileSystem.stat(file.path).size
+				catch (_:haxe.Exception) {}
 			total += bytes;
-			if (directory != current)
+			if (directory != current) {
+				var usedTime = 0.0;
+				try
+					if (FileSystem.exists(used))
+						usedTime = FileSystem.stat(used).mtime.getTime() / 1000
+				catch (_:haxe.Exception) {}
 				stores.push({
 					directory: directory,
-					used: FileSystem.exists(used) ? FileSystem.stat(used).mtime.getTime() / 1000 : 0.0,
+					used: usedTime,
 					bytes: bytes
 				});
+			}
 		}
 		stores.sort((left, right) -> left.used < right.used ? -1 : left.used > right.used ? 1 : 0);
 		for (store in stores)
@@ -174,13 +182,15 @@ class QueryStoreFiles {
 				if (releaseLock == null)
 					continue;
 				remove(store.directory, files(store.directory));
+				try
+					FileSystem.deleteFile(haxe.io.Path.join([store.directory, USED]))
+				catch (_:haxe.Exception) {}
 				total -= store.bytes;
 				releaseLock();
 				// The lock's file and the directory go once the lock is released, which Windows requires: a process that took
-				// the lock meanwhile finds an empty store.
+				// the lock meanwhile finds an empty store, and deleting only the lock file leaves any new segment it wrote.
 				try {
-					for (name in FileSystem.readDirectory(store.directory))
-						FileSystem.deleteFile(haxe.io.Path.join([store.directory, name]));
+					FileSystem.deleteFile(haxe.io.Path.join([store.directory, LOCK]));
 					FileSystem.deleteDirectory(store.directory);
 				} catch (_:haxe.Exception) {}
 			}

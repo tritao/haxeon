@@ -43,22 +43,28 @@ class StoredBuildResultMain {
 		expect(!edited.answered, "a build whose source was edited is built");
 		expect(Sys.command(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [root + "/main.hl"]) == 2, "the edited build runs");
 		expect(build(root, "main.hl").answered, "the build after the edit is answered");
+		expect(!build(root, "main.hl", ["--session=fresh"]).answered,
+			"a fresh-session build is not answered from the store");
 		Sys.println("PASS: a query store answers an unchanged one-shot build, and builds again once an input or output changed");
 	}
 
 	/** One build in a session of its own, as a process of its own runs it, with the store in `root`. */
-	static function build(root:String, output:String):{answered:Bool, warnings:String} {
-		var request = CompilerArguments.parse([
+	static function build(root:String, output:String, ?extra:Array<String>):{answered:Bool, warnings:String} {
+		var args = [
 			"--target=hl",
 			"--entry=Main",
 			"--root=" + root,
 			"--root=stdlib",
 			"--verbosity=normal",
 			"--query-store=" + root + "/store",
-			"--output=" + root + "/" + output,
-			root + "/Main.hx",
-			root + "/Lib.hx"
-		]);
+			"--output=" + root + "/" + output
+		];
+		if (extra != null)
+			for (arg in extra)
+				args.push(arg);
+		args.push(root + "/Main.hx");
+		args.push(root + "/Lib.hx");
+		var request = CompilerArguments.parse(args);
 		var lines:Array<String> = [], warnings = new StringBuf(), session = new CompilerSession();
 		CompilerDriver.compileOnce(request, line -> lines.push(line), session, text -> warnings.add(text));
 		session.saveQueryStore(request);

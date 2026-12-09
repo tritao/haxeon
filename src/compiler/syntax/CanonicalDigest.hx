@@ -634,11 +634,12 @@ class CanonicalDigest {
 				optional(v1, astType);
 				astExpression(v2);
 				span(v3);
-			case Assignment(v0, v1, v2, _, v4):
+			case Assignment(v0, v1, v2, v3, v4):
 				digest.int(5);
 				string(v0);
 				astExpression(v1);
 				span(v2);
+				optionalBool(v3);
 				reference(v4);
 			case TemporaryDeclaration(v0, v1, v2, v3):
 				digest.int(6);
@@ -919,8 +920,7 @@ class CanonicalDigest {
 	function astCatch(node:AstCatch):Void {
 		string(node.name);
 		astType(node.type);
-		if (!skips("statements"))
-			array(node.statements, astStatement);
+		array(node.statements, astStatement);
 		span(node.span);
 	}
 
@@ -946,8 +946,7 @@ class CanonicalDigest {
 	function astSwitchCase(node:AstSwitchCase):Void {
 		array(node.patterns, astExpression);
 		optional(node.guard, astExpression);
-		if (!skips("statements"))
-			array(node.statements, astStatement);
+		array(node.statements, astStatement);
 		span(node.span);
 	}
 
