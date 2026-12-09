@@ -174,10 +174,20 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			kept = memo.kept(known.database, program, functions, [argumentsOnly ? "arguments only" : ""], [],
 				choiceRead);
 		if (kept != null) {
-			for (name in kept.candidates)
-				candidates.set(name, bodyNamed(name));
-			for (name in kept.pinned)
-				pinnedCandidates.set(name, bodyNamed(name));
+			for (name in kept.candidates) {
+				var fn = functionNamed(name);
+				if (fn == null)
+					throw new InternalError('Missing scalar ABI candidate "$name"');
+				candidates.set(name, fn.encodedBody());
+				inputs.set(name, fn.version);
+			}
+			for (name in kept.pinned) {
+				var fn = functionNamed(name);
+				if (fn == null)
+					throw new InternalError('Missing scalar ABI candidate "$name"');
+				pinnedCandidates.set(name, fn.encodedBody());
+				inputs.set(name, fn.version);
+			}
 			for (name in kept.freshOnly)
 				freshOnly.set(name, true);
 			for (name in kept.terminalOnly)
@@ -190,12 +200,19 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			memo.begin(known.database);
 			choose(functions, summaries, memo);
 			memo.end(known.database, chosen());
+			for (name in candidates.keys()) {
+				var fn = functionNamed(name);
+				if (fn != null)
+					inputs.set(name, fn.version);
+			}
+			for (name in pinnedCandidates.keys()) {
+				var fn = functionNamed(name);
+				if (fn != null)
+					inputs.set(name, fn.version);
+			}
 		}
 		candidatesPrint = printCandidates();
 		anyCandidate = !Maps.isEmpty(candidates) || !Maps.isEmpty(pinnedCandidates);
-		for (fn in functions)
-			if (candidates.exists(fn.name) || pinnedCandidates.exists(fn.name))
-				inputs.set(fn.name, fn.version);
 	}
 
 	/** The body of the function `name` of the program. */

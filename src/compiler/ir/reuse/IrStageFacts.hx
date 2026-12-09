@@ -218,9 +218,9 @@ class IrStageFacts extends QueryKindBase {
 	 * each that changed (`IrFactReaders.changed`): the keys of `stage` whose memos may not hold, which the run verifies, while
 	 * it takes the others as they are.
 	 */
-	public function markReaders(database:QueryDatabase, space:Int, stage:IrFactReaders):Void {
+	public function markReaders(database:QueryDatabase, space:Int, stage:IrFactReaders):Bool {
 		readerKinds[space] = stage;
-		var revision = database.revision, run = runs[space];
+		var revision = database.revision, run = runs[space], marked = false;
 		for (id in spaceFacts[space]) {
 			var head = readerHead[id];
 			if (head == 0)
@@ -232,11 +232,13 @@ class IrStageFacts extends QueryKindBase {
 			var edge = head - 1;
 			while (edge >= 0) {
 				stage.changed(edgeReader[edge], run);
+				marked = true;
 				edge = edgeNext[edge];
 			}
 		}
 		if (edgeReader.length > 2 * edgesKept + 65536)
 			compactReaders();
+		return marked;
 	}
 
 	function compactReaders():Void {
@@ -361,6 +363,9 @@ class IrFactVisits<V> implements IrFactReaders {
 
 	var visit:Array<Int> = [];
 
+	/** Whether any slot in this stage read a query kind other than `IrStageFacts` (`ALWAYS_VISITED`). */
+	public var hasAlwaysVisited(default, null):Bool = false;
+
 	public function new(kind:compiler.query.ComputedQueryKind<V>)
 		this.kind = kind;
 
@@ -391,13 +396,16 @@ class IrFactVisits<V> implements IrFactReaders {
 			else
 				only = false;
 		}
-		if (!only)
+		if (!only) {
+			hasAlwaysVisited = true;
 			mark(slot, IrStageFacts.ALWAYS_VISITED);
-		else if (slot < visit.length)
+		} else if (slot < visit.length)
 			visit[slot] = 0;
 	}
 
 	/** Forgets every mark, with the memos (`IrStageMemos.clear`). */
-	public function clear():Void
+	public function clear():Void {
 		visit = [];
+		hasAlwaysVisited = false;
+	}
 }

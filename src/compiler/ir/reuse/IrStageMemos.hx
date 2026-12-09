@@ -329,6 +329,12 @@ class IrStageQueries {
 
 	var requests:Map<Int, Array<IrStageRequest>> = [];
 
+	/** Whether any slot in this stage has a non-zero summary. */
+	public var hasSummaries(default, null):Bool = false;
+
+	/** Whether any slot in this stage has recorded helper requests. */
+	public var hasRequests(default, null):Bool = false;
+
 	/** Which memos read a fact that changed (`IrFactVisits`). */
 	public final visits:IrStageFacts.IrFactVisits<IrFunction>;
 
@@ -424,12 +430,14 @@ class IrStageQueries {
 			compiler.query.QueryKind.QueryRead.extend(inputs, functions.capacity());
 		inputs[slot] = input;
 		if (summary != 0) {
+			hasSummaries = true;
 			if (slot >= summaries.length)
 				compiler.query.QueryKind.QueryRead.extend(summaries, functions.capacity());
 			summaries[slot] = summary;
 		} else if (slot < summaries.length)
 			summaries[slot] = 0;
 		if (asked != null) {
+			hasRequests = true;
 			if (slot >= asks.length)
 				compiler.query.QueryKind.QueryRead.extend(asks, functions.capacity());
 			asks[slot] = 1;
@@ -461,9 +469,11 @@ class IrStageQueries {
 		functions.clear();
 		inputs = [];
 		summaries = [];
+		hasSummaries = false;
 		visits.clear();
 		asks = [];
 		requests = [];
+		hasRequests = false;
 		parts.clear();
 		sharedParts.clear();
 		functionsByKey.truncate(0);

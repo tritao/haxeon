@@ -190,15 +190,26 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 			default: null;
 		};
 
+	final helperByType:Map<Int, Null<String>> = [];
+
 	/** The helper that checks a cast from `Dyn` to `type`, made the first time it is asked for; null when the cast is not checked. */
 	function helperFor(type:IrType):Null<String> {
+		var typeId = IrTypeIds.id(type);
+		if (helperByType.exists(typeId))
+			return helperByType.get(typeId);
 		var request = target(type);
-		if (request == null)
+		if (request == null) {
+			helperByType.set(typeId, null);
 			return null;
+		}
 		var key = IrTypeIdentity.text(type), existing = helpers.get(key);
-		if (existing != null) return existing;
+		if (existing != null) {
+			helperByType.set(typeId, existing);
+			return existing;
+		}
 		var name = PREFIX + key;
 		helpers.set(key, name);
+		helperByType.set(typeId, name);
 		var functions = known;
 		if (functions == null) throw new InternalError("Checked casts made a helper before indexing the program");
 		if (functions.exists(name)) return name;

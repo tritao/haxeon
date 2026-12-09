@@ -88,13 +88,14 @@ class IrFunctionStages {
 		kind.reserve(count, partKeys == null ? IrSymbol.functionKeysGiven() : 0);
 		// The slot of each function, its complement for one whose memo was not made from it: the second loop then reads nothing
 		// of a function it takes as held.
+		var readSummaries = stage.hasSummaries || checks;
 		for (index in 0...count) {
 			var fn = functions[index],
 				key = fn.symbol.functionKey(),
 				slot = kind.slotFor(partKeys == null ? key : stage.partKey(partKeys, key));
 			if (stage.madeFrom(slot, fn.version)) {
 				slots[index] = slot;
-				summaries[index] = stage.keptSummary(slot, fn, pass, checks, name);
+				summaries[index] = readSummaries ? stage.keptSummary(slot, fn, pass, checks, name) : 0;
 			} else {
 				slots[index] = ~slot;
 				summaries[index] = pass.summarize(fn);
@@ -104,18 +105,37 @@ class IrFunctionStages {
 		pass.prepare(functions, summaries, names);
 		// A held key whose memo was verified in the stage's last run and read no fact that changed since is taken without verifying
 		// it: the run brings the facts its memos read up to date first, and marks the readers of those that changed.
-		facts.markReaders(database, space, stage.visits);
+		var anyMarked = facts.markReaders(database, space, stage.visits);
 		var reader = new IrFactReader(pass, facts, database),
 			output:Null<Array<IrFunction>> = null,
 			since = IrFunction.versionsGiven(),
 			previous = facts.previousRun(space),
-			run = facts.runOf(space);
+			run = facts.runOf(space),
+			fastVisits = !anyMarked && !stage.visits.hasAlwaysVisited && previous != 0 && !checks,
+			hasRequests = stage.hasRequests;
 		for (index in 0...count) {
 			var slot = slots[index], same = slot >= 0;
-			if (same && previous != 0 && kind.verifiedIn(slot) == previous && stage.visits.unchanged(slot, run))
-				kind.hold(database, slot);
-			else if (!same || !kind.current(database, slot))
-				same = false;
+			if (fastVisits) {
+				if (same && kind.verifiedIn(slot) == previous) {
+					kind.hold(database, slot);
+					var kept = kind.value(slot);
+					if (kept != functions[index]) {
+						if (output == null)
+							output = functions.copy();
+						output[index] = kept;
+					} else if (output != null)
+						output[index] = kept;
+					if (hasRequests)
+						stage.replay(slot, pass);
+					continue;
+				} else if (!same || !kind.current(database, slot))
+					same = false;
+			} else {
+				if (same && previous != 0 && kind.verifiedIn(slot) == previous && stage.visits.unchanged(slot, run))
+					kind.hold(database, slot);
+				else if (!same || !kind.current(database, slot))
+					same = false;
+			}
 			if (same) {
 				var kept = kind.value(slot);
 				if (kept != functions[index]) {
@@ -124,7 +144,8 @@ class IrFunctionStages {
 					output[index] = kept;
 				} else if (output != null)
 					output[index] = kept;
-				stage.replay(slot, pass);
+				if (hasRequests)
+					stage.replay(slot, pass);
 				if (checks)
 					check(name, pass, reader, stage, slot, functions[index], summaries[index], database);
 				continue;

@@ -570,15 +570,26 @@ class IrInterfaceDispatchPlan {
 				|| !IrTypeIdentity.same(contract.result, signature.result))
 				return false;
 		}
-		var matched = 0;
+		var matched = 0,
+			targetsByObject:Null<Map<String, DispatchTarget>> = null;
+		if (targets.length > 8) {
+			targetsByObject = [];
+			for (kept in targets)
+				targetsByObject.set(kept.object, kept);
+		}
 		function check(candidate:IrObject):Bool {
 			var id = classIds.get(candidate.name);
 			if (candidate.isValue || id == null)
 				return true;
 			var target:Null<DispatchTarget> = null;
-			for (kept in targets)
-				if (kept.object == candidate.name)
-					target = kept;
+			if (targetsByObject != null)
+				target = targetsByObject.get(candidate.name);
+			else
+				for (kept in targets)
+					if (kept.object == candidate.name) {
+						target = kept;
+						break;
+					}
 			// A target's value name is its class name's own part, so a class it was is checked by that name.
 			var className = target == null
 				? (StringTools.startsWith(candidate.name, IrValueInterfaceBoxes.BOX_PREFIX) ? null : candidate.name)
