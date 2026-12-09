@@ -82,9 +82,12 @@ private typedef CleanupRegion = {
 
 /** What generating one function keeps while it goes: the open cleanup regions, the optional places its locals name, and the counters that keep its temporaries apart. */
 private class FunctionScratch {
+	static final EMPTY_STRINGS:Map<String, String> = [];
+
 	public var cleanupRegions:Array<CleanupRegion> = [];
 	public var loweringScopedDisposal = false;
 	public final localOptionalPlaces = new haxe.ds.ObjectMap<TypedLocal, OptionalFieldPlace>();
+	public var hasOptionalPlaces = false;
 	public var arrayValuePlaceSerial = 0;
 
 	public var observableAccessSerial = 0;
@@ -92,21 +95,60 @@ private class FunctionScratch {
 	public var valueConstructor:Null<String>;
 
 	/** The function's locals kept in a cell, and its captures that are cells, with the cell's class (`TypedFunction`). */
-	public var cells:Map<String, String> = [];
+	public var cells:Map<String, String> = EMPTY_STRINGS;
 
-	public var cellCaptures:Map<String, String> = [];
+	public var cellCaptures:Map<String, String> = EMPTY_STRINGS;
 
 	/** The locals derived from another local (its cell, a tuple subject's elements), one object per local and spelling. */
 	final derivedLocals = new haxe.ds.ObjectMap<TypedLocal, Map<String, TypedLocal>>();
+	var hasDerivedLocals = false;
 
 	public function new(isConstructor:Bool)
 		observableConstructorInitialization = isConstructor;
 
+	/** Resets every scratch field for the next top-level function without reallocating the scratch object or maps. */
+	public function reset(isConstructor:Bool):Void {
+		cleanupRegions.truncate(0);
+		loweringScopedDisposal = false;
+		if (hasOptionalPlaces) {
+			localOptionalPlaces.clear();
+			hasOptionalPlaces = false;
+		}
+		arrayValuePlaceSerial = 0;
+		observableAccessSerial = 0;
+		observableConstructorInitialization = isConstructor;
+		valueConstructor = null;
+		cells = EMPTY_STRINGS;
+		cellCaptures = EMPTY_STRINGS;
+		if (hasDerivedLocals) {
+			derivedLocals.clear();
+			hasDerivedLocals = false;
+		}
+	}
+
+	/** Releases references held by the scratch after a top-level function finishes. */
+	public function release():Void {
+		cleanupRegions.truncate(0);
+		valueConstructor = null;
+		cells = EMPTY_STRINGS;
+		cellCaptures = EMPTY_STRINGS;
+		if (hasOptionalPlaces) {
+			localOptionalPlaces.clear();
+			hasOptionalPlaces = false;
+		}
+		if (hasDerivedLocals) {
+			derivedLocals.clear();
+			hasDerivedLocals = false;
+		}
+	}
+
 	/** The local spelt `text` that `base` derives, the same object each time it is asked for. */
 	public function derivedLocal(base:TypedLocal, text:String):TypedLocal {
 		var derived = derivedLocals.get(base);
-		if (derived == null)
+		if (derived == null) {
 			derivedLocals.set(base, derived = []);
+			hasDerivedLocals = true;
+		}
 		var local = derived.get(text);
 		if (local == null)
 			derived.set(text, local = new TypedLocal(text));
@@ -365,10 +407,20 @@ class IrGenerator {
 	 * Every function is generated with scratch state of its own (`FunctionScratch`): its IR must not depend on how many functions were
 	 * generated before it, or a function generated again would never equal its earlier IR.
 	 */
+	/** Per-function scratch reused across top-level `generateBody` calls; nested calls allocate their own. */
+	final reusableScratch = new FunctionScratch(false);
+	var reusableScratchInUse = false;
+
 	function generateBody(fn:TypedFunction, kind:compiler.ir.model.IrFunction.IrFunctionKind,
 			retention:compiler.ir.model.IrFunction.IrRetention):IrFunction {
-		var outer = scratch;
-		scratch = new FunctionScratch(fn.isConstructor);
+		var outer = scratch,
+			usingReusable = !reusableScratchInUse;
+		if (usingReusable) {
+			reusableScratchInUse = true;
+			reusableScratch.reset(fn.isConstructor);
+			scratch = reusableScratch;
+		} else
+			scratch = new FunctionScratch(fn.isConstructor);
 		var owner = fn.physicalOwner == null ? fn.owner : fn.physicalOwner;
 		if (fn.isConstructor && owner != null && facts.valueClasses.exists(owner))
 			scratch.valueConstructor = owner;
@@ -377,9 +429,17 @@ class IrGenerator {
 		try {
 			var body = generateFunctionBody(fn, kind, retention);
 			scratch = outer;
+			if (usingReusable) {
+				reusableScratch.release();
+				reusableScratchInUse = false;
+			}
 			return body;
 		} catch (error:haxe.Exception) {
 			scratch = outer;
+			if (usingReusable) {
+				reusableScratch.release();
+				reusableScratchInUse = false;
+			}
 			throw error;
 		}
 	}
@@ -389,39 +449,46 @@ class IrGenerator {
 		var localTypes:IrLocalTypes = new IrLocalTypes(),
 			builder = new IrLocalsBuilder(ssaScratch, localTypes, inlineValueObjects);
 		// Arguments are defined at entry, before anything the body emits.
-		var receiverType = implicitReceiverType(fn), passed:Array<TypedLocal> = [];
+		var receiverType = implicitReceiverType(fn),
+			hasCells = !compiler.core.Maps.isEmpty(fn.cells),
+			passed:Null<Array<TypedLocal>> = hasCells ? [] : null;
 		if (receiverType != null) {
 			localTypes.set(TypedLocal.RECEIVER, receiverType);
 			builder.argument(TypedLocal.RECEIVER, receiverType);
 		}
-		var units:Array<TypedLocal> = [];
+		var units:Null<Array<TypedLocal>> = null;
 		for (argument in fn.arguments) {
 			var type = lowerType(argument.type), local = argument.local;
 			localTypes.set(local, type);
 			builder.debugLocal(local, fn.span, fn.span.end);
 			// A `Void` parameter takes no argument (`VoidArguments`): the body reads it as the unit value.
-			if (type.match(Void))
+			if (type.match(Void)) {
+				if (units == null)
+					units = [];
 				units.push(local);
-			else {
+			} else {
 				builder.argument(local, type);
-				passed.push(local);
+				if (passed != null)
+					passed.push(local);
 			}
 		}
-		for (local in units)
-			builder.store(local, builder.constVoid());
+		if (units != null)
+			for (local in units)
+				builder.store(local, builder.constVoid());
 		if (scratch.valueConstructor != null) {
 			var valueType:IrType = Obj(scratch.valueConstructor);
 			localTypes.set(TypedLocal.RECEIVER, valueType);
 			builder.store(TypedLocal.RECEIVER, builder.valueInit(scratch.valueConstructor));
 		}
-		for (name => cellClass in fn.cells)
-			for (local in passed)
-				if (local.text == name) {
-					var cell = builder.newObject(cellClass);
-					localTypes.set(scratch.cellLocal(local), Obj(cellClass));
-					builder.fieldSet(cell, "value", builder.load(local, localTypes.get(local)));
-					builder.store(scratch.cellLocal(local), cell);
-				}
+		if (passed != null)
+			for (name => cellClass in fn.cells)
+				for (local in passed)
+					if (local.text == name) {
+						var cell = builder.newObject(cellClass);
+						localTypes.set(scratch.cellLocal(local), Obj(cellClass));
+						builder.fieldSet(cell, "value", builder.load(local, localTypes.get(local)));
+						builder.store(scratch.cellLocal(local), cell);
+					}
 		lowerStatements(fn.statements, builder, localTypes, fn.span.end);
 		if (!builder.isTerminated()) {
 			if (scratch.valueConstructor != null)
@@ -598,6 +665,7 @@ class IrGenerator {
 							path: place.path,
 							checkedDepth: place.path.length + 1
 						});
+						scratch.hasOptionalPlaces = true;
 					}
 				case TAssign(local, value, _):
 					var loweredValue = lowerExpression(value, builder, localTypes),

@@ -7,6 +7,9 @@ import compiler.types.analysis.Scope;
 
 /** Mutable state owned by one function or lambda while its body is checked. */
 class TypingContext {
+	/** Shared empty substitution map for non-generic bodies; never mutated. */
+	public static final EMPTY_SUBSTITUTIONS:Map<String, CompilerType> = [];
+
 	/** Whether this body is a unit's outermost, which records the unit's reads until it is left (`TypingSession.enterBody`). */
 	public var recordsReads = false;
 
@@ -137,6 +140,6 @@ class TypingContext {
 		this.functionName = name;
 		this.sourceFunctionName = sourceFunctionName == null ? name : sourceFunctionName;
 		this.owner = lexicalOwner;
-		this.typeSubstitutions = typeSubstitutions == null ? [] : typeSubstitutions;
+		this.typeSubstitutions = typeSubstitutions == null ? EMPTY_SUBSTITUTIONS : typeSubstitutions;
 	}
 }

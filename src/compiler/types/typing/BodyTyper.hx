@@ -113,6 +113,8 @@ class BodyTyper implements BodyTyping {
 	}
 
 	static function declarationTypeSubstitutions(owner:String, parameters:Array<String>):Map<String, CompilerType> {
+		if (parameters.length == 0)
+			return TypingContext.EMPTY_SUBSTITUTIONS;
 		var result:Map<String, CompilerType> = [];
 		for (parameter in parameters)
 			result.set(parameter, TTypeParameter(DeclarationId.of(owner), parameter));
