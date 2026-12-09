@@ -2,15 +2,14 @@ package tools.dev;
 
 import compiler.core.InternalError;
 import haxe.io.Path;
-import tools.dev.ToolArtifacts.ToolCompiler;
 import tools.dev.ToolArtifacts.ToolRequest;
 
 /**
  * `haxeon dev`: commands for working on this checkout itself, not on a project.
  *
- *   haxeon dev tool-path [--stock-haxe] [--cp DIR]... [--define NAME[=VALUE]]... MAIN
- *       Print the path of a HashLink build of the entry point MAIN, built with the checked-in compiler (with the pinned stock Haxe
- *       given --stock-haxe) and cached by content (ToolArtifacts).
+ *   haxeon dev tool-path [--cp DIR]... [--define NAME[=VALUE]]... MAIN
+ *       Print the path of a HashLink build of the entry point MAIN, built with the checked-in compiler and cached by content
+ *       (ToolArtifacts).
  *       Build diagnostics go to stderr; stdout is only the path.
  *
  *   haxeon dev hl-stat MODULE [--ops [N]] [--top N] [--dump NAME [--index I]] [--around OPCODE] [--sections] [--link OUT]
@@ -20,7 +19,7 @@ import tools.dev.ToolArtifacts.ToolRequest;
  *   haxeon dev tool-build-mode
  *       Print the build mode tool artifacts are built in (ToolArtifacts.BUILD_MODE), for scripts that build them.
  *
- *   haxeon dev run [--stock-haxe] [--cp DIR]... [--define NAME[=VALUE]]... MAIN [arguments]
+ *   haxeon dev run [--cp DIR]... [--define NAME[=VALUE]]... MAIN [arguments]
  *       Run that build of MAIN on this checkout's VM with the arguments and the caller's streams and directory.
  *
  *   haxeon dev format [--check] [--changed]
@@ -82,32 +81,27 @@ class DevCommand {
 	}
 
 	static function toolPath(arguments:Array<String>, home:String):Int {
-		var tool = toolRequest(arguments, "tool-path");
-		if (tool == null)
+		var request = toolRequest(arguments, "tool-path");
+		if (request == null)
 			return usage(2);
 		if (arguments.length != 0)
 			throw new InternalError("tool-path takes one main class");
-		Sys.println(new ToolArtifacts(home, tool.compiler).resolve(tool.request));
+		Sys.println(new ToolArtifacts(home).resolve(request));
 		return 0;
 	}
 
-	/** `haxeon dev run [--stock-haxe] [--cp DIR]... [--define NAME[=VALUE]]... MAIN [arguments]`: run an entry point of this checkout. */
+	/** `haxeon dev run [--cp DIR]... [--define NAME[=VALUE]]... MAIN [arguments]`: run an entry point of this checkout. */
 	static function runEntry(arguments:Array<String>, home:String):Int {
-		var tool = toolRequest(arguments, "run");
-		return tool == null ? usage(2) : new ToolArtifacts(home, tool.compiler).run(tool.request, arguments);
+		var request = toolRequest(arguments, "run");
+		return request == null ? usage(2) : new ToolArtifacts(home).run(request, arguments);
 	}
 
 	/** Reads the options and the main class from the front of `arguments`, leaving what follows the main class in it. */
-	static function toolRequest(arguments:Array<String>, command:String):Null<{
-		request:ToolRequest,
-		compiler:ToolCompiler
-	}> {
-		var classPaths:Array<String> = [], defines:Array<String> = [], compiler = ToolCompiler.Haxeon;
+	static function toolRequest(arguments:Array<String>, command:String):Null<ToolRequest> {
+		var classPaths:Array<String> = [], defines:Array<String> = [];
 		while (arguments.length > 0) {
 			var argument = arguments.shift();
 			switch argument {
-				case "--stock-haxe":
-					compiler = StockHaxe;
 				case "--cp" | "--define":
 					if (arguments.length == 0)
 						throw new InternalError('Option "$argument" takes a value');
@@ -118,7 +112,7 @@ class DevCommand {
 				case _ if (StringTools.startsWith(argument, "-")):
 					throw new InternalError('Unknown $command option: $argument');
 				case _:
-					return {request: {main: argument, classPaths: classPaths, defines: defines}, compiler: compiler};
+					return {main: argument, classPaths: classPaths, defines: defines};
 			}
 		}
 		return null;
@@ -194,8 +188,8 @@ class DevCommand {
 	/** The overview and each command's help share the same usage and descriptions. */
 	static final HELP = [
 		{
-			usage: "tool-path [--stock-haxe] [--cp DIR]... [--define NAME[=VALUE]]... MAIN",
-			summary: "Print the path of a cached HashLink build of the entry point MAIN (built with the pinned Haxe)"
+			usage: "tool-path [--cp DIR]... [--define NAME[=VALUE]]... MAIN",
+			summary: "Print the path of a cached HashLink build of the entry point MAIN (built with the checked-in compiler)"
 		},
 		{
 			usage: "hl-stat MODULE [--ops [N]] [--top N] [--dump NAME [--index I]] [--around OPCODE] [--sections] [--link OUT]",
@@ -206,7 +200,7 @@ class DevCommand {
 			summary: "Print the build mode tool artifacts are built in (the checked-in bootstrap's)"
 		},
 		{
-			usage: "run [--stock-haxe] [--cp DIR]... [--define NAME[=VALUE]]... MAIN [arguments]",
+			usage: "run [--cp DIR]... [--define NAME[=VALUE]]... MAIN [arguments]",
 			summary: "Run that build of MAIN with the arguments (the benchmarks: run --cp benchmarks BenchmarkMain)"
 		},
 		{

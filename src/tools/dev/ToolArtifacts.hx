@@ -11,19 +11,6 @@ import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
 
-/** Which compiler builds the tools of a checkout. */
-enum ToolCompiler {
-	/**
-	 * Haxeon, the default, run as the checked-in compiler (`bootstrap/compiler.hl`): pinned, so an edit to the sources rebuilds only
-	 * the tools, not first the compiler that builds them. The pre-push hook and CI check that it still builds the compiler from the
-	 * sources (tests/integration/test-bootstrap-loads.sh); `haxeon dev bootstrap` refreshes it.
-	 */
-	Haxeon;
-
-	/** The pinned stock Haxe (`haxeon dev tool-path --stock-haxe`), the reference a Haxeon-built tool can be compared with. */
-	StockHaxe;
-}
-
 /** An entry point of this checkout to build to HashLink bytecode. */
 typedef ToolRequest = {
 	/** The `-main` class, such as `compiler.tools.HaxeonCompiler`. */
@@ -39,8 +26,10 @@ typedef ToolRequest = {
 /**
  * HashLink builds of this checkout's own entry points (the compiler, the build tool, the CLI, test mains), kept in `out/tools` under a
  * hash of everything the build reads: `common.hxml` and every file under its class paths and the extra ones, the compiler that builds
- * it with its standard library, and the request itself. Haxeon builds them, or stock Haxe when asked (`ToolCompiler`). A script asks for a tool by its main class and gets the same file until one of those
- * inputs changes, so no script builds its own temporary copy or hands a path to its children.
+ * it with its standard library, and the request itself. The checked-in compiler (`bootstrap/compiler.hl`) builds them: pinned, so an
+ * edit to the sources rebuilds only the tools, not first the compiler that builds them. The pre-push hook and CI check that it still
+ * builds the compiler from the sources (tests/integration/test-bootstrap-loads.sh); `haxeon dev bootstrap` refreshes it. A script asks
+ * for a tool by its main class and gets the same file until one of those inputs changes, so no script builds its own temporary copy or hands a path to its children.
  *
  * Builds go to a temporary file renamed into place, so a reader never sees a partial one. Two callers that miss at once both build and
  * the second rename is dropped; scripts that start many children resolve their tools first. The newest builds of each main are kept,
@@ -64,11 +53,9 @@ class ToolArtifacts {
 
 	final home:String;
 	final directory:String;
-	final compiler:ToolCompiler;
 
-	public function new(home:String, compiler = ToolCompiler.Haxeon) {
+	public function new(home:String) {
 		this.home = Path.normalize(home);
-		this.compiler = compiler;
 		directory = Path.join([this.home, "out", "tools"]);
 	}
 
@@ -82,15 +69,12 @@ class ToolArtifacts {
 	/** The path of an up-to-date build of `request`, building it first when there is none. Throws when the build fails. */
 	public function resolve(request:ToolRequest):String {
 		validateMain(request.main);
-		var builder = compiler == Haxeon ? bootstrapCompiler() : null,
+		var builder = bootstrapCompiler(),
 			key = key(request, builder).substr(0, 16),
 			output = Path.join([directory, '${request.main}-$key.hl']);
 		if (FileSystem.exists(output))
 			return output;
-		if (builder == null)
-			buildWithHaxe(request, output);
-		else
-			buildWithHaxeon(builder, request, output);
+		buildWithHaxeon(builder, request, output);
 		prune(request.main, output);
 		return output;
 	}
@@ -116,23 +100,16 @@ class ToolArtifacts {
 		return result;
 	}
 
-	public function haxe():String {
-		var path = Path.join([home, ".tools", "haxe", "haxe" + (Sys.systemName() == "Windows" ? ".exe" : "")]);
-		if (!FileSystem.exists(path))
-			throw new InternalError('Missing pinned Haxe compiler: $path; run scripts/bootstrap-tools.sh first');
-		return path;
-	}
-
-	/** The digest of what a build of `request` reads; `builder` is the Haxeon compiler that builds it, or null for stock Haxe. */
-	function key(request:ToolRequest, builder:Null<String>):String {
+	/** The digest of what a build of `request` reads; `builder` is the Haxeon compiler that builds it. */
+	function key(request:ToolRequest, builder:String):String {
 		var text = new StringBuf();
 		text.add('format $FORMAT\nmain ${request.main}\n');
 		for (define in request.defines)
 			text.add('define $define\n');
-		text.add(builder == null ? 'haxe ${digestFile(haxe())}\n' : 'haxeon ${digestFile(builder)} $BUILD_MODE\n');
+		text.add('haxeon ${digestFile(builder)} $BUILD_MODE\n');
 		text.add('common.hxml ${digestFile(Path.join([home, "common.hxml"]))}\n');
 		var roots = commonClassPaths().concat(request.classPaths);
-		roots.push(builder == null ? Path.join([".tools", "haxe", "std"]) : "stdlib");
+		roots.push("stdlib");
 		for (root in roots) {
 			var absolute = absolutePath(root);
 			if (!FileSystem.exists(absolute) || !FileSystem.isDirectory(absolute))
@@ -159,33 +136,6 @@ class ToolArtifacts {
 
 	static function digestFile(path:String):String
 		return ContentDigest.makeHex(File.getBytes(path));
-
-	function buildWithHaxe(request:ToolRequest, output:String):Void {
-		ensureDirectory(directory);
-		var temporary = Path.join([
-			directory,
-			'.${Path.withoutDirectory(output)}.${Std.int(Sys.time() * 1000) % 100000000}-${Std.random(1000000)}.hl'
-		]),
-			arguments = [
-				"--cwd",
-				home,
-				"common.hxml"
-			];
-		for (classPath in request.classPaths)
-			arguments = arguments.concat(["-cp", classPath]);
-		for (define in request.defines)
-			arguments = arguments.concat(["-D", define]);
-		arguments = arguments.concat(["-main", request.main, "-hl", temporary]);
-		var status = runForwardingToStderr(haxe(), arguments);
-		if (status != 0 || !FileSystem.exists(temporary)) {
-			removeQuietly(temporary);
-			throw new InternalError('Building ${request.main} with the pinned Haxe failed (exit $status)');
-		}
-		if (FileSystem.exists(output)) // Another caller built the same inputs meanwhile; its file is equivalent.
-			removeQuietly(temporary);
-		else
-			FileSystem.rename(temporary, output);
-	}
 
 	/**
 	 * Builds `request` with the Haxeon compiler `builder`. The build writes files of its own beside its output, which no tool reads,

@@ -2,7 +2,6 @@ package build;
 
 import haxe.io.Path;
 import tools.dev.ToolArtifacts;
-import tools.dev.ToolArtifacts.ToolCompiler;
 import build.BuildEnvironment;
 import build.BuildPlanner;
 import build.execution.ActionId;

@@ -559,7 +559,7 @@ class HaxeonCli {
 		if (source == null)
 			Sys.println('ok: Haxeon release ${HaxeonSdk.field(home, "version")} (${HaxeonSdk.field(home, "platform")}, $home)');
 		// A checkout builds the compiler from its sources with its self-hosted compiler; a release ships it built. The pinned
-		// Haxe is only for tests and the dev tools built with --stock-haxe, so its absence is no failure.
+		// Haxe is only for the bootstrap's seed and driver and for tests, so its absence is no failure.
 		if (source != null) {
 			missingRequired = reportPath("self-hosted compiler", Path.join([source, "bootstrap", "compiler.hl"]), true)
 				|| missingRequired;

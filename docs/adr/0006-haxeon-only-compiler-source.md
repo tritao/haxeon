@@ -15,7 +15,7 @@ compiling with stock Haxe, so that it can use Haxeon-only language and library f
 The compiler's source compiles with both the pinned stock Haxe (`.tools/haxe`) and Haxeon:
 
 - **Stock Haxe builds** the bootstrap's seed only when the checked-in compiler can no longer build the sources (`haxeon dev
-  bootstrap` falls back to it), and any tool on request (`haxeon dev tool-path --stock-haxe`).
+  bootstrap` falls back to it), and runs the bootstrap driver (`build.HaxeonBuild`) in its interpreter.
 - **Haxeon builds** the CLI the native build publishes, the development tools (`haxeon dev tool-path`, `ToolArtifacts`), among
   them the test driver and the test mains it runs, the checked-in release bootstrap (`bootstrap/compiler.hl`, ADR 0003 §12)
   from the one before it, and, in the self-hosting check, itself to a fixed point. The tools build with the checked-in compiler, which is pinned, so an edit does not
@@ -106,6 +106,21 @@ become structs are immutable and compared by value, never by identity.
 Order: gate 1 is language and runtime work and comes first; gates 2 and 3 are build work and can go in parallel; gate 4 is
 measured last. The first compiler records to become structs are `SourceSpan`, the IR operand, and the interned symbol and
 name ids of ADR 0003 decision 5.
+
+## Amendment: stock Haxe builds only the seed (2026-12-09)
+
+Until the switch, stock Haxe has two jobs left, and the dual-build rule covers only what they reach:
+
+- **The seed:** `compiler.tools.HaxeonCompiler`, the one-shot compiler, and so the compiler core (`compiler.*` except the
+  compile server's host side) with `lib/portable`.
+- **The bootstrap driver:** `build.HaxeonBuild` and the `build` package, run in stock Haxe's interpreter, which binds no
+  HashLink natives.
+
+Everything else is Haxeon-only and imports the standard library directly: the compile server, the build client's worker
+management, the language server, the watcher, the live host and the development tools. `haxeon dev tool-path --stock-haxe`,
+the stock-built tool kept to compare behaviour with, is gone; the self-hosting check's seed-against-stage-1 comparison is
+the oracle. The core reaches the host only through `lib/portable`, whose bridges use `std.*` under Haxeon and bind the
+natives directly under stock Haxe, so only `stdlib/` and `lib/portable/` declare natives or name `hl.*` types.
 
 ## Consequences
 

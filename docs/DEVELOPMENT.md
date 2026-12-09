@@ -383,8 +383,7 @@ probe=$(scripts/haxeon dev tool-path --cp tests/runtime GcCensusMain)
 
 Haxeon builds them in release mode, run as the checked-in compiler (`bootstrap/compiler.hl`). That compiler is pinned, so an edit
 to the sources rebuilds only the tools, not first the compiler that builds them; the `bootstrap-loads` check keeps it able to build
-the current sources, and `haxeon dev bootstrap` refreshes it. `--stock-haxe` builds one with the pinned stock Haxe instead, to
-compare a tool's behaviour between the two.
+the current sources, and `haxeon dev bootstrap` refreshes it.
 
 Builds live in `out/tools/<main>-<key>.hl`. The key hashes `common.hxml`, every file under its class paths and any `--cp` directories,
 the compiler that builds it with its standard library, and the `--define` values, so an unchanged tree reuses the last build and any
