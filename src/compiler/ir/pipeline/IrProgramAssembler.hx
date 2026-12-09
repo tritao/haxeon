@@ -912,42 +912,15 @@ class IrProgramAssembler {
 		var stageMemos = context.stageMemos,
 			needsKey = [for (native in program.cNatives) native.name].concat(bindings).join("\n");
 		// What a function needs of the runtime surface.
-		function take(needs:IrRuntimeNeeds):Void {
-			var flags = needs.flags;
-			if (flags & IrRuntimeNeeds.EXCEPTION != 0)
-				needsExceptionRuntime = true;
-			if (flags & IrRuntimeNeeds.TYPE_TEST != 0)
-				needsTypeTestRuntime = true;
-			if (flags & IrRuntimeNeeds.CLOSURE_TYPE_TEST != 0)
-				needsClosureTypeTestRuntime = true;
-			if (flags & IrRuntimeNeeds.DYNAMIC_EQUALITY != 0)
-				needsDynamicEquality = true;
-			if (flags & IrRuntimeNeeds.MAP_WALK != 0)
-				needsMapWalk = true;
-			if (flags & IrRuntimeNeeds.SIZED_BOX != 0)
-				needsSizedBoxes = true;
-			if (flags & IrRuntimeNeeds.DYNAMIC_OBJECT_TYPE_ID != 0)
-				needsDynamicObjectTypeId = true;
-			if (flags & IrRuntimeNeeds.EXACT_TYPE_TEST != 0)
-				needsExactTypeTestRuntime = true;
-			if (flags & IrRuntimeNeeds.OBJECT_EXACT_TYPE_TEST != 0)
-				needsObjectExactTypeTest = true;
-			if (flags & IrRuntimeNeeds.ARRAY != 0)
-				needsArrayRuntime = true;
-			if (flags & IrRuntimeNeeds.TYPED_REF_ARRAY != 0)
-				needsTypedRefArrayRuntime = true;
-			if (flags & IrRuntimeNeeds.ARRAY_CAST != 0)
-				needsArrayCastRuntime = true;
-			if (flags & IrRuntimeNeeds.ANY_ARRAY != 0)
-				needsAnyArrayRuntime = true;
-			if (flags & IrRuntimeNeeds.STRING != 0)
-				needsStringRuntime = true;
-			if (flags & IrRuntimeNeeds.UNREACHABLE != 0)
-				needsUnreachable = true;
-			for (name in needs.fastPaths)
-				stringFastPathNames.set(name, true);
-			for (name in needs.maps)
-				mapRuntimeNames.set(name, true);
+		var needFlags = 0;
+		inline function take(needs:IrRuntimeNeeds):Void {
+			needFlags |= needs.flags;
+			if (needs.fastPaths.length > 0)
+				for (name in needs.fastPaths)
+					stringFastPathNames.set(name, true);
+			if (needs.maps.length > 0)
+				for (name in needs.maps)
+					mapRuntimeNames.set(name, true);
 		}
 		for (index in 0...allFunctions.length) {
 			var fn = allFunctions[index],
@@ -965,6 +938,36 @@ class IrProgramAssembler {
 		// function a later edit reaches then calls only natives the running module has. What C natives a body calls is its own.
 		for (fn in context.unreachedBodies)
 			take(IrRuntimeNeeds.of(fn, builder, cNativeNames, runtimeSymbols, needsKey, stageMemos));
+		if (needFlags & IrRuntimeNeeds.EXCEPTION != 0)
+			needsExceptionRuntime = true;
+		if (needFlags & IrRuntimeNeeds.TYPE_TEST != 0)
+			needsTypeTestRuntime = true;
+		if (needFlags & IrRuntimeNeeds.CLOSURE_TYPE_TEST != 0)
+			needsClosureTypeTestRuntime = true;
+		if (needFlags & IrRuntimeNeeds.DYNAMIC_EQUALITY != 0)
+			needsDynamicEquality = true;
+		if (needFlags & IrRuntimeNeeds.MAP_WALK != 0)
+			needsMapWalk = true;
+		if (needFlags & IrRuntimeNeeds.SIZED_BOX != 0)
+			needsSizedBoxes = true;
+		if (needFlags & IrRuntimeNeeds.DYNAMIC_OBJECT_TYPE_ID != 0)
+			needsDynamicObjectTypeId = true;
+		if (needFlags & IrRuntimeNeeds.EXACT_TYPE_TEST != 0)
+			needsExactTypeTestRuntime = true;
+		if (needFlags & IrRuntimeNeeds.OBJECT_EXACT_TYPE_TEST != 0)
+			needsObjectExactTypeTest = true;
+		if (needFlags & IrRuntimeNeeds.ARRAY != 0)
+			needsArrayRuntime = true;
+		if (needFlags & IrRuntimeNeeds.TYPED_REF_ARRAY != 0)
+			needsTypedRefArrayRuntime = true;
+		if (needFlags & IrRuntimeNeeds.ARRAY_CAST != 0)
+			needsArrayCastRuntime = true;
+		if (needFlags & IrRuntimeNeeds.ANY_ARRAY != 0)
+			needsAnyArrayRuntime = true;
+		if (needFlags & IrRuntimeNeeds.STRING != 0)
+			needsStringRuntime = true;
+		if (needFlags & IrRuntimeNeeds.UNREACHABLE != 0)
+			needsUnreachable = true;
 		program.interfaces = interfaces == null ? [] : interfaces;
 		program.enums = IrEnumRuntimeSpecializations.materialize(enums == null ? [] : enums, allFunctions,
 			objects == null ? [] : objects,

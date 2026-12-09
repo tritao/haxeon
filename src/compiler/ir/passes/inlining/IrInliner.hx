@@ -103,7 +103,7 @@ class IrObjectFact {
 		var known = this.object;
 		if (known == null || object == null)
 			return known == object;
-		if (!compiler.ir.model.IrDeclarationEquality.sameObject(known, object))
+		if (known != object && !compiler.ir.model.IrDeclarationEquality.sameObject(known, object))
 			return false;
 		var before = this.subclasses;
 		if (before == null || subclasses == null)
@@ -729,7 +729,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			?instrument:IrInstrumentationScope, ?stageMemos:IrStageMemos):Array<String> {
 		var settings = options == null ? new compiler.CompileOptions() : options;
 		var inliner = new IrInliner(program, cache, profile, settings, stageMemos),
-			functions:Array<IrFunction> = [],
+			inputFunctions = program.functions,
+			unique = inliner.functions.length == inputFunctions.length,
+			output:Null<Array<IrFunction>> = null,
 			changed:Array<String> = [];
 		var published:Array<Null<IrFunction>> = [];
 		published.resize(IrSymbol.functionKeysGiven());
@@ -738,11 +740,12 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			instrumented:Null<Map<String, {source:IrFunction, scope:String, result:IrFunction}>> = instrument == null
 				? null : [];
 		// Every function is inlined before any is cleaned up: a caller inlines a callee's form before its cleanup, which edits it.
-		for (fn in program.functions)
-			inliner.inlinedVersion(inliner.idOfKey(fn.symbol.functionKey()));
-		for (fn in program.functions) {
-			var key = fn.symbol.functionKey(),
-				id = inliner.idOfKey(key),
+		for (id in 0...inliner.functions.length)
+			inliner.inlinedVersion(id);
+		for (index in 0...inputFunctions.length) {
+			var fn = inputFunctions[index],
+				key = fn.symbol.functionKey(),
+				id = unique ? index : inliner.idOfKey(key),
 				inlined = inliner.done[id],
 				result:IrFunction;
 			// Keep inlining decisions based on the original post-inline bodies. Removing dead values in a memoized callee
@@ -778,13 +781,19 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			} else if (previous == null)
 				changed.push(fn.name);
 			inliner.keepCleaned(id, cleaned);
-			functions.push(result);
+			if (result != fn) {
+				if (output == null)
+					output = inputFunctions.copy();
+				output[index] = result;
+			} else if (output != null)
+				output[index] = result;
 			published[key] = result;
 			var instrumentedEntry = instrumented == null ? null : instrumented.get(fn.name);
 			if (instrumentedEntry != null)
 				instrumentedEntry.result = result;
 		}
-		program.functions = functions;
+		if (output != null)
+			program.functions = output;
 		IrOpportunityCensus.report(program, inliner.allowInline);
 		cache.published = published;
 		cache.instrumented = instrumented;

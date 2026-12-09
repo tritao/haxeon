@@ -360,12 +360,17 @@ class IrVerifier {
 		for (object in program.objects)
 			if (object.isValue) {
 				var name = object.name + ".new",
-					constructor = signature(name),
 					fn = functionsByName.find(name);
-				if (constructor != null && !sameType(constructor.result, Obj(object.name)))
-					throw new InternalError('IR value constructor "$name" must return its value');
-				if (constructor != null && fn != null && fn.arguments.length > 0 && fn.arguments[0].name == "this")
-					throw new InternalError('IR value constructor "$name" must not take a receiver');
+				if (fn != null) {
+					if (!sameType(fn.result, Obj(object.name)))
+						throw new InternalError('IR value constructor "$name" must return its value');
+					if (fn.arguments.length > 0 && fn.arguments[0].name == "this")
+						throw new InternalError('IR value constructor "$name" must not take a receiver');
+				} else {
+					var constructor = natives.get(name);
+					if (constructor != null && !sameType(constructor.result, Obj(object.name)))
+						throw new InternalError('IR value constructor "$name" must return its value');
+				}
 			}
 		// A method slot has one physical signature, its topmost declaration's. An override in it with another one is handed
 		// values it does not expect when called through the slot (IrOverrideBridges gives such overrides a bridge). Calls are
@@ -373,9 +378,45 @@ class IrVerifier {
 		for (object in program.objects)
 			if (object.base != null)
 				for (method in object.methods) {
-					var own = signature(method.functionName.name),
-						slot = slotSignature(objects, object.base, method.name, signature);
-					if (own != null && slot != null && !sameSlotSignature(own, slot))
+					var ownFn = functionsByName.find(method.functionName.name);
+					if (ownFn != null) {
+						var slotFn:Null<IrFunction> = null,
+							slotNative:Null<IrSignature> = null,
+							current = objects.get(object.base);
+						while (current != null) {
+							for (baseMethod in current.methods)
+								if (baseMethod.name == method.name) {
+									var declared = functionsByName.find(baseMethod.functionName.name);
+									if (declared != null) {
+										slotFn = declared;
+										slotNative = null;
+									} else {
+										var nat = natives.get(baseMethod.functionName.name);
+										if (nat != null) {
+											slotNative = nat;
+											slotFn = null;
+										}
+									}
+								}
+							current = current.base == null ? null : objects.get(current.base);
+						}
+						if (slotFn != null) {
+							if (ownFn != slotFn && !sameFunctionSlotSignature(ownFn, slotFn)) {
+								var own = signatureOf(ownFn), slot = signatureOf(slotFn);
+								throw new InternalError('IR override "${method.functionName}" of slot "${method.name}" takes ${own.arguments.slice(1)} and returns ${own.result}, but the slot takes ${slot.arguments.slice(1)} and returns ${slot.result}');
+							}
+						} else if (slotNative != null) {
+							var own = signatureOf(ownFn);
+							if (!sameSlotSignature(own, slotNative))
+								throw new InternalError('IR override "${method.functionName}" of slot "${method.name}" takes ${own.arguments.slice(1)} and returns ${own.result}, but the slot takes ${slotNative.arguments.slice(1)} and returns ${slotNative.result}');
+						}
+						continue;
+					}
+					var own = natives.get(method.functionName.name);
+					if (own == null)
+						continue;
+					var slot = slotSignature(objects, object.base, method.name, signature);
+					if (slot != null && !sameSlotSignature(own, slot))
 						throw new InternalError('IR override "${method.functionName}" of slot "${method.name}" takes ${own.arguments.slice(1)} and returns ${own.result}, but the slot takes ${slot.arguments.slice(1)} and returns ${slot.result}');
 				}
 		// Private enum records and values containing opaque references need logical escape adapters.
@@ -1587,6 +1628,15 @@ class IrVerifier {
 	}
 
 	/** The signature of the topmost declaration of `name` at or above `objectName`: the physical signature of its slot. */
+	static function sameFunctionSlotSignature(a:IrFunction, b:IrFunction):Bool {
+		if (a.arguments.length != b.arguments.length || !sameType(a.result, b.result))
+			return false;
+		for (index in 1...a.arguments.length)
+			if (!sameType(a.arguments[index].type, b.arguments[index].type))
+				return false;
+		return true;
+	}
+
 	static function slotSignature(objects:Map<String, IrObject>, objectName:String, name:String,
 			signature:String->Null<IrSignature>):Null<IrSignature> {
 		var found:Null<IrSignature> = null,
