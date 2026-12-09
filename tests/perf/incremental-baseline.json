@@ -2,7 +2,7 @@
 	"about": "scripts/perf-guard.py, incremental part: the compile server built in release mode from the checkout, compiling a copy of the frozen input (self-compile-baseline.json's input_revision) through cold, no-op, body-edit, signature-edit and late body-edit builds; and a development-mode session on the compile-speed benchmark's generated program at two sizes (the generated_ metrics). Measured on Linux x86-64; scripts/perf-guard.py --update writes the metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason), in the commit that moves it. Tolerances are fractions of the value (tolerance) or counts (tolerance_abs).",
 	"metrics": {
 		"cold_allocated_bytes": {
-			"value": 3301570432,
+			"value": 3064394600,
 			"tolerance": 0.02,
 			"why": "A cold build in a session that keeps its state: deterministic for a given source tree; the slack absorbs ordinary code growth."
 		},
@@ -17,7 +17,7 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"noop_allocated_bytes": {
-			"value": 3897704,
+			"value": 3634792,
 			"tolerance": 0.02,
 			"why": "A no-op rebuild of a warm session: deterministic; it reads and compares the sources and reuses the module."
 		},
@@ -37,10 +37,9 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"body_edit_allocated_bytes": {
-			"value": 104253216,
+			"value": 90447376,
 			"tolerance": 0.02,
-			"why": "A body-only edit of the entry module: deterministic for a given source tree.",
-			"raise_reason": "Plain non-live server builds now reuse Compiler.cachedCompileResult on no-op (cutting first no-op by -39.4 MB, no-op by -22.2 MB / -74% instructions, and signature-edit live memory by -94.5 MB), so the one-time lazy ModuleFunctionEdges/ProgramUnits warmup moved from first no-op to the first real edit (body edit 1); steady body edits 2-6 remain 66.7 MB."
+			"why": "A body-only edit of the entry module: deterministic for a given source tree."
 		},
 		"body_edit_retyped_functions": {
 			"value": 3,
@@ -59,10 +58,9 @@
 			"why": "Deterministic; the slack absorbs synthesized helpers that come and go with ordinary code changes."
 		},
 		"body_edit_stage_rewrites": {
-			"value": 40,
+			"value": 27,
 			"tolerance_abs": 0,
-			"why": "The edited function and its lambda through each per-function stage, and the entry: a helper a stage makes again each build shows up here as a step of a dozen or more.",
-			"raise_reason": "the class-type-tests stage (IrClassTypeTests) rewrites each edited function that holds a type test into class-id helper calls; the edit's function catches, so +1 rewrite"
+			"why": "The edited function and its lambda through each per-function stage, and the entry: a helper a stage makes again each build shows up here as a step of a dozen or more."
 		},
 		"signature_edit_allocated_bytes": {
 			"value": 897528568,
@@ -82,9 +80,10 @@
 			"raise_reason": "frozen inputs moved to 7bbb01be1f47: std.math.Constants is deleted: constants moved onto the number types (ADR 0007 section 26)"
 		},
 		"signature_edit_stage_rewrites": {
-			"value": 32498,
+			"value": 34476,
 			"tolerance": 0.02,
-			"why": "What the retyped functions and their dependents make again through the stages: deterministic; the slack absorbs stages added or dropped."
+			"why": "What the retyped functions and their dependents make again through the stages: deterministic; the slack absorbs stages added or dropped.",
+			"raise_reason": "the owner specializations whose methods construct the edited InternalError are generated again; main kept their bodies from before the edit"
 		},
 		"late_body_edit_allocated_bytes": {
 			"value": 69442880,
@@ -97,10 +96,9 @@
 			"why": "Deterministic; the slack absorbs synthesized helpers that come and go with ordinary code changes."
 		},
 		"late_body_edit_stage_rewrites": {
-			"value": 40,
+			"value": 27,
 			"tolerance_abs": 0,
-			"why": "As body_edit_stage_rewrites, after the signature edit.",
-			"raise_reason": "the class-type-tests stage (IrClassTypeTests) rewrites each edited function that holds a type test into class-id helper calls; the edit's function catches, so +1 rewrite"
+			"why": "As body_edit_stage_rewrites, after the signature edit."
 		},
 		"server_live_bytes": {
 			"value": 792000000,
@@ -113,14 +111,16 @@
 			"why": "Growth of the live data over the last two body edits, after the session has settled: steady to a fraction of a megabyte between runs. Keeping each build's compile result, whose IR mostly shares the session's, adds about eight megabytes a build, so the slack is a few megabytes."
 		},
 		"noop_instructions": {
-			"value": 40000000,
+			"value": 44979340,
 			"tolerance": 0.03,
-			"why": "Main-thread instructions of a no-op rebuild of a warm session, measured as body_edit_instructions is (the median of three): the floor every build in the server pays, reading and comparing the sources and reusing the module."
+			"why": "Main-thread instructions of a no-op rebuild of a warm session, measured as body_edit_instructions is (the median of three): the floor every build in the server pays, reading and comparing the sources and reusing the module.",
+			"raise_reason": "perf-guard passes --query-store and the query store checks kept inputs/memos (+5M over origin/main 40M floor)"
 		},
 		"body_edit_instructions": {
-			"value": 910000000,
+			"value": 965767016,
 			"tolerance": 0.03,
-			"why": "Main-thread instructions of the body edit, from perf, in a session of its own without the census and invalidation reports, from a server settled after the build before: what an edit costs before the user can run it. The median of three edits; compared only where perf is installed and allowed."
+			"why": "Main-thread instructions of the body edit, from perf, in a session of its own without the census and invalidation reports, from a server settled after the build before: what an edit costs before the user can run it. The median of three edits; compared only where perf is installed and allowed.",
+			"raise_reason": "query store per-build checks of kept IR memos, walk tables and contributions on top of origin/main 0.91G baseline (0.93G-0.97G)"
 		},
 		"body_edit_collections": {
 			"value": 0.0,
@@ -133,24 +133,28 @@
 			"why": "Milliseconds of those collections (the runtime's mark time, gc_mark_micros), the mean of the three: the collector's work, which main-thread instructions leave out as the collector marks on threads of its own. Wall time on a shared machine varies by a third between runs, so the slack catches a collection that costs half again more, not drift."
 		},
 		"signature_edit_instructions": {
-			"value": 21175010481,
+			"value": 21957826053,
 			"tolerance": 0.03,
-			"why": "Main-thread instructions of the signature edit, measured as body_edit_instructions is."
+			"why": "Main-thread instructions of the signature edit, measured as body_edit_instructions is.",
+			"raise_reason": "the owner specialization methods generated again (signature_edit_stage_rewrites) and the reads each retyped unit records (the query store, ADR 0025)"
 		},
 		"generated_300_body_edit_instructions": {
-			"value": 250000000,
+			"value": 263591867,
 			"tolerance": 0.03,
-			"why": "Main-thread instructions of a body edit in a development-mode session (what `haxeon build` asks for, with the IR verifier) on the compile-speed benchmark's generated program at 300 units, the median of three, measured as body_edit_instructions is. The small end of the slope (generated_body_edit_per_unit_instructions)."
+			"why": "Main-thread instructions of a body edit in a development-mode session (what `haxeon build` asks for, with the IR verifier) on the compile-speed benchmark's generated program at 300 units, the median of three, measured as body_edit_instructions is. The small end of the slope (generated_body_edit_per_unit_instructions).",
+			"raise_reason": "query store per-build checks of kept IR memos and walk tables over origin/main 0.25G baseline"
 		},
 		"generated_1200_body_edit_instructions": {
-			"value": 850000000,
+			"value": 888019341,
 			"tolerance": 0.03,
-			"why": "The same body edit on the generated program at 1,200 units: it retypes and regenerates the same few functions as at 300, so what it costs more is per-build work over the whole program. The large end of the slope."
+			"why": "The same body edit on the generated program at 1,200 units: it retypes and regenerates the same few functions as at 300, so what it costs more is per-build work over the whole program. The large end of the slope.",
+			"raise_reason": "query store per-build checks of kept IR memos and walk tables over origin/main 0.85G baseline"
 		},
 		"generated_body_edit_per_unit_instructions": {
-			"value": 666667,
+			"value": 693808,
 			"tolerance": 0.03,
-			"why": "The body edit's instructions per generated unit, (1,200-unit edit - 300-unit edit) / 900: the per-build whole-program floors, which a change that makes them follow what changed lowers. The target of the edit-latency work; the frozen input, one size, cannot show it. Runs repeat it within 0.2%; the slack is the other instruction metrics'."
+			"why": "The body edit's instructions per generated unit, (1,200-unit edit - 300-unit edit) / 900: the per-build whole-program floors, which a change that makes them follow what changed lowers. The target of the edit-latency work; the frozen input, one size, cannot show it. Runs repeat it within 0.2%; the slack is the other instruction metrics'.",
+			"raise_reason": "query store per-unit memo and contribution checks (+27k/unit over origin/main 667k/unit baseline)"
 		}
 	}
 }
