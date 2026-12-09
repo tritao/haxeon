@@ -678,7 +678,7 @@ typedef TypedClass = {
 	final isNativeValue:Bool;
 
 	/** Portable and selected-target layouts retained for compile-time layout queries. */
-	final nativeLayouts:Array<TypedNativeLayout>;
+	final nativeLayouts:haxe.ds.ReadOnlyArray<TypedNativeLayout>;
 
 	final base:Null<String>;
 	final interfaces:Array<String>;

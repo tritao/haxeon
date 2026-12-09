@@ -15,7 +15,7 @@ import sys.io.File;
 /** The source locations of one function's opcodes, by the function's index; `locations[i]` belongs to opcode i. */
 typedef HlOpcodeSourceSpanGroup = {
 	final index:Int;
-	final locations:Array<HlDebugLocation>;
+	final locations:haxe.ds.ReadOnlyArray<HlDebugLocation>;
 
 	/** The function's instructions, which say which of them are written (`HlWriter.layout`). */
 	final opcodes:Array<HlInstruction>;

@@ -657,7 +657,8 @@ class IrProgramAssembler {
 		return true;
 	}
 
-	static function selectedNativeLayout(layouts:Array<TypedNativeLayout>, target:String):Null<TypedNativeLayout> {
+	static function selectedNativeLayout(layouts:haxe.ds.ReadOnlyArray<TypedNativeLayout>,
+			target:String):Null<TypedNativeLayout> {
 		for (layout in layouts)
 			if (layout.target == target)
 				return layout;

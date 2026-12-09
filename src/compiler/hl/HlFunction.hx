@@ -79,28 +79,22 @@ typedef HlDebugAssignment = {
 
 /** HashLink bytecode function after register allocation and symbol resolution. */
 class HlFunction {
-	static final EMPTY_DEBUG_LOCATIONS:Array<HlDebugLocation> = [];
-	static final EMPTY_DEBUG_ASSIGNMENTS:Array<HlDebugAssignment> = [];
-	static final EMPTY_ANCHORS:Array<Int> = [];
-
 	public final type:Int;
 	public final functionIndex:Int;
 	public final registers:Array<Int>;
 	public final opcodes:Array<HlInstruction>;
-	public final debugLocations:Array<HlDebugLocation>;
-	public final debugAssignments:Array<HlDebugAssignment>;
+	public final debugLocations:haxe.ds.ReadOnlyArray<HlDebugLocation>;
+	public final debugAssignments:haxe.ds.ReadOnlyArray<HlDebugAssignment>;
 
 	public function new(type:Int, functionIndex:Int, registers:Array<Int>, opcodes:Array<HlInstruction>,
-			?debugLocations:Array<HlDebugLocation>,
-			?debugAssignments:Array<HlDebugAssignment>) {
+			?debugLocations:haxe.ds.ReadOnlyArray<HlDebugLocation>,
+			?debugAssignments:haxe.ds.ReadOnlyArray<HlDebugAssignment>) {
 		this.type = type;
 		this.functionIndex = functionIndex;
 		this.registers = registers;
 		this.opcodes = opcodes;
-		this.debugLocations = debugLocations == null
-			|| debugLocations.length == 0 ? EMPTY_DEBUG_LOCATIONS : debugLocations;
-		this.debugAssignments = debugAssignments == null
-			|| debugAssignments.length == 0 ? EMPTY_DEBUG_ASSIGNMENTS : debugAssignments;
+		this.debugLocations = if (debugLocations == null || debugLocations.length == 0)[] else debugLocations;
+		this.debugAssignments = if (debugAssignments == null || debugAssignments.length == 0)[] else debugAssignments;
 	}
 
 	/**
@@ -109,19 +103,20 @@ class HlFunction {
 	 */
 	public var validated = false;
 
-	var distinctAnchors:Null<Array<Int>> = null;
+	var distinctAnchors:Null<haxe.ds.ReadOnlyArray<Int>> = null;
 
 	/**
 	 * The anchors the debug locations count from, each once, in the order they first appear: what the files a function names
 	 * and the places its encoding depends on follow from. Kept with the function, which never changes.
 	 */
-	public function anchors():Array<Int> {
+	public function anchors():haxe.ds.ReadOnlyArray<Int> {
 		var known = distinctAnchors;
 		if (known != null)
 			return known;
 		if (debugLocations.length == 0) {
-			distinctAnchors = EMPTY_ANCHORS;
-			return EMPTY_ANCHORS;
+			var empty:haxe.ds.ReadOnlyArray<Int> = [];
+			distinctAnchors = empty;
+			return empty;
 		}
 		var result:Array<Int> = [], previous = -1;
 		for (location in debugLocations)
@@ -130,8 +125,9 @@ class HlFunction {
 				if (result.indexOf(previous) < 0)
 					result.push(previous);
 			}
-		distinctAnchors = result.length == 0 ? EMPTY_ANCHORS : result;
-		return distinctAnchors;
+		var anchored:haxe.ds.ReadOnlyArray<Int> = if (result.length == 0)[] else result;
+		distinctAnchors = anchored;
+		return anchored;
 	}
 }
 

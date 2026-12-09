@@ -28,7 +28,8 @@ class HlTrapRegionMain {
 		Sys.println("PASS: lowered try/catch keeps its protected instructions between the trap and its handler");
 
 		var tampered = false;
-		for (fn in code.functions) {
+		for (fnIndex in 0...code.functions.length) {
+			var fn = code.functions[fnIndex];
 			var trap = -1;
 			for (index in 0...fn.opcodes.length)
 				switch fn.opcodes[index] {
@@ -61,10 +62,12 @@ class HlTrapRegionMain {
 			fn.opcodes.push(HlInstruction.Jump(back));
 			// One debug location per instruction: the moved one keeps its own.
 			if (fn.debugLocations.length > 0) {
-				var location = fn.debugLocations[moved];
-				fn.debugLocations.insert(moved + 1, location);
+				var locations = fn.debugLocations.copy(), location = locations[moved];
+				locations.insert(moved + 1, location);
 				for (_ in 0...3)
-					fn.debugLocations.push(location);
+					locations.push(location);
+				code.functions[fnIndex] = new compiler.hl.HlFunction(fn.type, fn.functionIndex, fn.registers,
+					fn.opcodes, locations, fn.debugAssignments);
 			}
 			tampered = true;
 			break;

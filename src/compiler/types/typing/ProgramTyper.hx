@@ -143,7 +143,6 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	static final EMPTY_STATEMENTS:Array<TypedStatement> = [];
 	static final EMPTY_CELLS:Map<String, String> = [];
 	static final EMPTY_CAPTURES:Map<String, String> = [];
-	static final EMPTY_NATIVE_LAYOUTS:Array<TypedNativeLayout> = [];
 	static final NON_VALUE_FACTS:StructProperties.StructPropertyFacts = {
 		flat: false,
 		portable: false,
@@ -1362,7 +1361,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			isFlat: propertyFacts.flat,
 			isPortable: propertyFacts.portable,
 			isNativeValue: isNativeValue,
-			nativeLayouts: EMPTY_NATIVE_LAYOUTS,
+			nativeLayouts: [],
 			base: baseName,
 			interfaces: [
 				for (interfaceType in classDecl.interfaces)

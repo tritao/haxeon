@@ -93,7 +93,7 @@ class StructPropertiesMain {
 		throw 'Missing typed struct "$name"';
 	}
 
-	static function requireLayout(layouts:Array<compiler.types.TypedAst.TypedNativeLayout>,
+	static function requireLayout(layouts:haxe.ds.ReadOnlyArray<compiler.types.TypedAst.TypedNativeLayout>,
 			target:String):compiler.types.TypedAst.TypedNativeLayout {
 		for (layout in layouts)
 			if (layout.target == target)
