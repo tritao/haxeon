@@ -154,6 +154,16 @@ class IrGenericOwnerErasure {
 			name: name, signature: signature
 		}];
 		sorted.sort((a, b) -> Reflect.compare(a.name, b.name));
+		var candidatesByOwner:Map<String, Array<IrObject>> = [],
+			depthByName:Map<String, Int> = [];
+		function cachedDepth(object:IrObject):Int {
+			var known = depthByName.get(object.name);
+			if (known != null)
+				return known;
+			var value = depth(object, byName);
+			depthByName.set(object.name, value);
+			return value;
+		}
 		for (entry in sorted) {
 			var name = entry.name,
 				signature = entry.signature,
@@ -167,9 +177,13 @@ class IrGenericOwnerErasure {
 			var owner = parts[0],
 				operation = parts[1],
 				member = parts[2],
+				candidates = candidatesByOwner.get(owner);
+			if (candidates == null) {
 				candidates =
 					[for (object in objects) if (!object.isValue && derivesFrom(facts, object, owner, byName)) object];
-			candidates.sort((a, b) -> depth(b, byName) - depth(a, byName));
+				candidates.sort((a, b) -> cachedDepth(b) - cachedDepth(a));
+				candidatesByOwner.set(owner, candidates);
+			}
 			// The checked arms, most derived first, after an exact-class arm per candidate, the owner's own layout first.
 			var checked = [for (candidate in candidates) armOf(candidate, operation, member, byName, byFunction)],
 				exact = checked.copy();
