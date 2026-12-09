@@ -1,46 +1,17 @@
 package tools;
 
+import std.fs.Path;
+import std.fs.Watcher;
+
 /**
 	Change notifications for directories, used by the watch loop to start compiling right after a save instead of
 	waiting for the next poll. A notification names the paths that changed (or says that changes were lost); the caller
 	compares its own snapshot for those paths, or for everything, so the watcher never decides what an edit was.
 	Unavailable (create returns null) where the platform has no backend or a directory cannot be watched, and the
-	caller polls instead. The natives take the path as a String and the watch as an opaque handle, so the CLI binds them
-	the same way whether stock Haxe or Haxeon built it.
+	caller polls instead. It keeps the paths `std.fs.Watcher` reports until the loop takes them.
 **/
 class DirectoryWatcher {
-	#if hl
-	// The runtime's std.fs.Watcher natives, which also report each changed path; their watch is an opaque handle the
-	// collector closes and their paths Haxe Strings, so they bind the same way whether stock Haxe or Haxeon built the CLI.
-	@:hlNative("haxeon_runtime", "__watch_open")
-	static function nativeOpen():Null<WatchHandle>
-		return null;
-
-	@:hlNative("haxeon_runtime", "__watch_add")
-	static function nativeAdd(handle:WatchHandle, path:String, recursive:Bool):Int
-		return 1;
-
-	@:hlNative("haxeon_runtime", "__watch_exclude")
-	static function nativeExclude(handle:WatchHandle, path:String):Bool
-		return false;
-
-	@:hlNative("haxeon_runtime", "__watch_wait")
-	static function nativeWait(handle:WatchHandle, milliseconds:Int):Int
-		return 2;
-
-	@:hlNative("haxeon_runtime", "__watch_change_count")
-	static function nativeChangeCount(handle:WatchHandle):Int
-		return 0;
-
-	@:hlNative("haxeon_runtime", "__watch_change_path")
-	static function nativeChangePath(handle:WatchHandle, index:Int):Null<String>
-		return null;
-
-	@:hlNative("haxeon_runtime", "__watch_close")
-	static function nativeClose(handle:WatchHandle):Void {}
-
-	var handle:Null<WatchHandle>;
-	#end
+	final watcher:Watcher;
 
 	/** The paths changed since `takeChanges` was last called, or null when changes may have been lost. */
 	var changed:Null<Array<String>> = [];
@@ -55,10 +26,12 @@ class DirectoryWatcher {
 
 	static inline final MAX_CHANGES = 4096;
 
-	/** How many directories are watched: not reported by these natives, so the number of directories added. */
-	var added = 0;
+	final added:Int;
 
-	function new() {}
+	function new(watcher:Watcher, added:Int) {
+		this.watcher = watcher;
+		this.added = added;
+	}
 
 	/** How many directories were added to the watch (a recursive one counts once). */
 	public function directories():Int
@@ -70,27 +43,21 @@ class DirectoryWatcher {
 	**/
 	public static function create(directories:Array<{path:String, recursive:Bool}>,
 			excluded:Array<String>):Null<DirectoryWatcher> {
-		#if hl
-		var handle = try nativeOpen() catch (_:Dynamic) null;
-		if (handle == null)
-			return null;
+		var watcher = switch Watcher.open() {
+			case Ok(opened): opened;
+			case Err(_): return null;
+		};
 		for (path in excluded)
-			if (!nativeExclude(handle, path)) {
-				nativeClose(handle);
+			if (watcher.exclude(Path.of(path)).isErr()) {
+				watcher.close();
 				return null;
 			}
 		for (directory in directories)
-			if (nativeAdd(handle, directory.path, directory.recursive) != 0) {
-				nativeClose(handle);
+			if (watcher.add(Path.of(directory.path), directory.recursive).isErr()) {
+				watcher.close();
 				return null;
 			}
-		var watcher = new DirectoryWatcher();
-		watcher.handle = handle;
-		watcher.added = directories.length;
-		return watcher;
-		#else
-		return null;
-		#end
+		return new DirectoryWatcher(watcher, directories.length);
 	}
 
 	/**
@@ -98,34 +65,23 @@ class DirectoryWatcher {
 		The paths it reports are kept for `takeChanges`.
 	**/
 	public function wait(seconds:Float):Bool {
-		#if hl
-		if (handle == null) {
-			changed = null;
-			return true;
-		}
-		var result = nativeWait(handle, Std.int(seconds * 1000));
-		if (result == 0)
+		var events = watcher.wait(seconds);
+		if (events.length == 0)
 			return false;
-		var known = changed;
-		if (result != 1 || known == null)
-			changed = null;
-		else
-			for (index in 0...nativeChangeCount(handle)) {
-				var path = nativeChangePath(handle, index);
-				if (path == null) {
+		for (event in events)
+			switch event {
+				case Changed(path, _):
+					var known = changed;
+					if (known != null)
+						known.push(path.toString());
+				case Rescan:
 					changed = null;
-					break;
-				}
-				known.push(path);
 			}
 		// A caller that never takes them (or a tree rewritten wholesale) compares everything instead.
-		if (changed != null && changed.length > MAX_CHANGES)
+		var known = changed;
+		if (known != null && known.length > MAX_CHANGES)
 			changed = null;
 		return true;
-		#else
-		changed = null;
-		return true;
-		#end
 	}
 
 	/**
@@ -142,16 +98,6 @@ class DirectoryWatcher {
 	public function clearChanges():Void
 		changed = [];
 
-	public function close():Void {
-		#if hl
-		if (handle != null)
-			nativeClose(handle);
-		handle = null;
-		#end
-	}
+	public function close():Void
+		watcher.close();
 }
-
-#if hl
-/** The runtime's watch (native/watch/watch.h), opaque here. */
-private typedef WatchHandle = hl.Abstract<"realtime_watcher">;
-#end
