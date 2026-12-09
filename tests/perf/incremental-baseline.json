@@ -37,7 +37,7 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"body_edit_allocated_bytes": {
-			"value": 96929952,
+			"value": 93245456,
 			"tolerance": 0.02,
 			"why": "A body-only edit of the entry module: deterministic for a given source tree."
 		},
@@ -86,7 +86,7 @@
 			"why": "What the retyped functions and their dependents make again through the stages: deterministic; the slack absorbs stages added or dropped."
 		},
 		"late_body_edit_allocated_bytes": {
-			"value": 82798256,
+			"value": 79130408,
 			"tolerance": 0.02,
 			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree."
 		},

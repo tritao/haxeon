@@ -115,18 +115,21 @@ class IrEntryPrune {
 			for (object in program.objects)
 				for (method in object.methods)
 					declared.set(method.functionName.name, true);
-		var stubbed:Map<String, Bool> = [];
+		var stubbed:Map<String, Bool> = [],
+			hasStubs = false;
 		for (index in 0...program.functions.length) {
 			var fn = program.functions[index];
 			if ((walked.declarationOnly.exists(fn.name) || declared.exists(fn.name)) && !reachable.exists(fn.name)) {
 				program.functions[index] = declarationStub(fn, stageMemos);
-				reachable.set(fn.name, true);
 				stubbed.set(fn.name, true);
+				hasStubs = true;
 			}
 		}
+		inline function kept(name:String):Bool
+			return reachable.exists(name) || (hasStubs && stubbed.exists(name));
 		var removed:Map<String, Bool> = [];
 		for (fn in program.functions)
-			if (!reachable.exists(fn.name))
+			if (!kept(fn.name))
 				removed.set(fn.name, true);
 		// Only methods whose function was present and pruned belong in `removedMethods`: demand typing leaves an unconstructed
 		// library class's methods untyped (never in `program.functions`), so `IrReachability.prune` merely drops their dangling
@@ -135,7 +138,7 @@ class IrEntryPrune {
 			for (method in object.methods)
 				if (removed.exists(method.functionName.name))
 					removedMethods.set(object.name + "\u0001" + method.name, true);
-		IrReachability.prune(program, reachable);
+		IrReachability.prune(program, reachable, hasStubs ? stubbed : null);
 		var uninitialized:Map<String, Bool> = [];
 		if (initializers.length > 0) {
 			var named:Map<String, Bool> = [for (name in initializers) name => true],
@@ -169,10 +172,8 @@ class IrEntryPrune {
 					}
 				}
 				program.functions = [for (fn in program.functions) if (!emptied.exists(fn.name)) fn];
-				for (name in emptied.keys()) {
-					reachable.remove(name);
+				for (name in emptied.keys())
 					removed.set(name, true);
-				}
 			}
 		}
 		return {

@@ -311,13 +311,25 @@ class IrInlineEnumLowering {
 		var made = lowered.helpers();
 		// The functions lowered here call their typed dispatchers already (`lower`); the others did before.
 		var dispatched = result.functions.length;
-		result.functions = result.functions.concat(made);
+		if (made.length > 0) {
+			if (result.functions == program.functions)
+				result.functions = result.functions.copy();
+			for (fn in made)
+				result.functions.push(fn);
+		}
 		IrTypedDispatch.generate(result.functions, IrProgramIndex.of(result), "inline-enum-lowering",
 			stageMemos);
-		made = made.concat(result.functions.slice(dispatched + made.length));
+		var extraStart = dispatched + made.length;
+		if (result.functions.length > extraStart)
+			made = made.concat(result.functions.slice(extraStart));
 		// Lane-array reflection bridges use the logical enum adapter even when this source has no escape.
 		var escapes = IrInlineEnumEscapes.functions(result.enums, table, planner, lowered.derive);
-		result.functions = result.functions.concat(escapes);
+		if (escapes.length > 0) {
+			if (result.functions == program.functions)
+				result.functions = result.functions.copy();
+			for (fn in escapes)
+				result.functions.push(fn);
+		}
 		// The word access natives the functions call: the lowered functions' as their rewrite asked for them, the rest read here.
 		for (fn in made.concat(escapes))
 			lowered.scanNatives(fn.encodedBody(), null);

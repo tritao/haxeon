@@ -204,27 +204,13 @@ class IrTypeAwareWalk {
 				&& !sameResult(run(program, roots, null, false, keepCreatedClassMethods, classDependencies), kept))
 				throw new compiler.core
 					.InternalError('--check-reuse: the walk $name reused a result that differs from walking the program now');
-			return copyResult(kept);
+			return kept;
 		}
 		memo.begin(stageMemos.database);
 		var result = run(program, roots, null, false, keepCreatedClassMethods, classDependencies, memo);
 		memo.end(stageMemos.database, result);
-		return copyResult(result);
+		return result;
 	}
-
-	/** `result` with its own sets, for a caller that changes them. */
-	static function copyResult(result:IrWalkResult):IrWalkResult
-		return {
-			reached: result.reached.copy(),
-			created: result.created.copy(),
-			createdClasses: result.createdClasses.copy(),
-			demanded: result.demanded.copy(),
-			missingProviders: result.missingProviders.copy(),
-			providersReached: result.providersReached,
-			declarationOnly: result.declarationOnly.copy(),
-			calledNatives: result.calledNatives.copy(),
-			readGlobals: result.readGlobals.copy()
-		};
 
 	/** Whether two walks found the same, for `--check-reuse`. */
 	static function sameResult(left:IrWalkResult, right:IrWalkResult):Bool {

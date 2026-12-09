@@ -98,11 +98,14 @@ class IrReachability {
 	 * Removes the functions that are not in `reachable` from `program`, and their methods from its classes' tables (a class with no
 	 * unreachable method is the same object). The classes themselves stay: their layouts are still the program's.
 	 */
-	public static function prune(program:IrProgram, reachable:Map<String, Bool>):Void {
-		program.functions = [for (fn in program.functions) if (reachable.exists(fn.name)) fn];
+	public static function prune(program:IrProgram, reachable:Map<String, Bool>,
+			?alsoKept:Map<String, Bool>):Void {
+		inline function kept(name:String):Bool
+			return reachable.exists(name) || (alsoKept != null && alsoKept.exists(name));
+		program.functions = [for (fn in program.functions) if (kept(fn.name)) fn];
 		program.objects = [for (object in program.objects) {
-			var kept = [for (method in object.methods) if (reachable.exists(method.functionName.name)) method];
-			kept.length == object.methods.length ? object : IrObjectTools.withMethods(object, kept);
+			var methods = [for (method in object.methods) if (kept(method.functionName.name)) method];
+			methods.length == object.methods.length ? object : IrObjectTools.withMethods(object, methods);
 		}];
 	}
 
