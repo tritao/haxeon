@@ -398,6 +398,7 @@ class CompilerServer {
 			else if (StringTools.endsWith(output.destination, ".hlp") && FileSystem.exists(output.destination))
 				FileSystem.deleteFile(output.destination);
 		}
+		session.confirmPublishedOutput(request.output);
 		return retyped;
 	}
 

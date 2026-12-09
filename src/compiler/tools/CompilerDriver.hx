@@ -102,8 +102,16 @@ class CompilerDriver {
 			// the host applies the patch from its own memory, and a reload waits for the `.live.full` marker that vouches for them.
 			var patchBytes = isWasm ? null : BackendArtifacts.hashLink(result.artifact).patchBytes;
 			var deferFullModule = !isWasm && request.live && patchBytes != null && !result.requiresReload;
+			var publishedPath = request.publishedOutput == null ? request.output : request.publishedOutput;
 			// An unchanged build leaves a publication the host may not have polled yet exactly as it is.
-			var publishes = !isWasm && (!result.unchanged || !hasPublication(request.output, result));
+			var publishes = !isWasm && (!result.unchanged || !hasPublication(publishedPath, result));
+			var intactOutput = !isWasm
+				&& result.unchanged
+				&& !publishes
+				&& !deferFullModule
+				&& session != null
+				&& !request.options.checkReuse
+				&& session.hasIntactOutput(publishedPath, BackendArtifacts.hashLink(result.artifact).buildId);
 			if (!isWasm)
 				deleteIfExists(request.output + ".live.full");
 			if (isWasm)
@@ -111,8 +119,12 @@ class CompilerDriver {
 			else {
 				outputIndices = BackendArtifacts.hashLink(result.artifact).functionIndices;
 				PeakProbe.mark("write-start");
-				if (!deferFullModule)
+				if (!deferFullModule && !intactOutput) {
 					writeModule(result, request.output, session);
+					if (session != null)
+						session.recordWrittenOutput(publishedPath, request.output,
+							BackendArtifacts.hashLink(result.artifact).buildId);
+				}
 				PeakProbe.mark("write-done");
 			}
 			if (cancellation != null && !deferFullModule)
@@ -168,6 +180,9 @@ class CompilerDriver {
 			if (publishes && deferFullModule) {
 				publishPatch();
 				writeModule(result, request.output, session);
+				if (session != null)
+					session.recordWrittenOutput(publishedPath, request.output,
+						BackendArtifacts.hashLink(result.artifact).buildId);
 			}
 			if (isWasm) {
 				File.saveBytes(request.output, outputBytes);
@@ -177,7 +192,7 @@ class CompilerDriver {
 				if (status.hasPendingRevision && status.pendingRevision == result.revision)
 					compiler.acknowledgePublication(result.revision);
 			}
-			if (!isWasm)
+			if (!isWasm && !intactOutput)
 				File.saveBytes(request.output + ".functions", Bytes.ofString(session == null
 					? functionMap(outputIndices) : session.functionMap.of(outputIndices, functionMap)));
 			if (publishes) {
@@ -189,9 +204,10 @@ class CompilerDriver {
 			var baselineOutput = request.baselineOutput;
 			if (baselineOutput != null)
 				compilerSession.writeBaseline(baselineOutput);
-			File.saveContent(request.output + ".build-id", isWasm
-				? build.execution.ContentDigest.makeHex(outputBytes)
-				: BackendArtifacts.hashLink(result.artifact).buildId);
+			if (!intactOutput)
+				File.saveContent(request.output + ".build-id", isWasm
+					? build.execution.ContentDigest.makeHex(outputBytes)
+					: BackendArtifacts.hashLink(result.artifact).buildId);
 			if (request.irOutput != null)
 				File.saveBytes(request.irOutput, CanonicalIrCodec.encode(result.ir));
 			if (request.inputsOutput != null)
@@ -200,10 +216,12 @@ class CompilerDriver {
 					compilerSession.sourcePlaces));
 			if (request.ffiHeader != null && request.ffiLibrary != null)
 				File.saveContent(request.ffiHeader, CHeaderEmitter.emit(result.ir.natives, request.ffiLibrary));
-			File.saveBytes(request.output + ".descriptors",
-				NativeTypeDescriptorCodec.encode(result.nativeTypeDescriptors));
-			File.saveContent(request.output + ".descriptors.json",
-				NativeTypeDescriptorCodec.toJson(result.nativeTypeDescriptors));
+			if (!intactOutput) {
+				File.saveBytes(request.output + ".descriptors",
+					NativeTypeDescriptorCodec.encode(result.nativeTypeDescriptors));
+				File.saveContent(request.output + ".descriptors.json",
+					NativeTypeDescriptorCodec.toJson(result.nativeTypeDescriptors));
+			}
 			// Every file a reload reads now belongs to the published revision; the marker is the host's licence to load them.
 			if (!isWasm)
 				File.saveContent(request.output + ".live.full",

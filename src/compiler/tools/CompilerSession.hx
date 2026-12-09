@@ -61,15 +61,49 @@ class CompilerSession {
 	/** The `.functions` map of the module last written (`CompilerDriver.functionMap`). */
 	public var functionMap = new IndexText();
 
+	/** The published HashLink module path, build id, and file version last written by this session. */
+	var lastWrittenOutput:Null<String> = null;
+	var lastWrittenBuildId:Null<String> = null;
+	var lastWrittenVersion:Null<Bytes> = null;
+
 	public function reset():Void {
 		compiler = null;
 		writtenBaseline = null;
 		unrecordedPublication = null;
 		configuration = null;
 		functionMap = new IndexText();
+		lastWrittenOutput = null;
+		lastWrittenBuildId = null;
+		lastWrittenVersion = null;
 		sourceReads = [];
 		sourcePlaces = new SourceManifestLoader.SourcePlaces();
 		inputsReport = new InputsReport();
+	}
+
+	public function recordWrittenOutput(published:String, writtenPath:String, buildId:String):Void {
+		lastWrittenOutput = published;
+		lastWrittenBuildId = buildId;
+		lastWrittenVersion = FileVersion.of(writtenPath);
+	}
+
+	/** Refreshes the recorded file version after a staged output is renamed to its published path (rename updates ctime). */
+	public function confirmPublishedOutput(published:Null<String>):Void {
+		if (published != null && lastWrittenOutput == published)
+			lastWrittenVersion = FileVersion.of(published);
+	}
+
+	public function hasIntactOutput(published:String, buildId:String):Bool {
+		var known = lastWrittenVersion;
+		if (known == null || lastWrittenOutput != published || lastWrittenBuildId != buildId)
+			return false;
+		var current = FileVersion.of(published);
+		if (current == null || current.compare(known) != 0)
+			return false;
+		if (!FileSystem.exists(published + ".build-id") || File.getContent(published + ".build-id") != buildId)
+			return false;
+		return FileSystem.exists(published + ".functions")
+			&& FileSystem.exists(published + ".descriptors")
+			&& FileSystem.exists(published + ".descriptors.json");
 	}
 
 	public function writeHashLink(artifact:HlArtifact, path:String):Void
