@@ -125,6 +125,12 @@ Each step lands alone and passes the driver's elaborated comparison for every pr
 5. **Measure the packages.** Build the standard library, `ui`, `platform`, `gpu`, `audio` and `animation` and their tests,
    the web examples (Wasm GC and wasm32) and the AOT programs with the option. List every error it adds and fix each site.
    This is the language change, so it is reviewed site by site, not fixed by a mechanical `cast`.
+
+   Measured (done): the standard library and every package type-check, the tests of ui, platform, gpu, audio,
+   animation, agentkit, credentials and editor pass, the 686 AOT programs pass, and the web examples build for wasm32
+   and wasm-gc. One site was rejected: `sys.thread.Tls`'s Wasm `get_value():T` returned `null` for a thread that had set
+   nothing. Its `value` is `Null<T>` now, as `std.thread.ThreadLocal`'s is and as its documentation said; the one caller
+   that read through it unchecked was a test.
 6. **The switch.** Delete the erased typing, the check units, the option and the known-differences file. ADR 0030
    decision 6 is amended: the rule holds in a generic class's body. `GENERIC_TYPING_ONCE.md` records stage 2 as done and
    becomes the pass's design note.

@@ -21,10 +21,14 @@ function main():Int {
 	for (t in 0...4)
 		Thread.create(() -> {
 			unset[t] = local.value == null;
-			local.value = new Counter();
-			for (_ in 0...10000)
-				local.value.count++;
-			totals[t] = local.value.count;
+			var counter = new Counter();
+			local.value = counter;
+			for (_ in 0...10000) {
+				var kept = local.value;
+				if (kept != null)
+					kept.count++;
+			}
+			totals[t] = counter.count;
 			done.release();
 		});
 	for (_ in 0...4)

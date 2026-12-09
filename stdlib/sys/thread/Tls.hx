@@ -4,7 +4,7 @@ package sys.thread;
 /** Thread-local storage on a single-threaded target: one value for each stand-in thread (see ThreadState), unset until that thread sets it. */
 class Tls<T> {
 	/** The value the current thread set, or null before it sets one. */
-	public var value(get, set):T;
+	public var value(get, set):Null<T>;
 
 	final threads:Array<Int> = [];
 	final values:Array<Null<T>> = [];
@@ -12,12 +12,12 @@ class Tls<T> {
 	/** Storage no thread has set yet. */
 	public function new() {}
 
-	function get_value():T {
+	function get_value():Null<T> {
 		var index = threads.indexOf(ThreadState.current);
 		return index < 0 ? null : values[index];
 	}
 
-	function set_value(value:T):T {
+	function set_value(value:Null<T>):Null<T> {
 		var index = threads.indexOf(ThreadState.current);
 		// Stand-in thread identities are never reused. Drop an explicitly cleared worker slot so
 		// repeated short-lived threads do not retain an unbounded list of empty entries.
@@ -45,17 +45,17 @@ class Tls<T> {
 /** Thread-local storage (`std.thread.ThreadLocal`): each thread sees its own `value`, null until that thread sets it. */
 class Tls<T> {
 	/** The value the current thread set, or null before it sets one. */
-	public var value(get, set):T;
+	public var value(get, set):Null<T>;
 
 	final local = new std.thread.ThreadLocal<T>();
 
 	/** Storage no thread has set yet. */
 	public function new() {}
 
-	function get_value():T
+	function get_value():Null<T>
 		return local.value;
 
-	function set_value(value:T):T {
+	function set_value(value:Null<T>):Null<T> {
 		local.value = value;
 		return value;
 	}
