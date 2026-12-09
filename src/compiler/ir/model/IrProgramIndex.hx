@@ -43,7 +43,7 @@ class IrProgramIndex {
 	 */
 	var subclassNames:Null<Map<String, Array<String>>> = null;
 
-	var positionsByName:Map<String, Array<Int>> = [];
+	var positionsByName:Null<Map<String, Array<Int>>> = null;
 
 	/**
 	 * For each interface, the classes implementing it, in declaration order; filled for every interface in one pass on the
@@ -155,6 +155,28 @@ class IrProgramIndex {
 		return tables == null ? none.cNatives : tables.cNatives ?? none.cNatives;
 	}
 
+	/**
+	 * Shares the already-built object/interface maps and derived tables of `from` when this index's tables are the same arrays of
+	 * the same length, avoiding repeated full-table rebuilds across pipeline handoffs (`IrAssembly` <-> `IrProgram`).
+	 */
+	public function adopt(from:Null<IrProgramIndex>):IrProgramIndex {
+		if (from == null || from == this)
+			return this;
+		var objs = objects(), ifaces = interfaces();
+		if (from.objectTable.matches(objs) && from.interfaceTable.matches(ifaces)) {
+			objectTable.copyFrom(from.objectTable);
+			interfaceTable.copyFrom(from.interfaceTable);
+			objectMap = from.objectMap;
+			interfaceMap = from.interfaceMap;
+			subtypes = [];
+			subclassNames = from.subclassNames;
+			positionsByName = from.positionsByName;
+			implementors = from.implementors;
+			methodResolution = from.methodResolution;
+		}
+		return this;
+	}
+
 	/** The objects and interfaces indexed as the program holds them now; what was derived from older ones is dropped. */
 	function classes():Void {
 		var objectsNow = objectTable.over(objects()), interfacesNow = interfaceTable.over(interfaces());
@@ -164,7 +186,7 @@ class IrProgramIndex {
 		interfaceMap = interfacesNow;
 		subtypes = [];
 		subclassNames = null;
-		positionsByName = [];
+		positionsByName = null;
 		implementors = null;
 	}
 
@@ -303,12 +325,26 @@ class IrProgramIndex {
 		if (children == null) {
 			children = [];
 			var list = objects();
-			for (position in 0...list.length) {
-				var name = list[position].name, positions = positionsByName.get(name);
-				if (positions == null) {
-					positions = [];
-					positionsByName.set(name, positions);
-					var first = objectMap.get(name), base = first == null ? null : first.base;
+			if (objectTable.unique) {
+				for (object in list) {
+					var base = object.base;
+					if (base != null) {
+						var names = children.get(base);
+						if (names == null) {
+							names = [];
+							children.set(base, names);
+						}
+						names.push(object.name);
+					}
+				}
+			} else {
+				var seen:Map<String, Bool> = [];
+				for (object in list) {
+					var name = object.name;
+					if (seen.exists(name))
+						continue;
+					seen.set(name, true);
+					var base = object.base;
 					if (base != null) {
 						var names = children.get(base);
 						if (names == null) {
@@ -318,11 +354,28 @@ class IrProgramIndex {
 						names.push(name);
 					}
 				}
-				positions.push(position);
 			}
 			subclassNames = children;
 		}
 		return children;
+	}
+
+	function positions():Map<String, Array<Int>> {
+		var map = positionsByName;
+		if (map == null) {
+			map = [];
+			var list = objects();
+			for (position in 0...list.length) {
+				var name = list[position].name, entries = map.get(name);
+				if (entries == null) {
+					entries = [];
+					map.set(name, entries);
+				}
+				entries.push(position);
+			}
+			positionsByName = map;
+		}
+		return map;
 	}
 
 	/** Classes that are `typeName` or extend it, in declaration order. */
@@ -330,14 +383,14 @@ class IrProgramIndex {
 		classes();
 		var result = subtypes.get(typeName);
 		if (result == null) {
-			var children = subclasses();
+			var children = subclasses(), posMap = positions();
 			// The names below `typeName` in the class tree, then their classes in declaration order.
 			var found:Array<Int> = [], seen:Map<String, Bool> = [typeName => true], pending = [typeName];
 			while (pending.length > 0) {
 				var name = pending.pop();
 				if (name == null)
 					break;
-				var positions = positionsByName.get(name), below = children.get(name);
+				var positions = posMap.get(name), below = children.get(name);
 				if (positions != null)
 					for (position in positions)
 						found.push(position);
@@ -363,34 +416,46 @@ class IrProgramIndex {
 		if (byInterface == null) {
 			byInterface = [];
 			// Each class is added under every interface its name implements: through its bases, and the interfaces those extend.
-			var closures:Map<String, Array<String>> = [], implementedByName:Map<String, Array<String>> = [];
+			var closures:Map<String, Array<String>> = [],
+				unique = objectTable.unique,
+				implementedByName:Null<Map<String, Array<String>>> = unique ? null : [];
 			for (object in objects()) {
-				var implemented = implementedByName.get(object.name);
+				var implemented:Null<Array<String>> = implementedByName == null
+					? null : implementedByName.get(object.name);
 				if (implemented == null) {
-					implemented = [];
-					implementedByName.set(object.name, implemented);
-					var seen:Map<String, Bool> = [], current:Null<String> = object.name;
+					var seen:Null<Map<String, Bool>> = null, current:Null<String> = object.name;
 					while (current != null) {
 						var declared = objectMap.get(current);
 						if (declared == null)
 							break;
-						for (direct in declared.interfaces)
-							for (name in interfaceClosure(direct, closures))
-								if (!seen.exists(name)) {
-									seen.set(name, true);
-									implemented.push(name);
-								}
+						if (declared.interfaces.length > 0) {
+							if (implemented == null) {
+								implemented = [];
+								seen = [];
+							}
+							var seenMap = seen;
+							if (seenMap != null)
+								for (direct in declared.interfaces)
+									for (name in interfaceClosure(direct, closures))
+										if (!seenMap.exists(name)) {
+											seenMap.set(name, true);
+											implemented.push(name);
+										}
+						}
 						current = declared.base;
 					}
+					if (implementedByName != null)
+						implementedByName.set(object.name, implemented ?? EMPTY_NAMES);
 				}
-				for (name in implemented) {
-					var classes = byInterface.get(name);
-					if (classes == null) {
-						classes = [];
-						byInterface.set(name, classes);
+				if (implemented != null && implemented.length > 0)
+					for (name in implemented) {
+						var classes = byInterface.get(name);
+						if (classes == null) {
+							classes = [];
+							byInterface.set(name, classes);
+						}
+						classes.push(object);
 					}
-					classes.push(object);
-				}
 			}
 			implementors = byInterface;
 		}
@@ -425,6 +490,7 @@ class IrProgramIndex {
 		}
 		return result;
 	}
+	static final EMPTY_NAMES:Array<String> = [];
 }
 
 /** One table of a program by name, the first entry of each name, made again when the program holds another array or it grew. */
@@ -433,19 +499,33 @@ private class IrNameTable<T> {
 	var source:Null<Array<T>> = null;
 	var count = -1;
 	var byName:Map<String, T> = [];
+	public var unique = true;
 
 	public function new(@:escaping nameOf:T->String)
 		this.nameOf = nameOf;
+
+	public inline function matches(list:Array<T>):Bool
+		return source != null && list == source && list.length == count;
+
+	public function copyFrom(other:IrNameTable<T>):Void {
+		source = other.source;
+		count = other.count;
+		byName = other.byName;
+		unique = other.unique;
+	}
 
 	public function over(list:Array<T>):Map<String, T> {
 		if (list != source || list.length != count) {
 			source = list;
 			count = list.length;
 			byName = [];
+			unique = true;
 			for (entry in list) {
 				var name = nameOf(entry);
 				if (!byName.exists(name))
 					byName.set(name, entry);
+				else
+					unique = false;
 			}
 		}
 		return byName;

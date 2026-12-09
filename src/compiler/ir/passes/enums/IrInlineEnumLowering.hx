@@ -241,6 +241,7 @@ class IrInlineEnumLowering {
 		result.objects = rewrittenObjects == null
 			? (generatedObjects.length == 0 ? program.objects : program.objects.concat(generatedObjects))
 			: (generatedObjects.length == 0 ? rewrittenObjects : rewrittenObjects.concat(generatedObjects));
+		IrProgramIndex.of(result).adopt(program.index);
 		var table = IrObjectTable.of(IrProgramIndex.of(result).objectsByName());
 		// The helper `name` for `enumName`'s `constructor` and `field`; negative ones name the null value and tag reads (`lower`).
 		function helper(name:String, enumName:String, constructor:Int, field:Int):IrFunction {

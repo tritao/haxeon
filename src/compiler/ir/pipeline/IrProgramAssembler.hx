@@ -970,6 +970,7 @@ class IrProgramAssembler {
 		if (needFlags & IrRuntimeNeeds.UNREACHABLE != 0)
 			needsUnreachable = true;
 		program.interfaces = interfaces == null ? [] : interfaces;
+		compiler.ir.model.IrProgramIndex.of(program).adopt(assembly.index);
 		program.enums = IrEnumRuntimeSpecializations.materialize(enums == null ? [] : enums, allFunctions,
 			objects == null ? [] : objects,
 			staticFields == null ? [] : staticFields, natives == null ? [] : natives,

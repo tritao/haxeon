@@ -220,6 +220,7 @@ class IrPipeline {
 		input.functions = functions;
 		input.natives = natives == null ? [] : natives;
 		input.cNatives = cNatives == null ? [] : cNatives;
+		IrProgramIndex.of(input).adopt(assembly.index);
 		return input;
 	}
 
@@ -517,6 +518,7 @@ class IrPipeline {
 		enumInput.enums = IrEnumRuntimeSpecializations.materialize(enums == null ? [] : enums, assembly.functions,
 			enumInput.objects, enumInput.staticFields, enumInput.natives, enumInput.interfaces, enumInput.cNatives,
 			"enum-specializations", context.stageMemos);
+		IrProgramIndex.of(enumInput).adopt(assembly.index);
 		assembly.enumInput = enumInput;
 		return assembly;
 	}
@@ -544,6 +546,7 @@ class IrPipeline {
 		assembly.staticFields = enumOutput.staticFields;
 		assembly.natives = enumOutput.natives;
 		assembly.enums = enumOutput.enums;
+		IrProgramIndex.ofAssembly(assembly).adopt(enumOutput.index);
 		return assembly;
 	}
 
