@@ -25,17 +25,23 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 
 	final prefix = IrValueArrayElements.PREFIX;
 	final suffix:String;
-	final helpers:Map<String, IrBody>;
+	/**
+	 * By name, the element's helpers as the stage started: the function, whose body is read only where a call of it is expanded,
+	 * so a restart that expands nothing decodes none (`copies` holds the ones the stage may edit in place).
+	 */
+	final helpers:Map<String, IrFunction>;
+
+	/** By name, a copy of the body of each helper the stage may edit in place, taken before any expansion. */
+	final copies:Map<String, IrBody>;
+
 	final scratch:IrPassScratch;
 	final stageMemos:Null<compiler.ir.reuse.IrStageMemos>;
-	/** By name, the helpers of the program, whose facts they are. */
-	final made:Map<String, IrFunction>;
 
-	function new(suffix:String, helpers:Map<String, IrBody>, made:Map<String, IrFunction>, scratch:IrPassScratch,
+	function new(suffix:String, helpers:Map<String, IrFunction>, copies:Map<String, IrBody>, scratch:IrPassScratch,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>) {
 		this.suffix = suffix;
 		this.helpers = helpers;
-		this.made = made;
+		this.copies = copies;
 		this.scratch = scratch;
 		this.stageMemos = stageMemos;
 	}
@@ -48,8 +54,9 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 	public static function rewrite(program:IrProgram, generated:Array<IrFunction>, element:IrType, expandAll:Bool,
 			scratch:IrPassScratch, ?stageMemos:compiler.ir.reuse.IrStageMemos):Void {
 		var builder = scratch.bodyBuilder;
-		// The helpers as they are before any expansion: a helper's own body may be expanded below.
-		var helpers:Map<String, IrBody> = [], made:Map<String, IrFunction> = [];
+		// The helpers as they are before any expansion: a helper's own body may be expanded below, in place unless it is frozen. A
+		// body a store holds and nothing read yet is frozen once read.
+		var helpers:Map<String, IrFunction> = [], copies:Map<String, IrBody> = [];
 		var suffix = ":" + haxe.crypto.Base64.encode(compiler.ir.codec.IrTypeCodec.encode(element));
 		for (fn in generated)
 			if (StringTools.startsWith(fn.name, IrValueArrayElements.PREFIX)
@@ -57,15 +64,14 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 				&& (expandAll
 				|| StringTools.startsWith(fn.name, IrValueArrayElements.PREFIX + "optional-")
 				|| StringTools.startsWith(fn.name, IrValueArrayElements.PREFIX + "iterator-next:"))) {
-				var body = fn.encodedBody();
-				helpers.set(fn.name, body.frozen ? body : IrBodyBuilder.copy(body, builder));
-				if (stageMemos != null)
-					made.set(fn.name, fn);
+				helpers.set(fn.name, fn);
+				if (fn.bodyDecoded() && !fn.encodedBody().frozen)
+					copies.set(fn.name, IrBodyBuilder.copy(fn.encodedBody(), builder));
 			}
 		if (Maps.isEmpty(helpers))
 			return;
 		program.functions = compiler.ir.pipeline.IrFunctionStages.run(STAGE,
-			new IrValueArrayScalarLowering(suffix, helpers, made, scratch, stageMemos), program.functions, stageMemos,
+			new IrValueArrayScalarLowering(suffix, helpers, copies, scratch, stageMemos), program.functions, stageMemos,
 			builder, compiler.ir.model.IrTypeIdentity.text(element));
 	}
 
@@ -91,10 +97,10 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 
 	/** A helper's fact is the helper (0 outside a session), or -1 when the program has no helper of that name. */
 	override public function fact(kind:Int, key:String):Int {
-		if (!helpers.exists(key))
+		var fn = helpers.get(key);
+		if (fn == null)
 			return -1;
-		var fn = made.get(key);
-		return fn == null ? 0 : functionValue(fn);
+		return stageMemos == null ? 0 : functionValue(fn);
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:compiler.ir.reuse.IrFactReader):IrFunction {
@@ -109,7 +115,7 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 				row = body.nextRow(row);
 			}
 		}
-		var edited = rewriteBody(body, helpers, scratch);
+		var edited = rewriteBody(body);
 		return edited == body ? fn : IrFunction.ofOwnedBody(edited);
 	}
 
@@ -119,24 +125,26 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction>
 		return functions;
 
-	/** A call row of `body` to one of `helpers` other than itself, with as many operands as it takes arguments: the helper. */
-	static function helperCall(body:IrBody, row:Int, helpers:Map<String, IrBody>):Null<IrBody> {
+	/** A call row of `body` to one of `helpers` other than itself, with as many operands as it takes arguments: the helper's body. */
+	function helperCall(body:IrBody, row:Int):Null<IrBody> {
 		if (body.opcode(row) != IrOpcode.Call)
 			return null;
 		var name = body.symbol(row).name;
 		if (name == body.name)
 			return null;
 		var helper = helpers.get(name);
-		return helper != null && helper.argumentCount() == body.operandCount(row) ? helper : null;
+		if (helper == null || helper.arguments.length != body.operandCount(row))
+			return null;
+		return copies.get(name) ?? helper.encodedBody();
 	}
 
 	/** `body` with every helper call expanded: on `body` itself when no cache holds it, else on a copy; `body` when there is none. */
-	static function rewriteBody(body:IrBody, helpers:Map<String, IrBody>, scratch:IrPassScratch):IrBody {
+	function rewriteBody(body:IrBody):IrBody {
 		var found = false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0 && !found) {
-				if (helperCall(body, row, helpers) != null)
+				if (helperCall(body, row) != null)
 					found = true;
 				row = body.nextRow(row);
 			}
@@ -153,7 +161,7 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 		while (index < edited.blockCount()) {
 			var call = -1, callee:Null<IrBody> = null, row = edited.firstRow(index);
 			while (row >= 0) {
-				callee = helperCall(edited, row, helpers);
+				callee = helperCall(edited, row);
 				if (callee != null) {
 					call = row;
 					break;
