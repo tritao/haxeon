@@ -202,12 +202,12 @@ class TypingWarnings {
 		return true;
 	}
 
-	/** No warnings: shared by every module without typing warnings, which is why the list is read-only. */
-	static final NONE:ReadOnlyArray<Diagnostic> = [];
-
 	/** The typing warnings `byKey` holds (`unique`), without a new list when there are none: most modules have none. */
-	static function typingWarnings(byKey:Map<String, Array<Diagnostic>>):ReadOnlyArray<Diagnostic>
-		return hasWarnings(byKey) ? unique(byKey) : NONE;
+	static function typingWarnings(byKey:Map<String, Array<Diagnostic>>):ReadOnlyArray<Diagnostic> {
+		if (!hasWarnings(byKey))
+			return [];
+		return unique(byKey);
+	}
 
 	static function hasWarnings(byKey:Map<String, Array<Diagnostic>>):Bool {
 		for (warnings in byKey)

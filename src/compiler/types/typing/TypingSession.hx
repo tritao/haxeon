@@ -891,10 +891,11 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		if (recorder != null && found != null)
 			for (declaration in found)
 				recorder.read(FactAspect.Members, declaration.name);
-		return found == null ? noEnumAbstracts : found;
+		if (found == null)
+			return [];
+		return found;
 	}
 
-	static final noEnumAbstracts:haxe.ds.ReadOnlyArray<compiler.syntax.Ast.AstAbstract> = [];
 
 	@:processWide("a shared empty value, never added to")
 	static final noEnums:Array<{

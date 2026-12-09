@@ -132,11 +132,10 @@ class ModuleFunctionEdges {
 		if (edges == null || edges.prunedIn != count - 1 || edges.prunedParse != state.parseVersion)
 			return null;
 		var kept = edges.prunedKept;
-		return kept == null ? noneKept : kept;
+		if (kept == null)
+			return [];
+		return kept;
 	}
-
-	/** What `keptPrune` gives for a prune that kept no generated function: shared, never written. */
-	public static final noneKept:haxe.ds.ReadOnlyArray<String> = [];
 
 	/**
 	 * The names shared helpers are made under, one per generator. A call is recorded by its callee's name, as the callee may be in

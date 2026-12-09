@@ -38,8 +38,6 @@ class IrGenericOwnerErasure {
 	public static inline final ERASED = 1;
 	public static inline final TYPE_TEST = 2;
 
-	static final NO_REQUESTS:haxe.ds.ReadOnlyArray<IrErasureRequest> = [];
-
 	/**
 	 * What `functions` ask for, each request once: in a session, a summary of what each function asks for at `site`, the step
 	 * reading them (`IrContributionSummary`), read again only of a function that changed; else read now, in program order.
@@ -95,7 +93,9 @@ class IrGenericOwnerErasure {
 				row = body.nextRow(row);
 			}
 		}
-		return found == null ? NO_REQUESTS : found;
+		if (found == null)
+			return [];
+		return found;
 	}
 
 	static inline final TYPE_TEST_PREFIX = "$generic-type-test:";

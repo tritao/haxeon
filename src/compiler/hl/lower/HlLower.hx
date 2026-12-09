@@ -511,10 +511,10 @@ class HlLower {
 				row = body.nextRow(row);
 			}
 		}
-		return own.length == 0 ? NO_NATIVES : own;
+		if (own.length == 0)
+			return [];
+		return own;
 	}
-
-	static final NO_NATIVES:haxe.ds.ReadOnlyArray<IrNative> = [];
 
 	/** The runtime natives lowering row `row` of `body` calls, added to `runtimeNatives`. */
 	static function discoverRowNatives(runtimeNatives:Array<IrNative>, body:IrBody, row:Int, valueArrayRead:Int):Void

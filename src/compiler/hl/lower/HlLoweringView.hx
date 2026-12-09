@@ -133,8 +133,6 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 
 	static final NO_FIELDS:compiler.core.ReadOnlyMap<String, Bool> = new Map();
 
-	static final NO_NAMES:haxe.ds.ReadOnlyArray<String> = [];
-
 	/** The key under which dispatch function `name` registers its method table, or null for any other function. */
 	public function typedInterfaceKey(name:String):Null<String> {
 		read(TYPED, name);
@@ -165,8 +163,10 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 			// Compared in place: the names are made only when they changed.
 			var fields = nonNullFields, before = answers.fieldNames.get(id);
 			var same = before != null && (fields == null ? before.length == 0 : fields.hasNames(key, before));
-			if (!same)
-				answers.fieldNames.set(id, fields == null ? NO_NAMES : fields.namesOf(key));
+			if (!same) {
+				var names:haxe.ds.ReadOnlyArray<String> = fields == null ? [] : fields.namesOf(key);
+				answers.fieldNames.set(id, names);
+			}
 			return known && same ? last : last + 1;
 		}
 		var text = kind == TYPED ? typedKeys.get(key) : settings,

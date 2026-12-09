@@ -141,8 +141,6 @@ class IrTypedDispatch {
 		return tail.length == 2 && tail[0] != "" ? {contract: contract, method: tail[0]} : null;
 	}
 
-	static final NO_REQUESTS:haxe.ds.ReadOnlyArray<IrTypedDispatchRequest> = [];
-
 	/**
 	 * The dispatchers `functions` call or take as a method value, each request of a name and signature once: in a session, a
 	 * summary of what each function asks for at `site` (`IrContributionSummary`), read again only of a function that changed;
@@ -195,7 +193,9 @@ class IrTypedDispatch {
 				row = body.nextRow(row);
 			}
 		}
-		return found == null ? NO_REQUESTS : found;
+		if (found == null)
+			return [];
+		return found;
 	}
 
 	/** The dispatchers `functions` ask for, and their entries; `site` names the place in the pipeline it runs at (`requests`). */

@@ -12,8 +12,6 @@ import compiler.types.typing.EnumRuntimeType;
 /** Select concrete runtime descriptors from current and cached IR, never from an erased template. */
 @:nullSafety(Strict)
 class IrEnumRuntimeSpecializations {
-	static final NONE:haxe.ds.ReadOnlyArray<String> = [];
-
 	/** The specialized enum `type` names (one whose declaration is another), each added to `names` once. */
 	static function mentions(type:IrType, names:Array<String>):Void
 		switch type {
@@ -76,7 +74,9 @@ class IrEnumRuntimeSpecializations {
 				row = body.nextRow(row);
 			}
 		}
-		return names.length == 0 ? NONE : names;
+		if (names.length == 0)
+			return [];
+		return names;
 	}
 
 	public static function materialize(enums:Array<IrEnum>, functions:Array<IrFunction>, objects:Array<IrObject>,

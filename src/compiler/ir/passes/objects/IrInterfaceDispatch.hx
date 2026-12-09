@@ -154,8 +154,6 @@ class IrInterfaceDispatch {
 		return changed;
 	}
 
-	static final NO_REQUESTS:haxe.ds.ReadOnlyArray<String> = [];
-
 	/** The entries `fn` calls. */
 	static function readRequests(fn:IrFunction):haxe.ds.ReadOnlyArray<String> {
 		var found:Null<Array<String>> = null;
@@ -175,7 +173,9 @@ class IrInterfaceDispatch {
 				row = body.nextRow(row);
 			}
 		}
-		return found == null ? NO_REQUESTS : found;
+		if (found == null)
+			return [];
+		return found;
 	}
 
 	/**

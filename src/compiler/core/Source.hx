@@ -38,15 +38,13 @@ class SourceFile {
 	 * them (`declareAnchors`): their ranges, anchor ids and first lines. Empty until then, which anchors every position to the
 	 * whole file.
 	 */
-	var anchorStarts:haxe.ds.ReadOnlyArray<Int> = NO_DECLARATIONS;
+	var anchorStarts:haxe.ds.ReadOnlyArray<Int> = [];
 
-	var anchorEnds:haxe.ds.ReadOnlyArray<Int> = NO_DECLARATIONS;
-	var anchorIds:haxe.ds.ReadOnlyArray<Int> = NO_DECLARATIONS;
-	var anchorLines:haxe.ds.ReadOnlyArray<Int> = NO_DECLARATIONS;
+	var anchorEnds:haxe.ds.ReadOnlyArray<Int> = [];
+	var anchorIds:haxe.ds.ReadOnlyArray<Int> = [];
+	var anchorLines:haxe.ds.ReadOnlyArray<Int> = [];
 	var anchorIndices:Null<Map<Int, Int>> = null;
 	var wholeFile = -1;
-
-	static final NO_DECLARATIONS:haxe.ds.ReadOnlyArray<Int> = [];
 
 	/** A source file of `text`, or, given `viewOf`, that file's view for `generatedReason` (`generatedView`). */
 	public function new(path:String, text:String, isStandardLibrarySource:Bool = false, ?physicalPath:String,

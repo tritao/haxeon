@@ -54,8 +54,6 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	 */
 	static inline final CHOICE = "scalar-argument-choice";
 
-	static final NO_NAMES:haxe.ds.ReadOnlyArray<String> = [];
-
 	public static inline final PREFIX = "$scalar-arguments:";
 
 	/** The most arguments a scalar clone may take: HashLink encodes a call's argument count in one byte. */
@@ -269,8 +267,10 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	 * What the choice reads of `fn` (`CHOICE`): all of it when it may be a candidate, else the functions it takes as closures (none
 	 * for the Wasm ABI, which reads them of no function).
 	 */
-	function choiceRead(fn:IrFunction):IrScalarChoiceRead
-		return new IrScalarChoiceRead(mayBeCandidate(fn) ? fn : null, argumentsOnly ? NO_NAMES : closureNames(fn));
+	function choiceRead(fn:IrFunction):IrScalarChoiceRead {
+		var closures:haxe.ds.ReadOnlyArray<String> = if (argumentsOnly)[] else closureNames(fn);
+		return new IrScalarChoiceRead(mayBeCandidate(fn) ? fn : null, closures);
+	}
 
 	/**
 	 * The candidates, chosen over the whole program; only functions with a value in their signature are read. In a session the
@@ -284,8 +284,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		// cycle that prevents allocation-free forwarding of value arguments/results.
 		var closureTargets:Map<String, Bool> = [];
 		for (index in 0...functions.length) {
-			var names = memo != null ? memo.summary(functions[index]).closures : !argumentsOnly
-				&& summaries[index] & CLOSES != 0 ? closureNames(functions[index]) : NO_NAMES;
+			var names:haxe.ds.ReadOnlyArray<String> = if (memo != null) memo.summary(functions[index]).closures
+				else if (!argumentsOnly && summaries[index] & CLOSES != 0) closureNames(functions[index])
+				else [];
 			for (name in names)
 				closureTargets.set(name, true);
 		}

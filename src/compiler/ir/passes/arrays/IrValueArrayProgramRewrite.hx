@@ -322,11 +322,10 @@ class IrValueArrayProgramRewrite {
 				row = body.nextRow(row);
 			}
 		}
-		return found.length == 0 ? NO_ARRAY_TYPES : found;
+		if (found.length == 0)
+			return [];
+		return found;
 	}
-
-	/** The array types of a function that names none, shared. */
-	static final NO_ARRAY_TYPES:haxe.ds.ReadOnlyArray<Int> = [];
 
 	public static function rewrite(program:IrProgram, element:IrType, pointerBits:Int, target:IrValueLaneTarget):Void {
 		var scratch = new IrPassScratch();
