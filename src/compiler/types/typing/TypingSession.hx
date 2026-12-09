@@ -1010,18 +1010,21 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		};
 	}
 
+	static final EMPTY_BINDINGS:Array<compiler.types.analysis.Scope.LocalBinding> = [];
+
 	/** The visible locals a closure can write, so a call can change: the innermost of each name. */
 	public function closureWritableBindings(scope:Scope):Array<compiler.types.analysis.Scope.LocalBinding> {
 		var storage = currentContext.storage;
 		if (!storage.hasClosureWrites())
-			return [];
+			return EMPTY_BINDINGS;
 		return [for (value in scope.visibleBindings()) if (storage.isClosureWrite(value.declaration)) value];
 	}
 
 	/** An impure call may invoke an escaped closure, including one forwarded through a named function. */
 	public function invalidateUnknownCall(scope:Scope):Void {
-		for (captured in closureWritableBindings(scope))
-			scope.invalidateBinding(captured);
+		if (currentContext.storage.hasClosureWrites())
+			for (captured in closureWritableBindings(scope))
+				scope.invalidateBinding(captured);
 		scope.invalidateAllExpressions();
 	}
 

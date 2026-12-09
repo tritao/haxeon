@@ -2724,7 +2724,14 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 
 	public function enumCaseInfo(name:String):Null<EnumConstructorInfo> {
 		var separator = name.lastIndexOf(".");
-		return separator < 0 ? null : enumCaseInfoOf(name.substring(0, separator), name.substring(separator + 1));
+		if (separator < 0)
+			return null;
+		var qualifier = name.substring(0, separator),
+			qualifiedType = session.declarations.enumQualifierType(qualifier),
+			enumName = enumName(qualifiedType);
+		if (enumName == null || !session.enumDecls.exists(enumName))
+			return null;
+		return enumCaseInfoResolved(qualifier, qualifiedType, enumName, name.substring(separator + 1));
 	}
 
 	/** The constructor `caseName` of the enum `qualifier` names, as `enumCaseInfo` finds `qualifier.caseName`. */
@@ -2733,6 +2740,11 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			enumName = enumName(qualifiedType);
 		if (enumName == null || !session.enumDecls.exists(enumName))
 			return null;
+		return enumCaseInfoResolved(qualifier, qualifiedType, enumName, caseName);
+	}
+
+	function enumCaseInfoResolved(qualifier:String, qualifiedType:Null<CompilerType>, enumName:String,
+			caseName:String):Null<EnumConstructorInfo> {
 		// A constructor named alone reads that constructor: its index and parameters, not the enum's other ones.
 		var declaration = session.enumConstructorDeclaration(enumName, caseName);
 		for (index in 0...declaration.cases.length)

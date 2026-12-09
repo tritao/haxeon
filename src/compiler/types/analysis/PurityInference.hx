@@ -65,6 +65,8 @@ class PurityInference {
 
 	/** Records the facts `isAnnotatedPure` reads of `key`: its signature (its metadata), and its class's shape (the class's). */
 	function noteAnnotation(key:String):Void {
+		if (recordedFacts == null)
+			return;
 		note(FactAspect.Signature, key);
 		var owner = compiler.core.QualifiedName.parent(key);
 		if (owner != null)
@@ -735,10 +737,18 @@ private class PurityWalker {
 
 	/** Local name to what is known about it; see `LocalFact`. */
 	final scopes:Array<Map<String, LocalFact>> = [[]];
+	final ownerName:Null<String>;
 
 	public function new(inference:PurityInference, functionName:String) {
 		this.inference = inference;
 		this.functionName = functionName;
+		this.ownerName = compiler.core.QualifiedName.parent(functionName);
+	}
+
+	/** Index of the sole `.` in `name` when `name` has exactly two non-empty segments, else `-1`. */
+	static inline function singleDot(name:String):Int {
+		var dot = name.indexOf(".");
+		return dot > 0 && dot + 1 < name.length && name.indexOf(".", dot + 1) < 0 ? dot : -1;
 	}
 
 	public function declare(name:String, numeric:Bool = false, ?className:String, iterable:Bool = false,
@@ -845,8 +855,13 @@ private class PurityWalker {
 			case Member(object, "length", _) if (isStringReceiver(object) || isArrayReceiver(object)): true;
 			case MethodCall(object, name, _,
 				_) if (name == "indexOf" || name == "lastIndexOf"): isStringReceiver(object);
-			case Call(name, _, _): var parts = name.split(".");
-				(parts.length == 2 && (parts[1] == "indexOf" || parts[1] == "lastIndexOf") && isStringName(parts[0]))
+			case Call(name, _, _):
+				var dot = singleDot(name);
+				var isStringIndex = dot > 0 && {
+					var method = name.substring(dot + 1);
+					(method == "indexOf" || method == "lastIndexOf") && isStringName(name.substring(0, dot));
+				};
+				isStringIndex
 					|| (!isLocal(name) && !inference.isConstructor(name)
 					&& inference.callReturnsNumber(name, functionName));
 			default: false;
@@ -1175,16 +1190,20 @@ private class PurityWalker {
 		};
 
 	function isMapReadCall(name:String):Bool {
-		var parts = name.split(".");
-		if (parts.length == 3 && parts[0] == "this" && isMapReadOperation(parts[2]))
-			return isMapType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), parts[1]))
-				&& readsProperty(parts[1]);
-		if (parts.length != 2 || !isMapReadOperation(parts[1]))
+		if (StringTools.startsWith(name, "this.")) {
+			var rest = name.indexOf(".", 5);
+			if (rest > 5 && name.indexOf(".", rest + 1) < 0 && isMapReadOperation(name.substring(rest + 1))) {
+				var field = name.substring(5, rest);
+				return isMapType(inference.ownFieldType(ownerName, field)) && readsProperty(field);
+			}
 			return false;
-		var fact = localFact(parts[0]);
-		return fact == null
-			? isMapType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), parts[0]))
-			&& readsProperty(parts[0]) : fact.map;
+		}
+		var dot = singleDot(name);
+		if (dot < 0 || !isMapReadOperation(name.substring(dot + 1)))
+			return false;
+		var receiver = name.substring(0, dot), fact = localFact(receiver);
+		return fact == null ? isMapType(inference.ownFieldType(ownerName, receiver))
+			&& readsProperty(receiver) : fact.map;
 	}
 
 	function isMapInitializer(value:AstExpression):Bool
@@ -1232,14 +1251,15 @@ private class PurityWalker {
 			case Conditional(_, left, right, _), Add(left, right, _): isStringReceiver(left) && isStringReceiver(right);
 			case MethodCall(receiver, name, _, _): stringResult(name) && isStringReceiver(receiver) || name == "join"
 				&& isStringArrayReceiver(receiver);
-			case Call(name, _, _): var parts = name.split(".");
-				parts.length == 2 && stringResult(parts[1]) && isStringName(parts[0]);
+			case Call(name, _, _):
+				var dot = singleDot(name);
+				dot > 0 && stringResult(name.substring(dot + 1)) && isStringName(name.substring(0, dot));
 			default: false;
 		};
 
 	function isStringName(name:String):Bool {
 		var fact = localFact(name);
-		return fact == null ? (switch (inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), name)) {
+		return fact == null ? (switch (inference.ownFieldType(ownerName, name)) {
 			case StringType: true;
 			default: false;
 		})
@@ -1247,30 +1267,28 @@ private class PurityWalker {
 	}
 
 	function isStringCall(name:String):Bool {
-		var parts = name.split(".");
-		return parts.length == 2 && isStringOperation(parts[1]) && isStringName(parts[0]);
+		var dot = singleDot(name);
+		return dot > 0 && isStringOperation(name.substring(dot + 1)) && isStringName(name.substring(0, dot));
 	}
 
 	function isStringArrayReceiver(value:AstExpression):Bool
 		return switch value {
 			case Variable(name, _):
 				var fact = localFact(name);
-				fact == null
-					? isStringArrayType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName),
-					name)) : fact.stringArray;
-			case Member(Variable("this", _), name,
-				_): isStringArrayType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), name));
+				fact == null ? isStringArrayType(inference.ownFieldType(ownerName, name)) : fact.stringArray;
+			case Member(Variable("this", _), name, _): isStringArrayType(inference.ownFieldType(ownerName, name));
 			default: false;
 		};
 
 	function isStringArrayJoinCall(name:String):Bool {
-		var parts = name.split(".");
-		if (parts.length != 2 || parts[1] != "join")
+		if (!StringTools.endsWith(name, ".join"))
 			return false;
-		var fact = localFact(parts[0]);
-		return fact == null
-			? isStringArrayType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), parts[0]))
-			&& readsProperty(parts[0]) : fact.stringArray;
+		var dot = singleDot(name);
+		if (dot < 0)
+			return false;
+		var receiver = name.substring(0, dot), fact = localFact(receiver);
+		return fact == null ? isStringArrayType(inference.ownFieldType(ownerName, receiver))
+			&& readsProperty(receiver) : fact.stringArray;
 	}
 
 	function isStringArrayInitializer(value:AstExpression):Bool
@@ -1305,16 +1323,20 @@ private class PurityWalker {
 		};
 
 	function isArrayStorageCall(name:String):Bool {
-		var parts = name.split(".");
-		if (parts.length == 3 && parts[0] == "this" && isArrayStorageOperation(parts[2]))
-			return isArrayType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), parts[1]))
-				&& readsProperty(parts[1]);
-		if (parts.length != 2 || !isArrayStorageOperation(parts[1]))
+		if (StringTools.startsWith(name, "this.")) {
+			var rest = name.indexOf(".", 5);
+			if (rest > 5 && name.indexOf(".", rest + 1) < 0 && isArrayStorageOperation(name.substring(rest + 1))) {
+				var field = name.substring(5, rest);
+				return isArrayType(inference.ownFieldType(ownerName, field)) && readsProperty(field);
+			}
 			return false;
-		var fact = localFact(parts[0]);
-		return fact == null
-			? isArrayType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), parts[0]))
-			&& readsProperty(parts[0]) : fact.array;
+		}
+		var dot = singleDot(name);
+		if (dot < 0 || !isArrayStorageOperation(name.substring(dot + 1)))
+			return false;
+		var receiver = name.substring(0, dot), fact = localFact(receiver);
+		return fact == null ? isArrayType(inference.ownFieldType(ownerName, receiver))
+			&& readsProperty(receiver) : fact.array;
 	}
 
 	function isArrayInitializer(value:AstExpression):Bool

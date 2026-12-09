@@ -78,6 +78,7 @@ class BodyTyper implements BodyTyping {
 	public final genericInstantiation:GenericInstantiation;
 	final inlineConstantResolver:InlineConstantResolver;
 	final anonymousTypeRegistry:AnonymousTypeRegistry;
+	final exhaustiveSwitchFn:(CompilerType, Array<TypedSwitchCase>) -> Bool;
 	var defaultArgumentCaller:Null<String>;
 	var context(get, never):TypingContext;
 
@@ -103,6 +104,8 @@ class BodyTyper implements BodyTyping {
 		session.representation.useConversions(conversionResolver);
 		this.inlineConstantResolver = new InlineConstantResolver(session, this);
 		this.anonymousTypeRegistry = new AnonymousTypeRegistry(session);
+		this.exhaustiveSwitchFn = (type:CompilerType, cases:Array<TypedSwitchCase>) -> this.exhaustiveSwitch(type,
+			cases);
 		this.closureTyper = new ClosureTyper(session, this);
 		this.genericInstantiation = new GenericInstantiation(session, this);
 		this.callResolver = new CallResolver(session, genericInstantiation, this);
@@ -948,13 +951,15 @@ class BodyTyper implements BodyTyping {
 	 */
 	public function typeStatements(statements:Array<AstStatement>, scope:Scope,
 			result:Null<CompilerType>):Array<TypedStatement> {
+		if (statements.length == 0)
+			return [];
 		var output:Array<TypedStatement> = [],
 			failed:Null<Array<Diagnostic>> = null,
 			// Typing a statement leaves the session as it found it: a failed one is rewound to it.
 			mark = session.checkpoint(),
 			// Past a `try` whose every branch returns: the rest of the block is unreachable, warned once and typed, as Haxe types it.
 			pastReturningTry = false,
-			exhaustive = (type:CompilerType, cases:Array<TypedSwitchCase>) -> this.exhaustiveSwitch(type, cases);
+			exhaustive = exhaustiveSwitchFn;
 		for (statementIndex in 0...statements.length) {
 			var typedBefore = output.length;
 			if (!pastReturningTry && ControlFlow.alwaysReturns(output, exhaustive)) {
