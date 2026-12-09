@@ -12,6 +12,8 @@ class IrStrengthReduction {
 	 * multiplication by that reciprocal.
 	 */
 	public static function runBody(body:IrBody):Bool {
+		if (!body.mayContain(IrOpcode.Div))
+			return false;
 		var f64 = body.typeId(F64), changed = false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);

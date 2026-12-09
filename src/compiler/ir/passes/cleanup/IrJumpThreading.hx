@@ -211,6 +211,8 @@ class IrJumpThreading {
 	 */
 	public static function threadConstantBranchesBody(body:IrBody, scratch:IrPassScratch):Bool {
 		var count = body.blockCount();
+		if (count < 2 || !body.mayContain(IrOpcode.Phi) || !body.mayContain(IrOpcode.Branch))
+			return false;
 		inline function phiBranch(block:Int):Bool {
 			var first = body.firstRow(block), terminator = body.terminatorRow(block);
 			return terminator >= 0 && first != terminator && body.nextRow(first) == terminator

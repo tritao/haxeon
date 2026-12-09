@@ -67,22 +67,31 @@ class IrLoadStoreForwarding {
 @:nullSafety(Strict)
 private class IrBodyLoadStoreForwarding {
 	public static function run(body:IrBody, objects:Null<IrObjectTable>, scratch:IrPassScratch):Bool {
+		var hasFieldGet = body.mayContain(IrOpcode.FieldGet),
+			hasArrayGet = body.mayContain(IrOpcode.ArrayGet);
+		if (!hasFieldGet && !hasArrayGet)
+			return false;
 		var tables = scratch.bodyLoadStore, constants = tables.constants, constantValues = tables.constantValues;
 		constants.clear();
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.ConstInt) {
-					var out:Int = body.output(row);
-					constants.add(out);
-					while (constantValues.length <= out)
-						constantValues.push(0);
-					constantValues[out] = body.aux(row);
+		if (hasArrayGet && body.mayContain(IrOpcode.ConstInt)) {
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					if (body.opcode(row) == IrOpcode.ConstInt) {
+						var out:Int = body.output(row);
+						constants.add(out);
+						while (constantValues.length <= out)
+							constantValues.push(0);
+						constantValues[out] = body.aux(row);
+					}
+					row = body.nextRow(row);
 				}
-				row = body.nextRow(row);
 			}
 		}
-		incomingFields(body, objects, scratch, tables);
+		if (hasFieldGet && body.blockCount() > 1)
+			incomingFields(body, objects, scratch, tables);
+		else
+			tables.incomingCount.truncate(0);
 		var checkSymbol = IrReceiverCheck.symbol(),
 			identitySymbol = IrReferenceIdentity.symbol();
 		var fieldObjects = tables.fieldObjects, fieldNames = tables.fieldNames, fieldValues = tables.fieldValues;

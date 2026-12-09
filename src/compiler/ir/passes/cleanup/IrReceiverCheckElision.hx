@@ -11,6 +11,8 @@ import compiler.ir.names.IrReceiverCheck;
 class IrReceiverCheckElision {
 	/** On a body, in place; whether it changed the body. `scratch` is the caller's, reused across functions. */
 	public static function runBody(body:IrBody, scratch:IrPassScratch):Bool {
+		if (!body.mayContain(IrOpcode.Call))
+			return false;
 		var check = IrReceiverCheck.symbol(), hasCheck = false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);

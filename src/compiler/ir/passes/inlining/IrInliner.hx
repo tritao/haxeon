@@ -731,23 +731,53 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 	/** Include every field storage fact consulted by scalar replacement and load/store forwarding. */
 	static function describe(object:IrObject):String {
-		var methods = [for (method in object.methods) method.name + "=" + method.functionName].join(",");
-		var fields = [for (field in object.fields)
+		var out = new StringBuf();
+		out.add(object.name);
+		out.addChar("<".code);
+		out.add(Std.string(object.base));
+		out.addChar(":".code);
+		out.add(object.isValue ? "true" : "false");
+		out.addChar(":".code);
+		for (index in 0...object.methods.length) {
+			if (index > 0)
+				out.addChar(",".code);
+			var method = object.methods[index];
+			out.add(method.name);
+			out.addChar("=".code);
+			out.add(method.functionName);
+		}
+		out.addChar(":".code);
+		var wroteField = false;
+		for (field in object.fields) {
 			if (object.isValue
-			|| field.nativeLayout != null
-			|| IrTypeTools.declaresWidth(field.type)
-			|| (switch (IrTypeTools.valueType(field.type)) {
-				case F32: true;
-				default: false;
-			})) {
-			var native = field.nativeLayout;
-			field.name
-				+ "="
-				+ IrTypeIdentity.text(field.type)
-				+ (native == null ? ""
-				: ':native=${native.offset}:${native.size}:${native.alignment}:${native.signed}:${native.inlineRecord}');
-		}].join(",");
-		return object.name + "<" + Std.string(object.base) + ":" + object.isValue + ":" + methods + ":" + fields;
+				|| field.nativeLayout != null
+				|| IrTypeTools.declaresWidth(field.type)
+				|| (switch (IrTypeTools.valueType(field.type)) {
+					case F32: true;
+					default: false;
+				})) {
+				if (wroteField)
+					out.addChar(",".code);
+				wroteField = true;
+				out.add(field.name);
+				out.addChar("=".code);
+				out.add(IrTypeIdentity.text(field.type));
+				var native = field.nativeLayout;
+				if (native != null) {
+					out.add(":native=");
+					out.add(native.offset);
+					out.addChar(":".code);
+					out.add(native.size);
+					out.addChar(":".code);
+					out.add(native.alignment);
+					out.addChar(":".code);
+					out.add(native.signed);
+					out.addChar(":".code);
+					out.add(native.inlineRecord);
+				}
+			}
+		}
+		return out.toString();
 	}
 
 	/** What an object fact says of `name`: its description and its direct subclasses; an object not in the program has its own. */
@@ -1111,7 +1141,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		depth++;
 		frameIds.push(id);
 		frameImpure.push(false);
-		var consultedObjects:Map<String, Bool> = [];
+		var consultedObjects:Null<Map<String, Bool>> = memoizes ? [] : null;
 		if (queries != null && memos != null) {
 			if (held)
 				queries.forms.begin(memos.database, slot);
@@ -1119,7 +1149,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				queries.begin(memos.database, slot);
 			read(SETTINGS, "");
 		}
-		if (memoizes) {
+		if (consultedObjects != null) {
 			objectFrames.push(consultedObjects);
 			table.consulted = consultedObjects;
 		}
@@ -1147,8 +1177,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 		var isImpure = frameImpure.pop() == true;
 		if (queries != null) {
-			for (objectName in consultedObjects.keys())
-				read(OBJECT, objectName);
+			if (consultedObjects != null)
+				for (objectName in consultedObjects.keys())
+					read(OBJECT, objectName);
 			if (isImpure)
 				read(IMPURE, name);
 		}
@@ -1489,9 +1520,13 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
  */
 @:nullSafety(Strict)
 class IrCallEdges {
-	public final sites:Array<Int> = [];
-	public final receivers:Array<IrType> = [];
-	public final methods:Array<String> = [];
+	static final EMPTY_INTS:Array<Int> = [];
+	static final EMPTY_TYPES:Array<IrType> = [];
+	static final EMPTY_STRINGS:Array<String> = [];
+
+	public var sites(default, null):Array<Int> = EMPTY_INTS;
+	public var receivers(default, null):Array<IrType> = EMPTY_TYPES;
+	public var methods(default, null):Array<String> = EMPTY_STRINGS;
 	public var size(default, null) = 0;
 	public var copies(default, null) = false;
 
@@ -1515,6 +1550,9 @@ class IrCallEdges {
 			&& edges.size <= (body.inlineHint ? IrInliner.HintBudget : IrInliner.SmallBudget) * 2;
 		edges.candidate = edges.inlinable && !IrTypedDispatch.isDispatchEntry(name)
 			&& !IrTypedDispatch.isAdapterEntry(name);
+		var sites:Null<Array<Int>> = null,
+			receivers:Null<Array<IrType>> = null,
+			methods:Null<Array<String>> = null;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -1522,16 +1560,31 @@ class IrCallEdges {
 					case IrOpcode.ValueInit if (!edges.copies && IrCopyElision.isValueCopyRow(body, row)):
 						edges.copies = true;
 					case IrOpcode.Call:
-						edges.sites.push(body.aux(row));
+						if (sites == null)
+							sites = [];
+						sites.push(body.aux(row));
 					case IrOpcode.MethodCall:
-						edges.sites.push(-edges.receivers.length - 1);
-						edges.receivers.push(body.valueType(body.operand(row, 0)));
-						edges.methods.push(body.symbol(row).name);
+						if (sites == null)
+							sites = [];
+						if (receivers == null) {
+							receivers = [];
+							methods = [];
+						}
+						sites.push(-receivers.length - 1);
+						receivers.push(body.valueType(body.operand(row, 0)));
+						if (methods != null)
+							methods.push(body.symbol(row).name);
 					default:
 				}
 				row = body.nextRow(row);
 			}
 		}
+		if (sites != null)
+			edges.sites = sites;
+		if (receivers != null)
+			edges.receivers = receivers;
+		if (methods != null)
+			edges.methods = methods;
 		return edges;
 	}
 

@@ -35,6 +35,8 @@ class IrResultAreaPromotion {
 
 	/** Result areas that never leave their function, back into values; whether it changed the body. */
 	static function promoteAreas(body:IrBody):Bool {
+		if (!body.mayContain(IrOpcode.Call))
+			return false;
 		var make = IrSymbol.of(IrHlFrameStorage.RESULT_AREA).id,
 			store = IrSymbol.of(IrHlFrameStorage.AREA_STORE).id,
 			load = IrSymbol.of(IrHlFrameStorage.AREA_LOAD).id;
