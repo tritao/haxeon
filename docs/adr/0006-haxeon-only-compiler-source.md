@@ -120,7 +120,8 @@ Everything else is Haxeon-only and imports the standard library directly: the co
 management, the language server, the watcher, the live host and the development tools. `haxeon dev tool-path --stock-haxe`,
 the stock-built tool kept to compare behaviour with, is gone; the self-hosting check's seed-against-stage-1 comparison is
 the oracle. The core reaches the host only through `lib/portable`, whose bridges use `std.*` under Haxeon and bind the
-natives directly under stock Haxe, so only `stdlib/` and `lib/portable/` declare natives or name `hl.*` types.
+natives directly under stock Haxe, so only `stdlib/` and `lib/portable/` declare natives or name `hl.*` types
+(`haxeon dev check-host-bindings`, the `host-bindings` suite).
 
 ## Consequences
 
