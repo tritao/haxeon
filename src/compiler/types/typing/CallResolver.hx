@@ -1558,7 +1558,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				[receiver]),
 				bodyTyper.lowerType(declaration.underlying, declaration.span), span);
 		if (FlagsGenerator.conforms(session, declaration) && !declaresMethod(declaration, "rawValue", false)) {
-			var info = FlagsGenerator.signature(owner.name, "rawValue");
+			var info = FlagsGenerator.signature(owner.name, "rawValue", FlagsGenerator.storage(bodyTyper, declaration));
 			return new TypedExpression(TCall(FlagsGenerator.request(session, owner.name, "rawValue", span), [receiver]),
 				info.result, span);
 		}
@@ -1588,7 +1588,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			rawDeclaration = null;
 		if (rawDeclaration != null && FlagsGenerator.conforms(session, rawDeclaration)
 			&& FlagsGenerator.isMember(name, false)) {
-			var info = FlagsGenerator.signature(abstractName, name),
+			var info = FlagsGenerator.signature(abstractName, name, FlagsGenerator.storage(bodyTyper, rawDeclaration)),
 				typed = typeCallArguments(arguments, info.arguments.slice(1), scope, name, span);
 			return new TypedExpression(TCall(FlagsGenerator.request(session, abstractName, name, span),
 				[receiver].concat(typed)), info.result, span);
@@ -2365,7 +2365,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				declaration = null;
 			if (declaration != null && FlagsGenerator.conforms(session, declaration)
 				&& FlagsGenerator.isMember(member, true)) {
-				var info = FlagsGenerator.signature(owner, member),
+				var info = FlagsGenerator.signature(owner, member, FlagsGenerator.storage(bodyTyper, declaration)),
 					typed = typeCallArguments(arguments, info.arguments, scope, name, span);
 				return new TypedExpression(TCall(FlagsGenerator.request(session, owner, member, span), typed),
 					info.result, span);

@@ -59,7 +59,7 @@ class TypeParameterMembers {
 			switch bound {
 				case TInstance(NominalKind.Interface, nominal,
 					_) if (nominal.name == StdlibNames.FLAGS && FlagsGenerator.isMember(name, false)):
-					var signature = FlagsGenerator.signature(StdlibNames.FLAGS, name);
+					var signature = FlagsGenerator.signature(StdlibNames.FLAGS, name, TInt);
 					return {arguments: [for (_ in 1...signature.arguments.length) self],
 						result: switch signature.result {
 							case TAbstract(_, _, _): self;

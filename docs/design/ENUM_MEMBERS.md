@@ -12,7 +12,8 @@ Haxe).
 - **Methods** are allowed only to implement an interface the enum declares (`enum E implements Equatable` with its
   `equals`); any other method is `E1025`, and `static` members are a syntax error.
 - **Closed sets with a fixed external code** are `enum abstract X(Int) implements RawRepresentable`, whose
-  representation *is* the code; **combinable sets** are `enum abstract X(Int) implements Flags`
+  representation *is* the code; **combinable sets** are `enum abstract X(Int) implements Flags`, or over `Int64` for
+  64 bits
   ([STRUCTS.md](STRUCTS.md#closed-raw-value-enums)).
 - **Data that depends on the case** is written as a `switch` in a separate class (`EffectParameterTypeUtil`) or as
   `Int` constants in a class (`ScrollAxis`, `EnvironmentColorScheme`), which nothing checks.
@@ -93,7 +94,7 @@ backend's switch lowering handles it (a jump table where the backend makes one).
 | --- | --- |
 | closed, values chosen in Haxe code | `enum` |
 | closed, values fixed by a native, wire or file format | `enum X:Int` or `enum X:String` ([below](#raw-value-enums)) |
-| combinable bits | `enum abstract X(Int) implements Flags` |
+| combinable bits | `enum abstract X(Int) implements Flags` (or `X(Int64)`) |
 | open (codes from outside that no case may name) | an abstract over `Int` |
 
 ## Raw-value enums

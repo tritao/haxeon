@@ -723,7 +723,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public final noReturnFunctions:Map<String, Bool> = [];
 	public final runtimeDependencyTracker = new RuntimeDependencyTracker();
 
-	public final flagsMasks:Map<String, Int> = [];
+	public final flagsMasks:Map<String, haxe.Int64> = [];
 
 	public final cNativeFunctions:Map<String, Bool> = [];
 

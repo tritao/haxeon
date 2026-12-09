@@ -67,7 +67,11 @@ class InlineConstantEvaluator {
 					case InlineConstantValue.Floating(number): InlineConstantValue.Floating(number);
 					default: null;
 				}
-			case TIntToInt64(inner): evaluateValue(inner);
+			case TIntToInt64(inner):
+				switch evaluateValue(inner) {
+					case InlineConstantValue.Integer(number): InlineConstantValue.Long(number < 0 ? -1 : 0, number);
+					case other: other;
+				}
 			case TFloatToInt(inner):
 				switch evaluateValue(inner) {
 					case InlineConstantValue.Floating(number): InlineConstantValue.Integer(Std.int(number));
@@ -181,6 +185,21 @@ class InlineConstantEvaluator {
 
 	static function integerBinary(left:Null<InlineConstantValue>, right:Null<InlineConstantValue>,
 			operation:Int):Null<InlineConstantValue> {
+		var leftLong = longValue(left), rightLong = longValue(right);
+		// An Int64 operand makes the operation 64-bit; a shift counts with the right operand's low bits either way.
+		if (leftLong != null && rightLong != null && (left.match(Long(_, _)) || right.match(Long(_, _)))) {
+			var count = haxe.Int64.toInt(rightLong);
+			var bits = switch operation {
+				case 0: haxe.Int64.and(leftLong, rightLong);
+				case 1: haxe.Int64.xor(leftLong, rightLong);
+				case 2: haxe.Int64.or(leftLong, rightLong);
+				case 3: haxe.Int64.shl(leftLong, count);
+				case 4: haxe.Int64.shr(leftLong, count);
+				case 5: haxe.Int64.ushr(leftLong, count);
+				default: return null;
+			};
+			return InlineConstantValue.Long(bits.high, bits.low);
+		}
 		var leftInteger = integerValue(left),
 			rightInteger = integerValue(right);
 		if (leftInteger == null || rightInteger == null)
@@ -232,6 +251,14 @@ class InlineConstantEvaluator {
 						InlineConstantValue.Boolean(and ? leftFlag && rightFlag : leftFlag || rightFlag);
 					default: null;
 				};
+			default: null;
+		};
+
+	/** `value` as 64 bits: an Int one sign-extended. */
+	static function longValue(value:Null<InlineConstantValue>):Null<haxe.Int64>
+		return switch value {
+			case InlineConstantValue.Integer(number): haxe.Int64.ofInt(number);
+			case InlineConstantValue.Long(high, low): haxe.Int64.make(high, low);
 			default: null;
 		};
 

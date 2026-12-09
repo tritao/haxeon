@@ -36,6 +36,7 @@ inline_cases=(
 	runtime-failure-messages
 	builtin-statics
 	hex-literal-contexts
+	flags-int64
 	int64-literals-methods
 	q3-dynamic-equality-fallbacks
 	generic-map-read-view
