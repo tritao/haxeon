@@ -48,12 +48,27 @@ class DeclaredTypes implements DeclarationTypes {
 	/**
 	 * Annotations resolved with no substitutions, by declaration: the typer reads a member's declared type at every use. Such a
 	 * resolution depends only on the index's tables, which never change, and a failed one throws before anything is stored;
-	 * the types are immutable, so uses share them, as `DeclarationIndex.resolvedAliases` does.
+	 * the types are immutable, so uses share them, as `DeclarationIndex.resolvedAliases` does. A use records what the resolution
+	 * read (`readRuns`).
 	 */
 	final fieldTypes = new ObjectMap<AstField, CompilerType>();
 	final argumentTypesByArgument = new ObjectMap<AstArgument, CompilerType>();
 	final resultTypes = new ObjectMap<AstFunction, CompilerType>();
 	final enumParameterTypes = new ObjectMap<AstEnumParameter, CompilerType>();
+
+	/**
+	 * What each kept resolution read, by its declaration as each cache keeps it, while a unit records more than units (`recordsReads`): each use records
+	 * it again, as resolving the annotation again would, so what a unit reads does not depend on which unit resolved it first.
+	 * The runs are of `reads`, fact ids of `readsOf`; the runs kept for another table of facts are dropped.
+	 */
+	final fieldReads = new ObjectMap<AstField, ReadRun>();
+	final argumentReads = new ObjectMap<AstArgument, ReadRun>();
+	final resultReads = new ObjectMap<AstFunction, ReadRun>();
+	final enumParameterReads = new ObjectMap<AstEnumParameter, ReadRun>();
+
+	final reads:Array<Int> = [];
+
+	var readsOf:Null<compiler.semantic.DeclarationFacts> = null;
 
 	public function new(declarations:DeclarationIndex)
 		this.declarations = declarations;
@@ -65,28 +80,89 @@ class DeclaredTypes implements DeclarationTypes {
 	 */
 	public function forgetFunction(fn:AstFunction):Void {
 		resultTypes.remove(fn);
-		for (argument in fn.arguments)
+		resultReads.remove(fn);
+		for (argument in fn.arguments) {
 			argumentTypesByArgument.remove(argument);
+			argumentReads.remove(argument);
+		}
 	}
 
 	/** Forgets what was resolved for `field`, which a program made from this index's replaced, as `forgetFunction` does. */
-	public function forgetField(field:AstField):Void
+	public function forgetField(field:AstField):Void {
 		fieldTypes.remove(field);
+		fieldReads.remove(field);
+	}
 
 	/** Forgets what was resolved for the constructors of `decl`, which a program made from this index's replaced. */
 	public function forgetEnum(decl:compiler.syntax.Ast.AstEnum):Void
 		for (enumCase in decl.cases)
-			for (parameter in enumCase.params)
+			for (parameter in enumCase.params) {
 				enumParameterTypes.remove(parameter);
+				enumParameterReads.remove(parameter);
+			}
+
+	/**
+	 * The recorder of the unit being typed, when it records more than the units it uses; else null. A resolution reads no unit, so
+	 * a compile that records only those (`DeclarationReads.unitsOnly`) keeps nothing of what resolutions read.
+	 */
+	function recordsReads():Null<compiler.semantic.DeclarationReads> {
+		var recorder = declarations.reads;
+		return recorder != null && recorder.recording && !recorder.unitsOnly ? recorder : null;
+	}
+
+	/**
+	 * Records again what a kept resolution read (`run`), for the unit being typed; false when it is not known (the annotation was
+	 * resolved where nothing recorded, or for another table of facts), so the caller resolves it again (`resolveRecorded`).
+	 */
+	function replayed(run:Null<ReadRun>):Bool {
+		var recorder = recordsReads();
+		if (recorder == null)
+			return true;
+		if (run == null || readsOf != recorder.facts)
+			return false;
+		recorder.replay(reads, run.at, run.count);
+		return true;
+	}
+
+	/** What the last `resolveRecorded` read, for its caller to keep by the declaration; null when nothing recorded. */
+	var lastRun:Null<ReadRun> = null;
+
+	/** `resolve()`, an annotation, with what it read while a unit records in `lastRun` (`replayed`). */
+	function resolveRecorded(resolve:() -> CompilerType):CompilerType {
+		lastRun = null;
+		var recorder = recordsReads();
+		if (recorder == null || !recorder.collect())
+			return resolve();
+		var type = try resolve() catch (error:haxe.Exception) {
+			recorder.collected();
+			throw error;
+		}
+		var read = recorder.collected();
+		if (readsOf != recorder.facts) {
+			// Fact ids are a table's: a run of another is no use, and `replayed` tells it by `readsOf`.
+			readsOf = recorder.facts;
+			reads.truncate(0);
+		}
+		lastRun = new ReadRun(reads.length, read.length);
+		for (id in read)
+			reads.push(id);
+		return type;
+	}
 
 	public function fieldType(owner:String, field:AstField, ?substitutions:Map<String, CompilerType>):CompilerType {
-		var shared = declarations.resolvesShareable(substitutions);
-		var cached = shared ? fieldTypes.get(field) : null;
+		if (!declarations.resolvesShareable(substitutions))
+			return declarations.resolve(declarations.declaredFieldType(owner, field), field.span, substitutions);
+		var cached = fieldTypes.get(field);
+		if (cached != null && replayed(fieldReads.get(field)))
+			return cached;
+		var type = resolveRecorded(() -> declarations.resolve(declarations.declaredFieldType(owner, field), field.span,
+			null));
+		var run = lastRun;
+		if (run != null)
+			fieldReads.set(field, run);
 		if (cached != null)
 			return cached;
-		var type = declarations.resolve(declarations.declaredFieldType(owner, field), field.span, substitutions);
-		if (shared)
-			fieldTypes.set(field, type);
+		fieldTypes.set(field, type);
 		return type;
 	}
 
@@ -94,26 +170,36 @@ class DeclaredTypes implements DeclarationTypes {
 		return [for (argument in fn.arguments) argumentType(argument, substitutions, null)];
 
 	public function resultType(fn:AstFunction, ?substitutions:Map<String, CompilerType>):CompilerType {
-		var shared = declarations.resolvesShareable(substitutions);
-		var cached = shared ? resultTypes.get(fn) : null;
+		if (!declarations.resolvesShareable(substitutions))
+			return declarations.resolve(fn.result, fn.span, substitutions);
+		var cached = resultTypes.get(fn);
+		if (cached != null && replayed(resultReads.get(fn)))
+			return cached;
+		var type = resolveRecorded(() -> declarations.resolve(fn.result, fn.span, null));
+		var run = lastRun;
+		if (run != null)
+			resultReads.set(fn, run);
 		if (cached != null)
 			return cached;
-		var type = declarations.resolve(fn.result, fn.span, substitutions);
-		if (shared)
-			resultTypes.set(fn, type);
+		resultTypes.set(fn, type);
 		return type;
 	}
 
 	/** The annotation of an enum constructor's `parameter`, resolved with `substitutions`. */
 	public function enumParameterType(parameter:AstEnumParameter,
 			substitutions:Null<Map<String, CompilerType>>):CompilerType {
-		var shared = declarations.resolvesShareable(substitutions);
-		var cached = shared ? enumParameterTypes.get(parameter) : null;
+		if (!declarations.resolvesShareable(substitutions))
+			return declarations.resolve(parameter.type, parameter.span, substitutions);
+		var cached = enumParameterTypes.get(parameter);
+		if (cached != null && replayed(enumParameterReads.get(parameter)))
+			return cached;
+		var type = resolveRecorded(() -> declarations.resolve(parameter.type, parameter.span, null));
+		var run = lastRun;
+		if (run != null)
+			enumParameterReads.set(parameter, run);
 		if (cached != null)
 			return cached;
-		var type = declarations.resolve(parameter.type, parameter.span, substitutions);
-		if (shared)
-			enumParameterTypes.set(parameter, type);
+		enumParameterTypes.set(parameter, type);
 		return type;
 	}
 
@@ -125,13 +211,18 @@ class DeclaredTypes implements DeclarationTypes {
 			inferredDefault:Null<CompilerType>):CompilerType {
 		if (typedByDefault(argument))
 			return optional(argument, inferredDefault == null ? TDynamic : inferredDefault);
-		var shared = declarations.resolvesShareable(substitutions);
-		var cached = shared ? argumentTypesByArgument.get(argument) : null;
+		if (!declarations.resolvesShareable(substitutions))
+			return optional(argument, declarations.resolve(argument.type, argument.span, substitutions));
+		var cached = argumentTypesByArgument.get(argument);
+		if (cached != null && replayed(argumentReads.get(argument)))
+			return cached;
+		var type = resolveRecorded(() -> optional(argument, declarations.resolve(argument.type, argument.span, null)));
+		var run = lastRun;
+		if (run != null)
+			argumentReads.set(argument, run);
 		if (cached != null)
 			return cached;
-		var type = optional(argument, declarations.resolve(argument.type, argument.span, substitutions));
-		if (shared)
-			argumentTypesByArgument.set(argument, type);
+		argumentTypesByArgument.set(argument, type);
 		return type;
 	}
 
@@ -149,4 +240,15 @@ class DeclaredTypes implements DeclarationTypes {
 			case InferredType: true;
 			default: false;
 		});
+}
+
+/** Where what a kept resolution read is in `DeclaredTypes.reads`: `count` fact ids from `at`. */
+private class ReadRun {
+	public final at:Int;
+	public final count:Int;
+
+	public function new(at:Int, count:Int) {
+		this.at = at;
+		this.count = count;
+	}
 }

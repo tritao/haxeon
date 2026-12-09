@@ -87,6 +87,40 @@ class DeclarationReads {
 		else
 			programUnits.set(unit, true);
 
+	/**
+	 * Starts collecting what a resolution a cache keeps reads (`collected`), so that each later use records it again (`replay`):
+	 * what a unit reads does not depend on whether another unit made the resolution first. False while no unit records.
+	 */
+	public function collect():Bool {
+		if (recordingUnits.length == 0)
+			return false;
+		database.beginRecording();
+		return true;
+	}
+
+	/** Ends `collect`: what the resolution read, recorded for the unit being typed too. */
+	public function collected():Array<Int> {
+		var reads = database.endRecording();
+		replay(reads, 0, reads.length);
+		return reads;
+	}
+
+	/**
+	 * Records again what a kept resolution read (`collected`), the `count` facts of `reads` from `at`, for the unit being typed; a
+	 * unit's own result is no read of it.
+	 */
+	public function replay(reads:Array<Int>, at:Int, count:Int):Void {
+		var depth = recordingUnits.length;
+		if (depth == 0)
+			return;
+		var unit = recordingUnits[depth - 1];
+		for (index in at...at + count) {
+			var id = reads[index];
+			if (facts.aspect(id) != FactAspect.Unit || facts.name(id) != unit)
+				database.record(facts, id);
+		}
+	}
+
 	/** Records that the unit being typed read `aspect` of member `member` of `owner`, a fact of its own: a signature, a body. */
 	public function readMember(aspect:FactAspect, owner:String, member:String):Void
 		if (!unitsOnly && recordingUnits.length > 0)
