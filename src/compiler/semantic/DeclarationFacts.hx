@@ -81,8 +81,12 @@ class UnitReads extends compiler.query.RecordedQueryKind.RecordedResult {
 	 * specializations are sets: a process that numbers the facts otherwise lists them in another order.
 	 */
 	public function sameReads(other:UnitReads):Bool
-		return module == other.module && standalone == other.standalone && sameSet(reads, other.reads)
+		return module == other.module && standalone == other.standalone && sameFacts(other)
 			&& sameSet(specializations ?? [], other.specializations ?? []);
+
+	/** Whether `other` read the same facts, whatever module holds it. */
+	public function sameFacts(other:UnitReads):Bool
+		return sameSet(reads, other.reads);
 
 	static function sameSet(left:Array<Int>, right:Array<Int>):Bool {
 		if (left.length != right.length)
@@ -458,10 +462,9 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		// lets the next `unitsReading` visit units that read `id`. A unit with no prior record (`before == null`) cannot have been
 		// read by an earlier build's units, so skip logging it (which on a cold build would overflow `changeLog`). One typed again
 		// to the record it had also leaves the store's as it is: an older revision holds while a newer one would.
-		var same = before != null && before.sameReads(reads);
-		if (before != null && !same)
+		if (before != null && !before.sameFacts(reads))
 			logChange(id);
-		if (!same)
+		if (before == null || !before.sameReads(reads))
 			recordWritten(id);
 	}
 
