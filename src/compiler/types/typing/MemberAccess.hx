@@ -336,15 +336,30 @@ class MemberAccess {
 		if (session.currentContext.privateAccessDepth > 0)
 			return true;
 		var caller = session.currentContext.lexicalOwner;
-		var current = caller, seen:Map<String, Bool> = [];
-		while (current != null) {
-			if (seen.exists(current))
-				throw new InternalError('Cyclic class hierarchy while checking access from "$caller"');
-			seen.set(current, true);
-			if (current == owner)
+		if (caller != null) {
+			if (caller == owner)
 				return true;
-			var declaration = session.classDecls.get(current);
-			current = declaration == null || declaration.base == null ? null : baseName(declaration.base);
+			var declaration = session.classDecls.get(caller);
+			var current = declaration == null || declaration.base == null ? null : baseName(declaration.base);
+			if (current != null) {
+				var seen:Null<Map<String, Bool>> = null;
+				while (current != null) {
+					if (current == caller || (seen != null && seen.exists(current)))
+						throw new InternalError('Cyclic class hierarchy while checking access from "$caller"');
+					if (current == owner)
+						return true;
+					var nextDecl = session.classDecls.get(current);
+					var next = nextDecl == null || nextDecl.base == null ? null : baseName(nextDecl.base);
+					if (next == null)
+						break;
+					if (seen == null) {
+						seen = [];
+						seen.set(caller, true);
+					}
+					seen.set(current, true);
+					current = next;
+				}
+			}
 		}
 		var functionName = session.currentContext.sourceFunctionName;
 		return caller != null

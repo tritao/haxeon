@@ -61,9 +61,17 @@ class FunctionTypes {
 		return cleared == null ? flags : canonical(cleared);
 	}
 
+	static final EMPTY_FLAGS:Array<Int> = [];
+
 	/** The flags of a function declared with `arguments`. */
-	public static function ofArguments(arguments:Array<compiler.syntax.Ast.AstArgument>):Array<Int>
-		return canonical([for (argument in arguments) ofArgument(argument)]);
+	public static function ofArguments(arguments:Array<compiler.syntax.Ast.AstArgument>):Array<Int> {
+		var last = arguments.length - 1;
+		while (last >= 0 && ofArgument(arguments[last]) == NONE)
+			last--;
+		if (last < 0)
+			return EMPTY_FLAGS;
+		return [for (index in 0...last + 1) ofArgument(arguments[index])];
+	}
 
 	/** The flag of one declared argument. */
 	public static function ofArgument(argument:compiler.syntax.Ast.AstArgument):Int
@@ -87,6 +95,8 @@ class FunctionTypes {
 		var length = flags.length;
 		while (length > 0 && flags[length - 1] == NONE)
 			length--;
+		if (length == 0)
+			return EMPTY_FLAGS;
 		return length == flags.length ? flags : flags.slice(0, length);
 	}
 

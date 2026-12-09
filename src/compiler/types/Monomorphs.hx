@@ -84,35 +84,50 @@ class Monomorphs {
 		return containsWithin(type, null);
 
 	/** `visiting` holds the structures being walked: a recursive one (`typedef Tree = {children:Array<Tree>}`) is entered once. */
-	static function containsWithin(type:CompilerType, visiting:Null<Array<Array<AnonymousField>>>):Bool
+	static function containsWithin(type:CompilerType, visiting:Null<Array<Array<AnonymousField>>>,
+			?first:Array<AnonymousField>):Bool
 		return switch type {
 			case TMonomorph(_): true;
-			case TNullable(element), TArray(element), TIterator(element): containsWithin(element, visiting);
-			case TMap(key, value): containsWithin(key, visiting) || containsWithin(value, visiting);
-			case TKeyPath(root, value, _): containsWithin(root, visiting) || containsWithin(value, visiting);
+			case TNullable(element), TArray(element), TIterator(element): containsWithin(element, visiting, first);
+			case TMap(key, value): containsWithin(key, visiting, first) || containsWithin(value, visiting, first);
+			case TKeyPath(root, value, _): containsWithin(root, visiting, first)
+				|| containsWithin(value, visiting, first);
 			case TFunction(arguments, result, _):
-				if (containsWithin(result, visiting))
+				if (containsWithin(result, visiting, first))
 					return true;
 				for (argument in arguments)
-					if (containsWithin(argument, visiting))
+					if (containsWithin(argument, visiting, first))
 						return true;
 				false;
 			case TInstance(_, _, arguments), TAbstract(_, arguments, _):
 				for (argument in arguments)
-					if (containsWithin(argument, visiting))
+					if (containsWithin(argument, visiting, first))
 						return true;
 				false;
-			case TAnonymous(_, fields): anonymousContains(fields, visiting == null ? [] : visiting);
+			case TAnonymous(_, fields): anonymousContains(fields, visiting, first);
 			default: false;
 		};
 
-	static function anonymousContains(fields:Array<AnonymousField>, visiting:Array<Array<AnonymousField>>):Bool {
-		for (seen in visiting)
-			if (seen == fields)
+	static function anonymousContains(fields:Array<AnonymousField>, visiting:Null<Array<Array<AnonymousField>>>,
+			first:Null<Array<AnonymousField>>):Bool {
+		if (visiting == null) {
+			if (first == null) {
+				for (field in fields)
+					if (containsWithin(field.type, null, fields))
+						return true;
 				return false;
-		visiting.push(fields);
+			}
+			if (first == fields)
+				return false;
+			visiting = [first, fields];
+		} else {
+			for (seen in visiting)
+				if (seen == fields)
+					return false;
+			visiting.push(fields);
+		}
 		for (field in fields)
-			if (containsWithin(field.type, visiting))
+			if (containsWithin(field.type, visiting, first))
 				return true;
 		return false;
 	}
@@ -196,7 +211,7 @@ class Monomorphs {
 				}
 				type;
 			case TAnonymous(name, fields):
-				if (!anonymousContains(fields, []))
+				if (!anonymousContains(fields, null, null))
 					type;
 				else {
 					for (entry in anonymous)

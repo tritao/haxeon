@@ -22,33 +22,42 @@ class NominalInheritance {
 		return result;
 	}
 
+	static final EMPTY_PARENTS:Array<CompilerType> = [];
+
 	public function parents(type:CompilerType):Array<CompilerType> {
-		var result:Array<CompilerType> = [],
-			substitutions = substitutions(type);
 		switch type {
-			case TInstance(Class, name, _) if (declarations.classes.exists(name.name)):
-				var decl = declarations.classes.get(name.name);
-				var base = decl.base;
+			case TInstance(Class, name, arguments) if (declarations.classes.exists(name.name)):
+				var decl = declarations.classes.get(name.name), base = decl.base;
+				if (base == null && decl.interfaces.length == 0)
+					return EMPTY_PARENTS;
+				var result:Array<CompilerType> = [],
+					subs = arguments.length == 0 ? null : substitutions(type);
 				if (base != null) {
-					var resolved = declarations.resolve(base, decl.span, substitutions);
+					var resolved = declarations.resolve(base, decl.span, subs);
 					if (!resolved.match(TDynamic))
 						result.push(resolved);
 				}
 				for (implemented in decl.interfaces) {
-					var resolved = declarations.resolve(implemented, decl.span, substitutions);
+					var resolved = declarations.resolve(implemented, decl.span, subs);
 					if (!resolved.match(TDynamic))
 						result.push(resolved);
 				}
-			case TInstance(Interface, name, _) if (declarations.interfaces.exists(name.name)):
+				return result;
+			case TInstance(Interface, name, arguments) if (declarations.interfaces.exists(name.name)):
 				var decl = declarations.interfaces.get(name.name);
+				if (decl.bases.length == 0)
+					return EMPTY_PARENTS;
+				var result:Array<CompilerType> = [],
+					subs = arguments.length == 0 ? null : substitutions(type);
 				for (base in decl.bases) {
-					var resolved = declarations.resolve(base, decl.span, substitutions);
+					var resolved = declarations.resolve(base, decl.span, subs);
 					if (!resolved.match(TDynamic))
 						result.push(resolved);
 				}
+				return result;
 			default:
+				return EMPTY_PARENTS;
 		}
-		return result;
 	}
 
 	public function project(type:CompilerType, target:String):Null<CompilerType> {

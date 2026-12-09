@@ -165,11 +165,11 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		if (arguments.length != expected.length)
 			fail(DiagnosticCode.CALL_FORM, '"$name" expects ${expected.length} arguments, got ${arguments.length}',
 				span);
-		var typed = [
+		return [
 			for (i in 0...arguments.length)
-				bodyTyper.typeExpression(arguments[i], scope, expected[i])
+				bodyTyper.coerceArgument(bodyTyper.typeExpression(arguments[i], scope, expected[i]), expected[i], name,
+				i + 1)
 		];
-		return coerceArguments(typed, expected, name);
 	}
 
 	/** Resolve an abstract's declared @:op method using the semantic operand types. */
@@ -1024,7 +1024,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		var parameters = callee.arguments,
 			declared = bodyTyper.argumentTypesOf(callee, substitutions),
 			required = parameters.length;
-		arguments = VoidArguments.fill(arguments, declared.slice(offset), EmptyExpression(span));
+		arguments = VoidArguments.fill(arguments, offset == 0 ? declared : declared.slice(offset),
+			EmptyExpression(span));
 		while (required > offset && AstPredicates.isOptionalArgument(parameters[required - 1]))
 			required--;
 		if (arguments.length + offset < required || arguments.length + offset > parameters.length) {
@@ -1034,31 +1035,16 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				span);
 		}
 		var typed:Array<TypedExpression> = [],
-			types = [
+			types = virtualCall ? [
 				for (index in 0...parameters.length)
-					virtualCall ? DefaultArguments.dispatchType(parameters[index], declared[index],
-					session.relations) : declared[index]
-			];
-		// What an omitted parameter `i` passes: its default, or null where the method that runs fills it.
-		function omitted(i:Int):TypedExpression {
-			var parameter = parameters[i],
-				expected = types[i],
-				defaultValue = parameter.defaultValue;
-			if (isSourceLocationParameter(parameter))
-				return bodyTyper.coerce(bodyTyper.typeExpression(bodyTyper.posInfosExpression(span), scope, expected),
-					expected, 'position argument ${i + 1} to "$name"');
-			if (defaultValue == null || virtualCall && (DefaultArguments.filledByCallee(parameter, expected,
-				session.relations) || DefaultArguments.valueDefault(parameter, declared[i], session.relations)))
-				return bodyTyper.coerce(new TypedExpression(TNullLiteral, TNull, span), expected,
-					'default argument ${i + 1} to "$name"');
-			return bodyTyper.coerce(bodyTyper.typeDefaultExpression(parameter, expected, name), expected,
-				'default argument ${i + 1} to "$name"');
-		}
+					DefaultArguments.dispatchType(parameters[index], declared[index], session.relations)
+			] : declared;
 		if (leading != null)
 			typed.push(bodyTyper.coerceArgument(leading, types[0], name, 1));
 		for (i in 0...arguments.length) {
 			if (NamedArguments.isDefault(arguments[i])) {
-				typed.push(omitted(i + offset));
+				typed.push(typeOmittedCallArgument(parameters, declared, types, scope, name, span, virtualCall,
+					i + offset));
 				continue;
 			}
 			var supplied = types[i + offset],
@@ -1066,10 +1052,29 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			typed.push(bodyTyper.coerceArgument(value, supplied, name, i + 1 + offset));
 		}
 		for (i in arguments.length + offset...parameters.length)
-			typed.push(omitted(i));
-		var coerced = coerceArguments(typed, types, name);
-		bodyTyper.recordBorrowedArguments(coerced, types, FunctionTypes.ofArguments(parameters));
-		return coerced;
+			typed.push(typeOmittedCallArgument(parameters, declared, types, scope, name, span, virtualCall, i));
+		for (i in 0...typed.length)
+			typed[i] = bodyTyper.coerceArgument(typed[i], types[i], name, i + 1);
+		bodyTyper.recordBorrowedArguments(typed, types, FunctionTypes.ofArguments(parameters));
+		return typed;
+	}
+
+	/** What an omitted parameter `i` passes: its default, or null where the method that runs fills it. */
+	function typeOmittedCallArgument(parameters:Array<AstArgument>, declared:Array<CompilerType>,
+			types:Array<CompilerType>, scope:Scope, name:String, span:SourceSpan, virtualCall:Bool,
+			i:Int):TypedExpression {
+		var parameter = parameters[i],
+			expected = types[i],
+			defaultValue = parameter.defaultValue;
+		if (isSourceLocationParameter(parameter))
+			return bodyTyper.coerce(bodyTyper.typeExpression(bodyTyper.posInfosExpression(span), scope, expected),
+				expected, 'position argument ${i + 1} to "$name"');
+		if (defaultValue == null || virtualCall && (DefaultArguments.filledByCallee(parameter, expected,
+			session.relations) || DefaultArguments.valueDefault(parameter, declared[i], session.relations)))
+			return bodyTyper.coerce(new TypedExpression(TNullLiteral, TNull, span), expected,
+				'default argument ${i + 1} to "$name"');
+		return bodyTyper.coerce(bodyTyper.typeDefaultExpression(parameter, expected, name), expected,
+			'default argument ${i + 1} to "$name"');
 	}
 
 	/**
