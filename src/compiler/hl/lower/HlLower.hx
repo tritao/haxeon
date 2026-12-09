@@ -65,6 +65,8 @@ typedef MeasuredHlCode = {
 /** Lowers verified SSA IR into indexed HashLink types, registers, and opcodes. */
 @:nullSafety(Strict)
 class HlLower {
+	static final EMPTY_IR_TYPES:Array<IrType> = [];
+
 	final code:HlCode;
 	final symbols:HlSymbolTable;
 	/** Every function's index by name: the layout the assembler gave, which lowering extends with the natives it lacks. */
@@ -813,17 +815,18 @@ class HlLower {
 		var allocationAfterFunctions = AllocationMeter.sample();
 		var allocationAfterSpanGroups = allocationAfterFunctions;
 		if (developmentMetadata) {
-			var spanGroups:Array<compiler.hl.HlWriter.HlOpcodeSourceSpanGroup> = [for (fn in code.functions) {
-				index: fn.functionIndex,
-				locations: fn.debugLocations,
-				opcodes: fn.opcodes
-			}];
+			// Build the span-group wrappers only if the monolithic debug section is actually encoded (section builds read
+			// each function's `debugLocations` directly). Captures `functions` and `sources`, not `this` (`HlLower`).
+			var functions = code.functions, sources = code.sources;
+			code.debugSections.push(HlDebugSection.lazy(HlWriter.OPCODE_SOURCE_SPANS, 2, 0, () -> {
+				var spanGroups:Array<compiler.hl.HlWriter.HlOpcodeSourceSpanGroup> = [for (fn in functions) {
+					index: fn.functionIndex,
+					locations: fn.debugLocations,
+					opcodes: fn.opcodes
+				}];
+				HlWriter.encodeOpcodeSourceSpanGroups(spanGroups, sources);
+			}, HlLz4.FAST));
 			allocationAfterSpanGroups = AllocationMeter.sample();
-			// The groups only point at the functions' locations; the section is encoded when the module is written. It captures
-			// the sources, not `code`, a field: that would keep this lowerer alive with every module.
-			var sources = code.sources;
-			code.debugSections.push(HlDebugSection.lazy(HlWriter.OPCODE_SOURCE_SPANS, 2, 0,
-				() -> HlWriter.encodeOpcodeSourceSpanGroups(spanGroups, sources), HlLz4.FAST));
 		}
 		var debugDoneAt = Sys.time() * 1000.0;
 		var allocationAfterDebug = AllocationMeter.sample();
@@ -1683,9 +1686,12 @@ class HlLower {
 		// what a debugger shows a variable from.
 		var allocated = developmentMetadata ? registerTypes : scratch.registerAllocation.run(instructions,
 			registerTypes, argumentCount);
-		var lowered = new HlFunction(internFunctionType([for (i in 0...argumentCount) body.valueType(body.argument(i))],
-			result), requireFunction(name), allocated == scratch.registerTypes ? allocated.copy() : allocated,
-			instructions.copy(), debugLocations.copy(), scopedAssignments);
+		var argTypes = argumentCount == 0
+			? EMPTY_IR_TYPES : [for (i in 0...argumentCount) body.valueType(body.argument(i))],
+			lowered = new HlFunction(internFunctionType(argTypes, result), requireFunction(name),
+				allocated == scratch.registerTypes ? allocated.copy() : allocated, instructions.copy(),
+				debugLocations.length == 0 ? null : debugLocations.copy(),
+				scopedAssignments.length == 0 ? null : scopedAssignments);
 		scratch.release();
 		return lowered;
 	}

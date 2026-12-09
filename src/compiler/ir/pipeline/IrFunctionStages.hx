@@ -66,11 +66,20 @@ class IrFunctionStages {
 			for (index in 0...count)
 				summaries[index] = pass.summarize(functions[index]);
 			pass.prepare(functions, summaries, new IrFunctionIndex(name, functions));
-			var reader = new IrFactReader(pass, facts, null);
-			return pass.finish([for (index in 0...count) {
+			var reader = new IrFactReader(pass, facts, null),
+				output:Null<Array<IrFunction>> = null;
+			for (index in 0...count) {
+				var fn = functions[index];
 				reader.begin(false);
-				pass.transform(functions[index], summaries[index], reader);
-			}]);
+				var next = pass.transform(fn, summaries[index], reader);
+				if (output != null)
+					output[index] = next;
+				else if (next != fn) {
+					output = functions.copy();
+					output[index] = next;
+				}
+			}
+			return pass.finish(output == null ? functions : output);
 		}
 		var database = memos.database,
 			bodies = memos.bodies,

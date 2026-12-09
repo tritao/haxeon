@@ -79,6 +79,10 @@ typedef HlDebugAssignment = {
 
 /** HashLink bytecode function after register allocation and symbol resolution. */
 class HlFunction {
+	static final EMPTY_DEBUG_LOCATIONS:Array<HlDebugLocation> = [];
+	static final EMPTY_DEBUG_ASSIGNMENTS:Array<HlDebugAssignment> = [];
+	static final EMPTY_ANCHORS:Array<Int> = [];
+
 	public final type:Int;
 	public final functionIndex:Int;
 	public final registers:Array<Int>;
@@ -93,8 +97,10 @@ class HlFunction {
 		this.functionIndex = functionIndex;
 		this.registers = registers;
 		this.opcodes = opcodes;
-		this.debugLocations = debugLocations == null ? [] : debugLocations;
-		this.debugAssignments = debugAssignments == null ? [] : debugAssignments;
+		this.debugLocations = debugLocations == null
+			|| debugLocations.length == 0 ? EMPTY_DEBUG_LOCATIONS : debugLocations;
+		this.debugAssignments = debugAssignments == null
+			|| debugAssignments.length == 0 ? EMPTY_DEBUG_ASSIGNMENTS : debugAssignments;
 	}
 
 	/**
@@ -113,6 +119,10 @@ class HlFunction {
 		var known = distinctAnchors;
 		if (known != null)
 			return known;
+		if (debugLocations.length == 0) {
+			distinctAnchors = EMPTY_ANCHORS;
+			return EMPTY_ANCHORS;
+		}
 		var result:Array<Int> = [], previous = -1;
 		for (location in debugLocations)
 			if (location.anchor != previous) {
@@ -120,8 +130,8 @@ class HlFunction {
 				if (result.indexOf(previous) < 0)
 					result.push(previous);
 			}
-		distinctAnchors = result;
-		return result;
+		distinctAnchors = result.length == 0 ? EMPTY_ANCHORS : result;
+		return distinctAnchors;
 	}
 }
 
