@@ -1588,7 +1588,7 @@ class Parser {
 			else {
 				statements.push(VarDeclaration(name, type, initializer, span, nameSpan));
 				if (isFinal)
-					finalLocals.set(compiler.types.analysis.BindingWalker.key(name, span), true);
+					finalLocals.set(compiler.types.analysis.BindingWalker.key(name, nameSpan), true);
 			}
 		} while (more);
 		applyStatementMetadata(statements, first, metadata);
@@ -2448,8 +2448,9 @@ class Parser {
 				var initializer = parseAnchoredExpression(textOf(nameToken) + "=");
 				var span = start.merge(expressionSpan(initializer));
 				declarations.push(VarDeclaration(textOf(nameToken), type, initializer, span, spanOf(nameToken)));
-				if (immutable) finalLocals.set(compiler.types.analysis.BindingWalker.key(textOf(nameToken), span),
-					true);
+				if (immutable)
+					finalLocals.set(compiler.types.analysis.BindingWalker.key(textOf(nameToken), spanOf(nameToken)),
+						true);
 			} else {
 				if (immutable) fail(current(), "Local final declarations require an initializer");
 				// Without an annotation, the typer takes the type from the first assignment, as Haxe does.
@@ -2458,7 +2459,7 @@ class Parser {
 			}
 		} while (match(TokenKind.Comma));
 		var lastInitializer = switch declarations[declarations.length - 1] {
-			case VarDeclaration(_, _, initializer, _): initializer;
+			case VarDeclaration(_, _, initializer, _, _): initializer;
 			default: null;
 		};
 		var end = variableEnd(lastInitializer);
@@ -2560,7 +2561,9 @@ class Parser {
 				span = expressionSpan(expression).merge(expressionSpan(fallback)),
 				localName = '$' + 'null-coalesce:${span.start}',
 				local = Variable(localName, expressionSpan(expression));
-			return BlockExpression([VarDeclaration(localName, null, expression, expressionSpan(expression))],
+			return BlockExpression([
+				VarDeclaration(localName, null, expression, expressionSpan(expression), expressionSpan(expression))
+			],
 				Conditional(Equal(local, NullLiteral(expressionSpan(local)), expressionSpan(local)), fallback, local,
 				span), span);
 		}
@@ -2822,7 +2825,7 @@ class Parser {
 			var name = "$typedLambda@" + identity;
 			return BlockExpression([
 				VarDeclaration(name, localFunctionType(arguments, result), Lambda(arguments, body, identity, span),
-					span)
+					span, span)
 			], Variable(name, span), span);
 		}
 		if (check(TokenKind.Identifier) && peekKind(1) == TokenKind.Arrow) {
@@ -3232,7 +3235,7 @@ class Parser {
 		if (yielded == null)
 			return null;
 		var name = "__haxeon_yield";
-		return ArrayComprehension(name, null, yielded, null, Variable(name, span), true, span);
+		return ArrayComprehension(name, null, yielded, null, Variable(name, span), true, span, span, null);
 	}
 
 	/** `value` as the one element a filtered comprehension's arm yields, or, for `break` or `continue`, the jump itself. */
@@ -3301,7 +3304,7 @@ class Parser {
 			yielded = Conditional(arms[index].condition, yieldedValue(arms[index].value, span), yielded, span);
 		}
 		var name = "__haxeon_yield";
-		return ArrayComprehension(name, null, yielded, null, Variable(name, span), true, span);
+		return ArrayComprehension(name, null, yielded, null, Variable(name, span), true, span, span, null);
 	}
 
 	function parseNestedArrayComprehension(start:SourceSpan):AstExpression {
@@ -3583,7 +3586,7 @@ class Parser {
 		} while (check(TokenKind.Catch));
 		var span = start.merge(end);
 		return parsePostfix(BlockExpression([
-			UninitializedDeclaration(result, InferredType, start),
+			UninitializedDeclaration(result, InferredType, start, start),
 			Try([Assignment(result, value, expressionSpan(value))], catches, span)
 		], Variable(result, span), span));
 	}
@@ -4367,8 +4370,8 @@ class Parser {
 				Capture(_, _, span), Extractor(_, _, span), Spread(_, span), NamedArgument(_, _, span),
 				DefaultArgument(span): span;
 			case ObjectLiteral(_, span), ArrayLiteral(_, span), MapLiteral(_, span),
-				ArrayComprehension(_, _, _, _, _, _, span),
-				MapComprehension(_, _, _, _, _, _, span), Range(_, _, span): span;
+				ArrayComprehension(_, _, _, _, _, _, span, _, _),
+				MapComprehension(_, _, _, _, _, _, span, _, _), Range(_, _, span): span;
 		}
 
 	/** The text of a quoted literal, with escapes decoded. Runs between escapes are copied whole: appending one character at a time made a long literal quadratic. */
@@ -4608,14 +4611,15 @@ class Parser {
 	static function statementSpan(statement:AstStatement):SourceSpan
 		return switch statement {
 			case ErrorStatement(span), AnnotatedStatement(_, _, span): span;
-			case UninitializedDeclaration(_, _, span), VarDeclaration(_, _, _, span), ScopedDeclaration(_, _, _, span),
+			case UninitializedDeclaration(_, _, span, _), VarDeclaration(_, _, _, span, _),
+				ScopedDeclaration(_, _, _, span, _),
 				Assignment(_, _, span), TemporaryDeclaration(_, _, _, span), TemporaryAssignment(_, _, span),
 				DeclaredAssignment(_, _, _, span),
 				IndexAssignment(_, _, _, span), FieldAssignment(_, _, _, span), Return(_, span), ReturnVoid(span),
 				Throw(_, span), Defer(_, span),
 				Try(_, _, span), If(_, _, _, span), While(_, _, span),
 				DoWhile(_, _,
-				span), ForIn(_, _, _, _, span), Break(span), Continue(span), Switch(_, _, _, _, span),
+				span), ForIn(_, _, _, _, span, _, _), Break(span), Continue(span), Switch(_, _, _, _, span),
 				Increment(_, _, span), Expression(_, span): span;
 		}
 }

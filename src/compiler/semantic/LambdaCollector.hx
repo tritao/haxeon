@@ -12,8 +12,8 @@ class LambdaCollector {
 				case AnnotatedStatement(_, inner, _):
 					collect([inner], functionName, module, generatedByModule);
 				case ErrorStatement(_):
-				case UninitializedDeclaration(_, _, _):
-				case VarDeclaration(_, _, expression, _), ScopedDeclaration(_, _, expression, _),
+				case UninitializedDeclaration(_, _, _, _):
+				case VarDeclaration(_, _, expression, _, _), ScopedDeclaration(_, _, expression, _, _),
 					TemporaryDeclaration(_, _, expression, _), Assignment(_, expression, _),
 					TemporaryAssignment(_, expression, _), DeclaredAssignment(_, _, expression, _),
 					Return(expression, _), Throw(expression, _),
@@ -45,7 +45,7 @@ class LambdaCollector {
 				case DoWhile(body, predicate, _):
 					collect(body, functionName, module, generatedByModule);
 					collectLambdaExpression(predicate, functionName, module, generatedByModule);
-				case ForIn(_, _, iterable, body, _):
+				case ForIn(_, _, iterable, body, _, _, _):
 					collectLambdaExpression(iterable, functionName, module, generatedByModule);
 					collect(body, functionName, module, generatedByModule);
 				case Switch(expression, cases, defaultBranch, _, _):
@@ -152,12 +152,12 @@ class LambdaCollector {
 					collectLambdaExpression(mapEntry.key, functionName, module, generatedByModule);
 					collectLambdaExpression(mapEntry.value, functionName, module, generatedByModule);
 				}
-			case ArrayComprehension(_, _, iterable, predicate, value, _, _):
+			case ArrayComprehension(_, _, iterable, predicate, value, _, _, _, _):
 				collectLambdaExpression(iterable, functionName, module, generatedByModule);
 				if (predicate != null)
 					collectLambdaExpression(predicate, functionName, module, generatedByModule);
 				collectLambdaExpression(value, functionName, module, generatedByModule);
-			case MapComprehension(_, _, iterable, predicate, key, value, _):
+			case MapComprehension(_, _, iterable, predicate, key, value, _, _, _):
 				collectLambdaExpression(iterable, functionName, module, generatedByModule);
 				if (predicate != null)
 					collectLambdaExpression(predicate, functionName, module, generatedByModule);

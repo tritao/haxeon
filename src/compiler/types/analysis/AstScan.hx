@@ -28,7 +28,7 @@ class AstScan {
 				case If(_, yes, no, _):
 					if (returnsFrom(yes, valueOnly) || returnsFrom(no, valueOnly))
 						return true;
-				case While(_, body, _), DoWhile(body, _, _), ForIn(_, _, _, body, _), Defer(body, _):
+				case While(_, body, _), DoWhile(body, _, _), ForIn(_, _, _, body, _, _, _), Defer(body, _):
 					if (returnsFrom(body, valueOnly))
 						return true;
 				case Try(tryBranch, catches, _):
@@ -151,7 +151,7 @@ private class ExpressionSearch implements AstChildVisitor {
 		return switch statement {
 			case AnnotatedStatement(_, inner, _): inStatement(inner);
 			case If(_, yes, no, _): inStatements(yes) || inStatements(no);
-			case While(_, body, _), DoWhile(body, _, _), ForIn(_, _, _, body, _): inStatements(body);
+			case While(_, body, _), DoWhile(body, _, _), ForIn(_, _, _, body, _, _, _): inStatements(body);
 			case Defer(body, _): inStatements(body);
 			case Try(tryBranch, catches, _):
 				if (inStatements(tryBranch))

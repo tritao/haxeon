@@ -158,8 +158,8 @@ class LocalBindingChecker extends BindingWalker {
 				exempt.set(BindingWalker.key(local.name, span), true);
 				super.statement(value);
 			// A scoped local is held for its cleanup at the end of the scope; it need not be read.
-			case ScopedDeclaration(name, _, _, span):
-				exempt.set(BindingWalker.key(name, span), true);
+			case ScopedDeclaration(name, _, _, _, nameSpan):
+				exempt.set(BindingWalker.key(name, nameSpan), true);
 				super.statement(value);
 			// `x++;` writes `x`; nothing reads the value.
 			case Expression(PostfixIncrement(Variable(name, _), _, span), _):

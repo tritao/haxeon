@@ -378,7 +378,7 @@ typedef AstAbstract = {
 /** One typed catch arm in a parsed try statement. */
 typedef AstCatch = {
 	final name:String;
-	final nameSpan:Null<SourceSpan>;
+	final nameSpan:SourceSpan;
 	final type:AstType;
 	final statements:Array<AstStatement>;
 	final span:SourceSpan;
@@ -511,10 +511,10 @@ enum AstExpression {
 	MapLiteral(entries:Array<AstMapEntry>, span:SourceSpan);
 	ArrayComprehension(keyName:String, valueName:Null<String>, iterable:AstExpression, condition:Null<AstExpression>,
 		value:AstExpression, flattened:Bool,
-		span:SourceSpan, ?keySpan:SourceSpan, ?valueSpan:SourceSpan);
+		span:SourceSpan, keySpan:SourceSpan, valueSpan:Null<SourceSpan>);
 	MapComprehension(keyName:String, valueName:Null<String>, iterable:AstExpression, condition:Null<AstExpression>,
 		key:AstExpression, value:AstExpression,
-		span:SourceSpan, ?keySpan:SourceSpan, ?valueSpan:SourceSpan);
+		span:SourceSpan, keySpan:SourceSpan, valueSpan:Null<SourceSpan>);
 	Range(start:AstExpression, end:AstExpression, span:SourceSpan);
 	Call(name:String, arguments:Array<AstExpression>, span:SourceSpan, ?reference:AstReference);
 	NativeLayoutQuery(kind:NativeLayoutQueryKind, type:AstType, field:Null<String>, span:SourceSpan);
@@ -592,11 +592,15 @@ enum AstStatement {
 	/** Recovery-only placeholder retaining the malformed statement location. */
 	ErrorStatement(span:SourceSpan);
 
-	/** `nameSpan` (on these and the other binding forms): where the parser read the declared name, for diagnostics at it. */
-	UninitializedDeclaration(name:String, type:AstType, span:SourceSpan, ?nameSpan:SourceSpan);
+	/**
+	 * `nameSpan` (on these and the other binding forms: a loop's or comprehension's `keySpan` and `valueSpan`): where the
+	 * declared name is written. Its start is the declaration's identity (`BindingWalker.key`), so syntax that declares the same
+	 * binding again passes it on.
+	 */
+	UninitializedDeclaration(name:String, type:AstType, span:SourceSpan, nameSpan:SourceSpan);
 
-	VarDeclaration(name:String, ?type:AstType, initializer:AstExpression, span:SourceSpan, ?nameSpan:SourceSpan);
-	ScopedDeclaration(name:String, ?type:AstType, initializer:AstExpression, span:SourceSpan, ?nameSpan:SourceSpan);
+	VarDeclaration(name:String, ?type:AstType, initializer:AstExpression, span:SourceSpan, nameSpan:SourceSpan);
+	ScopedDeclaration(name:String, ?type:AstType, initializer:AstExpression, span:SourceSpan, nameSpan:SourceSpan);
 
 	/** `compound`: the parser read `name op= value`, so `expression` is `name op value` whose read of `name` only updates it. */
 	Assignment(name:String, expression:AstExpression, span:SourceSpan, ?compound:Bool, ?reference:AstReference);
@@ -622,7 +626,7 @@ enum AstStatement {
 	While(condition:AstExpression, body:Array<AstStatement>, span:SourceSpan);
 	DoWhile(body:Array<AstStatement>, condition:AstExpression, span:SourceSpan);
 	ForIn(keyName:String, valueName:Null<String>, iterable:AstExpression, body:Array<AstStatement>, span:SourceSpan,
-		?keySpan:SourceSpan, ?valueSpan:SourceSpan);
+		keySpan:SourceSpan, valueSpan:Null<SourceSpan>);
 	Break(span:SourceSpan);
 	Continue(span:SourceSpan);
 	Switch(expression:AstExpression, cases:Array<AstSwitchCase>, defaultBranch:Array<AstStatement>, hasDefault:Bool,

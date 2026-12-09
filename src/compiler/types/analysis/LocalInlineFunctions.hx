@@ -54,7 +54,7 @@ class LocalInlineFunctions {
 			statements.push(VarDeclaration(argument.name, switch argument.type {
 				case InferredType: null;
 				default: argument.type;
-			}, values[index], argument.span));
+			}, values[index], argument.span, argument.span));
 		}
 		for (statement in inlined.statements)
 			statements.push(statement);

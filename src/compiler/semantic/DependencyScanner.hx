@@ -13,14 +13,14 @@ class DependencyScanner {
 			case AnnotatedStatement(_, inner, _):
 				scanStatement(inner, dependencies, typeParameters);
 			case ErrorStatement(_):
-			case UninitializedDeclaration(_, type, _):
+			case UninitializedDeclaration(_, type, _, _):
 				scanAnnotation(type, dependencies, typeParameters);
-			case ScopedDeclaration(_, type, e, _):
+			case ScopedDeclaration(_, type, e, _, _):
 				dependencies.required.set(StdlibNames.DISPOSABLE, true);
 				if (type != null)
 					scanAnnotation(type, dependencies, typeParameters);
 				scanExpression(e, dependencies, typeParameters);
-			case VarDeclaration(_, type, e, _), TemporaryDeclaration(_, type, e, _):
+			case VarDeclaration(_, type, e, _, _), TemporaryDeclaration(_, type, e, _):
 				// A type written only in the annotation still has to be loaded.
 				if (type != null) {
 					var parameters = switch e {
@@ -76,7 +76,7 @@ class DependencyScanner {
 				for (x in b)
 					scanStatement(x, dependencies, typeParameters);
 				scanExpression(c, dependencies, typeParameters);
-			case ForIn(_, _, iterable, b, _):
+			case ForIn(_, _, iterable, b, _, _, _):
 				scanExpression(iterable, dependencies, typeParameters);
 				for (x in b)
 					scanStatement(x, dependencies, typeParameters);
@@ -177,12 +177,12 @@ class DependencyScanner {
 					scanExpression(mapEntry.key, dependencies, typeParameters);
 					scanExpression(mapEntry.value, dependencies, typeParameters);
 				}
-			case ArrayComprehension(_, _, iterable, predicate, value, _, _):
+			case ArrayComprehension(_, _, iterable, predicate, value, _, _, _, _):
 				scanExpression(iterable, dependencies, typeParameters);
 				if (predicate != null)
 					scanExpression(predicate, dependencies, typeParameters);
 				scanExpression(value, dependencies, typeParameters);
-			case MapComprehension(_, _, iterable, predicate, key, value, _):
+			case MapComprehension(_, _, iterable, predicate, key, value, _, _, _):
 				dependencies.companionOwners.set("Map", true);
 				scanExpression(iterable, dependencies, typeParameters);
 				if (predicate != null)

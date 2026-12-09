@@ -186,13 +186,18 @@ checkers, which run before any resolution, keep text. The clean form gives the n
 1. **One resolution per body.** `GenericInstantiation`, `MutableIterationAliases` and the typer-built lambdas and loops
    read the body's resolution instead of resolving again; a body the typer builds is resolved once, when it is built,
    and its resolution travels with it. Byte-identical, and it removes repeated walks whatever the keys are.
-2. **The parser numbers declarations.** Every declaration form (`VarDeclaration`, `ScopedDeclaration`, arguments,
-   catches, loop, comprehension and pattern bindings) carries an `Int` unique within its module, given in source order
-   by the parser. Copies keep it, as they keep the span; a declaration the typer or a canonicalization makes takes a
-   fresh one from the module's counter. `DeclaredVariable` and `DeclaredAssignment` carry it instead of the offset.
+2. **Every declaration at its own position.** A source declaration's number is where its name starts: the parser
+   records that position on every binding form (`nameSpan`, a loop's or comprehension's `keySpan` and `valueSpan`, an
+   argument's, a catch's or a capture's span), no two names in a file start at the same offset, and it needs no counter,
+   so it is the same in every build and on every thread. Copies and desugarings that declare the same binding again
+   (a loop's key and value inside its lowering, an extractor's captures, a local inline function's parameters) pass
+   that position on. A declaration the typer makes that declares no source binding (a wildcard's holder, a generated
+   function's parameters, which today share one span and differ only by name) becomes a temporary (`TemporaryLocal`),
+   numbered apart from source positions. Checked by a scratch build that fails when two declarations the text key told
+   apart get one number, on the self-compile and every test program.
 3. **Keys by number.** Every table keyed by `name@offset` keys by the declaration number, the front end's checkers
-   included, since the number exists from parsing on. `BindingWalker.key` goes; a diagnostic that names a declaration
-   reads its name and span from the node.
+   included, since the number exists from parsing on. `BindingWalker.key` goes; where a name is needed (cell class
+   names, diagnostics) it is read from the declaration. `DeclaredVariable` and `DeclaredAssignment` carry the number.
 
 Measured with step 4: the key text is 7.3 MiB of the cold self-compile's allocation, under 1%, and its hashing a
 fraction of a percent of time. The steps are taken as the clean form of the code, as steps 3 and 4 were; step 1 also
@@ -206,6 +211,31 @@ its specializations and by every instantiation, which resolved it again per call
 none. The resolution no longer holds the function's own parameter types, which differ between copies: they are read
 from the parameters of the copy being typed (`BodyResolution.declarationType`). The fallbacks for syntax the typer builds
 (`ClosureTyper`, `LoopFlow`) stay: they resolve what no body's resolution covers, and almost never run.
+
+Step 2 landed. The name's position is required on every binding form (`VarDeclaration`, `ScopedDeclaration`,
+`UninitializedDeclaration`, a loop's and a comprehension's key and value, a catch), so no copy can lose it: the module
+canonicalizer used to drop it. Every declaration is keyed at that position, the typer's lowerings of loops and
+comprehensions re-declare their bindings at the source's, and the cleanup of a scoped local reads it there. A scratch
+build that fails on two declarations at one position finds none on the self-compile and the test programs, apart from
+temporaries. Byte-identical, with identical diagnostics.
+
+**Open for step 3: numbering temporaries.** Every declaration that is not a temporary can be numbered by its position.
+A temporary (`TemporaryDeclaration`, a pattern's `TemporaryVariable`, a parameter of a function the typer built, which
+carries its `TemporaryLocal`) has no written name, and several share one span, told apart today by their generated
+names. Its number has to be the same in each resolution of a body and in cold and warm builds alike, as the order in
+which tables keyed by declaration are walked decides the order of cells and so the output; a process-wide counter fails
+that. The candidates:
+
+- **Numbered by their creator,** in ranges kept apart: the parser per file, the canonicalizer per module, the typer per
+  body. Every place that makes a `TemporaryLocal` passes its number; the most sites.
+- **Numbered per resolution,** in walk order, with the typer asking the body's resolution for a temporary's number and
+  numbering the ones it makes after the resolution's. Fewest sites, but the fallback resolutions of syntax the typer
+  builds would number the same temporary again, differently.
+- **Kept by the object,** in tables of their own beside the ones by number (`Scope` already has `byTemporary`). No
+  number to agree on, but every table keyed by declaration becomes two.
+
+A forwarding constructor's parameters (`ImplicitConstructors`) share the class's span and become temporaries too: their
+base's positions would move the constructor's debug positions into the base.
 
 ## Declarations in the typer (steps 3 and 6)
 

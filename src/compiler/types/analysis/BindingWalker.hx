@@ -165,7 +165,10 @@ class BindingWalker implements AstChildVisitor {
 		return true;
 	}
 
-	/** Declares `name` at `span` (its identity); `nameSpan` is where its name is written, when the syntax says. */
+	/**
+	 * Declares `name` at `span`, its identity: where the declaration's name is written, or a temporary's or a wildcard's own
+	 * span. `nameSpan` is where its name is written, when the syntax says.
+	 */
 	function declare(name:String, span:SourceSpan, kind:BindingKind, ?type:AstType, ?initializer:AstExpression,
 			?nameSpan:SourceSpan):String {
 		var declaration = key(name, span);
@@ -173,6 +176,13 @@ class BindingWalker implements AstChildVisitor {
 		bindingDeclarations.push(declaration);
 		declared(name, declaration, kind, type, initializer, nameSpan);
 		return declaration;
+	}
+
+	/** Where a loop or comprehension that names a value declares it: the parser records it with the value's name. */
+	public static function valuePosition(valueSpan:Null<SourceSpan>, span:SourceSpan):SourceSpan {
+		if (valueSpan == null)
+			throw new compiler.core.InternalError("A value binding has no position", span);
+		return valueSpan;
 	}
 
 	/** Makes a name visible as the given declaration without reporting a declaration, for a scope entered from outside. */
@@ -244,12 +254,12 @@ class BindingWalker implements AstChildVisitor {
 		switch value {
 			case AnnotatedStatement(_, inner, _):
 				statement(inner);
-			case VarDeclaration(name, type, initializer, span, nameSpan):
+			case VarDeclaration(name, type, initializer, _, nameSpan):
 				switch initializer {
 					case Lambda(arguments, body, _, _, true) if (LocalInlineFunctions.expands(initializer)
-						&& (closureInlines == null || !closureInlines.exists(key(name, span)))):
+						&& (closureInlines == null || !closureInlines.exists(key(name, nameSpan)))):
 						// Its body is walked at each call instead.
-						var declaration = declare(name, span, Local, type, initializer, nameSpan);
+						var declaration = declare(name, nameSpan, Local, type, initializer, nameSpan);
 						if (inlining == null)
 							inlining = new InlineCalls();
 						inlining.functions.set(declaration, {
@@ -260,17 +270,17 @@ class BindingWalker implements AstChildVisitor {
 						});
 					case Lambda(_, _, _, _, _, true):
 						// A named local function can call itself, so its name is visible in its own body.
-						declare(name, span, Local, type, initializer, nameSpan);
+						declare(name, nameSpan, Local, type, initializer, nameSpan);
 						expression(initializer);
 					default:
 						expression(initializer);
-						declare(name, span, Local, type, initializer, nameSpan);
+						declare(name, nameSpan, Local, type, initializer, nameSpan);
 				}
-			case ScopedDeclaration(name, type, initializer, span, nameSpan):
+			case ScopedDeclaration(name, type, initializer, _, nameSpan):
 				expression(initializer);
-				declare(name, span, Local, type, initializer, nameSpan);
-			case UninitializedDeclaration(name, type, span, nameSpan):
-				declare(name, span, Local, type, null, nameSpan);
+				declare(name, nameSpan, Local, type, initializer, nameSpan);
+			case UninitializedDeclaration(name, type, _, nameSpan):
+				declare(name, nameSpan, Local, type, null, nameSpan);
 			// A temporary the typer introduced is a local under its name, as the typer types it.
 			case TemporaryDeclaration(local, type, initializer, span):
 				expression(initializer);
@@ -307,9 +317,11 @@ class BindingWalker implements AstChildVisitor {
 			case ForIn(name, valueName, iterable, body, span, keySpan, valueSpan):
 				receiver(iterable, "iterator");
 				var scope = enterScope();
-				declare(name, span, Loop, null, null, keySpan);
-				if (valueName != null)
-					declare(valueName, span, Loop, null, null, valueSpan);
+				declare(name, keySpan, Loop, null, null, keySpan);
+				if (valueName != null) {
+					var at = valuePosition(valueSpan, span);
+					declare(valueName, at, Loop, null, null, at);
+				}
 				for (entry in body)
 					statement(entry);
 				leaveScope(scope);
@@ -319,7 +331,7 @@ class BindingWalker implements AstChildVisitor {
 				tryDepth--;
 				for (caught in catches) {
 					var scope = enterScope();
-					declare(caught.name, caught.span, Catch, null, null, caught.nameSpan);
+					declare(caught.name, caught.nameSpan, Catch, null, null, caught.nameSpan);
 					for (entry in caught.statements)
 						statement(entry);
 					leaveScope(scope);
@@ -419,9 +431,11 @@ class BindingWalker implements AstChildVisitor {
 			case ArrayComprehension(keyName, valueName, iterable, test, result, _, span, keySpan, valueSpan):
 				receiver(iterable, "iterator");
 				var scope = enterScope();
-				declare(keyName, span, Comprehension, null, null, keySpan);
-				if (valueName != null)
-					declare(valueName, span, Comprehension, null, null, valueSpan);
+				declare(keyName, keySpan, Comprehension, null, null, keySpan);
+				if (valueName != null) {
+					var at = valuePosition(valueSpan, span);
+					declare(valueName, at, Comprehension, null, null, at);
+				}
 				if (test != null)
 					expression(test);
 				expression(result);
@@ -429,9 +443,11 @@ class BindingWalker implements AstChildVisitor {
 			case MapComprehension(keyName, valueName, iterable, test, key, result, span, keySpan, valueSpan):
 				receiver(iterable, "iterator");
 				var scope = enterScope();
-				declare(keyName, span, Comprehension, null, null, keySpan);
-				if (valueName != null)
-					declare(valueName, span, Comprehension, null, null, valueSpan);
+				declare(keyName, keySpan, Comprehension, null, null, keySpan);
+				if (valueName != null) {
+					var at = valuePosition(valueSpan, span);
+					declare(valueName, at, Comprehension, null, null, at);
+				}
 				if (test != null)
 					expression(test);
 				expression(key);

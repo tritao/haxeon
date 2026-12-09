@@ -25,12 +25,12 @@ class MutableIterationAliases extends BindingWalker {
 
 	override function statement(statement:AstStatement):Void {
 		switch statement {
-			case VarDeclaration(name, null, _, span):
+			case VarDeclaration(name, null, _, _, nameSpan):
 				var sources:Map<String, Bool> = [];
 				reads.push(sources);
 				super.statement(statement);
 				reads.pop();
-				dependencies.set(BindingWalker.key(name, span), sources);
+				dependencies.set(BindingWalker.key(name, nameSpan), sources);
 			default:
 				super.statement(statement);
 		}

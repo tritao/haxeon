@@ -534,8 +534,8 @@ class CanonicalComparison {
 						&& span(l1, r1);
 					default: false;
 				};
-			case ArrayComprehension(l0, l1, l2, l3, l4, l5, l6): switch right {
-					case ArrayComprehension(r0, r1, r2, r3, r4, r5, r6): l0 == r0
+			case ArrayComprehension(l0, l1, l2, l3, l4, l5, l6, _, _): switch right {
+					case ArrayComprehension(r0, r1, r2, r3, r4, r5, r6, _, _): l0 == r0
 						&& l1 == r1
 						&& astExpression(l2, r2)
 						&& optional(l3, r3, astExpression)
@@ -544,8 +544,8 @@ class CanonicalComparison {
 						&& span(l6, r6);
 					default: false;
 				};
-			case MapComprehension(l0, l1, l2, l3, l4, l5, l6): switch right {
-					case MapComprehension(r0, r1, r2, r3, r4, r5, r6): l0 == r0
+			case MapComprehension(l0, l1, l2, l3, l4, l5, l6, _, _): switch right {
+					case MapComprehension(r0, r1, r2, r3, r4, r5, r6, _, _): l0 == r0
 						&& l1 == r1
 						&& astExpression(l2, r2)
 						&& optional(l3, r3, astExpression)
@@ -661,21 +661,21 @@ class CanonicalComparison {
 					case ErrorStatement(r0): span(l0, r0);
 					default: false;
 				};
-			case UninitializedDeclaration(l0, l1, l2): switch right {
-					case UninitializedDeclaration(r0, r1, r2): l0 == r0
+			case UninitializedDeclaration(l0, l1, l2, _): switch right {
+					case UninitializedDeclaration(r0, r1, r2, _): l0 == r0
 						&& astType(l1, r1)
 						&& span(l2, r2);
 					default: false;
 				};
-			case VarDeclaration(l0, l1, l2, l3): switch right {
-					case VarDeclaration(r0, r1, r2, r3): l0 == r0
+			case VarDeclaration(l0, l1, l2, l3, _): switch right {
+					case VarDeclaration(r0, r1, r2, r3, _): l0 == r0
 						&& optional(l1, r1, astType)
 						&& astExpression(l2, r2)
 						&& span(l3, r3);
 					default: false;
 				};
-			case ScopedDeclaration(l0, l1, l2, l3): switch right {
-					case ScopedDeclaration(r0, r1, r2, r3): l0 == r0
+			case ScopedDeclaration(l0, l1, l2, l3, _): switch right {
+					case ScopedDeclaration(r0, r1, r2, r3, _): l0 == r0
 						&& optional(l1, r1, astType)
 						&& astExpression(l2, r2)
 						&& span(l3, r3);
@@ -766,8 +766,8 @@ class CanonicalComparison {
 						&& span(l2, r2);
 					default: false;
 				};
-			case ForIn(l0, l1, l2, l3, l4): switch right {
-					case ForIn(r0, r1, r2, r3, r4): l0 == r0
+			case ForIn(l0, l1, l2, l3, l4, _, _): switch right {
+					case ForIn(r0, r1, r2, r3, r4, _, _): l0 == r0
 						&& l1 == r1
 						&& astExpression(l2, r2)
 						&& array(l3, r3, astStatement)

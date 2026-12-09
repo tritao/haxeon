@@ -139,7 +139,7 @@ class ExtractorPatterns {
 				patterns: [parts.pattern],
 				guard: bound(parts, step.extracted, switchCase.guard, span),
 				statements: parts.name == null ? switchCase.statements : [
-					VarDeclaration(parts.name, null, step.extracted, parts.nameSpan ?? span)
+					VarDeclaration(parts.name, null, step.extracted, parts.nameSpan ?? span, parts.nameSpan ?? span)
 				].concat(switchCase.statements),
 				span: switchCase.span
 			});
@@ -193,7 +193,7 @@ class ExtractorPatterns {
 				patterns: [parts.pattern],
 				guard: bound(parts, step.extracted, switchCase.guard, span),
 				result: parts.name == null ? switchCase.result : BlockExpression([
-					VarDeclaration(parts.name, null, step.extracted, parts.nameSpan ?? span)
+					VarDeclaration(parts.name, null, step.extracted, parts.nameSpan ?? span, parts.nameSpan ?? span)
 				], switchCase.result, span),
 				span: switchCase.span
 			});
@@ -347,14 +347,16 @@ class ExtractorPatterns {
 	/** The step's expression with `_` the value it reads: a block that declares `_` for it, at the first extractor's span. */
 	static function evaluated(step:ExtractorStep, span:SourceSpan):AstExpression
 		return isIdentity(step.expression) ? step.extracted
-			: BlockExpression([VarDeclaration("_", null, step.extracted, step.inner[0].span)], step.expression, span);
+			: BlockExpression([
+				VarDeclaration("_", null, step.extracted, step.inner[0].span, step.inner[0].span)
+			], step.expression, span);
 
 	/** A guard that reads the capture: in a block that binds it, as the body is. */
 	static function bound(parts:ExtractorParts, value:AstExpression, guard:Null<AstExpression>,
 			span:SourceSpan):Null<AstExpression> {
 		var name = parts.name;
 		return name == null || guard == null ? guard : BlockExpression([
-			VarDeclaration(name, null, value, parts.nameSpan ?? span)
+			VarDeclaration(name, null, value, parts.nameSpan ?? span, parts.nameSpan ?? span)
 		], guard, span);
 	}
 

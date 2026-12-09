@@ -896,7 +896,7 @@ class BodyTyper implements BodyTyping {
 				case If(_, yes, no, _):
 					validateDeferredControl(yes, loopDepth);
 					validateDeferredControl(no, loopDepth);
-				case While(_, body, _), DoWhile(body, _, _), ForIn(_, _, _, body, _):
+				case While(_, body, _), DoWhile(body, _, _), ForIn(_, _, _, body, _, _, _):
 					validateDeferredControl(body, loopDepth + 1);
 				case Try(body, catches, _):
 					validateDeferredControl(body, loopDepth);
@@ -925,13 +925,13 @@ class BodyTyper implements BodyTyping {
 			case BreakExpression(span), ContinueExpression(span) if (loopDepth == 0):
 				fail(DiagnosticCode.PATTERN_OR_DEFER, "Cannot leave a deferred statement with break or continue", span);
 			// A comprehension's body is a loop's: its own jumps stay inside it.
-			case ArrayComprehension(_, _, iterable, predicate, value, _, _):
+			case ArrayComprehension(_, _, iterable, predicate, value, _, _, _, _):
 				validateDeferredExpression(iterable, loopDepth);
 				for (inner in [predicate, value])
 					if (inner != null)
 						validateDeferredExpression(inner, loopDepth + 1);
 				return;
-			case MapComprehension(_, _, iterable, predicate, key, value, _):
+			case MapComprehension(_, _, iterable, predicate, key, value, _, _, _):
 				validateDeferredExpression(iterable, loopDepth);
 				for (inner in [predicate, key, value])
 					if (inner != null)
@@ -1004,7 +1004,7 @@ class BodyTyper implements BodyTyping {
 	 */
 	static function continuesAfterFailure(statement:AstStatement):Bool
 		return switch statement {
-			case ScopedDeclaration(_, _, _, _): false;
+			case ScopedDeclaration(_, _, _, _, _): false;
 			case AnnotatedStatement(_, inner, _): continuesAfterFailure(inner);
 			default: true;
 		};
@@ -1018,22 +1018,26 @@ class BodyTyper implements BodyTyping {
 		var name:String,
 			declared:Null<AstType>,
 			span:SourceSpan,
+			declaredAt:SourceSpan,
 			temporary:Null<compiler.syntax.Ast.TemporaryLocal> = null,
 			initialized = true;
 		switch statement {
-			case VarDeclaration(local, type, _, at):
+			case VarDeclaration(local, type, _, at, nameSpan):
 				name = local;
 				declared = type;
 				span = at;
+				declaredAt = nameSpan;
 			case TemporaryDeclaration(local, type, _, at):
 				name = local.name;
 				declared = type;
 				span = at;
+				declaredAt = at;
 				temporary = local;
-			case UninitializedDeclaration(local, type, at):
+			case UninitializedDeclaration(local, type, at, nameSpan):
 				name = local;
 				declared = type;
 				span = at;
+				declaredAt = nameSpan;
 				initialized = false;
 			case AnnotatedStatement(_, inner, _):
 				declareFailedLocal(inner, scope);
@@ -1041,7 +1045,8 @@ class BodyTyper implements BodyTyping {
 			default:
 				return;
 		}
-		if ((temporary != null ? scope.bindingOfTemporary(temporary) : scope.bindingOf(BindingWalker.key(name, span)))
+		if ((temporary != null
+			? scope.bindingOfTemporary(temporary) : scope.bindingOf(BindingWalker.key(name, declaredAt)))
 			!= null)
 			return;
 		var type:CompilerType = TDynamic;
@@ -1049,7 +1054,7 @@ class BodyTyper implements BodyTyping {
 			try
 				type = session.declarations.resolve(declared, span, context.typeSubstitutions)
 			catch (_:CompileError) {}
-		var binding = scope.define(name, type, span, initialized, null, false, null, null, temporary);
+		var binding = scope.define(name, type, declaredAt, initialized, null, false, null, null, temporary);
 		bindCell(binding, type);
 	}
 
@@ -1088,20 +1093,21 @@ class BodyTyper implements BodyTyping {
 					session.currentContext.scopeMetadata(metadata, -1);
 				case ErrorStatement(_):
 					throw new InternalError("Simple statement was not dispatched");
-				case UninitializedDeclaration(_, _, _), TemporaryDeclaration(_, _, _, _), TemporaryAssignment(_, _, _),
+				case UninitializedDeclaration(_, _, _, _), TemporaryDeclaration(_, _, _, _),
+					TemporaryAssignment(_, _, _),
 					DeclaredAssignment(_, _, _, _):
 					throw new InternalError("Simple statement was not dispatched");
-				case VarDeclaration(_, _, _, _):
+				case VarDeclaration(_, _, _, _, _):
 					throw new InternalError("Simple statement was not dispatched");
-				case ScopedDeclaration(name, declared, initializer, span):
-					var declaration = VarDeclaration(name, declared, initializer, span);
+				case ScopedDeclaration(name, declared, initializer, span, nameSpan):
+					var declaration = VarDeclaration(name, declared, initializer, span, nameSpan);
 					var typed = statementTyper.typeSimpleStatement(declaration, scope, result, statements,
 						statementIndex);
 					if (typed == null)
 						throw new InternalError("Scoped declaration was not typed");
 					for (item in typed)
 						output.push(item);
-					var bound = scope.bindingOf(BindingWalker.key(name, span));
+					var bound = scope.bindingOf(BindingWalker.key(name, nameSpan));
 					if (bound == null)
 						throw new InternalError("Scoped binding was not declared");
 					var boundType = scope.declaredTypeOf(bound);
@@ -1122,10 +1128,10 @@ class BodyTyper implements BodyTyping {
 					bound.scoped = true;
 					context.scopedBindings.set(bound.local, name);
 					// The cleanup reads the binding this statement declares, by its declaration.
-					var call = Expression(MethodCall(DeclaredVariable(name, span.start, span), "dispose", [], span),
+					var call = Expression(MethodCall(DeclaredVariable(name, nameSpan.start, span), "dispose", [], span),
 						span);
 					var cleanup:Array<AstStatement> = switch boundType {
-						case TNullable(_): [If(NotEqual(DeclaredVariable(name, span.start, span), NullLiteral(span),
+						case TNullable(_): [If(NotEqual(DeclaredVariable(name, nameSpan.start, span), NullLiteral(span),
 							span),
 							[call], [], span)];
 						default: [call];
@@ -1161,8 +1167,10 @@ class BodyTyper implements BodyTyping {
 					output.push(statementTyper.typeWhile(predicate, body, span, scope, result));
 				case DoWhile(body, predicate, span):
 					output.push(statementTyper.typeDoWhile(body, predicate, span, scope, result));
-				case ForIn(name, valueName, iterable, body, span):
-					output.push(statementTyper.typeForIn(name, valueName, iterable, body, span, scope, result));
+				case ForIn(name, valueName, iterable, body, span, keySpan, valueSpan):
+					output.push(statementTyper.typeForIn(name, valueName, iterable, body, span, keySpan, valueSpan,
+						scope,
+						result));
 				case Switch(expression, cases, defaultBranch, hasDefault, span)
 					if (ExtractorPatterns.present(compiler.syntax.SwitchCases.patterns(cases))):
 					// Extractor cases match as nested switches (`ExtractorPatterns`).
@@ -2344,7 +2352,7 @@ class BodyTyper implements BodyTyping {
 		var result:Array<AstStatement> = [];
 		for (statement in statements)
 			switch statement {
-				case UninitializedDeclaration(declared, _, _) if (declared == name):
+				case UninitializedDeclaration(declared, _, _, _) if (declared == name):
 				case Assignment(assigned, value, span) if (assigned == name):
 					result.push(Expression(value, span));
 				case Try(tryBranch, catches, span):
@@ -2365,7 +2373,7 @@ class BodyTyper implements BodyTyping {
 	static function declaresUntyped(statements:Array<AstStatement>, name:String):Bool {
 		for (statement in statements)
 			switch statement {
-				case UninitializedDeclaration(declared, InferredType, _) if (declared == name):
+				case UninitializedDeclaration(declared, InferredType, _, _) if (declared == name):
 					return true;
 				default:
 			}
@@ -2382,7 +2390,7 @@ class BodyTyper implements BodyTyping {
 		var literal = LambdaSyntax.annotated(expression);
 		if (literal != null && expectedType != null)
 			switch statements[0] {
-				case VarDeclaration(_, FunctionType(parameters, resultType, flags), _, _):
+				case VarDeclaration(_, FunctionType(parameters, resultType, flags), _, _, _):
 					switch expectedType {
 						case TFunction(expectedParameters,
 							expectedResult, _) if (parameters.length == expectedParameters.length):
@@ -3826,12 +3834,14 @@ class BodyTyper implements BodyTyping {
 	static function statementSpan(statement:AstStatement):SourceSpan
 		return switch statement {
 			case ErrorStatement(span), AnnotatedStatement(_, _, span): span;
-			case UninitializedDeclaration(_, _, span), VarDeclaration(_, _, _, span), ScopedDeclaration(_, _, _, span),
+			case UninitializedDeclaration(_, _, span, _), VarDeclaration(_, _, _, span, _),
+				ScopedDeclaration(_, _, _, span, _),
 				Assignment(_, _, span), TemporaryDeclaration(_, _, _, span), TemporaryAssignment(_, _, span),
 				DeclaredAssignment(_, _, _, span),
 				IndexAssignment(_, _, _, span), FieldAssignment(_, _, _, span), Return(_, span), ReturnVoid(span),
 				Throw(_, span), Defer(_, span),
-				Try(_, _, span), If(_, _, _, span), While(_, _, span), DoWhile(_, _, span), ForIn(_, _, _, _, span),
+				Try(_, _, span), If(_, _, _, span), While(_, _, span), DoWhile(_, _, span),
+				ForIn(_, _, _, _, span, _, _),
 				Break(span), Continue(span),
 				Switch(_, _, _, _, span), Increment(_, _, span), Expression(_, span): span;
 		}

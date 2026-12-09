@@ -72,12 +72,12 @@ class AstChildren {
 				}
 				if (fallback != null)
 					visitor.visitChild(fallback);
-			case ArrayComprehension(_, _, iterable, predicate, value, _, _):
+			case ArrayComprehension(_, _, iterable, predicate, value, _, _, _, _):
 				visitor.visitChild(iterable);
 				if (predicate != null)
 					visitor.visitChild(predicate);
 				visitor.visitChild(value);
-			case MapComprehension(_, _, iterable, predicate, key, value, _):
+			case MapComprehension(_, _, iterable, predicate, key, value, _, _, _):
 				visitor.visitChild(iterable);
 				if (predicate != null)
 					visitor.visitChild(predicate);
@@ -90,11 +90,11 @@ class AstChildren {
 		switch statement {
 			case AnnotatedStatement(_, inner, _):
 				visitStatement(inner, visitor);
-			case VarDeclaration(_, _, value, _), ScopedDeclaration(_, _, value, _), Assignment(_, value, _),
+			case VarDeclaration(_, _, value, _, _), ScopedDeclaration(_, _, value, _, _), Assignment(_, value, _),
 				TemporaryDeclaration(_, _, value, _), TemporaryAssignment(_, value, _),
 				DeclaredAssignment(_, _, value, _),
 				Return(value, _), Throw(value, _), Expression(value, _), If(value, _, _, _),
-				While(value, _, _), DoWhile(_, value, _), ForIn(_, _, value, _, _):
+				While(value, _, _), DoWhile(_, value, _), ForIn(_, _, value, _, _, _, _):
 				visitor.visitChild(value);
 			case IndexAssignment(array, offset, value, _):
 				visitor.visitChild(array);
@@ -111,7 +111,7 @@ class AstChildren {
 					if (arm.guard != null)
 						visitor.visitChild(arm.guard);
 				}
-			case ErrorStatement(_), UninitializedDeclaration(_, _, _), ReturnVoid(_), Defer(_, _), Try(_, _, _),
+			case ErrorStatement(_), UninitializedDeclaration(_, _, _, _), ReturnVoid(_), Defer(_, _), Try(_, _, _),
 				Break(_), Continue(_), Increment(_, _, _):
 		}
 
@@ -164,20 +164,20 @@ class AstChildren {
 				if (fallback != null)
 					result.push(fallback);
 				result;
-			case ArrayComprehension(_, _, iterable, predicate, value, _, _):
+			case ArrayComprehension(_, _, iterable, predicate, value, _, _, _, _):
 				predicate == null ? [iterable, value] : [iterable, predicate, value];
-			case MapComprehension(_, _, iterable, predicate, key, value, _):
+			case MapComprehension(_, _, iterable, predicate, key, value, _, _, _):
 				predicate == null ? [iterable, key, value] : [iterable, predicate, key, value];
 		};
 
 	public static function statementExpressions(statement:AstStatement):Array<AstExpression>
 		return switch statement {
 			case AnnotatedStatement(_, inner, _): statementExpressions(inner);
-			case VarDeclaration(_, _, value, _), ScopedDeclaration(_, _, value, _), Assignment(_, value, _),
+			case VarDeclaration(_, _, value, _, _), ScopedDeclaration(_, _, value, _, _), Assignment(_, value, _),
 				TemporaryDeclaration(_, _, value, _), TemporaryAssignment(_, value, _),
 				DeclaredAssignment(_, _, value, _),
 				Return(value, _), Throw(value, _), Expression(value, _), If(value, _, _, _),
-				While(value, _, _), DoWhile(_, value, _), ForIn(_, _, value, _, _): [value];
+				While(value, _, _), DoWhile(_, value, _), ForIn(_, _, value, _, _, _, _): [value];
 			case IndexAssignment(array, offset, value, _): [array, offset, value];
 			case FieldAssignment(receiver, _, value, _): [receiver, value];
 			case Switch(subject, cases, _, _, _):
@@ -189,7 +189,7 @@ class AstChildren {
 						result.push(arm.guard);
 				}
 				result;
-			case ErrorStatement(_), UninitializedDeclaration(_, _, _), ReturnVoid(_), Defer(_, _), Try(_, _, _),
+			case ErrorStatement(_), UninitializedDeclaration(_, _, _, _), ReturnVoid(_), Defer(_, _), Try(_, _, _),
 				Break(_), Continue(_), Increment(_, _, _): [];
 		};
 }

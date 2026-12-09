@@ -17,7 +17,7 @@ class AbstractConstructorNormalizer {
 
 	public static function normalize(constructor:AstFunction, representation:AstType):AstFunction {
 		var resultName = uniqueResultName(constructor),
-			statements = [UninitializedDeclaration(resultName, representation, constructor.span)];
+			statements = [UninitializedDeclaration(resultName, representation, constructor.span, constructor.span)];
 		for (statement in constructor.body.statements)
 			statements.push(rewriteStatement(statement, resultName));
 		if (!alwaysExits(constructor.body.statements))
@@ -57,8 +57,8 @@ class AbstractConstructorNormalizer {
 				If(predicate, rewriteStatements(yes, resultName), rewriteStatements(no, resultName), span);
 			case While(predicate, body, span): While(predicate, rewriteStatements(body, resultName), span);
 			case DoWhile(body, predicate, span): DoWhile(rewriteStatements(body, resultName), predicate, span);
-			case ForIn(key, value, iterable, body, span): ForIn(key, value, iterable,
-				rewriteStatements(body, resultName), span);
+			case ForIn(key, value, iterable, body, span, keySpan, valueSpan): ForIn(key, value, iterable,
+				rewriteStatements(body, resultName), span, keySpan, valueSpan);
 			case Try(body, catches, span):
 				Try(rewriteStatements(body, resultName), [for (entry in catches) rewriteCatch(entry, resultName)],
 					span);
@@ -106,12 +106,12 @@ class AbstractConstructorNormalizer {
 			switch statement {
 				case AnnotatedStatement(_, inner, _):
 					collectDeclarations([inner], used);
-				case UninitializedDeclaration(name, _, _), VarDeclaration(name, _, _, _):
+				case UninitializedDeclaration(name, _, _, _), VarDeclaration(name, _, _, _, _):
 					used.set(name, true);
 				case If(_, yes, no, _):
 					collectDeclarations(yes, used);
 					collectDeclarations(no, used);
-				case While(_, body, _), DoWhile(body, _, _), ForIn(_, _, _, body, _):
+				case While(_, body, _), DoWhile(body, _, _), ForIn(_, _, _, body, _, _, _):
 					collectDeclarations(body, used);
 				case Try(body, catches, _):
 					collectDeclarations(body, used);

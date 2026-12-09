@@ -164,8 +164,8 @@ class BindingAnalysisMain {
 	static function collect(statements:Array<AstStatement>, name:String, found:Array<SourceSpan>):Void {
 		for (statement in statements)
 			switch statement {
-				case VarDeclaration(declared, _, _, span) if (declared == name):
-					found.push(span);
+				case VarDeclaration(declared, _, _, _, nameSpan) if (declared == name):
+					found.push(nameSpan);
 				case If(_, yes, no, _):
 					collect(yes, name, found);
 					collect(no, name, found);

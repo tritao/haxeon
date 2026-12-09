@@ -20,8 +20,9 @@ class ScopedEscapeChecker extends BindingWalker {
 
 	override function statement(value:AstStatement):Void {
 		switch value {
-			case ScopedDeclaration(name, _, _, span): scopedDepth.set(BindingWalker.key(name, span), lambdaDepth);
-			case VarDeclaration(_, _, initializer, _): rejectDirect(initializer, "stored in a local");
+			case ScopedDeclaration(name, _, _, _, nameSpan): scopedDepth.set(BindingWalker.key(name, nameSpan),
+				lambdaDepth);
+			case VarDeclaration(_, _, initializer, _, _): rejectDirect(initializer, "stored in a local");
 			case Return(expression, _): rejectDirect(expression, "returned");
 			case Assignment(_, expression, _), FieldAssignment(_, _, expression, _),
 				IndexAssignment(_, _, expression, _):
@@ -39,13 +40,13 @@ class ScopedEscapeChecker extends BindingWalker {
 					rejectDirect(item.value, "stored in a map");
 				}
 			case ObjectLiteral(fields, _): for (field in fields) rejectDirect(field.value, "stored in an object");
-			case ArrayComprehension(keyName, valueName, _, _, item, _, span):
+			case ArrayComprehension(keyName, valueName, _, _, item, _, span, _, _):
 				var scope = enterScope();
 				declare(keyName, span, Comprehension);
 				if (valueName != null) declare(valueName, span, Comprehension);
 				rejectDirect(item, "stored in an array");
 				leaveScope(scope);
-			case MapComprehension(keyName, valueName, _, _, key, item, span):
+			case MapComprehension(keyName, valueName, _, _, key, item, span, _, _):
 				var scope = enterScope();
 				declare(keyName, span, Comprehension);
 				if (valueName != null) declare(valueName, span, Comprehension);

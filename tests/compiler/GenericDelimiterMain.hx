@@ -74,7 +74,7 @@ class GenericDelimiterMain {
 		var retained = false;
 		for (statement in recovered.program.functions[0].body.statements)
 			switch statement {
-				case VarDeclaration("good", _, _, _):
+				case VarDeclaration("good", _, _, _, _):
 					retained = true;
 				default:
 			}

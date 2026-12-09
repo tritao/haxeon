@@ -190,11 +190,15 @@ class ExpressionTyper {
 			case ObjectLiteral(fields, span): typeObjectLiteral(fields, span, scope, expectedType);
 			case ArrayLiteral(values, span): typeArrayLiteral(values, span, scope, expectedType);
 			case MapLiteral(entries, span): typeMapLiteral(entries, span, scope, expectedType);
-			case ArrayComprehension(keyName, valueName, iterable, predicate, value, flattened, span):
-				typeArrayComprehension(keyName, valueName, iterable, predicate, value, flattened, span, scope,
+			case ArrayComprehension(keyName, valueName, iterable, predicate, value, flattened, span, keySpan,
+				valueSpan):
+				typeArrayComprehension(keyName, valueName, iterable, predicate, value, flattened, span, keySpan,
+					valueSpan,
+					scope, expectedType);
+			case MapComprehension(keyName, valueName, iterable, predicate, key, value, span, keySpan, valueSpan):
+				typeMapComprehension(keyName, valueName, iterable, predicate, key, value, span, keySpan, valueSpan,
+					scope,
 					expectedType);
-			case MapComprehension(keyName, valueName, iterable, predicate, key, value, span):
-				typeMapComprehension(keyName, valueName, iterable, predicate, key, value, span, scope, expectedType);
 			case Range(start, rangeEnd, span): typeRange(start, rangeEnd, span, scope);
 			case NativeLayoutQuery(kind, type, field, span): typeNativeLayoutQuery(kind, type, field, span, scope);
 			case KeyPathLiteral(root, fields, span): KeyPathTyping.literal(session, root, fields, span);
@@ -1446,25 +1450,26 @@ class ExpressionTyper {
 	 * `expression` evaluated with `element` bound to `held[index]`. A nested `for` is flattened into its parent, so the
 	 * binding goes into each part of that inner comprehension rather than around it, which would hide it.
 	 */
-	static function bindElement(element:String, held:TemporaryLocal, index:String, expression:AstExpression,
-			span:SourceSpan):AstExpression
+	static function bindElement(element:String, elementSpan:SourceSpan, held:TemporaryLocal, index:String,
+			indexSpan:SourceSpan, expression:AstExpression, span:SourceSpan):AstExpression
 		return bindAround([
 			VarDeclaration(element, null,
-				Index(TemporaryVariable(held, span), DeclaredVariable(index, span.start, span), span),
-				span)
+				Index(TemporaryVariable(held, span), DeclaredVariable(index, indexSpan.start, span), span),
+				span, elementSpan)
 		], expression, span);
 
-	static function bindOptional(element:String, held:TemporaryLocal, index:String, expression:Null<AstExpression>,
-			span:SourceSpan):Null<AstExpression>
-		return expression == null ? null : bindElement(element, held, index, expression, span);
+	static function bindOptional(element:String, elementSpan:SourceSpan, held:TemporaryLocal, index:String,
+			indexSpan:SourceSpan, expression:Null<AstExpression>, span:SourceSpan):Null<AstExpression>
+		return expression == null ? null : bindElement(element, elementSpan, held, index, indexSpan, expression, span);
 
 	/** `expression` evaluated after `bindings`, which go into each part of a flattened inner comprehension (`bindElement`). */
 	static function bindAround(bindings:Array<AstStatement>, expression:AstExpression, span:SourceSpan):AstExpression
 		return switch expression {
-			case ArrayComprehension(innerKey, innerValue, iterable, filter, value, true, innerSpan):
+			case ArrayComprehension(innerKey, innerValue, iterable, filter, value, true, innerSpan, innerKeySpan,
+				innerValueSpan):
 				ArrayComprehension(innerKey, innerValue, bindAround(bindings, iterable, span),
 					filter == null ? null : bindAround(bindings, filter, span), bindAround(bindings, value, span), true,
-					innerSpan);
+					innerSpan, innerKeySpan, innerValueSpan);
 			default:
 				BlockExpression(bindings, expression, span);
 		};
@@ -1474,8 +1479,8 @@ class ExpressionTyper {
 	 * (`StatementTyper.keyValueSource`): `make` builds it from the entries' iterator, the loop variable and the bindings of `key`
 	 * and `value` from each entry. Null for an array, a map or a range, which have their own key-value loops.
 	 */
-	function keyValueComprehension(keyName:String, valueName:String, iterable:AstExpression,
-			typedIterable:TypedExpression,
+	function keyValueComprehension(keyName:String, keySpan:SourceSpan, valueName:String, valueSpan:SourceSpan,
+			iterable:AstExpression, typedIterable:TypedExpression,
 			span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>,
 			make:(AstExpression, String, Array<AstStatement>) -> AstExpression):Null<TypedExpression> {
 		var type = typedIterable.type;
@@ -1484,8 +1489,10 @@ class ExpressionTyper {
 		var held = new TemporaryLocal("__haxeon_key_value_iterator" + span.start),
 			entry = "__haxeon_key_value_entry" + span.start,
 			bindings:Array<AstStatement> = [
-				VarDeclaration(keyName, null, Member(DeclaredVariable(entry, span.start, span), "key", span), span),
-				VarDeclaration(valueName, null, Member(DeclaredVariable(entry, span.start, span), "value", span), span)
+				VarDeclaration(keyName, null, Member(DeclaredVariable(entry, span.start, span), "key", span), span,
+					keySpan),
+				VarDeclaration(valueName, null, Member(DeclaredVariable(entry, span.start, span), "value", span), span,
+					valueSpan)
 			];
 		return bodyTyper.typeExpression(BlockExpression([
 			TemporaryDeclaration(held, null, StatementTyper.keyValueSource(session, iterable, typedIterable, span),
@@ -1495,15 +1502,17 @@ class ExpressionTyper {
 
 	public function typeArrayComprehension(keyName:String, valueName:Null<String>, iterable:AstExpression,
 			predicate:Null<AstExpression>, value:AstExpression,
-			flattened:Bool, span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
+			flattened:Bool, span:SourceSpan, keySpan:SourceSpan, valueSpan:Null<SourceSpan>, scope:Scope,
+			expectedType:Null<CompilerType>):TypedExpression {
 		var declaredIterable = bodyTyper.typeExpression(iterable, scope),
 			typedIterable = BodyTyper.unwrapNullable(declaredIterable);
 		session.nullSafety.checkIterable(declaredIterable);
 		var declared = IterationProtocol.declaredBy(session.declarations, typedIterable.type, valueName != null);
 		if (declared != null) {
 			var call = MethodCall(iterable, declared, [], span);
-			return typeArrayComprehension(keyName, valueName, call, predicate, value, flattened, span, scope,
-				expectedType);
+			return typeArrayComprehension(keyName, valueName, call, predicate, value, flattened, span, keySpan,
+				valueSpan,
+				scope, expectedType);
 		}
 		if (IterationProtocol.structuralIterator(typedIterable.type))
 			IterationProtocol.invalidateEffects(session, scope);
@@ -1530,11 +1539,12 @@ class ExpressionTyper {
 			valueName
 		]);
 		if (valueName != null) {
-			var entries = keyValueComprehension(keyName, valueName, iterable, typedIterable, span, scope, expectedType,
+			var entries = keyValueComprehension(keyName, keySpan, valueName,
+				BindingWalker.valuePosition(valueSpan, span), iterable,
+				typedIterable, span, scope, expectedType,
 				(entries, entry, bindings) -> ArrayComprehension(entry, null, entries,
 				predicate == null ? null : bindAround(bindings, predicate, span), bindAround(bindings, value, span),
-				flattened,
-				span));
+				flattened, span, span, null));
 			if (entries != null)
 				return entries;
 		}
@@ -1550,8 +1560,11 @@ class ExpressionTyper {
 					var held = new TemporaryLocal("__haxeon_array" + span.start);
 					return bodyTyper.typeExpression(BlockExpression([TemporaryDeclaration(held, null, iterable, span)],
 						ArrayComprehension(keyName, null, indexRange(held, span),
-						bindOptional(valueName, held, keyName, predicate, span),
-						bindElement(valueName, held, keyName, value, span), flattened, span),
+						bindOptional(valueName, BindingWalker.valuePosition(valueSpan, span), held, keyName, keySpan,
+						predicate, span),
+						bindElement(valueName, BindingWalker.valuePosition(valueSpan, span), held, keyName, keySpan,
+						value, span),
+						flattened, span, keySpan, null),
 						span),
 						scope, expectedType);
 				}
@@ -1573,11 +1586,11 @@ class ExpressionTyper {
 		}
 		if (keyType == null)
 			throw new InternalError("Array comprehension item type was not resolved");
-		var keyBinding = loopScope.define(keyName, keyType, span), valueBinding:Null<LocalBinding> = null;
+		var keyBinding = loopScope.define(keyName, keyType, keySpan), valueBinding:Null<LocalBinding> = null;
 		if (valueName != null)
 			switch originalIterable.type {
 				case TMap(_, mapValue):
-					valueBinding = loopScope.define(valueName, mapValue, span);
+					valueBinding = loopScope.define(valueName, mapValue, BindingWalker.valuePosition(valueSpan, span));
 				default:
 			}
 		var map = valueName == null ? CallResolver.mapKeyIteratorSource(originalIterable) : null;
@@ -1614,14 +1627,15 @@ class ExpressionTyper {
 		// it is typed to the same element type: an inner array of a subtype would be read back as the wider one.
 		var expectedElement = arrayElementExpectation(expectedType),
 			valueExpectation = expectedElement != null && (switch value {
-				case ArrayComprehension(_, _, _, _, _, true, _): true;
+				case ArrayComprehension(_, _, _, _, _, true, _, _, _): true;
 				case _: false;
 			}) ? TArray(expectedElement) : expectedElement,
 				typedValue = bodyTyper.typeExpression(value, valueScope, valueExpectation),
 				flattenedElement = switch typedValue.expression {
 			case TArrayComprehension(_, _, _, _, _, true): bodyTyper.arrayElementType(typedValue.type, span);
 			case _: switch value {
-					case ArrayComprehension(_, _, _, _, _, true, _): bodyTyper.arrayElementType(typedValue.type, span);
+					case ArrayComprehension(_, _, _, _, _, true, _, _, _): bodyTyper.arrayElementType(typedValue.type,
+						span);
 					case _: null;
 				}
 		},
@@ -1663,14 +1677,17 @@ class ExpressionTyper {
 
 	public function typeMapComprehension(keyName:String, valueName:Null<String>, iterable:AstExpression,
 			predicate:Null<AstExpression>, key:AstExpression,
-			value:AstExpression, span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
+			value:AstExpression, span:SourceSpan, keySpan:SourceSpan, valueSpan:Null<SourceSpan>, scope:Scope,
+			expectedType:Null<CompilerType>):TypedExpression {
 		var declaredIterable = bodyTyper.typeExpression(iterable, scope),
 			typedIterable = BodyTyper.unwrapNullable(declaredIterable);
 		session.nullSafety.checkIterable(declaredIterable);
 		var declared = IterationProtocol.declaredBy(session.declarations, typedIterable.type, valueName != null);
 		if (declared != null) {
 			var call = MethodCall(iterable, declared, [], span);
-			return typeMapComprehension(keyName, valueName, call, predicate, key, value, span, scope, expectedType);
+			return typeMapComprehension(keyName, valueName, call, predicate, key, value, span, keySpan, valueSpan,
+				scope,
+				expectedType);
 		}
 		if (IterationProtocol.structuralIterator(typedIterable.type))
 			IterationProtocol.invalidateEffects(session, scope);
@@ -1696,10 +1713,12 @@ class ExpressionTyper {
 				valueName
 			]);
 		if (valueName != null) {
-			var entries = keyValueComprehension(keyName, valueName, iterable, typedIterable, span, scope, expectedType,
+			var entries = keyValueComprehension(keyName, keySpan, valueName,
+				BindingWalker.valuePosition(valueSpan, span), iterable,
+				typedIterable, span, scope, expectedType,
 				(entries, entry, bindings) -> MapComprehension(entry, null, entries,
 				predicate == null ? null : bindAround(bindings, predicate, span), bindAround(bindings, key, span),
-				bindAround(bindings, value, span), span));
+				bindAround(bindings, value, span), span, span, null));
 			if (entries != null)
 				return entries;
 		}
@@ -1714,9 +1733,13 @@ class ExpressionTyper {
 					var held = new TemporaryLocal("__haxeon_array" + span.start);
 					return bodyTyper.typeExpression(BlockExpression([TemporaryDeclaration(held, null, iterable, span)],
 						MapComprehension(keyName, null, indexRange(held, span),
-						bindOptional(valueName, held, keyName, predicate, span),
-						bindElement(valueName, held, keyName, key, span),
-						bindElement(valueName, held, keyName, value, span), span),
+						bindOptional(valueName, BindingWalker.valuePosition(valueSpan, span), held, keyName, keySpan,
+						predicate, span),
+						bindElement(valueName, BindingWalker.valuePosition(valueSpan, span), held, keyName, keySpan,
+						key, span),
+						bindElement(valueName, BindingWalker.valuePosition(valueSpan, span), held, keyName, keySpan,
+						value, span), span,
+						keySpan, null),
 						span),
 						scope, expectedType);
 				}
@@ -1738,11 +1761,11 @@ class ExpressionTyper {
 		}
 		if (itemType == null)
 			throw new InternalError("Map comprehension item type was not resolved");
-		var keyBinding = loopScope.define(keyName, itemType, span), valueBinding:Null<LocalBinding> = null;
+		var keyBinding = loopScope.define(keyName, itemType, keySpan), valueBinding:Null<LocalBinding> = null;
 		if (valueName != null)
 			switch originalIterable.type {
 				case TMap(_, mapValue):
-					valueBinding = loopScope.define(valueName, mapValue, span);
+					valueBinding = loopScope.define(valueName, mapValue, BindingWalker.valuePosition(valueSpan, span));
 				default:
 			}
 		// The condition, key and value are a loop's body, whose `break` and `continue` are the comprehension's own.

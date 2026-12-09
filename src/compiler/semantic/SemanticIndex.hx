@@ -517,15 +517,16 @@ class SemanticIndex {
 			switch statement {
 				case AnnotatedStatement(_, inner, _):
 					indexRecoveredStatements(functionKey, [inner], scope, depth);
-				case UninitializedDeclaration(name, type, span):
+				case UninitializedDeclaration(name, type, span, _):
 					addRecoveredLocal(functionKey, name, recoveredType(type), span, scope, depth);
-				case VarDeclaration(name, type, initializer, span), ScopedDeclaration(name, type, initializer, span):
+				case VarDeclaration(name, type, initializer, span, _),
+					ScopedDeclaration(name, type, initializer, span, _):
 					addRecoveredLocal(functionKey, name,
 						type == null ? recoveredExpressionType(initializer) : recoveredType(type), span, scope, depth);
 				case If(_, yes, no, span):
 					indexRecoveredStatements(functionKey, yes, span, depth + 1);
 					indexRecoveredStatements(functionKey, no, span, depth + 1);
-				case While(_, body, span), DoWhile(body, _, span), ForIn(_, _, _, body, span):
+				case While(_, body, span), DoWhile(body, _, span), ForIn(_, _, _, body, span, _, _):
 					indexRecoveredStatements(functionKey, body, span, depth + 1);
 				case Defer(body, span):
 					indexRecoveredStatements(functionKey, body, span, depth + 1);
@@ -568,7 +569,7 @@ class SemanticIndex {
 			switch statement {
 				case AnnotatedStatement(_, inner, _):
 					indexRecoveredStatementUses([inner]);
-				case VarDeclaration(_, _, value, _), ScopedDeclaration(_, _, value, _), Return(value, _),
+				case VarDeclaration(_, _, value, _, _), ScopedDeclaration(_, _, value, _, _), Return(value, _),
 					Throw(value, _), Expression(value, _):
 					indexRecoveredExpression(value);
 				case Assignment(name, value, span):
@@ -594,7 +595,7 @@ class SemanticIndex {
 				case DoWhile(body, predicate, _):
 					indexRecoveredStatementUses(body);
 					indexRecoveredExpression(predicate);
-				case ForIn(_, _, iterable, body, _):
+				case ForIn(_, _, iterable, body, _, _, _):
 					indexRecoveredExpression(iterable);
 					indexRecoveredStatementUses(body);
 				case Try(body, catches, _):

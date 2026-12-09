@@ -85,7 +85,7 @@ class ParserRecoveryMain {
 		var scoped = "function main():Void { scoped var resource:Null<File> = open(); resource.read(); }";
 		var scopedProgram = new Parser(new Lexer(new SourceFile("Scoped.hx", scoped)).tokenize()).parseProgram();
 		switch scopedProgram.functions[0].body.statements {
-			case [ScopedDeclaration("resource", _, _, _), Expression(_, _)]:
+			case [ScopedDeclaration("resource", _, _, _, _), Expression(_, _)]:
 			default: throw "scoped binding did not retain its initializer or following statement";
 		}
 	}
@@ -137,14 +137,14 @@ class ParserRecoveryMain {
 		if (errorProgram.functions.length != 1)
 			throw "error expression recovery discarded its function";
 		switch errorProgram.functions[0].body.statements[0] {
-			case VarDeclaration(_, _, ErrorExpression(_), _):
+			case VarDeclaration(_, _, ErrorExpression(_), _, _):
 			default:
 				throw "incomplete initializer did not produce an ErrorExpression";
 		}
 		var typeFile = new SourceFile("ErrorType.hx", "function main():Void { var incomplete:"),
 			typeProgram = new Parser(new Lexer(typeFile).tokenize()).parseProgramRecovering().program;
 		switch typeProgram.functions[0].body.statements[0] {
-			case UninitializedDeclaration(_, ErrorType(_), _):
+			case UninitializedDeclaration(_, ErrorType(_), _, _):
 			default:
 				throw "incomplete annotation did not produce an ErrorType";
 		}

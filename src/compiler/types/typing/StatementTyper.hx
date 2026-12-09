@@ -70,7 +70,7 @@ class StatementTyper {
 	 * through it may omit the optional arguments and take the defaults, as calls to the function itself do. The
 	 * function type alone cannot say which arguments are optional.
 	 */
-	function aliasedFunction(name:String, span:SourceSpan, value:TypedExpression, statements:Array<AstStatement>,
+	function aliasedFunction(name:String, at:SourceSpan, value:TypedExpression, statements:Array<AstStatement>,
 			statementIndex:Int,
 			scope:Scope):Null<LocalFunction> {
 		var referenced = switch value.expression {
@@ -89,7 +89,7 @@ class StatementTyper {
 		if (!hasOptional)
 			return null;
 		// A local can only be written in its scope, which the body's assigned declarations already cover.
-		if (session.currentContext.assignedDeclarations.exists(BindingWalker.key(name, span)))
+		if (session.currentContext.assignedDeclarations.exists(BindingWalker.key(name, at)))
 			return null;
 		return {
 			arguments: signature.arguments,
@@ -111,9 +111,9 @@ class StatementTyper {
 	 */
 	function declareInlineFunction(name:String, declared:Null<AstType>,
 			arguments:Array<AstArgument>,
-			body:Array<AstStatement>, lambdaSpan:SourceSpan, span:SourceSpan, scope:Scope,
+			body:Array<AstStatement>, lambdaSpan:SourceSpan, at:SourceSpan, scope:Scope,
 			temporary:Null<compiler.syntax.Ast.TemporaryLocal>):Array<TypedStatement> {
-		scope.define(name, TDynamic, span, true, null, false, {arguments: arguments,
+		scope.define(name, TDynamic, at, true, null, false, {arguments: arguments,
 			body: body,
 			outerLocals: scope.visibleLocalNames(),
 			declaredIn: scope,
@@ -183,7 +183,7 @@ class StatementTyper {
 	function declareGenericFunction(name:String, declared:Null<AstType>,
 			arguments:Array<AstArgument>,
 			body:Array<AstStatement>, identity:String, generic:AstLocalGenerics,
-			lambdaSpan:SourceSpan, span:SourceSpan, scope:Scope, isInline:Bool):Array<TypedStatement> {
+			lambdaSpan:SourceSpan, span:SourceSpan, at:SourceSpan, scope:Scope, isInline:Bool):Array<TypedStatement> {
 		var context = session.currentContext,
 			resultSyntax = switch declared {
 				case FunctionType(_, result, _): result;
@@ -199,7 +199,7 @@ class StatementTyper {
 				},
 				local = new LocalGenericFunction(session, signature,
 				LambdaName.of(context.name, identity));
-		var binding = scope.define(name, TArray(TDynamic), span, true, null, false, {
+		var binding = scope.define(name, TArray(TDynamic), at, true, null, false, {
 			arguments: arguments, body: body, outerLocals: scope.visibleLocalNames(), declaredIn: scope, generic: local
 		});
 		var closure = closureTyper.typeLambda(arguments, body, identity, lambdaSpan, scope, local.semantic, false,
@@ -211,9 +211,12 @@ class StatementTyper {
 			declarationScope, type, false, context, null, substitutions)));
 	}
 
-	/** A `var` declaration, or the declaration of `temporary`, a local the typer introduced under `name`. */
+	/**
+	 * A `var` declaration, or the declaration of `temporary`, a local the typer introduced under `name`; `at` is where it is
+	 * declared, its identity (`BindingWalker.key`): its name's position, or a temporary's span.
+	 */
 	function typeLocalDeclaration(name:String, declared:Null<AstType>, initializer:AstExpression, span:SourceSpan,
-			scope:Scope, statements:Array<AstStatement>, statementIndex:Int,
+			at:SourceSpan, scope:Scope, statements:Array<AstStatement>, statementIndex:Int,
 			?temporary:compiler.syntax.Ast.TemporaryLocal):Array<TypedStatement> {
 		var context = session.currentContext;
 		var localFunction:Null<LocalFunction> = null;
@@ -221,22 +224,22 @@ class StatementTyper {
 		var lambda = initializer;
 		switch initializer {
 			case Lambda(arguments, body, identity, lambdaSpan, isInline, _, generic) if (generic != null):
-				return declareGenericFunction(name, declared, arguments, body, identity, generic, lambdaSpan, span,
+				return declareGenericFunction(name, declared, arguments, body, identity, generic, lambdaSpan, span, at,
 					scope, isInline == true);
 			case BlockExpression(wrapper, Variable(_, _), _) if (wrapper.length == 1):
 				switch wrapper[0] {
-					case VarDeclaration(_, _, wrapped, _): lambda = wrapped;
+					case VarDeclaration(_, _, wrapped, _, _): lambda = wrapped;
 					default:
 				}
 			case Lambda(arguments, body, _, lambdaSpan, true) if (LocalInlineFunctions.expands(initializer)
-				&& !callsThroughClosure(name, span)):
-				return declareInlineFunction(name, declared, arguments, body, lambdaSpan, span, scope, temporary);
+				&& !callsThroughClosure(name, at)):
+				return declareInlineFunction(name, declared, arguments, body, lambdaSpan, at, scope, temporary);
 			default:
 		}
 		switch lambda {
 			case Lambda(arguments, body, _, _):
 				// Its writes, in its own body or after it, are in the body's assigned declarations.
-				if (!context.assignedDeclarations.exists(BindingWalker.key(name, span)))
+				if (!context.assignedDeclarations.exists(BindingWalker.key(name, at)))
 					localFunction = {
 						arguments: arguments,
 						body: body,
@@ -250,7 +253,7 @@ class StatementTyper {
 			context.typeSubstitutions);
 		if (declaredType == null)
 			switch initializer {
-				case Lambda(arguments, _, _, _, _, true) if (refersToItself(name, span)):
+				case Lambda(arguments, _, _, _, _, true) if (refersToItself(name, at)):
 					declaredType = selfReferenceType(name, arguments, span);
 				default:
 			}
@@ -260,7 +263,7 @@ class StatementTyper {
 		if (declaredType != null)
 			switch initializer {
 				case Lambda(_, _, _, _, _, true):
-					var binding = scope.define(name, declaredType, span, true, null, false, localFunction, null,
+					var binding = scope.define(name, declaredType, at, true, null, false, localFunction, null,
 						temporary);
 					predeclared = binding;
 					// A recursive local function reads itself through a cell bound before its closure exists.
@@ -290,8 +293,8 @@ class StatementTyper {
 			fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Null requires an explicit nullable type for local "$name"',
 				span);
 		if (localFunction == null && declared == null)
-			localFunction = aliasedFunction(name, span, value, statements, statementIndex, scope);
-		var binding = predeclared != null ? predeclared : scope.define(name, value.type, span, true, null, false,
+			localFunction = aliasedFunction(name, at, value, statements, statementIndex, scope);
+		var binding = predeclared != null ? predeclared : scope.define(name, value.type, at, true, null, false,
 			localFunction, null, temporary);
 		var pathConstant = KeyPathTyping.known(session, value);
 		if (pathConstant != null && !context.assignedDeclarations.exists(binding.declaration)) {
@@ -324,20 +327,21 @@ class StatementTyper {
 		var context = session.currentContext;
 		return switch statement {
 			case ErrorStatement(_): [];
-			case UninitializedDeclaration(name, declared, span):
+			case UninitializedDeclaration(name, declared, span, nameSpan):
 				var declaredType = (switch (declared) {
 					case InferredType: true;
 					default: false;
 				}) ? uninitializedType(name, span) : session.declarations.resolve(declared, span,
 					context.typeSubstitutions);
 				registerDeclaredType(declaredType);
-				var binding = scope.define(name, declaredType, span, false);
+				var binding = scope.define(name, declaredType, nameSpan, false);
 				bodyTyper.bindCell(binding, declaredType);
 				[TDeclare(binding.local, declaredType, span)];
-			case VarDeclaration(name, declared, initializer, span):
-				typeLocalDeclaration(name, declared, initializer, span, scope, statements, statementIndex);
+			case VarDeclaration(name, declared, initializer, span, nameSpan):
+				typeLocalDeclaration(name, declared, initializer, span, nameSpan, scope, statements, statementIndex);
 			case TemporaryDeclaration(local, declared, initializer, span):
-				typeLocalDeclaration(local.name, declared, initializer, span, scope, statements, statementIndex, local);
+				typeLocalDeclaration(local.name, declared, initializer, span, span, scope, statements, statementIndex,
+					local);
 			case Return(expression, span):
 				var expected = result == null ? context.inferredResult : result;
 				var value = bodyTyper.typeExpression(expression, scope,
@@ -1003,7 +1007,7 @@ class StatementTyper {
 			// A handler can run after any prefix of the try body, not just after its final state.
 			catchScope.applyInvalidations(exceptionalInvalidations);
 			catchScopes.push(catchScope);
-			var caught = catchScope.define(catchClause.name, loweredCatchType, catchClause.span);
+			var caught = catchScope.define(catchClause.name, loweredCatchType, catchClause.nameSpan);
 			bodyTyper.bindCell(caught, loweredCatchType);
 			var subject = catchSubject(loweredCatchType);
 			typedCatches.push({
@@ -1119,7 +1123,7 @@ class StatementTyper {
 	}
 
 	public function typeForIn(name:String, valueName:Null<String>, iterable:AstExpression, body:Array<AstStatement>,
-			span:SourceSpan, scope:Scope,
+			span:SourceSpan, keySpan:SourceSpan, valueSpan:Null<SourceSpan>, scope:Scope,
 			result:Null<CompilerType>):TypedStatement {
 		var declaredIterable = bodyTyper.typeExpression(iterable, scope),
 			typedIterable = BodyTyper.unwrapNullable(declaredIterable);
@@ -1127,7 +1131,9 @@ class StatementTyper {
 		// Haxe iterates an abstract through the `iterator()` or `keyValueIterator()` it declares: the loop runs over that call.
 		var declared = IterationProtocol.declaredBy(session.declarations, typedIterable.type, valueName != null);
 		if (declared != null)
-			return typeForIn(name, valueName, MethodCall(iterable, declared, [], span), body, span, scope, result);
+			return typeForIn(name, valueName, MethodCall(iterable, declared, [], span), body, span, keySpan, valueSpan,
+				scope,
+				result);
 		if (IterationProtocol.structuralIterator(typedIterable.type))
 			IterationProtocol.invalidateEffects(session, scope);
 		var forwardedArray = AbstractForwarding.arrayStorage(session, typedIterable.type, "iterator");
@@ -1149,7 +1155,8 @@ class StatementTyper {
 					var array = new TemporaryLocal("__haxeon_array" + span.start),
 						loopBody:Array<AstStatement> = [
 							VarDeclaration(valueName, null, Index(TemporaryVariable(array, span),
-								DeclaredVariable(name, span.start, span), span), span)
+								DeclaredVariable(name, keySpan.start, span), span), span,
+								BindingWalker.valuePosition(valueSpan, span))
 						];
 					for (statement in body)
 						loopBody.push(statement);
@@ -1157,11 +1164,13 @@ class StatementTyper {
 						TemporaryDeclaration(array, null, iterable, span),
 						ForIn(name, null,
 							Range(IntegerLiteral(0, span), Member(TemporaryVariable(array, span), "length",
-							span), span), loopBody, span)
+							span), span), loopBody, span, keySpan, null)
 					], [], span, scope, result);
 				case TMap(_, _):
 				case type if (IterationProtocol.structuralIterator(type) || type.match(TIterator(_))):
-					return typeKeyValueForIn(name, valueName, iterable, typedIterable, body, span, scope, result);
+					return typeKeyValueForIn(name, keySpan, valueName, BindingWalker.valuePosition(valueSpan, span),
+						iterable,
+						typedIterable, body, span, scope, result);
 				default:
 			}
 		typedIterable = CallResolver.iterationParameterSource(typedIterable, scope);
@@ -1186,7 +1195,7 @@ class StatementTyper {
 				item;
 		};
 		var loopScope = new Scope(scope);
-		var keyBinding = loopScope.define(name, element, span),
+		var keyBinding = loopScope.define(name, element, keySpan),
 			valueBinding:Null<LocalBinding> = null;
 		bodyTyper.bindCell(keyBinding, element);
 		// The body may remove an entry and read it again, so what is known of the entries holds only when it removes none.
@@ -1209,7 +1218,7 @@ class StatementTyper {
 		if (valueName != null)
 			switch originalIterable.type {
 				case TMap(_, value):
-					valueBinding = loopScope.define(valueName, value, span);
+					valueBinding = loopScope.define(valueName, value, BindingWalker.valuePosition(valueSpan, span));
 					bodyTyper.bindCell(valueBinding, value);
 				default:
 					fail(DiagnosticCode.INDEX_OR_ITERATION, "Key/value for-in requires a Map", span);
@@ -1240,15 +1249,16 @@ class StatementTyper {
 	 * `for (key => value in iterable)` over anything but an array or a map, as Haxe types it: a loop over the entries of
 	 * `keyValueSource`, each `next()` giving the `key` and `value` fields the loop binds afresh for every step.
 	 */
-	function typeKeyValueForIn(name:String, valueName:String, iterable:AstExpression, typedIterable:TypedExpression,
+	function typeKeyValueForIn(name:String, keySpan:SourceSpan, valueName:String, valueSpan:SourceSpan,
+			iterable:AstExpression, typedIterable:TypedExpression,
 			body:Array<AstStatement>, span:SourceSpan, scope:Scope, result:Null<CompilerType>):TypedStatement {
 		var iterator = new TemporaryLocal("__haxeon_key_value_iterator" + span.start),
 			entry = new TemporaryLocal("__haxeon_key_value_entry" + span.start),
 			step:Array<AstStatement> = [
 				TemporaryDeclaration(entry, null, MethodCall(TemporaryVariable(iterator, span), "next", [], span),
 					span),
-				VarDeclaration(name, null, Member(TemporaryVariable(entry, span), "key", span), span),
-				VarDeclaration(valueName, null, Member(TemporaryVariable(entry, span), "value", span), span)
+				VarDeclaration(name, null, Member(TemporaryVariable(entry, span), "key", span), span, keySpan),
+				VarDeclaration(valueName, null, Member(TemporaryVariable(entry, span), "value", span), span, valueSpan)
 			];
 		for (statement in body)
 			step.push(statement);

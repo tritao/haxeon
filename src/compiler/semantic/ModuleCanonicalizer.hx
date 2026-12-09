@@ -72,13 +72,14 @@ class ModuleCanonicalizer {
 			result:Array<AstStatement> = [];
 		for (statement in statements) {
 			var declared = switch statement {
-				case VarDeclaration(name, _, _, _) | ScopedDeclaration(name, _, _, _) | UninitializedDeclaration(name,
-					_, _): name;
+				case VarDeclaration(name, _, _, _, _) | ScopedDeclaration(name, _, _, _,
+					_) | UninitializedDeclaration(name,
+					_, _, _): name;
 				case _: null;
 			}
 			// A local function sees itself; any other initializer sees what was in scope before it.
 			var recursive = switch statement {
-				case VarDeclaration(_, _, Lambda(_, _, _, _), _): true;
+				case VarDeclaration(_, _, Lambda(_, _, _, _), _, _): true;
 				case _: false;
 			}
 			if (declared != null && recursive && scope.get(declared) != false) {
@@ -579,17 +580,18 @@ class ModuleCanonicalizer {
 			case AnnotatedStatement(metadata, inner,
 				span): AnnotatedStatement(metadata, canonicalStatement(inner, module, entry, locals, aliases), span);
 			case ErrorStatement(_): s;
-			case UninitializedDeclaration(n, t, span): UninitializedDeclaration(n, canonicalType(t, aliases), span);
-			case VarDeclaration(n, t, e, span):
+			case UninitializedDeclaration(n, t, span, nameSpan): UninitializedDeclaration(n, canonicalType(t, aliases),
+				span, nameSpan);
+			case VarDeclaration(n, t, e, span, nameSpan):
 				var parameters = switch e {
 					case Lambda(_, _, _, _, _, _, generic) if (generic != null): generic.parameters;
 					default: null;
 				};
 				VarDeclaration(n, t == null ? null : canonicalType(t, aliases, parameters),
-					canonicalExpression(e, module, entry, locals, aliases), span);
-			case ScopedDeclaration(n, t, e, span):
+					canonicalExpression(e, module, entry, locals, aliases), span, nameSpan);
+			case ScopedDeclaration(n, t, e, span, nameSpan):
 				ScopedDeclaration(n, t == null ? null : canonicalType(t, aliases),
-					canonicalExpression(e, module, entry, locals, aliases), span);
+					canonicalExpression(e, module, entry, locals, aliases), span, nameSpan);
 			case TemporaryDeclaration(local, t, e, span):
 				TemporaryDeclaration(local, t == null ? null : canonicalType(t, aliases),
 					canonicalExpression(e, module, entry, locals, aliases), span);
@@ -635,12 +637,12 @@ class ModuleCanonicalizer {
 				canonicalBlock(b, module, entry, locals, aliases), span);
 			case DoWhile(b, c, span): DoWhile(canonicalBlock(b, module, entry, locals, aliases),
 				canonicalExpression(c, module, entry, locals, aliases), span);
-			case ForIn(name, valueName, iterable, body,
-				span): ForIn(name, valueName, canonicalExpression(iterable, module, entry, locals, aliases),
+			case ForIn(name, valueName, iterable, body, span, keySpan,
+				valueSpan): ForIn(name, valueName, canonicalExpression(iterable, module, entry, locals, aliases),
 				canonicalBlock(body, module, entry, locals, aliases, [
 					name,
 					valueName
-				]), span);
+				]), span, keySpan, valueSpan);
 			case Switch(expression, cases, defaultBranch, hasDefault, span):
 				Switch(canonicalExpression(expression, module, entry, locals, aliases), [for (switchCase in cases) {
 					var patterns = [for (pattern in switchCase.patterns) canonicalExpression(pattern, module, entry,
@@ -819,18 +821,18 @@ class ModuleCanonicalizer {
 					value: canonicalExpression(mapEntry.value, module, entry, locals, aliases),
 					span: mapEntry.span
 				}], s);
-			case ArrayComprehension(keyName, valueName, iterable, predicate, value, flattened, s):
+			case ArrayComprehension(keyName, valueName, iterable, predicate, value, flattened, s, keySpan, valueSpan):
 				var inner = bindNames(locals, [keyName, valueName]);
 				ArrayComprehension(keyName, valueName, canonicalExpression(iterable, module, entry, locals, aliases),
 					canonicalOptionalExpression(predicate, module, entry, inner, aliases),
 					canonicalExpression(value, module, entry, inner, aliases),
-					flattened, s);
-			case MapComprehension(keyName, valueName, iterable, predicate, key, value, s):
+					flattened, s, keySpan, valueSpan);
+			case MapComprehension(keyName, valueName, iterable, predicate, key, value, s, keySpan, valueSpan):
 				var inner = bindNames(locals, [keyName, valueName]);
 				MapComprehension(keyName, valueName, canonicalExpression(iterable, module, entry, locals, aliases),
 					canonicalOptionalExpression(predicate, module, entry, inner, aliases),
 					canonicalExpression(key, module, entry, inner, aliases),
-					canonicalExpression(value, module, entry, inner, aliases), s);
+					canonicalExpression(value, module, entry, inner, aliases), s, keySpan, valueSpan);
 			case Range(start, rangeEnd,
 				s): Range(canonicalExpression(start, module, entry, locals, aliases),
 				canonicalExpression(rangeEnd, module, entry, locals, aliases), s);

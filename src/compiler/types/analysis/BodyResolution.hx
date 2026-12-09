@@ -499,21 +499,21 @@ private class BodyResolver extends BindingWalker {
 
 	override function statement(value:AstStatement):Void
 		switch value {
-			case While(_, _, span), DoWhile(_, _, span), ForIn(_, _, _, _, span):
+			case While(_, _, span), DoWhile(_, _, span), ForIn(_, _, _, _, span, _, _):
 				var first = bindings.length;
 				super.statement(value);
 				bindings.recordLoop(span.start, first);
 			case FieldAssignment(object, _, _, span):
 				placeWrite(object, span);
 				super.statement(value);
-			case ScopedDeclaration(_, _, _, _):
+			case ScopedDeclaration(_, _, _, _, _):
 				bindings.recordScoped();
 				super.statement(value);
-			case VarDeclaration(name, _, Lambda(_, _, _, lambdaSpan), span):
+			case VarDeclaration(name, _, Lambda(_, _, _, lambdaSpan), _, nameSpan):
 				super.statement(value);
 				resolve(name);
 				var id = resolvedId();
-				if (id >= 0 && bindings.declarationKeys[id] == BindingWalker.key(name, span))
+				if (id >= 0 && bindings.declarationKeys[id] == BindingWalker.key(name, nameSpan))
 					bindings.recordLocalFunction(id, lambdaSpan.start);
 			default:
 				super.statement(value);
@@ -533,7 +533,7 @@ private class BodyResolver extends BindingWalker {
 			default:
 		}
 		switch value {
-			case ArrayComprehension(_, _, _, _, _, _, span), MapComprehension(_, _, _, _, _, _, span):
+			case ArrayComprehension(_, _, _, _, _, _, span, _, _), MapComprehension(_, _, _, _, _, _, span, _, _):
 				var first = bindings.length;
 				super.expression(value);
 				bindings.recordLoop(span.start, first);

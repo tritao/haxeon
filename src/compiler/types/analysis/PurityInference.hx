@@ -881,8 +881,8 @@ private class PurityWalker {
 		return switch value {
 			case AnnotatedStatement(_, inner, _): statement(inner);
 			case ErrorStatement(_): false;
-			case ScopedDeclaration(_, _, _, _): false;
-			case UninitializedDeclaration(name, type, _):
+			case ScopedDeclaration(_, _, _, _, _): false;
+			case UninitializedDeclaration(name, type, _, _):
 				declare(name, isNumericType(type), classNameOfType(type), isIterableType(type), isArrayType(type),
 					(switch (type) {
 						case StringType: true;
@@ -890,7 +890,7 @@ private class PurityWalker {
 					}),
 						isStringArrayType(type), isMapType(type));
 				true;
-			case VarDeclaration(name, type, initializer, _):
+			case VarDeclaration(name, type, initializer, _, _):
 				var pure = expression(initializer);
 				if (type == null || (switch (type) {
 					case InferredType: true;
@@ -956,12 +956,13 @@ private class PurityWalker {
 				true;
 			case If(test, yes, no, _): expression(test) && statements(yes) && statements(no);
 			case While(test, body, _), DoWhile(body, test, _): expression(test) && statements(body);
-			case ForIn(key, item, iterable, body, _): isPureIterable(iterable) && expression(iterable) && scoped(() -> {
-					declare(key, true);
-					if (item != null)
-						declare(item);
-					return statements(body);
-				});
+			case ForIn(key, item, iterable, body, _, _, _): isPureIterable(iterable) && expression(iterable)
+				&& scoped(() -> {
+						declare(key, true);
+						if (item != null)
+							declare(item);
+						return statements(body);
+					});
 			case Switch(subject, cases, fallback, _, _):
 				if (!expression(subject) || !statements(fallback))
 					return false;
@@ -1005,7 +1006,7 @@ private class PurityWalker {
 				dependencies.set(key, true);
 				true;
 			case ErrorExpression(_), ClosureCall(_, _, _), NewGeneric(_, _, _, _),
-				MapComprehension(_, _, _, _, _, _, _):
+				MapComprehension(_, _, _, _, _, _, _, _, _):
 				false;
 			case Variable("this", _) if (freshReceiver != null): false;
 			case TemporaryVariable(local, _): isLocal(local.name);
@@ -1074,7 +1075,7 @@ private class PurityWalker {
 					if (!expression(entry.key) || !expression(entry.value))
 						return false;
 				true;
-			case ArrayComprehension(key, item, iterable, filter, result, _, _): isPureIterable(iterable)
+			case ArrayComprehension(key, item, iterable, filter, result, _, _, _, _): isPureIterable(iterable)
 				&& expression(iterable) && scoped(() -> {
 						declare(key);
 						if (item != null)
@@ -1318,7 +1319,7 @@ private class PurityWalker {
 
 	function isArrayInitializer(value:AstExpression):Bool
 		return switch value {
-			case ArrayLiteral(_, _), NewArray(_, _, _), ArrayComprehension(_, _, _, _, _, _, _): true;
+			case ArrayLiteral(_, _), NewArray(_, _, _), ArrayComprehension(_, _, _, _, _, _, _, _, _): true;
 			case Variable(name, _): var fact = localFact(name);
 				fact != null && fact.array;
 			default: false;

@@ -3224,9 +3224,9 @@ class LanguageService {
 			addMember(argument.name, "variable", argument.name + ":" + typeName(argument.type), prefix, result, 2);
 		for (statement in fn.body.statements)
 			switch statement {
-				case UninitializedDeclaration(name, type, span) if (span.start <= position):
+				case UninitializedDeclaration(name, type, span, _) if (span.start <= position):
 					addMember(name, "variable", name + ":" + typeName(type), prefix, result, 2);
-				case VarDeclaration(name, type, _, span) if (span.start <= position):
+				case VarDeclaration(name, type, _, span, _) if (span.start <= position):
 					addMember(name, "variable", name + ":" + (type == null ? "Dynamic" : typeName(type)), prefix,
 						result, 2);
 				default:
@@ -3262,9 +3262,9 @@ class LanguageService {
 		var found:Null<CompilerType> = null;
 		for (statement in fn.body.statements)
 			switch statement {
-				case UninitializedDeclaration(local, type, span) if (local == name && span.start <= position):
+				case UninitializedDeclaration(local, type, span, _) if (local == name && span.start <= position):
 					found = recoveredCompilerType(type);
-				case VarDeclaration(local, type, initializer, span) if (local == name && span.start <= position):
+				case VarDeclaration(local, type, initializer, span, _) if (local == name && span.start <= position):
 					found = type == null ? recoveredExpressionType(initializer) : recoveredCompilerType(type);
 				default:
 			}
