@@ -1589,7 +1589,7 @@ class FrontendCompilation {
 			checkCancelled(token);
 			checkLambdaOrigin(fn);
 			var generated = generatedFunctions.exists(fn.name),
-				module = resolveFunctionModule(fn, owners, typedByName, []);
+				module = resolveFunctionModule(fn, owners, typedByName, null);
 			if (generated) {
 				var generatedNames:Map<String, Bool>;
 				if (generatedByModule.exists(module))
@@ -1607,7 +1607,6 @@ class FrontendCompilation {
 					&& invalidated.exists(semanticOrigin);
 			if (semanticallyInvalidated)
 				retyped.push(fn.name);
-			touchedModules.set(module, true);
 			// A function kept as the last build made it, already published at this module's current revision with its IR
 			// and key paths unchanged, needs no copy of the module state.
 			if (current != null && current.typedFunctions.get(fn.name) == fn
@@ -1619,6 +1618,7 @@ class FrontendCompilation {
 				&& current.irFunctions.get(fn.name) != null
 				&& current.irSourceRevisions.get(fn.name) == current.revision)
 				continue;
+			touchedModules.set(module, true);
 			var state = context.state.writableState(module, rollbackModules),
 				held = state.typedFunctions.get(fn.name);
 			state.typedFunctions.set(fn.name, fn);
@@ -3155,11 +3155,18 @@ class FrontendCompilation {
 		var inlinerChanged = build.inlinerChanged;
 		var changedIr:Map<String, Bool> = [for (name in inlinerChanged) name => true],
 			retypedNow:Map<String, Bool> = [for (name in build.retyped) name => true],
-			present:Map<String, Bool> = [for (fn in build.ir.functions) fn.name => true];
-		var regenerated = [
-			for (name in build.regenerated)
-				if (!present.exists(name) || changedIr.exists(name) || retypedNow.exists(name)) name
-		];
+			present:Null<Map<String, Bool>> = null;
+		var regenerated:Array<String> = [];
+		for (name in build.regenerated) {
+			if (changedIr.exists(name) || retypedNow.exists(name))
+				regenerated.push(name);
+			else {
+				if (present == null)
+					present = [for (fn in build.ir.functions) fn.name => true];
+				if (!present.exists(name))
+					regenerated.push(name);
+			}
+		}
 		var listed:Map<String, Bool> = [for (name in regenerated) name => true];
 		for (name in inlinerChanged)
 			if (!listed.exists(name)) {
@@ -3277,7 +3284,8 @@ class FrontendCompilation {
 			interfaces:Array<compiler.ir.model.Ir.IrInterface>, enums:Array<compiler.ir.model.Ir.IrEnum>,
 			staticFields:Array<compiler.ir.model.Ir.IrStaticField>,
 			entryPoint:Null<String>, reflectable:Null<Array<String>>):PipelineInputs {
-		var objectNames:Map<String, Bool> = [for (object in objects) object.name => true];
+		var objectNames:Null<Map<String, Bool>> = reflectable == null
+			|| reflectable.length == 0 ? null : [for (object in objects) object.name => true];
 		// Copies: the passes add to the arrays they are given, and the root compares a next build's tables with these.
 		var tables = new IrProgram(entryPoint == null ? "" : entryPoint);
 		tables.natives = natives.copy();
@@ -3298,8 +3306,8 @@ class FrontendCompilation {
 			// Reflection ignores a name that has no object (a typed program can list an empty anonymous type no function uses), and no
 			// pass gives such a name an object later.
 			"reflectable:"
-				+ (reflectable == null
-				? "-" : [for (name in reflectable) if (objectNames.exists(name)) name].join(";")),
+				+ (reflectable == null ? "-" : objectNames == null ? ""
+				: [for (name in reflectable) if (objectNames.exists(name)) name].join(";")),
 			"entry:" + entryPoint,
 			"profile:" + generator.profile.key()
 		].join("\n");
@@ -3486,16 +3494,21 @@ class FrontendCompilation {
 		// A source declaration removed by this edit is not a generated class, even though it is absent from the new program.
 		if (previousSemantic == null)
 			throw new InternalError("Internal error: previous typed program has no semantic program");
-		var previouslyDeclared:Map<String, Bool> = [for (entry in previousSemantic.program.classes) entry.name => true];
-		var known:Map<String, Bool> = [
-			for (entry in previous.classes)
-				if (entry.specializationOrigin != null
-				|| (!declared.exists(entry.name) && !previouslyDeclared.exists(entry.name))) entry.name => true
-		],
-			knownEnums:Map<String, Bool> = [
-				for (entry in previous.enums)
-					if (entry.specializationOrigin != null) entry.name => true
-			];
+		var previouslyDeclared:Null<Map<String, Bool>> = null;
+		var known:Map<String, Bool> = [];
+		for (entry in previous.classes)
+			if (entry.specializationOrigin != null)
+				known.set(entry.name, true);
+			else if (!declared.exists(entry.name)) {
+				if (previouslyDeclared == null)
+					previouslyDeclared = [for (decl in previousSemantic.program.classes) decl.name => true];
+				if (!previouslyDeclared.exists(entry.name))
+					known.set(entry.name, true);
+			}
+		var knownEnums:Map<String, Bool> = [
+			for (entry in previous.enums)
+				if (entry.specializationOrigin != null) entry.name => true
+		];
 		if (Maps.isEmpty(known) && Maps.isEmpty(knownEnums))
 			return {
 				program: previous,
@@ -3769,6 +3782,14 @@ class FrontendCompilation {
 	 * does not keep a field for a path nothing reads any more.
 	 */
 	static function dropUnusedKeyPathFields(typed:TypedProgram, functions:Array<IrFunction>):Void {
+		var hasCacheClass = false;
+		for (entry in typed.classes)
+			if (entry.name.indexOf(compiler.types.typing.KeyPathRuntime.CACHE_SEPARATOR) >= 0) {
+				hasCacheClass = true;
+				break;
+			}
+		if (!hasCacheClass)
+			return;
 		var read:Map<String, Bool> = [];
 		for (fn in functions)
 			if (StringTools.startsWith(fn.name, compiler.types.typing.KeyPathTyping.LITERAL_PREFIX))
@@ -3978,26 +3999,36 @@ class FrontendCompilation {
 	}
 
 	static function resolveFunctionModule(fn:compiler.types.TypedAst.TypedFunction, owners:Map<String, String>,
-			typedByName:Map<String, compiler.types.TypedAst.TypedFunction>, visiting:Map<String, Bool>):String {
-		if (owners.exists(fn.name))
-			return owners.get(fn.name);
-		if (visiting.exists(fn.name))
+			typedByName:Map<String, compiler.types.TypedAst.TypedFunction>,
+			visiting:Null<Map<String, Bool>>):String {
+		var existing = owners.get(fn.name);
+		if (existing != null)
+			return existing;
+		if (visiting != null && visiting.exists(fn.name))
 			throw new InternalError('Cyclic generated-function ownership involving "${fn.name}"');
-		visiting.set(fn.name, true);
 		var origin = fn.origin;
 		if (origin == null)
 			throw new InternalError('No source module owns typed function "${fn.name}" (origin: ${fn.origin})');
 		var module:String;
-		if (owners.exists(origin))
-			module = owners.get(origin);
-		else if (initializerModule(origin, owners) != null)
-			module = initializerModule(origin, owners);
-		else if (typedByName.exists(origin))
-			module = resolveFunctionModule(typedByName.get(origin), owners, typedByName, visiting);
-		else
-			throw new InternalError('No source module owns typed function "${fn.name}" (origin: ${fn.origin})');
+		var originOwner = owners.get(origin);
+		if (originOwner != null)
+			module = originOwner;
+		else {
+			var initOwner = initializerModule(origin, owners);
+			if (initOwner != null)
+				module = initOwner;
+			else {
+				var originFn = typedByName.get(origin);
+				if (originFn != null) {
+					var active = visiting ?? new Map<String, Bool>();
+					active.set(fn.name, true);
+					module = resolveFunctionModule(originFn, owners, typedByName, active);
+					active.remove(fn.name);
+				} else
+					throw new InternalError('No source module owns typed function "${fn.name}" (origin: ${fn.origin})');
+			}
+		}
 		owners.set(fn.name, module);
-		visiting.remove(fn.name);
 		return module;
 	}
 

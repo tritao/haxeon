@@ -52,7 +52,8 @@ class IrInlineEnumEligibility {
 	final contracts:Map<String, IrInterface>;
 	final declarations:Map<String, IrEnum>;
 	final planner:IrInlineEnumLayout;
-	final reflectionReach:IrEnumEscapeReach;
+	final program:IrProgram;
+	var reflectionReach:Null<IrEnumEscapeReach> = null;
 	final stageMemos:Null<compiler.ir.reuse.IrStageMemos>;
 	final enumNodes:Map<String, Int> = [];
 	final objectNodes:Map<String, Int> = [];
@@ -72,9 +73,9 @@ class IrInlineEnumEligibility {
 	 */
 	public function new(program:IrProgram, planner:IrInlineEnumLayout, ?reflectableObjects:Array<String>,
 			?builder:IrBodyBuilder, ?stageMemos:compiler.ir.reuse.IrStageMemos) {
+		this.program = program;
 		this.planner = planner;
 		this.stageMemos = stageMemos;
-		reflectionReach = new IrEnumEscapeReach(program, _ -> false);
 		var index = IrProgramIndex.of(program);
 		declarations = index.enumsByName();
 		objects = index.objectsByName();
@@ -170,7 +171,7 @@ class IrInlineEnumEligibility {
 				memo != null ? memo.summary(fn) : IrInlineEnumUses.read(fn.encodedBody())
 		];
 		for (record in uses)
-			record.follow(reflectionReach);
+			record.follow(escapeReach());
 		for (index in 0...names.length) {
 			var name = names[index], node = named(enumNodes, name);
 			nodes[node].bits[index >> 5] |= 1 << (index & 31);
@@ -255,7 +256,7 @@ class IrInlineEnumEligibility {
 			replay(program.functions[index], uses[index], program.entryPoint, memo);
 		// One walk for every reason: an enum is blocked for the first reason, in order, whose roots reach it.
 		var rooted = [for (reason in escapeOrder) if (escapeRoots.get(reason) != null) reason],
-			reachedEach = reflectionReach.collectEach(ESCAPES, [for (reason in rooted) escapeRoots.get(reason) ?? []],
+			reachedEach = escapeReach().collectEach(ESCAPES, [for (reason in rooted) escapeRoots.get(reason) ?? []],
 				supportsCallableEscape, stageMemos),
 			reached:Map<String, Bool> = [];
 		for (index in 0...rooted.length)
@@ -553,7 +554,16 @@ class IrInlineEnumEligibility {
 
 	function reflectedUnsupportedEnums(reflected:Map<String, Bool>):Map<String, Bool> {
 		var roots:Array<IrType> = [for (name in reflected.keys()) Obj(name)];
-		return reflectionReach.collectWalked(REFLECTED, roots, supportsCallableEscape, stageMemos);
+		return escapeReach().collectWalked(REFLECTED, roots, supportsCallableEscape, stageMemos);
+	}
+
+	function escapeReach():IrEnumEscapeReach {
+		var reach = reflectionReach;
+		if (reach == null) {
+			reach = new IrEnumEscapeReach(program, _ -> false);
+			reflectionReach = reach;
+		}
+		return reach;
 	}
 
 	function block(name:String, reason:String):Void {

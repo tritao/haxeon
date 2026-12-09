@@ -226,14 +226,17 @@ class IrInterfaceDispatch {
 			byInterface = declarations.interfacesByName(),
 			byFunction = new IrFunctionIndex("interface-dispatch", functions,
 				stageMemos == null ? null : stageMemos.functions),
-			positions:Map<String, Int> = [];
+			positions:Null<Map<String, Int>> = null;
 		for (index in 0...functions.length)
-			if (isEntry(functions[index].name))
+			if (isEntry(functions[index].name)) {
+				if (positions == null)
+					positions = [];
 				positions.set(functions[index].name, index);
-		var plans:Map<String, String> = [],
-			kept = stageMemos == null ? null : stageMemos.interfaceDispatch,
-			build = stageMemos == null ? 0 : stageMemos.build;
-		helpers.print = (_, key) -> plans.get(key) ?? "";
+			}
+		var kept = stageMemos == null ? null : stageMemos.interfaceDispatch,
+			build = stageMemos == null ? 0 : stageMemos.build,
+			currentPlanText = "";
+		helpers.print = (_, _) -> currentPlanText;
 		for (name in asked) {
 			// Last build's plan, while what it is made of holds (`IrInterfaceDispatchPlan.holds`): a body edit plans nothing again.
 			var plan = kept == null ? null : kept.plans.get(name);
@@ -257,13 +260,13 @@ class IrInterfaceDispatch {
 			}
 			plan.build = build;
 			var current:IrInterfaceDispatchPlan = plan;
-			plans.set(name, foreignObjects ? "foreign " + current.text : current.text);
+			currentPlanText = foreignObjects ? "foreign " + current.text : current.text;
 			var made = helpers.make(name, reader -> {
 				reader.read(DISPATCH, name);
 				return entryOf(name, current.owner, current.method, current.isClass, current.signature, current.targets,
 					byName, foreignObjects, spliced, idsProveClasses);
 			});
-			var position = positions.get(name);
+			var position = positions == null ? null : positions.get(name);
 			if (position == null)
 				functions.push(made);
 			else
@@ -526,6 +529,7 @@ class IrInterfaceDispatchPlan {
 	public final isClass:Bool;
 	public final signature:{arguments:Array<IrType>, result:IrType};
 	public final targets:Array<DispatchTarget>;
+	final targetsByObject:Null<Map<String, DispatchTarget>>;
 	public final named:Array<String>;
 	public final kinds:Array<Int>;
 	public final text:String;
@@ -540,9 +544,53 @@ class IrInterfaceDispatchPlan {
 		this.isClass = isClass;
 		this.signature = signature;
 		this.targets = targets;
+		if (targets.length > 8) {
+			var byObject:Map<String, DispatchTarget> = [];
+			for (kept in targets)
+				byObject.set(kept.object, kept);
+			targetsByObject = byObject;
+		} else
+			targetsByObject = null;
 		this.named = named;
 		this.kinds = kinds;
 		this.text = text;
+	}
+
+	/** Checks one candidate class against `targets`: -1 on mismatch, 0 when skipped, 1 when matched. */
+	function checkCandidate(candidate:IrObject, declarations:IrProgramIndex, byName:Map<String, IrObject>,
+			byFunction:IrFunctionIndex, classIds:Map<String, Int>):Int {
+		var id = classIds.get(candidate.name);
+		if (candidate.isValue || id == null)
+			return 0;
+		var target:Null<DispatchTarget> = null;
+		var byObject = targetsByObject;
+		if (byObject != null)
+			target = byObject.get(candidate.name);
+		else
+			for (kept in targets)
+				if (kept.object == candidate.name) {
+					target = kept;
+					break;
+				}
+		// A target's value name is its class name's own part, so a class it was is checked by that name.
+		var className = target == null
+			? (StringTools.startsWith(candidate.name, IrValueInterfaceBoxes.BOX_PREFIX) ? null : candidate.name)
+			: target.valueName ?? target.object;
+		if (className == null)
+			return -1;
+		var functionName = byName.exists(className) ? declarations.findMethod(className, method) : null,
+			implementation = functionName == null ? null : byFunction.get(functionName),
+			takes = implementation != null && implementation.arguments.length == signature.arguments.length;
+		if (takes != (target != null))
+			return -1;
+		if (target != null) {
+			var found:IrFunction = cast implementation;
+			if (target.id != id
+				|| (found != target.implementation && !sameSignature(found, target.implementation)))
+				return -1;
+			return 1;
+		}
+		return 0;
 	}
 
 	/**
@@ -570,56 +618,24 @@ class IrInterfaceDispatchPlan {
 				|| !IrTypeIdentity.same(contract.result, signature.result))
 				return false;
 		}
-		var matched = 0,
-			targetsByObject:Null<Map<String, DispatchTarget>> = null;
-		if (targets.length > 8) {
-			targetsByObject = [];
-			for (kept in targets)
-				targetsByObject.set(kept.object, kept);
-		}
-		function check(candidate:IrObject):Bool {
-			var id = classIds.get(candidate.name);
-			if (candidate.isValue || id == null)
-				return true;
-			var target:Null<DispatchTarget> = null;
-			if (targetsByObject != null)
-				target = targetsByObject.get(candidate.name);
-			else
-				for (kept in targets)
-					if (kept.object == candidate.name) {
-						target = kept;
-						break;
-					}
-			// A target's value name is its class name's own part, so a class it was is checked by that name.
-			var className = target == null
-				? (StringTools.startsWith(candidate.name, IrValueInterfaceBoxes.BOX_PREFIX) ? null : candidate.name)
-				: target.valueName ?? target.object;
-			if (className == null)
-				return false;
-			var functionName = byName.exists(className) ? declarations.findMethod(className, method) : null,
-				implementation = functionName == null ? null : byFunction.get(functionName),
-				takes = implementation != null && implementation.arguments.length == signature.arguments.length;
-			if (takes != (target != null))
-				return false;
-			if (target != null) {
-				var found:IrFunction = cast implementation;
-				if (target.id != id
-					|| (found != target.implementation && !sameSignature(found, target.implementation)))
-					return false;
-				matched++;
-			}
-			return true;
-		}
+		var matched = 0;
 		if (isClass) {
 			for (name in compiler.ir.analysis.IrMethodResolution.of(declarations).subtreeOf(owner)) {
 				var candidate = byName.get(name);
-				if (candidate != null && !check(candidate))
-					return false;
+				if (candidate != null) {
+					var result = checkCandidate(candidate, declarations, byName, byFunction, classIds);
+					if (result < 0)
+						return false;
+					matched += result;
+				}
 			}
 		} else
-			for (candidate in declarations.implementorsOf(owner))
-				if (!check(candidate))
+			for (candidate in declarations.implementorsOf(owner)) {
+				var result = checkCandidate(candidate, declarations, byName, byFunction, classIds);
+				if (result < 0)
 					return false;
+				matched += result;
+			}
 		if (matched != targets.length)
 			return false;
 		for (index in 0...named.length)
