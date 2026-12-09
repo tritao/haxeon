@@ -12,18 +12,33 @@ import compiler.types.TypedAst.TypedLocal;
 
 /** A phi made while a function is built; placed at the start of its block when the function is finished. */
 class IrPendingPhi {
-	public final block:Int;
-	public final variable:Int;
-	public final output:IrValue;
-	public final inputs:Array<IrPhiInput> = [];
+	public var block:Int;
+	public var variable:Int;
+	public var output:IrValue;
+	public final inputBlocks:Array<Int> = [];
+	public final inputValues:Array<IrValue> = [];
 
 	/** Set when the variable is replaced (`IrIteratorReplacement`): the phi is not placed. */
 	public var removed = false;
 
-	public function new(block, variable, output) {
+	public function new(block:Int, variable:Int, output:IrValue) {
 		this.block = block;
 		this.variable = variable;
 		this.output = output;
+	}
+
+	public inline function reset(block:Int, variable:Int, output:IrValue):Void {
+		this.block = block;
+		this.variable = variable;
+		this.output = output;
+		this.removed = false;
+		inputBlocks.truncate(0);
+		inputValues.truncate(0);
+	}
+
+	public inline function addInput(block:Int, value:IrValue):Void {
+		inputBlocks.push(block);
+		inputValues.push(value);
 	}
 }
 
@@ -45,10 +60,10 @@ class IrSsaVariables {
 	var variableCount = 0;
 	var blockCount = 0;
 
-	final phis:Array<IrPendingPhi> = [];
+	final phis:Array<IrPendingPhi>;
 
 	/** Phis read while their block was unsealed, completed when it is sealed. */
-	final incomplete:Array<IrPendingPhi> = [];
+	final incomplete:Array<IrPendingPhi>;
 
 	/** Whether a phi already handed out was replaced, so its uses must be rewritten. */
 	var exposedReplaced = false;
@@ -59,6 +74,8 @@ class IrSsaVariables {
 	public function new(scratch:IrSsaScratch, ?localTypes:IrLocalTypes) {
 		this.scratch = scratch;
 		this.localTypes = localTypes;
+		this.phis = scratch.phis;
+		this.incomplete = scratch.incomplete;
 		scratch.reset();
 	}
 
@@ -256,7 +273,7 @@ class IrSsaVariables {
 					frames[top] = null;
 					var base = bases[top];
 					for (index in base...collected.length)
-						cyclic.inputs.push({block: predecessor(block, index - base), value: collected[index]});
+						cyclic.addInput(predecessor(block, index - base), collected[index]);
 					collected.truncate(base);
 					result = removeIfTrivial(cyclic, true);
 				}
@@ -281,7 +298,7 @@ class IrSsaVariables {
 		if (!same) {
 			var phi = newPhi(block, variable);
 			for (index in base...collected.length)
-				phi.inputs.push({block: predecessor(block, index - base), value: collected[index]});
+				phi.addInput(predecessor(block, index - base), collected[index]);
 			result = phi.output;
 		}
 		collected.truncate(base);
@@ -303,9 +320,9 @@ class IrSsaVariables {
 
 	function newPhi(block:Int, variable:Int):IrPendingPhi {
 		var name = scratch.variableNames[variable],
-			declared = localTypes == null ? null : localTypes.get(scratch.variableLocals[variable]);
-		var phi = new IrPendingPhi(block, variable, new IrValue(nextValue++, name,
-			declared == null ? scratch.variableTypes[variable] : declared));
+			declared = localTypes == null ? null : localTypes.get(scratch.variableLocals[variable]),
+			output = new IrValue(nextValue++, name, declared == null ? scratch.variableTypes[variable] : declared),
+			phi = scratch.acquirePhi(block, variable, output);
 		phis.push(phi);
 		return phi;
 	}
@@ -336,9 +353,9 @@ class IrSsaVariables {
 
 	/** The phi's only other input, which then replaces it; or the phi itself. */
 	function removeIfTrivial(phi:IrPendingPhi, exposed:Bool):IrValue {
-		var same:Null<IrValue> = null, output = phi.output;
-		for (input in phi.inputs) {
-			var value = find(input.value);
+		var same:Null<IrValue> = null, output = phi.output, values = phi.inputValues;
+		for (index in 0...values.length) {
+			var value = find(values[index]);
 			if (value == output || value == same)
 				continue;
 			if (same != null)
@@ -397,7 +414,7 @@ class IrSsaVariables {
 		var phi = newPhi(block, variable);
 		for (index in 0...count) {
 			var from = predecessor(block, index);
-			phi.inputs.push({block: from, value: read(variable, from)});
+			phi.addInput(from, read(variable, from));
 		}
 		return removeIfTrivial(phi, true);
 	}
@@ -406,7 +423,7 @@ class IrSsaVariables {
 		var count = scratch.predecessorCounts[phi.block];
 		for (index in 0...count) {
 			var from = predecessor(phi.block, index);
-			phi.inputs.push({block: from, value: read(phi.variable, from)});
+			phi.addInput(from, read(phi.variable, from));
 		}
 		removeIfTrivial(phi, true);
 	}
@@ -433,12 +450,17 @@ class IrSsaVariables {
 		// Inputs from blocks no path reaches are dropped; a phi left with one value is then trivial.
 		for (phi in phis)
 			if (!phi.removed && reachable[phi.block] && find(phi.output) == phi.output) {
-				var kept = 0, inputs = phi.inputs;
-				for (input in inputs)
-					if (reachable[input.block])
-						inputs[kept++] = input;
-				if (kept != inputs.length)
-					inputs.truncate(kept);
+				var kept = 0, blocks = phi.inputBlocks, values = phi.inputValues;
+				for (i in 0...blocks.length)
+					if (reachable[blocks[i]]) {
+						blocks[kept] = blocks[i];
+						values[kept] = values[i];
+						kept++;
+					}
+				if (kept != blocks.length) {
+					blocks.truncate(kept);
+					values.truncate(kept);
+				}
 			}
 		// Replacing a phi can make another trivial: repeat until none is.
 		var replacedNow = true;
@@ -517,13 +539,13 @@ class IrSsaVariables {
 				var phi = placed[at], output = phi.output;
 				body.declareValue(IrValueId.of(output.id), output.name, IrTypeIds.id(output.type));
 				body.beginRow();
-				var aux = -1;
-				for (input in phi.inputs) {
-					var value = find(input.value);
+				var aux = -1, blocks = phi.inputBlocks, values = phi.inputValues;
+				for (i in 0...blocks.length) {
+					var value = find(values[i]);
 					if (value.id < 0)
 						throw new InternalError('Local "${scratch.variableNames[phi.variable]}" used before definition');
 					body.pushOperand(IrValueId.of(value.id));
-					var at = body.pushInt(input.block);
+					var at = body.pushInt(blocks[i]);
 					if (aux < 0)
 						aux = at;
 				}
@@ -620,6 +642,10 @@ class IrSsaScratch {
 	public final collecting:Array<Int> = [];
 
 	public final placed:Array<IrPendingPhi> = [];
+	public final phis:Array<IrPendingPhi> = [];
+	public final incomplete:Array<IrPendingPhi> = [];
+	final phiPool:Array<IrPendingPhi> = [];
+	var phiPoolUsed = 0;
 	final valueNames:Array<String> = [];
 
 	/** Where the generator's builder writes a function's rows, and where finishing it lays them out. */
@@ -634,6 +660,22 @@ class IrSsaScratch {
 		while (valueNames.length <= id)
 			valueNames.push("v" + valueNames.length);
 		return valueNames[id];
+	}
+
+	static inline final MAX_PHI_POOL = 128;
+
+	public function acquirePhi(block:Int, variable:Int, output:IrValue):IrPendingPhi {
+		if (phiPoolUsed < phiPool.length) {
+			var phi = phiPool[phiPoolUsed++];
+			phi.reset(block, variable, output);
+			return phi;
+		}
+		var phi = new IrPendingPhi(block, variable, output);
+		if (phiPool.length < MAX_PHI_POOL) {
+			phiPool.push(phi);
+			phiPoolUsed++;
+		}
+		return phi;
 	}
 
 	/** Empties the tables of the last function, keeping their storage: its variables and blocks are pushed again by id. */
@@ -656,6 +698,11 @@ class IrSsaScratch {
 		replacements.truncate(0);
 		undefinedReads.truncate(0);
 		collected.truncate(0);
+		phis.truncate(0);
+		incomplete.truncate(0);
+		for (index in 0...phiPoolUsed)
+			phiPool[index].inputValues.truncate(0);
+		phiPoolUsed = 0;
 	}
 
 	public final undefinedReads:Array<Int> = [];

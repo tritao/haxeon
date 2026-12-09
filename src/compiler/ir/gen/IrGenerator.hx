@@ -1400,8 +1400,12 @@ class IrGenerator {
 	function statementsScopeEnd(statements:Array<TypedStatement>, fallback:Int):Int
 		return statements.length == 0 ? fallback : typedStatementSpan(statements[statements.length - 1]).end;
 
+	static final EMPTY_VALUES:Array<IrValue> = [];
+
 	function lowerOperands(expressions:Array<TypedExpression>, builder:IrLocalsBuilder, localTypes:IrLocalTypes,
 			firstOwner:Bool = false):Array<IrValue> {
+		if (expressions.length == 0)
+			return EMPTY_VALUES;
 		// An SSA value stays usable in every block its own block dominates, so each operand is kept as it is while the
 		// next ones are lowered, whatever blocks they make.
 		var values:Array<IrValue> = [];
@@ -1411,7 +1415,7 @@ class IrGenerator {
 					&& index == 0 ? lowerOwnerReceiver(expression, builder, localTypes) : lowerExpression(expression,
 					builder, localTypes);
 			if (builder.isTerminated())
-				return [];
+				return EMPTY_VALUES;
 			values.push(value);
 		}
 		return values;
@@ -2837,13 +2841,22 @@ class IrGenerator {
 					default: throw new InternalError('Cannot lower numeric negation for ${value.type}');
 				}
 			case TLess(a, b):
-				var values = lowerOperands([a, b], builder, localTypes);
-				TypeRelations.isUnsignedInteger(a.type) ? builder.unsignedLess(values[0],
-					values[1]) : builder.less(values[0], values[1]);
+				var left = lowerExpression(a, builder, localTypes);
+				if (builder.isTerminated())
+					return left;
+				var right = lowerExpression(b, builder, localTypes);
+				if (builder.isTerminated())
+					return right;
+				TypeRelations.isUnsignedInteger(a.type) ? builder.unsignedLess(left, right) : builder.less(left, right);
 			case TLessEqual(a, b):
-				var values = lowerOperands([a, b], builder, localTypes);
-				TypeRelations.isUnsignedInteger(a.type) ? builder.unsignedLessEqual(values[0],
-					values[1]) : builder.lessEqual(values[0], values[1]);
+				var left = lowerExpression(a, builder, localTypes);
+				if (builder.isTerminated())
+					return left;
+				var right = lowerExpression(b, builder, localTypes);
+				if (builder.isTerminated())
+					return right;
+				TypeRelations.isUnsignedInteger(a.type) ? builder.unsignedLessEqual(left,
+					right) : builder.lessEqual(left, right);
 			case TNot(value): builder.equal(lowerExpression(value, builder, localTypes), builder.constBool(false));
 			case TAnd(left, right): lowerLogical(left, right, true, builder, localTypes);
 			case TOr(left, right): lowerLogical(left, right, false, builder, localTypes);
@@ -2863,11 +2876,20 @@ class IrGenerator {
 				}
 				builder.equal(present, builder.constBool(false));
 			case TEqual(a, b) if (nullableScalarEquality(a, b)):
-				var operands = lowerOperands([a, b], builder, localTypes);
-				lowerNullableScalarEquality(operands[0], operands[1], builder, localTypes);
-			case TEqual(a, b): var operands = lowerOperands([a, b], builder, localTypes),
-				left = operands[0],
-				right = operands[1];
+				var left = lowerExpression(a, builder, localTypes);
+				if (builder.isTerminated())
+					return left;
+				var right = lowerExpression(b, builder, localTypes);
+				if (builder.isTerminated())
+					return right;
+				lowerNullableScalarEquality(left, right, builder, localTypes);
+			case TEqual(a, b):
+				var left = lowerExpression(a, builder, localTypes);
+				if (builder.isTerminated())
+					return left;
+				var right = lowerExpression(b, builder, localTypes);
+				if (builder.isTerminated())
+					return right;
 				if (isNullableEnumExpression(a) || isNullableEnumExpression(b)) return lowerNullableEnumEquality(a, b,
 					left, right,
 					builder, localTypes);
@@ -3938,14 +3960,12 @@ class IrGenerator {
 						name.substring(separator + 1, name.length), arguments,
 						lowerType(expression.type));
 				} else {
-					var operands:Array<TypedExpression> = [object];
-					for (argument in args)
-						operands.push(argument);
-					var loweredOperands = lowerOperands(operands, builder, localTypes, true),
-						receiver = loweredOperands[0],
-						callArgs:Array<IrValue> = [];
-					for (index in 1...loweredOperands.length)
-						callArgs.push(loweredOperands[index]);
+					var receiver = lowerOwnerReceiver(object, builder, localTypes);
+					if (builder.isTerminated())
+						return receiver;
+					var callArgs = lowerOperands(args, builder, localTypes);
+					if (builder.isTerminated())
+						return receiver;
 					var separator = IrGenerator.lastSeparator(name);
 					var method = name.substring(separator + 1, name.length);
 					if ((switch (receiver.type) {
