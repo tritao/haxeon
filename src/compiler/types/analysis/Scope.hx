@@ -378,12 +378,12 @@ class Scope {
 		return null;
 	}
 
-	/** `privateMapUseIsKnown` for the use of `value`, written `name`, at `span`. */
-	public function privateMapUseIsKnownFor(value:LocalBinding, name:String, span:SourceSpan):Bool {
+	/** Whether the use of `value` at `span` is one `MapPrivacy` saw, when `value` is a map it found private. */
+	public function privateMapUseIsKnownFor(value:LocalBinding, span:SourceSpan):Bool {
 		var found = mapPrivacy();
 		if (found == null || !found.isPrivate(value.declaration))
 			return true;
-		return found.isOperandUse(name, span);
+		return found.isOperandUse(value.declaration, span.start);
 	}
 
 

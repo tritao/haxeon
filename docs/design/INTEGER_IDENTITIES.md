@@ -227,7 +227,8 @@ constructor's parameters, which share the class's span, are temporaries of their
 base's positions would move the constructor's debug positions into the base. A parameter of a function the typer built
 is declared by its temporary (`BindingWalker.parameterIdentity`). Every table keyed by declaration keys by that number,
 the front end's checkers included; `Scope` keeps one table, a temporary's binding found by its number, and the receiver
-has an identity of its own. `BindingWalker.key` and `nameOf` are gone: a cell's name is read from the declaration
+has an identity of its own; the check that the typer meets only the private-map uses `MapPrivacy` saw asks by the
+map's identity and the use's position. `BindingWalker.key` and `nameOf` are gone: a cell's name is read from the declaration
 (`BodyResolution.declarationNames`). Byte-identical; on the frozen self-compile 27 MiB less allocation (1.0%), 0.6% fewer
 instructions and a 16 MB lower peak, beyond the key text: the per-temporary table and the hashing of text keys went too.
 

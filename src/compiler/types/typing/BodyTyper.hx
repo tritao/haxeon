@@ -2012,7 +2012,7 @@ class BodyTyper implements BodyTyping {
 			var called = binding.localFunction;
 			if (called != null && called.isInline == true)
 				fail(DiagnosticCode.DECLARATION_OR_MODIFIER, "Cannot create closure on inline closure", span);
-			if (!scope.privateMapUseIsKnownFor(binding, name, span))
+			if (!scope.privateMapUseIsKnownFor(binding, span))
 				fail(DiagnosticCode.INTERNAL_ANALYSIS,
 					'Internal compiler error: "$name" was analysed as a map nothing else can reach, but this use was not seen by that analysis',
 					span);

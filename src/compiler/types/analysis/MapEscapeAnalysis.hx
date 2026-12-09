@@ -44,7 +44,8 @@ class MapEscapeAnalysis {
 		var count = resolution.declarationIdentities.length,
 			fresh = [for (_ in 0...count) false],
 			escaped = [for (_ in 0...count) false],
-			operandUses:Map<String, Bool> = [];
+			operandDeclarations:Array<Int> = [],
+			operandPositions:Array<Int> = [];
 		for (id in 0...count) {
 			var initializer = resolution.declarationInitializers[id];
 			fresh[id] = resolution.declarationKinds[id] == BindingKind.Local && initializer != null
@@ -64,13 +65,17 @@ class MapEscapeAnalysis {
 					if (method.indexOf(".") >= 0 || MAP_OPERATIONS.indexOf(method) < 0
 						|| (insideLambda && removesEntries(method)))
 						escaped[declaration] = true;
-					else
-						operandUses.set(MapPrivacy.useKey(resolution.names[index], resolution.positions[index]), true);
+					else {
+						operandDeclarations.push(declaration);
+						operandPositions.push(resolution.positions[index]);
+					}
 				case Receiver:
 					if (insideLambda && removesEntries(resolution.detailAt(index) ?? ""))
 						escaped[declaration] = true;
-					else
-						operandUses.set(MapPrivacy.useKey(resolution.names[index], resolution.positions[index]), true);
+					else {
+						operandDeclarations.push(declaration);
+						operandPositions.push(resolution.positions[index]);
+					}
 				case PlaceWrite, PathSet:
 			}
 		}
@@ -82,11 +87,16 @@ class MapEscapeAnalysis {
 			if (escaped[id])
 				escapedKeys.set(resolution.declarationIdentities[id], true);
 		}
-		var privateDeclarations:Map<Int, Bool> = [];
+		var operandUses:Map<Int, Array<Int>> = [];
 		for (key in freshKeys.keys())
 			if (!escapedKeys.exists(key))
-				privateDeclarations.set(key, true);
-		return new MapPrivacy(privateDeclarations, operandUses);
+				operandUses.set(key, []);
+		for (use in 0...operandDeclarations.length) {
+			var uses = operandUses.get(resolution.declarationIdentities[operandDeclarations[use]]);
+			if (uses != null)
+				uses.push(operandPositions[use]);
+		}
+		return new MapPrivacy(operandUses);
 	}
 
 	static function removesEntries(operation:String):Bool
