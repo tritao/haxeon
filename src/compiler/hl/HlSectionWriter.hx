@@ -923,7 +923,7 @@ class HlSectionWriter {
 	function collect(id:Int, owned:Array<Int>, ownedGlobals:Array<Int>, ownedTypes:Array<Int>):Void {
 		forget();
 		section = id;
-		tables = new HlSectionTables();
+		tables.reset();
 		for (position in owned) {
 			local.functions[relocations.functionIndices[position]] = NAMED;
 			tables.functions.push(position);
@@ -1295,18 +1295,23 @@ class HlSectionWriter {
 				var same = kept != null && (bytes == kept.bytes || bytes.compare(kept.bytes) == 0);
 				if (!same)
 					changed++;
+				var sameNativeOrder = kept != null && sameStrings(tables.nativeOrder, kept.collected.nativeOrder),
+					imports = kept != null && sameInts(tables.functionImports, kept.collected.imports)
+						? kept.collected.imports : tables.functionImports.copy(),
+					nativeOrder = sameNativeOrder && kept != null ? kept.collected.nativeOrder
+						: tables.nativeOrder.copy();
 				entry = HlSectionEntry.of(own, named, {
 					chain: relocations.chain,
 					ownedTypes: ownedTypes[id],
 					// A live build can redefine a type it published (`unchanged`); otherwise a run of tables never does.
 					ownedDefinitions: laidOut && !patchable ? null : [for (type in ownedTypes[id]) code.types[type]],
 					ownedGlobals: ownedGlobals[id],
-					imports: tables.functionImports,
+					imports: imports,
 					importTypes: [for (functionIndex in tables.functionImports)
 						functionType(functionPositions[functionIndex])],
-					nativeOrder: tables.nativeOrder
+					nativeOrder: nativeOrder
 				}, laidOut ? filesOf(owned) : noFiles, bytes, same ? kept : null);
-				if (kept == null || !sameStrings(entry.collected.nativeOrder, kept.collected.nativeOrder))
+				if (!sameNativeOrder)
 					relinked = true;
 			}
 			if (memoize && !laidOut)
@@ -1727,6 +1732,32 @@ private class HlSectionTables {
 	final nameIndices:Map<String, Int> = [];
 
 	public function new() {}
+
+	/** Clears every scratch table for the next section, keeping their backing buffers. */
+	public function reset():Void {
+		names.truncate(0);
+		functionImports.truncate(0);
+		globalImports.truncate(0);
+		typeImports.truncate(0);
+		natives.truncate(0);
+		nativeKeys.clear();
+		nativeOrder.truncate(0);
+		nativeFunctions.truncate(0);
+		types.truncate(0);
+		localTypes = null;
+		definitions.truncate(0);
+		globals.truncate(0);
+		functions.truncate(0);
+		constants.truncate(0);
+		ints.truncate(0);
+		floats.truncate(0);
+		strings.truncate(0);
+		files.truncate(0);
+		fileIndices.clear();
+		useStarts.truncate(0);
+		uses.truncate(0);
+		nameIndices.clear();
+	}
 
 	public function name(text:String):Int {
 		var known = nameIndices.get(text);
