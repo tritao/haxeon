@@ -124,7 +124,7 @@ On `wasm-gc`, the bridge copies managed bytes into temporary linear memory and
 copies the digest back. Scratch space is caller-owned and aligned; the kernel
 needs no global, data segment, allocator, or stack pointer.
 
-Tools compiled with upstream Haxe use `build.execution.ContentDigest` to adapt
+The seed compiler and build driver use `portable.ContentDigest` to adapt
 its HashLink Bytes ABI to the same kernel. Other upstream Haxe targets keep their
 standard SHA-256 implementation. `Sha256.portableMake` retains the Haxe reference
 implementation for differential testing and benchmarking.

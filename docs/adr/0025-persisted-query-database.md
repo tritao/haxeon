@@ -131,7 +131,7 @@ every build, which makes cheaper read recording (table entries carrying their fa
   and removes the old one once nothing maps it. Windows refuses to rename or delete a mapped file, and a file truncated
   under a mapping faults the reading process instead of raising an error. An edit build does not rewrite unchanged values.
 - No compression at first. Reading is bound by decoding, not by the disk. Should the store's size matter (many
-  configurations, units shared through CI), compress each block on its own with LZ4 (`HlLz4`), never the whole file, which
+  configurations, units shared through CI), compress each block on its own with LZ4 (`portable.Lz4`), never the whole file, which
   would defeat loading on demand.
 - Mapping needs a binding in the runtime that gives Haxe a bytes view the collector does not own.
 
