@@ -1,5 +1,6 @@
 package compiler.semantic;
 
+import portable.Collector;
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.core.Maps;
@@ -7,13 +8,9 @@ import compiler.core.QualifiedName;
 import compiler.core.NameMarker;
 import compiler.syntax.Ast;
 import compiler.syntax.Ast.AstClass;
-import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstFunction;
-import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.AstFunctions;
-import compiler.core.Diagnostic;
-import compiler.core.Diagnostic.CompileError;
 import compiler.compilation.CompilationContext;
 import compiler.modules.ModuleState;
 import compiler.core.CancellationToken;
@@ -21,7 +18,6 @@ import compiler.semantic.Invalidation.InvalidatedArtifact;
 import compiler.semantic.Invalidation.InvalidationKind;
 import compiler.semantic.Invalidation.InvalidationReason;
 import compiler.semantic.DeclarationFacts.FactAspect;
-import compiler.semantic.DeclarationFacts.UnitReads;
 import compiler.semantic.ProgramNames.ModuleNames;
 
 typedef SemanticAssemblyResult = {
@@ -142,11 +138,7 @@ class SemanticAssembly {
 		var startedAt = Sys.time() * 1000.0;
 		var facts = context.state.declarationFacts;
 		facts.beginBuild(context.options.checkReuse);
-		#if haxeon
-		var allocatedAtStart = hl.Gc.totalAllocated();
-		#elseif hl
-		var allocatedAtStart = hl.Gc.stats().totalAllocated;
-		#end
+		var allocatedAtStart = Collector.allocatedBytes();
 		var contributionReuseMs = 0.0, contributionRebuildMs = 0.0;
 		var modules = context.state.modules;
 		var functions:Array<AstFunction> = [],
@@ -885,8 +877,7 @@ class SemanticAssembly {
 			contributionReuseMs: contributionReuseMs,
 			contributionRebuildMs: contributionRebuildMs,
 			invalidationMs: invalidatedAt - canonicalizedAt,
-			allocatedBytes: #if haxeon hl.Gc.totalAllocated() - allocatedAtStart #elseif hl hl.Gc.stats().totalAllocated
-				- allocatedAtStart #else 0.0 #end
+			allocatedBytes: Collector.allocatedBytes() - allocatedAtStart
 		};
 	}
 

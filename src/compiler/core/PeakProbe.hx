@@ -1,5 +1,7 @@
 package compiler.core;
 
+import portable.Collector;
+
 /**
  * Phase marks for finding what sets the compiler's peak memory (`scripts/peak-census.sh`), a no-op unless asked for.
  *
@@ -33,8 +35,6 @@ class PeakProbe {
 	}
 
 	static function census(name:String):Void {
-		#if (haxeon && hl)
-		hl.Gc.census(name);
-		#end
+		Collector.printLiveCensus(name);
 	}
 }

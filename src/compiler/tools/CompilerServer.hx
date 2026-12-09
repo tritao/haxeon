@@ -5,6 +5,7 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.PeakProbe;
 import compiler.tools.CompilerServerProtocol;
+import portable.Collector;
 import sys.FileSystem;
 import sys.io.File;
 import sys.net.Host;
@@ -167,20 +168,15 @@ class CompilerServer {
 							hadClient = true;
 							compiled = true;
 							var started = Sys.time();
-							#if hl
-							var memoryBefore = hl.Gc.stats();
-							#end
+							var bytesBefore = Collector.allocatedBytes(), allocationsBefore = Collector.allocations();
 							var parsed = CompilerArguments.parse(arguments);
 							request = parsed;
 							live = live || parsed.live;
 							var retyped = compileConnected(client, parsed, session);
 							// The worker's costs, at `detailed`.
 							if (parsed.verbosity.atLeast(Verbosity.Detailed)) {
-								#if hl
-								var memoryAfter = hl.Gc.stats();
 								send(client,
-									Message('worker allocations: bytes=${WholeNumber.text(memoryAfter.totalAllocated - memoryBefore.totalAllocated)} count=${WholeNumber.text(memoryAfter.allocationCount - memoryBefore.allocationCount)} heap=${WholeNumber.text(memoryAfter.currentMemory)}'));
-								#end
+									Message('worker allocations: bytes=${WholeNumber.text(Collector.allocatedBytes() - bytesBefore)} count=${WholeNumber.text(Collector.allocations() - allocationsBefore)} heap=${WholeNumber.text(Collector.heapBytes())}'));
 								send(client,
 									Message('compiler: ${Math.round((Sys.time() - started) * 1000)} ms, $retyped functions retyped'));
 							}

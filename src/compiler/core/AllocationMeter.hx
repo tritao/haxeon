@@ -1,5 +1,7 @@
 package compiler.core;
 
+import portable.Collector;
+
 typedef AllocationSnapshot = {
 	final bytes:Float;
 	final count:Float;
@@ -18,30 +20,12 @@ typedef PhaseAllocation = {
 /** Lightweight counters at compiler phase boundaries. */
 class AllocationMeter {
 	public static function sample():AllocationSnapshot {
-		#if haxeon
 		return {
-			bytes: hl.Gc.totalAllocated(),
-			count: 0.0,
-			collections: hl.Gc.collections(),
-			markMicros: hl.Gc.markMicros()
+			bytes: Collector.allocatedBytes(),
+			count: Collector.allocations(),
+			collections: Collector.collections(),
+			markMicros: Collector.markingSeconds() * 1e6
 		};
-		#elseif hl
-		var bytes = 0.0, count = 0.0, collections = 0.0, markMicros = 0.0;
-		detailedStats(bytes, count, collections, markMicros);
-		return {
-			bytes: bytes,
-			count: count,
-			collections: collections,
-			markMicros: markMicros
-		};
-		#else
-		return {
-			bytes: 0.0,
-			count: 0.0,
-			collections: 0.0,
-			markMicros: 0.0
-		};
-		#end
 	}
 
 	public static function delta(name:String, before:AllocationSnapshot, after:AllocationSnapshot):PhaseAllocation {
@@ -53,10 +37,4 @@ class AllocationMeter {
 			markMicros: after.markMicros - before.markMicros
 		};
 	}
-
-	#if (hl && !haxeon)
-	@:hlNative("std", "gc_detailed_stats")
-	static function detailedStats(bytes:hl.Ref<Float>, count:hl.Ref<Float>, collections:hl.Ref<Float>,
-			markMicros:hl.Ref<Float>):Void {}
-	#end
 }

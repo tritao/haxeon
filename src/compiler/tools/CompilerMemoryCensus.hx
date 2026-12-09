@@ -4,6 +4,7 @@ import compiler.Compiler;
 import compiler.hl.incremental.HlModuleAssembler;
 import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
 import compiler.syntax.TokenTable;
+import portable.Collector;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -146,10 +147,10 @@ class CompilerMemoryCensus {
 			for (index in 0...(limit == null
 				? steps.length : Std.int(Math.min(steps.length, Std.parseInt(limit) ?? steps.length)))) {
 				steps[index].release();
-				hl.Gc.major();
+				Collector.collectFully();
 				var dump = directory + "/step.dump",
 					tally = directory + "/step-" + index + ".tsv";
-				hl.Gc.dumpMemory(dump);
+				Collector.writeHeapDump(dump);
 				Sys.command("sh", ["-c", tool + " " + dump + " > " + tally]);
 				FileSystem.deleteFile(dump);
 				report.writeString(index + "\t" + steps[index].name + "\n");

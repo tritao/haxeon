@@ -5,7 +5,7 @@ import haxe.Json;
 import sys.FileSystem;
 import sys.io.File;
 
-/** An allocation census as the runtime writes it (`hl.Gc.censusDump`). */
+/** An allocation census as the runtime writes it (`std.memory.Collector.writeCensus`). */
 typedef AllocationCensus = {
 	/** The bytes allocated between two stack samples. */
 	var every:Float;

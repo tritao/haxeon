@@ -5,6 +5,8 @@ one) and the Haxeon build (this directory is registered with the standard librar
 them as standard library too). The packages contain no `haxe.*` types of their own, so they can sit beside the standard library of
 either compiler:
 
+- `portable.Collector`: collects, reads the collector's counts and takes censuses and heap dumps (`std.memory.Collector` under
+  Haxeon, the natives bound directly under stock Haxe).
 - `portable.CurrentThread`: names the calling thread, and asks the system to run it as interactive work, under either
   compiler.
 - `portable.io`: byte sinks, segmented bytes and file trees.

@@ -69,6 +69,19 @@ extern class Collector {
 	@:only(hl) @:hlNative("haxeon_runtime",
 		"__collector_set_minimum_trigger_bytes") public static function setMinimumTriggerBytes(bytes:Int64):Void;
 
+	/**
+	 * The trigger as a multiple of what the last collection found alive: once the bytes allocated since then exceed this
+	 * times the live bytes, the next collection starts. 0, unless set, leaves the trigger to `triggerFraction`; either
+	 * way `minimumTriggerBytes` still applies.
+	 */
+	@:only(hl) @:hlNative("std", "gc_get_live_ratio") public static function liveTriggerRatio():Float;
+
+	/**
+	 * Sets `liveTriggerRatio`. A process that keeps a large live set across many short tasks, such as a server, bounds
+	 * its peak to a multiple of that set with it, where a heap-sized trigger grows with the garbage the heap keeps pages for.
+	 */
+	@:only(hl) @:hlNative("std", "gc_set_live_ratio") public static function setLiveTriggerRatio(ratio:Float):Void;
+
 	/** Seconds spent marking, in total. */
 	@:only(hl) @:hlNative("haxeon_runtime",
 		"__collector_marking_seconds") public static function markingSeconds():Float;

@@ -1,6 +1,7 @@
 package compiler.tools;
 
 import compiler.compilation.BackendArtifact.BackendArtifacts;
+import portable.Collector;
 import sys.io.File;
 
 /**
@@ -21,15 +22,14 @@ class CompilerMemoryLog {
 		if (path == null)
 			return;
 		var build = ++builds;
-		var before = hl.Gc.stats(),
+		var heapBefore = Collector.heapBytes(),
 			residentBefore = residentGb(),
 			startedAt = Sys.time();
-		hl.Gc.major();
-		var collectedMs = (Sys.time() - startedAt) * 1000.0,
-			after = hl.Gc.stats();
+		Collector.collectFully();
+		var collectedMs = (Sys.time() - startedAt) * 1000.0;
 		var line =
-			'$label heap-before=${gb(before.currentMemory)} live-after-major=${gb(after.currentMemory)} resident-before=$residentBefore resident-after=${residentGb()} '
-			+ 'allocated-total=${gb(after.totalAllocated)} major-ms=${Std.int(collectedMs)}';
+			'$label heap-before=${gb(heapBefore)} live-after-major=${gb(Collector.heapBytes())} resident-before=$residentBefore resident-after=${residentGb()} '
+			+ 'allocated-total=${gb(Collector.allocatedBytes())} major-ms=${Std.int(collectedMs)}';
 		if (session != null)
 			line += ' modules=' + moduleIdentities(session);
 		line += ' build=$build\n';
@@ -39,7 +39,7 @@ class CompilerMemoryLog {
 		var dump = Sys.getEnv("HAXEON_COMPILER_HEAP_DUMP"),
 			on = Sys.getEnv("HAXEON_COMPILER_HEAP_DUMP_ON");
 		if (dump != null && (on == null || on.split(",").contains(Std.string(build))))
-			hl.Gc.dumpMemory(dump + "." + build);
+			Collector.writeHeapDump(dump + "." + build);
 		#end
 	}
 
