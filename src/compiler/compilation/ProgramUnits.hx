@@ -381,9 +381,14 @@ class ProgramUnits {
 	 * mark has is followed only `again`, when its record may have changed.
 	 */
 	function live(name:String, holder:Null<ModuleState>, again = false):Void {
-		if (visited.exists(name) || build.invalidated.exists(name) && !build.typedByName.exists(name))
+		if (visited.exists(name))
 			return;
 		var id = facts.existing(FactAspect.Unit, name);
+		if (build.invalidated.exists(name) && !build.typedByName.exists(name)) {
+			var record = facts.unitRecord(id);
+			if (record == null || record.revision != facts.revision)
+				return;
+		}
 		if (!again && id >= 0 && last != null && last.hasId(id))
 			return;
 		visited.set(name, true);

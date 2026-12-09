@@ -622,8 +622,14 @@ class SemanticAssembly {
 			functions.push(AstFunctions.withName(accessor.method, qualified));
 			owners.set(qualified, owners.get(accessor.owner + ".new"));
 			derived.push(qualified);
-			facts.setDependencies(facts.id(FactAspect.Signature, qualified),
-				[facts.id(FactAspect.Members, accessor.owner)]);
+			var dependencies = [facts.id(FactAspect.Members, accessor.owner)];
+			for (iface in accessor.declaration.interfaces)
+				switch iface {
+					case NamedType(name) | AppliedType(name, _):
+						dependencies.push(facts.id(FactAspect.Members, name));
+					default:
+				}
+			facts.setDependencies(facts.id(FactAspect.Signature, qualified), dependencies);
 		}
 		// A class that implements an interface with default methods has a copy of each it neither declares nor inherits
 		// (`InterfaceDefaults`): typed, tracked and invalidated as its own method. Its signature is the default's, in the class's

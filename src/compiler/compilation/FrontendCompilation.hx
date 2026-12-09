@@ -2512,13 +2512,19 @@ class FrontendCompilation {
 	 */
 	static function modulesChangedForPrune(build:FrontendBuild):Map<String, Bool> {
 		var owners = build.semanticAssembly.owners,
+			facts = build.context.state.declarationFacts,
 			changed:Map<String, Bool> = [for (module in build.touchedModules.keys()) module => true];
 		for (name in build.semanticAssembly.invalidated.keys()) {
 			var module = owners.get(name) ?? initializerModule(name, owners);
+			if (module == null) {
+				var record = facts.unitRecord(facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, name));
+				if (record != null)
+					module = record.module;
+			}
 			if (module != null)
 				changed.set(module, true);
 		}
-		build.context.state.declarationFacts.modulesWrittenInBuild(changed);
+		facts.modulesWrittenInBuild(changed);
 		return changed;
 	}
 
