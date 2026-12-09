@@ -129,7 +129,7 @@ class ModuleFunctionEdges {
 	/**
 	 * The generated functions the module's last prune kept, if it was the previous one (count `count` less one), over the module's
 	 * functions and parse as they are: what it found then is what it finds now unless something it read of the build changed, which
-	 * the caller checks. Null when the prune is not the previous one; `noneKept` when it kept none.
+	 * the caller checks. Null when the prune is not the previous one; empty when it kept none.
 	 */
 	public static function keptPrune(state:ModuleState, count:Int):Null<haxe.ds.ReadOnlyArray<String>> {
 		var edges = state.functionEdges;
