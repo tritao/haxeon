@@ -146,8 +146,9 @@ now uses the VM's copy on HL; with it typing allocates less than before on the f
 
 Left: the `$lN:name` text is still each `TypedLocal`'s text, the IR value name the output carries; step 5 is open. A
 `Map` keyed by a class is still a wrapper class (`haxe.ds.ObjectMap`) around the VM's table, where string and integer
-keys lower to the table directly: lowering class keys the same way, on HL and both Wasm backends, would remove the
-wrapper and its copy's spare table.
+keys lower to the table directly, and on Wasm it searches its keys one by one, as Wasm references have no identity hash.
+Lowering class keys like the others waits on that hash: ADR 0004's step R4 (maps, `identityHash` and the GC header
+slot).
 
 Step 2 left two gaps, now closed, which step 3 needs before it can key by the object:
 
