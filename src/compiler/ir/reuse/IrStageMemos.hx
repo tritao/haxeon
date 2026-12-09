@@ -90,6 +90,23 @@ class IrStageMemos {
 	/** The last static initialization order, kept while what it was worked out from is the same (`StaticInitializationKept`). */
 	public final staticInitialization = new compiler.ir.pipeline.StaticInitializationOrder.StaticInitializationKept();
 
+	/** The natives a function's calls were last read against (`runtimeNatives`), and their generation. */
+	var runtimeNativesKey:Null<String> = null;
+
+	var runtimeNativesGeneration = 0;
+
+	/**
+	 * The generation of the program's natives, as `key` lists them (its C natives and the symbols its natives are bound to): the
+	 * same while they are, so that what a function's calls need is read again only when they change (`IrRuntimeNeeds.resolve`).
+	 */
+	public function runtimeNatives(key:String):Int {
+		if (key != runtimeNativesKey) {
+			runtimeNativesKey = key;
+			runtimeNativesGeneration++;
+		}
+		return runtimeNativesGeneration;
+	}
+
 	/** The per-program type-descriptor helpers, contents and boot initializers of the last build (`IrTypeDescriptorsKept`). */
 	public final typeDescriptors = new compiler.ir.passes.objects.IrTypeDescriptors.IrTypeDescriptorsKept();
 

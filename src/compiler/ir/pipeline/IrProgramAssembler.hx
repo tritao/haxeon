@@ -926,6 +926,21 @@ class IrProgramAssembler {
 		var builder = context.passScratch.bodyBuilder, stageMemos = context.stageMemos;
 		// What a call of each name needs in this program, worked out once.
 		var callNeeds:Map<String, IrRuntimeNeeds> = [];
+		function callOf(declared:String):IrRuntimeNeeds {
+			var call = callNeeds.get(declared);
+			if (call == null) {
+				call = IrRuntimeNeeds.ofCall(cNativeNames.exists(declared), runtimeSymbols.get(declared) ?? declared);
+				callNeeds.set(declared, call);
+			}
+			return call;
+		}
+		// The natives a call is read against, by generation: a function's needs are read again only when they change.
+		var bindings = [for (name => symbol in runtimeSymbols) name + "=" + symbol];
+		bindings.sort(Reflect.compare);
+		var nativesGeneration = stageMemos == null
+			? -1 : stageMemos.runtimeNatives([for (native in program.cNatives) native.name]
+			.concat(bindings)
+			.join("\n"));
 		// What a function needs of the runtime surface.
 		var needFlags = 0;
 		inline function take(needs:IrRuntimeNeeds):Void {
@@ -939,19 +954,9 @@ class IrProgramAssembler {
 		}
 		// What a function needs: its own and its calls', read as this program's natives; the flags of all of them.
 		function takeFunction(fn:IrFunction):Int {
-			var needs = IrRuntimeNeeds.of(fn, stageMemos), flags = needs.flags;
-			take(needs);
-			for (declared in needs.calls) {
-				var call = callNeeds.get(declared);
-				if (call == null) {
-					call = IrRuntimeNeeds.ofCall(cNativeNames.exists(declared),
-						runtimeSymbols.get(declared) ?? declared);
-					callNeeds.set(declared, call);
-				}
-				take(call);
-				flags |= call.flags;
-			}
-			return flags;
+			var whole = IrRuntimeNeeds.of(fn, stageMemos).resolve(nativesGeneration, callOf);
+			take(whole);
+			return whole.flags;
 		}
 		for (index in 0...allFunctions.length) {
 			var fn = allFunctions[index], flags = takeFunction(fn);
@@ -1565,7 +1570,40 @@ class IrRuntimeNeeds {
 	/** The functions it calls, each once, by the names they were declared as. */
 	public final calls:Array<String> = [];
 
+	/** Its needs with its calls' (`resolve`), and the generation of the natives they were read against; -1 for none. */
+	var resolved:Null<IrRuntimeNeeds> = null;
+
+	var resolvedFor = -1;
+
 	function new() {}
+
+	/**
+	 * Its needs with those of its calls, each read as the program's natives by `call` (`ofCall`). Worked out again only when the
+	 * program's natives are another generation than they were last (`IrStageMemos.runtimeNatives`; -1, outside a session, every
+	 * time), so a build reads the calls of the functions it changed, not the program's.
+	 */
+	public function resolve(natives:Int, call:String->IrRuntimeNeeds):IrRuntimeNeeds {
+		var known = resolved;
+		if (known != null && natives >= 0 && resolvedFor == natives)
+			return known;
+		var whole = new IrRuntimeNeeds();
+		whole.flags = flags;
+		for (name in fastPaths)
+			once(whole.fastPaths, name);
+		for (name in maps)
+			once(whole.maps, name);
+		for (declared in calls) {
+			var needs = call(declared);
+			whole.flags |= needs.flags;
+			for (name in needs.fastPaths)
+				once(whole.fastPaths, name);
+			for (name in needs.maps)
+				once(whole.maps, name);
+		}
+		resolved = whole;
+		resolvedFor = natives;
+		return whole;
+	}
 
 	/** What `fn` needs of the runtime: in a session kept by the function (`RUNTIME_NEEDS`), else read from its body now. */
 	public static function of(fn:IrFunction, stageMemos:Null<compiler.ir.reuse.IrStageMemos>):IrRuntimeNeeds
