@@ -62,7 +62,7 @@ class ProgramTypeUses {
 		uses = addStructures(session, uses, reached(type));
 		uses = addEnums(session, uses, type, null);
 		// Owners are explored once per type.
-		return addOwners(session, uses, type, []);
+		return addOwners(session, uses, type, null);
 	}
 
 	/** Whether `type` holds nothing a registry takes: no structure, type argument, container or function, nor a type variable. */
@@ -74,6 +74,15 @@ class ProgramTypeUses {
 				| TRange | TVoid | TTypeParameter(_, _) | TNull: true;
 			default: false;
 		};
+
+	/** An empty uses record, for a declaration group that produced no uses (`TypedProgramAssembler.registerAliasTypes`). */
+	public static function empty():ProgramTypeUses
+		return new ProgramTypeUses();
+
+	/** Adds `type`'s reached structures to `uses`. */
+	public static function addAliasStructures(session:TypingSession, uses:Null<ProgramTypeUses>,
+			type:CompilerType):Null<ProgramTypeUses>
+		return addStructures(session, uses, reached(type));
 
 	/** What `type`'s structures give the program, or null for nothing. */
 	public static function structuresOf(session:TypingSession, type:CompilerType):Null<ProgramTypeUses>
@@ -258,7 +267,7 @@ class ProgramTypeUses {
 		};
 
 	static function addOwners(session:TypingSession, uses:Null<ProgramTypeUses>, type:CompilerType,
-			explored:Array<Array<AnonymousField>>):Null<ProgramTypeUses>
+			explored:Null<Array<Array<AnonymousField>>>):Null<ProgramTypeUses>
 		return switch type {
 			case TInstance(kind, _, arguments):
 				if (kind == NominalKind.Class && arguments.length > 0) {
@@ -286,10 +295,11 @@ class ProgramTypeUses {
 					uses = addOwners(session, uses, argument, explored);
 				addOwners(session, uses, result, explored);
 			case TAnonymous(_, fields):
-				if (explored.indexOf(fields) < 0) {
-					explored.push(fields);
+				var seen = explored == null ? [] : explored;
+				if (seen.indexOf(fields) < 0) {
+					seen.push(fields);
 					for (field in fields)
-						uses = addOwners(session, uses, field.type, explored);
+						uses = addOwners(session, uses, field.type, seen);
 				}
 				uses;
 			default: uses;

@@ -216,13 +216,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		}
 		validateEnums(program.enums, semantic.replacedEnums, owners, kept != null && kept.check);
 		bodyTyper.expressionTyper.prepareNativeTypeAnnotations(program);
-		for (alias in program.aliases) {
-			if (alias.typeParameters.length == 0) {
-				var aliasType = bodyTyper.lowerType(alias.type, alias.span);
-				bodyTyper.registerAnonymousTypes(aliasType);
-			}
-		}
 		var typedNatives:Array<TypedNative> = cachedMetadata == null ? [] : cachedMetadata.natives;
+		assembler.registerAliasTypes(program.aliases, typedNatives, bodyTyper.lowerType);
 		if (cachedMetadata == null)
 			for (fn in program.functions) {
 				if (session.externals.exists(fn.name))
@@ -961,7 +956,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			var cachedClass = cached[index], declaration = declarations[index];
 			if (!refreshing.exists(cachedClass.name)) {
 				// A kept class extends what it extended, so the base specialization it names is asked for again.
-				if (declaration != null && declaration.base != null)
+				if (declaration != null && declaration.base != null
+					&& (cachedClass.base == null
+					|| compiler.semantic.GeneratedNames.isOwnerSpecialization(cachedClass.base)))
 					requestBaseOwner(declaration, session.representation.erasedNominalSubstitutions(declaration.name));
 				cachedClass;
 			} else {
@@ -1094,13 +1091,21 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 * (docs/design/LAZY_DECLARATION_TYPING.md, "Warm builds: reused declarations").
 	 */
 	function seedFieldTypes(declaration:AstClass, cachedClass:TypedClass):Void {
-		var cachedFields = [for (field in cachedClass.fields) field.name => field];
-		for (field in declaration.fields)
+		var cachedList = cachedClass.fields,
+			cachedFields:Null<Map<String, TypedField>> = null;
+		for (index in 0...declaration.fields.length) {
+			var field = declaration.fields[index];
 			if (field.type == null) {
-				var cachedField = cachedFields.get(field.name);
+				var cachedField = index < cachedList.length && cachedList[index].name == field.name
+					? cachedList[index] : {
+					if (cachedFields == null)
+					cachedFields = [for (entry in cachedList) entry.name => entry];
+				cachedFields.get(field.name);
+				};
 				if (cachedField != null)
 					requiredTypes().seedField(DeclarationTypeTable.fieldKey(declaration.name, field), cachedField.type);
 			}
+		}
 	}
 
 	function bindCachedNativeLayouts(classes:Array<TypedClass>):Void

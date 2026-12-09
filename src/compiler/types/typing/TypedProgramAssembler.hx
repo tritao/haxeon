@@ -22,6 +22,9 @@ class TypedProgramAssembler {
 	/** The name the natives' uses are kept under, which no declaration has. */
 	static inline final NATIVES = "$natives";
 
+	/** The name the non-generic aliases' structure uses are kept under, keyed on the cached natives array identity. */
+	static inline final ALIASES = "$aliases";
+
 	/** The uses an earlier build made of a declaration, by its name, or null; see `KeptDeclarations.typeUses`. */
 	var keptUses:Null<String->Null<ProgramTypeUses>> = null;
 
@@ -54,6 +57,26 @@ class TypedProgramAssembler {
 	 */
 	static function structureUnit(name:String):String
 		return compiler.semantic.LambdaName.outermost(DefaultArguments.dispatchTarget(name) ?? name);
+
+	/**
+	 * Registers the anonymous structures reached by non-generic `aliases`, kept across builds while `source` (the cached
+	 * declarations' identity) is unchanged.
+	 */
+	public function registerAliasTypes(aliases:Array<compiler.syntax.Ast.AstTypeAlias>, source:Any,
+			lower:(compiler.syntax.Ast.AstType, compiler.core.Source.SourceSpan) -> CompilerType):Void {
+		if (aliases.length == 0)
+			return;
+		var keptUses = kept(ALIASES, source), uses = keptUses;
+		if (uses == null || checkUses) {
+			var made:Null<ProgramTypeUses> = null;
+			for (alias in aliases)
+				if (alias.typeParameters.length == 0)
+					made = ProgramTypeUses.addAliasStructures(session, made, lower(alias.type, alias.span));
+			uses = keptOrMade(ALIASES, source, keptUses, made ?? ProgramTypeUses.empty(), true);
+		}
+		if (uses != null)
+			uses.registerStructures(session);
+	}
 
 	public function registerProgramTypes(functions:Array<TypedFunction>, classes:Array<TypedClass>,
 			interfaces:Array<TypedInterface>, enums:Array<TypedEnum>,
