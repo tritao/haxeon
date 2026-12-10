@@ -1,7 +1,6 @@
 package compiler.core;
 
 import compiler.core.Source.SourceFile;
-import portable.Locked;
 import sys.thread.Mutex;
 
 /**
@@ -96,21 +95,18 @@ class SourceAnchor {
  * text places any more is where the session last placed it (`SourceAnchorHistory`): a live module keeps the code of functions an
  * edit removed. An anchor of the whole file of anything else (generated code) starts at offset 0 on line 1 and has no snapshot.
  */
-private class SourceAnchorCache {
-	/** By anchor id, what is known of it: its offset, its line and its file's hash; -1 offsets for an anchor not looked up yet. */
-	public final offsets:Array<Int> = [];
-
-	public final lines:Array<Int> = [];
-	public final hashes:Array<Int> = [];
-
-	public function new() {}
-}
-
+@:threadSafe
 @:nullSafety(Strict)
 class SourceAnchors {
 	final files:Map<String, SourceFile>;
 	final history:Null<SourceAnchorHistory>;
-	final cache = new Locked<SourceAnchorCache>(new SourceAnchorCache());
+	final lock = new Mutex();
+
+	/** By anchor id, what is known of it: its offset, its line and its file's hash; -1 offsets for an anchor not looked up yet. */
+	final offsets:Array<Int> = [];
+
+	final lines:Array<Int> = [];
+	final hashes:Array<Int> = [];
 
 	/** Whether this holds no sources at all, as for a program made without a build's: every anchor is at its file's start. */
 	final sourceless:Bool;
@@ -133,25 +129,32 @@ class SourceAnchors {
 		return SourceAnchor.at(anchor).path;
 
 	/** The byte offset in its file that an anchor's positions count from. */
-	public function offset(anchor:Int):Int
-		return cache.with(c -> anchor < c.offsets.length && c.offsets[anchor] >= 0 ? c.offsets[anchor] : populate(c,
-			anchor));
+	public function offset(anchor:Int):Int {
+		lock.acquire();
+		var value = anchor < offsets.length && offsets[anchor] >= 0 ? offsets[anchor] : populateLocked(anchor);
+		lock.release();
+		return value;
+	}
 
 	/** The line an anchor's lines count from. */
-	public function line(anchor:Int):Int
-		return cache.with(c -> {
-			if (anchor >= c.offsets.length || c.offsets[anchor] < 0)
-				populate(c, anchor);
-			c.lines[anchor];
-		});
+	public function line(anchor:Int):Int {
+		lock.acquire();
+		if (anchor >= offsets.length || offsets[anchor] < 0)
+			populateLocked(anchor);
+		var value = lines[anchor];
+		lock.release();
+		return value;
+	}
 
 	/** The content hash of an anchor's file, or 0 when the build has no snapshot of it. */
-	public function hash(anchor:Int):Int
-		return cache.with(c -> {
-			if (anchor >= c.offsets.length || c.offsets[anchor] < 0)
-				populate(c, anchor);
-			c.hashes[anchor];
-		});
+	public function hash(anchor:Int):Int {
+		lock.acquire();
+		if (anchor >= offsets.length || offsets[anchor] < 0)
+			populateLocked(anchor);
+		var value = hashes[anchor];
+		lock.release();
+		return value;
+	}
 
 	/** The content hash of the build's text of an anchor's file, wherever the anchor is placed; 0 when the build has none. */
 	public function fileHash(anchor:Int):Int {
@@ -159,7 +162,7 @@ class SourceAnchors {
 		return file == null ? 0 : file.contentHash();
 	}
 
-	function populate(c:SourceAnchorCache, anchor:Int):Int {
+	function populateLocked(anchor:Int):Int {
 		var entry = SourceAnchor.at(anchor), file = files.get(entry.path), offset = 0, line = 1, hash = 0;
 		var index = file == null ? SourceFile.NO_ANCHOR : file.anchorIndex(anchor), known = history;
 		if (file != null && index != SourceFile.NO_ANCHOR) {
@@ -172,16 +175,18 @@ class SourceAnchors {
 			offset = known.offset(anchor);
 			line = known.line(anchor);
 			hash = known.hash(anchor);
-		} else if (!sourceless && (file != null || entry.key != ""))
+		} else if (!sourceless && (file != null || entry.key != "")) {
+			lock.release();
 			throw new InternalError('Source anchor "${entry.key}" is not a declaration of ${entry.path}');
-		while (c.offsets.length <= anchor) {
-			c.offsets.push(-1);
-			c.lines.push(0);
-			c.hashes.push(0);
 		}
-		c.lines[anchor] = line;
-		c.hashes[anchor] = hash;
-		c.offsets[anchor] = offset;
+		while (offsets.length <= anchor) {
+			offsets.push(-1);
+			lines.push(0);
+			hashes.push(0);
+		}
+		lines[anchor] = line;
+		hashes[anchor] = hash;
+		offsets[anchor] = offset;
 		return offset;
 	}
 }
