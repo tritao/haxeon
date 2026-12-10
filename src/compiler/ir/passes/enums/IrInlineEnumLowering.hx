@@ -888,6 +888,15 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 	override public function parallel():Bool
 		return true;
 
+	override public function parallelMemoized():Bool
+		return true;
+
+	override public function readsFactValues():Bool
+		return false;
+
+	override public function prepareParallel():Void
+		lowering.prepareParallel();
+
 	override public function hasSummary():Bool
 		return false;
 
@@ -928,6 +937,13 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 	function readEnums(id:Int, reader:IrFactReader):Void {
 		if (id < 0)
 			return;
+		if (reader.isRecording()) {
+			var names:Array<String> = [];
+			addEnums(IrTypeIds.type(id), names);
+			for (name in names)
+				reader.read(SELECTED, name);
+			return;
+		}
 		var names = id < enumNames.length ? enumNames[id] : null;
 		if (names == null) {
 			names = [];
@@ -955,7 +971,8 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 				}
 			}
 		}
-		var result = lowering.lower(fn, body, stageMemos == null ? IrBodyBuilder.worker() : builder, reader);
+		var result = lowering.lower(fn, body, stageMemos == null || reader.isRecording()
+			? IrBodyBuilder.worker() : builder, reader);
 		if (result != fn && stageMemos != null) {
 			reader.read(LAYOUT, "");
 			reader.read(CALLABLE, fn.name);

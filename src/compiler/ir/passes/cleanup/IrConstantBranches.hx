@@ -39,6 +39,9 @@ class IrConstantBranches extends IrFunctionPass {
 	override public function parallel():Bool
 		return true;
 
+	override public function parallelMemoized():Bool
+		return true;
+
 	override public function usesParallelIndex():Bool
 		return false;
 

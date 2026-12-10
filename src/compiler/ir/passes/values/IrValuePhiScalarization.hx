@@ -49,11 +49,11 @@ class IrValuePhiScalarization {
 			table,
 			scratch.bodyBuilder,
 			fn -> rewriteBody(fn, objects, table, layouts, packets,
-				stageMemos == null ? IrPassScratch.worker() : scratch),
+				IrPassScratch.worker()),
 			// What a rewrite reads of the declarations: the value objects, and which of them are enum packets.
 			IrInlineValueLayout.declarationsFact(program.objects, stageMemos,
 				"\npackets " + [for (declaration in program.enums) declaration.inlineStorage].join(",")),
-			stageMemos == null
+			true
 		);
 	}
 

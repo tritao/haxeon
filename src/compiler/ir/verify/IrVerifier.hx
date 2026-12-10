@@ -326,23 +326,30 @@ class IrVerifier {
 		// so worker threads never mutate a shared map.
 		var madeByKey:Null<Array<Null<IrSignature>>> = null,
 			made:Null<Map<String, IrSignature>> = null;
-		if (eagerSignatures) {
-			madeByKey = [];
-			madeByKey.resize(compiler.ir.model.IrSymbol.functionKeysGiven());
+		function materializeSignatures():Void {
+			if (madeByKey != null)
+				return;
+			var table:Array<Null<IrSignature>> = [];
+			table.resize(compiler.ir.model.IrSymbol.functionKeysGiven());
 			for (fn in functions)
-				madeByKey[fn.symbol.functionKey()] = signatureOf(fn);
-		} else
+				table[fn.symbol.functionKey()] = signatureOf(fn);
+			madeByKey = table;
+		}
+		if (eagerSignatures)
+			materializeSignatures();
+		else
 			made = [];
 		function signature(name:String):Null<IrSignature> {
 			var native = natives.get(name);
 			if (native != null)
 				return native;
-			if (madeByKey != null) {
+			var byKey = madeByKey;
+			if (byKey != null) {
 				var symbol = compiler.ir.model.IrSymbol.known(name);
 				if (symbol == null)
 					return null;
 				var key = symbol.givenFunctionKey();
-				return key >= 0 && key < madeByKey.length ? madeByKey[key] : null;
+				return key >= 0 && key < byKey.length ? byKey[key] : null;
 			}
 			var known = made.get(name);
 			if (known != null)
@@ -559,7 +566,7 @@ class IrVerifier {
 				(key:String) -> closureCasts.exists(key)),
 				new IrVerifyTable<Int>(IrVerifyProgram.CLASS_IDS,
 				(key:String) -> classIds == null ? null : classIds.get(key),
-				(key:String) -> false));
+				(key:String) -> false), materializeSignatures);
 	}
 
 	/**
@@ -2144,12 +2151,15 @@ class IrVerifyProgram {
 	/** Whether the enum named has tag storage, read through `enums` so that a function's check depends on that enum's entry. */
 	final isTag:String->Bool;
 
+	final materializeSignatures:() -> Void;
+
 	public function new(checkBodies:Bool, inlineEnums:Null<IrInlineEnumChecks>,
 			functions:compiler.ir.pipeline.IrFunctionIndex,
 			signatures:IrVerifyTable<{arguments:Array<IrType>, result:IrType, kind:IrFunctionKind}>,
 			objects:IrVerifyTable<IrObject>, interfaces:IrVerifyTable<IrInterface>, enums:IrVerifyTable<IrEnum>,
 			globals:IrVerifyTable<IrType>, scalarFunctions:IrVerifyTable<Bool>, carrierSlots:IrVerifyTable<Bool>,
-			physicalValues:IrVerifyTable<Bool>, closureCasts:IrVerifyTable<String>, classIds:IrVerifyTable<Int>) {
+			physicalValues:IrVerifyTable<Bool>, closureCasts:IrVerifyTable<String>, classIds:IrVerifyTable<Int>,
+			@:escaping materializeSignatures:() -> Void) {
 		this.checkBodies = checkBodies;
 		this.inlineEnums = inlineEnums;
 		this.functions = functions;
@@ -2163,10 +2173,27 @@ class IrVerifyProgram {
 		this.physicalValues = physicalValues;
 		this.closureCasts = closureCasts;
 		this.classIds = classIds;
+		this.materializeSignatures = materializeSignatures;
 		isTag = name -> {
 			var declaration = enums.get(name);
 			declaration != null && IrEnumTagStorage.eligible(declaration);
 		};
+	}
+
+	/** Prepares tables and per-thread reader dispatch for parallel memoized verification. */
+	public function prepareParallel():Void {
+		materializeSignatures();
+		functions.materialize();
+		signatures.useTlsReader = true;
+		objects.useTlsReader = true;
+		interfaces.useTlsReader = true;
+		enums.useTlsReader = true;
+		globals.useTlsReader = true;
+		scalarFunctions.useTlsReader = true;
+		carrierSlots.useTlsReader = true;
+		physicalValues.useTlsReader = true;
+		closureCasts.useTlsReader = true;
+		classIds.useTlsReader = true;
 	}
 
 	/** Records the tables' reads in `reader` from here on (`IrVerifyTable.get`). */
@@ -2236,7 +2263,11 @@ class IrVerifyTable<V> {
 	final readById:Null<SymbolId->Null<V>>;
 	final kind:Int;
 
+	@:processWide("per-thread IrFactReader for parallel memoized IR verification")
+	public static final threadReader = new sys.thread.Tls<compiler.ir.reuse.IrFactReader>();
+
 	public var reader:Null<compiler.ir.reuse.IrFactReader> = null;
+	public var useTlsReader:Bool = false;
 
 	public function new(kind:Int, @:escaping read:String->Null<V>, @:escaping has:String->Bool,
 			@:escaping ?readById:SymbolId->Null<V>) {
@@ -2247,7 +2278,7 @@ class IrVerifyTable<V> {
 	}
 
 	public function get(key:String):Null<V> {
-		var recording = reader;
+		var recording = useTlsReader ? threadReader.value : reader;
 		if (recording != null)
 			recording.read(kind, key);
 		return read(key);
@@ -2255,7 +2286,7 @@ class IrVerifyTable<V> {
 
 	/** Fast `SymbolId` lookup (zero string hashing when `readById` is backed by `SymbolMap`). */
 	public inline function getById(id:SymbolId):Null<V> {
-		var recording = reader;
+		var recording = useTlsReader ? threadReader.value : reader;
 		if (recording != null)
 			recording.read(kind, id.name());
 		var byId = readById;
@@ -2263,7 +2294,7 @@ class IrVerifyTable<V> {
 	}
 
 	public function exists(key:String):Bool {
-		var recording = reader;
+		var recording = useTlsReader ? threadReader.value : reader;
 		if (recording != null)
 			recording.read(kind, key);
 		return read(key) != null || has(key);

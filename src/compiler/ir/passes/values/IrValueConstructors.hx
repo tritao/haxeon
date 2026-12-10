@@ -79,6 +79,12 @@ class IrValueConstructors extends IrFunctionPass {
 	override public function parallel():Bool
 		return true;
 
+	override public function parallelMemoized():Bool
+		return true;
+
+	override public function readsFactValues():Bool
+		return false;
+
 	override public function usesParallelIndex():Bool
 		return false;
 
@@ -205,9 +211,10 @@ class IrValueConstructors extends IrFunctionPass {
 					row = source.nextRow(row);
 				}
 			}
-		var bodyBuilder = stageMemos == null ? compiler.ir.model.IrBodyBuilder.worker() : scratch.bodyBuilder,
-			valuesScratch = stageMemos == null ? [] : calleeValues,
-			expansion = stageMemos == null ? null : scratch.callExpansion;
+		var worker = stageMemos == null || reader.isRecording();
+		var bodyBuilder = worker ? compiler.ir.model.IrBodyBuilder.worker() : scratch.bodyBuilder,
+			valuesScratch = worker ? [] : calleeValues,
+			expansion = worker ? null : scratch.callExpansion;
 		return expand(expandStraightLine(expandAccessors(source, false, bodyBuilder, valuesScratch), prepared,
 			false, bodyBuilder, valuesScratch),
 			branches, bodyBuilder, expansion);

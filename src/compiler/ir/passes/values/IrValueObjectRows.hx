@@ -52,6 +52,12 @@ class IrValueObjectRows extends IrFunctionPass {
 	override public function parallel():Bool
 		return parallelTransform;
 
+	override public function parallelMemoized():Bool
+		return parallelTransform;
+
+	override public function readsFactValues():Bool
+		return false;
+
 	override public function parallelSummarize():Bool
 		return true;
 
@@ -101,8 +107,12 @@ class IrValueObjectRows extends IrFunctionPass {
 			while (row >= 0 && !found) {
 				if (body.opcode(row) == opcode) {
 					var name = objectName(body.valueType(body.output(row)));
-					if (name != null && reader.read(VALUE, name) == 1)
-						found = true;
+					if (name != null) {
+						reader.read(VALUE, name);
+						var object = objects.get(name);
+						if (object != null && object.isValue)
+							found = true;
+					}
 				}
 				row = body.nextRow(row);
 			}

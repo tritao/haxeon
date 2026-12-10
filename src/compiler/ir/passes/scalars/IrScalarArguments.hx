@@ -546,6 +546,15 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	override public function parallel():Bool
 		return true;
 
+	override public function parallelMemoized():Bool
+		return true;
+
+	override public function parallelSummarize():Bool
+		return stageMemos == null;
+
+	override public function readsFactValues():Bool
+		return false;
+
 	override public function appendsOnly():Bool
 		return true;
 

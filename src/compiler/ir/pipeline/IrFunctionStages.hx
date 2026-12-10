@@ -389,6 +389,7 @@ class IrFunctionStages {
 			prevBaseline = stage.lastBaseline,
 			prevReqIndices = stage.lastRequestIndices,
 			preparedFast = false,
+			preparedNames:Null<IrFunctionIndex> = null,
 			anyMarkedFast = false;
 		if (!checks && part == null && count > 0 && prevInput != null && prevSlots != null && prevInput.length == count
 			&& stage.lastRunRevision == previous && previous != 0
@@ -417,8 +418,8 @@ class IrFunctionStages {
 							false, name) : pass.summarize(fn);
 					}
 				if (hasPrepare) {
-					var names = new IrFunctionIndex(name, functions, shared ? memos.functions : null);
-					pass.prepare(functions, prevSummaries ?? [], names);
+					preparedNames = new IrFunctionIndex(name, functions, shared ? memos.functions : null);
+					pass.prepare(functions, prevSummaries ?? [], preparedNames);
 				}
 				preparedFast = true;
 				anyMarkedFast = facts.markReaders(database, space, stage.visits);
@@ -527,23 +528,54 @@ class IrFunctionStages {
 		kind.reserve(count, partKeys == null ? IrSymbol.functionKeysGiven() : 0);
 		// The slot of each function, its complement for one whose memo was not made from it: the second loop then reads nothing
 		// of a function it takes as held.
+		var threads = !checks && count >= PARALLEL_MIN_FUNCTIONS ? irThreads() : 1;
 		var readSummaries = stage.hasSummaries || checks;
-		for (index in 0...count) {
-			var fn = functions[index],
-				key = fn.symbol.functionKey(),
-				slot = kind.slotFor(part == null || partKeys == null ? key : stage.partKey(part, partKeys, key));
-			if (stage.madeFrom(slot, fn.version)) {
-				slots[index] = slot;
-				summaries[index] = readSummaries ? stage.keptSummary(slot, fn, pass, checks, name) : 0;
-			} else {
-				slots[index] = ~slot;
-				summaries[index] = hasSummary || checks ? pass.summarize(fn) : 0;
+		if (threads > 1 && hasSummary && pass.parallelMemoizedSummarize()) {
+			var toSummarize:Null<Array<Int>> = null;
+			for (index in 0...count) {
+				var fn = functions[index],
+					key = fn.symbol.functionKey(),
+					slot = kind.slotFor(part == null || partKeys == null ? key : stage.partKey(part, partKeys, key));
+				if (stage.madeFrom(slot, fn.version)) {
+					slots[index] = slot;
+					summaries[index] = readSummaries ? stage.keptSummary(slot, fn, pass, checks, name) : 0;
+				} else {
+					slots[index] = ~slot;
+					if (!fn.bodyDecoded())
+						fn.body;
+					if (toSummarize == null)
+						toSummarize = [];
+					toSummarize.push(index);
+				}
+			}
+			if (toSummarize != null) {
+				if (toSummarize.length >= PARALLEL_MIN_FUNCTIONS)
+					compiler.core.Parallel.forEachWith(toSummarize.length, threads, () -> 0, (pos, _) -> {
+						var idx = toSummarize[pos];
+						summaries[idx] = pass.summarize(functions[idx]);
+					});
+				else
+					for (idx in toSummarize)
+						summaries[idx] = pass.summarize(functions[idx]);
+			}
+		} else {
+			for (index in 0...count) {
+				var fn = functions[index],
+					key = fn.symbol.functionKey(),
+					slot = kind.slotFor(part == null || partKeys == null ? key : stage.partKey(part, partKeys, key));
+				if (stage.madeFrom(slot, fn.version)) {
+					slots[index] = slot;
+					summaries[index] = readSummaries ? stage.keptSummary(slot, fn, pass, checks, name) : 0;
+				} else {
+					slots[index] = ~slot;
+					summaries[index] = hasSummary || checks ? pass.summarize(fn) : 0;
+				}
 			}
 		}
 		if (!preparedFast) {
 			if (hasPrepare) {
-				var names = new IrFunctionIndex(name, functions, shared ? memos.functions : null);
-				pass.prepare(functions, summaries, names);
+				preparedNames = new IrFunctionIndex(name, functions, shared ? memos.functions : null);
+				pass.prepare(functions, summaries, preparedNames);
 			}
 		}
 		// A held key whose memo was verified in the stage's last run and read no fact that changed since is taken without verifying
@@ -555,11 +587,164 @@ class IrFunctionStages {
 			hasRequests = stage.hasRequests;
 		function copyOutput():Array<IrFunction>
 			return copyFrom(functions);
-		for (index in 0...count) {
-			var slot = slots[index], same = slot >= 0;
-			if (fastVisits) {
-				if (same && kind.verifiedIn(slot) == previous) {
-					kind.hold(database, slot);
+		if (threads > 1 && pass.parallelMemoized()) {
+			var misses:Array<Int> = [];
+			for (index in 0...count) {
+				var slot = slots[index], same = slot >= 0;
+				if (fastVisits) {
+					if (same && kind.verifiedIn(slot) == previous) {
+						kind.hold(database, slot);
+						var kept = kind.value(slot);
+						if (kept != functions[index]) {
+							if (output == null)
+								output = copyOutput();
+							output[index] = kept;
+						} else if (output != null)
+							output[index] = kept;
+						continue;
+					} else if (!same || !kind.current(database, slot))
+						same = false;
+				} else {
+					if (same && previous != 0 && kind.verifiedIn(slot) == previous && stage.visits.unchanged(slot, run))
+						kind.hold(database, slot);
+					else if (!same || !kind.current(database, slot))
+						same = false;
+				}
+				if (same) {
+					var kept = kind.value(slot);
+					if (kept != functions[index]) {
+						if (output == null)
+							output = copyOutput();
+						output[index] = kept;
+					} else if (output != null)
+						output[index] = kept;
+					continue;
+				}
+				misses.push(index);
+			}
+			var missCount = misses.length;
+			if (missCount < PARALLEL_MIN_FUNCTIONS) {
+				for (missPos in 0...missCount) {
+					var index = misses[missPos], fn = functions[index], slot = slots[index], made = slot >= 0;
+					if (!made)
+						slot = ~slot;
+					if (reader == null)
+						reader = new IrFactReader(pass, facts, database);
+					kind.begin(database, slot);
+					reader.begin(true);
+					var rewritten = pass.transform(fn, summaries[index], reader);
+					memos.rewrote();
+					if (rewritten != fn)
+						rewritten.freeze(builder);
+					var outFn = made ? kind.end(database, slot, rewritten) : kind.endChanged(database, slot, rewritten);
+					if (outFn != fn) {
+						if (output == null)
+							output = copyOutput();
+						output[index] = outFn;
+					} else if (output != null)
+						output[index] = outFn;
+					stage.made(slot, fn.version, summaries[index], reader.requests());
+					stage.visits.readersOf(slot, facts);
+				}
+			} else {
+				for (idx in misses) {
+					var fn = functions[idx];
+					if (!fn.bodyDecoded())
+						fn.body;
+				}
+				if (pass.usesParallelIndex() && preparedNames != null)
+					preparedNames.materialize();
+				pass.prepareParallel();
+				var missOutputs:Array<Null<IrFunction>> = [];
+				missOutputs.resize(missCount);
+				var missReaders:Array<Null<IrFactReader>> = [];
+				missReaders.resize(missCount);
+				var missFactStart:Array<Int> = [];
+				missFactStart.resize(missCount);
+				var missFactCount:Array<Int> = [];
+				missFactCount.resize(missCount);
+				var makesRequests = pass.makesRequests();
+				var missRequests:Null<Array<Null<Array<IrFunctionPass.IrStageRequest>>>> = makesRequests ? [] : null;
+				if (missRequests != null)
+					missRequests.resize(missCount);
+				var evalFactValues = pass.readsFactValues();
+				compiler.core.Parallel.forEachWith(missCount, threads,
+					() -> new IrFactReader(pass, null, null, true, evalFactValues), (missPos, workerReader) -> {
+						var idx = misses[missPos];
+						var fn = functions[idx];
+						workerReader.begin(true);
+						var rewritten = pass.transform(fn, hasSummary ? summaries[idx] : 0, workerReader);
+						missOutputs[missPos] = rewritten;
+						var fCount = workerReader.factCount();
+						if (fCount > 0) {
+							missReaders[missPos] = workerReader;
+							missFactStart[missPos] = workerReader.factOffset();
+							missFactCount[missPos] = fCount;
+						}
+						if (missRequests != null)
+							missRequests[missPos] = workerReader.requests();
+					});
+				var mainReader = new IrFactReader(pass, facts, database);
+				for (missPos in 0...missCount) {
+					var idx = misses[missPos], fn = functions[idx], slot = slots[idx], made = slot >= 0;
+					if (!made)
+						slot = ~slot;
+					kind.begin(database, slot);
+					var fCount = missFactCount[missPos];
+					if (fCount > 0) {
+						var wr = missReaders[missPos];
+						if (wr != null) {
+							var start = missFactStart[missPos], kinds = wr.recordedKinds, keys = wr.recordedKeys;
+							for (fi in start...start + fCount)
+								mainReader.read(kinds[fi], keys[fi]);
+						}
+					}
+					var rewritten = missOutputs[missPos] ?? fn;
+					memos.rewrote();
+					if (rewritten != fn)
+						rewritten.freeze(builder);
+					var outFn = made ? kind.end(database, slot, rewritten) : kind.endChanged(database, slot, rewritten);
+					if (outFn != fn) {
+						if (output == null)
+							output = copyOutput();
+						output[idx] = outFn;
+					} else if (output != null)
+						output[idx] = outFn;
+					var asked = missRequests == null ? null : missRequests[missPos];
+					stage.made(slot, fn.version, hasSummary ? summaries[idx] : 0, asked);
+					stage.visits.readersOf(slot, facts);
+				}
+			}
+			if (stage.hasRequests)
+				for (index in 0...count) {
+					var s = slots[index];
+					stage.replay(s < 0 ? ~s : s, pass);
+				}
+		} else {
+			for (index in 0...count) {
+				var slot = slots[index], same = slot >= 0;
+				if (fastVisits) {
+					if (same && kind.verifiedIn(slot) == previous) {
+						kind.hold(database, slot);
+						var kept = kind.value(slot);
+						if (kept != functions[index]) {
+							if (output == null)
+								output = copyOutput();
+							output[index] = kept;
+						} else if (output != null)
+							output[index] = kept;
+						if (hasRequests)
+							stage.replay(slot, pass);
+						continue;
+					} else if (!same || !kind.current(database, slot))
+						same = false;
+				} else {
+					if (same && previous != 0 && kind.verifiedIn(slot) == previous && stage.visits.unchanged(slot, run))
+						kind.hold(database, slot);
+					else if (!same || !kind.current(database, slot))
+						same = false;
+				}
+				if (same) {
 					var kept = kind.value(slot);
 					if (kept != functions[index]) {
 						if (output == null)
@@ -569,54 +754,36 @@ class IrFunctionStages {
 						output[index] = kept;
 					if (hasRequests)
 						stage.replay(slot, pass);
+					if (checks) {
+						if (reader == null)
+							reader = new IrFactReader(pass, facts, database);
+						check(name, pass, reader, stage, slot, functions[index], summaries[index], database);
+					}
 					continue;
-				} else if (!same || !kind.current(database, slot))
-					same = false;
-			} else {
-				if (same && previous != 0 && kind.verifiedIn(slot) == previous && stage.visits.unchanged(slot, run))
-					kind.hold(database, slot);
-				else if (!same || !kind.current(database, slot))
-					same = false;
-			}
-			if (same) {
-				var kept = kind.value(slot);
-				if (kept != functions[index]) {
+				}
+				var fn = functions[index], made = slot >= 0;
+				if (!made)
+					slot = ~slot;
+				if (reader == null)
+					reader = new IrFactReader(pass, facts, database);
+				kind.begin(database, slot);
+				reader.begin(false);
+				var rewritten = pass.transform(fn, summaries[index], reader);
+				memos.rewrote();
+				if (rewritten != fn)
+					rewritten.freeze(builder);
+				// Only what the stage makes again of the same input is compared with what it made before: of another input it is all
+				// but never the same.
+				var outFn = made ? kind.end(database, slot, rewritten) : kind.endChanged(database, slot, rewritten);
+				if (outFn != fn) {
 					if (output == null)
 						output = copyOutput();
-					output[index] = kept;
+					output[index] = outFn;
 				} else if (output != null)
-					output[index] = kept;
-				if (hasRequests)
-					stage.replay(slot, pass);
-				if (checks) {
-					if (reader == null)
-						reader = new IrFactReader(pass, facts, database);
-					check(name, pass, reader, stage, slot, functions[index], summaries[index], database);
-				}
-				continue;
+					output[index] = outFn;
+				stage.made(slot, fn.version, summaries[index], reader.requests());
+				stage.visits.readersOf(slot, facts);
 			}
-			var fn = functions[index], made = slot >= 0;
-			if (!made)
-				slot = ~slot;
-			if (reader == null)
-				reader = new IrFactReader(pass, facts, database);
-			kind.begin(database, slot);
-			reader.begin(false);
-			var rewritten = pass.transform(fn, summaries[index], reader);
-			memos.rewrote();
-			if (rewritten != fn)
-				rewritten.freeze(builder);
-			// Only what the stage makes again of the same input is compared with what it made before: of another input it is all
-			// but never the same.
-			var outFn = made ? kind.end(database, slot, rewritten) : kind.endChanged(database, slot, rewritten);
-			if (outFn != fn) {
-				if (output == null)
-					output = copyOutput();
-				output[index] = outFn;
-			} else if (output != null)
-				output[index] = outFn;
-			stage.made(slot, fn.version, summaries[index], reader.requests());
-			stage.visits.readersOf(slot, facts);
 		}
 		if (part == null && !checks) {
 			var cachedSlots:Array<Int> = [];

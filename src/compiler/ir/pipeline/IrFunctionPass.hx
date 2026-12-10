@@ -21,9 +21,28 @@ class IrFunctionPass extends IrFactSource {
 	public function parallel():Bool
 		return false;
 
+	/** Whether `transform` is safe to run concurrently across cache-miss functions on a memoized (`memos != null`) run. */
+	public function parallelMemoized():Bool
+		return false;
+
+	/**
+	 * Whether `transform` uses the return value of `reader.read(kind, key)`. When `false`, parallel memoized workers record
+	 * `(kind, key)` dependencies without invoking `pass.fact(kind, key)` on worker threads; facts are evaluated and committed
+	 * sequentially on the main thread.
+	 */
+	public function readsFactValues():Bool
+		return true;
+
+	/** Optional setup run on the main thread right before dispatching a parallel memoized `transform` sweep. */
+	public function prepareParallel():Void {}
+
 	/** Whether `summarize` alone is safe to run concurrently across functions on a cold (`memos == null`) run. */
 	public function parallelSummarize():Bool
 		return parallel();
+
+	/** Whether `summarize` is safe to run concurrently across unsummarized functions on a memoized (`memos != null`) run. */
+	public function parallelMemoizedSummarize():Bool
+		return parallelMemoized() && parallelSummarize();
 
 	/** Whether `summarize` computes per-function information (false when `summarize` always returns 0). */
 	public function hasSummary():Bool

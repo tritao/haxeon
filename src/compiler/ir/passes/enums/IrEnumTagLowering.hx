@@ -428,6 +428,9 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 	override public function parallel():Bool
 		return true;
 
+	override public function parallelMemoized():Bool
+		return true;
+
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		existing = names;
 		var tables = new IrTagEscapeSignatures(program, names);

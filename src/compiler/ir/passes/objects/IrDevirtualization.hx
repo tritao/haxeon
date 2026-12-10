@@ -63,7 +63,7 @@ class IrDevirtualization extends IrFunctionPass {
 		var stats = Sys.getEnv("HAXEON_IR_DEVIRT_STATS");
 		var statsEnabled = stats != null && stats.length > 0 && stats != "0";
 		return new IrDevirtualization(IrProgramIndex.of(program), context.passScratch, context.stageMemos,
-			context.stageMemos == null, statsEnabled);
+			true, statsEnabled);
 	}
 
 	/** Runs devirtualization on `program` in place (for standalone tests). */
@@ -115,6 +115,12 @@ class IrDevirtualization extends IrFunctionPass {
 
 	override public function parallel():Bool
 		return parallelTransform && !statsEnabled;
+
+	override public function parallelMemoized():Bool
+		return parallel();
+
+	override public function readsFactValues():Bool
+		return false;
 
 	override public function hasSummary():Bool
 		return false;

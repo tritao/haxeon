@@ -74,6 +74,12 @@ class IrValueScalarReplacement extends IrFunctionPass {
 			default: null;
 		};
 
+	override public function parallelMemoized():Bool
+		return true;
+
+	override public function readsFactValues():Bool
+		return false;
+
 	override public function parallel():Bool
 		return memos == null;
 
@@ -163,7 +169,7 @@ class IrValueScalarReplacement extends IrFunctionPass {
 			}
 			if (foundPhi) {
 				reader.read(FACT_PHI_DECLARATIONS, "");
-				var s = parallel() ? IrPassScratch.worker() : scratch;
+				var s = parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch;
 				localScratch = s;
 				var thawed = currentBody.forEditing(s.bodyBuilder);
 				var before = thawed.edits;
@@ -194,7 +200,7 @@ class IrValueScalarReplacement extends IrFunctionPass {
 			}
 			if (foundInit) {
 				reader.read(FACT_SR_DECLARATIONS, "");
-				var s:IrPassScratch = localScratch != null ? localScratch : (parallel() ? IrPassScratch.worker() : scratch);
+				var s:IrPassScratch = localScratch != null ? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
 				if (edited == null) {
 					var thawed = currentBody.forEditing(s.bodyBuilder);
 					var before = thawed.edits;

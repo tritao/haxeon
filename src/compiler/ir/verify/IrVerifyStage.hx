@@ -36,6 +36,18 @@ class IrVerifyStage extends IrFunctionPass {
 	override public function parallel():Bool
 		return answers == null;
 
+	override public function parallelMemoized():Bool
+		return true;
+
+	override public function parallelSummarize():Bool
+		return true;
+
+	override public function readsFactValues():Bool
+		return false;
+
+	override public function prepareParallel():Void
+		prepared().prepareParallel();
+
 	override public function usesParallelIndex():Bool
 		return false;
 
@@ -53,6 +65,22 @@ class IrVerifyStage extends IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		var program = prepared();
 		// A compile that keeps no session reads the tables without recording: nothing checks its facts again.
+		if (answers != null && reader.isRecording()) {
+			compiler.ir.verify.IrVerifier.IrVerifyTable.threadReader.value = reader;
+			try {
+				var enumChecks = program.inlineEnums;
+				if (enumChecks != null) {
+					reader.read(IrVerifyProgram.INLINE_ENUMS, "");
+					enumChecks.check(fn);
+				}
+				program.verify(fn);
+			} catch (error) {
+				compiler.ir.verify.IrVerifier.IrVerifyTable.threadReader.value = null;
+				throw error;
+			}
+			compiler.ir.verify.IrVerifier.IrVerifyTable.threadReader.value = null;
+			return fn;
+		}
 		if (answers != null && !reading) {
 			program.readThrough(reader);
 			reading = true;

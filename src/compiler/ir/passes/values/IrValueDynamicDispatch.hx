@@ -145,6 +145,9 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	override public function parallel():Bool
 		return true;
 
+	override public function parallelMemoized():Bool
+		return true;
+
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (summary != CALLS_EQUAL || reader.read(REGISTERED, "") == 0)
 			return fn;

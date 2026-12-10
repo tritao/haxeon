@@ -75,6 +75,12 @@ class IrStaticNullChecks extends IrFunctionPass {
 	override public function parallel():Bool
 		return true;
 
+	override public function parallelMemoized():Bool
+		return true;
+
+	override public function parallelSummarize():Bool
+		return stageMemos == null;
+
 	override public function usesParallelIndex():Bool
 		return false;
 

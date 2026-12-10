@@ -53,6 +53,12 @@ class IrPreInlineFinalize extends IrTagEscapesPass {
 		this.devirt = devirt;
 	}
 
+	override public function parallelMemoized():Bool
+		return !statsEnabled;
+
+	override public function readsFactValues():Bool
+		return false;
+
 	override public function parallel():Bool {
 		var d = devirt;
 		return memos == null && (d == null || d.parallel());
@@ -94,7 +100,7 @@ class IrPreInlineFinalize extends IrTagEscapesPass {
 		var mutated = false;
 
 		// 1. Late enum-tag escapes.
-		var bodyBuilder = parallel() ? compiler.ir.model.IrBodyBuilder.worker() : scratch.bodyBuilder;
+		var bodyBuilder = parallel() || reader.isRecording() ? compiler.ir.model.IrBodyBuilder.worker() : scratch.bodyBuilder;
 		var escaped = rewriteEscapesBody(source, bodyBuilder, reader);
 		if (escaped != null) {
 			edited = escaped;
@@ -105,7 +111,7 @@ class IrPreInlineFinalize extends IrTagEscapesPass {
 		// 2. Closed-world devirtualization (reuses the same thawed body if late tag escapes edited it).
 		var d = devirt;
 		if (d != null && IrDevirtualization.mayHaveBodyCandidates(currentBody)) {
-			var s = parallel() ? IrPassScratch.worker() : scratch;
+			var s = parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch;
 			var devirted = d.transformBody(currentBody, edited, s, reader, DEVIRT_FACT_BASE);
 			if (devirted != null) {
 				edited = devirted;

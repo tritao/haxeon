@@ -48,7 +48,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		var bceStats = envFlagEnabled("HAXEON_IR_BCE_STATS");
 		var licmStats = envFlagEnabled("HAXEON_IR_LICM_STATS");
 		var gvnStats = envFlagEnabled("HAXEON_IR_GVN_STATS");
-		return new IrPostInlineCleanup(objects, context.passScratch, context.stageMemos, context.stageMemos == null,
+		return new IrPostInlineCleanup(objects, context.passScratch, context.stageMemos, true,
 			preserveBindings, allArrayTypes, sroaStats, bceStats, licmStats, gvnStats);
 	}
 
@@ -109,6 +109,12 @@ class IrPostInlineCleanup extends IrFunctionPass {
 
 	override public function parallel():Bool
 		return parallelTransform && !sroaStatsEnabled && !bceStatsEnabled && !licmStatsEnabled && !gvnStatsEnabled;
+
+	override public function parallelMemoized():Bool
+		return parallel();
+
+	override public function readsFactValues():Bool
+		return false;
 
 	override public function hasSummary():Bool
 		return false;

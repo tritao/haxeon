@@ -147,7 +147,7 @@ class IrValueConstructorJoins extends IrValueConstructors {
 			}
 			if (found) {
 				reader.read(FACT_PHI_DECLARATIONS, "");
-				var s = parallel() ? IrPassScratch.worker() : scratch;
+				var s = parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch;
 				if (edited == null) {
 					var thawed = currentBody.forEditing(s.bodyBuilder);
 					var before = thawed.edits;
