@@ -106,9 +106,14 @@ class CompilerSession {
 		var unwritten = saveDeferredQueryStore();
 		if (unwritten != null)
 			Sys.stderr().writeString("query store not written: " + unwritten + "\n");
-		compiler = null;
+		clearSessionState();
 		queryStore = null;
 		queryStoreTip = 0;
+	}
+
+	/** Drops the compiler and the session's caches, leaving only `queryStore` and `queryStoreTip` for the caller. */
+	function clearSessionState():Void {
+		compiler = null;
 		writtenBaseline = null;
 		unrecordedPublication = null;
 		configuration = null;
@@ -117,6 +122,7 @@ class CompilerSession {
 		lastWrittenBuildId = null;
 		lastWrittenVersion = null;
 		descriptors = new DescriptorFiles();
+		requestSources = [];
 		sourceReads = [];
 		sourcePlaces = new SourceManifestLoader.SourcePlaces();
 		inputsReport = new InputsReport();
@@ -462,6 +468,55 @@ class CompilerSession {
 			return false;
 		queryStore = store;
 		queryStoreTip = tip;
+		QueryStoreFiles.evict(haxe.io.Path.directory(store), store);
+		return true;
+	}
+
+	/**
+	 * Writes the session's query store for a one-shot build (`HaxeonCompiler`) that will not compile again with this session:
+	 * captures the modules into the database, clears non-persisted query kinds, drops the compiler (`SessionState`, typed and
+	 * semantic programs, pipeline snapshot, backend) and the session's caches so only the database stays live, collects once so
+	 * streaming reuses those pages instead of raising the cold peak (ADR 0025, D2), and streams the segment to disk.
+	 */
+	public function saveOneShotQueryStore(request:CompilerRequest):Bool {
+		var current = compiler, identity = configuration;
+		if (current == null || identity == null || !request.queryStore.match(ReadWrite(_)))
+			return true;
+		var store = storeDirectory(request.queryStore, identity);
+		if (store == null)
+			return true;
+		var state = current.state, queries = state.queries;
+		state.storedModules.capture(state);
+		if (store == queryStore && !queries.changedSinceSave()) {
+			clearSessionState();
+			return true;
+		}
+		// None of these kinds persist (SessionState); clearing them drops typed fields, canonical keys, parses and owner
+		// specializations before the database streams.
+		state.initializerInputs.clear();
+		state.declarationKeys.clear();
+		state.moduleNames.clear();
+		state.programNames.clear();
+		state.ownerSpecializations.clear();
+		var named = storeIdentity(identity);
+		var tip = store == queryStore ? queryStoreTip : 0;
+		// Drop every reference to the compiler, its SessionState and the session's caches before streaming, leaving only
+		// `queries` (and what `StoredModules.capture` kept of `modules`, `typedDeclarations` and `declarationFacts`) live.
+		state = null;
+		current = null;
+		clearSessionState();
+		queryStore = null;
+		queryStoreTip = 0;
+		// Reclaim the build's dead pages (including old-generation typed/semantic/backend state) before streaming so the
+		// writer's buffers do not raise the cold peak.
+		portable.Collector.collectFully();
+		var written = QueryStoreFiles.save(store, tip, QUERY_STORE_SEGMENTS,
+			(whole, output) -> queries.stream(named, whole, output));
+		// Another process held the store: the next save writes what this one would have.
+		if (written < 0)
+			return false;
+		queryStore = store;
+		queryStoreTip = written;
 		QueryStoreFiles.evict(haxe.io.Path.directory(store), store);
 		return true;
 	}

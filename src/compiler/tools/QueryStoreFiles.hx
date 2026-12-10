@@ -38,7 +38,8 @@ class QueryStoreFiles {
 	 */
 	public static function read(directory:String):StoreSegments {
 		var empty:StoreSegments = {segments: [], tip: 0};
-		if (files(directory).length == 0)
+		// When a writer is writing the store's first segment, `LOCK` exists before any `.segment` file is renamed into place.
+		if (files(directory).length == 0 && !FileSystem.exists(haxe.io.Path.join([directory, LOCK])))
 			return empty;
 		var release = lock(directory);
 		if (release == null)
@@ -50,7 +51,8 @@ class QueryStoreFiles {
 				segments: [for (file in live) segment(file.path)],
 				tip: live.length == 0 ? 0 : live[live.length - 1].number
 			};
-			File.saveContent(haxe.io.Path.join([directory, USED]), "");
+			if (live.length > 0)
+				File.saveContent(haxe.io.Path.join([directory, USED]), "");
 			release();
 			return result;
 		} catch (error:haxe.Exception) {
@@ -59,8 +61,25 @@ class QueryStoreFiles {
 		}
 	}
 
-	/** The paths of the store's segments in `directory`, newest first, read without the lock: a reader checks each. */
+	/**
+	 * The paths of the store's segments in `directory`, newest first. When the store has a lock file, takes the lock so a
+	 * reader started right after a writer that returned early observes the segment it was writing.
+	 */
 	public static function newestFirst(directory:String):Array<String> {
+		if (FileSystem.exists(haxe.io.Path.join([directory, LOCK]))) {
+			var release = lock(directory);
+			if (release == null)
+				return [];
+			try {
+				var paths = [for (file in live(directory)) file.path];
+				paths.reverse();
+				release();
+				return paths;
+			} catch (error:haxe.Exception) {
+				release();
+				throw error;
+			}
+		}
 		var paths = [for (file in live(directory)) file.path];
 		paths.reverse();
 		return paths;

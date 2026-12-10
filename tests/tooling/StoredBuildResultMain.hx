@@ -67,7 +67,7 @@ class StoredBuildResultMain {
 		var request = CompilerArguments.parse(args);
 		var lines:Array<String> = [], warnings = new StringBuf(), session = new CompilerSession();
 		CompilerDriver.compileOnce(request, line -> lines.push(line), session, text -> warnings.add(text));
-		session.saveQueryStore(request);
+		session.saveOneShotQueryStore(request);
 		return {
 			answered: [for (line in lines) if (StringTools.endsWith(line, "(stored result)")) line].length > 0,
 			warnings: warnings.toString()
