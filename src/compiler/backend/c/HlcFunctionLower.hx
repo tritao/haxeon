@@ -158,18 +158,24 @@ class HlcFunctionLower {
 		for (index in 0...arguments.length)
 			isArgument.set(arguments[index], true);
 		// Locals assigned after a trap's setjmp and read in its handler are phis in SSA; C keeps them only when volatile.
+		// Only values actually read in a block reachable from a catch handler can be observed after a longjmp, so loop
+		// induction variables and other locals never read on catch paths stay non-volatile and live in registers.
+		var catchUsed:Map<Int, Bool> = [];
+		var catchScalarLocals:Map<Int, Bool> = [];
+		if (hasTry)
+			markCatchUsed(catchUsed, catchScalarLocals);
 		var declared:Map<Int, Bool> = [];
 		eachRow((block, row) -> {
 			var value = body.output(row);
 			if (!value.exists() || isArgument.exists(value) || declared.exists(value) || types.isVoid(typeOf(value)))
 				return;
 			declared.set(value, true);
-			var qualifier = hasTry && phis.exists(value) ? " volatile" : "";
+			var qualifier = hasTry && phis.exists(value) && catchUsed.exists(value) ? " volatile" : "";
 			write('\t${types.cType(typeOf(value))}$qualifier v$value;\n');
 		});
 		for (local in 0...scalarLocalTypes.length)
 			if (!types.isVoid(scalarLocalTypes[local]))
-				write('\t${types.cType(scalarLocalTypes[local])}${hasTry ? " volatile" : ""} s$local;\n');
+				write('\t${types.cType(scalarLocalTypes[local])}${catchScalarLocals.exists(local) ? " volatile" : ""} s$local;\n');
 		// A call's result area: words in this frame, which the collector scans with the rest of the stack.
 		eachRow((block, row) -> {
 			if (body.opcode(row) == IrOpcode.Call
@@ -181,7 +187,7 @@ class HlcFunctionLower {
 		});
 		for (array in viewedArrays.keys()) {
 			module.readsValueArrays = true;
-			write('\tvbyte *${hasTry ? " volatile" : ""} va$array = NULL; int vs$array = 0;\n');
+			write('\tvbyte *${catchUsed.exists(array) ? " volatile" : ""} va$array = NULL; int vs$array = 0;\n');
 		}
 		var traps:Map<Int, Bool> = [];
 		eachRow((block, row) -> {
@@ -269,6 +275,51 @@ class HlcFunctionLower {
 			if (terminator >= 0)
 				for (index in 0...body.successorCount(terminator))
 					pending.push(body.blockIndex(body.successor(terminator, index)));
+		}
+	}
+
+	/**
+	 * Marks SSA values and scalar locals read in any block reachable from a `BeginTry` catch handler. Only those values can
+	 * be observed after a `longjmp`, so locals outside catch-reachable blocks need not be `volatile`.
+	 */
+	function markCatchUsed(used:Map<Int, Bool>, usedScalars:Map<Int, Bool>):Void {
+		var catchReachable = [for (_ in 0...body.blockCount()) false];
+		var pending:Array<Int> = [];
+		eachRow((_, row) -> {
+			if (body.opcode(row) == IrOpcode.BeginTry)
+				pending.push(body.blockIndex(body.auxInt(row, 0)));
+		});
+		while (true) {
+			var block = pending.pop() ?? break;
+			if (!reachable[block] || catchReachable[block])
+				continue;
+			catchReachable[block] = true;
+			var terminator = body.terminatorRow(block), row = body.firstRow(block);
+			while (row >= 0 && row != terminator) {
+				if (body.opcode(row) == IrOpcode.BeginTry)
+					pending.push(body.blockIndex(body.auxInt(row, 0)));
+				row = body.nextRow(row);
+			}
+			if (terminator >= 0)
+				for (index in 0...body.successorCount(terminator))
+					pending.push(body.blockIndex(body.successor(terminator, index)));
+		}
+		for (block in 0...body.blockCount()) {
+			if (!catchReachable[block])
+				continue;
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				for (operand in 0...body.operandCount(row)) {
+					var value = body.operand(row, operand);
+					used.set(value, true);
+				}
+				if (body.opcode(row) == IrOpcode.FieldGet) {
+					var place = body.operand(row, 0);
+					if (scalarLocals.get(place) != null)
+						usedScalars.set(scalarSlot(place, body.symbol(row).name), true);
+				}
+				row = body.nextRow(row);
+			}
 		}
 	}
 
@@ -980,7 +1031,7 @@ class HlcFunctionLower {
 				if (!HlLoweringDecisions.scalarReadFollows(body, row))
 					lowerPlainCall(row, name);
 			case Plain:
-				if (!lowerDirectBytesCall(row, name))
+				if (!lowerDirectBytesCall(row, base) && !lowerDirectRuntimeCall(row, base))
 					lowerPlainCall(row, name);
 		}
 	}
@@ -1023,7 +1074,7 @@ class HlcFunctionLower {
 		var address =
 			'*(vbyte**)($va + ${HlLoweringDecisions.ARRAY_DATA_OFFSET}) + $i * vs$array + ${HlLoweringDecisions.LANE_HEADER_BYTES + (slot.offset >> 3)}';
 		var id = temporaries++;
-		line('if( ${conditions.join(" && ")} ) { $storage e$id; memcpy(&e$id,$address,sizeof(e$id)); ${target(row)}e$id; }');
+		line('if( HLC_LIKELY(${conditions.join(" && ")}) ) { $storage e$id; memcpy(&e$id,$address,sizeof(e$id)); ${target(row)}e$id; }');
 		line('else ${target(row)}${callOf(row, module.requireSlot(HlLoweringDecisions.VALUE_ARRAY_READ_I32))};');
 	}
 
@@ -1037,7 +1088,7 @@ class HlcFunctionLower {
 		var receiver = v(body.operand(row, 0)), id = temporaries++;
 		var element = module.slotArgument(native, 1), cType = types.cType(element);
 		// The array was checked before the row (`HlLoweringDecisions.receiverOf`).
-		line('{ varray *a$id = (varray*)$receiver; if( a$id->size < a$id->capacity ) { int n$id = a$id->size;');
+		line('{ varray *a$id = (varray*)$receiver; if( HLC_LIKELY(a$id->size < a$id->capacity) ) { int n$id = a$id->size;');
 		// A sized integer's array keeps the element at its own width, as `ArraySet` writes it.
 		var storage = integerStorageCType(body.valueType(body.operand(row, 0)));
 		if (storage == null)
@@ -1055,13 +1106,14 @@ class HlcFunctionLower {
 			headerStruct = types.structName(header),
 			data = "",
 			length = "";
-		for (field in types.fields(header))
-			if (field.name == "data")
-				data = 'f${field.index}';
-			else if (field.name == "length")
-				length = 'f${field.index}';
+		if (this.out != null)
+			for (field in types.fields(header))
+				if (field.name == "data")
+					data = 'f${field.index}';
+				else if (field.name == "length")
+					length = 'f${field.index}';
 		var index = v(body.operand(row, 1));
-		line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( b$id && (unsigned)$index < (unsigned)b$id->$length ) {');
+		line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( HLC_LIKELY(b$id && (unsigned)$index < (unsigned)b$id->$length) ) {');
 		if (get)
 			line('${out}((vbyte*)b$id->$data)[$index];');
 		else
@@ -1085,11 +1137,12 @@ class HlcFunctionLower {
 			headerStruct = types.structName(header),
 			data = "",
 			length = "";
-		for (field in types.fields(header))
-			if (field.name == "data")
-				data = 'f${field.index}';
-			else if (field.name == "length")
-				length = 'f${field.index}';
+		if (this.out != null)
+			for (field in types.fields(header))
+				if (field.name == "data")
+					data = 'f${field.index}';
+				else if (field.name == "length")
+					length = 'f${field.index}';
 		var receiver = v(body.operand(row, 0)), out = target(row), id = temporaries++;
 		switch name {
 			case "__bytes_length":
@@ -1103,25 +1156,271 @@ class HlcFunctionLower {
 		var native = module.requireSlot(name), slow = callOf(row, native), index = v(body.operand(row, 1));
 		switch name {
 			case "__bytes_get_i32":
-				line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( b$id && $index >= 0 && $index <= b$id->$length - 4 ) { int bv$id; memcpy(&bv$id, ((vbyte*)b$id->$data) + $index, 4); ${out}bv$id; } else ${out}$slow; }');
+				line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( HLC_LIKELY(b$id && $index >= 0 && $index <= b$id->$length - 4) ) { int bv$id; memcpy(&bv$id, ((vbyte*)b$id->$data) + $index, 4); ${out}bv$id; } else ${out}$slow; }');
 			case "__bytes_get_float":
-				line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( b$id && $index >= 0 && $index <= b$id->$length - 4 ) { float bv$id; memcpy(&bv$id, ((vbyte*)b$id->$data) + $index, 4); ${out}(double)bv$id; } else ${out}$slow; }');
+				line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( HLC_LIKELY(b$id && $index >= 0 && $index <= b$id->$length - 4) ) { float bv$id; memcpy(&bv$id, ((vbyte*)b$id->$data) + $index, 4); ${out}(double)bv$id; } else ${out}$slow; }');
 			case "__bytes_get_double":
-				line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( b$id && $index >= 0 && $index <= b$id->$length - 8 ) { double bv$id; memcpy(&bv$id, ((vbyte*)b$id->$data) + $index, 8); ${out}bv$id; } else ${out}$slow; }');
+				line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( HLC_LIKELY(b$id && $index >= 0 && $index <= b$id->$length - 8) ) { double bv$id; memcpy(&bv$id, ((vbyte*)b$id->$data) + $index, 8); ${out}bv$id; } else ${out}$slow; }');
 			case "__bytes_try_set_i32":
 				var val = v(body.operand(row, 2));
-				line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( b$id && $index >= 0 && $index <= b$id->$length - 4 ) { int bv$id = $val; memcpy(((vbyte*)b$id->$data) + $index, &bv$id, 4); ${out}true; } else ${out}$slow; }');
+				line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( HLC_LIKELY(b$id && $index >= 0 && $index <= b$id->$length - 4) ) { int bv$id = $val; memcpy(((vbyte*)b$id->$data) + $index, &bv$id, 4); ${out}true; } else ${out}$slow; }');
 			case "__bytes_try_set_float":
 				var val = v(body.operand(row, 2));
-				line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( b$id && $index >= 0 && $index <= b$id->$length - 4 ) { float bv$id = (float)$val; memcpy(((vbyte*)b$id->$data) + $index, &bv$id, 4); ${out}true; } else ${out}$slow; }');
+				line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( HLC_LIKELY(b$id && $index >= 0 && $index <= b$id->$length - 4) ) { float bv$id = (float)$val; memcpy(((vbyte*)b$id->$data) + $index, &bv$id, 4); ${out}true; } else ${out}$slow; }');
 			case "__bytes_try_set_double":
 				var val = v(body.operand(row, 2));
-				line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( b$id && $index >= 0 && $index <= b$id->$length - 8 ) { double bv$id = $val; memcpy(((vbyte*)b$id->$data) + $index, &bv$id, 8); ${out}true; } else ${out}$slow; }');
+				line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( HLC_LIKELY(b$id && $index >= 0 && $index <= b$id->$length - 8) ) { double bv$id = $val; memcpy(((vbyte*)b$id->$data) + $index, &bv$id, 8); ${out}true; } else ${out}$slow; }');
 			case "__bytes_try_blit":
 				var src = v(body.operand(row, 2)), srcPos = v(body.operand(row, 3)), len = v(body.operand(row, 4));
-				line('{ $headerStruct *b$id = ($headerStruct*)$receiver, *s$id = ($headerStruct*)$src; if( b$id && s$id && $len >= 0 && $index >= 0 && $index <= b$id->$length - $len && $srcPos >= 0 && $srcPos <= s$id->$length - $len ) { if( $len > 0 ) memmove(((vbyte*)b$id->$data) + $index, ((vbyte*)s$id->$data) + $srcPos, (size_t)$len); ${out}true; } else ${out}$slow; }');
+				line('{ $headerStruct *b$id = ($headerStruct*)$receiver, *s$id = ($headerStruct*)$src; if( HLC_LIKELY(b$id && s$id && $len >= 0 && $index >= 0 && $index <= b$id->$length - $len && $srcPos >= 0 && $srcPos <= s$id->$length - $len) ) { if( $len > 0 ) memmove(((vbyte*)b$id->$data) + $index, ((vbyte*)s$id->$data) + $srcPos, (size_t)$len); ${out}true; } else ${out}$slow; }');
 			default:
 				return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Direct straight-line C lowering for hot leaf runtime primitives (`strings.c`, `core.c`, `int64.c`, scalar `arrays.c`):
+	 * avoids cross-TU function calls on the common paths while preserving exact runtime semantics (null handling, NaN/-0.0,
+	 * unsigned overflow wrapping, and slow-path fallbacks).
+	 */
+	function lowerDirectRuntimeCall(row:Int, base:String):Bool {
+		var name = module.runtimeNativeName(base), out = target(row);
+		switch name {
+			case "__string_equal":
+				if (out == "")
+					return true;
+				var native = module.requireSlot(base), slow = callOf(row, native), id = temporaries++;
+				var left = valueOrNull(body.operand(row, 0)), right = valueOrNull(body.operand(row, 1));
+				line('{ vstring *sl$id = (vstring*)$left, *sr$id = (vstring*)$right; if( sl$id == sr$id ) ${out}true; else if( !sl$id || !sr$id || sl$id->length != sr$id->length ) ${out}false; else if( sl$id->bytes == sr$id->bytes || sl$id->length == 0 ) ${out}true; else if( sl$id->bytes[0] != sr$id->bytes[0] ) ${out}false; else if( sl$id->length == 1 ) ${out}true; else ${out}$slow; }');
+				return true;
+			case "__string_starts_with":
+				if (out == "")
+					return true;
+				var id = temporaries++,
+					value = valueOrNull(body.operand(row, 0)),
+					prefix = valueOrNull(body.operand(row, 1));
+				line('{ vstring *sv$id = (vstring*)$value, *sp$id = (vstring*)$prefix; int vl$id = sv$id ? sv$id->length : 0, pl$id = sp$id ? sp$id->length : 0; ${out}(pl$id <= vl$id && (pl$id == 0 || (sv$id->bytes[0] == sp$id->bytes[0] && (pl$id == 1 || memcmp(sv$id->bytes + 1, sp$id->bytes + 1, (size_t)(pl$id - 1) * sizeof(uchar)) == 0)))); }');
+				return true;
+			case "__string_ends_with":
+				if (out == "")
+					return true;
+				var id = temporaries++,
+					value = valueOrNull(body.operand(row, 0)),
+					suffix = valueOrNull(body.operand(row, 1));
+				line('{ vstring *sv$id = (vstring*)$value, *ss$id = (vstring*)$suffix; int vl$id = sv$id ? sv$id->length : 0, sl$id = ss$id ? ss$id->length : 0; ${out}(sl$id <= vl$id && (sl$id == 0 || (sv$id->bytes[vl$id - 1] == ss$id->bytes[sl$id - 1] && (sl$id == 1 || memcmp(sv$id->bytes + (vl$id - sl$id), ss$id->bytes, (size_t)(sl$id - 1) * sizeof(uchar)) == 0)))); }');
+				return true;
+			case "__string_char_code_at":
+				if (out == "")
+					return true;
+				var id = temporaries++, value = valueOrNull(body.operand(row, 0)), index = v(body.operand(row, 1));
+				line('{ vstring *s$id = (vstring*)$value; ${out}(HLC_LIKELY(s$id && (unsigned)$index < (unsigned)s$id->length) ? (int)s$id->bytes[$index] : -1); }');
+				return true;
+			case "__string_is_space":
+				if (out == "")
+					return true;
+				var id = temporaries++, value = valueOrNull(body.operand(row, 0)), index = v(body.operand(row, 1));
+				line('{ vstring *s$id = (vstring*)$value; if( HLC_LIKELY(s$id && (unsigned)$index < (unsigned)s$id->length) ) { uchar c$id = s$id->bytes[$index]; ${out}((c$id > 8 && c$id < 14) || c$id == 32); } else ${out}false; }');
+				return true;
+			case "__string_length":
+				if (out == "")
+					return true;
+				var id = temporaries++, value = valueOrNull(body.operand(row, 0));
+				line('{ vstring *s$id = (vstring*)$value; ${out}(s$id ? s$id->length : 0); }');
+				return true;
+			case "__string_bytes":
+				if (out == "")
+					return true;
+				var id = temporaries++, value = valueOrNull(body.operand(row, 0));
+				line('{ vstring *s$id = (vstring*)$value; ${out}(s$id ? (vbyte*)s$id->bytes : NULL); }');
+				return true;
+			case "__std_int_f64":
+				if (out != "")
+					line('${out}float_to_int(${v(body.operand(row, 0))});');
+				return true;
+			case "__math_is_nan":
+				if (out != "")
+					line('${out}(isnan(${v(body.operand(row, 0))}) != 0);');
+				return true;
+			case "__math_is_finite":
+				if (out != "")
+					line('${out}(isfinite(${v(body.operand(row, 0))}) != 0);');
+				return true;
+			case "__math_abs":
+				if (out != "")
+					line('${out}fabs(${v(body.operand(row, 0))});');
+				return true;
+			case "__math_sqrt":
+				if (out != "")
+					line('${out}sqrt(${v(body.operand(row, 0))});');
+				return true;
+			case "__math_floor":
+				if (out != "")
+					line('${out}float_to_int(floor(${v(body.operand(row, 0))}));');
+				return true;
+			case "__math_ceil":
+				if (out != "")
+					line('${out}float_to_int(ceil(${v(body.operand(row, 0))}));');
+				return true;
+			case "__math_round":
+				if (out != "")
+					line('${out}float_to_int(floor(${v(body.operand(row, 0))} + 0.5));');
+				return true;
+			case "__math_min":
+				if (out != "") {
+					var id = temporaries++, a = v(body.operand(row, 0)), b = v(body.operand(row, 1));
+					line('{ double ma$id = $a, mb$id = $b; ${out}((ma$id != ma$id || mb$id != mb$id) ? (double)NAN : (ma$id < mb$id ? ma$id : (mb$id < ma$id ? mb$id : (signbit(ma$id) ? ma$id : mb$id)))); }');
+				}
+				return true;
+			case "__math_max":
+				if (out != "") {
+					var id = temporaries++, a = v(body.operand(row, 0)), b = v(body.operand(row, 1));
+					line('{ double ma$id = $a, mb$id = $b; ${out}((ma$id != ma$id || mb$id != mb$id) ? (double)NAN : (ma$id > mb$id ? ma$id : (mb$id > ma$id ? mb$id : (signbit(ma$id) ? mb$id : ma$id)))); }');
+				}
+				return true;
+			case "__int64_of_int":
+				if (out != "")
+					line('${out}(int64)${v(body.operand(row, 0))};');
+				return true;
+			case "__int64_from_float":
+				if (out != "")
+					line('${out}(int64)float_to_int64(${v(body.operand(row, 0))});');
+				return true;
+			case "__int64_make":
+				if (out != "")
+					line('${out}(int64)(((uint64)(uint32_t)${v(body.operand(row, 0))} << 32) | (uint32_t)${v(body.operand(row, 1))});');
+				return true;
+			case "__int64_add":
+				if (out != "")
+					line('${out}(int64)((uint64)${v(body.operand(row, 0))} + (uint64)${v(body.operand(row, 1))});');
+				return true;
+			case "__int64_sub":
+				if (out != "")
+					line('${out}(int64)((uint64)${v(body.operand(row, 0))} - (uint64)${v(body.operand(row, 1))});');
+				return true;
+			case "__int64_neg":
+				if (out != "")
+					line('${out}(int64)(0 - (uint64)${v(body.operand(row, 0))});');
+				return true;
+			case "__int64_mul":
+				if (out != "")
+					line('${out}(int64)((uint64)${v(body.operand(row, 0))} * (uint64)${v(body.operand(row, 1))});');
+				return true;
+			case "__int64_and":
+				if (out != "")
+					line('${out}(${v(body.operand(row, 0))} & ${v(body.operand(row, 1))});');
+				return true;
+			case "__int64_or":
+				if (out != "")
+					line('${out}(${v(body.operand(row, 0))} | ${v(body.operand(row, 1))});');
+				return true;
+			case "__int64_xor":
+				if (out != "")
+					line('${out}(${v(body.operand(row, 0))} ^ ${v(body.operand(row, 1))});');
+				return true;
+			case "__int64_shl":
+				if (out != "") {
+					var a = v(body.operand(row, 0)), s = v(body.operand(row, 1));
+					line('${out}((unsigned)$s >= 64u ? (int64)0 : (int64)((uint64)$a << $s));');
+				}
+				return true;
+			case "__int64_shr":
+				if (out != "") {
+					var id = temporaries++, a = v(body.operand(row, 0)), s = v(body.operand(row, 1));
+					line('{ int64 sv$id = $a; int sh$id = $s; if( (unsigned)sh$id >= 64u ) ${out}(sv$id < 0 ? (int64)-1 : (int64)0); else if( sh$id == 0 ) ${out}sv$id; else { uint64 sr$id = (uint64)sv$id >> sh$id; if( sv$id < 0 ) sr$id |= ~(uint64)0 << (64 - sh$id); ${out}(int64)sr$id; } }');
+				}
+				return true;
+			case "__int64_ushr":
+				if (out != "") {
+					var a = v(body.operand(row, 0)), s = v(body.operand(row, 1));
+					line('${out}((unsigned)$s >= 64u ? (int64)0 : (int64)((uint64)$a >> $s));');
+				}
+				return true;
+			case "__int64_compare":
+				if (out != "") {
+					var a = v(body.operand(row, 0)), b = v(body.operand(row, 1));
+					line('${out}($a < $b ? -1 : $a > $b ? 1 : 0);');
+				}
+				return true;
+			case "__int64_unsigned_compare":
+				if (out != "") {
+					var a = v(body.operand(row, 0)), b = v(body.operand(row, 1));
+					line('${out}((uint64)$a < (uint64)$b ? -1 : (uint64)$a > (uint64)$b ? 1 : 0);');
+				}
+				return true;
+			case "__f64_to_i64_bits":
+				if (out != "") {
+					var id = temporaries++;
+					line('{ double fx$id = ${v(body.operand(row, 0))}; int64 ix$id; memcpy(&ix$id, &fx$id, 8); ${out}ix$id; }');
+				}
+				return true;
+			case "__i64_to_f64_bits":
+				if (out != "") {
+					var id = temporaries++;
+					line('{ int64 ix$id = ${v(body.operand(row, 0))}; double fx$id; memcpy(&fx$id, &ix$id, 8); ${out}fx$id; }');
+				}
+				return true;
+			case "__float_to_f32_bits":
+				if (out != "") {
+					var id = temporaries++;
+					line('{ float fx$id = (float)${v(body.operand(row, 0))}; int ix$id; memcpy(&ix$id, &fx$id, 4); ${out}ix$id; }');
+				}
+				return true;
+			case "__f32_bits_to_float":
+				if (out != "") {
+					var id = temporaries++;
+					line('{ int ix$id = ${v(body.operand(row, 0))}; float fx$id; memcpy(&fx$id, &ix$id, 4); ${out}(double)fx$id; }');
+				}
+				return true;
+			case "__f32_to_i32_bits":
+				if (out != "") {
+					var id = temporaries++;
+					line('{ float fx$id = ${v(body.operand(row, 0))}; int ix$id; memcpy(&ix$id, &fx$id, 4); ${out}ix$id; }');
+				}
+				return true;
+			case "__i32_to_f32_bits":
+				if (out != "") {
+					var id = temporaries++;
+					line('{ int ix$id = ${v(body.operand(row, 0))}; float fx$id; memcpy(&fx$id, &ix$id, 4); ${out}fx$id; }');
+				}
+				return true;
+			default:
+				return lowerDirectScalarArrayCall(row, base, name, out);
+		}
+	}
+
+	/** Direct inline fast paths for scalar (non-pointer) array `resize` and `pop` natives. */
+	function lowerDirectScalarArrayCall(row:Int, base:String, name:String, out:String):Bool {
+		var isResize = StringTools.startsWith(name, "__array_resize_");
+		var isPop = !isResize && StringTools.startsWith(name, "__array_pop_");
+		if (!isResize && !isPop)
+			return false;
+		var suffix = name.substr(isResize ? "__array_resize_".length : "__array_pop_".length);
+		var storage = switch suffix {
+			case "i32": "int";
+			case "i64": "int64";
+			case "f64": "double";
+			case "f32": "float";
+			case "i8": "int8_t";
+			case "u8": "uint8_t";
+			case "i16": "int16_t";
+			case "u16": "uint16_t";
+			case "u32": "uint32_t";
+			case "u64": "uint64_t";
+			case "bool": "bool";
+			default: null;
+		};
+		if (storage == null)
+			return false;
+		var native = module.requireSlot(base), slow = callOf(row, native), id = temporaries++;
+		var receiver = v(body.operand(row, 0));
+		if (isResize) {
+			var len = v(body.operand(row, 1));
+			line('{ varray *a$id = (varray*)$receiver; int nl$id = $len; if( HLC_LIKELY(a$id && (unsigned)nl$id <= (unsigned)a$id->capacity) ) { int ol$id = a$id->size; if( nl$id != ol$id ) { int lo$id = nl$id < ol$id ? nl$id : ol$id, hi$id = nl$id > ol$id ? nl$id : ol$id; memset(hl_aptr(a$id,$storage) + lo$id, 0, (size_t)(hi$id - lo$id) * sizeof($storage)); } a$id->size = nl$id; } else $slow; }');
+		} else {
+			var resultType = types.cType(module.slotResult(native));
+			var assignPop = out == "" ? "" : '${out}($resultType)hl_aptr(a$id,$storage)[n$id]; ';
+			line('{ varray *a$id = (varray*)$receiver; if( HLC_LIKELY(a$id && a$id->size > 0) ) { int n$id = --a$id->size; ${assignPop}hl_aptr(a$id,$storage)[n$id] = 0; } else ${out}$slow; }');
 		}
 		return true;
 	}

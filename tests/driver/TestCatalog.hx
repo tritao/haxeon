@@ -123,6 +123,7 @@ class TestCatalog {
 		"DeclarationChangesMain",
 		"IrStoreRestartMain",
 		"BackendUnitCacheRestartMain",
+		"HlcLeafOptMain",
 		"StoredModulesRestartMain",
 		"MultiEditRestartReplayMain",
 		"IrFunctionDigestMain",

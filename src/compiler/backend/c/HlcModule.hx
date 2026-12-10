@@ -227,6 +227,20 @@ class HlcModule {
 		return types.signature(slotTypes[slot]).result;
 
 	/**
+	 * The Haxeon runtime primitive name (`__string_starts_with`, `__math_floor`, ...) backing IR function `name` when it is
+	 * a `haxeon_runtime` `@:hlNative`, or `name` itself otherwise.
+	 */
+	public function runtimeNativeName(name:String):String {
+		var slot = slots.get(name);
+		if (slot != null && slot >= 0 && slot < nativeSymbols.length) {
+			var symbol = nativeSymbols[slot];
+			if (symbol != null && StringTools.startsWith(symbol, "realtime_"))
+				return symbol.substr("realtime_".length);
+		}
+		return name;
+	}
+
+	/**
 	 * The C function a native of `library` is, by the convention of its library's `HL_NAME`: the VM's own natives are `hl_`,
 	 * the Haxeon runtime's `realtime_`. Natives of other libraries, which load at run time, are called through the slot table.
 	 */
@@ -614,6 +628,16 @@ class HlcModule {
 		// the generated code's stores are a family of write barriers of their own (gc_write.h)
 		buffer.add('#define HL_GC_WRITE_FAMILY "aot"\n');
 		buffer.add("#include <hlc_prelude.h>\n\n");
+		// Branch hints for inline fast paths and noreturn on hl_jit_null_field_access so null-check error paths stay cold
+		// and the C compiler can propagate non-nullness past field checks.
+		buffer.add("#if defined(__GNUC__)\n");
+		buffer.add("#define HLC_LIKELY(x) __builtin_expect(!!(x), 1)\n");
+		buffer.add("#define HLC_UNLIKELY(x) __builtin_expect(!!(x), 0)\n");
+		buffer.add("void hl_jit_null_field_access( int fhash ) __attribute__((noreturn));\n");
+		buffer.add("#else\n");
+		buffer.add("#define HLC_LIKELY(x) (x)\n");
+		buffer.add("#define HLC_UNLIKELY(x) (x)\n");
+		buffer.add("#endif\n\n");
 		if (readsValueArrays) {
 			var helper = new StringBuf();
 			var helperUsage = new HlcUsage();
