@@ -71,9 +71,12 @@ class CompilerClient {
 			buildRoot:String, projectRoot:String, output:String, target:String, fallback:Void->Int,
 			?session:build.BuildSession, background:Bool = false):Int {
 		var home = sources.home, compilerSource = sources.compilerSource;
+		var serverMode = ProcessRunner.environmentValue("HAXEON_COMPILER_SERVER");
+		if (serverMode == "once")
+			return background ? 0 : runOneShotServer(command, sources, arguments, buildRoot, fallback, session);
 		// On Windows the interpreted CLI (scripts/haxeon.cmd) starts a worker but never connects to it, so only the
 		// compiled CLI uses one there.
-		if (ProcessRunner.environmentValue("HAXEON_COMPILER_SERVER") == "0"
+		if (serverMode == "0"
 			|| (Sys.systemName() != "Linux" && Sys.systemName() != "Mac"
 			&& Sys.systemName() != "Windows") #if eval || Sys.systemName() == "Windows" #end)
 			return fallback();
@@ -133,55 +136,14 @@ class CompilerClient {
 							release();
 							release = null;
 						}
-						var releaseBuild = lockBuild(directory, version + "-worker");
-						try {
-							ensureArtifact(compilerSource, workerArtifact, home, build.CompilerSources.WORKER_MAIN,
-								session == null ? null : session.digests, true, prebuiltWorker);
-						} catch (error:Dynamic) {
-							releaseBuild();
-							throw error;
-						}
-						releaseBuild();
-						program = [build.HashLinkPath.executable(home)];
-						if (profilePort != null) {
-							program.push("--diagnostics");
-							program.push(profilePort);
-						}
-						program.push(workerArtifact);
+						program = buildWorkerProgram(directory, version, compilerSource, home, profilePort, session,
+							prebuiltWorker);
 					}
 					if (release != null) {
 						release();
 						release = null;
 					}
-					if (Sys.systemName() == "Windows") {
-						if (startWindowsWorker(home, program.concat([statePath]), logPath) != 0)
-							throw new InternalError("Could not start compiler worker");
-					} else {
-						var libraryVariable = Sys.systemName() == "Mac" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH",
-							libraryPath = build.HashLinkPath.libraryPath(home)
-								.concat([ProcessRunner.environmentValue(libraryVariable)])
-								.filter(value -> value != null && value.length > 0)
-								.join(":"),
-							launch = program.concat([statePath]).map(SysTools.quoteUnixArg).join(" ");
-						// The shell redirects its own three streams first, so neither the worker nor the subshell that
-						// `&` makes of the command list can keep the caller's pipes open after the build exits. The worker
-						// leaves the build's session itself (CompilerServer.serve).
-						var status = Sys.command("sh", [
-							"-c",
-							"exec < /dev/null > " + SysTools.quoteUnixArg(logPath) + " 2>&1; umask 077; cd "
-								+ SysTools.quoteUnixArg(home)
-								+ " && export "
-								+ libraryVariable
-								+ "="
-								+ SysTools.quoteUnixArg(libraryPath) // The shell ignores SIGHUP for the worker instead of nohup: macOS strips DYLD_* from what a system
-								// binary such as nohup starts, and the worker would start without the runtime's library path.
-								+ " && trap '' HUP && "
-								+ launch
-								+ " &"
-						]);
-						if (status != 0)
-							throw new InternalError("Could not start compiler worker");
-					}
+					startWorkerProcess(home, program, statePath, logPath);
 					var deadline = Sys.time() + 30;
 					while (connection == null && Sys.time() < deadline) {
 						Sys.sleep(0.05);
@@ -251,6 +213,134 @@ class CompilerClient {
 					+ Std.string(error));
 				return fallback();
 			}
+		}
+	}
+
+	/**
+	 * Compiles once through a one-shot compile server (`CompilerServer --once`, ADR 0025 Slice D2.2): the server answers
+	 * the client as soon as the output is published, closes the connection, flushes its query store off the client's wait
+	 * path, removes its rendezvous file, and exits without leaving a resident worker behind. Falls back to `fallback` on
+	 * unsupported hosts or if the one-shot server cannot start.
+	 */
+	public static function runOneShotServer(command:String, sources:build.AotCompiler.SourcesDigest,
+			arguments:Array<String>, buildRoot:String, fallback:Void->Int, ?session:build.BuildSession):Int {
+		if ((Sys.systemName() != "Linux" && Sys.systemName() != "Mac"
+			&& Sys.systemName() != "Windows") #if eval || Sys.systemName() == "Windows" #end)
+			return fallback();
+		var home = sources.home, compilerSource = sources.compilerSource;
+		var connection:Null<Connection> = null;
+		var statePath:Null<String> = null;
+		try {
+			var profilePort = ProcessRunner.environmentValue("HAXEON_COMPILER_PROFILE_PORT");
+			if (profilePort != null) {
+				var port = Std.parseInt(profilePort);
+				if (port == null || port < 1 || port > 65535)
+					throw new InternalError("HAXEON_COMPILER_PROFILE_PORT must be a TCP port from 1 to 65535");
+			}
+			var directory = preparedSessionDirectory();
+			var prebuilt = profilePort == null ? build.AotCompiler.programOf(sources) : null;
+			var program:Array<String>;
+			if (prebuilt != null)
+				program = prebuilt.command.concat(["serve", "--once"]);
+			else {
+				var version = workerVersion(command, compilerSource, home, buildRoot, profilePort, session, null);
+				var workerArtifact = Path.join([directory, version + ".hl"]);
+				var prebuiltWorker = compilerSource != null && !FileSystem.exists(workerArtifact)
+					? build.CompilerSources.prebuiltWorker(home, compilerSource,
+						session == null ? null : session.digests) : null;
+				program = buildWorkerProgram(directory, version, compilerSource, home, profilePort, session,
+					prebuiltWorker)
+					.concat(["--once"]);
+			}
+			var nonce = StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase() + "-"
+				+ StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase();
+			statePath = Path.join([directory, "once-" + nonce + ".json"]);
+			var logPath = Path.join([directory, "once-" + nonce + ".log"]);
+			startWorkerProcess(home, program, statePath, logPath);
+			var deadline = Sys.time() + 30;
+			while (connection == null && Sys.time() < deadline) {
+				Sys.sleep(0.05);
+				connection = connect(statePath);
+			}
+			if (connection == null)
+				throw new InternalError("One-shot compiler server did not become ready; see " + logPath);
+			var socket = connection.socket;
+			socket.setTimeout(600);
+			CompilerServerProtocol.writeRequest(socket.output, connection.token,
+				Compile(withQueryStore(arguments, buildRoot)));
+			while (true) {
+				switch CompilerServerProtocol.readResponse(socket.input) {
+					case Message(text):
+						build.BuildOutput.line(text);
+					case Diagnostics(text):
+						build.BuildOutput.error(text);
+					case Status(code):
+						socket.close();
+						connection = null;
+						return code;
+				}
+			}
+		} catch (error:Dynamic) {
+			if (connection != null)
+				try
+					connection.socket.close()
+				catch (_:Dynamic) {}
+			build.BuildOutput.line("One-shot compiler server unavailable; using direct compilation: "
+				+ Std.string(error));
+			return fallback();
+		}
+	}
+
+	static function buildWorkerProgram(directory:String, version:String, compilerSource:Null<String>, home:String,
+			profilePort:Null<String>, ?session:build.BuildSession, ?prebuiltWorker:String):Array<String> {
+		var workerArtifact = Path.join([directory, version + ".hl"]);
+		var releaseBuild = lockBuild(directory, version + "-worker");
+		try {
+			ensureArtifact(compilerSource, workerArtifact, home, build.CompilerSources.WORKER_MAIN,
+				session == null ? null : session.digests, true, prebuiltWorker);
+		} catch (error:Dynamic) {
+			releaseBuild();
+			throw error;
+		}
+		releaseBuild();
+		var program = [build.HashLinkPath.executable(home)];
+		if (profilePort != null) {
+			program.push("--diagnostics");
+			program.push(profilePort);
+		}
+		program.push(workerArtifact);
+		return program;
+	}
+
+	static function startWorkerProcess(home:String, program:Array<String>, statePath:String, logPath:String):Void {
+		if (Sys.systemName() == "Windows") {
+			if (startWindowsWorker(home, program.concat([statePath]), logPath) != 0)
+				throw new InternalError("Could not start compiler worker");
+		} else {
+			var libraryVariable = Sys.systemName() == "Mac" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH",
+				libraryPath = build.HashLinkPath.libraryPath(home)
+					.concat([ProcessRunner.environmentValue(libraryVariable)])
+					.filter(value -> value != null && value.length > 0)
+					.join(":"),
+				launch = program.concat([statePath]).map(SysTools.quoteUnixArg).join(" ");
+			// The shell redirects its own three streams first, so neither the worker nor the subshell that
+			// `&` makes of the command list can keep the caller's pipes open after the build exits. The worker
+			// leaves the build's session itself (CompilerServer.serve).
+			var status = Sys.command("sh", [
+				"-c",
+				"exec < /dev/null > " + SysTools.quoteUnixArg(logPath) + " 2>&1; umask 077; cd "
+					+ SysTools.quoteUnixArg(home)
+					+ " && export "
+					+ libraryVariable
+					+ "="
+					+ SysTools.quoteUnixArg(libraryPath) // The shell ignores SIGHUP for the worker instead of nohup: macOS strips DYLD_* from what a system
+					// binary such as nohup starts, and the worker would start without the runtime's library path.
+					+ " && trap '' HUP && "
+					+ launch
+					+ " &"
+			]);
+			if (status != 0)
+				throw new InternalError("Could not start compiler worker");
 		}
 	}
 
@@ -896,7 +986,7 @@ class CompilerClient {
 			programName = ~/^[0-9a-f]{64}\.hl$/,
 			logName = ~/^[0-9a-f]{64}-[0-9a-f]{16}\.log$/,
 			temporaryName =
-				~/^([0-9a-f]{64}(\.hl\.tmp\.[0-9]+|-[0-9a-f]{16}\.json\.([0-9a-f]{64}\.tmp|touch\.[0-9]+))|start-worker-[0-9a-f-]+\.cmd)$/,
+				~/^([0-9a-f]{64}(\.hl\.tmp\.[0-9]+|-[0-9a-f]{16}\.json\.([0-9a-f]{64}\.tmp|touch\.[0-9]+))|start-worker-[0-9a-f-]+\.cmd|once-[0-9a-f-]+\.(json(\.[0-9a-f]{64}\.tmp)?|log))$/,
 			liveVersions:Map<String, Bool> = [],
 			cutoff = (Sys.time() - 24 * 60 * 60) * 1000;
 		for (entry in entries) {

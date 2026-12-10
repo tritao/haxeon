@@ -55,12 +55,12 @@ with tempfile.TemporaryDirectory(prefix='haxeon-compiler-server-') as directory:
                 assert contents_by_id.setdefault(build_id, content) == content, (content, build_id)
         return p.stdout
     hashlink = pathlib.Path(subprocess.check_output([str(repo / 'scripts/hashlink-path.sh')], text=True).strip())
-    def worker(state):
+    def worker(state, extra_args=()):
         # The worker program: the compiler built ahead of time when it is current (build.AotCompiler), which needs no bytecode
         # in the session directory, else the VM with the worker bytecode built there.
         programs = list(states.glob('*.hl'))
         command = [str(programs[0])] if programs else [str(hashlink / 'haxeon-aot'), 'serve']
-        return subprocess.Popen(([str(hashlink / 'hl')] if programs else []) + command + [str(state)], env=env,
+        return subprocess.Popen(([str(hashlink / 'hl')] if programs else []) + command + list(extra_args) + [str(state)], env=env,
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     def run(expected, output='host/main.hl'):
         p = subprocess.run([str(hashlink / 'hl'), str(root / 'build' / output)], env=env, timeout=20)
@@ -229,6 +229,48 @@ with tempfile.TemporaryDirectory(prefix='haxeon-compiler-server-') as directory:
         clean_binary, clean_stats = fixed_build('fixed-alone', False)
         assert recovered_binary == clean_binary, 'suggestion search changed the recovered build output'
         assert recovered_stats == clean_stats, (recovered_stats, clean_stats)
+        # One-shot server mode (`serve --once STATE`, ADR 0025 Slice D2.2): answers one compile request, flushes its
+        # query store off the client's wait path, removes its state file, and exits cleanly with no resident worker left.
+        source('17')
+        once_state = states / 'once-direct.json'
+        once_output = root / 'build/once-direct.hl'
+        once_store = root / 'build/once-store'
+        once_worker = worker(once_state, ['--once'])
+        try:
+            deadline = time.monotonic() + 30
+            while not once_state.exists() and once_worker.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert once_state.exists(), 'one-shot server did not publish its state'
+            once_descriptor = json.loads(once_state.read_text())
+            assert not once_descriptor.get('canRetire'), once_descriptor
+            assert once_descriptor.get('idleSeconds') == 0, once_descriptor
+            with socket.create_connection(('127.0.0.1', once_descriptor['port']), timeout=120) as client:
+                arguments = ['--target=hl', '--entry=Main', '--root=' + str(root / 'src'),
+                             '--output=' + str(once_output), '--query-store=' + str(once_store), str(main)]
+                body = json.dumps({'token': once_descriptor['token'], 'arguments': arguments}).encode()
+                client.sendall(struct.pack('<i', len(body)) + body)
+                with client.makefile() as responses:
+                    once_responses = [json.loads(line) for line in responses]
+            assert once_responses[-1]['status'] == 0, once_responses
+            run(17, 'once-direct.hl')
+            assert once_worker.wait(timeout=30) == 0, 'one-shot server did not exit cleanly after one request'
+            assert not once_state.exists(), 'one-shot server did not remove its state file'
+            assert any(once_store.rglob('*')), 'one-shot server did not flush its query store'
+        finally:
+            if once_worker.poll() is None:
+                stop(once_state)
+                once_worker.wait(timeout=10)
+        # CLI opt-in via HAXEON_COMPILER_SERVER=once runs through the one-shot server without leaving a resident worker.
+        resident_before = set(p.name for p in states.glob('*.json') if not p.name.startswith('once-'))
+        once_cli_output = build(extra=('--output=build/once-cli.hl',), environment=dict(env, HAXEON_COMPILER_SERVER='once'))
+        assert 'reusing compiler session' not in once_cli_output and 'interpreting the compiler' not in once_cli_output, once_cli_output
+        run(17, 'once-cli.hl')
+        resident_after = set(p.name for p in states.glob('*.json') if not p.name.startswith('once-'))
+        assert resident_after == resident_before, (resident_before, resident_after)
+        deadline = time.monotonic() + 30
+        while list(states.glob('once-*.json')) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not list(states.glob('once-*.json')), 'one-shot CLI server left its state file behind'
         source('13')
         fallback = dict(env, HAXEON_COMPILER_SERVER='0')
         workers = set(states.glob('*.hl'))
@@ -239,7 +281,7 @@ with tempfile.TemporaryDirectory(prefix='haxeon-compiler-server-') as directory:
         assert len(set(states.glob('*.hl')) - workers) == (0 if aot else 1), 'one-shot build did not use a compiled compiler'
         source('unknown_value')
         build(success=False, extra=('--output=build/fallback.hl',), environment=fallback)
-        print('PASS: compiler worker reuse, retirement limits, error recovery, suggestion isolation, sidecars, disconnect cancellation, restart, and compiled one-shot fallback')
+        print('PASS: compiler worker reuse, retirement limits, error recovery, suggestion isolation, sidecars, disconnect cancellation, restart, one-shot server, and compiled one-shot fallback')
     finally:
         for state in states.glob('*.json'):
             stop(state)

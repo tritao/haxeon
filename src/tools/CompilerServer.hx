@@ -7,6 +7,7 @@ import compiler.core.PeakProbe;
 import compiler.tools.CompilerArguments;
 import compiler.tools.CompilerDriver;
 import compiler.tools.CompilerRequest;
+import compiler.tools.CompilerRequest.QueryStoreMode;
 import compiler.tools.CompilerServerProtocol;
 import compiler.tools.CompilerSession;
 import compiler.tools.DiagnosticPrinter;
@@ -46,32 +47,53 @@ class CompilerServer {
 		run(Sys.args());
 
 	/**
-		Serves with `arguments`: the rendezvous path, then optionally `--owner=PID`, the process this worker belongs to (a
-		test driver's), whose end ends it too.
+		Serves with `arguments`: the rendezvous path, optionally `--once` (serve one compile request, answer the client, flush
+		the query store and exit), and optionally `--owner=PID`, the process this worker belongs to (a test driver's), whose
+		end ends it too.
 	**/
 	public static function run(arguments:Array<String>):Void {
-		var owner:Null<Int> = null;
-		if (arguments.length == 2 && StringTools.startsWith(arguments[1], OWNER_OPTION))
-			owner = Std.parseInt(arguments[1].substr(OWNER_OPTION.length));
-		if (arguments.length < 1 || arguments.length > 2 || (arguments.length == 2 && owner == null))
-			throw new InternalError("Usage: CompilerServer STATE [" + OWNER_OPTION + "PID]");
-		serve(arguments[0], owner);
+		var statePath:Null<String> = null, owner:Null<Int> = null, once = false;
+		for (argument in arguments) {
+			if (argument == ONCE_OPTION) {
+				if (once)
+					throw new InternalError(USAGE);
+				once = true;
+			} else if (StringTools.startsWith(argument, OWNER_OPTION)) {
+				if (owner != null)
+					throw new InternalError(USAGE);
+				owner = Std.parseInt(argument.substr(OWNER_OPTION.length));
+				if (owner == null)
+					throw new InternalError(USAGE);
+			} else if (StringTools.startsWith(argument, "-") || statePath != null)
+				throw new InternalError(USAGE);
+			else
+				statePath = argument;
+		}
+		if (statePath == null)
+			throw new InternalError(USAGE);
+		serve(statePath, owner, once);
 	}
 
 	static inline final OWNER_OPTION = "--owner=";
+	static inline final ONCE_OPTION = "--once";
+	static inline final USAGE = "Usage: CompilerServer [--once] STATE [--owner=PID]";
 
 	/**
-		Serves requests until idle, publishing how to reach it at `statePath` (the rendezvous `CompilerClient` reads). With an
-		`owner`, the worker belongs to that process: it stays in its session and exits once it is gone.
+		Serves requests until idle (or one compile request when `once` is true), publishing how to reach it at `statePath`
+		(the rendezvous `CompilerClient` reads). With an `owner`, the worker belongs to that process: it stays in its session
+		and exits once it is gone.
 	**/
-	public static function serve(statePath:String, ?owner:Int):Void {
+	public static function serve(statePath:String, ?owner:Int, once:Bool = false):Void {
 		// A build's worker outlives the build that started it, so whatever stops that build's process group must not stop
 		// it. An owned worker is the opposite: it must not outlive its owner, even in a compile that never ends.
 		if (owner == null)
 			Environment.leaveSession();
 		else
 			exitWithOwner(owner);
-		ProcessMemory.compileServer();
+		if (once)
+			ProcessMemory.oneShotCompile();
+		else
+			ProcessMemory.compileServer();
 		var token = SecureRandom.bytes(32).toHex();
 		var listener = new Socket(), session = new CompilerSession();
 		listener.bind(new Host("127.0.0.1"), 0);
@@ -82,8 +104,8 @@ class CompilerServer {
 			port: listener.host().port,
 			token: token,
 			pid: Environment.id(),
-			idleSeconds: idleSeconds,
-			canRetire: true
+			idleSeconds: once ? 0 : idleSeconds,
+			canRetire: !once
 		});
 		var temporaryState = statePath + "." + token + ".tmp";
 		function publishState():Void {
@@ -91,7 +113,11 @@ class CompilerServer {
 			CompilerDriver.replaceFile(temporaryState, statePath);
 		}
 		publishState();
-		var startedAt = Sys.time(), hadClient = false, shutdown:Null<Socket> = null, live = false;
+		var startedAt = Sys.time(),
+			hadClient = false,
+			shutdown:Null<Socket> = null,
+			live = false,
+			onceBuilt:Null<CompilerRequest> = null;
 		try {
 			var running = true;
 			var idleDeadline = Sys.time() + idleSeconds;
@@ -137,13 +163,17 @@ class CompilerServer {
 							client.close();
 						case Background(arguments):
 							hadClient = true;
+							if (once)
+								running = false;
 							// The requester only warms the session (a live run that starts from a module it built before), so it is
 							// answered at once and the compile runs to completion with nobody waiting; later requests queue behind
 							// it.
 							send(client, Status(0));
 							client.close();
 							answered = true;
-							var started = Sys.time(), parsed = CompilerArguments.parse(arguments);
+							var started = Sys.time(),
+								parsed = CompilerArguments.parse(once
+									? arguments.concat([compiler.CompileOptions.NO_KEEP_SESSION]) : arguments);
 							live = live || parsed.live;
 							var retyped = compileConnected(null, parsed, session);
 							built = parsed;
@@ -152,9 +182,12 @@ class CompilerServer {
 						case Compile(arguments):
 							hadClient = true;
 							compiled = true;
+							if (once)
+								running = false;
 							var started = Sys.time();
 							var bytesBefore = Collector.allocatedBytes(), allocationsBefore = Collector.allocations();
-							var parsed = CompilerArguments.parse(arguments);
+							var parsed = CompilerArguments.parse(once
+								? arguments.concat([compiler.CompileOptions.NO_KEEP_SESSION]) : arguments);
 							request = parsed;
 							live = live || parsed.live;
 							var retyped = compileConnected(client, parsed, session);
@@ -195,8 +228,12 @@ class CompilerServer {
 						awaitRequesterClose(client);
 					client.close();
 				}
-				if (built != null)
-					session.deferQueryStore(built);
+				if (built != null) {
+					if (once)
+						onceBuilt = built;
+					else
+						session.deferQueryStore(built);
+				}
 				// Only after a compile: a collection after pings would land on the next edit's path.
 				if (compiled) {
 					// What the session keeps from one edit to the next: the build's result and its response are gone.
@@ -205,7 +242,8 @@ class CompilerServer {
 					if (PeakProbe.on())
 						Sys.stderr().writeString("store request-done mapped "
 							+ Std.string(Math.round(QueryStoreFiles.mappedBytes() / 1048576)) + " MB\n");
-					ProcessMemory.betweenRequests();
+					if (!once)
+						ProcessMemory.betweenRequests();
 				}
 				if (activity)
 					idleDeadline = Sys.time() + idleSeconds;
@@ -214,7 +252,10 @@ class CompilerServer {
 			Sys.stderr().writeString("Compiler server stopped: " + Std.string(error) + "\n");
 		}
 		recordLiveState(session);
-		saveQueryStore(session);
+		if (once)
+			saveOneShotQueryStore(session, onceBuilt);
+		else
+			saveQueryStore(session);
 		// Keep accepting connections in the kernel until the history and the store are ready for a replacement.
 		// Remove the rendezvous before closing, so a new worker can only publish after this deletion.
 		try {
@@ -393,6 +434,23 @@ class CompilerServer {
 		Sys.println(unwritten == null
 			? 'wrote the query store: ${Math.round((Sys.time() - started) * 1000)} ms' : "query store not written: "
 			+ unwritten);
+	}
+
+	/**
+		Writes the query store of a one-shot server (`--once`) after answering its client, dropping the compiler and session
+		caches before streaming (`CompilerSession.saveOneShotQueryStore`).
+	**/
+	static function saveOneShotQueryStore(session:CompilerSession, request:Null<CompilerRequest>):Void {
+		if (request == null || !request.queryStore.match(ReadWrite(_)))
+			return;
+		var started = Sys.time();
+		try {
+			var written = session.saveOneShotQueryStore(request);
+			Sys.println(written
+				? 'wrote the query store: ${Math.round((Sys.time() - started) * 1000)} ms'
+				: "query store not written: another process held the store lock");
+		} catch (error:haxe.Exception)
+			Sys.println("query store not written: " + error.message);
 	}
 
 	static function recordLiveState(session:CompilerSession):Void {
