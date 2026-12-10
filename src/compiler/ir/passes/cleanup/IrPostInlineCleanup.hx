@@ -69,6 +69,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	final licmStatsEnabled:Bool;
 	final gvnStatsEnabled:Bool;
 
+	var soleBodies:Null<haxe.ds.ObjectMap<IrBody, Bool>> = null;
 	var eliminatedObjects = 0;
 	var eliminatedEnums = 0;
 	var eliminatedArrays = 0;
@@ -113,7 +114,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		return false;
 
 	override public function hasPrepare():Bool
-		return false;
+		return memos == null;
 
 	override public function usesParallelIndex():Bool
 		return false;
@@ -127,7 +128,20 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	override public function summarize(fn:IrFunction):Int
 		return 0;
 
-	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {}
+	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
+		if (memos == null)
+			soleBodies = IrFunction.soleBodies(functions);
+	}
+
+	inline function acquireEditable(body:IrBody, s:IrPassScratch):IrBody {
+		var sole = soleBodies;
+		if (sole != null && sole.get(body) == true) {
+			var claimed = body.claim();
+			if (claimed != null)
+				return claimed;
+		}
+		return body.forEditing(s.bodyBuilder);
+	}
 
 	override public function fact(kind:Int, key:String):Int {
 		return switch kind {
@@ -168,7 +182,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			if (sroa.hasEliminableCandidate(currentBody, objects, preserveBindings)) {
 				var s = parallel() ? IrPassScratch.worker() : scratch;
 				localScratch = s;
-				var thawed = currentBody.forEditing(s.bodyBuilder);
+				var thawed = acquireEditable(currentBody, s);
 				var before = thawed.edits;
 				var eliminated = sroa.runOn(thawed, objects, preserveBindings);
 				if (eliminated > 0 && thawed.edits != before) {
@@ -194,7 +208,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 					var s:IrPassScratch = localScratch != null
 						? localScratch : (parallel() ? IrPassScratch.worker() : scratch);
 					localScratch = s;
-					var thawed = currentBody.forEditing(s.bodyBuilder);
+					var thawed = acquireEditable(currentBody, s);
 					if (thawed != currentBody && currentBody.edited)
 						bce.analyze(thawed, allArrayTypes);
 					var before = thawed.edits;
@@ -243,7 +257,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			graphReady = true;
 			if (count > 0) {
 				if (edited == null) {
-					var thawed = currentBody.forEditing(s.bodyBuilder);
+					var thawed = acquireEditable(currentBody, s);
 					if (thawed != currentBody && currentBody.edited)
 						licm.analyze(thawed, s.bodyGraph, objects);
 					var before = thawed.edits;
@@ -286,7 +300,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			var count = gvn.analyze(currentBody, s.bodyGraph, objects, graphReady);
 			if (count > 0) {
 				if (edited == null) {
-					var thawed = currentBody.forEditing(s.bodyBuilder);
+					var thawed = acquireEditable(currentBody, s);
 					if (thawed != currentBody && currentBody.edited)
 						gvn.analyze(thawed, s.bodyGraph, objects, false);
 					var before = thawed.edits;
@@ -319,8 +333,12 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			gvn.releaseLargeBuffers();
 		}
 
+		if (localScratch != null)
+			localScratch.releaseLargeBuffers();
 		if (!mutated || edited == null)
 			return fn;
+		if (memos == null)
+			edited.freeze(false);
 		return IrFunction.ofOwnedBody(edited);
 	}
 
