@@ -164,27 +164,16 @@ class IrFunction {
 	 */
 	public final version:Int;
 
-	@:processWide("numbers function objects; a number is never given twice and names only the object it was given to")
-	static var lastVersion = 0;
-
-	@:processWide("synchronizes `lastVersion` across worker threads in parallel IR stages")
-	static final versionLock = new sys.thread.Mutex();
+	@:processWide("numbers function objects under a data-owning lock; a number is never given twice and names only the object it was given to")
+	static final versions = new portable.Locked<{last:Int}>({last: 0});
 
 	/** A number no function object has, for a memo that numbers what it made besides functions (`IrInliner`). */
-	public static function newVersion():Int {
-		versionLock.acquire();
-		var next = ++lastVersion;
-		versionLock.release();
-		return next;
-	}
+	public static function newVersion():Int
+		return versions.with(state -> ++state.last);
 
 	/** The last number given (`version`): every function made after this call has a greater one. */
-	public static function versionsGiven():Int {
-		versionLock.acquire();
-		var current = lastVersion;
-		versionLock.release();
-		return current;
-	}
+	public static function versionsGiven():Int
+		return versions.with(state -> state.last);
 
 	public static inline final CENSUS_INPUT = 1;
 	public static inline final CENSUS_READ = 2;

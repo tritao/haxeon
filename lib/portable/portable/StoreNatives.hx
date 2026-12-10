@@ -8,12 +8,15 @@ import haxe.io.Bytes;
  */
 class StoreNatives {
 	#if hl
+	/** Feeds `length` bytes of `input` starting at `offset` into the streaming checksum `lanes`. */
 	public static inline function checksumRounds(lanes:Bytes, input:Bytes, offset:Int, length:Int):Void
 		nativeRounds(lanes.getData(), input.getData(), offset, length);
 
+	/** Finalizes the streaming checksum `lanes` with the remaining `rest` bytes of `tail` into `output`. */
 	public static inline function checksumEnd(lanes:Bytes, tail:Bytes, rest:Int, total:Int, output:Bytes):Void
 		nativeEnd(lanes.getData(), tail.getData(), rest, total, output.getData());
 
+	/** Writes the checksum of the file at `path` into `output`; returns whether the file was read. */
 	public static inline function checksumFile(path:String, output:Bytes):Bool
 		return nativeFile(path, output.getData());
 
@@ -29,9 +32,11 @@ class StoreNatives {
 	#end
 
 	#if (haxeon && hl)
+	/** Memory-maps the store file at `path` as read-only bytes, or returns null when it cannot be mapped. */
 	public static inline function map(path:String):Null<Bytes>
 		return nativeMap(path);
 
+	/** Total bytes currently held by active store memory mappings in this process. */
 	public static inline function mappedBytes():Float
 		return nativeMappedBytes();
 

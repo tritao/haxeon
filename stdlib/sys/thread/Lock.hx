@@ -1,6 +1,7 @@
 package sys.thread;
 
 /** A counting lock, as in standard Haxe: each `release` lets one `wait` through, before or after it waits (`std.thread.Semaphore`). */
+@:threadSafe
 class Lock {
 	final semaphore = new std.thread.Semaphore();
 

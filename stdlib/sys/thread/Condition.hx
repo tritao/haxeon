@@ -1,6 +1,7 @@
 package sys.thread;
 
 /** A condition variable with its own recursive lock (`std.thread.Condition`). */
+@:threadSafe
 class Condition {
 	final condition = new std.thread.Condition();
 

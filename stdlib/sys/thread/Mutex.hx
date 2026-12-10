@@ -1,6 +1,7 @@
 package sys.thread;
 
 /** A recursive lock: one thread holds it at a time, and the thread holding it may take it again (`std.thread.Mutex`). */
+@:threadSafe
 class Mutex {
 	final mutex = new std.thread.Mutex();
 

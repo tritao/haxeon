@@ -2,6 +2,7 @@ package sys.thread;
 
 #if wasm
 /** Thread-local storage on a single-threaded target: one value for each stand-in thread (see ThreadState), unset until that thread sets it. */
+@:threadSafe
 class Tls<T> {
 	/** The value the current thread set, or null before it sets one. */
 	public var value(get, set):Null<T>;
@@ -43,6 +44,7 @@ class Tls<T> {
 }
 #else
 /** Thread-local storage (`std.thread.ThreadLocal`): each thread sees its own `value`, null until that thread sets it. */
+@:threadSafe
 class Tls<T> {
 	/** The value the current thread set, or null before it sets one. */
 	public var value(get, set):Null<T>;
