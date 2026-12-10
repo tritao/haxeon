@@ -70,10 +70,17 @@ class HlLowerScratch {
 	public final locatedRunAnchors:Array<Int> = [];
 	public final locatedRunStarts:Array<Int> = [];
 
-	/** A switch's stubs: the label of each and the block it jumps to. */
+	/** A switch's stubs: the label of each, the block it jumps to, and the jump-table entries. */
 	public final stubLabels:Array<Int> = [];
 
 	public final stubTargets:Array<Int> = [];
+	public final switchEntries:Array<Int> = [];
+
+	/** Scratch registers for reference-identity pointer casts. */
+	public final identityPointers:Array<Int> = [];
+
+	/** Lazily-created builder for typed-interface fast-path prefixes. */
+	var fastBody:Null<HlBodyBuilder> = null;
 
 	/** The type of each register, as the function is lowered. */
 	public final registerTypes:Array<Int> = [];
@@ -124,10 +131,21 @@ class HlLowerScratch {
 
 	public function new() {}
 
+	/** Returns a cleared builder for a typed-interface fast-path prefix. */
+	public function resetFastBody():HlBodyBuilder {
+		var body = fastBody;
+		if (body == null)
+			fastBody = body = new HlBodyBuilder();
+		else
+			body.reset();
+		return body;
+	}
+
 	/** Drops what refers to the function just lowered. */
 	public function release():Void {
 		scalarLocals.release();
 		phiEdges.release();
 		debugAssignments.truncate(0);
+		debugLocations.truncate(0);
 	}
 }

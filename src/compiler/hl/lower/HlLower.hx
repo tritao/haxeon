@@ -1735,9 +1735,12 @@ class HlLower {
 							throw new InternalError("Phi elimination requires split critical edges");
 					// HashLink's jump table takes only forward offsets: a target laid out before this block is reached through a
 					// jump placed after the table. Values outside it fall through to the jump to `otherwise`.
-					var stubLabels = scratch.stubLabels, stubTargets = scratch.stubTargets, entries:Array<Int> = [];
+					var stubLabels = scratch.stubLabels,
+						stubTargets = scratch.stubTargets,
+						entries = scratch.switchEntries;
 					stubLabels.truncate(0);
 					stubTargets.truncate(0);
+					entries.truncate(0);
 					for (index in 0...count - 1) {
 						var target = body.auxInt(terminator, 2 + index);
 						if (layoutPositions[target] > layoutIndex)
@@ -1769,19 +1772,22 @@ class HlLower {
 			appendDebugLocations(debugLocations, instructions.length - terminatorStart, body.position(terminator));
 		}
 
-		var scopedAssignments:Array<HlDebugAssignment> = [],
-			scopeEnds = compiler.ir.model.IrPassScratch.filledInts(scratch.scopeEnds, body.bindingCount(), -2);
-		if (debugAssignments.length > 0)
+		var scopedAssignments:Null<Array<HlDebugAssignment>> = null;
+		if (debugAssignments.length > 0) {
+			var assignments:Array<HlDebugAssignment> = [],
+				scopeEnds = compiler.ir.model.IrPassScratch.filledInts(scratch.scopeEnds, body.bindingCount(), -2);
 			collectLocatedRuns(debugLocations);
-		for (index in 0...debugAssignments.length) {
-			var assignment = debugAssignments[index];
-			scopedAssignments.push({
-				name: assignment.name,
-				position: assignment.position,
-				scopeEnd: assignment.position < 0 ? -1 : scopeEndPosition(assignmentBindings[index],
-					assignment.position,
-					instructions.length, scopeEnds)
-			});
+			for (index in 0...debugAssignments.length) {
+				var assignment = debugAssignments[index];
+				assignments.push({
+					name: assignment.name,
+					position: assignment.position,
+					scopeEnd: assignment.position < 0 ? -1 : scopeEndPosition(assignmentBindings[index],
+						assignment.position,
+						instructions.length, scopeEnds)
+				});
+			}
+			scopedAssignments = assignments;
 		}
 		var name = body.name, argumentCount = body.argumentCount(), result = IrTypeIds.type(body.result);
 		var key = view.typedInterfaceKey(name);
@@ -1799,7 +1805,7 @@ class HlLower {
 				fallback = freshLabel(),
 				initialize = freshLabel(),
 				ready = freshLabel();
-			var fast = new HlBodyBuilder();
+			var fast = scratch.resetFastBody();
 			fast.emit(HlOp.GlobalGet, handle, global);
 			fast.emit(HlOp.JumpNull, handle, initialize);
 			fast.emit(HlOp.Jump, ready);
@@ -1821,14 +1827,15 @@ class HlLower {
 				? debugLocation(IrPosition.generated("typed interface method table")) : debugLocations[0];
 			debugLocations = [for (_ in 0...fastLen) first].concat(debugLocations);
 			instructions.prepend(fast);
-			for (i in 0...scopedAssignments.length) {
-				var assignment = scopedAssignments[i];
-				scopedAssignments[i] = {
-					name: assignment.name,
-					position: assignment.position < 0 ? assignment.position : assignment.position + fastLen,
-					scopeEnd: assignment.scopeEnd < 0 ? assignment.scopeEnd : assignment.scopeEnd + fastLen
-				};
-			}
+			if (scopedAssignments != null)
+				for (i in 0...scopedAssignments.length) {
+					var assignment = scopedAssignments[i];
+					scopedAssignments[i] = {
+						name: assignment.name,
+						position: assignment.position < 0 ? assignment.position : assignment.position + fastLen,
+						scopeEnd: assignment.scopeEnd < 0 ? assignment.scopeEnd : assignment.scopeEnd + fastLen
+					};
+				}
 		}
 		dropUnreferencedLabels(instructions, debugLocations, scopedAssignments);
 		// Release code shares registers between values that are not live at once; development code keeps one per value, which is
@@ -1839,8 +1846,7 @@ class HlLower {
 			? EMPTY_IR_TYPES : [for (i in 0...argumentCount) body.valueType(body.argument(i))],
 			lowered = HlFunction.ofBody(internFunctionType(argTypes, result), requireFunction(name),
 				allocated == scratch.registerTypes ? allocated.copy() : allocated, instructions.finish(),
-				debugLocations.length == 0 ? null : debugLocations.copy(),
-				scopedAssignments.length == 0 ? null : scopedAssignments);
+				debugLocations.length == 0 ? null : debugLocations.copy(), scopedAssignments);
 		scratch.release();
 		return lowered;
 	}
@@ -2645,7 +2651,7 @@ class HlLower {
 	 * debug assignments follow the instructions that stay.
 	 */
 	function dropUnreferencedLabels(instructions:HlBodyBuilder, debugLocations:Array<HlDebugLocation>,
-			assignments:Array<HlDebugAssignment>):Void {
+			assignments:Null<Array<HlDebugAssignment>>):Void {
 		var referenced = scratch.referencedLabels;
 		referenced.clear();
 		var length = instructions.length;
@@ -2680,14 +2686,15 @@ class HlLower {
 		instructions.truncate(kept);
 		if (located)
 			debugLocations.truncate(kept);
-		for (index in 0...assignments.length) {
-			var assignment = assignments[index];
-			assignments[index] = {
-				name: assignment.name,
-				position: assignment.position < 0 ? assignment.position : positions[assignment.position],
-				scopeEnd: assignment.scopeEnd < 0 ? assignment.scopeEnd : positions[assignment.scopeEnd]
-			};
-		}
+		if (assignments != null)
+			for (index in 0...assignments.length) {
+				var assignment = assignments[index];
+				assignments[index] = {
+					name: assignment.name,
+					position: assignment.position < 0 ? assignment.position : positions[assignment.position],
+					scopeEnd: assignment.scopeEnd < 0 ? assignment.scopeEnd : positions[assignment.scopeEnd]
+				};
+			}
 	}
 
 	function appendDebugLocations(output:Array<HlDebugLocation>, count:Int, position:IrPosition):Void
@@ -3357,7 +3364,8 @@ class HlLower {
 	function identityPointers(row:Int, instructions:HlBodyBuilder, registers:Array<Int>,
 			registerTypes:Array<Int>):Array<Int> {
 		var body = requireBody();
-		var pointers:Array<Int> = [];
+		var pointers = scratch.identityPointers;
+		pointers.truncate(0);
 		for (index in 0...body.operandCount(row)) {
 			var source = requireRegister(body.operand(row, index), registers);
 			var pointer = temporaryRegister(IrType.RawPtr, registerTypes);

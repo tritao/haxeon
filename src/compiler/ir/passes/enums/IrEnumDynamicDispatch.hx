@@ -202,12 +202,17 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		return IrVerifier.sameType(body.valueType(body.operand(row, 0)), Dyn)
 			&& isEnum(body.valueType(body.output(row)));
 
+	static final EMPTY_INTS:Array<Int> = [];
+
 	/**
 	 * What `fn` boxes and views of enums, pairs of 1 for a box or 0 for a view and the enum's type id, each instruction checked
 	 * against the signature it must have.
 	 */
 	static function boxesOf(fn:IrFunction):Array<Int> {
-		var body = fn.encodedBody(), found:Array<Int> = [];
+		var body = fn.encodedBody();
+		if (!body.mayContain(IrOpcode.EnumDynamicBox) && !body.mayContain(IrOpcode.EnumDynamicView))
+			return EMPTY_INTS;
+		var found:Null<Array<Int>> = null;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -222,13 +227,16 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 						|| !IrVerifier.sameType(body.valueType(body.output(row)), result))
 						throw new InternalError(box
 							? "Invalid enum Dynamic box signature" : "Invalid enum Dynamic view signature");
-					found.push(box ? 1 : 0);
-					found.push(compiler.ir.model.IrTypeIds.id(type));
+					var list = found;
+					if (list == null)
+						found = list = [];
+					list.push(box ? 1 : 0);
+					list.push(compiler.ir.model.IrTypeIds.id(type));
 				}
 				row = body.nextRow(row);
 			}
 		}
-		return found;
+		return found == null ? EMPTY_INTS : found;
 	}
 
 	static function writeBoxes(found:Array<Int>, table:compiler.ir.codec.IrFunctionTable,

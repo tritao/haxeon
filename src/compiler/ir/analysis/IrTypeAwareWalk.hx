@@ -346,6 +346,7 @@ private class IrTypeAwareWalkState {
 	final reached:Map<String, Bool> = [];
 	final created:Map<String, Bool> = [];
 	final createdClasses:Map<String, Bool> = [];
+	final createdEnums:Map<String, Bool> = [];
 	final demanded:Map<String, Bool> = [];
 	final missing:Array<String> = [];
 	final missingSeen:Map<String, Bool> = [];
@@ -485,15 +486,15 @@ private class IrTypeAwareWalkState {
 		for (name in summary.outputObjects) {
 			var object = index.object(name);
 			if (object != null && IrConstructed.withoutConstruction(name, object))
-				create(Obj(name));
+				createClass(name);
 		}
 		for (name in summary.newObjects)
-			create(Obj(name));
+			createClass(name);
 		for (name in summary.calls) {
 			// A native returns an instance of the class its declaration names (`IrConstructed`).
 			var made = nativeResults.get(name);
 			if (made != null)
-				create(Obj(made));
+				createClass(made);
 			callTarget(name);
 		}
 		for (name in summary.staticClosures)
@@ -582,28 +583,32 @@ private class IrTypeAwareWalkState {
 		}
 	}
 
+	/** Makes a class created, with the classes it extends and the types its fields hold. */
+	function createClass(name:String):Void {
+		var current:Null<String> = name;
+		while (current != null && !createdClasses.exists(current)) {
+			createdClasses.set(current, true);
+			created.set(TypeKey.of(Obj(current)).toString(), true);
+			var object = index.object(current);
+			if (object == null)
+				break;
+			for (field in object.fields)
+				create(IrTypeTools.valueType(field.type));
+			if (keepCreatedClassMethods)
+				for (method in object.methods)
+					reach(method.functionName.name, false);
+			current = object.base;
+		}
+	}
+
 	/** Makes a type created, with the classes it extends and the types its fields hold. */
 	function create(type:IrType):Void
 		switch type {
 			case Obj(name):
-				var current:Null<String> = name;
-				while (current != null && !createdClasses.exists(current)) {
-					createdClasses.set(current, true);
-					created.set(TypeKey.of(Obj(current)).toString(), true);
-					var object = index.object(current);
-					if (object == null)
-						break;
-					for (field in object.fields)
-						create(IrTypeTools.valueType(field.type));
-					if (keepCreatedClassMethods)
-						for (method in object.methods)
-							reach(method.functionName.name, false);
-					current = object.base;
-				}
+				createClass(name);
 			case Enum(name), EnumTag(name):
-				var key = TypeKey.of(type).toString();
-				if (!created.exists(key)) {
-					created.set(key, true);
+				if (!createdEnums.exists(name)) {
+					createdEnums.set(name, true);
 					// The tag form and the full form of one enum are the same enum to its providers.
 					created.set(TypeKey.of(Enum(name)).toString(), true);
 					created.set(TypeKey.of(EnumTag(name)).toString(), true);
@@ -760,7 +765,16 @@ class IrWalkSummary {
 					case IrOpcode.InstanceClosure:
 						once(instanceClosures, body.symbol(row).name);
 					case IrOpcode.MakeEnum:
-						types.push(IrTypeIds.id(Enum(body.symbol(row).name)));
+						var enumName = body.symbol(row).name;
+						if (output.exists())
+							switch body.valueType(output) {
+								case Enum(name) if (name == enumName):
+									types.push(body.valueTypeId(output));
+								default:
+									types.push(IrTypeIds.id(Enum(enumName)));
+							}
+						else
+							types.push(IrTypeIds.id(Enum(enumName)));
 					case IrOpcode.ToDyn:
 						types.push(body.valueTypeId(body.operand(row, 0)));
 					case IrOpcode.SafeCast:

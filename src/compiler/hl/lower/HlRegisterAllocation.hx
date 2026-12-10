@@ -49,10 +49,35 @@ class HlRegisterAllocation {
 	final types:Array<Int> = [];
 
 	/** Registers by their first instruction, then by number. */
-	final byFirst:(Int, Int) -> Int;
+	var byFirst:(Int, Int) -> Int = (_, _) -> 0;
+
+	/** Bound callbacks for `HlRegisters.each`, avoiding per-function closure allocations. */
+	var noteRegister:(Int, Bool) -> Void = (_, _) -> {};
+
+	var coverRegisterAt:(Int, Bool) -> Void = (_, _) -> {};
+	var livenessRow = 0;
+	var coverPosition = 0;
 
 	public function new() {
 		byFirst = (a, b) -> first[a] != first[b] ? first[a] - first[b] : a - b;
+		noteRegister = (register, written) -> {
+			var word = livenessRow + (register >> 5), bit = 1 << (register & 31);
+			if (written)
+				defined[word] |= bit;
+			else if (defined[word] & bit == 0)
+				used[word] |= bit;
+		};
+		coverRegisterAt = (register, _) -> cover(register, coverPosition);
+	}
+
+	inline function blockEnd(block:Int, blocks:Int, length:Int):Int
+		return block + 1 < blocks ? blockStarts[block + 1] : length;
+
+	inline function cover(register:Int, position:Int):Void {
+		if (first[register] < 0 || position < first[register])
+			first[register] = position;
+		if (position > last[register])
+			last[register] = position;
 	}
 
 	/** Renames the registers of `body` in place and returns the types of the registers that remain. */
@@ -93,12 +118,10 @@ class HlRegisterAllocation {
 			blockOf.push(blockStarts.length - 1);
 		}
 		var blocks = blockStarts.length;
-		function blockEnd(block:Int):Int
-			return block + 1 < blocks ? blockStarts[block + 1] : length;
 		successorStart.truncate(0);
 		successors.truncate(0);
 		for (block in 0...blocks) {
-			var end = blockEnd(block) - 1, op:HlOp = body.opcodes[end];
+			var end = blockEnd(block, blocks, length) - 1, op:HlOp = body.opcodes[end];
 			successorStart.push(successors.length);
 			if (op == HlOp.Switch) {
 				var start = body.c[end], targetCount = body.d[end];
@@ -118,7 +141,7 @@ class HlRegisterAllocation {
 		var handlers:Null<Array<Array<Int>>> = null;
 		for (index in 0...length)
 			if (body.opcodes[index] == HlOp.Trap) {
-				handlers = activeHandlers(body, blocks, blockEnd);
+				handlers = activeHandlers(body, blocks, length);
 				if (handlers == null)
 					return registerTypes;
 				break;
@@ -131,18 +154,10 @@ class HlRegisterAllocation {
 		fill(liveIn, blocks * words, 0);
 		fill(liveOut, blocks * words, 0);
 		fill(thrown, words, 0);
-		var row = 0;
-		function note(register:Int, written:Bool):Void {
-			var word = row + (register >> 5), bit = 1 << (register & 31);
-			if (written)
-				defined[word] |= bit;
-			else if (defined[word] & bit == 0)
-				used[word] |= bit;
-		}
 		for (block in 0...blocks) {
-			row = block * words;
-			for (index in blockStarts[block]...blockEnd(block))
-				HlRegisters.each(body, index, note);
+			livenessRow = block * words;
+			for (index in blockStarts[block]...blockEnd(block, blocks, length))
+				HlRegisters.each(body, index, noteRegister);
 		}
 		var changed = true;
 		while (changed) {
@@ -178,17 +193,8 @@ class HlRegisterAllocation {
 		// The hull of each register's live points in instruction order.
 		fill(first, count, -1);
 		fill(last, count, -1);
-		function cover(register:Int, position:Int):Void {
-			if (first[register] < 0 || position < first[register])
-				first[register] = position;
-			if (position > last[register])
-				last[register] = position;
-		}
-		var position = 0;
-		function coverAt(register:Int, _:Bool):Void
-			cover(register, position);
 		for (block in 0...blocks) {
-			var start = blockStarts[block], end = blockEnd(block) - 1;
+			var start = blockStarts[block], end = blockEnd(block, blocks, length) - 1;
 			for (word in 0...words) {
 				var input = liveIn[block * words + word], output = liveOut[block * words + word];
 				if (input == 0 && output == 0)
@@ -204,8 +210,8 @@ class HlRegisterAllocation {
 				}
 			}
 			for (index in start...end + 1) {
-				position = index;
-				HlRegisters.each(body, index, coverAt);
+				coverPosition = index;
+				HlRegisters.each(body, index, coverRegisterAt);
 			}
 		}
 		// Linear scan per type: a slot is free again after the last instruction of the register that held it.
@@ -291,7 +297,7 @@ class HlRegisterAllocation {
 	 * `EndTrap` that closes it, along every path, and its handler is entered with the traps that were active before it. Null when
 	 * two paths reach a block with different traps active, which the lowering does not produce; the function is then left as it is.
 	 */
-	function activeHandlers(body:HlBodyBuilder, blocks:Int, blockEnd:Int->Int):Null<Array<Array<Int>>> {
+	function activeHandlers(body:HlBodyBuilder, blocks:Int, length:Int):Null<Array<Array<Int>>> {
 		var handlers:Array<Array<Int>> = [for (_ in 0...blocks)[]],
 			entry:Array<Null<Array<Int>>> = [for (_ in 0...blocks) null],
 			work = [0],
@@ -319,7 +325,7 @@ class HlRegisterAllocation {
 				stack = known == null ? [] : known.copy(),
 				active = handlers[block],
 				handlerEdge = -1;
-			for (index in blockStarts[block]...blockEnd(block)) {
+			for (index in blockStarts[block]...blockEnd(block, blocks, length)) {
 				for (handler in stack)
 					if (active.indexOf(handler) < 0)
 						active.push(handler);

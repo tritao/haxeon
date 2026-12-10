@@ -93,6 +93,28 @@ class IrRuntimeSurface {
 		}
 		// What a function needs: its own and its calls', read as this program's natives; the flags of all of them.
 		function takeFunction(fn:IrFunction):Int {
+			if (stageMemos == null || fn.version == 0) {
+				var body = fn.encodedBody(), flags = 0;
+				for (block in 0...body.blockCount()) {
+					var row = body.firstRow(block);
+					while (row >= 0) {
+						switch body.opcode(row) {
+							case IrOpcode.Call:
+								var needs = callOf(body.symbol(row).name);
+								flags |= needs.flags;
+								take(needs);
+							case IrOpcode.IteratorNext if (IrTypeTools.isDynamic(body.valueType(body.output(row)))):
+								flags |= IrRuntimeNeeds.ARRAY | IrRuntimeNeeds.ANY_ARRAY;
+							case IrOpcode.Unreachable:
+								flags |= IrRuntimeNeeds.UNREACHABLE;
+							default:
+						}
+						row = body.nextRow(row);
+					}
+				}
+				needFlags |= flags;
+				return flags;
+			}
 			var whole = IrRuntimeNeeds.of(fn, stageMemos).resolve(nativesGeneration, callOf);
 			take(whole);
 			return whole.flags;

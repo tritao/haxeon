@@ -189,13 +189,16 @@ class IrInlineEnumEligibility {
 			if (threads > 1) {
 				var collected:Array<Null<IrInlineEnumUses>> = [];
 				collected.resize(count);
-				compiler.core.Parallel.forEachWith(count, threads, () -> 0,
-					(index, _) -> collected[index] = IrInlineEnumUses.read(fns[index].encodedBody()));
+				compiler.core.Parallel.forEachWith(count, threads, () -> new IrInlineEnumUsesScratch(),
+					(index, workerScratch) -> collected[index] = IrInlineEnumUses.read(fns[index].encodedBody(),
+						workerScratch));
 				for (item in collected)
 					if (item != null)
 						uses.push(item);
-			} else
-				uses = [for (fn in fns) IrInlineEnumUses.read(fn.encodedBody())];
+			} else {
+				var singleScratch = new IrInlineEnumUsesScratch();
+				uses = [for (fn in fns) IrInlineEnumUses.read(fn.encodedBody(), singleScratch)];
+			}
 		}
 		for (record in uses)
 			record.follow(escapeReach());
@@ -827,41 +830,66 @@ class IrInlineEnumUses {
 			default: false;
 		};
 
-	public static function read(body:IrBody):IrInlineEnumUses {
-		var events:Null<Array<Int>> = null,
-			descriptors:Null<Array<Int>> = null,
-			closures:Null<Array<Int>> = null,
-			mapStores:Null<Array<Int>> = null,
-			descriptorMap:Null<Map<Int, Int>> = null,
-			kept:Null<Map<Int, Bool>> = null,
-			firstKey = -1;
+	public static function read(body:IrBody, ?scratch:IrInlineEnumUsesScratch):IrInlineEnumUses {
+		var work = scratch ?? new IrInlineEnumUsesScratch();
+		work.reset();
+		var events = work.events,
+			descriptors = work.descriptors,
+			closures = work.closures,
+			mapStores = work.mapStores,
+			keptKeys = work.keptKeys,
+			keptMap:Null<Map<Int, Bool>> = null,
+			descriptorValues = work.descriptorValues,
+			descriptorOffsets = work.descriptorOffsets,
+			descriptorMap:Null<Map<Int, Int>> = null;
 		inline function addUse(kind:Int, type:Int, reason:Int):Void {
 			var skip = false;
 			if (type < 1 << 24) {
 				var key = (kind << 28) | (reason << 24) | type;
-				if (firstKey == -1)
-					firstKey = key;
-				else if (key == firstKey)
-					skip = true;
-				else {
-					if (kept == null) {
-						kept = [];
-						kept.set(firstKey, true);
-					}
-					if (kept.exists(key))
+				if (keptMap != null) {
+					if (keptMap.exists(key))
 						skip = true;
-					else
-						kept.set(key, true);
+					else {
+						keptMap.set(key, true);
+						keptKeys.push(key);
+					}
+				} else {
+					var count = keptKeys.length;
+					for (i in 0...count)
+						if (keptKeys[i] == key) {
+							skip = true;
+							break;
+						}
+					if (!skip) {
+						keptKeys.push(key);
+						if (keptKeys.length == IrInlineEnumUsesScratch.LINEAR_LIMIT) {
+							var map = work.keptMap;
+							for (existing in keptKeys)
+								map.set(existing, true);
+							keptMap = map;
+						}
+					}
 				}
 			}
 			if (!skip) {
-				var list = events;
-				if (list == null)
-					events = list = [];
-				list.push(kind);
-				list.push(type);
-				list.push(reason);
+				events.push(kind);
+				events.push(type);
+				events.push(reason);
 			}
+		}
+		inline function findDescriptor(value:Int):Int {
+			var result = -1;
+			if (descriptorMap != null) {
+				var found = descriptorMap.get(value);
+				if (found != null)
+					result = found;
+			} else
+				for (i in 0...descriptorValues.length)
+					if (descriptorValues[i] == value) {
+						result = descriptorOffsets[i];
+						break;
+					}
+			return result;
 		}
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
@@ -875,30 +903,30 @@ class IrInlineEnumUses {
 				}
 				switch opcode {
 					case IrOpcode.TypeValue:
-						if (descriptorMap == null) {
-							descriptorMap = [];
-							descriptors = [];
+						var out:Int = body.output(row), offset = descriptors.length;
+						descriptorValues.push(out);
+						descriptorOffsets.push(offset);
+						if (descriptorMap != null)
+							descriptorMap.set(out, offset);
+						else if (descriptorValues.length == IrInlineEnumUsesScratch.LINEAR_LIMIT) {
+							var map = work.descriptorMap;
+							for (i in 0...descriptorValues.length)
+								map.set(descriptorValues[i], descriptorOffsets[i]);
+							descriptorMap = map;
 						}
-						var out:Int = body.output(row), d = descriptors;
-						if (d != null) {
-							descriptorMap.set(out, d.length);
-							d.push(out);
-							d.push(body.aux(row));
-							d.push(0);
-							d.push(0);
-							d.push(0);
-							d.push(0);
-							d.push(0);
-						}
+						descriptors.push(out);
+						descriptors.push(body.aux(row));
+						descriptors.push(0);
+						descriptors.push(0);
+						descriptors.push(0);
+						descriptors.push(0);
+						descriptors.push(0);
 					case IrOpcode.Call:
 						var name = body.symbol(row).name, count = body.operandCount(row);
 						if (count >= 3 && IrEnumEscapeReach.mapSetter(name)) {
-							var stores = mapStores;
-							if (stores == null)
-								mapStores = stores = [];
-							stores.push(body.valueTypeId(body.operand(row, 0)));
-							stores.push(body.valueTypeId(body.operand(row, 1)));
-							stores.push(body.valueTypeId(body.operand(row, count - 1)));
+							mapStores.push(body.valueTypeId(body.operand(row, 0)));
+							mapStores.push(body.valueTypeId(body.operand(row, 1)));
+							mapStores.push(body.valueTypeId(body.operand(row, count - 1)));
 						}
 						if (StringTools.startsWith(name, "__map_") && StringTools.contains(name, "_ref_")) {
 							switch name.substr(name.lastIndexOf("_ref_") + 5) {
@@ -912,25 +940,19 @@ class IrInlineEnumUses {
 					case IrOpcode.ToDyn:
 						addUse(DYNAMIC, body.valueTypeId(body.operand(row, 0)), 2);
 					case IrOpcode.SafeCast if (!foreignMethodCast(body, row)):
-						var list = events;
-						if (list == null)
-							events = list = [];
-						list.push(CAST);
-						list.push(body.valueTypeId(body.operand(row, 0)));
-						list.push(3);
-						list.push(body.valueTypeId(body.output(row)));
+						events.push(CAST);
+						events.push(body.valueTypeId(body.operand(row, 0)));
+						events.push(3);
+						events.push(body.valueTypeId(body.output(row)));
 					case IrOpcode.MethodCall:
 						// An enum has no method table. A value a class or interface call carries goes by value: typed interface
 						// dispatch, or a class's dispatch entry where its subclasses differ (`IrInterfaceDispatch`).
 						addUse(VALUE, body.valueTypeId(body.operand(row, 0)), 4);
 					case IrOpcode.InstanceClosure:
-						var cls = closures;
-						if (cls == null)
-							closures = cls = [];
 						var outType = body.valueTypeId(body.output(row)),
 							recvType = body.valueTypeId(body.operand(row, 0));
-						cls.push(outType);
-						cls.push(recvType);
+						closures.push(outType);
+						closures.push(recvType);
 						switch body.valueType(body.operand(row, 0)) {
 							case Virtual(_):
 							case Obj(name) if (StringTools.startsWith(name,
@@ -955,7 +977,7 @@ class IrInlineEnumUses {
 				row = body.nextRow(row);
 			}
 		}
-		if (descriptorMap != null && descriptors != null)
+		if (descriptorValues.length > 0)
 			for (block in 0...body.blockCount()) {
 				var row = body.firstRow(block);
 				while (row >= 0) {
@@ -963,15 +985,15 @@ class IrInlineEnumUses {
 					if (opcode.isTerminator()) {
 						switch opcode {
 							case IrOpcode.Return, IrOpcode.Branch, IrOpcode.Switch:
-								var at = descriptorMap.get(body.operand(row, 0));
-								if (at != null)
+								var at = findDescriptor(body.operand(row, 0));
+								if (at >= 0)
 									descriptors[at + 6] = 1;
 							default:
 						}
 					} else
 						for (inputIndex in 0...body.operandCount(row)) {
-							var input:Int = body.operand(row, inputIndex), at = descriptorMap.get(input);
-							if (at == null)
+							var input:Int = body.operand(row, inputIndex), at = findDescriptor(input);
+							if (at < 0)
 								continue;
 							// Closure tests, type tests, array allocations, then other uses (a phi's among them).
 							var callTarget = opcode == IrOpcode.Call && body.operandCount(row) == 2
@@ -987,9 +1009,45 @@ class IrInlineEnumUses {
 					row = body.nextRow(row);
 				}
 			}
-		if (events == null && descriptors == null && closures == null && mapStores == null)
+		if (keptMap != null)
+			for (key in keptKeys)
+				keptMap.remove(key);
+		if (descriptorMap != null)
+			for (value in descriptorValues)
+				descriptorMap.remove(value);
+		if (events.length == 0 && descriptors.length == 0 && closures.length == 0 && mapStores.length == 0)
 			return EMPTY;
-		return new IrInlineEnumUses(events ?? EMPTY_INTS, descriptors ?? EMPTY_INTS, closures ?? EMPTY_INTS,
-			mapStores ?? EMPTY_INTS);
+		return new IrInlineEnumUses(events.length == 0 ? EMPTY_INTS : events.copy(),
+			descriptors.length == 0 ? EMPTY_INTS : descriptors.copy(),
+			closures.length == 0 ? EMPTY_INTS : closures.copy(),
+			mapStores.length == 0 ? EMPTY_INTS : mapStores.copy());
+	}
+}
+
+/** Per-worker reusable scratch buffers for `IrInlineEnumUses.read`, avoiding per-function map and array churn. */
+@:nullSafety(Strict)
+class IrInlineEnumUsesScratch {
+	public static inline final LINEAR_LIMIT = 16;
+
+	public final events:Array<Int> = [];
+	public final descriptors:Array<Int> = [];
+	public final closures:Array<Int> = [];
+	public final mapStores:Array<Int> = [];
+	public final keptKeys:Array<Int> = [];
+	public final keptMap:Map<Int, Bool> = [];
+	public final descriptorValues:Array<Int> = [];
+	public final descriptorOffsets:Array<Int> = [];
+	public final descriptorMap:Map<Int, Int> = [];
+
+	public function new() {}
+
+	public function reset():Void {
+		events.truncate(0);
+		descriptors.truncate(0);
+		closures.truncate(0);
+		mapStores.truncate(0);
+		keptKeys.truncate(0);
+		descriptorValues.truncate(0);
+		descriptorOffsets.truncate(0);
 	}
 }
