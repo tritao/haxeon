@@ -50,7 +50,6 @@ class ModuleState {
 	public var lastGoodTokens = TokenTable.empty;
 	public var lastGoodAst:Null<AstProgram>;
 	public var lastGoodSemanticModel:Null<SemanticModel>;
-	public var lastGoodSource:Null<SourceFile>;
 	public var lastGoodRevision:Int = 0;
 	public var dependencies:Array<String> = [];
 
@@ -126,7 +125,6 @@ class ModuleState {
 	/** The structures each unit the module holds met (`ModuleStructures`), or null for none. */
 	public var structures:Null<compiler.compilation.ModuleStructures> = null;
 
-	public var dirty:Bool = true;
 	public var canonicalFunctions:Array<AstFunction> = [];
 	public var canonicalAllFunctions:Array<AstFunction> = [];
 
@@ -216,20 +214,58 @@ class ModuleState {
 		return known;
 	}
 
-	/** The compiler replaces the text it compiles; the text the caller supplied stays as it was. */
-	public function render(source:SourceFile):Void {
-		this.source = source;
-		revision++;
+	/** Records the current parse and revision as the module's last-known-good state. */
+	public function commitLastGood():Void {
+		lastGoodTokens = tokens;
+		lastGoodAst = ast;
+		lastGoodSemanticModel = semanticModel;
+		lastGoodRevision = revision;
+	}
+
+	/** Clears the current and recovered parse state while leaving last-known-good intact. */
+	function clearParsed():Void {
 		tokens = TokenTable.empty;
 		ast = null;
 		recoveredAst = null;
 		recoveredTokens = TokenTable.empty;
 		recoveredSemanticModel = null;
 		semanticModel = null;
+	}
+
+	/** Releases all raw tokens, syntax trees and semantic models (current, recovered and last-known-good). */
+	public function releaseParses():Void {
+		clearParsed();
+		lastGoodTokens = TokenTable.empty;
+		lastGoodAst = null;
+		lastGoodSemanticModel = null;
+	}
+
+	/** Releases canonical declarations and resets canonicalization state so a later pass starts over. */
+	public function releaseCanonical():Void {
+		canonicalFunctions = [];
+		canonicalAllFunctions = [];
+		canonicalProgramFunctions = [];
+		canonicalAliases = [];
+		canonicalEnums = [];
+		canonicalAbstracts = [];
+		canonicalInterfaces = [];
+		canonicalClasses = [];
+		canonicalNamespaceUses = [];
+		canonicalFunctionNamespaceUses = [];
+		// Nothing canonical is left to reuse: a later canonicalization starts over.
+		canonicalRevision = -1;
+		if (structures != null)
+			structures.clearCached();
+	}
+
+	/** The compiler replaces the text it compiles; the text the caller supplied stays as it was. */
+	public function render(source:SourceFile):Void {
+		this.source = source;
+		revision++;
+		clearParsed();
 		diagnostics = [];
 		outline = null;
 		typedDeclarations = null;
-		dirty = true;
 	}
 
 	public function copy():ModuleState {
@@ -249,7 +285,6 @@ class ModuleState {
 		result.lastGoodTokens = lastGoodTokens;
 		result.lastGoodAst = lastGoodAst;
 		result.lastGoodSemanticModel = lastGoodSemanticModel;
-		result.lastGoodSource = lastGoodSource;
 		result.lastGoodRevision = lastGoodRevision;
 		result.dependencies = dependencies.copy();
 		result.outline = outline;
@@ -263,13 +298,12 @@ class ModuleState {
 		result.parseWarnings = parseWarnings;
 		result.leftOut = leftOut;
 		result.warningSuppressions = warningSuppressions;
-		result.declarationTypeDigests = copyMap(declarationTypeDigests);
-		result.inferredSignatures = copyMap(inferredSignatures);
+		result.declarationTypeDigests = declarationTypeDigests.copy();
+		result.inferredSignatures = inferredSignatures.copy();
 		result.units = units.copy();
-		result.unindexedBodies = copyMap(unindexedBodies);
-		result.bodyReferences = copyMap(bodyReferences);
+		result.unindexedBodies = unindexedBodies.copy();
+		result.bodyReferences = bodyReferences.copy();
 		result.structures = structures == null ? null : structures.copy();
-		result.dirty = dirty;
 		result.canonicalFunctions = canonicalFunctions;
 		result.canonicalAllFunctions = canonicalAllFunctions;
 		result.canonicalNamespaceUses = canonicalNamespaceUses;
@@ -287,13 +321,6 @@ class ModuleState {
 		result.canonicalAliasRevision = canonicalAliasRevision;
 		result.canonicalScope = canonicalScope;
 		result.staticExtensionKey = staticExtensionKey;
-		return result;
-	}
-
-	static function copyMap<T>(source:Map<String, T>):Map<String, T> {
-		var result:Map<String, T> = [];
-		for (name => value in source)
-			result.set(name, value);
 		return result;
 	}
 }

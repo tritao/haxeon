@@ -192,7 +192,6 @@ class ModuleAnalyzer {
 		}
 		resolveSourceDependencies(state, preScanned);
 		declareClasses(state);
-		state.dirty = false;
 	}
 
 	/**

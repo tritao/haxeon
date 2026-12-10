@@ -77,13 +77,8 @@ class SemanticWorkspaceMain {
 		return state;
 	}
 
-	static function publish(state:ModuleState):Void {
-		state.lastGoodTokens = state.tokens;
-		state.lastGoodAst = state.ast;
-		state.lastGoodSemanticModel = state.semanticModel;
-		state.lastGoodSource = state.source;
-		state.lastGoodRevision = state.revision;
-	}
+	static function publish(state:ModuleState):Void
+		state.commitLastGood();
 
 	static function expect(condition:Bool, message:String):Void {
 		if (!condition)

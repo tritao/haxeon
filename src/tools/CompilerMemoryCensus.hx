@@ -103,20 +103,11 @@ class CompilerMemoryCensus {
 					compiler.state.initializerInputs.clear();
 				}
 			},
-				{name: "canonical declarations of modules",
-				release: () -> for (state in compiler.modules) {
-					state.canonicalFunctions = [];
-					state.canonicalAllFunctions = [];
-					state.canonicalProgramFunctions = [];
-					state.canonicalClasses = [];
-					state.canonicalEnums = [];
-					state.canonicalInterfaces = [];
-					state.canonicalAbstracts = [];
-					state.canonicalAliases = [];
-					// Nothing canonical is left to reuse: a later canonicalization starts over.
-					state.canonicalRevision = -1;
-				}
-			},
+				{
+					name: "canonical declarations of modules",
+					release: () -> for (state in compiler.modules)
+						state.releaseCanonical()
+				},
 				{name: "semantic models of modules",
 				release: () -> for (state in compiler.modules) {
 					state.semanticModel = null;

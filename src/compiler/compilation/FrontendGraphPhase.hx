@@ -298,11 +298,8 @@ class FrontendGraphPhase {
 			if (context.options.keepSession || context.livePatching || context.options.checkReuse)
 				state.outline = compiler.modules.ModuleOutline.of(state);
 		}
-		if (state.lastGoodRevision == state.revision && state.lastGoodAst == null) {
-			state.lastGoodTokens = state.tokens;
-			state.lastGoodAst = state.ast;
-			state.lastGoodSemanticModel = state.semanticModel;
-		}
+		if (state.lastGoodRevision == state.revision && state.lastGoodAst == null)
+			state.commitLastGood();
 		return state;
 	}
 

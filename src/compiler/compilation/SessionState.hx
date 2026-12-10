@@ -18,7 +18,6 @@ import compiler.semantic.ModuleCanonicalizer;
 import compiler.semantic.SemanticProgram;
 import compiler.semantic.SemanticWorkspace;
 import compiler.syntax.AstFunctions;
-import compiler.syntax.TokenTable;
 import compiler.types.TypeRegistry;
 import compiler.types.TypedAst.TypedField;
 import compiler.types.TypedAst.TypedProgram;
@@ -298,7 +297,6 @@ class SessionState {
 			state.units.clearTypedBodies();
 			state.bodyReferences = [];
 		}
-		modulePrunes.clear();
 		lastTypedProgram = null;
 		lastProgramFacts = null;
 		typedDeclarations = null;
@@ -345,15 +343,7 @@ class SessionState {
 		programNames.clear();
 		purity.clear();
 		for (state in modules) {
-			state.tokens = TokenTable.empty;
-			state.ast = null;
-			state.recoveredAst = null;
-			state.recoveredTokens = TokenTable.empty;
-			state.recoveredSemanticModel = null;
-			state.semanticModel = null;
-			state.lastGoodTokens = TokenTable.empty;
-			state.lastGoodAst = null;
-			state.lastGoodSemanticModel = null;
+			state.releaseParses();
 			state.bodyReferences = [];
 		}
 	}
@@ -400,27 +390,8 @@ class SessionState {
 		moduleNames.clear();
 		programNames.clear();
 		for (state in modules) {
-			state.tokens = TokenTable.empty;
-			state.ast = null;
-			state.recoveredAst = null;
-			state.recoveredTokens = TokenTable.empty;
-			state.recoveredSemanticModel = null;
-			state.semanticModel = null;
-			state.lastGoodTokens = TokenTable.empty;
-			state.lastGoodAst = null;
-			state.lastGoodSemanticModel = null;
-			state.canonicalFunctions = [];
-			state.canonicalAllFunctions = [];
-			state.canonicalProgramFunctions = [];
-			state.canonicalAliases = [];
-			state.canonicalEnums = [];
-			state.canonicalAbstracts = [];
-			state.canonicalInterfaces = [];
-			state.canonicalClasses = [];
-			state.canonicalNamespaceUses = [];
-			state.canonicalFunctionNamespaceUses = [];
-			// Nothing canonical is left to reuse: a later canonicalization starts over.
-			state.canonicalRevision = -1;
+			state.releaseParses();
+			state.releaseCanonical();
 		}
 	}
 

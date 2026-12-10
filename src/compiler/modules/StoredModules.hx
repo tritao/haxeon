@@ -259,12 +259,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		if (state.lastBuildEntryModule != entryModule || state.lastBuildNativeAbiTarget != nativeAbiTarget
 			|| state.demandRoots != demandRoots)
 			return false;
-		var previousOrder = state.lastBuildModuleOrder;
-		if (previousOrder.length != names.length)
+		if (!SessionState.sameDependencies(state.lastBuildModuleOrder, names))
 			return false;
-		for (i in 0...names.length)
-			if (previousOrder[i] != names[i])
-				return false;
 		for (name in names) {
 			var module = state.modules.get(name);
 			if (module == null || module.lastGoodRevision != module.revision || module.outline == null
@@ -295,12 +291,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		if (state.semanticProgram != null && !state.semanticProgram.isLazy
 			|| state.lastBuildNativeAbiTarget != nativeAbiTarget)
 			return false;
-		var previousOrder = state.lastBuildModuleOrder;
-		if (previousOrder.length != names.length)
+		if (!SessionState.sameDependencies(state.lastBuildModuleOrder, names))
 			return false;
-		for (i in 0...names.length)
-			if (previousOrder[i] != names[i])
-				return false;
 		return restoredRecords > 0;
 	}
 
@@ -420,11 +412,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				module.units.setTypedBody(unit.name, true);
 		}
 		// The module was built at this text in the session the store was written from, as if this one had built it.
-		module.lastGoodTokens = module.tokens;
-		module.lastGoodAst = module.ast;
-		module.lastGoodSemanticModel = module.semanticModel;
-		module.lastGoodSource = module.source;
-		module.lastGoodRevision = module.revision;
+		module.commitLastGood();
 		if (module.outline == null)
 			module.outline = stored.outline;
 		if (stored.anchorKeys.length > 0)

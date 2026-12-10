@@ -124,11 +124,7 @@ class CompilationPipeline {
 			var state:compiler.modules.ModuleState = modules.get(name);
 			if (state.lastGoodRevision != state.revision) {
 				state = context.state.writableState(name, rollbackModules);
-				state.lastGoodTokens = state.tokens;
-				state.lastGoodAst = state.ast;
-				state.lastGoodSemanticModel = state.semanticModel;
-				state.lastGoodSource = state.source;
-				state.lastGoodRevision = state.revision;
+				state.commitLastGood();
 			}
 		}
 		context.state.compiledOnce = true;

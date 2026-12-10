@@ -187,10 +187,6 @@ class ModuleUnits {
 	public function typedNames():Array<String>
 		return [for (name => unit in units) if (unit.typed != null) name];
 
-	/** The names of the units with IR. */
-	public function irNames():Array<String>
-		return [for (name => unit in units) if (unit.ir != null) name];
-
 	/** The typed function of `name`, typed at module revision `revision`, with the key path literals it uses. */
 	public function setTyped(name:String, fn:TypedFunction, revision:Int, keyPathUses:Null<Map<String, Bool>>):Void {
 		var unit = writable(name);

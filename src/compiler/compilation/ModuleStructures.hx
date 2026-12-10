@@ -2,11 +2,7 @@ package compiler.compilation;
 
 import compiler.modules.ModuleState;
 import compiler.semantic.InitializerUnit;
-import compiler.syntax.Ast.AstAbstract;
 import compiler.syntax.Ast.AstClass;
-import compiler.syntax.Ast.AstEnum;
-import compiler.syntax.Ast.AstFunction;
-import compiler.syntax.Ast.AstInterface;
 import compiler.types.TypedAst.TypedAnonymous;
 
 /**
@@ -24,28 +20,26 @@ class ModuleStructures {
 	final units:Array<String>;
 	final types:Array<Array<TypedAnonymous>>;
 
-	/** The structures the units the program still has met, each once, under the declarations below. */
+	/** The structures the units the program still has met, each once, under the canonicalization that produced `classes`. */
 	var all:Null<Array<TypedAnonymous>> = null;
 
 	var classes:Null<Array<AstClass>> = null;
-	var abstracts:Null<Array<AstAbstract>> = null;
-	var enums:Null<Array<AstEnum>> = null;
-	var interfaces:Null<Array<AstInterface>> = null;
-	var functions:Null<Array<AstFunction>> = null;
 
 	function new(units:Array<String>, types:Array<Array<TypedAnonymous>>) {
 		this.units = units;
 		this.types = types;
 	}
 
+	/** Drops the warm union cache and its canonical-AST reference so `releaseSyntax` can reclaim syntax trees. */
+	public function clearCached():Void {
+		all = null;
+		classes = null;
+	}
+
 	public function copy():ModuleStructures {
 		var result = new ModuleStructures(units.copy(), types.copy());
 		result.all = all;
 		result.classes = classes;
-		result.abstracts = abstracts;
-		result.enums = enums;
-		result.interfaces = interfaces;
-		result.functions = functions;
 		return result;
 	}
 
@@ -91,10 +85,6 @@ class ModuleStructures {
 			all = union(structures, state, owners);
 			structures.all = all;
 			structures.classes = state.canonicalClasses;
-			structures.abstracts = state.canonicalAbstracts;
-			structures.enums = state.canonicalEnums;
-			structures.interfaces = state.canonicalInterfaces;
-			structures.functions = state.canonicalProgramFunctions;
 		}
 		return all;
 	}
@@ -125,9 +115,7 @@ class ModuleStructures {
 	}
 
 	static function madeUnder(structures:ModuleStructures, state:ModuleState):Bool
-		return structures.classes == state.canonicalClasses && structures.abstracts == state.canonicalAbstracts
-			&& structures.enums == state.canonicalEnums && structures.interfaces == state.canonicalInterfaces
-			&& structures.functions == state.canonicalProgramFunctions;
+		return structures.classes == state.canonicalClasses;
 
 	static function union(structures:ModuleStructures, state:ModuleState,
 			owners:Map<String, String>):Array<TypedAnonymous> {

@@ -83,11 +83,7 @@ class AnalysisTransaction {
 				var state:ModuleState = candidate.modules.get(name);
 				if (state.lastGoodRevision != state.revision) {
 					state = candidate.writableState(name, snapshot.modules);
-					state.lastGoodTokens = state.tokens;
-					state.lastGoodAst = state.ast;
-					state.lastGoodSemanticModel = state.semanticModel;
-					state.lastGoodSource = state.source;
-					state.lastGoodRevision = state.revision;
+					state.commitLastGood();
 				}
 			}
 			compiler.adoptCandidate(candidate);
