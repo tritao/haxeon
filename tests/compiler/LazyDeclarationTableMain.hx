@@ -1,0 +1,260 @@
+import compiler.core.InternalError;
+import compiler.core.Source.SourceFile;
+import compiler.query.QueryDatabase;
+import compiler.semantic.DeclarationFacts;
+import compiler.semantic.DeclarationFacts.FactAspect;
+import compiler.semantic.DeclarationReads;
+import compiler.semantic.DeclarationTable;
+import compiler.semantic.SemanticProgram;
+import compiler.syntax.Ast.AstClass;
+import compiler.syntax.Ast.AstProgram;
+import compiler.syntax.Ast.AstType;
+import compiler.syntax.Lexer;
+import compiler.syntax.Parser;
+import compiler.types.DeclarationIndex;
+import compiler.types.DeclarationIndex.DeclarationKind;
+import compiler.types.Typer;
+
+class LazyDeclarationTableMain {
+	static function parse(file:String, code:String):AstProgram {
+		var source = new SourceFile(file, code);
+		return new Parser(new Lexer(source).tokenize()).parseProgram();
+	}
+
+	static function parseClass(name:String):AstClass
+		return parse(name + ".hx", 'class $name { public function new() {} }').classes[0];
+
+	static function main():Void {
+		testDeclarationTable();
+		testDeclarationIndex();
+		testLazySemanticProgramTyping();
+		Sys.println("PASS: demand-loaded DeclarationTable, DeclarationIndex, and SemanticProgram");
+	}
+
+	static function testDeclarationTable():Void {
+		var facts = new DeclarationFacts(new QueryDatabase());
+		var reads = new DeclarationReads(facts, false);
+		var table = new DeclarationTable<AstClass>(FactAspect.Members, FactAspect.Shape, DeclarationFacts.KIND_CLASSES);
+		table.reads = reads;
+		var eagerDecl = parseClass("Eager");
+		var lazyADecl = parseClass("LazyA");
+		var lazyBDecl = parseClass("LazyB");
+		var lazyCDecl = parseClass("LazyC");
+		var onlyCopyDecl = parseClass("OnlyInCopy");
+		table.set("Eager", eagerDecl);
+
+		var missCalls:Array<String> = [];
+		var readAllCalls = 0;
+		var backed:Map<String, AstClass> = [
+			"LazyA" => lazyADecl,
+			"LazyB" => lazyBDecl,
+			"LazyC" => lazyCDecl
+		];
+
+		table.onMiss = (name:String) -> {
+			missCalls.push(name);
+			var found = backed.get(name);
+			if (found != null)
+				table.set(name, found);
+		};
+		table.onReadAll = () -> {
+			readAllCalls++;
+			for (k => v in backed)
+				if (!table.has(k))
+					table.set(k, v);
+		};
+
+		// Hits must never invoke onMiss.
+		expect(table.get("Eager") == eagerDecl, "hit on get should return eager entry");
+		expect(table.exists("Eager"), "hit on exists should return true");
+		expect(table.header("Eager") == eagerDecl, "hit on header should return eager entry");
+		expect(table.entry("Eager") == eagerDecl, "hit on entry should return eager entry");
+		expect(table.has("Eager"), "hit on has should return true");
+		expect(missCalls.length == 0, 'hits should not call onMiss, got ${missCalls.length}');
+
+		// Miss materializes once, subsequent lookup hits directly.
+		expect(table.get("LazyA") == lazyADecl, "miss on get should materialize LazyA");
+		expect(missCalls.length == 1 && missCalls[0] == "LazyA", "onMiss should be called once for LazyA");
+		expect(table.get("LazyA") == lazyADecl, "second get should hit without onMiss");
+		expect(missCalls.length == 1, "second get should not re-invoke onMiss");
+
+		// exists / header / entry / has on lazy entries.
+		expect(table.exists("LazyB"), "exists should materialize LazyB");
+		expect(missCalls.length == 2 && missCalls[1] == "LazyB", "exists should invoke onMiss for LazyB");
+		expect(table.header("LazyB") == lazyBDecl, "header should hit materialized LazyB");
+		expect(missCalls.length == 2, "header hit should not re-invoke onMiss");
+
+		// Missing entry returns null/false and required throws.
+		expect(table.get("NoSuch") == null, "missing entry get should return null");
+		expect(!table.exists("NoSuch"), "missing entry exists should return false");
+		var threw = false;
+		try {
+			table.required("NoSuch");
+		} catch (_:InternalError) {
+			threw = true;
+		}
+		expect(threw, "required should throw InternalError for missing entry");
+
+		// withReads shares entries and propagates onMiss / onReadAll.
+		var workerReads = new DeclarationReads(facts, false);
+		var view = table.withReads(workerReads);
+		expect(view.onMiss != null && view.onReadAll != null, "withReads should propagate materializer hooks");
+		expect(view.entry("LazyC") == lazyCDecl, "withReads view should materialize LazyC via propagated onMiss");
+		expect(table.has("LazyC"), "withReads materialization should populate shared entries map");
+
+		// readAll and withoutReads invoke onReadAll.
+		expect(readAllCalls == 0, "onReadAll should not have been called yet");
+		var allMap = table.readAll();
+		expect(readAllCalls == 1, "readAll should invoke onReadAll");
+		expect(allMap.exists("LazyA") && allMap.exists("LazyB") && allMap.exists("LazyC"),
+			"readAll should contain all materialized entries");
+		table.withoutReads();
+		expect(readAllCalls == 2, "withoutReads should invoke onReadAll");
+
+		// copy materializes via onReadAll, creates independent map, and propagates hooks.
+		var copied = table.copy();
+		expect(readAllCalls == 3, "copy should invoke onReadAll before copying");
+		expect(copied.onMiss != null && copied.onReadAll != null, "copy should propagate materializer hooks");
+		copied.set("OnlyInCopy", onlyCopyDecl);
+		expect(!table.has("OnlyInCopy"), "mutating copy must not affect original table");
+	}
+
+	static function testDeclarationIndex():Void {
+		var mainAst = parse("Main.hx", "function main():Int return 0;");
+		var modules:Map<String, AstProgram> = [
+			"UsedBase" => parse("UsedBase.hx", "class UsedBase { public function new() {} }"),
+			"UsedChild" => parse("UsedChild.hx",
+				"class UsedChild extends UsedBase { public function new() { super(); } }"),
+			"UsedEnum" => parse("UsedEnum.hx", "enum UsedEnum { A; B(x:Int); }"),
+			"UsedEnumAbs" => parse("UsedEnumAbs.hx", "enum abstract UsedEnumAbs(Int) { var One = 1; }"),
+			"RecursiveNode" => parse("RecursiveNode.hx",
+				"typedef RecursiveNode = { value:Int, next:Null<RecursiveNode> };"),
+			"InternalSecret" => parse("InternalSecret.hx",
+				"internal class InternalSecret { public function new() {} }"),
+			"Unused" => parse("Unused.hx", "class Unused { public function new() {} }")
+		];
+		var materialized:Map<String, Bool> = [];
+		var index = DeclarationIndex.registered(mainAst);
+
+		function materializeModule(name:String):Void {
+			if (materialized.exists(name))
+				return;
+			var ast = modules.get(name);
+			if (ast == null)
+				return;
+			materialized.set(name, true);
+			index.registerProgram(ast);
+		}
+		function materializeAll():Void {
+			for (name in modules.keys())
+				materializeModule(name);
+		}
+		index.bindMaterializer(materializeModule, materializeAll);
+
+		// Resolving UsedChild materializes UsedChild, not UsedBase or Unused.
+		var childType = index.resolve(AstType.NamedType("UsedChild"));
+		expect(materialized.exists("UsedChild"), "resolve should materialize UsedChild");
+		expect(!materialized.exists("UsedBase"), "resolve of UsedChild should not eagerly materialize UsedBase");
+		expect(!materialized.exists("Unused"), "Unused should remain unmaterialized");
+
+		// Traversing inheritance materializes UsedBase on demand.
+		var parents = index.inheritance.parents(childType);
+		expect(parents.length == 1, "UsedChild should have 1 parent");
+		expect(materialized.exists("UsedBase"), "inheritance.parents should materialize UsedBase");
+		expect(!materialized.exists("Unused"), "Unused should still be unmaterialized");
+
+		// Enum and enum abstract qualifiers materialize on demand.
+		expect(index.enumQualifierType("UsedEnum") != null, "enumQualifierType should materialize UsedEnum");
+		expect(materialized.exists("UsedEnum"), "UsedEnum should be materialized");
+		expect(index.enumAbstractQualifier("UsedEnumAbs") == "UsedEnumAbs",
+			"enumAbstractQualifier should materialize UsedEnumAbs");
+		expect(materialized.exists("UsedEnumAbs"), "UsedEnumAbs should be materialized");
+
+		// Internal visibility check materializes on demand.
+		expect(index.isInternalType("InternalSecret"), "isInternalType should materialize InternalSecret");
+		expect(materialized.exists("InternalSecret"), "InternalSecret should be materialized");
+
+		// Recursive anonymous-struct typedef detected lazily without materializing Unused.
+		var resolvedNode = index.resolve(AstType.NamedType("RecursiveNode"));
+		switch resolvedNode {
+			case TAnonymous(name, fields):
+				expect(fields.length == 2, "RecursiveNode should have 2 fields");
+				expect(name.indexOf("RecursiveNode") >= 0, 'RecursiveNode should get recursive name, got $name');
+			default:
+				throw "Expected TAnonymous for RecursiveNode";
+		}
+		expect(!materialized.exists("Unused"), "lazy recursive typedef check must not materialize Unused");
+
+		// symbol lookup for member materializes owner.
+		expect(index.symbol(DeclarationKind.Class, "UsedChild") != null, "symbol lookup should find UsedChild");
+		expect(index.symbol(DeclarationKind.Member, "UsedChild.new") != null,
+			"symbol lookup should find UsedChild.new");
+
+		// prewarmForParallel materializes everything remaining so workerClone is thread-safe.
+		index.prewarmForParallel();
+		expect(materialized.exists("Unused"), "prewarmForParallel should materialize remaining Unused module");
+		var clone = index.workerClone(null);
+		expect(clone.classes.exists("Unused"), "workerClone should see prewarmed Unused class");
+	}
+
+	static function testLazySemanticProgramTyping():Void {
+		var mainAst = parse("Main.hx", "function main():Int { var c = new Used(); return c.value(); }");
+		var modules:Map<String, AstProgram> = [
+			"Used" => parse("Used.hx",
+				"class Used { public function new() {} public function value():Int return 42; }"),
+			"Unused" => parse("Unused.hx",
+				"class Unused { public function new() {} public function big():Int return 999; }")
+		];
+		var materialized:Map<String, Int> = [];
+		var semantic:Null<SemanticProgram> = null;
+
+		function onMiss(name:String):Void {
+			if (materialized.exists(name))
+				return;
+			var ast = modules.get(name);
+			if (ast == null || semantic == null)
+				return;
+			materialized.set(name, (materialized.get(name) ?? 0) + 1);
+			semantic.registerModule(ast);
+		}
+		function onAll():Void {
+			for (name in modules.keys())
+				onMiss(name);
+		}
+
+		// With onMiss bound (and onAll null), typing `main` materializes only `Used`, never `Unused`.
+		semantic = SemanticProgram.forLazy(mainAst, onMiss, null);
+		var typed = Typer.type(semantic, {selected: ["main" => true]}).program;
+		expect(typed.functions.length >= 1, "Typer should type main against lazily materialized Used");
+		expect(materialized.get("Used") == 1,
+			'Used should be materialized exactly once, got ${materialized.get("Used")}');
+		expect(!materialized.exists("Unused"), "Unused should never be materialized by onMiss when typing main");
+
+		// With onAll bound as well, whole-table scans during typing (e.g. enumAbstractsInOrder) invoke onAll cleanly.
+		var allCalls = 0;
+		var materializedAll:Map<String, Int> = [];
+		var semanticAll:Null<SemanticProgram> = null;
+		function onMissAll(name:String):Void {
+			if (materializedAll.exists(name))
+				return;
+			var ast = modules.get(name);
+			if (ast == null || semanticAll == null)
+				return;
+			materializedAll.set(name, (materializedAll.get(name) ?? 0) + 1);
+			semanticAll.registerModule(ast);
+		}
+		semanticAll = SemanticProgram.forLazy(mainAst, onMissAll, () -> {
+			allCalls++;
+			for (name in modules.keys())
+				onMissAll(name);
+		});
+		var typedAll = Typer.type(semanticAll, {selected: ["main" => true]}).program;
+		expect(typedAll.functions.length >= 1, "Typer with onAll should type main cleanly");
+		expect(allCalls > 0, "whole-table scans in Typer should invoke onAll when bound");
+	}
+
+	static function expect(condition:Bool, message:String):Void {
+		if (!condition)
+			throw message;
+	}
+}

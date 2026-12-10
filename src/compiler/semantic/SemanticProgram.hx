@@ -135,6 +135,73 @@ class SemanticProgram {
 	}
 
 	/**
+	 * Builds a demand-loaded `SemanticProgram` seeded with `initialProgram` (e.g. edited modules) and bound to lazy
+	 * materialization callbacks (ADR 0025, F5.3b). Skips whole-program cycle and signature validation so unreferenced
+	 * modules are not materialized up front; `onMiss(name)` should materialize the declaring module via `registerModule`.
+	 */
+	public static function forLazy(initialProgram:AstProgram, onMiss:Null<String->Void>, onAll:Null<Void->Void>,
+			?leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>,
+			tolerateUnknownTypes = false):SemanticProgram {
+		var started = Sys.time() * 1000.0;
+		var inferred =
+			AccessorSignatures.withPropertyTypes(InterfaceDefaults.withDefaults(InterfaceFieldAccessors.withAccessors(initialProgram)));
+		var declarations = DeclarationIndex.registered(inferred, leftOut, tolerateUnknownTypes);
+		declarations.bindMaterializer(onMiss, onAll);
+		var declaredAt = Sys.time() * 1000.0;
+		var lifecycle = new DeclarationLifecycle(declarations, SignatureTyped);
+		var result = new SemanticProgram(inferred, declarations, null, null, null, lifecycle, {
+			declarationMs: declaredAt - started,
+			shapeConnectionMs: 0.0,
+			signatureTypingMs: 0.0
+		});
+		declarations.bindTolerated(null, null);
+		declarations.tolerateUnresolvedReadOnly = (result.tolerated != null);
+		return result;
+	}
+
+	/**
+	 * Registers a lazily materialized module's declarations, function signatures, method metadata, and lifetime groups
+	 * into this semantic program (ADR 0025, F5.3b).
+	 */
+	public function registerModule(moduleProgram:AstProgram):Void {
+		var inferred = AccessorSignatures.withPropertyTypes(moduleProgram);
+		declarations.registerProgram(inferred);
+		var addedSignatures:Map<String, AstFunction> = [],
+			addedMethods:Map<String, SemanticMethodInfo> = [];
+		fillSignatures(inferred.interfaces, inferred.classes, inferred.abstracts, inferred.functions, addedSignatures,
+			addedMethods);
+		for (name => fn in addedSignatures) {
+			signatures.set(name, fn);
+			var separator = name.lastIndexOf(".");
+			if (separator > 0) {
+				var owner = name.substring(0, separator),
+					members = signaturesByOwner.get(owner);
+				if (members == null) {
+					members = [];
+					signaturesByOwner.set(owner, members);
+				}
+				members.set(name.substring(separator + 1), fn);
+			}
+		}
+		for (name => info in addedMethods) {
+			methodInfo.set(name, info);
+			var separator = name.lastIndexOf(".");
+			if (separator > 0) {
+				var owner = name.substring(0, separator),
+					members = methodsByOwner.get(owner);
+				if (members == null) {
+					members = [];
+					methodsByOwner.set(owner, members);
+				}
+				members.set(name.substring(separator + 1), info);
+			}
+		}
+		for (name => group in LifetimeGroups.of(inferred))
+			lifetimeGroups.set(name, group);
+		positions = null;
+	}
+
+	/**
 	 * Reuses the validated declarations when only function bodies and field initializers changed. Only what changed is made again:
 	 * the declarations whose canonical form `current` holds anew (a module whose canonical declarations were made again), and the
 	 * selected functions, which take their current bodies. Everything else, the signature tables included, is shared with this

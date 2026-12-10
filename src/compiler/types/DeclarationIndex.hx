@@ -177,11 +177,61 @@ class DeclarationIndex {
 	/** The same enum abstracts in declaration order, for the lookups that go through all of them (a map is walked through an iterator whose calls are dynamic). */
 	final enumAbstractList:Array<compiler.syntax.Ast.AstAbstract>;
 
-	final aliasList:Array<AstTypeAlias>;
+	var aliasList:Array<AstTypeAlias>;
+	var initialAliases:Null<Array<AstTypeAlias>> = null;
 	var wireAliases:Null<Map<String, Array<AstTypeAlias>>> = null;
+
+	/**
+	 * Optional lazy materializer invoked on lookup misses for a type or declaration name (ADR 0025, F5.3b).
+	 * Null in eager/warm builds, keeping hit paths zero-overhead and miss paths a single null check.
+	 */
+	var onMissingType:Null<String->Void> = null;
+
+	/** Optional lazy materializer invoked before whole-table scans or parallel pre-warming. */
+	var onMaterializeAll:Null<Void->Void> = null;
+
+	/** Whether `registerProgram` has added aliases after construction, so `isRecursiveAlias` checks lazily. */
+	var hasLazyAliases = false;
+
+	/** Cache for lazy recursive-alias checks (`isRecursiveAlias`), only allocated when lazy aliases are present. */
+	var recursiveAliasesChecked:Null<Map<String, Bool>> = null;
 
 	/** Where the lookups of the unit being typed are recorded (`DeclarationReads`); null where nothing records. */
 	public var reads(default, null):Null<DeclarationReads> = null;
+
+	/**
+	 * Binds demand-loading callbacks on this index and all of its `DeclarationTable`s (ADR 0025, F5.3b).
+	 * `onMiss(name)` should materialize the module declaring `name` (if any) via `registerProgram(...)`;
+	 * `onAll()` should materialize every remaining unmaterialized module.
+	 */
+	public function bindMaterializer(onMiss:Null<String->Void>, onAll:Null<Void->Void>):Void {
+		onMissingType = onMiss;
+		onMaterializeAll = onAll;
+		aliases.onMiss = onMiss;
+		aliases.onReadAll = onAll;
+		enums.onMiss = onMiss;
+		enums.onReadAll = onAll;
+		abstracts.onMiss = onMiss;
+		abstracts.onReadAll = onAll;
+		enumAbstracts.onMiss = onMiss;
+		enumAbstracts.onReadAll = onAll;
+		interfaces.onMiss = onMiss;
+		interfaces.onReadAll = onAll;
+		classes.onMiss = onMiss;
+		classes.onReadAll = onAll;
+	}
+
+	inline function typeEntry(name:String):Null<ResolvedTypeEntry> {
+		var entry = typeEntries.get(name);
+		if (entry == null) {
+			var materialize = onMissingType;
+			if (materialize != null) {
+				materialize(name);
+				entry = typeEntries.get(name);
+			}
+		}
+		return entry;
+	}
 
 	/** Records the lookups of the units typed from here on in `reads`. */
 	public function bindReads(reads:Null<DeclarationReads>):Void {
@@ -206,10 +256,16 @@ class DeclarationIndex {
 		var recorder = reads;
 		if (recorder != null && recorder.recording)
 			recorder.read(FactAspect.Kind, DeclarationFacts.KIND_ENUM_ABSTRACTS);
+		var materializeAll = onMaterializeAll;
+		if (materializeAll != null)
+			materializeAll();
 		return enumAbstractList;
 	}
 
 	public function wireAliasCandidates(names:Array<String>):Array<AstTypeAlias> {
+		var materializeAll = onMaterializeAll;
+		if (materializeAll != null)
+			materializeAll();
 		var groups = wireAliases;
 		if (groups == null)
 			wireAliases = groups = indexWireAliases(aliasList);
@@ -441,6 +497,9 @@ class DeclarationIndex {
 	 * Pre-warms every lazy read-only cache on this index so parallel workers can share the underlying tables without races.
 	 */
 	public function prewarmForParallel():Void {
+		var materializeAll = onMaterializeAll;
+		if (materializeAll != null)
+			materializeAll();
 		if (wireAliases == null)
 			wireAliases = indexWireAliases(aliasList);
 		for (name => entry in typeEntries) {
@@ -476,7 +535,12 @@ class DeclarationIndex {
 			enumAbstracts = source.enumAbstracts.withReads(workerReads);
 			enumAbstractList = source.enumAbstractList;
 			aliasList = source.aliasList;
+			initialAliases = source.initialAliases;
 			wireAliases = source.wireAliases;
+			onMissingType = source.onMissingType;
+			onMaterializeAll = source.onMaterializeAll;
+			hasLazyAliases = source.hasLazyAliases;
+			recursiveAliasesChecked = source.recursiveAliasesChecked;
 			reads = workerReads;
 			abstractEqualityOperators = source.abstractEqualityOperators;
 			interfaces = source.interfaces.withReads(workerReads);
@@ -522,6 +586,35 @@ class DeclarationIndex {
 		types = declaredTypes;
 		fallbackSpan = firstSpan(program, emptySpan);
 		aliasList = program.aliases;
+		initialAliases = program.aliases;
+		registerDeclarations(program);
+		recursiveAliases = findRecursiveAliases();
+		inheritance = new NominalInheritance(this);
+		conversions = new AbstractConversionGraph(this, false);
+		if (validate) {
+			connectShapes();
+			validateProgramSignatures(program);
+		}
+	}
+
+	/**
+	 * Registers all declarations from `program` (typically one lazily parsed and canonicalized module) into this index
+	 * (ADR 0025, F5.3b).
+	 */
+	public function registerProgram(program:AstProgram):Void {
+		if (program.aliases.length > 0) {
+			if (aliasList == initialAliases)
+				aliasList = aliasList.copy();
+			for (alias in program.aliases)
+				aliasList.push(alias);
+			wireAliases = null;
+			hasLazyAliases = true;
+			recursiveAliasesChecked = null;
+		}
+		registerDeclarations(program);
+	}
+
+	function registerDeclarations(program:AstProgram):Void {
 		for (alias in program.aliases) {
 			declareType(alias.name, DeclarationKind.Alias, alias.span);
 			aliases.set(alias.name, alias);
@@ -590,13 +683,6 @@ class DeclarationIndex {
 			declare(DeclarationKind.Function, fn.name, fn.span);
 		}
 		indexProgramTypeConstraints(program);
-		recursiveAliases = findRecursiveAliases();
-		inheritance = new NominalInheritance(this);
-		conversions = new AbstractConversionGraph(this, false);
-		if (validate) {
-			connectShapes();
-			validateProgramSignatures(program);
-		}
 	}
 
 	public function connectShapes():Void
@@ -629,7 +715,7 @@ class DeclarationIndex {
 
 	/** Resolve a constructor qualifier through typedefs, preserving bound enum arguments. */
 	public function enumQualifierType(name:String):Null<CompilerType> {
-		var entry = typeEntries.get(name);
+		var entry = typeEntry(name);
 		if (entry == null) {
 			readShape(name);
 			return null;
@@ -649,7 +735,7 @@ class DeclarationIndex {
 
 	/** The enum abstract `name` declares or, through typedefs, names; values are reached through either, as in Haxe. */
 	public function enumAbstractQualifier(name:String):Null<String> {
-		var entry = typeEntries.get(name);
+		var entry = typeEntry(name);
 		if (entry == null) {
 			readShape(name);
 			return null;
@@ -690,8 +776,26 @@ class DeclarationIndex {
 		return type;
 	}
 
-	public function symbol(kind:DeclarationKind, name:String):Null<DeclarationSymbol>
-		return symbols.get('$kind:$name');
+	public function symbol(kind:DeclarationKind, name:String):Null<DeclarationSymbol> {
+		var key = '$kind:$name';
+		var found = symbols.get(key);
+		if (found == null) {
+			var materialize = onMissingType;
+			if (materialize != null) {
+				materialize(symbolLookupTarget(kind, name));
+				found = symbols.get(key);
+			}
+		}
+		return found;
+	}
+
+	static function symbolLookupTarget(kind:DeclarationKind, name:String):String
+		return switch kind {
+			case Member | EnumCase:
+				var owner = compiler.core.QualifiedName.parentOrEmpty(name);
+				owner == "" ? name : owner;
+			default: name;
+		};
 
 	public function typeParameterSatisfies(actual:CompilerType, expected:CompilerType):Bool
 		return typeParameterSatisfiesWithin(actual, expected, []);
@@ -703,8 +807,15 @@ class DeclarationIndex {
 					key = '$ownerName:$parameter';
 				if (visiting.indexOf(key) >= 0) false;
 				else {
-					var constraints = typeConstraints.get(key),
-						substitutions = typeParametersByOwner.get(ownerName) ?? [];
+					var constraints = typeConstraints.get(key);
+					if (constraints == null) {
+						var materialize = onMissingType;
+						if (materialize != null && !typeParametersByOwner.exists(ownerName)) {
+							materialize(ownerName);
+							constraints = typeConstraints.get(key);
+						}
+					}
+					var substitutions = typeParametersByOwner.get(ownerName) ?? [];
 					var found = false;
 					if (constraints != null)
 						for (constraint in constraints) {
@@ -740,8 +851,15 @@ class DeclarationIndex {
 				if (visiting.indexOf(key) >= 0)
 					return;
 				visiting.push(key);
-				var constraints = typeConstraints.get(key),
-					substitutions = typeParametersByOwner.get(ownerName) ?? [];
+				var constraints = typeConstraints.get(key);
+				if (constraints == null) {
+					var materialize = onMissingType;
+					if (materialize != null && !typeParametersByOwner.exists(ownerName)) {
+						materialize(ownerName);
+						constraints = typeConstraints.get(key);
+					}
+				}
+				var substitutions = typeParametersByOwner.get(ownerName) ?? [];
 				if (constraints != null)
 					for (constraint in constraints) {
 						var bound = resolve(constraint.type, constraint.span, substitutions);
@@ -891,7 +1009,7 @@ class DeclarationIndex {
 						resolveInner(arguments[0], span, resolving, substitutions, syntheticSpan),
 						resolveInner(arguments[1], span, resolving, substitutions, syntheticSpan));
 				} else {
-					var entry = typeEntries.get(name);
+					var entry = typeEntry(name);
 					if (entry != null) {
 						if (entry.internalSpan != null && span != fallbackSpan)
 							InternalAccess.require(sourcePackages, name, entry.internalSpan, span);
@@ -1068,7 +1186,7 @@ class DeclarationIndex {
 			if (substituted != null)
 				return substituted;
 		}
-		var entry = typeEntries.get(name);
+		var entry = typeEntry(name);
 		if (entry != null) {
 			if (entry.internalSpan != null && span != fallbackSpan)
 				InternalAccess.require(sourcePackages, name, entry.internalSpan, span);
@@ -1131,13 +1249,28 @@ class DeclarationIndex {
 	 */
 	public function requireVisible(name:String, span:SourceSpan):Void {
 		var declared = internalTypes.get(name);
+		if (declared == null) {
+			var materialize = onMissingType;
+			if (materialize != null && !typeEntries.exists(name)) {
+				materialize(name);
+				declared = internalTypes.get(name);
+			}
+		}
 		if (declared != null && span != fallbackSpan)
 			InternalAccess.require(sourcePackages, name, declared, span);
 	}
 
 	/** Whether the type `name` is written `internal`. */
-	public function isInternalType(name:String):Bool
-		return internalTypes.exists(name);
+	public function isInternalType(name:String):Bool {
+		if (internalTypes.exists(name))
+			return true;
+		var materialize = onMissingType;
+		if (materialize != null && !typeEntries.exists(name)) {
+			materialize(name);
+			return internalTypes.exists(name);
+		}
+		return false;
+	}
 
 	function resolveBareNominal(name:String, kind:compiler.types.Type.NominalKind, arity:Int,
 			span:SourceSpan):CompilerType {
@@ -1228,7 +1361,7 @@ class DeclarationIndex {
 					openDepth--;
 					restoreOpenStructure(key, enclosing);
 					opened = false;
-					resolved = TAnonymous(recursiveAliases.exists(alias.name)
+					resolved = TAnonymous(isRecursiveAlias(alias)
 						? compiler.semantic.SemanticSignature.recursiveAnonymousName(key)
 						: compiler.semantic.SemanticSignature.anonymousTypeName(open.fields),
 						open.fields);
@@ -1264,6 +1397,64 @@ class DeclarationIndex {
 		else
 			entered.set(key, outer);
 	}
+
+	function isRecursiveAlias(alias:AstTypeAlias):Bool {
+		if (onMissingType == null && !hasLazyAliases)
+			return recursiveAliases.exists(alias.name);
+		var checked = recursiveAliasesChecked;
+		if (checked == null)
+			recursiveAliasesChecked = checked = [];
+		var cached = checked.get(alias.name);
+		if (cached != null)
+			return cached;
+		var result = reachesAliasSelf(alias);
+		checked.set(alias.name, result);
+		if (result)
+			recursiveAliases.set(alias.name, true);
+		return result;
+	}
+
+	function reachesAliasSelf(root:AstTypeAlias):Bool {
+		var seen:Map<String, Bool> = [], pending:Array<String> = [];
+		collectLazyAliasReferences(root.type, root.typeParameters, pending);
+		while (pending.length > 0) {
+			var next = pending.pop();
+			if (next == root.name)
+				return true;
+			if (seen.exists(next))
+				continue;
+			seen.set(next, true);
+			var target = aliases.entry(next);
+			if (target != null)
+				collectLazyAliasReferences(target.type, target.typeParameters, pending);
+		}
+		return false;
+	}
+
+	function collectLazyAliasReferences(type:AstType, parameters:Array<String>, into:Array<String>):Void
+		switch type {
+			case NamedType(name):
+				if (parameters.indexOf(name) < 0 && aliases.has(name))
+					into.push(name);
+			case AppliedType(name, arguments):
+				if (parameters.indexOf(name) < 0 && aliases.has(name))
+					into.push(name);
+				for (argument in arguments)
+					collectLazyAliasReferences(argument, parameters, into);
+			case ArrayType(element), NullableType(element):
+				collectLazyAliasReferences(element, parameters, into);
+			case MapType(key, value):
+				collectLazyAliasReferences(key, parameters, into);
+				collectLazyAliasReferences(value, parameters, into);
+			case FunctionType(arguments, result, _):
+				for (argument in arguments)
+					collectLazyAliasReferences(argument, parameters, into);
+				collectLazyAliasReferences(result, parameters, into);
+			case AnonymousType(fields):
+				for (field in fields)
+					collectLazyAliasReferences(field.type, parameters, into);
+			default:
+		}
 
 	/** The typedefs of anonymous structures that can reach themselves through typedef references. */
 	function findRecursiveAliases():Map<String, Bool> {

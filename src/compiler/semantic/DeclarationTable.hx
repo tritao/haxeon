@@ -18,6 +18,15 @@ class DeclarationTable<T> {
 	/** Where reads are recorded; null where nothing records (a program no session types). */
 	public var reads:Null<DeclarationReads> = null;
 
+	/**
+	 * Optional lazy materializer invoked on a lookup miss (`get`, `exists`, `header`, `entry`, `has`) before re-checking
+	 * `entries` (ADR 0025, F5.3b). Null in eager/warm builds: hits incur zero overhead and misses a single null check.
+	 */
+	public var onMiss:Null<String->Void> = null;
+
+	/** Optional lazy materializer invoked before whole-table map access (`readAll`, `withoutReads`, `copy`). */
+	public var onReadAll:Null<Void->Void> = null;
+
 	public function new(aspect:FactAspect, presence:FactAspect, kind:String, ?over:Map<String, T>) {
 		entries = over == null ? [] : over;
 		this.aspect = aspect;
@@ -30,14 +39,29 @@ class DeclarationTable<T> {
 		var recorder = reads;
 		if (recorder != null && recorder.recording)
 			recorder.read(aspect, name);
-		return cast entries.get(name);
+		var found:Null<T> = entries.get(name);
+		if (found == null) {
+			var miss = onMiss;
+			if (miss != null) {
+				miss(name);
+				found = entries.get(name);
+			}
+		}
+		return cast found;
 	}
 
 	public function exists(name:String):Bool {
 		var recorder = reads;
 		if (recorder != null && recorder.recording)
 			recorder.read(presence, name);
-		return entries.exists(name);
+		if (entries.exists(name))
+			return true;
+		var miss = onMiss;
+		if (miss != null) {
+			miss(name);
+			return entries.exists(name);
+		}
+		return false;
 	}
 
 	/**
@@ -48,7 +72,15 @@ class DeclarationTable<T> {
 		var recorder = reads;
 		if (recorder != null && recorder.recording)
 			recorder.read(presence, name);
-		return cast entries.get(name);
+		var found:Null<T> = entries.get(name);
+		if (found == null) {
+			var miss = onMiss;
+			if (miss != null) {
+				miss(name);
+				found = entries.get(name);
+			}
+		}
+		return cast found;
 	}
 
 	/** The declaration named `name`, which must exist: a read, as `get`. */
@@ -60,19 +92,40 @@ class DeclarationTable<T> {
 	}
 
 	/** The declaration named `name`, reading nothing. */
-	public inline function entry(name:String):T
-		return cast entries.get(name);
+	public function entry(name:String):T {
+		var found:Null<T> = entries.get(name);
+		if (found == null) {
+			var miss = onMiss;
+			if (miss != null) {
+				miss(name);
+				found = entries.get(name);
+			}
+		}
+		return cast found;
+	}
 
 	/** Whether a declaration is named `name`, reading nothing. */
-	public inline function has(name:String):Bool
-		return entries.exists(name);
+	public function has(name:String):Bool {
+		if (entries.exists(name))
+			return true;
+		var miss = onMiss;
+		if (miss != null) {
+			miss(name);
+			return entries.exists(name);
+		}
+		return false;
+	}
 
 	/**
 	 * The declarations as a map, whose lookups read nothing: for an analysis whose answers are facts of their own (purity, never
 	 * returns), and for the program's set-up.
 	 */
-	public inline function withoutReads():Map<String, T>
+	public function withoutReads():Map<String, T> {
+		var materializeAll = onReadAll;
+		if (materializeAll != null)
+			materializeAll();
 		return entries;
+	}
 
 	public inline function set(name:String, value:T):Void
 		entries.set(name, value);
@@ -85,6 +138,9 @@ class DeclarationTable<T> {
 		var recorder = reads;
 		if (recorder != null && recorder.recording)
 			recorder.read(FactAspect.Kind, kind);
+		var materializeAll = onReadAll;
+		if (materializeAll != null)
+			materializeAll();
 		return entries;
 	}
 
@@ -92,15 +148,22 @@ class DeclarationTable<T> {
 	public function withReads(reads:Null<DeclarationReads>):DeclarationTable<T> {
 		var made = new DeclarationTable<T>(aspect, presence, kind, entries);
 		made.reads = reads;
+		made.onMiss = onMiss;
+		made.onReadAll = onReadAll;
 		return made;
 	}
 
 	/** A table with the same declarations, which can be changed without changing this one. */
 	public function copy():DeclarationTable<T> {
+		var materializeAll = onReadAll;
+		if (materializeAll != null)
+			materializeAll();
 		var made = new DeclarationTable<T>(aspect, presence, kind);
 		for (name => value in entries)
 			made.entries.set(name, value);
 		made.reads = reads;
+		made.onMiss = onMiss;
+		made.onReadAll = onReadAll;
 		return made;
 	}
 }

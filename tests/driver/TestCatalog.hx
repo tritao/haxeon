@@ -247,6 +247,7 @@ class TestCatalog {
 		"RecursiveTypedefMain",
 		"SemanticWorkspaceMain",
 		"SemanticProgramMain",
+		"LazyDeclarationTableMain",
 		"TyperBoundaryMain",
 		"StdlibNamesMain",
 		"RuntimeNativeContractMain",
