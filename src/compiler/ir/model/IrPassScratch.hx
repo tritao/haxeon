@@ -15,6 +15,19 @@ import compiler.ir.passes.scalars.IrScalarReplacement.IrBodyScalarReplacement;
  */
 @:nullSafety(Strict)
 class IrPassScratch {
+	@:processWide("per-thread IrPassScratch for parallel IR stages")
+	static final threadScratch = new sys.thread.Tls<IrPassScratch>();
+
+	/** A reusable scratch owned by the calling thread, for parallel IR stages. */
+	public static function worker():IrPassScratch {
+		var current = threadScratch.value;
+		if (current == null) {
+			current = new IrPassScratch();
+			threadScratch.value = current;
+		}
+		return current;
+	}
+
 	/** Value ids marked during a pass. */
 	public final marked = new IrValueMarks();
 

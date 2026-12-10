@@ -36,6 +36,9 @@ class IrConstantBranches extends IrFunctionPass {
 	public function new(scratch:IrPassScratch)
 		this.scratch = scratch;
 
+	override public function parallel():Bool
+		return true;
+
 	override public function summarize(fn:IrFunction):Int {
 		if (fn.result != Bool)
 			return NOT_CONSTANT;
@@ -70,7 +73,8 @@ class IrConstantBranches extends IrFunctionPass {
 		if (!found)
 			return fn;
 		// A folded branch jumps to the side it takes; what that leaves unreachable goes (IrUnreachableBlocks).
-		var body = source.forEditing(scratch.bodyBuilder);
+		var workerScratch = IrPassScratch.worker();
+		var body = source.forEditing(workerScratch.bodyBuilder);
 		for (block in 0...body.blockCount()) {
 			var target = folded(body, block, reader);
 			if (target < 0)
@@ -81,7 +85,7 @@ class IrConstantBranches extends IrFunctionPass {
 			body.linkAfter(block, terminator, jump);
 			body.removeRow(block, terminator);
 		}
-		IrUnreachableBlocks.removeBody(body, scratch);
+		IrUnreachableBlocks.removeBody(body, workerScratch);
 		return IrFunction.ofOwnedBody(body);
 	}
 

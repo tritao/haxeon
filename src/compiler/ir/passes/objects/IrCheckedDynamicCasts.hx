@@ -74,6 +74,9 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 		known = new IrFunctionIndex(stage, existing == null ? functions : existing.concat(functions));
 	}
 
+	override public function parallel():Bool
+		return true;
+
 	override public function summarize(fn:IrFunction):Int
 		return 0;
 
@@ -147,7 +150,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 		}
 		if (!found)
 			return fn;
-		var edited = body.forEditing(builder);
+		var edited = body.forEditing(IrBodyBuilder.worker());
 		for (block in 0...edited.blockCount()) {
 			var row = edited.firstRow(block);
 			while (row >= 0) {

@@ -150,6 +150,9 @@ class IrClassTypeTests extends IrFunctionPass {
 		return name == StdlibNames.EQUATABLE || name == StdlibNames.HASHABLE || name == StdlibNames.COMPARABLE
 			|| name == StdlibNames.DIFFABLE;
 
+	override public function parallel():Bool
+		return true;
+
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (summary == 0)
 			return fn;
@@ -164,7 +167,7 @@ class IrClassTypeTests extends IrFunctionPass {
 					&& reader.read(ELIGIBLE, key) == 1) {
 					reader.request(kind, type);
 					if (body == null) {
-						body = source.forEditing(builder);
+						body = source.forEditing(IrBodyBuilder.worker());
 						cursor = new IrBodyCursor(body);
 					}
 					var editing:IrBody = cast body, at:IrBodyCursor = cast cursor;

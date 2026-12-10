@@ -55,32 +55,75 @@ class IrFunctionStages {
 	 * `--check-reuse` (`IrStageMemos.checks`) each reused memo is computed again and compared. A stage that runs once per part of
 	 * the program (an element type) names the `part`: its runs share the stage's kind, each with keys of its own.
 	 */
-	public static function run(name:String, pass:IrFunctionPass, functions:Array<IrFunction>,
-			memos:Null<IrStageMemos>, ?builder:compiler.ir.model.IrBodyBuilder, ?part:String):Array<IrFunction> {
+	static inline final PARALLEL_MIN_FUNCTIONS = 64;
+
+	static function irThreads():Int {
+		var configured = Sys.getEnv("HAXEON_IR_THREADS");
+		if (configured != null && configured.length > 0) {
+			var parsed = Std.parseInt(configured);
+			if (parsed != null && parsed >= 1)
+				return parsed;
+		}
+		return 4;
+	}
+
+	static function runCold(name:String, pass:IrFunctionPass, functions:Array<IrFunction>,
+			part:Null<String>):Array<IrFunction> {
 		var count = functions.length;
-		if (memos == null) {
-			var summaries:Array<Int> = [];
-			summaries.resize(count);
-			var facts = new IrStageFacts();
-			facts.run(null, partName(name, part), pass);
+		var summaries:Array<Int> = [];
+		summaries.resize(count);
+		var facts = new IrStageFacts();
+		facts.run(null, partName(name, part), pass);
+		var threads = count >= PARALLEL_MIN_FUNCTIONS ? irThreads() : 1;
+		if (threads > 1 && pass.parallelSummarize())
+			compiler.core.Parallel.forEach(count, threads,
+				index -> summaries[index] = pass.summarize(functions[index]));
+		else
 			for (index in 0...count)
 				summaries[index] = pass.summarize(functions[index]);
-			pass.prepare(functions, summaries, new IrFunctionIndex(name, functions));
-			var reader = new IrFactReader(pass, facts, null),
-				output:Null<Array<IrFunction>> = null;
+		pass.prepare(functions, summaries, new IrFunctionIndex(name, functions));
+		if (threads > 1 && pass.parallel()) {
+			var outputs = functions.copy();
+			var requests:Array<Null<Array<IrFunctionPass.IrStageRequest>>> = [];
+			requests.resize(count);
+			compiler.core.Parallel.forEach(count, threads, index -> {
+				var fn = functions[index], reader = new IrFactReader(pass, null, null);
+				reader.begin(true);
+				outputs[index] = pass.transform(fn, summaries[index], reader);
+				requests[index] = reader.requests();
+			});
+			var changed = false;
 			for (index in 0...count) {
-				var fn = functions[index];
-				reader.begin(false);
-				var next = pass.transform(fn, summaries[index], reader);
-				if (output != null)
-					output[index] = next;
-				else if (next != fn) {
-					output = functions.copy();
-					output[index] = next;
-				}
+				if (outputs[index] != functions[index])
+					changed = true;
+				var asked = requests[index];
+				if (asked != null)
+					for (request in asked)
+						pass.request(request.kind, request.type, request.name);
 			}
-			return pass.finish(output == null ? functions : output);
+			return pass.finish(changed ? outputs : functions);
 		}
+		var reader = new IrFactReader(pass, facts, null),
+			output:Null<Array<IrFunction>> = null;
+		for (index in 0...count) {
+			var fn = functions[index];
+			reader.begin(false);
+			var next = pass.transform(fn, summaries[index], reader);
+			if (output != null)
+				output[index] = next;
+			else if (next != fn) {
+				output = functions.copy();
+				output[index] = next;
+			}
+		}
+		return pass.finish(output == null ? functions : output);
+	}
+
+	public static function run(name:String, pass:IrFunctionPass, functions:Array<IrFunction>,
+			memos:Null<IrStageMemos>, ?builder:compiler.ir.model.IrBodyBuilder, ?part:String):Array<IrFunction> {
+		if (memos == null)
+			return runCold(name, pass, functions, part);
+		var count = functions.length;
 		var database = memos.database,
 			stage = memos.stage(name),
 			kind = stage.functions,

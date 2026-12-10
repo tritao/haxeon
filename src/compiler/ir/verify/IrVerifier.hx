@@ -301,7 +301,7 @@ class IrVerifier {
 	 * have a body whose layout is consistent (`IrBody.layoutDifference`).
 	 */
 	public static function prepare(program:IrProgram, checkBodies:Bool, ?flags:Array<Int>,
-			?names:compiler.ir.pipeline.IrFunctionIndex):IrVerifyProgram {
+			?names:compiler.ir.pipeline.IrFunctionIndex, eagerSignatures = false):IrVerifyProgram {
 		var functions = program.functions,
 			flagsOf = flags != null ? flags : [for (fn in functions) functionFlags(fn)],
 			functionsByName = names != null ? names : new compiler.ir.pipeline.IrFunctionIndex("verifier", functions),
@@ -320,12 +320,29 @@ class IrVerifier {
 		for (name in natives.keys())
 			if (functionsByName.find(name) != null)
 				throw new InternalError('Duplicate IR function "$name"');
-		// The signatures of functions are read from them as checks ask, each made once.
-		var made:Map<String, IrSignature> = [];
+		// The signatures of functions are read from them as checks ask, each made once. When `eagerSignatures` is set (parallel
+		// cold verification), every function's signature is materialized up front into a read-only array indexed by functionKey
+		// so worker threads never mutate a shared map.
+		var madeByKey:Null<Array<Null<IrSignature>>> = null,
+			made:Null<Map<String, IrSignature>> = null;
+		if (eagerSignatures) {
+			madeByKey = [];
+			madeByKey.resize(compiler.ir.model.IrSymbol.functionKeysGiven());
+			for (fn in functions)
+				madeByKey[fn.symbol.functionKey()] = signatureOf(fn);
+		} else
+			made = [];
 		function signature(name:String):Null<IrSignature> {
 			var native = natives.get(name);
 			if (native != null)
 				return native;
+			if (madeByKey != null) {
+				var symbol = compiler.ir.model.IrSymbol.known(name);
+				if (symbol == null)
+					return null;
+				var key = symbol.givenFunctionKey();
+				return key >= 0 && key < madeByKey.length ? madeByKey[key] : null;
+			}
 			var known = made.get(name);
 			if (known != null)
 				return known;
@@ -645,7 +662,10 @@ class IrVerifier {
 				&& !StringTools.startsWith(fn.name, IrScalarArguments.PREFIX)
 				&& !(carrierSlots.exists(fn.name) && carrierSlots.get(fn.name) == true))
 				throw new InternalError("A value lane reference cannot cross an ordinary function boundary");
-		var body = fn.encodedBody(), graph = scratchGraph.reset(body), values = scratchValues;
+		var scratch = verifyScratch(),
+			body = fn.encodedBody(),
+			graph = scratch.graph.reset(body),
+			values = scratch.values;
 		var exact:Null<IrExactTypeFacts> = null;
 		verifyReducible(fn, graph);
 		if (graph.hasTry)
@@ -727,7 +747,7 @@ class IrVerifier {
 						verifyUse(body.operand(row, index), id, position, values, graph);
 				if (body.opcode(row) == IrOpcode.ExactCast) {
 					if (exact == null)
-						exact = scratchExact.reset(body, graph);
+						exact = scratch.exact.reset(body, graph);
 					verifyExactCast(fn, body, row, id, exact, classIds);
 				}
 				verifyRow(fn, body, row, signatures, objects, interfaces, enums, globals);
@@ -786,7 +806,7 @@ class IrVerifier {
 	 * out from these facts (`WasmStructurer`).
 	 */
 	static function verifyHandlers(fn:IrFunction, body:IrBody):Void {
-		var graph = scratchHandlerGraph.reset(body, true);
+		var graph = verifyScratch().handlerGraph.reset(body, true);
 		if (!graph.staticHandlers)
 			throw new InternalError('IR function ${fn.name} has a try region whose active handler differs by path');
 		var handler = graph.handlerWithoutCatch();
@@ -1772,13 +1792,17 @@ class IrVerifier {
 		};
 	}
 
-	/** The one table of definition sites, cleared and reused by every function (`IrVerifyValues`). */
-	static final scratchValues = new IrVerifyValues();
+	@:processWide("per-thread verification scratch for parallel IR verification")
+	static final tlsScratch = new sys.thread.Tls<IrVerifyScratch>();
 
-	/** The control-flow graph of the function being verified, reset for each. */
-	static final scratchGraph = new IrBodyGraph();
-	static final scratchHandlerGraph = new IrBodyGraph();
-	static final scratchExact = new IrExactTypeFacts();
+	static function verifyScratch():IrVerifyScratch {
+		var current = tlsScratch.value;
+		if (current == null) {
+			current = new IrVerifyScratch();
+			tlsScratch.value = current;
+		}
+		return current;
+	}
 
 	static function expect(body:IrBody, value:IrValueId, type:IrType):Void {
 		if (!sameType(body.valueType(value), type))
@@ -1892,6 +1916,16 @@ class IrVerifier {
  * The type and definition site (block id and position) of each value of one function, by value id, in arrays that every function
  * reuses: a verification allocates no table and no record per value. `reset` clears only the ids the last function defined.
  */
+/** Per-thread verification scratch owned by `IrVerifier.tlsScratch`. */
+private class IrVerifyScratch {
+	public final values = new IrVerifyValues();
+	public final graph = new IrBodyGraph();
+	public final handlerGraph = new IrBodyGraph();
+	public final exact = new IrExactTypeFacts();
+
+	public function new() {}
+}
+
 class IrVerifyValues {
 	var blocks:Array<Int> = [];
 	var positions:Array<Int> = [];

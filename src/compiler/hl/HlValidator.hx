@@ -125,9 +125,7 @@ class HlValidator {
 			addFunctionIndex(functionIndices, native.functionIndex);
 		}
 		// A sectioned build's functions keep the indices of the builds that lowered them: each is checked with this module's.
-		var relocations = code.relocations,
-			remap = relocations == null ? null : new compiler.hl.incremental.HlSymbolRequest.HlRemap(),
-			labels = new HlLabelTable();
+		var relocations = code.relocations;
 		for (position in 0...code.functions.length) {
 			var fn = code.functions[position],
 				type = relocations == null ? fn.type : relocations.functionTypes[position],
@@ -135,15 +133,59 @@ class HlValidator {
 			requireType(code, type, 'function', index);
 			addFunctionIndex(functionIndices, index);
 		}
-		if (positions != null) {
-			for (position in positions)
-				validateFunction(code, position, cache, functionIndices, remap, labels);
+		var count = positions != null ? positions.length : code.functions.length;
+		var threads = count >= 64 ? validatorThreads() : 1;
+		if (threads > 1) {
+			var poolLock = new sys.thread.Mutex();
+			var pool:Array<{
+				remap:Null<compiler.hl.incremental.HlSymbolRequest.HlRemap>,
+				labels:HlLabelTable
+			}> = [];
+			compiler.core.Parallel.forEach(count, threads, index -> {
+				poolLock.acquire();
+				var state = pool.pop();
+				poolLock.release();
+				if (state == null)
+					state = {
+						remap: relocations == null ? null : new compiler.hl.incremental.HlSymbolRequest.HlRemap(),
+						labels: new HlLabelTable()
+					};
+				var position = positions != null ? positions[index] : index;
+				try {
+					validateFunction(code, position, cache, functionIndices, state.remap, state.labels);
+				} catch (error:haxe.Exception) {
+					poolLock.acquire();
+					pool.push(state);
+					poolLock.release();
+					throw error;
+				}
+				poolLock.acquire();
+				pool.push(state);
+				poolLock.release();
+			});
 		} else {
-			for (position in 0...code.functions.length)
-				validateFunction(code, position, cache, functionIndices, remap, labels);
+			var remap = relocations == null ? null : new compiler.hl.incremental.HlSymbolRequest.HlRemap(),
+				labels = new HlLabelTable();
+			if (positions != null) {
+				for (position in positions)
+					validateFunction(code, position, cache, functionIndices, remap, labels);
+			} else {
+				for (position in 0...code.functions.length)
+					validateFunction(code, position, cache, functionIndices, remap, labels);
+			}
 		}
 		if (!isFunctionIndex(functionIndices, code.entryPoint))
 			throw new InternalError('Entry point ${code.entryPoint} is not a function');
+	}
+
+	static function validatorThreads():Int {
+		var configured = Sys.getEnv("HAXEON_IR_THREADS");
+		if (configured != null && configured.length > 0) {
+			var parsed = Std.parseInt(configured);
+			if (parsed != null && parsed >= 1)
+				return parsed;
+		}
+		return 4;
 	}
 
 	/** Validates the code of the function at `position`, unless `cache` marked it validated. */

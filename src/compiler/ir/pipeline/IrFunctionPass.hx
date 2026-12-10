@@ -17,6 +17,14 @@ import compiler.ir.verify.IrVerifier;
  * A class, not an interface, as `IrFactSource` is: the run calls it per function.
  */
 class IrFunctionPass extends IrFactSource {
+	/** Whether `transform` (and `summarize`) are safe to run concurrently across functions on a cold (`memos == null`) run. */
+	public function parallel():Bool
+		return false;
+
+	/** Whether `summarize` alone is safe to run concurrently across functions on a cold (`memos == null`) run. */
+	public function parallelSummarize():Bool
+		return parallel();
+
 	/** What the whole-program step needs of `fn`, as a number: it may depend on `fn` alone. */
 	public function summarize(fn:IrFunction):Int
 		throw unimplemented();

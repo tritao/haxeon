@@ -33,13 +33,16 @@ class IrVerifyStage extends IrFunctionPass {
 		this.checkBodies = checkBodies;
 	}
 
+	override public function parallel():Bool
+		return answers == null;
+
 	/** What the program-level checks read of `fn` (`IrVerifier.functionFlags`): a function with none is not read by them. */
 	override public function summarize(fn:IrFunction):Int
 		return IrVerifier.functionFlags(fn);
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>,
 			names:compiler.ir.pipeline.IrFunctionIndex):Void
-		checked = IrVerifier.prepare(program, checkBodies, summaries, names);
+		checked = IrVerifier.prepare(program, checkBodies, summaries, names, answers == null);
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		var program = prepared();

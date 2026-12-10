@@ -167,13 +167,24 @@ class IrFunction {
 	@:processWide("numbers function objects; a number is never given twice and names only the object it was given to")
 	static var lastVersion = 0;
 
+	@:processWide("synchronizes `lastVersion` across worker threads in parallel IR stages")
+	static final versionLock = new sys.thread.Mutex();
+
 	/** A number no function object has, for a memo that numbers what it made besides functions (`IrInliner`). */
-	public static function newVersion():Int
-		return ++lastVersion;
+	public static function newVersion():Int {
+		versionLock.acquire();
+		var next = ++lastVersion;
+		versionLock.release();
+		return next;
+	}
 
 	/** The last number given (`version`): every function made after this call has a greater one. */
-	public static inline function versionsGiven():Int
-		return lastVersion;
+	public static function versionsGiven():Int {
+		versionLock.acquire();
+		var current = lastVersion;
+		versionLock.release();
+		return current;
+	}
 
 	public static inline final CENSUS_INPUT = 1;
 	public static inline final CENSUS_READ = 2;
@@ -197,7 +208,7 @@ class IrFunction {
 		this.kind = kind;
 		knownBody = body;
 		storedBody = stored;
-		version = ++lastVersion;
+		version = newVersion();
 	}
 
 	static function of(body:IrBody):IrFunction

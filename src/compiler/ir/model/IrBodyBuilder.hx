@@ -76,6 +76,19 @@ class IrBodyBuilder {
 	/** By value id of the body being renumbered, its new id or -1 (`renumbered`). */
 	final renumbering:Array<Int> = [];
 
+	@:processWide("per-thread IrBodyBuilder scratch for parallel IR stages")
+	static final threadBuilder = new sys.thread.Tls<IrBodyBuilder>();
+
+	/** A reusable builder owned by the calling thread, for parallel IR stages. */
+	public static function worker():IrBodyBuilder {
+		var current = threadBuilder.value;
+		if (current == null) {
+			current = new IrBodyBuilder();
+			threadBuilder.value = current;
+		}
+		return current;
+	}
+
 	public function new() {}
 
 	/** Empties the builder for another body. */

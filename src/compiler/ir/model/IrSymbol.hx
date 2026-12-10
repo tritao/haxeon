@@ -122,8 +122,12 @@ final class IrSymbol {
 	}
 
 	/** The symbol whose `functionKey` is `key`. */
-	public static function ofFunctionKey(key:Int):IrSymbol
-		return byFunctionKey[key];
+	public static function ofFunctionKey(key:Int):IrSymbol {
+		lock.acquire();
+		var symbol = byFunctionKey[key];
+		lock.release();
+		return symbol;
+	}
 
 	public function toString():String
 		return name;

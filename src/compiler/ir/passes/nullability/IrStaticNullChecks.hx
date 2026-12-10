@@ -72,6 +72,9 @@ class IrStaticNullChecks extends IrFunctionPass {
 			new IrStaticNullChecks(objects == null ? null : IrProgramIndex.ofTables(objects),
 			builder), functions);
 
+	override public function parallel():Bool
+		return true;
+
 	override public function summarize(fn:IrFunction):Int {
 		var body = fn.encodedBody(),
 			flags = IrInitCalls.stores(fn, builder, stageMemos).relevant ? STORES : 0;
@@ -129,7 +132,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 					reader.request(valueType == null ? ANY : OF_VALUE, valueType ?? Dyn, name);
 					// A function given to the stage belongs to the stage before; it is never instrumented in place.
 					if (edited == null)
-						edited = body.forEditing(builder);
+						edited = body.forEditing(IrBodyBuilder.worker());
 					var actual = receiver;
 					if (valueType == null) {
 						actual = edited.newValue("staticReceiver", edited.typeId(Dyn));
