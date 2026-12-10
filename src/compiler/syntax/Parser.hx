@@ -1,7 +1,7 @@
 package compiler.syntax;
 
 import compiler.core.DiagnosticCode;
-import compiler.syntax.Ast.AstBody;
+import compiler.syntax.AstBody;
 import compiler.syntax.Ast.AstTypeConstraint;
 import compiler.syntax.Ast.AstVisibility;
 import compiler.core.Diagnostic;

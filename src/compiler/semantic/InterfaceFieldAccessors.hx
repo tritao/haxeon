@@ -2,6 +2,7 @@ package compiler.semantic;
 
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast;
+import compiler.syntax.AstBody;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstField;
 import compiler.syntax.Ast.AstFieldAccess;

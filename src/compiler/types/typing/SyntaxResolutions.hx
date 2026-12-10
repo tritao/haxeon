@@ -2,7 +2,7 @@ package compiler.types.typing;
 
 import compiler.core.InternalError;
 import compiler.syntax.Ast.AstArgument;
-import compiler.syntax.Ast.AstBody;
+import compiler.syntax.AstBody;
 import compiler.syntax.Ast.AstField;
 import compiler.syntax.Ast.AstFunction;
 import compiler.types.analysis.BodyResolution;

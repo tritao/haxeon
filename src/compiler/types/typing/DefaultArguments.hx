@@ -1,7 +1,7 @@
 package compiler.types.typing;
 
 import compiler.syntax.Ast.AstArgument;
-import compiler.syntax.Ast.AstBody;
+import compiler.syntax.AstBody;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstStatement;

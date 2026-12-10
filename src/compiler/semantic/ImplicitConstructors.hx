@@ -2,7 +2,7 @@ package compiler.semantic;
 
 import compiler.core.Maps;
 import compiler.syntax.Ast.AstArgument;
-import compiler.syntax.Ast.AstBody;
+import compiler.syntax.AstBody;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstField;

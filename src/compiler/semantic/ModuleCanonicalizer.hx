@@ -5,6 +5,7 @@ import compiler.core.Source.SourceSpan;
 import compiler.syntax.AstFunctions;
 import compiler.syntax.AstPredicates;
 import compiler.syntax.Ast;
+import compiler.syntax.AstBody;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstStatement;

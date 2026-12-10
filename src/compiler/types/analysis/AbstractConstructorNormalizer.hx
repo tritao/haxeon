@@ -3,7 +3,7 @@ package compiler.types.analysis;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
-import compiler.syntax.Ast.AstBody;
+import compiler.syntax.AstBody;
 import compiler.syntax.Ast.AstCatch;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstStatement;

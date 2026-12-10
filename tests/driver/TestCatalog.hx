@@ -119,6 +119,7 @@ class TestCatalog {
 		"QueryStoreMain",
 		"CompilerTypeCodecMain",
 		"TypedBodyRoundTripMain",
+		"AstBodyRoundTripMain",
 		"DeclarationChangesMain",
 		"IrStoreRestartMain",
 		"StoredModulesRestartMain",

@@ -1,6 +1,6 @@
 package compiler.semantic;
 
-import compiler.syntax.Ast.AstBody;
+import compiler.syntax.AstBody;
 import compiler.syntax.Ast.AstEnum;
 import compiler.syntax.Ast.AstEnumConstant;
 import compiler.syntax.Ast.AstExpression;

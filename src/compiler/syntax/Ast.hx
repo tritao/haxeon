@@ -726,31 +726,6 @@ typedef AstFunction = {
 	final span:SourceSpan;
 }
 
-/**
- * A function's body (docs/adr/0038): its statements, shared by the copies of the function by identity. One owner makes
- * it and may release it once nothing reads it again; reading a released body is an internal error, never an empty
- * function.
- */
-final class AstBody {
-	var list:Null<Array<AstStatement>>;
-
-	public var statements(get, never):Array<AstStatement>;
-
-	public function new(statements:Array<AstStatement>)
-		list = statements;
-
-	/** Drops the statements: called by the body's owner once nothing reads them again. */
-	public function release():Void
-		list = null;
-
-	function get_statements():Array<AstStatement> {
-		var statements = list;
-		if (statements == null)
-			throw new compiler.core.InternalError("A function body was read after its owner released it");
-		return statements;
-	}
-}
-
 typedef AstLocalGenerics = {
 	final parameters:Array<String>;
 	final constraints:Array<AstTypeConstraint>;
