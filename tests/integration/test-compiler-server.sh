@@ -220,7 +220,8 @@ with tempfile.TemporaryDirectory(prefix='haxeon-compiler-server-') as directory:
                 retyped = re.search(r'compiler: \d+ ms, (\d+) functions retyped', messages)
                 assert stats and retyped, messages
                 run(19, 'suggestion-isolation.hl')
-                return binary.read_bytes(), (stats[1], retyped[1])
+                normalized = re.sub(r', facts moved: \d+', '', stats[1])
+                return binary.read_bytes(), (normalized, retyped[1])
             finally:
                 stop(state)
                 process.wait(timeout=10)
