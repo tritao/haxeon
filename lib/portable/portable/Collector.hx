@@ -42,6 +42,42 @@ class Collector {
 		#end
 	}
 
+	/** Sets the fraction of the heap that may be allocated between collections (`std.memory.Collector.setTriggerFraction`). */
+	public static function setTriggerFraction(fraction:Float):Void {
+		#if haxeon
+		std.memory.Collector.setTriggerFraction(fraction);
+		#elseif hl
+		Natives.setMarkThreshold(fraction);
+		#end
+	}
+
+	/** Enables or disables sparse-page evacuation during full collections (`std.memory.Collector.setEvacuation`). */
+	public static function setEvacuation(enabled:Bool):Void {
+		#if haxeon
+		std.memory.Collector.setEvacuation(enabled);
+		#elseif hl
+		Natives.setEvacuation(enabled);
+		#end
+	}
+
+	/** Sets the maximum fraction of live bytes copied per evacuating collection (`std.memory.Collector.setEvacuationBudget`). */
+	public static function setEvacuationBudget(fraction:Float):Void {
+		#if haxeon
+		std.memory.Collector.setEvacuationBudget(fraction);
+		#elseif hl
+		Natives.setEvacuationBudget(fraction);
+		#end
+	}
+
+	/** Sets the minimum reclaimable sparse-page fraction required to trigger evacuation (`std.memory.Collector.setEvacuationSparsity`). */
+	public static function setEvacuationSparsity(fraction:Float):Void {
+		#if haxeon
+		std.memory.Collector.setEvacuationSparsity(fraction);
+		#elseif hl
+		Natives.setEvacuationSparsity(fraction);
+		#end
+	}
+
 	/** Bytes allocated since the process started. */
 	public static function allocatedBytes():Float {
 		#if haxeon
@@ -148,6 +184,10 @@ class Collector {
 	@:hlNative("std", "gc_major") static function major():Void;
 	@:hlNative("std", "gc_set_min_trigger") static function setMinTrigger(bytes:Float):Void;
 	@:hlNative("std", "gc_set_live_ratio") static function setLiveRatio(ratio:Float):Void;
+	@:hlNative("std", "gc_set_mark_threshold") static function setMarkThreshold(fraction:Float):Void;
+	@:hlNative("std", "gc_set_evacuation") static function setEvacuation(enabled:Bool):Void;
+	@:hlNative("std", "gc_set_evacuation_budget") static function setEvacuationBudget(fraction:Float):Void;
+	@:hlNative("std", "gc_set_evacuation_sparsity") static function setEvacuationSparsity(fraction:Float):Void;
 	@:hlNative("std", "gc_collections") static function collections():Float;
 	@:hlNative("std", "gc_mark_micros") static function markMicros():Float;
 	@:hlNative("std", "gc_census_start") static function censusStart(stackEveryBytes:Int):Void;

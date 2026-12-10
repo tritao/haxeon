@@ -82,6 +82,26 @@ extern class Collector {
 	 */
 	@:only(hl) @:hlNative("std", "gc_set_live_ratio") public static function setLiveTriggerRatio(ratio:Float):Void;
 
+	/** Whether sparse line pages are evacuated during full collections. */
+	@:only(hl) @:hlNative("std", "gc_get_evacuation") public static function evacuation():Bool;
+
+	/** Enables or disables sparse-page evacuation during full collections. */
+	@:only(hl) @:hlNative("std", "gc_set_evacuation") public static function setEvacuation(enabled:Bool):Void;
+
+	/** Maximum fraction of live bytes copied per evacuating collection (0.01 to 1.0). */
+	@:only(hl) @:hlNative("std", "gc_get_evacuation_budget") public static function evacuationBudget():Float;
+
+	/** Sets `evacuationBudget` (clamped to 0.01 to 1.0). */
+	@:only(hl) @:hlNative("std",
+		"gc_set_evacuation_budget") public static function setEvacuationBudget(fraction:Float):Void;
+
+	/** Minimum reclaimable sparse-page fraction of the line heap required to trigger evacuation (0.0 to 1.0). */
+	@:only(hl) @:hlNative("std", "gc_get_evacuation_sparsity") public static function evacuationSparsity():Float;
+
+	/** Sets `evacuationSparsity` (clamped to 0.0 to 1.0). */
+	@:only(hl) @:hlNative("std",
+		"gc_set_evacuation_sparsity") public static function setEvacuationSparsity(fraction:Float):Void;
+
 	/** Seconds spent marking, in total. */
 	@:only(hl) @:hlNative("haxeon_runtime",
 		"__collector_marking_seconds") public static function markingSeconds():Float;

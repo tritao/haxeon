@@ -12,20 +12,41 @@ import portable.Collector;
  * collects once after each compile's response, off the edit's path, and during a request only once it has allocated a fixed
  * fraction of what that collection found alive: a small edit then runs without a collection, and the peak stays a bounded
  * multiple of the session. A heap-sized trigger would instead grow with the garbage the heap keeps pages for.
+ *
+ * A language server shares the compile server's bounded live ratio while keeping a tighter evacuation copy budget per pause
+ * for interactive responsiveness.
+ *
+ * `HAXEON_GC_PROFILE` (`throughput`, `server`, `interactive`, `low-memory`) and `HAXEON_GC_MIN_TRIGGER_MB`,
+ * `HAXEON_GC_LIVE_RATIO`, `HAXEON_GC_TRIGGER_FRACTION`, `HAXEON_GC_EVAC`, `HAXEON_GC_EVAC_BUDGET`, and
+ * `HAXEON_GC_EVAC_SPARSITY` override the default policy at startup.
  */
 class ProcessMemory {
-	static inline final ONE_SHOT_MIN_TRIGGER_BYTES = 1024.0 * 1024 * 1024;
+	static inline final MEGABYTE = 1024.0 * 1024.0;
+	static inline final ONE_SHOT_MIN_TRIGGER_BYTES = 1024.0 * MEGABYTE;
+	static inline final SERVER_MIN_TRIGGER_BYTES = 64.0 * MEGABYTE;
+	static inline final LOW_MEMORY_MIN_TRIGGER_BYTES = 32.0 * MEGABYTE;
 
 	/** A server's trigger: the bytes allocated since the last collection, as a multiple of what that collection found alive. */
 	static inline final SERVER_LIVE_RATIO = 0.75;
 
+	static inline final LOW_MEMORY_LIVE_RATIO = 0.50;
+	static inline final DEFAULT_EVAC_BUDGET = 0.20;
+	static inline final INTERACTIVE_EVAC_BUDGET = 0.15;
+	static inline final LOW_MEMORY_EVAC_BUDGET = 0.30;
+	static inline final DEFAULT_EVAC_SPARSITY = 0.25;
+	static inline final LOW_MEMORY_EVAC_SPARSITY = 0.15;
+
 	/** Sets the policy of a process that compiles once and exits. */
 	public static function oneShotCompile():Void
-		Collector.setMinimumTriggerBytes(ONE_SHOT_MIN_TRIGGER_BYTES);
+		applyProfile("throughput");
 
 	/** Sets the policy of a compile server, before its first request. */
 	public static function compileServer():Void
-		Collector.setLiveTriggerRatio(SERVER_LIVE_RATIO);
+		applyProfile("server");
+
+	/** Sets the policy of a language server (`haxeon lsp`), before its first request. */
+	public static function languageServer():Void
+		applyProfile("interactive");
 
 	/**
 	 * Collects between a server's requests, once a compile's response is out, so the next request starts from a fresh
@@ -33,4 +54,79 @@ class ProcessMemory {
 	 */
 	public static function betweenRequests():Void
 		Collector.collect();
+
+	static function applyProfile(defaultProfile:String):Void {
+		var requested = Sys.getEnv("HAXEON_GC_PROFILE");
+		var profile = requested != null
+			&& StringTools.trim(requested) != "" ? StringTools.trim(requested).toLowerCase() : defaultProfile;
+		switch profile {
+			case "throughput", "one-shot", "batch":
+				Collector.setMinimumTriggerBytes(ONE_SHOT_MIN_TRIGGER_BYTES);
+				Collector.setLiveTriggerRatio(0.0);
+				applyEvacuationDefaults(true, DEFAULT_EVAC_BUDGET, DEFAULT_EVAC_SPARSITY);
+			case "interactive", "lsp":
+				Collector.setMinimumTriggerBytes(SERVER_MIN_TRIGGER_BYTES);
+				Collector.setLiveTriggerRatio(SERVER_LIVE_RATIO);
+				applyEvacuationDefaults(true, INTERACTIVE_EVAC_BUDGET, DEFAULT_EVAC_SPARSITY);
+			case "low-memory", "compact":
+				Collector.setMinimumTriggerBytes(LOW_MEMORY_MIN_TRIGGER_BYTES);
+				Collector.setLiveTriggerRatio(LOW_MEMORY_LIVE_RATIO);
+				applyEvacuationDefaults(true, LOW_MEMORY_EVAC_BUDGET, LOW_MEMORY_EVAC_SPARSITY);
+			case _:
+				Collector.setMinimumTriggerBytes(SERVER_MIN_TRIGGER_BYTES);
+				Collector.setLiveTriggerRatio(SERVER_LIVE_RATIO);
+				applyEvacuationDefaults(true, DEFAULT_EVAC_BUDGET, DEFAULT_EVAC_SPARSITY);
+		}
+		applyEnvironmentOverrides();
+	}
+
+	/** Applies evacuation defaults unless the caller explicitly pinned the low-level `HL_GC_EVAC*` VM variables. */
+	static function applyEvacuationDefaults(enabled:Bool, budget:Float, sparsity:Float):Void {
+		if (Sys.getEnv("HL_GC_EVAC") == null)
+			Collector.setEvacuation(enabled);
+		if (Sys.getEnv("HL_GC_EVAC_BUDGET_PCT") == null)
+			Collector.setEvacuationBudget(budget);
+		if (Sys.getEnv("HL_GC_EVAC_SPARSITY_PCT") == null)
+			Collector.setEvacuationSparsity(sparsity);
+	}
+
+	static function applyEnvironmentOverrides():Void {
+		var minTriggerMb = parseFloatEnv("HAXEON_GC_MIN_TRIGGER_MB");
+		if (minTriggerMb != null && minTriggerMb > 0.0)
+			Collector.setMinimumTriggerBytes(minTriggerMb * MEGABYTE);
+		var liveRatio = parseFloatEnv("HAXEON_GC_LIVE_RATIO");
+		if (liveRatio != null && liveRatio >= 0.0)
+			Collector.setLiveTriggerRatio(liveRatio);
+		var triggerFraction = parseFloatEnv("HAXEON_GC_TRIGGER_FRACTION");
+		if (triggerFraction != null && triggerFraction > 0.0)
+			Collector.setTriggerFraction(triggerFraction);
+		var evac = parseBoolEnv("HAXEON_GC_EVAC");
+		if (evac != null)
+			Collector.setEvacuation(evac);
+		var evacBudget = parseFloatEnv("HAXEON_GC_EVAC_BUDGET");
+		if (evacBudget != null && evacBudget > 0.0)
+			Collector.setEvacuationBudget(evacBudget);
+		var evacSparsity = parseFloatEnv("HAXEON_GC_EVAC_SPARSITY");
+		if (evacSparsity != null && evacSparsity >= 0.0)
+			Collector.setEvacuationSparsity(evacSparsity);
+	}
+
+	static function parseFloatEnv(name:String):Null<Float> {
+		var raw = Sys.getEnv(name);
+		if (raw == null)
+			return null;
+		var value = Std.parseFloat(StringTools.trim(raw));
+		return Math.isNaN(value) ? null : value;
+	}
+
+	static function parseBoolEnv(name:String):Null<Bool> {
+		var raw = Sys.getEnv(name);
+		if (raw == null)
+			return null;
+		return switch StringTools.trim(raw).toLowerCase() {
+			case "1", "true", "yes", "on": true;
+			case "0", "false", "no", "off": false;
+			case _: null;
+		};
+	}
 }

@@ -1,4 +1,5 @@
 import compiler.core.InternalError;
+import compiler.tools.ProcessMemory;
 import editor.lsp.LspDispatcher;
 import editor.lsp.LspProtocol;
 import haxe.io.Bytes;
@@ -14,6 +15,7 @@ class LspMain {
 	 * does with its SDK's; without it, `stdlib` in the working directory.
 	 */
 	public static function run(arguments:Array<String>):Int {
+		ProcessMemory.languageServer();
 		var stdlib = "stdlib";
 		for (argument in arguments)
 			if (StringTools.startsWith(argument, "--stdlib=") && argument.length > "--stdlib=".length)
