@@ -567,13 +567,18 @@ mark loop is unchanged. Slices, each with `HL_GC_LINES_VERIFY` and a byte-identi
    (`emit_small_alloc` on x86-64 via 16-bit `BTS` and AArch64 via byte `LDRB/ORR/STRB`), a separate overflow cursor
    (`gc_short_pages`) for medium blocks (264 B to 8 KB), mark-driven flush (`gc_lines_flush`), and inline
    `gc_lines_units_fast`.
-3. The other kinds, finalizers last. `MEM_KIND_DYNAMIC`, `MEM_KIND_RAW`, and `MEM_KIND_NOPTR` all route to line pages
-   behind `HL_GC_LINES`; finalizers remain on size-table pages. Verified with `HL_GC_LINES_VERIFY=1` across `gc-lines`
-   (small + medium objects/bytes under default, young, and stress=89), `gc-card-stores` (young + verify=2),
-   `test-jit-inline-allocation.sh`, `test-jit-boxed-allocation.sh`, and a byte-identical self-compile (mapped heap at
-   peak collection 4: 1279 MB vs 1373 MB default, -94 MB; peak RSS 1274–1403 MB vs 1389 MB default; wall time 23.8 s
-   vs 19.9 s default, with mark-time overhead remaining to optimize before slice 4).
-4. Line pages by default; the size classes, their thread-buffer slots and the variable pages deleted.
+3. The other kinds, finalizers last. Done behind `HL_GC_LINES`: all four kinds (`MEM_KIND_DYNAMIC`, `MEM_KIND_RAW`,
+   `MEM_KIND_NOPTR`, and `MEM_KIND_FINALIZER`) route `<= 8 KB` blocks to fixed 64 KB line pages (`gc_call_finalizers`
+   and `gc_allocator_finalize_block` walk/clear `starts`/`ends`). Mark-loop optimizations (`gc_allocator_mark_bid`
+   checking `bmp` before `starts` to skip `starts` on ~80% already-marked pointers, `ends` prefetch in `ahead[]`, and
+   `GC_TLAB_RUN=16384` for shared per-kind line TLABs) cut self-compile `mark_ms` from 1,513 ms to 1,263–1,308 ms and
+   `lazy_flush_ms` from 1,111 ms to 303 ms (`finalizers_ms` 0.008 ms). Verified with `HL_GC_LINES_VERIFY=1` across
+   `gc-lines` (small + medium objects/bytes + `EReg` finalizers under default, young, and stress=89), `gc-card-stores`
+   (young + verify=2), `test-jit-inline-allocation.sh`, `test-jit-boxed-allocation.sh`, and a byte-identical
+   self-compile (mapped heap at peak collection 4: 1,278.9 MB vs 1,373.4 MB default, -94.5 MB; peak RSS 1,397.9 MB vs
+   1,390.2 MB default; wall time 23.67 s vs 20.31 s default).
+4. Line pages by default; the size classes, their thread-buffer slots and the variable pages deleted (gated on closing
+   the remaining ~3.3 s mutator/mark wall-time gap on the self-compile).
 
 Measured first, beside slice 2: how much of the space held is page size rather than size classes. Small-class pages
 grow to 512 KB once a class has eight, so one survivor holds that much; a census after the sweep with pages capped at

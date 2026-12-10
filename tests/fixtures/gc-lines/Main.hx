@@ -33,9 +33,18 @@ class Main {
 	static function main():Void {
 		var kept:Array<Null<Bytes>> = [for (_ in 0...SLOTS) null];
 		var keptObjs:Array<Null<SmallObj>> = [for (_ in 0...SLOTS) null];
+		var keptRegex:Array<Null<EReg>> = [for (_ in 0...64) null];
 		var seed = 12345, checked = 0;
 		for (step in 0...400000) {
 			seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF;
+			if ((step & 255) == 0) {
+				// Exercise MEM_KIND_FINALIZER blocks on line pages (EReg allocates finalizer-backed pcre2 handles).
+				var rslot = (step >> 8) & 63;
+				var r = keptRegex[rslot];
+				if (r != null && !r.match("aaabbb"))
+					throw 'a kept finalizer-backed EReg failed (slot $rslot, step $step)';
+				keptRegex[rslot] = new EReg("a+b+", "");
+			}
 			var slot = (seed >> 4) % SLOTS;
 			var bytes = kept[slot];
 			if (bytes != null) {
