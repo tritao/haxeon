@@ -1371,57 +1371,60 @@ class HlLower {
 		var factStart:Array<Int> = recordFacts ? [for (_ in 0...missCount) 0] : [];
 		var factEnd:Array<Int> = recordFacts ? [for (_ in 0...missCount) 0] : [];
 		var sole = consumed;
-		Parallel.forEachWith(missCount, threads, () -> createRelocatableWorker(this, recordFacts), (missIdx, worker) -> {
-			var position = missPositions[missIdx];
-			var fn = functions[position];
-			var workerOverlay = worker.overlay, workerReqLog = worker.requestLog;
-			if (workerOverlay == null || workerReqLog == null)
-				throw new InternalError("Parallel relocatable lowering worker missing overlay or request log");
-			workerOverlay.beginFunction();
-			workerReqLog.beginFunction();
-			var workerFactLog = worker.factLog;
-			if (workerFactLog != null)
-				workerFactLog.beginFunction();
-			try {
-				var own = fn.encodedBody(), source = worker.loweringBody(fn), lowered = worker.lowerFunction(source);
-				var soleMap = sole;
-				if (soleMap != null && soleMap.get(own) == true) {
-					worker.body = null;
-					if (source != own)
-						source.release();
-					own.release();
+		Parallel.forEachWith(missCount, threads, () -> createRelocatableWorker(this, recordFacts),
+			(missIdx, worker) -> {
+				var position = missPositions[missIdx];
+				var fn = functions[position];
+				var workerOverlay = worker.overlay, workerReqLog = worker.requestLog;
+				if (workerOverlay == null || workerReqLog == null)
+					throw new InternalError("Parallel relocatable lowering worker missing overlay or request log");
+				workerOverlay.beginFunction();
+				workerReqLog.beginFunction();
+				var workerFactLog = worker.factLog;
+				if (workerFactLog != null)
+					workerFactLog.beginFunction();
+				try {
+					var own = fn.encodedBody(),
+						source = worker.loweringBody(fn),
+						lowered = worker.lowerFunction(source);
+					var soleMap = sole;
+					if (soleMap != null && soleMap.get(own) == true) {
+						worker.body = null;
+						if (source != own)
+							source.release();
+						own.release();
+					}
+					loweredFunctions[missIdx] = lowered;
+					if (workerOverlay.hasPending()) {
+						var log = workerOverlay.log;
+						symLogs[missIdx] = log;
+						symOpStart[missIdx] = workerOverlay.opStart;
+						symOpEnd[missIdx] = log.ops.length;
+						symIntStart[missIdx] = workerOverlay.intStart;
+						symFloatStart[missIdx] = workerOverlay.floatStart;
+						symStrStart[missIdx] = workerOverlay.strStart;
+						symGlobalTypeStart[missIdx] = workerOverlay.globalTypeStart;
+					}
+					reqLogs[missIdx] = workerReqLog;
+					reqOpStart[missIdx] = workerReqLog.opStart;
+					reqOpEnd[missIdx] = workerReqLog.ops.length;
+					reqIntStart[missIdx] = workerReqLog.intStart;
+					reqFloatStart[missIdx] = workerReqLog.floatStart;
+					reqStrStart[missIdx] = workerReqLog.strStart;
+					reqTypeStart[missIdx] = workerReqLog.typeStart;
+					reqLayoutStart[missIdx] = workerReqLog.layoutStart;
+					if (workerFactLog != null && workerFactLog.hasPending()) {
+						factLogs[missIdx] = workerFactLog;
+						factStart[missIdx] = workerFactLog.start;
+						factEnd[missIdx] = workerFactLog.kinds.length;
+					}
+				} catch (error:InternalError) {
+					throw new InternalError('HashLink lowering failed for ${fn.name}${worker.failingRow()}: ${error.message}',
+						error.span, error);
+				} catch (missing:HlMissingEntity) {
+					throw new InternalError('HashLink lowering failed for ${fn.name}${worker.failingRow()}: ${missing.message}');
 				}
-				loweredFunctions[missIdx] = lowered;
-				if (workerOverlay.hasPending()) {
-					var log = workerOverlay.log;
-					symLogs[missIdx] = log;
-					symOpStart[missIdx] = workerOverlay.opStart;
-					symOpEnd[missIdx] = log.ops.length;
-					symIntStart[missIdx] = workerOverlay.intStart;
-					symFloatStart[missIdx] = workerOverlay.floatStart;
-					symStrStart[missIdx] = workerOverlay.strStart;
-					symGlobalTypeStart[missIdx] = workerOverlay.globalTypeStart;
-				}
-				reqLogs[missIdx] = workerReqLog;
-				reqOpStart[missIdx] = workerReqLog.opStart;
-				reqOpEnd[missIdx] = workerReqLog.ops.length;
-				reqIntStart[missIdx] = workerReqLog.intStart;
-				reqFloatStart[missIdx] = workerReqLog.floatStart;
-				reqStrStart[missIdx] = workerReqLog.strStart;
-				reqTypeStart[missIdx] = workerReqLog.typeStart;
-				reqLayoutStart[missIdx] = workerReqLog.layoutStart;
-				if (workerFactLog != null && workerFactLog.hasPending()) {
-					factLogs[missIdx] = workerFactLog;
-					factStart[missIdx] = workerFactLog.start;
-					factEnd[missIdx] = workerFactLog.kinds.length;
-				}
-			} catch (error:InternalError) {
-				throw new InternalError('HashLink lowering failed for ${fn.name}${worker.failingRow()}: ${error.message}',
-					error.span, error);
-			} catch (missing:HlMissingEntity) {
-				throw new InternalError('HashLink lowering failed for ${fn.name}${worker.failingRow()}: ${missing.message}');
-			}
-		}, 32);
+			}, 32);
 
 		// Phase 3: serial deterministic commit in ascending program order.
 		var merger = new HlLowerMerger(symbols, baseInts, baseFloats, baseStrings, baseTypes, baseGlobals);

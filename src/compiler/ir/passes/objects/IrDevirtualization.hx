@@ -76,7 +76,8 @@ class IrDevirtualization extends IrFunctionPass {
 
 	public static inline function mayHaveBodyCandidates(body:IrBody):Bool
 		return body.mayContain(IrOpcode.MethodCall)
-			|| (body.mayContain(IrOpcode.Call) && (body.mayContain(IrOpcode.ToVirtual) || body.mayContain(IrOpcode.Upcast)
+			|| (body.mayContain(IrOpcode.Call)
+			&& (body.mayContain(IrOpcode.ToVirtual) || body.mayContain(IrOpcode.Upcast)
 			|| body.mayContain(IrOpcode.NewObject) || body.mayContain(IrOpcode.ExactCast)));
 
 	static inline function mayHaveCandidates(fn:IrFunction):Bool

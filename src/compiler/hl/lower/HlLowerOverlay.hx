@@ -888,7 +888,8 @@ class HlLowerMerger {
 					requestKeys.record(RuntimeHeader(kind, idx), keys, answers);
 				case HlWorkerRequestLog.NARROW_STORAGE:
 					var type = types[iType++], layout = layouts[iLayout++], raw = ints[iInt++];
-					var idx:Null<Int> = raw < 0 ? null : (hasSymLog && raw >= baseTypes ? remapTypes[raw - baseTypes] : raw);
+					var idx:Null<Int> = raw < 0
+						? null : (hasSymLog && raw >= baseTypes ? remapTypes[raw - baseTypes] : raw);
 					requestKeys.record(NativeStorage(type, layout, idx), keys, answers);
 				case HlWorkerRequestLog.GLOBAL_SLOT:
 					var name = strings[iStr++], type = types[iType++], idx = ints[iInt++];

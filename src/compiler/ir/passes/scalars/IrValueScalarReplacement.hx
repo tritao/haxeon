@@ -200,7 +200,8 @@ class IrValueScalarReplacement extends IrFunctionPass {
 			}
 			if (foundInit) {
 				reader.read(FACT_SR_DECLARATIONS, "");
-				var s:IrPassScratch = localScratch != null ? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
+				var s:IrPassScratch = localScratch != null
+					? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
 				if (edited == null) {
 					var thawed = currentBody.forEditing(s.bodyBuilder);
 					var before = thawed.edits;
